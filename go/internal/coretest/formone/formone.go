@@ -30,6 +30,28 @@ const Version = "0.4.1"
 var Migrations = map[string]int{"events": 3, "core": 3, "changes": 2, "folders": 1, "sessions": 4, "claudever": 4,
 	"launch": 1, "selfupdate": 4, "online": 6, "login": 2, "usage": 2, "backup": 1, "blocked": 1, "inbox": 2, "reports": 1, "setup": 1}
 
+// Back is the SQL that calls a database in use one of form 1, with the tables of
+// then in the place of those that a conversion rebuilds, their rows included; what
+// the modules only added stays. It is for a host whose warden goes on answering,
+// which Rewrite needs ended.
+const Back = `BEGIN IMMEDIATE;
+CREATE TABLE holds_was (folder TEXT NOT NULL, module TEXT NOT NULL, reason TEXT NOT NULL, since INTEGER NOT NULL,
+	PRIMARY KEY (folder, module, reason));
+INSERT INTO holds_was SELECT service_name, module, reason, since FROM holds;
+DROP TABLE holds;
+ALTER TABLE holds_was RENAME TO holds;
+CREATE TABLE waits_was (folder TEXT NOT NULL, kind TEXT NOT NULL, module TEXT NOT NULL, name TEXT NOT NULL,
+	reason TEXT NOT NULL, data TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL, PRIMARY KEY (folder, kind, module, name));
+INSERT INTO waits_was SELECT service_name, kind, module, name, reason, data, since FROM waits;
+DROP TABLE waits;
+ALTER TABLE waits_was RENAME TO waits;
+CREATE TABLE launch_files_was (folder TEXT PRIMARY KEY, content BLOB NOT NULL);
+INSERT INTO launch_files_was SELECT service_name, content FROM launch_files;
+DROP TABLE launch_files;
+ALTER TABLE launch_files_was RENAME TO launch_files;
+UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 ELSE version END;
+COMMIT;`
+
 // Open makes the empty database of that release in lay, which has none, with
 // the tables that decls declare. The caller closes it.
 func Open(t testing.TB, lay layout.Layout, clk clock.Clock, decls []*decl.Decl) *store.DB {
@@ -120,8 +142,14 @@ func copyRows(db *store.DB, path string) error {
 			if err != nil {
 				return err
 			}
-			cols := slices.DeleteFunc(to, func(c string) bool { return !slices.Contains(has, c) })
-			if err := copyTable(tx, from, table, cols); err != nil {
+			// A service was named by its folder; there was no other.
+			if slices.Contains(to, "folder") && slices.Contains(has, "service_name") {
+				if err := copyTable(tx, from, table, shared(to, append(has, "folder")), map[string]string{"folder": "service_name"}); err != nil {
+					return fmt.Errorf("%s: %w", table, err)
+				}
+				continue
+			}
+			if err := copyTable(tx, from, table, shared(to, has), nil); err != nil {
 				return fmt.Errorf("%s: %w", table, err)
 			}
 		}
@@ -130,8 +158,20 @@ func copyRows(db *store.DB, path string) error {
 	})
 }
 
-func copyTable(tx *store.Tx, from *sql.DB, table string, cols []string) error {
-	rows, err := from.Query(`SELECT ` + strings.Join(cols, ", ") + ` FROM ` + table)
+// shared are the columns of to that has holds too.
+func shared(to, has []string) []string {
+	return slices.DeleteFunc(slices.Clone(to), func(c string) bool { return !slices.Contains(has, c) })
+}
+
+// copyTable copies the rows of table; now is what a column is called there.
+func copyTable(tx *store.Tx, from *sql.DB, table string, cols []string, now map[string]string) error {
+	there := slices.Clone(cols)
+	for i, c := range cols {
+		if n := now[c]; n != "" {
+			there[i] = n
+		}
+	}
+	rows, err := from.Query(`SELECT ` + strings.Join(there, ", ") + ` FROM ` + table)
 	if err != nil {
 		return err
 	}

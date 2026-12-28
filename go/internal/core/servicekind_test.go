@@ -107,10 +107,6 @@ func TestAnActionCannotWaitForAServiceThatIsNeverIdle(t *testing.T) {
 				t.Errorf("%+v, at once %v: %d actions wait", of, now, n)
 			}
 		}
-		m.c.Services().Hold(of, "off")
-		if n := len(h.W.Holds(of)) + len(h.W.Holds(ipc.Folder("web"))); n != 0 {
-			t.Errorf("%+v: %d holds", of, n)
-		}
 	}
 	if len(h.Keeper.Sent(ipc.TypeRestart)) != 0 || h.Keeper.PIDOf(ipc.Extension("web")) != pid {
 		t.Error("the refused restart was carried out")
@@ -123,5 +119,32 @@ func TestAnActionCannotWaitForAServiceThatIsNeverIdle(t *testing.T) {
 	}
 	if refused != 4 {
 		t.Errorf("%d refusals in the log", refused)
+	}
+}
+
+// The hold of an extension's service and that of the folder of its name are two:
+// each is kept, told to the keeper and released by itself, also by the next warden.
+func TestAHoldIsOfOneServiceByItsKindAndItsName(t *testing.T) {
+	m := &testModule{name: "online"}
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, m)
+	folder, ext := ipc.Folder("web"), ipc.Extension("web")
+	m.c.Services().Hold(folder, "login_invalid")
+	m.c.Services().Hold(ext, "off")
+	m.c.Services().Hold(ipc.Service{Kind: "run", Name: "web"}, "off") // of a kind nobody declares
+	h.Settle()
+	h.Restart()
+	want := []ipc.Hold{{Service: ext, Module: "online", Reason: "off"}, {Service: folder, Module: "online", Reason: "login_invalid"}}
+	if _, _, holds := h.Keeper.State(); !slices.Equal(holds, want) {
+		t.Errorf("the keeper's holds are %+v", holds)
+	}
+	if own := m.c.Services().OwnHolds(ipc.KindExtension); len(own) != 1 || own[0].Service != ext {
+		t.Errorf("the module's holds on extensions are %+v", own)
+	}
+	m.c.Services().Release(ext, "login_invalid") // the folder's reason
+	m.c.Services().Release(folder, "login_invalid")
+	h.Settle()
+	h.Restart()
+	if _, _, holds := h.Keeper.State(); !slices.Equal(holds, want[:1]) {
+		t.Errorf("after the folder's hold went the keeper's are %+v", holds)
 	}
 }

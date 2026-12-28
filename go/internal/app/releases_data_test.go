@@ -24,7 +24,8 @@ import (
 //
 //	tables  for each table the number of rows before and after, and one row
 //	        chosen by a condition: its columns before as quote() shows them, and
-//	        the columns that hold something else after, with what they hold
+//	        the columns that hold something else after, with what they hold;
+//	        where a column went, the condition and the columns of after
 //	files   for each settings file the values after the conversion, key by key
 //	new     the files that the conversion adds
 //	copies  files that it adds with the content that a file had before
@@ -46,6 +47,10 @@ type tableExpect struct {
 	Where   string            `json:"where,omitempty"` // the chosen row; none for a table with no rows
 	Row     map[string]string `json:"row,omitempty"`
 	Becomes map[string]string `json:"becomes,omitempty"`
+	// WhereAfter chooses the row after the conversion, where a column of Where
+	// went; Gone are the columns that went.
+	WhereAfter string   `json:"where_after,omitempty"`
+	Gone       []string `json:"gone,omitempty"`
 }
 
 type fileExpect struct {
@@ -203,24 +208,30 @@ func checkTables(t *testing.T, db *sql.DB, want expectation, after bool, when st
 		if x.Where == "" {
 			continue
 		}
-		wantRow := x.Row
+		wantRow, where := x.Row, x.Where
 		if after {
 			wantRow = maps.Clone(x.Row)
 			maps.Copy(wantRow, x.Becomes)
+			for _, c := range x.Gone {
+				delete(wantRow, c)
+			}
+			if x.WhereAfter != "" {
+				where = x.WhereAfter
+			}
 		}
 		cols := slices.Sorted(maps.Keys(wantRow))
 		q := make([]string, len(cols))
 		for i, c := range cols {
 			q[i] = fmt.Sprintf(`quote(%s) AS %s`, c, c)
 		}
-		rows := rowsOf(t, db, fmt.Sprintf(`SELECT %s FROM %s WHERE %s`, strings.Join(q, ", "), table, x.Where), cols)
+		rows := rowsOf(t, db, fmt.Sprintf(`SELECT %s FROM %s WHERE %s`, strings.Join(q, ", "), table, where), cols)
 		if len(rows) != 1 {
-			t.Errorf("%s %s: %d rows where %s, want 1", table, when, len(rows), x.Where)
+			t.Errorf("%s %s: %d rows where %s, want 1", table, when, len(rows), where)
 			continue
 		}
 		for _, c := range cols {
 			if rows[0][c] != wantRow[c] {
-				t.Errorf("%s.%s %s, where %s:\n got  %s\n want %s", table, c, when, x.Where, rows[0][c], wantRow[c])
+				t.Errorf("%s.%s %s, where %s:\n got  %s\n want %s", table, c, when, where, rows[0][c], wantRow[c])
 			}
 		}
 	}
@@ -471,6 +482,14 @@ func TestWriteTheExpectationOfARelease(t *testing.T) {
 	snap := want.Tables["changes_snapshots"]
 	snap.Becomes = map[string]string{"content": sqlQuote(strings.Replace(unquote(snap.Row["content"]), "schema = 1", "schema = 2", 1))}
 	want.Tables["changes_snapshots"] = snap
+	// A service is named by its kind and its name; each of these rows is a folder's.
+	for _, table := range []string{"holds", "launch_files", "waits"} {
+		x := want.Tables[table]
+		x.Becomes = map[string]string{"service_kind": sqlQuote("folder"), "service_name": x.Row["folder"]}
+		x.WhereAfter = strings.Replace(x.Where, "folder =", "service_kind = 'folder' AND service_name =", 1)
+		x.Gone = []string{"folder"}
+		want.Tables[table] = x
+	}
 	// The tables that the modules of this version bring up.
 	inbox := want.Tables["schema"]
 	inbox.Becomes = map[string]string{"version": "4", "min_reader": "2", "written_by": sqlQuote("0.5.0")}

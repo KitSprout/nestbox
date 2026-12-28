@@ -211,7 +211,7 @@ func TestWhatIsConvertedAndHowItIsRecorded(t *testing.T) {
 			counted[l.What] = l.Entries
 		}
 	}
-	if want := map[string]int{"changes": 3, "changes_snapshots": 2, "config/host.toml": 2, "config/folders.toml": 4, "config/rules.toml": 0,
+	if want := map[string]int{"changes": 3, "changes_snapshots": 2, "holds": 1, "waits": 1, "launch_files": 1, "config/host.toml": 2, "config/folders.toml": 4, "config/rules.toml": 0,
 		"state/confirmed/host.toml": 2, "state/confirmed/folders.toml": 3, "state/confirmed/rules.toml": 0}; !maps.Equal(counted, want) {
 		t.Errorf("counted %v", counted)
 	}

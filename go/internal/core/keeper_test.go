@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
+	"nestbox/internal/store"
 )
 
 func TestSpecsAreSentOnlyWhenTheyDiffer(t *testing.T) {
@@ -195,7 +196,7 @@ func TestTheKeeperConnectionCarriesFramesBothWays(t *testing.T) {
 	a, b := net.Pipe()
 	defer a.Close()
 	defer b.Close()
-	w, err := core.New(core.Options{Layout: coretest.TempLayout(t), Version: "1.2.3", Reader: 1, Keeper: a,
+	w, err := core.New(core.Options{Layout: coretest.TempLayout(t), Version: "1.2.3", Reader: store.Form, Keeper: a,
 		InlineWorkers: true})
 	if err != nil {
 		t.Fatal(err)

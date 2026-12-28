@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,14 +24,7 @@ func folderIn(doc map[string]any, short string) map[string]any {
 // runs behave as given.
 func (m *host) setService(s fakeclaude.Service, records string) {
 	m.t.Helper()
-	b, err := json.Marshal(fakeclaude.Control{Service: s, RecordDir: records,
-		Auth: map[string]any{"loggedIn": true, "authMethod": "claude.ai"}})
-	if err != nil {
-		m.t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(m.home, "claude", "control.json"), b, 0o600); err != nil {
-		m.t.Fatal(err)
-	}
+	steer(m.t, m, records, fakeclaude.Control{Service: s})
 }
 
 // A folder held after its service's Claude Code refused the trust twice, the

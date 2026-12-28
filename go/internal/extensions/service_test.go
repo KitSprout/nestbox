@@ -175,8 +175,8 @@ func TestABackgroundServiceThatKeepsEndingIsAProblemUntilARunLasts(t *testing.T)
 func TestABackgroundServiceTurnedOffStaysStoppedUntilTurnedOn(t *testing.T) {
 	w := newWorld(t)
 	w.add(extension.Record{ServiceAsked: true, ServiceOff: true})
-	if _, disabled, _ := w.Keeper.State(); !slices.Equal(disabled, []ipc.Service{service}) {
-		t.Fatalf("the keeper's disabled list is %v", disabled)
+	if _, disabled, holds := w.Keeper.State(); len(disabled) > 0 || !slices.Equal(holds, heldAs("off")) {
+		t.Fatalf("the keeper's holds are %v, its disabled services %v", holds, disabled)
 	}
 	if w.Keeper.PIDOf(service) != 0 {
 		t.Fatal("a service turned off runs")
@@ -189,6 +189,138 @@ func TestABackgroundServiceTurnedOffStaysStoppedUntilTurnedOn(t *testing.T) {
 	w.add(extension.Record{ServiceAsked: true})
 	if w.Keeper.PIDOf(service) == 0 || w.listed().Service.State != extension.ServiceRunning {
 		t.Fatal("turned on, it does not run")
+	}
+	if _, _, holds := w.Keeper.State(); len(holds) > 0 {
+		t.Errorf("turned on, it is held: %v", holds)
+	}
+}
+
+// heldAs is what the keeper is told of the extension's service held for why.
+func heldAs(why string) []ipc.Hold {
+	return []ipc.Hold{{Service: service, Module: extensions.Name, Reason: why}}
+}
+
+// away saves the extension's record as the command line does while no warden
+// runs, and starts the warden again.
+func (w *world) away(rec extension.Record) {
+	w.t.Helper()
+	rec.Source = extension.Source{Kind: extension.FromFolder, Address: filepath.Join(w.Layout.Home, "pinger")}
+	if err := extension.Save(w.Layout, "pinger", rec); err != nil {
+		w.t.Fatal(err)
+	}
+	w.Restart()
+	w.Settle()
+}
+
+// Turned off, or on again, while no warden runs: the next one holds the service
+// and stops it, or lets it go.
+func TestAServiceTurnedOffWhileTheWardenWasAwayIsHeldAndStopped(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceAsked: true})
+	w.away(extension.Record{ServiceAsked: true, ServiceOff: true})
+	if _, _, holds := w.Keeper.State(); !slices.Equal(holds, heldAs("off")) || w.Keeper.PIDOf(service) != 0 {
+		t.Errorf("turned off it runs as %d, held %v", w.Keeper.PIDOf(service), holds)
+	}
+	w.away(extension.Record{ServiceAsked: true})
+	if _, _, holds := w.Keeper.State(); len(holds) > 0 || w.Keeper.PIDOf(service) == 0 {
+		t.Errorf("turned on it runs as %d, held %v", w.Keeper.PIDOf(service), holds)
+	}
+}
+
+// The warden can end between the hold and the stop: the service runs on, held,
+// and is stopped once the next warden hears of it.
+func TestAHeldServiceThatRunsIsStopped(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceAsked: true, ServiceOff: true})
+	sent := len(w.Keeper.Sent(ipc.TypeStop))
+	w.Keeper.Report(ipc.ServiceProc{Service: service, State: ipc.StateRunning, PID: 71})
+	w.Settle()
+	stops := w.Keeper.Sent(ipc.TypeStop)[sent:]
+	if len(stops) != 1 || stops[0].Service != service || stops[0].Mode != ipc.StopGraceful {
+		t.Errorf("stopped by %+v", stops)
+	}
+}
+
+// A service turned off is stopped and nothing else, however long it takes to end:
+// a restart asked for meanwhile would start it again.
+func TestAServiceTurnedOffIsNotAskedToRestartWhileItStops(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceAsked: true})
+	w.Keeper.Lingers = true
+	w.add(extension.Record{ServiceAsked: true, ServiceOff: true})
+	w.changed()
+	if n := len(w.Keeper.Sent(ipc.TypeRestart)); n != 0 {
+		t.Errorf("%d restarts were asked for", n)
+	}
+	w.Keeper.EndStopped()
+	w.Settle()
+	if w.Keeper.PIDOf(service) != 0 {
+		t.Error("it runs again")
+	}
+}
+
+// A stop that the keeper did not take is sent again.
+func TestARefusedStopOfAHeldServiceIsSentAgain(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceAsked: true})
+	w.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeStop: {Code: "busy", Error: "not now"}}
+	w.add(extension.Record{ServiceAsked: true, ServiceOff: true})
+	if w.Keeper.PIDOf(service) == 0 {
+		t.Fatal("it was stopped all the same")
+	}
+	w.Keeper.Refusals = nil
+	w.Advance(time.Minute)
+	if w.Keeper.PIDOf(service) != 0 {
+		t.Error("it runs on, held")
+	}
+}
+
+// What the extension's folder holds is not known while its manifest does not
+// read: a service held stays held. With the extension the hold goes.
+func TestAHoldOnAServiceEndsByTheUsersChoiceOrWithTheExtension(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{})
+	if _, _, holds := w.Keeper.State(); !slices.Equal(holds, heldAs("not_allowed")) {
+		t.Fatalf("not allowed yet it is held as %v", holds)
+	}
+	file := filepath.Join(w.Layout.Home, "pinger", manifest.File)
+	if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.changed()
+	w.Restart()
+	w.Settle()
+	if _, _, holds := w.Keeper.State(); !slices.Equal(holds, heldAs("not_allowed")) || w.Keeper.PIDOf(service) != 0 {
+		t.Errorf("with a manifest that does not read it runs as %d, held %v", w.Keeper.PIDOf(service), holds)
+	}
+	w.add(extension.Record{ServiceOff: true})
+	if _, _, holds := w.Keeper.State(); !slices.Equal(holds, heldAs("off")) {
+		t.Errorf("turned off it is held as %v", holds)
+	}
+	// Turned on again: the record says so, whether or not the folder reads.
+	if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.away(extension.Record{ServiceAsked: true})
+	if _, _, holds := w.Keeper.State(); len(holds) > 0 || w.Keeper.PIDOf(service) == 0 {
+		t.Errorf("turned on with a manifest that does not read it runs as %d, held %v", w.Keeper.PIDOf(service), holds)
+	}
+	w.add(extension.Record{ServiceAsked: true, ServiceOff: true})
+	if err := os.WriteFile(w.Layout.ExtensionRecord("pinger"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.Restart()
+	w.Settle()
+	if _, _, holds := w.Keeper.State(); !slices.Equal(holds, heldAs("off")) || w.Keeper.PIDOf(service) != 0 {
+		t.Errorf("with a record that does not read it runs as %d, held %v", w.Keeper.PIDOf(service), holds)
+	}
+	if err := extension.Remove(w.Layout, "pinger"); err != nil {
+		t.Fatal(err)
+	}
+	w.Restart()
+	w.Settle()
+	if n := len(w.W.Holds(service)); n != 0 {
+		t.Errorf("%d holds are left of a removed extension", n)
 	}
 }
 
@@ -379,8 +511,11 @@ func TestAnExtensionWithAFoldersNameLeavesTheFolderAlone(t *testing.T) {
 		t.Errorf("the extension's end is not noted: %+v", n)
 	}
 	w.add(extension.Record{ServiceAsked: true, ServiceOff: true})
-	if _, off, _ := w.Keeper.State(); !slices.Equal(off, []ipc.Service{service}) || w.Keeper.PIDOf(service) != 0 {
-		t.Errorf("turned off are %+v", off)
+	if _, _, holds := w.Keeper.State(); !slices.Equal(holds, heldAs("off")) || w.Keeper.PIDOf(service) != 0 {
+		t.Errorf("held are %+v", holds)
+	}
+	if n := len(w.W.Holds(ipc.Folder(name))); n != 0 {
+		t.Errorf("the folder has %d holds", n)
 	}
 	if got := w.Keeper.PID(name); got != folder {
 		t.Errorf("the folder's service was %d and is %d", folder, got)

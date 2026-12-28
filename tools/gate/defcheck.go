@@ -34,6 +34,8 @@ var (
 		`(?:IF\s+NOT\s+EXISTS\s+)?(?:[A-Za-z_][A-Za-z0-9_]*\.)?["` + "`" + `]?([A-Za-z_][A-Za-z0-9_]*)`)
 	renameTable = regexp.MustCompile(`(?i)\bALTER\s+TABLE\s+\S+\s+RENAME\s+TO\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)?["` + "`" +
 		`]?([A-Za-z_][A-Za-z0-9_]*)`)
+	// renamedAway is the name a table loses by that.
+	renamedAway = regexp.MustCompile(`(?i)\bALTER\s+TABLE\s+([A-Za-z_][A-Za-z0-9_]*)\s+RENAME\s+TO\b`)
 )
 
 // reservedAllowed says which declarations may be marked reserved (declared
@@ -458,10 +460,20 @@ func (s *defScan) migration(e *env, tm *typedModule, p *typedPackage, lit *ast.C
 		s.bad("%s: a migration's SQL is not a constant, so the tables it creates cannot be checked", where)
 		return
 	}
-	for _, m := range append(createTable.FindAllStringSubmatch(sql, -1), renameTable.FindAllStringSubmatch(sql, -1)...) {
+	// A table that the migration makes and renames within itself is none
+	// afterwards: a table is rebuilt in this way.
+	renamedAt := map[string]int{}
+	for _, at := range renamedAway.FindAllStringSubmatchIndex(sql, -1) {
+		renamedAt[sql[at[2]:at[3]]] = at[0]
+	}
+	for _, at := range append(createTable.FindAllStringSubmatchIndex(sql, -1), renameTable.FindAllStringSubmatchIndex(sql, -1)...) {
+		name := sql[at[2]:at[3]]
+		if later, ok := renamedAt[name]; ok && at[0] < later {
+			continue
+		}
 		entry := p.path + "|" + where
-		if !contains(s.created[m[1]], entry) {
-			s.created[m[1]] = append(s.created[m[1]], entry)
+		if !contains(s.created[name], entry) {
+			s.created[name] = append(s.created[name], entry)
 		}
 	}
 }

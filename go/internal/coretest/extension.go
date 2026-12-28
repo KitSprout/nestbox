@@ -26,11 +26,11 @@ func (x *extensionModule) Declare(d *decl.Decl) { d.ServiceKind(extension.KindOf
 
 func (x *extensionModule) Start(c core.Core) error {
 	x.c = c
-	c.Contribute(core.ExtensionServices(func() (specs []ipc.LaunchSpec, off []ipc.Service) {
-		if x.spec != nil {
-			specs = append(specs, *x.spec)
+	c.Contribute(core.ExtensionServices(func() []ipc.LaunchSpec {
+		if x.spec == nil {
+			return nil
 		}
-		return specs, nil
+		return []ipc.LaunchSpec{*x.spec}
 	}))
 	return nil
 }
