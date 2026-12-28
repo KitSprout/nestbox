@@ -71,6 +71,11 @@ func TestALineThatIsNoEnvelopeIsRefusedAndSaysWhy(t *testing.T) {
 		{"a time with a comma", send(`,"text":"a","sender":{"sent_at":"2026-12-31T09:30:00,5Z"}`), BadArguments, "is not a time in RFC 3339"},
 		{"an answer without error", `{"protocol":2,"type":"answer","id":"r-1"}`, BadArguments, "error is missing"},
 		{"deeper than anything is", send(`,"text":"a","new":` + strings.Repeat("[", 100) + strings.Repeat("]", 100)), BadArguments, "more than 64 objects and lists"},
+		{"a message by the tool's name", `{"protocol":2,"type":"inbox_read","id":"msg-1"}`, BadArguments, "message_id is missing"},
+		{"another mark", `{"protocol":2,"type":"inbox_mark","id":"r-1","message_id":"m","state":"done"}`, BadArguments, `state is "done", which is none of read, unread`},
+		{"an empty answer", `{"protocol":2,"type":"inbox_reply","id":"r-1","message_id":"m","text":""}`, BadArguments, "text is empty"},
+		{"a receiver of nobody", `{"protocol":2,"type":"inbox_reassign","id":"r-1","message_id":"m","to":""}`, BadArguments, "to is empty"},
+		{"a time that is none", `{"protocol":2,"type":"inbox_list","id":"r-1","since":"monday"}`, BadArguments, "since: "},
 		{"health of two lines", `{"protocol":2,"type":"health","id":"s","state":"ok","message":"a\nb"}`, BadArguments, "message must be one line"},
 	} {
 		_, refused := Decode([]byte(c.line))

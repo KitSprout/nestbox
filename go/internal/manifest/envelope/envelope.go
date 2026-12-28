@@ -253,6 +253,14 @@ func alone(body any, has map[string]json.RawMessage) error {
 		if (b.MessageID == "") == (b.SourceMsgID == "") {
 			return errors.New("one of message_id and source_msg_id is needed")
 		}
+	case *InboxReply:
+		if b.Text == "" {
+			return errors.New("text is empty")
+		}
+	case *InboxReassign:
+		if b.To == "" {
+			return errors.New("to is empty")
+		}
 	case *Send:
 		for _, f := range []string{"to", "reply_to", "source_msg_id", "from"} {
 			if raw, ok := has[f]; ok && bytes.Equal(raw, []byte(`""`)) { // no slip becomes a message to nobody

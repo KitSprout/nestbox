@@ -33,7 +33,8 @@ func (*Module) Declare(d *decl.Decl) {
 		manifest.ServiceCapability, manifest.HealthCapability, manifest.PageCapability)
 	d.ProtocolType(envelope.TypeHello, envelope.TypeItem, envelope.TypeReport, envelope.TypeNotice, envelope.TypeAnswer, envelope.TypeAck,
 		envelope.TypeHealth, envelope.TypePage, envelope.TypeSend, envelope.TypeTargets, envelope.TypeProgress, envelope.TypeConfig,
-		envelope.TypePoll, envelope.TypeStatusOf)
+		envelope.TypePoll, envelope.TypeStatusOf, envelope.TypeInboxList, envelope.TypeInboxRead, envelope.TypeInboxClaim, envelope.TypeInboxMark,
+		envelope.TypeInboxReassign, envelope.TypeInboxReply)
 	d.ItemKind(envelope.KindMessage, envelope.KindReply, envelope.KindState, envelope.KindEvent)
 	d.ProtocolError(envelope.ErrBadArguments, envelope.ErrUnknownOperation, envelope.ErrNotAllowed, envelope.ErrNotFound, envelope.ErrTargetUnknown,
 		envelope.ErrTargetAmbiguous, envelope.ErrTooLarge, envelope.ErrTooMany, envelope.ErrFull, envelope.ErrInternal)
