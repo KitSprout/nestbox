@@ -140,6 +140,13 @@ func (a *accountHost) restart(folder string) {
 	a.Advance(time.Second)
 }
 
+// read has the login read now, as a service's output does.
+func (a *accountHost) read() {
+	a.Advance(time.Second)
+	a.m.c.Notify(core.NotifyLoginCheck, core.LoginCheck{Folder: "web", Reason: "account_changed"})
+	a.Settle()
+}
+
 const elsewhereAll = "Logged in to a different account, not yet used in entry, infra, web: if intended, acknowledge this and run 'nestbox restart --all'; otherwise run 'nestbox login renew' to log in again."
 
 func TestAFolderIsMarkedWhileItsServiceRunsUnderAnotherAccountThanTheOneInUse(t *testing.T) {
@@ -174,7 +181,7 @@ func TestAFolderIsMarkedWhileItsServiceRunsUnderAnotherAccountThanTheOneInUse(t 
 	a.restart("entry")
 	before = a.pids()
 	a.cl.SetAuth(loginOf("sam", 0))
-	a.Advance(time.Hour)
+	a.read()
 	back := "The earlier account is logged in again, but not yet used in entry, web: run 'nestbox restart --all'."
 	a.want("the first account again", "entry web", back)
 	if now := a.pids(); now["web"] != before["web"] || now["infra"] != before["infra"] {
@@ -192,7 +199,7 @@ func TestAFolderIsMarkedWhileItsServiceRunsUnderAnotherAccountThanTheOneInUse(t 
 	}
 	// The next change is one of its own.
 	a.cl.SetAuth(loginOf("dana", 0))
-	a.Advance(time.Hour)
+	a.read()
 	a.want("another change", "entry infra web", elsewhereAll)
 }
 
@@ -212,26 +219,26 @@ func TestAnAcknowledgedAccountLeavesTheMarksAndClosesTheEvent(t *testing.T) {
 		}
 	}
 	a.cl.SetAuth(loginOf("dana", 0))
-	a.Advance(time.Hour)
+	a.read()
 	ack()
 	a.want("acknowledged", "entry infra web", "")
 	a.restart("web")
-	a.Advance(3 * time.Hour)
-	a.want("three hours later", "entry infra", "")
+	a.Advance(time.Hour)
+	a.want("an hour later", "entry infra", "")
 
 	// The account before is another one than the recorded now.
 	a.cl.SetAuth(loginOf("sam", 0))
-	a.Advance(time.Hour)
+	a.read()
 	a.want("the first account again", "web", "Logged in to a different account, not yet used in web: if intended, acknowledge this and run 'nestbox restart web'; otherwise run 'nestbox login renew' to log in again.")
 	// Acknowledged once the recorded account is in use again: it does not come back.
 	a.cl.SetAuth(loginOf("dana", 0))
-	a.Advance(time.Hour)
+	a.read()
 	a.want("the recorded account again", "entry infra", "The earlier account is logged in again, but not yet used in entry, infra: run 'nestbox restart --all'.")
 	ack()
-	a.Advance(3 * time.Hour)
+	a.Advance(time.Hour)
 	a.want("acknowledged there", "entry infra", "")
 	a.cl.SetAuth(loginOf("eve", 0))
-	a.Advance(time.Hour)
+	a.read()
 	a.want("a third account", "entry infra web", elsewhereAll)
 }
 
