@@ -148,7 +148,7 @@ func folderFigureSet(in observeIn) map[string]folderFigures {
 			}
 		}
 		fig.LogsMB = -1
-		if n, err := dirBytes(in.Layout.NestLogs(g.Folder), in.Layout.ServiceFiles(ipc.Folder(g.Folder).Parts())); err == nil {
+		if n, err := dirBytes(in.Layout.ServiceLogs(ipc.Folder(g.Folder).Parts()), in.Layout.OlderServiceLogs(g.Folder), in.Layout.ServiceFiles(ipc.Folder(g.Folder).Parts())); err == nil {
 			fig.LogsMB = toMB(n)
 		}
 		out[g.Folder] = fig

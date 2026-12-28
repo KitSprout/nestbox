@@ -122,7 +122,8 @@ func TestAFailedHookInTheSecondLineFormCountsWhenItIsTheFirstHook(t *testing.T) 
 	}
 }
 
-// The debug logs are read in a folder whose name means something in a pattern.
+// The debug logs are read at each place they may lie, also in a folder whose name
+// means something in a pattern.
 func TestTheDebugLogsAreReadInAFolderOfAnyName(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "Disk [1]")
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -134,8 +135,12 @@ func TestTheDebugLogsAreReadInAFolderOfAnyName(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	out, err := scanDir(context.Background(), scanIn{dir: dir})
-	if err != nil || len(out.pos) != 1 || out.pos[log] == 0 {
+	older := filepath.Join(t.TempDir(), "debug-cse_2.log")
+	if err := os.WriteFile(older, []byte("a line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := scanDir(context.Background(), scanIn{dirs: []string{dir, filepath.Join(dir, "absent"), filepath.Dir(older)}})
+	if err != nil || len(out.pos) != 2 || out.pos[log] == 0 || out.pos[older] == 0 {
 		t.Errorf("read %v, %v", out.pos, err)
 	}
 }

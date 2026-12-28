@@ -33,6 +33,7 @@ const mb = 1 << 20
 // notification and reads the status.
 type probe struct {
 	c      core.Core
+	spec   func(lay layout.Layout, folder string, d *core.SpecDraft)
 	sweeps []core.Sweep
 }
 
@@ -40,6 +41,9 @@ func (*probe) Name() string       { return "probe" }
 func (*probe) Declare(*decl.Decl) {}
 func (p *probe) Start(c core.Core) error {
 	p.c = c
+	if p.spec != nil {
+		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { p.spec(c.Layout(), folder, d) }))
+	}
 	if _, err := c.SettingsFiles().Reload(); err != nil {
 		return err
 	}
@@ -63,6 +67,7 @@ type rigOpts struct {
 	before  func(lay layout.Layout)
 	logs    resources.Logs
 	keeper  int // the keeper's pid
+	spec    func(lay layout.Layout, folder string, d *core.SpecDraft)
 }
 
 func writeSettings(t testing.TB, lay layout.Layout, o rigOpts) {
@@ -82,7 +87,7 @@ func writeSettings(t testing.TB, lay layout.Layout, o rigOpts) {
 
 func newRig(t *testing.T, o rigOpts) *rig {
 	t.Helper()
-	r := &rig{t: t, p: &probe{}, sys: &sysinfo.Fixed{}, procs: coretest.NewFakeProc()}
+	r := &rig{t: t, p: &probe{spec: o.spec}, sys: &sysinfo.Fixed{}, procs: coretest.NewFakeProc()}
 	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 50 << 30})
 	r.sys.SetMemory(sysinfo.Memory{Total: 16 << 30, Available: 8 << 30})
 	opts := []resources.Option{resources.WithSysinfo(r.sys), resources.WithProc(r.procs)}
@@ -169,9 +174,9 @@ log_total_partition_pct = "off"
 log_retention = "off"
 log_file_mb = "off"`, before: func(lay layout.Layout) {
 		logs = lay.Logs()
-		old = filepath.Join(logs, "nests", "web", "session-1.jsonl")
-		mid = filepath.Join(logs, "nests", "web", "session-2.jsonl")
-		newest = filepath.Join(logs, "nests", "docs", "debug-3.log")
+		old = filepath.Join(logs, "services", "folder", "web", "session-1.jsonl")
+		mid = filepath.Join(logs, "services", "folder", "web", "session-2.jsonl")
+		newest = filepath.Join(logs, "services", "folder", "docs", "debug-3.log")
 		hooks = filepath.Join(logs, "hooks", "hooks-20261130.jsonl")
 		now := coretest.Start
 		file(t, now, old, 400<<10, 5*time.Hour)
@@ -190,7 +195,7 @@ log_file_mb = "off"`, before: func(lay layout.Layout) {
 		t.Fatalf("%d log_cap_reached events", n)
 	}
 	// The cap is reached again later: no second event inside a day.
-	file(t, r.h.Clock.Now(), filepath.Join(logs, "nests", "web", "debug.log"), 900<<10, 0)
+	file(t, r.h.Clock.Now(), filepath.Join(logs, "services", "folder", "web", "debug.log"), 900<<10, 0)
 	r.jump(2 * time.Hour)
 	if exists(hooks) {
 		t.Error("the second overflow was not trimmed")
@@ -199,7 +204,7 @@ log_file_mb = "off"`, before: func(lay layout.Layout) {
 		t.Errorf("%d events after a second overflow within a day, want 1", n)
 	}
 	// After the interval it is told again, as a record of its own.
-	file(t, r.h.Clock.Now(), filepath.Join(logs, "nests", "web", "debug-4.log"), 1100<<10, 0)
+	file(t, r.h.Clock.Now(), filepath.Join(logs, "services", "folder", "web", "debug-4.log"), 1100<<10, 0)
 	r.jump(25 * time.Hour)
 	evs := r.h.EventsOf("log_cap_reached")
 	if len(evs) != 2 || evs[1].Started.Sub(evs[0].Started) < 24*time.Hour {
@@ -212,8 +217,8 @@ func TestTheTotalCapOfThePartitionShareAppliesWhenItIsTheSmaller(t *testing.T) {
 	r := newRig(t, rigOpts{limits: `log_total_mb = 500
 log_total_partition_pct = 10
 log_retention = "off"`, before: func(lay layout.Layout) {
-		a = filepath.Join(lay.Logs(), "nests", "a", "service.log")
-		b = filepath.Join(lay.Logs(), "nests", "b", "service.log")
+		a = filepath.Join(lay.Logs(), "services", "folder", "a", "service.log")
+		b = filepath.Join(lay.Logs(), "services", "folder", "b", "service.log")
 		file(t, coretest.Start, a, 600<<10, 4*time.Hour)
 		file(t, coretest.Start, b, 600<<10, 3*time.Hour)
 	}})
@@ -277,7 +282,7 @@ func (r *rig) lastSweep() logx.Record {
 func TestTheHourlySweepRecordsWhatNestboxItselfTakes(t *testing.T) {
 	const keeper = 4242
 	r := newRig(t, rigOpts{keeper: keeper, limits: `log_retention = "off"`, before: func(lay layout.Layout) {
-		file(t, coretest.Start, filepath.Join(lay.Logs(), "nests", "web", "service.log"), 3000, time.Hour)
+		file(t, coretest.Start, filepath.Join(lay.Logs(), "services", "folder", "web", "service.log"), 3000, time.Hour)
 	}})
 	r.sys.SetResident(map[int]int64{os.Getpid(): 31 * mb, keeper: 25 * mb, 7: mb})
 	r.jump(time.Hour)
@@ -318,7 +323,7 @@ log_total_partition_pct = "off"
 disk_free_pct = "off"
 memory_free_pct = "off"`, before: func(lay layout.Layout) {
 		for i, age := range []time.Duration{9000 * time.Hour, 5000 * time.Hour, time.Hour} {
-			p := filepath.Join(lay.Logs(), "nests", "web", "session-"+string(rune('a'+i))+".jsonl")
+			p := filepath.Join(lay.Logs(), "services", "folder", "web", "session-"+string(rune('a'+i))+".jsonl")
 			logs = append(logs, p)
 			file(t, coretest.Start, p, 3*mb, age)
 		}
@@ -331,7 +336,7 @@ memory_free_pct = "off"`, before: func(lay layout.Layout) {
 			t.Errorf("%s: %v %v", p, fi, err)
 		}
 	}
-	if rotated, _ := filepath.Glob(filepath.Join(r.h.Layout.Logs(), "nests", "web", "*-2*")); len(rotated) != 0 {
+	if rotated, _ := filepath.Glob(filepath.Join(r.h.Layout.Logs(), "services", "folder", "web", "*-2*")); len(rotated) != 0 {
 		t.Errorf("rotated with the size cap off: %v", rotated)
 	}
 	for _, code := range []string{"disk_low", "memory_low", "log_cap_reached"} {
@@ -350,7 +355,7 @@ func TestAFileOverTheSizeIsRotatedOnceAndItsCopyIsLeftAlone(t *testing.T) {
 	r := newRig(t, rigOpts{limits: `log_file_mb = 1
 log_total_mb = "off"
 log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
-		path = filepath.Join(lay.Logs(), "nests", "web", "debug.log")
+		path = filepath.Join(lay.Logs(), "services", "folder", "web", "debug.log")
 		file(t, coretest.Start, path, 3*mb, 0)
 	}})
 	copies, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "debug-*.log"))
@@ -369,7 +374,7 @@ func TestAServiceLogInUseIsEmptiedAtTheCapNotDeleted(t *testing.T) {
 	newRig(t, rigOpts{limits: `log_total_mb = 1
 log_file_mb = "off"
 log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
-		path = filepath.Join(lay.Logs(), "nests", "web", "debug.log")
+		path = filepath.Join(lay.Logs(), "services", "folder", "web", "debug.log")
 		other = filepath.Join(lay.Logs(), "hooks", "tools-20261130.jsonl")
 		file(t, coretest.Start, path, 2*mb, time.Minute)
 		file(t, coretest.Start, other, 100<<10, 5*time.Hour)
@@ -379,6 +384,76 @@ log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
 	}
 	if exists(other) {
 		t.Error("the deletable file stayed while an open one was emptied")
+	}
+}
+
+// The logs that a version before 0.5.0 left stay where they are and go by the same
+// rules as the new ones, together with them, until nothing is left there.
+func TestTheOlderServiceLogsAreSweptWithTheNewOnesUntilNothingIsLeft(t *testing.T) {
+	var past, oldest, older, newer, linked, mine string
+	r := newRig(t, rigOpts{limits: `log_total_mb = 1
+log_file_mb = "off"
+log_total_partition_pct = "off"
+log_retention = "48h"`, before: func(lay layout.Layout) {
+		past = filepath.Join(lay.OlderServiceLogs("gone"), "service.log")
+		oldest = filepath.Join(lay.ServiceLogs("extension", "notes"), "service.log")
+		older = filepath.Join(lay.OlderServiceLogs("web"), "debug-1.log")
+		newer = filepath.Join(lay.ServiceLogs("folder", "web"), "service.log")
+		file(t, coretest.Start, past, 100, 49*time.Hour)
+		file(t, coretest.Start, oldest, 400<<10, 5*time.Hour)
+		file(t, coretest.Start, older, 400<<10, 4*time.Hour)
+		file(t, coretest.Start, newer, 400<<10, 3*time.Hour)
+		user := t.TempDir()
+		mine = filepath.Join(user, "mine.log")
+		file(t, coretest.Start, mine, 100, 9000*time.Hour)
+		linked = filepath.Join(lay.OlderServiceLogs("docs"), "elsewhere")
+		if err := os.MkdirAll(filepath.Dir(linked), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(user, linked); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	lay := r.h.Layout
+	if exists(filepath.Dir(past)) || exists(oldest) {
+		t.Errorf("past the retention %v, the oldest of both places over the cap %v", exists(filepath.Dir(past)), exists(oldest))
+	}
+	if !exists(older) || !exists(newer) || !exists(linked) || !exists(mine) {
+		t.Errorf("gone: older %v newer %v, the link %v, what it leads to %v", !exists(older), !exists(newer), !exists(linked), !exists(mine))
+	}
+	if err := os.Remove(linked); err != nil {
+		t.Fatal(err)
+	}
+	r.jump(45 * time.Hour)
+	if exists(older) || !exists(lay.OlderServiceLogs("")) && !exists(newer) {
+		t.Errorf("the older log %v, the newer %v", exists(older), exists(newer))
+	}
+	if exists(lay.OlderServiceLogs("")) {
+		t.Error("the older place is still there with nothing in it")
+	}
+	if !exists(lay.ServiceLogs("", "")) {
+		t.Error("the place of the logs is gone")
+	}
+}
+
+// The debug log of a service that runs is held open wherever its launch spec has it,
+// and before the keeper has said what runs, at both places.
+func TestTheDebugLogOfARunningServiceStaysAtTheOlderPlaceToo(t *testing.T) {
+	var held, left string
+	r := newRig(t, rigOpts{folders: []string{"web"}, limits: `log_retention = "48h"`, before: func(lay layout.Layout) {
+		held, left = lay.OlderServiceDebugLog("web"), lay.ServiceDebugLog("folder", "web")
+		file(t, coretest.Start, held, 100, 9000*time.Hour)
+		file(t, coretest.Start, left, 100, 9000*time.Hour)
+	}, spec: func(lay layout.Layout, folder string, d *core.SpecDraft) {
+		d.Exe, d.Cwd = "/c/claude", "/srv/"+folder
+		d.Args = []string{"--debug-file", lay.OlderServiceDebugLog(folder)}
+	}})
+	if !exists(held) || !exists(left) {
+		t.Fatalf("at the start: %v, %v", exists(held), exists(left))
+	}
+	r.jump(time.Hour)
+	if !exists(held) || exists(left) {
+		t.Errorf("the log in use is there: %v; the one nobody writes to: %v", exists(held), exists(left))
 	}
 }
 
@@ -413,7 +488,7 @@ func TestOnlyTheTemporaryEntriesAreDeletedAndNeverWhatALinkPointsTo(t *testing.T
 		file(t, now, record, 100, 9000*time.Hour)
 		version = filepath.Join(lay.ClaudeVersions(), "2.0.1", "claude")
 		file(t, now, version, 100, 9000*time.Hour)
-		logLink = filepath.Join(lay.Logs(), "nests", "web", "debug.log")
+		logLink = filepath.Join(lay.Logs(), "services", "folder", "web", "debug.log")
 		if err := os.MkdirAll(filepath.Dir(logLink), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -551,13 +626,13 @@ func TestDriveNearlyFullOpensTheEventAndTrimsTheLogsAtOnce(t *testing.T) {
 	r := newRig(t, rigOpts{limits: `log_total_mb = 1
 log_file_mb = "off"
 log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
-		big = filepath.Join(lay.Logs(), "nests", "web", "session-1.jsonl")
+		big = filepath.Join(lay.Logs(), "services", "folder", "web", "session-1.jsonl")
 		small = filepath.Join(lay.Logs(), "hooks", "hooks-20261201.jsonl")
 		file(t, coretest.Start, big, 600<<10, 3*time.Hour)
 		file(t, coretest.Start, small, 100<<10, time.Hour)
 	}})
 	// Within the cap at start. Logs then grow past it and the disk is 3 percent free.
-	file(t, r.h.Clock.Now(), filepath.Join(r.h.Layout.Logs(), "nests", "web", "session-2.jsonl"), 600<<10, 0)
+	file(t, r.h.Clock.Now(), filepath.Join(r.h.Layout.Logs(), "services", "folder", "web", "session-2.jsonl"), 600<<10, 0)
 	r.sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 3 << 30})
 	r.h.Advance(time.Minute) // a minute, not the hour: the low reading sweeps by itself
 	if r.openOf("disk_low") != 1 {
@@ -573,8 +648,8 @@ log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
 
 func TestEachFoldersMemoryAndLogUseAreInTheStatus(t *testing.T) {
 	r := newRig(t, rigOpts{folders: []string{"web", "docs", "idle"}, before: func(lay layout.Layout) {
-		file(t, coretest.Start, filepath.Join(lay.NestLogs("web"), "debug.log"), 3*mb, 0)
-		file(t, coretest.Start, filepath.Join(lay.NestLogs("docs"), "debug.log"), mb/2, 0)
+		file(t, coretest.Start, filepath.Join(lay.ServiceLogs("folder", "web"), "debug.log"), 3*mb, 0)
+		file(t, coretest.Start, filepath.Join(lay.ServiceLogs("folder", "docs"), "debug.log"), mb/2, 0)
 		file(t, coretest.Start, filepath.Join(lay.ServiceFiles(ipc.Folder("docs").Parts()), "settings.json"), mb/2, 0)
 	}, limits: `log_file_mb = "off"`})
 	r.procs.Add(
@@ -832,7 +907,7 @@ func TestAQuietRunningServicesDebugLogIsEmptiedAtTheCapNotDeleted(t *testing.T) 
 	r := newRig(t, rigOpts{folders: []string{"web"}, limits: `log_total_mb = 1
 log_file_mb = "off"
 log_total_partition_pct = "off"`})
-	path := filepath.Join(r.h.Layout.Logs(), "nests", "web", "debug.log")
+	path := filepath.Join(r.h.Layout.Logs(), "services", "folder", "web", "debug.log")
 	other := filepath.Join(r.h.Layout.Logs(), "hooks", "tools-20261130.jsonl")
 	file(t, r.h.Clock.Now(), path, 2*mb, 5*time.Hour)
 	file(t, r.h.Clock.Now(), other, 100<<10, 6*time.Hour)

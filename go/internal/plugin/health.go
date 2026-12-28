@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -365,7 +366,7 @@ func (m *Module) onEnabled(ch facts.Change) {
 
 // scanIn is what a log scan worker is given; scanOut what it returns.
 type scanIn struct {
-	dir   string
+	dirs  []string
 	pos   map[string]int64
 	since time.Time
 }
@@ -393,22 +394,23 @@ func (m *Module) scanLogs(folder string) {
 	if t := h.lastSignal[folder]; t.After(since) {
 		since = t
 	}
-	dir := c.Layout().NestLogs(folder)
+	dirs := []string{c.Layout().ServiceLogs(ipc.Folder(folder).Parts()), c.Layout().OlderServiceLogs(folder)}
+	inThem := func(p string) bool { return slices.Contains(dirs, filepath.Dir(p)) }
 	pos := map[string]int64{}
 	for p, off := range h.logPos {
-		if filepath.Dir(p) == dir {
+		if inThem(p) {
 			pos[p] = off
 		}
 	}
 	h.scanning[folder] = true
-	core.Go(c, "plugin.scan_logs", scanWorkerLimit, scanIn{dir: dir, pos: pos, since: since},
+	core.Go(c, "plugin.scan_logs", scanWorkerLimit, scanIn{dirs: dirs, pos: pos, since: since},
 		scanDir, func(out scanOut, err error) {
 			h.scanning[folder] = false
 			if err != nil {
 				return
 			}
 			for p := range h.logPos {
-				if filepath.Dir(p) == dir {
+				if inThem(p) {
 					delete(h.logPos, p)
 				}
 			}
@@ -424,11 +426,15 @@ func (m *Module) scanLogs(folder string) {
 }
 
 // scanDir scans every session debug log of a folder (debug-*.log beside
-// the service's own) from where the last scan stopped.
+// the service's own, also where the versions before 0.5.0 had them) from where the last scan stopped.
 func scanDir(_ context.Context, in scanIn) (scanOut, error) {
-	files, err := fsx.Match(in.dir, claudetext.SessionLogName("*"))
-	if err != nil {
-		return scanOut{}, err
+	var files []string
+	for _, dir := range in.dirs {
+		found, err := fsx.Match(dir, claudetext.SessionLogName("*"))
+		if err != nil {
+			return scanOut{}, err
+		}
+		files = append(files, found...)
 	}
 	out := scanOut{pos: map[string]int64{}}
 	for _, p := range files {

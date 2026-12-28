@@ -23,7 +23,7 @@ func TestAServiceStartsWithItsCommandLineAndItsSettingsFile(t *testing.T) {
 	s := w.spec("alpha")
 	l := w.h.Layout
 	want := []string{"remote-control", "--name", "box/alpha", "--remote-control-session-name-prefix", "box-alpha",
-		"--settings", l.ServiceSettings(ipc.Folder("alpha").Parts()), "--debug-file", l.NestDebugLog("alpha")}
+		"--settings", l.ServiceSettings(ipc.Folder("alpha").Parts()), "--debug-file", l.ServiceDebugLog("folder", "alpha")}
 	if strings.Join(s.Args, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("args %q\nwant %q", s.Args, want)
 	}

@@ -411,6 +411,34 @@ func OutputEnd(out Message, pid int) string {
 	return text
 }
 
+// RunOutput is the output of the run of pid in an output message: its
+// standard output and standard error, from where the run begins to where the
+// next one does.
+func RunOutput(out Message, pid int) []byte {
+	part := func(b []byte, from, to int) []byte {
+		from, to = min(max(from, 0), len(b)), min(max(to, 0), len(b))
+		if to < from {
+			to = from
+		}
+		return b[from:to]
+	}
+	for i, r := range out.Runs {
+		if r.PID != pid {
+			continue
+		}
+		oEnd, eEnd := len(out.Stdout), len(out.Stderr)
+		if i+1 < len(out.Runs) {
+			oEnd, eEnd = out.Runs[i+1].Stdout, out.Runs[i+1].Stderr
+		}
+		b := slices.Clone(part(out.Stdout, r.Stdout, oEnd))
+		return append(append(b, '\n'), part(out.Stderr, r.Stderr, eEnd)...)
+	}
+	if len(out.Runs) > 0 {
+		return nil // the run's output is no longer kept
+	}
+	return append(slices.Clone(out.Stdout), out.Stderr...)
+}
+
 // Encode returns a message's JSON with V set to this build's protocol
 // version.
 func Encode(m Message) ([]byte, error) {

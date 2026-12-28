@@ -25,7 +25,7 @@ const (
 // debug log.
 func (w *world) writeCopy(id string, recs ...string) {
 	w.t.Helper()
-	dir := w.Layout.NestLogs("web")
+	dir := w.Layout.ServiceLogs("folder", "web")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		w.t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func (w *world) writeCopy(id string, recs ...string) {
 // warden's clock.
 func (w *world) serviceLog(msgs ...string) {
 	w.t.Helper()
-	w.appendLog(w.Layout.NestDebugLog("web"), msgs...)
+	w.appendLog(w.Layout.ServiceDebugLog("folder", "web"), msgs...)
 }
 
 func (w *world) appendLog(path string, msgs ...string) {
@@ -126,7 +126,7 @@ func TestATranscriptCopyOlderThanItsProcessIsNotRead(t *testing.T) {
 	w.sessionProc(700, "cse_q", coretest.Start)
 	w.writeCopy("cse_q", recStart, recUser, recResult)
 	old := coretest.Start.Add(-time.Minute) // written before the process started
-	if err := os.Chtimes(filepath.Join(w.Layout.NestLogs("web"), "bridge-transcript-cse_q.jsonl"), old, old); err != nil {
+	if err := os.Chtimes(filepath.Join(w.Layout.ServiceLogs("folder", "web"), "bridge-transcript-cse_q.jsonl"), old, old); err != nil {
 		t.Fatal(err)
 	}
 	w.Advance(20 * time.Second)
@@ -143,7 +143,7 @@ func TestASessionWhoseProcessEndedIsArchivedWhenItsDebugLogSaysSo(t *testing.T) 
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Signal("web", "cse_b", "SessionStart", nil)
 	w.Advance(5 * time.Second)
-	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_a.log"),
+	w.appendLog(filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_a.log"),
 		"[DEBUG] [print.ts] end_session received, reason=archived")
 	w.proc.Remove(700)
 	w.proc.Remove(701)
@@ -154,6 +154,22 @@ func TestASessionWhoseProcessEndedIsArchivedWhenItsDebugLogSaysSo(t *testing.T) 
 	}
 	if got["cse_a"] != "archived" || got["cse_b"] != "active" {
 		t.Fatalf("states %v: want cse_a archived, cse_b active (a process end alone is no archive)", got)
+	}
+}
+
+// The files of a session that an earlier version's service held stay where that
+// version had them: it is archived by them after an update too.
+func TestASessionOfBeforeAnUpdateIsArchivedByItsLogAtTheOlderPlace(t *testing.T) {
+	w := newWorld(t, "2.1.350", nil)
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "SessionStart", nil)
+	w.Advance(5 * time.Second)
+	w.appendLog(filepath.Join(w.Layout.OlderServiceLogs("web"), "debug-cse_a.log"),
+		"[DEBUG] [print.ts] end_session received, reason=archived")
+	w.proc.Remove(700)
+	w.Advance(5 * time.Second)
+	if e := w.entry("cse_a"); e.State != "archived" {
+		t.Fatalf("state %q", e.State)
 	}
 }
 
@@ -248,7 +264,7 @@ func TestASessionArchivedFromTheAppIsArchivedThoughItsSessionEndCameFirst(t *tes
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Signal("web", "cse_b", "SessionStart", nil)
 	w.Advance(5 * time.Second)
-	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_a.log"),
+	w.appendLog(filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_a.log"),
 		"[DEBUG] [print.ts] end_session received, reason=archived")
 	w.Signal("web", "cse_a", "SessionEnd", map[string]string{"reason": "other"})
 	w.Signal("web", "cse_b", "SessionEnd", map[string]string{"reason": "other"})

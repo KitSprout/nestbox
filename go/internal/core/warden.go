@@ -180,6 +180,8 @@ type Warden struct {
 	waits  map[ipc.Service][]whenidle.Wait
 	keeper keeperState
 	book   *services.Book // the record of each service
+	// serviceLogs writes the log of each service.
+	serviceLogs *services.Log
 
 	changes *change.Service
 
@@ -263,7 +265,19 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		Write: func(of ipc.Service, fn func(*store.Tx) error, after func()) {
 			w.write("core.service", "a service's record could not be written", fn, after, of)
 		},
-		Listed: func(of ipc.Service) bool { return slices.Contains(w.services(), of) }})
+		Listed: func(of ipc.Service) bool { return slices.Contains(w.services(), of) },
+		Ended:  func(e services.End) { w.serviceLogs.Ended(e) }})
+	w.serviceLogs = services.NewLog(services.LogOptions{Clock: w.clk,
+		Path: func(of ipc.Service) string { return o.Layout.ServiceLog(of.Parts()) },
+		Output: func(of ipc.Service, done func(ipc.Message)) {
+			w.sendKeeper(ipc.Message{Type: ipc.TypeGetOutput, Service: of}, done)
+		},
+		Work: func(fn func() error, done func(error)) {
+			w.work("service_log", 0, func(context.Context) (any, error) { return nil, fn() }, func(_ any, err error) { done(err) })
+		},
+		Failed: func(of ipc.Service, err error) {
+			w.logOf(of).WarnErr("core.service_log", logx.Code(err, "file_write"), "a service's output could not be kept")
+		}})
 	return w, nil
 }
 

@@ -219,7 +219,7 @@ func TestTheEndTimeIsSetWhenASessionLeavesActiveAndClearedWhenItResumes(t *testi
 		t.Fatalf("an active session has an end time %v", e.EndedAt)
 	}
 	w.Advance(5 * time.Second)
-	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_a.log"),
+	w.appendLog(filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_a.log"),
 		"[DEBUG] [print.ts] end_session received, reason=archived")
 	w.proc.Remove(700)
 	w.Advance(5 * time.Second)

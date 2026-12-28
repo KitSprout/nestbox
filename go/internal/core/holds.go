@@ -104,6 +104,20 @@ func (s Services) OnPurpose(of ipc.Service) { s.h.w.book.OnPurpose(of) }
 // Record is what is known of the service's runs; false before it ran.
 func (s Services) Record(of ipc.Service) (services.Record, bool) { return s.h.w.book.Of(of) }
 
+// SetLogFileBytes sets the size at which a service's log is rotated; 0 turns that off.
+func (s Services) SetLogFileBytes(n int64) { s.h.w.serviceLogs.SetMaxBytes(n) }
+
+// DebugLog is where the folder's service writes its debug log: the place its launch
+// spec gives it, which is another for one that an earlier version made.
+func (s Services) DebugLog(folder string) string {
+	of := ipc.Folder(folder)
+	spec, _ := s.h.w.facts.Spec(of)
+	if i := slices.Index(spec.Args, "--debug-file") + 1; i > 0 && i < len(spec.Args) {
+		return spec.Args[i]
+	}
+	return s.h.w.o.Layout.ServiceDebugLog(of.Parts())
+}
+
 // Keeper sends a message to the keeper; done, when not nil, gets its answer
 // (ack or output).
 func (s Services) Keeper(m ipc.Message, done func(ipc.Message)) { s.h.w.sendKeeper(m, done) }

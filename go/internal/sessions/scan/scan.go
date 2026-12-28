@@ -5,10 +5,12 @@ package scan
 
 import (
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
 	"nestbox/internal/claudetext"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/sessions/files"
@@ -78,17 +80,30 @@ type Out struct {
 	Opens       map[string][]files.OpenLine // by folder, the lines saying a session could not open
 }
 
+// logFolders are the folders a session's files may lie in beside its service's
+// debug log: those of a session that an earlier version's service held stay where
+// that version had them.
+func logFolders(lay layout.Layout, folder string) []string {
+	return []string{lay.ServiceLogs(ipc.Folder(folder).Parts()), lay.OlderServiceLogs(folder)}
+}
+
 // places are where a session's transcript copy may lie when the
 // service's debug log names none: beside the service's debug log (up to
 // 2.1.328) and under the home's .claude/child-logs (from 2.1.332).
 func places(lay layout.Layout, folder, id string) []string {
-	return []string{filepath.Join(lay.NestLogs(folder), claudetext.CopyName(id)),
-		filepath.Join(lay.ClaudeChildLogs(), claudetext.CopyName(id))}
+	var out []string
+	for _, dir := range append(logFolders(lay, folder), lay.ClaudeChildLogs()) {
+		out = append(out, filepath.Join(dir, claudetext.CopyName(id)))
+	}
+	return out
 }
 
-// sessionDebugLog is a session's own debug log, beside the service's.
-func sessionDebugLog(lay layout.Layout, folder, id string) string {
-	return filepath.Join(lay.NestLogs(folder), claudetext.SessionLogName(id))
+// inDebugLog reports whether says holds of a session's own debug log, beside the
+// service's.
+func inDebugLog(lay layout.Layout, folder, id string, says func(path string) bool) bool {
+	return slices.ContainsFunc(logFolders(lay, folder), func(dir string) bool {
+		return says(filepath.Join(dir, claudetext.SessionLogName(id)))
+	})
 }
 
 // Run finds the Claude Code processes whose parent is a running service
@@ -161,13 +176,14 @@ func Run(in In) (Out, error) {
 				}
 				tr = files.FindTranscript(named, places(in.Lay, s.Folder, id), s.Start)
 			}
-			out.Archived[id] = files.Archived(sessionDebugLog(in.Lay, s.Folder, id), tr, s.Start)
+			out.Archived[id] = inDebugLog(in.Lay, s.Folder, id, func(log string) bool { return files.Archived(log, tr, s.Start) })
 		}
 	}
 	for id, e := range in.Ending {
 		if served[e.Folder] && !running[id] {
-			out.EndArchived[id] = files.ArchivedAt(sessionDebugLog(in.Lay, e.Folder, id), e.Start.Add(-ExitNear),
-				e.Start.Add(ExitNear))
+			out.EndArchived[id] = inDebugLog(in.Lay, e.Folder, id, func(log string) bool {
+				return files.ArchivedAt(log, e.Start.Add(-ExitNear), e.Start.Add(ExitNear))
+			})
 		}
 	}
 	return out, nil
