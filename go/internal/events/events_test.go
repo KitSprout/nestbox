@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -58,7 +59,7 @@ func newEnvWith(t *testing.T, extra ...decl.Code) *env {
 		t.Fatal(err)
 	}
 	e := &env{lay: lay, clk: clocktest.New(t0), sink: &logtest.Sink{}}
-	e.db, err = store.Open(lay, store.Options{Reader: 1, Version: "1.0.0", Clock: e.clk})
+	e.db, err = store.Open(lay, store.Options{Reader: 2, Version: "1.0.0", Clock: e.clk})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +170,7 @@ func TestAnEventNeedsTheUserOnlyWhileItIsOpen(t *testing.T) {
 	if err := e.s.Ack(ctx, acked, "terminal"); err != nil {
 		t.Fatal(err)
 	}
-	for id, state := range map[int64]events.State{resolved: events.Resolved, acked: events.Acknowledged} {
+	for id, state := range map[int64]events.State{resolved: events.Closed, acked: events.Acknowledged} {
 		if ev := find(t, e.list(t, true), id); ev.State != state || ev.NeedsUser() {
 			t.Errorf("a closed event is %q, needs the user: %v", ev.State, ev.NeedsUser())
 		}
@@ -229,7 +230,7 @@ func TestAnEventClosesWhenItsCauseClearsAndTheSameMatterThenOpensAgain(t *testin
 		t.Fatal("the event is still open")
 	}
 	ev := find(t, e.list(t, true), id)
-	if ev.State != events.Resolved || !ev.Ended.Equal(t0.Add(time.Hour)) || ev.MarkedBy != "" {
+	if ev.State != events.Closed || !ev.Ended.Equal(t0.Add(time.Hour)) || ev.MarkedBy != "" {
 		t.Errorf("closed event: %+v", ev)
 	}
 	// Nothing open is not an error.
@@ -358,100 +359,164 @@ func TestAnAcknowledgedMatterOpensNoRepeatedEventUntilItsCauseClears(t *testing.
 	}
 }
 
-func TestAMigratedInformationEventBecomesARecordThatNeverOpens(t *testing.T) {
-	e := newEnv(t)
-	// An event of the former information kind, as an earlier build stored it:
-	// open, then one shown and closed.
-	err := e.db.Tx(ctx, func(tx *store.Tx) error {
-		_, err := tx.Exec(`INSERT INTO events (code, kind, host, folder, what, state, dedupe_key, started_at,
-			updated_at, ended_at, shown) VALUES ('folder_recovered', 'info', 'mini', 'web', 'web is back.', 'open',
-			'["folder_recovered","mini","web",""]', ?, ?, 0, 0), ('folder_recovered', 'info', 'mini', 'api',
-			'api is back.', 'resolved', '["folder_recovered","mini","api",""]', ?, ?, ?, 1)`,
-			t0.UnixMilli(), t0.UnixMilli(), t0.UnixMilli(), t0.UnixMilli(), t0.Add(time.Second).UnixMilli())
-		return err
-	})
+// migrated makes the tables as they were after the migration at, lets put write
+// rows there, runs the later migrations and gives the rows as id|code|kind|
+// state|held|opening handed out|end handed out, with the time of the end.
+func migrated(t *testing.T, at int, put func(db *sql.DB)) []string {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var d = decl.New(events.Module)
+	defer db.Close()
+	d := decl.New(events.Module)
 	events.Declare(d)
-	var step string
 	for _, m := range d.Migrations() {
-		if m.Version == 2 {
-			step = m.SQL
+		if m.Version == at+1 {
+			put(db)
+		}
+		if _, err := db.Exec(m.SQL); err != nil {
+			t.Fatalf("migration %d: %v", m.Version, err)
 		}
 	}
-	if step == "" {
-		t.Fatal("the second migration is missing")
-	}
-	if err := e.db.Tx(ctx, func(tx *store.Tx) error { _, err := tx.Exec(step); return err }); err != nil {
+	rows, err := db.Query(`SELECT id || '|' || code || '|' || kind || '|' || state || '|' || held || '|' || opening_handed_out || '|' ||
+		end_handed_out || '|' || ended_at FROM events ORDER BY id`)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := e.open(t); len(got) != 0 {
-		t.Errorf("a former information event is still open: %v", ids(got))
-	}
-	all := e.list(t, true)
-	if len(all) != 2 {
-		t.Fatalf("events after the step: %d", len(all))
-	}
-	for _, ev := range all {
-		if ev.Kind != events.Record || ev.State != "" || ev.Ended.IsZero() {
-			t.Errorf("migrated event: %+v", ev)
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var r string
+		if err := rows.Scan(&r); err != nil {
+			t.Fatal(err)
 		}
+		out = append(out, r)
+	}
+	if _, err := db.Exec(`SELECT shown FROM events`); err == nil {
+		t.Error("the column nothing reads is still there")
+	}
+	return out
+}
+
+// putEvent writes an event as an earlier build stored it.
+func putEvent(t *testing.T, db *sql.DB, code, kind, key, state string, held int, ended int64) {
+	t.Helper()
+	if _, err := db.Exec(`INSERT INTO events (code, kind, host, folder, what, state, dedupe_key, content_key, started_at, updated_at,
+		held, ended_at, shown) VALUES (?, ?, 'mini', '', 'text', ?, ?, ?, 5, 5, ?, ?, 1)`,
+		code, kind, state, code+"|"+key, key, held, ended); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAMigratedInformationEventBecomesARecordThatNeverOpens(t *testing.T) {
+	got := migrated(t, 1, func(db *sql.DB) {
+		putEvent(t, db, "folder_recovered", "info", "web", "open", 0, 0)
+		putEvent(t, db, "folder_recovered", "info", "api", "resolved", 0, 7)
+	})
+	if want := []string{"1|folder_recovered|record|record|0|1|1|5", "2|folder_recovered|record|record|0|1|1|7"}; !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
 
 func TestStoredEventsOfTheTwoChangedKindsBecomeRecordsThatNeverOpen(t *testing.T) {
+	// As an earlier build stored them: refusals and changes of a restored service
+	// settings file, open and held, and a direct edit held pending, which keeps
+	// its kind.
+	got := migrated(t, 2, func(db *sql.DB) {
+		putEvent(t, db, "nestbox_update_refused", "action", "1.1.0", "open", 0, 0)
+		putEvent(t, db, "nestbox_update_refused", "action", "1.2.0", "resolved", 1, 0)
+		putEvent(t, db, "unconfirmed_change_detected", "action", "service_settings:alpha", "open", 0, 0)
+		putEvent(t, db, "unconfirmed_change_detected", "action", "service_settings:beta", "resolved", 1, 0)
+		putEvent(t, db, "unconfirmed_change_detected", "action", "direct_edit:settings.toml", "open", 0, 0)
+	})
+	want := []string{"1|nestbox_update_refused|record|record|0|1|1|5", "2|nestbox_update_refused|record|record|0|1|1|5",
+		"3|service_settings_restored|record|record|0|1|1|5", "4|service_settings_restored|record|record|0|1|1|5",
+		"5|unconfirmed_change_detected|action|open|0|1|0|0"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// Every event keeps the state it had, in the word that is shown, and none is
+// left to be handed out but the end of one that has not ended.
+func TestTheStatesAnEarlierVersionStoredBecomeTheWordsThatAreShown(t *testing.T) {
+	got := migrated(t, 3, func(db *sql.DB) {
+		putEvent(t, db, "disk_low", "action", "a", "open", 0, 0)
+		putEvent(t, db, "disk_low", "action", "b", "resolved", 0, 7)
+		putEvent(t, db, "disk_low", "action", "c", "acknowledged", 0, 7)
+		putEvent(t, db, "disk_low", "action", "d", "acknowledged", 1, 7)
+		putEvent(t, db, "change_refused", "record", "e", "resolved", 0, 5)
+	})
+	want := []string{"1|disk_low|action|open|0|1|0|0", "2|disk_low|action|closed|0|1|1|7", "3|disk_low|action|acknowledged|0|1|1|7",
+		"4|disk_low|action|acknowledged|1|1|0|7", "5|change_refused|record|record|0|1|1|5"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// marks are the stored marks of an event: its opening and its end handed out.
+func (e *env) marks(t *testing.T, id int64) (out string) {
+	t.Helper()
+	if err := e.db.Tx(ctx, func(tx *store.Tx) error {
+		return tx.QueryRow(`SELECT opening_handed_out || ' ' || end_handed_out FROM events WHERE id = ?`, id).Scan(&out)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestAnEventIsMarkedAsHandedOutWhenItOpensAndWhenItsCauseClears(t *testing.T) {
 	e := newEnv(t)
-	// As the previous build stored them: an open refusal, an acknowledged one,
-	// an open and a held change for a restored service settings file, and a
-	// direct edit held pending, which keeps its kind.
-	ins := func(code, key, state string, held int) {
+	is := func(id int64, want, when string) {
 		t.Helper()
-		err := e.db.Tx(ctx, func(tx *store.Tx) error {
-			_, err := tx.Exec(`INSERT INTO events (code, kind, host, folder, what, state, dedupe_key, content_key,
-				started_at, updated_at, held) VALUES (?, 'action', 'mini', '', 'text', ?, ?, ?, ?, ?, ?)`,
-				code, state, `["`+code+`","mini","","`+key+`"]`, key, t0.UnixMilli(), t0.UnixMilli(), held)
-			return err
-		})
-		if err != nil {
+		if got := e.marks(t, id); got != want {
+			t.Errorf("%s: %s, want %s", when, got, want)
+		}
+	}
+	down := e.emit(t, codeDown, events.Occurrence{Folder: "web", What: "web is down."})
+	is(down, "1 0", "opened")
+	e.emit(t, codeDown, events.Occurrence{Folder: "web", What: "web is still down."})
+	is(down, "1 0", "updated")
+	if _, err := e.s.Resolve(ctx, codeDown, "web", ""); err != nil {
+		t.Fatal(err)
+	}
+	is(down, "1 1", "closed")
+
+	acked := e.emit(t, codeDown, events.Occurrence{Folder: "api", What: "api is down."})
+	if err := e.s.Ack(ctx, acked, "terminal"); err != nil {
+		t.Fatal(err)
+	}
+	is(acked, "1 0", "acknowledged while its cause lasts")
+	if _, err := e.s.Resolve(ctx, codeDown, "api", ""); err != nil {
+		t.Fatal(err)
+	}
+	is(acked, "1 1", "acknowledged, its cause cleared")
+	is(e.emit(t, codeRefused, events.Occurrence{What: "refused"}), "1 1", "a record")
+}
+
+// A matter that has an event under the host's new name already ends under the
+// old one: open it closes, acknowledged its hold ends, and both ends are marked.
+func TestTheEndThatARenameOfTheHostBringsIsMarkedToo(t *testing.T) {
+	e := newEnv(t)
+	open := e.emit(t, codeDown, events.Occurrence{Folder: "web", What: "web is down."})
+	acked := e.emit(t, codeDown, events.Occurrence{Folder: "api", What: "api is down."})
+	if err := e.s.Ack(ctx, acked, "terminal"); err != nil {
+		t.Fatal(err)
+	}
+	other := e.newStore(t, "studio")
+	for _, folder := range []string{"web", "api"} {
+		if _, err := other.Emit(ctx, codeDown, events.Occurrence{Folder: folder, What: folder + " is down."}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	ins("nestbox_update_refused", "1.1.0", "open", 0)
-	ins("nestbox_update_refused", "1.2.0", "resolved", 1)
-	ins("unconfirmed_change_detected", "service_settings:alpha", "open", 0)
-	ins("unconfirmed_change_detected", "service_settings:beta", "resolved", 1)
-	ins("unconfirmed_change_detected", "direct_edit:settings.toml", "open", 0)
-	d := decl.New(events.Module)
-	events.Declare(d)
-	var step string
-	for _, m := range d.Migrations() {
-		if m.Version == 3 {
-			step = m.SQL
-		}
-	}
-	if step == "" {
-		t.Fatal("the third migration is missing")
-	}
-	if err := e.db.Tx(ctx, func(tx *store.Tx) error { _, err := tx.Exec(step); return err }); err != nil {
+	if err := e.s.SetHost(ctx, "studio"); err != nil {
 		t.Fatal(err)
 	}
-	open := e.open(t)
-	if len(open) != 1 || open[0].Code != "unconfirmed_change_detected" || open[0].Kind != events.Action {
-		t.Fatalf("after the step only the direct edit stays open: %+v", open)
-	}
-	got := map[string]int{}
-	for _, ev := range e.list(t, true) {
-		if ev.Kind == events.Record {
-			got[ev.Code]++
-			if ev.Held || ev.Ended.IsZero() {
-				t.Errorf("a converted event is still held or not ended: %+v", ev)
-			}
+	for id, state := range map[int64]events.State{open: events.Closed, acked: events.Acknowledged} {
+		if ev := find(t, e.list(t, true), id); ev.State != state || ev.Held || e.marks(t, id) != "1 1" {
+			t.Errorf("after the rename: %+v, marks %s", ev, e.marks(t, id))
 		}
-	}
-	if got["nestbox_update_refused"] != 2 || got["service_settings_restored"] != 2 || got["unconfirmed_change_detected"] != 0 {
-		t.Fatalf("records after the step: %v", got)
 	}
 }
 
@@ -469,7 +534,7 @@ func TestARecordEventNeverOpensAndAppearsOnlyOnQuery(t *testing.T) {
 	if got := ids(all); !slices.Equal(got, []int64{a, b}) {
 		t.Fatalf("query of every event: %v", got)
 	}
-	if all[0].State != "" || !all[0].Ended.Equal(t0) {
+	if all[0].State != events.Recorded || !all[0].Ended.Equal(t0) {
 		t.Errorf("record: %+v", all[0])
 	}
 	if err := e.s.Ack(ctx, a, "terminal"); !errors.Is(err, events.ErrNotOpen) {
@@ -682,7 +747,7 @@ func TestRenamingTheHostMovesTheOpenEvents(t *testing.T) {
 func TestEventsAreListedFromADatabaseOpenedReadOnly(t *testing.T) {
 	e := newEnv(t)
 	id := e.emit(t, codeDown, events.Occurrence{Folder: "web", What: "web is down."})
-	ro, err := store.OpenReadOnly(e.lay.DB(), 1)
+	ro, err := store.OpenReadOnly(e.lay.DB(), 2)
 	if err != nil {
 		t.Fatal(err)
 	}

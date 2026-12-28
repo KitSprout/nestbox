@@ -184,7 +184,7 @@ func TestAVersionAboveTheMinimumRollsOutAndEndsTheHolds(t *testing.T) {
 			t.Fatalf("%s %q holds %+v", f, e.exeOf(f), e.W.Holds(ipc.Folder(f)))
 		}
 	}
-	if evs := e.EventsOf("claude_unavailable"); len(evs) != 1 || evs[0].State != "resolved" {
+	if evs := e.EventsOf("claude_unavailable"); len(evs) != 1 || evs[0].State != "closed" {
 		t.Fatalf("events %+v", evs)
 	}
 }
@@ -215,7 +215,7 @@ func TestBelowTheMinimumTheNextCheckOrAnUpdateAskedForBringsTheServicesBack(t *t
 		if e.exeOf("a") != e.Layout.ClaudeExe(newV) || len(e.W.Holds(ipc.Folder("a"))) != 0 {
 			t.Fatalf("%s: a %q holds %+v", mode, e.exeOf("a"), e.W.Holds(ipc.Folder("a")))
 		}
-		if evs := e.EventsOf("claude_unavailable"); len(evs) != 1 || evs[0].State != "resolved" {
+		if evs := e.EventsOf("claude_unavailable"); len(evs) != 1 || evs[0].State != "closed" {
 			t.Fatalf("%s: events %+v", mode, evs)
 		}
 	}

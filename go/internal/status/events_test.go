@@ -53,12 +53,12 @@ func TestAnEventIsListedOnceWhileOpenAndOnceMoreAfterItsCauseClearsAndReturns(t 
 	ev.c.Emit(codeDown, eventOf("web"))
 	h.Settle()
 	all := listed(t, h, true)
-	if len(all) != 2 || all[0].State != "open" || all[1].State != "resolved" {
+	if len(all) != 2 || all[0].State != "open" || all[1].State != "closed" {
 		t.Fatalf("all events %+v", all)
 	}
 }
 
-func TestOnlyActionEventsAreInTheStatusAndRecordsAreOnQueryWithNoState(t *testing.T) {
+func TestOnlyActionEventsAreInTheStatusAndRecordsAreOnQueryAsRecords(t *testing.T) {
 	h, ev := start(t, coretest.Options{Folders: []string{"web"}})
 	ev.c.Emit(codeDown, eventOf("web"))
 	ev.c.Emit(codeDone, events.Occurrence{What: "Setup is complete."})
@@ -75,7 +75,7 @@ func TestOnlyActionEventsAreInTheStatusAndRecordsAreOnQueryWithNoState(t *testin
 	var all []string
 	for _, e := range listed(t, h, true) {
 		all = append(all, e.Code)
-		if e.Kind == "record" && e.State != "" {
+		if e.Kind == "record" && e.State != "record" {
 			t.Errorf("a record has a state or needs the user: %+v", e)
 		}
 	}
@@ -106,7 +106,7 @@ func TestTheEventsOfAllAreNewestFirstAndRecordsShowNoClosingMark(t *testing.T) {
 		t.Fatalf("order: %+v", all)
 	}
 	text := toolText(t, h, "events_list", map[string]bool{"all": true})
-	if strings.Contains(text, "[ ") || strings.Contains(text, "resolved") {
+	if strings.Contains(text, "[ ") || strings.Contains(text, "closed") {
 		t.Errorf("a record carries a state mark:\n%s", text)
 	}
 }
