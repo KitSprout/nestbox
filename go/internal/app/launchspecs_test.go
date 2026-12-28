@@ -194,3 +194,54 @@ func TestWithNoSettingsInForceTheKeeperKeepsWhatItHolds(t *testing.T) {
 		t.Fatalf("%d desired states were sent; the services run as %d and %d, were %v", n, s.Keeper.PID("web"), s.Keeper.PIDOf(pinger), pids)
 	}
 }
+
+// The program comes with another PATH: the login shell is read again for it, less
+// and less often, and not at all for a service that nothing can start now.
+func TestTheLoginShellIsReadAgainOnlyWhereThatMayHelp(t *testing.T) {
+	s := newStarts(t, &starts{}, "web")
+	s.Advance(time.Hour)
+	if s.reads != 1 {
+		t.Errorf("without a Claude Code it was read %d times", s.reads)
+	}
+	s = newStarts(t, &starts{claude: "/c/claude", env: []string{"PATH=/none"}}, "docs", "web")
+	s.SetEnabled("docs", false)
+	s.Advance(time.Hour)
+	if s.reads < 5 || s.reads > 16 {
+		t.Errorf("in an hour that its program was not found it was read %d times", s.reads)
+	}
+	if s.Keeper.PIDOf(pinger) != 0 || s.shows()["ext pinger"] != "starting waiting_preparation" {
+		t.Fatalf("the extension runs as %d and shows %q", s.Keeper.PIDOf(pinger), s.shows()["ext pinger"])
+	}
+	web := s.Keeper.PID("web")
+	s.env = []string{"PATH=/bin"}
+	s.Advance(6 * time.Minute)
+	if s.Keeper.PIDOf(pinger) == 0 || s.Keeper.PID("web") != web {
+		t.Errorf("the extension runs as %d, the folder as %d, was %d", s.Keeper.PIDOf(pinger), s.Keeper.PID("web"), web)
+	}
+	reads := s.reads
+	s.Advance(time.Hour)
+	if s.reads != reads {
+		t.Errorf("with all running it was read %d times more", s.reads-reads)
+	}
+}
+
+// Which variables are kept from services is not known without the settings.
+func TestWithNoSettingsInForceNoEnvironmentIsGiven(t *testing.T) {
+	s := newStarts(t, &starts{claude: "/c/claude"}, "web")
+	writeText(t, s.Layout.HostSettings(), "schema = [")
+	s.shell = 5 * time.Second
+	s.Restart()
+	_, _ = s.c.SettingsFiles().Reload()
+	s.Advance(time.Minute)
+	if env, ok := s.c.Facts().Environ(); ok {
+		t.Fatalf("given: %v", env)
+	}
+	writeText(t, s.Layout.HostSettings(), "schema = 2\n[env]\nexclude = [\"EDITOR\"]\n")
+	if _, err := s.c.SettingsFiles().Reload(); err != nil {
+		t.Fatal(err)
+	}
+	s.Settle()
+	if env, ok := s.c.Facts().Environ(); !ok || slices.Contains(env, "EDITOR=vi") {
+		t.Errorf("with settings: %v", env)
+	}
+}

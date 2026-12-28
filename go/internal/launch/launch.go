@@ -29,6 +29,7 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
@@ -248,7 +249,7 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 		d.WaitFor(launchspec.WaitsForEnvironment, "the login shell's environment is not read yet")
 		return
 	}
-	if d.Sending {
+	if d.Sending && m.heldForVariable(folder) {
 		m.refreshLogin()
 	}
 	s := m.c.Settings()
@@ -355,7 +356,7 @@ func (m *Module) inherited(role string) envInput {
 // publishEnviron writes the environment that services of every kind inherit, once
 // the login shell was read.
 func (m *Module) publishEnviron() {
-	if m.login.have {
+	if m.login.have && m.c.SettingsFiles().InForce() { // env.exclude is known
 		m.c.Publish(facts.SetEnviron(inheritedEnv(m.inherited(""))))
 	}
 }
@@ -371,6 +372,13 @@ func (m *Module) readBeforeStart(done func()) bool {
 	m.login.waiting = append(m.login.waiting, done)
 	m.readLogin()
 	return true
+}
+
+// heldForVariable reports whether the folder is held for a variable that turns
+// Remote Control off. Any other start has the environment read before it
+// (readBeforeStart).
+func (m *Module) heldForVariable(folder string) bool {
+	return slices.ContainsFunc(m.c.Services().Holds(ipc.Folder(folder)), func(h core.Hold) bool { return h.Reason == claudetext.NeedEnv })
 }
 
 // refreshLogin reads the environment again when the last read is older than

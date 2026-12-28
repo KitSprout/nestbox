@@ -5,6 +5,7 @@ import (
 	"syscall"
 	"time"
 
+	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/keeperlink"
 	"nestbox/internal/core/launchspec"
@@ -62,6 +63,10 @@ type keeperState struct {
 	switchID string
 	// retry builds the launch specs again while one of them cannot be.
 	retry *Timer
+	// reads counts the reads for a service that waits for its preparation, and
+	// readAt is when the next one is due (readForPreparation).
+	reads  int
+	readAt time.Time
 }
 
 // earlyMessage is a message to the keeper that waits for the hello.
@@ -341,13 +346,13 @@ func (w *Warden) Specs() (specs []ipc.LaunchSpec, missing map[string]string) {
 // or an apply is carried out for it (WhenIdle), or once the service
 // is not running; the keeper replaces a running service whose spec changes. Of a
 // kind whose changed spec is sent at once it goes now.
-// ok is false only for a service that has neither spec, which the keeper
-// therefore does not run.
+// ok is false only for a service that has neither spec, or does not run and waits
+// for the new one (Outdated); the keeper therefore does not run it.
 func (w *Warden) desiredSpec(of ipc.Service, d *SpecDraft) (ipc.LaunchSpec, bool) {
 	running, has := w.facts.Spec(of)
 	switch {
 	case !d.Ready():
-		return running, has
+		return running, has && !(d.Outdated && !w.serviceRuns(of))
 	case !has || d.SpecID == running.SpecID || w.keeper.swap[of] || w.kinds[of.Kind].SpecAtOnce || !w.serviceRuns(of):
 		if d.Taken != nil {
 			w.handle("core.spec", of.Name, d.Taken)
@@ -413,18 +418,18 @@ func (w *Warden) startsService(built func(ipc.Service) *SpecDraft) bool {
 		if w.kinds[of.Kind].SpecAtOnce {
 			return built(of).Ready()
 		}
-		return !w.serviceRuns(of)
+		return !w.serviceRuns(of) && built(of).Ready()
 	})
 }
 
 // noteWaits writes what each service waits for that cannot start before its launch
-// spec is built: the keeper holds none for it, or has not run it since it started
-// itself. Any other the keeper starts again from the spec it holds.
+// spec is built. One that runs, or that the keeper starts again by itself after an
+// end, waits for nothing.
 func (w *Warden) noteWaits(built func(ipc.Service) *SpecDraft) {
 	waits := map[ipc.Service]string{}
 	for _, of := range w.services() {
-		_, reported := w.facts.Service(of)
-		if _, has := w.facts.Spec(of); reported && has {
+		s, _ := w.facts.Service(of)
+		if _, has := w.facts.Spec(of); has && (w.serviceRuns(of) || s.State == ipc.StateBackoff) {
 			continue
 		}
 		if d := built(of); d.Reason != "" {
@@ -439,6 +444,25 @@ func (w *Warden) noteWaits(built func(ipc.Service) *SpecDraft) {
 		if waits[of] == "" {
 			w.changed(w.facts.UnsetOf(facts.FactWaitsFor, of))
 		}
+	}
+}
+
+// readForPreparation has the inputs of the launch specs read again while a service
+// waits for its preparation: its program may be in a PATH that the login shell gives
+// by now. Less and less often, since what is missing may stay so. Nothing waits
+// for it.
+func (w *Warden) readForPreparation(built func(ipc.Service) *SpecDraft) {
+	k := &w.keeper
+	if !slices.ContainsFunc(w.services(), func(of ipc.Service) bool {
+		return w.mayStart(of) && built(of).Reason == launchspec.WaitsForPreparation
+	}) {
+		k.reads = 0
+		return
+	}
+	if now := w.clk.Now(); k.reads == 0 || !now.Before(k.readAt) {
+		k.reads++
+		k.readAt = now.Add(w.scaled(confirm.RetryAfter(k.reads)))
+		w.readFirst(func() { w.stateDirty = true })
 	}
 }
 
@@ -492,13 +516,14 @@ func (w *Warden) pushState() {
 		if d == nil {
 			d = w.buildSpec(of)
 			drafts[of] = d
-			if d.Missing != "" && (!w.serviceRuns(of) || w.kinds[of.Kind].SpecAtOnce) {
+			if d.Missing != "" && w.mayStart(of) && (!w.serviceRuns(of) || w.kinds[of.Kind].SpecAtOnce) {
 				w.retrySpecs()
 			}
 		}
 		return d
 	}
 	w.noteWaits(built)
+	w.readForPreparation(built)
 	if w.unread || w.firstSpecsPending(built) || w.startsService(built) && w.readFirst(func() { w.stateDirty = true }) {
 		return
 	}

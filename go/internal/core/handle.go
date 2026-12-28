@@ -264,6 +264,10 @@ func (s SettingsFiles) Replace(set *settings.Set) {
 	}
 }
 
+// InForce reports whether the settings are the user's: false while the files gave
+// no reading since the start, and the settings are the defaults for that.
+func (s SettingsFiles) InForce() bool { return !s.h.w.unread }
+
 // Reload reads the files again (the confirmed copies, with a keeper) and
 // makes the reading the one in force. A file that does not parse leaves the
 // reading as it was and is the error.

@@ -610,3 +610,66 @@ func TestAKeeperThatJustStartedStartsAServiceWithTheEnvironmentOfNow(t *testing.
 		t.Errorf("it runs as %d with %v", w.Keeper.PIDOf(service), spec[service].Env)
 	}
 }
+
+// The folder gained a service while its manifest did not read: read again for the
+// launch spec, the service is held first, as the user has not allowed it.
+func TestAServiceGainedWhileTheManifestDidNotReadIsNotRunUnasked(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceAsked: true})
+	file := filepath.Join(w.Layout.Home, "pinger", manifest.File)
+	with, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(text string) {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	without := `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "b",
+		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh", "./run.sh"]}]}`
+	write(without)
+	w.away(extension.Record{})
+	write("{")
+	w.Restart()
+	w.Settle()
+	write(string(with))
+	w.Advance(5 * time.Minute)
+	if _, _, holds := w.Keeper.State(); w.Keeper.PIDOf(service) != 0 || !slices.Equal(holds, heldAs("not_allowed")) || w.listed().Service.State != extension.ServiceHeld {
+		t.Fatalf("it runs as %d, held %v", w.Keeper.PIDOf(service), holds)
+	}
+	// Nor does one that is gone again stay behind.
+	write(without)
+	w.changed()
+	if _, _, holds := w.Keeper.State(); len(holds) != 0 {
+		t.Errorf("held %v", holds)
+	}
+}
+
+// Stopped for an update, or turned on again with other settings, while its program
+// is not found: it says so and is not started as it was before.
+func TestAStoppedServiceIsNotStartedAsItWasWhileItsChangeCannotBeTaken(t *testing.T) {
+	for name, stop := range map[string]func(w *world){
+		"an update": func(w *world) {
+			w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: "pinger"})
+		},
+		"turned off": func(w *world) { w.add(extension.Record{ServiceAsked: true, ServiceOff: true}) },
+	} {
+		w := newWorld(t)
+		w.add(extension.Record{ServiceAsked: true})
+		stop(w)
+		w.path = filepath.Join(w.Layout.Home, "none")
+		w.environ()
+		w.add(extension.Record{ServiceAsked: true, Settings: map[string]string{"server": "two"}})
+		w.Advance(time.Hour)
+		if s := w.listed().Service; w.Keeper.PIDOf(service) != 0 || s.State != extension.ServiceStarting || s.Reason != "waiting_preparation" {
+			t.Fatalf("%s: it runs as %d and shows %+v", name, w.Keeper.PIDOf(service), s)
+		}
+		w.path = ""
+		w.environ()
+		w.Settle()
+		if spec, _, _ := w.Keeper.State(); w.Keeper.PIDOf(service) == 0 || !slices.Contains(spec[service].Env, "NESTBOX_EXT_SET_SERVER=two") {
+			t.Errorf("%s: it runs as %d with %v", name, w.Keeper.PIDOf(service), spec[service].Env)
+		}
+	}
+}

@@ -54,6 +54,10 @@ type Draft struct {
 	// is for a kind whose changed spec is sent at once (decl.ServiceKind): nothing
 	// of the service's own changed, and an environment that did restarts nothing.
 	Keep bool
+	// Outdated says that the service itself changed since the spec the keeper holds
+	// was built: a service that does not run waits for the new one and is not
+	// started from the old.
+	Outdated bool
 	// Taken, when not nil, is called when the built spec goes to the keeper.
 	Taken func()
 }

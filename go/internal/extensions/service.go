@@ -85,6 +85,8 @@ type services struct {
 	// again are those of them that ran and are to be started anew also when the
 	// spec is the same.
 	again map[string]bool
+	// looking is the look that is due (lookSoon).
+	looking *core.Timer
 	// updating are the services stopped for an update, until its end.
 	updating map[string]*core.Timer
 }
@@ -131,6 +133,16 @@ func (s *services) look() {
 	s.want = want
 	s.hold(holds)
 	s.c.Services().InvalidateSpecs()
+}
+
+// lookSoon looks again after the current message.
+func (s *services) lookSoon() {
+	if s.looking == nil {
+		s.looking = s.c.At(s.c.Now(), core.Act, "extensions.look", func() {
+			s.looking = nil
+			s.look()
+		})
+	}
 }
 
 // host is this host to an extension that runs with the environment env; nil while
@@ -211,12 +223,19 @@ func (s *services) spec(of ipc.Service, d *core.SpecDraft) {
 	why := ""
 	if err != nil {
 		why = err.Error()
+	} else if held := s.want[name].held; heldFor(x, held) != held || x.Manifest != nil && x.Manifest.Service == nil {
+		// It reads otherwise than when it was looked at last, as a manifest that did
+		// not read then and has gained a service: the hold comes first.
+		why = "it changed since it was looked at"
+		s.lookSoon()
 	} else if why = x.ServiceSpec(env, &d.LaunchSpec); why == "" {
 		if err := fsx.EnsureDir(s.c.Layout().ExtensionData(name)); err != nil {
 			why = err.Error()
 		}
 	}
 	if why != "" {
+		// Where its manifest does not read, what the keeper holds is all there is.
+		d.Outdated = err == nil && x.Manifest != nil
 		d.WaitFor(launchspec.WaitsForPreparation, why)
 		return
 	}
@@ -363,7 +382,9 @@ func (s *services) state(ch facts.Change) {
 		s.stopped(name)
 		// Stopped while it is neither held nor stopped for an update: it is
 		// started again.
-		if w, ok := s.want[name]; ok && w.held == "" && s.updating[name] == nil {
+		// One without a spec waits for that.
+		_, has := s.c.Facts().Spec(sp.Service)
+		if w, ok := s.want[name]; ok && has && w.held == "" && s.updating[name] == nil {
 			s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Service: sp.Service}, nil)
 		}
 	}
