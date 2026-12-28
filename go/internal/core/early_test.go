@@ -20,7 +20,7 @@ func TestNothingGoesToTheKeeperBeforeTheHello(t *testing.T) {
 		c.Contribute(core.BeforeHello("self", func(context.Context) error { return nil }, func(error) {
 			waiting = len(c.Services().Waits(ipc.Folder("web")))
 		}))
-		c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Folder("notes")}, nil)
+		c.Servers().Stop("notes")
 		c.Services().WhenIdle(ipc.Folder("web"), whenidle.Action{Kind: whenidle.Restart, Reason: "update"})
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), false))
 		return nil

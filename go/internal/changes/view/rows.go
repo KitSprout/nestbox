@@ -603,11 +603,11 @@ func deniedTools(deny []ccsettings.Rule) []string {
 // start options, and a restart that waits for the folder to be idle.
 func (rd *Reader) running(short string) *Running {
 	r := &Running{}
-	spec, held := rd.c.Facts().Spec(ipc.Folder(short))
+	spec, held := rd.c.Servers().Spec(short)
 	ahead := false // the keeper holds a spec the service does not run yet
 	if held {
 		r.Args = spec.Args
-		if sp, ok := rd.c.Facts().Service(ipc.Folder(short)); ok && sp.SpecID != "" && sp.SpecID != spec.SpecID {
+		if sp, ok := rd.c.Servers().State(short); ok && sp.SpecID != "" && sp.SpecID != spec.SpecID {
 			ahead = true
 			r.PendingRestart, r.NewOptions = true, true
 		}

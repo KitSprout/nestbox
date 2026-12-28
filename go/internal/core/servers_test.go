@@ -265,6 +265,55 @@ func TestWhatTheKeeperSaysOfAServerThatAnotherHoldsChangesNothing(t *testing.T) 
 	keeperNeverHears(t, h, "web")
 }
 
+// A turn in web's session is not cut when the keeper ends.
+func TestAHungKeeperEndsOnceTheFoldersOfItsOwnServersAreIdle(t *testing.T) {
+	exe := "/c/claude"
+	m := &testModule{name: "sessions"}
+	holder := coretest.NewFakeHolder(t, "web")
+	h := coretest.New(t, coretest.Options{Folders: []string{"api", "off", "web"}, Disabled: []string{"off"}, Holder: holder, KeeperPID: 77}, exeModule(&exe), m)
+	busy := func(on bool, folders ...string) {
+		for _, f := range folders {
+			m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), on))
+		}
+	}
+	busy(false, core.EntryFolder)
+	busy(true, "api", "off", "web")
+	h.Keeper.Silent = true
+	h.Advance(2 * time.Minute)
+	if s := h.Proc.Signals(); len(s) != 0 {
+		t.Fatalf("ended while api is busy: %+v", s)
+	}
+	busy(false, "api")
+	h.Advance(time.Minute)
+	if s := h.Proc.Signals(); len(s) != 1 || s[0].PID != 77 {
+		t.Fatalf("signals %+v", s)
+	}
+}
+
+func TestAModuleCannotAskTheKeeperForAFoldersServer(t *testing.T) {
+	exe := "/c/claude"
+	m := &testModule{name: "login"}
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, exeModule(&exe), m)
+	before, answers := len(h.Keeper.Sent("")), 0
+	for _, name := range []string{"web", core.EntryFolder} {
+		m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Folder(name)}, func(a ipc.Message) {
+			if answers++; !a.Refused() || !ipc.Refusal(a.Code) {
+				t.Errorf("%s: %+v", name, a)
+			}
+		})
+		m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Folder(name)}, nil)
+	}
+	h.Settle()
+	if sent := h.Keeper.Sent("")[before:]; len(sent) != 0 || answers != 2 {
+		t.Fatalf("%d answers, sent %+v", answers, sent)
+	}
+	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Extension("web")}, nil)
+	h.Settle()
+	if sent := h.Keeper.Sent("")[before:]; len(sent) != 1 {
+		t.Fatalf("sent %+v", sent)
+	}
+}
+
 func TestTheKeeperHoldsEveryServerWithNoOtherHolder(t *testing.T) {
 	exe := "/c/claude"
 	m := &testModule{name: "online"}

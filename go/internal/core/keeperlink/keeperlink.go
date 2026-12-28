@@ -100,7 +100,7 @@ func (l *Link) Answer(m ipc.Message) bool {
 }
 
 // Health is the state of the health check: a request still unanswered at
-// the next one makes the keeper unresponsive; once every folder is idle it
+// the next one makes the keeper unresponsive; once the folders are idle it
 // is sent SIGTERM, once.
 type Health struct {
 	out          bool // a health request is unanswered
@@ -131,7 +131,7 @@ func (h *Health) Responsive() (wasUnresponsive bool) {
 func (h *Health) HealthAnswered() { h.out = false }
 
 // Terminate reports whether to send SIGTERM now: the keeper is unresponsive,
-// every folder idle, and none was sent since it stopped answering.
+// the folders whose services end with it idle, and none was sent since it stopped answering.
 func (h *Health) Terminate(allIdle bool) bool {
 	if h.unresponsive && !h.termSent && allIdle {
 		h.termSent = true
