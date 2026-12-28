@@ -50,6 +50,7 @@ func WithClaude(f NewClaude) Option { return func(m *Module) { m.newClaude = f }
 // Module is the login module.
 type Module struct {
 	newClaude NewClaude
+	reminder  func() string // WithReminder; nil: nestbox itself
 	c         core.Core
 
 	state      string         // valid, invalid or unknown
@@ -369,35 +370,6 @@ func (m *Module) isOpen(code *events.Code) bool {
 		}
 	}
 	return false
-}
-
-// remindNow gives the one reminder of the login's end its stage now and
-// arms the next.
-func (m *Module) remindNow() {
-	if m.remind != nil {
-		m.remind.Stop()
-		m.remind = nil
-	}
-	if m.state != StateValid {
-		return
-	}
-	stage, next := reminder(m.auth.Earlier, m.c.Now(), keyRemindDays.Get(m.c.Settings()))
-	switch {
-	case stage >= 0 && stage != m.stage:
-		m.stage = stage
-		earlier, later := windowText(m.auth.Earlier), windowText(m.auth.Later)
-		m.c.Emit(codeExpiring, events.Occurrence{
-			Fields: map[string]string{"host": m.c.Host(), "earlier": earlier, "later": later,
-				"days": fmt.Sprint(stage)}})
-	case stage < 0 && m.auth.Earlier != nil:
-		if m.stage >= 0 || m.isOpen(codeExpiring) {
-			m.c.Resolve(codeExpiring, "", "")
-		}
-		m.stage = -1
-	}
-	if !next.IsZero() {
-		m.remind = m.c.At(next, core.Report, "login.remind", m.remindNow)
-	}
 }
 
 // onStopFailure reads the login at once after a turn ended with an

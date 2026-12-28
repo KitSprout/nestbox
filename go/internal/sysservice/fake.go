@@ -53,3 +53,5 @@ func (f *Fake) Running(context.Context) (bool, error) {
 }
 
 func (f *Fake) Restart(context.Context) error { return f.call("restart") }
+
+func (f *Fake) StartsAtBoot() (string, bool) { return "the system service", true }

@@ -84,6 +84,9 @@ type Service interface {
 	// Restart restarts the loaded service in place, so the keeper runs the
 	// executable the bin link names now.
 	Restart(ctx context.Context) error
+	// StartsAtBoot is what starts nestbox with the host; own says that it is
+	// this service, by nestbox's own files.
+	StartsAtBoot() (by string, own bool)
 }
 
 // Spec is what a definition is made from.
@@ -224,6 +227,9 @@ type Config struct {
 	// the host; empty: the one this process runs as. LingerDir is where
 	// systemd keeps who has it; empty: /var/lib/systemd/linger.
 	User, LingerDir string
+	// Starter starts nestbox with the host in the place of nestbox's own files; nil:
+	// nobody does. Tests give a stand-in.
+	Starter Starter
 
 	names Names // worked out by New
 }
@@ -325,17 +331,23 @@ func New(cfg Config) (*Manager, error) {
 		cfg.LingerDir = "/var/lib/systemd/linger"
 	}
 	cfg.names = namesFor(cfg)
+	m := &Manager{cfg: cfg, names: cfg.names}
 	switch cfg.Env {
 	case layout.HAAddon:
-		return &Manager{b: &s6{cfg: cfg}, cfg: cfg, names: cfg.names}, nil
+		m.b = &s6{cfg: cfg}
 	case layout.Unraid:
-		return &Manager{b: &unraid{cfg: cfg}, cfg: cfg, names: cfg.names}, nil
+		m.b = &unraid{cfg: cfg}
 	case layout.MacOS:
-		return &Manager{b: &launchd{cfg: cfg}, cfg: cfg, names: cfg.names}, nil
+		m.b = &launchd{cfg: cfg}
 	case layout.Linux:
-		return &Manager{b: &systemd{cfg: cfg}, cfg: cfg, names: cfg.names}, nil
+		m.b = &systemd{cfg: cfg}
+	default:
+		return nil, fmt.Errorf("%w (%v)", ErrUnsupported, cfg.Env)
 	}
-	return nil, fmt.Errorf("%w (%v)", ErrUnsupported, cfg.Env)
+	if by := starterOf(cfg); by != nil {
+		m.b = &taken{backend: m.b, by: by}
+	}
+	return m, nil
 }
 
 func (m *Manager) Install(ctx context.Context, spec Spec) error { return m.b.install(ctx, spec) }

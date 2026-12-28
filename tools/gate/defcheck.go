@@ -96,7 +96,7 @@ func stepDefinitions(e *env, r *report) {
 	problems, counts := checkDefinitions(e, tm)
 	missing, contributors := checkContributors(e, tm)
 	asks, askers := checkKeeperAsks(e, tm)
-	for _, p := range slices.Concat(problems, missing, asks) {
+	for _, p := range slices.Concat(problems, missing, asks, checkSwitchPoints(e, tm, defaultSwitchPoints)) {
 		r.fail("%s", p)
 	}
 	r.note("%s; %d contributors of the core; %d packages ask the keeper itself", counts, contributors, askers)

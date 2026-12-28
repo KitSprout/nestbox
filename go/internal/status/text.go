@@ -554,6 +554,9 @@ func (t *texter) objectWords(k string, m map[string]any) string {
 			switch str(m["when"]) { // read as is: get leaves "none" out
 			case "boot":
 				s += " at boot"
+				if by := str(m["by"]); by != "" {
+					s += " by " + by
+				}
 			case "none":
 				s += ", not at boot"
 				if todo := str(m["todo"]); todo != "" {

@@ -35,11 +35,11 @@ func (st *state) bootServiceOn(ctx context.Context) (bool, error) {
 // is missing for it, and changes nothing. It runs only in a real terminal, on a host install has set up.
 func Autostart(ctx context.Context, cfg Config, on bool) error {
 	cfg.defaults()
-	if !cfg.Platform.HasBootService() {
+	if by, own := cfg.Platform.StartsAtBoot(); !own && on || !cfg.Platform.HasBootService() {
 		if todo := cfg.Platform.BootTodo(); todo != "" && on {
 			return fmt.Errorf("start at boot needs an administrator on this host: run '%s'", todo)
 		}
-		fmt.Fprintln(cfg.Out, "Start at boot comes with the system service on this host; nothing to change.")
+		fmt.Fprintf(cfg.Out, "Start at boot comes with %s on this host; nothing to change.\n", by)
 		return nil
 	}
 	if !cfg.Terminal {
