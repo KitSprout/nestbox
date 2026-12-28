@@ -23,6 +23,7 @@ const (
 	kindFormat  = "format"
 	kindHook    = "hook event"
 	kindService = "kind of service"
+	kindWay     = "delivery way"
 	kindCapable = "capability"
 	kindPattern = "pattern"
 	kindFixed   = "fixed value"
@@ -76,6 +77,7 @@ func init() {
 			give: "HookEvent", value: "HookEvent", doc: true, use: names(kindHook, "OnSignal", "OnHandSignal"),
 			unused: "is never subscribed to with OnSignal or OnHandSignal outside the tests"},
 		{kind: kindService, many: "kinds of service", name: wordNamePattern, nameIs: "a lowercase name", give: "ServiceKind", value: "ServiceKind", doc: true},
+		{kind: kindWay, many: "delivery ways", name: wordNamePattern, nameIs: "a lowercase name", give: "DeliveryWay", value: "DeliveryWay", doc: true, more: checkWay},
 		{kind: kindCapable, many: "capabilities", name: wordNamePattern, nameIs: "a lowercase name", give: "Capability", value: "Capability", doc: true},
 		{kind: kindPattern, many: "patterns", name: wordNamePattern, nameIs: "a lowercase name", give: "Pattern", value: "Pattern", doc: true,
 			more: readPattern}, // and judgePatterns

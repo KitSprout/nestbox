@@ -52,6 +52,8 @@ type HookEvent struct{ Name, Doc string }
 
 type ServiceKind struct{ Name, Doc string }
 
+type DeliveryWay struct{ Name, Doc, Label, Statement string }
+
 type Capability struct{ Name, Doc string }
 
 type Pattern struct {
@@ -80,6 +82,7 @@ func (d *Decl) Format(f ...Format)       {}
 func (d *Decl) HookEvent(h ...HookEvent) {}
 
 func (d *Decl) ServiceKind(k ...ServiceKind) {}
+func (d *Decl) DeliveryWay(w ...DeliveryWay) {}
 func (d *Decl) Capability(c ...Capability)   {}
 func (d *Decl) Pattern(p ...Pattern)         {}
 `,
@@ -446,7 +449,17 @@ func Declare(d *decl.Decl) {
 		decl.HookEvent{Name: "bad_name", Doc: "Not Claude Code's."}, decl.HookEvent{Name: "Undescribed"})
 	d.ServiceKind(decl.ServiceKind{Name: "folder", Doc: "A folder's."}, decl.ServiceKind{Name: "folder", Doc: "Again."},
 		decl.ServiceKind{Name: "One-shot", Doc: "A run's."}, decl.ServiceKind{Name: "stream"})
+	d.DeliveryWay(ways...)
 }
+
+var ways = []decl.DeliveryWay{
+	{Name: "at_once", Doc: "At once.", Label: "At once", Statement: "They come in."},
+	{Name: "at_once", Doc: "Again.", Label: "At once", Statement: "They come in."},
+	{Name: "Next turn", Doc: "Later.", Label: "Next turn", Statement: "They come in."},
+	{Name: "mute"},
+}
+
+var wayLost = decl.DeliveryWay{Name: "way_lost", Doc: "Never given.", Label: "Lost", Statement: "They stay."}
 
 var kindLost = decl.ServiceKind{Name: "kind_lost", Doc: "Never given."}
 
@@ -628,6 +641,12 @@ func emitOwn(s *Store) { s.Emit(codeOwn, "x") }
 		{"online.go", `kind of service "One-shot" is not a lowercase name`},
 		{"online.go", `kind of service "stream" has no Doc`},
 		{"online.go", `kind of service "kind_lost" is never given to its declaration with Decl.ServiceKind`},
+		{"online.go", `delivery way "at_once" is declared again`},
+		{"online.go", `delivery way "Next turn" is not a lowercase name`},
+		{"online.go", `delivery way "mute" has no Doc`},
+		{"online.go", `delivery way "mute" has no Label`},
+		{"online.go", `delivery way "mute" has no Statement`},
+		{"online.go", `delivery way "way_lost" is never given to its declaration with Decl.DeliveryWay`},
 		{"online.go", `hook event "Stpo" is used, and is not declared`},
 		{"online.go", `hook event "Sessionend" is used, and is not declared`},
 		{"online.go", `hook event "Listed" is used, and is not declared`},

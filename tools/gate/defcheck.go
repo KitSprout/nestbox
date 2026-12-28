@@ -454,6 +454,15 @@ func checkTool(s *defScan, v written) {
 	}
 }
 
+// checkWay: a way is shown by its label and confirmed with its statement.
+func checkWay(s *defScan, v written) {
+	for _, field := range []string{"Label", "Statement"} {
+		if text, ok := constString(v.in.info, v.fields[field]); v.fields[field] == nil || ok && text == "" {
+			s.bad("%s: delivery way %q has no %s", v.of.where, v.of.name, field)
+		}
+	}
+}
+
 func (s *defScan) migration(e *env, tm *typedModule, p *typedPackage, lit *ast.CompositeLit) {
 	x := literalFields(p.info, lit)["SQL"]
 	if x == nil {

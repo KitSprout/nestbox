@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
+	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/inbox/tables"
@@ -465,4 +466,5 @@ func (*Module) Declare(d *decl.Decl) {
 	extapi.Declare(d)
 	tables.Declare(d)
 	d.Limit(limits...)
+	d.DeliveryWay(items.Ways...)
 }

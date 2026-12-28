@@ -28,6 +28,12 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 		f(&c)
 		return c
 	}
+	way := func(f func(*DeliveryWay)) DeliveryWay {
+		w := DeliveryWay{Name: "at_once", Label: "At once", Doc: "At arrival.", Statement: "{Who} come in.", Turn: true, Alone: true,
+			Fields: []WayField{{Name: "content", Row: "Content"}}}
+		f(&w)
+		return w
+	}
 	for _, c := range []struct {
 		what    string
 		declare func(*Decl)
@@ -89,6 +95,19 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 		{"a kind of service twice", func(d *Decl) {
 			d.ServiceKind(ServiceKind{Name: "run", Doc: "A run."}, ServiceKind{Name: "run", Doc: "Again."})
 		}, []string{`kind of service "run" is declared by m and m`}},
+		{"a delivery way that says all of it", func(d *Decl) { d.DeliveryWay(way(func(*DeliveryWay) {})) }, nil},
+		{"a delivery way's name", func(d *Decl) { d.DeliveryWay(way(func(w *DeliveryWay) { w.Name = "At once" })) },
+			[]string{`delivery way "At once": not a lowercase name`}},
+		{"a delivery way twice", func(d *Decl) { d.DeliveryWay(way(func(*DeliveryWay) {}), way(func(*DeliveryWay) {})) },
+			[]string{`delivery way "at_once" is declared by m and m`}},
+		{"a delivery way that says nothing", func(d *Decl) { d.DeliveryWay(DeliveryWay{Name: "at_once"}) }, []string{
+			`delivery way "at_once": the description must be one sentence starting with a capital letter`,
+			`delivery way "at_once": no label for the menus`, `delivery way "at_once": what a change is confirmed with must be a sentence`}},
+		{"a delivery way that acts alone without a turn", func(d *Decl) { d.DeliveryWay(way(func(w *DeliveryWay) { w.Turn = false })) },
+			[]string{`delivery way "at_once": what acts without the user begins a turn`}},
+		{"a delivery way's field twice", func(d *Decl) {
+			d.DeliveryWay(way(func(w *DeliveryWay) { w.Fields = []WayField{{Name: "content"}, {Name: "content"}} }))
+		}, []string{`delivery way "at_once": a field without a lowercase name of its own: content`}},
 		{"a capability that says all of it", func(d *Decl) {
 			d.Pattern(pattern)
 			d.Capability(capability(func(*Capability) {}), capability(func(c *Capability) { c.Name, c.Found, c.Since = "newer", FoundByVersion, "2.1.340" }),
