@@ -5,12 +5,13 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
-const reporting = `{"interface": 1, "name": "notes", "version": "1.0.0", "brief": "keep notes", "report": {"every": "1h", "run": ["sh"]}`
+var reporting = extdir.Head("notes", "1.0.0", "keep notes") + `, "report": {"every": "1h", "run": ["sh"]}`
 
 func reporter(t *testing.T, more string) *manifest.Manifest {
 	t.Helper()

@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
@@ -83,7 +84,7 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 	return api.Fail(&api.Error{Code: api.CodeUnknownOp, Exit: api.ExitError, Message: "unknown " + req.Op}), nil
 }
 
-const sendingManifest = `{"interface": 1, "name": "nightly", "version": "1.0.0", "brief": "report each nightly backup",
+var sendingManifest = extdir.Head("nightly", "1.0.0", "report each nightly backup") + `,
 	"messages": {"send": "the result of each backup"}}`
 
 func sendDecls() []*decl.Decl {
@@ -257,7 +258,7 @@ func TestAPISendSendsWithTheExtensionsCredentialAndEndsWithTheCodeItsProgramActs
 	}
 }
 
-const takingManifest = `{"interface": 1, "name": "ci", "version": "1.0.0", "brief": "build and report",
+var takingManifest = extdir.Head("ci", "1.0.0", "build and report") + `,
 	"messages": {"subscribe": [{"kind": "message", "run": ["./take.sh"]}, {"kind": "reply", "run": ["./take.sh"]}]}}`
 
 func TestAnExtensionThatOnlyTakesMessagesAsksWhoMaySendToItAndNoFolder(t *testing.T) {
@@ -317,7 +318,7 @@ func TestAnUpdateAsksForWhatANewVersionTakesAndKeepsWhatWasChosen(t *testing.T) 
 	env.Environ = func() []string { return testGitEnv(home) }
 	repo := home + "/repo"
 	manifestJSON := func(version, messages string) string {
-		return `{"interface": 1, "name": "chat", "version": "` + version + `", "brief": "b", "messages": {"send": "what others write"` + messages + `}}`
+		return extdir.Head("chat", version, "b") + `, "messages": {"send": "what others write"` + messages + `}}`
 	}
 	tagged(t, repo, "1.0.0", map[string]string{manifest.File: manifestJSON("1.0.0", ""), "take.sh": "#!/bin/sh\n"})
 	if code, out, errOut := inMenu(env, enter+enter+down+" "+enter+down+enter+down+enter+down+down+enter, "extensions", "add", "file://"+repo); code != 0 {
@@ -363,10 +364,9 @@ func inPlace(t *testing.T, env console.Env, initial string, s extension.Sending)
 	return put
 }
 
-const (
-	chatHead = `{"interface": 1, "name": "chat", "version": "1.0.0", "brief": "b", "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["./take.sh"]}]`
-	chatTake = `"subscribe": [{"kind": "message", "run": ["./take.sh"]}]`
-)
+var chatHead = extdir.Head("chat", "1.0.0", "b") + `, "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["./take.sh"]}]`
+
+const chatTake = `"subscribe": [{"kind": "message", "run": ["./take.sh"]}]`
 
 func TestAnExtensionInPlaceWhoseManifestHasNoMessagesAnyMoreLosesWhatWasChosenForThem(t *testing.T) {
 	env := demo(t, nil)
@@ -392,7 +392,7 @@ func TestSettingAnExtensionThatOnlyAnswersLeavesTheSubscriptionsToItAlone(t *tes
 	env := demo(t, nil)
 	w := &messagesWarden{into: []string{"web"}}
 	env.Client = w
-	inPlace(t, env, `{"interface": 1, "name": "chat", "version": "1.0.0", "brief": "b", "settings": [{"key": "a", "ask": "A", "default": "1"}], "messages": {`+chatTake+`}}`,
+	inPlace(t, env, extdir.Head("chat", "1.0.0", "b")+`, "settings": [{"key": "a", "ask": "A", "default": "1"}], "messages": {`+chatTake+`}}`,
 		extension.Sending{From: extension.Allowed{All: true}, Handling: extension.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
 	if code, out, errOut := inMenu(env, down+down+enter, "extensions", "set", "chat"); code != 0 {
 		t.Fatalf("set: %d %s%s", code, out, errOut)

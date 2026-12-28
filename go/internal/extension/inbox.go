@@ -61,9 +61,6 @@ type PeopleReply struct {
 // The remote progress of a message an inbox extension carries.
 var ProgressStates = []string{"held", "delivered", "read", "done", "answered", "failed"}
 
-// ProgressNoteMax is the longest note of a progress, in characters.
-const ProgressNoteMax = 500
-
 // ProgressArgs are what nestbox api progress gives.
 type ProgressArgs struct {
 	From       string `json:"from"`

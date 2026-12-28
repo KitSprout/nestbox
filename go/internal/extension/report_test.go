@@ -9,11 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
 
-const reportHead = `{"interface": 1, "name": "ship", "version": "1.0.0", "brief": "b"`
+var reportHead = extdir.Head("ship", "1.0.0", "b")
 
 func TestAManifestMayHaveOnlyTheReport(t *testing.T) {
 	m, err := manifest.Parse([]byte(reportHead+`, "report": {"every": "1h", "run": ["./send.sh", "all"]}}`), "0.4.0")

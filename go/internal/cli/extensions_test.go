@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
 	"nestbox/internal/extension"
@@ -72,7 +73,7 @@ func writeExtension(t *testing.T, home, folder, manifestText string, files map[s
 
 func TestExtensionsCheckSaysWhatIsWrong(t *testing.T) {
 	home := t.TempDir()
-	const one = `{"interface": 1, "name": "NAME", "version": "1.0.0", "brief": "b", "commands": [
+	var one = extdir.Head("NAME", "1.0.0", "b") + `, "commands": [
 		{"name": "go", "kind": "query", "brief": "b", "run": ["./go"]MORE}]}`
 	write := func(name, more string, files map[string]string) {
 		writeExtension(t, home, "ext", strings.NewReplacer("NAME", name, "MORE", more).Replace(one), files)
@@ -132,7 +133,7 @@ const (
 	esc   = "\x1b"
 )
 
-const askingManifest = `{"interface": 1, "name": "asks", "version": "1.2.3", "brief": "ask for things", "docs": "https://example.com/asks", "needs": {"programs": ["sh"]},
+var askingManifest = extdir.Head("asks", "1.2.3", "ask for things") + `, "docs": "https://example.com/asks", "needs": {"programs": ["sh"]},
 	"settings": [{"key": "dir", "ask": "Where", "type": "path"}, {"key": "port", "ask": "Port", "type": "number", "default": 80},
 		{"key": "lan", "ask": "Open it?", "type": "switch"}, {"key": "mode", "ask": "Mode", "choices": ["a", "b"], "optional": true}],
 	"commands": [{"name": "see", "kind": "query", "brief": "see", "run": ["sh"]},
@@ -225,7 +226,7 @@ asks was added; run 'nestbox help asks' to see its commands.
 
 func TestAddRefusesWhatCannotBeInstalled(t *testing.T) {
 	env := demo(t, nil)
-	writeExtension(t, env.Layout.Home, "empty", `{"interface": 1}`, nil)
+	writeExtension(t, env.Layout.Home, "empty", "{"+extdir.Interface+"}", nil)
 	for _, c := range []struct {
 		args, errOut string
 		code         int
@@ -329,7 +330,7 @@ func TestExtensionsCheckWarnsOfANameAnotherExtensionHas(t *testing.T) {
 
 func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 	home := t.TempDir()
-	writeExtension(t, home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
+	writeExtension(t, home, "pinger", extdir.Head("pinger", "1.0.0", "keep in touch")+`,
 		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")}, ServiceAsked: true}); err != nil {
@@ -386,11 +387,11 @@ func TestAServiceAFolderGainsAfterItWasAddedRunsOnlyOnceAllowed(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
 	const see = `"commands": [{"name": "see", "kind": "query", "brief": "see", "run": ["sh"]}]`
-	writeExtension(t, home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch", `+see+`}`, nil)
+	writeExtension(t, home, "pinger", extdir.Head("pinger", "1.0.0", "keep in touch")+`, `+see+`}`, nil)
 	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "./pinger"); code != 0 || !strings.Contains(out, "pinger was added") {
 		t.Fatalf("add: %d %q %q", code, out, errOut)
 	}
-	writeExtension(t, home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch", `+see+`,
+	writeExtension(t, home, "pinger", extdir.Head("pinger", "1.0.0", "keep in touch")+`, `+see+`,
 		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
 	if code, out, _ := runDemo(env, "extensions"); code != 0 || !strings.Contains(out,
 		"pinger  1.0.0  problem  held  its folder gained a background service, which runs once you allow it: run 'nestbox extensions set pinger'  keep in touch\n") {
@@ -422,7 +423,7 @@ func TestARemovalThatFailsHasTheServiceItStoppedStartedAgain(t *testing.T) {
 		t.Skip("root writes and reads where the mode forbids it")
 	}
 	env := demo(t, nil)
-	writeExtension(t, env.Layout.Home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
+	writeExtension(t, env.Layout.Home, "pinger", extdir.Head("pinger", "1.0.0", "keep in touch")+`,
 		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
 	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "./pinger"); code != 0 {
 		t.Fatalf("add: %d %q %q", code, out, errOut)

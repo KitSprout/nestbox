@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"nestbox/internal/api"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 )
@@ -64,7 +65,7 @@ func testGitEnv(home string) []string {
 // macOS, a third of a second and more when other programs are being built);
 // more is added to its commands, settings to its settings.
 func fetchedManifest(version, more, settings string) string {
-	return `{"interface": 1, "name": "fetched", "version": "` + version + `", "brief": "fetched from a repository",
+	return extdir.Head("fetched", version, "fetched from a repository") + `,
 		"settings": [` + settings + `],
 		"commands": [{"name": "go", "kind": "query", "brief": "say the version", "run": ["sh", "./go"]},
 			{"name": "put", "kind": "action", "brief": "put", "run": ["sh", "./go"]}` + more + `]}`

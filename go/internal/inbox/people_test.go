@@ -161,6 +161,19 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 	}
 	status, _ := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id})
 	contains(t, status, "at the person: delivered (on her phone)")
+	// A note is kept whole up to 300 characters; of a longer one the end is a
+	// mark that it was cut, within the 300.
+	for _, n := range []struct{ note, kept string }{
+		{strings.Repeat("é", 300), strings.Repeat("é", 300)},
+		{strings.Repeat("é", 301), strings.Repeat("é", 297) + "..."},
+	} {
+		if e := w.progress(extension.ProgressArgs{From: "relay", Credential: cred, ID: id, State: "delivered", Note: n.note}); e != nil {
+			t.Fatal(e)
+		}
+		if got := w.read(id).Remote.Note; got != n.kept {
+			t.Errorf("a note of %d characters is kept as %d: %q", len([]rune(n.note)), len([]rune(got)), got)
+		}
+	}
 	if e := w.progress(extension.ProgressArgs{From: "relay", Credential: cred, ID: id, State: "lost"}); e == nil || e.Exit != api.ExitUsage {
 		t.Fatalf("a state outside the list: %v", e)
 	}

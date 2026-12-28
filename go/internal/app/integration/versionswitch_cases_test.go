@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/fsx"
 	"nestbox/internal/switchlog"
 )
@@ -172,7 +173,7 @@ func addCI(t *testing.T, o *older) ciExt {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"nestbox-extension.json": `{"interface": 1, "name": "ci", "version": "1.0.0", "brief": "build and report",
+		"nestbox-extension.json": extdir.Head("ci", "1.0.0", "build and report") + `,
 			"messages": {"subscribe": [{"kind": "message", "run": ["./take.sh"]}]}}`,
 		"take.sh": fmt.Sprintf("#!/bin/sh\n[ -e '%s' ] && { echo 'no network' >&2; exit 6; }\ncat > item.json\n", c.away),
 	} {

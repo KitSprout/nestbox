@@ -10,12 +10,13 @@ import (
 	"time"
 
 	"nestbox/internal/cli/console"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
 
-const demoManifest = `{"interface": 1, "name": "demo", "version": "1.0.0", "brief": "show a thing", "commands": [
+var demoManifest = extdir.Head("demo", "1.0.0", "show a thing") + `, "commands": [
 	{"name": "list", "kind": "query", "brief": "list things", "run": ["./demo.sh", "list"],
 	 "flags": [{"name": "all", "type": "switch", "brief": "every thing"}, {"name": "kind", "brief": "only these", "choices": ["red", "blue"]}],
 	 "output": {"format": "tab", "columns": ["name", {"field": "size", "as": "bytes"}, {"field": "at", "as": "time"}]}},
@@ -159,7 +160,7 @@ func TestTheHelpGrowsWithAnExtension(t *testing.T) {
 	}
 
 	// None of its commands has a name this nestbox can read.
-	writeExtension(t, env.Layout.Home, "demo", `{"interface": 1, "name": "demo", "version": "1.0.0", "brief": "show a thing", "commands": [{"kind": "query"}]}`, nil)
+	writeExtension(t, env.Layout.Home, "demo", extdir.Head("demo", "1.0.0", "show a thing")+`, "commands": [{"kind": "query"}]}`, nil)
 	if code, out, _ := runDemo(env, "demo"); code != 0 || !strings.HasPrefix(out, "Show a thing.\n") {
 		t.Errorf("one without a named command: %d\n%s", code, out)
 	}

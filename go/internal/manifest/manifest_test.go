@@ -8,11 +8,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nestbox/internal/coretest/extdir"
 )
 
 // full is a manifest that uses every field.
-const full = `{
-  "interface": 1, "name": "notes", "version": "1.0.0", "brief": "keep short notes", "x-home": {"any": 1},
+var full = extdir.Head("notes", "1.0.0", "keep short notes") + `, "x-home": {"any": 1},
   "docs": "./docs/commands.md",
   "needs": {"nestbox": "0.3.0", "programs": ["sh"], "platforms": ["macos", "linux"]},
   "settings": [
@@ -48,7 +49,7 @@ func TestAFullManifestIsRead(t *testing.T) {
 }
 
 func TestAServiceAloneIsAnExtension(t *testing.T) {
-	m, err := Parse([]byte(`{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "b",
+	m, err := Parse([]byte(extdir.Head("pinger", "1.0.0", "b")+`,
 		"service": {"run": ["./run.sh", "--quiet"], "x-note": "ignored"}}`), "0.5.0")
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +65,7 @@ func TestAServiceAloneIsAnExtension(t *testing.T) {
 // with is a manifest whose one command has the members in extra beside the
 // usual ones.
 func with(extra string) string {
-	return `{"interface": 1, "name": "notes", "version": "1.0.0", "brief": "b", "commands": [
+	return extdir.Head("notes", "1.0.0", "b") + `, "commands": [
 		{"name": "list", "kind": "query", "brief": "list notes", "run": ["sh"]` + extra + `}]}`
 }
 
@@ -107,7 +108,7 @@ func TestWhatCannotBeUsedIsRefused(t *testing.T) {
 		{"null list", top(`"brief": "b", "settings": null`), "settings must be a list"},
 		{"platform", top(`"brief": "b", "needs": {"platforms": ["darwin"]}`), `"darwin" is not linux or macos`},
 		{"default of the choices", top(`"brief": "b", "settings": [{"key": "a", "ask": "A", "choices": ["x"], "default": "y"}]`), "none of x"},
-		{"no commands", `{"interface": 1, "name": "notes", "version": "1.0.0", "brief": "b"}`, "no command"},
+		{"no commands", extdir.Head("notes", "1.0.0", "b") + `}`, "no command"},
 		{"command name", strings.Replace(with(""), `"list"`, `"a b c"`, 1), "one or two words"},
 		{"help", strings.Replace(with(""), `"list"`, `"help"`, 1), "nestbox's own word"},
 		{"own option", with(`, "flags": [{"name": "json", "brief": "b"}]`), "nestbox's own option"},
