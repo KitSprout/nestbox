@@ -122,11 +122,18 @@ func releaseOnOlderClaude(t *testing.T, before string, folders ...string) (*olde
 		onOlderClaude(t, o.p.layout(o.home))
 		ofTheRelease(t, o.p.layout(o.home))
 	}, folders...)
+	return o, o.claudeSite(olderClaude)
+}
+
+// claudeSite gives the running host a Claude Code release site whose latest
+// version is inUse, from the next start of the system service on.
+func (o *older) claudeSite(inUse string) *fakerelease.ClaudeSite {
+	o.t.Helper()
 	o.sys.mu.Lock() // its loop reads the variables set here when it starts the system service
 	defer o.sys.mu.Unlock()
-	site, _ := claudeSite(t, o.host)
-	site.SetChannel("latest", olderClaude)
-	return o, site
+	site, _ := claudeSite(o.t, o.host)
+	site.SetChannel("latest", inUse)
+	return site
 }
 
 // onClaude fails unless every folder's service runs that Claude Code and no

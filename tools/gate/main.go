@@ -256,6 +256,15 @@ func lastLines(s string, n int) string {
 	return "\n      " + strings.Join(lines, "\n      ")
 }
 
+// firstLines is lastLines for the beginning of s.
+func firstLines(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > n {
+		lines = append(lines[:n:n], "...")
+	}
+	return "\n      " + strings.Join(lines, "\n      ")
+}
+
 // ends returns at most n lines from the start and n from the end of s, indented:
 // a test says what went wrong first, and the logs it adds can be long.
 func ends(s string, n int) string {

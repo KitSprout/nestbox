@@ -162,15 +162,29 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 	o.sys.down()
 }
 
-// The release before runs a Claude Code that is too old for this version: its
-// own update run has a newer one fetched and the service switched to it, and
-// only then everything switches to this version. No service is left without a
-// usable Claude Code.
+// The new version needs a newer Claude Code than the one in use: the same
+// command has it fetched and the service switched to it, and only then
+// everything switches to the new version.
 func TestAVersionThatNeedsANewerClaudeCodeGetsItFirst(t *testing.T) {
+	scenario(t)
+	o := newOlder(t)
+	o.takesClaudeFirst(o.claudeSite(activeClaude), nextClaude)
+}
+
+// The same with the release before and a Claude Code that is too old for this
+// version: no service is left without a usable one.
+func TestTheReleaseBeforeTakesANewerClaudeCodeWithThisOne(t *testing.T) {
 	before := releaseProgram(t)
 	scenario(t)
-	needed := claudecli.MinVersion.String()
 	o, site := releaseOnOlderClaude(t, before)
+	o.takesClaudeFirst(site, claudecli.MinVersion.String())
+}
+
+// takesClaudeFirst updates the host to the new version, which needs that Claude
+// Code or newer, while the site gets nextClaude.
+func (o *older) takesClaudeFirst(site *fakerelease.ClaudeSite, needed string) {
+	t := o.t
+	t.Helper()
 	o.hurry()
 	o.released(needed)
 	o.beginTurn("entry")

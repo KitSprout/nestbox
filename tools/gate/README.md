@@ -251,6 +251,10 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   all this off, so every time problem fails at once: use it on a quiet machine. The budgets themselves do not
   change. (In the Linux container the budgets are only reported, so the flag changes nothing there.)
 
+  A failed test is shown with the beginning and the end of what it wrote. A test binary that goes down without a
+  failed test, or at `go test`'s time limit, is shown with the first lines of its panic, which name the tests that ran
+  then; all it wrote, every goroutine among it, is kept in `build/gate/<package>-<run>.txt`.
+
   In the Linux container the budgets are reported, not enforced.
 
 ## Selection (`gate auto`)
