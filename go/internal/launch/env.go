@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -47,41 +48,15 @@ type serviceEnv struct {
 	Block map[string]string
 }
 
-// buildServiceEnv is the environment of a service: what the user's login shell
-// gives minus env.exclude, with nestbox's own variables set or removed. The
-// data location (by the variable that chose it) and the config folder are
-// given as install had them, so the hook and tool processes find the same
-// places.
-func buildServiceEnv(in envInput) serviceEnv {
-	set := map[string]string{
-		envPluginDirs: in.lay.NestboxPlugin(in.version),
-		envNoAutoUpd:  "1",
-		envNoUpdates:  "1",
-		envPluginsUpd: "1",
-		envRole:       in.role,
-	}
-	if in.lay.DataVar != "" {
-		set[in.lay.DataVar] = filepath.Dir(in.lay.Data)
-	}
-	// The hook, tool and command processes of a session work out the data
-	// location from the kind of installation, which only the add-on and the
-	// plugin cannot tell from the host.
-	switch in.environment {
-	case layout.HAAddon.String():
-		set[layout.SystemServiceEnvVar] = "s6"
-	case layout.Unraid.String():
-		set[layout.SystemServiceEnvVar] = "unraid"
-	}
-	block := map[string]string{}
-	for k, v := range set {
-		block[k] = v
-	}
+// inheritedEnv is what services of every kind inherit: what the user's login shell
+// gives minus env.exclude and nestbox's own variables, with those that say where
+// this installation is. The data location (by the variable that chose it) and the
+// config folder are given as install had them, so the processes of a service find
+// the same places.
+func inheritedEnv(in envInput) []string {
 	remove := map[string]bool{}
 	for _, n := range nestboxVars {
 		remove[n] = true
-	}
-	if in.lay.ConfigDirFromEnv {
-		set[envConfigDir] = in.lay.ConfigDir
 	}
 	if in.environment == layout.MacOS.String() || in.lay.DataVar == layout.DataHomeEnv {
 		// The data location did not follow XDG_DATA_HOME (macOS never does,
@@ -97,10 +72,49 @@ func buildServiceEnv(in envInput) serviceEnv {
 		}
 		env[k] = v
 	}
-	for k, v := range set {
-		env[k] = v
+	maps.Copy(env, installationVars(in))
+	if in.lay.ConfigDirFromEnv {
+		env[envConfigDir] = in.lay.ConfigDir
 	}
-	return serviceEnv{Process: sorted(env), Block: block}
+	return sorted(env)
+}
+
+// installationVars name the installation: the variable that chose the data
+// location, and the kind of the installation where the hook, tool and command
+// processes cannot tell it from the host, as only the add-on's and the plugin's
+// cannot.
+func installationVars(in envInput) map[string]string {
+	set := map[string]string{}
+	if in.lay.DataVar != "" {
+		set[in.lay.DataVar] = filepath.Dir(in.lay.Data)
+	}
+	switch in.environment {
+	case layout.HAAddon.String():
+		set[layout.SystemServiceEnvVar] = "s6"
+	case layout.Unraid.String():
+		set[layout.SystemServiceEnvVar] = "unraid"
+	}
+	return set
+}
+
+// buildServiceEnv is the environment of a service that runs Claude Code: what
+// every service inherits, with the variables that are for Claude Code and for
+// nestbox's plugin.
+func buildServiceEnv(in envInput) serviceEnv {
+	block := installationVars(in)
+	maps.Copy(block, map[string]string{
+		envPluginDirs: in.lay.NestboxPlugin(in.version),
+		envNoAutoUpd:  "1",
+		envNoUpdates:  "1",
+		envPluginsUpd: "1",
+		envRole:       in.role,
+	})
+	env := inheritedEnv(in)
+	for k, v := range block {
+		env = setEnv(env, k, v)
+	}
+	slices.Sort(env)
+	return serviceEnv{Process: env, Block: block}
 }
 
 func sorted(env map[string]string) []string {

@@ -26,11 +26,14 @@ func (x *extensionModule) Declare(d *decl.Decl) { d.ServiceKind(extension.KindOf
 
 func (x *extensionModule) Start(c core.Core) error {
 	x.c = c
-	c.Contribute(core.ExtensionServices(func() []ipc.LaunchSpec {
+	c.Contribute(core.ServicesBeside(func() []ipc.Service {
 		if x.spec == nil {
 			return nil
 		}
-		return []ipc.LaunchSpec{*x.spec}
+		return []ipc.Service{x.spec.Service}
+	}))
+	c.Contribute(core.SpecPartOf(decl.OfKind(ipc.KindExtension), func(_ ipc.Service, d *core.SpecDraft) {
+		d.Exe, d.Cwd, d.Env = x.spec.Exe, x.spec.Cwd, x.spec.Env
 	}))
 	return nil
 }
@@ -41,8 +44,7 @@ func (x *extensionModule) runs(h *Harness, s ipc.Service, exe string) {
 	h.T.Helper()
 	x.spec = nil
 	if exe != "" {
-		x.spec = &ipc.LaunchSpec{Service: s, Exe: exe, Cwd: "/x/" + s.Name, Env: []string{"HOME=/home/you"}, Restart: ipc.DefaultRestart()}
-		*x.spec = x.spec.WithID()
+		x.spec = &ipc.LaunchSpec{Service: s, Exe: exe, Cwd: "/x/" + s.Name, Env: []string{"HOME=/home/you"}}
 	}
 	x.c.Services().InvalidateSpecs()
 	h.Settle()

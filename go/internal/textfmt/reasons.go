@@ -16,4 +16,7 @@ var StateReasons = map[string]string{
 	"cannot_register":         "cannot register",
 	"already_served":          "waiting for Claude Code to accept it",
 	"claude_repairing":        "Claude Code repairing",
+	"waiting_environment":     "waiting for the login shell's environment",
+	"waiting_preparation":     "waiting for its preparation",
+	"waiting_settings":        "waiting for its settings",
 }

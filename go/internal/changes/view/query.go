@@ -290,7 +290,7 @@ func (rd *Reader) shown(short string, effective bool) (Shown, error) {
 	if err != nil {
 		return out, err
 	}
-	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: rd.c.Layout().NestSettings(short)}
+	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: rd.c.Layout().ServiceSettings(ipc.Folder(short).Parts())}
 	startMode := values.StartMode(rd.c, set, short)
 	contents := ccsettings.ReadAll(files)
 	for _, c := range contents {

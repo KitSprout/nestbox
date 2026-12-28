@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/switchlog"
 )
@@ -261,7 +264,8 @@ func (k *keeper) finishSwitch() {
 // settleDone moves the links that do not name the new version yet, writes the
 // result, and only then deletes what the version before needed: the sets of
 // earlier conversions, and with the last one made beside a version that wrote
-// it the state file of the first form.
+// them the state file of the first form and the services' files at their former
+// place.
 func (k *keeper) settleDone() error {
 	s := k.sw.now
 	bin, market := switchlog.MoveLinks(k.cfg.Layout, s.j.To)
@@ -287,9 +291,55 @@ func (k *keeper) settleDone() error {
 		if rerr := os.Remove(k.cfg.Layout.KeeperState()); !errors.Is(rerr, fs.ErrNotExist) {
 			err = errors.Join(err, rerr)
 		}
+		err = errors.Join(err, dropOlderServiceFiles(k.cfg.Layout))
 	}
 	if err != nil {
 		s.log.WarnErr("switch.sweep", logx.Code(err, "sweep_failed"), "Not everything of earlier conversions could be deleted.")
 	}
 	return nil
+}
+
+// dropOlderServiceFiles deletes the services' settings files at their former
+// place, and the folders that are empty then. It goes through no link, and what
+// is not a file that nestbox made there stays, with the folder it lies in.
+func dropOlderServiceFiles(lay layout.Layout) error {
+	root := lay.OlderServiceFiles()
+	if !realDir(filepath.Dir(root)) || !realDir(root) {
+		return nil
+	}
+	folders, err := os.ReadDir(root)
+	for _, f := range folders {
+		if !f.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, f.Name())
+		files, rerr := os.ReadDir(dir)
+		err = errors.Join(err, rerr)
+		for _, e := range files {
+			if e.Type().IsRegular() && olderServiceFile(e.Name()) {
+				err = errors.Join(err, os.Remove(filepath.Join(dir, e.Name())))
+			}
+		}
+		_ = os.Remove(dir) // one that still holds something stays
+	}
+	_ = os.Remove(root)
+	return err
+}
+
+// olderServiceFile reports whether nestbox makes a file of this name in a
+// service's folder: a settings file, or what is left of an interrupted write of
+// one.
+func olderServiceFile(name string) bool {
+	for _, n := range []string{"settings.json", "settings.next.json", "settings.prev.json"} {
+		if name == n || strings.HasPrefix(name, "."+n+".tmp-") {
+			return true
+		}
+	}
+	return false
+}
+
+// realDir reports whether path is a folder and no link to one.
+func realDir(path string) bool {
+	fi, err := os.Lstat(path)
+	return err == nil && fi.IsDir()
 }

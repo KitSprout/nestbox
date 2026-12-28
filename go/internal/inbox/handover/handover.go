@@ -28,7 +28,7 @@ type Side interface {
 	HandedOver(tx *store.Tx, t Task) error
 	GivenUp(tx *store.Tx, t Task, reason string) error
 	Declined(tx *store.Tx, t Task, reason string) error
-	// Environ is the environment of a folder's service; false while none is
+	// Environ is the environment that services inherit; false while it is not
 	// known.
 	Environ() ([]string, bool)
 }

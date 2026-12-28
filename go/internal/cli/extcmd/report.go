@@ -68,7 +68,7 @@ func tried(r *console.Run, name, first string) string {
 		case a.t.Taken:
 			return "Its " + first + " was taken."
 		case a.t.Reason == "":
-			return "Its " + first + " goes out once a folder's service is set up."
+			return "Its " + first + " goes out once nestbox has read your login shell's environment."
 		}
 		how := "Its " + first + " was not taken: " + a.t.Reason
 		if a.t.NextAt != nil {

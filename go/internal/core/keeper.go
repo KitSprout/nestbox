@@ -5,8 +5,10 @@ import (
 	"syscall"
 	"time"
 
+	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/keeperlink"
+	"nestbox/internal/core/launchspec"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
@@ -59,6 +61,12 @@ type keeperState struct {
 	handing int
 	// switchID is the switch of versions that the keeper told of last.
 	switchID string
+	// retry builds the launch specs again while one of them cannot be.
+	retry *Timer
+	// reads counts the reads for a service that waits for its preparation, and
+	// readAt is when the next one is due (readForPreparation).
+	reads  int
+	readAt time.Time
 }
 
 // earlyMessage is a message to the keeper that waits for the hello.
@@ -68,27 +76,9 @@ type earlyMessage struct {
 }
 
 // SpecDraft is one service's launch spec while the contributors fill it in.
-// A contributor that cannot give its part yet sets Missing; the folder then
-// keeps the spec the keeper holds for it (Running), so a spec that is not
-// ready never stops a service. Running is nil when the keeper holds none.
-type SpecDraft struct {
-	ipc.LaunchSpec
-	Missing string
-	Running *ipc.LaunchSpec
-	// Sending says the spec being built goes to the keeper if it differs
-	// from the one held: the keeper holds none, the service is not running, or
-	// a restart or an apply is being carried out for the folder. A
-	// contributor that puts a file in place for its part of the spec does it
-	// then, and only then; otherwise the running service's files stay as they
-	// are.
-	Sending bool
-	// KeepsEnvironment says whether the Claude Code of Exe can keep a
-	// service's environment without a first session; nil while it is not
-	// known. The module that gives Exe sets it.
-	KeepsEnvironment *bool
-}
+type SpecDraft = launchspec.Draft
 
-// SpecContributor fills its part of the folder's launch spec: the working
+// SpecContributor fills its part of a folder's launch spec: the working
 // folder and names (folders), the executable (the Claude Code versions), the
 // plugin folder (plugin), the command line and environment (launch).
 type SpecContributor func(folder string, d *SpecDraft)
@@ -306,65 +296,68 @@ func (w *Warden) keeperSpecs(specs []ipc.LaunchSpec) {
 	}
 }
 
-// noExecutable is why a launch spec cannot be built when no contributor gave
-// the executable.
-const noExecutable = "no executable"
-
-// buildSpec assembles the launch spec of a folder's service from the
-// contributors; missing says why it cannot be built now.
-func (w *Warden) buildSpec(of ipc.Service) (spec ipc.LaunchSpec, missing string) {
-	d := &SpecDraft{LaunchSpec: ipc.LaunchSpec{Service: of, Restart: ipc.DefaultRestart(),
-		StopGrace: ipc.Duration(ipc.StopGrace)}}
-	r, held := w.facts.Spec(of)
-	if held {
+// buildSpec builds the launch spec of a service from the contributors, or says what
+// it waits for.
+func (w *Warden) buildSpec(of ipc.Service) *SpecDraft {
+	d := &SpecDraft{LaunchSpec: ipc.LaunchSpec{Service: of}}
+	if r, held := w.facts.Spec(of); held {
 		d.Running = &r
 	}
-	d.Sending = !held || w.keeper.swap[of] || !w.serviceRuns(of)
-	for _, part := range w.specParts {
-		w.handle("core.spec", of.Name, func() { part(of.Name, d) })
+	if w.unread {
+		d.WaitFor(launchspec.WaitsForSettings, "no settings are in force")
+		return d
 	}
-	switch {
-	case d.Missing != "":
-		return ipc.LaunchSpec{}, d.Missing
-	case d.Exe == "":
-		return ipc.LaunchSpec{}, noExecutable
+	if env, ok := w.facts.Environ(); ok {
+		d.Env = slices.Clone(env)
 	}
-	d.Service = of
-	d.Env = keeperlink.SortedEnv(d.Env)
-	return d.WithID(), ""
+	d.Sending = d.Running == nil || w.keeper.swap[of] || !w.serviceRuns(of)
+	w.specs.Build(d, w.kinds[of.Kind], func(part func()) { w.handle("core.spec", of.Name, part) })
+	return d
 }
 
-// Specs assembles every known folder's launch spec from the contributors.
-// A folder whose spec cannot be built now is left out with the reason.
+// services lists every service the keeper is to hold: the folders', and those that
+// the modules contribute.
+func (w *Warden) services() []ipc.Service {
+	var out []ipc.Service
+	for _, f := range w.facts.Folders() {
+		out = append(out, ipc.Folder(f))
+	}
+	return append(out, w.specs.Services()...)
+}
+
+// Specs builds every known folder's launch spec. A folder whose spec cannot be
+// built now is left out with the reason.
 func (w *Warden) Specs() (specs []ipc.LaunchSpec, missing map[string]string) {
 	missing = map[string]string{}
 	for _, folder := range w.facts.Folders() {
-		if s, why := w.buildSpec(ipc.Folder(folder)); why != "" {
-			missing[folder] = why
+		if d := w.buildSpec(ipc.Folder(folder)); d.Ready() {
+			specs = append(specs, d.LaunchSpec)
 		} else {
-			specs = append(specs, s)
+			missing[folder] = d.Missing
 		}
 	}
 	return specs, missing
 }
 
-// desiredSpec is the spec the keeper is to hold for a known folder's service. While
-// the contributors cannot build one, it is the spec the keeper holds already.
-// A built spec that differs from the one the service runs is held aside until
-// the service's next restart or start: it goes to the keeper while a restart
+// desiredSpec is the spec the keeper is to hold for a service, d the one built
+// now. While none can be built, it is the spec the keeper holds already. A built
+// spec that differs from the one the service runs is held aside until the
+// service's next restart or start: it goes to the keeper while a restart
 // or an apply is carried out for it (WhenIdle), or once the service
-// is not running; the keeper replaces a running service whose spec changes.
-// ok is false only for a folder that has neither spec, which the keeper
-// therefore does not run.
-func (w *Warden) desiredSpec(of ipc.Service) (ipc.LaunchSpec, bool) {
-	built, why := w.buildSpec(of)
+// is not running; the keeper replaces a running service whose spec changes. Of a
+// kind whose changed spec is sent at once it goes now.
+// ok is false only for a service that has neither spec, or does not run and waits
+// for the new one (Outdated); the keeper therefore does not run it.
+func (w *Warden) desiredSpec(of ipc.Service, d *SpecDraft) (ipc.LaunchSpec, bool) {
 	running, has := w.facts.Spec(of)
 	switch {
-	case why != "":
-		w.logOf(of).Debug("core.spec", "no launch spec yet; the keeper keeps the one it holds", "missing", why, "kept", has)
-		return running, has
-	case !has || built.SpecID == running.SpecID || w.keeper.swap[of] || !w.serviceRuns(of):
-		return built, true
+	case !d.Ready():
+		return running, has && !(d.Outdated && !w.serviceRuns(of))
+	case !has || d.SpecID == running.SpecID || w.keeper.swap[of] || w.kinds[of.Kind].SpecAtOnce || !w.serviceRuns(of):
+		if d.Taken != nil {
+			w.handle("core.spec", of.Name, d.Taken)
+		}
+		return d.LaunchSpec, true
 	}
 	return running, true
 }
@@ -384,42 +377,113 @@ func (w *Warden) serviceRuns(of ipc.Service) bool {
 // firstSpecsPending reports whether the first desired state waits: the keeper
 // would start a service it does not run with the spec it stored, the one of
 // before an update, as the new one cannot be built yet. It waits as a whole:
-// one folder whose spec does not come keeps every service off until firstBy.
-func (w *Warden) firstSpecsPending() bool {
+// one folder whose spec does not come keeps every service off until firstBy. A
+// service that is no folder's keeps the others waiting only for the environment,
+// which all of them need.
+func (w *Warden) firstSpecsPending(built func(ipc.Service) *SpecDraft) bool {
 	if w.keeper.firstBy.IsZero() || !w.clk.Now().Before(w.keeper.firstBy) {
 		return false
 	}
-	for _, f := range w.facts.Folders() {
-		of := ipc.Folder(f)
+	return slices.ContainsFunc(w.services(), func(of ipc.Service) bool {
 		_, reported := w.facts.Service(of)
 		_, has := w.facts.Spec(of)
-		if en, _ := w.facts.Enabled(f); !en || reported || !has || len(w.holds[of]) > 0 {
-			continue
+		if reported || !has || !w.mayStart(of) {
+			return false
 		}
-		if _, why := w.buildSpec(of); why != "" {
-			w.log.Debug("core.spec", "the first desired state waits for a launch spec", "folder", f, "missing", why)
-			return true
+		_, folder := of.Folder()
+		d := built(of)
+		return d.Missing != "" && (folder || d.Reason == launchspec.WaitsForEnvironment)
+	})
+}
+
+// mayStart reports whether nothing of the host's keeps the service off: no hold,
+// and a folder is enabled.
+func (w *Warden) mayStart(of ipc.Service) bool {
+	if folder, ok := of.Folder(); ok {
+		if en, _ := w.facts.Enabled(folder); !en {
+			return false
 		}
 	}
-	return false
+	return len(w.holds[of]) == 0
 }
 
 // startsService reports whether the desired state has the keeper start a
-// service it does not run: one of a folder enabled again, added, or no longer
-// held.
-func (w *Warden) startsService() bool {
-	return slices.ContainsFunc(w.facts.Folders(), func(f string) bool {
-		en, _ := w.facts.Enabled(f)
-		return en && len(w.holds[ipc.Folder(f)]) == 0 && !w.serviceRuns(ipc.Folder(f))
+// service: one it does not run, of a folder enabled again, added, or no longer
+// held; or one of a kind whose changed spec is sent at once.
+func (w *Warden) startsService(built func(ipc.Service) *SpecDraft) bool {
+	return slices.ContainsFunc(w.services(), func(of ipc.Service) bool {
+		if !w.mayStart(of) {
+			return false
+		}
+		if w.kinds[of.Kind].SpecAtOnce {
+			return built(of).Ready()
+		}
+		return !w.serviceRuns(of) && built(of).Ready()
+	})
+}
+
+// noteWaits writes what each service waits for that cannot start before its launch
+// spec is built. One that runs, or that the keeper starts again by itself after an
+// end, waits for nothing.
+func (w *Warden) noteWaits(built func(ipc.Service) *SpecDraft) {
+	waits := map[ipc.Service]string{}
+	for _, of := range w.services() {
+		s, _ := w.facts.Service(of)
+		if _, has := w.facts.Spec(of); has && (w.serviceRuns(of) || s.State == ipc.StateBackoff) {
+			continue
+		}
+		if d := built(of); d.Reason != "" {
+			waits[of] = d.Reason
+			if c := w.facts.SetOf(facts.FactWaitsFor, of, d.Reason); c != nil {
+				w.logOf(of).Info("core.spec", "a service waits for its launch spec", "reason", d.Reason, "missing", d.Missing)
+				w.changed(c)
+			}
+		}
+	}
+	for _, of := range w.facts.Services(facts.FactWaitsFor) {
+		if waits[of] == "" {
+			w.changed(w.facts.UnsetOf(facts.FactWaitsFor, of))
+		}
+	}
+}
+
+// readForPreparation has the inputs of the launch specs read again while a service
+// waits for its preparation: its program may be in a PATH that the login shell gives
+// by now. Less and less often, since what is missing may stay so. Nothing waits
+// for it.
+func (w *Warden) readForPreparation(built func(ipc.Service) *SpecDraft) {
+	k := &w.keeper
+	if !slices.ContainsFunc(w.services(), func(of ipc.Service) bool {
+		return w.mayStart(of) && built(of).Reason == launchspec.WaitsForPreparation
+	}) {
+		k.reads = 0
+		return
+	}
+	if now := w.clk.Now(); k.reads == 0 || !now.Before(k.readAt) {
+		k.reads++
+		k.readAt = now.Add(w.scaled(confirm.RetryAfter(k.reads)))
+		w.readFirst(func() { w.stateDirty = true })
+	}
+}
+
+// retrySpecs has the launch specs built again after a while: one that would go to
+// the keeper now cannot be built, and nobody may tell once it can.
+func (w *Warden) retrySpecs() {
+	if w.keeper.retry != nil {
+		return
+	}
+	w.keeper.retry = w.at(w.clk.Now().Add(w.scaled(launchspec.Retry)), Act, "spec_retry", func() {
+		w.keeper.retry = nil
+		w.stateDirty = true
 	})
 }
 
 // specWaits reports whether a newly built spec of the service waits for its next
 // restart.
 func (w *Warden) specWaits(of ipc.Service) bool {
-	built, why := w.buildSpec(of)
+	d := w.buildSpec(of)
 	running, has := w.facts.Spec(of)
-	return why == "" && has && built.SpecID != running.SpecID
+	return d.Ready() && has && d.SpecID != running.SpecID
 }
 
 // swapSpec sends the service's newly built spec with the next desired state
@@ -432,37 +496,51 @@ func (w *Warden) swapSpec(of ipc.Service) {
 	w.stateDirty = true
 }
 
-// pushState sends the desired state (a spec for every known folder and every
-// extension's background service, the disabled folders, the holds) when it
+// pushState sends the desired state (a spec for every service, the disabled
+// folders, the holds) when it
 // differs from what was last sent, or after the keeper's hello. Nothing is sent
-// before the keeper's hello, which names the specs it holds: a folder leaves the
+// before the keeper's hello, which names the specs it holds: a service leaves the
 // desired state only when it is removed, never because its spec is not ready. The
 // first one waits a while for the specs of services that do not run
 // (firstSpecsPending); one that has a service start waits for the inputs of its
-// spec that are too old (readFirst).
+// spec that are too old (readFirst). With no settings in force the keeper goes on
+// with what it holds.
 func (w *Warden) pushState() {
 	w.stateDirty = false
-	if w.dbRefused() || w.o.KeeperLink == nil || !w.keeper.helloSeen || w.firstSpecsPending() {
+	if w.dbRefused() || w.o.KeeperLink == nil || !w.keeper.helloSeen {
 		return
 	}
-	if w.startsService() && w.readFirst(func() { w.stateDirty = true }) {
+	drafts := map[ipc.Service]*SpecDraft{}
+	built := func(of ipc.Service) *SpecDraft {
+		d := drafts[of]
+		if d == nil {
+			d = w.buildSpec(of)
+			drafts[of] = d
+			if d.Missing != "" && w.mayStart(of) && (!w.serviceRuns(of) || w.kinds[of.Kind].SpecAtOnce) {
+				w.retrySpecs()
+			}
+		}
+		return d
+	}
+	w.noteWaits(built)
+	w.readForPreparation(built)
+	if w.unread || w.firstSpecsPending(built) || w.startsService(built) && w.readFirst(func() { w.stateDirty = true }) {
 		return
 	}
 	w.keeper.firstBy = time.Time{}
 	var specs []ipc.LaunchSpec
 	var disabled []ipc.Service
-	for _, f := range w.facts.Folders() {
-		if en, _ := w.facts.Enabled(f); !en {
-			disabled = append(disabled, ipc.Folder(f))
+	for _, of := range w.services() {
+		if folder, ok := of.Folder(); ok {
+			if en, _ := w.facts.Enabled(folder); !en {
+				disabled = append(disabled, of)
+			}
 		}
-		if s, ok := w.desiredSpec(ipc.Folder(f)); ok {
+		if s, ok := w.desiredSpec(of, built(of)); ok {
 			specs = append(specs, s)
 		}
 	}
 	w.keeper.swap = nil
-	for _, fn := range w.extServices {
-		specs = append(specs, fn()...)
-	}
 	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: append(w.allHolds(), w.waitForFirst(specs)...)}
 	if last := w.keeper.lastState; last != nil && keeperlink.SameState(*last, m) {
 		return
