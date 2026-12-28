@@ -495,11 +495,21 @@ func startCoreAt(t *testing.T, lay layout.Layout, at time.Time) *core.Warden {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { w.Close() })
+	closeAtEnd(t, w)
 	if err := w.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	return w
+}
+
+// closeAtEnd closes w with the test, once its workers have ended: they write
+// files, and the test's folder is cleared away after it.
+func closeAtEnd(t *testing.T, w *core.Warden) {
+	t.Helper()
+	t.Cleanup(func() {
+		quiet(t, w)
+		w.Close()
+	})
 }
 
 func TestSettingsOfAnEarlierFormWithoutADatabaseWaitForInstall(t *testing.T) {

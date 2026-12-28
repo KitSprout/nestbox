@@ -593,6 +593,7 @@ func TestWhatTheFirstStartCouldNotKeepOfAFileWrittenByHandIsLogged(t *testing.T)
 		if err := w.Start(ctx); err != nil {
 			t.Fatal(err)
 		}
+		quiet(t, w)
 		w.Close()
 	}
 	got := sink.Find("", "settings.load", "setting_not_kept", "")
