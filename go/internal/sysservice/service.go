@@ -87,6 +87,8 @@ type Service interface {
 	// StartsAtBoot is what starts nestbox with the host; own says that it is
 	// this service, by nestbox's own files.
 	StartsAtBoot() (by string, own bool)
+	// OwnFiles are nestbox's own start-at-boot files, whoever starts it.
+	OwnFiles(spec Spec) []File
 }
 
 // Spec is what a definition is made from.
@@ -345,7 +347,7 @@ func New(cfg Config) (*Manager, error) {
 		return nil, fmt.Errorf("%w (%v)", ErrUnsupported, cfg.Env)
 	}
 	if by := starterOf(cfg); by != nil {
-		m.b = &taken{backend: m.b, by: by}
+		m.b = &taken{yielding: m.b.(yielding), by: by}
 	}
 	return m, nil
 }

@@ -80,7 +80,7 @@ type Checker interface {
 	// nestbox's own system service, by the files the check is of.
 	StartsAtBoot() (by string, own bool)
 	// Withdraw removes those files where it is not.
-	Withdraw(spec sysservice.Spec, rec sysservice.Recorded) (removed, left []string, err error)
+	Withdraw(ctx context.Context, spec sysservice.Spec, rec sysservice.Recorded) (removed, left []string, err error)
 }
 
 var _ Checker = (*sysservice.Manager)(nil)
@@ -189,7 +189,7 @@ func (m *Module) tick() {
 	}
 	spec, rec, ok := m.recorded()
 	if by, own := m.chk.StartsAtBoot(); !own {
-		m.withdraw(by, spec, rec)
+		m.withdraw(by, spec, rec, ok)
 		return
 	}
 	if !ok {
@@ -204,29 +204,39 @@ func (m *Module) tick() {
 
 // withdraw gives up the start-at-boot files where another starts nestbox with the
 // host: nestbox's own are removed and checked no longer. What install recorded of them
-// stays, by which they are put back once they are nestbox's again.
-func (m *Module) withdraw(by string, spec sysservice.Spec, rec sysservice.Recorded) {
+// stays, by which they are put back once they are nestbox's again; without a record
+// (known is false) there is nothing to remove. A file that is left would start nestbox
+// too: the status says so, and the log once.
+func (m *Module) withdraw(by string, spec sysservice.Spec, rec sysservice.Recorded, known bool) {
 	m.running = true
 	type files struct{ removed, left []string }
-	core.Go(m.c, "boot_file_check", checkTimeout, struct{}{}, func(context.Context, struct{}) (files, error) {
-		removed, left, err := m.chk.Withdraw(spec, rec)
+	core.Go(m.c, "boot_file_check", checkTimeout, struct{}{}, func(ctx context.Context, _ struct{}) (files, error) {
+		if !known {
+			return files{}, nil
+		}
+		removed, left, err := m.chk.Withdraw(ctx, spec, rec)
 		return files{removed, left}, err
 	}, func(f files, err error) {
 		m.running = false
 		for _, path := range f.removed {
 			m.c.Log().Info("bootfile.withdraw", "a start-at-boot file of nestbox's was removed, since another starts it with the host", "file", path, "by", by)
 		}
-		for _, path := range f.left {
-			m.c.Log().Warn("bootfile.withdraw", "file_left", "a start-at-boot file was left though another starts nestbox with the host: it was changed, or needs administrator rights",
-				"file", path, "by", by)
-		}
 		if err != nil {
-			m.c.Log().WarnErr("bootfile.withdraw", logx.Code(err, "remove_failed"), "a start-at-boot file could not be removed")
+			m.c.Log().WarnErr("bootfile.withdraw", logx.Code(err, "remove_failed"), "the start-at-boot files could not be removed")
+			return
+		}
+		state := outcomeOK
+		for _, path := range f.left {
+			state = outcomeLeft
+			if m.last.by != by || m.last.state != outcomeLeft {
+				m.c.Log().Warn("bootfile.withdraw", "file_left", "a start-at-boot file was left though another starts nestbox with the host: it was changed, or needs administrator rights",
+					"file", path, "by", by)
+			}
 		}
 		for path := range rec {
 			m.c.Resolve(codeBootFileChanged, "", path)
 		}
-		m.last = lastCheck{at: m.c.Now(), state: outcomeOK, when: "boot", by: by}
+		m.last = lastCheck{at: m.c.Now(), state: state, when: "boot", by: by}
 	})
 }
 
@@ -437,7 +447,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 		boot["by"] = m.last.by
 	}
 	b.Host("start_at_boot", boot, "the start-at-boot check")
-	if m.chk != nil {
+	if m.chk != nil && m.last.by == "" {
 		name, file := m.chk.Definition()
 		b.Host("system_service", map[string]any{"name": name, "definition": file}, "the system service manager")
 	}

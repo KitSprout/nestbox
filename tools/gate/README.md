@@ -222,14 +222,15 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
 
   And it holds the parts of nestbox that Claude Code may come to do itself. Who does one is said by one function, which
   everything that depends on the part asks. What the part is made of (the reminder's event, the texts of the
-  start-at-boot files) is used in the files of that place alone, so that a new file that does the part by itself fails.
+  start-at-boot files) is used in the files of that place alone, so that a new file that does the part by itself with one of them fails; one that puts such a text together, or a new
+  use within the place, is not seen.
   They stand in the table of `switchpoints.go`, which is the table below; what is used nowhere any more fails too, and a
   test compares the two tables. The third such part is a folder's server, which the table above holds.
 
   <!-- switch points table -->
   | Part | Who does it is said by | Files under `go/internal/` | Only they use |
   | --- | --- | --- | --- |
-  | start at boot | `sysservice.starterOf` | `sysservice/` | `LaunchAgents`, `LaunchDaemons`, `/systemd/user`, `WantedBy=`, `enable-linger`, `s6-svc`, `NESTBOX_KEEPER_EXE` |
+  | start at boot | `sysservice.starterOf` | `sysservice/` | `layout.Layout.S6KeeperEnv`, `LaunchAgents`, `LaunchDaemons`, `launchctl`, `loginctl`, `s6-svc`, `service.env`, `systemctl`, `/systemd/user` |
   | the reminder of the login's end | `login.Module.remindedBy` | `login/decls.go`, `login/reminder.go` | `login.codeExpiring`, `login.keyRemindDays` |
   <!-- end switch points table -->
 

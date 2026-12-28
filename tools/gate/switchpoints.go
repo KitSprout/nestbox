@@ -34,8 +34,8 @@ const (
 )
 
 var defaultSwitchPoints = []switchPoint{
-	{"start at boot", "sysservice.starterOf", []string{"sysservice/"}, nil,
-		[]string{"LaunchAgents", "LaunchDaemons", "/systemd/user", "WantedBy=", "enable-linger", "s6-svc", "NESTBOX_KEEPER_EXE"}},
+	{"start at boot", "sysservice.starterOf", []string{"sysservice/"}, []string{"layout.Layout.S6KeeperEnv"},
+		[]string{"LaunchAgents", "LaunchDaemons", "launchctl", "loginctl", "s6-svc", "service.env", "systemctl", "/systemd/user"}},
 	{"the reminder of the login's end", "login.Module.remindedBy", []string{"login/decls.go", "login/reminder.go"}, []string{"login.codeExpiring", "login.keyRemindDays"}, nil},
 }
 

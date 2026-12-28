@@ -69,7 +69,7 @@ type fakeChecker struct {
 
 func (f *fakeChecker) StartsAtBoot() (string, bool) { return "the system service", true }
 
-func (f *fakeChecker) Withdraw(sysservice.Spec, sysservice.Recorded) (removed, left []string, err error) {
+func (f *fakeChecker) Withdraw(context.Context, sysservice.Spec, sysservice.Recorded) (removed, left []string, err error) {
 	return nil, nil, errors.New("the files are nestbox's own")
 }
 
@@ -496,6 +496,8 @@ func TestWhereAnotherStartsNestboxWithTheHostItsOwnFileGoesAndIsCheckedNoLonger(
 	if v := status(); !there() || v["state"] != "ok" || v["by"] != nil {
 		t.Fatalf("nestbox's own: %v, the file is there: %v", v, there())
 	}
+	in.c.Emit(eventCode(t), events.Occurrence{Key: file.Path, Form: "left", Fields: map[string]string{"path": file.Path, "how": "missing"}})
+	h.Settle()
 	ran, chk.Checker = nil, other
 	for range 2 { // the second look finds nothing left to do
 		h.Advance(time.Hour)
@@ -503,20 +505,54 @@ func TestWhereAnotherStartsNestboxWithTheHostItsOwnFileGoesAndIsCheckedNoLonger(
 			t.Fatalf("the other's: %v, the file is there: %v", v, there())
 		}
 	}
-	if len(ran) != 0 || len(by.asked) != 0 {
-		t.Errorf("run: %q, asked of the other: %q", ran, by.asked)
+	for _, c := range ran {
+		if !strings.Contains(c, " show ") && c != "systemctl --user disable "+filepath.Base(file.Path) {
+			t.Errorf("run: %q", c)
+		}
 	}
-	if n := len(h.EventsOf("boot_file_changed")); n != 0 {
+	if len(by.asked) != 0 {
+		t.Errorf("asked of the other: %q", by.asked)
+	}
+	if n := len(h.EventsOf("boot_file_changed")); n != 1 { // that of before
 		t.Errorf("%d events", n)
+	}
+	for _, e := range h.EventsOf("boot_file_changed") {
+		if e.State == events.Open {
+			t.Errorf("open: %+v", e)
+		}
 	}
 	for _, typ := range []string{ipc.TypeStop, ipc.TypeRestart} {
 		if sent := h.Keeper.Sent(typ); len(sent) != 0 {
 			t.Errorf("the keeper was asked: %+v", sent)
 		}
 	}
+	if err := os.WriteFile(file.Path, []byte("the user's"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.Advance(time.Hour)
+	if v := status(); !there() || v["state"] != "left" || v["by"] != "Claude Code" {
+		t.Errorf("a changed file: %v, it is there: %v", v, there())
+	}
+	if err := os.Remove(file.Path); err != nil {
+		t.Fatal(err)
+	}
 	chk.Checker = own
 	h.Advance(time.Hour)
 	if got, _ := os.ReadFile(file.Path); string(got) != string(file.Content) || status()["by"] != nil {
 		t.Errorf("nestbox's own again, and its file is %q", got)
 	}
+}
+
+// eventCode is the module's event.
+func eventCode(t *testing.T) *events.Code {
+	t.Helper()
+	for _, d := range core.Decls(bootfile.New()) {
+		for _, c := range d.Codes() {
+			if c.Name() == "boot_file_changed" {
+				return c.(*events.Code)
+			}
+		}
+	}
+	t.Fatal("no event")
+	return nil
 }

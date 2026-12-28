@@ -139,6 +139,34 @@ func TestInstallWritesNoStartAtBootFileWhereAnotherStartsNestboxWithTheHost(t *t
 	}
 }
 
+// startedByOther is the host's system service manager where another starts nestbox.
+type startedByOther struct{ Platform }
+
+func (startedByOther) StartsAtBoot() (string, bool)            { return "Claude Code", false }
+func (startedByOther) Files(sysservice.Spec) []sysservice.File { return nil }
+
+//gate:slow an install that records and fsyncs its steps; the time follows the host's load
+func TestAutostartOnAMacWhereAnotherStartsNestboxOnlyTakesNestboxsOwnAway(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.MacOS)
+	m.mustRun()
+	if out, err := m.autostart(true); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	m.cfg.Platform = startedByOther{m.cfg.Platform}
+	calls := len(m.sh.calls)
+	if out, err := m.autostart(true); err != nil || !strings.Contains(out, "comes with Claude Code") || len(m.sh.calls) != calls {
+		t.Errorf("on: %q, %v, commands %q", out, err, m.sh.calls[calls:])
+	}
+	out, err := m.autostart(false)
+	if err != nil || out != "nestbox's own start at boot is off; Claude Code starts nestbox with this host.\n" || fileExists(m.bootPlist()) {
+		t.Errorf("off: %q, %v", out, err)
+	}
+	if _, ok := m.rows(sysservice.BootFilePrefix)[m.bootPlist()]; ok {
+		t.Error("the record of the boot system service is still there")
+	}
+}
+
 // systemd starts a user's services with the host, and keeps them after the
 // logout, only for an account that lingers; a user may not be allowed to ask
 // for it.

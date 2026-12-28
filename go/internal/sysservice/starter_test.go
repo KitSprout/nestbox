@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"nestbox/internal/layout"
@@ -24,7 +25,19 @@ func (s *standIn) Start(context.Context) error   { s.asked = append(s.asked, "st
 func (s *standIn) Stop(context.Context) error    { s.asked = append(s.asked, "stop"); return nil }
 func (s *standIn) Restart(context.Context) error { s.asked = append(s.asked, "restart"); return nil }
 
-var environments = []layout.Env{layout.MacOS, layout.Linux, layout.HAAddon, layout.Unraid}
+var environments = []layout.Env{layout.MacOS, layout.Linux}
+
+// gone has the fake manager say that nestbox's own system service does not run.
+func gone(run *fakeRun) {
+	run.reply["systemctl --user is-active"], run.reply["launchctl print"] = &ExitError{Code: 3}, &ExitError{Code: 113}
+}
+
+// changes are those of the commands that do more than ask.
+func changes(calls []string) []string {
+	return slices.DeleteFunc(slices.Clone(calls), func(c string) bool {
+		return strings.HasPrefix(c, "systemctl --user is-active") || strings.HasPrefix(c, "systemctl --user show") || strings.HasPrefix(c, "launchctl print")
+	})
+}
 
 func isThere(path string) bool { _, err := os.Stat(path); return err == nil }
 
@@ -37,6 +50,7 @@ func TestWhereAnotherStartsNestboxNoFileIsWrittenAndNoCommandRun(t *testing.T) {
 		if by, is := own.StartsAtBoot(); by != "the system service" || !is {
 			t.Errorf("%v: nestbox's own: %q %v", env, by, is)
 		}
+		gone(run)
 		files := own.Files(spec)
 		by := &standIn{}
 		cfg := own.cfg
@@ -70,9 +84,9 @@ func TestWhereAnotherStartsNestboxNoFileIsWrittenAndNoCommandRun(t *testing.T) {
 				}
 				return nil
 			},
-			"Definition": func() error {
-				if name, file := m.Definition(); name != "" || file != "" {
-					t.Errorf("%v: definition %q %q", env, name, file)
+			"OwnFiles": func() error {
+				if f := m.OwnFiles(spec); len(f) != len(files) || f[0].Path != files[0].Path {
+					t.Errorf("%v: own files %+v", env, f)
 				}
 				return nil
 			},
@@ -94,12 +108,12 @@ func TestWhereAnotherStartsNestboxNoFileIsWrittenAndNoCommandRun(t *testing.T) {
 				}
 				return nil
 			},
-			"Withdraw": func() error { _, _, err := m.Withdraw(spec, nil); return err },
+			"Withdraw": func() error { _, _, err := m.Withdraw(ctx, spec, nil); return err },
 		}
 		// Not among them: what the platform is, the start-at-boot files that need
 		// administrator rights, which the user turns on and off by hand, a file that a
 		// check found, and what the removal of the host takes away.
-		beside := []string{"Names", "Supervised", "HasBootService", "InstallBootService", "RemoveBootService", "Restore", "Remove"}
+		beside := []string{"Names", "Definition", "Supervised", "HasBootService", "InstallBootService", "RemoveBootService", "Restore", "Remove"}
 		for i, typ := 0, reflect.TypeOf(m); i < typ.NumMethod(); i++ {
 			if name := typ.Method(i).Name; calls[name] == nil && !slices.Contains(beside, name) {
 				t.Errorf("Manager.%s is new: say in this test what it does where another starts nestbox with the host", name)
@@ -110,7 +124,7 @@ func TestWhereAnotherStartsNestboxNoFileIsWrittenAndNoCommandRun(t *testing.T) {
 				t.Errorf("%v: %s: %v", env, name, err)
 			}
 		}
-		if len(run.calls)+len(tty.calls) != 0 {
+		if len(changes(run.calls))+len(tty.calls) != 0 {
 			t.Errorf("%v: commands %q %q", env, run.calls, tty.calls)
 		}
 		for _, f := range files {
@@ -130,12 +144,8 @@ func TestOnlyFilesOfNestboxsOwnMakingAreWithdrawn(t *testing.T) {
 	for _, env := range environments {
 		own, run, _, _, sysDir := newMgr(t, env)
 		cfg := own.cfg
-		cfg.Layout.Data, cfg.Root = t.TempDir(), t.TempDir() // the add-on and the plugin have places of their own
-		own, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cfg.Starter = &standIn{}
+		by := &standIn{}
+		cfg.Starter = by
 		m, err := New(cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -150,10 +160,10 @@ func TestOnlyFilesOfNestboxsOwnMakingAreWithdrawn(t *testing.T) {
 		for _, f := range files {
 			write(f, string(f.Content))
 		}
-		if removed, left, err := own.Withdraw(spec, nil); len(removed)+len(left) != 0 || err != nil || !isThere(files[0].Path) {
+		if removed, left, err := own.Withdraw(ctx, spec, nil); len(removed)+len(left) != 0 || err != nil || !isThere(files[0].Path) {
 			t.Errorf("%v: nestbox's own withdrew %q, %q, %v", env, removed, left, err)
 		}
-		removed, left, err := m.Withdraw(spec, nil)
+		removed, left, err := m.Withdraw(ctx, spec, nil)
 		var admin []string
 		for _, f := range files[1:] {
 			admin = append(admin, f.Path)
@@ -162,16 +172,95 @@ func TestOnlyFilesOfNestboxsOwnMakingAreWithdrawn(t *testing.T) {
 			t.Errorf("%v: withdrew %q, left %q, %v", env, removed, left, err)
 		}
 		write(files[0], "an earlier version's")
-		if removed, _, _ := m.Withdraw(spec, Recorded{files[0].Path: Hash([]byte("an earlier version's"))}); !slices.Equal(removed, []string{files[0].Path}) {
+		if removed, _, _ := m.Withdraw(ctx, spec, Recorded{files[0].Path: Hash([]byte("an earlier version's"))}); !slices.Equal(removed, []string{files[0].Path}) {
 			t.Errorf("%v: an earlier version's: withdrew %q", env, removed)
 		}
 		write(files[0], "the user's")
-		if removed, left, _ := m.Withdraw(spec, Recorded{files[0].Path: "x"}); len(removed) != 0 || !slices.Contains(left, files[0].Path) || !isThere(files[0].Path) {
+		if removed, left, _ := m.Withdraw(ctx, spec, Recorded{files[0].Path: "x"}); len(removed) != 0 || !slices.Contains(left, files[0].Path) || !isThere(files[0].Path) {
 			t.Errorf("%v: a changed one: withdrew %q, left %q", env, removed, left)
 		}
-		run.calls = nil
-		if err := m.Remove(ctx); err != nil || isThere(files[0].Path) {
+		gone(run)
+		if err := m.Remove(ctx); err != nil || !slices.Equal(by.asked, []string{"stop"}) || isThere(files[0].Path) {
 			t.Errorf("%v: after the removal the file is there: %v, %v", env, isThere(files[0].Path), err)
+		}
+	}
+}
+
+// Until nestbox's own system service ends, the process is its own.
+func TestTheProcessIsNestboxsOwnServicesUntilThatEnds(t *testing.T) {
+	ctx := context.Background()
+	for _, env := range environments {
+		own, run, _, _, _ := newMgr(t, env)
+		by := &standIn{}
+		cfg := own.cfg
+		cfg.Starter = by
+		m, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if on, err := m.Running(ctx); !on || err != nil {
+			t.Errorf("%v: running: %v, %v", env, on, err)
+		}
+		if err := errors.Join(m.Start(ctx), m.Stop(ctx), m.Restart(ctx), m.RestartApart(ctx)); err != nil {
+			t.Error(err)
+		}
+		if n := len(changes(run.calls)); n != 3 || len(by.asked) != 0 {
+			t.Errorf("%v: commands %q, asked of the other %q", env, changes(run.calls), by.asked)
+		}
+	}
+}
+
+// The unit is where the user's systemd looks for it, its registration ends before it
+// goes, and another install's is not touched.
+func TestAWithdrawnUnitIsFoundAndUnregisteredFirst(t *testing.T) {
+	ctx := context.Background()
+	own, run, _, _, _ := newMgr(t, layout.Linux)
+	dir := filepath.Join(t.TempDir(), "systemd", "user")
+	run.reply["systemctl --user show -p UnitPath"], run.out["systemctl --user show -p UnitPath"] = nil, "UnitPath="+dir+"\n"
+	if err := own.Install(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "nestbox.service")
+	if !isThere(file) {
+		t.Fatal("the unit is not where systemd looks")
+	}
+	cfg := own.cfg
+	cfg.Starter = &standIn{}
+	m, err := New(cfg) // it knows nothing of the folder yet
+	if err != nil {
+		t.Fatal(err)
+	}
+	const fragment = "systemctl --user show -p FragmentPath"
+	run.reply[fragment], run.out[fragment] = nil, "FragmentPath=/srv/other/nestbox.service\n"
+	run.calls = nil
+	if removed, left, err := m.Withdraw(ctx, spec, nil); len(removed)+len(left) != 0 || err != nil || !isThere(file) || len(changes(run.calls)) != 0 {
+		t.Errorf("another install's: withdrew %q, left %q, %v, commands %q", removed, left, err, changes(run.calls))
+	}
+	run.out[fragment] = "FragmentPath=" + file + "\n"
+	run.reply["systemctl --user disable"] = &ExitError{Code: 1}
+	if _, _, err := m.Withdraw(ctx, spec, nil); err == nil || !isThere(file) {
+		t.Errorf("its registration stays: %v, the unit is there: %v", err, isThere(file))
+	}
+	delete(run.reply, "systemctl --user disable")
+	run.calls = nil
+	removed, _, err := m.Withdraw(ctx, spec, nil)
+	if err != nil || !slices.Equal(removed, []string{file}) || isThere(file) || !slices.Equal(changes(run.calls), []string{"systemctl --user disable nestbox.service"}) {
+		t.Errorf("withdrew %q, %v, commands %q", removed, err, changes(run.calls))
+	}
+}
+
+// On these the platform's package starts nestbox, by the file it reads.
+func TestThePackageOfAPlatformGoesOnStartingNestbox(t *testing.T) {
+	for _, env := range []layout.Env{layout.HAAddon, layout.Unraid} {
+		own, _, _, _, _ := newMgr(t, env)
+		cfg := own.cfg
+		cfg.Starter = &standIn{}
+		m, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, own := m.StartsAtBoot(); !own || len(m.Files(spec)) == 0 {
+			t.Errorf("%v: nestbox's own file is given up", env)
 		}
 	}
 }

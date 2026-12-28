@@ -117,9 +117,17 @@ func TestWhereAnotherRemindsOfTheLoginsEndNestboxDoesNot(t *testing.T) {
 	if n := len(f.open("login_expiring")); n != 0 {
 		t.Errorf("%d reminders open that the other gives now", n)
 	}
-	f.jump(earlier.Add(-24 * time.Hour))
-	if n := len(f.h.EventsOf("login_expiring")); n != 1 {
-		t.Errorf("%d reminders in all", n)
+	f.reminder = ""
+	f.h.Advance(time.Hour)
+	if n := len(f.open("login_expiring")); n != 1 {
+		t.Fatalf("%d reminders open on the same day once they are nestbox's again", n)
+	}
+	// A warden that did not give the reminder itself closes it too, whatever the login is.
+	f.writeLogin(credFile{LoggedIn: false})
+	f.reminder = "Claude Code"
+	f.h.Restart()
+	if n := len(f.open("login_expiring")); n != 0 {
+		t.Errorf("%d reminders open after a restart", n)
 	}
 }
 
