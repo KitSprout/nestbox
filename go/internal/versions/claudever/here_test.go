@@ -3,10 +3,13 @@ package claudever
 import (
 	"errors"
 	"os"
+	"slices"
 	"testing"
 
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
 )
@@ -24,6 +27,23 @@ func TestNestboxClaudeIsToldTheListedFolderAndTheVersionInUse(t *testing.T) {
 		e.Decode(e.Call(coretest.Other(), false, OpHere, HereArgs{Dir: dir}), &r)
 		if r.Folder != want || r.Version != oldV || r.Exe != e.Layout.ClaudeExe(oldV) || !r.RemoteControl {
 			t.Errorf("%s: %+v, want folder %q", dir, r, want)
+		}
+	}
+}
+
+func TestNestboxClaudeIsToldTheCommandsOfTheVersionInUse(t *testing.T) {
+	t.Parallel()
+	names := []string{"mcp", "rm"}
+	for what, k := range map[string]*keeper{
+		"known": {found: map[string][]claudecheck.Finding{oldV: {{Capability: "command_names", Result: claudecheck.Yes,
+			By: decl.FoundByHelp, Detail: names}}}},
+		"not known": {},
+	} {
+		e := newEnv(t, setup{after: k})
+		var r HereReply
+		e.Decode(e.Call(coretest.Other(), false, OpHere, HereArgs{Dir: "/srv/a"}), &r)
+		if want := k.found[oldV] != nil; r.Version != oldV || slices.Equal(r.Commands, names) != want || !want && r.Commands != nil {
+			t.Errorf("%s: %+v", what, r)
 		}
 	}
 }
