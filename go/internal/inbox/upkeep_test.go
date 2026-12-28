@@ -349,7 +349,7 @@ func TestTheListWithAllIsCutAndTheFiltersSelect(t *testing.T) {
 	}
 	limit := 2
 	text, _ := w.tool("notes", "a", inbox.ToolList, inbox.ListArgs{All: true, Limit: &limit, Folder: "*"})
-	contains(t, text, "more (a larger limit shows more)")
+	contains(t, text, "more (limit takes up to 500)")
 	for _, bad := range []int{0, -1} {
 		if _, e := w.tool("notes", "a", inbox.ToolList, inbox.ListArgs{All: true, Limit: &bad}); e == nil {
 			t.Fatalf("a tool's limit of %d was accepted", bad)
@@ -476,7 +476,7 @@ func TestTheSessionsThatReadOrClaimedAMessageAreNamedByAddressBesideTheirIds(t *
 		t.Fatalf("list: %+v", list.Messages)
 	}
 	text, _ := w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
-	contains(t, text, "claimed by box/notes/1")
+	contains(t, text, "Claimed by:  box/notes/1")
 	text, _ = w.tool("notes", "a", inbox.ToolList, inbox.ListArgs{})
-	contains(t, text, "claimed by box/notes/1")
+	contains(t, text, "  box/notes/1  job")
 }

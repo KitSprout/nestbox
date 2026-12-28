@@ -11,7 +11,6 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -104,13 +103,8 @@ func (m *Module) listOp(call *core.Call) {
 			return
 		}
 	}
-	// A tool's call is cut at the default and bounded; a command's limit is
-	// the cut its command line sends, 0 meaning every row.
-	switch {
-	case a.Limit == nil && call.Tool != "":
-		q.Limit = listRows
-	case q.Limit < 0 || call.Tool != "" && (q.Limit < 1 || q.Limit > coredecl.ListMaxRows):
-		badArgs(call, "limit: must be from 1 to %d", coredecl.ListMaxRows)
+	if q.Limit < 0 { // the cut that is asked for; 0: every row
+		badArgs(call, "limit: must be 0 or more")
 		return
 	}
 	var got []row
@@ -122,10 +116,6 @@ func (m *Module) listOp(call *core.Call) {
 	rep := ListReply{Schema: schema, Host: m.c.Host(), Truncated: total > len(got), Total: total, Entries: []EntryOut{}}
 	for _, r := range got {
 		rep.Entries = append(rep.Entries, entryOut(r))
-	}
-	if call.Tool != "" {
-		call.Reply(listText(rep, time.Local))
-		return
 	}
 	call.Reply(rep)
 }
@@ -165,10 +155,6 @@ func (m *Module) readOp(call *core.Call) {
 		return
 	}
 	rep := ReadReply{Schema: schema, Host: m.c.Host(), EntryOut: entryOut(r), Content: f.Content}
-	if call.Tool != "" {
-		call.Reply(readText(rep, time.Local))
-		return
-	}
 	call.Reply(rep)
 }
 

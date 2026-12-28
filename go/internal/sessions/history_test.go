@@ -146,7 +146,7 @@ func TestWithTheHistoryOffNoRowIsWrittenAndTheReplySaysSo(t *testing.T) {
 		t.Fatalf("history off: %+v", rep)
 	}
 	text, err := w.historyTool(history.Args{})
-	if err != nil || text != "Recording is off.\nNo sessions history matches.\n" {
+	if err != nil || text != "No sessions history: recording is off; sessions.history turns it on.\n" {
 		t.Fatalf("tool text (%v): %q", err, text)
 	}
 	// On again with a shorter interval: the next look comes after it.
@@ -228,8 +228,8 @@ func TestTheHistoryFiltersBySessionFolderTimeAndLimit(t *testing.T) {
 	}
 	// A tool call is cut at the default and takes a limit from 1 to 500.
 	text, err := w.historyTool(history.Args{Limit: 1, Folder: "web"})
-	if err != nil || !strings.HasPrefix(text, "Recording is on (every 10m, kept 2160h).\nREAD AT") ||
-		!strings.Contains(text, "box/web/2") || !strings.HasSuffix(text, "... 3 more (raise limit, up to 500)\n") {
+	if err != nil || !strings.HasPrefix(text, "READ AT") ||
+		!strings.Contains(text, "box/web/2") || !strings.HasSuffix(text, "... 3 more (limit takes up to 500)\n") {
 		t.Errorf("tool (%v):\n%s", err, text)
 	}
 	if _, err := w.historyTool(history.Args{Limit: 501}); err == nil {
@@ -298,14 +298,5 @@ func TestTheSessionsHistoryPrintsItsExpectedTextAtThreeWidths(t *testing.T) {
 	for _, width := range []int{80, 100, 120} {
 		got := clitest.AtWidth(t, core.Decls(mods...), terminal{h}, width, "", "sessions", "history")
 		clitest.Expected(t, fmt.Sprintf("sessions-history-%d.txt", width), got, nil)
-	}
-	// The tool's text carries the model too, after the state.
-	r := h.Tool(core.EntryFolder, "cse_e", sessions.ToolHistory, history.Args{Folder: core.EntryFolder})
-	var text string
-	if r.OK {
-		h.Decode(r, &text)
-	}
-	if !strings.Contains(text, "STATE  MODEL  CONTEXT") || !strings.Contains(text, "  idle  claude-haiku-5-5  102k (25.5%)  50m  ") {
-		t.Errorf("the tool's text (%+v):\n%s", r.Error, text)
 	}
 }

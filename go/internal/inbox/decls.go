@@ -382,7 +382,7 @@ func (*Module) Declare(d *decl.Decl) {
 		`"state":{"type":"string","description":"unread, read, in_progress, done, skipped, expired or failed."},` +
 		`"from":{"type":"string","description":"Only the messages of one sender: a session's address, a folder, extension:<name> or person:<name>."},` +
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
-		`"limit":{"type":"integer","description":"With all: the most rows, 30 without it, 0 for every row."}}}`)
+		`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most messages to list; without it all lists 30, and the unhandled ones are all listed."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
 	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Short words (direct, messages, events) or tables with kind, from, label, code, at (a time of day), when (turn, start, auto or ask), every (15m, 30m or 1h, with auto or ask) and do.","items":{}}}}`)
 	d.Tool(
@@ -390,7 +390,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Description: "List the inbox's unhandled messages for this folder, or another folder's, with their ids, senders and first words."},
 		decl.Tool{Name: OpRead, Op: OpRead, Command: "inbox read", Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
 			Description: "Read one inbox message in full by its id; an unread one becomes read by this session."},
-		decl.Tool{Name: OpClaim, Op: OpClaim, Alone: "a session takes a message, a terminal does not", Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
+		decl.Tool{Name: OpClaim, Op: OpClaim, Render: form.RenderRead, Alone: "a session takes a message, a terminal does not", Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
 			Description: "Claim an inbox message so this session handles it; mark it done or skipped when finished."},
 		decl.Tool{Name: OpMark, Op: OpMark, Command: "inbox mark", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"state":{"type":"string","enum":["done","skipped","unread"]}},"required":["id","state"]}`),
@@ -434,7 +434,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Name: "since", Value: "time", Doc: "only messages received from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only messages received up to this time or this long ago"}},
 			List: &decl.List{Rows: "messages", Key: "id", Limit: listCut, CutWith: []string{"all"}, Empty: "No messages.",
-				Footer:     "A folder started 20 turns by itself in the last hour: <id> and the like come in at your next turn there, or once the hour has passed (held_until in --json).",
+				Footer:     decl.Hint{Text: "A folder started 20 turns by itself in the last hour: <id> and the like come in at your next turn there, or once the hour has passed (held_until in --json)."},
 				FooterWhen: map[string]string{"held": "hourly_limit"},
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"},
 					{Head: "NEXT", Field: "next.action", After: "next.at", Words: map[string]string{extension.NextTurn: "next turn", extension.NextSession: "new session"}}, {Head: "FROM", Field: "from", Key: true},

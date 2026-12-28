@@ -32,6 +32,4 @@ func New(c core.Core, loc ccsettings.Locator, own OwnValue, help func(folder str
 type ShowArgs struct {
 	Folder    string `json:"folder,omitempty"`
 	Effective bool   `json:"effective,omitempty"`
-	// JSON asks a tool call for the structure; it answers text without it.
-	JSON bool `json:"json,omitempty"`
 }

@@ -72,10 +72,7 @@ func (m *Module) listOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	if call.Tool != "" && a.Limit != nil && *a.Limit < 1 {
-		badArgs(call, "limit: must be at least 1")
-		return
-	}
+
 	now := m.c.Now()
 	var since, until time.Time
 	var err error
@@ -181,20 +178,7 @@ func (m *Module) listOp(call *core.Call) {
 		slices.Reverse(rows)
 	}
 	reply := ListReply{Messages: rows, Total: len(rows)}
-	if call.Tool != "" {
-		limit := 0
-		if a.All {
-			limit = listCut
-			if a.Limit != nil {
-				limit = *a.Limit
-			}
-		}
-		if limit > 0 && len(rows) > limit {
-			reply.Messages, reply.Truncated = rows[:limit], true
-		}
-		call.Reply(listText(reply))
-		return
-	}
+
 	call.Reply(reply)
 }
 
@@ -210,27 +194,6 @@ func eventRow(e events.Event, host string) Row {
 		To: host, Text: form.OneLine(e.Code + ": " + e.Text())}
 }
 
-// listText is the list as text, for a tool's call: the rows as the
-// command lists them, a message's body cut, which inbox_read gives whole.
-func listText(r ListReply) string {
-	if len(r.Messages) == 0 {
-		return "No messages.\n"
-	}
-	var b strings.Builder
-	for _, row := range r.Messages {
-		claimed := ""
-		if row.ClaimedBy != "" {
-			claimed = ", claimed by " + row.SessionName(row.ClaimedBy)
-		}
-		fmt.Fprintf(&b, "%s [%s] from %s to %s at %s%s: %s\n", row.ID, row.State, row.Sender(), row.To,
-			textfmt.Time(row.CreatedAt, time.Local), claimed+form.NextText(row.Next)+limitText(row), row.Text)
-	}
-	if r.Truncated {
-		fmt.Fprintf(&b, "... %d more (a larger limit shows more)\n", r.Total-len(r.Messages))
-	}
-	return b.String()
-}
-
 // heldLimit is why a message that would come in by itself waits: its folder
 // started as many such turns in the hour as it may.
 const heldLimit = "hourly_limit"
@@ -243,27 +206,6 @@ func limitText(r Row) string {
 	}
 	return fmt.Sprintf(" (the folder started %d turns by itself in the last hour; none more before %s)",
 		asking.TurnsPerHour, textfmt.Time(*r.HeldUntil, time.Local))
-}
-
-// fullText is one message as text, for a tool's call.
-func fullText(row Row) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s, %s, state %s\nfrom %s to %s, received %s\n", row.ID, row.Kind, row.State, row.Sender(), row.To,
-		textfmt.Time(row.CreatedAt, time.Local))
-	if len(row.Labels) > 0 {
-		fmt.Fprintf(&b, "labels: %s\n", strings.Join(row.Labels, ", "))
-	}
-	if row.ReplyTo != "" {
-		fmt.Fprintf(&b, "in reply to %s\n", row.ReplyTo)
-	}
-	if row.ClaimedBy != "" {
-		fmt.Fprintf(&b, "claimed by %s\n", row.SessionName(row.ClaimedBy))
-	}
-	b.WriteString("\n" + row.Body + "\n")
-	for _, rep := range row.Replies {
-		fmt.Fprintf(&b, "\nreply %s from %s at %s: %s\n", rep.ID, rep.From, textfmt.Time(rep.At, time.Local), rep.Text)
-	}
-	return b.String()
 }
 
 // update reads a message, lets fn change it and saves it, in one
@@ -367,10 +309,7 @@ func forSession(r record, session, folder string) bool {
 }
 
 func (m *Module) answer(call *core.Call, row Row) {
-	if call.Tool != "" {
-		call.Reply(fullText(row))
-		return
-	}
+
 	call.Reply(row)
 }
 
@@ -405,10 +344,7 @@ func (m *Module) markOp(call *core.Call) {
 	m.marked(r)
 	m.closeFullIfRoom()
 	reply := MarkReply{ID: r.ID, State: r.State}
-	if call.Tool != "" {
-		call.Reply(fmt.Sprintf("Message %s is %s.", r.ID, r.State))
-		return
-	}
+
 	call.Reply(reply)
 }
 

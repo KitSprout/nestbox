@@ -115,10 +115,6 @@ func TestAContextPercentIsRoundedOnceAndShownAsComputed(t *testing.T) {
 	if u.Percent == nil || *u.Percent != 18.3 {
 		t.Fatalf("73,291 of 400,000: %+v", u)
 	}
-	text := listText(ListReply{Sessions: []Entry{{Address: "box/entry/1", Context: u}}})
-	if !strings.Contains(text, "context 73k (18.3%)") {
-		t.Errorf("tool text:\n%s", text)
-	}
 }
 
 func TestTheFirstWordsOfAMessageAreCutAtAWordWithinTheLimit(t *testing.T) {

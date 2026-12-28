@@ -66,7 +66,7 @@ func WriteText(out decl.Out, d Doc, zone *time.Location, pending int) {
 		out.GridSentence([]string{"ID", "CODE", "FOLDER", "STATE", "CREATED", "MESSAGE"}, rows, 5, 0, 2, 4)
 	}
 	if limits > 0 {
-		out.Hint(fmt.Sprintf("%d %s; run 'nestbox status --json --verbose' to list them.", limits, plural(limits, "limit applies", "limits apply")))
+		out.Do(decl.Hint{Text: fmt.Sprintf("%d %s; run {do} to list them.", limits, plural(limits, "limit applies", "limits apply")), Command: "status", Options: "--json --verbose"})
 	}
 	switch {
 	case pending == 1:
@@ -679,16 +679,4 @@ func ended(e EventItem, zone *time.Location) string {
 		s += " by " + e.MarkedBy
 	}
 	return s + "]"
-}
-
-// EventsText lists events, one per line.
-func EventsText(items []EventItem, zone *time.Location) string {
-	if len(items) == 0 {
-		return "No events.\n"
-	}
-	var b strings.Builder
-	for _, e := range items {
-		b.WriteString(EventLine(e, zone) + "\n")
-	}
-	return b.String()
 }

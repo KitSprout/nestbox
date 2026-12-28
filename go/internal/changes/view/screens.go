@@ -50,7 +50,8 @@ func renderOverview(s *Shown, out decl.Out) {
 	// the subscription gives way first in a narrow window.
 	out.GridText([]string{"FOLDER", "PERMISSION MODE", "SANDBOX", "MODEL", "SUBSCRIBE", "MESSAGING", "INBOUND"},
 		cells, []int{0, 1, 3}, []int{4})
-	out.Hint("Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.")
+	out.Do(decl.Hint{Text: "Run {do} for one folder, 'nestbox settings keys' for every key.", Command: "settings",
+		Args: []decl.HintArg{{Name: "folder", Value: "<name>", Flag: true}}})
 }
 
 // noted is a value as the overview lists it, with the note of a value that
@@ -112,10 +113,10 @@ func renderFolder(s *Shown, out decl.Out) {
 			out.Line(0, 2, l)
 		}
 	}
-	more := "run 'nestbox settings --folder " + s.Folder + " --effective' to list every key and rule with its file."
+	more := decl.Hint{Text: "Run {do} to list every key and rule with its file.", Command: "settings",
+		Args: []decl.HintArg{{Name: "folder", Value: s.Folder, Flag: true}, {Name: "effective", Flag: true}}}
 	if s.OtherKeys > 0 {
-		out.Hint(strconv.Itoa(s.OtherKeys) + " " + values.Plural(s.OtherKeys, "other key", "other keys") + "; " + more)
-		return
+		more.Text = strconv.Itoa(s.OtherKeys) + " " + values.Plural(s.OtherKeys, "other key", "other keys") + "; r" + more.Text[1:]
 	}
-	out.Hint("R" + more[1:])
+	out.Do(more)
 }

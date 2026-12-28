@@ -655,3 +655,25 @@ func TestAPendingChangeExpiresByTheCalendar(t *testing.T) {
 		t.Fatalf("a day after it was proposed, most of it asleep: %+v", st)
 	}
 }
+
+// A session is given the description to confirm in a text, and hands that back
+// as it reads it.
+func TestTheDescriptionTakenFromTheTextOfAProposalConfirmsIt(t *testing.T) {
+	k := newModeKind()
+	h := coretest.New(t, coretest.Options{NoKeeper: true}, k)
+	var text string
+	h.Decode(h.Tool("entry", "cse_1", coredecl.ToolPropose, proposeArgs("web", "plan")), &text)
+	id := regexp.MustCompile(`(?m)^ID: +(chg-\S+)$`).FindStringSubmatch(text)
+	if id == nil || !strings.Contains(text, "changes_confirm with id "+id[1]) {
+		t.Fatalf("the answer:\n%s", text)
+	}
+	_, after, _ := strings.Cut(text, "Change "+id[1])
+	desc, _, _ := strings.Cut(after, "\n\nTo confirm it")
+	r := h.Tool("entry", "cse_1", coredecl.ToolConfirm, map[string]string{"id": id[1], "description": "Change " + id[1] + desc})
+	if !r.OK {
+		t.Fatalf("refused: %+v\n%s", r.Error, text)
+	}
+	if r := h.Tool("entry", "cse_1", coredecl.ToolConfirm, map[string]string{"id": id[1], "description": "Change it"}); r.OK {
+		t.Error("another description was taken")
+	}
+}

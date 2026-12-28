@@ -106,9 +106,7 @@ type record struct {
 var builtin = map[string]func(data json.RawMessage, out decl.Out, zone *time.Location) error{
 	"changes_show":   renderRecord,
 	"changes_status": renderState,
-	"changes_reject": renderRejected,
 	opVersionShow:    renderUpdate,
-	"update_run":     renderUpdateRun,
 }
 
 // renderRecord is nestbox changes show: one change as Label: value lines,
@@ -232,30 +230,6 @@ func renderState(data json.RawMessage, out decl.Out, zone *time.Location) error 
 	return nil
 }
 
-func renderRejected(data json.RawMessage, out decl.Out, zone *time.Location) error {
-	var s stateReply
-	if err := json.Unmarshal(data, &s); err != nil {
-		return err
-	}
-	if s.State == "rejected" && s.Stopped {
-		steps := s.Steps
-		if steps == "" {
-			steps = "none"
-		}
-		out.Line(0, 4, fmt.Sprintf("Stopped: change %s; steps already made: %s.", s.ID, steps))
-		return nil
-	}
-	if s.State == "rejected" {
-		if s.Outcome == "" {
-			s.Outcome = "Rejected; nothing is changed."
-		}
-		out.Line(0, 4, s.Outcome)
-		return nil
-	}
-	out.Line(0, 4, stateLine(s, zone))
-	return nil
-}
-
 // updateRow is a part of the update reply as a row of the update table.
 type updateRow struct {
 	Program   string    `json:"program"`
@@ -300,33 +274,6 @@ func renderUpdate(data json.RawMessage, out decl.Out, zone *time.Location) error
 	for _, t := range other {
 		out.Line(0, 2, t)
 	}
-	return nil
-}
-
-// renderUpdateRun is the result of nestbox update run: one line, as every
-// action's result, each part's sentence after the other, and the hint of
-// where the outcome shows.
-func renderUpdateRun(data json.RawMessage, out decl.Out, _ *time.Location) error {
-	var u struct {
-		Parts []struct {
-			Text string `json:"text"`
-		} `json:"parts"`
-	}
-	if err := json.Unmarshal(data, &u); err != nil {
-		return err
-	}
-	var parts []string
-	for _, p := range u.Parts {
-		if t := strings.TrimSuffix(oneLine(p.Text), "."); t != "" {
-			parts = append(parts, t)
-		}
-	}
-	if len(parts) == 0 {
-		out.Line(0, 0, "Nothing to check.")
-		return nil
-	}
-	out.Line(0, 2, strings.Join(parts, "; ")+".")
-	out.Hint("Next: nestbox update")
 	return nil
 }
 

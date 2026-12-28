@@ -161,6 +161,9 @@ type Response struct {
 	// WaitingFor names a job that may not be cut short, in the answer to a
 	// request that is to be sent again when the job has ended.
 	WaitingFor string `json:"waiting_for,omitempty"`
+	// Reply is the module's own reply that the text in Data was laid out from,
+	// for the process that made it: it does not go over the socket.
+	Reply any `json:"-"`
 }
 
 // Reply is a successful response carrying data.

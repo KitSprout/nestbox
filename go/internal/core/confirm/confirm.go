@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"time"
 )
@@ -242,17 +243,20 @@ func notPending(r Record) *Refusal {
 
 // CheckDescription checks a confirmation from a session: the change is
 // pending and needs confirmation, and the description given is the one it
-// was proposed with.
+// was proposed with, word for word: how it is spaced and broken into lines is
+// not compared, since a text that is shown and typed again does not keep it.
 func CheckDescription(r Record, description string, now time.Time) *Refusal {
 	if e := checkPending(r, now); e != nil {
 		return e
 	}
-	if Hash(description) != r.DescriptionHash {
+	if !sameWords(description, r.Description) || Hash(r.Description) != r.DescriptionHash {
 		return refusal("description_mismatch", "The description does not match change %s; show it again "+
 			"and confirm what it says.", r.ID)
 	}
 	return nil
 }
+
+func sameWords(a, b string) bool { return slices.Equal(strings.Fields(a), strings.Fields(b)) }
 
 func checkPending(r Record, now time.Time) *Refusal {
 	if r.State != Pending {

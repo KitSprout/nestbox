@@ -8,7 +8,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -25,16 +24,8 @@ func (m *Module) usageReply(r reading, why string) UsageReply {
 // text or with --json, a tool call gets text carrying the same fields.
 func (m *Module) answer(call *core.Call, r reading, why string) {
 	rep := m.usageReply(r, why)
-	if asksText(call) {
-		call.Reply(usageText(rep, time.Local))
-		return
-	}
 	call.Reply(rep)
 }
-
-// asksText says whether a call is to be answered in text: every tool call
-// is, and a command prints the structure itself.
-func asksText(call *core.Call) bool { return call.Tool != "" }
 
 func badArgs(call *core.Call, format string, a ...any) {
 	call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: fmt.Sprintf(format, a...)})
@@ -83,14 +74,10 @@ func (m *Module) historyOp(call *core.Call) {
 			return
 		}
 	}
-	// A session's tool call is cut at the default. A command's limit is
-	// the cut its command line sends (0: every row), so a long record never
-	// travels whole. Only a tool's limit is bounded by the largest value.
-	switch {
-	case q.Limit == 0 && call.Tool != "":
-		q.Limit = coredecl.ListRows
-	case q.Limit < 0 || call.Tool != "" && q.Limit > coredecl.ListMaxRows:
-		badArgs(call, "limit: must be from 1 to %d", coredecl.ListMaxRows)
+	// The limit is the cut that is asked for, 0 for every row, so a long record
+	// never travels whole.
+	if q.Limit < 0 {
+		badArgs(call, "limit: must be 0 or more")
 		return
 	}
 	var got []storedRead
@@ -104,10 +91,6 @@ func (m *Module) historyOp(call *core.Call) {
 	for _, s := range got {
 		l := loginOut(s.reading, "")
 		rep.Records = append(rep.Records, Record{ID: s.ID, Trigger: s.Trigger, Summary: summary(l), LoginOut: l, Answer: s.Answer})
-	}
-	if asksText(call) {
-		call.Reply(historyText(rep, time.Local))
-		return
 	}
 	call.Reply(rep)
 }
@@ -132,10 +115,6 @@ func (m *Module) timeOp(call *core.Call) {
 	_, off := now.Zone()
 	rep := TimeReply{Schema: schema, Host: m.c.Host(), Now: now.Format(time.RFC3339), UTC: utc(now),
 		TimeZone: clock.ZoneName(now), UTCOffset: clock.OffsetText(off)}
-	if asksText(call) {
-		call.Reply(timeText(rep))
-		return
-	}
 	call.Reply(rep)
 }
 

@@ -113,7 +113,7 @@ func TestASessionWritesToPeopleThroughTheInboxExtensionOneMessageToEachOrNone(t 
 		t.Fatalf("targets: %+v", got)
 	}
 	text, e := w.tool("notes", "a", "inbox_targets", struct{}{})
-	if e != nil || !strings.Contains(text, "person:amy/docs (Amy)") {
+	if e != nil || !strings.Contains(text, "person:amy/docs  person  relay  Amy") {
 		t.Fatalf("the tool: %q %v", text, e)
 	}
 	// Each target is checked first; one refused refuses all.

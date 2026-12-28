@@ -464,9 +464,9 @@ func TestTheSendersTitleIsShownQuotedBesideItsAddress(t *testing.T) {
 	contains(t, got, "[nestbox message "+id+" from "+shown)
 	contains(t, strings.SplitN(got, "\n", 2)[0], `..." · type: request from a peer session]`)
 	text, _ := w.tool("notes", "a", inbox.ToolList, inbox.ListArgs{})
-	contains(t, text, "from "+shown)
+	contains(t, text, "  box/web/1  box/notes  ")
 	text, _ = w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
-	contains(t, text, "from "+shown)
+	contains(t, text, "From:      "+shown)
 	row := w.read(id)
 	if row.From != "box/web/1" || !strings.HasPrefix(row.FromTitle, "the \"release\"\n") {
 		t.Errorf("from %q, title %q", row.From, row.FromTitle)
@@ -604,7 +604,7 @@ func TestAMessageWhoseValidityEndsBeforeItsTimeExpiresAndTheListSaysSo(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	contains(t, s, "next: held back, and expires at "+textfmt.Time(soon, time.Local))
+	contains(t, s, "  expires "+textfmt.Time(soon, time.Local))
 	w.h.Advance(time.Hour)
 	if w.state(id) != "expired" {
 		t.Fatalf("the message is %s", w.state(id))

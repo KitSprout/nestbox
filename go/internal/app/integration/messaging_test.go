@@ -149,7 +149,7 @@ func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *test
 		t.Fatalf("reply: %q\n%s", rtext, m.logLines("core.refuse"))
 	}
 	read, _ := toolText(t, ask(t, session, webPID, "read-reply", call(1, "inbox_read", map[string]any{"id": rid}))[1])
-	if !strings.Contains(read, "in reply to "+id) || !strings.Contains(read, "the logs are clean") {
+	if !strings.Contains(read, "Reply to:  "+id) || !strings.Contains(read, "the logs are clean") {
 		t.Fatalf("the reply in the sender's inbox: %q", read)
 	}
 

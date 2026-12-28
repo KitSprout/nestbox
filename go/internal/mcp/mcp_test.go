@@ -222,7 +222,7 @@ func TestACallIsRelayedAsAToolCallAndItsReplyBecomesTheText(t *testing.T) {
 		t.Fatalf("%v", res)
 	}
 	text := res["content"].([]any)[0].(map[string]any)["text"].(string)
-	if !strings.Contains(text, `"state": "idle"`) || res["structuredContent"].(map[string]any)["state"] != "idle" {
+	if !strings.Contains(text, `"state": "idle"`) || res["structuredContent"] != nil {
 		t.Errorf("result: %v", res)
 	}
 	got := reqs()

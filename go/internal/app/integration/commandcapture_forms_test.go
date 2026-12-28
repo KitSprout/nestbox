@@ -237,7 +237,7 @@ func countRules(c *decl.Command, text, jsonText string) []string {
 				n = 0
 			case strings.HasPrefix(l, "2> ... "):
 				fmt.Sscanf(strings.TrimPrefix(l, "2> ... "), "%d more", &more)
-			case n >= 0 && strings.TrimSpace(l) != "" && !strings.HasPrefix(l, "2> ") && l != c.List.Footer:
+			case n >= 0 && strings.TrimSpace(l) != "" && !strings.HasPrefix(l, "2> ") && l != c.List.Footer.Line(""):
 				n++
 			}
 		}

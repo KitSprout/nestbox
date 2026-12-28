@@ -95,7 +95,7 @@ func TestTheListIsNeverTruncated(t *testing.T) {
 		t.Fatalf("%d sessions, truncated %v", len(rep.Sessions), rep.Truncated)
 	}
 	text, err := w.toolOf(sessions.ToolList, sessions.ListArgs{})
-	if err != nil || strings.Count(text, "\n") != 35 || strings.Contains(text, "shown") {
+	if err != nil || strings.Count(text, "\n") != 36 || strings.Contains(text, " more ") {
 		t.Fatalf("the tool's list is cut (%v):\n%s", err, text)
 	}
 }
@@ -234,19 +234,19 @@ func TestTheSearchIsCutAtItsLimitAndTellsTheTotal(t *testing.T) {
 	t.Parallel()
 	w := worldWithHistory(t)
 	text, err := w.toolOf(sessions.ToolList, sessions.ListArgs{All: true, Limit: 2})
-	if err != nil || strings.Count(text, "\n") != 3 || !strings.Contains(text, "2 of 4 shown") {
+	if err != nil || strings.Count(text, "\n") != 4 || !strings.Contains(text, "... 2 more (limit takes up to 500)") {
 		t.Fatalf("limit 2 (%v):\n%s", err, text)
 	}
 	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true, Limit: 4})
-	if err != nil || strings.Contains(text, "shown") || strings.Count(text, "\n") != 4 {
+	if err != nil || strings.Contains(text, " more ") || strings.Count(text, "\n") != 5 {
 		t.Fatalf("limit 4 (%v):\n%s", err, text)
 	}
 	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true})
-	if err != nil || strings.Contains(text, "shown") || !strings.Contains(text, "box/docs/1") || !strings.Contains(text, "folder_removed") {
+	if err != nil || strings.Contains(text, " more ") || !strings.Contains(text, "box/docs/1") || !strings.Contains(text, "folder_removed") {
 		t.Fatalf("default limit (%v):\n%s", err, text)
 	}
 	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{Limit: 1})
-	if err != nil || strings.Count(text, "\n") != 2 || !strings.Contains(text, "1 of ") {
+	if err != nil || strings.Count(text, "\n") != 3 || !strings.Contains(text, "... 1 more ") {
 		t.Fatalf("limit 1 of the active ones (%v):\n%s", err, text)
 	}
 	for _, limit := range []int{-1, 501} {
@@ -265,11 +265,11 @@ func TestTheSearchWithoutALimitGivesThirtyRowsAndAFullSetByTheLimit(t *testing.T
 		w.Signal("web", fmt.Sprintf("cse_x%02d", i), "SessionStart", nil)
 	}
 	text, err := w.toolOf(sessions.ToolList, sessions.ListArgs{All: true})
-	if err != nil || strings.Count(text, "\n") != 31 || !strings.Contains(text, "30 of 33 shown") {
+	if err != nil || strings.Count(text, "\n") != 32 || !strings.Contains(text, "... 3 more (limit takes up to 500)") {
 		t.Fatalf("default cut (%v):\n%s", err, text)
 	}
 	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true, Limit: 100})
-	if err != nil || strings.Count(text, "\n") != 33 {
+	if err != nil || strings.Count(text, "\n") != 34 {
 		t.Fatalf("a larger limit (%v):\n%s", err, text)
 	}
 }
