@@ -44,6 +44,7 @@ CREATE TABLE waits_was (folder TEXT NOT NULL, kind TEXT NOT NULL, module TEXT NO
 	reason TEXT NOT NULL, data TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL, PRIMARY KEY (folder, kind, module, name));
 INSERT INTO waits_was SELECT service_name, kind, module, name, reason, data, since FROM waits;
 DROP TABLE waits;
+DROP TABLE services;
 ALTER TABLE waits_was RENAME TO waits;
 CREATE TABLE launch_files_was (folder TEXT PRIMARY KEY, content BLOB NOT NULL);
 INSERT INTO launch_files_was SELECT service_name, content FROM launch_files;

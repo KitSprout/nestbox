@@ -196,6 +196,9 @@ func (k *keeper) open(j *switchlog.Journal) {
 	if err != nil {
 		k.log.WarnErr("keeper.state", logx.Code(err, "state_unreadable"), "The state file is unreadable; starting with an empty state.")
 	}
+	for i := range st.PendingRecords {
+		st.PendingRecords[i].Earlier = true
+	}
 	k.st = st
 	k.fallback = st.Desired
 	k.log.Info("keeper.start", "The keeper started.", "version", k.cfg.Version, "pid", os.Getpid())
@@ -530,6 +533,7 @@ func (k *keeper) loop(ctx context.Context) error {
 func (k *keeper) onServiceState(ev ipc.ServiceProc) {
 	k.procsS[ev.Service] = ev
 	changed := false
+	ended := k.st.Services[ev.Service]
 	if ev.State == ipc.StateRunning && ev.PID > 0 {
 		ref := ProcRef{PID: ev.PID, PGID: ev.PGID, Start: ev.Start}
 		if live, err := k.procs.Get(ev.PID); err == nil && proc.SameStart(live.Start, ev.Start) {
@@ -548,8 +552,10 @@ func (k *keeper) onServiceState(ev ipc.ServiceProc) {
 		e := ev
 		k.write(ipc.Message{Type: ipc.TypeServiceState, Proc: &e})
 	} else if ev.State == ipc.StateExited {
+		p := ev
+		p.PID, p.PGID, p.Start = ended.PID, ended.PGID, ended.Start
 		k.st.PendingRecords = append(k.st.PendingRecords, ipc.Record{At: k.clk.Now(), Kind: ipc.RecordServiceExited,
-			Service: &ev.Service, Detail: ev.Name + " " + exitText(ev.ExitCode, ev.Signal)})
+			Service: &ev.Service, Detail: ev.Name + " " + exitText(ev.ExitCode, ev.Signal), Proc: &p})
 		k.save()
 	}
 }

@@ -52,6 +52,10 @@ type Action struct {
 	Data   json.RawMessage // handed to the callback
 	Now    bool            // carry it out at once
 	Module string          // set by the core
+	// OnPurpose: a Restart or an Apply that carries out what the user asked for, a
+	// restart or a setting, and none that nestbox has a reason of its own for. The
+	// service's record begins anew with it.
+	OnPurpose bool
 }
 
 // Wait is an action waiting for its service to be idle.

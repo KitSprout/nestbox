@@ -295,3 +295,77 @@ func TestRestartAllSaysThatItEndsALoginRenewalOrBackupUnderWay(t *testing.T) {
 		t.Fatalf("the answer does not say it: %q", r.Text())
 	}
 }
+
+// Each way to ask for a restart begins the service's record anew, whatever it waits
+// for; a restart that nestbox orders by itself is one more in it.
+func TestARestartOnRequestBeginsTheServicesRecordAnew(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	restarts := func(when string, want int) {
+		t.Helper()
+		if r, ok := f.w.c.Services().Record(ipc.Folder("a")); !ok || r.Restarts != want {
+			t.Fatalf("%s: %d restarts, want %d", when, r.Restarts, want)
+		}
+	}
+	crash := func() {
+		t.Helper()
+		f.h.Keeper.Exit("a", 1)
+		f.h.Settle()
+		restarts("a crash", 1)
+		f.online("a")
+	}
+	ask := func(r api.Response) {
+		t.Helper()
+		if !r.OK {
+			t.Fatalf("%+v", r.Error)
+		}
+		f.h.Settle()
+	}
+	restarts("the first run", 0)
+	crash()
+	ask(f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a", Now: true}))
+	restarts("asked for at a terminal", 0)
+	f.online("a")
+	crash()
+	f.w.idle("a")
+	ask(f.h.Tool(core.EntryFolder, "s1", ToolRestart, RestartArgs{Folder: "a"}))
+	restarts("asked for in a session", 0)
+	f.online("a")
+	crash()
+	ask(f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{All: true, Now: true}))
+	restarts("asked for, not carried out yet", 1)
+	f.h.Restart()
+	f.h.Advance(signalInterval)
+	restarts("every folder's", 0)
+	f.online("a")
+
+	f.w.idle("a")
+	f.m.order("a", restartOffline, false, nil)
+	f.h.Settle()
+	restarts("a folder that was offline", 1)
+	f.online("a")
+	f.h.RestartKeeper()
+	restarts("the system started again", 2)
+}
+
+// A folder held for a cause that shows only by starting gets one start for the
+// restart that was asked for: that start is the restart.
+func TestARestartOnRequestOfAHeldFolderBeginsTheServicesRecordAnew(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	for f.service("a").State == ipc.StateRunning {
+		f.h.Keeper.Output("a", "Error: Remote Control isn't enabled for this account\n", "")
+		f.h.Keeper.Exit("a", 1)
+		f.h.Settle()
+	}
+	was, _ := f.w.c.Services().Record(ipc.Folder("a"))
+	if r := f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a"}); !r.OK {
+		t.Fatalf("%+v", r.Error)
+	}
+	f.h.Settle()
+	r, _ := f.w.c.Services().Record(ipc.Folder("a"))
+	if f.service("a").State != ipc.StateRunning || was.ShortEnds == 0 || r.Restarts != 0 || r.ShortEnds != 0 {
+		t.Fatalf("held %+v, restarted %+v", was, r)
+	}
+}
