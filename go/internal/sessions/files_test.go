@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/sessions"
 )
 
@@ -154,6 +155,54 @@ func TestASessionWhoseProcessEndedIsArchivedWhenItsDebugLogSaysSo(t *testing.T) 
 	}
 	if got["cse_a"] != "archived" || got["cse_b"] != "active" {
 		t.Fatalf("states %v: want cse_a archived, cse_b active (a process end alone is no archive)", got)
+	}
+}
+
+// The service's debug log is read where the launch spec it runs with has it, and at
+// the new place once it runs with another.
+func TestTheServicesDebugLogIsReadWhereItsLaunchSpecHasIt(t *testing.T) {
+	w := newWorld(t, "2.1.350", nil)
+	spec := func(log string) {
+		w.v.log = log
+		w.c.Services().InvalidateSpecs()
+		w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
+		w.Settle()
+		w.serviceUp()
+	}
+	older := w.Layout.OlderServiceDebugLog("web")
+	spec(older)
+	w.appendLog(older, "[ERROR] [bridge:work] At capacity (1/1), cannot spawn new session")
+	w.Advance(30 * time.Second)
+	if n := len(w.EventsOf("session_open_failed")); n != 1 {
+		t.Fatalf("%d events of a line at the older place", n)
+	}
+	spec("")
+	w.serviceLog("[ERROR] Bridge session failed: working folder not found")
+	w.Advance(30 * time.Second)
+	if n := len(w.EventsOf("session_open_failed")); n != 2 {
+		t.Fatalf("%d events after a line at the new place", n)
+	}
+}
+
+// A log that says a session was not archived is believed, whatever its transcript copy
+// says and whichever place has no log of it.
+func TestASessionItsLogCallsNotArchivedIsNotArchivedByItsCopy(t *testing.T) {
+	for name, older := range map[string]bool{"the new place": false, "the older place": true} {
+		w := newWorld(t, "2.1.350", nil)
+		w.sessionProc(700, "cse_a", coretest.Start)
+		w.Signal("web", "cse_a", "SessionStart", nil)
+		w.Advance(5 * time.Second)
+		dir := w.Layout.ServiceLogs("folder", "web")
+		if older {
+			dir = w.Layout.OlderServiceLogs("web")
+		}
+		w.appendLog(filepath.Join(dir, "debug-cse_a.log"), "[DEBUG] "+"[print.ts] stale 'archived' end_session ignored")
+		w.writeCopy("cse_a", `{"type":"control_request","request":{"subtype":"end_session","reason":"archived"}}`)
+		w.proc.Remove(700)
+		w.Advance(5 * time.Second)
+		if e := w.entry("cse_a"); e.State != "active" {
+			t.Errorf("%s: state %q", name, e.State)
+		}
 	}
 }
 

@@ -1,6 +1,7 @@
 package resources_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -457,6 +459,71 @@ func TestTheDebugLogOfARunningServiceStaysAtTheOlderPlaceToo(t *testing.T) {
 	}
 }
 
+// A folder that is turned off is in no report of the keeper's: its logs go by the
+// retention like any other.
+func TestTheLogsOfAFolderThatIsTurnedOffGoByTheRetention(t *testing.T) {
+	var logs []string
+	r := newRig(t, rigOpts{folders: []string{"web"}, limits: `log_retention = "48h"`, before: func(lay layout.Layout) {
+		logs = []string{lay.OlderServiceDebugLog("web"), lay.ServiceDebugLog("folder", "web")}
+		for _, p := range logs {
+			file(t, coretest.Start, p, 100, 9000*time.Hour)
+		}
+	}})
+	r.p.c.Publish(facts.SetEnabled("web", false))
+	r.h.RestartKeeper()
+	r.jump(time.Hour)
+	for _, p := range logs {
+		if exists(p) {
+			t.Errorf("%s is still there", p)
+		}
+	}
+}
+
+// At the total cap the log of what a service's runs printed goes like any file that
+// nobody keeps open; it is not emptied.
+func TestTheLogOfAServicesRunsIsDeletedAtTheCapNotEmptied(t *testing.T) {
+	var log, newer string
+	newRig(t, rigOpts{limits: `log_total_mb = 1
+log_file_mb = "off"
+log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
+		log, newer = lay.ServiceLog("extension", "notes"), filepath.Join(lay.ServiceLogs("folder", "web"), "debug-1.log")
+		file(t, coretest.Start, log, 900<<10, 2*time.Minute)
+		file(t, coretest.Start, newer, 900<<10, time.Minute)
+	}})
+	if fi, err := os.Stat(newer); exists(log) || err != nil || fi.Size() == 0 {
+		t.Errorf("the log is there: %v; the newer file: %v, %v", exists(log), fi, err)
+	}
+}
+
+// Logs that lie elsewhere by a link are left alone, their empty folders too.
+func TestNoFolderIsDeletedThroughALinkOfTheLogs(t *testing.T) {
+	away := t.TempDir()
+	newRig(t, rigOpts{before: func(lay layout.Layout) {
+		if err := errors.Join(os.MkdirAll(filepath.Join(away, "nests", "web"), 0o700), os.MkdirAll(lay.Data, 0o700),
+			os.RemoveAll(lay.Logs()), os.Symlink(away, lay.Logs())); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	if !exists(filepath.Join(away, "nests", "web")) {
+		t.Error("a folder was deleted where the link leads")
+	}
+}
+
+// The size of the setting holds for a service's log as it is written.
+func TestAServicesLogIsRotatedAtTheSizeOfTheSetting(t *testing.T) {
+	r := newRig(t, rigOpts{folders: []string{"web"}, limits: `log_file_mb = 1`, spec: func(_ layout.Layout, folder string, d *core.SpecDraft) {
+		d.Exe, d.Cwd = "/c/claude", "/srv/"+folder
+	}})
+	log := r.h.Layout.ServiceLog("folder", "web")
+	file(t, r.h.Clock.Now(), log, mb-10, 0)
+	r.h.Keeper.Exit("web", 1)
+	r.h.Settle()
+	copies, _ := filepath.Glob(filepath.Join(filepath.Dir(log), "service-*.log"))
+	if fi, err := os.Stat(log); err != nil || fi.Size() > 1000 || len(copies) != 1 {
+		t.Errorf("the log %v, %v; copies %v", fi, err, copies)
+	}
+}
+
 func TestOnlyTheTemporaryEntriesAreDeletedAndNeverWhatALinkPointsTo(t *testing.T) {
 	var oldTmp, newTmp, busyTmp, link, userFile, record, version, logLink, nestFile string
 	newRig(t, rigOpts{limits: `log_retention = "48h"`, before: func(lay layout.Layout) {
@@ -648,7 +715,8 @@ log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
 
 func TestEachFoldersMemoryAndLogUseAreInTheStatus(t *testing.T) {
 	r := newRig(t, rigOpts{folders: []string{"web", "docs", "idle"}, before: func(lay layout.Layout) {
-		file(t, coretest.Start, filepath.Join(lay.ServiceLogs("folder", "web"), "debug.log"), 3*mb, 0)
+		file(t, coretest.Start, filepath.Join(lay.ServiceLogs("folder", "web"), "debug.log"), 2*mb, 0)
+		file(t, coretest.Start, lay.OlderServiceDebugLog("web"), mb, 0)
 		file(t, coretest.Start, filepath.Join(lay.ServiceLogs("folder", "docs"), "debug.log"), mb/2, 0)
 		file(t, coretest.Start, filepath.Join(lay.ServiceFiles(ipc.Folder("docs").Parts()), "settings.json"), mb/2, 0)
 	}, limits: `log_file_mb = "off"`})

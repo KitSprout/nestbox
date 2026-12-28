@@ -98,12 +98,13 @@ func places(lay layout.Layout, folder, id string) []string {
 	return out
 }
 
-// inDebugLog reports whether says holds of a session's own debug log, beside the
-// service's.
-func inDebugLog(lay layout.Layout, folder, id string, says func(path string) bool) bool {
-	return slices.ContainsFunc(logFolders(lay, folder), func(dir string) bool {
-		return says(filepath.Join(dir, claudetext.SessionLogName(id)))
-	})
+// debugLogs are where a session's own debug log may lie, beside the service's.
+func debugLogs(lay layout.Layout, folder, id string) []string {
+	var out []string
+	for _, dir := range logFolders(lay, folder) {
+		out = append(out, filepath.Join(dir, claudetext.SessionLogName(id)))
+	}
+	return out
 }
 
 // Run finds the Claude Code processes whose parent is a running service
@@ -176,12 +177,12 @@ func Run(in In) (Out, error) {
 				}
 				tr = files.FindTranscript(named, places(in.Lay, s.Folder, id), s.Start)
 			}
-			out.Archived[id] = inDebugLog(in.Lay, s.Folder, id, func(log string) bool { return files.Archived(log, tr, s.Start) })
+			out.Archived[id] = files.Archived(debugLogs(in.Lay, s.Folder, id), tr, s.Start)
 		}
 	}
 	for id, e := range in.Ending {
 		if served[e.Folder] && !running[id] {
-			out.EndArchived[id] = inDebugLog(in.Lay, e.Folder, id, func(log string) bool {
+			out.EndArchived[id] = slices.ContainsFunc(debugLogs(in.Lay, e.Folder, id), func(log string) bool {
 				return files.ArchivedAt(log, e.Start.Add(-ExitNear), e.Start.Add(ExitNear))
 			})
 		}

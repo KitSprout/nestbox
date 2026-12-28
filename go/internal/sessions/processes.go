@@ -35,7 +35,7 @@ func (m *Module) scanProcesses() {
 		if s, ok := fs.Service(ipc.Folder(f)); ok && s.State == ipc.StateRunning && s.PID > 0 {
 			in.Services[s.PID] = f
 			log := m.c.Services().DebugLog(f)
-			if m.logs[f] == nil || m.logs[f].Path != log {
+			if m.logs[f] == nil {
 				since := m.started
 				if s.Start.After(since) {
 					since = s.Start
