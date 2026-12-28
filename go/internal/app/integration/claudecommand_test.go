@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/api"
 	"nestbox/internal/fakeclaude"
 )
 
@@ -42,11 +43,15 @@ func (m *host) handSessions() []map[string]any {
 // nestbox claude opens Claude Code in a listed folder only: the session is
 // listed while its process runs and ended after. A disabled folder is still
 // listed, and with nestbox stopped the command opens Claude Code all the
-// same.
+// same. A command that only the version's help lists is handed on as typed,
+// and no session is listed for it.
 func TestNestboxClaudeOpensClaudeCodeInAListedFolder(t *testing.T) {
 	scenario(t)
 	open := filepath.Join(t.TempDir(), "open")
-	m, records := claudeHost(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}, OpenWhile: open})
+	// The help of this version lists a command that no built-in list has.
+	const command = "frobnicate"
+	help := strings.Replace(string(fakeclaude.CheckOutput("--help")), "Commands:\n", "Commands:\n  "+command+"  Frobnicate\n", 1)
+	m, records := claudeHost(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}, OpenWhile: open, ClaudeHelpText: help})
 	m.termEnv = []string{fakeclaude.EnvControl + "=" + filepath.Join(m.home, "claude", "control.json")}
 	m.waitEntryOnline("online", registered)
 	web := filepath.Join(m.home, "web")
@@ -63,6 +68,24 @@ func TestNestboxClaudeOpensClaudeCodeInAListedFolder(t *testing.T) {
 	}
 	m.confirmAtTerminal("add", web, "--name", "web")
 	m.waitFolderOnline("web")
+
+	// The warden reads the help beside its other work.
+	ask := api.Request{V: api.Version, Op: "claude_here", Args: json.RawMessage(`{"dir":"` + src + `"}`)}
+	if !eventually(func() bool {
+		var here struct {
+			Commands []string `json:"commands"`
+		}
+		return m.answer(ask).DecodeData(&here) == nil && slices.Contains(here.Commands, command)
+	}) {
+		t.Fatalf("the warden never read %s in the help\n%s", command, m.logLines("capabilities"))
+	}
+	if out, code := m.onTerminal("claude", command); code != 0 || out != "" {
+		t.Fatalf("%s: exit %d\n%s", command, code, out)
+	}
+	if !slices.ContainsFunc(m.p.claudeRecords(t, records), func(r fakeclaude.Record) bool { return slices.Equal(r.Args, []string{command}) }) ||
+		len(m.openedRuns(records)) != 0 || len(m.handSessions()) != 0 {
+		t.Fatalf("%s was not handed on as typed, with nothing listed: %v", command, m.handSessions())
+	}
 
 	if err := os.WriteFile(open, nil, 0o600); err != nil {
 		t.Fatal(err)

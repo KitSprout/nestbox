@@ -52,6 +52,9 @@ var Capabilities = []decl.Capability{
 	{Name: "usage_options", Owner: "usage", Doc: "The options of claude that keep a read of the usage small.",
 		Patterns: []string{"service_help"}, Documented: true, Found: decl.FoundByHelp, Need: decl.Optional,
 		Without: "An option that is not there is left out."},
+	{Name: "command_names", Owner: "claudever", Doc: "The names of Claude Code's own commands, for which nestbox claude opens no session.",
+		Patterns: []string{"command_names"}, Found: decl.FoundByHelp, Need: decl.Optional,
+		Without: "The built-in list holds."},
 }
 
 // Needed are those of Capabilities without which a version cannot be used, or
@@ -78,7 +81,8 @@ type Finding struct {
 	// By is what told it; empty when nothing did, since a command gave no answer
 	// or the program file could not be read. It is worth another look then.
 	By decl.FoundBy
-	// Detail is the list that was read on the way: the options or the modes.
+	// Detail is the list that was read on the way: the options, the modes or the
+	// commands.
 	Detail []string
 }
 
@@ -173,6 +177,9 @@ var helps = map[string]struct {
 	}},
 	"usage_options": {[]string{"--help"}, func(h claudetext.Help) (bool, []string) {
 		return len(h.Missing(usageOptions())) == 0, h.Options()
+	}},
+	"command_names": {[]string{"--help"}, func(h claudetext.Help) (bool, []string) {
+		return len(h.Commands) > 0, h.Commands
 	}},
 }
 
