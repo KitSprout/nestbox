@@ -286,7 +286,7 @@ func (m *Module) argv(folder string, o options, blacklist []string) []string {
 	a := []string{"remote-control",
 		"--name", core.ServiceName(host, folder),
 		"--remote-control-session-name-prefix", host + "-" + folder,
-		"--settings", l.NestSettings(folder),
+		"--settings", l.ServiceSettings(ipc.Folder(folder).Parts()),
 		"--debug-file", l.NestDebugLog(folder)}
 	if o.mode != "" {
 		a = append(a, "--permission-mode", o.mode)
@@ -372,7 +372,7 @@ func (m *Module) place(folder string, d *core.SpecDraft, want []byte) error {
 	if st.current == nil && d.Running != nil {
 		// A service runs that no record says what it started with: the file
 		// there is what it started with.
-		if disk, ok, err := fsx.ReadIfExists(l.NestSettings(folder)); err == nil && ok {
+		if disk, ok, err := fsx.ReadIfExists(l.ServiceSettings(ipc.Folder(folder).Parts())); err == nil && ok {
 			st.current = disk
 			m.record(folder, disk)
 		}
@@ -381,7 +381,11 @@ func (m *Module) place(folder string, d *core.SpecDraft, want []byte) error {
 	staged := false
 	switch {
 	case bytes.Equal(st.current, want):
-		err = m.dropNext(folder, st)
+		if err = m.dropNext(folder, st); err == nil {
+			if err = m.putRight(folder, d, want); err != nil {
+				st.swap = true
+			}
+		}
 	case d.Sending:
 		if err = m.swap(folder, st, want); err != nil {
 			st.swap = true
@@ -404,22 +408,58 @@ func (m *Module) place(folder string, d *core.SpecDraft, want []byte) error {
 	return nil
 }
 
+// putRight sees to it that the service of the spec being built starts with the
+// settings file on record. One that is not at its place is written and nothing is
+// told: a version before kept it elsewhere. One that a command changed is put back
+// as recheck does it. The file that a service runs with is recheck's.
+func (m *Module) putRight(folder string, d *core.SpecDraft, content []byte) error {
+	path := m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())
+	if !d.Sending && startsWith(d.Running, path) {
+		return nil
+	}
+	disk, ok, err := fsx.ReadIfExists(path)
+	if err != nil || ok && bytes.Equal(disk, content) {
+		return err
+	}
+	if err := m.write(folder, content); err != nil {
+		return err
+	}
+	if ok {
+		m.c.Emit(codeSettingsRestored, events.Occurrence{Folder: folder, Key: "service_settings:" + folder})
+	}
+	return nil
+}
+
+// startsWith reports whether the spec gives its program the settings file path.
+func startsWith(spec *ipc.LaunchSpec, path string) bool {
+	return spec != nil && slices.Contains(spec.Args, path)
+}
+
+// write puts content at the place of the service's settings file.
+func (m *Module) write(folder string, content []byte) error {
+	l := m.c.Layout()
+	for _, dir := range []string{l.ServiceFiles(ipc.Folder(folder).Parts()), l.NestLogs(folder)} {
+		if err := fsx.EnsureDir(dir); err != nil {
+			return err
+		}
+	}
+	return fsx.WriteFile(l.ServiceSettings(ipc.Folder(folder).Parts()), content, layout.FileMode)
+}
+
 // swap puts want in place as the service's settings file, keeping the one it
 // replaces as settings.prev.json. Each file is written whole and replaced in
 // one step, so a failure leaves the file that was there.
 func (m *Module) swap(folder string, st *fileState, want []byte) error {
 	l := m.c.Layout()
-	for _, dir := range []string{l.Nest(folder), l.NestLogs(folder)} {
-		if err := fsx.EnsureDir(dir); err != nil {
-			return err
-		}
+	if err := fsx.EnsureDir(l.ServiceFiles(ipc.Folder(folder).Parts())); err != nil {
+		return err
 	}
 	if st.current != nil {
-		if err := fsx.WriteFile(l.NestSettingsPrev(folder), st.current, layout.FileMode); err != nil {
+		if err := fsx.WriteFile(l.ServiceSettingsPrev(ipc.Folder(folder).Parts()), st.current, layout.FileMode); err != nil {
 			return err
 		}
 	}
-	if err := fsx.WriteFile(l.NestSettings(folder), want, layout.FileMode); err != nil {
+	if err := m.write(folder, want); err != nil {
 		return err
 	}
 	st.current = want
@@ -436,10 +476,10 @@ func (m *Module) stage(folder string, st *fileState, want []byte) error {
 	if bytes.Equal(st.next, want) {
 		return nil
 	}
-	if err := fsx.EnsureDir(m.c.Layout().Nest(folder)); err != nil {
+	if err := fsx.EnsureDir(m.c.Layout().ServiceFiles(ipc.Folder(folder).Parts())); err != nil {
 		return err
 	}
-	if err := fsx.WriteFile(m.c.Layout().NestSettingsNext(folder), want, layout.FileMode); err != nil {
+	if err := fsx.WriteFile(m.c.Layout().ServiceSettingsNext(ipc.Folder(folder).Parts()), want, layout.FileMode); err != nil {
 		return err
 	}
 	st.next = want
@@ -452,7 +492,7 @@ func (m *Module) dropNext(folder string, st *fileState) error {
 	if st.next == nil && st.cleaned {
 		return nil
 	}
-	if err := os.Remove(m.c.Layout().NestSettingsNext(folder)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := os.Remove(m.c.Layout().ServiceSettingsNext(ipc.Folder(folder).Parts())); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	st.next, st.cleaned = nil, true
@@ -511,10 +551,10 @@ func (m *Module) recheck() {
 	defer m.c.At(m.c.Now().Add(coredecl.RecheckInterval), core.Observe, "launch_recheck", m.recheck)
 	l := m.c.Layout()
 	for folder, st := range m.files {
-		if st.current == nil {
-			continue
+		if spec, ok := m.c.Facts().Spec(ipc.Folder(folder)); st.current == nil || !ok || !startsWith(&spec, l.ServiceSettings(ipc.Folder(folder).Parts())) {
+			continue // the file is put right before a service starts with it
 		}
-		disk, ok, err := fsx.ReadIfExists(l.NestSettings(folder))
+		disk, ok, err := fsx.ReadIfExists(l.ServiceSettings(ipc.Folder(folder).Parts()))
 		if err != nil {
 			m.c.Log().WarnErr("launch.file", logx.Code(err, "service_file_unreadable"),
 				"a service settings file could not be read to compare it", "folder", folder)
@@ -523,7 +563,7 @@ func (m *Module) recheck() {
 		if ok && bytes.Equal(disk, st.current) {
 			continue
 		}
-		if err := fsx.WriteFile(l.NestSettings(folder), st.current, layout.FileMode); err != nil {
+		if err := fsx.WriteFile(l.ServiceSettings(ipc.Folder(folder).Parts()), st.current, layout.FileMode); err != nil {
 			m.c.Log().WarnErr("launch.file", logx.Code(err, "service_file_failed"),
 				"a changed service settings file could not be put back", "folder", folder)
 			continue
@@ -541,7 +581,7 @@ func (m *Module) forget(folder string) {
 		st.ended()
 	}
 	delete(m.files, folder)
-	_ = os.RemoveAll(m.c.Layout().Nest(folder))
+	_ = os.RemoveAll(m.c.Layout().ServiceFiles(ipc.Folder(folder).Parts()))
 	if err := m.c.Tx(func(tx *store.Tx) error {
 		of := ipc.Folder(folder)
 		_, err := tx.Exec(`DELETE FROM launch_files WHERE service_kind = ? AND service_name = ?`, of.Kind, of.Name)
@@ -574,7 +614,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 			b.UnknownFolder(folder, "can_bypass_confirmation", source)
 			continue
 		}
-		set.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().NestSettings(folder)}
+		set.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())}
 		st := ccsettings.Sandbox(ccsettings.ReadEffective(set, optionsOf(s, folder).mode))
 		if st.Unknown {
 			b.UnknownFolder(folder, "sandbox", source)

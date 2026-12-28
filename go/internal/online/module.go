@@ -1906,7 +1906,7 @@ type rcOffInput struct {
 }
 
 func (m *Module) rcOffInput(folder, cwd string) rcOffInput {
-	return rcOffInput{Folder: folder, Cwd: cwd, Service: m.c.Layout().NestSettings(folder), Layout: m.c.Layout()}
+	return rcOffInput{Folder: folder, Cwd: cwd, Service: m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts()), Layout: m.c.Layout()}
 }
 
 // rcOffSetting is the Claude Code settings file whose disableRemoteControl

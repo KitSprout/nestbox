@@ -96,7 +96,7 @@ func (m *Module) takesLine(folder, mode string) bool {
 	if mode == dontAskMode {
 		return false // Claude Code denies the question there
 	}
-	set.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().NestSettings(folder)}
+	set.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())}
 	if v, ok := ccsettings.ReadEffective(set, start).Setting(inboundKey); ok {
 		var s string
 		return json.Unmarshal(v.Value, &s) == nil && s == inboundAccept

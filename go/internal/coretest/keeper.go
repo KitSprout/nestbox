@@ -298,6 +298,20 @@ func (k *FakeKeeper) StartAgain() {
 	k.mu.Unlock()
 }
 
+// Holds makes spec the one that the keeper holds, and the service runs if it does,
+// as a warden of another version gave it.
+func (k *FakeKeeper) Holds(spec ipc.LaunchSpec) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.specs[spec.Service] = spec
+	if s := k.sups[spec.Service]; s != nil {
+		s.spec = &spec
+	}
+	p := k.services[spec.Service]
+	p.SpecID = spec.SpecID
+	k.services[spec.Service] = p
+}
+
 // Records keeps pending records for the next warden hello, as the keeper
 // keeps what happens while no warden listens.
 func (k *FakeKeeper) Records(recs ...ipc.Record) {
