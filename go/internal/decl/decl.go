@@ -568,6 +568,7 @@ type Decl struct {
 	converters []Converter
 
 	serviceKinds []ServiceKind
+	deliveryWays []DeliveryWay
 	capabilities []Capability
 	patterns     []Pattern
 }
@@ -588,6 +589,7 @@ func (d *Decl) Format(f ...Format)       { d.formats = append(d.formats, f...) }
 func (d *Decl) Converter(c ...Converter) { d.converters = append(d.converters, c...) }
 
 func (d *Decl) ServiceKind(k ...ServiceKind) { d.serviceKinds = append(d.serviceKinds, k...) }
+func (d *Decl) DeliveryWay(w ...DeliveryWay) { d.deliveryWays = append(d.deliveryWays, w...) }
 func (d *Decl) Capability(c ...Capability)   { d.capabilities = append(d.capabilities, c...) }
 func (d *Decl) Pattern(p ...Pattern)         { d.patterns = append(d.patterns, p...) }
 
@@ -606,6 +608,7 @@ func (d *Decl) Formats() []Format       { return d.formats }
 func (d *Decl) Converters() []Converter { return d.converters }
 
 func (d *Decl) ServiceKinds() []ServiceKind { return d.serviceKinds }
+func (d *Decl) DeliveryWays() []DeliveryWay { return d.deliveryWays }
 func (d *Decl) Capabilities() []Capability  { return d.capabilities }
 func (d *Decl) Patterns() []Pattern         { return d.patterns }
 
@@ -632,8 +635,8 @@ var (
 // A new kind takes its type, a field and two methods of Decl, a line here and a
 // row in the gate (tools/gate/registries.go). The gate sees that each member is
 // given to a Decl, and used where the kind has a use beside being declared;
-// tools, commands, limits, formats, kinds of service, capabilities and patterns
-// have none.
+// tools, commands, limits, formats, kinds of service, delivery ways,
+// capabilities and patterns have none.
 var registries = []registry{
 	members("settings key", keyName, (*Decl).Keys, Key.Name, nil),
 	members("event code", wordName, (*Decl).Codes, Code.Name, nil),
@@ -646,6 +649,7 @@ var registries = []registry{
 	members("hook event", hookName, (*Decl).HookEvents, func(h HookEvent) string { return h.Name }, (*checker).hookEvent),
 	members("format", shape{}, (*Decl).Formats, func(f Format) string { return f.Name }, nil), // and checkFormats
 	members("kind of service", wordName, (*Decl).ServiceKinds, func(k ServiceKind) string { return k.Name }, (*checker).serviceKind),
+	members("delivery way", wordName, (*Decl).DeliveryWays, func(w DeliveryWay) string { return w.Name }, (*checker).deliveryWay),
 	members("capability", wordName, (*Decl).Capabilities, func(x Capability) string { return x.Name }, (*checker).capability),
 	members("pattern", wordName, (*Decl).Patterns, func(p Pattern) string { return p.Name }, (*checker).pattern),
 }
@@ -699,7 +703,7 @@ func (c *checker) claim(what, name, module string) {
 // a name of the wrong shape, a tool or command calling an undeclared
 // operation, a tool off the rule for its name (toolName), a tool description
 // that is not one sentence, a tool without a group, migration versions that do not rise 1, 2, 3 and so on, a hook event
-// or kind of service whose description is not one sentence, a capability or pattern
+// or kind of service whose description is not one sentence, a delivery way, capability or pattern
 // that does not say all of itself, and a long-kept format or a converter that checkFormats refuses.
 func Check(decls ...*Decl) []error {
 	c := &checker{owners: map[string]map[string]string{}, ops: map[string]OpKind{}, commands: map[string]Command{},

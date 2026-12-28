@@ -1,0 +1,369 @@
+package items
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"nestbox/internal/extension"
+	"nestbox/internal/schedule"
+)
+
+const day = 24 * time.Hour
+
+// The values of the fields that take a word, beside a way.
+const (
+	toMe       = "me"
+	groupStart = "group:"
+
+	contentFull = "full"
+	contentLine = "one_line"
+
+	sessionNew = "new"
+)
+
+// fields are the fields of an item, in the order they are told in.
+var fields = []string{fieldFrom, fieldTo, fieldKind, fieldLabel, fieldWay, fieldContent, fieldTiming, fieldSession}
+
+var (
+	shortName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	scheme    = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	number    = regexp.MustCompile(`^[1-9][0-9]*$`)
+)
+
+// ownSchemes are the words before a colon that stand for something of
+// nestbox's own, so that no extension's target begins with one.
+var ownSchemes = []string{"session", "folder", "entry", "extension", "nestbox", "schedule", "run"}
+
+// Read reads a list as it stands in the settings file. It refuses nothing: an
+// item of a newer version, or one written wrongly, takes itself out alone, by
+// keeping what it matches as Manual or by matching less, and says so. hosts are
+// the names this host has and had.
+func Read(folder string, list []any, hosts []string) List {
+	l := List{Folder: folder, Items: make([]Item, 0, len(list))}
+	for _, v := range list {
+		it, _ := read(v, hosts)
+		l.Items = append(l.Items, it)
+	}
+	return l
+}
+
+// Known is what there is on the host for an item to name.
+type Known struct {
+	Hosts   []string // the names this host has and had
+	Folders []string // the listed folders and the entry
+	// Sessions are the addresses, without the host, of the sessions an item may
+	// name, and Away those of an account that is not in use.
+	Sessions, Away []string
+}
+
+// Check says why an item cannot be put into the list of the folder, or with
+// folder "" into the host's default; nil when it can. It is for an item that
+// is new or changed: one that stands is read by Read, whatever is in it.
+func Check(folder string, item any, k Known) error {
+	it, err := read(item, k.Hosts)
+	if err != nil {
+		return err
+	}
+	return it.Session.check(folder, k)
+}
+
+func (s Session) check(folder string, k Known) error {
+	switch {
+	case !s.Named() || s.New && s.Folder == "":
+		return nil
+	case !slices.Contains(k.Folders, s.Folder):
+		return fmt.Errorf("session names the folder %q, which is not listed", s.Folder)
+	case folder != "" && s.Folder != folder:
+		return fmt.Errorf("session names one of %s, and in the list of %s it is one of %s", s.Folder, folder, sessionsOf(folder, k))
+	case s.New || slices.Contains(k.Sessions, s.Address):
+		return nil
+	case slices.Contains(k.Away, s.Address):
+		return fmt.Errorf("the session %s belongs to another account, which is not in use", s.Address)
+	}
+	return fmt.Errorf("there is no session %s; it is one of %s", s.Address, sessionsOf(s.Folder, k))
+}
+
+// sessionsOf names what an item can name in the folder.
+func sessionsOf(folder string, k Known) string {
+	var out []string
+	for _, a := range k.Sessions {
+		if folderOf(a) == folder {
+			out = append(out, a)
+		}
+	}
+	return strings.Join(append(out, folder+"/"+sessionNew), ", ")
+}
+
+// folderOf is the folder of a session's address without the host.
+func folderOf(address string) string {
+	folder, _, _ := strings.Cut(address, "/")
+	return folder
+}
+
+// reader reads one item. first is the first thing that is wrong with it, for
+// the one who sets it; what is read goes on.
+type reader struct {
+	hosts []string
+	it    Item
+	first error
+}
+
+func (r *reader) refuse(err error) {
+	if r.first == nil {
+		r.first = err
+	}
+}
+
+// hold keeps what the item matches as Manual.
+func (r *reader) hold(err error) {
+	r.refuse(err)
+	if r.it.Held == "" {
+		r.it.Held = err.Error()
+	}
+}
+
+// read reads one item, and says what a command refuses it for.
+func read(item any, hosts []string) (Item, error) {
+	r := &reader{hosts: hosts, it: Item{Way: Manual, Written: item}}
+	t, ok := item.(map[string]any)
+	if !ok {
+		r.hold(errors.New("an item is a table"))
+		r.it.From.Given = true // of nobody
+		return r.it, r.first
+	}
+	for _, name := range slices.Sorted(maps.Keys(t)) {
+		if !slices.Contains(fields, name) {
+			r.hold(fmt.Errorf("no field %q (the fields are %s)", name, strings.Join(fields, ", ")))
+		}
+	}
+	r.it.From = readField(r, t, fieldFrom, r.sender)
+	r.it.To = readField(r, t, fieldTo, receiver)
+	r.it.Kinds = readField(r, t, fieldKind, func(w string) (string, error) {
+		if w != KindMessage && w != KindReply {
+			return "", errors.New("it is message or reply")
+		}
+		return w, nil
+	})
+	r.it.Labels = readField(r, t, fieldLabel, func(w string) (string, error) {
+		if w == "" {
+			return "", errors.New("a label is a text")
+		}
+		return w, nil
+	})
+	r.session(t)
+	r.way(t)
+	if r.it.Held != "" {
+		r.it.Way, r.it.OneLine, r.it.Timing = Manual, false, schedule.Schedule{}
+	}
+	return r.it, r.first
+}
+
+// readField reads a field of one value or a list of them. What is not known
+// matches nothing, and the values beside it still count.
+func readField[T comparable](r *reader, t map[string]any, name string, value func(string) (T, error)) Field[T] {
+	v, given := t[name]
+	f := Field[T]{Given: given}
+	if !given {
+		return f
+	}
+	var list []any
+	switch x := v.(type) {
+	case []any:
+		list = x
+	case []string:
+		for _, w := range x {
+			list = append(list, w)
+		}
+	default:
+		list = []any{v}
+	}
+	if len(list) == 0 {
+		r.unknown(name, "[]", errors.New("it names nothing"))
+	}
+	for _, e := range list {
+		w, ok := e.(string)
+		if !ok {
+			r.unknown(name, fmt.Sprint(e), errors.New("it is a text or a list of texts"))
+			continue
+		}
+		one, err := value(w)
+		if err != nil {
+			r.unknown(name, strconv.Quote(w), err)
+			continue
+		}
+		if !slices.Contains(f.Values, one) {
+			f.Values = append(f.Values, one)
+		}
+	}
+	return f
+}
+
+func (r *reader) unknown(field, value string, why error) {
+	r.it.Unknown = append(r.it.Unknown, field+" "+value)
+	r.refuse(fmt.Errorf("%s %s is not known: %w", field, value, why))
+}
+
+// sender reads a value of from.
+func (r *reader) sender(w string) (Sender, error) {
+	const forms = "it is a folder, a session such as git/3, extension:<name>, or the address of an extension's target such as person:<name>"
+	if word, name, ok := strings.Cut(w, ":"); ok {
+		switch {
+		case word+":" == extension.AddressPrefix && name != "" && !strings.Contains(name, "/"):
+			return Sender{Extension: name}, nil
+		case scheme.MatchString(word) && !slices.Contains(ownSchemes, word) && name != "":
+			return Sender{Target: w}, nil
+		}
+		return Sender{}, errors.New(forms)
+	}
+	if folder, address, ok := r.address(w); ok {
+		if address != "" {
+			return Sender{Session: address}, nil
+		}
+		return Sender{Folder: folder}, nil
+	}
+	return Sender{}, errors.New(forms)
+}
+
+// address reads a folder's name or a session's address, with this host in front
+// or without.
+func (r *reader) address(w string) (folder, session string, ok bool) {
+	parts := strings.Split(w, "/")
+	if len(parts) == 3 || len(parts) == 2 && !number.MatchString(parts[1]) {
+		if !slices.Contains(r.hosts, parts[0]) {
+			return "", "", false
+		}
+		parts = parts[1:]
+	}
+	switch {
+	case !shortName.MatchString(parts[0]):
+		return "", "", false
+	case len(parts) == 1:
+		return parts[0], "", true
+	case len(parts) == 2 && number.MatchString(parts[1]):
+		return parts[0], strings.Join(parts, "/"), true
+	}
+	return "", "", false
+}
+
+// receiver reads a value of to.
+func receiver(w string) (Receiver, error) {
+	if w == toMe {
+		return Receiver{}, nil
+	}
+	if name, ok := strings.CutPrefix(w, groupStart); ok && name != "" {
+		return Receiver{Group: name}, nil
+	}
+	return Receiver{}, errors.New("it is me or group:<name>")
+}
+
+func (r *reader) session(t map[string]any) {
+	v, given := t[fieldSession]
+	if !given {
+		return
+	}
+	w, _ := v.(string)
+	folder, last, _ := strings.Cut(strings.TrimPrefix(w, r.host(w)), "/")
+	switch _, address, ok := r.address(w); {
+	case w == sessionNew:
+		r.it.Session = Session{New: true}
+	case last == sessionNew && shortName.MatchString(folder):
+		r.it.Session = Session{New: true, Folder: folder}
+	case ok && address != "":
+		r.it.Session = Session{Address: address, Folder: folderOf(address)}
+	default:
+		r.it.Session = Session{Wrong: true}
+		r.hold(fmt.Errorf("session %s is no session: it is an address such as git/3, <folder>/new or new", strconv.Quote(fmt.Sprint(v))))
+	}
+}
+
+// host is this host's name with its slash where w begins with it and a folder
+// follows.
+func (r *reader) host(w string) string {
+	if name, rest, _ := strings.Cut(w, "/"); strings.Contains(rest, "/") && slices.Contains(r.hosts, name) {
+		return name + "/"
+	}
+	return ""
+}
+
+// way reads the way and the fields that hang on it.
+func (r *reader) way(t map[string]any) {
+	if v, given := t[fieldWay]; given {
+		r.it.Way, _ = v.(string)
+	}
+	way, ok := WayOf(r.it.Way)
+	if !ok {
+		var names []string
+		for _, w := range Ways {
+			names = append(names, w.Name)
+		}
+		r.hold(fmt.Errorf("way %s is not known: it is one of %s", strconv.Quote(fmt.Sprint(t[fieldWay])), strings.Join(names, ", ")))
+		return
+	}
+	for _, name := range []string{fieldContent, fieldTiming} {
+		_, given := t[name]
+		f, takes := way.Takes(name)
+		switch {
+		case given && !takes:
+			r.hold(fmt.Errorf("%s goes with way %s, not with %s", name, waysWith(name), way.Name))
+		case !given && f.Required:
+			r.hold(fmt.Errorf("way %s needs %s", way.Name, name))
+		}
+	}
+	if r.it.Session.New && way.New == "" {
+		var with []string
+		for _, w := range Ways {
+			if w.New != "" {
+				with = append(with, w.Name)
+			}
+		}
+		r.hold(fmt.Errorf("a new session goes with way %s, not with %s", strings.Join(with, " or "), way.Name))
+	}
+	if v, given := t[fieldContent]; given {
+		switch v {
+		case contentFull:
+		case contentLine:
+			r.it.OneLine = true
+		default:
+			r.hold(fmt.Errorf("content %s is not known: it is %s or %s", strconv.Quote(fmt.Sprint(v)), contentFull, contentLine))
+		}
+	}
+	if v, given := t[fieldTiming]; given {
+		s, err := timing(v)
+		if err != nil {
+			r.hold(err)
+		}
+		r.it.Timing = s
+	}
+}
+
+// waysWith names the ways that take the field.
+func waysWith(field string) string {
+	var out []string
+	for _, w := range Ways {
+		if _, ok := w.Takes(field); ok {
+			out = append(out, w.Name)
+		}
+	}
+	return strings.Join(out, " or ")
+}
+
+func timing(v any) (schedule.Schedule, error) {
+	t, ok := v.(map[string]any)
+	if !ok {
+		return schedule.Schedule{}, errors.New(`timing is a table, such as {at = "18:00"} or {every = "30m"}`)
+	}
+	s, err := schedule.Read(t, schedule.At, schedule.Days, schedule.Every)
+	switch {
+	case err != nil:
+		return s, fmt.Errorf("timing: %w", err)
+	case s.Every > 0 && day%s.Every != 0:
+		return s, errors.New(`timing: every divides a day, such as "30m" or "6h"`)
+	}
+	return s, nil
+}
