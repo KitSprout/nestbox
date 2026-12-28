@@ -187,6 +187,8 @@ func TestAFolderHeldAfterTheFirstOnePassedEndsTheRequest(t *testing.T) {
 // A version that failed goes back once each folder is idle, which can take days:
 // the request ends as soon as it has failed, that of a lower version that stood
 // in the way too. The return goes on by itself.
+//
+//gate:slow several whole wardens, each through a trial of a version, beside the other tests of the package
 func TestARequestDoesNotWaitForTheReturnOfAVersionThatFailed(t *testing.T) {
 	t.Parallel()
 	const later = "2.1.400"
@@ -223,6 +225,8 @@ func TestARequestDoesNotWaitForTheReturnOfAVersionThatFailed(t *testing.T) {
 // While the network is down no version is judged. The request ends once that has
 // lasted as long as a service has to come online; the version is taken when the
 // network is back.
+//
+//gate:slow a whole warden runs through two days, beside the other tests of the package
 func TestARequestDoesNotWaitForTheNetwork(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) { w.update = "claude = \"off\"\n" }})
