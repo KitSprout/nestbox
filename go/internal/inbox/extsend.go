@@ -75,6 +75,12 @@ func (m *Module) apiSend(call *core.Call) {
 		call.Fail(refusedSend(r))
 		return
 	}
+	if why := extension.Rests(m.c.Layout(), m.c.Version(), a.From); why != "" {
+		r := &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Extension %s cannot send now: %s; nothing was sent.", a.From, why)}
+		m.refuse(d, r, now)
+		call.Fail(refusedSend(r))
+		return
+	}
 	if strings.TrimSpace(a.Text) == "" {
 		badArgs(call, "A message needs text.")
 		return

@@ -8,7 +8,7 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-const getsReport = "Gets a report of this host"
+var getsReport = manifest.ReportCapability.Row("report").Label
 
 // ReportText says what an extension that is given the report of the host
 // gets, all of it: what the user agrees to.
@@ -17,10 +17,7 @@ func ReportText(c manifest.ReportChoice) string {
 	if c.Live {
 		often = "with each reading of the usage (`usage.interval`), at least every " + textfmt.Span(manifest.LiveAtLeast) + ","
 	}
-	return "Gets a report " + often + " and sends it where it likes: this computer's name, system and time " +
-		"zone, an id of this installation, your user name and the versions in use; your accounts with e-mail address, organisation, plan and the end of the sign-in, their usage, " +
-		"and the tokens used by hour and model with an estimate of their cost, if counted; each folder's name with its restarts and time offline or asleep. " +
-		"Nothing of your conversations. The first covers the last seven days. To see it: nestbox report"
+	return strings.ReplaceAll(manifest.ReportCapability.Permission[0], "{every}", often)
 }
 
 // reportRow is the row of what was chosen for the report; none when the

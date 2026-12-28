@@ -25,6 +25,7 @@ const (
 	kindService = "kind of service"
 	kindWay     = "delivery way"
 	kindCapable = "capability"
+	kindExtCap  = "extension capability"
 	kindPattern = "pattern"
 	kindFixed   = "fixed value"
 )
@@ -79,6 +80,7 @@ func init() {
 		{kind: kindService, many: "kinds of service", name: wordNamePattern, nameIs: "a lowercase name", give: "ServiceKind", value: "ServiceKind", doc: true},
 		{kind: kindWay, many: "delivery ways", name: wordNamePattern, nameIs: "a lowercase name", give: "DeliveryWay", value: "DeliveryWay", doc: true, more: checkWay},
 		{kind: kindCapable, many: "capabilities", name: wordNamePattern, nameIs: "a lowercase name", give: "Capability", value: "Capability", doc: true},
+		{kind: kindExtCap, many: "extension capabilities", name: wordNamePattern, nameIs: "a lowercase name", give: "ExtensionCapability", value: "ExtensionCapability", doc: true},
 		{kind: kindPattern, many: "patterns", name: wordNamePattern, nameIs: "a lowercase name", give: "Pattern", value: "Pattern", doc: true,
 			more: readPattern}, // and judgePatterns
 		{kind: kindFixed, many: "fixed values", name: wordNamePattern, nameIs: "a lowercase name", doc: true}, // judgeFixed looks at the uses

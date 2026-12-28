@@ -35,14 +35,26 @@ func ThisHost(version string) Host {
 }
 
 // Load reads the manifest of the extension in dir. The error names what is
-// wrong, each problem apart in a *ManifestError.
+// wrong, each problem apart in a *ManifestError; one that asks for something
+// this nestbox does not run yet is not given either, so that no part of the
+// extension is run.
 func Load(dir string, h Host) (*Manifest, error) {
+	m, err := read(dir, h)
+	if err == nil && len(m.NotRun) > 0 {
+		return nil, &ManifestError{Problems: []string{m.NotRunText()}, NotRun: true}
+	}
+	return m, err
+}
+
+// read is Load that also gives a manifest that asks for something this nestbox
+// does not run yet.
+func read(dir string, h Host) (*Manifest, error) {
 	b, ok, err := fsx.ReadIfExists(filepath.Join(dir, File))
 	switch {
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
-		return nil, &ManifestError{[]string{fmt.Sprintf("%s cannot be read: %v", File, err)}}
+		return nil, &ManifestError{Problems: []string{fmt.Sprintf("%s cannot be read: %v", File, err)}}
 	case !ok:
-		return nil, &ManifestError{[]string{fmt.Sprintf("there is no %s in %s", File, dir)}}
+		return nil, &ManifestError{Problems: []string{fmt.Sprintf("there is no %s in %s", File, dir)}}
 	}
 	return Parse(b, h.Version)
 }
@@ -72,6 +84,7 @@ func Check(dir string, h Host) Report {
 		return r
 	}
 	m := r.Manifest
+	r.Warnings = append(r.Warnings, m.Notes...)
 	if f, ok := strings.CutPrefix(m.Docs, "./"); ok {
 		if fi, err := os.Stat(filepath.Join(dir, f)); err != nil || !fi.Mode().IsRegular() {
 			r.Warnings = append(r.Warnings, "docs names "+f+", and there is no such file")
@@ -144,7 +157,7 @@ func (m *Manifest) Prepared(dir, env string) *Environment {
 // load reads the manifest in dir into a report, with what it needs of the
 // host and the commands that are turned off.
 func load(dir string, h Host) Report {
-	m, err := Load(dir, h)
+	m, err := read(dir, h)
 	if err != nil {
 		var me *ManifestError
 		if errors.As(err, &me) {
@@ -153,6 +166,9 @@ func load(dir string, h Host) Report {
 		return Report{Problems: []string{err.Error()}}
 	}
 	r := Report{Manifest: m, Problems: m.Unmet(h)}
+	if why := m.NotRunText(); why != "" {
+		r.Problems = append(r.Problems, why)
+	}
 	if p := m.InboxProblem(h.MaxBodyKB); p != "" {
 		r.Problems = append(r.Problems, p)
 	}
@@ -177,8 +193,14 @@ func (m *Manifest) runs() []Command {
 			out = append(out, Command{Run: t.Run})
 		}
 	}
+	if m.Fetch != nil {
+		out = append(out, Command{Run: m.Fetch.Run})
+	}
 	if m.Report != nil {
 		out = append(out, Command{Run: m.Report.Run})
+	}
+	if m.Health != nil {
+		out = append(out, Command{Run: m.Health.Run})
 	}
 	if m.Service != nil {
 		out = append(out, Command{Run: m.Service.Run})

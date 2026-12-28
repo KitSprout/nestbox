@@ -1,0 +1,9 @@
+{
+  "interface": 2,
+  "name": "dashboard",
+  "version": "2.0.0",
+  "brief": "show the status on a page",
+  "settings": [{ "key": "port", "ask": "The port of the page", "type": "number", "default": 8765 }],
+  "service": { "run": ["./src/serve.py"] },
+  "page": { "url": "http://127.0.0.1:{settings.port}/" }
+}

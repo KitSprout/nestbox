@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 )
@@ -27,6 +28,8 @@ func (*Module) Name() string { return Name }
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("extensions", "Extensions: programs of their own that add commands to nestbox.")
 	d.ServiceKind(extension.KindOfService)
+	d.ExtensionCapability(manifest.MessagesCapability, manifest.InboxCapability, manifest.FetchCapability, manifest.ReportCapability,
+		manifest.ServiceCapability, manifest.HealthCapability, manifest.PageCapability)
 	d.Op(decl.Op{Name: extension.OpCaller, Kind: decl.ToolCall, Args: extension.CallerArgs{}, Reply: extension.CallerReply{},
 		Doc: "Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action."},
 		decl.Op{Name: extension.OpToolsList, Kind: decl.ToolCall, Args: extension.ToolsListArgs{}, Reply: extension.ToolsListReply{},
@@ -132,7 +135,9 @@ func (*Module) Declare(d *decl.Decl) {
 		Help: "Check the extension in a folder: its nestbox-extension.json, the files its commands run and what it needs of " +
 			"this host. Nothing of it is run or installed. The exit code is 1 when it cannot be installed.",
 		Details: "A command that uses something this version of nestbox does not know is turned off with a warning, and the " +
-			"rest can be installed. An unknown field anywhere else is a problem."})
+			"rest can be installed. An unknown field anywhere else is a problem, but in a capability that the manifest " +
+			"names in `optional`: that capability is passed over, and named. With --json the answer has `ok`, `problems`, " +
+			"`warnings` and `skipped`, the capabilities passed over."})
 }
 
 // Start serves the tool process's question who its session is, and runs the

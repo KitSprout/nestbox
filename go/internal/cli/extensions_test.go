@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
@@ -99,14 +98,55 @@ func TestExtensionsCheckSaysWhatIsWrong(t *testing.T) {
 	}
 	write("set", "", nil)
 	code, out, _ = runExtension(t, home, "extensions", "check", "ext", "--json")
-	var f struct {
-		Name     string     `json:"name"`
-		OK       bool       `json:"ok"`
-		Warnings []string   `json:"warnings"`
-		Error    *api.Error `json:"error"`
-	}
-	if err := json.Unmarshal([]byte(out), &f); err != nil || code != 1 || f.OK || f.Error == nil || f.Name != "set" || len(f.Warnings) != 1 {
+	if want := `{"schema":1,"name":"set","version":"1.0.0","ok":false,"problems":["go is missing"],"warnings":["\"set\" is a word of nestbox's own, so it is added with --as \u003cname\u003e"],"skipped":[]}` + "\n"; code != 1 || out != want {
 		t.Errorf("as JSON: %d %s", code, out)
+	}
+}
+
+// The check of a manifest of interface 2: what the extension can do without is
+// passed over and named, and what this nestbox does not run yet refuses it.
+func TestExtensionsCheckReadsInterface2(t *testing.T) {
+	home := t.TempDir()
+	write := func(rest string) {
+		t.Helper()
+		writeExtension(t, home, "ext", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b",
+			"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}]`+rest+`}`, nil)
+	}
+	write("")
+	if code, out, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 0 || out != "feeds 1.0.0 can be installed.\n" || errOut != "" {
+		t.Errorf("commands alone: %d %q %q", code, out, errOut)
+	}
+	write(`, "optional": ["service", "calendar"], "service": {"run": ["sh"]}`)
+	if code, out, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 0 || errOut != "" ||
+		out != "Passed over: calendar and service, which this version of nestbox does not have.\nfeeds 1.0.0 can be installed.\n" {
+		t.Errorf("with what it can do without: %d %q %q", code, out, errOut)
+	}
+	if code, out, _ := runExtension(t, home, "extensions", "check", "ext", "--json"); code != 0 ||
+		out != `{"schema":1,"name":"feeds","version":"1.0.0","ok":true,"problems":[],"warnings":[],"skipped":["calendar","service"]}`+"\n" {
+		t.Errorf("as JSON: %d %s", code, out)
+	}
+	write(`, "service": {"run": ["sh"]}`)
+	if code, _, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 1 ||
+		errOut != "error: feeds 1.0.0 cannot be installed: it asks for service, which this version of nestbox does not run yet\n" {
+		t.Errorf("one that it needs: %d %q", code, errOut)
+	}
+}
+
+// The verbose list names what an installed extension goes without.
+func TestTheVerboseListNamesTheCapabilitiesPassedOver(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["report"],
+		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "report": {"every": "6h", "run": ["sh"]}}`, nil)
+	const line = "feeds goes without report, which this version of nestbox does not have"
+	if err := extension.Save(env.Layout, "feeds", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "feeds")}}); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := runDemo(env, "extensions", "-v"); code != 0 || !strings.Contains(out, line) {
+		t.Errorf("%d %q %q", code, out, errOut)
+	}
+	if code, out, _ := runDemo(env, "extensions"); code != 0 || strings.Contains(out, "goes without") {
+		t.Errorf("without -v: %d %q", code, out)
 	}
 }
 

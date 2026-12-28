@@ -27,6 +27,9 @@ type Listed struct {
 	Inbox       *manifest.Inbox `json:"inbox" doc:"for an inbox extension, which carries messages to people elsewhere: kinds, the kinds of target (person); max_text_kb, its own limit of a message's text; sender, the fields of a sender it fills in; null for any other"`
 	Report      *ListedReport   `json:"report" doc:"the report of this host it is given; null when it asks for none"`
 	Service     *ListedService  `json:"service" doc:"its background service; null when it has none"`
+	// Skipped are the capabilities it can do without and that were passed over,
+	// for the verbose list.
+	Skipped []string `json:"-"`
 }
 
 // ListedMessages is what an extension sends and what the user chose for it.
@@ -87,6 +90,7 @@ func (x *Installed) listed(h manifest.Host) Listed {
 	if x.Manifest == nil {
 		return e
 	}
+	e.Skipped = x.Manifest.Skipped
 	e.Version, e.Description, e.Docs = x.Manifest.Version, x.Manifest.Brief, x.Docs()
 	for _, s := range x.Manifest.Settings {
 		v := SettingValue{Key: s.Key}

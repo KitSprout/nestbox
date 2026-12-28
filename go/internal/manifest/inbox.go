@@ -34,7 +34,10 @@ const InboxText = "Carries messages between this host and people elsewhere; Clau
 
 // Inbox is what an inbox extension declares of itself.
 type Inbox struct {
-	// Kinds are the kinds of target it carries to; person only for now.
+	// Schemes are the kinds of target it registers, since interface 2, where
+	// Kinds is empty.
+	Schemes []Scheme `json:"-"`
+	// Kinds are the kinds of target it carries to in interface 1; person only.
 	Kinds []string `json:"kinds" doc:"the kinds of target it carries messages to: person"`
 	// MaxTextKB is its own limit of a message's text; 0: the host's.
 	MaxTextKB int `json:"max_text_kb,omitempty" doc:"its own limit of a message's text in kilobytes; left out: the host's"`
@@ -52,7 +55,7 @@ func (p *parser) inbox(raw json.RawMessage, m *Manifest) *Inbox {
 		return nil
 	}
 	for _, k := range unknown {
-		p.bad("%s", notKnown(fmt.Sprintf("the field %q of inbox", k)))
+		p.unknown("the field %q of inbox", k)
 	}
 	in := &Inbox{Kinds: p.oneOrMore(top["kinds"], "inbox.kinds")}
 	if len(in.Kinds) == 0 {

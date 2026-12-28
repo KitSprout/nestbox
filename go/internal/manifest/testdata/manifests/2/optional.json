@@ -1,0 +1,11 @@
+{
+  "interface": 2,
+  "name": "feeds",
+  "version": "1.0.0",
+  "brief": "read feeds, and look for new ones where nestbox can",
+  "optional": ["messages", "fetch", "calendar"],
+  "commands": [{ "name": "list", "kind": "query", "brief": "list the feeds", "run": ["./src/feeds.py", "list"] }],
+  "messages": { "send": "each new article" },
+  "fetch": { "timing": { "every": "6h" }, "run": ["./src/feeds.py", "new"] },
+  "calendar": { "form": "a capability that is not there yet" }
+}

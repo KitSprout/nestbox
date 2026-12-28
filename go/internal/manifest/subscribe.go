@@ -13,7 +13,8 @@ import (
 const (
 	TakesMessage = "message" // a message a session sent to it
 	TakesReply   = "reply"   // a reply to a message of its own
-	TakesStatus  = "status"  // how a message of its own ended
+	TakesStatus  = "status"  // how a message of its own ended; interface 1 only
+	TakesEvent   = "event"   // an event of nestbox; since interface 2
 )
 
 // ItemTimeout ends the run for one item or report when its entry gives no
@@ -28,8 +29,13 @@ type Take struct {
 	Kind string `json:"kind"`
 	// From and Label narrow it, each a list of which any one matches; none:
 	// every sender, every label.
-	From    []string      `json:"from,omitempty"`
-	Label   []string      `json:"label,omitempty"`
+	From  []string `json:"from,omitempty"`
+	Label []string `json:"label,omitempty"`
+	// Code are the events it takes and State which of their ends, open or
+	// closed; for the kind state, State are the states it takes, none: all.
+	// Both are there since interface 2.
+	Code    []string      `json:"code,omitempty"`
+	State   []string      `json:"state,omitempty"`
 	Run     []string      `json:"run"`
 	Timeout time.Duration `json:"timeout,omitempty"` // 0: ItemTimeout
 }
@@ -98,7 +104,7 @@ func (p *parser) take(raw json.RawMessage, i int) Take {
 		return Take{}
 	}
 	for _, k := range unknown {
-		p.bad("%s", notKnown(fmt.Sprintf("the field %q of %s", k, at)))
+		p.unknown("the field %q of %s", k, at)
 	}
 	t := Take{Kind: p.text(f["kind"], "kind of "+at)}
 	_, code := f["code"]
@@ -125,16 +131,22 @@ func (p *parser) take(raw json.RawMessage, i int) Take {
 func (p *parser) program(f map[string]json.RawMessage, at string) (run []string, timeout time.Duration) {
 	var c Command
 	if x := p.run(&c, f["run"], at); x != "" {
-		p.bad("%s", notKnown(x+" of "+at))
+		p.unknown("%s of %s", x, at)
 	}
-	if s := p.text(f["timeout"], "timeout of "+at); s != "" {
-		d, err := time.ParseDuration(s)
-		if err != nil || d <= 0 {
-			p.bad("the timeout of %s must be a duration, such as 30s or 5m", at)
-		}
-		timeout = d
+	return c.Run, p.timeout(f, at)
+}
+
+// timeout reads the timeout of an entry of the manifest; 0 when it has none.
+func (p *parser) timeout(f map[string]json.RawMessage, at string) time.Duration {
+	s := p.text(f["timeout"], "timeout of "+at)
+	if s == "" {
+		return 0
 	}
-	return c.Run, timeout
+	d, err := time.ParseDuration(s)
+	if err != nil || d <= 0 {
+		p.bad("the timeout of %s must be a duration, such as 30s or 5m", at)
+	}
+	return d
 }
 
 // oneOrMore reads a text or a list of texts.

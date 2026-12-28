@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/menu"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
@@ -161,7 +162,7 @@ func (k Asker) Rows(m *manifest.Manifest, a Answers) [][2]string {
 }
 
 // runsService is the row of the background service.
-const runsService = "Runs its background service"
+var runsService = manifest.ServiceCapability.Row("service.on").Label
 
 // serviceRow is the row of whether the background service runs; none when
 // the menu does not ask.
@@ -173,12 +174,12 @@ func serviceRow(a Answers) [][2]string {
 }
 
 // The rows of an extension's messages.
-const (
-	sendsTo = "Sends messages to"
-	comesIn = "Message delivery"
-	timedAt = "Delivery timing"
-	areWhat = "Its messages are"
-	canSend = "Claude can send it messages"
+var (
+	sendsTo = manifest.MessagesCapability.Row("messages.folders").Label
+	comesIn = manifest.MessagesCapability.Row("messages.deliver.way").Label
+	timedAt = manifest.MessagesCapability.Row("messages.deliver.timing").Label
+	areWhat = manifest.MessagesCapability.Row("messages.handling").Label
+	canSend = manifest.MessagesCapability.Row("messages.senders").Label
 )
 
 // messageRows are the rows of what was chosen for an extension's messages,
@@ -683,7 +684,7 @@ func Carry(x *extension.Installed, m *manifest.Manifest) (rec extension.Record, 
 }
 
 // ServiceText is the permission an extension's background service needs.
-const ServiceText = "A background service runs all the time and starts with nestbox."
+var ServiceText = manifest.ServiceCapability.Permission[0]
 
 // GainsService says whether the manifest m brings the installed extension x
 // a background service it did not have.
@@ -716,15 +717,12 @@ func takesText(takes []manifest.Take) string {
 	var parts []string
 	for _, k := range [][2]string{{manifest.TakesMessage, "the messages sessions send to it"},
 		{manifest.TakesReply, "the replies to its own messages"}, {manifest.TakesStatus, "how its own messages ended"},
-		{manifest.TakesState, "the state changes of the messages it brought in"}} {
+		{manifest.TakesState, "the state changes of the messages it brought in"}, {manifest.TakesEvent, "events of nestbox"}} {
 		if manifest.Takes(takes, k[0]) {
 			parts = append(parts, k[1])
 		}
 	}
-	if len(parts) > 1 {
-		return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
-	}
-	return strings.Join(parts, "")
+	return manifest.AndList(parts)
 }
 
 // Describe shows what an extension is before anything is asked: name, as
@@ -781,29 +779,59 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *manifest.Man
 		o.Entries(2, rows)
 	}
 	o.Blank()
-	if m.Messages == nil && m.Report == nil && m.Service == nil {
+	lines := Permissions(m)
+	if len(m.Skipped) > 0 {
+		o.Line(0, 13, "Passed over: "+manifest.SkippedText(m.Skipped))
+	}
+	if len(lines) == 0 {
 		o.Line(0, 0, "Permissions: none needed")
 		return
 	}
 	o.Heading("Permissions")
-	if m.Messages != nil && m.Messages.Send != "" {
-		o.Line(2, 4, "Sends messages into the inbox, for the folders you choose below: "+m.Messages.Send)
+	for _, l := range lines {
+		o.Line(2, 4, l)
+	}
+}
+
+// Permissions are the lines the user agrees to by adding an extension, those of
+// each capability that its manifest has.
+func Permissions(m *manifest.Manifest) []string {
+	var out []string
+	// say adds a line of a capability, word filled in; none without a word.
+	say := func(c decl.ExtensionCapability, i int, of, word string) {
+		if word != "" {
+			out = append(out, strings.ReplaceAll(c.Permission[i], "{"+of+"}", word))
+		}
 	}
 	if m.Messages != nil {
-		if takes := takesText(m.Messages.Subscribe); takes != "" {
-			o.Line(2, 4, "Gets from the inbox, by running its program: "+takes)
-		}
+		say(manifest.MessagesCapability, 0, "send", m.Messages.Send)
+		say(manifest.MessagesCapability, 1, "takes", takesText(m.Messages.Subscribe))
 	}
 	if m.Inbox != nil {
-		o.Line(2, 4, manifest.InboxText)
-		if len(m.Inbox.Sender) > 0 {
-			o.Line(2, 4, "Says of each sender: "+strings.Join(m.Inbox.Sender, ", "))
+		if len(m.Inbox.Schemes) == 0 {
+			out = append(out, manifest.InboxText)
+		} else {
+			say(manifest.InboxCapability, 0, "names", targetsText(m.Inbox.Schemes))
 		}
+		say(manifest.InboxCapability, 1, "sender", strings.Join(m.Inbox.Sender, ", "))
+	}
+	if m.Fetch != nil {
+		say(manifest.FetchCapability, 0, "every", textfmt.Span(m.Fetch.Timing.Every))
 	}
 	if m.Report != nil {
-		o.Line(2, 4, ReportText(m.Report.Proposed()))
+		out = append(out, ReportText(m.Report.Proposed()))
 	}
 	if m.Service != nil {
-		o.Line(2, 4, ServiceText)
+		out = append(out, ServiceText)
 	}
+	return out
+}
+
+// targetsText names what the targets of schemes are.
+func targetsText(schemes []manifest.Scheme) string {
+	var out []string
+	for _, s := range schemes {
+		out = append(out, s.Names[1])
+	}
+	return manifest.AndList(out)
 }

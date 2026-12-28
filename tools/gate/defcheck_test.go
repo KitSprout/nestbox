@@ -56,6 +56,8 @@ type DeliveryWay struct{ Name, Doc, Label, Statement string }
 
 type Capability struct{ Name, Doc string }
 
+type ExtensionCapability struct{ Name, Doc string }
+
 type Pattern struct {
 	Name, Doc    string
 	Texts, Words []string
@@ -85,6 +87,8 @@ func (d *Decl) ServiceKind(k ...ServiceKind) {}
 func (d *Decl) DeliveryWay(w ...DeliveryWay) {}
 func (d *Decl) Capability(c ...Capability)   {}
 func (d *Decl) Pattern(p ...Pattern)         {}
+
+func (d *Decl) ExtensionCapability(x ...ExtensionCapability) {}
 `,
 	"go/internal/settings/settings.go": `package settings
 
@@ -450,7 +454,11 @@ func Declare(d *decl.Decl) {
 	d.ServiceKind(decl.ServiceKind{Name: "folder", Doc: "A folder's."}, decl.ServiceKind{Name: "folder", Doc: "Again."},
 		decl.ServiceKind{Name: "One-shot", Doc: "A run's."}, decl.ServiceKind{Name: "stream"})
 	d.DeliveryWay(ways...)
+	d.ExtensionCapability(decl.ExtensionCapability{Name: "page", Doc: "A page."}, decl.ExtensionCapability{Name: "page", Doc: "Again."},
+		decl.ExtensionCapability{Name: "fetch"})
 }
+
+var askLost = decl.ExtensionCapability{Name: "ask_lost", Doc: "Never given."}
 
 var ways = []decl.DeliveryWay{
 	{Name: "at_once", Doc: "At once.", Label: "At once", Statement: "They come in."},
@@ -646,6 +654,9 @@ func emitOwn(s *Store) { s.Emit(codeOwn, "x") }
 		{"online.go", `delivery way "mute" has no Doc`},
 		{"online.go", `delivery way "mute" has no Label`},
 		{"online.go", `delivery way "mute" has no Statement`},
+		{"online.go", `extension capability "page" is declared again`},
+		{"online.go", `extension capability "fetch" has no Doc`},
+		{"online.go", `extension capability "ask_lost" is never given to its declaration with Decl.ExtensionCapability`},
 		{"online.go", `delivery way "way_lost" is never given to its declaration with Decl.DeliveryWay`},
 		{"online.go", `hook event "Stpo" is used, and is not declared`},
 		{"online.go", `hook event "Sessionend" is used, and is not declared`},

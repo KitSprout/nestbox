@@ -1,0 +1,46 @@
+{
+  "interface": 2,
+  "name": "notes",
+  "version": "2.0.0",
+  "brief": "keep short notes",
+  "docs": "./docs/commands.md",
+  "needs": { "nestbox": "0.5.0", "programs": ["sh"], "platforms": ["linux", "macos"] },
+  "x-author": "a note of the author's own",
+  "environment": [
+    { "name": "uv", "needs": ["uv"], "setup": ["uv", "sync"], "path": [".venv/bin"] },
+    { "name": "plain" }
+  ],
+  "settings": [
+    { "key": "dir", "ask": "Where to keep the notes", "type": "path", "default": "~/notes" },
+    { "key": "sort", "ask": "Newest or oldest first", "choices": ["newest", "oldest"], "default": "newest" },
+    { "key": "owner", "ask": "Your name", "optional": true },
+    { "key": "token", "ask": "The token of the service", "secret": true, "optional": true }
+  ],
+  "commands": [
+    {
+      "name": "list",
+      "kind": "query",
+      "brief": "list notes",
+      "help": "Lists the notes, newest first unless the setting sort says otherwise.",
+      "flags": [{ "name": "kind", "brief": "the kind of note", "type": "text", "choices": ["note", "todo"] }],
+      "examples": ["list", "list --kind todo"],
+      "output": {
+        "format": "json",
+        "rows": "notes",
+        "columns": ["name", { "field": "size", "head": "SIZE", "as": "bytes" }]
+      },
+      "run": ["./src/notes.sh", "list"],
+      "timeout": "30s"
+    },
+    {
+      "name": "add",
+      "kind": "action",
+      "brief": "add a note",
+      "args": [
+        { "name": "kind", "brief": "the kind of note", "type": "text", "choices": ["note", "todo"] },
+        { "name": "text", "brief": "what to write", "optional": true, "many": true }
+      ],
+      "run": ["./src/notes.sh", "add"]
+    }
+  ]
+}

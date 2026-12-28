@@ -109,6 +109,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   - limits and long-kept formats (`decl.Limit`, `decl.Format` values): lowercase names;
   - kinds of service (`decl.ServiceKind` values): a lowercase name and a non-empty `Doc`;
   - delivery ways (`decl.DeliveryWay` values): a lowercase name, a non-empty `Doc`, a `Label` and a `Statement`;
+  - what an extension can ask for (`decl.ExtensionCapability` values): a lowercase name and a non-empty `Doc`;
   - what of Claude Code nestbox relies on (`decl.Capability` and `decl.Pattern` values): a lowercase name and a
     non-empty `Doc`; the texts of a pattern are constants, and no package but `claudetext` holds one: neither a text
     with one of the pattern's `Texts` in it, nor the greater part of such a text (at least half of it, more than one

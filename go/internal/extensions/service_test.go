@@ -288,6 +288,47 @@ func TestARefusedStopOfAHeldServiceIsSentAgain(t *testing.T) {
 	}
 }
 
+// The author changes the manifest in place to interface 2, of which this nestbox
+// does not run a service yet: the one that runs is stopped and stays so until the
+// manifest is one that it runs whole.
+func TestAServiceOfAnInterfaceNotRunYetIsStoppedAndHeld(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceAsked: true})
+	if w.Keeper.PIDOf(service) == 0 {
+		t.Fatal("it does not run")
+	}
+	file := filepath.Join(w.Layout.Home, "pinger", manifest.File)
+	was, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w.Restart()
+		w.Settle()
+	}
+	stopped := func(when string) {
+		t.Helper()
+		if _, _, holds := w.Keeper.State(); w.Keeper.PIDOf(service) != 0 || !slices.Equal(holds, heldAs("not_run")) {
+			t.Errorf("%s it runs as %d, held %v", when, w.Keeper.PIDOf(service), holds)
+		}
+	}
+	write(strings.Replace(string(was), extdir.Interface, `"interface": 2`, 1))
+	stopped("on interface 2")
+	if e := w.listed(); e.State != "problem" || e.Reason != "it asks for service, which this version of nestbox does not run yet" {
+		t.Errorf("it is listed as %s: %s", e.State, e.Reason)
+	}
+	write("{")
+	stopped("with a manifest that does not read after that")
+	write(string(was))
+	if _, _, holds := w.Keeper.State(); len(holds) > 0 || w.Keeper.PIDOf(service) == 0 {
+		t.Errorf("back on interface 1 it runs as %d, held %v", w.Keeper.PIDOf(service), holds)
+	}
+}
+
 // What the extension's folder holds is not known while its manifest does not
 // read: a service held stays held. With the extension the hold goes.
 func TestAHoldOnAServiceEndsByTheUsersChoiceOrWithTheExtension(t *testing.T) {

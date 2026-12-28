@@ -38,26 +38,30 @@ type wanted struct {
 	record string
 }
 
-// The reasons of the holds on a background service. The user's choice ends them,
-// or the end of the service: the extension is removed or has none any more.
+// The reasons of the holds on a background service. The user's choice ends the
+// first two, or the end of the service: the extension is removed or has none any
+// more. The third ends with a manifest that this nestbox runs whole.
 const (
 	holdOff        = ipc.HoldOff   // the user turned it off
 	holdNotAllowed = "not_allowed" // its folder gained it, and the user has not allowed it yet
+	holdNotRun     = "not_run"     // its manifest asks for something this nestbox does not run yet
 )
 
 // heldFor is why the background service of x is not to run, and "" when it is.
 // now is what it is held for, which stays where the extension does not say: its
 // record does not read, or its manifest does not and nobody has allowed the
-// service. A record that reads says by itself whether the user turned it off.
+// service or its last one was not to run. A record that reads says by itself whether the user turned it off.
 func heldFor(x *extension.Installed, now string) string {
 	switch {
 	case x.Dir == "": // the record does not read
 		return now
 	case x.Record.ServiceOff:
 		return holdOff
+	case x.NotRun:
+		return holdNotRun
 	case x.ServiceHeld():
 		return holdNotAllowed
-	case x.Manifest == nil && now == holdNotAllowed && !x.Record.ServiceAsked:
+	case x.Manifest == nil && (now == holdNotAllowed && !x.Record.ServiceAsked || now == holdNotRun):
 		return now
 	}
 	return ""

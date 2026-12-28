@@ -1364,8 +1364,8 @@
     "to": "檢查資料夾裡的擴充功能：它的 nestbox-extension.json、指令會執行的檔案，以及它對這台主機的需求。它的任何部分都不會執行或安裝。無法安裝時結束代碼是 1。"
   },
   "extensions check/details/1": {
-    "en": "A command that uses something this version of nestbox does not know is turned off with a warning, and the rest can be installed. An unknown field anywhere else is a problem.",
-    "to": "指令用到這個版本的 Nestbox 不認得的東西時，那個指令會關閉並提出警告，其餘的仍可安裝。其他地方出現不認得的欄位則算是問題。"
+    "en": "A command that uses something this version of nestbox does not know is turned off with a warning, and the rest can be installed. An unknown field anywhere else is a problem, but in a capability that the manifest names in `optional`: that capability is passed over, and named. With --json the answer has `ok`, `problems`, `warnings` and `skipped`, the capabilities passed over.",
+    "to": "指令用到這個版本的 Nestbox 不認得的東西時，那個指令會關閉並提出警告，其餘的仍可安裝。其他地方出現不認得的欄位則算是問題；若出現在 manifest 的 `optional` 所列的能力裡，則略過該能力並列出。加上 --json 時，回答有 `ok`、`problems`、`warnings`，以及 `skipped`，也就是略過的能力。"
   },
   "extensions check/examples/1": {
     "en": "Check the extension in the folder notes.",

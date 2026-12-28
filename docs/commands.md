@@ -495,7 +495,7 @@ $ nestbox extensions remove notes
 
 Check the extension in a folder: its nestbox-extension.json, the files its commands run and what it needs of this host. Nothing of it is run or installed. The exit code is 1 when it cannot be installed.
 
-A command that uses something this version of nestbox does not know is turned off with a warning, and the rest can be installed. An unknown field anywhere else is a problem.
+A command that uses something this version of nestbox does not know is turned off with a warning, and the rest can be installed. An unknown field anywhere else is a problem, but in a capability that the manifest names in `optional`: that capability is passed over, and named. With --json the answer has `ok`, `problems`, `warnings` and `skipped`, the capabilities passed over.
 
 Kind: query.
 

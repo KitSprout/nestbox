@@ -1,0 +1,7 @@
+{
+  "interface": 2,
+  "name": "post-report",
+  "version": "2.0.0",
+  "brief": "post the report of this computer to an address",
+  "report": { "every": "1h", "run": ["./src/send.sh"], "timeout": "1m" }
+}

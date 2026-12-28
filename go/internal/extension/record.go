@@ -91,7 +91,10 @@ type Installed struct {
 	// cannot be read, something it needs is missing, or a setting has no
 	// value. Fix is what to do about it, "" when the problem says so.
 	Problem, Fix string
-	lay          layout.Layout
+	// NotRun says that Problem is something the manifest asks for and this
+	// nestbox does not run yet.
+	NotRun bool
+	lay    layout.Layout
 }
 
 // Docs is where the extension's documentation is: an address, or the full
@@ -154,7 +157,8 @@ func (x *Installed) look(h manifest.Host) {
 	}
 	m, err := manifest.Load(x.Dir, h)
 	if err != nil {
-		x.Problem = err.Error()
+		var me *manifest.ManifestError
+		x.Problem, x.NotRun = err.Error(), errors.As(err, &me) && me.NotRun
 		return
 	}
 	x.Manifest = m
@@ -175,6 +179,17 @@ func (x *Installed) look(h manifest.Host) {
 			return
 		}
 	}
+}
+
+// Rests says why the installed extension name may do nothing at all now, read
+// from its folder: its manifest asks for something that this nestbox does not run
+// yet, as one that its author has changed in place. "" when it does not.
+func Rests(lay layout.Layout, version, name string) string {
+	x, err := Open(lay, manifest.ThisHost(version), name)
+	if err != nil || !x.NotRun {
+		return ""
+	}
+	return x.Problem
 }
 
 // State is ok, or problem with its reason: one that keeps every command from
@@ -265,7 +280,7 @@ func List(lay layout.Layout, h manifest.Host) []*Installed {
 // rec, as for another version.
 func (x *Installed) With(m *manifest.Manifest, rec Record) *Installed {
 	y := *x
-	y.Manifest, y.Record, y.Problem, y.Fix, y.Env = m, rec, "", "", m.Env(rec.Environment)
+	y.Manifest, y.Record, y.Problem, y.Fix, y.NotRun, y.Env = m, rec, "", "", false, m.Env(rec.Environment)
 	return &y
 }
 
