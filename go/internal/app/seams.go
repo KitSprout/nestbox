@@ -175,7 +175,7 @@ func claudeSite(getenv func(string) string) (claudever.Option, bool) {
 		return nil, false
 	}
 	return claudever.WithDist(func(c core.Core) (download.Dist, error) {
-		return download.New(download.Config{BaseURL: base, Key: key, Fingerprint: pin, Layout: c.Layout(),
+		return download.New(download.Config{BaseURL: base, Key: key, Fingerprint: pin, AllowHTTP: true, Layout: c.Layout(),
 			Clock: c.Clock(), Log: c.Log()})
 	}), true
 }

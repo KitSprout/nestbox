@@ -1,0 +1,18 @@
+{
+  "interface": 2,
+  "name": "relay",
+  "version": "2.0.0",
+  "brief": "carry messages to people and to other computers",
+  "messages": {
+    "send": "what others write",
+    "subscribe": [{ "kind": "message" }, { "kind": "reply" }]
+  },
+  "inbox": {
+    "schemes": [
+      { "scheme": "person", "names": ["person", "people"] },
+      { "scheme": "host", "names": ["computer", "computers"], "folders": true }
+    ],
+    "max_text_kb": 32,
+    "sender": ["title", "account_id", "mail", "device", "host", "sent_at"]
+  }
+}

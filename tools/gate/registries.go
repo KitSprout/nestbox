@@ -13,20 +13,24 @@ import (
 // the program is built (decl.Check). A new kind takes one row here.
 
 const (
-	kindKey     = "settings key"
-	kindCode    = "event code"
-	kindOp      = "operation"
-	kindTool    = "tool"
-	kindCommand = "command"
-	kindTable   = "table"
-	kindLimit   = "limit"
-	kindFormat  = "format"
-	kindHook    = "hook event"
-	kindService = "kind of service"
-	kindWay     = "delivery way"
-	kindCapable = "capability"
-	kindPattern = "pattern"
-	kindFixed   = "fixed value"
+	kindKey      = "settings key"
+	kindCode     = "event code"
+	kindOp       = "operation"
+	kindTool     = "tool"
+	kindCommand  = "command"
+	kindTable    = "table"
+	kindLimit    = "limit"
+	kindFormat   = "format"
+	kindHook     = "hook event"
+	kindService  = "kind of service"
+	kindWay      = "delivery way"
+	kindCapable  = "capability"
+	kindExtCap   = "extension capability"
+	kindEnvelope = "protocol type"
+	kindItem     = "item kind"
+	kindRefusal  = "protocol error"
+	kindPattern  = "pattern"
+	kindFixed    = "fixed value"
 )
 
 type registry struct {
@@ -79,6 +83,10 @@ func init() {
 		{kind: kindService, many: "kinds of service", name: wordNamePattern, nameIs: "a lowercase name", give: "ServiceKind", value: "ServiceKind", doc: true},
 		{kind: kindWay, many: "delivery ways", name: wordNamePattern, nameIs: "a lowercase name", give: "DeliveryWay", value: "DeliveryWay", doc: true, more: checkWay},
 		{kind: kindCapable, many: "capabilities", name: wordNamePattern, nameIs: "a lowercase name", give: "Capability", value: "Capability", doc: true},
+		{kind: kindExtCap, many: "extension capabilities", name: wordNamePattern, nameIs: "a lowercase name", give: "ExtensionCapability", value: "ExtensionCapability", doc: true},
+		{kind: kindEnvelope, many: "protocol types", name: wordNamePattern, nameIs: "a lowercase name", give: "ProtocolType", value: "ProtocolType", doc: true},
+		{kind: kindItem, many: "item kinds", name: wordNamePattern, nameIs: "a lowercase name", give: "ItemKind", value: "ItemKind", doc: true},
+		{kind: kindRefusal, many: "protocol errors", name: wordNamePattern, nameIs: "a lowercase name", give: "ProtocolError", value: "ProtocolError", doc: true},
 		{kind: kindPattern, many: "patterns", name: wordNamePattern, nameIs: "a lowercase name", give: "Pattern", value: "Pattern", doc: true,
 			more: readPattern}, // and judgePatterns
 		{kind: kindFixed, many: "fixed values", name: wordNamePattern, nameIs: "a lowercase name", doc: true}, // judgeFixed looks at the uses

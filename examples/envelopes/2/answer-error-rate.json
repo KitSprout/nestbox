@@ -1,0 +1,1 @@
+{"protocol":2,"type":"answer","id":"r-20","error":{"code":"rate","message":"more than 20 messages in a minute","retry":true}}

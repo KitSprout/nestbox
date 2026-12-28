@@ -14,6 +14,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
@@ -59,7 +60,7 @@ func gitRepo(t *testing.T, dir string, versions ...map[string]string) {
 }
 
 func manifestOf(version string) string {
-	return `{"interface": 1, "name": "fetched", "version": "` + version + `", "brief": "b",
+	return extdir.Head("fetched", version, "b") + `,
 		"commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["./go"]}]}`
 }
 
@@ -218,7 +219,7 @@ func TestAFailedCopyKeepsTheDataBeforeTheUpdate(t *testing.T) {
 }
 
 func TestCarryDropsWhatTheOtherVersionHasNot(t *testing.T) {
-	m, err := manifest.Parse([]byte(`{"interface": 1, "name": "cc", "version": "2.0.0", "brief": "b",
+	m, err := manifest.Parse([]byte(extdir.Head("cc", "2.0.0", "b")+`,
 		"settings": [{"key": "kept", "ask": "k"}],
 		"commands": [{"name": "act", "kind": "action", "brief": "b", "run": ["sh"]},
 			{"name": "now-query", "kind": "query", "brief": "b", "run": ["sh"]}]}`), "0.3.0")
@@ -241,7 +242,7 @@ func TestASecretIsATextWithoutDefaultOrChoices(t *testing.T) {
 		`, "type": "number"`:      false,
 		`, "type": "path"`:        false,
 	} {
-		_, err := manifest.Parse([]byte(`{"interface": 1, "name": "cc", "version": "1.0.0", "brief": "b",
+		_, err := manifest.Parse([]byte(extdir.Head("cc", "1.0.0", "b")+`,
 			"settings": [{"key": "k", "ask": "k", "secret": true`+more+`}],
 			"commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]}`), "0.3.0")
 		if (err == nil) != ok {

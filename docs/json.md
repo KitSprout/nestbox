@@ -12,7 +12,7 @@ What another program reads from nestbox: the JSON of the queries and of some act
 - **Absent.** Only a field marked "may be absent" is left out when it has no value.
 - **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for people and may be worded anew.
 - **Names.** `folder` is a folder's short name; a time ends in `_at`, in RFC 3339, such as `2026-12-31T09:30:00Z`; a span is `since` and `until`; a measure has its unit. A duration is written with its units, such as `10m`, `2160h` or `90d`.
-- **Failure.** The exit code is not 0, and standard output holds an object with `error` alone: its `code`, `message` and `exit`. A change or an action that succeeded answers with `message`, the line a person reads, beside its own fields. An `update run` that was cancelled, or that failed after it had begun to prepare a nestbox that needs all services stopped, has its whole answer instead, with `outcome` and `code` under `nestbox`. Exit code 4: nestbox is not running, not installed, did not answer, or is being updated. Exit code 2: the command line is not one this version takes, as an earlier one that has no `--verbose`.
+- **Failure.** The exit code is not 0, and standard output holds an object with `error` alone: its `code`, `message` and `exit`. A change or an action that succeeded answers with `message`, the line a person reads, beside its own fields. An `update run` that was cancelled, or that failed after it had begun to prepare a nestbox that needs all services stopped, has its whole answer instead, with `outcome` and `code` under `nestbox`. `extensions check` always answers with `schema`, `name`, `version`, `ok`, `problems`, `warnings` and `skipped`, and ends with exit code 1 when `ok` is false. Exit code 4: nestbox is not running, not installed, did not answer, or is being updated. Exit code 2: the command line is not one this version takes, as an earlier one that has no `--verbose`.
 
 A field of an object inside another is written with a dot, and `[]` stands for each row of a list. `logs`, `version`, `report`, `report send` and `api send` answer in a form of their own: an empty text there is `""`. `logs` and `report send` refuse `--verbose`; the others have nothing more to give with it.
 
@@ -406,7 +406,7 @@ This is what an extension with a report is given on standard input. Its form may
 | `folder_days.rows[].restarts` | number | by default | the service's restarts |
 | `folder_days.rows[].unplanned_restarts` | number | by default | those after the service ended by itself or could not be reached; one that Claude Code refused for now, as after a change of how the service starts, is not counted |
 | `folder_days.rows[].offline_seconds` | number | by default | the time not online |
-| `folder_days.rows[].unobserved_seconds` | number | by default | the time the host or nestbox was not running, not in offline_seconds |
+| `folder_days.rows[].unobserved_seconds` | number | by default | the time nestbox or the host was not running, or the record was off, not in offline_seconds |
 | `folder_days.rows[].versions` | list of text | by default | the Claude Code versions that ran |
 
 ## `nestbox report send --json`
@@ -475,7 +475,7 @@ List the daily record per folder, newest first.
 | `rows[].restarts` | number | by default | the service's restarts |
 | `rows[].unplanned_restarts` | number | by default | those after the service ended by itself or could not be reached; one that Claude Code refused for now, as after a change of how the service starts, is not counted |
 | `rows[].offline_seconds` | number | by default | the time not online |
-| `rows[].unobserved_seconds` | number | by default | the time the host or nestbox was not running, not in offline_seconds |
+| `rows[].unobserved_seconds` | number | by default | the time nestbox or the host was not running, or the record was off, not in offline_seconds |
 | `rows[].versions` | list of text | by default | the Claude Code versions that ran |
 
 ## `nestbox folders states --json`

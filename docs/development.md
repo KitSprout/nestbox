@@ -78,6 +78,9 @@ A form of stored data that another version of Nestbox finds is declared once, wi
 settings files and a few more. What only adds to it leaves the number, and the warden makes it at its start. What changes or
 removes something raises the number and comes with a converter (`decl.Converter`), declared by the module that owns it and run
 only by a switch of versions: `nestbox switch backup` saves the data first, `nestbox switch convert` converts it.
+A settings key that gets another name, or whose values are written in another way, needs no converter of its own: it is a
+line of `formerKeys` in `go/internal/settings/former.go`, by which the settings files, their copies and the stored changes
+are converted.
 
 `go/internal/app/testdata/releases/` holds what a test of this needs. `keeps.txt` names every table, column and file that a
 conversion leaves as it is; the test fails for one that neither it nor a converter names. A folder `<version>/data/` is the whole
@@ -96,6 +99,13 @@ A service whose launch spec has a channel (`"channel": "stdio"`) gets lines of t
 input, and what it writes on its standard output goes to the warden by `channel_out`, a whole line at a time;
 `go/internal/keeper/channel` says in which order, how much is kept while no warden is there, and how a line that could not be
 passed on whole is told. No service has one yet.
+
+What crosses between nestbox and an extension keeps its form in the same way. `go/internal/manifest/testdata/manifests/`
+holds manifests of every interface number that is served, one for each capability of the current one;
+`go/internal/manifest/envelope/testdata/envelopes/` a sample of every envelope, and `examples/envelopes/` the same files
+for the authors of extensions. They change only by what is added to the contract. The envelopes are written with:
+
+    cd go && NESTBOX_WRITE_SAMPLES=1 go test -count=1 ./internal/manifest/envelope -run TestTheEnvelopesKeepTheirForm
 
 A module does not ask the keeper for the Remote Control server of a folder. It asks `Core.Servers()`
 (`go/internal/core/serverholder`): its state and process, its launch spec, start, stop, restart, output, whoever holds it. Today the

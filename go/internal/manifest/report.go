@@ -65,10 +65,15 @@ func (p *parser) report(raw json.RawMessage) *Reporting {
 		return nil
 	}
 	for _, k := range unknown {
-		p.bad("%s", notKnown(fmt.Sprintf("the field %q of %s", k, at)))
+		p.unknown("the field %q of %s", k, at)
 	}
 	r := &Reporting{}
 	r.Run, r.Timeout = p.program(f, at)
+	return p.every(r, f, at)
+}
+
+// every reads the interval of a report into r.
+func (p *parser) every(r *Reporting, f map[string]json.RawMessage, at string) *Reporting {
 	if _, ok := f["every"]; !ok {
 		p.bad("%s has no every, the interval it is given at, such as 1h", at)
 		return r

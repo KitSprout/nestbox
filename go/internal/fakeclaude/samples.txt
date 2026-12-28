@@ -74,6 +74,9 @@
 == archive_end_stale 2.1.358 2026-12-28 program
 [DEBUG] [print.ts] stale 'archived' end_session ignored on epoch>1 — from prior lifecycle
 
+== session_archived_elsewhere 2.1.352 2026-12-27 run
+this session was ended or archived from another device or app (code 4090)
+
 == epoch_mismatch/archived 2.1.328 2026-11-20 run
 [ERROR] CCRClient: Epoch mismatch (409, reason=session_not_active), shutting down
 
@@ -335,6 +338,9 @@ Your claude.ai usage limit has reset. Continue the task you were working on when
 == open_session_record 2.1.358 2026-12-28 program
 {"pid":{{pid}},"sessionId":"{{session}}","status":"{{status}}","messagingSocketPath":"{{socket}}"}
 
+== open_session_record/background 2.1.358 2026-12-28 program
+{"pid":{{pid}},"sessionId":"{{session}}","jobId":"{{job}}","status":"{{status}}","messagingSocketPath":"{{socket}}","bridgeSessionId":"{{bridge}}"}
+
 == prompt_line 2.1.355 2026-12-22 run
 {"type":"user","message":{"role":"user","content":"hello"}}
 
@@ -350,6 +356,9 @@ Your claude.ai usage limit has reset. Continue the task you were working on when
 == transcript_record/agent_name 2.1.358 2026-12-27 run
 {"type":"agent-name","agentName":"{{title}}","sessionId":"{{session}}"}
 
+== transcript_record/hook_system_message 2.1.358 2026-12-28 program
+{"type":"attachment","attachment":{"type":"hook_system_message","hookEvent":"{{event}}","content":"{{text}}"},"uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
+
 == transcript_record/user 2.1.358 2026-12-27 run
 {"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"{{text}}"},"uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
 
@@ -358,6 +367,9 @@ Your claude.ai usage limit has reset. Continue the task you were working on when
 
 == transcript_record/user_system 2.1.358 2026-12-28 program
 {"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"{{text}}"},"promptSource":"system","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
+
+== transcript_record/user_outside 2.1.355 2026-12-22 run
+{"parentUuid":null,"isSidechain":false,"type":"user","isMeta":true,"message":{"role":"user","content":"{{text}}"},"origin":{"kind":"peer"},"promptSource":"system","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
 
 == transcript_record/answer 2.1.358 2026-12-27 run
 {"parentUuid":null,"isSidechain":false,"message":{"model":"{{model}}","id":"{{id}}","type":"message","role":"assistant","content":[{"type":"text","text":"{{text}}"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":2,"cache_creation_input_tokens":17997,"cache_read_input_tokens":20532,"output_tokens":4,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"cache_creation":{"ephemeral_1h_input_tokens":17997,"ephemeral_5m_input_tokens":0}}},"type":"assistant","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}

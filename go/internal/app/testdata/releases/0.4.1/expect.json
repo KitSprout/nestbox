@@ -70,7 +70,78 @@
       },
       "becomes": {
         "content": "'{\"file\":\"folders.toml\",\"content\":\"schema = 2\\n# folders.toml: the folders nestbox keeps served, one [[folder]] entry each. A key left out takes its default; nestbox settings keys lists them.\\n\\n[[folder]]\\nshort = \\\"notes\\\"\\npath = \\\"/Users/you/notes\\\"\\n\\n[[folder]]\\nshort = \\\"web\\\"\\npath = \\\"/Users/you/web\\\"\\nsubscribe = [\\\"direct\\\", { do = \\\"deliver\\\", when = \\\"turn\\\" }]\\n\\n[[folder]]\\nshort = \\\"docs\\\"\\npath = \\\"/Users/you/docs\\\"\\n\\n[[folder]]\\nshort = \\\"api\\\"\\npath = \\\"/Users/you/api\\\"\\nsubscribe = [\\\"messages\\\", { kind = \\\"reply\\\" }, { do = \\\"notice\\\", from = \\\"web\\\", when = \\\"start\\\" }]\\n\\n[[folder]]\\nshort = \\\"mobile\\\"\\npath = \\\"/Users/you/mobile\\\"\\n\\n[[folder]]\\nshort = \\\"infra\\\"\\npath = \\\"/Users/you/infra\\\"\\n\\n[[folder]]\\nshort = \\\"data\\\"\\ncapacity = 3\\npath = \\\"/Users/you/data\\\"\\n\\n[[folder]]\\nshort = \\\"ops\\\"\\npath = \\\"/Users/you/ops\\\"\\n\\n[[folder]]\\nshort = \\\"blog\\\"\\npath = \\\"/Users/you/blog\\\"\\n\\n[[folder]]\\nshort = \\\"lab\\\"\\npath = \\\"/Users/you/lab\\\"\\nstate = \\\"disabled\\\"\\n\",\"hash\":\"cd4e790aa719aa3b\"}'"
-      }
+      },
+      "also": [
+        {
+          "where": "lock = 'setting:host.toml::entry.extra_flags'",
+          "row": {
+            "applied_at": "1798387140283",
+            "asked_by": "'terminal (pid 35229)'",
+            "confirmed_by": "'terminal (pid 35229)'",
+            "content": "'{\"key\":\"entry.extra_flags\",\"value\":\"[\\\"--verbose\\\"]\"}'",
+            "created_at": "1798387140255",
+            "decided_at": "1798387140256",
+            "description": "'Change chg-94C3\nTarget: the entry\nChange: entry.extra_flags: add --verbose\nSource: terminal\nTakes effect: at the service''s next restart, which nestbox arranges when the folder is idle\n'",
+            "description_hash": "'a388650bbdc107322ba740257a55bd2729895bd63b03da556576521820212f7a'",
+            "details": "'{}'",
+            "expires_at": "1798473540255",
+            "failures": "0",
+            "id": "'chg-94C3'",
+            "kind": "'setting'",
+            "lock": "'setting:host.toml::entry.extra_flags'",
+            "needs_confirm": "1",
+            "new_value": "'[\"--verbose\"]'",
+            "next_try_at": "0",
+            "old_value": "'[]'",
+            "progress": "''",
+            "reason": "''",
+            "revert_of": "''",
+            "source": "'terminal'",
+            "state": "'applied'",
+            "statement": "'Set entry.extra_flags to [--verbose] at the service''s next restart, which nestbox arranges when the folder is idle (currently [])?'",
+            "target": "'the entry'"
+          },
+          "becomes": {
+            "content": "'{\"key\":\"entry.service.extra_flags\",\"value\":\"[\\\"--verbose\\\"]\"}'",
+            "lock": "'setting:host.toml::entry.service.extra_flags'"
+          },
+          "where_after": "lock = 'setting:host.toml::entry.service.extra_flags'"
+        },
+        {
+          "where": "lock = 'setting:host.toml::backup.schedule'",
+          "row": {
+            "applied_at": "1798387206903",
+            "asked_by": "'terminal (pid 49241)'",
+            "confirmed_by": "''",
+            "content": "'{\"key\":\"backup.schedule\",\"value\":\"\\\"+3:30\\\"\"}'",
+            "created_at": "1798387206872",
+            "decided_at": "1798387206872",
+            "description": "'Change chg-EVQP\nTarget: the host\nChange: backup.schedule: 03:30 -\u003e +3:30\nSource: terminal\nTakes effect: now\n'",
+            "description_hash": "'b1003a71e04b23e3838ff50a3761865b52941466bed534cb488de5cf6cd7efc2'",
+            "details": "'{}'",
+            "expires_at": "0",
+            "failures": "0",
+            "id": "'chg-EVQP'",
+            "kind": "'setting'",
+            "lock": "'setting:host.toml::backup.schedule'",
+            "needs_confirm": "0",
+            "new_value": "'\"+3:30\"'",
+            "next_try_at": "0",
+            "old_value": "'\"03:30\"'",
+            "progress": "''",
+            "reason": "''",
+            "revert_of": "''",
+            "source": "'terminal'",
+            "state": "'applied'",
+            "statement": "'Set backup.schedule to +3:30 now (currently 03:30)?'",
+            "target": "'the host'"
+          },
+          "becomes": {
+            "content": "'{\"key\":\"backup.schedule\",\"value\":\"\\\"03:30\\\"\"}'",
+            "new_value": "'\"03:30\"'"
+          }
+        }
+      ]
     },
     "changes_applies": {
       "before": 0,
@@ -91,7 +162,7 @@
         "file": "'host.toml'"
       },
       "becomes": {
-        "content": "'schema = 2\n# host.toml: this host''s nestbox settings and the host entry''s start options. A key left out takes its default; nestbox settings keys lists them.\n\n# my host\n[entry]\nextra_flags = [\"--verbose\"]\nsubscribe = [\"messages\", { at = \"18:00\", from = \"notes\" }, { when = \"start\" }, { do = \"notice\" }, { code = \"disk_low\", kind = \"event\", when = \"start\" }]\n\n[defaults]\nsubscribe = [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }]\n\n[inbox]\nwaiting_notice_after = \"12h\" # twice a day\nclaim_warn_after = \"6h\"\n\n[log]\ndebug = [\"claudever\", \"selfupdate\", \"folder:web\"]\n\n[backup]\ndestination = \"/Users/you/backups\"\nschedule = \"+3:30\"\n'"
+        "content": "'schema = 2\n# host.toml: this host''s nestbox settings and the host entry''s start options. A key left out takes its default; nestbox settings keys lists them.\n\n# my host\n[entry]\nservice.extra_flags = [\"--verbose\"]\nsubscribe = [\"messages\", { at = \"18:00\", from = \"notes\" }, { when = \"start\" }, { do = \"notice\" }, { code = \"disk_low\", kind = \"event\", when = \"start\" }]\n\n[defaults]\nsubscribe = [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }]\n\n[inbox]\nwaiting_notice_after = \"12h\" # twice a day\nclaim_warn_after = \"6h\"\n\n[log]\ndebug = [\"claudever\", \"selfupdate\", \"folder:web\"]\n\n[backup]\ndestination = \"/Users/you/backups\"\nschedule = \"03:30\"\n'"
       }
     },
     "claudever_state": {
@@ -662,7 +733,7 @@
       "values": {
         "backup": {
           "destination": "/Users/you/backups",
-          "schedule": "+3:30"
+          "schedule": "03:30"
         },
         "defaults": {
           "subscribe": [
@@ -677,9 +748,11 @@
           ]
         },
         "entry": {
-          "extra_flags": [
-            "--verbose"
-          ],
+          "service": {
+            "extra_flags": [
+              "--verbose"
+            ]
+          },
           "subscribe": [
             "messages",
             {
@@ -793,7 +866,7 @@
       "values": {
         "backup": {
           "destination": "/Users/you/backups",
-          "schedule": "+3:30"
+          "schedule": "03:30"
         },
         "defaults": {
           "subscribe": [
@@ -808,9 +881,11 @@
           ]
         },
         "entry": {
-          "extra_flags": [
-            "--verbose"
-          ],
+          "service": {
+            "extra_flags": [
+              "--verbose"
+            ]
+          },
           "subscribe": [
             "messages",
             {

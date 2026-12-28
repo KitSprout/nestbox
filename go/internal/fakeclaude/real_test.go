@@ -29,9 +29,9 @@ func hookLogger(t *testing.T, status int) (script, log string) {
 
 // startService starts the stand-in as a service in cwd with its debug log in
 // logs; stop kills what is left of its group.
-func startService(t *testing.T, exe string, env []string, cwd, logs string) (cmd *exec.Cmd, stop func()) {
+func startService(t *testing.T, exe string, env []string, cwd, logs string, args ...string) (cmd *exec.Cmd, stop func()) {
 	t.Helper()
-	cmd = exec.Command(exe, "remote-control", "--name", "box", "--debug-file", filepath.Join(logs, "debug.log"))
+	cmd = exec.Command(exe, append([]string{"remote-control", "--name", "box", "--debug-file", filepath.Join(logs, "debug.log")}, args...)...)
 	cmd.Env, cmd.Dir = env, cwd
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
@@ -53,7 +53,7 @@ func TestASessionRunsItsOwnHooksAndAGracefulStopEndsItWith143AndTheServiceWith0(
 	dir, logs, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	script, log := hookLogger(t, 0)
 	exe, env := Setup(t, Control{Service: Service{Register: true, Session: &Session{
-		Dir: dir, Command: []string{script}, IDs: true, Hooks: true}}})
+		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Registered: everyHook}}})
 	cmd, stop := startService(t, exe, env, cwd, logs)
 	defer stop()
 	id := strings.TrimSpace(string(waitFor(t, filepath.Join(dir, strconv.Itoa(cmd.Process.Pid), "session-id"))))
@@ -113,7 +113,7 @@ func TestAnOpenBeyondTheCapacityWaitsForAPlaceThatAnArchiveFrees(t *testing.T) {
 	dir, logs, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	script, log := hookLogger(t, 0)
 	exe, env := Setup(t, Control{Service: Service{Register: true, Session: &Session{
-		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Capacity: 2}}})
+		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Registered: everyHook, Capacity: 2}}})
 	cmd, stop := startService(t, exe, env, cwd, logs)
 	defer stop()
 	mine := filepath.Join(dir, strconv.Itoa(cmd.Process.Pid))
@@ -250,7 +250,7 @@ func TestATurnWritesItsRecordsToTheTranscriptCopyAndRunsItsHooksAroundTheAnswer(
 	dir, logs, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	script, log := hookLogger(t, 0)
 	exe, env := Setup(t, Control{Service: Service{Register: true, Session: &Session{
-		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Turns: true}}})
+		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Registered: everyHook, Turns: true}}})
 	cmd, stop := startService(t, exe, env, cwd, logs)
 	defer stop()
 	mine := filepath.Join(dir, strconv.Itoa(cmd.Process.Pid))
@@ -506,7 +506,7 @@ func TestATitleFromAHookAndALaterRenameAreWrittenToTheSessionsTranscript(t *test
 		t.Fatal(err)
 	}
 	exe, env := Setup(t, Control{Service: Service{Register: true, Session: &Session{
-		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Turns: true, Transcript: true}}})
+		Dir: dir, Command: []string{script}, IDs: true, Hooks: true, Registered: everyHook, Turns: true, Transcript: true}}})
 	cmd, stop := startService(t, exe, env, cwd, logs)
 	defer stop()
 	mine := filepath.Join(dir, strconv.Itoa(cmd.Process.Pid))

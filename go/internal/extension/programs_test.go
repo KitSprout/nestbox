@@ -20,6 +20,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/manifest"
 	"nestbox/internal/proc"
 )
@@ -59,7 +60,7 @@ func reading(t *testing.T, f *os.File) func() string {
 func shell(t *testing.T, body string) (Run, *clocktest.Fake) {
 	t.Helper()
 	dir := t.TempDir()
-	m := `{"interface": 1, "name": "demo", "version": "1.0.0", "brief": "b", "commands": [
+	m := extdir.Head("demo", "1.0.0", "b") + `, "commands": [
 		{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]}`
 	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(m), 0o600); err != nil {
 		t.Fatal(err)

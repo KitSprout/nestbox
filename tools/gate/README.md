@@ -109,6 +109,9 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   - limits and long-kept formats (`decl.Limit`, `decl.Format` values): lowercase names;
   - kinds of service (`decl.ServiceKind` values): a lowercase name and a non-empty `Doc`;
   - delivery ways (`decl.DeliveryWay` values): a lowercase name, a non-empty `Doc`, a `Label` and a `Statement`;
+  - what an extension can ask for (`decl.ExtensionCapability` values): a lowercase name and a non-empty `Doc`;
+  - the contract with extensions (`decl.ProtocolType`, `decl.ItemKind` and `decl.ProtocolError` values): a lowercase
+    name and a non-empty `Doc`;
   - what of Claude Code nestbox relies on (`decl.Capability` and `decl.Pattern` values): a lowercase name and a
     non-empty `Doc`; the texts of a pattern are constants, and no package but `claudetext` holds one: neither a text
     with one of the pattern's `Texts` in it, nor the greater part of such a text (at least half of it, more than one
@@ -152,10 +155,6 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   <!-- twice table -->
   | Fixed value | Also in | Why |
   | --- | --- | --- |
-  | `download_small_timeout` | `download` | the client for Claude Code's releases, until there is one for both |
-  | `download_first_byte` | `download` | the client for Claude Code's releases, until there is one for both |
-  | `download_stall` | `download` | the client for Claude Code's releases, until there is one for both |
-  | `download_redirects_max` | `download` | the client for Claude Code's releases, until there is one for both |
   <!-- end twice table -->
 
   `go run . fixed` prints each one's name, value and place, with tabs between them, sorted by the name: a duration as

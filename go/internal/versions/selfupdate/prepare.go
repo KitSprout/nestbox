@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/extension"
@@ -42,6 +43,11 @@ func prepare(_ context.Context, in prepareIn) ([]resting, error) {
 	var words []string
 	for _, c := range all {
 		_, w, err := place(in.ctx, in.checkIn, c)
+		if errors.Is(err, syscall.ENOSPC) { // it got full since: told with both figures
+			if full := in.space(all); full != nil {
+				err = full
+			}
+		}
 		if err != nil {
 			return nil, err
 		}

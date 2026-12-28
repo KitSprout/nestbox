@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
@@ -57,7 +58,7 @@ func newStarts(t *testing.T, s *starts, folders ...string) *starts {
 		},
 		Before: func(lay layout.Layout) {
 			dir := filepath.Join(lay.Home, "pinger")
-			writeText(t, filepath.Join(dir, manifest.File), `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "b", "service": {"run": ["sh", "./run.sh"]}}`)
+			writeText(t, filepath.Join(dir, manifest.File), extdir.Head("pinger", "1.0.0", "b")+`, "service": {"run": ["sh", "./run.sh"]}}`)
 			writeText(t, filepath.Join(dir, "run.sh"), "sleep 1000\n")
 			if err := extension.Save(lay, "pinger", extension.Record{ServiceAsked: true, Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
 				t.Fatal(err)

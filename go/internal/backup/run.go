@@ -496,14 +496,3 @@ func prune(dest, dir string, needed map[string]bool) error {
 	}
 	return errors.Join(errs...)
 }
-
-// parseSchedule reads a daily time "HH:MM".
-func parseSchedule(s string) (hour, minute int, err error) {
-	h, m, ok := strings.Cut(s, ":")
-	hour, err1 := strconv.Atoi(h)
-	minute, err2 := strconv.Atoi(m)
-	if !ok || err1 != nil || err2 != nil || len(h) != 2 || len(m) != 2 || hour < 0 || hour > 23 || minute < 0 || minute > 59 {
-		return 0, 0, fmt.Errorf("%q is not a time of day HH:MM", s)
-	}
-	return hour, minute, nil
-}

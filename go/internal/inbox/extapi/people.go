@@ -119,6 +119,11 @@ func (s *service) peopleOp(call *core.Call) {
 			"extension: its manifest has no inbox. Nothing was changed.", a.From)})
 		return
 	}
+	if why := extension.Silent(s.c.Layout(), s.c.Version(), a.From); why != "" {
+		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Extension %s cannot be used "+
+			"now: %s; nothing was changed.", a.From, why)})
+		return
+	}
 	if a.People == nil {
 		badArgs(call, "people: the list is missing; an empty list [] unregisters everyone. Nothing was changed.")
 		return
@@ -174,10 +179,12 @@ func (s *service) progressOp(call *core.Call) {
 		call.Fail(notAllowed)
 		return
 	}
-	note := strings.Join(strings.Fields(a.Note), " ")
-	if r := []rune(note); len(r) > extension.ProgressNoteMax {
-		note = string(r[:extension.ProgressNoteMax])
+	if why := extension.Silent(s.c.Layout(), s.c.Version(), a.From); why != "" {
+		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Extension %s cannot be used "+
+			"now: %s; nothing was changed.", a.From, why)})
+		return
 	}
+	note := extension.CutReason(strings.Join(strings.Fields(a.Note), " "))
 	var out extension.ProgressReply
 	err := s.c.Tx(func(tx *store.Tx) error {
 		changed, handed, err := s.side.Progress(tx, a.ID, a.From, messaging.Remote{State: a.State, At: s.c.Now().UTC(), Note: note})

@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
@@ -56,7 +57,7 @@ func (w *reportWarden) Call(req api.Request) (api.Response, error) {
 	return api.Fail(&api.Error{Code: api.CodeUnknownOp, Exit: api.ExitError, Message: "unknown " + req.Op}), nil
 }
 
-const shipManifest = `{"interface": 1, "name": "ship", "version": "1.0.0", "brief": "send the report", "report": {"every": "1h", "run": ["sh"]}}`
+var shipManifest = extdir.Head("ship", "1.0.0", "send the report") + `, "report": {"every": "1h", "run": ["sh"]}}`
 
 func reportDecls() []*decl.Decl {
 	ds := extensionDecls()
@@ -181,7 +182,7 @@ func TestAnUpdateThatBringsAReportShowsWhatGoesOutAndAsks(t *testing.T) {
 	env.Environ = func() []string { return testGitEnv(home) }
 	repo := home + "/repo"
 	manifest := func(version, more string) map[string]string {
-		return map[string]string{manifest.File: `{"interface": 1, "name": "chat", "version": "` + version + `", "brief": "b", "commands": [
+		return map[string]string{manifest.File: extdir.Head("chat", version, "b") + `, "commands": [
 			{"name": "list", "kind": "query", "brief": "list", "run": ["sh"]}]` + more + `}`}
 	}
 	tagged(t, repo, "1.0.0", manifest("1.0.0", ""))

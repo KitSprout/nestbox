@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"nestbox/internal/coretest/extdir"
 )
 
 // A session sends to an extension; nestbox runs the extension's program with
@@ -25,7 +27,7 @@ func TestAMessageToAnExtensionIsHandedToItsProgramWhichAnswersTheSession(t *test
 	}
 	away := filepath.Join(m.home, "away")
 	for name, text := range map[string]string{
-		"nestbox-extension.json": `{"interface": 1, "name": "ci", "version": "1.0.0", "brief": "build and report",
+		"nestbox-extension.json": extdir.Head("ci", "1.0.0", "build and report") + `,
 			"messages": {"subscribe": [{"kind": "message", "run": ["./take.sh"]}]}}`,
 		"take.sh": fmt.Sprintf("#!/bin/sh\n[ -e '%s' ] && { echo 'no network' >&2; exit 6; }\ncat > item.json\n"+
 			"exec '%s' api send --reply-to \"$NESTBOX_EXT_ITEM_ID\" --text \"built $NESTBOX_EXT_ITEM_TEXT\"\n", away, m.p.exe),

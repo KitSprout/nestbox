@@ -1,0 +1,17 @@
+{
+  "interface": 1,
+  "name": "jobs",
+  "version": "1.0.0",
+  "brief": "run one of your scripts: the message is its name, the answer how it ended",
+  "docs": "./README.md",
+  "needs": { "nestbox": "0.4.0", "programs": ["nestbox"], "platforms": ["linux", "macos"] },
+  "settings": [
+    { "key": "dir", "ask": "The folder with your scripts", "type": "path", "default": "~/jobs" }
+  ],
+  "messages": {
+    "send": "how a job ended",
+    "subscribe": [
+      { "kind": "message", "run": ["./src/jobs.sh"], "timeout": "30m" }
+    ]
+  }
+}

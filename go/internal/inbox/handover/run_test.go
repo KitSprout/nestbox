@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
@@ -24,7 +25,7 @@ func taker(t *testing.T, body string) (layout.Layout, Runner, []string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	const manifestText = `{"interface": 1, "name": "ci", "version": "1.0.0", "brief": "b", "messages": {"subscribe": [
+	var manifestText = extdir.Head("ci", "1.0.0", "b") + `, "messages": {"subscribe": [
 		{"kind": "reply", "run": ["./take.sh"]}, {"kind": "message", "label": "deploy", "run": ["sh", "./take.sh", "deploy"]}]}}`
 	for name, text := range map[string]string{manifest.File: manifestText, "take.sh": "#!/bin/sh\n" + body} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
@@ -36,6 +37,33 @@ func taker(t *testing.T, body string) (layout.Layout, Runner, []string) {
 		t.Fatal(err)
 	}
 	return lay, Programs(lay, "0.4.0", clock.Real(), nil), []string{"PATH=/usr/bin:/bin", "NESTBOX_EXT_NAME=other"}
+}
+
+// An extension changed in place to interface 2 gets nothing while this nestbox does
+// not run that: its items wait, and its program is not started.
+func TestAnItemWaitsForAnExtensionOfAnInterfaceNotRunYet(t *testing.T) {
+	lay, run, env := taker(t, "touch started")
+	file := filepath.Join(lay.Home, "ci", manifest.File)
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const command = `, "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`
+	for number, why := range map[string]string{
+		`"interface": 2`: "it asks for messages, which this version of nestbox does not run yet",
+		`"interface": 2, "optional": ["messages"]` + command: "it asks for messages, which this version of nestbox does not run",
+		`"interface": 9`: "interface 9 is not served by this version",
+	} {
+		if err := os.WriteFile(file, []byte(strings.Replace(string(b), extdir.Interface, number, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if o := run(context.Background(), reply(), env); o.End != extension.Later || o.Reason != why {
+			t.Errorf("%s: %+v", number, o)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(lay.ExtensionData("ci"), "started")); err == nil {
+		t.Error("its program was started")
+	}
 }
 
 func reply() Task {

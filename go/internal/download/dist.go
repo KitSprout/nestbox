@@ -1,10 +1,10 @@
-// Package download obtains Claude Code versions: which version a release
-// channel names, the version's signed manifest, the download of this
-// platform's executable with its limits, the check of what was downloaded,
-// and the folder of installed versions. Deciding which version to take, and
-// when, is not its part.
+// Package download holds the one client by which nestbox downloads anything
+// (Client), and obtains Claude Code versions with it: which version a release
+// channel names, the version's signed manifest, this platform's executable, the
+// check of what was downloaded, and the folder of installed versions. Deciding
+// which version to take, and when, is not its part.
 //
-// Releases come from Anthropic's release site: a channel names a version, the
+// Claude Code's releases come from Anthropic's release site: a channel names a version, the
 // version's manifest.json lists each platform's executable with its SHA-256
 // and size, and manifest.json.sig is a detached OpenPGP signature that must
 // come from the pinned release key. Only a manifest that passed that check is
@@ -73,9 +73,12 @@ type Config struct {
 	Fingerprint string // the primary-key fingerprint the signer must have
 	Platform    string // the manifest's name for this host, as Platform gives it
 	Layout      layout.Layout
-	HTTP        *http.Client
-	Clock       clock.Clock
-	Log         *logx.Logger
+	// HTTP, AllowHTTP and Create are the client's (ClientConfig).
+	HTTP      *http.Client
+	AllowHTTP bool
+	Create    func(path string) (NewFile, error)
+	Clock     clock.Clock
+	Log       *logx.Logger
 	// LockWait is how long an install waits for the install lock another
 	// holds before it gives ErrBusy; zero: DefaultLockWait.
 	LockWait time.Duration
@@ -89,8 +92,7 @@ type Source struct {
 	pin      string
 	platform string
 	layout   layout.Layout
-	http     *http.Client
-	clk      clock.Clock
+	client   *Client
 	log      *logx.Logger
 	lockWait time.Duration
 }
@@ -98,14 +100,15 @@ type Source struct {
 // New returns the Source cfg describes. A Key without a Fingerprint is
 // refused, so a test site never verifies against an unpinned key.
 func New(cfg Config) (*Source, error) {
-	if cfg.Clock == nil {
-		return nil, errors.New("no clock")
+	client, err := NewClient(ClientConfig{HTTP: cfg.HTTP, AllowHTTP: cfg.AllowHTTP, Create: cfg.Create, Clock: cfg.Clock})
+	if err != nil {
+		return nil, err
 	}
 	if cfg.Layout.Data == "" {
 		return nil, errors.New("no data location")
 	}
 	s := &Source{base: strings.TrimRight(cfg.BaseURL, "/"), platform: cfg.Platform, layout: cfg.Layout,
-		clk: cfg.Clock, log: cfg.Log.WithComp("claudedist"), lockWait: cfg.LockWait}
+		client: client, log: cfg.Log.WithComp("claudedist"), lockWait: cfg.LockWait}
 	if s.lockWait <= 0 {
 		s.lockWait = DefaultLockWait
 	}
@@ -129,32 +132,12 @@ func New(cfg Config) (*Source, error) {
 			return nil, err
 		}
 	}
-	s.http = client(cfg.HTTP)
 	return s, nil
 }
 
 // Official returns the official site with the pinned key, installing into l.
 func Official(l layout.Layout, clk clock.Clock, log *logx.Logger) (*Source, error) {
 	return New(Config{Layout: l, Clock: clk, Log: log})
-}
-
-// client returns a copy of c (or of a client with the default transport)
-// that follows at most downloadRedirectsMax redirects. It has no time limits
-// of its own: every request's limits are measured on the injected clock.
-func client(c *http.Client) *http.Client {
-	var out http.Client
-	if c != nil {
-		out = *c
-	} else {
-		out.Transport = http.DefaultTransport.(*http.Transport).Clone()
-	}
-	out.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) >= downloadRedirectsMax {
-			return fmt.Errorf("stopped after %d redirects", downloadRedirectsMax)
-		}
-		return nil
-	}
-	return &out
 }
 
 func fingerprint(e *openpgp.Entity) string {

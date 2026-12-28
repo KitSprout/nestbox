@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
 	"nestbox/internal/extension"
@@ -72,7 +72,7 @@ func writeExtension(t *testing.T, home, folder, manifestText string, files map[s
 
 func TestExtensionsCheckSaysWhatIsWrong(t *testing.T) {
 	home := t.TempDir()
-	const one = `{"interface": 1, "name": "NAME", "version": "1.0.0", "brief": "b", "commands": [
+	var one = extdir.Head("NAME", "1.0.0", "b") + `, "commands": [
 		{"name": "go", "kind": "query", "brief": "b", "run": ["./go"]MORE}]}`
 	write := func(name, more string, files map[string]string) {
 		writeExtension(t, home, "ext", strings.NewReplacer("NAME", name, "MORE", more).Replace(one), files)
@@ -98,14 +98,55 @@ func TestExtensionsCheckSaysWhatIsWrong(t *testing.T) {
 	}
 	write("set", "", nil)
 	code, out, _ = runExtension(t, home, "extensions", "check", "ext", "--json")
-	var f struct {
-		Name     string     `json:"name"`
-		OK       bool       `json:"ok"`
-		Warnings []string   `json:"warnings"`
-		Error    *api.Error `json:"error"`
-	}
-	if err := json.Unmarshal([]byte(out), &f); err != nil || code != 1 || f.OK || f.Error == nil || f.Name != "set" || len(f.Warnings) != 1 {
+	if want := `{"schema":1,"name":"set","version":"1.0.0","ok":false,"problems":["go is missing"],"warnings":["\"set\" is a word of nestbox's own, so it is added with --as \u003cname\u003e"],"skipped":[]}` + "\n"; code != 1 || out != want {
 		t.Errorf("as JSON: %d %s", code, out)
+	}
+}
+
+// The check of a manifest of interface 2: what the extension can do without is
+// passed over and named, and what this nestbox does not run yet refuses it.
+func TestExtensionsCheckReadsInterface2(t *testing.T) {
+	home := t.TempDir()
+	write := func(rest string) {
+		t.Helper()
+		writeExtension(t, home, "ext", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b",
+			"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}]`+rest+`}`, nil)
+	}
+	write("")
+	if code, out, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 0 || out != "feeds 1.0.0 can be installed.\n" || errOut != "" {
+		t.Errorf("commands alone: %d %q %q", code, out, errOut)
+	}
+	write(`, "optional": ["service", "calendar"], "service": {"run": ["sh"]}`)
+	if code, out, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 0 || errOut != "" ||
+		out != "Passed over: calendar and service, which this version of nestbox does not run.\nfeeds 1.0.0 can be installed.\n" {
+		t.Errorf("with what it can do without: %d %q %q", code, out, errOut)
+	}
+	if code, out, _ := runExtension(t, home, "extensions", "check", "ext", "--json"); code != 0 ||
+		out != `{"schema":1,"name":"feeds","version":"1.0.0","ok":true,"problems":[],"warnings":[],"skipped":["calendar","service"]}`+"\n" {
+		t.Errorf("as JSON: %d %s", code, out)
+	}
+	write(`, "service": {"run": ["sh"]}`)
+	if code, _, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 1 ||
+		errOut != "error: feeds 1.0.0 cannot be installed: it asks for service, which this version of nestbox does not run yet\n" {
+		t.Errorf("one that it needs: %d %q", code, errOut)
+	}
+}
+
+// The verbose list names what an installed extension goes without.
+func TestTheVerboseListNamesTheCapabilitiesPassedOver(t *testing.T) {
+	env := demo(t, nil)
+	home := env.Layout.Home
+	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["report"],
+		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "report": {"every": "6h", "run": ["sh"]}}`, nil)
+	const line = "feeds goes without report, which this version of nestbox does not run"
+	if err := extension.Save(env.Layout, "feeds", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "feeds")}}); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := runDemo(env, "extensions", "-v"); code != 0 || !strings.Contains(out, line) {
+		t.Errorf("%d %q %q", code, out, errOut)
+	}
+	if code, out, _ := runDemo(env, "extensions"); code != 0 || strings.Contains(out, "goes without") {
+		t.Errorf("without -v: %d %q", code, out)
 	}
 }
 
@@ -132,7 +173,7 @@ const (
 	esc   = "\x1b"
 )
 
-const askingManifest = `{"interface": 1, "name": "asks", "version": "1.2.3", "brief": "ask for things", "docs": "https://example.com/asks", "needs": {"programs": ["sh"]},
+var askingManifest = extdir.Head("asks", "1.2.3", "ask for things") + `, "docs": "https://example.com/asks", "needs": {"programs": ["sh"]},
 	"settings": [{"key": "dir", "ask": "Where", "type": "path"}, {"key": "port", "ask": "Port", "type": "number", "default": 80},
 		{"key": "lan", "ask": "Open it?", "type": "switch"}, {"key": "mode", "ask": "Mode", "choices": ["a", "b"], "optional": true}],
 	"commands": [{"name": "see", "kind": "query", "brief": "see", "run": ["sh"]},
@@ -225,7 +266,7 @@ asks was added; run 'nestbox help asks' to see its commands.
 
 func TestAddRefusesWhatCannotBeInstalled(t *testing.T) {
 	env := demo(t, nil)
-	writeExtension(t, env.Layout.Home, "empty", `{"interface": 1}`, nil)
+	writeExtension(t, env.Layout.Home, "empty", "{"+extdir.Interface+"}", nil)
 	for _, c := range []struct {
 		args, errOut string
 		code         int
@@ -329,7 +370,7 @@ func TestExtensionsCheckWarnsOfANameAnotherExtensionHas(t *testing.T) {
 
 func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 	home := t.TempDir()
-	writeExtension(t, home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
+	writeExtension(t, home, "pinger", extdir.Head("pinger", "1.0.0", "keep in touch")+`,
 		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")}, ServiceAsked: true}); err != nil {
@@ -386,11 +427,11 @@ func TestAServiceAFolderGainsAfterItWasAddedRunsOnlyOnceAllowed(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
 	const see = `"commands": [{"name": "see", "kind": "query", "brief": "see", "run": ["sh"]}]`
-	writeExtension(t, home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch", `+see+`}`, nil)
+	writeExtension(t, home, "pinger", extdir.Head("pinger", "1.0.0", "keep in touch")+`, `+see+`}`, nil)
 	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "./pinger"); code != 0 || !strings.Contains(out, "pinger was added") {
 		t.Fatalf("add: %d %q %q", code, out, errOut)
 	}
-	writeExtension(t, home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch", `+see+`,
+	writeExtension(t, home, "pinger", extdir.Head("pinger", "1.0.0", "keep in touch")+`, `+see+`,
 		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
 	if code, out, _ := runDemo(env, "extensions"); code != 0 || !strings.Contains(out,
 		"pinger  1.0.0  problem  held  its folder gained a background service, which runs once you allow it: run 'nestbox extensions set pinger'  keep in touch\n") {
@@ -422,7 +463,7 @@ func TestARemovalThatFailsHasTheServiceItStoppedStartedAgain(t *testing.T) {
 		t.Skip("root writes and reads where the mode forbids it")
 	}
 	env := demo(t, nil)
-	writeExtension(t, env.Layout.Home, "pinger", `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
+	writeExtension(t, env.Layout.Home, "pinger", extdir.Head("pinger", "1.0.0", "keep in touch")+`,
 		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
 	if code, out, errOut := manage(env, []string{"y"}, "extensions", "add", "./pinger"); code != 0 {
 		t.Fatalf("add: %d %q %q", code, out, errOut)

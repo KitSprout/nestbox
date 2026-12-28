@@ -42,6 +42,10 @@ func services(r *console.Run, l extension.Listing) {
 			o.Blank()
 			o.Line(0, 0, fmt.Sprintf("%s carries messages to people elsewhere and says of each sender: %s", e.Name, strings.Join(e.Inbox.Sender, ", ")))
 		}
+		if why := manifest.SkippedText(e.Skipped); why != "" {
+			o.Blank()
+			o.Line(0, 0, e.Name+" goes without "+why)
+		}
 		s := e.Service
 		if s == nil {
 			continue
@@ -327,6 +331,9 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	case e != nil:
 		return r.PrintError(e)
 	case x.Manifest == nil:
+		if x.Rests {
+			told(r, x.Name, false) // what of it still runs is stopped
+		}
 		return Problem(r, x)
 	}
 	dir, err := r.Env.Getwd()

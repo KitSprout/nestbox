@@ -1,0 +1,9 @@
+{
+  "interface": 2,
+  "name": "bridge",
+  "version": "1.0.0",
+  "brief": "keep a connection to a server",
+  "service": { "run": ["./src/serve.py"], "channel": "stdio", "window": 4, "without": "messages from the server do not arrive" },
+  "report": { "every": "live" },
+  "page": {}
+}

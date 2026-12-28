@@ -323,13 +323,7 @@ func TestFailingChecksPastTheLimitOpenOneEventAndASuccessClosesIt(t *testing.T) 
 	if e.nestboxUpdate()["last_outcome"] != outcomeFailed || e.nestboxUpdate()["last_check_at"] == "" {
 		t.Fatalf("status %+v", e.nestboxUpdate())
 	}
-	site := fakerelease.NewNestbox(t)
-	e.m.src = nil
-	e.m.site.APIBase = site.URL
-	e.m.site.DownloadBase = site.URL
-	e.m.site.Keys = nil
-	e.m.site.Clock, e.m.site.Log = e.m.c.Clock(), e.m.c.Log()
-	e.m.src = mustSource(t, e.m.site)
+	e.siteAt(fakerelease.NewNestbox(t).URL)
 	e.Advance(time.Hour)
 	if e.open("nestbox_check_failed") != 0 || e.nestboxUpdate()["check_warning"] != false {
 		t.Fatalf("after a success: open %d", e.open("nestbox_check_failed"))

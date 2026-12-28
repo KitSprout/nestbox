@@ -319,7 +319,15 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 				}
 			}
 		}
-		if res.code != 0 && out != "" {
+		// The check of an extension keeps the form of its answer in every
+		// version, also where the extension cannot be installed.
+		var checked struct {
+			OK       *bool    `json:"ok"`
+			Problems []string `json:"problems"`
+		}
+		found := len(args) > 1 && args[0] == "extensions" && args[1] == "check" && res.code == 1 &&
+			json.Unmarshal([]byte(out), &checked) == nil && checked.OK != nil && !*checked.OK && len(checked.Problems) > 0
+		if res.code != 0 && out != "" && !found {
 			var e struct {
 				Error *struct {
 					Message string `json:"message"`

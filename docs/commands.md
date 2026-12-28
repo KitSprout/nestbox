@@ -369,7 +369,7 @@ $ nestbox api people --from relay
 
 Say how far a message an inbox extension carries to a person has come: held, delivered, read, done, answered or failed, in any order, the last kept. Run by the extension's program.
 
-The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never brought into a conversation. `--note` is one line, cut at 500 characters.
+The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never brought into a conversation. `--note` is one line, cut at 300 characters.
 
 The exit code is 0 when it was kept, 2 for a usage error or a state outside the list, 3 when the message was not handed to this extension, and 7 when it can be sent again later.
 
@@ -495,7 +495,7 @@ $ nestbox extensions remove notes
 
 Check the extension in a folder: its nestbox-extension.json, the files its commands run and what it needs of this host. Nothing of it is run or installed. The exit code is 1 when it cannot be installed.
 
-A command that uses something this version of nestbox does not know is turned off with a warning, and the rest can be installed. An unknown field anywhere else is a problem.
+A command that uses something this version of nestbox does not know is turned off with a warning, and the rest can be installed. An unknown field anywhere else is a problem, but in a capability that the manifest names in `optional`: that capability is passed over, and named. With --json the answer has `ok`, `problems`, `warnings` and `skipped`, the capabilities passed over.
 
 Kind: query.
 
@@ -717,7 +717,7 @@ $ nestbox restart --all
 
 List the daily record per folder, newest first; 50 rows unless --limit says otherwise.
 
-UNPLANNED counts the restarts after the service ended by itself or could not be reached, but not those while Claude Code refused the folder for some minutes, as it does after a change of how the service starts. OFFLINE is the time the folder was not online; UNOBSERVED is the time nestbox or the host was not running, counted apart from it.
+UNPLANNED counts the restarts after the service ended by itself or could not be reached, but not those while Claude Code refused the folder for some minutes, as it does after a change of how the service starts. OFFLINE is the time the folder was not online; UNOBSERVED is the time nestbox or the host was not running, or the record was off, counted apart from it.
 
 A day is kept for `folders.history_retention`, and `folders.history` turns the record off.
 
