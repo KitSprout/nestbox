@@ -242,6 +242,17 @@ func TestTheKeysInEveryStoredChangeAreNamedAsNow(t *testing.T) {
 				`"rows":[{"folder":"entry","key":"entry.extra_flags","old":"-","new":"1","when":"now"},{"key":"backup.schedule","old":"+3:30 (changed since; it was set to 03:00)","new":"+4:30 (default)","when":"now"}]}`},
 		{id: "g", kind: changes.KindDirectEdit, lock: "direct_edit:host.toml", content: `{"file":"host.toml","content":"update = [","hash":"x"}`,
 			details: `{"changes":["host.toml: entry.extra_flags: (absent) -> []"],"keys":[{"path":"entry.extra_flags","name":"entry.extra_flags","old":"","new":"[]"}],"list":{}}`, new: "[]"},
+		{id: "i", kind: changes.KindMany, lock: "settings", content: `{"keys":[{"key":"backup.schedule","value":"+4:30","old":"\"+3:30\""}]}`,
+			details: `{"keys":[{"path":"backup.schedule","name":"backup.schedule","old":"\"+3:30\"","new":"\"+4:30\""}],"rows":[{"key":"backup.schedule","old":"+3:30","new":"+4:30","when":"now"}]}`,
+			old:     `"+3:30"`, new: `"+4:30"`},
+		{id: "j", kind: changes.KindMany, lock: "settings", content: `{"keys":[{"key":"backup.schedule","value":"\"+3:30\"","set":"\"+4:30\""}]}`,
+			details: `{"keys":[{"path":"backup.schedule","name":"backup.schedule","old":"\"05:00\"","new":"\"+3:30\""}],"rows":[{"key":"backup.schedule","old":"05:00 (changed since; it was set to 04:30)","new":"+3:30","when":"now"}]}`,
+			old:     `"05:00"`, new: `"+3:30"`},
+		{id: "k", kind: changes.KindDirectEdit, lock: "direct_edit:host.toml", content: `{"file":"host.toml","content":"","hash":""}`,
+			details: `{"changes":["host.toml: backup.schedule: \"+3:30\" -\u003e \"+4:30\""],"keys":[{"path":"backup.schedule","name":"backup.schedule","old":"\"+3:30\"","new":"\"+4:30\""}],"list":{}}`,
+			old:     `"+3:30"`, new: `"+4:30"`},
+		{id: "l", kind: changes.KindDirectEdit, lock: "direct_edit:host.toml", content: `{"file":"host.toml","content":"","hash":""}`,
+			details: `{"changes":["",""],"keys":[{"path":"entry.extra_flags","name":"entry.extra_flags","old":"[\"--a\"]","new":"[\"--b\"]"},{"path":"entry.service.extra_flags","old":"[\"--c\"]","new":"[\"--d\"]"}],"list":{}}`},
 		{id: "h", kind: "folder_add", lock: "folder-add:/entry.extra_flags", content: `{"path":"/entry.extra_flags"}`},
 	}
 	var add []string
@@ -276,6 +287,17 @@ func TestTheKeysInEveryStoredChangeAreNamedAsNow(t *testing.T) {
 		c.details = strings.NewReplacer("+3:30", "03:30", "+4:30", "04:30").Replace(c.details)
 	})
 	change("g", func(c *storedChange) { c.details = strings.ReplaceAll(flags(c.details), ">", `\u003e`) })
+	for _, id := range []string{"i", "j", "k"} {
+		change(id, func(c *storedChange) {
+			for _, s := range []*string{&c.content, &c.details, &c.old, &c.new} {
+				*s = strings.NewReplacer("+3:30", "03:30", "+4:30", "04:30").Replace(*s)
+			}
+		})
+	}
+	change("l", func(c *storedChange) { // of the two values that each had, those of the former name were in force
+		c.details = `{"changes":["host.toml: entry.service.extra_flags: [\"--a\"] -\u003e [\"--b\"]"],` +
+			`"keys":[{"path":"entry.service.extra_flags","name":"entry.service.extra_flags","old":"[\"--a\"]","new":"[\"--b\"]"}],"list":{}}`
+	})
 	for id, c := range want {
 		if c.details == "" {
 			c.details = "{}"
