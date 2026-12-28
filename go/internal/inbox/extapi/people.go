@@ -174,10 +174,7 @@ func (s *service) progressOp(call *core.Call) {
 		call.Fail(notAllowed)
 		return
 	}
-	note := strings.Join(strings.Fields(a.Note), " ")
-	if r := []rune(note); len(r) > extension.ProgressNoteMax {
-		note = string(r[:extension.ProgressNoteMax])
-	}
+	note := extension.CutReason(strings.Join(strings.Fields(a.Note), " "))
 	var out extension.ProgressReply
 	err := s.c.Tx(func(tx *store.Tx) error {
 		changed, handed, err := s.side.Progress(tx, a.ID, a.From, messaging.Remote{State: a.State, At: s.c.Now().UTC(), Note: note})

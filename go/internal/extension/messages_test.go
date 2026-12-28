@@ -7,12 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
 
 func TestAManifestMayHaveOnlyMessagesAndWhatIsNotBuiltYetRefusesIt(t *testing.T) {
-	const head = `{"interface": 1, "name": "nightly", "version": "1.0.0", "brief": "b"`
+	var head = extdir.Head("nightly", "1.0.0", "b")
 	m, err := manifest.Parse([]byte(head+`, "messages": {"send": "the result of each backup"}}`), "0.4.0")
 	if err != nil || m.Messages == nil || m.Messages.Send != "the result of each backup" || len(m.Commands) != 0 {
 		t.Fatalf("only messages: %+v %v", m, err)
@@ -70,7 +71,7 @@ func TestACredentialIsKeptApartAndTheRecordHoldsOnlyItsHash(t *testing.T) {
 
 func TestWhatAnExtensionTakesIsReadWithItsEntriesInOrderAndAProgramThatIsMissingIsFound(t *testing.T) {
 	dir := t.TempDir()
-	const manifestText = `{"interface": 1, "name": "ci", "version": "1.0.0", "brief": "b", "messages": {"subscribe": [
+	var manifestText = extdir.Head("ci", "1.0.0", "b") + `, "messages": {"subscribe": [
 		{"kind": "message", "label": "deploy", "run": ["./deploy.sh", "now"], "timeout": "30s"},
 		{"kind": "message", "from": ["web", "box/docs/1"], "run": ["./take.sh"]},
 		{"kind": "status", "run": ["./take.sh"]}]}}`

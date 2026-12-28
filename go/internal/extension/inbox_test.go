@@ -4,11 +4,12 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/manifest"
 )
 
 func TestAnInboxExtensionDeclaresWhatItCarriesBesideItsMessagesAndNothingElseIsOne(t *testing.T) {
-	const head = `{"interface": 1, "name": "relay", "version": "1.0.0", "brief": "b"`
+	var head = extdir.Head("relay", "1.0.0", "b")
 	const both = `"messages": {"subscribe": [{"kind": "message", "run": ["./x.sh"]}, {"kind": "reply", "run": ["./x.sh"]}, {"kind": "state", "run": ["./x.sh"]}]}`
 	m, err := manifest.Parse([]byte(head+`, `+both+`, "inbox": {"kinds": ["person"], "max_text_kb": 16, "sender": ["title", "device"]}}`), "0.5.0")
 	if err != nil || !m.Inbox.Carries(manifest.KindPerson) || m.Inbox.MaxTextKB != 16 || len(m.Inbox.Sender) != 2 {

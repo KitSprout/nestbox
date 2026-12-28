@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
@@ -30,7 +31,7 @@ func (w *world) addActs(allowed extension.Allowed) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(`{"interface": 1, "name": "acts", "version": "1.0.0", "brief": "b", "commands": [
+	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(extdir.Head("acts", "1.0.0", "b")+`, "commands": [
 		{"name": "look", "kind": "query", "brief": "look", "run": ["sh", "-c", "true"]},
 		{"name": "do", "kind": "action", "brief": "do", "run": ["sh", "-c", "true"]}]}`), 0o600); err != nil {
 		w.t.Fatal(err)

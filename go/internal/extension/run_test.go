@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
@@ -41,7 +42,7 @@ func install(t *testing.T, name, dir string, settings map[string]string) *Instal
 func script(t *testing.T, body, extra string) *Installed {
 	t.Helper()
 	dir := t.TempDir()
-	m := `{"interface": 1, "name": "demo", "version": "1.0.0", "brief": "b", "commands": [
+	m := extdir.Head("demo", "1.0.0", "b") + `, "commands": [
 		{"name": "go", "kind": "query", "brief": "b", "run": ["./go.sh", "first"]` + extra + `}]}`
 	for name, text := range map[string]string{manifest.File: m, "first": body} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
@@ -237,7 +238,7 @@ func TestWhatKeepsAnInstalledExtensionFromRunning(t *testing.T) {
 	if x := install(t, "gone", filepath.Join(dir, "x"), nil); !strings.Contains(x.Problem, "is missing") || x.Manifest != nil {
 		t.Errorf("a folder that is gone: %+v", x)
 	}
-	m := `{"interface": 1, "name": "a1", "version": "1.0.0", "brief": "b", "settings": [{"key": "host", "ask": "Host"}],
+	m := extdir.Head("a1", "1.0.0", "b") + `, "settings": [{"key": "host", "ask": "Host"}],
 		"commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]}`
 	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(m), 0o600); err != nil {
 		t.Fatal(err)

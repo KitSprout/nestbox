@@ -1500,8 +1500,8 @@
     "to": "回報收件夾擴充功能送給某人的訊息進展到哪裡：held、delivered、read、done、answered 或 failed，順序不限，保留最後一個。由擴充功能的程式執行。"
   },
   "api progress/details/1": {
-    "en": "The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never brought into a conversation. `--note` is one line, cut at 500 characters.",
-    "to": "寄出的對話用工具 inbox_sent_status 看到它，`nestbox inbox read` 與 `nestbox inbox` 的 JSON 以 remote 提供；它不會被帶進對話。`--note` 是一行文字，超過 500 個字元會截斷。"
+    "en": "The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never brought into a conversation. `--note` is one line, cut at 300 characters.",
+    "to": "寄出的對話用工具 inbox_sent_status 看到它，`nestbox inbox read` 與 `nestbox inbox` 的 JSON 以 remote 提供；它不會被帶進對話。`--note` 是一行文字，超過 300 個字元會截斷。"
   },
   "api progress/details/2": {
     "en": "The exit code is 0 when it was kept, 2 for a usage error or a state outside the list, 3 when the message was not handed to this extension, and 7 when it can be sent again later.",

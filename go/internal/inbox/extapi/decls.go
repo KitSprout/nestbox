@@ -84,7 +84,7 @@ func Declare(d *decl.Decl) {
 		Help: "Say how far a message an inbox extension carries to a person has come: held, delivered, read, done, answered " +
 			"or failed, in any order, the last kept. Run by the extension's program.",
 		Details: "The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never " +
-			"brought into a conversation. `--note` is one line, cut at 500 characters.\n\n" +
+			"brought into a conversation. `--note` is one line, cut at 300 characters.\n\n" +
 			"The exit code is 0 when it was kept, 2 for a usage error or a state outside the list, 3 when the message was " +
 			"not handed to this extension, and 7 when it can be sent again later.",
 		Flags: []decl.Flag{

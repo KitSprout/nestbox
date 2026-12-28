@@ -8,10 +8,11 @@ import (
 	"testing"
 
 	"nestbox/internal/cli/console"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 )
 
-const secretManifest = `{"interface": 1, "name": "keeps", "version": "1.0.0", "brief": "keep a token",
+var secretManifest = extdir.Head("keeps", "1.0.0", "keep a token") + `,
 	"settings": [{"key": "user", "ask": "User", "default": "me"}, {"key": "token", "ask": "Token", "secret": true}],
 	"commands": [{"name": "show", "kind": "query", "brief": "show", "run": ["sh", "-c",
 		"echo \"$NESTBOX_EXT_SET_USER ${NESTBOX_EXT_SET_TOKEN-unset} $(cat \"$NESTBOX_EXT_SECRET_TOKEN\")\""]}]}`

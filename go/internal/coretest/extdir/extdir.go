@@ -8,10 +8,20 @@ import (
 	"testing"
 )
 
+// Interface is the manifest's interface number as a manifest holds it.
+const Interface = `"interface": 1`
+
+// Head is what every manifest begins with, up to its brief: the caller adds
+// the rest, from the comma to the closing brace. The three go in as they
+// are, so none holds a quotation mark.
+func Head(name, version, brief string) string {
+	return `{` + Interface + `, "name": "` + name + `", "version": "` + version + `", "brief": "` + brief + `"`
+}
+
 // WithEnv is a manifest whose command runs the program tool, with
 // environment as its environment.
 func WithEnv(environment string) string {
-	return `{"interface": 1, "name": "demo", "version": "1.0.0", "brief": "b", "environment": ` + environment + `,
+	return Head("demo", "1.0.0", "b") + `, "environment": ` + environment + `,
 		"commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["tool"]}]}`
 }
 

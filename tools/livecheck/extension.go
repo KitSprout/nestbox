@@ -18,7 +18,10 @@ import (
 )
 
 const (
-	extName    = "livecheck"
+	extName = "livecheck"
+	// extHead is what its manifest begins with, up to its brief.
+	extHead = `"interface": 1, "name": "` + extName + `", "version": "1.0.0", "brief": "the live check's own extension"`
+
 	extAddress = "extension:" + extName
 	// noticeText is the message the extension sends; it comes into the first
 	// turn of a session of the work folder, which is turn 4.
@@ -45,7 +48,7 @@ const (
 func (l *live) extFiles() map[string]string {
 	return map[string]string{
 		"nestbox-extension.json": `{
-  "interface": 1, "name": "` + extName + `", "version": "1.0.0", "brief": "the live check's own extension",
+  ` + extHead + `,
   "messages": {
     "send": "words of the live check",
     "subscribe": [ { "kind": "message", "run": ["./take.sh"] }, { "kind": "status", "run": ["./take.sh"] } ]

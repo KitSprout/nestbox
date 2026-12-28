@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 )
@@ -13,7 +14,7 @@ import (
 // envManifest is an extension whose command runs the program tool, which
 // only its environment has; entries are its environment.
 func envManifest(version, entries string) string {
-	return `{"interface": 1, "name": "fetched", "version": "` + version + `", "brief": "needs a tool",
+	return extdir.Head("fetched", version, "needs a tool") + `,
 		"environment": [` + entries + `],
 		"commands": [{"name": "go", "kind": "query", "brief": "run the tool", "run": ["tool", "-c", "echo made x"]}]}`
 }

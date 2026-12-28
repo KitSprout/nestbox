@@ -109,7 +109,8 @@ func outcome(res Result, err error, limit time.Duration) Outcome {
 	return Outcome{Fault, orElse(why, "its program failed and gave no reason")}
 }
 
-// reasonMax is how much of what a program said is kept.
+// reasonMax is how many characters are kept of the reason a program gives and
+// of the note of a progress, the mark of a cut among them.
 //
 //nestbox:fixed ext_reason_max
 const reasonMax = 300
@@ -117,10 +118,16 @@ const reasonMax = 300
 // firstLine is the first line of what a program said, cut.
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	if r := []rune(s); len(r) > reasonMax {
-		return string(r[:reasonMax]) + "..."
+	return CutReason(s)
+}
+
+// CutReason is a line as it is kept, ending in "..." where it was longer.
+func CutReason(line string) string {
+	const mark = "..."
+	if r := []rune(line); len(r) > reasonMax {
+		return string(r[:reasonMax-len(mark)]) + mark
 	}
-	return s
+	return line
 }
 
 func orElse(s, other string) string {

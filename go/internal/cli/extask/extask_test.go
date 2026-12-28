@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
@@ -20,7 +21,7 @@ const (
 
 func manifestOf(t *testing.T, settings string) *manifest.Manifest {
 	t.Helper()
-	m, err := manifest.Parse([]byte(`{"interface": 1, "name": "notes", "version": "1.0.0", "brief": "keep notes", "settings": [`+settings+`],
+	m, err := manifest.Parse([]byte(extdir.Head("notes", "1.0.0", "keep notes")+`, "settings": [`+settings+`],
 		"commands": [{"name": "list", "kind": "query", "brief": "list notes", "run": ["sh"]},
 		{"name": "add", "kind": "action", "brief": "add a note", "run": ["sh"]}]}`), "")
 	if err != nil {
@@ -149,7 +150,7 @@ func TestAnUnchangedTextIsKeptAsItWasEvenWhenItLooksLikeAPath(t *testing.T) {
 }
 
 func TestSetTurnsTheBackgroundServiceOffAndAddNamesIt(t *testing.T) {
-	m, err := manifest.Parse([]byte(`{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "keep in touch",
+	m, err := manifest.Parse([]byte(extdir.Head("pinger", "1.0.0", "keep in touch")+`,
 		"service": {"run": ["sh"]}}`), "")
 	if err != nil {
 		t.Fatal(err)
@@ -183,7 +184,7 @@ func TestSetTurnsTheBackgroundServiceOffAndAddNamesIt(t *testing.T) {
 
 func TestAnUpdateThatBringsABackgroundServiceAsks(t *testing.T) {
 	old := manifestOf(t, notesSettings)
-	m, err := manifest.Parse([]byte(`{"interface": 1, "name": "notes", "version": "1.1.0", "brief": "keep notes",
+	m, err := manifest.Parse([]byte(extdir.Head("notes", "1.1.0", "keep notes")+`,
 		"settings": [`+notesSettings+`], "commands": [{"name": "add", "kind": "action", "brief": "add a note", "run": ["sh"]}],
 		"service": {"run": ["sh"]}}`), "")
 	if err != nil {
@@ -205,7 +206,7 @@ func TestAnUpdateThatBringsABackgroundServiceAsks(t *testing.T) {
 // delivery costs and where a folder's mode stops it; Ask first starts at
 // immediately.
 func TestMessageDeliveryAndItsTimingAreChosen(t *testing.T) {
-	m, err := manifest.Parse([]byte(`{"interface": 1, "name": "chat", "version": "1.0.0", "brief": "b",
+	m, err := manifest.Parse([]byte(extdir.Head("chat", "1.0.0", "b")+`,
 		"messages": {"send": "what others write"}}`), "")
 	if err != nil {
 		t.Fatal(err)

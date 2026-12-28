@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/ipc"
@@ -119,7 +120,7 @@ func (w *world) choose(name string, on bool, every time.Duration) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(`{"interface": 1, "name": "`+name+`", "version": "1.0.0", "brief": "b",
+	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(extdir.Head(name, "1.0.0", "b")+`,
 		"report": {"every": "1h", "run": ["sh"]}}`), 0o600); err != nil {
 		w.t.Fatal(err)
 	}

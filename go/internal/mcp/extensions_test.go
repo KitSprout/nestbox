@@ -18,13 +18,14 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
 
-const toolManifest = `{"interface": 1, "name": "demo", "version": "1.0.0", "brief": "show things", "commands": [
+var toolManifest = extdir.Head("demo", "1.0.0", "show things") + `, "commands": [
 	{"name": "list", "kind": "query", "brief": "list things", "run": ["./demo.sh", "list"],
 	 "flags": [{"name": "since", "brief": "from"}, {"name": "all", "type": "switch", "brief": "all"}],
 	 "output": {"format": "tab", "columns": ["name", {"field": "size", "as": "bytes"}]}},

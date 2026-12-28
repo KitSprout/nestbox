@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
@@ -72,8 +73,8 @@ func (w *world) add(rec extension.Record) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(`{"interface": 1, "name": "pinger", "version": "1.0.0",
-		"brief": "b", "settings": [{"key": "server", "ask": "Server", "default": "one"}],
+	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(extdir.Head("pinger", "1.0.0", "b")+`,
+		"settings": [{"key": "server", "ask": "Server", "default": "one"}],
 		"service": {"run": ["sh", "./run.sh", "--quiet"]}}`), 0o600); err != nil {
 		w.t.Fatal(err)
 	}
@@ -630,7 +631,7 @@ func TestAServiceGainedWhileTheManifestDidNotReadIsNotRunUnasked(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	without := `{"interface": 1, "name": "pinger", "version": "1.0.0", "brief": "b",
+	without := extdir.Head("pinger", "1.0.0", "b") + `,
 		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh", "./run.sh"]}]}`
 	write(without)
 	w.away(extension.Record{})

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
@@ -24,7 +25,7 @@ func taker(t *testing.T, body string) (layout.Layout, Runner, []string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	const manifestText = `{"interface": 1, "name": "ci", "version": "1.0.0", "brief": "b", "messages": {"subscribe": [
+	var manifestText = extdir.Head("ci", "1.0.0", "b") + `, "messages": {"subscribe": [
 		{"kind": "reply", "run": ["./take.sh"]}, {"kind": "message", "label": "deploy", "run": ["sh", "./take.sh", "deploy"]}]}}`
 	for name, text := range map[string]string{manifest.File: manifestText, "take.sh": "#!/bin/sh\n" + body} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
