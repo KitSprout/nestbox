@@ -456,3 +456,15 @@ func TestAClaudeCodeSettingAndItsBlacklistEntryChangeTogether(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 }
+
+// The menu says below its rows which waiting change the new one takes the place of,
+// as the change's text does.
+func TestTheMenusListSaysWhatTheChangeReplaces(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	_, first := w.save(five())
+	_, second := w.save(five())
+	if want := "This replaces " + first.ID + "."; len(second.Notes) != 3 || second.Notes[2] != want || !strings.HasSuffix(second.Statement, "\n"+want) {
+		t.Errorf("notes %q, the text\n%s", second.Notes, second.Statement)
+	}
+}

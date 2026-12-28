@@ -238,6 +238,9 @@ func TestADeletionWaitsForConfirmation(t *testing.T) {
 	}
 	var st change.StateReply
 	w.h.Decode(w.h.Call(coretest.Terminal(), false, coredecl.OpStatus, change.IDArgs{ID: p.ID}), &st)
+	if strings.Contains(st.Statement, `"x"`) || !strings.HasPrefix(st.Statement, "Delete "+id+" (") {
+		t.Errorf("the record keeps the words of what is gone: %q", st.Statement)
+	}
 	if st.Outcome != id+" is deleted." {
 		t.Errorf("the result line: %q", st.Outcome)
 	}

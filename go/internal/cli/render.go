@@ -76,6 +76,7 @@ type stateReply struct {
 	Stopped  bool      `json:"stopped"`
 	Outcome  string    `json:"outcome"`
 	Stuck    bool      `json:"stuck"`
+	WaitsFor string    `json:"waits_for"`
 }
 
 // record is one recorded change.
@@ -242,7 +243,14 @@ func stateLine(s stateReply, zone *time.Location) string {
 		return fmt.Sprintf("%s: pending, %s. To confirm: nestbox changes confirm %s; to reject: nestbox changes reject %s.",
 			s.ID, due, s.ID, s.ID)
 	case "applying":
-		return s.ID + ": confirmed, applying." + retries(s.Failures) + reason
+		if s.WaitsFor != "" {
+			return s.ID + ": confirmed; it " + oneLine(s.Reason) + "."
+		}
+		line := s.ID + ": confirmed, applying." + retries(s.Failures)
+		if s.Reason != "" {
+			line += " Reason: " + strings.TrimSuffix(oneLine(s.Reason), ".") + "."
+		}
+		return line
 	case "applied":
 		return s.ID + ": applied."
 	case "failed":

@@ -589,12 +589,16 @@ func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
 	}
 	// Its first words help who typed the command; a session is given the content of a
 	// message by reading it alone.
-	about := fmt.Sprintf("%s, %s to %s", rec.State, form.FromText(rec.Message), form.ToText(rec.Message))
+	words := ""
 	if r.Caller.Class == decl.Terminal {
-		about += fmt.Sprintf(": %q", form.FirstWords(rec.Body, firstWordsMax))
+		words = fmt.Sprintf(": %q", form.FirstWords(rec.Body, firstWordsMax))
 	}
-	return change.Plan{Target: "the inbox", What: "delete " + rec.ID, Sentence: fmt.Sprintf("Delete %s (%s) now?", rec.ID, about),
+	return change.Plan{Target: "the inbox", What: "delete " + rec.ID, Sentence: deleteSentence(rec, words),
 		NeedsConfirm: true, Targets: []confirm.Target{{File: "inbox/" + rec.ID}}}, nil
+}
+
+func deleteSentence(r record, words string) string {
+	return fmt.Sprintf("Delete %s (%s, %s to %s%s) now?", r.ID, r.State, form.FromText(r.Message), form.ToText(r.Message), words)
 }
 
 // deletedOutcome is the result line of a confirmed deletion.
@@ -622,6 +626,9 @@ func (m *Module) applyDelete(a *change.Applying) {
 		return
 	}
 	m.c.Log().Info("inbox.delete", "a message was deleted", "id", args.ID)
+	if r.ID != "" { // the message's words go with it
+		a.Restate(deleteSentence(r, ""))
+	}
 	r.State = StateSkipped // it is gone, whatever it was
 	m.marked(r)
 	m.closeFullIfRoom()

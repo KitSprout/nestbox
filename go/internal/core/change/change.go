@@ -218,6 +218,12 @@ func (a *Applying) Step(progress string) {
 	a.s.save(a.rec)
 }
 
+// Restate replaces the text that the record keeps of the change, for one whose text
+// holds what is gone once it is applied.
+func (a *Applying) Restate(statement string) {
+	a.rec.Statement, a.rec.StatementHash = statement, confirm.Hash(statement)
+}
+
 // Done says the change is applied.
 func (a *Applying) Done() {
 	if a.ended {
@@ -785,20 +791,20 @@ func stalled(r confirm.Record) bool {
 func (s *Service) waitText(o confirm.Record) string {
 	text := "waits for " + o.ID
 	why := fmt.Sprintf("'nestbox changes show %s' says why", o.ID)
-	if _, held := s.waitsFor(o); held {
-		return text + ", which waits too; " + why
-	}
-	if o.Failures > 0 {
-		text += ", which failed to apply " + timesText(o.Failures)
-		if stalled(o) {
-			return fmt.Sprintf("%s; %s, and 'nestbox changes reject %s' ends it", text, why, o.ID)
-		}
-		return text + " and is tried again; " + why
+	if next, held := s.waitsFor(o); held {
+		return text + ", which " + s.waitText(next)
 	}
 	if k := s.kinds[o.Kind]; k.Waiting != nil && s.running[o.ID] == restsNow {
 		if t := k.Waiting(o); t != "" {
 			return text + ": " + strings.TrimSuffix(t, ".")
 		}
+	}
+	if o.Failures > 0 && s.running[o.ID] != restsNow {
+		text += ", which failed to apply " + timesText(o.Failures)
+		if stalled(o) {
+			return fmt.Sprintf("%s; %s, and 'nestbox changes reject %s' ends it", text, why, o.ID)
+		}
+		return text + " and is tried again; " + why
 	}
 	return text + ", which is being applied"
 }
@@ -968,7 +974,11 @@ func (s *Service) Reject(by Caller, id string) (StateReply, error) {
 		return s.stateOf(s.stop(r, by)), nil
 	}
 	if r.State != confirm.Pending {
-		return s.stateOf(r), nil
+		out := s.stateOf(r)
+		if o, waits := s.waitsFor(r); waits {
+			out.Outcome = r.ID + " was not rejected, since it is confirmed; it " + s.waitText(o) + "."
+		}
+		return out, nil
 	}
 	r.State, r.Decided, r.ConfirmedBy = confirm.Rejected, s.h.Now(), by.String()
 	s.end(r)
@@ -1076,8 +1086,13 @@ func (s *Service) stateOf(r confirm.Record) StateReply {
 	if r.State == confirm.Rejected && r.Reason == reasonStoppedApply {
 		out.Stopped, out.Steps = true, r.Progress
 	}
-	if o, ok := s.active[out.WaitsFor]; ok {
-		out.Stuck = stalled(*o)
+	for o, waits := s.waitsFor(r); waits; o, waits = s.waitsFor(o) {
+		out.Stuck = stalled(o)
+	}
+	if r.State == confirm.Applied {
+		if recs, err := s.Records(); err == nil {
+			out.RevertedBy = revertedBy(recs)[r.ID]
+		}
 	}
 	return out
 }

@@ -269,6 +269,11 @@ func TestAChangeNeedingNoConfirmationIsAppliedAtOnceRecordedAndRevertible(t *tes
 	if !rv.AppliedAtOnce || k.modes["web"] != "default" || !strings.Contains(rv.Statement, ", undoing "+p.ID) {
 		t.Fatalf("revert %+v", rv)
 	}
+	var st change.StateReply
+	h.Decode(h.Call(coretest.Terminal(), true, coredecl.OpReject, change.IDArgs{ID: p.ID}), &st)
+	if st.State != "applied" || st.RevertedBy != rv.ID {
+		t.Errorf("an answer about the reverted change: %+v", st)
+	}
 }
 
 func TestANewerPendingChangeSupersedesTheOlder(t *testing.T) {

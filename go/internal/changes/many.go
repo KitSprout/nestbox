@@ -544,6 +544,11 @@ func (m *Module) save(call *core.Call) {
 	out := SaveReply{Proposed: p}
 	if does, err := m.many(a); err == nil {
 		out.Rows, out.Notes = does.Rows, does.notes
+		// Below the rows the menu says all that the change's text says, such as which
+		// change it replaces.
+		if lines := strings.Split(p.Statement, "\n"); len(lines) > len(does.Rows) {
+			out.Notes = lines[1+len(does.Rows):]
+		}
 	}
 	call.Reply(out)
 }

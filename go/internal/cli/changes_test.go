@@ -109,7 +109,7 @@ func TestStateLinesNameEveryRecordedState(t *testing.T) {
 		"chg-1: applied.":                                            {ID: "chg-1", State: "applied"},
 		"chg-1: failed: the file is locked":                          {ID: "chg-1", State: "failed", Reason: "the file is locked"},
 		"chg-1: confirmed, applying. It failed once and is retried.": {ID: "chg-1", State: "applying", Failures: 1},
-		"chg-1: confirmed, applying. It failed 3 times and is retried.: it is slow": {ID: "chg-1", State: "applying",
+		"chg-1: confirmed, applying. It failed 3 times and is retried. Reason: it is slow.": {ID: "chg-1", State: "applying",
 			Failures: 3, Reason: "it\nis slow"},
 		"chg-1: a_new_state": {ID: "chg-1", State: "a_new_state"},
 		"chg-1: pending, does not expire. To confirm: nestbox changes confirm chg-1; to reject: nestbox changes reject chg-1.": {ID: "chg-1", State: "pending"},
