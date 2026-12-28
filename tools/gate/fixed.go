@@ -45,16 +45,9 @@ const (
 	twiceEnd   = "<!-- end twice table -->"
 )
 
-const twoClients = "the client for Claude Code's releases, until there is one for both"
-
 // defaultTwice is the table; the README of this tool holds the same one, and a
 // test compares the two.
-var defaultTwice = []twice{
-	{"download_small_timeout", "download", twoClients},
-	{"download_first_byte", "download", twoClients},
-	{"download_stall", "download", twoClients},
-	{"download_redirects_max", "download", twoClients},
-}
+var defaultTwice []twice
 
 // constantAt is a package-level constant, or a variable whose value can be read:
 // where it stands and that value as text.

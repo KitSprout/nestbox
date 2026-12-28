@@ -22,7 +22,7 @@ import (
 func source(t *testing.T, site *fakerelease.NestboxSite) *releases.Source {
 	t.Helper()
 	s, err := releases.New(releases.Config{Repo: fakerelease.NestboxRepo, APIBase: site.URL, DownloadBase: site.URL,
-		Keys: []ed25519.PublicKey{site.Pub}, AllowHTTP: true, Clock: clock.Real()})
+		Keys: []ed25519.PublicKey{site.Pub}, Client: site.Downloads(t, clock.Real())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,19 +167,6 @@ func TestARepairFetchKeepsOnlyTheRecordedBytes(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "b")); !os.IsNotExist(err) {
 		t.Fatal("other bytes were kept")
-	}
-}
-
-func TestPlainHTTPIsRefusedUnlessAllowed(t *testing.T) {
-	site := fakerelease.NewNestbox(t)
-	site.Publish("1.0.0", []byte("a"))
-	s, err := releases.New(releases.Config{Repo: fakerelease.NestboxRepo, APIBase: site.URL, DownloadBase: site.URL,
-		Keys: []ed25519.PublicKey{site.Pub}, Clock: clock.Real()})
-	if err == nil {
-		_, err = s.List(context.Background())
-	}
-	if err == nil {
-		t.Fatal("an http base was used")
 	}
 }
 

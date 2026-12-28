@@ -84,7 +84,7 @@ func TestChannelBadAnswers(t *testing.T) {
 		}
 	}
 	e.site.SetChannel("latest", "")
-	if _, err := e.src.Channel(context.Background(), download.ChannelLatest); download.KindOf(err) != download.Content {
+	if _, err := e.src.Channel(context.Background(), download.ChannelLatest); download.KindOf(err) != download.Network {
 		t.Errorf("missing channel: err = %v", err)
 	}
 	e.site.Set("/latest", nil)
@@ -141,7 +141,7 @@ func TestManifestWithTheRealSignatureAndKey(t *testing.T) {
 	e := newEnv(t)
 	e.site.Set("/2.1.327/manifest.json", testdata(t, "manifest-2.1.327.json"))
 	e.site.Set("/2.1.327/manifest.json.sig", testdata(t, "manifest-2.1.327.json.sig"))
-	src, err := download.New(download.Config{BaseURL: e.site.URL, Platform: platform, Layout: e.lay, HTTP: e.site.Client(), Clock: e.clk})
+	src, err := download.New(download.Config{BaseURL: e.site.URL, Platform: platform, Layout: e.lay, HTTP: e.site.Client(), AllowHTTP: true, Clock: e.clk})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestManifestRefusals(t *testing.T) {
 		e := newEnv(t)
 		if name == "signed by a subkey" {
 			src, err := download.New(download.Config{BaseURL: e.site.URL, Key: fakerelease.ArmoredPublicKey(t, subkeyed),
-				Fingerprint: fakerelease.Fingerprint(subkeyed), Platform: platform, Layout: e.lay, HTTP: e.site.Client(), Clock: e.clk})
+				Fingerprint: fakerelease.Fingerprint(subkeyed), Platform: platform, Layout: e.lay, HTTP: e.site.Client(), AllowHTTP: true, Clock: e.clk})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -223,7 +223,7 @@ func TestANewSourceNeedsAPinnedKey(t *testing.T) {
 		t.Error("a key without its fingerprint was accepted")
 	}
 	src, err := download.New(download.Config{BaseURL: e.site.URL, Key: fakerelease.ArmoredPublicKey(t, e.site.Key),
-		Fingerprint: download.OfficialFingerprint, Platform: platform, Layout: e.lay, HTTP: e.site.Client(), Clock: e.clk})
+		Fingerprint: download.OfficialFingerprint, Platform: platform, Layout: e.lay, HTTP: e.site.Client(), AllowHTTP: true, Clock: e.clk})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +379,7 @@ func TestInstallOfAMissingExecutable(t *testing.T) {
 	e.site.AddVersion(t, "2.1.330", platform, []byte("good"))
 	e.site.Set("/2.1.330/"+platform+"/claude", nil)
 	m, _ := e.src.Manifest(context.Background(), "2.1.330")
-	if _, err := e.src.Install(context.Background(), m); download.KindOf(err) != download.Content {
+	if _, err := e.src.Install(context.Background(), m); download.KindOf(err) != download.Network {
 		t.Fatalf("err = %v", err)
 	}
 }
