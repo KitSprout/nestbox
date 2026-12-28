@@ -20,8 +20,8 @@ func TestTheCommandsOfTheHelpAreRead(t *testing.T) {
 	if got := ParseCommands(claudeHelp()); !slices.Equal(got, listed) {
 		t.Errorf("read %q", got)
 	}
-	all := slices.Sorted(slices.Values(append(slices.Clone(listed), "bridge", "daemon", "project", "rc", "remote",
-		"remote-control", "sandbox", "self-hosted-runner", "sync", "workspace-trust")))
+	all := slices.Sorted(slices.Values(append(slices.Clone(listed), "bridge", "daemon", "edit-memory-settings", "project", "rc", "remote",
+		"remote-control", "sandbox", "self-hosted-agent-proxy", "self-hosted-runner", "sync", "workspace-trust")))
 	if !slices.Equal(CommandNames, all) {
 		t.Errorf("the built-in list %q, want %q", CommandNames, all)
 	}
@@ -48,6 +48,10 @@ func TestOnlyWhatACommandsSectionListsIsAName(t *testing.T) {
 		{"a command of a command", "Commands:\n  claude mcp list  text\n  mcp list  text\n  mcp  servers\n", "mcp"},
 		{"one space", "Commands:\n  mcp servers\n", ""},
 		{"capitals", "Commands:\n  Mcp  servers\n  MCP  servers\n  mCp  servers\n", ""},
+		{"slash commands", "Slash commands:\n  help  Show help\nCommands:\n  mcp  servers\n", "mcp"},
+		{"groups", "Commands:\n  session\n    attach <id>  open\n    rm <id>  remove\n  mcp  servers\n", "mcp"},
+		{"text behind the section", "Commands:\n  mcp  servers\n\nRun one with --help for more.\n  fix  a word\n", "mcp"},
+		{"no description", "Commands:\n  frob\n  mcp  servers\n", "mcp"},
 		{"not names", "Commands:\n  -p  print\n  1st  one\n  a|  two\n  |b  three\n  c,d  four\n", ""},
 		{"tabs for the indentation", "Commands:\n\tmcp  servers\n\t\tdeeper  no\n  rm  other\n", "mcp"},
 		{"a tab before the description", "Commands:\n  mcp\tservers\n  rm  remove\n", "rm"},
@@ -114,9 +118,26 @@ func TestTheOptionsOfTheHelpTakeWhatTheirPlaceholdersShow(t *testing.T) {
 	}
 }
 
+// What the real program runs behind an option, by the help it then prints.
+func TestTheCommandsBehindAnOption(t *testing.T) {
+	t.Parallel()
+	want := []string{"accept-program", "agents", "auth", "auto-mode", "doctor", "edit-memory-settings", "gateway", "import", "install",
+		"mcp", "plugin", "plugins", "project", "purge", "rc", "remote-control", "sandbox", "setup-token", "ultrareview", "update",
+		"upgrade", "workspace-trust"}
+	var got []string
+	for _, n := range CommandNames {
+		if RunsCommand([]string{"--model", "opus", n}, CommandNames) {
+			got = append(got, n)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
 func TestWhichArgumentsRunACommand(t *testing.T) {
 	t.Parallel()
-	names := []string{"mcp", "doctor"}
+	names := append([]string{"frob"}, CommandNames...)
 	for _, c := range []struct {
 		args []string
 		want bool
@@ -146,6 +167,12 @@ func TestWhichArgumentsRunACommand(t *testing.T) {
 		{[]string{"--add-dir"}, false},
 		{[]string{"--verbose", "-c", "--model", "opus", "--debug", "api", "doctor"}, true},
 		{[]string{"--model", "mcp", "hello"}, false},
+		{[]string{"frob"}, true},
+		{[]string{"--verbose", "frob"}, false},
+		{[]string{"stop", "12"}, true},
+		{[]string{"--model", "opus", "stop"}, false},
+		{[]string{"-c", "logs", "look", "odd"}, false},
+		{[]string{"--verbose", "sync", "the", "files"}, false},
 	} {
 		if got := RunsCommand(c.args, names); got != c.want {
 			t.Errorf("%q: %v", c.args, got)

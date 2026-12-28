@@ -7,13 +7,19 @@ import (
 )
 
 // CommandNames are the built-in names of Claude Code's own commands: those
-// that claude --help lists and those it leaves out (bridge, daemon, project,
-// rc, remote, remote-control, sandbox, self-hosted-runner, sync,
-// workspace-trust). Sorted.
-var CommandNames = []string{"accept-program", "agents", "attach", "auth", "auto-mode", "bridge", "daemon", "doctor", "gateway", "import",
-	"install", "kill", "logs", "mcp", "plugin", "plugins", "project", "purge", "rc", "remote", "remote-control",
-	"respawn", "rm", "sandbox", "self-hosted-runner", "setup-token", "stop", "sync", "ultrareview", "update", "upgrade",
+// that claude --help lists and those known that it leaves out (bridge, daemon,
+// edit-memory-settings, project, rc, remote, remote-control, sandbox,
+// self-hosted-agent-proxy, self-hosted-runner, sync, workspace-trust). Sorted.
+var CommandNames = []string{"accept-program", "agents", "attach", "auth", "auto-mode", "bridge", "daemon", "doctor", "edit-memory-settings",
+	"gateway", "import", "install", "kill", "logs", "mcp", "plugin", "plugins", "project", "purge", "rc", "remote", "remote-control",
+	"respawn", "rm", "sandbox", "self-hosted-agent-proxy", "self-hosted-runner", "setup-token", "stop", "sync", "ultrareview", "update", "upgrade",
 	"workspace-trust"}
+
+// firstWordOnly are those of CommandNames that are commands as the first word
+// alone: behind an option Claude Code 2.1.358 takes them for a message, and its
+// help does not tell them from the others.
+var firstWordOnly = []string{"attach", "bridge", "daemon", "kill", "logs", "remote", "respawn", "rm", "self-hosted-agent-proxy",
+	"self-hosted-runner", "stop", "sync"}
 
 // commandEntry is an entry of a commands section without its indentation: the
 // name, with its aliases, its arguments, and the description when it is on the
@@ -23,12 +29,14 @@ var commandEntry = regexp.MustCompile(`^([a-z][a-z0-9-]*(?:\|[a-z][a-z0-9-]*)*)(
 // ParseCommands reads the names of the commands that a claude --help lists,
 // sorted, each alias as a name of its own. A false name would take a user's
 // first message for a command, so only the entries of a section headed
-// "...commands:" count, at the indentation of its first line, and only in the
-// form of an entry.
+// "...commands:" count (slash commands are none), up to the next line at the
+// margin, at the indentation of its first line, and only in the form of an
+// entry. One without a description is not read.
 func ParseCommands(text string) []string {
 	lines := strings.Split(string(StripANSI([]byte(text))), "\n")
 	var names []string
 	in, indent := false, ""
+	isEntry := func(s string) bool { m := commandEntry.FindStringSubmatch(s); return m != nil && m[2] != "" }
 	for i, line := range lines {
 		line = strings.TrimRight(line, " \t")
 		entry := strings.TrimLeft(line, " \t")
@@ -36,16 +44,18 @@ func ParseCommands(text string) []string {
 		switch {
 		case line == "":
 		case lead == "" && strings.HasSuffix(strings.ToLower(line), "commands:"):
-			in, indent = true, ""
+			in, indent = !strings.Contains(strings.ToLower(line), "slash"), ""
 		case lead == "":
-			in = in && !strings.HasSuffix(line, ":")
+			in = in && indent == "" && !strings.HasSuffix(line, ":")
 		case in:
 			if indent == "" {
 				indent = lead
 			}
 			m := commandEntry.FindStringSubmatch(entry)
-			// Without a description on its line, it stands below, deeper.
-			if lead == indent && m != nil && (m[2] != "" || i+1 < len(lines) && deeper(lines[i+1], indent)) {
+			// Without a description on its line, it stands below, deeper; an entry
+			// there says that this is the title of a group.
+			if lead == indent && m != nil && (m[2] != "" || i+1 < len(lines) && deeper(lines[i+1], indent) &&
+				!isEntry(strings.TrimSpace(lines[i+1]))) {
 				names = append(names, strings.Split(m[1], "|")...)
 			}
 		}
@@ -67,7 +77,7 @@ const (
 	noValue   takes = iota
 	oneValue        // <x>: the next word, whatever it is
 	mayValue        // [x]: the next word, unless it begins with a dash
-	allValues       // <x...>: every word up to one that begins with a dash
+	allValues       // <x...>: the words up to one that begins with a dash
 )
 
 // claudeOptions are the options of claude and what each takes, as the help of
@@ -98,13 +108,16 @@ var claudeOptions = map[string]takes{
 }
 
 // RunsCommand tells whether Claude Code runs a command for these arguments:
-// the first word that is neither an option nor an option's value is one of
-// names. Behind an option that is not known, a group of short ones or a "--",
-// none is told.
+// the first one is one of names, or the first word that is neither an option nor
+// an option's value is a built-in name that counts there too. Behind an option
+// that is not known, a group of short ones or a "--", none is told.
 func RunsCommand(args, names []string) bool {
 	for i := 0; i < len(args); i++ {
 		if !strings.HasPrefix(args[i], "-") {
-			return slices.Contains(names, args[i])
+			if i == 0 {
+				return slices.Contains(names, args[i])
+			}
+			return slices.Contains(CommandNames, args[i]) && !slices.Contains(firstWordOnly, args[i])
 		}
 		name, _, joined := strings.Cut(args[i], "=")
 		t, known := claudeOptions[name]

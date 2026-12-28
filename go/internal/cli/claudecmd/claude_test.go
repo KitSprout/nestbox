@@ -76,7 +76,7 @@ func TestACommandOfClaudeCodesOwnOpensNoSession(t *testing.T) {
 		command bool
 	}{
 		{"frob it", odd, true},
-		{"--model opus frob", odd, true},
+		{"--model opus frob", odd, false},
 		{"frob it", nil, false},
 		{"--model opus frob", nil, false},
 		{"-c mcp list", nil, true},
@@ -85,6 +85,8 @@ func TestACommandOfClaudeCodesOwnOpensNoSession(t *testing.T) {
 		{"doctor", odd, true},
 		{"fix the mcp", nil, false},
 		{"fix the frob", odd, false},
+		{"stop 12", nil, true},
+		{"--model opus stop", nil, false},
 	} {
 		in := strings.Fields(c.in)
 		p := planClaude(in, c.warden, true, true)

@@ -287,6 +287,9 @@ func TestACommandIsRunOnceForBoth(t *testing.T) {
 }
 
 func TestEveryCapabilityHasTheMeansToFindItOut(t *testing.T) {
+	if slices.ContainsFunc(Needed(), func(c decl.Capability) bool { return c.Name == "command_names" }) {
+		t.Error("a version is held for the names of its commands")
+	}
 	for _, c := range Capabilities {
 		_, help := helps[c.Name]
 		_, answer := answers[c.Name]
