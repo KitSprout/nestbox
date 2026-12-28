@@ -71,7 +71,7 @@ func (cv *session) status(s string) {
 	b := []byte(fill("open_session_record", "pid", strconv.Itoa(os.Getpid()), "session", cv.localID(),
 		"status", s, "socket", inString(cv.socket)))
 	if cv.job != "" {
-		b = []byte(fill("background_session_record", "pid", strconv.Itoa(os.Getpid()), "session", cv.localID(), "job", cv.job,
+		b = []byte(fill("open_session_record/background", "pid", strconv.Itoa(os.Getpid()), "session", cv.localID(), "job", cv.job,
 			"status", s, "socket", inString(cv.socket), "bridge", inString(cv.bridge)))
 	}
 	p := recordPath()

@@ -335,7 +335,7 @@ Your claude.ai usage limit has reset. Continue the task you were working on when
 == open_session_record 2.1.358 2026-12-28 program
 {"pid":{{pid}},"sessionId":"{{session}}","status":"{{status}}","messagingSocketPath":"{{socket}}"}
 
-== background_session_record 2.1.358 2026-12-28 program
+== open_session_record/background 2.1.358 2026-12-28 program
 {"pid":{{pid}},"sessionId":"{{session}}","jobId":"{{job}}","status":"{{status}}","messagingSocketPath":"{{socket}}","bridgeSessionId":"{{bridge}}"}
 
 == prompt_line 2.1.355 2026-12-22 run
