@@ -42,6 +42,10 @@ func (s Service) Folder() (short string, ok bool) {
 	return "", false
 }
 
+// Parts is the kind and the name, for what takes both, as the places of the
+// service's files do.
+func (s Service) Parts() (kind, name string) { return s.Kind, s.Name }
+
 // othersPlace is where the services that are no folder's stand among the
 // folders' short names, none of which has a colon.
 const othersPlace = "ext:"

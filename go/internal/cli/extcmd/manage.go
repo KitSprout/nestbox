@@ -66,7 +66,11 @@ func services(r *console.Run, l extension.Listing) {
 			o.Heading(fmt.Sprintf("%s: its background service ended at %s %s", e.Name, textfmt.Time(s.LastEnd.At, nil), how))
 			lines = s.LastEnd.Lines
 		default:
-			o.Heading(fmt.Sprintf("%s: its background service is %s", e.Name, s.State))
+			state := s.State
+			if why := textfmt.StateReasons[s.Reason]; why != "" {
+				state += ", " + why
+			}
+			o.Heading(fmt.Sprintf("%s: its background service is %s", e.Name, state))
 		}
 		for _, line := range lines {
 			o.Line(2, 2, line)

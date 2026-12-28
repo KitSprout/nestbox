@@ -348,7 +348,7 @@ func renderSettings(t *testing.T, s view.Shown) string {
 func TestTheFolderScreenCountsOnlyTheDenyRulesOfTheServiceSettingsFile(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	writeFile(t, w.Layout.NestSettings("web"), `{"disableAllHooks":false,"enabledPlugins":{"nestbox@inline":true},
+	writeFile(t, w.Layout.ServiceSettings(ipc.Folder("web").Parts()), `{"disableAllHooks":false,"enabledPlugins":{"nestbox@inline":true},
 		"env":{"A":"1","B":"2"},"permissions":{"allow":["mcp__plugin_nestbox_nestbox__status_show"],
 		"deny":["Read(//x/.credentials.json)","Edit(//y/**)"]}}`)
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.json"), `{"permissions":{"deny":["Bash(rm *)"],"allow":["Read"]}}`)
@@ -426,7 +426,7 @@ func TestTheSettingsInEffectAreGroupedByFileWithEachPathOnceAndNothingElse(t *te
 func TestTheSettingsInEffectCountNestboxsOwnAllowRulesUnderTheirFile(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	writeFile(t, w.Layout.NestSettings("web"),
+	writeFile(t, w.Layout.ServiceSettings(ipc.Folder("web").Parts()),
 		`{"permissions":{"allow":["mcp__plugin_nestbox_nestbox__status_show","mcp__plugin_nestbox_nestbox__settings_show"]}}`)
 	text := renderSettings(t, w.show(coretest.Other(), view.ShowArgs{Folder: "web", Effective: true}))
 	if !strings.Contains(text, "2 allow rules nestbox wrote for its own tools; run 'nestbox settings --folder web --effective --json' to list them.") ||

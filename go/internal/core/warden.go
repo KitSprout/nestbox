@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/keeperlink"
+	"nestbox/internal/core/launchspec"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/core/socket"
@@ -63,6 +64,9 @@ type Options struct {
 	// InlineWorkers runs workers as messages of the loop, for component
 	// tests that run the loop until it is quiet.
 	InlineWorkers bool
+	// InlineTakes, with InlineWorkers, is how long the worker of a name takes on
+	// the warden's clock; nil, or 0, is no time.
+	InlineTakes func(name string) time.Duration
 	// PluginProtocol is the current plugin protocol the warden serves; zero
 	// takes the program's own (tests set a later one to see requests of an
 	// older plugin).
@@ -120,18 +124,21 @@ type Warden struct {
 	started    bool
 	closed     bool
 
-	db        *store.DB
-	ev        *events.Store
-	newer     *store.NewerError // set: the database is for a newer reader; nothing is managed
-	older     *store.OlderError // set: the stored data is of an earlier form, or lost with copies that cannot be read; nothing is managed
-	set       *settings.Set
-	files     settingsfile.Files // nestbox's settings files, read against reg
-	facts     *facts.Table
-	factOwner map[facts.Fact]string // the module that writes each fact
-	ops       map[string]decl.Op
-	forms     map[string]decl.Command // the commands whose answers have a public form, by operation
-	tools     map[string]decl.Tool
-	routes    map[string]Handler
+	db    *store.DB
+	ev    *events.Store
+	newer *store.NewerError // set: the database is for a newer reader; nothing is managed
+	older *store.OlderError // set: the stored data is of an earlier form, or lost with copies that cannot be read; nothing is managed
+	set   *settings.Set
+	// read: the settings files gave a reading at some time; unread: they gave none
+	// since the start, so set is the defaults and nothing is changed by them.
+	read, unread bool
+	files        settingsfile.Files // nestbox's settings files, read against reg
+	facts        *facts.Table
+	factOwner    map[facts.Fact]string // the module that writes each fact
+	ops          map[string]decl.Op
+	forms        map[string]decl.Command // the commands whose answers have a public form, by operation
+	tools        map[string]decl.Tool
+	routes       map[string]Handler
 
 	signalSubs     map[string][]subscriber[func(Signal)]
 	handSubs       map[string][]subscriber[func(Signal)] // signals of sessions opened by hand
@@ -139,10 +146,9 @@ type Warden struct {
 	factSubs       map[facts.Fact][]subscriber[func(facts.Change)]
 	notifySubs     map[string][]subscriber[func(any)]
 	keeperSubs     []func(ipc.Message)
-	extServices    []func() []ipc.LaunchSpec
 	updateSubs     []subscriber[func(*UpdateRequest)]
 	idleFns        map[string]func(ipc.Service, []byte)
-	specParts      []SpecContributor
+	specs          launchspec.Builder
 	startInputs    []func(done func()) bool
 	statusParts    []statusdoc.Part
 	textParts      []hooktext.Contributor
@@ -234,7 +240,7 @@ func New(o Options, mods ...Module) (*Warden, error) {
 	}
 	w.reg = reg
 	w.files = settingsfile.Files{Layout: o.Layout, Registry: reg, Log: w.log, Unknown: o.UnknownKeys}
-	w.set = o.Settings
+	w.set, w.read = o.Settings, o.Settings != nil
 	if w.set == nil {
 		set, rep := reg.Parse(nil)
 		if set == nil {

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"nestbox/internal/ipc"
 )
 
 // The user adds the example extension and lets the sessions of one folder
@@ -68,7 +70,7 @@ func TestAnExtensionsActionRunsOnlyInTheFoldersTheUserNamed(t *testing.T) {
 		}
 	}
 	for _, f := range []string{"entry", "web"} {
-		if b, err := os.ReadFile(m.data("run", "nests", f, "settings.json")); err != nil || !strings.Contains(string(b), `"mcp__plugin_nestbox_nestbox__ext_*"`) {
+		if b, err := os.ReadFile(m.data("run", "services", ipc.Folder(f).Kind, f, "settings.json")); err != nil || !strings.Contains(string(b), `"mcp__plugin_nestbox_nestbox__ext_*"`) {
 			t.Errorf("the service settings of %s have no rule for the extensions' tools: %v", f, err)
 		}
 	}

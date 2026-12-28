@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
 )
 
@@ -448,6 +449,6 @@ func (m *Module) sandboxNow(cc claudeContent) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().NestSettings(short)}
+	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().ServiceSettings(ipc.Folder(short).Parts())}
 	return view.SandboxLine(view.SandboxOf(ccsettings.ReadEffective(files, values.StartMode(m.c, m.c.Settings(), short)))), true
 }

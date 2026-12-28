@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
 )
 
@@ -198,7 +199,7 @@ func (rd *Reader) menuOf(short string, own []decl.Key) ([]MenuSetting, error) {
 	if err != nil {
 		return nil, err
 	}
-	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: rd.c.Layout().NestSettings(short)}
+	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: rd.c.Layout().ServiceSettings(ipc.Folder(short).Parts())}
 	contents := ccsettings.ReadAll(files)
 	set, k := rd.c.Settings(), keysFor(short)
 	out := []MenuSetting{rd.menuClaude(short, ccModel, contents, files.ManagedErr), rd.menuClaude(short, ccSandbox, contents, files.ManagedErr)}

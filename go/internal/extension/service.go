@@ -1,6 +1,7 @@
 package extension
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -103,6 +104,9 @@ type ServiceNote struct {
 	// Ends are the runs in a row that ended before the keeper's stable time.
 	Ends    int         `json:"ends"`
 	LastEnd *ServiceEnd `json:"last_end"`
+	// WaitsFor is what its launch spec waits for while it does not run, a reason
+	// code; "" when it waits for nothing.
+	WaitsFor string `json:"waits_for,omitempty"`
 	// Record is the digest of the extension's record the spec the keeper
 	// holds was built from (RecordDigest).
 	Record string `json:"record,omitempty"`
@@ -152,6 +156,7 @@ func ReadServiceNote(lay layout.Layout, name string) ServiceNote {
 // --json.
 type ListedService struct {
 	State   string      `json:"state" doc:"running; starting; restarting, between a run that ended and the next; off, turned off by hand; or held, gained by the folder it runs in and not yet allowed"`
+	Reason  string      `json:"reason" doc:"what it waits for before it can start: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; null when it waits for nothing" is:"text or null"`
 	Since   *time.Time  `json:"since" doc:"since when it runs; null while it does not"`
 	LastEnd *ServiceEnd `json:"last_end" doc:"how its last run that ended by itself ended; null before any did"`
 }
@@ -165,6 +170,9 @@ func (x *Installed) listedService() *ListedService {
 	l := &ListedService{State: ServiceShown(n.State, x.Record.ServiceOff), LastEnd: n.LastEnd}
 	if x.ServiceHeld() {
 		l.State = ServiceHeld
+	}
+	if l.State == ServiceStarting {
+		l.Reason = n.WaitsFor
 	}
 	if l.State == ServiceRunning && !n.Since.IsZero() {
 		since := n.Since
@@ -225,16 +233,16 @@ func Lines(text string) []string {
 	return out
 }
 
-// ServiceSpec is the launch spec of the extension's background service: run in its data folder with environ, the
-// environment of a folder's service, with the folder of the nestbox program
-// first in PATH, as nestbox runs a program for an item of the inbox. why
-// says why there is none now.
-func (x *Installed) ServiceSpec(environ []string) (spec ipc.LaunchSpec, why string) {
+// ServiceSpec fills in the launch spec of the extension's background service: run
+// in its data folder with environ, the environment that services inherit, with the
+// folder of the nestbox program first in PATH, as nestbox runs a program for an
+// item of the inbox. why says why there is none now.
+func (x *Installed) ServiceSpec(environ []string, spec *ipc.LaunchSpec) (why string) {
 	switch {
 	case x.Manifest == nil || x.Manifest.Service == nil:
-		return spec, "it has no background service"
+		return cmp.Or(x.Problem, "it has no background service")
 	case x.Problem != "":
-		return spec, x.Problem
+		return x.Problem
 	}
 	environ = FirstInPath(environ, []string{filepath.Dir(x.lay.Bin())})
 	r := Run{Ext: x, Command: manifest.Command{Run: x.Manifest.Service.Run}, Caller: ByNestbox, Environ: environ}
@@ -244,11 +252,10 @@ func (x *Installed) ServiceSpec(environ []string) (spec ipc.LaunchSpec, why stri
 	if !strings.Contains(exe, "/") {
 		p, err := manifest.LookPathIn(env)(exe)
 		if err != nil {
-			return spec, fmt.Sprintf("its program %s is not found", exe)
+			return fmt.Sprintf("its program %s is not found", exe)
 		}
 		exe = p
 	}
-	spec = ipc.LaunchSpec{Service: ipc.Extension(x.Name), Exe: exe, Args: args[1:], Cwd: x.lay.ExtensionData(x.Name),
-		Env: env, Restart: ipc.DefaultRestart(), StopGrace: ipc.Duration(ipc.StopGrace)}
-	return spec.WithID(), ""
+	spec.Exe, spec.Args, spec.Cwd, spec.Env = exe, args[1:], x.lay.ExtensionData(x.Name), env
+	return ""
 }

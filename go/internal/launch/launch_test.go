@@ -23,7 +23,7 @@ func TestAServiceStartsWithItsCommandLineAndItsSettingsFile(t *testing.T) {
 	s := w.spec("alpha")
 	l := w.h.Layout
 	want := []string{"remote-control", "--name", "box/alpha", "--remote-control-session-name-prefix", "box-alpha",
-		"--settings", l.NestSettings("alpha"), "--debug-file", l.NestDebugLog("alpha")}
+		"--settings", l.ServiceSettings(ipc.Folder("alpha").Parts()), "--debug-file", l.NestDebugLog("alpha")}
 	if strings.Join(s.Args, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("args %q\nwant %q", s.Args, want)
 	}
@@ -36,7 +36,7 @@ func TestAServiceStartsWithItsCommandLineAndItsSettingsFile(t *testing.T) {
 	if hasArg(s.Args, "--permission-mode") || hasArg(s.Args, "--capacity") || hasArg(s.Args, "--spawn") {
 		t.Error("options nobody set are not passed")
 	}
-	if _, err := os.Stat(l.NestSettings("alpha")); err != nil {
+	if _, err := os.Stat(l.ServiceSettings(ipc.Folder("alpha").Parts())); err != nil {
 		t.Fatal("the settings file is there before the service starts")
 	}
 	if s := w.service("alpha"); s.State != ipc.StateRunning {
@@ -86,8 +86,8 @@ func TestTheDataLocationRuleCoversTheServiceSettingsFiles(t *testing.T) {
 		}
 	}
 	dir := strings.TrimSuffix(edit, "**")
-	if !strings.HasPrefix(w.h.Layout.NestSettings("alpha"), dir) || !strings.HasSuffix(edit, "/**") {
-		t.Fatalf("rule %q does not cover %s", edit, w.h.Layout.NestSettings("alpha"))
+	if !strings.HasPrefix(w.h.Layout.ServiceSettings(ipc.Folder("alpha").Parts()), dir) || !strings.HasSuffix(edit, "/**") {
+		t.Fatalf("rule %q does not cover %s", edit, w.h.Layout.ServiceSettings(ipc.Folder("alpha").Parts()))
 	}
 }
 
@@ -107,7 +107,7 @@ func TestTheFileProtectionsSetOffReachAServiceAtItsNextStart(t *testing.T) {
 	if len(w.denyRules("alpha")) == 0 {
 		t.Fatal("the running service's settings file is never edited")
 	}
-	next := w.fileText(w.h.Layout.NestSettingsNext("alpha"))
+	next := w.fileText(w.h.Layout.ServiceSettingsNext(ipc.Folder("alpha").Parts()))
 	if next == "" || strings.Contains(next, "deny") {
 		t.Fatalf("the next file waits beside it, without deny rules:\n%s", next)
 	}
@@ -118,10 +118,10 @@ func TestTheFileProtectionsSetOffReachAServiceAtItsNextStart(t *testing.T) {
 	if len(w.denyRules("alpha")) != 0 {
 		t.Fatal("the next start has no deny rules")
 	}
-	if !strings.Contains(w.fileText(w.h.Layout.NestSettingsPrev("alpha")), "deny") {
+	if !strings.Contains(w.fileText(w.h.Layout.ServiceSettingsPrev(ipc.Folder("alpha").Parts())), "deny") {
 		t.Fatal("the file before is kept as settings.prev.json")
 	}
-	if _, err := os.Stat(w.h.Layout.NestSettingsNext("alpha")); err == nil {
+	if _, err := os.Stat(w.h.Layout.ServiceSettingsNext(ipc.Folder("alpha").Parts())); err == nil {
 		t.Fatal("the next file was swapped in")
 	}
 	if s := w.service("alpha"); s.PID == pid || s.State != ipc.StateRunning {
@@ -384,7 +384,7 @@ func TestAServiceKeepsRunningWhileTheLoginShellIsReadAgain(t *testing.T) {
 func TestAChangedServiceFileIsPutBackAndRecorded(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "alpha")
-	path := w.h.Layout.NestSettings("alpha")
+	path := w.h.Layout.ServiceSettings(ipc.Folder("alpha").Parts())
 	good := w.fileText(path)
 	pid := w.service("alpha").PID
 	if err := os.WriteFile(path, []byte("{\"permissions\":{\"deny\":[]}}"), 0o600); err != nil {
@@ -422,7 +422,7 @@ func TestAChangedFileOfABusyFolderRestartsItWhenItGoesIdle(t *testing.T) {
 	w := newWorld(t, "alpha")
 	w.setBusy("alpha", true)
 	pid := w.service("alpha").PID
-	if err := os.WriteFile(w.h.Layout.NestSettings("alpha"), []byte("{}"), 0o600); err != nil {
+	if err := os.WriteFile(w.h.Layout.ServiceSettings(ipc.Folder("alpha").Parts()), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	w.advance(time.Minute)
@@ -439,7 +439,7 @@ func TestAChangedFileOfABusyFolderRestartsItWhenItGoesIdle(t *testing.T) {
 func TestTheWardenKnowsAfterARestartWhatToPutBack(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "alpha")
-	path := w.h.Layout.NestSettings("alpha")
+	path := w.h.Layout.ServiceSettings(ipc.Folder("alpha").Parts())
 	good := w.fileText(path)
 	w.h.Restart()
 	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
@@ -454,12 +454,12 @@ func TestTheWardenKnowsAfterARestartWhatToPutBack(t *testing.T) {
 func TestARemovedFoldersFilesAreTakenAway(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "alpha")
-	if _, err := os.Stat(w.h.Layout.Nest("alpha")); err != nil {
+	if _, err := os.Stat(w.h.Layout.ServiceFiles(ipc.Folder("alpha").Parts())); err != nil {
 		t.Fatal(err)
 	}
 	w.c.Notify(core.NotifyFolderRemoved, core.FolderRemoved{Short: "alpha", Path: "/p/alpha"})
 	w.h.Settle()
-	if _, err := os.Stat(w.h.Layout.Nest("alpha")); err == nil {
+	if _, err := os.Stat(w.h.Layout.ServiceFiles(ipc.Folder("alpha").Parts())); err == nil {
 		t.Fatal("the folder's generated files remain")
 	}
 }
@@ -469,7 +469,7 @@ func TestAFailedWriteKeepsTheSpecAndIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "alpha")
 	before := w.spec("alpha")
-	prev := w.h.Layout.NestSettingsPrev("alpha")
+	prev := w.h.Layout.ServiceSettingsPrev(ipc.Folder("alpha").Parts())
 	w.writeSettings("[protect]\nfiles = false\n", "")
 	// A folder where the previous file belongs makes the step fail.
 	if err := os.MkdirAll(filepath.Join(prev, "x"), 0o700); err != nil {
@@ -538,7 +538,7 @@ func (w *world) unblock(path string) {
 //gate:slow seven whole wardens, each with its database, a fake keeper and several fsynced file writes
 func TestAWaitingFileThatCannotBeWrittenIsTriedLessAndLessOften(t *testing.T) {
 	t.Parallel()
-	next := func(w *world) string { return w.h.Layout.NestSettingsNext("alpha") }
+	next := func(w *world) string { return w.h.Layout.ServiceSettingsNext(ipc.Folder("alpha").Parts()) }
 	wantStepWaits(t, next, func(w *world) { w.writeSettings("[protect]\nfiles = false\n", "") },
 		func(w *world) bool { return w.fileText(next(w)) != "" })
 }
@@ -550,7 +550,7 @@ func (w *world) protectionsOff() {
 	w.restartNow("alpha")
 }
 
-func prevFile(w *world) string { return w.h.Layout.NestSettingsPrev("alpha") }
+func prevFile(w *world) string { return w.h.Layout.ServiceSettingsPrev(ipc.Folder("alpha").Parts()) }
 
 //gate:slow seven whole wardens, each with its database, a fake keeper and several fsynced file writes
 func TestARestartWhoseFileCannotBePutInPlaceIsTriedLessAndLessOften(t *testing.T) {
@@ -584,7 +584,7 @@ func (w *world) runsEnded() []string {
 func TestTheEndOfARunOfFailuresIsLoggedOnceWithTheirNumber(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "alpha")
-	next := w.h.Layout.NestSettingsNext("alpha")
+	next := w.h.Layout.ServiceSettingsNext(ipc.Folder("alpha").Parts())
 	w.block(next)
 	w.writeSettings("[protect]\nfiles = false\n", "") // a file that waits for its restart
 	w.advance(stepWaits[0])

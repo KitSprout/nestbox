@@ -421,7 +421,7 @@ func TestOnlyTheTemporaryEntriesAreDeletedAndNeverWhatALinkPointsTo(t *testing.T
 			t.Fatal(err)
 		}
 		_ = lchtimes(logLink, old)
-		nestFile = filepath.Join(lay.Nest("web"), "settings.json")
+		nestFile = filepath.Join(lay.ServiceFiles(ipc.Folder("web").Parts()), "settings.json")
 		file(t, now, nestFile, 100, 9000*time.Hour)
 	}})
 	if exists(oldTmp) || exists(link) {
@@ -575,7 +575,7 @@ func TestEachFoldersMemoryAndLogUseAreInTheStatus(t *testing.T) {
 	r := newRig(t, rigOpts{folders: []string{"web", "docs", "idle"}, before: func(lay layout.Layout) {
 		file(t, coretest.Start, filepath.Join(lay.NestLogs("web"), "debug.log"), 3*mb, 0)
 		file(t, coretest.Start, filepath.Join(lay.NestLogs("docs"), "debug.log"), mb/2, 0)
-		file(t, coretest.Start, filepath.Join(lay.Nest("docs"), "settings.json"), mb/2, 0)
+		file(t, coretest.Start, filepath.Join(lay.ServiceFiles(ipc.Folder("docs").Parts()), "settings.json"), mb/2, 0)
 	}, limits: `log_file_mb = "off"`})
 	r.procs.Add(
 		proc.Info{PID: 100, PPID: 1, PGID: 100}, proc.Info{PID: 101, PPID: 100, PGID: 100},

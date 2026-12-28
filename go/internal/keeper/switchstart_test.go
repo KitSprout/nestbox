@@ -56,6 +56,7 @@ func TestTheNewVersionTakesOverFromAnOlderKeeper(t *testing.T) {
 	}
 	older := []byte(olderState)
 	if err := errors.Join(putFile(l.SwitchJournal(), string(journal)), putFile(l.KeeperState(), olderState),
+		putFile(filepath.Join(l.OlderServiceFiles(), "web", "settings.json"), "{}"),
 		putFile(filepath.Join(l.BackupSet(set), "manifest.json"), `{"schema": 1, "id": "`+set+`", "files": []}`),
 		putFile(filepath.Join(l.BackupSet("set-20260101T000000Z-0.4.0"), "manifest.json"), `{"schema": 1}`)); err != nil {
 		t.Fatal(err)
@@ -113,6 +114,9 @@ func TestTheNewVersionTakesOverFromAnOlderKeeper(t *testing.T) {
 	}
 	setThere(t, l, set, true)
 	setThere(t, l, "set-20260101T000000Z-0.4.0", false)
+	if _, err := os.Stat(filepath.Join(l.OlderServiceFiles(), "web", "settings.json")); err != nil {
+		t.Errorf("the file that the service of a version gone back to uses: %v", err)
+	}
 	if got, _ := os.ReadFile(l.KeeperState()); !bytes.Equal(got, older) {
 		t.Errorf("the older version's state file is now\n%s", got)
 	}
@@ -879,7 +883,7 @@ func TestASwitchThatHadSucceededIsEnded(t *testing.T) {
 	l := switchHost(t)
 	converted(t, l)
 	repoint(t, l.Bin(), l.NestboxExe(switchTo))
-	if err := putFile(l.KeeperState(), olderState); err != nil {
+	if err := errors.Join(putFile(l.KeeperState(), olderState), putFile(filepath.Join(l.OlderServiceFiles(), "web", "settings.json"), "{}")); err != nil {
 		t.Fatal(err)
 	}
 	writeState(t, l, State{})
@@ -895,6 +899,9 @@ func TestASwitchThatHadSucceededIsEnded(t *testing.T) {
 	setThere(t, l, setName, true)
 	if _, err := os.Stat(l.KeeperState()); err == nil {
 		t.Error("the older state file is still there")
+	}
+	if _, err := os.Stat(l.OlderServiceFiles()); err == nil {
+		t.Error("the services' files at their former place are still there")
 	}
 }
 
