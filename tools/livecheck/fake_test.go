@@ -103,7 +103,7 @@ func (w *world) Under(_ context.Context, roots []string) ([]string, error) {
 	if !w.late || !w.uninstalled {
 		return nil, nil
 	}
-	_ = os.MkdirAll(filepath.Join(w.l.p.Data, "logs", "nests", entryName), 0o700)
+	_ = os.MkdirAll(filepath.Join(w.l.p.Data, "logs", "services", "entry", entryName), 0o700)
 	return []string{"84113 " + filepath.Join(w.l.p.Data, "versions", "claude", "2.1.345", "claude") + " remote-control"}, nil
 }
 
@@ -177,7 +177,11 @@ func (w *world) Bootstrap(_ context.Context, domain, plist string) error {
 // serviceLogs writes a folder's service log and one session's log, as a
 // service does at its start.
 func (w *world) serviceLogs(short string) {
-	dir := filepath.Join(w.l.p.Data, "logs", "nests", short)
+	kind := "folder"
+	if short == entryName {
+		kind = "entry"
+	}
+	dir := filepath.Join(w.l.p.Data, "logs", "services", kind, short)
 	must(w.t, os.MkdirAll(dir, 0o700))
 	line := "2027-01-15T08:00:00.000Z [DEBUG] " + registeredLine + "env_" + short + "1\n"
 	must(w.t, os.WriteFile(filepath.Join(dir, "debug.log"), []byte(line), 0o600))

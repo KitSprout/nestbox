@@ -92,7 +92,7 @@ func TestTheDebugLogsGiveRegistrationFailuresHeartbeatsAndCauses(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "debug-cse_abc.log"), []byte(session), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := readDebug(service, start, now)
+	s := readDebug([]string{service}, start, now)
 	want := debugSignals{Readable: true, Registered: true, EnvID: "env_abc", LastFailure: start.Add(6 * time.Minute),
 		LastHeartbeat: start.Add(5 * time.Minute), Owing: true}
 	if s != want {
@@ -103,10 +103,10 @@ func TestTheDebugLogsGiveRegistrationFailuresHeartbeatsAndCauses(t *testing.T) {
 	if err := os.WriteFile(service, []byte(auth), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if s := readDebug(service, start, now); s.Reason != reasonLoginInvalid {
+	if s := readDebug([]string{service}, start, now); s.Reason != reasonLoginInvalid {
 		t.Fatalf("reason %q", s.Reason)
 	}
-	if s := readDebug(filepath.Join(dir, "absent", "debug.log"), start, now); s.Readable {
+	if s := readDebug([]string{filepath.Join(dir, "absent", "debug.log")}, start, now); s.Readable {
 		t.Fatal("an absent log reads as readable")
 	}
 }

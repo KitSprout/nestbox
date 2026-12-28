@@ -161,9 +161,10 @@ func TestPathsOfTheDataLocation(t *testing.T) {
 		l.WardenLog():                          "/d/logs/warden.jsonl",
 		l.KeeperLog():                          "/d/logs/keeper.jsonl",
 		l.InstallLog():                         "/d/logs/install.jsonl",
-		l.NestLogs("web"):                      "/d/logs/nests/web",
-		l.NestDebugLog("web"):                  "/d/logs/nests/web/debug.log",
-		l.ServiceLog("web"):                    "/d/logs/nests/web/service.log",
+		l.ServiceLogs("folder", "web"):         "/d/logs/services/folder/web",
+		l.ServiceDebugLog("folder", "web"):     "/d/logs/services/folder/web/debug.log",
+		l.ServiceLog("folder", "web"):          "/d/logs/services/folder/web/service.log",
+		l.OlderServiceLogs("web"):              "/d/logs/nests/web",
 		l.HookLogs():                           "/d/logs/hooks",
 		l.HookTrace(day):                       "/d/logs/hooks/hooks-20261212.jsonl",
 		l.ToolTrace(day):                       "/d/logs/hooks/tools-20261212.jsonl",
@@ -207,7 +208,7 @@ func TestDirsCoverEveryDirectoryOfTheLayout(t *testing.T) {
 	for _, f := range []string{l.Bin(), l.HostSettings(), l.Rejected() + "/x", l.Removed() + "/x", l.DB(),
 		l.DBBackups() + "/x", l.Confirmed() + "/x", l.ClaudeLink("v"), l.Secrets() + "/x", l.Socket(), l.ServiceFiles("folder", ""),
 		l.Spool() + "/x", l.UsageDir() + "/x", l.Tmp() + "/x", l.ClaudeVersions() + "/v", l.NestboxDir("v"),
-		l.WardenLog(), l.NestLogs("web"), l.HookTrace(time.Time{})} {
+		l.WardenLog(), l.ServiceLogs("folder", ""), l.HookTrace(time.Time{})} {
 		for parent := filepath.Dir(f); parent != l.Data; parent = filepath.Dir(parent) {
 			if !dirs[parent] {
 				t.Errorf("%q, holding %q, is not in Dirs", parent, f)

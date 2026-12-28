@@ -36,7 +36,7 @@ func (w *world) sessionProcUnder(service, pid int, id string) {
 // write when the service resumes the session id and the backend refuses
 // it; the process lives too briefly for a scan to see it.
 func (w *world) resumeRefused(id string) {
-	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-"+id+".log"), lineRefused)
+	w.appendLog(filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-"+id+".log"), lineRefused)
 	w.serviceLog(strings.Replace(lineExitStatus, "%s", id, 1), lineExitError)
 }
 
@@ -147,7 +147,7 @@ func TestARegisteredSessionsResumeThatFailsForAnotherReasonIsItsDeathNotAFailedO
 	w.Advance(time.Minute)
 	w.serviceRun(600)
 	w.Advance(12 * time.Second)
-	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_old.log"), "[ERROR] something else broke")
+	w.appendLog(filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_old.log"), "[ERROR] something else broke")
 	w.serviceLog(strings.Replace(lineExitStatus, "%s", "cse_old", 1), lineExitError)
 	w.Advance(30 * time.Second)
 	if got := w.states(); got["cse_old"] != "active" {
@@ -185,7 +185,7 @@ func TestAnExitFollowedByANewSessionRaisesNoEventAndOneWithoutStillDoes(t *testi
 func TestAFailedNewSessionsEventGivesTheCauseFromItsOwnDebugLog(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.350", nil)
-	debug := filepath.Join(w.Layout.NestLogs("web"), "debug-cse_new.log")
+	debug := filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_new.log")
 	w.appendLog(debug, "[DEBUG] starting", "[ERROR] Error: Workspace not trusted.")
 	w.serviceLog(strings.Replace(lineExitStatus, "%s", "cse_new", 1), lineExitError)
 	w.Advance(30 * time.Second)
@@ -205,7 +205,7 @@ func TestAFailedNewSessionsEventGivesTheCauseFromItsOwnDebugLog(t *testing.T) {
 func TestAFailedNewSessionWithoutACauseOfItsOwnGivesTheServicesLine(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.350", nil)
-	debug := filepath.Join(w.Layout.NestLogs("web"), "debug-cse_new.log")
+	debug := filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_new.log")
 	w.appendLog(debug, "[DEBUG] starting", "[ERROR] Error: The model is overloaded.")
 	w.serviceLog(strings.Replace(lineExitStatus, "%s", "cse_new", 1), lineExitError)
 	w.Advance(30 * time.Second)
@@ -214,7 +214,7 @@ func TestAFailedNewSessionWithoutACauseOfItsOwnGivesTheServicesLine(t *testing.T
 		t.Fatalf("events %+v", evs)
 	}
 	w2 := newWorld(t, "2.1.350", nil)
-	debug2 := filepath.Join(w2.Layout.NestLogs("web"), "debug-cse_new.log")
+	debug2 := filepath.Join(w2.Layout.ServiceLogs("folder", "web"), "debug-cse_new.log")
 	w2.appendLog(debug2, "[DEBUG] starting")
 	w2.serviceLog(strings.Replace(lineExitStatus, "%s", "cse_new", 1), lineExitError)
 	w2.Advance(30 * time.Second)
@@ -251,7 +251,7 @@ func TestAtTheNextStartASessionWhoseRefusalIsInItsDebugLogIsArchived(t *testing.
 	w := newWorld(t, "2.1.350", nil)
 	w.Signal("web", "cse_old", "SessionStart", nil)
 	w.Advance(time.Hour)
-	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_old.log"), lineRefused)
+	w.appendLog(filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_old.log"), lineRefused)
 	// An exit no session explains stands for the one the earlier
 	// build raised for the refused resume.
 	w.serviceLog(lineExitError)

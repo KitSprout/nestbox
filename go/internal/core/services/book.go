@@ -37,6 +37,9 @@ type Options struct {
 	Write func(of ipc.Service, fn func(*store.Tx) error, after func())
 	// Listed reports whether the keeper is to hold the service.
 	Listed func(ipc.Service) bool
+	// Ended is told of each run that ended without nestbox asking, once it is in the
+	// record.
+	Ended func(End)
 }
 
 // NewBook is a book with no record yet.
@@ -169,6 +172,9 @@ func (b *Book) take(p ipc.ServiceProc, keeper string) {
 		b.run(r, now, at.now)
 	}
 	b.save(was, r)
+	if end, ok := was.unasked(at); ok {
+		b.o.Ended(end)
+	}
 }
 
 // run follows the run under way of r: once it is no short one, those before it in a

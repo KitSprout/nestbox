@@ -33,6 +33,11 @@ web, read 2026-12-31 09:30
   session:               studio/web/1  working, last signal 2026-12-31 09:29
   7 values at their normal state are not shown.
 
+Services of extensions
+NAME  STATE  RESTARTS  MEMORY  LOGS  LOG
+notes  backoff  5  0 MB  2 MB  /srv/data/nestbox/logs/services/extension/notes/service.log
+post  running  0  48 MB  0 MB  /srv/data/nestbox/logs/services/extension/post/service.log
+
 ID  CODE  FOLDER  STATE  CREATED  MESSAGE
 evt-9  folder_down  web  open  2026-12-31 09:00  The folder is offline: look at its log.
 --- standard error

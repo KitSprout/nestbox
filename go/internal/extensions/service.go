@@ -41,7 +41,7 @@ type wanted struct {
 // The reasons of the holds on a background service. The user's choice ends them,
 // or the end of the service: the extension is removed or has none any more.
 const (
-	holdOff        = "off"         // the user turned it off
+	holdOff        = ipc.HoldOff   // the user turned it off
 	holdNotAllowed = "not_allowed" // its folder gained it, and the user has not allowed it yet
 )
 

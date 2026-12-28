@@ -103,6 +103,12 @@ func IsRotated(name string) bool { return rotatedName.MatchString(filepath.Base(
 // the file is emptied in place, so a writer that keeps it open (with
 // O_APPEND) goes on at its start. It returns the copy's path.
 func Rotate(path string, clk clock.Clock) (string, error) {
+	files.Lock()
+	defer files.Unlock()
+	return rotate(path, clk)
+}
+
+func rotate(path string, clk clock.Clock) (string, error) {
 	dest, err := copyAside(path, clk)
 	if err != nil {
 		return "", err
@@ -111,6 +117,67 @@ func Rotate(path string, clk clock.Clock) (string, error) {
 		return dest, err
 	}
 	return dest, nil
+}
+
+// files is held while a log file nobody keeps open is added to, rotated, emptied or
+// deleted, so that nothing added meanwhile is lost with what was there.
+var files sync.Mutex
+
+// Append adds b to the log file at path, which is opened for that alone and made
+// with its folder when it is not there. One that would pass maxBytes with b is
+// rotated first; 0 turns that off.
+func Append(path string, b []byte, maxBytes int64, clk clock.Clock) error {
+	files.Lock()
+	defer files.Unlock()
+	if err := os.MkdirAll(filepath.Dir(path), layout.DirMode); err != nil {
+		return err
+	}
+	var full error
+	if fi, err := os.Lstat(path); err == nil && maxBytes > 0 && fi.Size() > 0 && fi.Size()+int64(len(b)) > maxBytes {
+		_, full = rotate(path, clk)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, layout.FileMode)
+	if err != nil {
+		return errors.Join(full, err)
+	}
+	_, err = f.Write(b)
+	return errors.Join(full, err, f.Close())
+}
+
+// Remove deletes a listed file, unless it was written to since it was listed or is
+// no regular file any more; removed is false then.
+func Remove(f File) (removed bool, err error) {
+	files.Lock()
+	defer files.Unlock()
+	fi, err := os.Lstat(f.Path)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() != f.Size || !fi.ModTime().Equal(f.ModTime) {
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+		return false, err
+	}
+	err = os.Remove(f.Path)
+	return err == nil, err
+}
+
+// Empty empties a listed file in place, which a process may keep open. That is no
+// write of its writer's: its time stays, so its age still says when it was last
+// written to.
+func Empty(f File) error {
+	files.Lock()
+	defer files.Unlock()
+	fi, err := os.Lstat(f.Path)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s is no regular file any more: not emptied", f.Path)
+	}
+	if err := os.Truncate(f.Path, 0); err != nil {
+		return err
+	}
+	_ = os.Chtimes(f.Path, f.ModTime, f.ModTime)
+	return nil
 }
 
 // copyAside copies path's content to its rotated name and gives the copy the
@@ -320,8 +387,8 @@ func (l Limits) TotalCap() int64 {
 // still over the cap with every other file gone, since deleting a file a
 // process keeps open frees nothing.
 type Sweep struct {
-	Delete     []string
-	Empty      []string
+	Delete     []File
+	Empty      []File
 	CapReached bool
 }
 
@@ -336,7 +403,7 @@ func PlanSweep(files []File, lim Limits, now time.Time) Sweep {
 	var keep []File
 	for _, f := range sorted {
 		if !f.Open && lim.Retention > 0 && now.Sub(f.ModTime) > lim.Retention {
-			s.Delete = append(s.Delete, f.Path)
+			s.Delete = append(s.Delete, f)
 			continue
 		}
 		total += f.Size
@@ -354,7 +421,7 @@ func PlanSweep(files []File, lim Limits, now time.Time) Sweep {
 		if f.Open {
 			continue
 		}
-		s.Delete = append(s.Delete, f.Path)
+		s.Delete = append(s.Delete, f)
 		total -= f.Size
 	}
 	for _, f := range keep {
@@ -362,7 +429,7 @@ func PlanSweep(files []File, lim Limits, now time.Time) Sweep {
 			break
 		}
 		if f.Open && f.Size > 0 {
-			s.Empty = append(s.Empty, f.Path)
+			s.Empty = append(s.Empty, f)
 			total -= f.Size
 		}
 	}

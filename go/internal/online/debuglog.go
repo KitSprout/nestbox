@@ -137,17 +137,24 @@ func scanSessionLog(b []byte, since, now time.Time, s *debugSignals) {
 	s.LastFailure = later(s.LastFailure, later(beatFailed, streamFailed))
 }
 
-// readDebug reads the service's debug log and the sessions' beside it,
-// for the run that started at since. It runs in a worker.
-func readDebug(serviceLog string, since, now time.Time) debugSignals {
+// readDebug reads the service's debug log and the sessions' beside it, at each
+// place the log may lie, for the run that started at since. It runs in a worker.
+func readDebug(serviceLogs []string, since, now time.Time) debugSignals {
 	var s debugSignals
+	for _, log := range serviceLogs {
+		readDebugAt(log, since, now, &s)
+	}
+	return s
+}
+
+func readDebugAt(serviceLog string, since, now time.Time, s *debugSignals) {
 	if b, err := readTail(serviceLog); err == nil {
-		scanServiceLog(b, since, &s)
+		scanServiceLog(b, since, s)
 	}
 	dir := filepath.Dir(serviceLog)
 	ents, err := os.ReadDir(dir)
 	if err != nil {
-		return s
+		return
 	}
 	for _, e := range ents {
 		if !claudetext.IsSessionLog(e.Name()) {
@@ -157,10 +164,9 @@ func readDebug(serviceLog string, since, now time.Time) debugSignals {
 			continue
 		}
 		if b, err := readTail(filepath.Join(dir, e.Name())); err == nil {
-			scanSessionLog(b, since, now, &s)
+			scanSessionLog(b, since, now, s)
 		}
 	}
-	return s
 }
 
 func later(a, b time.Time) time.Time {

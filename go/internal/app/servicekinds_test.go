@@ -21,6 +21,9 @@ func TestTheProgramDeclaresTheKindsOfItsServices(t *testing.T) {
 		if k.Name != name || k.Sessions != folder || k.Online != folder || k.Idle != folder || k.ClaudeCode != folder || k.SpecAtOnce == folder {
 			t.Errorf("%s is declared as %+v", name, k)
 		}
+		if field := map[bool]string{false: "extensions"}[folder]; k.StatusField != field {
+			t.Errorf("the rows of %s stand in %q", name, k.StatusField)
+		}
 	}
 }
 

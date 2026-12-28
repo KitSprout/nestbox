@@ -3,6 +3,7 @@ package logx_test
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -191,9 +192,9 @@ func writeAged(t *testing.T, path string, size int, mod time.Time) {
 
 func apply(t *testing.T, s logx.Sweep) {
 	t.Helper()
-	for _, p := range s.Delete {
-		if err := os.Remove(p); err != nil {
-			t.Fatal(err)
+	for _, f := range s.Delete {
+		if gone, err := logx.Remove(f); err != nil || !gone {
+			t.Fatal(f.Path, gone, err)
 		}
 	}
 }
@@ -227,7 +228,7 @@ func TestTheTotalCapDeletesTheOldestFilesAcrossChannels(t *testing.T) {
 		log.Info("tick", "Filling the log past its total cap.", "i", i)
 	}
 	// Another channel's older file.
-	writeAged(t, filepath.Join(logs, "nests", "web", "service.log"), 200, t0.Add(-time.Hour))
+	writeAged(t, filepath.Join(logs, "services", "folder", "web", "service.log"), 200, t0.Add(-time.Hour))
 	files, err := logx.ListFiles(logs)
 	if err != nil {
 		t.Fatal(err)
@@ -240,8 +241,8 @@ func TestTheTotalCapDeletesTheOldestFilesAcrossChannels(t *testing.T) {
 	if !plan.CapReached || len(plan.Delete) == 0 {
 		t.Fatalf("plan %+v", plan)
 	}
-	if filepath.Base(plan.Delete[0]) != "service.log" {
-		t.Errorf("first deletion %s, want the oldest file of any channel", plan.Delete[0])
+	if filepath.Base(plan.Delete[0].Path) != "service.log" {
+		t.Errorf("first deletion %s, want the oldest file of any channel", plan.Delete[0].Path)
 	}
 	apply(t, plan)
 	after, _ := logx.ListFiles(logs)
@@ -332,7 +333,7 @@ func TestListFilesNeverFollowsSymbolicLinks(t *testing.T) {
 
 func TestRotateCopiesAFileAsideAndEmptiesItInPlace(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "nests", "web", "debug.log")
+	path := filepath.Join(dir, "services", "folder", "web", "debug.log")
 	writeAged(t, path, 500, t0.Add(-time.Hour))
 	clk := clocktest.New(t0)
 	dest, err := logx.Rotate(path, clk)
@@ -386,12 +387,111 @@ func TestAnOpenFileIsEmptiedOnlyWhenNothingElseIsLeftToDelete(t *testing.T) {
 		t.Fatalf("a deletable file was enough: %+v", plan)
 	}
 	plan = logx.PlanSweep(files, logx.Limits{TotalBytes: 500}, t0)
-	if len(plan.Delete) != 1 || len(plan.Empty) != 1 || plan.Empty[0] != open {
+	if len(plan.Delete) != 1 || len(plan.Empty) != 1 || plan.Empty[0].Path != open {
 		t.Fatalf("the open file was not emptied after the rest went: %+v", plan)
 	}
 	// Retention never touches an open file.
 	plan = logx.PlanSweep(files, logx.Limits{Retention: time.Hour}, t0)
 	if len(plan.Delete) != 1 || len(plan.Empty) != 0 {
 		t.Fatalf("retention plan %+v", plan)
+	}
+}
+
+// What is added to a log that nobody keeps open is in it or in a copy, whatever the
+// sweep does with the file meanwhile; and no file passes the size.
+func TestNothingAddedToALogIsLostWhileItIsRotatedAndSwept(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "service.log")
+	clk := clocktest.New(t0)
+	const writers, each = 4, 200
+	var wg sync.WaitGroup
+	stop, swept := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(swept)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			files, _ := logx.ListFiles(dir)
+			for _, f := range files {
+				if f.Path != path {
+					continue
+				}
+				if f.Size == 0 {
+					if _, err := logx.Remove(f); err != nil {
+						t.Error(err)
+					}
+				} else if _, err := logx.Rotate(path, clk); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+	}()
+	for w := range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range each {
+				if err := logx.Append(path, fmt.Appendf(nil, "%d %d\n", w, i), 100, clk); err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(stop)
+	<-swept
+	seen := map[string]int{}
+	files, _ := logx.ListFiles(dir)
+	for _, f := range files {
+		if f.Size > 100 {
+			t.Errorf("%s has %d bytes", f.Path, f.Size)
+		}
+		for _, l := range lines(t, f.Path) {
+			seen[l]++
+		}
+	}
+	for w := range writers {
+		for i := range each {
+			if l := fmt.Sprintf("%d %d", w, i); seen[l] != 1 {
+				t.Fatalf("%q is there %d times", l, seen[l])
+			}
+		}
+	}
+}
+
+func TestAFileWrittenSinceItWasListedIsNotDeletedAndNoLinkIsEmptied(t *testing.T) {
+	dir := t.TempDir()
+	path, kept := filepath.Join(dir, "a.log"), filepath.Join(t.TempDir(), "mine.txt")
+	writeAged(t, path, 10, t0)
+	writeAged(t, kept, 10, t0)
+	files, _ := logx.ListFiles(dir)
+	if err := logx.Append(path, []byte("later\n"), 0, clocktest.New(t0)); err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := logx.Remove(files[0]); gone || err != nil {
+		t.Fatalf("deleted %v, %v", gone, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := logx.Remove(files[0]); gone || err != nil {
+		t.Fatalf("a file that is gone: %v, %v", gone, err)
+	}
+	if err := os.Symlink(kept, path); err != nil {
+		t.Fatal(err)
+	}
+	f := files[0]
+	f.ModTime = t0
+	if gone, _ := logx.Remove(f); gone {
+		t.Error("a link was deleted")
+	}
+	if err := logx.Empty(f); err == nil {
+		t.Error("a link was emptied")
+	}
+	if fi, err := os.Stat(kept); err != nil || fi.Size() != 10 {
+		t.Fatalf("what the link leads to: %v, %v", fi, err)
 	}
 }

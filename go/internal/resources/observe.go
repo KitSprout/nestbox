@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path/filepath"
-	"sort"
 	"time"
 
 	"nestbox/internal/core"
@@ -23,18 +23,18 @@ import (
 // observeTimeout bounds one round of readings.
 const observeTimeout = time.Minute
 
-// folderFigures are what the status shows of one folder. A figure is -1 when
+// figures are what the status shows of one service. A figure is -1 when
 // it could not be read.
-type folderFigures struct {
+type figures struct {
 	MemoryMB int64
 	LogsMB   int64
 	At       time.Time
 }
 
-// serviceGroup is where a folder's service runs, as the keeper last said.
+// serviceGroup is where a service runs, as the keeper last said.
 type serviceGroup struct {
-	Folder string
-	PGID   int
+	Service ipc.Service
+	PGID    int
 	// State is "running" (a group to measure), "idle" (no process: no
 	// memory), or "unknown" (starting, or never reported).
 	State string
@@ -58,7 +58,7 @@ type observation struct {
 	DiskErr string
 	Mem     sysinfo.Memory
 	MemErr  string
-	Figures map[string]folderFigures
+	Figures map[ipc.Service]figures
 }
 
 // observe starts one round of readings in a worker.
@@ -68,9 +68,9 @@ func (m *Module) observe() {
 	}
 	in := observeIn{Layout: m.c.Layout(), Sys: m.sys, Procs: m.procs}
 	f := m.c.Facts()
-	for _, folder := range f.Folders() {
-		g := serviceGroup{Folder: folder, State: groupUnknown}
-		if p, ok := f.Service(ipc.Folder(folder)); ok {
+	for _, of := range m.c.Services().All() {
+		g := serviceGroup{Service: of, State: groupUnknown}
+		if p, ok := f.Service(of); ok {
 			switch {
 			case p.State == ipc.StateRunning && p.PGID > 1:
 				g.State, g.PGID = groupRunning, p.PGID
@@ -78,6 +78,8 @@ func (m *Module) observe() {
 			default:
 				g.State = groupIdle
 			}
+		} else if f.WaitsFor(of) != "" {
+			g.State = groupIdle // it was not started yet
 		}
 		in.Groups = append(in.Groups, g)
 	}
@@ -85,7 +87,7 @@ func (m *Module) observe() {
 	core.Go(m.c, "resources_observe", observeTimeout, in, readHost, m.observed)
 }
 
-// readHost reads the disk, the memory and each folder's figures. It runs
+// readHost reads the disk, the memory and each service's figures. It runs
 // as a worker: it touches no state of the module.
 func readHost(_ context.Context, in observeIn) (observation, error) {
 	var o observation
@@ -99,15 +101,15 @@ func readHost(_ context.Context, in observeIn) (observation, error) {
 	} else {
 		o.Mem = mem
 	}
-	o.Figures = folderFigureSet(in)
+	o.Figures = figureSet(in)
 	return o, nil
 }
 
-// folderFigureSet measures each folder: the resident memory of every process
-// in its service's group (the keeper starts each service in a group of its
-// own, and its sessions stay in it), and the files it has under the
-// logs and the run folders.
-func folderFigureSet(in observeIn) map[string]folderFigures {
+// figureSet measures each service: the resident memory of every process in its
+// group (the keeper starts each service in a group of its own, and its sessions
+// stay in it), and the files of its logs, for a folder's also those it has under
+// the run folder. The processes are listed once for all.
+func figureSet(in observeIn) map[ipc.Service]figures {
 	sums := map[int]int64{}
 	memoryKnown := false
 	want := map[int]bool{}
@@ -136,9 +138,9 @@ func folderFigureSet(in observeIn) map[string]folderFigures {
 			}
 		}
 	}
-	out := map[string]folderFigures{}
+	out := map[ipc.Service]figures{}
 	for _, g := range in.Groups {
-		fig := folderFigures{MemoryMB: -1}
+		fig := figures{MemoryMB: -1}
 		switch g.State {
 		case groupIdle:
 			fig.MemoryMB = 0
@@ -148,10 +150,14 @@ func folderFigureSet(in observeIn) map[string]folderFigures {
 			}
 		}
 		fig.LogsMB = -1
-		if n, err := dirBytes(in.Layout.NestLogs(g.Folder), in.Layout.ServiceFiles(ipc.Folder(g.Folder).Parts())); err == nil {
+		dirs := []string{in.Layout.ServiceLogs(g.Service.Parts())}
+		if folder, ok := g.Service.Folder(); ok {
+			dirs = append(dirs, in.Layout.OlderServiceLogs(folder), in.Layout.ServiceFiles(g.Service.Parts()))
+		}
+		if n, err := dirBytes(dirs...); err == nil {
 			fig.LogsMB = toMB(n)
 		}
-		out[g.Folder] = fig
+		out[g.Service] = fig
 	}
 	return out
 }
@@ -194,9 +200,10 @@ func (m *Module) observed(o observation, err error) {
 		return
 	}
 	now := m.c.Now()
-	for folder, f := range o.Figures {
+	maps.DeleteFunc(m.figures, func(of ipc.Service, _ figures) bool { _, read := o.Figures[of]; return !read })
+	for of, f := range o.Figures {
 		f.At = now
-		m.figures[folder] = f
+		m.figures[of] = f
 	}
 	failed := o.DiskErr != "" || o.MemErr != ""
 	if failed && !m.readFailed {
@@ -292,29 +299,27 @@ func human(b uint64) string {
 	return fmt.Sprintf("%.1f %s", f, units[i])
 }
 
-// statusPart gives each folder's memory and log use and the size of Claude
-// Code's own files outside the data location, with the cap of nestbox's own
-// logs.
+// Where the figures of a service are read from.
+const (
+	sourceProcesses = "process table"
+	sourceData      = "data location"
+)
+
+// statusPart gives each folder's and each other service's memory and log use, and
+// the size of Claude Code's own files outside the data location, with the cap of
+// nestbox's own logs.
 func (m *Module) statusPart(b *statusdoc.Builder) {
-	folders := m.c.Facts().Folders()
-	sort.Strings(folders)
-	for _, folder := range folders {
-		f, ok := m.figures[folder]
+	for _, of := range m.c.Services().All() {
+		give := func(field string, v any, source string, at time.Time) { b.ServiceAt(of, field, v, source, at) }
+		if folder, ok := of.Folder(); ok {
+			give = func(field string, v any, source string, at time.Time) { b.FolderAt(folder, field, v, source, at) }
+		}
+		f, ok := m.figures[of]
 		if !ok {
-			b.UnknownFolder(folder, "memory_mb", "process table")
-			b.UnknownFolder(folder, "logs_mb", "data location")
-			continue
+			f = figures{MemoryMB: -1, LogsMB: -1, At: b.Now()}
 		}
-		if f.MemoryMB < 0 {
-			b.FolderAt(folder, "memory_mb", statusdoc.Unknown, "process table", f.At)
-		} else {
-			b.FolderAt(folder, "memory_mb", f.MemoryMB, "process table", f.At)
-		}
-		if f.LogsMB < 0 {
-			b.FolderAt(folder, "logs_mb", statusdoc.Unknown, "data location", f.At)
-		} else {
-			b.FolderAt(folder, "logs_mb", f.LogsMB, "data location", f.At)
-		}
+		give("memory_mb", known(f.MemoryMB), sourceProcesses, f.At)
+		give("logs_mb", known(f.LogsMB), sourceData, f.At)
 	}
 	if m.outside == nil {
 		b.UnknownHost("claude_logs_outside", "Claude Code's config folder")
@@ -332,4 +337,12 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	}
 	b.HostAt("claude_logs_outside", map[string]any{"bytes": m.outside.Bytes, "path": m.outside.Path, "limit_mb": limit},
 		"Claude Code's config folder", m.outside.At)
+}
+
+// known is a figure as the status has it.
+func known(mb int64) any {
+	if mb < 0 {
+		return statusdoc.Unknown
+	}
+	return mb
 }

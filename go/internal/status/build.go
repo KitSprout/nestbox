@@ -15,15 +15,17 @@ import (
 
 // Sources of the values the core's own facts give.
 const (
-	sourceFolderList = "folder list"
-	sourceOnline     = "online verdict"
-	sourceWaits      = "waiting actions"
-	sourceClaude     = "Claude Code versions"
-	sourcePlugin     = "plugin requests"
-	sourceKeeper     = "keeper"
-	sourceProgram    = "this program"
-	sourceDeclared   = "declared limits"
-	sourceStatus     = "status"
+	sourceFolderList   = "folder list"
+	sourceOnline       = "online verdict"
+	sourceWaits        = "waiting actions"
+	sourceClaude       = "Claude Code versions"
+	sourcePlugin       = "plugin requests"
+	sourceKeeper       = "keeper"
+	sourceProgram      = "this program"
+	sourceDeclared     = "declared limits"
+	sourceStatus       = "status"
+	sourceRecord       = "service record"
+	sourceDataLocation = "data location"
 )
 
 // section is one object of the document under construction: the host's or
@@ -67,6 +69,7 @@ func Build(c core.Core) Doc {
 	for name, v := range given.Host {
 		m.set(name, v.Value, v.Source, v.At)
 	}
+	serviceRows(c, m, given.Services, now)
 	hostDefaults(c, m, doc.Folders, now)
 	doc.Host = m.fields
 

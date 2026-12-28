@@ -217,7 +217,7 @@ func (l Layout) Dirs() []string {
 		l.Secrets(), l.Extensions(),
 		l.data("run"), l.data("run", "services"), l.Spool(), l.UsageDir(), l.Tmp(),
 		l.data("versions"), l.ClaudeVersions(), l.NestboxVersions(),
-		l.Logs(), l.data("logs", "nests"), l.HookLogs(),
+		l.Logs(), l.data("logs", "services"), l.HookLogs(),
 	}
 }
 
@@ -370,14 +370,29 @@ func (l Layout) NestboxInstalledSum(version string) string {
 }
 
 // Logs.
-func (l Layout) Logs() string                     { return l.data("logs") }
-func (l Layout) WardenLog() string                { return l.data("logs", "warden.jsonl") }
-func (l Layout) KeeperLog() string                { return l.data("logs", "keeper.jsonl") }
-func (l Layout) InstallLog() string               { return l.data("logs", "install.jsonl") }
-func (l Layout) NestLogs(short string) string     { return l.data("logs", "nests", short) }
-func (l Layout) NestDebugLog(short string) string { return l.data("logs", "nests", short, "debug.log") }
-func (l Layout) ServiceLog(short string) string   { return l.data("logs", "nests", short, "service.log") }
-func (l Layout) HookLogs() string                 { return l.data("logs", "hooks") }
+func (l Layout) Logs() string       { return l.data("logs") }
+func (l Layout) WardenLog() string  { return l.data("logs", "warden.jsonl") }
+func (l Layout) KeeperLog() string  { return l.data("logs", "keeper.jsonl") }
+func (l Layout) InstallLog() string { return l.data("logs", "install.jsonl") }
+func (l Layout) HookLogs() string   { return l.data("logs", "hooks") }
+
+// ServiceLogs is the folder of a service's logs, which is named by its kind and
+// its name: what its runs printed (ServiceLog) and, of one that runs Claude Code,
+// its debug log (ServiceDebugLog) and those of its sessions.
+func (l Layout) ServiceLogs(kind, name string) string { return l.data("logs", "services", kind, name) }
+func (l Layout) ServiceLog(kind, name string) string {
+	return filepath.Join(l.ServiceLogs(kind, name), "service.log")
+}
+func (l Layout) ServiceDebugLog(kind, name string) string {
+	return filepath.Join(l.ServiceLogs(kind, name), "debug.log")
+}
+
+// OlderServiceLogs is where the versions before 0.5.0 keep those logs, each
+// folder's in one of its short name. They stay there until the sweep deletes them.
+func (l Layout) OlderServiceLogs(short string) string { return l.data("logs", "nests", short) }
+func (l Layout) OlderServiceDebugLog(short string) string {
+	return l.data("logs", "nests", short, "debug.log")
+}
 
 // HookTrace and ToolTrace are the day's trace files of the hook program and
 // the tool process. The day is the UTC day, like the records' times.
