@@ -139,6 +139,9 @@ type Control struct {
 	// shapes those of a service: Dir holds a folder for each, <Dir>/bg/<short id>.
 	// It needs Lines and Command, and Hooks for their hooks.
 	Background *Session `json:"background,omitempty"`
+	// Test is the process that the stand-in ends with; a control file written by
+	// a test names the test's own.
+	Test *TestProcess `json:"test,omitempty"`
 	// RecordDir: each run writes <command>-<pid>.json there (a Record).
 	RecordDir string `json:"record_dir,omitempty"`
 }
@@ -250,10 +253,11 @@ func Main() {
 		fmt.Fprintln(os.Stderr, "fakeclaude: no arguments")
 		os.Exit(2)
 	}
+	c := loadControl()
+	endWith(c.Test)
 	if args[0] == childArg {
 		waitForever()
 	}
-	c := loadControl()
 	if args[0] == sessionArg && len(args) >= 2 {
 		converse(c, args[1:])
 	}
