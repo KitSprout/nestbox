@@ -289,7 +289,7 @@ func TestASmallFileOverItsCapIsNotRead(t *testing.T) {
 	t.Parallel()
 	both(t, false, func(t *testing.T, u *under) {
 		u.f.path, u.f.fault = u.small, send(-1, bytes.Repeat([]byte("1"), u.smallCap+1))
-		if err := u.getSmall(context.Background()); u.kind(err) != "content" || u.f.hits != 1 {
+		if err := u.getSmall(context.Background()); u.kind(err) != "content" || u.f.hits != 1 || !strings.Contains(err.Error(), "larger than") {
 			t.Errorf("%v: %q after %d requests", err, u.kind(err), u.f.hits)
 		}
 	})
@@ -404,14 +404,7 @@ func TestADownloadThatGoesSilentEndsAtItsLimitAndACancelEndsItAtOnce(t *testing.
 					go func() { ended <- get(ctx) }()
 					<-asked
 					// The limit in force once what was sent has been read.
-					for {
-						if at, ok := u.clk.Next(); ok && at.Equal(start.Add(c.limit)) {
-							break
-						}
-						if err := clock.Sleep(t.Context(), clock.Real(), time.Millisecond); err != nil {
-							t.Fatal(err)
-						}
-					}
+					u.limitAt(t, start.Add(c.limit))
 					if cancelled {
 						cancel()
 					} else {
@@ -425,6 +418,55 @@ func TestADownloadThatGoesSilentEndsAtItsLimitAndACancelEndsItAtOnce(t *testing.
 			})
 		}
 	}
+}
+
+// limitAt waits until the limit in force ends at at.
+func (u *under) limitAt(t *testing.T, at time.Time) {
+	t.Helper()
+	for range 10_000 {
+		if next, ok := u.clk.Next(); ok && next.Equal(at) {
+			return
+		}
+		if err := clock.Sleep(t.Context(), clock.Real(), time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Fatalf("no limit ends at %s", at)
+}
+
+// The limit is for the time without data, not for the whole download.
+func TestASlowDownloadThatGoesOnIsNotAbandoned(t *testing.T) {
+	t.Parallel()
+	both(t, false, func(t *testing.T, u *under) {
+		const pieces = 4
+		next := make(chan struct{})
+		u.f.path = u.exe
+		u.f.fault = func(w http.ResponseWriter, r *http.Request, _ int) bool {
+			w.Header().Set("Content-Length", strconv.Itoa(len(exe)))
+			for i := range pieces {
+				if i > 0 {
+					select {
+					case <-next:
+					case <-r.Context().Done():
+						return true
+					}
+				}
+				_, _ = w.Write(exe[i*len(exe)/pieces : (i+1)*len(exe)/pieces])
+				w.(http.Flusher).Flush()
+			}
+			return true
+		}
+		ended := make(chan error, 1)
+		go func() { ended <- u.get(t.Context()) }()
+		for range pieces - 1 {
+			u.limitAt(t, u.clk.Now().Add(2*time.Minute))
+			u.clk.Advance(100 * time.Second)
+			next <- struct{}{}
+		}
+		if err := <-ended; err != nil || u.f.hits != 1 {
+			t.Errorf("%v after %d requests", err, u.f.hits)
+		}
+	})
 }
 
 // proxyEnv has the test below, run as a program of its own, read both sites:

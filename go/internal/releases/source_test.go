@@ -152,6 +152,22 @@ func TestAnExecutableNotMatchingItsSignedLineIsFetchedOnceMoreThenRefused(t *tes
 	}
 }
 
+func TestAReleaseReplacedAfterItWasReadIsFetchedByWhatItSignsNow(t *testing.T) {
+	site := fakerelease.NewNestbox(t)
+	site.Publish("1.0.0", []byte("before"))
+	src := source(t, site)
+	c, err := read(t, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site.Publish("1.0.0", []byte("after"))
+	dest := filepath.Join(t.TempDir(), "nestbox")
+	sum, err := src.Fetch(context.Background(), c, dest)
+	if b, _ := os.ReadFile(dest); err != nil || sum != shaOf([]byte("after")) || string(b) != "after" {
+		t.Fatalf("%q with the SHA-256 %s, %v", b, sum, err)
+	}
+}
+
 // The release has no release.json, as an installed version's may have none.
 func TestARepairFetchKeepsOnlyTheRecordedBytes(t *testing.T) {
 	site := fakerelease.NewNestbox(t)

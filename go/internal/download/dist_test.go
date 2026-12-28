@@ -3,6 +3,8 @@ package download_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -370,6 +372,29 @@ func TestInstallRefusesBadEntries(t *testing.T) {
 		}
 		if _, err := e.src.Install(context.Background(), m); !errors.Is(err, download.ErrRelease) {
 			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+// The SHA-256 is right and the size is not: the manifest contradicts itself.
+func TestAnExecutableOfAnotherSizeThanTheManifestListsIsRefused(t *testing.T) {
+	exe := []byte("good")
+	sum := sha256.Sum256(exe)
+	for _, size := range []int{len(exe) - 1, len(exe) + 1} {
+		e := newEnv(t)
+		e.site.AddVersion(t, "2.1.330", platform, exe)
+		e.site.AddManifest(t, "2.1.330", e.site.Key, map[string]any{"version": "2.1.330", "platforms": map[string]any{
+			platform: map[string]any{"binary": "claude", "checksum": hex.EncodeToString(sum[:]), "size": size}}})
+		m, err := e.src.Manifest(context.Background(), "2.1.330")
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "claude")
+		if _, err := e.src.Download(context.Background(), m, path); !errors.Is(err, download.ErrIntegrity) || download.KindOf(err) != download.Content {
+			t.Errorf("size %d: %v", size, err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("size %d: the file was kept", size)
 		}
 	}
 }
