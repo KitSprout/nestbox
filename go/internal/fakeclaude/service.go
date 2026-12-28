@@ -124,8 +124,12 @@ type Session struct {
 	// Hooks: each session runs its own SessionStart hook (source
 	// startup) when it starts, and its SessionEnd hook (reason other) when
 	// it ends on SIGTERM, then exits 143, or is archived, then exits 0; it
-	// writes the end of each to its debug log in Claude Code's two forms.
-	Hooks bool `json:"hooks,omitempty"`
+	// writes the end of each to its debug log in Claude Code's two forms. Like
+	// all of a session's hooks they run only where they are registered: by the
+	// --settings file and the plugins it is started with, or, where neither names
+	// a hook, by Registered.
+	Hooks      bool     `json:"hooks,omitempty"`
+	Registered []HookOn `json:"registered,omitempty"`
 	// Capacity is the most sessions the service runs at once; 0 is no
 	// limit. An open beyond it writes the real "At capacity" line and waits
 	// for a place.
@@ -153,7 +157,7 @@ type Session struct {
 	// Lines: a session with an id keeps the record of itself that Claude Code
 	// keeps (sessions/<pid>.json under the config folder: its hooks' id, its
 	// status and its socket) and takes a line written to the socket as a prompt
-	// (session.line).
+	// (session.take).
 	Lines bool `json:"lines,omitempty"`
 	// Script is the script of a turn (see turn.go) that has no file "turn" of
 	// its own in its session's folder.
@@ -244,6 +248,7 @@ type service struct {
 	envID     string
 	pointer   string // the pointer file, "" without Pointer
 	dir       string // <Dir>/<pid>, "" without sessions
+	settings  string // its --settings, which its sessions have too
 
 	mu       sync.Mutex
 	sessions []*running
@@ -273,7 +278,8 @@ func (s *service) startSession(dir, id string, resume bool) {
 			appendLines(s.debugFile, fill("transcript_copy_named", "path", copyPath(id)))
 		}
 	}
-	p, err := os.StartProcess(exe, argv, &os.ProcAttr{Files: []*os.File{nil, os.Stdout, os.Stderr}})
+	p, err := os.StartProcess(exe, argv, &os.ProcAttr{Files: []*os.File{nil, os.Stdout, os.Stderr},
+		Env: append(os.Environ(), envSettings+"="+s.settings)})
 	if err != nil {
 		return
 	}
@@ -519,7 +525,7 @@ func serve(c Control, args []string) {
 		appendLines(flag(args, "--debug-file"), fill("poll_login_refused"))
 		os.Exit(1)
 	}
-	s := &service{session: sc.Session, debugFile: flag(args, "--debug-file"), envID: sc.EnvID}
+	s := &service{session: sc.Session, debugFile: flag(args, "--debug-file"), envID: sc.EnvID, settings: flag(args, "--settings")}
 	if s.envID == "" {
 		s.envID = "env_fake"
 	}

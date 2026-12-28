@@ -303,6 +303,8 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 			"session", "local-a", "version", "2.1.358"}, want: recordLine{Prompt: Prompt{Text: "hi", BySystem: true}}},
 		"transcript_record/user_system": {with: []string{"text", "hi", "uuid", "u1", "time", "2026-12-28T10:00:00Z",
 			"session", "local-a", "version", "2.1.358"}, want: recordLine{Prompt: Prompt{Text: "hi", BySystem: true}}},
+		"transcript_record/user_outside": {with: []string{"text", "hi", "uuid", "u1", "time", "2026-12-28T10:00:00Z",
+			"session", "local-a", "version", "2.1.355"}, want: recordLine{Prompt: Prompt{Text: "hi", BySystem: true}}},
 		"transcript_record/answer_own": {with: []string{"id", "msg_1", "text", "done", "uuid", "u2",
 			"time", "2026-12-28T10:00:00Z", "session", "local-a", "version", "2.1.358"}, want: recordLine{Count: OwnAnswer{At: at}}},
 		"transcript_record/answer_sidechain": {with: []string{"model", "model-a", "id", "msg_1", "text", "done", "uuid", "u2",

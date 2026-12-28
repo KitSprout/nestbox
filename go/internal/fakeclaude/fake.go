@@ -139,6 +139,9 @@ type Control struct {
 	// shapes those of a service: Dir holds a folder for each, <Dir>/bg/<short id>.
 	// It needs Lines and Command, and Hooks for their hooks.
 	Background *Session `json:"background,omitempty"`
+	// StopWithinMS is how long `claude stop` waits for the session to end before
+	// it gives up with exit 1; default 10 s.
+	StopWithinMS int `json:"stop_within_ms,omitempty"`
 	// Test is the process that the stand-in ends with; a control file written by
 	// a test names the test's own.
 	Test *TestProcess `json:"test,omitempty"`
@@ -261,6 +264,9 @@ func Main() {
 	if args[0] == sessionArg && len(args) >= 2 {
 		converse(c, args[1:])
 	}
+	if held, ok := heldSession(args); ok {
+		holdBackground(c, args, held)
+	}
 	switch {
 	case len(args) == 1 && args[0] == "--version":
 		begin(c, "version", args, "")
@@ -271,7 +277,7 @@ func Main() {
 		}
 	case len(args) == 1 && args[0] == "--help":
 		begin(c, "claude-help", args, "")
-		fmt.Print(cmp.Or(c.ClaudeHelpText, claudeHelpText))
+		fmt.Print(claudeHelp(c))
 	case args[0] == "remote-control" && has(args, "--help"):
 		begin(c, "help", args, "")
 		printHelp(c)
@@ -414,6 +420,9 @@ func effectiveHelp(c Control) string {
 	}
 	return b.String()
 }
+
+// claudeHelp is the claude --help text this copy has.
+func claudeHelp(c Control) string { return cmp.Or(c.ClaudeHelpText, claudeHelpText) }
 
 func printHelp(c Control) { fmt.Print(effectiveHelp(c)) }
 

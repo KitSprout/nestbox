@@ -48,6 +48,24 @@ func Write(t testing.TB, path string, c Control) {
 	}
 }
 
+// Steer puts the file name with text into the folder of a session, where it
+// steers its turns (turn.go), in one step: written beside it under another name and
+// renamed, so the session never reads half of it. A script, the file "turn", gets
+// the end of its last line where text has none.
+func Steer(t testing.TB, dir, name, text string) {
+	t.Helper()
+	if name == "turn" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p+".steer", []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(p+".steer", p); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Records reads every record the stand-in wrote into dir, the oldest run
 // first: by the time each record was written, not by file name (the names
 // carry process ids, whose order as text is not their order in time).
@@ -95,12 +113,39 @@ func Records(t testing.TB, dir string) []Record {
 }
 
 // CheckViolations makes t fail at its end when the stand-in's runs recorded
-// in dir something the real Claude Code would refuse or drop.
+// in dir something the real Claude Code would refuse or drop, or the race
+// detector reported a race in a session of claude --bg, whose output nobody reads.
 func CheckViolations(t testing.TB, dir string) {
 	t.Helper()
 	t.Cleanup(func() {
 		if v := Violations(t, dir); len(v) > 0 {
 			t.Errorf("the real Claude Code would refuse or drop what the stand-in received:\n%s", strings.Join(v, "\n"))
 		}
+		for _, r := range raceReports(t, dir) {
+			t.Errorf("a race in a session of claude --bg or in one of its hooks:\n%s", r)
+		}
 	})
+}
+
+// raceLog is the start of the files in RecordDir that hold the race detector's
+// reports; it adds a point and the process id.
+const raceLog = "race"
+
+func raceReports(t testing.TB, dir string) (out []string) {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, raceLog+".*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(files)
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(b) > 0 {
+			out = append(out, string(b))
+		}
+	}
+	return out
 }

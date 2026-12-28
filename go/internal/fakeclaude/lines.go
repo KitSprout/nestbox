@@ -2,7 +2,6 @@ package fakeclaude
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"net"
 	"os"
@@ -10,19 +9,6 @@ import (
 	"strconv"
 	"strings"
 )
-
-// hookContext is the text a hook's JSON answer gives the model, "" when none.
-func hookContext(out []byte) string {
-	var a struct {
-		Specific struct {
-			Context string `json:"additionalContext"`
-		} `json:"hookSpecificOutput"`
-	}
-	if json.Unmarshal(bytes.TrimSpace(out), &a) != nil {
-		return ""
-	}
-	return a.Specific.Context
-}
 
 // listen opens the session's socket and keeps its record, idle.
 func (cv *session) listen() {
@@ -34,8 +20,7 @@ func (cv *session) listen() {
 	if err != nil {
 		return
 	}
-	cv.socket = socket
-	cv.status("idle")
+	cv.changeRecord(func() { cv.socket, cv.state = socket, "idle" })
 	go func() {
 		for {
 			conn, err := l.Accept()
@@ -67,12 +52,24 @@ func recordPath() string {
 	return filepath.Join(filepath.Dir(filepath.Dir(projectDir())), "sessions", strconv.Itoa(os.Getpid())+".json")
 }
 
-func (cv *session) status(s string) {
+// status puts the session's status into its record.
+func (cv *session) status(s string) { cv.changeRecord(func() { cv.state = s }) }
+
+// changeRecord changes what the session's record says and writes it: the one place
+// that does either, so that one change never undoes another. A session that takes
+// no lines keeps no record.
+func (cv *session) changeRecord(change func()) {
+	cv.rmu.Lock()
+	defer cv.rmu.Unlock()
+	change()
+	if cv.socket == "" {
+		return
+	}
 	b := []byte(fill("open_session_record", "pid", strconv.Itoa(os.Getpid()), "session", cv.localID(),
-		"status", s, "socket", inString(cv.socket)))
+		"status", cv.state, "socket", inString(cv.socket)))
 	if cv.job != "" {
 		b = []byte(fill("open_session_record/background", "pid", strconv.Itoa(os.Getpid()), "session", cv.localID(), "job", cv.job,
-			"status", s, "socket", inString(cv.socket), "bridge", inString(cv.bridge)))
+			"status", cv.state, "socket", inString(cv.socket), "bridge", inString(cv.bridge)))
 	}
 	p := recordPath()
 	if os.MkdirAll(filepath.Dir(p), 0o700) == nil && os.WriteFile(p+".tmp", b, 0o600) == nil {
