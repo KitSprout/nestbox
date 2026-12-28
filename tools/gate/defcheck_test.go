@@ -52,6 +52,8 @@ type HookEvent struct{ Name, Doc string }
 
 type ServiceKind struct{ Name, Doc string }
 
+type ChangeKind struct{ Name, Doc, Reserved string }
+
 type DeliveryWay struct{ Name, Doc, Label, Statement string }
 
 type Capability struct{ Name, Doc string }
@@ -90,6 +92,7 @@ func (d *Decl) Format(f ...Format)       {}
 func (d *Decl) HookEvent(h ...HookEvent) {}
 
 func (d *Decl) ServiceKind(k ...ServiceKind) {}
+func (d *Decl) ChangeKind(k ...ChangeKind)   {}
 func (d *Decl) DeliveryWay(w ...DeliveryWay) {}
 func (d *Decl) Capability(c ...Capability)   {}
 func (d *Decl) Pattern(p ...Pattern)         {}
@@ -176,6 +179,10 @@ func Declare(d *decl.Decl) { d.Code(codeKeeper) }
 func check(w *Warden) { w.Emit(codeKeeper, "x") }
 
 func (w *Warden) Handle(op string, fn func()) {}
+
+type ChangeKind struct{ Name string }
+
+func (w *Warden) Register(k ChangeKind) {}
 
 func OnSignal(event string, fn func()) {}
 
@@ -462,6 +469,10 @@ func Declare(d *decl.Decl) {
 		decl.HookEvent{Name: "bad_name", Doc: "Not Claude Code's."}, decl.HookEvent{Name: "Undescribed"})
 	d.ServiceKind(decl.ServiceKind{Name: "folder", Doc: "A folder's."}, decl.ServiceKind{Name: "folder", Doc: "Again."},
 		decl.ServiceKind{Name: "One-shot", Doc: "A run's."}, decl.ServiceKind{Name: "stream"})
+	d.ChangeKind(decl.ChangeKind{Name: "leaf_add", Doc: "Adds a leaf."}, decl.ChangeKind{Name: "leaf_cut", Doc: "Cuts one."},
+		decl.ChangeKind{Name: "leaf_dry"}, decl.ChangeKind{Name: "run", Doc: "Runs.", Reserved: "no"}, decl.ChangeKind{Name: "leaf_later", Doc: "Later.", Reserved: "no"})
+	d.Op(decl.Op{Name: "leaf_add", Kind: decl.Change})
+	d.Command(decl.Command{Name: "leaf cut", Op: "leaf_cut"})
 	d.DeliveryWay(ways...)
 	d.ExtensionCapability(decl.ExtensionCapability{Name: "page", Doc: "A page."}, decl.ExtensionCapability{Name: "page", Doc: "Again."},
 		decl.ExtensionCapability{Name: "fetch"})
@@ -480,6 +491,15 @@ var ways = []decl.DeliveryWay{
 }
 
 var wayLost = decl.DeliveryWay{Name: "way_lost", Doc: "Never given.", Label: "Lost", Statement: "They stay."}
+
+var changeLost = decl.ChangeKind{Name: "change_lost", Doc: "Never given."}
+
+func registers(w *core.Warden, name string) {
+	w.Register(core.ChangeKind{Name: "leaf_add"})
+	w.Register(core.ChangeKind{Name: "leaf_dry"})
+	w.Register(core.ChangeKind{Name: "leaf_gone"})
+	w.Register(core.ChangeKind{Name: name})
+}
 
 var kindLost = decl.ServiceKind{Name: "kind_lost", Doc: "Never given."}
 
@@ -661,6 +681,18 @@ func emitOwn(s *Store) { s.Emit(codeOwn, "x") }
 		{"online.go", `kind of service "One-shot" is not a lowercase name`},
 		{"online.go", `kind of service "stream" has no Doc`},
 		{"online.go", `kind of service "kind_lost" is never given to its declaration with Decl.ServiceKind`},
+		{"online.go", `kind of change "leaf_cut" is never registered with Changes().Register outside the tests`},
+		{"online.go", `operation "leaf_cut" has no handler outside the tests`},
+		{"online.go", `operation "leaf_add" is declared again`},
+		{"online.go", `kind of change "leaf_dry" has no Doc`},
+		{"online.go", `kind of change "leaf_later" is marked reserved`},
+		{"online.go", `kind of change "leaf_gone" is used, and is not declared`},
+		{"online.go", `operation "leaf_gone" is used, and is not declared`},
+		{"online.go", "the name of the kind of change given to Register is not a constant"},
+		{"online.go", `kind of change "change_lost" is never given to its declaration with Decl.ChangeKind`},
+		{"online.go", `kind of change "change_lost" is never registered`},
+		{"online.go", `operation "change_lost" is never given to its declaration with Decl.Op`},
+		{"online.go", `operation "change_lost" has no handler`},
 		{"online.go", `delivery way "at_once" is declared again`},
 		{"online.go", `delivery way "Next turn" is not a lowercase name`},
 		{"online.go", `delivery way "mute" has no Doc`},

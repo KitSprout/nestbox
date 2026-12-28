@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/messaging"
@@ -209,9 +208,6 @@ func (r Row) ForAnswer() AnswerRow {
 	if r.Source.Type == sourcePerson {
 		via := r.Via
 		r.Source.Via, r.Source.Person = &via, r.Person
-	}
-	if r.Kind == kindEvent && r.State == string(events.Resolved) {
-		r.State = "closed"
 	}
 	// An event's text is its code and its message, never cut.
 	return AnswerRow{Row: r, TextCut: r.Kind != kindEvent && r.Text != OneLine(r.Body)}

@@ -55,12 +55,12 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 			}
 		}
 		return reply(d)
-	case "settings_save":
+	case "settings":
 		var a struct {
-			Keys []extension.DeliveryEdit `json:"keys"`
+			Changes []extension.DeliveryEdit `json:"changes"`
 		}
 		_ = req.DecodeArgs(&a)
-		for _, k := range a.Keys {
+		for _, k := range a.Changes {
 			w.saved = append(w.saved, k.Key+" "+k.Folder+" "+k.Value)
 		}
 		return reply(map[string]any{"id": "chg-1", "needs_confirmation": true})

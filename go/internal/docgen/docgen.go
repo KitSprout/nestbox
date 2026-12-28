@@ -394,7 +394,7 @@ func mcpTools(decls []*decl.Decl) (string, error) {
 	for _, g := range names {
 		fmt.Fprintf(b, "## %s\n\n", g)
 		for _, t := range byGroup[g] {
-			ps, err := params(t.Schema)
+			ps, err := params(t.SchemaIn(decls))
 			if err != nil {
 				return "", fmt.Errorf("tool %q: %w", t.Name, err)
 			}
@@ -415,11 +415,11 @@ func mcpTools(decls []*decl.Decl) (string, error) {
 				list = strings.Join(shown, ", ")
 			}
 			fmt.Fprintf(b, "- Parameters: %s\n\n", list)
-			if len(t.Kinds) > 0 {
+			if t.Proposes {
 				fmt.Fprintf(b, "%s\n\n", toolKindsSentence)
 				var rows [][]string
-				for _, k := range t.Kinds {
-					rows = append(rows, []string{mono(k.Name), cell(k.Fields)})
+				for _, k := range decl.ProposedKinds(decls) {
+					rows = append(rows, []string{mono(k.Name), cell(fieldsText(k))})
 				}
 				table(b, []string{"Kind", "Fields"}, rows)
 			}
@@ -566,7 +566,73 @@ func operations(decls []*decl.Decl) string {
 		}
 	}
 	table(b, []string{"Operation", "Kind", "Module", "Does"}, rows)
+	if kinds := changeKinds(decls); len(kinds) > 0 {
+		b.WriteString("\n## Kinds of change\n\nWhat nestbox changes for good is a change of one of these kinds, whoever asks for it: a command, " +
+			"the settings menu, a session of the entry or a hand edit. Each but the hand edit has the operation of its name.\n\n")
+		table(b, []string{"Kind", "Does", "Asked for by", "Confirmed", "Undone by a revert"}, kinds)
+	}
 	return b.String()
+}
+
+// changeKinds are the rows of the kinds of change.
+func changeKinds(decls []*decl.Decl) [][]string {
+	var rows [][]string
+	for _, k := range decl.ChangeKindsOf(decls) {
+		if k.Reserved != "" {
+			continue
+		}
+		var by []string
+		for _, d := range decls {
+			for _, c := range d.Commands() {
+				if c.Op == k.Name {
+					by = append(by, mono("nestbox "+c.Name))
+				}
+			}
+		}
+		if k.Also != "" {
+			by = append(by, k.Also)
+		}
+		if k.Session {
+			by = append(by, "a session of the entry")
+		}
+		confirmed, undone := "always", k.Undone
+		if k.Confirmed != "" {
+			confirmed = k.Confirmed
+		}
+		if undone == "" {
+			undone = "no; " + k.Instead
+		}
+		rows = append(rows, []string{mono(k.Name), cell(k.Doc), strings.Join(by, ", "), cell(confirmed), cell(undone)})
+	}
+	return rows
+}
+
+// fieldsText are a kind's fields in words, each with what it is, and the rule of
+// which go together.
+func fieldsText(k decl.ChangeKind) string {
+	text := fieldsInWords(k.Fields(), ". ") + "."
+	if k.Rule != "" {
+		text += " Give " + k.Rule + "."
+	}
+	return text
+}
+
+func fieldsInWords(fields []decl.ChangeField, between string) string {
+	out := make([]string, len(fields))
+	for i, f := range fields {
+		out[i] = mono(f.Name)
+		if f.Optional {
+			out[i] += " (optional)"
+		}
+		out[i] += ": " + f.Doc
+		if f.Is != "" {
+			out[i] += " (" + f.Is + ")"
+		}
+		if len(f.Fields) > 0 {
+			out[i] += ", with " + fieldsInWords(f.Fields, ", and ")
+		}
+	}
+	return strings.Join(out, between)
 }
 
 func limits(decls []*decl.Decl) string {

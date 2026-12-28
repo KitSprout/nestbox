@@ -23,7 +23,6 @@ func (m *Module) historyConfig() history.Config {
 		Interval:  func() time.Duration { return keyHistoryInterval.Get(m.c.Settings()) },
 		Retention: func() settings.Cap[time.Duration] { return keyHistoryRetention.Get(m.c.Settings()) },
 		Look:      func(now time.Time) history.Looker { return &historyLook{m: m, now: now, confs: windowConfs{}} },
-		When:      when,
 		BadArgs:   badArgs,
 	}
 }

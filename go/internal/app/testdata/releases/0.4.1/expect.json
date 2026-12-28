@@ -69,7 +69,9 @@
         "target": "'nestbox''s folders.toml'"
       },
       "becomes": {
-        "content": "'{\"file\":\"folders.toml\",\"content\":\"schema = 2\\n# folders.toml: the folders nestbox keeps served, one [[folder]] entry each. A key left out takes its default; nestbox settings keys lists them.\\n\\n[[folder]]\\nshort = \\\"notes\\\"\\npath = \\\"/Users/you/notes\\\"\\n\\n[[folder]]\\nshort = \\\"web\\\"\\npath = \\\"/Users/you/web\\\"\\nsubscribe = [\\\"direct\\\", { do = \\\"deliver\\\", when = \\\"turn\\\" }]\\n\\n[[folder]]\\nshort = \\\"docs\\\"\\npath = \\\"/Users/you/docs\\\"\\n\\n[[folder]]\\nshort = \\\"api\\\"\\npath = \\\"/Users/you/api\\\"\\nsubscribe = [\\\"messages\\\", { kind = \\\"reply\\\" }, { do = \\\"notice\\\", from = \\\"web\\\", when = \\\"start\\\" }]\\n\\n[[folder]]\\nshort = \\\"mobile\\\"\\npath = \\\"/Users/you/mobile\\\"\\n\\n[[folder]]\\nshort = \\\"infra\\\"\\npath = \\\"/Users/you/infra\\\"\\n\\n[[folder]]\\nshort = \\\"data\\\"\\ncapacity = 3\\npath = \\\"/Users/you/data\\\"\\n\\n[[folder]]\\nshort = \\\"ops\\\"\\npath = \\\"/Users/you/ops\\\"\\n\\n[[folder]]\\nshort = \\\"blog\\\"\\npath = \\\"/Users/you/blog\\\"\\n\\n[[folder]]\\nshort = \\\"lab\\\"\\npath = \\\"/Users/you/lab\\\"\\nstate = \\\"disabled\\\"\\n\",\"hash\":\"cd4e790aa719aa3b\"}'"
+        "content": "'{\"file\":\"folders.toml\",\"content\":\"schema = 2\\n# folders.toml: the folders nestbox keeps served, one [[folder]] entry each. A key left out takes its default; nestbox settings keys lists them.\\n\\n[[folder]]\\nshort = \\\"notes\\\"\\npath = \\\"/Users/you/notes\\\"\\n\\n[[folder]]\\nshort = \\\"web\\\"\\npath = \\\"/Users/you/web\\\"\\nsubscribe = [\\\"direct\\\", { do = \\\"deliver\\\", when = \\\"turn\\\" }]\\n\\n[[folder]]\\nshort = \\\"docs\\\"\\npath = \\\"/Users/you/docs\\\"\\n\\n[[folder]]\\nshort = \\\"api\\\"\\npath = \\\"/Users/you/api\\\"\\nsubscribe = [\\\"messages\\\", { kind = \\\"reply\\\" }, { do = \\\"notice\\\", from = \\\"web\\\", when = \\\"start\\\" }]\\n\\n[[folder]]\\nshort = \\\"mobile\\\"\\npath = \\\"/Users/you/mobile\\\"\\n\\n[[folder]]\\nshort = \\\"infra\\\"\\npath = \\\"/Users/you/infra\\\"\\n\\n[[folder]]\\nshort = \\\"data\\\"\\ncapacity = 3\\npath = \\\"/Users/you/data\\\"\\n\\n[[folder]]\\nshort = \\\"ops\\\"\\npath = \\\"/Users/you/ops\\\"\\n\\n[[folder]]\\nshort = \\\"blog\\\"\\npath = \\\"/Users/you/blog\\\"\\n\\n[[folder]]\\nshort = \\\"lab\\\"\\npath = \\\"/Users/you/lab\\\"\\nstate = \\\"disabled\\\"\\n\",\"hash\":\"cd4e790aa719aa3b\"}'",
+        "lock": "'[{\"file\":\"folders.toml\"}]'",
+        "folder": "''"
       },
       "also": [
         {
@@ -103,9 +105,10 @@
           },
           "becomes": {
             "content": "'{\"key\":\"entry.service.extra_flags\",\"value\":\"[\\\"--verbose\\\"]\"}'",
-            "lock": "'setting:host.toml::entry.service.extra_flags'"
+            "lock": "'[{\"file\":\"host.toml\",\"key\":\"entry.service.extra_flags\"}]'",
+            "folder": "'entry'"
           },
-          "where_after": "lock = 'setting:host.toml::entry.service.extra_flags'"
+          "where_after": "id = 'chg-94C3'"
         },
         {
           "where": "lock = 'setting:host.toml::backup.schedule'",
@@ -138,8 +141,11 @@
           },
           "becomes": {
             "content": "'{\"key\":\"backup.schedule\",\"value\":\"\\\"03:30\\\"\"}'",
-            "new_value": "'\"03:30\"'"
-          }
+            "new_value": "'\"03:30\"'",
+            "lock": "'[{\"file\":\"host.toml\",\"key\":\"backup.schedule\"}]'",
+            "folder": "''"
+          },
+          "where_after": "id = 'chg-EVQP'"
         }
       ]
     },
@@ -201,7 +207,7 @@
     "events": {
       "before": 14,
       "after": 14,
-      "where": "code = 'account_changed'",
+      "where": "id = 10",
       "row": {
         "code": "'account_changed'",
         "content_key": "''",
@@ -220,7 +226,225 @@
         "todo": "'If intended, acknowledge this; otherwise run ''nestbox login renew'' to log in again.'",
         "updated_at": "1798387228375",
         "what": "'Logged in to a different account; the services use it from their next start.'"
-      }
+      },
+      "becomes": {
+        "end_handed_out": "0",
+        "opening_handed_out": "1"
+      },
+      "gone": [
+        "shown"
+      ],
+      "also": [
+        {
+          "where": "id = 1",
+          "row": {
+            "code": "'nestbox_damaged'",
+            "content_key": "'0.4.1'",
+            "dedupe_key": "'[\"nestbox_damaged\",\"studio\",\"\",\"0.4.1\"]'",
+            "ended_at": "1798387138172",
+            "fields": "'{\"version\":\"0.4.1\",\"why\":\"missing, and no SHA-256 is recorded to fetch it again\"}'",
+            "folder": "''",
+            "held": "0",
+            "host": "'studio'",
+            "id": "1",
+            "kind": "'action'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387138037",
+            "state": "'resolved'",
+            "todo": "'If this stays, download nestbox again and run its ''install''.'",
+            "updated_at": "1798387138037",
+            "what": "'nestbox 0.4.1''s executable is damaged (missing, and no SHA-256 is recorded to fetch it again) and its repair is retried.'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'closed'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 5",
+          "row": {
+            "code": "'unconfirmed_change_detected'",
+            "content_key": "'direct_edit:folders.toml'",
+            "dedupe_key": "'[\"unconfirmed_change_detected\",\"studio\",\"\",\"direct_edit:folders.toml\"]'",
+            "ended_at": "1798387214001",
+            "fields": "'{\"change\":\"chg-XYMG\",\"file\":\"folders.toml\"}'",
+            "folder": "''",
+            "held": "0",
+            "host": "'studio'",
+            "id": "5",
+            "kind": "'action'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387213306",
+            "state": "'resolved'",
+            "todo": "'Run ''nestbox changes confirm chg-XYMG'' to keep the edit, or ''nestbox changes reject chg-XYMG'' to put the file back.'",
+            "updated_at": "1798387213306",
+            "what": "'folders.toml was edited by hand and waits as chg-XYMG.'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'closed'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 8",
+          "row": {
+            "code": "'hook_broken'",
+            "content_key": "''",
+            "dedupe_key": "'[\"hook_broken\",\"studio\",\"web\",\"\"]'",
+            "ended_at": "1798387224096",
+            "fields": "''",
+            "folder": "'web'",
+            "held": "1",
+            "host": "'studio'",
+            "id": "8",
+            "kind": "'action'",
+            "marked_by": "'terminal'",
+            "shown": "0",
+            "started_at": "1798387223412",
+            "state": "'acknowledged'",
+            "todo": "''",
+            "updated_at": "1798387223412",
+            "what": "'The hook program of web does not answer.'"
+          },
+          "becomes": {
+            "end_handed_out": "0",
+            "opening_handed_out": "1"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 3",
+          "row": {
+            "code": "'message_rejected'",
+            "content_key": "'01MAW3NFQ69F560XHJ1DC1SNVZ'",
+            "dedupe_key": "'[\"message_rejected\",\"studio\",\"\",\"01MAW3NFQ69F560XHJ1DC1SNVZ\"]'",
+            "ended_at": "1798387187454",
+            "fields": "'{\"content_id\":\"blk-562dc64b\",\"reason\":\"target_unknown\",\"sender\":\"nestbox\",\"size\":\"20\",\"target\":\"studio/nowhere\",\"time\":\"2026-12-27T15:59:47Z\"}'",
+            "folder": "''",
+            "held": "0",
+            "host": "'studio'",
+            "id": "3",
+            "kind": "'record'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387187454",
+            "state": "'resolved'",
+            "todo": "''",
+            "updated_at": "1798387187454",
+            "what": "'Message from nestbox to studio/nowhere refused (target_unknown).'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'record'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 4",
+          "row": {
+            "code": "'change_refused'",
+            "content_key": "''",
+            "dedupe_key": "'[\"change_refused\",\"studio\",\"entry\",\"\"]'",
+            "ended_at": "1798387208738",
+            "fields": "'{\"caller\":\"tool\",\"kind\":\"restore\",\"message\":\"A restore is proposed with nestbox backup restore, which finds the backed-up files first.\",\"reason\":\"restore_unplanned\",\"session\":\"cse_fake35245_1798387140307229000\",\"subject\":\"A change of kind restore\"}'",
+            "folder": "'entry'",
+            "held": "0",
+            "host": "'studio'",
+            "id": "4",
+            "kind": "'record'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387208738",
+            "state": "'resolved'",
+            "todo": "''",
+            "updated_at": "1798387208738",
+            "what": "'A change of kind restore refused for session cse_fake35245_1798387140307229000 (restore_unplanned).'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'record'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 9",
+          "row": {
+            "code": "'folder_recovered'",
+            "content_key": "''",
+            "dedupe_key": "'[\"folder_recovered\",\"studio\",\"notes\",\"\"]'",
+            "ended_at": "1798387223415",
+            "fields": "''",
+            "folder": "'notes'",
+            "held": "0",
+            "host": "'studio'",
+            "id": "9",
+            "kind": "'record'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387223415",
+            "state": "'resolved'",
+            "todo": "''",
+            "updated_at": "1798387223415",
+            "what": "'notes is online again.'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'record'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 11",
+          "row": {
+            "code": "'nestbox_rolled_back'",
+            "content_key": "'sw-20261227T160027Z-0.5.0'",
+            "dedupe_key": "'[\"nestbox_rolled_back\",\"studio\",\"\",\"sw-20261227T160027Z-0.5.0\"]'",
+            "ended_at": "1798387228305",
+            "fields": "'{\"detail\":\"convert: no space left on device\",\"from\":\"0.4.1\",\"version\":\"0.5.0\"}'",
+            "folder": "''",
+            "held": "0",
+            "host": "'studio'",
+            "id": "11",
+            "kind": "'record'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387228305",
+            "state": "'resolved'",
+            "todo": "''",
+            "updated_at": "1798387228305",
+            "what": "'nestbox 0.5.0 could not take over (convert: no space left on device); nestbox 0.4.1 runs again.'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'record'"
+          },
+          "gone": [
+            "shown"
+          ]
+        }
+      ]
     },
     "folders_host_names": {
       "before": 1,
@@ -661,6 +885,572 @@
       "gone": [
         "folder"
       ]
+    }
+  },
+  "changes": {
+    "chg-94C3": {
+      "kind": "setting",
+      "folder": "entry",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "entry.service.extra_flags"
+        }
+      ],
+      "content": {
+        "key": "entry.service.extra_flags",
+        "value": "[\"--verbose\"]"
+      }
+    },
+    "chg-XTDG": {
+      "kind": "folder_add",
+      "folder": "notes",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/notes"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/notes",
+        "folder": "notes"
+      },
+      "details": {
+        "folder": "notes",
+        "path": "/Users/you/notes",
+        "trust_key": "/Users/you/notes"
+      }
+    },
+    "chg-G9FJ": {
+      "kind": "folder_add",
+      "folder": "web",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/web"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/web",
+        "folder": "web"
+      },
+      "details": {
+        "folder": "web",
+        "path": "/Users/you/web",
+        "trust_key": "/Users/you/web"
+      }
+    },
+    "chg-HGHP": {
+      "kind": "folder_add",
+      "folder": "docs",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/docs"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/docs",
+        "folder": "docs"
+      },
+      "details": {
+        "folder": "docs",
+        "path": "/Users/you/docs",
+        "trust_key": "/Users/you/docs"
+      }
+    },
+    "chg-CXRN": {
+      "kind": "folder_add",
+      "folder": "api",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/api"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/api",
+        "folder": "api"
+      },
+      "details": {
+        "folder": "api",
+        "path": "/Users/you/api",
+        "trust_key": "/Users/you/api"
+      }
+    },
+    "chg-F66C": {
+      "kind": "folder_add",
+      "folder": "mobile",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/mobile"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/mobile",
+        "folder": "mobile"
+      },
+      "details": {
+        "folder": "mobile",
+        "path": "/Users/you/mobile",
+        "trust_key": "/Users/you/mobile"
+      }
+    },
+    "chg-V9AE": {
+      "kind": "folder_add",
+      "folder": "infra",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/infra"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/infra",
+        "folder": "infra"
+      },
+      "details": {
+        "folder": "infra",
+        "path": "/Users/you/infra",
+        "trust_key": "/Users/you/infra"
+      }
+    },
+    "chg-YV7M": {
+      "kind": "folder_add",
+      "folder": "data",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/data"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/data",
+        "folder": "data"
+      },
+      "details": {
+        "folder": "data",
+        "path": "/Users/you/data",
+        "trust_key": "/Users/you/data"
+      }
+    },
+    "chg-64MJ": {
+      "kind": "folder_add",
+      "folder": "ops",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/ops"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/ops",
+        "folder": "ops"
+      },
+      "details": {
+        "folder": "ops",
+        "path": "/Users/you/ops",
+        "trust_key": "/Users/you/ops"
+      }
+    },
+    "chg-4R3Q": {
+      "kind": "folder_add",
+      "folder": "blog",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/blog"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/blog",
+        "folder": "blog"
+      },
+      "details": {
+        "folder": "blog",
+        "path": "/Users/you/blog",
+        "trust_key": "/Users/you/blog"
+      }
+    },
+    "chg-7YY3": {
+      "kind": "folder_add",
+      "folder": "lab",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/lab"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/lab",
+        "folder": "lab"
+      },
+      "details": {
+        "folder": "lab",
+        "path": "/Users/you/lab",
+        "trust_key": "/Users/you/lab"
+      }
+    },
+    "chg-QRA9": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "defaults.subscribe"
+        }
+      ],
+      "content": {
+        "key": "defaults.subscribe",
+        "value": "[\"direct\", \"messages\", \"events\", {kind = \"message\", from = \"docs\", label = \"build\"}]"
+      }
+    },
+    "chg-9DNW": {
+      "kind": "setting",
+      "folder": "entry",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "entry.subscribe"
+        }
+      ],
+      "content": {
+        "key": "entry.subscribe",
+        "value": "[\"messages\", {from = \"notes\", at = \"18:00\"}, {when = \"start\"}, {do = \"notice\"}, {kind = \"event\", code = \"disk_low\", when = \"start\"}]"
+      }
+    },
+    "chg-EVWE": {
+      "kind": "setting",
+      "folder": "web",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "web",
+          "key": "subscribe"
+        }
+      ],
+      "content": {
+        "key": "folder.subscribe",
+        "folder": "web",
+        "value": "[\"direct\", {when = \"turn\", do = \"deliver\"}]"
+      }
+    },
+    "chg-XGQJ": {
+      "kind": "setting",
+      "folder": "api",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "api",
+          "key": "subscribe"
+        }
+      ],
+      "content": {
+        "key": "folder.subscribe",
+        "folder": "api",
+        "value": "[\"messages\", {kind = \"reply\"}, {from = \"web\", when = \"start\", do = \"notice\"}]"
+      }
+    },
+    "chg-VA43": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "inbox.waiting_notice_after"
+        }
+      ],
+      "content": {
+        "key": "inbox.waiting_notice_after",
+        "value": "12h"
+      }
+    },
+    "chg-C3XC": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "inbox.claim_warn_after"
+        }
+      ],
+      "content": {
+        "key": "inbox.claim_warn_after",
+        "value": "6h"
+      }
+    },
+    "chg-CCMW": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "log.debug"
+        }
+      ],
+      "content": {
+        "key": "log.debug",
+        "value": "[\"claudever\", \"selfupdate\", \"folder:web\"]"
+      }
+    },
+    "chg-UUWY": {
+      "kind": "claude_setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "/Users/you/.claude/settings.json",
+          "key": "cleanupPeriodDays"
+        }
+      ],
+      "content": {
+        "target": "user",
+        "key_path": "cleanupPeriodDays",
+        "value": 60
+      }
+    },
+    "chg-9DW7": {
+      "kind": "folder_state",
+      "folder": "lab",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "lab"
+        },
+        {
+          "file": "folders.toml",
+          "folder": "lab",
+          "key": "state"
+        }
+      ],
+      "content": {
+        "folder": "lab",
+        "state": "disabled",
+        "now": true
+      }
+    },
+    "chg-MJPY": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "backup.destination"
+        }
+      ],
+      "content": {
+        "key": "backup.destination",
+        "value": "\"/Users/you/backups\""
+      }
+    },
+    "chg-EVQP": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "backup.schedule"
+        }
+      ],
+      "content": {
+        "key": "backup.schedule",
+        "value": "\"03:30\""
+      }
+    },
+    "chg-DN4G": {
+      "kind": "setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "defaults.capacity"
+        }
+      ],
+      "content": {
+        "key": "defaults.capacity",
+        "value": "3"
+      }
+    },
+    "chg-9AFF": {
+      "kind": "claude_setting",
+      "folder": "",
+      "targets": [
+        {
+          "file": "/Users/you/.claude/settings.json",
+          "key": "theme"
+        }
+      ],
+      "content": {
+        "target": "user",
+        "key_path": "theme",
+        "value": "dark"
+      }
+    },
+    "chg-TT3N": {
+      "kind": "settings",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml",
+          "key": "defaults.messaging.scope"
+        },
+        {
+          "file": "/Users/you/Library/Application Support/nestbox-entry/.claude/settings.json",
+          "key": "includeCoAuthoredBy"
+        }
+      ],
+      "content": {
+        "changes": [
+          {
+            "key": "defaults.messaging.scope",
+            "value": "\"folder\""
+          },
+          {
+            "target": "entry",
+            "key_path": "includeCoAuthoredBy",
+            "value": false,
+            "old": null
+          }
+        ]
+      }
+    },
+    "chg-EX9H": {
+      "kind": "folder_add",
+      "folder": "extra",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "key": "/Users/you/extra"
+        }
+      ],
+      "content": {
+        "path": "/Users/you/extra",
+        "folder": "extra"
+      },
+      "details": {
+        "folder": "extra",
+        "path": "/Users/you/extra",
+        "trust_key": "/Users/you/extra"
+      }
+    },
+    "chg-3APT": {
+      "kind": "folder_state",
+      "folder": "blog",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "blog"
+        },
+        {
+          "file": "folders.toml",
+          "folder": "blog",
+          "key": "state"
+        }
+      ],
+      "content": {
+        "folder": "blog",
+        "state": "disabled"
+      }
+    },
+    "chg-UVXQ": {
+      "kind": "folder_remove",
+      "folder": "mobile",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "mobile"
+        }
+      ],
+      "content": {
+        "folder": "mobile"
+      }
+    },
+    "chg-D63W": {
+      "kind": "folder_expiry",
+      "folder": "api",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "api"
+        },
+        {
+          "file": "folders.toml",
+          "folder": "api",
+          "key": "expires"
+        }
+      ],
+      "content": {
+        "folder": "api",
+        "action": "disable",
+        "at": "30d"
+      }
+    },
+    "chg-X7UT": {
+      "kind": "inbox_delete",
+      "folder": "",
+      "targets": [
+        {
+          "file": "inbox/msg-01MAW3NGQDSQ3C1W70VHTM4ZNR"
+        }
+      ],
+      "content": {
+        "id": "msg-01MAW3NGQDSQ3C1W70VHTM4ZNR"
+      }
+    },
+    "chg-XGTN": {
+      "kind": "blocked_delete",
+      "folder": "",
+      "targets": [
+        {
+          "file": "blocked/blk-562dc64b"
+        }
+      ],
+      "content": {
+        "id": "blk-562dc64b"
+      }
+    },
+    "chg-63VM": {
+      "kind": "direct_edit",
+      "folder": "",
+      "targets": [
+        {
+          "file": "host.toml"
+        }
+      ]
+    },
+    "chg-XYMG": {
+      "kind": "direct_edit",
+      "folder": "",
+      "targets": [
+        {
+          "file": "folders.toml"
+        }
+      ]
+    },
+    "chg-9CYD": {
+      "kind": "direct_edit",
+      "folder": "",
+      "targets": [
+        {
+          "file": "folders.toml"
+        }
+      ]
+    },
+    "chg-NFKE": {
+      "kind": "setting",
+      "folder": "web",
+      "targets": [
+        {
+          "file": "folders.toml",
+          "folder": "web",
+          "key": "service.extra_flags"
+        }
+      ],
+      "content": {
+        "key": "folder.service.extra_flags",
+        "folder": "web",
+        "value": "[\"--verbose\"]"
+      }
     }
   },
   "files": {

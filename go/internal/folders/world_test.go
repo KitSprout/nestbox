@@ -177,7 +177,7 @@ func (w *world) do(op string, args any) change.Proposed {
 // add adds a folder and confirms; it returns the short name.
 func (w *world) add(path string, short string) string {
 	w.t.Helper()
-	p := w.do(folders.OpAdd, folders.AddArgs{Path: path, Short: short})
+	p := w.do(folders.KindAdd, folders.AddContent{Path: path, Folder: short})
 	return w.shortOf(p.ID)
 }
 

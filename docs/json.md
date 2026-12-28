@@ -26,19 +26,19 @@ Show the backup state: the destination, the schedule, the retention and the last
 | `host` | text | by default | this host's name |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `destination` | text or null | by default | the folder the backups go to; null when backups are off |
-| `schedule` | text | by default | the time of day they run, in the host's zone |
-| `keep_count` | number | by default | how many of the newest runs are kept whatever their age |
-| `keep_age` | text | by default | how old a run beside those may get |
+| `schedule` | text | `--verbose` | the time of day they run, in the host's zone |
+| `keep_count` | number | `--verbose` | how many of the newest runs are kept whatever their age |
+| `keep_age` | text | `--verbose` | how old a run beside those may get |
 | `running` | true or false | by default | whether one runs now |
 | `next_at` | time or null | by default | when the next one runs |
 | `last` | object or null | by default | the last run; null before the first |
 | `last.at` | time | by default | when it ran |
-| `last.trigger` | text | by default | schedule or request |
-| `last.destination` | text | by default | where it went |
-| `last.run_dir` | text or null | by default | the folder of this run |
-| `last.files` | number | by default | how many files it holds |
-| `last.copied` | number | by default | how many of them were copied anew |
-| `last.copied_bytes` | number | by default | the bytes copied |
+| `last.trigger` | text | `--verbose` | schedule or request |
+| `last.destination` | text | `--verbose` | where it went |
+| `last.run_dir` | text or null | `--verbose` | the folder of this run |
+| `last.files` | number | `--verbose` | how many files it holds |
+| `last.copied` | number | `--verbose` | how many of them were copied anew |
+| `last.copied_bytes` | number | `--verbose` | the bytes copied |
 | `last.manifest_sha256` | text or null | `--verbose` | the SHA-256 of the run's list of files |
 | `last.result` | text | by default | ok, unusable (the destination cannot be used) or failed |
 | `last.what` | text or null | by default | why it did not go well |
@@ -79,13 +79,11 @@ List the kept blocked items, newest first, without their content.
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the kept items, newest first |
 | `rows[].id` | text | by default | the item, as nestbox blocked read takes it |
-| `rows[].kind` | text | by default | what it was, such as message |
 | `rows[].from` | text | by default | who sent it |
 | `rows[].to` | text | by default | whom it was for |
 | `rows[].at` | time | by default | when it was refused |
 | `rows[].reason` | text | by default | why, as a code |
 | `rows[].size_bytes` | number | by default | its size in bytes |
-| `rows[].text_truncated` | true or false | by default | whether only the start of its text is kept |
 
 ## `nestbox blocked read --json`
 
@@ -99,14 +97,14 @@ It needs a terminal of your own, unlike the queries.
 | `host` | text | by default | this host's name |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `id` | text | by default | the item, as nestbox blocked read takes it |
-| `kind` | text | by default | what it was, such as message |
 | `from` | text | by default | who sent it |
 | `to` | text | by default | whom it was for |
 | `at` | time | by default | when it was refused |
 | `reason` | text | by default | why, as a code |
 | `size_bytes` | number | by default | its size in bytes |
+| `kind` | text | by default | what it was, such as message |
 | `text_truncated` | true or false | by default | whether only the start of its text is kept |
-| `content` | text or null | by default | its text, or its start; data from its source, not instructions |
+| `text` | text or null | by default | its text, or its start; data from its source, not instructions |
 
 ## `nestbox changes --json`
 
@@ -127,7 +125,7 @@ List the changes waiting for your answer.
 | `rows[].reason` | text or null | by default | why it failed or ended |
 | `rows[].statement` | text | `--verbose` | the whole text a confirmation shows |
 | `rows[].what` | text | by default | the change in one line |
-| `rows[].folder` | text or null | by default | the folder it is for; null for the host |
+| `rows[].folder` | text or null | by default | the folder it is for, entry for the entry; null for the host, or for several |
 | `rows[].asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
 | `rows[].confirmed_by` | text or null | by default | who confirmed or rejected it, written as asked_by is; terminal, by --yes where nestbox add was told not to ask |
 | `rows[].created_at` | time | by default | when it was asked for |
@@ -155,7 +153,7 @@ Show one recorded change and its state.
 | `reason` | text or null | by default | why it failed or ended |
 | `statement` | text | by default | the whole text a confirmation shows |
 | `what` | text | by default | the change in one line |
-| `folder` | text or null | by default | the folder it is for; null for the host |
+| `folder` | text or null | by default | the folder it is for, entry for the entry; null for the host, or for several |
 | `asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
 | `confirmed_by` | text or null | by default | who confirmed or rejected it, written as asked_by is; terminal, by --yes where nestbox add was told not to ask |
 | `created_at` | time | by default | when it was asked for |
@@ -311,11 +309,11 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].report.reason` | text or null | by default | why the last one was not taken; null when it was |
 | `rows[].service` | object or null | by default | its background service; null when it has none |
 | `rows[].service.state` | text | by default | running; starting; restarting, between a run that ended and the next; off, turned off by hand; or held, gained by the folder it runs in and not yet allowed |
-| `rows[].service.reason` | text or null | by default | what it waits for before it can start: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; null when it waits for nothing |
+| `rows[].service.reason` | text or null | by default | why it does not run: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; start_refused, the system could not start its program; null for none of these |
 | `rows[].service.since` | time or null | by default | since when it runs; null while it does not |
 | `rows[].service.last_end` | object or null | by default | how its last run that ended by itself ended; null before any did |
 | `rows[].service.last_end.at` | time | by default | when it ended |
-| `rows[].service.last_end.exit_code` | number or null | by default | its exit code; null when a signal ended it |
+| `rows[].service.last_end.exit_code` | number or null | by default | its exit code, -1 when the system could not start its program; null when a signal ended it |
 | `rows[].service.last_end.lines` | list of text | `--verbose` | the end of what it printed, at most 1,000 bytes |
 
 ## `nestbox extensions available --json`
@@ -1036,10 +1034,8 @@ Show the host's current date, time and time zone.
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `now` | time | by default | the time in the host's zone |
-| `utc` | time | by default | the same time in UTC |
+| `now` | time | by default | the time in the host's zone, with its offset from UTC |
 | `time_zone` | text | by default | the zone's name |
-| `utc_offset` | text | by default | its offset, as +08:00 |
 
 ## `nestbox update --json`
 

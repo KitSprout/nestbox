@@ -23,7 +23,7 @@ const (
 )
 
 // ReportArgs choose the period of a report: it begins at Since, a time as
-// manifest.ReadTime takes it, and a day ago without one.
+// textfmt.ReadTime takes it, and a day ago without one.
 type ReportArgs struct {
 	Since string `json:"since,omitempty"`
 }

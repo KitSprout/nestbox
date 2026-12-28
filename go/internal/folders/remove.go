@@ -18,9 +18,9 @@ import (
 // "expiry" is honoured only for a change the module makes itself. Now
 // removes it at once, not when the folder is idle.
 type RemoveContent struct {
-	Short  string `json:"short"`
+	Folder string `json:"folder" doc:"the folder's short name"`
+	Now    bool   `json:"now,omitempty" doc:"remove it at once, not when it is idle"`
 	Source string `json:"source,omitempty" set:"nestbox"`
-	Now    bool   `json:"now,omitempty"`
 }
 
 // removeDetails is recorded with a removal: the folder's path (kept after the
@@ -86,15 +86,15 @@ func (m *Module) trustShort(short string) string {
 // planRemove lists what a removal affects and what becomes of the trust.
 func (m *Module) planRemove(r change.PlanRequest) (change.Plan, error) {
 	var rc RemoveContent
-	if err := json.Unmarshal(r.Content, &rc); err != nil || rc.Short == "" {
+	if err := json.Unmarshal(r.Content, &rc); err != nil || rc.Folder == "" {
 		return change.Plan{}, refuse("bad_content", "Removing a folder needs its short name.")
 	}
-	e, err := m.listed(rc.Short)
+	e, err := m.listed(rc.Folder)
 	if err != nil {
 		return change.Plan{}, err
 	}
 	affected := m.c.Impact(e.Short, core.ImpactRemove)
-	p := change.Plan{Target: "folder " + e.Short, Lock: "folder:" + e.Short, NeedsConfirm: true,
+	p := change.Plan{Target: "folder " + e.Short, Targets: folderTargets(e.Short), Folder: e.Short, NeedsConfirm: true,
 		Change:   "remove " + m.homeShort(e.Path),
 		Sentence: fmt.Sprintf("Remove %s from the list when it is idle. Nothing on disk is deleted; %s.", e.Short, m.trustShort(e.Short)),
 		Lines:    alsoLines(affected),
@@ -130,7 +130,7 @@ func (m *Module) applyRemove(a *change.Applying) {
 	var d removeDetails
 	_ = json.Unmarshal([]byte(a.Change.Content), &rc)
 	_ = json.Unmarshal([]byte(a.Change.Details), &d)
-	short := rc.Short
+	short := rc.Folder
 	run := func() {
 		steps := []step{
 			{stepStopped, func(done func(error)) {
@@ -170,20 +170,20 @@ func (m *Module) applyRemove(a *change.Applying) {
 // removeOutcome says what a removal left.
 func removeOutcome(r confirm.Record) string {
 	var rc RemoveContent
-	if json.Unmarshal([]byte(r.Content), &rc) != nil || rc.Short == "" {
+	if json.Unmarshal([]byte(r.Content), &rc) != nil || rc.Folder == "" {
 		return ""
 	}
-	return rc.Short + " is removed."
+	return rc.Folder + " is removed."
 }
 
 // removeWaiting says what a removal still being applied waits for: the
 // folder to be idle.
 func removeWaiting(r confirm.Record) string {
 	var rc RemoveContent
-	if json.Unmarshal([]byte(r.Content), &rc) != nil || rc.Short == "" {
+	if json.Unmarshal([]byte(r.Content), &rc) != nil || rc.Folder == "" {
 		return ""
 	}
-	return rc.Short + " will be removed when it is idle."
+	return rc.Folder + " will be removed when it is idle."
 }
 
 // finishRemove makes the folder go from the core and tells the modules that

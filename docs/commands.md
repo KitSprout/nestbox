@@ -63,7 +63,7 @@ Content kept of inputs nestbox refused.
 
 ### `nestbox blocked [--since <time>] [--until <time>]`
 
-List the kept blocked items, newest first, without their content; 30 unless --limit says otherwise.
+List the kept blocked items, newest first, without their content; 50 unless --limit says otherwise.
 
 When the inbox refuses a session's message, its text is kept here so that you can read it. REASON says why it was refused: `scope` (the sender may not write there), `rate`, `size`, `capacity` (the inbox is full), `target_unknown` or `source`.
 
@@ -71,7 +71,7 @@ Items are deleted after `blocked.retention`; before that the oldest go first onc
 
 Kind: query.
 
-A list with the columns ID, FROM, TO, TIME, REASON, SIZE; `-q` prints only the ids, one per line. It keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ID, FROM, TO, TIME, REASON, SIZE; `-q` prints only the ids, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
@@ -124,7 +124,7 @@ STATE is pending, applying, applied, failed, rejected, expired or superseded (a 
 
 Kind: query.
 
-A list with the columns ID, STATE, FOLDER, DESCRIPTION, FROM; `-q` prints only the ids, one per line. It keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ID, STATE, FOLDER, DESCRIPTION, FROM; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
@@ -234,7 +234,7 @@ $ nestbox claude mcp list
 
 Timings and the report archive for a bug report.
 
-### `nestbox diag perf [--since <duration>] [--op <name>]`
+### `nestbox diag perf [--since <time>] [--op <name>]`
 
 Show, from the timing records of the logs, how often nestbox answered each kind of request, how often it failed, and the p50, p95, p99 and maximum time the answer took, the kind with the highest p95 first.
 
@@ -244,7 +244,7 @@ Kind: query.
 
 | Option | Does |
 | --- | --- |
-| `--since <duration>` | only records from this long ago, or from a time |
+| `--since <time>` | only records from this time or this long ago |
 | `--op <name>` | only this kind of request, as the first column names it, such as status_show |
 
 ```console
@@ -277,7 +277,7 @@ An open event says what is wrong and what to do. Many close by themselves once t
 
 Kind: query.
 
-A list with the columns ID, CODE, FOLDER, STATE, CREATED; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ID, CODE, FOLDER, STATE, CREATED; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
@@ -1063,7 +1063,7 @@ STATE says what an active session is doing: working, waiting for you, background
 
 Kind: query.
 
-A list with the columns ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE; `-q` prints only the addresses, one per line. With `--all` or `--since` or `--until` or `--title` or `--state` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE; `-q` prints only the addresses, one per line. With `--all` or `--since` or `--until` or `--title` or `--state` it keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |

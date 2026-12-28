@@ -50,8 +50,11 @@ func (c *compares) arm() {
 // compare looks at each file beside its confirmed copy.
 func (c *compares) compare() {
 	defer c.arm()
-	pending := c.m.pendingEdits()
+	pending, applying := c.m.waitingEdits()
 	for _, f := range confirmed.Files {
+		if applying[f] {
+			continue // the edit was taken up and waits for its turn to be written
+		}
 		c.compareFile(f, pending[f])
 	}
 }
@@ -59,13 +62,13 @@ func (c *compares) compare() {
 // directContent is the content of a direct edit change: the file and its
 // whole new content, and for a revert the content to put back.
 type directContent struct {
-	File    string `json:"file"`
-	Content string `json:"content"`
-	Hash    string `json:"hash"`
+	File    string `json:"file" set:"nestbox"`
+	Content string `json:"content" set:"nestbox"`
+	Hash    string `json:"hash" set:"nestbox"`
 	// Revert is set for the revert of a direct edit: the keys to put back
 	// and the folders to remove or add again. It undoes only what the edit
 	// changed; the rest of the file stays as it is.
-	Revert *revertContent `json:"revert,omitempty"`
+	Revert *revertContent `json:"revert,omitempty" set:"nestbox"`
 }
 
 // revertContent is what the revert of a direct edit puts back: each key the
@@ -208,17 +211,18 @@ func problemsText(ps []settings.Problem) string {
 	return strings.Join(out, "; ")
 }
 
-// pendingEdits reads the pending direct edits from the recorded changes, so
-// a warden restart finds them again.
-func (m *Module) pendingEdits() map[settings.File]*confirm.Record {
-	out := map[settings.File]*confirm.Record{}
+// waitingEdits reads the direct edits that wait for their yes from the recorded
+// changes, so a warden restart finds them again, and which files have one that is
+// decided and not applied yet.
+func (m *Module) waitingEdits() (map[settings.File]*confirm.Record, map[settings.File]bool) {
+	out, applying := map[settings.File]*confirm.Record{}, map[settings.File]bool{}
 	recs, err := m.c.Changes().Records()
 	if err != nil {
-		return out
+		return out, applying
 	}
 	for i := range recs {
 		r := recs[i]
-		if r.Kind != KindDirectEdit || r.State != confirm.Pending || r.RevertOf != "" {
+		if r.Kind != KindDirectEdit || r.State.Ended() || r.RevertOf != "" {
 			continue
 		}
 		var dc directContent
@@ -226,12 +230,14 @@ func (m *Module) pendingEdits() map[settings.File]*confirm.Record {
 			continue
 		}
 		if f, ok := confirmed.FileNamed(dc.File); ok {
-			if cur := out[f]; cur == nil || r.Created.After(cur.Created) {
+			if r.State == confirm.Applying {
+				applying[f] = true
+			} else if cur := out[f]; cur == nil || r.Created.After(cur.Created) {
 				out[f] = &r
 			}
 		}
 	}
-	return out
+	return out, applying
 }
 
 // planDirect plans a direct edit. Only the module itself proposes one (the
@@ -287,7 +293,8 @@ func (m *Module) planDirect(r change.PlanRequest) (change.Plan, error) {
 	}
 	needs := settings.NeedsConfirmation(diff)
 	timing := timingOf(diff)
-	p := change.Plan{Target: "nestbox's " + f.Name(), Change: summary, Lock: "direct_edit:" + f.Name(),
+	p := change.Plan{Target: "nestbox's " + f.Name(), Change: summary, Targets: []confirm.Target{{File: f.Name()}}, // the whole file: another edit of it alone is about the same
+
 		NeedsConfirm: needs, NoExpiry: true, Source: "a direct edit",
 		Sentence: "Keep your edit of nestbox's " + f.Name() + ": " + summary + change.When(timing) + ".",
 		Lines:    alsoLines(affected),
@@ -540,11 +547,30 @@ func (m *Module) planRevertDirect(of string, f settings.File, dc directContent) 
 		summary = "no setting changes"
 	}
 	needs := settings.NeedsConfirmation(diff) || len(rv.List.Adds)+len(rv.List.Removes) > 0
-	return change.Plan{Target: "nestbox's " + f.Name(), Change: summary, Lock: "direct_edit_revert:" + of,
+	return change.Plan{Target: "nestbox's " + f.Name(), Change: summary, Targets: revertTargets(of, f, rv),
 		Sentence:     "Put back nestbox's " + f.Name() + ": " + summary + change.When(timingOf(diff)) + ".",
 		Lines:        alsoLines(affected),
 		NeedsConfirm: needs, Timing: timingOf(diff), Old: firstOld(diff), New: firstNew(diff), Affected: affected,
 		Details: directDetails{Changes: diffDetails(diff), Keys: keysOf(diff), List: rv.List}}, nil
+}
+
+// revertTargets are what the revert of a direct edit of f writes: each key it puts
+// back and each folder it takes out or adds again.
+func revertTargets(of string, f settings.File, rv *revertContent) []confirm.Target {
+	var out []confirm.Target
+	for _, k := range rv.Keys {
+		out = append(out, confirm.Target{File: f.Name(), Folder: k.Folder, Key: k.Path})
+	}
+	for _, r := range rv.List.Removes {
+		out = append(out, confirm.Target{File: f.Name(), Folder: r.Short})
+	}
+	for _, a := range rv.List.Adds {
+		out = append(out, confirm.Target{File: f.Name(), Key: a.Path})
+	}
+	if len(out) == 0 { // an edit of comments alone
+		out = []confirm.Target{{File: f.Name(), Key: "edit " + of}}
+	}
+	return out
 }
 
 // alsoLines are what else a change affects, one line each, for a terminal.
@@ -656,14 +682,14 @@ func (m *Module) listChanges(f settings.File, old, new *settings.Set) (listChang
 func (m *Module) carryOutList(id string, l listChanges) error {
 	source := "direct_edit:" + id
 	for _, rm := range l.Removes {
-		b, _ := json.Marshal(map[string]string{"short": rm.Short, "source": source})
-		if _, err := m.c.Changes().Propose(change.Proposal{Kind: kindFolderRemove, Content: b}); err != nil {
+		b, _ := json.Marshal(map[string]string{"folder": rm.Short, "source": source})
+		if _, err := m.c.Changes().Propose(change.Proposal{Kind: kindFolderRemove, Content: b, PartOf: id}); err != nil {
 			return fmt.Errorf("removing folder %s: %w", rm.Short, err)
 		}
 	}
 	for _, ad := range l.Adds {
-		b, _ := json.Marshal(map[string]string{"path": ad.Path, "short": ad.Short, "source": source})
-		if _, err := m.c.Changes().Propose(change.Proposal{Kind: kindFolderAdd, Content: b}); err != nil {
+		b, _ := json.Marshal(map[string]string{"path": ad.Path, "folder": ad.Short, "source": source})
+		if _, err := m.c.Changes().Propose(change.Proposal{Kind: kindFolderAdd, Content: b, PartOf: id}); err != nil {
 			return fmt.Errorf("adding folder %s: %w", ad.Short, err)
 		}
 	}

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"nestbox/internal/changes/view"
-	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
@@ -69,12 +68,9 @@ var (
 
 // Operation and tool names.
 const (
-	OpSet       = "setting_set"
-	OpClaudeSet = "claude_set"
-	OpSave      = "settings_save"
-	OpShow      = "settings_show"
-	OpMenu      = "settings_menu"
-	ToolShow    = "settings_show"
+	OpShow   = "settings_show"
+	OpMenu   = "settings_menu"
+	ToolShow = "settings_show"
 )
 
 // The kinds of change the module registers; the entry proposes them by name
@@ -86,40 +82,24 @@ const (
 	KindDirectEdit    = "direct_edit"
 )
 
-// SetArgs are the arguments of a nestbox setting or start option change.
-type SetArgs struct {
-	Key    string `json:"key"`
-	Value  string `json:"value"`
-	Folder string `json:"folder,omitempty"`
-	Now    bool   `json:"now,omitempty"`
-}
-
-// ClaudeSetArgs are the arguments of one Claude Code setting write: the
-// target file (user, entry, or a folder's local file, its shared file with
-// Shared), the key path and one operation: a value, Remove, Add or Drop.
-type ClaudeSetArgs struct {
-	KeyPath string          `json:"key_path"`
-	Value   json.RawMessage `json:"value,omitempty"`
-	User    bool            `json:"user,omitempty"`
-	Entry   bool            `json:"entry,omitempty"`
-	Folder  string          `json:"folder,omitempty"`
-	Shared  bool            `json:"shared,omitempty"`
-	Remove  bool            `json:"remove,omitempty"`
-	Add     json.RawMessage `json:"add,omitempty"`
-	Drop    json.RawMessage `json:"drop,omitempty"`
-}
-
 var ops = []decl.Op{
-	{Name: OpSet, Kind: decl.Change, Args: SetArgs{}, Reply: change.Proposed{},
-		Doc: "Propose one nestbox setting or start option, or apply one that needs no confirmation."},
-	{Name: OpClaudeSet, Kind: decl.Change, Args: ClaudeSetArgs{}, Reply: change.Proposed{},
-		Doc: "Propose writing one Claude Code setting into the file it belongs in."},
-	{Name: OpSave, Kind: decl.Change, Args: SaveArgs{}, Reply: SaveReply{},
-		Doc: "Propose several settings, nestbox's own and Claude Code's, as one change."},
 	{Name: OpShow, Kind: decl.Query, Args: view.ShowArgs{}, Reply: view.Shown{},
 		Doc: "Show a service's nestbox settings, start options and Claude Code settings by file, or in effect."},
 	{Name: OpMenu, Kind: decl.Query, Args: struct{}{}, Reply: view.Menu{},
 		Doc: "Give the settings as the settings menu shows them: each with its value, where that comes from and how it is given."},
+}
+
+// changeKinds are the changes of settings.
+var changeKinds = []decl.ChangeKind{
+	{Name: KindSetting, Content: SettingContent{}, Session: true, Rule: "one of value, remove, add and drop",
+		Doc: "Changes one nestbox setting or start option.", Confirmed: "where the setting asks for it", Undone: "the value before"},
+	{Name: KindClaudeSetting, Content: ClaudeContent{}, Session: true, Rule: "one of value, remove, add and drop",
+		Doc: "Writes one Claude Code setting into the file it belongs in.", Undone: "the value before"},
+	{Name: KindMany, Content: ManyContent{}, Also: "the settings menu, the `nestbox extensions` commands for an extension's messages", Undone: "all of them together",
+		Doc: "Changes several settings, nestbox's own and Claude Code's, as one change."},
+	{Name: KindDirectEdit, Content: directContent{}, Also: "a hand edit of one of nestbox's settings files",
+		Confirmed: "where one of the settings it changes asks for it", Undone: "the values before",
+		Doc: "Takes up what was changed by hand in one of nestbox's settings files."},
 }
 
 var tools = []decl.Tool{
@@ -165,7 +145,7 @@ var commands = []decl.Command{
 			"If a service fails to start three times with a new start option, or is not online within three minutes, " +
 			"the previous option is put back and the event `settings_rolled_back` says why.",
 		Synopsis: "nestbox settings set [<key> <value>] [--folder <name>] [--now]",
-		Kind:     decl.CommandChange, Op: OpSet, Group: "settings",
+		Kind:     decl.CommandChange, Op: KindSetting, Group: "settings",
 		Help: "Change settings in a menu or, with a key, one nestbox setting or start option; a start option applies at the service's next restart, " +
 			"when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
 		Flags: []decl.Flag{{Name: "folder", Value: "name", Doc: "the folder whose setting it is (entry for the entry)"},
@@ -182,14 +162,14 @@ var commands = []decl.Command{
 			"In the key path, a name with a dot in it is in double quotes. A key that is there already is found without them too.\n\n" +
 			"The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered " +
 			"by `blacklist.settings` is never written.",
-		Kind: decl.CommandChange, Op: OpClaudeSet, Group: "settings",
+		Kind: decl.CommandChange, Op: KindClaudeSetting, Group: "settings",
 		Synopsis: "nestbox settings claude-set <key_path> [<value>] [--user | --entry | --folder <name> [--shared]] " +
 			"[--remove | --add <item> | --drop <item>]",
 		Help: "Write one Claude Code setting: into the user settings, the entry folder's file, or a folder's local " +
 			"file (its shared file with --shared). Values and items are JSON; other text is a string.",
-		Flags: []decl.Flag{{Name: "user", Doc: "the user settings"}, {Name: "entry", Doc: "the entry folder's file"},
+		Flags: []decl.Flag{{Name: "user", Field: "target", Gives: "user", Doc: "the user settings"}, {Name: "entry", Field: "target", Gives: "entry", Doc: "the entry folder's file"},
 			{Name: "folder", Value: "name", Doc: "a listed folder's local file"},
-			{Name: "shared", Doc: "the folder's shared file instead"}, {Name: "remove", Doc: "remove the key"},
+			{Name: "shared", Field: "target", Gives: "shared", Doc: "the folder's shared file instead"}, {Name: "remove", Doc: "remove the key"},
 			{Name: "add", Value: "item", Doc: "add an item to a list"},
 			{Name: "drop", Value: "item", Doc: "remove an item from a list"}}},
 }
@@ -245,6 +225,7 @@ func (m *Module) Declare(d *decl.Decl) {
 	d.Key(keyBlacklistSettings)
 	d.Code(codeRolledBack, codeConfigInvalid)
 	d.Op(ops...)
+	d.ChangeKind(changeKinds...)
 	d.Tool(tools...)
 	d.Command(commands...)
 	d.Table("changes_snapshots", "changes_applies", "changes_fallen")

@@ -424,7 +424,7 @@ func Refusal(decls []*decl.Decl, op decl.Op) string {
 				return text + ". In an entry session the tool " + t.Name + " does it."
 			case t.Op == name:
 				return text + ". In a session nestbox started the tool " + t.Name + " does it."
-			case slices.ContainsFunc(t.Kinds, func(k decl.ToolKind) bool { return slices.Contains(k.Ops, name) }):
+			case t.Proposes && slices.ContainsFunc(decl.ProposedKinds(decls), func(k decl.ChangeKind) bool { return k.Name == name }):
 				return text + ", or ask in an entry session, where the tool " + t.Name + " does it."
 			}
 		}
@@ -470,7 +470,7 @@ func (w *Warden) refusedSubject(op decl.Op, call *Call) string {
 	}
 	for _, d := range w.decls {
 		for _, c := range d.Commands() {
-			if c.Op == name {
+			if c.Op == name && (call.Op != name || c.Makes(name, call.args)) {
 				return "nestbox " + c.Name
 			}
 		}

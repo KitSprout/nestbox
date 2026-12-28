@@ -143,7 +143,7 @@ func TestAKindOfServiceOnlyATestDeclaresHasAllThatEveryKindHas(t *testing.T) {
 
 // The states of a service that is no folder's, with why and since when.
 func TestARowSaysHowAServiceStands(t *testing.T) {
-	j := &jobs{names: []string{"backoff", "ends", "first", "gone", "held", "off", "runs"}}
+	j := &jobs{names: []string{"backoff", "bad", "ends", "first", "gone", "held", "off", "runs"}}
 	h := coretest.New(t, coretest.Options{}, j, status.New())
 	at := h.Clock.Now()
 	h.Advance(time.Minute)
@@ -151,6 +151,8 @@ func TestARowSaysHowAServiceStands(t *testing.T) {
 	job := func(name string) ipc.Service { return ipc.Service{Kind: "job", Name: name} }
 	two := 2
 	h.Keeper.Report(ipc.ServiceProc{Service: job("backoff"), State: ipc.StateBackoff, ExitCode: &two, Since: at})
+	refused := ipc.ExitStartRefused
+	h.Keeper.Report(ipc.ServiceProc{Service: job("bad"), State: ipc.StateBackoff, ExitCode: &refused, Since: at})
 	h.Keeper.Report(ipc.ServiceProc{Service: job("gone"), State: ipc.StateExited, Signal: "killed", Since: at})
 	h.Keeper.Report(ipc.ServiceProc{Service: job("runs"), State: ipc.StateRunning, PID: 77, Since: at})
 	for name, why := range map[string]string{"held": "not_allowed", "off": ipc.HoldOff} {
@@ -170,7 +172,7 @@ func TestARowSaysHowAServiceStands(t *testing.T) {
 	rows, _ := j.rows(t)
 	since := at.UTC().Format(time.RFC3339Nano)
 	for name, want := range map[string][3]any{
-		"backoff": {"backoff", "exit 2", since}, "gone": {"exited", "signal killed", since}, "held": {"held", "not_allowed", held},
+		"backoff": {"backoff", "exit 2", since}, "bad": {"backoff", "start_refused", since}, "gone": {"exited", "signal killed", since}, "held": {"held", "not_allowed", held},
 		"off": {"off", nil, held}, "ends": {"running", nil, since}, "runs": {"running", nil, since}, "new": {"starting", "waiting_preparation", nil},
 	} {
 		if r := rows[name]; r["state"] != want[0] || r["reason"] != want[1] || r["since"] != want[2] {

@@ -15,33 +15,33 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
+	"nestbox/internal/settings"
 	"nestbox/internal/textfmt"
 )
 
 // ExpiryContent is an expiry in the content of a change: a time with its
 // zone, or a duration from now, and what happens then.
 type ExpiryContent struct {
-	At     string `json:"at"`
-	Action string `json:"action"`
+	At     string `json:"at" doc:"when it expires" is:"a time with its zone, or a length from now such as 30d"`
+	Action string `json:"action" doc:"what happens then" is:"disable or remove"`
 }
 
 // AddContent is the content of the change that adds a folder.
 type AddContent struct {
-	Path  string `json:"path"`
-	Short string `json:"short,omitempty"`
-	// Name is Short as the command's --name calls it.
-	Name    string         `json:"name,omitempty"`
-	Expires *ExpiryContent `json:"expires,omitempty"`
+	Path    string         `json:"path" doc:"the folder's path"`
+	Folder  string         `json:"folder,omitempty" doc:"the short name it gets, else one made of the folder's own name"`
+	Expires *ExpiryContent `json:"expires,omitempty" doc:"when it is disabled or removed by itself"`
+	// Yes: the command states the add and does not ask.
+	Yes bool `json:"yes,omitempty" set:"command"`
 	// Source is set by the warden only, for an add that carries out a
 	// confirmed direct edit of folders.toml.
 	Source string `json:"source,omitempty" set:"nestbox"`
-	yes    bool   // the command was given --yes
 }
 
 // addDetails is what the plan decided and the apply follows: the resolved
 // path, the short name reserved, the trust key and the expiry as a time.
 type addDetails struct {
-	Short      string  `json:"short"`
+	Short      string  `json:"folder"`
 	Path       string  `json:"path"`
 	TrustKey   string  `json:"trust_key"`
 	CoversHome bool    `json:"covers_home,omitempty"`
@@ -92,11 +92,8 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	if err := json.Unmarshal(r.Content, &ac); err != nil || ac.Path == "" {
 		return change.Plan{}, refuse("bad_content", "Adding a folder needs its path.")
 	}
-	switch {
-	case ac.Short == "":
-		ac.Short = ac.Name
-	case ac.Name != "" && ac.Name != ac.Short:
-		return change.Plan{}, refuse("bad_content", "name and short are the same field of an add; give one of them.")
+	if x := ac.Expires; x != nil && r.Caller.Class == decl.Terminal && (x.At == "" || x.Action == "") {
+		return change.Plan{}, usage("--expires and --expire-action go together.")
 	}
 	exp, err := m.resolveExpiry(ac.Expires)
 	if err != nil {
@@ -117,7 +114,7 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 			// A confirmed direct edit whose content is in force already:
 			// settings that could not be used before it are put right.
 			_, served := m.c.Facts().Enabled(e.Short)
-			if _, edit := m.directEditOrigin(r); edit && !served && e.Short == ac.Short {
+			if _, edit := m.directEditOrigin(r); edit && !served && e.Short == ac.Folder {
 				return m.resumePlan(e), m.usableName(e)
 			}
 		}
@@ -141,18 +138,18 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 		// A folder a confirmed direct edit puts back on the list, as after
 		// its entry could not be used, has its own name still.
 		back := false
-		if _, edit := m.directEditOrigin(r); edit && ac.Short != "" {
-			if back, err = nameOf(tx, ac.Short, real); err != nil {
+		if _, edit := m.directEditOrigin(r); edit && ac.Folder != "" {
+			if back, err = nameOf(tx, ac.Folder, real); err != nil {
 				return err
 			}
 		}
-		isTaken := func(s string) bool { return taken[s] && !(back && s == ac.Short) }
-		if ac.Short != "" {
-			if err := checkShort(ac.Short, isTaken); err != nil {
-				refusal = refuse("bad_short", "%v. The first usable name is %q.", err, suggestShort(ac.Short, isTaken))
+		isTaken := func(s string) bool { return taken[s] && !(back && s == ac.Folder) }
+		if ac.Folder != "" {
+			if err := checkShort(ac.Folder, isTaken); err != nil {
+				refusal = refuse("bad_short", "%v. The first usable name is %q.", err, suggestShort(ac.Folder, isTaken))
 				return nil
 			}
-			d.Short = ac.Short
+			d.Short = ac.Folder
 		} else {
 			d.Short = shortFrom(filepath.Base(real), isTaken)
 		}
@@ -195,14 +192,34 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 		Sentence: sentence,
 		// What else the add does, before the question.
 		Lines:        lines,
-		Lock:         "folder-add:" + real,
+		Targets:      addTargets(real),
+		Folder:       d.Short,
 		NeedsConfirm: true,
+		Yes:          ac.Yes,
 		Details:      d,
 	}
+	ac.Yes = false // what the command was told, and no part of the change
+	p.Content = ac
 	if id, ok := m.directEditOrigin(r); ok {
 		p.NeedsConfirm, p.Source = false, "the direct edit confirmed as change "+id
 	}
 	return p, nil
+}
+
+// addTargets are what an add writes: the entry of the folder at path, which has
+// no name of its own before.
+func addTargets(path string) []confirm.Target {
+	return []confirm.Target{{File: settings.FoldersFile.Name(), Key: path}}
+}
+
+// folderTargets are what a change of a listed folder writes: the folder's own
+// entry, so that of two that wait the newer one counts, and in it the keys.
+func folderTargets(short string, keys ...string) []confirm.Target {
+	out := []confirm.Target{{File: settings.FoldersFile.Name(), Folder: short}}
+	for _, k := range keys {
+		out = append(out, confirm.Target{File: settings.FoldersFile.Name(), Folder: short, Key: k})
+	}
+	return out
 }
 
 // usableName refuses the short name of a listed folder that is new and whose
@@ -238,7 +255,7 @@ func (m *Module) resumePlan(e entry) change.Plan {
 		Target:   "folder " + e.Short,
 		Change:   fmt.Sprintf("finish adding %s from the first step not done", e.Path),
 		Sentence: fmt.Sprintf("Finish adding %s as %s from the first step not done, now.", e.Path, e.Short),
-		Timing:   "now", Lock: "folder-add:" + resolveLoose(e.Path), NeedsConfirm: false,
+		Timing:   "now", Targets: addTargets(resolveLoose(e.Path)), Folder: e.Short, NeedsConfirm: false,
 		Details: addDetails{Short: e.Short, Path: e.Path, TrustKey: key, CoversHome: coversHome(key, m.home()),
 			Expires: e.Expires, Resume: true},
 	}
@@ -384,6 +401,7 @@ func (m *Module) waitOnline(a *change.Applying, short string) {
 		}
 	})
 	m.onlineWait[short] = onlineWait{a: a, timer: t}
+	a.Rest()
 }
 
 func (m *Module) finishAdd(a *change.Applying, short string) {

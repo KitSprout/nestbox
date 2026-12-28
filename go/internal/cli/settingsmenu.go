@@ -16,9 +16,9 @@ import (
 
 // The operations of the settings menu.
 const (
-	opSettingSet   = "setting_set"
+	opSetting      = "setting"
 	opSettingsMenu = "settings_menu"
-	opSettingsSave = "settings_save"
+	opSettings     = "settings"
 )
 
 // settingsMenu is settings set without a key: the menu of the settings, and
@@ -96,7 +96,7 @@ func (h *menuHost) Parse(key, typed string) (string, error) {
 
 func (h *menuHost) Propose(e setmenu.Edits) (setmenu.Plan, error) {
 	var plan setmenu.Plan
-	resp, err := h.r.Call(opSettingsSave, e)
+	resp, err := h.r.Call(opSettings, e)
 	if err != nil {
 		return plan, err
 	}

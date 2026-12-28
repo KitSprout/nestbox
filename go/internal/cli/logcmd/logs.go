@@ -18,7 +18,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/logx"
-	"nestbox/internal/settings"
 	"nestbox/internal/textfmt"
 )
 
@@ -62,19 +61,6 @@ func (f logFilter) keep(r logx.Record) bool {
 		return false
 	}
 	return true
-}
-
-// since reads a --since value: a duration back from now, days included, or a time.
-func since(text string, now time.Time, zone *time.Location) (time.Time, error) {
-	if d, err := settings.ParseDuration(text); err == nil && d >= 0 {
-		return now.Add(-d), nil
-	}
-	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02"} {
-		if t, err := time.ParseInLocation(layout, text, zone); err == nil {
-			return t, nil
-		}
-	}
-	return time.Time{}, fmt.Errorf("%q is not a duration such as 2h or 7d, or a time such as 2026-12-12 14:00", text)
 }
 
 // logSource is one log file read from its start, record by record.
@@ -243,7 +229,7 @@ func Logs(r *console.Run, c console.Command, p console.Parsed) int {
 		f.level = lvl
 	}
 	if v := last(p.Flags["since"]); v != "" {
-		t, err := since(v, r.Env.Clock.Now(), r.Zone)
+		t, err := textfmt.ReadTime(v, r.Env.Clock.Now(), r.Zone)
 		if err != nil {
 			return r.Usage(&c, "--since: %v", err)
 		}

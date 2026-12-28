@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -19,6 +20,8 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/folders"
+	"nestbox/internal/inbox"
 	"nestbox/internal/login"
 	"nestbox/internal/online"
 	"nestbox/internal/versions/selfupdate"
@@ -53,21 +56,30 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 		{"settings", changes.OpShow, nil},
 		{"settings --folder web --effective", changes.OpShow, map[string]any{"folder": "web", "effective": true}},
 		{"settings --folder entry", changes.OpShow, map[string]any{"folder": "entry"}},
-		{"settings set update.claude off", changes.OpSet, map[string]any{"key": "update.claude", "value": "off"}},
-		{"settings set start.mode plan --folder web --now", changes.OpSet,
+		{"settings set update.claude off", changes.KindSetting, map[string]any{"key": "update.claude", "value": "off"}},
+		{"settings set start.mode plan --folder web --now", changes.KindSetting,
 			map[string]any{"key": "start.mode", "value": "plan", "folder": "web", "now": true}},
-		{"settings claude-set permissions.deny Bash --folder web --shared", changes.OpClaudeSet,
-			map[string]any{"key_path": "permissions.deny", "value": "Bash", "folder": "web", "shared": true}},
+		{"settings claude-set permissions.deny Bash --folder web --shared", changes.KindClaudeSetting,
+			map[string]any{"key_path": "permissions.deny", "value": "Bash", "folder": "web", "target": "shared"}},
+		{"settings claude-set model --remove --user", changes.KindClaudeSetting, map[string]any{"key_path": "model", "remove": true, "target": "user"}},
+		{"add /x --name web --expires 30d --expire-action disable --yes", folders.KindAdd,
+			map[string]any{"path": "/x", "folder": "web", "expires": map[string]any{"at": "30d", "action": "disable"}, "yes": true}},
+		{"enable web", folders.KindState, map[string]any{"folder": "web", "state": "enabled"}},
+		{"disable web --now", folders.KindState, map[string]any{"folder": "web", "state": "disabled", "now": true}},
+		{"remove web", folders.KindRemove, map[string]any{"folder": "web"}},
+		{"expire web 30d remove", folders.KindExpiry, map[string]any{"folder": "web", "at": "30d", "action": "remove"}},
+		{"expire web --cancel", folders.KindExpiry, map[string]any{"folder": "web", "cancel": true}},
+		{"inbox delete msg-1", inbox.KindDelete, map[string]any{"id": "msg-1"}},
 		{"restart notes --now", online.OpRestart, map[string]any{"folder": "notes", "now": true}},
 		{"update", coredecl.OpUpdate, nil},
 		{"update run", coredecl.OpUpdateNw, nil},
 		{"backup", backup.OpBackup, nil},
 		{"backup run", backup.OpBackupNow, nil},
-		{"backup restore abc --to /x", backup.OpRestore, map[string]any{"address_or_id": "abc", "to": "/x"}},
-		{"backup restore --folder web", backup.OpRestore, map[string]any{"folder": "web"}},
-		{"blocked --since 7d", blocked.OpList, map[string]any{"since": "7d", "limit": float64(30)}},
+		{"backup restore abc --to /x", backup.KindRestore, map[string]any{"address_or_id": "abc", "to": "/x"}},
+		{"backup restore --folder web", backup.KindRestore, map[string]any{"folder": "web"}},
+		{"blocked --since 7d", blocked.OpList, map[string]any{"since": "7d", "limit": float64(50)}},
 		{"blocked read blk-1", blocked.OpRead, map[string]any{"id": "blk-1"}},
-		{"blocked delete blk-1", blocked.OpDelete, map[string]any{"id": "blk-1"}},
+		{"blocked delete blk-1", blocked.KindDelete, map[string]any{"id": "blk-1"}},
 		{"login", login.OpStatus, nil},
 	} {
 		code, out, errOut, reqs := runProgram(t, strings.Fields(c.args)...)
@@ -90,9 +102,40 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 			t.Errorf("%s: arguments %v, want %v", c.args, got, c.want)
 		}
 		for k, v := range c.want {
-			if got[k] != v {
+			if !reflect.DeepEqual(got[k], v) {
 				t.Errorf("%s: argument %s is %v, want %v", c.args, k, got[k], v)
 			}
+		}
+	}
+}
+
+// Two switches that stand for the same thing contradict each other, and nothing is sent.
+func TestTwoPlacesForOneSettingAreRefused(t *testing.T) {
+	code, out, errOut, reqs := runProgram(t, "settings", "claude-set", "model", "opus", "--user", "--entry")
+	if code != api.ExitUsage || out != "" || len(reqs) != 0 || !strings.Contains(errOut, "options --entry and --user cannot be used together") {
+		t.Errorf("exit %d, %q %q, %d requests", code, out, errOut, len(reqs))
+	}
+}
+
+// What the help says can be undone is what the kinds of change say. A kind added
+// later is missing here until its words are.
+func TestTheHelpSaysOfEveryKindOfChangeWhetherItCanBeUndone(t *testing.T) {
+	c, _ := decl.CommandNamed(programDecls(), "changes revert")
+	can, cannot, ok := strings.Cut(c.Details, " can be undone.")
+	if !ok {
+		t.Fatalf("%s", c.Details)
+	}
+	cannot, _, _ = strings.Cut(cannot, "\n")
+	words := map[string]string{changes.KindSetting: "Settings", changes.KindClaudeSetting: "Claude Code settings", changes.KindMany: "Settings",
+		changes.KindDirectEdit: "Settings", folders.KindState: "enabling or disabling a folder", folders.KindExpiry: "expiries",
+		folders.KindAdd: "Adding", folders.KindRemove: "removing a folder", backup.KindRestore: "a restore", inbox.KindDelete: "a deletion", blocked.KindDelete: "a deletion"}
+	for _, k := range decl.ChangeKindsOf(programDecls()) {
+		said, there := words[k.Name], can
+		if k.Undone == "" {
+			there = cannot
+		}
+		if k.Reserved == "" && (said == "" || !strings.Contains(there, said)) {
+			t.Errorf("%s: %q is not in %q", k.Name, said, there)
 		}
 	}
 }

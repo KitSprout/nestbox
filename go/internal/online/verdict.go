@@ -1,8 +1,8 @@
 package online
 
 import (
+	"cmp"
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -226,12 +226,8 @@ func exitReason(p ipc.ServiceProc, probe probeState) string {
 		return reasonUnreachable
 	case p.ExitCode != nil && *p.ExitCode == claudetext.ExitCannotRegister:
 		return reasonCannotRegister
-	case p.ExitCode != nil:
-		return fmt.Sprintf("exit %d", *p.ExitCode)
-	case p.Signal != "":
-		return "signal " + p.Signal
 	}
-	return reasonStopped
+	return cmp.Or(p.EndReason(), reasonStopped)
 }
 
 // verdict sets the folder's verdict, after what holds, the folder list and
@@ -329,7 +325,7 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 		}
 		how := describe(v)
 		if v.State == StateStarting && s.lastEnd != "" {
-			how = strings.ReplaceAll(s.lastEnd, "_", " ") // restarted after an end: how it ended
+			how = reasonText(s.lastEnd) // restarted after an end: how it ended
 		}
 		fields := map[string]string{"state": v.State, "reason": v.Reason, "how": how,
 			"since": s.notOnline.UTC().Format(time.RFC3339), "log": log}
@@ -339,6 +335,8 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 			// Stopped while the network is gone (its trial starts end at
 			// once): started again once the network is back.
 			form = formNetwork
+		case v.Reason == ipc.ReasonStartRefused:
+			// It printed nothing: what is kept is an earlier run's.
 		case s.lastOutput != "":
 			form, fields["output"] = formOutput, s.lastOutput
 		case s.outputLogged:
@@ -361,10 +359,15 @@ func describe(v facts.Verdict) string {
 	case reasonNotOnline:
 		return "running, never registered"
 	}
-	if strings.HasPrefix(v.Reason, "waiting_") {
-		return textfmt.StateReasons[v.Reason]
+	return reasonText(v.Reason)
+}
+
+// reasonText is a reason code in the words of an event.
+func reasonText(reason string) string {
+	if reason == ipc.ReasonStartRefused || strings.HasPrefix(reason, "waiting_") {
+		return textfmt.StateReasons[reason]
 	}
-	return strings.ReplaceAll(v.Reason, "_", " ")
+	return strings.ReplaceAll(reason, "_", " ")
 }
 
 func firstNonEmpty(a, b string) string {

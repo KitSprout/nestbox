@@ -22,7 +22,7 @@ var (
 
 func plantEvents(t *testing.T, lay layout.Layout) {
 	t.Helper()
-	db, err := store.Open(lay, store.Options{Reader: 1, Version: "1.0.0", Clock: clocktest.New(t0)})
+	db, err := store.Open(lay, store.Options{Reader: 2, Version: "1.0.0", Clock: clocktest.New(t0)})
 	if err != nil {
 		t.Fatal(err)
 	}

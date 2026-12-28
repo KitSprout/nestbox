@@ -305,7 +305,7 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 	}
 	// Deleting it tells the extension too.
 	n := len(w.handed)
-	r := w.h.Call(coretest.Terminal(), true, inbox.OpDelete, inbox.IDArgs{ID: back.ID})
+	r := w.h.Call(coretest.Terminal(), true, inbox.KindDelete, inbox.IDArgs{ID: back.ID})
 	var p change.Proposed
 	w.h.Decode(r, &p)
 	if ok := w.h.Call(coretest.Terminal(), true, coredecl.OpConfirm, change.ConfirmArgs{ID: p.ID}); !ok.OK {

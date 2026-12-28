@@ -35,7 +35,7 @@ func (l *live) backupSteps() []step {
 	}
 }
 
-// backupState is the part of backup --json the run reads.
+// backupState is the part of backup --json --verbose the run reads.
 type backupState struct {
 	Destination string `json:"destination"`
 	Last        *struct {
@@ -49,7 +49,7 @@ type backupState struct {
 }
 
 func (l *live) readBackup() (backupState, []string) {
-	r, out := l.call(false, "backup", "--json")
+	r, out := l.call(false, "backup", "--json", "--verbose")
 	if !ended(r) {
 		return backupState{}, out
 	}

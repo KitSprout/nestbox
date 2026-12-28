@@ -2,17 +2,17 @@
 // user: a change kind's module computes what a change does and carries it
 // out; the service keeps the pending change, its confirmation by the entry's
 // description or the terminal's code, its record, its expiry, superseding,
-// one apply at a time per lock and the retries from the failed step. It runs
+// one apply at a time for each file and the retries from the failed step. It runs
 // in the warden's loop and reaches the rest of the warden through Warden.
 package change
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/logx"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
 
@@ -52,6 +53,8 @@ type Warden interface {
 	Tx(fn func(*store.Tx) error) error
 	Emit(code *events.Code, o events.Occurrence)
 	Resolve(code *events.Code, folder, key string)
+	// Kind is the declaration of a kind of change; false for a name that none has.
+	Kind(name string) (decl.ChangeKind, bool)
 	// Expiry is how long a pending change waits for its confirmation now.
 	Expiry() time.Duration
 	// ReadOthers says whether the session read other sessions'
@@ -70,13 +73,11 @@ type Timer interface{ Stop() bool }
 // out; the core keeps the pending change, its confirmation, its record and
 // its retries.
 type Kind struct {
-	Name string
-	// Content, when set, is a value of the type Plan reads the content
-	// into: a proposal with a field that type does not have is refused, so
-	// nothing that was asked for is dropped unsaid. A field with the tag
-	// set:"nestbox" is nestbox's own: only its own proposals and reverts
-	// may have it.
-	Content any
+	Name string // as its declaration (decl.ChangeKind), which says what its content holds
+	// Answers says that the module serves the kind's operation itself, since its
+	// answer holds more or it has to look first; else the core proposes what the
+	// operation is given.
+	Answers bool
 	// Plan computes what the content would do. It runs in the loop and
 	// reads only the database and the facts. An error made with Refuse is
 	// a refusal for the content, recorded as change_refused.
@@ -87,7 +88,7 @@ type Kind struct {
 	Prepare func(r PlanRequest, done func())
 	// Apply carries out a confirmed change, or one that needs none, from
 	// the step after a.Progress(). It calls a.Done, a.Fail or a.Refuse,
-	// at once or later from a worker's result.
+	// at once or later from a worker's result, and a.Rest while it only waits.
 	Apply func(a *Applying)
 	// Revert gives the content of the change that undoes r; nil: the kind
 	// cannot be reverted.
@@ -128,11 +129,16 @@ type Plan struct {
 	// Lines are what a terminal also states before the question: how far
 	// an add's trust reaches, a Claude Code setting's changed lines.
 	Lines []string
-	// Lock names what the change writes: a newer pending change of the
-	// same lock supersedes the older one, and changes of one lock apply
-	// one after the other.
-	Lock         string
+	// Targets are what the change writes, every part of it: a newer pending
+	// change with one of them supersedes this one, and changes of one file apply
+	// one after the other. None is the target in words.
+	Targets []confirm.Target
+	Folder  string // the folder it is for; "" for the host, or for several
+	// Content, when set, replaces the content that was given: the same change
+	// asked for in two ways is recorded as one.
+	Content      any
 	NeedsConfirm bool
+	Yes          bool   // the content says that the command does not ask (Proposal.Yes)
 	NoExpiry     bool   // a pending direct edit never expires
 	Old, New     string // for a setting applied at once
 	Details      any    // recorded as JSON with the change
@@ -155,7 +161,11 @@ type Proposal struct {
 	Caller   Caller
 	TTY      bool   // the caller has a real terminal: it asks the yes/no question
 	Yes      bool   // the command was given --yes: it states the change and does not ask
+	Named    bool   // it came by the operation that names its kind, as the tool does
 	RevertOf string // the change it undoes
+	// PartOf is the change being applied that this one carries out a part of: it
+	// does not wait for that one, and is ahead of all that do.
+	PartOf string
 }
 
 // Proposed is the core's answer to a proposal.
@@ -227,6 +237,17 @@ func (a *Applying) Done() {
 	a.s.applied(a.rec)
 }
 
+// Rest says that nothing is being written: the change waits for its folder to be
+// idle or for its service, which can take long. Until it ends, changes of the
+// same file go on; those of the same target still wait for it.
+func (a *Applying) Rest() {
+	if a.ended || a.s.running[a.rec.ID] == restsNow {
+		return
+	}
+	a.s.running[a.rec.ID] = restsNow
+	a.s.h.Post(a.s.next)
+}
+
 // Fail says the apply failed partway; it is retried from the last step after
 // the retry wait, and never reverted by itself.
 func (a *Applying) Fail(err error) {
@@ -286,8 +307,8 @@ type (
 		// What is the change in one line, the first of the description's
 		// Change, so a list says what each change does.
 		What string `json:"what" doc:"the change in one line"`
-		// Folder is the folder the change is for, "" for the host.
-		Folder      string `json:"folder,omitempty" doc:"the folder it is for; null for the host"`
+		// Folder is the folder the change is for, "" for the host or for several.
+		Folder      string `json:"folder,omitempty" doc:"the folder it is for, entry for the entry; null for the host, or for several"`
 		Source      string `json:"source" doc:"-"`
 		AskedBy     string `json:"asked_by" doc:"who asked: a session by its address, or its id where none is known, or a word such as terminal"`
 		ConfirmedBy string `json:"confirmed_by,omitempty" doc:"who confirmed or rejected it, written as asked_by is; terminal, by --yes where nestbox add was told not to ask"`
@@ -323,16 +344,26 @@ type Service struct {
 	kinds   map[string]Kind
 	active  map[string]*confirm.Record // pending and applying, by id
 	expiry  map[string]Timer
-	running map[string]string // lock -> the id being applied
-	retry   map[string]Timer  // lock -> the retry timer
-	order   map[string]uint64 // id -> order of entering applying, for changes decided at the same moment
+	running map[string]running // the changes being applied now, by id
+	retry   map[string]Timer   // id -> the timer of its next try
+	order   map[string]uint64  // id -> order of entering applying, for changes decided at the same moment
+	unknown map[string]bool    // the changes, by id, that were told to have no kind here
 	seq     uint64
+	taken   map[string]bool // the applying changes of a previous warden, by id, until Begin
 }
+
+// running is what a change being applied does now.
+type running int
+
+const (
+	writesNow running = iota + 1 // it may write its files
+	restsNow                     // it waits for something else (Applying.Rest)
+)
 
 // New returns the service over its warden.
 func New(h Warden) *Service {
 	return &Service{h: h, kinds: map[string]Kind{}, active: map[string]*confirm.Record{}, expiry: map[string]Timer{},
-		running: map[string]string{}, retry: map[string]Timer{}, order: map[string]uint64{}}
+		running: map[string]running{}, retry: map[string]Timer{}, order: map[string]uint64{}, unknown: map[string]bool{}}
 }
 
 // Register adds a kind of change, owned by module.
@@ -346,7 +377,7 @@ func (s *Service) Register(module string, k Kind) {
 
 // Load takes up the pending and applying changes a previous warden left:
 // pending ones keep their expiry, applying ones are retried from their last
-// step at once.
+// step once Begin is called, in the order in which they were decided.
 func (s *Service) Load() error {
 	var recs []confirm.Record
 	if err := s.h.Tx(func(tx *store.Tx) error {
@@ -356,7 +387,8 @@ func (s *Service) Load() error {
 	}); err != nil {
 		return fmt.Errorf("pending changes: %w", err)
 	}
-	locks := map[string]bool{}
+	s.taken = map[string]bool{}
+	slices.SortStableFunc(recs, func(a, b confirm.Record) int { return a.Decided.Compare(b.Decided) })
 	for i := range recs {
 		r := recs[i]
 		s.active[r.ID] = &r
@@ -368,13 +400,19 @@ func (s *Service) Load() error {
 			s.armExpiry(r)
 		} else {
 			r.NextTry = time.Time{}
-			locks[r.Lock] = true
+			s.taken[r.ID] = true
 		}
 	}
-	for lock := range locks {
-		s.h.Post(func() { s.next(lock) })
-	}
 	return nil
+}
+
+// Begin lets the changes that Load took up be applied, now that every module has
+// registered its kinds. One that a module proposes in its own start is applied at
+// once, so that the modules after it find it in force, unless one of those holds it
+// back.
+func (s *Service) Begin() {
+	s.taken = nil
+	s.h.Post(s.next)
 }
 
 func (s *Service) save(r confirm.Record) {
@@ -427,74 +465,68 @@ func (s *Service) sourceOf(c Caller) string {
 	return c.String()
 }
 
-// unknownField refuses a content with a field its kind does not have, or one
-// that only nestbox writes, naming those a proposer writes.
-func unknownField(k Kind, p Proposal) error {
-	if k.Content == nil {
-		return nil
+// checkContent refuses a kind that is not there yet, and a content with a field
+// that the kind does not have or that the proposer may not write, naming those it
+// can have: nothing that was asked for is dropped unsaid.
+func (s *Service) checkContent(p Proposal) error {
+	k, declared := s.h.Kind(p.Kind)
+	if !declared {
+		return nil // the kind of a test
 	}
-	t := reflect.TypeOf(k.Content)
-	d := json.NewDecoder(bytes.NewReader(p.Content))
-	d.DisallowUnknownFields()
-	name := ""
-	if err := d.Decode(reflect.New(t).Interface()); err != nil {
-		_, name, _ = strings.Cut(err.Error(), "unknown field ")
-	} else if p.Caller.Class != 0 && p.RevertOf == "" {
-		name = ownField(t, p.Content)
+	bad := func(message string) error {
+		return &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: message}
 	}
-	if name == "" {
-		return nil // right, or not read at all, which the kind's Plan says
+	if k.Reserved != "" {
+		return bad("A change of kind " + k.Name + " " + settings.ReservedReason + ".")
 	}
-	return &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage,
-		Message: fmt.Sprintf("A change of kind %s has no field %s; its fields are %s.", k.Name, name, strings.Join(fieldsOf(t), ", "))}
+	by := decl.SetByCommand
+	switch {
+	case p.Caller.Class == 0 || p.RevertOf != "":
+		by = decl.SetByNestbox
+	case p.Caller.Class == decl.ToolProcess, p.Named:
+		by = ""
+	}
+	if k.Content == nil || k.FieldNames() == "" {
+		return nil // a hand edit, which the kind refuses from anybody
+	}
+	if name := k.Refused(p.Content, by); name != "" {
+		return bad(fmt.Sprintf("A change of kind %s has no field %s; its fields are %s.", k.Name, name, k.FieldNames()))
+	}
+	return nil
 }
 
-// ownField is a field of the content, quoted, that only nestbox writes.
-func ownField(t reflect.Type, content json.RawMessage) string {
-	var given map[string]json.RawMessage
-	_ = json.Unmarshal(content, &given)
-	for i := range t.NumField() {
-		f := t.Field(i)
-		if f.Tag.Get("set") != "nestbox" {
-			continue
-		}
-		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-		for g := range given {
-			if strings.EqualFold(g, name) {
-				return strconv.Quote(g)
-			}
+// canonical is a content with the kind's fields in their order, so that the same
+// change is recorded alike whoever asked for it.
+func (s *Service) canonical(p Proposal, plan Plan) string {
+	content := p.Content
+	if plan.Content != nil {
+		if b, err := json.Marshal(plan.Content); err == nil {
+			return string(b)
 		}
 	}
-	return ""
-}
-
-// fieldsOf are the names of the fields a proposer writes, those of a part in
-// brackets after it.
-func fieldsOf(t reflect.Type) []string {
-	var out []string
-	for i := range t.NumField() {
-		f := t.Field(i)
-		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-		if name == "" || name == "-" || f.Tag.Get("set") == "nestbox" {
-			continue
-		}
-		inner := f.Type
-		if inner.Kind() == reflect.Pointer {
-			inner = inner.Elem()
-		}
-		if inner.Kind() == reflect.Struct {
-			name += " (" + strings.Join(fieldsOf(inner), ", ") + ")"
-		}
-		out = append(out, name)
+	if len(content) == 0 {
+		return "{}"
 	}
-	return out
+	k, declared := s.h.Kind(p.Kind)
+	if !declared || k.Content == nil {
+		return string(content)
+	}
+	v := reflect.New(reflect.TypeOf(k.Content))
+	if json.Unmarshal(content, v.Interface()) != nil {
+		return string(content)
+	}
+	b, err := json.Marshal(v.Interface())
+	if err != nil {
+		return string(content)
+	}
+	return string(b)
 }
 
 // Propose submits a change: one that needs a confirmation is kept pending,
 // any other applied at once and recorded.
 func (s *Service) Propose(p Proposal) (Proposed, error) {
 	out, err := s.propose(p)
-	out.Yes = p.Yes && out.Ask
+	out.Yes = (p.Yes || out.Yes) && out.Ask
 	return out, err
 }
 
@@ -510,13 +542,13 @@ func (s *Service) ProposeThen(p Proposal, done func(Proposed, error)) {
 }
 
 func (s *Service) propose(p Proposal) (Proposed, error) {
+	if err := s.checkContent(p); err != nil {
+		return Proposed{}, err
+	}
 	k, ok := s.kinds[p.Kind]
 	if !ok {
 		return Proposed{}, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage,
 			Message: fmt.Sprintf("nestbox has no change kind %q.", p.Kind)}
-	}
-	if err := unknownField(k, p); err != nil {
-		return Proposed{}, err
 	}
 	plan, err := k.Plan(PlanRequest{Content: p.Content, Caller: p.Caller, RevertOf: p.RevertOf})
 	if err != nil {
@@ -544,6 +576,21 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 	if p.RevertOf != "" {
 		source += ", reverting " + p.RevertOf
 	}
+	r := confirm.Record{ID: id, Kind: p.Kind, Target: plan.Target, Targets: plan.Targets, Folder: plan.Folder}
+	if len(r.Targets) == 0 {
+		r.Targets = []confirm.Target{{File: p.Kind + ":" + plan.Target}}
+	}
+	var replaced []confirm.Record
+	if plan.NeedsConfirm {
+		replaced = confirm.Replaced(s.pending(), r)
+	}
+	for _, old := range replaced {
+		text := confirm.ReplacesText(r, old)
+		if len(plan.Lines) == 0 { // the sentence is no longer the question
+			plan.Sentence = asStatement(plan.Sentence)
+		}
+		plan.Notes, plan.Lines = append(slices.Clip(plan.Notes), text), append(slices.Clip(plan.Lines), text)
+	}
 	fromSession := p.Caller.Class == decl.ToolProcess
 	parts := confirm.Parts{Target: plan.Target, Change: plan.Change, Source: source,
 		Timing: plan.Timing, Affected: plan.Affected, Notes: plan.Notes, FromSession: fromSession,
@@ -558,26 +605,17 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 			details = string(b)
 		}
 	}
-	lock := plan.Lock
-	if lock == "" {
-		lock = p.Kind + ":" + plan.Target
-	}
-	content := string(p.Content)
-	if content == "" {
-		content = "{}"
-	}
-	r := confirm.Record{ID: id, Kind: p.Kind, Target: plan.Target, Lock: lock, Content: content,
-		Description: desc, DescriptionHash: confirm.Hash(desc), Statement: statement, Source: source, AskedBy: p.Caller.String(),
-		NeedsConfirm: plan.NeedsConfirm, Created: now, Old: plan.Old, New: plan.New, Details: details,
-		RevertOf: p.RevertOf}
-	out := Proposed{ID: id, Description: desc, Statement: statement, NeedsConfirm: plan.NeedsConfirm}
+	r.Content, r.Description, r.DescriptionHash, r.Statement = s.canonical(p, plan), desc, confirm.Hash(desc), statement
+	r.Source, r.AskedBy, r.NeedsConfirm, r.Created = source, p.Caller.String(), plan.NeedsConfirm, now
+	r.Old, r.New, r.Details, r.RevertOf = plan.Old, plan.New, details, p.RevertOf
+	out := Proposed{ID: id, Description: desc, Statement: statement, NeedsConfirm: plan.NeedsConfirm, Yes: plan.Yes}
 	if plan.NeedsConfirm {
 		r.State = confirm.Pending
 		if !plan.NoExpiry {
 			r.Expires = clock.Calendar(now).Add(s.h.Expiry())
 		}
 		out.Ask = p.TTY && p.Caller.Class == decl.Terminal
-		for _, old := range s.pendingOf(lock) {
+		for _, old := range replaced {
 			old.State, old.Decided, old.Reason = confirm.Superseded, now, "replaced by "+id
 			s.end(old)
 		}
@@ -588,21 +626,34 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 		return out, nil
 	}
 	r.State, r.Decided = confirm.Applying, now
+	if of, ok := s.order[p.PartOf]; ok {
+		s.order[id] = of
+	}
 	s.save(r)
 	s.h.Log().Info("core.change", "a change is applied at once", "id", id, "kind", p.Kind, "target", plan.Target)
-	s.next(lock)
+	s.next()
 	cur, _ := s.get(id)
 	out.State, out.AppliedAtOnce, out.Outcome = string(cur.State), true, s.outcome(cur)
 	return out, nil
 }
 
-// pendingOf lists the pending changes of a lock.
-func (s *Service) pendingOf(lock string) []confirm.Record {
+// asStatement is a sentence that asked by itself, followed by more lines now.
+func asStatement(question string) string {
+	if s, asks := strings.CutSuffix(question, "?"); asks {
+		return s + "."
+	}
+	return question
+}
+
+// pending are the changes that wait for a yes.
+func (s *Service) pending() []confirm.Record {
 	var all []confirm.Record
 	for _, r := range s.active {
-		all = append(all, *r)
+		if r.State == confirm.Pending {
+			all = append(all, *r)
+		}
 	}
-	return confirm.SupersededBy(all, lock, "")
+	return all
 }
 
 func (s *Service) armExpiry(r confirm.Record) {
@@ -644,56 +695,107 @@ func (s *Service) confirmed(r confirm.Record, by string) confirm.Record {
 	r.State, r.Decided, r.ConfirmedBy = confirm.Applying, s.h.Now(), by
 	s.save(r)
 	s.h.Log().Info("core.change", "a change was confirmed", "id", r.ID, "by", by)
-	s.next(r.Lock)
+	s.next()
 	cur, _ := s.get(r.ID)
 	return cur
 }
 
-// next starts the oldest applying change of the lock when none of it is
-// being applied and its retry time has come.
-func (s *Service) next(lock string) {
-	if s.running[lock] != "" {
-		return
+// next starts every applying change whose turn it is: one that none before it
+// holds back, and whose next try is due.
+func (s *Service) next() {
+	for {
+		r, k, ok := s.due()
+		if !ok {
+			return
+		}
+		s.running[r.ID] = writesNow
+		a := &Applying{s: s, rec: r, Change: r}
+		s.h.Run(k.module, func() { k.Apply(a) })
 	}
+}
+
+// due is the first applying change that can start now. One that failed is set to
+// its next try.
+func (s *Service) due() (confirm.Record, Kind, bool) {
 	var queue []confirm.Record
 	for _, r := range s.active {
-		if r.Lock == lock && r.State == confirm.Applying {
+		if r.State == confirm.Applying {
 			queue = append(queue, *r)
 		}
 	}
-	if len(queue) == 0 {
-		return
-	}
 	sort.Slice(queue, func(i, j int) bool {
-		return s.order[queue[i].ID] < s.order[queue[j].ID]
-	})
-	r := queue[0]
-	now := s.h.Now()
-	if r.NextTry.After(now) {
-		if t := s.retry[lock]; t != nil {
-			t.Stop()
+		a, b := queue[i], queue[j]
+		if s.order[a.ID] != s.order[b.ID] {
+			return s.order[a.ID] < s.order[b.ID]
 		}
-		s.retry[lock] = s.h.At(r.NextTry, "change_retry", func() {
-			delete(s.retry, lock)
-			s.next(lock)
-		})
-		return
+		return a.ID < b.ID // the parts of one change, in no order
+	})
+	now := s.h.Now()
+	// The changes that wait for a folder or a service, themselves or behind one that
+	// does: they keep nobody from their files, which nothing is written into.
+	waiting := map[string]bool{}
+	for _, r := range queue {
+		held := false
+		for _, o := range queue {
+			if !s.before(o, r) {
+				continue
+			}
+			if o.SharesTarget(r) {
+				held, waiting[r.ID] = true, waiting[r.ID] || waiting[o.ID]
+			} else if !waiting[o.ID] && o.SharesFile(r) {
+				held = true
+			}
+		}
+		if s.running[r.ID] == restsNow {
+			waiting[r.ID] = true
+		}
+		if held || s.taken[r.ID] || s.running[r.ID] != 0 {
+			continue
+		}
+		k, ok := s.kinds[r.Kind]
+		if !ok || k.Apply == nil {
+			// The kind's module is not running in this build: the change
+			// waits, applying, for a warden that has it.
+			if !s.unknown[r.ID] {
+				s.unknown[r.ID] = true
+				s.h.Log().Warn("core.change", "unknown_kind", "a confirmed change has no kind to apply it", "id", r.ID, "kind", r.Kind)
+			}
+			continue
+		}
+		if r.NextTry.After(now) {
+			s.tryAt(r)
+			continue
+		}
+		return r, k, true
 	}
-	k, ok := s.kinds[r.Kind]
-	if !ok || k.Apply == nil {
-		// The kind's module is not running in this build: the change
-		// waits, applying, for a warden that has it.
-		s.h.Log().Warn("core.change", "unknown_kind", "a confirmed change has no kind to apply it", "id", r.ID,
-			"kind", r.Kind)
-		return
+	return confirm.Record{}, Kind{}, false
+}
+
+// before says whether r is to wait for o where they are about the same thing or
+// write the same file: o was decided earlier, or writes now. A part of a change and
+// the change itself are of one moment and wait for each other in nothing.
+func (s *Service) before(o, r confirm.Record) bool {
+	return s.order[o.ID] < s.order[r.ID] || s.order[o.ID] > s.order[r.ID] && s.running[o.ID] == writesNow
+}
+
+// tryAt sets the timer of a failed change's next try.
+func (s *Service) tryAt(r confirm.Record) {
+	s.dropRetry(r.ID)
+	s.retry[r.ID] = s.h.At(r.NextTry, "change_retry", func() {
+		delete(s.retry, r.ID)
+		s.next()
+	})
+}
+
+func (s *Service) dropRetry(id string) {
+	if t := s.retry[id]; t != nil {
+		t.Stop()
+		delete(s.retry, id)
 	}
-	s.running[lock] = r.ID
-	a := &Applying{s: s, rec: r, Change: r}
-	s.h.Run(k.module, func() { k.Apply(a) })
 }
 
 func (s *Service) applied(r confirm.Record) {
-	delete(s.running, r.Lock)
+	delete(s.running, r.ID)
 	stalled := confirm.Stalled(r.Failures)
 	r.State, r.AppliedAt, r.NextTry = confirm.Applied, s.h.Now(), time.Time{}
 	s.save(r)
@@ -701,11 +803,11 @@ func (s *Service) applied(r confirm.Record) {
 		s.h.Resolve(CodeApplyStalled, "", r.ID)
 	}
 	s.h.Log().Info("core.change", "a change was applied", "id", r.ID, "kind", r.Kind)
-	s.next(r.Lock)
+	s.next()
 }
 
 func (s *Service) failed(r confirm.Record, err error) {
-	delete(s.running, r.Lock)
+	delete(s.running, r.ID)
 	r.Failures++
 	r.NextTry = s.h.Now().Add(confirm.RetryAfter(r.Failures))
 	s.save(r)
@@ -716,18 +818,18 @@ func (s *Service) failed(r confirm.Record, err error) {
 			Fields: map[string]string{"change": r.ID, "kind": r.Kind, "error": err.Error(), "target": r.Target,
 				"failures": strconv.Itoa(r.Failures)}})
 	}
-	s.next(r.Lock)
+	s.next()
 }
 
 func (s *Service) refused(r confirm.Record, err error) {
-	delete(s.running, r.Lock)
+	delete(s.running, r.ID)
 	r.State, r.Reason = confirm.Failed, err.Error()
 	s.save(r)
 	if confirm.Stalled(r.Failures) {
 		s.h.Resolve(CodeApplyStalled, "", r.ID)
 	}
 	s.h.Log().WarnErr("core.change", logx.Code(err, "apply_refused"), "a change could not be applied", "id", r.ID)
-	s.next(r.Lock)
+	s.next()
 }
 
 // Prune deletes the ended change records decided before cutoff; the last
@@ -824,7 +926,7 @@ func (s *Service) Reject(by Caller, id string) (StateReply, error) {
 	if err != nil {
 		return StateReply{}, err
 	}
-	if r.State == confirm.Applying && confirm.Stalled(r.Failures) && s.running[r.Lock] != r.ID {
+	if r.State == confirm.Applying && confirm.Stalled(r.Failures) && s.running[r.ID] == 0 {
 		return stateOf(s.stop(r, by)), nil
 	}
 	if r.State != confirm.Pending {
@@ -839,16 +941,13 @@ func (s *Service) Reject(by Caller, id string) (StateReply, error) {
 // stop ends a stalled change: it is not retried, its event closes and the
 // changes waiting behind it proceed.
 func (s *Service) stop(r confirm.Record, by Caller) confirm.Record {
-	if t := s.retry[r.Lock]; t != nil {
-		t.Stop()
-		delete(s.retry, r.Lock)
-	}
+	s.dropRetry(r.ID)
 	r.State, r.Decided, r.ConfirmedBy, r.Reason, r.NextTry = confirm.Rejected, s.h.Now(), by.String(), reasonStoppedApply, time.Time{}
 	s.end(r)
 	delete(s.order, r.ID)
 	s.h.Resolve(CodeApplyStalled, "", r.ID)
 	s.h.Log().Info("core.change", "a stalled change was ended by a rejection", "id", r.ID, "steps", r.Progress)
-	s.next(r.Lock)
+	s.next()
 	return r
 }
 
@@ -919,7 +1018,7 @@ func rejectedOutcome(r confirm.Record) string {
 	if subject, _, ok := strings.Cut(confirm.What(r.Description), ": "); ok && strings.ContainsAny(subject, "./") {
 		return "Rejected; " + subject + " is unchanged."
 	}
-	if f := folderOf(r); f != "" {
+	if f := folderIn(r); f != "" {
 		return "Rejected; " + f + " is unchanged."
 	}
 	return "Rejected; nothing is changed."
@@ -1011,7 +1110,7 @@ func recordOf(r confirm.Record) RecordReply {
 		expires = utc(r.Expires)
 	}
 	return RecordReply{Expires: expires, ID: r.ID, Kind: r.Kind, Target: r.Target, State: string(r.State), Reason: r.Reason,
-		Description: r.Description, What: confirm.What(r.Description), Folder: folderOf(r), Source: r.Source, AskedBy: r.AskedBy, ConfirmedBy: r.ConfirmedBy,
+		Description: r.Description, What: confirm.What(r.Description), Folder: r.Folder, Source: r.Source, AskedBy: r.AskedBy, ConfirmedBy: r.ConfirmedBy,
 		Created: utc(r.Created), Decided: utc(r.Decided), Applied: utc(r.AppliedAt), Old: r.Old, New: r.New, RevertOf: r.RevertOf}
 }
 
@@ -1025,8 +1124,9 @@ func (s *Service) addressOf(by string) string {
 	return s.h.Address(id)
 }
 
-// folderOf is the folder a change is for, "" for the host.
-func folderOf(r confirm.Record) string {
+// folderIn is the folder that a change's target names as the whole of what it
+// changes; "" for any other target.
+func folderIn(r confirm.Record) string {
 	switch {
 	case strings.HasPrefix(r.Target, "folder "):
 		return strings.TrimPrefix(r.Target, "folder ")

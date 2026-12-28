@@ -87,7 +87,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   note counts what it saw of each kind. Each name must be a constant, well formed, and declared once in the program;
   each member must be given to the program with the method of `Decl` for its kind (as a value there, a package-level
   variable, a list of these, or what a function writes and returns); and where a kind has a use beside being listed,
-  each member must be used outside the tests. Only a settings key can be marked reserved instead. A value without any
+  each member must be used outside the tests. Only a settings key or a kind of change can be marked reserved instead. A value without any
   field, as a lookup returns that finds nothing, declares nothing, and a member held by a local variable, or by a
   variable that a function returns, counts as not given:
   - settings keys (any constructor of the settings package returning a key): bound to a package-level variable, a
@@ -104,9 +104,12 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   - operations, tools and commands (`decl.Op`, `decl.Tool`, `decl.Command` values): operation and tool names are
     lowercase names, command names lowercase words; an operation's kind is a constant equal to one of the kinds the
     decl package declares (not 0); a tool's description is one sentence starting with a capital letter; a tool, and
-    a command that names one, calls a declared operation; an operation has a handler (`Handle` of the core), and
+    a command that names one, calls a declared operation; an operation has a handler (`Handle` of the core, or the kind of change it belongs to), and
     what is handled is declared;
   - limits and long-kept formats (`decl.Limit`, `decl.Format` values): lowercase names;
+  - kinds of change (`decl.ChangeKind` values): a lowercase name and a non-empty `Doc`; each brings the operation of its
+    name and is registered with the core (`Changes().Register` with a `change.Kind` that names it), and what is registered
+    is declared; only `run` and `schedule` may be marked reserved, and are neither;
   - kinds of service (`decl.ServiceKind` values): a lowercase name and a non-empty `Doc`;
   - delivery ways (`decl.DeliveryWay` values): a lowercase name, a non-empty `Doc`, a `Label` and a `Statement`;
   - what an extension can ask for (`decl.ExtensionCapability` values): a lowercase name and a non-empty `Doc`;
@@ -268,10 +271,12 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
 - **tests**: the selected tests without race, then with race, then the gate's own tests. Budgets, on the development
   Mac:
   - a unit package's tests 2 s (6 s with race); a component package's tests 10 s (40 s with race); component means
-    the core, the feature modules, `app`, the keeper (its tests run real servers and wardens as processes), any
+    the core, the feature modules, the keeper (its tests run real servers and wardens as processes), any
     package whose tests use `coretest`, and any package whose tests import `fakeclaude`, and `fakeclaude` itself (they start the stand-in
     Claude Code as a process, and the time that takes follows the machine's load more than the tests' own work);
     every other package keeps the unit budget;
+  - `app`, which puts all modules together and converts the stored data of each release many times, has 10 s (60 s with
+    race);
   - one top-level test 1 s without race, unless its doc comment has a line `//gate:slow <reason>`;
   - all selected tests together 90 s without race;
   - the integration layer (`go/internal/app/integration`) 300 s: its scenarios build the executables and run them

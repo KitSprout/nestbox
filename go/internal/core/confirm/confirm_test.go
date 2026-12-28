@@ -1,6 +1,7 @@
 package confirm
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,12 +125,35 @@ func TestRetriesBackOffAndTheThirdFailureStalls(t *testing.T) {
 	}
 }
 
-func TestANewPendingChangeSupersedesOnlyItsLock(t *testing.T) {
-	recs := []Record{{ID: "a", State: Pending, Lock: "f"}, {ID: "b", State: Applying, Lock: "f"},
-		{ID: "c", State: Pending, Lock: "g"}, {ID: "d", State: Pending, Lock: "f"}}
-	got := SupersededBy(recs, "f", "d")
-	if len(got) != 1 || got[0].ID != "a" {
-		t.Fatalf("got %+v", got)
+func at(file, folder, key string) Target { return Target{File: file, Folder: folder, Key: key} }
+
+func TestANewPendingChangeReplacesThoseThatShareATargetWithIt(t *testing.T) {
+	interval, nightly, web := at("host.toml", "", "usage.interval"), at("host.toml", "", "backup.schedule"), at("folders.toml", "web", "capacity")
+	recs := []Record{{ID: "same", State: Pending, Targets: []Target{interval}, Created: time.Unix(2, 0)},
+		{ID: "applying", State: Applying, Targets: []Target{interval}},
+		{ID: "file", State: Pending, Targets: []Target{nightly}},
+		{ID: "one-of-two", State: Pending, Targets: []Target{web, interval}, Created: time.Unix(1, 0)},
+		{ID: "edit", State: Pending, Targets: []Target{at("host.toml", "", "")}},
+		{ID: "folder", State: Pending, Targets: []Target{at("folders.toml", "web", "")}}}
+	var got []string
+	for _, r := range Replaced(recs, Record{ID: "new", Targets: []Target{interval}}) {
+		got = append(got, r.ID)
+	}
+	if !slices.Equal(got, []string{"one-of-two", "same"}) {
+		t.Errorf("replaced %v", got)
+	}
+}
+
+func TestWhatIsReplacedIsNamedWithWhatThenDoesNotHappen(t *testing.T) {
+	r := Record{Targets: []Target{at("host.toml", "", "usage.interval")}}
+	for want, targets := range map[string][]Target{
+		"This replaces chg-A.": r.Targets,
+		"This replaces chg-A, which also changes backup.schedule, folder.capacity of web, model in /home/a/.claude/settings.json.": {
+			at("host.toml", "", "backup.schedule"), r.Targets[0], at("folders.toml", "web", "capacity"), at("/home/a/.claude/settings.json", "", "model")},
+	} {
+		if got := ReplacesText(r, Record{ID: "chg-A", Targets: targets}); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
 	}
 }
 

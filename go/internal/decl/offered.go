@@ -55,7 +55,7 @@ func ToolsAt(decls []*Decl, p Place) []ListedTool {
 			if !p.Offers(t, kinds[t.Op]) {
 				continue
 			}
-			l := ListedTool{Name: t.Name, Description: t.Description, InputSchema: t.Schema}
+			l := ListedTool{Name: t.Name, Description: t.Description, InputSchema: t.SchemaIn(decls)}
 			if len(l.InputSchema) == 0 {
 				l.InputSchema = emptySchema
 			}
