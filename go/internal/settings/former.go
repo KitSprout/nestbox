@@ -66,6 +66,20 @@ func NowNamed(name string, from int) string {
 	return name
 }
 
+// GivenTo is the key of the form from whose name in the next form is path in f, or
+// a path that it needs: something written there in the form from had no effect. It
+// is "" for any other path.
+func GivenTo(f File, path string, from int) string {
+	at := strings.Split(path, ".")
+	for _, k := range formerKeys[from] {
+		file, now := PathOf(k.now)
+		if to := strings.Split(now, "."); k.now != "" && file == f && (under(at, to) || under(to, at)) {
+			return k.name
+		}
+	}
+	return ""
+}
+
 // NowWritten is text, a value of the key name of the form from, as the next form
 // writes it. Text is TOML or, as a person types a value, plain; it stays the one
 // or the other, and one that needs no other form stays as it is.

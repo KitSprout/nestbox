@@ -142,9 +142,9 @@ func convertRecords(c decl.Conversion) error {
 	}
 	for i, r := range rows {
 		was := recorded{r[1], r[2], r[3], r[4], r[5]}
-		now, err := map[string]func(recorded) (recorded, error){KindSetting: settingNow, KindMany: manyNow, KindDirectEdit: directNow}[r[0]](was)
-		if err != nil {
-			c.Changed("changes.content", fmt.Sprint(keys[i]), stays(err), false)
+		now, lost := map[string]func(recorded) (recorded, []string){KindSetting: settingNow, KindMany: manyNow, KindDirectEdit: directNow}[r[0]](was)
+		for _, text := range lost {
+			c.Changed("changes.content", fmt.Sprint(keys[i]), text, false)
 		}
 		if now == was {
 			continue
@@ -170,7 +170,7 @@ func nameNow(key, folder string) (now, known string) {
 
 func written(known, text string) string { return settings.NowWritten(known, text, formerForm) }
 
-func settingNow(r recorded) (recorded, error) {
+func settingNow(r recorded) (recorded, []string) {
 	var sc settingContent
 	if json.Unmarshal([]byte(r.content), &sc) != nil {
 		return r, nil // no version applies or reverts it
@@ -202,7 +202,7 @@ func asJSON(v any) string {
 
 // manyNow converts a change of several settings. What it lists for a reader names
 // the keys as they are named now too, since its result is told by it.
-func manyNow(r recorded) (recorded, error) {
+func manyNow(r recorded) (recorded, []string) {
 	var a SaveArgs
 	if json.Unmarshal([]byte(r.content), &a) == nil && len(a.Keys) > 0 {
 		changed := false
@@ -270,54 +270,76 @@ func keyNow(k keyChange) keyChange {
 
 // directNow converts a direct edit: the file's text with its hash, and the keys
 // that it changes or puts back. Those are what a comparison of the converted
-// texts gives, so an edit that waits is known again.
-func directNow(r recorded) (recorded, error) {
+// texts gives, so an edit that waits is known again. It gives what of the edit
+// could not be kept as well.
+func directNow(r recorded) (recorded, []string) {
 	var dc directContent
 	if err := json.Unmarshal([]byte(r.content), &dc); err != nil {
-		return r, err
+		return r, []string{stays(err)}
 	}
 	f, _ := confirmed.FileNamed(dc.File)
 	was := asJSON(dc)
-	var failed error
+	var lost, left []string
 	if dc.Content != "" { // the revert of an edit holds its keys alone
 		b, _, err := settings.Convert(f, []byte(dc.Content), formerForm)
-		if failed = err; err == nil {
+		if err != nil {
+			lost = append(lost, stays(err))
+		} else {
 			dc.Content, dc.Hash = string(b), hashOf(b)
 		}
 	}
 	if dc.Revert != nil {
-		dc.Revert.Keys = keysNow(dc.Revert.Keys)
+		dc.Revert.Keys, left = keysNow(f, dc.Revert.Keys)
 	}
 	if now := asJSON(dc); now != was {
 		r.content = now
 	}
 	var d directDetails
 	if json.Unmarshal([]byte(r.details), &d) != nil || d.Keys == nil {
-		return r, failed
+		return r, append(lost, left...)
 	}
 	if len(d.Keys) == 1 {
 		r.old, r.new = written(d.Keys[0].Name, r.old), written(d.Keys[0].Name, r.new)
 	}
-	keys := keysNow(d.Keys)
+	keys, more := keysNow(f, d.Keys)
+	for _, text := range more { // a revert holds a key twice: to put it back, and as it changes
+		if !slices.Contains(left, text) {
+			left = append(left, text)
+		}
+	}
+	lost = append(lost, left...)
 	if slices.Equal(keys, d.Keys) {
-		return r, failed
+		return r, lost
 	}
 	d.Keys, d.Changes = keys, []string{}
 	for _, k := range keys {
 		d.Changes = append(d.Changes, settings.Change{File: f, Folder: k.Folder, Path: k.Path, Old: k.Old, New: k.New}.String())
 	}
 	r.details = asJSON(d)
-	return r, failed
+	return r, lost
 }
 
-// keysNow are the keys of an edit as they are named and written now, in the order
-// of a comparison: by their paths, folder by folder. A key that the edit changed
-// under both its names is one now, and of its values that of the former name was in
-// force. One whose value is written alike before and after is no change any more.
-func keysNow(keys []keyChange) []keyChange {
-	out := []keyChange{}
+// keysNow are the keys of an edit of f as they are named and written now, in the
+// order of a comparison: by their paths, folder by folder. A key that the edit
+// changed under both its names is one now, and of its values that of the former
+// name was in force. One changed under the later name alone is left out, and left
+// says so: that had no effect, and what has the name now is another value, which
+// undoing the edit must not touch. One whose value is written alike before and
+// after is no change any more.
+func keysNow(f settings.File, keys []keyChange) (out []keyChange, left []string) {
+	out = []keyChange{}
 	for _, k := range keys {
 		n := keyNow(k)
+		if k.Name == "" {
+			former := settings.GivenTo(f, k.Path, formerForm)
+			now := settings.NowNamed(former, formerForm)
+			both := settings.NameAt(f, k.Path) == now && slices.ContainsFunc(keys, func(o keyChange) bool { return o.Folder == k.Folder && o.Name == former })
+			if former != "" && !both {
+				left = append(left, fmt.Sprintf("%s, which had no effect, is left out of the edit: %s has the name %s now.",
+					settings.NameAt(f, k.Path), former, now))
+				continue
+			}
+		}
 		i := slices.IndexFunc(out, func(o keyChange) bool { return o.Folder == n.Folder && o.Path == n.Path })
 		if i < 0 {
 			out = append(out, n)
@@ -339,5 +361,5 @@ func keysNow(keys []keyChange) []keyChange {
 		slices.SortStableFunc(out[from:to], func(a, b keyChange) int { return strings.Compare(a.Path, b.Path) })
 		from = to
 	}
-	return out
+	return out, left
 }

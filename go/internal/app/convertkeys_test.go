@@ -23,14 +23,15 @@ import (
 // storedChange is a change as the version before stored it.
 type storedChange struct {
 	id, kind, lock, content, details, old, new, state string
+	revertOf                                          string
 }
 
 func (c storedChange) insert() string {
 	q := func(s string) string { return sqlQuote(s) }
 	return `INSERT INTO changes (id, kind, target, lock, content, description, description_hash, source, asked_by, needs_confirm, state,
-		created_at, old_value, new_value, details, statement) VALUES (` + strings.Join([]string{q(c.id), q(c.kind), q("the host"), q(c.lock), q(c.content),
+		created_at, old_value, new_value, details, statement, revert_of) VALUES (` + strings.Join([]string{q(c.id), q(c.kind), q("the host"), q(c.lock), q(c.content),
 		q("Change " + c.id + "\nTarget: the host\nChange: as asked\n"), q("x"), q("terminal"), q("terminal (pid 1)"), "1", q(c.state), "1798387299000", q(c.old),
-		q(c.new), q(c.details), q("As asked?")}, ", ") + `)`
+		q(c.new), q(c.details), q("As asked?"), q(c.revertOf)}, ", ") + `)`
 }
 
 // asked sends a request of a terminal to a warden that runs in the test, and
@@ -221,6 +222,83 @@ func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 			confirmChange(t, w, p.ID)
 			if got, want := filesOf(t, lay)[hostInData], strings.Replace(before, "service."+flagsLine, c.want, 1); got != want {
 				t.Errorf("host.toml is\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}
+
+// Somebody had written the name of now beside the one of then, where it had no
+// effect. An edit of it alone, undone after the conversion, leaves the value that
+// was in force all the while, which has that name now; the rest is undone.
+func TestUndoingAnEditOfANameThatHadNoEffectLeavesTheValueInForce(t *testing.T) {
+	t.Parallel()
+	const (
+		mode     = `{"path":"entry.permission_mode","name":"entry.permission_mode","old":"","new":"\"plan\""}`
+		modeBack = `{"path":"entry.permission_mode","name":"entry.permission_mode","old":"\"plan\"","new":""}`
+		later    = `"[\"--later\"]"`
+		added    = `{"path":"entry.service.extra_flags","old":"","new":` + later + `}`
+		gone     = `{"path":"entry.service.extra_flags","old":` + later + `,"new":""}`
+		inWay    = `{"path":"entry.service","old":"","new":"\"mine\""}`
+		planLine = "\npermission_mode = \"plan\""
+	)
+	edit := func(keys string) storedChange {
+		return storedChange{kind: changes.KindDirectEdit, lock: "direct_edit:host.toml", state: "applied",
+			content: `{"file":"host.toml","content":"schema = 1\n","hash":"x"}`, details: `{"changes":[],"keys":[` + keys + `],"list":{}}`}
+	}
+	revert := func(keys, details string) storedChange {
+		return storedChange{kind: changes.KindDirectEdit, lock: "direct_edit_revert:chg-X", state: "pending", revertOf: "chg-X",
+			content: `{"file":"host.toml","content":"","hash":"","revert":{"keys":[` + keys + `],"list":{}}}`, details: `{"changes":[],"keys":[` + details + `],"list":{}}`}
+	}
+	for name, c := range map[string]struct {
+		change storedChange
+		line   string // beside the start options in force, in the file and its copy
+		mode   bool   // the edit set the start mode too
+	}{
+		"a revert that waits":                    {revert(mode+","+added, modeBack+","+gone), "\nservice.extra_flags = [\"--later\"]", true},
+		"a revert that waits, of its removal":    {revert(mode+","+gone, modeBack+","+added), "", true},
+		"a revert that waits, of one in the way": {revert(mode+","+inWay, modeBack), "\nservice = \"mine\"", true},
+		"an edit":                                {edit(mode + "," + added), "\nservice.extra_flags = [\"--later\"]", true},
+		"an edit of nothing else":                {edit(added), "\nservice.extra_flags = [\"--later\"]", false},
+		"a revert of nothing else":               {func() storedChange { r := revert(gone, added); r.state = "applied"; return r }(), "\nservice.extra_flags = [\"--later\"]", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := releaseLocation(t, "0.4.1")
+			lines := flagsLine + c.line
+			if c.mode {
+				lines += planLine
+			}
+			putFile(t, filepath.Join(lay.Confirmed(), "host.toml"), editHost(t, lay, flagsLine, lines))
+			c.change.id = "chg-MINE"
+			execRaw(t, lay, c.change.insert())
+			j := convertData(t, newSwitching(lay))
+			before := filesOf(t, lay)[hostInData]
+			if !strings.Contains(before, "\nservice."+flagsLine) {
+				t.Fatalf("converted to\n%s", before)
+			}
+			w := startCoreAt(t, lay, soonAfter)
+			id := c.change.id
+			if c.change.state == "applied" {
+				r := asked(t, w, coredecl.OpRevert, change.IDArgs{ID: id})
+				var p change.Proposed
+				if !r.OK || json.Unmarshal(r.Data, &p) != nil {
+					t.Fatalf("%+v", r.Error)
+				}
+				if strings.Contains(p.Description, "extra_flags") {
+					t.Errorf("the revert says %q", p.Description)
+				}
+				id = p.ID
+			}
+			if rec := recordOf(t, w, id); rec.State != "applied" { // one that changes nothing needs no yes
+				confirmChange(t, w, id)
+			}
+			if got, want := filesOf(t, lay)[hostInData], strings.Replace(before, planLine, "", 1); got != want {
+				t.Errorf("host.toml is\n%s\nwant\n%s", got, want)
+			}
+			recorded, err := switchlog.ReadRecord(lay, j.ID)
+			i := slices.IndexFunc(recorded, func(l switchlog.Line) bool { return l.What == "changes.content" && l.Entry == "chg-MINE" })
+			if err != nil || i < 0 || recorded[i].Tell || !strings.Contains(recorded[i].Text, "entry.extra_flags") || strings.Contains(recorded[i].Text, "--") {
+				t.Errorf("recorded %+v %v", recorded, err)
 			}
 		})
 	}

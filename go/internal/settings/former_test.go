@@ -133,6 +133,21 @@ func TestAConversionWritesATimeOfDayAsEveryReaderTakesIt(t *testing.T) {
 	}
 }
 
+// Where the name that a key has in the next form was written before, or something
+// that is in its way, that had no effect.
+func TestWhatStoodWhereAKeyGoesIsKnownByIt(t *testing.T) {
+	t.Parallel()
+	for path, want := range map[string]string{"entry.service.extra_flags": "entry.extra_flags", "entry.service": "entry.extra_flags",
+		"entry.service.extra_flags.x": "entry.extra_flags", "entry.service.x": "", "entry.extra_flags": "", "backup.schedule": "", "": ""} {
+		if got := settings.GivenTo(settings.HostFile, path, 1); got != want {
+			t.Errorf("%s: %q, want %q", path, got, want)
+		}
+	}
+	if got := settings.GivenTo(settings.FoldersFile, "entry.service.extra_flags", 1); got != "" {
+		t.Errorf("in another file: %q", got)
+	}
+}
+
 func TestNamesAndValuesThatAreKeptElsewhereAreConvertedAlike(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]string{"entry.extra_flags": "entry.service.extra_flags", "folder.service.extra_flags": "folder.service.extra_flags",
