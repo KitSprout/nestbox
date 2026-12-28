@@ -27,16 +27,21 @@ import (
 // stepStarted is the apply's marker once it began writing.
 const stepStarted = "started"
 
-// restoreContent is a restore change's content.
+// restoreContent is a restore change's content: what is asked for, and what the
+// operation makes of it before it proposes the change.
 type restoreContent struct {
-	Request     RestoreArgs `json:"request"`
-	What        string      `json:"what"`
-	Session     string      `json:"session,omitempty"` // a recorded session's id
-	Destination string      `json:"destination"`
-	Items       []item      `json:"items"`
-	Skipped     []string    `json:"skipped,omitempty"` // sessions in progress left out of a folder's restore
-	Unreadable  []string    `json:"unreadable,omitempty"`
-	Missing     []string    `json:"missing,omitempty"`
+	AddressOrID string `json:"address_or_id,omitempty" doc:"the session, by its address or its id"`
+	Folder      string `json:"folder,omitempty" doc:"the folder all of whose sessions are restored, by its short name"`
+	To          string `json:"to,omitempty" doc:"the path it is restored under, not its own place"`
+
+	Request     RestoreArgs `json:"request" set:"command"` // what was asked for
+	What        string      `json:"what" set:"command"`
+	Session     string      `json:"session,omitempty" set:"command"` // a recorded session's id
+	Destination string      `json:"destination" set:"command"`
+	Items       []item      `json:"items" set:"command"`
+	Skipped     []string    `json:"skipped,omitempty" set:"command"` // sessions in progress left out of a folder's restore
+	Unreadable  []string    `json:"unreadable,omitempty" set:"command"`
+	Missing     []string    `json:"missing,omitempty" set:"command"`
 }
 
 // subject is what a request names.
@@ -341,7 +346,7 @@ func (m *Module) planRestore(r change.PlanRequest) (change.Plan, error) {
 		Sentence: fmt.Sprintf("Restore %s (%d %s) from %s to %s?", rc.What, len(rc.Items), files,
 			home(rc.Destination), targetText(rc.Items, to, home)),
 		Lines:  lines,
-		Timing: "now", Notes: notes, Lock: "backup.restore", NeedsConfirm: true}, nil
+		Timing: "now", Notes: notes, Targets: []confirm.Target{{File: "backup.restore"}}, Folder: rc.Request.Folder, NeedsConfirm: true}, nil
 }
 
 // targetText is where a restore writes: the file of a restore of one file

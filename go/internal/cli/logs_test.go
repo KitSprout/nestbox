@@ -35,9 +35,9 @@ func logsDecls() []*decl.Decl {
 			Help:     "Read the logs.",
 			Flags: []decl.Flag{{Name: "comp", Value: "name"}, {Name: "folder", Value: "short"}, {Name: "level", Value: "level"},
 				{Name: "since", Value: "time"}, {Name: "limit", Value: "n"}, {Name: "cid", Value: "id"}, {Name: "debug", Value: "selector"}, {Name: "for", Value: "duration"}}},
-		decl.Command{Name: "diag perf", Kind: decl.CommandQuery, Group: "diagnostics", Synopsis: "nestbox diag perf [--since <duration>] [--op <name>]",
+		decl.Command{Name: "diag perf", Kind: decl.CommandQuery, Group: "diagnostics", Synopsis: "nestbox diag perf [--since <time>] [--op <name>]",
 			Help:  "Timings.",
-			Flags: []decl.Flag{{Name: "since", Value: "duration"}, {Name: "op", Value: "name"}}},
+			Flags: []decl.Flag{{Name: "since", Value: "time"}, {Name: "op", Value: "name"}}},
 		decl.Command{Name: "diag bundle", Kind: decl.CommandQuery, Group: "diagnostics", Synopsis: "nestbox diag bundle", Help: "Archive."},
 	)
 	return []*decl.Decl{d}

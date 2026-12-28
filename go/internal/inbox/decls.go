@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"nestbox/internal/core/change"
 	"nestbox/internal/core/question"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -262,7 +261,6 @@ const (
 	OpReassign    = "inbox_reassign"
 	OpSubscribe   = "inbox_subscribe"
 	OpUnsubscribe = "inbox_unsubscribe"
-	OpDelete      = "inbox_delete"
 	OpTargets     = extapi.OpTargets
 	// OpDelivered is the hook program's report that the turn's text it was
 	// given reached Claude Code.
@@ -287,6 +285,16 @@ type ListArgs struct {
 	Since string `json:"since,omitempty"`
 	Until string `json:"until,omitempty"`
 	Limit *int   `json:"limit,omitempty"`
+}
+
+// deleteContent is the content of the change that deletes a message.
+type deleteContent struct {
+	ID string `json:"id" doc:"the message, as nestbox inbox lists it"`
+}
+
+// changeKinds are the changes of the inbox.
+var changeKinds = []decl.ChangeKind{
+	{Name: KindDelete, Content: deleteContent{}, Session: true, Doc: "Deletes a message from the inbox.", Instead: "the message is gone"},
 }
 
 // IDArgs name one message.
@@ -359,6 +367,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Key(keyCapacity, keyFinishedRetention, keyClaimWarn, keyUnreadWarn, question.After, question.AutomaticAfter, keyRate, keyMaxBody, keySenderOnly,
 		keyDefaultScope, keyDefaultPairs, keyFolderScope, keyFolderPairs, keyUntargeted, keyDispatch)
 	d.Code(codeFull, codeRejected, codeRulesDisabled)
+	d.ChangeKind(changeKinds...)
 	d.Op(
 		decl.Op{Name: OpList, Kind: decl.Query, Args: ListArgs{}, Reply: ListReply{},
 			Doc: "List the inbox's unhandled messages and the open action events, or with all the ended messages too; a session's tool call sees its own folder's unless it names another, and gets text."},
@@ -374,8 +383,6 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "Add items to the calling session's own subscription; they outlast a restart of its service and end when the session is archived or can no longer be resumed."},
 		decl.Op{Name: OpUnsubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
 			Doc: "Remove items of the calling session's own subscription, or all of them."},
-		decl.Op{Name: OpDelete, Kind: decl.Change, Args: IDArgs{}, Reply: change.Proposed{},
-			Doc: "Propose deleting a message from the inbox; it is deleted once confirmed."},
 		decl.Op{Name: OpDelivered, Kind: decl.HookRequest, Args: DeliveredArgs{}, Reply: struct{}{},
 			Doc: "The hook program's report that the turn's text reached Claude Code: the messages it carried are read."},
 	)
@@ -459,7 +466,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Examples: []decl.Example{
 				{Line: "nestbox inbox delete msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y", Doc: "Delete a message for good."},
 			},
-			Synopsis: "nestbox inbox delete <id>", Kind: decl.CommandChange, Op: OpDelete, Group: "inbox",
+			Synopsis: "nestbox inbox delete <id>", Kind: decl.CommandChange, Op: KindDelete, Group: "inbox",
 			Help: "Delete a message from the inbox after confirmation."},
 	)
 	messaging.Declare(d)

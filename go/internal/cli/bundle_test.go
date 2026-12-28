@@ -52,7 +52,7 @@ func (w *logWorld) bundle(args ...string) (result, map[string]string) {
 	dir := w.t.TempDir()
 	var out, errOut safeBuffer
 	code := Run(console.Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Zone: nil, Clock: w.clk, Layout: w.lay, Version: "1.2.3",
-		Reader: 1, OutDir: dir}, append([]string{"diag", "bundle"}, args...))
+		Reader: 2, OutDir: dir}, append([]string{"diag", "bundle"}, args...))
 	res := result{code, out.String(), errOut.String()}
 	m := regexp.MustCompile(`^(\S+) is written \(`).FindStringSubmatch(res.out)
 	if m == nil {
@@ -128,7 +128,7 @@ func TestBundleKeepsTheEndOfALongLogFromALineStart(t *testing.T) {
 func TestBundleIncludesTheEventsFromTheDatabaseWithoutTheWarden(t *testing.T) {
 	t.Parallel()
 	w := newLogWorld(t)
-	db, err := store.Open(w.lay, store.Options{Reader: 1, Version: "1.2.3", Clock: w.clk})
+	db, err := store.Open(w.lay, store.Options{Reader: 2, Version: "1.2.3", Clock: w.clk})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestASecondBundleInTheSameSecondIsWrittenBesideTheFirstNotOverIt(t *testing
 	for range 3 {
 		var out, errOut safeBuffer
 		code := Run(console.Env{Decls: logsDecls(), Stdout: &out, Stderr: &errOut, Clock: w.clk, Layout: w.lay, Version: "1.2.3",
-			Reader: 1, OutDir: dir}, []string{"diag", "bundle"})
+			Reader: 2, OutDir: dir}, []string{"diag", "bundle"})
 		m := regexp.MustCompile(`^(\S+) is written \(`).FindStringSubmatch(out.String())
 		if code != 0 || m == nil {
 			t.Fatalf("run %d: exit %d\n%s%s", len(paths)+1, code, out.String(), errOut.String())

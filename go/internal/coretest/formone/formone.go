@@ -50,7 +50,10 @@ CREATE TABLE launch_files_was (folder TEXT PRIMARY KEY, content BLOB NOT NULL);
 INSERT INTO launch_files_was SELECT service_name, content FROM launch_files;
 DROP TABLE launch_files;
 ALTER TABLE launch_files_was RENAME TO launch_files;
-UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 ELSE version END;
+ALTER TABLE changes DROP COLUMN folder;
+ALTER TABLE events ADD COLUMN shown INTEGER NOT NULL DEFAULT 0;
+UPDATE events SET state = 'resolved' WHERE state IN ('closed', 'record');
+UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 WHEN 'events' THEN 4 ELSE version END;
 COMMIT;`
 
 // Open makes the empty database of that release in lay, which has none, with
@@ -153,6 +156,9 @@ func copyRows(db *store.DB, path string) error {
 			if err := copyTable(tx, from, table, shared(to, has), nil); err != nil {
 				return fmt.Errorf("%s: %w", table, err)
 			}
+		}
+		if _, err := tx.Exec(`UPDATE events SET state = 'resolved' WHERE state IN ('closed', 'record')`); err != nil {
+			return err
 		}
 		_, err = tx.Exec(`UPDATE changes_snapshots SET content = replace(content, 'schema = 2', 'schema = 1')`)
 		return err

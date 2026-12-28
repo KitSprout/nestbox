@@ -23,6 +23,10 @@ type StateReply struct {
 	Last        *runRecord `json:"last,omitempty" doc:"the last run; null before the first"`
 }
 
+// stateVerbose are its fields that come only with --verbose.
+var stateVerbose = []string{"schedule", "keep_count", "keep_age", "last.trigger", "last.destination", "last.run_dir", "last.files",
+	"last.copied", "last.copied_bytes", "last.manifest_sha256"}
+
 // RunReply is the answer of backup_run.
 type RunReply struct {
 	State   string     `json:"state" doc:"ok, started or busy"`

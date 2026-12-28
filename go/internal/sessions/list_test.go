@@ -258,18 +258,18 @@ func TestTheSearchIsCutAtItsLimitAndTellsTheTotal(t *testing.T) {
 	}
 }
 
-func TestTheSearchWithoutALimitGivesThirtyRowsAndAFullSetByTheLimit(t *testing.T) {
+func TestTheSearchWithoutALimitGivesFiftyRowsAndAFullSetByTheLimit(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.356", nil)
-	for i := 0; i < 33; i++ {
+	for i := 0; i < 53; i++ {
 		w.Signal("web", fmt.Sprintf("cse_x%02d", i), "SessionStart", nil)
 	}
 	text, err := w.toolOf(sessions.ToolList, sessions.ListArgs{All: true})
-	if err != nil || strings.Count(text, "\n") != 32 || !strings.Contains(text, "... 3 more (limit takes up to 500)") {
+	if err != nil || strings.Count(text, "\n") != 52 || !strings.Contains(text, "... 3 more (limit takes up to 500)") {
 		t.Fatalf("default cut (%v):\n%s", err, text)
 	}
 	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true, Limit: 100})
-	if err != nil || strings.Count(text, "\n") != 34 {
+	if err != nil || strings.Count(text, "\n") != 54 {
 		t.Fatalf("a larger limit (%v):\n%s", err, text)
 	}
 }

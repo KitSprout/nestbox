@@ -50,14 +50,14 @@ Each kind takes these fields in `content`; another field is refused.
 
 | Kind | Fields |
 | --- | --- |
-| `folder_add` | path, name (optional), expires (optional; at, action: disable or remove) |
-| `folder_state` | short, state (enabled or disabled), now (optional) |
-| `folder_remove` | short, now (optional) |
-| `folder_expiry` | short, with at and action, or with cancel |
-| `setting` | key, value, folder (optional), now (optional), unset (optional) |
-| `claude_setting` | target (user, entry, local or shared), folder, key_path, op (set, remove, add or drop), value |
-| `inbox_delete` | id |
-| `blocked_delete` | id |
+| `setting` | `key`: the setting, as nestbox settings keys lists it. `folder` (optional): the folder whose setting it is, by its short name (for a folder's setting; entry for the entry). `value` (optional): the new value, as the settings file writes it; text needs no quotes. `remove` (optional): take the value out, so that the default counts. `add` (optional): one item to add to a list. `drop` (optional): one item to take out of a list. `now` (optional): restart the service at once for a start option, not when it is idle. Give one of value, remove, add and drop. |
+| `claude_setting` | `target` (optional): the file it is written into, local where a folder is named alone (user, entry, local or shared). `folder` (optional): the folder of a local or shared file, by its short name. `key_path`: the setting, its parts separated by dots, a part with a dot of its own in double quotes. `value` (optional): the new value, as JSON. `remove` (optional): take the setting out of the file. `add` (optional): one item to add to a list, as JSON. `drop` (optional): one item to take out of a list, as JSON. Give one of value, remove, add and drop. |
+| `folder_add` | `path`: the folder's path. `folder` (optional): the short name it gets, else one made of the folder's own name. `expires` (optional): when it is disabled or removed by itself, with `at`: when it expires (a time with its zone, or a length from now such as 30d), and `action`: what happens then (disable or remove). |
+| `folder_state` | `folder`: the folder's short name. `state`: what it becomes (enabled or disabled). `now` (optional): disable it at once, not when it is idle. |
+| `folder_remove` | `folder`: the folder's short name. `now` (optional): remove it at once, not when it is idle. |
+| `folder_expiry` | `folder`: the folder's short name. `at` (optional): when it expires (a time with its zone, or a length from now such as 30d). `action` (optional): what happens then (disable or remove). `cancel` (optional): take the expiry away. Give at with action, or cancel. |
+| `blocked_delete` | `id`: the item, as nestbox blocked lists it. |
+| `inbox_delete` | `id`: the message, as nestbox inbox lists it. |
 
 ### `changes_confirm`
 

@@ -143,7 +143,8 @@ type Warden struct {
 	facts        *facts.Table
 	factOwner    map[facts.Fact]string // the module that writes each fact
 	ops          map[string]decl.Op
-	forms        map[string]decl.Command // the commands whose answers have a public form, by operation
+	changeKinds  map[string]decl.ChangeKind // by name
+	forms        map[string]decl.Command    // the commands whose answers have a public form, by operation
 	tools        map[string]decl.Tool
 	routes       map[string]Handler
 
@@ -217,7 +218,7 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		o.Proc = proc.System()
 	}
 	w := &Warden{o: o, clk: o.Clock, log: o.Log.WithComp("core"), mods: mods, inline: o.InlineWorkers,
-		q: newQueue(), exitCh: make(chan struct{}), facts: facts.NewTable(), ops: map[string]decl.Op{}, tools: map[string]decl.Tool{},
+		q: newQueue(), exitCh: make(chan struct{}), facts: facts.NewTable(), ops: map[string]decl.Op{}, changeKinds: map[string]decl.ChangeKind{}, tools: map[string]decl.Tool{},
 		routes: map[string]Handler{}, signalSubs: map[string][]subscriber[func(Signal)]{},
 		handSubs: map[string][]subscriber[func(Signal)]{},
 		factSubs: map[facts.Fact][]subscriber[func(facts.Change)]{}, factOwner: map[facts.Fact]string{}, notifySubs: map[string][]subscriber[func(any)]{},
@@ -242,6 +243,9 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		keys = append(keys, d.Keys()...)
 		for _, op := range d.Ops() {
 			w.ops[op.Name] = op
+		}
+		for _, k := range d.ChangeKinds() {
+			w.changeKinds[k.Name] = k
 		}
 		for _, t := range d.Tools() {
 			w.tools[t.Name] = t
@@ -383,6 +387,9 @@ func (w *Warden) Start(ctx context.Context) error {
 		return err
 	}
 	w.registerOwn()
+	if err := w.changes.Load(); err != nil { // a module can propose one in its start
+		return err
+	}
 	for _, m := range w.mods {
 		if err := m.Start(w.handleFor(m.Name())); err != nil {
 			return fmt.Errorf("module %s: %w", m.Name(), err)
@@ -401,9 +408,7 @@ func (w *Warden) Start(ctx context.Context) error {
 		sortSubs(s)
 	}
 	sortSubs(w.updateSubs)
-	if err := w.changes.Load(); err != nil {
-		return err
-	}
+	w.changes.Begin()
 	started = true
 	w.stateDirty = true
 	w.connect()

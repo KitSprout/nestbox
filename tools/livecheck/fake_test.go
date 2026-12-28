@@ -496,11 +496,15 @@ func (w *world) play(c Cmd) Result {
 		r.Stdout = "Set backup.destination to " + w.dest + "? [y/N] y\r\nbackup.destination is " + w.dest + ".\r\n"
 	case line == "backup run":
 		r.Stdout = w.backupRun()
-	case line == "backup --json":
-		st := map[string]any{"destination": w.dest, "schedule": "03:30"}
+	case line == "backup --json", line == "backup --json --verbose":
+		st, last := map[string]any{"destination": w.dest}, map[string]any{"result": "ok"}
+		if strings.HasSuffix(line, "--verbose") {
+			st["schedule"] = "03:30"
+			last["trigger"], last["destination"], last["run_dir"] = "request", w.dest, w.lastRun
+			last["files"], last["copied"] = w.runFiles, w.runFiles
+		}
 		if w.lastRun != "" {
-			st["last"] = map[string]any{"trigger": "request", "destination": w.dest, "run_dir": w.lastRun, "files": w.runFiles,
-				"copied": w.runFiles, "result": "ok"}
+			st["last"] = last
 		}
 		b, _ := json.Marshal(st)
 		r.Stdout = string(b)

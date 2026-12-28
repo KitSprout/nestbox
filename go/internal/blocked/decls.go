@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"nestbox/internal/core/change"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
@@ -19,8 +19,6 @@ const (
 	//
 	//nestbox:fixed blocked_cap_event_interval
 	capEventInterval = 24 * time.Hour
-	// listRows is the number of rows a list returns when no limit is given.
-	listRows = 30
 	// schema is the version of every structured reply.
 	schema = 1
 	// idPrefix starts the id of a kept item.
@@ -63,13 +61,12 @@ var (
 
 // Operation names; blocked_list and blocked_read are also tool names.
 const (
-	OpList   = "blocked_list"
-	OpRead   = "blocked_read"
-	OpDelete = "blocked_delete"
+	OpList = "blocked_list"
+	OpRead = "blocked_read"
 )
 
-// ListArgs select kept items. Since and Until are a time (RFC 3339 or a date)
-// or a duration back from now; Limit is the number of rows, from 1.
+// ListArgs select kept items. Since and Until are times as
+// textfmt.ReadTime takes them; Limit is the number of rows, from 1.
 type ListArgs struct {
 	Since string `json:"since,omitempty"`
 	Until string `json:"until,omitempty"`
@@ -114,13 +111,13 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Noun("blocked", "Content kept of inputs nestbox refused.")
 	d.Key(keyMaxEntryKB, keyTotalMB, keyRetention)
 	d.Code(codeCapReached, codeAccessRefused)
+	d.ChangeKind(decl.ChangeKind{Name: KindDelete, Content: deleteContent{}, Session: true, Doc: "Deletes the kept content of one blocked item.",
+		Instead: "the content is gone"})
 	d.Op(
 		decl.Op{Name: OpList, Kind: decl.Query, Args: ListArgs{}, Reply: ListReply{},
 			Doc: "List kept blocked items, newest first, without their content."},
 		decl.Op{Name: OpRead, Kind: decl.Read, Args: IDArgs{}, Reply: ReadReply{},
 			Doc: "Read one kept blocked item; from a terminal with a real terminal, or by a tool Claude Code asks the user about."},
-		decl.Op{Name: OpDelete, Kind: decl.Change, Args: IDArgs{}, Reply: change.Proposed{},
-			Doc: "Propose deleting one kept blocked item."},
 	)
 	d.Tool(
 		decl.Tool{Name: OpList, Op: OpList, Command: "blocked", Confirm: decl.NoConfirm, Group: "blocked", Schema: json.RawMessage(listSchema),
@@ -140,11 +137,11 @@ func (*Module) Declare(d *decl.Decl) {
 				"Items are deleted after `blocked.retention`; before that the oldest go first once all of them together " +
 				"pass `blocked.total_mb`.",
 			Synopsis: "nestbox blocked [--since <time>] [--until <time>]", Kind: decl.CommandQuery, Op: OpList, Group: "blocked",
-			Help: "List the kept blocked items, newest first, without their content; 30 unless --limit says otherwise.",
+			Help: "List the kept blocked items, newest first, without their content; " + coredecl.RowsText + " unless --limit says otherwise.",
 			Flags: []decl.Flag{
 				{Name: "since", Value: "time", Doc: "only items from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only items up to this time or this long ago"}},
-			List: &decl.List{Rows: "entries", Key: "id", Limit: listRows, LimitArg: true, Empty: "No blocked items.",
+			List: &decl.List{Rows: "entries", Key: "id", Limit: coredecl.ListRows, LimitArg: true, Empty: "No blocked items.",
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "FROM", Field: "from", Key: true}, {Head: "TO", Field: "to", Key: true},
 					{Head: "TIME", Field: "at", Time: true}, {Head: "REASON", Field: "reason"}, {Head: "SIZE", Field: "size_bytes", Bytes: true}}}},
 		decl.Command{Name: "blocked read", JSON: ReadReply{}, Schema: 3, JSONNote: "It needs a terminal of your own, unlike the queries.", Brief: "show one kept blocked item",
@@ -158,7 +155,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Examples: []decl.Example{
 				{Line: "nestbox blocked delete blk-1a2b3c4d", Doc: "Delete one item now instead of waiting for its retention to end."},
 			},
-			Synopsis: "nestbox blocked delete <id>", Kind: decl.CommandChange, Op: OpDelete, Group: "blocked",
+			Synopsis: "nestbox blocked delete <id>", Kind: decl.CommandChange, Op: KindDelete, Group: "blocked",
 			Help: "Delete one kept blocked item after confirmation."},
 	)
 	d.Table("blocked_entries")

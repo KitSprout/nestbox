@@ -21,6 +21,7 @@ const (
 	unitRaceBudget      = 6.0   // the same with race
 	componentBudget     = 10.0  // one component package's tests
 	componentRaceBudget = 40.0  // the same with race
+	programRaceBudget   = 60.0  // the package of the whole program with race: it converts a release's data many times
 	testBudget          = 1.0   // one top-level test without race, unless marked slow
 	totalBudget         = 90.0  // every selected unit and component test, without race
 	integrationBudget   = 300.0 // the integration layer, run by gate all only
@@ -169,8 +170,12 @@ func ownTime(p *pkgResult, ev testEvent) float64 {
 // wardens as processes), any package whose tests use the core harness, and any
 // package whose tests start the stand-in Claude Code (they import fakeclaude),
 // since starting a process takes time that follows the machine's load, and
-// the stand-in's own package for the same reason; unit for the rest.
+// the stand-in's own package for the same reason; program for app, which puts
+// all modules together; unit for the rest.
 func packageClass(module string, p *listedPackage) string {
+	if p.ImportPath == module+"/internal/app" {
+		return "program"
+	}
 	switch classify(module, p.ImportPath).kind {
 	case kindCore, kindFeature, kindApp, kindKeeper:
 		return "component"
@@ -260,9 +265,11 @@ func budgetFindings(run *testRun, classes map[string]string, slow map[string]map
 // packageBudget is the time one package's tests may take by its class.
 func packageBudget(class string, race bool) float64 {
 	switch {
+	case class == "program" && race:
+		return programRaceBudget
 	case class == "component" && race:
 		return componentRaceBudget
-	case class == "component":
+	case class == "component", class == "program":
 		return componentBudget
 	case race:
 		return unitRaceBudget

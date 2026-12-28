@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -177,7 +176,7 @@ func (s *Service) send(call *core.Call) {
 	}
 	var exp time.Time
 	if a.Expires != "" {
-		t, err := parseTime(a.Expires, s.c.Now(), false)
+		t, err := textfmt.ReadTimeAhead(a.Expires, s.c.Now(), nil)
 		if err != nil {
 			badArgs(call, "expires: %v", err)
 			return
@@ -352,7 +351,7 @@ func (s *Service) sentStatus(call *core.Call) {
 	} else {
 		since := s.c.Now().Add(-24 * time.Hour)
 		if a.Since != "" {
-			t, err := parseTime(a.Since, s.c.Now(), true)
+			t, err := textfmt.ReadTime(a.Since, s.c.Now(), nil)
 			if err != nil {
 				badArgs(call, "since: %v", err)
 				return
@@ -402,33 +401,6 @@ func (s *Service) refusals(from Sender, since time.Time, limit int) []Refused {
 		}
 	}
 	return out
-}
-
-// parseTime reads a time (RFC 3339 or a date) or a duration, which counts
-// back from now when back is set, else forward.
-func parseTime(s string, now time.Time, back bool) (time.Time, error) { return ParseTime(s, now, back) }
-
-// ParseTime reads a time (RFC 3339 or a date) or a duration, which counts
-// back from now when back is set, else forward.
-func ParseTime(s string, now time.Time, back bool) (time.Time, error) {
-	s = strings.TrimSpace(s)
-	sign := time.Duration(1)
-	if back {
-		sign = -1
-	}
-	if d, err := time.ParseDuration(s); err == nil {
-		return now.Add(sign * d), nil
-	}
-	if n, err := strconv.Atoi(strings.TrimSuffix(s, "d")); err == nil && strings.HasSuffix(s, "d") {
-		return now.Add(sign * time.Duration(n) * 24 * time.Hour), nil
-	}
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t, nil
-	}
-	if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
-		return t, nil
-	}
-	return time.Time{}, fmt.Errorf("%q is not a time (RFC 3339 or a date) or a duration (2h, 3d)", s)
 }
 
 // statusText is the sender's view as text.

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -43,24 +42,6 @@ func fromSession(call *core.Call) string {
 	return ""
 }
 
-// when reads a time, or a duration back from now.
-func when(s string, now time.Time) (time.Time, error) {
-	s = strings.TrimSpace(s)
-	if d, err := time.ParseDuration(s); err == nil {
-		return now.Add(-d), nil
-	}
-	if n, err := strconv.Atoi(strings.TrimSuffix(s, "d")); err == nil && strings.HasSuffix(s, "d") {
-		return now.Add(-time.Duration(n) * 24 * time.Hour), nil
-	}
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t, nil
-	}
-	if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
-		return t, nil
-	}
-	return time.Time{}, fmt.Errorf("%q is not a time (RFC 3339 or a date) or a duration (2h, 3d)", s)
-}
-
 var allStates = []string{StateUnread, StateRead, StateInProgress, StateDone, StateSkipped, StateExpired, StateFailed}
 
 // listOp lists messages, and the open action events with the host as
@@ -77,13 +58,13 @@ func (m *Module) listOp(call *core.Call) {
 	var since, until time.Time
 	var err error
 	if a.Since != "" {
-		if since, err = when(a.Since, now); err != nil {
+		if since, err = textfmt.ReadTime(a.Since, now, nil); err != nil {
 			badArgs(call, "since: %v", err)
 			return
 		}
 	}
 	if a.Until != "" {
-		if until, err = when(a.Until, now); err != nil {
+		if until, err = textfmt.ReadTime(a.Until, now, nil); err != nil {
 			badArgs(call, "until: %v", err)
 			return
 		}
@@ -573,25 +554,9 @@ func sameItem(a, b any) bool {
 	return string(x) == string(y)
 }
 
-// deleteOp proposes deleting a message: a confirmed change.
-func (m *Module) deleteOp(call *core.Call) {
-	var a IDArgs
-	if err := call.Args(&a); err != nil {
-		call.FailErr(err)
-		return
-	}
-	content, _ := json.Marshal(a)
-	p, err := m.c.Changes().Propose(change.Proposal{Kind: KindDelete, Content: content, Caller: call.Caller, TTY: call.TTY})
-	if err != nil {
-		call.FailErr(err)
-		return
-	}
-	call.Reply(p)
-}
-
 // planDelete describes deleting a message.
 func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
-	var a IDArgs
+	var a deleteContent
 	if err := json.Unmarshal(r.Content, &a); err != nil || a.ID == "" {
 		return change.Plan{}, change.Refuse("inbox_no_message", "Name the message to delete by its id.")
 	}
@@ -606,12 +571,12 @@ func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
 	return change.Plan{Target: "the inbox", Change: "delete " + rec.ID,
 		Sentence: fmt.Sprintf("Delete %s (%s, %s to %s: %q) now?", rec.ID, rec.State,
 			form.FromText(rec.Message), form.ToText(rec.Message), form.FirstWords(rec.Body, firstWordsMax)),
-		Timing: "now", NeedsConfirm: true, Lock: "inbox:" + rec.ID}, nil
+		Timing: "now", NeedsConfirm: true, Targets: []confirm.Target{{File: "inbox/" + rec.ID}}}, nil
 }
 
 // deletedOutcome is the result line of a confirmed deletion.
 func deletedOutcome(r confirm.Record) string {
-	var a IDArgs
+	var a deleteContent
 	if json.Unmarshal([]byte(r.Content), &a) != nil || a.ID == "" {
 		return ""
 	}
@@ -620,7 +585,7 @@ func deletedOutcome(r confirm.Record) string {
 
 // applyDelete deletes the message once confirmed.
 func (m *Module) applyDelete(a *change.Applying) {
-	var args IDArgs
+	var args deleteContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &args)
 	var r record
 	if err := m.c.Tx(func(tx *store.Tx) error {

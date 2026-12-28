@@ -31,27 +31,6 @@ func badArgs(call *core.Call, format string, a ...any) {
 	call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: fmt.Sprintf(format, a...)})
 }
 
-// when reads a time of the history filters: RFC 3339, a date, or a duration
-// back from now ("24h", "7d").
-func when(s string, now time.Time) (time.Time, error) {
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t, nil
-	}
-	if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
-		return t, nil
-	}
-	if days, ok := strings.CutSuffix(s, "d"); ok {
-		var n int
-		if _, err := fmt.Sscanf(days, "%d", &n); err == nil && n >= 0 && fmt.Sprint(n) == days {
-			return now.Add(-time.Duration(n) * 24 * time.Hour), nil
-		}
-	}
-	if d, err := time.ParseDuration(s); err == nil && d >= 0 {
-		return now.Add(-d), nil
-	}
-	return time.Time{}, fmt.Errorf("%q is not a time (RFC 3339 or a date) or a duration such as 24h or 7d", s)
-}
-
 // historyOp answers the recorded usage.
 func (m *Module) historyOp(call *core.Call) {
 	var a HistoryArgs
@@ -63,13 +42,13 @@ func (m *Module) historyOp(call *core.Call) {
 	q := historyQuery{Kind: a.Kind, Login: strings.ToLower(a.Login), Limit: a.Limit}
 	var err error
 	if a.Since != "" {
-		if q.Since, err = when(a.Since, now); err != nil {
+		if q.Since, err = textfmt.ReadTime(a.Since, now, nil); err != nil {
 			badArgs(call, "since: %v", err)
 			return
 		}
 	}
 	if a.Until != "" {
-		if q.Until, err = when(a.Until, now); err != nil {
+		if q.Until, err = textfmt.ReadTime(a.Until, now, nil); err != nil {
 			badArgs(call, "until: %v", err)
 			return
 		}
@@ -112,9 +91,7 @@ func (m *Module) recording() Recording {
 // timeOp answers the host's date, time and zone.
 func (m *Module) timeOp(call *core.Call) {
 	now := m.c.Now().In(time.Local)
-	_, off := now.Zone()
-	rep := TimeReply{Schema: schema, Host: m.c.Host(), Now: now.Format(time.RFC3339), UTC: utc(now),
-		TimeZone: clock.ZoneName(now), UTCOffset: clock.OffsetText(off)}
+	rep := TimeReply{Schema: schema, Host: m.c.Host(), Now: now.Format(time.RFC3339), TimeZone: clock.ZoneName(now)}
 	call.Reply(rep)
 }
 

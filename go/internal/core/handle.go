@@ -74,7 +74,11 @@ func (h *handle) Events() *events.Store      { return h.w.ev }
 
 func (h *handle) Servers() *serverholder.Servers { return &h.w.servers.Servers }
 
-func (h *handle) Handle(op string, fn Handler) {
+func (h *handle) Handle(op string, fn Handler) { h.serve(op, fn) }
+
+// serve is Handle for the core itself, which serves the operation of each kind of
+// change by the kind.
+func (h *handle) serve(op string, fn Handler) {
 	if _, ok := h.w.ops[op]; !ok {
 		panic(fmt.Sprintf("module %s handles operation %q, which no module declares", h.module, op))
 	}

@@ -147,7 +147,7 @@ func TestAConfirmedValueThisVersionCannotUseIsToldAndEveryFolderStays(t *testing
 
 	// Another setting can be changed meanwhile, and the value itself put right,
 	// also to what it counts as now.
-	w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "30m"}))
+	w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "usage.interval", Value: "30m"}))
 	if got := keyInterval.Get(w.o.c.Settings()); got != 30*time.Minute {
 		t.Fatalf("usage.interval is %v", got)
 	}
@@ -155,7 +155,7 @@ func TestAConfirmedValueThisVersionCannotUseIsToldAndEveryFolderStays(t *testing
 	if len(filterCode(w.Events(false), "config_invalid")) != 2 {
 		t.Fatal("closed though the values are still there")
 	}
-	w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "update.claude", Value: "auto"}))
+	w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "update.claude", Value: "auto"}))
 	w.Advance(6 * time.Second)
 	if open := filterCode(w.Events(false), "config_invalid"); len(open) != 1 {
 		t.Fatalf("%d open after one was put right", len(open))
@@ -174,7 +174,7 @@ func TestTheMenusSaveTakesOutAValueThisVersionCannotUse(t *testing.T) {
 	w := newWorld(t, "")
 	w.confirmAs(t, settings.HostFile, "schema = 2\n[update]\nclaude = \"never\"\n")
 	w.Restart()
-	r := w.Call(coretest.Terminal(), true, changes.OpSave, changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "update.claude"}}})
+	r := w.Call(coretest.Terminal(), true, changes.KindMany, edits{Keys: []keyEdit{{Key: "update.claude"}}}.content())
 	if !r.OK {
 		t.Fatalf("refused: %+v", r.Error)
 	}
@@ -229,7 +229,7 @@ func TestAConfirmedCopyThatCannotBeUsedAtAllIsToldAndRefusesChanges(t *testing.T
 	if len(open) != 1 || !strings.Contains(open[0].What, "newer nestbox") {
 		t.Fatalf("events %+v", open)
 	}
-	r := w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "30m"})
+	r := w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "usage.interval", Value: "30m"})
 	if r.OK || !strings.Contains(r.Error.Message, "newer nestbox") {
 		t.Fatalf("a change of the file: %+v", r)
 	}
@@ -335,7 +335,7 @@ func TestAHandRemovedFolderEntryIsPendingAndOnConfirmationGoesThroughTheFoldersR
 	rec, _ = w.pendingEdit()
 	p := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpDisplay, change.IDArgs{ID: rec.ID}))
 	w.confirmByCode(p)
-	if len(w.o.listed) != 1 || !strings.Contains(w.o.listed[0], `"short":"web"`) {
+	if len(w.o.listed) != 1 || !strings.Contains(w.o.listed[0], `"folder":"web"`) {
 		t.Fatalf("the folders removal was not asked for: %v", w.o.listed)
 	}
 }

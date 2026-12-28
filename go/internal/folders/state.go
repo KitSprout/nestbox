@@ -30,9 +30,9 @@ const (
 // folder; Now disables at once instead of when the folder is idle. Source
 // "expiry" is honoured only for a change the module makes itself.
 type StateContent struct {
-	Short  string `json:"short"`
-	State  string `json:"state"`
-	Now    bool   `json:"now,omitempty"`
+	Folder string `json:"folder" doc:"the folder's short name"`
+	State  string `json:"state" doc:"what it becomes" is:"enabled or disabled"`
+	Now    bool   `json:"now,omitempty" doc:"disable it at once, not when it is idle"`
 	Source string `json:"source,omitempty" set:"nestbox"`
 }
 
@@ -134,32 +134,32 @@ func alsoLines(affected []string) []string {
 // for: the service to come online, or the folder to be idle.
 func stateWaiting(r confirm.Record) string {
 	var sc StateContent
-	if json.Unmarshal([]byte(r.Content), &sc) != nil || sc.Short == "" {
+	if json.Unmarshal([]byte(r.Content), &sc) != nil || sc.Folder == "" {
 		return ""
 	}
 	if sc.State == stateEnabled {
-		return sc.Short + " is enabled, but its service is not online yet; run 'nestbox status' to check."
+		return sc.Folder + " is enabled, but its service is not online yet; run 'nestbox status' to check."
 	}
-	return sc.Short + " will be disabled when it is idle."
+	return sc.Folder + " will be disabled when it is idle."
 }
 
 // stateOutcome says, once a folder is enabled or disabled, what its service
 // is doing.
 func (m *Module) stateOutcome(r confirm.Record) string {
 	var sc StateContent
-	if json.Unmarshal([]byte(r.Content), &sc) != nil || sc.Short == "" {
+	if json.Unmarshal([]byte(r.Content), &sc) != nil || sc.Folder == "" {
 		return ""
 	}
 	if sc.State == stateEnabled {
-		if m.c.Facts().Online(ipc.Folder(sc.Short)).State == stateOnline {
-			return sc.Short + " is online."
+		if m.c.Facts().Online(ipc.Folder(sc.Folder)).State == stateOnline {
+			return sc.Folder + " is online."
 		}
-		return sc.Short + " is enabled, but its service is not online yet; run 'nestbox status' to check."
+		return sc.Folder + " is enabled, but its service is not online yet; run 'nestbox status' to check."
 	}
-	if s, ok := m.c.Servers().State(sc.Short); ok && s.State == ipc.StateRunning {
-		return sc.Short + " is disabled; its service is stopping."
+	if s, ok := m.c.Servers().State(sc.Folder); ok && s.State == ipc.StateRunning {
+		return sc.Folder + " is disabled; its service is stopping."
 	}
-	return sc.Short + " is disabled."
+	return sc.Folder + " is disabled."
 }
 
 // planState disables or enables a folder.
@@ -168,14 +168,14 @@ func (m *Module) planState(r change.PlanRequest) (change.Plan, error) {
 	if err := json.Unmarshal(r.Content, &sc); err != nil || (sc.State != stateDisabled && sc.State != stateEnabled) {
 		return change.Plan{}, refuse("bad_content", "A folder is disabled or enabled: give its short name; nestbox folders lists them.")
 	}
-	e, err := m.listed(sc.Short)
+	e, err := m.listed(sc.Folder)
 	if err != nil {
 		return change.Plan{}, err
 	}
 	if (sc.State == stateEnabled) == e.Enabled {
 		return change.Plan{}, refuse("no_change", "The folder %s is already %s.", e.Short, sc.State)
 	}
-	p := change.Plan{Target: "folder " + e.Short, Lock: "folder:" + e.Short, NeedsConfirm: true,
+	p := change.Plan{Target: "folder " + e.Short, Targets: folderTargets(e.Short, "state"), Folder: e.Short, NeedsConfirm: true,
 		Old: map[bool]string{true: stateEnabled, false: stateDisabled}[e.Enabled], New: sc.State}
 	details := stateDetails{}
 	if sc.State == stateDisabled {
@@ -214,9 +214,9 @@ func (m *Module) applyState(a *change.Applying) {
 	_ = json.Unmarshal([]byte(a.Change.Content), &sc)
 	var det stateDetails
 	_ = json.Unmarshal([]byte(a.Change.Details), &det)
-	e, ok := m.find(sc.Short)
+	e, ok := m.find(sc.Folder)
 	if !ok {
-		a.Refuse(fmt.Errorf("the folder %s is no longer on the list", sc.Short))
+		a.Refuse(fmt.Errorf("the folder %s is no longer on the list", sc.Folder))
 		return
 	}
 	do := func() {
@@ -226,23 +226,23 @@ func (m *Module) applyState(a *change.Applying) {
 				return
 			}
 			// Enabling tries a service again that was held for a refused trust.
-			delete(m.trustRetried, sc.Short)
-			delete(m.trustMoved, sc.Short)
-			m.c.Services().Release(ipc.Folder(sc.Short), holdTrust)
-			m.c.Resolve(events.CodeFolderNeedsAction, sc.Short, holdTrust)
-			m.c.Publish(facts.SetEnabled(sc.Short, true))
+			delete(m.trustRetried, sc.Folder)
+			delete(m.trustMoved, sc.Folder)
+			m.c.Services().Release(ipc.Folder(sc.Folder), holdTrust)
+			m.c.Resolve(events.CodeFolderNeedsAction, sc.Folder, holdTrust)
+			m.c.Publish(facts.SetEnabled(sc.Folder, true))
 			// The enable ends as an add does: once the service is online, or
 			// after folders.add_wait.
-			m.waitOnline(a, sc.Short)
+			m.waitOnline(a, sc.Folder)
 			return
 		}
-		if err := m.setEntryValue(sc.Short, "state", quote(stateDisabled)); err != nil {
+		if err := m.setEntryValue(sc.Folder, "state", quote(stateDisabled)); err != nil {
 			a.Fail(err)
 			return
 		}
-		m.c.Publish(facts.SetEnabled(sc.Short, false))
+		m.c.Publish(facts.SetEnabled(sc.Folder, false))
 		if det.Expiry {
-			m.c.Emit(codeFolderExpired, events.Occurrence{Folder: sc.Short, Form: actionDisable,
+			m.c.Emit(codeFolderExpired, events.Occurrence{Folder: sc.Folder, Form: actionDisable,
 				Fields: map[string]string{"action": actionDisable}})
 		}
 		a.Done()
@@ -251,7 +251,7 @@ func (m *Module) applyState(a *change.Applying) {
 		do()
 		return
 	}
-	m.afterIdle(a, sc.Short, "disable", do)
+	m.afterIdle(a, sc.Folder, "disable", do)
 }
 
 // enableEntry makes the folder's entry enabled and clears an expiry that has
@@ -293,6 +293,7 @@ func (m *Module) afterIdle(a *change.Applying, folder, reason string, fn func())
 		return
 	}
 	m.waiting[id] = fn
+	a.Rest()
 	m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Callback, Name: callbackContinue, Reason: reason,
 		Data: asJSON(idleData{ID: id})})
 }

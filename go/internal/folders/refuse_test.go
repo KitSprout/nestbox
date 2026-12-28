@@ -33,13 +33,13 @@ func TestEachRefusedFolderIsRefusedWithItsReason(t *testing.T) {
 	}
 	os.MkdirAll(lay.ConfigDir, 0o755)
 	for _, c := range cases {
-		_, r := w.propose(folders.OpAdd, folders.AddArgs{Path: c.path})
+		_, r := w.propose(folders.KindAdd, folders.AddContent{Path: c.path})
 		if got := w.errCode(r); got != c.code {
 			t.Errorf("%s: refused as %q, want %q (%s)", c.name, got, c.code, r.Error.Message)
 		}
 	}
 	// Listed folders may contain one another.
-	if _, r := w.propose(folders.OpAdd, folders.AddArgs{Path: inner}); !r.OK {
+	if _, r := w.propose(folders.KindAdd, folders.AddContent{Path: inner}); !r.OK {
 		t.Errorf("a folder inside a listed folder was refused: %+v", r.Error)
 	}
 	if n := len(w.h.EventsOf("change_refused")); n != 0 {
@@ -56,7 +56,7 @@ func TestAFolderSpelledInAnotherWayIsListedOnce(t *testing.T) {
 	if _, err := os.Stat(other); err != nil {
 		t.Skip("the file system tells the two apart")
 	}
-	if _, r := w.propose(folders.OpAdd, folders.AddArgs{Path: other}); w.errCode(r) != "already_listed" {
+	if _, r := w.propose(folders.KindAdd, folders.AddContent{Path: other}); w.errCode(r) != "already_listed" {
 		t.Errorf("listed twice: %+v", r)
 	}
 	for _, at := range []string{other, filepath.Join(w.projects, "cafe\u0301")} {
@@ -71,7 +71,7 @@ func TestShortNamesAreCheckedSuggestedNeverReusedAndACancelledAddReleasesItsName
 	w := newWorld(t)
 	w.add(w.dir("web"), "")
 	for _, bad := range []string{"entry", "web", "Not OK", "averyveryverylongnamethatdoesnotfit"} {
-		_, r := w.propose(folders.OpAdd, folders.AddArgs{Path: w.dir("api"), Short: bad})
+		_, r := w.propose(folders.KindAdd, folders.AddContent{Path: w.dir("api"), Folder: bad})
 		if got := w.errCode(r); got != "bad_short" || !strings.Contains(r.Error.Message, "The first usable name is") {
 			t.Errorf("%q: %s %q", bad, got, r.Error.Message)
 		}
@@ -84,7 +84,7 @@ func TestShortNamesAreCheckedSuggestedNeverReusedAndACancelledAddReleasesItsName
 		t.Fatalf("first %q", s)
 	}
 	// A pending add holds its name; rejecting it gives the name back.
-	p, _ := w.propose(folders.OpAdd, folders.AddArgs{Path: b})
+	p, _ := w.propose(folders.KindAdd, folders.AddContent{Path: b})
 	if s := w.shortOf(p.ID); s != "app-2" {
 		t.Fatalf("second %q", s)
 	}
@@ -96,8 +96,8 @@ func TestShortNamesAreCheckedSuggestedNeverReusedAndACancelledAddReleasesItsName
 	}
 	// Asking twice for one path: the newer proposal replaces the older, whose name is released.
 	c := w.dir("c")
-	first, _ := w.propose(folders.OpAdd, folders.AddArgs{Path: c})
-	second, _ := w.propose(folders.OpAdd, folders.AddArgs{Path: c})
+	first, _ := w.propose(folders.KindAdd, folders.AddContent{Path: c})
+	second, _ := w.propose(folders.KindAdd, folders.AddContent{Path: c})
 	if w.state(first.ID) != "superseded" || w.shortOf(second.ID) != "c-2" {
 		t.Fatalf("first %s, second %q", w.state(first.ID), w.shortOf(second.ID))
 	}
@@ -106,7 +106,7 @@ func TestShortNamesAreCheckedSuggestedNeverReusedAndACancelledAddReleasesItsName
 		t.Fatalf("the superseded add's name was not released: %q", s)
 	}
 	// A removed folder's name is retired for good.
-	w.do(folders.OpRemove, folders.ShortArgs{Short: "app-2"})
+	w.do(folders.KindRemove, folders.RemoveContent{Folder: "app-2"})
 	if s := w.add(b, ""); s != "app-3" {
 		t.Fatalf("a retired name was issued again: %q", s)
 	}
@@ -114,12 +114,12 @@ func TestShortNamesAreCheckedSuggestedNeverReusedAndACancelledAddReleasesItsName
 
 func TestARefusalNamesWhatToDoNext(t *testing.T) {
 	w := newWorld(t)
-	_, r := w.propose(folders.OpDisable, folders.DisableArgs{Short: "nosuch"})
+	_, r := w.propose(folders.KindState, folders.StateContent{Folder: "nosuch", State: "disabled"})
 	if got := w.errCode(r); got != "not_found" || r.Error.Message != api.NoFolder("nosuch") ||
 		!strings.Contains(r.Error.Message, "run 'nestbox status' to list folders") {
 		t.Errorf("disable of an unknown folder: %q", r.Error.Message)
 	}
-	_, r = w.propose(folders.OpAdd, folders.AddArgs{Path: filepath.Join(w.projects, "nowhere")})
+	_, r = w.propose(folders.KindAdd, folders.AddContent{Path: filepath.Join(w.projects, "nowhere")})
 	if !strings.Contains(r.Error.Message, "give an existing folder") {
 		t.Errorf("add of a missing path: %q", r.Error.Message)
 	}

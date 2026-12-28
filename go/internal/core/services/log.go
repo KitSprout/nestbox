@@ -107,9 +107,5 @@ func (r Record) unasked(p report) (End, bool) {
 	if r.pid == 0 || !p.ends() || p.Asked || p.refused() {
 		return End{}, false
 	}
-	how := "signal " + p.Signal
-	if p.ExitCode != nil {
-		how = fmt.Sprintf("exit %d", *p.ExitCode)
-	}
-	return End{Service: r.Service, PID: r.pid, At: p.at(), How: how}, true
+	return End{Service: r.Service, PID: r.pid, At: p.at(), How: p.EndReason()}, true
 }

@@ -80,9 +80,9 @@
         "id": "evt-9",
         "code": "disk_low",
         "folder": "",
-        "state": "resolved"
+        "state": "closed"
       },
-      "state": "resolved",
+      "state": "closed",
       "state_changed_at": "2026-12-31T08:30:00Z",
       "from": "nestbox",
       "to": "studio",

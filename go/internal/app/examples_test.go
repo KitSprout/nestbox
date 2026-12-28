@@ -105,7 +105,7 @@ func TestEveryClaudeCodeExampleIsACommandLineTheProgramTakes(t *testing.T) {
 		c := &recordingClient{}
 		code := cli.Run(cli.Env{Decls: programDecls(), Client: c, Stdout: &out, Stderr: &errOut, Terminal: true, Zone: time.UTC},
 			words(e.Line)[1:])
-		if code == api.ExitUsage || len(c.reqs) == 0 || c.reqs[0].Op != changes.OpClaudeSet {
+		if code == api.ExitUsage || len(c.reqs) == 0 || c.reqs[0].Op != changes.KindClaudeSetting {
 			t.Errorf("%s\n%s", e.Line, errOut.String())
 		}
 	}

@@ -10,7 +10,6 @@
 package changes
 
 import (
-	"encoding/json"
 	"runtime"
 	"time"
 
@@ -97,11 +96,11 @@ func (m *Module) Start(c core.Core) error {
 		// stay as they were, at a start the defaults. The compare reports it.
 		c.Log().Warn("changes", "confirmed_unreadable", "the confirmed settings do not read", "err", err)
 	}
-	c.Changes().Register(change.Kind{Name: KindSetting, Content: settingContent{}, Plan: m.planSetting, Apply: m.applySetting, Revert: revertSetting,
+	c.Changes().Register(change.Kind{Name: KindSetting, Plan: m.planSetting, Apply: m.applySetting, Revert: revertSetting,
 		Outcome: m.settingOutcome})
-	c.Changes().Register(change.Kind{Name: KindClaudeSetting, Content: claudeContent{}, Plan: m.planClaude, Apply: m.applyClaude,
+	c.Changes().Register(change.Kind{Name: KindClaudeSetting, Plan: m.planClaude, Apply: m.applyClaude,
 		Revert: revertClaude, Outcome: claudeOutcome})
-	c.Changes().Register(change.Kind{Name: KindMany, Content: SaveArgs{}, Plan: m.planMany, Apply: m.applyMany, Revert: m.revertMany,
+	c.Changes().Register(change.Kind{Name: KindMany, Answers: true, Plan: m.planMany, Apply: m.applyMany, Revert: m.revertMany,
 		Outcome: m.manyOutcome, Waiting: manyWaiting})
 	c.Changes().Register(change.Kind{Name: KindDirectEdit, Plan: m.planDirect, Apply: m.applyDirect,
 		Revert: m.revertDirect, Ended: m.endedDirect})
@@ -110,21 +109,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Judge, m.onOnline))
 	c.On(core.OnService(facts.FactService, decl.JudgedOnline, core.Judge, m.onService))
 	c.Contribute(core.StatusPart(m.status))
-	m.handle(OpSet, KindSetting, func(call *core.Call) (any, error) {
-		var a SetArgs
-		if err := call.Args(&a); err != nil {
-			return nil, err
-		}
-		return setContent(a), nil
-	})
-	m.handle(OpClaudeSet, KindClaudeSetting, func(call *core.Call) (any, error) {
-		var a ClaudeSetArgs
-		if err := call.Args(&a); err != nil {
-			return nil, err
-		}
-		return claudeContentOf(a)
-	})
-	c.Handle(OpSave, m.save)
+	c.Handle(KindMany, m.save)
 	c.Handle(OpShow, m.view.Show)
 	c.Handle(OpMenu, m.view.Menu)
 	if err := m.loadApplies(); err != nil {
@@ -133,24 +118,6 @@ func (m *Module) Start(c core.Core) error {
 	m.loadRolledBack()
 	newCompares(m).compare()
 	return nil
-}
-
-// handle serves an operation by proposing a change of a kind.
-func (m *Module) handle(op, kind string, content func(c *core.Call) (any, error)) {
-	m.c.Handle(op, func(call *core.Call) {
-		v, err := content(call)
-		if err != nil {
-			call.FailErr(err)
-			return
-		}
-		b, _ := json.Marshal(v)
-		p, err := m.c.Changes().Propose(change.Proposal{Kind: kind, Content: b, Caller: call.Caller, TTY: call.TTY})
-		if err != nil {
-			call.FailErr(err)
-			return
-		}
-		call.Reply(p)
-	})
 }
 
 // usage is the error of arguments that cannot be carried out as given.

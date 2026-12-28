@@ -3,7 +3,9 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -126,25 +128,37 @@ func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any,
 	}
 	have := fieldsOf(op.Args)
 	vals := map[string]any{}
+	for name, v := range c.Gives {
+		vals[name] = v
+	}
 	put := func(f field, texts []string, slice bool) error {
 		if slice || f.typ.Kind() == reflect.Slice && f.typ != rawType {
-			vals[f.name] = append([]string(nil), texts...)
+			setIn(vals, f.name, append([]string(nil), texts...))
 			return nil
 		}
 		v, err := value(f, texts[len(texts)-1])
 		if err != nil {
 			return err
 		}
-		vals[f.name] = v
+		setIn(vals, f.name, v)
 		return nil
 	}
-	for name, texts := range p.Flags {
+	gave := map[string]string{} // the member that a switch gave a value: the switch
+	for _, name := range slices.Sorted(maps.Keys(p.Flags)) {
+		texts := p.Flags[name]
 		f, ok := have[argName(c, name)]
 		if !ok {
 			if name == chosen {
 				continue
 			}
 			return op, nil, fmt.Errorf("this nestbox does not serve option --%s", name)
+		}
+		if gives := flagGives(c, name); gives != "" {
+			if other := gave[f.name]; other != "" {
+				return op, nil, fmt.Errorf("options --%s and --%s cannot be used together", other, name)
+			}
+			vals[f.name], gave[f.name] = gives, name
+			continue
 		}
 		if console.FlagValue(c, name) == "" {
 			vals[f.name] = true
@@ -221,6 +235,32 @@ func argName(c console.Command, name string) string {
 	return console.JSONName(name)
 }
 
+// flagGives is the value that a switch stands for; "" for one that is on or off.
+func flagGives(c console.Command, name string) string {
+	for _, f := range c.Flags {
+		if f.Name == name {
+			return f.Gives
+		}
+	}
+	return ""
+}
+
+// setIn sets a member by its name, one inside another by both names with a dot
+// between them.
+func setIn(vals map[string]any, name string, v any) {
+	outer, inner, inside := strings.Cut(name, ".")
+	if !inside {
+		vals[name] = v
+		return
+	}
+	in, ok := vals[outer].(map[string]any)
+	if !ok {
+		in = map[string]any{}
+		vals[outer] = in
+	}
+	setIn(in, inner, v)
+}
+
 // field is one member of an operation's arguments type.
 type field struct {
 	name string
@@ -228,7 +268,7 @@ type field struct {
 }
 
 // fieldsOf reads the members of an operation's arguments type by their JSON
-// names.
+// names; those of an object in it stand beside it, after its name and a dot.
 func fieldsOf(args any) map[string]field {
 	out := map[string]field{}
 	t := reflect.TypeOf(args)
@@ -251,6 +291,11 @@ func fieldsOf(args any) map[string]field {
 			name = strings.ToLower(f.Name)
 		}
 		out[name] = field{name: name, typ: f.Type}
+		if inner := f.Type; inner.Kind() == reflect.Pointer && inner.Elem().Kind() == reflect.Struct && !inner.Implements(unmarshalerType) {
+			for n, x := range fieldsOf(reflect.Zero(inner.Elem()).Interface()) {
+				out[name+"."+n] = field{name: name + "." + n, typ: x.typ}
+			}
+		}
 	}
 	return out
 }
@@ -324,6 +369,11 @@ func Check(decls []*decl.Decl) []error {
 			if _, ok := have[posField(c, p.Name)]; !ok {
 				errs = append(errs, fmt.Errorf("command %q: argument <%s> is not a member of the arguments of %s",
 					c.Name, p.Name, op.Name))
+			}
+		}
+		for name := range c.Gives {
+			if _, ok := have[name]; !ok {
+				errs = append(errs, fmt.Errorf("command %q: it gives %s, which is not a member of the arguments of %s", c.Name, name, op.Name))
 			}
 		}
 		for _, f := range c.Flags {

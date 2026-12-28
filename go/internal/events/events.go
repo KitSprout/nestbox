@@ -5,7 +5,7 @@
 // key), updating it when the matter occurs again, closing it when its cause
 // clears or when someone marks it handled (an acknowledged one then holds its
 // matter, so it does not open again until its cause clears). A record event
-// never opens and has no state; every occurrence is a row of its own, seen
+// never opens, its state is record; every occurrence is a row of its own, seen
 // only on query. The store deletes closed events after the log retention, and
 // lists events for status, the events commands and tools, and the text shown
 // at the start of the sessions that subscribe to events. Every change of
@@ -57,8 +57,7 @@ var migrations = []decl.Migration{
 	CREATE UNIQUE INDEX events_matter ON events (dedupe_key) WHERE state = 'open' OR held = 1;
 	CREATE INDEX events_ended ON events (ended_at) WHERE state != 'open'`},
 	// The former information kind is gone: what it held is kept as records,
-	// which never open. The column "shown" stays in the table, unused, so an
-	// earlier program that finds the database after a rollback still reads it.
+	// which never open.
 	{Version: 2, SQL: `UPDATE events SET kind = 'record', state = 'resolved', held = 0,
 		ended_at = CASE WHEN ended_at = 0 THEN updated_at ELSE ended_at END WHERE kind = 'info'`},
 	// Two codes became records that open nothing: a refused release, and a
@@ -70,7 +69,30 @@ var migrations = []decl.Migration{
 	UPDATE events SET kind = 'record', state = 'resolved', held = 0,
 		ended_at = CASE WHEN ended_at = 0 THEN updated_at ELSE ended_at END
 		WHERE code IN ('nestbox_update_refused', 'service_settings_restored') AND kind = 'action'`},
+	// Whether the opening and the end of each event were handed out to the
+	// extensions that ask for events.
+	{Version: 4, SQL: `ALTER TABLE events ADD COLUMN opening_handed_out INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE events ADD COLUMN end_handed_out INTEGER NOT NULL DEFAULT 0;`},
+	// The state is stored in the word that is shown. What opened and what ended
+	// before there were marks counts as handed out; the end of an acknowledged
+	// event whose cause lasts is still to come. Nothing read "shown".
+	{Version: 5, MinReader: 2, SQL: `UPDATE events SET state = 'record' WHERE kind = 'record';
+	UPDATE events SET state = 'closed' WHERE state = 'resolved';
+	UPDATE events SET opening_handed_out = 1, end_handed_out = CASE WHEN state = 'open' OR held = 1 THEN 0 ELSE 1 END;
+	ALTER TABLE events DROP COLUMN shown;`},
 }
+
+// convertStates counts the events, whose states and marks the table's own
+// migration writes.
+var convertStates = decl.Converter{Format: store.FormatName, From: 1, Converts: []string{"events.state", "events.shown"},
+	Run: func(c decl.Conversion) error {
+		var n int
+		if err := c.Tx().QueryRow(`SELECT count(*) FROM events`).Scan(&n); err != nil {
+			return fmt.Errorf("events: %w", err)
+		}
+		c.Count("events", n)
+		return nil
+	}}
 
 // Declare adds the package's table and migrations to its declarations, with
 // the shared codes. Every other code is defined by the module that emits it.
@@ -78,19 +100,25 @@ func Declare(d *decl.Decl) {
 	d.Table("events")
 	d.Key(KeyDefaults, KeyEntry, KeyFolder)
 	d.Migration(migrations...)
+	d.Converter(convertStates)
 	for _, c := range sharedCodes {
 		d.Code(c)
 	}
 }
 
-// State is an event's state.
+// State is an event's state, as it is stored, logged and shown.
 type State string
 
 const (
 	Open         State = "open"
-	Resolved     State = "resolved"     // its cause cleared
+	Closed       State = "closed"       // its cause cleared
 	Acknowledged State = "acknowledged" // someone marked it handled
+	Recorded     State = "record"       // a record event, which never opens
 )
+
+// handedOut is what is stored of an opening or an end when it is written:
+// that it was handed out, since no extension is given events yet.
+const handedOut = 1
 
 var (
 	// ErrUndeclared: the code is not among those the store was given.
@@ -299,7 +327,7 @@ func (s *Store) EmitTx(ctx context.Context, tx *store.Tx, c *Code, o Occurrence)
 	ev := Event{Code: c.Name(), Kind: c.Kind(), Known: true, Host: host, Folder: o.Folder, What: o.What,
 		ToDo: o.ToDo, Key: o.Key, Fields: o.Fields, State: Open, Started: now, Updated: now}
 	if c.Kind() == Record {
-		ev.State, ev.Ended = Resolved, now
+		ev.State, ev.Ended = Recorded, now
 	}
 	key := dedupeKey(ev.Code, ev.Host, ev.Folder, ev.Key)
 	op, err := s.emit(ctx, tx, &ev, key, fields)
@@ -348,10 +376,15 @@ func (s *Store) emit(ctx context.Context, tx *store.Tx, ev *Event, key, fields s
 			return "", err
 		}
 	}
+	end := 0
+	if ev.State != Open {
+		end = handedOut
+	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO events (code, kind, host, folder, what, todo, state, dedupe_key,
-		content_key, fields, started_at, updated_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		content_key, fields, started_at, updated_at, ended_at, opening_handed_out, end_handed_out)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ev.Code, ev.Kind.String(), ev.Host, ev.Folder, ev.What, ev.ToDo, string(ev.State), key, ev.Key, fields,
-		now, now, millis(ev.Ended))
+		now, now, millis(ev.Ended), handedOut, end)
 	if err != nil {
 		return "", err
 	}
@@ -369,19 +402,10 @@ func (s *Store) current() (string, []Output) {
 	return s.host, slices.Clone(s.outputs)
 }
 
-// stateWord is the event's state for the operational record; a record event
-// has none.
-func (s *Store) stateWord(ev Event) string {
-	if ev.Kind == Record {
-		return "record"
-	}
-	return string(ev.State)
-}
-
 // record writes the operational record of one change of an event.
 func (s *Store) record(op string, ev Event, extra ...any) {
 	s.log.WithFolder(ev.Folder).Info(op, "An event changed.",
-		append([]any{"event", ev.ID, "code", ev.Code, "state", s.stateWord(ev)}, extra...)...)
+		append([]any{"event", ev.ID, "code", ev.Code, "state", string(ev.State)}, extra...)...)
 }
 
 // inTx runs fn in a transaction of its own (or Options.Tx's), for the simple
@@ -454,11 +478,10 @@ func (s *Store) resolve(ctx context.Context, tx *store.Tx, where string, args ..
 		if ev.Held {
 			// An acknowledged event stays acknowledged; only its hold ends.
 			closed[i].Held = false
-			_, err = tx.ExecContext(ctx, `UPDATE events SET held = 0 WHERE id = ?`, ev.ID)
+			err = endHold(ctx, tx, ev.ID)
 		} else {
-			closed[i].State = Resolved
-			_, err = tx.ExecContext(ctx, `UPDATE events SET state = 'resolved', ended_at = ? WHERE id = ?`,
-				millis(now), ev.ID)
+			closed[i].State = Closed
+			err = closeOne(ctx, tx, ev.ID, millis(now))
 		}
 		if err != nil {
 			return 0, err
@@ -470,6 +493,20 @@ func (s *Store) resolve(ctx context.Context, tx *store.Tx, where string, args ..
 		}
 	})
 	return len(closed), nil
+}
+
+// closeOne stores that the open event id ended at the time at.
+func closeOne(ctx context.Context, tx *store.Tx, id, at int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE events SET state = ?, ended_at = ?, end_handed_out = ? WHERE id = ?`,
+		string(Closed), at, handedOut, id)
+	return err
+}
+
+// endHold stores that the cause of the acknowledged event id cleared, which is
+// its end for an extension.
+func endHold(ctx context.Context, tx *store.Tx, id int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE events SET held = 0, end_handed_out = ? WHERE id = ?`, handedOut, id)
+	return err
 }
 
 // Ack marks the open event id handled, in a transaction of its own; see
@@ -609,9 +646,9 @@ func (s *Store) SetHostTx(ctx context.Context, tx *store.Tx, name string) error 
 			key).Scan(&other)
 		switch {
 		case err == nil && ev.Held:
-			_, err = tx.ExecContext(ctx, `UPDATE events SET held = 0 WHERE id = ?`, ev.ID)
+			err = endHold(ctx, tx, ev.ID)
 		case err == nil:
-			_, err = tx.ExecContext(ctx, `UPDATE events SET state = 'resolved', ended_at = ? WHERE id = ?`, now, ev.ID)
+			err = closeOne(ctx, tx, ev.ID, now)
 		case errors.Is(err, sql.ErrNoRows):
 			_, err = tx.ExecContext(ctx, `UPDATE events SET host = ?, content_key = ?, dedupe_key = ? WHERE id = ?`, name, content, key, ev.ID)
 		}
@@ -651,9 +688,6 @@ func query(ctx context.Context, tx *store.Tx, where string, args ...any) ([]Even
 			return nil, err
 		}
 		ev.Kind, ev.State, ev.Held = parseKind(kind), State(state), held != 0
-		if ev.Kind == Record {
-			ev.State = "" // a record has no state
-		}
 		ev.Started, ev.Updated, ev.Ended = fromMillis(started), fromMillis(updated), fromMillis(ended)
 		if fields != "" {
 			// Details that do not decode are left out; the event is still listed.

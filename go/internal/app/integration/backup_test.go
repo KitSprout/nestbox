@@ -14,7 +14,7 @@ import (
 	"nestbox/internal/fakeclaude"
 )
 
-// backupState is nestbox backup --json.
+// backupState is nestbox backup --json --verbose.
 type backupState struct {
 	Destination string `json:"destination"`
 	Last        *struct {
@@ -27,10 +27,10 @@ type backupState struct {
 
 func (m *host) backupState() backupState {
 	m.t.Helper()
-	r := m.command("backup", "--json")
+	r := m.command("backup", "--json", "--verbose")
 	var s backupState
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &s) != nil {
-		m.t.Fatalf("backup --json: %s", r)
+		m.t.Fatalf("backup --json --verbose: %s", r)
 	}
 	return s
 }

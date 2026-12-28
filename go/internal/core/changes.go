@@ -1,11 +1,13 @@
 package core
 
 import (
-	"nestbox/internal/core/coredecl"
+	"encoding/json"
 	"time"
 
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -20,8 +22,28 @@ type Changes struct{ h *handle }
 
 func (h *handle) Changes() Changes { return Changes{h} }
 
-// Register registers a kind of nestbox change of the module.
-func (s Changes) Register(k change.Kind) { s.h.w.changes.Register(s.h.module, k) }
+// Register registers a kind of nestbox change of the module and serves the kind's
+// operation, unless the module does so itself: what the operation is given is the
+// content of the change proposed.
+func (s Changes) Register(k change.Kind) {
+	w := s.h.w
+	if d, ok := w.changeKinds[k.Name]; ok && (d.Undone == "") != (k.Revert == nil) {
+		panic("change kind " + k.Name + ": its declaration and its code differ on whether it can be undone")
+	}
+	w.changes.Register(s.h.module, k)
+	if _, asked := w.ops[k.Name]; !asked || k.Answers {
+		return
+	}
+	s.h.serve(k.Name, func(c *Call) {
+		content := c.args
+		if len(content) == 0 {
+			content = json.RawMessage("{}")
+		}
+		c.Later()
+		w.changes.ProposeThen(change.Proposal{Kind: k.Name, Content: content, Caller: c.Caller, TTY: c.TTY},
+			func(p change.Proposed, err error) { c.result(p, err) })
+	})
+}
 
 // Propose submits a change.
 func (s Changes) Propose(p change.Proposal) (change.Proposed, error) { return s.h.w.changes.Propose(p) }
@@ -58,6 +80,10 @@ func (h changeWarden) Emit(c *events.Code, o events.Occurrence) { h.w.Emit(c, o)
 func (h changeWarden) Resolve(c *events.Code, folder, key string) {
 	h.w.resolve(c, folder, key)
 }
+func (h changeWarden) Kind(name string) (decl.ChangeKind, bool) {
+	k, ok := h.w.changeKinds[name]
+	return k, ok
+}
 func (h changeWarden) Expiry() time.Duration          { return coredecl.KeyChangeExpiry.Get(h.w.set) }
 func (h changeWarden) ReadOthers(session string) bool { return h.w.facts.ReadOthers(session) }
 
@@ -86,7 +112,7 @@ func (w *Warden) registerChanges(h *handle) {
 		var a change.ProposeArgs
 		if c.decode(&a) {
 			c.Later()
-			s.ProposeThen(change.Proposal{Kind: a.Kind, Content: a.Content, Caller: c.Caller, TTY: c.TTY},
+			s.ProposeThen(change.Proposal{Kind: a.Kind, Content: a.Content, Caller: c.Caller, TTY: c.TTY, Named: true},
 				func(p change.Proposed, err error) { c.result(p, err) })
 		}
 	})

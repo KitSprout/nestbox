@@ -21,7 +21,7 @@ import (
 func TestASettingAppliedAtOnceIsRecordedShownAndRevertible(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	p := w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "20m"}))
+	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "usage.interval", Value: "20m"}))
 	if !p.AppliedAtOnce || p.State != "applied" {
 		t.Fatalf("not applied at once: %+v", p)
 	}
@@ -115,7 +115,7 @@ func TestAListedFoldersSessionCannotProposeOrConfirmAChange(t *testing.T) {
 	if keyInterval.Get(w.o.c.Settings()) != 10*time.Minute || len(w.EventsOf("change_refused")) == 0 {
 		t.Fatal("a refused change took effect or was not recorded")
 	}
-	direct := w.Call(coretest.ToolOf("web", "cse_w"), false, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "1m"})
+	direct := w.Call(coretest.ToolOf("web", "cse_w"), false, changes.KindSetting, setArgs{Key: "usage.interval", Value: "1m"})
 	if direct.OK {
 		t.Fatal("a folder's session called the change operation")
 	}
@@ -124,12 +124,12 @@ func TestAListedFoldersSessionCannotProposeOrConfirmAChange(t *testing.T) {
 func TestAChangeCommandWithoutARealTerminalIsRefusedWithExitThree(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	r := w.Call(coretest.Terminal(), false, changes.OpSet, changes.SetArgs{Key: "folder.capacity", Value: "4", Folder: "web"})
+	r := w.Call(coretest.Terminal(), false, changes.KindSetting, setArgs{Key: "folder.capacity", Value: "4", Folder: "web"})
 	if r.OK || r.Error.Exit != 3 {
 		t.Fatalf("answer %+v", r)
 	}
-	p := w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet,
-		changes.SetArgs{Key: "folder.capacity", Value: "4", Folder: "web"}))
+	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting,
+		setArgs{Key: "folder.capacity", Value: "4", Folder: "web"}))
 	if !p.Ask {
 		t.Fatal("no code drawn for the terminal")
 	}
@@ -181,12 +181,12 @@ func TestAStartOptionWatchSurvivesAWardenRestart(t *testing.T) {
 func TestBlacklistedStartOptionsAndSettingKeysAreRefused(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "schema = 2\n\n[blacklist]\nflags = [\"--chrome\"]\nsettings = [\"model\"]\n")
-	r := w.Call(coretest.Terminal(), true, changes.OpSet,
-		changes.SetArgs{Key: "folder.service.extra_flags", Value: `["--chrome"]`, Folder: "web"})
+	r := w.Call(coretest.Terminal(), true, changes.KindSetting,
+		setArgs{Key: "folder.service.extra_flags", Value: `["--chrome"]`, Folder: "web"})
 	if r.OK || r.Error.Exit != 1 || r.Error.Code != "blacklisted" {
 		t.Fatalf("answer %+v", r)
 	}
-	r = w.Call(coretest.Terminal(), true, changes.OpClaudeSet, changes.ClaudeSetArgs{User: true, KeyPath: "model",
+	r = w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, changes.ClaudeContent{Target: "user", Path: "model",
 		Value: []byte(`"opus"`)})
 	if r.OK || r.Error.Code != "blacklisted" {
 		t.Fatalf("answer %+v", r)
@@ -205,15 +205,15 @@ func TestBlacklistedStartOptionsAndSettingKeysAreRefused(t *testing.T) {
 func TestAValueTheKeyRefusesIsAUsageError(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	r := w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "soon"})
+	r := w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "usage.interval", Value: "soon"})
 	if r.OK || r.Error.Exit != 2 {
 		t.Fatalf("answer %+v", r)
 	}
-	r = w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "nope.key", Value: "1"})
+	r = w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "nope.key", Value: "1"})
 	if r.OK || r.Error.Exit != 2 {
 		t.Fatalf("answer %+v", r)
 	}
-	r = w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "folder.path", Value: "/x", Folder: "web"})
+	r = w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "folder.path", Value: "/x", Folder: "web"})
 	if r.OK || r.Error.Exit != 1 {
 		t.Fatalf("a path change: %+v", r)
 	}
@@ -239,13 +239,13 @@ func TestStartOptionsNestboxSetsOrTheVersionDoesNotAcceptAreRefused(t *testing.T
 	t.Parallel()
 	w := newWorld(t, "")
 	w.o.c.Publish(facts.SetClaudeInUse("2.1.351"))
-	r := w.Call(coretest.Terminal(), true, changes.OpSet,
-		changes.SetArgs{Key: "folder.service.extra_flags", Value: `["--settings=x"]`, Folder: "web"})
+	r := w.Call(coretest.Terminal(), true, changes.KindSetting,
+		setArgs{Key: "folder.service.extra_flags", Value: `["--settings=x"]`, Folder: "web"})
 	if r.OK || !strings.Contains(r.Error.Message, "permission") && !strings.Contains(r.Error.Message, "nestbox") {
 		t.Fatalf("an option nestbox sets: %+v", r)
 	}
-	r = w.Call(coretest.Terminal(), true, changes.OpSet,
-		changes.SetArgs{Key: "folder.service.extra_flags", Value: `["--no-such-option"]`, Folder: "web"})
+	r = w.Call(coretest.Terminal(), true, changes.KindSetting,
+		setArgs{Key: "folder.service.extra_flags", Value: `["--no-such-option"]`, Folder: "web"})
 	if r.OK || !strings.Contains(r.Error.Message, "folder.service.extra_flags of web needs the start option --no-such-option, which Claude Code 2.1.351 lacks") {
 		t.Fatalf("an option the version lacks: %+v", r)
 	}
@@ -447,14 +447,14 @@ func TestTheFallBacksRestartIsRecordedAsAnApply(t *testing.T) {
 func TestTheUpdateModeIsTheSettingUpdateClaude(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	p := w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "update.claude", Value: "off"}))
+	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "update.claude", Value: "off"}))
 	if p.NeedsConfirm || p.State != "applied" {
 		t.Fatalf("proposed %+v, want applied at once", p)
 	}
 	if v := keyUpdate.Get(w.o.c.Settings()); v != "off" {
 		t.Fatalf("update.claude is %q, want off", v)
 	}
-	if r := w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "update.claude", Value: "sometimes"}); r.OK ||
+	if r := w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "update.claude", Value: "sometimes"}); r.OK ||
 		r.Error.Exit != api.ExitUsage {
 		t.Fatalf("a mode the key does not take: %+v", r)
 	}
@@ -567,7 +567,7 @@ func TestASettingIsRefusedOnlyForWhatItNeedsItself(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	set := func(key, value string) api.Response {
-		return w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: key, Value: value, Folder: "web"})
+		return w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: key, Value: value, Folder: "web"})
 	}
 	p := w.proposed(set("folder.service.extra_flags", `["--not-there"]`)) // nothing is known of the version yet
 	w.confirmByCode(p)
@@ -601,8 +601,8 @@ func TestAServiceWhoseVersionLacksAnOptionStartsWithoutIt(t *testing.T) {
 	} {
 		w := newWorldWith(t, "", &others{spec: true})
 		w.Settle()
-		w.confirmByCode(w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet,
-			changes.SetArgs{Key: "folder.service.extra_flags", Value: `["--not-there"]`, Folder: "web"})))
+		w.confirmByCode(w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting,
+			setArgs{Key: "folder.service.extra_flags", Value: `["--not-there"]`, Folder: "web"})))
 		w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online"})) // on the version before
 		w.Settle()
 		w.o.c.Publish(facts.SetClaudeInUse(c.inUse))

@@ -84,7 +84,7 @@ const (
 // itself ended.
 type ServiceEnd struct {
 	At       time.Time `json:"at" doc:"when it ended"`
-	ExitCode *int      `json:"exit_code" doc:"its exit code; null when a signal ended it"`
+	ExitCode *int      `json:"exit_code" doc:"its exit code, -1 when the system could not start its program; null when a signal ended it"`
 	Lines    []string  `json:"lines" doc:"the end of what it printed, at most 1,000 bytes"`
 }
 
@@ -157,7 +157,7 @@ func ReadServiceNote(lay layout.Layout, name string) ServiceNote {
 // --json.
 type ListedService struct {
 	State   string      `json:"state" doc:"running; starting; restarting, between a run that ended and the next; off, turned off by hand; or held, gained by the folder it runs in and not yet allowed"`
-	Reason  string      `json:"reason" doc:"what it waits for before it can start: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; null when it waits for nothing" is:"text or null"`
+	Reason  string      `json:"reason" doc:"why it does not run: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; start_refused, the system could not start its program; null for none of these" is:"text or null"`
 	Since   *time.Time  `json:"since" doc:"since when it runs; null while it does not"`
 	LastEnd *ServiceEnd `json:"last_end" doc:"how its last run that ended by itself ended; null before any did"`
 }
@@ -172,8 +172,11 @@ func (x *Installed) listedService() *ListedService {
 	if x.ServiceHeld() {
 		l.State = ServiceHeld
 	}
-	if l.State == ServiceStarting {
+	switch {
+	case l.State == ServiceStarting:
 		l.Reason = n.WaitsFor
+	case l.State == ServiceRestarting && n.LastEnd != nil && n.LastEnd.Refused():
+		l.Reason = ipc.ReasonStartRefused
 	}
 	if l.State == ServiceRunning && !n.Since.IsZero() {
 		since := n.Since
