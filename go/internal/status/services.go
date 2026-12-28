@@ -20,7 +20,7 @@ const rowsField = "services"
 // serviceForm is the row of a service that is no folder's.
 type serviceForm struct {
 	Name     string     `json:"name" doc:"its name: the extension's"`
-	State    string     `json:"state" doc:"starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (it waits to be allowed) or off (you turned it off)"`
+	State    string     `json:"state" doc:"starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (it waits to be allowed), off (you turned it off) or unknown" unsure:"unknown"`
 	Reason   *string    `json:"reason" doc:"why, as a code such as waiting_environment or not_allowed, or as exit 1"`
 	Since    *time.Time `json:"since" doc:"since when it is in this state"`
 	Restarts int        `json:"restarts" doc:"how often it was started again since you last added, set, updated or restarted it"`
@@ -97,16 +97,20 @@ func serviceState(c core.Core, of ipc.Service) (state, reason string, since time
 	switch {
 	case reported && (p.State == ipc.StateRunning || p.State == ipc.StateStarting):
 		return p.State, "", p.Since
+	case !reported && c.Facts().Keeper().Version == "":
+		return StateUnknown, "", time.Time{} // the keeper has not said yet what runs
 	case len(holds) > 0:
 		for _, h := range holds {
 			if h.Reason == ipc.HoldOff {
-				return ipc.HoldOff, "", p.Since
+				return ipc.HoldOff, "", h.Since
 			}
 		}
-		return ipc.StateHeld, holds[0].Reason, p.Since
+		return ipc.StateHeld, holds[0].Reason, holds[0].Since
 	case c.Facts().WaitsFor(of) != "":
 		return ipc.StateStarting, c.Facts().WaitsFor(of), time.Time{}
-	case !reported:
+	case !reported, p.State == ipc.StateHeld:
+		// Held by no hold of a module: its turn to start comes, as after an update,
+		// when one service starts first.
 		return ipc.StateStarting, "", time.Time{}
 	case p.State == ipc.StateExited || p.State == ipc.StateBackoff:
 		switch {
@@ -138,9 +142,25 @@ func (t *texter) serviceTables(host map[string]any) {
 				megabytes(r["memory_mb"]), megabytes(r["logs_mb"]), log})
 		}
 		t.out.Blank()
-		t.out.Heading("Services of " + field)
+		t.out.Heading("Services of " + field + t.rowsRead(field, rows))
 		t.out.GridKeys([]string{"NAME", "STATE", "RESTARTS", "MEMORY", "LOGS", "LOG"}, table, 0, 5)
 	}
+}
+
+// rowsRead is ", read <time>" for rows of which a figure was read well before the
+// status was made, by the oldest.
+func (t *texter) rowsRead(field string, rows []any) string {
+	note, oldest := "", time.Time{}
+	for _, x := range rows {
+		prefix := "host." + field + "." + rowsField + "." + str(obj(x)["name"])
+		for _, k := range []string{"memory_mb", "logs_mb"} {
+			at := t.doc.Sources[prefix+"."+k].ReadAt
+			if n := t.readNote(prefix, k, t.doc.Host["observed_at"]); n != "" && (note == "" || at.Before(oldest)) {
+				note, oldest = n, at
+			}
+		}
+	}
+	return note
 }
 
 // serviceFields are the fields of the host that have the rows of services.

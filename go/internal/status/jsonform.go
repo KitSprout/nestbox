@@ -10,23 +10,23 @@ import (
 // made from what each module writes and holds more, which --verbose adds; a
 // test compares it with this form.
 type jsonForm struct {
-	ObservedAt     time.Time      `json:"observed_at" doc:"when this was read"`
-	Zone           string         `json:"zone" doc:"the host's offset from UTC, as +08:00; null when the nestbox that runs does not give it" is:"text or null"`
-	Summary        string         `json:"summary" doc:"the host's own state: online when nestbox runs and the entry is online, else the entry's state" unsure:"unknown"`
-	Version        string         `json:"nestbox_version" doc:"the nestbox version that runs"`
-	ClaudeCode     claudeForm     `json:"claude_code" doc:"the Claude Code in use"`
-	Keeper         keeperForm     `json:"keeper" doc:"the process that keeps the services running"`
-	Logins         []loginForm    `json:"logins" doc:"the logins in use, as in nestbox login"`
-	Unread         *unreadForm    `json:"unread_messages" doc:"messages left lying in the inbox"`
-	LongClaimed    *int           `json:"long_claimed_messages" doc:"how many messages have been claimed for longer than inbox.claim_warn_after"`
-	LateReports    *int           `json:"late_reports" doc:"how many extensions did not get their report in time"`
-	LateExtensions []string       `json:"late_report_extensions" doc:"their names"`
-	Extensions     extensionsForm `json:"extensions" doc:"the installed extensions"`
-	PendingChanges *int           `json:"pending_changes" doc:"how many changes wait for your answer"`
-	NotRead        []string       `json:"not_read" doc:"the names of the fields of this object that could not be read"`
-	Folders        []folderForm   `json:"folders" doc:"the entry first, then each listed folder"`
-	Events         *[]statusEvent `json:"events" doc:"the open events; null when they could not be read"`
-	Limits         []limit        `json:"limits" doc:"the marked limits that hold on this host"`
+	ObservedAt     time.Time       `json:"observed_at" doc:"when this was read"`
+	Zone           string          `json:"zone" doc:"the host's offset from UTC, as +08:00; null when the nestbox that runs does not give it" is:"text or null"`
+	Summary        string          `json:"summary" doc:"the host's own state: online when nestbox runs and the entry is online, else the entry's state" unsure:"unknown"`
+	Version        string          `json:"nestbox_version" doc:"the nestbox version that runs"`
+	ClaudeCode     claudeForm      `json:"claude_code" doc:"the Claude Code in use"`
+	Keeper         keeperForm      `json:"keeper" doc:"the process that keeps the services running"`
+	Logins         []loginForm     `json:"logins" doc:"the logins in use, as in nestbox login"`
+	Unread         *unreadForm     `json:"unread_messages" doc:"messages left lying in the inbox"`
+	LongClaimed    *int            `json:"long_claimed_messages" doc:"how many messages have been claimed for longer than inbox.claim_warn_after"`
+	LateReports    *int            `json:"late_reports" doc:"how many extensions did not get their report in time"`
+	LateExtensions []string        `json:"late_report_extensions" doc:"their names"`
+	Extensions     *extensionsForm `json:"extensions" doc:"the installed extensions; null when the nestbox that runs does not give it"`
+	PendingChanges *int            `json:"pending_changes" doc:"how many changes wait for your answer"`
+	NotRead        []string        `json:"not_read" doc:"the names of the fields of this object that could not be read"`
+	Folders        []folderForm    `json:"folders" doc:"the entry first, then each listed folder"`
+	Events         *[]statusEvent  `json:"events" doc:"the open events; null when they could not be read"`
+	Limits         []limit         `json:"limits" doc:"the marked limits that hold on this host"`
 	// Sources has a key for each value, by the names of this form.
 	Sources map[string]Source `json:"sources" doc:"where each value was read from (source) and when (read_at), by its name: summary, or folders.<name>.state for a folder's"`
 }
@@ -136,6 +136,9 @@ func answer(reply json.RawMessage, _ bool) (any, error) {
 		rows := rowsOf(out[field])
 		for i, x := range rows {
 			row, unread := known(obj(x))
+			if row["state"] == Unknown {
+				unread = append(unread, "state")
+			}
 			row["not_read"] = unread
 			rows[i] = row
 		}

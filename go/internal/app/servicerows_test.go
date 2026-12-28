@@ -105,6 +105,12 @@ func TestAKindOfServiceOnlyATestDeclaresHasAllThatEveryKindHas(t *testing.T) {
 		h.Keeper.ExitOf(of, 1)
 		h.Settle()
 	}
+	j.c.Services().OnPurpose(of) // the user restarts it: the keeper's own count goes on
+	if err := h.Keeper.Send(ipc.Message{Type: ipc.TypeRestart, Service: of}); err != nil {
+		t.Fatal(err)
+	}
+	h.Keeper.ExitOf(of, 1)
+	h.Settle()
 	pid := h.Keeper.PIDOf(of)
 	if pid == 0 {
 		t.Fatal("it does not run")
@@ -118,7 +124,7 @@ func TestAKindOfServiceOnlyATestDeclaresHasAllThatEveryKindHas(t *testing.T) {
 	}
 	rows, doc := j.rows(t)
 	log := h.Layout.ServiceLog(of.Parts())
-	want := map[string]any{"name": "sort", "state": "running", "reason": nil, "since": rows["sort"]["since"], "restarts": 5.0,
+	want := map[string]any{"name": "sort", "state": "running", "reason": nil, "since": rows["sort"]["since"], "restarts": 1.0,
 		"memory_mb": 40.0, "logs_mb": 2.0, "log": log}
 	if !reflect.DeepEqual(rows["sort"], want) {
 		t.Errorf("the row is %v\nwant %v", rows["sort"], want)
@@ -130,16 +136,18 @@ func TestAKindOfServiceOnlyATestDeclaresHasAllThatEveryKindHas(t *testing.T) {
 		t.Errorf("the memory is read from %+v", src)
 	}
 	text := status.Text(doc, time.UTC, 0)
-	if !strings.Contains(text, "\nServices of jobs\nNAME  STATE  RESTARTS  MEMORY  LOGS  LOG\nsort  running  5  40 MB  2 MB  "+log+"\n") {
+	if !strings.Contains(text, "\nServices of jobs\nNAME  STATE  RESTARTS  MEMORY  LOGS  LOG\nsort  running  1  40 MB  2 MB  "+log+"\n") {
 		t.Errorf("the text:\n%s", text)
 	}
 }
 
 // The states of a service that is no folder's, with why and since when.
 func TestARowSaysHowAServiceStands(t *testing.T) {
-	j := &jobs{names: []string{"backoff", "gone", "held", "off", "runs", "waits"}}
+	j := &jobs{names: []string{"backoff", "ends", "first", "gone", "held", "off", "runs"}}
 	h := coretest.New(t, coretest.Options{}, j, status.New())
 	at := h.Clock.Now()
+	h.Advance(time.Minute)
+	held := h.Clock.Now().UTC().Format(time.RFC3339Nano) // when the holds began
 	job := func(name string) ipc.Service { return ipc.Service{Kind: "job", Name: name} }
 	two := 2
 	h.Keeper.Report(ipc.ServiceProc{Service: job("backoff"), State: ipc.StateBackoff, ExitCode: &two, Since: at})
@@ -149,18 +157,70 @@ func TestARowSaysHowAServiceStands(t *testing.T) {
 		h.Keeper.Report(ipc.ServiceProc{Service: job(name), State: ipc.StateHeld, Since: at})
 		j.c.Services().Hold(job(name), why)
 	}
+	h.Keeper.Report(ipc.ServiceProc{Service: job("ends"), State: ipc.StateRunning, PID: 78, Since: at})
+	j.c.Services().Hold(job("ends"), ipc.HoldOff)
+	h.Keeper.Report(ipc.ServiceProc{Service: job("first"), State: ipc.StateHeld, Since: at})
 	h.Settle()
+	if rows, _ := j.rows(t); rows["first"]["state"] != "starting" || rows["first"]["reason"] != nil || rows["first"]["since"] != nil {
+		t.Errorf("held by no module, its turn to come: %v", rows["first"])
+	}
 	j.names, j.waits = append(j.names, "new"), "waiting_preparation"
 	j.c.Services().InvalidateSpecs()
 	h.Settle()
 	rows, _ := j.rows(t)
 	since := at.UTC().Format(time.RFC3339Nano)
 	for name, want := range map[string][3]any{
-		"backoff": {"backoff", "exit 2", since}, "gone": {"exited", "signal killed", since}, "held": {"held", "not_allowed", since},
-		"off": {"off", nil, since}, "runs": {"running", nil, since}, "new": {"starting", "waiting_preparation", nil},
+		"backoff": {"backoff", "exit 2", since}, "gone": {"exited", "signal killed", since}, "held": {"held", "not_allowed", held},
+		"off": {"off", nil, held}, "ends": {"running", nil, since}, "runs": {"running", nil, since}, "new": {"starting", "waiting_preparation", nil},
 	} {
 		if r := rows[name]; r["state"] != want[0] || r["reason"] != want[1] || r["since"] != want[2] {
 			t.Errorf("%s is %v, want %v", name, r, want)
 		}
+	}
+}
+
+// Before the keeper has said what runs, nobody knows how a service stands.
+func TestARowIsUnknownUntilTheKeeperSaysWhatRuns(t *testing.T) {
+	j := &jobs{names: []string{"sort"}}
+	coretest.New(t, coretest.Options{NoKeeper: true}, j, status.New())
+	if rows, _ := j.rows(t); rows["sort"]["state"] != status.StateUnknown {
+		t.Errorf("the row is %v", rows["sort"])
+	}
+}
+
+// A figure is of the service that is there, whatever had its name, and one read long
+// ago says when.
+func TestTheFiguresAreThoseOfTheServiceThatIsThere(t *testing.T) {
+	const mb = 1 << 20
+	sys, procs := &sysinfo.Fixed{}, coretest.NewFakeProc()
+	sys.SetDisk(sysinfo.Disk{Total: 100 << 30, Free: 50 << 30})
+	sys.SetMemory(sysinfo.Memory{Total: 16 << 30, Available: 8 << 30})
+	web := ipc.Service{Kind: "job", Name: "web"}
+	j := &jobs{names: []string{"web"}}
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, j, resources.New(resources.WithSysinfo(sys), resources.WithProc(procs)), status.New())
+	h.Keeper.Report(ipc.ServiceProc{Service: web, State: ipc.StateRunning, PID: 70, PGID: 70})
+	h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 80, PGID: 80})
+	procs.Add(proc.Info{PID: 70, PPID: 1, PGID: 70}, proc.Info{PID: 80, PPID: 1, PGID: 80})
+	sys.SetResident(map[int]int64{70: 7 * mb, 80: 8 * mb})
+	h.Advance(time.Minute)
+	rows, doc := j.rows(t)
+	if folder := doc.Folders[1]; rows["web"]["memory_mb"] != 7.0 || folder["short"] != "web" || folder["memory_mb"] != 8.0 {
+		t.Errorf("the service %v, the folder %v", rows["web"], folder["memory_mb"])
+	}
+	if text := status.Text(doc, time.UTC, 0); !strings.Contains(text, "\nServices of jobs\n") {
+		t.Errorf("a figure of now says when it was read:\n%s", text)
+	}
+	src := doc.Sources["host.jobs.services.web.logs_mb"]
+	src.ReadAt = src.ReadAt.Add(-time.Hour)
+	doc.Sources["host.jobs.services.web.logs_mb"] = src
+	if text := status.Text(doc, time.UTC, 0); !strings.Contains(text, "\nServices of jobs, read ") {
+		t.Errorf("a figure of an hour ago does not say so:\n%s", text)
+	}
+	j.names = nil
+	j.c.Services().InvalidateSpecs()
+	h.Advance(time.Minute)
+	j.names = []string{"web"}
+	if rows, _ = j.rows(t); rows["web"]["memory_mb"] != status.Unknown {
+		t.Errorf("the figure of a service that is gone: %v", rows["web"])
 	}
 }

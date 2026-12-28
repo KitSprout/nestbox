@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"time"
 
@@ -199,6 +200,7 @@ func (m *Module) observed(o observation, err error) {
 		return
 	}
 	now := m.c.Now()
+	maps.DeleteFunc(m.figures, func(of ipc.Service, _ figures) bool { _, read := o.Figures[of]; return !read })
 	for of, f := range o.Figures {
 		f.At = now
 		m.figures[of] = f
