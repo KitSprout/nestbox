@@ -672,14 +672,14 @@ func (w *Warden) update(call *Call, now bool) {
 }
 
 // serveSocket opens the local socket. The caller check reads which services
-// the keeper holds from the copy the loop keeps current (trackHeld).
+// are held from the copy the loop keeps current (trackHeld).
 func (w *Warden) serveSocket() error {
 	if err := fsx.EnsureDir(filepath.Dir(w.o.Layout.Socket())); err != nil {
 		return err
 	}
 	srv, err := socket.Listen(w.o.Layout.Socket(), socket.Options{Proc: w.o.Proc, UID: w.o.UID,
 		Data: w.o.Layout.Data, Log: w.log, Clock: w.clk, Ready: func() bool { return w.o.KeeperLink == nil || w.servicesKnown.Load() },
-		Held: w.heldFolder, Public: w.Public, Keeper: w.o.KeeperPID})
+		Held: w.heldFolder, Public: w.Public, Holder: w.servers.Parent})
 	if err != nil {
 		return err
 	}

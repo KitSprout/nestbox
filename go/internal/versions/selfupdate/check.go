@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"nestbox/internal/clock"
@@ -21,8 +22,10 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/releases"
+	"nestbox/internal/switchlog"
 )
 
 // scheduleCheck arms the periodic check: one update.check_interval after
@@ -238,6 +241,11 @@ func (m *Module) judgeClash(version string, names []string) {
 // SHA-256 and the first words of its commands. A version already placed is
 // kept when it is the signed file and runs as that version.
 func place(ctx context.Context, in checkIn, c releases.Contents) (sha string, words []string, err error) {
+	defer func() {
+		if errors.Is(err, syscall.ENOSPC) {
+			err = logx.Code(err, switchlog.CodeNoSpace)
+		}
+	}()
 	final, placed := in.lay.NestboxDir(c.Version), in.lay.NestboxExe(c.Version)
 	if sum, err := fileSHA(placed); err == nil && sum == c.SHA {
 		if says, err := runsAs(ctx, in, placed, c.Version); err == nil {

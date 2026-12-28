@@ -33,12 +33,33 @@ type session struct {
 	// none; title is its newest title.
 	transcript, title string
 
-	socket string // where it takes lines, "" when it takes none
+	// job, local and bridge are those of a session that claude --bg opened:
+	// the short id it prints, the id its hooks are given (which begins with
+	// the short id) and its id at the backend, "" without Remote Control.
+	// detached says that its parent is not its service.
+	job, local, bridge string
+	detached           bool
 
-	version string // the version it says it is
-	turns   int    // the turns it has had, which name its records
+	// The session's record: state is its status, socket where it takes lines, ""
+	// when it takes none. They and bridge change in changeRecord alone.
+	rmu           sync.Mutex
+	socket, state string
+
+	lmu   sync.Mutex // the lines taken, apart from mu: a line comes in during a turn
+	busy  bool       // a turn runs
+	held  []string   // the lines kept during it
+	tools int        // the tool calls and pauses it has had, which name their files
+
+	version string   // the version it says it is
+	hooks   []HookOn // what is registered
+
+	looking         sync.Mutex // one look at a time at what ends the session
+	archived        bool       // the app archived it and its process went on
+	begun, orphaned time.Time
 
 	mu sync.Mutex // one hook or record at a time
+	// The numbers of its records and of the files it keeps for long texts.
+	turns, notices, long int
 }
 
 // LocalID is the session's id as its hooks are given it: a UUID, the
@@ -49,64 +70,18 @@ func LocalID(id string) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
 }
 
+// localID is the id the session's hooks and records are given.
+func (cv *session) localID() string {
+	if cv.local != "" {
+		return cv.local
+	}
+	return LocalID(cv.id)
+}
+
 // copyPath is where the transcript copy of the session id lies: under the
 // home's .claude/child-logs, as Claude Code writes it from 2.1.332.
 func copyPath(id string) string {
 	return filepath.Join(os.Getenv("HOME"), ".claude", "child-logs", fill("transcript_copy/name", "id", id))
-}
-
-// hook runs the session's own hook of event with Claude Code's fields and
-// extra ones, and returns its exit code; -1 when it did not run.
-func (cv *session) hook(event string, extra map[string]any) int {
-	code, _ := cv.hookText(event, extra)
-	return code
-}
-
-// hookText is hook with the text the hook's answer gives the model.
-func (cv *session) hookText(event string, extra map[string]any) (int, string) {
-	if cv.session == nil || len(cv.session.Command) == 0 {
-		return -1, ""
-	}
-	wd, _ := os.Getwd()
-	in := map[string]any{"session_id": LocalID(cv.id), "hook_event_name": event, "cwd": wd}
-	if cv.transcript != "" {
-		in["transcript_path"] = cv.transcript
-	}
-	for k, v := range extra {
-		in[k] = v
-	}
-	b, _ := json.Marshal(in)
-	cmd := exec.Command(cv.session.Command[0], "hook", event)
-	cmd.Env = append(os.Environ(), cv.session.Env...)
-	cmd.Stdin = bytes.NewReader(b)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	_ = cmd.Run()
-	if cmd.ProcessState == nil {
-		return -1, ""
-	}
-	code := cmd.ProcessState.ExitCode()
-	if code == 0 {
-		if why := checkHookOutput(event, out.Bytes()); why != "" {
-			violation(cv.records, why)
-		} else if t := hookTitle(out.Bytes()); t != "" {
-			cv.setTitle(t)
-		}
-	}
-	return code, hookContext(out.Bytes())
-}
-
-// hookTitle is the title a hook's JSON answer gives, "" when none.
-func hookTitle(out []byte) string {
-	var a struct {
-		Specific struct {
-			SessionTitle string `json:"sessionTitle"`
-		} `json:"hookSpecificOutput"`
-	}
-	if json.Unmarshal(bytes.TrimSpace(out), &a) != nil {
-		return ""
-	}
-	return a.Specific.SessionTitle
 }
 
 // setTitle gives the session a title: the real one writes it to its
@@ -122,7 +97,7 @@ func (cv *session) writeTitle() {
 		return
 	}
 	for _, name := range []string{"transcript_record/custom_title", "transcript_record/agent_name"} {
-		cv.own(fill(name, "title", inString(cv.title), "session", LocalID(cv.id)))
+		cv.own(fill(name, "title", inString(cv.title), "session", cv.localID()))
 	}
 }
 
@@ -143,18 +118,28 @@ func (cv *session) own(r string) {
 }
 
 // ownPrompt and ownAnswer are the records of a turn in Claude Code's own
-// transcript: the prompt, and the model's answer to it. An answer has an id that
+// transcript: the prompt, and an answer of the model's. An answer has an id that
 // no other has, a session taken up again included: tokens are counted by it.
-func (cv *session) ownPrompt(text string) {
+func (cv *session) ownPrompt(p prompt) {
 	cv.turns++
-	cv.own(fill("transcript_record/user", "text", inString(text), "uuid", "u"+strconv.Itoa(cv.turns),
-		"time", stamp(), "session", LocalID(cv.id), "version", cv.version))
+	cv.own(fill(p.record, "text", inString(p.text), "uuid", "u"+strconv.Itoa(cv.turns),
+		"time", stamp(), "session", cv.localID(), "version", cv.version))
 }
 
-func (cv *session) ownAnswer(text string) {
-	n := strconv.Itoa(cv.turns)
-	cv.own(fill("transcript_record/answer", "model", "fake-model", "id", "msg_fake"+strconv.Itoa(os.Getpid())+"_"+n, "text", inString(text),
-		"uuid", "a"+n, "time", stamp(), "session", LocalID(cv.id), "version", cv.version))
+func (cv *session) ownAnswer(number int, text string) {
+	cv.own(fill("transcript_record/answer", "model", "fake-model", "id", answerID(number), "text", inString(text),
+		"uuid", "a"+strconv.Itoa(number), "time", stamp(), "session", cv.localID(), "version", cv.version))
+}
+
+// answers numbers the next answer.
+func (cv *session) answers() int {
+	cv.turns++
+	return cv.turns
+}
+
+// answerID is the id of the answer of that number.
+func answerID(number int) string {
+	return "msg_fake" + strconv.Itoa(os.Getpid()) + "_" + strconv.Itoa(number)
 }
 
 // stamp is the time of a record.
@@ -166,20 +151,21 @@ func (cv *session) start() {
 	cv.mu.Lock()
 	defer cv.mu.Unlock()
 	t0 := clock.Real().Now()
-	code := cv.hook("SessionStart", map[string]any{"source": "startup"})
-	appendLines(cv.debugFile, fill("hook_ended/first", "hook", "SessionStart:startup", "code", strconv.Itoa(code),
+	a := cv.hook("SessionStart", map[string]any{"source": "startup"})
+	if !a.ran {
+		return
+	}
+	appendLines(cv.debugFile, fill("hook_ended/first", "hook", "SessionStart:startup", "code", strconv.Itoa(a.code),
 		"ms", strconv.FormatInt(clock.Real().Now().Sub(t0).Milliseconds(), 10)))
-	cv.record("transcript_copy/hook_response", "hook", "SessionStart:startup", "code", strconv.Itoa(code))
+	cv.record("transcript_copy/hook_response", "hook", "SessionStart:startup", "code", strconv.Itoa(a.code))
 }
 
 // end ends the session as Claude Code does: its SessionEnd hook (reason
 // other) with its end in the second form, then the exit code.
 func (cv *session) end(code int) {
-	if cv.session != nil && cv.session.Hooks {
-		cv.mu.Lock()
-		c := cv.hook("SessionEnd", map[string]any{"reason": "other"})
-		appendLines(cv.debugFile, fill("hook_ended/second", "hook", "SessionEnd:other", "code", strconv.Itoa(c)))
-		cv.mu.Unlock()
+	cv.mu.Lock() // kept: nothing runs or is written after the end
+	if a := cv.hook("SessionEnd", map[string]any{"reason": "other"}); a.ran {
+		appendLines(cv.debugFile, fill("hook_ended/second", "hook", "SessionEnd:other", "code", strconv.Itoa(a.code)))
 	}
 	os.Exit(code)
 }
@@ -208,9 +194,7 @@ const orphanLimit = 10 * time.Minute
 
 // converse is the session child: for each new .in file in its folder it
 // runs the command and writes the .out file, then keeps waiting. It ends
-// once its service is gone, unless it is to outlive it; on SIGTERM, as its
-// service sends it at a graceful stop; when it is archived; and once its
-// folder is gone (its test ended).
+// as look says, and on SIGTERM, as its service sends it at a graceful stop.
 func converse(c Control, args []string) {
 	cv := &session{session: c.Service.Session, dir: args[0], id: flag(args, "--session-id"),
 		debugFile: flag(args, "--debug-file"), records: c.RecordDir, version: c.Version}
@@ -220,11 +204,23 @@ func converse(c Control, args []string) {
 	if cv.parent == 0 {
 		cv.parent = os.Getppid()
 	}
+	settings := os.Getenv(envSettings)
+	_ = os.Unsetenv(envSettings)
+	cv.live(settings, "")
+}
+
+// live is a session from its start to its end, with the --settings it was given
+// and the message that is its first turn, "" for none.
+func (cv *session) live(settings, message string) {
+	cv.begun = clock.Real().Now()
+	if cv.session != nil {
+		cv.hooks = readHooks(settings, os.Getenv(envPlugins), cv.session.Registered)
+	}
 	if cv.id != "" && cv.session != nil && cv.session.Turns {
 		cv.copyFile = copyPath(cv.id)
 	}
 	if cv.id != "" && cv.session != nil && cv.session.Transcript {
-		cv.transcript = filepath.Join(projectDir(), LocalID(cv.id)+".jsonl")
+		cv.transcript = filepath.Join(projectDir(), cv.localID()+".jsonl")
 	}
 	terms := make(chan os.Signal, 1)
 	signal.Notify(terms, syscall.SIGTERM)
@@ -234,49 +230,83 @@ func converse(c Control, args []string) {
 	}()
 	// SessionStart runs first, before any request or archive is looked at,
 	// as a real session runs it right after it is spawned.
-	if cv.session != nil && cv.session.Hooks {
-		cv.start()
+	cv.start()
+	if message != "" {
+		cv.claim() // before the first line can come
 	}
 	if cv.session != nil && cv.session.Lines && cv.id != "" {
 		cv.listen()
+	}
+	if cv.detached {
+		cv.mu.Lock()
+		cv.writeTitle()
+		cv.mu.Unlock()
+		if message != "" {
+			go cv.run(prompt{text: message, record: "transcript_record/user"})
+		}
+		cv.write("ready", strconv.Itoa(os.Getpid()))
 	}
 	if cv.session != nil && cv.session.HeartbeatMS > 0 && cv.debugFile != "" {
 		go cv.heartbeats(time.Duration(cv.session.HeartbeatMS) * time.Millisecond)
 	}
 	done := map[string]bool{}
-	var orphaned time.Time
 	for {
-		if os.Getppid() != cv.parent {
-			if cv.session == nil || !cv.session.Outlive {
-				os.Exit(0)
-			}
-			if orphaned.IsZero() {
-				orphaned = clock.Real().Now()
-			}
-			if clock.Real().Now().Sub(orphaned) > orphanLimit {
-				os.Exit(0)
-			}
-		}
-		if _, err := os.Stat(cv.dir); err != nil {
-			os.Exit(0)
-		}
-		if _, err := os.Stat(filepath.Join(cv.dir, "archive")); err == nil {
-			appendLines(cv.debugFile, fill("archive_end"))
-			cv.end(0)
-		}
+		cv.look()
 		names, _ := filepath.Glob(filepath.Join(cv.dir, "*.in"))
 		sort.Strings(names)
 		for _, in := range names {
 			if done[in] || cv.session == nil || len(cv.session.Command) == 0 {
 				continue
 			}
-			if st, err := os.Stat(in); err == nil && st.Size() == 0 && strings.HasPrefix(filepath.Base(in), "rename.") {
-				continue // its text is not there yet: no title is empty
+			base := filepath.Base(in)
+			input, err := os.ReadFile(in)
+			if err != nil || len(input) == 0 && strings.HasPrefix(base, "rename.") {
+				continue // gone, or its text is not there yet: no title is empty
+			}
+			if cv.isTurn(base) && !cv.claim() {
+				break // it and what follows it wait for the turn that runs
 			}
 			done[in] = true
-			cv.request(in)
+			cv.request(base, input)
 		}
 		_ = clock.Sleep(context.Background(), clock.Real(), 50*time.Millisecond)
+	}
+}
+
+// look ends the session where something ends it: its service is gone, unless it
+// is to outlive it; it is archived; its folder is gone (its test ended). A
+// session of claude --bg has no service: it is stopped, or its folder is gone,
+// and archived in the app it goes on. Each wait of a turn looks too.
+func (cv *session) look() {
+	cv.looking.Lock()
+	defer cv.looking.Unlock()
+	if cv.detached {
+		if clock.Real().Now().Sub(cv.begun) > orphanLimit {
+			os.Exit(0)
+		}
+		if _, err := os.Stat(filepath.Join(cv.dir, "stop")); err == nil {
+			cv.end(0)
+		}
+		if _, err := os.Stat(filepath.Join(cv.dir, "archive")); err == nil && !cv.archived {
+			cv.archiveInApp()
+		}
+	} else if os.Getppid() != cv.parent {
+		if cv.session == nil || !cv.session.Outlive {
+			os.Exit(0)
+		}
+		if cv.orphaned.IsZero() {
+			cv.orphaned = clock.Real().Now()
+		}
+		if clock.Real().Now().Sub(cv.orphaned) > orphanLimit {
+			os.Exit(0)
+		}
+	}
+	if _, err := os.Stat(cv.dir); err != nil {
+		os.Exit(0)
+	}
+	if _, err := os.Stat(filepath.Join(cv.dir, "archive")); err == nil && !cv.detached {
+		appendLines(cv.debugFile, fill("archive_end"))
+		cv.end(0)
 	}
 }
 
@@ -294,100 +324,94 @@ func (cv *session) heartbeats(every time.Duration) {
 	}
 }
 
+// isTurn says whether the request of that name is a turn of the user's.
+func (cv *session) isTurn(base string) bool {
+	return cv.session.Turns && !strings.HasPrefix(base, "rename.") && !strings.HasPrefix(base, "run.") && hookOf(base) == ""
+}
+
+// hookOf is the event of a request that runs the program as a hook, "" for others.
+func hookOf(base string) string {
+	if rest, ok := strings.CutPrefix(base, "hook."); ok {
+		if event, _, ok := strings.Cut(rest, "."); ok {
+			return event
+		}
+	}
+	return ""
+}
+
 // request runs the command for one request file and writes its answer. A
 // request named hook.<Event>.<name>.in runs the program as the hook of that
-// event instead, and one named run.<name>.in runs its content as a shell
-// command, as Claude Code's own tool for commands does. With turns, any other request is a turn: the prompt's
-// record and UserPromptSubmit before the command, the result's record and
-// Stop after its answer is written; a request named interrupted.<name>.in
-// is a turn that is interrupted, which fires no Stop.
-func (cv *session) request(in string) {
-	input, err := os.ReadFile(in)
-	if err != nil {
-		return
-	}
+// event instead, whether it is registered or not, and one named run.<name>.in
+// runs its content as a shell command, as Claude Code's own tool for commands
+// does. With turns, any other request is a turn of the user's, which holds the
+// lines that come in and follows its script as any other (turn.go): the prompt's
+// record after UserPromptSubmit and before the command, the result's record and
+// Stop after its answer is written. A request named interrupted.<name>.in is a
+// turn that is interrupted without a hook that tells it: only its result's record
+// does. The file "interrupt" is the interrupt that a real session tells.
+func (cv *session) request(base string, input []byte) {
 	s := cv.session
-	base := filepath.Base(in)
 	name := strings.TrimSuffix(base, ".in")
-	if strings.HasPrefix(base, "rename.") {
+	answer := func(b []byte) { cv.write(name+".out", string(b)) }
+	event := hookOf(base)
+	switch {
+	case strings.HasPrefix(base, "rename."):
 		cv.mu.Lock()
 		cv.setTitle(strings.TrimSpace(string(input)))
 		cv.mu.Unlock()
-		answer := strings.TrimSuffix(in, ".in") + ".out"
-		if os.WriteFile(answer+".tmp", nil, 0o600) == nil {
-			_ = os.Rename(answer+".tmp", answer)
-		}
-		return
-	}
-	if strings.HasPrefix(base, "run.") {
+		answer(nil)
+	case strings.HasPrefix(base, "run."):
 		cmd := exec.Command("/bin/sh", "-c", string(input))
 		cmd.Env = append(os.Environ(), s.Env...)
 		out, _ := cmd.CombinedOutput()
-		answer := strings.TrimSuffix(in, ".in") + ".out"
-		if os.WriteFile(answer+".tmp", out, 0o600) == nil {
-			_ = os.Rename(answer+".tmp", answer)
+		answer(out)
+	case event != "":
+		out, code := cv.command(input, "hook", event)
+		if code == 0 {
+			if why := checkHookOutput(event, out); why != "" {
+				violation(cv.records, why)
+			} else {
+				for _, why := range tooLong(event, readAnswer(out)) {
+					violation(cv.records, why)
+				}
+			}
 		}
-		return
-	}
-	cmd := exec.Command(s.Command[0], s.Command[1:]...)
-	hook, event := false, ""
-	if strings.HasPrefix(base, "hook.") {
-		if ev, _, ok := strings.Cut(strings.TrimPrefix(base, "hook."), "."); ok {
-			cmd = exec.Command(s.Command[0], "hook", ev)
-			hook, event = true, ev
+		answer(out)
+	default:
+		// Claude Code reads the answers of an MCP server as its client does
+		// and refuses the server whose answers are out of shape: nothing it
+		// answered reaches the session, which the answer file then says.
+		tools := func() {
+			out, _ := cv.command(input, s.Command[1:]...)
+			if why := checkMCP(input, out); why != "" {
+				violation(cv.records, "MCP server refused: "+why)
+				out, _ = json.Marshal(map[string]string{RefusedKey: why})
+				out = append(out, '\n')
+			}
+			answer(out)
+		}
+		if !s.Turns {
+			tools()
+			return
+		}
+		cv.turn(prompt{text: name, record: "transcript_record/user", request: tools, untold: strings.HasPrefix(base, "interrupted.")})
+		if next, ok := cv.following(); ok {
+			go cv.run(next)
 		}
 	}
-	turn := s.Turns && !hook
-	interrupted := strings.HasPrefix(base, "interrupted.")
-	if turn {
-		cv.mu.Lock()
-		// The prompt's record comes after the hook: a hook that reads the
-		// transcript does not find it there yet.
-		if s.Hooks {
-			cv.hook("UserPromptSubmit", map[string]any{"prompt": name})
-		}
-		cv.record("transcript_copy/user", "text", inString(name))
-		cv.ownPrompt(name)
-		cv.writeTitle()
-		cv.mu.Unlock()
-	}
-	cmd.Env = append(os.Environ(), s.Env...)
+}
+
+// command runs the session's program with args and input, and returns what it
+// wrote and its exit code, -1 when it did not start.
+func (cv *session) command(input []byte, args ...string) ([]byte, int) {
+	cmd := exec.Command(cv.session.Command[0], args...)
+	cmd.Env = append(os.Environ(), cv.session.Env...)
 	cmd.Stdin = bytes.NewReader(input)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	_ = cmd.Run()
-	answer := strings.TrimSuffix(in, ".in") + ".out"
-	written := out.Bytes()
-	switch {
-	case hook && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 0:
-		if why := checkHookOutput(event, written); why != "" {
-			violation(cv.records, why)
-		}
-	case !hook:
-		// Claude Code reads the answers of an MCP server as its client does
-		// and refuses the server whose answers are out of shape: nothing it
-		// answered reaches the session, which the answer file then says.
-		if why := checkMCP(input, written); why != "" {
-			violation(cv.records, "MCP server refused: "+why)
-			written, _ = json.Marshal(map[string]string{RefusedKey: why})
-			written = append(written, '\n')
-		}
+	if cmd.ProcessState == nil {
+		return out.Bytes(), -1
 	}
-	if os.WriteFile(answer+".tmp", written, 0o600) == nil {
-		_ = os.Rename(answer+".tmp", answer)
-	}
-	if turn {
-		cv.mu.Lock()
-		result := "transcript_copy/result"
-		if interrupted {
-			result = "transcript_copy/result_interrupted"
-		}
-		cv.record(result)
-		cv.ownAnswer("done")
-		cv.writeTitle()
-		if s.Hooks && !interrupted {
-			cv.hook("Stop", map[string]any{"stop_hook_active": false})
-		}
-		cv.mu.Unlock()
-	}
+	return out.Bytes(), cmd.ProcessState.ExitCode()
 }

@@ -78,6 +78,9 @@ A form of stored data that another version of Nestbox finds is declared once, wi
 settings files and a few more. What only adds to it leaves the number, and the warden makes it at its start. What changes or
 removes something raises the number and comes with a converter (`decl.Converter`), declared by the module that owns it and run
 only by a switch of versions: `nestbox switch backup` saves the data first, `nestbox switch convert` converts it.
+A settings key that gets another name, or whose values are written in another way, needs no converter of its own: it is a
+line of `formerKeys` in `go/internal/settings/former.go`, by which the settings files, their copies and the stored changes
+are converted.
 
 `go/internal/app/testdata/releases/` holds what a test of this needs. `keeps.txt` names every table, column and file that a
 conversion leaves as it is; the test fails for one that neither it nor a converter names. A folder `<version>/data/` is the whole
@@ -91,6 +94,12 @@ a refusal carries a code of `go/internal/ipc/refusals.go`, since nothing may dec
 holds one of each message. After something was added, write them anew and review the diff, which then only adds:
 
     cd go && NESTBOX_WRITE_SAMPLES=1 go test -count=1 ./internal/ipc -run TestTheMessagesKeepTheirForm
+
+A module does not ask the keeper for the Remote Control server of a folder. It asks `Core.Servers()`
+(`go/internal/core/serverholder`): its state and process, its launch spec, start, stop, restart, output, whoever holds it. Today the
+keeper holds every one; a stand-in in `go/internal/coretest/holder.go` shows what another holder would be asked. What
+belongs to the keeper alone, such as a switch of versions, is sent to it, and the gate has the list of who does
+([tools/gate/README.md](../tools/gate/README.md)).
 
 ## The product page
 

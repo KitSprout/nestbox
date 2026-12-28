@@ -86,15 +86,16 @@ type Held func(pid int, start time.Time) (folder string, ok bool)
 //   - anything else is other, a nestbox command run by a session
 //     included.
 //
-// keeper is the keeper's pid (0: not known). A would-be hook or tool process
-// whose session's parent is a child of the keeper that the warden does
-// not hold yet (a service just started, its state not handled yet) gets
+// holder says of a pid whether it is the process that starts the services (nil: not
+// known), the keeper as a rule. A would-be hook or tool process
+// whose session's parent is a child of it that the warden does
+// not know yet (a service just started, its state not handled yet) gets
 // WhyServicesUnknown, as before the keeper's first message: it is asked to
 // come back, never taken for a session opened by hand.
 //
 // Every process a hook or a tool process is recognised by runs as uid, so a
 // process of another user can never pose as one.
-func Classify(chain []proc.Info, uid int, data string, held Held, keeper int) Caller {
+func Classify(chain []proc.Info, uid int, data string, held Held, holder func(pid int) bool) Caller {
 	c := Caller{Class: decl.Other}
 	if len(chain) == 0 {
 		return c
@@ -107,7 +108,7 @@ func Classify(chain []proc.Info, uid int, data string, held Held, keeper int) Ca
 			limit = 3 // the hook: the plugin's shell may stand between
 			c.Event = event
 		}
-		folder, session, why := underService(chain, uid, limit, held, keeper)
+		folder, session, why := underService(chain, uid, limit, held, holder)
 		if why == whyNoService && session != "" {
 			c.Session, c.Hand, c.Why = session, true, why
 			return c
@@ -125,7 +126,7 @@ func Classify(chain []proc.Info, uid int, data string, held Held, keeper int) Ca
 	}
 	for _, a := range chain[1:] {
 		if proc.MayBeClaude(a, uid) {
-			if f, session, why := underService(chain, uid, len(chain), held, keeper); why == "" {
+			if f, session, why := underService(chain, uid, len(chain), held, holder); why == "" {
 				c.RunFolder, c.RunSession = f, session
 			}
 			return c
@@ -168,9 +169,9 @@ func nestboxRole(p proc.Info, data string) (role, event string) {
 // running as uid and each the parent of the one before it. When it finds a
 // session but no held service above it, it returns the session
 // with whyNoService: one opened by hand; or with WhyServicesUnknown when the
-// session's parent is a child of the keeper (pid keeper, when not 0)
+// session's parent is a child of the process that starts the services (holder)
 // that is not held yet.
-func underService(chain []proc.Info, uid, limit int, held Held, keeper int) (folder, session, why string) {
+func underService(chain []proc.Info, uid, limit int, held Held, holder func(pid int) bool) (folder, session, why string) {
 	hand := ""
 	for i := 1; i < len(chain) && i <= limit; i++ {
 		p := chain[i]
@@ -202,7 +203,7 @@ func underService(chain []proc.Info, uid, limit int, held Held, keeper int) (fol
 				return f, id, ""
 			}
 		}
-		if keeper > 0 && srv.PPID == keeper {
+		if holder != nil && holder(srv.PPID) {
 			return "", id, WhyServicesUnknown
 		}
 	}
@@ -220,17 +221,17 @@ const whyNoService = "no held service above its session"
 const WhyServicesUnknown = "the warden does not know the keeper's services yet"
 
 // Identify reads the caller's process and ancestors and classifies them
-// (keeper as for Classify).
+// (holder as for Classify).
 // ready, when not nil, says whether the warden knows the keeper's services; a
 // would-be hook or tool process found under none while it does not gets
 // WhyServicesUnknown.
-func Identify(p proc.Proc, pid, uid int, data string, held Held, keeper int, ready func() bool) Caller {
+func Identify(p proc.Proc, pid, uid int, data string, held Held, holder func(pid int) bool, ready func() bool) Caller {
 	self, err := p.Get(pid)
 	if err != nil {
 		return Caller{Class: decl.Other, PID: pid, UID: uid, Why: "its process could not be read"}
 	}
 	anc, err := proc.Ancestors(p, pid)
-	c := Classify(append([]proc.Info{self}, anc...), uid, data, held, keeper)
+	c := Classify(append([]proc.Info{self}, anc...), uid, data, held, holder)
 	c.Partial = err != nil
 	if c.Why == whyNoService && ready != nil && !ready() {
 		c.Why = WhyServicesUnknown
@@ -250,9 +251,9 @@ type Options struct {
 	// Held is read on the connections' goroutines; it must be safe for
 	// concurrent use.
 	Held Held
-	// Keeper is the keeper's pid, the parent of every service it starts; 0:
-	// not known.
-	Keeper int
+	// Holder says of a pid whether it is a process that starts the services, the
+	// parent of each; nil: not known. Read like Held.
+	Holder func(pid int) bool
 	// Ready says whether the warden knows the keeper's services yet (see
 	// Identify); nil: always. Read like Held.
 	Ready func() bool
@@ -439,7 +440,7 @@ func (s *Server) serveConn(conn net.Conn, h Handler) {
 			}
 			return
 		}
-		caller := Identify(s.o.Proc, pid, uid, s.o.Data, s.o.Held, s.o.Keeper, s.o.Ready)
+		caller := Identify(s.o.Proc, pid, uid, s.o.Data, s.o.Held, s.o.Holder, s.o.Ready)
 		done := make(chan api.Response, 1)
 		h(caller, req, func(r api.Response) { s.given(1); done <- r })
 		select {

@@ -153,10 +153,6 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   <!-- twice table -->
   | Fixed value | Also in | Why |
   | --- | --- | --- |
-  | `download_small_timeout` | `download` | the client for Claude Code's releases, until there is one for both |
-  | `download_first_byte` | `download` | the client for Claude Code's releases, until there is one for both |
-  | `download_stall` | `download` | the client for Claude Code's releases, until there is one for both |
-  | `download_redirects_max` | `download` | the client for Claude Code's releases, until there is one for both |
   <!-- end twice table -->
 
   `go run . fixed` prints each one's name, value and place, with tabs between them, sorted by the name: a duration as
@@ -194,6 +190,33 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `KeepPart` | refused content | the place where the content of a refused input is kept |
   | `BeforeHello` | hello check | a check that a new warden passes before it answers the keeper |
   <!-- end contributors table -->
+
+  And it holds who asks the keeper itself. The server of a folder, the entry's among them, is asked about and ordered
+  through `core/serverholder` (`Core.Servers`), whoever holds it, so what a package asks of the keeper by another way
+  belongs to the keeper alone. What it asks is read from what it uses: the types of the messages to the keeper (the
+  constants of `ipc`; a message whose type is none of them fails, and so does a type that is in neither list of
+  `keeperasks.go`), the facts about the process and the launch spec of a service of any kind,
+  the choice of the service that starts first after a switch, the keeper's own messages, and its file. The packages that
+  do stand in the table of `keeperasks.go`, which is the table below; one that is not listed fails, an ask that its row
+  lacks too, and so does one that nothing needs any more. A test compares the two tables.
+
+  <!-- keeper table -->
+  | Package under `go/internal/` | Asks for | Why the keeper itself |
+  | --- | --- | --- |
+  | `app` | its file | `nestbox claude` without a warden, and what an install and an uninstall stop |
+  | `cli/bundle` | its file | the state of the keeper, for a report of a fault |
+  | `core` | first service, health, service facts, set_state, switch, switch_canary, warden_ending | the connection: the desired state, the health check, the end of the warden |
+  | `core/serverholder` | get_output, restart, service facts, start, stop | the keeper as the holder of the folders' servers |
+  | `extensions` | get_output, restart, service facts, start, stop | the services of extensions, which the keeper alone holds |
+  | `resources` | its messages, log_debug, service facts | the keeper's own log; the figures of every kind of service |
+  | `status` | service facts | the rows of the services that are no folder's |
+  | `versions/claudever` | service facts | the Claude Code of each kind of service that runs it |
+  | `versions/selfupdate` | first service, health, its messages, switch, switch_canary, upgrade_keeper, upgrade_warden | a switch of versions and the trial of one |
+  <!-- end keeper table -->
+
+  Of the keeper it does not count what is said to everybody, whoever holds a service: a subscription to the facts about
+  services (`core.OnService`), and what is known of the keeper itself (its version, a trial). It takes an answer that is
+  passed on for a message without a readable type.
 
   It cannot see: a text of Claude Code that is registered nowhere, but in a debug log's line, or one that is put
   together at run time or written in other letters, a smaller part or a single word of one, a word inside a path of

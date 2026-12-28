@@ -308,7 +308,7 @@ func TestTheWayOfAConversionGoesByTheHighestReleasesThatConvert(t *testing.T) {
 				site.SetAsset(c.wrong, releases.InfoAsset, []byte("{}"))
 			}
 			src, err := releases.New(releases.Config{Repo: fakerelease.NestboxRepo, APIBase: site.URL, DownloadBase: site.URL,
-				Keys: []ed25519.PublicKey{site.Pub}, HTTP: site.Client(), AllowHTTP: true, Clock: clk})
+				Keys: []ed25519.PublicKey{site.Pub}, Client: site.Downloads(t, clk)})
 			if err != nil {
 				t.Fatal(err)
 			}

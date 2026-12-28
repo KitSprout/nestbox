@@ -369,7 +369,8 @@ func TestWithTheRecordSwitchedOffNoRowIsAddedOrChangedAndEarlierRowsAreStillQuer
 	}
 }
 
-func TestTurningTheRecordBackOnDoesNotCountTheTimeItWasOffAsUnobserved(t *testing.T) {
+// Nobody watched while the record was off, as folders states says too.
+func TestTheTimeTheRecordWasOffIsUnobserved(t *testing.T) {
 	t.Parallel()
 	f := newDay(t, time.UTC)
 	f.online("a")
@@ -378,8 +379,10 @@ func TestTurningTheRecordBackOnDoesNotCountTheTimeItWasOffAsUnobserved(t *testin
 	f.h.Settle()
 	f.writeSettings("[folders]\nhistory = true\n")
 	f.h.Advance(minutes(5))
-	if r := f.mustRow("a", "2026-12-01"); r.UnobservedSeconds != 0 {
-		t.Fatalf("unobserved %d", r.UnobservedSeconds)
+	r := f.mustRow("a", "2026-12-01")
+	near(t, "unobserved", r.UnobservedSeconds, 3*time.Hour, time.Minute)
+	if r.OfflineSeconds > 60 {
+		t.Fatalf("offline %d", r.OfflineSeconds)
 	}
 }
 
@@ -585,7 +588,7 @@ func TestTheRecordIsDeclaredWithItsKeysTableToolAndCommand(t *testing.T) {
 	}
 }
 
-func TestDaysAreSplitAtLocalMidnightAcrossTheSpringForwardAndFallBack(t *testing.T) {
+func TestDaysEndAtLocalMidnightAcrossTheSpringForwardAndFallBack(t *testing.T) {
 	t.Parallel()
 	ny, err := time.LoadLocation("America/New_York")
 	if err != nil {
@@ -598,26 +601,24 @@ func TestDaysAreSplitAtLocalMidnightAcrossTheSpringForwardAndFallBack(t *testing
 		lengths  []time.Duration
 	}{
 		{"spring forward (23-hour day)", time.Date(2027, 3, 13, 12, 0, 0, 0, ny), time.Date(2027, 3, 15, 12, 0, 0, 0, ny),
-			[]string{"2027-03-13", "2027-03-14", "2027-03-15"}, []time.Duration{12 * time.Hour, 23 * time.Hour, 12 * time.Hour}},
+			[]string{"2027-03-13", "2027-03-14", "2027-03-15"}, []time.Duration{24 * time.Hour, 23 * time.Hour, 24 * time.Hour}},
 		{"fall back (25-hour day)", time.Date(2027, 11, 6, 12, 0, 0, 0, ny), time.Date(2027, 11, 8, 12, 0, 0, 0, ny),
-			[]string{"2027-11-06", "2027-11-07", "2027-11-08"}, []time.Duration{12 * time.Hour, 25 * time.Hour, 12 * time.Hour}},
+			[]string{"2027-11-06", "2027-11-07", "2027-11-08"}, []time.Duration{24 * time.Hour, 25 * time.Hour, 24 * time.Hour}},
 	} {
 		spans := daySpans(c.from, c.to, ny)
 		if len(spans) != len(c.days) {
 			t.Fatalf("%s: %d spans", c.name, len(spans))
 		}
-		var total time.Duration
 		for i, s := range spans {
 			if s.Day != c.days[i] {
 				t.Errorf("%s: day %d is %s, want %s", c.name, i, s.Day, c.days[i])
 			}
-			total += s.To.Sub(s.From)
-			if s.To.Sub(s.From) != c.lengths[i] {
-				t.Errorf("%s: day %s lasts %s, want %s", c.name, s.Day, s.To.Sub(s.From), c.lengths[i])
+			if s.End.Sub(s.Start) != c.lengths[i] {
+				t.Errorf("%s: day %s lasts %s, want %s", c.name, s.Day, s.End.Sub(s.Start), c.lengths[i])
 			}
-		}
-		if total != c.to.Sub(c.from) {
-			t.Errorf("%s: the spans add up to %s, want %s", c.name, total, c.to.Sub(c.from))
+			if i > 0 && !s.Start.Equal(spans[i-1].End) {
+				t.Errorf("%s: day %s starts %s, the one before ends %s", c.name, s.Day, s.Start, spans[i-1].End)
+			}
 		}
 	}
 }
@@ -636,18 +637,22 @@ func TestADayThatLosesAnHourToTheClockChangeEndsAtTheNextLocalMidnight(t *testin
 
 func TestAnOutageAcrossTheSpringForwardNightIsCountedByTheClockNotTheDate(t *testing.T) {
 	t.Parallel()
-	// Rows are written through the same function the module uses: an outage
-	// from 22:00 on the 13th to 06:00 on the 14th (local) lasts 7 hours,
-	// 2 in the first day and 5 in the second.
+	// An outage from 22:00 on the 7th to 06:00 on the 8th (local) lasts 7
+	// hours, 2 in the first day and 5 in the second.
 	ny, _ := time.LoadLocation("America/New_York")
-	from, to := time.Date(2027, 3, 13, 22, 0, 0, 0, ny), time.Date(2027, 3, 14, 6, 0, 0, 0, ny)
-	var got []time.Duration
-	for _, s := range daySpans(from, to, ny) {
-		got = append(got, s.To.Sub(s.From))
-	}
-	if !slices.Equal(got, []time.Duration{2 * time.Hour, 5 * time.Hour}) {
-		t.Fatalf("spans %v", got)
-	}
+	from, to := time.Date(2026, 3, 7, 22, 0, 0, 0, ny), time.Date(2026, 3, 8, 6, 0, 0, 0, ny)
+	f := newDay(t, ny)
+	f.tx(func(tx *store.Tx) error {
+		for _, d := range daySpans(from, to, ny) {
+			if err := putDay(tx, "x", d.Start, ny, dayTime{}); err != nil {
+				return err
+			}
+		}
+		return writeStates(tx, "x", []stateChange{{from.Add(-time.Hour), stateKept{State: StateOnline}},
+			{from, stateKept{StateDown, reasonUnreachable}}, {to, stateKept{State: StateOnline}}})
+	})
+	f.want("x", "2026-03-07", 2*time.Hour, 0)
+	f.want("x", "2026-03-08", 5*time.Hour, 0)
 }
 
 func TestTheRolloverTimerFiresAtTheNextLocalMidnightOfTheZone(t *testing.T) {
@@ -734,12 +739,9 @@ func TestDaysInAZoneWhoseClockJumpsAtMidnightStartAtTheirFirstInstant(t *testing
 		if len(spans) != 2 {
 			t.Fatalf("%s: %d spans across the jump", c.zone, len(spans))
 		}
-		var total time.Duration
-		for _, s := range spans {
-			total += s.To.Sub(s.From)
-		}
-		if total != to.Sub(from) || spans[0].Day != c.day || spans[1].Day != c.next {
-			t.Errorf("%s: spans %+v add up to %s", c.zone, spans, total)
+		if spans[0].Day != c.day || spans[1].Day != c.next || !spans[0].End.Equal(spans[1].Start) ||
+			spans[0].End.Sub(spans[0].Start) != c.dayLength || spans[1].End.Sub(spans[1].Start) != c.nextLength {
+			t.Errorf("%s: %+v", c.zone, spans)
 		}
 	}
 }

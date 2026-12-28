@@ -17,7 +17,17 @@ import (
 
 func TestMain(m *testing.M) {
 	RunIfAsked()
-	os.Exit(m.Run())
+	dir, err := os.MkdirTemp("", "nbfake-hook")
+	if err != nil {
+		panic(err)
+	}
+	hookFile = filepath.Join(dir, "hook.sh")
+	if err := os.WriteFile(hookFile, []byte(hookScript), 0o700); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 func waitFor(t *testing.T, path string) []byte {

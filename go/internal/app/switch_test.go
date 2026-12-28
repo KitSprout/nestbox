@@ -19,6 +19,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
@@ -211,7 +212,7 @@ func TestWhatIsConvertedAndHowItIsRecorded(t *testing.T) {
 			counted[l.What] = l.Entries
 		}
 	}
-	if want := map[string]int{"changes": 3, "changes_snapshots": 2, "holds": 1, "waits": 1, "launch_files": 1, "config/host.toml": 2, "config/folders.toml": 4, "config/rules.toml": 0,
+	if want := map[string]int{"changes": 3, "changes_snapshots": 2, "changes_applies": 1, "holds": 1, "waits": 1, "launch_files": 1, "config/host.toml": 2, "config/folders.toml": 4, "config/rules.toml": 0,
 		"state/confirmed/host.toml": 2, "state/confirmed/folders.toml": 3, "state/confirmed/rules.toml": 0}; !maps.Equal(counted, want) {
 		t.Errorf("counted %v", counted)
 	}
@@ -484,7 +485,12 @@ func TestADamagedDatabaseWithoutACopyStopsNoConversion(t *testing.T) {
 // startCore starts the warden's core with all the program's modules on lay.
 func startCore(t *testing.T, lay layout.Layout) *core.Warden {
 	t.Helper()
-	w, err := core.New(core.Options{Layout: lay, Version: "0.5.0", Reader: readerVersion, Host: "box", Clock: clocktest.New(switchTime),
+	return startCoreAt(t, lay, switchTime)
+}
+
+func startCoreAt(t *testing.T, lay layout.Layout, at time.Time) *core.Warden {
+	t.Helper()
+	w, err := core.New(core.Options{Layout: lay, Version: "0.5.0", Reader: readerVersion, Host: "box", Clock: clocktest.New(at),
 		Settings: loadSettings(lay, nil, nil)}, offlineModules()...)
 	if err != nil {
 		t.Fatal(err)
