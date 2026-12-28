@@ -19,7 +19,7 @@ func Perf(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	var f logFilter
 	if v := last(p.Flags["since"]); v != "" {
-		t, err := since(v, r.Env.Clock.Now(), r.Zone)
+		t, err := textfmt.ReadTime(v, r.Env.Clock.Now(), r.Zone)
 		if err != nil {
 			return r.Usage(&c, "--since: %v", err)
 		}

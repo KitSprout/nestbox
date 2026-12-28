@@ -17,7 +17,7 @@ unknown, read 2026-12-31 09:30
   logs_mb:   12
   memory_mb: 300
   sandbox:   off
-  15 values at their normal state are not shown.
+  16 values at their normal state are not shown.
 
 Services of extensions
 NAME  STATE  RESTARTS  MEMORY  LOGS  LOG

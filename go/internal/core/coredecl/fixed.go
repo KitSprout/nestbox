@@ -1,6 +1,9 @@
 package coredecl
 
-import "time"
+import (
+	"strconv"
+	"time"
+)
 
 // Fixed values that several modules share. One that a front end needs too
 // stands in the api package.
@@ -36,3 +39,6 @@ const (
 	//nestbox:fixed list_max_rows
 	ListMaxRows = 500
 )
+
+// RowsText is ListRows as the texts of a list name it.
+var RowsText = strconv.Itoa(ListRows)

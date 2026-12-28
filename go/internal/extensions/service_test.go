@@ -533,8 +533,14 @@ func TestAServiceThatCannotBeStartedSaysSoNotWhatAnEarlierRunPrinted(t *testing.
 		w.Settle()
 	}
 	exited(2)
+	if e := w.listed(); e.Service.Reason != "" {
+		t.Errorf("after a run that ended the service's reason is %q", e.Service.Reason)
+	}
 	for range extension.ServiceEnds {
 		exited(ipc.ExitStartRefused)
+	}
+	if e := w.listed(); e.Service.Reason != "start_refused" {
+		t.Errorf("after a refused start the service's reason is %q", e.Service.Reason)
 	}
 	e := w.listed()
 	if end := e.Service.LastEnd; end == nil || !end.Refused() || len(end.Lines) != 0 {

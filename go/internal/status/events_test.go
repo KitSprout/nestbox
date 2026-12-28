@@ -53,12 +53,12 @@ func TestAnEventIsListedOnceWhileOpenAndOnceMoreAfterItsCauseClearsAndReturns(t 
 	ev.c.Emit(codeDown, eventOf("web"))
 	h.Settle()
 	all := listed(t, h, true)
-	if len(all) != 2 || all[0].State != "open" || all[1].State != "resolved" {
+	if len(all) != 2 || all[0].State != "open" || all[1].State != "closed" {
 		t.Fatalf("all events %+v", all)
 	}
 }
 
-func TestOnlyActionEventsAreInTheStatusAndRecordsAreOnQueryWithNoState(t *testing.T) {
+func TestOnlyActionEventsAreInTheStatusAndRecordsAreOnQueryAsRecords(t *testing.T) {
 	h, ev := start(t, coretest.Options{Folders: []string{"web"}})
 	ev.c.Emit(codeDown, eventOf("web"))
 	ev.c.Emit(codeDone, events.Occurrence{What: "Setup is complete."})
@@ -75,7 +75,7 @@ func TestOnlyActionEventsAreInTheStatusAndRecordsAreOnQueryWithNoState(t *testin
 	var all []string
 	for _, e := range listed(t, h, true) {
 		all = append(all, e.Code)
-		if e.Kind == "record" && e.State != "" {
+		if e.Kind == "record" && e.State != "record" {
 			t.Errorf("a record has a state or needs the user: %+v", e)
 		}
 	}
@@ -106,7 +106,7 @@ func TestTheEventsOfAllAreNewestFirstAndRecordsShowNoClosingMark(t *testing.T) {
 		t.Fatalf("order: %+v", all)
 	}
 	text := toolText(t, h, "events_list", map[string]bool{"all": true})
-	if strings.Contains(text, "[ ") || strings.Contains(text, "resolved") {
+	if strings.Contains(text, "[ ") || strings.Contains(text, "closed") {
 		t.Errorf("a record carries a state mark:\n%s", text)
 	}
 }
@@ -214,24 +214,24 @@ func TestMarkingAnEventHandledTellsTheModulesWhichEventItWas(t *testing.T) {
 	}
 }
 
-func TestTheEventsToolWithAllShowsThirtyRowsUnlessALimitSaysOtherwise(t *testing.T) {
+func TestTheEventsToolWithAllShowsFiftyRowsUnlessALimitSaysOtherwise(t *testing.T) {
 	h, ev := start(t, coretest.Options{Folders: []string{"web"}})
-	for i := 0; i < 35; i++ {
+	for i := 0; i < 55; i++ {
 		o := eventOf("web")
 		o.Key = fmt.Sprint("k", i)
 		ev.c.Emit(codeDown, o)
 	}
 	h.Settle()
 	got := toolText(t, h, status.ToolEvents, map[string]any{"all": true})
-	if n := strings.Count(got, "  folder_down  "); n != 30 || !strings.Contains(got, "5 more") {
+	if n := strings.Count(got, "  folder_down  "); n != 50 || !strings.Contains(got, "5 more") {
 		t.Fatalf("%d rows:\n%s", n, got)
 	}
-	got = toolText(t, h, status.ToolEvents, map[string]any{"all": true, "limit": 33})
-	if n := strings.Count(got, "  folder_down  "); n != 33 {
-		t.Fatalf("limit 33 gave %d rows", n)
+	got = toolText(t, h, status.ToolEvents, map[string]any{"all": true, "limit": 53})
+	if n := strings.Count(got, "  folder_down  "); n != 53 {
+		t.Fatalf("limit 53 gave %d rows", n)
 	}
 	got = toolText(t, h, status.ToolEvents, map[string]any{"all": true, "limit": 100})
-	if n := strings.Count(got, "  folder_down  "); n != 35 {
+	if n := strings.Count(got, "  folder_down  "); n != 55 {
 		t.Fatalf("limit 100 gave %d rows", n)
 	}
 	for _, bad := range []int{0, -3} {

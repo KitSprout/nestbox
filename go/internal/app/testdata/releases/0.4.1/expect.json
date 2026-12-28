@@ -244,7 +244,7 @@
     "events": {
       "before": 14,
       "after": 14,
-      "where": "code = 'account_changed'",
+      "where": "id = 10",
       "row": {
         "code": "'account_changed'",
         "content_key": "''",
@@ -263,7 +263,225 @@
         "todo": "'If intended, acknowledge this; otherwise run ''nestbox login renew'' to log in again.'",
         "updated_at": "1798387228375",
         "what": "'Logged in to a different account; the services use it from their next start.'"
-      }
+      },
+      "becomes": {
+        "end_handed_out": "0",
+        "opening_handed_out": "1"
+      },
+      "gone": [
+        "shown"
+      ],
+      "also": [
+        {
+          "where": "id = 1",
+          "row": {
+            "code": "'nestbox_damaged'",
+            "content_key": "'0.4.1'",
+            "dedupe_key": "'[\"nestbox_damaged\",\"studio\",\"\",\"0.4.1\"]'",
+            "ended_at": "1798387138172",
+            "fields": "'{\"version\":\"0.4.1\",\"why\":\"missing, and no SHA-256 is recorded to fetch it again\"}'",
+            "folder": "''",
+            "held": "0",
+            "host": "'studio'",
+            "id": "1",
+            "kind": "'action'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387138037",
+            "state": "'resolved'",
+            "todo": "'If this stays, download nestbox again and run its ''install''.'",
+            "updated_at": "1798387138037",
+            "what": "'nestbox 0.4.1''s executable is damaged (missing, and no SHA-256 is recorded to fetch it again) and its repair is retried.'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'closed'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 5",
+          "row": {
+            "code": "'unconfirmed_change_detected'",
+            "content_key": "'direct_edit:folders.toml'",
+            "dedupe_key": "'[\"unconfirmed_change_detected\",\"studio\",\"\",\"direct_edit:folders.toml\"]'",
+            "ended_at": "1798387214001",
+            "fields": "'{\"change\":\"chg-XYMG\",\"file\":\"folders.toml\"}'",
+            "folder": "''",
+            "held": "0",
+            "host": "'studio'",
+            "id": "5",
+            "kind": "'action'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387213306",
+            "state": "'resolved'",
+            "todo": "'Run ''nestbox changes confirm chg-XYMG'' to keep the edit, or ''nestbox changes reject chg-XYMG'' to put the file back.'",
+            "updated_at": "1798387213306",
+            "what": "'folders.toml was edited by hand and waits as chg-XYMG.'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'closed'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 8",
+          "row": {
+            "code": "'hook_broken'",
+            "content_key": "''",
+            "dedupe_key": "'[\"hook_broken\",\"studio\",\"web\",\"\"]'",
+            "ended_at": "1798387224096",
+            "fields": "''",
+            "folder": "'web'",
+            "held": "1",
+            "host": "'studio'",
+            "id": "8",
+            "kind": "'action'",
+            "marked_by": "'terminal'",
+            "shown": "0",
+            "started_at": "1798387223412",
+            "state": "'acknowledged'",
+            "todo": "''",
+            "updated_at": "1798387223412",
+            "what": "'The hook program of web does not answer.'"
+          },
+          "becomes": {
+            "end_handed_out": "0",
+            "opening_handed_out": "1"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 3",
+          "row": {
+            "code": "'message_rejected'",
+            "content_key": "'01MAW3NFQ69F560XHJ1DC1SNVZ'",
+            "dedupe_key": "'[\"message_rejected\",\"studio\",\"\",\"01MAW3NFQ69F560XHJ1DC1SNVZ\"]'",
+            "ended_at": "1798387187454",
+            "fields": "'{\"content_id\":\"blk-562dc64b\",\"reason\":\"target_unknown\",\"sender\":\"nestbox\",\"size\":\"20\",\"target\":\"studio/nowhere\",\"time\":\"2026-12-27T15:59:47Z\"}'",
+            "folder": "''",
+            "held": "0",
+            "host": "'studio'",
+            "id": "3",
+            "kind": "'record'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387187454",
+            "state": "'resolved'",
+            "todo": "''",
+            "updated_at": "1798387187454",
+            "what": "'Message from nestbox to studio/nowhere refused (target_unknown).'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'record'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 4",
+          "row": {
+            "code": "'change_refused'",
+            "content_key": "''",
+            "dedupe_key": "'[\"change_refused\",\"studio\",\"entry\",\"\"]'",
+            "ended_at": "1798387208738",
+            "fields": "'{\"caller\":\"tool\",\"kind\":\"restore\",\"message\":\"A restore is proposed with nestbox backup restore, which finds the backed-up files first.\",\"reason\":\"restore_unplanned\",\"session\":\"cse_fake35245_1798387140307229000\",\"subject\":\"A change of kind restore\"}'",
+            "folder": "'entry'",
+            "held": "0",
+            "host": "'studio'",
+            "id": "4",
+            "kind": "'record'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387208738",
+            "state": "'resolved'",
+            "todo": "''",
+            "updated_at": "1798387208738",
+            "what": "'A change of kind restore refused for session cse_fake35245_1798387140307229000 (restore_unplanned).'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'record'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 9",
+          "row": {
+            "code": "'folder_recovered'",
+            "content_key": "''",
+            "dedupe_key": "'[\"folder_recovered\",\"studio\",\"notes\",\"\"]'",
+            "ended_at": "1798387223415",
+            "fields": "''",
+            "folder": "'notes'",
+            "held": "0",
+            "host": "'studio'",
+            "id": "9",
+            "kind": "'record'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387223415",
+            "state": "'resolved'",
+            "todo": "''",
+            "updated_at": "1798387223415",
+            "what": "'notes is online again.'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'record'"
+          },
+          "gone": [
+            "shown"
+          ]
+        },
+        {
+          "where": "id = 11",
+          "row": {
+            "code": "'nestbox_rolled_back'",
+            "content_key": "'sw-20261227T160027Z-0.5.0'",
+            "dedupe_key": "'[\"nestbox_rolled_back\",\"studio\",\"\",\"sw-20261227T160027Z-0.5.0\"]'",
+            "ended_at": "1798387228305",
+            "fields": "'{\"detail\":\"convert: no space left on device\",\"from\":\"0.4.1\",\"version\":\"0.5.0\"}'",
+            "folder": "''",
+            "held": "0",
+            "host": "'studio'",
+            "id": "11",
+            "kind": "'record'",
+            "marked_by": "''",
+            "shown": "0",
+            "started_at": "1798387228305",
+            "state": "'resolved'",
+            "todo": "''",
+            "updated_at": "1798387228305",
+            "what": "'nestbox 0.5.0 could not take over (convert: no space left on device); nestbox 0.4.1 runs again.'"
+          },
+          "becomes": {
+            "end_handed_out": "1",
+            "opening_handed_out": "1",
+            "state": "'record'"
+          },
+          "gone": [
+            "shown"
+          ]
+        }
+      ]
     },
     "folders_host_names": {
       "before": 1,
@@ -428,6 +646,9 @@
         "org_hash": "'c24787a75cb363e4bc33871cff23a407c2dc0db631898c35b4604a833bfab5f8'",
         "read_at": "1798387228375",
         "state": "'valid'"
+      },
+      "becomes": {
+        "login": "'default'"
       }
     },
     "online_daily": {
@@ -468,6 +689,10 @@
         "seen": "1798387225690",
         "state": "'online'",
         "version": "'2.1.330'"
+      },
+      "becomes": {
+        "account_waits": "0",
+        "organization": "''"
       }
     },
     "online_states": {

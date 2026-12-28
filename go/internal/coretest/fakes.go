@@ -167,6 +167,14 @@ func (c *FakeClaude) Login(context.Context) (claudecli.Auth, error) {
 	return c.auth, c.err
 }
 
+// LoginWindow gives the login the window of the one the test set.
+func (c *FakeClaude) LoginWindow(_ context.Context, a claudecli.Auth) (claudecli.Auth, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a.Earlier, a.Later = c.auth.Earlier, c.auth.Later
+	return a, c.err
+}
+
 func (c *FakeClaude) Usage(context.Context, string) claudecli.UsageResult {
 	c.mu.Lock()
 	defer c.mu.Unlock()

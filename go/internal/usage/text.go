@@ -307,9 +307,9 @@ func recordFigures(rec Record, loc *time.Location) string {
 
 // timeText is the time reply as plain text.
 func timeText(r TimeReply) string {
-	now := strings.Replace(r.Now, "T", " ", 1)
-	if t, err := time.Parse(time.RFC3339, r.Now); err == nil {
-		now = t.Format("2006-01-02 15:04:05")
+	t, err := time.Parse(time.RFC3339, r.Now)
+	if err != nil {
+		return r.Now + "  zone " + r.TimeZone + "\n"
 	}
-	return fmt.Sprintf("%s  zone %s (%s)\n", now, strings.TrimPrefix(r.UTCOffset, "UTC"), r.TimeZone)
+	return fmt.Sprintf("%s  zone %s (%s)\n", t.Format("2006-01-02 15:04:05"), textfmt.Zone(t, t.Location()), r.TimeZone)
 }

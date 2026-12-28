@@ -74,8 +74,8 @@ const (
 // NoArgs are the arguments of the queries that take none.
 type NoArgs struct{}
 
-// HistoryArgs select recorded readings. Since and Until are a time (RFC 3339
-// or a date) or a duration back from now; Kind is a quota kind, Login the
+// HistoryArgs select recorded readings. Since and Until are times as
+// textfmt.ReadTime takes them; Kind is a quota kind, Login the
 // first digits of the account's hash; Limit is the number of records, from 1.
 type HistoryArgs struct {
 	Since string `json:"since,omitempty"`
@@ -178,7 +178,7 @@ func (*Module) Declare(d *decl.Decl) {
 				"newest recorded interval reading did (the same reason and login) is kept once, until the outcome changes.",
 			Synopsis: "nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [--login <login>]",
 			Kind:     decl.CommandQuery, Op: OpHistory, Group: "usage",
-			Help: "List recorded usage readings, newest first; 50 unless --limit says otherwise.",
+			Help: "List recorded usage readings, newest first; " + coredecl.RowsText + " unless --limit says otherwise.",
 			Flags: []decl.Flag{
 				{Name: "since", Value: "time", Doc: "only readings from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only readings up to this time or this long ago"},

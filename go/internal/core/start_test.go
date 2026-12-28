@@ -315,7 +315,7 @@ func TestAnOpenEventOfTheHostsFormerNameIsClosedWhenItsCauseClears(t *testing.T)
 	}
 	name, cleared = "attic", true
 	h.Restart()
-	if ev := h.EventsOf("host_waits"); len(ev) != 2 || ev[0].State != events.Resolved || ev[1].State != events.Resolved {
+	if ev := h.EventsOf("host_waits"); len(ev) != 2 || ev[0].State != events.Closed || ev[1].State != events.Closed {
 		t.Fatalf("once its cause cleared: %+v", ev)
 	}
 }

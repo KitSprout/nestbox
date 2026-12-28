@@ -77,7 +77,7 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 		{"backup run", backup.OpBackupNow, nil},
 		{"backup restore abc --to /x", backup.KindRestore, map[string]any{"address_or_id": "abc", "to": "/x"}},
 		{"backup restore --folder web", backup.KindRestore, map[string]any{"folder": "web"}},
-		{"blocked --since 7d", blocked.OpList, map[string]any{"since": "7d", "limit": float64(30)}},
+		{"blocked --since 7d", blocked.OpList, map[string]any{"since": "7d", "limit": float64(50)}},
 		{"blocked read blk-1", blocked.OpRead, map[string]any{"id": "blk-1"}},
 		{"blocked delete blk-1", blocked.KindDelete, map[string]any{"id": "blk-1"}},
 		{"login", login.OpStatus, nil},

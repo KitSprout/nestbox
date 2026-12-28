@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/change"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
@@ -19,8 +20,6 @@ const (
 	//
 	//nestbox:fixed blocked_cap_event_interval
 	capEventInterval = 24 * time.Hour
-	// listRows is the number of rows a list returns when no limit is given.
-	listRows = 30
 	// schema is the version of every structured reply.
 	schema = 1
 	// idPrefix starts the id of a kept item.
@@ -67,8 +66,8 @@ const (
 	OpRead = "blocked_read"
 )
 
-// ListArgs select kept items. Since and Until are a time (RFC 3339 or a date)
-// or a duration back from now; Limit is the number of rows, from 1.
+// ListArgs select kept items. Since and Until are times as
+// textfmt.ReadTime takes them; Limit is the number of rows, from 1.
 type ListArgs struct {
 	Since string `json:"since,omitempty"`
 	Until string `json:"until,omitempty"`
@@ -139,11 +138,11 @@ func (*Module) Declare(d *decl.Decl) {
 				"Items are deleted after `blocked.retention`; before that the oldest go first once all of them together " +
 				"pass `blocked.total_mb`.",
 			Synopsis: "nestbox blocked [--since <time>] [--until <time>]", Kind: decl.CommandQuery, Op: OpList, Group: "blocked",
-			Help: "List the kept blocked items, newest first, without their content; 30 unless --limit says otherwise.",
+			Help: "List the kept blocked items, newest first, without their content; " + coredecl.RowsText + " unless --limit says otherwise.",
 			Flags: []decl.Flag{
 				{Name: "since", Value: "time", Doc: "only items from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only items up to this time or this long ago"}},
-			List: &decl.List{Rows: "entries", Key: "id", Limit: listRows, LimitArg: true, Empty: "No blocked items.",
+			List: &decl.List{Rows: "entries", Key: "id", Limit: coredecl.ListRows, LimitArg: true, Empty: "No blocked items.",
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "FROM", Field: "from", Key: true}, {Head: "TO", Field: "to", Key: true},
 					{Head: "TIME", Field: "at", Time: true}, {Head: "REASON", Field: "reason"}, {Head: "SIZE", Field: "size_bytes", Bytes: true}}}},
 		decl.Command{Name: "blocked read", JSON: ReadReply{}, Schema: 3, JSONNote: "It needs a terminal of your own, unlike the queries.", Brief: "show one kept blocked item",

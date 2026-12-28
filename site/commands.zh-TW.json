@@ -60,8 +60,8 @@
     "to": "被 Nestbox 拒絕的輸入所保留的內容。"
   },
   "blocked/help": {
-    "en": "List the kept blocked items, newest first, without their content; 30 unless --limit says otherwise.",
-    "to": "列出保留下來的遭拒項目，最新的在前，不顯示內容；沒有指定 --limit 時列出 30 筆。"
+    "en": "List the kept blocked items, newest first, without their content; 50 unless --limit says otherwise.",
+    "to": "列出保留下來的遭拒項目，最新的在前，不顯示內容；沒有指定 --limit 時列出 50 筆。"
   },
   "blocked/details/1": {
     "en": "When the inbox refuses a session's message, its text is kept here so that you can read it. REASON says why it was refused: `scope` (the sender may not write there), `rate`, `size`, `capacity` (the inbox is full), `target_unknown` or `source`.",
@@ -72,8 +72,8 @@
     "to": "項目超過 `blocked.retention` 後刪除；在那之前，總大小超過 `blocked.total_mb` 時，從最舊的開始刪除。"
   },
   "blocked/list": {
-    "en": "A list with the columns ID, FROM, TO, TIME, REASON, SIZE; `-q` prints only the ids, one per line. It keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
-    "to": "清單的欄位是 ID, FROM, TO, TIME, REASON, SIZE；`-q` 只印出 id，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+    "en": "A list with the columns ID, FROM, TO, TIME, REASON, SIZE; `-q` prints only the ids, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, FROM, TO, TIME, REASON, SIZE；`-q` 只印出 id，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
   },
   "blocked/options/--since <time>": {
     "en": "only items from this time or this long ago",
@@ -128,8 +128,8 @@
     "to": "STATE 有 pending（等候回答）、applying（套用中）、applied（已套用）、failed（失敗）、rejected（已拒絕）、expired（已過期）或 superseded（已被同一項目的較新變更取代）。"
   },
   "changes/list": {
-    "en": "A list with the columns ID, STATE, FOLDER, DESCRIPTION, FROM; `-q` prints only the ids, one per line. It keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
-    "to": "清單的欄位是 ID, STATE, FOLDER, DESCRIPTION, FROM；`-q` 只印出 id，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+    "en": "A list with the columns ID, STATE, FOLDER, DESCRIPTION, FROM; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, STATE, FOLDER, DESCRIPTION, FROM；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
   },
   "changes/options/--all": {
     "en": "include the changes that are not pending",
@@ -243,9 +243,9 @@
     "en": "It reads the log files, so it works while nestbox is stopped and goes back as far as the logs are kept (`limits.log_retention`). A request is what a command, a tool or a hook asks nestbox; the time is nestbox's own, without the start of the program that asked. `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as `2026-12-12 14:00`.",
     "to": "它直接讀取日誌檔，所以 Nestbox 停止時也能用，最早可以查到日誌保留的範圍（`limits.log_retention`）。要求是指令、工具或 hook 向 Nestbox 提出的詢問；這裡的時間只算 Nestbox 自己的部分，不含提出詢問的程式的啟動時間。`--since` 可以用多久以前（例如 `90m`、`48h`、`7d`），也可以用時間，例如 `2026-12-12 14:00`。"
   },
-  "diag perf/options/--since <duration>": {
-    "en": "only records from this long ago, or from a time",
-    "to": "只計入這段時間以內，或某個時間以後的紀錄"
+  "diag perf/options/--since <time>": {
+    "en": "only records from this time or this long ago",
+    "to": "只計入這個時間以後，或這段時間以內的紀錄"
   },
   "diag perf/options/--op <name>": {
     "en": "only this kind of request, as the first column names it, such as status_show",
@@ -280,8 +280,8 @@
     "to": "未關閉的事件會說明哪裡有問題、該怎麼做。許多事件在原因消失後會自己關閉，其他的用 `nestbox events ack` 關閉。純紀錄只說明發生過什麼，不需要處理。"
   },
   "events/list": {
-    "en": "A list with the columns ID, CODE, FOLDER, STATE, CREATED; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
-    "to": "清單的欄位是 ID, CODE, FOLDER, STATE, CREATED；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+    "en": "A list with the columns ID, CODE, FOLDER, STATE, CREATED; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, CODE, FOLDER, STATE, CREATED；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
   },
   "events/options/--all": {
     "en": "include closed events and records",
@@ -772,8 +772,8 @@
     "to": "在這個終端機更新登入：打開顯示的網址登入，再把代碼貼到提示處。"
   },
   "login renew/details/1": {
-    "en": "It works over SSH too: open the URL in a browser on any device. The code has to be given within 15 minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running service restarts once, when it is idle, to use the new login.",
-    "to": "透過 SSH 也可以使用：用任何裝置的瀏覽器打開網址即可。代碼要在 15 分鐘內輸入；沒有輸入代碼就按 Enter，原本的登入不變。更新後，每個執行中的服務會在閒置時重啟一次，改用新的登入。"
+    "en": "It works over SSH too: open the URL in a browser on any device. The code has to be given within 15 minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running service restarts once, when it is idle, to use the new login. A service of another account than the new login's is not restarted, and the renewal names its folder.",
+    "to": "透過 SSH 也可以使用：用任何裝置的瀏覽器打開網址即可。代碼要在 15 分鐘內輸入；沒有輸入代碼就按 Enter，原本的登入不變。更新後，每個執行中的服務會在閒置時重啟一次，改用新的登入。與新登入帳號不同的服務不會重新啟動，更新的結果會列出它們的資料夾。"
   },
   "login renew/details/2": {
     "en": "If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it cannot be copied first.",
@@ -856,8 +856,8 @@
     "to": "STATE 說明進行中的對話在做什麼：working（工作中）、waiting for you（等你回應）、background work（背景工作）或 idle（閒置）；資料夾的服務沒有執行時則是 unknown（未知）。CONTEXT 是上下文已使用的 token 數，知道上下文視窗大小時，括號內附上所占比例；第一次回覆前顯示 -。提示快取過期後，CACHE 顯示 cold。"
   },
   "sessions/list": {
-    "en": "A list with the columns ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE; `-q` prints only the addresses, one per line. With `--all` or `--since` or `--until` or `--title` or `--state` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
-    "to": "清單的欄位是 ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE；`-q` 只印出位址，一行一個。使用 `--all`、`--since`、`--until`、`--title` 或 `--state` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+    "en": "A list with the columns ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE; `-q` prints only the addresses, one per line. With `--all` or `--since` or `--until` or `--title` or `--state` it keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ADDRESS, TITLE, STATE, CONTEXT, CACHE, LAST ACTIVE；`-q` 只印出位址，一行一個。使用 `--all`、`--since`、`--until`、`--title` 或 `--state` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
   },
   "sessions/options/--folder <name>": {
     "en": "only this folder's sessions",

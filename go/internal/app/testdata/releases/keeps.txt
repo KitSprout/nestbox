@@ -11,7 +11,7 @@ changes_fallen: at, folder
 changes_snapshots: change_id, confirmed_at, file
 claudever_state: active, channel, failing_since, id, last_check_at, last_found, last_outcome, last_success_at, previous, rollout
 claudever_versions: asked, asked_now, held_by, ran_here, reason, sha256, state, verified_at, version
-events: code, content_key, dedupe_key, ended_at, fields, folder, held, host, id, kind, marked_by, shown, started_at, state, todo, updated_at, what
+events: code, content_key, dedupe_key, ended_at, fields, folder, held, host, id, kind, marked_by, started_at, todo, updated_at, what
 folders_host_names: current, name, since
 folders_names: path, short, since, state
 folders_trust: covers_home, folders, key, predates, revoke_failed, since

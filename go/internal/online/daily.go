@@ -475,27 +475,6 @@ func badArgs(call *core.Call, format string, a ...any) {
 	call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: fmt.Sprintf(format, a...)})
 }
 
-// historyTime reads a time of the query's filters: RFC 3339, a date (local
-// midnight), or a duration back from now such as 24h or 7d.
-func historyTime(s string, now time.Time, loc *time.Location) (time.Time, error) {
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t, nil
-	}
-	if t, err := time.ParseInLocation("2006-01-02", s, loc); err == nil {
-		return t, nil
-	}
-	if days, ok := strings.CutSuffix(s, "d"); ok {
-		var n int
-		if _, err := fmt.Sscanf(days, "%d", &n); err == nil && n >= 0 && fmt.Sprint(n) == days {
-			return now.AddDate(0, 0, -n), nil
-		}
-	}
-	if d, err := time.ParseDuration(s); err == nil && d >= 0 {
-		return now.Add(-d), nil
-	}
-	return time.Time{}, fmt.Errorf("%q is not a time (RFC 3339 or a date) or a duration such as 24h or 7d", s)
-}
-
 // historyOp answers the daily record.
 func (m *Module) historyOp(call *core.Call) {
 	var a HistoryArgs
@@ -503,13 +482,13 @@ func (m *Module) historyOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	now, loc := clock.Calendar(m.c.Now()), m.location()
+	now, loc := m.c.Now(), m.location()
 	where, args := []string{"1 = 1"}, []any{}
 	if a.Folder != "" {
 		where, args = append(where, "folder = ?"), append(args, a.Folder)
 	}
 	if a.Since != "" {
-		t, err := historyTime(a.Since, now, loc)
+		t, err := textfmt.ReadTime(a.Since, now, loc)
 		if err != nil {
 			badArgs(call, "since: %v", err)
 			return
@@ -517,7 +496,7 @@ func (m *Module) historyOp(call *core.Call) {
 		where, args = append(where, "day_end > ?"), append(args, t.UnixMilli())
 	}
 	if a.Until != "" {
-		t, err := historyTime(a.Until, now, loc)
+		t, err := textfmt.ReadTime(a.Until, now, loc)
 		if err != nil {
 			badArgs(call, "until: %v", err)
 			return

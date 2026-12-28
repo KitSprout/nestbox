@@ -3,9 +3,11 @@ package blocked_test
 import (
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -89,15 +91,17 @@ func TestAnItemOverTheSizeCapKeepsItsStartAndNotesItsSize(t *testing.T) {
 	if r.Content != content[:1024] || !r.ContentTruncated || r.Size != len(content) {
 		t.Fatalf("kept %d bytes, truncated %v, size %d", len(r.Content), r.ContentTruncated, r.Size)
 	}
-	if got := list(t, h, blocked.ListArgs{}).Entries[0]; !got.ContentTruncated || got.Size != len(content) {
+	if got := list(t, h, blocked.ListArgs{}).Entries[0]; got.Size != len(content) {
 		t.Fatalf("entry: %+v", got)
 	}
 }
 
-func TestTheListsTruncatedIsTheListCutAndAnItemsCutContentHasItsOwnName(t *testing.T) {
+// The list's truncated is about its rows; that an item's own text was cut is
+// said where the item is read, with what it was.
+func TestTheListsTruncatedIsTheListCutAndAnItemSaysOfItsOwnTextWhenItIsRead(t *testing.T) {
 	w, h := newWorld(t)
 	w.settings(h, "[blocked]\nmax_entry_kb = 1\n")
-	w.refuse(h, strings.Repeat("a", 2000))
+	ref := w.refuse(h, strings.Repeat("a", 2000))
 	var raw struct {
 		Truncated *bool                        `json:"truncated"`
 		Entries   []map[string]json.RawMessage `json:"entries"`
@@ -106,8 +110,11 @@ func TestTheListsTruncatedIsTheListCutAndAnItemsCutContentHasItsOwnName(t *testi
 	if err := json.Unmarshal(resp.Data, &raw); err != nil || raw.Truncated == nil || *raw.Truncated || len(raw.Entries) != 1 {
 		t.Fatalf("%s %v", resp.Data, err)
 	}
-	if _, ok := raw.Entries[0]["truncated"]; ok || string(raw.Entries[0]["content_truncated"]) != "true" {
-		t.Errorf("an item's cut content: %s", resp.Data)
+	if got := slices.Sorted(maps.Keys(raw.Entries[0])); !slices.Equal(got, []string{"from", "id", "reason", "size", "time", "to"}) {
+		t.Errorf("a row of the list holds %q", got)
+	}
+	if r, resp := read(t, h, ref.ID); !resp.OK || !r.ContentTruncated || r.Kind == "" {
+		t.Errorf("the item read: %+v", r)
 	}
 }
 

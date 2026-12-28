@@ -45,6 +45,8 @@ const (
 	FactClaudeInUse     Fact        = iota + 1 // host: the Claude Code version a service is started with now
 	FactEnviron         Fact        = iota + 1 // host: the environment that services of every kind inherit
 	FactWaitsFor        ServiceFact = iota + 1 // what a service that cannot start yet waits for (written by the core)
+	FactAccount         Fact        = iota + 1 // host: the account in use, as the hash of its organisation
+	FactStartedUnder    ServiceFact = iota + 1 // the account a running service was started under, as the same hash
 )
 
 var factNames = map[Fact]string{
@@ -55,6 +57,7 @@ var factNames = map[Fact]string{
 	FactSession: "session", FactRestartBlock: "restart_block", FactNetwork: "network",
 	FactSwitch:      "switch",
 	FactClaudeInUse: "claude_in_use", FactEnviron: "environ", Fact(FactWaitsFor): "waits_for",
+	FactAccount: "account", Fact(FactStartedUnder): "started_under",
 }
 
 func (f Fact) String() string { return factNames[f] }
@@ -62,7 +65,7 @@ func (f Fact) String() string { return factNames[f] }
 // OfService reports whether the fact is one about a service.
 func (f Fact) OfService() bool {
 	switch ServiceFact(f) {
-	case FactService, FactSpec, FactOnline, FactBusy, FactClaudeVersion, FactPluginHealthy, FactPluginBehind, FactWaitsFor:
+	case FactService, FactSpec, FactOnline, FactBusy, FactClaudeVersion, FactPluginHealthy, FactPluginBehind, FactWaitsFor, FactStartedUnder:
 		return true
 	}
 	return false
@@ -328,6 +331,30 @@ func (f *Facts) Login() (valid, known bool) {
 	return v.(bool), true
 }
 
+// Account is the account in use: the hash of the organisation that the newest login
+// read that names one named, also while logged out; "" while none has. It goes into
+// no log and no answer.
+func (f *Facts) Account() string {
+	v, _ := f.get(FactAccount, "")
+	s, _ := v.(string)
+	return s
+}
+
+// StartedUnder is the account that the running service was started under, as Account
+// gives it; "" while it is not known.
+func (f *Facts) StartedUnder(s ipc.Service) string {
+	v, _ := f.of(FactStartedUnder, s)
+	account, _ := v.(string)
+	return account
+}
+
+// OtherAccount reports whether the service runs under another account than the one in
+// use. What is not known of either is no other one.
+func (f *Facts) OtherAccount(s ipc.Service) bool {
+	started, now := f.StartedUnder(s), f.Account()
+	return started != "" && now != "" && started != now
+}
+
 // Network reports whether the network probe reaches the backend, and
 // whether that is known.
 func (f *Facts) Network() (reachable, known bool) {
@@ -567,6 +594,14 @@ func SetEnviron(env []string) Update { return Update{fact: FactEnviron, value: e
 
 // SetLogin writes whether the login is valid.
 func SetLogin(valid bool) Update { return Update{fact: FactLogin, value: valid} }
+
+// SetAccount writes the account in use.
+func SetAccount(organization string) Update { return Update{fact: FactAccount, value: organization} }
+
+// SetStartedUnder writes the account a service was started under; "" forgets it.
+func SetStartedUnder(s ipc.Service, organization string) Update {
+	return Update{fact: Fact(FactStartedUnder), key: key{service: s}, value: organization, remove: organization == ""}
+}
 
 // SetNetwork writes whether the network probe reaches the backend.
 func SetNetwork(reachable bool) Update { return Update{fact: FactNetwork, value: reachable} }

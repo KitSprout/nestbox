@@ -24,6 +24,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/coretest/formone"
 	"nestbox/internal/decl"
+	"nestbox/internal/events"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -667,6 +668,7 @@ func TestAStartAddsNothingToDataOfAnEarlierForm(t *testing.T) {
 	if err := w.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	quiet(t, w)
 	w.Close()
 	after := filesOf(t, lay)
 	for p := range before {
@@ -707,13 +709,73 @@ func TestTheFirstStartAfterAReleaseEndsWhatWaitedForThisVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.RunPending()
+	quiet(t, w)
 	w.Close()
 	db := openRaw(t, lay.DB())
-	if got := queryAll(t, db, waits); !slices.Equal(got, []string{"resolved"}) {
+	if got := queryAll(t, db, waits); !slices.Equal(got, []string{"closed"}) {
 		t.Errorf("the notice after the first start: %q", got)
 	}
 	if got := queryAll(t, db, asked); !slices.Equal(got, []string{"|0.4.1|"}) {
 		t.Errorf("what was asked for, after the first start: %q", got)
+	}
+}
+
+// After the conversion an event is the one that was there: a matter that goes on
+// opens no second one, whether it is open or acknowledged, one that ended opens a
+// new one, and the copy of an event inside a message stays as it was written.
+func TestAnEventOfAReleaseIsNeitherOpenedAgainNorForgotten(t *testing.T) {
+	t.Parallel()
+	lay := releaseLocation(t, "0.4.1")
+	execRaw(t, lay, `UPDATE events SET state = 'acknowledged', marked_by = 'terminal' WHERE id = 5`)
+	convertData(t, newSwitching(lay))
+	db, err := store.Open(lay, store.Options{Reader: readerVersion, Version: "0.5.0", Clock: clocktest.New(switchTime)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var codes []decl.Code
+	byName := map[string]*events.Code{}
+	for _, d := range programDecls() {
+		for _, c := range d.Codes() {
+			codes = append(codes, c)
+			if x, ok := c.(*events.Code); ok {
+				byName[c.Name()] = x
+			}
+		}
+	}
+	s, err := events.New(db, events.Options{Host: "studio", Codes: codes, Clock: clocktest.New(switchTime)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	all, err := s.List(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	states := map[int64]events.State{}
+	for _, e := range all {
+		states[e.ID] = e.State
+	}
+	want := map[int64]events.State{1: events.Closed, 2: events.Open, 3: events.Recorded, 4: events.Recorded, 5: events.Acknowledged, 6: events.Open,
+		7: events.Open, 8: events.Acknowledged, 9: events.Recorded, 10: events.Open, 11: events.Recorded, 12: events.Open, 13: events.Open, 14: events.Open}
+	if !maps.Equal(states, want) {
+		t.Errorf("states %v, want %v", states, want)
+	}
+	for _, x := range []struct {
+		code, folder, key string
+		id                int64
+	}{{"hook_broken", "web", "", 8}, {"disk_low", "", "", 12}, {"nestbox_damaged", "", "0.4.1", 15}} {
+		id, err := s.Emit(ctx, byName[x.code], events.Occurrence{Folder: x.folder, Key: x.key, What: "again"})
+		if err != nil || id != x.id {
+			t.Errorf("%s again: event %d (%v), want %d", x.code, id, err, x.id)
+		}
+	}
+	const q = `SELECT opening_handed_out || end_handed_out FROM events WHERE id IN (5, 8) ORDER BY id`
+	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"11", "10"}) {
+		t.Errorf("handed out: an acknowledged event whose cause cleared, one whose cause lasts: %q", got)
+	}
+	if got := queryAll(t, openRaw(t, lay.DB()), `SELECT event FROM inbox_messages WHERE event != ''`); len(got) != 1 || !strings.Contains(got[0], `"state":"resolved"`) {
+		t.Errorf("the event inside a message: %q", got)
 	}
 }
 

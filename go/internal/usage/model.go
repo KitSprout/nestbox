@@ -100,12 +100,10 @@ type HistoryReply struct {
 
 // TimeReply is the answer to a time query.
 type TimeReply struct {
-	Schema    int    `json:"schema" doc:"the version of this answer's form"`
-	Host      string `json:"host" doc:"this host's name"`
-	Now       string `json:"now" doc:"the time in the host's zone" is:"time"`
-	UTC       string `json:"utc" doc:"the same time in UTC" is:"time"`
-	TimeZone  string `json:"time_zone" doc:"the zone's name"`
-	UTCOffset string `json:"utc_offset" doc:"its offset, as +08:00"`
+	Schema   int    `json:"schema" doc:"the version of this answer's form"`
+	Host     string `json:"host" doc:"this host's name"`
+	Now      string `json:"now" doc:"the time in the host's zone, with its offset from UTC" is:"time"`
+	TimeZone string `json:"time_zone" doc:"the zone's name"`
 }
 
 func strOrNull(s string) *string {

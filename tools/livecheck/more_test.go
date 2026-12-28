@@ -36,7 +36,7 @@ func TestTheBackupTheExpiryAndTheSessionsRecordInAWholeRun(t *testing.T) {
 	}
 	order := []string{"nestbox add " + l.p.Work, "nestbox add " + l.p.Expire + " --expires 3m --expire-action remove",
 		"nestbox folders --json", "nestbox folders", "nestbox status -v",
-		"nestbox settings set backup.destination " + l.p.Backup, "nestbox backup --json", "nestbox backup run", "nestbox backup --json",
+		"nestbox settings set backup.destination " + l.p.Backup, "nestbox backup --json --verbose", "nestbox backup run", "nestbox backup --json --verbose",
 		"nestbox backup restore --folder work --to " + l.p.Restored, "nestbox changes --all --json",
 		"nestbox disable work", "nestbox usage", "nestbox events --all --json", "nestbox install",
 		"nestbox sessions --all --limit 0 --json", "nestbox remove work", "nestbox uninstall --purge"}

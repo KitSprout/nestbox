@@ -23,8 +23,7 @@ func TestTimeGivesDateTimeZoneAndOffset(t *testing.T) {
 	if err != nil || !now.Equal(h.Clock.Now()) {
 		t.Fatalf("now %q: %v", r.Now, err)
 	}
-	if r.UTC != "2026-12-01T09:00:00Z" || r.TimeZone != "Asia/Taipei" || r.Schema != 1 || r.Host != "box" ||
-		!strings.HasSuffix(r.Now, r.UTCOffset) && r.UTCOffset != "+00:00" {
+	if r.TimeZone != "Asia/Taipei" || r.Schema != 1 || r.Host != "box" {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -60,7 +59,7 @@ func TestStructuredReplyFieldsAreTheDocumentedOnes(t *testing.T) {
 	has("recording", hist["recording"].(map[string]any), "on", "interval", "retention", "session_reads_per_hour")
 	rec := hist["records"].([]any)[0].(map[string]any)
 	has("record", rec, "id", "trigger", "summary", "login", "state", "reason", "read_at", "reused", "reuse_reason", "cached", "source", "plan", "quotas", "answer")
-	has("time", keys(usage.OpTime, nil), "schema", "host", "now", "utc", "time_zone", "utc_offset")
+	has("time", keys(usage.OpTime, nil), "schema", "host", "now", "time_zone")
 	// A value Claude Code does not give stays, as null.
 	var raw map[string]json.RawMessage
 	h.Decode(h.Call(coretest.Terminal(), false, usage.OpUsage, nil), &raw)

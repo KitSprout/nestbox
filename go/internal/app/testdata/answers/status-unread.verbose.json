@@ -76,6 +76,7 @@
       "pending_version": null,
       "other_nestbox_version": null,
       "needs_restart": false,
+      "other_account": false,
       "pending_action": null,
       "settings_rolled_back": false,
       "served_elsewhere": null,

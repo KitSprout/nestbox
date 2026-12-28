@@ -173,8 +173,8 @@ so that it never reaches the account's own nestbox. These steps need no model tu
 
 ## The backup and the restore
 
-Before `disable`: `settings set backup.destination <root>/backup` (a question answered; `backup --json` names it),
-`backup run` (`backup --json`: the last run's result is ok, it holds files, its folder is `<host>/<time>`; its
+Before `disable`: `settings set backup.destination <root>/backup` (a question answered; `backup --json --verbose` names it),
+`backup run` (`backup --json --verbose`: the last run's result is ok, it holds files, its folder is `<host>/<time>`; its
 `manifest.json` is the host's, holds the probe with its SHA-256 and a copy of the same bytes, and nothing of the data
 location and no `.credentials.json`), and `backup restore --folder work --to <root>/restored` (a question answered; the
 probe's copy appears at `<root>/restored/<its name in the backup>` with the probe's bytes; the probe itself is

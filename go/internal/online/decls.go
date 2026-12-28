@@ -239,6 +239,13 @@ CREATE INDEX online_states_folder ON online_states (folder, id);`},
 	// those days alone.
 	{Version: 7, SQL: `
 CREATE INDEX online_states_at ON online_states (folder, at);`},
+	// The account that the recorded run was started under, as the hash of its
+	// organisation; empty while it is not known. account_waits: the read of the
+	// login that tells it is still to come. A run of before these columns has
+	// neither, and its account is never known.
+	{Version: 8, SQL: `
+ALTER TABLE online_runtime ADD COLUMN organization TEXT NOT NULL DEFAULT '';
+ALTER TABLE online_runtime ADD COLUMN account_waits INTEGER NOT NULL DEFAULT 0;`},
 }
 
 // Declare lists the module's declarations.
@@ -282,7 +289,7 @@ func (*Module) Declare(d *decl.Decl) {
 			"A day is kept for `folders.history_retention`, and `folders.history` turns the record off.",
 		Kind: decl.CommandQuery, Op: OpHistory, Group: "folders",
 		Synopsis: "nestbox folders history [--folder <name>] [--since <time>] [--until <time>]",
-		Help:     "List the daily record per folder, newest first; 50 rows unless --limit says otherwise.",
+		Help:     "List the daily record per folder, newest first; " + coredecl.RowsText + " rows unless --limit says otherwise.",
 		Flags: []decl.Flag{
 			{Name: "folder", Value: "name", Doc: "only this folder"},
 			{Name: "since", Value: "time", Doc: "only days from this time or this long ago"},
@@ -306,7 +313,7 @@ func (*Module) Declare(d *decl.Decl) {
 			"The record is kept with the daily one: for `folders.history_retention`, and while `folders.history` is on.",
 		Kind: decl.CommandQuery, Op: OpStates, Group: "folders",
 		Synopsis: "nestbox folders states [--folder <name>] [--since <time>] [--until <time>]",
-		Help:     "List when each folder came online, went offline or changed otherwise, newest first; 50 rows unless --limit says otherwise.",
+		Help:     "List when each folder came online, went offline or changed otherwise, newest first; " + coredecl.RowsText + " rows unless --limit says otherwise.",
 		Flags: []decl.Flag{
 			{Name: "folder", Value: "name", Doc: "only this folder"},
 			{Name: "since", Value: "time", Doc: "only states that lasted into this time or this long ago"},

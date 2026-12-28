@@ -184,10 +184,10 @@ var commands = []decl.Command{
 			"(`limits.log_retention`). A request is what a command, a tool or a hook asks nestbox; the time is nestbox's own, " +
 			"without the start of the program that asked. `--since` takes a duration such as `90m`, `48h` or `7d`, or a time such as " +
 			"`2026-12-12 14:00`.",
-		Kind: decl.CommandQuery, Group: "diag", Synopsis: "nestbox diag perf [--since <duration>] [--op <name>]",
+		Kind: decl.CommandQuery, Group: "diag", Synopsis: "nestbox diag perf [--since <time>] [--op <name>]",
 		Help: "Show, from the timing records of the logs, how often nestbox answered each kind of request, how often it " +
 			"failed, and the p50, p95, p99 and maximum time the answer took, the kind with the highest p95 first.",
-		Flags: []decl.Flag{{Name: "since", Value: "duration", Doc: "only records from this long ago, or from a time"},
+		Flags: []decl.Flag{{Name: "since", Value: "time", Doc: "only records from this time or this long ago"},
 			{Name: "op", Value: "name", Doc: "only this kind of request, as the first column names it, such as status_show"}}},
 	{Name: "diag bundle", Brief: "write a report archive",
 		Examples: []decl.Example{

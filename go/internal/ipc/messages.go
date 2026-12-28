@@ -365,6 +365,24 @@ type ServiceProc struct {
 	Asked bool `json:"asked,omitempty"`
 }
 
+// ReasonStartRefused is the reason code of a service whose start the operating
+// system refused: its program is gone, may not be run or is for another machine.
+const ReasonStartRefused = "start_refused"
+
+// EndReason is how the last run ended as a reason code: start_refused, "exit <n>"
+// or "signal <s>"; "" when the state tells of no end.
+func (p ServiceProc) EndReason() string {
+	switch {
+	case p.ExitCode != nil && *p.ExitCode == ExitStartRefused:
+		return ReasonStartRefused
+	case p.ExitCode != nil:
+		return fmt.Sprintf("exit %d", *p.ExitCode)
+	case p.Signal != "":
+		return "signal " + p.Signal
+	}
+	return ""
+}
+
 // OutputRunsKept is how many recent runs of a service the output reply marks.
 //
 //nestbox:fixed output_runs_kept

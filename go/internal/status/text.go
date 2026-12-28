@@ -59,11 +59,7 @@ func WriteText(out decl.Out, d Doc, zone *time.Location, pending int) {
 		out.Blank()
 		rows := make([][]string, 0, len(d.Events))
 		for _, e := range d.Events {
-			state := e.State
-			if state == "resolved" {
-				state = "closed"
-			}
-			rows = append(rows, []string{EventName(int64(e.ID)), e.Code, orDash(e.Folder), orDash(state),
+			rows = append(rows, []string{EventName(int64(e.ID)), e.Code, orDash(e.Folder), orDash(e.State),
 				textfmt.Time(e.Started, zone), EventText(e)})
 		}
 		out.GridSentence([]string{"ID", "CODE", "FOLDER", "STATE", "CREATED", "MESSAGE"}, rows, 5, 0, 2, 4)
