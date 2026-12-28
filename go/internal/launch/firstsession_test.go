@@ -1,12 +1,15 @@
 package launch_test
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/core"
 	"nestbox/internal/core/launchspec"
 	"nestbox/internal/ipc"
+	"nestbox/internal/launch"
 )
 
 func keeps(yes claudecheck.Result) func(*world) { return func(w *world) { w.keeps = yes } }
@@ -93,4 +96,51 @@ func TestAServiceStartsWithoutASessionWhereNothingCouldTell(t *testing.T) {
 	w := newWorldWith(t, []string{"alpha"}, keeps(claudecheck.Unknown))
 	w.wantStart(core.EntryFolder, true)
 	w.wantStart("alpha", true)
+}
+
+// Both options or neither: a version whose help lacks the one starts the service
+// with a session, as one without the other does.
+func TestAServiceStartsWithASessionOnAVersionWhoseHelpLacksTheOption(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, []string{"alpha"}, func(w *world) { w.keeps, w.options = claudecheck.Yes, []string{"--name"} })
+	w.wantStart(core.EntryFolder, false)
+	w.wantStart("alpha", false)
+}
+
+// What the start options need of a version, each with its setting, and the start
+// options without what is lacking.
+func TestWhatTheStartOptionsNeed(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "alpha", "beta")
+	w.writeSettings("[blacklist]\nflags = [\"--gone\"]\n[entry]\npermission_mode = \"plan\"\nspawn = \"session\"\n",
+		"[[folder]]\nshort = \"alpha\"\npath = \"/p/alpha\"\nenabled = false\nservice.extra_flags = [\"--one=1\", \"--two\", \"x\", \"--gone\"]\n"+
+			"[[folder]]\nshort = \"beta\"\npath = \"/p/beta\"\ncreate_session = true\n")
+	set := w.c.Settings()
+	got := launch.Needs(set)
+	if !slices.Equal(got[:len(claudecheck.Always())], claudecheck.Always()) || !slices.Equal(launch.Needs(nil), claudecheck.Always()) {
+		t.Errorf("nestbox's own needs: %+v", got)
+	}
+	want := []claudecheck.Need{
+		{Capability: "permission_mode", Item: "plan", Key: "entry.permission_mode"},
+		{Capability: "start_options", Item: "--one", Key: "folder.service.extra_flags", Folder: "alpha"},
+		{Capability: "start_options", Item: "--two", Key: "folder.service.extra_flags", Folder: "alpha"},
+		{Capability: "keep_environment", Key: "folder.create_session", Folder: "alpha"},
+		{Capability: "start_options", Item: "--no-create-session-in-dir", Key: "folder.create_session", Folder: "alpha"},
+	}
+	own := got[len(claudecheck.Always()):]
+	if !slices.Equal(own, want) {
+		t.Errorf("the settings need %+v", own)
+	}
+	if g := launch.Without(set, "alpha", own[2:3]); !maps.Equal(g, map[string]string{"folder.service.extra_flags": `["--one=1","--gone"]`}) {
+		t.Errorf("without --two: %v", g)
+	}
+	if g := launch.Without(set, "alpha", own[1:3]); !maps.Equal(g, map[string]string{"folder.service.extra_flags": `["--gone"]`}) {
+		t.Errorf("without both: %v", g)
+	}
+	if g := launch.Without(set, core.EntryFolder, own); !maps.Equal(g, map[string]string{"entry.permission_mode": ""}) {
+		t.Errorf("the entry: %v", g)
+	}
+	if g := launch.Without(set, "beta", own); len(g) != 0 {
+		t.Errorf("another folder: %v", g)
+	}
 }

@@ -193,6 +193,8 @@ func (m *Module) whyNoneWanted() string {
 		return "a newer version could not be looked up"
 	case lower(found, m.wanted.Minimum):
 		return "the newest on the channel " + m.channelShown() + " is " + found
+	case v != nil && v.State == rollout.StateHeld && v.Reason == reasonCapability:
+		return found + " is not used: " + m.lacks(found)
 	case v != nil && (v.State == rollout.StateBad || v.State == rollout.StateHeld):
 		return found + " did not work here"
 	}

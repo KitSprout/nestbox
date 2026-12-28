@@ -4,8 +4,10 @@
 // version found out, and finds out the rest, as it does when the warden starts for
 // a version that was there before and after a repair of one. What was found out
 // stands; what gave no answer is looked at again. Other
-// modules ask it (core.Capability). It records and decides nothing: no version is
-// put away and no service is held or restarted for what stands here.
+// modules ask it (core.Capability), and it tells the user once when a version lacks
+// what the services need. It decides nothing: whether a version is used is the
+// matter of the module that owns the versions, and no service is held or
+// restarted for what stands here.
 package capabilities
 
 import (
@@ -14,13 +16,17 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
+	"nestbox/internal/events"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
 
@@ -40,7 +46,36 @@ CREATE TABLE versions_capabilities (
 	detail TEXT NOT NULL DEFAULT '',
 	at INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (kind, version, capability)
-);`}}
+);`}, {Version: 2, SQL: `
+ALTER TABLE versions_capabilities ADD COLUMN told TEXT NOT NULL DEFAULT '';`}}
+
+// The wordings of claude_capability_lost for the version in use, and for a new one
+// where the version in use is below the lowest that nestbox runs, so that the
+// setting alone keeps the services off.
+const (
+	formInUse   = "in_use"
+	formNoneRun = "none_run"
+)
+
+var codeLost = events.Define("claude_capability_lost", events.Record, events.Brief("Claude Code {version} lacks {what}"),
+	events.Says("", "Claude Code {version} is not used: it lacks {what}, which {setting} needs.", ""),
+	events.Says(formInUse, "Claude Code {version} stays in use, though it lacks {what}, which {setting} needs; {instead}.", ""),
+	events.Says(formNoneRun, "Claude Code {version} is not used: it lacks {what}, which {setting} needs; {in_use} is below the minimum, so no service starts.",
+		"Change {setting} so that the services can start."),
+	events.Doc("A Claude Code version lacks something that the services need. A new version is then not used, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version; when updates are off, once you run nestbox update run. The version in use stays in use, and only a service whose setting needs what is lacking starts without it."))
+
+// instead is what holds where the version in use lacks l.
+func instead(l claudecheck.Lack) string {
+	switch {
+	case strings.HasSuffix(l.Key, ".create_session"):
+		return "the service starts with a session of its own"
+	case l.Capability == "login_state":
+		return "whether you are logged in is not known"
+	case l.Key == "":
+		return "a service may not start"
+	}
+	return "a service that does not start with it starts without it"
+}
 
 // Option tunes the module, for tests.
 type Option func(*Module)
@@ -51,13 +86,22 @@ func WithClaude(f func(c core.Core, exe string) (claudecheck.Program, error)) Op
 	return func(m *Module) { m.claude = f }
 }
 
+// WithNeeds sets what a version has to have for the services to start as the
+// settings say; the default is what nestbox needs whatever they say.
+func WithNeeds(f func(*settings.Set) []claudecheck.Need) Option {
+	return func(m *Module) { m.needs = f }
+}
+
 // Module keeps the capabilities of the Claude Code versions.
 type Module struct {
 	c      core.Core
 	claude func(core.Core, string) (claudecheck.Program, error)
+	needs  func(*settings.Set) []claudecheck.Need
 
 	// kept is what is recorded, by version and capability.
 	kept map[string]map[string]claudecheck.Finding
+	// told is what the user was told that a version lacks, by the same.
+	told map[string]map[string][]string
 	// there are the versions there are, looked when this warden last looked at
 	// each. The texts of the program files and the commands are looked at beside
 	// one another: a service's launch spec can wait for a text, and the search is
@@ -78,7 +122,7 @@ type lane struct {
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{claude: func(c core.Core, exe string) (claudecheck.Program, error) {
+	m := &Module{needs: func(*settings.Set) []claudecheck.Need { return claudecheck.Always() }, claude: func(c core.Core, exe string) (claudecheck.Program, error) {
 		return claudecli.OfHost(c.Layout(), exe, c.Clock(), c.Log())
 	}}
 	for _, o := range opts {
@@ -96,11 +140,13 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Migration(migrations...)
 	d.Capability(claudecheck.Capabilities...)
 	d.Pattern(claudetext.Patterns...)
+	d.Code(codeLost)
 }
 
 // Start loads what is recorded and listens for the versions.
 func (m *Module) Start(c core.Core) error {
 	m.c, m.kept, m.there, m.looked = c, map[string]map[string]claudecheck.Finding{}, map[string]bool{}, map[string]time.Time{}
+	m.told = map[string]map[string][]string{}
 	m.texts, m.commands, m.repaired = lane{}, lane{}, map[string]int{}
 	if err := m.load(); err != nil {
 		return err
@@ -115,8 +161,13 @@ func (m *Module) Start(c core.Core) error {
 		if r, ok := data.(core.ClaudeChecked); ok {
 			m.there[r.Version] = true
 			m.record(r.Version, r.Found)
+			m.tell(r.Version)
 		}
 	}))
+	inUse := func() { m.tell(c.Facts().ClaudeInUse()) }
+	c.On(core.OnFact(facts.FactClaudeInUse, core.Report, func(facts.Change) { inUse() }))
+	c.On(core.OnNotify(core.NotifySettings, core.Report, func(any) { inUse() }))
+	c.At(c.Now(), core.Report, "capabilities.tell", inUse)
 	c.On(core.OnNotify(core.NotifyClaudeRepaired, core.Observe, func(data any) {
 		if v, ok := data.(string); ok && m.there[v] {
 			m.repaired[v]++
@@ -153,16 +204,22 @@ const lookAgain = 5 * time.Minute
 // that is there, since the file may have been damaged and put right since.
 func (m *Module) load() error {
 	return m.c.Tx(func(tx *store.Tx) error {
-		rows, err := tx.Query(`SELECT version, capability, result, found_by, detail FROM versions_capabilities WHERE kind = ?`, kindClaude)
+		rows, err := tx.Query(`SELECT version, capability, result, found_by, detail, told FROM versions_capabilities WHERE kind = ?`, kindClaude)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var version, detail string
+			var version, detail, told string
 			var f claudecheck.Finding
-			if err := rows.Scan(&version, &f.Capability, &f.Result, &f.By, &detail); err != nil {
+			if err := rows.Scan(&version, &f.Capability, &f.Result, &f.By, &detail, &told); err != nil {
 				return err
+			}
+			if told != "" {
+				var what []string
+				if json.Unmarshal([]byte(told), &what) == nil {
+					m.keepTold(version, f.Capability, what)
+				}
 			}
 			if f.By == decl.FoundByText && f.Result == claudecheck.No {
 				if _, err := os.Lstat(m.c.Layout().ClaudeExe(version)); err == nil {
@@ -182,6 +239,53 @@ func (m *Module) keep(version string, f claudecheck.Finding) {
 		m.kept[version] = map[string]claudecheck.Finding{}
 	}
 	m.kept[version][f.Capability] = f
+}
+
+func (m *Module) keepTold(version, capability string, what []string) {
+	if m.told[version] == nil {
+		m.told[version] = map[string][]string{}
+	}
+	m.told[version][capability] = what
+}
+
+// tell records an event for each thing that the version lacks and the services
+// need, once while the version is new and once while it is in use.
+func (m *Module) tell(version string) {
+	if version == "" {
+		return
+	}
+	lacking := claudecheck.Lacking(m.needs(m.c.Settings()), func(name string) claudecheck.Finding { return m.kept[version][name] })
+	for _, l := range claudecheck.Each(lacking) {
+		told := m.told[version][l.Capability]
+		inUse, mark := version == m.c.Facts().ClaudeInUse(), l.What
+		if inUse {
+			mark = formInUse + ": " + mark
+		}
+		if slices.Contains(told, mark) {
+			continue
+		}
+		told = append(slices.Clone(told), mark)
+		o := events.Occurrence{Key: version, Fields: map[string]string{"version": version, "capability": l.Capability, "what": l.What, "setting": l.By}}
+		if !inUse && l.Key != "" && belowMinimum(m.c.Facts().ClaudeInUse()) {
+			o.Form, o.Fields["in_use"] = formNoneRun, m.c.Facts().ClaudeInUse()
+		}
+		if inUse {
+			o.Form, o.Fields["instead"] = formInUse, instead(l)
+		}
+		m.keepTold(version, l.Capability, told)
+		m.write(func(tx *store.Tx) error {
+			b, _ := json.Marshal(told)
+			m.c.Emit(codeLost, o)
+			_, err := tx.Exec(`UPDATE versions_capabilities SET told = ? WHERE kind = ? AND version = ? AND capability = ?`,
+				string(b), kindClaude, version, l.Capability)
+			return err
+		})
+	}
+}
+
+func belowMinimum(version string) bool {
+	v, err := claudecli.ParseVersion(version)
+	return err == nil && v.Less(claudecli.MinVersion)
 }
 
 // versions takes the versions there are: what is kept of any other goes, and
@@ -259,6 +363,9 @@ func (m *Module) next(l *lane) {
 		if m.there[version] && m.repaired[version] == repaired {
 			// What came from a verification meanwhile stands.
 			m.record(version, slices.DeleteFunc(found, func(f claudecheck.Finding) bool { return m.kept[version][f.Capability].By != "" }))
+			if version == m.c.Facts().ClaudeInUse() {
+				m.tell(version)
+			}
 		}
 		m.next(l)
 	})
@@ -319,6 +426,7 @@ func (m *Module) record(version string, found []claudecheck.Finding) {
 
 func (m *Module) forget(version string) {
 	delete(m.kept, version)
+	delete(m.told, version)
 	delete(m.looked, version)
 	m.write(func(tx *store.Tx) error {
 		_, err := tx.Exec(`DELETE FROM versions_capabilities WHERE kind = ? AND version = ?`, kindClaude, version)

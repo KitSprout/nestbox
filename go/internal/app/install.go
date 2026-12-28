@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/download"
 	"nestbox/internal/folders"
+	"nestbox/internal/launch"
 	"nestbox/internal/plugin"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup"
@@ -256,6 +257,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 		Layout: lay, In: stdin, Out: stdout, Err: stderr, Self: self, Version: version, Reader: readerVersion,
 		Environ: os.Environ(), User: name, Clock: clk, Platform: svc, Dist: dist, WritePlugin: plugin.Write, WriteMarket: plugin.WriteMarket,
 		Claude: func(exe string, env []string) (claudecli.Claude, error) { return claudecli.New(exe, env, clk, nil) },
+		Needs:  launch.Needs(set),
 		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(), OwnText: folders.IsEntryText,
 		TerminalLookPath: proc.TerminalLookPath, Forms: installForms(lay), SetSize: installSetSize(lay),
 		KeeperProcs: func() stopping.KeeperProcs { return keeperProcs(lay) },

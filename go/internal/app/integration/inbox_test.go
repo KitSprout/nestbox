@@ -126,12 +126,12 @@ func TestTheInboxDeliversAtATurnByASubscriptionAndKeepsItsMessages(t *testing.T)
 		t.Fatalf("not done after delivery: %s", m.inboxState(id2))
 	}
 
-	refused := dropMessage(t, drop, map[string]any{"nestbox": true, "to": "nowhere", "body": "lost"})
+	refused := dropMessage(t, drop, map[string]any{"nestbox": true, "to": "nowhere", "body": "stray words"})
 	if refused["refused"] != "target_unknown" {
 		t.Fatalf("answer: %v", refused)
 	}
 	if r := m.command("events", "--all", "--json"); !strings.Contains(r.stdout, "message_rejected") ||
-		!strings.Contains(r.stdout, "target_unknown") || strings.Contains(r.stdout, "lost") {
+		!strings.Contains(r.stdout, "target_unknown") || strings.Contains(r.stdout, "stray words") {
 		t.Fatalf("events: %s", r)
 	}
 

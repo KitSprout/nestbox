@@ -7,12 +7,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/cli"
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
@@ -31,6 +33,9 @@ func TestInstallLeavesThePluginOfTheVersionInPlace(t *testing.T) {
 	cfg, err := installConfig(nil, io.Discard, io.Discard, cli.SetupOptions{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(cfg.Needs, func(n claudecheck.Need) bool { return n.Key == "entry.create_session" }) {
+		t.Errorf("what the settings need of Claude Code is not given: %+v", cfg.Needs)
 	}
 	if cfg.WritePlugin == nil {
 		t.Fatal("install writes no plugin")

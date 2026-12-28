@@ -19,6 +19,7 @@ package launch
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"runtime"
@@ -241,6 +242,68 @@ func optionsOf(s *settings.Set, folder string) options {
 	return o
 }
 
+// Needs is what a Claude Code version has to have for the services to start as set
+// says: what nestbox itself needs, and what the start options of the entry and of
+// each listed folder do, a disabled one too, since it can be enabled at any time.
+func Needs(set *settings.Set) []claudecheck.Need {
+	out := claudecheck.Always()
+	if set == nil {
+		return out
+	}
+	for _, folder := range append([]string{core.EntryFolder}, set.Folders()...) {
+		out = append(out, needsOf(set, folder)...)
+	}
+	return out
+}
+
+// needsOf are the needs of one service's settings.
+func needsOf(set *settings.Set, folder string) []claudecheck.Need {
+	mode, create, extra, of := keyFolderMode.Name(), keyFolderCreate.Name(), keyFolderFlags.Name(), folder
+	if folder == core.EntryFolder {
+		mode, create, extra, of = keyEntryMode.Name(), keyEntryCreate.Name(), keyEntryFlags.Name(), ""
+	}
+	o := optionsOf(set, folder)
+	var out []claudecheck.Need
+	if o.mode != "" {
+		out = append(out, claudecheck.Need{Capability: "permission_mode", Item: o.mode, Key: mode, Folder: of})
+	}
+	for _, f := range extraFlags(o.extra, keyBlacklistFlags.Get(set)) {
+		if name, _, _ := strings.Cut(f, "="); strings.HasPrefix(name, "-") {
+			out = append(out, claudecheck.Need{Capability: "start_options", Item: name, Key: extra, Folder: of})
+		}
+	}
+	if o.noFirst {
+		out = append(out, claudecheck.Need{Capability: "keep_environment", Key: create, Folder: of},
+			claudecheck.Need{Capability: "start_options", Item: claudecli.NoFirstSession, Key: create, Folder: of})
+	}
+	return out
+}
+
+// Without are the start options of a service as set has them, by the settings' names
+// and as TOML text, without what is lacking: "" takes the setting out. Only those
+// that change are there.
+func Without(set *settings.Set, folder string, lacking []claudecheck.Need) map[string]string {
+	out, gone := map[string]string{}, []string{}
+	flags := ""
+	for _, n := range lacking {
+		switch {
+		case n.Folder != folder && (n.Folder != "" || folder != core.EntryFolder):
+		case n.Capability == "permission_mode":
+			out[n.Key] = ""
+		case n.Key == keyFolderFlags.Name(), n.Key == keyEntryFlags.Name():
+			gone, flags = append(gone, n.Item), n.Key
+		}
+	}
+	if flags != "" {
+		out[flags] = ""
+		if left := dropFlags(optionsOf(set, folder).extra, func(name string) bool { return slices.Contains(gone, name) }); len(left) > 0 {
+			b, _ := json.Marshal(left)
+			out[flags] = string(b)
+		}
+	}
+	return out
+}
+
 // specPart contributes a service's command line after its executable, its
 // environment and its terminal setting, and puts its settings file in place
 // when the spec is the one being sent.
@@ -256,14 +319,19 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	s := m.c.Settings()
 	o := optionsOf(s, folder)
 	if o.noFirst && d.Exe != "" {
-		keeps, known := core.Capability(m.c, d.ClaudeVersion, "keep_environment")
-		if !known {
+		if _, known := core.Capability(m.c, d.ClaudeVersion, "keep_environment"); !known {
 			// It is a matter of some tenths of a second. Nothing is wrong with the
 			// Claude Code: what the settings ask of it cannot be settled yet.
 			d.WaitFor(launchspec.WaitsForSettings, "it is not known yet whether this Claude Code version can start without a session")
 			return
 		}
-		o.noFirst = keeps.Result != claudecheck.No
+		// A version in use that lacks one of the two goes on being used, and starts
+		// the service with a session.
+		o.noFirst = len(claudecheck.Lacking([]claudecheck.Need{{Capability: "keep_environment"},
+			{Capability: "start_options", Item: claudecli.NoFirstSession}}, func(name string) claudecheck.Finding {
+			f, _ := core.Capability(m.c, d.ClaudeVersion, name)
+			return f
+		})) == 0
 	}
 	role := "folder"
 	if folder == core.EntryFolder {

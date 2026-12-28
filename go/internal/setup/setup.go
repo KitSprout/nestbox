@@ -29,6 +29,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/clock"
 	"nestbox/internal/download"
@@ -112,6 +113,7 @@ type Config struct {
 	// Claude returns the Claude Code at exe run with env; the real one is
 	// claudecli.New.
 	Claude func(exe string, env []string) (claudecli.Claude, error)
+	Needs  []claudecheck.Need // of the Claude Code taken, by the settings
 
 	// Warden is the running warden, which install asks about the entry. The
 	// real one is that of the package socket.

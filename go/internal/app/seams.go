@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/download"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/asking"
+	"nestbox/internal/launch"
 	"nestbox/internal/online"
 	"nestbox/internal/releases"
 	"nestbox/internal/versions/claudever"
@@ -148,7 +149,7 @@ func wardenModules(getenv func(string) string, test bool) (mods []core.Module, s
 				}
 			}
 			if len(opts) > 0 {
-				mods[i] = claudever.New(opts...)
+				mods[i] = claudever.New(append(opts, claudever.WithNeeds(launch.Needs))...)
 			}
 		}
 	}

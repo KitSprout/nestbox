@@ -68,39 +68,15 @@ func OwnFlags(flags []string, entry bool) []string {
 	return out
 }
 
-// StartOptions are a service's start options as a change would set them.
-type StartOptions struct {
-	Entry      bool
-	Mode       string // "" when unset
-	ExtraFlags []string
-}
-
-// CheckStartOptions returns what is wrong with start options before they are
-// applied: an option nestbox sets itself, an option in the blacklist, an
-// option the Claude Code version's remote-control help does not define, a
-// mode its help does not list. help is nil when the version's help is not
-// at hand; then only the first two are checked. Claude Code setting values
-// are not judged here.
-func CheckStartOptions(o StartOptions, blacklist []string, help *claudetext.Help) []string {
-	out := OwnFlags(o.ExtraFlags, o.Entry)
-	for _, f := range o.ExtraFlags {
-		name, _, _ := strings.Cut(f, "=")
-		if !strings.HasPrefix(name, "-") {
-			continue
-		}
-		if _, own := ownFlags[name]; own {
-			continue
-		}
-		switch {
-		case slices.Contains(blacklist, name):
+// CheckFlags returns what is wrong with a service's extra flags whatever the
+// Claude Code version: an option nestbox sets itself, an option in the blacklist.
+// entry says the flags are the entry's.
+func CheckFlags(flags []string, entry bool, blacklist []string) []string {
+	out := OwnFlags(flags, entry)
+	for _, f := range flags {
+		if name, _, _ := strings.Cut(f, "="); !IsOwnFlag(name) && slices.Contains(blacklist, name) {
 			out = append(out, fmt.Sprintf("%s is in blacklist.flags, so nestbox never passes it", name))
-		case help != nil && !help.Has(name):
-			out = append(out, fmt.Sprintf("this Claude Code version's remote-control does not accept %s", name))
 		}
-	}
-	if help != nil && o.Mode != "" && len(help.PermissionModes) > 0 && !slices.Contains(help.PermissionModes, o.Mode) {
-		out = append(out, fmt.Sprintf("%s is not a permission mode of this Claude Code version (%s)", o.Mode,
-			strings.Join(help.PermissionModes, ", ")))
 	}
 	return out
 }

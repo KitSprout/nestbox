@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/claudecheck"
+	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/whenidle"
@@ -33,6 +34,7 @@ type world struct {
 	root    string
 	locator ccsettings.Locator
 	keeps   claudecheck.Result // whether the Claude Code in use keeps an environment; "" while it is not known
+	options []string           // the start options that its help lists
 
 	mu       sync.Mutex
 	login    []string
@@ -55,8 +57,11 @@ func (s standIn) Start(c core.Core) error {
 		d.ClaudeVersion = claudeV
 	}))
 	c.Contribute(core.CapabilityReader(func(version, name string) (claudecheck.Finding, bool) {
-		if version != claudeV || name != "keep_environment" {
+		if version != claudeV {
 			s.w.t.Errorf("asked for %s of %q", name, version)
+		}
+		if name == "start_options" {
+			return claudecheck.Finding{Capability: name, Result: claudecheck.Yes, By: decl.FoundByHelp, Detail: s.w.options}, true
 		}
 		return claudecheck.Finding{Capability: name, Result: s.w.keeps}, s.w.keeps != ""
 	}))
@@ -88,7 +93,7 @@ func newWorldWith(t *testing.T, folders []string, before func(*world)) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, root: root, busy: map[string]bool{}, login: baseLogin, keeps: claudecheck.No}
+	w := &world{t: t, root: root, busy: map[string]bool{}, login: baseLogin, keeps: claudecheck.No, options: []string{claudecli.NoFirstSession}}
 	w.locator = ccsettings.Locator{UserSettings: filepath.Join(root, "user", "settings.json"),
 		ManagedDir: filepath.Join(root, "managed")}
 	if before != nil {

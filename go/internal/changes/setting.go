@@ -10,8 +10,8 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/changes/values"
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
@@ -289,8 +289,8 @@ func timingOf(d []settings.Change) string {
 
 // startOptionProblems are the checks of start options before a change is
 // applied, for each service the new settings reach: an option nestbox sets
-// itself, an option in blacklist.flags, an option or mode the service's Claude
-// Code version does not accept (when its help has been read).
+// itself, an option in blacklist.flags, and what the settings newly need and the
+// Claude Code version in use surely lacks.
 func (m *Module) startOptionProblems(set *settings.Set, service string) []string {
 	black := m.stringsOf("blacklist.flags", set, "")
 	var services []string
@@ -302,30 +302,46 @@ func (m *Module) startOptionProblems(set *settings.Set, service string) []string
 	}
 	var out []string
 	for _, s := range services {
-		o := claudecli.StartOptions{Entry: s == core.EntryFolder, Mode: values.StartMode(m.c, set, s)}
-		if o.Entry {
-			o.ExtraFlags = m.stringsOf("entry.extra_flags", set, "")
-		} else {
-			o.ExtraFlags = m.stringsOf("folder.service.extra_flags", set, s)
+		entry := s == core.EntryFolder
+		flags := m.stringsOf("folder.service.extra_flags", set, s)
+		if entry {
+			flags = m.stringsOf("entry.extra_flags", set, "")
 		}
-		for _, p := range claudecli.CheckStartOptions(o, black, m.helpFor(s)) {
+		for _, p := range claudecli.CheckFlags(flags, entry, black) {
 			out = append(out, fmt.Sprintf("%s: %s.", s, p))
 		}
+	}
+	version := m.c.Facts().ClaudeInUse()
+	before := m.lacking(m.c.Settings(), version)
+	for _, n := range m.lacking(set, version) {
+		if slices.Contains(before, n) {
+			continue
+		}
+		p := fmt.Sprintf("%s needs %s, which Claude Code %s lacks", n.By(), n.What(), version)
+		if modes := m.modes(); n.Capability == "permission_mode" && len(modes) > 0 {
+			p += " (it has " + strings.Join(modes, ", ") + ")"
+		}
+		out = append(out, p+".")
 	}
 	return out
 }
 
-// helpFor is what the help of the version a folder's service runs lists; nil
-// while it is not known. The start-option check is made without it until then.
-func (m *Module) helpFor(folder string) *claudetext.Help {
-	v := m.c.Facts().ClaudeVersion(ipc.Folder(folder))
-	options, _ := core.Capability(m.c, v, "start_options")
-	modes, _ := core.Capability(m.c, v, "permission_mode")
-	if len(options.Detail) == 0 {
+// lacking is what the settings need and the version surely lacks.
+func (m *Module) lacking(set *settings.Set, version string) []claudecheck.Need {
+	if version == "" {
 		return nil
 	}
-	h := claudetext.HelpOf(options.Detail, modes.Detail)
-	return &h
+	return claudecheck.Lacking(m.needs(set), func(name string) claudecheck.Finding {
+		f, _ := core.Capability(m.c, version, name)
+		return f
+	})
+}
+
+// modes are the permission modes of the Claude Code version in use, none while
+// they are not known.
+func (m *Module) modes() []string {
+	f, _ := core.Capability(m.c, m.c.Facts().ClaudeInUse(), "permission_mode")
+	return f.Detail
 }
 
 // applySetting writes the setting through the core's one settings write and
@@ -501,7 +517,7 @@ func (m *Module) watch(folder string, ap apply) {
 				m.endWatch(folder, cur)
 				return
 			}
-			if m.alreadyServed(folder) {
+			if m.alreadyServed(folder) || cur.Change == "" && m.unreachable(folder) {
 				cur.Restarted = m.c.Now() // the wait runs again in full once the folder is let go
 				m.saveApply(folder, cur)
 				m.watch(folder, cur)
@@ -519,12 +535,18 @@ func (m *Module) alreadyServed(folder string) bool {
 	return m.c.Facts().Online(ipc.Folder(folder)).Reason == facts.ReasonAlreadyServed
 }
 
+// unreachable reports whether nothing can be reached from the host.
+func (m *Module) unreachable(folder string) bool {
+	return m.c.Facts().Online(ipc.Folder(folder)).Reason == "unreachable"
+}
+
 // onOnline ends the watch when the service came online with its new options.
 func (m *Module) onOnline(ch facts.Change) {
 	v, ok := ch.New.(facts.Verdict)
 	if !ok || v.State != "online" {
 		return
 	}
+	m.ran[ch.Service.Name] = m.c.Facts().ClaudeVersion(ch.Service)
 	if ap, ok := m.applies[ch.Service.Name]; ok {
 		m.endWatch(ch.Service.Name, ap)
 	}
@@ -538,6 +560,9 @@ func (m *Module) onService(ch facts.Change) {
 	}
 	folder := ch.Service.Name
 	ap, ok := m.applies[folder]
+	if !ok && sp.State == ipc.StateExited && failedRun(sp) {
+		ap, ok = m.watchLacking(folder)
+	}
 	if !ok {
 		return
 	}
@@ -554,7 +579,7 @@ func (m *Module) onService(ch facts.Change) {
 	if !failedRun(sp) {
 		return // a run the keeper was asked to end, for a restart another module asked for
 	}
-	if m.alreadyServed(folder) {
+	if m.alreadyServed(folder) || ap.Change == "" && m.unreachable(folder) {
 		return
 	}
 	ap.Tries++
@@ -567,6 +592,24 @@ func (m *Module) onService(ch facts.Change) {
 		}
 		m.fallBack(folder, why)
 	}
+}
+
+// watchLacking watches a service that failed to start as if its start options had
+// just changed, where they need something that the Claude Code version in use
+// lacks: the version can have come into use after them. They fall back to the
+// options without that. A service that was online on the version starts with them,
+// and a host without a network says nothing of them.
+func (m *Module) watchLacking(folder string) (apply, bool) {
+	set, version := m.c.Settings(), m.c.Facts().ClaudeVersion(ipc.Folder(folder))
+	if version != m.c.Facts().ClaudeInUse() || m.ran[folder] == version || m.unreachable(folder) {
+		return apply{}, false
+	}
+	previous := m.without(set, folder, m.lacking(set, version))
+	if len(previous) == 0 {
+		return apply{}, false
+	}
+	m.watch(folder, apply{Previous: previous, Restarted: m.c.Now(), started: true})
+	return m.applies[folder], true
 }
 
 // failedRun reports whether an ended run failed, as Claude Code's exits are
@@ -609,6 +652,15 @@ func (m *Module) fallBack(folder, why string) {
 	}
 	m.endWatch(folder, ap)
 	set := m.c.Settings()
+	version := m.c.Facts().ClaudeVersion(ipc.Folder(folder))
+	var lacks []string
+	if ap.Change == "" {
+		for _, n := range m.lacking(set, version) {
+			if _, out := ap.Previous[n.Key]; out && (n.Folder == folder || n.Folder == "" && folder == core.EntryFolder) {
+				lacks = append(lacks, n.What())
+			}
+		}
+	}
 	var put []string
 	for name, text := range ap.Previous {
 		k, ok := values.KeyNamed(m.c, name)
@@ -651,6 +703,9 @@ func (m *Module) fallBack(folder, why string) {
 			if l := lastLine(tail); l != "" {
 				form, fields["last_output"] = formOutput, l
 			}
+		}
+		if ap.Change == "" {
+			form, fields["version"], fields["what"] = formLacks, version, strings.Join(lacks, ", ")
 		}
 		m.c.Emit(codeRolledBack, events.Occurrence{Folder: folder, Key: ap.Change, Form: form, Fields: fields})
 	}

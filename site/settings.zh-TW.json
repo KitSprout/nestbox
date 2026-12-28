@@ -428,8 +428,8 @@
     "to": "關閉時，第一個對話由你在 Claude App 裡開啟；在那裡開啟的對話，重啟後仍會保留。開啟時，一啟動就有一個對話；封存它之後，下次重啟會再出現新的。`spawn` 設為 `session` 時，服務一律帶著它唯一的對話啟動。"
   },
   "entry.create_session/details/2": {
-    "en": "When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the entry with a session.",
-    "to": "更改生效時，約需五分鐘，Claude Code 才會重新接受入口。之後入口在 App 裡會顯示為另一台電腦，看不到先前的對話；改回來就會回到原本那台電腦。無法這樣保留對話的 Claude Code 版本，會以帶有一個對話的方式啟動入口。"
+    "en": "When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A new Claude Code version that cannot keep sessions this way is not used; where the one in use cannot, the entry starts with a session.",
+    "to": "更改生效時，約需五分鐘，Claude Code 才會重新接受入口。之後入口在 App 裡會顯示為另一台電腦，看不到先前的對話；改回來就會回到原本那台電腦。無法這樣保留對話的新 Claude Code 版本不會被採用；如果使用中的版本就做不到，入口會帶著一個對話啟動。"
   },
   "entry.create_session/examples/1": {
     "en": "Have a session in the entry from its start.",
@@ -600,8 +600,8 @@
     "to": "關閉時，第一個對話由你在 Claude App 裡開啟；在那裡開啟的對話，重啟後仍會保留。開啟時，一啟動就有一個對話；封存它之後，下次重啟會再出現新的。`spawn` 設為 `session` 時，服務一律帶著它唯一的對話啟動。"
   },
   "folder.create_session/details/2": {
-    "en": "When the change is applied, it is about five minutes until Claude Code accepts the folder again. The folder then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the folder with a session.",
-    "to": "更改生效時，約需五分鐘，Claude Code 才會重新接受資料夾。之後資料夾在 App 裡會顯示為另一台電腦，看不到先前的對話；改回來就會回到原本那台電腦。無法這樣保留對話的 Claude Code 版本，會以帶有一個對話的方式啟動資料夾。"
+    "en": "When the change is applied, it is about five minutes until Claude Code accepts the folder again. The folder then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A new Claude Code version that cannot keep sessions this way is not used; where the one in use cannot, the folder starts with a session.",
+    "to": "更改生效時，約需五分鐘，Claude Code 才會重新接受資料夾。之後資料夾在 App 裡會顯示為另一台電腦，看不到先前的對話；改回來就會回到原本那台電腦。無法這樣保留對話的新 Claude Code 版本不會被採用；如果使用中的版本就做不到，資料夾會帶著一個對話啟動。"
   },
   "folder.create_session/examples/1": {
     "en": "Have a session in a folder from its start.",
