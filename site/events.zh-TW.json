@@ -679,6 +679,10 @@
     "en": "Claude Code <version> stays in use, though it lacks <what>, which <setting> needs; <instead>.",
     "to": "繼續使用 Claude Code <version>，但它缺少 <what>，而 <setting> 需要它；<instead>。"
   },
+  "claude_capability_lost/messages/3": {
+    "en": "Claude Code <version> is not used: it lacks <what>, which <setting> needs; <in_use> is below the minimum, so no service starts: change <setting> so that the services can start.",
+    "to": "不採用 Claude Code <version>：它缺少 <what>，而 <setting> 需要它；<in_use> 低於最低版本，因此沒有服務會啟動：請更改 <setting>，讓服務可以啟動。"
+  },
   "version_rolled_back/doc": {
     "en": "A switch to a new Claude Code version failed and the services went back to the version before; the failed version is not tried again by itself, but nestbox update run tries it once more.",
     "to": "切換到新版 Claude Code 失敗，服務已退回先前的版本；失敗的版本不會自己再試，但執行 `nestbox update run` 會再試一次。"
