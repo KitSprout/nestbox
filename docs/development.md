@@ -95,6 +95,11 @@ holds one of each message. After something was added, write them anew and review
 
     cd go && NESTBOX_WRITE_SAMPLES=1 go test -count=1 ./internal/ipc -run TestTheMessagesKeepTheirForm
 
+A service whose launch spec has a channel (`"channel": "stdio"`) gets lines of the warden's by `channel_in` on its standard
+input, and what it writes on its standard output goes to the warden by `channel_out`, a whole line at a time;
+`go/internal/keeper/channel` says in which order, how much is kept while no warden is there, and how a line that could not be
+passed on whole is told. No service has one yet.
+
 What crosses between nestbox and an extension keeps its form in the same way. `go/internal/manifest/testdata/manifests/`
 holds manifests of every interface number that is served, one for each capability of the current one;
 `go/internal/manifest/envelope/testdata/envelopes/` a sample of every envelope, and `examples/envelopes/` the same files

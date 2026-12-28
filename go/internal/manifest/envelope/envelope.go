@@ -16,16 +16,15 @@ import (
 	"unicode/utf8"
 
 	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
 const (
 	// ChannelLineMax is the most bytes of a line that an extension writes, without the
-	// line break.
-	//
-	//nestbox:fixed ext_line_max
-	ChannelLineMax = 1 << 20
+	// line break; the keeper passes on no longer one.
+	ChannelLineMax = ipc.ExtLineMax
 	// idMax is the most characters of an envelope's id.
 	idMax = 64
 )

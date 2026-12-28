@@ -28,6 +28,8 @@ func samples() map[string]Message {
 		spec(Folder("notes"), "2a7c", "/home/you/claude", "/home/you/notes", true, "remote-control"),
 		spec(Extension("notes"), "3b91", "/home/you/bin/notes", "/home/you/data", false, "serve"),
 	}
+	withChannel := spec(Extension("lamp"), "4c02", "/home/you/bin/lamp", "/home/you/lamp", false, "serve")
+	withChannel.Channel = ChannelStdio
 	code, trialTime, size, claudeOK := 1, Duration(10*time.Minute), int64(5<<20), true
 	running := ServiceProc{Service: Folder("notes"), State: StateRunning, PID: 822, PGID: 822, Start: at, Since: at, SpecID: "2a7c"}
 	exited := ServiceProc{Service: Extension("notes"), State: StateExited, ExitCode: &code, Restarts: 2, Since: at, SpecID: "3b91"}
@@ -66,6 +68,14 @@ func samples() map[string]Message {
 			{At: at, Kind: RecordServiceExited, Service: &asked.Service, Detail: "entry signal interrupt", Proc: &asked},
 			{At: at, Kind: RecordRolledBack, Version: "0.5.1", Detail: "warden"},
 			{At: at, Kind: RecordWardenFileRefused, Detail: "writable"}}},
+		"set_state-channel":      {Type: TypeSetState, ID: "w14", Specs: []LaunchSpec{withChannel}},
+		"channel_in":             {Type: TypeChannelIn, ID: "w15", Service: Extension("lamp"), PID: 824, Line: `{"type":"hello","id":"h-1"}`},
+		"channel_out":            {Type: TypeChannelOut, Service: Extension("lamp"), PID: 824, Line: `{"type":"hello","id":"h-1"}`},
+		"channel_out-too_long":   {Type: TypeChannelOut, Service: Extension("lamp"), PID: 824, Line: `{"type":"send","text":"on and on`, Cut: CutTooLong},
+		"channel_out-unfinished": {Type: TypeChannelOut, Service: Extension("lamp"), PID: 824, Line: `{"type":"se`, Cut: CutUnfinished},
+		"channel_out-lost":       {Type: TypeChannelOut, Service: Extension("lamp"), PID: 824, Lost: 12},
+		"pending_records-channel": {Type: TypePendingRecords, Records: []Record{
+			{At: at, Kind: RecordChannelLost, Service: &withChannel.Service, Detail: "3 lines"}}},
 		"ack":         {Type: TypeAck, ID: "w3", OK: true},
 		"ack-refused": {Type: TypeAck, ID: "w4", Code: CodeUnknownService, Error: "unknown service: extension notes"},
 		"output": {Type: TypeOutput, ID: "w6", Service: Extension("notes"), Stdout: []byte("one\ntwo\n"), Stderr: []byte("late\n"),
@@ -188,5 +198,35 @@ func TestARefusalHasADeclaredCode(t *testing.T) {
 	}
 	if Refusal("") || Refusal("unknown service: folder web") {
 		t.Error("a text passes for a code")
+	}
+}
+
+// The ids of specs without a channel are those of before there was one: a
+// changed id would restart every service of a host.
+func TestASpecWithoutAChannelKeepsItsID(t *testing.T) {
+	t.Parallel()
+	want := []string{"d0a742bbc26b53117feb1d186a85e2c7b8e2d3d9c234b181759c07171db1de53",
+		"eae62d3ff3cf94b6d69afa7761a10fdb91e4cd8a1946f94b549e91b170de6571",
+		"c9b664d79285bba5136b423c420da72fa715fd83a23e3df57ce2300aec26d9e3"}
+	for i, s := range samples()["set_state"].Specs {
+		if got := s.ComputeID(); got != want[i] {
+			t.Errorf("%s %s has the id %s, want %s", s.Kind, s.Name, got, want[i])
+		}
+		with := s
+		with.Channel = ChannelStdio
+		if with.ComputeID() == want[i] {
+			t.Errorf("%s %s has the same id with a channel", s.Kind, s.Name)
+		}
+	}
+}
+
+// The longest line fits into one message, whatever its bytes are written as.
+func TestTheLongestLineFitsIntoAMessage(t *testing.T) {
+	t.Parallel()
+	for _, b := range []string{"a", "\x01", "<", "\xff"} {
+		var buf bytes.Buffer
+		if err := WriteMessage(&buf, Message{Type: TypeChannelOut, Service: Extension("lamp"), PID: 1 << 22, Line: strings.Repeat(b, ExtLineMax)}); err != nil {
+			t.Errorf("a line of %q: %v", b, err)
+		}
 	}
 }
