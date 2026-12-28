@@ -41,11 +41,25 @@ var (
 		Doc: "It asks for the items of the entries that have no program and no channel; each is acknowledged with an ack."}
 	TypeStatusOf = decl.ProtocolType{Name: "status_of", From: decl.ByExtension, AnsweredBy: typeAnswer, Form: StatusOf{}, Answer: Status{},
 		Doc: "It asks how a message stands that the extension wrote."}
+
+	TypeInboxList = decl.ProtocolType{Name: "inbox_list", From: decl.ByExtension, AnsweredBy: typeAnswer, Form: InboxList{}, Answer: InboxListed{},
+		Doc: "It lists the messages that are for the extension."}
+	TypeInboxRead = decl.ProtocolType{Name: "inbox_read", From: decl.ByExtension, AnsweredBy: typeAnswer, Form: InboxOne{}, Answer: InboxMessage{},
+		Doc: "It asks for one message, whole."}
+	TypeInboxClaim = decl.ProtocolType{Name: "inbox_claim", From: decl.ByExtension, AnsweredBy: typeAnswer, Form: InboxOne{}, Answer: InboxMessage{},
+		Doc: "It takes a message, which is then not handed over as an item, and gives it whole."}
+	TypeInboxMark = decl.ProtocolType{Name: "inbox_mark", From: decl.ByExtension, AnsweredBy: typeAnswer, Form: InboxMark{}, Answer: InboxMarked{},
+		Doc: "It marks a message as read or unread."}
+	TypeInboxReassign = decl.ProtocolType{Name: "inbox_reassign", From: decl.ByExtension, AnsweredBy: typeAnswer, Form: InboxReassign{}, Answer: InboxSent{},
+		Doc: "It gives a message to another receiver."}
+	TypeInboxReply = decl.ProtocolType{Name: "inbox_reply", From: decl.ByExtension, AnsweredBy: typeAnswer, Form: InboxReply{}, Answer: InboxSent{},
+		Doc: "It answers a message."}
 )
 
 // Types are all of them, in the order in which the documents tell of them.
 var Types = []decl.ProtocolType{TypeHello, TypeItem, TypeReport, TypeNotice, TypeAnswer, TypeAck, TypeHealth, TypePage,
-	TypeSend, TypeTargets, TypeProgress, TypeConfig, TypePoll, TypeStatusOf}
+	TypeSend, TypeTargets, TypeProgress, TypeConfig, TypePoll, TypeStatusOf,
+	TypeInboxList, TypeInboxRead, TypeInboxClaim, TypeInboxMark, TypeInboxReassign, TypeInboxReply}
 
 func typeOf(name string) decl.ProtocolType {
 	for _, t := range Types {

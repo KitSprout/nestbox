@@ -803,6 +803,12 @@ A time is in RFC 3339 in UTC, as `2026-12-31T09:30:00Z`, a duration is written a
 | [`config`](#envelope-config) | the extension | `answer` | It asks what the user chose for the extension. |
 | [`poll`](#envelope-poll) | the extension | `answer` | It asks for the items of the entries that have no program and no channel; each is acknowledged with an ack. |
 | [`status_of`](#envelope-status_of) | the extension | `answer` | It asks how a message stands that the extension wrote. |
+| [`inbox_list`](#envelope-inbox_list) | the extension | `answer` | It lists the messages that are for the extension. |
+| [`inbox_read`](#envelope-inbox_read) | the extension | `answer` | It asks for one message, whole. |
+| [`inbox_claim`](#envelope-inbox_claim) | the extension | `answer` | It takes a message, which is then not handed over as an item, and gives it whole. |
+| [`inbox_mark`](#envelope-inbox_mark) | the extension | `answer` | It marks a message as read or unread. |
+| [`inbox_reassign`](#envelope-inbox_reassign) | the extension | `answer` | It gives a message to another receiver. |
+| [`inbox_reply`](#envelope-inbox_reply) | the extension | `answer` | It answers a message. |
 
 <!-- end: envelope types -->
 
@@ -890,6 +896,10 @@ An extension with `inbox` registers targets, such as people; sessions write to t
 5. **An answer from the other side** to a message of a session is a `send` with `from` and `reply_to`, that message's id here. A session's answer to a message you brought in is an item of the kind `reply`, with the other side's id in `source_msg_id`.
 6. **Lose no message:** when `to` is refused, as for a folder that is not there any more, write it again without `to`, with a new `id`.
 7. **Relay and nothing more:** groups, members and accounts stay on your side, and neither side's folders or sessions are told to the other. Commands of the extension's own are of the kind `change`.
+
+### The inbox's operations
+
+A program can also look after the messages for the extension itself, with the requests `inbox_list`, `inbox_read`, `inbox_claim`, `inbox_mark`, `inbox_reassign` and `inbox_reply`. They work on the messages whose receiver the extension is, those to its targets included; any other is `not_found`. The message is always `message_id`, since `id` is the request's own. One that the program claimed or marked as read is not handed over as an item; marked as unread, it is again. It can be reassigned only to where the extension may send.
 
 ### What happens next with a message
 
@@ -1088,7 +1098,7 @@ The answer to a request, with the request's id and, beside error, the fields tha
 {"protocol":2,"type":"answer","id":"msg-01KD7Q2W","error":null}
 ```
 
-Samples: [answer-config](../examples/envelopes/2/answer-config.json), [answer-config-service](../examples/envelopes/2/answer-config-service.json), [answer-error-bad_arguments](../examples/envelopes/2/answer-error-bad_arguments.json), [answer-error-capacity](../examples/envelopes/2/answer-error-capacity.json), [answer-error-internal](../examples/envelopes/2/answer-error-internal.json), [answer-error-line](../examples/envelopes/2/answer-error-line.json), [answer-error-not_allowed](../examples/envelopes/2/answer-error-not_allowed.json), [answer-error-not_found](../examples/envelopes/2/answer-error-not_found.json), [answer-error-rate](../examples/envelopes/2/answer-error-rate.json), [answer-error-size](../examples/envelopes/2/answer-error-size.json), [answer-error-target_ambiguous](../examples/envelopes/2/answer-error-target_ambiguous.json), [answer-error-target_unknown](../examples/envelopes/2/answer-error-target_unknown.json), [answer-error-unknown_operation](../examples/envelopes/2/answer-error-unknown_operation.json), [answer-poll](../examples/envelopes/2/answer-poll.json), [answer-poll-none](../examples/envelopes/2/answer-poll-none.json), [answer-progress](../examples/envelopes/2/answer-progress.json), [answer-send](../examples/envelopes/2/answer-send.json), [answer-send-later](../examples/envelopes/2/answer-send-later.json), [answer-send-waits](../examples/envelopes/2/answer-send-waits.json), [answer-status_of](../examples/envelopes/2/answer-status_of.json), [answer-status_of-unclaimed](../examples/envelopes/2/answer-status_of-unclaimed.json), [answer-targets](../examples/envelopes/2/answer-targets.json)
+Samples: [answer-config](../examples/envelopes/2/answer-config.json), [answer-config-service](../examples/envelopes/2/answer-config-service.json), [answer-error-bad_arguments](../examples/envelopes/2/answer-error-bad_arguments.json), [answer-error-capacity](../examples/envelopes/2/answer-error-capacity.json), [answer-error-internal](../examples/envelopes/2/answer-error-internal.json), [answer-error-line](../examples/envelopes/2/answer-error-line.json), [answer-error-not_allowed](../examples/envelopes/2/answer-error-not_allowed.json), [answer-error-not_found](../examples/envelopes/2/answer-error-not_found.json), [answer-error-rate](../examples/envelopes/2/answer-error-rate.json), [answer-error-size](../examples/envelopes/2/answer-error-size.json), [answer-error-target_ambiguous](../examples/envelopes/2/answer-error-target_ambiguous.json), [answer-error-target_unknown](../examples/envelopes/2/answer-error-target_unknown.json), [answer-error-unknown_operation](../examples/envelopes/2/answer-error-unknown_operation.json), [answer-inbox_claim](../examples/envelopes/2/answer-inbox_claim.json), [answer-inbox_list](../examples/envelopes/2/answer-inbox_list.json), [answer-inbox_list-none](../examples/envelopes/2/answer-inbox_list-none.json), [answer-inbox_mark](../examples/envelopes/2/answer-inbox_mark.json), [answer-inbox_read](../examples/envelopes/2/answer-inbox_read.json), [answer-inbox_reassign](../examples/envelopes/2/answer-inbox_reassign.json), [answer-inbox_reply](../examples/envelopes/2/answer-inbox_reply.json), [answer-poll](../examples/envelopes/2/answer-poll.json), [answer-poll-none](../examples/envelopes/2/answer-poll-none.json), [answer-progress](../examples/envelopes/2/answer-progress.json), [answer-send](../examples/envelopes/2/answer-send.json), [answer-send-later](../examples/envelopes/2/answer-send-later.json), [answer-send-waits](../examples/envelopes/2/answer-send-waits.json), [answer-status_of](../examples/envelopes/2/answer-status_of.json), [answer-status_of-unclaimed](../examples/envelopes/2/answer-status_of-unclaimed.json), [answer-targets](../examples/envelopes/2/answer-targets.json)
 
 #### Envelope `ack`
 
@@ -1296,6 +1306,171 @@ Its answer, beside `error`:
 
 Samples: [answer-status_of-unclaimed](../examples/envelopes/2/answer-status_of-unclaimed.json)
 
+#### Envelope `inbox_list`
+
+It lists the messages that are for the extension.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `state` | one of `unread`, `read`, `answered`, `expired`, `failed` | only those in this state; without it the unread and the failed ones |
+| `from` | a text | only those of this sender, a folder's short name or a session's address |
+| `all` | `true` or `false` | the ended ones too |
+| `since` | a time in UTC, or how long ago, as `3h` | only those from then on |
+| `until` | a time in UTC, or how long ago, as `3h` | only those up to then |
+| `limit` | a whole number | how many at most, the newest; 0 for all |
+
+```json
+{"protocol":2,"type":"inbox_list","id":"r-14","state":"failed","from":"docs","all":true,"since":"1d","until":"2026-12-31T09:00:00Z","limit":20}
+```
+
+Samples: [inbox_list-unread](../examples/envelopes/2/inbox_list-unread.json)
+
+Its answer, beside `error`:
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `total` | a whole number | always there: how many match, those left out included |
+| `truncated` | `true` or `false` | always there: whether some were left out at the limit |
+| `rows` | a list: each an object | always there: the messages |
+| `rows[].id` | a text | always there: its id, which the requests take as message_id |
+| `rows[].kind` | a text | always there: its kind, as an item's |
+| `rows[].state` | a text | always there: unread, read, answered, expired or failed |
+| `rows[].state_changed_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: since when |
+| `rows[].created_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: when it was written |
+| `rows[].from` | a text | who wrote it, as in an item; left out for a message to a target |
+| `rows[].from_title` | a text | the title of the session that wrote it |
+| `rows[].to` | a text | whom it is for: extension:\<name>, or a target of its own |
+| `rows[].labels` | a list: each a text | its labels |
+| `rows[].expires_at` | a time in UTC, as `2026-12-31T09:30:00Z` | the end of its validity |
+| `rows[].reply_to` | a text | the message that it answers |
+| `rows[].source_msg_id` | a text | the id that the extension gave that message |
+| `rows[].next` | an object | what Nestbox does next with it |
+| `rows[].next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `rows[].next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
+| `rows[].excerpt` | a text | the beginning of its text |
+
+Samples: [answer-inbox_list](../examples/envelopes/2/answer-inbox_list.json), [answer-inbox_list-none](../examples/envelopes/2/answer-inbox_list-none.json)
+
+#### Envelope `inbox_read`
+
+It asks for one message, whole.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message_id` | a text | always there: the message, by its id |
+
+```json
+{"protocol":2,"type":"inbox_read","id":"r-16","message_id":"msg-01KD7Q2W"}
+```
+
+Its answer, beside `error`:
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message` | [object](#whole-message) | always there: the message, whole |
+
+Samples: [answer-inbox_read](../examples/envelopes/2/answer-inbox_read.json)
+
+#### Envelope `inbox_claim`
+
+It takes a message, which is then not handed over as an item, and gives it whole.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message_id` | a text | always there: the message, by its id |
+
+```json
+{"protocol":2,"type":"inbox_claim","id":"r-17","message_id":"msg-01KD7Q2W"}
+```
+
+Its answer, beside `error`:
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message` | [object](#whole-message) | always there: the message, whole |
+
+```json
+{"protocol":2,"type":"answer","id":"r-17","error":null,"message":{"id":"msg-01KD7Q2W","kind":"message","state":"read","state_changed_at":"2026-12-31T09:31:00Z","created_at":"2026-12-31T09:30:00Z","to":"person:amy","text":"Lunch?","replies":[]}}
+```
+
+#### Envelope `inbox_mark`
+
+It marks a message as read or unread.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message_id` | a text | always there: the message, by its id |
+| `state` | one of `read`, `unread` | always there: read: it is not handed over; unread: it is handed over again |
+
+```json
+{"protocol":2,"type":"inbox_mark","id":"r-18","message_id":"msg-01KD7Q2W","state":"unread"}
+```
+
+Its answer, beside `error`:
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message_id` | a text | always there: the message |
+| `state` | a text | always there: its state now |
+
+```json
+{"protocol":2,"type":"answer","id":"r-18","error":null,"message_id":"msg-01KD7Q2W","state":"unread"}
+```
+
+#### Envelope `inbox_reassign`
+
+It gives a message to another receiver.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message_id` | a text | always there: the message, by its id |
+| `to` | a text | always there: the new receiver, one that the extension may send to |
+
+```json
+{"protocol":2,"type":"inbox_reassign","id":"r-19","message_id":"msg-01KD7Q2W","to":"website"}
+```
+
+Its answer, beside `error`:
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message_id` | a text | always there: the message reassigned, or the answer written |
+| `delivery` | one of `subscribed`, `waits` | always there: as in the answer to send |
+| `next` | an object | as in the answer to send |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
+
+```json
+{"protocol":2,"type":"answer","id":"r-19","error":null,"message_id":"msg-01KD7Q2W","delivery":"waits"}
+```
+
+#### Envelope `inbox_reply`
+
+It answers a message.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message_id` | a text | always there: the message it answers, by its id |
+| `text` | a text | always there: the answer |
+
+```json
+{"protocol":2,"type":"inbox_reply","id":"r-21","message_id":"msg-01KD7Q2W","text":"It is online."}
+```
+
+Its answer, beside `error`:
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message_id` | a text | always there: the message reassigned, or the answer written |
+| `delivery` | one of `subscribed`, `waits` | always there: as in the answer to send |
+| `next` | an object | as in the answer to send |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
+
+```json
+{"protocol":2,"type":"answer","id":"r-21","error":null,"message_id":"msg-01KD7V2B","delivery":"subscribed","next":{"action":"scheduled","at":"2026-12-31T17:30:00Z"}}
+```
+
 #### Configuration
 
 | Field | Holds | Meaning |
@@ -1336,5 +1511,28 @@ Samples: [answer-status_of-unclaimed](../examples/envelopes/2/answer-status_of-u
 | `targets.<key>[].title` | a text | its name as people read it, one line |
 | `targets.<key>[].folders` | a list: each a text | its folders, for a scheme whose targets have folders |
 | `skipped` | a list: each a text | the capabilities that the manifest names in optional and this Nestbox does not have |
+
+#### Whole message
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `id` | a text | always there: its id, which the requests take as message_id |
+| `kind` | a text | always there: its kind, as an item's |
+| `state` | a text | always there: unread, read, answered, expired or failed |
+| `state_changed_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: since when |
+| `created_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: when it was written |
+| `from` | a text | who wrote it, as in an item; left out for a message to a target |
+| `from_title` | a text | the title of the session that wrote it |
+| `to` | a text | whom it is for: extension:\<name>, or a target of its own |
+| `labels` | a list: each a text | its labels |
+| `expires_at` | a time in UTC, as `2026-12-31T09:30:00Z` | the end of its validity |
+| `reply_to` | a text | the message that it answers |
+| `source_msg_id` | a text | the id that the extension gave that message |
+| `next` | an object | what Nestbox does next with it |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
+| `text` | a text | its whole text |
+| `replies` | a list: each an object | always there: the answers to it |
+| `replies[].id` | a text | always there: the answer's id |
 
 <!-- end: envelopes -->

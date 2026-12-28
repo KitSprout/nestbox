@@ -3,6 +3,7 @@ package envelope
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -65,9 +66,27 @@ func samples() map[string]Envelope {
 	unknown.Every, unknown.Host.ClaudeCode, unknown.Host.Login = ptr("live"), nil, nil
 	unknown.Usage = Usage{Part{State: "ok"}, []Reading{{Account: "1f2e3d4c", ReadAt: at(8, 30), Login: "default", State: "unknown", Reason: ptr("no_answer"), Quotas: []Quota{}}}}
 	unknown.Tokens, unknown.Days = Tokens{Part{State: "unknown", Reason: ptr("read_failed")}, []Hour{}}, FolderDays{Part{State: "off"}, []FolderDay{}}
+	about := About{ID: asked, Kind: "reply", State: "unread", StateChangedAt: at(9, 30), CreatedAt: at(9, 30), From: "studio/docs/2", FromTitle: "Setup",
+		To: "extension:relay", Labels: []string{"release"}, ExpiresAt: ptr(at(18, 0)), ReplyTo: own, SourceMsgID: "mail-4711", Next: &Next{Action: "retry", At: ptr(at(9, 35))}}
+	whole := InboxMessage{Message{About: about, Text: "Yes, at noon.\nBring the slides.", Replies: []ReplyID{{ID: "msg-01KD7V2B"}}}}
+	claimed := InboxMessage{Message{About: About{ID: asked, Kind: "message", State: "read", StateChangedAt: at(9, 31), CreatedAt: at(9, 30), To: "person:amy"}, Text: "Lunch?"}}
 	out := map[string]Envelope{
-		"hello-nestbox":   {"hello", "h-7", &Hello{Nestbox: "0.5.0", Host: &Host{Name: "studio"}, Window: 1, Config: config()}},
-		"hello-extension": {"hello", "h-7", &Hello{}},
+		"inbox_list":             ask("r-14", "inbox_list", &InboxList{State: "failed", From: "docs", All: true, Since: &Ago{Before: Duration(24 * time.Hour)}, Until: &Ago{At: at(9, 0)}, Limit: ptr(20)}),
+		"inbox_list-unread":      ask("r-15", "inbox_list", &InboxList{}),
+		"answer-inbox_list":      answer("r-14", &InboxListed{Total: 21, Truncated: true, Rows: []Row{{about, "Yes, at noon. Bring the slides."}}}),
+		"answer-inbox_list-none": answer("r-15", &InboxListed{}),
+		"inbox_read":             ask("r-16", "inbox_read", &InboxOne{MessageID: asked}),
+		"answer-inbox_read":      answer("r-16", &whole),
+		"inbox_claim":            ask("r-17", "inbox_claim", &InboxOne{MessageID: asked}),
+		"answer-inbox_claim":     answer("r-17", &claimed),
+		"inbox_mark":             ask("r-18", "inbox_mark", &InboxMark{MessageID: asked, State: "unread"}),
+		"answer-inbox_mark":      answer("r-18", &InboxMarked{MessageID: asked, State: "unread"}),
+		"inbox_reassign":         ask("r-19", "inbox_reassign", &InboxReassign{MessageID: asked, To: "website"}),
+		"answer-inbox_reassign":  answer("r-19", &InboxSent{MessageID: asked, Delivery: "waits"}),
+		"inbox_reply":            ask("r-21", "inbox_reply", &InboxReply{MessageID: asked, Text: "It is online."}),
+		"answer-inbox_reply":     answer("r-21", &InboxSent{MessageID: "msg-01KD7V2B", Delivery: "subscribed", Next: &Next{Action: "scheduled", At: ptr(at(17, 30))}}),
+		"hello-nestbox":          {"hello", "h-7", &Hello{Nestbox: "0.5.0", Host: &Host{Name: "studio"}, Window: 1, Config: config()}},
+		"hello-extension":        {"hello", "h-7", &Hello{}},
 		"item-message": item(asked, Item{Kind: "message", Text: "Post it when it is built.\nBoth languages.", From: "studio/web/1", FromTitle: "Release notes",
 			To: "extension:notes", Labels: []string{"release"}, ExpiresAt: ptr(at(18, 0))}),
 		"item-message-target": item(asked, Item{Kind: "message", Text: "Lunch?", To: "person:amy"}),
@@ -230,6 +249,14 @@ func TestEveryPartOfTheContractHasASample(t *testing.T) {
 		for _, w := range want {
 			if !fields[of][w] {
 				t.Errorf("no sample of %s has the field %s", of, w)
+			}
+		}
+	}
+	// Two requests with the same form of answer have their samples together.
+	for _, x := range Types {
+		for _, y := range Types {
+			if x.Answer != nil && reflect.TypeOf(x.Answer) == reflect.TypeOf(y.Answer) {
+				maps.Copy(fields["answer to "+x.Name], fields["answer to "+y.Name])
 			}
 		}
 	}

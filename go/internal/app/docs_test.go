@@ -73,7 +73,7 @@ func extensionsText(t *testing.T) string {
 func protocolBlocks(t *testing.T) map[string]string {
 	t.Helper()
 	of := strconv.Itoa(manifest.Interface)
-	p := docgen.Protocol{Samples: map[string]string{}, Folder: "../examples/envelopes/" + of, Once: []docgen.Object{{Heading: "Configuration", Form: envelope.Config{}}}}
+	p := docgen.Protocol{Samples: map[string]string{}, Folder: "../examples/envelopes/" + of, Once: []docgen.Object{{Heading: "Configuration", Form: envelope.Config{}}, {Heading: "Whole message", Form: envelope.Message{}}}}
 	p.Types, p.Kinds, p.Errors = decl.ProtocolOf(programDecls())
 	for _, x := range envelope.ProgramExits {
 		p.Programs = append(p.Programs, [2]string{strconv.Itoa(x.Code), x.Means})

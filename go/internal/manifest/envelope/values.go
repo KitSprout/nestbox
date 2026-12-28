@@ -95,6 +95,23 @@ func (m *Moment) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// Ago is a time, or a duration back from now.
+type Ago struct {
+	At     Time
+	Before Duration // with At zero
+}
+
+func (Ago) InWords() string { return "a time in UTC, or how long ago, as `3h`" }
+
+func (a Ago) MarshalJSON() ([]byte, error) { return Moment{a.At, a.Before}.MarshalJSON() }
+
+func (a *Ago) UnmarshalJSON(b []byte) error {
+	var m Moment
+	err := m.UnmarshalJSON(b)
+	a.At, a.Before = m.At, m.After
+	return err
+}
+
 func textOf(b []byte) (string, error) {
 	var s string
 	if bytes.Equal(b, []byte("null")) || json.Unmarshal(b, &s) != nil {
