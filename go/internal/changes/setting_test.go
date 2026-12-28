@@ -434,6 +434,10 @@ func TestTheFallBacksRestartIsRecordedAsAnApply(t *testing.T) {
 	if len(got) < 2 {
 		t.Fatalf("restarts notified %+v, want the change's and the fall-back's", got)
 	}
+	// The user's change began the service's record anew; the fall-back is nestbox's.
+	if r, _ := w.o.c.Services().Record(ipc.Folder("web")); r.Restarts != 4 {
+		t.Fatalf("%d restarts since the change, want three ends and the fall-back", r.Restarts)
+	}
 }
 
 // The Claude Code update mode is the setting update.claude, changed by
