@@ -265,7 +265,7 @@ func TestACancelledLookGivesAnError(t *testing.T) {
 func TestACommandIsRunOnceForBoth(t *testing.T) {
 	p := whole()
 	o := Once(p)
-	if _, err := Verify(context.Background(), o, mustVersion(t, "2.1.358"), nil); err != nil {
+	if err := Verify(context.Background(), o, mustVersion(t, "2.1.358"), nil); err != nil {
 		t.Fatal(err)
 	}
 	find(t, o, program(t), "2.1.358")
@@ -316,7 +316,7 @@ func TestARealClaudeCodeHasEveryCapability(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Verify(context.Background(), c, v, nil); err != nil {
+		if err := Verify(context.Background(), c, v, nil); err != nil {
 			t.Error(err)
 		}
 		got := find(t, c, exe, v.String())

@@ -324,6 +324,15 @@ A request for a nestbox change was refused, for its caller or for its content; t
 - Message: `<subject> refused: not from a terminal of your own (<reason>).`
 - Module: shared (events)
 
+### `claude_capability_lost`
+
+A Claude Code version lacks something that the services need. A new version is then not used, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version; when updates are off, once you run nestbox update run. The version in use stays in use, and only a service whose setting needs what is lacking starts without it.
+
+- Message: `Claude Code <version> is not used: it lacks <what>, which <setting> needs.`
+- Message: `Claude Code <version> stays in use, though it lacks <what>, which <setting> needs; <instead>.`
+- Message: `Claude Code <version> is not used: it lacks <what>, which <setting> needs; <in_use> is below the minimum, so no service starts: change <setting> so that the services can start.`
+- Module: capabilities
+
 ### `claude_repaired`
 
 A missing or damaged Claude Code executable was repaired, and how. When it could not be repaired, the record says so and that the services move to another version, each once it is idle.
@@ -403,10 +412,11 @@ A folder's service settings file was changed, probably by a command in a session
 
 ### `settings_rolled_back`
 
-A service did not come online with its new start options and the last ones that worked were put back; the reason, the settings put back and the end of the service's output are in the event's fields.
+A service did not come online with its new start options and the last ones that worked were put back; the reason, the settings put back and the end of the service's output are in the event's fields. Or a service did not start with an option that the Claude Code version in use lacks, and that option was taken out.
 
 - Message: `Failed to start with the options of <change> (<reason>); the previous ones were restored: run 'nestbox changes show <change>' to see what it set.`
 - Message: `Failed to start with the options of <change> (<reason>, last output "<last_output>"); the previous ones were restored: run 'nestbox changes show <change>' to see what it set.`
+- Message: `Failed to start (<reason>): Claude Code <version> lacks <what>, which was taken out of the start options.`
 - Module: changes
 
 ### `version_rolled_back`

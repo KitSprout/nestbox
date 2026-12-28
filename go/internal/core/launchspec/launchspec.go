@@ -22,7 +22,7 @@ const (
 	WaitsForClaude      = "claude_unavailable"  // a usable Claude Code; only of a kind whose program that is
 	WaitsForEnvironment = "waiting_environment" // the environment that services inherit
 	WaitsForPreparation = "waiting_preparation" // an extension that is not ready to run
-	WaitsForSettings    = "waiting_settings"    // a copy of the settings in force, or the service's settings file
+	WaitsForSettings    = "waiting_settings"    // a copy of the settings in force, the service's settings file, or what its Claude Code can do of what they ask
 )
 
 // NoExecutable is Missing where no module gave the program.
@@ -46,10 +46,9 @@ type Draft struct {
 	// file in place for its part of the spec does it then, and only then;
 	// otherwise the running service's files stay as they are.
 	Sending bool
-	// KeepsEnvironment says whether the Claude Code of Exe can keep a
-	// service's environment without a first session; nil while it is not
-	// known. The module that gives Exe sets it.
-	KeepsEnvironment *bool
+	// ClaudeVersion is the version of the Claude Code that Exe is, by which what it
+	// can do is asked. The module that gives Exe sets it.
+	ClaudeVersion string
 	// Keep has the keeper keep the spec it holds, whatever a new one would be. It
 	// is for a kind whose changed spec is sent at once (decl.ServiceKind): nothing
 	// of the service's own changed, and an environment that did restarts nothing.

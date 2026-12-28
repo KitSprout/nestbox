@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -161,20 +162,27 @@ func WithClaude(f func(c core.Core, exe string) (claudecli.Claude, error)) Optio
 	return func(m *Module) { m.newClaude = f }
 }
 
+// WithNeeds sets what a version has to have for the services to start as the
+// settings say; the default is what nestbox needs whatever they say.
+func WithNeeds(f func(*settings.Set) []claudecheck.Need) Option {
+	return func(m *Module) { m.needs = f }
+}
+
 // Module manages the Claude Code versions.
 type Module struct {
 	c         core.Core
 	newDist   func(core.Core) (download.Dist, error)
 	newClaude func(core.Core, string) (claudecli.Claude, error)
+	needs     func(*settings.Set) []claudecheck.Need
 	dist      download.Dist
 	scale     float64 // WithTimerScale; zero is 1
 
 	channel, active, previous string
 	vers                      map[string]*version
-	keeps                     map[string]*bool // version -> whether it can keep an environment; nil while it is read
 	ro                        rollout.State
 	resumed                   bool
 	taking                    atomic.Bool // a check or a download is in progress; the sweep's worker reads it
+	took                      *fetched    // a version just verified, until its rollout begins
 	takeNow                   bool        // update now said not to wait for idle, for the version being taken
 	sweepListed               func()      // a test's hook: the sweep's worker has listed the folder
 	timer                     *core.Timer
@@ -220,7 +228,8 @@ const stateDownloading = "downloading"
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{vers: map[string]*version{}, keeps: map[string]*bool{}, hookAt: map[string]time.Time{}, silent: map[string]time.Time{}, runLog: map[string]runLogState{}, silentRuns: map[string]int{}, told: map[string]string{}}
+	m := &Module{vers: map[string]*version{}, hookAt: map[string]time.Time{}, silent: map[string]time.Time{}, runLog: map[string]runLogState{}, silentRuns: map[string]int{}, told: map[string]string{}}
+	m.needs = func(*settings.Set) []claudecheck.Need { return claudecheck.Always() }
 	m.newDist = func(c core.Core) (download.Dist, error) {
 		return download.Official(c.Layout(), c.Clock(), c.Log())
 	}
@@ -276,11 +285,6 @@ func (m *Module) Start(c core.Core) error {
 	} else {
 		m.dist = d
 	}
-	for name, v := range m.vers {
-		if v.State != stateDownloading && v.State != rollout.StateBad {
-			m.learnKeeps(name)
-		}
-	}
 	c.Contribute(core.SpecPart(m.spec))
 	c.Contribute(core.StatusPart(m.status))
 	c.Handle(OpHere, m.here)
@@ -293,9 +297,11 @@ func (m *Module) Start(c core.Core) error {
 		m.onlineChanged(ch)
 	}))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, m.settingsChanged))
+	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.takeNeeded() }))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.tellDelays() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	c.On(core.OnNotify(core.NotifyClaudeWanted, core.Act, m.want))
+	c.On(core.OnNotify(core.NotifyClaudeChecked, core.Act, m.taken))
 	// A waiting plugin restart has no notice of its own; the hourly sweep
 	// and every busy or service change look at the waits.
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.tellDelays() }))
@@ -521,15 +527,13 @@ func (m *Module) setVersion(name, state, reason string) {
 // versionFor is the version the folder's service is to run.
 func (m *Module) versionFor(folder string) string { return m.ro.VersionFor(folder, m.active) }
 
-// spec gives the folder's service its executable and says what it can do.
+// spec gives the folder's service its executable and says its version.
 // A version below nestbox's minimum is never given, and the folder is held
 // (holdBelowMinimum), so no service starts, also from a launch spec the keeper
 // holds from before, and online says why.
 func (m *Module) spec(folder string, d *core.SpecDraft) {
 	if v := m.versionFor(folder); v != "" && !belowMinimum(v) {
-		d.Exe = m.c.Layout().ClaudeExe(v)
-		m.learnKeeps(v)
-		d.KeepsEnvironment = m.keeps[v]
+		d.Exe, d.ClaudeVersion = m.c.Layout().ClaudeExe(v), v
 	}
 }
 
@@ -697,6 +701,9 @@ func (m *Module) advance() {
 	}
 	defer m.wantedLook()
 	m.hurryWanted()
+	if !m.ro.Over() {
+		m.holdLacking()
+	}
 	if m.ro.Over() || m.c.Facts().Keeper().State != facts.KeeperRunning {
 		return
 	}

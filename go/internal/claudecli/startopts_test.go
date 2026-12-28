@@ -3,9 +3,6 @@ package claudecli
 import (
 	"strings"
 	"testing"
-
-	"nestbox/internal/claudetext"
-	"nestbox/internal/fakeclaude"
 )
 
 func TestAnOptionNestboxSetsIsRefusedNamingTheSettingToUse(t *testing.T) {
@@ -46,25 +43,10 @@ func TestEveryOptionNestboxSetsItselfIsRefused(t *testing.T) {
 	}
 }
 
-func TestStartOptionsAreCheckedAgainstTheVersionsHelp(t *testing.T) {
+func TestFlagsAreCheckedWhateverTheVersion(t *testing.T) {
 	t.Parallel()
-	help := claudetext.ParseHelp(fakeclaude.DefaultHelp())
-	got := CheckStartOptions(StartOptions{Mode: "wild", ExtraFlags: []string{"--verbose", "--nonsense", "--blocked", "--name=x"}},
-		[]string{"--blocked"}, &help)
-	text := strings.Join(got, "\n")
-	for _, want := range []string{"--name is set by nestbox", "--blocked is in blacklist.flags",
-		"does not accept --nonsense", "wild is not a permission mode"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("no problem naming %q in:\n%s", want, text)
-		}
-	}
-	if strings.Contains(text, "--verbose") {
-		t.Errorf("an option the help defines is refused:\n%s", text)
-	}
-	if got := CheckStartOptions(StartOptions{Mode: "plan", ExtraFlags: []string{"--verbose"}}, nil, &help); len(got) != 0 {
-		t.Errorf("valid options: %q", got)
-	}
-	if got := CheckStartOptions(StartOptions{ExtraFlags: []string{"--anything"}}, nil, nil); len(got) != 0 {
-		t.Errorf("without a help only nestbox's own checks run: %q", got)
+	got := strings.Join(CheckFlags([]string{"--verbose", "--blocked=1", "--name=x"}, false, []string{"--blocked", "--name"}), "\n")
+	if !strings.Contains(got, "--name is set by nestbox") || !strings.Contains(got, "--blocked is in blacklist.flags") || strings.Count(got, "\n") != 1 {
+		t.Errorf("problems:\n%s", got)
 	}
 }

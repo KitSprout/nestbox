@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/claudecheck"
+	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/whenidle"
@@ -31,7 +33,8 @@ type world struct {
 	c       core.Core
 	root    string
 	locator ccsettings.Locator
-	keeps   *bool // what the version module says of the Claude Code in use
+	keeps   claudecheck.Result // whether the Claude Code in use keeps an environment; "" while it is not known
+	options []string           // the start options that its help lists
 
 	mu       sync.Mutex
 	login    []string
@@ -39,6 +42,9 @@ type world struct {
 	reads    int
 	busy     map[string]bool
 }
+
+// claudeV is the Claude Code version of every service.
+const claudeV = "2.1.350"
 
 type standIn struct{ w *world }
 
@@ -48,7 +54,16 @@ func (s standIn) Start(c core.Core) error {
 	s.w.c = c
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 		d.Exe, d.Cwd = "/c/claude", s.w.project(folder)
-		d.KeepsEnvironment = s.w.keeps
+		d.ClaudeVersion = claudeV
+	}))
+	c.Contribute(core.CapabilityReader(func(version, name string) (claudecheck.Finding, bool) {
+		if version != claudeV {
+			s.w.t.Errorf("asked for %s of %q", name, version)
+		}
+		if name == "start_options" {
+			return claudecheck.Finding{Capability: name, Result: claudecheck.Yes, By: decl.FoundByHelp, Detail: s.w.options}, true
+		}
+		return claudecheck.Finding{Capability: name, Result: s.w.keeps}, s.w.keeps != ""
 	}))
 	for _, f := range c.Facts().Folders() {
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), s.w.busy[f]))
@@ -78,7 +93,7 @@ func newWorldWith(t *testing.T, folders []string, before func(*world)) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, root: root, busy: map[string]bool{}, login: baseLogin, keeps: new(bool)}
+	w := &world{t: t, root: root, busy: map[string]bool{}, login: baseLogin, keeps: claudecheck.No, options: []string{claudecli.NoFirstSession}}
 	w.locator = ccsettings.Locator{UserSettings: filepath.Join(root, "user", "settings.json"),
 		ManagedDir: filepath.Join(root, "managed")}
 	if before != nil {

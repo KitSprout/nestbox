@@ -216,8 +216,9 @@ func (m *Module) sweep(any) {
 }
 
 // tellVersions says which versions are there. The row of a bad or held one
-// stays when its executable is deleted; it is not there then. A version below
-// the minimum runs no service.
+// stays when its executable is deleted; it is not there then, but for one held for
+// what it lacks: what was found out of it says when it is tried again. A version
+// below the minimum runs no service.
 func (m *Module) tellVersions() {
 	var list []core.ClaudeVersion
 	for name, v := range m.vers {
@@ -225,10 +226,12 @@ func (m *Module) tellVersions() {
 		if v.State == stateDownloading {
 			continue
 		}
-		if _, err := os.Lstat(m.c.Layout().ClaudeExe(name)); put && err != nil {
+		_, err := os.Lstat(m.c.Layout().ClaudeExe(name))
+		gone := put && err != nil
+		if gone && v.Reason != reasonCapability {
 			continue
 		}
-		list = append(list, core.ClaudeVersion{Version: name, Usable: v.State != rollout.StateBad && !belowMinimum(name)})
+		list = append(list, core.ClaudeVersion{Version: name, Usable: !gone && v.State != rollout.StateBad && !belowMinimum(name)})
 	}
 	slices.SortFunc(list, func(a, b core.ClaudeVersion) int { return compareStrings(a.Version, b.Version) })
 	m.c.Notify(core.NotifyClaudeVersions, list)

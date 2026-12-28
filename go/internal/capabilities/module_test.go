@@ -2,17 +2,24 @@ package capabilities
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
 
@@ -27,6 +34,8 @@ type teller struct {
 	list []core.ClaudeVersion
 	// repaired is called once a repair was told.
 	repaired func()
+	// waits is the version whose text the services' launch specs wait for.
+	waits string
 }
 
 func (*teller) Name() string       { return "teller" }
@@ -34,6 +43,13 @@ func (*teller) Declare(*decl.Decl) {}
 func (w *teller) Start(c core.Core) error {
 	w.c = c
 	c.On(core.OnNotify(core.NotifyClaudeRepaired, core.Observe, func(any) { w.repaired() }))
+	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) {
+		if _, known := core.Capability(c, w.waits, "keep_environment"); w.waits == "" || !known {
+			d.WaitFor("waiting_settings", "a text")
+			return
+		}
+		d.Exe, d.Cwd = "/c/claude", "/srv"
+	}))
 	c.At(c.Now(), core.Act, "tell", func() { c.Notify(core.NotifyClaudeVersions, w.list) })
 	return nil
 }
@@ -56,6 +72,12 @@ type env struct {
 	broken   map[string]error
 	// begun is called when a look at a version begins.
 	begun func()
+	// refused: no version can be asked at all.
+	refused bool
+	// slow: the commands of a version take a minute.
+	slow bool
+	// needs is what the settings need beside nestbox itself.
+	needs []claudecheck.Need
 }
 
 func newEnv(t *testing.T, broken map[string]error, list ...core.ClaudeVersion) *env {
@@ -66,8 +88,16 @@ func newEnv(t *testing.T, broken map[string]error, list ...core.ClaudeVersion) *
 			plant(t, l, v, claudetext.KeepEnvironment+" "+claudetext.ConsentKey)
 		}
 	}
-	e.Harness = coretest.New(t, coretest.Options{Before: before}, New(WithClaude(func(_ core.Core, exe string) (claudecheck.Program, error) {
+	e.Harness = coretest.New(t, coretest.Options{Folders: []string{}, Before: before, WorkerTakes: func(name string) time.Duration {
+		if e.slow && strings.HasSuffix(name, "capabilities.commands") {
+			return time.Minute
+		}
+		return 0
+	}}, New(WithNeeds(func(*settings.Set) []claudecheck.Need { return append(claudecheck.Always(), e.needs...) }), WithClaude(func(_ core.Core, exe string) (claudecheck.Program, error) {
 		v := filepath.Base(filepath.Dir(exe))
+		if e.refused {
+			return nil, errors.New("refused")
+		}
 		if e.begun != nil {
 			e.begun()
 		}
@@ -335,5 +365,238 @@ func TestAWriteThatFailsLosesNothing(t *testing.T) {
 	e.Restart()
 	if n := len(e.rows(newV)); n != len(claudecheck.Capabilities) {
 		t.Errorf("%d rows", n)
+	}
+}
+
+func (e *env) capability(v, name string) (claudecheck.Result, bool) {
+	f, known := core.Capability(e.w.c, v, name)
+	return f.Result, known
+}
+
+// The other modules get what was found of a version, whatever else is there, and
+// "not known yet" while it is being found out.
+func TestTheOtherModulesAreToldWhatAVersionCanDo(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	plant(t, e.Layout, oldV, claudetext.ConsentKey)
+	during := true
+	e.begun = func() {
+		_, during = e.capability(newV, "keep_environment")
+		e.begun = nil
+	}
+	e.tell(usable(oldV), usable(newV))
+	if during {
+		t.Error("known while it was being found out")
+	}
+	for v, want := range map[string]claudecheck.Result{oldV: claudecheck.No, newV: claudecheck.Yes} {
+		if got, known := e.capability(v, "keep_environment"); got != want || !known {
+			t.Errorf("%s: %q, known %v", v, got, known)
+		}
+	}
+	if f, known := core.Capability(e.w.c, newV, "permission_mode"); !known || len(f.Detail) != 6 {
+		t.Errorf("the modes: %+v", f)
+	}
+	if got, known := e.capability("", "keep_environment"); got != claudecheck.Unknown || !known {
+		t.Errorf("no version: %q, known %v", got, known)
+	}
+	before := e.asked(newV)
+	e.Restart()
+	if got, known := e.capability(newV, "keep_environment"); got != claudecheck.Yes || !known || e.asked(newV) != before {
+		t.Errorf("after a restart: %q, known %v", got, known)
+	}
+}
+
+// A service's launch spec can wait for a text of the program file, so the search
+// waits for no command of any version, and a spec that waited is built at once.
+func TestTheTextsWaitForNoCommand(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.slow = true
+	plant(t, e.Layout, newV, "damaged")
+	e.w.repaired = func() { plant(t, e.Layout, newV, claudetext.KeepEnvironment) }
+	e.w.waits = newV
+	e.tell(usable(oldV), usable(newV))
+	if _, known := e.capability(oldV, "start_options"); known {
+		t.Fatal("the commands of the first version are over")
+	}
+	e.w.c.Notify(core.NotifyClaudeRepaired, newV)
+	e.Settle()
+	if got, known := e.capability(newV, "keep_environment"); got != claudecheck.Yes || !known {
+		t.Errorf("the repaired one: %q, known %v", got, known)
+	}
+	if specs, _, _ := e.Keeper.State(); specs[ipc.Folder(core.EntryFolder)].Exe == "" {
+		t.Errorf("the spec that waited was not built: %+v", specs)
+	}
+}
+
+// A text missing from a damaged program file is looked for again by the next
+// warden, whoever put the file right.
+func TestATextThatWasMissingIsLookedForAgainByTheNextWarden(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	plant(t, e.Layout, newV, "cut off")
+	e.tell(usable(newV))
+	if got, _ := e.capability(newV, "keep_environment"); got != claudecheck.No {
+		t.Fatalf("the damaged one: %q", got)
+	}
+	plant(t, e.Layout, newV, claudetext.KeepEnvironment)
+	e.w.list = []core.ClaudeVersion{usable(newV)}
+	e.Restart()
+	if got, _ := e.capability(newV, "keep_environment"); got != claudecheck.Yes {
+		t.Errorf("put right: %q", got)
+	}
+}
+
+// A look that ends without an answer ends the wait too: what cannot be told
+// counts as there, and holds no service.
+func TestNothingWaitsForALookThatFailed(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	if err := os.Remove(e.Layout.ClaudeExe(newV)); err != nil {
+		t.Fatal(err)
+	}
+	e.tell(usable(newV))
+	if got, known := e.capability(newV, "keep_environment"); got != claudecheck.Unknown || !known {
+		t.Errorf("no program file: %q, known %v", got, known)
+	}
+	e.refused = true
+	if _, known := e.capability(oldV, "keep_environment"); known {
+		t.Error("known without a look")
+	}
+	e.Settle()
+	for _, name := range []string{"keep_environment", "start_options"} {
+		if got, known := e.capability(oldV, name); got != claudecheck.Unknown || !known {
+			t.Errorf("%s of a version that cannot be asked: %q, known %v", name, got, known)
+		}
+	}
+}
+
+// A version that nobody told of is looked at when it is asked for, and one that
+// gave no answer again after a while.
+func TestAVersionIsLookedAtWhenItIsAskedFor(t *testing.T) {
+	t.Parallel()
+	broken := map[string]error{newV: claudecli.ErrNoAnswer}
+	e := newEnv(t, broken)
+	if _, known := e.capability(newV, "start_options"); known {
+		t.Fatal("known without a look")
+	}
+	e.Settle()
+	delete(broken, newV)
+	n := e.asked(newV)
+	e.Advance(lookAgain - time.Second)
+	if got, known := e.capability(newV, "start_options"); got != claudecheck.Unknown || !known {
+		t.Errorf("without an answer: %q, known %v", got, known)
+	}
+	e.Settle()
+	if e.asked(newV) != n {
+		t.Error("asked again at once")
+	}
+	e.Advance(time.Second)
+	e.capability(newV, "start_options")
+	e.Settle()
+	if got, _ := e.capability(newV, "start_options"); got != claudecheck.Yes {
+		t.Errorf("asked again: %q", got)
+	}
+	e.tell()
+	if _, known := e.capability(newV, "start_options"); known {
+		t.Error("a version that is gone is still known")
+	}
+}
+
+func (e *env) lost() []string {
+	var out []string
+	for _, ev := range e.EventsOf("claude_capability_lost") {
+		out = append(out, ev.What)
+	}
+	return out
+}
+
+func option(name, folder string) claudecheck.Need {
+	return claudecheck.Need{Capability: "start_options", Item: name, Key: "folder.service.extra_flags", Folder: folder}
+}
+
+// A new version that lacks what the settings need is told of once for each thing,
+// whatever needs it, by a later check and the next warden no more.
+func TestWhatANewVersionLacksIsToldOnce(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil, usable(oldV))
+	plant(t, e.Layout, newV, claudetext.ConsentKey)
+	e.needs = []claudecheck.Need{option("--gone", "a"), option("--gone", "b"), option("--name", "a"), {Capability: "keep_environment", Key: "entry.create_session"}}
+	checked := core.ClaudeChecked{Version: newV, Found: []claudecheck.Finding{
+		{Capability: "login_state", Result: claudecheck.Yes, By: decl.FoundByAnswer},
+		{Capability: "start_options", Result: claudecheck.Yes, By: decl.FoundByHelp, Detail: append([]string{"--other"}, claudecheck.ServiceOptions...)},
+		{Capability: "keep_environment", Result: claudecheck.No, By: decl.FoundByText}}}
+	want := []string{"Claude Code " + newV + " is not used: it lacks the start option --gone, which folder.service.extra_flags of a (and 1 more) needs.",
+		"Claude Code " + newV + " is not used: it lacks the start option --keep-environment, which entry.create_session needs."}
+	for range 2 {
+		e.w.c.Notify(core.NotifyClaudeChecked, checked)
+		e.Settle()
+		if got := e.lost(); !slices.Equal(sorted(got), sorted(want)) {
+			t.Fatalf("told %q", got)
+		}
+		e.w.list = []core.ClaudeVersion{usable(oldV), usable(newV)}
+		e.Restart()
+	}
+	e.w.c.Publish(facts.SetClaudeInUse(newV)) // which is another matter, told once too
+	e.Settle()
+	e.w.c.Notify(core.NotifySettings, nil)
+	e.Settle()
+	if got := e.lost(); len(got) != 4 || !slices.ContainsFunc(got, func(s string) bool {
+		return strings.HasSuffix(s, "which entry.create_session needs; the service starts with a session of its own.")
+	}) {
+		t.Errorf("in use: told %q", got)
+	}
+}
+
+func sorted(s []string) []string { return slices.Sorted(slices.Values(s)) }
+
+// The version in use stays in use and is told of too: at the look at it, when it
+// comes into use and when a setting typed into a file needs more of it.
+func TestWhatTheVersionInUseLacksIsTold(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.tell(usable(oldV), usable(newV))
+	if got := e.lost(); len(got) != 0 {
+		t.Fatalf("told %q with nothing lacking", got)
+	}
+	e.needs = []claudecheck.Need{option("--gone", "a")}
+	e.w.c.Publish(facts.SetClaudeInUse(newV))
+	e.Settle()
+	const first = "Claude Code " + newV + " stays in use, though it lacks the start option --gone, which folder.service.extra_flags of a needs; " +
+		"a service that does not start with it starts without it."
+	if got := e.lost(); !slices.Equal(got, []string{first}) {
+		t.Fatalf("told %q", got)
+	}
+	e.needs = append(e.needs, option("--more", "a"))
+	for range 2 {
+		e.w.c.Notify(core.NotifySettings, nil)
+		e.Settle()
+	}
+	if got := e.lost(); len(got) != 2 {
+		t.Errorf("told %q", got)
+	}
+}
+
+// Where the version in use is below the lowest that nestbox runs, the event says
+// which setting to change so that the services start; nestbox's own need is none.
+func TestTheEventNamesTheSettingThatKeepsTheServicesOff(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.w.c.Publish(facts.SetClaudeInUse("2.1.330"))
+	e.needs = []claudecheck.Need{option("--gone", "a")}
+	e.w.c.Notify(core.NotifyClaudeChecked, core.ClaudeChecked{Version: newV, Found: []claudecheck.Finding{
+		{Capability: "login_state", Result: claudecheck.No, By: decl.FoundByAnswer},
+		{Capability: "start_options", Result: claudecheck.Yes, By: decl.FoundByHelp, Detail: claudecheck.ServiceOptions}}})
+	e.Settle()
+	var got []string
+	for _, ev := range e.EventsOf("claude_capability_lost") {
+		got = append(got, ev.What+"|"+ev.ToDo)
+	}
+	want := []string{
+		"Claude Code " + newV + " is not used: it lacks an answer that says whether anyone is logged in, which nestbox needs.|",
+		"Claude Code " + newV + " is not used: it lacks the start option --gone, which folder.service.extra_flags of a needs; 2.1.330 is below the minimum, so no service starts.|" +
+			"Change folder.service.extra_flags of a so that the services can start."}
+	if !slices.Equal(sorted(got), sorted(want)) {
+		t.Errorf("told %q", got)
 	}
 }

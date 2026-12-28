@@ -187,6 +187,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `AccountReader` | reader | the accounts the login was read as |
   | `ModeReader` | reader | the permission mode a folder's sessions start in |
   | `LineTaker` | reader | whether a session in a permission mode takes a line from outside |
+  | `CapabilityReader` | reader | what is known of a capability of a Claude Code version |
   | `SubscriptionReader` | reader | what a session subscribed to itself |
   | `KeepPart` | refused content | the place where the content of a refused input is kept |
   | `BeforeHello` | hello check | a check that a new warden passes before it answers the keeper |

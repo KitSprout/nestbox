@@ -139,7 +139,7 @@ type Core interface {
 	// Contribute adds one of the module's contributors: StatusPart,
 	// TextPart, SpecPart, ImpactPart, SettingPart, KeepPart, BeforeHello,
 	// SessionReader, FolderReader, SubscriptionReader, TalkReader, LineTaker,
-	// ModeReader, HandPlacer, AccountReader, OnlineReader, ReportPart, ReportAccounts or
+	// ModeReader, CapabilityReader, HandPlacer, AccountReader, OnlineReader, ReportPart, ReportAccounts or
 	// TokenCounter. Status, Text, Impact and SettingSays ask every contributor
 	// of their kind, in the order they were added.
 	Contribute(p Part)

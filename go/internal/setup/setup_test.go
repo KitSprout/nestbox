@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/clock"
 	"nestbox/internal/download"
@@ -350,6 +351,22 @@ func TestAClaudeCodeThatFailsVerificationIsNotRecorded(t *testing.T) {
 	}
 	contains(t, err.Error(), "failed verification")
 	if rows := m.rows(""); rows[stepClaude] != "" || rows[stepClaude+":info"] != "" {
+		t.Errorf("recorded: %v", rows)
+	}
+}
+
+// A version that lacks what the settings need is not taken, and the user is told
+// which setting needs it.
+func TestAClaudeCodeThatLacksWhatASettingNeedsIsNotTaken(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.cfg.Needs = []claudecheck.Need{{Capability: "permission_mode", Item: "wild", Key: "entry.permission_mode"}}
+	err := m.run()
+	if err == nil {
+		t.Fatal("install went on")
+	}
+	contains(t, err.Error(), "is not used: it lacks the permission mode wild, which entry.permission_mode needs")
+	if rows := m.rows(""); rows[stepClaude] != "" {
 		t.Errorf("recorded: %v", rows)
 	}
 }

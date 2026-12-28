@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -102,6 +103,12 @@ func LineTaker(fn func(folder, mode string) bool) Part {
 // ModeReader contributes the permission mode a folder's sessions start in.
 func ModeReader(fn func(folder string) string) Part {
 	return Part{func(h *handle) { h.w.modeReader = fn }}
+}
+
+// CapabilityReader contributes what is known of a capability of a Claude Code
+// version.
+func CapabilityReader(fn func(version, name string) (claudecheck.Finding, bool)) Part {
+	return Part{func(h *handle) { h.w.capabilityReader = fn }}
 }
 
 // HandPlacer contributes where a session the user opened by hand is: the
@@ -202,6 +209,19 @@ func StartMode(c Core, folder string) string {
 		return ""
 	}
 	return h.w.modeReader(folder)
+}
+
+// Capability is what was found out of a capability of a Claude Code version, by
+// the version that the service in question runs; no other part of the program
+// compares version numbers. known is false while it is being found out. What
+// nothing could tell is Unknown, and counts as there; so is everything where no
+// module keeps it.
+func Capability(c Core, version, name string) (f claudecheck.Finding, known bool) {
+	h, ok := c.(*handle)
+	if !ok || h.w.capabilityReader == nil {
+		return claudecheck.Finding{Capability: name, Result: claudecheck.Unknown}, true
+	}
+	return h.w.capabilityReader(version, name)
 }
 
 // SessionAddresses maps the id and the local id of every recorded session

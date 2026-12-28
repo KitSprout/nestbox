@@ -47,12 +47,12 @@ func Declarations() []*decl.Decl { return programDecls() }
 func modules() []core.Module {
 	return []core.Module{
 		status.New(),
-		changes.New(), // before folders: the confirmed copies are in force when it reads the list
+		changes.New(changes.WithNeeds(launch.Needs, launch.Without)), // before folders: the confirmed copies are in force when it reads the list
 		folders.New(),
 		bootfile.New(),
 		sessions.New(),
-		claudever.New(),
-		capabilities.New(),
+		claudever.New(claudever.WithNeeds(launch.Needs)),
+		capabilities.New(capabilities.WithNeeds(launch.Needs)),
 		launch.New(), // after claudever: a start option depends on the program file it chose
 		selfupdate.New(selfupdate.WithSetSize(dataSetSize)),
 		online.New(),

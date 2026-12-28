@@ -29,7 +29,7 @@ func TestATextIsFoundWhereverTheReadsCutIt(t *testing.T) {
 
 func TestAProgramFileThatCannotBeReadIsAnError(t *testing.T) {
 	t.Parallel()
-	if ok, err := KeepsEnvironment(context.Background(), filepath.Join(t.TempDir(), "none")); ok || err == nil {
+	if ok, err := HoldsTexts(context.Background(), filepath.Join(t.TempDir(), "none"), "a text"); ok != nil || err == nil {
 		t.Fatalf("%v %v", ok, err)
 	}
 }

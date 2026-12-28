@@ -83,8 +83,8 @@ var (
 			"archive it. With the spawn mode `session` the service always starts with its one session.\n\n"+
 			"When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry "+
 			"then shows as another computer in the app, with none of the sessions of before; changed back, it is the "+
-			"earlier computer again. A Claude Code version that cannot keep sessions this way starts the entry with a "+
-			"session."),
+			"earlier computer again. A new Claude Code version that cannot keep sessions this way is not used; where "+
+			"the one in use cannot, the entry starts with a session."),
 		settings.Example("true", "Have a session in the entry from its start."))
 	keyEntryFlags = settings.Strings("entry.extra_flags", []string{}, decl.Entry,
 		settings.Confirm(decl.Confirmed), settings.Effect(decl.AtRestart), settings.Valid(validFlagsEntry),
@@ -124,8 +124,8 @@ var (
 			"archive it. With the spawn mode `session` the service always starts with its one session.\n\n"+
 			"When the change is applied, it is about five minutes until Claude Code accepts the folder again. The folder "+
 			"then shows as another computer in the app, with none of the sessions of before; changed back, it is the "+
-			"earlier computer again. A Claude Code version that cannot keep sessions this way starts the folder with a "+
-			"session."),
+			"earlier computer again. A new Claude Code version that cannot keep sessions this way is not used; where "+
+			"the one in use cannot, the folder starts with a session."),
 		settings.Example("true", "Have a session in a folder from its start."))
 	keyFolderFlags = settings.Strings("folder.service.extra_flags", []string{}, decl.Folder,
 		settings.Confirm(decl.Confirmed), settings.Effect(decl.AtRestart), settings.Valid(validFlagsFolder),
