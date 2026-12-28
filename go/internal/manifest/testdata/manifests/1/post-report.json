@@ -1,0 +1,13 @@
+{
+  "interface": 1,
+  "name": "post-report",
+  "version": "1.0.0",
+  "brief": "post the report of this computer to an address",
+  "docs": "./README.md",
+  "needs": { "nestbox": "0.4.0", "programs": ["curl"], "platforms": ["linux", "macos"] },
+  "settings": [
+    { "key": "url", "ask": "The address to post to", "default": "http://127.0.0.1:8765/report" },
+    { "key": "token", "ask": "A token the receiver asks for", "secret": true, "optional": true }
+  ],
+  "report": { "every": "live", "run": ["./src/send.sh"] }
+}

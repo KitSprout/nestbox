@@ -21,6 +21,8 @@ type Handing struct {
 	Extension string
 	// Entry finds in the manifest what is run for it and how long that may
 	// take; refused says why there is nothing.
+	// Needs is the capability it is for: while that is passed over, it waits.
+	Needs string
 	Entry func(m *manifest.Manifest) (run []string, limit time.Duration, refused string)
 	Input []byte
 	// Item are the variables that tell of an item (Run.Item).
@@ -70,6 +72,9 @@ func (h Handing) Do(ctx context.Context, lay layout.Layout, version string, clk 
 		return Outcome{Later, "it is not installed"}
 	case x.Problem != "":
 		return Outcome{Later, x.Problem}
+	}
+	if why := x.passedOver(h.Needs); why != "" {
+		return Outcome{Later, why}
 	}
 	run, limit, refused := h.Entry(x.Manifest)
 	if refused != "" {

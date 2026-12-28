@@ -39,6 +39,33 @@ func taker(t *testing.T, body string) (layout.Layout, Runner, []string) {
 	return lay, Programs(lay, "0.4.0", clock.Real(), nil), []string{"PATH=/usr/bin:/bin", "NESTBOX_EXT_NAME=other"}
 }
 
+// An extension changed in place to interface 2 gets nothing while this nestbox does
+// not run that: its items wait, and its program is not started.
+func TestAnItemWaitsForAnExtensionOfAnInterfaceNotRunYet(t *testing.T) {
+	lay, run, env := taker(t, "touch started")
+	file := filepath.Join(lay.Home, "ci", manifest.File)
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const command = `, "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`
+	for number, why := range map[string]string{
+		`"interface": 2`: "it asks for messages, which this version of nestbox does not run yet",
+		`"interface": 2, "optional": ["messages"]` + command: "it asks for messages, which this version of nestbox does not run",
+		`"interface": 9`: "interface 9 is not served by this version",
+	} {
+		if err := os.WriteFile(file, []byte(strings.Replace(string(b), extdir.Interface, number, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if o := run(context.Background(), reply(), env); o.End != extension.Later || o.Reason != why {
+			t.Errorf("%s: %+v", number, o)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(lay.ExtensionData("ci"), "started")); err == nil {
+		t.Error("its program was started")
+	}
+}
+
 func reply() Task {
 	return Task{ID: "msg-1", Extension: "ci", Kind: manifest.TakesReply, Senders: []string{"web"},
 		Form: Form{Schema: FormSchema, ID: "msg-1", Kind: manifest.TakesReply, At: start, Text: "use 'main'\n$HOME", From: "box/web/3",

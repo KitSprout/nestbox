@@ -368,6 +368,30 @@ var chatHead = extdir.Head("chat", "1.0.0", "b") + `, "commands": [{"name": "go"
 
 const chatTake = `"subscribe": [{"kind": "message", "run": ["./take.sh"]}]`
 
+// The warden is told of an extension in place that its author changed to a number
+// of which nothing is run, so that it stops what still runs; what the user chose
+// for it stays.
+func TestUpdateAndSetTellTheWardenOfAnExtensionThatRests(t *testing.T) {
+	for _, command := range []string{"update", "set"} {
+		env := demo(t, nil)
+		w := &messagesWarden{into: []string{"web"}}
+		env.Client = w
+		put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extension.Sending{Folders: []string{"web"},
+			From: extension.Allowed{All: true}, Handling: extension.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
+		put(strings.Replace(chatHead, extdir.Interface, `"interface": 2`, 1) + `, "messages": {"send": "what others write"}}`)
+		code, _, errOut := manage(env, nil, "extensions", command, "chat")
+		if code != 1 || !strings.Contains(errOut, "chat cannot be used: it asks for messages, which this version of nestbox does not run yet") {
+			t.Errorf("%s: %d %q", command, code, errOut)
+		}
+		if len(w.changed) == 0 {
+			t.Errorf("%s did not tell the warden", command)
+		}
+		if s, ok := extension.SendingOf(env.Layout, "chat"); !ok || len(s.Folders) != 1 {
+			t.Errorf("%s: what was chosen is %+v", command, s)
+		}
+	}
+}
+
 func TestAnExtensionInPlaceWhoseManifestHasNoMessagesAnyMoreLosesWhatWasChosenForThem(t *testing.T) {
 	env := demo(t, nil)
 	w := &messagesWarden{into: []string{"web"}}

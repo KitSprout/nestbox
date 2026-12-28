@@ -80,6 +80,6 @@ func Programs(lay layout.Layout, version string, clk clock.Clock, log *logx.Logg
 		if err != nil {
 			return extension.Outcome{End: extension.Fault, Reason: err.Error()}
 		}
-		return extension.Handing{Extension: t.Extension, Entry: t.entry, Input: input, Item: t.Form.variables(), Log: log}.Do(ctx, lay, version, clk, environ)
+		return extension.Handing{Extension: t.Extension, Needs: manifest.MessagesCapability.Name, Entry: t.entry, Input: input, Item: t.Form.variables(), Log: log}.Do(ctx, lay, version, clk, environ)
 	}
 }

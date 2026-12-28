@@ -385,3 +385,386 @@ The [website](https://kitsprout.github.io/nestbox/extensions/) shows the list, a
 - In the services' Claude Code sessions each query and action is an MCP tool, `ext_<name>_<command>`; open sessions see a new extension without a restart.
 
 An extension's data folder is not in Nestbox's backups. `nestbox uninstall` keeps it; `--purge` deletes it with the rest of Nestbox's data.
+
+## Interface 2
+
+The number in `interface` is that of the whole contract: the manifest, and what Nestbox and the extension exchange. This version serves 1, which the sections above describe, and 2. Within a number the contract only grows, so an extension goes on working when Nestbox is updated.
+
+Of an extension of interface 2 this version runs the commands, with their settings and their environment. One that asks for a capability is refused by `nestbox extensions check` and `add` with a line that names it, unless the manifest has it in `optional`. One that runs in place and is changed so has the state `problem` with that line: none of its programs is started then, `nestbox api send` is refused, and what is sent to it waits in the inbox. A background service that is running from before is stopped with the next `nestbox extensions update <name>` or `set <name>`, or when Nestbox starts again. The same holds for a manifest of interface 2 that is wrong. Where `optional` has it pass over `messages`, `nestbox api send` is refused and what is sent to it waits in the same way.
+
+### What is different from interface 1
+
+| Interface 1 | Interface 2 |
+| --- | --- |
+| an unknown capability refuses the extension | `optional` names the capabilities the extension can do without; `check`, `add` and `nestbox extensions -v` name what was passed over |
+| `messages.subscribe` needs a `run` in each entry | `run` can be left out: the items then go to the service's channel, or are asked for |
+| the kind `status`: how a message of its own ended | the kind `state`: each new state of one, with a choice of states; also `unclaimed`, when no session takes it |
+| - | the kind `event`: the events of Nestbox, by their code |
+| `inbox.kinds`: `["person"]` | `inbox.schemes`: any kind of target, with the words for it |
+| `inbox` needs an entry of the kind `reply` | only beside `messages.send` |
+| `service` has `run` | also `channel`, `window` and `without` |
+| - | `fetch`, `health` and `page` |
+
+### Capabilities
+
+A word in braces stands for what the manifest says there.
+
+<!-- generated: capabilities -->
+
+| Capability | What it is | What the user is told before adding |
+| --- | --- | --- |
+| [`messages`](#part-messages) | It writes messages into the inbox, is given what it takes from there, or both. | Sends messages into the inbox, for the folders you choose below: {send}<br>Gets from the inbox, by running its program: {takes} |
+| [`inbox`](#part-inbox) | It registers targets that sessions can write to, such as people, and carries the messages to them and theirs back. | Carries messages between the sessions here and {names}; Claude can write to them where its row allows.<br>Says of each sender: {sender} |
+| [`fetch`](#part-fetch) | Nestbox runs its program at set times, to look for messages somewhere outside. | Runs by itself every {every} to look for messages. |
+| [`report`](#part-report) | It is given the report of this computer again and again. | Gets a report {every} and sends it where it likes: this computer's name, system and time zone, an id of this installation, your user name and the versions in use; your accounts with e-mail address, organisation, plan and the end of the sign-in, their usage, and the tokens used by hour and model with an estimate of their cost, if counted; each folder's name with its restarts and time offline or asleep. Nothing of your conversations. The first covers the last seven days. To see it: nestbox report |
+| [`service`](#part-service) | Nestbox keeps its program running all the time in the background. | A background service runs all the time and starts with nestbox. |
+| [`health`](#part-health) | Its program says whether it works, for an extension without a channel. | nothing |
+| [`page`](#part-page) | It has a page, which `nestbox <name> open` opens in the browser. | nothing |
+
+In the menu the user chooses:
+
+| Row | For | Choices | Without a change |
+| --- | --- | --- | --- |
+| `Sends messages to` | `messages`, with `send` | folders, the entry one of them | none: one has to be ticked |
+| `Message delivery` | `messages`, with `send` | `Manual`, `Next turn`, `Automatic`, `Ask first` | `Manual` |
+| `Delivery timing` | `messages`, with `Automatic` and `Ask first` | `Immediately`, or every 15 minutes, 30 minutes or hour | every 30 minutes with `Automatic`, immediately with `Ask first` |
+| `Its messages are` | `messages`, with `send` | information only, handled as the user writes there, or requests | information only |
+| `Claude can send it messages` | `messages`, with an entry of `kind` `message` | every folder, some folders, or no | every folder |
+| `Gets these events` | `messages`, with an entry of `kind` `event` | each code of the manifest, on or off | all on |
+| `Looks for messages` | `fetch` | an interval, or `No` | the manifest's `timing` |
+| `Gets a report of this host` | `report` | `Live, with each usage reading`, an interval, or `No` | the manifest's `every` |
+| `Runs its background service` | `service`, in `nestbox extensions set`, and in an update that brings the service | yes or no | yes |
+| `Checks that it works` | `health` | `When it is looked at`, or an interval | `When it is looked at` |
+
+<!-- end: capabilities -->
+
+### The manifest of interface 2
+
+A field whose name starts with `x-` is the author's own note, in every part, and is ignored. Any other field or value that Nestbox does not know refuses the extension, but for two places: in a command it turns off that command, and in a capability that `optional` names it passes over the capability. What is wrong is told with its place, all of it at once.
+
+<!-- generated: manifest -->
+
+The file `nestbox-extension.json` at the extension's root, one JSON object.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `interface` | `2` | required: the number of the contract this manifest is written for |
+| `name` | a text of one line | required: the name it is installed under unless the user gives another: 2 to 12 lower-case letters, digits and hyphens, a letter first |
+| `version` | `"1.0.0"` | required: its version, three numbers |
+| `brief` | a text of one line | required: what it is for |
+| `docs` | a text of one line | where its documentation is: an `https://` or `http://` address without a name, a password or a space, or a file of the extension, starting with `./` |
+| `needs` | [object](#part-needs) | what it needs of the computer |
+| `optional` | a list of names | those of its capabilities that it can do without. One that the user's Nestbox does not have is passed over, and `check`, `add` and `nestbox extensions -v` name it; without this it refuses the extension |
+| `settings` | a list of [objects](#part-settings) | what the user is asked when it is added |
+| `commands` | a list of [objects](#part-commands) | the commands it adds |
+| `environment` | a list of [objects](#part-environment) | ways to prepare what its programs need, tried in order |
+| `messages` | [object](#part-messages) | capability: It writes messages into the inbox, is given what it takes from there, or both |
+| `inbox` | [object](#part-inbox) | capability: It registers targets that sessions can write to, such as people, and carries the messages to them and theirs back |
+| `fetch` | [object](#part-fetch) | capability: Nestbox runs its program at set times, to look for messages somewhere outside |
+| `report` | [object](#part-report) | capability: It is given the report of this computer again and again |
+| `service` | [object](#part-service) | capability: Nestbox keeps its program running all the time in the background |
+| `health` | [object](#part-health) | capability: Its program says whether it works, for an extension without a channel |
+| `page` | [object](#part-page) | capability: It has a page, which `nestbox <name> open` opens in the browser |
+
+#### Part `needs`
+
+What the extension needs of the computer; what is missing refuses the install.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `nestbox` | `"0.5.0"` | the lowest version of Nestbox |
+| `programs` | a list of names | programs that must be found in PATH |
+| `platforms` | a list of `linux` and `macos` | the systems it runs on; every one without it |
+
+#### Part `settings`
+
+Each setting is asked when the extension is added, and changed with `nestbox extensions set`.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `key` | a name | required: at most 30 lower-case letters, digits and hyphens, a letter first; its value is in `NESTBOX_EXT_SET_<KEY>` |
+| `ask` | a text of one line | required: the question it is asked with |
+| `type` | `text`, `number`, `path` or `switch` | `text` without it. A path is made absolute; a switch is a yes or no question and gives `1` or `0` |
+| `default` | a text, a number, `true` or `false` | the value without an answer; a switch without one is off |
+| `optional` | `true` or `false` | whether it may stay without a value, which leaves its variable unset |
+| `choices` | a list of texts or numbers | the only values it takes; not for a path or a switch |
+| `secret` | `true` or `false` | whether it is kept in a file of its own and never shown: a text without a default or choices, whose file's path is in `NESTBOX_EXT_SECRET_<KEY>` |
+
+#### Part `commands`
+
+Each command is run as `nestbox <extension> <command>`. A field or a value here that a version of Nestbox does not know turns off that command only.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `name` | one or two words | required: lower-case letters, digits and hyphens, each word with a letter first, at most 18 characters together; not `help`, nor `open` beside `page` |
+| `kind` | `query`, `action` or `change` | required: `query` reads and may be run by every session; `action` does something, and the user says which folders' sessions may run it; `change` changes the extension itself and is for a person at a terminal |
+| `brief` | a text of one line | required: what it does |
+| `help` | a text | more about it, for its help |
+| `args` | a list of [objects](#part-commandsargs) | its arguments, in order |
+| `flags` | a list of [objects](#part-commandsflags) | its options; each may be left out |
+| `examples` | a list of texts | each as typed after `nestbox <extension>`, starting with the command's name |
+| `output` | [object](#part-commandsoutput) | the form of what it prints, for a command that prints rows |
+| `run` | a list of texts | required: the program and its first arguments, started without a shell; `./` starts a file of the extension, and a program without a path is looked up in the environment's `path`, then in PATH |
+| `timeout` | a duration in hours, minutes and seconds, such as `"30s"` or `"1h30m"` | for a `query` only: how long it may run, 2m without it |
+
+#### Part `commands.args`
+
+Those that may be left out come last.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `name` | a name | required: as a setting's `key` |
+| `brief` | a text of one line | required: what it is |
+| `type` | `text`, `number` or `path` | `text` without it |
+| `choices` | a list of texts or numbers | the only values it takes |
+| `optional` | `true` or `false` | whether it may be left out |
+| `many` | `true` or `false` | whether it takes every word that is left; the last argument only |
+
+#### Part `commands.flags`
+
+The options `json`, `fields`, `limit`, `plain`, `help`, `h` and `q` are Nestbox's; `since` and `until` (`text`), `all` (`switch`) and `folder` (`text`) are declared only with their usual meaning.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `name` | a name | required: as a setting's `key`, without the dashes |
+| `brief` | a text of one line | required: what it does |
+| `type` | `text`, `number`, `path` or `switch` | `text` without it |
+| `choices` | a list of texts or numbers | the only values it takes |
+
+#### Part `commands.output`
+
+With it Nestbox lays out the rows as a table and gives them with `--json`; a command without it prints as it likes.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `format` | `json` or `tab` | `json` without it: an array of objects, or an object whose member `rows` holds one; `tab`: a line for each row, a tab between the columns |
+| `rows` | a member's name | for `json`: the member that holds the rows |
+| `columns` | a list of names or [objects](#part-commandsoutputcolumns) | required: the columns, for `tab` in the order of the line |
+
+#### Part `commands.output.columns`
+
+A column is the name of its field alone, or an object.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `field` | a name | required: the member of a row |
+| `head` | a text of one line | its heading; the field in capitals without it |
+| `as` | `text`, `number`, `bytes`, `seconds` or `time` | what the value is; `text` without it. A `time` is in RFC 3339 |
+
+#### Part `environment`
+
+Each entry is one way to prepare what the programs need, such as packages; the first that can be prepared is used.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `name` | a name | required: as a setting's `key` |
+| `needs` | a list of names | programs that must be found in PATH; an entry without one of them is passed over |
+| `setup` | a list of texts | a program and its arguments that prepares it, run in the extension's folder when it is added and updated |
+| `path` | a list of folders | folders of the extension that come first in PATH, relative to its own |
+
+#### Part `messages`
+
+It writes messages into the inbox, is given what it takes from there, or both. At least one of the two.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `send` | a text of one line | what it sends; without it the extension can only reply and write to a session that called it |
+| `subscribe` | a list of [objects](#part-messagessubscribe) | what it takes; the first entry that matches an item takes it |
+
+```json
+{
+  "interface": 2,
+  "name": "backups",
+  "version": "1.0.0",
+  "brief": "tell of each backup, and start one when asked",
+  "messages": {
+    "send": "the result of each backup",
+    "subscribe": [
+      { "kind": "event", "code": ["folder_down", "login_expiring"], "state": ["open", "closed"], "run": ["./src/notify.sh"] },
+      { "kind": "message", "from": ["docs", "website"], "label": "backup", "run": ["./src/backup.sh"], "timeout": "30s" },
+      { "kind": "reply", "run": ["./src/notify.sh"] },
+      { "kind": "state", "state": ["unclaimed", "expired"], "run": ["./src/notify.sh"] }
+    ]
+  }
+}
+```
+
+#### Part `messages.subscribe`
+
+Each entry says which items it takes and which program is run for one.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `kind` | `message`, `reply`, `state` or `event` | required: a message to the extension or to a target of its own, an answer to a message of its own, a new state of one, or an event of Nestbox |
+| `from` | a text or a list | for `message` and `reply`: only from these senders, a folder's short name or a session's address |
+| `label` | a text or a list | for `message` and `reply`: only with one of these labels |
+| `code` | a text or a list | for `event`, and required there: the [event codes](#event-codes) |
+| `state` | a text or a list | for `event`: `open`, which it is without it, `closed`, or both. For `state`: which of `unclaimed`, `unread`, `read`, `expired` and `deleted`; all without it |
+| `run` | a list of texts | the program and its first arguments, as for a command, started for each item. Without it the items go to the service's channel, or are asked for with the request `poll` |
+| `timeout` | a duration in hours, minutes and seconds, such as `"30s"` or `"1h30m"` | how long one item may take, 2m without it |
+
+#### Part `inbox`
+
+It needs an entry of `kind` `message` in `messages.subscribe` and, beside `messages.send`, one of `kind` `reply`.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `schemes` | a list of [objects](#part-inboxschemes) | required: the kinds of target it registers |
+| `max_text_kb` | a whole number | its own limit of a message's text in kilobytes, at least 1 and at most the computer's `messaging.max_body_kb` |
+| `sender` | a list of names | what it says of the sender of a message, of `title`, `account_id`, `mail`, `device`, `host` and `sent_at` |
+
+```json
+{
+  "interface": 2,
+  "name": "relay",
+  "version": "2.0.0",
+  "brief": "carry messages to people and to other computers",
+  "messages": {
+    "send": "what others write",
+    "subscribe": [{ "kind": "message" }, { "kind": "reply" }]
+  },
+  "inbox": {
+    "schemes": [
+      { "scheme": "person", "names": ["person", "people"] },
+      { "scheme": "host", "names": ["computer", "computers"], "folders": true }
+    ],
+    "max_text_kb": 32,
+    "sender": ["title", "account_id", "mail", "device", "host", "sent_at"]
+  }
+}
+```
+
+#### Part `inbox.schemes`
+
+A target is written as `<scheme>:<name>`.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `scheme` | a name | required: the word before the colon, such as `person`, formed as a setting's `key`. `session`, `folder`, `entry`, `extension`, `nestbox`, `schedule` and `run` are Nestbox's own; `host` is for an extension that links computers |
+| `names` | a list of two texts | required: what the targets are, singular and plural, each in one or two words: `["person", "people"]` |
+| `folders` | `true` or `false` | whether a target can be written to with a folder, `host:<name>/<folder>`; for the scheme `host` alone |
+
+#### Part `fetch`
+
+It needs `messages.send`. An extension with a service looks for messages there.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `timing` | [object](#part-fetchtiming) | required: when, as proposed to the user |
+| `run` | a list of texts | required: the program and its first arguments, as for a command. It prints each message as a request `send` with a `source_msg_id`, one to a line, and ends with exit code 0 |
+| `timeout` | a duration in hours, minutes and seconds, such as `"30s"` or `"1h30m"` | how long it may run, 2m without it |
+
+```json
+{
+  "interface": 2,
+  "name": "mail",
+  "version": "1.0.0",
+  "brief": "bring in the mails of a mailbox",
+  "messages": { "send": "each new mail" },
+  "fetch": { "timing": { "every": "30m", "catch_up": false }, "run": ["./src/mail.py", "new"], "timeout": "1m" }
+}
+```
+
+#### Part `fetch.timing`
+
+A schedule, of which only an interval is taken.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `every` | a duration in hours and minutes, such as `"30m"` | required: the interval, at least 5m |
+| `catch_up` | `true` or `false` | whether a run missed while the computer was off or asleep is made up for once; `true` without it |
+
+#### Part `report`
+
+It is given the report of this computer again and again.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `every` | `"live"` or a duration, such as `"1h"` or `"1d"` | required: the interval proposed to the user, at least 5m; `live` is with each reading of the usage |
+| `run` | a list of texts | the program and its first arguments, as for a command, given the report on standard input. It can be left out only where the service has a channel, which then takes the report |
+| `timeout` | a duration in hours, minutes and seconds, such as `"30s"` or `"1h30m"` | how long it may take, 2m without it |
+
+```json
+{
+  "interface": 2,
+  "name": "post-report",
+  "version": "2.0.0",
+  "brief": "post the report of this computer to an address",
+  "report": { "every": "1h", "run": ["./src/send.sh"], "timeout": "1m" }
+}
+```
+
+#### Part `service`
+
+Nestbox keeps its program running all the time in the background.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `run` | a list of texts | required: the program and its first arguments, as for a command |
+| `channel` | `"stdio"` | it exchanges envelopes on its standard input and output, one JSON object to a line |
+| `window` | a whole number | for a channel: how many items it may have at once, 1 without it, at most 32 |
+| `without` | a text of one line | what does not work while the user keeps the service off, such as `messages from the server do not arrive` |
+
+```json
+{
+  "interface": 2,
+  "name": "bridge",
+  "version": "1.0.0",
+  "brief": "keep a connection to a server",
+  "service": { "run": ["./src/serve.py"], "channel": "stdio", "window": 4, "without": "messages from the server do not arrive" },
+  "report": { "every": "live" },
+  "page": {}
+}
+```
+
+#### Part `health`
+
+Its program says whether it works, for an extension without a channel. A service with a channel says it there instead.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `run` | a list of texts | required: the program and its first arguments, as for a command. It prints `{"state": "ok", "message": "..."}`, `state` `ok` or `problem`, `message` one line |
+| `timeout` | a duration in hours, minutes and seconds, such as `"30s"` or `"1h30m"` | how long it may take, 2m without it |
+
+```json
+{
+  "interface": 2,
+  "name": "share",
+  "version": "1.0.0",
+  "brief": "put files on a share",
+  "commands": [{ "name": "put", "kind": "action", "brief": "put a file on the share", "run": ["./src/share.sh", "put"] }],
+  "health": { "run": ["./src/share.sh", "health"], "timeout": "10s" }
+}
+```
+
+#### Part `page`
+
+It has a page, which `nestbox <name> open` opens in the browser.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `url` | a text of one line | the page's address, `http://` or `https://`, in which `{settings.<key>}` stands for a setting that is no secret. It can be left out only where the service has a channel, on which it says the address |
+
+```json
+{
+  "interface": 2,
+  "name": "dashboard",
+  "version": "2.0.0",
+  "brief": "show the status on a page",
+  "settings": [{ "key": "port", "ask": "The port of the page", "type": "number", "default": 8765 }],
+  "service": { "run": ["./src/serve.py"] },
+  "page": { "url": "http://127.0.0.1:{settings.port}/" }
+}
+```
+
+<!-- end: manifest -->
+
+### Event codes
+
+The codes an entry of the kind `event` can name; [events.md](events.md) says what each means. They are part of the contract: codes are only added, and one that Nestbox no longer raises is still taken, with a remark of `nestbox extensions check`. The codes of the kind `record` in events.md never open and are not taken. For `folder_recovered`, take `folder_down` with `state` `closed`, and for `hook_recovered` likewise `hook_broken`.
+
+<!-- generated: event codes -->
+
+`account_changed`, `backup_destination_unusable`, `backup_retention_failed`, `boot_file_changed`, `change_apply_stalled`, `claude_check_failed`, `claude_unavailable`, `config_invalid`, `disk_low`, `extension_name_clash`, `folder_down`, `folder_missing`, `folder_needs_action`, `folder_new_computer`, `hook_broken`, `inbox_full`, `keeper_unresponsive`, `keeper_update_delayed`, `login_expiring`, `login_invalid`, `memory_low`, `nestbox_check_failed`, `nestbox_damaged`, `nestbox_update_waiting`, `rules_disabled`, `session_open_failed`, `state_restored`, `trust_revoke_failed`, `unconfirmed_change_detected`, `usage_read_spent`, `version_switch_delayed`, `warden_file_refused`
+
+<!-- end: event codes -->

@@ -571,6 +571,8 @@ type Decl struct {
 	deliveryWays []DeliveryWay
 	capabilities []Capability
 	patterns     []Pattern
+
+	extensionCapabilities []ExtensionCapability
 }
 
 // New starts the declarations of a module.
@@ -593,6 +595,10 @@ func (d *Decl) DeliveryWay(w ...DeliveryWay) { d.deliveryWays = append(d.deliver
 func (d *Decl) Capability(c ...Capability)   { d.capabilities = append(d.capabilities, c...) }
 func (d *Decl) Pattern(p ...Pattern)         { d.patterns = append(d.patterns, p...) }
 
+func (d *Decl) ExtensionCapability(x ...ExtensionCapability) {
+	d.extensionCapabilities = append(d.extensionCapabilities, x...)
+}
+
 func (d *Decl) Module() string          { return d.module }
 func (d *Decl) Keys() []Key             { return d.keys }
 func (d *Decl) Codes() []Code           { return d.codes }
@@ -607,10 +613,11 @@ func (d *Decl) HookEvents() []HookEvent { return d.hooks }
 func (d *Decl) Formats() []Format       { return d.formats }
 func (d *Decl) Converters() []Converter { return d.converters }
 
-func (d *Decl) ServiceKinds() []ServiceKind { return d.serviceKinds }
-func (d *Decl) DeliveryWays() []DeliveryWay { return d.deliveryWays }
-func (d *Decl) Capabilities() []Capability  { return d.capabilities }
-func (d *Decl) Patterns() []Pattern         { return d.patterns }
+func (d *Decl) ServiceKinds() []ServiceKind                  { return d.serviceKinds }
+func (d *Decl) DeliveryWays() []DeliveryWay                  { return d.deliveryWays }
+func (d *Decl) Capabilities() []Capability                   { return d.capabilities }
+func (d *Decl) ExtensionCapabilities() []ExtensionCapability { return d.extensionCapabilities }
+func (d *Decl) Patterns() []Pattern                          { return d.patterns }
 
 // A shape is what the names of a kind of declaration look like, and the words
 // for it; the zero shape takes any name.
@@ -636,7 +643,7 @@ var (
 // row in the gate (tools/gate/registries.go). The gate sees that each member is
 // given to a Decl, and used where the kind has a use beside being declared;
 // tools, commands, limits, formats, kinds of service, delivery ways,
-// capabilities and patterns have none.
+// capabilities, extension capabilities and patterns have none.
 var registries = []registry{
 	members("settings key", keyName, (*Decl).Keys, Key.Name, nil),
 	members("event code", wordName, (*Decl).Codes, Code.Name, nil),
@@ -651,6 +658,7 @@ var registries = []registry{
 	members("kind of service", wordName, (*Decl).ServiceKinds, func(k ServiceKind) string { return k.Name }, (*checker).serviceKind),
 	members("delivery way", wordName, (*Decl).DeliveryWays, func(w DeliveryWay) string { return w.Name }, (*checker).deliveryWay),
 	members("capability", wordName, (*Decl).Capabilities, func(x Capability) string { return x.Name }, (*checker).capability),
+	members("extension capability", wordName, (*Decl).ExtensionCapabilities, func(x ExtensionCapability) string { return x.Name }, (*checker).extensionCapability),
 	members("pattern", wordName, (*Decl).Patterns, func(p Pattern) string { return p.Name }, (*checker).pattern),
 }
 

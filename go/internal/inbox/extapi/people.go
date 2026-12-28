@@ -119,6 +119,11 @@ func (s *service) peopleOp(call *core.Call) {
 			"extension: its manifest has no inbox. Nothing was changed.", a.From)})
 		return
 	}
+	if why := extension.Silent(s.c.Layout(), s.c.Version(), a.From); why != "" {
+		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Extension %s cannot be used "+
+			"now: %s; nothing was changed.", a.From, why)})
+		return
+	}
 	if a.People == nil {
 		badArgs(call, "people: the list is missing; an empty list [] unregisters everyone. Nothing was changed.")
 		return
@@ -172,6 +177,11 @@ func (s *service) progressOp(call *core.Call) {
 		"to extension %s; nothing was changed.", a.ID, a.From)}
 	if x, ok := extension.SendingOf(s.c.Layout(), a.From); !ok || !x.Holds(a.Credential) || x.Inbox == nil {
 		call.Fail(notAllowed)
+		return
+	}
+	if why := extension.Silent(s.c.Layout(), s.c.Version(), a.From); why != "" {
+		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Extension %s cannot be used "+
+			"now: %s; nothing was changed.", a.From, why)})
 		return
 	}
 	note := extension.CutReason(strings.Join(strings.Fields(a.Note), " "))

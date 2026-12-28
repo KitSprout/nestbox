@@ -52,6 +52,55 @@ func (w *world) people(name, cred string, people ...extension.Person) *api.Error
 	return nil
 }
 
+// An inbox extension that its author changed in place to interface 2 can neither
+// send nor register nor tell of a message until this nestbox runs that whole.
+func TestAnInboxExtensionOfAnInterfaceNotRunYetChangesNothing(t *testing.T) {
+	w := newWorld(t, opt{keep: true})
+	cred := w.inboxExt("relay", false, 0)
+	dir := t.TempDir()
+	rec := extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}}
+	s, _ := extension.SendingOf(w.c.Layout(), "relay")
+	s.Folders = []string{"notes"}
+	rec.Messages = &s
+	if err := extension.Save(w.c.Layout(), "relay", rec); err != nil {
+		t.Fatal(err)
+	}
+	write := func(number string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(`{"interface": `+number+`, "name": "relay", "version": "1.0.0", "brief": "b",
+			"messages": {"send": "news"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("1")
+	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, Text: "hello"}); e != nil {
+		t.Fatal(e)
+	}
+	for number, why := range map[string]string{
+		"2": "it asks for messages, which this version of nestbox does not run yet",
+		`2, "optional": ["messages"], "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`: "it asks for messages, which this version of nestbox does not run",
+		`2, "zebra": 1`: `the field "zebra" is not known`,
+	} {
+		write(number)
+		_, sent := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, Text: "hello again"})
+		for what, e := range map[string]*api.Error{
+			"people":   w.people("relay", cred),
+			"progress": w.progress(extension.ProgressArgs{From: "relay", Credential: cred, ID: "msg-1", State: "read"}),
+			"send":     sent,
+		} {
+			if e == nil || e.Exit != api.ExitNotAllowed || !strings.Contains(e.Message, why) {
+				t.Errorf("%s of interface %s: %v", what, number, e)
+			}
+		}
+	}
+	if text, _ := w.tool("notes", "a", "inbox_targets", struct{}{}); !strings.Contains(text, "person:amy") {
+		t.Errorf("the people registered before are gone: %s", text)
+	}
+}
+
 func (w *world) progress(a extension.ProgressArgs) *api.Error {
 	w.t.Helper()
 	r := w.h.Call(coretest.Other(), false, inbox.OpAPIProgress, a)

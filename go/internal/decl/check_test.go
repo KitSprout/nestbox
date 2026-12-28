@@ -103,6 +103,17 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 		{"a delivery way that says nothing", func(d *Decl) { d.DeliveryWay(DeliveryWay{Name: "at_once"}) }, []string{
 			`delivery way "at_once": the description must be one sentence starting with a capital letter`,
 			`delivery way "at_once": no label for the menus`, `delivery way "at_once": what a change is confirmed with must be a sentence`}},
+		{"an extension capability that says all of it", func(d *Decl) {
+			d.ExtensionCapability(ExtensionCapability{Name: "page", Doc: "It has a page.", Permission: []string{"Opens {url}."},
+				Rows: []ExtensionRow{{Label: "Opens", Takes: "yes or no", Default: "yes", Writes: "page"}}})
+		}, nil},
+		{"an extension capability that says too little", func(d *Decl) {
+			d.ExtensionCapability(ExtensionCapability{Name: "page", Doc: "a page", Permission: []string{"Opens {url."},
+				Rows: []ExtensionRow{{Label: "Opens", Takes: "a", Default: "a", Writes: "page"}, {Writes: "page"}}}, ExtensionCapability{Name: "page", Doc: "Again."})
+		}, []string{`extension capability "page": the description must be one sentence starting with a capital letter`,
+			`extension capability "page": a line of its permission is empty or has a brace alone`,
+			`extension capability "page": a row needs its label, what it takes, its default and the choice it writes`,
+			`extension capability "page": two rows write page`, `extension capability "page" is declared by m and m`}},
 		{"a delivery way that acts alone without a turn", func(d *Decl) { d.DeliveryWay(way(func(w *DeliveryWay) { w.Turn = false })) },
 			[]string{`delivery way "at_once": what acts without the user begins a turn`}},
 		{"a delivery way's field twice", func(d *Decl) {
