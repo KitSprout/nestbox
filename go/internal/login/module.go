@@ -234,7 +234,7 @@ func doRead(ctx context.Context, in readIn) (readOut, error) {
 			}
 		}
 	}
-	if out.auth, out.text = in.window(ctx, out.auth); ctx.Err() != nil {
+	if out.auth, out.text = window(ctx, in.claude, in.before, in.text, out.auth); ctx.Err() != nil {
 		return readOut{}, ctx.Err()
 	}
 	return out, nil
@@ -250,25 +250,25 @@ const (
 )
 
 // window gives the login a its window: read from the text where that is due or the
-// login is another one than before, else, or where the text cannot be read, that
+// login is another one than that read before, else, or where the text cannot be read, that
 // of the read before, for the same login. The later end is the one that a has.
-func (in readIn) window(ctx context.Context, a claudecli.Auth) (claudecli.Auth, textRead) {
+func window(ctx context.Context, claude claudecli.Claude, before claudecli.Auth, due bool, a claudecli.Auth) (claudecli.Auth, textRead) {
 	if !a.LoggedIn {
 		return a, textNotAsked
 	}
-	same := sameLogin(in.before, a)
+	same := sameLogin(before, a)
 	did := textNotAsked
-	if in.text || !same {
-		with, err := in.claude.LoginWindow(ctx, a)
+	if due || !same {
+		with, err := claude.LoginWindow(ctx, a)
 		if err == nil {
 			return with, textWasRead
 		}
 		did = textFailed
 	}
 	if same {
-		a.Earlier = in.before.Earlier
+		a.Earlier = before.Earlier
 		if a.Later == nil {
-			a.Later = in.before.Later
+			a.Later = before.Later
 		}
 	}
 	return a, did
@@ -323,8 +323,11 @@ func (m *Module) noteSettled(s settleResult) {
 // events, the account and the reminder, and the next read.
 func (m *Module) judge(a claudecli.Auth, text textRead) {
 	now := m.c.Now()
-	if text == textWasRead {
+	switch text {
+	case textWasRead:
 		m.textAt = now
+	case textFailed:
+		m.textAt = time.Time{} // due at the next read, though the login is the same then
 	}
 	state := StateInvalid
 	if a.Valid() {

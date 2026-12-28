@@ -229,3 +229,43 @@ func TestTheReadAtTheEndOfARenewalIsToldToo(t *testing.T) {
 		t.Errorf("told %+v, want %+v first", f.w.told[n:], want)
 	}
 }
+
+// failText has the text of the login fail, or not.
+func (f *fixture) failText(err error) {
+	f.cl.mu.Lock()
+	f.cl.textErr = err
+	f.cl.mu.Unlock()
+}
+
+func TestATextThatFailsWithinItsHourIsTriedAgainAfterAMinute(t *testing.T) {
+	t.Parallel()
+	first, moved := rfc(earlier), rfc(earlier.Add(24*time.Hour))
+	renewed := credFile{LoggedIn: true, Method: claudecli.MethodClaudeAI, Earlier: moved, Later: rfc(earlier.Add(72 * time.Hour)), Email: "acct1", Token: "t2"}
+	for name, c := range map[string]struct {
+		do      func(*fixture)
+		earlier string // while the text fails
+		after   string
+	}{
+		"the login changed by hand": {func(f *fixture) { f.writeLogin(renewed); f.ask() }, login.StateUnknown, moved},
+		"renewed":                   {func(f *fixture) { f.renew(func(string) error { f.writeLogin(renewed); return nil }) }, login.StateUnknown, moved},
+		"a renewal that failed":     {func(f *fixture) { f.renew(func(string) error { return claudecli.ErrLoginFailed }) }, first, first},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, "a")
+			f.h.Advance(5 * time.Minute)
+			f.failText(errors.New("timed out"))
+			c.do(f)
+			if got := f.status().Logins[0].Expires.Earlier; got != c.earlier {
+				t.Errorf("while the text fails: %s, want %s", got, c.earlier)
+			}
+			f.failText(nil)
+			if _, texts := f.counted(func() { f.h.Advance(coredecl.RecheckInterval) }); texts != 1 {
+				t.Errorf("the text was read %d times in the next minute", texts)
+			}
+			if got := f.status().Logins[0].Expires.Earlier; got != c.after {
+				t.Errorf("a minute later: %s, want %s", got, c.after)
+			}
+		})
+	}
+}

@@ -334,6 +334,7 @@ type codeOut struct {
 	outcome  string // renewed, failed, unknown
 	why      string
 	auth     claudecli.Auth
+	text     textRead
 	began    time.Time // when the read of auth began
 	readErr  error
 	restored bool
@@ -399,7 +400,7 @@ func doCode(ctx context.Context, in codeIn) (codeOut, error) {
 		out.why = "Claude Code's login did not succeed (the code may be wrong or expired)"
 	}
 	out.began = in.clk.Now()
-	out.auth, out.readErr = in.claude.AuthStatus(ctx)
+	out.readLogin(ctx, in)
 	if out.readErr != nil {
 		// Not judged: the copy stays for the next read to settle.
 		out.outcome = "unknown"
@@ -423,8 +424,8 @@ func doCode(ctx context.Context, in codeIn) (codeOut, error) {
 	if in.hadFile && needsRestore(valid, in.creds) {
 		if out.putErr = putBack(in.creds, in.data); out.putErr == nil {
 			out.restored = true
-			if a, err := in.claude.AuthStatus(ctx); err == nil {
-				out.auth = a
+			if again := (codeOut{}); again.readLogin(ctx, in) == nil {
+				out.auth, out.text = again.auth, again.text
 			}
 		}
 	}
@@ -432,6 +433,15 @@ func doCode(ctx context.Context, in codeIn) (codeOut, error) {
 		_ = os.Remove(in.backup)
 	}
 	return out, nil
+}
+
+// readLogin reads the login with its window at the renewal's end.
+func (out *codeOut) readLogin(ctx context.Context, in codeIn) error {
+	if out.auth, out.readErr = in.claude.Login(ctx); out.readErr == nil {
+		out.auth, out.text = window(ctx, in.claude, in.before, true, out.auth)
+		out.readErr = ctx.Err()
+	}
+	return out.readErr
 }
 
 // renewedBy: the login changed in the renewal: a valid claude.ai login of whose
@@ -460,7 +470,7 @@ func renewedBy(in codeIn, a claudecli.Auth) bool {
 func (m *Module) finished(call *core.Call, r *renewal, out codeOut) {
 	m.end(r)
 	if out.readErr == nil {
-		m.judge(out.auth, textWasRead)
+		m.judge(out.auth, out.text)
 	} else {
 		m.settle = true
 		m.arm(coredecl.RecheckInterval)
