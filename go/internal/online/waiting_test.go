@@ -52,3 +52,17 @@ func TestAFolderShowsWhatItsLaunchSpecWaitsFor(t *testing.T) {
 		f.online("a")
 	}
 }
+
+// Nothing could start on this host, and the next warden finds that it can: its
+// first service is judged as a new one, soon and not by what was said before.
+func TestTheFirstServiceAfterAWaitIsJudgedLikeAnyNewOne(t *testing.T) {
+	w := &world{noClaude: true}
+	f := newFixture(t, w)
+	f.wantState("a", StateNeedsAction, reasonClaudeUnavailable)
+	w.noClaude = false
+	f.h.Restart()
+	f.wantState("a", StateStarting, "")
+	f.connect("a")
+	f.h.Advance(firstLooks[2])
+	f.wantState("a", StateOnline, "")
+}
