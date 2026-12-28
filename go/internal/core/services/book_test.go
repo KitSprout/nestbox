@@ -192,15 +192,15 @@ func TestARecordFollowsTheRunsOfAService(t *testing.T) {
 	s.want(2, 0) // the run is no short one, while it goes on
 	s.pass(time.Second)
 	s.crash(4, 0)
-	s.want(3, 0) // nor when it ends
-	s.restart()  // nestbox's own: a new version, a repair
-	if r := s.want(4, 0); !r.Asked || *r.ExitCode != 0 {
+	s.want(3, 0)                                         // nor when it ends
+	s.restart()                                          // nestbox's own: a new version, a repair
+	if r := s.want(3, 0); !r.Asked || *r.ExitCode != 0 { // no start that followed an end of its own
 		t.Fatalf("a restart that was asked for: %+v", r)
 	}
 	s.stop() // a folder without its network
 	s.pass(time.Hour)
 	s.run()
-	s.want(5, 0)
+	s.want(3, 0)
 }
 
 func TestAStartOnPurposeBeginsTheRecordAnew(t *testing.T) {
@@ -232,7 +232,7 @@ func TestAStartOnPurposeBeginsTheRecordAnew(t *testing.T) {
 	s.back()
 	s.want(0, 0)
 	s.restart()
-	s.want(1, 0)
+	s.want(0, 0)
 }
 
 func TestAStartThatIsRefusedCounts(t *testing.T) {
@@ -290,7 +290,7 @@ func TestTheSameStateToldAgainWritesNothing(t *testing.T) {
 	s.pass(time.Second)
 	s.say(ipc.StateExited, &refused, false)
 	again("a start that was refused")
-	s.want(3, 3)
+	s.want(2, 3) // it came after a stop; the next one follows it
 }
 
 // What a warden hears after it was away is what it would have heard.
@@ -395,11 +395,11 @@ func TestAnotherKeeperCountsFromItsOwnStart(t *testing.T) {
 	s.back()
 	s.want(2, 2) // it runs nothing yet
 	s.run()
-	if r := s.want(3, 2); !r.Ended.Equal(before.Ended) {
+	if r := s.want(2, 2); !r.Ended.Equal(before.Ended) {
 		t.Fatalf("the end of a run that ended with its keeper was made up: %+v", r)
 	}
 	s.crash(1, 0)
-	s.want(4, 3)
+	s.want(3, 3)
 
 	// The old keeper noted two ends, and the new one started the service and saw it
 	// end twice, before a warden came. That the service ran once more under the old one
@@ -412,7 +412,7 @@ func TestAnotherKeeperCountsFromItsOwnStart(t *testing.T) {
 	s.crash(1, 0)
 	s.crash(1, 0)
 	s.back()
-	s.want(8, 7)
+	s.want(7, 7)
 
 	// A keeper that another version took the place of in the same process counts from
 	// 0 again.
@@ -424,7 +424,7 @@ func TestAnotherKeeperCountsFromItsOwnStart(t *testing.T) {
 	s.total++
 	s.run()
 	s.back()
-	s.want(10, 7)
+	s.want(8, 7)
 }
 
 func TestAServiceAddedAgainBeginsAnew(t *testing.T) {

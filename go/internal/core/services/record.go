@@ -1,7 +1,8 @@
 // Package services keeps one record of each service, whatever its kind: when its
 // last run began, when and how a run last ended, how often it was started again
-// since it was last started on purpose, and how many runs in a row were short. The
-// core gives it what the keeper says of the services (Book).
+// after it had ended by itself since it was last started on purpose, and how many
+// runs in a row were short. The core gives it what the keeper says of the services
+// (Book).
 package services
 
 import (
@@ -26,9 +27,11 @@ type Record struct {
 	ExitCode *int
 	Signal   string
 	Asked    bool
-	// Restarts counts the starts since the one on purpose (added, set, updated or
-	// restarted by the user), whatever they were for: the service ended by itself,
-	// or nestbox had it start again. A start that the system refused counts too.
+	// Restarts counts the starts that followed a run which had ended by itself, since
+	// the start on purpose (added, set, updated or restarted by the user). One that
+	// nestbox or the computer brought about, for a new version, after a boot or once
+	// the network was back, is none. A start that the system refused counts as a run
+	// that ended by itself.
 	Restarts int
 	// ShortEnds counts the runs in a row that ended by themselves before Stable.
 	ShortEnds int
@@ -50,7 +53,7 @@ type Record struct {
 type next string
 
 const (
-	nextOpen    next = ""        // nothing: it is not counted yet
+	nextOpen    next = ""        // nothing: it counts for nothing
 	nextDue     next = "due"     // the run ended by itself, and the keeper has not counted a restart for it
 	nextCounted next = "counted" // the keeper has counted it, and so has the record
 )
@@ -100,11 +103,11 @@ func (r *Record) hear(p report) {
 		// known. This one began the service before it counted any restart.
 		// A start that the one before had counted and not made is that first one.
 		r.pid, r.total = 0, 0
-		if r.next != nextCounted {
-			r.next = nextOpen
-			if p.Restarts > 0 {
+		if p.Restarts > 0 && r.next != nextCounted {
+			if r.next == nextDue {
 				r.Restarts++
 			}
+			r.next = nextOpen
 		}
 	}
 	if p.keeper != "" {
@@ -174,7 +177,7 @@ func (r *Record) begin(first bool, untold int) {
 		if r.Restarts == 0 {
 			r.ShortEnds = 0
 		}
-	case !first && r.next != nextCounted:
+	case !first && r.next == nextDue:
 		r.Restarts++
 	}
 	r.next = nextOpen

@@ -86,8 +86,8 @@ func TestEachServiceHasARecordThatOutlivesTheWarden(t *testing.T) {
 	r.Advance(5 * time.Minute)
 	r.want(web, 2, 0) // the run has lasted
 	r.RestartKeeper()
-	r.want(web, 3, 0)
-	r.want(entry, 1, 0)
+	r.want(web, 2, 0) // a start by a new keeper is none that followed an end of its own
+	r.want(entry, 0, 0)
 }
 
 // What the keeper noted while no warden listened, and its own count, come together
@@ -119,29 +119,36 @@ func TestOnlyWhatTheUserAskedForIsARestartOnPurpose(t *testing.T) {
 		r.m.c.Publish(facts.SetBusy(facts.BusySessions, web, on))
 		r.Settle()
 	}
+	crash := func() {
+		r.Keeper.Exit("web", 1)
+		r.Settle()
+	}
 	busy(false)
 	restart(false, false)
-	r.want(web, 1, 0)
-	r.Keeper.Exit("web", 1)
-	r.Settle()
-	r.want(web, 2, 1)
+	r.want(web, 0, 0) // nestbox's own restart is none that followed an end of its own
+	crash()
+	r.want(web, 1, 1)
+	restart(false, true)
+	r.want(web, 1, 1) // and leaves the figures
 	restart(true, true)
 	r.want(web, 0, 0)
-	restart(false, true)
-	r.want(web, 1, 0)
+	crash()
+	r.want(web, 1, 1)
 
 	// A restart the user asked for waits, over another warden and a restart that
 	// nestbox has a reason for; it counts once it is carried out.
 	busy(true)
 	restart(true, false)
-	r.want(web, 1, 0)
+	r.want(web, 1, 1)
 	restart(false, false) // the same action, with a newer reason
 	r.Restart()
 	busy(true)
-	r.want(web, 1, 0)
+	r.want(web, 1, 1)
 	busy(false)
 	r.want(web, 0, 0)
 
+	crash()
+	r.want(web, 1, 1)
 	busy(true)
 	restart(true, false)
 	restart(false, true) // carries out what waits with it
@@ -180,7 +187,7 @@ func TestAFolderTurnedOnBeginsItsRecordAnewAndARemovedOneHasNone(t *testing.T) {
 	r.Settle()
 	r.m.c.Services().Release(web, "offline")
 	r.Settle()
-	r.want(web, 1, 0) // nestbox stopped it and started it again
+	r.want(web, 0, 0) // nestbox stopped it and started it again
 
 	r.RemoveFolder("web")
 	if rec, ok := r.m.c.Services().Record(web); ok || r.rows() != "entry/entry 1\n" {
@@ -204,5 +211,5 @@ func TestAnotherKeeperIsToldByItsProcess(t *testing.T) {
 	h.Keeper.Report(ipc.ServiceProc{Service: web, State: ipc.StateRunning, PID: 9, Restarts: 1})
 	h.Proc.Add(proc.Info{PID: 77, Run: "two"})
 	h.Restart()
-	r.want(web, 3, 2) // its first start, and one after an end
+	r.want(web, 2, 2) // its first start is none, the one after an end is
 }

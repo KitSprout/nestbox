@@ -727,10 +727,10 @@ func TestTheUsersChangeOfAnExtensionBeginsItsServicesRecordAnew(t *testing.T) {
 	w.recorded("another warden", 2, 2)
 	w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: name})
 	w.Advance(11 * time.Minute)
-	w.recorded("an update that never ended", 3, 2)
+	w.recorded("an update that never ended: nestbox stopped it", 2, 2)
 	w.RestartKeeper()
 	w.Settle()
-	w.recorded("another keeper", 4, 2)
+	w.recorded("another keeper", 2, 2)
 }
 
 func TestAnExtensionAddedAgainHasARecordOfItsOwn(t *testing.T) {
