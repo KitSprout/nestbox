@@ -1,8 +1,9 @@
 // Package capabilities is the warden's module that keeps what each Claude Code
 // version can do, of the things nestbox relies on: it declares them with the
 // texts of Claude Code that nestbox goes by, takes what the verification of a new
-// version found out, and finds out the rest, once, as it does when the warden
-// starts for a version that was there before and after a repair of one. Other
+// version found out, and finds out the rest, as it does when the warden starts for
+// a version that was there before and after a repair of one. What was found out
+// stands; what gave no answer is looked at again. Other
 // modules ask it (core.Capability). It records and decides nothing: no version is
 // put away and no service is held or restarted for what stands here.
 package capabilities
@@ -11,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"os"
 	"slices"
 	"time"
 
@@ -57,21 +59,21 @@ type Module struct {
 	// kept is what is recorded, by version and capability.
 	kept map[string]map[string]claudecheck.Finding
 	// there are the versions there are, looked when this warden last looked at
-	// each, and queue the looks still to come, one after the other.
-	there   map[string]bool
-	looked  map[string]time.Time
-	queue   []look
-	looking bool
+	// each. The texts of the program files and the commands are looked at beside
+	// one another: a service's launch spec can wait for a text, and the search is
+	// short, while the commands of another version can take long.
+	there           map[string]bool
+	looked          map[string]time.Time
+	texts, commands lane
 	// repaired counts the repairs of each version, so that a look begun before
 	// one does not count.
 	repaired map[string]int
 }
 
-// look is a look at a version still to come: at the texts of its program file, or
-// at the rest, for which the version is run.
-type look struct {
-	version string
-	texts   bool
+// lane is the versions still to be looked at in one way, one after the other.
+type lane struct {
+	queue []string
+	busy  bool
 }
 
 // New returns the module.
@@ -99,7 +101,7 @@ func (*Module) Declare(d *decl.Decl) {
 // Start loads what is recorded and listens for the versions.
 func (m *Module) Start(c core.Core) error {
 	m.c, m.kept, m.there, m.looked = c, map[string]map[string]claudecheck.Finding{}, map[string]bool{}, map[string]time.Time{}
-	m.queue, m.looking, m.repaired = nil, false, map[string]int{}
+	m.texts, m.commands, m.repaired = lane{}, lane{}, map[string]int{}
 	if err := m.load(); err != nil {
 		return err
 	}
@@ -147,7 +149,8 @@ func (m *Module) capability(version, name string) (claudecheck.Finding, bool) {
 const lookAgain = 5 * time.Minute
 
 // load reads the rows. One that nothing told, or whose detail cannot be read, is
-// left out, so it is found out again.
+// left out, so it is found out again; so is a text that was not in a program file
+// that is there, since the file may have been damaged and put right since.
 func (m *Module) load() error {
 	return m.c.Tx(func(tx *store.Tx) error {
 		rows, err := tx.Query(`SELECT version, capability, result, found_by, detail FROM versions_capabilities WHERE kind = ?`, kindClaude)
@@ -160,6 +163,11 @@ func (m *Module) load() error {
 			var f claudecheck.Finding
 			if err := rows.Scan(&version, &f.Capability, &f.Result, &f.By, &detail); err != nil {
 				return err
+			}
+			if f.By == decl.FoundByText && f.Result == claudecheck.No {
+				if _, err := os.Lstat(m.c.Layout().ClaudeExe(version)); err == nil {
+					continue
+				}
 			}
 			if f.By != "" && (detail == "" || json.Unmarshal([]byte(detail), &f.Detail) == nil) {
 				m.keep(version, f)
@@ -177,8 +185,7 @@ func (m *Module) keep(version string, f claudecheck.Finding) {
 }
 
 // versions takes the versions there are: what is kept of any other goes, and
-// one with something not found out yet is looked at, once in the life of this
-// warden.
+// one with something not found out yet is looked at, unless this warden did.
 func (m *Module) versions(list []core.ClaudeVersion) {
 	m.there = map[string]bool{}
 	for _, v := range list {
@@ -195,20 +202,16 @@ func (m *Module) versions(list []core.ClaudeVersion) {
 	maps.DeleteFunc(m.looked, func(v string, _ time.Time) bool { return !m.there[v] })
 }
 
-// look puts a version in the queue that has something not found out yet. The
-// texts of every version come before any command of one: a service's launch spec
-// can wait for a text, and the search is short.
+// look has a version looked at that has something not found out yet.
 func (m *Module) look(version string) {
 	if _, looked := m.looked[version]; looked || len(m.missing(version)) == 0 {
 		return
 	}
 	m.looked[version] = m.c.Now()
-	i := slices.IndexFunc(m.queue, func(l look) bool { return !l.texts })
-	if i < 0 {
-		i = len(m.queue)
+	for _, l := range []*lane{&m.texts, &m.commands} {
+		l.queue = append(l.queue, version)
+		m.next(l)
 	}
-	m.queue = append(slices.Insert(m.queue, i, look{version, true}), look{version, false})
-	m.next()
 }
 
 // missing are the capabilities of the version that nothing has told yet.
@@ -224,26 +227,29 @@ type task struct {
 	of           []decl.Capability
 }
 
-// next takes the first look of the queue in a worker, for what is not known of
-// the version alone, and then the one behind it.
-func (m *Module) next() {
-	if m.looking || len(m.queue) == 0 {
+// next looks at the first version of the lane in a worker, for what is not known
+// of it alone, and then at the one behind it.
+func (m *Module) next(l *lane) {
+	if l.busy || len(l.queue) == 0 {
 		return
 	}
-	version, texts := m.queue[0].version, m.queue[0].texts
-	m.queue = m.queue[1:]
-	of := slices.DeleteFunc(m.missing(version), func(c decl.Capability) bool { return (c.Found == decl.FoundByText) != texts })
+	version, name := l.queue[0], "commands"
+	if l == &m.texts {
+		name = "texts"
+	}
+	l.queue = l.queue[1:]
+	of := slices.DeleteFunc(m.missing(version), func(c decl.Capability) bool { return (c.Found == decl.FoundByText) != (l == &m.texts) })
 	if len(of) == 0 {
-		m.next()
+		m.next(l)
 		return
 	}
-	m.looking = true
+	l.busy = true
 	repaired := m.repaired[version]
-	l := task{version, m.c.Layout().ClaudeExe(version), of}
-	core.Go(m.c, "look", 0, l, m.find, func(found []claudecheck.Finding, err error) {
-		m.looking = false
+	t := task{version, m.c.Layout().ClaudeExe(version), of}
+	core.Go(m.c, "capabilities."+name, 0, t, m.find, func(found []claudecheck.Finding, err error) {
+		l.busy = false
 		if err != nil {
-			m.c.Log().WarnErr("capabilities.look", err, "what a Claude Code version can do was not found out; it is tried again at the next start",
+			m.c.Log().WarnErr("capabilities.look", err, "what a Claude Code version can do was not found out; it is tried again later",
 				"version", version)
 			found = nil
 			for _, c := range of { // the look is over: nothing waits for it any longer
@@ -254,7 +260,7 @@ func (m *Module) next() {
 			// What came from a verification meanwhile stands.
 			m.record(version, slices.DeleteFunc(found, func(f claudecheck.Finding) bool { return m.kept[version][f.Capability].By != "" }))
 		}
-		m.next()
+		m.next(l)
 	})
 }
 
@@ -279,6 +285,10 @@ func (m *Module) record(version string, found []claudecheck.Finding) {
 	var lacks []string
 	for _, f := range found {
 		m.keep(version, f)
+		if f.By == "" && f.Capability == "keep_environment" {
+			m.c.Log().Warn("capabilities.look", "file_read", "the Claude Code program file could not be read; its services start as the settings say",
+				"version", version)
+		}
 		if f.Result == claudecheck.No {
 			lacks = append(lacks, f.Capability)
 		}

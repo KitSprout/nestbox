@@ -25,6 +25,9 @@ type hearer struct {
 	asked    func() bool
 	late     bool
 	repaired []string
+	// open says that another version could be taken when m told of one.
+	m    *Module
+	open bool
 }
 
 func (*hearer) Name() string       { return "hearer" }
@@ -34,6 +37,9 @@ func (h *hearer) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifyClaudeChecked, core.Observe, func(d any) {
 		h.checked = append(h.checked, d.(core.ClaudeChecked))
 		h.late = h.late || h.asked != nil && h.asked()
+		if h.m != nil && !h.m.taking.Load() {
+			h.open = true
+		}
 	}))
 	c.On(core.OnNotify(core.NotifyClaudeRepaired, core.Observe, func(d any) { h.repaired = append(h.repaired, d.(string)) }))
 	return nil
@@ -75,13 +81,14 @@ func TestWhatAVersionCanDoIsToldAndDecidesNothing(t *testing.T) {
 	t.Parallel()
 	h := &hearer{}
 	e := newEnv(t, setup{after: h})
+	h.m = e.m
 	h.asked = func() bool {
 		return e.exeOf("a") == e.Layout.ClaudeExe(newV) || e.exeOf("b") == e.Layout.ClaudeExe(newV)
 	}
 	e.publish(newV)
 	e.updateNow()
-	if len(h.checked) != 1 || h.checked[0].Version != newV || len(h.checked[0].Found) != len(claudecheck.Needed()) || h.late {
-		t.Fatalf("told %+v, after a switch: %v", h.checked, h.late)
+	if len(h.checked) != 1 || h.checked[0].Version != newV || len(h.checked[0].Found) != len(claudecheck.Needed()) || h.late || h.open {
+		t.Fatalf("told %+v, after a switch: %v, with the way open for another: %v", h.checked, h.late, h.open)
 	}
 	for _, f := range h.checked[0].Found {
 		if f.Capability == "keep_environment" && f.Result != claudecheck.No {
@@ -187,5 +194,26 @@ func TestAVersionDeletedByTheSweepIsToldOf(t *testing.T) {
 	}
 	if got := h.last(t); !slices.Equal(got, []core.ClaudeVersion{{Version: oldV, Usable: true}}) {
 		t.Errorf("after: %+v", got)
+	}
+}
+
+// One that no step repaired and that other hands put right is told of too.
+func TestAVersionPutRightByOtherHandsIsToldOf(t *testing.T) {
+	t.Parallel()
+	h := &hearer{}
+	e := newEnv(t, setup{after: h})
+	for _, p := range []string{e.Layout.ClaudeExe(oldV), e.Layout.ClaudeLink(oldV)} {
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.Advance(executableCheckInterval)
+	if len(h.repaired) != 0 || len(e.EventsOf("claude_unavailable")) != 1 {
+		t.Fatalf("told of %q, %+v", h.repaired, e.EventsOf("claude_unavailable"))
+	}
+	plant(t, e.Layout, oldV, content(oldV))
+	e.Advance(executableCheckInterval)
+	if !slices.Equal(h.repaired, []string{oldV}) {
+		t.Errorf("told of the repair of %q", h.repaired)
 	}
 }

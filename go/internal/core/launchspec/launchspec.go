@@ -22,7 +22,7 @@ const (
 	WaitsForClaude      = "claude_unavailable"  // a usable Claude Code; only of a kind whose program that is
 	WaitsForEnvironment = "waiting_environment" // the environment that services inherit
 	WaitsForPreparation = "waiting_preparation" // an extension that is not ready to run
-	WaitsForSettings    = "waiting_settings"    // a copy of the settings in force, or the service's settings file
+	WaitsForSettings    = "waiting_settings"    // a copy of the settings in force, the service's settings file, or what its Claude Code can do of what they ask
 )
 
 // NoExecutable is Missing where no module gave the program.

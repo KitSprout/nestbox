@@ -302,6 +302,9 @@ func (m *Module) sound(version string) {
 	delete(m.rep.retryAt, version)
 	m.write(func(*store.Tx) error {
 		released := m.releaseHolds(version)
+		if !repairing && (given || released) { // put right by other hands
+			m.c.Notify(core.NotifyClaudeRepaired, version)
+		}
 		if repairing || given || released {
 			m.resolveUnavailable(version)
 		}

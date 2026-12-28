@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
 )
@@ -29,6 +31,8 @@ type teller struct {
 	list []core.ClaudeVersion
 	// repaired is called once a repair was told.
 	repaired func()
+	// waits is the version whose text the services' launch specs wait for.
+	waits string
 }
 
 func (*teller) Name() string       { return "teller" }
@@ -36,6 +40,13 @@ func (*teller) Declare(*decl.Decl) {}
 func (w *teller) Start(c core.Core) error {
 	w.c = c
 	c.On(core.OnNotify(core.NotifyClaudeRepaired, core.Observe, func(any) { w.repaired() }))
+	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) {
+		if _, known := core.Capability(c, w.waits, "keep_environment"); w.waits == "" || !known {
+			d.WaitFor("waiting_settings", "a text")
+			return
+		}
+		d.Exe, d.Cwd = "/c/claude", "/srv"
+	}))
 	c.At(c.Now(), core.Act, "tell", func() { c.Notify(core.NotifyClaudeVersions, w.list) })
 	return nil
 }
@@ -60,6 +71,8 @@ type env struct {
 	begun func()
 	// refused: no version can be asked at all.
 	refused bool
+	// slow: the commands of a version take a minute.
+	slow bool
 }
 
 func newEnv(t *testing.T, broken map[string]error, list ...core.ClaudeVersion) *env {
@@ -70,7 +83,12 @@ func newEnv(t *testing.T, broken map[string]error, list ...core.ClaudeVersion) *
 			plant(t, l, v, claudetext.KeepEnvironment+" "+claudetext.ConsentKey)
 		}
 	}
-	e.Harness = coretest.New(t, coretest.Options{Before: before}, New(WithClaude(func(_ core.Core, exe string) (claudecheck.Program, error) {
+	e.Harness = coretest.New(t, coretest.Options{Folders: []string{}, Before: before, WorkerTakes: func(name string) time.Duration {
+		if e.slow && strings.HasSuffix(name, "capabilities.commands") {
+			return time.Minute
+		}
+		return 0
+	}}, New(WithClaude(func(_ core.Core, exe string) (claudecheck.Program, error) {
 		v := filepath.Base(filepath.Dir(exe))
 		if e.refused {
 			return nil, errors.New("refused")
@@ -383,16 +401,44 @@ func TestTheOtherModulesAreToldWhatAVersionCanDo(t *testing.T) {
 	}
 }
 
-// A service's launch spec can wait for a text of the program file, so the texts
-// of every version are looked for before any version is run.
-func TestTheTextsAreLookedForFirst(t *testing.T) {
+// A service's launch spec can wait for a text of the program file, so the search
+// waits for no command of any version, and a spec that waited is built at once.
+func TestTheTextsWaitForNoCommand(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
-	var commands []int
-	e.begun = func() { commands = append(commands, e.asked(oldV)+e.asked(newV)) }
+	e.slow = true
+	plant(t, e.Layout, newV, "damaged")
+	e.w.repaired = func() { plant(t, e.Layout, newV, claudetext.KeepEnvironment) }
+	e.w.waits = newV
 	e.tell(usable(oldV), usable(newV))
-	if len(commands) != 4 || commands[1] != 0 || commands[2] != 0 || commands[3] == 0 {
-		t.Errorf("commands run before each look: %v", commands)
+	if _, known := e.capability(oldV, "start_options"); known {
+		t.Fatal("the commands of the first version are over")
+	}
+	e.w.c.Notify(core.NotifyClaudeRepaired, newV)
+	e.Settle()
+	if got, known := e.capability(newV, "keep_environment"); got != claudecheck.Yes || !known {
+		t.Errorf("the repaired one: %q, known %v", got, known)
+	}
+	if specs, _, _ := e.Keeper.State(); specs[ipc.Folder(core.EntryFolder)].Exe == "" {
+		t.Errorf("the spec that waited was not built: %+v", specs)
+	}
+}
+
+// A text missing from a damaged program file is looked for again by the next
+// warden, whoever put the file right.
+func TestATextThatWasMissingIsLookedForAgainByTheNextWarden(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	plant(t, e.Layout, newV, "cut off")
+	e.tell(usable(newV))
+	if got, _ := e.capability(newV, "keep_environment"); got != claudecheck.No {
+		t.Fatalf("the damaged one: %q", got)
+	}
+	plant(t, e.Layout, newV, claudetext.KeepEnvironment)
+	e.w.list = []core.ClaudeVersion{usable(newV)}
+	e.Restart()
+	if got, _ := e.capability(newV, "keep_environment"); got != claudecheck.Yes {
+		t.Errorf("put right: %q", got)
 	}
 }
 
