@@ -26,6 +26,20 @@ func (p *Planner) status(s *Session) Status {
 // does now; "" where one can be. What it would bring comes in at the user's next
 // turn there.
 func (p *Planner) refuses(s *Session, kind Kind) Why {
+	if p.lacks(s, kind) {
+		return WhyVersion
+	}
+	return p.refusesNow(s, kind)
+}
+
+// lacks says that the session's version does not take the kind of line.
+func (p *Planner) lacks(s *Session, kind Kind) bool {
+	v := p.in.Versions[s.Version]
+	return v.Line.No || kind == KindQuestion && v.Question.No
+}
+
+// refusesNow is refuses but for the version.
+func (p *Planner) refusesNow(s *Session, kind Kind) Why {
 	passed := func(lost time.Time) bool {
 		end := lost.Add(p.in.Waits.PassOver)
 		if lost.IsZero() || s.ServiceStarted.After(lost) || !end.After(p.in.Now) {
@@ -35,8 +49,6 @@ func (p *Planner) refuses(s *Session, kind Kind) Why {
 		return true
 	}
 	switch {
-	case p.in.Line.No, kind == KindQuestion && p.in.Question.No:
-		return WhyVersion
 	case kind == KindQuestion && s.DontAsk:
 		return WhyDenied
 	case !s.Takes:
@@ -60,19 +72,13 @@ func (p *Planner) tries(a Ability) bool {
 	return !next.After(p.in.Now)
 }
 
-// able says that a line of the kind can be written to the session now. trial is
-// for the one line that tries a version again.
-func (p *Planner) able(s *Session, kind Kind, trial bool) bool {
-	if trial {
-		q := *p
-		q.in.Line.No, q.in.Question.No = false, false
-		if q.refuses(s, kind) != "" {
-			return false
-		}
-	} else if p.refuses(s, kind) != "" {
+// able says that a line of the kind can be written to the session now, but for
+// its version.
+func (p *Planner) able(s *Session, kind Kind) bool {
+	if p.refusesNow(s, kind) != "" {
 		return false
 	}
-	if limited, _ := p.limited(); limited || !s.Open || p.line[s.Address] {
+	if limited, _ := p.limited(); limited || !s.Open || p.in.Folders[s.Folder].Disabled || p.line[s.Address] {
 		return false
 	}
 	if p.in.Records == RecordsUnread {
@@ -90,17 +96,17 @@ func (p *Planner) able(s *Session, kind Kind, trial bool) bool {
 // question before a notice.
 func (p *Planner) lines() {
 	written := map[string]bool{}
-	tried := false
+	tried := map[string]bool{} // by version
 	line := func(l Line) bool {
 		s := p.sessions[l.Session]
 		if s == nil || written[l.Session] {
 			return false
 		}
-		trial := p.in.Line.No || l.Kind == KindQuestion && p.in.Question.No
-		if trial && (tried || !p.tries(p.in.Line) || l.Kind == KindQuestion && !p.tries(p.in.Question)) || !p.able(s, l.Kind, trial) {
+		v, trial := p.in.Versions[s.Version], p.lacks(s, l.Kind)
+		if trial && (tried[s.Version] || !p.tries(v.Line) || l.Kind == KindQuestion && !p.tries(v.Question)) || !p.able(s, l.Kind) {
 			return false
 		}
-		tried = tried || trial
+		tried[s.Version] = tried[s.Version] || trial
 		written[l.Session] = true
 		l.Socket = s.Socket
 		p.plan.Lines = append(p.plan.Lines, l)
@@ -168,8 +174,7 @@ func (p *Planner) countNew() {
 
 // anew decides for a message that gets a new session.
 func (p *Planner) anew(m Message, d Decision, it items.Item, since time.Time) Decision {
-	f := p.in.Folders[d.folder]
-	if f.OtherAccount {
+	if p.in.Folders[d.folder].OtherAccount {
 		d.Next = &Step{Action: NeedsRestart}
 		return d
 	}
@@ -179,13 +184,13 @@ func (p *Planner) anew(m Message, d Decision, it items.Item, since time.Time) De
 		return d
 	}
 	d.due = true
-	d.oneLine = it.OneLine || f.SenderOnly
 	// What had waited when the item was set goes into one session, as does what
 	// gathers until a time.
 	if it.Way == items.Scheduled || !m.Arrived.After(since) {
 		d.batch = d.List + "|" + strconv.Itoa(d.Item) + "|" + d.folder
 	}
 	d.Next = &Step{Action: NewSession, Behind: p.behind}
+	d.Unsure = p.free == 0 && p.in.Records == RecordsUnread
 	if limited, until := p.limited(); limited {
 		d.Next = &Step{Action: Now, Why: WhyLimit}
 		if !until.IsZero() {

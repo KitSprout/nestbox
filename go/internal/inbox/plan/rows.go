@@ -2,7 +2,6 @@ package plan
 
 import (
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -30,23 +29,21 @@ func (p *Planner) boxStands(session string) bool {
 	return q != nil && q.again.IsZero() && q.stage == Shown
 }
 
-func folderOf(address string, sessions map[string]*Session) string {
-	if s := sessions[address]; s != nil {
-		return s.Folder
-	}
-	folder, _, _ := strings.Cut(address, "/")
-	return folder
-}
-
 // judge looks at every row.
 func (p *Planner) judge() {
 	rows := slices.Clone(p.in.Rows)
 	slices.SortStableFunc(rows, func(a, b Row) int { return a.At.Compare(b.At) })
 	lost := map[string][]Row{} // by session: the rows of a line that was not taken
+	taken := map[string]bool{} // the new sessions whose first turn has begun
+	for _, r := range rows {
+		if s := p.sessions[r.Session]; r.Kind == KindDelivery && (r.Stage != Sent || r.New && s != nil && !s.Turn.Began.Before(r.At)) {
+			taken[r.Session] = true
+		}
+	}
 	for _, r := range rows {
 		switch r.Kind {
 		case KindDelivery:
-			p.judgeDelivery(r, lost)
+			p.judgeDelivery(r, lost, taken)
 		case KindQuestion:
 			q := p.asked[r.Session]
 			if q == nil {
@@ -75,26 +72,37 @@ func (p *Planner) judge() {
 					messages = append(messages, g.Message)
 				}
 			}
-			at := p.deadline(gone[0])
+			at := gone[0].At // a start of its service after this ends what follows
 			p.change(NotTaken, gone[0].Kind, r.Session, at, messages...)
-			if s := p.sessions[r.Session]; s != nil && at.After(s.LineLost) {
+			if s := p.sessions[r.Session]; s != nil {
 				s.LineLost = at
 			}
 		}
 	}
 }
 
-// deadline is when a line without its hook counts as not taken: counted from
-// the end of the turn that ran when it was written; zero while that runs.
+// deadline is when a line without its hook counts as not taken: in a session at
+// work it is taken up after the turn that runs, and one that stopped or whose
+// service started again has lost it. Zero while a turn runs.
 func (p *Planner) deadline(r Row) time.Time {
-	from := r.At
-	if s := p.sessions[r.Session]; s != nil && !s.Turn.Began.IsZero() && !s.Turn.Began.After(r.At) {
-		switch {
-		case s.Turn.Ended.IsZero():
-			return time.Time{}
-		case s.Turn.Ended.After(from):
-			from = s.Turn.Ended
+	s, from := p.sessions[r.Session], r.At
+	if s == nil {
+		return from.Add(p.in.Waits.Ack)
+	}
+	switch {
+	case p.gone(r.Session):
+		return p.in.Now
+	case s.ServiceStarted.After(from):
+		return s.ServiceStarted
+	case !s.Open:
+		if s.Stopped.After(from) {
+			from = s.Stopped
 		}
+	case s.Turn.Began.IsZero():
+	case s.Turn.Ended.IsZero():
+		return time.Time{}
+	case s.Turn.Ended.After(from):
+		from = s.Turn.Ended
 	}
 	return from.Add(p.in.Waits.Ack)
 }
@@ -114,16 +122,24 @@ func (p *Planner) sent(r Row, lost map[string][]Row) bool {
 	return true
 }
 
-func (p *Planner) judgeDelivery(r Row, lost map[string][]Row) {
+func (p *Planner) judgeDelivery(r Row, lost map[string][]Row, taken map[string]bool) {
 	m := p.message(r.Message)
 	if m == nil {
+		if r.Stage == Sent && !r.New {
+			p.sent(r, lost) // it expired or was deleted, and the line is still on its way
+		}
 		return
 	}
 	s := p.sessions[r.Session]
 	ack := r.At.Add(p.in.Waits.Ack)
 	switch r.Stage {
 	case Sent:
-		if r.New && s == nil {
+		if r.New && taken[r.Session] {
+			// The session has its first turn, and this one did not fit into its text.
+			m.Session, m.Opened = r.Session, true
+			return
+		}
+		if r.New {
 			if ack.After(p.in.Now) {
 				p.look(ack)
 				p.deliver[m.ID] = r
@@ -137,6 +153,10 @@ func (p *Planner) judgeDelivery(r Row, lost map[string][]Row) {
 			p.deliver[m.ID] = r
 		}
 	case Handed:
+		if m.Read || m.Answered {
+			p.change(Settled, KindDelivery, r.Session, r.At, m.ID) // answered or marked, so it was received
+			return
+		}
 		if ack.After(p.in.Now) {
 			p.look(ack)
 			p.line[r.Session] = true
@@ -175,10 +195,10 @@ func (p *Planner) ended(r Row, s *Session) (over, broken bool, at time.Time) {
 		return true, true, r.At
 	}
 	switch t := s.Turn; {
-	case !t.Ended.IsZero() && !t.Ended.Before(r.At):
-		return true, t.End != EndUsual, t.Ended
 	case t.Began.After(r.At):
 		return true, false, t.Began // another began since, so this one ended without a sign
+	case !t.Ended.IsZero() && !t.Ended.Before(r.At):
+		return true, t.End != EndUsual, t.Ended
 	}
 	switch window := s.Stopped.Add(p.in.Waits.Resume); {
 	case s.Archived:
@@ -210,11 +230,13 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 		return
 	}
 	s := p.sessions[session]
-	if s == nil || s.Archived {
+	if p.gone(session) {
 		end(Over, p.in.Now)
 		return
 	}
-	over := !s.Turn.Ended.IsZero() && s.Turn.Ended.After(q.at)
+	// Of the question's own turn, unless another has begun since.
+	another := s.Turn.Began.After(q.at)
+	over := !another && s.Turn.Ended.After(q.at)
 	// lose: it is asked anew after a while. That is kept, since what the session
 	// does next says nothing of this question any more.
 	lose := func(at time.Time) {
@@ -237,6 +259,8 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 		return
 	case Handed:
 		switch {
+		case another:
+			lose(s.Turn.Began)
 		case over && s.Turn.End == EndFailed:
 			lose(s.Turn.Ended)
 		case !over && !s.Open && !p.resumes(s):
@@ -253,9 +277,9 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 		return
 	}
 	switch {
-	case over && s.Turn.End == EndInterrupt, s.Said.After(q.at):
-		at := s.Said
-		if !s.Said.After(q.at) {
+	case over && s.Turn.End == EndInterrupt, s.Spoke.After(q.at):
+		at := s.Spoke
+		if !s.Spoke.After(q.at) {
 			at = s.Turn.Ended
 		}
 		for _, id := range q.messages {
@@ -264,6 +288,8 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 			}
 		}
 		end(WasPutOff, at)
+	case another:
+		lose(s.Turn.Began)
 	case over && s.Turn.End == EndFailed:
 		lose(s.Turn.Ended)
 	case !s.Open && !p.resumes(s):
@@ -277,6 +303,8 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 		} else {
 			lose(quiet)
 		}
+	default:
+		p.look(p.in.Now.Add(p.in.Waits.Retry)) // no hook tells of a box that is gone
 	}
 }
 
@@ -284,7 +312,7 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 func (p *Planner) resumes(s *Session) bool {
 	window := s.Stopped.Add(p.in.Waits.Resume)
 	p.look(window)
-	return window.After(p.in.Now) && !s.Opened
+	return window.After(p.in.Now)
 }
 
 // lost notes that the box is gone since at, and when it is asked anew.

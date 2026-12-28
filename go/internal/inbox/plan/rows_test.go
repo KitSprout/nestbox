@@ -74,7 +74,7 @@ func TestWhatIsPutOffStaysSo(t *testing.T) {
 	}
 	for what, set := range map[string]func(*Session){
 		"closed": func(s *Session) { s.Turn.Ended, s.Turn.End = clock("11:40"), EndInterrupt },
-		"words":  func(s *Session) { s.Said = clock("11:40") },
+		"words":  func(s *Session) { s.Spoke = clock("11:40") },
 	} {
 		in := base()
 		set(at(&in, "git/3"))
@@ -211,7 +211,7 @@ func TestAnotherLineWaitsForTheOneOnItsWay(t *testing.T) {
 func TestAVersionThatTakesNoLineIsTriedWithOneMessageADay(t *testing.T) {
 	in := world(table{"way": "automatic"})
 	in.Messages = []Message{msg("d", "docs/1", clock("10:00")), msg("g", "git/3", clock("11:00"))}
-	in.Line = Ability{No: true, Tried: clock("12:01").AddDate(0, 0, -1)}
+	in.Versions = map[string]Version{"": {Line: Ability{No: true, Tried: clock("12:01").AddDate(0, 0, -1)}}}
 	want(t, "before", lines(New(in).Plan()), "")
 	in.Now = clock("12:01")
 	want(t, "a day after", lines(New(in).Plan()), "delivery docs/1: d")
@@ -551,7 +551,7 @@ func (h *host) step() {
 		if s.Open && !running {
 			p := New(h.in)
 			begin()
-			s.Said = h.in.Now
+			s.Spoke = h.in.Now
 			h.note("the user speaks in %s", s.Address)
 			h.give(s.Address, p.ForTurn(s.Address))
 		}
@@ -588,7 +588,6 @@ func (h *host) step() {
 			if h.r.Intn(2) == 0 {
 				h.give(s.Address, list)
 			} else {
-				s.Said = h.in.Now
 				h.note("Later in %s", s.Address)
 				for _, b := range list {
 					h.message(b.Message).Unclaimed = Unclaimed{PutOff, s.Address, h.in.Now}
@@ -649,5 +648,95 @@ func BenchmarkPlan(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+func TestAMessageThatWasGivenDoesNotExpire(t *testing.T) {
+	in := world(table{"way": "automatic"})
+	m := msg("m", "git/3", clock("11:00"))
+	m.Expires = noon
+	in.Messages = []Message{m}
+	in.Rows = []Row{{Message: "m", Session: "git/3", Kind: KindDelivery, Stage: Handed, At: noon.Add(-time.Second)}}
+	want(t, "its text is on its way", changes(New(in).Plan()), "")
+	in.Rows[0].Stage = Sent
+	want(t, "only its line", changes(New(in).Plan()), "expired m")
+}
+
+func TestAMessageThatHadItsLineComesWholeByAnotherItem(t *testing.T) {
+	in := world(table{"way": "next_turn"})
+	in.Messages = []Message{msg("m", "git/3", noon)}
+	in.Messages[0].LineGiven = true
+	want(t, "the turn", ids(New(in).ForTurn("git/3")), "m")
+}
+
+// The end of a turn that nobody saw, as while the warden was away.
+func TestATurnThatEndedUnseenBeforeAnother(t *testing.T) {
+	in := world(table{"way": "automatic"})
+	in.Messages = []Message{msg("m", "git/3", clock("11:00"))}
+	in.Messages[0].Read = true
+	in.Rows = []Row{{Message: "m", Session: "git/3", Kind: KindDelivery, Stage: Given, At: clock("11:01")}}
+	at(&in, "git/3").Turn = Turn{Began: clock("11:30")}
+	want(t, "ended as usual", changes(New(in).Plan()), "settled git/3 m")
+}
+
+func TestABoxThatStandsHoldsALineBack(t *testing.T) {
+	in := asking(1)
+	in.Default = listOf("", table{"kind": "reply", "way": "automatic"}, table{"way": "ask_first", "session": "git/3"})
+	reply := msg("reply", "git/3", noon)
+	reply.Reply = true
+	in.Messages = append(in.Messages, reply)
+	in.Rows = question(Shown, noon.Add(-time.Second), "git/3", "m1")
+	at(&in, "git/3").Signalled = noon.Add(-time.Second) // the record still says idle
+	want(t, "the line", lines(New(in).Plan())+changes(New(in).Plan()), "")
+	decided(t, in, "reply", "your_answer")
+	in.Records, in.Messages = RecordsUnread, in.Messages[:1]
+	if !New(in).Plan().NeedRecords {
+		t.Error("whether the box is lost is told by the record")
+	}
+}
+
+func TestAQuestionInANewSessionThatEnded(t *testing.T) {
+	in := world(table{"way": "ask_first"})
+	m := msg("m", "git/3", clock("11:00"))
+	m.Opened = true
+	in.Messages = []Message{m}
+	in.Rows = question(Shown, clock("11:30"), "git/3", "m")
+	s := at(&in, "git/3")
+	s.Opened, s.Open, s.Stopped = true, false, clock("11:45")
+	p := New(in)
+	want(t, "nothing brings it back", changes(p.Plan())+", "+step(p.Plan().Decisions["m"]), "over git/3 m, !session_gone")
+}
+
+// Several messages of one new session take one place; one given to it later
+// takes it again.
+func TestAPlaceIsTakenByASessionNotByItsMessages(t *testing.T) {
+	in := world(table{"way": "automatic", "session": "git/new"})
+	set(&in, clock("10:00"))
+	in.NewSessions = 2
+	for i := range 4 {
+		m := msg(fmt.Sprint("m", i+1), "", clock("11:00").Add(time.Duration(i)*time.Second))
+		if i < 2 {
+			m.Read = true
+			in.Rows = append(in.Rows, Row{Message: m.ID, Session: "git/4", Kind: KindDelivery, Stage: Given, At: noon})
+		}
+		in.Messages = append(in.Messages, m)
+	}
+	s := session("git/4")
+	s.Opened, s.Status, s.Turn = true, StatusBusy, Turn{Began: noon}
+	in.Sessions = append(in.Sessions, s)
+	want(t, "one place left", openings(New(in).Plan()), "git: m3")
+	in.NewSessions, at(&in, "git/4").Status = 1, StatusWait
+	if d := decided(t, in, "m3", "new_session"); !slices.Equal(d.Next.Behind, []string{"git/4"}) {
+		t.Errorf("waits behind %v", d.Next.Behind)
+	}
+}
+
+func TestAnItemThatWasTakenIsNotHandedOverAgain(t *testing.T) {
+	in := world()
+	m := msg("m", "", noon)
+	m.Extension, m.Read = "ci", true
+	in.Messages = []Message{m}
+	if p := New(in).Plan(); len(p.Hand) > 0 || len(p.Decisions) > 0 {
+		t.Errorf("%+v", p)
 	}
 }

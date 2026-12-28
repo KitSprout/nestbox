@@ -175,7 +175,7 @@ func (s Session) matches(m Message) bool {
 	case s.Wrong:
 		return m.Session == ""
 	case m.Session != "":
-		return m.Session == s.Address || s.New && m.Opened && (s.Folder == "" || s.Folder == m.Folder)
+		return m.Session == s.Address || s.New && m.Opened && (s.Folder == "" || s.Folder == folderOf(m.Session))
 	case s.Address != "" && s.Address == m.From.Session:
 		return false
 	}

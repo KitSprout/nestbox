@@ -70,6 +70,9 @@ type Decision struct {
 	// for long.
 	Unclaimed Reason
 	Next      *Step
+	// Unsure says that Claude Code's records of the sessions, which nobody read
+	// for this plan, can make the step another.
+	Unsure bool
 
 	way     string
 	due     bool // its moment has come
@@ -203,8 +206,7 @@ func (p *Planner) settle(m *Message) {
 		return
 	}
 	d := p.decide(*m)
-	if d.way == items.AskFirst && d.comes() && p.putOff[d.Session] && !p.standsFor(d.Session, m.ID) {
-		// What comes while something put off waits is put off with it.
+	if p.putsOff(m.ID, d) {
 		m.Unclaimed = Unclaimed{PutOff, d.Session, p.in.Now}
 		p.change(WasPutOff, KindQuestion, d.Session, p.in.Now, m.ID)
 		d = p.decide(*m)
@@ -213,6 +215,12 @@ func (p *Planner) settle(m *Message) {
 	if d.comes() {
 		p.bySession[d.Session] = append(p.bySession[d.Session], m.ID)
 	}
+}
+
+// putsOff says that the message is put off as it comes, with one that waits so
+// in its session.
+func (p *Planner) putsOff(id string, d Decision) bool {
+	return d.way == items.AskFirst && d.comes() && p.putOff[d.Session] && !p.standsFor(d.Session, id)
 }
 
 // Plan is what to do now.
@@ -234,7 +242,15 @@ func (p *Planner) Next(m Message) Decision {
 		m.Arrived = p.in.Now
 	}
 	q := *p // asking changes nothing
-	return q.decide(m)
+	if m.Extension != "" {
+		return q.waitedItem(m, &Step{Action: Queued})
+	}
+	d := q.decide(m)
+	if q.putsOff(m.ID, d) {
+		m.Unclaimed = Unclaimed{PutOff, d.Session, p.in.Now}
+		d = q.decide(m)
+	}
+	return d
 }
 
 // waits says that the message is unread and shown under the account in use.
@@ -293,11 +309,11 @@ func (p *Planner) decide(m Message) Decision {
 	d := Decision{Item: -1}
 	row, under := p.deliver[m.ID]
 	if under && m.Session == "" {
-		m.Session, m.Folder = row.Session, folderOf(row.Session, p.sessions)
+		m.Session = row.Session // its folder, and with that its list, stays its own
 		m.Opened = row.New || p.sessions[row.Session] != nil && p.sessions[row.Session].Opened
 	}
 	list, ok := p.in.Lists[m.Folder]
-	if !ok || m.Folder == "" {
+	if !ok {
 		list = p.in.Default
 	}
 	d.List, d.Item = list.Folder, list.Decides(m.Message)
@@ -446,7 +462,7 @@ func (p *Planner) into(m Message, d Decision, it items.Item, since time.Time) De
 		return d
 	}
 	switch limited, until := p.limited(); {
-	case !s.Open:
+	case !s.Open || p.in.Folders[s.Folder].Disabled:
 		d.Next = &Step{Action: WhenOpen}
 	case limited && !until.IsZero():
 		d.Next = &Step{Action: At, At: until, Why: WhyLimit}
@@ -455,7 +471,7 @@ func (p *Planner) into(m Message, d Decision, it items.Item, since time.Time) De
 	case p.status(s) == StatusWait:
 		d.Next = &Step{Action: YourAnswer}
 	default:
-		d.Next = &Step{Action: Now}
+		d.Next, d.Unsure = &Step{Action: Now}, p.in.Records == RecordsUnread
 	}
 	return d
 }

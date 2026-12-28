@@ -192,3 +192,18 @@ func TestTheNoticeOfEvents(t *testing.T) {
 		t.Errorf("closed: %v", got())
 	}
 }
+
+// Each day is the calendar's, also where the clock changes in between.
+func TestWhatIsToldEachDayIsToldOnTheDayOfAChangedClock(t *testing.T) {
+	zone, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Skip(err)
+	}
+	in := unclaimed(1)
+	in.Zone, in.Now = zone, time.Date(2027, 3, 28, 18, 0, 0, 0, zone) // a day of 23 hours
+	in.Messages[0].Arrived = time.Date(2027, 3, 27, 9, 0, 0, 0, zone)
+	in.Notices.Inbox = Notice{Scheduled: true, ShowIn: "entry/1", Timing: schedule.Schedule{At: []int{18 * 60}, CatchUp: true},
+		Done: time.Date(2027, 3, 27, 18, 0, 0, 0, zone)}
+	in.Notices.Told = []Told{{What: "m1", Way: items.Scheduled, At: time.Date(2027, 3, 27, 18, 0, 2, 0, zone)}}
+	want(t, "the next day", lines(New(in).Plan()), "notice entry/1: m1")
+}

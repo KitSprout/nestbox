@@ -204,8 +204,12 @@ func TestEveryWayInEveryStateOfTheSession(t *testing.T) {
 			[6]string{manual, turn, "automatic+D", later, "automatic+D", "next_turn (line_lost)+"}},
 		{"whose mode denies a question", func(_ *Input, s *Session) { s.DontAsk = true },
 			[6]string{manual, turn, "automatic+D", later, "automatic+D", "next_turn (question_off)+"}},
-		{"of a version that takes no line", func(in *Input, _ *Session) { in.Line = Ability{No: true, Tried: noon.Add(-time.Hour)} }, refused("version")},
-		{"of a version that shows no question", func(in *Input, _ *Session) { in.Question = Ability{No: true, Tried: noon.Add(-time.Hour)} },
+		{"of a version that takes no line", func(in *Input, _ *Session) {
+			in.Versions = map[string]Version{"": {Line: Ability{No: true, Tried: noon.Add(-time.Hour)}}}
+		}, refused("version")},
+		{"of a version that shows no question", func(in *Input, _ *Session) {
+			in.Versions = map[string]Version{"": {Question: Ability{No: true, Tried: noon.Add(-time.Hour)}}}
+		},
 			[6]string{manual, turn, "automatic+D", later, "automatic+D", "next_turn (version)+"}},
 		{"with no record that can be read", func(in *Input, _ *Session) { in.Records = RecordsUnreadable }, refused("no_record")},
 	} {

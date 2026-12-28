@@ -34,6 +34,9 @@ type Telling struct {
 type thing struct {
 	id string
 	at time.Time
+	// since is when it came to be so, where that is known: what was told before
+	// is told as new.
+	since time.Time
 }
 
 type toldKey struct{ what, way, session string }
@@ -52,14 +55,19 @@ func (p *Planner) things(name string) []thing {
 	if name == NoticeEvents {
 		for _, e := range p.in.Notices.Open {
 			if !n.Codes.Given || slices.Contains(n.Codes.Values, e.Code) {
-				out = append(out, thing{e.ID, e.Opened})
+				out = append(out, thing{e.ID, e.Opened, e.Opened})
 			}
 		}
 	} else {
 		from := items.Item{From: n.From}
 		for _, m := range p.msgs {
-			if m.Extension == "" && p.decisions[m.ID].Unclaimed != "" && from.Matches(m.Message) {
-				out = append(out, thing{m.ID, m.Arrived})
+			why := p.decisions[m.ID].Unclaimed
+			if m.Extension == "" && why != "" && from.Matches(m.Message) {
+				t := thing{id: m.ID, at: m.Arrived}
+				if why == m.Unclaimed.Reason {
+					t.since = m.Unclaimed.Since
+				}
+				out = append(out, t)
 			}
 		}
 	}
@@ -68,8 +76,17 @@ func (p *Planner) things(name string) []thing {
 	return out
 }
 
-func (p *Planner) told() map[toldKey]time.Time {
-	out := map[toldKey]time.Time{}
+// tellings are when each thing was last told.
+type tellings map[toldKey]time.Time
+
+// of says when the thing was told by the way, as it is now.
+func (t tellings) of(x thing, way, session string) (at time.Time, told bool) {
+	at, told = t[toldKey{x.id, way, session}]
+	return at, told && !at.Before(x.since)
+}
+
+func (p *Planner) told() tellings {
+	out := tellings{}
 	for _, t := range p.in.Notices.Told {
 		k := toldKey{t.What, t.Way, t.Session}
 		if t.At.After(out[k]) {
@@ -98,7 +115,7 @@ func (p *Planner) ForNotice(name, session string) Telling {
 	out := Telling{NeedsSession: instead, SendersOnly: q.in.Folders[s.Folder].SenderOnly}
 	told := q.told()
 	for _, t := range q.things(name) {
-		at, again := told[toldKey{t.id, items.NextTurn, session}]
+		at, again := told.of(t, items.NextTurn, session)
 		if again && (n.Repeat.Once || n.Repeat.Every > 0 && at.Add(n.Repeat.Every).After(q.in.Now)) {
 			continue
 		}
@@ -126,7 +143,7 @@ func (p *Planner) notices(line func(Line) bool) {
 			if !due.IsZero() {
 				var what []string
 				for _, t := range p.things(name) {
-					at, again := told[toldKey{what: t.id, way: items.Scheduled}]
+					at, again := told.of(t, items.Scheduled, "")
 					if !again || n.Repeat.again(p.occurrence(n.Timing, at), due, p.zone) {
 						what = append(what, t.id)
 					}
@@ -141,7 +158,7 @@ func (p *Planner) notices(line func(Line) bool) {
 		if n.Automatic && tells {
 			var what []string
 			for _, t := range p.things(name) {
-				at, again := told[toldKey{what: t.id, way: items.Automatic}]
+				at, again := told.of(t, items.Automatic, "")
 				if !again || n.Repeat.again(at, p.in.Now, p.zone) {
 					what = append(what, t.id)
 				} else if !n.Repeat.Once {

@@ -39,9 +39,9 @@ type Input struct {
 	Sessions []Session
 	Records  Records
 	Limit    Limit
-	// Line and Question are whether the Claude Code version in use takes
-	// nestbox's line and shows the question it asks for.
-	Line, Question Ability
+	// Versions are the versions of Claude Code of which something is known; a
+	// session goes by the one it runs.
+	Versions map[string]Version
 
 	// NewSessions is how many new sessions work on their messages at a time.
 	NewSessions int
@@ -66,6 +66,9 @@ type Waits struct {
 type Message struct {
 	items.Message
 	ID string
+	// Session, of items.Message, is also the new session that was opened for it,
+	// from the moment that session is known; the folder stays the message's own.
+
 	// Arrived is when it was received or, where that is later, when it was
 	// reassigned or marked unread.
 	Arrived time.Time
@@ -159,7 +162,7 @@ type Folder struct {
 	// OtherAccount says that its service runs under an account that is not in
 	// use.
 	OtherAccount bool
-	Disabled     bool
+	Disabled     bool // nothing starts a turn there
 	// SenderOnly says that its sessions are given only number and senders.
 	SenderOnly bool
 }
@@ -169,7 +172,8 @@ type Session struct {
 	Address string // without the host: git/3
 	Folder  string
 	Account string
-	Open    bool // it runs
+	Version string // of Claude Code
+	Open    bool   // it runs
 	// Archived and Ended say that nothing resumes it; Ended is said by the time
 	// alone, and counts for nothing while its account is not in use.
 	Archived, Ended bool
@@ -188,10 +192,12 @@ type Session struct {
 	Takes   bool
 	DontAsk bool // its mode denies a question
 
-	Turn      Turn      // its newest
-	Said      time.Time // the user's last word there
+	Turn Turn // its newest
+	// Spoke is the user's last prompt there. An answer to a box is none: what it
+	// was is stored with the question itself.
+	Spoke     time.Time
 	Signalled time.Time // its newest hook signal
-	// LineLost is when it last failed to take a line, BoxLost when it last took
+	// LineLost is when the last line was written that it did not take, BoxLost when it last took
 	// one and showed no question; ServiceStarted ends both.
 	LineLost, BoxLost, ServiceStarted time.Time
 	// Looked says that the inbox was listed or read there in this turn.
@@ -209,7 +215,8 @@ const (
 	StatusWait Status = "waiting" // for the user
 )
 
-// Turn is a session's turn.
+// Turn is a session's turn. One whose end no hook told is ended by what the
+// session's transcript says, or by the time.
 type Turn struct {
 	Began, Ended time.Time // Ended is zero while it runs
 	End          End
@@ -243,6 +250,10 @@ type Limit struct {
 	Since time.Time
 	Reset time.Time // zero: not known
 }
+
+// Version is whether a version of Claude Code takes nestbox's line and shows the
+// question it asks for.
+type Version struct{ Line, Question Ability }
 
 // Ability is what is known of a version's ability. No with Tried says when a
 // message last tried it all the same.
