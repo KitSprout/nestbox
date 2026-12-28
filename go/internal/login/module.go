@@ -1,6 +1,7 @@
 // Package login is the feature module of the host's Claude Code login as
 // nestbox knows it. It reads the login through Claude Code (`claude auth
-// status`) every hour, at once when a service or a turn says the login failed,
+// status`) every hour, the text that gives the earlier end of its window every hour
+// too and when the login changed, at once when a service or a turn says the login failed,
 // and every minute while a read fails or the login is invalid; it writes the
 // login fact other modules read, holds every service while the login cannot be
 // used, keeps the one reminder before the login ends, notices an account
@@ -62,8 +63,9 @@ type Module struct {
 	changed    bool
 	stage      int // the reminder stage last given, -1 for none
 
-	reading     bool // a read worker runs
-	again       bool // a read was asked for while one ran
+	reading     bool      // a read worker runs
+	again       bool      // a read was asked for while one ran
+	textAt      time.Time // when the text with the login's window was last read; zero for not yet
 	readThisRun bool
 	readTimer   *core.Timer
 	remind      *core.Timer
@@ -176,11 +178,14 @@ type readIn struct {
 	creds   string
 	secrets string
 	settle  bool
+	before  claudecli.Auth // the newest read before
+	text    bool           // the text is due, whatever the login is
 }
 
 // readOut is what it returns.
 type readOut struct {
 	auth    claudecli.Auth
+	text    textRead
 	settled settleResult
 }
 
@@ -207,14 +212,16 @@ func (m *Module) read() {
 		return
 	}
 	m.reading, m.again, m.readThisRun = true, false, true
-	in := readIn{claude: claude, creds: credentialsPath(m.c.Layout()), secrets: m.c.Layout().Secrets(), settle: m.settle}
-	core.Go(m.c, "login.read", readTimeout, in, doRead, m.readDone)
+	began := m.c.Now()
+	in := readIn{claude: claude, creds: credentialsPath(m.c.Layout()), secrets: m.c.Layout().Secrets(), settle: m.settle,
+		before: m.auth, text: m.textAt.IsZero() || !began.Before(m.textAt.Add(textInterval))}
+	core.Go(m.c, "login.read", readTimeout, in, doRead, func(out readOut, err error) { m.readDone(began, out, err) })
 }
 
-// doRead is the read worker: claude auth status, and the backups a renewal
-// left settled by what it says.
+// doRead is the read worker: claude auth status, the text where it is due, and
+// the backups a renewal left settled by what it says.
 func doRead(ctx context.Context, in readIn) (readOut, error) {
-	a, err := in.claude.AuthStatus(ctx)
+	a, err := in.claude.Login(ctx)
 	if err != nil {
 		return readOut{}, err
 	}
@@ -222,15 +229,60 @@ func doRead(ctx context.Context, in readIn) (readOut, error) {
 	if in.settle {
 		out.settled = settleBackups(in.secrets, in.creds, a.Valid())
 		if out.settled.restored {
-			if a2, err := in.claude.AuthStatus(ctx); err == nil {
+			if a2, err := in.claude.Login(ctx); err == nil {
 				out.auth = a2
 			}
 		}
 	}
+	if out.auth, out.text = in.window(ctx, out.auth); ctx.Err() != nil {
+		return readOut{}, ctx.Err()
+	}
 	return out, nil
 }
 
-func (m *Module) readDone(out readOut, err error) {
+// textRead is what became of the text with the login's window in a read.
+type textRead int
+
+const (
+	textNotAsked textRead = iota
+	textWasRead
+	textFailed
+)
+
+// window gives the login a its window: read from the text where that is due or the
+// login is another one than before, else, or where the text cannot be read, that
+// of the read before, for the same login. The later end is the one that a has.
+func (in readIn) window(ctx context.Context, a claudecli.Auth) (claudecli.Auth, textRead) {
+	if !a.LoggedIn {
+		return a, textNotAsked
+	}
+	same := sameLogin(in.before, a)
+	did := textNotAsked
+	if in.text || !same {
+		with, err := in.claude.LoginWindow(ctx, a)
+		if err == nil {
+			return with, textWasRead
+		}
+		did = textFailed
+	}
+	if same {
+		a.Earlier = in.before.Earlier
+		if a.Later == nil {
+			a.Later = in.before.Later
+		}
+	}
+	return a, did
+}
+
+// sameLogin reports whether now is the login that was read before, not renewed
+// since. Of a read that names no end only the account is compared.
+func sameLogin(before, now claudecli.Auth) bool {
+	return before.LoggedIn == now.LoggedIn && before.Method == now.Method &&
+		before.EmailHash == now.EmailHash && before.OrgHash == now.OrgHash &&
+		(now.Later == nil || toMillis(before.Later) == toMillis(now.Later))
+}
+
+func (m *Module) readDone(began time.Time, out readOut, err error) {
 	m.reading = false
 	if err != nil {
 		// Not an invalid login: the last state stays.
@@ -238,12 +290,21 @@ func (m *Module) readDone(out readOut, err error) {
 		m.arm(coredecl.RecheckInterval)
 	} else {
 		m.noteSettled(out.settled)
-		m.judge(out.auth)
+		m.judge(out.auth, out.text)
 	}
-	m.c.Notify(core.NotifyLoginRead, nil)
+	m.tellRead(began, out.auth, err)
 	if m.again {
 		m.read()
 	}
+}
+
+// tellRead tells the other modules of a read that ended.
+func (m *Module) tellRead(began time.Time, a claudecli.Auth, err error) {
+	r := core.LoginRead{Began: began, Worked: err == nil}
+	if err == nil && a.Valid() {
+		r.Organization = a.OrgHash
+	}
+	m.c.Notify(core.NotifyLoginRead, r)
 }
 
 func (m *Module) noteSettled(s settleResult) {
@@ -260,8 +321,11 @@ func (m *Module) noteSettled(s settleResult) {
 
 // judge takes one read of the login: the state, the fact, the holds and
 // events, the account and the reminder, and the next read.
-func (m *Module) judge(a claudecli.Auth) {
+func (m *Module) judge(a claudecli.Auth, text textRead) {
 	now := m.c.Now()
+	if text == textWasRead {
+		m.textAt = now
+	}
 	state := StateInvalid
 	if a.Valid() {
 		state = StateValid
@@ -276,10 +340,11 @@ func (m *Module) judge(a claudecli.Auth) {
 	}
 	m.syncHolds(state == StateInvalid, state != was)
 	m.remindNow()
-	if state == StateInvalid {
+	if state == StateInvalid || text == textFailed {
 		m.arm(coredecl.RecheckInterval)
 	} else {
-		m.arm(readInterval)
+		// The reads in between move the hourly one, but not the text's.
+		m.arm(min(readInterval, m.textAt.Add(textInterval).Sub(now)))
 	}
 }
 
@@ -401,7 +466,7 @@ func (m *Module) load() error {
 		var state, method, email, org string
 		var changed int
 		err := tx.QueryRow(`SELECT read_at, state, method, earlier, later, email_hash, org_hash, account_changed
-			FROM login_reads ORDER BY id DESC LIMIT 1`).Scan(&at, &state, &method, &earlier, &later, &email, &org, &changed)
+			FROM login_reads WHERE login = ? ORDER BY id DESC LIMIT 1`, sharedLogin).Scan(&at, &state, &method, &earlier, &later, &email, &org, &changed)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -412,8 +477,8 @@ func (m *Module) load() error {
 		m.auth = claudecli.Auth{LoggedIn: state == StateValid, Method: method, EmailHash: email, OrgHash: org,
 			Earlier: fromMillis(earlier), Later: fromMillis(later)}
 		m.changed = changed != 0
-		err = tx.QueryRow(`SELECT email_hash, org_hash FROM login_reads WHERE account_changed = 0
-			AND (email_hash != '' OR org_hash != '') ORDER BY id DESC LIMIT 1`).Scan(&m.email, &m.org)
+		err = tx.QueryRow(`SELECT email_hash, org_hash FROM login_reads WHERE login = ? AND account_changed = 0
+			AND (email_hash != '' OR org_hash != '') ORDER BY id DESC LIMIT 1`, sharedLogin).Scan(&m.email, &m.org)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -456,8 +521,8 @@ func (m *Module) save() {
 		}
 		var id int64
 		err := tx.QueryRow(`SELECT id FROM login_reads WHERE state = ? AND method = ? AND earlier = ? AND later = ?
-			AND email_hash = ? AND org_hash = ? AND account_changed = ? AND id = (SELECT max(id) FROM login_reads)`,
-			m.state, a.Method, toMillis(a.Earlier), toMillis(a.Later), email, org, changed).Scan(&id)
+			AND email_hash = ? AND org_hash = ? AND account_changed = ? AND id = (SELECT max(id) FROM login_reads WHERE login = ?)`,
+			m.state, a.Method, toMillis(a.Earlier), toMillis(a.Later), email, org, changed, sharedLogin).Scan(&id)
 		switch {
 		case err == nil:
 			_, err = tx.Exec(`UPDATE login_reads SET read_at = ? WHERE id = ?`, m.observedAt.UnixMilli(), id)
@@ -465,8 +530,8 @@ func (m *Module) save() {
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
-		_, err = tx.Exec(`INSERT INTO login_reads (read_at, state, method, earlier, later, email_hash, org_hash, account_changed)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, m.observedAt.UnixMilli(), m.state, a.Method, toMillis(a.Earlier),
+		_, err = tx.Exec(`INSERT INTO login_reads (login, read_at, state, method, earlier, later, email_hash, org_hash, account_changed)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, sharedLogin, m.observedAt.UnixMilli(), m.state, a.Method, toMillis(a.Earlier),
 			toMillis(a.Later), email, org, changed)
 		return err
 	})

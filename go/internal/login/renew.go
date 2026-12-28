@@ -320,6 +320,7 @@ type codeIn struct {
 	sess        claudecli.LoginSession
 	code        logx.Secret
 	claude      claudecli.Claude
+	clk         clock.Clock
 	creds       string
 	backup      string
 	data        []byte
@@ -333,6 +334,7 @@ type codeOut struct {
 	outcome  string // renewed, failed, unknown
 	why      string
 	auth     claudecli.Auth
+	began    time.Time // when the read of auth began
 	readErr  error
 	restored bool
 	putErr   error
@@ -373,7 +375,7 @@ func (m *Module) codeOp(call *core.Call) {
 	r.timer.Stop()
 	m.c.Log().Info("login.renew", "the code was given (not logged)", "by", r.by)
 	call.Later()
-	in := codeIn{sess: r.sess, code: logx.Secret(code), claude: r.claude, creds: credentialsPath(m.c.Layout()),
+	in := codeIn{sess: r.sess, code: logx.Secret(code), claude: r.claude, clk: m.c.Clock(), creds: credentialsPath(m.c.Layout()),
 		backup: r.backup, data: r.data, hadFile: r.hadFile, beforeValid: r.beforeValid, before: r.before}
 	core.Go(m.c, "login.renew_code", codeWorkerTimeout, in, doCode, func(out codeOut, err error) {
 		if err != nil {
@@ -396,6 +398,7 @@ func doCode(ctx context.Context, in codeIn) (codeOut, error) {
 	default:
 		out.why = "Claude Code's login did not succeed (the code may be wrong or expired)"
 	}
+	out.began = in.clk.Now()
 	out.auth, out.readErr = in.claude.AuthStatus(ctx)
 	if out.readErr != nil {
 		// Not judged: the copy stays for the next read to settle.
@@ -457,11 +460,12 @@ func renewedBy(in codeIn, a claudecli.Auth) bool {
 func (m *Module) finished(call *core.Call, r *renewal, out codeOut) {
 	m.end(r)
 	if out.readErr == nil {
-		m.judge(out.auth)
+		m.judge(out.auth, textWasRead)
 	} else {
 		m.settle = true
 		m.arm(coredecl.RecheckInterval)
 	}
+	m.tellRead(out.began, out.auth, out.readErr)
 	reply := CodeReply{Outcome: out.outcome, Renewed: out.outcome == "renewed"}
 	switch out.outcome {
 	case "renewed":

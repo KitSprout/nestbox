@@ -84,20 +84,30 @@ func (c *CLI) Login(ctx context.Context) (Auth, error) {
 	return a, nil
 }
 
-// AuthStatus is Login, then `claude auth status --text` for the window in
-// which the login ends. A window that cannot be read is unknown, not an error.
+// AuthStatus is Login, then LoginWindow. A window that cannot be read is
+// unknown, not an error.
 func (c *CLI) AuthStatus(ctx context.Context) (Auth, error) {
 	a, err := c.Login(ctx)
 	if err != nil || !a.LoggedIn {
 		return a, err
 	}
+	with, err := c.LoginWindow(ctx, a)
+	if err != nil && ctx.Err() != nil {
+		return Auth{}, err
+	}
+	return with, nil
+}
+
+// LoginWindow runs `claude auth status --text` for the window in which the login
+// a, just read, ends, and gives a with it. Where the text cannot be asked for it
+// logs that and gives a as it is, with the error.
+func (c *CLI) LoginWindow(ctx context.Context, a Auth) (Auth, error) {
 	text, err := c.run(ctx, runSpec{args: []string{"auth", "status", "--text"}, timeout: commandTimeout})
 	if err != nil {
-		if ctx.Err() != nil {
-			return Auth{}, err
+		if ctx.Err() == nil {
+			c.log.WarnErr("claude.auth", logx.Code(err, "window_unread"), "the login window was not read")
 		}
-		c.log.WarnErr("claude.auth", logx.Code(err, "window_unread"), "the login window was not read")
-		return a, nil
+		return a, err
 	}
 	jsonLater := a.Later
 	a.Earlier, a.Later = claudetext.ParseLoginWindow(string(text.stdout), time.Local)

@@ -15,12 +15,21 @@ import (
 // Name is the module's name; its tables are prefixed with it.
 const Name = "login"
 
+// sharedLogin names, in the records, the login of the config folder that all
+// services share.
+const sharedLogin = "default"
+
 // Fixed values.
 const (
 	// readInterval is the time between two regular reads of the login.
 	//
 	//nestbox:fixed login_read_interval
 	readInterval = time.Hour
+	// textInterval is the time between two reads of the text that alone gives the
+	// earlier end of the login's window.
+	//
+	//nestbox:fixed login_text_interval
+	textInterval = time.Hour
 	// renewalCodeWait is how long a started renewal waits for its code.
 	//
 	//nestbox:fixed renewal_code_wait
@@ -213,6 +222,9 @@ CREATE TABLE login_accounts (
 	organization TEXT NOT NULL,
 	read_at INTEGER NOT NULL
 );`},
+	// Which login was read, by its config folder: the one that all services share.
+	{Version: 3, SQL: `
+ALTER TABLE login_reads ADD COLUMN login TEXT NOT NULL DEFAULT 'default';`},
 }
 
 var schemaObject = json.RawMessage(`{"type":"object","properties":{}}`)

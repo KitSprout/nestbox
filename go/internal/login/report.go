@@ -112,7 +112,8 @@ func owners(tx *store.Tx) ([]reportdoc.Login, error) {
 // pastAccounts are the accounts the login was read as, oldest first. A
 // read's time moves on while the same is read again.
 func pastAccounts(tx *store.Tx) ([]owned, error) {
-	rows, err := tx.Query(`SELECT read_at, email_hash, org_hash FROM login_reads WHERE org_hash != '' ORDER BY id`)
+	rows, err := tx.Query(`SELECT read_at, email_hash, org_hash FROM login_reads
+		WHERE login = ? AND org_hash != '' ORDER BY id`, sharedLogin)
 	if err != nil {
 		return nil, err
 	}

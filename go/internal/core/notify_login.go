@@ -1,5 +1,7 @@
 package core
 
+import "time"
+
 // Notifications about the login. The module that owns the login's state
 // listens to the first and sends the second; the module that reads usage
 // sends the third.
@@ -8,7 +10,8 @@ const (
 	// LoginCheck: a service's output or debug log said the login cannot be
 	// used, or that the account changed.
 	NotifyLoginCheck = "login_check"
-	// NotifyLoginRead is sent when a read of the login ended, however it did.
+	// NotifyLoginRead is sent, with a LoginRead, when a read of the login ended,
+	// however it did.
 	NotifyLoginRead = "login_read"
 	// NotifyUsageRead is sent with true when a usage read through Claude
 	// Code starts and false when it ended, so a login renewal does not begin
@@ -17,6 +20,16 @@ const (
 	// NotifyUsageKept is sent when a reading of the usage was recorded.
 	NotifyUsageKept = "usage_kept"
 )
+
+// LoginRead is the data of NotifyLoginRead. A read that did not work says nothing of
+// the login. What began before something happened may tell of the time before it.
+type LoginRead struct {
+	Began  time.Time
+	Worked bool
+	// Organization is the hash of the organisation that a claude.ai login names; ""
+	// where the login is none, or names none.
+	Organization string
+}
 
 // LoginCheck is the data of NotifyLoginCheck.
 type LoginCheck struct {
