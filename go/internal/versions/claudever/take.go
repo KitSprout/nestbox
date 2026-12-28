@@ -67,11 +67,7 @@ func (m *Module) summary() string {
 	} else {
 		s += "last check " + m.chk.lastAt.Local().Format(textTime)
 		if m.chk.outcome != "" {
-			w, ok := outcomeWords[m.chk.outcome]
-			if !ok {
-				w = m.chk.outcome
-			}
-			s += " (" + w + ")"
+			s += " (" + m.wordsFor(m.chk.outcome) + ")"
 		}
 	}
 	if !m.ro.Over() {
@@ -103,16 +99,13 @@ func (m *Module) stateWords() string {
 // outcomeText is the last check's outcome in words as it stands by now: the
 // version it found may since have become the one in use, or not have made it.
 func (m *Module) outcomeText() string {
-	words, ok := outcomeWords[m.chk.outcome]
-	if !ok {
-		words = m.chk.outcome
-	}
+	words := m.wordsFor(m.chk.outcome)
 	found, err := claudecli.ParseVersion(m.chk.found)
 	if err != nil || m.chk.outcome != outcomeNew && m.chk.outcome != outcomeWaits && m.chk.outcome != outcomeUpToDate {
 		return words
 	}
 	if cur, err := claudecli.ParseVersion(m.active); err == nil && !cur.Less(found) {
-		return outcomeWords[outcomeUpToDate]
+		return m.wordsFor(outcomeUpToDate)
 	}
 	switch v := m.vers[m.chk.found]; {
 	case v == nil && m.chk.outcome == outcomeWaits:
@@ -140,6 +133,18 @@ var (
 		"below_minimum":     "below the minimum", "failed": "failed"}
 	stageWords = map[string]string{"canary": "tried on one folder first", "rollout": "on every folder", "rollback": "rolling back"}
 )
+
+// wordsFor is an outcome in words. A version that nestbox does not run is not
+// up to date, also where the channel has no newer one.
+func (m *Module) wordsFor(outcome string) string {
+	if outcome == outcomeUpToDate && belowMinimum(m.active) {
+		outcome = outcomeBelowMin
+	}
+	if w, ok := outcomeWords[outcome]; ok {
+		return w
+	}
+	return outcome
+}
 
 // textTime is how a text writes a time: the host's zone, to the minute,
 // with its offset, as every other view.

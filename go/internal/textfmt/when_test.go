@@ -9,7 +9,7 @@ func TestAnErrorIsOneLowerCaseLineOfWhatHappenedAndWhatToDoWithNoFinalPeriod(t *
 	for in, want := range map[string]string{
 		`No folder named "lantsk"; run 'nestbox status' to list folders.`: `no folder named "lantsk"; run 'nestbox status' to list folders`,
 		"The warden is not running. Start it with nestbox install.":       "the warden is not running; start it with nestbox install",
-		"Claude Code is older than 2.1.321. Services were not started.":   "Claude Code is older than 2.1.321; services were not started",
+		"Claude Code is older than 2.1.339. Services were not started.":   "Claude Code is older than 2.1.339; services were not started",
 		"JSON output and -q cannot be combined.":                          "JSON output and -q cannot be combined",
 		"folder web is disabled; enable it to start its service":          "folder web is disabled; enable it to start its service",
 		"Version 2.1.3 is refused.":                                       "version 2.1.3 is refused",

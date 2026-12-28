@@ -80,11 +80,13 @@ const (
 	formBelowMinimum = "below_minimum"
 	formUnrepaired   = "unrepaired"
 	formMoved        = "moved"
+	formNoReturn     = "no_return"
 )
 
 var (
 	codeRolledBack = events.Define("version_rolled_back", events.Record, events.PerFolder(), events.Brief("rolled back from {version}"),
 		events.Says("", "Claude Code {version} failed ({reason}); the services went back to {to}.", ""),
+		events.Says(formNoReturn, "Claude Code {version} failed ({reason}), and {to}, used before, is below the minimum, so no service starts.", ""),
 		events.Doc("A switch to a new Claude Code version failed and the services went back to the version before; the failed version is not tried again by itself, but nestbox update run tries it once more."))
 	codeSwitchDelayed = events.Define("version_switch_delayed", events.Action, events.PerFolder(), events.Brief("switch waiting"),
 		events.Says(waitsClaude, "Busy, so its switch to Claude Code {version} waits.", "If its work can stop, run 'nestbox restart {folder} --now' to switch now."),
@@ -256,7 +258,7 @@ var limits = []decl.Limit{
 		Text: "When no Claude Code version can be used and the fallback version fails too, no service starts until " +
 			"a person acts; status shows each folder as needs_action (claude_unavailable)."},
 	{Name: "claude_minimum_version",
-		Text: "Claude Code below 2.1.321 runs no service: status shows each folder as needs_action " +
+		Text: "Claude Code below " + claudecli.MinVersion.String() + " runs no service: status shows each folder as needs_action " +
 			"(claude_unavailable), an event is recorded, and a rollback never goes below that version."},
 }
 
@@ -638,6 +640,12 @@ func (m *Module) observe() rollout.Obs {
 		p, _ := f.Service(name)
 		sp, _ := f.Spec(name)
 		v := f.Online(name)
+		if v.State == "needs_action" && v.Reason == holdUnavailable {
+			// This module's own hold gave that verdict. It says nothing of the
+			// version that ends the hold, whose service starts before it is
+			// judged anew.
+			v = facts.Verdict{}
+		}
 		o.Folders = append(o.Folders, rollout.Folder{
 			Name: name, Entry: name == core.EntryFolder, Idle: !f.Busy(name), Sessions: len(f.Sessions(name)) > 0,
 			Running: p.State == ipc.StateRunning, Version: versionOfExe(m.c.Layout(), sp.Exe),
@@ -744,7 +752,11 @@ func (m *Module) effect(e rollout.Effect) {
 			m.setVersion(e.Version, e.State, e.Reason)
 		}
 	case rollout.RolledBack:
-		c.Emit(codeRolledBack, events.Occurrence{Folder: e.Folder,
+		form := ""
+		if belowMinimum(m.active) {
+			form = formNoReturn
+		}
+		c.Emit(codeRolledBack, events.Occurrence{Folder: e.Folder, Form: form,
 			Fields: map[string]string{"version": e.Version, "reason": e.Reason, "to": m.active}})
 	case rollout.Delayed, rollout.Undelayed:
 		m.tellDelay(e.Folder)
@@ -756,7 +768,8 @@ func (m *Module) effect(e rollout.Effect) {
 // activate makes a version the one in use; the one before stays as the
 // previous usable version.
 func (m *Module) activate(v string) {
-	if belowMinimum(m.active) {
+	wasBelow := belowMinimum(m.active)
+	if wasBelow {
 		m.c.Resolve(codeUnavailable, "", "")
 	}
 	if m.active != "" && m.active != v {
@@ -768,6 +781,9 @@ func (m *Module) activate(v string) {
 	m.setVersion(v, rollout.StateActive, "")
 	m.saveState()
 	m.keepLinks()
+	if wasBelow {
+		m.scheduleCheck() // at the usual interval again
+	}
 }
 
 // applied records a switch or return carried out once its folder was idle.
@@ -784,6 +800,11 @@ func (m *Module) applied(kind, folder string) {
 	}
 	m.c.Log().Info("claudever.rollout", "service switched", "folder", folder, "kind", kind,
 		"version", m.versionFor(folder))
+	if kind == rollout.ReturnApplied && belowMinimum(m.versionFor(folder)) {
+		// The version before is not started, so no change of the service
+		// follows that would end the rollout and hold the folder.
+		m.advance()
+	}
 }
 
 // ranHere marks the version of an online folder as one that ran here.

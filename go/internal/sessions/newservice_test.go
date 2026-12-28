@@ -28,7 +28,7 @@ const keeperPID = 4900
 func socketWorld(t *testing.T) *world {
 	t.Helper()
 	p := coretest.NewFakeProc()
-	v := &versions{v: map[string]string{"web": "2.1.336", "docs": "2.1.336"}}
+	v := &versions{v: map[string]string{"web": "2.1.356", "docs": "2.1.356"}}
 	h := coretest.New(t, coretest.Options{Folders: []string{"web", "docs"}, Socket: true, KeeperPID: keeperPID},
 		v, sessions.New(sessions.WithProc(p)))
 	w := &world{Harness: h, t: t, proc: p, c: v.c}
@@ -161,7 +161,7 @@ func TestTheSpoolWaitsUntilANewVersionOnConvertedDataHasPassed(t *testing.T) {
 	t.Parallel()
 	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.9.0", To: "1.0.0", Driver: &switchlog.Driver{PID: 1}}
 	j.Begin(switchlog.StageStart, coretest.Start)
-	w := newWorld(t, "2.1.330", func(lay layout.Layout) { coretest.PlantJournal(t, lay, j) })
+	w := newWorld(t, "2.1.350", func(lay layout.Layout) { coretest.PlantJournal(t, lay, j) })
 	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 600, Start: coretest.Start})
 	w.spoolAs("sig-1", "SessionStart", json.RawMessage(`{"session_id":"local-9","source":"startup"}`), "cse_new", 600, keeperPID)
 	w.Advance(2 * time.Minute)

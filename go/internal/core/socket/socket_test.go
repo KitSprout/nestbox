@@ -30,7 +30,7 @@ var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 // (web) -> sessions 21 and 31 -> tool processes, hook shells, hooks.
 func procs(uid int) map[int]proc.Info {
 	nb := data + "/versions/nestbox/1.0.0/nestbox"
-	claude := data + "/versions/claude/2.1.330/claude"
+	claude := data + "/versions/claude/2.1.350/claude"
 	return map[int]proc.Info{
 		1:  {PID: 1, UID: 0, ArgsErr: errors.New("hidden")},
 		10: {PID: 10, PPID: 1, UID: uid, Exe: data + "/bin/nestbox", Args: []string{"nestbox", "keeper"}},
@@ -167,7 +167,7 @@ func TestAHookUnderAServiceTheKeeperStartedButTheWardenDoesNotHoldYetIsAskedToCo
 	const uid = 501
 	m := procs(uid)
 	nb := data + "/versions/nestbox/1.0.0/nestbox"
-	claude := data + "/versions/claude/2.1.330/claude"
+	claude := data + "/versions/claude/2.1.350/claude"
 	m[70] = proc.Info{PID: 70, PPID: 10, UID: uid, Exe: claude, Args: []string{"claude", "remote-control"}, Start: t0}
 	m[71] = proc.Info{PID: 71, PPID: 70, UID: uid, Exe: claude, Args: []string{"claude", "--session-id", "cse_02"}}
 	m[72] = proc.Info{PID: 72, PPID: 71, UID: uid, Exe: nb, Args: []string{"nestbox", "mcp"}}

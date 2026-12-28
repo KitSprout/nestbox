@@ -414,5 +414,6 @@ A service did not come online with its new start options and the last ones that 
 A switch to a new Claude Code version failed and the services went back to the version before; the failed version is not tried again by itself, but nestbox update run tries it once more.
 
 - Message: `Claude Code <version> failed (<reason>); the services went back to <to>.`
+- Message: `Claude Code <version> failed (<reason>), and <to>, used before, is below the minimum, so no service starts.`
 - Module: claudever
 

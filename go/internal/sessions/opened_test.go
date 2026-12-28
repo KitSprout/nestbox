@@ -39,8 +39,8 @@ func TestASessionNestboxClaudeOpensIsListedUntilItsProcessEnds(t *testing.T) {
 	for _, c := range []struct{ name, id, listed string }{
 		{"with the id it starts with", "local-1", "local-1"}, {"with no id known", "", "pid:900"},
 	} {
-		w := newWorld(t, "2.1.336", nil)
-		if r := w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web/src", SessionID: c.id, Version: "2.1.336"}); !r.OK {
+		w := newWorld(t, "2.1.356", nil)
+		if r := w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web/src", SessionID: c.id, Version: "2.1.356"}); !r.OK {
 			t.Fatalf("%s: %+v", c.name, r.Error)
 		}
 		e := w.entryOf(c.listed)
@@ -65,7 +65,7 @@ func TestASessionNestboxClaudeOpensIsListedUntilItsProcessEnds(t *testing.T) {
 
 func TestAProcessIdGivenAgainIsAnotherSession(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1"})
 	w.open(901, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web"})
 	later := coretest.Start.Add(time.Hour)
@@ -87,7 +87,7 @@ func TestAProcessIdGivenAgainIsAnotherSession(t *testing.T) {
 
 func TestNestboxClaudeNeverTakesAServiceSessionsRow(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", map[string]string{"source": "startup"})
 	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "cse_a"})
 	if e := w.entryOf("cse_a"); e == nil || e.Kind != "service" || e.Address == "" {
@@ -100,7 +100,7 @@ func TestNestboxClaudeNeverTakesAServiceSessionsRow(t *testing.T) {
 
 func TestOnlyAListedFolderAndAPersonsTerminalListAnOpenedSession(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	if r := w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/elsewhere"}); r.OK || r.Error.Code != api.CodeNotFound {
 		t.Fatalf("outside every listed folder: %+v", r)
 	}
@@ -111,20 +111,20 @@ func TestOnlyAListedFolderAndAPersonsTerminalListAnOpenedSession(t *testing.T) {
 
 func TestTheVersionAnOpenedSessionRunsIsToldToTheOtherModules(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
-	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1", Version: "2.1.330"})
+	w := newWorld(t, "2.1.356", nil)
+	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1", Version: "2.1.350"})
 	var got []core.SessionRecord
 	if err := w.c.Tx(func(tx *store.Tx) (err error) { got, err = core.Sessions(w.c, tx); return }); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Claude != "2.1.330" || !got[0].Active {
+	if len(got) != 1 || got[0].Claude != "2.1.350" || !got[0].Active {
 		t.Fatalf("records %+v", got)
 	}
 }
 
 // claudeProc is the opened session's process once it became Claude Code.
 func (w *world) claudeProc(pid int, start time.Time, run string) {
-	w.proc.Add(proc.Info{PID: pid, PPID: 1, Start: start, Run: run, Exe: "/d/versions/claude/2.1.330/claude", Args: []string{"/d/versions/claude/2.1.330/claude"}})
+	w.proc.Add(proc.Info{PID: pid, PPID: 1, Start: start, Run: run, Exe: "/d/versions/claude/2.1.350/claude", Args: []string{"/d/versions/claude/2.1.350/claude"}})
 }
 
 // On Linux a process's start is worked out from the boot time, which moves
@@ -132,8 +132,8 @@ func (w *world) claudeProc(pid int, start time.Time, run string) {
 // process.
 func TestAnOpenedSessionStaysActiveWhenTheClockWasSet(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
-	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1", Version: "2.1.330"})
+	w := newWorld(t, "2.1.356", nil)
+	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1", Version: "2.1.350"})
 	w.claudeProc(900, coretest.Start.Add(3*time.Hour), coretest.Start.String())
 	w.Restart()
 	w.Advance(time.Minute)
@@ -166,17 +166,17 @@ func (w *world) versionHeld(id string) string {
 
 func TestAnOpenedSessionHoldsItsVersionWhileItRunsAlsoOnceItsFolderIsRemoved(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
-	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/docs", SessionID: "local-1", Version: "2.1.330"})
+	w := newWorld(t, "2.1.356", nil)
+	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/docs", SessionID: "local-1", Version: "2.1.350"})
 	w.claudeProc(900, coretest.Start, "")
 	w.c.Notify(core.NotifyFolderRemoved, core.FolderRemoved{Short: "docs", Path: "/srv/docs"})
 	w.Settle()
-	if v := w.versionHeld("local-1"); v != "2.1.330" {
+	if v := w.versionHeld("local-1"); v != "2.1.350" {
 		t.Fatalf("its folder removed: %q", v)
 	}
 	w.Restart()
 	w.Advance(time.Minute)
-	if v := w.versionHeld("local-1"); v != "2.1.330" {
+	if v := w.versionHeld("local-1"); v != "2.1.350" {
 		t.Fatalf("after a restart of the warden: %q", v)
 	}
 	w.proc.Remove(900)
@@ -193,8 +193,8 @@ func TestAnOpenedSessionHoldsItsVersionWhileItRunsAlsoOnceItsFolderIsRemoved(t *
 // with the session's id is not the session.
 func TestAnOpenedSessionEndsWhenAnotherClaudeCodeHasItsProcessID(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
-	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1", Version: "2.1.330"})
+	w := newWorld(t, "2.1.356", nil)
+	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1", Version: "2.1.350"})
 	w.claudeProc(900, coretest.Start.Add(time.Hour), "another start")
 	w.Restart()
 	w.Advance(time.Minute)
@@ -205,8 +205,8 @@ func TestAnOpenedSessionEndsWhenAnotherClaudeCodeHasItsProcessID(t *testing.T) {
 
 func TestAHookFromAnotherProcessTakesTheOpenedSessionsVersionAway(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
-	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1", Version: "2.1.330"})
+	w := newWorld(t, "2.1.356", nil)
+	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1", Version: "2.1.350"})
 	w.proc.Add(proc.Info{PID: 901, PPID: 1, Start: coretest.Start, Args: []string{"claude", "--resume", "local-1"}})
 	if r := w.Call(coretest.HandHookOf("pid:901", "SessionStart"), false, coredecl.OpSignal,
 		coredecl.SignalArgs{Payload: []byte(`{"session_id":"local-1","cwd":"/srv/web"}`)}); !r.OK {

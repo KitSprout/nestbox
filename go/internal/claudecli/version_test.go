@@ -54,3 +54,11 @@ func mustVersion(t *testing.T, s string) Version {
 	}
 	return v
 }
+
+// The number stands here so that a change of the minimum, below which no
+// service starts, is made on purpose.
+func TestTheLowestVersionThatRunsServices(t *testing.T) {
+	if got := MinVersion.String(); got != "2.1.339" {
+		t.Fatalf("the minimum is %s", got)
+	}
+}

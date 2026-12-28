@@ -54,7 +54,7 @@ func rowsOf(rs []history.Record) string {
 
 func TestTheHistoryWritesARowOnlyWhenASessionsFiguresChanged(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Advance(10 * time.Minute)
 	rep := w.history(history.Args{})
@@ -87,7 +87,7 @@ func TestTheHistoryWritesARowOnlyWhenASessionsFiguresChanged(t *testing.T) {
 
 func TestASessionThatLeavesActiveGetsOneLastRowWithItsState(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Signal("docs", "cse_d", "SessionStart", nil)
 	w.Advance(10 * time.Minute)
@@ -114,7 +114,7 @@ func TestASessionThatLeavesActiveGetsOneLastRowWithItsState(t *testing.T) {
 // write: it gets no last row.
 func TestASessionWhoseRecordIsGoneGetsNoLastRow(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Signal("docs", "cse_d", "SessionStart", nil)
 	w.Advance(10 * time.Minute)
@@ -138,7 +138,7 @@ func TestASessionWhoseRecordIsGoneGetsNoLastRow(t *testing.T) {
 
 func TestWithTheHistoryOffNoRowIsWrittenAndTheReplySaysSo(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.historySettings(`sessions.history = false`)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Advance(30 * time.Minute)
@@ -159,7 +159,7 @@ func TestWithTheHistoryOffNoRowIsWrittenAndTheReplySaysSo(t *testing.T) {
 
 func TestTheSweepDeletesHistoryRowsOlderThanTheRetention(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Advance(10 * time.Minute)
 	first := w.Clock.Now()
@@ -183,7 +183,7 @@ func TestTheSweepDeletesHistoryRowsOlderThanTheRetention(t *testing.T) {
 // three looks: cse_a with a turn at the second, cse_b ended at the third.
 func historyWorld(t *testing.T) *world {
 	t.Helper()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Signal("web", "cse_b", "SessionStart", nil)
 	w.Signal("docs", "cse_d", "SessionStart", nil)
@@ -252,7 +252,7 @@ func (w *world) historyTool(a history.Args) (string, error) {
 // session as one that read other sessions, as the list tools do.
 func TestCallingTheHistoryToolCountsAsReadingOtherSessions(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
 	if w.c.Facts().ReadOthers("cse_a") {
@@ -271,7 +271,7 @@ func TestCallingTheHistoryToolCountsAsReadingOtherSessions(t *testing.T) {
 func TestTheSessionsHistoryPrintsItsExpectedTextAtThreeWidths(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 12, 16, 12, 30, 0, 0, time.UTC)
-	v := &versions{v: map[string]string{core.EntryFolder: "2.1.345", "journal": "2.1.345"}}
+	v := &versions{v: map[string]string{core.EntryFolder: "2.1.365", "journal": "2.1.365"}}
 	mods := []core.Module{v, sessions.New(sessions.WithProc(coretest.NewFakeProc()))}
 	h := coretest.New(t, coretest.Options{Host: "studio", Folders: []string{"journal"}, Start: start}, mods...)
 	for i, f := range []string{core.EntryFolder, "journal"} {

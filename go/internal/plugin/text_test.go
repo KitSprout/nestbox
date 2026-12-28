@@ -155,7 +155,6 @@ func TestThereIsNoHelpToolAndTheHelpIsASkillOfThePlugin(t *testing.T) {
 func TestTheTextHasTheSessionsAddressAndTitleFromWhatSessionsPublished(t *testing.T) {
 	w := newWorld(t, nil, "web")
 	w.s.c.Publish(facts.SetSession("c1", &facts.Session{ID: "c1", Folder: "web", Address: "box/web/3", HookTitle: "web/3 topic"}))
-	w.s.c.Publish(facts.SetSession("c2", &facts.Session{ID: "c2", Folder: "web", Address: "box/web/4", AskTitle: true}))
 	got := w.text("web", "c1", plugin.OpSessionStartText)
 	if got.Context != "This session's address in nestbox is box/web/3." || got.Title != "web/3 topic" {
 		t.Fatalf("%+v", got)
@@ -165,10 +164,6 @@ func TestTheTextHasTheSessionsAddressAndTitleFromWhatSessionsPublished(t *testin
 	}
 	if answer := w.text("web", "c1", plugin.OpAnswerText); answer != (plugin.TextReply{}) {
 		t.Fatalf("after an answer, where Claude Code takes no title: %+v", answer)
-	}
-	ask := w.text("web", "c2", plugin.OpSessionStartText)
-	if !strings.Contains(ask.Context, "box/web/4.") || !strings.Contains(ask.Context, `"web/4 <topic>"`) || ask.Title != "" {
-		t.Fatalf("%+v", ask)
 	}
 }
 

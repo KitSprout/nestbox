@@ -38,7 +38,7 @@ func (w *world) stateOf(id string) string {
 
 func TestAStoppedTurnWhoseCopyNeverShowsItsEndCountsAsEndedAfterTheTurnTimeout(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})
 	w.writeCopy("cse_a", recStart, recUser)
@@ -55,7 +55,7 @@ func TestAStoppedTurnWhoseCopyNeverShowsItsEndCountsAsEndedAfterTheTurnTimeout(t
 
 func TestServiceLogLinesFromBeforeTheServiceOrWardenStartedRaiseNoEvent(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	old := coretest.Start.Add(-48 * time.Hour)
 	log := w.Layout.NestDebugLog("web")
 	w.appendLogAt(log, old, "[ERROR] [bridge:work] At capacity (1/1), cannot spawn new session",
@@ -73,7 +73,7 @@ func TestServiceLogLinesFromBeforeTheServiceOrWardenStartedRaiseNoEvent(t *testi
 
 func TestAnArchivedPreCreatedSessionWhoseProcessLivesLessThanOneScanIsArchivedAndItsExitNotCounted(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.Advance(5 * time.Second)
 	// The process registers and exits between two scans.
 	w.Signal("web", "cse_a", "SessionStart", nil)
@@ -91,7 +91,7 @@ func TestAnArchivedPreCreatedSessionWhoseProcessLivesLessThanOneScanIsArchivedAn
 
 func TestAShortLivedRegisteredSessionsExitIsItsDeathNotACannotStart(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.Advance(5 * time.Second)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.serviceLog(`[ERROR] "Error: Bridge session failed: Process exited with error\n at x"`)
@@ -106,7 +106,7 @@ func TestAShortLivedRegisteredSessionsExitIsItsDeathNotACannotStart(t *testing.T
 
 func TestASessionIsArchivedFromItsTranscriptCopyWhenItHasNoDebugLog(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.writeCopy("cse_a", recStart, `{"type":"control_request","request":{"subtype":"end_session","reason":"archived"}}`)
@@ -122,7 +122,7 @@ func TestAProcessWithNoSignalsWhoseCopyIsEmptyOrOfAnUnknownFormatKeepsItsFolderB
 	t.Parallel()
 	for name, recs := range map[string][]string{"empty": nil, "unknown": {`{"kind":"message","text":"hi"}`}} {
 		t.Run(name, func(t *testing.T) {
-			w := newWorld(t, "2.1.330", nil)
+			w := newWorld(t, "2.1.350", nil)
 			w.sessionProc(700, "cse_q", coretest.Start)
 			w.writeCopy("cse_q", recs...)
 			w.Advance(20 * time.Second)
@@ -135,7 +135,7 @@ func TestAProcessWithNoSignalsWhoseCopyIsEmptyOrOfAnUnknownFormatKeepsItsFolderB
 
 func TestAnInterruptedTurnIsIdleWithinTheIdleBoundOfItsLastSignal(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_a", coretest.Start)
 	w.Advance(time.Second)
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello"})

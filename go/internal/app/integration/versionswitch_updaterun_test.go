@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"testing"
 
+	"nestbox/internal/claudecli"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/fsx"
 	"nestbox/internal/proc"
@@ -167,19 +168,30 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 func TestAVersionThatNeedsANewerClaudeCodeGetsItFirst(t *testing.T) {
 	scenario(t)
 	o := newOlder(t)
-	var site *fakerelease.ClaudeSite
-	func() {
-		o.sys.mu.Lock() // its loop reads the variables set here when it starts the system service
-		defer o.sys.mu.Unlock()
-		site, _ = claudeSite(t, o.host)
-	}()
-	site.SetChannel("latest", activeClaude)
-	o.released(nextClaude)
+	o.takesClaudeFirst(o.claudeSite(activeClaude), nextClaude)
+}
+
+// The same with the release before and a Claude Code that is too old for this
+// version: no service is left without a usable one.
+func TestTheReleaseBeforeTakesANewerClaudeCodeWithThisOne(t *testing.T) {
+	before := releaseProgram(t)
+	scenario(t)
+	o, site := releaseOnOlderClaude(t, before)
+	o.takesClaudeFirst(site, claudecli.MinVersion.String())
+}
+
+// takesClaudeFirst updates the host to the new version, which needs that Claude
+// Code or newer, while the site gets nextClaude.
+func (o *older) takesClaudeFirst(site *fakerelease.ClaudeSite, needed string) {
+	t := o.t
+	t.Helper()
+	o.hurry()
+	o.released(needed)
 	o.beginTurn("entry")
 	site.SetChannel("latest", nextClaude)
 
 	goOn := o.holdBackup()
-	o.updateRun("Updating Claude Code first: nestbox "+newVersion+" needs "+nextClaude+" or newer.", "Working now and interrupted by the update: entry.")
+	o.updateRun("Updating Claude Code first: nestbox "+newVersion+" needs "+needed+" or newer.", "Working now and interrupted by the update: entry.")
 	o.waitLocked()
 	runsNext := func(when, plugin string) {
 		t.Helper()
@@ -196,5 +208,8 @@ func TestAVersionThatNeedsANewerClaudeCodeGetsItFirst(t *testing.T) {
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	o.startedOnceOn(newVersion)
 	runsNext("after it", newVersion)
+	if ev := o.command("events", "--all", "--json"); ev.code != 0 || strings.Contains(ev.stdout, "claude_unavailable") {
+		t.Errorf("a service had no usable Claude Code: %s", ev)
+	}
 	o.sys.down()
 }

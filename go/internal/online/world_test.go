@@ -16,7 +16,7 @@ import (
 	"nestbox/internal/sysservice"
 )
 
-const testExe = "/opt/claude/2.1.330/claude"
+const testExe = "/opt/claude/2.1.350/claude"
 
 // world stands in for what the online module meets: install's rows (the
 // setup_steps table), a busy source, extra environment for the launch spec,
@@ -44,7 +44,7 @@ func (w *world) Start(c core.Core) error {
 	err := c.Tx(func(tx *store.Tx) error {
 		if !w.noClaude {
 			if _, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps VALUES (?, ?, 0)`, sysservice.ClaudeRow,
-				`{"version":"2.1.330","exe":"`+testExe+`"}`); err != nil {
+				`{"version":"2.1.350","exe":"`+testExe+`"}`); err != nil {
 				return err
 			}
 		}

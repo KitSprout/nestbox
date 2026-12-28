@@ -40,7 +40,7 @@ func TestARenamedSessionIsListedWithItsNewNameAndNestboxSendsNoTitleOverIt(t *te
 	}, func(m *host) {
 		// A Claude Code that takes titles from hooks.
 		// The stand-in the verified install's wrapper runs.
-		w, err := os.ReadFile(build.layout(m.home).ClaudeExe("2.1.330"))
+		w, err := os.ReadFile(build.layout(m.home).ClaudeExe("2.1.350"))
 		_, exe, _ := strings.Cut(string(w), "exec '")
 		exe, _, _ = strings.Cut(exe, "'")
 		if err != nil || exe == "" {

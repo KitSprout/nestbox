@@ -73,7 +73,7 @@ func TestAWantedVersionThatCannotBeTakenIsToldWithTheReason(t *testing.T) {
 	none.publish(newV)
 	told := none.wanted("2.1.400")
 	none.Signal("a", "c1", "SessionStart", nil)
-	onlyTold(t, "the channel has none so new", told, "2.1.331")
+	onlyTold(t, "the channel has none so new", told, "2.1.351")
 
 	away := newEnv(t, setup{world: off})
 	away.offline()

@@ -34,7 +34,7 @@ func (w *world) callIn(session string, at time.Time) {
 
 func TestTheTokensOfAnHourComeFromTheServicesTranscripts(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	hour := w.Clock.Now().UTC().Truncate(time.Hour)
 	w.callIn("s1", hour.Add(20*time.Minute))
 	rows, err := core.CountTokens(w.c, hour, hour.Add(time.Hour))(context.Background())
@@ -50,7 +50,7 @@ func TestTheTokensOfAnHourComeFromTheServicesTranscripts(t *testing.T) {
 
 func TestTurnsWithoutAnyCallAreACountThatFailedAndNotNothingUsed(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	hour := w.Clock.Now().UTC().Truncate(time.Hour) // the clock starts on the hour
 	count := func(from, to time.Duration) (int, string) {
 		rows, err := core.CountTokens(w.c, hour.Add(from), hour.Add(to))(context.Background())
@@ -86,7 +86,7 @@ func TestTurnsWithoutAnyCallAreACountThatFailedAndNotNothingUsed(t *testing.T) {
 
 func TestATurnClaudeCodeAnsweredItselfUsedNothing(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	hour := w.Clock.Now().UTC().Truncate(time.Hour)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Advance(20 * time.Minute)
@@ -111,7 +111,7 @@ func TestATurnClaudeCodeAnsweredItselfUsedNothing(t *testing.T) {
 
 func TestACountInAFormNotKnownSaysSo(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	hour := w.Clock.Now().UTC().Truncate(time.Hour)
 	path := filepath.Join(w.Layout.ConfigDir, "projects", "-srv-web", "s1.jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -130,7 +130,7 @@ func TestACountInAFormNotKnownSaysSo(t *testing.T) {
 
 func TestTheCostIsAtThePricesClaudeCodeKeepsAndWithoutThemTheTokensAreGivenAllTheSame(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	hour := w.Clock.Now().UTC().Truncate(time.Hour)
 	path := filepath.Join(w.Layout.ConfigDir, "projects", "-srv-web", "s1.jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

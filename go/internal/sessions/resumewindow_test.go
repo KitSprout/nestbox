@@ -59,7 +59,7 @@ func (w *world) detachKeeper() { w.Keeper.Attach(nil) }
 // all, its signal makes it active again.
 func TestAnEarlierRunsSessionWithNoSignalEndsOnlyOnceTheWindowHasPassedSinceTheRunEnded(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	end := w.oldRun()
 	w.Advance(time.Minute)
 	w.serviceRun(600)
@@ -107,7 +107,7 @@ func TestAnEarlierRunsSessionWithNoSignalEndsOnlyOnceTheWindowHasPassedSinceTheR
 // of the current run whose process ended while its service runs on.
 func TestSessionsThatSignalledOrRanInTheNewRunAndThoseOfTheCurrentRunStay(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(702, "cse_signals", coretest.Start)
 	w.Signal("web", "cse_signals", "SessionStart", nil)
 	w.sessionProc(703, "cse_runs", coretest.Start)
@@ -147,7 +147,7 @@ func TestSessionsThatSignalledOrRanInTheNewRunAndThoseOfTheCurrentRunStay(t *tes
 // window counts from there.
 func TestAnEarlierRunWhoseEndNobodySawCountsFromTheNewServicesStart(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_old", coretest.Start)
 	w.Signal("web", "cse_old", "SessionStart", nil)
 	w.jumpTo(w.Clock.Now().Add(time.Hour))
@@ -175,7 +175,7 @@ func TestAnEarlierRunWhoseEndNobodySawCountsFromTheNewServicesStart(t *testing.T
 // is known to be over from that first look.
 func TestAnEarlierRunWhoseServiceIsStillDownCountsFromTheWardensFirstLook(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.330", nil)
+	w := newWorld(t, "2.1.350", nil)
 	w.sessionProc(700, "cse_old", coretest.Start)
 	w.Signal("web", "cse_old", "SessionStart", nil)
 	w.jumpTo(w.Clock.Now().Add(time.Hour))

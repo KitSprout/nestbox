@@ -90,7 +90,7 @@ func TestNothingGoesWhereALinkLeads(t *testing.T) {
 		"a settings file":                        {steps: []step{{"config/host.toml", "HOME/place/host.toml", "nestbox/config/host.toml", "place/host.toml"}}, says: map[string]string{"config/host.toml": "place/host.toml, settings"}},
 		"the program":                            {steps: []step{{"versions/nestbox", "HOME/place/versions", "nestbox/versions/nestbox", "place/versions"}}, says: map[string]string{"versions/nestbox": "place/versions"}},
 		"a folder and a file that are a user's":  {steps: []step{{"aside", "HOME/place", "", ""}, {"logs/keeper.jsonl", "HOME/place/photo.jpg", "", ""}}},
-		"a copy of the database and one version": {steps: []step{{"state/backups/daily.db", "HOME/place/photo.jpg", "", ""}, {"versions/claude/2.1.327", "HOME/place/claude", "nestbox/versions/claude/2.1.327", "place/claude"}}, says: map[string]string{"versions/claude/2.1.327": "place/claude"}},
+		"a copy of the database and one version": {steps: []step{{"state/backups/daily.db", "HOME/place/photo.jpg", "", ""}, {"versions/claude/2.1.347", "HOME/place/claude", "nestbox/versions/claude/2.1.347", "place/claude"}}, says: map[string]string{"versions/claude/2.1.347": "place/claude"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -101,7 +101,7 @@ func TestNothingGoesWhereALinkLeads(t *testing.T) {
 			lay := layout.Layout{Data: filepath.Join(home, "nestbox")}
 			for p, text := range map[string]string{
 				"nestbox/state/nestbox.db": "records", "nestbox/state/nestbox.db-wal": "log", "nestbox/versions/nestbox/1.0.0/nestbox": "program",
-				"nestbox/extensions/notes/record.json": "{}", "nestbox/extensions/notes/data/x": "x", "nestbox/versions/claude/2.1.327/claude": "claude",
+				"nestbox/extensions/notes/record.json": "{}", "nestbox/extensions/notes/data/x": "x", "nestbox/versions/claude/2.1.347/claude": "claude",
 				"nestbox/config/host.toml": "", "nestbox/state/backups/daily-1.db": "copy", "nestbox/secrets/login-backup-1": "secret", "nestbox/logs/hooks/a": "",
 				"nestbox/bin/x": "", "place/photo.jpg": "a photo", "place/state/nestbox.db.old": "a user's", "nestbox-entry/CLAUDE.md": "text",
 			} {

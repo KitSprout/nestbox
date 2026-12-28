@@ -17,7 +17,7 @@ import (
 )
 
 func TestSpecsAreSentOnlyWhenTheyDiffer(t *testing.T) {
-	exe := "/c/2.1.330/claude"
+	exe := "/c/2.1.350/claude"
 	l := exeModule(&exe)
 	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, l)
 	sets := h.Keeper.Sent(ipc.TypeSetState)
@@ -37,7 +37,7 @@ func TestSpecsAreSentOnlyWhenTheyDiffer(t *testing.T) {
 		t.Fatalf("an unchanged spec was sent again (%d)", n)
 	}
 	// A changed spec of a running service waits for its next restart.
-	exe = "/c/2.1.331/claude"
+	exe = "/c/2.1.351/claude"
 	l.c.Services().InvalidateSpecs()
 	h.Settle()
 	if n := len(h.Keeper.Sent(ipc.TypeSetState)); n != 1 {
