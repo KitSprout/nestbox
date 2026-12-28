@@ -176,7 +176,7 @@ func TestAFolderTurnedOnBeginsItsRecordAnewAndARemovedOneHasNone(t *testing.T) {
 	r.Settle()
 	r.want(web, 0, 0)
 	r.m.c.Services().Hold(web, "offline")
-	r.m.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: web, Mode: ipc.StopGraceful}, nil)
+	r.m.c.Servers().Stop("web")
 	r.Settle()
 	r.m.c.Services().Release(web, "offline")
 	r.Settle()

@@ -123,6 +123,8 @@ type env struct {
 	w    *world
 	site *fakerelease.NestboxSite
 	disk *sysinfo.Fixed
+	// other holds the servers of setup.other.
+	other *coretest.FakeHolder
 }
 
 type setup struct {
@@ -140,6 +142,7 @@ type setup struct {
 	gone    []string // without their path
 	missing string   // the folder whose launch spec cannot be built
 	silent  bool     // the keeper has not said hello
+	other   []string // whose server another than the keeper holds
 }
 
 // script is a stand-in executable of a version; fakeReadExe reads it.
@@ -182,7 +185,11 @@ func newEnv(t *testing.T, s setup) *env {
 	if folders == nil {
 		folders = []string{"a"}
 	}
-	h := coretest.New(t, coretest.Options{Version: s.version, Folders: folders, Disabled: s.off, Env: s.env, HostClock: s.laptop, NoKeeper: s.silent,
+	var other *coretest.FakeHolder
+	if s.other != nil {
+		other = coretest.NewFakeHolder(t, s.other...)
+	}
+	h := coretest.New(t, coretest.Options{Holder: other, Version: s.version, Folders: folders, Disabled: s.off, Env: s.env, HostClock: s.laptop, NoKeeper: s.silent,
 		Before: func(lay layout.Layout) {
 			if s.journal != nil {
 				coretest.PlantJournal(t, lay, s.journal)
@@ -194,7 +201,7 @@ func newEnv(t *testing.T, s setup) *env {
 			return err == nil && k.Stable && l == h.Layout.NestboxExe(k.Version)
 		}
 	}
-	return &env{Harness: h, m: m, w: w, site: site, disk: disk}
+	return &env{Harness: h, m: m, w: w, site: site, disk: disk, other: other}
 }
 
 func shaOf(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }

@@ -303,7 +303,7 @@ func (w *Warden) markResponsive() {
 
 // healthCheck asks the keeper for its health every interval. A request still
 // unanswered at the next one makes the keeper unresponsive: the event opens
-// and, once every folder is idle, the keeper is sent SIGTERM, and SIGKILL
+// and, once every folder whose server it holds is idle, the keeper is sent SIGTERM, and SIGKILL
 // after keeperKillAfter if it still does not answer; the system service manager
 // starts it again.
 func (w *Warden) healthCheck() {
@@ -318,7 +318,7 @@ func (w *Warden) healthCheck() {
 		w.log.Warn("core.keeper", "keeper_unresponsive", "the keeper did not answer a health check")
 		w.Emit(codeKeeperUnresponsive, events.Occurrence{})
 	}
-	if w.o.KeeperPID > 0 && k.health.Terminate(w.facts.AllIdle()) {
+	if w.o.KeeperPID > 0 && k.health.Terminate(w.servers.KeeperIdle()) {
 		w.signalKeeper(syscall.SIGTERM)
 		w.at(w.clk.Now().Add(w.scaled(keeperKillAfter)), Act, "keeper_kill", func() {
 			if w.keeper.health.Unresponsive() {

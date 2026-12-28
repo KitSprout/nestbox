@@ -34,11 +34,27 @@ const (
 // versions and a trial do to the keeper's own services depends on it.
 func (s *Servers) OfKeeper(folder string) bool { return s.other == nil || !s.other.Holds(folder) }
 
+// KeeperIdle reports whether every enabled folder whose server the keeper holds is
+// idle, so that the keeper can end, and its services with it, without cutting a turn.
+func (s *Servers) KeeperIdle() bool {
+	for _, folder := range s.facts.Folders() {
+		if en, _ := s.facts.Enabled(folder); en && s.OfKeeper(folder) && s.facts.Busy(ipc.Folder(folder)) {
+			return false
+		}
+	}
+	return true
+}
+
 // State is the last that the holder told of the server: its state and its process.
 // False while it has told nothing.
 func (s *Servers) State(folder string) (ipc.ServiceProc, bool) {
 	return s.facts.Service(ipc.Folder(folder))
 }
+
+// StateOf is State, and SpecOf Spec, for a service of any kind, for what goes over
+// several of them.
+func (s *Servers) StateOf(of ipc.Service) (ipc.ServiceProc, bool) { return s.facts.Service(of) }
+func (s *Servers) SpecOf(of ipc.Service) (ipc.LaunchSpec, bool)   { return s.facts.Spec(of) }
 
 // Spec is the launch spec that the server runs with, or starts with next: its program,
 // its environment, its options with its settings file. False while there is none.

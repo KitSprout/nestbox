@@ -614,7 +614,7 @@ func (m *Module) service(ch facts.Change) {
 	}
 	switch {
 	case p.State == ipc.StateRunning:
-		sp, _ := m.c.Facts().Spec(ch.Service)
+		sp, _ := m.c.Servers().SpecOf(ch.Service)
 		m.c.Publish(facts.SetClaudeVersion(ch.Service, versionOfExe(m.c.Layout(), sp.Exe)))
 	case p.State == ipc.StateExited && damageSign(p):
 		m.rep.suspect = true
@@ -647,8 +647,8 @@ func (m *Module) observe() rollout.Obs {
 		if en, _ := f.Enabled(name); !en {
 			continue
 		}
-		p, _ := f.Service(ipc.Folder(name))
-		sp, _ := f.Spec(ipc.Folder(name))
+		p, _ := m.c.Servers().State(name)
+		sp, _ := m.c.Servers().Spec(name)
 		v := f.Online(ipc.Folder(name))
 		if v.State == "needs_action" && v.Reason == holdUnavailable {
 			// This module's own hold gave that verdict. It says nothing of the

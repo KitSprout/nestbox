@@ -287,16 +287,6 @@ func (f *Facts) Busy(s ipc.Service) bool {
 	return false
 }
 
-// AllIdle reports whether every enabled folder is idle.
-func (f *Facts) AllIdle() bool {
-	for _, folder := range f.Folders() {
-		if en, _ := f.Enabled(folder); en && f.Busy(ipc.Folder(folder)) {
-			return false
-		}
-	}
-	return true
-}
-
 // ClaudeVersion is the Claude Code version the service runs; "" when unknown.
 func (f *Facts) ClaudeVersion(s ipc.Service) string {
 	v, _ := f.of(FactClaudeVersion, s)

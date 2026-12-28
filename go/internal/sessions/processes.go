@@ -32,7 +32,7 @@ func (m *Module) scanProcesses() {
 	}
 	fs := m.c.Facts()
 	for _, f := range fs.Folders() {
-		if s, ok := fs.Service(ipc.Folder(f)); ok && s.State == ipc.StateRunning && s.PID > 0 {
+		if s, ok := m.c.Servers().State(f); ok && s.State == ipc.StateRunning && s.PID > 0 {
 			in.Services[s.PID] = f
 			log := m.c.Services().DebugLog(f)
 			if m.logs[f] == nil {

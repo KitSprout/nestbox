@@ -93,7 +93,7 @@ func orNil(s string) any {
 // serviceState is how a service stands, in the words all kinds share, why, and since
 // when.
 func serviceState(c core.Core, of ipc.Service) (state, reason string, since time.Time) {
-	p, reported := c.Facts().Service(of)
+	p, reported := c.Servers().StateOf(of)
 	holds := c.Services().Holds(of)
 	switch {
 	case reported && (p.State == ipc.StateRunning || p.State == ipc.StateStarting):

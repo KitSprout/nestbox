@@ -92,6 +92,12 @@ holds one of each message. After something was added, write them anew and review
 
     cd go && NESTBOX_WRITE_SAMPLES=1 go test -count=1 ./internal/ipc -run TestTheMessagesKeepTheirForm
 
+A module does not ask the keeper for the Remote Control server of a folder. It asks `Core.Servers()`
+(`go/internal/core/serverholder`): its state and process, its launch spec, start, stop, restart, output, whoever holds it. Today the
+keeper holds every one; a stand-in in `go/internal/coretest/holder.go` shows what another holder would be asked. What
+belongs to the keeper alone, such as a switch of versions, is sent to it, and the gate has the list of who does
+([tools/gate/README.md](../tools/gate/README.md)).
+
 ## The product page
 
 `site/` builds the product page and its reference pages (commands, events, settings, MCP tools) and the page of the

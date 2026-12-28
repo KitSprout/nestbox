@@ -665,7 +665,7 @@ func (m *Module) update(r *core.UpdateRequest) {
 	}
 	m.run.own = true
 	text, state := "nestbox is being checked for a new version.", map[string]any{"checking": true, "started": true}
-	if at := m.working(); r.Caller.Class == decl.ToolProcess && m.waiting() != "" && len(at) > 0 {
+	if at := m.working(true); r.Caller.Class == decl.ToolProcess && m.waiting() != "" && len(at) > 0 {
 		// The conversion that the last check found stops every service.
 		text += " " + interruptsLine(at)
 		state["interrupts"] = at

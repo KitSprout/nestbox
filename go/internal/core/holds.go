@@ -122,9 +122,19 @@ func (s Services) DebugLog(folder string) string {
 }
 
 // Keeper sends a message to the keeper; done, when not nil, gets its answer
-// (ack or output). The server of a folder is asked and ordered through
-// Core.Servers.
-func (s Services) Keeper(m ipc.Message, done func(ipc.Message)) { s.h.w.sendKeeper(m, done) }
+// (ack or output). It is for what the keeper alone does; a message about the server
+// of a folder is refused, as Core.Servers knows who holds that.
+func (s Services) Keeper(m ipc.Message, done func(ipc.Message)) {
+	if _, folder := m.Service.Folder(); folder {
+		s.h.w.log.Error("core.keeper", logx.Code(fmt.Errorf("module %s sends the keeper %s for the server of %s", s.h.module, m.Type, m.Name),
+			"not_the_keepers"), "a message to the keeper was refused: it is about the server of a folder")
+		if done != nil {
+			done(ipc.Message{Type: ipc.TypeAck, Code: ipc.CodeUnknownService, Error: "the server of a folder is not asked of the keeper"})
+		}
+		return
+	}
+	s.h.w.sendKeeper(m, done)
+}
 
 type holdKey struct{ module, reason string }
 

@@ -415,7 +415,7 @@ func (m *Module) goOn() {
 		r.claudeAsked = true
 		m.c.Notify(core.NotifyClaudeWanted, core.ClaudeWanted{Minimum: low, Begin: func() {
 			if m.run == r && r.p.State == runGoing {
-				m.beginStops()
+				m.beginStops(true)
 			}
 		}, Done: func(why string) { m.claudeCame(r, low, why) }})
 		return
@@ -458,13 +458,15 @@ func (m *Module) otherSwitch() bool {
 }
 
 // beginStops comes before the first step that stops a service: from here on
-// the update cannot be cancelled. The folders in which a turn runs are named.
-func (m *Module) beginStops() {
+// the update cannot be cancelled. The folders in which a turn runs are named: all of
+// them where Claude Code is switched first, which restarts every service, else those that
+// the switch of nestbox reaches.
+func (m *Module) beginStops(all bool) {
 	p := &m.run.p
 	if p.Begun {
 		return
 	}
-	p.Begun, p.Interrupts = true, m.working()
+	p.Begun, p.Interrupts = true, m.working(all)
 	m.stand(p.To, m.run.by, true)
 	if len(p.Interrupts) > 0 {
 		m.tell(interruptsLine(p.Interrupts))
@@ -475,13 +477,14 @@ func interruptsLine(folders []string) string {
 	return "Working now and interrupted by the update: " + strings.Join(folders, ", ") + "."
 }
 
-// working are the folders in whose service a turn runs.
-func (m *Module) working() []string {
+// working are the folders in whose service a turn runs; without all only those whose
+// server the keeper holds, which is what a switch of nestbox ends.
+func (m *Module) working(all bool) []string {
 	f := m.c.Facts()
 	var out []string
 	for _, folder := range f.Folders() {
-		s, ok := f.Service(ipc.Folder(folder))
-		if en, _ := f.Enabled(folder); en && ok && s.State == ipc.StateRunning && f.Busy(ipc.Folder(folder)) {
+		s, ok := m.c.Servers().State(folder)
+		if en, _ := f.Enabled(folder); en && ok && s.State == ipc.StateRunning && (all || m.c.Servers().OfKeeper(folder)) && f.Busy(ipc.Folder(folder)) {
 			out = append(out, folder)
 		}
 	}
@@ -518,7 +521,7 @@ func (m *Module) handOver() {
 	if m.otherSwitch() {
 		return
 	}
-	m.beginStops()
+	m.beginStops(false)
 	r.handing = true
 	m.dropStanding()
 	now, from := m.c.Now(), m.c.Version()
