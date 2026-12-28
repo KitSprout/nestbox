@@ -330,6 +330,7 @@ A Claude Code version lacks something that the services need. A new version is t
 
 - Message: `Claude Code <version> is not used: it lacks <what>, which <setting> needs.`
 - Message: `Claude Code <version> stays in use, though it lacks <what>, which <setting> needs; <instead>.`
+- Message: `Claude Code <version> is not used: it lacks <what>, which <setting> needs; <in_use> is below the minimum, so no service starts: change <setting> so that the services can start.`
 - Module: capabilities
 
 ### `claude_repaired`

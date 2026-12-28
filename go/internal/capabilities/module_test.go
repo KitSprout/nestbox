@@ -576,3 +576,27 @@ func TestWhatTheVersionInUseLacksIsTold(t *testing.T) {
 		t.Errorf("told %q", got)
 	}
 }
+
+// Where the version in use is below the lowest that nestbox runs, the event says
+// which setting to change so that the services start; nestbox's own need is none.
+func TestTheEventNamesTheSettingThatKeepsTheServicesOff(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.w.c.Publish(facts.SetClaudeInUse("2.1.330"))
+	e.needs = []claudecheck.Need{option("--gone", "a")}
+	e.w.c.Notify(core.NotifyClaudeChecked, core.ClaudeChecked{Version: newV, Found: []claudecheck.Finding{
+		{Capability: "login_state", Result: claudecheck.No, By: decl.FoundByAnswer},
+		{Capability: "start_options", Result: claudecheck.Yes, By: decl.FoundByHelp, Detail: claudecheck.ServiceOptions}}})
+	e.Settle()
+	var got []string
+	for _, ev := range e.EventsOf("claude_capability_lost") {
+		got = append(got, ev.What+"|"+ev.ToDo)
+	}
+	want := []string{
+		"Claude Code " + newV + " is not used: it lacks an answer that says whether anyone is logged in, which nestbox needs.|",
+		"Claude Code " + newV + " is not used: it lacks the start option --gone, which folder.service.extra_flags of a needs; 2.1.330 is below the minimum, so no service starts.|" +
+			"Change folder.service.extra_flags of a so that the services can start."}
+	if !slices.Equal(sorted(got), sorted(want)) {
+		t.Errorf("told %q", got)
+	}
+}

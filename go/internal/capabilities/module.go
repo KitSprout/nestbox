@@ -49,12 +49,19 @@ CREATE TABLE versions_capabilities (
 );`}, {Version: 2, SQL: `
 ALTER TABLE versions_capabilities ADD COLUMN told TEXT NOT NULL DEFAULT '';`}}
 
-// formInUse is the wording of claude_capability_lost for the version in use.
-const formInUse = "in_use"
+// The wordings of claude_capability_lost for the version in use, and for a new one
+// where the version in use is below the lowest that nestbox runs, so that the
+// setting alone keeps the services off.
+const (
+	formInUse   = "in_use"
+	formNoneRun = "none_run"
+)
 
 var codeLost = events.Define("claude_capability_lost", events.Record, events.Brief("Claude Code {version} lacks {what}"),
 	events.Says("", "Claude Code {version} is not used: it lacks {what}, which {setting} needs.", ""),
 	events.Says(formInUse, "Claude Code {version} stays in use, though it lacks {what}, which {setting} needs; {instead}.", ""),
+	events.Says(formNoneRun, "Claude Code {version} is not used: it lacks {what}, which {setting} needs; {in_use} is below the minimum, so no service starts.",
+		"Change {setting} so that the services can start."),
 	events.Doc("A Claude Code version lacks something that the services need. A new version is then not used, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version; when updates are off, once you run nestbox update run. The version in use stays in use, and only a service whose setting needs what is lacking starts without it."))
 
 // instead is what holds where the version in use lacks l.
@@ -259,6 +266,9 @@ func (m *Module) tell(version string) {
 		}
 		told = append(slices.Clone(told), mark)
 		o := events.Occurrence{Key: version, Fields: map[string]string{"version": version, "capability": l.Capability, "what": l.What, "setting": l.By}}
+		if !inUse && l.Key != "" && belowMinimum(m.c.Facts().ClaudeInUse()) {
+			o.Form, o.Fields["in_use"] = formNoneRun, m.c.Facts().ClaudeInUse()
+		}
 		if inUse {
 			o.Form, o.Fields["instead"] = formInUse, instead(l)
 		}
@@ -271,6 +281,11 @@ func (m *Module) tell(version string) {
 			return err
 		})
 	}
+}
+
+func belowMinimum(version string) bool {
+	v, err := claudecli.ParseVersion(version)
+	return err == nil && v.Less(claudecli.MinVersion)
 }
 
 // versions takes the versions there are: what is kept of any other goes, and
