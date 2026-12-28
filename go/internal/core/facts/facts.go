@@ -25,9 +25,9 @@ type Fact int
 type ServiceFact Fact
 
 const (
-	FactService         ServiceFact = iota + 1 // the keeper's process state (written by the core)
+	FactService         ServiceFact = iota + 1 // its process state, as its holder tells it (written by the core)
 	FactKeeper          Fact        = iota + 1 // the keeper itself: state, version, trial (written by the core)
-	FactSpec            ServiceFact = iota + 1 // the launch spec the keeper holds, the running spec (written by the core)
+	FactSpec            ServiceFact = iota + 1 // the launch spec its holder has, the running spec (written by the core)
 	FactOnline          ServiceFact = iota + 1 // the online verdict
 	FactBusy            ServiceFact = iota + 1 // busy or idle, the "or" of the busy sources
 	FactClaudeVersion   ServiceFact = iota + 1 // the Claude Code version in use
@@ -224,7 +224,8 @@ func sameProc(a, b ipc.ServiceProc) bool {
 		a.Since.Equal(b.Since) && a.SpecID == b.SpecID
 }
 
-// Service is the keeper's last report of the service's process.
+// Service is the last that the service's holder, the keeper as a rule, told of its
+// process.
 func (f *Facts) Service(s ipc.Service) (ipc.ServiceProc, bool) {
 	v, ok := f.of(FactService, s)
 	if !ok {
@@ -284,16 +285,6 @@ func (f *Facts) Busy(s ipc.Service) bool {
 		}
 	}
 	return false
-}
-
-// AllIdle reports whether every enabled folder is idle.
-func (f *Facts) AllIdle() bool {
-	for _, folder := range f.Folders() {
-		if en, _ := f.Enabled(folder); en && f.Busy(ipc.Folder(folder)) {
-			return false
-		}
-	}
-	return true
 }
 
 // ClaudeVersion is the Claude Code version the service runs; "" when unknown.

@@ -32,7 +32,7 @@ func (m *Module) activity(cv *session) string {
 	}
 	// While the folder's service is not running nothing can be continued:
 	// the lists show no activity until it is back.
-	if s, ok := m.c.Facts().Service(ipc.Folder(cv.folder)); ok && s.State != ipc.StateRunning {
+	if s, ok := m.c.Servers().State(cv.folder); ok && s.State != ipc.StateRunning {
 		return ""
 	}
 	if !m.spoolRead || !m.checked {

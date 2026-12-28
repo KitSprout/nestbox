@@ -70,7 +70,7 @@ func (m *Module) observe() {
 	f := m.c.Facts()
 	for _, of := range m.c.Services().All() {
 		g := serviceGroup{Service: of, State: groupUnknown}
-		if p, ok := f.Service(of); ok {
+		if p, ok := m.c.Servers().StateOf(of); ok {
 			switch {
 			case p.State == ipc.StateRunning && p.PGID > 1:
 				g.State, g.PGID = groupRunning, p.PGID

@@ -156,7 +156,7 @@ func (m *Module) stateOutcome(r confirm.Record) string {
 		}
 		return sc.Short + " is enabled, but its service is not online yet; run 'nestbox status' to check."
 	}
-	if s, ok := m.c.Facts().Service(ipc.Folder(sc.Short)); ok && s.State == ipc.StateRunning {
+	if s, ok := m.c.Servers().State(sc.Short); ok && s.State == ipc.StateRunning {
 		return sc.Short + " is disabled; its service is stopping."
 	}
 	return sc.Short + " is disabled."

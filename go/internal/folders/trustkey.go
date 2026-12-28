@@ -9,7 +9,6 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/fsx"
-	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 )
 
@@ -41,7 +40,7 @@ func (m *Module) trustKey(real string) (string, error) {
 func (m *Module) askTrust(real string, then func()) {
 	exe, env := "", []string(nil)
 	for _, f := range append([]string{core.EntryFolder}, m.c.Facts().Folders()...) {
-		if sp, ok := m.c.Facts().Spec(ipc.Folder(f)); ok && sp.Exe != "" {
+		if sp, ok := m.c.Servers().Spec(f); ok && sp.Exe != "" {
 			exe, env = sp.Exe, sp.Env
 			break
 		}

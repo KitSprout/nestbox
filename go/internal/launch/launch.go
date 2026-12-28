@@ -650,7 +650,7 @@ func (m *Module) recheck() {
 	defer m.c.At(m.c.Now().Add(coredecl.RecheckInterval), core.Observe, "launch_recheck", m.recheck)
 	l := m.c.Layout()
 	for folder, st := range m.files {
-		if spec, ok := m.c.Facts().Spec(ipc.Folder(folder)); st.current == nil || !ok || !startsWith(&spec, l.ServiceSettings(ipc.Folder(folder).Parts())) {
+		if spec, ok := m.c.Servers().Spec(folder); st.current == nil || !ok || !startsWith(&spec, l.ServiceSettings(ipc.Folder(folder).Parts())) {
 			continue // the file is put right before a service starts with it
 		}
 		disk, ok, err := fsx.ReadIfExists(l.ServiceSettings(ipc.Folder(folder).Parts()))
@@ -668,7 +668,7 @@ func (m *Module) recheck() {
 			continue
 		}
 		m.c.Emit(codeSettingsRestored, events.Occurrence{Folder: folder, Key: "service_settings:" + folder})
-		if s, ok := m.c.Facts().Service(ipc.Folder(folder)); !ok || s.State == ipc.StateRunning {
+		if s, ok := m.c.Servers().State(folder); !ok || s.State == ipc.StateRunning {
 			m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: "apply"})
 		}
 	}
@@ -699,7 +699,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	for _, folder := range m.c.Facts().Folders() {
 		path := m.c.Layout().Entry
 		if folder != core.EntryFolder {
-			spec, _ := m.c.Facts().Spec(ipc.Folder(folder))
+			spec, _ := m.c.Servers().Spec(folder)
 			path = spec.Cwd
 		}
 		if path == "" {

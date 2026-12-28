@@ -24,7 +24,7 @@ type serviceForm struct {
 	State    string     `json:"state" doc:"starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (it waits to be allowed), off (you turned it off) or unknown" unsure:"unknown"`
 	Reason   *string    `json:"reason" doc:"why, as a code such as waiting_environment or not_allowed, or as exit 1"`
 	Since    *time.Time `json:"since" doc:"since when it is in this state"`
-	Restarts int        `json:"restarts" doc:"how often it was started again since you last added, set, updated or restarted it"`
+	Restarts int        `json:"restarts" doc:"how often it was started again after it had ended by itself, since you last added, set, updated or restarted it"`
 	MemoryMB *int       `json:"memory_mb" doc:"the memory its processes use"`
 	LogsMB   *int       `json:"logs_mb" doc:"the size of its log, without the data of the extension"`
 	Log      string     `json:"log" doc:"the file with what its runs printed that ended by themselves"`
@@ -93,7 +93,7 @@ func orNil(s string) any {
 // serviceState is how a service stands, in the words all kinds share, why, and since
 // when.
 func serviceState(c core.Core, of ipc.Service) (state, reason string, since time.Time) {
-	p, reported := c.Facts().Service(of)
+	p, reported := c.Servers().StateOf(of)
 	holds := c.Services().Holds(of)
 	switch {
 	case reported && (p.State == ipc.StateRunning || p.State == ipc.StateStarting):

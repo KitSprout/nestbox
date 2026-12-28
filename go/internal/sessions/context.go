@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"nestbox/internal/ccsettings"
-	"nestbox/internal/ipc"
 	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/files"
 	"nestbox/internal/sessions/history"
@@ -45,7 +44,7 @@ func (m *Module) confOf(cache windowConfs, folder string) windowConf {
 		return c
 	}
 	var c windowConf
-	if sp, ok := m.c.Facts().Spec(ipc.Folder(folder)); ok {
+	if sp, ok := m.c.Servers().Spec(folder); ok {
 		if readLaunchEnv {
 			c.env = envValue(sp.Env, ccsettings.WindowEnvVar)
 		}
