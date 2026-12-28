@@ -10,9 +10,14 @@
 // while anything is read or written.
 //
 // The order, as the warden gets it: the state `running` of a run, its lines,
-// the state it ended with. Lines kept while no warden listened come at its
-// hello before everything else but the keeper's hello. A line counts as handed
-// over once it is written to the connection; one whose write failed is kept.
+// the state it ended with. A new warden gets, at its hello, the lines kept of
+// runs that have ended, then the records of their ends and the states of now,
+// then the lines of the runs that go on.
+//
+// A line counts as handed over once it is written to the connection; one whose
+// write failed is kept for the next warden. What a warden had not read yet when
+// it went is gone with it, as is what it read and did not carry out: the next
+// one opens the channel anew, and the program says again what had no answer.
 package channel
 
 import (
@@ -112,6 +117,7 @@ func (c *Hub) Start(svc ipc.Service, pid int, in, out *os.File, log *logx.Logger
 		c.of[svc] = ch
 		c.turn = append(c.turn, ch)
 	}
+	ch.front() // forgets the runs that are over
 	ch.runs = append(ch.runs, r)
 	c.mu.Unlock()
 	go c.readRun(ch, r)
@@ -220,7 +226,7 @@ func (ch *channel) front() *Run {
 		if r.lines > 0 && r.told {
 			return r
 		}
-		if r.lines > 0 || !r.done {
+		if r.lines > 0 || !r.done || !r.closed {
 			return nil
 		}
 		ch.runs = ch.runs[1:] // read to its end, and all of it handed over
@@ -320,7 +326,10 @@ func (c *Hub) feedRun(r *Run) {
 		_, err := r.in.Write(b)
 		c.mu.Lock()
 		if err != nil {
-			c.closeInput(r)
+			given := c.closeInput(r)
+			c.mu.Unlock()
+			r.logUnread(given)
+			c.mu.Lock()
 			return
 		}
 		if !r.closed {
@@ -337,19 +346,25 @@ func (r *Run) sayEmptied() {
 	}
 }
 
-// closeInput ends the program's input; mu is held.
-func (c *Hub) closeInput(r *Run) {
+// closeInput ends the program's input and returns how many lines for it are
+// given up; mu is held.
+func (c *Hub) closeInput(r *Run) (unread int) {
 	if r.closed {
-		return
+		return 0
 	}
 	r.closed = true
-	if n := len(r.waiting); n > 0 {
-		r.log.Info("channel.unread", "The program reads its channel no more; lines for it are given up.", "pid", r.pid, "lines", n)
-	}
+	unread = len(r.waiting)
 	r.waiting, r.bytes = nil, 0
 	r.sayEmptied()
 	r.in.Close()
 	c.changed.Broadcast()
+	return unread
+}
+
+func (r *Run) logUnread(lines int) {
+	if lines > 0 {
+		r.log.Info("channel.unread", "The program reads its channel no more; lines for it are given up.", "pid", r.pid, "lines", lines)
+	}
 }
 
 // InputWritten is closed once every line taken for r so far is in its input, or
@@ -371,9 +386,10 @@ func (c *Hub) InputWritten(r *Run) <-chan struct{} {
 func (c *Hub) End(r *Run, wait time.Duration) {
 	c.mu.Lock()
 	r.last = true
-	c.closeInput(r)
+	unread := c.closeInput(r)
 	c.changed.Broadcast()
 	c.mu.Unlock()
+	r.logUnread(unread)
 	t := c.os.NewTimer(wait)
 	defer t.Stop()
 	select {

@@ -106,6 +106,7 @@ func TestNoLineIsLostOrDoubledBetweenWardens(t *testing.T) {
 	next := 0
 	for warden := 0; next < lines; warden++ {
 		l, there := p.connect(t)
+		p.c.Greet(l)
 		p.c.OpenLines(l)
 		quota := 9000 + warden*37
 		for n := 0; next < lines; n++ {
@@ -152,6 +153,7 @@ func TestAProgramWaitsWhenNobodyTakesItsLines(t *testing.T) {
 		t.Fatalf("%d bytes are kept, and the program has not waited", k)
 	}
 	l, there := p.connect(t)
+	p.c.Greet(l)
 	p.c.OpenLines(l)
 	for i := range 8 << 10 {
 		if m, err := ipc.ReadMessage(there); err != nil || len(m.Line) != 1023 {
@@ -191,14 +193,14 @@ func TestWhatIsGivenUpIsCounted(t *testing.T) {
 	ch := &channel{}
 	svc := ipc.Extension("a")
 	c.of[svc], c.turn = ch, []*channel{ch}
-	full := &Run{svc: svc, pid: 1, told: true, last: true}
+	full := &Run{svc: svc, pid: 1, told: true, last: true, closed: true}
 	ch.runs = append(ch.runs, full)
 	line := strings.Repeat("z", 1<<20-1) + "\n"
 	for range 6 {
 		ch.take(full, []byte(line))
 	}
 	ch.finish(full)
-	late := &Run{svc: svc, pid: 2, told: true, last: true}
+	late := &Run{svc: svc, pid: 2, told: true, last: true, closed: true}
 	ch.runs = append(ch.runs, late)
 	ch.take(late, []byte("a\nb\nc"))
 	ch.finish(late)
@@ -222,6 +224,7 @@ func TestLinesWaitForTheWordOfTheStart(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
 	l, there := p.connect(t)
+	p.c.Greet(l)
 	p.c.OpenLines(l)
 	_, _ = io.WriteString(p.write, "early\n")
 	eventually(t, "the line read", func() bool { return p.kept() == 6 })
@@ -305,5 +308,91 @@ func TestAProgramThatClosesItsInput(t *testing.T) {
 	}
 	if _, err := p.r.in.Write([]byte("x")); !errors.Is(err, os.ErrClosed) {
 		t.Errorf("the input is still open: %v", err)
+	}
+}
+
+// A program that closes its output goes on being told, and has nothing to say.
+func TestAProgramThatClosesItsOutput(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.c.Tell(p.r.svc, 7)
+	p.write.Close()
+	<-p.r.read
+	p.c.mu.Lock()
+	p.c.of[p.r.svc].front() // as the connection looks for lines
+	p.c.mu.Unlock()
+	if err := p.c.Put(p.r.svc, 7, "x"); err != nil {
+		t.Errorf("a line is refused: %v", err)
+	}
+}
+
+// A program that writes without end leaves the others their turns.
+func TestEveryChannelHasItsTurn(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.c.Tell(p.r.svc, 7)
+	go func() {
+		for b := []byte(strings.Repeat("loud\n", 10<<10)); ; {
+			if _, err := p.write.Write(b); err != nil {
+				return
+			}
+		}
+	}()
+	eventually(t, "the limit", func() bool { return p.kept() == ExtChannelBuffer })
+	inR, inW, _ := os.Pipe()
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inR.Close()
+	defer outW.Close()
+	quiet := ipc.Extension("quiet")
+	p.c.Start(quiet, 8, inW, outR, nil)
+	p.c.Tell(quiet, 8)
+	_, _ = io.WriteString(outW, "hello\n")
+	eventually(t, "the other's line", func() bool { return p.c.Unsent()[quiet] == 1 })
+	l, there := p.connect(t)
+	p.c.Greet(l)
+	p.c.OpenLines(l)
+	for i := 0; ; i++ {
+		m, err := ipc.ReadMessage(there)
+		if err != nil || i > 10 {
+			t.Fatalf("%d lines of the loud one came first, %v", i, err)
+		}
+		if m.Service == quiet {
+			break
+		}
+	}
+	p.c.Cut(l)
+}
+
+// What was not written when the connection is closed comes back, the message
+// whose write broke off included, and the wait before that ends as soon as
+// nothing is left to write.
+func TestWhatIsNotWrittenComesBack(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.c.Tell(p.r.svc, 7)
+	_, _ = io.WriteString(p.write, "line\n")
+	p.write.Close()
+	p.c.End(p.r, time.Minute)
+	l, _ := p.connect(t)
+	p.c.mu.Lock()
+	p.c.queueLines(l, p.c.of[p.r.svc], 1) // for a warden that takes none any more
+	p.c.mu.Unlock()
+	began := realClock.Now()
+	p.c.LastWords(l, false)
+	if d := realClock.Now().Sub(began); d > wardenFlushWait*9/10 {
+		t.Errorf("the wait with nothing to write took %s", d)
+	}
+	_ = p.c.Say(l, ipc.Message{Type: ipc.TypeOutput, Stdout: make([]byte, 2<<20)}, ipc.Record{Detail: "being written"})
+	_ = p.c.Say(l, ipc.Message{Type: ipc.TypeAck}, ipc.Record{Detail: "waiting"}, ipc.Record{Detail: "too"})
+	eventually(t, "the write", func() bool { p.c.mu.Lock(); defer p.c.mu.Unlock(); return l.writing })
+	var got []string
+	for _, r := range p.c.Cut(l) {
+		got = append(got, r.Detail)
+	}
+	if fmt.Sprint(got) != "[being written waiting too]" {
+		t.Errorf("what comes back is %q", got)
 	}
 }

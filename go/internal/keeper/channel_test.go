@@ -291,6 +291,9 @@ func TestLinesWaitForTheNextWarden(t *testing.T) {
 	if m := h.waitMsg(ipc.TypePendingRecords); len(m.Records) != 1 || m.Records[0].Kind != ipc.RecordServiceExited {
 		t.Fatalf("the records are %+v", m.Records)
 	}
+	if got := h.next("a"); got != ipc.StateRunning {
+		t.Errorf("before the lines of the next run comes %q, want the word of its start", got)
+	}
 	if m := h.wantLine("a", "one"); m.PID == first.PID {
 		t.Error("the line of the next run names the process before")
 	}
@@ -388,3 +391,69 @@ func TestEveryPipeIsClosed(t *testing.T) { // alone, since it counts the files o
 
 // holder leaves a process of another group behind that holds the channel open.
 const holder = `set -m; sleep 40 2>/dev/null & echo left; exit 0`
+
+// The word of what happened meanwhile is not lost with a warden that goes while
+// lines are still written to it.
+func TestTheRecordsOutliveAWardenThatIsBusyWithLines(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	h := startHarness(t, l)
+	h.hello()
+	gate := filepath.Join(l.Data, "gate")
+	h.startAll("1", chanSpec("a", `until [ -e `+gate+` ]; do sleep 0.02; done; yes 01234567890123456789012345678901234567 | head -n 80000; exit 3`))
+	h.waitNewWarden(func() {
+		if err := putFile(gate, ""); err != nil {
+			t.Fatal(err)
+		}
+		waitStateFile(t, l, "the end", func(st State) bool { return len(st.PendingRecords) == 1 })
+	})
+	h.keeperHello()
+	hear := h.deafen()
+	h.sayHello("warden", "test")
+	waitStateFile(t, l, "the record given to the warden", func(st State) bool { return len(st.PendingRecords) == 0 })
+	h.endWarden()
+	hear()
+	waitStateFile(t, l, "the record again", func(st State) bool { return len(st.PendingRecords) == 1 && st.PendingRecords[0].Detail == "a exit 3" })
+}
+
+// While one warden takes over from another, a program that goes on writing has
+// each line taken once.
+func TestAnUpgradeOfTheWardenLosesNoLine(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	fw := placeWarden(t, l, "0.2.0")
+	h := startHarness(t, l)
+	h.hello()
+	h.startAll("1", chanSpec("a", `n=0; while kill -0 $PPID; do echo $n; n=$((n+1)); [ $((n%50)) = 0 ] && sleep 0.01; done`))
+	next := 0
+	take := func(n int) {
+		for range n {
+			h.wantLine("a", itoa(next))
+			next++
+		}
+	}
+	take(200)
+	if r := h.upgrade("u", fw.exe, "0.2.0"); !r.OK {
+		t.Fatalf("refused: %+v", r)
+	}
+	waitLaunches(t, fw.launches, 1)
+	h.keeperHello()
+	h.sayHello("warden", "0.2.0")
+	take(3000)
+}
+
+// A switch of versions, during which no warden runs, tells the next version what
+// the programs wrote for nobody.
+func TestASwitchTellsWhatNoWardenTook(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	h, execs := switchKeeper(t, l, harnessVersion, "")
+	h.hello()
+	h.startAll("1", chanSpec("a", `trap 'echo 1; echo 2; exit 0' INT; echo ready; `+idle))
+	h.wantLine("a", "ready")
+	h.mustSwitch(aSwitch(nil))
+	c := h.waitExec(execs, l.NestboxExe(switchTo))
+	if rs := c.state.PendingRecords; len(rs) != 1 || rs[0].Kind != ipc.RecordChannelLost || rs[0].Detail != "2 lines" {
+		t.Errorf("at the hand-over the records are %+v", rs)
+	}
+}

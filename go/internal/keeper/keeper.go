@@ -447,11 +447,13 @@ func (k *keeper) scheduleWarden() {
 	k.wardenTimer = k.clk.NewTimer(d)
 }
 
-func (k *keeper) write(m ipc.Message) {
+// write sends the warden a message; unsent is what to note for the next one if
+// it stays behind lines of a channel and this one goes.
+func (k *keeper) write(m ipc.Message, unsent ...ipc.Record) {
 	if k.conn == nil {
 		return
 	}
-	if err := k.lines.Say(k.conn, m); err != nil {
+	if err := k.lines.Say(k.conn, m, unsent...); err != nil {
 		k.log.WarnErr("warden.write", logx.Code(err, "warden_write_failed"), "Writing to the warden failed.", "type", m.Type)
 	}
 }
@@ -459,7 +461,10 @@ func (k *keeper) write(m ipc.Message) {
 // cutWarden closes the connection to the warden.
 func (k *keeper) cutWarden() {
 	if k.conn != nil {
-		k.lines.Cut(k.conn)
+		if unsent := k.lines.Cut(k.conn); len(unsent) > 0 {
+			k.st.PendingRecords = append(unsent, k.st.PendingRecords...)
+			k.save()
+		}
 		k.conn = nil
 	}
 }
@@ -553,17 +558,21 @@ func (k *keeper) onServiceState(ev ipc.ServiceProc) {
 	if changed {
 		k.save()
 	}
+	var end []ipc.Record
+	if ev.State == ipc.StateExited {
+		p := ev
+		p.PID, p.PGID, p.Start = ended.PID, ended.PGID, ended.Start
+		end = []ipc.Record{{At: k.clk.Now(), Kind: ipc.RecordServiceExited,
+			Service: &ev.Service, Detail: ev.Name + " " + exitText(ev.ExitCode, ev.Signal), Proc: &p}}
+	}
 	// A warden gets the lines of a channel from its hello on, so the word of an
 	// end waits for it too: it comes after the last of them.
 	if k.wardenListens() && (k.helloSeen || !k.lines.Has(ev.Service)) {
 		e := ev
 		k.lines.LinesFirst(k.conn, ev.Service)
-		k.write(ipc.Message{Type: ipc.TypeServiceState, Proc: &e})
-	} else if ev.State == ipc.StateExited {
-		p := ev
-		p.PID, p.PGID, p.Start = ended.PID, ended.PGID, ended.Start
-		k.st.PendingRecords = append(k.st.PendingRecords, ipc.Record{At: k.clk.Now(), Kind: ipc.RecordServiceExited,
-			Service: &ev.Service, Detail: ev.Name + " " + exitText(ev.ExitCode, ev.Signal), Proc: &p})
+		k.write(ipc.Message{Type: ipc.TypeServiceState, Proc: &e}, end...)
+	} else if end != nil {
+		k.st.PendingRecords = append(k.st.PendingRecords, end...)
 		k.save()
 	}
 	k.lines.Tell(ev.Service, ev.PID)
@@ -614,11 +623,12 @@ func (k *keeper) onWardenMessage(b []byte) {
 			return
 		}
 		log.Info("warden.hello", "The warden said hello.", "program", m.Program, "version", m.Version)
-		if k.up.grace == nil { // it is not being ended
-			k.lines.OpenLines(k.conn) // what the programs wrote before their ends comes before the word of these
+		staying := k.up.grace == nil // it is not being ended
+		if staying {
+			k.lines.Greet(k.conn)
 		}
 		if len(k.st.PendingRecords) > 0 {
-			k.write(ipc.Message{Type: ipc.TypePendingRecords, Records: k.st.PendingRecords})
+			k.write(ipc.Message{Type: ipc.TypePendingRecords, Records: k.st.PendingRecords}, k.st.PendingRecords...)
 			k.st.PendingRecords = nil
 			k.save()
 		}
@@ -627,6 +637,9 @@ func (k *keeper) onWardenMessage(b []byte) {
 		for _, svc := range k.reported() {
 			ev := k.procsS[svc]
 			k.write(ipc.Message{Type: ipc.TypeServiceState, Proc: &ev})
+		}
+		if staying {
+			k.lines.OpenLines(k.conn)
 		}
 		k.greeted()
 	case ipc.TypeSetState:

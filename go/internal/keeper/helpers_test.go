@@ -458,8 +458,7 @@ func (h *harness) deafen() (hear func()) {
 	return h.deaf.Unlock
 }
 
-// waitNewWarden ends the warden, does do before the next one has said its hello,
-// and waits for the keeper's hello to that one unless the keeper has ended.
+// waitNewWarden ends the warden and does do before the next one says its hello.
 func (h *harness) waitNewWarden(do func()) {
 	h.t.Helper()
 	h.endWarden()

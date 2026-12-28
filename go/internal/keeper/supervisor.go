@@ -688,15 +688,18 @@ func (s *supervisor) onExit(ex exitInfo) bool {
 	waitGroupGone(s.os, r.pgid, groupGoneWait)
 	// Its last output is copied before anything else may start: the next
 	// run's output then begins after it (runs).
-	drain := s.os.NewTimer(outputDrainWait)
+	left := outputDrainWait
+	if r.channel != nil {
+		began := s.os.Now()
+		s.lines.End(r.channel, outputDrainWait)
+		left = max(osPoll, left-s.os.Now().Sub(began)) // one wait for both
+	}
+	drain := s.os.NewTimer(left)
 	select {
 	case <-r.copied:
 	case <-drain.C():
 	}
 	drain.Stop()
-	if r.channel != nil {
-		s.lines.End(r.channel, outputDrainWait)
-	}
 	s.dropWritten()
 	s.p = nil
 	if s.graceTimer != nil {

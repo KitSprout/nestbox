@@ -140,7 +140,8 @@ type Message struct {
 	Stderr []byte      `json:"stderr,omitempty"`
 	Runs   []OutputRun `json:"runs,omitempty"`
 
-	// channel_in, channel_out: one line of the service's channel without its end.
+	// channel_in, channel_out: one line of the service's channel without its
+	// end, as UTF-8 text; a program's bytes that are none arrive as U+FFFD.
 	// PID is the process it is for or from: a channel_in with one that runs no
 	// more is refused, so that no line reaches a later run, and one without
 	// goes to whichever runs. On channel_out, Cut says why Line is not a whole
