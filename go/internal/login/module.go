@@ -17,6 +17,7 @@
 package login
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -57,14 +58,15 @@ type Module struct {
 	state      string         // valid, invalid or unknown
 	auth       claudecli.Auth // the newest read that worked (or the one recorded)
 	observedAt time.Time      // when it was read
-	// The account recorded (acknowledged): hashes of the e-mail address and
-	// of the organisation; changed while the account read differs from it.
-	email, org string
-	changed    bool
-	stage      int // the reminder stage last given, -1 for none
+	recorded   account        // the one acknowledged
+	changed    bool           // the account read last is another one
+	told       bool           // the event of the change may be open, or acknowledged and not yet let go
+	last       account        // the one that the newest claude.ai login was read as, also once logged out
+	stage      int            // the reminder stage last given, -1 for none
 
 	reading     bool      // a read worker runs
 	again       bool      // a read was asked for while one ran
+	asked       bool      // a read was asked for while a renewal ran
 	textAt      time.Time // when the text with the login's window was last read; zero for not yet
 	readThisRun bool
 	readTimer   *core.Timer
@@ -78,7 +80,7 @@ type Module struct {
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{state: StateUnknown, stage: -1}
+	m := &Module{state: StateUnknown, stage: -1, told: true}
 	for _, o := range opts {
 		o(m)
 	}
@@ -106,11 +108,6 @@ func (m *Module) Start(c core.Core) error {
 		m.settle = true
 		c.Log().Info("login.start", "a renewal that did not end left a login backup; the next read settles it", "count", len(left))
 	}
-	if !m.changed {
-		// No change is waiting for an answer, so none may keep the next from
-		// opening an event.
-		c.Resolve(codeAccountChanged, "", "")
-	}
 	// The recorded state stands until the first read: the fact, the holds
 	// and the event agree with it.
 	switch m.state {
@@ -129,7 +126,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.AccountReader(accountsRead))
 	c.Contribute(core.ReportAccounts(m.reportAccounts))
 	c.On(core.OnNotify(core.NotifyLoginCheck, core.Observe, func(data any) {
-		if lc, ok := data.(core.LoginCheck); ok {
+		if lc, ok := data.(core.LoginCheck); ok && lc.Reason != core.ServiceStarted {
 			c.Log().Info("login.check", "a service's output asks for a login read", "folder", lc.Folder, "reason", lc.Reason)
 		}
 		m.read()
@@ -137,6 +134,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifyUsageRead, core.Observe, m.onUsageRead))
 	c.On(core.OnSignal(decl.HookStopFailure, core.Observe, m.onStopFailure))
 	c.On(core.OnNotify(core.NotifyEventAcknowledged, core.Observe, m.onAcknowledged))
+	c.On(core.OnService(facts.FactStartedUnder, decl.JudgedOnline, core.Judge, func(facts.Change) { m.tellAccount() }))
 	c.On(core.OnFact(facts.FactEnabled, core.Judge, func(facts.Change) {
 		if m.state == StateInvalid {
 			m.syncHolds(true, false)
@@ -197,6 +195,7 @@ func (m *Module) read() {
 		return
 	}
 	if m.ren != nil {
+		m.asked = true
 		m.arm(coredecl.RecheckInterval)
 		return
 	}
@@ -211,7 +210,7 @@ func (m *Module) read() {
 		m.arm(coredecl.RecheckInterval)
 		return
 	}
-	m.reading, m.again, m.readThisRun = true, false, true
+	m.reading, m.again, m.asked, m.readThisRun = true, false, false, true
 	began := m.c.Now()
 	in := readIn{claude: claude, creds: credentialsPath(m.c.Layout()), secrets: m.c.Layout().Secrets(), settle: m.settle,
 		before: m.auth, text: m.textAt.IsZero() || !began.Before(m.textAt.Add(textInterval))}
@@ -292,19 +291,26 @@ func (m *Module) readDone(began time.Time, out readOut, err error) {
 		m.noteSettled(out.settled)
 		m.judge(out.auth, out.text)
 	}
-	m.tellRead(began, out.auth, err)
+	m.c.Notify(core.NotifyLoginRead, loginRead(began, out.auth, err))
 	if m.again {
 		m.read()
 	}
 }
 
-// tellRead tells the other modules of a read that ended.
-func (m *Module) tellRead(began time.Time, a claudecli.Auth, err error) {
+// loginRead is what the other modules are told of a read that ended.
+func loginRead(began time.Time, a claudecli.Auth, err error) core.LoginRead {
 	r := core.LoginRead{Began: began, Worked: err == nil}
-	if err == nil && a.Valid() {
-		r.Organization = a.OrgHash
+	if err == nil {
+		r.Organization = accountOf(a).org
 	}
-	m.c.Notify(core.NotifyLoginRead, r)
+	return r
+}
+
+// readAsked makes the read that was asked for while a renewal ran.
+func (m *Module) readAsked() {
+	if m.asked {
+		m.read()
+	}
 }
 
 func (m *Module) noteSettled(s settleResult) {
@@ -381,65 +387,6 @@ func (m *Module) syncHolds(invalid, emit bool) {
 	m.c.Resolve(codeInvalid, "", "")
 }
 
-// account compares the account read with the one recorded. A different one
-// opens account_changed and holds nothing; once the event is acknowledged
-// the next read records the new account; the recorded one back closes it.
-func (m *Module) account(a claudecli.Auth) {
-	if a.EmailHash == "" && a.OrgHash == "" {
-		return
-	}
-	switch {
-	case m.email == "" && m.org == "":
-		m.email, m.org = a.EmailHash, a.OrgHash
-	case a.EmailHash == m.email && a.OrgHash == m.org:
-		if m.changed {
-			m.changed = false
-			m.c.Resolve(codeAccountChanged, "", "")
-			m.c.Log().Info("login.account", "the recorded account is logged in again")
-		}
-	case m.changed && !m.isOpen(codeAccountChanged):
-		m.email, m.org, m.changed = a.EmailHash, a.OrgHash, false
-		m.c.Resolve(codeAccountChanged, "", "")
-		m.c.Log().Info("login.account", "the account change was acknowledged; the new account is recorded")
-	default:
-		if !m.changed {
-			m.c.Log().Info("login.account", "the logged-in account differs from the recorded one")
-		}
-		m.changed = true
-		m.c.Emit(codeAccountChanged, events.Occurrence{Fields: map[string]string{"host": m.c.Host()}})
-	}
-}
-
-// onAcknowledged records the account read as the account once its
-// account_changed event is marked handled.
-func (m *Module) onAcknowledged(data any) {
-	a, ok := data.(core.EventAcknowledged)
-	if !ok || a.Code != codeAccountChanged.Name() || !m.changed {
-		return
-	}
-	if m.auth.EmailHash == "" && m.auth.OrgHash == "" {
-		return
-	}
-	m.email, m.org, m.changed = m.auth.EmailHash, m.auth.OrgHash, false
-	m.save()
-	// The change is taken up, so its event lets go: the next change opens one.
-	m.c.Resolve(codeAccountChanged, "", "")
-	m.c.Log().Info("login.account", "the account change was acknowledged; the new account is recorded")
-}
-
-func (m *Module) isOpen(code *events.Code) bool {
-	open, err := m.c.Events().Open(context.Background())
-	if err != nil {
-		return true // unknown: nothing is recorded as acknowledged
-	}
-	for _, e := range open {
-		if e.Code == code.Name() {
-			return true
-		}
-	}
-	return false
-}
-
 // onStopFailure reads the login at once after a turn ended with an
 // authentication error.
 func (m *Module) onStopFailure(s core.Signal) {
@@ -480,13 +427,27 @@ func (m *Module) load() error {
 		m.auth = claudecli.Auth{LoggedIn: state == StateValid, Method: method, EmailHash: email, OrgHash: org,
 			Earlier: fromMillis(earlier), Later: fromMillis(later)}
 		m.changed = changed != 0
-		err = tx.QueryRow(`SELECT email_hash, org_hash FROM login_reads WHERE login = ? AND account_changed = 0
-			AND (email_hash != '' OR org_hash != '') ORDER BY id DESC LIMIT 1`, sharedLogin).Scan(&m.email, &m.org)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
+		if m.recorded, err = readAs(tx, `account_changed = 0`); err != nil {
+			return err
 		}
+		if m.last, err = readAs(tx, `1 = 1`); err != nil {
+			return err
+		}
+		used, err := readAs(tx, `org_hash != ''`)
+		m.use(used.org)
 		return err
 	})
+}
+
+// readAs is the account that the newest claude.ai login was read as, of the reads
+// that the condition chooses; none when there is no such read.
+func readAs(tx *store.Tx, condition string) (a account, err error) {
+	err = tx.QueryRow(`SELECT email_hash, org_hash FROM login_reads WHERE login = ? AND state = ?
+		AND (email_hash != '' OR org_hash != '') AND `+condition+` ORDER BY id DESC LIMIT 1`, sharedLogin, StateValid).Scan(&a.email, &a.org)
+	if errors.Is(err, sql.ErrNoRows) {
+		return account{}, nil
+	}
+	return a, err
 }
 
 // accountsRead are the accounts the login was read as.
@@ -515,8 +476,9 @@ func (m *Module) save() {
 	changed := 0
 	if m.changed {
 		changed = 1
-	} else if email == "" && org == "" {
-		email, org = m.email, m.org
+	} else {
+		// What this read did not name is as it was recorded.
+		email, org = cmp.Or(email, m.recorded.email), cmp.Or(org, m.recorded.org)
 	}
 	err := m.c.Tx(func(tx *store.Tx) error {
 		if err := m.saveOwner(tx); err != nil {
@@ -571,6 +533,9 @@ func (m *Module) entry() Entry {
 
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	b.HostAt("logins", []Entry{m.entry()}, "claude auth status", m.observedAt)
+	for _, folder := range m.c.Facts().Folders() {
+		b.Folder(folder, "other_account", m.c.Facts().OtherAccount(ipc.Folder(folder)), Name)
+	}
 }
 
 func (m *Module) statusOp(call *core.Call) {

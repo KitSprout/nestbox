@@ -15,7 +15,7 @@ entry, read 2026-12-31 09:30
   logs_mb:   12
   memory_mb: 300
   sandbox:   off
-  18 values at their normal state are not shown.
+  19 values at their normal state are not shown.
 
 web, read 2026-12-31 09:30
   state:                 needs action
@@ -26,6 +26,7 @@ web, read 2026-12-31 09:30
   logs_mb:               12
   memory_mb:             unknown
   needs_restart:         yes
+  other_account:         yes
   other_nestbox_version: 0.9.0
   pending_action:        action restart, reason update, since 2026-12-31 09:00, waiting for hold
   pending_version:       2.1.353

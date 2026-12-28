@@ -69,6 +69,7 @@ type folderForm struct {
 	PendingVersion     *string       `json:"pending_version" doc:"the version it goes to once it is idle"`
 	OtherNestbox       string        `json:"other_nestbox_version" doc:"another nestbox version its service still runs; null when it runs this one" is:"text or null"`
 	NeedsRestart       bool          `json:"needs_restart" doc:"whether a change waits for its restart"`
+	OtherAccount       bool          `json:"other_account" doc:"whether its service was started under another account than the one in use, which it takes with a restart"`
 	PendingAction      *waitForm     `json:"pending_action" doc:"what waits until the folder is idle"`
 	SettingsRolledBack bool          `json:"settings_rolled_back" doc:"whether its service went back to the start options before, the new ones having failed"`
 	ServedElsewhere    *serverForm   `json:"served_elsewhere" doc:"a Remote Control server that nestbox did not start and that runs in the folder too"`

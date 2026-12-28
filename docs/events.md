@@ -10,9 +10,11 @@ These need you. Each stays in `nestbox events` until its cause is gone or you ac
 
 ### `account_changed`
 
-The logged-in account differs from the one recorded; the services use the new account from their next start, and nothing stops now. Acknowledge it if the change is intended, which records the new account; otherwise run nestbox login renew. It closes when acknowledged or when the recorded account is logged in again.
+The logged-in account differs from the one recorded; the services use the new account from their next start, and nothing stops now. Acknowledge it if the change is intended, which records the new account; otherwise run nestbox login renew. It closes when acknowledged, or once the recorded account is logged in again and no service runs under another one.
 
 - Message: `Logged in to a different account; the services use it from their next start: if intended, acknowledge this; otherwise run 'nestbox login renew' to log in again.`
+- Message: `Logged in to a different account, not yet used in <folders>: if intended, acknowledge this and run '<command>'; otherwise run 'nestbox login renew' to log in again.`
+- Message: `The earlier account is logged in again, but not yet used in <folders>: run '<command>'.`
 - In status: `account changed`
 - Module: login
 

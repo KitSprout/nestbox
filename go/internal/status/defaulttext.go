@@ -380,6 +380,9 @@ func attention(d Doc, f map[string]any, state string) (events int, why string) {
 		if is(f["needs_restart"]) {
 			ms = append(ms, "restart needed")
 		}
+		if is(f["other_account"]) {
+			ms = append(ms, "other account")
+		}
 		if pa := obj(f["pending_action"]); pa != nil && str(pa["waiting_for"]) == "hold" {
 			ms = append(ms, "held: "+str(pa["action"]))
 		}

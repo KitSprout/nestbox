@@ -53,7 +53,8 @@ type claude struct {
 	keychain *claudecli.Auth // the status of a login with no file
 	readErr  error
 	textErr  error
-	noEnd    bool // the JSON names no end of the login
+	onWindow func() // called when the text is asked for
+	noEnd    bool   // the JSON names no end of the login
 	noURL    error
 	// onCode is what the login command does with a code: it may write the
 	// login file and returns how it ended.
@@ -94,6 +95,9 @@ func (c *claude) LoginWindow(_ context.Context, a claudecli.Auth) (claudecli.Aut
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.texts++
+	if c.onWindow != nil {
+		c.onWindow()
+	}
 	if c.textErr != nil {
 		return a, c.textErr
 	}
@@ -179,7 +183,8 @@ func (s *loginSession) Close() {
 type world struct {
 	c       core.Core
 	folders []string
-	told    []core.LoginRead // what each read of the login told
+	under   map[string]string // the accounts that running services were started under
+	told    []core.LoginRead  // what each read of the login told
 }
 
 func (w *world) Name() string         { return "world" }
@@ -190,6 +195,7 @@ func (w *world) Start(c core.Core) error {
 	for _, f := range append([]string{core.EntryFolder}, w.folders...) {
 		c.Publish(facts.SetEnabled(f, true))
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), false))
+		c.Publish(facts.SetStartedUnder(ipc.Folder(f), w.under[f]))
 	}
 	// The sessions' records: session-1 has an address.
 	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
@@ -208,6 +214,27 @@ func (w *world) add(folder string) {
 	w.c.Publish(facts.SetEnabled(folder, true))
 	w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(folder), false))
 	w.c.Services().InvalidateSpecs()
+}
+
+// runsUnder says which account the folder's service was started under, for the
+// wardens after this one too.
+func (f *fixture) runsUnder(folder, organization string) {
+	if f.w.under == nil {
+		f.w.under = map[string]string{}
+	}
+	f.w.under[folder] = organization
+	f.w.c.Publish(facts.SetStartedUnder(ipc.Folder(folder), organization))
+	f.h.Settle()
+}
+
+// acknowledge marks the open event of the account handled, as a terminal does.
+func (f *fixture) acknowledge() {
+	f.t.Helper()
+	for _, e := range f.open("account_changed") {
+		if err := f.h.W.Events().Ack(f.t.Context(), e.ID, "terminal"); err != nil {
+			f.t.Fatal(err)
+		}
+	}
 }
 
 // fresh makes a new module at each warden start, so a restart forgets what

@@ -239,6 +239,10 @@ CREATE INDEX online_states_folder ON online_states (folder, id);`},
 	// those days alone.
 	{Version: 7, SQL: `
 CREATE INDEX online_states_at ON online_states (folder, at);`},
+	// The account that the recorded run was started under, as the hash of its
+	// organisation; empty while it is not known.
+	{Version: 8, SQL: `
+ALTER TABLE online_runtime ADD COLUMN organization TEXT NOT NULL DEFAULT '';`},
 }
 
 // Declare lists the module's declarations.
