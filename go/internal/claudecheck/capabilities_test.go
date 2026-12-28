@@ -50,7 +50,7 @@ const (
 	askEnds    = "auth status --text"
 	askTrust   = "workspace-trust --json --trust-only"
 	fullLogin  = `{"loggedIn": true, "authMethod": "claude.ai", "loginExpiresAt": "2026-12-30T10:00:00Z", "email": "sam@example.com", "orgId": "org-1"}`
-	windowText = "Sign-in ends: between 2026-12-28 and 2026-12-30 (2026-12-30T10:00:00.000Z)\n"
+	windowText = "Login method: Claude Max account\nSign-in ends: between 2026-12-28 and 2026-12-30 (2026-12-30T10:00:00.000Z)\n"
 )
 
 // program is a program file that holds the texts.
@@ -135,11 +135,10 @@ func TestWhatAVersionLacksIsFoundOutByEachWay(t *testing.T) {
 		{"nor the other", "2.1.358", nil, nil, []string{"keep_environment", "consent_key"}},
 		{"no loggedIn", "2.1.358", map[string]claudecli.Printed{askLogin: out(`{"authMethod": "claude.ai"}`)}, both, []string{"login_state"}},
 		{"no method", "2.1.358", map[string]claudecli.Printed{askLogin: out(`{"loggedIn": true}`)}, both, []string{"login_state"}},
-		{"no JSON", "2.1.358", map[string]claudecli.Printed{askLogin: out(`Logged in.`)}, both, []string{"login_state"}},
 		{"no end", "2.1.358", map[string]claudecli.Printed{askLogin: out(`{"loggedIn": true, "authMethod": "claude.ai", "loginExpiresAt": null, "email": "a", "orgId": "b"}`)},
 			both, []string{"login_end"}},
 		{"no organization", "2.1.358", map[string]claudecli.Printed{askLogin: out(strings.Replace(fullLogin, "orgId", "org", 1))}, both, []string{"account_identity"}},
-		{"no window", "2.1.358", map[string]claudecli.Printed{askEnds: out("Sign-in ends: soon\n")}, both, []string{"login_end_early"}},
+		{"no window", "2.1.358", map[string]claudecli.Printed{askEnds: out("Login method: Claude Max account\nSign-in ends: soon\n")}, both, []string{"login_end_early"}},
 		{"no question of trust", "2.1.358", map[string]claudecli.Printed{askTrust: refused}, both, []string{"trust_query"}},
 		{"another answer of trust", "2.1.358", map[string]claudecli.Printed{askTrust: out(`{"trust": true}`)}, both, []string{"trust_query"}},
 	} {
@@ -169,6 +168,8 @@ func TestWhatAVersionLacksIsFoundOutByEachWay(t *testing.T) {
 // that it is looked at again.
 func TestNoAnswerIsNoVerdict(t *testing.T) {
 	exe := program(t, claudetext.KeepEnvironment, claudetext.ConsentKey)
+	backend := claudecli.Printed{Stdout: []byte("API Error: 503")}
+	account := []string{"login_state", "login_end", "login_end_early", "account_identity"}
 	broken := claudecli.Printed{Stderr: []byte("cannot read its settings"), Code: 1}
 	for _, c := range []struct {
 		what    string
@@ -181,13 +182,20 @@ func TestNoAnswerIsNoVerdict(t *testing.T) {
 		{"an error for the service's help", "", map[string]claudecli.Printed{askHelp: broken}, exe, []string{"start_options", "permission_mode"}},
 		{"an empty help", "", map[string]claudecli.Printed{askHelp: {}}, exe, []string{"start_options", "permission_mode"}},
 		{"the help of claude", askClaude, nil, exe, []string{"usage_options"}},
-		{"the login", askLogin, nil, exe, []string{"login_state", "login_end", "login_end_early", "account_identity"}},
-		{"an error for the login", "", map[string]claudecli.Printed{askLogin: broken}, exe, []string{"login_state", "login_end", "login_end_early", "account_identity"}},
+		{"the login", askLogin, nil, exe, account},
+		{"an error for the login", "", map[string]claudecli.Printed{askLogin: broken}, exe, account},
 		{"another exit code", "", map[string]claudecli.Printed{askLogin: {Stdout: []byte(`{}`), Code: 2}}, exe,
-			[]string{"login_state", "login_end", "login_end_early", "account_identity"}},
+			account},
 		{"the login's text", askEnds, nil, exe, []string{"login_end_early"}},
 		{"an error for the login's text", "", map[string]claudecli.Printed{askEnds: broken}, exe, []string{"login_end_early"}},
 		{"the trust", askTrust, nil, exe, []string{"trust_query"}},
+		{"an error for the trust", "", map[string]claudecli.Printed{askTrust: broken}, exe, []string{"trust_query"}},
+		{"an error of the backend, for the trust", "", map[string]claudecli.Printed{askTrust: backend}, exe, []string{"trust_query"}},
+		{"nothing for the trust", "", map[string]claudecli.Printed{askTrust: {}}, exe, []string{"trust_query"}},
+		{"an error of the backend, for the login", "", map[string]claudecli.Printed{askLogin: backend}, exe, account},
+		{"nothing for the login", "", map[string]claudecli.Printed{askLogin: {}}, exe, account},
+		{"an error of the backend, for the login's text", "", map[string]claudecli.Printed{askEnds: backend}, exe, []string{"login_end_early"}},
+		{"nothing for the login's text", "", map[string]claudecli.Printed{askEnds: {}}, exe, []string{"login_end_early"}},
 		{"the program file", "", nil, filepath.Join(t.TempDir(), "none"), []string{"keep_environment", "consent_key"}},
 	} {
 		p := whole()

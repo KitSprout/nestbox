@@ -91,6 +91,13 @@ func stringField(doc map[string]json.RawMessage, key string) (string, bool) {
 	return s, true
 }
 
+// loginMethodLine begins the first line of `claude auth status --text`.
+const loginMethodLine = "Login method:"
+
+// IsLoginText tells whether an output is that of `claude auth status --text`, and
+// not an error in its place.
+func IsLoginText(text []byte) bool { return bytes.Contains(text, []byte(loginMethodLine)) }
+
 // signInEnds begins the line about the login's end.
 const signInEnds = "Sign-in ends:"
 

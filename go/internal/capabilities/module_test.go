@@ -25,12 +25,15 @@ const (
 type teller struct {
 	c    core.Core
 	list []core.ClaudeVersion
+	// repaired is called once a repair was told.
+	repaired func()
 }
 
 func (*teller) Name() string       { return "teller" }
 func (*teller) Declare(*decl.Decl) {}
 func (w *teller) Start(c core.Core) error {
 	w.c = c
+	c.On(core.OnNotify(core.NotifyClaudeRepaired, core.Observe, func(any) { w.repaired() }))
 	c.At(c.Now(), core.Act, "tell", func() { c.Notify(core.NotifyClaudeVersions, w.list) })
 	return nil
 }
@@ -51,6 +54,8 @@ type env struct {
 	// commands counts what was asked of each version, broken fails them.
 	commands map[string]*int
 	broken   map[string]error
+	// begun is called when a look at a version begins.
+	begun func()
 }
 
 func newEnv(t *testing.T, broken map[string]error, list ...core.ClaudeVersion) *env {
@@ -63,6 +68,9 @@ func newEnv(t *testing.T, broken map[string]error, list ...core.ClaudeVersion) *
 	}
 	e.Harness = coretest.New(t, coretest.Options{Before: before}, New(WithClaude(func(_ core.Core, exe string) (claudecheck.Program, error) {
 		v := filepath.Base(filepath.Dir(exe))
+		if e.begun != nil {
+			e.begun()
+		}
 		if e.commands[v] == nil {
 			e.commands[v] = new(int)
 		}
@@ -252,5 +260,80 @@ func TestAVersionThatCannotBeUsedIsNotAsked(t *testing.T) {
 	e.tell(core.ClaudeVersion{Version: newV})
 	if len(e.rows(newV)) == 0 {
 		t.Error("what was known of it is gone")
+	}
+}
+
+// A verification that comes while a look at the version is under way stands.
+func TestAVerificationDuringALookStands(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.begun = func() {
+		e.w.c.Notify(core.NotifyClaudeChecked, core.ClaudeChecked{Version: newV,
+			Found: []claudecheck.Finding{{Capability: "login_state", Result: claudecheck.No, By: decl.FoundByAnswer}}})
+	}
+	e.tell(usable(newV))
+	if rows := e.rows(newV); rows["login_state"].result != "no" || rows["start_options"].result != "yes" {
+		t.Errorf("%+v", rows)
+	}
+}
+
+func TestAVersionThatGoesDuringALookLeavesNoRows(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.begun = func() { e.w.c.Notify(core.NotifyClaudeVersions, []core.ClaudeVersion(nil)) }
+	e.tell(usable(newV))
+	if rows := e.rows(newV); len(rows) != 0 {
+		t.Errorf("%+v", rows)
+	}
+}
+
+// After a repair the version is looked at again, and a look at the damaged one
+// that ends later does not count.
+func TestARepairedVersionIsLookedAtAgain(t *testing.T) {
+	t.Parallel()
+	for _, during := range []bool{false, true} {
+		e := newEnv(t, nil)
+		whole := func() { plant(t, e.Layout, newV, claudetext.KeepEnvironment+" "+claudetext.ConsentKey) }
+		plant(t, e.Layout, newV, "damaged")
+		e.w.repaired = whole
+		if during {
+			e.begun = func() {
+				e.begun = nil
+				e.w.c.Notify(core.NotifyClaudeRepaired, newV)
+			}
+		}
+		e.tell(usable(newV))
+		if !during {
+			if r := e.rows(newV)["keep_environment"]; r.result != "no" {
+				t.Fatalf("the damaged one: %+v", r)
+			}
+			e.w.c.Notify(core.NotifyClaudeRepaired, newV)
+			e.Settle()
+		}
+		if r := e.rows(newV)["keep_environment"]; r.result != "yes" {
+			t.Errorf("repaired during the look (%v): %+v", during, r)
+		}
+	}
+}
+
+// What could not be written is found out by the next warden.
+func TestAWriteThatFailsLosesNothing(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	do := func(sql string) {
+		t.Helper()
+		if err := e.w.c.Tx(func(tx *store.Tx) error { _, err := tx.Exec(sql); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	do(`ALTER TABLE versions_capabilities RENAME TO aside`)
+	e.tell(usable(newV))
+	do(`ALTER TABLE aside RENAME TO versions_capabilities`)
+	if len(e.rows(newV)) != 0 {
+		t.Fatal("rows without a table")
+	}
+	e.Restart()
+	if n := len(e.rows(newV)); n != len(claudecheck.Capabilities) {
+		t.Errorf("%d rows", n)
 	}
 }

@@ -233,6 +233,7 @@ func (m *Module) fix(t target, step repair.Step) {
 			}
 		} else {
 			m.rereadKeeps(t.Version)
+			m.c.Notify(core.NotifyClaudeRepaired, t.Version)
 		}
 		m.rep.suspect = true
 		m.checkFiles()

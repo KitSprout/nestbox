@@ -2,6 +2,7 @@ package claudecheck
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -23,7 +24,7 @@ var Capabilities = []decl.Capability{
 		Without: "A version without a mode that a service has is not used."},
 	{Name: "keep_environment", Owner: "launch", Doc: "A service that has no first session and still keeps its computer.",
 		Patterns: []string{"keep_environment"}, Found: decl.FoundByText, Need: decl.RequiredWhile, While: "folder.create_session",
-		Without: "Services start with a session."},
+		Without: "The version is not used while a service has it."},
 	{Name: "login_state", Owner: "login", Doc: "Whether anyone is logged in, and by which method.",
 		Patterns: []string{"login_status", "login_method"}, Documented: true, Found: decl.FoundByAnswer, Need: decl.Required,
 		Without: "The version is not used."},
@@ -51,6 +52,12 @@ var Capabilities = []decl.Capability{
 	{Name: "usage_options", Owner: "usage", Doc: "The options of claude that keep a read of the usage small.",
 		Patterns: []string{"service_help"}, Documented: true, Found: decl.FoundByHelp, Need: decl.Optional,
 		Without: "An option that is not there is left out."},
+}
+
+// Needed are those of Capabilities without which a version cannot be used, or
+// not while a setting needs them.
+func Needed() []decl.Capability {
+	return slices.DeleteFunc(slices.Clone(Capabilities), func(c decl.Capability) bool { return c.Need == decl.Optional })
 }
 
 // Result is whether a version has a capability.
@@ -211,10 +218,10 @@ func (f *finder) loginState() found {
 	}
 	l, err := claudetext.ParseLogin(res.Stdout)
 	switch {
-	case err != nil && res.Code != 0:
-		return found{Result: Unknown} // an error in the place of the answer
-	case err != nil:
+	case errors.Is(err, claudetext.ErrNoLoggedIn):
 		return found{Result: No}
+	case err != nil:
+		return found{Result: Unknown} // an error in the place of the answer
 	case !l.LoggedIn && !l.HasMethod:
 		return found{Result: Unknown, answered: true}
 	}
@@ -242,7 +249,7 @@ func ofAccount(find func(*finder, claudetext.Login) found) func(*finder) found {
 
 func (f *finder) loginEndEarly(claudetext.Login) found {
 	res, err := f.p.Short(f.ctx, "auth", "status", "--text")
-	if err != nil || res.Code != 0 {
+	if err != nil || res.Code != 0 || !claudetext.IsLoginText(res.Stdout) {
 		return found{Result: Unknown}
 	}
 	early, _ := claudetext.ParseLoginWindow(string(res.Stdout), time.Local)
@@ -250,14 +257,20 @@ func (f *finder) loginEndEarly(claudetext.Login) found {
 }
 
 // trustQuery asks in the executable's own folder: that an answer comes is all
-// that counts. A version without the command refuses it as an error.
+// that counts. A version without the command refuses its options.
 func (f *finder) trustQuery() found {
 	res, err := f.p.Short(f.ctx, claudecli.TrustQuestion...)
 	if err != nil {
 		return found{Result: Unknown}
 	}
 	_, err = claudetext.ParseTrust(res.Stdout)
-	return found{Result: yesIf(res.Code == 0 && err == nil)}
+	switch {
+	case res.Code == 0 && err == nil:
+		return found{Result: Yes}
+	case res.Code == 0 && errors.Is(err, claudetext.ErrTrustForm), res.Code != 0 && claudetext.OptionRefused(res.Stderr):
+		return found{Result: No}
+	}
+	return found{Result: Unknown}
 }
 
 // texts are, for each capability that a text of the program file tells, that

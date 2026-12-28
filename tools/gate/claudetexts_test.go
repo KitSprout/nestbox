@@ -81,7 +81,8 @@ func read(l claudetext.DebugLine) (string, bool) {
 	return "the key " + claudetext.Consent + " is missing; server unreachable for now, " + key + l.Level, l.Up()
 }
 
-const said = "Registered" // a word of its own, too short to be a part
+// A word of its own and a part too small to be the text's.
+const said = "Registered, " + "server"
 `,
 		"go/internal/fakeclaude/fakeclaude.go": `package fakeclaude
 
@@ -106,32 +107,41 @@ import (
 const whole = "[bridge:init] Registered, server environmentId="
 
 type answer struct {
-	Org string ` + "`json:\"orgId,omitempty\"`" + `
+	Org string ` + "`json:\"orgid,omitempty\"`" + `
 }
 
 func read(l string, d claudetext.DebugLine) bool {
-	return strings.Contains(l, "Registered, server") ||
+	return strings.Contains(l, "Registered, server environment") ||
 		strings.Contains(l, "Error: Server " +
 			"unreachable for 5 minutes") ||
 		strings.HasPrefix(l, "[bridge:other] A line that is registered nowhere") ||
 		l == "remoteDialogSeen" || l == "pointer.json" ||
 		strings.HasPrefix(d.Msg, "Whatever it says")
 }
+
+type wrap struct{ claudetext.DebugLine }
+
+func more(l string, w wrap) bool {
+	return strings.Contains(l, "\"orgId\":") || l == "^\\[bridge:init\\] Registered" || w.Msg == ""
+}
 `,
 	})
 	for _, want := range [][]string{
 		{"later.go:9:", "bridge_up"},
-		{"later.go:12:", `"orgId"`, "consent"},
-		{"later.go:16:", `"Registered, server"`, "bridge_up"},
+		{"later.go:12:", `"orgid"`, "consent"},
+		{"later.go:16:", `"Registered, server environment"`, "bridge_up"},
 		{"later.go:17:", "gave_up"},
 		{"later.go:19:", "bridge_up"},
 		{"later.go:20:", `"remoteDialogSeen"`, "consent"},
 		{"later.go:20:", `"pointer.json"`, "pointer"},
 		{"later.go:21:", "the message of a debug log's line is read here"},
+		{"later.go:27:", "orgId", "consent"},
+		{"later.go:27:", "Registered", "bridge_up"},
+		{"later.go:27:", "the message of a debug log's line is read here"},
 	} {
 		wantProblem(t, problems, want...)
 	}
-	if len(problems) != 8 {
+	if len(problems) != 11 {
 		t.Errorf("%d problems:\n  %s", len(problems), strings.Join(problems, "\n  "))
 	}
 }

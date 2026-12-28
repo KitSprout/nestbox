@@ -5,7 +5,6 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,18 +16,22 @@ import (
 // package holds one, however it came there. The places are not listed anywhere
 // but at a pattern that says it stands in another package (In).
 //
-//   - A text (Texts) is found in a longer one, and a longer part of it is found
-//     by itself (fragmentMin). The case of the letters counts: nestbox says some
+//   - A text (Texts) is found in a longer one, and the greater part of it is
+//     found by itself (fragmentMin). The case of the letters counts: nestbox says some
 //     of the same things in words of its own.
-//   - A word (Words) is found as a whole text or as the name of a JSON field.
+//   - A word (Words) is found as a whole text, in quotes in a longer one, or as
+//     the name of a JSON field, whose letters may be of either case.
+//   - Both are found in a regular expression too, whatever stands behind a
+//     backslash there.
 //   - The message of a debug log's line is not read outside claudetext, so that
 //     a line that is registered nowhere is not matched elsewhere either.
 //
 // A constant of claudetext used by its name is not a text held elsewhere. The
 // test support, which writes such lines for the tests, is free.
 
-// fragmentMin is the length from which a part of a registered text, of more than
-// one word, counts as held.
+// fragmentMin is the length from which a part of a registered text counts as
+// held, when it has more than one word and is at least half of the text: less can
+// be a name that nestbox uses as well.
 const fragmentMin = 12
 
 // claudePattern is what a pattern of the registry says tells it.
@@ -109,7 +112,7 @@ func (s *defScan) texts(e *env, tm *typedModule, p *typedPackage, f *ast.File) {
 			}
 		case *ast.SelectorExpr:
 			if v, ok := p.info.Uses[x.Sel].(*types.Var); ok && v.IsField() && v.Name() == "Msg" &&
-				namedPath(p.info.TypeOf(x.X)) == s.claudetext()+".DebugLine" {
+				v.Pkg() != nil && v.Pkg().Path() == s.claudetext() {
 				s.bad("%s: the message of a debug log's line is read here; what a line says is a value of claudetext", tm.where(e, x.Pos()))
 			}
 		}
@@ -154,16 +157,19 @@ func (s *defScan) judgePatterns() {
 
 // holds tells whether a written text is one of the pattern's, and which.
 func (p claudePattern) holds(w writtenText) (string, bool) {
-	if i := slices.Index(p.words, w.text); i >= 0 {
-		return p.words[i], true
+	text := strings.ReplaceAll(w.text, `\`, "")
+	for _, word := range p.words {
+		if w.text == word || w.field && strings.EqualFold(w.text, word) || strings.Contains(text, `"`+word+`"`) {
+			return word, true
+		}
 	}
 	if w.field {
 		return "", false
 	}
-	part := strings.TrimSpace(w.text)
+	part := strings.TrimSpace(text)
 	for _, t := range p.texts {
-		if strings.Contains(w.text, strings.TrimSpace(t)) ||
-			len(part) >= fragmentMin && strings.Contains(part, " ") && strings.Contains(t, part) {
+		if strings.Contains(text, strings.TrimSpace(t)) ||
+			len(part) >= fragmentMin && 2*len(part) >= len(t) && strings.Contains(part, " ") && strings.Contains(t, part) {
 			return t, true
 		}
 	}

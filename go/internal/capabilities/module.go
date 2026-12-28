@@ -1,8 +1,8 @@
 // Package capabilities is the warden's module that keeps what each Claude Code
 // version can do, of the things nestbox relies on: it declares them with the
-// texts of Claude Code that nestbox goes by, takes what was found out of a new
-// version when it was verified, and finds out once, when the warden starts, what
-// is not known of a version that was there before. It records and decides
+// texts of Claude Code that nestbox goes by, takes what the verification of a new
+// version found out, and finds out the rest, once, as it does when the warden
+// starts for a version that was there before and after a repair of one. It records and decides
 // nothing: no version is put away and no service is held or restarted for what
 // stands here.
 package capabilities
@@ -59,6 +59,9 @@ type Module struct {
 	there, looked map[string]bool
 	queue         []string
 	looking       bool
+	// repaired counts the repairs of each version, so that a look begun before
+	// one does not count.
+	repaired map[string]int
 }
 
 // New returns the module.
@@ -86,7 +89,7 @@ func (*Module) Declare(d *decl.Decl) {
 // Start loads what is recorded and listens for the versions.
 func (m *Module) Start(c core.Core) error {
 	m.c, m.kept, m.there, m.looked = c, map[string]map[string]claudecheck.Finding{}, map[string]bool{}, map[string]bool{}
-	m.queue, m.looking = nil, false
+	m.queue, m.looking, m.repaired = nil, false, map[string]int{}
 	if err := m.load(); err != nil {
 		return err
 	}
@@ -99,6 +102,13 @@ func (m *Module) Start(c core.Core) error {
 		if r, ok := data.(core.ClaudeChecked); ok {
 			m.there[r.Version] = true
 			m.record(r.Version, r.Found)
+		}
+	}))
+	c.On(core.OnNotify(core.NotifyClaudeRepaired, core.Observe, func(data any) {
+		if v, ok := data.(string); ok && m.there[v] {
+			m.repaired[v]++
+			m.forget(v)
+			m.look(v)
 		}
 	}))
 	return nil
@@ -142,9 +152,8 @@ func (m *Module) versions(list []core.ClaudeVersion) {
 	m.there = map[string]bool{}
 	for _, v := range list {
 		m.there[v.Version] = true
-		if v.Usable && !m.looked[v.Version] && len(m.missing(v.Version)) > 0 {
-			m.looked[v.Version] = true
-			m.queue = append(m.queue, v.Version)
+		if v.Usable {
+			m.look(v.Version)
 		}
 	}
 	for v := range m.kept {
@@ -152,7 +161,15 @@ func (m *Module) versions(list []core.ClaudeVersion) {
 			m.forget(v)
 		}
 	}
-	m.next()
+}
+
+// look puts a version in the queue that has something not found out yet.
+func (m *Module) look(version string) {
+	if !m.looked[version] && len(m.missing(version)) > 0 {
+		m.looked[version] = true
+		m.queue = append(m.queue, version)
+		m.next()
+	}
 }
 
 // missing are the capabilities of the version that nothing has told yet.
@@ -162,8 +179,8 @@ func (m *Module) missing(version string) []decl.Capability {
 	})
 }
 
-// look is what a worker finds out.
-type look struct {
+// task is what a worker finds out.
+type task struct {
 	version, exe string
 	of           []decl.Capability
 }
@@ -177,13 +194,14 @@ func (m *Module) next() {
 	version := m.queue[0]
 	m.queue = m.queue[1:]
 	m.looking = true
-	l := look{version, m.c.Layout().ClaudeExe(version), m.missing(version)}
+	repaired := m.repaired[version]
+	l := task{version, m.c.Layout().ClaudeExe(version), m.missing(version)}
 	core.Go(m.c, "look", 0, l, m.find, func(found []claudecheck.Finding, err error) {
 		m.looking = false
 		if err != nil {
 			m.c.Log().WarnErr("capabilities.look", err, "what a Claude Code version can do was not found out; it is tried again at the next start",
 				"version", version)
-		} else if m.there[version] {
+		} else if m.there[version] && m.repaired[version] == repaired {
 			// What came from a verification meanwhile stands.
 			m.record(version, slices.DeleteFunc(found, func(f claudecheck.Finding) bool { return m.kept[version][f.Capability].By != "" }))
 		}
@@ -191,7 +209,7 @@ func (m *Module) next() {
 	})
 }
 
-func (m *Module) find(ctx context.Context, l look) ([]claudecheck.Finding, error) {
+func (m *Module) find(ctx context.Context, l task) ([]claudecheck.Finding, error) {
 	v, err := claudecli.ParseVersion(l.version)
 	if err != nil {
 		return nil, err

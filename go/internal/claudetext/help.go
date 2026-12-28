@@ -18,11 +18,17 @@ type Help struct {
 // Has reports whether the help defines the option opt ("--spawn", "-c").
 func (h Help) Has(opt string) bool { return h.options[opt] }
 
+// optionName is what an option looks like. A line of a description can begin
+// with a dash too, and what it begins with is then taken for an option by Has.
+var optionName = regexp.MustCompile(`^--?[A-Za-z][A-Za-z0-9-]*$`)
+
 // Options lists the options the help defines, sorted.
 func (h Help) Options() []string {
 	out := make([]string, 0, len(h.options))
 	for o := range h.options {
-		out = append(out, o)
+		if optionName.MatchString(o) {
+			out = append(out, o)
+		}
 	}
 	sort.Strings(out)
 	return out
@@ -46,28 +52,18 @@ func ParseHelp(text string) Help {
 	return Help{options: helpOptions(text), PermissionModes: modes}
 }
 
-// optionLine finds the lines that begin with an option, and how far in.
-var optionLine = regexp.MustCompile(`(?m)^( *)(--?[A-Za-z\[].*)$`)
-
 // helpOptions collects the options a help text defines: the leading
-// dash-words of lines that start with an option ("-c, --continue" gives both,
+// dash-words of lines that start with a dash ("-c, --continue" gives both,
 // "--debug[=<filter>]" gives --debug, "--[no-]chrome" gives --chrome and
-// --no-chrome), not options merely mentioned in descriptions, whose lines stand
-// further in.
+// --no-chrome), not options merely mentioned in descriptions.
 func helpOptions(help string) map[string]bool {
 	opts := map[string]bool{}
-	lines := optionLine.FindAllStringSubmatch(help, -1)
-	in := 0
-	for i, l := range lines {
-		if i == 0 || len(l[1]) < in {
-			in = len(l[1])
-		}
-	}
-	for _, l := range lines {
-		if len(l[1]) > in {
+	for _, line := range strings.Split(help, "\n") {
+		t := strings.TrimSpace(line)
+		if !strings.HasPrefix(t, "-") {
 			continue
 		}
-		for _, f := range strings.Fields(l[2]) {
+		for _, f := range strings.Fields(t) {
 			f = strings.TrimSuffix(f, ",")
 			if !strings.HasPrefix(f, "-") {
 				break

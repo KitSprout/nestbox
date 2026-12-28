@@ -57,7 +57,7 @@ func CheckOutput(args ...string) []byte {
 	case "workspace-trust --json --trust-only":
 		return []byte(`{"trusted":false,"directory":"/srv/work"}`)
 	case "auth status --text":
-		return []byte("Sign-in ends: between 2027-01-28 and 2027-01-30 (2027-01-30T10:00:00.000Z)\n")
+		return []byte("Login method: Claude Max account\nSign-in ends: between 2027-01-28 and 2027-01-30 (2027-01-30T10:00:00.000Z)\n")
 	case "auth status --json":
 		return []byte(`{"loggedIn": true, "authMethod": "claude.ai"}`)
 	}

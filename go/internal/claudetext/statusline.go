@@ -238,7 +238,7 @@ const (
 
 // reasonPhrases are the texts `claude remote-control` prints for each reason,
 // from the official remote-control and errors pages (troubleshooting
-// entries, saved 2026-11-16) and the T24 test. The first match on a line
+// entries, saved 2026-11-16) and a test with a real one. The first match on a line
 // wins. Network-shaped texts ("Couldn't verify ...", "Remote credentials
 // fetch failed") are deliberately absent: they are retried, not a person's job.
 // The phrases are Claude Code's words, kept exactly as it prints them: where

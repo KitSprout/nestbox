@@ -125,9 +125,12 @@ func TestAVersionSwitchWithAServiceRunning(t *testing.T) {
 	}
 	// What each of the two can do was found out, the first one's at the
 	// warden's start, and by the next warden nothing again.
-	found := capabilitiesOf(t, m)
-	if len(found[activeClaude]) != len(claudecheck.Capabilities) || len(found[nextClaude]) != len(claudecheck.Capabilities) {
-		t.Errorf("found out: %v", found)
+	var found map[string]map[string]string
+	if !eventually(func() bool {
+		found = capabilitiesOf(t, m)
+		return len(found[activeClaude]) == len(claudecheck.Capabilities) && len(found[nextClaude]) == len(claudecheck.Capabilities)
+	}) {
+		t.Fatalf("found out: %v", found)
 	}
 	for _, v := range []string{activeClaude, nextClaude} {
 		if r := found[v]["permission_mode"]; !strings.HasPrefix(r, "yes help ") || strings.HasSuffix(r, " 0") {

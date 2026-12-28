@@ -203,7 +203,8 @@ type fetched struct {
 	// program file could not be read for it, which is no verdict on it.
 	keeps    bool
 	keepsErr error
-	// found is what the version can do, for the module that keeps it.
+	// found is what the version can do of what a service needs, for the module
+	// that keeps it.
 	found []claudecheck.Finding
 }
 
@@ -228,8 +229,10 @@ func (m *Module) fetch(ctx context.Context, want claudecli.Version) (fetched, er
 	}
 	r := fetched{inst: inst}
 	r.keeps, r.keepsErr = claudecheck.KeepsEnvironment(ctx, inst.Exe)
-	if r.found, err = claudecheck.Find(ctx, asked, inst.Exe, want, claudecheck.Capabilities); err != nil {
-		return fetched{inst: inst}, err // the warden ends
+	// This runs no command that the verification did not run. The rest is found
+	// out beside the rollout, which does not wait for it.
+	if found, err := claudecheck.Find(ctx, asked, inst.Exe, want, claudecheck.Needed()); err == nil {
+		r.found = found
 	}
 	return r, nil
 }
@@ -273,6 +276,7 @@ func (m *Module) fetched(name string, r fetched, err error) {
 	v.SHA, v.VerifiedAt = r.inst.SHA256, m.c.Now()
 	m.setVersion(name, rollout.StateVerified, "")
 	m.c.Notify(core.NotifyClaudeChecked, core.ClaudeChecked{Version: name, Found: r.found})
+	m.tellVersions()
 	m.ro, m.resumed = rollout.New(name, m.active, m.c.Now()), true
 	m.ro.Now = now
 	m.saveState()

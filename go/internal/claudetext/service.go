@@ -39,6 +39,13 @@ func VersionWord(out string) string {
 	return words[0]
 }
 
+// optionRefused begins what Claude Code says of an option that it does not have,
+// also of one behind a command that it does not have.
+const optionRefused = "error: unknown option"
+
+// OptionRefused tells whether a command failed for that.
+func OptionRefused(stderr []byte) bool { return strings.Contains(string(stderr), optionRefused) }
+
 // The classes of a failed turn, in the input of the StopFailure hook, that say
 // the login is the cause.
 const (

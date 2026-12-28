@@ -12,19 +12,30 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
+	"nestbox/internal/store"
+	"nestbox/internal/sysservice"
 )
 
 // hearer records what the module tells of the versions.
 type hearer struct {
 	lists   [][]core.ClaudeVersion
 	checked []core.ClaudeChecked
+	// asked says, when what was found is told, whether a folder has the version
+	// already; late, that it once did.
+	asked    func() bool
+	late     bool
+	repaired []string
 }
 
 func (*hearer) Name() string       { return "hearer" }
 func (*hearer) Declare(*decl.Decl) {}
 func (h *hearer) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifyClaudeVersions, core.Observe, func(d any) { h.lists = append(h.lists, d.([]core.ClaudeVersion)) }))
-	c.On(core.OnNotify(core.NotifyClaudeChecked, core.Observe, func(d any) { h.checked = append(h.checked, d.(core.ClaudeChecked)) }))
+	c.On(core.OnNotify(core.NotifyClaudeChecked, core.Observe, func(d any) {
+		h.checked = append(h.checked, d.(core.ClaudeChecked))
+		h.late = h.late || h.asked != nil && h.asked()
+	}))
+	c.On(core.OnNotify(core.NotifyClaudeRepaired, core.Observe, func(d any) { h.repaired = append(h.repaired, d.(string)) }))
 	return nil
 }
 
@@ -57,26 +68,93 @@ func TestTheVersionsThereAreToldAtTheStart(t *testing.T) {
 	}
 }
 
-// What a verified version can do is told once, before any service is switched
-// to it, and a version that lacks everything that is not required is used as
-// any other.
+// What the verification found of what a service needs is told once, before any
+// folder is given the version, and that its program file lacks a text decides
+// nothing: it is used as any other.
 func TestWhatAVersionCanDoIsToldAndDecidesNothing(t *testing.T) {
 	t.Parallel()
 	h := &hearer{}
 	e := newEnv(t, setup{after: h})
+	h.asked = func() bool {
+		return e.exeOf("a") == e.Layout.ClaudeExe(newV) || e.exeOf("b") == e.Layout.ClaudeExe(newV)
+	}
 	e.publish(newV)
 	e.updateNow()
-	if len(h.checked) != 1 || h.checked[0].Version != newV || len(h.checked[0].Found) != len(claudecheck.Capabilities) {
-		t.Fatalf("told %+v", h.checked)
+	if len(h.checked) != 1 || h.checked[0].Version != newV || len(h.checked[0].Found) != len(claudecheck.Needed()) || h.late {
+		t.Fatalf("told %+v, after a switch: %v", h.checked, h.late)
 	}
 	for _, f := range h.checked[0].Found {
 		if f.Capability == "keep_environment" && f.Result != claudecheck.No {
 			t.Errorf("the program file without the text: %+v", f)
 		}
 	}
+	if !slices.Contains(h.last(t), core.ClaudeVersion{Version: newV, Usable: true}) {
+		t.Errorf("the new version is not among those there: %+v", h.last(t))
+	}
 	e.Advance(2 * api.OnlineWait)
 	if s := e.versionState(newV); s != "active" || e.exeOf("a") != e.Layout.ClaudeExe(newV) {
 		t.Errorf("the version is %s, and a runs %s", s, e.exeOf("a"))
+	}
+}
+
+// A held version that was tried again and not taken is no longer there, whether
+// its content was wrong or its download failed.
+func TestAVersionThatIsDroppedIsToldOfAsGone(t *testing.T) {
+	t.Parallel()
+	for name, release := range map[string]func(*env){
+		"wrong content":     func(e *env) { e.site.Set("/"+newV+"/"+platform+"/claude", []byte("something else")) },
+		"no such a release": func(e *env) { e.site.Set("/"+newV+"/manifest.json", nil) },
+	} {
+		h := &hearer{}
+		e := newEnv(t, setup{after: h, before: func(l layout.Layout) { plant(t, l, newV, content(newV)) },
+			world: func(w *world) { w.rows = append(w.rows, `('`+newV+`', 'held', 'limited', '', 0, 0)`) }})
+		if !slices.Contains(h.last(t), core.ClaudeVersion{Version: newV, Usable: true}) {
+			t.Fatalf("%s: before: %+v", name, h.last(t))
+		}
+		e.publish(newV)
+		release(e)
+		if err := os.Remove(e.Layout.ClaudeExe(newV)); err != nil {
+			t.Fatal(err)
+		}
+		e.updateNow()
+		if got := h.last(t); e.versionState(newV) != "none" || !slices.Equal(got, []core.ClaudeVersion{{Version: oldV, Usable: true}}) {
+			t.Errorf("%s: the version is %q, told %+v", name, e.versionState(newV), got)
+		}
+	}
+}
+
+func TestTheVersionInstallVerifiedIsToldOf(t *testing.T) {
+	t.Parallel()
+	h := &hearer{}
+	e := newEnv(t, setup{after: h, world: func(w *world) { w.noInst = true }})
+	if got := h.last(t); len(got) != 0 {
+		t.Fatalf("before: %+v", got)
+	}
+	e.w.noInst = false
+	if err := e.w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps VALUES (?, ?, 0)`, sysservice.ClaudeRow, `{"version":"`+oldV+`","channel":"latest"}`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Advance(installLookInterval)
+	if got := h.last(t); !slices.Equal(got, []core.ClaudeVersion{{Version: oldV, Usable: true}}) {
+		t.Errorf("after: %+v", got)
+	}
+}
+
+// What was found out of a damaged program file does not count once it is put
+// right, so the repair is told.
+func TestARepairIsToldOf(t *testing.T) {
+	t.Parallel()
+	h := &hearer{}
+	e := newEnv(t, setup{after: h})
+	if err := os.Chmod(e.Layout.ClaudeExe(oldV), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.Advance(executableCheckInterval)
+	if !slices.Equal(h.repaired, []string{oldV}) {
+		t.Errorf("told of the repair of %q", h.repaired)
 	}
 }
 

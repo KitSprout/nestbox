@@ -110,8 +110,9 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   - kinds of service (`decl.ServiceKind` values): a lowercase name and a non-empty `Doc`;
   - what of Claude Code nestbox relies on (`decl.Capability` and `decl.Pattern` values): a lowercase name and a
     non-empty `Doc`; the texts of a pattern are constants, and no package but `claudetext` holds one: neither a text
-    with one of the pattern's `Texts` in it, nor a part of such a text (of more than one word, from 12 characters on),
-    nor one of its `Words` as a whole text or as the name of a JSON field. A pattern that stands in another package
+    with one of the pattern's `Texts` in it, nor the greater part of such a text (at least half of it, more than one
+    word, from 12 characters on), nor one of its `Words` as a whole text, in quotes in a longer one or as the name of
+    a JSON field; a regular expression counts without its backslashes. A pattern that stands in another package
     names it in `In`. The message of a debug log's line (`claudetext.DebugLine.Msg`) is read in `claudetext` alone, so
     that a line that is registered nowhere is not matched elsewhere either. The test support is free;
   - hook events (`decl.HookEvent` values): a name as Claude Code writes it, a non-empty `Doc`, and a subscription to it
@@ -191,7 +192,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   <!-- end contributors table -->
 
   It cannot see: a text of Claude Code that is registered nowhere, but in a debug log's line, or one that is put
-  together at run time or written in other letters; a name built at run time (such a declaration fails, so names stay constants; the commands of an
+  together at run time or written in other letters, a smaller part or a single word of one, a word inside a path of
+  keys, or a struct's field without a tag that takes a JSON field by its own name; a name built at run time (such a declaration fails, so names stay constants; the commands of an
   installed extension, which `cli` makes while the program runs, are none of its declarations); whether an operation
   has more than one handler (the warden refuses a second one when it starts); whether the declared names match the
   reference documents (the generated reference is compared with them); a fixed value written a second time under
