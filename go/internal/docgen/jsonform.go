@@ -13,7 +13,8 @@ import (
 // jsonIntro says what another program may rely on.
 const jsonIntro = "What another program reads from nestbox: the JSON of the queries, `nestbox <command> --json`. A query needs no " +
 	"terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. " +
-	"It runs as the user nestbox runs as, on the same host.\n\n" +
+	"It runs as the user nestbox runs as, on the same host. The file `run/status.json` in the data location is the answer of " +
+	"`nestbox status --json --verbose`, written anew every 30 seconds.\n\n" +
 	"- **What stays.** Every answer listed here is an object with `schema`, the version of its form (`logs` gives one object a line, with `v`). While that number stays the same, a " +
 	"field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A number you do not know is an error to show, not an empty answer. A field " +
 	"that is not listed here, and the JSON of a command that is not, may change.\n" +

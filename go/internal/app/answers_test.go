@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli"
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
 	"nestbox/internal/extension"
@@ -28,7 +29,7 @@ func (c cannedReply) Call(api.Request) (api.Response, error) {
 func answerOf(t *testing.T, reply []byte, args ...string) []byte {
 	t.Helper()
 	var out, errOut strings.Builder
-	code := cli.Run(cli.Env{Decls: Declarations(), Client: cannedReply(reply), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut,
+	code := cli.Run(cli.Env{Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut,
 		Clock: clock.Real(), Host: func() string { return "studio" }}, args)
 	if code != 0 {
 		t.Fatalf("nestbox %s: exit %d\n%s%s", strings.Join(args, " "), code, out.String(), errOut.String())
@@ -36,7 +37,7 @@ func answerOf(t *testing.T, reply []byte, args ...string) []byte {
 	return []byte(out.String())
 }
 
-// answersDir holds, for each query whose answer the command line lays out, a
+// answersDir holds, for each query whose answer the warden lays out, a
 // reply of the warden's and the answers made of it: <command>.reply.json,
 // .json and, where --verbose adds a field, .verbose.json, the spaces of the command written as dashes.
 const answersDir = "testdata/answers"

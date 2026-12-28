@@ -325,13 +325,13 @@ func TestTheUpdateJSONGivesEachModulesFieldsNotItsSentences(t *testing.T) {
 		`{"module":"selfupdate","text":"nestbox 1.0.0, update mode auto","key":"nestbox","state":{"mode":"auto","version":"1.0.0"}},` +
 		`{"module":"other","text":"checking now"}]}`)
 	var got map[string]map[string]any
-	if err := json.Unmarshal(updateFields(data), &got); err != nil {
+	if err := json.Unmarshal(api.UpdateFields(data), &got); err != nil {
 		t.Fatal(err)
 	}
 	if got["claude"]["in_use"] != "2.1.330" || got["nestbox"]["version"] != "1.0.0" || got["other"]["message"] != "checking now" {
 		t.Errorf("%+v", got)
 	}
-	if strings.Contains(string(updateFields(data)), "in use.") {
+	if strings.Contains(string(api.UpdateFields(data)), "in use.") {
 		t.Error("a sentence is in the JSON form")
 	}
 }

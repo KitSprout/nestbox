@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/app"
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
@@ -630,6 +631,21 @@ func (m *host) statusJSON() (doc map[string]any, r result, ok bool) {
 	return doc, r, true
 }
 
+// answer is the warden's own answer to a request on its socket.
+func (m *host) answer(req api.Request) api.Response {
+	m.t.Helper()
+	conn, err := api.Dial(context.Background(), m.p.layout(m.home).Socket())
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	defer conn.Close()
+	r, err := api.Call(conn, req)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	return r
+}
+
 // asNow gives a status document of the release before the names it has now, of
 // what the scenarios read of it.
 func asNow(doc map[string]any) {
@@ -646,8 +662,8 @@ func asNow(doc map[string]any) {
 	}
 }
 
-// statusFile waits for run/status.json, the document as the warden holds it,
-// and reads it.
+// statusFile waits for run/status.json, the answer of status --json
+// --verbose, and reads it.
 func (m *host) statusFile() (doc map[string]any) {
 	m.t.Helper()
 	if !eventually(func() bool {

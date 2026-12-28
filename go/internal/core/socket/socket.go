@@ -264,6 +264,9 @@ type Options struct {
 	// Peer identifies the process at the other end of a connection; nil
 	// uses the operating system (tests give their own).
 	Peer func(c net.Conn) (pid, uid int, err error)
+	// Public gives an answer the form its request asks for, on the connection's
+	// goroutine; nil: it is written as given.
+	Public func(api.Request, api.Response) api.Response
 }
 
 // Server is the listening socket.
@@ -454,6 +457,9 @@ func (s *Server) serveConn(conn net.Conn, h Handler) {
 // write writes the answer r to req, or that it is too large.
 func (s *Server) write(conn net.Conn, req api.Request, r api.Response) error {
 	defer s.given(-1)
+	if s.o.Public != nil {
+		r = s.o.Public(req, r)
+	}
 	err := api.WriteMessage(conn, r)
 	if errors.Is(err, api.ErrTooLarge) { // nothing was written yet
 		s.o.Log.WarnErr("core.socket", logx.Code(err, api.CodeTooLarge), "an answer was too large to send", "op", req.Op)

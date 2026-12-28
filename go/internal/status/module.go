@@ -1,6 +1,7 @@
 package status
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -214,7 +215,7 @@ func (*Module) Start(c core.Core) error {
 	c.Handle(OpStatus, func(call *core.Call) { replyStatus(c, call) })
 	c.Handle(OpEvents, func(call *core.Call) { listEvents(c, call) })
 	c.Handle(OpEventAck, func(call *core.Call) { ackEvent(c, call) })
-	w := &writer{c: c, last: map[string]string{}}
+	w := &writer{c: c, form: decl.PublicForms(c.Declarations())[OpStatus], last: map[string]string{}}
 	c.At(c.Now(), core.Report, "status.write", w.run)
 	return nil
 }
@@ -240,34 +241,43 @@ func replyStatus(c core.Core, call *core.Call) {
 		return
 	}
 	shown := onlyFolder(doc, folder)
-	waiting, err := pendingChanges(c)
-	if err != nil {
-		c.Log().WarnErr("status.changes", err, "the pending changes could not be read for the status")
+	whole := wholeStatus(c, shown)
+	waiting := 0
+	if whole.Changes != nil {
+		waiting = *whole.Changes
 	}
-	pending := waiting
 	if folder != "" {
-		pending = 0
+		whole.PendingChanges = 0
 	}
 	switch {
 	case call.Tool != "" && a.Verbose:
-		call.Reply(Text(shown, time.Local, pending))
+		call.Reply(Text(shown, time.Local, whole.PendingChanges))
 	case call.Tool != "":
 		call.Reply(BuildDefault(doc, time.Local, folder, waiting).Text())
 	case a.Verbose:
-		r := StatusReply{Doc: shown, PendingChanges: pending, Zone: textfmt.Zone(c.Now(), time.Local)}
-		if err == nil {
-			r.Changes = &waiting
-		}
-		call.Reply(r)
+		call.Reply(whole)
 	default:
 		v := BuildDefault(doc, time.Local, folder, waiting)
 		call.Reply(StatusReply{Doc: shown, Text: v.Text(), View: &v})
 	}
 }
 
+// wholeStatus is the full status with what stands beside the document.
+func wholeStatus(c core.Core, doc Doc) StatusReply {
+	r := StatusReply{Doc: doc, Zone: textfmt.Zone(c.Now(), time.Local)}
+	waiting, err := pendingChanges(c)
+	if err != nil {
+		c.Log().WarnErr("status.changes", err, "the pending changes could not be read for the status")
+		return r
+	}
+	r.PendingChanges, r.Changes = waiting, &waiting
+	return r
+}
+
 // pendingChanges counts the changes waiting for the user's confirmation.
 func pendingChanges(c core.Core) (int, error) {
-	recs, err := c.Changes().Records()
+	var recs []confirm.Record
+	err := c.Tx(func(tx *store.Tx) (err error) { recs, err = confirm.Active(tx.Tx); return })
 	if err != nil {
 		return 0, err
 	}
@@ -364,6 +374,7 @@ func ackEvent(c core.Core, call *core.Call) {
 // writer rewrites run/status.json and records the changes of the states.
 type writer struct {
 	c    core.Core
+	form decl.Command      // of nestbox status
 	last map[string]string // "host" and each folder: the state last recorded
 }
 
@@ -371,11 +382,11 @@ func (w *writer) run() {
 	c := w.c
 	doc := Build(c)
 	w.record(doc)
-	data, err := json.MarshalIndent(doc, "", "  ")
+	reply, err := json.Marshal(wholeStatus(c, doc))
 	if err != nil {
 		c.Log().WarnErr("status.write", err, "the status could not be encoded")
 	} else {
-		core.Go(c, "status.write", writeTimeout, writeJob{path: c.Layout().StatusJSON(), data: append(data, '\n')},
+		core.Go(c, "status.write", writeTimeout, writeJob{path: c.Layout().StatusJSON(), form: w.form, host: c.Host(), reply: reply},
 			func(ctx context.Context, j writeJob) (struct{}, error) { return struct{}{}, j.write() },
 			func(_ struct{}, err error) {
 				if err != nil {
@@ -387,15 +398,27 @@ func (w *writer) run() {
 }
 
 type writeJob struct {
-	path string
-	data []byte
+	path  string
+	form  decl.Command // of nestbox status
+	host  string
+	reply json.RawMessage
 }
 
+// write puts the answer of nestbox status --json --verbose in the file.
 func (j writeJob) write() error {
+	answer, err := j.form.Public(j.reply, j.host, decl.Pick{Verbose: true}, 0)
+	if err != nil {
+		return err
+	}
+	var data bytes.Buffer
+	if err := json.Indent(&data, answer, "", "  "); err != nil {
+		return err
+	}
+	data.WriteByte('\n')
 	if err := os.MkdirAll(filepath.Dir(j.path), layout.DirMode); err != nil {
 		return err
 	}
-	return fsx.WriteFile(j.path, j.data, layout.FileMode)
+	return fsx.WriteFile(j.path, data.Bytes(), layout.FileMode)
 }
 
 // record logs each change of the host's summary and of a folder's state as

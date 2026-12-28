@@ -208,7 +208,7 @@ func (f *updateFollower) checks(key string) bool {
 	var part struct {
 		Checking bool `json:"checking"`
 	}
-	return json.Unmarshal(updateFields(f.data), &parts) == nil && json.Unmarshal(parts[key], &part) == nil && part.Checking
+	return json.Unmarshal(api.UpdateFields(f.data), &parts) == nil && json.Unmarshal(parts[key], &part) == nil && part.Checking
 }
 
 // interrupted ends the update on Ctrl+C while no service was stopped for it,
@@ -351,7 +351,7 @@ func (f *updateFollower) end(outcome, code, failure string, exit int) int {
 		f.r.Errf("%s", strings.TrimSuffix(failure, "."))
 	}
 	out := map[string]map[string]any{}
-	if err := json.Unmarshal(updateFields(f.data), &out); err != nil {
+	if err := json.Unmarshal(api.UpdateFields(f.data), &out); err != nil {
 		f.r.Errf("The reply could not be shown: %v.", err)
 		return api.ExitError
 	}

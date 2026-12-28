@@ -137,7 +137,7 @@ func runWith(t *testing.T, c console.Client, decls []*decl.Decl, terminal bool, 
 	sig chan os.Signal, args ...string) result {
 	t.Helper()
 	var out, errOut safeBuffer
-	env := console.Env{Decls: decls, Client: c, Stdin: &typist{out: &out, err: &errOut, lines: typed}, Stdout: &out, Stderr: &errOut,
+	env := console.Env{Decls: decls, Client: coretest.Wire(decls, c), Stdin: &typist{out: &out, err: &errOut, lines: typed}, Stdout: &out, Stderr: &errOut,
 		Terminal: terminal, Zone: time.UTC}
 	clk, stop := clocktest.Pumped()
 	defer stop()

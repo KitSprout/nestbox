@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"os"
 	"path/filepath"
@@ -249,7 +250,14 @@ func TestEveryStatusFieldHasAPlaceInTheDefaultText(t *testing.T) {
 	scenario(t)
 	m, _ := claudeHost(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}})
 	m.waitEntry("online", isOnline)
-	doc := m.statusFile()
+	var doc map[string]any
+	req, err := api.NewRequest("status_show", "test", map[string]bool{"verbose": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.answer(req).DecodeData(&doc); err != nil {
+		t.Fatal(err)
+	}
 	check := func(section string, fields map[string]any) {
 		for f := range fields {
 			if _, ok := status.PlacementOf(section, f); !ok {

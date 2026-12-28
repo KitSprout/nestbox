@@ -39,15 +39,18 @@ func TestTheSystemServiceStartsTheWardenAndStatusAnswersInTextJSONAndTheStatusFi
 		t.Errorf("the full status in text:\n%s", full)
 	}
 
-	// The status file holds the document as the warden has it; it is
-	// written at start.
-	file := m.statusFile()
-	if got, want := keys(file), []string{"events", "folders", "host", "schema", "sources"}; !slices.Equal(got, want) {
-		t.Errorf("the status file has %q, not %q", got, want)
+	// The status file is the answer with --verbose; it is written at start.
+	var whole map[string]any
+	if r := m.command("status", "--json", "--verbose"); r.code != 0 || json.Unmarshal([]byte(r.stdout), &whole) != nil {
+		t.Fatalf("status --json --verbose: %s", r)
 	}
-	for k, member := range map[string]string{"name": "host", "nestbox_version": "nestbox_version"} {
-		if a, b := path(file, "host", k), doc[member]; a != b {
-			t.Errorf("host.%s: the status file says %v, status --json %v", k, a, b)
+	file := m.statusFile()
+	if got, want := keys(file), keys(whole); !slices.Equal(got, want) {
+		t.Errorf("the status file has %q, the answer %q", got, want)
+	}
+	for _, k := range []string{"schema", "host", "nestbox_version", "zone"} {
+		if file[k] != whole[k] || whole[k] == nil {
+			t.Errorf("%s: the status file says %v, the answer %v", k, file[k], whole[k])
 		}
 	}
 	fi, err := os.Stat(m.data("run", "status.json"))

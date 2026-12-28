@@ -14,6 +14,7 @@ import (
 
 	"nestbox/internal/cli"
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/textfmt"
 )
@@ -34,7 +35,7 @@ func AtWidth(t testing.TB, decls []*decl.Decl, client cli.Client, width int, typ
 	t.Helper()
 	var out strings.Builder
 	styled := textfmt.Stream{Mode: textfmt.Styled, Width: width}
-	env := cli.Env{Decls: decls, Client: client, Stdin: strings.NewReader(typed), Stdout: &out, Stderr: &out,
+	env := cli.Env{Decls: decls, Client: coretest.Wire(decls, client), Stdin: strings.NewReader(typed), Stdout: &out, Stderr: &out,
 		Terminal: true, Zone: time.FixedZone("", 8*3600), Clock: clock.Real(), FollowScale: 0.01, Out: styled, Err: styled}
 	if code := cli.Run(env, args); code != 0 {
 		t.Fatalf("nestbox %s: exit %d\n%s", strings.Join(args, " "), code, out.String())

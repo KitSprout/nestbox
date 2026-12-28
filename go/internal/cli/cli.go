@@ -280,16 +280,9 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 // pick reads what --fields and --verbose ask of an answer whose form is
 // documented.
 func pick(r *console.Run, c console.Command) error {
-	f, err := c.Form()
-	if err != nil {
-		return err
-	}
-	p, unknown := f.Choose(r.Fields, r.Verbose)
-	if unknown != "" {
-		return fmt.Errorf("--fields: the answer has no %q; its fields are %s", unknown, strings.Join(f.Names(), ", "))
-	}
+	p, err := c.Pick(r.Fields, r.Verbose)
 	r.Pick = p
-	return nil
+	return err
 }
 
 // stores says whether a command writes what nestbox stores without the warden:
@@ -339,8 +332,8 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 		return r.ShowList(c, data)
 	}
 	if r.JSON {
-		if op.Name == opVersionShow || op.Name == opUpdateNow {
-			data = updateFields(data)
+		if op.Name == opUpdateNow {
+			data = api.UpdateFields(data)
 		}
 		return r.Answer(c, data)
 	}

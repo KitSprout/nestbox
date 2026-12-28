@@ -79,6 +79,17 @@ type Request struct {
 	PV   int             `json:"pv,omitempty"`
 	TTY  bool            `json:"tty,omitempty"`
 	Args json.RawMessage `json:"args,omitempty"`
+	// Want asks for the answer in the public form of the operation's command;
+	// nil gets the operation's reply as its module writes it.
+	Want *Want `json:"want,omitempty"`
+}
+
+// Want is how much of a public form a request asks for.
+type Want struct {
+	Verbose bool `json:"verbose,omitempty"` // the fields of --verbose too
+	Limit   int  `json:"limit,omitempty"`   // at most so many rows of a list; 0 for all
+	// Fields are the names of --fields, by their paths; none for all of the level.
+	Fields []string `json:"fields,omitempty"`
 }
 
 // NewRequest makes a request of op with correlation id cid; args, when not
@@ -144,6 +155,9 @@ type Response struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 	Error   *Error          `json:"error,omitempty"`
 	Notices []string        `json:"notices,omitempty"`
+	// Public says that Data is the public form that the request asked for; a
+	// warden that does not know such a request leaves it out.
+	Public bool `json:"public,omitempty"`
 	// WaitingFor names a job that may not be cut short, in the answer to a
 	// request that is to be sent again when the job has ended.
 	WaitingFor string `json:"waiting_for,omitempty"`

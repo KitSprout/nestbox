@@ -34,6 +34,9 @@ func (r *Run) Cut(l *decl.List) int {
 // and "total".
 func (r *Run) ShowList(c Command, data json.RawMessage) int {
 	l := c.List
+	if r.JSON && c.JSON != nil {
+		return r.listAnswer(c, data)
+	}
 	var obj map[string]json.RawMessage
 	var raws []json.RawMessage
 	var err error
@@ -46,15 +49,7 @@ func (r *Run) ShowList(c Command, data json.RawMessage) int {
 		r.Errf("The reply could not be read: %v.", err)
 		return api.ExitError
 	}
-	total := len(raws)
-	truncated := false
-	if l.LimitArg {
-		// The operation cut the rows itself and counted what matched.
-		var t int
-		if json.Unmarshal(obj["total"], &t) == nil && t >= total {
-			total, truncated = t, t > total
-		}
-	}
+	total, truncated := l.Count(obj, len(raws))
 	if n := r.Cut(l); n >= 0 && len(raws) > n {
 		raws, truncated = raws[:n], true
 	}
@@ -141,12 +136,9 @@ func (r *Run) table(l *decl.List, rows []map[string]json.RawMessage) {
 // that is cut by default, its "truncated" and "total".
 func (r *Run) listJSON(c Command, obj map[string]json.RawMessage, rows []map[string]json.RawMessage, total int, truncated bool) int {
 	l := c.List
-	documented := c.JSON != nil
 	kept := make([]map[string]json.RawMessage, len(rows))
 	for i, row := range rows {
-		if kept[i] = row; !documented {
-			kept[i] = r.OnlyFields(row)
-		}
+		kept[i] = r.OnlyFields(row)
 	}
 	if l.Rows == "" {
 		return r.EmitJSON(kept)
@@ -159,11 +151,21 @@ func (r *Run) listJSON(c Command, obj map[string]json.RawMessage, rows []map[str
 	if _, ok := obj["schema"]; !ok {
 		obj["schema"], _ = json.Marshal(Schema)
 	}
-	if !documented {
-		return r.EmitJSON(obj) // --fields chose in the rows
+	return r.EmitJSON(obj) // --fields chose in the rows
+}
+
+// listAnswer prints the documented answer of a list and, on standard error, how
+// many rows it leaves out.
+func (r *Run) listAnswer(c Command, data json.RawMessage) int {
+	code := r.Answer(c, data)
+	var cut struct {
+		Truncated bool `json:"truncated"`
+		Total     int  `json:"total"`
 	}
-	data, _ := json.Marshal(obj)
-	return r.Answer(c, data)
+	if json.Unmarshal(data, &cut) == nil && cut.Truncated && code == api.ExitOK {
+		r.Note("... %d more (--limit 0 for all)", cut.Total-r.Cut(c.List))
+	}
+	return code
 }
 
 // OnlyFields keeps the members --fields names of a row whose form is not

@@ -1,6 +1,10 @@
 package coredecl
 
-import "nestbox/internal/api"
+import (
+	"encoding/json"
+
+	"nestbox/internal/api"
+)
 
 // UpdateForm is the documented form of nestbox update --json: the fields
 // other programs may rely on. Each program's module writes its own part; a
@@ -36,3 +40,6 @@ type NestboxUpdateForm struct {
 	api.SwitchForm
 	UpdateChecks
 }
+
+// answerUpdate makes of the modules' parts what the form describes.
+func answerUpdate(reply json.RawMessage, _ bool) (any, error) { return api.UpdateFields(reply), nil }
