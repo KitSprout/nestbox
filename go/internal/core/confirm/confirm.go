@@ -61,11 +61,12 @@ func (s State) Ended() bool { return s != Pending && s != Applying }
 type Record struct {
 	ID              string
 	Kind            string
-	Target          string // what it changes, in words
-	Lock            string // what it writes: changes of the same lock supersede and wait for each other
-	Content         string // the change itself, as the kind's JSON
-	Description     string // what a session's confirmation states, in full
-	Statement       string // what a terminal asks about, short
+	Target          string   // what it changes, in words
+	Targets         []Target // what it writes
+	Folder          string   // the folder it is for, by its short name; "" for the host, or for several
+	Content         string   // the change itself, as the kind's JSON
+	Description     string   // what a session's confirmation states, in full
+	Statement       string   // what a terminal asks about, short
 	DescriptionHash string
 	Source          string // where it came from: a session, the terminal, a direct edit, a revert
 	AskedBy         string
@@ -274,18 +275,6 @@ func checkPending(r Record, now time.Time) *Refusal {
 // CheckTerminal checks a confirmation answered yes at a real terminal: the
 // change is pending and needs confirmation.
 func CheckTerminal(r Record, now time.Time) *Refusal { return checkPending(r, now) }
-
-// Superseded lists the pending changes that a new pending change of lock
-// replaces: every other pending change of the same lock.
-func SupersededBy(pending []Record, lock, id string) []Record {
-	var out []Record
-	for _, r := range pending {
-		if r.State == Pending && r.Lock == lock && r.ID != id {
-			out = append(out, r)
-		}
-	}
-	return out
-}
 
 // RetryAfter is the wait before the next try of a change, or of a step of a
 // service's start, that has failed failures times.

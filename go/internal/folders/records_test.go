@@ -11,7 +11,7 @@ import (
 func TestOtherModulesReadTheFoldersNamesAndTheHostNamesThroughTheCore(t *testing.T) {
 	w := newWorld(t)
 	web := w.dir("web")
-	p, r := w.propose(folders.OpAdd, folders.AddArgs{Path: web})
+	p, r := w.propose(folders.KindAdd, folders.AddContent{Path: web})
 	if !r.OK {
 		t.Fatalf("proposal %+v", r)
 	}

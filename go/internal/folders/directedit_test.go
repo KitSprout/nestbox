@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
+	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -30,7 +31,7 @@ func (e *editKind) Start(c core.Core) error {
 	e.c = c
 	c.Changes().Register(change.Kind{Name: "direct_edit",
 		Plan: func(change.PlanRequest) (change.Plan, error) {
-			return change.Plan{Target: "folders.toml", Lock: "edit"}, nil
+			return change.Plan{Target: "folders.toml", Targets: []confirm.Target{{File: "edit"}}}, nil
 		},
 		Apply: func(a *change.Applying) {
 			var x struct {
@@ -61,7 +62,7 @@ func TestAConfirmedDirectEditAddsAndRemovesThroughTheFoldersOwnSteps(t *testing.
 	ed := &editKind{}
 	w.h = coretest.New(t, coretest.Options{}, w.mod, standIn{w}, onlineModule{w}, ed)
 	dir := w.dir("api")
-	body, _ := json.Marshal(folders.AddContent{Path: dir, Short: "api"})
+	body, _ := json.Marshal(folders.AddContent{Path: dir, Folder: "api"})
 	content, _ := json.Marshal(map[string]any{"Kind": folders.KindAdd, "Body": json.RawMessage(body)})
 	if _, err := ed.c.Changes().Propose(change.Proposal{Kind: "direct_edit", Content: content}); err != nil {
 		t.Fatal(err)
@@ -73,7 +74,7 @@ func TestAConfirmedDirectEditAddsAndRemovesThroughTheFoldersOwnSteps(t *testing.
 	if !w.c.Settings().HasFolder("api") {
 		t.Fatalf("not listed:\n%s", w.foldersToml())
 	}
-	body, _ = json.Marshal(folders.RemoveContent{Short: "api"})
+	body, _ = json.Marshal(folders.RemoveContent{Folder: "api"})
 	content, _ = json.Marshal(map[string]any{"Kind": folders.KindRemove, "Body": json.RawMessage(body)})
 	if _, err := ed.c.Changes().Propose(change.Proposal{Kind: "direct_edit", Content: content}); err != nil {
 		t.Fatal(err)
@@ -102,7 +103,7 @@ func TestAConfirmedDirectEditBringsAFolderBackUnderItsOwnName(t *testing.T) {
 	w.h = coretest.New(t, coretest.Options{}, w.mod, standIn{w}, onlineModule{w}, ed)
 	edit := func(dir string) {
 		t.Helper()
-		body, _ := json.Marshal(folders.AddContent{Path: dir, Short: "api"})
+		body, _ := json.Marshal(folders.AddContent{Path: dir, Folder: "api"})
 		content, _ := json.Marshal(map[string]any{"Kind": folders.KindAdd, "Body": json.RawMessage(body)})
 		if _, err := ed.c.Changes().Propose(change.Proposal{Kind: "direct_edit", Content: content}); err != nil {
 			t.Fatal(err)
@@ -147,7 +148,7 @@ func TestAListPutRightInOtherLettersServesItsFolder(t *testing.T) {
 	if _, served := w.c.Facts().Enabled("api"); served {
 		t.Fatal("served before the edit is taken up")
 	}
-	body, _ := json.Marshal(folders.AddContent{Path: other, Short: "api"})
+	body, _ := json.Marshal(folders.AddContent{Path: other, Folder: "api"})
 	content, _ := json.Marshal(map[string]any{"Kind": folders.KindAdd, "Body": json.RawMessage(body)})
 	if _, err := ed.c.Changes().Propose(change.Proposal{Kind: "direct_edit", Content: content}); err != nil {
 		t.Fatal(err)

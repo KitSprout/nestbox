@@ -9,7 +9,6 @@ import (
 	"slices"
 	"time"
 
-	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
@@ -60,8 +59,8 @@ func IsEntryText(b []byte) bool {
 }
 
 // nameArg says the positional <name> of a folder command fills the
-// argument member short.
-var nameArg = map[string]string{"name": "short"}
+// argument member folder.
+var nameArg = map[string]string{"name": "folder"}
 
 // Settings keys of the folder list.
 var (
@@ -167,15 +166,6 @@ var (
 		events.Doc("The trust nestbox wrote for a removed folder could not be taken back; nestbox tries again at each start, and the error is in the event's error field. What is left is a trust entry in Claude Code's global file, which does no harm. It closes when the entry is taken back or when acknowledged."))
 )
 
-// Operation names.
-const (
-	OpAdd     = "folder_add"
-	OpDisable = "folder_disable"
-	OpEnable  = "folder_enable"
-	OpRemove  = "folder_remove"
-	OpExpire  = "folder_expire"
-)
-
 // The kinds of change the module registers; the entry proposes them by name
 // with changes_propose.
 const (
@@ -185,49 +175,21 @@ const (
 	KindExpiry = "folder_expiry"
 )
 
-// Arguments of the operations. A time is a time with its zone or a duration
-// from now.
-type (
-	AddArgs struct {
-		Path         string `json:"path"`
-		Short        string `json:"short,omitempty"`
-		Expires      string `json:"expires,omitempty"`
-		ExpireAction string `json:"expire_action,omitempty"`
-		// Yes: the command states the add and does not ask.
-		Yes bool `json:"yes,omitempty"`
-	}
-	ShortArgs struct {
-		Short string `json:"short"`
-	}
-	DisableArgs struct {
-		Short string `json:"short"`
-		Now   bool   `json:"now,omitempty"`
-	}
-	RemoveArgs struct {
-		Short string `json:"short"`
-		Now   bool   `json:"now,omitempty"`
-	}
-	ExpireArgs struct {
-		Short  string `json:"short"`
-		At     string `json:"at,omitempty"`
-		Action string `json:"action,omitempty"`
-		Cancel bool   `json:"cancel,omitempty"`
-	}
-)
-
 var ops = []decl.Op{
 	{Name: OpList, Kind: decl.Query, Args: ListArgs{}, Reply: ListReply{},
 		Doc: "List the host entry and each listed folder: short name, path, enabled or disabled, and expiry."},
-	{Name: OpAdd, Kind: decl.Change, Args: AddArgs{}, Reply: change.Proposed{},
-		Doc: "Propose adding a folder to the list: its path, a short name and an expiry."},
-	{Name: OpDisable, Kind: decl.Change, Args: DisableArgs{}, Reply: change.Proposed{},
-		Doc: "Propose disabling a folder: its service stops and stays stopped."},
-	{Name: OpEnable, Kind: decl.Change, Args: ShortArgs{}, Reply: change.Proposed{},
-		Doc: "Propose enabling a disabled folder."},
-	{Name: OpRemove, Kind: decl.Change, Args: RemoveArgs{}, Reply: change.Proposed{},
-		Doc: "Propose removing a folder from the list; nothing on disk is deleted. Its service stops when the folder is idle, or at once when now is set."},
-	{Name: OpExpire, Kind: decl.Change, Args: ExpireArgs{}, Reply: change.Proposed{},
-		Doc: "Propose setting, changing or cancelling a folder's expiry."},
+}
+
+// changeKinds are the changes of the folder list.
+var changeKinds = []decl.ChangeKind{
+	{Name: KindAdd, Content: AddContent{}, Session: true, Doc: "Adds a folder to the list and starts its service.",
+		Instead: "`nestbox remove <name>` takes it off the list again"},
+	{Name: KindState, Content: StateContent{}, Session: true, Undone: "the state before",
+		Doc: "Enables a folder, whose service then starts, or disables it, whose service stops and stays stopped."},
+	{Name: KindRemove, Content: RemoveContent{}, Session: true, Doc: "Takes a folder off the list; nothing on disk is deleted.",
+		Instead: "`nestbox add <path>` adds it as a new folder"},
+	{Name: KindExpiry, Content: ExpireContent{}, Session: true, Undone: "the expiry before", Rule: "at with action, or cancel",
+		Doc: "Sets, changes or cancels a folder's expiry."},
 }
 
 var commands = []decl.Command{
@@ -260,12 +222,12 @@ var commands = []decl.Command{
 			"The command waits up to `folders.add_wait` for the service to come " +
 			"online; if that takes longer, the folder stays on the list and nestbox keeps trying.",
 		Synopsis: "nestbox add <path> [--name <name>] [--expires <time> --expire-action <action>] [--yes]",
-		Kind:     decl.CommandChange, Op: OpAdd, Group: "folders",
+		Kind:     decl.CommandChange, Op: KindAdd, Group: "folders",
 		Help: "Add a folder to the list; its service starts and comes online.",
 		Flags: []decl.Flag{
-			{Name: "name", Value: "name", Field: "short", Doc: "the name to use instead of the folder's own"},
-			{Name: "expires", Value: "time", Doc: "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d"},
-			{Name: "expire-action", Value: "action", Doc: "what happens at expiry: disable or remove"},
+			{Name: "name", Value: "name", Field: "folder", Doc: "the name to use instead of the folder's own"},
+			{Name: "expires", Value: "time", Field: "expires.at", Doc: "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d"},
+			{Name: "expire-action", Value: "action", Field: "expires.action", Doc: "what happens at expiry: disable or remove"},
 			{Name: "yes", Doc: "add without the question; what is added and trusted is shown all the same"}}},
 	{Name: "disable", Brief: "stop a folder's service and keep it listed", Cancelled: "Not disabled.",
 		Examples: []decl.Example{
@@ -276,7 +238,7 @@ var commands = []decl.Command{
 			"ends and the " +
 			"folder is disabled later, once it is idle.\n\n" +
 			"The folder's old sessions stay, but after about four hours without the service they cannot be continued.",
-		Synopsis: "nestbox disable <name> [--now]", ArgFields: nameArg, Kind: decl.CommandChange, Op: OpDisable,
+		Synopsis: "nestbox disable <name> [--now]", ArgFields: nameArg, Gives: map[string]any{"state": stateDisabled}, Kind: decl.CommandChange, Op: KindState,
 		Group: "folders", Help: "Disable a folder: its service stops once the folder is idle, or at once with --now.",
 		Flags: []decl.Flag{{Name: "now", Doc: "stop at once, not when the folder is idle"}}},
 	{Name: "enable", Brief: "start a disabled folder's service", Cancelled: "Not enabled.",
@@ -285,7 +247,7 @@ var commands = []decl.Command{
 		},
 		Details: "The command waits up to `folders.add_wait` for the service to come online. An expiry that has passed is " +
 			"cleared.",
-		Synopsis: "nestbox enable <name>", ArgFields: nameArg, Kind: decl.CommandChange, Op: OpEnable,
+		Synopsis: "nestbox enable <name>", ArgFields: nameArg, Gives: map[string]any{"state": stateEnabled}, Kind: decl.CommandChange, Op: KindState,
 		Group: "folders", Help: "Enable a disabled folder: its service starts again."},
 	{Name: "remove", Brief: "take a folder off the list", Cancelled: "Not removed.",
 		Examples: []decl.Example{
@@ -295,7 +257,7 @@ var commands = []decl.Command{
 		Details: "The folder's sessions stay in the Claude app until you archive them there. The trust nestbox wrote for " +
 			"the folder is taken back unless another listed folder uses it. The name is never given to another " +
 			"folder.",
-		Synopsis: "nestbox remove <name> [--now]", ArgFields: nameArg, Kind: decl.CommandChange, Op: OpRemove,
+		Synopsis: "nestbox remove <name> [--now]", ArgFields: nameArg, Kind: decl.CommandChange, Op: KindRemove,
 		Group: "folders", Help: "Remove a folder from the list: its service stops once the folder is idle, or at once with --now; its files on disk stay.",
 		Flags: []decl.Flag{{Name: "now", Doc: "stop at once, not when the folder is idle"}}},
 	{Name: "expire", Brief: "set or cancel a folder's expiry",
@@ -307,8 +269,8 @@ var commands = []decl.Command{
 		Details: "When the time has come and the folder is idle, it is disabled or removed without asking again; nothing " +
 			"on disk is deleted. A length of time is written in minutes, hours, days or weeks: `90m`, `12h`, `30d`, " +
 			"`2w`.",
-		Synopsis: "nestbox expire <name> [<time> <action>] [--cancel]", ArgFields: map[string]string{"name": "short", "time": "at", "action": "action"}, Kind: decl.CommandChange,
-		Op: OpExpire, Group: "folders",
+		Synopsis: "nestbox expire <name> [<time> <action>] [--cancel]", ArgFields: map[string]string{"name": "folder", "time": "at", "action": "action"}, Kind: decl.CommandChange,
+		Op: KindExpiry, Group: "folders",
 		Help:  "Set or change a folder's expiry, or cancel it.",
 		Flags: []decl.Flag{{Name: "cancel", Doc: "cancel the expiry"}}},
 }
@@ -375,6 +337,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Key(keyHostName, keyAddWait, keyMissingCheck, keyShort, keyPath, keyState, keyExpires, keyConfigDir)
 	d.Code(codeFolderMissing, codeFolderExpired, codeTrustRevokeFailed)
 	d.Op(ops...)
+	d.ChangeKind(changeKinds...)
 	d.Command(commands...)
 	d.Table("folders_names", "folders_host_names", "folders_trust")
 	d.Migration(migrations...)

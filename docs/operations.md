@@ -21,17 +21,16 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `status_show` | query | status | Make the status: the host, each folder, the open events, each value with its source and time. Without verbose the reply also carries the default text, a short form of the same data; a session's tool call gets that text, or with verbose the full text. |
 | `events_list` | query | status | List the open events, or with all every event. A session's tool call gets them as text. |
 | `events_ack` | action | status | Acknowledge an open event; who acknowledged it is recorded. |
-| `setting_set` | change | changes | Propose one nestbox setting or start option, or apply one that needs no confirmation. |
-| `claude_set` | change | changes | Propose writing one Claude Code setting into the file it belongs in. |
-| `settings_save` | change | changes | Propose several settings, nestbox's own and Claude Code's, as one change. |
 | `settings_show` | query | changes | Show a service's nestbox settings, start options and Claude Code settings by file, or in effect. |
 | `settings_menu` | query | changes | Give the settings as the settings menu shows them: each with its value, where that comes from and how it is given. |
+| `setting` | change | changes | Changes one nestbox setting or start option. |
+| `claude_setting` | change | changes | Writes one Claude Code setting into the file it belongs in. |
+| `settings` | change | changes | Changes several settings, nestbox's own and Claude Code's, as one change. |
 | `folders_list` | query | folders | List the host entry and each listed folder: short name, path, enabled or disabled, and expiry. |
-| `folder_add` | change | folders | Propose adding a folder to the list: its path, a short name and an expiry. |
-| `folder_disable` | change | folders | Propose disabling a folder: its service stops and stays stopped. |
-| `folder_enable` | change | folders | Propose enabling a disabled folder. |
-| `folder_remove` | change | folders | Propose removing a folder from the list; nothing on disk is deleted. Its service stops when the folder is idle, or at once when now is set. |
-| `folder_expire` | change | folders | Propose setting, changing or cancelling a folder's expiry. |
+| `folder_add` | change | folders | Adds a folder to the list and starts its service. |
+| `folder_state` | change | folders | Enables a folder, whose service then starts, or disables it, whose service stops and stays stopped. |
+| `folder_remove` | change | folders | Takes a folder off the list; nothing on disk is deleted. |
+| `folder_expiry` | change | folders | Sets, changes or cancels a folder's expiry. |
 | `sessions_list` | query | sessions | List the sessions in state active, or one by address or id; with a search filter, search every session of the host, earlier ones included, newest first. |
 | `sessions_history` | query | sessions | List the sessions history, newest first: a row per session and look whose turns, context, state, title or model changed, by session, folder and time range. |
 | `whoami` | query | sessions | Give the calling session its id, address, title, host, folder, model, start, turns, context use, transcript path and the host's date, time and time zone. |
@@ -54,12 +53,13 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `usage_history` | query | usage | List recorded usage readings, newest first, by time range, login and quota kind. |
 | `time_show` | query | usage | Give the host's current date, time and time zone. |
 | `logs_debug` | query | resources | Turn debug records on for a selector for a time, beside the log.debug setting; unconfirmed. Reading the logs needs no warden and is the command line's own. |
+| `backup_restore` | change | backup | Restores a session or a folder from the backups, to its place or under another path. |
 | `backup_show` | query | backup | Show the backup destination, schedule, retention and the last run. |
 | `backup_run` | action | backup | Run a backup now, without confirmation; a session's call answers once it started. |
-| `backup_restore` | change | backup | Propose restoring a session or a folder from the backups, to its place or under another path. |
+| `blocked_delete` | change | blocked | Deletes the kept content of one blocked item. |
 | `blocked_list` | query | blocked | List kept blocked items, newest first, without their content. |
 | `blocked_read` | read | blocked | Read one kept blocked item; from a terminal with a real terminal, or by a tool Claude Code asks the user about. |
-| `blocked_delete` | change | blocked | Propose deleting one kept blocked item. |
+| `inbox_delete` | change | inbox | Deletes a message from the inbox. |
 | `inbox_list` | query | inbox | List the inbox's unhandled messages and the open action events, or with all the ended messages too; a session's tool call sees its own folder's unless it names another, and gets text. |
 | `inbox_read` | query | inbox | Give one message in full; a session that reads an unread message marks it read, a terminal changes nothing. |
 | `inbox_mark` | action | inbox | Mark a message done, skipped or unread. |
@@ -67,7 +67,6 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope; it becomes unread there. |
 | `inbox_subscribe` | action | inbox | Add items to the calling session's own subscription; they outlast a restart of its service and end when the session is archived or can no longer be resumed. |
 | `inbox_unsubscribe` | action | inbox | Remove items of the calling session's own subscription, or all of them. |
-| `inbox_delete` | change | inbox | Propose deleting a message from the inbox; it is deleted once confirmed. |
 | `hook_delivered` | hook | inbox | The hook program's report that the turn's text reached Claude Code: the messages it carried are read. |
 | `inbox_send` | action | inbox | Send a message to a folder, a session, an extension, a person through an inbox extension or the host, or one to each of several; the answer gives its id and whether the receiver subscribes. |
 | `inbox_reply` | action | inbox | Reply to a message this session was sent or handled; the reply goes to the sender's inbox, linked to it. |
@@ -85,4 +84,23 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `report_show` | query | reports | Make the report of this host from a time on, as an extension is given it. |
 | `report_send` | action | reports | Give an extension whose report is on the report of a period once, and answer how that ended; its interval goes on as it was. |
 | `report_tried` | query | reports | Answer how the last try to give an extension its report ended, once none is under way. |
+
+
+## Kinds of change
+
+What nestbox changes for good is a change of one of these kinds, whoever asks for it: a command, the settings menu, a session of the entry or a hand edit. Each but the hand edit has the operation of its name.
+
+| Kind | Does | Asked for by | Confirmed | Undone by a revert |
+| --- | --- | --- | --- | --- |
+| `setting` | Changes one nestbox setting or start option. | `nestbox settings set`, a session of the entry | where the setting asks for it | the value before |
+| `claude_setting` | Writes one Claude Code setting into the file it belongs in. | `nestbox settings claude-set`, a session of the entry | always | the value before |
+| `settings` | Changes several settings, nestbox's own and Claude Code's, as one change. | the settings menu, the `nestbox extensions` commands for an extension's messages | always | all of them together |
+| `direct_edit` | Takes up what was changed by hand in one of nestbox's settings files. | a hand edit of one of nestbox's settings files | where one of the settings it changes asks for it | the values before |
+| `folder_add` | Adds a folder to the list and starts its service. | `nestbox add`, a session of the entry | always | no; `nestbox remove <name>` takes it off the list again |
+| `folder_state` | Enables a folder, whose service then starts, or disables it, whose service stops and stays stopped. | `nestbox disable`, `nestbox enable`, a session of the entry | always | the state before |
+| `folder_remove` | Takes a folder off the list; nothing on disk is deleted. | `nestbox remove`, a session of the entry | always | no; `nestbox add <path>` adds it as a new folder |
+| `folder_expiry` | Sets, changes or cancels a folder's expiry. | `nestbox expire`, a session of the entry | always | the expiry before |
+| `backup_restore` | Restores a session or a folder from the backups, to its place or under another path. | `nestbox backup restore` | always | no; a file that was replaced is kept beside the restored one |
+| `blocked_delete` | Deletes the kept content of one blocked item. | `nestbox blocked delete`, a session of the entry | always | no; the content is gone |
+| `inbox_delete` | Deletes a message from the inbox. | `nestbox inbox delete`, a session of the entry | always | no; the message is gone |
 

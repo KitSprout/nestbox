@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
+	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
@@ -152,7 +153,7 @@ func (o *others) Start(c core.Core) error {
 	for _, k := range []string{"folder_add", "folder_remove"} {
 		c.Changes().Register(change.Kind{Name: k,
 			Plan: func(r change.PlanRequest) (change.Plan, error) {
-				return change.Plan{Target: k, Lock: k + string(r.Content)}, nil
+				return change.Plan{Target: k, Targets: []confirm.Target{{File: k + string(r.Content)}}}, nil
 			},
 			Apply: func(a *change.Applying) { o.listed = append(o.listed, a.Change.Content); a.Done() }})
 	}

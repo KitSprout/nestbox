@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
@@ -63,9 +62,8 @@ var (
 
 // Operation names; blocked_list and blocked_read are also tool names.
 const (
-	OpList   = "blocked_list"
-	OpRead   = "blocked_read"
-	OpDelete = "blocked_delete"
+	OpList = "blocked_list"
+	OpRead = "blocked_read"
 )
 
 // ListArgs select kept items. Since and Until are a time (RFC 3339 or a date)
@@ -114,13 +112,13 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Noun("blocked", "Content kept of inputs nestbox refused.")
 	d.Key(keyMaxEntryKB, keyTotalMB, keyRetention)
 	d.Code(codeCapReached, codeAccessRefused)
+	d.ChangeKind(decl.ChangeKind{Name: KindDelete, Content: deleteContent{}, Session: true, Doc: "Deletes the kept content of one blocked item.",
+		Instead: "the content is gone"})
 	d.Op(
 		decl.Op{Name: OpList, Kind: decl.Query, Args: ListArgs{}, Reply: ListReply{},
 			Doc: "List kept blocked items, newest first, without their content."},
 		decl.Op{Name: OpRead, Kind: decl.Read, Args: IDArgs{}, Reply: ReadReply{},
 			Doc: "Read one kept blocked item; from a terminal with a real terminal, or by a tool Claude Code asks the user about."},
-		decl.Op{Name: OpDelete, Kind: decl.Change, Args: IDArgs{}, Reply: change.Proposed{},
-			Doc: "Propose deleting one kept blocked item."},
 	)
 	d.Tool(
 		decl.Tool{Name: OpList, Op: OpList, Command: "blocked", Confirm: decl.NoConfirm, Group: "blocked", Schema: json.RawMessage(listSchema),
@@ -158,7 +156,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Examples: []decl.Example{
 				{Line: "nestbox blocked delete blk-1a2b3c4d", Doc: "Delete one item now instead of waiting for its retention to end."},
 			},
-			Synopsis: "nestbox blocked delete <id>", Kind: decl.CommandChange, Op: OpDelete, Group: "blocked",
+			Synopsis: "nestbox blocked delete <id>", Kind: decl.CommandChange, Op: KindDelete, Group: "blocked",
 			Help: "Delete one kept blocked item after confirmation."},
 	)
 	d.Table("blocked_entries")

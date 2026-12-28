@@ -24,8 +24,8 @@ import (
 // The operations of a change of several settings, which writes the folders'
 // subscriptions as a recorded change.
 const (
-	opSettingsSave = "settings_save"
-	opConfirm      = "changes_confirm"
+	opSettings = "settings"
+	opConfirm  = "changes_confirm"
 )
 
 const (
@@ -94,8 +94,8 @@ func deliver(r *console.Run, name string, folders []string, when, every string, 
 		ID           string `json:"id"`
 		NeedsConfirm bool   `json:"needs_confirmation"`
 	}
-	if e := ask(r, opSettingsSave, struct {
-		Keys []extension.DeliveryEdit `json:"keys"`
+	if e := ask(r, opSettings, struct {
+		Changes []extension.DeliveryEdit `json:"changes"`
 	}{d.Edits}, &made); e != nil {
 		return e
 	}

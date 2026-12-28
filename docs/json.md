@@ -127,7 +127,7 @@ List the changes waiting for your answer.
 | `rows[].reason` | text or null | by default | why it failed or ended |
 | `rows[].statement` | text | `--verbose` | the whole text a confirmation shows |
 | `rows[].what` | text | by default | the change in one line |
-| `rows[].folder` | text or null | by default | the folder it is for; null for the host |
+| `rows[].folder` | text or null | by default | the folder it is for, entry for the entry; null for the host, or for several |
 | `rows[].asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
 | `rows[].confirmed_by` | text or null | by default | who confirmed or rejected it, written as asked_by is; terminal, by --yes where nestbox add was told not to ask |
 | `rows[].created_at` | time | by default | when it was asked for |
@@ -155,7 +155,7 @@ Show one recorded change and its state.
 | `reason` | text or null | by default | why it failed or ended |
 | `statement` | text | by default | the whole text a confirmation shows |
 | `what` | text | by default | the change in one line |
-| `folder` | text or null | by default | the folder it is for; null for the host |
+| `folder` | text or null | by default | the folder it is for, entry for the entry; null for the host, or for several |
 | `asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
 | `confirmed_by` | text or null | by default | who confirmed or rejected it, written as asked_by is; terminal, by --yes where nestbox add was told not to ask |
 | `created_at` | time | by default | when it was asked for |

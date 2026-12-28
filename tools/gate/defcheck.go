@@ -41,9 +41,12 @@ var (
 
 // reservedAllowed says which declarations may be marked reserved (declared
 // for a feature not built yet): only the per-service config folder key, the
-// keys of one-shot runs and the timed triggers of rules.toml. No event code
-// may be.
+// keys of one-shot runs and the timed triggers of rules.toml, and the kinds of
+// change of these two. No event code may be.
 func reservedAllowed(kind, name string) bool {
+	if kind == kindChange {
+		return name == "run" || name == "schedule"
+	}
 	return kind == kindKey && (name == "folder.config_dir" || strings.HasPrefix(name, "runs.") || name == "rules.schedule")
 }
 
@@ -624,7 +627,7 @@ func (s *defScan) judgeOne(d *definition, ops map[string]bool, used bool) {
 		s.bad("%s: %s %q has no %s", d.where, d.kind, d.name, text)
 	}
 	if d.reserved && !reservedAllowed(d.kind, d.name) {
-		s.bad("%s: %s %q is marked reserved; only folder.config_dir, the runs.* keys and rules.schedule may be", d.where, d.kind, d.name)
+		s.bad("%s: %s %q is marked reserved; only folder.config_dir, the runs.* keys, rules.schedule and the kinds of change run and schedule may be", d.where, d.kind, d.name)
 	}
 	if d.give != "" && !s.given[d.where] && !s.given[d.heldBy] {
 		s.bad("%s: %s %q is never given to its declaration with Decl.%s, so the program does not know it", d.where, d.kind, d.name, d.give)

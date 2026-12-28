@@ -202,36 +202,15 @@ var ops = []decl.Op{
 		Doc: "Take one hook signal; it is acknowledged when it is queued."},
 }
 
-// changeKinds are the kinds of change a session proposes, each with the fields
-// of its content and the operations of the commands that make such a change.
-var changeKinds = []decl.ToolKind{
-	{Name: "folder_add", Fields: "path, name (optional), expires (optional; at, action: disable or remove)", Ops: []string{"folder_add"}},
-	{Name: "folder_state", Fields: "short, state (enabled or disabled), now (optional)", Ops: []string{"folder_enable", "folder_disable"}},
-	{Name: "folder_remove", Fields: "short, now (optional)", Ops: []string{"folder_remove"}},
-	{Name: "folder_expiry", Fields: "short, with at and action, or with cancel", Ops: []string{"folder_expire"}},
-	{Name: "setting", Fields: "key, value, folder (optional), now (optional), unset (optional)", Ops: []string{"setting_set"}},
-	{Name: "claude_setting", Fields: "target (user, entry, local or shared), folder, key_path, op (set, remove, add or drop), value", Ops: []string{"claude_set"}},
-	{Name: "inbox_delete", Fields: "id", Ops: []string{"inbox_delete"}},
-	{Name: "blocked_delete", Fields: "id", Ops: []string{"blocked_delete"}},
+// changeKinds are the kinds of change of what nestbox does not have yet.
+var changeKinds = []decl.ChangeKind{
+	{Name: "schedule", Reserved: "nestbox has no timed triggers", Doc: "Sets a time at which nestbox does something by itself."},
+	{Name: "run", Reserved: "nestbox has no one-shot runs", Doc: "Starts one task in a folder, without a session of yours."},
 }
-
-// contentFields says, for the tool that proposes, the fields of each kind of
-// change a session proposes.
-func contentFields() string {
-	text := "The fields by kind; another field is refused."
-	for _, k := range changeKinds {
-		text += " " + k.Name + ": " + k.Fields + "."
-	}
-	return text
-}
-
-var proposeSchema = json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string"},` +
-	`"content":{"type":"object","description":"` + contentFields() + `"}},"required":["kind","content"]}`)
 
 var tools = []decl.Tool{
 	{Name: ToolPropose, Op: OpPropose, Render: change.RenderProposed, Alone: "each kind of change has a command of its own", Confirm: decl.Propose, EntryOnly: true, Group: "changes",
-		Description: "Propose a nestbox change, or apply one that needs no confirmation.",
-		Schema:      proposeSchema, Kinds: changeKinds},
+		Description: "Propose a nestbox change, or apply one that needs no confirmation.", Proposes: true},
 	{Name: ToolConfirm, Op: OpConfirm, Command: "changes confirm", Confirm: decl.Asks, EntryOnly: true, Group: "changes",
 		Description: "Confirm a pending nestbox change by its id and the description it was proposed with; it answers at once, " +
 			"and status shows when an added folder's service is online.",
@@ -450,6 +429,19 @@ CREATE TABLE services (
 );
 ALTER TABLE waits ADD COLUMN on_purpose INTEGER NOT NULL DEFAULT 0;
 UPDATE waits SET on_purpose = 1 WHERE module = 'online' AND kind = 'restart' AND reason = 'requested' OR module = 'changes' AND kind = 'apply';`},
+	// The folder of each change, which its target named in words or its content
+	// holds. The column lock has the list of the change's targets since, which the
+	// converter of the changes writes before this.
+	{Version: 6, SQL: `
+ALTER TABLE changes ADD COLUMN folder TEXT NOT NULL DEFAULT '';
+UPDATE changes SET folder = CASE
+	WHEN kind = 'claude_setting' THEN CASE WHEN NOT json_valid(content) THEN ''
+		WHEN json_extract(content, '$.target') = 'entry' THEN 'entry'
+		WHEN json_extract(content, '$.target') IN ('local', 'shared') THEN ifnull(json_extract(content, '$.folder'), '') ELSE '' END
+	WHEN target LIKE 'the expiry of folder %' THEN substr(target, length('the expiry of folder ') + 1)
+	WHEN target LIKE 'folder %' THEN substr(target, length('folder ') + 1)
+	WHEN target = 'the entry' THEN 'entry'
+	ELSE '' END;`},
 }
 
 // limits are the stated limits of confirmation.
@@ -469,6 +461,7 @@ func Declare(d *decl.Decl) {
 	d.Noun("changes", "Changes to settings and folders, and their confirmation.")
 	d.Noun("update", "Versions of Claude Code and nestbox, and updating them.")
 	d.Op(ops...)
+	d.ChangeKind(changeKinds...)
 	d.Tool(tools...)
 	d.Command(commands...)
 	d.Table("changes", "holds", "waits", "services")

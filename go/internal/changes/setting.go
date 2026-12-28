@@ -30,17 +30,57 @@ import (
 // when the folder is idle, just before the folder's new spec is sent.
 const callbackApplied = "applied"
 
-// settingContent is the content of a nestbox setting change.
-type settingContent struct {
-	Key    string `json:"key"`
-	Value  string `json:"value"` // as typed: TOML text, or plain text as a string; "" removes it
-	Folder string `json:"folder,omitempty"`
-	Now    bool   `json:"now,omitempty"`
-	Unset  bool   `json:"unset,omitempty"` // remove the key, so it takes its default again
+// SettingContent is the content of a change of one nestbox setting. A value is as
+// typed: TOML text, or plain text as a string.
+type SettingContent struct {
+	Key    string  `json:"key" doc:"the setting, as nestbox settings keys lists it"`
+	Folder string  `json:"folder,omitempty" doc:"the folder whose setting it is, by its short name" is:"for a folder's setting; entry for the entry"`
+	Value  *string `json:"value,omitempty" doc:"the new value, as the settings file writes it; text needs no quotes"`
+	Remove bool    `json:"remove,omitempty" doc:"take the value out, so that the default counts"`
+	Add    *string `json:"add,omitempty" doc:"one item to add to a list"`
+	Drop   *string `json:"drop,omitempty" doc:"one item to take out of a list"`
+	Now    bool    `json:"now,omitempty" doc:"restart the service at once for a start option, not when it is idle"`
 }
 
-func setContent(a SetArgs) settingContent {
-	return settingContent{Key: a.Key, Value: a.Value, Folder: a.Folder, Now: a.Now}
+// normal is the content in its one form: an empty value takes the key out.
+func (sc SettingContent) normal() SettingContent {
+	if sc.Value != nil && *sc.Value == "" {
+		sc.Value, sc.Remove = nil, true
+	}
+	return sc
+}
+
+// check refuses a content without its one operation.
+func (sc SettingContent) check() error {
+	n := 0
+	for _, given := range []bool{sc.Value != nil, sc.Remove, sc.Add != nil, sc.Drop != nil} {
+		if given {
+			n++
+		}
+	}
+	if n != 1 {
+		return usage("Give one of value, remove, add and drop for " + sc.Key + ".")
+	}
+	return nil
+}
+
+// textOf is what the key's place is to hold, as TOML text, "" for nothing; now is
+// the value in effect, which a list is changed from.
+func (sc SettingContent) textOf(k decl.Key, now string) (text string, err error) {
+	switch {
+	case sc.Remove:
+		return "", nil
+	case sc.Add != nil:
+		text, err = settings.WithItem(k, now, *sc.Add, true)
+	case sc.Drop != nil:
+		text, err = settings.WithItem(k, now, *sc.Drop, false)
+	default:
+		text, err = settings.ParseText(k, *sc.Value)
+	}
+	if err != nil {
+		return "", usage(err.Error())
+	}
+	return text, nil
 }
 
 // target is where a setting is written: its file, the folder's entry and its
@@ -65,7 +105,7 @@ func fileOfScope(s decl.Scope) settings.File {
 
 // resolve finds the key and where it is written. A folder key with the
 // entry as folder is the entry's key of the same name.
-func (m *Module) resolve(sc settingContent) (target, error) {
+func (m *Module) resolve(sc SettingContent) (target, error) {
 	name := sc.Key
 	if sc.Folder == core.EntryFolder && strings.HasPrefix(name, "folder.") {
 		name = "entry." + strings.TrimPrefix(name, "folder.")
@@ -115,21 +155,23 @@ func (t target) edit(text string) func([]byte) ([]byte, error) {
 // checked against its key and the whole files against every check, the
 // blacklist of start options included.
 func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
-	var sc settingContent
+	var sc SettingContent
 	if err := json.Unmarshal(r.Content, &sc); err != nil {
 		return change.Plan{}, usage("The content of a setting change does not read: " + err.Error())
 	}
+	sc = sc.normal()
 	t, err := m.resolve(sc)
 	if err != nil {
 		return change.Plan{}, err
 	}
-	text := ""
-	if !sc.Unset && sc.Value != "" {
-		if text, err = settings.ParseText(t.key, sc.Value); err != nil {
-			return change.Plan{}, usage(err.Error())
-		}
+	if err := sc.check(); err != nil {
+		return change.Plan{}, err
 	}
 	cur := m.c.Settings()
+	text, err := sc.textOf(t.key, values.Text(t.key, cur, t.folder))
+	if err != nil {
+		return change.Plan{}, err
+	}
 	raw := m.copies.With(t.file, nil)
 	base, ok := m.copies.Confirmed(t.file)
 	if !ok {
@@ -164,16 +206,24 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	p := change.Plan{Target: targetText, Change: t.key.Name() + ": " + values.Change(old, now),
 		Sentence: settingSentence(t, targetText, old, now, timing, r.Caller.Class == decl.Terminal),
 		Timing:   timing, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
-		Lock: settingLock(t.file, t.folder, t.path), Old: old, New: now}
+		Targets: []confirm.Target{t.written()}, Folder: t.of(), Content: sc, Old: old, New: now}
 	if p.Notes = append(modeNotes(t, now), startNotes(t, old, now)...); len(p.Notes) > 0 {
 		p.Lines = p.Notes
 	}
 	return p, nil
 }
 
-// settingLock is what a change of one setting writes.
-func settingLock(f settings.File, folder, path string) string {
-	return fmt.Sprintf("setting:%s:%s:%s", f.Name(), folder, path)
+// written is the target as the record of a change has it.
+func (t target) written() confirm.Target {
+	return confirm.Target{File: t.file.Name(), Folder: t.folder, Key: t.path}
+}
+
+// of is the folder the setting is for: a short name, the entry, or "" for the host.
+func (t target) of() string {
+	if t.folder == "" && t.service == core.EntryFolder {
+		return core.EntryFolder
+	}
+	return t.folder
 }
 
 // leftOut says the target holds a value this version cannot use, so writing
@@ -242,7 +292,7 @@ func settingSentence(t target, targetText, old, now, timing string, terminal boo
 // "backup.destination is ~/backups.", "folder.subscribe is [messages] for
 // docs.", and what the modules say of it.
 func (m *Module) settingOutcome(r confirm.Record) string {
-	var sc settingContent
+	var sc SettingContent
 	if json.Unmarshal([]byte(r.Content), &sc) != nil || sc.Key == "" {
 		return ""
 	}
@@ -356,21 +406,27 @@ func (m *Module) modes() []string {
 // applySetting writes the setting through the core's one settings write and
 // arranges what its effect needs.
 func (m *Module) applySetting(a *change.Applying) {
-	var sc settingContent
+	var sc SettingContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &sc)
 	t, err := m.resolve(sc)
 	if err != nil {
 		a.Refuse(err)
 		return
 	}
+	before := m.c.Settings()
 	text := ""
-	if !sc.Unset && sc.Value != "" {
-		if text, err = settings.ParseText(t.key, sc.Value); err != nil {
-			a.Refuse(err)
+	if sc.Add != nil || sc.Drop != nil {
+		// The list that was shown is written, and only over the one it was made
+		// from: what somebody else did to the list since stays.
+		text = a.Change.New
+		if now := values.Text(t.key, before, t.folder); now != a.Change.Old && now != text {
+			a.Refuse(meanwhile(t.key.Name(), t.folder, values.Listed(now)))
 			return
 		}
+	} else if text, err = sc.normal().textOf(t.key, ""); err != nil {
+		a.Refuse(err)
+		return
 	}
-	before := m.c.Settings()
 	m.copies.ChangeID = a.Change.ID
 	_, err = m.c.SettingsFiles().Edit(t.file, t.edit(text))
 	m.copies.ChangeID = ""
@@ -384,12 +440,11 @@ func (m *Module) applySetting(a *change.Applying) {
 
 // revertSetting is the change that puts back the value before.
 func revertSetting(r confirm.Record) (json.RawMessage, error) {
-	var sc settingContent
+	var sc SettingContent
 	if err := json.Unmarshal([]byte(r.Content), &sc); err != nil {
 		return nil, err
 	}
-	sc.Value, sc.Unset, sc.Now = r.Old, r.Old == "", false
-	return json.Marshal(sc)
+	return json.Marshal(SettingContent{Key: sc.Key, Folder: sc.Folder, Value: &r.Old}.normal())
 }
 
 // effects arranges what applied settings need: a start option restarts its
@@ -449,7 +504,7 @@ func (m *Module) previousOptions(changeID, folder string) map[string]string {
 		}
 		switch r.Kind {
 		case KindSetting:
-			var sc settingContent
+			var sc SettingContent
 			_ = json.Unmarshal([]byte(r.Content), &sc)
 			if t, err := m.resolve(sc); err == nil && (t.service == folder || t.service == "") {
 				out[t.key.Name()] = r.Old

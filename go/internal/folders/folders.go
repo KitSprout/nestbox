@@ -105,52 +105,12 @@ func (m *Module) Start(c core.Core) error {
 
 	c.Contribute(core.FolderReader(readRecords))
 	c.Handle(OpList, m.listOp)
-	c.Changes().Register(change.Kind{Name: KindAdd, Content: AddContent{}, Plan: m.planAdd, Prepare: m.prepareAdd, Apply: m.applyAdd, Ended: m.endedAdd, Outcome: m.addOutcome, Waiting: addWaiting})
-	c.Changes().Register(change.Kind{Name: KindState, Content: StateContent{}, Plan: m.planState, Apply: m.applyState, Revert: revertState,
+	c.Changes().Register(change.Kind{Name: KindAdd, Plan: m.planAdd, Prepare: m.prepareAdd, Apply: m.applyAdd, Ended: m.endedAdd, Outcome: m.addOutcome, Waiting: addWaiting})
+	c.Changes().Register(change.Kind{Name: KindState, Plan: m.planState, Apply: m.applyState, Revert: revertState,
 		Outcome: m.stateOutcome, Waiting: stateWaiting})
-	c.Changes().Register(change.Kind{Name: KindRemove, Content: RemoveContent{}, Plan: m.planRemove, Apply: m.applyRemove, Outcome: removeOutcome, Waiting: removeWaiting})
-	c.Changes().Register(change.Kind{Name: KindExpiry, Content: ExpireContent{}, Plan: m.planExpiry, Apply: m.applyExpiry, Revert: revertExpiry,
+	c.Changes().Register(change.Kind{Name: KindRemove, Plan: m.planRemove, Apply: m.applyRemove, Outcome: removeOutcome, Waiting: removeWaiting})
+	c.Changes().Register(change.Kind{Name: KindExpiry, Plan: m.planExpiry, Apply: m.applyExpiry, Revert: revertExpiry,
 		Outcome: m.expiryOutcome})
-	m.handle(OpAdd, KindAdd, func(c *core.Call) (any, error) {
-		var a AddArgs
-		if err := c.Args(&a); err != nil {
-			return nil, err
-		}
-		content := AddContent{Path: a.Path, Short: a.Short, yes: a.Yes}
-		if (a.Expires == "") != (a.ExpireAction == "") {
-			return nil, usage("--expires and --expire-action go together.")
-		}
-		if a.Expires != "" {
-			content.Expires = &ExpiryContent{At: a.Expires, Action: a.ExpireAction}
-		}
-		return content, nil
-	})
-	m.handle(OpDisable, KindState, func(c *core.Call) (any, error) {
-		var a DisableArgs
-		err := c.Args(&a)
-		return StateContent{Short: a.Short, State: stateDisabled, Now: a.Now}, err
-	})
-	m.handle(OpEnable, KindState, func(c *core.Call) (any, error) {
-		var a ShortArgs
-		err := c.Args(&a)
-		return StateContent{Short: a.Short, State: stateEnabled}, err
-	})
-	m.handle(OpRemove, KindRemove, func(c *core.Call) (any, error) {
-		var a RemoveArgs
-		err := c.Args(&a)
-		return RemoveContent{Short: a.Short, Now: a.Now}, err
-	})
-	m.handle(OpExpire, KindExpiry, func(c *core.Call) (any, error) {
-		var a ExpireArgs
-		if err := c.Args(&a); err != nil {
-			return nil, err
-		}
-		if a.Cancel == (a.At != "" || a.Action != "") || (!a.Cancel && (a.At == "" || a.Action == "")) {
-			return nil, usage("Missing <time> <action> or --cancel.")
-		}
-		return ExpireContent{Short: a.Short, At: a.At, Action: a.Action, Cancel: a.Cancel}, nil
-	})
-
 	c.Contribute(core.SpecPart(m.specPart))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.On(core.OnIdle(callbackContinue, m.onContinue))
@@ -190,27 +150,6 @@ func (m *Module) Start(c core.Core) error {
 // usage is the error of arguments that do not go together.
 func usage(msg string) error {
 	return &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: msg}
-}
-
-// handle serves an operation by proposing a change of a kind.
-func (m *Module) handle(op, kind string, content func(c *core.Call) (any, error)) {
-	m.c.Handle(op, func(call *core.Call) {
-		v, err := content(call)
-		if err != nil {
-			call.FailErr(err)
-			return
-		}
-		add, _ := v.(AddContent)
-		call.Later()
-		m.c.Changes().ProposeThen(change.Proposal{Kind: kind, Content: asJSON(v), Caller: call.Caller, TTY: call.TTY, Yes: add.yes},
-			func(p change.Proposed, err error) {
-				if err != nil {
-					call.FailErr(err)
-					return
-				}
-				call.Reply(p)
-			})
-	})
 }
 
 // ensureEntry makes the host entry's working folder, with a CLAUDE.md

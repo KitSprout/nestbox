@@ -30,9 +30,9 @@ func TestTheFolderListShowsTheEntryFirstThenEachFolderWithPathStateAndExpiry(t *
 	w := newWorld(t)
 	web, api := w.dir("web"), w.dir("api")
 	a := w.add(web, "")
-	b := w.do(folders.OpAdd, folders.AddArgs{Path: api, Expires: "48h", ExpireAction: "remove"})
+	b := w.do(folders.KindAdd, folders.AddContent{Path: api, Expires: &folders.ExpiryContent{At: "48h", Action: "remove"}})
 	bShort := w.shortOf(b.ID)
-	w.do(folders.OpDisable, folders.DisableArgs{Short: a, Now: true})
+	w.do(folders.KindState, folders.StateContent{Folder: a, State: "disabled", Now: true})
 
 	r := w.h.Call(coretest.Terminal(), false, folders.OpList, nil)
 	if !r.OK {

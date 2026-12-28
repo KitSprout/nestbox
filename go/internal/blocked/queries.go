@@ -160,23 +160,7 @@ func (m *Module) readOp(call *core.Call) {
 
 // deleteContent is a delete change's content.
 type deleteContent struct {
-	ID string `json:"id"`
-}
-
-// deleteOp proposes deleting one item.
-func (m *Module) deleteOp(call *core.Call) {
-	var a IDArgs
-	if err := call.Args(&a); err != nil {
-		call.FailErr(err)
-		return
-	}
-	content, _ := json.Marshal(deleteContent{ID: a.ID})
-	p, err := m.c.Changes().Propose(change.Proposal{Kind: KindDelete, Content: content, Caller: call.Caller, TTY: call.TTY})
-	if err != nil {
-		call.FailErr(err)
-		return
-	}
-	call.Reply(p)
+	ID string `json:"id" doc:"the item, as nestbox blocked lists it"`
 }
 
 // planDelete describes what deleting an item does, without its content.
@@ -198,7 +182,7 @@ func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
 			textfmt.Size(int64(e.Size)), e.ID, orElse(e.Kind, "input"), orDash(e.Sender), orDash(e.Target), orDash(e.Reason),
 			textfmt.Time(e.At, time.Local)),
 		Change: fmt.Sprintf("delete the content of %s (%s)", e.ID, textfmt.Size(int64(e.Size))),
-		Timing: "now", Lock: "blocked.delete." + e.ID, NeedsConfirm: true}, nil
+		Timing: "now", Targets: []confirm.Target{{File: "blocked/" + e.ID}}, NeedsConfirm: true}, nil
 }
 
 // deletedOutcome is the result line of a confirmed deletion.

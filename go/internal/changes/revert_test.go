@@ -115,7 +115,7 @@ func TestRevertingAHandAddedFolderGoesThroughTheFoldersRemoval(t *testing.T) {
 	w.Advance(6 * time.Second)
 	id := w.confirmPendingEdit()
 	p := w.revert(id)
-	if len(w.o.listed) != 2 || !strings.Contains(w.o.listed[1], `"short":"api"`) ||
+	if len(w.o.listed) != 2 || !strings.Contains(w.o.listed[1], `"folder":"api"`) ||
 		!strings.Contains(w.o.listed[1], `"source":"direct_edit:`+p.ID+`"`) {
 		t.Fatalf("the folders removal was not asked for: %v", w.o.listed)
 	}
@@ -129,7 +129,7 @@ func TestRevertingAValueChangedSinceShowsBothValues(t *testing.T) {
 	var l change.ListReply
 	w.Decode(w.Call(coretest.Other(), false, coredecl.OpList, map[string]bool{"all": true}), &l)
 	first := l.Changes[0].ID
-	w.proposed(w.Call(coretest.Terminal(), true, "setting_set", map[string]string{"key": "usage.interval", "value": "30m"}))
+	w.proposed(w.Call(coretest.Terminal(), true, "setting", map[string]string{"key": "usage.interval", "value": "30m"}))
 	p := w.revert(first)
 	if !strings.Contains(p.Description, `"30m"`) || !strings.Contains(p.Description, `"20m"`) {
 		t.Fatalf("the description does not show both values:\n%s", p.Description)

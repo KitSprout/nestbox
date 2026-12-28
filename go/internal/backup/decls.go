@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/schedule"
@@ -71,9 +70,8 @@ var (
 const (
 	OpBackup    = "backup_show"
 	OpBackupNow = "backup_run"
-	OpRestore   = "backup_restore"
 	// KindRestore is the change kind of a restore.
-	KindRestore = "restore"
+	KindRestore = "backup_restore"
 )
 
 // NoArgs are the arguments of the operations that take none.
@@ -126,13 +124,14 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Code(codeUnusable, codeRetentionFailed)
 	d.Format(decl.Format{Name: "session_backup", Label: "the backups of session records", Where: "the manifests under the folder that backup.destination names",
 		Writes: manifestSchema, Reads: manifestSchema})
+	d.ChangeKind(decl.ChangeKind{Name: KindRestore, Content: restoreContent{}, Rule: "one of address_or_id and folder",
+		Doc:     "Restores a session or a folder from the backups, to its place or under another path.",
+		Instead: "a file that was replaced is kept beside the restored one"})
 	d.Op(
 		decl.Op{Name: OpBackup, Kind: decl.Query, Args: NoArgs{}, Reply: StateReply{},
 			Doc: "Show the backup destination, schedule, retention and the last run."},
 		decl.Op{Name: OpBackupNow, Kind: decl.Action, Unattended: true, Args: NoArgs{}, Reply: RunReply{},
 			Doc: "Run a backup now, without confirmation; a session's call answers once it started."},
-		decl.Op{Name: OpRestore, Kind: decl.Change, Args: RestoreArgs{}, Reply: change.Proposed{},
-			Doc: "Propose restoring a session or a folder from the backups, to its place or under another path."},
 	)
 	d.Tool(
 		decl.Tool{Name: OpBackupNow, Op: OpBackupNow, Command: "backup run", Confirm: decl.NoConfirm, Group: "backup",
@@ -168,7 +167,7 @@ func (*Module) Declare(d *decl.Decl) {
 				"many of them replace one. A session in progress is not restored in place; use `--to` for it.\n\n" +
 				"`nestbox changes revert` does not undo a restore; the renamed files are the way back.",
 			Synopsis: "nestbox backup restore <address-or-id> | --folder <name> [--to <path>]",
-			Kind:     decl.CommandChange, Op: OpRestore, Group: "backup",
+			Kind:     decl.CommandChange, Op: KindRestore, Group: "backup",
 			Help: "Restore a session, or with --folder a folder, from the backups after confirmation; files in " +
 				"the way keep their content under their name with .pre-restore-<time> added, never overwritten.",
 			Flags: []decl.Flag{

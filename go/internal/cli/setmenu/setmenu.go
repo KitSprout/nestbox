@@ -49,27 +49,28 @@ type Setting struct {
 	Fixed     string   `json:"fixed"`
 }
 
-// Edits are the settings the user changed, as the warden takes them.
+// Edits are the settings the user changed, as the warden takes a change of
+// several settings.
 type Edits struct {
-	Keys   []KeyEdit    `json:"keys,omitempty"`
-	Claude []ClaudeEdit `json:"claude,omitempty"`
+	Changes []Edit `json:"changes"`
 }
 
-// KeyEdit is one of nestbox's own; Value "" takes it out. Old is what its
-// place held when the menu was opened.
-type KeyEdit struct {
-	Key    string `json:"key"`
-	Folder string `json:"folder,omitempty"`
-	Value  string `json:"value,omitempty"`
-	Old    string `json:"old"`
-}
-
-// ClaudeEdit is one of Claude Code's own, as JSON.
-type ClaudeEdit struct {
-	Folder string          `json:"folder"`
-	Path   string          `json:"key_path"`
+// Edit is one of them: Key names one of nestbox's own, whose values are texts as
+// its file writes them, and Path one of Claude Code's, whose values are JSON.
+type Edit struct {
+	Key    string          `json:"key,omitempty"`
+	Folder string          `json:"folder,omitempty"`
+	Path   string          `json:"key_path,omitempty"`
 	Value  json.RawMessage `json:"value,omitempty"`
-	Old    json.RawMessage `json:"old,omitempty"`
+	Remove bool            `json:"remove,omitempty"` // take it out of its place
+	// Old is what its place held when the menu was opened: "" for nothing of
+	// nestbox's own, null for nothing of Claude Code's.
+	Old json.RawMessage `json:"old"`
+}
+
+func inJSON(text string) json.RawMessage {
+	b, _ := json.Marshal(text)
+	return b
 }
 
 // Plan is a change of the edits, proposed and not yet confirmed.
@@ -607,22 +608,23 @@ func (p *page) save() (plan *Plan, done bool, note string) {
 	items, wide := p.changed(), 0
 	for _, it := range items {
 		wide = max(wide, textfmt.DisplayWidth(it.folder))
-		if !it.Claude {
-			k := KeyEdit{Key: it.Key, Value: it.text, Old: it.Own}
-			if strings.HasPrefix(it.Key, "folder.") {
-				k.Folder = it.folder
+		c := Edit{Key: it.Key, Remove: it.text == "", Old: inJSON(it.Own)}
+		if !c.Remove {
+			c.Value = inJSON(it.text)
+		}
+		if strings.HasPrefix(it.Key, "folder.") {
+			c.Folder = it.folder
+		}
+		if it.Claude {
+			c = Edit{Folder: it.folder, Path: it.Key, Remove: c.Remove, Old: json.RawMessage("null")}
+			if it.text != "" {
+				c.Value = json.RawMessage(it.text)
 			}
-			e.Keys = append(e.Keys, k)
-			continue
+			if it.Own != "" {
+				c.Old = json.RawMessage(it.Own)
+			}
 		}
-		c := ClaudeEdit{Folder: it.folder, Path: it.Key}
-		if it.text != "" {
-			c.Value = json.RawMessage(it.text)
-		}
-		if it.Own != "" {
-			c.Old = json.RawMessage(it.Own)
-		}
-		e.Claude = append(e.Claude, c)
+		e.Changes = append(e.Changes, c)
 	}
 	made, err := p.host.Propose(e)
 	if err != nil {

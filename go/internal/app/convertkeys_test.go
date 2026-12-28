@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
+	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/coretest"
@@ -30,14 +31,25 @@ import (
 type storedChange struct {
 	id, kind, lock, content, details, old, new, state string
 	revertOf                                          string
+	target                                            string // "" is the host
 }
 
 func (c storedChange) insert() string {
 	q := func(s string) string { return sqlQuote(s) }
+	if c.target == "" {
+		c.target = "the host"
+	}
 	return `INSERT INTO changes (id, kind, target, lock, content, description, description_hash, source, asked_by, needs_confirm, state,
-		created_at, old_value, new_value, details, statement, revert_of) VALUES (` + strings.Join([]string{q(c.id), q(c.kind), q("the host"), q(c.lock), q(c.content),
-		q("Change " + c.id + "\nTarget: the host\nChange: as asked\n"), q("x"), q("terminal"), q("terminal (pid 1)"), "1", q(c.state), "1798387299000", q(c.old),
+		created_at, old_value, new_value, details, statement, revert_of) VALUES (` + strings.Join([]string{q(c.id), q(c.kind), q(c.target), q(c.lock), q(c.content),
+		q("Change " + c.id + "\nTarget: the host\nChange: as asked\n"), q(confirm.Hash("Change " + c.id + "\nTarget: the host\nChange: as asked\n")), q("terminal"), q("terminal (pid 1)"), "1", q(c.state), "1798387299000", q(c.old),
 		q(c.new), q(c.details), q("As asked?"), q(c.revertOf)}, ", ") + `)`
+}
+
+// setting is a change of one setting as a command asks for it.
+type setting struct {
+	Key    string `json:"key"`
+	Folder string `json:"folder,omitempty"`
+	Value  string `json:"value"`
 }
 
 // asked sends a request of a terminal to a warden that runs in the test, and
@@ -199,7 +211,7 @@ func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 		id     string // of a change in the data; "" for stored
 		want   string // the line of the start options after the revert
 	}{
-		"a setting":           {id: "lock = 'setting:host.toml::entry.service.extra_flags'", want: "service.extra_flags = []"},
+		"a setting":           {id: `lock = '[{"file":"host.toml","key":"entry.service.extra_flags"}]'`, want: "service.extra_flags = []"},
 		"a hand edit":         {stored: edited, want: first},
 		"a revert":            {stored: undone, want: first},
 		"an edit of the name": {stored: early, want: first},
@@ -337,6 +349,10 @@ func TestTheKeysInEveryStoredChangeAreNamedAsNow(t *testing.T) {
 			old:     `"+3:30"`, new: `"+4:30"`},
 		{id: "l", kind: changes.KindDirectEdit, lock: "direct_edit:host.toml", content: `{"file":"host.toml","content":"","hash":""}`,
 			details: `{"changes":["",""],"keys":[{"path":"entry.extra_flags","name":"entry.extra_flags","old":"[\"--a\"]","new":"[\"--b\"]"},{"path":"entry.service.extra_flags","old":"[\"--c\"]","new":"[\"--d\"]"}],"list":{}}`},
+		{id: "m", kind: changes.KindClaudeSetting, lock: "claude:/x", content: `{"target":"shared","folder":"web","key_path":"env","op":"add","value":[1]}`, details: `{"key":["env"]}`},
+		{id: "n", kind: changes.KindClaudeSetting, lock: "claude:/x", content: `{"target":"entry","key_path":"env","op":"drop","value":"a"}`, details: `{"key":["env"]}`},
+		{id: "o", kind: changes.KindClaudeSetting, lock: "claude:/x", content: `{"target":"entry","key_path":"env","op":"remove"}`, details: `{"key":["env"]}`},
+		{id: "p", kind: changes.KindSetting, lock: "setting:host.toml::usage.interval", content: `{"key":"usage.interval","value":"20m","unset":true}`},
 		{id: "h", kind: "folder_add", lock: "folder-add:/entry.extra_flags", content: `{"path":"/entry.extra_flags"}`},
 	}
 	var add []string
@@ -363,14 +379,42 @@ func TestTheKeysInEveryStoredChangeAreNamedAsNow(t *testing.T) {
 		want[id] = c
 	}
 	change("a", func(c *storedChange) {
-		c.content, c.old, c.new = `{"key":"backup.schedule","value":"04:15"}`, `"03:30"`, `"04:15"`
+		c.lock, c.content, c.old, c.new = `[{"file":"host.toml","key":"backup.schedule"}]`, `{"key":"backup.schedule","value":"04:15"}`, `"03:30"`, `"04:15"`
 	})
-	change("c", func(c *storedChange) { c.lock, c.content = flags(c.lock), flags(c.content) })
+	change("b", func(c *storedChange) {
+		c.lock, c.content = `[{"file":"folders.toml","folder":"web","key":"service.extra_flags"}]`, `{"key":"folder.service.extra_flags","folder":"web","value":"[ \"--a\" ]"}`
+	})
+	change("c", func(c *storedChange) {
+		c.lock, c.content = `[{"file":"host.toml","key":"entry.service.extra_flags"}]`, `{"key":"entry.service.extra_flags","remove":true,"now":true}`
+	})
+	change("d", func(c *storedChange) {
+		c.lock, c.content = `[{"file":"/x","key":"entry.extra_flags"}]`, `{"target":"user","key_path":"entry.extra_flags","value":"+3:30"}`
+	})
+	change("e", func(c *storedChange) { c.lock = `[{"file":"x"}]` })
+	for id, content := range map[string]string{"m": `{"target":"shared","folder":"web","key_path":"env","add":[1]}`, "n": `{"target":"entry","key_path":"env","drop":"a"}`,
+		"o": `{"target":"entry","key_path":"env","remove":true}`} {
+		change(id, func(c *storedChange) { c.lock, c.content = `[{"file":"/x","key":"env"}]`, content })
+	}
+	change("p", func(c *storedChange) {
+		c.lock, c.content = `[{"file":"host.toml","key":"usage.interval"}]`, `{"key":"usage.interval","remove":true}`
+	})
+	change("h", func(c *storedChange) { c.lock = `[{"file":"folders.toml","key":"/entry.extra_flags"}]` })
 	change("f", func(c *storedChange) {
-		c.content = strings.Replace(c.content, "folder.extra_flags", "folder.service.extra_flags", 1)
+		c.lock = `[{"file":"/x","key":"entry.extra_flags"}]`
+		c.content = `{"changes":[{"key":"folder.service.extra_flags","folder":"entry","remove":true,"old":"","set":"[]"},{"target":"entry","key_path":"entry.extra_flags","value":1,"old":null}]}`
 		c.details = strings.NewReplacer("+3:30", "03:30", "+4:30", "04:30").Replace(c.details)
 	})
 	change("g", func(c *storedChange) { c.details = strings.ReplaceAll(flags(c.details), ">", `\u003e`) })
+	change("i", func(c *storedChange) {
+		c.content = `{"changes":[{"key":"backup.schedule","value":"+4:30","old":"\"+3:30\""}]}`
+	})
+	change("j", func(c *storedChange) {
+		c.content = `{"changes":[{"key":"backup.schedule","value":"\"+3:30\"","set":"\"+4:30\""}]}`
+	})
+	for id, lock := range map[string]string{"i": `[{"file":"host.toml","key":"backup.schedule"}]`, "j": `[{"file":"host.toml","key":"backup.schedule"}]`,
+		"g": `[{"file":"host.toml"}]`, "k": `[{"file":"host.toml"}]`, "l": `[{"file":"host.toml"}]`} {
+		change(id, func(c *storedChange) { c.lock = lock })
+	}
 	for _, id := range []string{"i", "j", "k"} {
 		change(id, func(c *storedChange) {
 			for _, s := range []*string{&c.content, &c.details, &c.old, &c.new} {
@@ -486,7 +530,9 @@ func TestAnOptionOfTheEntryCannotBeRuledOutWhileItIsUsed(t *testing.T) {
 	t.Parallel()
 	lay := releaseLocation(t, "0.4.1")
 	convertData(t, newSwitching(lay))
-	r := asked(t, startCoreAt(t, lay, soonAfter), changes.OpSet, changes.SetArgs{Key: "blacklist.flags", Value: `["--verbose"]`})
+	w := startCoreAt(t, lay, soonAfter)
+	r := asked(t, w, changes.KindSetting, setting{Key: "blacklist.flags", Value: `["--verbose"]`})
+	quiet(t, w)
 	if r.OK || !strings.Contains(r.Error.Message, "entry: ") || !strings.Contains(r.Error.Message, "web: ") {
 		t.Errorf("%+v", r)
 	}
@@ -503,17 +549,18 @@ func TestAFormerNameOfAKeyIsAnsweredWithTheOneItHas(t *testing.T) {
 		args any
 		says string
 	}{
-		"set":                  {changes.OpSet, changes.SetArgs{Key: "entry.extra_flags", Value: "[]"}, now},
-		"set, as a folder's":   {changes.OpSet, changes.SetArgs{Key: "folder.extra_flags", Folder: core.EntryFolder, Value: "[]"}, now},
-		"several":              {changes.OpSave, changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "entry.extra_flags", Value: "[]"}}}, now},
+		"set":                  {changes.KindSetting, setting{Key: "entry.extra_flags", Value: "[]"}, now},
+		"set, as a folder's":   {changes.KindSetting, setting{Key: "folder.extra_flags", Folder: core.EntryFolder, Value: "[]"}, now},
+		"several":              {changes.KindMany, changes.ManyContent{Changes: []changes.Part{{Key: "entry.extra_flags", Value: json.RawMessage(`"[]"`)}}}, now},
 		"a proposal":           {coredecl.OpPropose, change.ProposeArgs{Kind: changes.KindSetting, Content: content(map[string]string{"key": "entry.extra_flags", "value": "[]"})}, now},
-		"a name of no version": {changes.OpSet, changes.SetArgs{Key: "entry.flags", Value: "[]"}, "nestbox has no setting entry.flags; run 'nestbox settings keys' to list settings."},
-		"a folder's own":       {changes.OpSet, changes.SetArgs{Key: "folder.extra_flags", Folder: "web", Value: "[]"}, "nestbox has no setting folder.extra_flags; run 'nestbox settings keys' to list settings."},
+		"a name of no version": {changes.KindSetting, setting{Key: "entry.flags", Value: "[]"}, "nestbox has no setting entry.flags; run 'nestbox settings keys' to list settings."},
+		"a folder's own":       {changes.KindSetting, setting{Key: "folder.extra_flags", Folder: "web", Value: "[]"}, "nestbox has no setting folder.extra_flags; run 'nestbox settings keys' to list settings."},
 	} {
 		if r := asked(t, w, c.op, c.args); r.OK || r.Error.Exit != api.ExitUsage || r.Error.Message != c.says {
 			t.Errorf("%s: %+v", name, r.Error)
 		}
 	}
+	quiet(t, w) // what its start writes is there before the folder goes
 }
 
 // Settings that somebody wrote before the first install for the version before

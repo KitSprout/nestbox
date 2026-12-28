@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
 )
@@ -22,73 +23,84 @@ import (
 // claudeWriteTimeout bounds one write of a Claude Code settings file.
 const claudeWriteTimeout = 30 * time.Second
 
-// claudeContent is the content of a Claude Code setting change: the target
+// ClaudeContent is the content of a change of one Claude Code setting: the target
 // file, the key path and one operation. A revert carries the record of the
 // write it undoes.
-type claudeContent struct {
-	Target string             `json:"target"` // user, entry, local or shared
-	Folder string             `json:"folder,omitempty"`
-	Path   string             `json:"key_path"`
-	Op     string             `json:"op"` // set, remove, add, drop
-	Value  json.RawMessage    `json:"value,omitempty"`
+type ClaudeContent struct {
+	Target string             `json:"target,omitempty" doc:"the file it is written into, local where a folder is named alone" is:"user, entry, local or shared"`
+	Folder string             `json:"folder,omitempty" doc:"the folder of a local or shared file, by its short name"`
+	Path   string             `json:"key_path" doc:"the setting, its parts separated by dots, a part with a dot of its own in double quotes"`
+	Value  json.RawMessage    `json:"value,omitempty" doc:"the new value, as JSON"`
+	Remove bool               `json:"remove,omitempty" doc:"take the setting out of the file"`
+	Add    json.RawMessage    `json:"add,omitempty" doc:"one item to add to a list, as JSON"`
+	Drop   json.RawMessage    `json:"drop,omitempty" doc:"one item to take out of a list, as JSON"`
 	Revert *ccsettings.Record `json:"revert,omitempty" set:"nestbox"`
 }
 
-// claudeContentOf turns the command's arguments into the content.
-func claudeContentOf(a ClaudeSetArgs) (claudeContent, error) {
-	cc := claudeContent{Path: a.KeyPath}
-	n := 0
-	for _, on := range []bool{a.User, a.Entry, a.Folder != ""} {
-		if on {
-			n++
-		}
-	}
+// normal is the content in its one form: a folder named alone means its local file.
+func (cc ClaudeContent) normal() ClaudeContent {
 	switch {
-	case n != 1:
-		return cc, usage("Name exactly one target: --user, --entry or --folder <name>.")
-	case a.Shared && a.Folder == "":
-		return cc, usage("--shared goes with --folder <name>.")
-	case a.User:
-		cc.Target = "user"
-	case a.Entry:
-		cc.Target = "entry"
-	case a.Shared:
-		cc.Target, cc.Folder = "shared", a.Folder
-	default:
-		cc.Target, cc.Folder = "local", a.Folder
+	case cc.Folder == core.EntryFolder && cc.Target == "entry":
+		cc.Folder = ""
+	case cc.Target == "" && cc.Folder != "":
+		cc.Target = "local"
 	}
-	ops := 0
-	switch {
-	case a.Remove:
-		cc.Op = "remove"
-		ops++
-	}
-	if len(a.Add) > 0 {
-		cc.Op, cc.Value = "add", a.Add
-		ops++
-	}
-	if len(a.Drop) > 0 {
-		cc.Op, cc.Value = "drop", a.Drop
-		ops++
-	}
-	if len(a.Value) > 0 {
-		cc.Op, cc.Value = "set", a.Value
-		ops++
-	}
-	if ops != 1 {
-		return cc, usage("Give exactly one operation: a value, --remove, --add <item> or --drop <item>.")
-	}
-	return cc, nil
+	return cc
 }
 
-var opNames = map[string]ccsettings.Op{"set": ccsettings.OpSet, "remove": ccsettings.OpRemove,
-	"add": ccsettings.OpAddItem, "drop": ccsettings.OpRemoveItem}
+// check refuses a content without one place and one operation, in the words of a
+// person at a terminal or of a session.
+func (cc ClaudeContent) check(terminal bool) error {
+	said := func(typed, proposed string) error {
+		if terminal {
+			return usage(typed)
+		}
+		return usage(proposed)
+	}
+	inFolder := cc.Target == "local" || cc.Target == "shared"
+	switch {
+	case cc.Target == "" || !inFolder && cc.Folder != "":
+		return said("Name exactly one target: --user, --entry or --folder <name>.", "Name one target: user, entry, or local or shared with a folder.")
+	case inFolder && cc.Folder == "":
+		return said("--shared goes with --folder <name>.", "The target "+cc.Target+" goes with a folder.")
+	}
+	if n := len(cc.ops()); n != 1 {
+		return said("Give exactly one operation: a value, --remove, --add <item> or --drop <item>.", "Give one of value, remove, add and drop.")
+	}
+	return nil
+}
+
+// ops are the operations it names; there is to be one.
+func (cc ClaudeContent) ops() []ccsettings.Change {
+	var out []ccsettings.Change
+	if len(cc.Value) > 0 {
+		out = append(out, ccsettings.Change{Op: ccsettings.OpSet, Value: cc.Value})
+	}
+	if cc.Remove {
+		out = append(out, ccsettings.Change{Op: ccsettings.OpRemove})
+	}
+	if len(cc.Add) > 0 {
+		out = append(out, ccsettings.Change{Op: ccsettings.OpAddItem, Value: cc.Add})
+	}
+	if len(cc.Drop) > 0 {
+		out = append(out, ccsettings.Change{Op: ccsettings.OpRemoveItem, Value: cc.Drop})
+	}
+	return out
+}
+
+// of is the folder whose file it is, the entry, or "" for the user settings.
+func (cc ClaudeContent) of() string {
+	if cc.Target == "entry" {
+		return core.EntryFolder
+	}
+	return cc.Folder
+}
 
 // file finds the settings file of a target: the user settings, the entry
 // folder's .claude/settings.json, or a listed folder's local file (where
 // Claude Code reads it: the repository root, the main checkout) or shared
 // file.
-func (m *Module) file(cc claudeContent) (ccsettings.File, []string, error) {
+func (m *Module) file(cc ClaudeContent) (ccsettings.File, []string, error) {
 	switch cc.Target {
 	case "user":
 		return ccsettings.File{Scope: ccsettings.User, Path: m.c.Layout().UserSettings()}, nil, nil
@@ -138,7 +150,7 @@ func (m *Module) file(cc claudeContent) (ccsettings.File, []string, error) {
 // planWrite makes the write of a change from the file as it is now. A key
 // that blacklist.settings covers now and in after, the settings once the whole
 // change is applied, is refused.
-func (m *Module) planWrite(cc claudeContent, after *settings.Set) (ccsettings.Write, []string, error) {
+func (m *Module) planWrite(cc ClaudeContent, after *settings.Set) (ccsettings.Write, []string, error) {
 	f, others, err := m.file(cc)
 	if err != nil {
 		return ccsettings.Write{}, nil, err
@@ -159,11 +171,12 @@ func (m *Module) planWrite(cc claudeContent, after *settings.Set) (ccsettings.Wr
 	if readErr != nil {
 		return ccsettings.Write{}, nil, change.Refuse("settings_file_unwritable", fmt.Sprintf("%s cannot be read: %v", f.Path, readErr))
 	}
-	op, ok := opNames[cc.Op]
-	if !ok {
-		return ccsettings.Write{}, nil, usage("The operation is set, remove, add or drop, not " + cc.Op + ".")
+	ops := cc.ops()
+	if len(ops) != 1 {
+		return ccsettings.Write{}, nil, usage("Give one of value, remove, add and drop for " + cc.Path + ".")
 	}
-	w, err := ccsettings.Plan(content, ccsettings.Change{Path: p, Op: op, Value: cc.Value})
+	ops[0].Path = p
+	w, err := ccsettings.Plan(content, ops[0])
 	if err != nil {
 		switch {
 		case errors.Is(err, ccsettings.ErrNoChange):
@@ -190,12 +203,16 @@ func (e noChange) Unwrap() error { return ccsettings.ErrNoChange }
 
 // planClaude plans a Claude Code setting write, or the revert of one.
 func (m *Module) planClaude(r change.PlanRequest) (change.Plan, error) {
-	var cc claudeContent
+	var cc ClaudeContent
 	if err := json.Unmarshal(r.Content, &cc); err != nil {
 		return change.Plan{}, usage("The content of a Claude Code setting change does not read: " + err.Error())
 	}
 	if cc.Revert != nil {
 		return m.planClaudeRevert(cc)
+	}
+	cc = cc.normal()
+	if err := cc.check(r.Caller.Class == decl.Terminal); err != nil {
+		return change.Plan{}, err
 	}
 	w, others, err := m.planWrite(cc, m.c.Settings())
 	if nc, ok := err.(noChange); ok {
@@ -245,13 +262,18 @@ func (m *Module) planClaude(r change.PlanRequest) (change.Plan, error) {
 	}
 	return change.Plan{Target: w.File.Path, Change: what + ":\n" + strings.TrimRight(w.Diff, "\n"), Timing: timing, Notes: notes,
 		Sentence: confirm.Capital(what) + in + "; applies " + timing + ".", Lines: lines,
-		NeedsConfirm: true, Lock: "claude:" + w.File.Path, Details: w.Record()}, nil
+		NeedsConfirm: true, Targets: []confirm.Target{claudeTarget(w)}, Folder: cc.of(), Content: cc, Details: w.Record()}, nil
+}
+
+// claudeTarget is a write as the record of a change has it.
+func claudeTarget(w ccsettings.Write) confirm.Target {
+	return confirm.Target{File: w.File.Path, Key: w.Path.String()}
 }
 
 // planClaudeRevert plans writing back the recorded value before. Where the
 // value was changed since, both are shown: confirming writes back the
 // recorded one, rejecting keeps the present one.
-func (m *Module) planClaudeRevert(cc claudeContent) (change.Plan, error) {
+func (m *Module) planClaudeRevert(cc ClaudeContent) (change.Plan, error) {
 	rec := *cc.Revert
 	f := ccsettings.File{Path: rec.File, Scope: ccsettings.Local}
 	switch filepath.Clean(rec.File) {
@@ -277,7 +299,7 @@ func (m *Module) planClaudeRevert(cc claudeContent) (change.Plan, error) {
 	what := "write back the value of " + rec.Path.String() + " before nestbox's write"
 	p := change.Plan{Target: rec.File, Change: what + ":\n" + strings.TrimRight(rev.Write.Diff, "\n"), Timing: timing,
 		Sentence: confirm.Capital(what) + " in " + values.Home(rec.File) + "; applies " + timing + ".", Lines: diffLines(rev.Write.Diff),
-		NeedsConfirm: true, Lock: "claude:" + rec.File, Details: rev.Write.Record()}
+		NeedsConfirm: true, Targets: []confirm.Target{claudeTarget(rev.Write)}, Folder: cc.of(), Details: rev.Write.Record()}
 	if rev.Changed {
 		p.Notes = []string{fmt.Sprintf("Changed since nestbox wrote it: now %s, before %s. "+
 			"Confirming writes back the recorded value; rejecting keeps the present one.",
@@ -337,21 +359,21 @@ func claudeTiming(p ccsettings.Path, op ccsettings.Op) string {
 // applied: "cleanupPeriodDays is 30 in ~/.claude/settings.json.",
 // "permissions.allow has \"Bash(ls)\" in ~/web/.claude/settings.json.".
 func claudeOutcome(r confirm.Record) string {
-	var cc claudeContent
+	var cc ClaudeContent
 	var rec ccsettings.Record
 	if json.Unmarshal([]byte(r.Content), &cc) != nil || json.Unmarshal([]byte(r.Details), &rec) != nil || rec.File == "" {
 		return ""
 	}
 	key, file := rec.Path.String(), values.Home(rec.File)
 	switch {
-	case cc.Revert != nil && !rec.Written.Present, cc.Revert == nil && cc.Op == "remove":
+	case cc.Revert != nil && !rec.Written.Present, cc.Revert == nil && cc.Remove:
 		return fmt.Sprintf("%s is removed from %s.", key, file)
 	case cc.Revert != nil:
 		return fmt.Sprintf("%s is %s in %s.", key, rec.Written.Raw, file)
-	case cc.Op == "add":
-		return fmt.Sprintf("%s has %s in %s.", key, cc.Value, file)
-	case cc.Op == "drop":
-		return fmt.Sprintf("%s no longer has %s in %s.", key, cc.Value, file)
+	case len(cc.Add) > 0:
+		return fmt.Sprintf("%s has %s in %s.", key, cc.Add, file)
+	case len(cc.Drop) > 0:
+		return fmt.Sprintf("%s no longer has %s in %s.", key, cc.Drop, file)
 	}
 	return fmt.Sprintf("%s is %s in %s.", key, cc.Value, file)
 }
@@ -359,7 +381,7 @@ func claudeOutcome(r confirm.Record) string {
 // applyClaude writes the setting, re-planned from the file as it is now, in
 // a worker by the shared-file rule, and records the write.
 func (m *Module) applyClaude(a *change.Applying) {
-	var cc claudeContent
+	var cc ClaudeContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &cc)
 	var w ccsettings.Write
 	if cc.Revert != nil {
@@ -430,13 +452,15 @@ func revertClaude(r confirm.Record) (json.RawMessage, error) {
 			return nil, fmt.Errorf("change %s has no record of its write", r.ID)
 		}
 	}
-	return json.Marshal(claudeContent{Revert: &rec})
+	var cc ClaudeContent
+	_ = json.Unmarshal([]byte(r.Content), &cc)
+	return json.Marshal(ClaudeContent{Target: cc.Target, Folder: cc.Folder, Path: cc.Path, Revert: &rec})
 }
 
 // sandboxNow is the sandbox in effect for the folder a write targets (the
 // entry for the entry's file); false for the user settings, which reach
 // every folder.
-func (m *Module) sandboxNow(cc claudeContent) (string, bool) {
+func (m *Module) sandboxNow(cc ClaudeContent) (string, bool) {
 	short := cc.Folder
 	if cc.Target == "entry" {
 		short = core.EntryFolder

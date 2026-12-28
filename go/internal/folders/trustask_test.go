@@ -27,7 +27,7 @@ func TestTheTrustGoesWhereClaudeCodeSays(t *testing.T) {
 	})
 	docs := w.dir("web", "docs") // no .git anywhere: nestbox's own rule would name docs
 	said.Root = filepath.Dir(docs)
-	p, r := w.propose(folders.OpAdd, folders.AddArgs{Path: docs})
+	p, r := w.propose(folders.KindAdd, folders.AddContent{Path: docs})
 	if !r.OK || !strings.Contains(p.Statement, "This trusts the whole git repository at "+said.Root+", except") {
 		t.Fatalf("%+v\n%s", r.Error, p.Statement)
 	}
@@ -44,7 +44,7 @@ func TestWhatClaudeCodeTrustsAlreadyIsStatedSo(t *testing.T) {
 	w := newWorld(t)
 	web := w.dir("web")
 	w.writeGlobal(`{"projects":{"` + web + `":{"hasTrustDialogAccepted":true}}}`)
-	p, _ := w.propose(folders.OpAdd, folders.AddArgs{Path: web})
+	p, _ := w.propose(folders.KindAdd, folders.AddContent{Path: web})
 	if !strings.Contains(p.Statement, "Claude Code already trusts the folder and everything under it, except") {
 		t.Fatalf("%s", p.Statement)
 	}
@@ -69,7 +69,7 @@ func TestAWorktreesTrustGoesToItsRepositoryAsClaudeCodeSays(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+filepath.Join(bare, "worktrees", "wt")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	p, r := w.propose(folders.OpAdd, folders.AddArgs{Path: wt})
+	p, r := w.propose(folders.KindAdd, folders.AddContent{Path: wt})
 	if !r.OK || !strings.Contains(p.Statement, "the whole git repository at "+bare+",") {
 		t.Fatalf("%+v\n%s", r.Error, p.Statement)
 	}
@@ -93,7 +93,7 @@ func TestWithoutAUsableAnswerTheDocumentedRuleDecidesAndTheLogSaysSo(t *testing.
 		if err := os.Mkdir(filepath.Join(web, ".git"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		p, r := w.propose(folders.OpAdd, folders.AddArgs{Path: w.dir("web", "docs")})
+		p, r := w.propose(folders.KindAdd, folders.AddContent{Path: w.dir("web", "docs")})
 		if !r.OK || !strings.Contains(p.Statement, "the whole git repository at "+web+",") {
 			t.Errorf("%s: %+v\n%s", name, r.Error, p.Statement)
 		}
@@ -144,7 +144,7 @@ func TestATrustRefusedTwiceIsMovedOnlyInsideWhatTheUserAgreedTo(t *testing.T) {
 		if g := w.readGlobal(); !trustedIn(g, docs) || trustedIn(g, web) {
 			t.Fatalf("%s: %s", name, g)
 		}
-		w.do(folders.OpRemove, folders.RemoveArgs{Short: short, Now: true})
+		w.do(folders.KindRemove, folders.RemoveContent{Folder: short, Now: true})
 		w.h.Settle()
 		if trustedIn(w.readGlobal(), docs) {
 			t.Fatalf("%s: the trust outlives the folder: %s", name, w.readGlobal())
@@ -154,7 +154,7 @@ func TestATrustRefusedTwiceIsMovedOnlyInsideWhatTheUserAgreedTo(t *testing.T) {
 
 func TestAnAddWithYesSaysSoAndIsRecordedAsConfirmedByIt(t *testing.T) {
 	w := newWorld(t)
-	p, r := w.propose(folders.OpAdd, folders.AddArgs{Path: w.dir("web"), Yes: true})
+	p, r := w.propose(folders.KindAdd, folders.AddContent{Path: w.dir("web"), Yes: true})
 	if !r.OK || !p.Yes || p.State != "pending" {
 		t.Fatalf("%+v %+v", r.Error, p)
 	}
@@ -169,7 +169,7 @@ func TestAnAddWithYesSaysSoAndIsRecordedAsConfirmedByIt(t *testing.T) {
 		by  core.Caller
 		tty bool
 	}{{coretest.Terminal(), false}, {coretest.Other(), true}} {
-		if r := w.h.Call(c.by, c.tty, folders.OpAdd, folders.AddArgs{Path: w.dir("other"), Yes: true}); r.OK {
+		if r := w.h.Call(c.by, c.tty, folders.KindAdd, folders.AddContent{Path: w.dir("other"), Yes: true}); r.OK {
 			t.Fatalf("added by %v, terminal %v", c.by.Class, c.tty)
 		}
 	}

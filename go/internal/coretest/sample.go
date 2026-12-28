@@ -15,9 +15,9 @@ import (
 // SampleContent is the content of the sample module's change kind: one
 // value of one named target, applied at once or after a confirmation.
 type SampleContent struct {
-	Target string `json:"target"`
-	Value  string `json:"value"`
-	Now    bool   `json:"now,omitempty"`
+	Target string `json:"target" doc:"what is changed"`
+	Value  string `json:"value" doc:"its new value"`
+	Now    bool   `json:"now,omitempty" doc:"without a confirmation"`
 }
 
 // SampleArgs are the arguments of the sample module's operations.
@@ -56,6 +56,7 @@ func (s *Sample) Values() map[string]string {
 func (s *Sample) Name() string { return "sample" }
 
 func (s *Sample) Declare(d *decl.Decl) {
+	d.ChangeKind(decl.ChangeKind{Name: "sample", Content: SampleContent{}, Session: true, Doc: "Sets a value of the sample module.", Undone: "the value before"})
 	d.Op(decl.Op{Name: "sample_set", Kind: decl.Change, Args: SampleArgs{}, Reply: change.Proposed{},
 		Doc: "Propose a value of the sample module."},
 		decl.Op{Name: "sample_get", Kind: decl.Query, Args: SampleArgs{}, Reply: map[string]string{},
@@ -103,7 +104,7 @@ func (s *Sample) Start(c core.Core) error {
 			old := s.values[sc.Target]
 			s.mu.Unlock()
 			return change.Plan{Target: "sample " + sc.Target, Change: "value " + sc.Value, Timing: "now",
-				Lock: "sample:" + sc.Target, NeedsConfirm: !sc.Now, Old: old, New: sc.Value}, nil
+				Targets: []confirm.Target{{File: "sample:" + sc.Target}}, NeedsConfirm: !sc.Now, Old: old, New: sc.Value}, nil
 		},
 		Apply: func(a *change.Applying) {
 			var sc SampleContent

@@ -52,7 +52,7 @@ func changed(before, after map[string]string) []string {
 func localOf(dir string) string { return filepath.Join(dir, ".claude", "settings.local.json") }
 
 func claudeRule(folder, op, rule string) map[string]any {
-	return map[string]any{"target": "local", "folder": folder, "key_path": "permissions.deny", "op": op, "value": rule}
+	return map[string]any{"target": "local", "folder": folder, "key_path": "permissions.deny", op: rule}
 }
 
 // The host-wide values are two things: Claude Code's user settings and
@@ -64,13 +64,13 @@ func TestTheHostWideValuesAreTheUserSettingsAndNestboxsHostSettings(t *testing.T
 	writeFile(t, localOf(w.web), `{"model": "haiku"}`)
 	folderFile := readFile(t, w.Layout.FolderSettings())
 
-	user := w.proposed(w.Call(coretest.Terminal(), true, changes.OpClaudeSet, changes.ClaudeSetArgs{User: true,
-		KeyPath: "model", Value: []byte(`"sonnet"`)}))
+	user := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, changes.ClaudeContent{Target: "user",
+		Path: "model", Value: []byte(`"sonnet"`)}))
 	w.confirmByCode(user)
 	if !strings.Contains(readFile(t, w.Layout.UserSettings()), `"sonnet"`) {
 		t.Fatalf("the user settings: %s", readFile(t, w.Layout.UserSettings()))
 	}
-	mach := w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: "usage.interval", Value: "20m"}))
+	mach := w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "usage.interval", Value: "20m"}))
 	if !mach.AppliedAtOnce {
 		t.Fatalf("not applied: %+v", mach)
 	}
@@ -153,7 +153,7 @@ func TestADenyRuleAppliesToRunningSessionsWithoutARestartAndAModelToNewOnes(t *t
 	}
 	w.confirmInEntry(rule)
 	model := w.proposed(w.propose(w.entry(), changes.KindClaudeSetting, map[string]any{"target": "local",
-		"folder": "web", "key_path": "model", "op": "set", "value": "sonnet"}))
+		"folder": "web", "key_path": "model", "value": "sonnet"}))
 	if !strings.Contains(model.Description, "to new sessions") ||
 		strings.Contains(model.Description, "running sessions") {
 		t.Fatalf("the model's confirmation:\n%s", model.Description)
@@ -253,8 +253,8 @@ func TestAnEntryInDontAskIsToldToConfirmAtTheTerminalAndTheCodeConfirms(t *testi
 	if !strings.Contains(strings.Join(s.Notes, " "), "changes_confirm is denied") {
 		t.Fatalf("the query does not say it: %v", s.Notes)
 	}
-	p := w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet,
-		changes.SetArgs{Key: "folder.capacity", Value: "4", Folder: "web"}))
+	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting,
+		setArgs{Key: "folder.capacity", Value: "4", Folder: "web"}))
 	if p.AppliedAtOnce || !p.Ask {
 		t.Fatalf("no code at the terminal: %+v", p)
 	}

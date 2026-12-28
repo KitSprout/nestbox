@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +28,9 @@ import (
 //	        the columns that hold something else after, with what they hold;
 //	        where a column went, the condition and the columns of after;
 //	        also has more such rows
+//	changes for each recorded change its kind, what it writes, its folder and
+//	        its content after, with its details where they change; the content of a
+//	        hand edit is its text in the new form
 //	files   for each settings file the values after the conversion, key by key
 //	new     the files that the conversion adds
 //	copies  files that it adds with the content that a file had before
@@ -37,9 +41,11 @@ import (
 type expectation struct {
 	Note   string                 `json:"note"`
 	Tables map[string]tableExpect `json:"tables"`
-	Files  map[string]fileExpect  `json:"files"`
-	New    []string               `json:"new,omitempty"`
-	Copies map[string]string      `json:"copies,omitempty"` // a pattern for the new file: the file whose content it has
+	// Changes are written by hand, from what the specification says of each kind.
+	Changes map[string]changeExpect `json:"changes,omitempty"`
+	Files   map[string]fileExpect   `json:"files"`
+	New     []string                `json:"new,omitempty"`
+	Copies  map[string]string       `json:"copies,omitempty"` // a pattern for the new file: the file whose content it has
 }
 
 type tableExpect struct {
@@ -58,6 +64,14 @@ type rowExpect struct {
 	// went or changed; Gone are the columns that went.
 	WhereAfter string   `json:"where_after,omitempty"`
 	Gone       []string `json:"gone,omitempty"`
+}
+
+type changeExpect struct {
+	Kind    string `json:"kind"`
+	Folder  string `json:"folder"`
+	Targets any    `json:"targets"`
+	Content any    `json:"content,omitempty"`
+	Details any    `json:"details,omitempty"`
 }
 
 type fileExpect struct {
@@ -141,13 +155,13 @@ func TestTheDataOfEachReleaseIsConvertedAsWrittenAndPutBack(t *testing.T) {
 			files, modes := filesOf(t, lay), modesOf(t, lay)
 			db := openRaw(t, lay.DB())
 			checkTables(t, db, want, false, "before")
-			contents := contentsOfChanges(t, db)
+			before := storedChanges(t, db, false)
 
 			j := convertData(t, newSwitching(lay))
 
 			checkTables(t, db, want, true, "after")
 			checkFiles(t, lay, want)
-			checkContents(t, contents, contentsOfChanges(t, db))
+			checkChanges(t, want.Changes, before, storedChanges(t, db, true))
 			after := filesOf(t, lay)
 			checkTexts(t, want, files, after)
 			for _, p := range want.New {
@@ -281,52 +295,69 @@ func rowsOf(t *testing.T, db *sql.DB, q string, cols []string) []map[string]stri
 	return out
 }
 
-// contentsOfChanges are the contents of the changes by "<kind> <id>".
-func contentsOfChanges(t *testing.T, db *sql.DB) map[string]string {
+// storedChanges are the rows of the changes by their ids; folder is a column of
+// the converted table alone.
+func storedChanges(t *testing.T, db *sql.DB, converted bool) map[string]map[string]string {
 	t.Helper()
-	out := map[string]string{}
-	for _, row := range rowsOf(t, db, `SELECT kind || ' ' || id AS name, content FROM changes`, []string{"name", "content"}) {
-		out[row["name"]] = row["content"]
+	cols := []string{"id", "kind", "lock", "content", "details", "old_value", "new_value", "description", "statement", "state", "revert_of"}
+	if converted {
+		cols = append(cols, "folder")
+	}
+	out := map[string]map[string]string{}
+	for _, row := range rowsOf(t, db, `SELECT `+strings.Join(cols, ", ")+` FROM changes`, cols) {
+		out[row["id"]] = row
 	}
 	return out
 }
 
-// checkContents holds every change to its content of before; a setting is named
-// and written as it is now, and the settings file in that of a hand edit is of the
-// new form, with the hash of that text. A converter that takes the contents of
-// another kind has its rule here.
-func checkContents(t *testing.T, before, after map[string]string) {
+// checkChanges holds every change to what was written down of it. What it was
+// shown with, its state and the change it undoes stay; so do its details where
+// nothing is written down of them, but for the settings of another name in them.
+func checkChanges(t *testing.T, want map[string]changeExpect, before, after map[string]map[string]string) {
 	t.Helper()
-	edits := 0
-	for name, was := range before {
-		now, there := after[name]
-		if strings.HasPrefix(name, "setting ") {
-			was = settingsNow.Replace(was)
+	read := func(text string) any {
+		var v any
+		if err := json.Unmarshal([]byte(text), &v); err != nil {
+			t.Fatalf("%q: %v", text, err)
 		}
-		if !strings.HasPrefix(name, "direct_edit ") {
-			if !there || now != was {
-				t.Errorf("the change %s holds %q, before %q", name, now, was)
-			}
-			continue
-		}
-		edits++
-		var got, want map[string]any
-		if err := json.Unmarshal([]byte(was), &want); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if err := json.Unmarshal([]byte(now), &got); err != nil {
-			t.Errorf("the change %s holds %q: %v", name, now, err)
-			continue
-		}
-		text, _ := want["content"].(string)
-		text = inFormTwo(t, name, text)
-		want["content"], want["hash"] = text, hashText(text)
-		if !maps.Equal(got, want) {
-			t.Errorf("the change %s holds\n%v\nwant\n%v", name, got, want)
-		}
+		return v
 	}
-	if edits == 0 || len(after) != len(before) {
-		t.Errorf("%d changes, before %d; %d hand edits", len(after), len(before), edits)
+	if len(want) != len(before) || len(after) != len(before) {
+		t.Errorf("%d changes, before %d, written down %d", len(after), len(before), len(want))
+	}
+	for id, was := range before {
+		x, now := want[id], after[id]
+		if now == nil {
+			t.Errorf("%s is gone", id)
+			continue
+		}
+		if x.Content == nil { // a hand edit
+			edit := read(was["content"]).(map[string]any)
+			text := inFormTwo(t, id, edit["content"].(string))
+			edit["content"], edit["hash"] = text, hashText(text)
+			x.Content = edit
+		}
+		if x.Details == nil {
+			x.Details = read(settingsNow.Replace(was["details"]))
+		}
+		if now["kind"] != x.Kind || now["folder"] != x.Folder {
+			t.Errorf("%s is of kind %s for %q, want %s for %q", id, now["kind"], now["folder"], x.Kind, x.Folder)
+		}
+		for column, x := range map[string]any{"lock": x.Targets, "content": x.Content, "details": x.Details} {
+			if got := read(now[column]); !reflect.DeepEqual(got, x) {
+				t.Errorf("the %s of %s %s is\n%v\nwant\n%v", column, now["kind"], id, got, x)
+			}
+		}
+		for _, column := range []string{"description", "statement", "state", "revert_of"} {
+			if now[column] != was[column] {
+				t.Errorf("the %s of %s is %q, was %q", column, id, now[column], was[column])
+			}
+		}
+		for _, column := range []string{"old_value", "new_value"} {
+			if w := settingsNow.Replace(was[column]); now[column] != w {
+				t.Errorf("the %s of %s is %q, want %q", column, id, now[column], w)
+			}
+		}
 	}
 }
 
@@ -500,9 +531,13 @@ func TestWriteTheExpectationOfARelease(t *testing.T) {
 					row.Becomes[c] = now
 				}
 			}
-			if now := settingsNow.Replace(where); now != where {
-				row.WhereAfter = now
+			// What the change writes is a list, and it has a column for its folder.
+			key := strings.TrimPrefix(unquote(settingsNow.Replace(row.Row["lock"])), "setting:host.toml::")
+			row.Becomes["lock"], row.Becomes["folder"] = sqlQuote(`[{"file":"host.toml","key":"`+key+`"}]`), "''"
+			if strings.HasPrefix(key, "entry.") {
+				row.Becomes["folder"] = sqlQuote("entry")
 			}
+			row.WhereAfter = "id = " + row.Row["id"]
 			x.Also = append(x.Also, row)
 		}
 		want.Tables[table] = x
@@ -522,7 +557,7 @@ func TestWriteTheExpectationOfARelease(t *testing.T) {
 	dc.Content = inFormTwo(t, "the edit", dc.Content)
 	dc.Hash = hashText(dc.Content)
 	b, _ := json.Marshal(dc)
-	edit.Becomes = map[string]string{"content": sqlQuote(string(b))}
+	edit.Becomes = map[string]string{"content": sqlQuote(string(b)), "lock": sqlQuote(`[{"file":"folders.toml"}]`), "folder": "''"}
 	want.Tables["changes"] = edit
 	snap := want.Tables["changes_snapshots"]
 	snap.Becomes = map[string]string{"content": sqlQuote(inFormTwo(t, "the snapshot", unquote(snap.Row["content"])))}
@@ -564,6 +599,9 @@ func TestWriteTheExpectationOfARelease(t *testing.T) {
 	want.Copies = map[string]string{"config/rejected/*-unreadable-rules.toml": "config/rules.toml"}
 	for _, name := range []string{"host", "folders", "rules"} {
 		want.Copies["state/confirmed/"+name+".toml.form-1"] = "state/confirmed/" + name + ".toml"
+	}
+	if _, err := os.Stat(filepath.Join(releasesDir, version, "expect.json")); err == nil {
+		want.Changes = readExpectation(t, version).Changes // written by hand
 	}
 	out, err := json.MarshalIndent(want, "", "  ")
 	if err != nil {
