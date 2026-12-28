@@ -223,6 +223,20 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   services (`core.OnService`), and what is known of the keeper itself (its version, a trial). It takes an answer that is
   passed on for a message without a readable type.
 
+  And it holds the parts of nestbox that Claude Code may come to do itself. Who does one is said by one function, which
+  everything that depends on the part asks. What the part is made of (the reminder's event, the texts of the
+  start-at-boot files) is used in the files of that place alone, so that a new file that does the part by itself with one of them fails; one that puts such a text together, or a new
+  use within the place, is not seen.
+  They stand in the table of `switchpoints.go`, which is the table below; what is used nowhere any more fails too, and a
+  test compares the two tables. The third such part is a folder's server, which the table above holds.
+
+  <!-- switch points table -->
+  | Part | Who does it is said by | Files under `go/internal/` | Only they use |
+  | --- | --- | --- | --- |
+  | start at boot | `sysservice.starterOf` | `sysservice/` | `layout.Layout.S6KeeperEnv`, `LaunchAgents`, `LaunchDaemons`, `launchctl`, `loginctl`, `s6-svc`, `service.env`, `systemctl`, `/systemd/user` |
+  | the reminder of the login's end | `login.Module.remindedBy` | `login/decls.go`, `login/reminder.go` | `login.codeExpiring`, `login.keyRemindDays` |
+  <!-- end switch points table -->
+
   It cannot see: a text of Claude Code that is registered nowhere, but in a debug log's line, or one that is put
   together at run time or written in other letters, a smaller part or a single word of one, a word inside a path of
   keys, or a struct's field without a tag that takes a JSON field by its own name; a name built at run time (such a declaration fails, so names stay constants; the commands of an

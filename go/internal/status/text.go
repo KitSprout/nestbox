@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/textfmt"
 )
@@ -223,6 +224,12 @@ func (t *texter) fields(prefix string, m map[string]any, first, skip []string, s
 			// The system service's name, to find it in launchctl or systemctl.
 			if name := str(obj(jsonShape(m["system_service"]))["name"]); name != "" {
 				value += ", system service " + name
+			}
+		}
+		if folder, ok := strings.CutPrefix(prefix, "folders."); ok && k == "served_elsewhere" {
+			value += "; end that server"
+			if folder != core.EntryFolder { // the entry cannot be disabled
+				value += ", or run nestbox disable " + folder
 			}
 		}
 		lines = append(lines, line{k, value + read})
@@ -535,6 +542,8 @@ func (t *texter) objectWords(k string, m map[string]any) string {
 			s += ", " + orElse(restartWords[r], strings.ReplaceAll(r, "_", " "))
 		}
 		return s
+	case "served_elsewhere":
+		return fmt.Sprintf("%s, process %s since %s", alsoServed(m), valueText(m["pid"], t.zone), get("since"))
 	case "claude_logs_outside":
 		b, _ := m["bytes"].(float64)
 		return textfmt.Size(int64(b)) + " of Claude Code's session files in " + get("path") +
@@ -551,6 +560,9 @@ func (t *texter) objectWords(k string, m map[string]any) string {
 					s += " (" + todo + ")"
 				}
 			}
+		}
+		if by := str(m["by"]); by != "" {
+			s += ", started by " + by
 		}
 		if at := get("checked_at"); at != "" {
 			s += ", checked " + at

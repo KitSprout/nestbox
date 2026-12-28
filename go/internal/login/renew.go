@@ -465,8 +465,7 @@ func (m *Module) finished(call *core.Call, r *renewal, out codeOut) {
 	reply := CodeReply{Outcome: out.outcome, Renewed: out.outcome == "renewed"}
 	switch out.outcome {
 	case "renewed":
-		m.c.Resolve(codeExpiring, "", "")
-		m.stage = -1
+		m.endReminder()
 		restarting := m.restartAll()
 		m.c.Log().Info("login.renew", "the login is renewed", "by", r.by, "restarts", len(restarting))
 		reply.Text = fmt.Sprintf("Renewal done: the login ends between %s and %s.", windowText(out.auth.Earlier), windowText(out.auth.Later))

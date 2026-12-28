@@ -44,12 +44,12 @@ var defaultKeeperAsks = []keeperAsk{
 // toKeeper are the types of the messages that ask the keeper for something, by their
 // constants in ipc.
 var toKeeper = set("TypeSetState", "TypeStart", "TypeStop", "TypeRestart", "TypeGetOutput", "TypeHealth", "TypeLogDebug",
-	"TypeUpgradeWarden", "TypeUpgradeKeeper", "TypeWardenEnding", "TypeSwitch", "TypeSwitchCanary")
+	"TypeUpgradeWarden", "TypeUpgradeKeeper", "TypeWardenEnding", "TypeSwitch", "TypeSwitchCanary", "TypeChannelIn")
 
 // fromKeeper are those of the messages that ask it for nothing: its own, and the hello
 // that both sides say. A type of ipc that is in neither list fails, so that a new one is
 // entered.
-var fromKeeper = set("TypeHello", "TypeSwitchState", "TypeServiceState", "TypeHealthReply", "TypePendingRecords", "TypeAck", "TypeOutput")
+var fromKeeper = set("TypeHello", "TypeSwitchState", "TypeServiceState", "TypeHealthReply", "TypePendingRecords", "TypeAck", "TypeOutput", "TypeChannelOut")
 
 // unlistedTypes are the message types of the package ipc that are in neither list.
 func unlistedTypes(ipc *types.Package) []string {

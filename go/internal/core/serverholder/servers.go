@@ -252,8 +252,8 @@ func (d *Desk) OutputOf(of ipc.Service, done func(Output)) {
 
 // Parent reports whether the process pid is one whose children the servers are. Any
 // goroutine may ask.
-func (d *Desk) Parent(pid int) bool {
-	return pid > 0 && (pid == d.keeper.Parent() || d.other != nil && pid == d.other.Parent())
+func (s *Servers) Parent(pid int) bool {
+	return pid > 0 && (pid == s.keeper.Parent() || s.other != nil && pid == s.other.Parent())
 }
 
 // Want brings the servers of the holder beside the keeper to what the warden wants of

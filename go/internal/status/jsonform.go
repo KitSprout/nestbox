@@ -71,6 +71,7 @@ type folderForm struct {
 	NeedsRestart       bool          `json:"needs_restart" doc:"whether a change waits for its restart"`
 	PendingAction      *waitForm     `json:"pending_action" doc:"what waits until the folder is idle"`
 	SettingsRolledBack bool          `json:"settings_rolled_back" doc:"whether its service went back to the start options before, the new ones having failed"`
+	ServedElsewhere    *serverForm   `json:"served_elsewhere" doc:"a Remote Control server that nestbox did not start and that runs in the folder too"`
 	LastRestart        *restartForm  `json:"last_restart" doc:"its last restart"`
 	Expires            *expiryForm   `json:"expires" doc:"its expiry"`
 	MemoryMB           *int          `json:"memory_mb" doc:"the memory its processes use"`
@@ -84,6 +85,12 @@ type waitForm struct {
 	Reason     string    `json:"reason" doc:"why, as a code" is:"text or null"`
 	WaitingFor string    `json:"waiting_for" doc:"idle, or hold while something keeps the service stopped"`
 	Since      time.Time `json:"since" doc:"since when it waits"`
+}
+
+type serverForm struct {
+	By    string    `json:"by" doc:"who runs it: claude_service (Claude Code's own service) or hand"`
+	PID   int       `json:"pid" doc:"its process"`
+	Since time.Time `json:"since" doc:"since when it runs"`
 }
 
 type restartForm struct {

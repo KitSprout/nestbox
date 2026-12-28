@@ -49,7 +49,7 @@ var specColumns = map[string][]string{
 var (
 	statusFolderMembers = []string{"folder", "state", "reason", "claude_version", "pending_version", "sessions", "last_restart",
 		"memory_mb", "logs_mb", "sandbox", "can_bypass_confirmation", "expires", "expiry_blocked", "hook_broken",
-		"needs_restart", "other_nestbox_version", "limited", "pending_action", "settings_rolled_back", "adding", "new_computer", "not_read"}
+		"needs_restart", "other_nestbox_version", "limited", "pending_action", "settings_rolled_back", "served_elsewhere", "adding", "new_computer", "not_read"}
 	statusSessionMembers = []string{"id", "address", "title", "activity", "last_signal_at"}
 	statusHostMembers    = []string{"schema", "host", "observed_at", "zone", "pending_changes", "sources", "not_read", "summary", "nestbox_version", "entry_sender_only",
 		"claude_update", "nestbox_update", "claude_code", "logins", "keeper", "backup", "long_claimed_messages",

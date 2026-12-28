@@ -171,6 +171,27 @@ func BackendID(args []string) string { return claudetext.BackendID(args) }
 // arguments.
 func IsClaude(i Info) bool { return claudetext.IsClaude(i.Exe, i.Args) }
 
+// RemoteControls lists the processes that run a Remote Control server of Claude
+// Code, with Exe and Args: the one search for them. Those of which skip says so are
+// left out, by what List gives of them, before anything more of a process is read. One
+// whose command line cannot be read is not among them, nor one that has ended.
+func RemoteControls(p Proc, skip func(Info) bool) ([]Info, error) {
+	all, err := p.List()
+	if err != nil {
+		return nil, err
+	}
+	var out []Info
+	for _, i := range all {
+		if i.Ended || skip(i) {
+			continue
+		}
+		if full, err := p.Get(i.PID); err == nil && claudetext.IsServer(full.Exe, full.Args) {
+			out = append(out, full)
+		}
+	}
+	return out, nil
+}
+
 // MayBeClaude is IsClaude for deciding whether a caller runs under Claude
 // Code: p is an ancestor of a caller running as user uid. An ancestor whose
 // command line could not be read counts as Claude Code when it runs as the

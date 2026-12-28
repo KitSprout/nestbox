@@ -388,7 +388,26 @@ func attention(d Doc, f map[string]any, state string) (events int, why string) {
 		}
 		why = strings.Join(ms, ", ")
 	}
+	// Beside a cause too: another server in the folder is what can lie behind it.
+	if also := alsoServed(f["served_elsewhere"]); also != "" {
+		if why != "" {
+			why += ", "
+		}
+		why += also
+	}
 	return events, why
+}
+
+// alsoServed says who else runs a server in a folder; "" when nobody does.
+func alsoServed(v any) string {
+	switch by := str(obj(v)["by"]); by {
+	case "":
+		return ""
+	case "claude_service":
+		return "also served by " + claudeName
+	default:
+		return "also served by " + strings.ReplaceAll(by, "_", " ")
+	}
 }
 
 // stateEvents are, for each folder state that is not online, the event

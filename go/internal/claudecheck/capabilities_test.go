@@ -48,6 +48,7 @@ const (
 	askClaude  = "--help"
 	askLogin   = "auth status --json"
 	askEnds    = "auth status --text"
+	askDaemon  = "daemon --help"
 	askTrust   = "workspace-trust --json --trust-only"
 	fullLogin  = `{"loggedIn": true, "authMethod": "claude.ai", "loginExpiresAt": "2026-12-30T10:00:00Z", "email": "sam@example.com", "orgId": "org-1"}`
 	windowText = "Login method: Claude Max account\nSign-in ends: between 2026-12-28 and 2026-12-30 (2026-12-30T10:00:00.000Z)\n"
@@ -79,6 +80,9 @@ func find(t *testing.T, p Program, exe, version string) map[string]Finding {
 	return out
 }
 
+// notYet is what no version of Claude Code has had so far.
+const notYet = "own_service"
+
 func whole() *answering {
 	return &answering{says: map[string]claudecli.Printed{askLogin: {Stdout: []byte(fullLogin)}, askEnds: {Stdout: []byte(windowText)}}}
 }
@@ -87,7 +91,11 @@ func TestAGoodVersionHasEveryCapability(t *testing.T) {
 	p := whole()
 	got := find(t, p, program(t, claudetext.KeepEnvironment, claudetext.ConsentKey), "2.1.358")
 	for _, c := range Capabilities {
-		if f := got[c.Name]; f.Result != Yes || f.By != c.Found {
+		want := Yes
+		if c.Name == notYet {
+			want = No
+		}
+		if f := got[c.Name]; f.Result != want || f.By != c.Found {
 			t.Errorf("%s: %+v", c.Name, f)
 		}
 	}
@@ -154,7 +162,7 @@ func TestWhatAVersionLacksIsFoundOutByEachWay(t *testing.T) {
 		got := find(t, p, program(t, c.texts...), c.version)
 		for _, d := range Capabilities {
 			f := got[d.Name]
-			if f.Result == No {
+			if f.Result == No && d.Name != notYet {
 				lacks = append(lacks, d.Name)
 				if f.By != d.Found {
 					t.Errorf("%s: %s was found out by %q", c.what, d.Name, f.By)
@@ -193,6 +201,8 @@ func TestNoAnswerIsNoVerdict(t *testing.T) {
 			account},
 		{"the login's text", askEnds, nil, exe, []string{"login_end_early"}},
 		{"an error for the login's text", "", map[string]claudecli.Printed{askEnds: broken}, exe, []string{"login_end_early"}},
+		{"the help of the daemon", askDaemon, nil, exe, []string{"own_service"}},
+		{"an error for the help of the daemon", "", map[string]claudecli.Printed{askDaemon: broken}, exe, []string{"own_service"}},
 		{"the trust", askTrust, nil, exe, []string{"trust_query"}},
 		{"an error for the trust", "", map[string]claudecli.Printed{askTrust: broken}, exe, []string{"trust_query"}},
 		{"an error of the backend, for the trust", "", map[string]claudecli.Printed{askTrust: backend}, exe, []string{"trust_query"}},
@@ -212,7 +222,7 @@ func TestNoAnswerIsNoVerdict(t *testing.T) {
 		got := find(t, p, c.exe, "2.1.358")
 		for _, d := range Capabilities {
 			f := got[d.Name]
-			if f.Result == No {
+			if f.Result == No && d.Name != notYet {
 				t.Errorf("%s: %s is no", c.what, d.Name)
 			}
 			if f.Result == Unknown {
@@ -337,6 +347,10 @@ func TestARealClaudeCodeHasEveryCapability(t *testing.T) {
 					t.Errorf("%s %s without a login: %+v", v, d.Name, f)
 				}
 			case "account_stop", "model_window": // the version's number says it
+			case notYet:
+				if f.Result != No || f.By != d.Found {
+					t.Errorf("%s %s: %+v; a version that has it is worth a look at what it does", v, d.Name, f)
+				}
 			default:
 				if f.Result != Yes {
 					t.Errorf("%s %s: %+v", v, d.Name, f)

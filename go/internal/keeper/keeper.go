@@ -30,6 +30,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/channel"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -121,7 +122,8 @@ type keeper struct {
 	listed map[ipc.Service]bool // services in the current specs
 	events chan ipc.ServiceProc
 
-	conn         net.Conn
+	lines        *channel.Hub // the services' channels (package channel)
+	conn         *channel.Link
 	wcmd         *exec.Cmd
 	wardenMsgs   chan []byte
 	wardenGone   chan struct{}
@@ -157,7 +159,8 @@ func newKeeper(cfg Config) *keeper {
 		cfg.Procs = proc.System()
 	}
 	return &keeper{
-		cfg: cfg, clk: cfg.Clock, os: clock.Real(), procs: cfg.Procs, log: cfg.Log.WithComp("keeper"),
+		lines: channel.New(cfg.Log.WithComp("keeper"), clock.Real()),
+		cfg:   cfg, clk: cfg.Clock, os: clock.Real(), procs: cfg.Procs, log: cfg.Log.WithComp("keeper"),
 		st: emptyState(), sups: map[ipc.Service]*supervisor{}, held: map[ipc.Service]bool{},
 		procsS: map[ipc.Service]ipc.ServiceProc{}, events: make(chan ipc.ServiceProc, 64),
 		sw: switches{jobs: make(chan func(), 1)},
@@ -375,7 +378,7 @@ func (k *keeper) launchWarden(exe string) (int, error) {
 		outW.Close()
 		go k.copyWardenOutput(outR, pid)
 	}
-	k.conn, k.wcmd = conn, cmd
+	k.conn, k.wcmd = k.lines.Link(conn), cmd
 	k.up.askedEnd, k.helloSeen = false, false
 	k.wardenStart = k.clk.Now()
 	if info, err := k.procs.Get(pid); err == nil {
@@ -444,12 +447,25 @@ func (k *keeper) scheduleWarden() {
 	k.wardenTimer = k.clk.NewTimer(d)
 }
 
-func (k *keeper) write(m ipc.Message) {
+// write sends the warden a message; unsent is what to note for the next one if
+// it stays behind lines of a channel and this one goes.
+func (k *keeper) write(m ipc.Message, unsent ...ipc.Record) {
 	if k.conn == nil {
 		return
 	}
-	if err := ipc.WriteMessage(k.conn, m); err != nil {
+	if err := k.lines.Say(k.conn, m, unsent...); err != nil {
 		k.log.WarnErr("warden.write", logx.Code(err, "warden_write_failed"), "Writing to the warden failed.", "type", m.Type)
+	}
+}
+
+// cutWarden closes the connection to the warden.
+func (k *keeper) cutWarden() {
+	if k.conn != nil {
+		if unsent := k.lines.Cut(k.conn); len(unsent) > 0 {
+			k.st.PendingRecords = append(unsent, k.st.PendingRecords...)
+			k.save()
+		}
+		k.conn = nil
 	}
 }
 
@@ -486,10 +502,7 @@ func (k *keeper) loop(ctx context.Context) error {
 			}
 		case <-k.wardenGone:
 			k.wardenGone = nil
-			if k.conn != nil {
-				k.conn.Close()
-				k.conn = nil
-			}
+			k.cutWarden()
 		case err := <-k.wardenExit:
 			k.wardenExit = nil
 			// A message the warden sent just before it ended is read first.
@@ -501,10 +514,7 @@ func (k *keeper) loop(ctx context.Context) error {
 					drained = true
 				}
 			}
-			if k.conn != nil {
-				k.conn.Close()
-				k.conn = nil
-			}
+			k.cutWarden()
 			k.wardenGone, k.wardenMsgs = nil, nil
 			k.log.Info("warden.exit", "The warden exited.", "exit", exitErrText(err))
 			k.st.Warden = nil
@@ -548,16 +558,24 @@ func (k *keeper) onServiceState(ev ipc.ServiceProc) {
 	if changed {
 		k.save()
 	}
-	if k.wardenListens() {
-		e := ev
-		k.write(ipc.Message{Type: ipc.TypeServiceState, Proc: &e})
-	} else if ev.State == ipc.StateExited {
+	var end []ipc.Record
+	if ev.State == ipc.StateExited {
 		p := ev
 		p.PID, p.PGID, p.Start = ended.PID, ended.PGID, ended.Start
-		k.st.PendingRecords = append(k.st.PendingRecords, ipc.Record{At: k.clk.Now(), Kind: ipc.RecordServiceExited,
-			Service: &ev.Service, Detail: ev.Name + " " + exitText(ev.ExitCode, ev.Signal), Proc: &p})
+		end = []ipc.Record{{At: k.clk.Now(), Kind: ipc.RecordServiceExited,
+			Service: &ev.Service, Detail: ev.Name + " " + exitText(ev.ExitCode, ev.Signal), Proc: &p}}
+	}
+	// A warden gets the lines of a channel from its hello on, so the word of an
+	// end waits for it too: it comes after the last of them.
+	if k.wardenListens() && (k.helloSeen || !k.lines.Has(ev.Service)) {
+		e := ev
+		k.lines.LinesFirst(k.conn, ev.Service)
+		k.write(ipc.Message{Type: ipc.TypeServiceState, Proc: &e}, end...)
+	} else if end != nil {
+		k.st.PendingRecords = append(k.st.PendingRecords, end...)
 		k.save()
 	}
+	k.lines.Tell(ev.Service, ev.PID)
 }
 
 func exitText(code *int, signal string) string {
@@ -605,8 +623,12 @@ func (k *keeper) onWardenMessage(b []byte) {
 			return
 		}
 		log.Info("warden.hello", "The warden said hello.", "program", m.Program, "version", m.Version)
+		staying := k.up.grace == nil // it is not being ended
+		if staying {
+			k.lines.Greet(k.conn)
+		}
 		if len(k.st.PendingRecords) > 0 {
-			k.write(ipc.Message{Type: ipc.TypePendingRecords, Records: k.st.PendingRecords})
+			k.write(ipc.Message{Type: ipc.TypePendingRecords, Records: k.st.PendingRecords}, k.st.PendingRecords...)
 			k.st.PendingRecords = nil
 			k.save()
 		}
@@ -615,6 +637,9 @@ func (k *keeper) onWardenMessage(b []byte) {
 		for _, svc := range k.reported() {
 			ev := k.procsS[svc]
 			k.write(ipc.Message{Type: ipc.TypeServiceState, Proc: &ev})
+		}
+		if staying {
+			k.lines.OpenLines(k.conn)
 		}
 		k.greeted()
 	case ipc.TypeSetState:
@@ -653,6 +678,12 @@ func (k *keeper) onWardenMessage(b []byte) {
 		}
 		out := s.output()
 		k.write(ipc.Message{Type: ipc.TypeOutput, ID: m.ID, CID: m.CID, Service: m.Service, Stdout: out.stdout, Stderr: out.stderr, Runs: out.runs})
+	case ipc.TypeChannelIn:
+		if k.sups[m.Service] == nil {
+			ack(errUnknownService(m.Service))
+			return
+		}
+		ack(k.lines.Put(m.Service, m.PID, m.Line))
 	case ipc.TypeHealth:
 		k.keeperTrialHealth()
 		var services []ipc.ServiceProc
@@ -741,7 +772,7 @@ func (k *keeper) applyDesired(d Desired) {
 		// that leaves and comes back can never have two processes.
 		s := k.sups[sp.Service]
 		if s == nil {
-			s = newSupervisor(supConfig{svc: sp.Service, groups: &k.groups, clk: k.clk, os: k.os, procs: k.procs, scale: k.cfg.TimerScale,
+			s = newSupervisor(supConfig{svc: sp.Service, lines: k.lines, groups: &k.groups, clk: k.clk, os: k.os, procs: k.procs, scale: k.cfg.TimerScale,
 				log: k.log, out: k.events, held: held[sp.Service], disabled: dis[sp.Service]})
 			k.sups[sp.Service] = s
 			spacing := time.Duration(0)
@@ -793,6 +824,7 @@ func (k *keeper) shutdown() {
 	k.stopTrialWatchdog()
 	k.log.Info("keeper.stop", "Stopping: ending every service gracefully and the warden.")
 	k.endProcesses(true)
+	k.noteUnsent()
 	k.noProcesses()
 	k.save()
 }
@@ -816,13 +848,23 @@ func (k *keeper) endProcesses(warden bool) {
 		}
 		close(done)
 	}()
+	if warden && k.conn != nil {
+		for drained := false; !drained; { // a start not noted yet would keep its lines back
+			select {
+			case ev := <-k.events:
+				k.noteState(ev)
+			default:
+				drained = true
+			}
+		}
+		k.lines.LastWords(k.conn, true)
+	}
 	wardenRuns := warden && k.wcmd != nil && k.wcmd.Process != nil && k.wardenExit != nil
 	if wardenRuns {
 		_ = k.wcmd.Process.Signal(syscall.SIGTERM)
 	}
-	if warden && k.conn != nil {
-		k.conn.Close()
-		k.conn = nil
+	if warden {
+		k.cutWarden()
 	}
 	grace := k.clk.NewTimer(scaled(keeperShutdownGrace, k.cfg.TimerScale))
 	defer grace.Stop()
@@ -872,5 +914,25 @@ func (k *keeper) noteState(ev ipc.ServiceProc) {
 	k.procsS[ev.Service] = ev
 	if ev.State != ipc.StateRunning {
 		delete(k.st.Services, ev.Service)
+	}
+	k.lines.Tell(ev.Service, ev.PID)
+}
+
+// noteUnsent notes for the next warden, whichever keeper starts it, what the
+// programs of this one wrote and nobody has taken: it goes with this process.
+func (k *keeper) noteUnsent() {
+	lost := k.lines.Unsent()
+	for _, svc := range sortedServices(lost) {
+		n := lost[svc]
+		ofService(k.log, svc).Warn("channel.lost", "keeper_ends", "The keeper ends with lines of a service's channel that no warden took.", "lines", n)
+		detail := fmt.Sprintf("%d lines", n)
+		if n == 1 {
+			detail = "1 line"
+		}
+		// Of two ends of this keeper's in a row, the later one knows all.
+		k.st.PendingRecords = slices.DeleteFunc(k.st.PendingRecords, func(r ipc.Record) bool {
+			return r.Kind == ipc.RecordChannelLost && !r.Earlier && *r.Service == svc
+		})
+		k.st.PendingRecords = append(k.st.PendingRecords, ipc.Record{At: k.clk.Now(), Kind: ipc.RecordChannelLost, Service: &svc, Detail: detail})
 	}
 }

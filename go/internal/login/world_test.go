@@ -169,10 +169,12 @@ func (w *world) add(folder string) {
 type fresh struct {
 	cl *claude
 	m  *login.Module
+	by *string // who reminds of the login's end in nestbox's place
 }
 
 func (f *fresh) mk() *login.Module {
-	return login.New(login.WithClaude(func(core.Core, string, []string) (claudecli.Claude, error) { return f.cl, nil }))
+	return login.New(login.WithClaude(func(core.Core, string, []string) (claudecli.Claude, error) { return f.cl, nil }),
+		login.WithReminder(func() string { return *f.by }))
 }
 func (f *fresh) Name() string            { return login.Name }
 func (f *fresh) Declare(d *decl.Decl)    { f.mk().Declare(d) }
@@ -183,6 +185,8 @@ type fixture struct {
 	h  *coretest.Harness
 	w  *world
 	cl *claude
+
+	reminder string // who reminds of the login's end in nestbox's place
 }
 
 // earlier is the earlier end of the window of the first login in tests.
@@ -199,7 +203,7 @@ func newFixture(t *testing.T, folders ...string) *fixture {
 		cl.creds = filepath.Join(l.ConfigDir, ".credentials.json")
 		f.writeLogin(credFile{LoggedIn: true, Method: claudecli.MethodClaudeAI, Earlier: rfc(earlier),
 			Later: rfc(earlier.Add(48 * time.Hour)), Email: "acct1", Token: "t1"})
-	}}, w, &fresh{cl: cl})
+	}}, w, &fresh{cl: cl, by: &f.reminder})
 	f.h = h
 	h.Settle()
 	return f

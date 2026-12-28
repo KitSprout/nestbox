@@ -992,6 +992,10 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `folders[].pending_action.waiting_for` | text | by default | idle, or hold while something keeps the service stopped |
 | `folders[].pending_action.since` | time | by default | since when it waits |
 | `folders[].settings_rolled_back` | true or false | by default | whether its service went back to the start options before, the new ones having failed |
+| `folders[].served_elsewhere` | object or null | by default | a Remote Control server that nestbox did not start and that runs in the folder too |
+| `folders[].served_elsewhere.by` | text | by default | who runs it: claude_service (Claude Code's own service) or hand |
+| `folders[].served_elsewhere.pid` | number | by default | its process |
+| `folders[].served_elsewhere.since` | time | by default | since when it runs |
 | `folders[].last_restart` | object or null | by default | its last restart |
 | `folders[].last_restart.at` | time | by default | when |
 | `folders[].last_restart.reason` | text | by default | why, as a code such as requested or exited |

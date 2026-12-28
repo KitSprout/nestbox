@@ -1,0 +1,9 @@
+{
+  "v": 2,
+  "type": "channel_in",
+  "id": "w15",
+  "kind": "extension",
+  "name": "lamp",
+  "line": "{\"type\":\"hello\",\"id\":\"h-1\"}",
+  "pid": 824
+}

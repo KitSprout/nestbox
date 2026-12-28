@@ -185,6 +185,12 @@ func TestTheFullTextNamesTheSystemServiceOnTheStartAtBootLine(t *testing.T) {
 	d.Host["system_service"] = map[string]any{"name": "nestbox.keeper.1a2b3c4d",
 		"definition": "/home/u/Library/LaunchAgents/nestbox.keeper.1a2b3c4d.plist"}
 	text := status.Text(d, time.UTC, 0)
+	taken := d.Host["start_at_boot"]
+	d.Host["start_at_boot"] = map[string]any{"state": "ok", "checked_at": "2026-12-01T08:00:00Z", "when": "boot", "todo": "", "by": "Claude Code"}
+	if other := status.Text(d, time.UTC, 0); !strings.Contains(other, "ok at boot, started by Claude Code, checked ") {
+		t.Errorf("who starts nestbox with the host is not said:\n%s", other)
+	}
+	d.Host["start_at_boot"] = taken
 	if !regexp.MustCompile(`(?m)^  start_at_boot: +ok, not at boot \(nestbox autostart on\), checked .*, system service nestbox\.keeper\.1a2b3c4d$`).MatchString(text) {
 		t.Errorf("the start-at-boot line does not name the system service:\n%s", text)
 	}

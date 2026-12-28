@@ -304,3 +304,24 @@ func TestTheSessionCopiesLieUnderTheHomeWhereverTheConfigFolderIs(t *testing.T) 
 		t.Errorf("working folders in %s", got)
 	}
 }
+
+func TestTheSettingsFileOfAServiceOfAnyInstallationIsKnownByItsForm(t *testing.T) {
+	l := Layout{Data: "/d"}
+	for path, want := range map[string]bool{
+		l.ServiceSettings("folder", "web"):                                true,
+		"/home/sam/Library/nestbox/run/services/folder/web/settings.json": true,
+		filepath.Join(l.OlderServiceFiles(), "web", "settings.json"):      true,
+		"/d/run/services/web/settings.json":                               false,
+		"/d/run/services/folder/web/settings.next.json":                   false,
+		"/srv/services/folder/web/settings.json":                          false,
+		"/srv/nests/web/settings.json":                                    false,
+		"run/nests/web/settings.json":                                     false,
+		"/home/sam/.claude/settings.json":                                 false,
+		"/settings.json":                                                  false,
+		"":                                                                false,
+	} {
+		if got := IsServiceSettings(path); got != want {
+			t.Errorf("IsServiceSettings(%q) = %v", path, got)
+		}
+	}
+}

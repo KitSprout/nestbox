@@ -170,10 +170,12 @@ const signalConfigChange = decl.HookConfigChange
 // from any settings level.
 const settingDisableRC = "disableRemoteControl"
 
-// settingsTick re-reads the settings files every coredecl.RecheckInterval.
+// settingsTick re-reads the settings files every coredecl.RecheckInterval, and looks
+// for servers that nestbox did not start.
 func (m *Module) settingsTick() {
 	defer m.c.At(m.c.Now().Add(coredecl.RecheckInterval), core.Judge, "online.settings", m.settingsTick)
 	m.readSettings()
+	m.lookElsewhere()
 }
 
 // readSettings holds every folder whose settings turn Remote Control off and

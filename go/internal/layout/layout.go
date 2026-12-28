@@ -337,6 +337,22 @@ func (l Layout) ServiceSettingsPrev(kind, name string) string {
 // folder's in one of its short name. A way back to such a version uses them.
 func (l Layout) OlderServiceFiles() string { return l.data("run", "nests") }
 
+// IsServiceSettings reports whether path has the form of the settings file that an
+// installation of nestbox gives a service, this one or another, of this version or of
+// one before 0.5.0.
+func IsServiceSettings(path string) bool {
+	dir, file := filepath.Split(filepath.Clean(path))
+	up := func(n int) string {
+		d := filepath.Clean(dir)
+		for range n {
+			d = filepath.Dir(d)
+		}
+		return d
+	}
+	is := func(d, name string) bool { return filepath.Base(d) == name && filepath.Base(filepath.Dir(d)) == "run" }
+	return filepath.IsAbs(path) && file == "settings.json" && (is(up(2), "services") || is(up(1), "nests"))
+}
+
 // Verified Claude Code executables and nestbox versions.
 func (l Layout) ClaudeVersions() string { return l.data("versions", "claude") }
 func (l Layout) ClaudeExe(version string) string {

@@ -146,6 +146,16 @@ func (s *systemd) running(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
+func (s *systemd) holds(ctx context.Context) (bool, error) {
+	_, err := s.ctl(ctx, "is-active", "--quiet", s.unit())
+	if exitedNonZero(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *systemd) unregister(ctx context.Context) error { return s.unitDo(ctx, "disable") }
+
 func (s *systemd) restart(ctx context.Context) error {
 	return s.unitDo(ctx, "restart")
 }
