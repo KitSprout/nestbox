@@ -439,3 +439,9 @@ func (h *Harness) SetEnabled(folder string, enabled bool) {
 	h.list.c.Publish(facts.SetEnabled(folder, enabled))
 	h.Settle()
 }
+
+// RemoveFolder takes a folder off the list, as the folders module does.
+func (h *Harness) RemoveFolder(folder string) {
+	h.list.c.Publish(facts.RemoveFolder(folder))
+	h.Settle()
+}

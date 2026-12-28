@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/core/launchspec"
+	"nestbox/internal/core/services"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
@@ -94,6 +95,14 @@ func (s Services) InvalidateSpecs() { s.h.w.stateDirty = true }
 // SpecWaits reports whether a newly built launch spec of the service waits for
 // its next restart: a restart now would start the service with it.
 func (s Services) SpecWaits(of ipc.Service) bool { return s.h.w.specWaits(of) }
+
+// OnPurpose says that the user has the service start: it was added, set, updated,
+// turned on or restarted. Its record begins anew with that start. For a restart
+// that waits it is said with the action (whenidle.Action).
+func (s Services) OnPurpose(of ipc.Service) { s.h.w.book.OnPurpose(of) }
+
+// Record is what is known of the service's runs; false before it ran.
+func (s Services) Record(of ipc.Service) (services.Record, bool) { return s.h.w.book.Of(of) }
 
 // Keeper sends a message to the keeper; done, when not nil, gets its answer
 // (ack or output).
@@ -225,6 +234,8 @@ func (w *Warden) Waits(of ipc.Service) []whenidle.Wait { return slices.Clone(w.w
 
 func (w *Warden) whenIdle(of ipc.Service, a whenidle.Action) {
 	if a.Now {
+		// What the user asked for is carried out with it.
+		a.OnPurpose = a.OnPurpose || slices.ContainsFunc(w.waits[of], func(x whenidle.Wait) bool { return x.Same(a) && x.OnPurpose })
 		w.cancelWait(of, a.Kind, a.Module, a.Name)
 		w.carryOut(of, a)
 		return
@@ -233,11 +244,11 @@ func (w *Warden) whenIdle(of ipc.Service, a whenidle.Action) {
 		if x.Same(a) {
 			// Merged: it keeps waiting from when it first did, with the
 			// newest reason and data.
-			x.Reason, x.Data = a.Reason, a.Data
+			x.Reason, x.Data, x.OnPurpose = a.Reason, a.Data, x.OnPurpose || a.OnPurpose
 			w.saveWait(x, func() {
 				for i := range w.waits[of] {
 					if w.waits[of][i].Same(a) {
-						w.waits[of][i].Reason, w.waits[of][i].Data = a.Reason, a.Data
+						w.waits[of][i].Reason, w.waits[of][i].Data, w.waits[of][i].OnPurpose = x.Reason, x.Data, x.OnPurpose
 					}
 				}
 				w.checkIdle(of)
@@ -269,9 +280,10 @@ func (w *Warden) checkIdle(of ipc.Service) {
 
 func (w *Warden) saveWait(wt whenidle.Wait, after func()) {
 	w.write("core.wait", "a waiting action could not be recorded", func(tx *store.Tx) error {
-		_, err := tx.Exec(`INSERT INTO waits (service_kind, service_name, kind, module, name, reason, data, since) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (service_kind, service_name, kind, module, name) DO UPDATE SET reason = excluded.reason, data = excluded.data`,
-			wt.Service.Kind, wt.Service.Name, string(wt.Kind), wt.Module, wt.Name, wt.Reason, string(wt.Data), wt.Since.UnixMilli())
+		_, err := tx.Exec(`INSERT INTO waits (service_kind, service_name, kind, module, name, reason, data, since, on_purpose) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (service_kind, service_name, kind, module, name) DO UPDATE
+			SET reason = excluded.reason, data = excluded.data, on_purpose = excluded.on_purpose`,
+			wt.Service.Kind, wt.Service.Name, string(wt.Kind), wt.Module, wt.Name, wt.Reason, string(wt.Data), wt.Since.UnixMilli(), wt.OnPurpose)
 		return err
 	}, after, wt.Service)
 }
@@ -488,6 +500,9 @@ func (w *Warden) restart(of ipc.Service, acts []whenidle.Action, now bool) {
 		return
 	}
 	swap := w.specWaits(of)
+	if (restart || swap) && slices.ContainsFunc(done, func(a whenidle.Action) bool { return a.OnPurpose }) {
+		w.book.OnPurpose(of)
+	}
 	enabled, _ := w.facts.Enabled(of.Name)
 	if running && (restart || swap) || restart && len(w.holds[of]) == 0 && enabled {
 		n := whenidle.Restarting{Service: of, Module: done[0].Module, Reason: done[0].Reason}
@@ -522,7 +537,7 @@ func (w *Warden) prepare(of ipc.Service, acts []whenidle.Action) (done []whenidl
 
 func (w *Warden) loadWaits() error {
 	return w.tx(func(tx *store.Tx) error {
-		rows, err := tx.Query(`SELECT service_kind, service_name, kind, module, name, reason, data, since FROM waits ORDER BY since, rowid`)
+		rows, err := tx.Query(`SELECT service_kind, service_name, kind, module, name, reason, data, since, on_purpose FROM waits ORDER BY since, rowid`)
 		if err != nil {
 			return err
 		}
@@ -531,7 +546,7 @@ func (w *Warden) loadWaits() error {
 			var wt whenidle.Wait
 			var kind, data string
 			var since int64
-			if err := rows.Scan(&wt.Service.Kind, &wt.Service.Name, &kind, &wt.Module, &wt.Name, &wt.Reason, &data, &since); err != nil {
+			if err := rows.Scan(&wt.Service.Kind, &wt.Service.Name, &kind, &wt.Module, &wt.Name, &wt.Reason, &data, &since, &wt.OnPurpose); err != nil {
 				return err
 			}
 			wt.Kind, wt.Since = whenidle.ActionKind(kind), time.UnixMilli(since).UTC()

@@ -363,6 +363,12 @@ type Record struct {
 	Service *Service  `json:"service,omitempty"` // service_exited: the one that ended
 	Detail  string    `json:"detail,omitempty"`
 	Version string    `json:"version,omitempty"`
+	// Proc, of service_exited, is the state the service was reported with, and
+	// beside it the process that ended and its start.
+	Proc *ServiceProc `json:"proc,omitempty"`
+	// Earlier: a keeper before this one noted it, so its count of restarts is not
+	// this keeper's.
+	Earlier bool `json:"earlier,omitempty"`
 }
 
 // outputEndBytes is how much of the end of a run's output OutputEnd keeps.

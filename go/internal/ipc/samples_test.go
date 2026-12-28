@@ -32,6 +32,9 @@ func samples() map[string]Message {
 	running := ServiceProc{Service: Folder("notes"), State: StateRunning, PID: 822, PGID: 822, Start: at, Since: at, SpecID: "2a7c"}
 	exited := ServiceProc{Service: Extension("notes"), State: StateExited, ExitCode: &code, Restarts: 2, Since: at, SpecID: "3b91"}
 	stopped := ServiceProc{Service: Folder("entry"), State: StateStopped, Signal: "interrupt", Since: at, SpecID: "1f0e", Asked: true}
+	noted := exited
+	noted.PID, noted.PGID, noted.Start = 823, 823, at
+	asked := ServiceProc{Service: Folder("entry"), State: StateExited, PID: 821, PGID: 821, Start: at, Signal: "interrupt", Since: at, SpecID: "1f0e", Asked: true}
 	trial := &KeeperTrial{Version: "0.5.1", Attempts: 2, Failures: 1, Stable: false, Ends: at}
 	return map[string]Message{
 		"hello-keeper": {Type: TypeHello, Program: "keeper", Version: "0.5.0", Versions: []int{2}, KnownGoodWarden: "0.5.0", KeeperTrial: trial,
@@ -59,7 +62,8 @@ func samples() map[string]Message {
 		"health_reply": {Type: TypeHealthReply, ID: "w7", Version: "0.5.0", KnownGoodWarden: "0.5.0", KeeperTrial: trial, WardenTrialEnds: at,
 			Services: []ServiceProc{running, exited}},
 		"pending_records": {Type: TypePendingRecords, Records: []Record{
-			{At: at, Kind: RecordServiceExited, Service: &exited.Service, Detail: "notes exit 1"},
+			{At: at, Kind: RecordServiceExited, Service: &exited.Service, Detail: "notes exit 1", Proc: &noted, Earlier: true},
+			{At: at, Kind: RecordServiceExited, Service: &asked.Service, Detail: "entry signal interrupt", Proc: &asked},
 			{At: at, Kind: RecordRolledBack, Version: "0.5.1", Detail: "warden"},
 			{At: at, Kind: RecordWardenFileRefused, Detail: "writable"}}},
 		"ack":         {Type: TypeAck, ID: "w3", OK: true},
