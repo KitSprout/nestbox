@@ -384,17 +384,17 @@ func TestAFolderOnAnOlderPluginProtocolIsMarkedUntilItsRequestsAreServed(t *test
 		h.Settle()
 	}
 	send("web", api.PluginProtocol)
-	if !h.W.Facts().PluginBehind("web") || h.W.Facts().PluginBehind("api") {
+	if !h.W.Facts().PluginBehind(ipc.Folder("web")) || h.W.Facts().PluginBehind(ipc.Folder("api")) {
 		t.Fatal("the folder on the old protocol is not marked, or another is")
 	}
 	// A protocol newer than the warden's is not an older plugin.
 	send("api", 99)
-	if h.W.Facts().PluginBehind("api") {
+	if h.W.Facts().PluginBehind(ipc.Folder("api")) {
 		t.Fatal("a newer protocol marks the folder")
 	}
 	// After its restart the service's plugin speaks the current protocol.
 	send("web", api.PluginProtocol+5)
-	if h.W.Facts().PluginBehind("web") {
+	if h.W.Facts().PluginBehind(ipc.Folder("web")) {
 		t.Fatal("the mark stays after a served request")
 	}
 }

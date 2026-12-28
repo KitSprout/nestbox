@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/textfmt"
 )
@@ -300,7 +301,7 @@ func (m *Module) addOutcome(r confirm.Record) string {
 	if json.Unmarshal([]byte(r.Details), &d) != nil || d.Short == "" {
 		return ""
 	}
-	if m.c.Facts().Online(d.Short).State == stateOnline {
+	if m.c.Facts().Online(ipc.Folder(d.Short)).State == stateOnline {
 		// A folder starts with no session, so the app shows it only as a folder
 		// of this computer.
 		return fmt.Sprintf("%s is online in the Claude app: Code, Devices, this computer, %s.", d.Short, filepath.Base(d.Path))
@@ -344,7 +345,7 @@ func (m *Module) applyAdd(a *change.Applying) {
 			done(nil)
 		}},
 		{stepStart, func(done func(error)) {
-			m.c.Services().Release(d.Short, holdAdding)
+			m.c.Services().Release(ipc.Folder(d.Short), holdAdding)
 			done(nil)
 		}},
 	}
@@ -361,7 +362,7 @@ func (m *Module) addToList(d addDetails) error {
 	if err := m.c.Tx(func(tx txn) error { return useName(tx, d.Short, d.Path, m.c.Now()) }); err != nil {
 		return err
 	}
-	m.c.Services().Hold(d.Short, holdAdding)
+	m.c.Services().Hold(ipc.Folder(d.Short), holdAdding)
 	m.c.Publish(facts.SetEnabled(d.Short, true))
 	m.c.Publish(facts.SetPathPresent(d.Short, true))
 	return nil
@@ -371,7 +372,7 @@ func (m *Module) addToList(d addDetails) error {
 // or after folders.add_wait: the change is applied either way, and the
 // online module goes on judging the folder.
 func (m *Module) waitOnline(a *change.Applying, short string) {
-	if m.c.Facts().Online(short).State == stateOnline {
+	if m.c.Facts().Online(ipc.Folder(short)).State == stateOnline {
 		m.finishAdd(a, short)
 		return
 	}
@@ -403,15 +404,16 @@ func (m *Module) onFactOnline(ch facts.Change) {
 	if !ok || v.State != stateOnline {
 		return
 	}
-	if m.trustRetried[ch.Key] {
+	short := ch.Service.Name
+	if m.trustRetried[short] {
 		// The service runs with the trust nestbox wrote: the matter is over.
-		delete(m.trustRetried, ch.Key)
-		delete(m.trustMoved, ch.Key)
-		m.c.Services().Release(ch.Key, holdTrust)
-		m.c.Resolve(events.CodeFolderNeedsAction, ch.Key, holdTrust)
+		delete(m.trustRetried, short)
+		delete(m.trustMoved, short)
+		m.c.Services().Release(ch.Service, holdTrust)
+		m.c.Resolve(events.CodeFolderNeedsAction, short, holdTrust)
 	}
-	if w, ok := m.onlineWait[ch.Key]; ok {
-		m.finishAdd(w.a, ch.Key)
+	if w, ok := m.onlineWait[short]; ok {
+		m.finishAdd(w.a, short)
 	}
 }
 

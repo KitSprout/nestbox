@@ -5,6 +5,7 @@ import (
 
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/socket"
+	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/proc"
 )
@@ -14,10 +15,10 @@ import (
 func (w *Warden) trackHeld(h *handle) {
 	empty := map[int]heldService{}
 	w.held.Store(&empty)
-	h.On(OnFact(facts.FactService, Observe, func(facts.Change) {
+	h.On(OnService(facts.FactService, decl.HoldsSessions, Observe, func(facts.Change) {
 		m := map[int]heldService{}
 		for _, f := range w.facts.Folders() {
-			if s, ok := w.facts.Service(f); ok && s.PID > 0 && s.State == ipc.StateRunning {
+			if s, ok := w.facts.Service(ipc.Folder(f)); ok && s.PID > 0 && s.State == ipc.StateRunning {
 				m[s.PID] = heldService{folder: f, start: s.Start}
 			}
 		}

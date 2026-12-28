@@ -79,7 +79,7 @@ func (m *Module) Start(c core.Core) error {
 	if m.readHelp == nil {
 		m.readHelp = m.defaultHelp(c)
 	}
-	c.On(core.OnFact(facts.FactClaudeVersion, core.Observe, func(ch facts.Change) {
+	c.On(core.OnService(facts.FactClaudeVersion, decl.RunsClaudeCode, core.Observe, func(ch facts.Change) {
 		if v, ok := ch.New.(string); ok {
 			m.wantHelp(v)
 		}
@@ -104,8 +104,8 @@ func (m *Module) Start(c core.Core) error {
 		Revert: m.revertDirect, Ended: m.endedDirect})
 	c.On(core.OnIdle(callbackApplied, m.onApplied))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.copies.Sweep))
-	c.On(core.OnFact(facts.FactOnline, core.Judge, m.onOnline))
-	c.On(core.OnFact(facts.FactService, core.Judge, m.onService))
+	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Judge, m.onOnline))
+	c.On(core.OnService(facts.FactService, decl.JudgedOnline, core.Judge, m.onService))
 	c.Contribute(core.StatusPart(m.status))
 	m.handle(OpSet, KindSetting, func(call *core.Call) (any, error) {
 		var a SetArgs

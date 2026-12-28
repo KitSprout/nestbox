@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/status"
 	"nestbox/internal/store"
@@ -27,8 +28,8 @@ import (
 func TestAHeldFolderNeedingAPersonShowsTheReasonOfItsHold(t *testing.T) {
 	online := &feature{name: "online"}
 	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, online)
-	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "needs_action"}))
-	online.c.Services().Hold("web", "login_invalid")
+	online.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "needs_action"}))
+	online.c.Services().Hold(ipc.Folder("web"), "login_invalid")
 	h.Settle()
 	f := folder(t, getStatus(t, h), "web")
 	if f["state"] != "needs_action" || f["reason"] != "login_invalid" {
@@ -39,9 +40,9 @@ func TestAHeldFolderNeedingAPersonShowsTheReasonOfItsHold(t *testing.T) {
 func TestAWaitingActionShowsWhatItWaitsFor(t *testing.T) {
 	online := &feature{name: "online"}
 	h, _ := start(t, coretest.Options{Folders: []string{"web", "api"}}, online)
-	online.c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "requested"})
-	online.c.Services().Hold("api", "login_invalid")
-	online.c.Services().WhenIdle("api", whenidle.Action{Kind: whenidle.Restart, Reason: "renewal"})
+	online.c.Services().WhenIdle(ipc.Folder("web"), whenidle.Action{Kind: whenidle.Restart, Reason: "requested"})
+	online.c.Services().Hold(ipc.Folder("api"), "login_invalid")
+	online.c.Services().WhenIdle(ipc.Folder("api"), whenidle.Action{Kind: whenidle.Restart, Reason: "renewal"})
 	h.Settle()
 	d := getStatus(t, h)
 	web, _ := folder(t, d, "web")["pending_action"].(map[string]any)
@@ -148,7 +149,7 @@ func TestTheStatusListsTheLimitsOfThisEnvironmentAlone(t *testing.T) {
 func TestStatusJSONFileHasTheContentOfTheQueryAndIsRewrittenEveryHalfMinute(t *testing.T) {
 	online := &feature{name: "online"}
 	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, online)
-	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
+	online.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online"}))
 	h.Settle()
 	read := func() (string, map[string]any) {
 		t.Helper()
@@ -191,13 +192,13 @@ func TestStatusJSONFileHasTheContentOfTheQueryAndIsRewrittenEveryHalfMinute(t *t
 func TestChangesOfStateAreRecordedInTheOperationalLogOnce(t *testing.T) {
 	online := &feature{name: "online"}
 	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, online)
-	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
+	online.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online"}))
 	h.Settle()
 	h.Advance(31 * time.Second)
 	if n := len(h.Logs.Find("status", "status.change", "", "web")); n != 2 {
 		t.Fatalf("%d records for web: unknown, then online", n)
 	}
-	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "down", Reason: "unreachable"}))
+	online.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "down", Reason: "unreachable"}))
 	h.Advance(31 * time.Second)
 	h.Advance(31 * time.Second)
 	var downs int
@@ -280,7 +281,7 @@ func TestAFolderWithNoEnabledFactShowsItsOnlineVerdictAndIsNotCalledDisabled(t *
 		b.Folder("ghost", "sessions", 2, "session registry")
 	}}}
 	h, _ := start(t, coretest.Options{}, online, named)
-	online.c.Publish(facts.SetOnline("ghost", facts.Verdict{State: "online"}))
+	online.c.Publish(facts.SetOnline(ipc.Folder("ghost"), facts.Verdict{State: "online"}))
 	h.Settle()
 	if f := folder(t, getStatus(t, h), "ghost"); f["state"] != "online" {
 		t.Errorf("ghost %v, want online", f)

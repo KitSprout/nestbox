@@ -1,5 +1,5 @@
-// Package facts holds the facts more than one module needs: per folder, per
-// session and for the host. Modules read them through Facts and
+// Package facts holds the facts more than one module needs: per service, per
+// folder, per session and for the host. Modules read them through Facts and
 // write the ones they own with Publish on their core handle, which takes an
 // Update made by the Set helpers here and checks the writer; the core writes
 // the rest itself through a Table, which only it holds.
@@ -19,50 +19,68 @@ import (
 // its declared sources. Adding a fact is a change of the core.
 type Fact int
 
+// ServiceFact is a fact about a service, by its kind and its name. It has a type
+// of its own so that a subscriber has to say which kinds it means
+// (core.OnService): every kind of service has these facts.
+type ServiceFact Fact
+
 const (
-	FactService         Fact = iota + 1 // per folder: the keeper's process state (written by the core)
-	FactKeeper                          // the keeper itself: state, version, trial (written by the core)
-	FactSpec                            // per folder: the launch spec the keeper holds, the running spec (written by the core)
-	FactOnline                          // per folder: the online verdict
-	FactBusy                            // per folder: busy or idle, the "or" of the busy sources
-	FactClaudeVersion                   // per folder: the Claude Code version in use
-	FactLogin                           // host: whether the login is valid
-	FactEnabled                         // per folder: listed and enabled, or disabled
-	FactPathPresent                     // per folder: whether its path exists
-	FactSettingsVersion                 // host: the confirmed settings version
-	FactPluginHealthy                   // per folder: whether the hook program runs
-	FactReadOthers                      // per session: this turn read other sessions' text
-	FactPluginBehind                    // per folder: its plugin speaks an older protocol than the warden serves (written by the core)
-	FactSession                         // per session: its address and titles as nestbox knows them
-	FactRestartBlock                    // per source: a job under way that no service may be restarted during (any module writes its own)
-	FactNetwork                         // host: whether the network probe reaches the backend
-	// Extensions' background services are kept apart from the folders', so
-	// that nothing that goes by folder sees them; their key is the extension's
-	// name.
-	FactExtService  // per extension service: the keeper's process state (written by the core)
-	FactExtSpec     // per extension service: the launch spec the keeper holds (written by the core)
-	FactSwitch      // host: the last switch of versions as its journal had it when last read (written by the core)
-	FactClaudeInUse // host: the Claude Code version a service is started with now
+	FactService         ServiceFact = iota + 1 // the keeper's process state (written by the core)
+	FactKeeper          Fact        = iota + 1 // the keeper itself: state, version, trial (written by the core)
+	FactSpec            ServiceFact = iota + 1 // the launch spec the keeper holds, the running spec (written by the core)
+	FactOnline          ServiceFact = iota + 1 // the online verdict
+	FactBusy            ServiceFact = iota + 1 // busy or idle, the "or" of the busy sources
+	FactClaudeVersion   ServiceFact = iota + 1 // the Claude Code version in use
+	FactLogin           Fact        = iota + 1 // host: whether the login is valid
+	FactEnabled         Fact        = iota + 1 // per folder: listed and enabled, or disabled
+	FactPathPresent     Fact        = iota + 1 // per folder: whether its path exists
+	FactSettingsVersion Fact        = iota + 1 // host: the confirmed settings version
+	FactPluginHealthy   ServiceFact = iota + 1 // whether the hook program runs
+	FactReadOthers      Fact        = iota + 1 // per session: this turn read other sessions' text
+	FactPluginBehind    ServiceFact = iota + 1 // its plugin speaks an older protocol than the warden serves (written by the core)
+	FactSession         Fact        = iota + 1 // per session: its address and titles as nestbox knows them
+	FactRestartBlock    Fact        = iota + 1 // per source: a job under way that no service may be restarted during (any module writes its own)
+	FactNetwork         Fact        = iota + 1 // host: whether the network probe reaches the backend
+	FactSwitch          Fact        = iota + 1 // host: the last switch of versions as its journal had it when last read (written by the core)
+	FactClaudeInUse     Fact        = iota + 1 // host: the Claude Code version a service is started with now
 )
 
 var factNames = map[Fact]string{
-	FactService: "service", FactKeeper: "keeper", FactSpec: "spec", FactOnline: "online", FactBusy: "busy",
-	FactClaudeVersion: "claude_version", FactLogin: "login", FactEnabled: "enabled",
+	Fact(FactService): "service", FactKeeper: "keeper", Fact(FactSpec): "spec", Fact(FactOnline): "online", Fact(FactBusy): "busy",
+	Fact(FactClaudeVersion): "claude_version", FactLogin: "login", FactEnabled: "enabled",
 	FactPathPresent: "path_present", FactSettingsVersion: "settings_version",
-	FactPluginHealthy: "plugin_healthy", FactReadOthers: "read_others", FactPluginBehind: "plugin_behind",
+	Fact(FactPluginHealthy): "plugin_healthy", FactReadOthers: "read_others", Fact(FactPluginBehind): "plugin_behind",
 	FactSession: "session", FactRestartBlock: "restart_block", FactNetwork: "network",
-	FactExtService: "ext_service", FactExtSpec: "ext_spec", FactSwitch: "switch",
+	FactSwitch:      "switch",
 	FactClaudeInUse: "claude_in_use",
 }
 
 func (f Fact) String() string { return factNames[f] }
 
-// Change is one change of a fact: Key is the folder or session, ""
-// for a host fact; Old and New are the values (nil when absent).
+// OfService reports whether the fact is one about a service.
+func (f Fact) OfService() bool {
+	switch ServiceFact(f) {
+	case FactService, FactSpec, FactOnline, FactBusy, FactClaudeVersion, FactPluginHealthy, FactPluginBehind:
+		return true
+	}
+	return false
+}
+
+// Change is one change of a fact: Service is the service for a fact about one,
+// Key the folder or session for one about these, and both are empty for a host
+// fact; Old and New are the values (nil when absent).
 type Change struct {
 	Fact     Fact
+	Service  ipc.Service
 	Key      string
 	Old, New any
+}
+
+// key is what a fact's value goes by: a service, or a folder's, a session's or a
+// source's name.
+type key struct {
+	service ipc.Service
+	name    string
 }
 
 // Verdict is a folder's online state and its reason code. Limited marks an
@@ -109,8 +127,8 @@ const (
 // Facts reads the facts; any module may. It has no writes: those go through
 // a module's core handle (Publish), or the core's Table.
 type Facts struct {
-	values  map[Fact]map[string]any
-	busy    map[string]map[BusySource]bool // folder -> source -> busy
+	values  map[Fact]map[key]any
+	busy    map[ipc.Service]map[BusySource]bool // service -> source -> busy
 	sources []BusySource
 }
 
@@ -119,37 +137,57 @@ type Table struct{ Facts }
 
 // NewTable makes an empty table.
 func NewTable() *Table {
-	return &Table{Facts{values: map[Fact]map[string]any{}, busy: map[string]map[BusySource]bool{}}}
+	return &Table{Facts{values: map[Fact]map[key]any{}, busy: map[ipc.Service]map[BusySource]bool{}}}
 }
 
-func (f *Facts) get(fact Fact, key string) (any, bool) {
-	v, ok := f.values[fact][key]
+func (f *Facts) get(fact Fact, name string) (any, bool) {
+	v, ok := f.values[fact][key{name: name}]
+	return v, ok
+}
+
+func (f *Facts) of(fact ServiceFact, s ipc.Service) (any, bool) {
+	v, ok := f.values[Fact(fact)][key{service: s}]
 	return v, ok
 }
 
 // Set stores a value and reports the change, or nil when nothing changed.
-func (f *Table) Set(fact Fact, key string, v any) *Change {
+func (f *Table) Set(fact Fact, name string, v any) *Change { return f.set(fact, key{name: name}, v) }
+
+// SetOf is Set for a fact about the service s.
+func (f *Table) SetOf(fact ServiceFact, s ipc.Service, v any) *Change {
+	return f.set(Fact(fact), key{service: s}, v)
+}
+
+func (f *Table) set(fact Fact, k key, v any) *Change {
 	m := f.values[fact]
 	if m == nil {
-		m = map[string]any{}
+		m = map[key]any{}
 		f.values[fact] = m
 	}
-	old, had := m[key]
+	old, had := m[k]
 	if had && equalFact(old, v) {
 		return nil
 	}
-	m[key] = v
-	return &Change{Fact: fact, Key: key, Old: old, New: v}
+	m[k] = v
+	return &Change{Fact: fact, Service: k.service, Key: k.name, Old: old, New: v}
 }
 
 // Unset forgets a value and reports the change, or nil when there was none.
-func (f *Table) Unset(fact Fact, key string) *Change {
-	old, had := f.values[fact][key]
+func (f *Table) Unset(fact Fact, name string) *Change { return f.unset(fact, key{name: name}) }
+
+// UnsetOf forgets a value of the service s and reports the change, or nil when
+// there was none.
+func (f *Table) UnsetOf(fact ServiceFact, s ipc.Service) *Change {
+	return f.unset(Fact(fact), key{service: s})
+}
+
+func (f *Table) unset(fact Fact, k key) *Change {
+	old, had := f.values[fact][k]
 	if !had {
 		return nil
 	}
-	delete(f.values[fact], key)
-	return &Change{Fact: fact, Key: key, Old: old}
+	delete(f.values[fact], k)
+	return &Change{Fact: fact, Service: k.service, Key: k.name, Old: old}
 }
 
 func equalFact(a, b any) bool {
@@ -181,33 +219,13 @@ func sameProc(a, b ipc.ServiceProc) bool {
 		a.Since.Equal(b.Since) && a.SpecID == b.SpecID
 }
 
-// Service is the keeper's last report of the folder's service process.
-func (f *Facts) Service(folder string) (ipc.ServiceProc, bool) {
-	v, ok := f.get(FactService, folder)
+// Service is the keeper's last report of the service's process.
+func (f *Facts) Service(s ipc.Service) (ipc.ServiceProc, bool) {
+	v, ok := f.of(FactService, s)
 	if !ok {
 		return ipc.ServiceProc{}, false
 	}
 	return v.(ipc.ServiceProc), true
-}
-
-// ExtService is the keeper's last report of an extension's background
-// service.
-func (f *Facts) ExtService(name string) (ipc.ServiceProc, bool) {
-	v, ok := f.get(FactExtService, name)
-	if !ok {
-		return ipc.ServiceProc{}, false
-	}
-	return v.(ipc.ServiceProc), true
-}
-
-// ExtSpec is the launch spec the keeper holds for an extension's background
-// service.
-func (f *Facts) ExtSpec(name string) (ipc.LaunchSpec, bool) {
-	v, ok := f.get(FactExtSpec, name)
-	if !ok {
-		return ipc.LaunchSpec{}, false
-	}
-	return v.(ipc.LaunchSpec), true
 }
 
 // Keeper is what the warden knows of the keeper.
@@ -219,43 +237,43 @@ func (f *Facts) Keeper() KeeperInfo {
 	return v.(KeeperInfo)
 }
 
-// Spec is the launch spec the keeper holds for the folder: the one its
-// service runs, or starts with next. The keeper names its specs in its hello;
+// Spec is the launch spec the keeper holds for the service: the one it
+// runs, or starts with next. The keeper names its specs in its hello;
 // after that it is what the warden last sent. ok is false when the keeper
 // holds none.
-func (f *Facts) Spec(folder string) (ipc.LaunchSpec, bool) {
-	v, ok := f.get(FactSpec, folder)
+func (f *Facts) Spec(s ipc.Service) (ipc.LaunchSpec, bool) {
+	v, ok := f.of(FactSpec, s)
 	if !ok {
 		return ipc.LaunchSpec{}, false
 	}
 	return v.(ipc.LaunchSpec), true
 }
 
-// SpecID is the id of the spec the keeper holds for the folder; "" when it
+// SpecID is the id of the spec the keeper holds for the service; "" when it
 // holds none.
-func (f *Facts) SpecID(folder string) string {
-	s, _ := f.Spec(folder)
-	return s.SpecID
+func (f *Facts) SpecID(s ipc.Service) string {
+	sp, _ := f.Spec(s)
+	return sp.SpecID
 }
 
-// Online is the folder's verdict; the zero value when none was given.
-func (f *Facts) Online(folder string) Verdict {
-	v, _ := f.get(FactOnline, folder)
+// Online is the service's verdict; the zero value when none was given.
+func (f *Facts) Online(s ipc.Service) Verdict {
+	v, _ := f.of(FactOnline, s)
 	o, _ := v.(Verdict)
 	return o
 }
 
-// Busy reports whether the folder is busy. A folder is busy until every
+// Busy reports whether the service is busy. It is busy until every
 // declared busy source has said it is idle, and busy when no source is
 // declared at all: actions waiting for idle keep waiting, and "now" is always
 // available.
-func (f *Facts) Busy(folder string) bool {
+func (f *Facts) Busy(s ipc.Service) bool {
 	if len(f.sources) == 0 {
 		return true
 	}
-	m := f.busy[folder]
-	for _, s := range f.sources {
-		b, ok := m[s]
+	m := f.busy[s]
+	for _, source := range f.sources {
+		b, ok := m[source]
 		if !ok || b {
 			return true
 		}
@@ -266,19 +284,18 @@ func (f *Facts) Busy(folder string) bool {
 // AllIdle reports whether every enabled folder is idle.
 func (f *Facts) AllIdle() bool {
 	for _, folder := range f.Folders() {
-		if en, _ := f.Enabled(folder); en && f.Busy(folder) {
+		if en, _ := f.Enabled(folder); en && f.Busy(ipc.Folder(folder)) {
 			return false
 		}
 	}
 	return true
 }
 
-// ClaudeVersion is the Claude Code version the folder's service runs; "" when
-// unknown.
-func (f *Facts) ClaudeVersion(folder string) string {
-	v, _ := f.get(FactClaudeVersion, folder)
-	s, _ := v.(string)
-	return s
+// ClaudeVersion is the Claude Code version the service runs; "" when unknown.
+func (f *Facts) ClaudeVersion(s ipc.Service) string {
+	v, _ := f.of(FactClaudeVersion, s)
+	version, _ := v.(string)
+	return version
 }
 
 // ClaudeInUse is the Claude Code version a service is started with now; ""
@@ -322,7 +339,7 @@ func (f *Facts) Enabled(folder string) (enabled, known bool) {
 func (f *Facts) Folders() []string {
 	var out []string
 	for k := range f.values[FactEnabled] {
-		out = append(out, k)
+		out = append(out, k.name)
 	}
 	sort.Strings(out)
 	return out
@@ -344,21 +361,21 @@ func (f *Facts) SettingsVersion() string {
 	return s
 }
 
-// PluginHealthy reports whether the folder's hook program runs; true when
+// PluginHealthy reports whether the service's hook program runs; true when
 // unknown.
-func (f *Facts) PluginHealthy(folder string) bool {
-	v, ok := f.get(FactPluginHealthy, folder)
+func (f *Facts) PluginHealthy(s ipc.Service) bool {
+	v, ok := f.of(FactPluginHealthy, s)
 	if !ok {
 		return true
 	}
 	return v.(bool)
 }
 
-// PluginBehind reports whether the folder's plugin last sent a request of a
-// protocol older than the warden serves, and none newer since: its service
+// PluginBehind reports whether the service's plugin last sent a request of a
+// protocol older than the warden serves, and none newer since: the service
 // needs a restart to load the current plugin.
-func (f *Facts) PluginBehind(folder string) bool {
-	v, _ := f.get(FactPluginBehind, folder)
+func (f *Facts) PluginBehind(s ipc.Service) bool {
+	v, _ := f.of(FactPluginBehind, s)
 	b, _ := v.(bool)
 	return b
 }
@@ -387,7 +404,7 @@ func (f *Facts) RestartBlockers() []string {
 	var out []string
 	for source, v := range f.values[FactRestartBlock] {
 		if b, _ := v.(bool); b {
-			out = append(out, source)
+			out = append(out, source.name)
 		}
 	}
 	sort.Strings(out)
@@ -441,7 +458,7 @@ func (f *Facts) JobsWait() bool {
 // SetRestartBlock writes one source's view: whether a job under way keeps
 // services from restarting at once.
 func SetRestartBlock(source string, blocked bool) Update {
-	return Update{fact: FactRestartBlock, key: source, value: blocked}
+	return Update{fact: FactRestartBlock, key: key{name: source}, value: blocked}
 }
 
 // declareSource adds a busy source.
@@ -477,17 +494,17 @@ func (f *Facts) Sessions(folder string) []string {
 	var out []string
 	for id, v := range f.values[FactSession] {
 		if v.(Session).Folder == folder {
-			out = append(out, id)
+			out = append(out, id.name)
 		}
 	}
 	return out
 }
 
-// Keys lists the keys that have a value of the fact, in no order.
-func (f *Table) Keys(fact Fact) []string {
-	out := make([]string, 0, len(f.values[fact]))
-	for k := range f.values[fact] {
-		out = append(out, k)
+// Services lists the services that have a value of the fact, in no order.
+func (f *Table) Services(fact ServiceFact) []ipc.Service {
+	out := make([]ipc.Service, 0, len(f.values[Fact(fact)]))
+	for k := range f.values[Fact(fact)] {
+		out = append(out, k.service)
 	}
 	return out
 }
@@ -497,7 +514,7 @@ func (f *Table) Keys(fact Fact) []string {
 // the fact's writer before the table applies it.
 type Update struct {
 	fact   Fact
-	key    string
+	key    key
 	value  any
 	remove bool
 	source BusySource // the busy source, for FactBusy
@@ -506,27 +523,27 @@ type Update struct {
 // Fact is the fact the update writes.
 func (u Update) Fact() Fact { return u.fact }
 
-// Key is the folder or session the update writes; "" for a host
-// fact.
-func (u Update) Key() string { return u.key }
+// Key is the folder or session the update writes; "" for a host fact and for one
+// about a service.
+func (u Update) Key() string { return u.key.name }
 
 // Removes reports whether the update forgets the key's value.
 func (u Update) Removes() bool { return u.remove }
 
-// SetOnline writes the folder's online verdict.
-func SetOnline(folder string, v Verdict) Update {
-	return Update{fact: FactOnline, key: folder, value: v}
+// SetOnline writes the service's online verdict.
+func SetOnline(s ipc.Service, v Verdict) Update {
+	return Update{fact: Fact(FactOnline), key: key{service: s}, value: v}
 }
 
-// SetBusy writes one busy source's view of a folder; the busy fact is the
+// SetBusy writes one busy source's view of a service; the busy fact is the
 // "or" of the sources.
-func SetBusy(source BusySource, folder string, busy bool) Update {
-	return Update{fact: FactBusy, key: folder, value: busy, source: source}
+func SetBusy(source BusySource, s ipc.Service, busy bool) Update {
+	return Update{fact: Fact(FactBusy), key: key{service: s}, value: busy, source: source}
 }
 
-// SetClaudeVersion writes the Claude Code version the folder's service runs.
-func SetClaudeVersion(folder, version string) Update {
-	return Update{fact: FactClaudeVersion, key: folder, value: version}
+// SetClaudeVersion writes the Claude Code version the service runs.
+func SetClaudeVersion(s ipc.Service, version string) Update {
+	return Update{fact: Fact(FactClaudeVersion), key: key{service: s}, value: version}
 }
 
 // SetClaudeInUse writes the Claude Code version a service is started with.
@@ -540,16 +557,18 @@ func SetNetwork(reachable bool) Update { return Update{fact: FactNetwork, value:
 
 // SetEnabled writes whether a known folder is enabled.
 func SetEnabled(folder string, enabled bool) Update {
-	return Update{fact: FactEnabled, key: folder, value: enabled}
+	return Update{fact: FactEnabled, key: key{name: folder}, value: enabled}
 }
 
 // RemoveFolder forgets a folder that left the list: its enabled fact, and
 // with it its holds; its service leaves the keeper's desired state.
-func RemoveFolder(folder string) Update { return Update{fact: FactEnabled, key: folder, remove: true} }
+func RemoveFolder(folder string) Update {
+	return Update{fact: FactEnabled, key: key{name: folder}, remove: true}
+}
 
 // SetPathPresent writes whether the folder's path exists.
 func SetPathPresent(folder string, present bool) Update {
-	return Update{fact: FactPathPresent, key: folder, value: present}
+	return Update{fact: FactPathPresent, key: key{name: folder}, value: present}
 }
 
 // SetSettingsVersion writes the version of the confirmed settings in force.
@@ -557,46 +576,47 @@ func SetSettingsVersion(version string) Update {
 	return Update{fact: FactSettingsVersion, value: version}
 }
 
-// SetPluginHealthy writes whether the folder's hook program runs.
-func SetPluginHealthy(folder string, healthy bool) Update {
-	return Update{fact: FactPluginHealthy, key: folder, value: healthy}
+// SetPluginHealthy writes whether the service's hook program runs.
+func SetPluginHealthy(s ipc.Service, healthy bool) Update {
+	return Update{fact: Fact(FactPluginHealthy), key: key{service: s}, value: healthy}
 }
 
 // SetReadOthers writes whether the session read other sessions'
 // text in its current turn.
 func SetReadOthers(session string, read bool) Update {
-	return Update{fact: FactReadOthers, key: session, value: read}
+	return Update{fact: FactReadOthers, key: key{name: session}, value: read}
 }
 
 // SetSession writes what nestbox knows of a session; nil forgets
 // it.
 func SetSession(session string, c *Session) Update {
 	if c == nil {
-		return Update{fact: FactSession, key: session, remove: true}
+		return Update{fact: FactSession, key: key{name: session}, remove: true}
 	}
-	return Update{fact: FactSession, key: session, value: *c}
+	return Update{fact: FactSession, key: key{name: session}, value: *c}
 }
 
 // Apply carries out an update and reports the change, or nil when nothing
 // changed. For busy the change is of the "or" of the sources.
 func (f *Table) Apply(u Update) *Change {
 	switch {
-	case u.fact == FactBusy:
+	case u.fact == Fact(FactBusy):
 		busy, _ := u.value.(bool)
-		before := f.Busy(u.key)
+		of := u.key.service
+		before := f.Busy(of)
 		f.declareSource(u.source)
-		m := f.busy[u.key]
+		m := f.busy[of]
 		if m == nil {
 			m = map[BusySource]bool{}
-			f.busy[u.key] = m
+			f.busy[of] = m
 		}
 		m[u.source] = busy
-		if after := f.Busy(u.key); after != before {
-			return &Change{Fact: FactBusy, Key: u.key, Old: before, New: after}
+		if after := f.Busy(of); after != before {
+			return &Change{Fact: Fact(FactBusy), Service: of, Old: before, New: after}
 		}
 		return nil
 	case u.remove:
-		return f.Unset(u.fact, u.key)
+		return f.unset(u.fact, u.key)
 	}
-	return f.Set(u.fact, u.key, u.value)
+	return f.set(u.fact, u.key, u.value)
 }

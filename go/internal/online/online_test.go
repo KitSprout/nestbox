@@ -185,8 +185,8 @@ func TestARestartForAnUnreachableServiceIsDroppedWhenItIsBackBeforeTheTurnEnds(t
 	f.w.busy("a")
 	f.reconnecting("a", "")
 	f.h.Advance(minutes(5))
-	if len(f.h.W.Waits("a")) != 1 {
-		t.Fatalf("waits %+v", f.h.W.Waits("a"))
+	if len(f.h.W.Waits(ipc.Folder("a"))) != 1 {
+		t.Fatalf("waits %+v", f.h.W.Waits(ipc.Folder("a")))
 	}
 	f.h.Keeper.Output("a", "[10:00:00] Reconnected after 3s\n", "")
 	f.h.Advance(signalInterval)
@@ -265,8 +265,8 @@ func TestARestartAskedForIsRecordedAsThatAfterACrashAndAnUnreachableRun(t *testi
 	f.w.busy("a")
 	f.online("a")
 	pid := f.service("a").PID
-	if len(f.h.W.Waits("a")) != 1 {
-		t.Fatalf("waits %+v", f.h.W.Waits("a"))
+	if len(f.h.W.Waits(ipc.Folder("a"))) != 1 {
+		t.Fatalf("waits %+v", f.h.W.Waits(ipc.Folder("a")))
 	}
 	f.reconnecting("a", "")
 	f.h.Advance(minutes(5))
@@ -373,8 +373,8 @@ func TestALongNetworkLossStopsEveryServiceBeforeClaudeCodeGivesUpAndStartsItOnce
 	f.net.down = false
 	f.h.Advance(keyProbeInterval.Get(f.w.c.Settings()))
 	for _, folder := range []string{"a", core.EntryFolder} {
-		if p := f.service(folder); p.State != ipc.StateRunning || len(f.h.W.Holds(folder)) != 0 {
-			t.Fatalf("%s: not started once the network was back: %+v, holds %+v", folder, p, f.h.W.Holds(folder))
+		if p := f.service(folder); p.State != ipc.StateRunning || len(f.h.W.Holds(ipc.Folder(folder))) != 0 {
+			t.Fatalf("%s: not started once the network was back: %+v, holds %+v", folder, p, f.h.W.Holds(ipc.Folder(folder)))
 		}
 		if lr := f.m.state(folder).lastRestart; lr.Reason != restartNetworkRecovered {
 			t.Fatalf("%s: last restart %+v", folder, lr)
@@ -396,8 +396,8 @@ func TestAServiceStillConnectedIsNotStoppedWhileOnlyTheProbeFails(t *testing.T) 
 	pid := f.service("a").PID
 	f.net.down = true
 	f.h.Advance(minutes(20))
-	if f.service("a").PID != pid || len(f.sentFor(ipc.TypeStop, "a")) != 0 || len(f.h.W.Holds("a")) != 0 {
-		t.Fatalf("a connected service was stopped or held: %+v, holds %+v", f.service("a"), f.h.W.Holds("a"))
+	if f.service("a").PID != pid || len(f.sentFor(ipc.TypeStop, "a")) != 0 || len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("a connected service was stopped or held: %+v, holds %+v", f.service("a"), f.h.W.Holds(ipc.Folder("a")))
 	}
 }
 
@@ -420,8 +420,8 @@ func TestATrialStartThatConnectsWhileTheProbeStillFailsIsKept(t *testing.T) {
 	}
 	f.connect("a")
 	f.h.Advance(minutes(20))
-	if p := f.service("a"); p.PID != pid || len(f.h.W.Holds("a")) != 0 {
-		t.Fatalf("the connected trial run was stopped or held: %+v, holds %+v", p, f.h.W.Holds("a"))
+	if p := f.service("a"); p.PID != pid || len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("the connected trial run was stopped or held: %+v, holds %+v", p, f.h.W.Holds(ipc.Folder("a")))
 	}
 }
 
@@ -525,8 +525,8 @@ func TestARestartAskedForDuringTheHoldIsTheStartOnceTheNetworkIsBack(t *testing.
 		t.Fatalf("last restart %+v", lr)
 	}
 	f.online("a")
-	if f.service("a").PID != pid || len(f.h.W.Waits("a")) != 0 {
-		t.Fatalf("started twice, or a restart still waits: %+v", f.h.W.Waits("a"))
+	if f.service("a").PID != pid || len(f.h.W.Waits(ipc.Folder("a"))) != 0 {
+		t.Fatalf("started twice, or a restart still waits: %+v", f.h.W.Waits(ipc.Folder("a")))
 	}
 }
 
@@ -552,8 +552,8 @@ func TestAFolderHeldForALongNetworkLossIsStartedByTheNextWardensProbe(t *testing
 	}
 	f.net.down = false
 	f.h.Advance(keyProbeInterval.Get(f.w.c.Settings()))
-	if p := f.service("a"); p.State != ipc.StateRunning || len(f.h.W.Holds("a")) != 0 {
-		t.Fatalf("not started by the probe: %+v, holds %+v", p, f.h.W.Holds("a"))
+	if p := f.service("a"); p.State != ipc.StateRunning || len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("not started by the probe: %+v, holds %+v", p, f.h.W.Holds(ipc.Folder("a")))
 	}
 	f.online("a")
 }
@@ -567,12 +567,12 @@ func TestALoginErrorIsSentOnToTheLoginOnceARunAndItsHoldShowsTheFolderNeedingAct
 	if len(f.w.loginChecks) != 1 || f.w.loginChecks[0] != (core.LoginCheck{Folder: "a", Reason: claudetext.NeedLogin}) {
 		t.Fatalf("login checks %+v", f.w.loginChecks)
 	}
-	if len(f.h.W.Holds("a")) != 0 || len(f.h.EventsOf(events.CodeFolderNeedsAction.Name())) != 0 {
+	if len(f.h.W.Holds(ipc.Folder("a"))) != 0 || len(f.h.EventsOf(events.CodeFolderNeedsAction.Name())) != 0 {
 		t.Fatal("online held the folder for the login itself")
 	}
 	// The login's module holds every service: the folder needs action, with
 	// no event of its own, and no run is started.
-	f.w.c.Services().Hold("a", claudetext.NeedLogin)
+	f.w.c.Services().Hold(ipc.Folder("a"), claudetext.NeedLogin)
 	f.h.Settle()
 	f.h.Keeper.Exit("a", 1)
 	f.h.Advance(trialStartInterval * 2)
@@ -584,7 +584,7 @@ func TestALoginErrorIsSentOnToTheLoginOnceARunAndItsHoldShowsTheFolderNeedingAct
 		t.Fatalf("events %+v", f.h.Events(true))
 	}
 	// The login is valid again: the hold ends and the folder comes online.
-	f.w.c.Services().Release("a", claudetext.NeedLogin)
+	f.w.c.Services().Release(ipc.Folder("a"), claudetext.NeedLogin)
 	f.h.Advance(signalInterval)
 	if f.service("a").State != ipc.StateRunning {
 		t.Fatalf("service %+v", f.service("a"))
@@ -598,8 +598,8 @@ func TestAnAccountChangeInTheOutputIsSentOnAndHoldsNothing(t *testing.T) {
 	f.h.Keeper.Output("a", "Remote Control stopped: the signed-in claude.ai account or organization changed on this machine\n", "")
 	f.h.Keeper.Exit("a", 1)
 	f.h.Settle()
-	if len(f.w.loginChecks) != 1 || f.w.loginChecks[0].Reason != claudetext.NeedAccount || len(f.h.W.Holds("a")) != 0 {
-		t.Fatalf("login checks %+v holds %+v", f.w.loginChecks, f.h.W.Holds("a"))
+	if len(f.w.loginChecks) != 1 || f.w.loginChecks[0].Reason != claudetext.NeedAccount || len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("login checks %+v holds %+v", f.w.loginChecks, f.h.W.Holds(ipc.Folder("a")))
 	}
 }
 
@@ -610,7 +610,7 @@ func TestALoginErrorWhileTheProbeFailsIsTheNetworkAndHoldsNothing(t *testing.T) 
 	f.h.Advance(minutes(2)) // the probe has failed
 	f.h.Keeper.Output("a", "Error: You must be logged in to use Remote Control.\n", "")
 	f.h.Advance(signalInterval)
-	if h := f.h.W.Holds("a"); len(h) != 0 {
+	if h := f.h.W.Holds(ipc.Folder("a")); len(h) != 0 {
 		t.Fatalf("holds %+v while the probe fails", h)
 	}
 	if v := f.verdict("a"); v.State == StateNeedsAction {
@@ -675,8 +675,8 @@ func TestExit69WithTheProbeFailingIsTheNetworkNotACause(t *testing.T) {
 	f.h.Advance(keyProbeInterval.Get(f.w.c.Settings()))
 	f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 	f.h.Settle()
-	if len(f.h.W.Holds("a")) != 0 {
-		t.Fatalf("held: %+v", f.h.W.Holds("a"))
+	if len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("held: %+v", f.h.W.Holds(ipc.Folder("a")))
 	}
 }
 
@@ -873,7 +873,7 @@ func TestAHeldFolderIsStillHeldAndRecoversAfterAWardenRestart(t *testing.T) {
 		t.Fatalf("no trial start after the restart: %+v", f.service("a"))
 	}
 	f.online("a")
-	if len(f.open(events.CodeFolderNeedsAction.Name(), "a")) != 0 || len(f.h.W.Holds("a")) != 0 {
+	if len(f.open(events.CodeFolderNeedsAction.Name(), "a")) != 0 || len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
 		t.Fatal("the hold or its event stays")
 	}
 }
@@ -893,8 +893,8 @@ func TestAHeldRemoteControlVariableIsReReadAfterAWardenRestart(t *testing.T) {
 	w.env = nil
 	w.c.Services().InvalidateSpecs()
 	f.h.Advance(signalInterval)
-	if f.service("a").State != ipc.StateRunning || len(f.h.W.Holds("a")) != 0 {
-		t.Fatalf("service %+v holds %+v", f.service("a"), f.h.W.Holds("a"))
+	if f.service("a").State != ipc.StateRunning || len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("service %+v holds %+v", f.service("a"), f.h.W.Holds(ipc.Folder("a")))
 	}
 	f.online("a")
 	if len(f.open(events.CodeFolderNeedsAction.Name(), "a")) != 0 {
@@ -934,7 +934,7 @@ func TestARemoteControlRefusalTheLoginReadCannotSeeHoldsTheFolderWithOneEvent(t 
 		f.wantState("a", StateNeedsAction, reasonLoginInvalid)
 		f.h.Advance(minutes(1))
 		f.online("a")
-		if len(f.open(events.CodeFolderNeedsAction.Name(), "a")) != 0 || len(f.h.W.Holds("a")) != 0 {
+		if len(f.open(events.CodeFolderNeedsAction.Name(), "a")) != 0 || len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
 			t.Fatalf("%s: the hold or its event stays", line)
 		}
 	}
@@ -943,7 +943,7 @@ func TestARemoteControlRefusalTheLoginReadCannotSeeHoldsTheFolderWithOneEvent(t 
 func TestAFolderHeldForNoUsableClaudeCodeNeedsAction(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	f.w.c.Services().Hold("a", reasonClaudeUnavailable)
+	f.w.c.Services().Hold(ipc.Folder("a"), reasonClaudeUnavailable)
 	f.h.Settle()
 	f.h.Keeper.Exit("a", 1)
 	f.h.Advance(signalInterval)
@@ -1129,7 +1129,7 @@ func TestAShortRunWithLinesInItsDebugLogIsReportedNotSilent(t *testing.T) {
 func TestARestartOfAFolderHeldForNoUsableClaudeCodeIsRefused(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	f.w.c.Services().Hold("a", reasonClaudeUnavailable)
+	f.w.c.Services().Hold(ipc.Folder("a"), reasonClaudeUnavailable)
 	f.h.Settle()
 	r := f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a"})
 	if r.OK || r.Error.Exit != api.ExitNoClaude || r.Error.Code != reasonClaudeUnavailable {
@@ -1371,7 +1371,7 @@ func TestARunRefusedAsAlreadyServedIsNotHeldForAVariable(t *testing.T) {
 	f.h.Keeper.Output("a", alreadyServed, "")
 	f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 	f.h.Settle()
-	if h := f.h.W.Holds("a"); len(h) != 0 {
+	if h := f.h.W.Holds(ipc.Folder("a")); len(h) != 0 {
 		t.Fatalf("held: %+v", h)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 )
 
@@ -40,7 +41,7 @@ func (programKeys) Declare(d *decl.Decl) {
 
 func (p programKeys) Start(c core.Core) error {
 	for f, v := range p.versions {
-		c.Publish(facts.SetClaudeVersion(f, v))
+		c.Publish(facts.SetClaudeVersion(ipc.Folder(f), v))
 	}
 	return nil
 }

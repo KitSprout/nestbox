@@ -110,7 +110,7 @@ func TestAServiceBetweenTwoStartsCountsAmongTheRunningParts(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{plugin: "0.9.0"})
 	for _, state := range []string{ipc.StateRunning, ipc.StateExited, ipc.StateBackoff, ipc.StateStopped} {
-		e.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: state, SpecID: e.w.c.Facts().SpecID("a")})
+		e.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: state, SpecID: e.w.c.Facts().SpecID(ipc.Folder("a"))})
 		e.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("entry"), State: ipc.StateStopped})
 		e.Settle()
 		want := "0.9.0"

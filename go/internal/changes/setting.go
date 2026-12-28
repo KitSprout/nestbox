@@ -375,7 +375,7 @@ func (m *Module) effects(d []settings.Change, changeID string, now bool) {
 	}
 	for f := range services {
 		previous := m.previousOptions(changeID, f)
-		for _, wt := range m.c.Services().Waits(f) {
+		for _, wt := range m.c.Services().Waits(ipc.Folder(f)) {
 			// The action replaces one still waiting, whose options never ran:
 			// the values before that one are the ones that worked.
 			if wt.Kind == whenidle.Apply && wt.Module == Name && wt.Name == callbackApplied {
@@ -385,7 +385,7 @@ func (m *Module) effects(d []settings.Change, changeID string, now bool) {
 			}
 		}
 		data, _ := json.Marshal(appliedData{Change: changeID, Previous: previous})
-		m.c.Services().WhenIdle(f, whenidle.Action{Kind: whenidle.Apply, Name: callbackApplied, Reason: restartApply, Data: data, Now: now})
+		m.c.Services().WhenIdle(ipc.Folder(f), whenidle.Action{Kind: whenidle.Apply, Name: callbackApplied, Reason: restartApply, Data: data, Now: now})
 	}
 }
 
@@ -462,7 +462,8 @@ type apply struct {
 
 // onApplied runs when the folder is idle and its new spec is about to go
 // out: the fall-back watch starts.
-func (m *Module) onApplied(folder string, data json.RawMessage) {
+func (m *Module) onApplied(of ipc.Service, data json.RawMessage) {
+	folder := of.Name
 	var d appliedData
 	_ = json.Unmarshal(data, &d)
 	if len(d.Previous) == 0 {
@@ -482,7 +483,7 @@ func (m *Module) watch(folder string, ap apply) {
 	}
 	ap.timer = m.c.At(ap.Restarted.Add(api.OnlineWait), core.Judge, "changes_online_wait", func() {
 		if cur, ok := m.applies[folder]; ok && cur.Change == ap.Change {
-			if m.c.Facts().Online(folder).State == "online" {
+			if m.c.Facts().Online(ipc.Folder(folder)).State == "online" {
 				m.endWatch(folder, cur)
 				return
 			}
@@ -501,7 +502,7 @@ func (m *Module) watch(folder string, ap apply) {
 // alreadyServed reports whether Claude Code refuses the folder's service for
 // now, whatever its start options.
 func (m *Module) alreadyServed(folder string) bool {
-	return m.c.Facts().Online(folder).Reason == facts.ReasonAlreadyServed
+	return m.c.Facts().Online(ipc.Folder(folder)).Reason == facts.ReasonAlreadyServed
 }
 
 // onOnline ends the watch when the service came online with its new options.
@@ -510,8 +511,8 @@ func (m *Module) onOnline(ch facts.Change) {
 	if !ok || v.State != "online" {
 		return
 	}
-	if ap, ok := m.applies[ch.Key]; ok {
-		m.endWatch(ch.Key, ap)
+	if ap, ok := m.applies[ch.Service.Name]; ok {
+		m.endWatch(ch.Service.Name, ap)
 	}
 }
 
@@ -521,35 +522,36 @@ func (m *Module) onService(ch facts.Change) {
 	if !ok {
 		return
 	}
-	ap, ok := m.applies[ch.Key]
+	folder := ch.Service.Name
+	ap, ok := m.applies[folder]
 	if !ok {
 		return
 	}
 	switch {
 	case sp.State == ipc.StateRunning:
 		ap.started = true
-		m.applies[ch.Key] = ap
+		m.applies[folder] = ap
 		return
 	case sp.State != ipc.StateExited || !ap.started:
 		return
 	}
 	ap.started = false
-	m.applies[ch.Key] = ap
+	m.applies[folder] = ap
 	if !failedRun(sp) {
 		return // a run the keeper was asked to end, for a restart another module asked for
 	}
-	if m.alreadyServed(ch.Key) {
+	if m.alreadyServed(folder) {
 		return
 	}
 	ap.Tries++
-	m.applies[ch.Key] = ap
-	m.saveApply(ch.Key, ap)
+	m.applies[folder] = ap
+	m.saveApply(folder, ap)
 	if ap.Tries >= fallbackTries {
 		why := fmt.Sprintf("the service stopped %d times", ap.Tries)
 		if sp.ExitCode != nil {
 			why += fmt.Sprintf(", last exit status %d", *sp.ExitCode)
 		}
-		m.fallBack(ch.Key, why)
+		m.fallBack(folder, why)
 	}
 }
 
@@ -619,7 +621,7 @@ func (m *Module) fallBack(folder, why string) {
 			ON CONFLICT (folder) DO UPDATE SET at = excluded.at`, folder, m.c.Now().UTC().Format(time.RFC3339Nano))
 		return err
 	})
-	m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Apply, Name: callbackApplied, Reason: restartApply, Now: true})
+	m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Apply, Name: callbackApplied, Reason: restartApply, Now: true})
 	// The event carries the end of the service's last output, which the keeper
 	// holds; it is recorded without it if the keeper does not answer in time.
 	recorded := false

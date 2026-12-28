@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -94,7 +95,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifyExtensionChanged, core.Act, m.changed))
 	c.On(core.OnNotify(core.NotifyLoginRead, core.Act, m.loginRead))
 	c.On(core.OnNotify(core.NotifyUsageKept, core.Act, m.usageKept))
-	c.On(core.OnFact(facts.FactSpec, core.Act, func(ch facts.Change) {
+	c.On(core.OnService(facts.FactSpec, decl.RunsClaudeCode, core.Act, func(ch facts.Change) {
 		if ch.New != nil && ch.Old == nil {
 			m.look() // the first environment to run a program in
 		}

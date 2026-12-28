@@ -138,7 +138,7 @@ func TestOnAnOlderPluginSignalsAndToolsPauseAndTheFolderIsJudgedFromItsTranscrip
 	if got := w.list(true); len(got) != 0 {
 		t.Fatalf("a refused signal registered a session: %+v", got)
 	}
-	if !w.W.Facts().PluginBehind("web") {
+	if !w.W.Facts().PluginBehind(ipc.Folder("web")) {
 		t.Fatal("the folder is not marked as needing a restart")
 	}
 	// Its session process runs a turn: busy while the copy shows the
@@ -161,7 +161,7 @@ func TestOnAnOlderPluginSignalsAndToolsPauseAndTheFolderIsJudgedFromItsTranscrip
 	var got *api.Response
 	w.W.Request(coretest.HookOf("web", "cse_q", "SessionStart"), req, func(r api.Response) { got = &r })
 	w.Settle()
-	if got == nil || !got.OK || w.W.Facts().PluginBehind("web") {
+	if got == nil || !got.OK || w.W.Facts().PluginBehind(ipc.Folder("web")) {
 		t.Fatalf("after the restart: %+v", got)
 	}
 }

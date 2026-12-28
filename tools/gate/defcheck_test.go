@@ -50,6 +50,8 @@ type Format struct{ Name, Label string }
 
 type HookEvent struct{ Name, Doc string }
 
+type ServiceKind struct{ Name, Doc string }
+
 const (
 	HookStop  = "Stop"
 	HookStart = "SessionStart"
@@ -68,6 +70,8 @@ func (d *Decl) Command(c ...Command)     {}
 func (d *Decl) Limit(l ...Limit)         {}
 func (d *Decl) Format(f ...Format)       {}
 func (d *Decl) HookEvent(h ...HookEvent) {}
+
+func (d *Decl) ServiceKind(k ...ServiceKind) {}
 `,
 	"go/internal/settings/settings.go": `package settings
 
@@ -428,7 +432,11 @@ func Declare(d *decl.Decl) {
 	d.Limit(returned())
 	d.HookEvent(decl.HookEvent{Name: "Stop", Doc: "Again."}, decl.HookEvent{Name: "Unheard", Doc: "Never subscribed to."},
 		decl.HookEvent{Name: "bad_name", Doc: "Not Claude Code's."}, decl.HookEvent{Name: "Undescribed"})
+	d.ServiceKind(decl.ServiceKind{Name: "folder", Doc: "A folder's."}, decl.ServiceKind{Name: "folder", Doc: "Again."},
+		decl.ServiceKind{Name: "One-shot", Doc: "A run's."}, decl.ServiceKind{Name: "stream"})
 }
+
+var kindLost = decl.ServiceKind{Name: "kind_lost", Doc: "Never given."}
 
 var lost = []decl.HookEvent{{Name: "Lost", Doc: "Never given."}}
 
@@ -603,6 +611,10 @@ func emitOwn(s *Store) { s.Emit(codeOwn, "x") }
 		{"online.go", `hook event "bad_name" is not a name as Claude Code writes its hook events`},
 		{"online.go", `hook event "Undescribed" has no Doc`},
 		{"online.go", `hook event "Lost" is never given to its declaration with Decl.HookEvent`},
+		{"online.go", `kind of service "folder" is declared again`},
+		{"online.go", `kind of service "One-shot" is not a lowercase name`},
+		{"online.go", `kind of service "stream" has no Doc`},
+		{"online.go", `kind of service "kind_lost" is never given to its declaration with Decl.ServiceKind`},
 		{"online.go", `hook event "Stpo" is used, and is not declared`},
 		{"online.go", `hook event "Sessionend" is used, and is not declared`},
 		{"online.go", `hook event "Listed" is used, and is not declared`},

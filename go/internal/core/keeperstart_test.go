@@ -33,7 +33,7 @@ func startedKeeper(t *testing.T, folders ...string) (*coretest.Harness, *newVers
 		c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) { d.Exe, d.Missing = m.exe, m.missing }))
 		c.On(core.OnKeeper(func(msg ipc.Message) {
 			if s := msg.Proc; s != nil && s.State == ipc.StateRunning {
-				sp, _ := c.Facts().Spec(s.Name)
+				sp, _ := c.Facts().Spec(ipc.Folder(s.Name))
 				m.started = append(m.started, s.Name+" "+sp.Exe)
 			}
 		}))
@@ -103,13 +103,13 @@ func TestADisabledFolderHasTheNewSpecWhenItIsEnabledAfterAnUpdate(t *testing.T) 
 func TestAWaitingRestartIsCarriedOutOnceTheNewSpecCanBeBuilt(t *testing.T) {
 	h, m := startedKeeper(t, "web")
 	m.exe = "/v/1.1.0"
-	m.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
-	m.c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "nestbox_update"})
+	m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
+	m.c.Services().WhenIdle(ipc.Folder("web"), whenidle.Action{Kind: whenidle.Restart, Reason: "nestbox_update"})
 	h.Settle()
 	m.missing = "not read yet"
 	h.Restart()
 	m.started = nil
-	m.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), false))
 	h.Settle()
 	m.wantStarted(t, "while the spec cannot be built")
 	m.missing = ""

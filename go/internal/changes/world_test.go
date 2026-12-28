@@ -23,6 +23,7 @@ import (
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
@@ -98,7 +99,7 @@ func (o *others) Start(c core.Core) error {
 		}
 		return o.says(key, folder)
 	}))
-	c.On(core.OnIdle("noop", func(string, json.RawMessage) {}))
+	c.On(core.OnIdle("noop", func(ipc.Service, json.RawMessage) {}))
 	if o.noKey {
 		c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {
 			b.Host("nestbox_update", map[string]any{"mode": "off", "last_outcome": "no_key"}, "nestbox updates")
@@ -107,7 +108,7 @@ func (o *others) Start(c core.Core) error {
 	if o.restarts != nil {
 		c.On(core.OnNotify(whenidle.NotifyRestart, core.Observe, func(d any) { *o.restarts = append(*o.restarts, d.(whenidle.Restarting)) }))
 	}
-	c.Publish(facts.SetClaudeVersion("web", "2.1.350"))
+	c.Publish(facts.SetClaudeVersion(ipc.Folder("web"), "2.1.350"))
 	for _, k := range []string{"folder_add", "folder_remove"} {
 		c.Changes().Register(change.Kind{Name: k,
 			Plan: func(r change.PlanRequest) (change.Plan, error) {
@@ -116,7 +117,7 @@ func (o *others) Start(c core.Core) error {
 			Apply: func(a *change.Applying) { o.listed = append(o.listed, a.Change.Content); a.Done() }})
 	}
 	for _, f := range []string{core.EntryFolder, "web"} {
-		c.Publish(facts.SetBusy(facts.BusySessions, f, false))
+		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), false))
 	}
 	if o.spec {
 		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {

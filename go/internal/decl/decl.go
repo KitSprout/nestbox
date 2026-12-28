@@ -1,7 +1,7 @@
 // Package decl holds the declarations each module fills in: its settings
 // keys, event codes, warden operations, session tools, terminal
-// commands, database tables and migrations, marked limits and the hook events
-// of its plugin. Every name is
+// commands, database tables and migrations, marked limits, the hook events
+// of its plugin and kinds of service. Every name is
 // declared once, by the module that owns it; help, the tool list, settings
 // validation and the generated reference are built from these values, so any
 // role of the executable can read them without starting the warden. The
@@ -566,6 +566,8 @@ type Decl struct {
 	hooks      []HookEvent
 	formats    []Format
 	converters []Converter
+
+	serviceKinds []ServiceKind
 }
 
 // New starts the declarations of a module.
@@ -583,6 +585,8 @@ func (d *Decl) HookEvent(h ...HookEvent) { d.hooks = append(d.hooks, h...) }
 func (d *Decl) Format(f ...Format)       { d.formats = append(d.formats, f...) }
 func (d *Decl) Converter(c ...Converter) { d.converters = append(d.converters, c...) }
 
+func (d *Decl) ServiceKind(k ...ServiceKind) { d.serviceKinds = append(d.serviceKinds, k...) }
+
 func (d *Decl) Module() string          { return d.module }
 func (d *Decl) Keys() []Key             { return d.keys }
 func (d *Decl) Codes() []Code           { return d.codes }
@@ -596,6 +600,8 @@ func (d *Decl) Limits() []Limit         { return d.limits }
 func (d *Decl) HookEvents() []HookEvent { return d.hooks }
 func (d *Decl) Formats() []Format       { return d.formats }
 func (d *Decl) Converters() []Converter { return d.converters }
+
+func (d *Decl) ServiceKinds() []ServiceKind { return d.serviceKinds }
 
 // A shape is what the names of a kind of declaration look like, and the words
 // for it; the zero shape takes any name.
@@ -620,7 +626,7 @@ var (
 // A new kind takes its type, a field and two methods of Decl, a line here and a
 // row in the gate (tools/gate/registries.go). The gate sees that each member is
 // given to a Decl, and used where the kind has a use beside being declared;
-// tools, commands, limits and formats have none.
+// tools, commands, limits, formats and kinds of service have none.
 var registries = []registry{
 	members("settings key", keyName, (*Decl).Keys, Key.Name, nil),
 	members("event code", wordName, (*Decl).Codes, Code.Name, nil),
@@ -632,6 +638,7 @@ var registries = []registry{
 	members("limit", shape{}, (*Decl).Limits, func(l Limit) string { return l.Name }, nil),
 	members("hook event", hookName, (*Decl).HookEvents, func(h HookEvent) string { return h.Name }, (*checker).hookEvent),
 	members("format", shape{}, (*Decl).Formats, func(f Format) string { return f.Name }, nil), // and checkFormats
+	members("kind of service", wordName, (*Decl).ServiceKinds, func(k ServiceKind) string { return k.Name }, (*checker).serviceKind),
 }
 
 // registry checks one kind of declaration of a module.
@@ -682,7 +689,7 @@ func (c *checker) claim(what, name, module string) {
 // a name of the wrong shape, a tool or command calling an undeclared
 // operation, a tool off the rule for its name (toolName), a tool description
 // that is not one sentence, a tool without a group, migration versions that do not rise 1, 2, 3 and so on, a hook event
-// whose description is not one sentence, and a long-kept format or a converter that checkFormats refuses.
+// or kind of service whose description is not one sentence, and a long-kept format or a converter that checkFormats refuses.
 func Check(decls ...*Decl) []error {
 	c := &checker{owners: map[string]map[string]string{}, ops: map[string]OpKind{}, commands: map[string]Command{}}
 	for _, d := range decls {
@@ -753,6 +760,12 @@ func (c *checker) command(cmd Command) {
 func (c *checker) hookEvent(h HookEvent) {
 	if !oneSentence(h.Doc) {
 		c.bad("hook event %q: the description must be one sentence starting with a capital letter", h.Name)
+	}
+}
+
+func (c *checker) serviceKind(k ServiceKind) {
+	if !oneSentence(k.Doc) {
+		c.bad("kind of service %q: the description must be one sentence starting with a capital letter", k.Name)
 	}
 }
 

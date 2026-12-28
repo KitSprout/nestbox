@@ -35,13 +35,13 @@ func (s *sample) Start(c core.Core) error {
 	s.c = c
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe = "/c/claude" }))
 	c.Handle("sample_restart", func(call *core.Call) {
-		c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "requested"})
+		c.Services().WhenIdle(ipc.Folder("web"), whenidle.Action{Kind: whenidle.Restart, Reason: "requested"})
 		call.Reply(struct{}{})
 	})
 	var check func()
 	check = func() {
 		s.checks++
-		if srv, ok := c.Facts().Service("web"); ok && srv.State == ipc.StateStopped {
+		if srv, ok := c.Facts().Service(ipc.Folder("web")); ok && srv.State == ipc.StateStopped {
 			c.Emit(codeSample, events.Occurrence{Folder: "web", What: "web is stopped"})
 		} else {
 			c.Resolve(codeSample, "web", "")
@@ -71,7 +71,7 @@ func TestTheHarnessRunsAModuleAgainstTheFakeKeeperAndClock(t *testing.T) {
 		t.Fatalf("events %+v", ev)
 	}
 	sessions := s.c // the sample stands in for the busy source too
-	sessions.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	sessions.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
 	if r := h.Call(coretest.Terminal(), true, "sample_restart", nil); !r.OK {
 		t.Fatalf("%+v", r)
 	}
@@ -79,7 +79,7 @@ func TestTheHarnessRunsAModuleAgainstTheFakeKeeperAndClock(t *testing.T) {
 		t.Fatal("restarted while busy")
 	}
 	h.Restart()
-	s.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	s.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), false))
 	h.Settle()
 	if m, ok := h.Keeper.Last(ipc.TypeRestart); !ok || m.Name != "web" {
 		t.Fatal("the waiting restart was lost over the warden restart")

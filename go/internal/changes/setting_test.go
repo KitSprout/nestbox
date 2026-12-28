@@ -96,7 +96,7 @@ func TestAStartOptionFromTheEntryAppliesOnlyOnceConfirmedAndRestartsWhenIdle(t *
 	if !strings.Contains(readFile(t, w.Layout.FolderSettings()), `permission_mode = "plan"`) {
 		t.Fatalf("folders.toml:\n%s", readFile(t, w.Layout.FolderSettings()))
 	}
-	if waits := w.W.Waits("web"); len(waits) != 0 {
+	if waits := w.W.Waits(ipc.Folder("web")); len(waits) != 0 {
 		t.Fatalf("the apply still waits though the folder is idle: %+v", waits)
 	}
 }
@@ -367,7 +367,7 @@ func TestTheFallBackEventIsRecordedWithoutOutputWhenTheKeeperDoesNotAnswer(t *te
 func TestAnUnrecognizedStartOptionIsAcceptedWaitsForTheFolderToBeIdleAndThenSaysItIsInUse(t *testing.T) {
 	t.Parallel()
 	w := newWorldWith(t, "", &others{spec: true})
-	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.service.extra_flags", "value": `["--not-a-known-option"]`, "folder": "web", "now": false}))
 	if !p.NeedsConfirm || !strings.Contains(p.Description, "next restart") {
@@ -383,7 +383,7 @@ func TestAnUnrecognizedStartOptionIsAcceptedWaitsForTheFolderToBeIdleAndThenSays
 		!strings.Contains(renderSettings(t, s), "\nStart options until the restart: --capacity 0\n") {
 		t.Fatalf("while the folder is busy: running %+v notes %v", s.Running, s.Notes)
 	}
-	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), false))
 	w.Settle()
 	s = w.show(coretest.Other(), view.ShowArgs{Folder: "web"})
 	if s.Running == nil || s.Running.PendingRestart || len(s.Running.Waiting) != 0 {
@@ -465,7 +465,7 @@ func TestTheRolledBackMarkClearsWhenNewStartOptionsComeOnlineAndStaysCleared(t *
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.capacity", "value": "9", "folder": "web"}))
 	w.confirmInEntry(p)
-	w.o.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
+	w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online"}))
 	w.Settle()
 	if v := w.o.c.Status().Folders["web"]["settings_rolled_back"]; v.Value != false {
 		t.Fatal("the mark stayed after the new options came online")
@@ -502,9 +502,9 @@ func (w *world) putBack(options ...string) {
 
 func TestStartOptionsChangedWhileTheFolderIsBusyAllFallBack(t *testing.T) {
 	w := newWorldWith(t, "", &others{spec: true})
-	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
 	w.setInEntry(false, [2]string{"folder.capacity", "8"}, [2]string{"folder.permission_mode", "plan"})
-	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), false))
 	w.Settle()
 	w.Advance(3*time.Minute + time.Second)
 	w.putBack("capacity", "permission_mode")
@@ -512,9 +512,9 @@ func TestStartOptionsChangedWhileTheFolderIsBusyAllFallBack(t *testing.T) {
 
 func TestAStartOptionChangedTwiceWhileBusyFallsBackToTheOneThatWorked(t *testing.T) {
 	w := newWorldWith(t, "", &others{spec: true})
-	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
 	w.setInEntry(false, [2]string{"folder.capacity", "8"}, [2]string{"folder.capacity", "9"})
-	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), false))
 	w.Settle()
 	w.Advance(3*time.Minute + time.Second)
 	w.putBack("capacity")
@@ -538,7 +538,7 @@ func TestStartOptionsDoNotFallBackWhileClaudeCodeStillHoldsTheFolder(t *testing.
 	w.confirmCapacity()
 	w.Settle()
 	served := facts.Verdict{State: "starting", Reason: facts.ReasonAlreadyServed}
-	w.o.c.Publish(facts.SetOnline("web", served))
+	w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), served))
 	for range 5 {
 		w.Settle()
 		w.Keeper.Exit("web", 69)
@@ -548,7 +548,7 @@ func TestStartOptionsDoNotFallBackWhileClaudeCodeStillHoldsTheFolder(t *testing.
 		t.Fatalf("fell back: %+v", v)
 	}
 	// It is judged again once the folder is let go.
-	w.o.c.Publish(facts.SetOnline("web", facts.Verdict{State: "down", Reason: "exit 1"}))
+	w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "down", Reason: "exit 1"}))
 	w.Advance(3*time.Minute + time.Second)
 	if v := keyCapacity.For(w.o.c.Settings(), "web"); v.Set {
 		t.Fatalf("not fallen back: %+v", v)

@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/ipc"
 )
 
 // sourceVersions is where the status says the version fields come from.
@@ -23,7 +24,7 @@ func (m *Module) status(b *statusdoc.Builder) {
 	b.Host("claude_code", map[string]string{"state": state, "version": m.active, "reason": reason}, sourceVersions)
 	b.Host("claude_update", m.updateState(), sourceVersions)
 	for _, f := range m.c.Facts().Folders() {
-		if v := m.c.Facts().ClaudeVersion(f); v != "" {
+		if v := m.c.Facts().ClaudeVersion(ipc.Folder(f)); v != "" {
 			b.Folder(f, "version", v, sourceVersions)
 		}
 		var pending any // none waiting: the member is there, empty

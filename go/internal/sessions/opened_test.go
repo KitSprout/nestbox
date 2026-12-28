@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
+	"nestbox/internal/ipc"
 	"nestbox/internal/proc"
 	"nestbox/internal/sessions"
 	"nestbox/internal/store"
@@ -47,7 +48,7 @@ func TestASessionNestboxClaudeOpensIsListedUntilItsProcessEnds(t *testing.T) {
 		if e == nil || e.Folder != "web" || e.Kind != "manual" || e.State != "active" || e.Activity != "idle" || e.Address != "" {
 			t.Fatalf("%s: listed as %+v", c.name, e)
 		}
-		if w.c.Facts().Busy("web") {
+		if w.c.Facts().Busy(ipc.Folder("web")) {
 			t.Fatalf("%s: it makes its folder busy", c.name)
 		}
 		w.Restart()

@@ -33,7 +33,7 @@ func TestEveryServiceGetsTheInstalledVersion(t *testing.T) {
 		if got := e.exeOf(f); got != e.Layout.ClaudeExe(oldV) {
 			t.Fatalf("%s runs %q", f, got)
 		}
-		if v := e.W.Facts().ClaudeVersion(f); v != oldV {
+		if v := e.W.Facts().ClaudeVersion(ipc.Folder(f)); v != oldV {
 			t.Fatalf("%s version fact %q", f, v)
 		}
 	}
@@ -84,8 +84,8 @@ func TestANewVersionRollsOutOneIdleFolderAtATime(t *testing.T) {
 		e.exeOf(core.EntryFolder) != e.Layout.ClaudeExe(oldV) {
 		t.Fatalf("a %q b %q entry %q", e.exeOf("a"), e.exeOf("b"), e.exeOf(core.EntryFolder))
 	}
-	if e.W.Facts().ClaudeVersion("a") != newV || e.versionState(newV) != "canary" {
-		t.Fatalf("fact %q state %q", e.W.Facts().ClaudeVersion("a"), e.versionState(newV))
+	if e.W.Facts().ClaudeVersion(ipc.Folder("a")) != newV || e.versionState(newV) != "canary" {
+		t.Fatalf("fact %q state %q", e.W.Facts().ClaudeVersion(ipc.Folder("a")), e.versionState(newV))
 	}
 	// A hook signal from the canary's session: it passes; the entry follows.
 	e.Signal("a", "c1", "SessionStart", nil)
@@ -491,9 +491,9 @@ func TestNothingUsableHoldsTheServicesAndARepairAfterAWardenRestartReleasesThem(
 	e := newEnv(t, setup{})
 	breakOld(t, e.Layout)
 	e.Advance(executableCheckInterval)
-	if evs := e.EventsOf("claude_unavailable"); len(e.W.Holds("a")) != 1 || len(evs) != 1 ||
+	if evs := e.EventsOf("claude_unavailable"); len(e.W.Holds(ipc.Folder("a"))) != 1 || len(evs) != 1 ||
 		!strings.HasPrefix(evs[0].ToDo, "Run 'nestbox update run'") {
-		t.Fatalf("holds %+v events %+v", e.W.Holds("a"), evs)
+		t.Fatalf("holds %+v events %+v", e.W.Holds(ipc.Folder("a")), evs)
 	}
 	if cc, _ := e.w.c.Status().Host["claude_code"].Value.(map[string]string); cc["state"] != "unavailable" {
 		t.Fatalf("status %+v", cc)
@@ -508,8 +508,8 @@ func TestNothingUsableHoldsTheServicesAndARepairAfterAWardenRestartReleasesThem(
 	e.Restart()
 	e.Keeper.Hello()
 	e.Settle()
-	if len(e.W.Holds("a")) != 0 {
-		t.Fatalf("holds %+v", e.W.Holds("a"))
+	if len(e.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("holds %+v", e.W.Holds(ipc.Folder("a")))
 	}
 	open := 0
 	for _, ev := range e.Events(false) {
@@ -548,7 +548,7 @@ func TestAnOSRefusedStartChecksTheContent(t *testing.T) {
 func TestAHeldFolderIsNeverTheCanaryAndTakesTheVersionAtItsNextStart(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	e.w.c.Services().Hold("a", "path_missing")
+	e.w.c.Services().Hold(ipc.Folder("a"), "path_missing")
 	e.Settle()
 	e.Keeper.Exit("a", 1) // its folder is gone: the service ended
 	e.Settle()
@@ -574,7 +574,7 @@ func TestAHeldRunningFolderDoesNotStallTheRolloutAcrossAWardenRestart(t *testing
 	e := newEnv(t, setup{})
 	// A login hold leaves the running service running; a switch ordered on it
 	// would wait for the hold's end.
-	e.w.c.Services().Hold("a", "login_invalid")
+	e.w.c.Services().Hold(ipc.Folder("a"), "login_invalid")
 	e.Settle()
 	e.publish(newV)
 	e.updateNow()
@@ -629,8 +629,8 @@ func TestALoginHoldDuringTheCanaryWaitDoesNotMarkTheVersionAlsoAfterAWardenResta
 	e := newEnv(t, setup{})
 	e.publish(newV)
 	e.updateNow()
-	e.w.c.Services().Hold("a", "login_invalid")
-	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "needs_action", Reason: "login_invalid"}))
+	e.w.c.Services().Hold(ipc.Folder("a"), "login_invalid")
+	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "needs_action", Reason: "login_invalid"}))
 	e.Settle()
 	e.Advance(api.OnlineWait)
 	e.Restart()
@@ -641,8 +641,8 @@ func TestALoginHoldDuringTheCanaryWaitDoesNotMarkTheVersionAlsoAfterAWardenResta
 		t.Fatalf("state %q rollout %+v", e.versionState(newV), e.m.ro)
 	}
 	// The login is valid again: the canary is judged on its own.
-	e.w.c.Services().Release("a", "login_invalid")
-	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "online"}))
+	e.w.c.Services().Release(ipc.Folder("a"), "login_invalid")
+	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "online"}))
 	e.Signal("a", "c1", "SessionStart", nil)
 	if e.versionState(newV) != "active" {
 		t.Fatalf("state %q rollout %+v", e.versionState(newV), e.m.ro)
@@ -694,7 +694,7 @@ func TestARepairDownloadWhoseSHA256DiffersFromTheRecordedOneIsNotUsed(t *testing
 func TestAPluginRestartWaitingPastTheDelayGetsTheSameEventNamingWhatWaits(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{folders: []string{"a", "b"}, world: func(w *world) { w.busy["b"], w.delay = true, "10m" }})
-	e.w.c.Services().WhenIdle("b", whenidle.Action{Kind: whenidle.Restart, Reason: "nestbox_update"})
+	e.w.c.Services().WhenIdle(ipc.Folder("b"), whenidle.Action{Kind: whenidle.Restart, Reason: "nestbox_update"})
 	e.Settle()
 	e.Advance(10 * time.Minute)
 	e.w.c.Notify(core.NotifySweep, nil)

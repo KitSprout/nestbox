@@ -84,6 +84,9 @@ type Options struct {
 	// request to the keeper, and the wait before a silent keeper is ended);
 	// zero or less means 1. Only a test build sets it.
 	TimerScale float64
+	// Told, when set, hears of each change of a service's fact that a
+	// subscriber is given, with the module that subscribed, for the tests.
+	Told func(module string, c facts.Change)
 }
 
 // KeeperLink sends messages to the keeper.
@@ -138,7 +141,7 @@ type Warden struct {
 	keeperSubs     []func(ipc.Message)
 	extServices    []func() ([]ipc.LaunchSpec, []ipc.Service)
 	updateSubs     []subscriber[func(*UpdateRequest)]
-	idleFns        map[string]func(string, []byte)
+	idleFns        map[string]func(ipc.Service, []byte)
 	specParts      []SpecContributor
 	startInputs    []func(done func()) bool
 	statusParts    []statusdoc.Part
@@ -162,8 +165,9 @@ type Warden struct {
 	modeReader         func(folder string) string
 	handPlacer         func(session string) (folder, id string, service bool)
 
-	holds  map[string]map[holdKey]time.Time // folder -> holds
-	waits  map[string][]whenidle.Wait       // folder -> waiting actions
+	kinds  decl.ServiceKinds
+	holds  map[ipc.Service]map[holdKey]time.Time
+	waits  map[ipc.Service][]whenidle.Wait
 	keeper keeperState
 
 	changes *change.Service
@@ -198,8 +202,8 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		routes: map[string]Handler{}, signalSubs: map[string][]subscriber[func(Signal)]{},
 		handSubs: map[string][]subscriber[func(Signal)]{},
 		factSubs: map[facts.Fact][]subscriber[func(facts.Change)]{}, factOwner: map[facts.Fact]string{}, notifySubs: map[string][]subscriber[func(any)]{},
-		idleFns: map[string]func(string, []byte){}, holds: map[string]map[holdKey]time.Time{},
-		waits: map[string][]whenidle.Wait{}, refusals: map[string]time.Time{}, signalIDs: socket.NewSignalIDs(signalIDsKept)}
+		idleFns: map[string]func(ipc.Service, []byte){}, holds: map[ipc.Service]map[holdKey]time.Time{},
+		waits: map[ipc.Service][]whenidle.Wait{}, refusals: map[string]time.Time{}, signalIDs: socket.NewSignalIDs(signalIDsKept)}
 	w.plugin = o.PluginProtocol
 	if w.plugin == 0 {
 		w.plugin = api.PluginProtocol
@@ -214,6 +218,7 @@ func New(o Options, mods ...Module) (*Warden, error) {
 	}
 	var keys []decl.Key
 	w.forms = decl.PublicForms(w.decls)
+	w.kinds = decl.ServiceKindsOf(w.decls)
 	for _, d := range w.decls {
 		keys = append(keys, d.Keys()...)
 		for _, op := range d.Ops() {
@@ -483,20 +488,20 @@ func (w *Warden) joinTx(ctx context.Context, fn func(*store.Tx) error) error {
 	})
 }
 
-// write runs one write of the core through tx and applies after, its change
+// write runs one write of the core about one service through tx and applies after, its change
 // of the core's memory, once that is committed: with the caller's transaction
 // at its commit (never on a rollback), else at once. A failed write is logged
 // and applied all the same, so the keeper and the loop still follow it.
-func (w *Warden) write(op, what string, fn func(*store.Tx) error, after func(), kv ...any) {
+func (w *Warden) write(op, what string, fn func(*store.Tx) error, after func(), of ipc.Service) {
 	if tx := w.openTx.Load(); tx != nil {
 		if err := fn(tx); err != nil {
-			w.log.WarnErr(op, logx.Code(err, "db_write"), what, kv...)
+			w.logOf(of).WarnErr(op, logx.Code(err, "db_write"), what)
 		}
 		tx.AfterCommit(after)
 		return
 	}
 	if err := w.tx(fn); err != nil {
-		w.log.WarnErr(op, logx.Code(err, "db_write"), what, kv...)
+		w.logOf(of).WarnErr(op, logx.Code(err, "db_write"), what)
 	}
 	after()
 }

@@ -480,8 +480,8 @@ func (m *Module) working() []string {
 	f := m.c.Facts()
 	var out []string
 	for _, folder := range f.Folders() {
-		s, ok := f.Service(folder)
-		if en, _ := f.Enabled(folder); en && ok && s.State == ipc.StateRunning && f.Busy(folder) {
+		s, ok := f.Service(ipc.Folder(folder))
+		if en, _ := f.Enabled(folder); en && ok && s.State == ipc.StateRunning && f.Busy(ipc.Folder(folder)) {
 			out = append(out, folder)
 		}
 	}

@@ -143,7 +143,7 @@ func (w *world) Start(c core.Core) error {
 	w.c = c
 	for _, f := range append([]string{core.EntryFolder}, w.folders...) {
 		c.Publish(facts.SetEnabled(f, true))
-		c.Publish(facts.SetBusy(facts.BusySessions, f, false))
+		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), false))
 	}
 	// The sessions' records: session-1 has an address.
 	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
@@ -160,7 +160,7 @@ func (w *world) Start(c core.Core) error {
 func (w *world) add(folder string) {
 	w.folders = append(w.folders, folder)
 	w.c.Publish(facts.SetEnabled(folder, true))
-	w.c.Publish(facts.SetBusy(facts.BusySessions, folder, false))
+	w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(folder), false))
 	w.c.Services().InvalidateSpecs()
 }
 
@@ -238,7 +238,7 @@ func (f *fixture) open(code string) []events.Event {
 func (f *fixture) loginHolds() map[string]bool {
 	out := map[string]bool{}
 	for _, folder := range f.h.W.Facts().Folders() {
-		for _, h := range f.h.W.Holds(folder) {
+		for _, h := range f.h.W.Holds(ipc.Folder(folder)) {
 			if h.Module == login.Name {
 				out[folder] = true
 			}
@@ -248,7 +248,7 @@ func (f *fixture) loginHolds() map[string]bool {
 }
 
 func (f *fixture) service(folder string) ipc.ServiceProc {
-	p, _ := f.h.W.Facts().Service(folder)
+	p, _ := f.h.W.Facts().Service(ipc.Folder(folder))
 	return p
 }
 

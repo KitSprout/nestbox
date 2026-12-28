@@ -87,8 +87,8 @@ func (h *handle) Notify(name string, data any) { h.w.notify(name, data) }
 // it again with the services untouched.
 func (h *handle) Exit() { h.w.exit() }
 
-// On registers a subscription made by OnSignal, OnFact, OnNotify, OnKeeper,
-// OnUpdate or OnIdle.
+// On registers a subscription made by OnSignal, OnFact, OnService, OnNotify,
+// OnKeeper, OnUpdate or OnIdle.
 func (h *handle) On(s Subscription) {
 	if s.add != nil {
 		s.add(h)
@@ -118,11 +118,35 @@ func OnHandSignal(event string, p Phase, f func(Signal)) Subscription {
 	}}
 }
 
-// OnFact subscribes to changes of a fact.
+// OnFact subscribes to changes of a fact that is about no service.
 func OnFact(f facts.Fact, p Phase, fn func(facts.Change)) Subscription {
+	if f.OfService() {
+		panic(fmt.Sprintf("the fact %s is about services: OnService says of which kinds", f))
+	}
+	return onFact(f, p, fn)
+}
+
+func onFact(f facts.Fact, p Phase, fn func(facts.Change)) Subscription {
 	return Subscription{func(h *handle) {
 		h.w.seq++
 		h.w.factSubs[f] = append(h.w.factSubs[f], subscriber[func(facts.Change)]{p, h.w.seq, h.module, fn})
+	}}
+}
+
+// OnService subscribes to changes of a fact about services, those of the kinds
+// for which the question "of" is answered with yes (decl.JudgedOnline, ...). Every kind of service has the facts, so a
+// subscriber says which it means; of any other it hears nothing.
+func OnService(f facts.ServiceFact, of func(decl.ServiceKind) bool, p Phase, fn func(facts.Change)) Subscription {
+	return Subscription{func(h *handle) {
+		h.On(onFact(facts.Fact(f), p, func(c facts.Change) {
+			if !h.w.kinds.Is(c.Service.Kind, of) {
+				return
+			}
+			if h.w.o.Told != nil {
+				h.w.o.Told(h.module, c)
+			}
+			fn(c)
+		}))
 	}}
 }
 
@@ -152,9 +176,9 @@ func OnUpdate(fn func(r *UpdateRequest)) Subscription {
 
 // OnIdle registers the named callback that the module's waiting actions of
 // kind Callback and Apply run.
-func OnIdle(name string, fn func(folder string, data json.RawMessage)) Subscription {
+func OnIdle(name string, fn func(of ipc.Service, data json.RawMessage)) Subscription {
 	return Subscription{func(h *handle) {
-		h.w.idleFns[h.module+"."+name] = func(folder string, data []byte) { fn(folder, data) }
+		h.w.idleFns[h.module+"."+name] = func(of ipc.Service, data []byte) { fn(of, data) }
 	}}
 }
 
@@ -188,14 +212,14 @@ func (h *handle) writes(f facts.Fact) bool {
 // state; a removal also drops the folder's holds.
 func (h *handle) Publish(u facts.Update) {
 	f := u.Fact()
-	if f == 0 || f != facts.FactBusy && f != facts.FactRestartBlock && !h.writes(f) {
+	if f == 0 || f != facts.Fact(facts.FactBusy) && f != facts.FactRestartBlock && !h.writes(f) {
 		return
 	}
 	c := h.w.facts.Apply(u)
 	h.w.changed(c)
 	if f == facts.FactEnabled && (c != nil || u.Removes()) {
 		if u.Removes() {
-			h.w.dropHolds(u.Key())
+			h.w.dropHolds(ipc.Folder(u.Key()))
 		}
 		h.w.stateDirty = true
 	}
@@ -274,16 +298,17 @@ func (w *Warden) changed(c *facts.Change) {
 	if c == nil {
 		return
 	}
-	if c.Fact == facts.FactBusy && c.New == false || c.Fact == facts.FactService && len(w.waits[c.Key]) > 0 {
+	process := c.Fact == facts.Fact(facts.FactService)
+	if c.Fact == facts.Fact(facts.FactBusy) && c.New == false || process && len(w.waits[c.Service]) > 0 {
 		// Idle, or a held service ended: the waiting actions may run.
-		w.post(func() { w.folderIdle(c.Key) })
+		w.post(func() { w.serviceIdle(c.Service) })
 	}
 	if c.Fact == facts.FactSwitch {
-		for folder := range w.waits { // what waited for the end of the switch
-			w.checkIdle(folder)
+		for of := range w.waits { // what waited for the end of the switch
+			w.checkIdle(of)
 		}
 	}
-	if c.Fact == facts.FactService {
+	if process && !w.kinds[c.Service.Kind].SpecAtOnce {
 		w.stateDirty = true // a spec held aside goes once the service is not running
 	}
 	subs := w.factSubs[c.Fact]

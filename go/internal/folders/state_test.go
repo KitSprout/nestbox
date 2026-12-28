@@ -31,7 +31,7 @@ func TestDisablingOneOfThreeFoldersLeavesTheOthersRunningAndWaitsForItsTurnAndTh
 	if w.state(p.ID) != "applying" || !w.running(b) || len(w.disabled()) != 0 {
 		t.Fatalf("a disable did not wait for the turn: %s %v", w.state(p.ID), w.disabled())
 	}
-	if len(w.h.W.Waits(b)) != 1 {
+	if len(w.h.W.Waits(ipc.Folder(b))) != 1 {
 		t.Fatal("status does not show the disable that waits")
 	}
 	if !strings.Contains(w.foldersToml(), `short = "b"`) || strings.Contains(w.foldersToml(), "disabled") {

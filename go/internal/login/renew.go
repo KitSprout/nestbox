@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
+	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -513,8 +514,8 @@ func (m *Module) restartAll() []string {
 	var out []string
 	f := m.c.Facts()
 	for _, folder := range f.Folders() {
-		if p, ok := f.Service(folder); ok && p.PID != 0 {
-			m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: reasonRenewal})
+		if p, ok := f.Service(ipc.Folder(folder)); ok && p.PID != 0 {
+			m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonRenewal})
 			out = append(out, folder)
 		}
 	}

@@ -151,7 +151,7 @@ func (m *Module) Start(c core.Core) error {
 			m.forget(r.Short)
 		}
 	}))
-	c.On(core.OnFact(facts.FactService, core.Observe, func(ch facts.Change) {
+	c.On(core.OnService(facts.FactService, decl.RunsClaudeCode, core.Observe, func(ch facts.Change) {
 		// A service just started: the next start gets a read at most
 		// loginShellReuse old.
 		if sp, ok := ch.New.(ipc.ServiceProc); ok && sp.State == ipc.StateRunning {
@@ -495,7 +495,7 @@ func (m *Module) failed(folder string, st *fileState, err error, restart bool) {
 	st.retry = m.c.At(m.c.Now().Add(confirm.RetryAfter(st.failed)), core.Act, "launch_retry", func() {
 		st.retry = nil
 		if st.restart {
-			m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: "apply", Now: true})
+			m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: "apply", Now: true})
 			return
 		}
 		m.c.Services().InvalidateSpecs()
@@ -528,8 +528,8 @@ func (m *Module) recheck() {
 			continue
 		}
 		m.c.Emit(codeSettingsRestored, events.Occurrence{Folder: folder, Key: "service_settings:" + folder})
-		if s, ok := m.c.Facts().Service(folder); !ok || s.State == ipc.StateRunning {
-			m.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: "apply"})
+		if s, ok := m.c.Facts().Service(ipc.Folder(folder)); !ok || s.State == ipc.StateRunning {
+			m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: "apply"})
 		}
 	}
 }
@@ -558,7 +558,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	for _, folder := range m.c.Facts().Folders() {
 		path := m.c.Layout().Entry
 		if folder != core.EntryFolder {
-			spec, _ := m.c.Facts().Spec(folder)
+			spec, _ := m.c.Facts().Spec(ipc.Folder(folder))
 			path = spec.Cwd
 		}
 		if path == "" {

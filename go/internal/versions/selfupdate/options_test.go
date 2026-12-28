@@ -83,7 +83,7 @@ func TestUpdateRunNowAndNoTrialReachAnUpdateThatAlreadyWaits(t *testing.T) {
 	e := newEnv(t, setup{version: "1.1.0"})
 	e.binAt("1.0.0")
 	e.site.Publish("1.1.0", script("1.1.0"))
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true))
+	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
 	e.health("1.0.0", "1.1.0", nil)
 	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
 		t.Fatal("asked while a folder is busy")
@@ -121,7 +121,7 @@ func TestASwitchIsShownWithItsEndUntilBinMoves(t *testing.T) {
 	if u := e.nestboxUpdate(); u["switching_to"] != "1.1.0" || u["switching_done_at"] == "" {
 		t.Errorf("fields %v", u)
 	}
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true))
+	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
 	e.health("1.0.0", "1.1.0", nil)
 	if got := e.switchText(); got != "switching, waiting for idle folders" {
 		t.Errorf("waiting for idle: %q", got)
@@ -317,7 +317,7 @@ func TestUpdateRunsOptionsReachAWaitingUpdateWhateverTheCheckFinds(t *testing.T)
 		e := newEnv(t, setup{version: "1.1.0"})
 		e.binAt("1.0.0")
 		site(e)
-		e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true))
+		e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
 		e.health("1.0.0", "1.1.0", nil)
 		e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
 		if up := e.upgrades(ipc.TypeUpgradeKeeper); len(up) != 1 || trialOf(up[0]) != "0s" {

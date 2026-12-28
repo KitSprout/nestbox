@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
+	"nestbox/internal/ipc"
 )
 
 func was(s string) *string { return &s }
@@ -244,7 +245,7 @@ func TestSeveralSettingsRefuseWhenOneWasChangedMeanwhile(t *testing.T) {
 func TestOneValueThatDoesNotFitRefusesTheWholeChange(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.o.c.Publish(facts.SetClaudeVersion("web", "2.1.351")) // its help is read, which names the modes
+	w.o.c.Publish(facts.SetClaudeVersion(ipc.Folder("web"), "2.1.351")) // its help is read, which names the modes
 	w.Settle()
 	for name, c := range map[string]struct {
 		edit changes.KeyEdit
@@ -327,7 +328,7 @@ func TestStartOptionsChangedTogetherFallBackTogether(t *testing.T) {
 func TestAFileThatCannotBeWrittenIsTriedAgainAndTheRestFollows(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true))
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
 	a := five()
 	a.Claude = append([]changes.ClaudeEdit{{Folder: "entry", Path: "model", Value: json.RawMessage(`"sonnet"`)}}, a.Claude...)
 	r, p := w.save(a)
@@ -367,7 +368,7 @@ func TestAFileThatCannotBeWrittenIsTriedAgainAndTheRestFollows(t *testing.T) {
 func TestAFoldersStartOptionIsChangedWhateverTheEntrysAre(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "[entry]\npermission_mode = \"gone\"\n")
-	w.o.c.Publish(facts.SetClaudeVersion("entry", "2.1.351")) // its help is read, which does not name the mode
+	w.o.c.Publish(facts.SetClaudeVersion(ipc.Folder("entry"), "2.1.351")) // its help is read, which does not name the mode
 	w.Settle()
 	if r, _ := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "folder.capacity", Folder: "web", Value: "3"}}}); !r.OK {
 		t.Errorf("%+v", r.Error)
@@ -379,7 +380,7 @@ func TestAFoldersStartOptionIsChangedWhateverTheEntrysAre(t *testing.T) {
 func TestAnOwnFileThatCannotBeWrittenIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.o.c.Publish(facts.SetBusy(facts.BusySessions, "web", true)) // no restart, which would not come online here
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true)) // no restart, which would not come online here
 	r, p := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "update.claude", Value: "off", Old: was("")},
 		{Key: "folder.capacity", Folder: "web", Value: "8", Old: was("")}}})
 	if !r.OK {

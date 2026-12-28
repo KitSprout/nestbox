@@ -6,6 +6,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 )
 
 // reasonPluginUpdate is the restart reason of a service waiting to move to
@@ -22,7 +23,7 @@ const (
 // pluginWaitSince is when the folder's restart onto a new nestbox plugin
 // began to wait; zero when none waits.
 func (m *Module) pluginWaitSince(folder string) time.Time {
-	for _, w := range m.c.Services().Waits(folder) {
+	for _, w := range m.c.Services().Waits(ipc.Folder(folder)) {
 		if w.Kind == whenidle.Restart && w.Reason == reasonPluginUpdate {
 			return w.Since
 		}

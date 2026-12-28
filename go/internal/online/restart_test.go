@@ -43,8 +43,8 @@ func TestRestartAllEndsTheWardenWithEveryServiceRunningAndTheSuccessorRestartsTh
 		t.Fatalf("a service restarted before the warden: %v", f.restartOrder())
 	}
 	for _, folder := range []string{"a", core.EntryFolder} {
-		if len(f.h.W.Waits(folder)) != 1 {
-			t.Fatalf("%s: waits %+v", folder, f.h.W.Waits(folder))
+		if len(f.h.W.Waits(ipc.Folder(folder))) != 1 {
+			t.Fatalf("%s: waits %+v", folder, f.h.W.Waits(ipc.Folder(folder)))
 		}
 	}
 	f.h.Restart()
@@ -55,8 +55,8 @@ func TestRestartAllEndsTheWardenWithEveryServiceRunningAndTheSuccessorRestartsTh
 	}
 	f.w.idle("a")
 	f.h.Settle()
-	if f.service("a").PID == pids["a"] || len(f.h.W.Waits("a")) != 0 {
-		t.Fatalf("a: pid %d, waits %+v", f.service("a").PID, f.h.W.Waits("a"))
+	if f.service("a").PID == pids["a"] || len(f.h.W.Waits(ipc.Folder("a"))) != 0 {
+		t.Fatalf("a: pid %d, waits %+v", f.service("a").PID, f.h.W.Waits(ipc.Folder("a")))
 	}
 	if lr := f.m.state("a").lastRestart; lr.Reason != restartRequested || lr.By != "terminal" {
 		t.Fatalf("last restart %+v", lr)
@@ -108,8 +108,8 @@ func TestRestartAllLeavesADisabledFolderAlone(t *testing.T) {
 	if r.Folders != 2 {
 		t.Fatalf("reply %+v", r)
 	}
-	if len(h.W.Waits("b")) != 0 {
-		t.Fatalf("the disabled folder has a waiting restart: %+v", h.W.Waits("b"))
+	if len(h.W.Waits(ipc.Folder("b"))) != 0 {
+		t.Fatalf("the disabled folder has a waiting restart: %+v", h.W.Waits(ipc.Folder("b")))
 	}
 }
 
@@ -128,8 +128,8 @@ func TestARestartOnAFolderHeldForARemoteControlRefusalTriesOneStartAndAFailedOne
 		t.Fatalf("restart %+v", r)
 	}
 	f.h.Settle()
-	if f.service("a").State != ipc.StateRunning || len(f.h.W.Holds("a")) != 0 {
-		t.Fatalf("no trial start: service %+v holds %+v", f.service("a"), f.h.W.Holds("a"))
+	if f.service("a").State != ipc.StateRunning || len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("no trial start: service %+v holds %+v", f.service("a"), f.h.W.Holds(ipc.Folder("a")))
 	}
 	if n := len(f.sentFor(ipc.TypeRestart, "a")); n != 0 {
 		t.Fatalf("a restart was sent on top of the one start: %d", n)
@@ -142,7 +142,7 @@ func TestARestartOnAFolderHeldForARemoteControlRefusalTriesOneStartAndAFailedOne
 	f.h.Keeper.Exit("a", 1)
 	f.h.Settle()
 	f.wantState("a", StateNeedsAction, reasonRCDisabled)
-	if len(f.h.W.Holds("a")) == 0 {
+	if len(f.h.W.Holds(ipc.Folder("a"))) == 0 {
 		t.Fatal("not held again")
 	}
 }
@@ -158,10 +158,10 @@ func TestARestartOnAFolderHeldByAVariableThatIsStillSetKeepsTheHold(t *testing.T
 	var r RestartReply
 	f.h.Decode(f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a", Now: true}), &r)
 	f.h.Settle()
-	if len(f.h.W.Holds("a")) == 0 {
+	if len(f.h.W.Holds(ipc.Folder("a"))) == 0 {
 		t.Fatal("the hold ended while the cause is still there")
 	}
-	if !r.Waiting && len(f.h.W.Waits("a")) == 0 {
+	if !r.Waiting && len(f.h.W.Waits(ipc.Folder("a"))) == 0 {
 		t.Fatalf("the restart does not wait for the hold: reply %+v", r)
 	}
 }
@@ -221,7 +221,7 @@ func TestARestartAtOnceThatCarriesOutAWaitingOneLogsEveryReason(t *testing.T) {
 	f := newFixture(t, nil)
 	f.online("a")
 	f.w.busy("a")
-	f.w.c.Services().WhenIdle("a", whenidle.Action{Kind: whenidle.Restart, Reason: "nestbox_update"})
+	f.w.c.Services().WhenIdle(ipc.Folder("a"), whenidle.Action{Kind: whenidle.Restart, Reason: "nestbox_update"})
 	f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a", Now: true})
 	var got string
 	for _, r := range f.h.Logs.Find("", "online.restart", "", "") {
@@ -257,7 +257,7 @@ func TestRestartAllNowLeavesAHeldFolderWaitingForItsHold(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	f.online("a")
-	f.w.c.Services().Hold("a", reasonClaudeUnavailable)
+	f.w.c.Services().Hold(ipc.Folder("a"), reasonClaudeUnavailable)
 	f.h.Settle()
 	if r := f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{All: true, Now: true}); !r.OK {
 		t.Fatalf("restart %+v", r)
@@ -267,7 +267,7 @@ func TestRestartAllNowLeavesAHeldFolderWaitingForItsHold(t *testing.T) {
 	if got := f.sentFor(ipc.TypeRestart, "a"); len(got) != 0 {
 		t.Fatalf("a held folder was restarted: %v", got)
 	}
-	if len(f.h.W.Waits("a")) == 0 {
+	if len(f.h.W.Waits(ipc.Folder("a"))) == 0 {
 		t.Fatal("the held folder's restart no longer waits")
 	}
 }

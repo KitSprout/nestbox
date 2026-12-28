@@ -65,7 +65,7 @@ func TestWhatWasOnlineWhenASwitchBeganStaysOnRecordUntilItHasEnded(t *testing.T)
 func TestAServiceThatWaitsForTheFirstOneOnANewVersionIsStarting(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	f.w.c.Services().StartFirst("a")
+	f.w.c.Services().StartFirst(ipc.Folder("a"))
 	f.h.Settle()
 	f.h.Keeper.Exit(core.EntryFolder, 0)
 	f.h.Settle()

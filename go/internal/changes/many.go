@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/decl"
+	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
 )
 
@@ -380,7 +381,7 @@ func (m *Module) whenOf(t target, p *many, cur, next *settings.Set) string {
 		reached, all = m.reachedBy(t.key, cur, next)
 	}
 	for _, f := range reached {
-		if _, runs := m.c.Facts().Spec(f); runs && !slices.Contains(p.Restarts, f) {
+		if _, runs := m.c.Facts().Spec(ipc.Folder(f)); runs && !slices.Contains(p.Restarts, f) {
 			p.Restarts = append(p.Restarts, f)
 		}
 	}

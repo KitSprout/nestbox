@@ -107,6 +107,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     a command that names one, calls a declared operation; an operation has a handler (`Handle` of the core), and
     what is handled is declared;
   - limits and long-kept formats (`decl.Limit`, `decl.Format` values): lowercase names;
+  - kinds of service (`decl.ServiceKind` values): a lowercase name and a non-empty `Doc`;
   - hook events (`decl.HookEvent` values): a name as Claude Code writes it, a non-empty `Doc`, and a subscription to it
     (`OnSignal` or `OnHandSignal` of the core) somewhere, and what is subscribed to is declared; a subscription
     to every declared one, and one in the test support, is no use;

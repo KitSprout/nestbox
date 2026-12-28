@@ -61,11 +61,11 @@ func (s standIn) Start(c core.Core) error {
 		return nil
 	}))
 	for _, f := range c.Facts().Folders() {
-		c.Publish(facts.SetBusy(facts.BusySessions, f, s.w.busy[f]))
+		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), s.w.busy[f]))
 	}
 	c.On(core.OnFact(facts.FactEnabled, core.Observe, func(ch facts.Change) {
 		if _, ok := ch.New.(bool); ok {
-			c.Publish(facts.SetBusy(facts.BusySessions, ch.Key, s.w.busy[ch.Key]))
+			c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(ch.Key), s.w.busy[ch.Key]))
 		}
 	}))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, func(d any) { s.w.removed = append(s.w.removed, d.(core.FolderRemoved)) }))
@@ -85,7 +85,7 @@ func (o onlineModule) Start(c core.Core) error {
 			if m.Proc.State == ipc.StateRunning {
 				state = "online"
 			}
-			c.Publish(facts.SetOnline(m.Proc.Name, facts.Verdict{State: state}))
+			c.Publish(facts.SetOnline(ipc.Folder(m.Proc.Name), facts.Verdict{State: state}))
 		}
 	}))
 	return nil
@@ -207,7 +207,7 @@ func (w *world) stateOf(short string) string {
 	case !f.PathPresent(short):
 		return "missing"
 	}
-	return f.Online(short).State
+	return f.Online(ipc.Folder(short)).State
 }
 
 func (w *world) errCode(r api.Response) string {
@@ -259,7 +259,7 @@ func coretestTerminal() core.Caller { return coretest.Terminal() }
 // setBusy says whether a folder has a turn running.
 func (w *world) setBusy(folder string, busy bool) {
 	w.busy[folder] = busy
-	w.c.Publish(facts.SetBusy(facts.BusySessions, folder, busy))
+	w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(folder), busy))
 	w.h.Settle()
 }
 

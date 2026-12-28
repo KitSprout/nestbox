@@ -65,8 +65,8 @@ func TestDisableRemoteControlInASettingsFileHoldsTheFolderUntilItIsRemoved(t *te
 	}
 	writeSettings(t, shared, `{}`)
 	f.h.Advance(coredecl.RecheckInterval)
-	if len(f.h.W.Holds("a")) != 0 {
-		t.Fatalf("holds %+v", f.h.W.Holds("a"))
+	if len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("holds %+v", f.h.W.Holds(ipc.Folder("a")))
 	}
 	f.h.Advance(signalInterval)
 	f.online("a")
@@ -94,8 +94,8 @@ func TestAConfigChangeSignalReReadsTheSettingAtOnce(t *testing.T) {
 	writeSettings(t, f.h.Layout.UserSettings(), `{"disableRemoteControl": false}`)
 	f.h.Signal("a", "c1", "ConfigChange", map[string]any{})
 	f.h.Settle()
-	if len(f.h.W.Holds("a")) != 0 {
-		t.Fatalf("holds %+v", f.h.W.Holds("a"))
+	if len(f.h.W.Holds(ipc.Folder("a"))) != 0 {
+		t.Fatalf("holds %+v", f.h.W.Holds(ipc.Folder("a")))
 	}
 }
 
@@ -120,7 +120,7 @@ func TestAServiceOfAFolderHeldForARefusedTrustIsStopped(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	f.h.Advance(signalInterval)
-	f.w.c.Services().Hold("a", reasonTrustRefused)
+	f.w.c.Services().Hold(ipc.Folder("a"), reasonTrustRefused)
 	f.h.Advance(signalInterval)
 	f.wantState("a", StateNeedsAction, reasonTrustRefused)
 	if len(f.sentFor(ipc.TypeStop, "a")) != 1 {
@@ -210,7 +210,7 @@ func TestARestartAnotherModuleOrderedIsRecordedWithItsReason(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	f.online("a")
-	f.w.c.Services().WhenIdle("a", whenidle.Action{Kind: whenidle.Restart, Reason: "apply"})
+	f.w.c.Services().WhenIdle(ipc.Folder("a"), whenidle.Action{Kind: whenidle.Restart, Reason: "apply"})
 	f.h.Settle()
 	if lr := f.m.state("a").lastRestart; lr.Reason != "apply" || lr.By != "world" {
 		t.Fatalf("last restart %+v", lr)
@@ -253,7 +253,7 @@ func TestARestartAskedForAndAnotherModulesDueTogetherAreRecordedAsAskedFor(t *te
 	f.online("a")
 	pid := f.service("a").PID
 	f.w.busy("a")
-	f.w.c.Services().WhenIdle("a", whenidle.Action{Kind: whenidle.Restart, Reason: "renewal"})
+	f.w.c.Services().WhenIdle(ipc.Folder("a"), whenidle.Action{Kind: whenidle.Restart, Reason: "renewal"})
 	f.h.Advance(time.Second)
 	f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a"})
 	by := f.m.state("a").pendingBy
@@ -275,8 +275,8 @@ func TestAnApplyThatReplacesTheServiceIsRecordedWithItsReason(t *testing.T) {
 	w := &world{}
 	f := newFixture(t, w)
 	f.online("a")
-	w.c.On(core.OnIdle("swap", func(string, json.RawMessage) { w.env = append(w.env, "NEW=1") }))
-	w.c.Services().WhenIdle("a", whenidle.Action{Kind: whenidle.Apply, Name: "swap", Reason: "version_switch"})
+	w.c.On(core.OnIdle("swap", func(ipc.Service, json.RawMessage) { w.env = append(w.env, "NEW=1") }))
+	w.c.Services().WhenIdle(ipc.Folder("a"), whenidle.Action{Kind: whenidle.Apply, Name: "swap", Reason: "version_switch"})
 	f.h.Settle()
 	if lr := f.m.state("a").lastRestart; lr.Reason != "version_switch" || lr.By != "world" {
 		t.Fatalf("last restart %+v", lr)

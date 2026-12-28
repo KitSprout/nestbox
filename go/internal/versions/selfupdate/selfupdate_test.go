@@ -73,16 +73,16 @@ func (w *world) Start(c core.Core) error {
 	}
 	c.On(core.OnNotify(whenidle.NotifyRestart, core.Observe, func(d any) {
 		r := d.(whenidle.Restarting)
-		w.restarts = append(w.restarts, r.Folder+" "+r.Reason)
+		w.restarts = append(w.restarts, r.Service.Name+" "+r.Reason)
 	}))
 	for _, f := range c.Facts().Folders() {
-		c.Publish(facts.SetBusy(facts.BusySessions, f, w.busy))
+		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), w.busy))
 	}
 	for _, f := range w.sessions {
 		c.Publish(facts.SetSession("cse_"+f, &facts.Session{ID: "cse_" + f, Folder: f}))
 	}
 	for _, f := range w.held {
-		c.Services().Hold(f, "test")
+		c.Services().Hold(ipc.Folder(f), "test")
 	}
 	for _, f := range w.gone {
 		c.Publish(facts.SetPathPresent(f, false))
@@ -397,7 +397,7 @@ func TestTheKeeperTrialWaitsForEveryFolderIdleAndBinMovesOnlyOnceStable(t *testi
 	if err := os.Symlink(e.Layout.NestboxExe("1.0.0"), e.Layout.Bin()); err != nil {
 		t.Fatal(err)
 	}
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true))
+	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
 	e.health("1.0.0", "1.0.0", nil) // the new warden is not known-good yet
 	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
 		t.Fatal("asked before the warden was known-good")
@@ -410,7 +410,7 @@ func TestTheKeeperTrialWaitsForEveryFolderIdleAndBinMovesOnlyOnceStable(t *testi
 	if e.open("keeper_update_delayed") != 1 {
 		t.Fatalf("after a long wait: %d open", e.open("keeper_update_delayed"))
 	}
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", false))
+	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), false))
 	e.Settle()
 	up := e.upgrades(ipc.TypeUpgradeKeeper)
 	if len(up) != 1 || up[0].Exe != e.Layout.NestboxExe("1.1.0") {
@@ -437,7 +437,7 @@ func updated(t *testing.T, s setup) *env {
 	s.version, s.plugin = "1.1.0", "1.0.0"
 	e := newEnv(t, s)
 	for _, f := range e.w.c.Facts().Folders() {
-		e.w.c.Publish(facts.SetOnline(f, facts.Verdict{State: "online"}))
+		e.w.c.Publish(facts.SetOnline(ipc.Folder(f), facts.Verdict{State: "online"}))
 	}
 	e.Settle()
 	if len(e.w.restarts) != 0 {
@@ -462,7 +462,7 @@ func (e *env) runs(folder string) string {
 
 func (e *env) busy(on bool, folders ...string) {
 	for _, f := range folders {
-		e.w.c.Publish(facts.SetBusy(facts.BusySessions, f, on))
+		e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), on))
 	}
 	e.Settle()
 }
@@ -484,13 +484,13 @@ func TestServicesOnTheEarlierPluginRestartOntoTheNewOneOnlyWhenIdle(t *testing.T
 	e.busy(true, "a")
 	e.health("1.0.0", "1.0.0", nil)
 	e.wantRestarts("while a is busy", core.EntryFolder)
-	if w := e.W.Waits("a"); len(w) != 1 || w[0].Kind != whenidle.Restart || w[0].Reason != reasonUpdate {
+	if w := e.W.Waits(ipc.Folder("a")); len(w) != 1 || w[0].Kind != whenidle.Restart || w[0].Reason != reasonUpdate {
 		t.Fatalf("waits %+v", w)
 	}
 	e.busy(false, "a")
 	e.wantRestarts("once a is idle", core.EntryFolder, "a")
-	if len(e.W.Waits("a")) != 0 || e.runs("a") != "1.1.0" || e.runs(core.EntryFolder) != "1.1.0" {
-		t.Fatalf("a runs %q, the entry %q, waits %+v", e.runs("a"), e.runs(core.EntryFolder), e.W.Waits("a"))
+	if len(e.W.Waits(ipc.Folder("a"))) != 0 || e.runs("a") != "1.1.0" || e.runs(core.EntryFolder) != "1.1.0" {
+		t.Fatalf("a runs %q, the entry %q, waits %+v", e.runs("a"), e.runs(core.EntryFolder), e.W.Waits(ipc.Folder("a")))
 	}
 }
 
@@ -520,16 +520,16 @@ func TestWithRestartNowBusyServicesRestartOneAtATimeTheEntryLast(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
 	for _, f := range []string{"a", "b", core.EntryFolder} {
-		e.w.c.Publish(facts.SetOnline(f, facts.Verdict{State: "starting"}))
+		e.w.c.Publish(facts.SetOnline(ipc.Folder(f), facts.Verdict{State: "starting"}))
 	}
 	e.busy(true, "a", "b", core.EntryFolder)
 	e.health("1.0.0", "1.0.0", nil)
 	e.wantRestarts("at first", "a")
 	// Its new process is online: the next folder follows, the entry last.
-	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "online"}))
+	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "online"}))
 	e.Settle()
 	e.wantRestarts("with a back", "a", "b")
-	e.w.c.Publish(facts.SetOnline("b", facts.Verdict{State: "online"}))
+	e.w.c.Publish(facts.SetOnline(ipc.Folder("b"), facts.Verdict{State: "online"}))
 	e.Settle()
 	e.wantRestarts("with b back", "a", "b", core.EntryFolder)
 }
@@ -537,7 +537,7 @@ func TestWithRestartNowBusyServicesRestartOneAtATimeTheEntryLast(t *testing.T) {
 func TestWithRestartNowAFolderThatDoesNotComeBackDoesNotStopTheOthersForever(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
-	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "starting"}))
+	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "starting"}))
 	e.health("1.0.0", "1.0.0", nil)
 	e.wantRestarts("at first", "a")
 	e.Advance(api.OnlineWait)
@@ -549,11 +549,11 @@ func TestWithRestartNowAFolderThatDoesNotComeBackDoesNotStopTheOthersForever(t *
 func TestWithRestartNowTheNextFolderWaitsWhileClaudeCodeRefusesTheOneBefore(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
-	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "starting", Reason: facts.ReasonAlreadyServed}))
+	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "starting", Reason: facts.ReasonAlreadyServed}))
 	e.health("1.0.0", "1.0.0", nil)
 	e.Advance(2 * api.OnlineWait)
 	e.wantRestarts("while a is refused", "a")
-	e.w.c.Publish(facts.SetOnline("a", facts.Verdict{State: "down", Reason: "exit 1"}))
+	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "down", Reason: "exit 1"}))
 	e.Settle()
 	e.wantRestarts("once it is not", "a", "b", core.EntryFolder)
 }
@@ -593,14 +593,14 @@ func TestWithRestartIdleBusyServicesWaitAndTheModeChangeToNowRestartsThem(t *tes
 	e := updated(t, setup{update: "restart = \"idle\"\n"})
 	e.busy(true, "a", core.EntryFolder)
 	e.health("1.0.0", "1.0.0", nil)
-	if len(e.w.restarts) != 0 || len(e.W.Waits("a")) != 1 {
-		t.Fatalf("restarts %q waits %+v", e.w.restarts, e.W.Waits("a"))
+	if len(e.w.restarts) != 0 || len(e.W.Waits(ipc.Folder("a"))) != 1 {
+		t.Fatalf("restarts %q waits %+v", e.w.restarts, e.W.Waits(ipc.Folder("a")))
 	}
 	e.w.set("restart = \"now\"\n")
 	e.Settle()
 	e.wantRestarts("with now", "a", core.EntryFolder)
-	if len(e.W.Waits("a")) != 0 {
-		t.Fatalf("waits %+v", e.W.Waits("a"))
+	if len(e.W.Waits(ipc.Folder("a"))) != 0 {
+		t.Fatalf("waits %+v", e.W.Waits(ipc.Folder("a")))
 	}
 }
 
@@ -622,14 +622,14 @@ func TestARestartThatWaitsForTheUpdateGoesOnceTheServiceRunsTheNewVersion(t *tes
 	t.Parallel()
 	e := updated(t, setup{})
 	e.busy(true, "a", core.EntryFolder)
-	if len(e.W.Waits("a")) != 1 {
-		t.Fatalf("waits %+v", e.W.Waits("a"))
+	if len(e.W.Waits(ipc.Folder("a"))) != 1 {
+		t.Fatalf("waits %+v", e.W.Waits(ipc.Folder("a")))
 	}
 	e.w.busy = true
 	e.RestartKeeper()
 	pid := e.Keeper.PID("a")
-	if e.runs("a") != "1.1.0" || len(e.W.Waits("a")) != 0 {
-		t.Fatalf("a runs %q, waits %+v", e.runs("a"), e.W.Waits("a"))
+	if e.runs("a") != "1.1.0" || len(e.W.Waits(ipc.Folder("a"))) != 0 {
+		t.Fatalf("a runs %q, waits %+v", e.runs("a"), e.W.Waits(ipc.Folder("a")))
 	}
 	e.busy(false, "a", core.EntryFolder)
 	if e.Keeper.PID("a") != pid {
@@ -642,12 +642,12 @@ func TestARestartThatWaitsForTheUpdateGoesOnceTheServiceRunsTheNewVersion(t *tes
 func TestWithRestartNowAHeldServiceIsRestartedOnceItsHoldEnds(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n"})
-	e.w.c.Services().Hold("a", "test")
+	e.w.c.Services().Hold(ipc.Folder("a"), "test")
 	e.Settle()
 	e.health("1.1.0", "1.1.0", nil)
 	e.busy(false, "a")
 	e.wantRestarts("while a is held", core.EntryFolder)
-	e.w.c.Services().Release("a", "test")
+	e.w.c.Services().Release(ipc.Folder("a"), "test")
 	e.Settle()
 	if e.runs("a") != "1.1.0" {
 		t.Fatalf("a runs %q after its hold", e.runs("a"))
@@ -697,7 +697,7 @@ func TestWithRestartNowTheKeeperUpdateDoesNotWaitForEveryFolderToBeIdle(t *testi
 	if err := os.Symlink(e.Layout.NestboxExe("1.0.0"), e.Layout.Bin()); err != nil {
 		t.Fatal(err)
 	}
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, "a", true))
+	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
 	e.health("1.0.0", "1.1.0", nil)
 	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 1 {
 		t.Fatalf("upgrade_keeper %+v", e.upgrades(ipc.TypeUpgradeKeeper))
@@ -854,7 +854,7 @@ func TestTheSweepKeepsTheVersionWhosePluginARunningServiceUses(t *testing.T) {
 	e.Keeper.Version = "1.1.0"
 	e.Keeper.Hello()
 	e.Settle()
-	if sp, ok := e.w.c.Facts().Spec("a"); !ok || len(sp.Env) == 0 {
+	if sp, ok := e.w.c.Facts().Spec(ipc.Folder("a")); !ok || len(sp.Env) == 0 {
 		t.Fatalf("no spec held: %+v", sp)
 	}
 	e.sweep("0.8.0")
@@ -980,7 +980,7 @@ func TestAFolderWhoseHookProgramStopsRunningStartsARepairCheck(t *testing.T) {
 	if err := os.WriteFile(exe, []byte("broken"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e.w.c.Publish(facts.SetPluginHealthy("a", false))
+	e.w.c.Publish(facts.SetPluginHealthy(ipc.Folder("a"), false))
 	e.Settle()
 	if b, _ := os.ReadFile(exe); string(b) != string(good) {
 		t.Fatal("no repair followed the failed hook self-test")

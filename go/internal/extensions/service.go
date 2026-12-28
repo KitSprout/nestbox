@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -40,8 +41,7 @@ type wanted struct {
 }
 
 // services runs the extensions' background services under the keeper,
-// beside the folders' services and apart from them: their facts are
-// FactExtService and FactExtSpec. It keeps, beside each extension's record,
+// beside the folders' services. It keeps, beside each extension's record,
 // how its service stands and how its last run that ended by itself ended. The
 // maps go by the extension's name.
 type services struct {
@@ -71,8 +71,8 @@ func newServices(c core.Core) *services {
 		name, _ := v.(string)
 		s.changed(name)
 	}))
-	c.On(core.OnFact(facts.FactExtService, core.Observe, s.state))
-	c.On(core.OnFact(facts.FactSpec, core.Act, func(ch facts.Change) {
+	c.On(core.OnService(facts.FactService, decl.OfKind(ipc.KindExtension), core.Observe, s.state))
+	c.On(core.OnService(facts.FactSpec, decl.RunsClaudeCode, core.Act, func(ch facts.Change) {
 		if ch.New != nil && ch.Old == nil {
 			s.look() // the first environment to run a service in
 		}
@@ -119,7 +119,7 @@ func (s *services) look() {
 func (s *services) desired() (specs []ipc.LaunchSpec, off []ipc.Service) {
 	for _, name := range sortedKeys(s.want) {
 		w := s.want[name]
-		held, has := s.c.Facts().ExtSpec(name)
+		held, has := s.c.Facts().Spec(ipc.Extension(name))
 		n := s.note(name)
 		spec := w.spec
 		switch {
@@ -177,7 +177,7 @@ func (s *services) changed(name string) {
 		n.Ends = 0
 		s.keep(name, n)
 	}
-	held, ok := s.c.Facts().ExtSpec(name)
+	held, ok := s.c.Facts().Spec(ipc.Extension(name))
 	if !had || before.off || now.off || now.spec == nil || !ok || held.SpecID != now.spec.SpecID {
 		return // the desired state starts, stops or replaces it
 	}
@@ -204,7 +204,7 @@ func (s *services) keep(name string, n extension.ServiceNote) {
 // state follows the keeper's report of a background service.
 func (s *services) state(ch facts.Change) {
 	sp, ok := ch.New.(ipc.ServiceProc)
-	name := ch.Key
+	name := ch.Service.Name
 	if !ok {
 		return
 	}
@@ -289,7 +289,7 @@ func (s *services) stopOp(call *core.Call) {
 		return
 	}
 	name := a.Extension
-	sp, ok := s.c.Facts().ExtService(name)
+	sp, ok := s.c.Facts().Service(ipc.Extension(name))
 	if !ok || sp.State == ipc.StateStopped || sp.State == ipc.StateHeld {
 		call.Reply(struct{}{})
 		return

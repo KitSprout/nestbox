@@ -76,6 +76,13 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 		{"a hook event twice", func(d *Decl) {
 			d.HookEvent(HookEvent{Name: HookStop, Doc: "A turn ended."}, HookEvent{Name: "Stop", Doc: "Again."})
 		}, []string{`hook event "Stop" is declared by m and m`}},
+		{"a kind of service's name", func(d *Decl) { d.ServiceKind(ServiceKind{Name: "One-shot", Doc: "A run."}) },
+			[]string{`kind of service "One-shot": not a lowercase name`}},
+		{"a kind of service's description", func(d *Decl) { d.ServiceKind(ServiceKind{Name: "run"}) },
+			[]string{`kind of service "run": the description must be one sentence starting with a capital letter`}},
+		{"a kind of service twice", func(d *Decl) {
+			d.ServiceKind(ServiceKind{Name: "run", Doc: "A run."}, ServiceKind{Name: "run", Doc: "Again."})
+		}, []string{`kind of service "run" is declared by m and m`}},
 		{"a format twice", func(d *Decl) { d.Format(format, format) }, []string{`format "database" is declared by m and m`}},
 		{"a format's words", func(d *Decl) { d.Format(Format{Name: "database", Writes: 1, Reads: 1}) },
 			[]string{`format "database": needs a lowercase name, what a person calls it and where it lies`}},

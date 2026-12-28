@@ -115,16 +115,16 @@ func TestABackgroundServiceRunsUnderTheKeeperApartFromTheFolders(t *testing.T) {
 	}
 	// What goes by folder does not see it.
 	f := w.c.Facts()
-	if _, ok := f.Service(name); ok || slices.Contains(f.Folders(), name) {
+	if _, ok := f.Service(ipc.Folder(name)); ok || slices.Contains(f.Folders(), name) {
 		t.Error("the extension's service is among the folders' services")
 	}
-	if _, ok := f.Spec(name); ok {
+	if _, ok := f.Spec(ipc.Folder(name)); ok {
 		t.Error("the extension's spec is among the folders' specs")
 	}
-	if sp, ok := f.ExtService(name); !ok || sp.State != ipc.StateRunning {
+	if sp, ok := f.Service(ipc.Extension(name)); !ok || sp.State != ipc.StateRunning {
 		t.Errorf("its own record holds %+v", sp)
 	}
-	if _, ok := f.ExtSpec(name); !ok {
+	if _, ok := f.Spec(ipc.Extension(name)); !ok {
 		t.Error("its own record holds no spec")
 	}
 	got, _ := w.W.Specs()
@@ -251,7 +251,7 @@ func TestAChangeOfTheFoldersEnvironmentRestartsNoService(t *testing.T) {
 	w.Settle()
 	w.SetEnabled("entry", true)
 	w.Settle()
-	if sp, _ := w.c.Facts().Spec("entry"); !slices.Contains(sp.Env, "PLUGIN=1.0.1") {
+	if sp, _ := w.c.Facts().Spec(ipc.Folder("entry")); !slices.Contains(sp.Env, "PLUGIN=1.0.1") {
 		t.Fatalf("the entry's spec did not change: %v", sp.Env)
 	}
 	w.c.Notify(core.NotifyExtensionChanged, "other") // another extension was set

@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
+	"nestbox/internal/ipc"
 	"nestbox/internal/status"
 	"nestbox/internal/textfmt"
 )
@@ -283,8 +284,8 @@ func TestNamingAFolderShowsTheHostLineAndThatFoldersRowOnly(t *testing.T) {
 func TestTheStatusToolGivesTheDefaultTextOrWithVerboseTheFullOneAndCanNameAFolder(t *testing.T) {
 	online := &feature{name: "online"}
 	h, _ := start(t, coretest.Options{Folders: []string{"web", "docs"}}, online)
-	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
-	online.c.Publish(facts.SetOnline("docs", facts.Verdict{State: "online"}))
+	online.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online"}))
+	online.c.Publish(facts.SetOnline(ipc.Folder("docs"), facts.Verdict{State: "online"}))
 	h.Settle()
 	one := toolText(t, h, status.ToolStatus, map[string]any{"folder": "web"})
 	if strings.Contains(one, "docs") || !strings.Contains(one, "web") || strings.Contains(one, "more") {

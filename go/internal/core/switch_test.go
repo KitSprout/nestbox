@@ -218,8 +218,8 @@ func TestARestartThatWaitedForIdleWaitsForTheEndOfASwitch(t *testing.T) {
 	j := journalOf(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageStart)
 	m := &testModule{name: "feature", start: func(c core.Core) error {
 		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe = "/c/claude" }))
-		c.Publish(facts.SetBusy(facts.BusySessions, "web", false))
-		c.Services().WhenIdle("web", whenidle.Action{Kind: whenidle.Restart, Reason: "version_switch"})
+		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), false))
+		c.Services().WhenIdle(ipc.Folder("web"), whenidle.Action{Kind: whenidle.Restart, Reason: "version_switch"})
 		return nil
 	}}
 	h := coretest.New(t, coretest.Options{Folders: []string{"web"}, Before: plant(t, j)}, m)
@@ -243,8 +243,8 @@ func TestOnlyTheFirstServiceStartsAndTheOthersAreNoHoldOfTheUsers(t *testing.T) 
 		c.Contribute(core.ExtensionServices(func() ([]ipc.LaunchSpec, []ipc.Service) {
 			return []ipc.LaunchSpec{{Service: ipc.Extension("web"), Exe: "/x/notes"}}, nil
 		}))
-		c.Services().Hold("held", "login_invalid")
-		c.Services().StartFirst("web")
+		c.Services().Hold(ipc.Folder("held"), "login_invalid")
+		c.Services().StartFirst(ipc.Folder("web"))
 		return nil
 	}}
 	h := coretest.New(t, coretest.Options{Folders: []string{"web", "docs", "held"}}, m)
@@ -262,7 +262,7 @@ func TestOnlyTheFirstServiceStartsAndTheOthersAreNoHoldOfTheUsers(t *testing.T) 
 	if _, _, holds := h.Keeper.State(); len(holds) != 4 {
 		t.Errorf("the keeper holds %+v", holds)
 	}
-	if n := len(c.Services().Holds("docs")) + len(c.Services().Holds("entry")); n != 0 {
+	if n := len(c.Services().Holds(ipc.Folder("docs"))) + len(c.Services().Holds(ipc.Folder("entry"))); n != 0 {
 		t.Errorf("%d holds are shown", n)
 	}
 	c.Services().StartRest()

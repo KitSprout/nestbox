@@ -349,6 +349,7 @@ func TestNestboxClaudeOpensWhileNestboxIsUpdating(t *testing.T) {
 	exe := executable(t)
 	d := decl.New("app")
 	d.Command(decl.Command{Name: "claude", Brief: "open Claude Code here", Synopsis: "nestbox claude [<argument>...]", Kind: decl.CommandAction, PassArgs: true})
+	d.ServiceKind(decl.ServiceKind{Name: ipc.KindEntry, Doc: "The entry's.", Online: true})
 	var errb bytes.Buffer
 	opened := ""
 	Run(console.Env{Decls: []*decl.Decl{d}, Client: downClient{}, Clock: clocktest.New(switchedAt), Stdout: &bytes.Buffer{}, Stderr: &errb,

@@ -285,11 +285,11 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.StatusPart(m.status))
 	c.Handle(OpHere, m.here)
 	c.On(core.OnUpdate(m.update))
-	c.On(core.OnIdle(idleSwitch, func(folder string, _ json.RawMessage) { m.applied(rollout.SwitchApplied, folder) }))
-	c.On(core.OnIdle(idleReturn, func(folder string, _ json.RawMessage) { m.applied(rollout.ReturnApplied, folder) }))
-	c.On(core.OnIdle(idleMove, func(string, json.RawMessage) {})) // the spec part gives the new version
-	c.On(core.OnFact(facts.FactOnline, core.Observe, func(ch facts.Change) {
-		m.ranHere(ch.Key)
+	c.On(core.OnIdle(idleSwitch, func(of ipc.Service, _ json.RawMessage) { m.applied(rollout.SwitchApplied, of.Name) }))
+	c.On(core.OnIdle(idleReturn, func(of ipc.Service, _ json.RawMessage) { m.applied(rollout.ReturnApplied, of.Name) }))
+	c.On(core.OnIdle(idleMove, func(ipc.Service, json.RawMessage) {})) // the spec part gives the new version
+	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Observe, func(ch facts.Change) {
+		m.ranHere(ch.Service.Name)
 		m.onlineChanged(ch)
 	}))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, m.settingsChanged))
@@ -301,12 +301,16 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.tellDelays() }))
 	c.On(core.OnNotify(core.NotifySessionProcesses, core.Observe, m.processes))
 	c.On(core.OnNotify(core.NotifyServiceRunLog, core.Observe, m.runLogged))
-	for _, f := range []facts.Fact{facts.FactOnline, facts.FactBusy, facts.FactEnabled, facts.FactKeeper, facts.FactRestartBlock, facts.FactSwitch} {
-		c.On(core.OnFact(f, core.Act, func(facts.Change) { m.advance() }))
+	advance := func(facts.Change) { m.advance() }
+	for _, f := range []facts.ServiceFact{facts.FactOnline, facts.FactBusy} {
+		c.On(core.OnService(f, decl.RunsClaudeCode, core.Act, advance))
 	}
-	c.On(core.OnFact(facts.FactService, core.Observe, m.service))
-	for _, f := range []facts.Fact{facts.FactBusy, facts.FactService} {
-		c.On(core.OnFact(f, core.Act, func(facts.Change) { m.tellDelays() }))
+	for _, f := range []facts.Fact{facts.FactEnabled, facts.FactKeeper, facts.FactRestartBlock, facts.FactSwitch} {
+		c.On(core.OnFact(f, core.Act, advance))
+	}
+	c.On(core.OnService(facts.FactService, decl.RunsClaudeCode, core.Observe, m.service))
+	for _, f := range []facts.ServiceFact{facts.FactBusy, facts.FactService} {
+		c.On(core.OnService(f, decl.RunsClaudeCode, core.Act, func(facts.Change) { m.tellDelays() }))
 	}
 	for _, ev := range []string{decl.HookSessionStart, decl.HookUserPromptSubmit, decl.HookStop} {
 		c.On(core.OnSignal(ev, core.Observe, func(s core.Signal) {
@@ -554,15 +558,15 @@ func (m *Module) holdBelowMinimum() {
 	for _, f := range m.c.Facts().Folders() {
 		v := m.versionFor(f)
 		if belowMinimum(v) && !m.movingUp(f) {
-			m.c.Services().Hold(f, holdUnavailable)
+			m.c.Services().Hold(ipc.Folder(f), holdUnavailable)
 			continue
 		}
 		if _, given := m.rep.retryAt[v]; given {
 			continue
 		}
-		for _, h := range m.c.Services().Holds(f) {
+		for _, h := range m.c.Services().Holds(ipc.Folder(f)) {
 			if h.Module == Name && h.Reason == holdUnavailable {
-				m.c.Services().Release(f, holdUnavailable)
+				m.c.Services().Release(ipc.Folder(f), holdUnavailable)
 			}
 		}
 	}
@@ -578,7 +582,7 @@ func (m *Module) movingUp(folder string) bool {
 // this module's hold of a version below the minimum does not, since only a
 // switch to another version ends it.
 func (m *Module) heldForRollout(name string) []core.Hold {
-	holds := m.c.Services().Holds(name)
+	holds := m.c.Services().Holds(ipc.Folder(name))
 	if !belowMinimum(m.versionFor(name)) || m.movingUp(name) {
 		return holds
 	}
@@ -604,8 +608,8 @@ func (m *Module) service(ch facts.Change) {
 	}
 	switch {
 	case p.State == ipc.StateRunning:
-		sp, _ := m.c.Facts().Spec(ch.Key)
-		m.c.Publish(facts.SetClaudeVersion(ch.Key, versionOfExe(m.c.Layout(), sp.Exe)))
+		sp, _ := m.c.Facts().Spec(ch.Service)
+		m.c.Publish(facts.SetClaudeVersion(ch.Service, versionOfExe(m.c.Layout(), sp.Exe)))
 	case p.State == ipc.StateExited && damageSign(p):
 		m.rep.suspect = true
 		m.checkSoon()
@@ -637,9 +641,9 @@ func (m *Module) observe() rollout.Obs {
 		if en, _ := f.Enabled(name); !en {
 			continue
 		}
-		p, _ := f.Service(name)
-		sp, _ := f.Spec(name)
-		v := f.Online(name)
+		p, _ := f.Service(ipc.Folder(name))
+		sp, _ := f.Spec(ipc.Folder(name))
+		v := f.Online(ipc.Folder(name))
 		if v.State == "needs_action" && v.Reason == holdUnavailable {
 			// This module's own hold gave that verdict. It says nothing of the
 			// version that ends the hold, whose service starts before it is
@@ -647,7 +651,7 @@ func (m *Module) observe() rollout.Obs {
 			v = facts.Verdict{}
 		}
 		o.Folders = append(o.Folders, rollout.Folder{
-			Name: name, Entry: name == core.EntryFolder, Idle: !f.Busy(name), Sessions: len(f.Sessions(name)) > 0,
+			Name: name, Entry: name == core.EntryFolder, Idle: !f.Busy(ipc.Folder(name)), Sessions: len(f.Sessions(name)) > 0,
 			Running: p.State == ipc.StateRunning, Version: versionOfExe(m.c.Layout(), sp.Exe),
 			Online: v.State, Reason: v.Reason, Limited: v.State == "online" && v.Limited,
 			Held: len(m.heldForRollout(name)) > 0, HeldElsewhere: heldElsewhere(m.heldForRollout(name)),
@@ -739,12 +743,12 @@ func (m *Module) effect(e rollout.Effect) {
 	switch e.Kind {
 	case rollout.Switch:
 		m.beginWanted()
-		c.Services().WhenIdle(e.Folder, whenidle.Action{Kind: whenidle.Apply, Name: idleSwitch, Reason: reasonSwitch, Now: e.Now})
+		c.Services().WhenIdle(ipc.Folder(e.Folder), whenidle.Action{Kind: whenidle.Apply, Name: idleSwitch, Reason: reasonSwitch, Now: e.Now})
 	case rollout.Cancel:
-		c.Services().CancelWait(e.Folder, whenidle.Apply, idleSwitch)
+		c.Services().CancelWait(ipc.Folder(e.Folder), whenidle.Apply, idleSwitch)
 	case rollout.Return:
-		c.Services().CancelWait(e.Folder, whenidle.Apply, idleSwitch)
-		c.Services().WhenIdle(e.Folder, whenidle.Action{Kind: whenidle.Apply, Name: idleReturn, Reason: reasonSwitch, Now: e.Now})
+		c.Services().CancelWait(ipc.Folder(e.Folder), whenidle.Apply, idleSwitch)
+		c.Services().WhenIdle(ipc.Folder(e.Folder), whenidle.Action{Kind: whenidle.Apply, Name: idleReturn, Reason: reasonSwitch, Now: e.Now})
 	case rollout.SetState:
 		if e.State == rollout.StateActive {
 			m.activate(e.Version)
@@ -809,10 +813,10 @@ func (m *Module) applied(kind, folder string) {
 
 // ranHere marks the version of an online folder as one that ran here.
 func (m *Module) ranHere(folder string) {
-	v := m.vers[m.c.Facts().ClaudeVersion(folder)]
-	if v != nil && !v.RanHere && m.c.Facts().Online(folder).State == "online" {
+	v := m.vers[m.c.Facts().ClaudeVersion(ipc.Folder(folder))]
+	if v != nil && !v.RanHere && m.c.Facts().Online(ipc.Folder(folder)).State == "online" {
 		v.RanHere = true
-		m.saveVersion(m.c.Facts().ClaudeVersion(folder))
+		m.saveVersion(m.c.Facts().ClaudeVersion(ipc.Folder(folder)))
 	}
 }
 

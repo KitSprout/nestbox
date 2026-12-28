@@ -51,7 +51,7 @@ func (s standIn) Start(c core.Core) error {
 		d.KeepsEnvironment = s.w.keeps
 	}))
 	for _, f := range c.Facts().Folders() {
-		c.Publish(facts.SetBusy(facts.BusySessions, f, s.w.busy[f]))
+		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), s.w.busy[f]))
 	}
 	return nil
 }
@@ -161,12 +161,12 @@ func (w *world) denyRules(folder string) []any {
 
 func (w *world) setBusy(folder string, busy bool) {
 	w.busy[folder] = busy
-	w.c.Publish(facts.SetBusy(facts.BusySessions, folder, busy))
+	w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(folder), busy))
 	w.h.Settle()
 }
 
 func (w *world) restartNow(folder string) {
-	w.c.Services().WhenIdle(folder, whenidle.Action{Kind: whenidle.Restart, Reason: "apply", Now: true})
+	w.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: "apply", Now: true})
 	w.h.Settle()
 }
 
