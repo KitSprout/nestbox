@@ -202,7 +202,9 @@ ALTER TABLE online_runtime ADD COLUMN pid INTEGER NOT NULL DEFAULT 0;`},
 	// The daily record: per folder and local day, with the day's bounds so a
 	// query and the retention need no time zone, and the time up to which a
 	// folder was last accounted (0 while it is closed: disabled, or the
-	// record is off).
+	// record is off). offline_ms and unobserved_ms are of the versions that
+	// added the times up here; they are read for the days before the state
+	// record and written no more.
 	{Version: 4, SQL: `
 CREATE TABLE online_daily (
 	folder TEXT NOT NULL,
@@ -233,6 +235,10 @@ CREATE TABLE online_states (
 	reason TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX online_states_folder ON online_states (folder, id);`},
+	// A day's times are worked out from the state record, which is read for
+	// those days alone.
+	{Version: 7, SQL: `
+CREATE INDEX online_states_at ON online_states (folder, at);`},
 }
 
 // Declare lists the module's declarations.

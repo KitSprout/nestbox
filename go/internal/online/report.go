@@ -1,6 +1,7 @@
 package online
 
 import (
+	"nestbox/internal/clock"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -15,7 +16,8 @@ func (m *Module) reportPart(p reportdoc.Period, out *reportdoc.Parts) {
 	m.settleAll() // today's row is up to date
 	var rows []reportdoc.FolderDay
 	err := m.c.Tx(func(tx *store.Tx) error {
-		days, err := queryDays(tx, `day_end > ? AND day_start < ? ORDER BY day_start, folder`, p.Since.UnixMilli(), p.Until.UnixMilli())
+		days, err := queryDays(tx, clock.Calendar(m.c.Now()), `day_end > ? AND day_start < ? ORDER BY day_start, folder`,
+			p.Since.UnixMilli(), p.Until.UnixMilli())
 		for _, d := range days {
 			rows = append(rows, reportdoc.FolderDay(d))
 		}

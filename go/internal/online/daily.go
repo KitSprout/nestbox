@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -19,15 +20,17 @@ import (
 )
 
 // The daily record keeps, for each enabled folder and local day, the number
-// of restarts, the time the folder was not online and the Claude Code
-// versions it ran. Time is added to the day's row as it passes: at every
-// change of what is counted, every dailyFlushInterval, and at local
+// of restarts and the Claude Code versions the folder ran. How long it was not
+// online, and how long nobody watched, is not kept: a query works it out from
+// the state record. The rows are brought up to date at every change of what
+// they or the state record hold, every dailyFlushInterval, and at local
 // midnight. A stretch longer than unseenAfter between two looks is time the
-// warden or the host was not running; it is kept apart as unobserved.
+// warden or the host was not running.
 
 // Fixed values of the daily record.
 const (
-	// dailyFlushInterval is how often the time passed is added to the rows.
+	// dailyFlushInterval is how often every folder is looked at, and the time
+	// of the look written to its row.
 	dailyFlushInterval = time.Minute
 	// unseenAfter is the longest stretch between two looks that still counts
 	// as time the warden watched.
@@ -99,12 +102,10 @@ func (m *Module) location() *time.Location {
 	return time.Local
 }
 
-// daySpan is a stretch of time inside one local day: the day's name and
-// bounds, and the part of it that is meant.
+// daySpan is one local day: its name and bounds.
 type daySpan struct {
 	Day        string
-	Start, End time.Time // the day's own bounds
-	From, To   time.Time
+	Start, End time.Time
 }
 
 // startOfDay is the first instant of a local day. In the few zones whose
@@ -129,24 +130,20 @@ func nextMidnight(t time.Time, loc *time.Location) time.Time {
 func dayOf(t time.Time, loc *time.Location) daySpan {
 	t = t.In(loc)
 	start := startOfDay(t.Year(), t.Month(), t.Day(), loc)
-	return daySpan{Day: start.Format("2006-01-02"), Start: start, End: nextMidnight(t, loc), From: t, To: t}
+	return daySpan{Day: start.Format("2006-01-02"), Start: start, End: nextMidnight(t, loc)}
 }
 
-// daySpans splits from..to at local midnights. A day's length follows the
-// clock changes: 23 or 25 hours on the days zones change by an hour.
+// daySpans are the local days that from..to touches. A day's length follows
+// the clock changes: 23 or 25 hours on the days zones change by an hour.
 func daySpans(from, to time.Time, loc *time.Location) []daySpan {
 	var out []daySpan
 	for t := from; t.Before(to); {
 		d := dayOf(t, loc)
 		if !d.End.After(t) {
-			break // whatever the zone data says, every span moves forward
-		}
-		d.From, d.To = t, d.End
-		if to.Before(d.End) {
-			d.To = to
+			break // whatever the zone data says, every day moves forward
 		}
 		out = append(out, d)
-		t = d.To
+		t = d.End
 	}
 	return out
 }
@@ -157,10 +154,9 @@ func unplannedRestart(reason string) bool { return reason == restartExited || re
 
 // dayTrack is what the record knows about one folder between two looks.
 type dayTrack struct {
-	open    bool      // last, en and online are known
-	last    time.Time // time up to which rows are written
+	open    bool      // last and en are known
+	last    time.Time // the last look
 	en      bool
-	online  bool
 	version string
 	gapFrom time.Time // an earlier warden's last look, until this warden's first
 	kept    stateKept // the state record's last row
@@ -248,17 +244,17 @@ func (m *Module) settleAll() {
 }
 
 // look is what the facts say about a folder now.
-func (m *Module) look(folder string) (en, online bool, version string) {
+func (m *Module) look(folder string) (en bool, version string) {
 	en, _ = m.c.Facts().Enabled(folder)
-	return en, m.c.Facts().Online(ipc.Folder(folder)).State == StateOnline, m.c.Facts().ClaudeVersion(ipc.Folder(folder))
+	return en, m.c.Facts().ClaudeVersion(ipc.Folder(folder))
 }
 
-// settleIfChanged adds the time passed to the rows when what is counted
-// changed; a fact written again with the same meaning costs nothing.
+// settleIfChanged looks at the folder when what the records hold changed; a
+// fact written again with the same meaning costs nothing.
 func (m *Module) settleIfChanged(folder string) {
 	t := m.track(folder)
-	en, online, version := m.look(folder)
-	if s := m.stateNow(folder, t); t.open && recordingOn(m) && t.en == en && t.online == online && t.version == version &&
+	en, version := m.look(folder)
+	if s := m.stateNow(folder, t); t.open && recordingOn(m) && t.en == en && t.version == version &&
 		(s == t.kept || s.State == "") {
 		return
 	}
@@ -270,18 +266,18 @@ func recordingOn(m *Module) bool { return m.recording() }
 // delta is what is added to one day's row.
 type delta struct {
 	restarts, unplanned int
-	offline, unobserved time.Duration
 	version             string
 	flushed             time.Time
 }
 
-// settle adds the time since the last look to the folder's rows, by the
-// state held during it, and takes the folder's state now as the new one.
+// settle is one look at the folder: the days since the last one, in which it
+// was not disabled throughout, have their rows, and the state record has the
+// folder's state now.
 func (m *Module) settle(folder string) {
 	now := clock.Calendar(m.c.Now()) // so that a sleep of the host is a time nobody looked
 	loc := m.location()
 	t := m.track(folder)
-	en, online, version := m.look(folder)
+	en, version := m.look(folder)
 	srv, _ := m.c.Servers().State(folder)
 	running := srv.State == ipc.StateRunning
 	if !m.recording() {
@@ -297,33 +293,14 @@ func (m *Module) settle(folder string) {
 		*t = dayTrack{kept: t.kept, gone: !known}
 		return
 	}
-	type add struct {
-		span daySpan
-		d    delta
-	}
-	var adds []add
-	spread := func(from time.Time, off, unobs bool) {
-		for _, s := range daySpans(from, now, loc) {
-			d := delta{}
-			if off {
-				d.offline = s.To.Sub(s.From)
-			}
-			if unobs {
-				d.unobserved = s.To.Sub(s.From)
-			}
-			adds = append(adds, add{s, d})
-		}
-	}
+	from := t.gapFrom
 	if t.open && t.en {
-		switch {
-		case now.Sub(t.last) > unseenAfter:
-			spread(t.last, false, true)
-		case !t.online:
-			spread(t.last, true, false)
-		}
+		from = t.last
 	}
-	if !t.gapFrom.IsZero() && en && now.After(t.gapFrom) {
-		spread(t.gapFrom, false, true)
+	today := dayOf(now, loc)
+	var days []daySpan
+	if !from.IsZero() {
+		days = daySpans(from, now, loc)
 	}
 	closing := !en && (t.open && t.en || !t.gapFrom.IsZero())
 	kept := t.kept
@@ -332,8 +309,11 @@ func (m *Module) settle(folder string) {
 		if err := writeStates(tx, folder, changes); err != nil {
 			return err
 		}
-		for _, a := range adds {
-			if err := addToDay(tx, folder, a.span, a.d); err != nil {
+		for _, d := range days {
+			if en && d.Day == today.Day {
+				continue // written below
+			}
+			if err := addToDay(tx, folder, d, delta{}); err != nil {
 				return err
 			}
 		}
@@ -342,7 +322,7 @@ func (m *Module) settle(folder string) {
 			if !running {
 				ran = "" // the day lists the versions its service ran
 			}
-			return addToDay(tx, folder, dayOf(now, loc), delta{version: ran, flushed: now})
+			return addToDay(tx, folder, today, delta{version: ran, flushed: now})
 		}
 		if closing {
 			return closeFolderRows(tx, folder)
@@ -357,7 +337,7 @@ func (m *Module) settle(folder string) {
 	if n := len(changes); n > 0 {
 		kept = changes[n-1].stateKept
 	}
-	*t = dayTrack{open: true, last: now, en: en, online: online, version: version, kept: kept}
+	*t = dayTrack{open: true, last: now, en: en, version: version, kept: kept}
 }
 
 // lastLook is when the folder was last looked at, by an earlier warden when
@@ -424,7 +404,7 @@ func closeFolderRows(tx *store.Tx, folder string) error {
 	return err
 }
 
-// addToDay adds d to the folder's row of the span's day, making the row.
+// addToDay adds d to the folder's row of the day, making the row.
 func addToDay(tx *store.Tx, folder string, s daySpan, d delta) error {
 	var versions string
 	err := tx.QueryRow(`SELECT versions FROM online_daily WHERE folder = ? AND day = ?`, folder, s.Day).Scan(&versions)
@@ -441,14 +421,12 @@ func addToDay(tx *store.Tx, folder string, s daySpan, d delta) error {
 	if !d.flushed.IsZero() {
 		flushed = d.flushed.UnixMilli()
 	}
-	_, err = tx.Exec(`INSERT INTO online_daily (folder, day, day_start, day_end, restarts, unplanned, offline_ms,
-		unobserved_ms, versions, flushed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err = tx.Exec(`INSERT INTO online_daily (folder, day, day_start, day_end, restarts, unplanned, versions, flushed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (folder, day) DO UPDATE SET restarts = restarts + excluded.restarts,
-		unplanned = unplanned + excluded.unplanned, offline_ms = offline_ms + excluded.offline_ms,
-		unobserved_ms = unobserved_ms + excluded.unobserved_ms, versions = excluded.versions,
+		unplanned = unplanned + excluded.unplanned, versions = excluded.versions,
 		flushed_at = CASE WHEN excluded.flushed_at > 0 THEN excluded.flushed_at ELSE flushed_at END`,
-		folder, s.Day, s.Start.UnixMilli(), s.End.UnixMilli(), d.restarts, d.unplanned, d.offline.Milliseconds(),
-		d.unobserved.Milliseconds(), string(b), flushed)
+		folder, s.Day, s.Start.UnixMilli(), s.End.UnixMilli(), d.restarts, d.unplanned, string(b), flushed)
 	return err
 }
 
@@ -462,11 +440,17 @@ func (m *Module) sweepDaily(data any) {
 		return
 	}
 	err := m.c.Tx(func(tx *store.Tx) error {
-		before := s.At.Add(-ret.V)
-		if _, err := tx.Exec(`DELETE FROM online_daily WHERE day_end < ?`, before.UnixMilli()); err != nil {
+		before := s.At.Add(-ret.V).UnixMilli()
+		if _, err := tx.Exec(`DELETE FROM online_daily WHERE day_end < ?`, before); err != nil {
 			return err
 		}
-		return sweepStates(tx, before)
+		// The times of the oldest day kept are in the state record from the
+		// day's start on.
+		var oldest int64
+		if err := tx.QueryRow(`SELECT COALESCE(MIN(day_start), ?) FROM online_daily`, before).Scan(&oldest); err != nil {
+			return err
+		}
+		return sweepStates(tx, min(before, oldest))
 	})
 	if err != nil {
 		m.c.Log().WarnErr("online.sweep", logx.Code(err, "db_write"), "old daily rows could not be deleted")
@@ -505,7 +489,7 @@ func (m *Module) historyOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	now, loc := m.c.Now(), m.location()
+	now, loc := clock.Calendar(m.c.Now()), m.location()
 	where, args := []string{"1 = 1"}, []any{}
 	if a.Folder != "" {
 		where, args = append(where, "folder = ?"), append(args, a.Folder)
@@ -546,7 +530,7 @@ func (m *Module) historyOp(call *core.Call) {
 		if limit > 0 {
 			order, args = order+` LIMIT ?`, append(slices.Clone(args), limit)
 		}
-		rep.Days, err = queryDays(tx, cond+order, args...)
+		rep.Days, err = queryDays(tx, now, cond+order, args...)
 		return err
 	})
 	if err != nil {
@@ -557,25 +541,96 @@ func (m *Module) historyOp(call *core.Call) {
 	call.Reply(rep)
 }
 
-// queryDays reads the rows that match where, an order after it.
-func queryDays(tx *store.Tx, where string, args ...any) ([]DayRow, error) {
-	rows, err := tx.Query(`SELECT folder, day, restarts, unplanned, offline_ms, unobserved_ms, versions FROM online_daily WHERE `+where, args...)
+// dayTime is how long a folder was not online on a day and how long nobody
+// watched it, in milliseconds.
+type dayTime struct{ offline, unobserved int64 }
+
+// storedDay is a day's row with its bounds, in milliseconds, and the times that
+// an earlier version added up in it.
+type storedDay struct {
+	DayRow
+	start, end int64
+	former     dayTime
+}
+
+// queryDays reads the rows that match where, an order after it, each with its
+// times by the state record up to now.
+func queryDays(tx *store.Tx, now time.Time, where string, args ...any) ([]DayRow, error) {
+	days, err := storedDays(tx, where, args...)
+	if err != nil {
+		return nil, err
+	}
+	of := map[string][]*storedDay{}
+	for i, d := range days {
+		of[d.Folder] = append(of[d.Folder], &days[i])
+	}
+	for folder, ds := range of {
+		from, to := ds[0].start, ds[0].end
+		for _, d := range ds {
+			from, to = min(from, d.start), max(to, d.end)
+		}
+		rec, err := stretches(tx, folder, from, min(to, now.UnixMilli()))
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range ds {
+			t := d.times(rec)
+			d.OfflineSeconds, d.UnobservedSeconds = t.offline/1000, t.unobserved/1000
+		}
+	}
+	out := make([]DayRow, len(days))
+	for i, d := range days {
+		out[i] = d.DayRow
+	}
+	return out, nil
+}
+
+// times are the day's by the folder's state record: each stretch counts with
+// the part of it that lies in the day. A day that began before the record did
+// has the times an earlier version added up in its row, where those tell of
+// more: that version counted the day whole, or up to the change of versions.
+func (d *storedDay) times(rec []stretch) dayTime {
+	var t dayTime
+	first := sort.Search(len(rec), func(i int) bool { return rec[i].until > d.start })
+	for _, s := range rec[first:] {
+		if s.from >= d.end {
+			break
+		}
+		ms := min(s.until, d.end) - max(s.from, d.start)
+		switch s.state {
+		case StateOnline, stateDisabled, stateRemoved:
+		case stateUnobserved:
+			t.unobserved += ms
+		default:
+			t.offline += ms
+		}
+	}
+	began := len(rec) > 0 && rec[0].from <= d.start
+	if !began && d.former.offline+d.former.unobserved > t.offline+t.unobserved {
+		return d.former
+	}
+	return t
+}
+
+// storedDays reads the rows that match where, an order after it.
+func storedDays(tx *store.Tx, where string, args ...any) ([]storedDay, error) {
+	rows, err := tx.Query(`SELECT folder, day, day_start, day_end, restarts, unplanned, offline_ms, unobserved_ms, versions
+		FROM online_daily WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []DayRow{}
+	var out []storedDay
 	for rows.Next() {
-		var r DayRow
-		var off, unobs int64
+		var d storedDay
 		var versions string
-		if err := rows.Scan(&r.Folder, &r.Day, &r.Restarts, &r.UnplannedRestarts, &off, &unobs, &versions); err != nil {
+		if err := rows.Scan(&d.Folder, &d.Day, &d.start, &d.end, &d.Restarts, &d.UnplannedRestarts, &d.former.offline,
+			&d.former.unobserved, &versions); err != nil {
 			return nil, err
 		}
-		r.OfflineSeconds, r.UnobservedSeconds = off/1000, unobs/1000
-		r.Versions = []string{}
-		_ = json.Unmarshal([]byte(versions), &r.Versions)
-		out = append(out, r)
+		d.Versions = []string{}
+		_ = json.Unmarshal([]byte(versions), &d.Versions)
+		out = append(out, d)
 	}
 	return out, rows.Err()
 }
