@@ -248,6 +248,9 @@ func TestWhatInterface2Refuses(t *testing.T) {
 		{"a placeholder in run", `, "service": {"run": ["sh", "{settings.port}"]}`, "{settings.port} in run of service is not known"},
 		{"another address", command + `, "page": {"url": "file:///etc/x"}`, "is not an address"},
 		{"an address of no host", command + `, "page": {"url": "http://:{settings.port}/"}, "settings": [{"key": "port", "ask": "P"}]`, "is not an address"},
+		{"a password in it", command + `, "page": {"url": "http://dana:x@localhost/"}`, "without a name or a password in it"},
+		{"a space after a setting", command + `, "page": {"url": "{settings.a} b"}, "settings": [{"key": "a", "ask": "A"}]`, "is not an address"},
+		{"a brace that does not end", command + `, "page": {"url": "http://localhost/{settings.a"}, "settings": [{"key": "a", "ask": "A"}]`, "is not an address"},
 		{"an unknown setting in it", command + `, "page": {"url": "http://localhost:{settings.port}/"}`, `names the setting "port", which the manifest does not have`},
 		{"a secret in it", command + `, "page": {"url": "http://localhost/{settings.key}"}, "settings": [{"key": "key", "ask": "K", "secret": true}]`, `names the setting "key", which is a secret`},
 
@@ -296,6 +299,23 @@ func TestWhatInterface2Refuses(t *testing.T) {
 		} else if len(me.Problems) > 1 && c.name != "the inbox of before" {
 			t.Errorf("%s: more than one problem: %q", c.name, me.Problems)
 		}
+	}
+}
+
+// What is wrong between two capabilities is told beside what is wrong elsewhere;
+// one that is wrong by itself is not judged twice.
+func TestEveryProblemIsToldAtOnce(t *testing.T) {
+	_, err := Parse([]byte(two(`, "zebra": 1, "fetch": {"timing": {"every": "1h"}, "run": ["sh"]}, "report": {"every": "1h", "run": 3}`)), "0.5.0")
+	var me *ManifestError
+	if !errors.As(err, &me) || !me.Rests || len(me.Problems) != 3 || !strings.Contains(me.Problems[0], "zebra") ||
+		!strings.Contains(me.Problems[1], "report has no run") || !strings.Contains(me.Problems[2], "fetch needs messages.send") {
+		t.Errorf("%v", err)
+	}
+	if _, err = Parse([]byte(extdir.Head("notes", "1.0.0", "b")+`, "zebra": 1}`), "0.5.0"); !errors.As(err, &me) || me.Rests {
+		t.Errorf("interface 1: %+v", me)
+	}
+	if _, err = Parse([]byte(`{"interface": 7}`), "0.5.0"); !errors.As(err, &me) || !me.Rests {
+		t.Errorf("one that is not served: %+v", me)
 	}
 }
 
@@ -389,7 +409,7 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 		text := string(sample(t, Interface, c.Name))
 		m, err := load(text)
 		var me *ManifestError
-		if !errors.As(err, &me) || !me.NotRun || m != nil || !strings.Contains(err.Error(), c.Name) ||
+		if !errors.As(err, &me) || !me.Rests || m != nil || !strings.Contains(err.Error(), c.Name) ||
 			!strings.HasPrefix(err.Error(), "it asks for ") || !strings.HasSuffix(err.Error(), ", which this version of nestbox does not run yet") {
 			t.Errorf("%s: %v, %+v", c.Name, err, m)
 		}

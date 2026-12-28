@@ -44,7 +44,7 @@ type wanted struct {
 const (
 	holdOff        = ipc.HoldOff   // the user turned it off
 	holdNotAllowed = "not_allowed" // its folder gained it, and the user has not allowed it yet
-	holdNotRun     = "not_run"     // its manifest asks for something this nestbox does not run yet
+	holdNotRun     = "not_run"     // its manifest is one of which this nestbox runs nothing (Rests)
 )
 
 // heldFor is why the background service of x is not to run, and "" when it is.
@@ -57,7 +57,7 @@ func heldFor(x *extension.Installed, now string) string {
 		return now
 	case x.Record.ServiceOff:
 		return holdOff
-	case x.NotRun:
+	case x.Rests:
 		return holdNotRun
 	case x.ServiceHeld():
 		return holdNotAllowed

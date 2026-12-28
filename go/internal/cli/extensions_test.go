@@ -118,7 +118,7 @@ func TestExtensionsCheckReadsInterface2(t *testing.T) {
 	}
 	write(`, "optional": ["service", "calendar"], "service": {"run": ["sh"]}`)
 	if code, out, errOut := runExtension(t, home, "extensions", "check", "ext"); code != 0 || errOut != "" ||
-		out != "Passed over: calendar and service, which this version of nestbox does not have.\nfeeds 1.0.0 can be installed.\n" {
+		out != "Passed over: calendar and service, which this version of nestbox does not run.\nfeeds 1.0.0 can be installed.\n" {
 		t.Errorf("with what it can do without: %d %q %q", code, out, errOut)
 	}
 	if code, out, _ := runExtension(t, home, "extensions", "check", "ext", "--json"); code != 0 ||
@@ -138,7 +138,7 @@ func TestTheVerboseListNamesTheCapabilitiesPassedOver(t *testing.T) {
 	home := env.Layout.Home
 	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["report"],
 		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "report": {"every": "6h", "run": ["sh"]}}`, nil)
-	const line = "feeds goes without report, which this version of nestbox does not have"
+	const line = "feeds goes without report, which this version of nestbox does not run"
 	if err := extension.Save(env.Layout, "feeds", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "feeds")}}); err != nil {
 		t.Fatal(err)
 	}

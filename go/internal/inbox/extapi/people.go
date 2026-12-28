@@ -119,7 +119,7 @@ func (s *service) peopleOp(call *core.Call) {
 			"extension: its manifest has no inbox. Nothing was changed.", a.From)})
 		return
 	}
-	if why := extension.Rests(s.c.Layout(), s.c.Version(), a.From); why != "" {
+	if why := extension.Silent(s.c.Layout(), s.c.Version(), a.From); why != "" {
 		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Extension %s cannot be used "+
 			"now: %s; nothing was changed.", a.From, why)})
 		return
@@ -179,7 +179,7 @@ func (s *service) progressOp(call *core.Call) {
 		call.Fail(notAllowed)
 		return
 	}
-	if why := extension.Rests(s.c.Layout(), s.c.Version(), a.From); why != "" {
+	if why := extension.Silent(s.c.Layout(), s.c.Version(), a.From); why != "" {
 		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Extension %s cannot be used "+
 			"now: %s; nothing was changed.", a.From, why)})
 		return

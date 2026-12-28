@@ -124,7 +124,7 @@ func (m *Manifest) channel() bool { return m.Service != nil && m.Service.Channel
 
 const (
 	aProgram  = "a list of texts"
-	aDuration = "a duration, such as `\"30s\"`"
+	aDuration = "a duration in hours, minutes and seconds, such as `\"30s\"` or `\"1h30m\"`"
 	oneLine   = "a text of one line"
 )
 
@@ -230,7 +230,7 @@ var Parts = []decl.ManifestPart{
 	}},
 	{Name: "inbox", Doc: "It needs an entry of `kind` `message` in `messages.subscribe` and, beside `messages.send`, one of `kind` `reply`.", Fields: []decl.ManifestField{
 		{Name: "schemes", Holds: "a list of " + objects("inbox.schemes"), Required: true, Doc: "the kinds of target it registers"},
-		{Name: "max_text_kb", Holds: "a whole number", Doc: "its own limit of a message's text, at most the computer's `messaging.max_body_kb`"},
+		{Name: "max_text_kb", Holds: "a whole number", Doc: "its own limit of a message's text in kilobytes, at least 1 and at most the computer's `messaging.max_body_kb`"},
 		{Name: "sender", Holds: "a list of names", Doc: "what it says of the sender of a message, of `title`, `account_id`, `mail`, `device`, `host` and `sent_at`"},
 	}},
 	{Name: "inbox.schemes", Doc: "A target is written as `<scheme>:<name>`.", Fields: []decl.ManifestField{
@@ -244,11 +244,11 @@ var Parts = []decl.ManifestPart{
 		{Name: "timeout", Holds: aDuration, Doc: "how long it may run, " + textfmt.Span(ItemTimeout) + " without it"},
 	}},
 	{Name: "fetch.timing", Doc: "A schedule, of which only an interval is taken.", Fields: []decl.ManifestField{
-		{Name: "every", Holds: aDuration, Required: true, Doc: "the interval, at least " + textfmt.Span(ReportFloor)},
+		{Name: "every", Holds: "a duration in hours and minutes, such as `\"30m\"`", Required: true, Doc: "the interval, at least " + textfmt.Span(ReportFloor)},
 		{Name: "catch_up", Holds: "`true` or `false`", Doc: "whether a run missed while the computer was off or asleep is made up for once; `true` without it"},
 	}},
 	{Name: "report", Doc: ReportCapability.Doc, Fields: []decl.ManifestField{
-		{Name: "every", Holds: "`\"live\"` or a duration", Required: true, Doc: "the interval proposed to the user, at least " + textfmt.Span(ReportFloor) + "; `live` is with each reading of the usage"},
+		{Name: "every", Holds: "`\"live\"` or a duration, such as `\"1h\"` or `\"1d\"`", Required: true, Doc: "the interval proposed to the user, at least " + textfmt.Span(ReportFloor) + "; `live` is with each reading of the usage"},
 		{Name: "run", Holds: aProgram, Doc: ofRun + ", given the report on standard input. It can be left out only where the service has a channel, which then takes the report"},
 		{Name: "timeout", Holds: aDuration, Doc: "how long it may take, " + textfmt.Span(ItemTimeout) + " without it"},
 	}},

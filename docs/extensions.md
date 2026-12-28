@@ -390,7 +390,7 @@ An extension's data folder is not in Nestbox's backups. `nestbox uninstall` keep
 
 The number in `interface` is that of the whole contract: the manifest, and what Nestbox and the extension exchange. This version serves 1, which the sections above describe, and 2. Within a number the contract only grows, so an extension goes on working when Nestbox is updated.
 
-Of an extension of interface 2 this version runs the commands, with their settings and their environment. One that asks for a capability is refused by `nestbox extensions check` and `add` with a line that names it, unless the manifest has it in `optional`. One that runs in place and is changed so has the state `problem` with that line: nothing of it is run then, `nestbox api send` is refused, and what is sent to it waits in the inbox.
+Of an extension of interface 2 this version runs the commands, with their settings and their environment. One that asks for a capability is refused by `nestbox extensions check` and `add` with a line that names it, unless the manifest has it in `optional`. One that runs in place and is changed so has the state `problem` with that line: none of its programs is started then, `nestbox api send` is refused, and what is sent to it waits in the inbox. A background service that is running from before is stopped with the next `nestbox extensions update <name>` or `set <name>`, or when Nestbox starts again. The same holds for a manifest of interface 2 that is wrong. Where `optional` has it pass over `messages`, `nestbox api send` is refused and what is sent to it waits in the same way.
 
 ### What is different from interface 1
 
@@ -505,7 +505,7 @@ Each command is run as `nestbox <extension> <command>`. A field or a value here 
 | `examples` | a list of texts | each as typed after `nestbox <extension>`, starting with the command's name |
 | `output` | [object](#part-commandsoutput) | the form of what it prints, for a command that prints rows |
 | `run` | a list of texts | required: the program and its first arguments, started without a shell; `./` starts a file of the extension, and a program without a path is looked up in the environment's `path`, then in PATH |
-| `timeout` | a duration, such as `"30s"` | for a `query` only: how long it may run, 2m without it |
+| `timeout` | a duration in hours, minutes and seconds, such as `"30s"` or `"1h30m"` | for a `query` only: how long it may run, 2m without it |
 
 #### Part `commands.args`
 
@@ -601,7 +601,7 @@ Each entry says which items it takes and which program is run for one.
 | `code` | a text or a list | for `event`, and required there: the [event codes](#event-codes) |
 | `state` | a text or a list | for `event`: `open`, which it is without it, `closed`, or both. For `state`: which of `unclaimed`, `unread`, `read`, `expired` and `deleted`; all without it |
 | `run` | a list of texts | the program and its first arguments, as for a command, started for each item. Without it the items go to the service's channel, or are asked for with the request `poll` |
-| `timeout` | a duration, such as `"30s"` | how long one item may take, 2m without it |
+| `timeout` | a duration in hours, minutes and seconds, such as `"30s"` or `"1h30m"` | how long one item may take, 2m without it |
 
 #### Part `inbox`
 
@@ -610,7 +610,7 @@ It needs an entry of `kind` `message` in `messages.subscribe` and, beside `messa
 | Field | Holds | Meaning |
 | --- | --- | --- |
 | `schemes` | a list of [objects](#part-inboxschemes) | required: the kinds of target it registers |
-| `max_text_kb` | a whole number | its own limit of a message's text, at most the computer's `messaging.max_body_kb` |
+| `max_text_kb` | a whole number | its own limit of a message's text in kilobytes, at least 1 and at most the computer's `messaging.max_body_kb` |
 | `sender` | a list of names | what it says of the sender of a message, of `title`, `account_id`, `mail`, `device`, `host` and `sent_at` |
 
 ```json
@@ -652,7 +652,7 @@ It needs `messages.send`. An extension with a service looks for messages there.
 | --- | --- | --- |
 | `timing` | [object](#part-fetchtiming) | required: when, as proposed to the user |
 | `run` | a list of texts | required: the program and its first arguments, as for a command. It prints each message as a request `send` with a `source_msg_id`, one to a line, and ends with exit code 0 |
-| `timeout` | a duration, such as `"30s"` | how long it may run, 2m without it |
+| `timeout` | a duration in hours, minutes and seconds, such as `"30s"` or `"1h30m"` | how long it may run, 2m without it |
 
 ```json
 {
@@ -671,7 +671,7 @@ A schedule, of which only an interval is taken.
 
 | Field | Holds | Meaning |
 | --- | --- | --- |
-| `every` | a duration, such as `"30s"` | required: the interval, at least 5m |
+| `every` | a duration in hours and minutes, such as `"30m"` | required: the interval, at least 5m |
 | `catch_up` | `true` or `false` | whether a run missed while the computer was off or asleep is made up for once; `true` without it |
 
 #### Part `report`
@@ -680,9 +680,9 @@ It is given the report of this computer again and again.
 
 | Field | Holds | Meaning |
 | --- | --- | --- |
-| `every` | `"live"` or a duration | required: the interval proposed to the user, at least 5m; `live` is with each reading of the usage |
+| `every` | `"live"` or a duration, such as `"1h"` or `"1d"` | required: the interval proposed to the user, at least 5m; `live` is with each reading of the usage |
 | `run` | a list of texts | the program and its first arguments, as for a command, given the report on standard input. It can be left out only where the service has a channel, which then takes the report |
-| `timeout` | a duration, such as `"30s"` | how long it may take, 2m without it |
+| `timeout` | a duration in hours, minutes and seconds, such as `"30s"` or `"1h30m"` | how long it may take, 2m without it |
 
 ```json
 {
@@ -724,7 +724,7 @@ Its program says whether it works, for an extension without a channel. A service
 | Field | Holds | Meaning |
 | --- | --- | --- |
 | `run` | a list of texts | required: the program and its first arguments, as for a command. It prints `{"state": "ok", "message": "..."}`, `state` `ok` or `problem`, `message` one line |
-| `timeout` | a duration, such as `"30s"` | how long it may take, 2m without it |
+| `timeout` | a duration in hours, minutes and seconds, such as `"30s"` or `"1h30m"` | how long it may take, 2m without it |
 
 ```json
 {

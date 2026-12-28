@@ -79,16 +79,21 @@ func TestAnInboxExtensionOfAnInterfaceNotRunYetChangesNothing(t *testing.T) {
 	if _, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, Text: "hello"}); e != nil {
 		t.Fatal(e)
 	}
-	write("2")
-	const why = "it asks for messages, which this version of nestbox does not run yet"
-	_, sent := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, Text: "hello again"})
-	for what, e := range map[string]*api.Error{
-		"people":   w.people("relay", cred),
-		"progress": w.progress(extension.ProgressArgs{From: "relay", Credential: cred, ID: "msg-1", State: "read"}),
-		"send":     sent,
+	for number, why := range map[string]string{
+		"2": "it asks for messages, which this version of nestbox does not run yet",
+		`2, "optional": ["messages"], "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`: "it asks for messages, which this version of nestbox does not run",
+		`2, "zebra": 1`: `the field "zebra" is not known`,
 	} {
-		if e == nil || e.Exit != api.ExitNotAllowed || !strings.Contains(e.Message, why) {
-			t.Errorf("%s: %v", what, e)
+		write(number)
+		_, sent := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, Text: "hello again"})
+		for what, e := range map[string]*api.Error{
+			"people":   w.people("relay", cred),
+			"progress": w.progress(extension.ProgressArgs{From: "relay", Credential: cred, ID: "msg-1", State: "read"}),
+			"send":     sent,
+		} {
+			if e == nil || e.Exit != api.ExitNotAllowed || !strings.Contains(e.Message, why) {
+				t.Errorf("%s of interface %s: %v", what, number, e)
+			}
 		}
 	}
 	if text, _ := w.tool("notes", "a", "inbox_targets", struct{}{}); !strings.Contains(text, "person:amy") {

@@ -316,6 +316,19 @@ func TestAServiceOfAnInterfaceNotRunYetIsStoppedAndHeld(t *testing.T) {
 			t.Errorf("%s it runs as %d, held %v", when, w.Keeper.PIDOf(service), holds)
 		}
 	}
+	// Another manifest of interface 2 that cannot be used, or of a number that is
+	// not served, is the same; and a change of the extension stops it, too.
+	for _, other := range []string{`"interface": 2, "zebra": 1`, `"interface": 2, "optional": ["service"]`, `"interface": 3`} {
+		if err := os.WriteFile(file, []byte(strings.Replace(string(was), extdir.Interface, other, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w.changed()
+		stopped("changed to " + other)
+		write(string(was))
+		if w.Keeper.PIDOf(service) == 0 {
+			t.Fatal("back on interface 1 it does not run")
+		}
+	}
 	write(strings.Replace(string(was), extdir.Interface, `"interface": 2`, 1))
 	stopped("on interface 2")
 	if e := w.listed(); e.State != "problem" || e.Reason != "it asks for service, which this version of nestbox does not run yet" {

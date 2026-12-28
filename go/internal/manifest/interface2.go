@@ -109,6 +109,7 @@ func (p *parser) interface2(m *Manifest, top map[string]json.RawMessage) {
 			p.bad(`command "open": open is nestbox's own word for an extension with a page`)
 		}
 	}
+	wrong := map[string]bool{} // the capabilities that have problems of their own
 	for _, c := range capabilities {
 		raw, ok := top[c.of.Name]
 		if !ok {
@@ -120,12 +121,9 @@ func (p *parser) interface2(m *Manifest, top map[string]json.RawMessage) {
 			m.skip(c)
 			continue
 		}
-		p.problems = append(p.problems, q.problems...)
+		p.problems, wrong[c.of.Name] = append(p.problems, q.problems...), len(q.problems) > 0
 	}
-	if len(p.problems) > 0 {
-		return
-	}
-	p.together(m)
+	p.together(m, wrong)
 	if len(p.problems) > 0 {
 		return
 	}
@@ -138,7 +136,7 @@ func (p *parser) interface2(m *Manifest, top map[string]json.RawMessage) {
 			m.NotRun = append(m.NotRun, c.of.Name)
 		}
 	}
-	p.together(m) // what was passed over takes with it what cannot be without it
+	p.together(m, nil) // what was passed over takes with it what cannot be without it
 	if len(p.problems) > 0 {
 		return
 	}
@@ -146,7 +144,7 @@ func (p *parser) interface2(m *Manifest, top map[string]json.RawMessage) {
 		return
 	}
 	if len(m.Skipped) > 0 {
-		p.bad("nothing is left of it: there is no command, and this version of nestbox passes over %s", AndList(m.Skipped))
+		p.bad("nothing is left of it: there is no command, no service, no messages, no report and no fetch, and this version of nestbox passes over %s", AndList(m.Skipped))
 		return
 	}
 	p.bad("there is no command, no service, no messages, no report and no fetch")
@@ -160,10 +158,10 @@ func (m *Manifest) skip(c capability) {
 
 // together holds each capability against the others. One that cannot be without
 // one that was passed over is passed over too, where the extension can do
-// without it.
-func (p *parser) together(m *Manifest) {
+// without it. One that is wrong by itself, or needs one that is, is not judged.
+func (p *parser) together(m *Manifest, wrong map[string]bool) {
 	for _, c := range capabilities {
-		if !c.has(m) || c.why == nil {
+		if !c.has(m) || c.why == nil || wrong[c.of.Name] || wrong[c.needs] {
 			continue
 		}
 		why := c.why(m)
@@ -468,12 +466,17 @@ func (p *parser) address(f map[string]json.RawMessage, m *Manifest) string {
 			p.bad("url of page names the setting %q, which is a secret", in[1])
 		}
 	}
-	if len(p.problems) > n || strings.HasPrefix(s, "{settings.") {
-		return s // the whole address, or its beginning, is a setting
+	if len(p.problems) > n {
+		return s
 	}
-	u, err := url.Parse(settingIn.ReplaceAllString(s, "1"))
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" || strings.Contains(s, " ") {
-		p.bad("url of page: %q is not an address, http://... or https://...", s)
+	filled := settingIn.ReplaceAllString(s, "1")
+	if strings.HasPrefix(s, "{settings.") {
+		filled = "http://1" // the whole address, or its beginning, is a setting
+	}
+	u, err := url.Parse(filled)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		strings.Contains(s, " ") || strings.Contains(settingIn.ReplaceAllString(s, ""), "{settings.") {
+		p.bad("url of page: %q is not an address, http://... or https://..., without a name or a password in it", s)
 	}
 	return s
 }
@@ -500,5 +503,5 @@ func SkippedText(skipped []string) string {
 	if len(skipped) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%s, which this version of nestbox does not have", AndList(skipped))
+	return fmt.Sprintf("%s, which this version of nestbox does not run", AndList(skipped))
 }

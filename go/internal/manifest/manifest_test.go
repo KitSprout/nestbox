@@ -75,7 +75,7 @@ func TestWhatCannotBeUsedIsRefused(t *testing.T) {
 		{"not JSON", "{\n\"interface\": 1,\n}", "line 3"},
 		{"not an object", "[]", "must be an object"},
 		{"interface", `{"interface": 3}`, "interface 3 is not served by this version"},
-		{"no interface", `{}`, "interface must be the number 2"},
+		{"no interface", `{}`, "interface must be the number of the contract the manifest is written for: 1 or 2"},
 		{"name", strings.Replace(with(""), `"notes"`, `"N"`, 1), "not a name for an extension"},
 		{"long name", strings.Replace(with(""), `"notes"`, `"a-very-long-name"`, 1), "not a name for an extension"},
 		{"version", strings.Replace(with(""), "1.0.0", "1.0", 1), "three numbers"},

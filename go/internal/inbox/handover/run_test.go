@@ -48,12 +48,18 @@ func TestAnItemWaitsForAnExtensionOfAnInterfaceNotRunYet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(file, []byte(strings.Replace(string(b), extdir.Interface, `"interface": 2`, 1)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if o := run(context.Background(), reply(), env); o.End != extension.Later ||
-		o.Reason != "it asks for messages, which this version of nestbox does not run yet" {
-		t.Errorf("outcome: %+v", o)
+	const command = `, "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`
+	for number, why := range map[string]string{
+		`"interface": 2`: "it asks for messages, which this version of nestbox does not run yet",
+		`"interface": 2, "optional": ["messages"]` + command: "it asks for messages, which this version of nestbox does not run",
+		`"interface": 9`: "interface 9 is not served by this version",
+	} {
+		if err := os.WriteFile(file, []byte(strings.Replace(string(b), extdir.Interface, number, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if o := run(context.Background(), reply(), env); o.End != extension.Later || o.Reason != why {
+			t.Errorf("%s: %+v", number, o)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(lay.ExtensionData("ci"), "started")); err == nil {
 		t.Error("its program was started")

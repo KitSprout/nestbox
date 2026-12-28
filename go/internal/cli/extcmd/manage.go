@@ -331,6 +331,9 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	case e != nil:
 		return r.PrintError(e)
 	case x.Manifest == nil:
+		if x.Rests {
+			told(r, x.Name, false) // what of it still runs is stopped
+		}
 		return Problem(r, x)
 	}
 	dir, err := r.Env.Getwd()

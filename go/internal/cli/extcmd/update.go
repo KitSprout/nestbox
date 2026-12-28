@@ -96,6 +96,9 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		return "", e
 	}
 	if x.Record.Source.Kind == extension.FromFolder {
+		if x.Rests {
+			told(r, name, false) // what of it still runs is stopped
+		}
 		if x.Manifest == nil {
 			return "", failure("%s cannot be used: %s", name, strings.TrimSuffix(x.Problem+"; "+x.Fix, "; "))
 		}

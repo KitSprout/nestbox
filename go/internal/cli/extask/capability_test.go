@@ -68,7 +68,7 @@ func TestAddingNamesTheCapabilitiesItPassesOver(t *testing.T) {
 	var out strings.Builder
 	Describe(textfmt.New(&out, textfmt.Plain, 100), "feeds", extension.Source{Kind: extension.FromFolder}, m, nil, "~/feeds", "",
 		func(c manifest.Command) string { return c.Name })
-	if !strings.Contains(out.String(), "\nPassed over: messages and fetch, which this version of nestbox does not have\nPermissions: none needed\n") {
+	if !strings.Contains(out.String(), "\nPassed over: messages and fetch, which this version of nestbox does not run\nPermissions: none needed\n") {
 		t.Errorf("add shows:\n%s", out.String())
 	}
 }
