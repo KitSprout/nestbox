@@ -36,7 +36,7 @@ var claudeSettings = []claudeSetting{
 		"Without a sandbox, a session's commands can change every file your account can, nestbox's own included."},
 	{"autoUpdatesChannel", "stable --user", "Which releases of Claude Code nestbox takes: `latest`, or `stable`, which is " +
 		"usually about a week older. nestbox reads it from your user settings."},
-	{"minimumVersion", "2.1.323 --user", "The lowest version of Claude Code nestbox switches to. nestbox reads it from your " +
+	{"minimumVersion", "2.1.345 --user", "The lowest version of Claude Code nestbox switches to. nestbox reads it from your " +
 		"user settings."},
 	{"disableRemoteControl", "--remove --user", "While this is `true`, no folder it covers can come online, and the event " +
 		"`folder_needs_action` names the file. The example removes it from your user settings."},

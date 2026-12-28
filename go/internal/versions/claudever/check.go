@@ -58,6 +58,7 @@ type checks struct {
 	timer                             *core.Timer
 	warned                            bool
 	warnTimer                         *core.Timer
+	looked                            bool // this warden has checked
 }
 
 func (m *Module) off() bool { return keyMode.Get(m.c.Settings()) == modeOff }
@@ -70,7 +71,9 @@ const (
 )
 
 // scheduleCheck arms the periodic check: one interval after the last one,
-// coredecl.ReleaseCheckRetry after a failed one, at once when none ran yet. In
+// coredecl.ReleaseCheckRetry after a failed one, at once when none ran yet.
+// While the version in use is below the minimum no service runs, so the warden
+// checks at its start and then every ReleaseCheckRetry until one is taken. In
 // off mode nothing is armed; a change of the mode or the interval arms it again.
 func (m *Module) scheduleCheck() {
 	if m.chk.timer != nil {
@@ -82,9 +85,10 @@ func (m *Module) scheduleCheck() {
 		return
 	}
 	at := m.c.Now()
-	if !m.chk.lastAt.IsZero() {
+	noneRuns := belowMinimum(m.active)
+	if !m.chk.lastAt.IsZero() && (m.chk.looked || !noneRuns) {
 		at = m.chk.lastAt.Add(coredecl.KeyCheckInterval.Get(m.c.Settings()))
-		if retry := m.chk.lastAt.Add(coredecl.ReleaseCheckRetry); m.chk.outcome == outcomeFailed && retry.Before(at) {
+		if retry := m.chk.lastAt.Add(coredecl.ReleaseCheckRetry); (m.chk.outcome == outcomeFailed || noneRuns) && retry.Before(at) {
 			at = retry
 		}
 	}
@@ -162,7 +166,7 @@ func (m *Module) check(requested bool) bool {
 // checkDone records a check's outcome and takes the version it found.
 func (m *Module) checkDone(r release, err error, requested bool) {
 	now := clock.Calendar(m.c.Now()) // the intervals of the checks are days
-	m.chk.lastAt = now
+	m.chk.lastAt, m.chk.looked = now, true
 	if r.Unreadable != nil {
 		m.c.Log().WarnErr("claudever.check", r.Unreadable, "the user settings file could not be read; following latest with no minimum")
 	}
@@ -239,7 +243,7 @@ func (m *Module) checkWarning() bool {
 // floor is the lowest version that may be adopted: nestbox's own minimum
 // and minimumVersion of the user settings, whichever is higher.
 func floor(minimum string) claudecli.Version {
-	f := claudecli.Since(claudecli.ServiceSettingsFile)
+	f := claudecli.MinVersion
 	if v, err := claudecli.ParseVersion(minimum); err == nil && f.Less(v) {
 		f = v
 	}

@@ -63,6 +63,13 @@ func withoutHint(s string) string {
 	return s
 }
 
+// ErrorForm is an error as every --json gives it.
+type ErrorForm struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Exit    int    `json:"exit"`
+}
+
 // PrintError prints an error as text on standard error, or as JSON on
 // standard output with --json, and returns its exit code.
 func (r *Run) PrintError(e *api.Error) int {
@@ -75,11 +82,9 @@ func (r *Run) PrintError(e *api.Error) int {
 		return r.UsageError(e.Error(), r.Cmd.Synopsis)
 	}
 	if r.JSON {
-		// The message is the text the error line carries.
-		j := *e
-		j.Message = textfmt.DiagnosticText(e.Message)
-		b, _ := r.marshal(map[string]*api.Error{"error": &j})
-		fmt.Fprintf(r.Env.Stdout, "%s\n", b)
+		told := *e
+		told.Exit = code
+		r.EmitError(&told)
 		return code
 	}
 	// A message of several lines, as the reasons of a preparation, keeps
@@ -98,13 +103,62 @@ func (r *Run) PrintError(e *api.Error) int {
 	return code
 }
 
+// Failure is an error in the form of --json. Its message is what the error's
+// lines say: what happened, where it can be done instead, and a usage error's
+// form of the command.
+func Failure(e *api.Error) ErrorForm {
+	text := textfmt.DiagnosticText(e.Error())
+	if e.Usage != "" {
+		text += "; usage: " + e.Usage
+	}
+	return ErrorForm{e.Code, text, e.Exit}
+}
+
+// EmitError prints the JSON object of an error.
+func (r *Run) EmitError(e *api.Error) {
+	b, _ := r.marshal(map[string]ErrorForm{"error": Failure(e)})
+	fmt.Fprintf(r.Env.Stdout, "%s\n", b)
+}
+
 // Result prints the one line a change ends with.
 func (r *Run) Result(format string, a ...any) int {
 	if r.JSON {
-		return r.EmitJSON(map[string]any{"message": fmt.Sprintf(format, a...), "schema": Schema})
+		return r.EmitResult(fmt.Sprintf(format, a...), nil)
 	}
 	r.Say(format, a...)
 	return api.ExitOK
+}
+
+// EmitResult prints the JSON of a change or an action without a form of its own:
+// message, the line a person reads, beside the members of its reply.
+func (r *Run) EmitResult(message string, reply json.RawMessage) int {
+	m := map[string]any{}
+	if len(reply) > 0 && string(reply) != "null" {
+		if err := json.Unmarshal(reply, &m); err != nil {
+			r.Errf("The reply could not be shown: %v.", err)
+			return api.ExitError
+		}
+	}
+	m["message"] = message
+	return r.EmitOwn(m)
+}
+
+// EmitOwn prints an object the command line made itself, with its schema and
+// this host's name, null when it is not known.
+func (r *Run) EmitOwn(m map[string]any) int {
+	m["schema"], m["host"] = Schema, nil
+	if h := r.HostName(); h != "" {
+		m["host"] = h
+	}
+	return r.EmitJSON(m)
+}
+
+// HostName is the host that answered last, or this one.
+func (r *Run) HostName() string {
+	if r.host == "" && r.Env.Host != nil {
+		return r.Env.Host()
+	}
+	return r.host
 }
 
 // Home is a path as it is shown: the home folder as ~.

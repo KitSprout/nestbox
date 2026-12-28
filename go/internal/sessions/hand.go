@@ -44,7 +44,7 @@ func (m *Module) onHandSignal(s core.Signal) {
 		return
 	}
 	now := m.c.Now()
-	hand, active := handProcess{}, false
+	hand, active, placed := handProcess{}, false, false
 	err := m.c.Tx(func(tx *store.Tx) error {
 		cv, err := loadSession(tx, id)
 		if err != nil {
@@ -59,6 +59,7 @@ func (m *Module) onHandSignal(s core.Signal) {
 		if cv.kind != kindHand {
 			return nil
 		}
+		before, process := cv.state, cv.tr.HandPID
 		reason := str(in.Reason)
 		sig := activity.ReadSignal(s.Event, s.At, s.Payload)
 		at := activity.SignalTime(sig, now)
@@ -88,6 +89,7 @@ func (m *Module) onHandSignal(s core.Signal) {
 			}
 		}
 		hand, active = handProcess{cv.tr.HandPID, cv.tr.HandRun}, cv.state == stateActive
+		placed = cv.state != before || cv.tr.HandPID != process || cv.created.Equal(now)
 		return saveSession(tx, cv, now)
 	})
 	if err == nil {
@@ -95,6 +97,9 @@ func (m *Module) onHandSignal(s core.Signal) {
 			m.handPIDs[id] = hand
 		} else {
 			delete(m.handPIDs, id)
+		}
+		if placed {
+			m.c.Notify(core.NotifyHandPlaced, nil)
 		}
 	}
 	if err != nil {

@@ -34,12 +34,11 @@ import (
 	"nestbox/internal/clock"
 )
 
-//go:embed help-2.1.323.txt
+//go:embed help-2.1.358.txt
 var helpText string
 
 // DefaultHelp is the remote-control --help text the stand-in prints unless
-// the control file replaces it. It is the help of 2.1.323, the newest one
-// captured: the help of DefaultVersion has not been read.
+// the control file replaces it: the help of DefaultVersion.
 func DefaultHelp() string { return helpText }
 
 // CheckOutput is what a good, logged-in Claude Code prints for the commands of
@@ -57,7 +56,7 @@ func CheckOutput(args ...string) []byte {
 // DefaultVersion is the version the stand-in reports unless the control
 // file or its folder names another: the Claude Code version in use when
 // the stand-in was last compared with the real program.
-const DefaultVersion = "2.1.345"
+const DefaultVersion = "2.1.358"
 
 // EnvControl names the variable that holds the control file's path; EnvRun,
 // set to 1, makes a test binary that calls RunIfAsked act as the stand-in.

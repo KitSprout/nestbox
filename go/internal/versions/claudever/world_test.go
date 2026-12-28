@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
@@ -26,8 +27,8 @@ import (
 )
 
 const (
-	oldV     = "2.1.330"
-	newV     = "2.1.331"
+	oldV     = "2.1.350"
+	newV     = "2.1.351"
 	platform = "darwin-arm64"
 )
 
@@ -58,6 +59,11 @@ type world struct {
 	// list, when set, makes the world the folder list (so a test can remove
 	// a folder) instead of the harness.
 	list []string
+	// checked is when a warden before this one last checked, finding nothing.
+	checked time.Time
+	// late has the verdict on a service follow its state only after the module
+	// under test has seen that state, as the online module's does.
+	late bool
 	// cwd gives every folder but c the path /srv/<name> in its launch spec.
 	cwd bool
 }
@@ -97,6 +103,10 @@ func (w *world) Start(c core.Core) error {
 		} else if w.bad[versionOfExe(c.Layout(), sp.Exe)] != "" {
 			v = facts.Verdict{State: w.bad[versionOfExe(c.Layout(), sp.Exe)], Reason: "not_online_after_start"}
 		}
+		if w.late {
+			c.At(c.Now(), core.Act, "world.verdict", func() { c.Publish(facts.SetOnline(ch.Key, v)) })
+			return
+		}
 		c.Publish(facts.SetOnline(ch.Key, v))
 	}))
 	if w.delay != "" || w.update != "" {
@@ -125,6 +135,12 @@ func (w *world) Start(c core.Core) error {
 			}
 			if _, err := tx.Exec(`INSERT OR REPLACE INTO setup_steps VALUES (?, ?, 0)`, sysservice.ClaudeRow,
 				`{"version":"`+iv+`","sha256":"`+sum(content(iv))+`","channel":"latest"}`); err != nil {
+				return err
+			}
+		}
+		if !w.checked.IsZero() {
+			if _, err := tx.Exec(`INSERT INTO claudever_state (id, channel, active, last_check_at, last_success_at, last_outcome, last_found)
+				VALUES (1, 'latest', ?, ?, ?, 'up_to_date', ?)`, w.installV, millis(w.checked), millis(w.checked), w.installV); err != nil {
 				return err
 			}
 		}

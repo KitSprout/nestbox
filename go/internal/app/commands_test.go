@@ -165,7 +165,7 @@ func TestTheFolderListsPrintTheirTablesWithTheShortNamesForQuiet(t *testing.T) {
 			`{"short":"web","path":"/w","state":"enabled","expires":{"at":"2026-12-31T10:00:00Z","action":"disable"},` +
 			`"subscribe":["events",{"kind":"event","code":"disk_low"}]}]}`,
 		"folders_history": `{"days":[{"folder":"web","day":"2026-12-01","restarts":2,"unplanned_restarts":1,"offline_seconds":3725,` +
-			`"unobserved_seconds":0,"versions":["2.1.330","2.1.331"]}]}`,
+			`"unobserved_seconds":0,"versions":["2.1.350","2.1.351"]}]}`,
 	}
 	code, out, _ := runCanned(t, c, "folders")
 	// Plain text has no padding: columns are two spaces apart.
@@ -178,7 +178,7 @@ func TestTheFolderListsPrintTheirTablesWithTheShortNamesForQuiet(t *testing.T) {
 		t.Errorf("folders -q: %d %q", code, out)
 	}
 	code, out, _ = runCanned(t, c, "folders", "history", "--folder", "web")
-	if code != 0 || !strings.Contains(out, "2026-12-01  web  2  1  1h 2m  0s  2.1.330, 2.1.331\n") {
+	if code != 0 || !strings.Contains(out, "2026-12-01  web  2  1  1h 2m  0s  2.1.350, 2.1.351\n") {
 		t.Errorf("folders history: exit %d %q", code, out)
 	}
 }
@@ -294,7 +294,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 	for _, d := range decls {
 		for _, c := range d.Commands() {
 			op, ok := ops[c.Op]
-			if !ok || decl.MayCall(decl.Other, op.Kind, false) {
+			if !ok || decl.MayCall(decl.Other, op.Kind, false) || decl.MayCallAsCommand(decl.Other, op) {
 				continue
 			}
 			w, ok := want[c.Name]

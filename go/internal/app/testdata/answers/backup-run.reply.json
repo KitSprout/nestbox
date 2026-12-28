@@ -1,0 +1,14 @@
+{
+  "state": "ok",
+  "message": "Backup 20261217T033000Z is in ~/b/m: 1 file, 1 copied (46 B).",
+  "run": {
+    "at": "2026-12-17T03:30:00Z",
+    "trigger": "request",
+    "destination": "/Users/you/b",
+    "result": "ok",
+    "files": 1,
+    "copied": 1,
+    "bytes": 46,
+    "run_dir": "m/20261217T033000Z"
+  }
+}

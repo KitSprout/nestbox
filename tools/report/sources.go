@@ -39,8 +39,9 @@ type sources struct {
 	useGaps []string
 }
 
-// answerForm is the form of nestbox's answers in JSON that this tool reads.
-const answerForm = 2
+// answerForm is the form of nestbox's answers in JSON that this tool reads. The
+// one before has the same names for all that it reads, so it is taken too.
+const answerForm = 3
 
 type hostStatus struct {
 	Schema  int    `json:"schema"`
@@ -73,9 +74,8 @@ type folderDay struct {
 }
 
 type event struct {
-	Kind      string    `json:"kind"`
+	State     string    `json:"state"`
 	CreatedAt time.Time `json:"created_at"`
-	ClosedAt  string    `json:"closed_at"` // "": it is open, or a record
 }
 
 // op is one kind of request the warden answered.
@@ -201,7 +201,9 @@ func collect(ctx context.Context, o options, since, now time.Time) *sources {
 		gap("the restarts", ask("the restarts", &history, "folders", "history", "--since", back, "--limit", "0"))
 		var events struct{ Rows []event }
 		gap("the events", ask("the events", &events, "events", "--all", "--limit", "0"))
-		_ = ask("the request timings", &s.ops, "diag", "perf", "--since", back)
+		var ops opRows
+		_ = ask("the request timings", &ops, "diag", "perf", "--since", back)
+		s.ops = ops
 		s.states, s.history, s.events = states.Rows, history.Rows, events.Rows
 		if first := firstRecord(s.states); first.After(since) {
 			s.from = first
@@ -221,6 +223,19 @@ func collect(ctx context.Context, o options, since, now time.Time) *sources {
 	s.tests, err = readFile[testFile](o.tests, func(t *testFile) int { return t.Schema })
 	miss("the test results (cd tools/gate && go run . all)", err)
 	return s
+}
+
+// opRows are the request timings: the rows of the answer, which was the list
+// alone in the form before.
+type opRows []op
+
+func (o *opRows) UnmarshalJSON(b []byte) error {
+	var answer struct{ Rows []op }
+	if json.Unmarshal(b, &answer) == nil {
+		*o = answer.Rows
+		return nil
+	}
+	return json.Unmarshal(b, (*[]op)(o))
 }
 
 // firstRecord is when the folders' record begins; zero when there is none.
@@ -245,7 +260,7 @@ func askStatus(ctx context.Context, exe string) (*hostStatus, error) {
 	if err := json.Unmarshal(b, &form); err != nil {
 		return nil, err
 	}
-	if form.Schema != answerForm {
+	if form.Schema != answerForm && form.Schema != answerForm-1 {
 		return nil, fmt.Errorf("the installed nestbox answers in form %d, and this tool reads form %d", form.Schema, answerForm)
 	}
 	s := new(hostStatus)

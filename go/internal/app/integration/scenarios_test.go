@@ -203,7 +203,7 @@ func TestAnEventOfACodeANewerVersionStoredIsShownByTheCommands(t *testing.T) {
 	m.startSystemService()
 	doc := m.waitStatus()
 
-	r := m.command("events", "--json")
+	r := m.command("events", "--json", "--verbose")
 	var listed struct {
 		Events []map[string]any `json:"rows"`
 	}

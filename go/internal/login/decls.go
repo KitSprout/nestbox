@@ -115,7 +115,7 @@ type Window struct {
 
 // Entry is one login in use, as status shows it in host.logins.
 type Entry struct {
-	State          string  `json:"state" doc:"valid, invalid or unknown"`
+	State          string  `json:"state" doc:"valid, invalid or unknown" unsure:"unknown"`
 	Expires        Window  `json:"expires" doc:"the span in which it ends"`
 	Source         string  `json:"source" doc:"what told it"`
 	ObservedAt     *string `json:"observed_at" as:"read_at" doc:"when it was read" is:"time"`
@@ -240,7 +240,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema:      json.RawMessage(`{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`)},
 	)
 	d.Command(
-		decl.Command{Name: "login", JSON: StatusReply{}, Schema: 2, Verbose: []string{"rows.source"}, Brief: "show the login state",
+		decl.Command{Name: "login", JSON: StatusReply{}, Schema: 3, Verbose: []string{"rows.source"}, Brief: "show the login state",
 			Examples: []decl.Example{
 				{Line: "nestbox login", Doc: "See whether the login is valid, whose it is and when it ends."},
 			},

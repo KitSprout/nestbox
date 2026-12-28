@@ -1,5 +1,5 @@
 {
-  "schema": 2,
+  "schema": 3,
   "host": "studio",
   "observed_at": "2026-12-31T09:30:00Z",
   "zone": "+08:00",
@@ -14,7 +14,8 @@
   },
   "keeper": {
     "state": "running",
-    "since": "2026-12-31T08:00:00Z"
+    "since": "2026-12-31T08:00:00Z",
+    "not_read": []
   },
   "logins": [
     {
@@ -27,7 +28,8 @@
           "later"
         ]
       },
-      "account_changed": false
+      "account_changed": false,
+      "not_read": []
     }
   ],
   "unread_messages": {
@@ -88,7 +90,8 @@
           "address": "studio/web/1",
           "title": null,
           "activity": "working",
-          "last_signal_at": "2026-12-31T09:29:00Z"
+          "last_signal_at": "2026-12-31T09:29:00Z",
+          "not_read": []
         }
       ],
       "not_read": [
@@ -101,16 +104,11 @@
     {
       "id": "evt-9",
       "code": "folder_down",
-      "kind": "action",
       "folder": "web",
+      "brief": "down: exit 1",
       "what": "The folder is offline.",
       "todo": "Look at its log.",
-      "needs_user": true,
-      "state": "open",
-      "created_at": "2026-12-31T09:00:00Z",
-      "updated_at": "2026-12-31T09:05:00Z",
-      "closed_at": null,
-      "marked_by": null
+      "created_at": "2026-12-31T09:00:00Z"
     }
   ]
 }

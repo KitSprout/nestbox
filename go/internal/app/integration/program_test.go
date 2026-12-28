@@ -184,7 +184,7 @@ func (b program) plantHistory(t *testing.T, home string, rows []historyRow) {
 // in the stopped host's data, which a warden has opened once.
 func (b program) plantVerifiedClaude(t *testing.T, home, exe string) {
 	t.Helper()
-	b.plantClaude(t, home, exe, "2.1.330")
+	b.plantClaude(t, home, exe, activeClaude)
 }
 
 // plantClaude records exe as the verified Claude Code install of version.
@@ -402,7 +402,7 @@ func (m *host) startSystemService() {
 	// another scenario of this process started a process (on Linux, "text
 	// file busy" for that moment).
 	if m.siteEnv == nil {
-		m.siteEnv = quietClaudeSite(m.t)
+		m.siteEnv = quietClaudeSite(m.t, activeClaude)
 	}
 	site := m.siteEnv
 	var cmd *exec.Cmd

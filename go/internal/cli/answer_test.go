@@ -71,14 +71,14 @@ func runBoxes(t *testing.T, args ...string) result {
 
 func TestADocumentedAnswerIsLaidOutAsItsFormSays(t *testing.T) {
 	t.Parallel()
-	const head = `{"schema":2,"host":"studio","total":2,"truncated":false,"observed_at":"2026-12-01T09:00:00Z","recording":{"on":true,"kept":null},"rows":[`
+	const head = `{"schema":2,"host":"studio","total":2,"truncated":false,"not_read":[],"observed_at":"2026-12-01T09:00:00Z","recording":{"on":true,"kept":null},"rows":[`
 	for args, want := range map[string]string{
 		"--json": head +
 			`{"folder":"web","doing":"working","ends":{"earlier":null,"later":"2026-12-31T09:00:00Z","not_read":["earlier"]},"reason":null,"size":0,"inside":{"used":3}},` +
-			`{"folder":"docs","doing":"idle","ends":{"earlier":"2026-12-30T09:00:00Z","later":"2026-12-31T09:00:00Z"},"reason":"gone","size":2,"inside":null}]}`,
+			`{"folder":"docs","doing":"idle","ends":{"earlier":"2026-12-30T09:00:00Z","later":"2026-12-31T09:00:00Z","not_read":[]},"reason":"gone","size":2,"inside":null}]}`,
 		"--json --verbose": head +
 			`{"folder":"web","doing":"working","ends":{"earlier":null,"later":"2026-12-31T09:00:00Z","not_read":["earlier"]},"reason":null,"tags":[],"size":0,"inside":{"used":3,"source":"unknown","last":"x"}},` +
-			`{"folder":"docs","doing":"idle","ends":{"earlier":"2026-12-30T09:00:00Z","later":"2026-12-31T09:00:00Z"},"reason":"gone","tags":["a"],"size":2,"inside":null}]}`,
+			`{"folder":"docs","doing":"idle","ends":{"earlier":"2026-12-30T09:00:00Z","later":"2026-12-31T09:00:00Z","not_read":[]},"reason":"gone","tags":["a"],"size":2,"inside":null}]}`,
 	} {
 		if res := runBoxes(t, strings.Fields(args)...); res.code != 0 || res.err != "" || strings.TrimSpace(res.out) != want {
 			t.Errorf("%s: exit %d %s\n%s\nwant\n%s", args, res.code, res.err, res.out, want)
@@ -95,15 +95,15 @@ func TestTheTextOfADocumentedAnswerIsLaidOutFromTheAnswer(t *testing.T) {
 
 func TestFieldsArePathsOfTheAnswerOrOfARowAndSomeAlwaysStay(t *testing.T) {
 	t.Parallel()
-	const head = `{"schema":2,"host":"studio","total":2,"truncated":false,`
+	const head = `{"schema":2,"host":"studio","total":2,"truncated":false,"not_read":[],`
 	for fields, want := range map[string]string{
 		"folder":                    head + `"rows":[{"folder":"web"},{"folder":"docs"}]}`,
 		"rows.folder,inside.last":   head + `"rows":[{"folder":"web","inside":{"last":"x"}},{"folder":"docs","inside":null}]}`,
 		"inside":                    head + `"rows":[{"inside":{"used":3}},{"inside":null}]}`,
 		"rows[].tags":               head + `"rows":[{"tags":[]},{"tags":["a"]}]}`,
-		"ends.earlier,recording.on": head + `"recording":{"on":true},"rows":[{"ends":{"earlier":null,"not_read":["earlier"]}},{"ends":{"earlier":"2026-12-30T09:00:00Z"}}]}`,
+		"ends.earlier,recording.on": head + `"recording":{"on":true},"rows":[{"ends":{"earlier":null,"not_read":["earlier"]}},{"ends":{"earlier":"2026-12-30T09:00:00Z","not_read":[]}}]}`,
 		// What was not read is named for the fields that are there.
-		"ends.later":                 head + `"rows":[{"ends":{"later":"2026-12-31T09:00:00Z"}},{"ends":{"later":"2026-12-31T09:00:00Z"}}]}`,
+		"ends.later":                 head + `"rows":[{"ends":{"later":"2026-12-31T09:00:00Z","not_read":[]}},{"ends":{"later":"2026-12-31T09:00:00Z","not_read":[]}}]}`,
 		"schema,recording":           head + `"recording":{"on":true,"kept":null}}`,
 		"inside.source --verbose":    head + `"rows":[{"inside":{"source":"unknown"}},{"inside":null}]}`,
 		"rows.inside.used,not_there": "",

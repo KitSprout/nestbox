@@ -68,7 +68,7 @@ func newOlder(t *testing.T, folders ...string) *older {
 
 // olderOf is newOlder with before as the program of the version before. plant, when
 // set, changes the stored data of install, which nothing has read yet.
-func olderOf(t *testing.T, before string, plant func(lay layout.Layout), folders ...string) *older {
+func olderOf(t *testing.T, before string, plant func(o *older), folders ...string) *older {
 	t.Helper()
 	m, records, exe := claudeFiles(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true}})
 	o := &older{host: m, records: records, session: filepath.Join(m.home, "session"), at: filepath.Join(m.home, "at"),
@@ -106,7 +106,7 @@ func olderOf(t *testing.T, before string, plant func(lay layout.Layout), folders
 	under.plantVerifiedClaude(t, m.home, exe)
 	o.refusable(t, exe)
 	if plant != nil {
-		plant(lay)
+		plant(o)
 	}
 	m.p = program{exe: bin}
 	if r := o.version(oldVersion).command("install"); r.code != 0 {

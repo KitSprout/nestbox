@@ -1977,20 +1977,11 @@ func (m *Module) unarranged(folder string, pid int, p ipc.ServiceProc) bool {
 	return !p.Asked && s.stopAsked != pid
 }
 
-const (
-	// newComputerAfter is how long a service may be away before it may come
-	// back as a new computer in the app.
-	//
-	//nestbox:fixed new_computer_after
-	newComputerAfter = 30 * 24 * time.Hour
-	// newComputerAfterOld is that time on the Claude Code versions that forget
-	// the computer sooner.
-	newComputerAfterOld = 4 * time.Hour
-)
-
-// forgetsSooner are the Claude Code versions that keep the computer only
-// about four hours.
-var forgetsSooner = []string{"2.1.321", "2.1.322"}
+// newComputerAfter is how long a service may be away before it may come
+// back as a new computer in the app.
+//
+//nestbox:fixed new_computer_after
+const newComputerAfter = 30 * 24 * time.Hour
 
 // impact warns, before a folder is enabled, that its service last online long
 // enough ago may come back as a new computer. A folder never seen online has
@@ -2003,12 +1994,8 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 	if s.seen.IsZero() {
 		return nil
 	}
-	after := newComputerAfter
-	if slices.Contains(forgetsSooner, m.c.Facts().ClaudeVersion(folder)) {
-		after = newComputerAfterOld
-	}
 	away := clock.Calendar(m.c.Now()).Sub(s.seen) // the days the host slept too
-	if away < after {
+	if away < newComputerAfter {
 		return nil
 	}
 	return []string{fmt.Sprintf("Folder %s was last online %s ago; its service may come back as a new computer in "+

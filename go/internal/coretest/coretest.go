@@ -179,7 +179,7 @@ func New(t testing.TB, o Options, mods ...core.Module) *Harness {
 		newClock = clocktest.NewHost
 	}
 	h := &Harness{T: t, Clock: newClock(startOf(o)), Layout: lay, Logs: &logtest.Sink{}, Proc: NewFakeProc(),
-		Claude: NewFakeClaude("2.1.330"), o: o, mods: mods}
+		Claude: NewFakeClaude("2.1.350"), o: o, mods: mods}
 	if !o.NoKeeper {
 		h.Keeper = NewFakeKeeper(t)
 	}

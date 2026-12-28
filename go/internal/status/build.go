@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
@@ -179,36 +178,14 @@ type limit struct {
 	Text string `json:"text" doc:"the rule and what holds instead"`
 }
 
-// limits lists the declared limits that hold here: those of this
-// environment, and for one tied to Claude Code versions below some version,
-// only when a folder runs such a version or a folder's version is not known.
+// limits lists the declared limits that hold in this environment.
 func limits(c core.Core) []limit {
 	out := []limit{}
 	for _, l := range c.Limits() {
-		if l.ClaudeBelow == "" || claudeBelow(c, l.ClaudeBelow) {
-			out = append(out, limit{Name: l.Name, Text: l.Text})
-		}
+		out = append(out, limit{Name: l.Name, Text: l.Text})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
-}
-
-func claudeBelow(c core.Core, below string) bool {
-	bar, err := claudecli.ParseVersion(below)
-	if err != nil {
-		return true
-	}
-	folders := c.Facts().Folders()
-	for _, f := range folders {
-		v := c.Facts().ClaudeVersion(f)
-		if v == "" {
-			return true
-		}
-		if have, err := claudecli.ParseVersion(v); err != nil || have.Less(bar) {
-			return true
-		}
-	}
-	return len(folders) == 0
 }
 
 // openEvents lists the open events the user sees in status, which are the

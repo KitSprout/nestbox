@@ -199,8 +199,11 @@ type Tool struct {
 	Before    string
 	Schema    json.RawMessage
 	Confirm   ToolConfirm
-	EntryOnly bool   // listed only in the entry's sessions
-	Group     string // the commands' group it is listed under in the documents
+	EntryOnly bool // listed only in the entry's sessions
+	// ServiceOnly says it needs a session of a service: what it does stays with the
+	// session, and nestbox brings nothing into one opened by hand.
+	ServiceOnly bool
+	Group       string // the commands' group it is listed under in the documents
 
 	// Kinds is, for a tool whose content parameter depends on its kind
 	// parameter, each kind with the fields of content it takes.
@@ -329,6 +332,9 @@ type List struct {
 	// EmptyBecause are lines printed instead of Empty when there is no row
 	// and a member of the reply says why: the first that holds wins.
 	EmptyBecause []EmptyReason
+	// Below gives the paragraphs under the table, made of the answer's rows: what
+	// is too long for a column.
+	Below func(rows []map[string]json.RawMessage) []string
 	// Footer is a line printed under the table, in the text form only; one
 	// without a text prints none. "<id>" in its text or its arguments stands for
 	// the key of the first row it applies to, so the line names one a reader can
@@ -511,13 +517,12 @@ type Migration struct {
 	MinReader int
 }
 
-// Limit is a marked limit: a rule that cannot be met in some environments or
-// with some Claude Code versions, stated in status and the documentation.
+// Limit is a marked limit: a rule that cannot be met in some environments,
+// stated in status and the documentation.
 type Limit struct {
 	Name         string
 	Text         string   // the rule and what holds instead, in plain English
 	Environments []string // where it holds; none: everywhere
-	ClaudeBelow  string   // Claude Code versions below this one; "" for any
 	AsRoot       bool     // holds only while nestbox runs as root
 }
 

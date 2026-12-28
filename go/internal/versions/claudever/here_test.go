@@ -30,7 +30,7 @@ func TestNestboxClaudeIsToldTheListedFolderAndTheVersionInUse(t *testing.T) {
 
 func TestTheSweepKeepsTheVersionASessionOpenedByHandRuns(t *testing.T) {
 	t.Parallel()
-	const used, unused = "2.1.327", "2.1.328"
+	const used, unused = "2.1.347", "2.1.348"
 	e := newEnv(t, setup{before: func(l layout.Layout) {
 		plant(t, l, used, content(used))
 		plant(t, l, unused, content(unused))
@@ -57,7 +57,7 @@ func TestTheSweepKeepsTheVersionASessionOpenedByHandRuns(t *testing.T) {
 
 func TestTheSweepDeletesNothingWhenTheSessionsCannotBeRead(t *testing.T) {
 	t.Parallel()
-	const unused = "2.1.328"
+	const unused = "2.1.348"
 	e := newEnv(t, setup{before: func(l layout.Layout) { plant(t, l, unused, content(unused)) }})
 	fail := true
 	e.w.c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {

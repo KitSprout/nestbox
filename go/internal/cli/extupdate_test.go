@@ -205,14 +205,11 @@ func TestAnUpdateNeverStepsBackToAnEarlierTag(t *testing.T) {
 	// done to the others.
 	code, out, _ := manage(env, nil, "extensions", "update", "--json")
 	var answer struct {
-		Error   api.Error
-		Errors  []api.Error
-		Message string
-		Schema  int
+		Error api.Error
 	}
-	if err := json.Unmarshal([]byte(out), &answer); err != nil || code != 1 || len(answer.Errors) != 1 || answer.Schema != 1 ||
-		answer.Error.Message != answer.Errors[0].Message || !strings.HasPrefix(answer.Error.Message, "fetched stays at version 1.1.0") ||
-		!strings.HasPrefix(answer.Message, "demo runs in place from ") {
+	if err := json.Unmarshal([]byte(out), &answer); err != nil || code != 1 || strings.Contains(out, "errors") ||
+		!strings.HasPrefix(answer.Error.Message, "fetched stays at version 1.1.0") ||
+		!strings.Contains(answer.Error.Message, ". demo runs in place from ") {
 		t.Errorf("all with --json: %d %v\n%s", code, err, out)
 	}
 }

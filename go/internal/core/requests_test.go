@@ -206,7 +206,7 @@ func TestUpdateNowAsksEveryModuleAndAnswersWhenAllHave(t *testing.T) {
 			if r.Now {
 				r.Answer("claudever", "checking Claude Code")
 			} else {
-				r.Answer("claudever", "2.1.330")
+				r.Answer("claudever", "2.1.350")
 			}
 		}))
 		return nil
@@ -294,7 +294,7 @@ func toolChain(t *testing.T, h *coretest.Harness, service int) {
 	if err := os.WriteFile(exe, nil, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	claude := filepath.Join(h.Layout.Data, "versions", "claude", "2.1.330", "claude")
+	claude := filepath.Join(h.Layout.Data, "versions", "claude", "2.1.350", "claude")
 	uid := os.Getuid()
 	h.Proc.Add(proc.Info{PID: os.Getpid(), PPID: 7001, UID: uid, Exe: exe, Args: []string{"nestbox", "mcp"}},
 		proc.Info{PID: 7001, PPID: service, UID: uid, Exe: claude, Args: []string{"claude", "--session-id", "cse_1"}},

@@ -2,19 +2,19 @@
 
 # JSON for other programs
 
-What another program reads from nestbox: the JSON of the queries, `nestbox <command> --json`. A query needs no terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. It runs as the user nestbox runs as, on the same host. The file `run/status.json` in the data location is the answer of `nestbox status --json --verbose`, written anew every 30 seconds.
+What another program reads from nestbox: the JSON of the queries and of some actions, `nestbox <command> --json`. A query needs no terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. It runs as the user nestbox runs as, on the same host. The file `run/status.json` in the data location is the answer of `nestbox status --json --verbose`, written anew every 30 seconds.
 
 - **What stays.** Every answer listed here is an object with `schema`, the version of its form (`logs` gives one object a line, with `v`). While that number stays the same, a field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A number you do not know is an error to show, not an empty answer. A field that is not listed here, and the JSON of a command that is not, may change.
 - **Which fields.** An answer holds the fields given by default; `--verbose` adds the others and changes none. An item asked for by its id is whole. `--fields` picks fields of either kind by their paths, such as `nestbox status --json --fields folders.folder,folders.state`; in a list, `state` stands for `rows.state`. A name the answer does not have is an error that lists those it has. `schema`, `host`, `not_read`, `total` and `truncated` always stay. A program does best to name what it reads: the answer is small, and does not depend on what the default holds.
 - **Lists.** An answer that is one list has it in `rows`. One that keeps growing is cut: `total` counts the rows that match, and `--limit 0` gives all.
 - **None.** "or null": the field is there with no value, or its value could not be read. A list without items is `[]`; one that could not be read is null.
-- **Not read.** A value that could not be read is null, and `not_read` in the same object names it, of the fields the answer holds. A state may be `unknown` instead.
+- **Not read.** A value that could not be read is null, and `not_read` in the same object names it, of the fields the answer holds; it is `[]` when all were read. A state that could not be read is `unknown`, and is named the same way.
 - **Absent.** Only a field marked "may be absent" is left out when it has no value.
 - **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for people and may be worded anew.
 - **Names.** `folder` is a folder's short name; a time ends in `_at`, in RFC 3339, such as `2026-12-31T09:30:00Z`; a span is `since` and `until`; a measure has its unit. A duration is written with its units, such as `10m`, `2160h` or `90d`.
-- **Failure.** The exit code is not 0, and standard output holds an object with `error`: its `code`, `message` and `exit`. An `update run` that was cancelled, or that failed after it had begun to prepare a nestbox that needs all services stopped, has its whole answer instead, with `outcome` and `code` under `nestbox`. Exit code 4: nestbox is not running, not installed, did not answer, or is being updated. Exit code 2: the command line is not one this version takes, as an earlier one that has no `--verbose`.
+- **Failure.** The exit code is not 0, and standard output holds an object with `error` alone: its `code`, `message` and `exit`. A change or an action that succeeded answers with `message`, the line a person reads, beside its own fields. An `update run` that was cancelled, or that failed after it had begun to prepare a nestbox that needs all services stopped, has its whole answer instead, with `outcome` and `code` under `nestbox`. Exit code 4: nestbox is not running, not installed, did not answer, or is being updated. Exit code 2: the command line is not one this version takes, as an earlier one that has no `--verbose`.
 
-A field of an object inside another is written with a dot, and `[]` stands for each row of a list. `logs`, `time`, `version`, `report`, `report send` and `api send` answer in a form of their own: an empty text there is `""`. `logs` and `report send` refuse `--verbose`; the others have nothing more to give with it.
+A field of an object inside another is written with a dot, and `[]` stands for each row of a list. `logs`, `version`, `report`, `report send` and `api send` answer in a form of their own: an empty text there is `""`. `logs` and `report send` refuse `--verbose`; the others have nothing more to give with it.
 
 ## `nestbox backup --json`
 
@@ -24,6 +24,7 @@ Show the backup state: the destination, the schedule, the retention and the last
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `destination` | text or null | by default | the folder the backups go to; null when backups are off |
 | `schedule` | text | by default | the time of day they run, in the host's zone |
 | `keep_count` | number | by default | how many of the newest runs are kept whatever their age |
@@ -42,6 +43,29 @@ Show the backup state: the destination, the schedule, the retention and the last
 | `last.result` | text | by default | ok, unusable (the destination cannot be used) or failed |
 | `last.what` | text or null | by default | why it did not go well |
 
+## `nestbox backup run --json`
+
+Run a backup now, without confirmation.
+
+| Field | Type | Given | Meaning |
+| --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `state` | text | by default | ok, started or busy |
+| `message` | text | by default | what became of it, in one line |
+| `run` | object or null | by default | the run; null while it goes on |
+| `run.at` | time | by default | when it ran |
+| `run.trigger` | text | by default | schedule or request |
+| `run.destination` | text | by default | where it went |
+| `run.run_dir` | text or null | by default | the folder of this run |
+| `run.files` | number | by default | how many files it holds |
+| `run.copied` | number | by default | how many of them were copied anew |
+| `run.copied_bytes` | number | by default | the bytes copied |
+| `run.manifest_sha256` | text or null | by default | the SHA-256 of the run's list of files |
+| `run.result` | text | by default | ok, unusable (the destination cannot be used) or failed |
+| `run.what` | text or null | by default | why it did not go well |
+
 ## `nestbox blocked --json`
 
 List the kept blocked items, newest first, without their content.
@@ -52,6 +76,7 @@ List the kept blocked items, newest first, without their content.
 | `host` | text | by default | this host's name |
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the kept items, newest first |
 | `rows[].id` | text | by default | the item, as nestbox blocked read takes it |
 | `rows[].kind` | text | by default | what it was, such as message |
@@ -72,6 +97,7 @@ It needs a terminal of your own, unlike the queries.
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `id` | text | by default | the item, as nestbox blocked read takes it |
 | `kind` | text | by default | what it was, such as message |
 | `from` | text | by default | who sent it |
@@ -92,6 +118,7 @@ List the changes waiting for your answer.
 | `host` | text | by default | this host's name |
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the changes, newest first |
 | `rows[].id` | text | by default | the change, as nestbox changes show takes it |
 | `rows[].kind` | text | by default | what sort of change it is, such as setting or folder_add |
@@ -120,6 +147,7 @@ Show one recorded change and its state.
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `id` | text | by default | the change, as nestbox changes show takes it |
 | `kind` | text | by default | what sort of change it is, such as setting or folder_add |
 | `target` | text | by default | what it changes: a setting, a folder or a file |
@@ -149,20 +177,33 @@ List the open events with their ids, newest first.
 | `host` | text | by default | this host's name |
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the events, newest first |
 | `rows[].id` | text | by default | the event, as nestbox events ack takes it |
 | `rows[].code` | text | by default | what happened; docs/events.md lists the codes |
-| `rows[].kind` | text | by default | action (it needs you) or record; unknown when a code this version does not have was kept without it |
 | `rows[].folder` | text or null | by default | the folder it is about; null for the host |
 | `rows[].what` | text | by default | what happened, as a sentence |
 | `rows[].todo` | text or null | by default | what to do, as a sentence; null when nothing |
-| `rows[].brief` | text or null | `--verbose` | the event in a few words; null for a record |
-| `rows[].needs_user` | true or false | by default | whether it waits for you now |
-| `rows[].state` | text | by default | open, closed, acknowledged, record for a record, or unknown |
+| `rows[].state` | text | by default | open while it needs you, closed, acknowledged, record for what only tells what happened, or unknown |
 | `rows[].created_at` | time | by default | when it began |
-| `rows[].updated_at` | time | by default | when it last changed |
 | `rows[].closed_at` | time or null | by default | when it was closed |
 | `rows[].marked_by` | text or null | by default | who acknowledged it: a session by its address, or its id where none is known, or terminal |
+| `rows[].kind` | text | `--verbose` | action (it needs you) or record; unknown when a code this version does not have was kept without it |
+| `rows[].brief` | text or null | `--verbose` | the event in a few words; null for a record |
+| `rows[].updated_at` | time | `--verbose` | when it last changed |
+
+## `nestbox events ack --json`
+
+Acknowledge an open event.
+
+| Field | Type | Given | Meaning |
+| --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `message` | text | by default | what is true now, in one line |
+| `id` | text | by default | the event |
+| `marked_by` | text | by default | who acknowledged it: terminal, or a session |
 
 ## `nestbox api send --json`
 
@@ -208,6 +249,7 @@ The commands are given with their arguments, options and columns, so that anothe
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the installed extensions, by name |
 | `rows[].name` | text | by default | the name it is installed under, the first word of its commands |
 | `rows[].version` | text or null | by default | its version; null when its manifest cannot be read |
@@ -283,6 +325,7 @@ List the extensions this version of nestbox adds by name, each with what it is f
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the extensions that can be added by name, in the order of their names |
 | `rows[].name` | text | by default | the name it is added by |
 | `rows[].repository` | text | by default | the address of its repository |
@@ -384,6 +427,7 @@ List the host entry and each listed folder with its path, whether it is enabled,
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the entry first, then each listed folder in the list's order |
 | `rows[].folder` | text | by default | the folder's short name |
 | `rows[].path` | text | by default | its absolute path |
@@ -392,6 +436,23 @@ List the host entry and each listed folder with its path, whether it is enabled,
 | `rows[].expires.at` | time | by default | when |
 | `rows[].expires.action` | text | by default | what happens then: disable or remove |
 | `rows[].subscribe` | list of any | by default | its inbox subscriptions in effect, as folder.subscribe takes them |
+
+## `nestbox restart --json`
+
+Restart a folder's service once the folder is idle, or at once with --now.
+
+| Field | Type | Given | Meaning |
+| --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `message` | text | by default | what is true now, as a person reads it |
+| `folder` | text or null | by default | the folder whose service restarts; null for all of them |
+| `all` | true or false | by default | whether every folder's service restarts |
+| `folders` | number or null | by default | with all, how many restart; null for one folder |
+| `now` | true or false | by default | whether it was asked for at once |
+| `waiting` | true or false | by default | whether it waits for the folder, or with all for each of them, to be idle |
+| `ends_job` | true or false | by default | whether a login renewal or a backup under way ends with it |
 
 ## `nestbox folders history --json`
 
@@ -403,6 +464,7 @@ List the daily record per folder, newest first.
 | `host` | text | by default | this host's name |
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `recording` | object | by default | the settings of this record |
 | `recording.on` | true or false | by default | whether the record is kept |
 | `recording.retention` | text or null | by default | how long rows are kept; null when they are not deleted |
@@ -425,6 +487,7 @@ List when each folder came online, went offline or changed otherwise, newest fir
 | `host` | text | by default | this host's name |
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `recording` | object | by default | the settings of this record |
 | `recording.on` | true or false | by default | whether the record is kept |
 | `recording.retention` | text or null | by default | how long rows are kept; null when they are not deleted |
@@ -445,6 +508,7 @@ List the inbox's unhandled messages and the open action events.
 | `host` | text | by default | this host's name |
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the messages and events, newest first |
 | `rows[].id` | text | by default | the message, as nestbox inbox read takes it |
 | `rows[].kind` | text | by default | message, reply, event; status, which tells an extension how a message of its own ended; or state, which tells an inbox extension that a message it brought in changed state |
@@ -510,6 +574,7 @@ Show one message in full, with its state and history.
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `id` | text | by default | the message, as nestbox inbox read takes it |
 | `kind` | text | by default | message, reply, event; status, which tells an extension how a message of its own ended; or state, which tells an inbox extension that a message it brought in changed state |
 | `source` | object | by default | who wrote it |
@@ -571,6 +636,19 @@ Show one message in full, with its state and history.
 | `replies[].at` | time | by default | when |
 | `replies[].text` | text | by default | its first words |
 
+## `nestbox inbox mark --json`
+
+Mark a message done, skipped or unread.
+
+| Field | Type | Given | Meaning |
+| --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `message` | text | by default | what is true now, in one line |
+| `id` | text | by default | the message |
+| `state` | text | by default | its state now |
+
 ## `nestbox inbox targets --json`
 
 List whom a session can write to: this host's folders, then each inbox extension's people.
@@ -579,6 +657,7 @@ List whom a session can write to: this host's folders, then each inbox extension
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `extensions` | list | by default | each inbox extension, which carries messages to people elsewhere; empty without one |
 | `extensions[].name` | text | by default | the extension |
 | `extensions[].state` | text | by default | ok, or problem, as nestbox extensions shows it |
@@ -625,15 +704,17 @@ Show the login nestbox's services use: its state, its account and the window in 
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the logins in use |
 | `rows[].state` | text | by default | valid, invalid or unknown |
 | `rows[].expires` | object | by default | the span in which it ends |
 | `rows[].expires.earlier` | time or null | by default | the earliest time |
 | `rows[].expires.later` | time or null | by default | the latest time |
-| `rows[].expires.not_read` | list of text, may be absent | by default | the names of the fields of this object that could not be read; absent when all were |
+| `rows[].expires.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows[].source` | text | `--verbose` | what told it |
 | `rows[].read_at` | time or null | by default | when it was read |
 | `rows[].account_changed` | true or false | by default | whether the account is another one than before |
+| `rows[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows[].account` | object or null | by default | whose it is; null when logged out or not read yet |
 | `rows[].account.login` | text | by default | its short name, as nestbox usage gives it |
 | `rows[].account.email` | text or null | by default | its e-mail address |
@@ -673,6 +754,8 @@ Show whether Claude Code sessions you open yourself load nestbox's plugin: full 
 | `value` | text | by default | full: sessions you open yourself load nestbox's plugin; off: they do not |
 | `registered` | true or false | by default | whether Claude Code knows nestbox's local marketplace, from which the plugin is loaded |
 | `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 
 ## `nestbox sessions --json`
 
@@ -684,6 +767,7 @@ List the active sessions, or show one.
 | `host` | text | by default | this host's name |
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `observed_at` | time | by default | when this was read |
 | `rows` | list | by default | the sessions |
 | `rows[].id` | text | by default | the session's id, which it keeps |
@@ -706,6 +790,7 @@ List the active sessions, or show one.
 | `rows[].context.response_at` | time | `--verbose` | when the last reply came |
 | `rows[].context.cache_expires_at` | time or null | `--verbose` | when the prompt cache runs out, estimated |
 | `rows[].context.cache_ttl_seconds` | number or null | `--verbose` | the cache's lifetime in seconds |
+| `rows[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
 
 ## `nestbox sessions history --json`
 
@@ -717,6 +802,7 @@ List the sessions history, newest first.
 | `host` | text | by default | this host's name |
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the rows, newest first |
 | `rows[].read_at` | time | by default | when the row was written |
 | `rows[].id` | text | by default | the session's id |
@@ -735,6 +821,7 @@ List the sessions history, newest first.
 | `rows[].context.response_at` | time | `--verbose` | when the last reply came |
 | `rows[].context.cache_expires_at` | time or null | `--verbose` | when the prompt cache runs out, estimated |
 | `rows[].context.cache_ttl_seconds` | number or null | `--verbose` | the cache's lifetime in seconds |
+| `rows[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `recording` | object | by default | the settings of this record |
 | `recording.on` | true or false | by default | whether rows are written |
 | `recording.interval` | text | by default | how often the active sessions are checked for changes |
@@ -748,6 +835,7 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `folder` | text or null | by default | the folder it is about: that of --folder, or of the session that asks; null for the answer about the whole host |
 | `nestbox` | list | by default | nestbox's own settings that apply there; for one folder its own keys and those that are set, all of them with --verbose |
 | `nestbox[].key` | text | by default | the key |
@@ -764,7 +852,7 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `folders[].subscribe` | any | by default | its subscriptions, a list as folder.subscribe takes it |
 | `folders[].messaging` | text or null | by default | its messaging scope |
 | `folders[].inbound` | text or null | by default | Claude Code's crossSessionInbound, if it is set |
-| `folders[].not_read` | list of text, may be absent | by default | the names of the fields of this object that could not be read; absent when all were |
+| `folders[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `claude_code` | object or null | by default | for one folder, its Claude Code settings |
 | `claude_code.claude_version` | text or null | by default | the Claude Code version the folder's service runs; null when not known |
 | `claude_code.path` | text | by default | the folder's path |
@@ -773,7 +861,7 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `claude_code.rows[].value` | any or null | by default | its value in effect; when no level sets it, what Claude Code then does, such as default or false; null for a list or an object, and when there is none |
 | `claude_code.rows[].count` | number or null | by default | how many a list or an object holds; null for another value |
 | `claude_code.rows[].levels` | list of text | by default | the levels it comes from, the highest first: user, shared, local, service or managed, or folder, entry or host for nestbox's own; empty for a default |
-| `claude_code.rows[].not_read` | list of text, may be absent | by default | value, when a settings file that could set it could not be read; absent when all were |
+| `claude_code.rows[].not_read` | list of text | by default | value, when a settings file that could set it could not be read |
 | `claude_code.other_keys` | number | by default | how many further keys some level sets |
 | `claude_code.warnings` | list of text | by default | conditions to look at first, for a person |
 | `claude_code.denied_tools` | list of text | by default | the nestbox tools a deny rule turns off there |
@@ -806,8 +894,8 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `claude_code.effective.sandbox.in_effect` | true or false or null | by default | whether it is on |
 | `claude_code.effective.sandbox.source` | text or null | by default | the file it comes from; null when none sets it |
 | `claude_code.effective.sandbox.can_bypass_confirmation` | true or false or null | by default | whether commands can edit nestbox's files |
-| `claude_code.effective.sandbox.not_read` | list of text, may be absent | by default | in_effect and can_bypass_confirmation, when the managed settings could not be read; absent when they were |
-| `claude_code.effective.not_read` | list of text, may be absent | by default | mode, mode_source and mode_file, when a settings file that could set the mode could not be read; absent when all were |
+| `claude_code.effective.sandbox.not_read` | list of text | by default | in_effect and can_bypass_confirmation, when the managed settings could not be read |
+| `claude_code.effective.not_read` | list of text | by default | mode, mode_source and mode_file, when a settings file that could set the mode could not be read |
 | `claude_code.files` | list | `--verbose` | the Claude Code settings files and what each sets |
 | `claude_code.files[].path` | text | `--verbose` | the file |
 | `claude_code.files[].level` | text | `--verbose` | its level: user, shared, local, service or managed |
@@ -825,6 +913,7 @@ List every nestbox settings key with its default, scope, confirmation, effect an
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | every settings key |
 | `rows[].key` | text | by default | the key, as nestbox settings set takes it |
 | `rows[].default` | text or null | by default | its default as a settings file writes it, or in words: unset, required, the hostname, or [defaults] for the value of the key under defaults; null when it is an empty text |
@@ -857,15 +946,17 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `keeper` | object | by default | the process that keeps the services running |
 | `keeper.state` | text | by default | running when it answers |
 | `keeper.since` | time or null | by default | since when; null until it has answered |
+| `keeper.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `logins` | list | by default | the logins in use, as in nestbox login |
 | `logins[].state` | text | by default | valid, invalid or unknown |
 | `logins[].expires` | object | by default | the span in which it ends |
 | `logins[].expires.earlier` | time or null | by default | the earliest time |
 | `logins[].expires.later` | time or null | by default | the latest time |
-| `logins[].expires.not_read` | list of text, may be absent | by default | the names of the fields of this object that could not be read; absent when all were |
+| `logins[].expires.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `logins[].account_changed` | true or false | by default | whether the account is another one than before |
 | `logins[].source` | text | `--verbose` | what told it |
 | `logins[].read_at` | time or null | `--verbose` | when it was read |
+| `logins[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `unread_messages` | object or null | by default | messages left lying in the inbox |
 | `unread_messages.count` | number | by default | how many messages have been unread for longer than inbox.unread_warn_after |
 | `unread_messages.per_target` | object of number | `--verbose` | how many of them are for each address |
@@ -903,21 +994,17 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `folders[].sessions[].title` | text or null | by default | its title |
 | `folders[].sessions[].activity` | text | by default | as in nestbox sessions |
 | `folders[].sessions[].last_signal_at` | time or null | by default | when it last told of itself |
+| `folders[].sessions[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `folders[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `events` | list or null | by default | the open events, as in nestbox events; null when they could not be read |
+| `events` | list or null | by default | the open events; null when they could not be read |
 | `events[].id` | text | by default | the event, as nestbox events ack takes it |
 | `events[].code` | text | by default | what happened; docs/events.md lists the codes |
-| `events[].kind` | text | by default | action (it needs you) or record; unknown when a code this version does not have was kept without it |
 | `events[].folder` | text or null | by default | the folder it is about; null for the host |
+| `events[].brief` | text or null | by default | the event in a few words |
 | `events[].what` | text | by default | what happened, as a sentence |
 | `events[].todo` | text or null | by default | what to do, as a sentence; null when nothing |
-| `events[].brief` | text or null | `--verbose` | the event in a few words; null for a record |
-| `events[].needs_user` | true or false | by default | whether it waits for you now |
-| `events[].state` | text | by default | open, closed, acknowledged, record for a record, or unknown |
 | `events[].created_at` | time | by default | when it began |
-| `events[].updated_at` | time | by default | when it last changed |
-| `events[].closed_at` | time or null | by default | when it was closed |
-| `events[].marked_by` | text or null | by default | who acknowledged it: a session by its address, or its id where none is known, or terminal |
+| `events[].updated_at` | time | `--verbose` | when it last changed |
 | `limits` | list | `--verbose` | the marked limits that hold on this host |
 | `limits[].name` | text | `--verbose` | its name; docs/limits.md lists them all |
 | `limits[].text` | text | `--verbose` | the rule and what holds instead |
@@ -931,6 +1018,7 @@ Show the host's current date, time and time zone.
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `now` | time | by default | the time in the host's zone |
 | `utc` | time | by default | the same time in UTC |
 | `time_zone` | text | by default | the zone's name |
@@ -944,6 +1032,7 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `claude_code` | object | by default | Claude Code |
 | `claude_code.version` | text or null | by default | the version in use; null while there is none |
 | `claude_code.channel` | text or null | by default | the release channel followed; null before the first check |
@@ -974,6 +1063,7 @@ Show the account's usage: each quota's percent used and reset time, with when an
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `observed_at` | time | by default | when this was answered |
 | `rows` | list | by default | one reading for each login |
 | `rows[].login` | text or null | by default | a short name made from the account, the same for the same account |
@@ -1003,6 +1093,7 @@ List recorded usage readings, newest first.
 | `host` | text | by default | this host's name |
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the readings, newest first |
 | `rows[].id` | number | `--verbose` | the reading's number |
 | `rows[].trigger` | text | `--verbose` | record (by the interval) or direct (asked for) |

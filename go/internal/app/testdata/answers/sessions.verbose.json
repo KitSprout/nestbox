@@ -1,8 +1,9 @@
 {
-  "schema": 2,
+  "schema": 3,
   "host": "studio",
   "total": 2,
   "truncated": false,
+  "not_read": [],
   "observed_at": "2026-12-31T09:30:00Z",
   "rows": [
     {
@@ -26,7 +27,8 @@
         "response_at": "2026-12-31T09:29:00Z",
         "cache_expires_at": "2026-12-31T10:29:00Z",
         "cache_ttl_seconds": 3600
-      }
+      },
+      "not_read": []
     },
     {
       "id": "cse_2",
@@ -41,7 +43,8 @@
       "ended_at": null,
       "turns": 0,
       "model": null,
-      "context": null
+      "context": null,
+      "not_read": []
     }
   ]
 }

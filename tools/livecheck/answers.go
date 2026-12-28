@@ -12,7 +12,7 @@ import (
 )
 
 // answerSchema is the form of the queries' JSON the run reads.
-const answerSchema = 2
+const answerSchema = 3
 
 // leftOut runs a query and records it with what is said of its answer instead
 // of the answer; a refusal is recorded as it is.

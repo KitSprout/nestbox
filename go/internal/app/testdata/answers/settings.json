@@ -1,6 +1,7 @@
 {
-  "schema": 2,
+  "schema": 3,
   "host": "studio",
+  "not_read": [],
   "folder": null,
   "nestbox": [
     {
@@ -57,7 +58,8 @@
       "model": null,
       "subscribe": [],
       "messaging": "host",
-      "inbound": null
+      "inbound": null,
+      "not_read": []
     },
     {
       "folder": "web",

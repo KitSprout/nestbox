@@ -1,0 +1,2 @@
+3 folders are restarting.
+A login renewal waiting for its code or a running backup is under way; restarting nestbox's background process ends it.

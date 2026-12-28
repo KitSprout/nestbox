@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "not_read": [],
+  "message": "web restarts once it is idle.",
+  "folder": "web",
+  "all": false,
+  "folders": null,
+  "now": false,
+  "waiting": true,
+  "ends_job": false
+}

@@ -97,7 +97,7 @@ func TestASessionAsksForStatusAndSeesEachFolderWithItsStateSessionsAndLastActivi
 	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, online, sessions)
 	online.c.Publish(facts.SetOnline("web", facts.Verdict{State: "online"}))
 	online.c.Publish(facts.SetOnline(core.EntryFolder, facts.Verdict{State: "starting"}))
-	online.c.Publish(facts.SetClaudeVersion("web", "2.1.330"))
+	online.c.Publish(facts.SetClaudeVersion("web", "2.1.350"))
 	h.Settle()
 
 	text := toolText(t, h, status.ToolStatus, nil)

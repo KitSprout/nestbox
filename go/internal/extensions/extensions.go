@@ -27,6 +27,8 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Noun("extensions", "Extensions: programs of their own that add commands to nestbox.")
 	d.Op(decl.Op{Name: extension.OpCaller, Kind: decl.ToolCall, Args: extension.CallerArgs{}, Reply: extension.CallerReply{},
 		Doc: "Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action."},
+		decl.Op{Name: extension.OpToolsList, Kind: decl.ToolCall, Args: extension.ToolsListArgs{}, Reply: extension.ToolsListReply{},
+			Doc: "Give the tool process the list of tools its session is offered; with the mark of the list it has, once the list is another."},
 		decl.Op{Name: extension.OpServiceStop, Kind: decl.Action, Args: extension.ServiceArgs{}, Reply: struct{}{},
 			Doc: "Stop an extension's background service and answer once it has ended, before an update copies or swaps its data; the update's end starts it again."},
 		decl.Op{Name: extension.OpServiceLines, Kind: decl.Query, Args: extension.ServiceArgs{}, Reply: extension.ServiceLines{},
@@ -38,7 +40,7 @@ func (*Module) Declare(d *decl.Decl) {
 		},
 		Synopsis: "nestbox extensions [-v]",
 		Flags:    []decl.Flag{{Name: "v", Short: true, Doc: "add each background service's last lines, or how it last ended"}},
-		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Listing{}, Schema: 2,
+		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Listing{}, Schema: 3,
 		Verbose: []string{"rows.docs", "rows.commands.help", "rows.service.last_end.lines"},
 		JSONNote: "The commands are given with their arguments, options and columns, so that another program can offer " +
 			"their queries and lay out the rows: `nestbox <name> <command> --json` answers with `rows`, each row holding " +
@@ -78,7 +80,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: "nestbox extensions available", Doc: "List the extensions that nestbox extensions add takes by name."},
 		},
 		Synopsis: "nestbox extensions available",
-		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Available{}, Schema: 2,
+		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Available{}, Schema: 3,
 		Help: "List the extensions this version of nestbox adds by name, each with what it is for. The list only points to " +
 			"each one's own repository; any other extension is added by its address or its folder.",
 		List: &decl.List{Rows: "extensions", Empty: "No extensions listed.", Columns: []decl.Column{
@@ -135,14 +137,15 @@ func (*Module) Declare(d *decl.Decl) {
 // extensions' background services under the keeper.
 func (*Module) Start(c core.Core) error {
 	newServices(c)
+	newToolLists(c)
 	c.Handle(extension.OpCaller, func(call *core.Call) {
 		var a extension.CallerArgs
 		if err := call.Args(&a); err != nil {
 			call.FailErr(err)
 			return
 		}
-		r := extension.CallerReply{Folder: call.Caller.Folder,
-			Allowed: extension.AllowedFor(c.Layout(), a.Extension, a.Command).In(call.Caller.Folder)}
+		folder, _ := call.Place()
+		r := extension.CallerReply{Folder: folder, Allowed: extension.AllowedFor(c.Layout(), a.Extension, a.Command).In(folder)}
 		_ = c.Tx(func(tx *store.Tx) error {
 			r.Session = core.SessionAddresses(c, tx)[call.Caller.Session]
 			return nil

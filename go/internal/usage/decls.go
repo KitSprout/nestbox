@@ -155,7 +155,7 @@ func (*Module) Declare(d *decl.Decl) {
 				`"kind":{"type":"string"},"login":{"type":"string"},"limit":{"type":"integer"}}}`)},
 	)
 	d.Command(
-		decl.Command{Name: "usage", JSON: UsageReply{}, Schema: 2, Verbose: []string{"rows.reused", "rows.reuse_reason", "rows.source", "rows.quotas.raw"}, Brief: "show the account's usage",
+		decl.Command{Name: "usage", JSON: UsageReply{}, Schema: 3, Verbose: []string{"rows.reused", "rows.reuse_reason", "rows.source", "rows.quotas.raw"}, Brief: "show the account's usage",
 			Examples: []decl.Example{
 				{Line: "nestbox usage", Doc: "See how much of each limit is used and when it resets."},
 			},
@@ -166,7 +166,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Synopsis: "nestbox usage", Kind: decl.CommandQuery, Op: OpUsage,
 			Group: "usage", Render: renderUsage, Waiting: "Asking Claude Code for the usage...",
 			Help: "Show the account's usage: each quota's percent used and reset time, with when and from where it was read."},
-		decl.Command{Name: "usage history", JSON: HistoryReply{}, Schema: 2, TextOfReply: true,
+		decl.Command{Name: "usage history", JSON: HistoryReply{}, Schema: 3, TextOfReply: true,
 			Verbose: []string{"rows.id", "rows.trigger", "rows.reused", "rows.reuse_reason", "rows.source", "rows.plan", "rows.answer",
 				"rows.quotas.severity", "rows.quotas.raw"}, Brief: "list recorded usage",
 			Examples: []decl.Example{
@@ -190,7 +190,7 @@ func (*Module) Declare(d *decl.Decl) {
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "READ AT", Field: "read_at", Time: true},
 					{Head: "TRIGGER", Field: "trigger"}, {Head: "LOGIN", Field: "login"}, {Head: "STATE", Field: "state"},
 					{Head: "FIGURES", Field: "summary", Words: reasonWords}}}},
-		decl.Command{Name: "time", JSON: TimeReply{}, Brief: "show the host's time and zone",
+		decl.Command{Name: "time", JSON: TimeReply{}, Schema: 2, Brief: "show the host's time and zone",
 			Examples: []decl.Example{
 				{Line: "nestbox time", Doc: "See the clock and zone that schedules and times on this host follow."},
 			},

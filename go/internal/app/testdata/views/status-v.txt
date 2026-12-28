@@ -1,11 +1,11 @@
 $ nestbox status -v
-studio  online  nestbox 0.0.0-dev  Claude Code 2.1.330  login valid  zone +08:00
+studio  online  nestbox 0.0.0-dev  Claude Code 2.1.350  login valid  zone +08:00
 
 Host, read <time>
   keeper:            running since <time>
   backup:            destination ~/backups
   blocked:           1 item, <size>, oldest <time>
-  claude_code:       2.1.330 ok
+  claude_code:       2.1.350 ok
   claude_update:     auto, channel latest; last check <time> found no new version
   entry_sender_only: off
   link:              missing: ~/.local/bin/nestbox
@@ -17,7 +17,7 @@ Host, read <time>
 
 entry, read <time>
   sandbox:   off: commands can edit nestbox's files
-  session:   studio/entry/1  working, last signal <time>
+  session:   studio/entry/1 "entry/1 hi"  working, last signal <time>
   <n> values at their normal state are not shown.
 
 docs, read <time>

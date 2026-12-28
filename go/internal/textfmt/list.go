@@ -34,6 +34,14 @@ func (r ListText) Show(l *decl.List, obj map[string]json.RawMessage, rows []map[
 		r.Out.Notice(l.Empty)
 	default:
 		r.table(l, rows)
+		if l.Below != nil {
+			for i, p := range l.Below(rows) {
+				if i == 0 {
+					r.Out.Blank()
+				}
+				r.Out.Line(0, 2, p)
+			}
+		}
 		if row := footerRow(l, rows); l.Footer.Text != "" && row != nil {
 			id := r.cell(row[listKey(l)], decl.Column{})
 			h := l.Footer.HintAt(id)

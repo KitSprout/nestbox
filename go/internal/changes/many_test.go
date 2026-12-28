@@ -244,7 +244,7 @@ func TestSeveralSettingsRefuseWhenOneWasChangedMeanwhile(t *testing.T) {
 func TestOneValueThatDoesNotFitRefusesTheWholeChange(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.o.c.Publish(facts.SetClaudeVersion("web", "2.1.331")) // its help is read, which names the modes
+	w.o.c.Publish(facts.SetClaudeVersion("web", "2.1.351")) // its help is read, which names the modes
 	w.Settle()
 	for name, c := range map[string]struct {
 		edit changes.KeyEdit
@@ -367,7 +367,7 @@ func TestAFileThatCannotBeWrittenIsTriedAgainAndTheRestFollows(t *testing.T) {
 func TestAFoldersStartOptionIsChangedWhateverTheEntrysAre(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "[entry]\npermission_mode = \"gone\"\n")
-	w.o.c.Publish(facts.SetClaudeVersion("entry", "2.1.331")) // its help is read, which does not name the mode
+	w.o.c.Publish(facts.SetClaudeVersion("entry", "2.1.351")) // its help is read, which does not name the mode
 	w.Settle()
 	if r, _ := w.save(changes.SaveArgs{Keys: []changes.KeyEdit{{Key: "folder.capacity", Folder: "web", Value: "3"}}}); !r.OK {
 		t.Errorf("%+v", r.Error)

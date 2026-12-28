@@ -1,8 +1,9 @@
 {
-  "schema": 2,
+  "schema": 3,
   "host": "studio",
   "total": 1,
   "truncated": false,
+  "not_read": [],
   "rows": [
     {
       "read_at": "2026-12-31T09:30:00Z",
@@ -18,7 +19,8 @@
         "used_tokens": 102000,
         "window_tokens": null,
         "percent": null
-      }
+      },
+      "not_read": []
     }
   ],
   "recording": {

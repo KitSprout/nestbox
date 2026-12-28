@@ -341,11 +341,12 @@ func APIPeople(r *console.Run, c console.Command, p console.Parsed) int {
 	if e := askWaiting(r, extension.OpAPIPeople, a, &out, "nothing was changed"); e != nil {
 		return sendFailed(r, e)
 	}
+	line := fmt.Sprintf("%s has %d people registered.", name, out.People)
 	if r.JSON {
 		b, _ := json.Marshal(out)
-		return r.PrintJSON(b)
+		return r.EmitResult(line, b)
 	}
-	return r.Result("%s has %d people registered.", name, out.People)
+	return r.Result("%s", line)
 }
 
 // APIProgress keeps how far a message an inbox extension carries has come.
@@ -375,11 +376,12 @@ func APIProgress(r *console.Run, c console.Command, p console.Parsed) int {
 	if e := askWaiting(r, extension.OpAPIProgress, a, &out, "nothing was changed"); e != nil {
 		return sendFailed(r, e)
 	}
+	line := fmt.Sprintf("Message %s: %s.", out.ID, out.State)
 	if r.JSON {
 		b, _ := json.Marshal(out)
-		return r.PrintJSON(b)
+		return r.EmitResult(line, b)
 	}
-	return r.Result("Message %s: %s.", out.ID, out.State)
+	return r.Result("%s", line)
 }
 
 // nextWords says what happens next with a message that was taken.

@@ -102,7 +102,7 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 		if e.added {
 			rows = append(rows, map[string]any{"name": extName, "state": "ok", "reason": nil})
 		}
-		b, _ := json.Marshal(map[string]any{"schema": 2, "rows": rows})
+		b, _ := json.Marshal(map[string]any{"schema": 3, "rows": rows})
 		return ok(string(b))
 	case strings.HasPrefix(line, "extensions update "):
 		if !e.late {
@@ -139,7 +139,7 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 		}
 		return ok(out)
 	case strings.HasPrefix(line, "inbox ") && strings.HasSuffix(line, "--json"):
-		b, _ := json.Marshal(map[string]any{"schema": 2, "rows": w.extMessages(line), "total": 0})
+		b, _ := json.Marshal(map[string]any{"schema": 3, "rows": w.extMessages(line), "total": 0})
 		return ok(string(b))
 	}
 	return Result{}, false

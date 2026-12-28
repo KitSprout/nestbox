@@ -222,9 +222,6 @@ func (l layer) object(fields []FormField, m map[string]json.RawMessage, before s
 		}
 		out = append(out, ordered{x.Name, v})
 	}
-	if len(notRead) > 0 {
-		out = append(out, ordered{NotRead, notRead})
-	}
 	if slices.Contains(l.loose, before) && l.pick.Verbose && !l.pick.Named() {
 		for _, k := range slices.Sorted(maps.Keys(m)) {
 			if !known[k] {
@@ -232,30 +229,28 @@ func (l layer) object(fields []FormField, m map[string]json.RawMessage, before s
 			}
 		}
 	}
-	if at := slices.IndexFunc(fields, func(x FormField) bool { return x.From == NotRead }); at >= 0 && !l.pick.chosen[join(before, NotRead)] {
-		out = out.named(m[NotRead], fields[at].None == nil)
-	}
+	out.unread(m[NotRead], notRead)
 	return out
 }
 
-// named puts the names of what the reply says it could not read into the
-// not_read of an object, those the object holds alone, since a name of
-// another says nothing to a reader; without one left, a not_read that is
-// there only for such names goes. One that --fields names keeps them all.
-func (o object) named(from json.RawMessage, only bool) object {
+// unread puts into the not_read of an object the names of what could not be
+// read: those the reply says, and those found while it was laid out. Only the
+// fields the object holds are named, since a name of another says nothing to a
+// reader.
+func (o object) unread(said json.RawMessage, found []string) {
 	at := slices.IndexFunc(o, func(m ordered) bool { return m.name == NotRead })
+	if at < 0 {
+		return
+	}
 	var names []string
-	if at < 0 || json.Unmarshal(from, &names) != nil {
-		return o
+	_ = json.Unmarshal(said, &names)
+	all := []string{}
+	for _, name := range append(names, found...) {
+		if !slices.Contains(all, name) && slices.ContainsFunc(o, func(m ordered) bool { return m.name == name }) {
+			all = append(all, name)
+		}
 	}
-	names = slices.DeleteFunc(names, func(name string) bool {
-		return !slices.ContainsFunc(o, func(m ordered) bool { return m.name == name })
-	})
-	if len(names) == 0 && only {
-		return slices.Delete(o, at, at+1)
-	}
-	o[at].value = append([]string{}, names...)
-	return o
+	o[at].value = all
 }
 
 // value is one field's value in the answer; read is false when the reply says
@@ -300,6 +295,8 @@ func (l layer) value(x FormField, raw json.RawMessage, path string, whole, verbo
 		return nil, true
 	case x.Unread != "" && s == x.Unread:
 		return nil, false
+	case x.Unsure != "" && s == x.Unsure:
+		return raw, false
 	}
 	return raw, true
 }

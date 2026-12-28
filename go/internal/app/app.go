@@ -144,9 +144,9 @@ func MCP(stdin io.Reader, stdout, stderr io.Writer, e env, getenv func(string) s
 		fmt.Fprintf(stderr, "nestbox mcp: the data location cannot be worked out: %v\n", err)
 		lay = layout.Layout{} // every call then answers that the warden cannot be reached
 	}
-	role := mcp.RoleFolder
-	if getenv("NESTBOX_ROLE") == mcp.RoleEntry {
-		role = mcp.RoleEntry
+	role := getenv("NESTBOX_ROLE")
+	if role != mcp.RoleEntry && role != mcp.RoleHand {
+		role = mcp.RoleFolder // the narrower of a service's
 	}
 	return mcp.Run(ctx, mcp.Env{Decls: programDecls(), Layout: lay, Role: role, Version: version, Stdin: stdin,
 		Stdout: stdout, Stderr: stderr, PID: os.Getpid(), Folders: func() []string { return folderNames(lay) }})

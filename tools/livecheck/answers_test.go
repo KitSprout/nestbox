@@ -48,7 +48,7 @@ func (w *world) answer(line string, c Cmd) (Result, bool) {
 	}
 	switch {
 	case line == "settings --json":
-		b, _ := json.Marshal(map[string]any{"schema": 2, "nestbox": []any{w.unattended(), map[string]any{"key": trialKey, "value": "1m", "level": "host"}}})
+		b, _ := json.Marshal(map[string]any{"schema": 3, "nestbox": []any{w.unattended(), map[string]any{"key": trialKey, "value": "1m", "level": "host"}}})
 		return ok(string(b))
 	case strings.HasPrefix(line, "settings set "+unattendedKey+" "):
 		if !c.Terminal {
@@ -110,7 +110,7 @@ func (w *world) workSettings(verbose bool) string {
 			map[string]any{"path": realPath(path), "level": "shared", "settings": in},
 		}
 	}
-	out, _ := json.Marshal(map[string]any{"schema": 2, "host": "nb-live", "folder": workName, "claude_code": cc})
+	out, _ := json.Marshal(map[string]any{"schema": 3, "host": "nb-live", "folder": workName, "claude_code": cc})
 	return string(out)
 }
 
@@ -194,7 +194,7 @@ func TestTheModelsRow(t *testing.T) {
 		`{"key":"model","value":"haiku","count":null,"levels":["user"]}`:   false,
 		`{"key":"sandbox.enabled","value":false,"count":null,"levels":[]}`: false,
 	} {
-		p := l.rowProblems(fmt.Sprintf(`{"schema":2,"folder":"work","claude_code":{"rows":[%s]}}`, row))
+		p := l.rowProblems(fmt.Sprintf(`{"schema":3,"folder":"work","claude_code":{"rows":[%s]}}`, row))
 		if (len(p) == 0) != fine {
 			t.Errorf("%s: %v", row, p)
 		}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,27 +16,26 @@ import (
 // EventItem is one event as status, `nestbox events` and the events tool
 // give it. An event of a code this version does not know is given as stored.
 type EventItem struct {
-	ID     EventID `json:"id" doc:"the event, as nestbox events ack takes it"`
-	Code   string  `json:"code" doc:"what happened; docs/events.md lists the codes"`
-	Kind   string  `json:"kind" doc:"action (it needs you) or record; unknown when a code this version does not have was kept without it"` // action, record or unknown
-	Known  bool    `json:"known" doc:"-"`
-	Host   string  `json:"host" doc:"-"`
-	Folder string  `json:"folder" doc:"the folder it is about; null for the host" is:"text or null"`
-	What   string  `json:"what" doc:"what happened, as a sentence"`
-	ToDo   string  `json:"todo" doc:"what to do, as a sentence; null when nothing" is:"text or null"`
+	ID     EventID `json:"id"`
+	Code   string  `json:"code"`
+	Kind   string  `json:"kind"` // action, record or unknown
+	Known  bool    `json:"known"`
+	Host   string  `json:"host"`
+	Folder string  `json:"folder"`
+	What   string  `json:"what"`
+	ToDo   string  `json:"todo"`
 	// Brief is the event's state in a few words; Text its two sentences as
 	// one line.
-	Brief    string     `json:"brief" doc:"the event in a few words; null for a record" is:"text or null"`
-	Text     string     `json:"text" doc:"-"`
-	NeedsYou bool       `json:"needs_user" doc:"whether it waits for you now"`
-	State    string     `json:"state" doc:"open, closed, acknowledged, record for a record, or unknown"` // open, resolved or acknowledged; empty for a record
-	Started  time.Time  `json:"started_at" as:"created_at" doc:"when it began"`
-	Updated  time.Time  `json:"updated_at" doc:"when it last changed"`
-	Ended    *time.Time `json:"ended_at" as:"closed_at" doc:"when it was closed"`
-	MarkedBy string     `json:"marked_by" doc:"who acknowledged it: a session by its address, or its id where none is known, or terminal" is:"text or null"`
+	Brief    string     `json:"brief"`
+	Text     string     `json:"text"`
+	State    string     `json:"state"` // open, resolved or acknowledged; empty for a record
+	Started  time.Time  `json:"started_at"`
+	Updated  time.Time  `json:"updated_at"`
+	Ended    *time.Time `json:"ended_at"`
+	MarkedBy string     `json:"marked_by"`
 	// MarkedByAddress is the address of the session that marked the event
 	// handled, when a session did and its address is known.
-	MarkedByAddress string `json:"marked_by_address,omitempty" doc:"-"`
+	MarkedByAddress string `json:"marked_by_address,omitempty"`
 }
 
 // withAddresses adds the address of each session that marked an event
@@ -63,7 +63,7 @@ func markedSession(by string) string {
 
 func itemOf(e events.Event) EventItem {
 	it := EventItem{ID: EventID(e.ID), Code: e.Code, Kind: "unknown", Known: e.Known, Host: e.Host, Folder: e.Folder,
-		What: e.What, ToDo: e.ToDo, Brief: e.Brief, NeedsYou: e.NeedsUser(), State: string(e.State), Started: e.Started.UTC(),
+		What: e.What, ToDo: e.ToDo, Brief: e.Brief, State: string(e.State), Started: e.Started.UTC(),
 		Updated: e.Updated.UTC(), MarkedBy: e.MarkedBy}
 	if e.Kind != 0 {
 		it.Kind = e.Kind.String()
@@ -86,12 +86,87 @@ func itemsNewestFirst(evs []events.Event) []EventItem {
 	return items
 }
 
+// eventsForm is the public answer of nestbox events; an event needs the user while
+// its state is open.
+type eventsForm struct {
+	Rows []eventForm `json:"rows" doc:"the events, newest first"`
+}
+
+type eventForm struct {
+	ID       EventID    `json:"id" doc:"the event, as nestbox events ack takes it"`
+	Code     string     `json:"code" doc:"what happened; docs/events.md lists the codes"`
+	Folder   string     `json:"folder" doc:"the folder it is about; null for the host" is:"text or null"`
+	What     string     `json:"what" doc:"what happened, as a sentence"`
+	ToDo     string     `json:"todo" doc:"what to do, as a sentence; null when nothing" is:"text or null"`
+	State    string     `json:"state" doc:"open while it needs you, closed, acknowledged, record for what only tells what happened, or unknown"`
+	Created  time.Time  `json:"created_at" doc:"when it began"`
+	Closed   *time.Time `json:"closed_at" doc:"when it was closed"`
+	MarkedBy string     `json:"marked_by" doc:"who acknowledged it: a session by its address, or its id where none is known, or terminal" is:"text or null"`
+	Kind     string     `json:"kind" doc:"action (it needs you) or record; unknown when a code this version does not have was kept without it"`
+	Brief    string     `json:"brief" doc:"the event in a few words; null for a record" is:"text or null"`
+	Updated  time.Time  `json:"updated_at" doc:"when it last changed"`
+}
+
+// eventsVerbose are its fields that come only with --verbose.
+var eventsVerbose = []string{"rows.kind", "rows.brief", "rows.updated_at"}
+
+// statusEvent is an open event in the public answer of the status, which holds no
+// other: what is the same for each of them is left out.
+type statusEvent struct {
+	ID      EventID   `json:"id" doc:"the event, as nestbox events ack takes it"`
+	Code    string    `json:"code" doc:"what happened; docs/events.md lists the codes"`
+	Folder  string    `json:"folder" doc:"the folder it is about; null for the host" is:"text or null"`
+	Brief   string    `json:"brief" doc:"the event in a few words" is:"text or null"`
+	What    string    `json:"what" doc:"what happened, as a sentence"`
+	ToDo    string    `json:"todo" doc:"what to do, as a sentence; null when nothing" is:"text or null"`
+	Created time.Time `json:"created_at" doc:"when it began"`
+	Updated time.Time `json:"updated_at" doc:"when it last changed"`
+}
+
 // answerEvents makes of a reply what the JSON of nestbox events gives.
 func answerEvents(reply json.RawMessage, _ bool) (any, error) {
 	var r EventsReply
 	err := json.Unmarshal(reply, &r)
 	forAnswer(r.Events)
-	return r, err
+	out := eventsForm{Rows: make([]eventForm, len(r.Events))}
+	for i, e := range r.Events {
+		out.Rows[i] = eventForm{e.ID, e.Code, e.Folder, e.What, e.ToDo, e.State, e.Started, e.Ended, e.MarkedBy, e.Kind, e.Brief, e.Updated}
+	}
+	return out, err
+}
+
+// belowEvents says under the table of the events what happened and what to do,
+// whole: a paragraph for each code. Events of one code that say the same share
+// it; where they do not, each paragraph has in front the ids it is for.
+func belowEvents(rows []map[string]json.RawMessage) []string {
+	text := func(r map[string]json.RawMessage, name string) (s string) {
+		_ = json.Unmarshal(r[name], &s)
+		return s
+	}
+	type paragraph struct {
+		code, sentence string
+		ids            []string
+	}
+	var all []*paragraph
+	of := map[string]int{} // how many paragraphs a code has
+	for _, r := range rows {
+		c, s := text(r, "code"), events.Compose(text(r, "what"), text(r, "todo"))
+		at := slices.IndexFunc(all, func(p *paragraph) bool { return p.code == c && p.sentence == s })
+		if at < 0 {
+			at = len(all)
+			all = append(all, &paragraph{code: c, sentence: s})
+			of[c]++
+		}
+		all[at].ids = append(all[at].ids, text(r, "id"))
+	}
+	out := make([]string, len(all))
+	for i, p := range all {
+		out[i] = p.code + ": " + p.sentence
+		if of[p.code] > 1 {
+			out[i] = strings.Join(p.ids, ", ") + " " + out[i]
+		}
+	}
+	return out
 }
 
 // forAnswer gives each event the one word of its state and who marked it as an

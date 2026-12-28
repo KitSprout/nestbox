@@ -1,0 +1,8 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "not_read": [],
+  "message": "msg-1 is done.",
+  "id": "msg-1",
+  "state": "done"
+}

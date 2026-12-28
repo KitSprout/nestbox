@@ -110,7 +110,7 @@ Before install the run writes `update.nestbox` `off` (the older version is not t
   the keeper stays the older one), and its `version --json` names the new version as `switching_to`. Until `bin/nestbox` is
   the new version, up to four trials plus the online wait, its answers list both folders; the new version is never on the
   keeper's list of failed ones. Then both folders are online again.
-- **After the update**: `version --json` and `status --verbose --json` (schema 2) give the new version, nothing switching
+- **After the update**: `version --json` and `status --verbose --json` (schema 3) give the new version, nothing switching
   and no folder on another one; `folders` lists both; `ps` shows a keeper and a warden of the new version and no process of the
   older one; every row kept is there, `update.trial` is still `1m`, the extension and its subscription are there and its message is
   unread and next to come in; no event is open that was not before, and none is `nestbox_rolled_back`.
@@ -136,7 +136,7 @@ it, `folders --json` no longer lists it, and its folder is still on disk.
 
 ## The settings and the report as JSON
 
-- `settings --folder work --json`: `schema` is 2; no row of `claude_code.rows` is marked `not_read`, and each has a value or a
+- `settings --folder work --json`: `schema` is 3; no row of `claude_code.rows` is marked `not_read`, and each has a value or a
   count (a key that no level sets, such as `crossSessionInbound`, may have neither). With `--model`, the row
   `model` is that model, from the level `shared`. The memory folder is no main key: `--verbose` gives it in
   `claude_code.files`, under the settings file the run wrote.

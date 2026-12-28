@@ -39,7 +39,7 @@ func defaultsOf(t *testing.T, w *world) (specs []ipc.LaunchSpec, files map[strin
 
 func TestAModelOrModeChangedInOneSessionChangesNoFolderOrHostDefault(t *testing.T) {
 	t.Parallel()
-	w := newWorldIn(t, "2.1.330", "acceptEdits", nil)
+	w := newWorldIn(t, "2.1.350", "acceptEdits", nil)
 	specs, files := defaultsOf(t, w)
 	if len(specs) == 0 || !strings.Contains(strings.Join(specs[0].Args, " "), "--permission-mode acceptEdits") {
 		t.Fatalf("the folder's default mode is not in its launch specification: %+v", specs)
@@ -70,7 +70,7 @@ func TestAModelOrModeChangedInOneSessionChangesNoFolderOrHostDefault(t *testing.
 
 func TestATitleChangeKeepsTheSessionsAddressAndIDEverywhere(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "2.1.336", nil)
+	w := newWorld(t, "2.1.356", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
 	w.Signal("web", "cse_b", "SessionStart", nil)
 	before := w.whoami("cse_a")
@@ -116,7 +116,7 @@ func TestATitleChangeKeepsTheSessionsAddressAndIDEverywhere(t *testing.T) {
 func pluginAheadWorld(t *testing.T) *world {
 	t.Helper()
 	p := coretest.NewFakeProc()
-	v := &versions{v: map[string]string{"web": "2.1.330", "docs": "2.1.330"}}
+	v := &versions{v: map[string]string{"web": "2.1.350", "docs": "2.1.350"}}
 	h := coretest.New(t, coretest.Options{Folders: []string{"web", "docs"}, PluginProtocol: api.PluginProtocol + 5,
 		Before: func(layout.Layout) {}}, v, sessions.New(sessions.WithProc(p)))
 	w := &world{Harness: h, t: t, proc: p, c: v.c}

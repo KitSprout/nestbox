@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,7 +31,7 @@ case "$*" in
 "status --json") echo '{"schema":2,"host":"studio","nestbox_version":"0.3.0","claude_code":{"version":"2.1.353"},"folders":[{"folder":"web","memory_mb":536}]}' ;;
 "folders states "*) echo '{"schema":2,"rows":[{"folder":"web","since":"2026-12-21T04:00:00Z","reason":null,"state":"online","until":null}]}' ;;
 "folders history "*) echo '{"schema":2,"rows":[{"day":"2026-12-21","folder":"web","restarts":2,"unplanned_restarts":1}]}' ;;
-"events "*) echo '{"schema":2,"rows":[{"kind":"record","created_at":"2026-12-21T05:00:00Z","closed_at":null}]}' ;;
+"events "*) echo '{"schema":3,"rows":[{"state":"record","created_at":"2026-12-21T05:00:00Z","closed_at":null}]}' ;;
 "diag perf "*) echo 'error: the logs could not be read' >&2; exit 1 ;;
 esac
 `)
@@ -195,6 +196,15 @@ func TestTheCommandWritesThePageAndPrintsWhereItIs(t *testing.T) {
 	for _, args := range [][]string{{"--days", "0"}, {"--nonsense"}, {"word"}} {
 		if code := run(args, &said, &warned); code != 2 {
 			t.Errorf("%q: exit %d", args, code)
+		}
+	}
+}
+
+func TestTheRequestTimingsAreReadInBothForms(t *testing.T) {
+	for _, form := range []string{`[{"op":"usage","count":3}]`, `{"schema":1,"host":"studio","rows":[{"op":"usage","count":3}]}`} {
+		var got opRows
+		if err := json.Unmarshal([]byte(form), &got); err != nil || len(got) != 1 || got[0].Count != 3 {
+			t.Errorf("%s: %+v, %v", form, got, err)
 		}
 	}
 }

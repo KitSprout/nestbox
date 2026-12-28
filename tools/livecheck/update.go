@@ -112,7 +112,7 @@ func (l *live) updateSteps() []step {
 			}},
 		{name: "after the update", action: (*live).afterUpdate, plan: []string{
 			"check: " + bin + " version --json: " + newV + ", nothing switching, no folder on another version",
-			"check: " + bin + " status --verbose --json: schema 2, " + newV + ", no folder on another version; folders lists " + both,
+			"check: " + bin + " status --verbose --json: schema 3, " + newV + ", no folder on another version; folders lists " + both,
 			"check: ps shows the keeper and the warden of " + newV + " and no process of " + filepath.Join(l.p.Versions, oldV),
 			"check: every row kept is there; " + trialKey + " is " + spanArg(trialTime) + "; the extension is there, " + workName + " takes its messages,",
 			"  and the inbox of " + workName + " holds " + noticeText + " once, unread",
@@ -340,7 +340,7 @@ func (l *live) olderHolds() []string {
 		}
 	}
 	for _, e := range d.Events {
-		if e.State == "open" {
+		if e.State == "open" || e.State == "" { // as in unexpectedEvents
 			l.openBefore = append(l.openBefore, e.Code)
 		}
 	}

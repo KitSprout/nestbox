@@ -192,7 +192,7 @@ func writeUsage(out decl.Out, logins []LoginOut, loc *time.Location) {
 }
 
 // sourceWords names what read a figure as text names it: the source
-// "claude /usage (2.1.330)" is Claude Code 2.1.330's /usage.
+// "claude /usage (2.1.350)" is Claude Code 2.1.350's /usage.
 func sourceWords(s string) string {
 	if v, ok := strings.CutPrefix(s, "claude /usage ("); ok && strings.HasSuffix(v, ")") {
 		return "Claude Code " + strings.TrimSuffix(v, ")") + " /usage"

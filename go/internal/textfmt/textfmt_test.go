@@ -207,7 +207,7 @@ func TestTheEventsTableAt80ColumnsKeepsItsIDAndFits(t *testing.T) {
 	got := render(Styled, 80, func(o *Out) {
 		o.Grid([]string{"ID", "KIND", "STATE", "CODE", "FOLDER", "STARTED", "WHAT", "TO DO"}, [][]string{
 			{"12", "action", "open", "claude_unavailable", "entry", "2026-12-16 09:00 +08:00",
-				"Claude Code 2.1.320 is below the minimum 2.1.321; no service starts.", "Run nestbox install."}})
+				"Claude Code 2.1.338 is below the minimum 2.1.339; no service starts.", "Run nestbox install."}})
 	})
 	t.Logf("at 80 columns:\n%s", got)
 	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")

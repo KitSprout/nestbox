@@ -59,12 +59,12 @@ func TestEachStreamIsStyledOnItsOwnAndAWarningNamesItsSeverity(t *testing.T) {
 	t.Parallel()
 	c := clientFunc(func(req api.Request) (api.Response, error) {
 		r, _ := api.Reply(map[string]any{"things": []any{}})
-		r.Notices = []string{"Claude Code is older than 2.1.321; services were not started."}
+		r.Notices = []string{"Claude Code is older than 2.1.339; services were not started."}
 		return r, nil
 	})
 	styled := textfmt.Stream{Mode: textfmt.Styled, Width: 80}
 	res := runStyled(t, textfmt.Stream{}, styled, c, "things")
-	if res.out != "" || res.err != "\x1b[1mwarning\x1b[22m: Claude Code is older than 2.1.321; services were not started\nNo things.\n" {
+	if res.out != "" || res.err != "\x1b[1mwarning\x1b[22m: Claude Code is older than 2.1.339; services were not started\nNo things.\n" {
 		t.Errorf("out %q err %q", res.out, res.err)
 	}
 	res = runStyled(t, styled, textfmt.Stream{}, c, "things", "--json")

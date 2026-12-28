@@ -75,7 +75,7 @@ func TestAnExtensionsCommandsRunLikeNestboxsOwn(t *testing.T) {
 		{"demo list --kind red --kind blue", "", "error: option --kind is given twice\nUsage: nestbox demo list [--all] [--kind <kind>]\n", 2},
 		{"demo bad", "", "error: 'nestbox demo bad' printed what its extension does not declare: line 1 has 1 value, not 2\n", 1},
 		{"demo say hello", "user says hello\n", "", 0},
-		{"demo say hello --json", `{"schema":1,"text":"user says hello\n"}`, "", 0},
+		{"demo say hello --json", `{"host":"studio","schema":1,"text":"user says hello\n"}`, "", 0},
 		{"demo say", "", "error: missing <text>\nUsage: nestbox demo say <text>\n", 2},
 		{"demo log in", "Hello Dana\n", "", 0},
 		{"demo shout", "", "error: unknown command \"demo shout\"\nUsage: nestbox demo <command> [options]\n", 2},

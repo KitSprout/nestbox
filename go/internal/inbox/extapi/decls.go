@@ -96,7 +96,7 @@ func Declare(d *decl.Decl) {
 		Doc: "List whom a session can write to: this host's folders, then each inbox extension's people."})
 	d.Tool(decl.Tool{Name: OpTargets, Op: OpTargets, Command: "inbox targets", Confirm: decl.NoConfirm, Group: "inbox", Schema: schemaOf(`{"type":"object","properties":{}}`),
 		Description: "List whom this session can write to with inbox_send: this host's folders and the people each inbox extension reaches."})
-	d.Command(decl.Command{Name: "inbox targets", JSON: TargetsReply{}, Schema: 2, Brief: "list whom a session can write to",
+	d.Command(decl.Command{Name: "inbox targets", JSON: TargetsReply{}, Schema: 3, Brief: "list whom a session can write to",
 		Examples: []decl.Example{
 			{Line: "nestbox inbox targets", Doc: "List this host's folders and the people each inbox extension reaches."},
 		},

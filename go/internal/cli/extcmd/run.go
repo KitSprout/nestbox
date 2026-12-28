@@ -145,7 +145,7 @@ func start(r *console.Run, c console.Command, values manifest.Values, dir string
 		}
 		return res.Code
 	case asText:
-		return r.EmitJSON(map[string]any{"schema": console.Schema, "text": string(res.Stdout)})
+		return r.EmitOwn(map[string]any{"text": string(res.Stdout)})
 	case c.List == nil:
 		return api.ExitOK
 	}
@@ -167,7 +167,7 @@ func emitFailure(r *console.Run, res extension.Result, name string) int {
 	if e.Message == "" {
 		e.Message = name + " failed and gave no reason"
 	}
-	r.EmitJSON(map[string]*api.Error{"error": e})
+	r.EmitError(e)
 	return res.Code
 }
 

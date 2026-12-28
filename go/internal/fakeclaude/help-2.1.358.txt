@@ -16,9 +16,9 @@ OPTIONS
                                    here within roughly the last 4 hours
   --session-id <id>                Reattach to a specific session by ID (cannot be
                                    used with spawn flags or --continue)
-  --permission-mode <mode>         Permission mode for spawned sessions
+  --permission-mode <mode>         Permission mode for new sessions
                                    (acceptEdits, auto, bypassPermissions, default, dontAsk, plan)
-  --settings <file>                JSON settings file for spawned sessions.
+  --settings <file>                JSON settings file for new sessions.
                                    Read once, at start: if it changes, no session
                                    starts until you restart Remote Control. Keep
                                    it where sessions can't write.
@@ -26,7 +26,7 @@ OPTIONS
                                    don't get auto-compact, or auto mode ahead of
                                    this computer's own settings, which Remote
                                    Control otherwise turns on for them
-  --[no-]chrome                    Claude in Chrome for spawned sessions
+  --[no-]chrome                    Claude in Chrome for new sessions
                                    (default: off; a session started from a
                                    project follows this machine's /chrome
                                    setting)
@@ -61,8 +61,8 @@ DESCRIPTION
   sessions in the current directory. One session is pre-created on start so
   you have somewhere to type immediately. Use --spawn=worktree to isolate
   each on-demand session in its own git worktree, or --spawn=session for
-  the classic single-session mode (exits when that session ends). Press 'w'
-  during runtime to toggle between same-dir and worktree.
+  the classic single-session mode (exits when that session ends). While it
+  runs: w to toggle between same-dir and worktree.
 
 NOTES
   - You must be logged in with a Claude account that has a subscription

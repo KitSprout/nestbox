@@ -59,13 +59,9 @@ func (r *Run) public(c Command, data json.RawMessage, pick decl.Pick) (json.RawM
 	if r.made {
 		return data, nil
 	}
-	host := r.host
-	if host == "" && r.Env.Host != nil {
-		host = r.Env.Host()
-	}
 	limit := 0
 	if c.List != nil {
 		limit = max(r.Cut(c.List), 0)
 	}
-	return c.Public(data, host, pick, limit)
+	return c.Public(data, r.HostName(), pick, limit)
 }

@@ -17,8 +17,11 @@ const Rows = "rows"
 // read; those are null.
 const NotRead = "not_read"
 
-// notReadKind is its type where only an object with such a field has it.
-const notReadKind = "list of text, may be absent"
+// notReadField is that field, of the object of a name.
+func notReadField(object string) FormField {
+	return FormField{Name: NotRead, From: NotRead, Kind: "list of text", None: json.RawMessage("[]"),
+		Doc: "the names of the fields of " + object + " that could not be read"}
+}
 
 // shapedFrom is the first version of an answer's form that is laid out
 // (Lay): its fields under the names of the form, none left out.
@@ -48,6 +51,9 @@ type FormField struct {
 	Fields []FormField // of an object, or of each row of a list
 	// Unread is the text by which the reply says the value could not be read.
 	Unread string
+	// Unsure is the word of a state that could not be read: it stays, and the
+	// field is named as not read.
+	Unsure string
 	// Words are the words of the answer for those of the reply; an empty one
 	// is null.
 	Words map[string]string
@@ -62,7 +68,8 @@ func (c Command) Shaped() bool { return c.Schema >= shapedFrom }
 // json is the member of the reply, as the name in the answer when that is
 // another, doc what it means ("-" for a member that only the text uses), is
 // the type in words where the Go type says less, unread the text that means a
-// value could not be read, and words the words that differ ("turn=working,off="
+// value could not be read, unsure the word of a state that says so of itself and
+// stays, and words the words that differ ("turn=working,off="
 // writes off as null, and of a true or false "C=true,A=false").
 // An exported field without a doc tag is an error, so none is left out by
 // oversight; so is a name in Verbose that the form does not have.
@@ -90,6 +97,9 @@ func (c Command) Form() (*Form, error) {
 	cut := c.List != nil && c.List.Limit > 0
 	share("total", "number", "how many rows match, those left out included", cut)
 	share("truncated", "true or false", "whether rows were left out at the limit", cut)
+	if f.Shaped && !slices.ContainsFunc(fields, func(x FormField) bool { return x.Name == NotRead }) {
+		shared = append(shared, notReadField("this object"))
+	}
 	f.Fields = append(shared, fields...)
 	for _, path := range c.Verbose {
 		if err := f.mark(path); err != nil {
@@ -152,7 +162,7 @@ func (f *Form) object(t reflect.Type, in []reflect.Type) ([]FormField, error) {
 		if name == "" || doc == "" {
 			return nil, fmt.Errorf("%s.%s has no json name or no doc", t, sf.Name)
 		}
-		x := FormField{Name: name, From: name, Doc: doc, Unread: sf.Tag.Get("unread"), None: none(sf.Type)}
+		x := FormField{Name: name, From: name, Doc: doc, Unread: sf.Tag.Get("unread"), Unsure: sf.Tag.Get("unsure"), None: none(sf.Type)}
 		if as := sf.Tag.Get("as"); as != "" && f.Shaped {
 			x.Name = as
 		}
@@ -167,10 +177,7 @@ func (f *Form) object(t reflect.Type, in []reflect.Type) ([]FormField, error) {
 		x.Kind, inner = kindOf(sf.Type)
 		x.List = strings.HasPrefix(x.Kind, "list") && inner != nil
 		f.say(&x, sf.Tag.Get("is"), strings.Contains(opts, "omit"))
-		unread = unread || x.Unread != ""
-		if x.Name == NotRead && strings.Contains(opts, "omit") {
-			x.Kind, x.None = notReadKind, nil
-		}
+		unread = unread || x.Unread != "" || x.Unsure != ""
 		if inner != nil {
 			var err error
 			if x.Fields, err = f.object(inner, in); err != nil {
@@ -180,9 +187,9 @@ func (f *Form) object(t reflect.Type, in []reflect.Type) ([]FormField, error) {
 		out = append(out, x)
 	}
 	if unread && f.Shaped && !slices.ContainsFunc(out, func(x FormField) bool { return x.Name == NotRead }) {
-		out = append(out, FormField{Name: NotRead, From: NotRead, Kind: notReadKind,
-			Doc: "the names of the fields of this object that could not be read; absent when all were"})
+		out = append(out, notReadField("this object"))
 	}
+
 	return out, nil
 }
 
@@ -359,7 +366,9 @@ func (f *Form) Names() []string {
 	var add func(before string, fields []FormField)
 	add = func(before string, fields []FormField) {
 		for _, x := range fields {
-			out = append(out, join(before, x.Name))
+			if name := join(before, x.Name); !slices.Contains(out, name) {
+				out = append(out, name)
+			}
 			add(join(before, x.Name), x.Fields)
 		}
 	}

@@ -271,10 +271,10 @@ func TestARemovedFormAnswersAnErrorAndTheUsageLineOfTheNewFormAndSendsNothing(t 
 		if strings.Contains(args, "--json") {
 			// With --json the one line is the JSON error object.
 			var e struct {
-				Error struct{ Message, Usage string }
+				Error struct{ Message string }
 			}
 			if err := json.Unmarshal([]byte(res.out), &e); err != nil || res.code != api.ExitUsage || res.err != "" ||
-				!strings.Contains(e.Error.Message, "is no longer a command") || !strings.HasPrefix(e.Error.Usage, want) || len(c.reqs) != 0 {
+				!strings.Contains(e.Error.Message, "is no longer a command; usage: "+want) || len(c.reqs) != 0 {
 				t.Errorf("%s: %+v, %d requests", args, res, len(c.reqs))
 			}
 			continue

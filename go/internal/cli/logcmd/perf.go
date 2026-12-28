@@ -39,11 +39,11 @@ func Perf(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	rows := timings.Rows()
 	if r.JSON {
-		// The answer is a list, as it always was; --fields chooses in each row.
+		// --fields chooses in each row.
 		b, _ := json.Marshal(rows)
+		all := []map[string]any{}
+		_ = json.Unmarshal(b, &all)
 		if len(r.Fields) > 0 {
-			var all []map[string]any
-			_ = json.Unmarshal(b, &all)
 			kept := make([]map[string]any, len(all))
 			for i, row := range all {
 				kept[i] = map[string]any{}
@@ -53,9 +53,9 @@ func Perf(r *console.Run, c console.Command, p console.Parsed) int {
 					}
 				}
 			}
-			return r.EmitJSON(kept)
+			all = kept
 		}
-		return r.PrintJSON(b)
+		return r.EmitOwn(map[string]any{"not_read": []string{}, "rows": all})
 	}
 	if len(rows) == 0 {
 		r.Say("No timing records in the logs.")

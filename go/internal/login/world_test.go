@@ -26,7 +26,7 @@ import (
 	"nestbox/internal/store"
 )
 
-const testExe = "/opt/claude/2.1.330/claude"
+const testExe = "/opt/claude/2.1.350/claude"
 
 // The login file the stand-in Claude Code reads: its status follows the
 // file, as the real one follows its login.
@@ -193,7 +193,7 @@ var earlier = coretest.Start.Add(20 * 24 * time.Hour)
 func newFixture(t *testing.T, folders ...string) *fixture {
 	t.Helper()
 	w := &world{folders: folders}
-	cl := &claude{FakeClaude: coretest.NewFakeClaude("2.1.330")}
+	cl := &claude{FakeClaude: coretest.NewFakeClaude("2.1.350")}
 	f := &fixture{t: t, w: w, cl: cl}
 	h := coretest.New(t, coretest.Options{Before: func(l layout.Layout) {
 		cl.creds = filepath.Join(l.ConfigDir, ".credentials.json")

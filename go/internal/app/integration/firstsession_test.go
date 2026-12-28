@@ -17,7 +17,7 @@ func TestServicesAreOnlineWithNoSessionUntilOneIsOpenedFromTheApp(t *testing.T) 
 	scenario(t)
 	m, records, session := sessionHostShaped(t, func(c *fakeclaude.Session) { c.IDs, c.Hooks = true, true }, func(m *host) {
 		// The planted wrapper names the option, as the real program file does.
-		f, err := os.OpenFile(under.layout(m.home).ClaudeExe("2.1.330"), os.O_APPEND|os.O_WRONLY, 0)
+		f, err := os.OpenFile(under.layout(m.home).ClaudeExe("2.1.350"), os.O_APPEND|os.O_WRONLY, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

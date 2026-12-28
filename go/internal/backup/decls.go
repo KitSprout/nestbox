@@ -139,7 +139,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Description: "Run a backup of the sessions' records now; nestbox backup shows its result."},
 	)
 	d.Command(
-		decl.Command{Name: "backup", JSON: StateReply{}, Schema: 2, Verbose: []string{"last.manifest_sha256"}, Brief: "show the backup state",
+		decl.Command{Name: "backup", JSON: StateReply{}, Schema: 3, Verbose: []string{"last.manifest_sha256"}, Brief: "show the backup state",
 			Examples: []decl.Example{
 				{Line: "nestbox backup", Doc: "See where backups go, when the next one runs and how the last one went."},
 			},
@@ -151,7 +151,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Synopsis: "nestbox backup", Kind: decl.CommandQuery, Op: OpBackup,
 			Group: "backup", Render: renderState,
 			Help: "Show the backup state: the destination, the schedule, the retention and the last run."},
-		decl.Command{Name: "backup run", Brief: "back up now",
+		decl.Command{Name: "backup run", JSON: RunReply{}, Schema: 2, TextOfReply: true, Brief: "back up now",
 			Examples: []decl.Example{
 				{Line: "nestbox backup run", Doc: "Back up now, outside the daily schedule."},
 			},

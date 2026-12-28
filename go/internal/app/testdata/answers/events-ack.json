@@ -1,0 +1,8 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "not_read": [],
+  "message": "evt-1 is acknowledged.",
+  "id": "evt-1",
+  "marked_by": "terminal"
+}

@@ -10,35 +10,35 @@ import (
 )
 
 func TestVerifyPassesAGoodVersion(t *testing.T) {
-	c := newTestCLI(t, fakeControl{Version: "2.1.327", Auth: loggedIn})
-	got, err := Verify(context.Background(), c, mustVersion(t, "2.1.327"), nil)
+	c := newTestCLI(t, fakeControl{Version: "2.1.347", Auth: loggedIn})
+	got, err := Verify(context.Background(), c, mustVersion(t, "2.1.347"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Version.String() != "2.1.327" || len(got.Help.PermissionModes) != 6 {
+	if got.Version.String() != "2.1.347" || len(got.Help.PermissionModes) != 6 {
 		t.Errorf("verified %+v", got)
 	}
 }
 
 func TestVerifyPassesALoggedOutAccount(t *testing.T) {
-	c := newTestCLI(t, fakeControl{Version: "2.1.327", Auth: map[string]any{"loggedIn": false}, AuthExit: 1})
-	if _, err := Verify(context.Background(), c, mustVersion(t, "2.1.327"), nil); err != nil {
+	c := newTestCLI(t, fakeControl{Version: "2.1.347", Auth: map[string]any{"loggedIn": false}, AuthExit: 1})
+	if _, err := Verify(context.Background(), c, mustVersion(t, "2.1.347"), nil); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestVerifyFailures(t *testing.T) {
-	want := mustVersion(t, "2.1.327")
+	want := mustVersion(t, "2.1.347")
 	cases := map[string]fakeControl{
-		"another version":       {Version: "2.1.328", Auth: loggedIn},
+		"another version":       {Version: "2.1.348", Auth: loggedIn},
 		"no version":            {VersionOutput: "\n", Auth: loggedIn},
-		"no auth method":        {Version: "2.1.327", Auth: map[string]any{"loggedIn": true}},
-		"auth status not JSON":  {Version: "2.1.327", AuthRaw: "logged in"},
-		"no permission modes":   {Version: "2.1.327", Auth: loggedIn, HelpText: "  --name <n>\n  --remote-control-session-name-prefix <p>\n  --settings <f>\n  --debug-file <p>\n  --permission-mode <mode>  Mode\n  --capacity <n>\n  --spawn <m>\n"},
-		"auth status exits two": {Version: "2.1.327", Auth: loggedIn, AuthExit: 2},
+		"no auth method":        {Version: "2.1.347", Auth: map[string]any{"loggedIn": true}},
+		"auth status not JSON":  {Version: "2.1.347", AuthRaw: "logged in"},
+		"no permission modes":   {Version: "2.1.347", Auth: loggedIn, HelpText: "  --name <n>\n  --remote-control-session-name-prefix <p>\n  --settings <f>\n  --debug-file <p>\n  --permission-mode <mode>  Mode\n  --capacity <n>\n  --spawn <m>\n"},
+		"auth status exits two": {Version: "2.1.347", Auth: loggedIn, AuthExit: 2},
 	}
 	for _, o := range ServiceOptions {
-		cases["help without "+o] = fakeControl{Version: "2.1.327", Auth: loggedIn, HelpOmit: []string{o + " "}}
+		cases["help without "+o] = fakeControl{Version: "2.1.347", Auth: loggedIn, HelpOmit: []string{o + " "}}
 	}
 	for name, ctl := range cases {
 		c := newTestCLI(t, ctl)
@@ -49,7 +49,7 @@ func TestVerifyFailures(t *testing.T) {
 }
 
 func TestVerifyRefusesAVersionBelowTheMinimum(t *testing.T) {
-	for _, v := range []string{"2.1.320", "2.0.999", "1.9.400"} {
+	for _, v := range []string{"2.1.338", "2.0.999", "1.9.400"} {
 		c := newTestCLI(t, fakeControl{Version: v, Auth: loggedIn})
 		_, err := Verify(context.Background(), c, mustVersion(t, v), nil)
 		if !errors.Is(err, ErrBelowMinimum) || !errors.Is(err, ErrUnverified) {
@@ -60,9 +60,9 @@ func TestVerifyRefusesAVersionBelowTheMinimum(t *testing.T) {
 
 func TestVerifyWithoutAnAnswerIsNoVerdict(t *testing.T) {
 	rec := t.TempDir()
-	c := newTestCLI(t, fakeControl{Version: "2.1.327", Auth: loggedIn, Hang: []string{"help"}, RecordDir: rec})
+	c := newTestCLI(t, fakeControl{Version: "2.1.347", Auth: loggedIn, Hang: []string{"help"}, RecordDir: rec})
 	errc := make(chan error, 1)
-	go func() { _, err := Verify(context.Background(), c, mustVersion(t, "2.1.327"), nil); errc <- err }()
+	go func() { _, err := Verify(context.Background(), c, mustVersion(t, "2.1.347"), nil); errc <- err }()
 	// The version run has ended once the help run has recorded itself; the
 	// one timer armed then is the help run's limit.
 	waitForRecords(t, rec, 2)
@@ -86,9 +86,9 @@ func (c cancelled) Short(ctx context.Context, args ...string) (claudecli.Printed
 }
 
 func TestVerifyThatIsCancelledIsNoVerdict(t *testing.T) {
-	c := newTestCLI(t, fakeControl{Version: "2.1.327", Auth: loggedIn})
+	c := newTestCLI(t, fakeControl{Version: "2.1.347", Auth: loggedIn})
 	ctx, cancel := context.WithCancel(context.Background())
-	_, err := Verify(ctx, cancelled{c, cancel}, mustVersion(t, "2.1.327"), nil)
+	_, err := Verify(ctx, cancelled{c, cancel}, mustVersion(t, "2.1.347"), nil)
 	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrUnverified) {
 		t.Fatalf("err = %v, want the cancel alone", err)
 	}

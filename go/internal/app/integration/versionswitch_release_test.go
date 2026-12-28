@@ -12,7 +12,9 @@ import (
 
 	"nestbox/internal/app"
 	"nestbox/internal/coretest/formone"
+	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
+	"nestbox/internal/proc"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -93,6 +95,106 @@ func ofTheRelease(t *testing.T, lay layout.Layout) {
 	}
 }
 
+// olderClaude is a Claude Code that the release before still starts services
+// with and this version does not.
+const olderClaude = "2.1.330"
+
+// onOlderClaude changes what install recorded, before anything has read it, so
+// that the host runs olderClaude.
+func onOlderClaude(t *testing.T, lay layout.Layout) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+lay.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`UPDATE setup_steps SET value = replace(value, ?, ?) WHERE name = 'claude:info'`, activeClaude, olderClaude)
+	if err := errors.Join(err, db.Close(), os.Rename(filepath.Dir(lay.ClaudeExe(activeClaude)), filepath.Dir(lay.ClaudeExe(olderClaude)))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// releaseOnOlderClaude is a host of the release before that runs olderClaude,
+// with a Claude Code release site that has nothing newer yet.
+func releaseOnOlderClaude(t *testing.T, before string, folders ...string) (*older, *fakerelease.ClaudeSite) {
+	t.Helper()
+	o := olderOf(t, before, func(o *older) {
+		o.siteEnv = quietClaudeSite(t, olderClaude)
+		onOlderClaude(t, o.p.layout(o.home))
+		ofTheRelease(t, o.p.layout(o.home))
+	}, folders...)
+	return o, o.claudeSite(olderClaude)
+}
+
+// claudeSite gives the running host a Claude Code release site whose latest
+// version is inUse, from the next start of the system service on.
+func (o *older) claudeSite(inUse string) *fakerelease.ClaudeSite {
+	o.t.Helper()
+	o.sys.mu.Lock() // its loop reads the variables set here when it starts the system service
+	defer o.sys.mu.Unlock()
+	site, _ := claudeSite(o.t, o.host)
+	site.SetChannel("latest", inUse)
+	return site
+}
+
+// onClaude fails unless every folder's service runs that Claude Code and no
+// version was rolled back.
+func (o *older) onClaude(want string) {
+	o.t.Helper()
+	for f, r := range o.running() {
+		info, err := proc.System().Get(r.PID)
+		if err != nil || filepath.Base(filepath.Dir(info.Exe)) != want {
+			o.t.Errorf("%s runs %q, want Claude Code %s (%v)\n%s", f, info.Exe, want, err, o.logLines("claudever", "service."))
+		}
+	}
+	if ev := o.recordedEvents("version_rolled_back"); len(ev) != 0 {
+		o.t.Errorf("a version was rolled back: %v", ev)
+	}
+}
+
+// A host of the release before whose Claude Code is too old for this version,
+// brought to it without a newer one: no service starts, status and an event say why, and the update that the event
+// names brings every service online at the first try.
+func TestTheUpdateNamedOnAHostBelowTheMinimumBringsEveryServiceOnline(t *testing.T) {
+	before := releaseProgram(t)
+	scenario(t)
+	o, site := releaseOnOlderClaude(t, before, "web")
+	o.hurry()
+	o.released("") // a release that says nothing of Claude Code: the switch goes ahead
+	o.updateRun()
+	if !eventually(func() bool { return o.journal() != nil }) {
+		t.Fatalf("no switch began\n%s", o.logLines("selfupdate"))
+	}
+	o.wantResult(o.journal().ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	if !eventually(func() bool {
+		doc, _, ok := o.statusJSON()
+		for _, f := range []string{"entry", "web"} {
+			s := folderStatus(doc, f)
+			ok = ok && s != nil && s["state"] == "needs_action" && s["reason"] == "claude_unavailable"
+		}
+		return ok
+	}) {
+		t.Fatalf("status does not say that the services wait for a Claude Code: %s", o.command("status"))
+	}
+	if n := len(o.running()); n != 0 {
+		t.Errorf("%d services run below the minimum", n)
+	}
+	if ev := o.command("events"); !strings.Contains(unwrapped(ev.stdout), "nestbox update run") {
+		t.Errorf("no event says what to do: %s", ev)
+	}
+
+	site.SetChannel("latest", nextClaude)
+	out, code := o.onTerminal("update", "run")
+	if code != 0 {
+		t.Fatalf("the update: exit %d\n%s", code, out)
+	}
+	o.onlineOn(newVersion)
+	o.onClaude(nextClaude)
+	if n := len(o.openEvents("claude_unavailable")); n != 0 {
+		t.Errorf("%d events are open", n)
+	}
+	o.sys.down()
+}
+
 // The program of the release before, built from its tag, goes to this one by
 // its own update run, its services running. First no service comes online on this
 // version: everything goes back, and that release runs on the data it had, byte
@@ -101,7 +203,7 @@ func ofTheRelease(t *testing.T, lay layout.Layout) {
 func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	before := releaseProgram(t) // alone, not beside scenarios whose waits are real time
 	scenario(t)
-	o := olderOf(t, before, func(lay layout.Layout) { ofTheRelease(t, lay) }, "web", "docs", "off")
+	o := olderOf(t, before, func(o *older) { ofTheRelease(t, o.p.layout(o.home)) }, "web", "docs", "off")
 	lay := o.p.layout(o.home)
 	addCI(t, o)
 	o.confirmAtTerminal("disable", "off", "--now")

@@ -221,7 +221,7 @@ func (w *world) listJSON() string {
 		sub = append(sub, f.items...)
 		rows = append(rows, map[string]any{"folder": short, "path": f.path, "enabled": true, "expires": exp, "subscribe": sub})
 	}
-	b, _ := json.Marshal(map[string]any{"schema": 2, "host": w.l.cfg.HostName, "rows": rows})
+	b, _ := json.Marshal(map[string]any{"schema": 3, "host": w.l.cfg.HostName, "rows": rows})
 	return string(b)
 }
 
@@ -380,7 +380,7 @@ func (w *world) play(c Cmd) Result {
 			r.Code, r.Stderr = 1, "error: the warden does not answer\n"
 			return r
 		}
-		doc := map[string]any{"schema": 2, "host": w.l.cfg.HostName,
+		doc := map[string]any{"schema": 3, "host": w.l.cfg.HostName,
 			"system_service": map[string]any{"name": p.Label, "definition": p.Plist}}
 		w.tickExpiry()
 		var folders []any
@@ -394,7 +394,7 @@ func (w *world) play(c Cmd) Result {
 		doc["folders"] = folders
 		events := []any{}
 		if w.openEvent != "" {
-			events = append(events, map[string]any{"id": "evt-1", "code": w.openEvent, "state": "open", "folder": workName, "what": "Something."})
+			events = append(events, map[string]any{"id": "evt-1", "code": w.openEvent, "folder": workName, "what": "Something."})
 		}
 		doc["events"] = events
 		b, _ := json.Marshal(doc)
@@ -480,7 +480,7 @@ func (w *world) play(c Cmd) Result {
 		}
 	case line == "events --all --json":
 		w.tickExpiry()
-		b, _ := json.Marshal(map[string]any{"schema": 2, "rows": append([]map[string]any{}, w.events...)})
+		b, _ := json.Marshal(map[string]any{"schema": 3, "rows": append([]map[string]any{}, w.events...)})
 		r.Stdout = string(b)
 	case strings.HasPrefix(line, "settings set folder.subscribe "):
 		if f := w.listed[c.Args[len(c.Args)-1]]; f != nil {
@@ -505,7 +505,7 @@ func (w *world) play(c Cmd) Result {
 		w.restore(c.Args[len(c.Args)-1])
 		r.Stdout = "Restore folder work? [y/N] y\r\nwork is restored to " + c.Args[len(c.Args)-1] + ".\r\n"
 	case line == "changes --all --json":
-		b, _ := json.Marshal(map[string]any{"schema": 2, "rows": append([]changeRow{}, w.changes...)})
+		b, _ := json.Marshal(map[string]any{"schema": 3, "rows": append([]changeRow{}, w.changes...)})
 		r.Stdout = string(b)
 	case line == "sessions --all --limit 0 --json":
 		var rows []map[string]any
@@ -513,7 +513,7 @@ func (w *world) play(c Cmd) Result {
 			rows = append(rows, map[string]any{"id": "cse_" + short + "0", "address": w.l.cfg.HostName + "/" + short + "/1",
 				"title": nil, "folder": short, "state": "active"})
 		}
-		b, _ := json.Marshal(map[string]any{"schema": 2, "rows": rows})
+		b, _ := json.Marshal(map[string]any{"schema": 3, "rows": rows})
 		r.Stdout = string(b)
 	case strings.HasPrefix(line, "uninstall"):
 		r.Answered = 1

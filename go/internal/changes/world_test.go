@@ -107,7 +107,7 @@ func (o *others) Start(c core.Core) error {
 	if o.restarts != nil {
 		c.On(core.OnNotify(whenidle.NotifyRestart, core.Observe, func(d any) { *o.restarts = append(*o.restarts, d.(whenidle.Restarting)) }))
 	}
-	c.Publish(facts.SetClaudeVersion("web", "2.1.330"))
+	c.Publish(facts.SetClaudeVersion("web", "2.1.350"))
 	for _, k := range []string{"folder_add", "folder_remove"} {
 		c.Changes().Register(change.Kind{Name: k,
 			Plan: func(r change.PlanRequest) (change.Plan, error) {

@@ -2,7 +2,7 @@
 
 # Terminal commands
 
-Every terminal command, grouped as the help groups them. Every command takes `--help`, and all but `nestbox claude` take `--json`. A command's kind says where it runs. A query runs anywhere: in a terminal, a script or a Claude Code session. The others need a terminal of your own: a read shows kept content, an action acts at once, a change says what it will do and asks where a confirmation is needed, a confirm answers a waiting change, and an install sets up or removes nestbox itself. With `actions.unattended` on, programs of the host may restart a folder, update and back up without a terminal. nestbox runs as two background processes: the keeper, which starts the folders' services and keeps them running, and the warden, which answers commands and tools and does the rest of the work.
+Every terminal command, grouped as the help groups them. Every command takes `--help`, and all but `nestbox claude` take `--json`. A command's kind says where it runs. A query runs anywhere: in a terminal, a script or a Claude Code session. The others need a terminal of your own: a read shows kept content, an action acts at once, a change says what it will do and asks where a confirmation is needed, a confirm answers a waiting change, and an install sets up or removes nestbox itself. `nestbox inbox mark` runs anywhere too. With `actions.unattended` on, programs of the host may restart a folder, update and back up without a terminal. nestbox runs as two background processes: the keeper, which starts the folders' services and keeps them running, and the warden, which answers commands and tools and does the rest of the work.
 
 ## backup
 
@@ -277,7 +277,7 @@ An open event says what is wrong and what to do. Many close by themselves once t
 
 Kind: query.
 
-A list with the columns ID, CODE, FOLDER, STATE, CREATED, MESSAGE; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ID, CODE, FOLDER, STATE, CREATED; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
@@ -286,8 +286,10 @@ A list with the columns ID, CODE, FOLDER, STATE, CREATED, MESSAGE; `-q` prints o
 ```console
 # List what needs you now.
 $ nestbox events
-ID     CODE      FOLDER  STATE  CREATED           MESSAGE
-evt-1  disk_low  -       open   2026-12-16 20:57  Free disk 9.4% (limit 10%): free some space.
+ID     CODE      FOLDER  STATE  CREATED
+evt-1  disk_low  -       open   2026-12-16 20:57
+
+disk_low: Free disk 9.4% (limit 10%): free some space.
 
 When done: nestbox events ack evt-1
 
@@ -818,7 +820,7 @@ Mark a message done, skipped or unread.
 
 A message that has expired cannot be marked, only deleted.
 
-Kind: query.
+Kind: action.
 
 ```console
 # Close a message you have dealt with yourself.

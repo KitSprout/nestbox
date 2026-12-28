@@ -7,28 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"nestbox/internal/core"
-	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 )
-
-func TestEnablingAFolderOnAVersionThatForgetsTheComputerSoonWarnsAfterFourHours(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, nil)
-	f.online("a")
-	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.321"))
-	f.h.Settle()
-	f.m.state("a").seen = f.h.Clock.Now().Add(-newComputerAfterOld + 1)
-	if got := f.h.W.Impact("a", core.ImpactEnable); len(got) != 0 {
-		t.Fatalf("just under four hours away: %v", got)
-	}
-	f.m.state("a").seen = f.h.Clock.Now().Add(-newComputerAfterOld)
-	got := f.h.W.Impact("a", core.ImpactEnable)
-	if len(got) != 1 || !strings.Contains(got[0], "new computer") {
-		t.Fatalf("four hours away: %v", got)
-	}
-}
 
 func TestAServiceRestartedOnRequestRegistersAsTheSameComputer(t *testing.T) {
 	t.Parallel()

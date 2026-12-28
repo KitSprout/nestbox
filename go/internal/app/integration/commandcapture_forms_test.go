@@ -230,14 +230,16 @@ func countRules(c *decl.Command, text, jsonText string) []string {
 			total = int(t)
 		}
 		head := c.List.Columns[0].Head + " "
-		n, more := -1, 0
+		n, more, ended := -1, 0, false
 		for _, l := range lines {
 			switch {
 			case strings.HasPrefix(l, head) && n < 0:
 				n = 0
 			case strings.HasPrefix(l, "2> ... "):
 				fmt.Sscanf(strings.TrimPrefix(l, "2> ... "), "%d more", &more)
-			case n >= 0 && strings.TrimSpace(l) != "" && !strings.HasPrefix(l, "2> ") && l != c.List.Footer.Line(""):
+			case l == "" && n >= 0 && c.List.Below != nil:
+				ended = true // the paragraphs below the table are no rows
+			case n >= 0 && !ended && strings.TrimSpace(l) != "" && !strings.HasPrefix(l, "2> ") && l != c.List.Footer.Line(""):
 				n++
 			}
 		}
@@ -535,5 +537,12 @@ func TestTheFormRulesCatchWhatTheyAreMadeFor(t *testing.T) {
 	list := &decl.Command{Name: "blocked", List: &decl.List{Rows: "entries", Columns: []decl.Column{{Head: "ID"}}}}
 	if got := countRules(list, "ID  FROM\nblk-1  a\n", `{"entries":[{},{}],"total":2}`); len(got) != 1 {
 		t.Errorf("a short table: %v", got)
+	}
+	list.List.Below = func([]map[string]json.RawMessage) []string { return nil }
+	below := "ID  FROM\nblk-1  a\nblk-2  a\n\na: What happened.\n"
+	for rows, want := range map[string]int{`[{},{}]`: 0, `[{},{},{}]`: 1} {
+		if got := countRules(list, below, `{"entries":`+rows+`}`); len(got) != want {
+			t.Errorf("a table with paragraphs below and the rows %s: %v", rows, got)
+		}
 	}
 }

@@ -83,7 +83,7 @@ func executable(t *testing.T) string {
 }
 
 func answer(folder, exe string) string {
-	b, _ := json.Marshal(map[string]any{"folder": folder, "exe": exe, "version": "2.1.330", "config_dir": "/cfg", "remote_control": true})
+	b, _ := json.Marshal(map[string]any{"folder": folder, "exe": exe, "version": "2.1.350", "config_dir": "/cfg", "remote_control": true})
 	return string(b)
 }
 

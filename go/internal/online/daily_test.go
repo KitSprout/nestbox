@@ -321,14 +321,14 @@ func TestTheTimeTheHostSleptIsUnobserved(t *testing.T) {
 func TestTheClaudeCodeVersionsOfTheDayAreListed(t *testing.T) {
 	t.Parallel()
 	f := newDay(t, time.UTC)
-	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.330"))
+	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.350"))
 	f.h.Settle()
 	f.h.Advance(minutes(10))
-	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.331"))
+	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.351"))
 	f.h.Settle()
 	f.h.Advance(minutes(10))
 	row := f.mustRow("a", "2026-12-01")
-	if !slices.Equal(row.Versions, []string{"2.1.330", "2.1.331"}) {
+	if !slices.Equal(row.Versions, []string{"2.1.350", "2.1.351"}) {
 		t.Fatalf("versions %v", row.Versions)
 	}
 }
@@ -747,17 +747,17 @@ func TestDaysInAZoneWhoseClockJumpsAtMidnightStartAtTheirFirstInstant(t *testing
 func TestAVersionOfAServiceThatIsNotRunningIsNotListedForTheDay(t *testing.T) {
 	t.Parallel()
 	f := newDay(t, time.UTC)
-	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.330"))
+	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.350"))
 	f.h.Settle()
 	f.h.Advance(minutes(10))
 	// The service stops; the version fact keeps its last value.
 	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateStopped, SpecID: f.service("a").SpecID})
 	f.h.Settle()
-	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.331"))
+	f.w.c.Publish(facts.SetClaudeVersion("a", "2.1.351"))
 	f.h.Settle()
 	f.h.Advance(minutes(10))
 	row := f.mustRow("a", "2026-12-01")
-	if !slices.Equal(row.Versions, []string{"2.1.330"}) {
+	if !slices.Equal(row.Versions, []string{"2.1.350"}) {
 		t.Fatalf("versions %v: a version the service did not run is listed", row.Versions)
 	}
 }

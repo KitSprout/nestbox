@@ -280,8 +280,8 @@
     "to": "未關閉的事件會說明哪裡有問題、該怎麼做。許多事件在原因消失後會自己關閉，其他的用 `nestbox events ack` 關閉。純紀錄只說明發生過什麼，不需要處理。"
   },
   "events/list": {
-    "en": "A list with the columns ID, CODE, FOLDER, STATE, CREATED, MESSAGE; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
-    "to": "清單的欄位是 ID, CODE, FOLDER, STATE, CREATED, MESSAGE；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+    "en": "A list with the columns ID, CODE, FOLDER, STATE, CREATED; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, CODE, FOLDER, STATE, CREATED；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
   },
   "events/options/--all": {
     "en": "include closed events and records",

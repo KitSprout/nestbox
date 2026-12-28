@@ -640,11 +640,26 @@ func (m *Module) applyDelete(a *change.Applying) {
 	a.Done()
 }
 
+// markForm is the answer of nestbox inbox mark --json.
+type markForm struct {
+	Message string `json:"message" doc:"what is true now, in one line"`
+	ID      string `json:"id" doc:"the message"`
+	State   string `json:"state" doc:"its state now"`
+}
+
+func answerMark(reply json.RawMessage, _ bool) (any, error) {
+	var r MarkReply
+	err := json.Unmarshal(reply, &r)
+	return markForm{r.line(), r.ID, r.State}, err
+}
+
+func (r MarkReply) line() string { return r.ID + " is " + r.State + "." }
+
 func renderMark(reply json.RawMessage, out decl.Out) error {
 	var r MarkReply
 	if err := json.Unmarshal(reply, &r); err != nil {
 		return err
 	}
-	out.Line(0, 2, fmt.Sprintf("%s is %s.", r.ID, r.State))
+	out.Line(0, 2, r.line())
 	return nil
 }

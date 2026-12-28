@@ -11,7 +11,7 @@ import (
 )
 
 // jsonIntro says what another program may rely on.
-const jsonIntro = "What another program reads from nestbox: the JSON of the queries, `nestbox <command> --json`. A query needs no " +
+const jsonIntro = "What another program reads from nestbox: the JSON of the queries and of some actions, `nestbox <command> --json`. A query needs no " +
 	"terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. " +
 	"It runs as the user nestbox runs as, on the same host. The file `run/status.json` in the data location is the answer of " +
 	"`nestbox status --json --verbose`, written anew every 30 seconds.\n\n" +
@@ -23,15 +23,15 @@ const jsonIntro = "What another program reads from nestbox: the JSON of the quer
 	"`schema`, `host`, `not_read`, `total` and `truncated` always stay. A program does best to name what it reads: the answer is small, and does not depend on what the default holds.\n" +
 	"- **Lists.** An answer that is one list has it in `rows`. One that keeps growing is cut: `total` counts the rows that match, and `--limit 0` gives all.\n" +
 	"- **None.** \"or null\": the field is there with no value, or its value could not be read. A list without items is `[]`; one that could not be read is null.\n" +
-	"- **Not read.** A value that could not be read is null, and `not_read` in the same object names it, of the fields the answer holds. A state may be `unknown` instead.\n" +
+	"- **Not read.** A value that could not be read is null, and `not_read` in the same object names it, of the fields the answer holds; it is `[]` when all were read. A state that could not be read is `unknown`, and is named the same way.\n" +
 	"- **Absent.** Only a field marked \"may be absent\" is left out when it has no value.\n" +
 	"- **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for " +
 	"people and may be worded anew.\n" +
 	"- **Names.** `folder` is a folder's short name; a time ends in `_at`, in RFC 3339, such as `2026-12-31T09:30:00Z`; a span is `since` and `until`; a measure has its unit. A duration is written with its units, such as `10m`, `2160h` or `90d`.\n" +
-	"- **Failure.** The exit code is not 0, and standard output holds an object with `error`: its `code`, `message` and `exit`. " +
+	"- **Failure.** The exit code is not 0, and standard output holds an object with `error` alone: its `code`, `message` and `exit`. A change or an action that succeeded answers with `message`, the line a person reads, beside its own fields. " +
 	"An `update run` that was cancelled, or that failed after it had begun to prepare a nestbox that needs all services stopped, has its whole answer instead, with `outcome` and `code` under `nestbox`. " +
 	"Exit code 4: nestbox is not running, not installed, did not answer, or is being updated. Exit code 2: the command line is not one this version takes, as an earlier one that has no `--verbose`.\n\n" +
-	"A field of an object inside another is written with a dot, and `[]` stands for each row of a list. `logs`, `time`, `version`, `report`, `report send` and `api send` answer in a form of their own: an empty text there is `\"\"`. " +
+	"A field of an object inside another is written with a dot, and `[]` stands for each row of a list. `logs`, `version`, `report`, `report send` and `api send` answer in a form of their own: an empty text there is `\"\"`. " +
 	"`logs` and `report send` refuse `--verbose`; the others have nothing more to give with it."
 
 // jsonForms documents the JSON of every command that declares its form. A

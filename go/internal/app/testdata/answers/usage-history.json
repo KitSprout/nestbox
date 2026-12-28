@@ -1,8 +1,9 @@
 {
-  "schema": 2,
+  "schema": 3,
   "host": "studio",
   "total": 7,
   "truncated": true,
+  "not_read": [],
   "rows": [
     {
       "login": "01234567",

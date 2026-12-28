@@ -1,8 +1,9 @@
 {
-  "schema": 2,
+  "schema": 3,
   "host": "studio",
   "total": 5,
   "truncated": false,
+  "not_read": [],
   "rows": [
     {
       "id": "chg-7K3M",

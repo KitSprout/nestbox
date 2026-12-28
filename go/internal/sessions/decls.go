@@ -56,10 +56,6 @@ const (
 	processScanInterval = idleDetectBound / 2
 )
 
-// hookTitleVersion is the first Claude Code version that takes a title from
-// the session-start and first-prompt hooks.
-const hookTitleVersion = "2.1.336"
-
 var keyTurnTimeout = settings.Duration("sessions.turn_timeout", "6h", decl.Host,
 	settings.Confirm(decl.AtOnce), settings.Min(time.Minute),
 	settings.Doc("A turn with no signal this long counts as ended, except while it waits for the user."),
@@ -120,7 +116,7 @@ type Entry struct {
 	Folder       string    `json:"folder" doc:"its folder's short name"`
 	Kind         string    `json:"kind" doc:"service (a Remote Control session) or manual (opened with nestbox claude)"`
 	State        string    `json:"state" doc:"active, ended, archived or folder_removed"`
-	Activity     string    `json:"activity" doc:"what an active session does: working, waiting (for you), background, idle or unknown" words:"turn=working"`
+	Activity     string    `json:"activity" doc:"what an active session does: working, waiting (for you), background, idle or unknown" words:"turn=working" unsure:"unknown"`
 	LastSignalAt time.Time `json:"last_signal_at,omitzero" doc:"when it last told of itself" is:"time or null"`
 	// What the record keeps (the stored figures, no transcript is read):
 	// the start, the end time (null while active), the number of turns, and
@@ -289,7 +285,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema: json.RawMessage(`{"type":"object","properties":{"address_or_id":{"type":"string"},"folder":{"type":"string"},` +
 				`"since":{"type":"string"},"until":{"type":"string"},"limit":{"type":"integer"}}}`)},
 	)
-	d.Command(decl.Command{Name: "sessions", JSON: ListReply{}, Schema: 2, Verbose: contextVerbose, Brief: "list sessions",
+	d.Command(decl.Command{Name: "sessions", JSON: ListReply{}, Schema: 3, Verbose: contextVerbose, Brief: "list sessions",
 		Examples: []decl.Example{
 			{Line: "nestbox sessions", Doc: "List the active sessions.", Output: "sessions"},
 			{Line: "nestbox sessions studio/journal/1", Doc: "Show one session."},
@@ -317,7 +313,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent"},
 				{Head: "CACHE", Field: "context.cache_expires_at", Left: true, Past: "cold"},
 				{Head: "LAST ACTIVE", Field: "last_signal_at", Time: true}}}})
-	d.Command(decl.Command{Name: "sessions history", JSON: history.Reply{}, Schema: 2, Verbose: contextVerbose, Brief: "list the sessions history",
+	d.Command(decl.Command{Name: "sessions history", JSON: history.Reply{}, Schema: 3, Verbose: contextVerbose, Brief: "list the sessions history",
 
 		Examples: []decl.Example{
 			{Line: "nestbox sessions history", Doc: "See how the sessions changed over time.", Output: "sessions-history-100"},
