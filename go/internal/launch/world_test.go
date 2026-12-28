@@ -138,7 +138,7 @@ func (w *world) env(folder string) map[string]string {
 
 func (w *world) file(folder string) map[string]any {
 	w.t.Helper()
-	b, err := os.ReadFile(w.h.Layout.NestSettings(folder))
+	b, err := os.ReadFile(w.h.Layout.ServiceSettings(ipc.Folder(folder).Parts()))
 	if err != nil {
 		w.t.Fatal(err)
 	}

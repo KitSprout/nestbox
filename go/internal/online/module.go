@@ -243,6 +243,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpHistory, m.historyOp)
 	c.Handle(OpStates, m.statesOp)
 	c.On(core.OnService(facts.FactService, decl.JudgedOnline, core.Observe, m.onService))
+	c.On(core.OnService(facts.FactWaitsFor, decl.JudgedOnline, core.Observe, func(ch facts.Change) { m.judgeWaiting(ch.Service.Name) }))
 	c.On(core.OnFact(facts.FactEnabled, core.Judge, m.onEnabled))
 	c.On(core.OnFact(facts.FactSwitch, core.Observe, func(facts.Change) {
 		for folder, s := range m.f {
@@ -617,9 +618,20 @@ func (m *Module) tick() {
 		switch {
 		case ok && p.State == ipc.StateRunning:
 			m.readOutput(folder, 0, time.Time{}, p)
-		case ok:
-			m.judgeStopped(folder, p)
+		case ok || f.WaitsFor(ipc.Folder(folder)) != "":
+			m.judgeWaiting(folder)
 		}
+	}
+}
+
+// judgeWaiting judges a folder whose service does not run, also one that the
+// keeper has not had yet, since its launch spec cannot be built.
+func (m *Module) judgeWaiting(folder string) {
+	switch p, ok := m.c.Facts().Service(ipc.Folder(folder)); {
+	case !ok:
+		m.verdict(folder, judgement{State: StateStarting}, nil)
+	case p.State != ipc.StateRunning:
+		m.judgeStopped(folder, p)
 	}
 }
 
@@ -998,7 +1010,7 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 	if !known {
 		return
 	}
-	v := facts.Verdict{State: j.State, Reason: j.Reason}
+	v, waits := facts.Verdict{State: j.State, Reason: j.Reason}, f.WaitsFor(ipc.Folder(folder))
 	switch {
 	case s.needs != "" && !s.trial:
 		v = facts.Verdict{State: StateNeedsAction, Reason: s.needs}
@@ -1019,8 +1031,10 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 		default:
 			v = facts.Verdict{State: StateDown, Reason: h.Reason}
 		}
-	case m.exe == "" && f.SpecID(ipc.Folder(folder)) == "":
+	case m.exe == "" && f.SpecID(ipc.Folder(folder)) == "" && (waits == "" || waits == reasonClaudeUnavailable):
 		v = facts.Verdict{State: StateNeedsAction, Reason: reasonClaudeUnavailable}
+	case waits != "" && s.pid == 0:
+		v = facts.Verdict{State: StateStarting, Reason: waits}
 	}
 	switch {
 	case v.State == StateOnline:
@@ -1109,6 +1123,9 @@ func describe(v facts.Verdict) string {
 		return strings.ReplaceAll(v.State, "_", " ")
 	case reasonNotOnline:
 		return "running, never registered"
+	}
+	if strings.HasPrefix(v.Reason, "waiting_") {
+		return textfmt.StateReasons[v.Reason]
 	}
 	return strings.ReplaceAll(v.Reason, "_", " ")
 }
@@ -1906,7 +1923,7 @@ type rcOffInput struct {
 }
 
 func (m *Module) rcOffInput(folder, cwd string) rcOffInput {
-	return rcOffInput{Folder: folder, Cwd: cwd, Service: m.c.Layout().NestSettings(folder), Layout: m.c.Layout()}
+	return rcOffInput{Folder: folder, Cwd: cwd, Service: m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts()), Layout: m.c.Layout()}
 }
 
 // rcOffSetting is the Claude Code settings file whose disableRemoteControl

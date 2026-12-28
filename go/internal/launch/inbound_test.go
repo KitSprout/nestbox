@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"nestbox/internal/core"
+	"nestbox/internal/ipc"
 )
 
 func (w *world) userSettings(text string) {
@@ -21,7 +22,7 @@ func (w *world) userSettings(text string) {
 }
 
 func (w *world) serviceFile(folder string) string {
-	b, _ := os.ReadFile(w.h.Layout.NestSettings(folder))
+	b, _ := os.ReadFile(w.h.Layout.ServiceSettings(ipc.Folder(folder).Parts()))
 	return string(b)
 }
 

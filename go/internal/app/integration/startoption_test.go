@@ -191,15 +191,12 @@ func (m *host) eventsListed(code string, args ...string) []map[string]any {
 	return out
 }
 
-// steer rewrites the stand-in's control file; later runs follow it.
+// steer rewrites the stand-in's control file with c and a claude.ai login; later
+// runs follow it.
 func steer(t *testing.T, m *host, records string, c fakeclaude.Control) {
 	t.Helper()
-	c.RecordDir = records
 	c.Auth = map[string]any{"loggedIn": true, "authMethod": "claude.ai"}
-	b := m.p.claudeControl(t, c)
-	if err := os.WriteFile(filepath.Join(m.home, "claude", "control.json"), b, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	steerAs(t, m, records, c)
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

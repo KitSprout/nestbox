@@ -6,6 +6,7 @@ import (
 
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 )
 
@@ -35,9 +36,16 @@ func TextPart(fn hooktext.Contributor) Part {
 	return Part{func(h *handle) { h.w.textParts = append(h.w.textParts, fn) }}
 }
 
-// SpecPart contributes to every service's launch spec.
+// SpecPart contributes to the launch spec of every folder's service, the entry's
+// too, by the folder's short name.
 func SpecPart(fn SpecContributor) Part {
-	return Part{func(h *handle) { h.w.specParts = append(h.w.specParts, fn) }}
+	return SpecPartOf(decl.JudgedOnline, func(of ipc.Service, d *SpecDraft) { fn(of.Name, d) })
+}
+
+// SpecPartOf contributes to the launch specs of the services whose kind of answers
+// yes to.
+func SpecPartOf(of func(decl.ServiceKind) bool, fn func(ipc.Service, *SpecDraft)) Part {
+	return Part{func(h *handle) { h.w.specs.Add(of, fn) }}
 }
 
 // StartInput contributes an input of the launch specs that is read from the
@@ -49,12 +57,12 @@ func StartInput(fn func(done func()) bool) Part {
 	return Part{func(h *handle) { h.w.startInputs = append(h.w.startInputs, fn) }}
 }
 
-// ExtensionServices contributes the extensions' background services to the
-// keeper's desired state: their launch specs. fn runs whenever the desired state
-// is assembled; Services.InvalidateSpecs has it assembled again. One that is not
-// to run is held (Services.Hold).
-func ExtensionServices(fn func() []ipc.LaunchSpec) Part {
-	return Part{func(h *handle) { h.w.extServices = append(h.w.extServices, fn) }}
+// ServicesBeside contributes the services that a module has beside the folders':
+// the keeper is to hold each, from the launch spec that is built for it. fn runs
+// whenever the desired state is assembled; Services.InvalidateSpecs has it
+// assembled again. One that is not to run is held (Services.Hold).
+func ServicesBeside(fn func() []ipc.Service) Part {
+	return Part{func(h *handle) { h.w.specs.AddServices(fn) }}
 }
 
 // ImpactPart contributes what a folder's disabling or removal affects in the
