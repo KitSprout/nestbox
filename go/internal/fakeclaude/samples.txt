@@ -17,8 +17,11 @@
 #
 # A "program" block whose text the program puts together at run time was put
 # together here the same way and not seen whole: a line with values in it, a
-# refusal, a tag around a prompt, a record of a transcript copy. Whether a
-# service words the refusal of an option as the refusal/ blocks do is not known.
+# refusal, a tag around a prompt, a record of a transcript or of its copy.
+#
+# prompt_line alone is written by nestbox, for Claude Code to read. Not here is
+# what Claude Code gives its hooks, whose form its hooks page promises, and what
+# only the stand-in has: its pointer file and the lines a test asks it for.
 
 == log_start 2.1.358 2026-12-27 run
 [DEBUG] MDM settings load completed in {{ms}}ms
@@ -44,6 +47,9 @@
 == bridge_watch 2.1.358 2026-12-27 run
 [DEBUG] [bridge:watch] {{from}} -> {{to}}
 
+== bridge_watch/lost 2.1.358 2026-12-27 run
+[DEBUG] [bridge:watch] connected -> backoff after silent
+
 == poll_login_refused 2.1.355 2026-12-26 page
 [ERROR] Poll: Authentication failed (401)
 
@@ -66,7 +72,7 @@
 [DEBUG] [print.ts] end_session received, reason=archived
 
 == archive_end_stale 2.1.358 2026-12-28 program
-[DEBUG] [print.ts] stale 'archived' end_session ignored on epoch>1
+[DEBUG] [print.ts] stale 'archived' end_session ignored on epoch>1 — from prior lifecycle
 
 == epoch_mismatch/archived 2.1.328 2026-11-20 run
 [ERROR] CCRClient: Epoch mismatch (409, reason=session_not_active), shutting down
@@ -97,6 +103,12 @@
 
 == hook_ended/first_single 2.1.358 2026-12-27 run
 [DEBUG] Hooks: {{hook}} [command hook] (plugin nestbox@inline) finished with status {{code}} ({{ms}}ms)
+
+== hook_ended/timed_out 2.1.358 2026-12-28 program
+[DEBUG] Hooks: {{hook}} [command hook] (plugin nestbox@inline) timed out after 5000ms ({{ms}}ms)
+
+== hook_ended/not_started 2.1.358 2026-12-28 program
+[DEBUG] Hooks: {{hook}} [command hook] (plugin nestbox@inline) failed to start
 
 == hook_ended/second 2.1.358 2026-12-27 run
 [DEBUG] {{hook}} [command hook] completed with status {{code}}
@@ -176,7 +188,7 @@ Remote Control isn't enabled for this account.
 Remote Control is not yet enabled for your account
 
 == needs_person/feature_flags 2.1.358 2026-12-28 program
-Remote Control requires feature-flag evaluation
+Remote Control requires feature-flag evaluation, which is unavailable in this environment.
 
 == needs_person/other_host 2.1.358 2026-12-28 program
 Remote Control is only available when using Claude via api.anthropic.com.
@@ -197,7 +209,7 @@ Unable to determine your organization for Remote Control eligibility.
 Your organization requires Trusted Devices for Remote Control, but enrollment is temporarily disabled.
 
 == needs_person/device_session 2.1.358 2026-12-28 program
-session expired for trusted-device check
+session expired for trusted-device check — run /login to re-authenticate
 
 == needs_person/account_changed 2.1.340 2026-12-11 page
 Error: The signed-in claude.ai account or organization changed on this machine.
@@ -205,11 +217,17 @@ Error: The signed-in claude.ai account or organization changed on this machine.
 == option_refused 2.1.358 2026-12-28 run
 error: unknown option '{{option}}'
 
-== refusal/argument_missing 2.1.358 2026-12-28 program
-error: option '{{option}}' argument missing
+== needs_person/account_changed_session 2.1.358 2026-12-28 program
+signed-in claude.ai account or organization changed on this machine — run /remote-control to start a session for the current account, or /login to switch back, then /remote-control
 
-== refusal/invalid_choice 2.1.358 2026-12-28 program
-error: option '{{option}}' argument '{{value}}' is invalid. Allowed choices are {{choices}}.
+== service_argument_unknown 2.1.316 2026-11-16 run
+Error: Unknown argument: {{option}}
+
+== service_argument_empty 2.1.358 2026-12-28 program
+Error: {{option}} requires a value
+
+== service_argument_choice 2.1.358 2026-12-28 program
+Error: {{option}} requires one of: {{choices}}
 
 == keep_environment 2.1.358 2026-12-28 program
 Error: --keep-environment cannot be used without --no-create-session-in-dir.
@@ -231,7 +249,7 @@ Paste code here if prompted >
 Login successful.
 
 == login_failed 2.1.358 2026-12-28 program
-Token exchange failed (Authentication failed: Invalid authorization code)
+Authentication failed: Invalid authorization code
 
 == login_unreachable 2.1.358 2026-12-28 program
 Unable to connect to Anthropic services
@@ -254,8 +272,17 @@ Sign-in ends: between {{earlier}} and {{later}} ({{exact}})
   "subscriptionType": "max"
 }
 
-== login_status/logged_out 2.1.358 2026-12-28 program
-{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}
+== login_status/logged_out 2.1.358 2026-12-28 run
+{
+  "loggedIn": false,
+  "authMethod": "none",
+  "apiProvider": "firstParty",
+  "analyticsDisabled": false,
+  "projectsDirectory": "/srv/home/.claude/projects",
+  "configDirectory": "/srv/home/.claude",
+  "loginExpiresAt": null,
+  "consoleProfileSignInOffered": true
+}
 
 == login_method 2.1.358 2026-12-28 program
 {"loggedIn": true, "authMethod": "claude.ai"}
@@ -265,6 +292,9 @@ Sign-in ends: between {{earlier}} and {{later}} ({{exact}})
 
 == trust_answer 2.1.358 2026-12-28 run
 {"trusted":false,"directory":"{{dir}}","may_renew_sign_in":true,"logout_may_start":true}
+
+== trust_answer/repository 2.1.358 2026-12-28 run
+{"trusted":false,"directory":"{{dir}}","root":"{{root}}","may_renew_sign_in":true,"logout_may_start":true}
 
 == failed_turn/login 2.1.355 2026-12-26 page
 {"hook_event_name":"StopFailure","error":"authentication_failed"}
@@ -300,12 +330,12 @@ Another Claude session sent a message:
 [Cross-session idle notice] "{{text}}", which you asked to be notified about, is idle now.
 
 == own_prompt/limit 2.1.358 2026-12-28 program
-Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already done.
+Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete.
 
 == open_session_record 2.1.358 2026-12-28 program
 {"pid":{{pid}},"sessionId":"{{session}}","status":"{{status}}","messagingSocketPath":"{{socket}}"}
 
-== prompt_line 2.1.358 2026-12-27 run
+== prompt_line 2.1.355 2026-12-22 run
 {"type":"user","message":{"role":"user","content":"hello"}}
 
 == transcript_record/session_owner 2.1.358 2026-12-27 run
@@ -323,14 +353,29 @@ Your claude.ai usage limit has reset. Continue the task you were working on when
 == transcript_record/user 2.1.358 2026-12-27 run
 {"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"{{text}}"},"uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
 
+== transcript_record/user_meta 2.1.358 2026-12-28 program
+{"parentUuid":null,"isSidechain":false,"type":"user","isMeta":true,"message":{"role":"user","content":"{{text}}"},"uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
+
+== transcript_record/user_system 2.1.358 2026-12-28 program
+{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"{{text}}"},"promptSource":"system","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
+
 == transcript_record/answer 2.1.358 2026-12-27 run
 {"parentUuid":null,"isSidechain":false,"message":{"model":"{{model}}","id":"{{id}}","type":"message","role":"assistant","content":[{"type":"text","text":"{{text}}"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":2,"cache_creation_input_tokens":17997,"cache_read_input_tokens":20532,"output_tokens":4,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"cache_creation":{"ephemeral_1h_input_tokens":17997,"ephemeral_5m_input_tokens":0}}},"type":"assistant","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
+
+== transcript_record/answer_own 2.1.358 2026-12-28 program
+{"parentUuid":null,"isSidechain":false,"message":{"model":"<synthetic>","id":"{{id}}","type":"message","role":"assistant","content":[{"type":"text","text":"{{text}}"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":2,"cache_creation_input_tokens":17997,"cache_read_input_tokens":20532,"output_tokens":4,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"cache_creation":{"ephemeral_1h_input_tokens":17997,"ephemeral_5m_input_tokens":0}}},"type":"assistant","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
+
+== transcript_record/answer_sidechain 2.1.358 2026-12-28 program
+{"parentUuid":null,"isSidechain":true,"message":{"model":"{{model}}","id":"{{id}}","type":"message","role":"assistant","content":[{"type":"text","text":"{{text}}"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":2,"cache_creation_input_tokens":17997,"cache_read_input_tokens":20532,"output_tokens":4,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"cache_creation":{"ephemeral_1h_input_tokens":17997,"ephemeral_5m_input_tokens":0}}},"type":"assistant","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
 
 == transcript_copy/name 2.1.358 2026-12-27 run
 bridge-transcript-{{id}}.jsonl
 
 == transcript_copy/hook_response 2.1.358 2026-12-28 program
 {"type":"system","subtype":"hook_response","hook_name":"{{hook}}","exit_code":{{code}},"session_id":"{{session}}","timestamp":"{{time}}"}
+
+== transcript_copy/hook_started 2.1.358 2026-12-28 program
+{"type":"system","subtype":"hook_started","hook_name":"{{hook}}","session_id":"{{session}}","timestamp":"{{time}}"}
 
 == transcript_copy/user 2.1.358 2026-12-28 program
 {"type":"user","message":{"role":"user","content":"{{text}}"},"session_id":"{{session}}","timestamp":"{{time}}"}

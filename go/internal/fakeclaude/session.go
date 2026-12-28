@@ -143,7 +143,8 @@ func (cv *session) own(r string) {
 }
 
 // ownPrompt and ownAnswer are the records of a turn in Claude Code's own
-// transcript: the prompt, and the model's answer to it.
+// transcript: the prompt, and the model's answer to it. An answer has an id that
+// no other has, a session taken up again included: tokens are counted by it.
 func (cv *session) ownPrompt(text string) {
 	cv.turns++
 	cv.own(fill("transcript_record/user", "text", inString(text), "uuid", "u"+strconv.Itoa(cv.turns),
@@ -152,7 +153,7 @@ func (cv *session) ownPrompt(text string) {
 
 func (cv *session) ownAnswer(text string) {
 	n := strconv.Itoa(cv.turns)
-	cv.own(fill("transcript_record/answer", "model", "fake-model", "id", "msg_fake"+n, "text", inString(text),
+	cv.own(fill("transcript_record/answer", "model", "fake-model", "id", "msg_fake"+strconv.Itoa(os.Getpid())+"_"+n, "text", inString(text),
 		"uuid", "a"+n, "time", stamp(), "session", LocalID(cv.id), "version", cv.version))
 }
 

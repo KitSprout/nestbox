@@ -116,8 +116,7 @@ const (
 // checkOptions reads remote-control's arguments as the real program does:
 // an option its help does not define, a value missing, or a permission or
 // spawn mode it does not list refuses the start. It returns the error the
-// stand-in prints, "" when the arguments are accepted. No run has shown how the
-// real program words a refusal; the samples are parts of its program file.
+// stand-in prints, "" when the arguments are accepted.
 func checkOptions(help string, args []string) string {
 	opts := helpOptions(help)
 	if contains(args, keepEnvironment) {
@@ -141,22 +140,20 @@ func checkOptions(help string, args []string) string {
 		name, value, inline := strings.Cut(a, "=")
 		o, ok := opts[name]
 		if !ok {
-			return fill("option_refused", "option", name)
+			return fill("service_argument_unknown", "option", name)
 		}
 		if o.value && !inline {
 			if i+1 >= len(args) {
-				return fill("refusal/argument_missing", "option", name)
+				return fill("service_argument_empty", "option", name)
 			}
 			i++
 			value = args[i]
 		}
 		switch {
 		case name == "--permission-mode" && len(modes) > 0 && !contains(modes, value):
-			return fill("refusal/invalid_choice", "option", "--permission-mode <mode>",
-				"value", value, "choices", strings.Join(modes, ", "))
+			return fill("service_argument_choice", "option", name, "choices", strings.Join(modes, ", "))
 		case name == "--spawn" && len(spawns) > 0 && !contains(spawns, value):
-			return fill("refusal/invalid_choice", "option", "--spawn <mode>",
-				"value", value, "choices", strings.Join(spawns, ", "))
+			return fill("service_argument_choice", "option", name, "choices", strings.Join(spawns, ", "))
 		}
 	}
 	return ""

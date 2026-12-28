@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -65,7 +66,8 @@ func TestASampleIsFilledWithItsValuesAndNoOthers(t *testing.T) {
 }
 
 // What the stand-in writes of Claude Code stands in samples.txt: none of its
-// code holds a line of a log or a text that a pattern names.
+// code holds a line of a log, a text or word of a pattern, or a part of a sample
+// that has more than one word and is long enough to be no accident.
 func TestNoCodeOfTheStandInHoldsATextOfClaudeCode(t *testing.T) {
 	t.Parallel()
 	files, err := os.ReadDir(".")
@@ -91,19 +93,45 @@ func TestNoCodeOfTheStandInHoldsATextOfClaudeCode(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, level := range []string{"[DEBUG]", "[ERROR]", "[WARN]"} {
-				if strings.HasPrefix(s, level) {
-					t.Errorf("%s: %q is a line of a log", fset.Position(lit.Pos()), s)
-				}
-			}
-			for _, p := range claudetext.Patterns {
-				for _, text := range p.Texts {
-					if strings.Contains(s, text) {
-						t.Errorf("%s: %q holds %q of the pattern %s", fset.Position(lit.Pos()), s, text, p.Name)
-					}
-				}
+			if of := ofClaudeCode(s); of != "" && !reads[s] {
+				t.Errorf("%s: %q holds %s", fset.Position(lit.Pos()), s, of)
 			}
 			return true
 		})
 	}
+	for _, s := range []string{"[DEBUG] anything", "Opening browser to sign in…", "x: requires one of: y", "loginExpiresAt", "Paste code here if"} {
+		if ofClaudeCode(s) == "" {
+			t.Errorf("%q passes", s)
+		}
+	}
+}
+
+// reads are the words that the stand-in is given or finds, as Claude Code does,
+// and does not write of itself: an option, two requests, a key and a file.
+var reads = map[string]bool{claudetext.KeepEnvironment: true, "get_usage": true, "get_binary_version": true,
+	claudetext.TrustField: true, "bridge-pointer.json": true}
+
+// ofClaudeCode says what of Claude Code a text holds, "" for nothing.
+func ofClaudeCode(s string) string {
+	const least = 12
+	for _, level := range []string{"[DEBUG]", "[ERROR]", "[WARN]"} {
+		if strings.HasPrefix(s, level) {
+			return "a line of a log"
+		}
+	}
+	for _, p := range claudetext.Patterns {
+		if slices.Contains(p.Words, s) || slices.ContainsFunc(p.Texts, func(text string) bool { return strings.Contains(s, text) }) {
+			return "a text of the pattern " + p.Name
+		}
+	}
+	long := func(s string) bool { return len(s) >= least && strings.Contains(s, " ") }
+	for _, sample := range Samples() {
+		for _, piece := range placeholder.Split(sample.Text, -1) {
+			piece = strings.TrimSpace(piece)
+			if long(piece) && strings.Contains(s, piece) || long(strings.TrimSpace(s)) && strings.Contains(piece, strings.TrimSpace(s)) {
+				return "a part of the sample " + sample.key()
+			}
+		}
+	}
+	return ""
 }

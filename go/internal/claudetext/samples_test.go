@@ -203,6 +203,7 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 			"id", "cse_a", "work", "cse_a", "why", "refused"),
 		"bridge_watch": log("DEBUG", logLine{Connection: Watch{From: "connecting", To: "connected"}},
 			"from", "connecting", "to", "connected"),
+		"bridge_watch/lost":              log("DEBUG", logLine{Connection: Watch{From: "connected", To: "backoff after silent"}}),
 		"poll_login_refused":             log("ERROR", logLine{Connection: LoginRefused{}}),
 		"session_heartbeat_sent":         log("DEBUG", logLine{InLog: HeartbeatSent{}}),
 		"session_heartbeat_failed":       log("WARN", logLine{InLog: HeartbeatFailed{}}),
@@ -225,6 +226,9 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 			"finished with status 1 (11ms)", true)}, "hook", "SessionStart:startup", "code", "1", "ms", "11"),
 		"hook_ended/first_single": log("DEBUG", logLine{Hook: hook("Stop", "Stop", "finished with status 0 (6ms)", false)},
 			"hook", "Stop", "code", "0", "ms", "6"),
+		"hook_ended/timed_out": log("DEBUG", logLine{Hook: hook("Stop", "Stop", "timed out after 5000ms (5035ms)", true)},
+			"hook", "Stop", "ms", "5035"),
+		"hook_ended/not_started": log("DEBUG", logLine{Hook: hook("Stop", "Stop", "failed to start", true)}, "hook", "Stop"),
 		"hook_ended/second": log("DEBUG", logLine{Hook: hook("SessionEnd:other", "SessionEnd", "completed with status 0", false)},
 			"hook", "SessionEnd:other", "code", "0"),
 
@@ -261,6 +265,8 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"needs_person/device_session":     reason(NeedLoginPolicy),
 		"needs_person/account_changed":    reason(NeedAccount),
 
+		"needs_person/account_changed_session": reason(NeedAccount),
+
 		"login_window": {with: []string{"earlier", "2027-01-28", "later", "2027-01-30", "exact", "2027-01-30T10:00:00.000Z"},
 			want: window{"2027-01-28T00:00:00Z", "2027-01-30T10:00:00Z"}},
 		"login_text":     {with: []string{"method", "Claude Max account"}, want: true},
@@ -289,6 +295,16 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"transcript_record/agent_name": {with: []string{"title", "web/1", "session", "local-a"}, want: recordLine{}},
 		"transcript_record/user": {with: []string{"text", "hi", "uuid", "u1", "time", "2026-12-28T10:00:00Z",
 			"session", "local-a", "version", "2.1.358"}, want: recordLine{Prompt: Prompt{Text: "hi"}}},
+		"transcript_record/user_meta": {with: []string{"text", "hi", "uuid", "u1", "time", "2026-12-28T10:00:00Z",
+			"session", "local-a", "version", "2.1.358"}, want: recordLine{Prompt: Prompt{Text: "hi", BySystem: true}}},
+		"transcript_record/user_system": {with: []string{"text", "hi", "uuid", "u1", "time", "2026-12-28T10:00:00Z",
+			"session", "local-a", "version", "2.1.358"}, want: recordLine{Prompt: Prompt{Text: "hi", BySystem: true}}},
+		"transcript_record/answer_own": {with: []string{"id", "msg_1", "text", "done", "uuid", "u2",
+			"time", "2026-12-28T10:00:00Z", "session", "local-a", "version", "2.1.358"}, want: recordLine{Count: OwnAnswer{At: at}}},
+		"transcript_record/answer_sidechain": {with: []string{"model", "model-a", "id", "msg_1", "text", "done", "uuid", "u2",
+			"time", "2026-12-28T10:00:00Z", "session", "local-a", "version", "2.1.358"},
+			want: recordLine{Count: Call{At: at, ID: "msg_1", Session: "local-a", Model: "model-a", Input: 2, Output: 4, CacheRead: 20532,
+				CacheWrite: 17997, CacheWrite1h: 17997}}},
 		"transcript_record/answer": {with: []string{"model", "model-a", "id", "msg_1", "text", "done", "uuid", "u2",
 			"time", "2026-12-28T10:00:00Z", "session", "local-a", "version", "2.1.358"},
 			want: recordLine{
@@ -299,6 +315,8 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"transcript_copy/name": {with: []string{"id", "cse_a"}, want: "cse_a"},
 		"transcript_copy/hook_response": {with: []string{"hook", "SessionStart:resume", "code", "0", "session", "cse_a",
 			"time", "2026-12-28T10:00:00Z"}, want: CopyRecord{Kind: CopyNewProcess, Resumed: true}},
+		"transcript_copy/hook_started": {with: []string{"hook", "SessionStart:startup", "session", "cse_a",
+			"time", "2026-12-28T10:00:00Z"}, want: CopyRecord{Kind: CopyNewProcess}},
 		"transcript_copy/user": {with: []string{"text", "hi", "session", "cse_a", "time", "2026-12-28T10:00:00Z"},
 			want: CopyRecord{Kind: CopyTurnStart}},
 		"transcript_copy/result": {with: []string{"session", "cse_a", "time", "2026-12-28T10:00:00Z"},
@@ -320,9 +338,10 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"usage_answer/start":      {with: []string{"id", "start"}, want: usageLine{Plan: "Claude Max", Reason: UsageUnreadable}},
 		"usage_answer/version": {with: []string{"id", "version", "version", "2.1.352"},
 			want: usageLine{Source: "2.1.352", Reason: UsageUnreadable}},
-		"usage_answer/usage":   {with: []string{"id", "usage"}, want: usageLine{Kinds: []string{"weekly_all"}}},
-		"usage_answer/unknown": {with: []string{"id", "usage", "subtype", "get_usage"}, want: usageLine{Reason: UsageUnreadable}},
-		"trust_answer":         {with: []string{"dir", "/srv/web"}, want: Trust{Root: "/srv/web"}},
+		"usage_answer/usage":      {with: []string{"id", "usage"}, want: usageLine{Kinds: []string{"weekly_all"}}},
+		"usage_answer/unknown":    {with: []string{"id", "usage", "subtype", "get_usage"}, want: usageLine{Reason: UsageUnreadable}},
+		"trust_answer":            {with: []string{"dir", "/srv/web"}, want: Trust{Root: "/srv/web"}},
+		"trust_answer/repository": {with: []string{"dir", "/srv/web/docs", "root", "/srv/web"}, want: Trust{Root: "/srv/web"}},
 	}
 
 	samples := map[string][]fakeclaude.Sample{}
@@ -376,7 +395,10 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 			t.Errorf("%s has no sample", p.Name)
 			continue
 		}
-		for _, text := range p.Texts {
+		for _, text := range slices.Concat(p.Texts, p.Words) {
+			if text == "get_usage" || text == "get_binary_version" {
+				continue // what nestbox asks for
+			}
 			if !slices.ContainsFunc(samples[p.Name], func(s fakeclaude.Sample) bool { return strings.Contains(s.Text, text) }) {
 				t.Errorf("%s: no sample holds %q", p.Name, text)
 			}
