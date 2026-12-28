@@ -21,6 +21,7 @@ type jsonForm struct {
 	LongClaimed    *int           `json:"long_claimed_messages" doc:"how many messages have been claimed for longer than inbox.claim_warn_after"`
 	LateReports    *int           `json:"late_reports" doc:"how many extensions did not get their report in time"`
 	LateExtensions []string       `json:"late_report_extensions" doc:"their names"`
+	Extensions     extensionsForm `json:"extensions" doc:"the installed extensions"`
 	PendingChanges *int           `json:"pending_changes" doc:"how many changes wait for your answer"`
 	NotRead        []string       `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 	Folders        []folderForm   `json:"folders" doc:"the entry first, then each listed folder"`
@@ -104,7 +105,7 @@ type statusEntry struct {
 }
 
 // verboseFields are the documented fields that come only with --verbose.
-var verboseFields = []string{"logins.source", "logins.read_at", "unread_messages.per_target", "late_report_extensions",
+var verboseFields = []string{"logins.source", "logins.read_at", "unread_messages.per_target", "late_report_extensions", "extensions",
 	"events.updated_at", "limits", "sources"}
 
 // words are the fields of the host and of a folder that are a name or a state,
@@ -130,6 +131,15 @@ func answer(reply json.RawMessage, _ bool) (any, error) {
 	}
 	if late := obj(out["late_reports"]); late != nil {
 		out["late_reports"], out["late_report_extensions"] = late["count"], late["extensions"]
+	}
+	for _, field := range serviceFields(out) {
+		rows := rowsOf(out[field])
+		for i, x := range rows {
+			row, unread := known(obj(x))
+			row["not_read"] = unread
+			rows[i] = row
+		}
+		out[field] = map[string]any{rowsField: rows}
 	}
 	if out["pending_changes"] = r.Changes; r.Changes == nil {
 		notRead = append(notRead, "pending_changes")

@@ -21,7 +21,8 @@ import (
 // KindOfService is the kind of the extensions' background services: it runs a
 // program of its own, not Claude Code, so nobody's session is in it and it is
 // neither judged online nor ever idle.
-var KindOfService = decl.ServiceKind{Name: ipc.KindExtension, Doc: "An extension's background program.", SpecAtOnce: true}
+var KindOfService = decl.ServiceKind{Name: ipc.KindExtension, Doc: "An extension's background program.", SpecAtOnce: true,
+	StatusField: "extensions"}
 
 // Operations of an extension's background service.
 const (

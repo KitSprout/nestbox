@@ -40,6 +40,24 @@
   "long_claimed_messages": null,
   "late_reports": 0,
   "late_report_extensions": [],
+  "extensions": {
+    "services": [
+      {
+        "name": "post",
+        "state": "starting",
+        "reason": "waiting_environment",
+        "since": null,
+        "restarts": 0,
+        "memory_mb": null,
+        "logs_mb": null,
+        "log": "/srv/data/nestbox/logs/services/extension/post/service.log",
+        "not_read": [
+          "logs_mb",
+          "memory_mb"
+        ]
+      }
+    ]
+  },
   "pending_changes": null,
   "not_read": [
     "claude_logs_outside",

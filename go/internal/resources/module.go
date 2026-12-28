@@ -56,7 +56,7 @@ type Module struct {
 
 	// What is measured, kept only for the status; every start measures it
 	// again.
-	figures map[string]folderFigures
+	figures map[ipc.Service]figures
 	outside *outsideFigures
 
 	// Judgements of the readings. Their effect (an open event) is in the
@@ -88,7 +88,7 @@ const (
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{figures: map[string]folderFigures{}}
+	m := &Module{figures: map[ipc.Service]figures{}}
 	for _, o := range opts {
 		o(m)
 	}
@@ -142,7 +142,7 @@ func (m *Module) Start(c core.Core) error {
 	return nil
 }
 
-// recheck reads the host and the folders' figures now and again after
+// recheck reads the host and the services' figures now and again after
 // coredecl.RecheckInterval.
 func (m *Module) recheck() {
 	m.c.At(m.c.Now().Add(coredecl.RecheckInterval), core.Observe, "resources.recheck", m.recheck)
