@@ -63,6 +63,7 @@ func (m manyRows) Call(req api.Request) (api.Response, error) {
 }
 
 func TestEveryListThatGrowsIsCutAtTheOneNumberAndSaysWhatIsLeft(t *testing.T) {
+	t.Parallel()
 	cut := map[string]bool{}
 	for _, d := range programDecls() {
 		for _, c := range d.Commands() {
@@ -152,6 +153,7 @@ func (a atWarden) Call(req api.Request) (api.Response, error) {
 // Every command takes a time in the same forms; what a time to come means is the
 // command's: a list has nothing from then on, a report cannot begin there.
 func TestEveryCommandReadsATimeInTheSameForms(t *testing.T) {
+	t.Parallel()
 	h := coretest.New(t, coretest.Options{Folders: []string{"web"}, Start: time.Date(2026, 12, 31, 18, 0, 0, 0, time.UTC)}, offlineModules()...)
 	run := func(args ...string) (int, string) {
 		var out, errOut strings.Builder

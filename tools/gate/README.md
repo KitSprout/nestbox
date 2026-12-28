@@ -271,10 +271,12 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
 - **tests**: the selected tests without race, then with race, then the gate's own tests. Budgets, on the development
   Mac:
   - a unit package's tests 2 s (6 s with race); a component package's tests 10 s (40 s with race); component means
-    the core, the feature modules, `app`, the keeper (its tests run real servers and wardens as processes), any
+    the core, the feature modules, the keeper (its tests run real servers and wardens as processes), any
     package whose tests use `coretest`, and any package whose tests import `fakeclaude`, and `fakeclaude` itself (they start the stand-in
     Claude Code as a process, and the time that takes follows the machine's load more than the tests' own work);
     every other package keeps the unit budget;
+  - `app`, which puts all modules together and converts the stored data of each release many times, has 10 s (60 s with
+    race);
   - one top-level test 1 s without race, unless its doc comment has a line `//gate:slow <reason>`;
   - all selected tests together 90 s without race;
   - the integration layer (`go/internal/app/integration`) 300 s: its scenarios build the executables and run them
