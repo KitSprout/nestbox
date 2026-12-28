@@ -37,6 +37,8 @@ func TestTheMemoryIsNotReadableWhereVMStatFails(t *testing.T) {
 }
 
 // What ps prints counts however it ends, as with 1 for pids that do not exist.
+//
+//gate:slow it starts four programs just written; macOS checks a new file at its first start
 func TestTheEndOfPsSaysNothing(t *testing.T) {
 	t.Parallel()
 	for body, want := range map[string]map[int]int64{
