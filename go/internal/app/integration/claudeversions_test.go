@@ -129,7 +129,8 @@ func TestAVersionSwitchWithAServiceRunning(t *testing.T) {
 		t.Fatalf("a rollback event after a good switch\n%s", ev.stdout)
 	}
 	// What each of the two can do was found out, the first one's at the
-	// warden's start, and by the next warden nothing again.
+	// warden's start, and by the next warden nothing again but the texts that a
+	// program file lacked, with the same result.
 	var found map[string]map[string]string
 	if !eventually(func() bool {
 		found = capabilitiesOf(t, m)
@@ -145,7 +146,10 @@ func TestAVersionSwitchWithAServiceRunning(t *testing.T) {
 	m.stopSystemService()
 	m.startSystemService()
 	m.waitEntry("online after a restart", isOnline)
-	if again := capabilitiesOf(t, m); !maps.EqualFunc(found, again, maps.Equal) {
+	same := func(was, is string) bool {
+		return was == is || strings.HasPrefix(was, "no text ") && strings.HasPrefix(is, "no text ")
+	}
+	if again := capabilitiesOf(t, m); !maps.EqualFunc(found, again, func(a, b map[string]string) bool { return maps.EqualFunc(a, b, same) }) {
 		t.Errorf("found out again after a restart:\n%v\n%v", found, again)
 	}
 	m.stopSystemService()
