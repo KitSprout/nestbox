@@ -1,0 +1,1 @@
+{"protocol":2,"type":"item","id":"msg-01KD7S3E","kind":"event","created_at":"2026-12-31T09:30:00Z","text":"studio: the folder docs has not been online since 09:20.","event":{"id":"evt-41","code":"folder_down","folder":"docs","state":"open","created_at":"2026-12-31T09:25:00Z"}}

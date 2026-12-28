@@ -114,6 +114,18 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 			`extension capability "page": a line of its permission is empty or has a brace alone`,
 			`extension capability "page": a row needs its label, what it takes, its default and the choice it writes`,
 			`extension capability "page": two rows write page`, `extension capability "page" is declared by m and m`}},
+		{"a part of the contract with extensions that says too little", func(d *Decl) {
+			d.ProtocolType(ProtocolType{Name: "ack", Doc: "an end", Form: struct {
+				ID   string `json:"id" doc:"its id"`
+				Mood string `json:"mood"`
+			}{}}, ProtocolType{Name: "ack", Doc: "Again.", From: ByBoth})
+			d.ItemKind(ItemKind{Name: "reply", Doc: "An answer.", Needs: []string{"text"}, States: []string{"read"}})
+			d.ProtocolError(ProtocolError{Name: "size", Doc: "too large"})
+		}, []string{`protocol type "ack": the description must be one sentence starting with a capital letter`, `protocol type "ack": it does not say who writes it`,
+			`protocol type "ack": the field id is the envelope's own`, `protocol type "ack": the field Mood has no json name or no doc`,
+			`protocol type "ack" is declared by m and m`, `protocol type "ack": it has no form`,
+			`item kind "reply": it always has text, which is none of its fields`, `item kind "reply": a kind with states has the field state, and no other`,
+			`protocol error "size": the description must be one sentence starting with a capital letter`}},
 		{"a delivery way that acts alone without a turn", func(d *Decl) { d.DeliveryWay(way(func(w *DeliveryWay) { w.Turn = false })) },
 			[]string{`delivery way "at_once": what acts without the user begins a turn`}},
 		{"a delivery way's field twice", func(d *Decl) {

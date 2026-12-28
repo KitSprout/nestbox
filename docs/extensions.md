@@ -768,3 +768,532 @@ The codes an entry of the kind `event` can name; [events.md](events.md) says wha
 `account_changed`, `backup_destination_unusable`, `backup_retention_failed`, `boot_file_changed`, `change_apply_stalled`, `claude_check_failed`, `claude_unavailable`, `config_invalid`, `disk_low`, `extension_name_clash`, `folder_down`, `folder_missing`, `folder_needs_action`, `folder_new_computer`, `hook_broken`, `inbox_full`, `keeper_unresponsive`, `keeper_update_delayed`, `login_expiring`, `login_invalid`, `memory_low`, `nestbox_check_failed`, `nestbox_damaged`, `nestbox_update_waiting`, `rules_disabled`, `session_open_failed`, `state_restored`, `trust_revoke_failed`, `unconfirmed_change_detected`, `usage_read_spent`, `version_switch_delayed`, `warden_file_refused`
 
 <!-- end: event codes -->
+
+### What crosses
+
+This part is the contract, so that an extension can be written against it. This version of Nestbox does not speak it yet: it runs no capability of interface 2, and `nestbox api` takes the options of interface 1 ([Messages](#messages)).
+
+Everything that crosses between Nestbox and an extension of interface 2 is an envelope: one JSON object in UTF-8 with these three fields and those of its type beside them.
+
+| Field | Holds |
+| --- | --- |
+| `protocol` | `2`, the number of the contract |
+| `type` | one of the types below |
+| `id` | a text of at most 64 characters, made by the side that sends first; an answer or an acknowledgement has the `id` of what it answers |
+
+A time is in RFC 3339 in UTC, as `2026-12-31T09:30:00Z`, a duration is written as `30s`, `30m`, `1h30m` or `2d`. A field without a value is left out, and `null` means the same, but where a table below says "or null". Ignore a field, a `notice`, a reason or an action that you do not know, and the same goes for Nestbox: fields are only added within a number. A name that stands twice in an object, a `\u` escape that is half of a character, or text that is not UTF-8 refuses the envelope. The samples are in [examples/envelopes](../examples/envelopes); Nestbox's own tests read them.
+
+<!-- generated: envelope types -->
+
+| Type | Written by | Answered by | What it is |
+| --- | --- | --- | --- |
+| [`hello`](#envelope-hello) | both | `hello` | It opens a service's channel: Nestbox writes it first, and the program answers with one of its own that has the same id. |
+| [`item`](#envelope-item) | Nestbox | `ack` | Something for the extension, such as a message; its id is the same each time it is handed over. |
+| [`report`](#envelope-report) | Nestbox | `ack` | The report of the computer. |
+| [`notice`](#envelope-notice) | Nestbox | - | Something the extension is told, which it does not answer. |
+| [`answer`](#envelope-answer) | Nestbox | - | The answer to a request, with the request's id and, beside error, the fields that the request names; to a line that is no envelope, without an id. |
+| [`ack`](#envelope-ack) | the extension | - | What became of an item or a report, with its id; on the command line it is answered by an answer. |
+| [`health`](#envelope-health) | the extension | - | How the extension stands, written on a channel whenever that changes. |
+| [`page`](#envelope-page) | the extension | - | Where the extension's page is, written on a channel; the last one counts. |
+| [`send`](#envelope-send) | the extension | `answer` | It writes a message into the inbox. |
+| [`targets`](#envelope-targets) | the extension | `answer` | It registers whom or what sessions can write to through the extension. |
+| [`progress`](#envelope-progress) | the extension | `answer` | It says how far a message for a target has come. |
+| [`config`](#envelope-config) | the extension | `answer` | It asks what the user chose for the extension. |
+| [`poll`](#envelope-poll) | the extension | `answer` | It asks for the items of the entries that have no program and no channel; each is acknowledged with an ack. |
+| [`status_of`](#envelope-status_of) | the extension | `answer` | It asks how a message stands that the extension wrote. |
+
+<!-- end: envelope types -->
+
+A form is the same whatever carries it. There are three ways:
+
+**A program for each item.** The entry of `messages.subscribe`, or `report`, has a `run`: Nestbox starts the program for one item or one report and gives it the envelope on standard input. The program's exit code is its acknowledgement, and the first line of standard error the reason; what it prints is not read. For short scripts the main fields of an item are variables too: `NESTBOX_EXT_ITEM_ID`, `NESTBOX_EXT_ITEM_KIND`, `NESTBOX_EXT_ITEM_TEXT`, `NESTBOX_EXT_ITEM_FROM`, `NESTBOX_EXT_ITEM_CODE` (an event's), `NESTBOX_EXT_ITEM_STATE` and `NESTBOX_EXT_ITEM_FOLDER` (an event's). One without a value, or with one that no variable can hold, is not set. At the end of its time the program and all it started are ended.
+
+<!-- generated: exit codes of a program -->
+
+| Exit code | Means |
+| --- | --- |
+| 0 | `done` |
+| 6 | `later`: it cannot reach the outside |
+| 7 | `later`: try again |
+| 1 | `failed`, as is any other code, an end by a signal, and the end of its time |
+
+<!-- end: exit codes of a program -->
+
+**The channel of a service.** The service has `"channel": "stdio"`: Nestbox writes envelopes on its standard input and reads its own on standard output, one to a line of at most 1,048,576 bytes; what it writes on standard error is its log.
+
+- Nestbox writes `hello` first, with `window`, how many items the program may have at once. The program answers with a `hello` of the same `id` within 30 seconds, and nothing else is exchanged before. Take a `hello` at any line: it comes again when Nestbox's background process has started anew, and the items that were not acknowledged come again after it.
+- Items can be acknowledged in any order. After a `later` nothing new comes until that item was taken.
+- Requests can be written at any time; an answer has the request's `id`, and answers need not come in order. Write a request again whose answer was lost, with the same `id`; a `source_msg_id` keeps a `send` from counting twice.
+- A changed choice of the user's comes as the `notice` `config_changed`; the program is not restarted for it.
+- A line that is no envelope, such as a stray print, is answered with an `answer` without an `id`, and goes to the service's log; the channel stays open. So print nothing else on standard output.
+- Read your input all the time: a program that does not read holds itself up.
+
+**The command line.** `nestbox api <request>` makes one request, for a program that Nestbox runs, for a script of yours or for cron. `<request>` is the request's type with `-` for `_`, and its fields are options of the same names, likewise with `-`: `nestbox api status-of --source-msg-id mail-4711`. `--label` is given once for each label, and `--text -` reads the text from standard input. Without options one JSON object with the fields is read there. `--extension <name>` says for which extension it is; a program that Nestbox runs need not say it. It prints the answer in words, and with `--json` the envelope `answer`. `nestbox api ack --id <id> --outcome done` acknowledges an item that `poll` gave.
+
+<!-- generated: exit codes of nestbox api -->
+
+| Exit code | Means |
+| --- | --- |
+| 0 | taken |
+| 2 | refused with `bad_arguments` or `unknown_operation` |
+| 7 | refused with an error whose `retry` is true, or Nestbox did not answer for a minute: try again later |
+| 3 | refused with any other error |
+
+<!-- end: exit codes of nestbox api -->
+
+### Items
+
+An item has a `kind`. The manifest says which kinds the extension takes, and a new kind or state comes only to an extension that names it there.
+
+<!-- generated: item kinds -->
+
+| Kind | What it is | Fields beside `kind` and `created_at`; those in bold are always there | `state` |
+| --- | --- | --- | --- |
+| `message` | A message to the extension, or to a target that it registered. | **text**, from, from_title, **to**, labels, expires_at | - |
+| `reply` | An answer to a message that the extension wrote. | **text**, from, from_title, **to**, labels, expires_at, **reply_to**, source_msg_id | - |
+| `state` | A new state of a message that the extension wrote. | **reply_to**, source_msg_id, **state**, reason | `unclaimed`, `unread`, `read`, `expired`, `deleted` |
+| `event` | An event of Nestbox that opened or ended. | **text**, **event** | - |
+
+<!-- end: item kinds -->
+
+A message to a target of the extension says neither from which session nor from which folder it comes, and its answer finds the session by `reply_to`. An event's `text` stands on its own.
+
+**What becomes of an item** is told by the acknowledgement, whatever carries it:
+
+| `outcome` | An item | A report |
+| --- | --- | --- |
+| `done` | it was taken, and the next follows | it was taken; the next one covers the time from here on |
+| `later` | it is handed over again after 1, 5, 15 and 60 minutes, then every hour, until it expires; those behind it wait | it is made anew and handed over after the same waits, until one is taken |
+| `failed` | it is handed over once more after a minute; the second time it is `failed` with the reason, and the next follows | as `later` |
+
+Items come in the order they arrived. No acknowledgement within the entry's `timeout` counts as `failed`, and so does a program that ends without one, for the oldest item it had. **Each item and each report can come twice**, always with the same `id` for an item, and the first run may even still be going on after a restart: where a second time would do harm, note the `id` before you begin. Acknowledge a report with `done` only once the receiver has it.
+
+**Looking at set times.** The program of `fetch` gets no envelope. It prints each message as an envelope `send` with a `source_msg_id`, one to a line, and ends with exit code 0; with any other code nothing is written. `NESTBOX_EXT_SINCE` holds the start of the last run that was taken, and is not set before the first: print everything since then. Do not take what you printed as delivered, as by marking a mail as seen: when the run is not taken, the next one gets the same `NESTBOX_EXT_SINCE` and must find it again.
+
+### Errors
+
+An `answer` has `error`: `null` when the request was done, else `code`, `message` and `retry`. Go by `code`, never by `message`.
+
+<!-- generated: errors -->
+
+| `code` | When | `retry` |
+| --- | --- | --- |
+| `bad_arguments` | A field is missing or wrong, or the line is no envelope; the message says which and why. | no |
+| `unknown_operation` | This Nestbox has no envelope of the type. | no |
+| `not_allowed` | The credential is not known, the manifest lacks the capability, or the user did not allow it. | no |
+| `not_found` | There is no such message, or it is not the extension's. | no |
+| `target_unknown` | There is no such folder, session or target. | no |
+| `target_ambiguous` | Two extensions registered a target of this name. | no |
+| `size` | The text is larger than the computer's `messaging.max_body_kb`. | no |
+| `rate` | The extension sent more messages in a minute than `messaging.rate_per_minute`. | yes |
+| `capacity` | The inbox is full. | yes |
+| `internal` | Nestbox failed; its log says how. | yes |
+
+<!-- end: errors -->
+
+### Envelopes
+
+<!-- generated: envelopes -->
+
+#### Envelope `hello`
+
+It opens a service's channel: Nestbox writes it first, and the program answers with one of its own that has the same id.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `nestbox` | a text | from Nestbox: its version |
+| `host` | an object | from Nestbox: the computer |
+| `host.name` | a text | always there: its name, the first part of a folder's address |
+| `window` | a whole number | from Nestbox: how many items the extension may have at once |
+| `config` | [object](#configuration) | from Nestbox: what the user chose for the extension, as the request config gives it |
+
+```json
+{"protocol":2,"type":"hello","id":"h-7"}
+```
+
+Samples: [hello-nestbox](../examples/envelopes/2/hello-nestbox.json)
+
+#### Envelope `item`
+
+Something for the extension, such as a message; its id is the same each time it is handed over.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `kind` | a text | always there: the kind of item |
+| `created_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: when it was written |
+| `text` | a text | its text; of an event a sentence that stands on its own |
+| `from` | a text | who wrote it: a session's address as studio/web/1. Left out for a message to a target and for a reply to a target's |
+| `from_title` | a text | the title of the session that wrote it |
+| `to` | a text | whom it is for: extension:\<name>, or a target of its own as person:amy |
+| `labels` | a list: each a text | its labels |
+| `expires_at` | a time in UTC, as `2026-12-31T09:30:00Z` | until when it is handed over |
+| `reply_to` | a text | the message that it answers, or whose state it tells |
+| `source_msg_id` | a text | the id that the extension gave that message |
+| `state` | a text | the new state of that message |
+| `reason` | a text | with unclaimed, why: needs_session, session_gone, open_failed, maybe_received, broken_off, put_off or waiting; take one that you do not know as unknown |
+| `event` | an object | the event |
+| `event.id` | a text | always there: its id, the same at its opening and its end |
+| `event.code` | a text | always there: its event code |
+| `event.folder` | a text | the folder it is about; left out for one of the computer |
+| `event.state` | one of `open`, `closed` | always there: whether this item tells of its opening or of its end |
+| `event.created_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: when it opened |
+| `event.closed_at` | a time in UTC, as `2026-12-31T09:30:00Z` | when it ended |
+
+```json
+{"protocol":2,"type":"item","id":"msg-01KD7S3E","kind":"event","created_at":"2026-12-31T09:30:00Z","text":"studio: the folder docs has not been online since 09:20.","event":{"id":"evt-41","code":"folder_down","folder":"docs","state":"open","created_at":"2026-12-31T09:25:00Z"}}
+```
+
+Samples: [item-event-closed](../examples/envelopes/2/item-event-closed.json), [item-message](../examples/envelopes/2/item-message.json), [item-message-target](../examples/envelopes/2/item-message-target.json), [item-reply](../examples/envelopes/2/item-reply.json), [item-state](../examples/envelopes/2/item-state.json), [item-state-unclaimed](../examples/envelopes/2/item-state-unclaimed.json)
+
+#### Envelope `report`
+
+The report of the computer.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `since` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: the beginning of the period |
+| `until` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: its end |
+| `every` | a text, or null | always there: live, or the interval in force as 1h |
+| `time_zone` | a text | always there: the computer's time zone, which a day is in |
+| `host` | an object | always there: the computer |
+| `host.id` | a text | always there: a random id of this installation, which stays when the computer is renamed |
+| `host.name` | a text | always there: its name |
+| `host.system` | a text | always there: macos, linux, ha-addon or unraid |
+| `host.user` | a text | always there: the system user's name |
+| `host.nestbox` | a text | always there: the version of Nestbox in use |
+| `host.claude_code` | a text, or null | always there: the version of Claude Code in use |
+| `host.login` | an object, or null | always there: the login that the services use; null while none was read |
+| `host.login.login` | a text | always there: its name: default for the one that all services share |
+| `host.login.account` | a text, or null | always there: the id of its account, the one last read also while logged out |
+| `host.login.state` | one of `valid`, `invalid`, `unknown` | always there: whether it is valid |
+| `host.login.expires` | an object | always there: when it ends |
+| `host.login.expires.earlier` | a time in UTC, as `2026-12-31T09:30:00Z`, or null | always there: at the earliest; null where that is not known |
+| `host.login.expires.later` | a time in UTC, as `2026-12-31T09:30:00Z`, or null | always there: at the latest; null where that is not known |
+| `accounts` | an object | always there: whose each account is |
+| `accounts.state` | one of `ok`, `off`, `unknown` | always there: ok, off (the user turned the record off) or unknown (it could not be read); in the last two rows is empty, which does not mean that nothing was used |
+| `accounts.reason` | a text, or null | always there: with unknown, why, as a code |
+| `accounts.rows` | a list: each an object | always there: a row for each account; its key is account |
+| `accounts.rows[].account` | a text | always there: its id |
+| `accounts.rows[].email` | a text, or null | always there: the e-mail address, as last read |
+| `accounts.rows[].organization` | a text, or null | always there: the organisation, as last read |
+| `accounts.rows[].plan` | a text, or null | always there: the plan that its newest reading says |
+| `usage` | an object | always there: readings of the accounts' limits: the newest one at or before since, each that differs from the one before it, and the newest there is |
+| `usage.state` | one of `ok`, `off`, `unknown` | always there: ok, off (the user turned the record off) or unknown (it could not be read); in the last two rows is empty, which does not mean that nothing was used |
+| `usage.reason` | a text, or null | always there: with unknown, why, as a code |
+| `usage.rows` | a list: each an object | always there: a row for each reading; its key is account and read_at together |
+| `usage.rows[].account` | a text | always there: whose reading it is |
+| `usage.rows[].read_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: when it was read |
+| `usage.rows[].login` | a text | always there: the login it was read by |
+| `usage.rows[].plan` | a text, or null | always there: the plan then |
+| `usage.rows[].state` | one of `ok`, `unknown` | always there: whether it could be read |
+| `usage.rows[].reason` | a text, or null | always there: with unknown, why |
+| `usage.rows[].quotas` | a list: each an object | always there: the limits |
+| `usage.rows[].quotas[].kind` | a text | always there: Claude Code's name of the limit |
+| `usage.rows[].quotas[].scope` | a text, or null | always there: what it is limited to, such as a model |
+| `usage.rows[].quotas[].percent` | a number, or null | always there: how much of it is used, 0 to 100 |
+| `usage.rows[].quotas[].resets_at` | a time in UTC, as `2026-12-31T09:30:00Z`, or null | always there: when it starts again |
+| `usage.rows[].quotas[].severity` | a text, or null | always there: Claude Code's word for how near it is |
+| `tokens` | an object | always there: the calls and tokens by hour, account and model; rows can be older than since, when they could not be read before |
+| `tokens.state` | one of `ok`, `off`, `unknown` | always there: ok, off (the user turned the record off) or unknown (it could not be read); in the last two rows is empty, which does not mean that nothing was used |
+| `tokens.reason` | a text, or null | always there: with unknown, why, as a code |
+| `tokens.rows` | a list: each an object | always there: a row for each hour, account and model; all rows of an hour together are one key |
+| `tokens.rows[].hour` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: the start of the hour |
+| `tokens.rows[].account` | a text, or null | always there: the account under which the session was begun; null when nothing says so |
+| `tokens.rows[].model` | a text | always there: the model |
+| `tokens.rows[].calls` | a whole number | always there: how many calls |
+| `tokens.rows[].input` | a whole number | always there: the tokens sent, those of the cache left out |
+| `tokens.rows[].output` | a whole number | always there: the tokens written |
+| `tokens.rows[].cache_write_5m` | a whole number | always there: the tokens written to the cache for five minutes |
+| `tokens.rows[].cache_write_1h` | a whole number | always there: the tokens written to the cache for an hour |
+| `tokens.rows[].cache_read` | a whole number | always there: the tokens read from the cache |
+| `tokens.rows[].cost_usd` | a number, or null | always there: an estimate of what the calls would cost at the API's present prices, in US dollars; it is no bill, and null when a price is not known |
+| `folder_days` | an object | always there: each folder's restarts, time offline and time unobserved, by day |
+| `folder_days.state` | one of `ok`, `off`, `unknown` | always there: ok, off (the user turned the record off) or unknown (it could not be read); in the last two rows is empty, which does not mean that nothing was used |
+| `folder_days.reason` | a text, or null | always there: with unknown, why, as a code |
+| `folder_days.rows` | a list: each an object | always there: a row for each folder and day; its key is folder and day together |
+| `folder_days.rows[].folder` | a text | always there: the folder's short name |
+| `folder_days.rows[].day` | a text | always there: the day in the computer's time zone, as 2026-12-31 |
+| `folder_days.rows[].restarts` | a whole number | always there: the restarts of its service |
+| `folder_days.rows[].unplanned_restarts` | a whole number | always there: those after it ended by itself or could not be reached |
+| `folder_days.rows[].offline_seconds` | a whole number | always there: the time not online |
+| `folder_days.rows[].unobserved_seconds` | a whole number | always there: the time that the computer or Nestbox was not running, which is not in offline_seconds |
+| `folder_days.rows[].versions` | a list: each a text | always there: the versions of Claude Code that ran |
+
+Samples: [report](../examples/envelopes/2/report.json), [report-unknown](../examples/envelopes/2/report-unknown.json)
+
+#### Envelope `notice`
+
+Something the extension is told, which it does not answer.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `what` | a text | always there: config_changed: the user's choices, or what Nestbox keeps for the extension, changed; stopping: the program is about to be stopped. Ignore one that you do not know |
+| `config` | [object](#configuration) | with config_changed: the new one |
+
+Samples: [notice-config_changed](../examples/envelopes/2/notice-config_changed.json), [notice-stopping](../examples/envelopes/2/notice-stopping.json)
+
+#### Envelope `answer`
+
+The answer to a request, with the request's id and, beside error, the fields that the request names; to a line that is no envelope, without an id.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `error` | an object, or null | always there: null when the request was done, else why it was not |
+| `error.code` | a text | always there: the code |
+| `error.message` | a text | always there: what is wrong, for people; a program goes by the code |
+| `error.retry` | `true` or `false` | always there: whether the same request can succeed later |
+
+```json
+{"protocol":2,"type":"answer","id":"msg-01KD7Q2W","error":null}
+```
+
+Samples: [answer-config](../examples/envelopes/2/answer-config.json), [answer-config-service](../examples/envelopes/2/answer-config-service.json), [answer-error-bad_arguments](../examples/envelopes/2/answer-error-bad_arguments.json), [answer-error-capacity](../examples/envelopes/2/answer-error-capacity.json), [answer-error-internal](../examples/envelopes/2/answer-error-internal.json), [answer-error-line](../examples/envelopes/2/answer-error-line.json), [answer-error-not_allowed](../examples/envelopes/2/answer-error-not_allowed.json), [answer-error-not_found](../examples/envelopes/2/answer-error-not_found.json), [answer-error-rate](../examples/envelopes/2/answer-error-rate.json), [answer-error-size](../examples/envelopes/2/answer-error-size.json), [answer-error-target_ambiguous](../examples/envelopes/2/answer-error-target_ambiguous.json), [answer-error-target_unknown](../examples/envelopes/2/answer-error-target_unknown.json), [answer-error-unknown_operation](../examples/envelopes/2/answer-error-unknown_operation.json), [answer-poll](../examples/envelopes/2/answer-poll.json), [answer-poll-none](../examples/envelopes/2/answer-poll-none.json), [answer-progress](../examples/envelopes/2/answer-progress.json), [answer-send](../examples/envelopes/2/answer-send.json), [answer-send-later](../examples/envelopes/2/answer-send-later.json), [answer-send-waits](../examples/envelopes/2/answer-send-waits.json), [answer-status_of](../examples/envelopes/2/answer-status_of.json), [answer-status_of-unclaimed](../examples/envelopes/2/answer-status_of-unclaimed.json), [answer-targets](../examples/envelopes/2/answer-targets.json)
+
+#### Envelope `ack`
+
+What became of an item or a report, with its id; on the command line it is answered by an answer.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `outcome` | one of `done`, `later`, `failed` | always there: done: it was taken; later: not now, hand it over again; failed: it cannot be done |
+| `reason` | a text | why not, for the user: one line, cut at 300 characters |
+
+```json
+{"protocol":2,"type":"ack","id":"msg-01KD7Q2W","outcome":"done"}
+```
+
+Samples: [ack-failed](../examples/envelopes/2/ack-failed.json), [ack-later](../examples/envelopes/2/ack-later.json)
+
+#### Envelope `health`
+
+How the extension stands, written on a channel whenever that changes.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `state` | one of `ok`, `problem` | always there: whether it works |
+| `message` | a text | always there: how it stands, in one line |
+
+```json
+{"protocol":2,"type":"health","id":"s-1","state":"ok","message":"connected to example.com as amy"}
+```
+
+Samples: [health-problem](../examples/envelopes/2/health-problem.json)
+
+#### Envelope `page`
+
+Where the extension's page is, written on a channel; the last one counts.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `url` | a text | always there: its address |
+
+```json
+{"protocol":2,"type":"page","id":"s-3","url":"http://127.0.0.1:8420/"}
+```
+
+#### Envelope `send`
+
+It writes a message into the inbox.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `text` | a text | always there: the message |
+| `to` | a text | where it belongs: a folder that the user chose, by its short name, entry, or the address or the id of a session there. Without it and reply_to the message stays in the inbox and belongs to no folder |
+| `reply_to` | a text | the message it answers; to is then left out, and the answer goes where that one came from |
+| `source_msg_id` | a text | an id of the extension's own; a second send with the same one is taken once |
+| `labels` | a list: each a text | labels, by which the user can have messages come in differently |
+| `expires_at` | a time in UTC, or a duration from now, as `2d` | the end of its validity; without it the message does not expire |
+| `handling` | `data` | data: this one message is information only, whatever the user chose |
+| `from` | a text | an inbox extension's only: whose message it brings in, a target's address as person:amy, registered or not |
+| `sender` | an object | an inbox extension's only: more about who wrote it |
+| `sender.title` | a text | the name as people read it |
+| `sender.account_id` | a text | the account's id on the other side |
+| `sender.mail` | a text | the e-mail address |
+| `sender.device` | a text | the device it was written on |
+| `sender.host` | a text | the computer it was written on |
+| `sender.sent_at` | a time in UTC, as `2026-12-31T09:30:00Z` | when it was sent there |
+| `group` | a text | an inbox extension's only: the group it was sent to, where it was sent to one |
+
+```json
+{"protocol":2,"type":"send","id":"r-1","text":"The backup failed: the disk is full.","to":"docs","source_msg_id":"backup-2026-12-31","labels":["backup"],"expires_at":"2d","handling":"data"}
+```
+
+Samples: [send-reply](../examples/envelopes/2/send-reply.json), [send-target](../examples/envelopes/2/send-target.json)
+
+Its answer, beside `error`:
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message_id` | a text | always there: the message's id |
+| `delivery` | one of `subscribed`, `waits` | always there: subscribed: it comes into a session, or a session is told of it; waits: it waits in the inbox until somebody takes it |
+| `next` | an object | what Nestbox does next with it; left out when it waits for somebody |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
+| `duplicate` | `true` or `false` | always there: whether another request had brought the same source_msg_id before; nothing was written then |
+
+```json
+{"protocol":2,"type":"answer","id":"r-1","error":null,"message_id":"msg-01KD7P9A","delivery":"subscribed","next":{"action":"next_turn"},"duplicate":false}
+```
+
+Samples: [answer-send-later](../examples/envelopes/2/answer-send-later.json), [answer-send-waits](../examples/envelopes/2/answer-send-waits.json)
+
+#### Envelope `targets`
+
+It registers whom or what sessions can write to through the extension.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `scheme` | a text | always there: one of the manifest's inbox.schemes |
+| `targets` | a list: each an object | always there: every target of the scheme; the list replaces the one before, and an empty one takes all of them out |
+| `targets[].name` | a text | always there: its name in the address \<scheme>:\<name>: letters and digits of any script, ., _ and -, at most 64 characters |
+| `targets[].title` | a text | its name as people read it, one line |
+| `targets[].folders` | a list: each a text | its folders, for a scheme whose targets have folders |
+
+```json
+{"protocol":2,"type":"targets","id":"r-4","scheme":"person","targets":[{"name":"amy","title":"Amy"},{"name":"ζωή"},{"name":"bob b"}]}
+```
+
+Samples: [targets-folders](../examples/envelopes/2/targets-folders.json), [targets-none](../examples/envelopes/2/targets-none.json)
+
+Its answer, beside `error`:
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `left_out` | a list: each an object | the targets that were not registered; the others were |
+| `left_out[].name` | a text | always there: its name |
+| `left_out[].reason` | a text | always there: why, in words |
+
+```json
+{"protocol":2,"type":"answer","id":"r-4","error":null,"left_out":[{"name":"bob b","reason":"a name has letters, digits, '.', '_' and '-' only"}]}
+```
+
+#### Envelope `progress`
+
+It says how far a message for a target has come.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message_id` | a text | always there: the message, by the id of its item |
+| `state` | one of `held`, `delivered`, `unclaimed`, `read`, `answered`, `failed` | always there: how far it has come; in any order, the last one counts |
+| `note` | a text | more for the sender: one line, cut at 300 characters |
+
+```json
+{"protocol":2,"type":"progress","id":"r-7","message_id":"msg-01KD7Q2W","state":"delivered","note":"on her phone"}
+```
+
+Its answer has `error` alone.
+
+#### Envelope `config`
+
+It asks what the user chose for the extension.
+
+It has no fields of its own.
+
+```json
+{"protocol":2,"type":"config","id":"r-8"}
+```
+
+Its answer has, beside `error`, the fields of [the configuration](#configuration).
+
+#### Envelope `poll`
+
+It asks for the items of the entries that have no program and no channel; each is acknowledged with an ack.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `wait` | a duration, as `30m` | how long to wait for an item when there is none, at most 2 minutes; without it not at all |
+| `limit` | a whole number | how many items at most, 1 without it and 32 at the most |
+
+```json
+{"protocol":2,"type":"poll","id":"r-10","wait":"30s","limit":5}
+```
+
+Its answer, beside `error`:
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `items` | a list: each a whole envelope | always there: the items, each a whole envelope of the type item, in order; empty when there is none |
+
+```json
+{"protocol":2,"type":"answer","id":"r-10","error":null,"items":[{"protocol":2,"type":"item","id":"msg-01KD7Q2W","kind":"message","created_at":"2026-12-31T09:30:00Z","text":"Lunch?","from":"studio/web/1","to":"extension:notes"}]}
+```
+
+Samples: [answer-poll-none](../examples/envelopes/2/answer-poll-none.json)
+
+#### Envelope `status_of`
+
+It asks how a message stands that the extension wrote.
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message_id` | a text | the message, by its id |
+| `source_msg_id` | a text | or by the id that the extension gave it; one of the two is given |
+
+```json
+{"protocol":2,"type":"status_of","id":"r-12","source_msg_id":"mail-4711"}
+```
+
+Samples: [status_of-id](../examples/envelopes/2/status_of-id.json)
+
+Its answer, beside `error`:
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `message_id` | a text | always there: the message's id |
+| `source_msg_id` | a text | the id that the extension gave it |
+| `state` | one of `unread`, `unclaimed`, `read`, `expired`, `failed` | always there: its state |
+| `state_changed_at` | a time in UTC, as `2026-12-31T09:30:00Z` | always there: since when |
+| `reason` | a text | with unclaimed, why, as in an item of the kind state |
+| `next` | an object | what Nestbox does next with it; left out when it waits for somebody, or has ended |
+| `next.action` | a text | always there: next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual; take one that you do not know as unknown |
+| `next.at` | a time in UTC, as `2026-12-31T09:30:00Z` | when, where a time is known |
+| `reply_id` | a text | the answer to it, where it was answered |
+
+```json
+{"protocol":2,"type":"answer","id":"r-12","error":null,"message_id":"msg-01KD7P9A","source_msg_id":"mail-4711","state":"read","state_changed_at":"2026-12-31T09:31:00Z","reply_id":"msg-01KD7Q2W"}
+```
+
+Samples: [answer-status_of-unclaimed](../examples/envelopes/2/answer-status_of-unclaimed.json)
+
+#### Configuration
+
+| Field | Holds | Meaning |
+| --- | --- | --- |
+| `name` | a text | always there: the name it is installed under |
+| `version` | a text | always there: its version |
+| `choices` | an object | always there: what the user chose; a part the manifest does not ask for is left out |
+| `choices.settings` | an object: each value any value | by key, the value of each setting that has one; of a secret one {"set": true} or {"set": false}, its value being in the file that NESTBOX_EXT_SECRET_<KEY> names |
+| `choices.messages` | an object | for messages |
+| `choices.messages.folders` | a list: each a text | the folders it may send to |
+| `choices.messages.deliver` | an object: each value an object | how its messages come into a folder's conversations, by the folder's name; under "" for its messages of no folder |
+| `choices.messages.deliver.<key>.way` | a text | always there: manual, next_turn, automatic, scheduled or ask_first |
+| `choices.messages.deliver.<key>.timing` | an object | when, for scheduled |
+| `choices.messages.deliver.<key>.timing.at` | any value | a time of day as "09:00", or a list of them, in the computer's time zone |
+| `choices.messages.deliver.<key>.timing.days` | a list: each a text | with at: only on these days, of mon, tue, wed, thu, fri, sat and sun |
+| `choices.messages.deliver.<key>.timing.every` | a duration, as `30m` | an interval |
+| `choices.messages.deliver.<key>.timing.catch_up` | `true` or `false` | whether one that was missed is made up for once; true without it |
+| `choices.messages.deliver.<key>.session` | a text | the session they come into, by its address, where the user named one |
+| `choices.messages.handling` | one of `data`, `task`, `request` | how a session takes them |
+| `choices.messages.task` | a text | with task: the user's words for it |
+| `choices.messages.senders` | an object | whose sessions may send it messages |
+| `choices.messages.senders.all` | `true` or `false` | always there: whether those of every folder may |
+| `choices.messages.senders.folders` | a list: each a text | else the folders whose sessions may |
+| `choices.messages.events` | an object: each value `true` or `false` | by event code, whether it is given the event |
+| `choices.service` | an object, or null | for a background service; null while the user has not been asked about it |
+| `choices.service.on` | `true` or `false` | always there: whether it is on |
+| `choices.health` | an object | for a health check |
+| `choices.health.every` | a text | always there: look, when somebody looks at the extension, or an interval as 10m |
+| `choices.fetch` | an object | for a program that looks for messages |
+| `choices.fetch.on` | `true` or `false` | always there: whether it does |
+| `choices.fetch.timing` | an object | always there: when |
+| `choices.fetch.timing.every` | a duration, as `30m` | always there: the interval |
+| `choices.report` | an object | for the report of the computer |
+| `choices.report.on` | `true` or `false` | always there: whether it does |
+| `choices.report.every` | a text | live, with each reading of the usage, or an interval as 1h |
+| `targets` | an object: each value a list: each an object | the targets it last registered, by their scheme |
+| `targets.<key>[].name` | a text | always there: its name in the address \<scheme>:\<name>: letters and digits of any script, ., _ and -, at most 64 characters |
+| `targets.<key>[].title` | a text | its name as people read it, one line |
+| `targets.<key>[].folders` | a list: each a text | its folders, for a scheme whose targets have folders |
+| `skipped` | a list: each a text | the capabilities that the manifest names in optional and this Nestbox does not have |
+
+<!-- end: envelopes -->

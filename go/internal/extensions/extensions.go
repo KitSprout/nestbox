@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 )
@@ -30,6 +31,12 @@ func (*Module) Declare(d *decl.Decl) {
 	d.ServiceKind(extension.KindOfService)
 	d.ExtensionCapability(manifest.MessagesCapability, manifest.InboxCapability, manifest.FetchCapability, manifest.ReportCapability,
 		manifest.ServiceCapability, manifest.HealthCapability, manifest.PageCapability)
+	d.ProtocolType(envelope.TypeHello, envelope.TypeItem, envelope.TypeReport, envelope.TypeNotice, envelope.TypeAnswer, envelope.TypeAck,
+		envelope.TypeHealth, envelope.TypePage, envelope.TypeSend, envelope.TypeTargets, envelope.TypeProgress, envelope.TypeConfig,
+		envelope.TypePoll, envelope.TypeStatusOf)
+	d.ItemKind(envelope.KindMessage, envelope.KindReply, envelope.KindState, envelope.KindEvent)
+	d.ProtocolError(envelope.ErrBadArguments, envelope.ErrUnknownOperation, envelope.ErrNotAllowed, envelope.ErrNotFound, envelope.ErrTargetUnknown,
+		envelope.ErrTargetAmbiguous, envelope.ErrTooLarge, envelope.ErrTooMany, envelope.ErrFull, envelope.ErrInternal)
 	d.Op(decl.Op{Name: extension.OpCaller, Kind: decl.ToolCall, Args: extension.CallerArgs{}, Reply: extension.CallerReply{},
 		Doc: "Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action."},
 		decl.Op{Name: extension.OpToolsList, Kind: decl.ToolCall, Args: extension.ToolsListArgs{}, Reply: extension.ToolsListReply{},
