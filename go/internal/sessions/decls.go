@@ -36,8 +36,6 @@ const (
 	//
 	//nestbox:fixed title_first_words
 	titleFirstWords = 40
-	// searchRows is how many rows a session search gives without a limit.
-	searchRows = 30
 )
 
 // Bounds of the spool and of the remembered signal ids.
@@ -94,8 +92,7 @@ const (
 // ListArgs are the arguments of the list and of the search. An address or
 // id names one session. The search filters (All, Since, Until, Title,
 // State) make a query a search.
-// Since and Until are RFC 3339 times, dates or durations back from now
-// (24h, 7d); Title holds words that must all be in the title; State is one
+// Since and Until are times as textfmt.ReadTime takes them; Title holds words that must all be in the title; State is one
 // or more of active, ended, archived and folder_removed.
 type ListArgs struct {
 	Folder      string   `json:"folder,omitempty"`
@@ -279,7 +276,7 @@ func (*Module) Declare(d *decl.Decl) {
 				`"until":{"type":"string","description":"Search: the last signal is before this time."},` +
 				`"state":{"type":"array","description":"Search: only these states.","items":{"type":"string","enum":` +
 				`["active","ended","archived","folder_removed"]}},"title":{"type":"string","description":"Search: the title has all these words."},` +
-				`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most sessions to list; without it a search lists 30, and the active ones are all listed."}}}`)},
+				`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most sessions to list; without it a search lists ` + coredecl.RowsText + `, and the active ones are all listed."}}}`)},
 		decl.Tool{Name: ToolHistory, Op: OpHistory, Command: "sessions history", Confirm: decl.NoConfirm, Group: commandGroup,
 			Description: "List the sessions history, newest first: each session's state, model and context use over time, optionally by address_or_id, folder, since, until and limit.",
 			Schema: json.RawMessage(`{"type":"object","properties":{"address_or_id":{"type":"string"},"folder":{"type":"string"},` +
@@ -306,7 +303,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Name: "until", Value: "time", Doc: "only sessions whose last signal is before this time"},
 			{Name: "title", Value: "words", Doc: "only sessions whose title has all these words"},
 			{Name: "state", Value: "state", Doc: "only this state: active, ended, archived or folder_removed (repeat it for more)"}},
-		List: &decl.List{Rows: "sessions", Key: "address", Limit: searchRows, LimitArg: true, CutWith: []string{"all", "since", "until", "title", "state"},
+		List: &decl.List{Rows: "sessions", Key: "address", Limit: coredecl.ListRows, LimitArg: true, CutWith: []string{"all", "since", "until", "title", "state"},
 			Empty: "No sessions.",
 			Columns: []decl.Column{{Head: "ADDRESS", Field: "address"}, {Head: "TITLE", Field: "title", Text: true, Repeats: "address"},
 				{Head: "STATE", Field: "activity", Else: "state", Words: activityWords},
@@ -324,7 +321,7 @@ func (*Module) Declare(d *decl.Decl) {
 			"turns the record off.",
 		Synopsis: "nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>]",
 		Kind:     decl.CommandQuery, Op: OpHistory, Group: commandGroup,
-		Help: "List the sessions history, newest first; 50 rows unless --limit says otherwise. A row is written when a " +
+		Help: "List the sessions history, newest first; " + coredecl.RowsText + " rows unless --limit says otherwise. A row is written when a " +
 			"session's turns, context, state, title or model changed since its last row; CACHE is the time its prompt " +
 			"cache had left at the row's time.",
 		Flags: []decl.Flag{{Name: "folder", Value: "name", Doc: "only this folder's sessions"},

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -43,24 +42,6 @@ func fromSession(call *core.Call) string {
 	return ""
 }
 
-// when reads a time, or a duration back from now.
-func when(s string, now time.Time) (time.Time, error) {
-	s = strings.TrimSpace(s)
-	if d, err := time.ParseDuration(s); err == nil {
-		return now.Add(-d), nil
-	}
-	if n, err := strconv.Atoi(strings.TrimSuffix(s, "d")); err == nil && strings.HasSuffix(s, "d") {
-		return now.Add(-time.Duration(n) * 24 * time.Hour), nil
-	}
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t, nil
-	}
-	if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
-		return t, nil
-	}
-	return time.Time{}, fmt.Errorf("%q is not a time (RFC 3339 or a date) or a duration (2h, 3d)", s)
-}
-
 var allStates = []string{StateUnread, StateRead, StateInProgress, StateDone, StateSkipped, StateExpired, StateFailed}
 
 // listOp lists messages, and the open action events with the host as
@@ -77,13 +58,13 @@ func (m *Module) listOp(call *core.Call) {
 	var since, until time.Time
 	var err error
 	if a.Since != "" {
-		if since, err = when(a.Since, now); err != nil {
+		if since, err = textfmt.ReadTime(a.Since, now, nil); err != nil {
 			badArgs(call, "since: %v", err)
 			return
 		}
 	}
 	if a.Until != "" {
-		if until, err = when(a.Until, now); err != nil {
+		if until, err = textfmt.ReadTime(a.Until, now, nil); err != nil {
 			badArgs(call, "until: %v", err)
 			return
 		}

@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/ipc"
 	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
 )
 
 // The state record keeps when each folder's state changed, beside the daily
@@ -228,7 +229,7 @@ func (m *Module) statesOp(call *core.Call) {
 		where, args = append(where, "folder = ?"), append(args, a.Folder)
 	}
 	if a.Since != "" {
-		t, err := historyTime(a.Since, now, loc)
+		t, err := textfmt.ReadTime(a.Since, now, loc)
 		if err != nil {
 			badArgs(call, "since: %v", err)
 			return
@@ -236,7 +237,7 @@ func (m *Module) statesOp(call *core.Call) {
 		where, args = append(where, "(until IS NULL OR until > ?)"), append(args, t.UnixMilli())
 	}
 	if a.Until != "" {
-		t, err := historyTime(a.Until, now, loc)
+		t, err := textfmt.ReadTime(a.Until, now, loc)
 		if err != nil {
 			badArgs(call, "until: %v", err)
 			return

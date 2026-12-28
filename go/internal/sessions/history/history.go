@@ -137,9 +137,7 @@ type Config struct {
 	Retention func() settings.Cap[time.Duration]
 	// Look starts one look at now.
 	Look func(now time.Time) Looker
-	// When reads a time or a duration back from now of a filter; BadArgs
-	// answers a call that is wrong in its arguments.
-	When    func(s string, now time.Time) (time.Time, error)
+	// BadArgs answers a call that is wrong in its arguments.
 	BadArgs func(call *core.Call, format string, a ...any)
 }
 
@@ -341,7 +339,7 @@ func (h *History) Answer(call *core.Call) {
 		if f.value == "" {
 			continue
 		}
-		t, err := h.cfg.When(f.value, now)
+		t, err := textfmt.ReadTime(f.value, now, nil)
 		if err != nil {
 			h.cfg.BadArgs(call, "%s: %v", f.name, err)
 			return

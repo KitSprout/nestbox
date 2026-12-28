@@ -240,7 +240,7 @@ var commands = []decl.Command{
 		Synopsis: "nestbox changes [--all]", Kind: decl.CommandQuery, Op: OpList, Group: "changes",
 		Help:  "List the changes waiting for your answer; --all adds the others with their state, newest first.",
 		Flags: []decl.Flag{{Name: "all", Doc: "include the changes that are not pending"}},
-		List: &decl.List{Rows: "changes", Limit: 30, Empty: "No pending changes.", EmptyFiltered: "No changes are recorded.",
+		List: &decl.List{Rows: "changes", Limit: ListRows, CutWith: []string{"all"}, Empty: "No pending changes.", EmptyFiltered: "No changes are recorded.",
 			Footer:     decl.Hint{Text: "To answer one: {do}", Command: "changes confirm", Args: []decl.HintArg{{Name: "id", Value: "<id>"}}},
 			FooterWhen: map[string]string{"state": "pending"},
 			Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"}, {Head: "FOLDER", Field: "folder"},
