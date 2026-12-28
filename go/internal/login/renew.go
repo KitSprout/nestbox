@@ -514,7 +514,7 @@ func (m *Module) restartAll() []string {
 	var out []string
 	f := m.c.Facts()
 	for _, folder := range f.Folders() {
-		if p, ok := f.Service(ipc.Folder(folder)); ok && p.PID != 0 {
+		if p, ok := m.c.Servers().State(folder); ok && p.PID != 0 {
 			m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonRenewal})
 			out = append(out, folder)
 		}

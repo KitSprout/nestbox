@@ -123,7 +123,7 @@ func installSettings(lay layout.Layout) *settings.Set {
 					if form == 0 {
 						form = 1
 					}
-					next, cerr := settings.Convert(b, form)
+					next, _, cerr := settings.Convert(f, b, form)
 					if cerr != nil {
 						break
 					}

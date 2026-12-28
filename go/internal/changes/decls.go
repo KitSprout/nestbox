@@ -249,6 +249,6 @@ func (m *Module) Declare(d *decl.Decl) {
 	d.Command(commands...)
 	d.Table("changes_snapshots", "changes_applies", "changes_fallen")
 	d.Migration(migrations...)
-	d.Converter(convertTexts)
+	d.Converter(convertChanges)
 	d.Limit(limits...)
 }

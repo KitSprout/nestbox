@@ -377,7 +377,7 @@ func (m *Module) another(broken string, cands []repair.Candidate) {
 		m.saveState()
 		for _, f := range folders {
 			m.c.Services().Release(ipc.Folder(f), holdUnavailable)
-			if p, _ := m.c.Facts().Service(ipc.Folder(f)); p.State == "running" {
+			if p, _ := m.c.Servers().State(f); p.State == "running" {
 				m.c.Services().WhenIdle(ipc.Folder(f), whenidle.Action{Kind: whenidle.Apply, Name: idleMove, Reason: reasonRepaired})
 			}
 		}

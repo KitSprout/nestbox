@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"strings"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
@@ -50,14 +49,13 @@ func (s *Source) Manifest(ctx context.Context, version string) (Manifest, error)
 		return Manifest{}, fmt.Errorf("%q is not a version", version)
 	}
 	base := s.base + "/" + version
-	body, err := s.fetch(ctx, base+"/manifest.json", manifestCap)
+	body, err := s.client.Small(ctx, base+"/manifest.json", nil, manifestCap)
 	if err != nil {
 		return Manifest{}, fmt.Errorf("manifest of %s: %w", version, err)
 	}
-	sig, err := s.fetch(ctx, base+"/manifest.json.sig", signatureCap)
+	sig, err := s.client.Small(ctx, base+"/manifest.json.sig", nil, signatureCap)
 	if err != nil {
-		var st *statusError
-		if errors.As(err, &st) && (st.code == http.StatusNotFound || st.code == http.StatusGone) {
+		if faultOf(err) == FaultMissing {
 			return Manifest{}, fmt.Errorf("%w: no signature published for %s (%v)", ErrSignature, version, err)
 		}
 		return Manifest{}, fmt.Errorf("signature of %s: %w", version, err)

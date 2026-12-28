@@ -120,19 +120,17 @@ func (m *Module) Start(c core.Core) error {
 // destination is the destination in force; "" when not set.
 func (m *Module) destination() string { return strings.TrimSpace(keyDestination.Get(m.c.Settings())) }
 
-// schedule is the daily time; a value that does not read falls back to the
-// default, which the settings check reports.
+// schedule is the daily time. The key gives none but one that reads: it checks
+// its value, and one that it refuses counts as not set.
 func (m *Module) schedule() schedule.Schedule {
-	h, mi, err := parseSchedule(keySchedule.Get(m.c.Settings()))
-	if err != nil {
-		h, mi, _ = parseSchedule(keySchedule.Default())
-	}
-	return daily(h, mi)
+	minute, _ := schedule.ReadTime(keySchedule.Get(m.c.Settings()))
+	return daily(minute)
 }
 
-// daily is the schedule of a time of day; one missed is caught up.
-func daily(hour, minute int) schedule.Schedule {
-	return schedule.Schedule{At: []int{hour*60 + minute}, CatchUp: true}
+// daily is the schedule of a time of day, in minutes after midnight; one missed
+// is caught up.
+func daily(minute int) schedule.Schedule {
+	return schedule.Schedule{At: []int{minute}, CatchUp: true}
 }
 
 // inForce is the target that the settings name.

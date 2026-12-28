@@ -11,8 +11,9 @@ import (
 type item struct {
 	kind       itemKind
 	start, end int
-	header     string // table or array-table name, dotted
-	key        string // key as written, quotes removed, dotted
+	header     string   // table or array-table name, dotted
+	key        string   // key as written, quotes removed, dotted
+	parts      []string // the parts of header or key
 	keyStart   int
 	valStart   int
 	valEnd     int // end of the value itself, before spaces and a comment
@@ -66,16 +67,16 @@ func scan(src string) ([]item, error) {
 			if close < 0 {
 				return nil, errScan
 			}
-			name := normalizeKey(src[k : k+close])
+			parts := keyParts(src[k : k+close])
 			end := lineEnd(src, k+close)
-			items = append(items, item{kind: kind, start: lineStart, end: end, header: name, indent: indent})
+			items = append(items, item{kind: kind, start: lineStart, end: end, header: strings.Join(parts, "."), parts: parts, indent: indent})
 			i = end
 		default:
 			eq := findEquals(src, j)
 			if eq < 0 {
 				return nil, errScan
 			}
-			key := normalizeKey(src[j:eq])
+			parts := keyParts(src[j:eq])
 			v := eq + 1
 			for v < len(src) && (src[v] == ' ' || src[v] == '\t') {
 				v++
@@ -85,7 +86,8 @@ func scan(src string) ([]item, error) {
 				return nil, err
 			}
 			end := lineEnd(src, ve)
-			items = append(items, item{kind: itemKeyVal, start: lineStart, end: end, key: key, keyStart: j, valStart: v, valEnd: ve, indent: indent})
+			items = append(items, item{kind: itemKeyVal, start: lineStart, end: end, key: strings.Join(parts, "."), parts: parts,
+				keyStart: j, valStart: v, valEnd: ve, indent: indent})
 			i = end
 		}
 	}
@@ -122,8 +124,8 @@ func findEquals(src string, pos int) int {
 	return -1
 }
 
-// normalizeKey removes spaces and quotes from a (dotted) key.
-func normalizeKey(raw string) string {
+// keyParts are the parts of a (dotted) key without spaces and quotes.
+func keyParts(raw string) []string {
 	var parts []string
 	var b strings.Builder
 	inQ := byte(0)
@@ -146,8 +148,7 @@ func normalizeKey(raw string) string {
 			b.WriteByte(c)
 		}
 	}
-	parts = append(parts, strings.TrimSpace(b.String()))
-	return strings.Join(parts, ".")
+	return append(parts, strings.TrimSpace(b.String()))
 }
 
 // valueEnd returns the offset just after the value starting at pos.

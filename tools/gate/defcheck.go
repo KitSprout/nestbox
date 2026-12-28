@@ -20,7 +20,8 @@ import (
 // tools and commands must call declared operations; every table a migration
 // creates must be declared by the same package and the other way round. The
 // fixed values are marked at their constants (fixed.go). It also holds the core's
-// contributors against their table (contributors.go). What it cannot see is
+// contributors, and who asks the keeper itself, against their tables
+// (contributors.go, keeperasks.go). What it cannot see is
 // listed in the README.
 
 var (
@@ -94,10 +95,11 @@ func stepDefinitions(e *env, r *report) {
 	}
 	problems, counts := checkDefinitions(e, tm)
 	missing, contributors := checkContributors(e, tm)
-	for _, p := range append(problems, missing...) {
+	asks, askers := checkKeeperAsks(e, tm)
+	for _, p := range slices.Concat(problems, missing, asks) {
 		r.fail("%s", p)
 	}
-	r.note("%s; %d contributors of the core", counts, contributors)
+	r.note("%s; %d contributors of the core; %d packages ask the keeper itself", counts, contributors, askers)
 }
 
 // checkDefinitions returns the problems, sorted, and a line of counts.

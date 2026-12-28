@@ -156,7 +156,7 @@ func versionOfDir(lay layout.Layout, dir string) string {
 // versionOf is the nestbox version the folder's service loads its plugin
 // from, "" when its launch spec names none.
 func (m *Module) versionOf(folder string) string {
-	spec, ok := m.c.Facts().Spec(ipc.Folder(folder))
+	spec, ok := m.c.Servers().Spec(folder)
 	if !ok {
 		return ""
 	}
@@ -383,7 +383,7 @@ type scanOut struct {
 // since shows the program works.
 func (m *Module) scanLogs(folder string) {
 	h, c := &m.health, m.c
-	sp, ok := c.Facts().Service(ipc.Folder(folder))
+	sp, ok := c.Servers().State(folder)
 	if !ok || sp.State != ipc.StateRunning || h.scanning[folder] {
 		return
 	}

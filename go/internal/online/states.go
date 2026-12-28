@@ -1,6 +1,7 @@
 package online
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -139,13 +140,79 @@ func (m *Module) loadStates(tx *store.Tx) error {
 	return rows.Err()
 }
 
-// sweepStates deletes the stretches that ended before the time, and a
-// removed folder's last row with them.
-func sweepStates(tx *store.Tx, before time.Time) error {
-	_, err := tx.Exec(`DELETE FROM online_states WHERE at < ?1 AND (state = ?2 OR EXISTS (
-		SELECT 1 FROM online_states n WHERE n.folder = online_states.folder AND n.id > online_states.id AND n.at < ?1))`,
-		before.UnixMilli(), stateRemoved)
-	return err
+// stretch is a part of a folder's state record: the state from one time until
+// another, in milliseconds.
+type stretch struct {
+	state       string
+	from, until int64
+}
+
+// stretchesSQL reads the rows between two times and the one that holds at the
+// first of them, by the index on the time.
+const stretchesSQL = `SELECT state, at FROM online_states WHERE folder = ?1 AND at < ?3
+	AND at >= COALESCE((SELECT MAX(at) FROM online_states WHERE folder = ?1 AND at <= ?2), ?2) ORDER BY at, id`
+
+// stretches is what a folder's state record says of from..to, oldest first.
+// The first begins where its row says, so before from when the record does;
+// the last ends at to at the latest.
+func stretches(tx *store.Tx, folder string, from, to int64) ([]stretch, error) {
+	rows, err := tx.Query(stretchesSQL, folder, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []stretch
+	for rows.Next() {
+		s := stretch{until: to}
+		if err := rows.Scan(&s.state, &s.from); err != nil {
+			return nil, err
+		}
+		if n := len(out); n > 0 {
+			out[n-1].until = s.from
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// sweepStatesSQL deletes a folder's rows that began before the time but for the
+// last of them, which held on after it; a removed folder's goes too. It looks
+// for that one row once and not again for every row.
+const sweepStatesSQL = `DELETE FROM online_states WHERE folder = ?1 AND at < ?2 AND
+	(state = ?3 OR id < (SELECT MAX(id) FROM online_states WHERE folder = ?1 AND at < ?2))`
+
+// sweepStates deletes the stretches that ended before the time, in
+// milliseconds, and a removed folder's last row with them. The day's rows are
+// swept before: for the oldest day a folder still has, the stretches back to
+// its start stay, since the day's times are worked out from them.
+func sweepStates(tx *store.Tx, before int64) error {
+	rows, err := tx.Query(`SELECT folder, (SELECT MIN(day_start) FROM online_daily WHERE online_daily.folder = s.folder)
+		FROM (SELECT DISTINCT folder FROM online_states) s`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	from := map[string]int64{}
+	for rows.Next() {
+		var folder string
+		var oldest *int64
+		if err := rows.Scan(&folder, &oldest); err != nil {
+			return err
+		}
+		from[folder] = before
+		if oldest != nil {
+			from[folder] = min(before, *oldest)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for folder, at := range from {
+		if _, err := tx.Exec(sweepStatesSQL, folder, at, stateRemoved); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // statesOp answers the state record.
