@@ -16,7 +16,7 @@ func TestAFileOfTheFormerFormIsNotReadUntilItIsConverted(t *testing.T) {
 	if s != nil || len(rep.Problems) != 1 || rep.Problems[0].Newer || !strings.Contains(rep.Problems[0].Reason, "an earlier nestbox") {
 		t.Fatalf("problems %v", rep.Problems)
 	}
-	now, err := settings.Convert([]byte(old), 1)
+	now, _, err := settings.Convert(settings.HostFile, []byte(old), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestAConversionChangesTheFormatVersionAndNothingElse(t *testing.T) {
 		{"after a byte order mark, not stated", bom + "# mine\n", bom + "schema = 2\n# mine\n"},
 		{"in a form's odd clothes", "'schema' = 0x1\n", "'schema' = 2\n"},
 	} {
-		got, err := settings.Convert([]byte(c.in), 1)
+		got, _, err := settings.Convert(settings.HostFile, []byte(c.in), 1)
 		if err != nil || string(got) != c.want {
 			t.Errorf("%s: %q, want %q (%v)", c.name, got, c.want, err)
 		}
@@ -47,7 +47,7 @@ func TestAConversionChangesTheFormatVersionAndNothingElse(t *testing.T) {
 		}
 	}
 	for name, in := range map[string]string{"no TOML": "schema = 1\nupdate = [\n", "another form": "schema = 7\n", "no number": "schema = \"1\"\n"} {
-		if got, err := settings.Convert([]byte(in), 1); err == nil {
+		if got, _, err := settings.Convert(settings.HostFile, []byte(in), 1); err == nil {
 			t.Errorf("%s: %q", name, got)
 		}
 	}

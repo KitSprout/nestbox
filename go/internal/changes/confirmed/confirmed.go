@@ -89,9 +89,13 @@ func (s *Copies) Load() error {
 			s.Written(f, settings.NewFile(f))
 			continue
 		}
-		if now := settings.ByHand(b); !bytes.Equal(now, b) {
+		if now, notes := settings.ByHand(f, b); !bytes.Equal(now, b) {
 			if err := fsx.WriteFile(settingsfile.Path(s.c.Layout(), f), now, layout.FileMode); err != nil {
 				return err
+			}
+			for _, n := range notes {
+				s.c.Log().Warn("settings.load", "setting_not_kept", "a setting written for an earlier version could not be kept as it was",
+					"file", f.Name(), "key", n.Key, "what", n.Bare)
 			}
 			b = now
 		}

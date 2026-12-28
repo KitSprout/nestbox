@@ -221,7 +221,7 @@ var nouns = map[string][2]string{
 	"extraKnownMarketplaces":            {"marketplace", "marketplaces"},
 	"availableModels":                   {"model", "models"},
 	"folder.service.extra_flags":        {"flag", "flags"},
-	"entry.extra_flags":                 {"flag", "flags"},
+	"entry.service.extra_flags":         {"flag", "flags"},
 	"folder.messaging.scope_pairs":      {"pair", "pairs"},
 }
 

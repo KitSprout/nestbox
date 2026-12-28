@@ -7,6 +7,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/schedule"
 	"nestbox/internal/settings"
 )
 
@@ -33,7 +34,7 @@ var (
 		settings.Example(`""`, "Stop making backups."))
 	keySchedule = settings.String("backup.schedule", "03:30", decl.Host,
 		settings.Confirm(decl.AtOnce),
-		settings.Valid(func(s string) error { _, _, err := parseSchedule(s); return err }),
+		settings.Valid(func(s string) error { _, err := schedule.ReadTime(s); return err }),
 		settings.Doc("The daily backup time, HH:MM in the host's local time."),
 		settings.Takes("a time of day, HH:MM"),
 		settings.Details("A run missed while the host was off is made up for."),
