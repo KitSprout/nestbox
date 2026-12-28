@@ -970,7 +970,7 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `extensions.services[].state` | text | `--verbose` | starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (it waits to be allowed), off (you turned it off) or unknown |
 | `extensions.services[].reason` | text or null | `--verbose` | why, as a code such as waiting_environment or not_allowed, or as exit 1 |
 | `extensions.services[].since` | time or null | `--verbose` | since when it is in this state |
-| `extensions.services[].restarts` | number | `--verbose` | how often it was started again since you last added, set, updated or restarted it |
+| `extensions.services[].restarts` | number | `--verbose` | how often it was started again after it had ended by itself, since you last added, set, updated or restarted it |
 | `extensions.services[].memory_mb` | number or null | `--verbose` | the memory its processes use |
 | `extensions.services[].logs_mb` | number or null | `--verbose` | the size of its log, without the data of the extension |
 | `extensions.services[].log` | text | `--verbose` | the file with what its runs printed that ended by themselves |
