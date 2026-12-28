@@ -130,17 +130,12 @@
     {
       "id": "evt-9",
       "code": "folder_down",
-      "kind": "action",
       "folder": "web",
+      "brief": "down: exit 1",
       "what": "The folder is offline.",
       "todo": "Look at its log.",
-      "brief": "down: exit 1",
-      "needs_user": true,
-      "state": "open",
       "created_at": "2026-12-31T09:00:00Z",
-      "updated_at": "2026-12-31T09:05:00Z",
-      "closed_at": null,
-      "marked_by": null
+      "updated_at": "2026-12-31T09:05:00Z"
     }
   ],
   "limits": [

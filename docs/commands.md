@@ -277,7 +277,7 @@ An open event says what is wrong and what to do. Many close by themselves once t
 
 Kind: query.
 
-A list with the columns ID, CODE, FOLDER, STATE, CREATED, MESSAGE; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ID, CODE, FOLDER, STATE, CREATED; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
@@ -286,8 +286,10 @@ A list with the columns ID, CODE, FOLDER, STATE, CREATED, MESSAGE; `-q` prints o
 ```console
 # List what needs you now.
 $ nestbox events
-ID     CODE      FOLDER  STATE  CREATED           MESSAGE
-evt-1  disk_low  -       open   2026-12-16 20:57  Free disk 9.4% (limit 10%): free some space.
+ID     CODE      FOLDER  STATE  CREATED
+evt-1  disk_low  -       open   2026-12-16 20:57
+
+disk_low: Free disk 9.4% (limit 10%): free some space.
 
 When done: nestbox events ack evt-1
 
