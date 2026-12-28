@@ -56,9 +56,32 @@ var (
 		settings.Confirm(decl.AtOnce), settings.Doc("nestbox's own update mode"))
 )
 
-// unreadV is the Claude Code version of web's service at the start: what it can do
+// unreadV is the Claude Code version in use at the start: what it can do
 // is still being found out. Of every other version it is known.
 const unreadV = "2.1.350"
+
+// needs and without are of web's own start options, as the launch module tells them
+// for every service.
+func needs(set *settings.Set) []claudecheck.Need {
+	var out []claudecheck.Need
+	if !set.HasFolder("web") {
+		return nil
+	}
+	if m := keyMode.For(set, "web"); m.Set {
+		out = append(out, claudecheck.Need{Capability: "permission_mode", Item: m.V, Key: keyMode.Name(), Folder: "web"})
+	}
+	for _, f := range keyFlags.For(set, "web") {
+		out = append(out, claudecheck.Need{Capability: "start_options", Item: f, Key: keyFlags.Name(), Folder: "web"})
+	}
+	return out
+}
+
+func without(_ *settings.Set, folder string, lacking []claudecheck.Need) map[string]string {
+	if folder != "web" || len(lacking) == 0 {
+		return nil
+	}
+	return map[string]string{keyFlags.Name(): ""}
+}
 
 // others stands in for the modules that own those keys; it reads each, and
 // writes folders.toml through the core's one write as the folder list does.
@@ -123,7 +146,7 @@ func (o *others) Start(c core.Core) error {
 		return claudecheck.Finding{Capability: name, Result: claudecheck.Yes, By: decl.FoundByHelp,
 			Detail: map[string][]string{"start_options": help.Options(), "permission_mode": help.PermissionModes}[name]}, true
 	}))
-	c.Publish(facts.SetClaudeVersion(ipc.Folder("web"), unreadV))
+	c.Publish(facts.SetClaudeInUse(unreadV))
 	for _, k := range []string{"folder_add", "folder_remove"} {
 		c.Changes().Register(change.Kind{Name: k,
 			Plan: func(r change.PlanRequest) (change.Plan, error) {
@@ -177,7 +200,7 @@ func newWorldAt(t *testing.T, host string, o *others, start time.Time) *world {
 		if host != "" {
 			writeFile(t, l.HostSettings(), host)
 		}
-	}}, w.o, changes.New(changes.WithManagedDir(filepath.Join(web, "managed"))))
+	}}, w.o, changes.New(changes.WithNeeds(needs, without), changes.WithManagedDir(filepath.Join(web, "managed"))))
 	w.Harness = h
 	return w
 }

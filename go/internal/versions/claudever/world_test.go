@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -190,8 +191,9 @@ type setup struct {
 	before  func(layout.Layout)
 	world   func(*world)
 	claude  func(c core.Core, exe string) (claudecli.Claude, error)
-	after   core.Module // a module started after this one
-	laptop  bool        // the host's clock is one whose host can sleep
+	needs   func(*settings.Set) []claudecheck.Need // nil: what nestbox itself needs
+	after   core.Module                            // a module started after this one
+	laptop  bool                                   // the host's clock is one whose host can sleep
 }
 
 func newEnv(t *testing.T, s setup) *env {
@@ -207,7 +209,10 @@ func newEnv(t *testing.T, s setup) *env {
 			return f, nil
 		}
 	}
-	e.m = New(WithDist(func(c core.Core) (download.Dist, error) {
+	if s.needs == nil {
+		s.needs = func(*settings.Set) []claudecheck.Need { return claudecheck.Always() }
+	}
+	e.m = New(WithNeeds(s.needs), WithDist(func(c core.Core) (download.Dist, error) {
 		return download.New(e.site.Config(t, c.Layout(), platform, c.Clock(), c.Log()))
 	}), WithClaude(verify))
 	if s.folders == nil {

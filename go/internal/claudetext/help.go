@@ -15,16 +15,6 @@ type Help struct {
 	PermissionModes []string
 }
 
-// HelpOf is a help that defines these options and lists these modes, as Options
-// and PermissionModes of one that was read gave them.
-func HelpOf(options, modes []string) Help {
-	h := Help{options: map[string]bool{}, PermissionModes: modes}
-	for _, o := range options {
-		h.options[o] = true
-	}
-	return h
-}
-
 // Has reports whether the help defines the option opt ("--spawn", "-c").
 func (h Help) Has(opt string) bool { return h.options[opt] }
 

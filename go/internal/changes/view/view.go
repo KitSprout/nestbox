@@ -5,16 +5,15 @@ package view
 
 import (
 	"nestbox/internal/ccsettings"
-	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 )
 
 // Reader answers the queries, from the files at each request.
 type Reader struct {
-	c    core.Core
-	loc  ccsettings.Locator
-	own  OwnValue
-	help func(folder string) *claudetext.Help
+	c     core.Core
+	loc   ccsettings.Locator
+	own   OwnValue
+	modes func() []string
 }
 
 // OwnValue finds the file nestbox writes a Claude Code setting of a folder
@@ -22,10 +21,10 @@ type Reader struct {
 // cannot be found; with a path, an error says that its content cannot be read.
 type OwnValue func(folder, key string) (path string, own ccsettings.Value, err error)
 
-// New returns a reader. help is the help of the Claude Code version a
-// folder's service uses, nil while it is not known.
-func New(c core.Core, loc ccsettings.Locator, own OwnValue, help func(folder string) *claudetext.Help) *Reader {
-	return &Reader{c: c, loc: loc, own: own, help: help}
+// New returns a reader. modes are the permission modes of the Claude Code
+// version in use, none while they are not known.
+func New(c core.Core, loc ccsettings.Locator, own OwnValue, modes func() []string) *Reader {
+	return &Reader{c: c, loc: loc, own: own, modes: modes}
 }
 
 // ShowArgs are the arguments of the settings query.

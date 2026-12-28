@@ -4,14 +4,22 @@ import (
 	"context"
 	"reflect"
 	"testing"
+
+	"nestbox/internal/claudetext"
 )
 
-func TestHelpListsTheOptionsAndModesOfTheCapturedHelp(t *testing.T) {
-	c := newTestCLI(t, fakeControl{})
-	h, err := Help(context.Background(), c)
+func helpOf(t *testing.T, p Program) claudetext.Help {
+	t.Helper()
+	res, err := p.Short(context.Background(), remoteControlHelp...)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return parseHelp(res)
+}
+
+func TestHelpListsTheOptionsAndModesOfTheCapturedHelp(t *testing.T) {
+	c := newTestCLI(t, fakeControl{})
+	h := helpOf(t, c)
 	if m := h.Missing(ServiceOptions); len(m) != 0 {
 		t.Errorf("missing %q", m)
 	}
@@ -32,10 +40,7 @@ func TestHelpListsTheOptionsAndModesOfTheCapturedHelp(t *testing.T) {
 
 func TestHelpWithoutAnOptionSaysItIsMissing(t *testing.T) {
 	c := newTestCLI(t, fakeControl{HelpOmit: []string{"--capacity"}})
-	h, err := Help(context.Background(), c)
-	if err != nil {
-		t.Fatal(err)
-	}
+	h := helpOf(t, c)
 	if m := h.Missing(ServiceOptions); !reflect.DeepEqual(m, []string{"--capacity"}) {
 		t.Errorf("missing %q", m)
 	}

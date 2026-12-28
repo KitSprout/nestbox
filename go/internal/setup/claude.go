@@ -3,7 +3,6 @@ package setup
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"nestbox/internal/ccsettings"
@@ -69,10 +68,9 @@ func claudeInPlace(ctx context.Context, st *state) (bool, error) {
 }
 
 // runClaude follows the channel, downloads the version's signed manifest and
-// executable, and verifies the executable in the background way (version,
-// service options, login fields). A channel that cannot be read, a manifest
-// that does not verify or an executable that fails verification stops the
-// step; it never falls back to an unverified version.
+// executable, and verifies the executable in the background way, with what the
+// services need of it. A channel that cannot be read, a manifest that does not
+// verify or an executable that fails stops the step.
 func runClaude(ctx context.Context, st *state) error {
 	channel, err := followedChannel(ctx, st)
 	if err != nil {
@@ -102,11 +100,8 @@ func runClaude(ctx context.Context, st *state) error {
 		if err != nil {
 			return err
 		}
-		if _, err := claudecheck.Verify(ctx, c, want, nil); err != nil {
-			if errors.Is(err, claudecli.ErrNoAnswer) {
-				return fmt.Errorf("Claude Code %s did not answer in time: %w", version, err)
-			}
-			return fmt.Errorf("Claude Code %s: %w", version, err)
+		if err := claudecheck.Usable(ctx, c, inst.Exe, want, st.cfg.Needs); err != nil {
+			return err
 		}
 		r = claudeRecord{Version: want.String(), Exe: inst.Exe, SHA256: inst.SHA256, Channel: channel}
 		b, _ := json.Marshal(r)

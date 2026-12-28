@@ -238,7 +238,7 @@ func TestTheEntrysStartModeIsAnEntryKeyAndDontAskSaysHowToConfirm(t *testing.T) 
 func TestStartOptionsNestboxSetsOrTheVersionDoesNotAcceptAreRefused(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.o.c.Publish(facts.SetClaudeVersion(ipc.Folder("web"), "2.1.351"))
+	w.o.c.Publish(facts.SetClaudeInUse("2.1.351"))
 	r := w.Call(coretest.Terminal(), true, changes.OpSet,
 		changes.SetArgs{Key: "folder.service.extra_flags", Value: `["--settings=x"]`, Folder: "web"})
 	if r.OK || !strings.Contains(r.Error.Message, "permission") && !strings.Contains(r.Error.Message, "nestbox") {
@@ -246,7 +246,7 @@ func TestStartOptionsNestboxSetsOrTheVersionDoesNotAcceptAreRefused(t *testing.T
 	}
 	r = w.Call(coretest.Terminal(), true, changes.OpSet,
 		changes.SetArgs{Key: "folder.service.extra_flags", Value: `["--no-such-option"]`, Folder: "web"})
-	if r.OK || !strings.Contains(r.Error.Message, "does not accept --no-such-option") {
+	if r.OK || !strings.Contains(r.Error.Message, "folder.service.extra_flags of web needs the start option --no-such-option, which Claude Code 2.1.351 lacks") {
 		t.Fatalf("an option the version lacks: %+v", r)
 	}
 }
@@ -553,5 +553,58 @@ func TestStartOptionsDoNotFallBackWhileClaudeCodeStillHoldsTheFolder(t *testing.
 	w.Advance(3*time.Minute + time.Second)
 	if v := keyCapacity.For(w.o.c.Settings(), "web"); v.Set {
 		t.Fatalf("not fallen back: %+v", v)
+	}
+}
+
+// Only what a change newly needs counts: a start option that the version in use
+// lacks already does not stand against another setting.
+func TestASettingIsRefusedOnlyForWhatItNeedsItself(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	set := func(key, value string) api.Response {
+		return w.Call(coretest.Terminal(), true, changes.OpSet, changes.SetArgs{Key: key, Value: value, Folder: "web"})
+	}
+	p := w.proposed(set("folder.service.extra_flags", `["--not-there"]`)) // nothing is known of the version yet
+	w.confirmByCode(p)
+	w.o.c.Publish(facts.SetClaudeInUse("2.1.351"))
+	w.Settle()
+	if r := set("folder.capacity", "3"); !r.OK {
+		t.Errorf("another setting: %+v", r.Error)
+	}
+	r := set("folder.permission_mode", "wild")
+	if r.OK || !strings.Contains(r.Error.Message, "folder.permission_mode of web needs the permission mode wild, which Claude Code 2.1.351 lacks (it has acceptEdits, auto,") {
+		t.Errorf("a mode it lacks: %+v", r)
+	}
+}
+
+// A version that came into use after the options and lacks one of them: the
+// service that fails to start with it goes on without it.
+func TestAServiceWhoseVersionLacksAnOptionStartsWithoutIt(t *testing.T) {
+	t.Parallel()
+	for name, lacks := range map[string]bool{"an option it lacks": true, "a failure of another cause": false} {
+		w := newWorldWith(t, "", &others{spec: true})
+		w.Settle()
+		w.confirmByCode(w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet,
+			changes.SetArgs{Key: "folder.service.extra_flags", Value: `["--not-there"]`, Folder: "web"})))
+		w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online"})) // the version before had it
+		w.Settle()
+		if lacks {
+			w.o.c.Publish(facts.SetClaudeVersion(ipc.Folder("web"), "2.1.351"))
+		}
+		w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "down"}))
+		for range 4 {
+			w.Settle()
+			w.Keeper.Exit("web", 1)
+		}
+		w.Settle()
+		w.Advance(10 * time.Second)
+		ev := w.EventsOf("settings_rolled_back")
+		if left := keyFlags.For(w.o.c.Settings(), "web"); (len(left) == 0) != lacks || (len(ev) == 1) != lacks {
+			t.Fatalf("%s: the options are %q, events %+v", name, left, ev)
+		}
+		if lacks && ev[0].What != "Failed to start (the service stopped 3 times, last exit status 1): Claude Code 2.1.351 lacks the start option --not-there, "+
+			"which was taken out of the start options." {
+			t.Errorf("%q", ev[0].What)
+		}
 	}
 }

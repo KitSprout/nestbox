@@ -245,7 +245,7 @@ func TestSeveralSettingsRefuseWhenOneWasChangedMeanwhile(t *testing.T) {
 func TestOneValueThatDoesNotFitRefusesTheWholeChange(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	w.o.c.Publish(facts.SetClaudeVersion(ipc.Folder("web"), "2.1.351")) // its help is read, which names the modes
+	w.o.c.Publish(facts.SetClaudeInUse("2.1.351")) // its help is read, which names the modes
 	w.Settle()
 	for name, c := range map[string]struct {
 		edit changes.KeyEdit

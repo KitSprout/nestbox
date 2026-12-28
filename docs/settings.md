@@ -335,7 +335,7 @@ $ nestbox settings set entry.spawn same-dir
 
 Off, you open the first session yourself in the Claude app, and the sessions you open there stay over restarts. On, a session is there from the start, and a new one comes at the next restart after you archive it. With the spawn mode `session` the service always starts with its one session.
 
-When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the entry with a session.
+When the change is applied, it is about five minutes until Claude Code accepts the entry again. The entry then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A new Claude Code version that cannot keep sessions this way is not used; where the one in use cannot, the entry starts with a session.
 
 ```console
 # Have a session in the entry from its start.
@@ -464,7 +464,7 @@ $ nestbox settings set folder.spawn worktree --folder notes
 
 Off, you open the first session yourself in the Claude app, and the sessions you open there stay over restarts. On, a session is there from the start, and a new one comes at the next restart after you archive it. With the spawn mode `session` the service always starts with its one session.
 
-When the change is applied, it is about five minutes until Claude Code accepts the folder again. The folder then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A Claude Code version that cannot keep sessions this way starts the folder with a session.
+When the change is applied, it is about five minutes until Claude Code accepts the folder again. The folder then shows as another computer in the app, with none of the sessions of before; changed back, it is the earlier computer again. A new Claude Code version that cannot keep sessions this way is not used; where the one in use cannot, the folder starts with a session.
 
 ```console
 # Have a session in a folder from its start.

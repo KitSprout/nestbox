@@ -212,8 +212,8 @@ func (rd *Reader) menuOf(short string, own []decl.Key) ([]MenuSetting, error) {
 			if s.Own == "" {
 				s.Value, s.From = s.Under, s.UnderFrom
 			}
-			if help := rd.help(short); help != nil && len(help.PermissionModes) > 0 {
-				s.Form, s.Choices = string(settings.FormChoice), help.PermissionModes
+			if modes := rd.modes(); len(modes) > 0 {
+				s.Form, s.Choices = string(settings.FormChoice), modes
 			}
 		}
 		out = append(out, s)

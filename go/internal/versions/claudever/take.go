@@ -46,7 +46,11 @@ func (m *Module) update(r *core.UpdateRequest) {
 			map[string]any{"checking": true, "started": false, "channel": m.channelShown()})
 		return
 	}
-	r.AnswerState(Name, "claude", "Claude Code is being checked on the "+m.channelShown()+" channel.",
+	text := "Claude Code is being checked on the " + m.channelShown() + " channel."
+	if v := m.vers[m.chk.found]; v != nil && v.Reason == reasonCapability && m.leftOut(m.chk.found, v, true) {
+		text += " " + m.chk.found + ", found before, is not used: " + m.lacks(m.chk.found) + "."
+	}
+	r.AnswerState(Name, "claude", text,
 		map[string]any{"checking": true, "started": true, "channel": m.channelShown()})
 }
 
@@ -112,6 +116,10 @@ func (m *Module) outcomeText() string {
 		return words
 	case v == nil:
 		return "download failed"
+	case v.State == rollout.StateHeld && v.Reason == reasonCapability:
+		if lacks := m.lacks(m.chk.found); lacks != "" {
+			return "newest version not used: " + lacks
+		}
 	case v.State == rollout.StateHeld:
 		return "newest version rolled back"
 	case v.State == rollout.StateBad && v.Reason == reasonUnverified:
@@ -154,11 +162,16 @@ const textTime = "2006-01-02 15:04"
 // not try it again.
 const reasonUnverified = "unverified"
 
+// reasonCapability marks a version held since it lacks something that the services
+// cannot do without. What that is stands with what the version can do.
+const reasonCapability = "capability"
+
 // take downloads, verifies and rolls out a version newer than the one in
 // use and not below the floor, and returns the check's outcome. A bad
 // version is not tried again by itself and a held one not while the same
 // nestbox holds it; update now (requested) tries either once more, except a
-// release refused at verification.
+// release refused at verification. One held for what it lacks is tried again once
+// the settings no longer need that, and by update now no sooner.
 func (m *Module) take(name, minimum string, requested bool) string {
 	want, err := claudecli.ParseVersion(name)
 	if err != nil {
@@ -174,10 +187,9 @@ func (m *Module) take(name, minimum string, requested bool) string {
 			"minimum", floor(minimum).String())
 		return outcomeBelowMin
 	}
-	if v := m.vers[name]; v != nil && (v.State == rollout.StateBad && !(requested && v.Reason != reasonUnverified) ||
-		v.State == rollout.StateHeld && !requested && v.HeldBy == m.c.Version()) {
+	if v := m.vers[name]; v != nil && m.leftOut(name, v, requested) {
 		m.c.Log().Info("claudever.check", "a version not to be tried again is left out", "version", name,
-			"state", v.State)
+			"state", v.State, "reason", v.Reason, "lacks", m.lacks(name))
 		return outcomeUpToDate
 	}
 	if !m.ro.Over() || m.taking.Load() {
@@ -195,6 +207,40 @@ func (m *Module) take(name, minimum string, requested bool) string {
 		m.fetched(name, r, err)
 	})
 	return outcomeNew
+}
+
+// leftOut says that a version set aside is not to be tried again now.
+func (m *Module) leftOut(name string, v *version, requested bool) bool {
+	switch {
+	case v.State == rollout.StateBad:
+		return !requested || v.Reason == reasonUnverified
+	case v.State != rollout.StateHeld || v.HeldBy != m.c.Version():
+		return false
+	case v.Reason == reasonCapability:
+		return m.lacks(name) != ""
+	}
+	return !requested
+}
+
+// lacks says what a version lacks that the services need by the settings in
+// force, as claudecheck.Lacks does; "" when it lacks nothing.
+func (m *Module) lacks(name string) string {
+	return claudecheck.Lacks(claudecheck.Lacking(m.needs(m.c.Settings()), func(capability string) claudecheck.Finding {
+		f, _ := core.Capability(m.c, name, capability)
+		return f
+	}))
+}
+
+// takeNeeded looks at the channel again when the newest version was held for
+// something that the settings, just changed, no longer need. In off mode that
+// waits for the user, as every update does.
+func (m *Module) takeNeeded() {
+	v := m.vers[m.chk.found]
+	if m.off() || v == nil || v.State != rollout.StateHeld || v.Reason != reasonCapability || !lower(m.active, m.chk.found) ||
+		m.leftOut(m.chk.found, v, false) {
+		return
+	}
+	m.check(false)
 }
 
 type fetched struct {
@@ -219,22 +265,8 @@ func (m *Module) fetch(ctx context.Context, want claudecli.Version) (fetched, er
 	if err != nil {
 		return fetched{inst: inst}, err
 	}
-	asked := claudecheck.Once(cl)
-	if _, err := claudecheck.Verify(ctx, asked, want, m.c.Log()); err != nil {
-		return fetched{inst: inst}, err
-	}
-	// This runs no command that the verification did not run. The rest is found
-	// out beside the rollout, which does not wait for it.
-	found, err := claudecheck.Find(ctx, asked, inst.Exe, want, claudecheck.Needed())
-	if err != nil {
-		return fetched{inst: inst}, err
-	}
-	for _, f := range found {
-		if f.By == "" { // no verdict on the version, which is not to run on a guess
-			return fetched{inst: inst}, fmt.Errorf("whether Claude Code %s has %s could not be found out", want, f.Capability)
-		}
-	}
-	return fetched{inst: inst, found: found}, nil
+	found, err := claudecheck.Examine(ctx, cl, inst.Exe, want, m.c.Log())
+	return fetched{inst: inst, found: found}, err
 }
 
 // fetched records the download's outcome. What a verified version can do is
@@ -293,6 +325,14 @@ func (m *Module) taken(data any) {
 	now := v.Now
 	v.Asked, v.Now = false, false
 	v.SHA, v.VerifiedAt = r.inst.SHA256, m.c.Now()
+	if lacking := claudecheck.Lacking(m.needs(m.c.Settings()), claudecheck.In(r.found)); len(lacking) > 0 {
+		m.setVersion(name, rollout.StateHeld, reasonCapability)
+		m.c.Log().Warn("claudever.verify", "capability", "a new Claude Code version lacks what the services need and is not used",
+			"version", name, "lacks", claudecheck.Lacks(lacking))
+		m.tellVersions()
+		m.wantedLook()
+		return
+	}
 	m.setVersion(name, rollout.StateVerified, "")
 	m.tellVersions()
 	m.ro, m.resumed = rollout.New(name, m.active, m.c.Now()), true

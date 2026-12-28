@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/changes/confirmed"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/changes/view"
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
@@ -38,6 +39,12 @@ type Module struct {
 	// status; rebuilt at start from the open settings_rolled_back events,
 	// which are the lasting record.
 	rolledBack map[string]time.Time
+	// ran are the folders whose service was online in its present or last run.
+	ran map[string]bool
+	// needs is what settings need of a Claude Code version, and without the
+	// start options of a service without what one lacks.
+	needs   func(*settings.Set) []claudecheck.Need
+	without func(set *settings.Set, folder string, lacking []claudecheck.Need) map[string]string
 }
 
 // Option configures the module.
@@ -47,9 +54,18 @@ type Option func(*Module)
 // ("" for none), for tests.
 func WithManagedDir(dir string) Option { return func(m *Module) { m.managed = &dir } }
 
+// WithNeeds sets how the settings' needs of a Claude Code version are told, and
+// what a service's start options are without some of them; the default knows of
+// none.
+func WithNeeds(needs func(*settings.Set) []claudecheck.Need, without func(*settings.Set, string, []claudecheck.Need) map[string]string) Option {
+	return func(m *Module) { m.needs, m.without = needs, without }
+}
+
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{applies: map[string]apply{}, rolledBack: map[string]time.Time{}}
+	m := &Module{applies: map[string]apply{}, rolledBack: map[string]time.Time{},
+		needs:   func(*settings.Set) []claudecheck.Need { return nil },
+		without: func(*settings.Set, string, []claudecheck.Need) map[string]string { return nil }}
 	for _, o := range opts {
 		o(m)
 	}
@@ -64,12 +80,12 @@ func (m *Module) Name() string { return Name }
 // ones.
 func (m *Module) Start(c core.Core) error {
 	m.c = c
-	m.applies, m.rolledBack = map[string]apply{}, map[string]time.Time{}
+	m.applies, m.rolledBack, m.ran = map[string]apply{}, map[string]time.Time{}, map[string]bool{}
 	m.loc = ccsettings.NewLocator(c.Layout(), runtime.GOOS)
 	if m.managed != nil {
 		m.loc.ManagedDir = *m.managed
 	}
-	m.view = view.New(c, m.loc, m.claudeOwnOf, m.helpFor)
+	m.view = view.New(c, m.loc, m.claudeOwnOf, m.modes)
 	m.copies = confirmed.New(c)
 	if err := m.copies.Load(); err != nil {
 		return err

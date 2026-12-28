@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"maps"
@@ -36,10 +37,22 @@ const (
 // called, so the scenario has a service running on the old version first.
 func claudeSiteHost(t *testing.T, next fakeclaude.Service) (m *host, records string, release func()) {
 	t.Helper()
+	return claudeSiteHostOf(t, next, func(exe []byte) []byte { return exe })
+}
+
+// claudeSiteHostOf is claudeSiteHost with a program file of nextClaude made from
+// the stand-in's.
+func claudeSiteHostOf(t *testing.T, next fakeclaude.Service, file func([]byte) []byte) (m *host, records string, release func()) {
+	t.Helper()
 	m, records, exe := claudeFiles(t, fakeclaude.Control{Service: fakeclaude.Service{Register: true},
 		Versions: map[string]fakeclaude.Service{nextClaude: next}},
 		"NESTBOX_TEST_KEEPER_TIMER_SCALE="+versionScale, "NESTBOX_TEST_WARDEN_TIMER_SCALE="+versionScale)
 	site, plat := claudeSite(t, m)
+	standIn, err := os.ReadFile(fakeClaude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site.AddVersion(t, nextClaude, plat, file(standIn))
 	m.startSystemService()
 	m.waitStatus()
 	m.stopSystemService()
@@ -201,6 +214,35 @@ func TestASwitchToAVersionThatNeverComesOnlineIsRolledBack(t *testing.T) {
 	if runs := m.services(records); len(runs) < 3 {
 		t.Fatalf("expected the old, the new and the old service again: %+v", runs)
 	}
+	m.stopSystemService()
+}
+
+// A new version whose program file lacks what the entry's setting needs is not
+// used: the service goes on untouched, an event and the update's state say why.
+// Once the setting no longer needs it the version is taken.
+func TestAVersionThatLacksWhatASettingNeedsWaitsForTheSetting(t *testing.T) {
+	scenario(t)
+	m, records, release := claudeSiteHostOf(t, fakeclaude.Service{Register: true}, func(exe []byte) []byte {
+		return bytes.ReplaceAll(exe, []byte("--keep-environment"), []byte("--drop-environment"))
+	})
+	m.startSystemService()
+	m.waitEntry("online", isOnline)
+	release()
+	const lacks = "it lacks the start option --keep-environment, which entry.create_session needs"
+	if !eventually(func() bool {
+		return strings.Contains(m.command("events", "--all", "--json").stdout, "Claude Code "+nextClaude+" is not used: "+lacks)
+	}) {
+		t.Fatalf("no event\n%s", m.logLines("claudever"))
+	}
+	if u := m.command("update"); !strings.Contains(strings.Join(strings.Fields(u.stdout), " "), "newest version not used: "+lacks) {
+		t.Errorf("the state of the updates:\n%s", u.stdout)
+	}
+	if runs := m.services(records); len(runs) != 1 {
+		t.Fatalf("the service was touched: %+v", runs)
+	}
+	m.confirmAtTerminal("settings", "set", "entry.create_session", "true", "--now")
+	m.waitEntryVersion(nextClaude)
+	m.waitEntry("online on the new version", isOnline)
 	m.stopSystemService()
 }
 

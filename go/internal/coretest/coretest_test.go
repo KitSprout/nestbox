@@ -115,7 +115,7 @@ func TestTheFakeClaudeAndProcAnswerFromTheirFields(t *testing.T) {
 		t.Fatalf("%v %v", v, err)
 	}
 	h.Claude.SetVersion("2.1.351")
-	if _, err := claudecheck.Verify(t.Context(), h.Claude, v, nil); err == nil {
+	if err := claudecheck.Verify(t.Context(), h.Claude, v, nil); err == nil {
 		t.Fatal("verified the wrong version")
 	}
 	h.Proc.Signal(9, 15)

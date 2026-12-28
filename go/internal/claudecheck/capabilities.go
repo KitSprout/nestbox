@@ -194,7 +194,7 @@ func (f *finder) byHelp(c decl.Capability) found {
 	}
 	h := parseHelp(res)
 	has, list := of.has(h)
-	if !has && (res.Code != 0 || len(h.Options()) == 0) {
+	if !has && !isHelp(res, h) {
 		return found{Result: Unknown} // an error in the place of the help
 	}
 	return found{Result: yesIf(has), detail: list}

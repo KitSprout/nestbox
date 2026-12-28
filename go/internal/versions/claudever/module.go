@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -161,11 +162,18 @@ func WithClaude(f func(c core.Core, exe string) (claudecli.Claude, error)) Optio
 	return func(m *Module) { m.newClaude = f }
 }
 
+// WithNeeds sets what a version has to have for the services to start as the
+// settings say; the default is what nestbox needs whatever they say.
+func WithNeeds(f func(*settings.Set) []claudecheck.Need) Option {
+	return func(m *Module) { m.needs = f }
+}
+
 // Module manages the Claude Code versions.
 type Module struct {
 	c         core.Core
 	newDist   func(core.Core) (download.Dist, error)
 	newClaude func(core.Core, string) (claudecli.Claude, error)
+	needs     func(*settings.Set) []claudecheck.Need
 	dist      download.Dist
 	scale     float64 // WithTimerScale; zero is 1
 
@@ -221,6 +229,7 @@ const stateDownloading = "downloading"
 // New returns the module.
 func New(opts ...Option) *Module {
 	m := &Module{vers: map[string]*version{}, hookAt: map[string]time.Time{}, silent: map[string]time.Time{}, runLog: map[string]runLogState{}, silentRuns: map[string]int{}, told: map[string]string{}}
+	m.needs = func(*settings.Set) []claudecheck.Need { return claudecheck.Always() }
 	m.newDist = func(c core.Core) (download.Dist, error) {
 		return download.Official(c.Layout(), c.Clock(), c.Log())
 	}
@@ -288,6 +297,7 @@ func (m *Module) Start(c core.Core) error {
 		m.onlineChanged(ch)
 	}))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, m.settingsChanged))
+	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.takeNeeded() }))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.tellDelays() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	c.On(core.OnNotify(core.NotifyClaudeWanted, core.Act, m.want))
