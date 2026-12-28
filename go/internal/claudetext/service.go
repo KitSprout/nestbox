@@ -20,6 +20,39 @@ var RemoteControlOffVars = []string{
 // whether Remote Control may be used was answered with yes.
 const ConsentKey = "remoteDialogSeen"
 
+// TrustField is the key of a project's entry in the same file that says its
+// folder is trusted.
+const TrustField = "hasTrustDialogAccepted"
+
+// KeepEnvironment is the service's option that keeps its computer without a
+// first session. No help lists it (2.1.352; the service names it itself when it
+// stops), so whether a version has it is seen by the program file's own text.
+const KeepEnvironment = "--keep-environment"
+
+// VersionWord is the version in what `claude --version` prints, its first word
+// ("2.1.327 (Claude Code)"); "" when it printed none.
+func VersionWord(out string) string {
+	words := strings.Fields(out)
+	if len(words) == 0 {
+		return ""
+	}
+	return words[0]
+}
+
+// The classes of a failed turn, in the input of the StopFailure hook, that say
+// the login is the cause.
+const (
+	failedLogin        = "authentication_failed"
+	failedOrganization = "oauth_org_not_allowed"
+	failedAccount      = "account_on_hold"
+)
+
+// LoginFailed tells whether a turn that failed with that class failed for the
+// login.
+func LoginFailed(class string) bool {
+	return class == failedLogin || class == failedOrganization || class == failedAccount
+}
+
 // Exit codes of a service (Claude Code 2.1.325 on).
 const (
 	ExitCannotRegister = 69

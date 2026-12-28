@@ -22,6 +22,12 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 	format := Format{Name: "database", Label: "the database", Where: "state/nestbox.db", Writes: 2, Reads: 2,
 		Steps: []Step{{From: 1, Version: "0.4.1"}}}
 	run := func(Conversion) error { return nil }
+	pattern := Pattern{Name: "line", Doc: "A line.", Seen: "2.1.358", Without: "It is not told."}
+	capability := func(f func(*Capability)) Capability {
+		c := Capability{Name: "login", Owner: "m", Doc: "The login.", Patterns: []string{"line"}, Found: FoundByAnswer, Need: Optional, Without: "It is unknown."}
+		f(&c)
+		return c
+	}
 	for _, c := range []struct {
 		what    string
 		declare func(*Decl)
@@ -83,6 +89,38 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 		{"a kind of service twice", func(d *Decl) {
 			d.ServiceKind(ServiceKind{Name: "run", Doc: "A run."}, ServiceKind{Name: "run", Doc: "Again."})
 		}, []string{`kind of service "run" is declared by m and m`}},
+		{"a capability that says all of it", func(d *Decl) {
+			d.Pattern(pattern)
+			d.Capability(capability(func(*Capability) {}), capability(func(c *Capability) { c.Name, c.Found, c.Since = "newer", FoundByVersion, "2.1.340" }),
+				capability(func(c *Capability) { c.Name, c.Need, c.While = "asked", RequiredWhile, "m.key" }))
+		}, nil},
+		{"a capability's name", func(d *Decl) { d.Pattern(pattern); d.Capability(capability(func(c *Capability) { c.Name = "Login" })) },
+			[]string{`capability "Login": not a lowercase name`}},
+		{"a capability twice", func(d *Decl) {
+			d.Pattern(pattern)
+			d.Capability(capability(func(*Capability) {}), capability(func(*Capability) {}))
+		},
+			[]string{`capability "login" is declared by m and m`}},
+		{"a capability that says nothing", func(d *Decl) { d.Capability(Capability{Name: "login"}) }, []string{
+			`capability "login": what it is and what holds without it must be one sentence each, starting with a capital letter`,
+			`capability "login": it does not say whose it is`, `capability "login": it does not say how it is found out`,
+			`capability "login": it does not say whether it is required`}},
+		{"a capability of a pattern that is none", func(d *Decl) { d.Capability(capability(func(*Capability) {})) },
+			[]string{`capability "login": no pattern line`}},
+		{"a capability by the version without one", func(d *Decl) {
+			d.Pattern(pattern)
+			d.Capability(capability(func(c *Capability) { c.Found = FoundByVersion }), capability(func(c *Capability) { c.Name, c.Since = "other", "2.1.340" }))
+		}, []string{`capability "login": the first version that has it goes with one found out by the version, and with no other`,
+			`capability "other": the first version that has it goes with one found out by the version, and with no other`}},
+		{"a capability for a setting", func(d *Decl) {
+			d.Pattern(pattern)
+			d.Capability(capability(func(c *Capability) { c.Need = RequiredWhile }), capability(func(c *Capability) { c.Name, c.While = "other", "m.key" }))
+		}, []string{`capability "login": a settings key goes with one required while a setting needs it, and with no other`,
+			`capability "other": a settings key goes with one required while a setting needs it, and with no other`}},
+		{"a pattern that says nothing", func(d *Decl) { d.Pattern(Pattern{Name: "line", Texts: []string{""}}) }, []string{
+			`pattern "line": what it is and what holds without it must be one sentence each, starting with a capital letter`,
+			`pattern "line": the version or the day it was last seen is missing`, `pattern "line": an empty text`}},
+		{"a pattern twice", func(d *Decl) { d.Pattern(pattern, pattern) }, []string{`pattern "line" is declared by m and m`}},
 		{"a format twice", func(d *Decl) { d.Format(format, format) }, []string{`format "database" is declared by m and m`}},
 		{"a format's words", func(d *Decl) { d.Format(Format{Name: "database", Writes: 1, Reads: 1}) },
 			[]string{`format "database": needs a lowercase name, what a person calls it and where it lies`}},

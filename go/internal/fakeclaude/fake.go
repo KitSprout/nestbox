@@ -1,5 +1,5 @@
 // Package fakeclaude is the stand-in for the Claude Code executable in
-// nestbox's tests. It imitates the parts nestbox runs: --version,
+// nestbox's tests. It imitates the parts nestbox runs: --version, --help,
 // remote-control --help, remote-control as a service, auth status (--json and
 // --text), auth login on a terminal, plugin commands (recorded only), and
 // print mode with stream-json input
@@ -37,6 +37,11 @@ import (
 //go:embed help-2.1.358.txt
 var helpText string
 
+// claudeHelpText is what claude --help of DefaultVersion prints.
+//
+//go:embed claude-help-2.1.358.txt
+var claudeHelpText string
+
 // DefaultHelp is the remote-control --help text the stand-in prints unless
 // the control file replaces it: the help of DefaultVersion.
 func DefaultHelp() string { return helpText }
@@ -47,6 +52,12 @@ func CheckOutput(args ...string) []byte {
 	switch strings.Join(args, " ") {
 	case "remote-control --help":
 		return []byte(helpText)
+	case "--help":
+		return []byte(claudeHelpText)
+	case "workspace-trust --json --trust-only":
+		return []byte(`{"trusted":false,"directory":"/srv/work"}`)
+	case "auth status --text":
+		return []byte("Sign-in ends: between 2027-01-28 and 2027-01-30 (2027-01-30T10:00:00.000Z)\n")
 	case "auth status --json":
 		return []byte(`{"loggedIn": true, "authMethod": "claude.ai"}`)
 	}
@@ -244,6 +255,9 @@ func Main() {
 		} else {
 			fmt.Printf("%s (Claude Code)\n", c.Version)
 		}
+	case len(args) == 1 && args[0] == "--help":
+		begin(c, "claude-help", args, "")
+		fmt.Print(claudeHelpText)
 	case args[0] == "remote-control" && has(args, "--help"):
 		begin(c, "help", args, "")
 		printHelp(c)

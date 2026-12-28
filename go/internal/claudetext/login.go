@@ -27,6 +27,9 @@ func (l Login) Format(f fmt.State, _ rune) {
 	fmt.Fprintf(f, "login (logged in: %v, method: %q)", l.LoggedIn, l.Method)
 }
 
+// MethodClaudeAI is the method of a login that Remote Control takes.
+const MethodClaudeAI = "claude.ai"
+
 // ErrNoLoggedIn says that a status does not tell whether anyone is logged in.
 var ErrNoLoggedIn = errors.New("no boolean loggedIn")
 
@@ -88,8 +91,11 @@ func stringField(doc map[string]json.RawMessage, key string) (string, bool) {
 	return s, true
 }
 
+// signInEnds begins the line about the login's end.
+const signInEnds = "Sign-in ends:"
+
 // windowPresent finds a line about the login's end, readable or not.
-var windowPresent = regexp.MustCompile(`(?mi)^\s*Sign-in ends:.*$`)
+var windowPresent = regexp.MustCompile(`(?mi)^\s*` + signInEnds + `.*$`)
 
 // LoginWindowLine is the line of `claude auth status --text` about the login's
 // end, readable or not; ok is false when there is none.
@@ -100,7 +106,7 @@ func LoginWindowLine(text []byte) (line []byte, ok bool) {
 
 // windowLine finds the line that gives the login's end as a window, with the
 // exact later end in brackets when Claude Code adds it.
-var windowLine = regexp.MustCompile(`(?mi)^\s*Sign-in ends:\s*between\s+(.+?)\s+and\s+(.+?)(?:\s*\(([^)]*)\))?\.?\s*$`)
+var windowLine = regexp.MustCompile(`(?mi)^\s*` + signInEnds + `\s*between\s+(.+?)\s+and\s+(.+?)(?:\s*\(([^)]*)\))?\.?\s*$`)
 
 // windowLayouts are the forms of a time the window line may use. A form
 // without a zone is read in the host's zone; a form without a time of day

@@ -148,7 +148,7 @@ func (c *FakeClaude) Short(_ context.Context, args ...string) (claudecli.Printed
 		return claudecli.Printed{}, c.err
 	case out == nil:
 		return claudecli.Printed{}, fmt.Errorf("the fake Claude Code knows no command %q", args)
-	case args[0] == "auth":
+	case args[0] == "auth" && args[len(args)-1] == "--json":
 		out, _ = json.Marshal(map[string]any{"loggedIn": c.auth.LoggedIn, "authMethod": c.auth.Method})
 	}
 	return claudecli.Printed{Stdout: out}, nil

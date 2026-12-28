@@ -81,6 +81,9 @@ type defScan struct {
 	handsOn  []handing                  // the parameters to follow
 
 	nameUses []nameUse // the uses of members by their names
+
+	patterns []claudePattern // what the patterns say tells them (claudetexts.go)
+	written  []writtenText   // the texts and JSON names of the program
 }
 
 func stepDefinitions(e *env, r *report) {
@@ -102,6 +105,7 @@ func checkDefinitions(e *env, tm *typedModule) ([]string, string) {
 	s := scanDefinitions(e, tm)
 	s.judge()
 	s.judgeFixed(defaultTwice, !e.partial)
+	s.judgePatterns()
 	var out []string
 	for p := range s.problems {
 		out = append(out, p)
@@ -138,6 +142,7 @@ func scanDefinitions(e *env, tm *typedModule) *defScan {
 			for _, f := range p.files {
 				s.scanFile(e, tm, p, f)
 				s.fixed(e, tm, p, f)
+				s.texts(e, tm, p, f)
 			}
 		}
 		s.handOn()

@@ -7,15 +7,13 @@ import (
 	"os"
 	"slices"
 
-	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 )
 
 // KeepsEnvironment reports whether the Claude Code program file exe knows
-// claudecli.KeepEnvironment. The option is not in the remote-control help
-// (2.1.352; the service names it itself when it stops), so the program file's
-// own text is searched; it has been there since 2.1.339.
+// claudetext.KeepEnvironment; it has been there since 2.1.339.
 func KeepsEnvironment(ctx context.Context, exe string) (bool, error) {
-	held, err := HoldsTexts(ctx, exe, claudecli.KeepEnvironment)
+	held, err := HoldsTexts(ctx, exe, claudetext.KeepEnvironment)
 	return err == nil && held[0], err
 }
 

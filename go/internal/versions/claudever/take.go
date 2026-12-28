@@ -203,6 +203,8 @@ type fetched struct {
 	// program file could not be read for it, which is no verdict on it.
 	keeps    bool
 	keepsErr error
+	// found is what the version can do, for the module that keeps it.
+	found []claudecheck.Finding
 }
 
 // fetch downloads the version through its signed manifest and verifies it
@@ -220,11 +222,15 @@ func (m *Module) fetch(ctx context.Context, want claudecli.Version) (fetched, er
 	if err != nil {
 		return fetched{inst: inst}, err
 	}
-	if _, err := claudecheck.Verify(ctx, cl, want, m.c.Log()); err != nil {
+	asked := claudecheck.Once(cl)
+	if _, err := claudecheck.Verify(ctx, asked, want, m.c.Log()); err != nil {
 		return fetched{inst: inst}, err
 	}
 	r := fetched{inst: inst}
 	r.keeps, r.keepsErr = claudecheck.KeepsEnvironment(ctx, inst.Exe)
+	if r.found, err = claudecheck.Find(ctx, asked, inst.Exe, want, claudecheck.Capabilities); err != nil {
+		return fetched{inst: inst}, err // the warden ends
+	}
 	return r, nil
 }
 
@@ -241,6 +247,7 @@ func (m *Module) fetched(name string, r fetched, err error) {
 		// Wrong release content: nothing is placed, the version in use stays.
 		delete(m.vers, name)
 		defer m.wantedLook()
+		defer m.tellVersions()
 		m.write(func(*store.Tx) error {
 			m.saveVersion(name)
 			m.c.Emit(codeCheckFailed, events.Occurrence{Key: name, Form: formBadRelease,
@@ -258,12 +265,14 @@ func (m *Module) fetched(name string, r fetched, err error) {
 			"version", name)
 		delete(m.vers, name)
 		m.saveVersion(name)
+		m.tellVersions()
 		m.wantedLook()
 		return
 	}
 	m.setKeeps(name, r.keeps, r.keepsErr)
 	v.SHA, v.VerifiedAt = r.inst.SHA256, m.c.Now()
 	m.setVersion(name, rollout.StateVerified, "")
+	m.c.Notify(core.NotifyClaudeChecked, core.ClaudeChecked{Version: name, Found: r.found})
 	m.ro, m.resumed = rollout.New(name, m.active, m.c.Now()), true
 	m.ro.Now = now
 	m.saveState()

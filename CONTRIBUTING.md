@@ -39,7 +39,7 @@ Other checks, when their part changes:
 | --- | --- |
 | `scripts/` (release and install scripts) | `sh tests/release/test-release.sh` and `sh tests/release/test-install.sh` |
 | `site/`, or the form of `docs/commands.md`, `events.md`, `settings.md` or `mcp.md` | `python3 tests/site/test_site.py`; build the site and open both languages, as [docs/development.md](docs/development.md#the-product-page) says |
-| where a folder's trust is recorded (`go/internal/claudecli/trust.go`, `go/internal/claudetext/trust.go`, `go/internal/fsx/trustkey.go`), or a new Claude Code version | `cd go && NESTBOX_REAL_CLAUDE=<full path of claude> go test -count=1 ./internal/claudecli -run RealClaude`; several paths are divided by colons; it uses a home of its own and needs no login |
+| how it is found out what a Claude Code version can do (`go/internal/claudecheck`), where a folder's trust is recorded (`go/internal/claudecli/trust.go`, `go/internal/claudetext/trust.go`, `go/internal/fsx/trustkey.go`), or a new Claude Code version | `cd go && NESTBOX_REAL_CLAUDE=<full path of claude> go test -count=1 ./internal/claudecli ./internal/claudecheck -run RealClaude`; several paths are divided by colons; it uses a home of its own and needs no login |
 | `tools/livecheck/` | `cd tools/livecheck && go test ./...` |
 | `tools/perf/` | `cd tools/perf && go test ./...` |
 | `tools/report/` | `cd tools/report && go test ./...` |

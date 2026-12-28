@@ -210,8 +210,28 @@ func (m *Module) sweep(any) {
 			}
 			return nil
 		})
+		m.tellVersions()
 		m.c.Log().Info("claudever.sweep", "unused Claude Code versions deleted", "versions", slices.Sorted(slices.Values(removed)))
 	})
+}
+
+// tellVersions says which versions are there. The row of a bad or held one
+// stays when its executable is deleted; it is not there then. A version below
+// the minimum runs no service.
+func (m *Module) tellVersions() {
+	var list []core.ClaudeVersion
+	for name, v := range m.vers {
+		put := v.State == rollout.StateBad || v.State == rollout.StateHeld
+		if v.State == stateDownloading {
+			continue
+		}
+		if _, err := os.Lstat(m.c.Layout().ClaudeExe(name)); put && err != nil {
+			continue
+		}
+		list = append(list, core.ClaudeVersion{Version: name, Usable: v.State != rollout.StateBad && !belowMinimum(name)})
+	}
+	slices.SortFunc(list, func(a, b core.ClaudeVersion) int { return compareStrings(a.Version, b.Version) })
+	m.c.Notify(core.NotifyClaudeVersions, list)
 }
 
 // processes follows the session processes of a folder's service: one

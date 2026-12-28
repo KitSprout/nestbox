@@ -2,6 +2,7 @@ package claudetext
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -17,5 +18,15 @@ func TestPermissionModesInOtherForms(t *testing.T) {
 		if got := ParseHelp(text).PermissionModes; !reflect.DeepEqual(got, want) {
 			t.Errorf("%q: modes %q, want %q", text, got, want)
 		}
+	}
+}
+
+// An option at the beginning of a description's line is mentioned, not defined;
+// neither is a line of a list.
+func TestOnlyTheLinesOfTheOptionsDefineThem(t *testing.T) {
+	h := ParseHelp("Usage: claude [options]\n\n- one thing\n\nOptions:\n  -p, --print           Print it, with\n                        --stream or\n" +
+		"                        --output-format=stream-json)\n  --[no-]chrome         In Chrome\n  --debug[=<filter>]    Debug\n")
+	if got := h.Options(); !slices.Equal(got, []string{"--chrome", "--debug", "--no-chrome", "--print", "-p"}) {
+		t.Errorf("%q", got)
 	}
 }

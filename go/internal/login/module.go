@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -408,8 +409,7 @@ func (m *Module) onStopFailure(s core.Signal) {
 	if json.Unmarshal(s.Payload, &p) != nil {
 		return
 	}
-	switch p.Error {
-	case "authentication_failed", "oauth_org_not_allowed", "account_on_hold":
+	if claudetext.LoginFailed(p.Error) {
 		m.c.Log().Info("login.check", "a turn ended with an authentication error; the login is read", "folder", s.Folder, "class", p.Error)
 		m.read()
 	}

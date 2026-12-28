@@ -38,7 +38,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | foundation 5 | `events`, `claudecheck`, `manifest` | foundation 1-4 | |
   | extension | `extension` | foundation 1-5 | until extensions run through the warden |
   | core | `core` | foundation; a sub-package of `core` never imports `core` itself | |
-  | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `capabilities`: planned; `versions`: until the two parts of the updates are one; `claudever` and `selfupdate` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
+  | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `versions`: until the two parts of the updates are one; `claudever` and `selfupdate` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
   | front ends | `cli`, `hook`, `mcp`, `setup` | foundation | |
   | keeper | `keeper` | foundation without `store` and `events` | |
   | wiring | `app` | everything above except test support; `main`, the module's root, imports `app` alone | |
@@ -108,6 +108,12 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     what is handled is declared;
   - limits and long-kept formats (`decl.Limit`, `decl.Format` values): lowercase names;
   - kinds of service (`decl.ServiceKind` values): a lowercase name and a non-empty `Doc`;
+  - what of Claude Code nestbox relies on (`decl.Capability` and `decl.Pattern` values): a lowercase name and a
+    non-empty `Doc`; the texts of a pattern are constants, and no package but `claudetext` holds one: neither a text
+    with one of the pattern's `Texts` in it, nor a part of such a text (of more than one word, from 12 characters on),
+    nor one of its `Words` as a whole text or as the name of a JSON field. A pattern that stands in another package
+    names it in `In`. The message of a debug log's line (`claudetext.DebugLine.Msg`) is read in `claudetext` alone, so
+    that a line that is registered nowhere is not matched elsewhere either. The test support is free;
   - hook events (`decl.HookEvent` values): a name as Claude Code writes it, a non-empty `Doc`, and a subscription to it
     (`OnSignal` or `OnHandSignal` of the core) somewhere, and what is subscribed to is declared; a subscription
     to every declared one, and one in the test support, is no use;
@@ -184,7 +190,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `BeforeHello` | hello check | a check that a new warden passes before it answers the keeper |
   <!-- end contributors table -->
 
-  It cannot see: a name built at run time (such a declaration fails, so names stay constants; the commands of an
+  It cannot see: a text of Claude Code that is registered nowhere, but in a debug log's line, or one that is put
+  together at run time or written in other letters; a name built at run time (such a declaration fails, so names stay constants; the commands of an
   installed extension, which `cli` makes while the program runs, are none of its declarations); whether an operation
   has more than one handler (the warden refuses a second one when it starts); whether the declared names match the
   reference documents (the generated reference is compared with them); a fixed value written a second time under

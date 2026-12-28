@@ -3,6 +3,7 @@ package claudetext
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -45,18 +46,28 @@ func ParseHelp(text string) Help {
 	return Help{options: helpOptions(text), PermissionModes: modes}
 }
 
+// optionLine finds the lines that begin with an option, and how far in.
+var optionLine = regexp.MustCompile(`(?m)^( *)(--?[A-Za-z\[].*)$`)
+
 // helpOptions collects the options a help text defines: the leading
-// dash-words of lines that start with a dash ("-c, --continue" gives both,
+// dash-words of lines that start with an option ("-c, --continue" gives both,
 // "--debug[=<filter>]" gives --debug, "--[no-]chrome" gives --chrome and
-// --no-chrome), not options merely mentioned in descriptions.
+// --no-chrome), not options merely mentioned in descriptions, whose lines stand
+// further in.
 func helpOptions(help string) map[string]bool {
 	opts := map[string]bool{}
-	for _, line := range strings.Split(help, "\n") {
-		t := strings.TrimSpace(line)
-		if !strings.HasPrefix(t, "-") {
+	lines := optionLine.FindAllStringSubmatch(help, -1)
+	in := 0
+	for i, l := range lines {
+		if i == 0 || len(l[1]) < in {
+			in = len(l[1])
+		}
+	}
+	for _, l := range lines {
+		if len(l[1]) > in {
 			continue
 		}
-		for _, f := range strings.Fields(t) {
+		for _, f := range strings.Fields(l[2]) {
 			f = strings.TrimSuffix(f, ",")
 			if !strings.HasPrefix(f, "-") {
 				break

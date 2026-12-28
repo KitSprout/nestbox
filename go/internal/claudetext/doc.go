@@ -6,6 +6,9 @@
 // an output or an answer matches no text itself. What follows from a value is
 // decided where it is used.
 //
-// It imports nothing of the program and stands low in the foundation, so that
+// Each of them is registered in Patterns, with the version it was last seen in
+// and what holds without it.
+//
+// It imports the declarations alone and stands low in the foundation, so that
 // every reader above may use it.
 package claudetext

@@ -2,6 +2,8 @@ package integration
 
 import (
 	"context"
+	"database/sql"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/download"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/fakerelease"
@@ -120,7 +123,55 @@ func TestAVersionSwitchWithAServiceRunning(t *testing.T) {
 	if ev := m.command("events", "--all", "--json"); strings.Contains(ev.stdout, "version_rolled_back") {
 		t.Fatalf("a rollback event after a good switch\n%s", ev.stdout)
 	}
+	// What each of the two can do was found out, the first one's at the
+	// warden's start, and by the next warden nothing again.
+	found := capabilitiesOf(t, m)
+	if len(found[activeClaude]) != len(claudecheck.Capabilities) || len(found[nextClaude]) != len(claudecheck.Capabilities) {
+		t.Errorf("found out: %v", found)
+	}
+	for _, v := range []string{activeClaude, nextClaude} {
+		if r := found[v]["permission_mode"]; !strings.HasPrefix(r, "yes help ") || strings.HasSuffix(r, " 0") {
+			t.Errorf("the permission modes of %s: %q", v, r)
+		}
+	}
 	m.stopSystemService()
+	m.startSystemService()
+	m.waitEntry("online after a restart", isOnline)
+	if again := capabilitiesOf(t, m); !maps.EqualFunc(found, again, maps.Equal) {
+		t.Errorf("found out again after a restart:\n%v\n%v", found, again)
+	}
+	m.stopSystemService()
+}
+
+// capabilitiesOf are the rows of what each Claude Code version can do: the
+// result, what told it and when.
+func capabilitiesOf(t *testing.T, m *host) map[string]map[string]string {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+under.layout(m.home).DB()+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT version, capability, result || ' ' || found_by || ' ' || at FROM versions_capabilities`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	out := map[string]map[string]string{}
+	for rows.Next() {
+		var version, name, found string
+		if err := rows.Scan(&version, &name, &found); err != nil {
+			t.Fatal(err)
+		}
+		if out[version] == nil {
+			out[version] = map[string]string{}
+		}
+		out[version][name] = found
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // The new version's service never comes online: the entry goes back to the
