@@ -8,11 +8,12 @@ import (
 	"strings"
 )
 
-// Help is what `claude remote-control --help` lists: the options it defines
-// and the permission modes of --permission-mode, in its order.
+// Help is what a help of Claude Code lists: the options it defines, the
+// permission modes of --permission-mode, in its order, and the commands.
 type Help struct {
 	options         map[string]bool
 	PermissionModes []string
+	Commands        []string
 }
 
 // Has reports whether the help defines the option opt ("--spawn", "-c").
@@ -46,10 +47,10 @@ func (h Help) Missing(want []string) []string {
 	return out
 }
 
-// ParseHelp reads a remote-control help text.
+// ParseHelp reads a help text.
 func ParseHelp(text string) Help {
 	modes, _ := permissionModes(text)
-	return Help{options: helpOptions(text), PermissionModes: modes}
+	return Help{options: helpOptions(text), PermissionModes: modes, Commands: ParseCommands(text)}
 }
 
 // helpOptions collects the options a help text defines: the leading

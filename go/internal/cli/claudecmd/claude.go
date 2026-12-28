@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
@@ -40,11 +41,12 @@ const entryFolder = "entry"
 // claudeHere is where nestbox claude was run and what it opens there, as the
 // warden's query gives it.
 type claudeHere struct {
-	Folder        string `json:"folder"`
-	Version       string `json:"version"`
-	Exe           string `json:"exe"`
-	ConfigDir     string `json:"config_dir"`
-	RemoteControl bool   `json:"remote_control"`
+	Folder        string   `json:"folder"`
+	Version       string   `json:"version"`
+	Exe           string   `json:"exe"`
+	ConfigDir     string   `json:"config_dir"`
+	RemoteControl bool     `json:"remote_control"`
+	Commands      []string `json:"commands"`
 }
 
 // Open opens Claude Code in the current folder, when a listed folder
@@ -78,7 +80,7 @@ func Open(r *console.Run, args []string) int {
 		}
 		r.ErrOut.Diagnostic("warning", why+"; Claude Code opens without it.")
 	}
-	plan := planClaude(args, here.RemoteControl, r.Env.Terminal)
+	plan := planClaude(args, here.Commands, here.RemoteControl, r.Env.Terminal)
 	if plan.listed && up {
 		// A refusal (run by a session, no terminal of its own) does not stop
 		// the opening: the session is then not in the list.
@@ -185,12 +187,6 @@ func askClaude(r *console.Run, op string, args any) (api.Response, error) {
 	}
 }
 
-// claudeCommands are Claude Code's own commands: with one of them as the
-// first word no session opens.
-var claudeCommands = []string{"accept-program", "agents", "attach", "auth", "auto-mode", "bridge", "daemon", "doctor", "gateway", "import",
-	"install", "kill", "logs", "mcp", "plugin", "plugins", "project", "purge", "rc", "remote", "remote-control",
-	"respawn", "rm", "sandbox", "self-hosted-runner", "setup-token", "stop", "sync", "ultrareview", "update", "upgrade"}
-
 // Claude Code's options that open no session in this terminal, and those
 // that say which session opens.
 var (
@@ -209,10 +205,11 @@ type claudePlan struct {
 
 // planClaude adds to the user's arguments, which all stay as they are,
 // --remote-control and the id of a new session. Nothing is added, and nothing
-// is listed, when no session opens in this terminal.
-func planClaude(user []string, remoteControl, terminal bool) claudePlan {
+// is listed, when no session opens in this terminal. warden are the names of
+// commands that the warden read, which count beside the built-in ones.
+func planClaude(user, warden []string, remoteControl, terminal bool) claudePlan {
 	plain := claudePlan{args: user}
-	if !terminal || len(user) > 0 && slices.Contains(claudeCommands, user[0]) {
+	if !terminal || claudetext.RunsCommand(user, slices.Concat(claudetext.CommandNames, warden)) {
 		return plain
 	}
 	end := len(user) // the options end at a "--"

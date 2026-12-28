@@ -28,13 +28,15 @@ type HereArgs struct {
 // HereReply is the listed folder that holds the place ("" when none does)
 // and what nestbox claude opens there: the Claude Code version in use and
 // its executable ("" when there is none), Claude Code's config folder when
-// install set one, and whether Remote Control is on.
+// install set one, whether Remote Control is on, and the names of that
+// version's own commands, none while they are not known.
 type HereReply struct {
-	Folder        string `json:"folder"`
-	Version       string `json:"version"`
-	Exe           string `json:"exe"`
-	ConfigDir     string `json:"config_dir"`
-	RemoteControl bool   `json:"remote_control"`
+	Folder        string   `json:"folder"`
+	Version       string   `json:"version"`
+	Exe           string   `json:"exe"`
+	ConfigDir     string   `json:"config_dir"`
+	RemoteControl bool     `json:"remote_control"`
+	Commands      []string `json:"commands,omitempty"`
 }
 
 // here answers with the version in use, during a rollout too: the one being
@@ -49,6 +51,9 @@ func (m *Module) here(call *core.Call) {
 	r := HereReply{Version: m.active, RemoteControl: keyRemoteControl.Get(m.c.Settings())}
 	if m.active != "" {
 		r.Exe = lay.ClaudeExe(m.active)
+		if f, known := core.Capability(m.c, m.active, "command_names"); known {
+			r.Commands = f.Detail
+		}
 	}
 	if lay.ConfigDirFromEnv {
 		r.ConfigDir = lay.ConfigDir

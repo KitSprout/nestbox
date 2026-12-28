@@ -340,13 +340,15 @@ func TestARestartOnRequestBeginsTheServicesRecordAnew(t *testing.T) {
 	restarts("every folder's", 0)
 	f.online("a")
 
+	// What nestbox or the computer brings about leaves the figure.
+	crash()
 	f.w.idle("a")
 	f.m.order("a", restartOffline, false, nil)
 	f.h.Settle()
 	restarts("a folder that was offline", 1)
 	f.online("a")
 	f.h.RestartKeeper()
-	restarts("the system started again", 2)
+	restarts("the system started again", 1)
 }
 
 // A folder held for a cause that shows only by starting gets one start for the

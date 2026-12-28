@@ -105,6 +105,9 @@ func TestAGoodVersionHasEveryCapability(t *testing.T) {
 	if d := got["usage_options"].Detail; !slices.Contains(d, "--no-session-persistence") {
 		t.Errorf("the options of claude read: %q", d)
 	}
+	if d := got["command_names"].Detail; !slices.Contains(d, "mcp") || !slices.Contains(d, "upgrade") || slices.Contains(d, "prompt") {
+		t.Errorf("the commands read: %q", d)
+	}
 }
 
 func TestWhatAVersionLacksIsFoundOutByEachWay(t *testing.T) {
@@ -131,6 +134,7 @@ func TestWhatAVersionLacksIsFoundOutByEachWay(t *testing.T) {
 		{"no option of a service", "2.1.358", map[string]claudecli.Printed{askHelp: without(askHelp, "--capacity")}, both, []string{"start_options"}},
 		{"no modes", "2.1.358", map[string]claudecli.Printed{askHelp: without(askHelp, "acceptEdits")}, both, []string{"permission_mode"}},
 		{"no option of a usage read", "2.1.358", map[string]claudecli.Printed{askClaude: without(askClaude, "--no-session-persistence")}, both, []string{"usage_options"}},
+		{"no command in the help", "2.1.358", map[string]claudecli.Printed{askClaude: without(askClaude, "Commands:")}, both, []string{"command_names"}},
 		{"no text", "2.1.358", nil, both[1:], []string{"keep_environment"}},
 		{"nor the other", "2.1.358", nil, nil, []string{"keep_environment", "consent_key"}},
 		{"no loggedIn", "2.1.358", map[string]claudecli.Printed{askLogin: out(`{"authMethod": "claude.ai"}`)}, both, []string{"login_state"}},
@@ -181,7 +185,8 @@ func TestNoAnswerIsNoVerdict(t *testing.T) {
 		{"the service's help", askHelp, nil, exe, []string{"start_options", "permission_mode"}},
 		{"an error for the service's help", "", map[string]claudecli.Printed{askHelp: broken}, exe, []string{"start_options", "permission_mode"}},
 		{"an empty help", "", map[string]claudecli.Printed{askHelp: {}}, exe, []string{"start_options", "permission_mode"}},
-		{"the help of claude", askClaude, nil, exe, []string{"usage_options"}},
+		{"the help of claude", askClaude, nil, exe, []string{"usage_options", "command_names"}},
+		{"an error for the help of claude", "", map[string]claudecli.Printed{askClaude: broken}, exe, []string{"usage_options", "command_names"}},
 		{"the login", askLogin, nil, exe, account},
 		{"an error for the login", "", map[string]claudecli.Printed{askLogin: broken}, exe, account},
 		{"another exit code", "", map[string]claudecli.Printed{askLogin: {Stdout: []byte(`{}`), Code: 2}}, exe,
@@ -282,6 +287,9 @@ func TestACommandIsRunOnceForBoth(t *testing.T) {
 }
 
 func TestEveryCapabilityHasTheMeansToFindItOut(t *testing.T) {
+	if slices.ContainsFunc(Needed(), func(c decl.Capability) bool { return c.Name == "command_names" }) {
+		t.Error("a version is held for the names of its commands")
+	}
 	for _, c := range Capabilities {
 		_, help := helps[c.Name]
 		_, answer := answers[c.Name]
