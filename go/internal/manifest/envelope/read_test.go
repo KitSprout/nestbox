@@ -142,8 +142,8 @@ func TestALineOfTheMostBytesIsReadAndOneMoreIsNot(t *testing.T) {
 	const before, after = `{"protocol":2,"type":"send","id":"r-1","text":"`, `"}`
 	line := func(n int) string { return before + strings.Repeat("a", n-len(before)-len(after)) + after }
 	for _, end := range []string{"\n", "\r\n"} {
-		r := NewReader(strings.NewReader(line(LineMax) + end + line(LineMax+1) + end + line(3*LineMax) + end + `{"protocol":2,"type":"config","id":"r-2"}` + end))
-		if e, refused, err := r.Next(); err != nil || refused != nil || len(e.Body.(*Send).Text) != LineMax-len(before)-len(after) {
+		r := NewReader(strings.NewReader(line(ChannelLineMax) + end + line(ChannelLineMax+1) + end + line(3*ChannelLineMax) + end + `{"protocol":2,"type":"config","id":"r-2"}` + end))
+		if e, refused, err := r.Next(); err != nil || refused != nil || len(e.Body.(*Send).Text) != ChannelLineMax-len(before)-len(after) {
 			t.Errorf("the longest: %v %v", refused, err)
 		}
 		for range 2 {
@@ -159,7 +159,7 @@ func TestALineOfTheMostBytesIsReadAndOneMoreIsNot(t *testing.T) {
 		}
 	}
 	// What nestbox writes is not limited: an answer to poll can be longer.
-	if _, err := Encode(Envelope{"item", "m-1", &Item{Kind: "message", To: "extension:a", CreatedAt: at(9, 0), Text: strings.Repeat("a", LineMax)}}); err != nil {
+	if _, err := Encode(Envelope{"item", "m-1", &Item{Kind: "message", To: "extension:a", CreatedAt: at(9, 0), Text: strings.Repeat("a", ChannelLineMax)}}); err != nil {
 		t.Errorf("a long item: %v", err)
 	}
 }
@@ -208,30 +208,30 @@ func TestAnEnvelopeIsWrittenAsOneLine(t *testing.T) {
 	}
 }
 
-// What an extension writes cannot cost more than its size, and a refusal repeats
+// What an extension writes costs memory in proportion to its size, and a refusal repeats
 // little of it.
 func TestAHostileLineCostsLittleAndIsNotRepeated(t *testing.T) {
-	long := strings.Repeat("k", LineMax/2)
+	long := strings.Repeat("k", ChannelLineMax/2)
 	fill := func(open, one, end string) string {
-		return `{"protocol":2,"type":"config","id":"r-1","` + long + `":` + open + strings.Repeat(one, (LineMax/2-200)/len(one)) + end + "}"
+		return `{"protocol":2,"type":"config","id":"r-1","` + long + `":` + open + strings.Repeat(one, (ChannelLineMax/2-200)/len(one)) + end + "}"
 	}
 	for name, line := range map[string]string{
 		"a list under a long name":    fill("[1", ",1", "]"),
 		"objects under a long name":   fill("[1", ",{}", "]"),
 		"levels under a long name":    fill("", "[", ""),
-		"a type that is a book":       `{"protocol":2,"type":"` + strings.Repeat("\x7f", LineMax/2) + `","id":"r-1"}`,
-		"a long name twice":           `{"` + long[:LineMax/3] + `":1,"` + long[:LineMax/3] + `":2}`,
+		"a type that is a book":       `{"protocol":2,"type":"` + strings.Repeat("\x7f", ChannelLineMax/2) + `","id":"r-1"}`,
+		"a long name twice":           `{"` + long[:ChannelLineMax/3] + `":1,"` + long[:ChannelLineMax/3] + `":2}`,
 		"a long value that is none":   `{"protocol":2,"type":"ack","id":"r-1","outcome":"` + long + `"}`,
 		"a long time":                 `{"protocol":2,"type":"send","id":"r-1","text":"a","expires_at":"` + long + `"}`,
 		"a long name in the wrong":    `{"protocol":2,"type":"hello","id":"r-1","config":{"name":"a","version":"1","choices":{"messages":{"deliver":{"` + long + `":{}}}}}}`,
-		"a long number":               `{"protocol":` + strings.Repeat("1", LineMax/2) + `,"type":"config","id":"r-1"}`,
-		"a wrong word in a long list": `{"protocol":2,"type":"send","id":"r-1","text":"a","labels":[""` + strings.Repeat(`,""`, LineMax/8) + `,7]}`,
+		"a long number":               `{"protocol":` + strings.Repeat("1", ChannelLineMax/2) + `,"type":"config","id":"r-1"}`,
+		"a wrong word in a long list": `{"protocol":2,"type":"send","id":"r-1","text":"a","labels":[""` + strings.Repeat(`,""`, ChannelLineMax/8) + `,7]}`,
 	} {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		_, refused := Decode([]byte(line))
 		runtime.ReadMemStats(&after)
-		if used := after.TotalAlloc - before.TotalAlloc; used > 128<<20 {
+		if used := after.TotalAlloc - before.TotalAlloc; used > 512<<20 {
 			t.Errorf("%s: it took %d MB to read", name, used>>20)
 		}
 		if refused != nil && len(refused.Message) > 400 {

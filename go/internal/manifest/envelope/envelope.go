@@ -21,11 +21,11 @@ import (
 )
 
 const (
-	// LineMax is the most bytes of a line that an extension writes, without the
+	// ChannelLineMax is the most bytes of a line that an extension writes, without the
 	// line break.
 	//
 	//nestbox:fixed ext_line_max
-	LineMax = 1 << 20
+	ChannelLineMax = 1 << 20
 	// idMax is the most characters of an envelope's id.
 	idMax = 64
 )
@@ -156,14 +156,14 @@ func (e *Envelope) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// Decode reads one envelope: one whole JSON object in UTF-8 of at most LineMax
+// Decode reads one envelope: one whole JSON object in UTF-8 of at most ChannelLineMax
 // bytes, no name twice in an object, of a type there is, with the fields its type
 // needs, each of its form. A field that is not known is passed over, and null is a
 // field left out but where its form says that null means something. With the error
 // it gives what could be read of the type and the id, for the answer.
 func Decode(line []byte) (Envelope, *Error) {
-	if line = bytes.TrimSpace(line); len(line) > LineMax {
-		return Envelope{}, Refuse(BadArguments, "the line is longer than %d bytes", LineMax)
+	if line = bytes.TrimSpace(line); len(line) > ChannelLineMax {
+		return Envelope{}, Refuse(BadArguments, "the line is longer than %d bytes", ChannelLineMax)
 	}
 	return decodeAny(line)
 }
@@ -290,7 +290,7 @@ func (r *Reader) Next() (e Envelope, refused *Error, err error) {
 		case err != nil:
 			return Envelope{}, Refuse(BadArguments, "the last line has no end"), nil
 		case long:
-			return Envelope{}, Refuse(BadArguments, "the line is longer than %d bytes", LineMax), nil
+			return Envelope{}, Refuse(BadArguments, "the line is longer than %d bytes", ChannelLineMax), nil
 		default:
 			e, refused := Decode(line)
 			if refused == nil && typeOf(e.Type).From == decl.ByNestbox {
@@ -308,7 +308,7 @@ func (r *Reader) line() (line []byte, long bool, err error) {
 		if err == nil {
 			part = part[:len(part)-1]
 		}
-		if len(line)+len(part) > LineMax+1 { // a carriage return may stand before the line break
+		if len(line)+len(part) > ChannelLineMax+1 { // a carriage return may stand before the line break
 			line, long = nil, true
 		}
 		if !long {
