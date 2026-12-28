@@ -20,7 +20,7 @@ var unsampled = map[string]string{
 	"computer_pointer":        "places: the names of files",
 	"project_folder_name":     "a place: the name of a folder",
 	"service_help":            "its samples are the two help files of the stand-in",
-	"command_names":           "a copied list",
+	"command_names":           "its sample is the help file of the stand-in",
 	"remote_control_off_vars": "a copied list",
 	"model_windows":           "a copied list",
 	"settings_rules":          "a copied list",
