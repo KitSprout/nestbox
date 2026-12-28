@@ -188,9 +188,9 @@ func TestASessionAsksForItsOwnFoldersSettingsAndDeniedNestboxToolsAreNamed(t *te
 		t.Errorf("the screen does not say so:\n%s", text)
 	}
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.local.json"),
-		`{"permissions":{"deny":["mcp__plugin_nestbox_nestbox__status","mcp__plugin_nestbox_nestbox__usage"]}}`)
+		`{"permissions":{"deny":["mcp__plugin_nestbox_nestbox__status_show","mcp__plugin_nestbox_nestbox__usage_show"]}}`)
 	if text := renderSettings(t, w.show(coretest.Other(), view.ShowArgs{Folder: "web"})); !strings.Contains(text,
-		"\nA deny rule turns off these nestbox tools: status, usage.\n") {
+		"\nA deny rule turns off these nestbox tools: status_show, usage_show.\n") {
 		t.Errorf("the screen does not name them:\n%s", text)
 	}
 }
@@ -347,7 +347,7 @@ func TestTheFolderScreenCountsOnlyTheDenyRulesOfTheServiceSettingsFile(t *testin
 	t.Parallel()
 	w := newWorld(t, "")
 	writeFile(t, w.Layout.NestSettings("web"), `{"disableAllHooks":false,"enabledPlugins":{"nestbox@inline":true},
-		"env":{"A":"1","B":"2"},"permissions":{"allow":["mcp__plugin_nestbox_nestbox__status"],
+		"env":{"A":"1","B":"2"},"permissions":{"allow":["mcp__plugin_nestbox_nestbox__status_show"],
 		"deny":["Read(//x/.credentials.json)","Edit(//y/**)"]}}`)
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.json"), `{"permissions":{"deny":["Bash(rm *)"],"allow":["Read"]}}`)
 	s := w.show(coretest.Other(), view.ShowArgs{Folder: "web"})
@@ -357,7 +357,7 @@ func TestTheFolderScreenCountsOnlyTheDenyRulesOfTheServiceSettingsFile(t *testin
 			t.Errorf("the screen lacks %q:\n%s", want, text)
 		}
 	}
-	for _, own := range []string{"env", "enabledPlugins", "disableAllHooks", "mcp__plugin_nestbox_nestbox__status"} {
+	for _, own := range []string{"env", "enabledPlugins", "disableAllHooks", "mcp__plugin_nestbox_nestbox__status_show"} {
 		if strings.Contains(text, own) {
 			t.Errorf("the screen shows nestbox's own %s:\n%s", own, text)
 		}
@@ -425,10 +425,10 @@ func TestTheSettingsInEffectCountNestboxsOwnAllowRulesUnderTheirFile(t *testing.
 	t.Parallel()
 	w := newWorld(t, "")
 	writeFile(t, w.Layout.NestSettings("web"),
-		`{"permissions":{"allow":["mcp__plugin_nestbox_nestbox__status","mcp__plugin_nestbox_nestbox__show_settings"]}}`)
+		`{"permissions":{"allow":["mcp__plugin_nestbox_nestbox__status_show","mcp__plugin_nestbox_nestbox__settings_show"]}}`)
 	text := renderSettings(t, w.show(coretest.Other(), view.ShowArgs{Folder: "web", Effective: true}))
 	if !strings.Contains(text, "2 allow rules nestbox wrote for its own tools; run 'nestbox settings --folder web --effective --json' to list them.") ||
-		strings.Contains(text, "mcp__plugin_nestbox_nestbox__status") || strings.Contains(text, "claude code") {
+		strings.Contains(text, "mcp__plugin_nestbox_nestbox__status_show") || strings.Contains(text, "claude code") {
 		t.Errorf("the settings in effect:\n%s", text)
 	}
 }

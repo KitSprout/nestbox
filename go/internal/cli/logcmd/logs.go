@@ -23,7 +23,7 @@ import (
 )
 
 // opLogs is the warden's operation behind the debug switch of nestbox logs.
-const opLogs = "logs"
+const opLogs = "logs_debug"
 
 // logsRows is how many of the newest records nestbox logs shows when neither
 // --since nor --limit is given.

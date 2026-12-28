@@ -405,6 +405,8 @@ type fakeWarden struct {
 	calls  int
 	// version is the nestbox version the warden says it runs; "": none said.
 	version string
+	// former is a warden of 0.4, which knows the status by its former name.
+	former bool
 	// begin answers the request that hands a switch to the keeper; nil: the
 	// warden does not know the request.
 	begin func() *api.Error
@@ -443,6 +445,9 @@ func (w *fakeWarden) Call(_ context.Context, req api.Request) (api.Response, err
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if knows := map[bool]string{true: opStatusFormer, false: opStatus}[w.former]; req.Op != knows {
+		return api.Fail(&api.Error{Code: api.CodeUnknownOp, Message: "nestbox has no operation " + req.Op}), nil
+	}
 	i := min(w.calls, len(w.states)-1)
 	w.calls++
 	if w.seen != nil {

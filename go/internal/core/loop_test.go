@@ -61,10 +61,10 @@ func TestDeclarationsHoldTheCoreAndEveryModule(t *testing.T) {
 		}
 	}
 	if tools[coredecl.ToolConfirm].Confirm != decl.Asks || tools[coredecl.ToolPropose].Confirm != decl.Propose {
-		t.Error("confirm_change must always ask, propose_change confirms what it proposes")
+		t.Error("changes_confirm must always ask, changes_propose confirms what it proposes")
 	}
 	if tools[coredecl.ToolCheckUpdate].EntryOnly {
-		t.Error("check_update is for every session")
+		t.Error("update_run is for every session")
 	}
 }
 

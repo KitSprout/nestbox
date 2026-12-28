@@ -241,7 +241,7 @@ func TestWithNoRuleNestboxKeepsNoStateAndRaisesNoEventForTheAbilities(t *testing
 	}
 }
 
-// An entry started in dontAsk cannot use confirm_change, for Claude Code
+// An entry started in dontAsk cannot use changes_confirm, for Claude Code
 // denies it; the settings query says so, and a change proposed at the terminal is
 // confirmed with the code it shows. (Claude Code's denial of the tool
 // is not shown here.)
@@ -249,7 +249,7 @@ func TestAnEntryInDontAskIsToldToConfirmAtTheTerminalAndTheCodeConfirms(t *testi
 	t.Parallel()
 	w := newWorld(t, "[entry]\npermission_mode = \"dontAsk\"\n")
 	s := w.show(coretest.Other(), view.ShowArgs{Folder: core.EntryFolder})
-	if !strings.Contains(strings.Join(s.Notes, " "), "confirm_change is denied") {
+	if !strings.Contains(strings.Join(s.Notes, " "), "changes_confirm is denied") {
 		t.Fatalf("the query does not say it: %v", s.Notes)
 	}
 	p := w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet,

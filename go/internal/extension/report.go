@@ -14,7 +14,7 @@ import (
 // Operation names of the report of the host.
 const (
 	// OpReport is nestbox report: the report of a period.
-	OpReport = "report"
+	OpReport = "report_show"
 	// OpReportSend gives an extension the report of a period, once.
 	OpReportSend = "report_send"
 	// OpReportTried answers how the last try to give an extension the report

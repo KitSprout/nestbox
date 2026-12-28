@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/plugin"
 )
@@ -75,7 +77,7 @@ func TestEveryHookEntryOfThePluginRunsTheRealHookProgramAndTheSelfTestAnswers(t 
 	selfTest := slices.Clone(hooks["Stop"])
 	selfTest[len(selfTest)-1] = "SelfTest"
 	r := runEntry(selfTest, "")
-	if r.code != 0 || strings.TrimSpace(r.stdout) != `{"ok":true,"pv":1}` {
+	if r.code != 0 || strings.TrimSpace(r.stdout) != fmt.Sprintf(`{"ok":true,"pv":%d}`, api.PluginProtocol) {
 		t.Fatalf("the self-test entry:\n%s", r)
 	}
 }

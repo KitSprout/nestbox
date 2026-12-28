@@ -66,9 +66,9 @@ var codeReadSpent = events.Define("usage_read_spent", events.Action, events.Brie
 
 // Operation names, and the tools of the same names.
 const (
-	OpUsage   = "usage"
+	OpUsage   = "usage_show"
 	OpHistory = "usage_history"
-	OpTime    = "time"
+	OpTime    = "time_show"
 )
 
 // NoArgs are the arguments of the queries that take none.
@@ -147,9 +147,9 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "Give the host's current date, time and time zone."},
 	)
 	d.Tool(
-		decl.Tool{Name: OpUsage, Op: OpUsage, Confirm: decl.NoConfirm, Group: "usage", Schema: schemaObject,
+		decl.Tool{Name: OpUsage, Op: OpUsage, Command: "usage", Confirm: decl.NoConfirm, Group: "usage", Schema: schemaObject,
 			Description: "Show the account's usage: each quota's percent used and reset time, from Claude Code."},
-		decl.Tool{Name: OpHistory, Op: OpHistory, Confirm: decl.NoConfirm, Group: "usage",
+		decl.Tool{Name: OpHistory, Op: OpHistory, Command: "usage history", Confirm: decl.NoConfirm, Group: "usage",
 			Description: "List recorded usage readings, newest first, optionally by since, until, kind, login and limit.",
 			Schema: json.RawMessage(`{"type":"object","properties":{"since":{"type":"string"},"until":{"type":"string"},` +
 				`"kind":{"type":"string"},"login":{"type":"string"},"limit":{"type":"integer"}}}`)},

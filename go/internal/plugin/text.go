@@ -147,7 +147,7 @@ func noticeText(open []events.Event) string {
 	}
 	return fmt.Sprintf("nestbox has %d open %s that %s the user: %s (%s) %s", len(open),
 		plural(len(open), "event", "events"), plural(len(open), "needs", "need"), strings.Join(codes, ", "), relay,
-		"See them with the tool status, or by running nestbox status on this host.")
+		"See them with the tool status_show, or by running nestbox status on this host.")
 }
 
 func plural(n int, one, many string) string {

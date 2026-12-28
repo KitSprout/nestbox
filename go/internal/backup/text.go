@@ -23,7 +23,7 @@ type StateReply struct {
 	Last        *runRecord `json:"last,omitempty" doc:"the last run; null before the first"`
 }
 
-// RunReply is the answer of backup_now.
+// RunReply is the answer of backup_run.
 type RunReply struct {
 	State   string     `json:"state"` // ok, started, busy
 	Message string     `json:"message"`

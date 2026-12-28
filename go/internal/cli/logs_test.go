@@ -25,12 +25,12 @@ var logsNow = time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 // logsDecls is what the resources module declares for the log commands.
 func logsDecls() []*decl.Decl {
 	d := decl.New("logs")
-	d.Op(decl.Op{Name: "logs", Kind: decl.Query, Args: struct {
+	d.Op(decl.Op{Name: "logs_debug", Kind: decl.Query, Args: struct {
 		Selector string `json:"selector"`
 		For      string `json:"for"`
 	}{}})
 	d.Command(
-		decl.Command{Name: "logs", Kind: decl.CommandQuery, Op: "logs", Group: "diagnostics",
+		decl.Command{Name: "logs", Kind: decl.CommandQuery, Op: "logs_debug", Group: "diagnostics",
 			Synopsis: "nestbox logs [--comp <name>] [--folder <name>] [--level <level>] [--since <time>] [--cid <id>] [--json] [--debug <selector> --for <duration>]",
 			Help:     "Read the logs.",
 			Flags: []decl.Flag{{Name: "comp", Value: "name"}, {Name: "folder", Value: "short"}, {Name: "level", Value: "level"},
@@ -229,7 +229,7 @@ func TestLogsDebugAsksTheWardenForTheSwitch(t *testing.T) {
 		return api.Response{V: 1, OK: true, Data: json.RawMessage(`{"selector":"online","until":"2026-12-12T12:10:00Z","active":[{"selector":"online","until":"2026-12-12T12:10:00Z"}]}`)}, nil
 	})
 	res := w.run(c, "logs", "--debug", "online", "--for", "10m")
-	if res.code != 0 || got.Op != "logs" {
+	if res.code != 0 || got.Op != "logs_debug" {
 		t.Fatalf("%+v %+v", res, got)
 	}
 	var a map[string]string

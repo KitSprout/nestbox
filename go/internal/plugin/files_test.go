@@ -151,7 +151,7 @@ func TestTheHelpSkillBodyNamesWhereChangesAreMadeAndTheDescriptionIsOneLine(t *t
 	if strings.Contains(helpDescription, "\n") || len(helpDescription) > 200 {
 		t.Fatalf("description %q", helpDescription)
 	}
-	for _, want := range []string{"entry session", "terminal", "propose_change"} {
+	for _, want := range []string{"entry session", "terminal", "changes_propose"} {
 		if !strings.Contains(helpBody, want) {
 			t.Errorf("the help body does not mention %q", want)
 		}

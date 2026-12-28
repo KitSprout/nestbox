@@ -42,7 +42,7 @@ const (
 // calls only, but the sixth, which asks for no tool call.
 var turnPrompts = [7]string{
 	"Call the nestbox tool whoami and reply with its output only.",
-	`Call the nestbox tool propose_change with kind "setting" and content {"key": "` + probeKey + `", "value": "['` +
+	`Call the nestbox tool changes_propose with kind "setting" and content {"key": "` + probeKey + `", "value": "['` +
 		probeItem + `']"}, then stop; do not confirm it.`,
 	`Call the nestbox tool inbox_send with to "` + workName + `" and text "` + pingText + `", then stop.`,
 	`Call the nestbox tool inbox_list, read the message whose text is ` + pingText + ` with inbox_read, reply to it ` +

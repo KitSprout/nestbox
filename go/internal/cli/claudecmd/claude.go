@@ -24,7 +24,7 @@ import (
 // The operations of nestbox claude.
 const (
 	opClaudeHere = "claude_here"
-	opOpened     = "session_opened"
+	opOpened     = "sessions_open"
 	// claudeTimeout is how long nestbox claude waits for the answer to one: a
 	// warden that takes longer is gone round, for Claude Code is also what
 	// repairs nestbox.

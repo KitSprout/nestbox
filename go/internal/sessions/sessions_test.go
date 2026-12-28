@@ -334,7 +334,7 @@ func TestATurnThatReadOtherSessionsIsMarkedUntilTheUserSpeaks(t *testing.T) {
 	if w.c.Facts().ReadOthers("cse_a") {
 		t.Fatal("an ordinary tool marks the turn")
 	}
-	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "mcp__plugin_nestbox_nestbox__list_sessions"})
+	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "mcp__plugin_nestbox_nestbox__sessions_list"})
 	if !w.c.Facts().ReadOthers("cse_a") {
 		t.Fatal("reading other sessions' titles is not marked")
 	}
@@ -440,7 +440,7 @@ func TestTheIndexOfEveryFoldersSessionsMarksTheTurn(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.330", nil)
 	w.Signal("web", "cse_a", "UserPromptSubmit", nil)
-	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "mcp__plugin_nestbox_nestbox__search_sessions"})
+	w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "mcp__plugin_nestbox_nestbox__sessions_list"})
 	if !w.c.Facts().ReadOthers("cse_a") {
 		t.Fatal("reading the index of other sessions' titles is not marked")
 	}

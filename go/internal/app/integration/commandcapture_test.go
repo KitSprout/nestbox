@@ -707,12 +707,12 @@ func stageCapture(t *testing.T) *capStage {
 	propose := func(name, key, value string) string {
 		var content any
 		_ = json.Unmarshal([]byte(fmt.Sprintf(`{"key":%q,"value":%q}`, key, value)), &content)
-		text, isErr := toolText(t, ask(t, session, entryPID, name, call(1, "propose_change", map[string]any{"kind": "setting", "content": content}))[1])
+		text, isErr := toolText(t, ask(t, session, entryPID, name, call(1, "changes_propose", map[string]any{"kind": "setting", "content": content}))[1])
 		var p struct {
 			ID string `json:"id"`
 		}
 		if isErr || json.Unmarshal([]byte(text), &p) != nil || p.ID == "" {
-			t.Fatalf("propose_change: %q (error %v)", text, isErr)
+			t.Fatalf("changes_propose: %q (error %v)", text, isErr)
 		}
 		return p.ID
 	}
@@ -745,7 +745,7 @@ func stageCapture(t *testing.T) *capStage {
 		}
 	}
 	if s.perfOp == "" {
-		s.perfOp = "status"
+		s.perfOp = "status_show"
 	}
 	return s
 }

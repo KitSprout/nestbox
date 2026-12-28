@@ -152,11 +152,11 @@ func TestTheToolProcessListsToolsByRoleAndAnswersEveryCallWithAReason(t *testing
 	scenario(t)
 	m := newHost(t, under)
 	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
-	call := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status","arguments":{}}}`
+	call := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status_show","arguments":{}}}`
 
 	entry := toolNames(t, m.toolSession("entry", list)[1])
 	folder := toolNames(t, m.toolSession("folder", list)[1])
-	change := []string{"confirm_change", "propose_change", "reject_change"}
+	change := []string{"changes_confirm", "changes_propose", "changes_reject"}
 	for _, n := range change {
 		if !slices.Contains(entry, n) || slices.Contains(folder, n) {
 			t.Errorf("%s: in the entry %v, in a folder %v; want the entry only", n, slices.Contains(entry, n),
@@ -164,8 +164,8 @@ func TestTheToolProcessListsToolsByRoleAndAnswersEveryCallWithAReason(t *testing
 		}
 	}
 	rest := slices.DeleteFunc(slices.Clone(entry), func(n string) bool { return slices.Contains(change, n) })
-	if !slices.Equal(rest, folder) || !slices.Contains(folder, "status") {
-		t.Errorf("the entry's other tools %v, a folder's %v; want the same, status among them", rest, folder)
+	if !slices.Equal(rest, folder) || !slices.Contains(folder, "status_show") {
+		t.Errorf("the entry's other tools %v, a folder's %v; want the same, status_show among them", rest, folder)
 	}
 
 	// No data location yet: the call is answered, not failed.

@@ -491,7 +491,7 @@ var ops = []decl.Op{{Name: "folder_add", Kind: decl.Query}, {Name: "restart"}, {
 	{Name: "plant_op", Kind: 0}, {Name: "plant_change", Kind: decl.Change}}
 
 var tools = []decl.Tool{
-	{Name: "restart_folder", Description: "restart a folder. Then wait.", Op: "restart"},
+	{Name: "folder_restart", Description: "restart a folder. Then wait.", Op: "restart"},
 	{Name: "list_things", Description: "Lists things? Then more.", Op: "restart"},
 	{Name: "probe", Description: "Probe the network.", Op: "not_declared"},
 	{Name: "Bad-Tool", Description: "Do something.", Op: "restart"},
@@ -572,7 +572,7 @@ func emitOwn(s *Store) { s.Emit(codeOwn, "x") }
 		{"online.go", `operation "folder_add" is declared again`},
 		{"online.go", `operation "restart": no constant kind`},
 		{"online.go", "the operation's name is not a constant"},
-		{"online.go", `tool "restart_folder": the description must be one sentence`},
+		{"online.go", `tool "folder_restart": the description must be one sentence`},
 		{"online.go", `tool "probe" calls operation "not_declared", which is not declared`},
 		{"online.go", `tool "Bad-Tool" is not a lowercase name`},
 		{"online.go", `command "Restart Now" is not lowercase words`},

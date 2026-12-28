@@ -21,9 +21,9 @@ const (
 
 // The operations.
 const (
-	OpSend       = "send"
-	OpReply      = "reply"
-	OpSentStatus = "sent_status"
+	OpSend       = "inbox_send"
+	OpReply      = "inbox_reply"
+	OpSentStatus = "inbox_sent_status"
 )
 
 // The tools, named like the inbox's other tools.
@@ -100,7 +100,7 @@ type ReplyArgs struct {
 	Text string `json:"text"`
 }
 
-// StatusArgs are what sent_status takes: one message, or the messages since a
+// StatusArgs are what inbox_sent_status takes: one message, or the messages since a
 // time or a duration back, at most limit of them.
 type StatusArgs struct {
 	ID    string `json:"id,omitempty"`
@@ -120,16 +120,16 @@ func Declare(d *decl.Decl) {
 			Doc: "Give the state of the messages this session sent."},
 	)
 	d.Tool(
-		decl.Tool{Name: ToolSend, Op: OpSend, Confirm: decl.NoConfirm, Group: "inbox",
+		decl.Tool{Name: ToolSend, Op: OpSend, Alone: "messages are written by sessions", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema: schema(`{"type":"object","properties":{"to":{"anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}],"description":"A folder's short name, a session's id or address, an extension that takes messages (extension:<name>), or the host; a list of them sends one message to each, and none is sent when one is refused; empty: the inbox rules choose the folder."},` +
 				`"text":{"type":"string","description":"The message, as plain text; send a file's path for more than a few pages."},` +
 				`"labels":{"type":"array","items":{"type":"string"},"description":"Labels the inbox rules match."},` +
 				`"expires":{"type":"string","description":"How long it stays valid: a duration such as 2h, or a time."}},"required":["text"]}`),
 			Description: "Send a message to another session, folder or extension on this host and learn whether the receiver subscribes."},
-		decl.Tool{Name: ToolReply, Op: OpReply, Confirm: decl.NoConfirm, Group: "inbox",
+		decl.Tool{Name: ToolReply, Op: OpReply, Alone: "messages are written by sessions", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schema(`{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string"}},"required":["id","text"]}`),
 			Description: "Reply to an inbox message this session was sent or handled; the reply reaches the sender's inbox."},
-		decl.Tool{Name: ToolSentStatus, Op: OpSentStatus, Confirm: decl.NoConfirm, Group: "inbox",
+		decl.Tool{Name: ToolSentStatus, Op: OpSentStatus, Alone: "it is about the messages of the session that asks", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema: schema(`{"type":"object","properties":{"id":{"type":"string","description":"One message of this session."},` +
 				`"since":{"type":"string","description":"A time or a duration back; default 24h."},"limit":{"type":"integer","description":"The most messages; default 20."}}}`),
 			Description: "Show the state of the messages this session sent: unread, read or claimed by whom, done with its reply, or refused."},

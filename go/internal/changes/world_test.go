@@ -206,7 +206,7 @@ func (w *world) proposed(r api.Response) change.Proposed {
 	return p
 }
 
-// confirmInEntry confirms a pending change through confirm_change.
+// confirmInEntry confirms a pending change through changes_confirm.
 func (w *world) confirmInEntry(p change.Proposed) change.StateReply {
 	w.T.Helper()
 	r := w.Tool(core.EntryFolder, "cse_e", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Description})

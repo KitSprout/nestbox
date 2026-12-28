@@ -288,7 +288,7 @@ func eventGroups(decls []*decl.Decl) []eventGroup {
 func eventCodes(decls []*decl.Decl) string {
 	b := head("Events", "Every event code: what it means, the messages it can show, with what to do after the colon, and the few "+
 		"words `nestbox status` has for it while it is open. `<name>` stands for a value of the event. In a session the tool "+
-		"`events_list` lists the open events and `event_ack` acknowledges one. "+partsSentence)
+		"`events_list` lists the open events and `events_ack` acknowledges one. "+partsSentence)
 	for _, g := range eventGroups(decls) {
 		fmt.Fprintf(b, "## %s\n\n%s\n\n", g.name, g.about)
 		for _, c := range g.codes {

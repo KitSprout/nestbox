@@ -14,8 +14,8 @@ import (
 func testInput(t *testing.T) fileInput {
 	t.Helper()
 	return fileInput{lay: lay(t, layout.Linux, nil), protect: true,
-		tools: []decl.Tool{{Name: "whoami", Confirm: decl.NoConfirm}, {Name: "propose_change", Confirm: decl.Propose},
-			{Name: "renew_login_code", Confirm: decl.Asks}},
+		tools: []decl.Tool{{Name: "whoami", Confirm: decl.NoConfirm}, {Name: "changes_propose", Confirm: decl.Propose},
+			{Name: "login_renew_code", Confirm: decl.Asks}},
 		block: map[string]string{"NESTBOX_ROLE": "folder"}}
 }
 
@@ -59,7 +59,7 @@ func TestOnlyToolsThatNeedNoPromptGetAnAllowRuleByFullName(t *testing.T) {
 	t.Parallel()
 	perms := parsed(t, buildServiceFile(testInput(t)))["permissions"].(map[string]any)
 	got := perms["allow"].([]any)
-	if len(got) != 3 || got[0] != "mcp__plugin_nestbox_nestbox__ext_*" || got[1] != "mcp__plugin_nestbox_nestbox__propose_change" ||
+	if len(got) != 3 || got[0] != "mcp__plugin_nestbox_nestbox__changes_propose" || got[1] != "mcp__plugin_nestbox_nestbox__ext_*" ||
 		got[2] != "mcp__plugin_nestbox_nestbox__whoami" {
 		t.Fatalf("allow %v", got)
 	}

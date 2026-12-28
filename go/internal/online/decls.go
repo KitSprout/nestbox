@@ -82,10 +82,10 @@ var (
 )
 
 // OpRestart is the operation that restarts a folder's service.
-const OpRestart = "restart"
+const OpRestart = "folder_restart"
 
 // ToolRestart is the session tool of OpRestart.
-const ToolRestart = "restart_folder"
+const ToolRestart = "folder_restart"
 
 // RestartArgs are the arguments of OpRestart. A session's tool call
 // without a short name restarts its own folder.
@@ -218,7 +218,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Code(codeFolderDown, codeFolderRecovered, codeFolderNewComputer, codeFirstEnableDone)
 	d.Op(decl.Op{Name: OpRestart, Kind: decl.Action, Unattended: true, Args: RestartArgs{}, Reply: RestartReply{},
 		Doc: "Restart a folder's service once the folder is idle, or at once; recorded with the time and who asked. With all, the warden restarts first, which stops no service, then every enabled folder's service. A session's tool call gets the answer as text."})
-	d.Tool(decl.Tool{Name: ToolRestart, Op: OpRestart, Confirm: decl.NoConfirm, Group: "folders",
+	d.Tool(decl.Tool{Name: ToolRestart, Op: OpRestart, Command: "restart", Confirm: decl.NoConfirm, Group: "folders",
 		Description: "Restart a folder's service, by default this session's folder, once it is idle or at once with now; with all, restarts the warden, then every folder's service, this session's folder last.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},"now":{"type":"boolean"},"all":{"type":"boolean"}}}`)})
 	d.Command(decl.Command{Name: "restart", Brief: "restart a folder's service",
@@ -238,7 +238,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Name: "now", Doc: "restart at once, not when the folder is idle"}}})
 	d.Op(decl.Op{Name: OpHistory, Kind: decl.Query, Args: HistoryArgs{}, Reply: HistoryReply{},
 		Doc: "List the daily record per folder, newest first: restarts, those not planned, time not online, time not observed and Claude Code versions."})
-	d.Tool(decl.Tool{Name: ToolHistory, Op: OpHistory, Confirm: decl.NoConfirm, Group: "folders",
+	d.Tool(decl.Tool{Name: ToolHistory, Op: OpHistory, Command: "folders history", Confirm: decl.NoConfirm, Group: "folders",
 		Description: "List the daily record per folder, newest first, optionally by folder, since, until and limit.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string"},"since":{"type":"string"},` +
 			`"until":{"type":"string"},"limit":{"type":"integer"}}}`)})

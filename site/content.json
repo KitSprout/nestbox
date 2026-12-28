@@ -211,7 +211,7 @@
   "mcp-page.lead": "MCP (Model Context Protocol) is how Claude Code calls tools outside it (<a href=https://code.claude.com/docs/en/mcp>Claude Code on MCP</a>). These are the tools Nestbox gives every session it starts: what each does, how it is confirmed and its parameters. Nestbox runs as two background processes: the keeper, which starts the folders' services and keeps them running, and the warden, which answers commands and tools and does the rest of the work.",
   "mcp-page.reading": "How to read a tool",
   "mcp-page.name": "Name in a session",
-  "mcp-page.reading-name": "<code>mcp__plugin_nestbox_nestbox__&lt;tool&gt;</code>, such as <code>mcp__plugin_nestbox_nestbox__status</code>",
+  "mcp-page.reading-name": "<code>mcp__plugin_nestbox_nestbox__&lt;tool&gt;</code>, such as <code>mcp__plugin_nestbox_nestbox__status_show</code>",
   "mcp-page.confirm-none": "none",
   "mcp-page.confirm-propose": "propose",
   "mcp-page.confirm-asks": "asks",

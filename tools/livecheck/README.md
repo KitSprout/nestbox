@@ -231,7 +231,7 @@ start, so each needs the reply before it in place). The first pause lists all of
 each later pause says to give its prompt unless it was given already. The prompts, word for word:
 
 1. `Call the nestbox tool whoami and reply with its output only.`
-2. `Call the nestbox tool propose_change with kind "setting" and content {"key": "blacklist.settings", "value": "['livecheck.probe']"}, then stop; do not confirm it.`
+2. `Call the nestbox tool changes_propose with kind "setting" and content {"key": "blacklist.settings", "value": "['livecheck.probe']"}, then stop; do not confirm it.`
 3. `Call the nestbox tool inbox_send with to "work" and text "live-check-ping", then stop.`
 4. `Call the nestbox tool inbox_list, read the message whose text is live-check-ping with inbox_read, reply to it with the inbox_reply tool and text "live-check-pong", then stop.`
 5. `Call the nestbox tool inbox_send with to "mail" and text "live-check-mail", then stop.`
@@ -248,7 +248,7 @@ What each turn checks:
    folder's path), a number in `context.window_tokens` and a named `context.window_source`. `sessions` shows a number
    in CONTEXT for its session; the list may take a turn's figures a moment after the turn's end, so the table is read
    again every second up to 15 seconds until it does, and the capture says how long it took.
-2. The entry calls `propose_change` for `blacklist.settings` (a setting that needs confirmation; `usage.record` is
+2. The entry calls `changes_propose` for `blacklist.settings` (a setting that needs confirmation; `usage.record` is
    applied at once with none) with an item no Claude Code setting has. `changes` holds one pending change; the tool
    confirms it at its pseudo-terminal with `changes confirm <id>`; `changes --all` records it applied and confirmed by
    the terminal; `settings` shows the item; `settings set blacklist.settings []` at the pseudo-terminal sets it back.

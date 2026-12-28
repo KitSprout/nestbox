@@ -108,7 +108,7 @@ func shortFlag(c console.Command, letter string) *decl.Flag {
 
 // request chooses the operation of a command and builds its arguments from
 // the command line: a switch or a flag that names an operation (update
-// --now, operation update_now) goes to that operation; other flags and the
+// --now, operation update_run) goes to that operation; other flags and the
 // arguments of the synopsis fill the operation's arguments by their names.
 func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any, error) {
 	op := r.Table.Ops[c.Op]

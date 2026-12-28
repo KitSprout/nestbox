@@ -211,7 +211,7 @@
   "mcp-page.lead": "MCP（Model Context Protocol）是 Claude Code 呼叫外部工具的方式（<a href=https://code.claude.com/docs/zh-TW/mcp>Claude Code 的 MCP 說明</a>）。這一頁列出 Nestbox 在每個它開的對話裡提供的工具：用途、確認方式與參數。工具的說明是英文（Claude 讀的就是這段），這裡列出中文。Nestbox 由兩個背景程序組成：keeper 啟動資料夾的服務並讓它們持續運作，warden 回應指令與工具並處理其他工作。",
   "mcp-page.reading": "工具的讀法",
   "mcp-page.name": "對話裡的名稱",
-  "mcp-page.reading-name": "<code>mcp__plugin_nestbox_nestbox__&lt;工具&gt;</code>，例如 <code>mcp__plugin_nestbox_nestbox__status</code>",
+  "mcp-page.reading-name": "<code>mcp__plugin_nestbox_nestbox__&lt;工具&gt;</code>，例如 <code>mcp__plugin_nestbox_nestbox__status_show</code>",
   "mcp-page.confirm-none": "不需確認",
   "mcp-page.confirm-propose": "提出後確認",
   "mcp-page.confirm-asks": "每次詢問",

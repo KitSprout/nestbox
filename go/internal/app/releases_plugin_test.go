@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,16 +60,16 @@ func pluginRequests(t *testing.T) map[string][]pluginRequest {
 	return out
 }
 
-// laterNames are the tools that have another name since a release: the warden
-// refuses the name of before, and the session gets the new one with its restart.
-var laterNames = map[string]map[string]string{
-	"0.4.1": {"send": "inbox_send", "reply": "inbox_reply", "sent_status": "inbox_sent_status"},
-}
+// notServed are the releases whose plugin protocol this version no longer serves,
+// since it gave tools and operations other names: every service starts anew with the
+// switch to it, and what a session opened before still asks for is refused.
+var notServed = []string{"0.4.1"}
 
 // A session that was open when nestbox was updated goes on with the hook program
 // and the tools of the release before: what those send still names an operation
-// and a tool of this version, a tool with arguments that it reads whole, but for
-// the tools of laterNames.
+// and a tool of this version, a tool with arguments that it reads whole. Of a
+// release of notServed every request is refused as of a former protocol, never as
+// one that names nothing.
 func TestTheRequestsOfAnEarlierPluginAreKnown(t *testing.T) {
 	t.Parallel()
 	ops, tools := map[string]decl.Op{}, map[string]decl.Tool{}
@@ -99,7 +100,14 @@ func TestTheRequestsOfAnEarlierPluginAreKnown(t *testing.T) {
 	}
 	for version, rs := range pluginRequests(t) {
 		for _, r := range rs {
-			if e := api.CheckPluginAgainst(api.PluginProtocol, r.Request.PV); r.Request.V != api.Version || e != nil {
+			e := api.CheckPluginAgainst(api.PluginProtocol, r.Request.PV)
+			if slices.Contains(notServed, version) {
+				if r.Request.V != api.Version || e == nil || e.Code != api.CodePluginProtocol {
+					t.Errorf("%s, %s: version %d, plugin protocol %d is not refused as a former one: %v", version, r.From, r.Request.V, r.Request.PV, e)
+				}
+				continue
+			}
+			if r.Request.V != api.Version || e != nil {
 				t.Errorf("%s, %s: version %d, plugin protocol %d: %v", version, r.From, r.Request.V, r.Request.PV, e)
 			}
 			if err := reads(r.Request.Op, r.Request.Args, false); err != nil {
@@ -113,12 +121,6 @@ func TestTheRequestsOfAnEarlierPluginAreKnown(t *testing.T) {
 				t.Fatal(err)
 			}
 			tool, ok := tools[call.Name]
-			if later := laterNames[version][call.Name]; later != "" {
-				if _, there := tools[later]; ok || !there {
-					t.Errorf("%s: the tool %s is there: %v; %s is there: %v", version, call.Name, ok, later, there)
-				}
-				continue
-			}
 			if !ok {
 				t.Errorf("%s: no tool %s", version, call.Name)
 			} else if err := reads(tool.Op, call.Args, true); err != nil {
@@ -129,8 +131,10 @@ func TestTheRequestsOfAnEarlierPluginAreKnown(t *testing.T) {
 }
 
 // The hook program of the release before is answered as this version's own: each
-// signal is taken, and each text it asks for comes.
-func TestTheHooksOfAnEarlierPluginAreServed(t *testing.T) {
+// signal is taken, and each text it asks for comes. Of a release of notServed a
+// signal is taken too, since it is answered before it is looked at, and a text is
+// refused as of a former protocol.
+func TestTheHooksOfAnEarlierPluginAreAnswered(t *testing.T) {
 	t.Parallel()
 	for version, rs := range pluginRequests(t) {
 		h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, []core.Module{
@@ -145,8 +149,16 @@ func TestTheHooksOfAnEarlierPluginAreServed(t *testing.T) {
 			var got api.Response
 			h.W.Request(coretest.HookOf("web", "cse_1", event), r.Request, func(a api.Response) { got = a })
 			h.Settle()
-			if !got.OK {
-				t.Errorf("%s, %s: %s is answered %+v", version, r.From, r.Request.Op, got.Error)
+			want := ""
+			if slices.Contains(notServed, version) && r.Request.Op != "hook_signal" {
+				want = api.CodePluginProtocol
+			}
+			code := ""
+			if got.Error != nil {
+				code = got.Error.Code
+			}
+			if got.OK != (want == "") || code != want {
+				t.Errorf("%s, %s: %s is answered %+v, want the code %q", version, r.From, r.Request.Op, got.Error, want)
 			}
 			served++
 		}

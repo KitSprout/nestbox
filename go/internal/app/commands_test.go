@@ -160,7 +160,7 @@ func runCanned(t *testing.T, c cannedClient, args ...string) (int, string, strin
 
 func TestTheFolderListsPrintTheirTablesWithTheShortNamesForQuiet(t *testing.T) {
 	c := cannedClient{
-		"folders": `{"folders":[{"short":"entry","path":"/e","state":"enabled","expires":null,"subscribe":["messages"]},` +
+		"folders_list": `{"folders":[{"short":"entry","path":"/e","state":"enabled","expires":null,"subscribe":["messages"]},` +
 			`{"short":"web","path":"/w","state":"enabled","expires":{"at":"2026-12-31T10:00:00Z","action":"disable"},` +
 			`"subscribe":["events",{"kind":"event","code":"disk_low"}]}]}`,
 		"folders_history": `{"days":[{"folder":"web","day":"2026-12-01","restarts":2,"unplanned_restarts":1,"offline_seconds":3725,` +
@@ -269,11 +269,11 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 	const here = "Not from a terminal of your own; run it in your own terminal on the host"
 	tool := func(name string) string { return ". In a session nestbox started the tool " + name + " does it." }
 	entry := func(name string) string { return ". In an entry session the tool " + name + " does it." }
-	const propose = ", or ask in an entry session, where the tool propose_change does it."
+	const propose = ", or ask in an entry session, where the tool changes_propose does it."
 	want := map[string]string{
-		"backup run": tool("backup_now"), "blocked read": tool("blocked_read"), "events ack": tool("event_ack"),
-		"login renew": tool("renew_login_start"), "restart": tool("restart_folder"), "update run": tool("check_update"),
-		"changes confirm": entry("confirm_change"), "changes reject": entry("reject_change"),
+		"backup run": tool("backup_run"), "blocked read": tool("blocked_read"), "events ack": tool("events_ack"),
+		"login renew": tool("login_renew"), "restart": tool("folder_restart"), "update run": tool("update_run"),
+		"changes confirm": entry("changes_confirm"), "changes reject": entry("changes_reject"),
 		"add": propose, "enable": propose, "disable": propose, "remove": propose, "expire": propose,
 		"settings set": propose, "settings claude-set": propose, "inbox delete": propose, "blocked delete": propose,
 		"changes revert": ".", "backup restore": ".", "report send": ".",
@@ -307,7 +307,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 	}
 	// nestbox changes confirm asks for the change's display first and is
 	// refused there.
-	if got := core.Refusal(decls, ops[coredecl.OpDisplay]); got != here+entry("confirm_change") {
+	if got := core.Refusal(decls, ops[coredecl.OpDisplay]); got != here+entry("changes_confirm") {
 		t.Errorf("the display before a confirmation: %q", got)
 	}
 }
@@ -373,7 +373,7 @@ func TestTheTextsNameTheRowsOfTheLists(t *testing.T) {
 			t.Errorf("the help of %s does not say how many rows it gives", name)
 		}
 	}
-	if !largest["search_sessions"] {
-		t.Error("the schema of search_sessions names no largest limit")
+	if !largest["sessions_list"] {
+		t.Error("the schema of sessions_list names no largest limit")
 	}
 }

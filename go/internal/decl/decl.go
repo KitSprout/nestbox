@@ -185,11 +185,15 @@ type Op struct {
 type Tool struct {
 	Name        string
 	Description string // one sentence starting with a searchable verb
-	Op          string // the operation it calls
-	Schema      json.RawMessage
-	Confirm     ToolConfirm
-	EntryOnly   bool   // listed only in the entry's sessions
-	Group       string // the commands' group it is listed under in the documents
+	Op          string // the operation it calls, which has the tool's name
+	// Command is the command that does the same, from which the tool has its
+	// name (ToolName); Alone says instead why no command does.
+	Command   string
+	Alone     string
+	Schema    json.RawMessage
+	Confirm   ToolConfirm
+	EntryOnly bool   // listed only in the entry's sessions
+	Group     string // the commands' group it is listed under in the documents
 
 	// Kinds is, for a tool whose content parameter depends on its kind
 	// parameter, each kind with the fields of content it takes.
@@ -632,11 +636,13 @@ func members[T any](what string, names shape, of func(*Decl) []T, name func(T) s
 }
 
 // checker is one run of Check: the problems so far, the module that declared
-// each name of each kind, and the declared operations with their kinds.
+// each name of each kind, the declared operations with their kinds, and the
+// commands.
 type checker struct {
-	errs   []error
-	owners map[string]map[string]string
-	ops    map[string]OpKind
+	errs     []error
+	owners   map[string]map[string]string
+	ops      map[string]OpKind
+	commands map[string]Command
 }
 
 func (c *checker) bad(format string, a ...any) { c.errs = append(c.errs, fmt.Errorf(format, a...)) }
@@ -655,13 +661,16 @@ func (c *checker) claim(what, name, module string) {
 // Check returns every problem of a set of modules' declarations: a name
 // declared twice (in one module or across modules), a module declared twice,
 // a name of the wrong shape, a tool or command calling an undeclared
-// operation, a tool description that is not one sentence, a tool without a
-// group, migration versions that do not rise 1, 2, 3 and so on, a hook event
+// operation, a tool off the rule for its name (toolName), a tool description
+// that is not one sentence, a tool without a group, migration versions that do not rise 1, 2, 3 and so on, a hook event
 // whose description is not one sentence, and a long-kept format or a converter that checkFormats refuses.
 func Check(decls ...*Decl) []error {
-	c := &checker{owners: map[string]map[string]string{}, ops: map[string]OpKind{}}
+	c := &checker{owners: map[string]map[string]string{}, ops: map[string]OpKind{}, commands: map[string]Command{}}
 	for _, d := range decls {
 		c.claim("module", d.module, d.module)
+		for _, cmd := range d.commands {
+			c.commands[cmd.Name] = cmd
+		}
 		for _, o := range d.ops {
 			c.ops[o.Name] = o.Kind
 		}
@@ -695,6 +704,7 @@ func (c *checker) tool(t Tool) {
 	if !oneSentence(t.Description) {
 		c.bad("tool %q: the description must be one sentence starting with a capital letter", t.Name)
 	}
+	c.toolName(t)
 	if !wordName.form.MatchString(t.Group) {
 		c.bad("tool %q: no group, or a group that is not a lowercase name", t.Name)
 	}

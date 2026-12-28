@@ -34,12 +34,12 @@ const writeTimeout = 10 * time.Second
 
 // Operation and tool names.
 const (
-	OpStatus     = "status"
-	OpEvents     = "events"
-	OpEventAck   = "event_ack"
-	ToolStatus   = "status"
+	OpStatus     = "status_show"
+	OpEvents     = "events_list"
+	OpEventAck   = "events_ack"
+	ToolStatus   = "status_show"
 	ToolEvents   = "events_list"
-	ToolEventAck = "event_ack"
+	ToolEventAck = "events_ack"
 	markedByTerm = "terminal"
 	codeNotOpen  = "event_not_open"
 	statusGroup  = "status"
@@ -132,14 +132,14 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "Acknowledge an open event; who acknowledged it is recorded."},
 	)
 	d.Tool(
-		decl.Tool{Name: ToolStatus, Op: OpStatus, Confirm: decl.NoConfirm, Group: statusGroup,
+		decl.Tool{Name: ToolStatus, Op: OpStatus, Command: "status", Confirm: decl.NoConfirm, Group: statusGroup,
 			Description: "Show the status of this host at a glance: each folder's state and sessions, and the open events that need the user; with verbose, the full status; with folder, one folder.",
 			Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name."},` +
 				`"verbose":{"type":"boolean","description":"The full status, with each value's source and time."}}}`)},
-		decl.Tool{Name: ToolEvents, Op: OpEvents, Confirm: decl.NoConfirm, Group: eventsGroup,
+		decl.Tool{Name: ToolEvents, Op: OpEvents, Command: "events", Confirm: decl.NoConfirm, Group: eventsGroup,
 			Description: "List the open events of this host, or with all every event, with their ids.",
 			Schema:      json.RawMessage(`{"type":"object","properties":{"all":{"type":"boolean"},"limit":{"type":"integer","description":"With all: the most rows to show, from 1; 30 without it."}}}`)},
-		decl.Tool{Name: ToolEventAck, Op: OpEventAck, Confirm: decl.NoConfirm, Group: eventsGroup,
+		decl.Tool{Name: ToolEventAck, Op: OpEventAck, Command: "events ack", Confirm: decl.NoConfirm, Group: eventsGroup,
 			Description: "Mark an open event handled by its id; it closes and your session is recorded as who marked it.",
 			Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":["integer","string"],"description":"An event's id, as listed: evt-5."}},"required":["id"]}`)},
 	)

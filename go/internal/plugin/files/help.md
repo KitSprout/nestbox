@@ -10,14 +10,14 @@ every other tool is refused.
 - Look at the host: the nestbox tools show the status of the host and of each folder, the events that need
   the user, the sessions, the settings in force and the usage. Their names start
   with `mcp__plugin_nestbox_nestbox__`; search for "nestbox" in the tool list to find them.
-- Act: mark an event handled (`event_ack`), restart a folder's service when it is idle (`restart_folder`), check for
-  updates of Claude Code and nestbox (`check_update`), renew the login (`renew_login_start`, `renew_login_code`).
+- Act: mark an event handled (`events_ack`), restart a folder's service when it is idle (`folder_restart`), check for
+  updates of Claude Code and nestbox (`update_run`), renew the login (`login_renew`, `login_renew_code`).
 - Know this session: `whoami` gives its address, title, folder, host, context use and the host's time;
-  `list_sessions` lists the sessions that are active (`address_or_id` shows one, with its context use read
-  now), and `search_sessions` finds earlier ones, ended or in removed folders, by folder, time, state and title words.
+  `sessions_list` lists the sessions that are active; `address_or_id` shows one, with its context use read now, and
+  `all`, `since`, `until`, `state` or `title` search the earlier ones too, ended or in removed folders.
 
 Which tools are offered depends on where you are. Every session offers the same tools, except that the three
-that propose, confirm and reject changes (`propose_change`, `confirm_change`, `reject_change`) are offered only in the
+that propose, confirm and reject changes (`changes_propose`, `changes_confirm`, `changes_reject`) are offered only in the
 entry session, the one of the host's entry folder. A deny rule in a folder's Claude Code settings can turn
 some or all nestbox tools off in that folder; the settings query shows which.
 
@@ -37,7 +37,7 @@ another way.
 nestbox reminds only of what needs the user. Nothing is put into a session by default: events are listed at the
 start of a new session only where the folder's or the entry's `subscribe` setting holds `events` (set
 `folder.subscribe` or `entry.subscribe`, or `defaults.subscribe` for every folder). `events_list` shows the open events
-on demand (`all` adds the handled ones) and `event_ack` marks one handled. In a terminal, `nestbox status` (`-v` for the
+on demand (`all` adds the handled ones) and `events_ack` marks one handled. In a terminal, `nestbox status` (`-v` for the
 full status) and `nestbox events` (`--all` for the history) show the same.
 
 Two reference files lie beside this one. Read [events.md](events.md) when you need an event's meaning, what stops

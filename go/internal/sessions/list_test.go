@@ -233,21 +233,27 @@ func TestASessionOpenedByHandIsListedWithTheTitleItsTranscriptsHeadGives(t *test
 func TestTheSearchIsCutAtItsLimitAndTellsTheTotal(t *testing.T) {
 	t.Parallel()
 	w := worldWithHistory(t)
-	text, err := w.toolOf(sessions.ToolSearch, sessions.ListArgs{Limit: 2})
+	text, err := w.toolOf(sessions.ToolList, sessions.ListArgs{All: true, Limit: 2})
 	if err != nil || strings.Count(text, "\n") != 3 || !strings.Contains(text, "2 of 4 shown") {
 		t.Fatalf("limit 2 (%v):\n%s", err, text)
 	}
-	text, err = w.toolOf(sessions.ToolSearch, sessions.ListArgs{Limit: 4})
+	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true, Limit: 4})
 	if err != nil || strings.Contains(text, "shown") || strings.Count(text, "\n") != 4 {
 		t.Fatalf("limit 4 (%v):\n%s", err, text)
 	}
-	text, err = w.toolOf(sessions.ToolSearch, sessions.ListArgs{})
+	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true})
 	if err != nil || strings.Contains(text, "shown") || !strings.Contains(text, "box/docs/1") || !strings.Contains(text, "folder_removed") {
 		t.Fatalf("default limit (%v):\n%s", err, text)
 	}
+	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{Limit: 1})
+	if err != nil || strings.Count(text, "\n") != 2 || !strings.Contains(text, "1 of ") {
+		t.Fatalf("limit 1 of the active ones (%v):\n%s", err, text)
+	}
 	for _, limit := range []int{-1, 501} {
-		if _, err := w.toolOf(sessions.ToolSearch, sessions.ListArgs{Limit: limit}); err == nil {
-			t.Errorf("limit %d was taken", limit)
+		for _, all := range []bool{true, false} {
+			if _, err := w.toolOf(sessions.ToolList, sessions.ListArgs{All: all, Limit: limit}); err == nil {
+				t.Errorf("limit %d was taken", limit)
+			}
 		}
 	}
 }
@@ -258,26 +264,26 @@ func TestTheSearchWithoutALimitGivesThirtyRowsAndAFullSetByTheLimit(t *testing.T
 	for i := 0; i < 33; i++ {
 		w.Signal("web", fmt.Sprintf("cse_x%02d", i), "SessionStart", nil)
 	}
-	text, err := w.toolOf(sessions.ToolSearch, sessions.ListArgs{})
+	text, err := w.toolOf(sessions.ToolList, sessions.ListArgs{All: true})
 	if err != nil || strings.Count(text, "\n") != 31 || !strings.Contains(text, "30 of 33 shown") {
 		t.Fatalf("default cut (%v):\n%s", err, text)
 	}
-	text, err = w.toolOf(sessions.ToolSearch, sessions.ListArgs{Limit: 100})
+	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true, Limit: 100})
 	if err != nil || strings.Count(text, "\n") != 33 {
 		t.Fatalf("a larger limit (%v):\n%s", err, text)
 	}
 }
 
-func TestTheListToolIgnoresSearchFiltersAndASearchToolNeverListsOnlyActiveOnes(t *testing.T) {
+func TestTheListToolSearchesWithAFilterAloneAsTheCommandDoes(t *testing.T) {
 	t.Parallel()
 	w := worldWithHistory(t)
-	text, _ := w.toolOf(sessions.ToolList, sessions.ListArgs{State: []string{"ended"}, Title: "zzz"})
+	text, _ := w.toolOf(sessions.ToolList, sessions.ListArgs{})
 	if strings.Contains(text, "box/web/1 ") || !strings.Contains(text, "box/web/2") {
-		t.Errorf("the list tool searched:\n%s", text)
+		t.Errorf("without a filter it gave more than the active ones:\n%s", text)
 	}
-	text, _ = w.toolOf(sessions.ToolSearch, sessions.ListArgs{})
+	text, _ = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true})
 	if !strings.Contains(text, "box/web/1") {
-		t.Errorf("the search tool gave only active ones:\n%s", text)
+		t.Errorf("with all it gave only the active ones:\n%s", text)
 	}
 }
 

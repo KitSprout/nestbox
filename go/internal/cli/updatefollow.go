@@ -19,7 +19,7 @@ import (
 // The operations of update run: the one that asks for the update, and those
 // by which the command stays with it.
 const (
-	opUpdateNow    = "update_now"
+	opUpdateNow    = "update_run"
 	opUpdateFollow = "update_follow"
 	opUpdateCancel = "update_cancel"
 )
@@ -65,7 +65,7 @@ const (
 // updateFollower stays with one update.
 type updateFollower struct {
 	r      *console.Run
-	data   json.RawMessage // the answer of update_now
+	data   json.RawMessage // the answer of update_run
 	p      updateProgress  // as it was seen last
 	told   []string        // the lines printed; a warden started again tells some again
 	before string          // the id of the journal there was before
@@ -339,7 +339,7 @@ func (f *updateFollower) scaled(d time.Duration) time.Duration {
 }
 
 // end prints the failure, if there is one, and with --json the one object:
-// the answer of update_now, with what became of a conversion.
+// the answer of update_run, with what became of a conversion.
 func (f *updateFollower) end(outcome, code, failure string, exit int) int {
 	if failure != "" && (!f.r.JSON || f.p.To == "") {
 		return f.r.PrintError(&api.Error{Code: orCode(code), Message: failure, Exit: exit})

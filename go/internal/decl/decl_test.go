@@ -40,10 +40,10 @@ func sample(module string) *Decl {
 	d := New(module)
 	d.Key(testKey{"usage.interval", Host})
 	d.Code(testCode{"folder_down"})
-	d.Op(Op{Name: "status", Kind: Query, Reply: statusReply{}, Doc: "The host's status."})
-	d.Tool(Tool{Name: "status", Op: "status", Description: "Show the host's status.", Group: "status",
+	d.Op(Op{Name: "status_show", Kind: Query, Reply: statusReply{}, Doc: "The host's status."})
+	d.Tool(Tool{Name: "status_show", Op: "status_show", Command: "status", Description: "Show the host's status.", Group: "status",
 		Schema: json.RawMessage(`{"type":"object"}`)})
-	d.Command(Command{Name: "status", Synopsis: "nestbox status [--json]", Kind: CommandQuery, Op: "status",
+	d.Command(Command{Name: "status", Synopsis: "nestbox status [--json]", Kind: CommandQuery, Op: "status_show",
 		Flags: []Flag{{Name: "wide", Short: false, Doc: "Print more."}}, Examples: []Example{{Line: "nestbox status", Doc: "Show it."}},
 		Render: func(reply json.RawMessage, out Out) error { out.Verbatim(string(reply)); return nil }})
 	d.Table("status_marks")
@@ -77,8 +77,8 @@ func TestCheckFindsEveryNameDeclaredTwice(t *testing.T) {
 	for _, want := range []string{
 		`settings key "usage.interval" is declared by status and online`,
 		`event code "folder_down" is declared by status and online`,
-		`operation "status" is declared by status and online`,
-		`tool "status" is declared by status and online`,
+		`operation "status_show" is declared by status and online`,
+		`tool "status_show" is declared by status and online`,
 		`command "status" is declared by status and online`,
 		`table "status_marks" is declared by status and online`,
 		`limit "no_boot_service" is declared by status and online`,
@@ -219,17 +219,17 @@ func TestCheckRefusesAnythingButAnActionWithoutATerminal(t *testing.T) {
 
 func TestCheckRequiresAToolOfAChangeOperationToBeEntryOnly(t *testing.T) {
 	d := New("m")
-	d.Op(Op{Name: "set", Kind: Change}, Op{Name: "show", Kind: Query})
+	d.Op(Op{Name: "values_open", Kind: Change}, Op{Name: "values_entry", Kind: Change}, Op{Name: "values_show", Kind: Query})
 	d.Tool(
-		Tool{Name: "set_open", Op: "set", Description: "Set a value.", Group: "values"},
-		Tool{Name: "set_entry", Op: "set", Description: "Set a value from the entry.", EntryOnly: true, Group: "values"},
-		Tool{Name: "show_open", Op: "show", Description: "Show a value.", Group: "values"},
+		Tool{Name: "values_open", Op: "values_open", Alone: "it is a test", Description: "Set a value.", Group: "values"},
+		Tool{Name: "values_entry", Op: "values_entry", Alone: "it is a test", Description: "Set a value from the entry.", EntryOnly: true, Group: "values"},
+		Tool{Name: "values_show", Op: "values_show", Alone: "it is a test", Description: "Show a value.", Group: "values"},
 	)
 	got := joined(Check(d))
-	if !strings.Contains(got, `tool "set_open": a tool of the change operation "set" must be entry-only`) {
+	if !strings.Contains(got, `tool "values_open": a tool of the change operation "values_open" must be entry-only`) {
 		t.Errorf("the open change tool was accepted:\n%s", got)
 	}
-	for _, name := range []string{"set_entry", "show_open"} {
+	for _, name := range []string{"values_entry", "values_show"} {
 		if strings.Contains(got, `"`+name+`"`) {
 			t.Errorf("%s was refused:\n%s", name, got)
 		}

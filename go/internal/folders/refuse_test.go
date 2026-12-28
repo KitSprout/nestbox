@@ -88,7 +88,7 @@ func TestShortNamesAreCheckedSuggestedNeverReusedAndACancelledAddReleasesItsName
 	if s := w.shortOf(p.ID); s != "app-2" {
 		t.Fatalf("second %q", s)
 	}
-	if r := w.h.Call(coretestTerminal(), true, "change_reject", map[string]string{"id": p.ID}); !r.OK {
+	if r := w.h.Call(coretestTerminal(), true, "changes_reject", map[string]string{"id": p.ID}); !r.OK {
 		t.Fatalf("reject: %+v", r.Error)
 	}
 	if s := w.add(b, ""); s != "app-2" {

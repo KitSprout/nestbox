@@ -531,19 +531,15 @@ func TestAnApplyThatEndsLaterKeepsTheNextOfItsLockWaiting(t *testing.T) {
 // warden refuses it in any other folder.
 func TestAChangeToolIsRefusedOutsideTheEntry(t *testing.T) {
 	k := newModeKind()
-	k.declare = func(d *decl.Decl) {
-		d.Tool(decl.Tool{Name: "set_mode", Op: coredecl.OpPropose, Confirm: decl.Propose, EntryOnly: true, Group: "changes",
-			Description: "Propose a start mode.", Schema: json.RawMessage(`{"type":"object"}`)})
-	}
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k)
-	r := h.Tool("web", "cse_2", "set_mode", proposeArgs("web", "plan"))
+	r := h.Tool("web", "cse_2", coredecl.ToolPropose, proposeArgs("web", "plan"))
 	if r.OK || r.Error.Code != api.CodeNotAllowed {
 		t.Fatalf("from a listed folder: %+v", r)
 	}
 	if ev := h.EventsOf("change_refused"); len(ev) != 1 {
 		t.Fatalf("refusals recorded %+v", ev)
 	}
-	if r := h.Tool("entry", "cse_1", "set_mode", proposeArgs("web", "plan")); !r.OK {
+	if r := h.Tool("entry", "cse_1", coredecl.ToolPropose, proposeArgs("web", "plan")); !r.OK {
 		t.Fatalf("from the entry: %+v", r.Error)
 	}
 }

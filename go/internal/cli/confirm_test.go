@@ -94,8 +94,8 @@ func TestAnInterruptOrHangupAtThePromptCancelsTheCommandsOwnChange(t *testing.T)
 		t.Errorf("exit %d", res.code)
 	}
 	contains(t, "output", res.out, "\nNothing was changed.\n")
-	if w.callsOf("change_reject") != 1 || len(w.sample.Values()) != 0 {
-		t.Errorf("rejects %d, values %v", w.callsOf("change_reject"), w.sample.Values())
+	if w.callsOf("changes_reject") != 1 || len(w.sample.Values()) != 0 {
+		t.Errorf("rejects %d, values %v", w.callsOf("changes_reject"), w.sample.Values())
 	}
 }
 
@@ -108,8 +108,8 @@ func TestChangesConfirmAsksTheSameQuestionAndAppliesTheChangeOnYes(t *testing.T)
 		t.Fatalf("exit %d: %s%s", res.code, res.out, res.err)
 	}
 	contains(t, "output", res.out, "Value one for sample web now.\nAsked by the terminal", "Continue? [y/N] The change is applied.\n")
-	if w.callsOf("change_display") != 1 || w.sample.Values()["web"] != "one" {
-		t.Errorf("displays %d, values %v", w.callsOf("change_display"), w.sample.Values())
+	if w.callsOf("changes_statement") != 1 || w.sample.Values()["web"] != "one" {
+		t.Errorf("displays %d, values %v", w.callsOf("changes_statement"), w.sample.Values())
 	}
 }
 
@@ -126,8 +126,8 @@ func TestChangesConfirmLeavesTheChangePendingUnlessTheAnswerIsYes(t *testing.T) 
 			t.Errorf("%s: exit %d, want %d", name, res.code, tc.code)
 		}
 		contains(t, name, res.out, "The change is still pending.\n")
-		if w.stateOf(id) != "pending" || w.callsOf("change_reject") != 0 {
-			t.Errorf("%s: state %q, %d rejects", name, w.stateOf(id), w.callsOf("change_reject"))
+		if w.stateOf(id) != "pending" || w.callsOf("changes_reject") != 0 {
+			t.Errorf("%s: state %q, %d rejects", name, w.stateOf(id), w.callsOf("changes_reject"))
 		}
 	}
 	w := newWarden(t)
@@ -176,23 +176,23 @@ func TestChangesConfirmOfAnEndedOrUnknownChangeSaysSo(t *testing.T) {
 func TestALostConfirmationReplyIsFollowedByReadingTheState(t *testing.T) {
 	t.Parallel()
 	w := newWarden(t)
-	w.lose["change_confirm"] = 1
+	w.lose["changes_confirm"] = 1
 	res := w.run(true, typed{right}, "sample", "set", "web", "one")
 	if res.code != 0 {
 		t.Errorf("exit %d: %s", res.code, res.err)
 	}
 	contains(t, "output", res.out, " applied.")
-	if w.callsOf("change_status") != 1 || w.callsOf("change_display") != 0 || w.callsOf("change_confirm") != 1 {
+	if w.callsOf("changes_status") != 1 || w.callsOf("changes_statement") != 0 || w.callsOf("changes_confirm") != 1 {
 		t.Errorf("status %d, display %d, confirm %d: the state is read once, with no new question, and the confirmation not sent again",
-			w.callsOf("change_status"), w.callsOf("change_display"), w.callsOf("change_confirm"))
+			w.callsOf("changes_status"), w.callsOf("changes_statement"), w.callsOf("changes_confirm"))
 	}
 }
 
 func TestALostReplyWithNoStateToReadIsAnUnknownResult(t *testing.T) {
 	t.Parallel()
 	w := newWarden(t)
-	w.lose["change_confirm"] = 1
-	w.lose["change_status"] = 1
+	w.lose["changes_confirm"] = 1
+	w.lose["changes_status"] = 1
 	res := w.run(true, typed{right}, "sample", "set", "web", "one")
 	if res.code != api.ExitError {
 		t.Errorf("exit %d, want 1", res.code)
@@ -203,31 +203,31 @@ func TestALostReplyWithNoStateToReadIsAnUnknownResult(t *testing.T) {
 func TestARequestNotSentIsSentOnceMore(t *testing.T) {
 	t.Parallel()
 	w := newWarden(t)
-	w.skip["change_confirm"] = 1
+	w.skip["changes_confirm"] = 1
 	res := w.run(true, typed{right}, "sample", "set", "web", "one")
-	if res.code != 0 || w.callsOf("change_confirm") != 2 {
-		t.Errorf("exit %d, %d confirm calls", res.code, w.callsOf("change_confirm"))
+	if res.code != 0 || w.callsOf("changes_confirm") != 2 {
+		t.Errorf("exit %d, %d confirm calls", res.code, w.callsOf("changes_confirm"))
 	}
 	w = newWarden(t)
-	w.skip["change_confirm"] = 2
+	w.skip["changes_confirm"] = 2
 	res = w.run(true, typed{right}, "sample", "set", "web", "one")
-	if res.code == 0 || w.callsOf("change_confirm") != 2 {
-		t.Errorf("a request not sent twice: exit %d, %d confirm calls", res.code, w.callsOf("change_confirm"))
+	if res.code == 0 || w.callsOf("changes_confirm") != 2 {
+		t.Errorf("a request not sent twice: exit %d, %d confirm calls", res.code, w.callsOf("changes_confirm"))
 	}
 }
 
 func TestACancelWhoseReplyWasLostIsToldFromTheState(t *testing.T) {
 	t.Parallel()
 	w := newWarden(t)
-	w.lose["change_reject"] = 1
+	w.lose["changes_reject"] = 1
 	res := w.run(true, typed{say("")}, "sample", "set", "web", "one")
 	if res.code != 0 {
 		t.Errorf("exit %d: %s", res.code, res.err)
 	}
 	contains(t, "output", res.out, "Nothing was changed.")
 	w = newWarden(t)
-	w.lose["change_reject"] = 1
-	w.lose["change_status"] = 1
+	w.lose["changes_reject"] = 1
+	w.lose["changes_status"] = 1
 	res = w.run(true, typed{say("")}, "sample", "set", "web", "one")
 	if res.code != api.ExitError {
 		t.Errorf("exit %d", res.code)

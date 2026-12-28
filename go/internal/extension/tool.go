@@ -46,7 +46,7 @@ func (x *Installed) Tools() []Tool {
 // OpCaller is the warden's operation that tells a tool process who its
 // session is and whether the user lets it run an action: the warden alone
 // knows which folder's service a session belongs to.
-const OpCaller = "extension_caller"
+const OpCaller = "extension_run"
 
 // CallerArgs name the action asked about.
 type CallerArgs struct {

@@ -431,7 +431,7 @@ func (rd *Reader) notes(short string, e ccsettings.Effective) []string {
 		out = append(out, "A deny rule turns off these nestbox tools here: "+strings.Join(off, ", ")+".")
 	}
 	if short == core.EntryFolder && e.Mode.Value == "dontAsk" {
-		out = append(out, "The entry starts in dontAsk mode: confirm_change is denied, and changes are confirmed only "+
+		out = append(out, "The entry starts in dontAsk mode: changes_confirm is denied, and changes are confirmed only "+
 			"at a terminal (nestbox changes confirm <id>).")
 	}
 	if e.ManagedUnknown() {

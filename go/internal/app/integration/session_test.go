@@ -181,7 +181,7 @@ func TestAChangeIsConfirmedFromTheEntryAndRefusedFromAFolder(t *testing.T) {
 	proposal := `{"key":"defaults.capacity","value":"3"}`
 	var content any
 	_ = json.Unmarshal([]byte(proposal), &content)
-	propose := call(1, "propose_change", map[string]any{"kind": "setting", "content": content})
+	propose := call(1, "changes_propose", map[string]any{"kind": "setting", "content": content})
 
 	// A listed folder's session has no change tool; its call is refused.
 	changesBefore := strings.Count(m.command("changes", "--all", "--json").stdout, `"id"`)
@@ -213,7 +213,7 @@ func TestAChangeIsConfirmedFromTheEntryAndRefusedFromAFolder(t *testing.T) {
 	}
 
 	// A folder's session cannot confirm it either.
-	confirm := call(1, "confirm_change", map[string]any{"id": proposed.ID, "description": proposed.Description})
+	confirm := call(1, "changes_confirm", map[string]any{"id": proposed.ID, "description": proposed.Description})
 	if _, isErr = toolText(t, ask(t, session, webPID, "folder-confirm", confirm)[1]); !isErr {
 		t.Fatal("a folder's session confirmed a change")
 	}

@@ -146,7 +146,7 @@ func TestTheEntrysScreenShowsTheEntrysOwnKeys(t *testing.T) {
 		}
 	}
 	if text := renderSettings(t, s); !strings.Contains(text,
-		"\n\nThe entry's dontAsk mode denies confirm_change; run 'nestbox changes confirm <id>' at a terminal to confirm a change.\n") {
+		"\n\nThe entry's dontAsk mode denies changes_confirm; run 'nestbox changes confirm <id>' at a terminal to confirm a change.\n") {
 		t.Errorf("no word on dontAsk:\n%s", text)
 	}
 }
