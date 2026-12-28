@@ -165,6 +165,34 @@ func TestNestboxClaudeOpensWithoutTheWardenFromTheKeepersState(t *testing.T) {
 	}
 }
 
+// The names of the commands come with the answer; an older warden gives none,
+// and without a warden the built-in list holds.
+func TestNestboxClaudeTakesTheNamesOfTheCommandsFromTheAnswer(t *testing.T) {
+	t.Parallel()
+	exe := executable(t)
+	named, _ := json.Marshal(map[string]any{"folder": "web", "exe": exe, "version": "2.1.350", "remote_control": true,
+		"commands": []string{"frob"}})
+	specs := []ipc.LaunchSpec{{Service: ipc.Folder("entry"), Cwd: "/srv/web", Exe: exe}}
+	for _, c := range []struct {
+		what  string
+		o     *opening
+		word  string
+		asked []string
+	}{
+		{"named", &opening{here: string(named)}, "frob", []string{"claude_here"}},
+		{"named, a built-in one", &opening{here: string(named)}, "mcp", []string{"claude_here"}},
+		{"an older warden", &opening{here: answer("web", exe)}, "frob", []string{"claude_here", "sessions_open"}},
+		{"an older warden, a built-in one", &opening{here: answer("web", exe)}, "mcp", []string{"claude_here"}},
+		{"no warden", &opening{off: console.Offline{Specs: specs}}, "mcp", nil},
+	} {
+		c.o.run("/srv/web", "claude", c.word)
+		command := !slices.Contains(c.asked, "sessions_open")
+		if slices.Equal(c.o.argv, []string{exe, c.word}) != command || !slices.Equal(c.o.ops, c.asked) {
+			t.Errorf("%s: %q, asked %q", c.what, c.o.argv, c.o.ops)
+		}
+	}
+}
+
 // The list can name a folder in other letters than the disk does.
 func TestNestboxClaudeOpensInAFolderListedInOtherLetters(t *testing.T) {
 	t.Parallel()

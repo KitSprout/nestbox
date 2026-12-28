@@ -19,6 +19,7 @@
 package fakeclaude
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -31,6 +32,7 @@ import (
 	"syscall"
 	"time"
 
+	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
 )
 
@@ -93,6 +95,9 @@ type Control struct {
 	HelpOmit []string `json:"help_omit,omitempty"`
 	// HelpText replaces the remote-control --help text when set.
 	HelpText string `json:"help_text,omitempty"`
+	// ClaudeHelpText replaces the claude --help text when set. A command that
+	// it lists and the stand-in does nothing for ends at once.
+	ClaudeHelpText string `json:"claude_help_text,omitempty"`
 	// Auth is printed as auth status --json; AuthRaw replaces it with text
 	// as it is. AuthExit is the exit code of both forms.
 	Auth    map[string]any `json:"auth,omitempty"`
@@ -258,7 +263,7 @@ func Main() {
 		}
 	case len(args) == 1 && args[0] == "--help":
 		begin(c, "claude-help", args, "")
-		fmt.Print(claudeHelpText)
+		fmt.Print(cmp.Or(c.ClaudeHelpText, claudeHelpText))
 	case args[0] == "remote-control" && has(args, "--help"):
 		begin(c, "help", args, "")
 		printHelp(c)
@@ -292,6 +297,8 @@ func Main() {
 			}
 			_ = clock.Sleep(context.Background(), clock.Real(), 20*time.Millisecond)
 		}
+	case slices.Contains(claudetext.ParseCommands(c.ClaudeHelpText), args[0]):
+		begin(c, "command", args, "")
 	default:
 		fmt.Fprintf(os.Stderr, "fakeclaude: unsupported arguments %q\n", args)
 		os.Exit(2)
