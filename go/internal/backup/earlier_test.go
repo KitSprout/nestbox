@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"nestbox/internal/schedule"
 )
 
 // earlierLast, earlierNext and earlierDue are the backup's own arithmetic from
@@ -85,7 +87,7 @@ func TestTheDailyTimeIsAsItWasButWhereTheClockSkipsIt(t *testing.T) {
 				}
 			}
 			for _, at := range [][2]int{{0, 30}, {1, 30}, {2, 15}, {2, 30}, {3, 30}} {
-				item, s := fmt.Sprintf("%02d:%02d", at[0], at[1]), daily(at[0], at[1])
+				item, s := fmt.Sprintf("%02d:%02d", at[0], at[1]), daily(at[0]*60+at[1])
 				moments(zone, func(now time.Time) {
 					last, next := s.Due(time.Time{}, time.Time{}, now, zone)
 					compare(item+" last", earlierLast(now, at[0], at[1]), last)
@@ -142,12 +144,12 @@ func TestABackupWhoseTimeIsSkippedRunsAsMuchLater(t *testing.T) {
 		want := func(at string) []string {
 			return []string{noon.AddDate(0, 0, -1).Format("2006-01-02 ") + c.at, c.day + " " + at, noon.AddDate(0, 0, 1).Format("2006-01-02 ") + c.at}
 		}
-		hour, minute, _ := parseSchedule(c.at)
-		if got := runs(func(now, last time.Time) bool { return earlierDue(now, last, hour, minute) }); !slices.Equal(got, want(c.earlier)) {
+		minute, _ := schedule.ReadTime(c.at)
+		if got := runs(func(now, last time.Time) bool { return earlierDue(now, last, minute/60, minute%60) }); !slices.Equal(got, want(c.earlier)) {
 			t.Errorf("%s earlier: %q, want %q", c.zone, got, want(c.earlier))
 		}
 		if got := runs(func(now, last time.Time) bool {
-			due, _ := daily(hour, minute).Due(time.Time{}, last, now, zone)
+			due, _ := daily(minute).Due(time.Time{}, last, now, zone)
 			return !due.IsZero()
 		}); !slices.Equal(got, want(c.now)) {
 			t.Errorf("%s: %q, want %q", c.zone, got, want(c.now))
