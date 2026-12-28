@@ -711,6 +711,20 @@ log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
 	// Nothing was written to the disk to get here: the figures were injected.
 }
 
+// The size of an extension's service is its log alone, and one that was not started
+// yet takes no memory.
+func TestTheLogOfAnExtensionsServiceIsMeasuredWithoutItsData(t *testing.T) {
+	r := newRig(t, rigOpts{before: func(lay layout.Layout) {
+		file(t, coretest.Start, lay.ServiceLog("extension", "notes"), 2*mb, 0)
+		file(t, coretest.Start, filepath.Join(lay.ExtensionData("notes"), "large"), 9*mb, 0)
+	}})
+	r.h.RunExtension("notes")
+	r.h.Advance(time.Minute)
+	if f := r.status().Services[ipc.Extension("notes")]; f["logs_mb"].Value != int64(2) {
+		t.Errorf("its log has %v MB", f["logs_mb"].Value)
+	}
+}
+
 // Per-folder figures.
 
 func TestEachFoldersMemoryAndLogUseAreInTheStatus(t *testing.T) {

@@ -1,11 +1,13 @@
 // Package statusdoc is the status document the modules' status contributors
-// fill in: the host's fields and each folder's, each with where it was
-// read from and when.
+// fill in: the host's fields, each folder's and each service's, each with where
+// it was read from and when.
 package statusdoc
 
 import (
 	"sort"
 	"time"
+
+	"nestbox/internal/ipc"
 )
 
 // Unknown is the value of a status field that could not be read.
@@ -20,14 +22,16 @@ type Value struct {
 }
 
 // Fields are the values of one status section by field name: the
-// host's, or one folder's.
+// host's, one folder's, or one service's.
 type Fields map[string]Value
 
 // Doc is what the status contributors gave: the host's fields and
-// the fields of each folder they named, by the folder's short name.
+// the fields of each folder they named, by the folder's short name, and of each
+// service that has a row of its own.
 type Doc struct {
-	Host    Fields
-	Folders map[string]Fields
+	Host     Fields
+	Folders  map[string]Fields
+	Services map[ipc.Service]Fields
 }
 
 // FolderNames lists the folders the contributors named, sorted.
@@ -87,6 +91,20 @@ func (b *Builder) FolderAt(folder, field string, v any, source string, at time.T
 	f[field] = Value{Value: v, Source: source, At: at}
 }
 
+// ServiceAt gives a field of a service's row, read at from source.
+func (b *Builder) ServiceAt(of ipc.Service, field string, v any, source string, at time.Time) {
+	f := b.doc.Services[of]
+	if f == nil {
+		f = Fields{}
+		b.doc.Services[of] = f
+	}
+	if _, dup := f[field]; dup {
+		b.dup(b.module, "service "+of.Kind+"/"+of.Name, field)
+		return
+	}
+	f[field] = Value{Value: v, Source: source, At: at}
+}
+
 // UnknownHost gives a host field that could not be read.
 func (b *Builder) UnknownHost(field, source string) { b.Host(field, Unknown, source) }
 
@@ -108,7 +126,7 @@ type Part struct {
 // Build runs the contributors, in the order they were registered; dup hears
 // of a field given twice.
 func Build(now time.Time, parts []Part, dup func(module, scope, field string)) *Doc {
-	doc := &Doc{Host: Fields{}, Folders: map[string]Fields{}}
+	doc := &Doc{Host: Fields{}, Folders: map[string]Fields{}, Services: map[ipc.Service]Fields{}}
 	b := &Builder{now: now, doc: doc, dup: dup}
 	for _, p := range parts {
 		b.module = p.Module

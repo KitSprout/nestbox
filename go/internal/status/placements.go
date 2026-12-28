@@ -28,6 +28,7 @@ var placements = map[string]map[string]Placement{
 		"usage_recording": PlaceFullOnly, "link": PlaceFullOnly, "start_at_boot": PlaceFullOnly,
 		"system_service": PlaceFullOnly,
 		"limits":         PlaceFullOnly, "claude_logs_outside": PlaceFullOnly,
+		"extensions": PlaceFullOnly,
 	},
 	"folder": {
 		"short": PlaceFolderLine, "state": PlaceFolderLine, "reason": PlaceFolderLine, "sessions": PlaceFolderLine,

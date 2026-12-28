@@ -101,6 +101,9 @@ func (s Services) SpecWaits(of ipc.Service) bool { return s.h.w.specWaits(of) }
 // that waits it is said with the action (whenidle.Action).
 func (s Services) OnPurpose(of ipc.Service) { s.h.w.book.OnPurpose(of) }
 
+// All lists every service the keeper is to hold, those that cannot start yet too.
+func (s Services) All() []ipc.Service { return s.h.w.services() }
+
 // Record is what is known of the service's runs; false before it ran.
 func (s Services) Record(of ipc.Service) (services.Record, bool) { return s.h.w.book.Of(of) }
 

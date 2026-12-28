@@ -45,6 +45,32 @@
   "late_report_extensions": [
     "post"
   ],
+  "extensions": {
+    "services": [
+      {
+        "name": "notes",
+        "state": "backoff",
+        "reason": "exit 1",
+        "since": "2026-12-31T09:20:00Z",
+        "restarts": 5,
+        "memory_mb": 0,
+        "logs_mb": 2,
+        "log": "/srv/data/nestbox/logs/services/extension/notes/service.log",
+        "not_read": []
+      },
+      {
+        "name": "post",
+        "state": "running",
+        "reason": null,
+        "since": "2026-12-31T08:00:00Z",
+        "restarts": 0,
+        "memory_mb": 48,
+        "logs_mb": 0,
+        "log": "/srv/data/nestbox/logs/services/extension/post/service.log",
+        "not_read": []
+      }
+    ]
+  },
   "pending_changes": 3,
   "not_read": [
     "claude_logs_outside"

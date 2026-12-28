@@ -22,6 +22,10 @@ type ServiceKind struct {
 	// changed. Without it the core holds the spec aside until the service's next
 	// restart or start, and looks again when its process ends.
 	SpecAtOnce bool
+	// StatusField is the host's field of the status that has, under "services", a
+	// row for each service of the kind; "" for one whose services are the folders'
+	// rows.
+	StatusField string
 }
 
 // The questions a caller asks of a service's kind: each says for a kind whether

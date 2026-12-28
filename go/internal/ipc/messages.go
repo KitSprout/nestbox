@@ -190,6 +190,10 @@ type Hold struct {
 	Reason string `json:"reason"`
 }
 
+// HoldOff is the reason of a hold that the user's choice alone made and ends. The
+// keeper takes it as any other; the status calls such a service off, not held.
+const HoldOff = "off"
+
 // DebugSelector is a debug selector in effect (a component, folder:<name>
 // or *) and when it ends; a zero Until never ends.
 type DebugSelector struct {

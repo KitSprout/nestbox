@@ -964,6 +964,17 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `long_claimed_messages` | number or null | by default | how many messages have been claimed for longer than inbox.claim_warn_after |
 | `late_reports` | number or null | by default | how many extensions did not get their report in time |
 | `late_report_extensions` | list of text | `--verbose` | their names |
+| `extensions` | object or null | `--verbose` | the installed extensions; null when the nestbox that runs does not give it |
+| `extensions.services` | list | `--verbose` | a row for each extension with a background service |
+| `extensions.services[].name` | text | `--verbose` | its name: the extension's |
+| `extensions.services[].state` | text | `--verbose` | starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (it waits to be allowed), off (you turned it off) or unknown |
+| `extensions.services[].reason` | text or null | `--verbose` | why, as a code such as waiting_environment or not_allowed, or as exit 1 |
+| `extensions.services[].since` | time or null | `--verbose` | since when it is in this state |
+| `extensions.services[].restarts` | number | `--verbose` | how often it was started again since you last added, set, updated or restarted it |
+| `extensions.services[].memory_mb` | number or null | `--verbose` | the memory its processes use |
+| `extensions.services[].logs_mb` | number or null | `--verbose` | the size of its log, without the data of the extension |
+| `extensions.services[].log` | text | `--verbose` | the file with what its runs printed that ended by themselves |
+| `extensions.services[].not_read` | list of text | `--verbose` | the names of the fields of this object that could not be read |
 | `pending_changes` | number or null | by default | how many changes wait for your answer |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `folders` | list | by default | the entry first, then each listed folder |
