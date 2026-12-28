@@ -399,7 +399,7 @@ func (m *Module) effects(d []settings.Change, changeID string, now bool) {
 			}
 		}
 		data, _ := json.Marshal(appliedData{Change: changeID, Previous: previous})
-		m.c.Services().WhenIdle(ipc.Folder(f), whenidle.Action{Kind: whenidle.Apply, Name: callbackApplied, Reason: restartApply, Data: data, Now: now})
+		m.c.Services().WhenIdle(ipc.Folder(f), whenidle.Action{Kind: whenidle.Apply, Name: callbackApplied, Reason: restartApply, Data: data, Now: now, OnPurpose: true})
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
@@ -204,5 +205,24 @@ func TestTheStateOfARealOlderKeeperIsTakenOver(t *testing.T) {
 	}
 	if now, _ := os.ReadFile(l.KeeperState()); string(now) != string(b) {
 		t.Error("the file of 0.4.1 was changed")
+	}
+}
+
+// What a keeper before this one noted says so when a warden gets it: its count of
+// restarts is not this keeper's.
+//
+//gate:slow runs a real warden as a process
+func TestTheRecordsOfAnEarlierKeeperSaySo(t *testing.T) {
+	t.Parallel()
+	l := newLayout(t)
+	web := ipc.Folder("web")
+	st := emptyState()
+	st.PendingRecords = []ipc.Record{{At: time.Date(2027, 3, 2, 14, 0, 0, 0, time.UTC), Kind: ipc.RecordServiceExited, Service: &web,
+		Detail: "web exit 1", Proc: &ipc.ServiceProc{Service: web, State: ipc.StateExited, Restarts: 5}}}
+	writeState(t, l, st)
+	h := startHarness(t, l)
+	h.hello()
+	if m := h.waitMsg(ipc.TypePendingRecords); len(m.Records) != 1 || !m.Records[0].Earlier || m.Records[0].Proc.Restarts != 5 {
+		t.Fatalf("records %+v", m.Records)
 	}
 }

@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"os"
@@ -222,7 +223,43 @@ func TestACrashLoopIsRetriedWithGrowingDelays(t *testing.T) {
 			t.Errorf("an earlier service run %d still runs", r.PID)
 		}
 	}
+	// The record of the entry's service counts each start after the first once, also
+	// those of the time in which one warden was killed and the next came up. While the
+	// keeper waits for a start, that one is counted already.
+	warden := m.wardenPID()
+	if err := syscall.Kill(warden, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	var restarts, short, exit int
+	if !eventually(func() bool {
+		if w := m.wardenPID(); w == 0 || w == warden || len(m.services(records)) < len(runs)+1 {
+			return false
+		}
+		before := len(m.services(records))
+		restarts, short, exit = serviceRecord(t, m, "entry", "entry")
+		return restarts >= before-1 && restarts <= len(m.services(records))
+	}) {
+		t.Fatalf("the record says %d restarts of %d runs", restarts, len(m.services(records)))
+	}
+	if restarts-short < 0 || restarts-short > 1 || exit != 1 {
+		t.Errorf("%d restarts, %d short runs in a row, exit code %d", restarts, short, exit)
+	}
 	m.stopSystemService()
+}
+
+// serviceRecord is what the record of a service says of its runs.
+func serviceRecord(t *testing.T, m *host, kind, name string) (restarts, short, exit int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+under.layout(m.home).DB()+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.QueryRow(`SELECT restarts, short_ends, coalesce(exit_code, 0) FROM services WHERE service_kind = ? AND service_name = ?`,
+		kind, name).Scan(&restarts, &short, &exit); err != nil {
+		t.Fatal(err)
+	}
+	return restarts, short, exit
 }
 
 // alive reports whether pid is a live process, not one waiting to be

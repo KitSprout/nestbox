@@ -428,6 +428,28 @@ CREATE TABLE waits_next (
 INSERT INTO waits_next SELECT CASE folder WHEN 'entry' THEN 'entry' ELSE 'folder' END, folder, kind, module, name, reason, data, since FROM waits ORDER BY rowid;
 DROP TABLE waits;
 ALTER TABLE waits_next RENAME TO waits;`},
+	// The record of each service (core/services), and which waiting restarts are the
+	// user's: before, their module and their reason told that.
+	{Version: 5, SQL: `
+CREATE TABLE services (
+	service_kind TEXT NOT NULL,
+	service_name TEXT NOT NULL,
+	started_at INTEGER NOT NULL,
+	ended_at INTEGER NOT NULL,
+	exit_code INTEGER,
+	signal TEXT NOT NULL,
+	asked INTEGER NOT NULL,
+	restarts INTEGER NOT NULL,
+	short_ends INTEGER NOT NULL,
+	on_purpose INTEGER NOT NULL,
+	pid INTEGER NOT NULL,
+	keeper TEXT NOT NULL,
+	keeper_restarts INTEGER NOT NULL,
+	next_start TEXT NOT NULL,
+	PRIMARY KEY (service_kind, service_name)
+);
+ALTER TABLE waits ADD COLUMN on_purpose INTEGER NOT NULL DEFAULT 0;
+UPDATE waits SET on_purpose = 1 WHERE module = 'online' AND kind = 'restart' AND reason = 'requested' OR module = 'changes' AND kind = 'apply';`},
 }
 
 // limits are the stated limits of confirmation.
@@ -449,7 +471,7 @@ func Declare(d *decl.Decl) {
 	d.Op(ops...)
 	d.Tool(tools...)
 	d.Command(commands...)
-	d.Table("changes", "holds", "waits")
+	d.Table("changes", "holds", "waits", "services")
 	d.Migration(migrations...)
 	d.Converter(convertServices)
 	d.Key(KeyUnattended, KeyChangeExpiry, KeyCheckInterval, KeyCheckFailedAfter, KeyRestart,

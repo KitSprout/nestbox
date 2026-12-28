@@ -305,6 +305,9 @@ func (w *Warden) changed(c *facts.Change) {
 	if c == nil {
 		return
 	}
+	if c.Fact == facts.FactEnabled && c.Old == false && c.New == true {
+		w.book.OnPurpose(ipc.Folder(c.Key)) // only the user enables a folder
+	}
 	process := c.Fact == facts.Fact(facts.FactService)
 	if c.Fact == facts.Fact(facts.FactBusy) && c.New == false || process && len(w.waits[c.Service]) > 0 {
 		// Idle, or a held service ended: the waiting actions may run.

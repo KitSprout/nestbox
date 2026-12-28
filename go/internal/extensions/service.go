@@ -172,6 +172,9 @@ func (s *services) hold(holds []core.Hold) {
 	for _, h := range holds {
 		if s.want[h.Service.Name].held != h.Reason {
 			s.c.Services().Release(h.Service, h.Reason)
+			if w, still := s.want[h.Service.Name]; still && w.held == "" {
+				s.c.Services().OnPurpose(h.Service) // turned on, or allowed
+			}
 		}
 	}
 }
@@ -257,6 +260,9 @@ func (s *services) taken(d *core.SpecDraft, record string) {
 	if n := s.note(name); n.Record != record {
 		n.Record = record
 		s.keep(name, n)
+		if d.Running == nil || d.Running.SpecID != d.SpecID {
+			s.c.Services().OnPurpose(d.Service) // also where the user changed it while no warden ran
+		}
 	}
 	if again && d.Running != nil && d.Running.SpecID == d.SpecID {
 		s.c.Services().Keeper(ipc.Message{Type: ipc.TypeRestart, Service: d.Service, Mode: ipc.StopGraceful}, nil)
@@ -297,6 +303,9 @@ func (s *services) changed(name string) {
 	if n := s.note(name); n.Ends > 0 {
 		n.Ends = 0
 		s.keep(name, n)
+	}
+	if now.held == "" {
+		s.c.Services().OnPurpose(ipc.Extension(name))
 	}
 	// Where it was held or is now, the desired state starts or stops it.
 	s.again[name] = had && before.held == "" && now.held == ""

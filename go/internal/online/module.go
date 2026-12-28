@@ -1246,7 +1246,8 @@ func (m *Module) order(folder, reason string, now bool, data json.RawMessage) {
 	}
 	m.save(folder)
 	m.c.Log().Info("online.restart", "a restart is ordered", "folder", folder, "reason", reason, "now", now)
-	m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reason, Now: now, Data: data})
+	m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reason, Now: now, Data: data,
+		OnPurpose: reason == restartRequested})
 }
 
 // registeredAs compares the environment id a run registered as with the one
@@ -1722,6 +1723,7 @@ func (m *Module) restart(call *core.Call) {
 			// The hold ended for one trial start, which is the restart.
 			s.pending = restartRequested
 			m.save(a.Folder)
+			m.c.Services().OnPurpose(ipc.Folder(a.Folder))
 			m.reply(call, RestartReply{Short: a.Folder, Now: a.Now})
 			return
 		}
