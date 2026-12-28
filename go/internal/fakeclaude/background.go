@@ -16,7 +16,7 @@ import (
 	"nestbox/internal/clock"
 )
 
-// What claude --bg does here (CCF of 2026-12-27 and 2026-12-28, macOS 2.1.352
+// What claude --bg does here (measured 2026-12-27 and 2026-12-28, macOS 2.1.352
 // and Linux 2.1.358, each once): it opens a session that a supervisor holds, with
 // the message as its first turn, counted as the user's, and prints the session's
 // short id, which is jobId in the record sessions/<pid>.json beside the whole

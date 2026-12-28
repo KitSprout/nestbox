@@ -15,7 +15,7 @@ import (
 
 // What a session does with a line that comes in, and what a turn can hold.
 //
-// Measured of Claude Code (the facts of lines and displays, 2.1.358): a line
+// Measured of Claude Code (2.1.358, each once): a line
 // written to the socket of a session in a turn is kept; when the present tool
 // call has ended, UserPromptSubmit runs for it and its text reaches Claude,
 // and the turn goes on. In a turn that calls no further tool the line is
