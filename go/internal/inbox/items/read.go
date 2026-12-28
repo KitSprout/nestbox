@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"nestbox/internal/extension"
 	"nestbox/internal/schedule"
@@ -33,7 +34,11 @@ var fields = []string{fieldFrom, fieldTo, fieldKind, fieldLabel, fieldWay, field
 var (
 	shortName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 	scheme    = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-	number    = regexp.MustCompile(`^[1-9][0-9]*$`)
+	// extensionName is an extension's, and targetName a target's in letters of any
+	// script, with a folder of its where it has some.
+	extensionName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+	targetName    = regexp.MustCompile(`^[\p{L}\p{M}\p{Nd}._-]{1,64}(/[^\s\pC/]+)?$`)
+	number        = regexp.MustCompile(`^[1-9][0-9]*$`)
 )
 
 // ownSchemes are the words before a colon that stand for something of
@@ -43,7 +48,8 @@ var ownSchemes = []string{"session", "folder", "entry", "extension", "nestbox", 
 // Read reads a list as it stands in the settings file. It refuses nothing: an
 // item of a newer version, or one written wrongly, takes itself out alone, by
 // keeping what it matches as Manual or by matching less, and says so. hosts are
-// the names this host has and had.
+// the names this host has and had. Whether the sessions it names are there is
+// told by Against.
 func Read(folder string, list []any, hosts []string) List {
 	l := List{Folder: folder, Items: make([]Item, 0, len(list))}
 	for _, v := range list {
@@ -51,6 +57,29 @@ func Read(folder string, list []any, hosts []string) List {
 		l.Items = append(l.Items, it)
 	}
 	return l
+}
+
+// Against is the list held against what there is on the host, k.Sessions being
+// every session that is known, an archived one too: an item whose session does
+// not exist keeps what it matches as Manual, and one of an account that is not
+// in use is marked so.
+func (l List) Against(k Known) List {
+	l.Items = slices.Clone(l.Items)
+	for i := range l.Items {
+		it := &l.Items[i]
+		if slices.Contains(k.Away, it.Session.Address) {
+			it.Away = true
+		} else if err := it.Session.check(l.Folder, k); err != nil && it.Held == "" {
+			it.hold(err)
+		}
+	}
+	return l
+}
+
+// hold keeps what the item matches as Manual, for the reason err says.
+func (it *Item) hold(err error) {
+	it.Held = err.Error()
+	it.Way, it.OneLine, it.Timing = Manual, false, schedule.Schedule{}
 }
 
 // Known is what there is on the host for an item to name.
@@ -124,7 +153,7 @@ func (r *reader) refuse(err error) {
 func (r *reader) hold(err error) {
 	r.refuse(err)
 	if r.it.Held == "" {
-		r.it.Held = err.Error()
+		r.it.hold(err)
 	}
 }
 
@@ -159,7 +188,7 @@ func read(item any, hosts []string) (Item, error) {
 	r.session(t)
 	r.way(t)
 	if r.it.Held != "" {
-		r.it.Way, r.it.OneLine, r.it.Timing = Manual, false, schedule.Schedule{}
+		r.it.Way, r.it.OneLine, r.it.Timing = Manual, false, schedule.Schedule{} // set after it was held
 	}
 	return r.it, r.first
 }
@@ -211,12 +240,12 @@ func (r *reader) unknown(field, value string, why error) {
 
 // sender reads a value of from.
 func (r *reader) sender(w string) (Sender, error) {
-	const forms = "it is a folder, a session such as git/3, extension:<name>, or the address of an extension's target such as person:<name>"
+	const forms = "it is a folder, a session such as git/3, extension:<name> or the address of an extension's target"
 	if word, name, ok := strings.Cut(w, ":"); ok {
 		switch {
-		case word+":" == extension.AddressPrefix && name != "" && !strings.Contains(name, "/"):
+		case word+":" == extension.AddressPrefix && extensionName.MatchString(name):
 			return Sender{Extension: name}, nil
-		case scheme.MatchString(word) && !slices.Contains(ownSchemes, word) && name != "":
+		case scheme.MatchString(word) && !slices.Contains(ownSchemes, word) && targetName.MatchString(name):
 			return Sender{Target: w}, nil
 		}
 		return Sender{}, errors.New(forms)
@@ -256,10 +285,15 @@ func receiver(w string) (Receiver, error) {
 	if w == toMe {
 		return Receiver{}, nil
 	}
-	if name, ok := strings.CutPrefix(w, groupStart); ok && name != "" {
+	if name, ok := strings.CutPrefix(w, groupStart); ok && groupName(name) {
 		return Receiver{Group: name}, nil
 	}
 	return Receiver{}, errors.New("it is me or group:<name>")
+}
+
+// groupName: a name in one line, as an extension gives it.
+func groupName(name string) bool {
+	return name != "" && name == strings.TrimSpace(name) && !strings.ContainsFunc(name, func(c rune) bool { return !unicode.IsPrint(c) })
 }
 
 func (r *reader) session(t map[string]any) {

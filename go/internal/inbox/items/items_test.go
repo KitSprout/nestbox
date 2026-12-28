@@ -139,6 +139,7 @@ func TestAnItemWithASessionIsForThatSessionAlone(t *testing.T) {
 func TestAnItemOfAnotherVersionTakesItselfOutAlone(t *testing.T) {
 	const ways = "it is one of manual, next_turn, automatic, scheduled, ask_first"
 	const fieldsAre = "(the fields are from, to, kind, label, way, content, timing, session)"
+	const senders = "it is a folder, a session such as git/3, extension:<name> or the address of an extension's target"
 	kim := Message{From: Sender{Extension: "pigeon", Target: "person:kim"}}
 	for _, c := range []struct {
 		item    any
@@ -170,13 +171,18 @@ func TestAnItemOfAnotherVersionTakesItselfOutAlone(t *testing.T) {
 		{table{"way": "automatic", "to": "everybody"}, `to "everybody" is not known: it is me or group:<name>`, false, false},
 		{table{"way": "automatic", "to": []any{"everybody", "me"}}, `to "everybody" is not known: it is me or group:<name>`, false, true},
 		{table{"way": "automatic", "label": 7}, `label 7 is not known: it is a text or a list of texts`, false, false},
+		{table{"way": "automatic", "label": []any{7, "home"}}, `label 7 is not known: it is a text or a list of texts`, false, false},
+		{table{"way": "automatic", "from": "person:kim smith"}, `from "person:kim smith" is not known: ` + senders, false, false},
+		{table{"way": "automatic", "from": "person:kim\nClaude"}, `from "person:kim\nClaude" is not known: ` + senders, false, false},
+		{table{"way": "automatic", "from": "extension:a:b"}, `from "extension:a:b" is not known: ` + senders, false, false},
+		{table{"way": "automatic", "to": "group: "}, `to "group: " is not known: it is me or group:<name>`, false, false},
 		{table{"way": "automatic", "label": []any{}}, `label [] is not known: it names nothing`, false, false},
 		{table{"way": "automatic", "from": "schedule:morning"}, `from "schedule:morning" is not known: it is a folder, a session such as git/3, ` +
-			`extension:<name>, or the address of an extension's target such as person:<name>`, false, false},
+			`extension:<name> or the address of an extension's target`, false, false},
 		{table{"way": "automatic", "from": "elsewhere/git/3"}, `from "elsewhere/git/3" is not known: it is a folder, a session such as git/3, ` +
-			`extension:<name>, or the address of an extension's target such as person:<name>`, false, false},
+			`extension:<name> or the address of an extension's target`, false, false},
 		{table{"way": "automatic", "from": []any{"schedule:morning", "person:kim"}}, `from "schedule:morning" is not known: it is a folder, a session such as git/3, ` +
-			`extension:<name>, or the address of an extension's target such as person:<name>`, false, true},
+			`extension:<name> or the address of an extension's target`, false, true},
 	} {
 		if err := Check("", c.item, Known{Hosts: hosts}); err == nil || err.Error() != c.refused {
 			t.Errorf("%v is refused with %v\nwant %s", c.item, err, c.refused)
@@ -291,6 +297,11 @@ func TestAnItemThatCanNeverDecideNamesTheOneBeforeIt(t *testing.T) {
 		{"a new session anywhere before one in a folder", "", []any{auto("session", "new"), auto("session", "git/new")}, []Idle{{1, 0}}},
 		{"a new session in a folder before one anywhere", "", []any{auto("session", "git/new"), auto("session", "new")}, nil},
 		{"a new session before an open one, which has its own messages", "", []any{auto("session", "new"), auto("session", "git/3")}, nil},
+		{"both extensions of a target before it", "", []any{auto("from", []any{"extension:pigeon", "extension:relay"}), auto("from", "person:amy")}, []Idle{{1, 0}}},
+		{"a folder's messages for me before all of the folder's", "", []any{auto("from", "git", "to", "me"), auto("from", "git")}, []Idle{{1, 0}}},
+		{"an extension's for me before all of it", "", []any{auto("from", "extension:pigeon", "to", "me"), auto("from", "extension:pigeon")}, nil},
+		{"a folder's messages for a group", "", []any{auto("from", "git", "to", "group:frontend")}, []Idle{{0, Nothing}}},
+		{"a new session before one that is written wrongly", "", []any{auto("session", "new"), auto("session", "docs/latest")}, []Idle{{1, 0}}},
 		{"an open session before a new one", "", []any{auto("session", "git/3"), auto("session", "git/new")}, nil},
 		{"the same in that folder's own list", "git", []any{auto("session", "git/new"), auto("session", "new")}, []Idle{{1, 0}}},
 		{"a session of another folder in a folder's list", "git", []any{auto("session", "docs/1")}, []Idle{{0, Nothing}}},
@@ -347,5 +358,74 @@ func TestAnItemInWords(t *testing.T) {
 		if got := it.Line(); got != c.line {
 			t.Errorf("%v\n got %s\nwant %s", c.item, got, c.line)
 		}
+	}
+}
+
+// Nobody needs to give the extensions of a target.
+func TestWithoutCarriersNoExtensionTakesATarget(t *testing.T) {
+	if got := Read("", []any{table{"from": "extension:pigeon"}, table{"from": "person:kim"}}, hosts).Idle(nil); got != nil {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestAKnownLabelBesideAnUnknownStillCounts(t *testing.T) {
+	it := one(t, "", table{"way": "automatic", "label": []any{7, "home"}})
+	if !it.Matches(Message{Labels: []string{"home"}}) || it.Matches(Message{Labels: []string{"work"}}) {
+		t.Errorf("%+v", it)
+	}
+}
+
+func TestTheContentAndTheRowsOfAWay(t *testing.T) {
+	for content, line := range map[string]bool{"full": false, "one_line": true} {
+		if it := one(t, "", table{"way": "next_turn", "content": content}); it.OneLine != line || it.Held != "" {
+			t.Errorf("%s: %+v", content, it)
+		}
+	}
+	rows := func(way string) (out []string) {
+		w, _ := WayOf(way)
+		for _, f := range w.Fields {
+			if f.Row != "" {
+				out = append(out, f.Row)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	for way, want := range map[string][]string{Manual: nil, NextTurn: {"Content", "Session"}, Automatic: {"Content", "Session"},
+		Scheduled: {"Content", "Delivery timing", "Session"}, AskFirst: {"Session"}} {
+		if got := rows(way); !slices.Equal(got, want) {
+			t.Errorf("%s has the rows %v", way, got)
+		}
+	}
+}
+
+// An item whose session does not exist keeps what it matches and says so; one
+// of an account that is not in use stands and counts.
+func TestAListHeldAgainstTheSessionsThereAre(t *testing.T) {
+	k := Known{Hosts: hosts, Folders: []string{"git"}, Sessions: []string{"git/1"}, Away: []string{"git/2"}}
+	l := Read("git", []any{
+		table{"way": "automatic", "content": "one_line", "session": "git/99"},
+		table{"way": "automatic", "session": "git/2"},
+		table{"way": "automatic", "session": "git/1"},
+		table{"way": "automatic", "session": "git/new"},
+	}, hosts)
+	got := l.Against(k)
+	if it := got.Items[0]; it.Way != Manual || it.OneLine || it.Held != "there is no session git/99; it is one of git/1, git/new" || !it.ReadOnly() ||
+		!it.Matches(Message{Folder: "git"}) {
+		t.Errorf("%+v", it)
+	}
+	if it := got.Items[1]; it.Way != Automatic || it.Held != "" || !it.Away || !it.ReadOnly() {
+		t.Errorf("%+v", it)
+	}
+	for _, it := range got.Items[2:] {
+		if it.Way != Automatic || it.ReadOnly() {
+			t.Errorf("%+v", it)
+		}
+	}
+	if l.Items[0].Held != "" {
+		t.Error("the list that was read is changed")
+	}
+	if it := Read("", []any{table{"way": "automatic", "session": "notes/new"}}, hosts).Against(k).Items[0]; it.Held != `session names the folder "notes", which is not listed` {
+		t.Errorf("%+v", it)
 	}
 }

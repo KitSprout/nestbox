@@ -22,6 +22,9 @@ type Item struct {
 	// Held says why the item keeps what it matches as Manual, though it was
 	// written otherwise; "" where it does not.
 	Held string
+	// Away says that its session is one of an account that is not in use: the
+	// item counts, and is shown with that.
+	Away bool
 	// Unknown are the values that match nothing, since this version does not
 	// know them, each with its field: `kind "webhook"`.
 	Unknown []string
@@ -32,7 +35,7 @@ type Item struct {
 
 // ReadOnly says that a menu shows the item without letting it be changed, but
 // for its session: something in it is of another version, or written wrongly.
-func (it Item) ReadOnly() bool { return it.Held != "" || len(it.Unknown) > 0 }
+func (it Item) ReadOnly() bool { return it.Held != "" || it.Away || len(it.Unknown) > 0 }
 
 // Field is a field of which any of several values matches. One that was not
 // given matches everything; one that was given with no value this version knows
@@ -57,6 +60,17 @@ func (f Field[T]) covers(g Field[T], takes func(mine, other T) bool) bool {
 	})
 }
 
+// extensions are the names of those the field names.
+func extensions(f Field[Sender]) []string {
+	var out []string
+	for _, s := range f.Values {
+		if s.Extension != "" {
+			out = append(out, s.Extension)
+		}
+	}
+	return out
+}
+
 func same(a, b string) bool { return a == b }
 
 // Sender is who wrote a message. In a message it says all that is known, in an
@@ -65,7 +79,9 @@ type Sender struct {
 	Folder    string // the short name, of a session's message too
 	Session   string // the address without the host: git/3
 	Extension string // the name, also of one that brought the message in
-	Target    string // the address of an extension's target: person:kim
+	// Target is the address of an extension's target: person:kim. It is compared
+	// as it is, so whoever takes a name in brings it into one form of Unicode.
+	Target string
 }
 
 // takes says that the item's sender s is the message's m.
@@ -90,6 +106,18 @@ const (
 	KindMessage = "message"
 	KindReply   = "reply"
 )
+
+// to is whom the item's messages can have been sent to. A group is an
+// extension's, so what the sessions here send is never for one.
+func (it Item) to() Field[Receiver] {
+	if !it.From.Given || slices.ContainsFunc(it.From.Values, func(s Sender) bool { return s.Extension != "" || s.Target != "" }) {
+		return it.To
+	}
+	if it.To.matches(func(r Receiver) bool { return r.Group == "" }) {
+		return Field[Receiver]{Given: true, Values: []Receiver{{}}}
+	}
+	return Field[Receiver]{Given: true}
+}
 
 // Session is the session an item names.
 type Session struct {
@@ -179,9 +207,12 @@ type Idle struct {
 
 // Idle are the items of the list that can never decide. An item whose messages
 // several earlier ones take together is not among them. carriers gives the
-// installed extensions that bring in messages of a target, or none where that
-// is not known.
+// installed extensions that bring in messages of a target, none where that is
+// not known; it can be nil.
 func (l List) Idle(carriers func(target string) []string) []Idle {
+	if carriers == nil {
+		carriers = func(string) []string { return nil }
+	}
 	var out []Idle
 	for i, it := range l.Items {
 		if l.nothing(it) {
@@ -196,7 +227,7 @@ func (l List) Idle(carriers func(target string) []string) []Idle {
 }
 
 func (l List) nothing(it Item) bool {
-	return it.From.nothing() || it.To.nothing() || it.Kinds.nothing() || it.Labels.nothing() ||
+	return it.From.nothing() || it.to().nothing() || it.Kinds.nothing() || it.Labels.nothing() ||
 		l.Folder != "" && it.Session.Folder != "" && it.Session.Folder != l.Folder
 }
 
@@ -210,7 +241,7 @@ func (l List) covers(e, it Item, carriers func(string) []string) bool {
 			return a.Folder == folderOf(b.Session)
 		case a.Extension != "" && b.Target != "":
 			by := carriers(b.Target)
-			return len(by) > 0 && !slices.ContainsFunc(by, func(x string) bool { return x != a.Extension })
+			return len(by) > 0 && !slices.ContainsFunc(by, func(x string) bool { return !slices.Contains(extensions(e.From), x) })
 		}
 		return false
 	}
@@ -219,7 +250,7 @@ func (l List) covers(e, it Item, carriers func(string) []string) bool {
 		kinds = Field[string]{Given: true, Values: []string{KindMessage, KindReply}}
 	}
 	return e.From.covers(it.From, from) &&
-		e.To.covers(it.To, func(a, b Receiver) bool { return a == b }) &&
+		e.To.covers(it.to(), func(a, b Receiver) bool { return a == b }) &&
 		e.Kinds.covers(kinds, same) && e.Labels.covers(it.Labels, same) &&
 		l.takes(e.Session, it.Session)
 }
@@ -230,7 +261,7 @@ func (l List) takes(a, b Session) bool {
 	if !a.Named() || a == b {
 		return true
 	}
-	if !a.New || !b.New {
+	if !a.New || !b.New && !b.Wrong {
 		return false
 	}
 	return a.Folder == "" || a.Folder == l.Folder
