@@ -8,6 +8,15 @@ import (
 	"nestbox/internal/claudetext"
 )
 
+// Start options of a service that begins without a session. KeepEnvironment
+// is what lets its later sessions outlive the service: with NoFirstSession
+// alone Claude Code archives them, and drops the folder's environment,
+// whenever the service stops. So nestbox passes both or neither.
+const (
+	NoFirstSession  = "--no-create-session-in-dir"
+	KeepEnvironment = "--keep-environment"
+)
+
 // ownFlags are the service options nestbox sets itself, each with where the
 // user sets it instead. extra_flags never carries one: a check refuses it,
 // and the command line drops it as well, so a stray --settings cannot replace

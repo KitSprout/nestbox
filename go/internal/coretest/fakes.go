@@ -2,11 +2,13 @@ package coretest
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"sync"
 	"syscall"
 
 	"nestbox/internal/claudecli"
-	"nestbox/internal/claudetext"
+	"nestbox/internal/fakeclaude"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 )
@@ -96,24 +98,22 @@ var _ proc.Proc = (*FakeProc)(nil)
 // its fields without running anything. For tests that must run an
 // executable, the fakeclaude package is the stand-in.
 type FakeClaude struct {
-	mu       sync.Mutex
-	exe      string
-	version  claudecli.Version
-	help     claudetext.Help
-	auth     claudecli.Auth
-	usage    claudecli.UsageResult
-	err      error
-	verified bool
+	mu      sync.Mutex
+	exe     string
+	version claudecli.Version
+	auth    claudecli.Auth
+	usage   claudecli.UsageResult
+	err     error
 }
 
 // NewFakeClaude returns a logged-in Claude Code of the given version.
 func NewFakeClaude(version string) *FakeClaude {
 	v, _ := claudecli.ParseVersion(version)
 	return &FakeClaude{exe: "/fake/claude", version: v, auth: claudecli.Auth{LoggedIn: true,
-		Method: claudecli.MethodClaudeAI}, verified: true}
+		Method: claudecli.MethodClaudeAI}}
 }
 
-// SetVersion, SetAuth, SetHelp, SetUsage and SetError change its answers;
+// SetVersion, SetAuth, SetUsage and SetError change its answers;
 // SetError makes every call fail with err (nil restores them).
 func (c *FakeClaude) SetVersion(v string) {
 	c.mu.Lock()
@@ -121,8 +121,7 @@ func (c *FakeClaude) SetVersion(v string) {
 	c.version, _ = claudecli.ParseVersion(v)
 }
 
-func (c *FakeClaude) SetAuth(a claudecli.Auth)  { c.mu.Lock(); c.auth = a; c.mu.Unlock() }
-func (c *FakeClaude) SetHelp(h claudetext.Help) { c.mu.Lock(); c.help = h; c.mu.Unlock() }
+func (c *FakeClaude) SetAuth(a claudecli.Auth) { c.mu.Lock(); c.auth = a; c.mu.Unlock() }
 func (c *FakeClaude) SetUsage(u claudecli.UsageResult) {
 	c.mu.Lock()
 	c.usage = u
@@ -138,10 +137,21 @@ func (c *FakeClaude) Version(context.Context) (claudecli.Version, error) {
 	return c.version, c.err
 }
 
-func (c *FakeClaude) Help(context.Context) (claudetext.Help, error) {
+// Short prints what a good Claude Code does for the commands of its check, with
+// the login SetAuth gave; it knows no other command.
+func (c *FakeClaude) Short(_ context.Context, args ...string) (claudecli.Printed, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.help, c.err
+	out := fakeclaude.CheckOutput(args...)
+	switch {
+	case c.err != nil:
+		return claudecli.Printed{}, c.err
+	case out == nil:
+		return claudecli.Printed{}, fmt.Errorf("the fake Claude Code knows no command %q", args)
+	case args[0] == "auth":
+		out, _ = json.Marshal(map[string]any{"loggedIn": c.auth.LoggedIn, "authMethod": c.auth.Method})
+	}
+	return claudecli.Printed{Stdout: out}, nil
 }
 
 func (c *FakeClaude) AuthStatus(context.Context) (claudecli.Auth, error) {
@@ -155,18 +165,6 @@ func (c *FakeClaude) Login(context.Context) (claudecli.Auth, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.auth, c.err
-}
-
-func (c *FakeClaude) Verify(_ context.Context, want claudecli.Version) (claudecli.Verified, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.err != nil {
-		return claudecli.Verified{}, c.err
-	}
-	if !c.verified || c.version != want {
-		return claudecli.Verified{}, claudecli.ErrUnverified
-	}
-	return claudecli.Verified{Version: c.version, Help: c.help}, nil
 }
 
 func (c *FakeClaude) Usage(context.Context, string) claudecli.UsageResult {

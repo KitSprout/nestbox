@@ -52,7 +52,7 @@ var defaultTable = &packageTable{rows: []tableRow{
 		"settings", "store", "ccsettings", "sysservice", "sysinfo", "claudecli",
 		"textfmt", "releases", "download", "switchlog")},
 	{layer: "foundation 5", kind: kindFoundation, level: 5, mayImport: "foundation 1-4", pkgs: pkgs(
-		"events", planned("claudecheck"), "manifest")},
+		"events", "claudecheck", "manifest")},
 	{layer: "extension", kind: kindFoundation, level: 6, mayImport: "foundation 1-5",
 		until: "until extensions run through the warden", pkgs: pkgs("extension")},
 	{layer: "core", kind: kindCore, mayImport: "foundation; a sub-package of `core` never imports `core` itself", pkgs: pkgs(

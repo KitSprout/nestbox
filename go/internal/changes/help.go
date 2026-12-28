@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
@@ -38,7 +39,7 @@ func (m *Module) defaultHelp(c core.Core) func(context.Context, string) (claudet
 		if err != nil {
 			return claudetext.Help{}, err
 		}
-		return cli.Help(ctx)
+		return claudecheck.Help(ctx, cli)
 	}
 }
 
