@@ -216,10 +216,15 @@ func (w *Warden) work(name string, timeout time.Duration, fn func(context.Contex
 		return fn(ctx)
 	}
 	if w.inline {
-		w.q.post(func() {
+		begin := func() {
 			out, err := run()
 			w.q.post(func() { w.handle("core.worker", name, func() { done(out, err) }) })
-		})
+		}
+		if w.o.InlineTakes != nil && w.o.InlineTakes(name) > 0 {
+			w.at(w.clk.Now().Add(w.o.InlineTakes(name)), Observe, name, begin)
+			return
+		}
+		w.q.post(begin)
 		return
 	}
 	w.q.workers(1)

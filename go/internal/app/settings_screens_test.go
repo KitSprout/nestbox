@@ -86,7 +86,7 @@ func TestTheSettingsScreensPrintTheirExpectedTexts(t *testing.T) {
 		// plugin, hooks switch and variables are its own; its deny rules
 		// are the file protections.
 		for _, f := range []string{core.EntryFolder, "journal"} {
-			writeText(t, l.NestSettings(f), `{"disableAllHooks":false,"enabledPlugins":{"nestbox@inline":true},
+			writeText(t, l.ServiceSettings(ipc.Folder(f).Parts()), `{"disableAllHooks":false,"enabledPlugins":{"nestbox@inline":true},
   "env":{"NESTBOX_FOLDER":"`+f+`"},
   "permissions":{"allow":["mcp__plugin_nestbox_nestbox__status_show"],"deny":["Read(//c/.credentials.json)","Edit(//d/**)"]}}`)
 		}

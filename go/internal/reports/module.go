@@ -22,7 +22,6 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/statusdoc"
-	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -95,8 +94,8 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifyExtensionChanged, core.Act, m.changed))
 	c.On(core.OnNotify(core.NotifyLoginRead, core.Act, m.loginRead))
 	c.On(core.OnNotify(core.NotifyUsageKept, core.Act, m.usageKept))
-	c.On(core.OnService(facts.FactSpec, decl.RunsClaudeCode, core.Act, func(ch facts.Change) {
-		if ch.New != nil && ch.Old == nil {
+	c.On(core.OnFact(facts.FactEnviron, core.Act, func(ch facts.Change) {
+		if ch.Old == nil {
 			m.look() // the first environment to run a program in
 		}
 	}))
@@ -132,7 +131,7 @@ func (m *Module) look() {
 			m.forget(name)
 		}
 	}
-	env, known := core.ServiceEnviron(m.c)
+	env, known := m.c.Facts().Environ()
 	now := m.now()
 	var next time.Time
 	for _, name := range slices.Sorted(maps.Keys(on)) {
@@ -366,9 +365,9 @@ func (m *Module) sendOp(call *core.Call) {
 			"%s gets no report of this host; run 'nestbox extensions set %s' in a terminal to turn it on", a.Extension, a.Extension)})
 		return
 	}
-	env, ok := core.ServiceEnviron(m.c)
+	env, ok := m.c.Facts().Environ()
 	if !ok {
-		call.Fail(&api.Error{Code: "no_service", Exit: api.ExitError, Message: "No folder's service is set up yet; try again in a minute."})
+		call.Fail(&api.Error{Code: "no_service", Exit: api.ExitError, Message: "The login shell's environment is not read yet; try again in a minute."})
 		return
 	}
 	w := m.asked(since)

@@ -59,7 +59,7 @@ var defaultTable = &packageTable{rows: []tableRow{
 		"core")},
 	{layer: "features", kind: kindFeature, mayImport: "core, foundation, their own sub-packages", pkgs: pkgs(
 		"folders", "online", "launch", "changes", "sessions", "plugin", "status", "bootfile",
-		planned("capabilities"), withApart(pkgUntil("versions", "until the two parts of the updates are one"), "claudever", "selfupdate"),
+		"capabilities", withApart(pkgUntil("versions", "until the two parts of the updates are one"), "claudever", "selfupdate"),
 		"login", "usage", "resources", "backup", "inbox", "blocked", "extensions", "reports",
 		planned("runs"), planned("triggers"), planned("summaries"))},
 	{layer: "front ends", kind: kindFrontEnd, mayImport: "foundation", pkgs: pkgs(

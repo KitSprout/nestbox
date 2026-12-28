@@ -1,0 +1,112 @@
+package decl
+
+import (
+	"regexp"
+	"slices"
+)
+
+// What nestbox relies on in Claude Code: the things it can do that not every
+// version has (Capability), and the texts, files and lists of it that nestbox
+// reads (Pattern).
+
+// Capability is a thing of Claude Code that nestbox relies on. What every
+// version from the lowest that nestbox runs on has is none. How it is found
+// out of a version stays code, in the claudecheck package.
+type Capability struct {
+	Name  string
+	Owner string // the module whose work rests on it
+	Doc   string // what nestbox uses, in one sentence
+	// Patterns are the texts and forms that nestbox reads for it, by the names
+	// of their Pattern.
+	Patterns   []string
+	Documented bool // a public page of Claude Code gives it
+	Found      FoundBy
+	Since      string // of FoundByVersion: the first version that has it
+	Need       Need
+	While      string // of RequiredWhile: the settings key that needs it by its value; a folder's key stands for the entry's too
+	Without    string // what holds for a version without it, in one sentence
+}
+
+// FoundBy is what tells whether a version has a capability. All of them need
+// the executable alone.
+type FoundBy string
+
+const (
+	FoundByVersion FoundBy = "version" // its number
+	FoundByHelp    FoundBy = "help"    // what one of its helps lists
+	FoundByAnswer  FoundBy = "answer"  // what a command that opens no session answers
+	FoundByText    FoundBy = "text"    // a text in the program file
+)
+
+// Need says what a version without a capability is to nestbox.
+type Need int
+
+const (
+	Required      Need = iota + 1 // it cannot be used
+	RequiredWhile                 // it cannot be used while a setting needs it
+	Optional                      // it is used, and Without holds
+)
+
+// Pattern is a text, an answer, a form of a file or a copied list of Claude Code
+// that nestbox reads or goes by. Claude Code may change most of them at any
+// time, so each says with which version it was last seen.
+type Pattern struct {
+	Name string
+	Doc  string // what it is and where nestbox reads it, in one sentence
+	Seen string // the last version, or the day of the public page, it was seen in
+	// Documented says that a public page of Claude Code gives the form.
+	Documented bool
+	Without    string // what holds where it is not there, in one sentence
+	// Texts are what tells it, wherever they stand in a longer text, and Words
+	// what tells it as a whole: the name of a field, a value. Both stand in the
+	// package claudetext alone, or in In; the development checks refuse another
+	// package that holds one.
+	Texts, Words []string
+	In           string // the package that holds it, where that is not claudetext
+}
+
+var (
+	versionForm = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+	seenForm    = regexp.MustCompile(`^(\d+\.\d+\.\d+|\d{4}-\d{2}-\d{2})$`)
+)
+
+// capability checks a capability by itself; that its Owner and the key of While
+// are declared too is seen where all modules are (a warden of a test has some).
+func (c *checker) capability(x Capability) {
+	bad := func(what string) { c.bad("capability %q: %s", x.Name, what) }
+	if !oneSentence(x.Doc) || !oneSentence(x.Without) {
+		bad("what it is and what holds without it must be one sentence each, starting with a capital letter")
+	}
+	if x.Owner == "" {
+		bad("it does not say whose it is")
+	}
+	if !slices.Contains([]FoundBy{FoundByVersion, FoundByHelp, FoundByAnswer, FoundByText}, x.Found) {
+		bad("it does not say how it is found out")
+	}
+	if (x.Found == FoundByVersion) != versionForm.MatchString(x.Since) || x.Found != FoundByVersion && x.Since != "" {
+		bad("the first version that has it goes with one found out by the version, and with no other")
+	}
+	if x.Need < Required || x.Need > Optional {
+		bad("it does not say whether it is required")
+	}
+	if (x.Need == RequiredWhile) != (x.While != "") {
+		bad("a settings key goes with one required while a setting needs it, and with no other")
+	}
+	for _, p := range x.Patterns {
+		if !c.patterns[p] {
+			bad("no pattern " + p)
+		}
+	}
+}
+
+func (c *checker) pattern(p Pattern) {
+	if !oneSentence(p.Doc) || !oneSentence(p.Without) {
+		c.bad("pattern %q: what it is and what holds without it must be one sentence each, starting with a capital letter", p.Name)
+	}
+	if !seenForm.MatchString(p.Seen) {
+		c.bad("pattern %q: the version or the day it was last seen is missing", p.Name)
+	}
+	if slices.Contains(p.Texts, "") || slices.Contains(p.Words, "") {
+		c.bad("pattern %q: an empty text", p.Name)
+	}
+}

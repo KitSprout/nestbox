@@ -614,7 +614,7 @@ func TestALostDatabaseWaitsForCopiesThatCannotBeRead(t *testing.T) {
 		"empty":   func(path string) error { return os.Truncate(path, 0) },
 		"damaged": func(path string) error { return os.WriteFile(path, []byte("no database"), 0o600) },
 	} {
-		for how, todo := range map[string]string{"folder": "chmod -R u+rwX '", "files": "chmod -R u+rwX '", "away": "bring that folder back"} {
+		for how, todo := range map[string]string{"folder": "chmod -R u+rwX '", "files": "chmod -R u+rwX '", "away": ", which that folder is a link to, or remove the link"} {
 			t.Run(name+", "+how, func(t *testing.T) {
 				t.Parallel()
 				e := newEnv(t)

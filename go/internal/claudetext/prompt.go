@@ -2,18 +2,26 @@ package claudetext
 
 import "strings"
 
-// sessionWrapper is the tag Claude Code begins another session's message with.
-const sessionWrapper = "cross-session-message"
+// The tags Claude Code begins a prompt with that is not the user's: another
+// session's message, a background subagent's report and the end of background
+// work.
+const (
+	sessionWrapper = "cross-session-message"
+	agentWrapper   = "agent-message"
+	taskWrapper    = "task-notification"
+)
 
-// wrappers are the tags Claude Code begins a prompt with that is not the
-// user's: a background subagent's report, the end of background work and
-// another session's message.
-var wrappers = []string{"agent-message", "task-notification", sessionWrapper}
+var wrappers = []string{agentWrapper, taskWrapper, sessionWrapper}
 
-// notices are the beginnings of the prompts Claude Code sends without a tag:
+// The beginnings of the prompts Claude Code sends without a tag:
 // that another session has nothing to do any more, and that work goes on
 // after a usage limit.
-var notices = []string{"[Cross-session idle notice]", "Your claude.ai usage limit has reset. Continue "}
+const (
+	noticeIdle  = "[Cross-session idle notice]"
+	noticeLimit = "Your claude.ai usage limit has reset. Continue "
+)
+
+var notices = []string{noticeIdle, noticeLimit}
 
 // SessionLead is the line Claude Code puts before another session's message where
 // it shows the prompt whole.

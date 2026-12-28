@@ -107,28 +107,32 @@ func skipEscape(b []byte, i int) int {
 // spinner is the decoration before the status words: "·✔︎· ", "·|· ", "·—· ".
 var spinner = regexp.MustCompile(`^·[^·\s]{1,3}·\s*`)
 
+// What tells a status line, and which. "Reconnected" is what Claude Code
+// 2.1.328 prints when it reconnects by itself, "[14:41:43] Reconnected after
+// 1s"; it does not draw the Connected line again (seen 2026-11-19), so it ends
+// a Reconnecting line as a Connected one would. "Ready" is a registered service
+// without a pre-created session (11-18). The second give-up drops the
+// environment ("[12:28:15] Error: Persistent errors for 10 minutes, giving
+// up.", 2.1.345, 2026-12-18).
+const (
+	statusConnected    = "Connected · "
+	statusReady        = "Ready · "
+	statusReconnecting = "Reconnecting · retrying in"
+	statusReconnected  = "] Reconnected after "
+	statusUnreachable  = "Error: Server unreachable for"
+	statusPersistent   = "Error: Persistent errors for"
+)
+
 // classify reports the kind of one output line, or "" when it is not a
 // status line.
 func classify(line string) (kind, text string) {
 	l := strings.TrimSpace(line)
 	switch {
-	case strings.Contains(l, "Error: Server unreachable for"),
-		// The other give-up, which drops the environment ("[12:28:15] Error:
-		// Persistent errors for 10 minutes, giving up.", Claude Code 2.1.345,
-		// 2026-12-18).
-		strings.Contains(l, "Error: Persistent errors for"):
+	case strings.Contains(l, statusUnreachable), strings.Contains(l, statusPersistent):
 		kind = KindGaveUp
-	case strings.Contains(l, "Reconnecting · retrying in"):
+	case strings.Contains(l, statusReconnecting):
 		kind = KindReconnecting
-	case strings.Contains(l, "] Reconnected after "):
-		// "[14:41:43] Reconnected after 1s": Claude Code 2.1.328 prints this
-		// when it reconnects by itself and does not draw the Connected line
-		// again (seen 2026-11-19), so it ends a
-		// Reconnecting line as a Connected one would.
-		kind = KindConnected
-	case hasWord(l, "Connected · ") || hasWord(l, "Ready · "):
-		// "Ready · <name>": a registered service without a pre-created
-		// session (11-18).
+	case strings.Contains(l, statusReconnected), hasWord(l, statusConnected), hasWord(l, statusReady):
 		kind = KindConnected
 	default:
 		return "", ""
@@ -210,32 +214,54 @@ const phraseUntrusted = "Workspace not trusted"
 // SaysUntrusted tells whether the text of an error says so.
 func SaysUntrusted(text string) bool { return strings.Contains(text, phraseUntrusted) }
 
+// The other phrases that name a cause only a person can clear, exactly as Claude
+// Code prints them.
+const (
+	phraseConsentUnanswered = `"Enable Remote Control?" got no answer`
+	phraseConsentAsked      = "Enable Remote Control? (y/n)"
+	phraseQuestion          = `Remote Control did not start: "`
+	phrasePolicyDisabled    = "Remote Control is disabled by your organization's policy"
+	phrasePolicyOff         = "Remote Control was turned off by your organization's policy"
+	phraseNoOrganization    = "Remote Control isn't available for your organization"
+	phraseNotEnabled        = "Remote Control isn't enabled for this account"
+	phraseNotYet            = "Remote Control is not yet enabled for your account"
+	phraseFeatureFlags      = "Remote Control requires feature-flag evaluation"
+	phraseOtherHost         = "Remote Control is only available when using Claude via api.anthropic.com"
+	phraseNoSubscription    = "Remote Control requires claude.ai subscription auth"
+	phraseLoggedOut         = "You must be logged in to use Remote Control"
+	phraseNarrowLogin       = "Remote Control requires a full-scope login token"
+	phraseEligibility       = "Unable to determine your organization for Remote Control eligibility"
+	phraseTrustedDevice     = "requires Trusted Devices for Remote Control"
+	phraseDeviceSession     = "session expired for trusted-device check"
+	phraseAccountChanged    = "signed-in claude.ai account or organization changed on this machine"
+)
+
 // reasonPhrases are the texts `claude remote-control` prints for each reason,
 // from the official remote-control and errors pages (troubleshooting
-// entries, saved 2026-11-16) and the T24 test. The first match on a line
+// entries, saved 2026-11-16) and a test with a real one. The first match on a line
 // wins. Network-shaped texts ("Couldn't verify ...", "Remote credentials
 // fetch failed") are deliberately absent: they are retried, not a person's job.
 // The phrases are Claude Code's words, kept exactly as it prints them: where
 // it says machine or server, nestbox's own words (host, service) do not apply.
 var reasonPhrases = []struct{ phrase, reason string }{
 	{phraseUntrusted, NeedTrust},
-	{`"Enable Remote Control?" got no answer`, NeedConsent},
-	{"Enable Remote Control? (y/n)", NeedConsent},
-	{`Remote Control did not start: "`, NeedQuestion},
-	{"Remote Control is disabled by your organization's policy", NeedDisabled},
-	{"Remote Control was turned off by your organization's policy", NeedDisabled},
-	{"Remote Control isn't available for your organization", NeedDisabled},
-	{"Remote Control isn't enabled for this account", NeedDisabled},
-	{"Remote Control is not yet enabled for your account", NeedDisabled},
-	{"Remote Control requires feature-flag evaluation", NeedEnv},
-	{"Remote Control is only available when using Claude via api.anthropic.com", NeedEnv},
-	{"Remote Control requires claude.ai subscription auth", NeedEnv},
-	{"You must be logged in to use Remote Control", NeedLogin},
-	{"Remote Control requires a full-scope login token", NeedLogin},
-	{"Unable to determine your organization for Remote Control eligibility", NeedLoginPolicy},
-	{"requires Trusted Devices for Remote Control", NeedLoginPolicy},
-	{"session expired for trusted-device check", NeedLoginPolicy},
-	{"signed-in claude.ai account or organization changed on this machine", NeedAccount},
+	{phraseConsentUnanswered, NeedConsent},
+	{phraseConsentAsked, NeedConsent},
+	{phraseQuestion, NeedQuestion},
+	{phrasePolicyDisabled, NeedDisabled},
+	{phrasePolicyOff, NeedDisabled},
+	{phraseNoOrganization, NeedDisabled},
+	{phraseNotEnabled, NeedDisabled},
+	{phraseNotYet, NeedDisabled},
+	{phraseFeatureFlags, NeedEnv},
+	{phraseOtherHost, NeedEnv},
+	{phraseNoSubscription, NeedEnv},
+	{phraseLoggedOut, NeedLogin},
+	{phraseNarrowLogin, NeedLogin},
+	{phraseEligibility, NeedLoginPolicy},
+	{phraseTrustedDevice, NeedLoginPolicy},
+	{phraseDeviceSession, NeedLoginPolicy},
+	{phraseAccountChanged, NeedAccount},
 }
 
 // phraseServed begins what `claude remote-control` prints when it is refused

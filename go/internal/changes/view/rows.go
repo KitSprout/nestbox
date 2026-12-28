@@ -113,7 +113,7 @@ func (rd *Reader) claudeView(short, path string) (ccsettings.Effective, error) {
 	if err != nil {
 		return ccsettings.Effective{}, err
 	}
-	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: rd.c.Layout().NestSettings(short)}
+	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: rd.c.Layout().ServiceSettings(ipc.Folder(short).Parts())}
 	contents := ccsettings.ReadAll(files)
 	for i, c := range contents {
 		if c.File.Scope == ccsettings.Service {

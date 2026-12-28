@@ -2,6 +2,7 @@ package claudetext
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -17,5 +18,12 @@ func TestPermissionModesInOtherForms(t *testing.T) {
 		if got := ParseHelp(text).PermissionModes; !reflect.DeepEqual(got, want) {
 			t.Errorf("%q: modes %q, want %q", text, got, want)
 		}
+	}
+}
+
+func TestTheListOfTheOptionsHoldsNothingElse(t *testing.T) {
+	h := ParseHelp("- one thing\n  -p, --print   Print it, with\n                --stream) or\n  --[no-]chrome In Chrome\n--debug[=<filter>]\n      --further-in\n")
+	if got := h.Options(); !slices.Equal(got, []string{"--chrome", "--debug", "--further-in", "--no-chrome", "--print", "-p"}) {
+		t.Errorf("%q", got)
 	}
 }

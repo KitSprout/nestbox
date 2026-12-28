@@ -125,3 +125,29 @@ func TestTheAddOnAndThePluginTellTheirProcessesWhichInstallationTheyAre(t *testi
 		t.Error("a plain Linux host names no installation")
 	}
 }
+
+// What services of every kind inherit has nothing that is for Claude Code alone,
+// and what names the installation: a service's own environment is that and more.
+func TestWhatEveryServiceInheritsNamesTheInstallationAndNothingOfClaudeCodes(t *testing.T) {
+	in := envInput{login: []string{"PATH=/usr/bin", "HOME=/home/u", "TOKEN=x", "NESTBOX_ROLE=entry", "DISABLE_UPDATES=0", "CLAUDE_CONFIG_DIR=/other"},
+		exclude: []string{"TOKEN"}, environment: layout.HAAddon.String(), version: "1.0.0", role: "folder",
+		lay: layout.Layout{Data: "/d/nestbox", DataVar: "NESTBOX_DATA_HOME", ConfigDir: "/cfg", ConfigDirFromEnv: true}}
+	got := inheritedEnv(in)
+	want := []string{"CLAUDE_CONFIG_DIR=/cfg", "HOME=/home/u", "NESTBOX_DATA_HOME=/d", layout.SystemServiceEnvVar + "=s6", "PATH=/usr/bin"}
+	if !slices.Equal(got, want) {
+		t.Errorf("inherited: %v, want %v", got, want)
+	}
+	service := buildServiceEnv(in)
+	for _, kv := range append(want, "NESTBOX_ROLE=folder", "DISABLE_UPDATES=1") {
+		if !slices.Contains(service.Process, kv) {
+			t.Errorf("a service of Claude Code's has no %s: %v", kv, service.Process)
+		}
+	}
+	if _, ok := service.Block["CLAUDE_CONFIG_DIR"]; ok || len(service.Block) != 7 {
+		t.Errorf("the block for the settings file: %v", service.Block)
+	}
+	in.lay.ConfigDirFromEnv = false
+	if got := inheritedEnv(in); slices.ContainsFunc(got, func(kv string) bool { return strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") }) {
+		t.Errorf("without one of install's: %v", got)
+	}
+}

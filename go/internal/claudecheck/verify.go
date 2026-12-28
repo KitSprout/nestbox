@@ -72,7 +72,7 @@ func Verify(ctx context.Context, p Program, want claudecli.Version, log *logx.Lo
 	if m := h.Missing(ServiceOptions); len(m) > 0 {
 		return fail(fmt.Errorf("remote-control --help of %s lacks %s", v, strings.Join(m, ", ")))
 	}
-	if len(h.PermissionModes) < 2 {
+	if !hasModes(h) {
 		return fail(fmt.Errorf("remote-control --help of %s lists no permission modes", v))
 	}
 	if err := checkAuthFormat(ctx, p); err != nil {
@@ -82,10 +82,20 @@ func Verify(ctx context.Context, p Program, want claudecli.Version, log *logx.Lo
 	return Verified{Version: v, Help: h}, nil
 }
 
+// hasModes tells whether a help lists the permission modes; one word alone is no
+// list of them.
+func hasModes(h claudetext.Help) bool { return len(h.PermissionModes) > 1 }
+
+// The commands that more than one check asks.
+var (
+	remoteControlHelp = []string{"remote-control", "--help"}
+	loginStatus       = []string{"auth", "status", "--json"}
+)
+
 // checkAuthFormat confirms that auth status --json carries the fields
 // nestbox reads.
 func checkAuthFormat(ctx context.Context, p Program) error {
-	res, err := p.Short(ctx, "auth", "status", "--json")
+	res, err := p.Short(ctx, loginStatus...)
 	if err != nil {
 		return err
 	}
@@ -108,9 +118,13 @@ func checkAuthFormat(ctx context.Context, p Program) error {
 // permission modes. The exit code is not judged, the content is; a help
 // without a readable mode list has no modes and no error.
 func Help(ctx context.Context, p Program) (claudetext.Help, error) {
-	res, err := p.Short(ctx, "remote-control", "--help")
+	res, err := p.Short(ctx, remoteControlHelp...)
 	if err != nil {
 		return claudetext.Help{}, err
 	}
-	return claudetext.ParseHelp(string(res.Stdout) + "\n" + string(res.Stderr)), nil
+	return parseHelp(res), nil
+}
+
+func parseHelp(res claudecli.Printed) claudetext.Help {
+	return claudetext.ParseHelp(string(res.Stdout) + "\n" + string(res.Stderr))
 }

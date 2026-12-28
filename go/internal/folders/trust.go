@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/fsx"
@@ -22,7 +23,7 @@ const fileWorkTimeout = 30 * time.Second
 
 // trustField is the one value nestbox writes in Claude Code's global file:
 // projects[<key>].hasTrustDialogAccepted.
-const trustField = "hasTrustDialogAccepted"
+const trustField = claudetext.TrustField
 
 // globalFile is Claude Code's global state file, which Claude Code also
 // writes.

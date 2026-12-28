@@ -1,8 +1,8 @@
 // Package decl holds the declarations each module fills in: its settings
 // keys, event codes, warden operations, session tools, terminal
 // commands, database tables and migrations, marked limits, the hook events
-// of its plugin and kinds of service. Every name is
-// declared once, by the module that owns it; help, the tool list, settings
+// of its plugin, kinds of service, and what of Claude Code it relies on.
+// Every name is declared once, by the module that owns it; help, the tool list, settings
 // validation and the generated reference are built from these values, so any
 // role of the executable can read them without starting the warden. The
 // settings and events packages provide the concrete keys and codes; this
@@ -568,6 +568,8 @@ type Decl struct {
 	converters []Converter
 
 	serviceKinds []ServiceKind
+	capabilities []Capability
+	patterns     []Pattern
 }
 
 // New starts the declarations of a module.
@@ -586,6 +588,8 @@ func (d *Decl) Format(f ...Format)       { d.formats = append(d.formats, f...) }
 func (d *Decl) Converter(c ...Converter) { d.converters = append(d.converters, c...) }
 
 func (d *Decl) ServiceKind(k ...ServiceKind) { d.serviceKinds = append(d.serviceKinds, k...) }
+func (d *Decl) Capability(c ...Capability)   { d.capabilities = append(d.capabilities, c...) }
+func (d *Decl) Pattern(p ...Pattern)         { d.patterns = append(d.patterns, p...) }
 
 func (d *Decl) Module() string          { return d.module }
 func (d *Decl) Keys() []Key             { return d.keys }
@@ -602,6 +606,8 @@ func (d *Decl) Formats() []Format       { return d.formats }
 func (d *Decl) Converters() []Converter { return d.converters }
 
 func (d *Decl) ServiceKinds() []ServiceKind { return d.serviceKinds }
+func (d *Decl) Capabilities() []Capability  { return d.capabilities }
+func (d *Decl) Patterns() []Pattern         { return d.patterns }
 
 // A shape is what the names of a kind of declaration look like, and the words
 // for it; the zero shape takes any name.
@@ -626,7 +632,8 @@ var (
 // A new kind takes its type, a field and two methods of Decl, a line here and a
 // row in the gate (tools/gate/registries.go). The gate sees that each member is
 // given to a Decl, and used where the kind has a use beside being declared;
-// tools, commands, limits, formats and kinds of service have none.
+// tools, commands, limits, formats, kinds of service, capabilities and patterns
+// have none.
 var registries = []registry{
 	members("settings key", keyName, (*Decl).Keys, Key.Name, nil),
 	members("event code", wordName, (*Decl).Codes, Code.Name, nil),
@@ -639,6 +646,8 @@ var registries = []registry{
 	members("hook event", hookName, (*Decl).HookEvents, func(h HookEvent) string { return h.Name }, (*checker).hookEvent),
 	members("format", shape{}, (*Decl).Formats, func(f Format) string { return f.Name }, nil), // and checkFormats
 	members("kind of service", wordName, (*Decl).ServiceKinds, func(k ServiceKind) string { return k.Name }, (*checker).serviceKind),
+	members("capability", wordName, (*Decl).Capabilities, func(x Capability) string { return x.Name }, (*checker).capability),
+	members("pattern", wordName, (*Decl).Patterns, func(p Pattern) string { return p.Name }, (*checker).pattern),
 }
 
 // registry checks one kind of declaration of a module.
@@ -662,13 +671,14 @@ func members[T any](what string, names shape, of func(*Decl) []T, name func(T) s
 }
 
 // checker is one run of Check: the problems so far, the module that declared
-// each name of each kind, the declared operations with their kinds, and the
-// commands.
+// each name of each kind, the declared operations with their kinds, the
+// commands, and the names of the patterns.
 type checker struct {
 	errs     []error
 	owners   map[string]map[string]string
 	ops      map[string]OpKind
 	commands map[string]Command
+	patterns map[string]bool
 }
 
 func (c *checker) bad(format string, a ...any) { c.errs = append(c.errs, fmt.Errorf(format, a...)) }
@@ -689,11 +699,16 @@ func (c *checker) claim(what, name, module string) {
 // a name of the wrong shape, a tool or command calling an undeclared
 // operation, a tool off the rule for its name (toolName), a tool description
 // that is not one sentence, a tool without a group, migration versions that do not rise 1, 2, 3 and so on, a hook event
-// or kind of service whose description is not one sentence, and a long-kept format or a converter that checkFormats refuses.
+// or kind of service whose description is not one sentence, a capability or pattern
+// that does not say all of itself, and a long-kept format or a converter that checkFormats refuses.
 func Check(decls ...*Decl) []error {
-	c := &checker{owners: map[string]map[string]string{}, ops: map[string]OpKind{}, commands: map[string]Command{}}
+	c := &checker{owners: map[string]map[string]string{}, ops: map[string]OpKind{}, commands: map[string]Command{},
+		patterns: map[string]bool{}}
 	for _, d := range decls {
 		c.claim("module", d.module, d.module)
+		for _, p := range d.patterns {
+			c.patterns[p.Name] = true
+		}
 		for _, cmd := range d.commands {
 			c.commands[cmd.Name] = cmd
 		}

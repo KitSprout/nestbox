@@ -394,7 +394,7 @@
     },
     "schema": {
       "before": 17,
-      "after": 17,
+      "after": 18,
       "where": "module = 'inbox'",
       "row": {
         "min_reader": "1",
@@ -550,6 +550,11 @@
         "source": "'2.1.345'",
         "trigger_kind": "'record'"
       }
+    },
+    "versions_capabilities": {
+      "added": true,
+      "before": 0,
+      "after": 0
     },
     "waits": {
       "before": 1,

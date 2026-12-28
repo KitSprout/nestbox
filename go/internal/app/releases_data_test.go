@@ -42,6 +42,7 @@ type expectation struct {
 }
 
 type tableExpect struct {
+	Added   bool              `json:"added,omitempty"` // the conversion makes the table: there is none before
 	Before  int               `json:"before"`
 	After   int               `json:"after"`
 	Where   string            `json:"where,omitempty"` // the chosen row; none for a table with no rows
@@ -198,6 +199,12 @@ func checkTables(t *testing.T, db *sql.DB, want expectation, after bool, when st
 	t.Helper()
 	for _, table := range slices.Sorted(maps.Keys(want.Tables)) {
 		x := want.Tables[table]
+		if x.Added && !after {
+			if n := queryAll(t, db, fmt.Sprintf(`SELECT count(*) FROM sqlite_master WHERE name = '%s'`, table)); n[0] != "0" {
+				t.Errorf("%s is there %s", table, when)
+			}
+			continue
+		}
 		wantCount := x.Before
 		if after {
 			wantCount = x.After

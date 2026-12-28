@@ -16,6 +16,8 @@ import (
 
 // A tool with a command answers with all that the command prints, but that a
 // hint names the tool that does what it says.
+//
+//gate:slow every module of the program runs through eleven minutes first, a second and more on a slower disk
 func TestAToolGivesTheTextOfItsCommand(t *testing.T) {
 	h := coretest.New(t, coretest.Options{}, programModules()...)
 	h.W.Emit(events.CodeChangeRefused, events.Occurrence{Folder: "entry", Form: "", Fields: map[string]string{"subject": "The tool x"}})

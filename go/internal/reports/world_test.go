@@ -49,9 +49,7 @@ func (w *world) Declare(d *decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
 	c.Publish(facts.SetClaudeVersion(ipc.Folder(core.EntryFolder), "2.1.352"))
-	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) {
-		d.Exe, d.Env = "/opt/claude", append(d.Env, "PATH=/bin")
-	}))
+	c.Publish(facts.SetEnviron([]string{"PATH=/bin"}))
 	id := "home"
 	c.Contribute(core.ReportAccounts(func() reportdoc.Accounts {
 		return reportdoc.Accounts{InUse: &reportdoc.HostLogin{ID: &id, State: "valid"}, Reason: w.accountsErr,

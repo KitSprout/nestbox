@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/backup"
 	"nestbox/internal/blocked"
 	"nestbox/internal/bootfile"
+	"nestbox/internal/capabilities"
 	"nestbox/internal/changes"
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
@@ -51,6 +52,7 @@ func modules() []core.Module {
 		bootfile.New(),
 		sessions.New(),
 		claudever.New(),
+		capabilities.New(),
 		launch.New(), // after claudever: a start option depends on the program file it chose
 		selfupdate.New(selfupdate.WithSetSize(dataSetSize)),
 		online.New(),

@@ -215,7 +215,7 @@ func (l Layout) Dirs() []string {
 		l.data("config"), l.Rejected(), l.Removed(),
 		l.data("state"), l.DBBackups(), l.Confirmed(), l.ClaudeLinks(),
 		l.Secrets(), l.Extensions(),
-		l.data("run"), l.data("run", "nests"), l.Spool(), l.UsageDir(), l.Tmp(),
+		l.data("run"), l.data("run", "services"), l.Spool(), l.UsageDir(), l.Tmp(),
 		l.data("versions"), l.ClaudeVersions(), l.NestboxVersions(),
 		l.Logs(), l.data("logs", "nests"), l.HookLogs(),
 	}
@@ -319,18 +319,23 @@ func (l Layout) UsageDir() string    { return l.data("run", "usage") }
 func (l Layout) Tmp() string         { return l.data("run", "tmp") }
 func (l Layout) LogDebug() string    { return l.data("run", "logdebug.json") }
 
-// Nest is a service's folder of generated files; the service settings file, the
-// next one being prepared and the previous one kept for a fall-back.
-func (l Layout) Nest(short string) string { return l.data("run", "nests", short) }
-func (l Layout) NestSettings(short string) string {
-	return l.data("run", "nests", short, "settings.json")
+// ServiceFiles is the folder of the files generated for a service, which is
+// named by its kind and its name; the service settings file, the next one being
+// prepared and the previous one kept for a fall-back.
+func (l Layout) ServiceFiles(kind, name string) string { return l.data("run", "services", kind, name) }
+func (l Layout) ServiceSettings(kind, name string) string {
+	return filepath.Join(l.ServiceFiles(kind, name), "settings.json")
 }
-func (l Layout) NestSettingsNext(short string) string {
-	return l.data("run", "nests", short, "settings.next.json")
+func (l Layout) ServiceSettingsNext(kind, name string) string {
+	return filepath.Join(l.ServiceFiles(kind, name), "settings.next.json")
 }
-func (l Layout) NestSettingsPrev(short string) string {
-	return l.data("run", "nests", short, "settings.prev.json")
+func (l Layout) ServiceSettingsPrev(kind, name string) string {
+	return filepath.Join(l.ServiceFiles(kind, name), "settings.prev.json")
 }
+
+// OlderServiceFiles is where the versions before 0.5.0 keep those files, each
+// folder's in one of its short name. A way back to such a version uses them.
+func (l Layout) OlderServiceFiles() string { return l.data("run", "nests") }
 
 // Verified Claude Code executables and nestbox versions.
 func (l Layout) ClaudeVersions() string { return l.data("versions", "claude") }

@@ -15,7 +15,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
-	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
@@ -221,8 +220,8 @@ func (s itemSide) Declined(tx *store.Tx, t handover.Task, reason string) error {
 	return err
 }
 
-// Environ is the environment of a folder's service.
-func (s itemSide) Environ() ([]string, bool) { return core.ServiceEnviron(s.m.c) }
+// Environ is the environment that services inherit.
+func (s itemSide) Environ() ([]string, bool) { return s.m.c.Facts().Environ() }
 
 // failure keeps, or with "" takes back, why the last item could not be handed
 // to the extension, for its state.
@@ -330,8 +329,8 @@ func (m *Module) startHandover(c core.Core) {
 	}
 	m.hand = handover.New(c, itemSide{m}, m.runner)
 	c.Handle(extension.OpChanged, m.changedOp)
-	c.On(core.OnService(facts.FactSpec, decl.RunsClaudeCode, core.Act, func(ch facts.Change) {
-		if ch.New != nil && ch.Old == nil {
+	c.On(core.OnFact(facts.FactEnviron, core.Act, func(ch facts.Change) {
+		if ch.Old == nil {
 			m.hand.Look() // the first environment to run a program in
 		}
 	}))
