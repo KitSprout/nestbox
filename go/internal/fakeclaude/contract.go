@@ -348,6 +348,7 @@ var hookSpecific = map[string][]string{
 	"UserPromptSubmit": {"additionalContext", "sessionTitle"},
 	"PreToolUse":       {"permissionDecision", "permissionDecisionReason", "updatedInput", "additionalContext"},
 	"PostToolUse":      {"additionalContext", "updatedMCPToolOutput"},
+	"MessageDisplay":   {"displayContent"},
 }
 
 // checkHookOutput reads what a hook of event that exited 0 wrote, as Claude

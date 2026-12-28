@@ -135,6 +135,10 @@ type Control struct {
 	// OpenWhile is a file: a session opened in a terminal stays while it
 	// exists; empty ends it at once.
 	OpenWhile string `json:"open_while,omitempty"`
+	// Background shapes the sessions that `claude --bg` opens, as a Session
+	// shapes those of a service: Dir holds a folder for each, <Dir>/bg/<short id>.
+	// It needs Lines and Command, and Hooks for their hooks.
+	Background *Session `json:"background,omitempty"`
 	// RecordDir: each run writes <command>-<pid>.json there (a Record).
 	RecordDir string `json:"record_dir,omitempty"`
 }
@@ -289,6 +293,10 @@ func Main() {
 		begin(c, "service", args, "")
 		refuseOptions(checkOptions(effectiveHelp(c), args[1:]))
 		serve(c, args)
+	case (has(args, "--bg") || has(args, "--background")) && c.Background != nil:
+		background(c, args)
+	case args[0] == "stop" && c.Background != nil:
+		stopBackground(c, args)
 	case has(args, "--remote-control") || has(args, "--session-id"):
 		begin(c, "interactive", args, "")
 		for c.OpenWhile != "" {

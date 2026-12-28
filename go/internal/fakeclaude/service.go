@@ -155,6 +155,9 @@ type Session struct {
 	// status and its socket) and takes a line written to the socket as a prompt
 	// (session.line).
 	Lines bool `json:"lines,omitempty"`
+	// Script is the script of a turn (see turn.go) that has no file "turn" of
+	// its own in its session's folder.
+	Script string `json:"script,omitempty"`
 }
 
 // sessionIDs is the file of the sessions of the services of one

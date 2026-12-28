@@ -35,6 +35,19 @@ type session struct {
 
 	socket string // where it takes lines, "" when it takes none
 
+	// job, local and bridge are those of a session that claude --bg opened:
+	// the short id it prints, the id its hooks are given (which begins with
+	// the short id) and its id at the backend, "" without Remote Control.
+	// detached says that its parent is not its service.
+	job, local, bridge string
+	detached           bool
+	archived           bool // the app archived it and its process went on
+
+	lmu   sync.Mutex // the lines taken, apart from mu: a line comes in during a turn
+	busy  bool       // a turn runs
+	held  []string   // the lines kept during it
+	tools int        // the tool calls and pauses it has had, which name their files
+
 	version string // the version it says it is
 	turns   int    // the turns it has had, which name its records
 
@@ -47,6 +60,14 @@ type session struct {
 func LocalID(id string) string {
 	h := sha1.Sum([]byte(id))
 	return fmt.Sprintf("%x-%x-%x-%x-%x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
+}
+
+// localID is the id the session's hooks and records are given.
+func (cv *session) localID() string {
+	if cv.local != "" {
+		return cv.local
+	}
+	return LocalID(cv.id)
 }
 
 // copyPath is where the transcript copy of the session id lies: under the
@@ -64,11 +85,18 @@ func (cv *session) hook(event string, extra map[string]any) int {
 
 // hookText is hook with the text the hook's answer gives the model.
 func (cv *session) hookText(event string, extra map[string]any) (int, string) {
+	code, out := cv.hookRaw(event, extra)
+	return code, hookContext(out)
+}
+
+// hookRaw is hook with what the hook wrote to its standard output. A
+// systemMessage in an answer that was good is shown (see notice).
+func (cv *session) hookRaw(event string, extra map[string]any) (int, []byte) {
 	if cv.session == nil || len(cv.session.Command) == 0 {
-		return -1, ""
+		return -1, nil
 	}
 	wd, _ := os.Getwd()
-	in := map[string]any{"session_id": LocalID(cv.id), "hook_event_name": event, "cwd": wd}
+	in := map[string]any{"session_id": cv.localID(), "hook_event_name": event, "cwd": wd}
 	if cv.transcript != "" {
 		in["transcript_path"] = cv.transcript
 	}
@@ -83,17 +111,22 @@ func (cv *session) hookText(event string, extra map[string]any) (int, string) {
 	cmd.Stdout = &out
 	_ = cmd.Run()
 	if cmd.ProcessState == nil {
-		return -1, ""
+		return -1, nil
 	}
 	code := cmd.ProcessState.ExitCode()
 	if code == 0 {
 		if why := checkHookOutput(event, out.Bytes()); why != "" {
 			violation(cv.records, why)
-		} else if t := hookTitle(out.Bytes()); t != "" {
-			cv.setTitle(t)
+		} else {
+			if t := hookTitle(out.Bytes()); t != "" {
+				cv.setTitle(t)
+			}
+			if m := hookSystemMessage(out.Bytes()); m != "" {
+				cv.notice(event, m)
+			}
 		}
 	}
-	return code, hookContext(out.Bytes())
+	return code, out.Bytes()
 }
 
 // hookTitle is the title a hook's JSON answer gives, "" when none.
@@ -122,7 +155,7 @@ func (cv *session) writeTitle() {
 		return
 	}
 	for _, name := range []string{"transcript_record/custom_title", "transcript_record/agent_name"} {
-		cv.own(fill(name, "title", inString(cv.title), "session", LocalID(cv.id)))
+		cv.own(fill(name, "title", inString(cv.title), "session", cv.localID()))
 	}
 }
 
@@ -148,13 +181,13 @@ func (cv *session) own(r string) {
 func (cv *session) ownPrompt(text string) {
 	cv.turns++
 	cv.own(fill("transcript_record/user", "text", inString(text), "uuid", "u"+strconv.Itoa(cv.turns),
-		"time", stamp(), "session", LocalID(cv.id), "version", cv.version))
+		"time", stamp(), "session", cv.localID(), "version", cv.version))
 }
 
 func (cv *session) ownAnswer(text string) {
 	n := strconv.Itoa(cv.turns)
 	cv.own(fill("transcript_record/answer", "model", "fake-model", "id", "msg_fake"+strconv.Itoa(os.Getpid())+"_"+n, "text", inString(text),
-		"uuid", "a"+n, "time", stamp(), "session", LocalID(cv.id), "version", cv.version))
+		"uuid", "a"+n, "time", stamp(), "session", cv.localID(), "version", cv.version))
 }
 
 // stamp is the time of a record.
@@ -216,6 +249,11 @@ func converse(c Control, args []string) {
 		debugFile: flag(args, "--debug-file"), records: c.RecordDir, version: c.Version}
 	// The service names itself: read here, the parent may already be gone and
 	// the session given another.
+	if has(args, "--detached") && c.Background != nil {
+		cv.session, cv.detached = c.Background, true
+		cv.job, cv.local, cv.bridge = flag(args, "--job"), flag(args, "--local"), flag(args, "--bridge")
+		cv.title = flag(args, "--name")
+	}
 	cv.parent, _ = strconv.Atoi(flag(args, "--parent"))
 	if cv.parent == 0 {
 		cv.parent = os.Getppid()
@@ -224,7 +262,7 @@ func converse(c Control, args []string) {
 		cv.copyFile = copyPath(cv.id)
 	}
 	if cv.id != "" && cv.session != nil && cv.session.Transcript {
-		cv.transcript = filepath.Join(projectDir(), LocalID(cv.id)+".jsonl")
+		cv.transcript = filepath.Join(projectDir(), cv.localID()+".jsonl")
 	}
 	terms := make(chan os.Signal, 1)
 	signal.Notify(terms, syscall.SIGTERM)
@@ -240,13 +278,36 @@ func converse(c Control, args []string) {
 	if cv.session != nil && cv.session.Lines && cv.id != "" {
 		cv.listen()
 	}
+	var begun time.Time
+	if cv.detached {
+		// A session of claude --bg has no service; its first turn is its message.
+		begun = clock.Real().Now()
+		cv.writeTitle()
+		cv.write("ready", strconv.Itoa(os.Getpid()))
+		if b, err := os.ReadFile(filepath.Join(cv.dir, "first-message")); err == nil && cv.socket != "" {
+			cv.mu.Lock()
+			cv.ownPrompt(string(b))
+			cv.mu.Unlock()
+			cv.take(string(b))
+		}
+	}
 	if cv.session != nil && cv.session.HeartbeatMS > 0 && cv.debugFile != "" {
 		go cv.heartbeats(time.Duration(cv.session.HeartbeatMS) * time.Millisecond)
 	}
 	done := map[string]bool{}
 	var orphaned time.Time
 	for {
-		if os.Getppid() != cv.parent {
+		if cv.detached {
+			if clock.Real().Now().Sub(begun) > orphanLimit {
+				os.Exit(0)
+			}
+			if _, err := os.Stat(filepath.Join(cv.dir, "stop")); err == nil {
+				cv.end(0)
+			}
+			if _, err := os.Stat(filepath.Join(cv.dir, "archive")); err == nil && !cv.archived {
+				cv.archiveInApp()
+			}
+		} else if os.Getppid() != cv.parent {
 			if cv.session == nil || !cv.session.Outlive {
 				os.Exit(0)
 			}
@@ -260,7 +321,7 @@ func converse(c Control, args []string) {
 		if _, err := os.Stat(cv.dir); err != nil {
 			os.Exit(0)
 		}
-		if _, err := os.Stat(filepath.Join(cv.dir, "archive")); err == nil {
+		if _, err := os.Stat(filepath.Join(cv.dir, "archive")); err == nil && !cv.detached {
 			appendLines(cv.debugFile, fill("archive_end"))
 			cv.end(0)
 		}
