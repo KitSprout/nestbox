@@ -88,7 +88,7 @@ func IsServer(exe string, args []string) bool {
 	i, ok := firstWord(args)
 	switch {
 	case !ok:
-		return slices.Contains(args, serverCommands[0])
+		return slices.Contains(args[i:], serverCommands[0])
 	case i > 0 && slices.Contains(firstWordOnly, args[i]):
 		return false
 	}

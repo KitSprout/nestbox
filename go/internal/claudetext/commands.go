@@ -123,7 +123,8 @@ func RunsCommand(args, names []string) bool {
 }
 
 // firstWord is the place of the first word that is neither an option nor an
-// option's value; ok is false where there is none or it cannot be told.
+// option's value. Without ok i is the place of an option that is not known, behind
+// which none can be told, or the end where there is none.
 func firstWord(args []string) (i int, ok bool) {
 	for i := 0; i < len(args); i++ {
 		if !strings.HasPrefix(args[i], "-") {
@@ -132,7 +133,7 @@ func firstWord(args []string) (i int, ok bool) {
 		name, _, joined := strings.Cut(args[i], "=")
 		t, known := claudeOptions[name]
 		if !known {
-			return 0, false
+			return i, false
 		}
 		word := func() bool { return i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") }
 		switch {
@@ -147,5 +148,5 @@ func firstWord(args []string) (i int, ok bool) {
 			}
 		}
 	}
-	return 0, false
+	return len(args), false
 }

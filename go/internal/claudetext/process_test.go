@@ -69,6 +69,8 @@ func TestIsServerAndIsDaemon(t *testing.T) {
 		{"/opt/homebrew/bin/claude", []string{"claude", "--not-known", "rc"}, false, false},
 		{"/opt/homebrew/bin/claude", []string{"claude", "--verbose", "sync"}, false, false}, // a message
 		{"/opt/homebrew/bin/claude", []string{"claude", "--name", "remote-control"}, false, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "--resume", "remote-control"}, false, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "--name", "remote-control", "--not-known"}, false, false},
 		{"/opt/homebrew/bin/claude", []string{"claude", "explain", "remote-control"}, false, false},
 		{"/opt/homebrew/bin/claude", []string{"claude", "--remote-control", "--session-id", "x"}, false, false},
 		{"/opt/homebrew/bin/claude", []string{"claude", "--print", "--sdk-url", "https://x", "--session-id", "cse_A1"}, false, false},

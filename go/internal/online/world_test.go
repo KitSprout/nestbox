@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
+	"nestbox/internal/proc"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
@@ -126,7 +127,8 @@ func newFixtureNet(t *testing.T, w *world, n *netState, extra ...Option) *fixtur
 	if w == nil {
 		w = &world{}
 	}
-	m := New(append([]Option{WithProbe(n.probe)}, extra...)...)
+	none := Processes{Proc: coretest.NewFakeProc(), Cwd: func(int) (string, error) { return "", proc.ErrNotFound }}
+	m := New(append([]Option{WithProbe(n.probe), WithProcesses(none)}, extra...)...)
 	h := coretest.New(t, coretest.Options{Folders: []string{"a"}}, w, m)
 	w.idle(core.EntryFolder, "a")
 	h.Settle()

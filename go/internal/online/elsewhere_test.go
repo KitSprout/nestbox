@@ -2,13 +2,16 @@ package online
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
@@ -143,6 +146,11 @@ func TestAServerThatNestboxDidNotStartMarksItsFolderWhileItRuns(t *testing.T) {
 		}
 	}
 	b.p.Remove(901)
+	b.runs(903, 1, "/", 5*time.Hour)
+	b.runs(904, 903, b.folder, time.Hour, "remote-control")
+	b.h.Advance(coredecl.RecheckInterval)
+	b.want("started by a session", byHand, 904)
+	b.p.Remove(904)
 	b.h.Advance(coredecl.RecheckInterval)
 	b.want("it ended", "", 0)
 
@@ -191,6 +199,55 @@ func TestAServerThatHasJustBegunMarksNothingYet(t *testing.T) {
 	b.want("a refused one", "", 0)
 	b.h.Advance(coredecl.RecheckInterval)
 	b.want("one that stays", byHand, 900)
+}
+
+func TestARefusedServerIsNeverMarkedInItsSeventyTwoSeconds(t *testing.T) {
+	t.Parallel()
+	b := newBeside(t)
+	b.online("a")
+	b.runs(900, 1, b.folder, 0, "remote-control")
+	for s := range 73 {
+		b.m.lookElsewhere()
+		b.h.Settle()
+		b.want(fmt.Sprintf("after %d s", s), "", 0)
+		b.h.Advance(time.Second)
+	}
+}
+
+func TestALookAskedForDuringAnotherFollowsIt(t *testing.T) {
+	t.Parallel()
+	b := newBeside(t)
+	b.p.lists = 0
+	b.m.lookElsewhere()
+	b.m.lookElsewhere()
+	b.m.lookElsewhere()
+	b.h.Settle()
+	if b.p.lists != 2 {
+		t.Errorf("the processes were read %d times, not once more after the first", b.p.lists)
+	}
+}
+
+// The module as the program makes it reads the host's own processes.
+func TestTheHostsOwnProcessesAreLookedAt(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "remote-control"), []byte("read -r line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &exec.Cmd{Path: "/bin/sh", Args: []string{"claude", "remote-control"}, Dir: dir}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.Close(); _ = cmd.Wait() }()
+	found, err := elsewhereInput{Runs: true, Now: clock.Real().Now().Add(time.Hour), After: ElsewhereAfter, Procs: New().procs,
+		Parent: func(int) bool { return false }, Cwd: map[string]string{"a": dir}}.look()
+	if err != nil || found["a"].PID != cmd.Process.Pid || found["a"].By != byHand {
+		t.Errorf("found %+v, %v, want process %d", found, err, cmd.Process.Pid)
+	}
 }
 
 func TestNoProcessIsLookedForWhileNoServiceRuns(t *testing.T) {
