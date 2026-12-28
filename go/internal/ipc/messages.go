@@ -33,6 +33,8 @@ const (
 	TypeWardenEnding   = "warden_ending"   // warden to keeper: the warden asked itself to end; the keeper starts it again and does not count it as a failed start
 	TypeSwitch         = "switch"          // warden to keeper: carry out the switch of versions that the journal describes
 	TypeSwitchCanary   = "switch_canary"   // warden to keeper: how the first service on the new version did
+	TypeChannelIn      = "channel_in"      // warden to keeper: a line for the standard input of a service with a channel
+	TypeChannelOut     = "channel_out"     // keeper to warden: a line of its standard output
 	TypeSwitchState    = "switch_state"    // keeper to warden: the switch under way, at each change, and at its end its result
 	TypeServiceState   = "service_state"   // keeper to warden: one service's process state
 	TypeHealthReply    = "health_reply"    // keeper to warden: answer to health
@@ -45,6 +47,7 @@ var knownTypes = map[string]bool{
 	TypeHello: true, TypeSetState: true, TypeStart: true, TypeStop: true, TypeRestart: true, TypeGetOutput: true,
 	TypeHealth: true, TypeLogDebug: true, TypeUpgradeWarden: true, TypeUpgradeKeeper: true, TypeServiceState: true,
 	TypeSwitch: true, TypeSwitchCanary: true, TypeSwitchState: true, TypeWardenEnding: true, TypeHealthReply: true, TypePendingRecords: true, TypeAck: true, TypeOutput: true,
+	TypeChannelIn: true, TypeChannelOut: true,
 }
 
 // Known reports whether this build knows a message type; a receiver ignores
@@ -75,6 +78,22 @@ const (
 	RecordServiceExited     = "service_exited"      // a service ended while no warden was listening
 	RecordRolledBack        = "nestbox_rolled_back" // a new version failed its trial; Version names it, Detail the role
 	RecordWardenFileRefused = "warden_file_refused" // a warden file failed its file check; Detail says why
+	RecordChannelLost       = "channel_lost"        // lines of a service's channel that no warden took before the keeper ended; Detail says how many
+)
+
+// ChannelStdio is the channel of a service over its standard input and output,
+// one line for each message; its standard error stays its output.
+const ChannelStdio = "stdio"
+
+// ExtLineMax is the longest line on a channel, without its end.
+//
+//nestbox:fixed ext_line_max
+const ExtLineMax = 1 << 20
+
+// Why the line of a channel_out is not a whole one.
+const (
+	CutTooLong    = "too_long"   // longer than ExtLineMax: Line is its beginning
+	CutUnfinished = "unfinished" // the program ended in it: Line is what there is of it
 )
 
 // Message is every keeper-warden message: the envelope and the optional
@@ -120,6 +139,16 @@ type Message struct {
 	Stdout []byte      `json:"stdout,omitempty"`
 	Stderr []byte      `json:"stderr,omitempty"`
 	Runs   []OutputRun `json:"runs,omitempty"`
+
+	// channel_in, channel_out: one line of the service's channel without its end.
+	// PID is the process it is for or from: a channel_in with one that runs no
+	// more is refused, so that no line reaches a later run, and one without
+	// goes to whichever runs. On channel_out, Cut says why Line is not a whole
+	// one, and a Lost above 0 stands in the place of so many lines given up.
+	Line string `json:"line,omitempty"`
+	PID  int    `json:"pid,omitempty"`
+	Cut  string `json:"cut,omitempty"`
+	Lost int    `json:"lost,omitempty"`
 
 	// health_reply, service_state; the keeper's hello: its services' states.
 	Services []ServiceProc `json:"services,omitempty"`
@@ -214,6 +243,10 @@ type LaunchSpec struct {
 	StopGrace  Duration      `json:"stop_grace"`
 	StartDelay Duration      `json:"start_delay"`
 	SpecID     string        `json:"spec_id"`
+	// Channel, when ChannelStdio, makes the standard input and output the
+	// service's channel; no terminal is given then. Left out where there is
+	// none, so that the id of every other spec stays as it is.
+	Channel string `json:"channel,omitempty"`
 }
 
 // SpecAt is the spec of the service whose folder holds one of dirs, the

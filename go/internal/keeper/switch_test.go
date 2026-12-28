@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/channel"
 	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 )
@@ -368,7 +369,7 @@ func TestTheEndOfAServiceIsKeptForTheNextWarden(t *testing.T) {
 		here, there := net.Pipe()
 		defer there.Close()
 		defer here.Close()
-		k.conn = here
+		k.conn = &channel.Link{}
 		if k.wardenListens() {
 			t.Error("a warden that has not said its hello is told of the services")
 		}

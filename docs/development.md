@@ -92,6 +92,11 @@ holds one of each message. After something was added, write them anew and review
 
     cd go && NESTBOX_WRITE_SAMPLES=1 go test -count=1 ./internal/ipc -run TestTheMessagesKeepTheirForm
 
+A service whose launch spec has a channel (`"channel": "stdio"`) gets lines of the warden's by `channel_in` on its standard
+input, and what it writes on its standard output goes to the warden by `channel_out`, a whole line at a time;
+`go/internal/keeper/channel` says in which order, how much is kept while no warden is there, and how a line that could not be
+passed on whole is told. No service has one yet.
+
 A module does not ask the keeper for the Remote Control server of a folder. It asks `Core.Servers()`
 (`go/internal/core/serverholder`): its state and process, its launch spec, start, stop, restart, output, whoever holds it. Today the
 keeper holds every one; a stand-in in `go/internal/coretest/holder.go` shows what another holder would be asked. What

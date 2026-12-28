@@ -629,6 +629,9 @@ func (k *keeper) endWarden() {
 	if k.wardenExit == nil || k.wcmd == nil || k.wcmd.Process == nil {
 		return
 	}
+	if k.conn != nil {
+		k.lines.LastWords(k.conn, false)
+	}
 	_ = k.wcmd.Process.Signal(syscall.SIGTERM)
 	k.up.grace = k.clk.NewTimer(scaled(ipc.StopGrace, k.cfg.TimerScale))
 }

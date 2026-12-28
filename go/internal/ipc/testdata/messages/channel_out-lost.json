@@ -1,0 +1,8 @@
+{
+  "v": 2,
+  "type": "channel_out",
+  "kind": "extension",
+  "name": "lamp",
+  "pid": 824,
+  "lost": 12
+}
