@@ -1163,6 +1163,29 @@ func TestARestartOfAnIdleFolderSaysItIsRestarting(t *testing.T) {
 	}
 }
 
+// A folder whose program the system refuses to start says so in words, without the
+// output of the run before; the code of the reason is one of its own, not the
+// number that the keeper gives such a start.
+func TestAFolderWhoseProgramCannotBeStartedSaysSo(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.h.Keeper.Output("a", "starting\n", "Error: an earlier run\n")
+	f.h.Keeper.Exit("a", 1)
+	refused := ipc.ExitStartRefused
+	for i := 1; i <= 40; i++ {
+		f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateBackoff, ExitCode: &refused, Restarts: i})
+		f.h.Advance(signalInterval)
+	}
+	f.wantState("a", StateDown, "start_refused")
+	open := f.open(codeFolderDown.Name(), "a")
+	if len(open) != 1 || !strings.HasSuffix(open[0].Text(), " (its program could not be started); nestbox keeps restarting it.") {
+		t.Fatalf("the event: %+v", open)
+	}
+	if open[0].Fields["reason"] != "start_refused" || open[0].Brief != "down: its program could not be started" {
+		t.Errorf("its fields: %q, %q", open[0].Fields["reason"], open[0].Brief)
+	}
+}
+
 // A folder down after runs that ended by themselves says when it went down,
 // how its last run ended, the last line that run printed and that nestbox
 // keeps restarting it; the service log that holds that run's whole output is

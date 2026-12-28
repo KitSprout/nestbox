@@ -91,9 +91,7 @@ func (m *Module) recording() Recording {
 // timeOp answers the host's date, time and zone.
 func (m *Module) timeOp(call *core.Call) {
 	now := m.c.Now().In(time.Local)
-	_, off := now.Zone()
-	rep := TimeReply{Schema: schema, Host: m.c.Host(), Now: now.Format(time.RFC3339), UTC: utc(now),
-		TimeZone: clock.ZoneName(now), UTCOffset: clock.OffsetText(off)}
+	rep := TimeReply{Schema: schema, Host: m.c.Host(), Now: now.Format(time.RFC3339), TimeZone: clock.ZoneName(now)}
 	call.Reply(rep)
 }
 

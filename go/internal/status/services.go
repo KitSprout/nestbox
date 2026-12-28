@@ -114,12 +114,7 @@ func serviceState(c core.Core, of ipc.Service) (state, reason string, since time
 		// when one service starts first.
 		return ipc.StateStarting, "", time.Time{}
 	case p.State == ipc.StateExited || p.State == ipc.StateBackoff:
-		switch {
-		case p.ExitCode != nil:
-			reason = fmt.Sprintf("exit %d", *p.ExitCode)
-		case p.Signal != "":
-			reason = "signal " + p.Signal
-		}
+		reason = p.EndReason()
 	}
 	return p.State, reason, p.Since
 }

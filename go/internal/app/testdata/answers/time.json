@@ -3,7 +3,5 @@
   "host": "studio",
   "not_read": [],
   "now": "2026-12-31T17:00:00+08:00",
-  "utc": "2026-12-31T09:00:00Z",
-  "time_zone": "Asia/Taipei",
-  "utc_offset": "+08:00"
+  "time_zone": "Asia/Taipei"
 }
