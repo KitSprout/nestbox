@@ -333,7 +333,7 @@ func (r StartReply) Text() string {
 
 func renderStatus(reply json.RawMessage, out decl.Out) error {
 	var r StatusReply
-	if err := json.Unmarshal(reply, &r); err != nil {
+	if err := decl.ReadAnswer(reply, &r); err != nil {
 		return err
 	}
 	out.Fields(r.Rows())

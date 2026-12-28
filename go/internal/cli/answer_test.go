@@ -54,7 +54,7 @@ func boxesDecls() []*decl.Decl {
 	d.Command(decl.Command{Name: "boxes", Synopsis: "nestbox boxes", Kind: decl.CommandQuery, Op: "boxes", Group: "b", Help: "List the boxes.",
 		Examples: []decl.Example{{Line: "nestbox boxes", Doc: "List them."}},
 		JSON:     boxesForm{}, Schema: 2, Verbose: []string{"rows.inside.source", "rows.inside.last", "rows.tags"},
-		List: &decl.List{Rows: "boxes", Limit: 30, Columns: []decl.Column{{Head: "BOX", Field: "short"}, {Head: "SAYS", Field: "line"}}}})
+		List: &decl.List{Rows: "boxes", Limit: 30, Columns: []decl.Column{{Head: "BOX", Field: "folder"}, {Head: "SAYS", Field: "doing"}}}})
 	return []*decl.Decl{d}
 }
 
@@ -86,9 +86,9 @@ func TestADocumentedAnswerIsLaidOutAsItsFormSays(t *testing.T) {
 	}
 }
 
-func TestTheTextOfADocumentedAnswerIsReadFromTheReplysOwnNames(t *testing.T) {
+func TestTheTextOfADocumentedAnswerIsLaidOutFromTheAnswer(t *testing.T) {
 	t.Parallel()
-	if res := runBoxes(t); res.code != 0 || !strings.Contains(res.out, "web  web works") {
+	if res := runBoxes(t); res.code != 0 || !strings.Contains(res.out, "web  working") {
 		t.Errorf("%+v", res)
 	}
 }

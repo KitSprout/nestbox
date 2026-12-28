@@ -253,7 +253,7 @@ func TestTheClockOfTheHarnessIsTheOneTimesAreShownIn(t *testing.T) {
 func showText(t *testing.T, js string) string {
 	t.Helper()
 	var out strings.Builder
-	if err := renderRecord([]byte(js), textfmt.New(&out, textfmt.Plain, 0), time.UTC); err != nil {
+	if err := renderRecord(coretest.CoreAnswerOf(t, "changes show", js), textfmt.New(&out, textfmt.Plain, 0), time.UTC); err != nil {
 		t.Fatal(err)
 	}
 	return out.String()
@@ -275,13 +275,13 @@ func TestAShownChangeNamesTheSessionThatDecidedByItsAddress(t *testing.T) {
 	got := showText(t, `{"id":"chg-1","description":"Change chg-1","state":"applied",`+
 		`"confirmed_by":"tool of session cse_0198J in entry","confirmed_by_address":"box/entry/1"}`)
 	hasField(t, got, "Confirmed by", "box/entry/1")
-	// Without a known address the session is named by its id and folder.
+	// Without a known address the session is named by its id.
 	got = showText(t, `{"id":"chg-1","description":"Change chg-1","state":"applied",`+
 		`"confirmed_by":"tool of session cse_0198J in entry"}`)
-	hasField(t, got, "Confirmed by", "session cse_0198J in entry")
+	hasField(t, got, "Confirmed by", "session cse_0198J")
 	// An older record without a source names who asked the same way.
 	got = showText(t, `{"id":"chg-1","description":"Change chg-1","state":"pending","asked_by":"tool of session cse_0198J in web"}`)
-	hasField(t, got, "From", "session cse_0198J in web")
+	hasField(t, got, "From", "session cse_0198J")
 }
 
 func TestAShownChangeIsItsListsColumnsAndWhatItsConfirmationSaysAsAlignedLines(t *testing.T) {

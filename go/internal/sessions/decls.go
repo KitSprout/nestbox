@@ -315,7 +315,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Columns: []decl.Column{{Head: "ADDRESS", Field: "address"}, {Head: "TITLE", Field: "title", Text: true, Repeats: "address"},
 				{Head: "STATE", Field: "activity", Else: "state", Words: activityWords},
 				{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent"},
-				{Head: "CACHE", Field: "context.cache_until", Left: true, Past: "cold"},
+				{Head: "CACHE", Field: "context.cache_expires_at", Left: true, Past: "cold"},
 				{Head: "LAST ACTIVE", Field: "last_signal_at", Time: true}}}})
 	d.Command(decl.Command{Name: "sessions history", JSON: history.Reply{}, Schema: 2, Verbose: contextVerbose, Brief: "list the sessions history",
 
@@ -342,7 +342,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Head: "TITLE", Field: "title", Text: true, Repeats: "address"},
 				{Head: "STATE", Field: "activity", Else: "state", Words: activityWords}, {Head: "MODEL", Field: "model"},
 				{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent"},
-				{Head: "CACHE", Field: "context.cache_until", Left: true, Past: "cold", From: "read_at"}}}})
+				{Head: "CACHE", Field: "context.cache_expires_at", Left: true, Past: "cold", From: "read_at"}}}})
 	d.Table("sessions", "sessions_seq", "sessions_signals", "sessions_history")
 	d.Migration(migrations...)
 }

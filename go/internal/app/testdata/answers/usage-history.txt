@@ -1,0 +1,5 @@
+ID  READ AT  TRIGGER  LOGIN  STATE  FIGURES
+7  2026-12-31 09:30  record  01234567  ok  Current session 12.5%
+6  2026-12-31 09:00  direct  -  unavailable  Claude Code did not answer in time
+--- standard error
+... 5 more (--limit 0 for all)

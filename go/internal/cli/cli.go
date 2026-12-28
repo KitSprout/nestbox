@@ -337,6 +337,11 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 		}
 		return r.Answer(c, data)
 	}
+	data, err := r.ForText(c, data)
+	if err != nil {
+		r.Errf("The reply could not be shown: %v.", err)
+		return api.ExitError
+	}
 	if text, ok := builtin[op.Name]; ok {
 		if err := text(data, r.Out, r.Zone); err != nil {
 			r.Errf("The reply could not be read: %v.", err)

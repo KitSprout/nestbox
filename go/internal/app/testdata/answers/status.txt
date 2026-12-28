@@ -1,0 +1,40 @@
+studio  online  nestbox 1.0.0  Claude Code 2.1.352 -> 2.1.353 (canary 0/2)  login valid  unread 2  claimed too long: 1  late reports 1  zone +00:00
+
+Host, read 2026-12-31 09:30
+  keeper:                running since 2026-12-31 08:00
+  claude_code:           2.1.352 ok
+  claude_logs_outside:   unknown
+  claude_update:         auto; waiting: 2.1.353 (canary)
+  entry_sender_only:     off
+  late_reports:          count 1, extensions post
+  logins:                valid, expiry unknown
+  long_claimed_messages: 1
+  unread_messages:       count 2, per target studio/web 2
+
+entry, read 2026-12-31 09:30
+  logs_mb:   12
+  memory_mb: 300
+  sandbox:   off
+  17 values at their normal state are not shown.
+
+web, read 2026-12-31 09:30
+  state:                 needs action
+  reason:                login invalid
+  version:               unknown, from status
+  expires:               action disable, at 2027-01-31 08:00
+  last_restart:          2026-12-31 08:00, on request
+  logs_mb:               12
+  memory_mb:             unknown
+  needs_restart:         yes
+  other_nestbox_version: 0.9.0
+  pending_action:        action restart, reason update, since 2026-12-31 09:00, waiting for hold
+  pending_version:       2.1.353
+  sandbox:               unknown
+  session:               studio/web/1  working, last signal 2026-12-31 09:29
+  7 values at their normal state are not shown.
+
+ID  CODE  FOLDER  STATE  CREATED  MESSAGE
+evt-9  folder_down  web  open  2026-12-31 09:00  The folder is offline: look at its log.
+--- standard error
+
+1 limit applies; run 'nestbox status --json --verbose' to list them.

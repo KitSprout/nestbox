@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
 	"nestbox/internal/textfmt"
 )
 
@@ -12,7 +14,9 @@ func TestTheLoginStateIsLabelValueLines(t *testing.T) {
 	render := func(r StatusReply) string {
 		var b strings.Builder
 		data, _ := json.Marshal(r)
-		if err := renderStatus(data, textfmt.New(&b, textfmt.Plain, 0)); err != nil {
+		d := decl.New(Name)
+		New().Declare(d)
+		if err := renderStatus(coretest.AnswerOf(t, d, "login", string(data)), textfmt.New(&b, textfmt.Plain, 0)); err != nil {
 			t.Fatal(err)
 		}
 		return b.String()

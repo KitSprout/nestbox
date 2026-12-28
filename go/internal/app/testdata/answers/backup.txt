@@ -1,0 +1,5 @@
+Destination:  /Users/you/backups
+Schedule:     daily at 03:30
+Keeps:        the newest 14 runs and any younger than 90d
+Next run:     2027-01-01 03:30
+Last run:     2026-12-31 03:30: backup 2026-12-31T033000 is in /Users/you/backups/studio: 12 files, 2 copied (4.0 KB).

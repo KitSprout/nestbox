@@ -166,7 +166,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Synopsis: "nestbox usage", Kind: decl.CommandQuery, Op: OpUsage,
 			Group: "usage", Render: renderUsage, Waiting: "Asking Claude Code for the usage...",
 			Help: "Show the account's usage: each quota's percent used and reset time, with when and from where it was read."},
-		decl.Command{Name: "usage history", JSON: HistoryReply{}, Schema: 2,
+		decl.Command{Name: "usage history", JSON: HistoryReply{}, Schema: 2, TextOfReply: true,
 			Verbose: []string{"rows.id", "rows.trigger", "rows.reused", "rows.reuse_reason", "rows.source", "rows.plan", "rows.answer",
 				"rows.quotas.severity", "rows.quotas.raw"}, Brief: "list recorded usage",
 			Examples: []decl.Example{

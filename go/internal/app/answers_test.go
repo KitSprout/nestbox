@@ -8,10 +8,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli"
 	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
@@ -39,7 +41,7 @@ func answerOf(t *testing.T, reply []byte, args ...string) []byte {
 
 // answersDir holds, for each query whose answer the warden lays out, a
 // reply of the warden's and the answers made of it: <command>.reply.json,
-// .json and, where --verbose adds a field, .verbose.json, the spaces of the command written as dashes.
+// .json and, where --verbose adds a field, .verbose.json, and .txt, the text; the spaces of the command written as dashes.
 const answersDir = "testdata/answers"
 
 // writeAnswersEnv, when set, writes the answers' files instead of comparing
@@ -180,6 +182,7 @@ func commandsNamed(names ...string) (out []decl.Command) {
 
 func checkAnswers(t *testing.T, c decl.Command, name string, reply []byte) {
 	t.Helper()
+	checkText(t, c, name+".txt", reply)
 	for _, level := range []struct {
 		file    string
 		verbose bool
@@ -214,5 +217,37 @@ func checkAnswers(t *testing.T, c decl.Command, name string, reply []byte) {
 		if got := asWritten(t, answer); got != string(want) {
 			t.Errorf("nestbox %s prints\n%s\n%s is\n%s", strings.Join(args, " "), got, name+level.file, want)
 		}
+	}
+}
+
+// checkText compares the text that the command prints for the reply, what goes to
+// standard error below it, with the expected file.
+func checkText(t *testing.T, c decl.Command, file string, reply []byte) {
+	t.Helper()
+	args := strings.Fields(c.Name)
+	if strings.Contains(c.Synopsis, "<id>") && !strings.Contains(c.Synopsis, "[<") {
+		args = append(args, "x-1")
+	}
+	local := time.Local // no parallel test runs meanwhile
+	time.Local = time.UTC
+	defer func() { time.Local = local }()
+	var out, errOut strings.Builder
+	code := cli.Run(cli.Env{Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out,
+		Stderr: &errOut, Clock: clocktest.New(coretest.Start), Terminal: true, Zone: time.UTC, Host: func() string { return "studio" }}, args)
+	got := out.String()
+	if errOut.Len() > 0 {
+		got += "--- standard error\n" + errOut.String()
+	}
+	if code != 0 {
+		t.Errorf("nestbox %s: exit %d\n%s", strings.Join(args, " "), code, got)
+	}
+	if os.Getenv(writeAnswersEnv) != "" {
+		if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
+			t.Error(err)
+		}
+		return
+	}
+	if want, err := os.ReadFile(file); err != nil || got != string(want) {
+		t.Errorf("nestbox %s prints\n%s\n%s is\n%s (%v)", strings.Join(args, " "), got, file, want, err)
 	}
 }

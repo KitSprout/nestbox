@@ -1,0 +1,5 @@
+DAY  FOLDER  RESTARTS  UNPLANNED  OFFLINE  UNOBSERVED  VERSIONS
+2026-12-31  web  2  1  1m 30s  0s  2.1.352
+2026-12-31  docs  0  0  0s  0s  -
+--- standard error
+... 7 more (--limit 0 for all)

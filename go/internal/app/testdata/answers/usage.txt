@@ -1,0 +1,5 @@
+QUOTA  USED  RESETS  SEVERITY
+Current session  12.5%  2026-12-31 12:00  -
+Current week (Opus)  unavailable  unavailable  -
+
+Read 2026-12-31 09:30 by Claude Code 2.1.352 /usage, figures of 2026-12-31 09:25.

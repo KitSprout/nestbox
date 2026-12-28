@@ -1,0 +1,10 @@
+ID:            chg-8AAA
+State:         applied
+Folder:        web
+Description:   folder.start.mode: auto -> plan
+From:          studio/entry/1
+Created:       2026-12-31 07:00
+Confirmed by:  studio/entry/2
+Decided:       2026-12-31 07:01
+Applied:       2026-12-31 07:01
+Reverted by:   chg-9ABC

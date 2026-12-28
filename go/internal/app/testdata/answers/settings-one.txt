@@ -1,0 +1,9 @@
+Settings in effect for web; new sessions start in default mode (Claude Code's default).
+
+From /Users/you/git/web/.claude/settings.json:
+  model = "opus"
+
+From /Users/you/.claude/settings.json:
+  deny "Bash(rm *)"
+
+Sandbox: unknown (managed settings cannot be read).

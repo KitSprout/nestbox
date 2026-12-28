@@ -1,0 +1,3 @@
+FOLDER  PATH  STATE  EXPIRES  ON EXPIRY  SUBSCRIBE
+entry  /Users/you/nestbox-entry  enabled  -  -  2 items
+web  /Users/you/git/web  disabled  2026-12-31 18:00  remove  -

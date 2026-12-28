@@ -240,9 +240,9 @@ var commands = []decl.Command{
 		Synopsis: "nestbox folders",
 		Kind:     decl.CommandQuery, Op: OpList, Group: "folders",
 		Help: "List the host entry and each listed folder with its path, whether it is enabled, its expiry and its subscriptions.",
-		List: &decl.List{Rows: "folders", Key: "short", Empty: "No folders.",
-			Columns: []decl.Column{{Head: "FOLDER", Field: "short"}, {Head: "PATH", Field: "path", Path: true},
-				{Head: "STATE", Field: "state"}, {Head: "EXPIRES", Field: "expires.at", Time: true},
+		List: &decl.List{Rows: "folders", Key: "folder", Empty: "No folders.",
+			Columns: []decl.Column{{Head: "FOLDER", Field: "folder"}, {Head: "PATH", Field: "path", Path: true},
+				{Head: "STATE", Field: "enabled", Words: map[string]string{"true": "enabled", "false": "disabled"}}, {Head: "EXPIRES", Field: "expires.at", Time: true},
 				{Head: "ON EXPIRY", Field: "expires.action"}, {Head: "SUBSCRIBE", Field: "subscribe", WordList: true}}}},
 	{Name: "add", Brief: "list a folder and start its service", Cancelled: "Not added.",
 		Examples: []decl.Example{

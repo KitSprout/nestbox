@@ -1,0 +1,9 @@
+ID  STATE  FOLDER  DESCRIPTION  FROM
+chg-7K3M  pending  -  defaults.messaging.scope: host -> folder  the entry's session
+chg-9ABC  applied  web  folder.start.mode: plan -> auto  terminal, reverting chg-8AAA
+chg-8AAA  applied  web  folder.start.mode: auto -> plan reverted by: chg-9ABC.  studio/entry/1
+chg-6DEF  failed  -  usage.interval: 1h -> 30m  a direct edit
+chg-5GHJ  applied  web  folder.start.mode: auto -> plan  a session of web, reverting chg-4KLM
+--- standard error
+
+To answer one: nestbox changes confirm chg-7K3M
