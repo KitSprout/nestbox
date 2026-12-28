@@ -52,6 +52,7 @@ type pkgResult struct {
 	failed  bool
 	first   time.Time // the first event the test binary produced
 	output  []string  // output outside any test
+	down    []string  // what the test binary wrote from the panic on that ended it
 	tests   map[string]*testResult
 }
 
@@ -106,6 +107,14 @@ func parseTestEvents(r io.Reader) *testRun {
 		if p.first.IsZero() && ev.Action != "start" && !ev.Time.IsZero() {
 			p.first = ev.Time
 		}
+		switch ev.Action {
+		case "output":
+			if p.down != nil || goesDown(ev.Output) {
+				p.down = append(p.down, ev.Output)
+			}
+		case "run", "cont", "pass":
+			p.down = nil // it went on: only a test's own words
+		}
 		if ev.Test == "" {
 			switch ev.Action {
 			case "output":
@@ -135,6 +144,15 @@ func parseTestEvents(r io.Reader) *testRun {
 	}
 	return run
 }
+
+// goesDown reports whether an output line begins what a test binary writes when
+// it goes down, as at go test's time limit.
+func goesDown(line string) bool {
+	return strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ") || strings.HasPrefix(line, "SIGQUIT: ")
+}
+
+// timedOut begins the panic of a test binary at go test's time limit.
+const timedOut = "panic: test timed out"
 
 // ownTime is a package's time at its result event ev: from the first event
 // of its test binary to ev, when both carry a time, else what go test
@@ -495,6 +513,17 @@ func goTestAlone(e *env, r *report, pkg string, race bool) (*testRun, bool) {
 func goTestWith(e *env, r *report, args, extraEnv []string, label string) (*testRun, bool) {
 	out, err := e.command(e.goDir, extraEnv, "go", args...)
 	run := parseTestEvents(strings.NewReader(out))
+	failed := e.reportFailures(r, run, label)
+	if err != nil && !failed {
+		r.fail("go test %s: %v:%s", label, err, lastLines(strings.Join(append(run.build, run.stray...), "\n"), 20))
+		return run, false
+	}
+	return run, len(run.pkgs) > 0
+}
+
+// reportFailures reports every failure of a run under label, and whether there
+// was one.
+func (e *env) reportFailures(r *report, run *testRun, label string) bool {
 	failed := false
 	for _, path := range sortedPkgs(run) {
 		p := run.pkgs[path]
@@ -512,16 +541,33 @@ func goTestWith(e *env, r *report, args, extraEnv []string, label string) (*test
 		for _, n := range names {
 			r.fail("%s %s failed %s:%s", path, n, label, ends(strings.Join(p.tests[n].output, ""), 15))
 		}
+		// The events give a panic to the test that wrote last, which has no
+		// result then: at the time limit none of the tests failed.
+		if len(p.down) > 0 && (len(names) == 0 || strings.HasPrefix(p.down[0], timedOut)) {
+			r.fail("%s went down %s%s:%s", path, label, e.keepDown(r, path, label, p.down), firstLines(strings.Join(p.down, ""), 15))
+			continue
+		}
 		if len(names) == 0 {
 			r.fail("%s failed %s outside any test:%s", path, label,
 				lastLines(strings.Join(append(append([]string{}, run.build...), p.output...), ""), 20))
 		}
 	}
-	if err != nil && !failed {
-		r.fail("go test %s: %v:%s", label, err, lastLines(strings.Join(append(run.build, run.stray...), "\n"), 20))
-		return run, false
+	return failed
+}
+
+// keepDown writes all that a test binary wrote when it went down, every
+// goroutine among it, to a file of build/gate (ignored by git), and says where.
+func (e *env) keepDown(r *report, path, label string, down []string) string {
+	name := filepath.Join("build", "gate", strings.NewReplacer("/", "-", " ", "-").Replace(path+" "+label)+".txt")
+	err := os.MkdirAll(filepath.Join(e.root, "build", "gate"), 0o755)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(e.root, name), []byte(strings.Join(down, "")), 0o644)
 	}
-	return run, len(run.pkgs) > 0
+	if err != nil {
+		r.warn("what %s wrote when it went down was not kept: %v", path, err)
+		return ""
+	}
+	return " (the whole of it is in " + name + ")"
 }
 
 // raceEnv is the environment of the race run: the race runtime's sleep of a
