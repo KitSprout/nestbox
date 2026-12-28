@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
 )
 
 // Name is the module's name.
@@ -58,7 +59,7 @@ func (*Module) Declare(d *decl.Decl) {
 		List: &decl.List{Rows: "extensions", Empty: "No extensions installed.", Columns: []decl.Column{
 			{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"}, {Head: "STATE", Field: "state"},
 			{Head: "SERVICE", Field: "service.state"},
-			{Head: "REASON", Field: "reason", Sentence: true}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
+			{Head: "REASON", Field: "reason", Sentence: true, Else: "service.reason", Words: textfmt.StateReasons}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
 	d.Command(decl.Command{Name: "extensions add", Brief: "add an extension", Cancelled: "Not added.",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions add ./notes", Doc: "Add the extension in the folder notes."},

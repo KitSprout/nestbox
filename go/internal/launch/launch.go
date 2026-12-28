@@ -33,6 +33,7 @@ import (
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/launchspec"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
@@ -145,7 +146,10 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.LineTaker(m.takesLine))
 	c.Contribute(core.ModeReader(m.startMode))
 	c.Contribute(core.SettingPart(m.askingSays))
-	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { c.Services().InvalidateSpecs() }))
+	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) {
+		m.publishEnviron()
+		c.Services().InvalidateSpecs()
+	}))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, func(d any) {
 		if r, ok := d.(core.FolderRemoved); ok {
 			m.forget(r.Short)
@@ -241,7 +245,7 @@ func optionsOf(s *settings.Set, folder string) options {
 func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	if !m.login.have {
 		m.readLogin()
-		d.Missing = "the login shell's environment is not read yet"
+		d.WaitFor(launchspec.WaitsForEnvironment, "the login shell's environment is not read yet")
 		return
 	}
 	if d.Sending {
@@ -260,12 +264,11 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	if folder == core.EntryFolder {
 		role = "entry"
 	}
-	env := buildServiceEnv(envInput{login: m.login.vars, exclude: keyEnvExclude.Get(s), lay: m.c.Layout(),
-		environment: m.c.Environment(), version: m.c.Version(), role: role})
+	env := buildServiceEnv(m.inherited(role))
 	file := buildServiceFile(fileInput{lay: m.c.Layout(), tools: m.tools, block: env.Block,
 		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(folder, d.Cwd)})
 	if err := m.place(folder, d, file); err != nil {
-		d.Missing = "the service settings file could not be put in place"
+		d.WaitFor(launchspec.WaitsForSettings, "the service settings file could not be put in place")
 		return
 	}
 	d.Args = m.argv(folder, o, keyBlacklistFlags.Get(s))
@@ -331,6 +334,7 @@ func (m *Module) readLogin() {
 			changed := !m.login.have || m.login.fallback != fallback || !slices.Equal(m.login.vars, env)
 			m.login.have, m.login.vars, m.login.at, m.login.fallback = true, env, m.c.Now(), fallback
 			if changed {
+				m.publishEnviron()
 				m.c.Services().InvalidateSpecs()
 			}
 			waiting := m.login.waiting
@@ -339,6 +343,21 @@ func (m *Module) readLogin() {
 				done()
 			}
 		})
+}
+
+// inherited is what a service's environment is made from; role is that of a
+// service that runs Claude Code.
+func (m *Module) inherited(role string) envInput {
+	return envInput{login: m.login.vars, exclude: keyEnvExclude.Get(m.c.Settings()), lay: m.c.Layout(),
+		environment: m.c.Environment(), version: m.c.Version(), role: role}
+}
+
+// publishEnviron writes the environment that services of every kind inherit, once
+// the login shell was read.
+func (m *Module) publishEnviron() {
+	if m.login.have {
+		m.c.Publish(facts.SetEnviron(inheritedEnv(m.inherited(""))))
+	}
 }
 
 // readBeforeStart has a start wait while the environment is read again, when

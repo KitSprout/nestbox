@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/core/launchspec"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
@@ -364,8 +365,8 @@ func (w *Warden) specSoon(of ipc.Service) bool {
 	if !w.clk.Now().Before(w.keeper.specsBy) {
 		return false
 	}
-	_, why := w.buildSpec(of)
-	return why != "" && why != noExecutable
+	d := w.buildSpec(of)
+	return d.Missing != "" && d.Missing != launchspec.NoExecutable
 }
 
 // heldRunning reports whether the service has a hold while it runs,

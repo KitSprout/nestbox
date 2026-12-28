@@ -312,6 +312,14 @@ func (k *FakeKeeper) Holds(spec ipc.LaunchSpec) {
 	k.services[spec.Service] = p
 }
 
+// Forgets makes the keeper one that holds no spec, as on a host whose services
+// never started.
+func (k *FakeKeeper) Forgets() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.specs, k.order = map[ipc.Service]ipc.LaunchSpec{}, nil
+}
+
 // Records keeps pending records for the next warden hello, as the keeper
 // keeps what happens while no warden listens.
 func (k *FakeKeeper) Records(recs ...ipc.Record) {

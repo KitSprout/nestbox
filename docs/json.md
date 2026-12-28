@@ -311,6 +311,7 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].report.reason` | text or null | by default | why the last one was not taken; null when it was |
 | `rows[].service` | object or null | by default | its background service; null when it has none |
 | `rows[].service.state` | text | by default | running; starting; restarting, between a run that ended and the next; off, turned off by hand; or held, gained by the folder it runs in and not yet allowed |
+| `rows[].service.reason` | text or null | by default | what it waits for before it can start: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; null when it waits for nothing |
 | `rows[].service.since` | time or null | by default | since when it runs; null while it does not |
 | `rows[].service.last_end` | object or null | by default | how its last run that ended by itself ended; null before any did |
 | `rows[].service.last_end.at` | time | by default | when it ended |

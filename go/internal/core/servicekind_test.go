@@ -55,12 +55,12 @@ func TestAFactAboutServicesIsNotFollowedWithoutAKind(t *testing.T) {
 		return
 	}
 	for _, f := range []facts.ServiceFact{facts.FactService, facts.FactSpec, facts.FactOnline, facts.FactBusy, facts.FactClaudeVersion,
-		facts.FactPluginHealthy, facts.FactPluginBehind} {
+		facts.FactPluginHealthy, facts.FactPluginBehind, facts.FactWaitsFor} {
 		if !refused(facts.Fact(f)) {
 			t.Errorf("%s is followed as any other fact", facts.Fact(f))
 		}
 	}
-	for _, f := range []facts.Fact{facts.FactEnabled, facts.FactKeeper, facts.FactSwitch, facts.FactClaudeInUse} {
+	for _, f := range []facts.Fact{facts.FactEnabled, facts.FactKeeper, facts.FactSwitch, facts.FactClaudeInUse, facts.FactEnviron} {
 		if refused(f) {
 			t.Errorf("%s is refused", f)
 		}

@@ -257,7 +257,9 @@ func (h *handle) SettingsFiles() SettingsFiles { return SettingsFiles{h} }
 // copies does); the settings notification follows.
 func (s SettingsFiles) Replace(set *settings.Set) {
 	if set != nil {
-		s.h.w.set = set
+		s.h.w.set, s.h.w.read = set, true
+		s.h.w.stateDirty = s.h.w.stateDirty || s.h.w.unread
+		s.h.w.unread = false
 		s.h.w.notify(NotifySettings, set)
 	}
 }
@@ -276,6 +278,7 @@ func (s SettingsFiles) Edit(f settings.File, edit func(src []byte) ([]byte, erro
 
 func (s SettingsFiles) adopt(set *settings.Set, err error) (*settings.Set, error) {
 	if err != nil {
+		s.h.w.unread = !s.h.w.read // no reading was ever in force: the defaults are not the user's
 		return nil, err
 	}
 	s.Replace(set)

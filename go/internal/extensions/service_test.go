@@ -1,6 +1,7 @@
 package extensions_test
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
@@ -23,9 +25,11 @@ type world struct {
 	*coretest.Harness
 	t *testing.T
 	c core.Core
-	// plugin stands for a variable of the folders' environment that moves
-	// with nestbox's version.
+	// plugin is a variable of the inherited environment; "" while that is not
+	// read.
 	plugin string
+	path   string // PATH, where it is not /bin
+	claude string // the Claude Code of the folders' services; "" for none
 	hand   string // where sessions opened by hand are
 }
 
@@ -34,15 +38,23 @@ func (w *world) Declare(d *decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
 	c.Contribute(core.HandPlacer(func(session string) (string, string, bool) { return w.hand, session, false }))
-	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) {
-		d.Exe, d.Env = "/opt/claude", append(d.Env, "PATH=/bin", "HOME=/home/you", "PLUGIN="+w.plugin)
-	}))
+	if w.plugin != "" {
+		w.environ()
+	}
+	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) { d.Exe = w.claude }))
 	return nil
+}
+
+// environ gives the environment that services inherit, as a read of the login
+// shell does.
+func (w *world) environ() {
+	w.c.Publish(facts.SetEnviron([]string{"PATH=" + cmp.Or(w.path, "/bin"), "HOME=/home/you", "PLUGIN=" + w.plugin}))
+	w.c.Services().InvalidateSpecs()
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, plugin: "1.0.0"}
+	w := &world{t: t, plugin: "1.0.0", claude: "/opt/claude"}
 	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}}, w, extensions.New())
 	w.Settle()
 	return w
@@ -379,6 +391,7 @@ func TestAChangeOfTheFoldersEnvironmentRestartsNoService(t *testing.T) {
 	// A new nestbox version: the entry's service starts again with a new
 	// environment.
 	w.plugin = "1.0.1"
+	w.environ()
 	w.SetEnabled("entry", false)
 	w.Settle()
 	w.SetEnabled("entry", true)
@@ -497,7 +510,7 @@ func TestAChangedExtensionClearsTheProblemOfItsServiceAtOnce(t *testing.T) {
 // An extension with a listed folder's name: turned off, stopped for an update or
 // ended by itself, its service is dealt with and the folder's left alone.
 func TestAnExtensionWithAFoldersNameLeavesTheFolderAlone(t *testing.T) {
-	w := &world{t: t, plugin: "1.0.0"}
+	w := &world{t: t, plugin: "1.0.0", claude: "/opt/claude"}
 	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web", name}}, w, extensions.New())
 	w.Settle()
 	w.add(extension.Record{ServiceAsked: true})
@@ -519,5 +532,81 @@ func TestAnExtensionWithAFoldersNameLeavesTheFolderAlone(t *testing.T) {
 	}
 	if got := w.Keeper.PID(name); got != folder {
 		t.Errorf("the folder's service was %d and is %d", folder, got)
+	}
+}
+
+// Its program is not there yet: the service says that it waits for the extension,
+// and starts once the program is, though nobody tells.
+func TestAServiceWhoseProgramIsNotFoundStartsOnceItIs(t *testing.T) {
+	w := newWorld(t)
+	w.path = filepath.Join(w.Layout.Home, "tools")
+	w.environ()
+	w.add(extension.Record{ServiceAsked: true})
+	if s := w.listed().Service; w.Keeper.PIDOf(service) != 0 || s.State != extension.ServiceStarting || s.Reason != "waiting_preparation" {
+		t.Fatalf("it runs as %d and shows %+v", w.Keeper.PIDOf(service), s)
+	}
+	if err := os.MkdirAll(w.path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/bin/sh", filepath.Join(w.path, "sh")); err != nil {
+		t.Fatal(err)
+	}
+	w.Advance(31 * time.Second)
+	if s := w.listed().Service; w.Keeper.PIDOf(service) == 0 || s.State != extension.ServiceRunning || s.Reason != "" {
+		t.Errorf("it runs as %d and shows %+v", w.Keeper.PIDOf(service), s)
+	}
+}
+
+// What a running service is to be next cannot be built: it runs on with what it
+// has, and is replaced once it can be.
+func TestARunningServiceRunsOnWhileItsChangeCannotBeTaken(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceAsked: true})
+	pid := w.Keeper.PIDOf(service)
+	w.path = filepath.Join(w.Layout.Home, "none")
+	w.environ()
+	w.add(extension.Record{ServiceAsked: true, Settings: map[string]string{"server": "two"}})
+	if got := w.Keeper.PIDOf(service); got != pid || w.listed().Service.Reason != "" {
+		t.Fatalf("it runs as %d, was %d, and shows %+v", got, pid, w.listed().Service)
+	}
+	w.path = ""
+	w.c.Publish(facts.SetEnviron([]string{"PATH=/bin"}))
+	w.Advance(31 * time.Second)
+	if spec, _, _ := w.Keeper.State(); !slices.Contains(spec[service].Env, "NESTBOX_EXT_SET_SERVER=two") || w.Keeper.PIDOf(service) == pid {
+		t.Errorf("it runs as %d with %v", w.Keeper.PIDOf(service), spec[service].Env)
+	}
+}
+
+// A record that changed without a change of the spec is noted as taken: the
+// environment that changes later is no reason to replace the service.
+func TestARecordChangedInWhatItsServiceDoesNotSeeLeavesNothingBehind(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceAsked: true})
+	pid := w.Keeper.PIDOf(service)
+	w.away(extension.Record{ServiceAsked: true, Allowed: map[string]extension.Allowed{"x": {All: true}}})
+	if got := w.Keeper.PIDOf(service); got != pid {
+		t.Fatalf("it was restarted: %d, was %d", got, pid)
+	}
+	w.plugin = "2.0.0"
+	w.environ()
+	w.Restart()
+	w.Advance(5 * time.Minute)
+	if got := w.Keeper.PIDOf(service); got != pid {
+		t.Errorf("the environment restarted it: %d, was %d", got, pid)
+	}
+}
+
+// After the host or the keeper started again nothing of the service runs that
+// could be disturbed: it starts with the environment of now.
+func TestAKeeperThatJustStartedStartsAServiceWithTheEnvironmentOfNow(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceAsked: true})
+	w.plugin = "2.0.0"
+	starts := len(w.Keeper.Sent(ipc.TypeRestart))
+	w.RestartKeeper()
+	w.Settle()
+	if spec, _, _ := w.Keeper.State(); !slices.Contains(spec[service].Env, "PLUGIN=2.0.0") || w.Keeper.PIDOf(service) == 0 ||
+		len(w.Keeper.Sent(ipc.TypeRestart)) != starts {
+		t.Errorf("it runs as %d with %v", w.Keeper.PIDOf(service), spec[service].Env)
 	}
 }

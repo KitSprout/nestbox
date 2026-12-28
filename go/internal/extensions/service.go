@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/launchspec"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/fsx"
@@ -28,17 +29,12 @@ type run struct {
 	began time.Time
 }
 
-// wanted is what the keeper is to run for one extension's background service.
+// wanted is what is known of one extension's background service.
 type wanted struct {
-	spec *ipc.LaunchSpec // nil: none could be built now
-	// keep: while none can be built, the spec the keeper holds stays; an
-	// extension without a service any more has none.
-	keep bool
 	// held is why it is not to run: the reason of this module's hold; "" when
 	// it is.
 	held string
-	// record is the digest of the extension's record the spec was built
-	// from.
+	// record is the digest of the extension's record.
 	record string
 }
 
@@ -83,9 +79,12 @@ type services struct {
 	stops  map[string][]*core.Call // stops waiting for the end of a service
 	// fresh are the extensions that changed: their newly built spec goes to
 	// the keeper. Any other keeps the spec the keeper holds while its record is
-	// the one that spec was built from, so that a change of a folder's
-	// environment, or of another extension, restarts no service.
+	// the one that spec was built from, so that a change of the environment, or of
+	// another extension, restarts no service.
 	fresh map[string]bool
+	// again are those of them that ran and are to be started anew also when the
+	// spec is the same.
+	again map[string]bool
 	// updating are the services stopped for an update, until its end.
 	updating map[string]*core.Timer
 }
@@ -93,8 +92,9 @@ type services struct {
 func newServices(c core.Core) *services {
 	s := &services{c: c, want: map[string]wanted{}, notes: map[string]extension.ServiceNote{},
 		runs: map[string]run{}, stable: map[string]*core.Timer{}, stops: map[string][]*core.Call{}, fresh: map[string]bool{},
-		updating: map[string]*core.Timer{}}
-	c.Contribute(core.ExtensionServices(s.desired))
+		again: map[string]bool{}, updating: map[string]*core.Timer{}}
+	c.Contribute(core.ServicesBeside(s.services))
+	c.Contribute(core.SpecPartOf(decl.OfKind(ipc.KindExtension), s.spec))
 	c.Handle(extension.OpServiceStop, s.stopOp)
 	c.Handle(extension.OpServiceLines, s.linesOp)
 	c.On(core.OnNotify(core.NotifyExtensionChanged, core.Act, func(v any) {
@@ -102,53 +102,45 @@ func newServices(c core.Core) *services {
 		s.changed(name)
 	}))
 	c.On(core.OnService(facts.FactService, decl.OfKind(ipc.KindExtension), core.Observe, s.state))
-	c.On(core.OnService(facts.FactSpec, decl.RunsClaudeCode, core.Act, func(ch facts.Change) {
-		if ch.New != nil && ch.Old == nil {
-			s.look() // the first environment to run a service in
+	c.On(core.OnService(facts.FactWaitsFor, decl.OfKind(ipc.KindExtension), core.Observe, func(ch facts.Change) {
+		if _, still := s.want[ch.Service.Name]; still {
+			n := s.note(ch.Service.Name)
+			n.WaitsFor, _ = ch.New.(string)
+			s.keep(ch.Service.Name, n)
 		}
 	}))
 	s.look()
 	return s
 }
 
-// look builds every extension's service again and has the desired state
-// sent when it differs.
+// look reads every extension again, brings the holds in line and has the desired
+// state sent when it differs.
 func (s *services) look() {
-	env, known := core.ServiceEnviron(s.c)
-	host := manifest.ThisHost(s.c.Version())
-	if known {
-		host.LookPath = manifest.LookPathIn(env)
-	}
 	holds := s.c.Services().OwnHolds(ipc.KindExtension)
 	held := map[string]string{}
 	for _, h := range holds {
 		held[h.Service.Name] = h.Reason
 	}
 	want := map[string]wanted{}
-	for _, x := range extension.List(s.c.Layout(), host) {
+	for _, x := range extension.List(s.c.Layout(), s.host(nil)) {
 		if x.Manifest != nil && x.Manifest.Service == nil {
 			continue
 		}
-		w := wanted{keep: true, held: heldFor(x, held[x.Name]), record: extension.RecordDigest(s.c.Layout(), x.Name)}
-		why := "no folder's service has an environment yet"
-		if known {
-			var spec ipc.LaunchSpec
-			if spec, why = x.ServiceSpec(env); why == "" {
-				if err := fsx.EnsureDir(s.c.Layout().ExtensionData(x.Name)); err != nil {
-					why = err.Error()
-				} else {
-					w.spec = &spec
-				}
-			}
-		}
-		if why != "" {
-			s.c.Log().Debug("extensions.service", "no launch spec for a background service yet", "extension", x.Name, "missing", why)
-		}
-		want[x.Name] = w
+		want[x.Name] = wanted{held: heldFor(x, held[x.Name]), record: extension.RecordDigest(s.c.Layout(), x.Name)}
 	}
 	s.want = want
 	s.hold(holds)
 	s.c.Services().InvalidateSpecs()
+}
+
+// host is this host to an extension that runs with the environment env; nil while
+// that is not known.
+func (s *services) host(env []string) manifest.Host {
+	h := manifest.ThisHost(s.c.Version())
+	if env != nil {
+		h.LookPath = manifest.LookPathIn(env)
+	}
+	return h
 }
 
 // hold brings the holds in line with what is wanted; holds are those of before. A
@@ -188,29 +180,68 @@ func (s *services) stop(name string) {
 	})
 }
 
-// desired is the services' part of the keeper's desired state.
-func (s *services) desired() []ipc.LaunchSpec {
-	var specs []ipc.LaunchSpec
+// services lists the background services the keeper is to hold.
+func (s *services) services() []ipc.Service {
+	var out []ipc.Service
 	for _, name := range sortedKeys(s.want) {
-		w := s.want[name]
-		held, has := s.c.Facts().Spec(ipc.Extension(name))
-		n := s.note(name)
-		spec := w.spec
-		switch {
-		case spec != nil && (s.fresh[name] || !has || n.Record != w.record):
-			delete(s.fresh, name)
-			if n.Record != w.record {
-				n.Record = w.record
-				s.keep(name, n)
-			}
-		case has && w.keep:
-			spec = &held
-		}
-		if spec != nil {
-			specs = append(specs, *spec)
+		out = append(out, ipc.Extension(name))
+	}
+	return out
+}
+
+// spec gives the launch spec of a background service: its program in its data
+// folder, with what the extension gets beside the inherited environment. The one
+// the keeper holds stays unless the extension changed, or the keeper has not run
+// the service since it started itself. The extension is read again each time, since
+// what it waits for may be there by now.
+func (s *services) spec(of ipc.Service, d *core.SpecDraft) {
+	name := of.Name
+	_, reported := s.c.Facts().Service(of)
+	if d.Running != nil && reported && !s.fresh[name] && s.note(name).Record == s.want[name].record {
+		d.Keep = true
+		return
+	}
+	env, known := s.c.Facts().Environ()
+	if !known {
+		d.WaitFor(launchspec.WaitsForEnvironment, "the login shell's environment is not read yet")
+		return
+	}
+	record := extension.RecordDigest(s.c.Layout(), name)
+	x, err := extension.Open(s.c.Layout(), s.host(env), name)
+	why := ""
+	if err != nil {
+		why = err.Error()
+	} else if why = x.ServiceSpec(env, &d.LaunchSpec); why == "" {
+		if err := fsx.EnsureDir(s.c.Layout().ExtensionData(name)); err != nil {
+			why = err.Error()
 		}
 	}
-	return specs
+	if why != "" {
+		d.WaitFor(launchspec.WaitsForPreparation, why)
+		return
+	}
+	d.Taken = func() { s.taken(d, record) }
+}
+
+// taken notes that the keeper gets the spec built for a background service from the
+// record of the digest record. A service that is to start anew and has the same spec
+// is restarted: the desired state replaces only one whose spec differs.
+func (s *services) taken(d *core.SpecDraft, record string) {
+	name := d.Name
+	again := s.again[name]
+	delete(s.fresh, name)
+	delete(s.again, name)
+	if w := s.want[name]; w.record != record {
+		w.record = record
+		s.want[name] = w
+	}
+	if n := s.note(name); n.Record != record {
+		n.Record = record
+		s.keep(name, n)
+	}
+	if again && d.Running != nil && d.Running.SpecID == d.SpecID {
+		s.c.Services().Keeper(ipc.Message{Type: ipc.TypeRestart, Service: d.Service, Mode: ipc.StopGraceful}, nil)
+	}
 }
 
 func sortedKeys(m map[string]wanted) []string {
@@ -235,6 +266,7 @@ func (s *services) changed(name string) {
 	now, has := s.want[name]
 	if !has {
 		delete(s.fresh, name)
+		delete(s.again, name)
 		s.stable[name].Stop()
 		delete(s.notes, name)
 		delete(s.runs, name)
@@ -247,11 +279,8 @@ func (s *services) changed(name string) {
 		n.Ends = 0
 		s.keep(name, n)
 	}
-	held, ok := s.c.Facts().Spec(ipc.Extension(name))
-	if !had || before.held != "" || now.held != "" || now.spec == nil || !ok || held.SpecID != now.spec.SpecID {
-		return // the desired state starts, stops or replaces it
-	}
-	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeRestart, Service: ipc.Extension(name), Mode: ipc.StopGraceful}, nil)
+	// Where it was held or is now, the desired state starts or stops it.
+	s.again[name] = had && before.held == "" && now.held == ""
 }
 
 // note is what is kept of the extension's service.
@@ -286,6 +315,7 @@ func (s *services) state(ch facts.Change) {
 	stable := time.Duration(ipc.DefaultRestart().StableAfter)
 	switch sp.State {
 	case ipc.StateRunning:
+		n.WaitsFor = "" // also what a warden before noted
 		if s.want[name].held != "" {
 			s.stop(name) // it was started before the hold reached the keeper, or ran on without a warden
 		}

@@ -43,6 +43,8 @@ const (
 	FactNetwork         Fact        = iota + 1 // host: whether the network probe reaches the backend
 	FactSwitch          Fact        = iota + 1 // host: the last switch of versions as its journal had it when last read (written by the core)
 	FactClaudeInUse     Fact        = iota + 1 // host: the Claude Code version a service is started with now
+	FactEnviron         Fact        = iota + 1 // host: the environment that services of every kind inherit
+	FactWaitsFor        ServiceFact = iota + 1 // what a service that cannot start yet waits for (written by the core)
 )
 
 var factNames = map[Fact]string{
@@ -52,7 +54,7 @@ var factNames = map[Fact]string{
 	Fact(FactPluginHealthy): "plugin_healthy", FactReadOthers: "read_others", Fact(FactPluginBehind): "plugin_behind",
 	FactSession: "session", FactRestartBlock: "restart_block", FactNetwork: "network",
 	FactSwitch:      "switch",
-	FactClaudeInUse: "claude_in_use",
+	FactClaudeInUse: "claude_in_use", FactEnviron: "environ", Fact(FactWaitsFor): "waits_for",
 }
 
 func (f Fact) String() string { return factNames[f] }
@@ -60,7 +62,7 @@ func (f Fact) String() string { return factNames[f] }
 // OfService reports whether the fact is one about a service.
 func (f Fact) OfService() bool {
 	switch ServiceFact(f) {
-	case FactService, FactSpec, FactOnline, FactBusy, FactClaudeVersion, FactPluginHealthy, FactPluginBehind:
+	case FactService, FactSpec, FactOnline, FactBusy, FactClaudeVersion, FactPluginHealthy, FactPluginBehind, FactWaitsFor:
 		return true
 	}
 	return false
@@ -192,6 +194,9 @@ func (f *Table) unset(fact Fact, k key) *Change {
 
 func equalFact(a, b any) bool {
 	switch x := a.(type) {
+	case []string:
+		y, ok := b.([]string)
+		return ok && slices.Equal(x, y)
 	case ipc.ServiceProc:
 		y, ok := b.(ipc.ServiceProc)
 		return ok && sameProc(x, y)
@@ -304,6 +309,23 @@ func (f *Facts) ClaudeInUse() string {
 	v, _ := f.get(FactClaudeInUse, "")
 	s, _ := v.(string)
 	return s
+}
+
+// Environ is the environment that services of every kind inherit, which the
+// programs that nestbox runs for an extension get too; false while it is not read
+// yet. It is shared: nobody changes it.
+func (f *Facts) Environ() ([]string, bool) {
+	v, ok := f.get(FactEnviron, "")
+	env, _ := v.([]string)
+	return env, ok
+}
+
+// WaitsFor is what a service waits for before its launch spec can be built and it
+// can start, a reason code; "" when it waits for nothing.
+func (f *Facts) WaitsFor(s ipc.Service) string {
+	v, _ := f.of(FactWaitsFor, s)
+	reason, _ := v.(string)
+	return reason
 }
 
 // Login reports whether the login is valid, and whether that is known.
@@ -548,6 +570,9 @@ func SetClaudeVersion(s ipc.Service, version string) Update {
 
 // SetClaudeInUse writes the Claude Code version a service is started with.
 func SetClaudeInUse(version string) Update { return Update{fact: FactClaudeInUse, value: version} }
+
+// SetEnviron writes the environment that services inherit.
+func SetEnviron(env []string) Update { return Update{fact: FactEnviron, value: env} }
 
 // SetLogin writes whether the login is valid.
 func SetLogin(valid bool) Update { return Update{fact: FactLogin, value: valid} }
