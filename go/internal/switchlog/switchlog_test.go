@@ -336,6 +336,27 @@ func TestPutBack(t *testing.T) {
 	wantBefore(t, lay, name)
 }
 
+// A set on a volume that is away is no set without a list: nothing is taken for put
+// back.
+func TestPutBackWithoutTheVolumeOfTheSet(t *testing.T) {
+	t.Parallel()
+	lay, name := aSet(t)
+	volume := filepath.Join(t.TempDir(), "backups")
+	if err := errors.Join(os.Rename(lay.DBBackups(), volume+".away"), os.Symlink(volume, lay.DBBackups())); err != nil {
+		t.Fatal(err)
+	}
+	if err := PutBack(lay, name); err == nil || !strings.Contains(err.Error(), lay.DBBackups()+" is a link to "+volume+", which is not there") {
+		t.Errorf("%v", err)
+	}
+	if err := os.Rename(volume+".away", volume); err != nil {
+		t.Fatal(err)
+	}
+	if err := PutBack(lay, name); err != nil {
+		t.Fatal(err)
+	}
+	wantBefore(t, lay, name)
+}
+
 // Cut off after a file was moved, it goes on with the rest.
 func TestPutBackGoesOnWhereItStopped(t *testing.T) {
 	t.Parallel()

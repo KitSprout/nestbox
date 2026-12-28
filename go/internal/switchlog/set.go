@@ -245,9 +245,13 @@ func WriteList(dir string, l *List) error {
 //
 // A set without its list changes nothing and is deleted: it is unfinished, or
 // it was put back before an interruption. Who begins to go back to a set on
-// purpose therefore looks for its list first.
+// purpose therefore looks for its list first. One on a volume that is away is an
+// error.
 func PutBack(lay layout.Layout, name string) error {
 	if err := CheckSet(name); err != nil {
+		return err
+	}
+	if err := fsx.LeadsNowhere(lay.DBBackups()); err != nil {
 		return err
 	}
 	dir := lay.BackupSet(name)

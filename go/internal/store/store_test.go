@@ -476,6 +476,24 @@ func TestDamagedPagesAreRestored(t *testing.T) {
 	}
 }
 
+// Of two copies of one second the daily one was made later: the other is made
+// before the tables change, on a new installation while they are empty.
+func TestOfTwoCopiesOfOneSecondTheDailyOneIsTheNewer(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	writeCopy(t, e, "conversion-20261210-080000.db", 1, "before")
+	writeCopy(t, e, "daily-20261210-080000.db", 1, "after")
+	if got := query(t, e.open(t, 1, "0.9.1"), "SELECT name FROM items_list"); !slices.Equal(got, []string{"after"}) {
+		t.Errorf("rows %q", got)
+	}
+	e = newEnv(t)
+	writeCopy(t, e, "daily-20261210-080000.db", 1, "before")
+	writeCopy(t, e, "conversion-20261210-080001.db", 1, "after")
+	if got := query(t, e.open(t, 1, "0.9.1"), "SELECT name FROM items_list"); !slices.Equal(got, []string{"after"}) {
+		t.Errorf("a second later: rows %q", got)
+	}
+}
+
 func TestAMissingDatabaseIsRestoredUnlessThisIsTheFirstStart(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

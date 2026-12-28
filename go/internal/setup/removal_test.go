@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -749,6 +750,11 @@ func TestAPurgeCutOffAfterAnyStepDeletesNothingElseWhenItIsRunAgain(t *testing.T
 	}
 }
 
+// contentsStuck deletes what a purge does, but for something that cannot go.
+func contentsStuck(lay layout.Layout) error {
+	return errors.Join(purging.Contents(lay), errors.New("something of another account's lies there"))
+}
+
 // What cannot be deleted stops a purge before its records and its command go.
 //
 //gate:slow installs twice, each recording its steps
@@ -757,18 +763,18 @@ func TestAPurgeThatFailsIsFinishedByTheNextOne(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root deletes where the mode forbids it")
 	}
-	for name, at := range map[string]func(m *host) string{
-		"the entry":         func(m *host) string { return filepath.Join(m.home, "mine", "in") },
-		"the data location": func(m *host) string { return filepath.Join(m.lay.Extensions(), "in") },
-	} {
+	for name, contents := range map[string]func(layout.Layout) error{"the entry": purging.Contents, "the data location": contentsStuck} {
 		m := newHost(t, layout.Linux)
 		m.cfg.EntryText = []byte("what the entry is\n")
 		m.cfg.Entry = filepath.Join(m.home, "mine")
 		m.mustRun()
-		theirs := filepath.Join(m.lay.DefaultEntry(), "notes.md")
-		stuck := at(m)
+		theirs, stuck := filepath.Join(m.lay.DefaultEntry(), "notes.md"), filepath.Join(m.home, "mine", "in")
+		mode := fs.FileMode(0o500)
+		if m.cfg.contents = contents; name != "the entry" {
+			mode = 0o700
+		}
 		if err := errors.Join(os.MkdirAll(m.lay.DefaultEntry(), 0o700), os.MkdirAll(stuck, 0o700), os.WriteFile(filepath.Join(stuck, "f"), nil, 0o600),
-			os.WriteFile(theirs, nil, 0o600), os.Chmod(stuck, 0o500)); err != nil {
+			os.WriteFile(theirs, nil, 0o600), os.Chmod(stuck, mode)); err != nil {
 			t.Fatal(err)
 		}
 		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
@@ -778,9 +784,8 @@ func TestAPurgeThatFailsIsFinishedByTheNextOne(t *testing.T) {
 		if _, err := os.Lstat(m.lay.Shortcut()); err != nil || !fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) {
 			t.Errorf("%s: the link, the records or the program are gone", name)
 		}
-		if err := os.Chmod(stuck, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		_ = os.Chmod(stuck, 0o700)
+		m.cfg.contents = nil
 		if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || fileExists(m.lay.Data) || fileExists(m.cfg.Entry) || !fileExists(theirs) {
 			t.Errorf("%s, again: %v, the entry is there: %v, the user's file: %v\n%s", name, err, fileExists(m.cfg.Entry), fileExists(theirs), out)
 		}
@@ -929,12 +934,15 @@ func TestCopiesThatMayNotBeReadStopUninstallAndInstall(t *testing.T) {
 	if got := m.entryRecord(); got.Path != entry {
 		t.Errorf("the entry is at %s", got.Path)
 	}
-	// Now the folder is nestbox's own, and the copy in it is what may not be read.
+	// Now the folder is nestbox's own, and neither it nor the copy in it may be read.
 	copies, _ := fsx.Match(to, "*.db")
 	if err := errors.Join(os.Remove(m.lay.DBBackups()), os.Rename(to, m.lay.DBBackups())); err != nil || len(copies) != 1 {
 		t.Fatal(copies, err)
 	}
 	lose(filepath.Join(m.lay.DBBackups(), filepath.Base(copies[0])))
+	if err := os.Chmod(m.lay.DBBackups(), 0); err != nil {
+		t.Fatal(err)
+	}
 	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
 	if err != nil || !strings.Contains(out, "warning: the records of what install wrote cannot be read") {
 		t.Errorf("purge: %v\n%s", err, out)

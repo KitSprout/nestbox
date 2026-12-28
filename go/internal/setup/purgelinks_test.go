@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/purging"
 	"nestbox/internal/switchlog"
 )
 
@@ -180,21 +181,20 @@ func TestAPurgeBesideALinkedDatabaseThatFailsIsFinishedByTheNextOne(t *testing.T
 		t.Skip("root deletes where the mode forbids it")
 	}
 	for _, at := range []string{"state", "state/nestbox.db"} {
-		for name, in := range map[string]func(m *host) string{
-			"the entry":         func(m *host) string { return filepath.Join(m.home, "mine", "in") },
-			"the data location": func(m *host) string { return filepath.Join(m.lay.Extensions(), "in") },
-		} {
+		for name, contents := range map[string]func(layout.Layout) error{"the entry": purging.Contents, "the data location": contentsStuck} {
 			m := newHost(t, layout.Linux)
 			m.cfg.EntryText = []byte("what the entry is\n")
 			m.cfg.Entry = filepath.Join(m.home, "mine")
 			m.mustRun()
-			theirs, stuck := filepath.Join(m.lay.DefaultEntry(), "notes.md"), in(m)
+			theirs, stuck := filepath.Join(m.lay.DefaultEntry(), "notes.md"), filepath.Join(m.home, "mine", "in")
 			m.put(theirs, "the user's")
 			m.put(filepath.Join(stuck, "f"), "")
 			m.movedTo(at, "volume/"+filepath.Base(at))
 			was := tree(t, filepath.Join(m.home, "volume"))
-			if err := os.Chmod(stuck, 0o500); err != nil {
-				t.Fatal(err)
+			if m.cfg.contents = contents; name == "the entry" {
+				if err := os.Chmod(stuck, 0o500); err != nil {
+					t.Fatal(err)
+				}
 			}
 			out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
 			if err == nil || !strings.HasSuffix(err.Error(), "; run 'nestbox uninstall --purge' to finish it") || strings.Contains(out, "is deleted.") {
@@ -203,9 +203,8 @@ func TestAPurgeBesideALinkedDatabaseThatFailsIsFinishedByTheNextOne(t *testing.T
 			if !fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) || !fileThere(m.lay.Shortcut()) {
 				t.Errorf("%s, %s: the records, the program or its link are out of reach", at, name)
 			}
-			if err := os.Chmod(stuck, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			_ = os.Chmod(stuck, 0o700)
+			m.cfg.contents = nil
 			if out, err = m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || !strings.Contains(out, "nestbox is deleted.\nStays: ") || strings.Contains(out, "warning:") {
 				t.Errorf("%s, %s, again: %v\n%s", at, name, err, out)
 			}
@@ -403,6 +402,51 @@ func TestAPurgeLeavesAPlaceInTheEntrysFolder(t *testing.T) {
 		}
 		sameTree(t, top, was)
 		m.wantGone(m.lay.Data)
+	}
+}
+
+// A folder without rights can hide a link that leads out of the data location. The
+// purge finds it before anything is deleted, ends and names it, and the next one says
+// what stays before its question.
+//
+//gate:slow installs three times, each recording its steps
+func TestAPurgeFindsALinkInAFolderWithoutRights(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root reads every folder")
+	}
+	for name, c := range map[string]struct {
+		folder, link func(*host) string
+		to           string
+	}{
+		"secrets":            {func(m *host) string { return m.lay.Secrets() }, func(m *host) string { return m.lay.ExtensionSecrets("") }, "volume/secrets"},
+		"an extension's":     {func(m *host) string { return m.lay.Extensions() }, func(m *host) string { return m.lay.Extension("notes") }, "volume/notes"},
+		"the entry's folder": {func(m *host) string { return m.lay.Secrets() }, func(m *host) string { return m.lay.ExtensionSecrets("") }, "mine/secrets"},
+	} {
+		m := newHost(t, layout.Linux)
+		m.cfg.EntryText = []byte("what the entry is\n")
+		m.cfg.Entry = filepath.Join(m.home, "mine")
+		m.mustRun()
+		folder, link, to := c.folder(m), c.link(m), filepath.Join(m.home, filepath.FromSlash(c.to))
+		m.put(filepath.Join(to, "kept"), "made up")
+		if err := errors.Join(os.MkdirAll(folder, 0o700), os.RemoveAll(link), os.Symlink(to, link), os.Chmod(folder, 0)); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		if want := "~/" + strings.TrimPrefix(link, m.home+"/") + " leads to ~/" + c.to + " now, which was not so when you were asked, so nothing was deleted; run '"; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v\n%s", name, err, out)
+		}
+		if !fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) || !fileExists(m.cfg.Entry) {
+			t.Errorf("%s: something was deleted", name)
+		}
+		if out, err = m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || strings.Count(out, "Stays: nestbox's data at ~/"+c.to) != 2 {
+			t.Errorf("%s, again: %v\n%s", name, err, out)
+		}
+		m.wantGone(m.lay.Data)
+		if !fileExists(filepath.Join(to, "kept")) {
+			t.Errorf("%s: what the link leads to is gone", name)
+		}
 	}
 }
 

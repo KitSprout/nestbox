@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -180,6 +181,36 @@ func TestTheWardenServesTheSocketAndEndsWhenTheKeeperConnectionCloses(t *testing
 	}
 	if _, err := os.Stat(lay.WardenLog()); err != nil {
 		t.Errorf("no warden log: %v", err)
+	}
+}
+
+// Every folder of the data location is needed for a start, that of the database's
+// copies too, where a switch keeps what it goes back to: the error names the one that
+// is away. Copies that another account's folder holds are no reason to end: the
+// opening of the database says what that means.
+func TestAStartWithoutAFolderNamesIt(t *testing.T) {
+	for _, of := range []func(layout.Layout) string{layout.Layout.UsageDir, layout.Layout.DBBackups} {
+		lay := tempLayout(t)
+		if err := prepare(lay); err != nil {
+			t.Fatal(err)
+		}
+		link, away := of(lay), filepath.Join(t.TempDir(), "volume")
+		if err := errors.Join(os.Remove(link), os.Symlink(away, link)); err != nil {
+			t.Fatal(err)
+		}
+		if err := prepare(lay); err == nil || !strings.Contains(err.Error(), link+" is a link to "+away+", which is not there") {
+			t.Errorf("%v", err)
+		}
+	}
+	if os.Getuid() == 0 {
+		t.Skip("root owns every folder")
+	}
+	lay := tempLayout(t)
+	if err := errors.Join(prepare(lay), os.Remove(lay.DBBackups()), os.Symlink("/usr", lay.DBBackups())); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepare(lay); err != nil {
+		t.Errorf("with copies in a folder of another account: %v", err)
 	}
 }
 
