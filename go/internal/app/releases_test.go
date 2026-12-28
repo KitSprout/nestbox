@@ -525,9 +525,9 @@ func TestEveryLineOfTheKeptFormsStillHolds(t *testing.T) {
 	k.columns["events.gone"] = true
 	k.files = append(k.files, "run/gone.json")
 	d := decl.New("later")
-	d.Converter(decl.Converter{Converts: []string{"inbox_progress", "changes.lock", "extensions/*/report.json"}})
+	d.Converter(decl.Converter{Converts: []string{"inbox_progress", "changes.state", "extensions/*/report.json"}})
 	got := staleKeeps(t, k, append(programDecls(), d), lay)
-	for _, want := range []string{"events.gone", "run/gone.json", "inbox_progress.kind", "changes.lock", "extensions/*/report.json"} {
+	for _, want := range []string{"events.gone", "run/gone.json", "inbox_progress.kind", "changes.state", "extensions/*/report.json"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("%s is not found stale: %q", want, got)
 		}

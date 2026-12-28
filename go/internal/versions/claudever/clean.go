@@ -48,7 +48,7 @@ func (m *Module) keep() map[string]bool {
 	for _, name := range f.Folders() {
 		add(m.versionFor(name))
 		add(f.ClaudeVersion(ipc.Folder(name)))
-		if sp, ok := f.Spec(ipc.Folder(name)); ok {
+		if sp, ok := m.c.Servers().Spec(name); ok {
 			add(versionOfExe(m.c.Layout(), sp.Exe))
 		}
 	}

@@ -25,7 +25,8 @@ import (
 //	tables  for each table the number of rows before and after, and one row
 //	        chosen by a condition: its columns before as quote() shows them, and
 //	        the columns that hold something else after, with what they hold;
-//	        where a column went, the condition and the columns of after
+//	        where a column went, the condition and the columns of after;
+//	        also has more such rows
 //	files   for each settings file the values after the conversion, key by key
 //	new     the files that the conversion adds
 //	copies  files that it adds with the content that a file had before
@@ -42,14 +43,19 @@ type expectation struct {
 }
 
 type tableExpect struct {
-	Added   bool              `json:"added,omitempty"` // the conversion makes the table: there is none before
-	Before  int               `json:"before"`
-	After   int               `json:"after"`
+	Added  bool `json:"added,omitempty"` // the conversion makes the table: there is none before
+	Before int  `json:"before"`
+	After  int  `json:"after"`
+	rowExpect
+	Also []rowExpect `json:"also,omitempty"`
+}
+
+type rowExpect struct {
 	Where   string            `json:"where,omitempty"` // the chosen row; none for a table with no rows
 	Row     map[string]string `json:"row,omitempty"`
 	Becomes map[string]string `json:"becomes,omitempty"`
-	// WhereAfter chooses the row after the conversion, where a column of Where
-	// went; Gone are the columns that went.
+	// WhereAfter chooses the row after the conversion, where what Where goes by
+	// went or changed; Gone are the columns that went.
 	WhereAfter string   `json:"where_after,omitempty"`
 	Gone       []string `json:"gone,omitempty"`
 }
@@ -192,8 +198,8 @@ func TestTheDataOfEachReleaseIsConvertedAsWrittenAndPutBack(t *testing.T) {
 	}
 }
 
-// checkTables holds each table to its counts and its chosen row. Before the
-// conversion the row is what the data holds; after, what was written down
+// checkTables holds each table to its counts and its chosen rows. Before the
+// conversion a row is what the data holds; after, what was written down
 // of it.
 func checkTables(t *testing.T, db *sql.DB, want expectation, after bool, when string) {
 	t.Helper()
@@ -212,34 +218,36 @@ func checkTables(t *testing.T, db *sql.DB, want expectation, after bool, when st
 		if n := queryAll(t, db, fmt.Sprintf(`SELECT count(*) FROM %s`, table)); n[0] != fmt.Sprint(wantCount) {
 			t.Errorf("%s %s: %s rows, want %d", table, when, n[0], wantCount)
 		}
-		if x.Where == "" {
-			continue
-		}
-		wantRow, where := x.Row, x.Where
-		if after {
-			wantRow = maps.Clone(x.Row)
-			maps.Copy(wantRow, x.Becomes)
-			for _, c := range x.Gone {
-				delete(wantRow, c)
-			}
-			if x.WhereAfter != "" {
-				where = x.WhereAfter
+		for _, row := range append([]rowExpect{x.rowExpect}, x.Also...) {
+			if row.Where != "" {
+				checkRow(t, db, table, row, after, when)
 			}
 		}
-		cols := slices.Sorted(maps.Keys(wantRow))
-		q := make([]string, len(cols))
-		for i, c := range cols {
-			q[i] = fmt.Sprintf(`quote(%s) AS %s`, c, c)
+	}
+}
+
+func checkRow(t *testing.T, db *sql.DB, table string, x rowExpect, after bool, when string) {
+	t.Helper()
+	wantRow, where := x.Row, x.Where
+	if after {
+		wantRow = maps.Clone(x.Row)
+		maps.Copy(wantRow, x.Becomes)
+		for _, c := range x.Gone {
+			delete(wantRow, c)
 		}
-		rows := rowsOf(t, db, fmt.Sprintf(`SELECT %s FROM %s WHERE %s`, strings.Join(q, ", "), table, where), cols)
-		if len(rows) != 1 {
-			t.Errorf("%s %s: %d rows where %s, want 1", table, when, len(rows), where)
-			continue
+		if x.WhereAfter != "" {
+			where = x.WhereAfter
 		}
-		for _, c := range cols {
-			if rows[0][c] != wantRow[c] {
-				t.Errorf("%s.%s %s, where %s:\n got  %s\n want %s", table, c, when, where, rows[0][c], wantRow[c])
-			}
+	}
+	cols := slices.Sorted(maps.Keys(wantRow))
+	rows := rowsOf(t, db, fmt.Sprintf(`SELECT %s FROM %s WHERE %s`, quoteAll(cols), table, where), cols)
+	if len(rows) != 1 {
+		t.Errorf("%s %s: %d rows where %s, want 1", table, when, len(rows), where)
+		return
+	}
+	for _, c := range cols {
+		if rows[0][c] != wantRow[c] {
+			t.Errorf("%s.%s %s, where %s:\n got  %s\n want %s", table, c, when, where, rows[0][c], wantRow[c])
 		}
 	}
 }
@@ -283,14 +291,18 @@ func contentsOfChanges(t *testing.T, db *sql.DB) map[string]string {
 	return out
 }
 
-// checkContents holds every change to its content of before; the settings file
-// in that of a hand edit is of the new form, with the hash of that text. A
-// converter that takes the contents of another kind has its rule here.
+// checkContents holds every change to its content of before; a setting is named
+// and written as it is now, and the settings file in that of a hand edit is of the
+// new form, with the hash of that text. A converter that takes the contents of
+// another kind has its rule here.
 func checkContents(t *testing.T, before, after map[string]string) {
 	t.Helper()
 	edits := 0
 	for name, was := range before {
 		now, there := after[name]
+		if strings.HasPrefix(name, "setting ") {
+			was = settingsNow.Replace(was)
+		}
 		if !strings.HasPrefix(name, "direct_edit ") {
 			if !there || now != was {
 				t.Errorf("the change %s holds %q, before %q", name, now, was)
@@ -318,15 +330,21 @@ func checkContents(t *testing.T, before, after map[string]string) {
 	}
 }
 
-// inFormTwo is a settings file of form 1 with the new number and nothing else
-// changed, comments and layout included.
+// settingsNow writes the settings of the releases' data that this version names
+// or writes in another way: in the contents of changes and in the files.
+var settingsNow = strings.NewReplacer(`"entry.extra_flags"`, `"entry.service.extra_flags"`, "::entry.extra_flags", "::entry.service.extra_flags",
+	`"+3:30`, `"03:30`, "[entry]\nextra_flags = ", "[entry]\nservice.extra_flags = ")
+
+// inFormTwo is a settings file of form 1 with the new number, the settings that
+// changed as they are now, and nothing else changed, comments and layout
+// included.
 func inFormTwo(t *testing.T, name, text string) string {
 	t.Helper()
 	rest, ok := strings.CutPrefix(text, "schema = 1\n")
 	if !ok {
 		t.Fatalf("%s is not of form 1: %q", name, text)
 	}
-	return "schema = 2\n" + rest
+	return "schema = 2\n" + settingsNow.Replace(rest)
 }
 
 // checkTexts holds each settings file and each confirmed copy to its text of
@@ -430,6 +448,11 @@ var whereOfEachTable = map[string]string{
 	"waits":               `folder = 'web'`,
 }
 
+// alsoRows chooses more rows of a table, each of a form that a converter takes.
+var alsoRows = map[string][]string{
+	"changes": {`lock = 'setting:host.toml::entry.extra_flags'`, `lock = 'setting:host.toml::backup.schedule'`},
+}
+
 // TestWriteTheExpectationOfARelease writes expect.json for the data of
 // RELEASES_WRITE_EXPECT, once, when that data was made: the counts and rows as
 // the data holds them, and for what a converter of this version takes the
@@ -452,10 +475,10 @@ func TestWriteTheExpectationOfARelease(t *testing.T) {
 		if !ok {
 			t.Fatalf("no row is chosen for %s", table)
 		}
-		x := tableExpect{Where: where}
+		x := tableExpect{rowExpect: rowExpect{Where: where}}
 		x.Before, _ = atoi(queryAll(t, db, `SELECT count(*) FROM `+table)[0])
 		x.After = x.Before
-		if where != "" {
+		rowWhere := func(where string) map[string]string {
 			names := make([]string, len(cols))
 			for i, c := range cols {
 				names[i] = c.name
@@ -465,7 +488,22 @@ func TestWriteTheExpectationOfARelease(t *testing.T) {
 			if len(rows) != 1 {
 				t.Fatalf("%s: %d rows where %s", table, len(rows), where)
 			}
-			x.Row = rows[0]
+			return rows[0]
+		}
+		if where != "" {
+			x.Row = rowWhere(where)
+		}
+		for _, where := range alsoRows[table] {
+			row := rowExpect{Where: where, Row: rowWhere(where), Becomes: map[string]string{}}
+			for _, c := range []string{"lock", "content", "old_value", "new_value"} { // what holds the names and the values of settings
+				if now := settingsNow.Replace(row.Row[c]); now != row.Row[c] {
+					row.Becomes[c] = now
+				}
+			}
+			if now := settingsNow.Replace(where); now != where {
+				row.WhereAfter = now
+			}
+			x.Also = append(x.Also, row)
 		}
 		want.Tables[table] = x
 	}
@@ -481,13 +519,13 @@ func TestWriteTheExpectationOfARelease(t *testing.T) {
 	if err := json.Unmarshal([]byte(unquote(edit.Row["content"])), &dc); err != nil {
 		t.Fatal(err)
 	}
-	dc.Content = strings.Replace(dc.Content, "schema = 1", "schema = 2", 1)
+	dc.Content = inFormTwo(t, "the edit", dc.Content)
 	dc.Hash = hashText(dc.Content)
 	b, _ := json.Marshal(dc)
 	edit.Becomes = map[string]string{"content": sqlQuote(string(b))}
 	want.Tables["changes"] = edit
 	snap := want.Tables["changes_snapshots"]
-	snap.Becomes = map[string]string{"content": sqlQuote(strings.Replace(unquote(snap.Row["content"]), "schema = 1", "schema = 2", 1))}
+	snap.Becomes = map[string]string{"content": sqlQuote(inFormTwo(t, "the snapshot", unquote(snap.Row["content"])))}
 	want.Tables["changes_snapshots"] = snap
 	// A service is named by its kind and its name; each of these rows is a folder's.
 	for _, table := range []string{"holds", "launch_files", "waits"} {
@@ -515,12 +553,11 @@ func TestWriteTheExpectationOfARelease(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			v = nil
-			if _, err := toml.Decode(string(b), &v); err != nil {
-				t.Fatal(err)
-			}
 		}
-		v["schema"] = int64(2)
+		v = nil
+		if _, err := toml.Decode(inFormTwo(t, p, string(b)), &v); err != nil {
+			t.Fatal(err)
+		}
 		want.Files[p] = fileExpect{Values: v}
 	}
 	want.New = []string{"logs/switch.jsonl"}

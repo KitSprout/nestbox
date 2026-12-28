@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 
+	"nestbox/internal/clock"
+	"nestbox/internal/download"
 	"nestbox/internal/releases"
 )
 
@@ -55,6 +57,16 @@ func NewNestbox(t testing.TB) *NestboxSite {
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
+}
+
+// Downloads is the client that reads this site, plain http included.
+func (s *NestboxSite) Downloads(t testing.TB, clk clock.Clock) *download.Client {
+	t.Helper()
+	c, err := download.NewClient(download.ClientConfig{HTTP: s.Client(), AllowHTTP: true, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 // KeyBase64 is the site's public key in the form the release tool prints.

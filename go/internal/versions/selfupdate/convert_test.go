@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
+	"nestbox/internal/download"
 	"nestbox/internal/extension"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
@@ -427,6 +430,49 @@ func TestAnUpdateWithoutEnoughDiskIsRefusedWithBothFigures(t *testing.T) {
 	e.Settle()
 	if p := e.progress(); p.Code != switchlog.CodeNoSpace || e.journal() != nil || len(e.upgrades(ipc.TypeSwitch)) != 0 {
 		t.Errorf("full at the end: %+v", p)
+	}
+}
+
+// fullAt has every download find the disk full, with free left on it then.
+func (e *env) fullAt(free uint64) {
+	e.T.Helper()
+	e.m.reach.Create = func(path string) (download.NewFile, error) {
+		e.disk.SetDisk(sysinfo.Disk{Total: 1 << 40, Free: free})
+		return nil, &fs.PathError{Op: "open", Path: path, Err: syscall.ENOSPC}
+	}
+	e.siteAt(e.site.URL)
+}
+
+func TestADiskThatGetsFullDuringTheDownloadIsToldAsThat(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		free uint64
+		want string
+	}{
+		"with both figures": {1, `^nestbox 1\.1\.0 needs \d+\.\d K?B free to update, and 1\.0 B are free\.$`},
+		"free again":        {1 << 39, `^nestbox 1\.1\.0 could not be fetched: .*no space left on device\.$`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := convertEnv(t, setup{}, toOne())
+			e.fullAt(c.free)
+			e.updateRun(coredecl.UpdateArgs{})
+			if p := e.progress(); p.Outcome != outcomeFailed || p.Code != switchlog.CodeNoSpace || !regexp.MustCompile(c.want).MatchString(p.Error) {
+				t.Errorf("progress %+v", p)
+			}
+			if e.journal() != nil || e.standing() != nothingStands || len(e.EventsOf("nestbox_update_refused")) != 0 {
+				t.Errorf("journal %+v, standing %q", e.journal(), e.standing())
+			}
+		})
+	}
+
+	// An update with the services running says it in the log.
+	e := newEnv(t, setup{update: "nestbox = \"off\"\n", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
+	e.fullAt(1 << 39)
+	e.updateRun(coredecl.UpdateArgs{})
+	r := e.Logs.Find("selfupdate", "selfupdate.check", switchlog.CodeNoSpace, "")
+	if len(r) != 1 || !strings.Contains(fmt.Sprintf("%+v", r[0]), "local") || e.nestboxUpdate()["last_outcome"] != outcomeFailed {
+		t.Errorf("logged %+v", e.Logs.Find("selfupdate", "", "", ""))
 	}
 }
 

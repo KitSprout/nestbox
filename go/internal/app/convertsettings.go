@@ -50,13 +50,19 @@ func convertSettings() decl.Converter {
 		}}
 }
 
-// nextForm is a settings file's content in the next form; one that somebody
-// wrote in it already stays as it is.
-func nextForm(content []byte) ([]byte, error) {
-	if form, err := settings.FormatOf(content); err == nil && form == 2 {
-		return content, nil
+// nextForm is the content of the settings file f in the next form, with what
+// could not be kept as it was; one that somebody wrote in it already stays as it
+// is.
+func nextForm(f settings.File, content []byte) ([]byte, []settings.Note, error) {
+	if inNextForm(content) {
+		return content, nil, nil
 	}
-	return settings.Convert(content, 1)
+	return settings.Convert(f, content, 1)
+}
+
+func inNextForm(content []byte) bool {
+	form, err := settings.FormatOf(content)
+	return err == nil && form == 2
 }
 
 func settingsPaths(of ...func(settings.File) string) []string {
@@ -78,10 +84,16 @@ func convertCopy(c decl.Conversion, f settings.File) ([]byte, error) {
 		return nil, err
 	}
 	c.Count(path, settings.Count(old))
-	next, err := nextForm(old)
+	next, notes, err := nextForm(f, old)
 	if err != nil {
 		c.Changed(path, "", f.Name()+" could not be read ("+err.Error()+") and stays as it is.", true)
 		return old, nil
+	}
+	if inNextForm(old) {
+		return old, nil // the copy kept of the former form, if there is one, stays the one of then
+	}
+	for _, n := range notes {
+		c.Changed(path, n.Key, n.Text, false) // the file, which is the user's, tells it
 	}
 	if err := c.Write(copyPath(settings.FormerCopy(f, 1)), old); err != nil {
 		return nil, err
@@ -99,7 +111,7 @@ func convertFile(c decl.Conversion, reg *settings.Registry, f settings.File, cop
 		return err
 	}
 	c.Count(path, settings.Count(old))
-	next, err := nextForm(old)
+	next, notes, err := nextForm(f, old)
 	if err != nil && copies[f] == nil {
 		c.Changed(path, "", f.Name()+" could not be read ("+err.Error()+") and stays as it is.", true)
 		return nil
@@ -111,6 +123,9 @@ func convertFile(c decl.Conversion, reg *settings.Registry, f settings.File, cop
 		why = unread(reg, f, next, copies)
 	}
 	if why == "" {
+		for _, n := range notes {
+			c.Changed(path, n.Key, n.Text, true)
+		}
 		return c.Write(path, next)
 	}
 	kept := rejectedPath(c.Set(), f)

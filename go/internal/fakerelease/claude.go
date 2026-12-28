@@ -33,6 +33,7 @@ type ClaudeSite struct {
 
 	mu      sync.Mutex
 	files   map[string][]byte
+	once    map[string][]byte // served in the place of files, one time
 	hits    map[string]int
 	hold    map[string]chan struct{} // requests for a path wait until closed
 	partial map[string]int           // serve this many bytes, then hold the rest
@@ -42,7 +43,7 @@ type ClaudeSite struct {
 // NewClaude starts an empty site; the test's cleanup stops it.
 func NewClaude(t testing.TB) *ClaudeSite {
 	t.Helper()
-	s := &ClaudeSite{Key: NewKey(t, "release"), files: map[string][]byte{}, hits: map[string]int{},
+	s := &ClaudeSite{Key: NewKey(t, "release"), files: map[string][]byte{}, once: map[string][]byte{}, hits: map[string]int{},
 		hold: map[string]chan struct{}{}, partial: map[string]int{}, sent: map[string]chan struct{}{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
@@ -54,6 +55,10 @@ func (s *ClaudeSite) serve(w http.ResponseWriter, r *http.Request) {
 	s.hits[r.URL.Path]++
 	wait := s.hold[r.URL.Path]
 	body, ok := s.files[r.URL.Path]
+	if b, damaged := s.once[r.URL.Path]; damaged {
+		body, ok = b, true
+		delete(s.once, r.URL.Path)
+	}
 	cut, isPartial := s.partial[r.URL.Path]
 	sent := s.sent[r.URL.Path]
 	s.mu.Unlock()
@@ -84,7 +89,7 @@ func (s *ClaudeSite) serve(w http.ResponseWriter, r *http.Request) {
 func (s *ClaudeSite) Config(t testing.TB, l layout.Layout, platform string, clk clock.Clock, log *logx.Logger) download.Config {
 	t.Helper()
 	return download.Config{BaseURL: s.URL, Key: ArmoredPublicKey(t, s.Key), Fingerprint: Fingerprint(s.Key),
-		Platform: platform, Layout: l, HTTP: s.Client(), Clock: clk, Log: log}
+		Platform: platform, Layout: l, HTTP: s.Client(), AllowHTTP: true, Clock: clk, Log: log}
 }
 
 // SetChannel makes channel name version; "" removes it.
@@ -133,6 +138,13 @@ func (s *ClaudeSite) Set(path string, body []byte) {
 		return
 	}
 	s.files[path] = body
+}
+
+// SetOnce serves body at path to the next request alone.
+func (s *ClaudeSite) SetOnce(path string, body []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.once[path] = body
 }
 
 // Get is what the site serves at path.

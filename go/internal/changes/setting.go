@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/serverholder"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
@@ -70,6 +71,9 @@ func (m *Module) resolve(sc settingContent) (target, error) {
 		name = "entry." + strings.TrimPrefix(name, "folder.")
 	}
 	k, ok := values.KeyNamed(m.c, name)
+	if now, renamed := settings.NameNow(name); !ok && renamed {
+		return target{}, usage(fmt.Sprintf("%s is no longer a setting; its name is %s now.", name, now))
+	}
 	if !ok {
 		return target{}, usage(fmt.Sprintf("nestbox has no setting %s; run 'nestbox settings keys' to list settings.", sc.Key))
 	}
@@ -160,11 +164,16 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	p := change.Plan{Target: targetText, Change: t.key.Name() + ": " + values.Change(old, now),
 		Sentence: settingSentence(t, targetText, old, now, timing, r.Caller.Class == decl.Terminal),
 		Timing:   timing, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
-		Lock: fmt.Sprintf("setting:%s:%s:%s", t.file.Name(), t.folder, t.path), Old: old, New: now}
+		Lock: settingLock(t.file, t.folder, t.path), Old: old, New: now}
 	if p.Notes = append(modeNotes(t, now), startNotes(t, old, now)...); len(p.Notes) > 0 {
 		p.Lines = p.Notes
 	}
 	return p, nil
+}
+
+// settingLock is what a change of one setting writes.
+func settingLock(f settings.File, folder, path string) string {
+	return fmt.Sprintf("setting:%s:%s:%s", f.Name(), folder, path)
 }
 
 // leftOut says the target holds a value this version cannot use, so writing
@@ -305,7 +314,7 @@ func (m *Module) startOptionProblems(set *settings.Set, service string) []string
 		entry := s == core.EntryFolder
 		flags := m.stringsOf("folder.service.extra_flags", set, s)
 		if entry {
-			flags = m.stringsOf("entry.extra_flags", set, "")
+			flags = m.stringsOf("entry.service.extra_flags", set, "")
 		}
 		for _, p := range claudecli.CheckFlags(flags, entry, black) {
 			out = append(out, fmt.Sprintf("%s: %s.", s, p))
@@ -710,12 +719,10 @@ func (m *Module) fallBack(folder, why string) {
 		m.c.Emit(codeRolledBack, events.Occurrence{Folder: folder, Key: ap.Change, Form: form, Fields: fields})
 	}
 	m.c.At(m.c.Now().Add(outputWait), core.Observe, "changes_rolled_back_event", func() { record("") })
-	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Service: ipc.Folder(folder)}, func(out ipc.Message) {
-		record(ipc.OutputEnd(out, 0))
-	})
+	m.c.Servers().Output(folder, func(out serverholder.Output) { record(out.End()) })
 }
 
-// outputWait is how long the fall-back event waits for the keeper's output
+// outputWait is how long the fall-back event waits for the service's output
 // before it is recorded without it.
 const outputWait = 5 * time.Second
 

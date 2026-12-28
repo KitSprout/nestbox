@@ -244,8 +244,8 @@
     "to": "Nestbox 一律不傳給服務的啟動選項。"
   },
   "blacklist.flags/details/1": {
-    "en": "An option named here is refused in `folder.service.extra_flags` and `entry.extra_flags`, and left out at each service's next start; no restart is arranged. The change is refused while one of those two keys uses the option.",
-    "to": "列在這裡的選項，不能寫入 `folder.service.extra_flags` 與 `entry.extra_flags`，服務下次啟動時也不會帶入；Nestbox 不會為此安排重啟。這兩項設定正在使用某個選項時，不能把它列在這裡。"
+    "en": "An option named here is refused in `folder.service.extra_flags` and `entry.service.extra_flags`, and left out at each service's next start; no restart is arranged. The change is refused while one of those two keys uses the option.",
+    "to": "列在這裡的選項，不能寫入 `folder.service.extra_flags` 與 `entry.service.extra_flags`，服務下次啟動時也不會帶入；Nestbox 不會為此安排重啟。這兩項設定正在使用某個選項時，不能把它列在這裡。"
   },
   "blacklist.flags/examples/1": {
     "en": "Never pass this option to a service.",
@@ -435,15 +435,15 @@
     "en": "Have a session in the entry from its start.",
     "to": "讓入口一啟動就有一個對話。"
   },
-  "entry.extra_flags/doc": {
+  "entry.service.extra_flags/doc": {
     "en": "The entry's other start options, as folder.service.extra_flags.",
     "to": "入口的其他啟動選項，寫法與 folder.service.extra_flags 相同。"
   },
-  "entry.extra_flags/details/1": {
+  "entry.service.extra_flags/details/1": {
     "en": "See `folder.service.extra_flags`.",
     "to": "請看 `folder.service.extra_flags`。"
   },
-  "entry.extra_flags/examples/1": {
+  "entry.service.extra_flags/examples/1": {
     "en": "Start the entry's service with one more option.",
     "to": "啟動入口的服務時，多加一個選項。"
   },

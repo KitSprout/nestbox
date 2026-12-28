@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/settings"
 )
 
 var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
@@ -303,7 +304,7 @@ func TestARestoreWithADamagedCopyWritesNothing(t *testing.T) {
 func TestTheScheduleIsDueOnceADayAndCatchesUp(t *testing.T) {
 	now := time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC)
 	isDue := func(last time.Time) bool {
-		due, next := daily(3, 30).Due(time.Time{}, last, now, time.UTC)
+		due, next := daily(3*60+30).Due(time.Time{}, last, now, time.UTC)
 		if !next.Equal(time.Date(2026, 12, 3, 3, 30, 0, 0, time.UTC)) {
 			t.Errorf("next %s", next)
 		}
@@ -312,8 +313,10 @@ func TestTheScheduleIsDueOnceADayAndCatchesUp(t *testing.T) {
 	if !isDue(time.Time{}) || isDue(now.Add(-10*time.Minute)) || !isDue(now.Add(-25*time.Hour)) {
 		t.Fatal("due")
 	}
-	if _, _, err := parseSchedule("3:30"); err == nil {
-		t.Fatal("3:30 was read")
+	for _, at := range []string{"3:30", "+3:30", "03:+5", "24:00"} {
+		if _, err := settings.ParseText(keySchedule, at); err == nil {
+			t.Errorf("%s was taken", at)
+		}
 	}
 }
 

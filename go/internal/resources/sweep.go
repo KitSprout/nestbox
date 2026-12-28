@@ -83,7 +83,7 @@ func (m *Module) sweep() {
 	in.Held = map[string]bool{}
 	greeted := m.c.Facts().Keeper().Version != "" // the keeper has said what runs
 	for _, f := range append([]string{core.EntryFolder}, m.c.Facts().Folders()...) {
-		switch sp, ok := m.c.Facts().Service(ipc.Folder(f)); {
+		switch sp, ok := m.c.Servers().State(f); {
 		case !ok && !greeted: // whether it runs is not known, nor with which launch spec
 			in.Held[in.Layout.ServiceDebugLog(ipc.Folder(f).Parts())] = true
 			in.Held[in.Layout.OlderServiceDebugLog(f)] = true

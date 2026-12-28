@@ -26,6 +26,9 @@ const data = "/data/nestbox"
 
 var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 
+// keeper says of a pid whether it is the keeper's of the tree below.
+func keeper(pid int) bool { return pid == 10 }
+
 // A process tree: launchd (1) -> keeper (10) -> services 20 (entry) and 30
 // (web) -> sessions 21 and 31 -> tool processes, hook shells, hooks.
 func procs(uid int) map[int]proc.Info {
@@ -103,15 +106,15 @@ func TestCallersAreClassifiedFromTheirAncestry(t *testing.T) {
 		{61, decl.Other, "", "", ""},    // nestbox mcp outside any service
 	}
 	for _, c := range cases {
-		got := Classify(chain(m, c.pid), uid, data, held, 10)
+		got := Classify(chain(m, c.pid), uid, data, held, keeper)
 		if got.Class != c.class || got.Folder != c.folder || got.Session != c.session || got.Event != c.event {
 			t.Errorf("pid %d: %+v", c.pid, got)
 		}
 	}
-	if got := Classify(chain(m, 61), uid, data, held, 10); got.Why == "" {
+	if got := Classify(chain(m, 61), uid, data, held, keeper); got.Why == "" {
 		t.Error("no reason for a nestbox mcp that was not taken for a tool process")
 	}
-	if got := Classify(chain(m, 22), uid, data, nil, 10); got.Class == decl.ToolProcess {
+	if got := Classify(chain(m, 22), uid, data, nil, keeper); got.Class == decl.ToolProcess {
 		t.Error("with no service held nothing is a tool process")
 	}
 }
@@ -126,7 +129,7 @@ func TestACommandOfASessionNamesTheSessionAndIsNothingMore(t *testing.T) {
 	for pid, want := range map[int][2]string{
 		26: {"entry", "cse_01ABCDEFGHJKMNPQRSTVWXYZ01"}, 35: {"web", "pid:31"}, 66: {"", ""}, 42: {"", ""}, 24: {"", ""},
 	} {
-		got := Classify(chain(m, pid), uid, data, held, 10)
+		got := Classify(chain(m, pid), uid, data, held, keeper)
 		if got.RunFolder != want[0] || got.RunSession != want[1] {
 			t.Errorf("pid %d: %+v", pid, got)
 		}
@@ -139,23 +142,23 @@ func TestACommandOfASessionNamesTheSessionAndIsNothingMore(t *testing.T) {
 func TestAHookAndAToolProcessOfASessionOpenedByHandAreMarkedButNotTakenForAServicesOwn(t *testing.T) {
 	const uid = 501
 	m := procs(uid)
-	got := Classify(chain(m, 64), uid, data, held, 10)
+	got := Classify(chain(m, 64), uid, data, held, keeper)
 	if got.Class != decl.Other || !got.Hand || got.Session != "pid:62" || got.Event != "Stop" || got.Folder != "" {
 		t.Fatalf("hook: %+v", got)
 	}
-	if got := Classify(chain(m, 65), uid, data, held, 10); !got.Hand || got.Class != decl.Other || got.Session != "pid:62" {
+	if got := Classify(chain(m, 65), uid, data, held, keeper); !got.Hand || got.Class != decl.Other || got.Session != "pid:62" {
 		t.Fatalf("tool process: %+v", got)
 	}
-	if got := Classify(chain(m, 24), uid, data, held, 10); got.Hand {
+	if got := Classify(chain(m, 24), uid, data, held, keeper); got.Hand {
 		t.Fatalf("service hook: %+v", got)
 	}
-	if got := Classify(chain(m, 64), uid, data, nil, 10); !got.Hand {
+	if got := Classify(chain(m, 64), uid, data, nil, keeper); !got.Hand {
 		t.Fatalf("no service held: %+v", got)
 	}
 	o := m[62]
 	o.UID = 502
 	m[62] = o
-	if got := Classify(chain(m, 64), uid, data, held, 10); got.Hand {
+	if got := Classify(chain(m, 64), uid, data, held, keeper); got.Hand {
 		t.Fatalf("another user's session: %+v", got)
 	}
 }
@@ -174,20 +177,20 @@ func TestAHookUnderAServiceTheKeeperStartedButTheWardenDoesNotHoldYetIsAskedToCo
 	m[73] = proc.Info{PID: 73, PPID: 71, UID: uid, Exe: "/bin/sh", Args: []string{"/bin/sh", "-c", "x"}}
 	m[74] = proc.Info{PID: 74, PPID: 73, UID: uid, Exe: nb, Args: []string{"nestbox", "hook", "SessionStart"}}
 	for _, pid := range []int{74, 72} {
-		got := Classify(chain(m, pid), uid, data, held, 10)
+		got := Classify(chain(m, pid), uid, data, held, keeper)
 		if got.Hand || got.Class != decl.Other || got.Why != WhyServicesUnknown || got.Folder != "" {
 			t.Fatalf("pid %d: %+v", pid, got)
 		}
 	}
 	// Without knowing the keeper the hook stays one opened by hand.
-	if got := Classify(chain(m, 74), uid, data, held, 0); !got.Hand {
+	if got := Classify(chain(m, 74), uid, data, held, nil); !got.Hand {
 		t.Fatalf("keeper not known: %+v", got)
 	}
 	// A service of another user under the keeper's pid places nothing.
 	s := m[70]
 	s.UID = 502
 	m[70] = s
-	if got := Classify(chain(m, 74), uid, data, held, 10); got.Why == WhyServicesUnknown {
+	if got := Classify(chain(m, 74), uid, data, held, keeper); got.Why == WhyServicesUnknown {
 		t.Fatalf("another user's service: %+v", got)
 	}
 }
@@ -197,7 +200,7 @@ func TestAnotherUsersProcessCannotPoseAsAToolProcess(t *testing.T) {
 	c := m[21]
 	c.UID = 502
 	m[21] = c
-	if got := Classify(chain(m, 22), 501, data, held, 10); got.Class == decl.ToolProcess {
+	if got := Classify(chain(m, 22), 501, data, held, keeper); got.Class == decl.ToolProcess {
 		t.Fatalf("%+v", got)
 	}
 }

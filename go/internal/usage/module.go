@@ -164,7 +164,7 @@ func (m *Module) sweep(data any) {
 func (m *Module) target() (exe string, env []string, ok bool) {
 	f := m.c.Facts()
 	for _, folder := range append([]string{core.EntryFolder}, f.Folders()...) {
-		if sp, has := f.Spec(ipc.Folder(folder)); has && sp.Exe != "" {
+		if sp, has := m.c.Servers().Spec(folder); has && sp.Exe != "" {
 			return sp.Exe, sp.Env, true
 		}
 	}

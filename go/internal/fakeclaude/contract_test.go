@@ -130,6 +130,7 @@ func TestHookOutputIsReadAsClaudeCodeReadsIt(t *testing.T) {
 		{"Stop", ``},
 		{"Stop", "plain text"},
 		{"SessionEnd", `{"systemMessage":"bye","suppressOutput":true}`},
+		{"MessageDisplay", `{"hookSpecificOutput":{"hookEventName":"MessageDisplay","displayContent":"x"}}`},
 	} {
 		if why := checkHookOutput(c.event, []byte(c.out)); why != "" {
 			t.Errorf("%s %s refused: %s", c.event, c.out, why)
@@ -140,6 +141,7 @@ func TestHookOutputIsReadAsClaudeCodeReadsIt(t *testing.T) {
 		{"SessionStart", `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"x"}}`, "hookEventName is UserPromptSubmit"},
 		{"SessionStart", `{"hookSpecificOutput":{"hookEventName":"SessionStart","additional_context":"x"}}`, "hookSpecificOutput.additional_context"},
 		{"Stop", `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"x"}}`, "hookSpecificOutput.additionalContext"},
+		{"MessageDisplay", `{"hookSpecificOutput":{"hookEventName":"MessageDisplay","display_content":"x"}}`, "hookSpecificOutput.display_content"},
 		{"SessionStart", `{"continue":"yes"}`, "continue is string, want boolean"},
 		{"SessionStart", `{"hookSpecificOutput":`, "does not parse"},
 	} {

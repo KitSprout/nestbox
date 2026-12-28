@@ -86,7 +86,7 @@ var (
 			"earlier computer again. A new Claude Code version that cannot keep sessions this way is not used; where "+
 			"the one in use cannot, the entry starts with a session."),
 		settings.Example("true", "Have a session in the entry from its start."))
-	keyEntryFlags = settings.Strings("entry.extra_flags", []string{}, decl.Entry,
+	keyEntryFlags = settings.Strings("entry.service.extra_flags", []string{}, decl.Entry,
 		settings.Confirm(decl.Confirmed), settings.Effect(decl.AtRestart), settings.Valid(validFlagsEntry),
 		settings.Doc("The entry's other start options, as folder.service.extra_flags."),
 		settings.Details("See `folder.service.extra_flags`."),
@@ -152,7 +152,7 @@ var (
 	keyBlacklistFlags = settings.Strings("blacklist.flags", []string{}, decl.Host,
 		settings.Confirm(decl.Confirmed),
 		settings.Doc("Start options nestbox never passes to a service."),
-		settings.Details("An option named here is refused in `folder.service.extra_flags` and `entry.extra_flags`, and left "+
+		settings.Details("An option named here is refused in `folder.service.extra_flags` and `entry.service.extra_flags`, and left "+
 			"out at each service's next start; no restart is arranged. The change is refused while one of those "+
 			"two keys uses the option."),
 		settings.Example(`'["--verbose"]'`, "Never pass this option to a service."))

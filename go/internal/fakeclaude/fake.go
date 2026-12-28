@@ -135,6 +135,16 @@ type Control struct {
 	// OpenWhile is a file: a session opened in a terminal stays while it
 	// exists; empty ends it at once.
 	OpenWhile string `json:"open_while,omitempty"`
+	// Background shapes the sessions that `claude --bg` opens, as a Session
+	// shapes those of a service: Dir holds a folder for each, <Dir>/bg/<short id>.
+	// It needs Lines and Command, and Hooks for their hooks.
+	Background *Session `json:"background,omitempty"`
+	// StopWithinMS is how long `claude stop` waits for the session to end before
+	// it gives up with exit 1; default 10 s.
+	StopWithinMS int `json:"stop_within_ms,omitempty"`
+	// Test is the process that the stand-in ends with; a control file written by
+	// a test names the test's own.
+	Test *TestProcess `json:"test,omitempty"`
 	// RecordDir: each run writes <command>-<pid>.json there (a Record).
 	RecordDir string `json:"record_dir,omitempty"`
 }
@@ -246,12 +256,16 @@ func Main() {
 		fmt.Fprintln(os.Stderr, "fakeclaude: no arguments")
 		os.Exit(2)
 	}
+	c := loadControl()
+	endWith(c.Test)
 	if args[0] == childArg {
 		waitForever()
 	}
-	c := loadControl()
 	if args[0] == sessionArg && len(args) >= 2 {
 		converse(c, args[1:])
+	}
+	if held, ok := heldSession(args); ok {
+		holdBackground(c, args, held)
 	}
 	switch {
 	case len(args) == 1 && args[0] == "--version":
@@ -263,7 +277,7 @@ func Main() {
 		}
 	case len(args) == 1 && args[0] == "--help":
 		begin(c, "claude-help", args, "")
-		fmt.Print(cmp.Or(c.ClaudeHelpText, claudeHelpText))
+		fmt.Print(claudeHelp(c))
 	case args[0] == "remote-control" && has(args, "--help"):
 		begin(c, "help", args, "")
 		printHelp(c)
@@ -289,6 +303,10 @@ func Main() {
 		begin(c, "service", args, "")
 		refuseOptions(checkOptions(effectiveHelp(c), args[1:]))
 		serve(c, args)
+	case (has(args, "--bg") || has(args, "--background")) && c.Background != nil:
+		background(c, args)
+	case args[0] == "stop" && c.Background != nil:
+		stopBackground(c, args)
 	case has(args, "--remote-control") || has(args, "--session-id"):
 		begin(c, "interactive", args, "")
 		for c.OpenWhile != "" {
@@ -402,6 +420,9 @@ func effectiveHelp(c Control) string {
 	}
 	return b.String()
 }
+
+// claudeHelp is the claude --help text this copy has.
+func claudeHelp(c Control) string { return cmp.Or(c.ClaudeHelpText, claudeHelpText) }
 
 func printHelp(c Control) { fmt.Print(effectiveHelp(c)) }
 
