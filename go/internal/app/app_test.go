@@ -229,7 +229,7 @@ func TestTheToolRoleListsToolsByTheRoleOfTheServiceAndNeverFails(t *testing.T) {
 			t.Fatalf("role %q: exit %d", role, code)
 		}
 		s := out.String()
-		if !strings.Contains(s, `"update_run"`) || strings.Contains(s, `"changes_propose"`) == !wantChange {
+		if strings.Contains(s, `"update_run"`) == (role == "") || !strings.Contains(s, `"status_show"`) || strings.Contains(s, `"changes_propose"`) == !wantChange {
 			t.Errorf("role %q: %s", role, s)
 		}
 	}

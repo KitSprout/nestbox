@@ -1,0 +1,75 @@
+package extensions
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"syscall"
+
+	"nestbox/internal/core"
+	"nestbox/internal/extension"
+)
+
+// toolLists gives each tool process its list of tools, and holds the request of
+// one that has the list already until it is another: an extension was added, set,
+// updated or removed, or a session opened by hand is in another place, as when its
+// folder was listed or taken off. No process looks at intervals.
+type toolLists struct {
+	c    core.Core
+	held map[int]heldList // by the process that asks, which keeps one request open
+	// alive says whether a process is there; one that ended is forgotten.
+	alive func(pid int) bool
+}
+
+type heldList struct {
+	call *core.Call
+	mark string
+}
+
+func newToolLists(c core.Core) *toolLists {
+	l := &toolLists{c: c, held: map[int]heldList{}, alive: func(pid int) bool { return syscall.Kill(pid, 0) != syscall.ESRCH }}
+	c.Handle(extension.OpToolsList, l.asked)
+	c.On(core.OnNotify(core.NotifyExtensionChanged, core.Observe, func(any) { l.look() }))
+	c.On(core.OnNotify(core.NotifyHandPlaced, core.Observe, func(any) { l.look() }))
+	return l
+}
+
+func (l *toolLists) asked(call *core.Call) {
+	var a extension.ToolsListArgs
+	if err := call.Args(&a); err != nil {
+		call.FailErr(err)
+		return
+	}
+	for pid, h := range l.held { // one request to a process, and none for one that ended
+		if pid == call.Caller.PID || !l.alive(pid) {
+			delete(l.held, pid)
+			h.call.Reply(extension.ToolsListReply{Mark: h.mark})
+		}
+	}
+	now := l.listOf(call)
+	if a.Mark != now.Mark {
+		call.Reply(now)
+		return
+	}
+	call.Hold()
+	l.held[call.Caller.PID] = heldList{call, a.Mark}
+}
+
+// look answers each request held whose list is another now.
+func (l *toolLists) look() {
+	for pid, h := range l.held {
+		if now := l.listOf(h.call); now.Mark != h.mark {
+			delete(l.held, pid)
+			h.call.Reply(now)
+		}
+	}
+}
+
+func (l *toolLists) listOf(call *core.Call) extension.ToolsListReply {
+	folder, place := call.Place()
+	r := extension.ToolsListReply{Tools: extension.ToolsAt(l.c.Declarations(), l.c.Layout(), l.c.Version(), folder, place)}
+	b, _ := json.Marshal(r.Tools)
+	sum := sha256.Sum256(b)
+	r.Mark = hex.EncodeToString(sum[:8])
+	return r
+}

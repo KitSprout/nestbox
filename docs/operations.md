@@ -62,7 +62,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `blocked_delete` | change | blocked | Propose deleting one kept blocked item. |
 | `inbox_list` | query | inbox | List the inbox's unhandled messages and the open action events, or with all the ended messages too; a session's tool call sees its own folder's unless it names another, and gets text. |
 | `inbox_read` | query | inbox | Give one message in full; a session that reads an unread message marks it read, a terminal changes nothing. |
-| `inbox_mark` | query | inbox | Mark a message done, skipped or unread. |
+| `inbox_mark` | action | inbox | Mark a message done, skipped or unread. |
 | `inbox_claim` | action | inbox | Claim a message for the calling session, which handles it; it returns to unread if the session ends unfinished. |
 | `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope; it becomes unread there. |
 | `inbox_subscribe` | action | inbox | Add items to the calling session's own subscription; they outlast a restart of its service and end when the session is archived or can no longer be resumed. |
@@ -79,6 +79,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `extension_changed` | query | inbox | Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back. |
 | `inbox_targets` | query | inbox | List whom a session can write to: this host's folders, then each inbox extension's people. |
 | `extension_run` | tool | extensions | Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action. |
+| `tools_list` | tool | extensions | Give the tool process the list of tools its session is offered; with the mark of the list it has, once the list is another. |
 | `extension_service_stop` | action | extensions | Stop an extension's background service and answer once it has ended, before an update copies or swaps its data; the update's end starts it again. |
 | `extension_service_lines` | query | extensions | Answer the last lines an extension's running background service printed. |
 | `report_show` | query | reports | Make the report of this host from a time on, as an extension is given it. |

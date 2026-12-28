@@ -19,7 +19,7 @@ $ nestbox notes list
 $ nestbox help notes
 ```
 
-An extension added from a folder runs in place: Nestbox reads its manifest at every call, so a change you make there takes effect at once; only what it takes in `messages` counts from the next `nestbox extensions update <name>` or `set <name>`, and a new `messages` or `report` from the next `set`. `nestbox extensions remove <name>` removes it again and never touches the folder.
+An extension added from a folder runs in place: Nestbox reads its manifest at every call, so a change you make there takes effect at once; open sessions get a new or changed command as a tool with the next `nestbox extensions update <name>` or `set <name>`; and what it takes in `messages` counts from then too, and a new `messages` or `report` from the next `set`. `nestbox extensions remove <name>` removes it again and never touches the folder.
 
 ## The manifest
 
