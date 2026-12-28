@@ -578,31 +578,44 @@ func TestASettingIsRefusedOnlyForWhatItNeedsItself(t *testing.T) {
 }
 
 // A version that came into use after the options and lacks one of them: the
-// service that fails to start with it goes on without it.
+// service that fails to start with it goes on without it. One that was online on
+// that version, a host without a network, a version only being tried and a version
+// that lacks nothing say nothing of the option.
 func TestAServiceWhoseVersionLacksAnOptionStartsWithoutIt(t *testing.T) {
 	t.Parallel()
-	for name, lacks := range map[string]bool{"an option it lacks": true, "a failure of another cause": false} {
+	for name, c := range map[string]struct {
+		service, inUse string
+		before, after  facts.Verdict
+		falls          bool
+	}{
+		"an option it lacks":     {"2.1.351", "2.1.351", facts.Verdict{}, facts.Verdict{State: "down"}, true},
+		"online on it before":    {"2.1.351", "2.1.351", facts.Verdict{State: "online"}, facts.Verdict{State: "down"}, false},
+		"no network":             {"2.1.351", "2.1.351", facts.Verdict{}, facts.Verdict{State: "down", Reason: "unreachable"}, false},
+		"a version being tried":  {"2.1.351", unreadV, facts.Verdict{}, facts.Verdict{State: "down"}, false},
+		"nothing surely lacking": {unreadV, unreadV, facts.Verdict{}, facts.Verdict{State: "down"}, false},
+	} {
 		w := newWorldWith(t, "", &others{spec: true})
 		w.Settle()
 		w.confirmByCode(w.proposed(w.Call(coretest.Terminal(), true, changes.OpSet,
 			changes.SetArgs{Key: "folder.service.extra_flags", Value: `["--not-there"]`, Folder: "web"})))
-		w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online"})) // the version before had it
+		w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "online"})) // on the version before
 		w.Settle()
-		if lacks {
-			w.o.c.Publish(facts.SetClaudeVersion(ipc.Folder("web"), "2.1.351"))
-		}
-		w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "down"}))
+		w.o.c.Publish(facts.SetClaudeInUse(c.inUse))
+		w.o.c.Publish(facts.SetClaudeVersion(ipc.Folder("web"), c.service))
+		w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), facts.Verdict{State: "starting"}))
+		w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), c.before))
+		w.o.c.Publish(facts.SetOnline(ipc.Folder("web"), c.after))
 		for range 4 {
 			w.Settle()
 			w.Keeper.Exit("web", 1)
 		}
 		w.Settle()
-		w.Advance(10 * time.Second)
+		w.Advance(5 * time.Minute)
 		ev := w.EventsOf("settings_rolled_back")
-		if left := keyFlags.For(w.o.c.Settings(), "web"); (len(left) == 0) != lacks || (len(ev) == 1) != lacks {
-			t.Fatalf("%s: the options are %q, events %+v", name, left, ev)
+		if left := keyFlags.For(w.o.c.Settings(), "web"); (len(left) == 0) != c.falls || (len(ev) == 1) != c.falls {
+			t.Errorf("%s: the options are %q, events %+v", name, left, ev)
 		}
-		if lacks && ev[0].What != "Failed to start (the service stopped 3 times, last exit status 1): Claude Code 2.1.351 lacks the start option --not-there, "+
+		if c.falls && len(ev) == 1 && ev[0].What != "Failed to start (the service stopped 3 times, last exit status 1): Claude Code 2.1.351 lacks the start option --not-there, "+
 			"which was taken out of the start options." {
 			t.Errorf("%q", ev[0].What)
 		}

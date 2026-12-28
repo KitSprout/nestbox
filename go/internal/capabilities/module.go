@@ -16,6 +16,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/claudecheck"
@@ -54,15 +55,17 @@ const formInUse = "in_use"
 var codeLost = events.Define("claude_capability_lost", events.Record, events.Brief("Claude Code {version} lacks {what}"),
 	events.Says("", "Claude Code {version} is not used: it lacks {what}, which {setting} needs.", ""),
 	events.Says(formInUse, "Claude Code {version} stays in use, though it lacks {what}, which {setting} needs; {instead}.", ""),
-	events.Doc("A Claude Code version lacks something that the services need. A new version is then not used, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version. The version in use stays in use, and only a service whose setting needs what is lacking starts without it."))
+	events.Doc("A Claude Code version lacks something that the services need. A new version is then not used, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version; when updates are off, once you run nestbox update run. The version in use stays in use, and only a service whose setting needs what is lacking starts without it."))
 
-// instead is what holds where the version in use lacks a capability.
-func instead(capability string) string {
-	switch capability {
-	case "keep_environment":
+// instead is what holds where the version in use lacks l.
+func instead(l claudecheck.Lack) string {
+	switch {
+	case strings.HasSuffix(l.Key, ".create_session"):
 		return "the service starts with a session of its own"
-	case "login_state":
+	case l.Capability == "login_state":
 		return "whether you are logged in is not known"
+	case l.Key == "":
+		return "a service may not start"
 	}
 	return "a service that does not start with it starts without it"
 }
@@ -239,7 +242,7 @@ func (m *Module) keepTold(version, capability string, what []string) {
 }
 
 // tell records an event for each thing that the version lacks and the services
-// need, once in the life of the version on this host.
+// need, once while the version is new and once while it is in use.
 func (m *Module) tell(version string) {
 	if version == "" {
 		return
@@ -247,13 +250,17 @@ func (m *Module) tell(version string) {
 	lacking := claudecheck.Lacking(m.needs(m.c.Settings()), func(name string) claudecheck.Finding { return m.kept[version][name] })
 	for _, l := range claudecheck.Each(lacking) {
 		told := m.told[version][l.Capability]
-		if slices.Contains(told, l.What) {
+		inUse, mark := version == m.c.Facts().ClaudeInUse(), l.What
+		if inUse {
+			mark = formInUse + ": " + mark
+		}
+		if slices.Contains(told, mark) {
 			continue
 		}
-		told = append(slices.Clone(told), l.What)
+		told = append(slices.Clone(told), mark)
 		o := events.Occurrence{Key: version, Fields: map[string]string{"version": version, "capability": l.Capability, "what": l.What, "setting": l.By}}
-		if version == m.c.Facts().ClaudeInUse() {
-			o.Form, o.Fields["instead"] = formInUse, instead(l.Capability)
+		if inUse {
+			o.Form, o.Fields["instead"] = formInUse, instead(l)
 		}
 		m.keepTold(version, l.Capability, told)
 		m.write(func(tx *store.Tx) error {

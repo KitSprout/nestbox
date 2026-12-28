@@ -520,6 +520,7 @@ func option(name, folder string) claudecheck.Need {
 func TestWhatANewVersionLacksIsToldOnce(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil, usable(oldV))
+	plant(t, e.Layout, newV, claudetext.ConsentKey)
 	e.needs = []claudecheck.Need{option("--gone", "a"), option("--gone", "b"), option("--name", "a"), {Capability: "keep_environment", Key: "entry.create_session"}}
 	checked := core.ClaudeChecked{Version: newV, Found: []claudecheck.Finding{
 		{Capability: "login_state", Result: claudecheck.Yes, By: decl.FoundByAnswer},
@@ -533,8 +534,17 @@ func TestWhatANewVersionLacksIsToldOnce(t *testing.T) {
 		if got := e.lost(); !slices.Equal(sorted(got), sorted(want)) {
 			t.Fatalf("told %q", got)
 		}
-		e.w.list = []core.ClaudeVersion{usable(oldV), {Version: newV}}
+		e.w.list = []core.ClaudeVersion{usable(oldV), usable(newV)}
 		e.Restart()
+	}
+	e.w.c.Publish(facts.SetClaudeInUse(newV)) // which is another matter, told once too
+	e.Settle()
+	e.w.c.Notify(core.NotifySettings, nil)
+	e.Settle()
+	if got := e.lost(); len(got) != 4 || !slices.ContainsFunc(got, func(s string) bool {
+		return strings.HasSuffix(s, "which entry.create_session needs; the service starts with a session of its own.")
+	}) {
+		t.Errorf("in use: told %q", got)
 	}
 }
 

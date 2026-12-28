@@ -70,7 +70,9 @@ func needs(set *settings.Set) []claudecheck.Need {
 	if m := keyMode.For(set, "web"); m.Set {
 		out = append(out, claudecheck.Need{Capability: "permission_mode", Item: m.V, Key: keyMode.Name(), Folder: "web"})
 	}
-	for _, f := range keyFlags.For(set, "web") {
+	for _, f := range keyFlags.For(set, "web") { // the entry and another folder need things too
+		out = append(out, claudecheck.Need{Capability: "start_options", Item: f, Key: "entry.extra_flags"},
+			claudecheck.Need{Capability: "start_options", Item: "--of-docs", Key: keyFlags.Name(), Folder: "docs"})
 		out = append(out, claudecheck.Need{Capability: "start_options", Item: f, Key: keyFlags.Name(), Folder: "web"})
 	}
 	return out

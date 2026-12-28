@@ -701,6 +701,9 @@ func (m *Module) advance() {
 	}
 	defer m.wantedLook()
 	m.hurryWanted()
+	if !m.ro.Over() {
+		m.holdLacking()
+	}
 	if m.ro.Over() || m.c.Facts().Keeper().State != facts.KeeperRunning {
 		return
 	}

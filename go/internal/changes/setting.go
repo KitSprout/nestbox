@@ -517,7 +517,7 @@ func (m *Module) watch(folder string, ap apply) {
 				m.endWatch(folder, cur)
 				return
 			}
-			if m.alreadyServed(folder) {
+			if m.alreadyServed(folder) || cur.Change == "" && m.unreachable(folder) {
 				cur.Restarted = m.c.Now() // the wait runs again in full once the folder is let go
 				m.saveApply(folder, cur)
 				m.watch(folder, cur)
@@ -535,13 +535,18 @@ func (m *Module) alreadyServed(folder string) bool {
 	return m.c.Facts().Online(ipc.Folder(folder)).Reason == facts.ReasonAlreadyServed
 }
 
+// unreachable reports whether nothing can be reached from the host.
+func (m *Module) unreachable(folder string) bool {
+	return m.c.Facts().Online(ipc.Folder(folder)).Reason == "unreachable"
+}
+
 // onOnline ends the watch when the service came online with its new options.
 func (m *Module) onOnline(ch facts.Change) {
 	v, ok := ch.New.(facts.Verdict)
 	if !ok || v.State != "online" {
 		return
 	}
-	m.ran[ch.Service.Name] = true
+	m.ran[ch.Service.Name] = m.c.Facts().ClaudeVersion(ch.Service)
 	if ap, ok := m.applies[ch.Service.Name]; ok {
 		m.endWatch(ch.Service.Name, ap)
 	}
@@ -554,11 +559,8 @@ func (m *Module) onService(ch facts.Change) {
 		return
 	}
 	folder := ch.Service.Name
-	if sp.State == ipc.StateRunning {
-		delete(m.ran, folder)
-	}
 	ap, ok := m.applies[folder]
-	if !ok && sp.State == ipc.StateExited && failedRun(sp) && !m.ran[folder] {
+	if !ok && sp.State == ipc.StateExited && failedRun(sp) {
 		ap, ok = m.watchLacking(folder)
 	}
 	if !ok {
@@ -577,7 +579,7 @@ func (m *Module) onService(ch facts.Change) {
 	if !failedRun(sp) {
 		return // a run the keeper was asked to end, for a restart another module asked for
 	}
-	if m.alreadyServed(folder) {
+	if m.alreadyServed(folder) || ap.Change == "" && m.unreachable(folder) {
 		return
 	}
 	ap.Tries++
@@ -593,12 +595,16 @@ func (m *Module) onService(ch facts.Change) {
 }
 
 // watchLacking watches a service that failed to start as if its start options had
-// just changed, where they need something that its Claude Code version lacks: the
-// version can have come into use after them. They fall back to the options without
-// that.
+// just changed, where they need something that the Claude Code version in use
+// lacks: the version can have come into use after them. They fall back to the
+// options without that. A service that was online on the version starts with them,
+// and a host without a network says nothing of them.
 func (m *Module) watchLacking(folder string) (apply, bool) {
-	set := m.c.Settings()
-	previous := m.without(set, folder, m.lacking(set, m.c.Facts().ClaudeVersion(ipc.Folder(folder))))
+	set, version := m.c.Settings(), m.c.Facts().ClaudeVersion(ipc.Folder(folder))
+	if version != m.c.Facts().ClaudeInUse() || m.ran[folder] == version || m.unreachable(folder) {
+		return apply{}, false
+	}
+	previous := m.without(set, folder, m.lacking(set, version))
 	if len(previous) == 0 {
 		return apply{}, false
 	}
@@ -649,9 +655,9 @@ func (m *Module) fallBack(folder, why string) {
 	version := m.c.Facts().ClaudeVersion(ipc.Folder(folder))
 	var lacks []string
 	if ap.Change == "" {
-		for _, l := range claudecheck.Each(m.lacking(set, version)) {
-			if strings.HasPrefix(l.By, "entry.") == (folder == core.EntryFolder) {
-				lacks = append(lacks, l.What)
+		for _, n := range m.lacking(set, version) {
+			if _, out := ap.Previous[n.Key]; out && (n.Folder == folder || n.Folder == "" && folder == core.EntryFolder) {
+				lacks = append(lacks, n.What())
 			}
 		}
 	}

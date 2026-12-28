@@ -103,7 +103,7 @@ func by(n Need, others int) string {
 }
 
 // Lack is one thing that a version lacks, for all that need it.
-type Lack struct{ Capability, What, By string }
+type Lack struct{ Capability, Key, What, By string }
 
 // Each lists what is lacking, each thing once.
 func Each(lacking []Need) []Lack {
@@ -119,7 +119,7 @@ func Each(lacking []Need) []Lack {
 				others++
 			}
 		}
-		out = append(out, Lack{Capability: n.Capability, What: n.What(), By: by(n, others)})
+		out = append(out, Lack{Capability: n.Capability, Key: n.Key, What: n.What(), By: by(n, others)})
 	}
 	return out
 }

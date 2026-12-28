@@ -154,3 +154,32 @@ func TestTheOneThatWantsAVersionIsToldWhatItLacks(t *testing.T) {
 		t.Errorf("%q", why)
 	}
 }
+
+// A rollout that no service was switched for ends when the settings come to need
+// what the version lacks: it is held, and told of, and nothing is switched.
+func TestARolloutEndsWhenTheSettingsComeToNeedWhatTheVersionLacks(t *testing.T) {
+	t.Parallel()
+	needed, k := false, &keeper{}
+	e := newEnv(t, setup{after: k, world: func(w *world) { w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = true, true, true },
+		needs: func(*settings.Set) []claudecheck.Need {
+			if needed {
+				return []claudecheck.Need{{Capability: "start_options", Item: "--gone", Key: "folder.service.extra_flags", Folder: "a"}}
+			}
+			return nil
+		}})
+	e.publish(newV)
+	e.updateNow()
+	if e.m.ro.Version != newV || len(k.checked) != 1 {
+		t.Fatalf("rollout %+v", e.m.ro)
+	}
+	needed = true
+	e.w.c.Notify(core.NotifySettings, nil)
+	e.Settle()
+	for _, f := range []string{"a", "b", core.EntryFolder} {
+		e.w.setBusy(f, false)
+	}
+	e.Advance(2 * api.OnlineWait)
+	if v := e.m.vers[newV]; v.State != "held" || v.Reason != "capability" || !e.m.ro.Over() || len(k.checked) != 2 || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+		t.Errorf("the version %+v, rollout %+v, told %d times, a runs %s", v, e.m.ro, len(k.checked), e.exeOf("a"))
+	}
+}

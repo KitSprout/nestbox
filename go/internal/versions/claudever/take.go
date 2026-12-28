@@ -235,12 +235,37 @@ func (m *Module) lacks(name string) string {
 // something that the settings, just changed, no longer need. In off mode that
 // waits for the user, as every update does.
 func (m *Module) takeNeeded() {
+	m.advance() // a rollout may have to end
 	v := m.vers[m.chk.found]
 	if m.off() || v == nil || v.State != rollout.StateHeld || v.Reason != reasonCapability || !lower(m.active, m.chk.found) ||
 		m.leftOut(m.chk.found, v, false) {
 		return
 	}
 	m.check(false)
+}
+
+// holdLacking ends a rollout that no service was switched for yet, where the
+// settings have come to need something that the version lacks: it is held, as a
+// check would hold it now.
+func (m *Module) holdLacking() {
+	name := m.ro.Version
+	if m.ro.Stage == rollout.Back || len(m.ro.Switched) > 0 || m.lacks(name) == "" {
+		return
+	}
+	moving, delayed := m.ro.Moving, m.ro.Delayed
+	m.write(func(*store.Tx) error {
+		if moving != "" {
+			m.effect(rollout.Effect{Kind: rollout.Cancel, Folder: moving})
+		}
+		m.ro = rollout.State{}
+		m.saveState()
+		m.setVersion(name, rollout.StateHeld, reasonCapability)
+		return nil
+	})
+	for _, f := range delayed {
+		m.tellDelay(f)
+	}
+	m.c.Notify(core.NotifyClaudeChecked, core.ClaudeChecked{Version: name}) // so that the user is told
 }
 
 type fetched struct {

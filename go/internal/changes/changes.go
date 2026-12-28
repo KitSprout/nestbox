@@ -39,8 +39,9 @@ type Module struct {
 	// status; rebuilt at start from the open settings_rolled_back events,
 	// which are the lasting record.
 	rolledBack map[string]time.Time
-	// ran are the folders whose service was online in its present or last run.
-	ran map[string]bool
+	// ran is the Claude Code version on which each folder's service was last seen
+	// online.
+	ran map[string]string
 	// needs is what settings need of a Claude Code version, and without the
 	// start options of a service without what one lacks.
 	needs   func(*settings.Set) []claudecheck.Need
@@ -80,7 +81,7 @@ func (m *Module) Name() string { return Name }
 // ones.
 func (m *Module) Start(c core.Core) error {
 	m.c = c
-	m.applies, m.rolledBack, m.ran = map[string]apply{}, map[string]time.Time{}, map[string]bool{}
+	m.applies, m.rolledBack, m.ran = map[string]apply{}, map[string]time.Time{}, map[string]string{}
 	m.loc = ccsettings.NewLocator(c.Layout(), runtime.GOOS)
 	if m.managed != nil {
 		m.loc.ManagedDir = *m.managed

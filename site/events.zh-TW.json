@@ -652,8 +652,8 @@
     "to": "服務設定檔被更改；Nestbox 已恢復。"
   },
   "settings_rolled_back/doc": {
-    "en": "A service did not come online with its new start options and the last ones that worked were put back; the reason, the settings put back and the end of the service's output are in the event's fields.",
-    "to": "服務使用新的啟動選項後沒有上線，已放回上次可用的選項；原因、放回的設定與服務最後的輸出都在事件的欄位裡。"
+    "en": "A service did not come online with its new start options and the last ones that worked were put back; the reason, the settings put back and the end of the service's output are in the event's fields. Or a service did not start with an option that the Claude Code version in use lacks, and that option was taken out.",
+    "to": "服務使用新的啟動選項後沒有上線，已放回上次可用的選項；原因、放回的設定與服務最後的輸出都在事件的欄位裡。另一種情況是，服務無法以使用中的 Claude Code 版本缺少的選項啟動，那個選項就會被移除。"
   },
   "settings_rolled_back/messages/1": {
     "en": "Failed to start with the options of <change> (<reason>); the previous ones were restored: run 'nestbox changes show <change>' to see what it set.",
@@ -668,8 +668,8 @@
     "to": "啟動失敗（<reason>）：Claude Code <version> 缺少 <what>，已從啟動選項移除。"
   },
   "claude_capability_lost/doc": {
-    "en": "A Claude Code version lacks something that the services need. A new version is then not used, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version. The version in use stays in use, and only a service whose setting needs what is lacking starts without it.",
-    "to": "某個 Claude Code 版本缺少服務需要的東西。如果是新版本，就不會採用它，服務留在現有的版本；等設定不再需要它缺少的東西，或換了另一個 Nestbox 版本，就會再試一次。使用中的版本會繼續使用，只有設定需要它的那個服務，會改成不帶它啟動。"
+    "en": "A Claude Code version lacks something that the services need. A new version is then not used, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version; when updates are off, once you run nestbox update run. The version in use stays in use, and only a service whose setting needs what is lacking starts without it.",
+    "to": "某個 Claude Code 版本缺少服務需要的東西。如果是新版本，就不會採用它，服務留在現有的版本；等設定不再需要它缺少的東西，或換了另一個 Nestbox 版本，就會再試一次；關閉更新時，要等你執行 `nestbox update run`。使用中的版本會繼續使用，只有設定需要它的那個服務，會改成不帶它啟動。"
   },
   "claude_capability_lost/messages/1": {
     "en": "Claude Code <version> is not used: it lacks <what>, which <setting> needs.",
