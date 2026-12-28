@@ -78,6 +78,7 @@
       "needs_restart": false,
       "pending_action": null,
       "settings_rolled_back": false,
+      "served_elsewhere": null,
       "last_restart": null,
       "expires": null,
       "memory_mb": 300,

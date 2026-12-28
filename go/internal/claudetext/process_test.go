@@ -48,3 +48,43 @@ func TestBackendID(t *testing.T) {
 		t.Error("validBackendID")
 	}
 }
+
+func TestIsServerAndIsDaemon(t *testing.T) {
+	const cli = "/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js"
+	for _, c := range []struct {
+		exe            string
+		args           []string
+		server, daemon bool
+	}{
+		{"/opt/homebrew/bin/claude", []string{"claude", "remote-control", "--name", "box/web"}, true, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "rc"}, true, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "bridge"}, true, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "remote"}, true, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "sync"}, true, false},
+		{"", []string{"/Users/a/.local/share/claude/versions/2.1.358", "rc"}, true, false},
+		{"/usr/bin/node", []string{"node", cli, "remote-control"}, true, false},
+		{"/usr/bin/node", []string{"node", "--no-warnings", cli, "rc"}, true, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "--verbose", "rc"}, true, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "--not-known", "remote-control"}, true, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "--not-known", "rc"}, false, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "--verbose", "sync"}, false, false}, // a message
+		{"/opt/homebrew/bin/claude", []string{"claude", "--name", "remote-control"}, false, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "explain", "remote-control"}, false, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "--remote-control", "--session-id", "x"}, false, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "--print", "--sdk-url", "https://x", "--session-id", "cse_A1"}, false, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "bg-spare", "--bg-spare", "/tmp/s"}, false, false},
+		{"/opt/homebrew/bin/claude", []string{"claude", "daemon", "run", "--origin", "transient"}, false, true},
+		{"/usr/bin/node", []string{"node", cli, "daemon"}, false, true},
+		{"/opt/homebrew/bin/claude", []string{"claude", "mcp", "daemon"}, false, false},
+		{"/usr/bin/vim", []string{"vim", "remote-control"}, false, false},
+		{"/usr/bin/some", []string{"some", "daemon", "run"}, false, false},
+		{"/opt/homebrew/bin/claude", nil, false, false},
+	} {
+		if got := IsServer(c.exe, c.args); got != c.server {
+			t.Errorf("IsServer(%q %q) = %v", c.exe, c.args, got)
+		}
+		if got := IsDaemon(c.exe, c.args); got != c.daemon {
+			t.Errorf("IsDaemon(%q %q) = %v", c.exe, c.args, got)
+		}
+	}
+}

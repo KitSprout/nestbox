@@ -299,6 +299,26 @@ Sign-in ends: between {{earlier}} and {{later}} ({{exact}})
 == trust_answer/repository 2.1.358 2026-12-28 run
 {"trusted":false,"directory":"{{dir}}","root":"{{root}}","may_renew_sign_in":true,"logout_may_start":true}
 
+== daemon_help 2.1.358 2026-12-28 run
+Usage: claude daemon [subcommand] [options]
+
+Service lifecycle:
+  run [json-path]   Run the supervisor in the foreground (default when piped)
+  status            Show daemon pid, version, uptime
+  logs              Tail the daemon log (ctrl+c to stop)
+  uninstall         Remove the background service (launchctl/systemd)
+  stop              Shut down the supervisor and terminate background sessions
+                      --any           also stop a transient (non-service) daemon
+                      --keep-workers  leave detached sessions running
+
+  Service install is disabled in this version — the daemon runs on demand and
+  exits once no client is connected and no background session is running.
+
+Options:
+  --json-path <p>   Config file (default: ~/.claude/daemon.json)
+  --log-file <p>    Log file (default: ~/.claude/daemon.log)
+  --help, -h        Show this help
+
 == failed_turn/login 2.1.355 2026-12-26 page
 {"hook_event_name":"StopFailure","error":"authentication_failed"}
 

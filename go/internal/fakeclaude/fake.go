@@ -56,6 +56,8 @@ func CheckOutput(args ...string) []byte {
 		return []byte(helpText)
 	case "--help":
 		return []byte(claudeHelpText)
+	case "daemon --help":
+		return []byte(fill("daemon_help") + "\n")
 	case "workspace-trust --json --trust-only":
 		return []byte(fill("trust_answer", "dir", "/srv/web"))
 	case "auth status --text":
@@ -281,6 +283,9 @@ func Main() {
 	case args[0] == "remote-control" && has(args, "--help"):
 		begin(c, "help", args, "")
 		printHelp(c)
+	case args[0] == "daemon" && has(args, "--help"):
+		begin(c, "daemon-help", args, "")
+		fmt.Println(fill("daemon_help"))
 	case len(args) >= 2 && args[0] == "auth" && args[1] == "status":
 		begin(c, "auth", args, "")
 		refuseOptions(checkAuthStatus(args))

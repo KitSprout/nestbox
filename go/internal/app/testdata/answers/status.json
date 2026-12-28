@@ -51,6 +51,7 @@
       "needs_restart": false,
       "pending_action": null,
       "settings_rolled_back": false,
+      "served_elsewhere": null,
       "last_restart": null,
       "expires": null,
       "memory_mb": 300,
@@ -74,6 +75,11 @@
         "since": "2026-12-31T09:00:00Z"
       },
       "settings_rolled_back": false,
+      "served_elsewhere": {
+        "by": "hand",
+        "pid": 4242,
+        "since": "2026-12-31T07:00:00Z"
+      },
       "last_restart": {
         "at": "2026-12-31T08:00:00Z",
         "reason": "requested"

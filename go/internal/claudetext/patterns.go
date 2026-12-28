@@ -97,6 +97,8 @@ var Patterns = []decl.Pattern{
 		Without: "The version is not used, since its options are not known."},
 	{Name: "command_names", Seen: "2.1.358", Doc: "The names of Claude Code's own commands, read from claude --help beside a built-in list.",
 		Without: "A command that the built-in list lacks opens a session."},
+	{Name: "daemon_help", Seen: "2.1.358", Doc: "What claude daemon --help says of installing Claude Code's own service.",
+		Without: "Such a service is told by its process alone.", Texts: []string{daemonUsage, installOff}},
 	{Name: "keep_environment", Seen: "2.1.358", Doc: "The option that keeps a service's computer without a first session, as a text in the program file.",
 		Without: "The version is not used while a setting needs it.", Words: []string{KeepEnvironment}},
 	{Name: "login_status", Seen: "2.1.358", Doc: "The fields of claude auth status, with those of the account that no page gives.",
