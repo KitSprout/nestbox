@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
+	"nestbox/internal/proc"
 )
 
 // chanSpec is the spec of an extension's service with a channel.
@@ -243,13 +244,16 @@ func TestAWardenThatDoesNotReadHoldsUpNoService(t *testing.T) {
 	starts := filepath.Join(l.Data, "starts")
 	h.startAll("1", shSpec("b", launchLog(starts, "b")))
 	waitLaunches(t, starts, 1)
-	b := readState(t, l).Services[ipc.Folder("b")]
+	b := waitStateFile(t, l, "the other service", func(st State) bool { return st.Services[ipc.Folder("b")].PID > 0 }).Services[ipc.Folder("b")]
 	deafen := h.deafen()
 	h.setState("2", []ipc.LaunchSpec{shSpec("b", launchLog(starts, "b")), chanSpec("a", "yes 0123456789012345678901234567890123456789")}, nil)
 	eventually(t, "the program that writes", func() bool { return readState(t, l).Services[ipc.Extension("a")].PID > 0 })
 	pause(300 * time.Millisecond) // the connection is full by then
 	for n := 2; n < 5; n++ {
-		_ = syscall.Kill(b.PID, syscall.SIGKILL)
+		if !proc.Alive(sysProcs, b.PID, b.Start) {
+			t.Fatalf("the other service's process %d is gone before it is killed", b.PID)
+		}
+		_ = sysProcs.Signal(b.PID, syscall.SIGKILL)
 		was := b.PID
 		eventually(t, "the next start of the other service", func() bool {
 			if next, ok := h.clk.Next(); ok && next.Sub(h.clk.Now()) <= 5*time.Minute {
@@ -424,7 +428,8 @@ func TestAnUpgradeOfTheWardenLosesNoLine(t *testing.T) {
 	fw := placeWarden(t, l, "0.2.0")
 	h := startHarness(t, l)
 	h.hello()
-	h.startAll("1", chanSpec("a", `n=0; while kill -0 $PPID; do echo $n; n=$((n+1)); [ $((n%50)) = 0 ] && sleep 0.01; done`))
+	gate := filepath.Join(l.Data, "gate")
+	h.startAll("1", chanSpec("a", `n=0; until [ -e `+gate+` ]; do echo $n; n=$((n+1)); [ $((n%50)) = 0 ] && sleep 0.01; done; echo end; `+idle))
 	next := 0
 	take := func(n int) {
 		for range n {
@@ -439,7 +444,16 @@ func TestAnUpgradeOfTheWardenLosesNoLine(t *testing.T) {
 	waitLaunches(t, fw.launches, 1)
 	h.keeperHello()
 	h.sayHello("warden", "0.2.0")
-	take(3000)
+	take(50)
+	if err := putFile(gate, ""); err != nil { // the program writes until the new warden has the lines
+		t.Fatal(err)
+	}
+	for m := h.waitLine("a"); m.Line != "end"; m = h.waitLine("a") {
+		if m.Line != itoa(next) || m.Cut != "" || m.Lost != 0 {
+			t.Fatalf("the line is %.80q (cut %q, lost %d), want %d", m.Line, m.Cut, m.Lost, next)
+		}
+		next++
+	}
 }
 
 // A switch of versions, during which no warden runs, tells the next version what
