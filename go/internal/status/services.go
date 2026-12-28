@@ -3,6 +3,7 @@ package status
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"time"
 
@@ -123,14 +124,11 @@ func serviceState(c core.Core, of ipc.Service) (state, reason string, since time
 	return p.State, reason, p.Since
 }
 
-// serviceTables writes a block for each field of the host that has the rows of
-// services, and gives the fields it wrote or that have none.
+// serviceTables writes a block for each field of the host that has a row of a
+// service.
 func (t *texter) serviceTables(host map[string]any) {
-	for _, field := range serviceFields(host) {
+	for _, field := range shownInBlocks(host) {
 		rows := rowsOf(host[field])
-		if len(rows) == 0 {
-			continue
-		}
 		table := make([][]string, 0, len(rows))
 		for _, x := range rows {
 			r := obj(x)
@@ -172,6 +170,12 @@ func serviceFields(host map[string]any) []string {
 		}
 	}
 	return out
+}
+
+// shownInBlocks are those of them that have a row, each shown in a block of its own;
+// one without any is a value at its normal state, counted like the others.
+func shownInBlocks(host map[string]any) []string {
+	return slices.DeleteFunc(serviceFields(host), func(field string) bool { return len(rowsOf(host[field])) == 0 })
 }
 
 func rowsOf(v any) []any { return list(obj(jsonShape(v))[rowsField]) }

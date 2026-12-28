@@ -2,6 +2,7 @@ package status_test
 
 import (
 	"encoding/json"
+	"maps"
 	"regexp"
 	"strconv"
 	"strings"
@@ -258,6 +259,30 @@ func TestTheCountOfValuesNotShownIsWhatTheJSONHoldsAndTheTextDoesNotShow(t *test
 		if !strings.Contains(text, want) {
 			t.Errorf("%s: the folder's count line is not %d:\n%s", tc.name, tc.count, text)
 		}
+	}
+}
+
+// A field with the rows of services that has none is a value at its normal state;
+// one with a row has a block of its own.
+func TestNoServiceOfAnExtensionIsCountedAsAValueNotShown(t *testing.T) {
+	count := func(host map[string]any) int {
+		d := fullDoc(t)
+		maps.Copy(d.Host, host)
+		text := status.Text(d, time.UTC, 0)
+		m := regexp.MustCompile(`(?s)\nHost, read .*?\n  (\d+) values? at (?:its|their) normal state`).FindStringSubmatch(text)
+		if m == nil {
+			t.Fatalf("no count in the host's block:\n%s", text)
+		}
+		n, _ := strconv.Atoi(m[1])
+		return n
+	}
+	without := count(nil)
+	row := map[string]any{"name": "notes", "state": "running", "restarts": 0, "memory_mb": 1, "logs_mb": 0, "log": "/l"}
+	if n := count(map[string]any{"extensions": map[string]any{"services": []any{}}}); n != without+1 {
+		t.Errorf("%d values not shown with no service, %d without the field", n, without)
+	}
+	if n := count(map[string]any{"extensions": map[string]any{"services": []any{row}}}); n != without {
+		t.Errorf("%d values not shown with a service, %d without the field", n, without)
 	}
 }
 

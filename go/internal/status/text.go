@@ -35,7 +35,7 @@ func WriteText(out decl.Out, d Doc, zone *time.Location, pending int) {
 	out.Heading("Host" + blockTime(d.Host, zone))
 	// The schema is the JSON form's format version, which the text has no
 	// use for; the name, summary and version are on the host line.
-	skipped := append([]string{"name", "summary", "schema", "nestbox_version"}, serviceFields(d.Host)...)
+	skipped := append([]string{"name", "summary", "schema", "nestbox_version"}, shownInBlocks(d.Host)...)
 	limits := t.fields("host", d.Host, hostOrder, skipped, d.Host["observed_at"])
 	hostVersion := str(obj(jsonShape(d.Host["claude_code"]))["version"])
 	for _, f := range d.Folders {
