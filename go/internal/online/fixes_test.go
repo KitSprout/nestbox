@@ -185,7 +185,7 @@ func TestAnExitNestboxDidNotArrangeAppendsTheRunsOutputToTheServiceLog(t *testin
 	f.h.Keeper.Output("a", "\x1b[31mpanic: something broke\x1b[0m\n", "")
 	f.h.Keeper.Exit("a", 2)
 	f.h.Settle()
-	b, err := os.ReadFile(f.h.Layout.ServiceLog("a"))
+	b, err := os.ReadFile(f.h.Layout.ServiceLog("folder", "a"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestAnExitNestboxDidNotArrangeAppendsTheRunsOutputToTheServiceLog(t *testin
 	// A stop nestbox asked for adds nothing.
 	f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a", Now: true})
 	f.h.Settle()
-	if b2, _ := os.ReadFile(f.h.Layout.ServiceLog("a")); len(b2) != len(b) {
+	if b2, _ := os.ReadFile(f.h.Layout.ServiceLog("folder", "a")); len(b2) != len(b) {
 		t.Fatalf("an arranged restart was logged:\n%s", b2)
 	}
 }
@@ -281,7 +281,7 @@ func TestAnApplyThatReplacesTheServiceIsRecordedWithItsReason(t *testing.T) {
 	if lr := f.m.state("a").lastRestart; lr.Reason != "version_switch" || lr.By != "world" {
 		t.Fatalf("last restart %+v", lr)
 	}
-	if b, _ := os.ReadFile(f.h.Layout.ServiceLog("a")); len(b) != 0 {
+	if b, _ := os.ReadFile(f.h.Layout.ServiceLog("folder", "a")); len(b) != 0 {
 		t.Fatalf("the replaced run was logged as an exit nobody arranged:\n%s", b)
 	}
 }
@@ -298,7 +298,7 @@ func TestACrashWhileARestartWaitsIsLogged(t *testing.T) {
 	f.h.Keeper.Output("a", "panic: crashed while waiting\n", "")
 	f.h.Keeper.Exit("a", 2)
 	f.h.Settle()
-	b, _ := os.ReadFile(f.h.Layout.ServiceLog("a"))
+	b, _ := os.ReadFile(f.h.Layout.ServiceLog("folder", "a"))
 	if !strings.Contains(string(b), fmt.Sprintf("pid %d", pid)) {
 		t.Fatalf("the crash is not in the service log:\n%s", b)
 	}
@@ -323,7 +323,7 @@ func TestTwoRunsEndingBeforeTheOutputArrivesAreBothLogged(t *testing.T) {
 		f.h.W.KeeperMessage(ipc.Message{Type: ipc.TypeOutput, ID: m.ID, CID: m.CID, Service: ipc.Folder("a"), V: ipc.ProtocolVersion})
 	}
 	f.h.Settle()
-	b, _ := os.ReadFile(f.h.Layout.ServiceLog("a"))
+	b, _ := os.ReadFile(f.h.Layout.ServiceLog("folder", "a"))
 	for _, pid := range []int{first, 9001} {
 		if !strings.Contains(string(b), fmt.Sprintf("pid %d ", pid)) {
 			t.Fatalf("the end of run %d is not in the service log:\n%s", pid, b)

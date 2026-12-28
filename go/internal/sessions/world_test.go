@@ -24,6 +24,7 @@ type versions struct {
 	v    map[string]string
 	mode string   // the permission mode of every service's launch spec, when set
 	env  []string // the environment of every service's launch spec
+	log  string   // the debug log that web's launch spec has, when set
 }
 
 func (v *versions) Name() string       { return "versions" }
@@ -34,6 +35,9 @@ func (v *versions) Start(c core.Core) error {
 		d.Exe, d.Cwd, d.Env = "/c/claude", "/srv/"+folder, v.env
 		if v.mode != "" {
 			d.Args = append(d.Args, "--permission-mode", v.mode)
+		}
+		if v.log != "" && folder == "web" {
+			d.Args = append(d.Args, "--debug-file", v.log)
 		}
 	}))
 	for f, ver := range v.v {

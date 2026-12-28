@@ -57,7 +57,7 @@ func TestTheRecordOfASessionArchivedOrOfARemovedFolderSaysThatItDoesNotComeBack(
 	if gone("cse_a") || len(archived) != 0 {
 		t.Fatalf("an end alone: gone %v, archived %v", gone("cse_a"), archived)
 	}
-	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_a.log"),
+	w.appendLog(filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_a.log"),
 		"[DEBUG] [print.ts] end_session received, reason=archived")
 	w.proc.Remove(700)
 	w.Advance(10 * time.Second)

@@ -3,11 +3,13 @@ package integration
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -243,6 +245,18 @@ func TestACrashLoopIsRetriedWithGrowingDelays(t *testing.T) {
 	}
 	if restarts-short < 0 || restarts-short > 1 || exit != 1 {
 		t.Errorf("%d restarts, %d short runs in a row, exit code %d", restarts, short, exit)
+	}
+	// The service's log has each run once, those included that ended under the warden
+	// that was killed.
+	text, err := os.ReadFile(under.layout(m.home).ServiceLog("entry", "entry"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range m.services(records) {
+		n := strings.Count(string(text), fmt.Sprintf(" pid %d ended (exit 1)\n", r.PID))
+		if n > 1 || n == 0 && i < len(runs)-1 {
+			t.Errorf("run %d is in the service's log %d times", i, n)
+		}
 	}
 	m.stopSystemService()
 }

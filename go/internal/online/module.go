@@ -14,13 +14,9 @@
 package online
 
 import (
-	"bytes"
-	"path/filepath"
-
 	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
 	"nestbox/internal/core/coredecl"
-	"nestbox/internal/fsx"
 	"nestbox/internal/textfmt"
 	"runtime"
 
@@ -651,11 +647,10 @@ func (m *Module) readOutput(folder string, ended int, since time.Time, p ipc.Ser
 			s.reading = false
 		}
 		if ended != 0 {
-			text := runOutput(out, ended)
+			text := ipc.RunOutput(out, ended)
 			if s.logEnded[ended] {
 				// A run that ended by itself: what a down event quotes.
 				delete(s.logEnded, ended)
-				m.serviceLog(folder, ended, p, text)
 				s.lastOutput, s.outputLogged, s.lastEnd = firstNonEmpty(claudetext.ServedLine(text), claudetext.LastLine(text)), true, exitReason(p, m.probeState)
 			}
 			m.ended(folder, ended, since, p, text)
@@ -665,11 +660,11 @@ func (m *Module) readOutput(folder string, ended int, since time.Time, p ipc.Ser
 		if !okp || cur.State != ipc.StateRunning || cur.PID != s.pid {
 			return
 		}
-		text := runOutput(out, s.pid)
-		in := debugInput{Log: m.c.Layout().NestDebugLog(folder), Since: s.started, Now: m.c.Now()}
+		text := ipc.RunOutput(out, s.pid)
+		in := debugInput{Logs: m.debugLogs(folder), Since: s.started, Now: m.c.Now()}
 		pid := s.pid
 		core.Go(m.c, "online.debug_log", 0, in, func(_ context.Context, in debugInput) (debugSignals, error) {
-			return readDebug(in.Log, in.Since, in.Now), nil
+			return readDebug(in.Logs, in.Since, in.Now), nil
 		}, func(dbg debugSignals, _ error) {
 			if s.pid != pid {
 				return
@@ -679,37 +674,16 @@ func (m *Module) readOutput(folder string, ended int, since time.Time, p ipc.Ser
 	})
 }
 
-type debugInput struct {
-	Log        string
-	Since, Now time.Time
+// debugLogs are the places of a folder's debug logs: a service that an earlier
+// version gave its start options writes to the older one, and so did the runs of before.
+func (m *Module) debugLogs(folder string) []string {
+	l := m.c.Layout()
+	return []string{l.ServiceDebugLog(ipc.Folder(folder).Parts()), l.OlderServiceDebugLog(folder)}
 }
 
-// runOutput is the output of the run of pid in an output message: its
-// standard output and standard error, from where the run begins to where the
-// next one does.
-func runOutput(out ipc.Message, pid int) []byte {
-	part := func(b []byte, from, to int) []byte {
-		from, to = min(max(from, 0), len(b)), min(max(to, 0), len(b))
-		if to < from {
-			to = from
-		}
-		return b[from:to]
-	}
-	for i, r := range out.Runs {
-		if r.PID != pid {
-			continue
-		}
-		oEnd, eEnd := len(out.Stdout), len(out.Stderr)
-		if i+1 < len(out.Runs) {
-			oEnd, eEnd = out.Runs[i+1].Stdout, out.Runs[i+1].Stderr
-		}
-		b := slices.Clone(part(out.Stdout, r.Stdout, oEnd))
-		return append(append(b, '\n'), part(out.Stderr, r.Stderr, eEnd)...)
-	}
-	if len(out.Runs) > 0 {
-		return nil // the run's output is no longer kept
-	}
-	return append(slices.Clone(out.Stdout), out.Stderr...)
+type debugInput struct {
+	Logs       []string
+	Since, Now time.Time
 }
 
 // judgeRunning judges a running service from its output and debug logs.
@@ -816,9 +790,9 @@ func (m *Module) noteEndedRunLog(folder string, s *folderState, pid int, since t
 	if pid == 0 || s.logRead == pid || s.logTold == pid {
 		return
 	}
-	in := debugInput{Log: m.c.Layout().NestDebugLog(folder), Since: since, Now: m.c.Now()}
+	in := debugInput{Logs: m.debugLogs(folder), Since: since, Now: m.c.Now()}
 	core.Go(m.c, "online.debug_log", 0, in, func(_ context.Context, in debugInput) (debugSignals, error) {
-		return readDebug(in.Log, in.Since, in.Now), nil
+		return readDebug(in.Logs, in.Since, in.Now), nil
 	}, func(dbg debugSignals, _ error) {
 		if s.logRead == pid || s.logTold == pid {
 			return
@@ -882,9 +856,9 @@ func (m *Module) ended(folder string, pid int, since time.Time, p ipc.ServicePro
 	} else if !since.IsZero() {
 		// A cause the service wrote only to its debug log (its sign-in
 		// refused, which ends it) is read from the run's own lines.
-		in := debugInput{Log: m.c.Layout().NestDebugLog(folder), Since: since, Now: m.c.Now()}
+		in := debugInput{Logs: m.debugLogs(folder), Since: since, Now: m.c.Now()}
 		core.Go(m.c, "online.debug_log", 0, in, func(_ context.Context, in debugInput) (debugSignals, error) {
-			return readDebug(in.Log, in.Since, in.Now), nil
+			return readDebug(in.Logs, in.Since, in.Now), nil
 		}, func(dbg debugSignals, _ error) {
 			if dbg.Reason != "" {
 				m.cause(folder, pid, dbg.Reason)
@@ -1090,9 +1064,9 @@ func (m *Module) verdict(folder string, j judgement, p *ipc.ServiceProc) {
 		// log holds the output of a run that ended by itself, and the debug
 		// log what a running service that never registered wrote. Both stay
 		// in the fields; the text quotes the last line of output.
-		log := m.c.Layout().NestDebugLog(folder)
+		log := m.c.Services().DebugLog(folder)
 		if s.outputLogged {
-			log = m.c.Layout().ServiceLog(folder)
+			log = m.c.Layout().ServiceLog(ipc.Folder(folder).Parts())
 		}
 		how := describe(v)
 		if v.State == StateStarting && s.lastEnd != "" {
@@ -1959,35 +1933,6 @@ func (x rcOffInput) read() string {
 		return ""
 	}
 	return v.File.Path
-}
-
-// serviceLog appends one segment for a run that ended without nestbox asking:
-// the time, the pid, how it ended and its output without terminal codes. The
-// log sweep caps and rotates the file with the other logs of the folder.
-func (m *Module) serviceLog(folder string, pid int, p ipc.ServiceProc, output []byte) {
-	how := exitReason(p, probeOK)
-	if p.ExitCode != nil {
-		how = fmt.Sprintf("exit %d", *p.ExitCode)
-	}
-	seg := fmt.Sprintf("=== %s pid %d ended (%s)\n%s\n", m.c.Now().UTC().Format(time.RFC3339), pid, how,
-		bytes.TrimRight(claudetext.StripANSI(output), "\n"))
-	path := m.c.Layout().ServiceLog(folder)
-	core.Go(m.c, "online.service_log", 0, seg, func(_ context.Context, seg string) (struct{}, error) {
-		if err := fsx.EnsureDir(filepath.Dir(path)); err != nil {
-			return struct{}{}, err
-		}
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-		if err != nil {
-			return struct{}{}, err
-		}
-		_, err = f.WriteString(seg)
-		return struct{}{}, errors.Join(err, f.Close())
-	}, func(_ struct{}, err error) {
-		if err != nil {
-			m.c.Log().WarnErr("online.service_log", logx.Code(err, "file_write"), "a service's output could not be kept",
-				"folder", folder)
-		}
-	})
 }
 
 // unarranged tells whether a run ended without nestbox asking: the keeper's

@@ -11,6 +11,17 @@ import (
 	"time"
 )
 
+// What one run printed is told from what the runs before and after it did.
+func TestTheOutputOfARunEndsWhereTheNextBegins(t *testing.T) {
+	out := Message{Type: TypeOutput, Stdout: []byte("one two three "), Stderr: []byte("ERR"),
+		Runs: []OutputRun{{PID: 1}, {PID: 2, Stdout: 4}, {PID: 3, Stdout: 8, Stderr: 3}}}
+	for pid, want := range map[int]string{1: "one \n", 2: "two \nERR", 3: "three \n", 4: ""} {
+		if got := string(RunOutput(out, pid)); got != want {
+			t.Errorf("run %d: %q, want %q", pid, got, want)
+		}
+	}
+}
+
 func TestFramesCarryALengthAndJSON(t *testing.T) {
 	var buf bytes.Buffer
 	if err := WriteFrame(&buf, map[string]int{"a": 1}); err != nil {

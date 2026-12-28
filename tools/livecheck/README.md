@@ -185,7 +185,7 @@ copies whatever else the program takes for the run's folders (with `--turns` the
 ## The Remote Control sessions
 
 Before `remove`, the run reads what the instance recorded: `sessions --all --limit 0 --json` (ids, addresses,
-titles, folders, states), each folder's service logs under `<data>/logs/nests/<folder>/` (the environment ids of
+titles, folders, states), each folder's service logs under `<data>/logs/services/<kind>/<folder>/` (the environment ids of
 `[bridge:init] Registered, server environmentId=` lines in `debug*.log`, and the session ids of the files
 `debug-cse_<id>.log`), and `bridge-pointer.json` in Claude Code's data of each run folder (environmentId,
 sessionId). The list goes into the capture, under "left behind", and to standard output at the end: each session as

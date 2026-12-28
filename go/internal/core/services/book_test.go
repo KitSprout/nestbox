@@ -39,6 +39,9 @@ type stage struct {
 	pending []ipc.Record
 	away    bool // no warden listens
 	deaf    bool // the warden is dying: what is written to it is lost
+
+	// ended are the ends the book told of.
+	ended []End
 }
 
 type timer struct {
@@ -63,7 +66,8 @@ func (s *stage) warden(records map[ipc.Service]Record) {
 			return func() { delete(s.timers, id) }
 		},
 		Write:  func(_ ipc.Service, _ func(*store.Tx) error, after func()) { s.writes++; after() },
-		Listed: func(ipc.Service) bool { return s.listed }})
+		Listed: func(ipc.Service) bool { return s.listed },
+		Ended:  func(e End) { s.ended = append(s.ended, e) }})
 	s.book.records = maps.Clone(records)
 	s.away, s.deaf = false, false
 	var states []ipc.ServiceProc

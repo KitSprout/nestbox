@@ -164,7 +164,7 @@ func (w *world) open(code string) []events.Event {
 // debugLog appends lines to a session's debug log of a folder.
 func (w *world) debugLog(folder, name string, lines ...string) {
 	w.t.Helper()
-	dir := w.h.Layout.NestLogs(folder)
+	dir := w.h.Layout.ServiceLogs(ipc.Folder(folder).Parts())
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		w.t.Fatal(err)
 	}

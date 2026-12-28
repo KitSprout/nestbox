@@ -68,6 +68,7 @@ func (m *Module) applyLogsTelling(tell bool) {
 	if m.logs.Sink != nil {
 		m.logs.Sink.SetMaxBytes(FileBytes(set))
 	}
+	m.c.Services().SetLogFileBytes(FileBytes(set))
 	if m.logs.Levels != nil {
 		m.logs.Levels.Set(DebugSelectors(set), m.switches)
 	}

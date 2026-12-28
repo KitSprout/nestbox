@@ -56,7 +56,7 @@ func TestASessionIsArchivedByItsLogElseByItsTranscriptCopy(t *testing.T) {
 		if err := os.WriteFile(transcript, []byte(strings.Join(c.copy, "\n")+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if got := Archived(log, transcript, at); got != c.archived {
+		if got := Archived([]string{log, filepath.Join(dir, "absent.log")}, transcript, at); got != c.archived {
 			t.Errorf("%s: archived %v, want %v", c.name, got, c.archived)
 		}
 		if got := ArchivedAt(log, at, at.Add(time.Second)); got != c.end {

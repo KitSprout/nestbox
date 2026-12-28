@@ -57,7 +57,7 @@ func TestServiceLogLinesFromBeforeTheServiceOrWardenStartedRaiseNoEvent(t *testi
 	t.Parallel()
 	w := newWorld(t, "2.1.350", nil)
 	old := coretest.Start.Add(-48 * time.Hour)
-	log := w.Layout.NestDebugLog("web")
+	log := w.Layout.ServiceDebugLog("folder", "web")
 	w.appendLogAt(log, old, "[ERROR] [bridge:work] At capacity (1/1), cannot spawn new session",
 		`[ERROR] "Error: Bridge session failed: Process exited with error\n at x"`)
 	w.Advance(20 * time.Second)
@@ -77,7 +77,7 @@ func TestAnArchivedPreCreatedSessionWhoseProcessLivesLessThanOneScanIsArchivedAn
 	w.Advance(5 * time.Second)
 	// The process registers and exits between two scans.
 	w.Signal("web", "cse_a", "SessionStart", nil)
-	w.appendLog(filepath.Join(w.Layout.NestLogs("web"), "debug-cse_a.log"),
+	w.appendLog(filepath.Join(w.Layout.ServiceLogs("folder", "web"), "debug-cse_a.log"),
 		"[ERROR] CCRClient: Epoch mismatch (409, reason=session_not_active)")
 	w.serviceLog(`[ERROR] "Error: Bridge session failed: Process exited with error\n at x"`)
 	w.Advance(15 * time.Second)

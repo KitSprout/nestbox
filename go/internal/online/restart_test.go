@@ -151,8 +151,8 @@ func TestARestartOnAFolderHeldByAVariableThatIsStillSetKeepsTheHold(t *testing.T
 	t.Parallel()
 	w := &world{env: []string{"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}}
 	f := newFixture(t, w)
-	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
-	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
+	os.MkdirAll(filepath.Dir(f.h.Layout.ServiceDebugLog("folder", "a")), 0o700)
+	os.WriteFile(f.h.Layout.ServiceDebugLog("folder", "a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
 	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateNeedsAction, reasonRCEnv)
 	var r RestartReply

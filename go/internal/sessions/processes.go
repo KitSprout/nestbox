@@ -34,12 +34,13 @@ func (m *Module) scanProcesses() {
 	for _, f := range fs.Folders() {
 		if s, ok := fs.Service(ipc.Folder(f)); ok && s.State == ipc.StateRunning && s.PID > 0 {
 			in.Services[s.PID] = f
+			log := m.c.Services().DebugLog(f)
 			if m.logs[f] == nil {
 				since := m.started
 				if s.Start.After(since) {
 					since = s.Start
 				}
-				m.logs[f] = &files.ServiceLog{Path: m.c.Layout().NestDebugLog(f), Since: since}
+				m.logs[f] = &files.ServiceLog{Path: log, Since: since}
 			}
 			in.Logs[f] = m.logs[f]
 		}
