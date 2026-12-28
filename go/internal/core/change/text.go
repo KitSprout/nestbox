@@ -1,8 +1,10 @@
 package change
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,14 +20,12 @@ func RenderState(reply json.RawMessage, out decl.Out) error {
 	if err := json.Unmarshal(reply, &s); err != nil {
 		return err
 	}
-	text := s.Outcome
+	text, reason := s.Outcome, s.Reason
 	switch {
 	case s.Stopped:
-		steps := s.Steps
-		if steps == "" {
-			steps = "none"
-		}
-		text = fmt.Sprintf("Stopped: change %s; steps already made: %s.", s.ID, steps)
+		text, reason = fmt.Sprintf("Stopped: change %s; steps already made: %s.", s.ID, cmp.Or(s.Steps, "none")), ""
+	case s.WaitsFor != "": // said whole
+		reason = ""
 	case text != "":
 	case s.State == string(confirm.Rejected):
 		text = "Rejected; nothing is changed."
@@ -34,19 +34,20 @@ func RenderState(reply json.RawMessage, out decl.Out) error {
 	default:
 		text = s.ID + " is " + s.State + "."
 	}
-	if s.State == string(confirm.Applying) && s.Failures > 0 {
-		text += fmt.Sprintf(" It failed %d %s and is tried again.", s.Failures, map[bool]string{true: "time", false: "times"}[s.Failures == 1])
+	if s.State == string(confirm.Applying) && s.Failures > 0 && s.WaitsFor == "" {
+		text += " It failed to apply " + timesText(s.Failures) + " and is tried again."
 	}
-	if s.Reason != "" {
-		text += " Reason: " + strings.TrimSuffix(strings.Join(strings.Fields(s.Reason), " "), ".") + "."
+	if reason != "" {
+		text += " Reason: " + strings.TrimSuffix(strings.Join(strings.Fields(reason), " "), ".") + "."
 	}
 	out.Line(0, 4, text)
 	return nil
 }
 
 // RenderProposed is the answer to a proposal: what is true now of a change that
-// was applied at once, else what the user is to be asked, with what confirming it
-// takes.
+// was applied at once, else what the user is to be asked. It says that the change is
+// to be confirmed at once, since Claude Code then asks the user: a session that asked
+// first in its own words would have the user say yes twice.
 func RenderProposed(reply json.RawMessage, out decl.Out) error {
 	var p Proposed
 	if err := json.Unmarshal(reply, &p); err != nil {
@@ -65,8 +66,19 @@ func RenderProposed(reply json.RawMessage, out decl.Out) error {
 	}
 	out.Fields([][2]string{{"ID", p.ID}, {"State", p.State}, {"Expires", expires}})
 	out.Blank()
-	out.Verbatim(p.Description)
-	out.Do(decl.Hint{Text: fmt.Sprintf("To confirm it once the user agrees: {do} and description, the text above from %q on, word for word.",
-		strings.SplitN(p.Description, "\n", 2)[0]), Command: "changes confirm", Args: []decl.HintArg{{Name: "id", Value: p.ID}}})
+	out.Verbatim(p.Statement)
+	out.Do(decl.Hint{Text: "Now run {do} and description, the text above from " + firstWords(p.Statement) + " on, word for word. " +
+		"Do not ask the user first: Claude Code shows them the text and asks, and nothing changes before the yes.",
+		Command: "changes confirm", Args: []decl.HintArg{{Name: "id", Value: p.ID}}})
 	return nil
+}
+
+// firstWords quotes how a statement begins.
+func firstWords(statement string) string {
+	words := strings.Fields(statement)
+	begins := strings.Join(words[:min(3, len(words))], " ")
+	if strings.Contains(begins, `"`) && !strings.Contains(begins, "'") {
+		return "'" + begins + "'"
+	}
+	return strconv.Quote(begins)
 }

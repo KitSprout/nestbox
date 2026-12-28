@@ -248,14 +248,15 @@ func TestAChangeIsConfirmedFromTheEntryAndRefusedFromAFolder(t *testing.T) {
 // proposal is what a session takes of the answer to a proposal for its next call.
 type proposal struct{ ID, Description string }
 
-// readProposal reads it as a session does: the id, and the description from its
-// first line on to the hint.
+// readProposal reads it as a session does: the id, and the description from the words
+// that the hint names on to the hint.
 func readProposal(text string) proposal {
 	id := regexp.MustCompile(`(?m)^ID: +(chg-\S+)$`).FindStringSubmatch(text)
-	if id == nil {
+	begins := regexp.MustCompile(`the text above from "([^"]+)" on`).FindStringSubmatch(text)
+	if id == nil || begins == nil {
 		return proposal{}
 	}
-	_, after, _ := strings.Cut(text, "Change "+id[1])
-	desc, _, _ := strings.Cut(after, "\n\nTo confirm it")
-	return proposal{ID: id[1], Description: "Change " + id[1] + desc}
+	_, after, _ := strings.Cut(text, begins[1])
+	desc, _, _ := strings.Cut(after, "\n\nNow use")
+	return proposal{ID: id[1], Description: begins[1] + desc}
 }

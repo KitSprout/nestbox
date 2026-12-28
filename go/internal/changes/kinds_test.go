@@ -183,7 +183,7 @@ func TestAHandEditThatWaitsAndOtherChangesLeaveEachOtherAlone(t *testing.T) {
 	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[defaults]\nmessaging.scope = \"folder\"\n[blacklist]\nflags = [\"--a\"]\n")
 	w.Advance(6 * time.Second)
 	edit, ok := w.pendingEdit()
-	if !ok || strings.Contains(edit.Description, "replaces") || w.state(set.ID) != "pending" {
+	if !ok || strings.Contains(edit.Statement, "replaces") || w.state(set.ID) != "pending" {
 		t.Fatalf("%+v; the setting is %s", edit, w.state(set.ID))
 	}
 	again := w.byCommand(changes.KindSetting, setArgs{Key: "blacklist.flags", Value: `["--b"]`})
@@ -200,8 +200,8 @@ func TestAHandEditThatWaitsAndOtherChangesLeaveEachOtherAlone(t *testing.T) {
 	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[defaults]\nmessaging.scope = \"folder\"\n[blacklist]\nflags = [\"--c\"]\n")
 	w.Advance(6 * time.Second)
 	newer, _ := w.pendingEdit()
-	if newer.ID == edit.ID || w.state(edit.ID) != "superseded" || w.state(again.ID) != "pending" || !strings.Contains(newer.Description, "This replaces "+edit.ID+".") {
-		t.Errorf("%s then %s; %s", w.state(edit.ID), newer.Description, w.state(again.ID))
+	if newer.ID == edit.ID || w.state(edit.ID) != "superseded" || w.state(again.ID) != "pending" || !strings.Contains(newer.Statement, "This replaces "+edit.ID+".") {
+		t.Errorf("%s then %s; %s", w.state(edit.ID), newer.Statement, w.state(again.ID))
 	}
 }
 
@@ -313,6 +313,13 @@ func TestAHandEditBehindAStalledChangeIsTakenUpOnce(t *testing.T) {
 	if len(edits) != 1 || edits[0].State != confirm.Applying || w.state(set.ID) != "applying" || keyInterval.Get(w.o.c.Settings()) != 10*time.Minute {
 		t.Fatalf("%d edits: %+v; the setting is %s", len(edits), edits, w.state(set.ID))
 	}
+	// Both say which change they wait for, the edit too, which no command made.
+	if rec := w.record(edits[0].ID); rec.WaitsFor != stalled.ID || !strings.HasPrefix(rec.Reason, "waits for "+stalled.ID+", which failed to apply 2 times and is tried again") {
+		t.Errorf("the edit: %+v", rec)
+	}
+	if rec := w.record(set.ID); rec.WaitsFor != stalled.ID || rec.Reason != w.record(edits[0].ID).Reason || !strings.HasPrefix(set.Outcome, set.ID+" waits for "+stalled.ID+", ") {
+		t.Errorf("the setting: %+v; it was answered %q", rec, set.Outcome)
+	}
 	w.Call(coretest.Terminal(), true, coredecl.OpReject, change.IDArgs{ID: stalled.ID}) // not stalled yet: nothing
 	if err := os.Chmod(folder, 0o700); err != nil {
 		t.Fatal(err)
@@ -339,7 +346,7 @@ func TestAHandEditMadeWhileNoWardenRunsReplacesTheOneThatWaits(t *testing.T) {
 	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[blacklist]\nflags = [\"--b\"]\n")
 	w.Restart()
 	newer, ok := w.pendingEdit()
-	if !ok || newer.ID == old.ID || w.state(old.ID) != "superseded" || !strings.Contains(newer.Description, "This replaces "+old.ID+".") {
+	if !ok || newer.ID == old.ID || w.state(old.ID) != "superseded" || !strings.Contains(newer.Statement, "This replaces "+old.ID+".") {
 		t.Errorf("the older is %s, the newer %+v", w.state(old.ID), newer)
 	}
 	// One that needs no yes is in force after the start.

@@ -24,33 +24,32 @@ func TestIDsUseTheReadableAlphabet(t *testing.T) {
 }
 
 func pending() Record {
-	d := Describe("chg-AAAA", Parts{Target: "folder web", Change: "start mode plan", Source: "the terminal",
-		Timing: "at the next restart"})
-	return Record{ID: "chg-AAAA", State: Pending, NeedsConfirm: true, Description: d, DescriptionHash: Hash(d),
+	d := Statement(Parts{Target: "folder web", What: "start mode plan", Timing: "at the next restart", Lines: []string{"One line.", "Another."}})
+	return Record{ID: "chg-AAAA", State: Pending, NeedsConfirm: true, Statement: d, StatementHash: Hash(d),
 		Expires: t0.Add(24 * time.Hour)}
 }
 
 func TestAConfirmationNeedsThePendingChangeAndItsExactDescription(t *testing.T) {
 	r := pending()
-	if e := CheckDescription(r, strings.ReplaceAll(strings.TrimSpace(r.Description), "\n", "  \n\t"), t0); e != nil {
+	if e := CheckStatement(r, strings.ReplaceAll(strings.TrimSpace(r.Statement), "\n", "  \n\t"), t0); e != nil {
 		t.Fatalf("the same words, spaced otherwise: %+v", e)
 	}
-	if e := CheckDescription(r, r.Description, t0); e != nil {
+	if e := CheckStatement(r, r.Statement, t0); e != nil {
 		t.Fatal(e)
 	}
-	if e := CheckDescription(r, r.Description+" too", t0); e == nil || e.Code != "description_mismatch" {
+	if e := CheckStatement(r, r.Statement+" too", t0); e == nil || e.Code != "description_mismatch" {
 		t.Fatalf("changed description: %v", e)
 	}
-	if e := CheckDescription(r, r.Description, t0.Add(24*time.Hour)); e == nil || e.Code != "change_expired" {
+	if e := CheckStatement(r, r.Statement, t0.Add(24*time.Hour)); e == nil || e.Code != "change_expired" {
 		t.Fatalf("expired: %v", e)
 	}
 	r.NeedsConfirm = false
-	if e := CheckDescription(r, r.Description, t0); e == nil || e.Code != "no_confirmation_needed" {
+	if e := CheckStatement(r, r.Statement, t0); e == nil || e.Code != "no_confirmation_needed" {
 		t.Fatalf("no confirmation needed: %v", e)
 	}
 	r = pending()
 	r.State = Applied
-	if e := CheckDescription(r, r.Description, t0); e == nil || e.Code != "change_not_pending" {
+	if e := CheckStatement(r, r.Statement, t0); e == nil || e.Code != "change_not_pending" {
 		t.Fatalf("applied: %v", e)
 	}
 }
@@ -69,46 +68,27 @@ func TestATerminalsYesNeedsOnlyThePendingChange(t *testing.T) {
 	}
 }
 
-// A terminal's statement is short: the kind's sentence and lines, no id,
-// no source, which the command asking says; a session that read other
-// sessions' messages is said to have.
-func TestATerminalStatementIsShortAndSaysOnlyThatOtherSessionsWereRead(t *testing.T) {
-	got := Statement(Parts{Target: "folder docs", Change: "enable it", Source: "the terminal", Timing: "at once",
-		Sentence: "Enable docs: its service starts again now.", Terminal: true})
-	if got != "Enable docs: its service starts again now." {
-		t.Errorf("own terminal: %q", got)
-	}
-	got = Statement(Parts{Target: "the host", Change: "blacklist.flags: [] -> [\"--beta\"]", Timing: "at once",
-		Source: "session studio/entry/1", FromSession: true})
-	if want := "Blacklist.flags: [] -> [\"--beta\"] for the host at once."; got != want {
-		t.Errorf("from a session:\n%s\nwant\n%s", got, want)
-	}
-	got = Statement(Parts{Sentence: "Set x.", FromSession: true, ReadOthers: true})
-	if got != "Set x.\nIn the turn that asked, it read other sessions' messages." {
-		t.Errorf("read others: %q", got)
-	}
-	got = Statement(Parts{Sentence: "Set x.", Lines: []string{"+ a"}, RevertOf: "chg-AAAA", Terminal: true})
-	if got != "Set x, undoing chg-AAAA.\n+ a" {
-		t.Errorf("revert: %q", got)
-	}
-	got = Statement(Parts{Sentence: "Set x to [] now (currently [a])?", RevertOf: "chg-AAAA", Terminal: true})
-	if got != "Set x to [] now (currently [a]), undoing chg-AAAA?" {
-		t.Errorf("a revert asked in one line: %q", got)
-	}
-}
-
-func TestTheDescriptionStatesEveryPart(t *testing.T) {
-	d := Describe("chg-AAAA", Parts{Target: "the user settings", Change: "set model", Source: "session x",
-		Timing: "at once", Affected: []string{"every folder"}, Notes: []string{"dontAsk"}, FromSession: true})
-	for _, want := range []string{"Change chg-AAAA", "Target: the user settings", "Change: set model",
-		"Source: session x", "Takes effect: at once", "Also affects: every folder", "dontAsk",
-		"Read other sessions' messages in the turn that asked: no"} {
-		if !strings.Contains(d, want) {
-			t.Errorf("lacks %q", want)
+// There is one text, for a session and a terminal, and it is short: the kind's
+// sentence and lines, no id and no source, which the command that asks says. Only a
+// session that read other sessions' messages is said to have, in a line that names
+// it, since the question of Claude Code shows the text alone.
+func TestTheStatementIsShortAndSaysOnlyThatOtherSessionsWereRead(t *testing.T) {
+	for _, c := range []struct {
+		p    Parts
+		want string
+	}{
+		{Parts{Target: "folder docs", What: "enable it", Timing: "at once", Sentence: "Enable docs: its service starts again now."}, "Enable docs: its service starts again now."},
+		{Parts{Target: "the host", What: `blacklist.flags: [] -> ["--beta"]`, Timing: "at once"}, `Blacklist.flags: [] -> ["--beta"] for the host at once.`},
+		{Parts{Sentence: "Set x.", ReadOthers: true}, "Set x.\nThe session that asked read other sessions' messages in the same turn."},
+		{Parts{Sentence: "Set x now?"}, "Set x now?"},
+		{Parts{Sentence: "Set x now?", Lines: []string{"More."}}, "Set x now.\nMore."},
+		{Parts{Sentence: "Set x now?", ReadOthers: true}, "Set x now.\nThe session that asked read other sessions' messages in the same turn."},
+		{Parts{Sentence: "Set x.", Lines: []string{"+ a"}, RevertOf: "chg-AAAA"}, "Set x, undoing chg-AAAA.\n+ a"},
+		{Parts{Sentence: "Set x to [] now (currently [a])?", RevertOf: "chg-AAAA"}, "Set x to [] now (currently [a]), undoing chg-AAAA?"},
+	} {
+		if got := Statement(c.p); got != c.want {
+			t.Errorf("%q, want %q", got, c.want)
 		}
-	}
-	if strings.Contains(Describe("chg-AAAA", Parts{}), "session's messages") {
-		t.Error("a terminal change states no read mark")
 	}
 }
 
@@ -154,15 +134,5 @@ func TestWhatIsReplacedIsNamedWithWhatThenDoesNotHappen(t *testing.T) {
 		if got := ReplacesText(r, Record{ID: "chg-A", Targets: targets}); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
-	}
-}
-
-func TestTheOneLineOfAChangeEndsBeforeTheColonThatIntroducesItsChangedLines(t *testing.T) {
-	d := "Change chg-A\nTarget: f\nChange: remove cleanupPeriodDays:\n-{\n-  \"cleanupPeriodDays\": 30\n-}\nSource: the terminal\n"
-	if got := What(d); got != "remove cleanupPeriodDays" {
-		t.Errorf("What = %q", got)
-	}
-	if got := What("Change: usage.interval: \"10m\" -> \"25m\"\n"); got != `usage.interval: "10m" -> "25m"` {
-		t.Errorf("What = %q", got)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
@@ -206,7 +207,7 @@ var commands = []decl.Command{
 			Columns: []decl.Column{{Head: "FOLDER", Field: "folder"}, {Head: "PATH", Field: "path", Path: true},
 				{Head: "STATE", Field: "enabled", Words: map[string]string{"true": "enabled", "false": "disabled"}}, {Head: "EXPIRES", Field: "expires.at", Time: true},
 				{Head: "ON EXPIRY", Field: "expires.action"}, {Head: "SUBSCRIBE", Field: "subscribe", WordList: true}}}},
-	{Name: "add", Brief: "list a folder and start its service", Cancelled: "Not added.",
+	{Name: "add", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "list a folder and start its service", Cancelled: "Not added.",
 		Examples: []decl.Example{
 			{Line: "nestbox add ~/git/journal", Doc: "List a folder under its own name.", Output: "add"},
 			{Line: "nestbox add ~/git/site --name web --expires 30d --expire-action disable", Doc: "List a folder under a name you choose and disable it after 30 days."},
@@ -229,7 +230,7 @@ var commands = []decl.Command{
 			{Name: "expires", Value: "time", Field: "expires.at", Doc: "when the folder expires: a time in the host's zone, such as 2026-12-31 18:00, or a duration from now, such as 30d"},
 			{Name: "expire-action", Value: "action", Field: "expires.action", Doc: "what happens at expiry: disable or remove"},
 			{Name: "yes", Doc: "add without the question; what is added and trusted is shown all the same"}}},
-	{Name: "disable", Brief: "stop a folder's service and keep it listed", Cancelled: "Not disabled.",
+	{Name: "disable", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "stop a folder's service and keep it listed", Cancelled: "Not disabled.",
 		Examples: []decl.Example{
 			{Line: "nestbox disable journal", Doc: "Stop a folder's service once the folder is idle.", Output: "disable"},
 			{Line: "nestbox disable journal --now", Doc: "Stop it at once, in the middle of a turn if need be."},
@@ -241,7 +242,7 @@ var commands = []decl.Command{
 		Synopsis: "nestbox disable <name> [--now]", ArgFields: nameArg, Gives: map[string]any{"state": stateDisabled}, Kind: decl.CommandChange, Op: KindState,
 		Group: "folders", Help: "Disable a folder: its service stops once the folder is idle, or at once with --now.",
 		Flags: []decl.Flag{{Name: "now", Doc: "stop at once, not when the folder is idle"}}},
-	{Name: "enable", Brief: "start a disabled folder's service", Cancelled: "Not enabled.",
+	{Name: "enable", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "start a disabled folder's service", Cancelled: "Not enabled.",
 		Examples: []decl.Example{
 			{Line: "nestbox enable journal", Doc: "Start a disabled folder's service again.", Output: "enable"},
 		},
@@ -249,7 +250,7 @@ var commands = []decl.Command{
 			"cleared.",
 		Synopsis: "nestbox enable <name>", ArgFields: nameArg, Gives: map[string]any{"state": stateEnabled}, Kind: decl.CommandChange, Op: KindState,
 		Group: "folders", Help: "Enable a disabled folder: its service starts again."},
-	{Name: "remove", Brief: "take a folder off the list", Cancelled: "Not removed.",
+	{Name: "remove", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "take a folder off the list", Cancelled: "Not removed.",
 		Examples: []decl.Example{
 			{Line: "nestbox remove journal", Doc: "Take a folder off the list once it is idle.", Output: "remove"},
 			{Line: "nestbox remove journal --now", Doc: "Take it off at once, in the middle of a turn if need be."},
@@ -260,7 +261,7 @@ var commands = []decl.Command{
 		Synopsis: "nestbox remove <name> [--now]", ArgFields: nameArg, Kind: decl.CommandChange, Op: KindRemove,
 		Group: "folders", Help: "Remove a folder from the list: its service stops once the folder is idle, or at once with --now; its files on disk stay.",
 		Flags: []decl.Flag{{Name: "now", Doc: "stop at once, not when the folder is idle"}}},
-	{Name: "expire", Brief: "set or cancel a folder's expiry",
+	{Name: "expire", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "set or cancel a folder's expiry",
 		Examples: []decl.Example{
 			{Line: "nestbox expire journal 30d disable", Doc: "Disable a folder in 30 days."},
 			{Line: `nestbox expire journal "2026-12-31 18:00" remove`, Doc: "Take a folder off the list at a set time, in the host's time zone."},

@@ -47,7 +47,7 @@ func newLeaves() *leaves {
 				if err := json.Unmarshal(r.Content, &l); err != nil {
 					return change.Plan{}, err
 				}
-				p := change.Plan{Target: "leaves", Change: strings.Join(l.Writes, ", "), Timing: "now", NeedsConfirm: r.Caller.Class != 0,
+				p := change.Plan{Target: "leaves", What: strings.Join(l.Writes, ", "), Timing: "now", NeedsConfirm: r.Caller.Class != 0,
 					Sentence: "Change " + strings.Join(l.Writes, ", ") + "?"}
 				for _, w := range l.Writes {
 					file, key, _ := strings.Cut(w, " ")
@@ -128,8 +128,8 @@ func TestANewerChangeReplacesTheOnesThatShareATargetAndItsTextSaysWhich(t *testi
 	}
 	h.Clock.Advance(time.Second)
 	both := propose(t, h, writes("a x", "b z"))
-	if want := "Change a x, b z.\nThis replaces " + one.ID + "."; both.Statement != want || !strings.Contains(both.Description, "\nThis replaces "+one.ID+".\n") {
-		t.Errorf("statement %q, want %q; description\n%s", both.Statement, want, both.Description)
+	if want := "Change a x, b z.\nThis replaces " + one.ID + "."; both.Statement != want {
+		t.Errorf("statement %q, want %q", both.Statement, want)
 	}
 	if a, b := stateOfChange(t, h, one.ID), stateOfChange(t, h, other.ID); a != "superseded" || b != "pending" {
 		t.Errorf("of the same place %s, of the same file %s", a, b)
@@ -166,6 +166,31 @@ func TestAChangeOfTheSameFileWaitsForAStalledOneAndGoesOnOnceThatIsEnded(t *test
 	for _, id := range []string{stalled, waits, two, behind} {
 		if s := stateOfChange(t, h, id); s != "applying" {
 			t.Errorf("%s is %s", id, s)
+		}
+	}
+	// Each says which one it waits for and what the user can do about that: in the
+	// reply to whoever confirms it, in the record and in the text of a tool.
+	for id, want := range map[string]string{
+		stalled: "",
+		waits:   stalled + ", which failed to apply 7 times; 'nestbox changes show " + stalled + "' says why, and 'nestbox changes reject " + stalled + "' ends it",
+		two:     stalled + ", which failed to apply 7 times; 'nestbox changes show " + stalled + "' says why, and 'nestbox changes reject " + stalled + "' ends it",
+		behind:  two + ", which waits too; 'nestbox changes show " + two + "' says why",
+	} {
+		var st change.StateReply
+		h.Decode(h.Call(coretest.Terminal(), true, coredecl.OpStatus, change.IDArgs{ID: id}), &st)
+		var rec change.RecordReply
+		h.Decode(h.Call(coretest.Terminal(), true, coredecl.OpShow, change.IDArgs{ID: id}), &rec)
+		if want == "" {
+			if st.WaitsFor != "" || rec.WaitsFor != "" || rec.Reason != "the file cannot be written" || st.Stuck {
+				t.Errorf("the stalled one: %+v", rec)
+			}
+			continue
+		}
+		if st.Outcome != id+" waits for "+want+"." || rec.Reason != "waits for "+want || !strings.HasPrefix(want, rec.WaitsFor+", ") || st.WaitsFor != rec.WaitsFor {
+			t.Errorf("%s says %q, its record %q for %q", id, st.Outcome, rec.Reason, rec.WaitsFor)
+		}
+		if st.Stuck != (id != behind) {
+			t.Errorf("%s waits for one that only the user ends: %v", id, st.Stuck)
 		}
 	}
 	var st change.StateReply

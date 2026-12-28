@@ -2,7 +2,9 @@ package inbox_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -213,10 +215,17 @@ func TestADeletionWaitsForConfirmation(t *testing.T) {
 	r := w.h.Call(coretest.Terminal(), true, inbox.KindDelete, inbox.IDArgs{ID: id})
 	var p change.Proposed
 	w.h.Decode(r, &p)
-	if !p.NeedsConfirm || !strings.Contains(p.Description, "Change: delete "+id+"\n") ||
+	if !p.NeedsConfirm || p.What != "delete "+id ||
 		!strings.HasPrefix(p.Statement, "Delete "+id+" (unread, ") || !strings.HasSuffix(p.Statement, `: "x") now?`) || strings.Count(p.Statement, "\n") != 0 {
 		t.Fatalf("proposal: %+v", p)
 	}
+	// A session that asks is told which message it is, and nothing of its content.
+	var asked change.Proposed
+	w.h.Decode(w.h.Tool("entry", "e", coredecl.ToolPropose, change.ProposeArgs{Kind: inbox.KindDelete, Content: json.RawMessage(`{"id":"` + id + `"}`)}), &asked)
+	if first, _, _ := strings.Cut(asked.Statement, "\n"); !regexp.MustCompile(`^Delete ` + id + ` \(unread, \S+ to \S+\) now\.$`).MatchString(first) {
+		t.Errorf("a session is asked %q", asked.Statement)
+	}
+	w.h.Decode(w.h.Call(coretest.Terminal(), true, inbox.KindDelete, inbox.IDArgs{ID: id}), &p)
 	if w.state(id) != "unread" {
 		t.Fatal("deleted before confirmation")
 	}

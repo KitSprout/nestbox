@@ -587,10 +587,14 @@ func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
 	if err != nil {
 		return change.Plan{}, err
 	}
-	return change.Plan{Target: "the inbox", Change: "delete " + rec.ID,
-		Sentence: fmt.Sprintf("Delete %s (%s, %s to %s: %q) now?", rec.ID, rec.State,
-			form.FromText(rec.Message), form.ToText(rec.Message), form.FirstWords(rec.Body, firstWordsMax)),
-		Timing: "now", NeedsConfirm: true, Targets: []confirm.Target{{File: "inbox/" + rec.ID}}}, nil
+	// Its first words help who typed the command; a session is given the content of a
+	// message by reading it alone.
+	about := fmt.Sprintf("%s, %s to %s", rec.State, form.FromText(rec.Message), form.ToText(rec.Message))
+	if r.Caller.Class == decl.Terminal {
+		about += fmt.Sprintf(": %q", form.FirstWords(rec.Body, firstWordsMax))
+	}
+	return change.Plan{Target: "the inbox", What: "delete " + rec.ID, Sentence: fmt.Sprintf("Delete %s (%s) now?", rec.ID, about),
+		NeedsConfirm: true, Targets: []confirm.Target{{File: "inbox/" + rec.ID}}}, nil
 }
 
 // deletedOutcome is the result line of a confirmed deletion.

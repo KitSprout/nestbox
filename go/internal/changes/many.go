@@ -512,7 +512,7 @@ func (m *Module) planMany(r change.PlanRequest) (change.Plan, error) {
 		}
 	}
 	n := counts(len(lines))
-	out := change.Plan{Target: n, Change: n + ": " + strings.Join(lines, "; "), Timing: "as said for each", Notes: p.notes,
+	out := change.Plan{Target: n, What: n + ": " + strings.Join(lines, "; "),
 		Sentence: "Change " + n + ".", Lines: append(lines, p.notes...), Targets: p.targets, Content: p.content, NeedsConfirm: true, Details: p.manyDetails}
 	if len(folders) == 1 {
 		out.Folder = folders[0]

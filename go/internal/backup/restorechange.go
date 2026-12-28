@@ -297,56 +297,39 @@ func (m *Module) planRestore(r change.PlanRequest) (change.Plan, error) {
 			return change.Plan{}, change.Refuse("restore_bad_item", "The restore names a file it cannot write: "+it.Target)
 		}
 	}
-	// What confirming does to each file, said before the code is typed.
-	var notes []string
-	for _, it := range rc.Items {
-		switch {
-		case it.Same:
-			notes = append(notes, "Leaves as it is, the same as the backup: "+it.Target)
-		case it.Exists:
-			notes = append(notes, "Replaces, renaming the file there "+preRestore+"<time> first: "+it.Target)
-		default:
-			notes = append(notes, "Writes: "+it.Target)
-		}
-	}
-	for _, s := range rc.Skipped {
-		notes = append(notes, "left out, in progress: "+s)
-	}
-	for _, u := range rc.Unreadable {
-		notes = append(notes, "not considered, its manifest cannot be read: run "+u)
-	}
-	for _, f := range rc.Missing {
-		notes = append(notes, "not restored, no intact copy in the backups: "+f)
-	}
-	files := "files"
-	if len(rc.Items) == 1 {
-		files = "file"
-	}
 	replaced := 0
 	for _, it := range rc.Items {
 		if it.Exists && !it.Same {
 			replaced++
 		}
 	}
+	files := "files"
+	if len(rc.Items) == 1 {
+		files = "file"
+	}
 	var lines []string
 	if replaced > 0 && len(rc.Items) > 1 {
 		lines = append(lines, fmt.Sprintf("%d of them replace a file there, which is renamed %s<time> first.", replaced, preRestore))
 	}
-	for _, n := range notes {
-		if strings.HasPrefix(n, "left out") || strings.HasPrefix(n, "not ") {
-			lines = append(lines, confirm.Capital(n)+".")
-		}
+	for _, s := range rc.Skipped {
+		lines = append(lines, "Left out, in progress: "+s+".")
+	}
+	for _, u := range rc.Unreadable {
+		lines = append(lines, "Not considered, its manifest cannot be read: run "+u+".")
+	}
+	for _, f := range rc.Missing {
+		lines = append(lines, "Not restored, no intact copy in the backups: "+f+".")
 	}
 	home := func(p string) string { return textfmt.HomePath(p, m.c.Layout().Home) }
 	to := "its original place"
 	if rc.Request.To != "" {
 		to = home(rc.Request.To)
 	}
-	return change.Plan{Target: rc.What, Change: fmt.Sprintf("restore %s (%d %s) to %s", rc.What, len(rc.Items), files, to),
+	return change.Plan{Target: rc.What, What: fmt.Sprintf("restore %s (%d %s) to %s", rc.What, len(rc.Items), files, to),
 		Sentence: fmt.Sprintf("Restore %s (%d %s) from %s to %s?", rc.What, len(rc.Items), files,
 			home(rc.Destination), targetText(rc.Items, to, home)),
-		Lines:  lines,
-		Timing: "now", Notes: notes, Targets: []confirm.Target{{File: "backup.restore"}}, Folder: rc.Request.Folder, NeedsConfirm: true}, nil
+		Lines:   lines,
+		Targets: []confirm.Target{{File: "backup.restore"}}, Folder: rc.Request.Folder, NeedsConfirm: true}, nil
 }
 
 // targetText is where a restore writes: the file of a restore of one file

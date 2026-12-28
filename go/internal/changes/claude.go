@@ -221,25 +221,17 @@ func (m *Module) planClaude(r change.PlanRequest) (change.Plan, error) {
 	if err != nil {
 		return change.Plan{}, err
 	}
-	var notes []string
+	lines := diffLines(w.Diff)
 	if len(others) > 0 {
-		notes = append(notes, "Shared with other listed folders: "+strings.Join(others, ", ")+".")
+		lines = append(lines, "Shared with other listed folders: "+strings.Join(others, ", ")+".")
 	}
 	if w.NoEffect != "" {
-		notes = append(notes, w.NoEffect)
+		lines = append(lines, w.NoEffect)
 	}
 	if view.HeadingOf(w.Path.String()) == view.HeadingSandbox {
 		if line, ok := m.sandboxNow(cc); ok {
-			notes = append(notes, "Now: "+line)
+			lines = append(lines, "Now: "+line)
 		}
-	}
-	lines := append(diffLines(w.Diff), notes...)
-	if w.Creates {
-		notes = append(notes, "Creates the file.")
-	}
-	if cc.Target == "shared" {
-		// A terminal's statement says so in its sentence.
-		notes = append(notes, "The folder's shared file; it may be in its repository.")
 	}
 	timing := claudeTiming(w.Path, w.Op)
 	what := writeText(w.Path.String(), w.Op, w.Value)
@@ -260,7 +252,7 @@ func (m *Module) planClaude(r change.PlanRequest) (change.Plan, error) {
 	if len(about) > 0 {
 		in += " (" + strings.Join(about, ", ") + ")"
 	}
-	return change.Plan{Target: w.File.Path, Change: what + ":\n" + strings.TrimRight(w.Diff, "\n"), Timing: timing, Notes: notes,
+	return change.Plan{Target: w.File.Path, What: what,
 		Sentence: confirm.Capital(what) + in + "; applies " + timing + ".", Lines: lines,
 		NeedsConfirm: true, Targets: []confirm.Target{claudeTarget(w)}, Folder: cc.of(), Content: cc, Details: w.Record()}, nil
 }
@@ -297,14 +289,13 @@ func (m *Module) planClaudeRevert(cc ClaudeContent) (change.Plan, error) {
 	}
 	timing := claudeTiming(rec.Path, rev.Write.Op)
 	what := "write back the value of " + rec.Path.String() + " before nestbox's write"
-	p := change.Plan{Target: rec.File, Change: what + ":\n" + strings.TrimRight(rev.Write.Diff, "\n"), Timing: timing,
+	p := change.Plan{Target: rec.File, What: what,
 		Sentence: confirm.Capital(what) + " in " + values.Home(rec.File) + "; applies " + timing + ".", Lines: diffLines(rev.Write.Diff),
 		NeedsConfirm: true, Targets: []confirm.Target{claudeTarget(rev.Write)}, Folder: cc.of(), Details: rev.Write.Record()}
 	if rev.Changed {
-		p.Notes = []string{fmt.Sprintf("Changed since nestbox wrote it: now %s, before %s. "+
+		p.Lines = append(p.Lines, fmt.Sprintf("Changed since nestbox wrote it: now %s, before %s. "+
 			"Confirming writes back the recorded value; rejecting keeps the present one.",
-			valueWords(rev.Present), valueWords(rec.Before))}
-		p.Lines = append(p.Lines, p.Notes...)
+			valueWords(rev.Present), valueWords(rec.Before)))
 	}
 	return p, nil
 }

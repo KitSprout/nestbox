@@ -163,19 +163,9 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	if refusal != nil {
 		return change.Plan{}, refusal
 	}
-	// The command waits for the service; a session's tools answer at once.
-	timing := fmt.Sprintf("now; waits up to %s for the service to come online", shortDuration(keyAddWait.Get(m.c.Settings())))
-	if r.Caller.Class == decl.ToolProcess {
-		timing = "now; changes_confirm does not wait for the service to come online, 'nestbox status' shows when it is"
-	}
-	notes := m.addNotes(d, key, real)
 	shown := m.homeShort(real)
 	sentence := fmt.Sprintf("Add %s as %s and start its service.", shown, d.Short)
-	lines := notes
 	if x := d.Expires; x != nil {
-		// The expiry is said in the statement's own line; its note is
-		// for the description.
-		lines = lines[:len(lines)-1]
 		sentence += fmt.Sprintf(" It is %s when idle at %s", map[string]string{actionDisable: "disabled", actionRemove: "removed"}[x.Action],
 			whenText(x.At))
 		if x.Action == actionRemove {
@@ -184,14 +174,10 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 		sentence += "."
 	}
 	p := change.Plan{
-		Target:   "folder " + d.Short,
-		Change:   "add " + shown,
-		Timing:   timing,
-		Affected: nil,
-		Notes:    notes,
-		Sentence: sentence,
-		// What else the add does, before the question.
-		Lines:        lines,
+		Target:       "folder " + d.Short,
+		What:         "add " + shown,
+		Sentence:     sentence,
+		Lines:        m.addLines(d, key, real),
 		Targets:      addTargets(real),
 		Folder:       d.Short,
 		NeedsConfirm: true,
@@ -253,18 +239,17 @@ func (m *Module) resumePlan(e entry) change.Plan {
 	key, _ := m.trustKeyOf(e.Short, resolveLoose(e.Path))
 	return change.Plan{
 		Target:   "folder " + e.Short,
-		Change:   fmt.Sprintf("finish adding %s from the first step not done", e.Path),
+		What:     fmt.Sprintf("finish adding %s from the first step not done", e.Path),
 		Sentence: fmt.Sprintf("Finish adding %s as %s from the first step not done, now.", e.Path, e.Short),
-		Timing:   "now", Targets: addTargets(resolveLoose(e.Path)), Folder: e.Short, NeedsConfirm: false,
+		Targets:  addTargets(resolveLoose(e.Path)), Folder: e.Short, NeedsConfirm: false,
 		Details: addDetails{Short: e.Short, Path: e.Path, TrustKey: key, CoversHome: coversHome(key, m.home()),
 			Expires: e.Expires, Resume: true},
 	}
 }
 
-// addNotes are the lines the add confirmation states beside the target and
-// the change: how far the trust reaches and what it means, as Claude Code's own
+// addLines are the lines that an add states below its sentence: how far the trust reaches and what it means, as Claude Code's own
 // question says it, and a warning where the home directory is covered.
-func (m *Module) addNotes(d addDetails, key, real string) []string {
+func (m *Module) addLines(d addDetails, key, real string) []string {
 	what := "the folder and everything under it"
 	if key != real {
 		what = "the whole git repository at " + m.homeShort(key)
@@ -281,24 +266,11 @@ func (m *Module) addNotes(d addDetails, key, real string) []string {
 	case d.CoversHome:
 		notes = append(notes, "Warning: the home directory is part of what is trusted.")
 	}
-	if d.Expires != nil {
-		notes = append(notes, expiryNote(*d.Expires, nil))
-	}
 	return notes
 }
 
 // homeShort writes a path under the home folder with ~.
 func (m *Module) homeShort(p string) string { return textfmt.HomePath(p, m.home()) }
-
-// expiryNote says what an expiry does.
-func expiryNote(x expiry, affected []string) string {
-	s := fmt.Sprintf("Expires at %s: then %s when idle, without asking again; nothing on disk is deleted.",
-		whenText(x.At), map[string]string{actionDisable: "disabled", actionRemove: "removed"}[x.Action])
-	if len(affected) > 0 {
-		s += " Affected now: " + joinItems(affected) + "."
-	}
-	return s
-}
 
 // endedAdd gives back the short name a pending add reserved.
 func (m *Module) endedAdd(r confirm.Record) {

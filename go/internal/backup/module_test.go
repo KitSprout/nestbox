@@ -161,15 +161,9 @@ destination = "`+d+`"
 	var p change.Proposed
 	h.Decode(r, &p)
 	home := func(p string) string { return textfmt.HomePath(p, h.Layout.Home) }
-	if p.State != "pending" || !p.NeedsConfirm || !strings.Contains(p.Description, tr) ||
+	if p.State != "pending" || !p.NeedsConfirm || p.What != "restore session box/web/1 (1 file) to its original place" ||
 		p.Statement != "Restore session box/web/1 (1 file) from "+home(d)+" to "+home(tr)+" (no file there now)?" {
 		t.Fatalf("proposal: %+v", p)
-	}
-	// Before the code nothing is written: the description says what
-	// confirming writes, in the future.
-	if !strings.Contains(p.Description, "Writes: "+tr) || strings.Contains(p.Description, "written") ||
-		!strings.Contains(p.Description, "Change: restore session box/web/1 (1 file) to its original place\n") || !strings.Contains(p.Description, "Takes effect: now\n") {
-		t.Errorf("the description:\n%s", p.Description)
 	}
 	if _, err := os.Stat(tr); err == nil {
 		t.Fatal("the restore wrote before it was confirmed")

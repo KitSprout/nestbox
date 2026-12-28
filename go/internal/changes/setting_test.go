@@ -61,7 +61,7 @@ func TestAChangeOfAServicesFirstSessionSaysWhatItCosts(t *testing.T) {
 		if folder != "" {
 			args["folder"] = folder
 		}
-		return strings.Contains(w.proposed(w.propose(w.entry(), changes.KindSetting, args)).Description, "another computer in the Claude app")
+		return strings.Contains(w.proposed(w.propose(w.entry(), changes.KindSetting, args)).Statement, "another computer in the Claude app")
 	}
 	if !costs("folder.create_session", "true", "web") || !costs("folder.spawn", "session", "web") {
 		t.Error("the cost is not said")
@@ -80,8 +80,8 @@ func TestAStartOptionFromTheEntryAppliesOnlyOnceConfirmedAndRestartsWhenIdle(t *
 		t.Fatalf("not pending: %+v", p)
 	}
 	for _, want := range []string{"folder web", "folder.permission_mode", "next restart", "created afterwards"} {
-		if !strings.Contains(p.Description, want) {
-			t.Fatalf("the description lacks %q:\n%s", want, p.Description)
+		if !strings.Contains(p.Statement, want) {
+			t.Fatalf("the description lacks %q:\n%s", want, p.Statement)
 		}
 	}
 	if keyMode.For(w.o.c.Settings(), "web").Set {
@@ -226,8 +226,8 @@ func TestTheEntrysStartModeIsAnEntryKeyAndDontAskSaysHowToConfirm(t *testing.T) 
 	w := newWorld(t, "")
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.permission_mode", "value": "dontAsk", "folder": "entry"}))
-	if !strings.Contains(p.Description, "entry.permission_mode") || !strings.Contains(p.Description, "confirmed only at a terminal") {
-		t.Fatalf("description:\n%s", p.Description)
+	if !strings.Contains(p.Statement, "entry.permission_mode") || !strings.Contains(p.Statement, "confirmed only at a terminal") {
+		t.Fatalf("description:\n%s", p.Statement)
 	}
 	w.confirmInEntry(p)
 	if v := keyEntryMode.Get(w.o.c.Settings()); v.V != "dontAsk" {
@@ -371,7 +371,7 @@ func TestAnUnrecognizedStartOptionIsAcceptedWaitsForTheFolderToBeIdleAndThenSays
 	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.service.extra_flags", "value": `["--not-a-known-option"]`, "folder": "web", "now": false}))
-	if !p.NeedsConfirm || !strings.Contains(p.Description, "next restart") {
+	if !p.NeedsConfirm || !strings.Contains(p.Statement, "next restart") {
 		t.Fatalf("proposal %+v", p)
 	}
 	w.confirmInEntry(p)

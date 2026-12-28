@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"nestbox/internal/changes/view"
+	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
@@ -127,7 +128,7 @@ var commands = []decl.Command{
 		Flags: []decl.Flag{{Name: "folder", Value: "name",
 			Doc: "the folder to show (entry for the entry); every folder when left out"},
 			{Name: "effective", Doc: "the settings in effect, combined"}}},
-	{Name: "settings set", Brief: "change settings, in a menu or by key", NoFields: true, Cancelled: "Not set.",
+	{Name: "settings set", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "change settings, in a menu or by key", NoFields: true, Cancelled: "Not set.",
 		Examples: []decl.Example{
 			{Line: "nestbox settings set", Doc: "See and change every setting in a menu."},
 			{Line: "nestbox settings set --folder notes", Doc: "Open the menu on the settings of one folder, its model and sandbox among them."},
@@ -150,7 +151,7 @@ var commands = []decl.Command{
 			"when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
 		Flags: []decl.Flag{{Name: "folder", Value: "name", Doc: "the folder whose setting it is (entry for the entry)"},
 			{Name: "now", Doc: "with a key: restart at once, not when the folder is idle"}}},
-	{Name: "settings claude-set", Brief: "write one Claude Code setting", NoFields: true,
+	{Name: "settings claude-set", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "write one Claude Code setting", NoFields: true,
 		Examples: []decl.Example{
 			{Line: "nestbox settings claude-set model sonnet --user", Doc: "Set the model in your user settings."},
 			{Line: `nestbox settings claude-set permissions.allow --add "Bash(git status)" --folder notes`, Doc: "Allow one command in one folder."},

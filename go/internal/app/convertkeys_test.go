@@ -234,8 +234,8 @@ func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 			if !r.OK || json.Unmarshal(r.Data, &p) != nil {
 				t.Fatalf("%+v", r.Error)
 			}
-			if !strings.Contains(p.Description, "entry.service.extra_flags") {
-				t.Errorf("the revert says %q", p.Description)
+			if !strings.Contains(p.Statement, "entry.service.extra_flags") {
+				t.Errorf("the revert says %q", p.Statement)
 			}
 			confirmChange(t, w, p.ID)
 			if got, want := filesOf(t, lay)[hostInData], strings.Replace(before, "service."+flagsLine, c.want, 1); got != want {
@@ -302,8 +302,8 @@ func TestUndoingAnEditOfANameThatHadNoEffectLeavesTheValueInForce(t *testing.T) 
 				if !r.OK || json.Unmarshal(r.Data, &p) != nil {
 					t.Fatalf("%+v", r.Error)
 				}
-				if strings.Contains(p.Description, "extra_flags") {
-					t.Errorf("the revert says %q", p.Description)
+				if strings.Contains(p.Statement, "extra_flags") {
+					t.Errorf("the revert says %q", p.Statement)
 				}
 				id = p.ID
 			}

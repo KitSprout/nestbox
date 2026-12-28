@@ -292,17 +292,14 @@ func (m *Module) planDirect(r change.PlanRequest) (change.Plan, error) {
 		summary = "no setting changes (comments or layout only)"
 	}
 	needs := settings.NeedsConfirmation(diff)
-	timing := timingOf(diff)
-	p := change.Plan{Target: "nestbox's " + f.Name(), Change: summary, Targets: []confirm.Target{{File: f.Name()}}, // the whole file: another edit of it alone is about the same
+	p := change.Plan{Target: "nestbox's " + f.Name(), What: summary, Targets: []confirm.Target{{File: f.Name()}}, // the whole file: another edit of it alone is about the same
 
 		NeedsConfirm: needs, NoExpiry: true, Source: "a direct edit",
-		Sentence: "Keep your edit of nestbox's " + f.Name() + ": " + summary + change.When(timing) + ".",
-		Lines:    alsoLines(affected),
-		Timing:   timing, Old: firstOld(diff), New: firstNew(diff), Affected: affected,
+		Sentence: "Keep your edit of nestbox's " + f.Name() + ": " + summary + change.When(timingOf(diff)) + ".",
+		Lines:    alsoLines(affected), Old: firstOld(diff), New: firstNew(diff),
 		Details: directDetails{Changes: diffDetails(diff), Keys: keysOf(diff), List: list}}
 	if needs {
-		p.Notes = []string{"Rejecting restores the file; the edit is saved in " + m.c.Layout().Rejected() + "."}
-		p.Lines = append(p.Lines, "Answering no restores the file; the edit is saved in "+m.c.Layout().Rejected()+".")
+		p.Lines = append(p.Lines, "Rejecting it restores the file; the edit is saved in "+m.c.Layout().Rejected()+".")
 	}
 	return p, nil
 }
@@ -547,10 +544,10 @@ func (m *Module) planRevertDirect(of string, f settings.File, dc directContent) 
 		summary = "no setting changes"
 	}
 	needs := settings.NeedsConfirmation(diff) || len(rv.List.Adds)+len(rv.List.Removes) > 0
-	return change.Plan{Target: "nestbox's " + f.Name(), Change: summary, Targets: revertTargets(of, f, rv),
+	return change.Plan{Target: "nestbox's " + f.Name(), What: summary, Targets: revertTargets(of, f, rv),
 		Sentence:     "Put back nestbox's " + f.Name() + ": " + summary + change.When(timingOf(diff)) + ".",
 		Lines:        alsoLines(affected),
-		NeedsConfirm: needs, Timing: timingOf(diff), Old: firstOld(diff), New: firstNew(diff), Affected: affected,
+		NeedsConfirm: needs, Old: firstOld(diff), New: firstNew(diff),
 		Details: directDetails{Changes: diffDetails(diff), Keys: keysOf(diff), List: rv.List}}, nil
 }
 

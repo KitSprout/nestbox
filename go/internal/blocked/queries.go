@@ -181,8 +181,8 @@ func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
 		Sentence: fmt.Sprintf("Delete the kept content (%s) of %s, a %s %s to %s refused (%s) at %s?",
 			textfmt.Size(int64(e.Size)), e.ID, orElse(e.Kind, "input"), orDash(e.Sender), orDash(e.Target), orDash(e.Reason),
 			textfmt.Time(e.At, time.Local)),
-		Change: fmt.Sprintf("delete the content of %s (%s)", e.ID, textfmt.Size(int64(e.Size))),
-		Timing: "now", Targets: []confirm.Target{{File: "blocked/" + e.ID}}, NeedsConfirm: true}, nil
+		What:    fmt.Sprintf("delete the content of %s (%s)", e.ID, textfmt.Size(int64(e.Size))),
+		Targets: []confirm.Target{{File: "blocked/" + e.ID}}, NeedsConfirm: true}, nil
 }
 
 // deletedOutcome is the result line of a confirmed deletion.

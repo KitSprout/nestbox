@@ -7,7 +7,6 @@
   "target": "folder web",
   "state": "applied",
   "reason": null,
-  "statement": "Change chg-8AAA",
   "what": "folder.start.mode: auto -\u003e plan",
   "folder": "web",
   "asked_by": "studio/entry/1",
@@ -15,9 +14,12 @@
   "created_at": "2026-12-31T07:00:00Z",
   "decided_at": "2026-12-31T07:01:00Z",
   "applied_at": "2026-12-31T07:01:01Z",
+  "expires_at": null,
+  "statement": "Set folder.start.mode from auto to plan for folder web now.",
   "old": null,
   "new": null,
   "revert_of": null,
   "reverted_by": "chg-9ABC",
-  "expires_at": null
+  "waits_for": null,
+  "output": null
 }

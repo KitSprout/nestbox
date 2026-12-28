@@ -16,8 +16,8 @@
     "to": "現在檢查並開始更新 Claude Code 與 Nestbox；資料夾依 update.restart 的設定切換版本，但需要停止所有服務的 Nestbox 版本會立刻切換，並中斷所有回合；結果稍後出現在狀態與事件。"
   },
   "changes_confirm/doc": {
-    "en": "Confirm a pending nestbox change by its id and the description it was proposed with; it answers at once, and status shows when an added folder's service is online.",
-    "to": "用 id 和提出時的說明確認一項等候中的變更；它會立刻回覆，加入的資料夾服務何時上線看 status。"
+    "en": "Confirm a pending nestbox change by its id and the text changes_propose gave: Claude Code shows the user that text and asks, so call it at once, without asking them first; status shows when an added folder's service is online.",
+    "to": "用 id 和 changes_propose 給的文字確認一項等候中的變更：Claude Code 會把這段文字顯示給使用者並詢問，所以直接呼叫，不要先另外問；加入的資料夾服務何時上線看 status。"
   },
   "events_ack/doc": {
     "en": "Mark an open event handled by its id; it closes and your session is recorded as who marked it.",

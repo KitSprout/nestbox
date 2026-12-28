@@ -203,14 +203,10 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		targetText = "the entry"
 	}
 	timing := effectText(t.key.Effect(), sc.Now)
-	p := change.Plan{Target: targetText, Change: t.key.Name() + ": " + values.Change(old, now),
+	return change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
 		Sentence: settingSentence(t, targetText, old, now, timing, r.Caller.Class == decl.Terminal),
-		Timing:   timing, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
-		Targets: []confirm.Target{t.written()}, Folder: t.of(), Content: sc, Old: old, New: now}
-	if p.Notes = append(modeNotes(t, now), startNotes(t, old, now)...); len(p.Notes) > 0 {
-		p.Lines = p.Notes
-	}
-	return p, nil
+		Lines:    append(modeNotes(t, now), startNotes(t, old, now)...), NeedsConfirm: t.key.Confirm() == decl.Confirmed,
+		Targets: []confirm.Target{t.written()}, Folder: t.of(), Content: sc, Old: old, New: now}, nil
 }
 
 // written is the target as the record of a change has it.
@@ -337,7 +333,7 @@ func timingOf(d []settings.Change) string {
 	worst := decl.Now
 	for _, c := range d {
 		if c.Key == nil {
-			return "start options this version does not recognise take effect after a restart"
+			return "after a restart, as it has start options this version does not recognise"
 		}
 		if c.Key.Effect() > worst {
 			worst = c.Key.Effect()

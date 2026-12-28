@@ -58,12 +58,12 @@ func (m *Module) planExpiry(r change.PlanRequest) (change.Plan, error) {
 		return change.Plan{}, err
 	}
 	p := change.Plan{Target: "the expiry of folder " + e.Short, Targets: folderTargets(e.Short, "expires"), Folder: e.Short, NeedsConfirm: true,
-		Timing: "now", Old: expiryString(e.Expires)}
+		Old: expiryString(e.Expires)}
 	if xc.Cancel {
 		if e.Expires == nil {
 			return change.Plan{}, refuse("no_expiry", "The folder %s has no expiry; there is nothing to cancel.", e.Short)
 		}
-		p.Change = fmt.Sprintf("expiry: cancelled (was %s at %s)", e.Expires.Action, whenText(e.Expires.At))
+		p.What = fmt.Sprintf("expiry: cancelled (was %s at %s)", e.Expires.Action, whenText(e.Expires.At))
 		p.Sentence = fmt.Sprintf("Cancel the expiry of %s (%s at %s)?", e.Short, e.Expires.Action, whenText(e.Expires.At))
 		p.Details = expiryDetails{}
 		return p, nil
@@ -73,14 +73,13 @@ func (m *Module) planExpiry(r change.PlanRequest) (change.Plan, error) {
 		return change.Plan{}, err
 	}
 	p.New = expiryString(x)
-	p.Change = fmt.Sprintf("expiry: %s at %s", x.Action, whenText(x.At))
+	p.What = fmt.Sprintf("expiry: %s at %s", x.Action, whenText(x.At))
 	if e.Expires != nil {
-		p.Change += fmt.Sprintf(" (was %s at %s)", e.Expires.Action, whenText(e.Expires.At))
+		p.What += fmt.Sprintf(" (was %s at %s)", e.Expires.Action, whenText(e.Expires.At))
 	}
 	var affected []string
 	if x.Action == actionRemove {
 		affected = m.c.Impact(e.Short, core.ImpactRemove)
-		p.Affected = affected
 	}
 	p.Sentence = fmt.Sprintf("%s %s when idle at %s", capital(x.Action), e.Short, whenText(x.At))
 	if x.Action == actionRemove {
@@ -94,7 +93,6 @@ func (m *Module) planExpiry(r change.PlanRequest) (change.Plan, error) {
 		p.Sentence += " (nothing on disk is deleted)"
 	}
 	p.Sentence = withAffected(p.Sentence+"?", affected)
-	p.Notes = []string{"At that time, once the folder is idle, this is done without asking again; nothing on disk is deleted."}
 	p.Details = expiryDetails{Expires: x}
 	return p, nil
 }

@@ -63,7 +63,7 @@ func (s *Sample) Declare(d *decl.Decl) {
 			Doc: "Read the values of the sample module."})
 	d.Command(
 		decl.Command{Name: "sample set", Examples: []decl.Example{{Line: "nestbox sample set one 1", Doc: "Set a value."}}, Synopsis: "nestbox sample set <target> <value> [--now] [--yes]",
-			Kind: decl.CommandChange, Op: "sample_set", Group: "sample", Help: "Set one value of the sample module.",
+			Kind: decl.CommandChange, JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Op: "sample_set", Group: "sample", Help: "Set one value of the sample module.",
 			Flags: []decl.Flag{{Name: "now", Doc: "apply without a confirmation"}, {Name: "yes", Doc: "apply without the question"}}},
 		decl.Command{Name: "sample show", Examples: []decl.Example{{Line: "nestbox sample show", Doc: "Show the values."}}, Synopsis: "nestbox sample show [<target>]", Kind: decl.CommandQuery,
 			Op: "sample_get", Group: "sample", Help: "Show the values of the sample module.",
@@ -103,7 +103,7 @@ func (s *Sample) Start(c core.Core) error {
 			s.mu.Lock()
 			old := s.values[sc.Target]
 			s.mu.Unlock()
-			return change.Plan{Target: "sample " + sc.Target, Change: "value " + sc.Value, Timing: "now",
+			return change.Plan{Target: "sample " + sc.Target, What: "value " + sc.Value, Timing: "now",
 				Targets: []confirm.Target{{File: "sample:" + sc.Target}}, NeedsConfirm: !sc.Now, Old: old, New: sc.Value}, nil
 		},
 		Apply: func(a *change.Applying) {

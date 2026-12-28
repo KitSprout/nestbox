@@ -109,6 +109,7 @@ func (h *menuHost) Propose(e setmenu.Edits) (setmenu.Plan, error) {
 	if err := errors.Join(resp.DecodeData(&h.made), resp.DecodeData(&plan)); err != nil {
 		return plan, errors.New("the warden's answer could not be read")
 	}
+	h.made.raw = resp.Data
 	return plan, nil
 }
 

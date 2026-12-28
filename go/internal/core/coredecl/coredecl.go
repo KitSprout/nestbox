@@ -179,7 +179,7 @@ var ops = []decl.Op{
 	{Name: OpPropose, Kind: decl.Change, Args: change.ProposeArgs{}, Reply: change.Proposed{},
 		Doc: "Propose a nestbox change, or apply one that needs no confirmation."},
 	{Name: OpConfirm, Kind: decl.Change, Args: change.ConfirmArgs{}, Reply: change.StateReply{},
-		Doc: "Confirm a pending change: with its description from the entry, with the code from a terminal."},
+		Doc: "Confirm a pending change: from the entry with its statement, which Claude Code's question showed, from a terminal after the yes."},
 	{Name: OpReject, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.StateReply{},
 		Doc: "Withdraw or reject a pending change."},
 	{Name: OpRevert, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.Proposed{},
@@ -212,10 +212,10 @@ var tools = []decl.Tool{
 	{Name: ToolPropose, Op: OpPropose, Render: change.RenderProposed, Alone: "each kind of change has a command of its own", Confirm: decl.Propose, EntryOnly: true, Group: "changes",
 		Description: "Propose a nestbox change, or apply one that needs no confirmation.", Proposes: true},
 	{Name: ToolConfirm, Op: OpConfirm, Command: "changes confirm", Confirm: decl.Asks, EntryOnly: true, Group: "changes",
-		Description: "Confirm a pending nestbox change by its id and the description it was proposed with; it answers at once, " +
-			"and status shows when an added folder's service is online.",
+		Description: "Confirm a pending nestbox change by its id and the text changes_propose gave: Claude Code shows the user that text and asks, " +
+			"so call it at once, without asking them first; status shows when an added folder's service is online.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
-			`"description":{"type":"string"}},"required":["id","description"]}`)},
+			`"description":{"type":"string","description":"The text of the change as changes_propose gave it, word for word: what the user is asked."}},"required":["id","description"]}`)},
 	{Name: ToolReject, Op: OpReject, Command: "changes reject", Confirm: decl.NoConfirm, EntryOnly: true, Group: "changes",
 		Description: "Withdraw or reject a pending nestbox change by its id.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
@@ -227,7 +227,7 @@ var tools = []decl.Tool{
 
 var commands = []decl.Command{
 	{Name: "changes", JSON: change.ListReply{}, Schema: 3, TextOfReply: true, Answer: change.AnswerList,
-		Verbose: []string{"rows.statement", "rows.revert_of", "rows.reverted_by"}, Brief: "list changes waiting for your answer",
+		Verbose: []string{"rows.statement", "rows.old", "rows.new", "rows.revert_of", "rows.reverted_by", "rows.waits_for", "rows.output"}, Brief: "list changes waiting for your answer",
 		Examples: []decl.Example{
 			{Line: "nestbox changes", Doc: "List what waits for your answer.", Output: "changes"},
 			{Line: "nestbox changes --all --limit 100", Doc: "List the last 100 changes in every state."},
@@ -252,7 +252,7 @@ var commands = []decl.Command{
 		},
 		Synopsis: "nestbox changes show <id>", Kind: decl.CommandQuery, Op: OpShow,
 		Group: "changes", Help: "Show one recorded change and its state.", Render: renderJSON},
-	{Name: "changes confirm", Brief: "confirm a pending change",
+	{Name: "changes confirm", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "confirm a pending change",
 		Examples: []decl.Example{
 			{Line: "nestbox changes confirm chg-7K3M", Doc: "Read a pending change and apply it by answering y.", Output: "changes-confirm"},
 		},
@@ -260,7 +260,7 @@ var commands = []decl.Command{
 		Synopsis: "nestbox changes confirm <id>", Kind: decl.CommandConfirm, Op: OpConfirm,
 		Group: "changes", Render: change.RenderState,
 		Help: "Show a pending change and confirm it when you answer yes."},
-	{Name: "changes reject", Brief: "reject a pending change, or end a stalled one",
+	{Name: "changes reject", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "reject a pending change, or end a stalled one",
 		Examples: []decl.Example{
 			{Line: "nestbox changes reject chg-7K3M", Doc: "Turn a pending change down, so that nothing is applied."},
 		},
@@ -268,7 +268,7 @@ var commands = []decl.Command{
 			"steps already made stay.",
 		Synopsis: "nestbox changes reject <id>", Kind: decl.CommandConfirm, Op: OpReject,
 		Group: "changes", Help: "Reject a pending change.", Render: change.RenderState},
-	{Name: "changes revert", Brief: "undo a recorded change",
+	{Name: "changes revert", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "undo a recorded change",
 		Examples: []decl.Example{
 			{Line: "nestbox changes revert chg-7K3M", Doc: "Put back what an applied change replaced."},
 		},
@@ -442,6 +442,12 @@ UPDATE changes SET folder = CASE
 	WHEN target LIKE 'folder %' THEN substr(target, length('folder ') + 1)
 	WHEN target = 'the entry' THEN 'entry'
 	ELSE '' END;`},
+	// A change has one text, its statement, and one line of what it changes. The
+	// converter of the changes writes that line and the statement's hash into the two
+	// columns of the text that a session was shown before, which are named so since.
+	{Version: 7, MinReader: 2, SQL: `
+ALTER TABLE changes RENAME COLUMN description TO what;
+ALTER TABLE changes RENAME COLUMN description_hash TO statement_hash;`},
 }
 
 // limits are the stated limits of confirmation.

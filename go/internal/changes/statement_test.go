@@ -30,8 +30,8 @@ func TestASettingIsStatedShortAndAClaudeCodeSettingKeepsItsChangedLines(t *testi
 		t.Errorf("Claude Code setting:\n%s", p.Statement)
 	}
 	for _, header := range []string{"--- ", "+++ ", "@@ "} {
-		if strings.Contains(p.Statement, header) || strings.Contains(p.Description, header) {
-			t.Errorf("a diff header %q:\n%s\n%s", header, p.Statement, p.Description)
+		if strings.Contains(p.Statement, header) || strings.Contains(p.Statement, header) {
+			t.Errorf("a diff header %q:\n%s\n%s", header, p.Statement, p.Statement)
 		}
 	}
 }

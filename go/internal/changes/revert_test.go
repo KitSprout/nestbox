@@ -131,8 +131,8 @@ func TestRevertingAValueChangedSinceShowsBothValues(t *testing.T) {
 	first := l.Changes[0].ID
 	w.proposed(w.Call(coretest.Terminal(), true, "setting", map[string]string{"key": "usage.interval", "value": "30m"}))
 	p := w.revert(first)
-	if !strings.Contains(p.Description, `"30m"`) || !strings.Contains(p.Description, `"20m"`) {
-		t.Fatalf("the description does not show both values:\n%s", p.Description)
+	if !strings.Contains(p.Statement, `"30m"`) || !strings.Contains(p.Statement, `"20m"`) {
+		t.Fatalf("the description does not show both values:\n%s", p.Statement)
 	}
 }
 

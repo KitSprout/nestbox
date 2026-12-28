@@ -41,27 +41,6 @@ const (
 	stepRevoked = "revoked"
 )
 
-// trustFate says in a sentence what removing the folder does to the trust
-// recorded for it.
-func (m *Module) trustFate(short string) string {
-	var row trustRow
-	var have bool
-	_ = m.c.Tx(func(tx txn) error {
-		var err error
-		row, have, err = trustOf(tx, short)
-		return err
-	})
-	switch {
-	case !have:
-		return "nestbox recorded no trust for it, so none is taken back."
-	case len(remove(row.Folders, short)) > 0:
-		return "Trust for " + row.Key + " stays: another listed folder uses it."
-	case row.Predates:
-		return "Trust for " + row.Key + " was there before nestbox added the folder, so it stays."
-	}
-	return "Trust for " + row.Key + ", written by nestbox, is taken back; Claude Code asks again when you open that path by hand."
-}
-
 // trustShort is what becomes of a removed folder's trust, in the clause of
 // the statement: taken back when nestbox wrote it for this folder alone.
 func (m *Module) trustShort(short string) string {
@@ -95,18 +74,11 @@ func (m *Module) planRemove(r change.PlanRequest) (change.Plan, error) {
 	}
 	affected := m.c.Impact(e.Short, core.ImpactRemove)
 	p := change.Plan{Target: "folder " + e.Short, Targets: folderTargets(e.Short), Folder: e.Short, NeedsConfirm: true,
-		Change:   "remove " + m.homeShort(e.Path),
+		What:     "remove " + m.homeShort(e.Path),
 		Sentence: fmt.Sprintf("Remove %s from the list when it is idle. Nothing on disk is deleted; %s.", e.Short, m.trustShort(e.Short)),
 		Lines:    alsoLines(affected),
-		Timing:   "when the folder is idle",
-		Affected: affected,
-		// The messages and rules it affects are in the affected lines, with
-		// their counts, only when there are any.
-		Notes: []string{"Its service stops, its sessions are marked as of a removed folder and its short name is " +
-			"never used again; nothing on disk is deleted.", m.trustFate(e.Short)},
-		Details: removeDetails{Path: e.Path}}
+		Details:  removeDetails{Path: e.Path}}
 	if rc.Now {
-		p.Timing = "now, even in the middle of a turn"
 		p.Sentence = fmt.Sprintf("Remove %s from the list now, even in the middle of a turn. Nothing on disk is deleted; %s.",
 			e.Short, m.trustShort(e.Short))
 	}

@@ -28,9 +28,9 @@ func TestAddingAFolderNeedsOneConfirmationAndDoesNothingBefore(t *testing.T) {
 	if _, ok := w.keeperSpec("web"); ok {
 		t.Fatal("the keeper was told of the folder before the confirmation")
 	}
-	for _, want := range []string{"Target: folder web", "add " + web, "This trusts the folder and everything under it, except git repositories nested in it."} {
-		if !strings.Contains(p.Description, want) {
-			t.Errorf("the confirmation lacks %q:\n%s", want, p.Description)
+	for _, want := range []string{"Add " + web + " as web and start its service.\n", "This trusts the folder and everything under it, except git repositories nested in it."} {
+		if !strings.Contains(p.Statement, want) {
+			t.Errorf("the confirmation lacks %q:\n%s", want, p.Statement)
 		}
 	}
 	w.confirm(p)
@@ -65,7 +65,7 @@ func TestTheEntryAddsAFolderWithItsChangeToolsAndTheDescription(t *testing.T) {
 	if got := w.h.Tool("web", "c2", coredecl.ToolPropose, change.ProposeArgs{Kind: folders.KindAdd, Content: content}); got.OK {
 		t.Fatal("a folder's session proposed an add")
 	}
-	r = w.h.Tool("entry", "c1", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Description})
+	r = w.h.Tool("entry", "c1", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Statement})
 	if !r.OK {
 		t.Fatalf("confirm: %+v", r.Error)
 	}
@@ -172,8 +172,7 @@ func TestAProposedAddTakesANameAndRefusesAFieldItDoesNotHave(t *testing.T) {
 	r := propose(folders.KindAdd, `{"path":"`+web+`","folder":"site"}`)
 	var p change.Proposed
 	w.h.Decode(r, &p)
-	if !strings.Contains(p.Description, "folder site") || strings.Contains(p.Description, "waits up to") ||
-		!strings.Contains(p.Description, "changes_confirm does not wait") {
+	if p.Folder != "site" || !strings.HasPrefix(p.Statement, "Add "+web+" as site and start its service.\n") {
 		t.Errorf("proposal %+v", p)
 	}
 	for _, c := range []string{`{"path":"` + web + `","name":"site"}`, `{"path":"` + web + `","yes":true}`, `{"path":"` + web + `","expires":{"at":"1d","then":"remove"}}`,

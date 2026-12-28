@@ -1,7 +1,7 @@
 // Package confirm holds the rules of nestbox changes that go through the
 // user, as pure functions over a change's record, and the record's storage
-// in the core's changes table: ids, the description and its hash, the
-// statement a terminal asks about, the states a change moves through, the checks of a
+// in the core's changes table: ids, the statement a yes is asked
+// for and its hash, the states a change moves through, the checks of a
 // confirmation, superseding, expiry and the retries of a confirmed change
 // that fails partway. The core's confirmation service carries them out.
 package confirm
@@ -59,31 +59,31 @@ func (s State) Ended() bool { return s != Pending && s != Applying }
 
 // Record is one change as the changes table keeps it.
 type Record struct {
-	ID              string
-	Kind            string
-	Target          string   // what it changes, in words
-	Targets         []Target // what it writes
-	Folder          string   // the folder it is for, by its short name; "" for the host, or for several
-	Content         string   // the change itself, as the kind's JSON
-	Description     string   // what a session's confirmation states, in full
-	Statement       string   // what a terminal asks about, short
-	DescriptionHash string
-	Source          string // where it came from: a session, the terminal, a direct edit, a revert
-	AskedBy         string
-	NeedsConfirm    bool
-	State           State
-	Reason          string
-	Created         time.Time
-	Expires         time.Time // zero: never expires (a direct edit)
-	Decided         time.Time // confirmed, rejected, expired or superseded
-	AppliedAt       time.Time
-	ConfirmedBy     string
-	Progress        string // the kind's own marker of the last step done
-	Failures        int
-	NextTry         time.Time
-	Old, New        string // for a setting applied at once: the old and the new value
-	Details         string // the kind's details as JSON: a Claude Code setting's file, key path, before and written
-	RevertOf        string
+	ID            string
+	Kind          string
+	Target        string   // what it changes, in words
+	Targets       []Target // what it writes
+	Folder        string   // the folder it is for, by its short name; "" for the host, or for several
+	Content       string   // the change itself, as the kind's JSON
+	What          string   // what it changes, in one line, as a list shows it
+	Statement     string   // what a confirmation states, whoever is asked
+	StatementHash string
+	Source        string // where it came from: a session, the terminal, a direct edit, a revert
+	AskedBy       string
+	NeedsConfirm  bool
+	State         State
+	Reason        string
+	Created       time.Time
+	Expires       time.Time // zero: never expires (a direct edit)
+	Decided       time.Time // confirmed, rejected, expired or superseded
+	AppliedAt     time.Time
+	ConfirmedBy   string
+	Progress      string // the kind's own marker of the last step done
+	Failures      int
+	NextTry       time.Time
+	Old, New      string // for a setting applied at once: the old and the new value
+	Details       string // the kind's details as JSON: a Claude Code setting's file, key path, before and written
+	RevertOf      string
 }
 
 // draw returns n characters drawn from the id alphabet.
@@ -110,76 +110,34 @@ func NewID(taken func(string) bool) string {
 	}
 }
 
-// Hash is the hex SHA-256 of a description, kept with it.
-func Hash(description string) string {
-	sum := sha256.Sum256([]byte(description))
+// Hash is the hex SHA-256 of a statement, kept with it.
+func Hash(statement string) string {
+	sum := sha256.Sum256([]byte(statement))
 	return hex.EncodeToString(sum[:])
 }
 
-// Describe writes the description of a change: its id, target, change,
-// source, when it takes effect, what else it affects, and whether the
-// proposing session read other sessions' messages in its current
-// turn.
-func Describe(id string, p Parts) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Change %s\n", id)
-	fmt.Fprintf(&b, "Target: %s\n", p.Target)
-	fmt.Fprintf(&b, "Change: %s\n", p.Change)
-	fmt.Fprintf(&b, "Source: %s\n", p.Source)
-	fmt.Fprintf(&b, "Takes effect: %s\n", p.Timing)
-	if len(p.Affected) > 0 {
-		fmt.Fprintf(&b, "Also affects: %s\n", strings.Join(p.Affected, "; "))
-	}
-	for _, n := range p.Notes {
-		fmt.Fprintf(&b, "%s\n", n)
-	}
-	switch {
-	case p.FromSession && p.ReadOthers:
-		b.WriteString("Read other sessions' messages in the turn that asked: yes\n")
-	case p.FromSession:
-		b.WriteString("Read other sessions' messages in the turn that asked: no\n")
-	}
-	return b.String()
-}
-
-// What is the first line of a description's Change: what the change does,
-// in one line; "" when the description has none.
-func What(description string) string {
-	for _, l := range strings.Split(description, "\n") {
-		if s, ok := strings.CutPrefix(l, "Change: "); ok {
-			// A Claude Code setting's change goes on with its changed
-			// lines after a colon; the line alone ends before it.
-			return strings.TrimSuffix(strings.TrimSpace(s), ":")
-		}
-	}
-	return ""
-}
-
-// Parts are the pieces of a description and of a statement.
+// Parts are the pieces of a statement.
 type Parts struct {
-	Target, Change, Source, Timing string
-	Affected, Notes                []string
-	FromSession                    bool // proposed by a session, so the read mark is stated
-	ReadOthers                     bool
-	// Sentence is the kind's statement for a terminal: target, change and
-	// when in one sentence; "" makes one of those parts.
+	Target, What, Timing string
+	// Sentence is the kind's sentence: target, change and when; "" makes one of
+	// those parts.
 	Sentence string
-	// Lines are what a terminal also states before the question (how far
-	// an add's trust reaches, a Claude Code setting's changed lines).
+	// Lines are what is stated below it: how far an add's trust reaches, a Claude
+	// Code setting's changed lines, what else the change ends.
 	Lines []string
-	// Terminal says the source is the terminal that is asked: the statement
-	// leaves it out.
-	Terminal bool
+	// ReadOthers says that a session asked, and read other sessions' messages in the
+	// turn in which it did.
+	ReadOthers bool
 	// RevertOf is the change a revert undoes.
 	RevertOf string
 }
 
-// Statement is what a terminal asks the user to confirm, short: the kind's
-// sentence naming the target, the change and when (one made of those parts
-// when the kind gives none) with the change a revert undoes, the kind's
-// lines, and, when the proposing session read other sessions' messages in
-// the turn that asked, that it did. Who asked and when is said by the
-// command that asks; the change id is not in it.
+// Statement is what the user is asked to confirm, one text for a terminal and for
+// the question that Claude Code asks, and short: the kind's sentence naming the
+// target, the change and when, with the change that a revert undoes, the kind's
+// lines, and that the session which asked read other sessions' messages, where it
+// did. A sentence alone may be the question itself. The change's id and who asked are not in it: a session's question stands in
+// the session that asked, and a terminal that asks about another's change says it.
 func Statement(p Parts) string {
 	sentence := p.Sentence
 	if sentence == "" {
@@ -195,8 +153,11 @@ func Statement(p Parts) string {
 		}
 	}
 	lines := append([]string{sentence}, p.Lines...)
-	if p.FromSession && p.ReadOthers {
-		lines = append(lines, "In the turn that asked, it read other sessions' messages.")
+	if p.ReadOthers {
+		lines = append(lines, "The session that asked read other sessions' messages in the same turn.")
+	}
+	if s, asks := strings.CutSuffix(sentence, "?"); asks && len(lines) > 1 {
+		lines[0] = s + "." // the question comes after the lines
 	}
 	return strings.Join(lines, "\n")
 }
@@ -208,7 +169,7 @@ func sentenceOf(p Parts) string {
 	if timing == "" {
 		timing = "now"
 	}
-	return Capital(p.Change) + " for " + p.Target + " " + timing + "."
+	return Capital(p.What) + " for " + p.Target + " " + timing + "."
 }
 
 // Capital writes s with its first letter in capitals.
@@ -242,15 +203,15 @@ func notPending(r Record) *Refusal {
 	return refusal("change_not_pending", "Change %s is not pending; it is %s.", r.ID, r.State)
 }
 
-// CheckDescription checks a confirmation from a session: the change is
-// pending and needs confirmation, and the description given is the one it
-// was proposed with, word for word: how it is spaced and broken into lines is
+// CheckStatement checks a confirmation from a session: the change is
+// pending and needs confirmation, and the text given is its statement, word for
+// word: how it is spaced and broken into lines is
 // not compared, since a text that is shown and typed again does not keep it.
-func CheckDescription(r Record, description string, now time.Time) *Refusal {
+func CheckStatement(r Record, given string, now time.Time) *Refusal {
 	if e := checkPending(r, now); e != nil {
 		return e
 	}
-	if !sameWords(description, r.Description) || Hash(r.Description) != r.DescriptionHash {
+	if !sameWords(given, r.Statement) || Hash(r.Statement) != r.StatementHash {
 		return refusal("description_mismatch", "The description does not match change %s; show it again "+
 			"and confirm what it says.", r.ID)
 	}
