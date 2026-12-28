@@ -146,6 +146,9 @@ func copiesUnread(dir string, found bool) *OlderError {
 
 // AllowCopies is what lets this program read the copies.
 func (e *OlderError) AllowCopies() string {
+	if to, err := os.Readlink(e.Copies); err == nil && fsx.LeadsNowhere(e.Copies) != nil {
+		return "bring back " + to + ", which that folder is a link to, or remove the link if there are no copies"
+	}
 	if fi, err := os.Stat(e.Copies); errors.Is(err, fs.ErrNotExist) || err == nil && !fi.IsDir() {
 		return "bring that folder back, or remove what is in its place if there are no copies"
 	}
