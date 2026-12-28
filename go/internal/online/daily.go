@@ -282,7 +282,7 @@ func (m *Module) settle(folder string) {
 	loc := m.location()
 	t := m.track(folder)
 	en, online, version := m.look(folder)
-	srv, _ := m.c.Facts().Service(ipc.Folder(folder))
+	srv, _ := m.c.Servers().State(folder)
 	running := srv.State == ipc.StateRunning
 	if !m.recording() {
 		if t.open || !t.gapFrom.IsZero() || t.kept.State != "" && t.kept.State != stateUnobserved && t.kept.State != stateRemoved {

@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/keeperlink"
 	"nestbox/internal/core/launchspec"
 	"nestbox/internal/core/reportdoc"
+	"nestbox/internal/core/serverholder"
 	"nestbox/internal/core/services"
 	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/core/socket"
@@ -52,6 +53,9 @@ type Options struct {
 	// keeper (KeeperPID); nil uses the system's.
 	Proc      proc.Proc
 	KeeperPID int
+	// ServerHolder holds the servers of some folders in the keeper's place; nil: of
+	// none.
+	ServerHolder serverholder.Other
 	// Socket serves the local socket at the layout's path.
 	Socket bool
 	// Passed is called when the stored data can no longer go back to what it was
@@ -179,7 +183,9 @@ type Warden struct {
 	holds  map[ipc.Service]map[holdKey]time.Time
 	waits  map[ipc.Service][]whenidle.Wait
 	keeper keeperState
-	book   *services.Book // the record of each service
+	// servers is who holds the folders' servers, and how they are asked.
+	servers *serverholder.Desk
+	book    *services.Book // the record of each service
 	// serviceLogs writes the log of each service.
 	serviceLogs *services.Log
 
@@ -257,6 +263,11 @@ func New(o Options, mods ...Module) (*Warden, error) {
 	}
 	w.host = hostName(o.Host, keys, w.set)
 	w.changes = change.New(changeWarden{w})
+	w.servers = serverholder.New(serverholder.Options{Facts: &w.facts.Facts, Other: o.ServerHolder,
+		Keeper: serverholder.Keeper{Send: w.sendKeeper, PID: o.KeeperPID},
+		Held:   func(of ipc.Service) bool { return len(w.holds[of]) > 0 },
+		First:  func() bool { return w.keeper.first != (ipc.Service{}) },
+		Post:   func(f func()) { w.post(func() { w.handle("core.server", "output", f) }) }})
 	w.book = services.NewBook(services.Options{Now: w.clk.Now,
 		At: func(t time.Time, f func()) func() {
 			tm := w.at(t, Observe, "service_steady", f)
@@ -268,10 +279,8 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		Listed: func(of ipc.Service) bool { return slices.Contains(w.services(), of) },
 		Ended:  func(e services.End) { w.serviceLogs.Ended(e) }})
 	w.serviceLogs = services.NewLog(services.LogOptions{Clock: w.clk,
-		Path: func(of ipc.Service) string { return o.Layout.ServiceLog(of.Parts()) },
-		Output: func(of ipc.Service, done func(ipc.Message)) {
-			w.sendKeeper(ipc.Message{Type: ipc.TypeGetOutput, Service: of}, done)
-		},
+		Path:   func(of ipc.Service) string { return o.Layout.ServiceLog(of.Parts()) },
+		Output: w.servers.OutputOf,
 		Work: func(fn func() error, done func(error)) {
 			w.work("service_log", 0, func(context.Context) (any, error) { return nil, fn() }, func(_ any, err error) { done(err) })
 		},
@@ -442,6 +451,7 @@ func (w *Warden) connect() {
 			})
 		})
 	}
+	w.connectServers()
 	if w.o.KeeperLink != nil {
 		w.sayHelloAfterGates()
 		w.at(w.clk.Now().Add(w.scaled(healthInterval)), Observe, "keeper_health", w.healthCheck)

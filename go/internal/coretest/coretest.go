@@ -88,6 +88,8 @@ type Options struct {
 	WorkerTakes func(name string) time.Duration
 	// KeeperPID is the keeper's pid the warden signals when it hangs.
 	KeeperPID int
+	// Holder holds the servers of its folders in the keeper's place.
+	Holder *FakeHolder
 	// Before runs on the data location before the warden starts: to plant
 	// a damaged database, say.
 	Before func(layout.Layout)
@@ -215,6 +217,9 @@ func (h *Harness) start() {
 		}}
 	if h.Keeper != nil {
 		opts.KeeperLink = h.Keeper
+	}
+	if h.o.Holder != nil {
+		opts.ServerHolder = h.o.Holder
 	}
 	w, err := core.New(opts, mods...)
 	if err != nil {

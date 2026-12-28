@@ -101,7 +101,7 @@ func (s Services) SpecWaits(of ipc.Service) bool { return s.h.w.specWaits(of) }
 // that waits it is said with the action (whenidle.Action).
 func (s Services) OnPurpose(of ipc.Service) { s.h.w.book.OnPurpose(of) }
 
-// All lists every service the keeper is to hold, those that cannot start yet too.
+// All lists every service there is to be, those that cannot start yet too.
 func (s Services) All() []ipc.Service { return s.h.w.services() }
 
 // Record is what is known of the service's runs; false before it ran.
@@ -122,7 +122,8 @@ func (s Services) DebugLog(folder string) string {
 }
 
 // Keeper sends a message to the keeper; done, when not nil, gets its answer
-// (ack or output).
+// (ack or output). The server of a folder is asked and ordered through
+// Core.Servers.
 func (s Services) Keeper(m ipc.Message, done func(ipc.Message)) { s.h.w.sendKeeper(m, done) }
 
 type holdKey struct{ module, reason string }
@@ -235,12 +236,14 @@ func (w *Warden) loadHolds() error {
 	})
 }
 
-// allHolds is every hold in the keeper's form, in a fixed order.
+// allHolds is every hold on a service of the keeper's in its form, in a fixed order.
 func (w *Warden) allHolds() []ipc.Hold {
 	var out []ipc.Hold
 	for _, of := range slices.SortedFunc(maps.Keys(w.holds), ipc.CompareServices) {
 		for _, h := range w.Holds(of) {
-			out = append(out, ipc.Hold{Service: of, Module: h.Module, Reason: h.Reason})
+			if w.servers.KeeperHolds(of) {
+				out = append(out, ipc.Hold{Service: of, Module: h.Module, Reason: h.Reason})
+			}
 		}
 	}
 	return out
@@ -414,7 +417,7 @@ func (w *Warden) carryOut(of ipc.Service, a whenidle.Action) {
 		w.restartNow(of, a)
 	case whenidle.Stop:
 		w.logCarryOut(of, a)
-		w.sendKeeper(ipc.Message{Type: ipc.TypeStop, Service: of, Mode: ipc.StopGraceful}, nil)
+		w.servers.StopOf(of)
 	case whenidle.Callback:
 		w.logCarryOut(of, a)
 		w.callback(of, a)
@@ -532,7 +535,7 @@ func (w *Warden) restart(of ipc.Service, acts []whenidle.Action, now bool) {
 	case swap:
 		w.swapSpec(of) // the keeper replaces the service with the new spec
 	case restart:
-		w.sendKeeper(ipc.Message{Type: ipc.TypeRestart, Service: of}, nil)
+		w.servers.RestartOf(of)
 	}
 }
 

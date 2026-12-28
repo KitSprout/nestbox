@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/serverholder"
 	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
@@ -70,6 +71,8 @@ func (h *handle) Limits() []decl.Limit {
 func (h *handle) Declarations() []*decl.Decl { return h.w.decls }
 func (h *handle) Facts() *facts.Facts        { return &h.w.facts.Facts }
 func (h *handle) Events() *events.Store      { return h.w.ev }
+
+func (h *handle) Servers() *serverholder.Servers { return &h.w.servers.Servers }
 
 func (h *handle) Handle(op string, fn Handler) {
 	if _, ok := h.w.ops[op]; !ok {

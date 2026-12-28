@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
+	"nestbox/internal/core/serverholder"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 )
@@ -27,8 +28,8 @@ type Log struct {
 type LogOptions struct {
 	Path  func(ipc.Service) string
 	Clock clock.Clock
-	// Output asks the keeper for what the service printed.
-	Output func(of ipc.Service, done func(ipc.Message))
+	// Output asks who holds the service for what it printed.
+	Output func(of ipc.Service, done func(serverholder.Output))
 	// Work runs fn in a worker and gives its error to done in the loop.
 	Work func(fn func() error, done func(error))
 	// Failed is told that a service's output could not be had or kept.
@@ -56,13 +57,13 @@ func NewLog(o LogOptions) *Log {
 // SetMaxBytes sets the size at which a log is rotated; 0 turns that off.
 func (l *Log) SetMaxBytes(n int64) { l.max = n }
 
-// Ended takes the end of a run: its output is asked of the keeper and written.
+// Ended takes the end of a run: its output is asked for and written.
 func (l *Log) Ended(e End) {
-	l.o.Output(e.Service, func(out ipc.Message) {
-		if out.Refused() { // that the run ended is written all the same
-			l.o.Failed(e.Service, logx.Code(errors.New(out.Error), out.Code))
+	l.o.Output(e.Service, func(out serverholder.Output) {
+		if out.Err != nil { // that the run ended is written all the same
+			l.o.Failed(e.Service, out.Err)
 		}
-		l.waiting[e.Service] = append(l.waiting[e.Service], segment{e, ipc.RunOutput(out, e.PID)})
+		l.waiting[e.Service] = append(l.waiting[e.Service], segment{e, out.Run(e.PID)})
 		l.write(e.Service)
 	})
 }
