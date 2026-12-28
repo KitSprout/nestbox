@@ -7,7 +7,6 @@ import (
 
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -48,14 +47,8 @@ type Processes struct {
 // that nestbox did not start.
 func WithProcesses(p Processes) Option { return func(m *Module) { m.procs = p } }
 
-// elsewhereTick looks for those servers every coredecl.RecheckInterval.
-func (m *Module) elsewhereTick() {
-	defer m.c.At(m.c.Now().Add(coredecl.RecheckInterval), core.Judge, "online.elsewhere", m.elsewhereTick)
-	m.lookElsewhere()
-}
-
 // lookElsewhere looks, in a worker, for a server in an enabled folder that nestbox did
-// not start. It does so every coredecl.RecheckInterval and at each start of a service;
+// not start. It does so every coredecl.RecheckInterval (settingsTick) and at each start of a service;
 // starts that come together share one look. While no service of a folder runs no
 // process is looked for: a server found before is then only seen to be still there.
 func (m *Module) lookElsewhere() {

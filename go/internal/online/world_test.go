@@ -127,8 +127,7 @@ func newFixtureNet(t *testing.T, w *world, n *netState, extra ...Option) *fixtur
 	if w == nil {
 		w = &world{}
 	}
-	none := Processes{Proc: coretest.NewFakeProc(), Cwd: func(int) (string, error) { return "", proc.ErrNotFound }}
-	m := New(append([]Option{WithProbe(n.probe), WithProcesses(none)}, extra...)...)
+	m := New(append([]Option{WithProbe(n.probe), noProcesses()}, extra...)...)
 	h := coretest.New(t, coretest.Options{Folders: []string{"a"}}, w, m)
 	w.idle(core.EntryFolder, "a")
 	h.Settle()
@@ -196,4 +195,9 @@ func (w *world) runLogsOf(folder string) []core.ServiceRunLog {
 		}
 	}
 	return out
+}
+
+// noProcesses is a host without processes, so that a test reads none of the real one.
+func noProcesses() Option {
+	return WithProcesses(Processes{Proc: coretest.NewFakeProc(), Cwd: func(int) (string, error) { return "", proc.ErrNotFound }})
 }

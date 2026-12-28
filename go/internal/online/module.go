@@ -248,7 +248,6 @@ func (m *Module) Start(c core.Core) error {
 	m.startDaily()
 	c.At(c.Now(), core.Observe, "online.probe", m.runProbe)
 	c.At(c.Now().Add(coredecl.RecheckInterval), core.Judge, "online.settings", m.settingsTick)
-	c.At(c.Now().Add(coredecl.RecheckInterval), core.Judge, "online.elsewhere", m.elsewhereTick)
 	c.At(c.Now().Add(m.scaled(signalInterval)), core.Judge, "online.judge", m.tick)
 	return nil
 }

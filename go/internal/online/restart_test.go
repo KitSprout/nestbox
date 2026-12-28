@@ -96,7 +96,7 @@ func TestRestartAllLeavesADisabledFolderAlone(t *testing.T) {
 	t.Parallel()
 	w := &world{}
 	n := &netState{}
-	m := New(WithProbe(n.probe))
+	m := New(noProcesses(), WithProbe(n.probe))
 	sw := &switcher{enabled: map[string]bool{core.EntryFolder: true, "a": true, "b": true}}
 	h := coretest.New(t, coretest.Options{}, w, sw, m)
 	w.idle(core.EntryFolder, "a", "b")

@@ -68,7 +68,7 @@ func newDayOn(t *testing.T, o coretest.Options, loc *time.Location, disabled ...
 	t.Helper()
 	w := &world{}
 	n := &netState{}
-	m := New(WithProbe(n.probe), WithLocation(loc))
+	m := New(noProcesses(), WithProbe(n.probe), WithLocation(loc))
 	sw := &switcher{enabled: map[string]bool{core.EntryFolder: true, "a": !slices.Contains(disabled, "a")}}
 	h := coretest.New(t, o, w, sw, m)
 	w.idle(core.EntryFolder, "a")
