@@ -70,7 +70,7 @@ func TestASessionRunsItsOwnHooksAndAGracefulStopEndsItWith143AndTheServiceWith0(
 		t.Fatalf("the service did not exit 0: %v", err)
 	}
 	waitForAll(t, log, "hook SessionEnd", `"reason":"other"`)
-	waitForAll(t, filepath.Join(logs, "debug-"+id+".log"), "SessionEnd:other [command hook 1] completed with status 0")
+	waitForAll(t, filepath.Join(logs, "debug-"+id+".log"), "SessionEnd:other [command hook] completed with status 0")
 	waitForAll(t, filepath.Join(logs, "debug.log"), "SIGINT received", "interrupted signal=null exit_code=143",
 		"workId="+id+" exited status=interrupted duration=", "Skipping archive+deregister")
 }

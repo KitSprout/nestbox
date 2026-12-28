@@ -62,9 +62,9 @@ var outsideNames = []outsideName{
 	{"\"[print.ts] end_session received, reason=archived\"", "claudetext/debugline.go", "Claude Code debug log", "captured debug logs"},
 	{"\"Current session\"", "usage/text.go", "Claude Code /usage report", "captured /usage report 2.1.328"},
 	// The stand-in's copies of the same texts.
-	{"\"Error: The signed-in claude.ai account or organization changed on this machine.\"", "fakeclaude/service.go", "claude remote-control output", "Claude Code changelog 2.1.340"},
-	{"Error: Server unreachable for %d minutes, giving up.", "fakeclaude/service.go", "claude remote-control output", "captured 2.1.323 to 2.1.328"},
-	{"\"[DEBUG] [bridge:init] Registered, server environmentId=\"", "fakeclaude/service.go", "Claude Code debug log", "captured debug logs"},
+	{"Error: The signed-in claude.ai account or organization changed on this machine.", "fakeclaude/samples.txt", "claude remote-control output", "Claude Code changelog 2.1.340"},
+	{"Error: Server unreachable for {{minutes}} minutes, giving up.", "fakeclaude/samples.txt", "claude remote-control output", "captured 2.1.323 to 2.1.328"},
+	{"[DEBUG] [bridge:init] Registered, server environmentId={{env}}", "fakeclaude/samples.txt", "Claude Code debug log", "captured debug logs"},
 	// Operating systems and protocols.
 	{"\"[Service]\\n\"", "sysservice/systemd.go", "systemd unit section", "systemd.service(5)"},
 	{"\".service\"", "sysservice/names.go", "systemd unit file suffix", "systemd.unit(5)"},

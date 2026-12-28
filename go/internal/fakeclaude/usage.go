@@ -2,6 +2,7 @@ package fakeclaude
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -23,8 +24,6 @@ func usageMode(c Control, args []string) {
 			_, _ = os.Stdout.Write(b)
 		}
 	default:
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetEscapeHTML(false)
 		for _, line := range strings.Split(in, "\n") {
 			var q struct {
 				ID      string `json:"request_id"`
@@ -35,22 +34,17 @@ func usageMode(c Control, args []string) {
 			if json.Unmarshal([]byte(line), &q) != nil {
 				continue
 			}
-			answer := map[string]any{"subtype": "error", "request_id": q.ID, "error": "unknown request"}
+			id := inString(q.ID)
 			switch q.Request.Subtype {
 			case "initialize":
-				answer = map[string]any{"subtype": "success", "request_id": q.ID, "response": map[string]any{
-					"account": map[string]any{"email": "dana@example.com", "subscriptionType": "Claude Max"}, "models": []any{}}}
+				fmt.Println(fill("usage_answer/start", "id", id))
 			case "get_binary_version":
-				answer = map[string]any{"subtype": "success", "request_id": q.ID, "response": map[string]any{"version": c.Version}}
+				fmt.Println(fill("usage_answer/version", "id", id, "version", inString(c.Version)))
 			case "get_usage":
-				answer = map[string]any{"subtype": "success", "request_id": q.ID, "response": map[string]any{
-					"session":               map[string]any{"total_cost_usd": 0, "model_usage": map[string]any{}},
-					"rate_limits_available": true,
-					"rate_limits": map[string]any{"limits": []any{map[string]any{"kind": "weekly_all", "percent": 12,
-						"resets_at": "2026-12-01T11:59:59Z", "scope": nil, "severity": "normal"}}},
-					"behaviors": nil}}
+				fmt.Println(fill("usage_answer/usage", "id", id))
+			default:
+				fmt.Println(fill("usage_answer/unknown", "id", id, "subtype", inString(q.Request.Subtype)))
 			}
-			_ = enc.Encode(map[string]any{"type": "control_response", "response": answer})
 		}
 	}
 	os.Exit(u.ExitCode)

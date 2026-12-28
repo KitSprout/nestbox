@@ -116,14 +116,13 @@ const (
 // checkOptions reads remote-control's arguments as the real program does:
 // an option its help does not define, a value missing, or a permission or
 // spawn mode it does not list refuses the start. It returns the error the
-// stand-in prints, "" when the arguments are accepted. The real messages are
-// not captured; these follow the form of Claude Code's option parser (from
-// memory, not verified).
+// stand-in prints, "" when the arguments are accepted. No run has shown how the
+// real program words a refusal; the samples are parts of its program file.
 func checkOptions(help string, args []string) string {
 	opts := helpOptions(help)
 	if contains(args, keepEnvironment) {
 		if !contains(args, noFirstSession) {
-			return "Error: --keep-environment cannot be used without --no-create-session-in-dir.\nRemove it from the command."
+			return fill("keep_environment")
 		}
 		opts[keepEnvironment] = option{}
 	}
@@ -142,22 +141,22 @@ func checkOptions(help string, args []string) string {
 		name, value, inline := strings.Cut(a, "=")
 		o, ok := opts[name]
 		if !ok {
-			return fmt.Sprintf("error: unknown option '%s'", name)
+			return fill("option_refused", "option", name)
 		}
 		if o.value && !inline {
 			if i+1 >= len(args) {
-				return fmt.Sprintf("error: option '%s' argument missing", name)
+				return fill("refusal/argument_missing", "option", name)
 			}
 			i++
 			value = args[i]
 		}
 		switch {
 		case name == "--permission-mode" && len(modes) > 0 && !contains(modes, value):
-			return fmt.Sprintf("error: option '--permission-mode <mode>' argument '%s' is invalid. Allowed choices are %s.",
-				value, strings.Join(modes, ", "))
+			return fill("refusal/invalid_choice", "option", "--permission-mode <mode>",
+				"value", value, "choices", strings.Join(modes, ", "))
 		case name == "--spawn" && len(spawns) > 0 && !contains(spawns, value):
-			return fmt.Sprintf("error: option '--spawn <mode>' argument '%s' is invalid. Allowed choices are %s.",
-				value, strings.Join(spawns, ", "))
+			return fill("refusal/invalid_choice", "option", "--spawn <mode>",
+				"value", value, "choices", strings.Join(spawns, ", "))
 		}
 	}
 	return ""
@@ -177,7 +176,7 @@ func contains(list []string, s string) bool {
 func checkAuthStatus(args []string) string {
 	for _, a := range args[2:] {
 		if a != "--json" && a != "--text" {
-			return fmt.Sprintf("error: unknown option '%s'", a)
+			return fill("option_refused", "option", a)
 		}
 	}
 	return ""

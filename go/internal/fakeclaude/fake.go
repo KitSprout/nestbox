@@ -55,11 +55,12 @@ func CheckOutput(args ...string) []byte {
 	case "--help":
 		return []byte(claudeHelpText)
 	case "workspace-trust --json --trust-only":
-		return []byte(`{"trusted":false,"directory":"/srv/work"}`)
+		return []byte(fill("trust_answer", "dir", "/srv/web"))
 	case "auth status --text":
-		return []byte("Login method: Claude Max account\nSign-in ends: between 2027-01-28 and 2027-01-30 (2027-01-30T10:00:00.000Z)\n")
+		return []byte(fill("login_text", "method", "Claude Max account") + "\n" + fill("login_window", "earlier", "2027-01-28", "later", "2027-01-30",
+			"exact", "2027-01-30T10:00:00.000Z") + "\n")
 	case "auth status --json":
-		return []byte(`{"loggedIn": true, "authMethod": "claude.ai"}`)
+		return []byte(fill("login_method"))
 	}
 	return nil
 }
@@ -208,7 +209,7 @@ func loadControl() Control {
 		c.Login.Code = "good"
 	}
 	if c.Login.URL == "" {
-		c.Login.URL = "https://claude.ai/oauth/authorize?code=true&client_id=fake&state=fake"
+		c.Login.URL = fill("login_address", "client", "fake", "state", "fake")
 	}
 	return c
 }
@@ -253,7 +254,7 @@ func Main() {
 		if c.VersionOutput != "" {
 			fmt.Print(c.VersionOutput)
 		} else {
-			fmt.Printf("%s (Claude Code)\n", c.Version)
+			fmt.Println(fill("version_answer", "version", c.Version))
 		}
 	case len(args) == 1 && args[0] == "--help":
 		begin(c, "claude-help", args, "")
@@ -415,12 +416,12 @@ func authStatus(c Control, args []string) {
 	if c.AuthRaw != "" {
 		fmt.Print(c.AuthRaw)
 	} else {
-		auth := c.Auth
-		if auth == nil {
-			auth = map[string]any{"loggedIn": false, "authMethod": "none"}
+		if c.Auth == nil {
+			fmt.Println(fill("login_status/logged_out"))
+		} else {
+			b, _ := json.Marshal(c.Auth)
+			fmt.Println(string(b))
 		}
-		b, _ := json.Marshal(auth)
-		fmt.Println(string(b))
 	}
 	os.Exit(c.AuthExit)
 }
