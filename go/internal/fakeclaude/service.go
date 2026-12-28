@@ -157,44 +157,6 @@ type Session struct {
 	Lines bool `json:"lines,omitempty"`
 }
 
-// Lines a real service and session write (as Claude Code 2.1.345 wrote
-// them; the capacity and archive lines as earlier versions did).
-const (
-	lineRefused         = "[ERROR] CCRClient: Epoch mismatch (409, reason=session_not_active), shutting down"
-	lineExitStatus      = "[DEBUG] [bridge:session] sessionId=[REDACTED] workId=%s exited status=%s duration=%s"
-	lineExitError       = "[ERROR] Bridge session failed: Process exited with error"
-	lineAdopted         = "[DEBUG] [bridge:init] Adopted session %s re-queued via bridge/reconnect"
-	lineAtCapacity      = "[DEBUG] [bridge:work] At capacity (%d/%d), cannot spawn new session for workId=%s"
-	lineShutdown        = "[DEBUG] [bridge:shutdown] SIGINT received, shutting down"
-	lineInterrupted     = "[DEBUG] [bridge:session] sessionId=[REDACTED] interrupted signal=null exit_code=%d pid=%d"
-	lineSkipArchive     = "[DEBUG] [bridge:shutdown] Skipping archive+deregister to allow resume (env %s, spawnMode same-dir)"
-	lineArchived        = "[DEBUG] [print.ts] end_session received, reason=archived"
-	lineHookFirstForm   = "[DEBUG] Hooks: %s [command hook 1] (plugin nestbox@inline) finished with status %d (%dms)"
-	lineHookSecondForm  = "[DEBUG] %s [command hook 1] completed with status %d"
-	textUntrusted       = "Error: Workspace not trusted. Please run `claude` in %s first to review and accept the workspace trust dialog."
-	lineTranscriptLog   = "[DEBUG] [bridge:session] Transcript log: %s"
-	lineHeartbeat       = "[DEBUG] CCRClient: Heartbeat sent"
-	lineHeartbeatFailed = "[ERROR] CCRClient: Heartbeat failed"
-	lineAuthFailed      = "[ERROR] Poll: Authentication failed (401)"
-	// The status lines a service prints while the network is gone, and
-	// when it is back or gives up (captured 2.1.323 to 2.1.328).
-	textReconnecting = "·|· Reconnecting · retrying in 2.3s · disconnected %s"
-	textReconnected  = "[%s] Reconnected after %ds"
-	textGaveUp       = "[%s] Error: Server unreachable for %d minutes, giving up.\nEnvironment preserved. Restart `claude remote-control` to reconnect existing sessions."
-	// The give-up that drops the environment, and what a start without the
-	// network prints before it exits 69 (2.1.345, 2026-12-18).
-	textGaveUpDrops  = "[%s] Error: Persistent errors for %d minutes, giving up.\n[%s] Shutting down %d active session…"
-	textNoNetwork    = "Error: getaddrinfo ENOTFOUND api.anthropic.com"
-	lineDeregister   = "[DEBUG] [bridge:api] DELETE /v1/environments/bridge/%s"
-	linePointerClear = "[DEBUG] [bridge:pointer] cleared %s"
-	linePointerReuse = "[DEBUG] [bridge:init] Found prior environment %s in pointer (ageMs=%d); requesting reuse on registration"
-	// textAccountChanged holds the phrase of a service stopped by an account
-	// change (2.1.340), in Claude Code's own words as its changelog and
-	// errors page give them ("on this machine" is Claude Code's wording,
-	// not nestbox's); the words around it are not known.
-	textAccountChanged = "Error: The signed-in claude.ai account or organization changed on this machine."
-)
-
 // sessionIDs is the file of the sessions of the services of one
 // working folder.
 func sessionIDs(c Session, cwd string) string {
@@ -235,9 +197,14 @@ func preCreated(c Session) (id string, earlier []string, adopted bool) {
 func refuse(debugFile string, ids []string, after time.Duration) {
 	_ = clock.Sleep(context.Background(), clock.Real(), after)
 	for _, id := range ids {
-		appendLines(filepath.Join(filepath.Dir(debugFile), "debug-"+id+".log"), lineRefused)
-		appendLines(debugFile, fmt.Sprintf(lineExitStatus, id, "failed", "1s"), lineExitError)
+		appendLines(filepath.Join(filepath.Dir(debugFile), "debug-"+id+".log"), fill("epoch_mismatch/archived"))
+		appendLines(debugFile, exitStatus(id, "failed", "1s"), fill("session_cannot_start/exited"))
 	}
+}
+
+// exitStatus is the service's line for a session's process that ended.
+func exitStatus(id, status, ran string) string {
+	return fill("session_process_ended", "id", id, "status", status, "duration", ran)
 }
 
 // appendLines appends lines stamped now, as Claude Code's debug logs are.
@@ -300,7 +267,7 @@ func (s *service) startSession(dir, id string, resume bool) {
 			argv = append(argv, "--debug-file", filepath.Join(filepath.Dir(s.debugFile), "debug-"+id+".log"))
 		}
 		if s.session.Turns {
-			appendLines(s.debugFile, fmt.Sprintf(lineTranscriptLog, copyPath(id)))
+			appendLines(s.debugFile, fill("transcript_copy_named", "path", copyPath(id)))
 		}
 	}
 	p, err := os.StartProcess(exe, argv, &os.ProcAttr{Files: []*os.File{nil, os.Stdout, os.Stderr}})
@@ -364,7 +331,8 @@ func (s *service) opens() {
 			if c := s.session.Capacity; c > 0 && s.live() >= c {
 				if !told[n] {
 					told[n] = true
-					appendLines(s.debugFile, fmt.Sprintf(lineAtCapacity, c, c, id))
+					appendLines(s.debugFile, fill("service_at_capacity",
+						"live", strconv.Itoa(c), "max", strconv.Itoa(c), "work", id))
 				}
 				continue
 			}
@@ -380,9 +348,9 @@ func (s *service) opens() {
 // stop is the graceful stop on SIGINT: each session gets SIGTERM and
 // its end is written as a real service writes it; then the service exits 0.
 func (s *service) stop() {
-	appendLines(s.debugFile, lineShutdown)
+	appendLines(s.debugFile, fill("debug_line/service"))
 	s.endSessions()
-	appendLines(s.debugFile, fmt.Sprintf(lineSkipArchive, s.envID))
+	appendLines(s.debugFile, fill("archive_skipped", "env", s.envID))
 	os.Exit(0)
 }
 
@@ -390,12 +358,13 @@ func (s *service) stop() {
 // the environment is deregistered and the pointer removed; exit 4.
 func (s *service) giveUpDrops(gone time.Duration) {
 	now := clock.Real().Now().Format("15:04:05")
-	fmt.Printf(textGaveUpDrops+"\n", now, int(gone.Minutes()), now, s.live())
+	fmt.Println(fill("status_gave_up/persistent", "time", now, "minutes", strconv.Itoa(int(gone.Minutes())),
+		"live", strconv.Itoa(s.live())))
 	s.endSessions()
-	appendLines(s.debugFile, fmt.Sprintf(lineDeregister, s.envID))
+	appendLines(s.debugFile, fill("deregistered", "env", s.envID))
 	if s.pointer != "" {
 		_ = os.Remove(s.pointer)
-		appendLines(s.debugFile, fmt.Sprintf(linePointerClear, s.pointer))
+		appendLines(s.debugFile, fill("pointer_cleared", "path", s.pointer))
 	}
 	os.Exit(4)
 }
@@ -415,8 +384,9 @@ func (s *service) endSessions() {
 		select {
 		case code := <-r.done:
 			if r.id != "" {
-				appendLines(s.debugFile, fmt.Sprintf(lineInterrupted, code, r.pid),
-					fmt.Sprintf(lineExitStatus, r.id, "interrupted", duration(clock.Real().Now().Sub(r.start))))
+				appendLines(s.debugFile,
+					fill("session_interrupted", "code", strconv.Itoa(code), "pid", strconv.Itoa(r.pid)),
+					exitStatus(r.id, "interrupted", duration(clock.Real().Now().Sub(r.start))))
 			}
 		case <-limit.C():
 		}
@@ -539,11 +509,11 @@ func serve(c Control, args []string) {
 	}
 	if sc.Trust && !trusted() {
 		wd, _ := os.Getwd()
-		fmt.Printf(textUntrusted+"\n", wd)
+		fmt.Println(fill("needs_person/untrusted", "folder", wd))
 		os.Exit(1)
 	}
 	if sc.AuthFailed {
-		appendLines(flag(args, "--debug-file"), lineAuthFailed)
+		appendLines(flag(args, "--debug-file"), fill("poll_login_refused"))
 		os.Exit(1)
 	}
 	s := &service{session: sc.Session, debugFile: flag(args, "--debug-file"), envID: sc.EnvID}
@@ -552,12 +522,12 @@ func serve(c Control, args []string) {
 	}
 	if sc.Pointer {
 		if sc.Offline {
-			fmt.Println(textNoNetwork)
+			fmt.Println(fill("start_no_network"))
 			os.Exit(69)
 		}
 		s.pointer = pointerFile()
 		if id, age, ok := readPointer(s.pointer); ok {
-			appendLines(s.debugFile, fmt.Sprintf(linePointerReuse, id, age.Milliseconds()))
+			appendLines(s.debugFile, fill("pointer_reused", "env", id, "age", strconv.FormatInt(age.Milliseconds(), 10)))
 			s.envID = id
 		} else {
 			s.envID = "env_fake" + strconv.Itoa(os.Getpid())
@@ -568,11 +538,11 @@ func serve(c Control, args []string) {
 		fmt.Println(sc.Print)
 	}
 	if sc.Register {
-		appendLines(s.debugFile, "[DEBUG] [bridge:init] Registered, server environmentId="+s.envID)
-		fmt.Printf("·✔︎· Connected · %s\n", flag(args, "--name"))
+		appendLines(s.debugFile, fill("bridge_registered", "env", s.envID))
+		fmt.Println(fill("status_connected/connected", "name", flag(args, "--name")))
 	}
 	if sc.Unregistered {
-		appendLines(s.debugFile, "[DEBUG] starting")
+		appendLines(s.debugFile, fill("log_start", "ms", "8"))
 	}
 	if cv := s.session; cv != nil {
 		s.dir = filepath.Join(cv.Dir, strconv.Itoa(os.Getpid()))
@@ -581,7 +551,7 @@ func serve(c Control, args []string) {
 		if cv.IDs && !contains(args, noFirstSession) {
 			id, earlier, adopted = preCreated(*cv)
 			if adopted {
-				appendLines(s.debugFile, fmt.Sprintf(lineAdopted, id))
+				appendLines(s.debugFile, fill("session_adopted", "id", id))
 			}
 		}
 		if !contains(args, noFirstSession) {
@@ -622,11 +592,11 @@ func (s *service) watch(started Control) {
 		c := loadControl()
 		sc, now := c.Service, clock.Real().Now()
 		if sc.AuthFailed {
-			appendLines(s.debugFile, lineAuthFailed)
+			appendLines(s.debugFile, fill("poll_login_refused"))
 			os.Exit(1)
 		}
 		if e := authEmail(c); email != "" && e != "" && e != email && !olderThan(started.Version, accountStopsFrom) {
-			fmt.Println(textAccountChanged)
+			fmt.Println(fill("needs_person/account_changed"))
 			os.Exit(1)
 		}
 		switch {
@@ -639,15 +609,17 @@ func (s *service) watch(started Control) {
 				if sc.GiveUpDrops {
 					s.giveUpDrops(gone)
 				}
-				fmt.Printf(textGaveUp+"\n", now.Format("15:04:05"), int(gone.Minutes()))
+				fmt.Println(fill("status_gave_up/unreachable",
+					"time", now.Format("15:04:05"), "minutes", strconv.Itoa(int(gone.Minutes()))))
 				os.Exit(1)
 			}
 			if now.Sub(told) >= time.Second {
 				told = now
-				fmt.Printf(textReconnecting+"\n", duration(gone))
+				fmt.Println(fill("status_reconnecting", "retry", "2.3s", "gone", duration(gone)))
 			}
 		case !offline.IsZero():
-			fmt.Printf(textReconnected+"\n", now.Format("15:04:05"), max(1, int(now.Sub(offline).Round(time.Second).Seconds())))
+			after := max(1, int(now.Sub(offline).Round(time.Second).Seconds()))
+			fmt.Println(fill("status_reconnected", "time", now.Format("15:04:05"), "after", strconv.Itoa(after)+"s"))
 			offline, told = time.Time{}, time.Time{}
 		}
 	}

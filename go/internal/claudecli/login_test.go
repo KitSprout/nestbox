@@ -10,7 +10,7 @@ import (
 	"nestbox/internal/logx"
 )
 
-const fakeURL = "https://claude.ai/oauth/authorize?code=true&client_id=fake&state=fake"
+const fakeURL = "https://claude.com/cai/oauth/authorize?code=true&client_id=fake&state=fake"
 
 // giveCode runs Code on another goroutine and moves the fake clock past the
 // pause between the code and its Enter.
@@ -78,7 +78,7 @@ func TestRenewalWithAWrongCodeFailsAndCountsOnlyLines(t *testing.T) {
 func TestRenewalThatEndsWithoutAURL(t *testing.T) {
 	c := newTestCLI(t, fakeControl{Login: fakeLogin{ExitBeforeURL: true}})
 	_, _, err := c.StartLogin(context.Background())
-	if !errors.Is(err, ErrNoURL) || !strings.Contains(err.Error(), "cannot reach the login service") {
+	if !errors.Is(err, ErrNoURL) || !strings.Contains(err.Error(), "Unable to connect to Anthropic services") {
 		t.Fatalf("err = %v", err)
 	}
 }

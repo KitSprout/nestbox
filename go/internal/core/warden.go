@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"nestbox/internal/core/keeperlink"
 	"nestbox/internal/core/launchspec"
 	"nestbox/internal/core/reportdoc"
+	"nestbox/internal/core/services"
 	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/core/socket"
 	"nestbox/internal/core/statusdoc"
@@ -175,6 +177,7 @@ type Warden struct {
 	holds  map[ipc.Service]map[holdKey]time.Time
 	waits  map[ipc.Service][]whenidle.Wait
 	keeper keeperState
+	book   *services.Book // the record of each service
 
 	changes *change.Service
 
@@ -250,6 +253,15 @@ func New(o Options, mods ...Module) (*Warden, error) {
 	}
 	w.host = hostName(o.Host, keys, w.set)
 	w.changes = change.New(changeWarden{w})
+	w.book = services.NewBook(services.Options{Now: w.clk.Now,
+		At: func(t time.Time, f func()) func() {
+			tm := w.at(t, Observe, "service_steady", f)
+			return func() { tm.Stop() }
+		},
+		Write: func(of ipc.Service, fn func(*store.Tx) error, after func()) {
+			w.write("core.service", "a service's record could not be written", fn, after, of)
+		},
+		Listed: func(of ipc.Service) bool { return slices.Contains(w.services(), of) }})
 	return w, nil
 }
 
@@ -340,6 +352,9 @@ func (w *Warden) Start(ctx context.Context) error {
 		return err
 	}
 	if err := w.loadWaits(); err != nil {
+		return err
+	}
+	if err := w.tx(w.book.Load); err != nil {
 		return err
 	}
 	w.registerOwn()

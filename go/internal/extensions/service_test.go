@@ -587,6 +587,10 @@ func TestARecordChangedInWhatItsServiceDoesNotSeeLeavesNothingBehind(t *testing.
 	if got := w.Keeper.PIDOf(service); got != pid {
 		t.Fatalf("it was restarted: %d, was %d", got, pid)
 	}
+	w.Keeper.ExitOf(service, 1)
+	w.Settle()
+	w.recorded("it ended after a change that started nothing", 1, 1)
+	pid = w.Keeper.PIDOf(service)
 	w.plugin = "2.0.0"
 	w.environ()
 	w.Restart()
@@ -672,4 +676,79 @@ func TestAStoppedServiceIsNotStartedAsItWasWhileItsChangeCannotBeTaken(t *testin
 			t.Errorf("%s: it runs as %d with %v", name, w.Keeper.PIDOf(service), spec[service].Env)
 		}
 	}
+}
+
+// recorded holds the record of pinger's service to its figures.
+func (w *world) recorded(when string, restarts, short int) {
+	w.t.Helper()
+	r, ok := w.c.Services().Record(service)
+	if !ok || r.Restarts != restarts || r.ShortEnds != short {
+		w.t.Fatalf("%s: restarts %d, short runs in a row %d; want %d and %d", when, r.Restarts, r.ShortEnds, restarts, short)
+	}
+}
+
+// Each way in which the user has the service start begins its record anew, and no
+// other start does.
+func TestTheUsersChangeOfAnExtensionBeginsItsServicesRecordAnew(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceAsked: true})
+	w.recorded("added", 0, 0)
+	ends := func() {
+		w.Keeper.ExitOf(service, 1)
+		w.Keeper.ExitOf(service, 1)
+		w.Settle()
+		w.recorded("it ended by itself", 2, 2)
+	}
+	ends()
+	w.changed()
+	w.recorded("saved with nothing changed", 0, 0)
+	ends()
+	w.add(extension.Record{ServiceAsked: true, Settings: map[string]string{"server": "two"}})
+	w.recorded("set", 0, 0)
+	ends()
+	w.add(extension.Record{ServiceAsked: true, ServiceOff: true})
+	w.add(extension.Record{ServiceAsked: true})
+	w.recorded("turned off and on", 0, 0)
+	ends()
+	w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: name})
+	w.changed()
+	w.recorded("updated", 0, 0)
+	ends()
+	w.away(extension.Record{ServiceAsked: true, Settings: map[string]string{"server": "three"}})
+	w.recorded("set while no warden ran", 0, 0)
+	ends()
+	w.away(extension.Record{ServiceAsked: true, ServiceOff: true, Settings: map[string]string{"server": "three"}})
+	w.away(extension.Record{ServiceAsked: true, Settings: map[string]string{"server": "three"}})
+	w.recorded("turned off and on while no warden ran", 0, 0)
+
+	ends()
+	w.Restart()
+	w.Settle()
+	w.recorded("another warden", 2, 2)
+	w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: name})
+	w.Advance(11 * time.Minute)
+	w.recorded("an update that never ended", 3, 2)
+	w.RestartKeeper()
+	w.Settle()
+	w.recorded("another keeper", 4, 2)
+}
+
+func TestAnExtensionAddedAgainHasARecordOfItsOwn(t *testing.T) {
+	w := newWorld(t)
+	w.add(extension.Record{ServiceAsked: true})
+	w.Keeper.ExitOf(service, 1)
+	w.Settle()
+	w.recorded("it ended", 1, 1)
+	w.Keeper.Lingers = true
+	if err := extension.Remove(w.Layout, name); err != nil {
+		t.Fatal(err)
+	}
+	w.changed()
+	if r, ok := w.c.Services().Record(service); ok {
+		t.Fatalf("a removed extension's service has the record %+v", r)
+	}
+	w.add(extension.Record{ServiceAsked: true})
+	w.Keeper.EndStopped()
+	w.Settle()
+	w.recorded("added again while the one before was ending", 0, 0)
 }

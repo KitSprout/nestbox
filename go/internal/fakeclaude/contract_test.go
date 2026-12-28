@@ -34,12 +34,12 @@ func TestRemoteControlAcceptsOnlyTheOptionsItsHelpDefines(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--remote-control-service-name-prefix", "x"}, "error: unknown option '--remote-control-service-name-prefix'"},
-		{[]string{"--host-id", "x"}, "error: unknown option '--host-id'"},
-		{[]string{"--channels", "x"}, "error: unknown option '--channels'"},
-		{[]string{"--name"}, "error: option '--name' argument missing"},
-		{[]string{"--spawn", "service"}, "argument 'service' is invalid"},
-		{[]string{"--permission-mode", "skip"}, "argument 'skip' is invalid"},
+		{[]string{"--remote-control-service-name-prefix", "x"}, "Error: Unknown argument: --remote-control-service-name-prefix"},
+		{[]string{"--host-id", "x"}, "Error: Unknown argument: --host-id"},
+		{[]string{"--channels", "x"}, "Error: Unknown argument: --channels"},
+		{[]string{"--name"}, "Error: --name requires a value"},
+		{[]string{"--spawn", "service"}, "Error: --spawn requires one of: "},
+		{[]string{"--permission-mode", "skip"}, "Error: --permission-mode requires one of: "},
 	} {
 		if why := checkOptions(help, c.args); !strings.Contains(why, c.want) {
 			t.Errorf("%q: %q, want %q", c.args, why, c.want)
@@ -56,7 +56,7 @@ func TestRemoteControlAcceptsOnlyTheOptionsItsHelpDefines(t *testing.T) {
 	// An option the control file leaves out of the help, as an older version
 	// lacks it, is refused too.
 	older := effectiveHelp(Control{HelpOmit: []string{"--spawn"}})
-	if why := checkOptions(older, []string{"--spawn", "session"}); why != "error: unknown option '--spawn'" {
+	if why := checkOptions(older, []string{"--spawn", "session"}); why != "Error: Unknown argument: --spawn" {
 		t.Errorf("an option the help lacks: %q", why)
 	}
 }
@@ -68,7 +68,7 @@ func TestTheStandInRefusesAnUnknownOptionAtStart(t *testing.T) {
 	cmd := exec.Command(exe, "remote-control", "--name", "box", "--remote-control-service-name-prefix", "box")
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
-	if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(string(out), "error: unknown option '--remote-control-service-name-prefix'") {
+	if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(string(out), "Error: Unknown argument: --remote-control-service-name-prefix") {
 		t.Fatalf("exit %d (%v), output %q", code, err, out)
 	}
 	if strings.Contains(string(out), "Connected") {

@@ -1,0 +1,411 @@
+# What Claude Code writes, one sample a block. The stand-in answers with these
+# and with what a test gives it, and the tests of claudetext read every sample
+# of a pattern with its reader.
+#
+# A block begins with "== <name>[/<variant>] <version> <date> <from>" and holds
+# the text that follows, over one or more lines, up to the next block. <name> is
+# that of a pattern of claudetext, or a name of its own for a line that nestbox
+# does not read. {{name}} stands where a value differs each time. A line of a
+# debug log stands without its time stamp.
+#
+# <from> says how sure the text is, of that version on that date:
+#   run      written by a real run; ids, names, paths, figures and times are
+#            invented, and a long record is cut to the fields that matter
+#   program  the text stands in the program file; the values are filled in by
+#            hand, and so are the form and the level of the line or record
+#   page     from a public page
+#
+# A "program" block whose text the program puts together at run time was put
+# together here the same way and not seen whole: a line with values in it, a
+# refusal, a tag around a prompt, a record of a transcript or of its copy.
+#
+# prompt_line alone is written by nestbox, for Claude Code to read. Not here is
+# what Claude Code gives its hooks, whose form its hooks page promises, and what
+# only the stand-in has: its pointer file and the lines a test asks it for.
+
+== log_start 2.1.358 2026-12-27 run
+[DEBUG] MDM settings load completed in {{ms}}ms
+
+== debug_line/service 2.1.358 2026-12-27 run
+[DEBUG] [bridge:shutdown] SIGINT received, shutting down
+
+== debug_line/session 2.1.358 2026-12-27 run
+[DEBUG] CCRClient: Heartbeat sent
+
+== debug_line/stream 2.1.358 2026-12-27 run
+[DEBUG] SSETransport: Connected
+
+== debug_line/print 2.1.358 2026-12-27 run
+[DEBUG] [print.ts] end_session received, reason=archived
+
+== bridge_registered 2.1.358 2026-12-27 run
+[DEBUG] [bridge:init] Registered, server environmentId={{env}}
+
+== bridge_heartbeat_failed 2.1.358 2026-12-28 program
+[DEBUG] [bridge:heartbeat] Failed for sessionId={{id}} workId={{work}}: {{why}}
+
+== bridge_watch 2.1.358 2026-12-27 run
+[DEBUG] [bridge:watch] {{from}} -> {{to}}
+
+== bridge_watch/lost 2.1.358 2026-12-27 run
+[DEBUG] [bridge:watch] connected -> backoff after silent
+
+== poll_login_refused 2.1.355 2026-12-26 page
+[ERROR] Poll: Authentication failed (401)
+
+== session_heartbeat_sent 2.1.358 2026-12-27 run
+[DEBUG] CCRClient: Heartbeat sent
+
+== session_heartbeat_failed 2.1.358 2026-12-27 run
+[WARN] CCRClient: Heartbeat failed: The operation timed out.
+
+== stream_connected 2.1.358 2026-12-27 run
+[DEBUG] SSETransport: Connected
+
+== stream_failed/no_response 2.1.358 2026-12-27 run
+[ERROR] SSETransport: No response within 30000ms, reconnecting
+
+== stream_failed/connection_error 2.1.358 2026-12-28 program
+[ERROR] SSETransport: Connection error: {{why}}
+
+== archive_end 2.1.358 2026-12-27 run
+[DEBUG] [print.ts] end_session received, reason=archived
+
+== archive_end_stale 2.1.358 2026-12-28 program
+[DEBUG] [print.ts] stale 'archived' end_session ignored on epoch>1 — from prior lifecycle
+
+== epoch_mismatch/archived 2.1.328 2026-11-20 run
+[ERROR] CCRClient: Epoch mismatch (409, reason=session_not_active), shutting down
+
+== epoch_mismatch/superseded 2.1.323 2026-11-16 run
+[ERROR] CCRClient: Epoch mismatch (409, reason=superseded_by_worker), shutting down
+
+== transcript_copy_named 2.1.358 2026-12-27 run
+[DEBUG] [bridge:session] Transcript log: {{path}}
+
+== service_at_capacity 2.1.358 2026-12-28 program
+[DEBUG] [bridge:work] At capacity ({{live}}/{{max}}), cannot spawn new session for workId={{work}}
+
+== session_cannot_start/spawn_error 2.1.328 2026-11-25 run
+[DEBUG] [bridge:session] sessionId=[REDACTED] spawn error: ENOENT: no such file or directory, posix_spawn '{{exe}}'
+
+== session_cannot_start/no_folder 2.1.328 2026-11-25 run
+[ERROR] "Error: Error: Bridge session failed: working folder not found: '{{folder}}'\n    at <anonymous> (/$bunfs/root/chunk-kfzma69d.js:37:402)"
+
+== session_cannot_start/exited 2.1.328 2026-11-19 run
+[ERROR] Bridge session failed: Process exited with error
+
+== session_process_ended 2.1.358 2026-12-27 run
+[DEBUG] [bridge:session] sessionId=[REDACTED] workId={{id}} exited status={{status}} duration={{duration}}
+
+== hook_ended/first 2.1.358 2026-12-27 run
+[DEBUG] Hooks: {{hook}} [command hook 1] (plugin nestbox@inline) finished with status {{code}} ({{ms}}ms)
+
+== hook_ended/first_single 2.1.358 2026-12-27 run
+[DEBUG] Hooks: {{hook}} [command hook] (plugin nestbox@inline) finished with status {{code}} ({{ms}}ms)
+
+== hook_ended/timed_out 2.1.358 2026-12-28 program
+[DEBUG] Hooks: {{hook}} [command hook] (plugin nestbox@inline) timed out after 5000ms ({{ms}}ms)
+
+== hook_ended/not_started 2.1.358 2026-12-28 program
+[DEBUG] Hooks: {{hook}} [command hook] (plugin nestbox@inline) failed to start
+
+== hook_ended/second 2.1.358 2026-12-27 run
+[DEBUG] {{hook}} [command hook] completed with status {{code}}
+
+== session_adopted 2.1.345 2026-12-18 run
+[DEBUG] [bridge:init] Adopted session {{id}} re-queued via bridge/reconnect
+
+== session_interrupted 2.1.358 2026-12-27 run
+[DEBUG] [bridge:session] sessionId=[REDACTED] interrupted signal=null exit_code={{code}} pid={{pid}}
+
+== archive_skipped 2.1.358 2026-12-27 run
+[DEBUG] [bridge:shutdown] Skipping archive+deregister to allow resume (env {{env}}, spawnMode same-dir)
+
+== deregistered 2.1.345 2026-12-18 run
+[DEBUG] [bridge:api] DELETE /v1/environments/bridge/{{env}}
+
+== pointer_cleared 2.1.345 2026-12-18 run
+[DEBUG] [bridge:pointer] cleared {{path}}
+
+== pointer_reused 2.1.358 2026-12-27 run
+[DEBUG] [bridge:init] Found prior environment {{env}} in pointer (ageMs={{age}}); requesting reuse on registration
+
+== status_connected/connected 2.1.323 2026-11-16 run
+·✔︎· Connected · {{name}}
+
+== status_connected/ready 2.1.323 2026-11-18 run
+·✔︎· Ready · {{name}}
+
+== status_reconnecting 2.1.323 2026-11-16 run
+·|· Reconnecting · retrying in {{retry}} · disconnected {{gone}}
+
+== status_reconnected 2.1.328 2026-11-19 run
+[{{time}}] Reconnected after {{after}}
+
+== status_gave_up/unreachable 2.1.323 2026-11-16 run
+[{{time}}] Error: Server unreachable for {{minutes}} minutes, giving up.
+Environment preserved. Restart `claude remote-control` to reconnect existing sessions.
+
+== status_gave_up/persistent 2.1.345 2026-12-18 run
+[{{time}}] Error: Persistent errors for {{minutes}} minutes, giving up.
+[{{time}}] Shutting down {{live}} active session…
+
+== start_no_network 2.1.345 2026-12-18 run
+Error: getaddrinfo ENOTFOUND api.anthropic.com
+
+== folder_served_elsewhere/terminal 2.1.352 2026-12-24 run
+Error: This folder is already served by a terminal `claude remote-control` on this device. Stop it first.
+
+== folder_served_elsewhere/another 2.1.358 2026-12-28 program
+Error: This folder is already served by another Claude Code on this device. Stop it first.
+
+== needs_person/untrusted 2.1.358 2026-12-28 program
+Error: Workspace not trusted. Please run `claude` in {{folder}} first to review and accept the workspace trust dialog.
+
+== needs_person/consent_unanswered 2.1.358 2026-12-28 program
+Remote Control did not start: "Enable Remote Control?" got no answer.
+
+== needs_person/consent_asked 2.1.358 2026-12-28 program
+Enable Remote Control? (y/n)
+
+== needs_person/question 2.1.358 2026-12-28 program
+Remote Control did not start: "Choose [1/2] (default: 1):" got no answer.
+
+== needs_person/policy_disabled 2.1.358 2026-12-28 program
+Remote Control is disabled by your organization's policy (managed setting `disableRemoteControl`).
+
+== needs_person/policy_off 2.1.358 2026-12-28 program
+Remote Control was turned off by your organization's policy.
+
+== needs_person/no_organization 2.1.323 2026-11-16 page
+Remote Control isn't available for your organization
+
+== needs_person/not_enabled 2.1.358 2026-12-28 program
+Remote Control isn't enabled for this account.
+
+== needs_person/not_yet 2.1.323 2026-11-16 page
+Remote Control is not yet enabled for your account
+
+== needs_person/feature_flags 2.1.358 2026-12-28 program
+Remote Control requires feature-flag evaluation, which is unavailable in this environment.
+
+== needs_person/other_host 2.1.358 2026-12-28 program
+Remote Control is only available when using Claude via api.anthropic.com.
+
+== needs_person/no_subscription 2.1.358 2026-12-28 program
+Remote Control requires claude.ai subscription auth.
+
+== needs_person/logged_out 2.1.358 2026-12-28 program
+Error: You must be logged in to use Remote Control.
+
+== needs_person/narrow_login 2.1.358 2026-12-28 program
+Remote Control requires a full-scope login token.
+
+== needs_person/eligibility 2.1.358 2026-12-28 program
+Unable to determine your organization for Remote Control eligibility.
+
+== needs_person/trusted_device 2.1.358 2026-12-28 program
+Your organization requires Trusted Devices for Remote Control, but enrollment is temporarily disabled.
+
+== needs_person/device_session 2.1.358 2026-12-28 program
+session expired for trusted-device check — run /login to re-authenticate
+
+== needs_person/account_changed 2.1.340 2026-12-11 page
+Error: The signed-in claude.ai account or organization changed on this machine.
+
+== option_refused 2.1.358 2026-12-28 run
+error: unknown option '{{option}}'
+
+== needs_person/account_changed_session 2.1.358 2026-12-28 program
+signed-in claude.ai account or organization changed on this machine — run /remote-control to start a session for the current account, or /login to switch back, then /remote-control
+
+== service_argument_unknown 2.1.316 2026-11-16 run
+Error: Unknown argument: {{option}}
+
+== service_argument_empty 2.1.358 2026-12-28 program
+Error: {{option}} requires a value
+
+== service_argument_choice 2.1.358 2026-12-28 program
+Error: {{option}} requires one of: {{choices}}
+
+== keep_environment 2.1.358 2026-12-28 program
+Error: --keep-environment cannot be used without --no-create-session-in-dir.
+Remove it from the command.
+
+== login_opening 2.1.323 2026-11-14 run
+Opening browser to sign in…
+
+== login_use_address 2.1.358 2026-12-28 program
+Browser didn't open? Use the URL below to sign in
+
+== login_address 2.1.358 2026-12-28 program
+https://claude.com/cai/oauth/authorize?code=true&client_id={{client}}&state={{state}}
+
+== login_code_prompt 2.1.323 2026-11-14 run
+Paste code here if prompted > 
+
+== login_done 2.1.323 2026-11-14 run
+Login successful.
+
+== login_failed 2.1.358 2026-12-28 program
+Authentication failed: Invalid authorization code
+
+== login_unreachable 2.1.358 2026-12-28 program
+Unable to connect to Anthropic services
+
+== login_text 2.1.358 2026-12-28 run
+Login method: {{method}}
+
+== login_window 2.1.358 2026-12-28 program
+Sign-in ends: between {{earlier}} and {{later}} ({{exact}})
+
+== login_status 2.1.358 2026-12-28 program
+{
+  "loggedIn": true,
+  "authMethod": "claude.ai",
+  "apiProvider": "firstParty",
+  "loginExpiresAt": "2027-01-30T10:00:00.000Z",
+  "email": "dana@example.com",
+  "orgId": "00000000-0000-0000-0000-000000000001",
+  "orgName": "Example",
+  "subscriptionType": "max"
+}
+
+== login_status/logged_out 2.1.358 2026-12-28 run
+{
+  "loggedIn": false,
+  "authMethod": "none",
+  "apiProvider": "firstParty",
+  "analyticsDisabled": false,
+  "projectsDirectory": "/srv/home/.claude/projects",
+  "configDirectory": "/srv/home/.claude",
+  "loginExpiresAt": null,
+  "consoleProfileSignInOffered": true
+}
+
+== login_method 2.1.358 2026-12-28 program
+{"loggedIn": true, "authMethod": "claude.ai"}
+
+== version_answer 2.1.358 2026-12-28 run
+{{version}} (Claude Code)
+
+== trust_answer 2.1.358 2026-12-28 run
+{"trusted":false,"directory":"{{dir}}","may_renew_sign_in":true,"logout_may_start":true}
+
+== trust_answer/repository 2.1.358 2026-12-28 run
+{"trusted":false,"directory":"{{dir}}","root":"{{root}}","may_renew_sign_in":true,"logout_may_start":true}
+
+== failed_turn/login 2.1.355 2026-12-26 page
+{"hook_event_name":"StopFailure","error":"authentication_failed"}
+
+== failed_turn/organization 2.1.355 2026-12-26 page
+{"hook_event_name":"StopFailure","error":"oauth_org_not_allowed"}
+
+== failed_turn/account 2.1.355 2026-12-26 page
+{"hook_event_name":"StopFailure","error":"account_on_hold"}
+
+== own_prompt/session 2.1.358 2026-12-28 program
+<cross-session-message from="{{from}}">
+{{text}}
+</cross-session-message>
+
+== own_prompt/lead 2.1.358 2026-12-28 program
+Another Claude session sent a message:
+<cross-session-message from="{{from}}">
+{{text}}
+</cross-session-message>
+
+== own_prompt/agent 2.1.358 2026-12-28 program
+<agent-message from="worker">
+{{text}}
+</agent-message>
+
+== own_prompt/background 2.1.358 2026-12-28 program
+<task-notification>
+{{text}}
+</task-notification>
+
+== own_prompt/idle 2.1.358 2026-12-28 program
+[Cross-session idle notice] "{{text}}", which you asked to be notified about, is idle now.
+
+== own_prompt/limit 2.1.358 2026-12-28 program
+Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete.
+
+== open_session_record 2.1.358 2026-12-28 program
+{"pid":{{pid}},"sessionId":"{{session}}","status":"{{status}}","messagingSocketPath":"{{socket}}"}
+
+== prompt_line 2.1.355 2026-12-22 run
+{"type":"user","message":{"role":"user","content":"hello"}}
+
+== transcript_record/session_owner 2.1.358 2026-12-27 run
+{"type":"session-owner","accountUuid":"{{account}}","organizationUuid":"{{organization}}","via":"login","sessionId":"{{session}}"}
+
+== transcript_record/custom_title 2.1.358 2026-12-27 run
+{"type":"custom-title","customTitle":"{{title}}","sessionId":"{{session}}"}
+
+== transcript_record/ai_title 2.1.358 2026-12-27 run
+{"type":"ai-title","aiTitle":"{{title}}","sessionId":"{{session}}"}
+
+== transcript_record/agent_name 2.1.358 2026-12-27 run
+{"type":"agent-name","agentName":"{{title}}","sessionId":"{{session}}"}
+
+== transcript_record/user 2.1.358 2026-12-27 run
+{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"{{text}}"},"uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
+
+== transcript_record/user_meta 2.1.358 2026-12-28 program
+{"parentUuid":null,"isSidechain":false,"type":"user","isMeta":true,"message":{"role":"user","content":"{{text}}"},"uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
+
+== transcript_record/user_system 2.1.358 2026-12-28 program
+{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"{{text}}"},"promptSource":"system","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
+
+== transcript_record/answer 2.1.358 2026-12-27 run
+{"parentUuid":null,"isSidechain":false,"message":{"model":"{{model}}","id":"{{id}}","type":"message","role":"assistant","content":[{"type":"text","text":"{{text}}"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":2,"cache_creation_input_tokens":17997,"cache_read_input_tokens":20532,"output_tokens":4,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"cache_creation":{"ephemeral_1h_input_tokens":17997,"ephemeral_5m_input_tokens":0}}},"type":"assistant","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
+
+== transcript_record/answer_own 2.1.358 2026-12-28 program
+{"parentUuid":null,"isSidechain":false,"message":{"model":"<synthetic>","id":"{{id}}","type":"message","role":"assistant","content":[{"type":"text","text":"{{text}}"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":2,"cache_creation_input_tokens":17997,"cache_read_input_tokens":20532,"output_tokens":4,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"cache_creation":{"ephemeral_1h_input_tokens":17997,"ephemeral_5m_input_tokens":0}}},"type":"assistant","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
+
+== transcript_record/answer_sidechain 2.1.358 2026-12-28 program
+{"parentUuid":null,"isSidechain":true,"message":{"model":"{{model}}","id":"{{id}}","type":"message","role":"assistant","content":[{"type":"text","text":"{{text}}"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":2,"cache_creation_input_tokens":17997,"cache_read_input_tokens":20532,"output_tokens":4,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"cache_creation":{"ephemeral_1h_input_tokens":17997,"ephemeral_5m_input_tokens":0}}},"type":"assistant","uuid":"{{uuid}}","timestamp":"{{time}}","sessionId":"{{session}}","version":"{{version}}"}
+
+== transcript_copy/name 2.1.358 2026-12-27 run
+bridge-transcript-{{id}}.jsonl
+
+== transcript_copy/hook_response 2.1.358 2026-12-28 program
+{"type":"system","subtype":"hook_response","hook_name":"{{hook}}","exit_code":{{code}},"session_id":"{{session}}","timestamp":"{{time}}"}
+
+== transcript_copy/hook_started 2.1.358 2026-12-28 program
+{"type":"system","subtype":"hook_started","hook_name":"{{hook}}","session_id":"{{session}}","timestamp":"{{time}}"}
+
+== transcript_copy/user 2.1.358 2026-12-28 program
+{"type":"user","message":{"role":"user","content":"{{text}}"},"session_id":"{{session}}","timestamp":"{{time}}"}
+
+== transcript_copy/result 2.1.358 2026-12-28 program
+{"type":"result","subtype":"success","is_error":false,"session_id":"{{session}}","timestamp":"{{time}}"}
+
+== transcript_copy/result_interrupted 2.1.358 2026-12-28 program
+{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"{{session}}","timestamp":"{{time}}"}
+
+== transcript_copy/end_session 2.1.328 2026-12-03 run
+{"request":{"reason":"archived","subtype":"end_session"},"request_id":"{{request}}","type":"control_request","uuid":"{{uuid}}"}
+
+== consent_key 2.1.358 2026-12-28 program
+{"remoteDialogSeen":true}
+
+== folder_trust_key 2.1.358 2026-12-28 program
+{"projects":{"{{folder}}":{"hasTrustDialogAccepted":true}}}
+
+== model_prices 2.1.358 2026-12-28 program
+{"additionalModelCostsCache":{"{{model}}":{"inputTokens":3,"outputTokens":15,"promptCacheWriteTokens":3.75,"promptCacheReadTokens":0.3,"webSearchRequests":0.01}}}
+
+== usage_answer/start 2.1.352 2026-12-24 run
+{"type":"control_response","response":{"subtype":"success","request_id":"{{id}}","response":{"account":{"email":"dana@example.com","subscriptionType":"Claude Max"},"models":[]}}}
+
+== usage_answer/version 2.1.352 2026-12-24 run
+{"type":"control_response","response":{"subtype":"success","request_id":"{{id}}","response":{"version":"{{version}}"}}}
+
+== usage_answer/usage 2.1.352 2026-12-24 run
+{"type":"control_response","response":{"subtype":"success","request_id":"{{id}}","response":{"session":{"total_cost_usd":0,"model_usage":{}},"rate_limits_available":true,"rate_limits":{"limits":[{"kind":"weekly_all","percent":12,"resets_at":"2026-12-01T11:59:59Z","scope":null,"severity":"normal"}]},"behaviors":null}}}
+
+== usage_answer/unknown 2.1.358 2026-12-28 program
+{"type":"control_response","response":{"subtype":"error","request_id":"{{id}}","error":"Unsupported control request subtype: {{subtype}}"}}

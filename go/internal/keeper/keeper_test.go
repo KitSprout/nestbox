@@ -928,6 +928,7 @@ func TestServiceEndWhileNoWardenIsRecorded(t *testing.T) {
 	h2.endWarden()
 	h2.clk.BlockUntil(1)
 	eventually(t, "no warden", func() bool { return readState(t, l).Warden == nil })
+	ran := readState(t, l).Services[ipc.Folder("a")]
 	_ = os.WriteFile(flag, nil, 0o600)
 	waitStateFile(t, l, "a's end noted", func(st State) bool {
 		return len(st.PendingRecords) == 1 && st.PendingRecords[0].Kind == ipc.RecordServiceExited && st.PendingRecords[0].Detail == "a exit 4"
@@ -936,6 +937,9 @@ func TestServiceEndWhileNoWardenIsRecorded(t *testing.T) {
 	h2.hello()
 	if m := h2.waitMsg(ipc.TypePendingRecords); len(m.Records) != 1 || m.Records[0].Detail != "a exit 4" {
 		t.Fatalf("records %+v", m.Records)
+	} else if p := m.Records[0].Proc; p == nil || p.State != ipc.StateExited || p.PID != ran.PID || !p.Start.Equal(ran.Start) ||
+		*p.ExitCode != 4 || p.Restarts != 0 || p.Since.IsZero() || m.Records[0].Earlier {
+		t.Fatalf("the record of the end %+v, its run %+v; it ran as %+v", m.Records[0], p, ran)
 	}
 	waitStateFile(t, l, "no records after their delivery", func(st State) bool { return len(st.PendingRecords) == 0 })
 }

@@ -35,6 +35,9 @@ type session struct {
 
 	socket string // where it takes lines, "" when it takes none
 
+	version string // the version it says it is
+	turns   int    // the turns it has had, which name its records
+
 	mu sync.Mutex // one hook or record at a time
 }
 
@@ -49,7 +52,7 @@ func LocalID(id string) string {
 // copyPath is where the transcript copy of the session id lies: under the
 // home's .claude/child-logs, as Claude Code writes it from 2.1.332.
 func copyPath(id string) string {
-	return filepath.Join(os.Getenv("HOME"), ".claude", "child-logs", "bridge-transcript-"+id+".jsonl")
+	return filepath.Join(os.Getenv("HOME"), ".claude", "child-logs", fill("transcript_copy/name", "id", id))
 }
 
 // hook runs the session's own hook of event with Claude Code's fields and
@@ -118,17 +121,16 @@ func (cv *session) writeTitle() {
 	if cv.title == "" {
 		return
 	}
-	sid := LocalID(cv.id)
-	cv.own(map[string]any{"type": "custom-title", "customTitle": cv.title, "sessionId": sid})
-	cv.own(map[string]any{"type": "agent-name", "agentName": cv.title, "sessionId": sid})
+	for _, name := range []string{"transcript_record/custom_title", "transcript_record/agent_name"} {
+		cv.own(fill(name, "title", inString(cv.title), "session", LocalID(cv.id)))
+	}
 }
 
 // own appends one record to Claude Code's own transcript.
-func (cv *session) own(r map[string]any) {
+func (cv *session) own(r string) {
 	if cv.transcript == "" {
 		return
 	}
-	b, _ := json.Marshal(r)
 	if os.MkdirAll(filepath.Dir(cv.transcript), 0o700) != nil {
 		return
 	}
@@ -137,8 +139,26 @@ func (cv *session) own(r map[string]any) {
 		return
 	}
 	defer f.Close()
-	_, _ = f.Write(append(b, '\n'))
+	_, _ = f.WriteString(r + "\n")
 }
+
+// ownPrompt and ownAnswer are the records of a turn in Claude Code's own
+// transcript: the prompt, and the model's answer to it. An answer has an id that
+// no other has, a session taken up again included: tokens are counted by it.
+func (cv *session) ownPrompt(text string) {
+	cv.turns++
+	cv.own(fill("transcript_record/user", "text", inString(text), "uuid", "u"+strconv.Itoa(cv.turns),
+		"time", stamp(), "session", LocalID(cv.id), "version", cv.version))
+}
+
+func (cv *session) ownAnswer(text string) {
+	n := strconv.Itoa(cv.turns)
+	cv.own(fill("transcript_record/answer", "model", "fake-model", "id", "msg_fake"+strconv.Itoa(os.Getpid())+"_"+n, "text", inString(text),
+		"uuid", "a"+n, "time", stamp(), "session", LocalID(cv.id), "version", cv.version))
+}
+
+// stamp is the time of a record.
+func stamp() string { return clock.Real().Now().UTC().Format(time.RFC3339Nano) }
 
 // start runs the SessionStart hook (source startup) and writes its end to
 // the debug log in the first form, and its record to the transcript copy.
@@ -147,10 +167,9 @@ func (cv *session) start() {
 	defer cv.mu.Unlock()
 	t0 := clock.Real().Now()
 	code := cv.hook("SessionStart", map[string]any{"source": "startup"})
-	appendLines(cv.debugFile, fmt.Sprintf(lineHookFirstForm, "SessionStart:startup", code,
-		clock.Real().Now().Sub(t0).Milliseconds()))
-	cv.record(map[string]any{"type": "system", "subtype": "hook_response", "hook_name": "SessionStart:startup",
-		"exit_code": code})
+	appendLines(cv.debugFile, fill("hook_ended/first", "hook", "SessionStart:startup", "code", strconv.Itoa(code),
+		"ms", strconv.FormatInt(clock.Real().Now().Sub(t0).Milliseconds(), 10)))
+	cv.record("transcript_copy/hook_response", "hook", "SessionStart:startup", "code", strconv.Itoa(code))
 }
 
 // end ends the session as Claude Code does: its SessionEnd hook (reason
@@ -159,20 +178,19 @@ func (cv *session) end(code int) {
 	if cv.session != nil && cv.session.Hooks {
 		cv.mu.Lock()
 		c := cv.hook("SessionEnd", map[string]any{"reason": "other"})
-		appendLines(cv.debugFile, fmt.Sprintf(lineHookSecondForm, "SessionEnd:other", c))
+		appendLines(cv.debugFile, fill("hook_ended/second", "hook", "SessionEnd:other", "code", strconv.Itoa(c)))
 		cv.mu.Unlock()
 	}
 	os.Exit(code)
 }
 
-// record appends one record to the transcript copy.
-func (cv *session) record(r map[string]any) {
+// record appends one record to the transcript copy, from its sample and the
+// values that one takes beside the session and the time.
+func (cv *session) record(name string, with ...string) {
 	if cv.copyFile == "" {
 		return
 	}
-	r["session_id"] = cv.id
-	r["timestamp"] = clock.Real().Now().UTC().Format(time.RFC3339Nano)
-	b, _ := json.Marshal(r)
+	r := fill(name, append(with, "session", inString(cv.id), "time", stamp())...)
 	if os.MkdirAll(filepath.Dir(cv.copyFile), 0o700) != nil {
 		return
 	}
@@ -181,7 +199,7 @@ func (cv *session) record(r map[string]any) {
 		return
 	}
 	defer f.Close()
-	_, _ = f.Write(append(b, '\n'))
+	_, _ = f.WriteString(r + "\n")
 }
 
 // orphanLimit bounds how long a session that outlives its service runs
@@ -195,7 +213,7 @@ const orphanLimit = 10 * time.Minute
 // folder is gone (its test ended).
 func converse(c Control, args []string) {
 	cv := &session{session: c.Service.Session, dir: args[0], id: flag(args, "--session-id"),
-		debugFile: flag(args, "--debug-file"), records: c.RecordDir}
+		debugFile: flag(args, "--debug-file"), records: c.RecordDir, version: c.Version}
 	// The service names itself: read here, the parent may already be gone and
 	// the session given another.
 	cv.parent, _ = strconv.Atoi(flag(args, "--parent"))
@@ -243,7 +261,7 @@ func converse(c Control, args []string) {
 			os.Exit(0)
 		}
 		if _, err := os.Stat(filepath.Join(cv.dir, "archive")); err == nil {
-			appendLines(cv.debugFile, lineArchived)
+			appendLines(cv.debugFile, fill("archive_end"))
 			cv.end(0)
 		}
 		names, _ := filepath.Glob(filepath.Join(cv.dir, "*.in"))
@@ -269,9 +287,9 @@ func (cv *session) heartbeats(every time.Duration) {
 	for {
 		_ = clock.Sleep(context.Background(), clock.Real(), every)
 		if loadControl().Service.Offline {
-			appendLines(cv.debugFile, lineHeartbeatFailed)
+			appendLines(cv.debugFile, fill("session_heartbeat_failed"))
 		} else {
-			appendLines(cv.debugFile, lineHeartbeat)
+			appendLines(cv.debugFile, fill("session_heartbeat_sent"))
 		}
 	}
 }
@@ -328,8 +346,8 @@ func (cv *session) request(in string) {
 		if s.Hooks {
 			cv.hook("UserPromptSubmit", map[string]any{"prompt": name})
 		}
-		cv.record(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": name}})
-		cv.own(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": name}})
+		cv.record("transcript_copy/user", "text", inString(name))
+		cv.ownPrompt(name)
 		cv.writeTitle()
 		cv.mu.Unlock()
 	}
@@ -360,12 +378,12 @@ func (cv *session) request(in string) {
 	}
 	if turn {
 		cv.mu.Lock()
-		sub := "success"
+		result := "transcript_copy/result"
 		if interrupted {
-			sub = "error_during_execution"
+			result = "transcript_copy/result_interrupted"
 		}
-		cv.record(map[string]any{"type": "result", "subtype": sub, "is_error": interrupted})
-		cv.own(map[string]any{"type": "assistant", "message": map[string]any{"role": "assistant", "content": "done"}})
+		cv.record(result)
+		cv.ownAnswer("done")
 		cv.writeTitle()
 		if s.Hooks && !interrupted {
 			cv.hook("Stop", map[string]any{"stop_hook_active": false})

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"slices"
 	"syscall"
 	"time"
@@ -150,11 +151,15 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		})
 		w.markResponsive()
 		w.keeperSpecs(m.Specs)
+		var states []ipc.ServiceProc
 		for _, sp := range m.Services {
-			w.serviceState(sp)
+			if sp = w.serviceState(sp); w.knows(sp.Service) {
+				states = append(states, sp)
+			}
 		}
 		w.servicesKnown.Store(true)
 		if !w.dbRefused() {
+			w.book.Hello(w.keeperRun(), states)
 			// The keeper keeps its desired state; giving it ours is a
 			// compare on its side, never a replay.
 			k.lastState = nil
@@ -171,12 +176,13 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 			i.WardenTrialEnds = m.WardenTrialEnds
 		})
 		w.markResponsive()
+		w.settled()
 		for _, s := range m.Services {
-			w.serviceState(s)
+			w.record(w.serviceState(s))
 		}
 	case ipc.TypeServiceState:
 		if m.Proc != nil {
-			w.serviceState(*m.Proc)
+			w.record(w.serviceState(*m.Proc))
 		}
 	case ipc.TypeSwitchState:
 		if m.Switch != nil {
@@ -186,7 +192,12 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 			w.o.Passed()
 		}
 		w.openSocket()
+	case ipc.TypePendingRecords:
+		if !w.dbRefused() {
+			w.book.Away(m.Records)
+		}
 	case ipc.TypeAck, ipc.TypeOutput:
+		w.settled()
 		if answered := k.link != nil && k.link.Answer(m); !answered && m.Refused() {
 			w.log.Warn("core.keeper", "keeper_refused", "the keeper refused a message", "id", m.ID, "code", m.Code, "error", m.Error)
 		}
@@ -199,7 +210,40 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 	}
 }
 
-func (w *Warden) serviceState(s ipc.ServiceProc) {
+// keeperRun names the keeper's process, so that its count of restarts is not taken
+// for that of another one; "" when it cannot be read.
+func (w *Warden) keeperRun() string {
+	if w.o.KeeperPID <= 0 {
+		return ""
+	}
+	p, err := w.o.Proc.Get(w.o.KeeperPID)
+	if err != nil {
+		return ""
+	}
+	run := p.Run
+	if run == "" {
+		run = p.Start.UTC().Format(time.RFC3339)
+	}
+	return fmt.Sprintf("%d %s", w.o.KeeperPID, run)
+}
+
+// settled takes an answer of the keeper's as the sign that it has read the hello.
+func (w *Warden) settled() {
+	if !w.dbRefused() {
+		w.book.Settled()
+	}
+}
+
+// record gives the service's state to its record.
+func (w *Warden) record(s ipc.ServiceProc) {
+	if !w.dbRefused() && w.knows(s.Service) {
+		w.book.Hear(s)
+	}
+}
+
+// serviceState notes what the keeper says of a service, and returns it with the
+// start the warden read itself.
+func (w *Warden) serviceState(s ipc.ServiceProc) ipc.ServiceProc {
 	// The service is known by its pid and start, which the warden reads
 	// itself for a child of the keeper: on Linux a start is worked out from the
 	// boot time, which moves when the clock is set, so a keeper and a warden
@@ -211,9 +255,10 @@ func (w *Warden) serviceState(s ipc.ServiceProc) {
 	}
 	if !w.knows(s.Service) {
 		w.log.Debug("core.keeper", "a service of a kind not known here is left alone", "kind", s.Kind, "name", s.Name)
-		return
+		return s
 	}
 	w.changed(w.facts.SetOf(facts.FactService, s.Service, s))
+	return s
 }
 
 // knows reports whether a module declares the kind of the service. One of any
@@ -528,6 +573,7 @@ func (w *Warden) pushState() {
 		return
 	}
 	w.keeper.firstBy = time.Time{}
+	w.book.Keep(w.services())
 	var specs []ipc.LaunchSpec
 	var disabled []ipc.Service
 	for _, of := range w.services() {

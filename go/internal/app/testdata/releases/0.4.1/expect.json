@@ -444,6 +444,11 @@
         "version": "'0.4.1'"
       }
     },
+    "services": {
+      "added": true,
+      "before": 0,
+      "after": 0
+    },
     "sessions": {
       "before": 16,
       "after": 16,
@@ -570,6 +575,7 @@
         "since": "1798387226335"
       },
       "becomes": {
+        "on_purpose": "1",
         "service_kind": "'folder'",
         "service_name": "'web'"
       },

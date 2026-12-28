@@ -66,7 +66,8 @@ func recordPath() string {
 }
 
 func (cv *session) status(s string) {
-	b, _ := json.Marshal(map[string]any{"pid": os.Getpid(), "sessionId": LocalID(cv.id), "status": s, "messagingSocketPath": cv.socket})
+	b := []byte(fill("open_session_record", "pid", strconv.Itoa(os.Getpid()), "session", LocalID(cv.id),
+		"status", s, "socket", inString(cv.socket)))
 	p := recordPath()
 	if os.MkdirAll(filepath.Dir(p), 0o700) == nil && os.WriteFile(p+".tmp", b, 0o600) == nil {
 		_ = os.Rename(p+".tmp", p)
@@ -96,7 +97,7 @@ func (cv *session) line(text string) {
 			"answers":   map[string]string{"q": string(answer)}}})
 		_ = os.WriteFile(filepath.Join(cv.dir, "answered.txt"), []byte(brought), 0o600)
 	}
-	cv.record(map[string]any{"type": "result", "subtype": "success", "is_error": false})
+	cv.record("transcript_copy/result")
 	cv.hook("Stop", map[string]any{"stop_hook_active": false, "background_tasks": []any{}})
 	cv.status("idle")
 }
