@@ -683,7 +683,7 @@ func TestTheModulesDeclarationsAreValidAndTheKeysHaveTheirDefaults(t *testing.T)
 func TestTheEntryUsesItsOwnKeysAndNotAFoldersOrTheHostsPermissionMode(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "alpha")
-	w.writeSettings("[entry]\npermission_mode = \"dontAsk\"\nextra_flags = [\"--verbose\"]\n",
+	w.writeSettings("[entry]\npermission_mode = \"dontAsk\"\nservice.extra_flags = [\"--verbose\"]\n",
 		"[[folder]]\nshort = \"alpha\"\npath = \"/p/alpha\"\n")
 	w.restartNow(core.EntryFolder)
 	w.restartNow("alpha")

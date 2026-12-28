@@ -78,6 +78,9 @@ A form of stored data that another version of Nestbox finds is declared once, wi
 settings files and a few more. What only adds to it leaves the number, and the warden makes it at its start. What changes or
 removes something raises the number and comes with a converter (`decl.Converter`), declared by the module that owns it and run
 only by a switch of versions: `nestbox switch backup` saves the data first, `nestbox switch convert` converts it.
+A settings key that gets another name, or whose values are written in another way, needs no converter of its own: it is a
+line of `formerKeys` in `go/internal/settings/former.go`, by which the settings files, their copies and the stored changes
+are converted.
 
 `go/internal/app/testdata/releases/` holds what a test of this needs. `keeps.txt` names every table, column and file that a
 conversion leaves as it is; the test fails for one that neither it nor a converter names. A folder `<version>/data/` is the whole

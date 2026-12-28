@@ -42,42 +42,48 @@ func FormatOf(content []byte) (int, error) {
 	return schemaKey.decode(doc.Schema)
 }
 
-// Convert is content, a settings file of the form from or one that states no
-// form, in the next form; comments and all else stay byte for byte. Content
-// that is no TOML is an error.
-func Convert(content []byte, from int) ([]byte, error) {
+// Convert is content, the settings file f in the form from or stating no form,
+// in the next form, and what of it could not be kept as it was. The keys that the
+// next form writes in another way are changed; comments and all else stay byte
+// for byte. Content that is no TOML is an error.
+func Convert(f File, content []byte, from int) ([]byte, []Note, error) {
 	form, err := FormatOf(content)
 	if err != nil {
-		return nil, fmt.Errorf("not valid TOML: %w", err)
+		return nil, nil, fmt.Errorf("not valid TOML: %w", err)
 	}
 	if form != 0 && form != from {
-		return nil, fmt.Errorf("format version %d, where %d was expected", form, from)
+		return nil, nil, fmt.Errorf("format version %d, where %d was expected", form, from)
 	}
 	out, err := withFormat(content, from+1)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if form, err := FormatOf(out); err != nil || form != from+1 {
-		return nil, fmt.Errorf("the format version cannot be changed in it (form %d: %v)", form, err)
+		return nil, nil, fmt.Errorf("the format version cannot be changed in it (form %d: %v)", form, err)
 	}
-	return out, nil
+	src, marked := strings.CutPrefix(string(out), byteOrderMark)
+	src, notes := convertKeys(src, f, formerKeys[from])
+	if marked {
+		src = byteOrderMark + src
+	}
+	return []byte(src), notes, nil
 }
 
 // byteOrderMark stands at the start of a file that some editors write.
 const byteOrderMark = "\xef\xbb\xbf"
 
-// ByHand is content, a settings file that no nestbox has taken up yet, in the
+// ByHand is content, the settings file f that no nestbox has taken up yet, in the
 // form this version reads: somebody may have written it for the version of before.
 // What cannot be converted stays as it is and is told as any file that does not
 // read.
-func ByHand(content []byte) []byte {
+func ByHand(f File, content []byte) []byte {
 	form, err := FormatOf(content)
 	if err != nil || form == 0 {
 		return content
 	}
 	out := content
 	for ; form < FormatVersion; form++ {
-		if out, err = Convert(out, form); err != nil {
+		if out, _, err = Convert(f, out, form); err != nil {
 			return content
 		}
 	}

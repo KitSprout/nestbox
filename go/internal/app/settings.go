@@ -67,7 +67,7 @@ func confirmedFiles(lay layout.Layout) (copies, raw map[settings.File][]byte, er
 			copies[f] = b
 		} else if err == nil {
 			b, ok, err = fsx.ReadIfExists(disk)
-			b = settings.ByHand(b)
+			b = settings.ByHand(f, b)
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("reading %s: %w", f.Name(), err)

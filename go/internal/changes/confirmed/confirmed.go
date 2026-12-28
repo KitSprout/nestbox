@@ -89,7 +89,7 @@ func (s *Copies) Load() error {
 			s.Written(f, settings.NewFile(f))
 			continue
 		}
-		if now := settings.ByHand(b); !bytes.Equal(now, b) {
+		if now := settings.ByHand(f, b); !bytes.Equal(now, b) {
 			if err := fsx.WriteFile(settingsfile.Path(s.c.Layout(), f), now, layout.FileMode); err != nil {
 				return err
 			}

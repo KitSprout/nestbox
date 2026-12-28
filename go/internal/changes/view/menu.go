@@ -78,7 +78,7 @@ var menuGroups = []struct {
 // menuFolderKeys is the order of a folder's settings, without the start of
 // nestbox's own keys; others follow.
 var menuFolderKeys = []string{"permission_mode", ccModel, ccSandbox, "subscribe", "messaging.scope", "peer_messages", "capacity", "spawn",
-	"messaging.scope_pairs", "service.extra_flags", "extra_flags", "sender_only"}
+	"messaging.scope_pairs", "service.extra_flags", "sender_only"}
 
 // notInMenu are keys the user does not change by themselves: a folder's have
 // commands of their own, and nestbox writes the files' format version.

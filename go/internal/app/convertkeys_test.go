@@ -1,0 +1,418 @@
+package app
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/changes"
+	"nestbox/internal/core"
+	"nestbox/internal/core/change"
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/coretest"
+	"nestbox/internal/layout"
+	"nestbox/internal/settings"
+	"nestbox/internal/switchlog"
+)
+
+// storedChange is a change as the version before stored it.
+type storedChange struct {
+	id, kind, lock, content, details, old, new, state string
+}
+
+func (c storedChange) insert() string {
+	q := func(s string) string { return sqlQuote(s) }
+	return `INSERT INTO changes (id, kind, target, lock, content, description, description_hash, source, asked_by, needs_confirm, state,
+		created_at, old_value, new_value, details, statement) VALUES (` + strings.Join([]string{q(c.id), q(c.kind), q("the host"), q(c.lock), q(c.content),
+		q("Change " + c.id + "\nTarget: the host\nChange: as asked\n"), q("x"), q("terminal"), q("terminal (pid 1)"), "1", q(c.state), "1798387299000", q(c.old),
+		q(c.new), q(c.details), q("As asked?")}, ", ") + `)`
+}
+
+// asked sends a request of a terminal to a warden that runs in the test, and
+// gives its answer.
+func asked(t *testing.T, w *core.Warden, op string, args any) api.Response {
+	t.Helper()
+	req, err := api.NewRequest(op, "", args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.TTY = true
+	var got *api.Response
+	w.Request(coretest.Terminal(), req, func(r api.Response) { got = &r })
+	w.RunPending()
+	if got == nil {
+		t.Fatalf("%s: no answer", op)
+	}
+	return *got
+}
+
+// recordOf is a change as the warden shows it.
+func recordOf(t *testing.T, w *core.Warden, id string) change.RecordReply {
+	t.Helper()
+	var rec change.RecordReply
+	if err := json.Unmarshal(asked(t, w, coredecl.OpShow, change.IDArgs{ID: id}).Data, &rec); err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+// confirmChange confirms a change at a terminal; it has to be applied then.
+func confirmChange(t *testing.T, w *core.Warden, id string) {
+	t.Helper()
+	if r := asked(t, w, coredecl.OpConfirm, change.ConfirmArgs{ID: id}); !r.OK {
+		t.Fatalf("%s: %+v", id, r.Error)
+	}
+	if rec := recordOf(t, w, id); rec.State != "applied" {
+		t.Fatalf("%s is %s: %s", id, rec.State, rec.Reason)
+	}
+}
+
+// soonAfter is a time at which nothing of the releases' data is too old to be kept.
+var soonAfter = time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+
+const (
+	flagsLine  = `extra_flags = ["--verbose"]`
+	timeLine   = `schedule = "+3:30"`
+	hostInData = "config/host.toml"
+)
+
+// editHost replaces parts of host.toml in the data of a release, as its user did
+// by hand.
+func editHost(t *testing.T, lay layout.Layout, oldnew ...string) string {
+	t.Helper()
+	b, err := os.ReadFile(lay.HostSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.NewReplacer(oldnew...).Replace(string(b))
+	putFile(t, lay.HostSettings(), text)
+	return text
+}
+
+func jsonText(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// What waited in the version before for its yes, with a key that this version
+// names or writes in another way, applies what it said then. The hand edit is
+// one after which nestbox wrote the file itself: it is known by its keys and not
+// by its text.
+func TestAWaitingChangeOfAKeyWithAnotherNameAppliesWhatItSaid(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		change storedChange
+		edit   []string // of host.toml by hand
+		want   []string // the parts of host.toml that differ from the converted one, old and new
+	}{
+		"a setting": {change: storedChange{kind: changes.KindSetting, lock: "setting:host.toml::entry.extra_flags",
+			content: `{"key":"entry.extra_flags","value":"[\"--debug\"]"}`, details: "{}", old: `["--verbose"]`, new: `["--debug"]`},
+			want: []string{`["--verbose"]`, `["--debug"]`}},
+		"a setting that is taken out": {change: storedChange{kind: changes.KindSetting, lock: "setting:host.toml::entry.extra_flags",
+			content: `{"key":"entry.extra_flags","value":"","unset":true}`, details: "{}", old: `["--verbose"]`, new: `[]`},
+			want: []string{"service." + flagsLine + "\n", ""}},
+		"a setting of the entry named as a folder": {change: storedChange{kind: changes.KindSetting, lock: "setting:host.toml::entry.extra_flags",
+			content: `{"key":"folder.extra_flags","value":"[\"--debug\"]","folder":"entry"}`, details: "{}", old: `["--verbose"]`, new: `["--debug"]`},
+			want: []string{`["--verbose"]`, `["--debug"]`}},
+		"several settings": {change: storedChange{kind: changes.KindMany, lock: "settings",
+			content: `{"keys":[{"key":"entry.extra_flags","value":"[\"--debug\"]","old":"[\"--verbose\"]"},{"key":"backup.schedule","value":"\"+4:30\"","old":"\"+3:30\""}]}`,
+			details: `{"keys":[{"path":"entry.extra_flags","name":"entry.extra_flags","old":"[\"--verbose\"]","new":"[\"--debug\"]"},{"path":"backup.schedule","name":"backup.schedule","old":"\"+3:30\"","new":"\"+4:30\""}],` +
+				`"rows":[{"key":"backup.schedule","old":"+3:30","new":"+4:30","when":"now"},{"folder":"entry","key":"entry.extra_flags","old":"[--verbose]","new":"[--debug]","when":"restarts entry when idle"}]}`},
+			want: []string{`["--verbose"]`, `["--debug"]`, "03:30", "04:30"}},
+		"a hand edit": {change: storedChange{kind: changes.KindDirectEdit, lock: "direct_edit:host.toml",
+			content: jsonText(t, map[string]string{"file": "host.toml", "content": "schema = 1\n[entry]\nextra_flags = [\"--debug\"]\n", "hash": "0011223344556677"}),
+			details: `{"changes":["host.toml: backup.schedule: \"+3:30\" -> \"03:30\"","host.toml: entry.extra_flags: [\"--verbose\"] -> [\"--debug\"]","host.toml: entry.permission_mode: (absent) -> \"plan\""],` +
+				`"keys":[{"path":"backup.schedule","name":"backup.schedule","old":"\"+3:30\"","new":"\"03:30\""},{"path":"entry.extra_flags","name":"entry.extra_flags","old":"[\"--verbose\"]","new":"[\"--debug\"]"},` +
+				`{"path":"entry.permission_mode","name":"entry.permission_mode","old":"","new":"\"plan\""}],"list":{}}`},
+			edit: []string{timeLine, `schedule = "03:30"`, flagsLine, `extra_flags = ["--debug"] # mine` + "\npermission_mode = \"plan\""},
+			want: []string{`["--verbose"]`, `["--debug"] # mine` + "\npermission_mode = \"plan\""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := releaseLocation(t, "0.4.1")
+			c.change.id, c.change.state = "chg-MINE", "pending"
+			execRaw(t, lay, c.change.insert())
+			if c.edit != nil {
+				editHost(t, lay, c.edit...)
+			}
+			convertData(t, newSwitching(lay))
+			copied := filesOf(t, lay)["state/confirmed/host.toml"]
+			w := startCoreAt(t, lay, soonAfter)
+			w.RunPending()
+			for id, state := range map[string]string{"chg-MINE": "pending", "chg-9CYD": "pending"} {
+				if rec := recordOf(t, w, id); rec.State != state {
+					t.Errorf("after the start %s is %s: %s", id, rec.State, rec.Reason)
+				}
+			}
+			if n := queryAll(t, openRaw(t, lay.DB()), `SELECT count(*) FROM changes`)[0]; n != "36" {
+				t.Errorf("%s changes after the start: one was proposed anew", n)
+			}
+			confirmChange(t, w, "chg-MINE")
+			want := strings.NewReplacer(c.want...).Replace(copied)
+			files := filesOf(t, lay)
+			if files[hostInData] != want || files["state/confirmed/host.toml"] != want {
+				t.Errorf("host.toml is\n%s\nits copy\n%s\nwant\n%s", files[hostInData], files["state/confirmed/host.toml"], want)
+			}
+		})
+	}
+}
+
+// A change that the version before applied to such a key can be undone, and what
+// was undone and done again since.
+func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
+	t.Parallel()
+	edited := storedChange{id: "chg-EDIT", kind: changes.KindDirectEdit, lock: "direct_edit:host.toml", state: "applied",
+		content: `{"file":"host.toml","content":"schema = 1\n[entry]\nextra_flags = [\"--verbose\"]\n","hash":"x"}`,
+		details: `{"changes":["host.toml: entry.extra_flags: [\"--first\"] -> [\"--verbose\"]"],"keys":[{"path":"entry.extra_flags","name":"entry.extra_flags","old":"[\"--first\"]","new":"[\"--verbose\"]"}],"list":{}}`,
+		old:     `["--first"]`, new: `["--verbose"]`}
+	undone := storedChange{id: "chg-BACK", kind: changes.KindDirectEdit, lock: "direct_edit_revert:chg-X", state: "applied",
+		content: `{"file":"host.toml","content":"","hash":"","revert":{"keys":[{"path":"entry.extra_flags","name":"entry.extra_flags","old":"[\"--verbose\"]","new":"[\"--first\"]"}],"list":{}}}`,
+		details: edited.details, old: edited.old, new: edited.new}
+	// Somebody had named the key as it is now, too early: the edit took it from
+	// one name to the other.
+	early := storedChange{id: "chg-EARL", kind: changes.KindDirectEdit, lock: "direct_edit:host.toml", state: "applied",
+		content: `{"file":"host.toml","content":"schema = 1\n[entry]\nextra_flags = [\"--verbose\"]\n","hash":"x"}`,
+		details: `{"changes":["",""],"keys":[{"path":"entry.extra_flags","name":"entry.extra_flags","old":"","new":"[\"--verbose\"]"},{"path":"entry.service.extra_flags","old":"[\"--first\"]","new":""}],"list":{}}`}
+	many := storedChange{id: "chg-MANY", kind: changes.KindMany, lock: "settings", state: "applied",
+		content: `{"keys":[{"key":"entry.extra_flags","value":"[\"--verbose\"]","old":"[\"--first\"]"}]}`,
+		details: `{"keys":[{"path":"entry.extra_flags","name":"entry.extra_flags","old":"[\"--first\"]","new":"[\"--verbose\"]"}],"rows":[{"folder":"entry","key":"entry.extra_flags","old":"[--first]","new":"[--verbose]","when":"now"}]}`,
+		old:     edited.old, new: edited.new}
+	const first = `service.extra_flags = ["--first"]`
+	for name, c := range map[string]struct {
+		stored storedChange
+		id     string // of a change in the data; "" for stored
+		want   string // the line of the start options after the revert
+	}{
+		"a setting":           {id: "lock = 'setting:host.toml::entry.service.extra_flags'", want: "service.extra_flags = []"},
+		"a hand edit":         {stored: edited, want: first},
+		"a revert":            {stored: undone, want: first},
+		"an edit of the name": {stored: early, want: first},
+		"several settings":    {stored: many, want: first},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := releaseLocation(t, "0.4.1")
+			if c.id == "" {
+				execRaw(t, lay, c.stored.insert())
+			}
+			convertData(t, newSwitching(lay))
+			if c.id != "" {
+				c.stored.id = queryAll(t, openRaw(t, lay.DB()), `SELECT id FROM changes WHERE `+c.id)[0]
+			}
+			before := filesOf(t, lay)[hostInData]
+			w := startCoreAt(t, lay, soonAfter)
+			r := asked(t, w, coredecl.OpRevert, change.IDArgs{ID: c.stored.id})
+			var p change.Proposed
+			if !r.OK || json.Unmarshal(r.Data, &p) != nil {
+				t.Fatalf("%+v", r.Error)
+			}
+			if !strings.Contains(p.Description, "entry.service.extra_flags") {
+				t.Errorf("the revert says %q", p.Description)
+			}
+			confirmChange(t, w, p.ID)
+			if got, want := filesOf(t, lay)[hostInData], strings.Replace(before, "service."+flagsLine, c.want, 1); got != want {
+				t.Errorf("host.toml is\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}
+
+// Whatever else holds a key's name or value: each column as it is stored
+// afterwards. What needs no other name or form is the same, byte for byte.
+func TestTheKeysInEveryStoredChangeAreNamedAsNow(t *testing.T) {
+	t.Parallel()
+	lay := releaseLocation(t, "0.4.1")
+	stored := []storedChange{
+		{id: "a", kind: changes.KindSetting, lock: "setting:host.toml::backup.schedule", content: `{"key":"backup.schedule","value":"+4:15"}`, old: `"+3:30"`, new: `"+4:15"`},
+		{id: "b", kind: changes.KindSetting, lock: "setting:folders.toml:web:service.extra_flags", content: `{"value":"[ \"--a\" ]","key":"folder.service.extra_flags","folder":"web"}`, old: `[]`, new: `["--a"]`},
+		{id: "c", kind: changes.KindSetting, lock: "setting:host.toml::entry.extra_flags", content: `{"key":"entry.extra_flags","value":"","now":true}`, old: `["--a"]`, new: `[]`},
+		{id: "d", kind: changes.KindClaudeSetting, lock: "claude:/x", content: `{"target":"user","key_path":"entry.extra_flags","op":"set","value":"+3:30"}`, details: `{"key":["entry","extra_flags"]}`},
+		{id: "e", kind: changes.KindSetting, lock: "x", content: `no longer JSON entry.extra_flags`, old: "+3:30"},
+		{id: "f", kind: changes.KindMany, lock: "settings", content: `{"keys":[{"key":"folder.extra_flags","folder":"entry","old":"","set":"[]"}],"claude":[{"folder":"entry","key_path":"entry.extra_flags","value":1}]}`,
+			details: `{"keys":[],"claude":[{"folder":"entry","record":{"file":"/x","key":["entry","extra_flags"],"before":{"present":false},"written":{"present":true,"value":1}}}],` +
+				`"rows":[{"folder":"entry","key":"entry.extra_flags","old":"-","new":"1","when":"now"},{"key":"backup.schedule","old":"+3:30 (changed since; it was set to 03:00)","new":"+4:30 (default)","when":"now"}]}`},
+		{id: "g", kind: changes.KindDirectEdit, lock: "direct_edit:host.toml", content: `{"file":"host.toml","content":"update = [","hash":"x"}`,
+			details: `{"changes":["host.toml: entry.extra_flags: (absent) -> []"],"keys":[{"path":"entry.extra_flags","name":"entry.extra_flags","old":"","new":"[]"}],"list":{}}`, new: "[]"},
+		{id: "h", kind: "folder_add", lock: "folder-add:/entry.extra_flags", content: `{"path":"/entry.extra_flags"}`},
+	}
+	var add []string
+	for _, c := range stored {
+		if c.state = "applied"; c.details == "" {
+			c.details = "{}"
+		}
+		add = append(add, c.insert())
+	}
+	add = append(add, `INSERT INTO waits VALUES ('entry', 'apply', 'changes', 'applied', 'apply', '{"change":"c","previous":{"entry.extra_flags":"[\"--a\"]","entry.capacity":""}}', 1),
+			('docs', 'apply', 'changes', 'applied', 'apply', '{"change":"","previous":null}', 2), ('entry', 'restart', 'online', 'x', 'y', '{"previous":{"entry.extra_flags":""}}', 3)`,
+		`INSERT INTO changes_applies VALUES ('entry', 'c', '{"entry.extra_flags":"[]"}', '2026-12-27T16:00:00Z', 1), ('web', 'b', '{"folder.service.extra_flags":"[]"}', '2026-12-27T16:00:00Z', 0)`)
+	execRaw(t, lay, add...)
+	j := convertData(t, newSwitching(lay))
+	db := openRaw(t, lay.DB())
+	flags := func(s string) string { return strings.ReplaceAll(s, "entry.extra_flags", "entry.service.extra_flags") }
+	want := map[string]storedChange{}
+	for _, c := range stored {
+		want[c.id] = c
+	}
+	change := func(id string, by func(*storedChange)) {
+		c := want[id]
+		by(&c)
+		want[id] = c
+	}
+	change("a", func(c *storedChange) {
+		c.content, c.old, c.new = `{"key":"backup.schedule","value":"04:15"}`, `"03:30"`, `"04:15"`
+	})
+	change("c", func(c *storedChange) { c.lock, c.content = flags(c.lock), flags(c.content) })
+	change("f", func(c *storedChange) {
+		c.content = strings.Replace(c.content, "folder.extra_flags", "folder.service.extra_flags", 1)
+		c.details = strings.NewReplacer("+3:30", "03:30", "+4:30", "04:30").Replace(c.details)
+	})
+	change("g", func(c *storedChange) { c.details = strings.ReplaceAll(flags(c.details), ">", `\u003e`) })
+	for id, c := range want {
+		if c.details == "" {
+			c.details = "{}"
+		}
+		got := queryAll(t, db, `SELECT lock || '|' || content || '|' || details || '|' || old_value || '|' || new_value || '|' || statement FROM changes WHERE id = ?`, id)[0]
+		if w := strings.Join([]string{c.lock, c.content, c.details, c.old, c.new, "As asked?"}, "|"); got != w {
+			t.Errorf("%s\n got  %s\n want %s", id, got, w)
+		}
+	}
+	for q, want := range map[string][]string{
+		`SELECT service_name || ' ' || data FROM waits WHERE service_name IN ('entry', 'docs') ORDER BY since`: {
+			`entry {"change":"c","previous":{"entry.capacity":"","entry.service.extra_flags":"[\"--a\"]"}}`, `docs {"change":"","previous":null}`, `entry {"previous":{"entry.extra_flags":""}}`},
+		`SELECT folder || ' ' || previous FROM changes_applies ORDER BY folder`: {`entry {"entry.service.extra_flags":"[]"}`, `web {"folder.service.extra_flags":"[]"}`},
+	} {
+		if got := queryAll(t, db, q); !slices.Equal(got, want) {
+			t.Errorf("%s\n got  %q\n want %q", q, got, want)
+		}
+	}
+	lines, err := switchlog.ReadRecord(lay, j.ID)
+	if err != nil || !slices.ContainsFunc(lines, func(l switchlog.Line) bool { return l.What == "changes.content" && l.Entry == "g" && !l.Tell }) {
+		t.Errorf("the edit whose text does not read is not recorded: %v %+v", err, lines)
+	}
+}
+
+// A file with such a key under both names: the one in force stays, in the file
+// and in its copy, and the user is told once.
+func TestAKeyUnderBothNamesIsToldWithTheResultOfTheSwitch(t *testing.T) {
+	t.Parallel()
+	lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
+	const text = "schema = 1\n[entry]\nservice.extra_flags = [\"--b\"]\nextra_flags = [\"--a\"] # now\n"
+	putFile(t, lay.HostSettings(), text)
+	putFile(t, filepath.Join(lay.Confirmed(), "host.toml"), text)
+	j := convertData(t, newSwitching(lay))
+	files := filesOf(t, lay)
+	const want = "schema = 2\n[entry]\n# service.extra_flags = [\"--b\"]\nservice.extra_flags = [\"--a\"] # now\n"
+	if files[hostInData] != want || files["state/confirmed/host.toml"] != want || files["state/confirmed/host.toml.form-1"] != text {
+		t.Errorf("%q", files)
+	}
+	lines, _ := switchlog.ReadRecord(lay, j.ID)
+	told := switchlog.Told(lines)
+	if len(told) != 1 || told[0].What != hostInData || told[0].Entry != "entry.service.extra_flags" || !strings.Contains(told[0].Text, `["--b"], which had no effect`) {
+		t.Errorf("told %+v", told)
+	}
+}
+
+// A conversion of files that was cut after some of them goes on from there, and
+// keeps the copy of the former form.
+func TestAConversionThatFindsSomeFilesConvertedLeavesThemAndTheirFormerCopies(t *testing.T) {
+	t.Parallel()
+	once, cut := releaseLocation(t, "0.4.1"), releaseLocation(t, "0.4.1")
+	convertData(t, newSwitching(once))
+	want := filesOf(t, once)
+	// The copy of host.toml was converted, the file not yet.
+	for _, p := range []string{"state/confirmed/host.toml", "state/confirmed/host.toml.form-1"} {
+		putFile(t, filepath.Join(cut.Data, filepath.FromSlash(p)), want[p])
+	}
+	convertData(t, newSwitching(cut))
+	got := filesOf(t, cut)
+	for _, p := range []string{hostInData, "config/folders.toml", "config/rules.toml", "state/confirmed/host.toml", "state/confirmed/host.toml.form-1", "state/confirmed/folders.toml"} {
+		if got[p] != want[p] {
+			t.Errorf("%s is\n%s\nwant\n%s", p, got[p], want[p])
+		}
+	}
+}
+
+// A settings file that is a link stays one: what it points to is converted, and
+// put back.
+func TestASettingsFileThatIsALinkIsConvertedWhereItPointsTo(t *testing.T) {
+	t.Parallel()
+	lay := releaseLocation(t, "0.4.1")
+	real := filepath.Join(t.TempDir(), "dotfiles", "host.toml")
+	was := editHost(t, lay)
+	putFile(t, real, was)
+	if err := os.Remove(lay.HostSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, lay.HostSettings()); err != nil {
+		t.Fatal(err)
+	}
+	read := func() string {
+		b, _ := os.ReadFile(real)
+		if to, err := os.Readlink(lay.HostSettings()); err != nil || to != real {
+			t.Errorf("no link any more: %v", err)
+		}
+		return string(b)
+	}
+	j := convertData(t, newSwitching(lay))
+	if got := read(); got != inFormTwo(t, "host.toml", was) {
+		t.Errorf("converted to\n%s", got)
+	}
+	if err := switchlog.PutBack(lay, j.Set); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != was {
+		t.Errorf("put back as\n%s", got)
+	}
+}
+
+// The entry's start options count under their new name wherever a key is looked
+// for by its name: one that they use cannot be ruled out.
+func TestAnOptionOfTheEntryCannotBeRuledOutWhileItIsUsed(t *testing.T) {
+	t.Parallel()
+	lay := releaseLocation(t, "0.4.1")
+	convertData(t, newSwitching(lay))
+	r := asked(t, startCoreAt(t, lay, soonAfter), changes.OpSet, changes.SetArgs{Key: "blacklist.flags", Value: `["--verbose"]`})
+	if r.OK || !strings.Contains(r.Error.Message, "entry: ") || !strings.Contains(r.Error.Message, "web: ") {
+		t.Errorf("%+v", r)
+	}
+}
+
+// Settings that somebody wrote before the first install for the version before
+// have the names of now after the first start.
+func TestAFormerNameInSettingsWrittenByHandIsConvertedAtTheFirstStart(t *testing.T) {
+	t.Parallel()
+	lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
+	putFile(t, lay.HostSettings(), "schema = 1\n# mine\n[entry]\nextra_flags = [\"--verbose\"] # why\n[backup]\nschedule = \"+3:30\"\n")
+	startCoreAt(t, lay, soonAfter)
+	const want = "schema = 2\n# mine\n[entry]\nservice.extra_flags = [\"--verbose\"] # why\n[backup]\nschedule = \"03:30\"\n"
+	if files := filesOf(t, lay); files[hostInData] != want || files["state/confirmed/host.toml"] != want {
+		t.Errorf("host.toml is\n%s\nits copy\n%s", files[hostInData], files["state/confirmed/host.toml"])
+	}
+}
+
+// The keys of this version go by the names that the conversion gives them: none is
+// a name of before, and the one that was renamed is there.
+func TestNoKeyHasANameThatTheConversionTakesAway(t *testing.T) {
+	t.Parallel()
+	var names []string
+	for _, d := range programDecls() {
+		for _, k := range d.Keys() {
+			names = append(names, k.Name())
+			if now := settings.NowNamed(k.Name(), 1); now != k.Name() {
+				t.Errorf("%s would become %s", k.Name(), now)
+			}
+		}
+	}
+	if now := settings.NowNamed("entry.extra_flags", 1); !slices.Contains(names, now) {
+		t.Errorf("there is no key %s", now)
+	}
+}
