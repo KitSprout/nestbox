@@ -623,6 +623,7 @@ func TestTheConversionNamesServicesByKindAndDropsTheVersionsRestarts(t *testing.
 		`SELECT service_kind || ' ' || service_name || ' ' || kind || ' ' || module || ' ' || data FROM waits ORDER BY since, rowid`: {
 			`folder web restart online {"by":"terminal"}`, `folder web apply changes {"change":"chg-NFKE","previous":{"folder.service.extra_flags":"[]"}}`,
 			"entry entry restart login "},
+		`SELECT module || ' ' || on_purpose FROM waits ORDER BY since, rowid`:                {"online 1", "changes 1", "login 0"},
 		`SELECT service_kind FROM launch_files WHERE service_name = 'entry'`:                 {"entry"},
 		`SELECT DISTINCT service_kind FROM launch_files WHERE service_name != 'entry'`:       {"folder"},
 		`SELECT service_name || ' ' || hex(content) FROM launch_files ORDER BY service_name`: before,

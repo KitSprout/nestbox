@@ -532,3 +532,88 @@ func TestTheFiguresDoNotDependOnWhoListened(t *testing.T) {
 		}
 	}
 }
+
+// A warden on trial gets the keeper's hello, and what happens before its own is
+// noted for it: that is newer than what the hello said.
+func TestAnEndBetweenTheTwoHellosIsCountedOnce(t *testing.T) {
+	t.Parallel()
+	for _, crashes := range []int{1, 2, 3} {
+		for _, wait := range []time.Duration{0, 10 * time.Second} {
+			s := newStage(t, web)
+			s.run()
+			s.leave()
+			hello := s.last
+			for range crashes {
+				s.pass(time.Second)
+				s.crash(1, wait)
+			}
+			records := s.pending
+			s.pending, s.away = nil, false
+			s.book.Hello(s.keeper, []ipc.ServiceProc{hello})
+			s.book.Away(records)
+			s.book.Hear(s.last)
+			s.book.Settled()
+			s.want(crashes, crashes)
+		}
+	}
+	// The hello came while the service waited for its next start.
+	s := newStage(t, web)
+	s.run()
+	code := 1
+	s.leave()
+	s.say(ipc.StateExited, &code, false)
+	s.total++
+	s.pass(time.Millisecond)
+	s.say(ipc.StateBackoff, &code, false)
+	hello := s.last
+	s.run()
+	s.pass(time.Second)
+	s.crash(1, 0)
+	records := s.pending
+	s.pending, s.away = nil, false
+	s.book.Hello(s.keeper, []ipc.ServiceProc{hello})
+	s.book.Away(records)
+	s.book.Hear(s.last)
+	s.book.Settled()
+	s.want(2, 2)
+}
+
+// The keeper tries a program that is not there twice within a millisecond.
+func TestTwoRefusedStartsAtOnceAreTwo(t *testing.T) {
+	t.Parallel()
+	s := newStage(t, notes)
+	refused := ipc.ExitStartRefused
+	s.say(ipc.StateExited, &refused, false)
+	s.total++
+	s.say(ipc.StateExited, &refused, false)
+	s.total++
+	s.say(ipc.StateBackoff, &refused, false)
+	s.want(2, 2)
+}
+
+func TestAStartThatWasCountedIsNotCountedAgainForAnotherKeeper(t *testing.T) {
+	t.Parallel()
+	s := newStage(t, web)
+	s.run()
+	s.crash(1, 0)
+	code := 1
+	s.say(ipc.StateExited, &code, false)
+	s.total++
+	s.say(ipc.StateBackoff, &code, false)
+	s.want(2, 2)
+	s.leave()
+	s.reboot()
+	s.back()
+	s.run()
+	s.want(2, 2)
+}
+
+func TestAServiceTheKeeperIsNotToHoldGetsNoRecord(t *testing.T) {
+	t.Parallel()
+	s := newStage(t, notes)
+	s.listed = false
+	s.run()
+	if r, ok := s.book.Of(notes); ok || s.writes != 0 {
+		t.Fatalf("%+v, %d writes", r, s.writes)
+	}
+}

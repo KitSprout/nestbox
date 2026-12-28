@@ -98,9 +98,13 @@ func (r *Record) hear(p report) {
 	if !p.first && (p.keeper != "" && r.keeper != "" && p.keeper != r.keeper || p.Restarts < r.total) {
 		// Another keeper: every run of the one before is over, and how it ended is not
 		// known. This one began the service before it counted any restart.
-		r.pid, r.total, r.next = 0, 0, nextOpen
-		if p.Restarts > 0 {
-			r.Restarts++
+		// A start that the one before had counted and not made is that first one.
+		r.pid, r.total = 0, 0
+		if r.next != nextCounted {
+			r.next = nextOpen
+			if p.Restarts > 0 {
+				r.Restarts++
+			}
 		}
 	}
 	if p.keeper != "" {
@@ -148,7 +152,7 @@ func (r *Record) hear(p report) {
 			r.Started = p.at()
 		}
 	case p.State == ipc.StateStarting:
-	case p.refused() && !p.at().Equal(r.Ended):
+	case p.refused() && (counted > 0 || !p.at().Equal(r.Ended)): // two can fall into one millisecond
 		r.begin(p.first, untold)
 		r.end(p, 0)
 	case r.pid != 0 && p.ends():

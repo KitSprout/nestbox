@@ -18,7 +18,7 @@ type Book struct {
 	keeper string
 	// opening: the keeper has said its hello and answered nothing yet, so what it says
 	// of the services began before this warden listened. Until it has said what happened
-	// while none did (waiting), their states wait in early: they are newer.
+	// while none did (waiting), their states wait in early.
 	opening, waiting bool
 	early            []ipc.ServiceProc
 	began            map[ipc.Service]time.Time // the runs under way, by the warden's clock
@@ -79,7 +79,8 @@ func (b *Book) Of(of ipc.Service) (Record, bool) {
 
 // Hello says that the keeper named by keeper has said its hello, with the states of
 // its services. What happened while no warden listened comes only after the warden's
-// own hello, and is older.
+// own hello. It is older than these states, or newer: to a warden on trial the keeper
+// tells nothing between the two.
 func (b *Book) Hello(keeper string, states []ipc.ServiceProc) {
 	b.keeper, b.opening, b.waiting, b.early = keeper, true, true, states
 }
@@ -94,6 +95,10 @@ func (b *Book) Away(records []ipc.Record) {
 		keeper := b.keeper
 		if rec.Earlier {
 			keeper = "" // its count goes on from what the record has
+		} else {
+			b.early = slices.DeleteFunc(slices.Clone(b.early), func(p ipc.ServiceProc) bool {
+				return p.Service == end.Service && (p.Since.Before(end.Since) || p.Since.Equal(end.Since) && p.State != ipc.StateRunning)
+			})
 		}
 		if end.PID != 0 {
 			run := end
