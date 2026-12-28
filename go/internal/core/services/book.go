@@ -35,7 +35,7 @@ type Options struct {
 	At func(t time.Time, f func()) (stop func())
 	// Write runs fn in a transaction and then, once it is committed, after.
 	Write func(of ipc.Service, fn func(*store.Tx) error, after func())
-	// Listed reports whether the keeper is to hold the service.
+	// Listed reports whether the service is one of those there are to be.
 	Listed func(ipc.Service) bool
 	// Ended is told of each run that ended without nestbox asking, once it is in the
 	// record.
@@ -136,6 +136,16 @@ func (b *Book) Hear(p ipc.ServiceProc) {
 		return
 	}
 	b.take(p, b.keeper)
+}
+
+// HearBeside takes a state of a service that the keeper does not hold, so that where the
+// keeper's hello stands says nothing of it, and no other keeper ends its run. before: its
+// holder had it so already as this warden began to listen.
+func (b *Book) HearBeside(p ipc.ServiceProc, before bool) {
+	opening := b.opening
+	b.opening = before
+	b.take(p, "")
+	b.opening = opening
 }
 
 func (b *Book) take(p ipc.ServiceProc, keeper string) {

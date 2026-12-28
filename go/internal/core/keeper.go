@@ -128,6 +128,9 @@ func (w *Warden) sayHello() {
 	for _, e := range early {
 		w.sendKeeper(e.m, e.done)
 	}
+	if w.servers.Open() {
+		w.stateDirty = true
+	}
 	for of := range w.waits {
 		w.checkIdle(of)
 	}
@@ -153,7 +156,7 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		w.keeperSpecs(m.Specs)
 		var states []ipc.ServiceProc
 		for _, sp := range m.Services {
-			if sp = w.serviceState(sp); w.knows(sp.Service) {
+			if sp, ok := w.fromTheKeeper(sp); ok {
 				states = append(states, sp)
 			}
 		}
@@ -178,11 +181,11 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		w.markResponsive()
 		w.settled()
 		for _, s := range m.Services {
-			w.record(w.serviceState(s))
+			w.record(s)
 		}
 	case ipc.TypeServiceState:
 		if m.Proc != nil {
-			w.record(w.serviceState(*m.Proc))
+			w.record(*m.Proc)
 		}
 	case ipc.TypeSwitchState:
 		if m.Switch != nil {
@@ -194,7 +197,9 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		w.openSocket()
 	case ipc.TypePendingRecords:
 		if !w.dbRefused() {
-			w.book.Away(m.Records)
+			w.book.Away(slices.DeleteFunc(m.Records, func(r ipc.Record) bool {
+				return r.Service != nil && !w.servers.KeeperHolds(*r.Service) // another holds it by now
+			}))
 		}
 	case ipc.TypeAck, ipc.TypeOutput:
 		w.settled()
@@ -234,22 +239,32 @@ func (w *Warden) settled() {
 	}
 }
 
-// record gives the service's state to its record.
+// record notes what the keeper says of a service, in its record too.
 func (w *Warden) record(s ipc.ServiceProc) {
-	if !w.dbRefused() && w.knows(s.Service) {
+	if s, ok := w.fromTheKeeper(s); ok && !w.dbRefused() {
 		w.book.Hear(s)
 	}
 }
 
-// serviceState notes what the keeper says of a service, and returns it with the
+// fromTheKeeper is serviceState for a state the keeper tells; false for a service that
+// is not to be noted. A server that another holds by now is none of the keeper's: it
+// ends the one it still has once the desired state no longer has it.
+func (w *Warden) fromTheKeeper(s ipc.ServiceProc) (ipc.ServiceProc, bool) {
+	if !w.servers.KeeperHolds(s.Service) {
+		return s, false
+	}
+	return w.serviceState(s), w.knows(s.Service)
+}
+
+// serviceState notes what its holder says of a service, and returns it with the
 // start the warden read itself.
 func (w *Warden) serviceState(s ipc.ServiceProc) ipc.ServiceProc {
 	// The service is known by its pid and start, which the warden reads
-	// itself for a child of the keeper: on Linux a start is worked out from the
+	// itself for a child of its holder: on Linux a start is worked out from the
 	// boot time, which moves when the clock is set, so a keeper and a warden
 	// started at different times read different ones for the same process.
-	if s.State == ipc.StateRunning && s.PID > 0 && w.o.KeeperPID > 0 {
-		if p, err := w.o.Proc.Get(s.PID); err == nil && p.PPID == w.o.KeeperPID && !p.Start.IsZero() {
+	if s.State == ipc.StateRunning && s.PID > 0 {
+		if p, err := w.o.Proc.Get(s.PID); err == nil && w.servers.Parent(p.PPID) && !p.Start.IsZero() {
 			s.Start = p.Start
 		}
 	}
@@ -329,13 +344,13 @@ func (w *Warden) signalKeeper(sig syscall.Signal) {
 func (w *Warden) keeperSpecs(specs []ipc.LaunchSpec) {
 	held := map[ipc.Service]bool{}
 	for _, s := range specs {
-		if w.knows(s.Service) {
+		if w.knows(s.Service) && w.servers.KeeperHolds(s.Service) {
 			held[s.Service] = true
 			w.changed(w.facts.SetOf(facts.FactSpec, s.Service, s))
 		}
 	}
 	for _, of := range w.facts.Services(facts.FactSpec) {
-		if !held[of] {
+		if !held[of] && w.servers.KeeperHolds(of) {
 			w.changed(w.facts.UnsetOf(facts.FactSpec, of))
 		}
 	}
@@ -541,8 +556,8 @@ func (w *Warden) swapSpec(of ipc.Service) {
 	w.stateDirty = true
 }
 
-// pushState sends the desired state (a spec for every service, the disabled
-// folders, the holds) when it
+// pushState sends the desired state (a spec for every service the keeper is to hold, the
+// disabled folders, the holds) when it
 // differs from what was last sent, or after the keeper's hello. Nothing is sent
 // before the keeper's hello, which names the specs it holds: a service leaves the
 // desired state only when it is removed, never because its spec is not ready. The
@@ -574,9 +589,15 @@ func (w *Warden) pushState() {
 	}
 	w.keeper.firstBy = time.Time{}
 	w.book.Keep(w.services())
-	var specs []ipc.LaunchSpec
+	var specs, others []ipc.LaunchSpec
 	var disabled []ipc.Service
 	for _, of := range w.services() {
+		if !w.servers.KeeperHolds(of) {
+			if s, ok := w.desiredSpec(of, built(of)); ok {
+				others = append(others, s)
+			}
+			continue
+		}
 		if folder, ok := of.Folder(); ok {
 			if en, _ := w.facts.Enabled(folder); !en {
 				disabled = append(disabled, of)
@@ -587,6 +608,7 @@ func (w *Warden) pushState() {
 		}
 	}
 	w.keeper.swap = nil
+	w.wantServers(others)
 	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: append(w.allHolds(), w.waitForFirst(specs)...)}
 	if last := w.keeper.lastState; last != nil && keeperlink.SameState(*last, m) {
 		return

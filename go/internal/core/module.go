@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/serverholder"
 	"nestbox/internal/core/socket"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
@@ -132,6 +133,9 @@ type Core interface {
 	Facts() *facts.Facts
 	Publish(u facts.Update)
 
+	// Servers is how the server of a folder is asked about and ordered, whoever
+	// holds it.
+	Servers() *serverholder.Servers
 	// Services controls the services: holds, actions waiting for
 	// idle, the launch specs and messages to the keeper.
 	Services() Services

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"nestbox/internal/clocktest"
+	"nestbox/internal/core/serverholder"
 	"nestbox/internal/ipc"
 )
 
@@ -17,7 +18,7 @@ func TestOneWorkerWritesALogAtATime(t *testing.T) {
 	var works []func() error
 	var done []func(error)
 	l := NewLog(LogOptions{Clock: clocktest.New(day), Path: func(of ipc.Service) string { return filepath.Join(dir, of.Name) },
-		Output: func(_ ipc.Service, f func(ipc.Message)) { f(ipc.Message{Type: ipc.TypeOutput}) },
+		Output: func(_ ipc.Service, f func(serverholder.Output)) { f(serverholder.Output{}) },
 		Work:   func(fn func() error, d func(error)) { works, done = append(works, fn), append(done, d) },
 		Failed: func(of ipc.Service, err error) { t.Error(of, err) }})
 	for pid := 1; pid <= 3; pid++ {
