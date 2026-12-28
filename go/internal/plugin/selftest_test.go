@@ -128,20 +128,15 @@ func TestTheSelfTestFailsWhenTheHooksFileIsMissingOrNotTheShellLine(t *testing.T
 
 func TestTheSelfTestIsHeldToTheLimitAndKillsWhatTheHookStarted(t *testing.T) {
 	t.Parallel()
-	// The hook starts a child and tells its pid through a named pipe, which
-	// is also how the test knows the hook is running before time passes.
-	fifo := filepath.Join(t.TempDir(), "ready")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	dir := pluginWith(t, `sleep 30 & echo $! > `+fifo+"\nwait")
+	// The hook starts a child and tells its pid, which is also how the test
+	// knows the hook is running before time passes.
+	path, next := said(t)
+	dir := pluginWith(t, "sleep 30 & echo $! >'"+path+"'\nwait")
 	clk := clocktest.New(time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC))
 	res := make(chan error, 1)
 	go func() { res <- selfTest(t.Context(), clk, nil, dir, api.HookTimeout) }()
-	pid, err := os.ReadFile(fifo)
-	if err != nil {
-		t.Fatal(err)
-	}
+	pid := next(res)
+	killed(t, pid)
 	clk.BlockUntil(1) // the timer of the limit is made once the program runs
 	clk.Advance(api.HookTimeout - time.Second)
 	select {
@@ -153,7 +148,7 @@ func TestTheSelfTestIsHeldToTheLimitAndKillsWhatTheHookStarted(t *testing.T) {
 	if err := <-res; err == nil || !strings.Contains(err.Error(), "time limit") {
 		t.Fatalf("%v", err)
 	}
-	if alive(strings.TrimSpace(string(pid))) {
+	if alive(pid) {
 		t.Fatal("what the hook started is still running")
 	}
 }
@@ -169,9 +164,12 @@ func TestASelfTestStoppedByItsCallerIsNoResult(t *testing.T) {
 }
 
 // said is a named pipe a line of a test tells its test something through: next
-// gives what it wrote last, once there is something. It is open for both ways
-// from the start, so that neither end waits for the other to open it.
-func said(t *testing.T) (path string, next func() string) {
+// gives the line it wrote, once there is one, and fails the test when the run,
+// whose result comes on ended, is over before, as one that could not start a
+// program. The pipe is open for both ways from the start. A test that opened it
+// for reading alone could wait for ever: a signal, as at the end of any child,
+// interrupts the opening, and what was written before it is tried again is gone.
+func said(t *testing.T) (path string, next func(ended <-chan error) string) {
 	t.Helper()
 	path = filepath.Join(t.TempDir(), "said")
 	if err := syscall.Mkfifo(path, 0o600); err != nil {
@@ -182,14 +180,21 @@ func said(t *testing.T) (path string, next func() string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { f.Close() })
-	r := bufio.NewReader(f)
-	return path, func() string {
+	return path, func(ended <-chan error) string {
 		t.Helper()
-		s, err := r.ReadString('\n')
-		if err != nil {
-			t.Fatal(err)
+		line := make(chan string, 1)
+		go func() {
+			s, _ := bufio.NewReader(f).ReadString('\n')
+			line <- strings.TrimSpace(s)
+		}()
+		select {
+		case s := <-line:
+			return s
+		case err := <-ended:
+			_, _ = f.WriteString("\n") // lets the reader go
+			t.Fatalf("the run ended before it said anything: %v", err)
+			return ""
 		}
-		return strings.TrimSpace(s)
 	}
 }
 
@@ -228,7 +233,7 @@ func TestASelfTestStoppedWhileItRunsKillsWhatItStarted(t *testing.T) {
 		_, err := runSession(ctx, clock.Real(), nil, shell("sleep 60 & echo $$ $! >'"+path+"'; wait"), time.Minute)
 		res <- err
 	}()
-	line, pid, _ := strings.Cut(next(), " ")
+	line, pid, _ := strings.Cut(next(res), " ")
 	killed(t, pid)
 	leader, err := strconv.Atoi(line)
 	if err != nil {
@@ -258,7 +263,7 @@ func TestACallerWhoseTimeIsOverIsToldAsTheLimit(t *testing.T) {
 		_, err := runSession(ctx, clk, nil, shell("echo runs >'"+path+"'; sleep 60"), time.Minute)
 		res <- err
 	}()
-	next()
+	next(res)
 	clk.Advance(time.Second)
 	const want = "no answer within the time limit (1m0s)"
 	if err := <-res; err == nil || err.Error() != want {

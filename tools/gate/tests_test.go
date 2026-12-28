@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -283,5 +285,61 @@ func TestTheIntegrationBudgetIsTheLayersOwnTime(t *testing.T) {
 	run.pkgs["nestbox/internal/app/integration"].elapsed = 299
 	if p := integrationBudgetProblem(run); p != "" {
 		t.Errorf("problem %q under the budget", p)
+	}
+}
+
+// A test binary that goes down gives its panic to the test that wrote last, which
+// never ends, and one that hung is not known from it.
+func TestAPackageThatHungIsShownWithTheTestsThatRanThen(t *testing.T) {
+	out := func(pkg, test, text string) string {
+		return fmt.Sprintf(`{"Action":"output","Package":%q,"Test":%q,"Output":%q}`, pkg, test, text)
+	}
+	const hung, crashed = "nestbox/internal/hung", "nestbox/internal/crashed"
+	run := parseTestEvents(strings.NewReader(jsonLines(
+		`{"Action":"run","Package":"nestbox/internal/hung","Test":"TestWritesOfAPanic"}`,
+		out(hung, "TestWritesOfAPanic", "panic: is only a word here\n"),
+		`{"Action":"pass","Package":"nestbox/internal/hung","Test":"TestWritesOfAPanic","Elapsed":0.1}`,
+		`{"Action":"run","Package":"nestbox/internal/hung","Test":"TestFails"}`,
+		out(hung, "TestFails", "    a_test.go:9: boom\n"),
+		`{"Action":"fail","Package":"nestbox/internal/hung","Test":"TestFails","Elapsed":0.1}`,
+		`{"Action":"run","Package":"nestbox/internal/hung","Test":"TestHangs"}`,
+		`{"Action":"run","Package":"nestbox/internal/hung","Test":"TestWroteLast"}`,
+		out(hung, "TestWroteLast", "panic: test timed out after 10m0s\n"),
+		out(hung, "TestWroteLast", "\trunning tests:\n"),
+		out(hung, "TestWroteLast", "\t\tTestHangs (10m0s)\n"),
+		out(hung, "TestWroteLast", strings.Repeat("goroutine 7 [running]:\n", 100)),
+		out(hung, "TestWroteLast", "os.ReadFile(...)\n"),
+		out(hung, "", "FAIL\tnestbox/internal/hung\t600.1s\n"),
+		`{"Action":"fail","Package":"nestbox/internal/hung","Elapsed":600.1}`,
+		`{"Action":"run","Package":"nestbox/internal/crashed","Test":"TestPanics"}`,
+		out(crashed, "TestPanics", "panic: a nil map\n"),
+		`{"Action":"fail","Package":"nestbox/internal/crashed","Test":"TestPanics","Elapsed":0.1}`,
+		`{"Action":"fail","Package":"nestbox/internal/crashed","Elapsed":0.2}`,
+	)))
+	e, r := &env{root: t.TempDir()}, &report{}
+	if !e.reportFailures(r, run, "without race") {
+		t.Fatal("no failure reported")
+	}
+	if len(r.failures) != 3 {
+		t.Fatalf("%d failures, want the crash, the failed test and the hang:\n%s", len(r.failures), strings.Join(r.failures, "\n"))
+	}
+	if got := r.failures[0]; !strings.Contains(got, "TestPanics failed without race") || !strings.Contains(got, "a nil map") {
+		t.Errorf("a test that panicked: %s", got)
+	}
+	if got := r.failures[1]; !strings.Contains(got, "TestFails failed without race") {
+		t.Errorf("the failed test: %s", got)
+	}
+	got := r.failures[2]
+	for _, want := range []string{hung + " went down without race", "test timed out after 10m0s", "TestHangs (10m0s)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "only a word") || strings.Count(got, "\n") > 20 {
+		t.Errorf("more than the beginning of the panic: %s", got)
+	}
+	kept, err := os.ReadFile(filepath.Join(e.root, "build", "gate", "nestbox-internal-hung-without-race.txt"))
+	if err != nil || !strings.HasPrefix(string(kept), "panic: test timed out") || !strings.Contains(string(kept), "os.ReadFile") {
+		t.Errorf("the whole of it: %q, %v", kept, err)
 	}
 }

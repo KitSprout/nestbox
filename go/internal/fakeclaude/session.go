@@ -252,6 +252,9 @@ func converse(c Control, args []string) {
 			if done[in] || cv.session == nil || len(cv.session.Command) == 0 {
 				continue
 			}
+			if st, err := os.Stat(in); err == nil && st.Size() == 0 && strings.HasPrefix(filepath.Base(in), "rename.") {
+				continue // its text is not there yet: no title is empty
+			}
 			done[in] = true
 			cv.request(in)
 		}
