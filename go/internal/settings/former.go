@@ -138,8 +138,8 @@ func PathOf(name string) (File, string) {
 var prefixes = map[File]string{FoldersFile: "folder.", RulesFile: "rules."}
 
 // Note is what a conversion could not keep as it was: what of, and what became
-// of it.
-type Note struct{ Key, Text string }
+// of it; Bare says that without the value, which can hold a secret.
+type Note struct{ Key, Text, Bare string }
 
 // convertKeys brings the keys of a settings file to the next form.
 // Of each it changes the key and the value where they stand; comments, the order
@@ -214,11 +214,12 @@ func (k formerKey) convert(src string, f File, n int) (string, *Note) {
 			return out, nil
 		}
 		old, _ := encodeValue(had)
-		return out, &Note{k.nowNamed(), fmt.Sprintf("%s = %s, which had no effect, is taken out of %s: what %s was set to, which was in force, has that name now.",
-			NameAt(f, strings.Join(at, ".")), old, f.Name(), k.name)}
+		name := NameAt(f, strings.Join(at, "."))
+		became := fmt.Sprintf(", which had no effect, is taken out of %s: what %s was set to, which was in force, has that name now.", f.Name(), k.name)
+		return out, &Note{k.nowNamed(), name + " = " + old + became, name + became}
 	}
-	return src, &Note{k.name, fmt.Sprintf("%s in %s could not be brought to its present form and does not count any more; set %s again.",
-		k.name, f.Name(), k.nowNamed())}
+	failed := fmt.Sprintf("%s in %s could not be brought to its present form and does not count any more; set %s again.", k.name, f.Name(), k.nowNamed())
+	return src, &Note{k.name, failed, failed}
 }
 
 // putPath sets the value at path in m. What stood there, or in the way, goes: at

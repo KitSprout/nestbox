@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,11 +12,16 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/changes"
+	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/coretest"
 	"nestbox/internal/layout"
+	"nestbox/internal/logtest"
+	"nestbox/internal/logx"
 	"nestbox/internal/settings"
 	"nestbox/internal/switchlog"
 )
@@ -520,6 +526,38 @@ func TestAFormerNameInSettingsWrittenByHandIsConvertedAtTheFirstStart(t *testing
 	const want = "schema = 2\n# mine\n[entry]\nservice.extra_flags = [\"--verbose\"] # why\n[backup]\nschedule = \"03:30\"\n"
 	if files := filesOf(t, lay); files[hostInData] != want || files["state/confirmed/host.toml"] != want {
 		t.Errorf("host.toml is\n%s\nits copy\n%s", files[hostInData], files["state/confirmed/host.toml"])
+	}
+}
+
+// What of such a file could not be kept as it was is in the log, once and without
+// the values, which can hold a secret.
+func TestWhatTheFirstStartCouldNotKeepOfAFileWrittenByHandIsLogged(t *testing.T) {
+	t.Parallel()
+	lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
+	putFile(t, lay.HostSettings(), "schema = 1\n[entry]\nservice.extra_flags = [\"--later\"]\nextra_flags = [\"--verbose\"]\n")
+	sink := &logtest.Sink{}
+	for range 2 {
+		log := logx.New(sink, clock.Real(), nil, "warden")
+		w, err := core.New(core.Options{Layout: lay, Version: "0.5.0", Reader: readerVersion, Host: "box", Clock: clocktest.New(soonAfter), Log: log,
+			Settings: loadSettings(lay, log, &settingsfile.UnknownKeys{})}, offlineModules()...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		w.Close()
+	}
+	got := sink.Find("", "settings.load", "setting_not_kept", "")
+	if len(got) != 1 {
+		t.Fatalf("logged %+v", got)
+	}
+	if text := got[0].Attr("what"); got[0].Level != logx.Warn || got[0].Attr("file") != "host.toml" || got[0].Attr("key") != "entry.service.extra_flags" ||
+		!strings.HasPrefix(text, "entry.service.extra_flags, which had no effect, is taken out") || !strings.Contains(text, "entry.extra_flags was set to") {
+		t.Errorf("logged %+v", got[0])
+	}
+	if all := fmt.Sprintf("%+v", sink.Records()); strings.Contains(all, "--later") || strings.Contains(all, "--verbose") {
+		t.Errorf("a value is in the log: %s", all)
 	}
 }
 

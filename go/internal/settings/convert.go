@@ -75,19 +75,22 @@ const byteOrderMark = "\xef\xbb\xbf"
 // ByHand is content, the settings file f that no nestbox has taken up yet, in the
 // form this version reads: somebody may have written it for the version of before.
 // What cannot be converted stays as it is and is told as any file that does not
-// read.
-func ByHand(f File, content []byte) []byte {
+// read. The notes are what of it could not be kept as it was.
+func ByHand(f File, content []byte) ([]byte, []Note) {
 	form, err := FormatOf(content)
 	if err != nil || form == 0 {
-		return content
+		return content, nil
 	}
 	out := content
+	var notes []Note
 	for ; form < FormatVersion; form++ {
-		if out, _, err = Convert(f, out, form); err != nil {
-			return content
+		next, more, err := Convert(f, out, form)
+		if err != nil {
+			return content, nil
 		}
+		out, notes = next, append(notes, more...)
 	}
-	return out
+	return out, notes
 }
 
 // withFormat is content that states the format version form, on the first line

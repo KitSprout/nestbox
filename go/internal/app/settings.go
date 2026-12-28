@@ -67,7 +67,7 @@ func confirmedFiles(lay layout.Layout) (copies, raw map[settings.File][]byte, er
 			copies[f] = b
 		} else if err == nil {
 			b, ok, err = fsx.ReadIfExists(disk)
-			b = settings.ByHand(f, b)
+			b, _ = settings.ByHand(f, b) // the keeper of the copies converts the file itself, and logs the notes
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("reading %s: %w", f.Name(), err)

@@ -89,8 +89,9 @@ func TestOfAKeyUnderBothNamesTheOneInForceStays(t *testing.T) {
 		}
 		var want []settings.Note
 		if c.had != "" {
-			want = []settings.Note{{Key: "entry.service.extra_flags", Text: c.had + ", which had no effect, is taken out of host.toml: " +
-				"what entry.extra_flags was set to, which was in force, has that name now."}}
+			const became = ", which had no effect, is taken out of host.toml: what entry.extra_flags was set to, which was in force, has that name now."
+			name, _, _ := strings.Cut(c.had, " = ")
+			want = []settings.Note{{Key: "entry.service.extra_flags", Text: c.had + became, Bare: name + became}}
 		}
 		if !slices.Equal(notes, want) {
 			t.Errorf("%s: noted %+v", c.name, notes)
