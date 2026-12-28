@@ -363,7 +363,7 @@ func (m *Module) argv(folder string, o options, blacklist []string) []string {
 		"--name", core.ServiceName(host, folder),
 		"--remote-control-session-name-prefix", host + "-" + folder,
 		"--settings", l.ServiceSettings(ipc.Folder(folder).Parts()),
-		"--debug-file", l.NestDebugLog(folder)}
+		"--debug-file", l.ServiceDebugLog(ipc.Folder(folder).Parts())}
 	if o.mode != "" {
 		a = append(a, "--permission-mode", o.mode)
 	}
@@ -537,7 +537,7 @@ func startsWith(spec *ipc.LaunchSpec, path string) bool {
 // write puts content at the place of the service's settings file.
 func (m *Module) write(folder string, content []byte) error {
 	l := m.c.Layout()
-	for _, dir := range []string{l.ServiceFiles(ipc.Folder(folder).Parts()), l.NestLogs(folder)} {
+	for _, dir := range []string{l.ServiceFiles(ipc.Folder(folder).Parts()), l.ServiceLogs(ipc.Folder(folder).Parts())} {
 		if err := fsx.EnsureDir(dir); err != nil {
 			return err
 		}

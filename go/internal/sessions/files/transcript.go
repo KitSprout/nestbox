@@ -213,16 +213,21 @@ func ArchivedAt(sessionDebugLog string, from, to time.Time) bool {
 }
 
 // Archived tells whether a session whose process ended was archived.
-// Its own debug log decides first, from the lines stamped since its process
+// Its own debug log, which lies at one of the places debugLogs, decides first,
+// from the lines stamped since its process
 // started (the newest such line wins): an archive's end_session, or the
 // Epoch mismatch of an archived pre-created session after a restart;
 // any other Epoch mismatch and a stale end_session are not. Else the
 // transcript copy's newest end_session with reason archived counts, unless
 // a later process or turn started after it, or the lifecycle began with a
 // resume.
-func Archived(sessionDebugLog, transcript string, since time.Time) bool {
-	if lines, _, _, err := linesFrom(sessionDebugLog, 0); err == nil {
-		from := since.Add(-time.Second)
+func Archived(debugLogs []string, transcript string, since time.Time) bool {
+	from := since.Add(-time.Second)
+	for _, log := range debugLogs {
+		lines, _, _, err := linesFrom(log, 0)
+		if err != nil {
+			continue
+		}
 		decided, arc := false, false
 		for _, text := range lines {
 			l, ok := claudetext.ParseDebugLine(text)
@@ -411,7 +416,7 @@ func (s *ServiceLog) note(text string) (OpenLine, bool) {
 		if e := s.exit; v.Exited && e.session != "" && !l.At.Before(e.at) && l.At.Sub(e.at) <= exitPair {
 			s.exit = exitLine{}
 			o.Session, o.DebugLog = e.session, filepath.Join(filepath.Dir(s.Path), claudetext.SessionLogName(e.session))
-			o.Refused = Archived(o.DebugLog, s.named[e.session], e.start)
+			o.Refused = Archived([]string{o.DebugLog}, s.named[e.session], e.start)
 			o.Cause = lastError(o.DebugLog, e.start)
 		}
 		return o, true

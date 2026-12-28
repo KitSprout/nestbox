@@ -760,10 +760,10 @@ func stageEvents(t *testing.T, s *capStage) (hostEvent, folderEvent string) {
 		Fields: map[string]string{"reason": "cannot_start", "line": "Bridge session failed: Process exited with error",
 			"cause": "Bridge session failed: Process exited with error",
 			"idle":  "", "state": "cannot start a session",
-			"log": filepath.Join(lay.NestLogs("web"), "debug-cse_01ABCDEFGHJKMNPQRSTVWXYZ.log")}})
+			"log": filepath.Join(lay.ServiceLogs("folder", "web"), "debug-cse_01ABCDEFGHJKMNPQRSTVWXYZ.log")}})
 	folderEvent = b.plantEvent(t, s.m.home, "folder_down", events.Occurrence{Folder: "docs", Form: "output",
 		Fields: map[string]string{"state": "starting", "reason": "", "how": "exit 1",
-			"since": now.Add(-20 * time.Minute).Format(time.RFC3339), "log": lay.ServiceLog("docs"),
+			"since": now.Add(-20 * time.Minute).Format(time.RFC3339), "log": lay.ServiceLog("folder", "docs"),
 			"output": "Error: Remote Control could not reach the service host"}})
 	// A to-do that names a command, which a wrap keeps on one line.
 	b.plantEvent(t, s.m.home, "hook_broken", events.Occurrence{Folder: "docs",

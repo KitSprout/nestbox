@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
 )
 
 func TestEveryServiceGetsTheExecutableInstallVerified(t *testing.T) {
@@ -50,8 +51,8 @@ func TestAStartedServiceIsStartingThenOnlineOnceItRegisters(t *testing.T) {
 func TestAServiceThatNeverRegistersIsDownAfterTheWaitAndRestartedWhenIdle(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
-	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
+	os.MkdirAll(filepath.Dir(f.h.Layout.ServiceDebugLog("folder", "a")), 0o700)
+	os.WriteFile(f.h.Layout.ServiceDebugLog("folder", "a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
 	pid := f.service("a").PID
 	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateDown, reasonNotOnline)
@@ -153,7 +154,7 @@ func TestAFailedHeartbeatFollowedByGoodOnesNeitherTakesTheFolderDownNorRestartsI
 	f.online("a")
 	f.h.Advance(minutes(2))
 	pid := f.service("a").PID
-	session := filepath.Join(filepath.Dir(f.h.Layout.NestDebugLog("a")), "debug-cse_abc.log")
+	session := filepath.Join(filepath.Dir(f.h.Layout.ServiceDebugLog("folder", "a")), "debug-cse_abc.log")
 	if err := os.MkdirAll(filepath.Dir(session), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -446,20 +447,27 @@ func TestTheTimeCutOffIsTakenFromTheServicesOwnStatusLine(t *testing.T) {
 // minutes ago and never came back.
 func TestTheTimeCutOffIsTakenFromTheServicesDebugLog(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, nil)
-	f.online("a")
-	f.h.Advance(minutes(20))
-	log := f.h.Layout.NestDebugLog("a")
-	os.MkdirAll(filepath.Dir(log), 0o700)
-	now := f.h.Clock.Now()
-	os.WriteFile(log, []byte(stamp(now.Add(-9*time.Minute), "DEBUG", patWatch+"connected -> backoff after network")+
-		stamp(now.Add(-9*time.Minute), "DEBUG", patServiceFailed+" for sessionId=x: connect ECONNREFUSED")+
-		stamp(now.Add(-time.Minute), "DEBUG", patServiceFailed+" for sessionId=x: connect ECONNREFUSED")), 0o600)
-	f.reconnecting("a", "") // a status line that gives no time
-	f.net.down = true
-	f.h.Advance(keyProbeInterval.Get(f.w.c.Settings()))
-	if stops := f.sentFor(ipc.TypeStop, "a"); len(stops) != 1 {
-		t.Fatalf("not stopped by the debug log's clock: stops %+v", stops)
+	for name, at := range map[string]func(layout.Layout) string{
+		"": func(l layout.Layout) string { return l.ServiceDebugLog("folder", "a") },
+		"one that an earlier version gave its start options": func(l layout.Layout) string { return l.OlderServiceDebugLog("a") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, nil)
+			f.online("a")
+			f.h.Advance(minutes(20))
+			log := at(f.h.Layout)
+			os.MkdirAll(filepath.Dir(log), 0o700)
+			now := f.h.Clock.Now()
+			os.WriteFile(log, []byte(stamp(now.Add(-9*time.Minute), "DEBUG", patWatch+"connected -> backoff after network")+
+				stamp(now.Add(-9*time.Minute), "DEBUG", patServiceFailed+" for sessionId=x: connect ECONNREFUSED")+
+				stamp(now.Add(-time.Minute), "DEBUG", patServiceFailed+" for sessionId=x: connect ECONNREFUSED")), 0o600)
+			f.reconnecting("a", "") // a status line that gives no time
+			f.net.down = true
+			f.h.Advance(keyProbeInterval.Get(f.w.c.Settings()))
+			if stops := f.sentFor(ipc.TypeStop, "a"); len(stops) != 1 {
+				t.Fatalf("not stopped by the debug log's clock: stops %+v", stops)
+			}
+		})
 	}
 }
 
@@ -631,8 +639,8 @@ func TestTheVariableThatTurnsFeatureFlagsOffIsNamedAsWhatStopsRemoteControl(t *t
 	t.Parallel()
 	w := &world{env: []string{"DISABLE_GROWTHBOOK=1"}}
 	f := newFixture(t, w)
-	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
-	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
+	os.MkdirAll(filepath.Dir(f.h.Layout.ServiceDebugLog("folder", "a")), 0o700)
+	os.WriteFile(f.h.Layout.ServiceDebugLog("folder", "a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
 	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateNeedsAction, reasonRCEnv)
 	if ev := f.open(events.CodeFolderNeedsAction.Name(), "a"); len(ev) != 1 || !strings.Contains(ev[0].What, "DISABLE_GROWTHBOOK") {
@@ -644,8 +652,8 @@ func TestARemoteControlVariableHoldsTheFolderNamingItUntilItIsLeftOut(t *testing
 	t.Parallel()
 	w := &world{env: []string{"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}}
 	f := newFixture(t, w)
-	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
-	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
+	os.MkdirAll(filepath.Dir(f.h.Layout.ServiceDebugLog("folder", "a")), 0o700)
+	os.WriteFile(f.h.Layout.ServiceDebugLog("folder", "a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
 	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateNeedsAction, reasonRCEnv)
 	ev := f.open(events.CodeFolderNeedsAction.Name(), "a")
@@ -771,7 +779,7 @@ func TestFirstEnableDoneIsRaisedOnceWhenTheEntryIsFirstOnline(t *testing.T) {
 func TestARegistrationAsADifferentComputerIsAnEventAndNoRestart(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	log := f.h.Layout.NestDebugLog("a")
+	log := f.h.Layout.ServiceDebugLog("folder", "a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
 	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", patRegistered+"env_1")), 0o600)
 	f.h.Advance(signalInterval)
@@ -794,7 +802,7 @@ func TestARegistrationAsADifferentComputerIsAnEventAndNoRestart(t *testing.T) {
 func TestNewComputerClearsWhenItsEventIsAcknowledged(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	log := f.h.Layout.NestDebugLog("a")
+	log := f.h.Layout.ServiceDebugLog("folder", "a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
 	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", patRegistered+"env_1")), 0o600)
 	f.h.Advance(signalInterval)
@@ -882,8 +890,8 @@ func TestAHeldRemoteControlVariableIsReReadAfterAWardenRestart(t *testing.T) {
 	t.Parallel()
 	w := &world{env: []string{"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}}
 	f := newFixture(t, w)
-	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
-	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
+	os.MkdirAll(filepath.Dir(f.h.Layout.ServiceDebugLog("folder", "a")), 0o700)
+	os.WriteFile(f.h.Layout.ServiceDebugLog("folder", "a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
 	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateNeedsAction, reasonRCEnv)
 	f.h.Restart()
@@ -975,8 +983,8 @@ func TestARemoteControlVariableInTheFoldersSettingsIsNamedWithThatFile(t *testin
 	file := filepath.Join(dir, ".claude", "settings.local.json")
 	os.MkdirAll(filepath.Dir(file), 0o700)
 	os.WriteFile(file, []byte(`{"env":{"CLAUDE_CODE_OAUTH_TOKEN":"x"}}`), 0o600)
-	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
-	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
+	os.MkdirAll(filepath.Dir(f.h.Layout.ServiceDebugLog("folder", "a")), 0o700)
+	os.WriteFile(f.h.Layout.ServiceDebugLog("folder", "a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
 	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateNeedsAction, reasonRCEnv)
 	ev := f.open(events.CodeFolderNeedsAction.Name(), "a")
@@ -1035,8 +1043,8 @@ func TestEnablingAFolderLastOnlineThirtyDaysAgoWarnsOfANewComputer(t *testing.T)
 func TestTheTimerScaleShortensTheWaitForARegistration(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, WithTimerScale(0.1))
-	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
-	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
+	os.MkdirAll(filepath.Dir(f.h.Layout.ServiceDebugLog("folder", "a")), 0o700)
+	os.WriteFile(f.h.Layout.ServiceDebugLog("folder", "a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
 	f.service("a")
 	f.h.Advance(api.OnlineWait/10 + signalInterval/10)
 	f.wantState("a", StateDown, reasonNotOnline)
@@ -1062,8 +1070,8 @@ func TestARunWhoseDebugLogHasLinesIsReportedNotSilent(t *testing.T) {
 	t.Parallel()
 	w := &world{}
 	f := newFixture(t, w)
-	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
-	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
+	os.MkdirAll(filepath.Dir(f.h.Layout.ServiceDebugLog("folder", "a")), 0o700)
+	os.WriteFile(f.h.Layout.ServiceDebugLog("folder", "a"), []byte(stamp(coretest.Start, "DEBUG", "starting")), 0o600)
 	f.h.Advance(api.OnlineWait + 2*signalInterval)
 	pid := f.service("a").PID
 	if got := w.runLogsOf("a"); len(got) != 1 || got[0] != (core.ServiceRunLog{Folder: "a", PID: pid}) {
@@ -1105,9 +1113,9 @@ func TestAShortRunWithLinesInItsDebugLogIsReportedNotSilent(t *testing.T) {
 	t.Parallel()
 	w := &world{}
 	f := newFixture(t, w)
-	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
+	os.MkdirAll(filepath.Dir(f.h.Layout.ServiceDebugLog("folder", "a")), 0o700)
 	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateRunning, PID: 9001})
-	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(f.h.Clock.Now().Add(time.Second), "DEBUG", "starting")), 0o600)
+	os.WriteFile(f.h.Layout.ServiceDebugLog("folder", "a"), []byte(stamp(f.h.Clock.Now().Add(time.Second), "DEBUG", "starting")), 0o600)
 	f.h.Advance(signalInterval)
 	zero := 0
 	f.h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("a"), State: ipc.StateExited, ExitCode: &zero})
@@ -1172,7 +1180,7 @@ func TestADownEventGivesTheEndOfTheLastOutputAndThatNestboxKeepsRestartingIt(t *
 	if len(open) != 1 {
 		t.Fatalf("%d open folder_down", len(open))
 	}
-	log := f.h.Layout.ServiceLog("a")
+	log := f.h.Layout.ServiceLog("folder", "a")
 	text := open[0].Text()
 	for _, want := range []string{"Not online since ", "(exit 1, last output \"Error: the bridge refused this host\")",
 		"; nestbox keeps restarting it."} {
@@ -1227,12 +1235,12 @@ func TestADownEventOfARunningServiceWithoutTheNetworkSaysItIsRestartedOnceTheNet
 func TestADownEventOfARunningServiceSaysItNeverRegisteredAndKeepsItsDebugLogInItsFields(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
+	os.MkdirAll(filepath.Dir(f.h.Layout.ServiceDebugLog("folder", "a")), 0o700)
 	var dbg strings.Builder
 	for i := 0; i < 40; i++ {
 		// Each run writes its debug log, and never registers.
 		dbg.WriteString(stamp(f.h.Clock.Now(), "DEBUG", "starting"))
-		os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(dbg.String()), 0o600)
+		os.WriteFile(f.h.Layout.ServiceDebugLog("folder", "a"), []byte(dbg.String()), 0o600)
 		f.h.Advance(signalInterval)
 	}
 	open := f.open(codeFolderDown.Name(), "a")
@@ -1241,7 +1249,7 @@ func TestADownEventOfARunningServiceSaysItNeverRegisteredAndKeepsItsDebugLogInIt
 	}
 	text := open[0].Text()
 	if !strings.Contains(text, "Not online since ") || !strings.HasSuffix(text, " (running, never registered); nestbox keeps restarting it.") ||
-		open[0].Fields["log"] != f.h.Layout.NestDebugLog("a") {
+		open[0].Fields["log"] != f.h.Layout.ServiceDebugLog("folder", "a") {
 		t.Errorf("text %q, fields %v", text, open[0].Fields)
 	}
 }
@@ -1252,7 +1260,7 @@ func TestThe401LineOfARegisteredServiceAsksForALoginRead(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	f.online("a")
-	log := f.h.Layout.NestDebugLog("a")
+	log := f.h.Layout.ServiceDebugLog("folder", "a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
 	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "ERROR", patAuthFailed)), 0o600)
 	f.h.Advance(signalInterval)
@@ -1269,7 +1277,7 @@ func TestThe401LineOfAServiceThatEndedAsksForALoginRead(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	f.online("a")
-	log := f.h.Layout.NestDebugLog("a")
+	log := f.h.Layout.ServiceDebugLog("folder", "a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
 	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "ERROR", patAuthFailed)), 0o600)
 	f.h.Keeper.Exit("a", 1)
@@ -1381,11 +1389,11 @@ func TestARunRefusedAsAlreadyServedIsNotHeldForAVariable(t *testing.T) {
 func TestARunThatHangsAfterARefusedOneIsDownAndRestarted(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	os.MkdirAll(filepath.Dir(f.h.Layout.NestDebugLog("a")), 0o700)
+	os.MkdirAll(filepath.Dir(f.h.Layout.ServiceDebugLog("folder", "a")), 0o700)
 	f.h.Keeper.Output("a", alreadyServed, "")
 	f.h.Keeper.Exit("a", claudetext.ExitCannotRegister)
 	f.h.Settle()
-	os.WriteFile(f.h.Layout.NestDebugLog("a"), []byte(stamp(coretest.Start.Add(time.Second), "DEBUG", "starting")), 0o600)
+	os.WriteFile(f.h.Layout.ServiceDebugLog("folder", "a"), []byte(stamp(coretest.Start.Add(time.Second), "DEBUG", "starting")), 0o600)
 	f.h.Advance(api.OnlineWait + signalInterval)
 	f.wantState("a", StateDown, reasonNotOnline)
 }

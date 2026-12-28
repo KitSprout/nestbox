@@ -40,9 +40,10 @@ func Places(lay layout.Layout) []Place {
 			out = append(out, Place{Link: link, To: to, Settings: settings})
 		}
 	}
-	folders := append(lay.Dirs(), lay.SecretsBlocked(), lay.SecretsSources(), lay.ExtensionSecrets(""), lay.OlderServiceFiles())
+	folders := append(lay.Dirs(), lay.SecretsBlocked(), lay.SecretsSources(), lay.ExtensionSecrets(""), lay.OlderServiceFiles(), lay.OlderServiceLogs(""))
 	for _, dir := range []string{lay.Extensions(), lay.ExtensionSecrets(""), lay.DBBackups(), lay.ServiceFiles("", ""),
-		lay.ServiceFiles(ipc.KindEntry, ""), lay.ServiceFiles(ipc.KindFolder, ""), lay.OlderServiceFiles(), lay.NestLogs(""), lay.ClaudeVersions(), lay.NestboxVersions()} {
+		lay.ServiceFiles(ipc.KindEntry, ""), lay.ServiceFiles(ipc.KindFolder, ""), lay.OlderServiceFiles(), lay.OlderServiceLogs(""), lay.ServiceLogs("", ""),
+		lay.ServiceLogs(ipc.KindEntry, ""), lay.ServiceLogs(ipc.KindFolder, ""), lay.ServiceLogs(ipc.KindExtension, ""), lay.ClaudeVersions(), lay.NestboxVersions()} {
 		if !lies(root, truePath(dir)) {
 			continue // what lies at another place is not looked through
 		}

@@ -18,6 +18,10 @@ unknown, read 2026-12-31 09:30
   memory_mb: 300
   sandbox:   off
   15 values at their normal state are not shown.
+
+Services of extensions
+NAME  STATE  RESTARTS  MEMORY  LOGS  LOG
+post  starting  0  unknown  unknown  /srv/data/nestbox/logs/services/extension/post/service.log
 --- standard error
 
 1 limit applies; run 'nestbox status --json --verbose' to list them.

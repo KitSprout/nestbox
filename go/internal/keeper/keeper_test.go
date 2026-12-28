@@ -25,28 +25,35 @@ import (
 	"nestbox/internal/proc"
 )
 
-// A service that keeps failing is restarted after the delays of its restart
-// policy, each measured on the keeper's clock.
+// A service that keeps failing, of whatever kind, is restarted after the delays of
+// its restart policy, each measured on the keeper's clock.
 //
 //gate:slow runs a real service through eight starts
 func TestRestartDelays(t *testing.T) {
 	t.Parallel()
-	h := startHarness(t, newLayout(t))
-	h.hello()
-	h.setState("1", []ipc.LaunchSpec{shSpec("a", "exit 1")}, nil)
-	t0 := h.clk.Now()
-	want := []time.Duration{0, 0, 10 * time.Second, 30 * time.Second, 60 * time.Second, 120 * time.Second, 300 * time.Second, 300 * time.Second}
-	elapsed := time.Duration(0)
-	for i, d := range want {
-		if d > 0 {
-			h.waitState("a", ipc.StateBackoff)
-			h.clk.Advance(d)
-			elapsed += d
-		}
-		got := h.waitState("a", ipc.StateRunning)
-		if !got.Since.Equal(t0.Add(elapsed)) {
-			t.Fatalf("start %d at %v, want %v", i, got.Since.Sub(t0), elapsed)
-		}
+	for _, of := range []ipc.Service{ipc.Folder("a"), ipc.Extension("a")} {
+		t.Run(of.Kind, func(t *testing.T) {
+			t.Parallel()
+			h := startHarness(t, newLayout(t))
+			h.hello()
+			spec := shSpec("", "exit 1")
+			spec.Service = of
+			h.setState("1", []ipc.LaunchSpec{spec.WithID()}, nil)
+			t0 := h.clk.Now()
+			want := []time.Duration{0, 0, 10 * time.Second, 30 * time.Second, 60 * time.Second, 120 * time.Second, 300 * time.Second, 300 * time.Second}
+			elapsed := time.Duration(0)
+			for i, d := range want {
+				if d > 0 {
+					h.waitStateOf(of, ipc.StateBackoff)
+					h.clk.Advance(d)
+					elapsed += d
+				}
+				got := h.waitStateOf(of, ipc.StateRunning)
+				if !got.Since.Equal(t0.Add(elapsed)) {
+					t.Fatalf("start %d at %v, want %v", i, got.Since.Sub(t0), elapsed)
+				}
+			}
+		})
 	}
 }
 

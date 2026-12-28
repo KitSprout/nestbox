@@ -14,7 +14,7 @@ import (
 func TestAServiceRestartedOnRequestRegistersAsTheSameComputer(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	log := f.h.Layout.NestDebugLog("a")
+	log := f.h.Layout.ServiceDebugLog("folder", "a")
 	os.MkdirAll(filepath.Dir(log), 0o700)
 	os.WriteFile(log, []byte(stamp(f.h.Clock.Now(), "DEBUG", patRegistered+"env_1")), 0o600)
 	f.h.Advance(signalInterval)

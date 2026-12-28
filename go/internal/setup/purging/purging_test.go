@@ -72,7 +72,11 @@ func TestNothingGoesWhereALinkLeads(t *testing.T) {
 		// says are the places named: the link, and where it leads to in the home.
 		says map[string]string
 	}{
-		"no link":                                {},
+		"no link": {},
+		"the logs of services": {steps: []step{{"logs/services/extension", "HOME/place/one", "nestbox/logs/services/extension", "place/one"},
+			{"logs/services/folder/web", "HOME/place/two", "nestbox/logs/services/folder/web", "place/two"}, {"logs/nests/web", "HOME/place/three", "nestbox/logs/nests/web", "place/three"}},
+			says: map[string]string{"logs/services/extension": "place/one", "logs/services/folder/web": "place/two", "logs/nests/web": "place/three"}},
+		"the older logs":                         {steps: []step{{"logs/nests", "HOME/place/nests", "nestbox/logs/nests", "place/nests"}}, says: map[string]string{"logs/nests": "place/nests"}},
 		"to a place inside":                      {steps: []step{{"state", "store", "nestbox/state", "nestbox/store"}, {"versions", "v", "nestbox/versions", "nestbox/v"}, {"logs", "written", "nestbox/logs", "nestbox/written"}}},
 		"the database by two links inside":       {steps: []step{{"second.db", "db/own.db", "nestbox/state/nestbox.db", "nestbox/db/own.db"}, {"state/nestbox.db", "../second.db", "", ""}}},
 		"to the data location itself":            {steps: []step{{"logs", ".", "nestbox/logs", "place/logs"}}},
@@ -103,6 +107,7 @@ func TestNothingGoesWhereALinkLeads(t *testing.T) {
 				"nestbox/state/nestbox.db": "records", "nestbox/state/nestbox.db-wal": "log", "nestbox/versions/nestbox/1.0.0/nestbox": "program",
 				"nestbox/extensions/notes/record.json": "{}", "nestbox/extensions/notes/data/x": "x", "nestbox/versions/claude/2.1.347/claude": "claude",
 				"nestbox/config/host.toml": "", "nestbox/state/backups/daily-1.db": "copy", "nestbox/secrets/login-backup-1": "secret", "nestbox/logs/hooks/a": "",
+				"nestbox/logs/services/extension/notes/service.log": "", "nestbox/logs/services/folder/web/service.log": "", "nestbox/logs/nests/web/debug.log": "",
 				"nestbox/bin/x": "", "place/photo.jpg": "a photo", "place/state/nestbox.db.old": "a user's", "nestbox-entry/CLAUDE.md": "text",
 			} {
 				p = filepath.Join(home, p)
