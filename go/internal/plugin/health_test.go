@@ -2,6 +2,8 @@ package plugin_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -202,6 +204,21 @@ func TestALogLineOlderThanTheServicesNewestSignalOrItsStartIsNotAFailure(t *test
 	w.round()
 	if hookBroken(w, "web") {
 		t.Fatal("marked by lines before the newest signal or before the start")
+	}
+}
+
+func TestAHookThatFailedIsFoundInALogAtTheOlderPlace(t *testing.T) {
+	w := newWorld(t, nil, "web")
+	log := filepath.Join(w.h.Layout.OlderServiceLogs("web"), "debug-cse_1.log")
+	if err := os.MkdirAll(filepath.Dir(log), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(log, []byte(failedLine(w.h.Clock.Now().Add(time.Second))+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.round()
+	if !hookBroken(w, "web") {
+		t.Fatal("not marked by the log line")
 	}
 }
 

@@ -20,10 +20,7 @@ type Log struct {
 	// writes now, so that they stand in the order the runs ended.
 	waiting map[ipc.Service][]segment
 	writing map[ipc.Service]bool
-	// last is the last end taken of each service: while the record of it cannot be
-	// written the same end is told again.
-	last map[ipc.Service]End
-	max  int64
+	max     int64
 }
 
 // LogOptions are what a Log is given by the core.
@@ -34,7 +31,7 @@ type LogOptions struct {
 	Output func(of ipc.Service, done func(ipc.Message))
 	// Work runs fn in a worker and gives its error to done in the loop.
 	Work func(fn func() error, done func(error))
-	// Failed is told that a service's output could not be kept.
+	// Failed is told that a service's output could not be had or kept.
 	Failed func(of ipc.Service, err error)
 }
 
@@ -53,7 +50,7 @@ type segment struct {
 
 // NewLog is a log with nothing to write yet.
 func NewLog(o LogOptions) *Log {
-	return &Log{o: o, waiting: map[ipc.Service][]segment{}, writing: map[ipc.Service]bool{}, last: map[ipc.Service]End{}}
+	return &Log{o: o, waiting: map[ipc.Service][]segment{}, writing: map[ipc.Service]bool{}}
 }
 
 // SetMaxBytes sets the size at which a log is rotated; 0 turns that off.
@@ -61,11 +58,10 @@ func (l *Log) SetMaxBytes(n int64) { l.max = n }
 
 // Ended takes the end of a run: its output is asked of the keeper and written.
 func (l *Log) Ended(e End) {
-	if l.last[e.Service] == e {
-		return
-	}
-	l.last[e.Service] = e
 	l.o.Output(e.Service, func(out ipc.Message) {
+		if out.Refused() { // that the run ended is written all the same
+			l.o.Failed(e.Service, logx.Code(errors.New(out.Error), out.Code))
+		}
 		l.waiting[e.Service] = append(l.waiting[e.Service], segment{e, ipc.RunOutput(out, e.PID)})
 		l.write(e.Service)
 	})
@@ -88,7 +84,7 @@ func (l *Log) write(of ipc.Service) {
 	}, func(err error) {
 		l.writing[of] = false
 		if err != nil {
-			l.o.Failed(of, err)
+			l.o.Failed(of, logx.Code(err, "file_write"))
 		}
 		l.write(of)
 	})

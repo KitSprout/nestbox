@@ -143,6 +143,33 @@ func TestALogThatCannotBeWrittenIsTold(t *testing.T) {
 	}
 }
 
+// A run whose output the keeper does not give is in the log, and that it is missing is
+// told. A start that was refused is no run.
+func TestARunWhoseOutputIsRefusedIsInTheLogAndToldOf(t *testing.T) {
+	r := newRecorded(t)
+	web := ipc.Folder("web")
+	r.Keeper.Silent = true
+	before := len(r.Keeper.Sent(ipc.TypeGetOutput))
+	one, refused := 1, ipc.ExitStartRefused
+	pid := r.Keeper.PID("web")
+	r.Keeper.Report(ipc.ServiceProc{Service: web, State: ipc.StateExited, ExitCode: &one})
+	r.Keeper.Report(ipc.ServiceProc{Service: web, State: ipc.StateRunning, PID: 9001})
+	r.Keeper.Report(ipc.ServiceProc{Service: web, State: ipc.StateExited, ExitCode: &refused})
+	r.Settle()
+	asked := r.Keeper.Sent(ipc.TypeGetOutput)[before:]
+	if len(asked) != 1 {
+		t.Fatalf("the output was asked for %d times", len(asked))
+	}
+	r.W.KeeperMessage(ipc.Message{Type: ipc.TypeAck, ID: asked[0].ID, V: ipc.ProtocolVersion, Code: "unknown_service", Error: "no such service"})
+	r.Settle()
+	if got := r.serviceLog(web); !strings.Contains(got, fmt.Sprintf(" pid %d ended (exit 1)", pid)) {
+		t.Errorf("the log:\n%s", got)
+	}
+	if n := len(r.Logs.Find("", "core.service_log", "unknown_service", "")); n != 1 {
+		t.Errorf("told %d times", n)
+	}
+}
+
 // The debug log is where the launch spec that a service runs with has it.
 func TestTheDebugLogOfAServiceIsWhereItsLaunchSpecHasIt(t *testing.T) {
 	exe := "/c/claude"

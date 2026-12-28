@@ -81,12 +81,13 @@ func (m *Module) sweep() {
 		in.Retention = c.V
 	}
 	in.Held = map[string]bool{}
+	greeted := m.c.Facts().Keeper().Version != "" // the keeper has said what runs
 	for _, f := range append([]string{core.EntryFolder}, m.c.Facts().Folders()...) {
 		switch sp, ok := m.c.Facts().Service(ipc.Folder(f)); {
-		case !ok: // the keeper has not said yet whether it runs, nor with which launch spec
+		case !ok && !greeted: // whether it runs is not known, nor with which launch spec
 			in.Held[in.Layout.ServiceDebugLog(ipc.Folder(f).Parts())] = true
 			in.Held[in.Layout.OlderServiceDebugLog(f)] = true
-		case sp.State == ipc.StateRunning:
+		case ok && sp.State == ipc.StateRunning:
 			in.Held[m.c.Services().DebugLog(f)] = true
 		}
 	}
@@ -245,7 +246,9 @@ func isOpen(lay layout.Layout, f logx.File, now time.Time, held map[string]bool)
 	if ownSink(lay, f.Path) {
 		return true
 	}
-	if logx.IsRotated(f.Path) {
+	// What the runs of a service printed is written by nestbox, which keeps no such
+	// file open.
+	if logx.IsRotated(f.Path) || filepath.Base(f.Path) == filepath.Base(lay.ServiceLog("", "")) {
 		return false
 	}
 	in := func(dir string) bool { return strings.HasPrefix(f.Path, dir+string(os.PathSeparator)) }

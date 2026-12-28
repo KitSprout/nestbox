@@ -276,7 +276,7 @@ func New(o Options, mods ...Module) (*Warden, error) {
 			w.work("service_log", 0, func(context.Context) (any, error) { return nil, fn() }, func(_ any, err error) { done(err) })
 		},
 		Failed: func(of ipc.Service, err error) {
-			w.logOf(of).WarnErr("core.service_log", logx.Code(err, "file_write"), "a service's output could not be kept")
+			w.logOf(of).WarnErr("core.service_log", err, "a service's output could not be kept")
 		}})
 	return w, nil
 }
