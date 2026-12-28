@@ -151,8 +151,10 @@ func doing(ctx context.Context, r Run) <-chan did {
 func TestAProgramIsAskedToEndAndThenKilled(t *testing.T) {
 	t.Parallel()
 	interruptible(t)
+	// It does not wait for the sleep: a shell can miss a signal that comes just
+	// before it waits, and would hear it only when that sleep is over.
 	const body = `trap 'echo TERM' TERM; trap 'echo INT' INT
-sleep 300 2>/dev/null >&2 & echo $!; i=0; while [ $i -lt 1000 ]; do i=$((i+1)); wait; sleep 0.01; done`
+sleep 300 2>/dev/null >&2 & echo $!; i=0; while [ $i -lt 1000 ]; do i=$((i+1)); sleep 0.05; done`
 	for _, apart := range []bool{true, false} {
 		for _, limit := range []bool{true, false} {
 			t.Run(fmt.Sprintf("apart %v, limit %v", apart, limit), func(t *testing.T) {
