@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -52,13 +53,38 @@ func claudeSiteHostOf(t *testing.T, next fakeclaude.Service, file func([]byte) [
 	if err != nil {
 		t.Fatal(err)
 	}
-	site.AddVersion(t, nextClaude, plat, file(standIn))
+	exeNext := file(standIn)
+	if !bytes.Equal(exeNext, standIn) {
+		exeNext = signedAnew(t, exeNext)
+	}
+	site.AddVersion(t, nextClaude, plat, exeNext)
 	m.startSystemService()
 	m.waitStatus()
 	m.stopSystemService()
 	under.plantVerifiedClaude(t, m.home, exe)
 	site.SetChannel("latest", nextClaude)
 	return m, records, site.Hold("/" + nextClaude + "/" + plat + "/claude")
+}
+
+// signedAnew is a program file with a signature of its own again: macOS ends a
+// program whose file was changed after it was signed.
+func signedAnew(t *testing.T, exe []byte) []byte {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		return exe
+	}
+	p := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(p, exe, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("/usr/bin/codesign", "--force", "--sign", "-", p).CombinedOutput(); err != nil {
+		t.Fatalf("codesign: %v\n%s", err, out)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 // claudeSite gives the host, whose system service was not started yet, a
