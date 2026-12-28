@@ -26,14 +26,14 @@ func (m *Module) askAccount(folder string) {
 }
 
 // takeUpAccount takes the account recorded of a run that goes on, and asks where the
-// warden before ended without it.
+// warden before ended while the read was still to come. One of which nothing is
+// recorded stays unknown until the next start: the login may have changed since.
 func (m *Module) takeUpAccount(folder string) {
-	recorded := m.state(folder).account.recorded
-	if recorded == "" {
+	if a := m.state(folder).account; a.waits {
 		m.askAccount(folder)
-		return
+	} else {
+		m.c.Publish(facts.SetStartedUnder(ipc.Folder(folder), a.recorded))
 	}
-	m.c.Publish(facts.SetStartedUnder(ipc.Folder(folder), recorded))
 }
 
 // forgetAccount forgets the account of a service that ended.
@@ -56,9 +56,7 @@ func (m *Module) onLoginRead(data any) {
 			continue
 		}
 		s.account.waits = false
-		if r.Organization != "" {
-			m.c.Publish(facts.SetStartedUnder(ipc.Folder(folder), r.Organization))
-			m.save(folder)
-		}
+		m.c.Publish(facts.SetStartedUnder(ipc.Folder(folder), r.Organization))
+		m.save(folder)
 	}
 }

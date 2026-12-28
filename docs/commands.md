@@ -964,7 +964,7 @@ $ nestbox login
 
 Renew the login in this terminal: open the URL shown, log in, and paste the code at the prompt.
 
-It works over SSH too: open the URL in a browser on any device. The code has to be given within 15 minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running service restarts once, when it is idle, to use the new login. A service of another account than the new login's is not restarted; `nestbox status` marks its folder `other account`.
+It works over SSH too: open the URL in a browser on any device. The code has to be given within 15 minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running service restarts once, when it is idle, to use the new login. A service of another account than the new login's is not restarted, and the renewal names its folder.
 
 If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it cannot be copied first.
 

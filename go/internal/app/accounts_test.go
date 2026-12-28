@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,7 @@ func (c *switchedLogin) StartLogin(context.Context) (claudecli.LoginSession, str
 type renewing struct{ c *switchedLogin }
 
 func (r renewing) Code(context.Context, logx.Secret) (claudecli.LoginResult, error) {
+	r.c.SetError(nil) // of a read before the code
 	r.c.SetAuth(r.c.renewsTo)
 	return claudecli.LoginResult{}, nil
 }
@@ -339,6 +341,19 @@ func TestAServiceStartedDuringARenewalIsOfTheAccountBefore(t *testing.T) {
 			}
 			a.Advance(time.Second)
 			a.want("renewed", "entry infra web", elsewhereAll)
+		},
+		"renewed, the read before the code failing": func(a *accountHost) {
+			a.cl.renewsTo = loginOf("dana", time.Hour)
+			a.cl.SetError(errors.New("timed out"))
+			if r := a.Call(coretest.Terminal(), true, login.OpRenewCode, login.CodeArgs{Code: "c1"}); !r.OK {
+				a.t.Fatal(r.Error)
+			}
+			a.Advance(time.Hour)
+			// What web runs under is not known: no mark, and never the new account.
+			a.want("renewed", "entry infra", strings.Replace(elsewhereAll, "entry, infra, web", "entry, infra", 1))
+			if got := a.m.c.Facts().StartedUnder(ipc.Folder("web")); got != "" {
+				a.t.Errorf("web is told as started under %q", got)
+			}
 		},
 		"cancelled": func(a *accountHost) {
 			if r := a.Call(coretest.Terminal(), true, login.OpRenewCancel, nil); !r.OK {

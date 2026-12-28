@@ -88,9 +88,13 @@ func TestTheAccountOfAServiceIsThatOfTheFirstReadThatBeganAfterItsStart(t *testi
 func TestAReadThatNamesNoAccountLeavesThatOfTheServiceUnknown(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
+	f.online("a")
 	f.read(f.h.Clock.Now(), true, "")
 	f.read(f.h.Clock.Now().Add(time.Hour), true, "org2")
 	f.wantUnder("a later login that names one", "a", "")
+	f.h.Restart()
+	f.read(f.h.Clock.Now(), true, "org2")
+	f.wantUnder("the next warden", "a", "")
 }
 
 func TestTheAccountOfAServiceOutlivesTheWardenAndNotTheService(t *testing.T) {
@@ -137,6 +141,27 @@ func TestAWardenThatFindsNoAccountRecordedOfARunAsksForIt(t *testing.T) {
 	}
 	f.read(f.h.Clock.Now(), true, "org1")
 	f.wantUnder("read by the next warden", "a", "org1")
+}
+
+// A run that an earlier version recorded, which goes on over the update.
+func TestARunOfAnEarlierVersionHasNoAccountUntilItsNextStart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	err := f.w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`UPDATE online_runtime SET organization = '', account_waits = 0`)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.h.Restart()
+	f.read(f.h.Clock.Now(), true, "org2")
+	f.wantUnder("the run of before", "a", "")
+	f.h.Keeper.Exit("a", 1)
+	f.h.Advance(time.Minute)
+	f.read(f.h.Clock.Now(), true, "org2")
+	f.wantUnder("its next start", "a", "org2")
 }
 
 func TestAnotherAccountIsOneThatIsKnownAndDiffers(t *testing.T) {

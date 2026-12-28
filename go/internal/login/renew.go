@@ -495,7 +495,13 @@ func (m *Module) finished(call *core.Call, r *renewal, out codeOut) {
 		m.settle = true
 		m.arm(coredecl.RecheckInterval)
 	}
-	m.c.Notify(core.NotifyLoginRead, loginRead(out.began, out.auth, out.readErr))
+	last := loginRead(out.began, out.auth, out.readErr)
+	if before.differs(m.last) {
+		// What was started since the read before the code, or where that failed, may
+		// run under either account.
+		last.Organization = ""
+	}
+	m.c.Notify(core.NotifyLoginRead, last)
 	reply := CodeReply{Outcome: out.outcome, Renewed: out.outcome == "renewed"}
 	switch out.outcome {
 	case "renewed":

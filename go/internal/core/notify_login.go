@@ -27,7 +27,7 @@ type LoginRead struct {
 	Began  time.Time
 	Worked bool
 	// Organization is the hash of the organisation that a claude.ai login names; ""
-	// where the login is none, or names none.
+	// where the login is none, or names none, or changed while it was read.
 	Organization string
 }
 

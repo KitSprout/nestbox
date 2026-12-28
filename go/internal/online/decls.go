@@ -240,9 +240,12 @@ CREATE INDEX online_states_folder ON online_states (folder, id);`},
 	{Version: 7, SQL: `
 CREATE INDEX online_states_at ON online_states (folder, at);`},
 	// The account that the recorded run was started under, as the hash of its
-	// organisation; empty while it is not known.
+	// organisation; empty while it is not known. account_waits: the read of the
+	// login that tells it is still to come. A run of before these columns has
+	// neither, and its account is never known.
 	{Version: 8, SQL: `
-ALTER TABLE online_runtime ADD COLUMN organization TEXT NOT NULL DEFAULT '';`},
+ALTER TABLE online_runtime ADD COLUMN organization TEXT NOT NULL DEFAULT '';
+ALTER TABLE online_runtime ADD COLUMN account_waits INTEGER NOT NULL DEFAULT 0;`},
 }
 
 // Declare lists the module's declarations.
