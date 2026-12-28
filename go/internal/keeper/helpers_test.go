@@ -201,6 +201,9 @@ type harness struct {
 	pending []ipc.Message    // events seen while waiting for another one
 	replys  chan ipc.Message // replies to requests (ack, output, health_reply)
 	hellos  chan ipc.Message
+
+	nextID int        // of the lines given (channel_test.go)
+	deaf   sync.Mutex // held while the warden reads nothing (deafen)
 }
 
 func newLayout(t *testing.T) layout.Layout {
@@ -432,6 +435,8 @@ func (h *harness) acceptLoop() {
 
 func (h *harness) readLoop(c net.Conn) {
 	for {
+		h.deaf.Lock()
+		h.deaf.Unlock() //nolint:staticcheck // passed only while the warden reads
 		m, err := ipc.ReadMessage(c)
 		if err != nil {
 			return
@@ -445,6 +450,20 @@ func (h *harness) readLoop(c net.Conn) {
 			h.events <- m
 		}
 	}
+}
+
+// deafen makes the warden read nothing until the returned function is called.
+func (h *harness) deafen() (hear func()) {
+	h.deaf.Lock()
+	return h.deaf.Unlock
+}
+
+// waitNewWarden ends the warden and does do before the next one says its hello.
+func (h *harness) waitNewWarden(do func()) {
+	h.t.Helper()
+	h.endWarden()
+	h.waitRecord("warden.exit", nil)
+	do()
 }
 
 // stop stops the keeper. Its shutdown grace runs on the fake clock, so the

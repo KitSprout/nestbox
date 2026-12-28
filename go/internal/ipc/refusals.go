@@ -16,6 +16,10 @@ const (
 	CodeSameVersion     = "same_version"       // the version is the one in use
 	CodeBadVersion      = "bad_version"        // the version is on the keeper's bad list
 	CodeStateNotSaved   = "state_write_failed" // the trial could not be written down
+	CodeNoChannel       = "no_channel"         // channel_in: the service has no channel open, or not that process
+	CodeBadLine         = "bad_line"           // channel_in: empty, or more than one line
+	CodeLineTooLong     = "line_too_long"      // channel_in: over ExtLineMax
+	CodeChannelFull     = "channel_full"       // channel_in: the program does not read what waits already
 
 	// The checks of a new version's file, which warden_file_refused names too.
 	CodeNotVersionPath = "not_version_path"
@@ -36,6 +40,7 @@ var refusals = map[string]bool{
 	CodeShuttingDown: true, CodeTrialRunning: true, CodeKeeperOnTrial: true, CodeSameVersion: true, CodeBadVersion: true,
 	CodeStateNotSaved: true, CodeNotVersionPath: true, CodeOutsideVersion: true, CodeMissing: true, CodeNotRegular: true,
 	CodeNotExecutable: true, CodeWritable: true, CodeNotOwner: true, CodeNoKeeper: true, CodeNotSent: true,
+	CodeNoChannel: true, CodeBadLine: true, CodeLineTooLong: true, CodeChannelFull: true,
 }
 
 // Refusal reports whether code is one of those declared here.
