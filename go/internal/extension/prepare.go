@@ -155,6 +155,19 @@ func LockExtension(ctx context.Context, lay layout.Layout, clk clock.Clock, name
 	}
 }
 
+// Moving says whether a command changes the files of the extension name now, beyond
+// preparing a new version beside the one in use: it holds the extension's own lock, and
+// that of them all as well or, with soon, is about to take it. One that was cut off holds
+// neither. What cannot be told counts as a change.
+func Moving(lay layout.Layout, name string, soon bool) bool {
+	own, err := fsx.Locked(lay.ExtensionLock(name))
+	if err != nil || !own || soon {
+		return err != nil || own
+	}
+	all, err := fsx.Locked(lay.ExtensionsLock())
+	return err != nil || all
+}
+
 // TryLockExtension is LockExtension without waiting: the error says the
 // extension is being prepared.
 func TryLockExtension(lay layout.Layout, name string) (release func(), err error) {

@@ -22,5 +22,6 @@
   "reverted_by": "chg-9ABC",
   "waits_for": null,
   "output": null,
-  "diff": null
+  "diff": null,
+  "replaces": null
 }

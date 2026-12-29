@@ -18,7 +18,7 @@ type jsonForm struct {
 	Keeper         keeperForm      `json:"keeper" doc:"the process that keeps the services running"`
 	Logins         []loginForm     `json:"logins" doc:"the logins in use, as in nestbox login"`
 	Unread         *unreadForm     `json:"unread_messages" doc:"messages left lying in the inbox"`
-	LongClaimed    *int            `json:"long_claimed_messages" doc:"how many messages have been claimed for longer than inbox.claim_warn_after"`
+	LongClaimed    *int            `json:"long_claimed_messages" doc:"how many messages a session has had for longer than inbox.claim_warn_after, in a turn that has not ended"`
 	LateReports    *int            `json:"late_reports" doc:"how many extensions did not get their report in time"`
 	LateExtensions []string        `json:"late_report_extensions" doc:"their names"`
 	Extensions     *extensionsForm `json:"extensions" doc:"the installed extensions; null when the nestbox that runs does not give it"`
@@ -85,14 +85,14 @@ type folderForm struct {
 	Expires            *expiryForm   `json:"expires" doc:"its expiry"`
 	MemoryMB           *int          `json:"memory_mb" doc:"the memory its processes use"`
 	LogsMB             *int          `json:"logs_mb" doc:"the size of its logs"`
-	Sessions           []statusEntry `json:"sessions" doc:"its active sessions"`
+	Sessions           []statusEntry `json:"sessions" doc:"its active sessions, but those of another account than the one in use"`
 	NotRead            []string      `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 }
 
 type waitForm struct {
 	Action     string    `json:"action" doc:"restart, apply (a change of its start options) or another"`
 	Reason     string    `json:"reason" doc:"why, as a code" is:"text or null"`
-	WaitingFor string    `json:"waiting_for" doc:"idle, or hold while something keeps the service stopped"`
+	WaitingFor string    `json:"waiting_for" doc:"idle, hold while something keeps the service stopped, or other_account_session while a session that is not listed, since it is of another account than the one in use, keeps the folder busy"`
 	Since      time.Time `json:"since" doc:"since when it waits"`
 }
 

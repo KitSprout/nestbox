@@ -25,13 +25,15 @@
   "source_msg_id": "own-1",
   "handling": "data",
   "ended": null,
-  "state": "in_progress",
+  "state": "answered",
   "state_changed_at": "2026-12-31T09:02:00Z",
-  "claimed_by": "studio/web/1",
-  "claimed_at": "2026-12-31T09:02:00Z",
-  "read_by": [
-    "studio/web/1",
-    "cse_gone"
+  "session": "studio/web/1",
+  "unclaimed": null,
+  "looked": [
+    {
+      "session": "cse_gone",
+      "at": "2026-12-31T09:01:00Z"
+    }
   ],
   "target_removed": false,
   "remote": null,
@@ -47,8 +49,8 @@
       "at": "2026-12-31T09:02:00Z",
       "action": "state",
       "by": "studio/web/1",
-      "state": "in_progress",
-      "note": null
+      "state": "read",
+      "note": "answered with msg-2"
     }
   ],
   "from": "studio/entry/1",

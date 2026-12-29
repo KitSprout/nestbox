@@ -1,6 +1,7 @@
 package usage_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -60,7 +61,9 @@ func TestEarlierReadingsTakeTheNameOfTheirAddresssOnlyAccount(t *testing.T) {
 		h.Advance(10 * time.Minute)
 	}
 	under := func(address, organisation string) int {
-		return len(history(t, h, usage.HistoryArgs{Login: loggedIn(address, organisation).Account()[:8]}).Records)
+		return len(slices.DeleteFunc(history(t, h, usage.HistoryArgs{}).Records, func(r usage.Record) bool {
+			return *r.Account != loggedIn(address, organisation).Account()[:8]
+		}))
 	}
 	before := map[string]int{}
 	for _, address := range []string{dana, eve, finn, gus} {

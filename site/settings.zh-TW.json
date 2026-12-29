@@ -391,6 +391,14 @@
     "en": "The entry's own values: the session from which you set up folders in the Claude app.",
     "to": "入口自己的值；入口是你在 Claude App 裡設定資料夾的對話。"
   },
+  "entry.backup.exclude/doc": {
+    "en": "As folder.backup.exclude, for the entry.",
+    "to": "與 folder.backup.exclude 相同，適用於入口。"
+  },
+  "entry.backup.exclude/examples/1": {
+    "en": "Leave the entry's sessions out of the backups.",
+    "to": "備份時排除入口的對話。"
+  },
   "entry.subscribe/doc": {
     "en": "The entry's subscriptions, as folder.subscribe.",
     "to": "入口的訂閱，寫法與 folder.subscribe 相同。"
@@ -760,8 +768,8 @@
     "to": "讓收件夾可以容納兩倍的訊息。"
   },
   "inbox.finished_retention/doc": {
-    "en": "Handled, skipped, expired and failed messages are deleted after this.",
-    "to": "已處理、略過、過期與失敗的訊息超過這段時間後刪除。"
+    "en": "Read, expired and failed messages are deleted after this.",
+    "to": "已讀、過期與失敗的訊息超過這段時間後刪除。"
   },
   "values/a length of time, at least 1h": {
     "en": "a length of time, at least 1h",
@@ -772,16 +780,16 @@
     "to": "已結束的訊息在一週後刪除。"
   },
   "inbox.claim_warn_after/doc": {
-    "en": "A message claimed and unfinished this long is counted in status.",
-    "to": "訊息被認領後這麼久仍未完成，就計入狀態。"
+    "en": "A message that a session has had this long, in a turn that has not ended, is counted in status.",
+    "to": "對話收下訊息的那一回合這麼久仍未結束，就計入狀態。"
   },
   "inbox.claim_warn_after/details/1": {
-    "en": "A session claims a message to work on it, so the count shows work that was taken up and not finished. `nestbox status` shows it.",
-    "to": "對話會先認領訊息再處理，所以這個數字代表已經開始、但還沒完成的工作。`nestbox status` 會顯示它。"
+    "en": "The count shows work that was taken up and hangs, at a permission question for example. `nestbox status` shows it.",
+    "to": "這個數字代表已經開始、但停住的工作，例如停在權限詢問。`nestbox status` 會顯示它。"
   },
   "inbox.claim_warn_after/examples/1": {
-    "en": "Count a claimed message after six hours.",
-    "to": "訊息認領超過六小時就計入。"
+    "en": "Count such a message after six hours.",
+    "to": "超過六小時就計入。"
   },
   "inbox.unread_warn_after/doc": {
     "en": "A message unread this long is counted in status, without its sender or content.",

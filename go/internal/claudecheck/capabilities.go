@@ -69,7 +69,7 @@ var Capabilities = []decl.Capability{
 		Without: "An option that is not there is left out.",
 		Lost:    "all the options that keep a read of the usage small",
 		Instead: "the usage is read without those that are missing"},
-	{Name: "command_names", Owner: "claudever", Doc: "The names of Claude Code's own commands, for which nestbox claude opens no session.",
+	{Name: "command_names", Owner: "versions", Doc: "The names of Claude Code's own commands, for which nestbox claude opens no session.",
 		Patterns: []string{"command_names"}, Found: decl.FoundByHelp, Need: decl.Optional,
 		Without: "The built-in list holds.",
 		Lost:    "a list of its commands",

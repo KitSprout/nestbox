@@ -294,6 +294,13 @@ func finish(s *sql.DB, path string, lay layout.Layout, o Options, rec Recovery) 
 			return nil, o.refused(e, lay.Data)
 		}
 	}
+	if d.rec.Kind == NotRecovered && !d.older {
+		if d.rec, err = anew(s); err != nil {
+			s.Close()
+			return nil, err
+		}
+		rec = d.rec
+	}
 	d.existed = len(rows) > 0
 	if d.form = formOf(rows); !d.existed {
 		d.form = o.Reader

@@ -60,9 +60,70 @@ func insertReading(tx *store.Tx, trigger string, r reading) (int64, error) {
 type historyQuery struct {
 	Since, Until time.Time // zero: no bound
 	Kind         string
-	Account      string // the first digits of its hash
+	Others       []string // the accounts, as they are stored, whose readings are left out
 	Trigger      string
 	Limit        int
+}
+
+// where is the condition of the readings that q selects, those of the other accounts
+// alone or without them.
+func (q historyQuery) where(others bool) (string, []any) {
+	where := []string{"1 = 1"}
+	var args []any
+	if !q.Since.IsZero() {
+		where = append(where, "r.read_at >= ?")
+		args = append(args, ms(q.Since))
+	}
+	if !q.Until.IsZero() {
+		where = append(where, "r.read_at <= ?")
+		args = append(args, ms(q.Until))
+	}
+	if q.Trigger != "" {
+		where = append(where, "r.trigger_kind = ?")
+		args = append(args, q.Trigger)
+	}
+	if q.Kind != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM usage_quotas k WHERE k.read_id = r.id AND k.kind = ?)")
+		args = append(args, q.Kind)
+	}
+	if len(q.Others) > 0 {
+		in := "r.account IN (?" + strings.Repeat(", ?", len(q.Others)-1) + ")"
+		if !others {
+			in = "NOT " + in
+		}
+		where = append(where, in)
+		for _, a := range q.Others {
+			args = append(args, a)
+		}
+	}
+	return strings.Join(where, " AND "), args
+}
+
+// countOthers is how many readings q would select and leaves out.
+func countOthers(tx *store.Tx, q historyQuery) (n int, err error) {
+	if len(q.Others) == 0 {
+		return 0, nil
+	}
+	cond, args := q.where(true)
+	err = tx.QueryRow(`SELECT count(*) FROM usage_reads r WHERE `+cond, args...).Scan(&n)
+	return n, err
+}
+
+// accountsStored are the accounts that the readings were stored under.
+func accountsStored(tx *store.Tx) (out []string, err error) {
+	rows, err := tx.Query(`SELECT DISTINCT account FROM usage_reads WHERE account <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 type storedRead struct {
@@ -75,29 +136,7 @@ type storedRead struct {
 // them (Limit 0: all), and how many match in all. A Kind keeps only the
 // quotas of that kind and the readings that have one.
 func queryReads(tx *store.Tx, q historyQuery) (out []storedRead, total int, err error) {
-	where := []string{"1 = 1"}
-	var args []any
-	if !q.Since.IsZero() {
-		where = append(where, "r.read_at >= ?")
-		args = append(args, ms(q.Since))
-	}
-	if !q.Until.IsZero() {
-		where = append(where, "r.read_at <= ?")
-		args = append(args, ms(q.Until))
-	}
-	if q.Account != "" {
-		where = append(where, "substr(r.account, 1, ?) = ?")
-		args = append(args, len(q.Account), strings.ToLower(q.Account))
-	}
-	if q.Trigger != "" {
-		where = append(where, "r.trigger_kind = ?")
-		args = append(args, q.Trigger)
-	}
-	if q.Kind != "" {
-		where = append(where, "EXISTS (SELECT 1 FROM usage_quotas k WHERE k.read_id = r.id AND k.kind = ?)")
-		args = append(args, q.Kind)
-	}
-	cond := strings.Join(where, " AND ")
+	cond, args := q.where(false)
 	if err := tx.QueryRow(`SELECT count(*) FROM usage_reads r WHERE `+cond, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
@@ -222,9 +261,10 @@ func newestRecorded(tx *store.Tx) (reading, bool, error) {
 	return got[0].reading, true, nil
 }
 
-// newestRead is the newest recorded reading of any trigger, or false.
-func newestRead(tx *store.Tx) (reading, bool, error) {
-	got, _, err := queryReads(tx, historyQuery{Limit: 1})
+// newestRead is the newest recorded reading of any trigger that is of none of the
+// others, or false.
+func newestRead(tx *store.Tx, others []string) (reading, bool, error) {
+	got, _, err := queryReads(tx, historyQuery{Others: others, Limit: 1})
 	if err != nil || len(got) == 0 {
 		return reading{}, false, err
 	}

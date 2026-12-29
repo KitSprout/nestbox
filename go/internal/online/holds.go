@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
@@ -76,11 +77,11 @@ func stopsRemoteControl(k, v string) bool {
 const loginPolicyDetail = "trusted devices or the organization's eligibility"
 
 // hold keeps the folder's service from being restarted for a cause only a
-// person can fix, with one event.
-func (m *Module) hold(folder, reason, detail string) {
+// person can fix, with one event; run is the one that showed it.
+func (m *Module) hold(folder string, run facts.Run, reason, detail string) {
 	s := m.state(folder)
 	first := s.needs == ""
-	s.needs, s.needsDetail, s.trial = reason, detail, false
+	s.needs, s.needsDetail, s.needsRun, s.trial = reason, detail, run, false
 	s.trialAt = m.c.Now().Add(trialStartInterval)
 	m.c.Services().Hold(ipc.Folder(folder), reason)
 	if s.pid != 0 {
@@ -159,7 +160,7 @@ func (m *Module) release(folder string) {
 		m.c.Resolve(events.CodeFolderNeedsAction, folder, reason)
 		m.c.Log().Info("online.hold", "the cause is gone; the hold ended", "folder", folder, "reason", reason)
 	}
-	s.needs, s.needsDetail, s.trial = "", "", false
+	s.needs, s.needsDetail, s.needsRun, s.trial = "", "", facts.Run{}, false
 }
 
 // signalConfigChange is the hook signal Claude Code sends when one of its
@@ -210,7 +211,7 @@ func (m *Module) readSettings() {
 			s := m.state(folder)
 			switch {
 			case file != "" && (s.needs == "" || (s.needs == reasonRCDisabled && s.needsDetail != file)):
-				m.hold(folder, reasonRCDisabled, file)
+				m.hold(folder, s.run, reasonRCDisabled, file)
 			case file == "" && s.needs == reasonRCDisabled && s.needsDetail != "":
 				m.release(folder)
 				m.verdict(folder, judgement{State: StateDown, Reason: reasonStopped}, nil)

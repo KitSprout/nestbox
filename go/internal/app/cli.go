@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -15,7 +16,9 @@ import (
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
+	"nestbox/internal/extensions/tables"
 	"nestbox/internal/folders"
 	"nestbox/internal/inbox"
 	"nestbox/internal/keeper"
@@ -29,10 +32,12 @@ import (
 	"nestbox/internal/resources"
 	"nestbox/internal/sessions"
 	"nestbox/internal/status"
+	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 	"nestbox/internal/usage"
-	"nestbox/internal/versions/claudever"
-	"nestbox/internal/versions/selfupdate"
+	"nestbox/internal/versions"
+	"nestbox/internal/versions/claude"
+	"nestbox/internal/versions/nestbox"
 )
 
 // programDecls is every declaration of the program, which the command line
@@ -51,10 +56,9 @@ func modules() []core.Module {
 		folders.New(),
 		bootfile.New(),
 		sessions.New(),
-		claudever.New(claudever.WithNeeds(launch.Needs)),
+		versions.New(versionsOptions()), // before launch: a start option depends on the program file it chooses
 		capabilities.New(capabilities.WithNeeds(launch.Needs)),
-		launch.New(), // after claudever: a start option depends on the program file it chose
-		selfupdate.New(selfupdate.WithSetSize(dataSetSize)),
+		launch.New(),
 		online.New(),
 		plugin.New(),
 		login.New(),
@@ -66,6 +70,11 @@ func modules() []core.Module {
 		extensions.New(),
 		reports.New(),
 	}
+}
+
+// versionsOptions are the options of the versions, whatever the build.
+func versionsOptions() versions.Options {
+	return versions.Options{Claude: []claude.Option{claude.WithNeeds(launch.Needs)}, Nestbox: []nestbox.Option{nestbox.WithSetSize(dataSetSize)}}
 }
 
 // runCLI runs a terminal command: nestbox <command>.
@@ -85,7 +94,8 @@ func runCLIWith(stdin io.Reader, args []string, stdout, stderr io.Writer) int {
 		Stderr: stderr, Terminal: realTerminal(stdin, stdout), Setup: setupFor(stdin, stdout, stderr), Layout: lay, Version: version, Reader: readerVersion, TestBuild: isTestBuild(), FollowScale: scaleFrom(os.Getenv(applyFollowScaleEnv), isTestBuild()),
 		Exec: syscall.Exec, Offline: func() (cli.Offline, error) { return offline(lay) },
 		FromClaude: ancestorsHaveClaude, Folders: func() []string { return folderNames(lay) }, Host: func() string { return hostNameOf(lay) },
-		KeysMode: keysMode(stdin, stdout), Window: window(stdout), Out: streamOf(stdout), Err: streamOf(stderr)}, args)
+		Installed: func() map[string]string { return installedExtensions(lay) },
+		KeysMode:  keysMode(stdin, stdout), Window: window(stdout), Out: streamOf(stdout), Err: streamOf(stderr)}, args)
 }
 
 // keysMode is the call that readies the terminal of stdin for a menu; nil
@@ -106,6 +116,28 @@ func window(stdout io.Writer) func() (columns, rows int) {
 		return nil
 	}
 	return func() (int, int) { return textfmt.Window(f.Fd()) }
+}
+
+// installedExtensions are the names of the installed extensions with where each is from,
+// by the database, and those whose records an earlier version keeps as files.
+func installedExtensions(lay layout.Layout) map[string]string {
+	out := map[string]string{}
+	for _, name := range extension.FormerNames(lay) {
+		out[name] = ""
+	}
+	db, err := store.OpenReadOnly(lay.DB(), readerVersion)
+	if err != nil {
+		return out
+	}
+	defer db.Close()
+	_ = db.Tx(context.Background(), func(tx *store.Tx) error { // none before they were kept there
+		rows, err := tables.Load(tx)
+		for name, r := range rows {
+			out[name] = r.Source.Address
+		}
+		return err
+	})
+	return out
 }
 
 // hostNameOf is the host's name by the confirmed settings, "" when they and
@@ -141,7 +173,7 @@ func offline(lay layout.Layout) (cli.Offline, error) {
 	}
 	o := cli.Offline{Specs: specs, RemoteControl: true}
 	if set := settingsOrDefaults(lay, nil); set != nil {
-		o.RemoteControl = claudever.RemoteControl(set)
+		o.RemoteControl = claude.RemoteControl(set)
 	}
 	return o, nil
 }

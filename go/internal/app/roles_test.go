@@ -19,8 +19,9 @@ import (
 	"nestbox/internal/download"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
-	"nestbox/internal/versions/claudever"
-	"nestbox/internal/versions/selfupdate"
+	"nestbox/internal/versions"
+	"nestbox/internal/versions/claude"
+	"nestbox/internal/versions/nestbox"
 )
 
 func TestTheProcessesEnvironmentKeepsOnlyWhatNestboxAndTheServicesNeed(t *testing.T) {
@@ -137,10 +138,9 @@ func offlineModules() []core.Module {
 	mods := programModules()
 	for i, m := range mods {
 		switch m.(type) {
-		case *selfupdate.Module:
-			mods[i] = selfupdate.New(selfupdate.WithoutKeys())
-		case *claudever.Module:
-			mods[i] = claudever.New(claudever.WithDist(func(core.Core) (download.Dist, error) { return nil, errors.New("no release site in a test") }))
+		case *versions.Module:
+			mods[i] = versions.New(versions.Options{Nestbox: []nestbox.Option{nestbox.WithoutKeys()}, Claude: []claude.Option{
+				claude.WithDist(func(core.Core) (download.Dist, error) { return nil, errors.New("no release site in a test") })}})
 		}
 	}
 	return mods

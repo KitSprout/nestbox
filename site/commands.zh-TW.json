@@ -8,8 +8,8 @@
     "to": "顯示備份狀態：目的地、排程、保留期間與上次執行。"
   },
   "backup/details/1": {
-    "en": "A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out.",
-    "to": "備份包含資料夾對話的逐字紀錄和 Claude Code 的記憶檔，不含你的專案檔案。`backup.destination` 指定資料夾後，每天在 `backup.schedule` 的時間執行；主機關機時錯過的會補做。`folder.backup.exclude` 可以把某個資料夾排除在外。"
+    "en": "A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out, `entry.backup.exclude` the entry.",
+    "to": "備份包含資料夾對話的逐字紀錄和 Claude Code 的記憶檔，不含你的專案檔案。`backup.destination` 指定資料夾後，每天在 `backup.schedule` 的時間執行；主機關機時錯過的會補做。`folder.backup.exclude` 可以把某個資料夾排除在外，`entry.backup.exclude` 則排除入口。"
   },
   "backup/details/2": {
     "en": "A run copies what changed and refers to earlier runs for the rest, so leave the run folders to nestbox: it deletes the old ones itself.",
@@ -32,8 +32,8 @@
     "to": "確認後從備份還原一個對話，或用 --folder 還原一個資料夾；擋在原位置的檔案會在檔名後面加上 .pre-restore-<time>，不會被覆寫。"
   },
   "backup restore/details/1": {
-    "en": "The newest intact copy of each file is used, and the question says how many files are written and how many of them replace one. A session in progress is not restored in place; use `--to` for it.",
-    "to": "每個檔案都使用最新的完整備份，確認時會說明要寫入幾個檔案、其中幾個會取代現有檔案。進行中的對話不會還原到原位置，請改用 `--to`。"
+    "en": "The newest intact copy of each file is used, and the question says how many files are written and names those that are replaced, ten of them at most. One that changes before the yes is not written over: nothing is restored then. A session in progress is not restored in place; use `--to` for it.",
+    "to": "每個檔案都使用最新的完整備份，確認時會說明要寫入幾個檔案，並列出會被取代的檔案，最多十個。確認之前又有變動的檔案不會被取代，那時整次還原都不會執行。進行中的對話不會還原到原位置，請改用 `--to`。"
   },
   "backup restore/details/2": {
     "en": "`nestbox changes revert` does not undo a restore; the renamed files are the way back.",
@@ -560,36 +560,36 @@
     "to": "主機的收件夾：給資料夾與對話的訊息。"
   },
   "inbox/help": {
-    "en": "List the inbox's unhandled messages and the open action events; --all adds the ended messages, newest first.",
-    "to": "列出收件夾裡未處理的訊息與未關閉的待處理事件；加上 --all 也列出已結束的訊息，最新的在前。"
+    "en": "List the inbox's unread and failed messages and the open action events; --all adds the ended messages, newest first.",
+    "to": "列出收件夾裡未讀與失敗的訊息，以及未關閉的待處理事件；加上 --all 也列出已結束的訊息，最新的在前。"
   },
   "inbox/details/1": {
-    "en": "A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows all of it.",
-    "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話處理它，或由你標記。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
+    "en": "A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself any more: you put it off at the question, or the turn in which a session had it was broken off. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.",
+    "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話收下它，或由你標記。STATE 是 `unread`（未讀）；有對話收下後是 `read`（已讀），有人回覆後是 `answered`（已回覆）；`unclaimed` 是不會再自行送進任何對話的未讀訊息：你在詢問時選擇延後，或收下它的對話那一回合中途中斷。SESSION 是收下它的對話，或它要送去的對話。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
   },
   "inbox/details/2": {
     "en": "NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. A message that a subscription with `when` `auto` brings in by itself shows `next turn` as well; past the limit of 20 such turns in a folder in an hour a line under the list says so. It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is open again. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.",
     "to": "NEXT 說明 Nestbox 接下來怎麼處理等待中的訊息：`next turn` 是有訂閱，你下次在那裡說話時送進對話；`new session` 是送進下一個新對話；`after` 加上時間，是訂閱要等到那個時間才送；`expires` 是在那之前就會過期；`queued` 與 `retry` 加上時間，是交給擴充功能的程式處理。`when` 為 `auto` 的訂閱會自行送進的訊息，同樣顯示 `next turn`；資料夾在一小時內已達 20 個這種回合的上限時，清單下方會有一行說明。空白表示訊息會等到有人查詢，或等到有訂閱的對話重新開啟。擴充功能沒能接收的訊息是 `failed`，會留在清單上，直到你標記它；標記成 `unread` 會再試一次。"
   },
   "inbox/details/3": {
-    "en": "Ended messages are deleted after `inbox.finished_retention`.",
-    "to": "已結束的訊息超過 `inbox.finished_retention` 後刪除。"
+    "en": "Read, expired and failed messages are deleted after `inbox.finished_retention`.",
+    "to": "已讀、過期與失敗的訊息超過 `inbox.finished_retention` 後刪除。"
   },
   "inbox/list": {
-    "en": "A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
-    "to": "清單的欄位是 ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+    "en": "A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
   },
   "inbox/options/--folder <name>": {
     "en": "only messages for this folder and its sessions",
     "to": "只列出給這個資料夾與其中對話的訊息"
   },
   "inbox/options/--state <state>": {
-    "en": "only messages in this state: unread, read, in_progress, done, skipped, expired or failed",
-    "to": "只列出這個狀態的訊息：unread（未讀）、read（已讀）、in_progress（處理中）、done（完成）、skipped（略過）、expired（過期）或 failed（失敗）"
+    "en": "only messages in this state: unread, read, expired or failed",
+    "to": "只列出這個狀態的訊息：unread（未讀）、read（已讀）、expired（過期）或 failed（失敗）"
   },
   "inbox/options/--all": {
-    "en": "include handled, skipped and expired messages",
-    "to": "也列出已處理、略過與過期的訊息"
+    "en": "include read and expired messages",
+    "to": "也列出已讀與過期的訊息"
   },
   "inbox/options/--since <time>": {
     "en": "only messages received from this time or this long ago",
@@ -600,8 +600,8 @@
     "to": "只列出這個時間以前，或這段時間以前收到的訊息"
   },
   "inbox/examples/1": {
-    "en": "List the messages still to be handled, and the open events.",
-    "to": "列出還要處理的訊息與未關閉的事件。"
+    "en": "List the messages that wait or failed, and the open events.",
+    "to": "列出等待中或失敗的訊息，以及未關閉的事件。"
   },
   "inbox/examples/2": {
     "en": "List what a folder has not read yet.",
@@ -620,8 +620,8 @@
     "to": "閱讀一則訊息的全文。"
   },
   "inbox mark/help": {
-    "en": "Mark a message done, skipped or unread.",
-    "to": "把訊息標記為 done（完成）、skipped（略過）或 unread（未讀）。"
+    "en": "Mark a message read or unread.",
+    "to": "把訊息標記為 read（已讀）或 unread（未讀）。"
   },
   "inbox mark/details/1": {
     "en": "A message that has expired cannot be marked, only deleted.",
@@ -629,11 +629,11 @@
   },
   "inbox mark/examples/1": {
     "en": "Close a message you have dealt with yourself.",
-    "to": "把你自己處理好的訊息標記為完成。"
+    "to": "把你自己處理好的訊息標記為已讀。"
   },
   "inbox mark/examples/2": {
-    "en": "Put a message back to be handled again.",
-    "to": "把訊息放回去，重新處理。"
+    "en": "Have a message wait again, as if it had just arrived.",
+    "to": "讓訊息重新等待，如同剛送達。"
   },
   "inbox delete/help": {
     "en": "Delete a message from the inbox after confirmation.",
@@ -820,6 +820,10 @@
     "to": "列出進行中的對話，或顯示其中一個；使用搜尋條件（--all、--since、--until、--title、--state）時會搜尋所有對話，最新的在前。CACHE 是對話的提示快取還剩多久，依逐字紀錄估算。"
   },
   "sessions/details/1": {
+    "en": "The sessions of the account in use are listed, and those of which nestbox does not know the account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.",
+    "to": "列出目前使用帳號的對話，以及 Nestbox 不知道屬於哪個帳號的對話。其他帳號的對話會保留，並有一行說明有幾個；換回那個帳號後就會再次列出。"
+  },
+  "sessions/details/2": {
     "en": "STATE says what an active session is doing: working, waiting (for your answer), background (its turn has ended and work it began goes on) or idle; it is unknown while the folder's service is not running, and - for a session opened by hand. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.",
     "to": "STATE 說明進行中的對話在做什麼：working（工作中）、waiting（等你回應）、background（這輪已結束，它開始的工作還在進行）或 idle（閒置）；資料夾的服務沒有執行時則是 unknown（未知），手動開啟的對話則是 -。CONTEXT 是上下文已使用的 token 數，知道上下文視窗大小時，括號內附上所占比例；第一次回覆前顯示 -。提示快取過期後，CACHE 顯示 cold。"
   },
@@ -876,6 +880,10 @@
     "to": "列出對話的歷史，最新的在前；沒有指定 --limit 時列出 50 列。對話的回合數、上下文、狀態、標題或模型與上一列不同時，就寫入新的一列；CACHE 是那一列的時間點，提示快取還剩多久。"
   },
   "sessions history/details/1": {
+    "en": "The rows of sessions of another account than the one in use are left out, as in `nestbox sessions`; a line says how many.",
+    "to": "與 `nestbox sessions` 相同，不列出其他帳號的對話的紀錄，並有一行說明有幾列。"
+  },
+  "sessions history/details/2": {
     "en": "nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` turns the record off.",
     "to": "Nestbox 每隔 `sessions.history_interval` 查看一次進行中的對話；兩次之間改變又變回來的不會記錄。紀錄保留 `sessions.history_retention` 這麼久；`sessions.history` 可以關閉紀錄。"
   },
@@ -1156,6 +1164,10 @@
     "to": "列出記錄下來的用量，最新的在前；沒有指定 --limit 時列出 50 筆。"
   },
   "usage history/details/1": {
+    "en": "The readings of the account in use are listed, and those without an account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.",
+    "to": "列出目前使用帳號的紀錄，以及沒有帳號的紀錄。其他帳號的紀錄會保留，並有一行說明有幾筆；換回那個帳號後就會再次列出。"
+  },
+  "usage history/details/2": {
     "en": "While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the newest recorded interval reading did (the same reason and account) is kept once, until the outcome changes.",
     "to": "`usage.record` 為 true 時（預設如此），每隔 `usage.interval` 保留一筆，保留 `usage.retention` 這麼久。定時讀取的失敗若與最新一筆定時紀錄相同（原因與帳號都相同），只保留一次，直到結果改變。"
   },
@@ -1174,10 +1186,6 @@
   "usage history/options/--kind <kind>": {
     "en": "only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped",
     "to": "只列出含有這種額度的紀錄，名稱與 --json 相同：five_hour、session、weekly_all、weekly_scoped"
-  },
-  "usage history/options/--login <login>": {
-    "en": "only this account, by the first digits of its id",
-    "to": "只列出這個帳號，用它 id 的開頭幾碼指定"
   },
   "usage history/options/-v, --verbose": {
     "en": "add the column LOGIN; with --json every field",

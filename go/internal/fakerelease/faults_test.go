@@ -356,7 +356,8 @@ func TestAPlainHTTPSiteIsRefused(t *testing.T) {
 }
 
 // silent answers with the first n bytes of an executable, none and no header
-// for -1, then nothing until the request ends.
+// for -1, then nothing until the request ends; the connection ends without an answer,
+// since one that is sent as the limit passes can still arrive.
 func silent(n int) answer {
 	return func(w http.ResponseWriter, r *http.Request, _ int) bool {
 		if n >= 0 {
@@ -365,7 +366,7 @@ func silent(n int) answer {
 			w.(http.Flusher).Flush()
 		}
 		<-r.Context().Done()
-		return true
+		panic(http.ErrAbortHandler)
 	}
 }
 

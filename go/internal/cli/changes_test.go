@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -316,5 +318,29 @@ func hasField(t *testing.T, text, label, value string) {
 	t.Helper()
 	if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(label) + `: +` + regexp.QuoteMeta(value) + `$`).MatchString(text) {
 		t.Errorf("no line %s: %s in\n%s", label, value, text)
+	}
+}
+
+// The files that a restore replaces are listed below its text where that names the
+// first ones alone, and not again where it names each.
+func TestAShownRestoreListsTheFilesThatItsTextDoesNotName(t *testing.T) {
+	shown := func(text string, files ...string) string {
+		b, _ := json.Marshal(record{ID: "chg-1", State: "applied", Statement: text, Replaces: files})
+		var out strings.Builder
+		if err := renderRecord(b, textfmt.New(&out, textfmt.Plain, 0), time.UTC); err != nil {
+			t.Fatal(err)
+		}
+		_, after, _ := strings.Cut(out.String(), "\n\n")
+		return after
+	}
+	home, _ := os.UserHomeDir()
+	a, b := filepath.Join(home, "a"), filepath.Join(home, "a.md")
+	text := "Restore.\n\nFile replaced: ~/a (a link)\nFile replaced: ~/a.md"
+	if got := shown(text, a, b); got != text+"\n" {
+		t.Errorf("each is named: %q", got)
+	}
+	text = "Restore.\n\nFile replaced: ~/a.md\nFile replaced: 1 more; 'nestbox changes show chg-1' lists them all"
+	if got := shown(text, a, b); got != text+"\n\nAll 2 files replaced:\n  ~/a\n  ~/a.md\n" {
+		t.Errorf("one is not: %q", got)
 	}
 }

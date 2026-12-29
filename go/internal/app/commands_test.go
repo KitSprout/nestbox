@@ -25,7 +25,7 @@ import (
 	"nestbox/internal/inbox"
 	"nestbox/internal/login"
 	"nestbox/internal/online"
-	"nestbox/internal/versions/selfupdate"
+	"nestbox/internal/versions/nestbox"
 )
 
 // recordingClient answers every request with an empty object and keeps it.
@@ -81,7 +81,7 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 		{"update run", coredecl.OpUpdateNw, nil},
 		{"backup", backup.OpBackup, nil},
 		{"backup run", backup.OpBackupNow, nil},
-		{"backup restore abc --to /x", backup.KindRestore, map[string]any{"address_or_id": "abc", "to": "/x"}},
+		{"backup restore abc --to /x", backup.KindRestore, map[string]any{"session": "abc", "to": "/x"}},
 		{"backup restore --folder web", backup.KindRestore, map[string]any{"folder": "web"}},
 		{"blocked --since 7d", blocked.OpList, map[string]any{"since": "7d", "limit": float64(50)}},
 		{"blocked read blk-1", blocked.OpRead, map[string]any{"id": "blk-1"}},
@@ -93,7 +93,7 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 			t.Errorf("%s: exit %d, nothing sent: %s%s", c.args, code, out, errOut)
 			continue
 		}
-		if len(reqs) == 2 && c.op == coredecl.OpUpdateNw && reqs[1].Op == selfupdate.OpUpdateFollow {
+		if len(reqs) == 2 && c.op == coredecl.OpUpdateNw && reqs[1].Op == nestbox.OpUpdateFollow {
 			reqs = reqs[:1] // the command then stays with the update
 		}
 		if len(reqs) != 1 || reqs[0].Op != c.op {
@@ -333,7 +333,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 		"changes confirm": entry("changes_confirm"), "changes reject": entry("changes_reject"),
 		"add": propose, "enable": propose, "disable": propose, "remove": propose, "expire": propose,
 		"settings set": propose, "inbox delete": propose, "blocked delete": propose,
-		"changes revert": propose, "backup restore": ".", "report send": ".",
+		"changes revert": propose, "backup restore": propose, "report send": ".",
 	}
 	decls := programDecls()
 	ops := map[string]decl.Op{}
@@ -382,7 +382,7 @@ func TestOnlyThreeActionsMayRunWithoutATerminal(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	if want := []string{backup.OpBackupNow, online.OpRestart, selfupdate.OpUpdateCancel, selfupdate.OpUpdateFollow, coredecl.OpUpdateNw}; !slices.Equal(got, want) {
+	if want := []string{backup.OpBackupNow, online.OpRestart, nestbox.OpUpdateCancel, nestbox.OpUpdateFollow, coredecl.OpUpdateNw}; !slices.Equal(got, want) {
 		t.Fatalf("%v, want %v", got, want)
 	}
 }

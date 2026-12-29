@@ -215,12 +215,13 @@
         "file": "'host.toml'"
       },
       "becomes": {
-        "content": "'schema = 2\n# host.toml: this host''s nestbox settings and the host entry''s start options. A key left out takes its default; nestbox settings keys lists them.\n\n# my host\n[entry]\nservice.extra_flags = [\"--verbose\"]\nsubscribe = [\"messages\", { at = \"18:00\", from = \"notes\" }, { when = \"start\" }, { do = \"notice\" }, { code = \"disk_low\", kind = \"event\", when = \"start\" }]\n\n[defaults]\nsubscribe = [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }]\n\n[inbox]\nwaiting_notice_after = \"12h\" # twice a day\nclaim_warn_after = \"6h\"\n\n[log]\ndebug = [\"claudever\", \"selfupdate\", \"folder:web\"]\n\n[backup]\ndestination = \"/Users/you/backups\"\nschedule = \"03:30\"\n'"
+        "content": "'schema = 2\n# host.toml: this host''s nestbox settings and the host entry''s start options. A key left out takes its default; nestbox settings keys lists them.\n\n# my host\n[entry]\nservice.extra_flags = [\"--verbose\"]\nsubscribe = [\"messages\", { at = \"18:00\", from = \"notes\" }, { when = \"start\" }, { do = \"notice\" }, { code = \"disk_low\", kind = \"event\", when = \"start\" }]\n\n[defaults]\nsubscribe = [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }]\n\n[inbox]\nwaiting_notice_after = \"12h\" # twice a day\nclaim_warn_after = \"6h\"\n\n[log]\ndebug = [\"versions\", \"folder:web\"]\n\n[backup]\ndestination = \"/Users/you/backups\"\nschedule = \"03:30\"\n'"
       }
     },
     "claudever_state": {
+      "removed": true,
       "before": 1,
-      "after": 1,
+      "after": 0,
       "where": "id = 1",
       "row": {
         "active": "'2.1.330'",
@@ -236,8 +237,9 @@
       }
     },
     "claudever_versions": {
+      "removed": true,
       "before": 6,
-      "after": 6,
+      "after": 0,
       "where": "version = '2.1.332'",
       "row": {
         "asked": "0",
@@ -493,6 +495,120 @@
         }
       ]
     },
+    "extensions_installed": {
+      "added": true,
+      "before": 0,
+      "after": 5,
+      "where": "name = 'relay'",
+      "row": {
+        "name": "'relay'",
+        "revision": "1",
+        "built_from": "0",
+        "source_kind": "'folder'",
+        "source": "'/Users/you/src/relay'",
+        "version": "''",
+        "previous_version": "''",
+        "environment": "''",
+        "previous_environment": "''",
+        "added_at": "1798387195050",
+        "manifest": "'{\"interface\":1,\"messages\":{\"subscribe\":[{\"kind\":\"message\",\"run\":[\"./src/take.sh\"],\"timeout\":\"1m0s\"},{\"kind\":\"reply\",\"run\":[\"./src/take.sh\"]},{\"kind\":\"status\",\"run\":[\"./src/take.sh\"]}]}}'",
+        "credential": "'a8ae6e6ee929abea3afcfc5258c8ccd6f85273e0d4626d26c7279f3250f77c8e'",
+        "choices": "'{\"settings\":{\"dir\":\"/Users/you/relay\"},\"sessions\":{},\"messages\":{\"folders\":[\"entry\",\"notes\",\"web\"],\"handling\":\"data\",\"senders\":{\"all\":true,\"folders\":[]},\"events\":{}},\"service\":null,\"health\":{\"every\":\"look\"},\"report\":{\"on\":true,\"every\":\"1h\"}}'",
+        "failure": "'the script cannot take it'",
+        "unread": "''",
+        "unsettled": "''"
+      },
+      "also": [
+        {
+          "where": "name = 'mail'",
+          "row": {
+            "name": "'mail'",
+            "revision": "1",
+            "built_from": "0",
+            "source_kind": "'git'",
+            "source": "'https://git.example/nestbox-mail'",
+            "version": "'1.1.0'",
+            "previous_version": "'1.0.0'",
+            "environment": "'pip'",
+            "previous_environment": "'uv'",
+            "added_at": "1798383600000",
+            "manifest": "'{\"interface\": 1, \"name\": \"mail\", \"version\": \"1.1.0\", \"brief\": \"look into a mailbox\", \"settings\": [{\"key\": \"box\", \"ask\": \"Mailbox\"}], \"environment\": [{\"name\": \"uv\", \"needs\": [\"uv\"]}, {\"name\": \"pip\"}], \"commands\": [{\"name\": \"fetch\", \"kind\": \"action\", \"brief\": \"fetch the mail\", \"run\": [\"sh\", \"./mail.sh\"]}, {\"name\": \"drop\", \"kind\": \"action\", \"brief\": \"drop a mail\", \"run\": [\"sh\", \"./mail.sh\"]}], \"report\": {\"every\": \"live\", \"run\": [\"sh\", \"./mail.sh\"]}}\n'",
+            "credential": "''",
+            "choices": "'{\"settings\":{\"box\":\"in\"},\"sessions\":{\"drop\":{\"all\":true,\"folders\":[]},\"fetch\":{\"all\":false,\"folders\":[\"web\"]}},\"service\":null,\"health\":{\"every\":\"look\"},\"report\":{\"on\":true,\"every\":\"live\"}}'",
+            "failure": "''",
+            "unread": "''",
+            "unsettled": "''"
+          }
+        },
+        {
+          "where": "name = 'desk'",
+          "row": {
+            "name": "'desk'",
+            "revision": "1",
+            "built_from": "0",
+            "source_kind": "'folder'",
+            "source": "'/Users/you/src/desk'",
+            "version": "''",
+            "previous_version": "''",
+            "environment": "''",
+            "previous_environment": "''",
+            "added_at": "1798384200000",
+            "manifest": "'{\"interface\":1,\"messages\":{\"subscribe\":[{\"kind\":\"message\",\"label\":[\"desk\"],\"run\":[\"./take.sh\"]}]}}'",
+            "credential": "''",
+            "choices": "'{\"settings\":{},\"sessions\":{},\"messages\":{\"folders\":[\"docs\"],\"handling\":\"task\",\"task\":\"Sort it into the list.\",\"senders\":{\"all\":false,\"folders\":[\"docs\",\"web\"]},\"events\":{}},\"service\":null,\"health\":{\"every\":\"look\"}}'",
+            "failure": "''",
+            "unread": "''",
+            "unsettled": "''"
+          }
+        },
+        {
+          "where": "name = 'undone'",
+          "row": {
+            "name": "'undone'",
+            "revision": "1",
+            "built_from": "0",
+            "source_kind": "'git'",
+            "source": "'https://git.example/nestbox-undone'",
+            "version": "'2.0.0'",
+            "previous_version": "'1.9.0'",
+            "environment": "''",
+            "previous_environment": "''",
+            "added_at": "1798384800000",
+            "manifest": "''",
+            "credential": "''",
+            "choices": "'{\"settings\":{},\"sessions\":{},\"service\":null,\"health\":{\"every\":\"look\"}}'",
+            "failure": "''",
+            "unread": "''",
+            "unsettled": "'before'"
+          }
+        },
+        {
+          "where": "name = 'torn'",
+          "row": {
+            "name": "'torn'",
+            "revision": "1",
+            "built_from": "0",
+            "source_kind": "''",
+            "source": "''",
+            "version": "''",
+            "previous_version": "''",
+            "environment": "''",
+            "previous_environment": "''",
+            "added_at": "0",
+            "manifest": "''",
+            "credential": "''",
+            "choices": "'{\"settings\":{},\"sessions\":{},\"service\":null,\"health\":{\"every\":\"look\"}}'",
+            "failure": "''",
+            "unsettled": "''"
+          }
+        }
+      ]
+    },
+    "extensions_targets": {
+      "added": true,
+      "before": 0,
+      "after": 0
+    },
     "folders_host_names": {
       "before": 1,
       "after": 1,
@@ -538,6 +654,7 @@
         "since": "1798387228567"
       },
       "becomes": {
+        "module": "'versions'",
         "service_kind": "'folder'",
         "service_name": "'infra'"
       },
@@ -561,7 +678,27 @@
         "steps": "'[{\"at\":\"2026-12-27T15:59:55.349963Z\",\"what\":\"written\",\"by\":\"studio/web/1\",\"state\":\"unread\"}]'",
         "target_removed": "0",
         "unread_since": "1798387195349"
-      }
+      },
+      "becomes": {
+        "answered": "0",
+        "ended_at": "0",
+        "looked": "''",
+        "remote": "''",
+        "session": "''",
+        "unclaimed": "''",
+        "unclaimed_session": "''",
+        "unclaimed_since": "0"
+      },
+      "gone": [
+        "claimed_at",
+        "claimed_by",
+        "read_by"
+      ]
+    },
+    "inbox_items": {
+      "added": true,
+      "before": 0,
+      "after": 0
     },
     "inbox_messages": {
       "before": 16,
@@ -587,6 +724,13 @@
         "target_folder": "''",
         "target_session": "''",
         "target_type": "'extension'"
+      },
+      "becomes": {
+        "group_name": "''",
+        "handling": "''",
+        "organization": "''",
+        "sender": "''",
+        "via": "''"
       }
     },
     "inbox_progress": {
@@ -602,6 +746,10 @@
         "receiver": "'extension:relay'",
         "result": "'not now'",
         "tries": "1"
+      },
+      "becomes": {
+        "one_line": "0",
+        "opened": "0"
       }
     },
     "inbox_subscriptions": {
@@ -613,6 +761,11 @@
         "pos": "1",
         "session": "'cse_fake36469_1798387144842183000'"
       }
+    },
+    "inbox_told": {
+      "added": true,
+      "before": 0,
+      "after": 0
     },
     "launch_files": {
       "before": 11,
@@ -758,8 +911,9 @@
       }
     },
     "selfupdate_state": {
+      "removed": true,
       "before": 1,
-      "after": 1,
+      "after": 0,
       "where": "id = 1",
       "row": {
         "failing_since": "0",
@@ -782,8 +936,9 @@
       }
     },
     "selfupdate_versions": {
+      "removed": true,
       "before": 4,
-      "after": 4,
+      "after": 0,
       "where": "version = '0.4.1'",
       "row": {
         "placed_at": "1798387138",
@@ -1003,6 +1158,202 @@
       "added": true,
       "before": 0,
       "after": 0
+    },
+    "versions_checks": {
+      "added": true,
+      "before": 0,
+      "after": 2,
+      "where": "kind = 'claude'",
+      "row": {
+        "channel": "'latest'",
+        "failing_since": "0",
+        "in_use": "'2.1.330'",
+        "in_use_since": "0",
+        "kind": "'claude'",
+        "last_check_at": "1798387227048",
+        "last_found": "'2.1.330'",
+        "last_outcome": "'up_to_date'",
+        "last_reason": "''",
+        "last_success_at": "1798387227048",
+        "last_switch": "''",
+        "name": "'claude'",
+        "previous": "'2.1.329'",
+        "rollout": "''",
+        "waiting_since": "0",
+        "waits": "''"
+      },
+      "also": [
+        {
+          "where": "kind = 'nestbox'",
+          "row": {
+            "channel": "''",
+            "failing_since": "0",
+            "in_use": "'0.4.1'",
+            "in_use_since": "0",
+            "kind": "'nestbox'",
+            "last_check_at": "1798387227000",
+            "last_found": "'0.5.0'",
+            "last_outcome": "'waiting'",
+            "last_reason": "'conversion'",
+            "last_success_at": "1798387227000",
+            "last_switch": "''",
+            "name": "'nestbox'",
+            "previous": "''",
+            "rollout": "''",
+            "waiting_since": "0",
+            "waits": "'{\"version\":\"0.5.0\",\"minimum\":\"0.5.0\",\"reason\":\"conversion\"}'"
+          }
+        }
+      ]
+    },
+    "versions_items": {
+      "added": true,
+      "before": 0,
+      "after": 9,
+      "where": "kind = 'claude' AND version = '2.1.330'",
+      "row": {
+        "asked": "''",
+        "held_by": "''",
+        "kind": "'claude'",
+        "name": "'claude'",
+        "placed_at": "0",
+        "ran_here": "1",
+        "reason": "''",
+        "sha256": "''",
+        "state": "'in_use'",
+        "verified_at": "1798387138145",
+        "version": "'2.1.330'"
+      },
+      "also": [
+        {
+          "where": "kind = 'claude' AND version = '2.1.331'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'claude'",
+            "name": "'claude'",
+            "placed_at": "0",
+            "ran_here": "1",
+            "reason": "''",
+            "sha256": "'aa31'",
+            "state": "'verified'",
+            "verified_at": "1798387228567",
+            "version": "'2.1.331'"
+          }
+        },
+        {
+          "where": "kind = 'claude' AND version = '2.1.332'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'claude'",
+            "name": "'claude'",
+            "placed_at": "0",
+            "ran_here": "1",
+            "reason": "''",
+            "sha256": "'bb32'",
+            "state": "'verified'",
+            "verified_at": "1798387228567",
+            "version": "'2.1.332'"
+          }
+        },
+        {
+          "where": "kind = 'claude' AND version = '2.1.329'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'claude'",
+            "name": "'claude'",
+            "placed_at": "0",
+            "ran_here": "1",
+            "reason": "'it did not start'",
+            "sha256": "'cc29'",
+            "state": "'bad'",
+            "verified_at": "1798387228567",
+            "version": "'2.1.329'"
+          }
+        },
+        {
+          "where": "kind = 'claude' AND version = '2.1.328'",
+          "row": {
+            "asked": "''",
+            "held_by": "'a person'",
+            "kind": "'claude'",
+            "name": "'claude'",
+            "placed_at": "0",
+            "ran_here": "1",
+            "reason": "''",
+            "sha256": "'dd28'",
+            "state": "'held'",
+            "verified_at": "1798387228567",
+            "version": "'2.1.328'"
+          }
+        },
+        {
+          "where": "kind = 'nestbox' AND version = '0.4.1'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'nestbox'",
+            "name": "'nestbox'",
+            "placed_at": "1798387138000",
+            "ran_here": "0",
+            "reason": "''",
+            "sha256": "'58c8dd5afb37639d75aaeb1149a8d4b1c9c02225804e319f4ff81367ec3e2249'",
+            "state": "'in_use'",
+            "verified_at": "0",
+            "version": "'0.4.1'"
+          }
+        },
+        {
+          "where": "kind = 'nestbox' AND version = '0.4.0'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'nestbox'",
+            "name": "'nestbox'",
+            "placed_at": "1798387228000",
+            "ran_here": "0",
+            "reason": "''",
+            "sha256": "'fc59179abef9b0cddc7f237671c8780d9ccfa757fd9db8768d525b58eb9123ae'",
+            "state": "'verified'",
+            "verified_at": "0",
+            "version": "'0.4.0'"
+          }
+        },
+        {
+          "where": "kind = 'nestbox' AND version = '0.3.9'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'nestbox'",
+            "name": "'nestbox'",
+            "placed_at": "1798387228000",
+            "ran_here": "0",
+            "reason": "'it did not start'",
+            "sha256": "'ee39'",
+            "state": "'bad'",
+            "verified_at": "0",
+            "version": "'0.3.9'"
+          }
+        },
+        {
+          "where": "kind = 'nestbox' AND version = '0.4.9'",
+          "row": {
+            "asked": "''",
+            "held_by": "''",
+            "kind": "'nestbox'",
+            "name": "'nestbox'",
+            "placed_at": "1798387228000",
+            "ran_here": "0",
+            "reason": "'its signature is wrong'",
+            "sha256": "'ff41'",
+            "state": "'refused'",
+            "verified_at": "0",
+            "version": "'0.4.9'"
+          }
+        }
+      ]
     },
     "waits": {
       "before": 1,
@@ -1349,7 +1700,7 @@
       ],
       "content": {
         "key": "log.debug",
-        "value": "[\"claudever\", \"selfupdate\", \"folder:web\"]"
+        "value": "[\"versions\", \"folder:web\"]"
       },
       "what": "log.debug: add claudever, selfupdate, folder:web"
     },
@@ -1760,8 +2111,7 @@
         },
         "log": {
           "debug": [
-            "claudever",
-            "selfupdate",
+            "versions",
             "folder:web"
           ]
         },
@@ -1893,8 +2243,7 @@
         },
         "log": {
           "debug": [
-            "claudever",
-            "selfupdate",
+            "versions",
             "folder:web"
           ]
         },
@@ -1909,6 +2258,14 @@
   },
   "new": [
     "logs/switch.jsonl"
+  ],
+  "dropped": [
+    "extensions/desk/record.json",
+    "extensions/mail/record.json",
+    "extensions/relay/failure.json",
+    "extensions/relay/record.json",
+    "extensions/relay/report.json",
+    "extensions/undone/record.json"
   ],
   "copies": {
     "config/rejected/*-unreadable-rules.toml": "config/rules.toml",

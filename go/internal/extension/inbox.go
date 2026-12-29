@@ -19,6 +19,13 @@ type InboxExtension struct {
 	Sending Sending
 }
 
+// Target is one target that an inbox extension registered: a name under a scheme, such
+// as person.
+type Target struct {
+	Scheme, Name, Title string
+	Folders             []string
+}
+
 // Person is one person an inbox extension registered.
 type Person struct {
 	Name    string   `json:"name"`

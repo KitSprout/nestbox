@@ -53,7 +53,7 @@ func TestTheExampleOfTheMessagesRunsAScriptAndAnswersTheSession(t *testing.T) {
 			t.Fatalf("send: %s", text)
 		}
 		id := reMsg.FindString(text)
-		if !within(commandTime, func() bool { return m.inboxState(id) == "done" }) {
+		if !within(commandTime, func() bool { return m.inboxState(id) == "answered" }) {
 			t.Fatalf("the message is %s\n%s", m.inboxState(id), m.logLines("inbox.handover"))
 		}
 		return hookAs(t, session, pids["web"], "UserPromptSubmit", "local-web")

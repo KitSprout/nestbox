@@ -109,10 +109,8 @@ func deliver(r *console.Run, name string, folders []string, when, every string, 
 
 // sendingOf is what the menu's answers make of an extension's messages: the
 // credential it has is kept, one without gets a new one.
-// What the manifest m takes is kept with them.
-func sendingOf(r *console.Run, name string, m *manifest.Manifest, a extask.Answers, old *extension.Sending) (extension.Sending, error) {
+func sendingOf(r *console.Run, name string, a extask.Answers, old *extension.Sending) (extension.Sending, error) {
 	s := *a.Sending
-	s.Subscribe, s.Inbox = m.Messages.Subscribe, m.Inbox
 	if old != nil && old.Credential != "" && old.Holds(extension.Credential(r.Env.Layout, name)) {
 		s.Credential = old.Credential
 		return s, nil
@@ -120,6 +118,49 @@ func sendingOf(r *console.Run, name string, m *manifest.Manifest, a extask.Answe
 	var err error
 	s.Credential, err = extension.IssueCredential(r.Env.Layout, name)
 	return s, err
+}
+
+// rows asks the warden for what is kept of the extensions, and has it written.
+type rows struct{ r *console.Run }
+
+func (w rows) Row(name string) (extension.Row, error) {
+	reply, e := w.row(name)
+	switch {
+	case e == nil:
+		return reply.Row, nil
+	case e.Code == api.CodeNotFound:
+		return extension.Row{}, extension.ErrNotInstalled
+	}
+	return extension.Row{}, e
+}
+
+func (w rows) row(name string) (reply extension.RowReply, e *api.Error) {
+	e = ask(w.r, extension.OpRow, extension.RowArgs{Extension: name}, &reply)
+	return reply, e
+}
+
+// writeWait is how long a write is asked for again whose answer did not arrive, and
+// writeRetry how often: whether it was written has to be known before anything that goes
+// with it is taken back.
+const (
+	writeWait  = 2 * time.Minute
+	writeRetry = time.Second
+)
+
+func (w rows) Write(name string, from int64, rec *extension.Record) error {
+	args := extension.WriteArgs{Extension: name, From: from, Record: rec}
+	e := ask(w.r, extension.OpWrite, args, nil)
+	for until := w.r.Env.Clock.Now().Add(writeWait); e != nil && (e.Exit == api.ExitWardenDown || e.Code == api.CodeStarting) && w.r.Env.Clock.Now().Before(until); {
+		_ = clock.Sleep(context.Background(), w.r.Env.Clock, writeRetry)
+		e = ask(w.r, extension.OpWrite, args, nil)
+	}
+	switch {
+	case e == nil:
+		return nil
+	case e.Code == extension.CodeChanged:
+		return extension.ErrChanged
+	}
+	return e
 }
 
 // tellWarden tells the warden that the extension changed, so that what waits
@@ -160,9 +201,9 @@ func setUpMessages(r *console.Run, name string, m *manifest.Manifest, a extask.A
 	if a.Sending == nil {
 		return ""
 	}
-	s, err := sendingOf(r, name, m, a, old)
+	s, err := sendingOf(r, name, a, old)
 	if err == nil {
-		err = extension.SaveSending(r.Env.Layout, r.Env.Clock, name, s)
+		err = steps(r).SetSending(name, &s)
 	}
 	if err != nil {
 		return fmt.Sprintf("its messages were not set up (%v); run 'nestbox extensions set %s'", err, name)

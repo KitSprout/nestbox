@@ -446,11 +446,11 @@ func TestTheNewestCopyTakesThePlaceOfADatabaseThatIsGone(t *testing.T) {
 	for name, lose := range gone {
 		e := newEnv(t)
 		lose(t, e)
-		if c, err := store.TakeNewestCopy(e.lay); err != nil || c.Name != "" {
+		if c, err := store.TakeNewestCopy(e.lay, store.Form); err != nil || c.Name != "" {
 			t.Errorf("%s, no copy: %+v %v", name, c, err)
 		}
 		writeCopy(t, e, "daily-20261209-080000.db", 1, "whole")
-		c, err := store.TakeNewestCopy(e.lay)
+		c, err := store.TakeNewestCopy(e.lay, store.Form)
 		if err != nil || c.Name != "daily-20261209-080000.db" || !c.At.Equal(time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)) || c.Damaged != (name == "damaged") {
 			t.Errorf("%s: %+v %v", name, c, err)
 		}
@@ -462,7 +462,7 @@ func TestTheNewestCopyTakesThePlaceOfADatabaseThatIsGone(t *testing.T) {
 			t.Errorf("%s: rows %v", name, got)
 		}
 		r.Close()
-		if c, err := store.TakeNewestCopy(e.lay); err != nil || c.Name != "" {
+		if c, err := store.TakeNewestCopy(e.lay, store.Form); err != nil || c.Name != "" {
 			t.Errorf("%s, a whole database: %+v %v", name, c, err)
 		}
 	}
