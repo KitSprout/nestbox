@@ -110,10 +110,8 @@ func (w *world) Start(c core.Core) error {
 		}
 		w.asked(answer)
 	}))
-	c.Contribute(core.AccountReader(func(*store.Tx) ([]core.AccountRead, error) { return w.accounts, nil }))
 	c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { w.reads = append(w.reads, core.JobRuns(c, jobs.UsageRead)) }))
 	c.Contribute(core.AccountReader(func(*store.Tx) ([]records.AccountRead, error) { return w.accounts, nil }))
-	c.On(core.OnNotify(core.NotifyUsageRead, core.Observe, func(data any) { w.reads = append(w.reads, data.(bool)) }))
 	if path := c.Layout().HostSettings(); w.hostText != "" {
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
