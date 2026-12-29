@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/decl"
 	"nestbox/internal/store"
 )
@@ -214,6 +215,62 @@ func TestAStartRunsMigrationsOfAConversionOnlyForANewModule(t *testing.T) {
 	}
 	if got := schemaRows(t, d); !slices.Equal(got, []string{"items 1 2 0.5.0", "store 2 2 0.5.0"}) {
 		t.Errorf("schema rows %v", got)
+	}
+}
+
+// A start that ends between the migrations of a new module leaves nothing of it,
+// so that the next one makes its tables: with some of them there, the module's
+// migration of a conversion would never run.
+func TestAStartThatIsCutOffInANewModuleIsMadeUpForByTheNext(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d := e.open(t, 2, "0.5.0")
+	cut := store.Module{Name: "items", Migrations: slices.Clone(itemsForm2.Migrations)}
+	cut.Migrations[2].SQL = "SELECT x FROM nowhere"
+	if err := d.Migrate(cut); err == nil || !strings.Contains(err.Error(), "migration 3") {
+		t.Fatalf("error %v", err)
+	}
+	if got := schemaRows(t, d); !slices.Equal(got, []string{"store 2 2 0.5.0"}) {
+		t.Errorf("schema rows %v", got)
+	}
+	d.Close()
+	d = e.open(t, 2, "0.5.0")
+	if err := d.Migrate(itemsForm2); err != nil {
+		t.Fatalf("the next start: %v", err)
+	}
+	if got := schemaRows(t, d); !slices.Equal(got, []string{"items 4 2 0.5.0", "store 2 2 0.5.0"}) {
+		t.Errorf("schema rows %v", got)
+	}
+}
+
+// Install notes its steps while the warden that it has started makes its tables: a
+// migration waits for the other's write, also one that reads first.
+func TestAMigrationWaitsForAnotherProgramsWrite(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d, other := e.open(t, 2, "0.5.0"), e.open(t, 2, "0.5.0")
+	if err := d.Migrate(items); err != nil {
+		t.Fatal(err)
+	}
+	reads := store.Module{Name: "items", Migrations: append(slices.Clone(items.Migrations),
+		decl.Migration{Version: 2, SQL: "DROP TABLE IF EXISTS earlier; DELETE FROM items_list"})}
+	writes, done := make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- other.Tx(ctx, func(tx *store.Tx) error {
+			_, err := tx.Exec("INSERT INTO items_list (name) VALUES ('a')")
+			close(writes)
+			return errors.Join(err, clock.Sleep(ctx, clock.Real(), 100*time.Millisecond))
+		})
+	}()
+	<-writes
+	if err := d.Migrate(reads); err != nil {
+		t.Errorf("while another writes: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	if got := query(t, d, "SELECT name FROM items_list"); len(got) != 0 {
+		t.Errorf("rows %v", got)
 	}
 }
 

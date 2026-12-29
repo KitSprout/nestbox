@@ -110,7 +110,8 @@ func guard(rows map[string]schemaRow, reader int) error {
 }
 
 // Migrate brings each module's tables to the newest version its list
-// declares, one migration per transaction, in order. A module whose
+// declares, one migration per transaction, in order; a new module's up to its
+// last one of a conversion are one transaction. A module whose
 // recorded version is already at or past its list (a newer program added a
 // form) is left as it is. Before the first change of a database that
 // held data when it was opened, one copy of it is written as it was.
@@ -155,7 +156,17 @@ func (d *DB) Migrate(mods ...Module) error {
 	}
 	for _, m := range all {
 		from := rows[m.Name].version
-		for _, mg := range m.Migrations[min(from, len(m.Migrations)):] {
+		todo := m.Migrations[min(from, len(m.Migrations)):]
+		if from == 0 {
+			// A start that ended between them would leave tables for which no
+			// later one runs the migrations of a conversion.
+			n := lastOfConversion(m) + 1
+			if err := d.step(m.Name, todo[:n]...); err != nil {
+				return err
+			}
+			todo = todo[n:]
+		}
+		for _, mg := range todo {
 			if err := d.step(m.Name, mg); err != nil {
 				return err
 			}
@@ -179,6 +190,18 @@ func nextOfConversion(m Module, version int) int {
 	return -1
 }
 
+// lastOfConversion is the index of the last of m's migrations that belongs to a
+// conversion; -1 for none.
+func lastOfConversion(m Module) int {
+	last := -1
+	for i, mg := range m.Migrations {
+		if mg.MinReader > 0 {
+			last = i
+		}
+	}
+	return last
+}
+
 // checkModule refuses a list that this program, of reader version reader,
 // cannot run.
 func checkModule(m Module, reader int) error {
@@ -197,26 +220,43 @@ func checkModule(m Module, reader int) error {
 	return nil
 }
 
-func (d *DB) step(module string, mg decl.Migration) error {
+// step runs migrations of module in one transaction.
+func (d *DB) step(module string, mgs ...decl.Migration) error {
+	if len(mgs) == 0 {
+		return nil
+	}
 	tx, err := d.sql.Begin()
 	if err != nil {
 		return err
 	}
-	if err := runMigration(tx, module, mg, d.form, d.opts.Version); err != nil {
-		_ = tx.Rollback()
-		return err
+	for _, mg := range mgs {
+		if err := runMigration(tx, module, mg, d.form, d.opts.Version); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
 	}
 	return tx.Commit()
 }
 
 // runMigration runs one migration in tx and notes it in the module's row,
-// which keeps the database at form.
+// which keeps the database at form. The row comes first: SQLite waits for another
+// program's write only where a transaction begins with a write, and refuses one
+// that has read before. The store's own first migration makes the table of the rows.
 func runMigration(tx *sql.Tx, module string, mg decl.Migration, form int, version string) error {
-	_, err := tx.Exec(mg.SQL)
-	if err == nil {
-		_, err = tx.Exec(`INSERT INTO schema (module, version, min_reader, written_by) VALUES (?, ?, ?, ?)
+	note := func() error {
+		_, err := tx.Exec(`INSERT INTO schema (module, version, min_reader, written_by) VALUES (?, ?, ?, ?)
 			ON CONFLICT (module) DO UPDATE SET version = excluded.version, min_reader = excluded.min_reader,
 			written_by = excluded.written_by`, module, mg.Version, form, version)
+		return err
+	}
+	run := func() error { _, err := tx.Exec(mg.SQL); return err }
+	first, then := note, run
+	if module == storeModule {
+		first, then = run, note
+	}
+	err := first()
+	if err == nil {
+		err = then()
 	}
 	if err != nil {
 		return fmt.Errorf("module %s, migration %d: %w", module, mg.Version, err)
