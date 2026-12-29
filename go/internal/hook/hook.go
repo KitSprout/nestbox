@@ -231,7 +231,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 	if tr.Outcome == logx.Sent {
 		var said struct{ Tells bool }
 		if event == "Stop" && resp.DecodeData(&said) == nil && said.Tells {
-			if t := w.notice(callCtx, event, tr.CID); t != "" && ctx.Err() == nil {
+			if t := w.notice(callCtx, event, tr.CID); t != "" {
 				shown = writeJSON(o.Stdout, struct {
 					Message string `json:"systemMessage"`
 				}{cutRunes(t, api.TurnTextMax)}) == nil

@@ -246,15 +246,15 @@ func (s Setting) Shows(below bool) bool {
 	return s.Turn && (Below(s.format) == below || s.first != "" && Below(s.first) == below)
 }
 
-// In says whether a notice is on in the sessions of the folder, and whether one of its
-// forms there stands below an answer.
-func In(set *settings.Set, folder string) (on, below bool) {
+// In says whether a notice can be shown in the sessions of the folder at the end of a turn,
+// and whether below an answer.
+func In(set *settings.Set, folder string) (end, below bool) {
 	for _, name := range Names {
 		if s := Of(set, name, nil); s.Turn && (len(s.Folders) == 0 || slices.Contains(s.Folders, folder)) {
-			on, below = true, below || s.Shows(true)
+			end, below = end || s.Shows(false), below || s.Shows(true)
 		}
 	}
-	return on, below
+	return end, below
 }
 
 // IsKey says that the setting is one of a notice's.

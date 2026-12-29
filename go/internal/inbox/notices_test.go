@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -299,6 +300,37 @@ func TestTheFormForTheFirstTime(t *testing.T) {
 	}
 }
 
+// Where something new comes between the first text and the end, the end has its own form.
+func TestWhatComesDuringATurnDoesNotKeepTheNoticeBack(t *testing.T) {
+	t.Parallel()
+	w := noticing(t, noticeOn("first = \"quote\"\nformat = \"folded_line\"\n"), "one")
+	w.speaks("notes", "a")
+	w.shows("notes", "a", decl.HookMessageDisplay)
+	w.stops("notes", "a")
+	w.speaks("notes", "a")
+	if got := w.shows("notes", "a", decl.HookMessageDisplay); got != "" {
+		t.Fatalf("%q", got)
+	}
+	w.mustSend("s", "box/notes", "two")
+	if got := w.stops("notes", "a"); got != "Nestbox inbox: 2 unclaimed (web/1)" {
+		t.Errorf("%q", got)
+	}
+}
+
+// A turn that its service's end cut off has no end of its own.
+func TestATurnWithoutAnEndKeepsNothingFromTheNext(t *testing.T) {
+	t.Parallel()
+	for source, told := range map[string]bool{"resume": true, "compact": false} {
+		w := noticing(t, noticeOn(""), "one")
+		w.speaks("notes", "a")
+		_, _ = w.tool("notes", "a", inbox.OpList, inbox.ListArgs{})
+		w.h.Signal("notes", "a", decl.HookSessionStart, map[string]string{"source": source})
+		if got := w.turnShows("notes", "a"); (got != "") != told {
+			t.Errorf("%s: %q", source, got)
+		}
+	}
+}
+
 func TestWhichMessagesAndWhereANoticeTells(t *testing.T) {
 	t.Parallel()
 	w := noticing(t, noticeOn("from = \"web/1\"\nfolders = [\"notes\"]\n"), "one")
@@ -368,6 +400,42 @@ func TestTheReportOfANoticeMarksNoMessageRead(t *testing.T) {
 	}
 	if got := w.state(id); got == "read" {
 		t.Error("the report of the notice marked the message read")
+	}
+}
+
+// The account in use is asked for as the turn begins, so that the end does not wait for it:
+// only where there is something to tell.
+func TestTheLoginIsReadAheadOfANotice(t *testing.T) {
+	t.Parallel()
+	w := noticing(t, "", "one")
+	reads := 0
+	w.c.Contribute(core.LoginReader(func(answer func()) { reads++; answer() }))
+	begins := func() int {
+		reads = 0
+		w.h.Clock.Advance(time.Second)
+		w.h.Signal("notes", "a", decl.HookUserPromptSubmit, map[string]string{"prompt": "go on"})
+		w.c.Text(hooktext.Request{Event: decl.HookUserPromptSubmit, Folder: "notes", Session: "a"})
+		n := reads
+		w.stops("notes", "a")
+		return n
+	}
+	if n := begins(); n != 0 {
+		t.Errorf("%d reads while no notice is on", n)
+	}
+	w.settings(w.h.Layout.HostSettings, noticeOn("repeat = \"once\"\n"))
+	if n := begins(); n != 1 {
+		t.Errorf("%d reads with something to tell", n)
+	}
+	if n := begins(); n != 0 {
+		t.Errorf("%d reads with nothing to tell", n)
+	}
+	// After a switch the account known is not that in use yet.
+	w.mustSend("s", "box/notes", "two")
+	w.c.Publish(facts.SetAccount("B"))
+	w.c.Publish(facts.SetStartedUnder(ipc.Folder("notes"), "A"))
+	w.h.Settle()
+	if n := begins(); n != 1 {
+		t.Errorf("%d reads in a folder that seems to be of another account", n)
 	}
 }
 

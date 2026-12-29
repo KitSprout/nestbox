@@ -6,6 +6,8 @@ package inbox
 // is the plan's, how it looks and when it is shown in a turn the package notice's.
 
 import (
+	"encoding/json"
+	"maps"
 	"slices"
 
 	"nestbox/internal/core"
@@ -30,9 +32,29 @@ func (m *Module) looks(call *core.Call) {
 	}
 }
 
-// tells says that the turn, which the user began, will end with a notice as things stand.
+// onStart notes that the session starts anew: a turn that its service's end cut off has no end.
+func (m *Module) onStart(s core.Signal) {
+	var in struct{ Source string }
+	_ = json.Unmarshal(s.Payload, &in)
+	if t := m.talks[s.Session]; t != nil && in.Source != "compact" { // which comes within a turn
+		t.notices.Over = true
+	}
+}
+
+// tells says that the turn, which the user began, can end with a notice, whichever account
+// is in use: that is what the login is read for.
 func (v *view) tells(session string, t *talk) bool {
-	return t.notices.User && slices.ContainsFunc(notice.Names, func(name string) bool { return len(v.ForNotice(name, v.address(session)).What) > 0 })
+	if !t.notices.User || !v.in.Notices.Inbox.Turn && !v.in.Notices.Events.Turn {
+		return false
+	}
+	in := v.in
+	in.Account, in.Folders = "", maps.Clone(in.Folders)
+	for f, x := range in.Folders {
+		x.OtherAccount = false
+		in.Folders[f] = x
+	}
+	p := plan.New(in)
+	return slices.ContainsFunc(notice.Names, func(name string) bool { return len(p.ForNotice(name, v.address(session)).What) > 0 })
 }
 
 // noticeOp gives the hook what the user is shown now.

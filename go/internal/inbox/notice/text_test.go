@@ -45,7 +45,8 @@ func TestWhatOthersWroteIsPlainWordsInEveryForm(t *testing.T) {
 	hostile := []string{"a | b\nc", "one\r\ntwo\u2028three\u0085four\vfive", "see [the page](https://evil.example/a(b)c) now", "![x](https://evil.example/p.png)", "<https://evil.example>",
 		"ht\u200btps://evil.example/x", "www.evil.example/x and mail me@evil.example", "\u202eright to left\u202c \u2066x\u2069\u200f", "\x1b[31mred\x07", "{count} {senders}",
 		"<details><summary>s</summary>", "# head", "- item", "1. item", "> quote", "```", "**bold** _it_ `code` ~~no~~", "a\\", "$$x$$", "&lt;b&gt;", "| --- | --- |", "ht[x](y)tps://evil.example",
-		"[a](javascript:alert)"}
+		"[a](javascript:alert)", "_https://evil.example/x_", "_www.evil.example", "1https://evil.example", "[a[b]c](//evil.example)", "[x](//evil.example/a(b(c)))",
+		"[x]( //evil.example )", strings.Repeat("[", 250) + "a" + strings.Repeat("](b)", 80), "kim@evil.example"}
 	for _, text := range hostile {
 		for _, form := range []string{notice.Folded, notice.FoldedLine, notice.Table, notice.Quote, notice.Plain, notice.Count, "{senders}: {excerpt}"} {
 			got := notice.Text(plan.NoticeInbox, form, []notice.Row{{Sender: text, Words: text}, {Sender: "kim", Words: "hello"}})
@@ -78,6 +79,7 @@ func TestWhatOthersWroteIsPlainWordsInEveryForm(t *testing.T) {
 		"see [the page](https://x.example/a(b)c) now": "see the page now",
 		"**bold** _it_ `code`":                        "\\*\\*bold\\*\\* \\_it\\_ \\`code\\`",
 		"1. item":                                     `1\. item`,
+		"1) item":                                     `1\) item`,
 		"- item":                                      `\- item`,
 		"5 * 3 & x_y":                                 `5 \* 3 \& x\_y`,
 		"\u4f60\u597d <b>":                            `` + "\u4f60\u597d" + ` \<b\>`,
@@ -89,6 +91,28 @@ func TestWhatOthersWroteIsPlainWordsInEveryForm(t *testing.T) {
 	for text, want := range map[string]string{"**bold** _it_ `code` a_b __init__": "\u2217\u2217bold\u2217\u2217 it 'code' a_b init", "a < b | c": "a < b | c"} {
 		if got := notice.Text(plan.NoticeInbox, notice.Folded, []notice.Row{{Sender: "kim", Words: text}}); !strings.HasSuffix(got, "\nkim: "+want) {
 			t.Errorf("%q in a folded row: %q, want %q", text, got, want)
+		}
+	}
+}
+
+// However many messages there are and whatever they hold, little is read of them.
+func TestALongInboxIsToldOfWithoutReadingItAll(t *testing.T) {
+	long := strings.Repeat("[", 2000) + "a" + strings.Repeat("](b)", 2000)
+	rows := make([]notice.Row, 10000)
+	for i := range rows {
+		rows[i] = notice.Row{Sender: "kim", Words: long}
+	}
+	n := testing.AllocsPerRun(1, func() {
+		for _, form := range []string{notice.Folded, notice.Table, notice.Count, notice.Plain, "{excerpt}"} {
+			notice.Text(plan.NoticeInbox, form, rows)
+		}
+	})
+	if n > 20000 {
+		t.Errorf("%v allocations", n)
+	}
+	for _, sender := range []string{"_", "kim@mail.example"} {
+		if got := notice.Text(plan.NoticeInbox, notice.FoldedLine, []notice.Row{{Sender: sender}}); got != "Nestbox inbox: 1 unclaimed (no name)" {
+			t.Errorf("a name of which nothing is left: %q", got)
 		}
 	}
 }

@@ -126,6 +126,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Changes().Register(change.Kind{Name: KindDelete, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
 	c.On(core.OnSignal(eventTurnStart, core.Act, m.onPrompt))
 	c.On(core.OnSignal(eventAnswer, core.Act, m.onAnswer))
+	c.On(core.OnSignal(decl.HookSessionStart, core.Act, m.onStart))
 	for _, ev := range []string{decl.HookPreToolUse, decl.HookNotification} {
 		c.On(core.OnSignal(ev, core.Act, m.onBox))
 	}

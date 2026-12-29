@@ -45,6 +45,9 @@ func Hears(event string) bool {
 type Turn struct {
 	User   bool // the user began it
 	Looked bool // the session listed or read the inbox in it
+	// Over says that the session started anew since, so that the turn has ended though no
+	// hook told it.
+	Over bool
 	// answered: a text of Claude's was shown in it.
 	answered bool
 	// done are the notices that were shown in it, and texts what each text of the
@@ -83,6 +86,9 @@ func (t *Turn) Text(event, id string, due []string, s Source) string {
 	for _, name := range due {
 		tells := s.For(name)
 		format := s.Settings[name].Form(tells.First)
+		if !below && Below(format) { // the first text is past, or the service has no hook for it yet
+			format = s.Settings[name].format
+		}
 		if len(tells.What) == 0 || Below(format) != below {
 			continue
 		}
@@ -195,8 +201,8 @@ func Forget(c core.Core) {
 	}
 }
 
-// Folders are the folders in whose sessions a notice is on.
+// Folders are the folders in whose sessions a notice can be shown at the end of a turn.
 func Folders(c core.Core) []string {
 	set := c.Settings()
-	return slices.DeleteFunc(append(set.Folders(), core.EntryFolder), func(f string) bool { on, _ := In(set, f); return !on })
+	return slices.DeleteFunc(append(set.Folders(), core.EntryFolder), func(f string) bool { end, _ := In(set, f); return !end })
 }

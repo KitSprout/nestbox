@@ -101,7 +101,7 @@ func (m *Module) onPrompt(s core.Signal) {
 	if t.away = !hooktext.FromUserAfter(prompt, answered); !t.away {
 		t.answered, t.spoke = false, ms(s.At)
 	}
-	if begins {
+	if begins || t.notices.Over {
 		t.notices = notice.Turn{User: !t.away}
 	}
 }

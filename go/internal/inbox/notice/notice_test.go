@@ -45,11 +45,11 @@ func TestWhatIsSetForANotice(t *testing.T) {
 		t.Error("the inbox's is on in every folder, and its first form stands below an answer")
 	}
 	set, _ = read(t, "[events.notice]\nway = \"next_turn\"\nfolders = \"git\"\nformat = \"quote\"\n")
-	if on, _ := notice.In(set, "docs"); on {
+	if _, below := notice.In(set, "docs"); below {
 		t.Error("on in a folder that is not among them")
 	}
-	if on, below := notice.In(set, "git"); !on || !below {
-		t.Error("not on in the one folder that is named")
+	if end, below := notice.In(set, "git"); end || !below {
+		t.Error("not below an answer alone in the one folder that is named")
 	}
 }
 
