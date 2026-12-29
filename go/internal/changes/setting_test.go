@@ -74,13 +74,13 @@ func TestAChangeOfAServicesFirstSessionSaysWhatItCosts(t *testing.T) {
 
 func TestAStartOptionFromTheEntryAppliesOnlyOnceConfirmedAndRestartsWhenIdle(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "")
+	w := newWorldWith(t, "", &others{spec: true})
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.permission_mode", "value": "plan", "folder": "web"}))
 	if !p.NeedsConfirm || p.State != "pending" {
 		t.Fatalf("not pending: %+v", p)
 	}
-	for _, want := range []string{"for web", "folder.permission_mode", "next restart", "created afterwards"} {
+	for _, want := range []string{"for web", "folder.permission_mode", "Applies by restarting web when it is idle.", "created afterwards"} {
 		if !strings.Contains(p.Statement, want) {
 			t.Fatalf("the description lacks %q:\n%s", want, p.Statement)
 		}
@@ -372,7 +372,7 @@ func TestAnUnrecognizedStartOptionIsAcceptedWaitsForTheFolderToBeIdleAndThenSays
 	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.service.extra_flags", "value": `["--not-a-known-option"]`, "folder": "web", "now": false}))
-	if !p.NeedsConfirm || !strings.Contains(p.Statement, "next restart") {
+	if !p.NeedsConfirm || !strings.Contains(p.Statement, "Applies by restarting web when it is idle.") {
 		t.Fatalf("proposal %+v", p)
 	}
 	w.confirmInEntry(p)
@@ -534,6 +534,32 @@ func TestAStartOptionChangedBeforeTheOneBeforeCameOnlineFallsBackWithIt(t *testi
 	w.setInEntry(true, [2]string{"folder.permission_mode", "plan"})
 	w.Advance(3*time.Minute + time.Second)
 	w.putBack("capacity", "permission_mode")
+}
+
+// Start options are not judged while their folder is disabled, whether it was before the
+// change or is since. Once it is enabled they are, by a full wait.
+func TestStartOptionsAreNotJudgedWhileTheirFolderIsDisabled(t *testing.T) {
+	for _, before := range []bool{true, false} {
+		w := newWorldWith(t, "", &others{spec: true})
+		w.Settle()
+		if before {
+			w.SetEnabled("web", false)
+		}
+		w.setInEntry(false, [2]string{"folder.capacity", "8"})
+		w.Advance(time.Minute)
+		w.SetEnabled("web", false)
+		has := func() bool { return strings.Contains(readFile(t, w.Layout.FolderSettings()), "capacity = 8") }
+		if w.Advance(10 * time.Minute); !has() {
+			t.Errorf("disabled before the change %v: the option went while the folder was disabled", before)
+		}
+		w.SetEnabled("web", true)
+		if w.Advance(3 * time.Minute); !has() {
+			t.Errorf("disabled before the change %v: the option was judged before a full wait", before)
+		}
+		if w.Advance(4 * time.Minute); has() {
+			t.Errorf("disabled before the change %v: the option stays, though the folder did not come online with it", before)
+		}
+	}
 }
 
 // While Claude Code still holds the folder as served, no start option can

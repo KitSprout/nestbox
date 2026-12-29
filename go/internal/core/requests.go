@@ -7,14 +7,15 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/fsx"
 	"path/filepath"
-	"slices"
 	"sort"
 	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/refusal"
 	"nestbox/internal/core/socket"
+	"nestbox/internal/core/tooltext"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
@@ -48,7 +49,7 @@ type Call struct {
 	// actions.unattended.
 	Unattended bool
 	args       json.RawMessage
-	text       *toolText // a tool's answer is the text of its command
+	text       *tooltext.Text // a tool's answer is the text of its command
 	log        *logx.Logger
 	reply      func(api.Response)
 	start      time.Time
@@ -116,7 +117,7 @@ func (c *Call) Later() { c.later = true }
 func (c *Call) Reply(data any) {
 	var from any
 	if _, said := data.(string); c.text != nil && !said {
-		text, err := c.text.of(data)
+		text, err := c.text.Of(data)
 		if err != nil {
 			c.Fail(&api.Error{Code: api.CodeInternal, Message: "The answer could not be laid out: " + err.Error() + ".", Exit: api.ExitError})
 			return
@@ -277,11 +278,11 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 		call.log = call.log.WithSession(caller.Session)
 	}
 	if w.newer != nil {
-		call.Fail(w.newerError())
+		call.Fail(refusal.Newer(w.newer, w.o.Version, w.o.Layout.DB()))
 		return
 	}
 	if w.older != nil {
-		call.Fail(w.olderError())
+		call.Fail(refusal.Older(w.older, w.o.Version))
 		return
 	}
 	op, ok := w.ops[req.Op]
@@ -408,33 +409,14 @@ func refusedIn(host string, e *api.Error) api.Response {
 func (w *Warden) callerError(op decl.Op) *api.Error {
 	text := "Only the hook program and the tool process of a session nestbox started send this."
 	if op.Kind != decl.HookRequest && op.Kind != decl.ToolCall {
-		text = Refusal(w.decls, op)
+		text = refusal.Text(w.decls, op)
 	}
 	return &api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed, Message: text}
 }
 
-// Refusal is what a command refused outside a terminal of the user's own
-// answers: that it can be run there, and which tool does the same in a
-// session.
-func Refusal(decls []*decl.Decl, op decl.Op) string {
-	name := op.Name
-	if alias, ok := commandOpOf[name]; ok {
-		name = alias
-	}
-	text := "N" + decl.NotOwnTerminal[1:] + "; run it in your own terminal on the host"
-	for _, d := range decls {
-		for _, t := range d.Tools() {
-			switch {
-			case t.Op == name && (t.EntryOnly || op.Kind == decl.Change):
-				return text + ". In an entry session the tool " + t.Name + " does it."
-			case t.Op == name:
-				return text + ". In a session nestbox started the tool " + t.Name + " does it."
-			case t.Proposes && slices.ContainsFunc(decl.ProposedKinds(decls), func(k decl.ChangeKind) bool { return k.Name == name }):
-				return text + ", or ask in an entry session, where the tool " + t.Name + " does it."
-			}
-		}
-	}
-	return text + "."
+// toolTexts lays out the answers of the session tools.
+func (w *Warden) toolTexts() tooltext.Texts {
+	return tooltext.Texts{Host: w.host, Home: w.o.Layout.Home, Decls: w.decls, Now: w.clk.Now}
 }
 
 // refuse answers a refusal: one log line naming the failed check (for plugin
@@ -447,79 +429,15 @@ func (w *Warden) refuse(call *Call, op decl.Op, check string, e *api.Error) {
 		call.log.Warn("core.refuse", "refused_"+check, "a request was refused", "op", op.Name,
 			"caller", call.Caller.String(), "why", call.Caller.Why)
 	}
-	if op.Kind == decl.Change || call.Tool != "" && w.isChangeTool(call.Tool) {
+	if op.Kind == decl.Change || call.Tool != "" && refusal.OfChangeTool(call.Tool) {
 		form, fields := change.RefusedBy(call.Caller, check)
-		fields["subject"], fields["op"], fields["tool"], fields["message"] = w.refusedSubject(op, call), op.Name, call.Tool, e.Message
+		fields["subject"], fields["op"], fields["tool"], fields["message"] = refusal.Subject(w.decls, op, call.Op, call.Tool, call.args), op.Name, call.Tool, e.Message
 		w.Emit(events.CodeChangeRefused, events.Occurrence{Folder: call.Caller.Folder, Form: form, Fields: fields})
 	}
 	if op.Kind == decl.Read && call.Tool == "" {
 		w.notify(NotifyReadRefused, ReadRefused{Op: op.Name, Caller: call.Caller, Args: call.args})
 	}
 	call.Fail(e)
-}
-
-// commandOpOf names, for an operation a command calls before its own, the
-// command's operation: the confirm command first asks for the change's
-// display and its code.
-var commandOpOf = map[string]string{coredecl.OpDisplay: coredecl.OpConfirm}
-
-// refusedSubject names a refused change in words: the command or tool a
-// person knows it by.
-func (w *Warden) refusedSubject(op decl.Op, call *Call) string {
-	name := op.Name
-	if alias, ok := commandOpOf[name]; ok {
-		name = alias
-	}
-	if call.Tool != "" {
-		return "The tool " + call.Tool
-	}
-	for _, d := range w.decls {
-		for _, c := range d.Commands() {
-			if c.Op == name && (call.Op != name || c.Makes(name, call.args)) {
-				return "nestbox " + c.Name
-			}
-		}
-	}
-	return "A change request"
-}
-
-func (w *Warden) isChangeTool(name string) bool {
-	return name == coredecl.ToolPropose || name == coredecl.ToolConfirm || name == coredecl.ToolReject
-}
-
-// codeNewer is the code of the answer to every request while the database is
-// for a newer reader; store.OlderError has that of data of an earlier form.
-const codeNewer = "database_newer"
-
-// newerError is the answer of every request while the database is for a
-// newer reader: the versions and the ways out.
-func (w *Warden) newerError() *api.Error {
-	n := w.newer
-	return &api.Error{Code: codeNewer, Exit: api.ExitError,
-		Message: fmt.Sprintf("The database was written by nestbox %s for readers of version %d or newer; this "+
-			"nestbox %s reads version %d, so it manages nothing. Run 'nestbox update run' to update it, or the install command "+
-			"of a newer version, or move %s away to start with an empty database.",
-			n.WrittenBy, n.MinReader, w.o.Version, n.Reader, w.o.Layout.DB())}
-}
-
-// olderError is the answer of every request while the stored data is of an
-// earlier form: who wrote it, which version runs and what to do. Nothing is
-// converted at a start; data that no release converts stays as it is.
-func (w *Warden) olderError() *api.Error {
-	o := w.older
-	e := &api.Error{Code: o.Code(), Exit: api.ExitError,
-		Message: fmt.Sprintf("The database was written by nestbox %s in form %d; this nestbox %s uses form %d, so it manages nothing.",
-			o.WrittenBy, o.Form, w.o.Version, o.Reader), Where: "Run 'nestbox install' to convert it."}
-	if o.Copies != "" {
-		e.Message = fmt.Sprintf("The database is missing or damaged, and its copies in %s cannot be read, so this nestbox %s "+
-			"manages nothing and begins nothing anew.", o.Copies, w.o.Version)
-		e.Where = "To go on, " + o.AllowCopies() + "; nestbox then goes on by itself within a minute."
-	} else if o.Form < 1 {
-		e.Message = fmt.Sprintf("The data location was written by nestbox %s, which used other names; no release converts this data, so this "+
-			"nestbox %s manages nothing and leaves it as it is.", o.WrittenBy, w.o.Version)
-		e.Where = fmt.Sprintf("To begin anew, move %s away and run 'nestbox install'.", o.Data)
-	}
-	return e
 }
 
 // registerOwn registers the core's own handlers.
@@ -564,15 +482,14 @@ func (w *Warden) toolCall(call *Call) {
 		return
 	}
 	if t.Render != nil {
-		call.text = &toolText{w: w}
-		call.text.command.Name, call.text.command.Render = t.Name, t.Render
+		call.text = w.toolTexts().Rendered(t.Name, t.Render)
 	} else if c, ok := decl.CommandNamed(w.decls, t.Command); ok {
-		text, args, err := w.asCommand(c, a.Args)
+		text, args, err := w.toolTexts().AsCommand(c, a.Args)
 		if err != nil {
 			call.FailErr(logx.Code(err, api.CodeBadArgs))
 			return
 		}
-		text.before = t.Before
+		text.Before = t.Before
 		call.text, call.args = text, args
 	}
 	w.run(call, op)

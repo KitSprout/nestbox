@@ -581,10 +581,14 @@ func (h *harness) setState(id string, specs []ipc.LaunchSpec, disabled []string,
 func (h *harness) startAll(id string, specs ...ipc.LaunchSpec) []ipc.ServiceProc {
 	h.t.Helper()
 	h.setState(id, specs, nil)
+	// Each service sets its own timer: the clock moves once all are set, since one set
+	// later would count from the time that it was moved to.
+	for _, sp := range specs[1:] {
+		h.waitStateOf(sp.Service, ipc.StateStarting)
+	}
 	var out []ipc.ServiceProc
 	for i, sp := range specs {
 		if i > 0 {
-			h.waitStateOf(sp.Service, ipc.StateStarting)
 			h.clk.Advance(keeperStartSpacing)
 		}
 		out = append(out, h.waitStateOf(sp.Service, ipc.StateRunning))

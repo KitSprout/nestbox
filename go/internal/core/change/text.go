@@ -27,7 +27,7 @@ func RenderState(reply json.RawMessage, out decl.Out) error {
 	switch {
 	case s.Stopped:
 		text, reason = fmt.Sprintf("Stopped: change %s; steps already made: %s.", s.ID, cmp.Or(s.Steps, "none")), ""
-	case s.WaitsFor != "": // said whole
+	case s.WaitsFor != "", reason == ReasonFellBack: // said whole
 		reason = ""
 	case text != "":
 	case s.State == string(confirm.Rejected):
