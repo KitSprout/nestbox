@@ -66,7 +66,8 @@ type world struct {
 	takes                       []string
 	coming                      func() bool
 	// there says that the one that is fetched is there once the warden starts again.
-	there bool
+	there    bool
+	checking bool // Claude Code is being checked
 }
 
 // The world is the part that keeps Claude Code's versions.
@@ -104,6 +105,10 @@ func (w *world) Takes(folder string) bool       { return slices.Contains(w.takes
 func (w *world) Interrupted() []string  { return w.cut }
 func (w *world) Judging() bool          { return w.judging }
 func (w *world) WhenJudged(then func()) { w.judged = then }
+
+func (w *world) Checking() bool { return w.checking }
+
+func (w *world) Stuck() string { return "" }
 
 // alone is the module of the versions with this part of it only.
 type alone struct {

@@ -127,7 +127,7 @@ func (s *Source) InstallThen(ctx context.Context, m Manifest, then func(Installe
 		return Installed{}, failed(FaultLocal, err)
 	}
 	done = true
-	syncDir(filepath.Dir(dir))
+	fsx.SyncDir(filepath.Dir(dir))
 	s.log.Info("claude.install", "Claude Code version installed", "version", m.Version)
 	return inst, runThen(then, inst)
 }
@@ -349,13 +349,4 @@ func versionLess(a, b string) bool {
 		}
 	}
 	return false
-}
-
-// syncDir flushes a folder entry after a rename; failures are ignored
-// because some filesystems refuse to flush folders.
-func syncDir(dir string) {
-	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
-	}
 }

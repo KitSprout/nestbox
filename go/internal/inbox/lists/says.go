@@ -21,6 +21,9 @@ type Changed struct {
 	// Data says that an extension's messages are information for a session, and not
 	// something to act on.
 	Data func(extension string) bool
+	// SendersOnly says that the sessions of a folder are told only how many messages there
+	// are and from whom, so that nothing is said of how Claude takes them.
+	SendersOnly func(folder string) bool
 	// Mode is the permission mode of a session, by its address, and by <folder>/new that
 	// of a new one.
 	Mode func(session string) string
@@ -93,6 +96,9 @@ func (c Changed) Says(zone *time.Location) string {
 				say("Each turn that item %d begins spends usage and reads the whole context of %s.", i+1, in)
 			}
 			for _, s := range it.From.Values {
+				if it.OneLine || c.SendersOnly(cmp.Or(it.Session.Folder, c.Now.Folder)) {
+					break
+				}
 				names := []string{s.Extension}
 				if s.Target != "" && c.Carriers != nil {
 					names = c.Carriers(s.Target)

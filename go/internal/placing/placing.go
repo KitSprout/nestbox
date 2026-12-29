@@ -61,9 +61,15 @@ type Says struct {
 // ReadExe runs exe version --json, whose two fields every version of nestbox
 // gives in the same place.
 func ReadExe(ctx context.Context, clk clock.Clock, exe string) (Says, error) {
+	return readExe(ctx, clk, exe, 0)
+}
+
+// readExe is ReadExe, which reads what the program leaves open of its output for held; 0:
+// as long as the runner does for any.
+func readExe(ctx context.Context, clk clock.Clock, exe string, held time.Duration) (Says, error) {
 	// Ended.KillErr is left: the command starts nothing, and there is no log here.
 	e, err := proc.Run(ctx, proc.Command{Path: exe, Args: []string{"version", "--json"},
-		Stdout: proc.Output{Keep: proc.All}, Limit: versionRunTimeout, Clock: clk})
+		Stdout: proc.Output{Keep: proc.All}, OutputWait: held, Limit: versionRunTimeout, Clock: clk})
 	if err == nil {
 		err = e.Err()
 	}

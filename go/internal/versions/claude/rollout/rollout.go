@@ -565,6 +565,27 @@ func verdict(s State, f Folder, o Obs, waited bool) (State, bool, []Effect) {
 	return s, false, nil
 }
 
+// Stuck reports whether nothing is left to switch but folders whose switch brought
+// no new run: none has one yet, and that may last.
+func Stuck(s State, o Obs) bool {
+	if s.Over() || s.Stage == Back || len(s.Again) == 0 {
+		return false
+	}
+	return !slices.ContainsFunc(o.Folders, func(f Folder) bool {
+		switched := slices.Contains(s.Switched, f.Name) && !s.Ordered(f.Name)
+		return !switched && !f.Held && !slices.Contains(s.Again, f.Name)
+	})
+}
+
+// Outage reports whether the switched folder being judged gets no verdict
+// because the host's network is down.
+func Outage(s State, o Obs) bool {
+	return slices.ContainsFunc(o.Folders, func(f Folder) bool {
+		_, judged := s.Judged(f.Name)
+		return judged && outage(s, f, o)
+	})
+}
+
 // Suspended reports whether a switched service gets no verdict for a cause that can last: a
 // hold of another module, or no network.
 func Suspended(s State, o Obs) bool {

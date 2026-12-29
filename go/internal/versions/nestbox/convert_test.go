@@ -220,11 +220,14 @@ func TestUpdateRunHandsAConversionToTheKeeper(t *testing.T) {
 	p := e.progress()
 	line := "notes 1.2.0 rests until it is updated: interface 1 is not served by this version. " +
 		"Then run 'nestbox extensions update notes'."
-	want := []string{line, "nestbox updates to 1.9.0 now and goes on without this command. Run 'nestbox version' to see which version runs."}
+	want := []string{line}
 	if p.State != runEnded || p.Outcome != outcomeStarted || p.To != "1.9.0" || !slices.Equal(p.Lines, want) || len(p.Interrupts) != 0 {
 		t.Errorf("progress %+v", p)
 	}
 	j := e.journal()
+	if j == nil || p.Switch != j.ID {
+		t.Fatalf("the command is sent to the switch %q, and the journal is %+v", p.Switch, j)
+	}
 	if j == nil {
 		t.Fatal("no journal")
 	}
@@ -310,7 +313,7 @@ func TestEachRestingExtensionIsToldWithWhatHelpsIt(t *testing.T) {
 		renamed("runs 2.1.0", "runs"),
 	}
 	p := e.progress()
-	if len(p.Lines) != len(want)+1 || !slices.Equal(p.Lines[:len(want)], want) {
+	if !slices.Equal(p.Lines, want) {
 		t.Errorf("told\n%s\nwant\n%s", strings.Join(p.Lines, "\n"), strings.Join(want, "\n"))
 	}
 	rests := []switchlog.Extension{{Name: "homely", Version: "0.4.0", Problems: []string{old}}, {Name: "jobs", Version: "2.0.0", Problems: []string{taken}},
@@ -336,7 +339,7 @@ func TestTheFoldersAtWorkAreNamedBeforeTheFirstServiceStops(t *testing.T) {
 
 	e := busyEnv(toOne())
 	e.updateRun(coredecl.UpdateArgs{})
-	if p := e.progress(); len(p.Lines) != 2 || p.Lines[0] != named || !slices.Equal(p.Interrupts, []string{"a", "c"}) || p.Outcome != outcomeStarted {
+	if p := e.progress(); !slices.Equal(p.Lines, []string{named}) || !slices.Equal(p.Interrupts, []string{"a", "c"}) || p.Outcome != outcomeStarted {
 		t.Errorf("handed on: %+v", p)
 	}
 
@@ -348,7 +351,7 @@ func TestTheFoldersAtWorkAreNamedBeforeTheFirstServiceStops(t *testing.T) {
 		t.Fatalf("while Claude Code is fetched: %+v", p)
 	}
 	e.claudeIs("2.1.401", "")
-	if p, j := e.progress(), e.journal(); len(p.Lines) != 2 || p.Lines[0] != named || !p.Begun || p.Outcome != outcomeStarted || j.Claude == nil || j.Claude.To != "2.1.401" {
+	if p, j := e.progress(), e.journal(); len(p.Lines) != 1 || p.Lines[0] != named || !p.Begun || p.Outcome != outcomeStarted || j.Claude == nil || j.Claude.To != "2.1.401" {
 		t.Errorf("then the switch: %+v, %+v", p, j)
 	}
 }

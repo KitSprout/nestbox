@@ -67,6 +67,11 @@ func TestVersionShowsHowTheVersionsStand(t *testing.T) {
 		"others still run, and one is held": {standing(func(v *api.VersionForm) {
 			v.Nestbox.FoldersOnOtherVersion = []api.OtherVersion{{Folder: "entry", Version: "0.2.1"}, {Folder: "web", Version: "0.2.0", Hold: "login_invalid"}}
 		}), "0.2.2", "nestbox 0.2.2\n  up to date" + checked + "  The service of entry still runs 0.2.1.\n  The service of web still runs 0.2.0, since it is held (login invalid).\n" + claude},
+		"what is in use is refused": {standing(func(v *api.VersionForm) {
+			v.Nestbox.Outcome, v.Nestbox.Reason = api.OutcomeRefused, "bad_signature"
+			v.ClaudeCode.Outcome, v.ClaudeCode.Reason = api.OutcomeRefused, api.ReasonBelowMinimum
+		}), "0.2.2", "nestbox 0.2.2\n  0.2.2 refused: its signature is wrong" + checked +
+			"Claude Code 2.1.350, channel latest\n  2.1.350 refused: below the minimum version in Claude Code's settings" + checked},
 		"the last switches, and failing checks": {standing(func(v *api.VersionForm) {
 			v.Nestbox.CheckFailedSince, v.Nestbox.Outcome, v.Nestbox.Reason = "2026-12-18T09:00:00Z", api.OutcomeCheckFailed, api.ReasonNoSpace
 			v.Nestbox.LastSwitch = &api.LastSwitch{From: "0.2.1", To: "0.2.2", At: "2026-12-10T08:00:00Z", Outcome: "done", AskedBy: &api.SwitchedBy{Type: "session", Session: "studio/web/2"}, Notes: []string{"A time is gone."}}

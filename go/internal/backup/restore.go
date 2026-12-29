@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 )
 
@@ -645,7 +646,7 @@ func stage(dest string, it item, stamp string) (string, error) {
 	if err := tmp.Chmod(0o600); err != nil {
 		return "", unwritable(it.Target, err)
 	}
-	if err := tmp.Sync(); err != nil {
+	if err := fsx.Flush(tmp); err != nil {
 		return "", unwritable(it.Target, err)
 	}
 	if err := tmp.Close(); err != nil {

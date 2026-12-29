@@ -269,16 +269,24 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 					// had its restart.
 					m.setService(fakeclaude.Service{Register: true, StartDelayMS: 8000}, records)
 				}
-				m.confirmAtTerminal(run...)
+				if name != rebooted {
+					m.confirmAtTerminal(run...)
+				}
 			}
 			if name == rebooted {
-				// Past the start of its warden, whose one try a reboot would use up.
-				begun := func() bool {
+				ended := make(chan struct{})
+				go func() { // it stays with the update, by its journal alone while nothing runs
+					defer close(ended)
+					if out, code := m.onTerminal(run...); code != 0 || !strings.Contains(out, "nestbox is updated from ") {
+						t.Errorf("update run: exit %d\n%s", code, out)
+					}
+				}()
+				defer func() { <-ended }()
+				if !eventually(func() bool { // earlier than that it would go back
 					j, err := switchlog.Read(m.p.layout(m.home).SwitchJournal())
-					return err == nil && j != nil && j.Stage != switchlog.StageWarden
-				}
-				if !eventually(func() bool { return m.nestboxVersion() == newVersion && begun() }) {
-					t.Fatalf("the warden never ran %s\n%s", newVersion, m.logLines("nestbox.", "keeper."))
+					return err == nil && j != nil && j.Stage == switchlog.StageServices
+				}) {
+					t.Fatalf("the services never came over to %s\n%s", newVersion, m.logLines("nestbox.", "keeper."))
 				}
 				m.manager.down()
 				m.manager.up()
@@ -334,7 +342,7 @@ func TestAnUpdateDuringALoginRenewalWaitsForItsEnd(t *testing.T) {
 	if out := <-renewed; !strings.Contains(out, "Renewal done") {
 		t.Errorf("the renewal ended with:\n%s\n%s", out, m.logLines("login"))
 	}
-	if out := <-updated; !strings.Contains(out, "Waiting for the login renewal to end.") || !strings.Contains(out, "nestbox updates to "+newVersion+" now") {
+	if out := <-updated; !strings.Contains(out, "Waiting for the login renewal to end.") || !strings.Contains(out, "nestbox is updated from "+oldVersion+" to "+newVersion+".") {
 		t.Errorf("update run said:\n%s", out)
 	}
 	m.everyServiceOn(newVersion, records)

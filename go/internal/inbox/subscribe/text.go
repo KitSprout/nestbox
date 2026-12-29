@@ -21,6 +21,9 @@ type Facts struct {
 	// that those of other sessions are information alone, for "" in every folder.
 	Handling  func(extension string) string
 	PeersData func(folder string) bool
+	// SendersOnly says that the folder's sessions are told only how many messages there are
+	// and from whom, whatever an item says.
+	SendersOnly func(folder string) bool
 	// Mode is a session's permission mode, Tokens what its context holds, 0 where that is
 	// not known, and Line whether it takes a line of nestbox's.
 	Mode   func(session string) string
@@ -100,8 +103,11 @@ func differ(all []edit) (added, gone []made) {
 		}
 		for !equal(kept[0], kept[1]) {
 			i := 0
-			for lists.Text(kept[0][i]) == lists.Text(kept[1][i]) {
+			for i < len(kept[0]) && i < len(kept[1]) && lists.Text(kept[0][i]) == lists.Text(kept[1][i]) {
 				i++
+			}
+			if i == len(kept[0]) { // one that stood there twice stands once
+				break
 			}
 			x := kept[0][i]
 			added = add(added, e, e.now.Items[indexOf(e.raw, x)])
@@ -123,10 +129,36 @@ func differ(all []edit) (added, gone []made) {
 // kept messages in the inbox and goes.
 func (f Facts) Asked(changed []change.ListChange) []string {
 	added, gone := differ(f.edits(changed))
+	out := f.put(added, nil)
+	taken, all := f.taken(gone, added)
+	if !all {
+		return nil
+	}
+	return append(append(out, taken...), f.returns(changed)...)
+}
+
+// returns names the folders that follow the host's list again.
+func (f Facts) returns(changed []change.ListChange) (out []string) {
+	for _, c := range changed {
+		if c.Returns {
+			out = append(out, f.who(c)+" follows defaults.deliver again.")
+		}
+	}
+	return out
+}
+
+// put are the sentences on the items that are put in. Of one that does nothing idle, where
+// it is given, says that in place of them.
+func (f Facts) put(added []made, idle func(items.Item) string) []string {
 	var blocks [][]string
 	alone := map[string]bool{} // what is said of one item's messages
 	for _, m := range added {
 		of, own := f.of(m)
+		if idle != nil {
+			if why := idle(m.item); why != "" {
+				of, own = []string{why}, 1
+			}
+		}
 		blocks = append(blocks, of)
 		for _, line := range of[:own] {
 			alone[line] = true
@@ -149,18 +181,7 @@ func (f Facts) Asked(changed []change.ListChange) []string {
 			}
 		}
 	}
-	out = append(out, common...)
-	taken, all := f.taken(gone, added)
-	if !all {
-		return nil
-	}
-	out = append(out, taken...)
-	for _, c := range changed {
-		if c.Returns {
-			out = append(out, f.who(c)+" follows defaults.deliver again.")
-		}
-	}
-	return out
+	return append(out, common...)
 }
 
 // who is the folder of a list at the beginning of a sentence.
@@ -275,6 +296,9 @@ func (f Facts) lost(m made) (out []string) {
 			if !e.was.Meet(was, m.item, f.Carriers) {
 				continue
 			}
+			if before := indexOf(e.raw, m.item.Written); before > 0 && slices.ContainsFunc(e.now.Items[:before], func(x items.Item) bool { return items.WithinMatch(x, was, f.Carriers) }) {
+				continue // an item in front of it has them, as before or by a change of its own
+			}
 			s := was.Session.Address
 			if was.Session.New {
 				s = "a new session"
@@ -300,11 +324,11 @@ func (f Facts) handled(it items.Item, folder string) (says string, acts bool) {
 		tells = "Claude tells you about them and does not act on them."
 		does  = "Claude acts on what they ask for."
 	)
-	if it.OneLine {
-		return "Claude is told only how many there are and from whom.", false
-	}
 	if it.Session.Folder != "" {
 		folder = it.Session.Folder
+	}
+	if it.OneLine || f.SendersOnly(folder) {
+		return "Claude is told only how many there are and from whom.", false
 	}
 	sessions, outside, anyone := it.Senders()
 	peers := sessions && !f.PeersData(folder)

@@ -53,7 +53,7 @@ func throughALog(path string) error {
 	if _, err := f.WriteAt(walMode, 18); err != nil {
 		return err
 	}
-	return f.Sync()
+	return fsx.Flush(f)
 }
 
 // openAny opens the database at path for writing whatever its form; a missing
@@ -64,7 +64,7 @@ func openAny(path string) (*sql.DB, error) {
 	if err := thereAt(path); err != nil {
 		return nil, err
 	}
-	s, err := openSQL(path, "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)")
+	s, err := openSQL(path, "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous("+Synchronous()+")")
 	if err != nil {
 		return nil, fmt.Errorf("database %s: %w", path, err)
 	}

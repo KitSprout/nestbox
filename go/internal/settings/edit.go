@@ -519,6 +519,15 @@ func encodeValue(v any) (string, error) {
 		}
 		return s, nil
 	case time.Time:
+		// A date or a time without a zone is read into a zone of that name.
+		switch x.Location().String() {
+		case "date-local":
+			return x.Format("2006-01-02"), nil
+		case "time-local":
+			return x.Format("15:04:05.999999999"), nil
+		case "datetime-local":
+			return x.Format("2006-01-02T15:04:05.999999999"), nil
+		}
 		return x.Format(time.RFC3339Nano), nil
 	case []any:
 		return encodeList(len(x), func(i int) any { return x[i] })

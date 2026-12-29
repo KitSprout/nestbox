@@ -130,8 +130,8 @@ type Parts struct {
 	Sentence string
 	// Lines are the rows below it, each in words: "File: ~/web/.claude/settings.json".
 	Lines []string
-	// ReadOthers says that a session asked, and read other sessions' messages in the
-	// turn in which it did.
+	// ReadOthers says that a session asked, and was given others' messages in the turn in
+	// which it did: it read them, or nestbox brought them in.
 	ReadOthers bool
 	// Short says that the text is a few sentences, each on its line and true alone: what
 	// ReadOthers says stands below them then, and not in the first.
@@ -140,10 +140,10 @@ type Parts struct {
 	RevertOf string
 }
 
-// readOthers ends the summary of a change that a session asked for which read other
-// sessions' messages in that turn. It stands there and not in a row, since the
+// readOthers ends the summary of a change that a session asked for which was given
+// others' messages in that turn. It stands there and not in a row, since the
 // summary is what a question shows for sure; but for a text of short sentences.
-const readOthers = " The session that asked read other sessions' messages in the same turn."
+const readOthers = " The session that asked was given others' messages in the same turn."
 
 // Statement is what the user is asked to confirm, one text for a terminal and for
 // the question that Claude Code asks: a summary on the first line, with the change

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
@@ -53,8 +54,8 @@ var (
 		settings.Example("now", "Move the services to a new version without waiting."))
 )
 
-// Reserved keys, of one-shot runs and timed triggers, which nestbox does not
-// have: each is declared, has no effect and is refused as reserved.
+// Reserved keys, of one-shot runs, summaries and timed triggers, which nestbox does not
+// have, and of who starts it at boot, which nothing else can do yet: each is declared, has no effect and is refused as reserved.
 var (
 	KeyRunsTimeout = settings.Duration("runs.timeout", "10m", decl.Host, settings.Confirm(decl.AtOnce),
 		settings.Reserved("nestbox has no one-shot runs; setting it is refused"),
@@ -65,6 +66,15 @@ var (
 	KeyRunsPerFolder = settings.Int("runs.per_folder", 1, decl.Host, settings.Confirm(decl.AtOnce),
 		settings.Reserved("nestbox has no one-shot runs; setting it is refused"),
 		settings.Doc("How many one-shot runs a folder has at a time."))
+	KeySummariesWhen = settings.String("summaries.when", "off", decl.Host, settings.Confirm(decl.AtOnce),
+		settings.Reserved("nestbox makes no summaries; setting it is refused"),
+		settings.Doc("When sessions are summarized."))
+	KeySummariesMaxCost = settings.Float("summaries.max_cost_usd", 1, decl.Host, settings.Confirm(decl.AtOnce),
+		settings.Reserved("nestbox makes no summaries; setting it is refused"),
+		settings.Doc("The cost cap of all summaries of a day, in US dollars."))
+	KeyStartAtBoot = settings.String("provider.start_at_boot", "nestbox", decl.Host, settings.Confirm(decl.AtOnce),
+		settings.Reserved("nothing but nestbox can do it yet; setting it is refused"),
+		settings.Doc("Who starts the services when the computer starts."))
 	KeySchedule = settings.Items("rules.schedule", []any{}, decl.Rules,
 		settings.Reserved("nestbox has no timed triggers; setting it is refused"),
 		settings.Doc("The [[schedule]] tables: timed triggers, each naming a folder and a task."))
@@ -306,30 +316,28 @@ var commands = []decl.Command{
 			"until then the folders it still waits for are named here and in `nestbox version`.",
 		Synopsis: "nestbox update", Kind: decl.CommandQuery, Op: OpUpdate, Group: "update",
 		Render: renderJSON, Help: "Show the versions, the channel and the update state of Claude Code and nestbox."},
-	{Name: "update run", Brief: "check and update Claude Code and nestbox now",
+	{Name: "update run", JSON: api.UpdateResult{}, Schema: 2, TextOfReply: true, NoFields: true,
+		JSONNote: "It is given once the update has ended, or the command before it, also where the exit code is not 0. An object with `error` stands for a request that nestbox did not take.",
+		Brief:    "check and update Claude Code and nestbox now",
 		Examples: []decl.Example{
 			{Line: "nestbox update run", Doc: "Check both programs now instead of waiting for the next check."},
 		},
-		Details: "The command stays until the switch to a new nestbox begins, which goes on without it, and ends at once when there is " +
-			"none; the result shows in `nestbox update`, and a problem in `nestbox events`. Its exit code is 1 when the check for " +
-			"a new nestbox fails. A new version of either is switched to at once: one folder tries it first, then every service restarts " +
-			"together, that of the folder that asked last, and turns in progress are interrupted. An update that waits for idle " +
-			"folders is finished at once. While a login " +
-			"is renewed, a backup made or the usage read, the update moves no service but one that goes back from a version that " +
-			"failed.\n\n" +
-			"The command fetches and checks a new nestbox while everything runs, and names the extensions that cannot run on it " +
-			"and the folders at work, whose turns are interrupted. Ctrl+C cancels the update until the switch begins, " +
-			"and a restart of nestbox before that ends it. A version that needs all services stopped, as `nestbox update` then " +
-			"says, is never taken by itself, only by this command and the tool update_run. When the switch does not work, the " +
-			"earlier version runs again on its data as it was, and an event says why.\n\n" +
-			"Before the switch the command waits for a login renewal, a backup or a usage reading, and until a new Claude " +
-			"Code is there too, which comes with the same switch. An " +
-			"update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a " +
-			"new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under " +
-			"way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the " +
-			"commands that change extensions with exit code 4; `uninstall` waits for its end.\n\n" +
-			"As JSON the answer also has, under `nestbox` once there is a new one, the version as `to`, the `extensions` that cannot run on it, the " +
-			"folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure, or `cancelled`.",
+		Details: "The command follows the update to its end: it says each stage of a new nestbox, and of a new Claude Code that " +
+			"comes alone, as it begins and then the result, or that there is no newer one, and how Claude Code stands. Its exit code is 0 " +
+			"when the update is done or nothing was new, and 1 when it failed, went back, was cancelled or a check failed; a release " +
+			"that was refused and a switch that failed are recorded as events too. A new version of either is switched to at once: " +
+			"one folder tries it first, then every service restarts together, that of the folder that asked last, and turns in " +
+			"progress are interrupted. An update that waits for idle folders is finished at once. While a login is renewed, a " +
+			"backup made or the usage read, the update moves no service but one that goes back from a version that failed.\n\n" +
+			"A new nestbox is fetched and checked while everything runs, and the extensions that cannot run on it and the " +
+			"folders at work are named. Until the switch begins Ctrl+C cancels the update, with exit code 1, and a restart of " +
+			"nestbox ends it; after that Ctrl+C ends the command alone. A version that needs all services stopped, as `nestbox " +
+			"update` then says, is never taken by itself, only by this command and the tool update_run. When the switch does not " +
+			"work, the earlier version runs again on its data as it was.\n\n" +
+			"Before the switch the command waits for a login renewal, a backup or a usage reading, and until a new " +
+			"Claude Code is there too, which comes with the same switch. While the switch is under way, " +
+			"`install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions " +
+			"with exit code 4; `uninstall` waits for its end.",
 		Flags: []decl.Flag{{Name: "now", Doc: "without effect: an update asked for waits for no folder"},
 			{Name: "no-trial", Doc: "without effect: an update asked for waits for no trial"}},
 		Synopsis: "nestbox update run [--now] [--no-trial]", Kind: decl.CommandAction, Op: OpUpdateNw, Group: "update",
@@ -497,7 +505,7 @@ func Declare(d *decl.Decl) {
 	d.Migration(migrations...)
 	d.Converter(convertServices)
 	d.Key(KeyUnattended, KeyChangeExpiry, KeyCheckInterval, KeyCheckFailedAfter, KeyRestart,
-		KeyRunsTimeout, KeyRunsMaxCost, KeyRunsPerFolder, KeySchedule)
+		KeyRunsTimeout, KeyRunsMaxCost, KeyRunsPerFolder, KeySummariesWhen, KeySummariesMaxCost, KeyStartAtBoot, KeySchedule)
 	d.Limit(limits...)
 }
 

@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
@@ -599,5 +600,60 @@ func TestARolloutGoesOnWhereTheNewestCannotBeFetched(t *testing.T) {
 		if e.m.ro.Version != newV || e.versionState(nextV) != items.Available {
 			t.Errorf("a check by itself: %+v, %s is %s", e.m.ro, nextV, e.versionState(nextV))
 		}
+	}
+}
+
+// Why a version cannot be tried for now is said of one that nobody wants for another
+// program too, while it is so and no longer.
+func TestWhyAVersionCannotBeTriedForNow(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	if why := e.m.Stuck(); why != "" {
+		t.Errorf("with none tried: %q", why)
+	}
+	e.publish(newV)
+	e.w.bad[newV] = "starting"
+	e.updateNow()
+	if why := e.m.Stuck(); why != "" || e.m.ro.Over() {
+		t.Fatalf("while it is tried: %q, %+v", why, e.m.ro)
+	}
+	for _, f := range []string{"a", "b", core.EntryFolder} {
+		e.w.says(f, facts.Verdict{State: "down", Reason: rollout.ReasonUnreachable})
+	}
+	e.Settle()
+	e.Advance(api.OnlineWait + time.Second)
+	if want := newV + " cannot be tried now, since nothing can be reached from this host"; e.m.Stuck() != want {
+		t.Errorf("with no network: %q", e.m.Stuck())
+	}
+	for _, f := range []string{"a", "b", core.EntryFolder} {
+		e.w.says(f, facts.Verdict{State: "online"})
+	}
+	e.Settle()
+	if why := e.m.Stuck(); why != "" {
+		t.Errorf("once it is back: %q", why)
+	}
+}
+
+// Every folder is held: the version cannot be tried, and why is said; the rollout goes on
+// once a hold ends. A folder that cannot be restarted is named too.
+func TestWhyNoFolderCanTryAVersion(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	for _, f := range []string{"a", "b", core.EntryFolder} {
+		e.w.c.Services().Hold(ipc.Folder(f), "login_invalid")
+	}
+	e.publish(newV)
+	e.updateNow()
+	if got := e.m.Stuck(); got != "no folder can try "+newV+" now, since every one is held (login_invalid)" {
+		t.Errorf("held: %q", got)
+	}
+	e = newEnv(t, setup{})
+	e.w.lacks["b"] = true
+	e.publish(newV)
+	e.updateNow()
+	e.Signal("a", "c1", "SessionStart", nil)
+	e.Advance(2 * api.OnlineWait)
+	if got := e.m.Stuck(); got != newV+" cannot be tried now, since b could not be restarted" {
+		t.Errorf("not restarted: %q", got)
 	}
 }

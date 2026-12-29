@@ -316,7 +316,7 @@ func copyHashed(src, dst string) (sum string, n int64, err error) {
 	h := sha256.New()
 	n, err = io.Copy(io.MultiWriter(destWriter{out}, h), in)
 	if err == nil {
-		if e := out.Sync(); e != nil {
+		if e := fsx.Flush(out); e != nil {
 			err = unusable(e)
 		}
 	}

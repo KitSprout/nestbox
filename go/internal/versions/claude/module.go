@@ -182,6 +182,7 @@ type Part struct {
 	// runs in a row.
 	runLog     map[string]runLogState
 	silentRuns map[string]int
+	outage     time.Time // since when the host's network is down while a version is tried; zero while it is not
 	// rec is the record in the journal of the rollout under way, or of the last one, as it
 	// is to be, and recIn that it stood in the journal; nil for none. judged is told when no service is being judged any
 	// more, judgedTold what it was told of last.
@@ -669,6 +670,7 @@ func (m *Part) advance() {
 		}
 		return
 	}
+	defer m.noteOutage()
 	if !m.recTried && !m.ro.Over() && !m.isComing() {
 		m.recTried = true
 		m.beginRecord()

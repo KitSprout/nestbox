@@ -32,6 +32,9 @@ func entryUnchanged(_ context.Context, st *state) (bool, error) { return !st.res
 // then records that setup is complete. While Claude Code refuses the entry for
 // now, it waits on.
 func runEntry(ctx context.Context, st *state) error {
+	if st.platformStarts {
+		return errNotDone
+	}
 	st.firstEntry = st.fresh
 	if st.cfg.Warden == nil {
 		return errors.New("install has no connection to the warden")
