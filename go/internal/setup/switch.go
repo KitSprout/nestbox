@@ -149,7 +149,7 @@ func (st *state) startedAgain(ctx context.Context, ended bool, err error) (bool,
 	}
 	var e *outcome.SwitchError
 	is := errors.As(err, &e)
-	if is && (e.InPlace || e.Half || e.Runs) || !is && ctx.Err() == nil {
+	if is && (e.InPlace || e.Half || e.Onwards || e.Runs) || !is && ctx.Err() == nil {
 		return ended, err
 	}
 	j, jerr := switchlog.Read(st.cfg.Layout.SwitchJournal())
@@ -176,6 +176,7 @@ func readsJournal(version string) bool {
 // switches to this one. ended says that install ends here, the switch being
 // handed on or gone on with.
 func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
+	defer func() { st.hand().Settle(ctx, st.standing().version, st.tookOut) }()
 	before := st.standing()
 	cutOff, err := st.settle(ctx, before.same)
 	if err != nil {
@@ -185,6 +186,7 @@ func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 	if cutOff == nil {
 		st.settlePrograms()
 		at = st.standing() // what was settled can have moved the link
+		st.hand().Settle(ctx, at.version, false)
 	}
 	loaded, err := st.up(ctx)
 	if err != nil {
@@ -240,12 +242,6 @@ func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	undo := st.handsOff(ctx)
-	defer func() {
-		if on := (*goesOn)(nil); err != nil && !errors.As(err, &on) && st.standing().version != j.To {
-			undo()
-		}
-	}()
 	if answers {
 		taken, err := st.offer(ctx, j)
 		if err != nil {
@@ -441,7 +437,7 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 		return nil, st.refusal(switchlog.StageFetch, "", err)
 	}
 	defer release()
-	if err := st.aimed(); err != nil {
+	if err := errors.Join(st.aimed(), st.sameWay(ctx)); err != nil {
 		return nil, err
 	}
 	// Another install may have begun one meanwhile: of two the lock lets the
@@ -493,6 +489,10 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 		j.Driver = &self
 	}
 	st.restores = kind == switchlog.KindRestore
+	if st.back != nil && st.back.handsOff { // before anybody can go on with the switch
+		st.tookOut = true
+		st.hand().TakeOut(ctx, j.ID, j.To)
+	}
 	st.beginHandOver(j.To)
 	if st.all.Pressed() {
 		st.putBefore(j.To)
@@ -955,6 +955,9 @@ func (st *state) drive(ctx context.Context, j *switchlog.Journal) error {
 		}
 	}
 	if err := st.program().MoveLinks(j.To); err != nil {
+		if j.Kind == switchlog.KindRestore {
+			return st.onwards(ctx, j, switchlog.CodeStartFailed, err)
+		}
 		return st.goBack(ctx, j, "", err)
 	}
 	// The version is in place: from here on nothing is put back.

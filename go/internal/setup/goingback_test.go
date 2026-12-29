@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/placing"
+	"nestbox/internal/setup/goback"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/switchlog"
 )
@@ -37,7 +38,10 @@ func later(t *testing.T, inPlace, before string) *publishedHost {
 }
 
 // copies saves the data of version as it was before the conversion.
-func (p *publishedHost) copies(version string) (set string) {
+func (p *publishedHost) copies(version string) (set string) { return p.copiesWith(version, nil) }
+
+// copiesWith is copies, whose list change can alter.
+func (p *publishedHost) copiesWith(version string, change func(dir string, l *switchlog.List)) (set string) {
 	p.t.Helper()
 	set = switchlog.NewSet(copied, version)
 	dir := p.lay.BackupSet(set)
@@ -45,8 +49,12 @@ func (p *publishedHost) copies(version string) (set string) {
 		p.t.Fatal(err)
 	}
 	p.write(filepath.Join(dir, "host.toml"), dataBefore)
-	if err := switchlog.WriteList(dir, &switchlog.List{ID: set, At: switchlog.At(copied), Versions: switchlog.Versions{Nestbox: version, Extensions: map[string]string{"notes": "1.0.0"}},
-		Formats: map[string]int{"settings": 1}, Files: []switchlog.File{{Path: "config/host.toml", Stored: "host.toml", Mode: "0600"}}, Absent: []string{addedFile}}); err != nil {
+	l := &switchlog.List{ID: set, At: switchlog.At(copied), Versions: switchlog.Versions{Nestbox: version, Extensions: map[string]string{"notes": "1.0.0"}},
+		Formats: map[string]int{"settings": 1}, Files: []switchlog.File{{Path: "config/host.toml", Stored: "host.toml", Mode: "0600"}}, Absent: []string{addedFile}}
+	if change != nil {
+		change(dir, l)
+	}
+	if err := switchlog.WriteList(dir, l); err != nil {
 		p.t.Fatal(err)
 	}
 	return set
@@ -242,16 +250,8 @@ func TestGoingBackTakesTheToolsFromTheSessionsOpenedByHand(t *testing.T) {
 			if c.other {
 				market = t.TempDir()
 			}
-			p.claude.settings = p.lay.UserSettings()
-			writeJSON(t, p.lay.UserSettings(), map[string]any{"model": "opus",
-				"extraKnownMarketplaces": map[string]any{"nestbox-local": map[string]any{"source": map[string]any{"source": "directory", "path": market}}},
-				"enabledPlugins":         map[string]any{"nestbox@nestbox-local": true, "other@market": true}})
+			p.byHand(market)
 			before := p.handState()
-			exe := p.lay.ClaudeExe("2.1.300")
-			if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			p.write(exe, "Claude Code")
 			if c.refused {
 				p.warden.begin = func() *api.Error { return &api.Error{Code: switchlog.CodeFileRefused, Message: "no"} }
 			}
@@ -268,9 +268,171 @@ func TestGoingBackTakesTheToolsFromTheSessionsOpenedByHand(t *testing.T) {
 					t.Errorf("ran %q", p.claude.plugins)
 				}
 			}
+			if fileExists(p.lay.SwitchJournal() + ".hand") {
+				t.Error("the note of what was taken out stays")
+			}
 			if now := p.handState(); now.Same(before) != (c.other || c.refused) {
 				t.Errorf("the settings hold %+v", now)
 			}
 		})
 	}
+}
+
+// Once the copy takes the data's place there is no way but on: whatever fails then, the
+// version before is not told to run on, the journal gets no result, nestbox is started for
+// its keeper to go on, and its tools stay out of the sessions opened by hand. The next
+// install brings the host to the version.
+func TestAWayBackThatFailsOnceTheDataHasMovedGoesOn(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		spoil func(p *publishedHost, dir string, l *switchlog.List)
+		mend  func(p *publishedHost) error
+		stage string
+	}{
+		"a file cannot be put back": {func(p *publishedHost, dir string, l *switchlog.List) {
+			at := filepath.Join(p.lay.Data, "config", "more", "in it")
+			if err := os.MkdirAll(at, 0o700); err != nil {
+				p.t.Fatal(err)
+			}
+			p.write(filepath.Join(dir, "more"), "more")
+			l.Files = append(l.Files, switchlog.File{Path: "config/more", Stored: "more", Mode: "0600"})
+		}, func(p *publishedHost) error { return os.RemoveAll(filepath.Join(p.lay.Data, "config", "more")) }, switchlog.StageConvert},
+		"the links cannot be moved": {func(p *publishedHost, _ string, l *switchlog.List) {
+			l.Absent = append(l.Absent, "versions/nestbox/0.4.1/nestbox")
+		}, func(p *publishedHost) error { p.places("0.4.1"); return nil }, switchlog.StageKeeper},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := later(t, "0.5.0", "0.4.1")
+			p.copiesWith("0.4.1", func(dir string, l *switchlog.List) { c.spoil(p, dir, l) })
+			p.byHand(p.lay.PluginMarket())
+			p.cfg.Warden = &unanswering{p.warden, "0.5.0"}
+			p.sh.onLoad = nil // its keeper cannot go on either
+			p.says("y")
+			r, err := p.installs("0.4.1")
+			j := p.journal()
+			if err == nil || !strings.Contains(err.Error(), "The data goes back to the copy already, so nestbox 0.5.0 does not run any more; nestbox tries again by itself") || strings.Contains(err.Error(), "runs on") {
+				t.Errorf("%v; the report is %+v", err, r)
+			}
+			if !j.UnderWay() || j.Driver != nil || j.Stage != c.stage || !p.sh.loaded || p.handState().Any() {
+				t.Errorf("the journal is %+v, started %v, the settings hold %+v", j, p.sh.loaded, p.handState())
+			}
+			if err := c.mend(p); err != nil {
+				t.Fatal(err)
+			}
+			p.sh.onLoad = func() { _ = p.keeperTakes() }
+			p.warden.version = "0.5.0"
+			p.goesOnWhile(func() { _, err = p.installs("0.4.1") })
+			if err != nil && !errors.As(err, new(*outcome.Own)) || linked(p.host) != "0.4.1" || p.handState().Any() || fileExists(p.lay.SwitchJournal()+".hand") {
+				t.Errorf("the next install: %v, the link names %s, the settings hold %+v\n%s", err, linked(p.host), p.handState(), p.warn)
+			}
+			p.wantData(dataBefore)
+		})
+	}
+}
+
+// byHand turns the plugin of the marketplace in the folder market on in the sessions
+// opened by hand, and places a Claude Code to change that with.
+func (p *publishedHost) byHand(market string) {
+	p.t.Helper()
+	p.claude.settings = p.lay.UserSettings()
+	writeJSON(p.t, p.lay.UserSettings(), map[string]any{"model": "opus",
+		"extraKnownMarketplaces": map[string]any{"nestbox-local": map[string]any{"source": map[string]any{"source": "directory", "path": market}}},
+		"enabledPlugins":         map[string]any{"nestbox@nestbox-local": true, "other@market": true}})
+	exe := p.lay.ClaudeExe("2.1.300")
+	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
+		p.t.Fatal(err)
+	}
+	p.write(exe, "Claude Code")
+}
+
+// The tools were taken out by an install that is gone, for a switch that did not come
+// about: the next install puts them back, whatever it does.
+func TestTheNextInstallPutsTheToolsBackOfASwitchThatDidNotComeAbout(t *testing.T) {
+	t.Parallel()
+	p := later(t, "0.5.0", "0.4.1")
+	p.byHand(p.lay.PluginMarket())
+	before := p.handState()
+	st := &state{cfg: p.cfg, warn: p.warn}
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerInstall, Kind: switchlog.KindRolling, From: "0.5.0", To: "0.4.1", Driver: &switchlog.Driver{PID: 1 << 30}}
+	j.Begin(switchlog.StageKeeper, p.clk.Now())
+	p.putJournal(j)
+	st.hand().TakeOut(context.Background(), j.ID, j.To)
+	if st.hand().Settle(context.Background(), "0.5.0", false); p.handState().Any() {
+		t.Fatal("they are back while the switch is under way")
+	}
+	var err error
+	p.goesOnWhile(func() { _, _, err = p.changing(context.Background()) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now := p.handState(); !now.Same(before) {
+		t.Errorf("the settings hold %+v\n%s", now, p.warn)
+	}
+}
+
+// The yes counts for what was asked alone: where another version came into place while the
+// question stood, or another extension would be lost, all is looked at and asked anew.
+func TestAYesDoesNotCountForAnotherStateOfTheHost(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ again, from string }{
+		"another version": {"nestbox 1.2.0 → 1.0.0\n", "1.2.0"},
+		"an extension":    {"Installed since then and no longer there: mail 1.1.0.\n", "1.1.0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := later(t, "1.1.0", "1.0.0")
+			p.copies("1.0.0")
+			back, came := p.cfg.Back, false
+			p.cfg.Back = func(ctx context.Context) (goback.In, error) {
+				in, err := back(ctx)
+				if came && name == "an extension" {
+					in.InUse.Extensions = map[string]string{"mail": "1.1.0"}
+				}
+				return in, err
+			}
+			lines := strings.NewReader("y\ny\n")
+			p.says()
+			p.cfg.In = readerFunc(func(b []byte) (int, error) {
+				if came = true; name == "another version" && linked(p.host) == "1.1.0" { // the question stands
+					p.places("1.2.0")
+					p.point("1.2.0")
+					p.warden.version = "1.2.0"
+				}
+				return lines.Read(b[:min(len(b), 2)]) // one line at a time
+			})
+			_, err := p.installs("1.0.0")
+			if !errors.As(err, new(*outcome.Own)) {
+				t.Fatalf("%v\n%s", err, p.out)
+			}
+			if n := strings.Count(p.out.String(), "[y/N]"); n != 2 || !strings.Contains(p.out.String(), c.again) {
+				t.Errorf("asked %d times:\n%s", n, p.out)
+			}
+			if j := p.journal(); j.From != c.from || linked(p.host) != "1.0.0" {
+				t.Errorf("the journal is %+v", j)
+			}
+		})
+	}
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(b []byte) (int, error) { return f(b) }
+
+// Without a system service nobody would go on with the switch to a version that does not
+// take up what this install did: its own install registers the service.
+func TestGoingBackWithoutASystemServiceIsEndedByTheEarlierProgram(t *testing.T) {
+	t.Parallel()
+	p := later(t, "0.5.0", "0.4.1")
+	p.copies("0.4.1")
+	if err := p.svc.Remove(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	p.says("y")
+	_, err := p.installs("0.4.1")
+	var own *outcome.Own
+	if !errors.As(err, &own) || own.Exe != p.lay.NestboxExe("0.4.1") || linked(p.host) != "0.4.1" || !p.journal().UnderWay() {
+		t.Errorf("%v, the link names %s, the journal is %+v", err, linked(p.host), p.journal())
+	}
+	p.wantData(dataBefore)
 }

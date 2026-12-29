@@ -275,8 +275,9 @@ type state struct {
 	program0 string
 	// back is the way that this install goes back to an earlier version, nil for none;
 	// agreed is what the user said yes to for it.
-	back   *goingBack
-	agreed string
+	back, agreed *goingBack
+	saidUnread   bool
+	tookOut      bool // of the plugin in the sessions opened by hand
 	// restores: the switch puts a saved copy of the data back.
 	restores bool
 	// over is the switch that waits for idle folders and whose place this install's
@@ -464,7 +465,7 @@ func (st *state) install(ctx context.Context) (err error) {
 	if on := (*goesOn)(nil); errors.As(err, &on) {
 		return st.leave(on)
 	}
-	if sw := (*outcome.SwitchError)(nil); ctx.Err() != nil && (!errors.As(err, &sw) || !sw.InPlace && !sw.Half && sw.Code != switchlog.CodeCancelled) {
+	if sw := (*outcome.SwitchError)(nil); ctx.Err() != nil && (!errors.As(err, &sw) || !sw.InPlace && !sw.Half && !sw.Onwards && sw.Code != switchlog.CodeCancelled) {
 		return interrupted(steps()[0])
 	}
 	if err != nil || ended {

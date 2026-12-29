@@ -109,14 +109,17 @@ func installBack(lay layout.Layout) func(context.Context) (goback.In, error) {
 			l, err := switchlog.ReadList(lay.BackupSet(name))
 			in.Copies = append(in.Copies, goback.Copy{Name: name, List: l, Err: err})
 		}
-		rows, err := installedExtensions(lay)
-		if err != nil {
-			return in, err
-		}
+		rows, unread := installedExtensions(lay, anyReader)
 		for name, r := range rows {
 			in.InUse.Extensions[name] = r.Version // "" for one in a folder of the user's
+			if r.Version == "" && r.Source.Kind != extension.FromFolder {
+				in.InUse.Extensions[name] = "(version not known)"
+			}
 		}
 		in.InUse.ClaudeCode, err = claudeInUse(ctx, lay)
+		if err = errors.Join(unread, err); err != nil {
+			err = &setup.ExtensionsUnread{Err: err} // the way back is there all the same
+		}
 		return in, err
 	}
 }
@@ -124,7 +127,7 @@ func installBack(lay layout.Layout) func(context.Context) (goback.In, error) {
 // claudeInUse is the version of Claude Code that the services run, by the database; ""
 // where it is not recorded.
 func claudeInUse(ctx context.Context, lay layout.Layout) (version string, err error) {
-	db, err := store.OpenReadOnly(lay.DB(), readerVersion)
+	db, err := store.OpenReadOnly(lay.DB(), anyReader)
 	if errors.Is(err, store.ErrMissing) {
 		return "", nil
 	}
@@ -143,7 +146,7 @@ func claudeInUse(ctx context.Context, lay layout.Layout) (version string, err er
 // versions, at the version given there.
 func checkExtensions(lay layout.Layout, clk clock.Clock) func(context.Context, string, map[string]string) ([]placing.Resting, error) {
 	return func(ctx context.Context, exe string, versions map[string]string) ([]placing.Resting, error) {
-		rows, err := installedExtensions(lay)
+		rows, err := installedExtensions(lay, anyReader)
 		if err != nil {
 			return nil, &setup.ExtensionsUnread{Err: err}
 		}
@@ -160,7 +163,9 @@ func checkExtensions(lay layout.Layout, clk clock.Clock) func(context.Context, s
 		for _, name := range slices.Sorted(maps.Keys(rows)) {
 			r := rows[name]
 			if v, there := versions[name]; there {
-				r.Version = v
+				if r.Version = v; v != "" {
+					r.Source.Kind, r.Unread = extension.FromGit, "" // the version fetched then
+				}
 			} else if versions != nil {
 				continue
 			}

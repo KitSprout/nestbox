@@ -53,8 +53,11 @@ type SwitchError struct {
 	InPlace, Runs bool
 	// Half: the stored data could not be put back whole.
 	Half bool
-	Log  string // "" for a refusal, of which the log says no more
-	Err  error
+	// Onwards: a saved copy took the data's place at least in part, so the switch goes on
+	// to the version: by the keeper where that runs, else by the next install.
+	Onwards bool
+	Log     string // "" for a refusal, of which the log says no more
+	Err     error
 }
 
 // Own is an install that goes on by the install of another program, which takes the
@@ -75,10 +78,13 @@ func (e *Own) Error() string { return "the install goes on with " + e.Exe }
 
 // Unconfirmed is an install that goes back to an earlier version, which nobody was there
 // to say yes to.
-type Unconfirmed struct{ From, To string }
+type Unconfirmed struct {
+	From, To string
+	Says     string // what the user would have been asked about
+}
 
 func (e *Unconfirmed) Error() string {
-	return fmt.Sprintf("going back from nestbox %s to %s needs your yes: run this in a terminal. Nothing was changed", e.From, e.To)
+	return fmt.Sprintf("going back from nestbox %s to %s needs your yes: run this in a terminal. nestbox %s stays in place", e.From, e.To, e.From)
 }
 
 // Stop is an install that ends before it writes anything, since this host is not one
@@ -135,6 +141,16 @@ func (e *SwitchError) Error() string {
 			s += fmt.Sprintf(" To go back, run 'nestbox install --version %s'", e.From)
 		}
 		return s
+	case e.Onwards:
+		if e.Stage == switchlog.StageConvert {
+			what = "putting the saved copy of the data back"
+		}
+		s := fmt.Sprintf("nestbox %s is not in place yet: %s failed (%s): %s. The data goes back to the copy already, so nestbox %s does not run any more; ",
+			e.To, what, e.Stage, reason, e.From)
+		if e.Runs {
+			return s + "nestbox tries again by itself, and 'nestbox version' shows the result"
+		}
+		return s + "run nestbox install again once the cause is gone"
 	case e.Code == switchlog.CodeCancelled && e.Reason == "":
 		return fmt.Sprintf("nestbox %s is not installed: it was cancelled before anything had changed. %s", e.To, e.before())
 	case e.Half:

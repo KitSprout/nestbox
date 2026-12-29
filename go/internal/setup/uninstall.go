@@ -12,10 +12,11 @@ import (
 	"time"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/claudecli"
 	"nestbox/internal/fsx"
-	"nestbox/internal/releases"
 	"nestbox/internal/setup/answers"
 	"nestbox/internal/setup/entryplace"
+	"nestbox/internal/setup/handtools"
 	"nestbox/internal/setup/oldrecords"
 	"nestbox/internal/setup/prompt"
 	"nestbox/internal/setup/purging"
@@ -281,10 +282,16 @@ func (st *state) askHandPlugin(ctx context.Context) (yes bool, err error) {
 		"Also remove nestbox's tools from sessions opened by hand? [y/N] ")
 }
 
+// hand is where nestbox's plugin in the sessions opened by hand is changed.
+func (st *state) hand() handtools.Hand {
+	return handtools.Hand{Layout: st.cfg.Layout, Clock: st.cfg.Clock, Log: st.cfg.Log, Warn: st.warn,
+		Claude: func(exe string) (claudecli.Claude, error) { return st.cfg.Claude(exe, st.cfg.claudeEnv()) }}
+}
+
 // handPlugin is what the user settings say of nestbox's plugin in the sessions that the
 // user opens; nothing where they cannot be read, which handUnread says.
 func (st *state) handPlugin() ccsettings.HandPlugin {
-	hand, err := ccsettings.ReadHandPlugin(st.cfg.Layout.UserSettings(), st.cfg.Layout.PluginMarket())
+	hand, err := st.hand().Read()
 	st.handUnread = err
 	return hand
 }
@@ -293,49 +300,18 @@ func (st *state) handPlugin() ccsettings.HandPlugin {
 // come between them: half of it would stay in the user's settings.
 // What leads to another install by now is that one's and stays.
 func (st *state) removeHandPlugin(ctx context.Context) error {
+	st.hand().Forget()
 	hand := st.handPlugin()
 	if !hand.Any() {
 		return st.handUnread
 	}
 	if ok, err := claudeInPlace(ctx, st); err != nil || !ok {
 		// Updates have taken the place of the one that install recorded.
-		if st.claudeExe = st.newestClaude(); st.claudeExe == "" {
+		if st.claudeExe = st.hand().Newest(); st.claudeExe == "" {
 			return cmp.Or(err, errors.New("no Claude Code of nestbox's own is there"))
 		}
 	}
-	return st.changeHandPlugin(context.WithoutCancel(ctx), st.claudeExe, hand.Turned(false))
-}
-
-// changeHandPlugin brings the plugin in the sessions opened by hand to the state want by
-// the commands of the Claude Code at exe.
-func (st *state) changeHandPlugin(ctx context.Context, exe string, want ccsettings.HandPlugin) error {
-	if exe == "" {
-		return errors.New("no Claude Code of nestbox's own is there")
-	}
-	c, err := st.cfg.Claude(exe, st.cfg.claudeEnv())
-	if err != nil {
-		return err
-	}
-	lay := st.cfg.Layout
-	_, err = ccsettings.HandPluginChange{UserSettings: lay.UserSettings(), Market: lay.PluginMarket(), Run: c.Plugin}.Apply(ctx, want)
-	return err
-}
-
-// newestClaude is the executable of the newest Claude Code that nestbox has placed; "" for
-// none.
-func (st *state) newestClaude() string {
-	lay := st.cfg.Layout
-	entries, _ := os.ReadDir(lay.ClaudeVersions())
-	newest := ""
-	for _, e := range entries {
-		if v := e.Name(); releases.ValidVersion(v) && fileExists(lay.ClaudeExe(v)) && (newest == "" || releases.Compare(v, newest) > 0) {
-			newest = v
-		}
-	}
-	if newest == "" {
-		return ""
-	}
-	return lay.ClaudeExe(newest)
+	return st.hand().Change(context.WithoutCancel(ctx), st.claudeExe, hand.Turned(false))
 }
 
 // uninstall carries out the plan that was confirmed. hand: the plugin goes from sessions
@@ -485,7 +461,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			if st.rec.DB == nil {
 				return nil
 			}
-			return cfg.StopSessions(ctx, st.rec.DB, st.newestClaude(), cfg.claudeEnv())
+			return cfg.StopSessions(ctx, st.rec.DB, st.hand().Newest(), cfg.claudeEnv())
 		})
 	}
 	for _, t := range []struct{ row, text, what string }{

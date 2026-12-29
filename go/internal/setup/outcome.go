@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"nestbox/internal/api"
 	"nestbox/internal/setup/outcome"
@@ -32,8 +33,8 @@ func (st *state) failed(err error) {
 			r.Exit = api.ExitNotAllowed
 		}
 	}
-	if errors.As(err, new(*outcome.Unconfirmed)) {
-		r.Outcome, r.Exit = outcome.NeedsConfirmation, api.ExitNotAllowed
+	if u := (*outcome.Unconfirmed)(nil); errors.As(err, &u) {
+		r.Outcome, r.Exit, r.Detail = outcome.NeedsConfirmation, api.ExitNotAllowed, strings.TrimSpace(u.Says)
 	}
 	if stop := (*outcome.Stop)(nil); errors.As(err, &stop) {
 		r.Stage, r.Code, r.Detail = switchlog.StageCheck, stop.Code, stop.Detail

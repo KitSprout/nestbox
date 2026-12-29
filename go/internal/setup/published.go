@@ -125,7 +125,7 @@ func (st *state) aimed() error {
 // goesOver is the end of this process after its switch: the program that is in place now
 // does the other steps of an install.
 func (st *state) goesOver(ctx context.Context) error {
-	if v := st.cfg.Version; releases.Compare(v, afterSince) < 0 {
+	if v := st.cfg.Version; releases.Compare(v, afterSince) < 0 && st.pending == "" {
 		return st.conclude(ctx, false) // it could not say what this one did
 	}
 	own := &outcome.Own{Exe: st.cfg.Self}

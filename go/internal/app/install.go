@@ -73,6 +73,9 @@ func setupFor(stdin io.Reader, stdout, stderr io.Writer) func(string, cli.SetupO
 		defer stop()
 		code, err := runSetupStep(ctx, cfg, name, opts)
 		if held != nil {
+			if opts.Install != nil && opts.Install.Outcome == outcome.NeedsConfirmation && held.held {
+				fmt.Fprintln(errOut, held.last) // of the list, and no result
+			}
 			return code, held.last, err
 		}
 		return code, "", err

@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 
-	"nestbox/internal/ccsettings"
 	"nestbox/internal/logx"
 	"nestbox/internal/placing"
 	"nestbox/internal/releases"
@@ -22,8 +22,16 @@ import (
 
 // goingBack is the way that this install goes back, once it was found and said yes to.
 type goingBack struct {
+	inPlace  string
 	way      *goback.Way
+	resting  []switchlog.Extension
 	handsOff bool // nestbox's plugin goes from the sessions opened by hand
+}
+
+// same says that nothing of what was asked about differs; how long ago the copy was made
+// does by itself.
+func (b *goingBack) same(o *goingBack) bool {
+	return b != nil && o != nil && b.inPlace == o.inPlace && b.handsOff == o.handsOff && reflect.DeepEqual(b.way, o.way) && reflect.DeepEqual(b.resting, o.resting)
 }
 
 // earlier says whether this install goes back from the version inPlace.
@@ -76,7 +84,13 @@ func (st *state) wayBack(ctx context.Context, to releases.Info, inPlace string, 
 	var in goback.In
 	if st.cfg.Back != nil {
 		var err error
-		if in, err = st.cfg.Back(ctx); err != nil {
+		in, err = st.cfg.Back(ctx)
+		if unread := (*ExtensionsUnread)(nil); errors.As(err, &unread) {
+			if !st.saidUnread {
+				fmt.Fprintf(st.warn, "Which extensions and which Claude Code are in use now is not known: %v.\n", unread.Err)
+			}
+			st.saidUnread = true
+		} else if err != nil {
 			return nil, st.refusal(switchlog.StageCheck, "", fmt.Errorf("the forms of the stored data cannot be read: %w", err))
 		}
 	}
@@ -96,14 +110,7 @@ func (st *state) wayBack(ctx context.Context, to releases.Info, inPlace string, 
 // checkBack is checkHost for a version before inPlace. It asks before anything is lost or
 // rests; the user is not asked again for what was said yes to.
 func (st *state) checkBack(ctx context.Context, inPlace string) (kind string, err error) {
-	to := releases.Info{Version: st.cfg.Version}
-	switch {
-	case st.target != nil:
-		to = st.target.info
-	case st.cfg.Declares != nil:
-		to = st.cfg.Declares()
-	}
-	way, err := st.wayBack(ctx, to, inPlace, nil)
+	way, err := st.wayBack(ctx, st.goesTo(), inPlace, nil)
 	if err != nil {
 		return "", err
 	}
@@ -116,32 +123,64 @@ func (st *state) checkBack(ctx context.Context, inPlace string) (kind string, er
 		st.cfg.Log.WarnErr("install.hand_plugin", logx.Code(st.handUnread, "settings_unreadable"), "it is not known whether nestbox's tools are in the sessions opened by hand")
 	}
 	q, asks := way.Question(goback.Asked{Resting: st.report.Extensions, ByHand: hand.On(), Now: st.cfg.Clock.Now()})
+	back := &goingBack{inPlace: inPlace, way: way, resting: st.report.Extensions, handsOff: q.HandsOff}
 	if asks {
 		if way.Copy != nil {
 			st.report.CopyAt = way.Copy.List.At.Time
 		}
-		if err := st.agrees(ctx, q); err != nil {
+		if err := st.agrees(ctx, back, q); err != nil {
 			return "", err
 		}
 	} else {
 		st.nameResting(rests)
 	}
-	st.back = &goingBack{way: way, handsOff: q.HandsOff}
+	st.back = back
 	if way.Copy != nil {
 		return switchlog.KindRestore, nil
 	}
 	return switchlog.KindRolling, nil
 }
 
+// sameWay says, with the versions locked, whether the way back is still the one that was
+// looked at, and asked about where something is lost: errAimed where another version came
+// into place or anything of it changed meanwhile, so that all is looked at anew.
+func (st *state) sameWay(ctx context.Context) error {
+	if st.back == nil {
+		return nil
+	}
+	if st.standing().version != st.back.inPlace {
+		return errAimed
+	}
+	way, err := st.wayBack(ctx, st.goesTo(), st.back.inPlace, nil)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(way, st.back.way) {
+		return errAimed
+	}
+	return nil
+}
+
+// goesTo is what the version that this install brings says of itself.
+func (st *state) goesTo() releases.Info {
+	switch {
+	case st.target != nil:
+		return st.target.info
+	case st.cfg.Declares != nil:
+		return st.cfg.Declares()
+	}
+	return releases.Info{Version: st.cfg.Version}
+}
+
 // agrees asks q. The error is that of an install which goes no further: the user said no,
 // or there is nobody to ask.
-func (st *state) agrees(ctx context.Context, q goback.Question) error {
-	if q.Says == st.agreed {
+func (st *state) agrees(ctx context.Context, back *goingBack, q goback.Question) error {
+	if back.same(st.agreed) {
 		return nil
 	}
 	fmt.Fprint(st.out, q.Says)
 	if !st.cfg.Terminal {
-		return &outcome.Unconfirmed{From: st.report.From, To: st.cfg.Version}
+		return &outcome.Unconfirmed{From: back.inPlace, To: st.cfg.Version, Says: q.Says}
 	}
 	yes, err := st.confirm(ctx, "\n"+q.Asks)
 	switch {
@@ -150,35 +189,8 @@ func (st *state) agrees(ctx context.Context, q goback.Question) error {
 	case !yes:
 		return st.cancelled(switchlog.StageCheck)
 	}
-	st.agreed = q.Says
+	st.agreed = back
 	return nil
-}
-
-// handsOff takes this install's plugin out of the sessions opened by hand, which the
-// version gone back to neither loads nor can take out. It gives what puts it back as it
-// was, for a switch that does not come about. A failure is told and holds up nothing.
-func (st *state) handsOff(ctx context.Context) (undo func()) {
-	undo = func() {}
-	if st.back == nil || !st.back.handsOff {
-		return undo
-	}
-	was := st.handPlugin()
-	if !was.On() {
-		return undo
-	}
-	ctx = context.WithoutCancel(ctx) // half of it would stay in the user's settings
-	if err := st.changeHandPlugin(ctx, st.newestClaude(), was.Turned(false)); err != nil {
-		fmt.Fprintf(st.warn, "warning: nestbox's tools stay in sessions opened by hand: %v; run 'claude plugin marketplace remove %s' to remove them\n", err, ccsettings.HandMarket)
-	}
-	return func() {
-		err := st.changeHandPlugin(ctx, st.newestClaude(), was)
-		if err == nil {
-			err = was.Restore(ctx, st.cfg.Clock, st.cfg.Log, st.cfg.Layout.UserSettings())
-		}
-		if err != nil {
-			fmt.Fprintf(st.warn, "warning: nestbox's tools could not be put back into sessions opened by hand: %v; run 'nestbox settings set plugin.by_hand on' to turn them on\n", err)
-		}
-	}
 }
 
 // checkExtensions has the version that this install brings check the installed extensions,
@@ -210,7 +222,7 @@ func (st *state) nameResting(rests []placing.Resting) {
 
 // restore puts the saved copy that the switch j names in the place of the stored data.
 // Until the first file of it is moved the version before can go on; from then on there is
-// no way but on, which the next install and every keeper that starts take.
+// no way but on (onwards).
 func (st *state) restore(ctx context.Context, j *switchlog.Journal) error {
 	l, err := switchlog.ReadList(st.cfg.Layout.BackupSet(j.Set))
 	if err == nil && l == nil {
@@ -223,14 +235,31 @@ func (st *state) restore(ctx context.Context, j *switchlog.Journal) error {
 		return st.goBack(ctx, j, switchlog.CodeNotRecorded, err)
 	}
 	ctx = context.WithoutCancel(ctx)
-	code := switchlog.CodeConvertFailed
-	if err = st.putBack(ctx, j); err == nil {
-		code, err = switchlog.CodeNotRecorded, st.nextStage(ctx, j, switchlog.StageKeeper)
+	if err := st.putBack(ctx, j); err != nil {
+		return st.onwards(ctx, j, switchlog.CodeConvertFailed, err)
 	}
-	if err != nil {
-		st.cfg.Log.Error("switch.back", logx.Code(err, code), "the saved copy could not be put back whole")
-		return &outcome.SwitchError{From: j.From, To: j.To, Stage: j.Stage, Code: code, Reason: err.Error(), Half: true,
-			Log: st.cfg.Layout.InstallLog(), Err: err}
+	if err := st.nextStage(ctx, j, switchlog.StageKeeper); err != nil {
+		return st.onwards(ctx, j, switchlog.CodeNotRecorded, err)
 	}
 	return nil
+}
+
+// onwards leaves the switch j, whose copy of the data was put back in whole or in part, to
+// the keeper that starts and to the next install: the version before reads that data no
+// more, so the journal gets no result.
+func (st *state) onwards(ctx context.Context, j *switchlog.Journal, code string, cause error) error {
+	st.cfg.Log.Error("switch.back", logx.Code(cause, code), "going back could not be ended; the keeper goes on with it", "stage", j.Stage)
+	left := j.Clone()
+	left.Driver = nil
+	if err := st.record(left); err != nil {
+		// This process ends, so a keeper takes it up all the same.
+		st.cfg.Log.WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "the switch could not be handed on in the journal")
+	}
+	e := &outcome.SwitchError{From: j.From, To: j.To, Stage: j.Stage, Code: code, Reason: cause.Error(), Onwards: true,
+		Log: st.cfg.Layout.InstallLog(), Err: cause}
+	if st.wasUp && readsJournal(st.standing().version) {
+		e.Reason = joinReason(e.Reason, st.startWasUp(context.WithoutCancel(ctx)))
+	}
+	e.Runs = st.runs()
+	return e
 }

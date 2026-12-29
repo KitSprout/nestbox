@@ -130,7 +130,7 @@ esac
 	if !strings.Contains(got["mail"], "it needs nestbox 9") || !strings.Contains(got["relay"], "--as") || !strings.Contains(string(b), lay.Extension("mail")) {
 		t.Errorf("rests: %q; asked was\n%s", got, b)
 	}
-	if installed, err := installedExtensions(lay); err != nil || len(installed) < 3 || installed["torn"].Unread == "" || installed["mail"].Source.Address == "" {
+	if installed, err := installedExtensions(lay, readerVersion); err != nil || len(installed) < 3 || installed["torn"].Unread == "" || installed["mail"].Source.Address == "" {
 		t.Errorf("installed: %+v, %v", installed, err)
 	}
 	putFile(t, lay.DB(), "no database")
@@ -203,7 +203,7 @@ func TestInstallReadsTheExtensionsOfTablesBeforeItsOwn(t *testing.T) {
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
-		got, err := installedExtensions(lay)
+		got, err := installedExtensions(lay, readerVersion)
 		if r := got["notes"]; err != nil || len(got) != 1 || r.Version != "1.2.0" || r.Source.Address != "https://example.com/notes" || r.Unread != "" {
 			t.Errorf("after %d of its migrations: %+v, %v", n, got, err)
 		}
@@ -258,5 +258,60 @@ func TestAnInstallThatNeedsAYesSaysOfWhenTheCopyIs(t *testing.T) {
 	}
 	if f := installForm(outcome.Report{Outcome: outcome.Installed}); f.CopyAt != nil {
 		t.Errorf("%+v", f)
+	}
+}
+
+// An earlier program that is run to go back finds what is there in a database of a later
+// form too, which it does not read as its own; where nothing can be read of it the way
+// back is there all the same.
+func TestAWayBackIsFoundOverADatabaseOfALaterForm(t *testing.T) {
+	t.Parallel()
+	lay := layout.Layout{Home: t.TempDir(), Data: filepath.Join(t.TempDir(), "nestbox")}
+	db, err := store.Open(lay, store.Options{Reader: readerVersion, Version: "0.6.0", OwnTables: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(store.Module{Name: tables.Module, Migrations: tables.Migrations}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Tx(ctx, func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT INTO extensions_installed (name, revision, source_kind, source, version, choices) VALUES ('notes', 1, 'git', 'x', '1.2.0', '{}'), ('mine', 1, 'folder', '/x', '', '{}')`)
+		if err == nil {
+			_, err = tx.Exec(`UPDATE schema SET min_reader = 9`)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	in, err := installBack(lay)(ctx)
+	if err != nil || in.InUse.Extensions["notes"] != "1.2.0" || in.InUse.Extensions["mine"] != "" || len(in.InUse.Extensions) != 2 {
+		t.Errorf("%+v, %v", in, err)
+	}
+	if !slices.Contains(in.Forms, goback.Form{Name: "database", Have: 9, InCopy: true}) {
+		t.Errorf("the forms are %+v", in.Forms)
+	}
+	// Extensions of a copy are looked for where that version was fetched to, also one that
+	// runs in a folder by now; nothing is asked where the copy names none.
+	asked := filepath.Join(t.TempDir(), "asked")
+	exe := filepath.Join(t.TempDir(), "nestbox")
+	putFile(t, exe, "#!/bin/sh\ncase \"$1\" in version) echo '{\"version\": \"0.5.0\"}' ;; *) echo \"$3\" >>'"+asked+"'; echo '{\"ok\": true}' ;; esac\n")
+	if err := os.Chmod(exe, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	check := checkExtensions(lay, clock.Real())
+	if _, err := check(ctx, exe, map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(asked); len(b) != 0 {
+		t.Errorf("asked was %s", b)
+	}
+	if _, err := check(ctx, exe, map[string]string{"mine": "1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(asked); strings.TrimSpace(string(b)) != lay.ExtensionVersion("mine", "1.0.0") {
+		t.Errorf("asked was %s", b)
 	}
 }
