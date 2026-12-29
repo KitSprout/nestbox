@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -76,8 +77,8 @@ type world struct {
 	// hostText, when set, is written to host.toml at the first start, before
 	// the settings are read.
 	hostText string
-	reads    []bool             // the usage-read notifications, in order
-	accounts []core.AccountRead // those the login was read as
+	reads    []bool                // the usage-read notifications, in order
+	accounts []records.AccountRead // those the login was read as
 	// asked is what a query does that has the login read first; nil goes on at once.
 	asked func(answer func())
 	claude
@@ -106,7 +107,7 @@ func (w *world) Start(c core.Core) error {
 		}
 		w.asked(answer)
 	}))
-	c.Contribute(core.AccountReader(func(*store.Tx) ([]core.AccountRead, error) { return w.accounts, nil }))
+	c.Contribute(core.AccountReader(func(*store.Tx) ([]records.AccountRead, error) { return w.accounts, nil }))
 	c.On(core.OnNotify(core.NotifyUsageRead, core.Observe, func(data any) { w.reads = append(w.reads, data.(bool)) }))
 	if path := c.Layout().HostSettings(); w.hostText != "" {
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/store"
@@ -17,7 +18,7 @@ import (
 type world struct {
 	hosts    []string // current name first, then the earlier ones
 	folders  []string // listed folders, the entry first
-	sessions []core.SessionRecord
+	sessions []records.SessionRecord
 }
 
 // lookWorld reads the world in tx. Without a module that keeps the folders'
@@ -25,7 +26,7 @@ type world struct {
 // the sessions, the sessions nestbox knows are running.
 func (m *Module) lookWorld(tx *store.Tx) (world, error) {
 	w := world{hosts: []string{m.c.Host()}, folders: []string{core.EntryFolder}}
-	if recs, err := core.Folders(m.c, tx); err == nil {
+	if recs, err := records.Folders(m.c, tx); err == nil {
 		for _, n := range recs.HostNames {
 			if !slices.Contains(w.hosts, n) {
 				w.hosts = append(w.hosts, n)
@@ -37,8 +38,8 @@ func (m *Module) lookWorld(tx *store.Tx) (world, error) {
 			w.folders = append(w.folders, f)
 		}
 	}
-	sessions, err := core.Sessions(m.c, tx)
-	if err != nil && !errors.Is(err, core.ErrNoReader) {
+	sessions, err := records.Sessions(m.c, tx)
+	if err != nil && !errors.Is(err, records.ErrNoReader) {
 		return w, err
 	}
 	w.sessions = sessions
@@ -76,7 +77,7 @@ func (w world) isFolder(short string) bool { return slices.Contains(w.folders, s
 
 // session finds a session by its id, its local id or its address (the
 // host part may be an earlier name of this host).
-func (w world) session(name string) (core.SessionRecord, bool) {
+func (w world) session(name string) (records.SessionRecord, bool) {
 	for _, c := range w.sessions {
 		if c.ID == name || c.LocalID != "" && c.LocalID == name || c.Address != "" && c.Address == name {
 			return c, true
@@ -89,7 +90,7 @@ func (w world) session(name string) (core.SessionRecord, bool) {
 			}
 		}
 	}
-	return core.SessionRecord{}, false
+	return records.SessionRecord{}, false
 }
 
 // resolved is a target as a write finds it.

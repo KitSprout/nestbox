@@ -10,8 +10,8 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
-	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/store"
 	"nestbox/internal/usage"
@@ -26,7 +26,7 @@ var (
 func (w *world) use(h *coretest.Harness, a claudecli.Auth) {
 	w.t.Helper()
 	w.SetAuth(a)
-	w.accounts = append(w.accounts, core.AccountRead{EmailHash: a.EmailHash, OrgHash: a.OrgHash})
+	w.accounts = append(w.accounts, records.AccountRead{EmailHash: a.EmailHash, OrgHash: a.OrgHash})
 	w.c.Publish(facts.SetAccount(a.OrgHash))
 	h.Settle()
 }
@@ -99,7 +99,7 @@ func TestAReadingWhoseAccountCannotBeToldIsShown(t *testing.T) {
 	insert(second.EmailHash, 3)
 	insert(loggedIn("dddddddd00000000", "0d").Account(), 2)
 	insert(loggedIn(first.EmailHash, "0e").Account(), 1)
-	w.accounts = []core.AccountRead{{EmailHash: first.EmailHash, OrgHash: "0e"}, {EmailHash: second.EmailHash, OrgHash: "0c"}}
+	w.accounts = []records.AccountRead{{EmailHash: first.EmailHash, OrgHash: "0e"}, {EmailHash: second.EmailHash, OrgHash: "0c"}}
 	w.use(h, first)
 	w.wantHistory(h, "the first", "5 4 of 2, 3 left out", usage.HistoryArgs{})
 	w.use(h, second)
@@ -108,11 +108,11 @@ func TestAReadingWhoseAccountCannotBeToldIsShown(t *testing.T) {
 	w.wantHistory(h, "the first address's other account", "5 4 1 of 3, 2 left out", usage.HistoryArgs{})
 
 	// Read without an organisation too, the address is still that of its accounts.
-	w.accounts = append(w.accounts, core.AccountRead{EmailHash: first.EmailHash})
+	w.accounts = append(w.accounts, records.AccountRead{EmailHash: first.EmailHash})
 	w.use(h, second)
 	w.wantHistory(h, "the second, the first address read alone", "5 3 of 2, 3 left out", usage.HistoryArgs{})
 	// One that was only ever read alone may be the one in use.
-	w.accounts = []core.AccountRead{{EmailHash: first.EmailHash}, {EmailHash: second.EmailHash, OrgHash: second.OrgHash}}
+	w.accounts = []records.AccountRead{{EmailHash: first.EmailHash}, {EmailHash: second.EmailHash, OrgHash: second.OrgHash}}
 	w.wantHistory(h, "an address without an organisation", "5 4 3 of 3, 2 left out", usage.HistoryArgs{})
 }
 
@@ -198,7 +198,7 @@ func TestAQueryThatJoinedAReadOfTheAccountBeforeHasOneOfItsOwn(t *testing.T) {
 	h.Advance(time.Second)
 	// The account of a read is asked for where it begins; the stand-in is asked at its end.
 	w.c.Publish(facts.SetAccount(second.OrgHash))
-	w.accounts = append(w.accounts, core.AccountRead{EmailHash: second.EmailHash, OrgHash: second.OrgHash})
+	w.accounts = append(w.accounts, records.AccountRead{EmailHash: second.EmailHash, OrgHash: second.OrgHash})
 	ask("dana")
 	h.Advance(9 * time.Second)
 	if len(got) != 1 || *got["sam"].Logins[0].Quotas[0].Percent != 11 {

@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/opened"
 	"nestbox/internal/core/question"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/socket"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
@@ -223,7 +224,7 @@ func TestTheRecordOfASessionThatNestboxOpenedNamesItsClaudeCode(t *testing.T) {
 	version := func() string {
 		out := ""
 		_ = w.c.Tx(func(tx *store.Tx) error {
-			recs, err := core.Sessions(w.c, tx)
+			recs, err := records.Sessions(w.c, tx)
 			for _, r := range recs {
 				if r.ID == ownID {
 					out = r.Claude
@@ -273,8 +274,8 @@ func TestASessionOfARemovedFolderStaysOne(t *testing.T) {
 func TestASessionThatIsKnownOnlyAfterItsFoldersRemovalIsOneOfARemovedFolder(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.358", nil)
-	w.c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
-		return core.FolderRecords{Known: []core.KnownFolder{{Short: "web", Path: "/srv/web", Retired: true}}}, nil
+	w.c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
+		return records.FolderRecords{Known: []records.KnownFolder{{Short: "web", Path: "/srv/web", Retired: true}}}, nil
 	}))
 	w.opens(ownID, 900, "")
 	if e := w.one(ownID); e.State != "folder_removed" {

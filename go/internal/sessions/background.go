@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/opened"
+	"nestbox/internal/core/records"
 	"nestbox/internal/logx"
 	"nestbox/internal/sessions/activity"
 	"nestbox/internal/store"
@@ -40,7 +41,7 @@ func (b book) Record(tx *store.Tx, s opened.Session, n opened.Name, claude strin
 	cv := &session{id: s.ID, localID: s.ID, folder: s.Folder, seq: n.Seq, address: n.Address, title: n.Title, titled: true,
 		kind: kindBackground, state: stateActive, created: at, tr: activity.Track{Activity: activity.Idle, HandClaude: claude}}
 	cv.tr.Named.Ours = n.Title
-	if recs, err := core.Folders(m.c, tx); err == nil && slices.ContainsFunc(recs.Known, func(k core.KnownFolder) bool { return k.Short == s.Folder && k.Retired }) {
+	if recs, err := records.Folders(m.c, tx); err == nil && slices.ContainsFunc(recs.Known, func(k records.KnownFolder) bool { return k.Short == s.Folder && k.Retired }) {
 		cv.state = stateFolderRemoved // removed while the session was being opened
 	}
 	if err := saveSession(tx, cv, m.c.Now()); err != nil {

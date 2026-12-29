@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
 	"nestbox/internal/status"
@@ -304,8 +305,8 @@ func TestTheStatusDocumentListsItsOpenEventsNewestFirst(t *testing.T) {
 
 func TestAnEventMarkedHandledByASessionNamesItByItsAddress(t *testing.T) {
 	sessions := &feature{name: "sessions", begin: func(c core.Core) {
-		c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
-			return []core.SessionRecord{{ID: "abc", Address: "box/web/1", Folder: "web"}}, nil
+		c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
+			return []records.SessionRecord{{ID: "abc", Address: "box/web/1", Folder: "web"}}, nil
 		}))
 	}}
 	h, ev := start(t, coretest.Options{Folders: []string{"web"}}, sessions)

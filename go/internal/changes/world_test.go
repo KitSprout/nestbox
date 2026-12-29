@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
@@ -105,7 +106,7 @@ type others struct {
 	help string
 	// sessions, when set, are the recorded sessions, as the
 	// sessions module reads them.
-	sessions []core.SessionRecord
+	sessions []records.SessionRecord
 	// says, when set, is what the module says of a changed setting.
 	says func(key, folder string) string
 	// noKey: the status says this build has no release key, as the
@@ -130,7 +131,7 @@ func (o *others) Declare(d *decl.Decl) {
 func (o *others) Start(c core.Core) error {
 	o.c = c
 	if o.sessions != nil {
-		c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) { return o.sessions, nil }))
+		c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) { return o.sessions, nil }))
 	}
 	c.Contribute(core.SettingPart(func(key, folder string) string {
 		if o.says == nil {

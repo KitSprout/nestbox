@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
@@ -213,11 +214,11 @@ func (s *Service) sendOp(call *core.Call) {
 		return
 	}
 	if !slices.ContainsFunc(a.Targets(), throughExtension) {
-		core.WithLogin(s.c, call, func() { s.send(call, a) })
+		records.WithLogin(s.c, call, func() { s.send(call, a) })
 		return
 	}
 	call.Later()
-	core.Extensions(s.c).Fresh("", func() { core.WithLogin(s.c, call, func() { s.send(call, a) }) })
+	core.Extensions(s.c).Fresh("", func() { records.WithLogin(s.c, call, func() { s.send(call, a) }) })
 }
 
 // throughExtension says whether what a message is written to is an extension's.
@@ -337,7 +338,7 @@ func (s *Service) reply(call *core.Call) {
 	if !ok {
 		return
 	}
-	core.WithLogin(s.c, call, func() { s.replyTo(call, a, from) })
+	records.WithLogin(s.c, call, func() { s.replyTo(call, a, from) })
 }
 
 func (s *Service) replyTo(call *core.Call, a ReplyArgs, from Sender) {
@@ -382,7 +383,7 @@ func (s *Service) sentStatus(call *core.Call) {
 	if !ok {
 		return
 	}
-	core.WithLogin(s.c, call, func() { s.status(call, a, from) })
+	records.WithLogin(s.c, call, func() { s.status(call, a, from) })
 }
 
 // status answers sentStatus once the account in use is known.

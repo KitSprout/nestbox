@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/tables"
@@ -121,7 +122,7 @@ func entryOf(c core.Core, tx *store.Tx, r record) (messaging.Entry, error) {
 	for _, l := range r.Looked {
 		e.Looked = append(e.Looked, l.Session)
 	}
-	e.Addresses = Row{Status: r.Status}.WithAddresses(core.SessionAddresses(c, tx)).SessionAddresses
+	e.Addresses = Row{Status: r.Status}.WithAddresses(records.SessionAddresses(c, tx)).SessionAddresses
 	switch r.Source.Type {
 	case SourceSession, SourceFolder:
 		e.SenderID = r.Source.ID
