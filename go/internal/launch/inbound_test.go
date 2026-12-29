@@ -105,30 +105,29 @@ func TestAModeSetInClaudeCodesOwnSettingsCountsForTheLine(t *testing.T) {
 	}
 }
 
-func TestASubscriptionThatBringsMessagesInByItselfLetsTheLineInFromTheNextStart(t *testing.T) {
+func TestWhereNestboxBeginsTurnsByItselfTheLineIsLetInFromTheNextStart(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct{ host, folders, key string }{
-		"the host default": {"defaults.subscribe = [{when = \"auto\"}]\n", bypassWeb, "defaults.subscribe"},
-		"the folder's own": {"", "[[folder]]\nshort = \"web\"\npath = \"/w\"\npermission_mode = \"bypassPermissions\"\nsubscribe = [{when = \"ask\"}]\n" +
-			"[[folder]]\nshort = \"docs\"\npath = \"/d\"\n", "folder.subscribe"},
-	} {
-		w := newWorld(t, "web", "docs")
-		w.writeSettings("defaults.subscribe = [\"messages\"]\n", bypassWeb)
-		w.restartNow("web")
-		if strings.Contains(w.serviceFile("web"), "crossSessionInbound") {
-			t.Fatalf("%s: let in for a subscription at the next turn", name)
+	w := newWorld(t, "web", "docs")
+	w.writeSettings("", bypassWeb)
+	w.restartNow("web")
+	if strings.Contains(w.serviceFile("web"), "crossSessionInbound") {
+		t.Fatal("let in where nestbox begins no turn")
+	}
+	w.turns = map[string]bool{"web": true, "docs": true}
+	for _, key := range []string{"defaults.subscribe", "folder.subscribe", "entry.subscribe"} {
+		if got := w.c.SettingSays(key, "web"); got != "Where permission questions are skipped messages come in by themselves or are asked about only from the service's next start: web." {
+			t.Fatalf("%s: the answer %q", key, got)
 		}
-		w.writeSettings(c.host, c.folders)
-		if got := w.c.SettingSays(c.key, "web"); got != "Where permission questions are skipped messages come in by themselves or are asked about only from the service's next start: web." {
-			t.Fatalf("%s: the answer %q", name, got)
-		}
-		w.restartNow("web")
-		if !strings.Contains(w.serviceFile("web"), `"crossSessionInbound": "accept"`) || !core.TakesLine(w.c, "web", "bypassPermissions") {
-			t.Fatalf("%s: not let in after the start:\n%s", name, w.serviceFile("web"))
-		}
-		if got := w.c.SettingSays(c.key, "web"); got != "" {
-			t.Fatalf("%s: the answer after the start: %q", name, got)
-		}
+	}
+	if got := w.c.SettingSays("skillOverrides.subscribe", ""); got != "" {
+		t.Fatalf("a setting of Claude Code's own: the answer %q", got)
+	}
+	w.restartNow("web")
+	if !strings.Contains(w.serviceFile("web"), `"crossSessionInbound": "accept"`) || !core.TakesLine(w.c, "web", "bypassPermissions") {
+		t.Fatalf("not let in after the start:\n%s", w.serviceFile("web"))
+	}
+	if got := w.c.SettingSays("folder.subscribe", "web"); got != "" {
+		t.Fatalf("the answer after the start: %q", got)
 	}
 }
 

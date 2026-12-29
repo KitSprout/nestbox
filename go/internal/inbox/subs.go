@@ -50,6 +50,17 @@ func (m *Module) subsOf(tx *store.Tx, folder, session string) []events.Subscript
 	return append(subs, own...)
 }
 
+// deliveryOf is the list in effect for a folder, for the modules that ask.
+func (m *Module) deliveryOf(folder string) core.Delivery {
+	items, subs, _ := events.EffectiveSubscriptions(m.c.Settings(), folder, core.EntryFolder)
+	if items == nil {
+		items = []any{}
+	}
+	return core.Delivery{Items: items, Turns: slices.ContainsFunc(subs, func(s events.Subscription) bool {
+		return s.When == events.WhenAuto || s.When == events.WhenAsk
+	})}
+}
+
 // class is how a message stands to a session: sent to it directly, sent
 // to its folder (for the entry also to the host, and untargeted ones that
 // fell to it), or not for it.

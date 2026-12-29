@@ -47,6 +47,7 @@ var defaultContributors = []contributor{
 	{"LineTaker", "reader", "whether a session in a permission mode takes a line from outside"},
 	{"CapabilityReader", "reader", "what is known of a capability of a Claude Code version"},
 	{"SubscriptionReader", "reader", "what a session subscribed to itself"},
+	{"DeliveryReader", "reader", "what is set to come into a folder's sessions"},
 	{"ExtensionReader", "reader", "the installed extensions, and the hand-over of an item or a report to one's program"},
 	{"KeepPart", "refused content", "the place where the content of a refused input is kept"},
 	{"BeforeHello", "hello check", "a check that a new warden passes before it answers the keeper"},

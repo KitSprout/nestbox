@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/events"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 )
@@ -41,6 +42,10 @@ func (programKeys) Declare(d *decl.Decl) {
 
 func (p programKeys) Start(c core.Core) error {
 	c.Contribute(core.BootReader(func(answer func(string)) { answer("on") }))
+	c.Contribute(core.DeliveryReader(func(folder string) core.Delivery {
+		items, _, _ := events.EffectiveSubscriptions(c.Settings(), folder, core.EntryFolder)
+		return core.Delivery{Items: items}
+	}))
 	for f, v := range p.versions {
 		c.Publish(facts.SetClaudeVersion(ipc.Folder(f), v))
 	}

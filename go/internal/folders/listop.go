@@ -4,8 +4,6 @@ import (
 	"time"
 
 	"nestbox/internal/core"
-	"nestbox/internal/events"
-	"nestbox/internal/settings"
 )
 
 // listSchema is the version of the list's reply.
@@ -45,12 +43,11 @@ type ListedExpiry struct {
 
 // listOp answers the folder list from the settings in force.
 func (m *Module) listOp(call *core.Call) {
-	set := m.c.Settings()
 	rep := ListReply{Schema: listSchema, Host: m.c.Host(),
 		Folders: []ListedFolder{{Short: core.EntryFolder, Path: m.c.Layout().Entry, State: stateEnabled,
-			Subscribe: subscriptionsOf(set, core.EntryFolder)}}}
+			Subscribe: core.DeliveryOf(m.c, core.EntryFolder).Items}}}
 	for _, e := range m.list() {
-		f := ListedFolder{Short: e.Short, Path: e.Path, State: stateDisabled, Subscribe: subscriptionsOf(set, e.Short)}
+		f := ListedFolder{Short: e.Short, Path: e.Path, State: stateDisabled, Subscribe: core.DeliveryOf(m.c, e.Short).Items}
 		if e.Enabled {
 			f.State = stateEnabled
 		}
@@ -60,13 +57,4 @@ func (m *Module) listOp(call *core.Call) {
 		rep.Folders = append(rep.Folders, f)
 	}
 	call.Reply(rep)
-}
-
-// subscriptionsOf is the subscription list in effect for a folder, as written.
-func subscriptionsOf(set *settings.Set, folder string) []any {
-	items, _, _ := events.EffectiveSubscriptions(set, folder, core.EntryFolder)
-	if items == nil {
-		return []any{}
-	}
-	return items
 }
