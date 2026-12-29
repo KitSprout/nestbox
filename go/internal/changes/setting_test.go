@@ -74,13 +74,13 @@ func TestAChangeOfAServicesFirstSessionSaysWhatItCosts(t *testing.T) {
 
 func TestAStartOptionFromTheEntryAppliesOnlyOnceConfirmedAndRestartsWhenIdle(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "")
+	w := newWorldWith(t, "", &others{spec: true})
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.permission_mode", "value": "plan", "folder": "web"}))
 	if !p.NeedsConfirm || p.State != "pending" {
 		t.Fatalf("not pending: %+v", p)
 	}
-	for _, want := range []string{"for web", "folder.permission_mode", "next restart", "created afterwards"} {
+	for _, want := range []string{"for web", "folder.permission_mode", "Applies by restarting web when it is idle.", "created afterwards"} {
 		if !strings.Contains(p.Statement, want) {
 			t.Fatalf("the description lacks %q:\n%s", want, p.Statement)
 		}
@@ -372,7 +372,7 @@ func TestAnUnrecognizedStartOptionIsAcceptedWaitsForTheFolderToBeIdleAndThenSays
 	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting,
 		map[string]any{"key": "folder.service.extra_flags", "value": `["--not-a-known-option"]`, "folder": "web", "now": false}))
-	if !p.NeedsConfirm || !strings.Contains(p.Statement, "next restart") {
+	if !p.NeedsConfirm || !strings.Contains(p.Statement, "Applies by restarting web when it is idle.") {
 		t.Fatalf("proposal %+v", p)
 	}
 	w.confirmInEntry(p)

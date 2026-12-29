@@ -58,7 +58,8 @@ func (m *Module) startMode(folder string) string {
 }
 
 // letsIn reports whether the settings file of the folder's service is to let
-// the line in.
+// the line in, by the settings in force: a change of what messages bring in holds
+// at once, and is no reason to restart a service for what stands of it in the file.
 func (m *Module) letsIn(folder, dir string) bool {
 	if question.After.Get(m.c.Settings()).Off && !bySelf(m.c.Settings(), folder) {
 		return false

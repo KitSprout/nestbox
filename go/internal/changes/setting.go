@@ -158,7 +158,7 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	case t.service == core.EntryFolder:
 		targetText = "the entry"
 	}
-	timing := effectText(t.key.Effect(), sc.Now)
+	timing := m.reach(cur, next).timing(t.key.Effect(), sc.Now)
 	notes := append(modeNotes(t, now), startNotes(t, old, now)...)
 	since := m.setSince(r.RevertOf, t, old)
 	sentence, lines := m.settingText(t, old, now, timing, since, notes)
@@ -367,36 +367,6 @@ func orDefault(s string) string {
 	return s
 }
 
-// effectText says when a key's change takes effect.
-func effectText(e decl.Effect, now bool) string {
-	switch e {
-	case decl.AtRestart:
-		if now {
-			return "now: the service restarts at once"
-		}
-		return "at the service's next restart, which nestbox arranges when the folder is idle"
-	case decl.AtNextStart:
-		return "at each service's next start; no restart is arranged"
-	case decl.WhenIdle:
-		return "when the folder is idle"
-	}
-	return "now"
-}
-
-// timingOf says when a set of changes takes effect: the latest of them.
-func timingOf(d []settings.Change) string {
-	worst := decl.Now
-	for _, c := range d {
-		if c.Key == nil {
-			return "after a restart, as it has start options this version does not recognise"
-		}
-		if c.Key.Effect() > worst {
-			worst = c.Key.Effect()
-		}
-	}
-	return effectText(worst, false)
-}
-
 // startOptionProblems are the checks of start options before a change is
 // applied, for each service the new settings reach: an option nestbox sets
 // itself, an option in blacklist.flags, and what the settings newly need and the
@@ -517,7 +487,7 @@ func (m *Module) applySetting(a *change.Applying) {
 		a.Fail(err)
 		return
 	}
-	m.effects(m.c.SettingsFiles().Registry().Diff(before, m.c.Settings()), a.Change.ID, sc.Now)
+	m.effects(before, true, a.Change.ID, sc.Now)
 	a.Done()
 }
 
@@ -580,94 +550,6 @@ func undone(sc stored.Setting, old, now string) (stored.Setting, bool) {
 	}
 	back := stored.Setting{Key: sc.Key, Folder: sc.Folder, Add: items(values.Missing(was, is)), Drop: items(values.Missing(is, was))}
 	return back, (len(back.Add) == 0) != (len(back.Drop) == 0)
-}
-
-// effects arranges what applied settings need: a start option restarts its
-// service when the folder is idle (every service for a host default), with
-// the fall-back watched; other keys apply as their modules read them.
-func (m *Module) effects(d []settings.Change, changeID string, now bool) {
-	services := map[string]bool{}
-	for _, c := range d {
-		if c.Key != nil && c.Key.Effect() != decl.AtRestart {
-			continue
-		}
-		switch {
-		case c.Folder != "":
-			services[c.Folder] = true
-		case c.Key != nil && c.Key.Scope() == decl.Entry:
-			services[core.EntryFolder] = true
-		case c.File == settings.HostFile:
-			for _, f := range m.c.Facts().Folders() {
-				services[f] = true
-			}
-		}
-	}
-	for f := range services {
-		previous := m.previousOptions(changeID, f)
-		for _, wt := range m.c.Services().Waits(ipc.Folder(f)) {
-			// The action replaces one still waiting, whose options never ran:
-			// the values before that one are the ones that worked.
-			if wt.Kind == whenidle.Apply && wt.Module == Name && wt.Name == stored.CallbackApplied {
-				var waiting stored.Applied
-				_ = json.Unmarshal(wt.Data, &waiting)
-				maps.Copy(previous, waiting.Previous)
-			}
-		}
-		data, _ := json.Marshal(stored.Applied{Change: changeID, Previous: previous})
-		m.c.Services().WhenIdle(ipc.Folder(f), whenidle.Action{Kind: whenidle.Apply, Name: stored.CallbackApplied, Reason: restartApply, Data: data, Now: now, OnPurpose: true})
-	}
-}
-
-// restartApply is the restart reason of start options, their fall-back
-// included.
-const restartApply = "apply"
-
-// previousOptions are the folder's start options before the change, as the
-// change recorded them.
-func (m *Module) previousOptions(changeID, folder string) map[string]string {
-	out := map[string]string{}
-	recs, _ := m.c.Changes().Records()
-	for _, r := range recs {
-		if r.ID != changeID {
-			continue
-		}
-		switch r.Kind {
-		case KindSetting:
-			var sc stored.Setting
-			_ = json.Unmarshal([]byte(r.Content), &sc)
-			if t, err := m.resolve(sc); err == nil && (t.service == folder || t.service == "") {
-				out[t.key.Name()] = r.Old
-			}
-		case KindDirectEdit, KindMany:
-			// These record each key they changed.
-			var d stored.DirectDetails
-			_ = json.Unmarshal([]byte(r.Details), &d)
-			for _, kc := range d.Keys {
-				if m.optionOf(kc, folder) {
-					out[kc.Name] = kc.Old
-				}
-			}
-		}
-	}
-	return out
-}
-
-// optionOf reports whether a key a direct edit changed is a start option of
-// folder's service.
-func (m *Module) optionOf(kc stored.KeyChange, folder string) bool {
-	k, ok := values.KeyNamed(m.c, kc.Name)
-	if !ok || k.Effect() != decl.AtRestart {
-		return false
-	}
-	switch k.Scope() {
-	case decl.Folder:
-		return kc.Folder == folder
-	case decl.Entry:
-		return folder == core.EntryFolder
-	case decl.Host:
-		return true
-	}
-	return false
 }
 
 // apply is a start-option change whose service is watched after its restart.
@@ -860,6 +742,11 @@ func (m *Module) fallBack(folder, why string) {
 			if _, out := ap.Previous[n.Key]; out && (n.Folder == folder || n.Folder == "" && folder == core.EntryFolder) {
 				lacks = append(lacks, n.What())
 			}
+		}
+	}
+	if ap.Change != "" {
+		for _, id := range m.setBy(folder, ap.Previous) {
+			m.c.Changes().FellBack(id)
 		}
 	}
 	var put []string

@@ -308,7 +308,7 @@ func Without(set *settings.Set, folder string, lacking []claudecheck.Need) map[s
 // environment and its terminal setting, and puts its settings file in place
 // when the spec is the one being sent.
 func (m *Module) specPart(folder string, d *core.SpecDraft) {
-	if !m.login.have {
+	if !m.login.have && !d.Comparing { // in a comparison it is the same on both sides
 		m.readLogin()
 		d.WaitFor(launchspec.WaitsForEnvironment, "the login shell's environment is not read yet")
 		return
@@ -316,14 +316,16 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	if d.Sending && m.heldForVariable(folder) {
 		m.refreshLogin()
 	}
-	s := m.c.Settings()
+	s := d.Settings
 	o := optionsOf(s, folder)
 	if o.noFirst && d.Exe != "" {
 		if _, known := core.Capability(m.c, d.ClaudeVersion, "keep_environment"); !known {
 			// It is a matter of some tenths of a second. Nothing is wrong with the
 			// Claude Code: what the settings ask of it cannot be settled yet.
 			d.WaitFor(launchspec.WaitsForSettings, "it is not known yet whether this Claude Code version can start without a session")
-			return
+			if !d.Comparing {
+				return
+			}
 		}
 		// A version in use that lacks one of the two goes on being used, and starts
 		// the service with a session.
@@ -337,10 +339,12 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	if folder == core.EntryFolder {
 		role = "entry"
 	}
-	env := buildServiceEnv(m.inherited(role))
+	env := buildServiceEnv(m.inherited(s, role))
 	file := buildServiceFile(fileInput{lay: m.c.Layout(), tools: m.tools, block: env.Block,
 		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(folder, d.Cwd)})
-	if err := m.place(folder, d, file); err != nil {
+	if d.Comparing {
+		// Only the content counts.
+	} else if err := m.place(folder, d, file); err != nil {
 		d.WaitFor(launchspec.WaitsForSettings, "the service settings file could not be put in place")
 		return
 	}
@@ -420,8 +424,8 @@ func (m *Module) readLogin() {
 
 // inherited is what a service's environment is made from; role is that of a
 // service that runs Claude Code.
-func (m *Module) inherited(role string) envInput {
-	return envInput{login: m.login.vars, exclude: keyEnvExclude.Get(m.c.Settings()), lay: m.c.Layout(),
+func (m *Module) inherited(s *settings.Set, role string) envInput {
+	return envInput{login: m.login.vars, exclude: keyEnvExclude.Get(s), lay: m.c.Layout(),
 		environment: m.c.Environment(), version: m.c.Version(), role: role}
 }
 
@@ -429,7 +433,7 @@ func (m *Module) inherited(role string) envInput {
 // the login shell was read.
 func (m *Module) publishEnviron() {
 	if m.login.have && m.c.SettingsFiles().InForce() { // env.exclude is known
-		m.c.Publish(facts.SetEnviron(inheritedEnv(m.inherited(""))))
+		m.c.Publish(facts.SetEnviron(inheritedEnv(m.inherited(m.c.Settings(), ""))))
 	}
 }
 
