@@ -478,6 +478,8 @@ func TestAKeyUnderBothNamesIsToldWithTheResultOfTheSwitch(t *testing.T) {
 
 // A conversion of files that was cut after some of them goes on from there, and
 // keeps the copy of the former form.
+//
+//gate:slow it converts the data of a whole release twice, one after the other
 func TestAConversionThatFindsSomeFilesConvertedLeavesThemAndTheirFormerCopies(t *testing.T) {
 	t.Parallel()
 	once, cut := releaseLocation(t, "0.4.1"), releaseLocation(t, "0.4.1")
