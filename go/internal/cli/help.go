@@ -44,7 +44,7 @@ func help(r *console.Run, args []string) int {
 	if _, _, own := r.Table.Find(asked); !own && len(r.Table.Under(asked)) == 0 {
 		switch x, e := extcmd.Find(r, asked[0]); {
 		case e != nil:
-			return r.PrintError(e)
+			return r.PrintError(extcmd.Unknown(asked[0], e))
 		case x != nil && x.Version == "":
 			return extcmd.Problem(r, x)
 		}

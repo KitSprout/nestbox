@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
+	"nestbox/internal/textfmt"
 )
 
 // codeExtension is the reason code of an extension's command that failed.
@@ -110,6 +111,14 @@ func Find(r *console.Run, name string) (*extension.Listed, *api.Error) {
 	}
 	add(r, &rows[0])
 	return &rows[0], nil
+}
+
+// Unknown is the error e of Find for a word that is no command of nestbox's own: an
+// extension's or a slip of the hand, so it names the word before the reason.
+func Unknown(word string, e *api.Error) *api.Error {
+	told := *e
+	told.Message = fmt.Sprintf("%q is no command of nestbox's own, and which extensions there are is not known: %s", word, textfmt.DiagnosticText(e.Message)) + "."
+	return &told
 }
 
 func add(r *console.Run, x *extension.Listed) {

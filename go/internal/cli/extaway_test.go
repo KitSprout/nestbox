@@ -38,13 +38,18 @@ func TestWithoutTheWardenAnExtensionsCommandsSayWhyAndTheHelpGoesOn(t *testing.T
 	} {
 		e := without(c.err)
 		for _, args := range [][]string{{"demo", "list"}, {"demo", "list", "--all", "-q"}, {"demo"}, {"demo", "--help"}, {"extensions"}, {"extensions", "-v"}, {"help", "demo"}, {"help", "demo", "list"}, {"nope"}} {
-			if code, out, errOut := runDemo(e, args...); code != api.ExitWardenDown || out != "" || errOut != c.errOut {
-				t.Errorf("%s: %q: exit %d\n%s%s\nwant\n%s", name, args, code, out, errOut, c.errOut)
+			want := c.errOut
+			if word := strings.TrimPrefix(strings.Join(args, " "), "help "); !strings.HasPrefix(word, "extensions") {
+				word, _, _ = strings.Cut(word, " ")
+				want = strings.Replace(want, "error: ", `error: "`+word+`" is no command of nestbox's own, and which extensions there are is not known: `, 1)
+			}
+			if code, out, errOut := runDemo(e, args...); code != api.ExitWardenDown || out != "" || errOut != want {
+				t.Errorf("%s: %q: exit %d\n%s%s\nwant\n%s", name, args, code, out, errOut, want)
 			}
 		}
 		code, out, _ := runDemo(e, "demo", "list", "--json")
 		var failed struct{ Error api.Error }
-		if err := json.Unmarshal([]byte(out), &failed); code != api.ExitWardenDown || err != nil || failed.Error.Code != console.CodeWardenDown {
+		if err := json.Unmarshal([]byte(out), &failed); code != api.ExitWardenDown || err != nil || failed.Error.Code != console.CodeWardenDown || !strings.HasPrefix(failed.Error.Message, `"demo" is no command`) {
 			t.Errorf("%s: as JSON: exit %d %s", name, code, out)
 		}
 		for _, args := range [][]string{{"help"}, {"help", "all"}} {
