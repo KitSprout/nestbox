@@ -312,7 +312,7 @@ func (m *Module) applySet(a *change.Applying) {
 	var c extension.SetContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &c)
 	d, name, id, lay := detailsOf(a.Change), c.Extension, a.Change.ID, m.c.Layout()
-	m.free(a, name, func() {
+	m.free(a, func() {
 		x, now, ok := m.book.Now(name)
 		if ok && x.Manifest != nil && a.Progress() != "" && now.Revision == d.From+1 && string(kept(open(now.Record, x.Manifest))) == string(kept(chosen(d.After))) {
 			m.book.Changed(name) // it was written, and that not recorded
@@ -342,20 +342,7 @@ func (m *Module) applySet(a *change.Applying) {
 			return
 		}
 		a.Step(stepSecrets)
-		if next.Messages != nil && now.Messages != nil {
-			next.Messages.Credential = now.Messages.Credential
-		}
-		m.files(name, func() error {
-			if err := extension.PutInForce(lay, name, id, d.Secrets); err != nil {
-				return err
-			}
-			if s := next.Messages; s != nil && !s.Holds(extension.Credential(lay, name)) {
-				hash, err := extension.IssueCredential(lay, name)
-				s.Credential = hash
-				return err
-			}
-			return nil
-		}, func(err error) {
+		m.files(func() error { return extension.PutInForce(lay, name, id, d.Secrets) }, func(err error) {
 			if err == nil {
 				if err = m.unchanged(name, d); err != nil {
 					m.refuse(a, name, err)

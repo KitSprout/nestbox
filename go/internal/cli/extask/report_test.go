@@ -1,6 +1,7 @@
 package extask
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,13 +76,13 @@ func TestSetShowsWhatWasChosenForTheReportAndNoWhereNothingWas(t *testing.T) {
 
 func TestAVersionThatGainsTheReportAsks(t *testing.T) {
 	x := &extension.Installed{Name: "notes", Manifest: &manifest.Manifest{}}
-	rec, _, now, missing, asks := Carry(x, reporter(t, ""))
-	if !asks || missing != "" || now.Report == nil || !now.Report.On || now.Report.Every != time.Hour || rec.Report != nil {
-		t.Errorf("gained: asks %v, missing %q, %+v, the record %+v", asks, missing, now.Report, rec.Report)
+	g := extension.Gain(x, x.Manifest, reporter(t, ""))
+	if !slices.Contains(g.Labels, "Gets a report of this host") || g.Record.Report == nil || !g.Record.Report.On || g.Record.Report.Every != time.Hour {
+		t.Errorf("gained: %+v", g)
 	}
 	x.Record.Report = &manifest.ReportChoice{Every: time.Hour}
-	if _, _, now, _, asks = Carry(x, reporter(t, "")); asks || now.Report == nil || now.Report.On {
-		t.Errorf("chosen before: asks %v, %+v", asks, now.Report)
+	if g := extension.Gain(x, x.Manifest, reporter(t, "")); len(g.Labels) != 0 || g.Record.Report.On {
+		t.Errorf("chosen before: %+v", g)
 	}
 }
 

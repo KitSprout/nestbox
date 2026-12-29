@@ -43,9 +43,7 @@ func (w *world) takes(name string, kinds []string, from ...string) string {
 
 func (w *world) changed(name string) {
 	w.t.Helper()
-	if r := w.h.Call(coretest.Terminal(), false, extension.OpChanged, extension.ChangedArgs{Extension: name}); !r.OK {
-		w.t.Fatal(r.Error)
-	}
+	core.Extensions(w.c).Changed(name)
 	w.h.Settle()
 }
 

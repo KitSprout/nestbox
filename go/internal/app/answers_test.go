@@ -129,6 +129,12 @@ func TestEveryCommandOfAChangeAnswersWithTheChangeAsItIsShown(t *testing.T) {
 			if !c.OfChange() || c.Op == "" {
 				continue
 			}
+			if c.Name == "extensions update" { // as many changes as there is something new for, or none
+				if c.JSON != nil {
+					t.Error("nestbox extensions update: one form for several changes")
+				}
+				continue
+			}
 			n++
 			answer, err := c.Public(given, "studio", decl.Pick{}, 0)
 			if err != nil {

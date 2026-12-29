@@ -63,6 +63,8 @@ CREATE TABLE extensions_targets (
 	PRIMARY KEY (extension, pos)
 );
 CREATE INDEX extensions_targets_name ON extensions_targets (scheme, name);`},
+	// moving notes a move of its data while an update or a way back lasts.
+	{Version: 2, SQL: `ALTER TABLE extensions_installed ADD COLUMN moving TEXT NOT NULL DEFAULT '';`},
 }
 
 // choices are what the user chose, as the column holds it: the object that is shown,
@@ -188,7 +190,7 @@ func ms(t time.Time) int64 {
 // Load reads every row, by the extension's name.
 func Load(tx *store.Tx) (map[string]extension.Row, error) {
 	q, err := tx.Query(`SELECT name, revision, built_from, source_kind, source, version, previous_version, environment, previous_environment,
-		added_at, manifest, credential, choices, failure, unread, unsettled FROM extensions_installed`)
+		added_at, manifest, credential, choices, failure, unread, unsettled, moving FROM extensions_installed`)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +201,7 @@ func Load(tx *store.Tx) (map[string]extension.Row, error) {
 		var added int64
 		var r extension.Row
 		if err := q.Scan(&name, &r.Revision, &r.BuiltFrom, &r.Source.Kind, &r.Source.Address, &r.Version, &r.Previous, &r.Environment, &r.PreviousEnvironment,
-			&added, &r.Manifest, &credential, &chosen, &r.Failure, &r.Unread, &r.Unsettled); err != nil {
+			&added, &r.Manifest, &credential, &chosen, &r.Failure, &r.Unread, &r.Unsettled, &r.Moving); err != nil {
 			return nil, err
 		}
 		if added != 0 {
@@ -251,9 +253,9 @@ func saved(name string, r extension.Row) (query string, args []any) {
 	}
 	chosen, _ := json.Marshal(choicesOf(r.Record))
 	return `INSERT OR REPLACE INTO extensions_installed (name, revision, built_from, source_kind, source, version, previous_version, environment,
-		previous_environment, added_at, manifest, credential, choices, failure, unread, unsettled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		previous_environment, added_at, manifest, credential, choices, failure, unread, unsettled, moving) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		[]any{name, r.Revision, r.BuiltFrom, r.Source.Kind, r.Source.Address, r.Version, r.Previous, r.Environment, r.PreviousEnvironment, ms(r.Added), r.Manifest,
-			credential, string(chosen), r.Failure, r.Unread, r.Unsettled}
+			credential, string(chosen), r.Failure, r.Unread, r.Unsettled, r.Moving}
 }
 
 // Remove takes the row of the extension name away, with the targets it registered.

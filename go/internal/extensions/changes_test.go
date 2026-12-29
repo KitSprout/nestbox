@@ -68,7 +68,8 @@ func newChanging(t *testing.T, o coretest.Options) *world {
 			before(lay)
 		}
 	}
-	w.Harness = coretest.New(t, o, w, extensions.New())
+	w.mod = extensions.New()
+	w.Harness = coretest.New(t, o, w, w.mod)
 	w.Settle()
 	return w
 }
@@ -459,22 +460,9 @@ func TestAChangeIsMadeOfTheExtensionItWasStatedFor(t *testing.T) {
 	if e != nil || w.state(one.ID).State != "superseded" {
 		t.Errorf("%+v, the first is %s", e, w.state(one.ID).State)
 	}
-	// While a command prepares it, nothing else is asked for it.
-	unlock, err := extension.TryLockExtension(w.Layout, "chat")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, e := w.propose(extension.KindSet, off); e == nil || e.Message != "Chat is being prepared; try again when it is done." {
-		t.Errorf("while it is prepared: %+v", e)
-	}
 	w.Confirm("e", two.ID)
-	if s := w.state(two.ID); s.State != "applying" || w.row("chat").Revision == 0 {
-		t.Errorf("confirmed meanwhile: %+v", s)
-	}
-	unlock()
-	w.Advance(time.Minute)
 	if s := w.state(two.ID); s.State != "applied" || w.row("chat").Revision != 0 {
-		t.Errorf("after it: %+v", s)
+		t.Errorf("the second: %+v", s)
 	}
 }
 
