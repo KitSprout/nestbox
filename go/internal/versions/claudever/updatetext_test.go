@@ -30,8 +30,13 @@ func TestUpdateNowAnswersStableFieldsUnderClaude(t *testing.T) {
 		t.Fatalf("parts %+v", u.Parts)
 	}
 	st, ok := u.Parts[0].State.(map[string]any)
-	if !ok || st["checking"] != true || st["channel"] == "" {
+	if !ok || st["checking"] != true {
 		t.Errorf("the fields: %+v", u.Parts[0].State)
+	}
+	// The channel is read with the check, so the answer cannot name it: it would
+	// be that of the check before.
+	if _, named := st["channel"]; named || u.Parts[0].Text != "Claude Code is being checked for a new version." {
+		t.Errorf("the answer: %+v", u.Parts[0])
 	}
 }
 

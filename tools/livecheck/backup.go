@@ -185,7 +185,7 @@ func (l *live) afterRestore(r Result) []string {
 	res, p := l.call(false, "changes", "--all", "--json")
 	if out = append(out, p...); ended(res) {
 		d, _ := parseChanges(res.Stdout)
-		if !hasApplied(d, "restore") {
+		if !hasApplied(d, "backup_restore") {
 			out = append(out, "changes --all --json records no applied restore")
 		}
 	}
