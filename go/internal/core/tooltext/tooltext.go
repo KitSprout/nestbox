@@ -31,6 +31,8 @@ type Text struct {
 	filtered bool   // an argument narrows the list
 	limit    int    // the most rows shown; 0 for all
 	Before   string // a line in front of the text
+	// After gives the paragraph below it, of the reply; nil for none.
+	After func(json.RawMessage) string
 }
 
 // notFilters are the arguments of a list's tool that narrow nothing.
@@ -88,6 +90,10 @@ func (t *Text) Of(data any) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	after := ""
+	if t.After != nil {
+		after = t.After(reply)
+	}
 	c := t.command
 	answered := c.JSON != nil && c.Shaped() && !c.TextOfReply
 	if answered {
@@ -101,8 +107,15 @@ func (t *Text) Of(data any) (string, error) {
 		out.Line(0, 0, t.Before)
 		out.Blank()
 	}
+	below := func() {
+		if after != "" {
+			out.Blank()
+			out.Line(0, 0, after)
+		}
+	}
 	if c.List == nil {
 		err = c.Render(reply, out)
+		below()
 		return b.String(), err
 	}
 	member := c.List.Rows
@@ -129,6 +142,7 @@ func (t *Text) Of(data any) (string, error) {
 	if more := total - len(rows); more > 0 {
 		out.Line(0, 0, fmt.Sprintf("... %d more (limit takes up to %d)", more, coredecl.ListMaxRows))
 	}
+	below()
 	return b.String(), nil
 }
 

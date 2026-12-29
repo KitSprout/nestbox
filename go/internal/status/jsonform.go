@@ -2,6 +2,7 @@ package status
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 )
@@ -17,7 +18,7 @@ type jsonForm struct {
 	ClaudeCode     claudeForm      `json:"claude_code" doc:"the Claude Code in use"`
 	Keeper         keeperForm      `json:"keeper" doc:"the process that keeps the services running"`
 	Logins         []loginForm     `json:"logins" doc:"the logins in use, as in nestbox login"`
-	Unread         *unreadForm     `json:"unread_messages" doc:"messages left lying in the inbox"`
+	Inbox          *inboxForm      `json:"inbox" doc:"the messages that wait in the inbox; null when the nestbox that runs does not give it"`
 	LateReports    *int            `json:"late_reports" doc:"how many extensions did not get their report in time"`
 	LateExtensions []string        `json:"late_report_extensions" doc:"their names"`
 	Extensions     *extensionsForm `json:"extensions" doc:"the installed extensions; null when the nestbox that runs does not give it"`
@@ -62,9 +63,33 @@ type loginForm struct {
 	ReadAt         *time.Time `json:"observed_at" as:"read_at" doc:"when it was read"`
 }
 
-type unreadForm struct {
-	Count     int            `json:"count" doc:"how many messages have been unread for longer than inbox.unread_warn_after"`
-	PerTarget map[string]int `json:"per_target" doc:"how many of them are for each address"`
+type inboxForm struct {
+	Unclaimed  int            `json:"unclaimed" doc:"how many messages nobody has, as nestbox inbox --unclaimed lists them"`
+	Failed     int            `json:"failed" doc:"how many could not be delivered"`
+	Unread     int            `json:"unread" doc:"how many are unread, the unclaimed ones included"`
+	ByReason   map[string]int `json:"unclaimed_by_reason" doc:"how many are unclaimed for each reason, as in nestbox inbox"`
+	PerTarget  map[string]int `json:"unread_per_target" doc:"how many of the unread are for each address"`
+	NoSession  int            `json:"items_without_session" doc:"how many items of the delivery lists bring messages in and name no session, so that what is sent to a folder alone waits"`
+	New        newForm        `json:"new_sessions" doc:"the sessions opened for messages"`
+	SenderOnly *bool          `json:"entry_sender_only" doc:"whether the entry is given only the number of messages and their senders"`
+	Blocked    *blockedForm   `json:"blocked" doc:"the kept content of refused messages, as nestbox blocked lists it"`
+	NotRead    []string       `json:"not_read" doc:"the names of the fields of this object that could not be read"`
+}
+
+type newForm struct {
+	Working int `json:"working" doc:"how many are in the turn of their messages"`
+	Waiting int `json:"waiting" doc:"how many messages wait until one is opened for them"`
+}
+
+type blockedForm struct {
+	Count    int        `json:"count" doc:"how many are kept"`
+	Bytes    int        `json:"bytes" doc:"their size"`
+	OldestAt *time.Time `json:"oldest_at" doc:"when the oldest was refused"`
+	Caps     struct {
+		EntryKB   any `json:"max_entry_kb" doc:"blocked.max_entry_kb, or off" is:"number or text"`
+		TotalMB   any `json:"total_mb" doc:"blocked.total_mb, or off" is:"number or text"`
+		Retention any `json:"retention" doc:"blocked.retention, or off" is:"text"`
+	} `json:"caps" doc:"the limits in force"`
 }
 
 type folderForm struct {
@@ -120,7 +145,8 @@ type statusEntry struct {
 }
 
 // verboseFields are the documented fields that come only with --verbose.
-var verboseFields = []string{"claude_code.missing", "logins.source", "logins.read_at", "unread_messages.per_target", "late_report_extensions", "extensions",
+var verboseFields = []string{"claude_code.missing", "logins.source", "logins.read_at", "inbox.unread", "inbox.unclaimed_by_reason", "inbox.unread_per_target", "inbox.items_without_session",
+	"inbox.new_sessions", "inbox.entry_sender_only", "inbox.blocked", "late_report_extensions", "extensions",
 	"events.updated_at", "limits", "sources"}
 
 // words are the fields of the host and of a folder that are a name or a state,
@@ -155,6 +181,7 @@ func answer(reply json.RawMessage, _ bool) (any, error) {
 		}
 		delete(out, "claude_missing")
 	}
+	notRead = inInbox(out, notRead)
 	if late := obj(out["late_reports"]); late != nil {
 		out["late_reports"], out["late_report_extensions"] = late["count"], late["extensions"]
 	}
@@ -206,6 +233,24 @@ func answer(reply json.RawMessage, _ bool) (any, error) {
 	return out, nil
 }
 
+// ofInbox are the fields of the document that the form has within inbox.
+var ofInbox = []string{"entry_sender_only", "blocked"}
+
+// inInbox puts them there, with those that could not be read.
+func inInbox(out map[string]any, notRead []string) []string {
+	if inbox := obj(out["inbox"]); inbox != nil {
+		unread := []string{}
+		for _, name := range ofInbox {
+			inbox[name] = out[name]
+			if slices.Contains(notRead, name) {
+				unread = append(unread, name)
+			}
+		}
+		inbox["not_read"] = unread
+	}
+	return slices.DeleteFunc(notRead, func(name string) bool { return slices.Contains(ofInbox, name) })
+}
+
 // known is a section of the document with null for each value that could not
 // be read, and the names of those. An empty text is null too.
 func known(section map[string]any) (map[string]any, []string) {
@@ -248,6 +293,9 @@ func sourceName(key string) string {
 			return "host"
 		case "claude_missing":
 			return "claude_code.missing"
+		}
+		if slices.Contains(ofInbox, field) {
+			return "inbox." + field
 		}
 		return field
 	}

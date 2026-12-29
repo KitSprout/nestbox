@@ -1,0 +1,55 @@
+{
+  "schema": 3,
+  "host": "studio",
+  "not_read": [],
+  "id": "msg-1",
+  "kind": "message",
+  "state": "answered",
+  "unclaimed": null,
+  "session": "studio/web/1",
+  "looked": [
+    {
+      "session": "cse_gone",
+      "at": "2026-12-31T09:01:00Z"
+    }
+  ],
+  "from": "studio/entry/1",
+  "from_title": "setup",
+  "to": "studio/web",
+  "excerpt": "Build it again. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please.",
+  "created_at": "2026-12-31T09:00:00Z",
+  "next": null,
+  "reply_to": null,
+  "remote": null,
+  "labels": [
+    "ci"
+  ],
+  "expires_at": "2027-01-01T09:00:00Z",
+  "state_changed_at": "2026-12-31T09:02:00Z",
+  "source": {
+    "type": "session",
+    "id": "cse_1",
+    "address": "studio/entry/1"
+  },
+  "target": {
+    "type": "folder",
+    "id": null,
+    "address": "studio/web"
+  },
+  "event": null,
+  "via": null,
+  "group": null,
+  "handling": "data",
+  "source_msg_id": "own-1",
+  "ended": null,
+  "text": "Build it again.\nAll of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. ",
+  "sender": null,
+  "replies": [
+    {
+      "id": "msg-2",
+      "from": "extension:notes",
+      "created_at": "2026-12-31T09:10:00Z",
+      "excerpt": "Done."
+    }
+  ]
+}

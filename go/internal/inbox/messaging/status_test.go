@@ -1,0 +1,47 @@
+package messaging
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"nestbox/internal/extension"
+)
+
+func TestAnEntryOfTheSentStatusHasEveryFieldOfItsForm(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
+	base := Entry{ID: "msg-1", To: "box/web", Excerpt: "please", CreatedAt: at, ChangedAt: at, State: "unread"}
+	row := func(change func(*Entry)) string {
+		e := base
+		change(&e)
+		b, err := json.Marshal(e.row())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	const head = `{"id":"msg-1","to":"box/web","excerpt":"please","created_at":"2026-12-29T09:00:00Z",`
+	const tail = `"remote":null,"state_changed_at":"2026-12-29T09:00:00Z"}`
+	for want, change := range map[string]func(*Entry){
+		`"state":"unread","reason":null,"unclaimed":null,"next":{"what":"next_turn"},"session":null,"replies":[],`: func(e *Entry) {
+			e.Next = &extension.Next{What: extension.NextTurn}
+		},
+		`"state":"unclaimed","reason":null,"unclaimed":{"reason":"needs_session"},"next":null,"session":null,"replies":[],`: func(e *Entry) {
+			e.State, e.Unclaimed = "unclaimed", &Unclaimed{Reason: "needs_session"}
+		},
+		`"state":"answered","reason":null,"unclaimed":null,"next":null,"session":"box/web/1","replies":[{"id":"msg-2"}],`: func(e *Entry) {
+			e.State, e.Session, e.Addresses, e.Replies = "answered", "s", map[string]string{"s": "box/web/1"}, []string{"msg-2"}
+		},
+		`"state":"failed","reason":"not_supported","unclaimed":null,"next":null,"session":null,"replies":[],`: func(e *Entry) {
+			e.State, e.NotSupported = "failed", true
+		},
+		`"state":"unclaimed","reason":"target_removed","unclaimed":{"reason":"needs_session"},"next":null,"session":null,"replies":[],`: func(e *Entry) {
+			e.State, e.TargetRemoved, e.Unclaimed = "unclaimed", true, &Unclaimed{Reason: "needs_session"}
+		},
+	} {
+		if got := row(change); got != head+want+tail {
+			t.Errorf("got\n%s\nwant\n%s", got, head+want+tail)
+		}
+	}
+}

@@ -196,7 +196,10 @@ type Tool struct {
 	Render func(reply json.RawMessage, out Out) error
 	// Before is a line that a session is given in front of the text, for a tool
 	// whose text holds what others wrote.
-	Before    string
+	Before string
+	// After gives a paragraph below the text, of the operation's reply: what a session
+	// has to know that a terminal does not. "" for none.
+	After     func(reply json.RawMessage) string
 	Schema    json.RawMessage
 	Confirm   ToolConfirm
 	EntryOnly bool // listed only in the entry's sessions

@@ -37,7 +37,7 @@
       "not_read": []
     }
   ],
-  "unread_messages": null,
+  "inbox": null,
   "late_reports": 0,
   "late_report_extensions": [],
   "extensions": {
@@ -61,7 +61,7 @@
   "pending_changes": null,
   "not_read": [
     "claude_logs_outside",
-    "unread_messages",
+    "inbox",
     "pending_changes",
     "events"
   ],

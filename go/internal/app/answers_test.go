@@ -188,12 +188,12 @@ func TestTheStatusNamesAsNotReadOnlyWhatItHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for fields, want := range map[string]string{
-		"events,summary":               `{"schema":3,"host":"studio","summary":"online","not_read":["events"],"events":null}`,
-		"not_read":                     `{"schema":3,"host":"studio","not_read":[]}`,
-		"keeper.state":                 `{"schema":3,"host":"studio","keeper":{"state":"unknown","not_read":["state"]},"not_read":[]}`,
-		"summary":                      `{"schema":3,"host":"studio","summary":"online","not_read":[]}`,
-		"folders.folder":               `{"schema":3,"host":"studio","not_read":[],"folders":[{"folder":"unknown","not_read":[]}]}`,
-		"unread_messages.count,limits": `{"schema":3,"host":"studio","unread_messages":null,"not_read":["unread_messages"],"limits":[{"name":"no_active_notification","text":"nestbox has no channel of its own."}]}`,
+		"events,summary":         `{"schema":3,"host":"studio","summary":"online","not_read":["events"],"events":null}`,
+		"not_read":               `{"schema":3,"host":"studio","not_read":[]}`,
+		"keeper.state":           `{"schema":3,"host":"studio","keeper":{"state":"unknown","not_read":["state"]},"not_read":[]}`,
+		"summary":                `{"schema":3,"host":"studio","summary":"online","not_read":[]}`,
+		"folders.folder":         `{"schema":3,"host":"studio","not_read":[],"folders":[{"folder":"unknown","not_read":[]}]}`,
+		"inbox.unclaimed,limits": `{"schema":3,"host":"studio","inbox":null,"not_read":["inbox"],"limits":[{"name":"no_active_notification","text":"nestbox has no channel of its own."}]}`,
 	} {
 		if got := strings.TrimSpace(string(answerOf(t, reply, "status", "--json", "--fields", fields))); got != want {
 			t.Errorf("--fields %s:\n%s\nwant\n%s", fields, got, want)

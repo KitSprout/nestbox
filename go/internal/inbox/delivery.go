@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -703,12 +704,90 @@ func (v *view) shown(r record, d plan.Decision) record {
 	}
 	if r.State == StateUnread && r.Unclaimed == nil && d.Unclaimed != "" {
 		u := form.Unclaimed{Reason: string(d.Unclaimed), Since: r.UnreadSince}
+		if d.Unclaimed == plan.Waiting {
+			u.Since = u.Since.Add(v.in.WaitingAfter)
+		}
 		if d.Session != "" {
 			u.Session = v.id(d.Session)
 		}
 		r.Unclaimed = &u
 	}
 	return r
+}
+
+// whys are the reasons beside a step, in words.
+var whys = map[plan.Why]string{
+	plan.WhyLine:    "its session takes no turn that nestbox begins, by its permission mode, by Claude Code's settings or until its service starts again",
+	plan.WhyPassed:  "its session did not take nestbox's last line, or showed no question",
+	plan.WhyVersion: "its version of Claude Code takes no turn that nestbox begins",
+	plan.WhyRecord:  "Claude Code's record of its sessions could not be read",
+	plan.WhyDenied:  "its session is in the mode dontAsk, which denies the question",
+	plan.WhyLimit:   "the account's usage limit is reached",
+	plan.WhyTold:    "its session was told of it in one line",
+}
+
+// why says more of a message's step than the word for it does; "" for nothing.
+func (v *view) why(d plan.Decision, ok bool) string {
+	if !ok || d.Next == nil {
+		return ""
+	}
+	if d.Next.Why != plan.WhyHeld {
+		return whys[d.Next.Why]
+	}
+	list, there := v.in.Lists[d.List]
+	if !there {
+		list = v.in.Default
+	}
+	if d.Item < 0 || d.Item >= len(list.Items) {
+		return ""
+	}
+	of := "of defaults.deliver"
+	if d.List != "" {
+		of = "of the delivery list of " + d.List
+	}
+	return fmt.Sprintf("item %d %s keeps it: %s", d.Item+1, of, list.Items[d.Item].Held)
+}
+
+// belongs says whether the message is the session's: the one that is certain for it,
+// or that it was with.
+func (v *view) belongs(r record, d plan.Decision, session string) bool {
+	switch {
+	case session == "":
+		return false
+	case r.State != StateUnread:
+		return r.Session == session
+	case r.Unclaimed != nil:
+		return r.Unclaimed.Session == session
+	case r.Target.Type == TargetSession:
+		return r.Target.Session == session
+	}
+	return d.Session != "" && v.id(d.Session) == session
+}
+
+// answerTo is the step of an answer to the message, from the one that it is for to the
+// one that wrote it; nil where it would wait until somebody takes it.
+func (v *view) answerTo(r record) *extension.Next {
+	x := plan.Message{ID: "answer", Account: r.Organization}
+	x.Reply, x.Folder = true, r.Source.Folder
+	if r.Source.Type == SourceSession {
+		x.Session = withoutHost(r.Source.Address)
+	}
+	switch r.Target.Type {
+	case TargetSession:
+		x.From = items.Sender{Folder: r.Target.Folder, Session: withoutHost(r.Target.Address)}
+	case TargetExtension:
+		name, _ := extension.Named(r.Target.Address)
+		x.From = items.Sender{Extension: name}
+	case TargetPerson:
+		x.From = items.Sender{Extension: r.Via, Target: r.Target.Address}
+	default:
+		x.From = items.Sender{Folder: r.Target.Folder}
+	}
+	d := v.Next(x)
+	if n := nextOf(d, true); n != nil && n.What != extension.NextManual {
+		return n
+	}
+	return nil
 }
 
 // answerOf is what a write is answered with.

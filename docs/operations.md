@@ -63,7 +63,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `blocked_read` | read | blocked | Read one kept blocked item; from a terminal with a real terminal, or by a tool Claude Code asks the user about. |
 | `inbox_delete` | change | inbox | Deletes a message from the inbox. |
 | `inbox_list` | query | inbox | List the inbox's unread and failed messages, or with all the ended messages too; a session's tool call sees its own folder's and those of no folder unless it names another, and gets text. |
-| `inbox_read` | query | inbox | Give one message in full; a session that reads one for it has it from then on, any other is noted as having looked, a terminal changes nothing. |
+| `inbox_read` | query | inbox | Give one message in full; the session it belongs to has it from then on, any other is noted as having looked, a terminal changes nothing. |
 | `inbox_mark` | action | inbox | Mark a message read or unread. |
 | `inbox_claim` | action | inbox | Take a message into the calling session, which has it from then on, whichever session it was for; it is unread again if the session is archived before that turn ended. |
 | `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope; it becomes unread there. |
