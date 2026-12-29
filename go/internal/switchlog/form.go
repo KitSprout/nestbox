@@ -35,11 +35,19 @@ func (j *Journal) EndedForm(lay layout.Layout) *api.LastSwitch {
 		l.Stage = r.Stage
 		return l
 	}
-	lines, _ := ReadRecord(lay, j.ID) // one that cannot be read says nothing
-	for _, x := range Told(lines) {
-		l.Notes = append(l.Notes, x.Text)
-	}
+	l.Notes = Notes(lay, j.ID)
 	return l
+}
+
+// Notes are what the user is to know of the conversions of the switch id, by their record;
+// none where that cannot be read.
+func Notes(lay layout.Layout, id string) []string {
+	out := []string{}
+	lines, _ := ReadRecord(lay, id)
+	for _, x := range Told(lines) {
+		out = append(out, x.Text)
+	}
+	return out
 }
 
 // Form is who asked as the answers have it.

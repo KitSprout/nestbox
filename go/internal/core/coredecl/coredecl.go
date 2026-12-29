@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
@@ -305,32 +306,31 @@ var commands = []decl.Command{
 			"until then the folders it still waits for are named here and in `nestbox version`.",
 		Synopsis: "nestbox update", Kind: decl.CommandQuery, Op: OpUpdate, Group: "update",
 		Render: renderJSON, Help: "Show the versions, the channel and the update state of Claude Code and nestbox."},
-	{Name: "update run", Brief: "check and update Claude Code and nestbox now",
+	{Name: "update run", JSON: api.UpdateResult{}, Schema: 2, TextOfReply: true, NoFields: true,
+		JSONNote: "It is given once the update has ended, or the command before it, also with exit code 1. An object with `error` stands for an update that nestbox did not begin.",
+		Brief:    "check and update Claude Code and nestbox now",
 		Examples: []decl.Example{
 			{Line: "nestbox update run", Doc: "Check both programs now instead of waiting for the next check."},
 			{Line: "nestbox update run --now", Doc: "Take a new Claude Code at once in every folder too, interrupting turns in progress."},
 		},
-		Details: "The command stays until the switch to a new nestbox begins, which goes on without it, and ends at once when there is " +
-			"none; the result shows in `nestbox update`, and a problem in `nestbox events`. Its exit code is 1 when the check for " +
-			"a new nestbox fails. A new nestbox is switched to at once: one folder tries it first, then every service restarts " +
-			"together, that of the folder that asked last, and turns in progress are interrupted. An update that waits for idle " +
-			"folders is finished at once. A new Claude Code is tried on one folder first, and every other service " +
-			"moves to it once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. While a login " +
-			"is renewed, a backup made or the usage read, the update moves no service but one that goes back from a version that " +
-			"failed.\n\n" +
-			"The command fetches and checks a new nestbox while everything runs, and names the extensions that cannot run on it " +
-			"and the folders at work, whose turns are interrupted. Ctrl+C cancels the update until the switch begins, " +
-			"and a restart of nestbox before that ends it. A version that needs all services stopped, as `nestbox update` then " +
-			"says, is never taken by itself, only by this command and the tool update_run. When the switch does not work, the " +
-			"earlier version runs again on its data as it was, and an event says why.\n\n" +
-			"Before the switch the command waits for a login renewal, a backup or a usage reading, and first takes a newer Claude " +
-			"Code into use where the version needs one, at once and also without `--now`. An " +
-			"update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a " +
-			"new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under " +
-			"way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the " +
-			"commands that change extensions with exit code 4; `uninstall` waits for its end.\n\n" +
-			"As JSON the answer also has, under `nestbox` once there is a new one, the version as `to`, the `extensions` that cannot run on it, the " +
-			"folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure, or `cancelled`.",
+		Details: "The command follows the update to its end: it says each stage of a new nestbox as it begins and then the result, or " +
+			"that there is no newer one, and how Claude Code stands. Its exit code is 0 when the update is done or nothing was " +
+			"new, and 1 when it failed, went back or a check failed; an event then says why. A new nestbox is switched to at " +
+			"once: one folder tries it first, then every service restarts together, that of the folder that asked last, and " +
+			"turns in progress are interrupted. An update that waits for idle folders is finished at once.\n\n" +
+			"A new Claude Code is tried on one folder first, and every other service moves to it once it is idle, or at once, " +
+			"one at a time, with `--now` or when `update.restart` is now; the command does not wait for that, and `nestbox " +
+			"version` shows it. While a login is renewed, a backup made or the usage read, the update moves no service but one " +
+			"that goes back from a version that failed.\n\n" +
+			"A new nestbox is fetched and checked while everything runs, and the extensions that cannot run on it and the " +
+			"folders at work are named. Until the switch begins Ctrl+C cancels the update, with exit code 1, and a restart of " +
+			"nestbox ends it; after that Ctrl+C ends the command alone. A version that needs all services stopped, as `nestbox " +
+			"update` then says, is never taken by itself, only by this command and the tool update_run. When the switch does not " +
+			"work, the earlier version runs again on its data as it was.\n\n" +
+			"Before the switch the command waits for a login renewal, a backup or a usage reading, and first takes a newer " +
+			"Claude Code into use where the version needs one, at once and also without `--now`. While the switch is under way, " +
+			"`install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions " +
+			"with exit code 4; `uninstall` waits for its end.",
 		Flags: []decl.Flag{{Name: "now", Doc: "do not wait for the folders to be idle with a new Claude Code, as with update.restart now"},
 			{Name: "no-trial", Doc: "without effect: an update asked for waits for no trial"}},
 		Synopsis: "nestbox update run [--now] [--no-trial]", Kind: decl.CommandAction, Op: OpUpdateNw, Group: "update",

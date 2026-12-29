@@ -1,4 +1,4 @@
-package stageclock
+package stages
 
 import (
 	"testing"

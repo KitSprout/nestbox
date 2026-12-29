@@ -20,12 +20,12 @@ type FollowArgs struct {
 // Where an update that was asked for stands.
 const (
 	runChecking = "checking" // which release there is, and which update it needs, is being read
-	runNone     = "none"     // it needs no conversion: there is nothing to follow
-	runGoing    = "going"    // a conversion is being prepared
+	runNone     = "none"     // there is nothing to update to
+	runGoing    = "going"    // the update is being prepared
 	runEnded    = "ended"    // Outcome says how
 )
 
-// How the preparation of a conversion ended.
+// How the preparation of an update ended.
 const (
 	outcomeStarted   = "started" // the keeper has the switch
 	outcomeCancelled = "cancelled"
@@ -41,15 +41,20 @@ type Progress struct {
 	// Begun: a service was stopped for it, or is about to be; it can no
 	// longer be cancelled.
 	Begun bool `json:"begun"`
-	// To is the version converted to, Extensions the installed ones it cannot
+	// To is the version updated to, Extensions the installed ones it cannot
 	// run and Interrupts the folders whose turns it interrupts.
-	To         string                `json:"to"`
+	To string `json:"to"`
+	// Switch is the id of the switch's journal, "" until it is written: from there on that
+	// says how far the update is and how it ended.
+	Switch     string                `json:"switch"`
 	Extensions []switchlog.Extension `json:"extensions"`
 	Interrupts []string              `json:"interrupts"`
 	// Outcome is started, cancelled or failed; Code and Error are a failure's.
 	Outcome string `json:"outcome"`
 	Code    string `json:"code"`
 	Error   string `json:"error"`
+	// ClaudeChecking: Claude Code is still being checked, or a version of it fetched.
+	ClaudeChecking bool `json:"claude_checking"`
 }
 
 // CancelReply says whether the update was cancelled; false when a service

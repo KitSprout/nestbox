@@ -38,7 +38,7 @@ func Version(data json.RawMessage, out decl.Out, zone *time.Location) error {
 		if n.Version != "" && n.Version != v.Version {
 			out.Line(2, 2, "This command is of "+v.Version+"; nestbox "+n.Version+" runs.")
 		}
-		kindText(n.KindVersions, out, zone)
+		kindText(n.Version, n.KindVersions, out, zone)
 		for _, f := range n.FoldersOnOtherVersion {
 			text := "The service of " + f.Folder + " still runs " + f.Version
 			if f.Hold != "" {
@@ -56,7 +56,7 @@ func Version(data json.RawMessage, out decl.Out, zone *time.Location) error {
 			line += " " + c.State
 		}
 		out.Line(0, 0, line+", channel "+c.Channel)
-		kindText(c.KindVersions, out, zone)
+		kindText(c.Version, c.KindVersions, out, zone)
 		for _, m := range c.Missing {
 			out.Line(2, 4, "It lacks "+m.What+"; "+m.Instead+".")
 		}
@@ -67,10 +67,11 @@ func Version(data json.RawMessage, out decl.Out, zone *time.Location) error {
 	return nil
 }
 
-// kindText is how the versions of one program stand, the last check and the last switch.
-func kindText(k api.KindVersions, out decl.Out, zone *time.Location) {
+// kindText is how the versions of one program stand, of which inUse is in use, the last
+// check and the last switch.
+func kindText(inUse string, k api.KindVersions, out decl.Out, zone *time.Location) {
 	if k.Outcome != "" {
-		text := k.Standing().Text()
+		text := k.StandingOf(inUse).Text()
 		if k.Switch != nil {
 			text = switchText(k, zone)
 		}

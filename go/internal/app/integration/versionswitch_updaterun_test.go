@@ -81,23 +81,66 @@ func (o *older) beginTurn(folder string) {
 	}
 }
 
-// updateRun runs "nestbox update run" at a terminal and checks that it prints
-// want, in this order, and last that the update goes on without it.
-func (o *older) updateRun(want ...string) {
+// updateRun begins "nestbox update run" at a terminal and returns once the keeper has the
+// switch. ends waits for the command and checks that it printed want, in this order, and
+// last that the host is on the new version, or, of the release before, that the update goes
+// on without it.
+func (o *older) updateRun(want ...string) (ends func()) {
 	o.t.Helper()
-	out, code := o.onTerminal("update", "run")
-	want = append(want, "nestbox updates to "+newVersion+" now and goes on without this command. Run 'nestbox version' to see which version runs.")
-	unwrapped, at := strings.Join(strings.Fields(out), " "), 0
-	for _, w := range want {
-		i := strings.Index(unwrapped[at:], w)
-		if i < 0 {
-			o.t.Fatalf("the update does not print %q in its place: exit %d\n%s\n%s", w, code, out, o.logLines("nestbox.", "claude.", "switch.", "keeper."))
+	before := ""
+	if j := o.journal(); j != nil {
+		before = j.ID
+	}
+	last := "nestbox is updated from " + oldVersion + " to " + newVersion + "."
+	if o.before != versioned[oldVersion] {
+		last = "nestbox updates to " + newVersion + " now and goes on without this command."
+	}
+	type said struct {
+		out  string
+		code int
+	}
+	got := make(chan said, 1)
+	go func() {
+		defer close(got)
+		out, code := o.onTerminal("update", "run")
+		got <- said{out, code}
+	}()
+	var end *said
+	begun := within(2*patience, func() bool {
+		select {
+		case s := <-got:
+			end = &s
+			return true
+		default:
 		}
-		at += i
+		j := o.journal()
+		return j != nil && j.ID != before && j.Caller == switchlog.CallerUpdate && j.Changed()
+	})
+	if !begun {
+		o.t.Fatalf("no switch began\n%s", o.logLines("nestbox.", "claude.", "switch.", "keeper."))
 	}
-	if code != 0 {
-		o.t.Fatalf("the update: exit %d\n%s", code, out)
+	ends = func() {
+		o.t.Helper()
+		if end == nil {
+			s := <-got
+			end = &s
+		}
+		unwrapped, at := strings.Join(strings.Fields(end.out), " "), 0
+		for _, w := range append(want, last) {
+			i := strings.Index(unwrapped[at:], w)
+			if i < 0 {
+				o.t.Fatalf("the update does not print %q in its place: exit %d\n%s\n%s", w, end.code, end.out, o.logLines("nestbox.", "claude.", "switch.", "keeper."))
+			}
+			at += i
+		}
+		if end.code != 0 {
+			o.t.Fatalf("the update: exit %d\n%s", end.code, end.out)
+		}
 	}
+	if end != nil {
+		ends()
+	}
+	return ends
 }
 
 // holdBackup keeps the first step of a switch waiting, before it has read
@@ -134,7 +177,7 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 
 	goOn := o.holdBackup()
 	o.steerSwitch("convert/in the database hold")
-	o.updateRun("ci 1.0.0 rests until it is changed: ", "It runs in place from ", "Working now and interrupted by the update: web.")
+	ends := o.updateRun("ci 1.0.0 rests until it is changed: ", "It runs in place from ", "Working now and interrupted by the update: web.")
 	o.waitLocked()
 	o.sameServices("while the data is saved")
 	j := o.journal()
@@ -152,6 +195,7 @@ func TestUpdateRunSwitchesToAVersionThatConvertsTheData(t *testing.T) {
 	o.steerSwitch("")
 
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	ends()
 	o.startedOnceOn(newVersion)
 	if says := o.updateSays(); !strings.Contains(says, "; switched from "+oldVersion+" on ") {
 		t.Errorf("update says %q", says)
@@ -191,7 +235,7 @@ func (o *older) takesClaudeFirst(site *fakerelease.ClaudeSite, needed string) {
 	site.SetChannel("latest", nextClaude)
 
 	goOn := o.holdBackup()
-	o.updateRun("Updating Claude Code first: nestbox "+newVersion+" needs "+needed+" or newer.", "Working now and interrupted by the update: entry.")
+	ends := o.updateRun("Updating Claude Code first: nestbox "+newVersion+" needs "+needed+" or newer.", "Working now and interrupted by the update: entry.")
 	o.waitLocked()
 	runsNext := func(when, plugin string) {
 		t.Helper()
@@ -206,6 +250,7 @@ func (o *older) takesClaudeFirst(site *fakerelease.ClaudeSite, needed string) {
 	j := o.journal()
 	goOn()
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	ends()
 	o.startedOnceOn(newVersion)
 	runsNext("after it", newVersion)
 	if ev := o.command("events", "--all", "--json"); ev.code != 0 || strings.Contains(ev.stdout, "claude_unavailable") {

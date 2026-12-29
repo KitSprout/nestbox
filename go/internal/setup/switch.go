@@ -20,9 +20,9 @@ import (
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/program"
 	"nestbox/internal/setup/reach"
-	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/switchlog/stages"
 	"nestbox/internal/textfmt"
 )
 
@@ -813,7 +813,7 @@ func (st *state) waitFor(ctx context.Context, j *switchlog.Journal, stage, job s
 	if err := record(j); err != nil {
 		return st.unrecorded(j, err)
 	}
-	if w := outcome.WaitWords(j); w != *said {
+	if w := stages.Waits(j); w != *said {
 		*said = w
 		fmt.Fprintln(st.warn, w)
 	}
@@ -1137,11 +1137,11 @@ func (st *state) putBack(ctx context.Context, j *switchlog.Journal) error {
 	if j.Set == "" {
 		return nil
 	}
-	lctx, cancel := clock.WithTimeout(ctx, st.cfg.Clock, stageclock.Limit)
+	lctx, cancel := clock.WithTimeout(ctx, st.cfg.Clock, stages.Limit)
 	defer cancel()
 	release, err := switchlog.Lock(lctx, st.cfg.Clock, st.cfg.Layout)
 	if err != nil && lctx.Err() != nil && ctx.Err() == nil {
-		return fmt.Errorf("another program has worked on it for %s", stopping.Seconds(stageclock.Limit))
+		return fmt.Errorf("another program has worked on it for %s", stopping.Seconds(stages.Limit))
 	}
 	if err != nil {
 		return err
@@ -1210,7 +1210,7 @@ func (st *state) follow(ctx context.Context, id string) error {
 	defer key.End()
 	on := &switchlog.Journal{To: st.report.Version}
 	since := st.cfg.Clock.Now()
-	var stage stageclock.Clock
+	var stage stages.Clock
 	waits := ""
 	for {
 		j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
@@ -1227,7 +1227,7 @@ func (st *state) follow(ctx context.Context, id string) error {
 			if j.Result != nil {
 				return st.ended(j)
 			}
-			if w := outcome.WaitWords(j); w != waits {
+			if w := stages.Waits(j); w != waits {
 				if waits = w; w != "" {
 					fmt.Fprintln(st.warn, w)
 				}
@@ -1291,9 +1291,9 @@ func (st *state) say(stage, to string) {
 	if st.said == nil {
 		st.said = map[string]bool{}
 	}
-	text := outcome.StageBegins[stage]
+	text := stages.Begins[stage]
 	if st.restores {
-		text = cmp.Or(outcome.RestoreBegins[stage], text)
+		text = cmp.Or(stages.RestoreBegins[stage], text)
 	}
 	if st.restores && stage == switchlog.StageBackup {
 		text = "" // nothing is copied
