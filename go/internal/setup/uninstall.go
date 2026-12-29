@@ -530,16 +530,10 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		deletes = data + " and the entry folder " + st.tilde(entry.Path)
 		text := "delete the entry's working folder " + entry.Path
 		if !entry.Created {
-			var own []string
-			for _, f := range entryplace.OwnFiles(entry) {
-				if fileThere(filepath.Join(entry.Path, f)) {
-					own = append(own, f)
-				}
-			}
 			text = "remove what nestbox put in the entry's working folder " + entry.Path
 			deletes = data
-			if len(own) > 0 {
-				deletes += " and what nestbox put in " + st.tilde(entry.Path) + " (" + strings.Join(own, ", ") + ")"
+			if entry.ClaudeMD != entryplace.ClaudeMDKept && fileThere(filepath.Join(entry.Path, entryplace.ClaudeMDFile)) {
+				deletes += " and what nestbox put in " + st.tilde(entry.Path) + " (" + entryplace.ClaudeMDFile + ")"
 			}
 			plan.kept = "Kept: the entry folder " + st.tilde(entry.Path) + " (" + created + "), " + keptRest
 		}
@@ -549,7 +543,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			if fileThere(entry.Path) {
 				plan.kept = "Kept: the entry folder " + st.tilde(entry.Path) + " (nothing says that nestbox created it), " + keptRest
 			}
-			entry.ClaudeMD, entry.HadSettings = entryplace.ClaudeMDKept, true
+			entry.ClaudeMD = entryplace.ClaudeMDKept
 		}
 		// The records go last: until then a purge that failed or was cut off
 		// finds them when it is run again.

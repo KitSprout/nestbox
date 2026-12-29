@@ -452,3 +452,22 @@ func TestAGivenFolderAtWhatBecomesTheDefaultPlaceIsLookedInto(t *testing.T) {
 		t.Errorf("%+v counts as whole at %s", p, moved.DefaultEntry())
 	}
 }
+
+// Nothing tells who wrote the settings in a folder of the user's, so they stay with a
+// purge, and the statement does not name them.
+func TestThePurgeLeavesTheSettingsInAFolderOfTheUsers(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	dir := place(t, nil)
+	m.withEntry(dir)
+	m.mustRun()
+	m.wardenWrites()
+	out := m.removes(true)
+	want := map[string]string{".": "a folder", ".claude": "a folder", ".claude/settings.json": "{\"model\":\"opus\"}\n"}
+	if got := contentOf(t, dir); !maps.Equal(got, want) {
+		t.Errorf("left %v", got)
+	}
+	if says := " and what nestbox put in " + dir + " (CLAUDE.md).\nKept: the entry folder " + dir + " (not created by nestbox), "; !strings.Contains(out, says) {
+		t.Errorf("it says\n%s", out)
+	}
+}

@@ -55,8 +55,8 @@ type Place struct {
 	// ClaudeMD is what install did about a CLAUDE.md already there:
 	// "kept", "overwritten", or "" when none was there.
 	ClaudeMD string `json:"claude_md,omitempty"`
-	// HadSettings: a .claude/settings.json was there before install, so it
-	// is the user's and a purge leaves it.
+	// HadSettings: a .claude/settings.json was there before install. A purge by a
+	// version before 0.5 goes by it; this one leaves the settings in any case.
 	HadSettings bool `json:"had_settings,omitempty"`
 }
 
@@ -234,21 +234,19 @@ func (p Place) NotWhole() string {
 	return "it holds more than nestbox's own files"
 }
 
-// Shared is the place where the folder holds more than nestbox's own files. The
-// settings can be the user's as well; only nestbox's text is known.
+// Shared is the place where the folder holds more than nestbox's own files, of
+// which only the text is known.
 func (p Place) Shared(own func([]byte) bool) Place {
-	p.Created, p.HadSettings = false, true
+	p.Created = false
 	if !OwnText(p.Path, own) {
 		p.ClaudeMD = ClaudeMDKept
 	}
 	return p
 }
 
-// Purge is what uninstall --purge does to the entry's folder: the
-// folder goes whole if nestbox created it, which the caller has made sure of (Whole);
-// otherwise only what nestbox put
-// there goes (its CLAUDE.md, the settings file a confirmed write created, and
-// the .claude folder once empty), and the folder and the rest stay.
+// Purge is what uninstall --purge does to the entry's folder: the folder goes whole if
+// nestbox created it, which the caller has made sure of (Whole); otherwise nestbox's own
+// text alone goes. The settings stay with the rest: nothing tells who wrote them.
 func Purge(p Place) error {
 	if p.Created {
 		// The settings before the text: by the text a purge that failed or was cut off
@@ -258,33 +256,13 @@ func Purge(p Place) error {
 		}
 		return os.RemoveAll(p.Path)
 	}
-	var errs []error
-	rm := func(name string) {
-		if err := os.Remove(filepath.Join(p.Path, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			errs = append(errs, err)
-		}
+	if p.ClaudeMD == ClaudeMDKept {
+		return nil
 	}
-	for _, name := range OwnFiles(p) {
-		rm(name)
+	if err := os.Remove(filepath.Join(p.Path, ClaudeMDFile)); !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
-	if entries, err := os.ReadDir(filepath.Join(p.Path, ".claude")); err == nil && len(entries) == 0 && !p.HadSettings {
-		rm(".claude")
-	}
-	return errors.Join(errs...)
-}
-
-// OwnFiles are the files of a folder nestbox did not create that are
-// its own: a CLAUDE.md unless the user's was kept, and the settings file
-// unless it was there before.
-func OwnFiles(p Place) []string {
-	var out []string
-	if p.ClaudeMD != ClaudeMDKept {
-		out = append(out, ClaudeMDFile)
-	}
-	if !p.HadSettings {
-		out = append(out, SettingsFile)
-	}
-	return out
+	return nil
 }
 
 // SamePlace compares two paths with links followed as far as they exist.
