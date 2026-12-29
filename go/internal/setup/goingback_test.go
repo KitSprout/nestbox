@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/placing"
+	"nestbox/internal/releases"
 	"nestbox/internal/setup/goback"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/switchlog"
@@ -376,8 +377,9 @@ func TestTheNextInstallPutsTheToolsBackOfASwitchThatDidNotComeAbout(t *testing.T
 func TestAYesDoesNotCountForAnotherStateOfTheHost(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ again, from string }{
-		"another version": {"nestbox 1.2.0 → 1.0.0\n", "1.2.0"},
-		"an extension":    {"Installed since then and no longer there: mail 1.1.0.\n", "1.1.0"},
+		"another version":                  {"nestbox 1.2.0 → 1.0.0\n", "1.2.0"},
+		"another version, by its own file": {"nestbox 1.2.0 → 1.0.0\n", "1.2.0"},
+		"an extension":                     {"Installed since then and no longer there: mail 1.1.0.\n", "1.1.0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -394,15 +396,21 @@ func TestAYesDoesNotCountForAnotherStateOfTheHost(t *testing.T) {
 			lines := strings.NewReader("y\ny\n")
 			p.says()
 			p.cfg.In = readerFunc(func(b []byte) (int, error) {
-				if came = true; name == "another version" && linked(p.host) == "1.1.0" { // the question stands
+				if came = true; name != "an extension" && linked(p.host) == "1.1.0" { // the question stands
 					p.places("1.2.0")
 					p.point("1.2.0")
 					p.warden.version = "1.2.0"
 				}
 				return lines.Read(b[:min(len(b), 2)]) // one line at a time
 			})
-			_, err := p.installs("1.0.0")
-			if !errors.As(err, new(*outcome.Own)) {
+			version := "1.0.0"
+			if name == "another version, by its own file" {
+				p.setSelf(string(p.releasedProgram(version)))
+				p.cfg.Version, version, p.cfg.WritePlugin = version, "", nil
+				p.cfg.Declares = func() releases.Info { return releases.Info{Version: "1.0.0", Reads: map[string]int{"settings": 1}} }
+			}
+			_, err := p.installs(version)
+			if version == "" && err != nil || version != "" && !errors.As(err, new(*outcome.Own)) {
 				t.Fatalf("%v\n%s", err, p.out)
 			}
 			if n := strings.Count(p.out.String(), "[y/N]"); n != 2 || !strings.Contains(p.out.String(), c.again) {
