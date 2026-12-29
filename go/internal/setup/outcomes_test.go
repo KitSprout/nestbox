@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
@@ -406,7 +408,49 @@ func inPackage(t *testing.T) (m *host, definition string) {
 	m.mustRun()
 	m.loggedOutNow()
 	m.claude.session, m.sh.loaded, m.sh.calls, m.cfg.Platform = nil, false, nil, supervised{m.cfg.Platform}
+	m.warden.states, m.warden.calls = []string{"no warden"}, 0
 	return m, m.cfg.Platform.Files((&state{cfg: m.cfg}).systemServiceSpec())[0].Path
+}
+
+// forget takes records of install away.
+func (m *host) forget(names ...string) {
+	m.t.Helper()
+	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	if err := errors.Join((records.Table{DB: db, Clk: m.clk}).Delete(context.Background(), names...), db.Close()); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// stepTimes are the records of install with their times.
+func (m *host) stepTimes() (out []string) {
+	m.t.Helper()
+	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	defer db.Close()
+	err = db.Tx(context.Background(), func(tx *store.Tx) error {
+		rows, err := tx.Query(`SELECT name || ' ' || at FROM setup_steps ORDER BY name`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				return err
+			}
+			out = append(out, s)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	return out
 }
 
 // Where a package's own supervisor starts nestbox, an install of the version in place
@@ -427,6 +471,7 @@ func TestAnInstallOfTheVersionInPlaceInAPackageLeavesTheStartToThePlatform(t *te
 				m.t.Fatal(err)
 			}
 		},
+		"its entry never came online": func(m *host, _ string) { m.forget(stepEntry, rowSetupComplete) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -436,9 +481,15 @@ func TestAnInstallOfTheVersionInPlaceInAPackageLeavesTheStartToThePlatform(t *te
 				t.Fatal(err)
 			}
 			spoil(m, file)
-			for range 2 {
+			var times [2][]string
+			for i := range times {
 				r, err := m.installs()
 				m.wantEnd(r, err, ended{outcome.AlreadyInstalled, 0, "nestbox is already installed; the platform starts it.", ""})
+				times[i] = m.stepTimes()
+				m.clk.Advance(time.Minute)
+			}
+			if !slices.Equal(times[0], times[1]) {
+				t.Errorf("recorded anew by the second:\n%q\nafter\n%q", times[1], times[0])
 			}
 			if now, _ := os.ReadFile(file); string(now) != string(was) {
 				t.Errorf("the file that nestbox is started by is\n%s\nwant\n%s", now, was)
@@ -461,13 +512,8 @@ func TestAnInstallInAPackageStartsWhatNeverStartedAndLooksAtWhatRuns(t *testing.
 	t.Parallel()
 	m, _ := inPackage(t)
 	m.claude.statuses, m.claude.asked = []claudecli.Auth{loggedIn}, 0
-	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := errors.Join((records.Table{DB: db, Clk: m.clk}).Delete(context.Background(), stepSystemService, sysservice.SpecRow, stepEntry, stepShortcut, rowSetupComplete), db.Close()); err != nil {
-		t.Fatal(err)
-	}
+	m.warden.states = []string{"online"}
+	m.forget(stepSystemService, sysservice.SpecRow, stepEntry, stepShortcut, rowSetupComplete)
 	r, err := m.installs()
 	m.wantEnd(r, err, ended{outcome.Installed, 0, "nestbox is installed. " + saysEntryOnline, ""})
 	if !m.sh.loaded {
