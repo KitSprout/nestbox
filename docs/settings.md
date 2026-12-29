@@ -19,6 +19,7 @@ Settings of the host that belong to no larger group.
 | `login.remind_days` | `[7, 3, 1]` | a list of whole numbers | host | A | How many days before the login's earlier end its one reminder opens or is updated, as a list. |
 | `plugin.by_hand` | `"off"` | `on` or `off` | host | C | Whether Claude Code sessions you open yourself have nestbox's tools. |
 | `protect.files` | `true` | `true` or `false` | host | Cs | On: every service's settings file keeps file tools from reading the login data and from changing files in the data location. Off: it carries no such rule. |
+| `provider.start_at_boot` | `"nestbox"` | text | host | A | Who starts the services when the computer starts. Reserved: nothing but nestbox can do it yet; setting it is refused. |
 | `report.tokens` | `true` | `true` or `false` | host | A | Count the tokens used in the Claude Code folder nestbox uses, for the report an extension is given. |
 | `system_service.restore` | `true` | `true` or `false` | host | A | Put back a missing or changed start-at-boot file; off: only record an event. |
 
@@ -1064,6 +1065,15 @@ $ nestbox settings set sessions.history_interval 5m
 # Keep the history for a month.
 $ nestbox settings set sessions.history_retention 30d
 ```
+
+## summaries
+
+Keys reserved for summaries of sessions, which nestbox does not make.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `summaries.when` | `"off"` | text | host | A | When sessions are summarized. Reserved: nestbox makes no summaries; setting it is refused. |
+| `summaries.max_cost_usd` | `1.0` | a number | host | A | The cost cap of all summaries of a day, in US dollars. Reserved: nestbox makes no summaries; setting it is refused. |
 
 ## update
 

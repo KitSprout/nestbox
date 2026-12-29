@@ -52,8 +52,8 @@ var (
 		settings.Example("now", "Move the services to a new version without waiting."))
 )
 
-// Reserved keys, of one-shot runs and timed triggers, which nestbox does not
-// have: each is declared, has no effect and is refused as reserved.
+// Reserved keys, of one-shot runs, summaries and timed triggers, which nestbox does not
+// have, and of who starts it at boot, which nothing else can do yet: each is declared, has no effect and is refused as reserved.
 var (
 	KeyRunsTimeout = settings.Duration("runs.timeout", "10m", decl.Host, settings.Confirm(decl.AtOnce),
 		settings.Reserved("nestbox has no one-shot runs; setting it is refused"),
@@ -64,6 +64,15 @@ var (
 	KeyRunsPerFolder = settings.Int("runs.per_folder", 1, decl.Host, settings.Confirm(decl.AtOnce),
 		settings.Reserved("nestbox has no one-shot runs; setting it is refused"),
 		settings.Doc("How many one-shot runs a folder has at a time."))
+	KeySummariesWhen = settings.String("summaries.when", "off", decl.Host, settings.Confirm(decl.AtOnce),
+		settings.Reserved("nestbox makes no summaries; setting it is refused"),
+		settings.Doc("When sessions are summarized."))
+	KeySummariesMaxCost = settings.Float("summaries.max_cost_usd", 1, decl.Host, settings.Confirm(decl.AtOnce),
+		settings.Reserved("nestbox makes no summaries; setting it is refused"),
+		settings.Doc("The cost cap of all summaries of a day, in US dollars."))
+	KeyStartAtBoot = settings.String("provider.start_at_boot", "nestbox", decl.Host, settings.Confirm(decl.AtOnce),
+		settings.Reserved("nothing but nestbox can do it yet; setting it is refused"),
+		settings.Doc("Who starts the services when the computer starts."))
 	KeySchedule = settings.Items("rules.schedule", []any{}, decl.Rules,
 		settings.Reserved("nestbox has no timed triggers; setting it is refused"),
 		settings.Doc("The [[schedule]] tables: timed triggers, each naming a folder and a task."))
@@ -498,7 +507,7 @@ func Declare(d *decl.Decl) {
 	d.Migration(migrations...)
 	d.Converter(convertServices)
 	d.Key(KeyUnattended, KeyChangeExpiry, KeyCheckInterval, KeyCheckFailedAfter, KeyRestart,
-		KeyRunsTimeout, KeyRunsMaxCost, KeyRunsPerFolder, KeySchedule)
+		KeyRunsTimeout, KeyRunsMaxCost, KeyRunsPerFolder, KeySummariesWhen, KeySummariesMaxCost, KeyStartAtBoot, KeySchedule)
 	d.Limit(limits...)
 }
 
