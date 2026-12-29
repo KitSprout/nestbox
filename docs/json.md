@@ -824,7 +824,7 @@ An install that ran gives this answer also when it failed: exit code 1, 3 when a
 | `version` | text | by default | the version that was installed |
 | `from` | text or null | by default | the version before, where another one was in place |
 | `stage` | text or null | by default | the stage of the change of version that failed, or in which it was handed on: fetch, check, backup, convert, keeper or start |
-| `code` | text or null | by default | why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off or cancelled |
+| `code` | text or null | by default | why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off, cancelled, unknown_run or no_service_manager |
 | `detail` | text or null | by default | why it failed, in words |
 | `log` | text or null | by default | the log file that says more |
 | `extensions` | list | by default | the installed extensions that do not run on this version |
