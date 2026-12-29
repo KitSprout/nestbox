@@ -136,18 +136,21 @@ func TestARunTellsWhichTextsItHoldsAndWhichAreDue(t *testing.T) {
 		{"nothing that can be read", func(f *textsHost) { f.h.Keeper.Output("a", "Linked · box/a\n", ""); f.rawLog("a", "registered\n") }, false, nil,
 			[]string{"bridge_registered", "bridge_watch", "debug_line", "status_connected"}},
 	} {
-		f, got := textsFixture(t)
-		f.h.Advance(time.Second)
-		c.run(f)
-		if c.what == "cut off" {
-			f.h.Advance(time.Minute)
-		} else {
-			f.h.Advance(5 * time.Minute)
-		}
-		seen, due := slices.Sorted(maps.Keys(got.Seen)), slices.Sorted(maps.Keys(got.Due))
-		if got.Online != c.online || !slices.Equal(seen, c.seen) || !slices.Equal(due, c.due) {
-			t.Errorf("%s: online %v, seen %q, due %q\nwant %v, %q, %q", c.what, got.Online, seen, due, c.online, c.seen, c.due)
-		}
+		t.Run(c.what, func(t *testing.T) { // each a host of its own
+			t.Parallel()
+			f, got := textsFixture(t)
+			f.h.Advance(time.Second)
+			c.run(f)
+			if c.what == "cut off" {
+				f.h.Advance(time.Minute)
+			} else {
+				f.h.Advance(5 * time.Minute)
+			}
+			seen, due := slices.Sorted(maps.Keys(got.Seen)), slices.Sorted(maps.Keys(got.Due))
+			if got.Online != c.online || !slices.Equal(seen, c.seen) || !slices.Equal(due, c.due) {
+				t.Errorf("online %v, seen %q, due %q\nwant %v, %q, %q", got.Online, seen, due, c.online, c.seen, c.due)
+			}
+		})
 	}
 }
 
