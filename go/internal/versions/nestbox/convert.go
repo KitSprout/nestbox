@@ -228,7 +228,7 @@ func (m *Part) findAgain(r *run) {
 	in := m.checkIn(true)
 	in.Want = r.p.To
 	core.Go(m.c, "nestbox.resume", 0, in, runCheck, func(out checkOut, err error) {
-		m.checking = false
+		m.checkEnded()
 		switch {
 		case m.run != r || r.p.State != runChecking:
 			m.afterAbandoned()
