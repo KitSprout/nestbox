@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
@@ -511,7 +512,7 @@ func (rd *Reader) folderRow(short string) (FolderRow, []ccsettings.Content, erro
 		row.Sandbox = "off"
 	}
 	row.Model, row.Inbound = read(scalarRow(e, ccModel), "model"), read(scalarRow(e, ccInbound), "inbound")
-	row.Deliver, _ = json.Marshal(core.DeliveryOf(rd.c, short).Items)
+	row.Deliver, _ = json.Marshal(records.DeliveryOf(rd.c, short).Items)
 	if r, ok := rd.nestboxRow(k.messaging, short); ok {
 		row.Messaging = r.Value
 	}

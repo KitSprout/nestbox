@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
 	"nestbox/internal/textfmt"
@@ -119,7 +120,7 @@ func (m *Module) possible(w handWork) error {
 		return change.Refuse("no_claude", "nestbox has no Claude Code of its own in use, whose commands write "+values.KeyByHand+"; nothing was changed. "+
 			"Run 'nestbox status' to see why.")
 	}
-	if f, _ := core.Capability(m.c, version, capByHand); f.Result == claudecheck.No && (w.want.Market.Present || w.want.Plugin.Present) {
+	if f, _ := records.Capability(m.c, version, capByHand); f.Result == claudecheck.No && (w.want.Market.Present || w.want.Plugin.Present) {
 		return change.Refuse("claude_lacks", fmt.Sprintf("Claude Code %s lacks the commands that add a plugin, so %s cannot be turned on; nothing was changed.",
 			version, values.KeyByHand))
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/store"
 )
@@ -18,11 +19,11 @@ func TestOtherModulesReadTheRecordedSessionsThroughTheCore(t *testing.T) {
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello", "permission_mode": "dontAsk"})
 	w.Signal("web", "cse_b", "SessionStart", map[string]string{"source": "startup"})
 	w.Signal("web", "cse_b", "SessionEnd", map[string]string{"reason": "logout"})
-	var got []core.SessionRecord
-	if err := w.c.Tx(func(tx *store.Tx) (err error) { got, err = core.Sessions(w.c, tx); return }); err != nil {
+	var got []records.SessionRecord
+	if err := w.c.Tx(func(tx *store.Tx) (err error) { got, err = records.Sessions(w.c, tx); return }); err != nil {
 		t.Fatal(err)
 	}
-	byID := map[string]core.SessionRecord{}
+	byID := map[string]records.SessionRecord{}
 	for _, r := range got {
 		byID[r.ID] = r
 	}
@@ -50,11 +51,11 @@ func TestTheRecordOfASessionArchivedOrOfARemovedFolderSaysThatItDoesNotComeBack(
 	w.Advance(5 * time.Second)
 	gone := func(id string) bool {
 		t.Helper()
-		var got []core.SessionRecord
-		if err := w.c.Tx(func(tx *store.Tx) (err error) { got, err = core.Sessions(w.c, tx); return }); err != nil {
+		var got []records.SessionRecord
+		if err := w.c.Tx(func(tx *store.Tx) (err error) { got, err = records.Sessions(w.c, tx); return }); err != nil {
 			t.Fatal(err)
 		}
-		return got[slices.IndexFunc(got, func(r core.SessionRecord) bool { return r.ID == id })].Gone
+		return got[slices.IndexFunc(got, func(r records.SessionRecord) bool { return r.ID == id })].Gone
 	}
 	// Its process ends first, so its end is recorded before the archiving.
 	w.Signal("web", "cse_a", "SessionEnd", map[string]string{"reason": "other"})

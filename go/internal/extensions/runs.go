@@ -6,6 +6,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
@@ -124,7 +125,7 @@ func (r *runs) caller(call *core.Call) extension.RunCaller {
 		Unread: place.Hand && call.Caller.Dir == ""}
 	if who.Tool {
 		_ = r.c.Tx(func(tx *store.Tx) error {
-			who.Address = core.SessionAddresses(r.c, tx)[call.Caller.Session]
+			who.Address = records.SessionAddresses(r.c, tx)[call.Caller.Session]
 			return nil
 		})
 	}

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecli"
-	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/usage"
 )
 
@@ -71,7 +71,7 @@ func TestEarlierReadingsTakeTheNameOfTheirAddresssOnlyAccount(t *testing.T) {
 			t.Fatalf("no reading under %s", address)
 		}
 	}
-	w.accounts = []core.AccountRead{{EmailHash: dana, OrgHash: "0a"}, {EmailHash: eve, OrgHash: "0b"},
+	w.accounts = []records.AccountRead{{EmailHash: dana, OrgHash: "0a"}, {EmailHash: eve, OrgHash: "0b"},
 		{EmailHash: finn, OrgHash: "0c"}, {EmailHash: finn, OrgHash: "0d"}, {EmailHash: gus}, {EmailHash: gus, OrgHash: "0e"}}
 	h.Restart()
 	h.Settle()
