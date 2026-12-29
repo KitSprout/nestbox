@@ -12,7 +12,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/menu"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
@@ -20,12 +20,12 @@ import (
 // Answers are what the user gave for an extension.
 type Answers struct {
 	Settings map[string]string
-	Allowed  map[string]extension.Allowed
+	Allowed  map[string]extform.Allowed
 	// Sending is what was chosen for its messages, without the credential;
 	// nil when it has none. Delivery is how they come into the sessions of the folders it
 	// sends to, with the rows that show that.
-	Sending  *extension.Sending
-	Delivery extension.DeliveryReply
+	Sending  *extform.Sending
+	Delivery extform.DeliveryReply
 	// Report is what was chosen for the report of the host, its beginning
 	// left out; nil when the extension asks for none.
 	Report *manifest.ReportChoice
@@ -58,8 +58,8 @@ type Asker struct {
 	Gains bool
 	// Deliver asks nestbox how its messages come into the sessions of the folders, with a
 	// field changed as Do says; Now is that as it is now.
-	Deliver func(folders []string, shown *extension.DeliveryShown, do *decl.ListDo) (extension.DeliveryReply, error)
-	Now     extension.DeliveryReply
+	Deliver func(folders []string, shown *extform.DeliveryShown, do *decl.ListDo) (extform.DeliveryReply, error)
+	Now     extform.DeliveryReply
 	// Service: the menu of an installed extension has the row that turns its
 	// background service on or off.
 	Service bool
@@ -71,13 +71,13 @@ type Asker struct {
 
 // Everywhere lets Claude run an action in every conversation; what adding
 // gives.
-var Everywhere = extension.Everywhere
+var Everywhere = extform.Everywhere
 
 // Defaults are the answers of an extension added without changing
 // anything; missing are the questions of the settings that have no value
 // then.
 func (k Asker) Defaults(m *manifest.Manifest) (a Answers, missing []string) {
-	a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}}
+	a = Answers{Settings: map[string]string{}, Allowed: map[string]extform.Allowed{}}
 	for _, s := range m.Settings {
 		switch {
 		case s.Default != nil:
@@ -92,7 +92,7 @@ func (k Asker) Defaults(m *manifest.Manifest) (a Answers, missing []string) {
 		a.Allowed[c.Name] = Everywhere
 	}
 	if m.Messages != nil {
-		a.Sending, a.Delivery = &extension.Sending{Handling: extension.HandlingData, From: extension.TakesFrom(m)}, k.Now
+		a.Sending, a.Delivery = &extform.Sending{Handling: extform.HandlingData, From: extform.TakesFrom(m)}, k.Now
 		if m.Messages.Send != "" {
 			missing = append(missing, sendsTo) // the folders have no default
 		}
@@ -109,10 +109,10 @@ func (k Asker) Rows(m *manifest.Manifest, a Answers) [][2]string {
 	var rows [][2]string
 	for _, s := range k.settings(m) {
 		v, ok := a.Settings[s.Key]
-		rows = append(rows, [2]string{s.Ask, extension.SettingShown(s, v, ok, k.Home)})
+		rows = append(rows, [2]string{s.Ask, extform.SettingShown(s, v, ok, k.Home)})
 	}
 	for _, c := range k.actions(m) {
-		rows = append(rows, [2]string{"Claude can " + c.Brief, extension.WhoShown(a.Allowed[c.Name])})
+		rows = append(rows, [2]string{"Claude can " + c.Brief, extform.WhoShown(a.Allowed[c.Name])})
 	}
 	return append(append(append(rows, k.shown(messageRows(m, a))...), k.shown(reportRow(m, a))...), append(k.shown(healthRow(m, a)), k.shown(serviceRow(a))...)...)
 }
@@ -144,7 +144,7 @@ func messageRows(m *manifest.Manifest, a Answers) [][2]string {
 	}
 	var from [][2]string
 	if manifest.Takes(m.Messages.Subscribe, manifest.TakesMessage) {
-		from = [][2]string{{canSend, extension.WhoShown(a.Sending.From)}}
+		from = [][2]string{{canSend, extform.WhoShown(a.Sending.From)}}
 	}
 	if m.Messages.Send == "" {
 		return from
@@ -157,7 +157,7 @@ func messageRows(m *manifest.Manifest, a Answers) [][2]string {
 	for _, r := range a.Delivery.Rows {
 		rows = append(rows, [2]string{r.Label, r.Value})
 	}
-	return append(append(rows, [2]string{areWhat, extension.HandlingShown(*a.Sending)}), from...)
+	return append(append(rows, [2]string{areWhat, extform.HandlingShown(*a.Sending)}), from...)
 }
 
 // Yes asks a yes or no question; anything else is no, as is the end of the
@@ -176,7 +176,7 @@ func (k Asker) Yes(question string) bool {
 // extension, whose present values the menu starts with and which it saves;
 // else it adds, starting on the row that adds with the defaults. False: the
 // user cancelled, or the keys ended.
-func (k Asker) Menu(name string, m *manifest.Manifest, x *extension.Installed) (Answers, bool) {
+func (k Asker) Menu(name string, m *manifest.Manifest, x *extform.Installed) (Answers, bool) {
 	n := &asked{Menu: menu.New(k.Keys, k.Screen), k: k, m: m, x: x}
 	if x == nil {
 		n.a, _ = k.Defaults(m)
@@ -188,14 +188,14 @@ func (k Asker) Menu(name string, m *manifest.Manifest, x *extension.Installed) (
 }
 
 // Present are the answers of an installed extension as it is.
-func (k Asker) Present(m *manifest.Manifest, x *extension.Installed) Answers {
+func (k Asker) Present(m *manifest.Manifest, x *extform.Installed) Answers {
 	a, _ := k.Defaults(m)
-	a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Sending: a.Sending, Report: a.Report, HealthEvery: x.Record.HealthEvery}
+	a = Answers{Settings: map[string]string{}, Allowed: map[string]extform.Allowed{}, Sending: a.Sending, Report: a.Report, HealthEvery: x.Record.HealthEvery}
 	for _, s := range m.Settings {
 		if v, ok := x.Value(s); ok {
 			a.Settings[s.Key] = v
 			if s.Secret {
-				a.Settings[s.Key] = extension.KeptSecret
+				a.Settings[s.Key] = extform.KeptSecret
 			}
 		}
 	}
@@ -255,7 +255,7 @@ type asked struct {
 	*menu.Menu
 	k Asker
 	m *manifest.Manifest
-	x *extension.Installed
+	x *extform.Installed
 	a Answers
 }
 
@@ -288,10 +288,10 @@ func (n *asked) main(name string) bool {
 		p := textfmt.Page{At: &at}
 		for i, s := range settings {
 			v, ok := n.a.Settings[s.Key]
-			p.List = append(p.List, menu.Row(cur == i, s.Ask, extension.SettingShown(s, v, ok, n.k.Home)))
+			p.List = append(p.List, menu.Row(cur == i, s.Ask, extform.SettingShown(s, v, ok, n.k.Home)))
 		}
 		for i, c := range acts {
-			p.List = append(p.List, menu.Row(cur == len(settings)+i, "Claude can "+c.Brief, extension.WhoShown(n.a.Allowed[c.Name])))
+			p.List = append(p.List, menu.Row(cur == len(settings)+i, "Claude can "+c.Brief, extform.WhoShown(n.a.Allowed[c.Name])))
 		}
 		for i, row := range n.k.shown(messageRows(n.m, n.a)) {
 			p.List = append(p.List, menu.Row(cur == plain+i, row[0], row[1]))
@@ -459,7 +459,7 @@ func (n *asked) claude(c manifest.Command) {
 
 // where chooses in which folders Claude may do something, now being what
 // was chosen; false: nothing was.
-func (n *asked) where(question, folders string, now extension.Allowed) (extension.Allowed, bool) {
+func (n *asked) where(question, folders string, now extform.Allowed) (extform.Allowed, bool) {
 	const yes, some, no = "Yes, in every conversation", "Only in some folders", "No"
 	items := []string{yes, some, no}
 	if len(n.k.Folders) == 0 {
@@ -479,10 +479,10 @@ func (n *asked) where(question, folders string, now extension.Allowed) (extensio
 	case items[i] == yes:
 		return Everywhere, true
 	case items[i] == no:
-		return extension.Allowed{}, true
+		return extform.Allowed{}, true
 	}
 	ticked, ok := n.Tick(folders, "", n.k.Folders, now.Folders, "Tick a folder with Space first, or press Esc to go back.")
-	return extension.Allowed{Folders: ticked}, ok
+	return extform.Allowed{Folders: ticked}, ok
 }
 
 // messages changes one row of the extension's messages: the folders it sends
@@ -508,21 +508,21 @@ func (n *asked) messages(name, row string) (note string) {
 		}
 	case canSend:
 		if a, ok := n.where("Can Claude send messages to "+name+"?", "In which folders can Claude send messages to "+name+"?", s.From); ok {
-			s.From = extension.Allowed{All: a.All, Folders: a.Folders}
+			s.From = extform.Allowed{All: a.All, Folders: a.Folders}
 		}
 	case areWhat:
 		const data, task, request = "Information only", "Handled as I write here", "Requests"
 		items := []string{data, task, request}
-		cur := max(slices.Index([]string{extension.HandlingData, extension.HandlingTask, extension.HandlingRequest}, s.Handling), 0)
+		cur := max(slices.Index([]string{extform.HandlingData, extform.HandlingTask, extform.HandlingRequest}, s.Handling), 0)
 		i, ok := n.Pick("How does Claude take its messages?", "Information only: nothing is asked of Claude. Handled as I write "+
 			"here: each message comes with your words about what to do with it. Requests: Claude acts on what the message asks, "+
 			"as on a request from another conversation. What it replies to a conversation's message is information in every case.", items, cur)
 		switch {
 		case !ok:
 		case items[i] == data:
-			s.Handling, s.Task = extension.HandlingData, ""
+			s.Handling, s.Task = extform.HandlingData, ""
 		case items[i] == request:
-			s.Handling, s.Task = extension.HandlingRequest, ""
+			s.Handling, s.Task = extform.HandlingRequest, ""
 		default:
 			typed, ok := n.Type(menu.Typing{Title: "What should Claude do with a message of " + name + "?", Text: s.Task,
 				Hint: "type · Enter done · Esc back", Check: func(t string) string {
@@ -532,7 +532,7 @@ func (n *asked) messages(name, row string) (note string) {
 					return ""
 				}})
 			if ok {
-				s.Handling, s.Task = extension.HandlingTask, typed
+				s.Handling, s.Task = extform.HandlingTask, typed
 			}
 		}
 	}
@@ -557,7 +557,7 @@ func (n *asked) deliver(do *decl.ListDo) (refused string) {
 // it is added under name, from src, written for a person as from; prep is
 // the entry of its environment tried first, nil when none; data is where its
 // data kept from before is, "" when none is; form is a command's form.
-func Describe(o *textfmt.Out, name string, src extension.Source, m *manifest.Manifest, prep *manifest.Environment, from, data string,
+func Describe(o *textfmt.Out, name string, src extform.Source, m *manifest.Manifest, prep *manifest.Environment, from, data string,
 	form func(manifest.Command) string) {
 	title := m.Name + " " + m.Version
 	if name != m.Name {
@@ -565,7 +565,7 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *manifest.Man
 	}
 	o.Heading(title)
 	o.Line(2, 4, manifest.Capital(m.Brief))
-	if src.Kind == extension.FromFolder {
+	if src.Kind == extform.FromFolder {
 		o.Line(2, 9, "From:  "+from+" (runs in place)")
 	} else {
 		o.Line(2, 9, "From:  "+from+", tag v"+m.Version)
@@ -607,7 +607,7 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *manifest.Man
 		o.Entries(2, rows)
 	}
 	o.Blank()
-	lines := extension.Permissions(m)
+	lines := extform.Permissions(m)
 	if len(m.Skipped) > 0 {
 		o.Line(0, 13, "Passed over: "+manifest.SkippedText(m.Skipped))
 	}

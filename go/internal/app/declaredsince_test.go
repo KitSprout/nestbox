@@ -16,7 +16,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/releases"
@@ -87,7 +87,7 @@ func declares(t *testing.T, decls []*decl.Decl) declared {
 
 // ownNumber are the numbers of the answers that have one of their own and not in their
 // declaration: a line of the log, the contract with extensions, a message taken.
-var ownNumber = map[string]int{"logs": logx.FormatVersion, "report": manifest.Interface, "api send": extension.APISendSchema}
+var ownNumber = map[string]int{"logs": logx.FormatVersion, "report": manifest.Interface, "api send": extform.APISendSchema}
 
 func formDeclared(t *testing.T, c decl.Command) declaredAnswer {
 	t.Helper()

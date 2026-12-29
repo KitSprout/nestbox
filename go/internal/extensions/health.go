@@ -8,7 +8,9 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extensions/programs"
+	"nestbox/internal/extform"
 )
 
 // health runs the health checks of the extensions: when somebody looks at them, or at the
@@ -60,7 +62,7 @@ func newHealth(c core.Core, b *book) *health {
 func (h *health) checks(name string) bool { return h.runs[name] != nil }
 
 // last is what the check of the extension name said last; nil for nothing.
-func (h *health) last(name string) *extension.Health {
+func (h *health) last(name string) *extform.Health {
 	if r, _ := h.book.row(name); r.Says.Run == 0 && r.Says.Revision == r.Revision {
 		return r.Says.Health
 	}
@@ -89,10 +91,10 @@ func (h *health) look(name string, then func()) {
 		}
 	}
 	for _, x := range h.book.list {
-		if name != "" && x.Name != name || !extension.HasCheck(x) || x.Record.HealthEvery != 0 {
+		if name != "" && x.Name != name || !programs.HasCheck(x) || x.Record.HealthEvery != 0 {
 			continue
 		}
-		if last := h.last(x.Name); last == nil || h.age(last.At) >= extension.HealthRecheck {
+		if last := h.last(x.Name); last == nil || h.age(last.At) >= extform.HealthRecheck {
 			h.start(x)
 		}
 		if r := h.runs[x.Name]; r != nil {
@@ -130,12 +132,12 @@ func (h *health) plan(name string) {
 		wait = max(x.Record.HealthEvery-h.age(last.At), 0)
 	}
 	if at, ok := h.tried[name]; ok {
-		wait = max(wait, extension.HealthRecheck-h.c.Now().Sub(at))
+		wait = max(wait, extform.HealthRecheck-h.c.Now().Sub(at))
 	}
 	h.timer[name] = h.c.At(h.c.Now().Add(wait), core.Act, "extensions.health", func() {
 		delete(h.timer, name)
 		h.book.Fresh(name, func() {
-			if x := h.book.of(name); x != nil && extension.HasCheck(x) {
+			if x := h.book.of(name); x != nil && programs.HasCheck(x) {
 				h.start(x)
 			}
 			if h.runs[name] == nil && h.timer[name] == nil {
@@ -147,7 +149,7 @@ func (h *health) plan(name string) {
 }
 
 // start runs the check of x, unless it runs.
-func (h *health) start(x *extension.Installed) {
+func (h *health) start(x *extform.Installed) {
 	name := x.Name
 	env, known := h.c.Facts().Environ()
 	if !known || h.runs[name] != nil {
@@ -157,7 +159,7 @@ func (h *health) start(x *extension.Installed) {
 	r := &check{revision: x.Revision, stop: stop}
 	h.runs[name] = r
 	type answer struct {
-		said extension.Health
+		said extform.Health
 		ok   bool
 	}
 	core.Go(h.c, "extensions.health", 0, h.book.files, func(work context.Context, f files) (answer, error) {
@@ -171,7 +173,7 @@ func (h *health) start(x *extension.Installed) {
 		switch {
 		case !there:
 		case row.Revision != r.revision: // it was changed meanwhile: the answer is of what was
-			if x := h.book.of(name); x != nil && extension.HasCheck(x) && len(r.then) > 0 {
+			if x := h.book.of(name); x != nil && programs.HasCheck(x) && len(r.then) > 0 {
 				h.start(x)
 				if again := h.runs[name]; again != nil {
 					again.then = r.then
@@ -182,7 +184,7 @@ func (h *health) start(x *extension.Installed) {
 			h.tried[name] = h.c.Now()
 		default:
 			delete(h.tried, name)
-			if err := h.book.keep(name, func(r *extension.Row) { r.Says = extension.Says{Health: &a.said, Revision: r.Revision} }); err != nil {
+			if err := h.book.keep(name, func(r *extform.Row) { r.Says = extform.Says{Health: &a.said, Revision: r.Revision} }); err != nil {
 				h.c.Log().WarnErr("extensions.health", err, "what the health check of an extension said could not be kept", "extension", name)
 			}
 		}
@@ -201,12 +203,12 @@ func (h *health) stop(name string) {
 }
 
 // check runs the health check of the extension name as its files are now.
-func (f files) check(ctx context.Context, name string, env []string) (extension.Health, bool) {
+func (f files) check(ctx context.Context, name string, env []string) (extform.Health, bool) {
 	row, there := f.row(name)
 	mine := &run{what: "its health check"}
 	if !there || !f.use.begin(name, mine) {
-		return extension.Health{}, false
+		return extform.Health{}, false
 	}
 	defer f.use.end(name, func(r *run) bool { return r == mine })
-	return extension.Check(ctx, f.lay, extension.Look(f.lay, f.host(env), name, row), f.clk, env)
+	return programs.Check(ctx, f.lay, disk.Look(f.lay, f.host(env), name, row), f.clk, env)
 }

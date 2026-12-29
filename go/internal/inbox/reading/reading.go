@@ -12,7 +12,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/opened"
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/able"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
@@ -205,11 +205,11 @@ func messageOf(r stored.Record, addressOf func(string) string, opened func(strin
 }
 
 // NextOf is the step that a plan has for a message, as an answer gives it.
-func NextOf(d plan.Decision, ok bool) *extension.Next {
+func NextOf(d plan.Decision, ok bool) *extform.Next {
 	if !ok || d.Next == nil {
 		return nil
 	}
-	n := &extension.Next{What: string(d.Next.Action)}
+	n := &extform.Next{What: string(d.Next.Action)}
 	if !d.Next.At.IsZero() {
 		at := d.Next.At.UTC()
 		n.At = &at
@@ -302,7 +302,7 @@ func (v *View) Belongs(r stored.Record, d plan.Decision, session string) bool {
 
 // AnswerTo is the step of an answer to the message, from the one that it is for to the
 // one that wrote it; nil where it would wait until somebody takes it.
-func (v *View) AnswerTo(r stored.Record) *extension.Next {
+func (v *View) AnswerTo(r stored.Record) *extform.Next {
 	x := plan.Message{ID: "answer", Account: r.Organization}
 	x.Reply, x.Folder = true, r.Source.Folder
 	if r.Source.Type == parties.SourceSession {
@@ -312,7 +312,7 @@ func (v *View) AnswerTo(r stored.Record) *extension.Next {
 	case parties.TargetSession:
 		x.From = items.Sender{Folder: r.Target.Folder, Session: parties.WithoutHost(r.Target.Address)}
 	case parties.TargetExtension:
-		name, _ := extension.Named(r.Target.Address)
+		name, _ := extform.Named(r.Target.Address)
 		x.From = items.Sender{Extension: name}
 	case parties.TargetPerson:
 		person, _, _ := strings.Cut(r.Target.Address, "/") // the answer names the person alone
@@ -321,7 +321,7 @@ func (v *View) AnswerTo(r stored.Record) *extension.Next {
 		x.From = items.Sender{Folder: r.Target.Folder}
 	}
 	d := v.Next(x)
-	if n := NextOf(d, true); n != nil && n.What != extension.NextManual {
+	if n := NextOf(d, true); n != nil && n.What != extform.NextManual {
 		return n
 	}
 	return nil
@@ -337,7 +337,7 @@ func (v *View) Source() notice.Source {
 func Receiver(r stored.Record) (string, bool) {
 	switch r.Target.Type {
 	case parties.TargetExtension:
-		return extension.Named(r.Target.Address)
+		return extform.Named(r.Target.Address)
 	case parties.TargetPerson:
 		return r.Via, r.Via != ""
 	}

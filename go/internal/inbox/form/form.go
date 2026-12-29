@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/textfmt"
@@ -188,7 +188,7 @@ type Row struct {
 	To        string `json:"to" doc:"the receiver as the list shows it"`
 	Text      string `json:"text" doc:"the first words"`
 	// Next is the step planned for it.
-	Next *extension.Next `json:"next" doc:"what nestbox does next with it; null when nobody gets it by itself, or when it has ended"`
+	Next *extform.Next `json:"next" doc:"what nestbox does next with it; null when nobody gets it by itself, or when it has ended"`
 	// Replies are the replies to it; a read gives them.
 	Replies []ReplyRef `json:"replies,omitempty" doc:"-"`
 	// Why says more of a step than its word does, Offer what a session that does not

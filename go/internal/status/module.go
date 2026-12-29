@@ -16,7 +16,7 @@ import (
 	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
@@ -293,7 +293,7 @@ func (l *looker) look(then func()) {
 		return
 	}
 	l.under = true
-	x.Listed("", func([]extension.Listed, error) {
+	x.Listed("", func([]extform.Listed, error) {
 		waiting := l.wait
 		l.under, l.hangs, l.wait = false, false, nil
 		for _, f := range waiting {

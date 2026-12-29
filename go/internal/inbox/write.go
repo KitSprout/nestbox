@@ -18,7 +18,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/stored"
@@ -228,7 +228,7 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 		sender = d.Via
 	}
 	var t parties.Resolved
-	var via *extension.InboxExtension
+	var via *extform.InboxExtension
 	p, isPerson, why := m.resolvePerson(tx, w, d)
 	switch {
 	case why != nil:
@@ -238,7 +238,7 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 	default:
 		var ok bool
 		t, ok = parties.Resolve(m.c, w, d.To)
-		if name, ext := extension.Named(strings.TrimSpace(d.To)); !ok && ext {
+		if name, ext := extform.Named(strings.TrimSpace(d.To)); !ok && ext {
 			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("No installed extension %s takes messages; nothing was sent.", name)}, nil
 		}
 		if !ok {
@@ -266,7 +266,7 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 	}
 	taken := false
 	if t.Type == TargetExtension {
-		name, _ := extension.Named(t.Address)
+		name, _ := extform.Named(t.Address)
 		s, _ := core.Extensions(m.c).Sending(name)
 		if s.Inbox != nil && d.Kind == KindMessage {
 			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("Extension %s carries messages to people: "+
@@ -364,9 +364,9 @@ func (m *Module) check(tx *store.Tx, w parties.World, d *Draft, skipScope bool, 
 func rateKey(s Source, via string) string {
 	switch s.Type {
 	case SourceExtension:
-		return extension.Address(s.ID)
+		return extform.Address(s.ID)
 	case SourcePerson:
-		return extension.Address(via)
+		return extform.Address(via)
 	}
 	return s.ID
 }
@@ -451,7 +451,7 @@ func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
 	sender := form.FromText(Message{Source: d.Source})
 	target := strings.TrimSpace(d.To)
 	_, scheme := manifest.TargetOf(target)
-	if _, ext := extension.Named(target); target != "" && !ext && !scheme {
+	if _, ext := extform.Named(target); target != "" && !ext && !scheme {
 		_ = m.c.Tx(func(tx *store.Tx) error {
 			w, err := parties.Look(m.c, tx)
 			if err == nil {

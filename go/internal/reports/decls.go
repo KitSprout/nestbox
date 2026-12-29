@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/settings"
 )
 
@@ -66,11 +66,11 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Noun("report", "The report of this host, which an extension can be given.")
 	d.Key(keyTokens)
 	d.Op(
-		decl.Op{Name: extension.OpReport, Kind: decl.Query, Args: extension.ReportArgs{}, Reply: Shown{},
+		decl.Op{Name: extform.OpReport, Kind: decl.Query, Args: extform.ReportArgs{}, Reply: Shown{},
 			Doc: "Make the report of this host from a time on, as an extension is given it."},
-		decl.Op{Name: extension.OpReportSend, Kind: decl.Action, Args: extension.ReportSendArgs{}, Reply: extension.ReportTried{},
+		decl.Op{Name: extform.OpReportSend, Kind: decl.Action, Args: extform.ReportSendArgs{}, Reply: extform.ReportTried{},
 			Doc: "Give an extension whose report is on the report of a period once, and answer how that ended; its interval goes on as it was."},
-		decl.Op{Name: extension.OpReportTried, Kind: decl.Query, Args: extension.ReportTriedArgs{}, Reply: extension.ReportTried{},
+		decl.Op{Name: extform.OpReportTried, Kind: decl.Query, Args: extform.ReportTriedArgs{}, Reply: extform.ReportTried{},
 			Doc: "Answer how the last try to give an extension its report ended, once none is under way."},
 	)
 	sinceFlag := decl.Flag{Name: "since", Value: "time", Doc: "from this time or this long ago on; a day without it"}
@@ -82,7 +82,7 @@ func (*Module) Declare(d *decl.Decl) {
 				{Line: "nestbox report", Doc: "See what an extension with a report would be given now."},
 				{Line: "nestbox report --since 7d --json", Doc: "Write the report of the last seven days as JSON."},
 			},
-			Synopsis: "nestbox report [--since <time>]", Kind: decl.CommandQuery, Op: extension.OpReport, Group: "extensions",
+			Synopsis: "nestbox report [--since <time>]", Kind: decl.CommandQuery, Op: extform.OpReport, Group: "extensions",
 			Render: render, Waiting: "Counting the tokens...", Flags: []decl.Flag{sinceFlag},
 			Help: "Show the report of this host as an extension that asks for it is given it, and which extensions get it. Nothing is " +
 				"sent.",
@@ -91,11 +91,11 @@ func (*Module) Declare(d *decl.Decl) {
 				"`report.tokens` turns the count of the tokens off, `nestbox extensions set` the report of one extension.\n\n" +
 				"COST USD is an estimate of what the tokens would cost at the API's present prices, as Claude Code keeps them; it is no " +
 				"bill. It reads - where the price of a call is not known."},
-		decl.Command{Name: "report send", Brief: "give an extension a report again", JSON: extension.ReportTried{},
+		decl.Command{Name: "report send", Brief: "give an extension a report again", JSON: extform.ReportTried{},
 			Examples: []decl.Example{
 				{Line: "nestbox report send ship --since 3d", Doc: "Give the extension ship the last three days again."},
 			},
-			Synopsis: "nestbox report send <extension> [--since <time>]", Kind: decl.CommandAction, Op: extension.OpReportSend,
+			Synopsis: "nestbox report send <extension> [--since <time>]", Kind: decl.CommandAction, Op: extform.OpReportSend,
 			ArgFields: map[string]string{"extension": "extension"}, Group: "extensions", Render: renderSent,
 			Waiting: "Giving it the report...", Flags: []decl.Flag{sinceFlag},
 			Help: "Give an extension the report of a period once, for a receiver that lost what it had or to try an extension out.",

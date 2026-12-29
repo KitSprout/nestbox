@@ -15,8 +15,10 @@ import (
 	"nestbox/internal/core/launchspec"
 	servicelog "nestbox/internal/core/services"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
 	"nestbox/internal/extensions/channel"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extensions/programs"
+	"nestbox/internal/extform"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/manifest"
@@ -25,7 +27,7 @@ import (
 // runsWait is how long an update waits for the commands of the extension that run when
 // its data is to be moved, and runsLook how often it looks.
 const (
-	runsWait = extension.ServiceStopWait
+	runsWait = ServiceStopWait
 	runsLook = 200 * time.Millisecond
 )
 
@@ -42,16 +44,16 @@ type wanted struct {
 // first two, or the end of the service: the extension is removed or has none any
 // more. The third ends with a manifest that this nestbox runs whole.
 const (
-	holdOff        = ipc.HoldOff              // the user turned it off
-	holdNotAllowed = extension.HoldNotAllowed // its folder gained it, and the user has not allowed it yet
-	holdNotRun     = "not_run"                // its manifest is one of which this nestbox runs nothing (Rests)
+	holdOff        = ipc.HoldOff            // the user turned it off
+	holdNotAllowed = extform.HoldNotAllowed // its folder gained it, and the user has not allowed it yet
+	holdNotRun     = "not_run"              // its manifest is one of which this nestbox runs nothing (Rests)
 )
 
 // heldFor is why the background service of x is not to run, and "" when it is.
 // now is what it is held for, which stays where the extension does not say: its
 // record does not read, or its manifest does not and nobody has allowed the
 // service or its last one was not to run. A record that reads says by itself whether the user turned it off.
-func heldFor(x *extension.Installed, now string) string {
+func heldFor(x *extform.Installed, now string) string {
 	switch {
 	case x.Dir == "": // the record does not read
 		return now
@@ -104,7 +106,7 @@ func newServices(c core.Core, b *book, channels *channel.Channels) *services {
 		again: map[string]bool{}, waits: map[string][]*waiter{}, anew: map[string]bool{}, kept: map[string]int64{}, channels: channels}
 	c.Contribute(core.ServicesBeside(s.services))
 	c.Contribute(core.SpecPartOf(decl.OfKind(ipc.KindExtension), s.spec))
-	c.Handle(extension.OpServiceLines, s.linesOp)
+	c.Handle(extform.OpServiceLines, s.linesOp)
 	c.On(core.OnNotify(installed.NotifyChanged, core.Act, func(v any) {
 		name, _ := v.(string)
 		s.changed(name)
@@ -149,7 +151,7 @@ const restLook = 30 * time.Second
 func (s *services) watch() {
 	resting := slices.DeleteFunc(sortedKeys(s.want), func(name string) bool {
 		x := s.book.of(name)
-		return x == nil || x.Unread || x.Record.Source.Kind != extension.FromFolder || s.want[name].held != holdNotRun && (x.Manifest != nil || s.tells(x))
+		return x == nil || x.Unread || x.Record.Source.Kind != extform.FromFolder || s.want[name].held != holdNotRun && (x.Manifest != nil || s.tells(x))
 	})
 	if s.resting != nil || len(resting) == 0 {
 		return
@@ -233,7 +235,7 @@ func (s *services) services() []ipc.Service {
 // or manifest does not read: its manifest, where that rests, or as it was last taken up,
 // a hold, the record of the service's runs, or the keeper. The hold on what nestbox runs
 // nothing of tells of none: it is there whether there is a service or not.
-func (s *services) tells(x *extension.Installed) bool {
+func (s *services) tells(x *extform.Installed) bool {
 	of := ipc.Extension(x.Name)
 	row, _ := s.book.row(x.Name)
 	if x.Asks != nil && x.Asks.Service != nil {
@@ -275,20 +277,20 @@ func (s *services) spec(of ipc.Service, d *core.SpecDraft) {
 		d.WaitFor(launchspec.WaitsForEnvironment, "the login shell's environment is not read yet")
 		return
 	}
-	x := &extension.Installed{Name: name}
+	x := &extform.Installed{Name: name}
 	why := ""
 	if installed && row.Moving != "" {
 		why = "its data is being moved"
 	} else if !installed {
 		why = "it is not installed"
-	} else if x = extension.Look(s.c.Layout(), s.book.host(env), name, row); x.Problem != "" && row.Unsettled != "" {
+	} else if x = disk.Look(s.c.Layout(), s.book.host(env), name, row); x.Problem != "" && row.Unsettled != "" {
 		why = x.Problem
 	} else if held := s.want[name].held; heldFor(x, held) != held || x.Manifest != nil && x.Manifest.Service == nil {
 		// It reads otherwise than when it was looked at last, as a manifest that did
 		// not read then and has gained a service: the hold comes first.
 		why = "it changed since it was looked at"
 		s.lookSoon()
-	} else if why = extension.ServiceSpec(s.c.Layout(), x, env, &d.LaunchSpec); why == "" {
+	} else if why = programs.ServiceSpec(s.c.Layout(), x, env, &d.LaunchSpec); why == "" {
 		if err := fsx.EnsureDir(s.c.Layout().ExtensionData(name)); err != nil {
 			why = err.Error()
 		}
@@ -327,7 +329,7 @@ func sameProgram(a, b ipc.LaunchSpec) bool {
 
 func codeOf(s ipc.LaunchSpec) string {
 	for _, kv := range s.Env {
-		if dir, ok := strings.CutPrefix(kv, extension.DirVariable+"="); ok {
+		if dir, ok := strings.CutPrefix(kv, programs.DirVariable+"="); ok {
 			return dir
 		}
 	}
@@ -361,7 +363,7 @@ func (s *services) taken(d *core.SpecDraft, revision int64) {
 		s.want[name] = w
 	}
 	if r, _ := s.book.row(name); r.BuiltFrom != revision {
-		if err := s.book.keep(name, func(r *extension.Row) { r.BuiltFrom = revision }); err != nil {
+		if err := s.book.keep(name, func(r *extform.Row) { r.BuiltFrom = revision }); err != nil {
 			s.c.Log().WarnErr("extensions.service", err, "which version of an extension its background service runs could not be recorded", "extension", name)
 		}
 		if d.Running == nil || d.Running.SpecID != d.SpecID {
@@ -458,7 +460,7 @@ func (s *services) StopService(name string, done func(error)) {
 	}
 	w := &stop{done}
 	s.stops[name] = append(s.stops[name], w)
-	s.c.At(s.c.Now().Add(extension.ServiceStopWait), core.Act, "extensions.service_stop", func() {
+	s.c.At(s.c.Now().Add(ServiceStopWait), core.Act, "extensions.service_stop", func() {
 		s.answer(name, w, errors.New("its background service did not end"))
 	})
 	s.channels.Stopping(name)
@@ -542,24 +544,24 @@ func (s *services) answer(name string, w *stop, why error) {
 // linesOp answers the last lines of a background service: of the run under way from
 // the keeper's buffer, else of the last one that ended by itself, from its log.
 func (s *services) linesOp(call *core.Call) {
-	var a extension.ServiceArgs
+	var a extform.ServiceArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
 	}
 	of := ipc.Extension(a.Extension)
 	reply := func(all []string) {
-		call.Reply(extension.ServiceLines{Lines: append([]string{}, all[max(0, len(all)-extension.ServiceLinesShown):]...)})
+		call.Reply(extform.ServiceLines{Lines: append([]string{}, all[max(0, len(all)-ServiceLinesShown):]...)})
 	}
 	call.Later()
 	if sp, _ := s.c.Facts().Service(of); sp.State != ipc.StateRunning {
-		if r, _ := s.c.Services().Record(of); (&extension.RunEnd{ExitCode: r.ExitCode}).Refused() {
+		if r, _ := s.c.Services().Record(of); (&extform.RunEnd{ExitCode: r.ExitCode}).Refused() {
 			reply(nil) // it printed nothing; what the log has is an earlier run's
 			return
 		}
 		core.Go(s.c, "extensions.lines", 0, s.c.Layout().ServiceLog(of.Parts()), func(_ context.Context, path string) (string, error) {
 			return servicelog.LastRun(path, linesMax), nil
-		}, func(text string, _ error) { reply(extension.Lines(text)) })
+		}, func(text string, _ error) { reply(Lines(text)) })
 		return
 	}
 	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeGetOutput, Service: of}, func(out ipc.Message) {
@@ -567,6 +569,6 @@ func (s *services) linesOp(call *core.Call) {
 			reply(nil)
 			return
 		}
-		reply(extension.Lines(ipc.OutputEnd(out, 0)))
+		reply(Lines(ipc.OutputEnd(out, 0)))
 	})
 }

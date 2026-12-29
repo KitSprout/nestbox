@@ -17,7 +17,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 )
 
@@ -117,7 +117,7 @@ func fakeWarden(t *testing.T, lay layout.Layout, reply func(api.Request) (api.Re
 			go func() {
 				defer c.Close()
 				var req api.Request
-				if api.ReadMessage(c, &req) != nil || req.Op == extension.OpToolsList {
+				if api.ReadMessage(c, &req) != nil || req.Op == extform.OpToolsList {
 					return
 				}
 				mu.Lock()

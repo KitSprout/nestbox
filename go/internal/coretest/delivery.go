@@ -4,13 +4,13 @@ import (
 	"slices"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/items"
 )
 
 // Delivery stands in for the inbox where the menu of an extension asks how its messages
 // come in: what is shown, with one field picked, and the rows of that.
-func Delivery(shown extension.DeliveryShown, do *decl.ListDo, sessions ...string) (extension.DeliveryReply, error) {
+func Delivery(shown extform.DeliveryShown, do *decl.ListDo, sessions ...string) (extform.DeliveryReply, error) {
 	if shown.Way == "" && len(shown.Differs) == 0 {
 		shown.Way = items.Manual
 	}
@@ -27,7 +27,7 @@ func Delivery(shown extension.DeliveryShown, do *decl.ListDo, sessions ...string
 	var err error
 	if do != nil {
 		if t, err = items.With(t, do.Field, do.Values, nil); err != nil {
-			return extension.DeliveryReply{Shown: shown, Refused: err.Error()}, nil
+			return extform.DeliveryReply{Shown: shown, Refused: err.Error()}, nil
 		}
 		shown.Picked = append(slices.Clone(shown.Picked), do.Field)
 		shown.Differs = slices.DeleteFunc(slices.Clone(shown.Differs), func(f string) bool { return f == do.Field })
@@ -39,7 +39,7 @@ func Delivery(shown extension.DeliveryShown, do *decl.ListDo, sessions ...string
 	for _, s := range sessions {
 		o.Sessions = append(o.Sessions, decl.ListChoice{Value: s, Label: s})
 	}
-	out := extension.DeliveryReply{Shown: shown, Edits: []extension.DeliveryEdit{}}
+	out := extform.DeliveryReply{Shown: shown, Edits: []extform.DeliveryEdit{}}
 	it := items.Read("", []any{t}, nil).Items[0]
 	for _, r := range it.Rows(o) {
 		switch {

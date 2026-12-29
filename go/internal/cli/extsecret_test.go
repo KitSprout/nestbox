@@ -12,7 +12,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 )
 
 var secretManifest = extdir.Head("keeps", "1.0.0", "keep a token") + `,
@@ -46,7 +46,7 @@ func TestASecretSettingIsNeverShownAndKeptApart(t *testing.T) {
 		t.Errorf("the log holds it")
 	}
 	_, out, _ = runDemo(env, "extensions", "--json")
-	var l struct{ Rows []extension.Listed }
+	var l struct{ Rows []extform.Listed }
 	if err := json.Unmarshal([]byte(out), &l); err != nil || strings.Contains(out, secret) {
 		t.Fatalf("as JSON: %v\n%s", err, out)
 	}
@@ -125,7 +125,7 @@ func TestInstallGoesOnBesideAnExtensionWithTheNameOfACommand(t *testing.T) {
 	if _, out, _ := runDemo(env, "version", "--json"); !strings.Contains(out, `"status"`) || !strings.Contains(out, `"words"`) {
 		t.Errorf("version --json: %s", out)
 	}
-	if err := coretest.SaveExtension(env.Layout, "status", extension.Record{}); err != nil {
+	if err := coretest.SaveExtension(env.Layout, "status", extform.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	if code, _, errOut := runDemo(env, "install"); code != 0 || !ran || errOut != "" {

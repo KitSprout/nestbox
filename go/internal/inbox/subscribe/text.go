@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/change"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/lists"
 	"nestbox/internal/textfmt"
@@ -347,19 +347,19 @@ func (f Facts) handled(it items.Item, folder string) (says string, acts bool) {
 				if !slices.Contains(hows, how) {
 					hows = append(hows, how)
 				}
-				if how == extension.HandlingTask && !slices.Contains(by, name) {
+				if how == extform.HandlingTask && !slices.Contains(by, name) {
 					by = append(by, name)
 				}
 			}
 		}
 	}
-	data := !slices.ContainsFunc(hows, func(h string) bool { return h != extension.HandlingData }) // also where no extension is known
+	data := !slices.ContainsFunc(hows, func(h string) bool { return h != extform.HandlingData }) // also where no extension is known
 	switch {
 	case it.Replies() && !peers, !anyone && data && !peers:
 		return tells, false
 	case it.Replies() && outside:
 		return "Claude acts on what sessions ask for; it only tells you about other replies.", true
-	case !outside, !anyone && peers == sessions && len(hows) == 1 && hows[0] == extension.HandlingRequest:
+	case !outside, !anyone && peers == sessions && len(hows) == 1 && hows[0] == extform.HandlingRequest:
 		return does, true
 	case !sessions && len(hows) == 1 && len(by) == 1:
 		return "Claude handles them as you wrote for " + by[0] + ".", true

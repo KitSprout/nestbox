@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/ack"
@@ -15,7 +15,7 @@ import (
 )
 
 // noInbox refuses what only an inbox extension may ask.
-func noInbox(x *extension.Installed) envelope.Answer {
+func noInbox(x *extform.Installed) envelope.Answer {
 	if slices.Contains(x.Manifest.Skipped, manifest.InboxCapability.Name) {
 		return envelope.Answer{Error: envelope.Refuse(envelope.NotAllowed, "%s asks for %s", x.Name, manifest.SkippedText([]string{manifest.InboxCapability.Name}))}
 	}
@@ -24,7 +24,7 @@ func noInbox(x *extension.Installed) envelope.Answer {
 
 // targets registers the targets of one scheme in place of the earlier ones. One that is
 // wrong is left out and named; the others are registered.
-func (s *Service) targets(x *extension.Installed, a *envelope.Targets) envelope.Answer {
+func (s *Service) targets(x *extform.Installed, a *envelope.Targets) envelope.Answer {
 	if x.Manifest.Inbox == nil {
 		return noInbox(x)
 	}
@@ -44,7 +44,7 @@ func (s *Service) targets(x *extension.Installed, a *envelope.Targets) envelope.
 
 // TargetsOf are the targets of the list that can be registered, by the names as they are
 // compared, and those that cannot with the reason. Folders count for a scheme that has them.
-func TargetsOf(scheme manifest.Scheme, list []envelope.Target) (targets []extension.Target, out []envelope.LeftOut) {
+func TargetsOf(scheme manifest.Scheme, list []envelope.Target) (targets []extform.Target, out []envelope.LeftOut) {
 	seen := map[string]bool{}
 	for _, t := range list {
 		name, err := manifest.TargetName(t.Name)
@@ -65,13 +65,13 @@ func TargetsOf(scheme manifest.Scheme, list []envelope.Target) (targets []extens
 			continue
 		}
 		seen[name] = true
-		targets = append(targets, extension.Target{Scheme: scheme.Scheme, Name: name, Title: ack.Line(t.Title), Folders: folders})
+		targets = append(targets, extform.Target{Scheme: scheme.Scheme, Name: name, Title: ack.Line(t.Title), Folders: folders})
 	}
 	return targets, out
 }
 
 // progress keeps how far a message for a target has come on the other side.
-func (s *Service) progress(x *extension.Installed, a *envelope.Progress) envelope.Answer {
+func (s *Service) progress(x *extform.Installed, a *envelope.Progress) envelope.Answer {
 	if x.Manifest.Inbox == nil {
 		return noInbox(x)
 	}

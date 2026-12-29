@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"nestbox/internal/core/installed"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 )
@@ -14,24 +14,24 @@ import (
 // stand is the installed extensions as the inbox asks for them.
 type stand struct {
 	installed.Extensions
-	list    []extension.InboxExtension
-	targets map[string][]extension.Target
+	list    []extform.InboxExtension
+	targets map[string][]extform.Target
 }
 
-func (s stand) Inboxes() []extension.InboxExtension { return slices.Clone(s.list) }
+func (s stand) Inboxes() []extform.InboxExtension { return slices.Clone(s.list) }
 
-func (s stand) Targets(*store.Tx) (map[string][]extension.Target, error) { return s.targets, nil }
+func (s stand) Targets(*store.Tx) (map[string][]extform.Target, error) { return s.targets, nil }
 
-func inboxOf(name string, schemes ...manifest.Scheme) extension.InboxExtension {
-	return extension.InboxExtension{Name: name, Inbox: manifest.Inbox{Schemes: schemes},
-		Sending: extension.Sending{From: extension.Allowed{Folders: []string{"docs"}}, Subscribe: []manifest.Take{{Kind: manifest.TakesMessage}}}}
+func inboxOf(name string, schemes ...manifest.Scheme) extform.InboxExtension {
+	return extform.InboxExtension{Name: name, Inbox: manifest.Inbox{Schemes: schemes},
+		Sending: extform.Sending{From: extform.Allowed{Folders: []string{"docs"}}, Subscribe: []manifest.Take{{Kind: manifest.TakesMessage}}}}
 }
 
-var known = stand{list: []extension.InboxExtension{
+var known = stand{list: []extform.InboxExtension{
 	inboxOf("desk", manifest.Scheme{Scheme: "ticket", Names: []string{"ticket", "tickets"}}),
 	inboxOf("link", manifest.Scheme{Scheme: "host", Names: []string{"computer", "computers"}, Folders: true}, manifest.Scheme{Scheme: "ticket", Names: []string{"ticket", "tickets"}}),
 	{Name: "relay", Inbox: manifest.Inbox{Kinds: []string{manifest.KindPerson}}},
-}, targets: map[string][]extension.Target{
+}, targets: map[string][]extform.Target{
 	"desk":  {{Scheme: "ticket", Name: "42", Title: "The lift", Folders: []string{"of a manifest before"}}, {Scheme: "ticket", Name: "7"}, {Scheme: "gone", Name: "x"}},
 	"link":  {{Scheme: "host", Name: "studio-2", Folders: []string{"docs"}}, {Scheme: "ticket", Name: "7"}},
 	"relay": {{Scheme: "person", Name: "amy", Folders: []string{"notes"}}, {Scheme: "person", Name: "ζωή"}},
@@ -89,7 +89,7 @@ func TestAnotherHostIsHintedAtOnlyWhereATargetHasFolders(t *testing.T) {
 		t.Error(got)
 	}
 	for _, c := range []struct {
-		list []extension.InboxExtension
+		list []extform.InboxExtension
 		to   string
 	}{{known.list[:1], "studio-2/web"}, {nil, "studio-2/web"}, {known.list, "studio-2/web/1"}, {known.list, "web"}} {
 		if got := Elsewhere(c.list, c.to); got != "" {

@@ -13,7 +13,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 )
 
@@ -36,7 +36,7 @@ func TestAnExtensionThatIsGoneTakesItsItemsOutOfTheLists(t *testing.T) {
 		t.Fatalf("while it is there:\n%s", p.lists(t))
 	}
 	// A session of the entry asks for it, and the user confirms.
-	r := p.Tool(core.EntryFolder, "cse_e1", coredecl.ToolPropose, change.ProposeArgs{Kind: extension.KindRemove, Content: json.RawMessage(`{"extension":"alpha"}`)})
+	r := p.Tool(core.EntryFolder, "cse_e1", coredecl.ToolPropose, change.ProposeArgs{Kind: extform.KindRemove, Content: json.RawMessage(`{"extension":"alpha"}`)})
 	if !r.OK {
 		t.Fatalf("%+v", r.Error)
 	}
@@ -69,7 +69,7 @@ func (p *menuPlace) inPlace(t *testing.T, name string) {
 	dir := filepath.Join(t.TempDir(), name)
 	text := extdir.Head(name, "1.0.0", "bring in messages") + `, "messages": {"send": "what others write"}}`
 	putFile(t, filepath.Join(dir, manifest.File), text)
-	if err := coretest.ChangeExtension(p.Layout, name, func(r *extension.Row) { r.Source.Address, r.Manifest = dir, text }); err != nil {
+	if err := coretest.ChangeExtension(p.Layout, name, func(r *extform.Row) { r.Source.Address, r.Manifest = dir, text }); err != nil {
 		t.Fatal(err)
 	}
 	core.Extensions(p.c).Changed(name)

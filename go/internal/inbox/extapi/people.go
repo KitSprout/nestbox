@@ -10,7 +10,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/logx"
@@ -31,7 +31,7 @@ type Side interface {
 	// as a menu offers them.
 	Nameable() (items.Known, []decl.ListChoice, error)
 	// ListsSay is what the delivery lists do once they are changed so, in sentences.
-	ListsSay(edits []extension.DeliveryEdit) []string
+	ListsSay(edits []extform.DeliveryEdit) []string
 }
 
 type service struct {
@@ -43,9 +43,9 @@ type service struct {
 // questions, and of the list of targets.
 func Start(c core.Core, side Side) {
 	s := &service{c: c, side: side}
-	c.Handle(extension.OpAPIPeople, s.peopleOp)
-	c.Handle(extension.OpAPIProgress, s.progressOp)
-	c.Handle(extension.OpDelivery, s.deliveryOp)
+	c.Handle(extform.OpAPIPeople, s.peopleOp)
+	c.Handle(extform.OpAPIProgress, s.progressOp)
+	c.Handle(extform.OpDelivery, s.deliveryOp)
 	c.Handle(OpTargets, s.targetsOp)
 	core.Extensions(c).ProgressedBy(func(tx *store.Tx, name, id, state, note string) (bool, error) {
 		_, handed, err := side.Progress(tx, id, name, messaging.Remote{State: state, At: c.Now().UTC(), Note: note})
@@ -58,13 +58,13 @@ func badArgs(call *core.Call, format string, a ...any) {
 }
 
 // Inboxes are the installed inbox extensions, each with the schemes of its targets.
-func Inboxes(known installed.Known) []extension.InboxExtension {
-	return slices.DeleteFunc(known.Inboxes(), func(x extension.InboxExtension) bool { return len(x.Inbox.AllSchemes()) == 0 })
+func Inboxes(known installed.Known) []extform.InboxExtension {
+	return slices.DeleteFunc(known.Inboxes(), func(x extform.InboxExtension) bool { return len(x.Inbox.AllSchemes()) == 0 })
 }
 
 // peopleOp takes an inbox extension's list of people.
 func (s *service) peopleOp(call *core.Call) {
-	var a extension.PeopleArgs
+	var a extform.PeopleArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
@@ -73,7 +73,7 @@ func (s *service) peopleOp(call *core.Call) {
 	core.Extensions(s.c).Fresh(a.From, func() { s.people(call, a) })
 }
 
-func (s *service) people(call *core.Call, a extension.PeopleArgs) {
+func (s *service) people(call *core.Call, a extform.PeopleArgs) {
 	x, ok := core.Extensions(s.c).Sending(a.From)
 	switch {
 	case !ok || !x.Holds(a.Credential):
@@ -119,9 +119,9 @@ func (s *service) people(call *core.Call, a extension.PeopleArgs) {
 		}
 		seen[p.Name] = true
 	}
-	var people []extension.Target
+	var people []extform.Target
 	for _, p := range a.People {
-		people = append(people, extension.Target{Scheme: manifest.KindPerson, Name: p.Name, Title: p.Title, Folders: p.Folders})
+		people = append(people, extform.Target{Scheme: manifest.KindPerson, Name: p.Name, Title: p.Title, Folders: p.Folders})
 	}
 	if err := s.c.Tx(func(tx *store.Tx) error {
 		return core.Extensions(s.c).SetTargets(tx, a.From, manifest.KindPerson, people)
@@ -130,26 +130,26 @@ func (s *service) people(call *core.Call, a extension.PeopleArgs) {
 		return
 	}
 	s.c.Log().Info("inbox.people", "an inbox extension registered its people", "extension", a.From, "people", len(a.People))
-	call.Reply(extension.PeopleReply{People: len(a.People)})
+	call.Reply(extform.PeopleReply{People: len(a.People)})
 }
 
 // progressOp keeps how far a message to a person has come, as the extension
 // that carries it says.
 func (s *service) progressOp(call *core.Call) {
-	var a extension.ProgressArgs
+	var a extform.ProgressArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
 	}
-	if !slices.Contains(extension.ProgressStates, a.State) {
-		badArgs(call, "state: %q is none of %s.", a.State, strings.Join(extension.ProgressStates, ", "))
+	if !slices.Contains(extform.ProgressStates, a.State) {
+		badArgs(call, "state: %q is none of %s.", a.State, strings.Join(extform.ProgressStates, ", "))
 		return
 	}
 	call.Later()
 	core.Extensions(s.c).Fresh(a.From, func() { s.progress(call, a) })
 }
 
-func (s *service) progress(call *core.Call, a extension.ProgressArgs) {
+func (s *service) progress(call *core.Call, a extform.ProgressArgs) {
 	notAllowed := &api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Message %s was not handed "+
 		"to extension %s; nothing was changed.", a.ID, a.From)}
 	if x, ok := core.Extensions(s.c).Sending(a.From); !ok || !x.Holds(a.Credential) || x.Inbox == nil {
@@ -162,13 +162,13 @@ func (s *service) progress(call *core.Call, a extension.ProgressArgs) {
 		return
 	}
 	note := ack.Cut(strings.Join(strings.Fields(a.Note), " "))
-	var out extension.ProgressReply
+	var out extform.ProgressReply
 	err := s.c.Tx(func(tx *store.Tx) error {
 		changed, handed, err := s.side.Progress(tx, a.ID, a.From, messaging.Remote{State: a.State, At: s.c.Now().UTC(), Note: note})
 		if err == nil && !handed {
 			return errNotHanded
 		}
-		out = extension.ProgressReply{ID: a.ID, State: a.State, Change: changed}
+		out = extform.ProgressReply{ID: a.ID, State: a.State, Change: changed}
 		return err
 	})
 	switch {
@@ -210,7 +210,7 @@ type TargetRow struct {
 // targetsOp lists whom a session can write to.
 func (s *service) targetsOp(call *core.Call) {
 	call.Later()
-	core.Extensions(s.c).Listed("", func(rows []extension.Listed, err error) {
+	core.Extensions(s.c).Listed("", func(rows []extform.Listed, err error) {
 		if err != nil {
 			call.FailErr(logx.Code(err, "file_read"))
 			return
@@ -219,9 +219,9 @@ func (s *service) targetsOp(call *core.Call) {
 	})
 }
 
-func (s *service) targets(call *core.Call, listed []extension.Listed) {
+func (s *service) targets(call *core.Call, listed []extform.Listed) {
 	out := TargetsReply{Host: s.c.Host(), Extensions: []TargetsCarrier{}, Rows: []TargetRow{}}
-	var all map[string][]extension.Target
+	var all map[string][]extform.Target
 	list := Inboxes(core.Extensions(s.c))
 	err := s.c.Tx(func(tx *store.Tx) error {
 		folders, err := s.side.Folders(tx)
@@ -262,7 +262,7 @@ func (s *service) targets(call *core.Call, listed []extension.Listed) {
 }
 
 // rowsOf are the targets that x registered, each folder of one as a row of its own.
-func rowsOf(x extension.InboxExtension, targets []extension.Target) (rows []TargetRow) {
+func rowsOf(x extform.InboxExtension, targets []extform.Target) (rows []TargetRow) {
 	for _, t := range targets {
 		scheme, ok := x.Inbox.Scheme(t.Scheme)
 		if !ok {
@@ -291,7 +291,7 @@ func Senders(tx *store.Tx, known installed.Extensions, folders []string) (out []
 	}
 	for _, v := range known.Versions() {
 		if s, ok := known.Sending(v.Name); ok && (len(s.Folders) > 0 || s.Inbox != nil) {
-			out = append(out, decl.ListChoice{Value: extension.Address(v.Name), Label: extension.Address(v.Name)})
+			out = append(out, decl.ListChoice{Value: extform.Address(v.Name), Label: extform.Address(v.Name)})
 		}
 	}
 	list := Inboxes(known)
@@ -326,7 +326,7 @@ type Person struct {
 }
 
 // PersonOf is the person of nestbox api send --person, as a message keeps it.
-func PersonOf(p *extension.PersonInput) *Person {
+func PersonOf(p *extform.PersonInput) *Person {
 	if p == nil {
 		return nil
 	}
@@ -343,11 +343,11 @@ func PersonOf(p *extension.PersonInput) *Person {
 // Find is the inbox extension among those installed that registered the target at, as to
 // names it, and the address as a message keeps it; else the reason and the sentence of the
 // refusal.
-func Find(tx *store.Tx, known installed.Extensions, at manifest.TargetAddress, to string) (x extension.InboxExtension, address, reason, why string) {
-	unknown := func(format string, a ...any) (extension.InboxExtension, string, string, string) {
+func Find(tx *store.Tx, known installed.Extensions, at manifest.TargetAddress, to string) (x extform.InboxExtension, address, reason, why string) {
+	unknown := func(format string, a ...any) (extform.InboxExtension, string, string, string) {
 		return x, "", "target_unknown", fmt.Sprintf(format, a...)
 	}
-	var list []extension.InboxExtension
+	var list []extform.InboxExtension
 	kind := at.Scheme
 	for _, e := range Inboxes(known) {
 		if s, ok := e.Inbox.Scheme(at.Scheme); ok {
@@ -365,7 +365,7 @@ func Find(tx *store.Tx, known installed.Extensions, at manifest.TargetAddress, t
 	var found []string
 	folders := false
 	for _, e := range list {
-		if bad == nil && (at.Extension == "" || at.Extension == e.Name) && slices.ContainsFunc(all[e.Name], func(t extension.Target) bool {
+		if bad == nil && (at.Extension == "" || at.Extension == e.Name) && slices.ContainsFunc(all[e.Name], func(t extform.Target) bool {
 			return t.Scheme == at.Scheme && t.Name == name
 		}) {
 			s, _ := e.Inbox.Scheme(at.Scheme)
@@ -399,7 +399,7 @@ func Carriers(tx *store.Tx, known installed.Extensions, target string) (register
 			continue
 		}
 		declared = append(declared, e.Name)
-		if slices.ContainsFunc(all[e.Name], func(t extension.Target) bool { return t.Scheme == at.Scheme && t.Name == at.Name }) {
+		if slices.ContainsFunc(all[e.Name], func(t extform.Target) bool { return t.Scheme == at.Scheme && t.Name == at.Name }) {
 			registered = append(registered, e.Name)
 		}
 	}
@@ -412,7 +412,7 @@ func Carriers(tx *store.Tx, known installed.Extensions, target string) (register
 // Elsewhere is the refusal of an x/y whose x is no host this host knows, with the address
 // it may be meant for: of the first scheme whose targets have folders. "" where there is
 // none.
-func Elsewhere(list []extension.InboxExtension, to string) string {
+func Elsewhere(list []extform.InboxExtension, to string) string {
 	host, folder, _ := strings.Cut(to, "/")
 	if folder == "" || strings.Contains(folder, "/") {
 		return ""
@@ -431,7 +431,7 @@ func Elsewhere(list []extension.InboxExtension, to string) string {
 // MayWrite says why a sender may not write to the target address through x; "" when it
 // may. A session of folder may where the extension's row allows the folder
 // and an entry of the kind message takes the sender, by its names, and labels.
-func MayWrite(x extension.InboxExtension, address string, session bool, folder string, names, labels []string) string {
+func MayWrite(x extform.InboxExtension, address string, session bool, folder string, names, labels []string) string {
 	if !session || !x.Sending.From.In(folder) {
 		if folder == "" {
 			folder = "none"

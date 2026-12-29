@@ -15,8 +15,8 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
@@ -47,7 +47,7 @@ func newStatusHost(t *testing.T) *statusHost {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := coretest.SaveExtension(lay, "bare", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir},
+		if err := coretest.SaveExtension(lay, "bare", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir},
 			Report: &manifest.ReportChoice{On: true}}); err != nil {
 			t.Fatal(err)
 		}
@@ -182,7 +182,7 @@ func TestWhatAModuleCannotReadIsNamedByTheStatus(t *testing.T) {
 	}
 	// One record that cannot be read makes nothing unknown of the others.
 	s = newStatusHost(t)
-	if err := coretest.ChangeExtension(s.Layout, "bare", func(r *extension.Row) { r.Unread = "its record x cannot be read" }); err != nil {
+	if err := coretest.ChangeExtension(s.Layout, "bare", func(r *extform.Row) { r.Unread = "its record x cannot be read" }); err != nil {
 		t.Fatal(err)
 	}
 	s.whole()
@@ -227,7 +227,7 @@ func TestTheStatusRunsTheHealthChecksAndItsFileDoesNot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := coretest.SaveExtension(s.Layout, "share", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
+	if err := coretest.SaveExtension(s.Layout, "share", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir}}); err != nil {
 		t.Fatal(err)
 	}
 	s.m.c.Publish(facts.SetEnviron([]string{"PATH=/usr/bin:/bin"}))

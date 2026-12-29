@@ -21,7 +21,8 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
@@ -50,11 +51,11 @@ esac
 // session of web that the user lets run its actions while allowed says so.
 func orders(t *testing.T, lay layout.Layout, allowed func() bool) func(api.Request) (api.Response, bool) {
 	return func(req api.Request) (api.Response, bool) {
-		if req.Op == extension.OpRunEnded {
+		if req.Op == extrun.OpRunEnded {
 			return api.Response{V: api.Version, OK: true, Data: json.RawMessage("{}")}, true
 		}
-		var a extension.RunArgs
-		if err := req.DecodeArgs(&a); err != nil || req.Op != extension.OpRun {
+		var a extrun.RunArgs
+		if err := req.DecodeArgs(&a); err != nil || req.Op != extrun.OpRun {
 			t.Errorf("asked for %s: %v", req.Op, err)
 		}
 		h := manifest.ThisHost("0.3.0")
@@ -63,7 +64,7 @@ func orders(t *testing.T, lay layout.Layout, allowed func() bool) func(api.Reque
 			return api.Fail(coretest.RunGone(a.Extension, a.Command)), true
 		}
 		if x.Record.Allowed = nil; allowed() {
-			x.Record.Allowed = map[string]extension.Allowed{"issue add": {All: true}}
+			x.Record.Allowed = map[string]extform.Allowed{"issue add": {All: true}}
 		}
 		r, refused := coretest.OrderRun(lay, x, a, coretest.RunCaller{Session: true, Tool: true, Folder: "web", Address: "studio/web/2"}, h, t0)
 		if refused != nil {
@@ -86,7 +87,7 @@ func addDemo(t *testing.T, lay layout.Layout) {
 			t.Fatal(err)
 		}
 	}
-	if err := coretest.SaveExtension(lay, "demo", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
+	if err := coretest.SaveExtension(lay, "demo", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -165,16 +166,16 @@ func (c *napClock) NewTimer(d time.Duration) clock.Timer {
 func TestAnOpenSessionFollowsTheListTheWardenGives(t *testing.T) {
 	lay := toolLayout(t)
 	clk := &napClock{Fake: clocktest.New(t0), naps: make(chan time.Duration, 8)}
-	next := make(chan extension.ToolsListReply, 1)
+	next := make(chan extform.ToolsListReply, 1)
 	give := func(mark string, names ...string) {
-		r := extension.ToolsListReply{Mark: mark}
+		r := extform.ToolsListReply{Mark: mark}
 		for _, n := range names {
 			r.Tools = append(r.Tools, decl.ListedTool{Name: n, InputSchema: json.RawMessage(`{}`)})
 		}
 		next <- r
 	}
 	asked := make(chan string, 4)
-	ln := listWarden(t, lay, func(mark string) extension.ToolsListReply { asked <- mark; return <-next })
+	ln := listWarden(t, lay, func(mark string) extform.ToolsListReply { asked <- mark; return <-next })
 	give("m1", "status_show", "ext_demo_list")
 	k := startTalk(t, lay, clk)
 	k.say(listLine)
@@ -205,7 +206,7 @@ func TestAnOpenSessionFollowsTheListTheWardenGives(t *testing.T) {
 	if names := strings.Join(toolNames(t, k.hear()), " "); names != "status_show" {
 		t.Errorf("the list without a warden: %s", names)
 	}
-	listWarden(t, lay, func(mark string) extension.ToolsListReply { asked <- mark; return <-next })
+	listWarden(t, lay, func(mark string) extform.ToolsListReply { asked <- mark; return <-next })
 	give("m3", "status_show", "ext_demo_list")
 	clk.Advance(againFirst)
 	if m := k.hear(); m["method"] != "notifications/tools/list_changed" {
@@ -221,8 +222,8 @@ func TestAnOpenSessionFollowsTheListTheWardenGives(t *testing.T) {
 func TestAFirstListThatComesLateIsTold(t *testing.T) {
 	lay := toolLayout(t)
 	clk := clocktest.New(t0)
-	next, asked := make(chan extension.ToolsListReply), make(chan string, 4)
-	listWarden(t, lay, func(mark string) extension.ToolsListReply { asked <- mark; return <-next })
+	next, asked := make(chan extform.ToolsListReply), make(chan string, 4)
+	listWarden(t, lay, func(mark string) extform.ToolsListReply { asked <- mark; return <-next })
 	k := startTalk(t, lay, clk)
 	<-asked
 	clk.BlockUntil(1)
@@ -231,14 +232,14 @@ func TestAFirstListThatComesLateIsTold(t *testing.T) {
 	if names := toolNames(t, k.hear()); len(names) != 0 {
 		t.Errorf("before the first list: %v", names)
 	}
-	next <- extension.ToolsListReply{Mark: "m1", Tools: []decl.ListedTool{{Name: "status_show"}}}
+	next <- extform.ToolsListReply{Mark: "m1", Tools: []decl.ListedTool{{Name: "status_show"}}}
 	if m := k.hear(); m["method"] != "notifications/tools/list_changed" {
 		t.Fatalf("after the late list: %v", m)
 	}
 }
 
 // listWarden answers the requests for the list of tools alone.
-func listWarden(t *testing.T, lay layout.Layout, list func(mark string) extension.ToolsListReply) net.Listener {
+func listWarden(t *testing.T, lay layout.Layout, list func(mark string) extform.ToolsListReply) net.Listener {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(lay.Socket()), 0o700); err != nil {
 		t.Fatal(err)
@@ -257,8 +258,8 @@ func listWarden(t *testing.T, lay layout.Layout, list func(mark string) extensio
 			go func() {
 				defer c.Close()
 				var req api.Request
-				var a extension.ToolsListArgs
-				if api.ReadMessage(c, &req) != nil || req.Op != extension.OpToolsList || json.Unmarshal(req.Args, &a) != nil {
+				var a extform.ToolsListArgs
+				if api.ReadMessage(c, &req) != nil || req.Op != extform.OpToolsList || json.Unmarshal(req.Args, &a) != nil {
 					return
 				}
 				r, _ := api.Reply(list(a.Mark))
@@ -306,7 +307,7 @@ func TestAnActionRunsOnlyWhereTheUserLetIt(t *testing.T) {
 	}
 	// The end of what ran is told, by the request that it was asked for with.
 	if reqs := got(); len(reqs) != 5 || !strings.HasPrefix(string(reqs[0].Args), `{"extension":"demo","command":"issue add","input":{"n":1},"dir":"/`) ||
-		reqs[2].Op != extension.OpRunEnded || string(reqs[2].Args) != `{"extension":"demo","run":"`+reqs[1].CID+`"}` || reqs[4].Op != extension.OpRunEnded {
+		reqs[2].Op != extrun.OpRunEnded || string(reqs[2].Args) != `{"extension":"demo","run":"`+reqs[1].CID+`"}` || reqs[4].Op != extrun.OpRunEnded {
 		t.Errorf("the warden was asked %+v", reqs)
 	}
 	for args, want := range map[string]string{`{"n": 9}`: "nine is too many", `{}`: "missing <n>", `{"n": "x"}`: "not a number",
