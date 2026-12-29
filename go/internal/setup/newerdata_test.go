@@ -3,19 +3,32 @@ package setup
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/logx"
+	"nestbox/internal/releases"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/sysservice"
 )
 
 // newer is a host on which 1.0.0 is in place and runs over data that 1.2.0 wrote, which it
 // does not read; the program that is asked is that one.
 func newer(t *testing.T) *publishedHost {
+	t.Helper()
+	p := newerAlone(t)
+	p.publishes("1.2.0", "1.1.0", 2) // it does not convert the data of 1.0.0
+	p.publishes("1.3.0", "1.2.0", 2)
+	return p
+}
+
+// newerAlone is newer without a release on the site.
+func newerAlone(t *testing.T) *publishedHost {
 	t.Helper()
 	p := withSite(t)
 	p.converted()
@@ -25,8 +38,6 @@ func newer(t *testing.T) *publishedHost {
 		}
 		return DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{Name: "database", Have: 2, Reads: 1}}}, nil
 	}
-	p.publishes("1.2.0", "1.1.0", 2) // it does not convert the data of 1.0.0
-	p.publishes("1.3.0", "1.2.0", 2)
 	return p
 }
 
@@ -56,7 +67,7 @@ func TestTheVersionThatWroteTheDataTakesItOver(t *testing.T) {
 func TestAnInstallThatDoesNotReadTheDataNamesTheWaysOut(t *testing.T) {
 	t.Parallel()
 	const (
-		first = "Run '~/.local/share/nestbox/bin/nestbox install --version 1.2.0' to bring the version that wrote it"
+		first = "Run '~/.local/share/nestbox/bin/nestbox update' to bring the newest nestbox, or '~/.local/share/nestbox/bin/nestbox install --version 1.2.0' to bring the version that wrote it"
 		back  = "; '~/.local/share/nestbox/bin/nestbox install --version 1.1.0' after that goes back to this one, with the data as it was saved before the update"
 		moves = ". Or move ~/.local/share/nestbox/state/nestbox.db away"
 	)
@@ -95,7 +106,7 @@ func TestAnUninstallOverDataOfALaterVersionNamesTheWaysOut(t *testing.T) {
 	}
 	db.Close()
 	_, err := m.uninstall(UninstallOptions{}, "y")
-	if err == nil || !strings.Contains(err.Error(), "Run 'nestbox install --version 1.2.0' to bring the version that wrote it. Or move ") || !m.sh.loaded || !fileExists(m.lay.Bin()) {
+	if err == nil || !strings.Contains(err.Error(), "Run 'nestbox update' to bring the newest nestbox, or 'nestbox install --version 1.2.0' to bring the version that wrote it. Or move ") || !m.sh.loaded || !fileExists(m.lay.Bin()) {
 		t.Errorf("%v", err)
 	}
 }
@@ -178,5 +189,129 @@ func TestADamagedProgramInPlaceIsMendedOverNewerData(t *testing.T) {
 	_, err := p.installs("1.0.0")
 	if !errors.As(err, new(*outcome.Own)) || readText(t, exe) != string(p.releasedProgram("1.0.0")) {
 		t.Errorf("%v", err)
+	}
+}
+
+// updates is `nestbox update` on the host, as the command has it done.
+func (p *publishedHost) updates() (outcome.Report, error) {
+	p.t.Helper()
+	p.cfg.Update = true
+	return p.installs("")
+}
+
+// An update over data that the version in place does not read installs the newest release
+// and is then over: what is told is an update, and nothing of an install follows.
+func TestAnUpdateOverDataOfALaterVersionInstallsTheNewestRelease(t *testing.T) {
+	t.Parallel()
+	for name, answers := range map[string]bool{"by the keeper": true, "without an answer": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newer(t)
+			if !answers {
+				p.cfg.Warden = &unanswering{p.warden, "1.0.0"}
+			}
+			r, err := p.updates()
+			if err != nil || linked(p.host) != "1.3.0" || r.Outcome != outcome.Installed || r.From != "1.0.0" || r.Version != "1.3.0" {
+				t.Fatalf("%v, the link names %s, the report is %+v\n%s", err, linked(p.host), r, p.warn)
+			}
+			if out := p.out.String(); out != "nestbox is updated from 1.0.0 to 1.3.0. "+saysEntryOnline+"\n" {
+				t.Errorf("it says %q", out)
+			}
+			p.wantData(dataConverted)
+		})
+	}
+}
+
+// Without a newer release that reads the data the update says so with the ways that are
+// left, and itself is none of them.
+func TestAnUpdateThatFindsNoReleaseForTheDataChangesNothing(t *testing.T) {
+	t.Parallel()
+	const left = "Run '~/.local/share/nestbox/bin/nestbox install --version 1.2.0' to bring the version that wrote it"
+	for name, c := range map[string]struct {
+		change      func(*publishedHost)
+		code, error string
+	}{
+		"none is newer": {func(*publishedHost) {}, codeDataTooNew, "There is no newer nestbox, and the stored data was written by nestbox 1.2.0 in a later form than nestbox 1.0.0 reads (database 2, it reads 1). " + left},
+		"it does not read it": {func(p *publishedHost) {
+			p.publishes("1.1.0", "1.0.0", 1)
+			p.cfg.FormsFor = func(context.Context, map[string]int) (DataForms, error) {
+				return DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{Name: "the database", Have: 2, Reads: 1}}}, nil
+			}
+		}, codeDataTooNew, left},
+		"no release can be used": {func(p *publishedHost) {
+			p.cfg.Releases = func() (*releases.Source, error) { return nil, logx.Code(errors.New("no key"), "no_release_key") }
+		}, "no_release_key", "nestbox was not updated: no key"},
+		"it is the one in place": {func(p *publishedHost) { p.publishes("1.0.0", "1.0.0", 1) }, codeDataTooNew, "There is no newer nestbox, and "},
+		"it is not set up as a service": {func(p *publishedHost) {
+			p.publishes("1.3.0", "1.0.0", 2)
+			if err := p.svc.Remove(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}, codeNotSetUp, "nestbox was not updated: nestbox is not set up as a service on this host; '~/.local/share/nestbox/bin/nestbox install --version 1.3.0' does that with the newest release."},
+		"the service manager is out of reach": {func(p *publishedHost) {
+			p.publishes("1.3.0", "1.0.0", 2)
+			_ = os.MkdirAll(p.sh.runDir, 0o755)
+			p.sh.fail["systemctl --user show -p Version"] = &sysservice.ExitError{Code: 1, Out: []byte("no medium found")}
+		}, "no_service_manager", "cannot be reached here (no medium found); nothing was changed."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newerAlone(t)
+			c.change(p)
+			before := p.versionsThere()
+			r, err := p.updates()
+			if err == nil || r.Outcome != outcome.Failed || r.Code != c.code || !strings.Contains(err.Error(), c.error) || strings.Contains(err.Error(), "nestbox update' to") {
+				t.Errorf("%v; the report is %+v", err, r)
+			}
+			if linked(p.host) != "1.0.0" || p.journal() != nil || !slices.Equal(p.versionsThere(), before) {
+				t.Error("something was changed")
+			}
+		})
+	}
+}
+
+// Data that this version reads is for the running nestbox to update, and a host whose
+// platform brings the versions for that: install does nothing.
+func TestAnUpdateThatIsNotTheInstallsDoesNothing(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*publishedHost){
+		"the data is read": func(p *publishedHost) {
+			p.cfg.Forms = func(context.Context) (DataForms, error) { return DataForms{}, nil }
+		},
+		"the platform updates it": func(p *publishedHost) { p.cfg.Platform = supervised{p.svc} },
+	} {
+		p := newer(t)
+		change(p)
+		r, err := p.updates()
+		if !errors.Is(err, outcome.ErrNoNewerData) || r.Outcome != "" || linked(p.host) != "1.0.0" || p.out.Len()+p.warn.Len() != 0 {
+			t.Errorf("%s: %v, the report is %+v, it says %s%s", name, err, r, p.out, p.warn)
+		}
+	}
+}
+
+// Newer settings do not say who wrote them: the newest release that reads them is taken,
+// also one that does not convert from the version in place.
+func TestAnUpdateOverNewerSettingsOfAnUnknownWriterTakesTheNewestRelease(t *testing.T) {
+	t.Parallel()
+	p := newer(t)
+	p.cfg.Forms = func(context.Context) (DataForms, error) {
+		return DataForms{State: DataTooNew, Forms: []DataForm{{Name: "settings", Have: 2, Reads: 1}}}, nil
+	}
+	if _, err := p.updates(); err != nil || linked(p.host) != "1.3.0" || p.journal().Kind != switchlog.KindRolling {
+		t.Errorf("%v, the link names %s, the journal is %+v", err, linked(p.host), p.journal())
+	}
+}
+
+// A refused install of the newest release does not send to an update, which would bring
+// that very release.
+func TestTheWaysOutOfTheNewestReleaseLeaveTheUpdateOut(t *testing.T) {
+	t.Parallel()
+	p := newerAlone(t)
+	p.publishes("1.1.0", "1.0.0", 1)
+	p.cfg.FormsFor = func(context.Context, map[string]int) (DataForms, error) {
+		return DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{Name: "the database", Have: 2, Reads: 1}}}, nil
+	}
+	if r, err := p.installs("1.1.0"); err == nil || r.Code != codeDataTooNew || strings.Contains(err.Error(), "nestbox update'") {
+		t.Errorf("%v; the report is %+v", err, r)
 	}
 }

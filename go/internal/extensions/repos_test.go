@@ -39,7 +39,7 @@ func TestMain(m *testing.M) {
 // folder for each tag. What it is not made for is an error.
 func ownGit(args []string) error {
 	dir := ""
-	for len(args) > 1 && (args[0] == "-C" || args[0] == "-c" && args[1] == "advice.detachedHead=false") {
+	for len(args) > 1 && (args[0] == "-C" || args[0] == "-c") {
 		if args[0] == "-C" {
 			dir = args[1]
 		}
@@ -116,7 +116,7 @@ func newGitRepo(t *testing.T) repo {
 	return r
 }
 
-var gitEnv = []string{"PATH=" + os.Getenv("PATH"), "HOME=/nonexistent", "GIT_CONFIG_NOSYSTEM=1"}
+var gitEnv = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=/nonexistent", "GIT_CONFIG_NOSYSTEM=1"}, extdir.GitAtRest...)
 
 func (r repo) git(input string, args ...string) {
 	r.t.Helper()

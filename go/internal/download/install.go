@@ -94,7 +94,7 @@ func (s *Source) InstallThen(ctx context.Context, m Manifest, then func(Installe
 	if err != nil {
 		return Installed{}, err
 	}
-	unlock, err := s.LockWithin(ctx)
+	unlock, err := s.lockWithin(ctx)
 	if err != nil {
 		return Installed{}, err
 	}
@@ -172,18 +172,27 @@ func (s *Source) lock() (func(), error) {
 	return lockVersions(s.layout)
 }
 
-// LockWithin is lock tried again for up to the lock wait, on the real clock:
+// lockWithin is lock tried again for up to the lock wait, on the real clock:
 // what it waits for is another goroutine or process. Whoever deletes takes
 // the lock without waiting, so it gives way to a download.
-func (s *Source) LockWithin(ctx context.Context) (func(), error) {
-	rc := clock.Real()
-	deadline := rc.Now().Add(s.lockWait)
+func (s *Source) lockWithin(ctx context.Context) (func(), error) {
+	return LockWithin(ctx, clock.Real(), s.layout, s.lockWait, lockPoll, nil)
+}
+
+// LockWithin is Lock tried again for up to limit, every poll; waits, when not nil, is told
+// each time how long it has waited.
+func LockWithin(ctx context.Context, clk clock.Clock, l layout.Layout, limit, poll time.Duration, waits func(time.Duration)) (release func(), err error) {
+	began := clk.Now()
 	for {
-		unlock, err := lockVersions(s.layout)
-		if !errors.Is(err, ErrBusy) || !rc.Now().Before(deadline) {
-			return unlock, err
+		release, err := lockVersions(l)
+		waited := clk.Now().Sub(began)
+		if !errors.Is(err, ErrBusy) || waited >= limit {
+			return release, err
 		}
-		if err := clock.Sleep(ctx, rc, lockPoll); err != nil {
+		if waits != nil {
+			waits(waited)
+		}
+		if err := clock.Sleep(ctx, clk, poll); err != nil {
 			return nil, err
 		}
 	}

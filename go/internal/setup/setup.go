@@ -180,7 +180,10 @@ type Config struct {
 	// is the site it is fetched from, an error with a code where none can be used;
 	// FormsFor is Forms for a program that reads up to the forms in reads; ReadExe
 	// has a fetched program say what it is, nil: placing.ReadExe.
-	Target   string
+	Target string
+	// Update has the newest release installed and nothing else done: what `nestbox update`
+	// does beside a database that this version does not read.
+	Update   bool
 	Releases func() (*releases.Source, error)
 	FormsFor func(ctx context.Context, reads map[string]int) (DataForms, error)
 	ReadExe  func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error)
@@ -427,7 +430,7 @@ func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
 	if own := (*outcome.Own)(nil); errors.As(err, &own) {
 		return st.report, own
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, outcome.ErrNoNewerData) {
 		if st.failed(err); st.report.Log != "" {
 			st.showLog(st.report.Log)
 		}
@@ -437,6 +440,9 @@ func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
 
 func (st *state) install(ctx context.Context) (err error) {
 	lay := st.cfg.Layout
+	if st.cfg.Update && (st.cfg.Platform.Supervised() || !st.newerData(ctx)) { // a platform brings the versions itself
+		return outcome.ErrNoNewerData
+	}
 	if err := lay.CheckSocket(); err != nil {
 		return err
 	}
@@ -546,7 +552,7 @@ func (st *state) install(ctx context.Context) (err error) {
 
 // installCommand is the command as the errors of install name it, with a version where
 // they name one, and "run " where they ask for it again.
-var installCommand = regexp.MustCompile(`(\brun )?\bnestbox install\b( --version)?`)
+var installCommand = regexp.MustCompile(`(\brun )?\bnestbox (?:install\b(?: --version)?|update\b)`)
 
 // said is an error in other words.
 type said struct {
@@ -566,7 +572,7 @@ func (st *state) byName(err error) error {
 		return err
 	}
 	return &said{installCommand.ReplaceAllStringFunc(err.Error(), func(cmd string) string {
-		if st.cfg.Target != "" && strings.HasPrefix(cmd, "run ") && !strings.HasSuffix(cmd, "--version") {
+		if st.cfg.Target != "" && strings.HasPrefix(cmd, "run ") && strings.HasSuffix(cmd, "install") {
 			cmd += " --version " + st.cfg.Target
 		}
 		return strings.Replace(cmd, "nestbox", exe, 1)

@@ -181,7 +181,11 @@ func (st *state) goesTo() releases.Info {
 // version does not read. alone: only the form of the database stands against it, so that
 // it can be moved away.
 func (st *state) waysOut(by string, alone bool) string {
-	n := goback.Newer{By: by, Running: st.cfg.Version, Platform: st.cfg.Platform.Supervised()}
+	n := goback.Newer{By: by, Running: st.cfg.Version, Newest: !st.cfg.Update, Platform: st.cfg.Platform.Supervised()}
+	if t := st.target; t != nil && n.Newest { // nor where an update would bring this very release
+		list, err := t.host.Src.List(context.Background())
+		n.Newest = err != nil || len(list) == 0 || list[0].Version != st.cfg.Version
+	}
 	if in, err := st.quietBack(); err == nil {
 		in.From, in.To = by, st.goesTo()
 		way, err := goback.Find(in)
