@@ -94,7 +94,10 @@ func (h *host) List(op string, a decl.ListAsk) (decl.ListShown, error) {
 			}
 		}
 		b, _ := json.Marshal(items)
-		out.List, out.Says = string(b), []string{"It does more."}
+		out.List = string(b)
+	}
+	if out.List != "" {
+		out.Says = []string{"It does more."}
 	}
 	for _, it := range items {
 		out.Items = append(out.Items, decl.ListItem{Name: it, Tail: " · tail", Says: []string{"About " + it + "."}, Rows: []decl.ListRow{
@@ -513,7 +516,8 @@ func TestAFolderFollowsAHostListChangedInTheSameMenu(t *testing.T) {
 	h := &host{}
 	_, _, all := runOn(t, h, lists(`["a"]`, ""), "", "defaults.del"+enter+down+enter+enter+down+enter+esc+esc+esc+ // b is added
 		"journal"+enter+toList+esc+esc+esc+esc+"\x03")
-	if last := h.lists[len(h.lists)-1]; last.Folder != "journal" || last.List != "" || last.Host != `["a","b"]` {
+	i := slices.IndexFunc(h.lists, func(a decl.ListAsk) bool { return a.Folder == "journal" })
+	if last := h.lists[max(i, 0)]; last.Folder != "journal" || last.List != "" || last.Host != `["a","b"]` {
 		t.Errorf("the page of journal asks for %+v", last)
 	}
 	if got := changesOf(h); !reflect.DeepEqual(got, []string{` defaults.deliver: ["a"] → ["a","b"]`}) || !strings.Contains(all, "1 item → 2 items") {

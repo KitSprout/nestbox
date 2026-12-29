@@ -108,6 +108,8 @@ type View struct {
 	Carriers func(target string) []string
 	// Of is what the item i does: says as a whole, and notes by the field they are about.
 	Of func(i int) (says []string, notes map[string][]string)
+	// Saves is what saving the draft does; idle says why an item does nothing, "" where it does.
+	Saves func(idle func(items.Item) string) []string
 }
 
 // Changes are the lists that the draft makes other ones of, or shows: its own, or the
@@ -151,8 +153,8 @@ func (d *Draft) Show(out *decl.ListShown, v View) {
 		idle[x.Item] = x
 	}
 	for i, it := range l.Items {
-		x := decl.ListItem{Name: it.Name(), Tail: it.Tail(), Rows: it.Rows(v.Offer)}
-		if read.Items[i].ReadOnly() { // of another version, or written wrongly
+		x := decl.ListItem{Name: it.Name(), Tail: read.Items[i].Tail(), Rows: it.Rows(v.Offer)} // the way as it is written
+		if read.Items[i].ReadOnly() {                                                           // of another version, or written wrongly
 			x.Name, x.Tail = strings.TrimSuffix(strings.TrimPrefix(KeyDefaults.Text([]any{it.Written}), "["), "]"), ""
 		}
 		x.Marks = marks(it, idle, i, folder, v.Archived)
@@ -165,6 +167,17 @@ func (d *Draft) Show(out *decl.ListShown, v View) {
 		}
 		out.Items = append(out.Items, x)
 	}
+	if c := d.Changes(); c[len(c)-1].Was == c[len(c)-1].Now && !c[len(c)-1].Leaves && !c[len(c)-1].Returns {
+		return
+	}
+	out.Says = v.Saves(func(it items.Item) string {
+		for i := range l.Items {
+			if Text(l.Items[i].Written) == Text(it.Written) && len(out.Items[i].Marks) > 0 {
+				return fmt.Sprintf("Row %d: %s", i+1, strings.Join(out.Items[i].Marks, " "))
+			}
+		}
+		return ""
+	})
 }
 
 // marks say why the item does nothing, or less than it says.
@@ -173,7 +186,9 @@ func marks(it items.Item, idle map[int]items.Idle, i int, folder string, archive
 		out = append(out, "This version of nestbox does not know "+u+", which matches nothing.")
 	}
 	s := it.Session
+	elsewhere := folder != "" && s.Folder != "" && s.Folder != folder // no message can come in by it
 	switch {
+	case elsewhere:
 	case it.Held != "":
 		out = append(out, "Its messages wait in the inbox: "+it.Held+".")
 	case it.Away:
@@ -186,7 +201,7 @@ func marks(it items.Item, idle map[int]items.Idle, i int, folder string, archive
 	case !is || len(it.Unknown) > 0 && x.By == items.Nothing:
 	case x.By != items.Nothing:
 		out = append(out, fmt.Sprintf("Never decides: row %d takes its messages.", x.By+1))
-	case folder != "" && s.Folder != "" && s.Folder != folder:
+	case elsewhere:
 		out = append(out, "Never decides: its session is of "+s.Folder+", and this list is for "+folder+".")
 	default:
 		out = append(out, "Matches no message.")

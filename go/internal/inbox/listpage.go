@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"nestbox/internal/core"
-	"nestbox/internal/core/change"
 	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/inbox/extapi"
@@ -68,10 +67,8 @@ func (m *Module) listPage(call *core.Call) {
 	f := m.listFacts(changed)
 	of := f.Page(changed[len(changed)-1], d.Host(f.Names), notice.Off(set))
 	v.Carriers, v.Of = f.Carriers, func(i int) ([]string, map[string][]string) { return of[i].Says, of[i].Notes }
+	v.Saves = func(idle func(items.Item) string) []string { return f.Saves(changed[len(changed)-1], idle) }
 	d.Show(&out, v)
-	if c := changed[len(changed)-1]; c.Was != c.Now || c.Leaves || c.Returns {
-		out.Says = f.Asked([]change.ListChange{c})
-	}
 	call.Reply(out)
 }
 

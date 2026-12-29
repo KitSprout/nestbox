@@ -452,6 +452,12 @@ func TestWhatIsPickedInTheExtensionsMenuIsWrittenIntoTheLists(t *testing.T) {
 		"an item for replies keeps going to whom they are for":        {listsOf("", `{from = "extension:ci", kind = "reply", way = "next_turn"}`, ""), []string{"notes"}, []string{"notes"}, [][]string{{"way", "automatic"}, {"session", "notes/1"}}, "defaults: [{ from = 'ci', session = 'notes/1', way = 'automatic' }]\nnotes: [{ from = 'ci', kind = 'reply', way = 'automatic' }, { from = 'ci', session = 'notes/1', way = 'automatic' }]"},
 		"items with a label too":                                      {listsOf("", `{from = "extension:ci", label = "urgent", way = "automatic", session = "notes/1"}, {from = "extension:ci", way = "next_turn", session = "notes/1"}`, ""), []string{"notes"}, []string{"notes"}, [][]string{scheduled}, "defaults: [{ from = 'ci', session = 'notes/1', " + every + "]\nnotes: [{ from = 'ci', label = 'urgent', session = 'notes/1', " + every + ", { from = 'ci', session = 'notes/1', " + every + "]"},
 		"not taken from the session that an item for everybody names": {listsOf("", `{way = "next_turn", session = "notes/1"}`, ""), []string{"notes"}, []string{"notes"}, [][]string{scheduled}, "defaults: [{ from = 'ci', session = 'notes/1', " + every + "]\nnotes: [{ from = 'ci', session = 'notes/1', " + every + ", { session = 'notes/1', way = 'next_turn' }]"},
+		"a session of one folder, where the other follows the host's list": {listsOf(ciAuto, "-", "-"), both, both, [][]string{{"session", "notes/1"}},
+			"defaults: [{ from = 'ci', session = 'notes/1', way = 'automatic' }]\nnotes: [{ from = 'ci', session = 'notes/1', way = 'automatic' }]\nweb: [{ from = 'ci', way = 'automatic' }]"},
+		"two items that become the same": {listsOf("", `{from = "extension:ci", way = "automatic", session = "notes/1"}, {from = "extension:ci", way = "automatic", session = "notes/2"}`, ""), []string{"notes"}, []string{"notes"}, [][]string{{"session", "notes/2"}},
+			"notes: [{ from = 'ci', session = 'notes/2', way = 'automatic' }]"},
+		"no second item that is the same": {listsOf("", `{kind = "message", way = "manual"}, {from = "extension:ci", way = "manual"}`, ""), []string{"notes"}, []string{"notes"}, [][]string{{"way", "ask_first"}},
+			"defaults: [{ from = 'ci', way = 'ask_first' }]\nnotes: [{ from = 'ci', way = 'ask_first' }, { kind = 'message', way = 'manual' }]"},
 		"a manual item of its own": {listsOf(`{from = "extension:ci", way = "automatic", session = "notes/1"}`, `{from = "extension:ci", way = "manual"}`, ""), []string{"notes"}, []string{"notes"}, [][]string{{"way", "next_turn"}},
 			"defaults: [{ from = 'ci', session = 'notes/1', way = 'next_turn' }]\nnotes: [{ from = 'ci', session = 'notes/1', way = 'next_turn' }]"},
 		"a folder newly chosen gets what is shown": {listsOf(ciAuto, ciAuto, ""), both, []string{"notes"}, nil, "web: [{ from = 'ci', way = 'automatic' }]"},
@@ -469,6 +475,20 @@ func TestWhatIsPickedInTheExtensionsMenuIsWrittenIntoTheLists(t *testing.T) {
 		if got := listsNow(d); got != c.want {
 			t.Errorf("%s:\n%s\nwant\n%s", name, got, c.want)
 		}
+	}
+}
+
+// A session that the host's list names is shown, also of a folder that the extension does not
+// send to any more, so that it can be taken out.
+func TestASessionOfAFolderThatIsNotChosenIsShown(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, listsOf(`{from = "extension:ci", way = "automatic", session = "web/1"}`, ciAuto, ""))
+	w.open("s", "web", "1")
+	if got := rowsOf(w.picks([]string{"notes"}, []string{"notes"})); got != "Message delivery=Automatic|Session=web/1" {
+		t.Error(got)
+	}
+	if got := listsNow(w.picks([]string{"notes"}, []string{"notes"}, []string{"session", "any"})); got != "defaults: [{ from = 'ci', way = 'automatic' }]" {
+		t.Error(got)
 	}
 }
 

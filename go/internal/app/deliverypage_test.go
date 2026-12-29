@@ -237,10 +237,10 @@ func TestAListSaysWhichItemsDoNothing(t *testing.T) {
 		`{ way = "automatic", session = "docs/1" }, { from = "web", way = "ask_first", session = "git/2" }, { way = "next_turn", session = "git/4" }, { way = "next_turn", session = "git/99" }`, "-")
 	want := `Messages from docs · Next turn
 Messages from docs/1 · Automatic · git/1 | Never decides: row 1 takes its messages.
-Messages from anyone · Manual · docs/1 | Its messages wait in the inbox: session names one of docs; the list of git takes its own alone: it is one of git/1, git/2, git/3. | Never decides: its session is of docs, and this list is for git.
+Messages from anyone · Automatic · docs/1 | Never decides: its session is of docs, and this list is for git.
 Messages from web · Ask first · git/2 | It needs another session: git/2 is archived.
 Messages from anyone · Next turn · git/4 | git/4 belongs to another account, which is not in use.
-Messages from anyone · Manual · git/99 | Its messages wait in the inbox: there is no session git/99; it is one of git/1, git/2, git/3.`
+Messages from anyone · Next turn · git/99 | Its messages wait in the inbox: there is no session git/99; it is one of git/1, git/2, git/3.`
 	_, git, _ := strings.Cut(p.lists(t), "\ngit ")
 	git, _, _ = strings.Cut(git, "\n")
 	if got := told(p.ask(t, decl.ListAsk{Key: "folder.deliver", Folder: "git", List: git})); got != want {
@@ -390,5 +390,52 @@ func TestTheListsPageSaysWhatWaitsAndWhatItSpendsBeforeItIsSaved(t *testing.T) {
 	// Nothing was stored by all that.
 	if strings.Contains(p.lists(t), "session") || p.states(t) != "" {
 		t.Errorf("%s, %s", p.lists(t), p.states(t))
+	}
+}
+
+// What the list of what changes says, before it is saved: all of it, and nothing that is not
+// so.
+func TestWhatSavingAListDoesIsSaidInFull(t *testing.T) {
+	const spends = "Each turn uses usage and reads the whole context of git/3 (48k now)."
+	set := func(item int, field string, values ...string) decl.ListDo {
+		return decl.ListDo{What: decl.ListSet, Item: item, Field: field, Values: values}
+	}
+	for name, c := range map[string]struct {
+		list    string
+		do      []decl.ListDo
+		says    []string
+		without string
+	}{
+		"a manual item becomes another one": {`{ from = "docs", way = "manual" }`, []decl.ListDo{set(0, "from", "entry"), set(0, "way", "automatic"), set(0, "session", "git/3")},
+			[]string{"Messages from docs no longer have this item: from docs, manual.", "Messages from entry start a turn in git/3 as soon as they arrive.", spends}, ""},
+		"a manual item goes, and the next one begins turns": {`{ from = "docs", way = "manual" }, { way = "automatic", session = "git/3" }`, []decl.ListDo{{What: decl.ListDrop}},
+			[]string{"Messages from docs no longer have this item: from docs, manual.", "By the next item, messages from anyone start a turn in git/3 as soon as they arrive.", spends}, ""},
+		"another item goes, and the next one begins turns": {`{ from = "docs", way = "next_turn", session = "git/1" }, { way = "automatic", session = "git/3" }`, []decl.ListDo{{What: decl.ListDrop}},
+			[]string{"Messages from docs no longer come into git/1 by themselves.", spends}, ""},
+		"one that is added takes nothing from those before it": {`{ from = "docs", way = "automatic", session = "git/3" }`, []decl.ListDo{{What: decl.ListAdd}},
+			[]string{"Messages from anyone wait in the inbox until you ask for them."}, "no longer"},
+		"one that never decides": {`{ way = "next_turn" }`, []decl.ListDo{{What: decl.ListAdd}, set(1, "from", "docs"), set(1, "way", "automatic")},
+			[]string{"Row 2: Never decides: row 1 takes its messages."}, "usage"},
+		"one whose session is archived": {`{ way = "next_turn", session = "git/2" }`, []decl.ListDo{set(0, "way", "automatic")},
+			[]string{"Row 1: It needs another session: git/2 is archived."}, "usage"},
+		"the same item twice": {`{ way = "next_turn" }`, []decl.ListDo{{What: decl.ListAdd}, set(1, "way", "next_turn")}, nil, ""},
+		"a manual one twice":  {`{ way = "manual" }`, []decl.ListDo{{What: decl.ListAdd}, {What: decl.ListMove, Item: 0, To: 1}}, nil, ""},
+	} {
+		p := place(t, "", c.list, "-")
+		s := decl.ListShown{List: "[" + c.list + "]"}
+		for _, do := range c.do {
+			if s = p.ask(t, decl.ListAsk{Key: "folder.deliver", Folder: "git", List: s.List, Do: &do}); s.Refused != "" {
+				t.Fatalf("%s: %s", name, s.Refused)
+			}
+		}
+		says := strings.Join(s.Says, " ")
+		for _, want := range c.says {
+			if !strings.Contains(says, want) {
+				t.Errorf("%s: no %q in %q", name, want, s.Says)
+			}
+		}
+		if c.without != "" && strings.Contains(says, c.without) {
+			t.Errorf("%s: it says %q", name, s.Says)
+		}
 	}
 }

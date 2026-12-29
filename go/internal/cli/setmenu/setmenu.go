@@ -624,6 +624,12 @@ func (p *page) save(out bool) (plan *Plan, done bool, note string) {
 	var e Edits
 	items, wide := p.changed(), 0
 	for _, it := range items {
+		if it.isList() { // the host's may have been changed since
+			l := &listing{p: p, it: it}
+			if l.ask(nil) == "" {
+				it.says = l.Says
+			}
+		}
 		wide = max(wide, textfmt.DisplayWidth(it.folder))
 		c := Edit{Key: it.Key, Remove: it.text == "", Old: inJSON(it.Own)}
 		if !c.Remove {

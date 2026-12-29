@@ -93,7 +93,16 @@ func (a apiSide) ListsSay(edits []extension.DeliveryEdit) []string {
 		_, own := lists.Own(set, list)
 		changed = append(changed, change.ListChange{Key: e.Key, Folder: list, Was: lists.KeyDefaults.Text(lists.Effective(set, list)), Now: e.Value, Leaves: !own})
 	}
-	return a.m.listFacts(changed).Asked(changed)
+	f := a.m.listFacts(changed)
+	var out []string
+	for _, c := range changed {
+		for _, s := range f.Saves(c, nil) {
+			if !slices.Contains(out, s) {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }
 
 // dropGone takes the items that name the extension out of the delivery lists once it is

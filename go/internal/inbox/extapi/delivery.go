@@ -86,8 +86,8 @@ func (s *service) deliveryOp(call *core.Call) {
 	} else {
 		reply.Shown = d.present(slices.DeleteFunc(slices.Clone(a.Folders), func(f string) bool { return a.Had != nil && !slices.Contains(a.Had, f) }), len(a.Had) > 0)
 	}
-	if f, _, named := strings.Cut(reply.Shown.Session, "/"); named && !slices.Contains(a.Folders, f) { // it sends there no more
-		reply.Shown.Session = ""
+	if f, _, named := strings.Cut(reply.Shown.Session, "/"); named && !slices.Contains(a.Folders, f) && slices.Contains(reply.Shown.Picked, fieldSession) {
+		reply.Shown.Session = "" // it was picked, and it sends there no more
 	}
 	if a.Do != nil {
 		if next, err := d.pick(reply.Shown, *a.Do, a.Folders, known); err != nil {
@@ -326,6 +326,7 @@ func (d carried) rows(s extension.DeliveryShown, o items.Offer) []decl.ListRow {
 // newly chosen or the host's at an add, gets all that is shown.
 func (d carried) edits(s extension.DeliveryShown, folders, had []string) (edits []extension.DeliveryEdit, own []string) {
 	edits = []extension.DeliveryEdit{}
+	host, hostNext := lists.Effective(d.set, ""), lists.Effective(d.set, "")
 	change := func(list string, sends, isNew bool) {
 		now := lists.Effective(d.set, list)
 		next, changed := now, false
@@ -333,6 +334,15 @@ func (d carried) edits(s extension.DeliveryShown, folders, had []string) (edits 
 			next, changed = d.placed(list, now, s, isNew)
 		} else {
 			next, changed = d.without(now)
+		}
+		_, has := lists.Own(d.set, list)
+		switch {
+		case list == "":
+			hostNext = next
+		case !changed && !has && sends && !d.serves(list, host, hostNext):
+			// It follows the host's list, by which its messages would come in no more as they
+			// do: it keeps the list as it was.
+			changed = true
 		}
 		if !changed {
 			return
@@ -345,7 +355,7 @@ func (d carried) edits(s extension.DeliveryShown, folders, had []string) (edits 
 			e.Key, e.Folder = lists.KeyEntry.Name(), ""
 		}
 		edits = append(edits, e)
-		if _, has := lists.Own(d.set, list); !has {
+		if !has {
 			own = append(own, list)
 		}
 	}
@@ -364,6 +374,21 @@ func (d carried) edits(s extension.DeliveryShown, folders, had []string) (edits 
 		}
 	}
 	return edits, own
+}
+
+// serves says that the host's list next does with the extension's messages of the folder
+// what it did before.
+func (d carried) serves(folder string, before, next []any) bool {
+	names := func(raw []any) (n int) { // the extension's own items that can be for the folder
+		for i, it := range d.read("", raw) {
+			if is, _ := namesOnly(raw[i], extension.Address(d.name)); is && (it.Session.Folder == "" || it.Session.Folder == folder) {
+				n++
+			}
+		}
+		return n
+	}
+	was, now := d.wayIn(folder, before), d.wayIn(folder, next)
+	return was.Way == now.Way && was.Session == now.Session && sameTime(was.Timing, now.Timing) && names(next) >= names(before)
 }
 
 // without is the list without the extension, and whether that is another one.
@@ -438,6 +463,7 @@ func (d carried) placed(list string, now []any, s extension.DeliveryShown, isNew
 			next = append(next, rest)
 		}
 	}
+	next = d.once(next)
 	if !asWanted(d.wayIn(list, next)) {
 		at := d.deciding(list, next)
 		if at < 0 {
@@ -447,9 +473,24 @@ func (d carried) placed(list string, now []any, s extension.DeliveryShown, isNew
 		if w.Way == items.Manual {
 			w.Session = ""
 		}
-		next = slices.Insert(next, at, any(d.item(w)))
+		next = d.once(slices.Insert(next, at, any(d.item(w))))
 	}
 	return next, !same(now, next)
+}
+
+// once is the list without a second item for the extension alone that is the same as one
+// before it, which could never decide.
+func (d carried) once(list []any) []any {
+	seen := map[string]bool{}
+	return slices.DeleteFunc(slices.Clone(list), func(it any) bool {
+		names, rest := namesOnly(it, extension.Address(d.name))
+		if !names || rest != nil {
+			return false
+		}
+		text := lists.Text(it)
+		defer func() { seen[text] = true }()
+		return seen[text]
+	})
 }
 
 // changed is a copy of the item, for the extension alone, with the fields of want that were
