@@ -284,8 +284,6 @@ func (l firstLook) judge() (done, ok bool, reason string) {
 	switch {
 	case v.State == "online":
 		return true, true, ""
-	case v.State == "needs_action" && v.Reason == holdUnavailable: // of this very version
-		return l.waited, false, v.Reason
 	case v.State == "needs_action", v.Reason == facts.ReasonAlreadyServed:
 		return true, true, v.Reason
 	case !l.network:

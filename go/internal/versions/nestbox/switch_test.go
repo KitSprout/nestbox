@@ -114,18 +114,17 @@ func TestWhatTheFirstServiceSaysOfTheNewVersion(t *testing.T) {
 		ok     bool
 		reason string
 	}{
-		"online":                         {firstLook{verdict: facts.Verdict{State: "online"}, network: true}, true, true, ""},
-		"starting":                       {firstLook{verdict: facts.Verdict{State: "starting"}, network: true, running: true}, false, false, ""},
-		"down, with time left":           {firstLook{verdict: facts.Verdict{State: "down", Reason: "exit 1"}, network: true}, false, false, ""},
-		"down":                           {firstLook{verdict: facts.Verdict{State: "down", Reason: "exit 1"}, network: true, waited: true}, true, false, "exit 1"},
-		"never registered":               {firstLook{verdict: facts.Verdict{State: "starting"}, network: true, running: true, waited: true}, true, false, "not_online_after_start"},
-		"never started":                  {firstLook{network: true, waited: true}, true, false, "did_not_run"},
-		"a person is needed":             {firstLook{verdict: facts.Verdict{State: "needs_action", Reason: "login_invalid"}, network: true}, true, true, "login_invalid"},
-		"no usable Claude Code":          {firstLook{verdict: facts.Verdict{State: "needs_action", Reason: "claude_unavailable"}, network: true}, false, false, "claude_unavailable"},
-		"no usable Claude Code for long": {firstLook{verdict: facts.Verdict{State: "needs_action", Reason: "claude_unavailable"}, network: true, waited: true}, true, false, "claude_unavailable"},
-		"served already":                 {firstLook{verdict: facts.Verdict{State: "starting", Reason: "already_served"}, network: true}, true, true, "already_served"},
-		"no network":                     {firstLook{verdict: facts.Verdict{State: "down", Reason: "unreachable"}}, true, true, "unreachable"},
-		"online, probe failing":          {firstLook{verdict: facts.Verdict{State: "online"}}, true, true, ""},
+		"online":                {firstLook{verdict: facts.Verdict{State: "online"}, network: true}, true, true, ""},
+		"starting":              {firstLook{verdict: facts.Verdict{State: "starting"}, network: true, running: true}, false, false, ""},
+		"down, with time left":  {firstLook{verdict: facts.Verdict{State: "down", Reason: "exit 1"}, network: true}, false, false, ""},
+		"down":                  {firstLook{verdict: facts.Verdict{State: "down", Reason: "exit 1"}, network: true, waited: true}, true, false, "exit 1"},
+		"never registered":      {firstLook{verdict: facts.Verdict{State: "starting"}, network: true, running: true, waited: true}, true, false, "not_online_after_start"},
+		"never started":         {firstLook{network: true, waited: true}, true, false, "did_not_run"},
+		"a person is needed":    {firstLook{verdict: facts.Verdict{State: "needs_action", Reason: "login_invalid"}, network: true}, true, true, "login_invalid"},
+		"no usable Claude Code": {firstLook{verdict: facts.Verdict{State: "needs_action", Reason: "claude_unavailable"}, network: true}, true, true, "claude_unavailable"},
+		"served already":        {firstLook{verdict: facts.Verdict{State: "starting", Reason: "already_served"}, network: true}, true, true, "already_served"},
+		"no network":            {firstLook{verdict: facts.Verdict{State: "down", Reason: "unreachable"}}, true, true, "unreachable"},
+		"online, probe failing": {firstLook{verdict: facts.Verdict{State: "online"}}, true, true, ""},
 	} {
 		if done, ok, reason := c.in.judge(); done != c.done || ok != c.ok || reason != c.reason {
 			t.Errorf("%s: %v %v %q", name, done, ok, reason)
