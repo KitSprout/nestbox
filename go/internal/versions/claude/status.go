@@ -12,14 +12,12 @@ const sourceVersions = "Claude Code versions"
 
 // status gives the version fields of the host and of each folder.
 func (m *Part) status(b *statusdoc.Builder) {
-	state, reason := "ok", ""
-	switch {
-	case m.active == "" || belowMinimum(m.active):
-		state, reason = "unavailable", "claude_unavailable"
-	case len(m.rep.retryAt) > 0:
-		state, reason = "unavailable", "claude_unavailable"
-	case len(m.rep.how) > 0:
-		state, reason = "repairing", "claude_repairing"
+	state, reason := m.usable(), ""
+	switch state {
+	case "unavailable":
+		reason = "claude_unavailable"
+	case "repairing":
+		reason = "claude_repairing"
 	}
 	b.Host("claude_code", map[string]string{"state": state, "version": m.active, "reason": reason}, sourceVersions)
 	b.Host("claude_update", m.updateState(), sourceVersions)

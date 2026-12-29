@@ -138,7 +138,7 @@ type keeper struct {
 	shuttingDown bool
 	up           upgrade                    // a warden upgrade in progress (upgrade.go)
 	own          *statefile.KnownGoodWarden // the keeper's own executable as a warden, resolved once (ownWarden)
-	healthFrom   time.Time                  // a new keeper on trial: its first health answered (keepertrial.go)
+	healthFrom   time.Time                  // a new keeper on trial, by either way: its first health answered (keepertrial.go, switchrolling.go)
 	replace      *keeperReplace             // an accepted upgrade_keeper, for the loop (keepertrial.go)
 	// healthAnswered is set once a health request has been answered; the
 	// keeper trial's watchdog reads it from its own goroutine (keepertrial.go).
@@ -505,24 +505,7 @@ func (k *keeper) loop(ctx context.Context) error {
 			k.wardenGone = nil
 			k.cutWarden()
 		case err := <-k.wardenExit:
-			k.wardenExit = nil
-			// A message the warden sent just before it ended is read first.
-			for drained := false; !drained; {
-				select {
-				case b := <-k.wardenMsgs:
-					k.onWardenMessage(b)
-				default:
-					drained = true
-				}
-			}
-			k.cutWarden()
-			k.wardenGone, k.wardenMsgs = nil, nil
-			k.log.Info("warden.exit", "The warden exited.", "exit", exitErrText(err))
-			k.st.Warden = nil
-			k.save()
-			if !k.switchWardenExited(err) {
-				k.onWardenExited(err)
-			}
+			k.wardenEnded(err)
 		case <-wardenTimerC:
 			k.wardenTimer = nil
 			k.startWarden()
@@ -538,6 +521,28 @@ func (k *keeper) loop(ctx context.Context) error {
 				k.applyDesired(k.fallback)
 			}
 		}
+	}
+}
+
+// wardenEnded follows the end of the warden's process. A message it sent just
+// before is read first, and until then the warden counts as there: what such a
+// message begins waits for its end and starts no second one beside it.
+func (k *keeper) wardenEnded(err error) {
+	for drained := false; !drained; {
+		select {
+		case b := <-k.wardenMsgs:
+			k.onWardenMessage(b)
+		default:
+			drained = true
+		}
+	}
+	k.cutWarden()
+	k.wardenExit, k.wardenGone, k.wardenMsgs = nil, nil, nil
+	k.log.Info("warden.exit", "The warden exited.", "exit", exitErrText(err))
+	k.st.Warden = nil
+	k.save()
+	if !k.switchWardenExited(err) {
+		k.onWardenExited(err)
 	}
 }
 
@@ -612,6 +617,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 		// An unproven warden cannot stop, restart or re-spec a service.
 		log.Warn("warden.trial", ipc.CodeUnproven, "A message from the warden on trial is refused: no hello yet.", "type", m.Type)
 		if m.Type == ipc.TypeSwitch { // a refused switch always has one of the journal's codes
+			k.keepJournal()
 			ack(logx.Code(errUnproven, switchlog.CodeRunning))
 			return
 		}
@@ -624,6 +630,10 @@ func (k *keeper) onWardenMessage(b []byte) {
 			return
 		}
 		log.Info("warden.hello", "The warden said hello.", "program", m.Program, "version", m.Version)
+		if k.conn == nil { // it has gone since: what is noted stays for the next one
+			k.greeted()
+			return
+		}
 		staying := k.up.grace == nil // it is not being ended
 		if staying {
 			k.lines.Greet(k.conn)
@@ -694,6 +704,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 		// Marked before the reply goes: the watchdog may run as soon as the
 		// warden has the reply.
 		k.healthAnswered.Store(true)
+		k.keepsAnswering()
 		k.write(ipc.Message{Type: ipc.TypeHealthReply, ID: m.ID, CID: m.CID, Version: k.cfg.Version, Services: services,
 			KnownGoodWarden: k.knownGoodVersion(), KeeperTrial: k.keeperTrialInfo(), WardenTrialEnds: k.wardenTrialEnds()})
 	case ipc.TypeLogDebug:
@@ -711,6 +722,8 @@ func (k *keeper) onWardenMessage(b []byte) {
 		k.onSwitch(m, ack)
 	case ipc.TypeSwitchCanary:
 		k.onSwitchCanary(m, ack)
+	case ipc.TypeSwitchProceed:
+		k.onSwitchProceed(m, ack)
 	case ipc.TypeWardenEnding:
 		k.up.askedEnd = true
 		ack(nil)

@@ -26,6 +26,11 @@ type Extensions interface {
 	One(name string, then func(x *extension.Installed))
 	// Targets are the targets that the extensions registered, by the extension.
 	Targets(tx *store.Tx) (map[string][]extension.Target, error)
+	// SetTargets puts those of a scheme in place of the ones that it registered before.
+	SetTargets(tx *store.Tx, name, scheme string, targets []extension.Target) error
+	// Progressed keeps how far a message has come that the extension carries; handed is
+	// false for one that was not handed to it.
+	Progressed(tx *store.Tx, name, id, state, note string) (handed bool, err error)
 	// Acknowledged gives what the extension says of the id to who handed it over; false
 	// where nothing of the id waits for its word.
 	Acknowledged(name, id string, said ack.Said) bool
@@ -89,10 +94,14 @@ func (s *service) answer(a extension.RequestArgs, e envelope.Envelope, refused *
 		case x == nil:
 			refuse(envelope.NotAllowed, "no extension %q is installed", a.Extension)
 			return
+		case x.Asks != nil: // it rests, but what it is and what was chosen for it is known
+			y := *x
+			y.Manifest, x = x.Asks, &y
 		case x.Rests, x.Manifest == nil:
 			refuse(envelope.NotAllowed, "%s cannot be used now: %s", x.Name, x.Problem)
 			return
-		case x.Manifest.Interface < 2:
+		}
+		if x.Manifest.Interface < 2 {
 			refuse(envelope.NotAllowed, "the manifest of %s is written for interface %d, which has no request %s", x.Name, x.Manifest.Interface, e.Type)
 			return
 		}
@@ -103,6 +112,12 @@ func (s *service) answer(a extension.RequestArgs, e envelope.Envelope, refused *
 				return
 			}
 			answer(envelope.Answer{})
+			return
+		case *envelope.Targets:
+			s.targets(x, body, answer)
+			return
+		case *envelope.Progress:
+			s.progress(x, body, answer)
 			return
 		case *envelope.None:
 			if e.Type == envelope.TypeConfig.Name {
@@ -121,7 +136,19 @@ func (s *service) answer(a extension.RequestArgs, e envelope.Envelope, refused *
 // saidOf is what an acknowledgement says, with words of nestbox's own where it gives no
 // reason for something that was not taken.
 func saidOf(a *envelope.Ack) ack.Said {
-	text := strings.Map(func(c rune) rune {
+	said := ack.Said{Outcome: a.Outcome, Reason: oneLine(a.Reason)}
+	if said.Reason == "" {
+		said.Reason = map[string]string{envelope.OutcomeLater: "it asked to be tried again", envelope.OutcomeFailed: "it failed and gave no reason"}[a.Outcome]
+	}
+	return said
+}
+
+// oneLine is the first line of a text from outside, cut.
+func oneLine(text string) string { return ack.Reason(plain(text)) }
+
+// plain is a text from outside without what a terminal would act on.
+func plain(text string) string {
+	return strings.Map(func(c rune) rune {
 		switch {
 		case c == '\r', c == '\n':
 			return '\n'
@@ -129,12 +156,7 @@ func saidOf(a *envelope.Ack) ack.Said {
 			return ' '
 		}
 		return c
-	}, a.Reason)
-	said := ack.Said{Outcome: a.Outcome, Reason: ack.Reason(text)}
-	if said.Reason == "" {
-		said.Reason = map[string]string{envelope.OutcomeLater: "it asked to be tried again", envelope.OutcomeFailed: "it failed and gave no reason"}[a.Outcome]
-	}
-	return said
+	}, text)
 }
 
 func (s *service) config(x *extension.Installed, answer func(envelope.Answer)) {

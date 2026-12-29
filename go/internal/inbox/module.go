@@ -24,6 +24,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -132,8 +133,8 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.ImpactPart(m.impact))
 	c.Contribute(core.SettingPart(m.settingSays))
 	c.Contribute(core.SettingCheck(m.settingRefused))
-	c.Contribute(core.DeliveryReader(func(folder string) core.Delivery {
-		return core.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder)}
+	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
+		return records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder)}
 	}))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))

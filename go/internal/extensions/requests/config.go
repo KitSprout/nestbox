@@ -57,6 +57,13 @@ func ConfigOf(name string, m *manifest.Manifest, chosen *extension.Choices, targ
 		c.Report = &envelope.ReportChoice{On: r.On, Every: r.Every}
 	}
 	for _, t := range targets {
+		scheme, ok := m.Inbox.Scheme(t.Scheme)
+		if !ok {
+			continue // of a manifest before
+		}
+		if !scheme.Folders {
+			t.Folders = nil
+		}
 		if out.Targets == nil {
 			out.Targets = map[string][]envelope.Target{}
 		}

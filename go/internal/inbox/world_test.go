@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -36,7 +37,7 @@ type world struct {
 	c        core.Core
 	h        *coretest.Harness
 	m        *inbox.Module
-	sessions []core.SessionRecord
+	sessions []records.SessionRecord
 	kept     []core.Refused
 	keep     bool
 	// ends answers each item handed to an extension; handed are those given.
@@ -45,7 +46,7 @@ type world struct {
 	handed []handover.Task
 	// talks are the sessions as conversations, by id; status is what Claude
 	// Code's own records say of them, and lines what was written to them.
-	talks  map[string]core.Talk
+	talks  map[string]records.Talk
 	status map[string]string
 	lines  []string
 	deaf   bool   // no line can be written
@@ -69,10 +70,10 @@ func (w *world) Start(c core.Core) error {
 	if _, err := c.SettingsFiles().Reload(); err != nil { // as the folders' module does before the inbox starts
 		return err
 	}
-	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
+	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
 		return slices.Clone(w.sessions), nil
 	}))
-	c.Contribute(core.TalkReader(func(_ *store.Tx, folder string) (out []core.Talk, _ error) {
+	c.Contribute(core.TalkReader(func(_ *store.Tx, folder string) (out []records.Talk, _ error) {
 		for _, s := range w.sessions {
 			if s.Folder == folder {
 				tk := w.talks[s.ID]
@@ -83,8 +84,8 @@ func (w *world) Start(c core.Core) error {
 		}
 		return out, nil
 	}))
-	c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
-		return core.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil
+	c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
+		return records.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil
 	}))
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe, d.Cwd = "/c/claude", "/x/"+folder }))
 	c.Publish(facts.SetEnviron([]string{"PATH=/usr/bin:/bin"}))
@@ -118,7 +119,7 @@ type opt struct {
 // and web listed and the settings given.
 func newWorld(t *testing.T, o opt) *world {
 	t.Helper()
-	w := &world{t: t, keep: o.keep, modes: o.modes, talks: map[string]core.Talk{}, status: map[string]string{}}
+	w := &world{t: t, keep: o.keep, modes: o.modes, talks: map[string]records.Talk{}, status: map[string]string{}}
 	m := inbox.New(inbox.WithHost(asking.Host{Open: func() map[string]claudetext.OpenSession {
 		out := map[string]claudetext.OpenSession{}
 		for id, st := range w.status {
@@ -184,7 +185,7 @@ func (w *world) settings(path func() string, body string) {
 // open records a running session and publishes it, as sessions does.
 func (w *world) open(id, folder string, seq string) {
 	addr := "box/" + folder + "/" + seq
-	w.sessions = append(w.sessions, core.SessionRecord{ID: id, LocalID: id, Address: addr, Folder: folder, State: "active", Active: true})
+	w.sessions = append(w.sessions, records.SessionRecord{ID: id, LocalID: id, Address: addr, Folder: folder, State: "active", Active: true})
 	w.c.Publish(facts.SetSession(id, &facts.Session{ID: id, Folder: folder, Address: addr}))
 	w.h.Settle()
 }

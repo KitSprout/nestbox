@@ -15,7 +15,7 @@ func TestAProgramIsKeptWithoutHardLinksToo(t *testing.T) {
 	if err := os.WriteFile(from, []byte("a program"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := linkOrCopy(from, to, func(string, string) error { return errors.New("operation not permitted") }); err != nil {
+	if err := linkOrCopy(from, to, 0o755, func(string, string) error { return errors.New("operation not permitted") }); err != nil {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(to)

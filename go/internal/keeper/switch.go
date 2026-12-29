@@ -23,16 +23,18 @@ import (
 // does (switchchild.go); `keeper` stops the services and the warden and
 // replaces this process by the target's keeper; that one begins `start`, looks
 // whether the new version works (switchstart.go) and ends the switch with
-// `done`. A stage that fails brings the version before back or, for an
-// install that has got as far as `keeper`, is only told (switchback.go). A
-// keeper that finds a switch when it starts settles it before it starts a
-// warden (switchstart.go).
+// `done`. An update that converts nothing comes to `keeper` by the stages
+// `warden` and `services` (switchrolling.go). A stage that fails brings the
+// version before back or, for an install that has got as far as `keeper`, is
+// only told (switchback.go). A keeper that finds a switch when it starts settles
+// it before it starts a warden (switchstart.go).
 //
-// The loop's interface: settleSwitch at the keeper's start, onSwitch and
-// onSwitchCanary for the warden's messages, switchHello and greeted for its
-// hello, switchWardenExited when its process has ended, the two waits and the
-// jobs of k.sw, stopSwitch when the keeper is asked to stop, and k.leave, by
-// which the loop ends in another program.
+// The loop's interface: settleSwitch at the keeper's start, onSwitch,
+// onSwitchCanary and onSwitchProceed for the warden's messages, keepsAnswering
+// at each health request, switchHello and greeted for its hello,
+// switchWardenExited when its process has ended, the two waits and the jobs of
+// k.sw, stopSwitch when the keeper is asked to stop, and k.leave, by which the
+// loop ends in another program.
 
 // switches is the keeper's part in switches of versions.
 type switches struct {
@@ -55,9 +57,13 @@ type switching struct {
 	j     *switchlog.Journal
 	log   *logx.Logger
 	next  func() // what follows once the warden has ended, while it is awaited
-	hello bool   // in the stage `start`: the new warden has said its hello
-	tries int    // of what is tried again until it succeeds
-	stop  func() // ends the job under way and waits for its end, nil when none
+	fresh bool   // in the stage `warden`: the old warden has ended, and the new version's was started
+	hello bool   // in the stages `warden` and `start`: the new warden has said its hello
+	// passed: in the stage `start`, the start check is over and the trial's
+	// time is not (startPassed).
+	passed bool
+	tries  int    // of what is tried again until it succeeds
+	stop   func() // ends the job under way and waits for its end, nil when none
 }
 
 // later is something the loop does once a wait has passed.
@@ -130,11 +136,12 @@ func (k *keeper) errSwitching() error {
 func (k *keeper) onSwitch(m ipc.Message, ack func(error)) {
 	if err := k.takeSwitch(m.Journal); err != nil {
 		k.log.WithCID(m.CID).WarnErr("switch.refused", err, "The switch of versions is refused.", "journal", m.Journal)
+		k.keepJournal()
 		ack(err)
 		return
 	}
 	ack(nil)
-	if j := k.sw.now.j; j.Kind != switchlog.KindConversion && j.AskedBy != nil && j.AskedBy.Type == switchlog.AskedBySession {
+	if j := k.sw.now.j; j.Kind != switchlog.KindConversion && j.Stage != switchlog.StageWarden && j.AskedBy != nil && j.AskedBy.Type == switchlog.AskedBySession {
 		// The command that asked runs in a service, and nothing takes long
 		// before that one ends: it says first what follows, and ends itself.
 		k.sw.wait.set(k.clk, switchAskerEnds, k.carryOn)
@@ -144,10 +151,13 @@ func (k *keeper) onSwitch(m ipc.Message, ack func(error)) {
 }
 
 // takeSwitch checks that the journal at path describes a switch this keeper can
-// drive, and makes this process its driver. Nothing has been stopped when it
+// drive, and makes this process its driver. It takes the place of one that
+// waits for idle folders, which gets no result: what fails then leads back to the
+// version that one had begun from. Nothing has been stopped or changed when it
 // refuses.
 func (k *keeper) takeSwitch(path string) error {
-	if k.sw.now != nil {
+	before := k.sw.now
+	if before != nil && !(k.inServices() && before.j.WaitsIdle()) {
 		return k.errSwitching()
 	}
 	if t := k.trial(); t != nil {
@@ -168,6 +178,9 @@ func (k *keeper) takeSwitch(path string) error {
 	if err != nil {
 		return logx.Code(err, switchlog.CodeNotRecorded)
 	}
+	if before != nil && j.Caller == switchlog.CallerAutomatic {
+		return k.errSwitching() // only the user puts another one in its place
+	}
 	if err := k.checkSwitch(j); err != nil {
 		return err
 	}
@@ -176,10 +189,17 @@ func (k *keeper) takeSwitch(path string) error {
 	}
 	k.sw.kept = nil
 	k.sw.save.clear()
+	if before != nil {
+		j.From = before.j.From
+	}
 	k.sw.now = k.newSwitching(j)
 	if err := k.begin(j.Stage, nil); err != nil {
-		k.sw.now = nil
+		k.sw.now = before
 		return err
+	}
+	k.sw.wait.clear()
+	if before != nil {
+		before.log.Info("switch.replaced", "Another switch takes the place of this one, which waited for idle folders.", "by", j.ID, "goes_to", j.To)
 	}
 	if j.Caller != switchlog.CallerAutomatic {
 		k.forgetBad(j.To) // the user asked for it once more
@@ -206,7 +226,8 @@ func (k *keeper) checkSwitch(j *switchlog.Journal) error {
 	known := false
 	switch j.Kind {
 	case switchlog.KindRolling:
-		known = j.Stage == switchlog.StageKeeper
+		// An install puts the program in place itself and has no new warden first.
+		known = j.Stage == switchlog.StageKeeper || j.Stage == switchlog.StageWarden && j.Caller != switchlog.CallerInstall
 	case switchlog.KindConversion, switchlog.KindRestore:
 		known = j.Stage == switchlog.StageBackup || j.Stage == switchlog.StageConvert || j.Stage == switchlog.StageKeeper
 	}
@@ -276,6 +297,7 @@ func (k *keeper) begin(stage string, change func(*switchlog.Journal)) error {
 	}
 	s.j = j
 	s.log.Info("switch.stage", "A stage of the switch begins.", "stage", stage, "kind", j.Kind, "caller", j.Caller)
+	k.noteSwitch(switchlog.NoteStage(k.cfg.Layout, k.clk, j))
 	k.tellSwitch()
 	return nil
 }
@@ -294,6 +316,8 @@ func (k *keeper) goTo(stage string) {
 func (k *keeper) carryOn() {
 	s := k.sw.now
 	switch s.j.Stage {
+	case switchlog.StageWarden:
+		k.withoutWarden(k.tryNewWarden)
 	case switchlog.StageBackup:
 		k.withoutWarden(func() {
 			if s.j.Kind == switchlog.KindRestore {
@@ -364,11 +388,16 @@ func (k *keeper) switchWardenExited(err error) bool {
 		next()
 		return true
 	}
-	if s.j.Stage != switchlog.StageStart {
+	switch s.j.Stage {
+	case switchlog.StageWarden:
+		k.stopGrace()
+		k.newWardenEnded(err)
+	case switchlog.StageStart:
+		k.stopGrace()
+		k.startWardenEnded(err)
+	default:
 		return false
 	}
-	k.stopGrace()
-	k.startWardenEnded(err)
 	return true
 }
 
@@ -493,7 +522,9 @@ func trialOfSwitch(j *switchlog.Journal) *switchlog.Trial {
 func (k *keeper) noteFailure(code, detail string) {
 	j := k.sw.now.j
 	t := trialOfSwitch(j)
-	t.Failures = append(t.Failures, switchlog.Failure{Stage: j.Stage, At: switchlog.At(k.clk.Now()), Code: code, Detail: oneLine(detail)})
+	f := switchlog.Failure{Stage: j.Stage, At: switchlog.At(k.clk.Now()), Code: code, Detail: oneLine(detail)}
+	t.Failures, t.EndsAt = append(t.Failures, f), nil
+	k.noteSwitch(switchlog.NoteFailure(k.cfg.Layout, k.clk, j, f))
 }
 
 // execKeeper replaces this process by the keeper exe: [exe, "keeper"] with this

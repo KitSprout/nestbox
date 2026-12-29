@@ -4,18 +4,18 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/core"
 	"nestbox/internal/core/question"
+	"nestbox/internal/core/records"
 	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 )
 
 // talk is what the module tells of a session as a conversation.
-func (w *world) talk(session string) core.Talk {
+func (w *world) talk(session string) records.Talk {
 	w.t.Helper()
-	var out core.Talk
+	var out records.Talk
 	err := w.c.Tx(func(tx *store.Tx) error {
-		ts, err := core.Talks(w.c, tx, "web")
+		ts, err := records.Talks(w.c, tx, "web")
 		for _, t := range ts {
 			if t.ID == session {
 				out = t
