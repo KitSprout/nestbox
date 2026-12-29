@@ -163,13 +163,25 @@ func (d *DB) Migrate(mods ...Module) error {
 		}
 		d.copied = true
 	}
+	isNew, err := d.useReady(rows, mods)
+	if err != nil {
+		return err
+	}
+	var key readyKey
+	made := false
+	if isNew {
+		key = d.readyKey(mods)
+		if made, err = d.takeReady(key); err != nil {
+			return err
+		}
+	}
 	for _, m := range all {
 		from := rows[m.Name].version
-		to, ran := from+1, false
+		to, ran := from+1, made && len(m.Migrations) > from
 		if from == 0 {
 			to = firstStep(m)
 		}
-		for ; to <= len(m.Migrations); to++ {
+		for ; !made && to <= len(m.Migrations); to++ {
 			did, err := d.step(m, to)
 			if err != nil {
 				return err
@@ -180,6 +192,9 @@ func (d *DB) Migrate(mods ...Module) error {
 			d.opts.Log.Info("store.migrate", "a module's tables were changed", "module", m.Name,
 				"from", from, "to", len(m.Migrations))
 		}
+	}
+	if isNew && !made {
+		return d.keepReady(key)
 	}
 	return nil
 }

@@ -21,7 +21,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
 - **imports**: first, that no code is hidden from `go list`: under `go/` (testdata and hidden folders aside) a build
   constraint may use only operating systems, architectures and `unix`, since the program has one build variant
   (test-only behaviour is switched by a link-time variable, not a tag; a test binary, known by `testing.Testing()`,
-  does not wait for the disk), and `go/go.mod` is the only `go.mod`. Then
+  does not wait for the disk, and gives a new database the tables of the first one it made of the same modules; a test
+  about the migrations sets `store.Options.OwnTables`), and `go/go.mod` is the only `go.mod`. Then
   each import of the program's packages, for both platforms and for test files, against the layer table in
   `table.go`, which is the table below. A package imports only what its row allows; foundation packages import only
   lower levels. "Foundation" in another row takes in every foundation package, `extension` too. `fakeclaude` holds the

@@ -51,7 +51,8 @@ func modules(former bool) []store.Module {
 // statements write.
 func formerData(t *testing.T, lay layout.Layout, statements ...string) {
 	t.Helper()
-	db, err := store.Open(lay, store.Options{Reader: 1, Version: formone.Version, Clock: clocktest.New(coretest.Start)})
+	db, err := store.Open(lay, store.Options{Reader: 1, Version: formone.Version, Clock: clocktest.New(coretest.Start),
+		OwnTables: true}) // what a conversion begins with is no copy
 	if err != nil {
 		t.Fatal(err)
 	}
