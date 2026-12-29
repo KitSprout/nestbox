@@ -10,7 +10,17 @@
     "reason": null,
     "version": "2.1.352",
     "pending_version": "2.1.353",
-    "rollout": "canary"
+    "rollout": "canary",
+    "missing": [
+      {
+        "capability": "login_end",
+        "instead": "the day that Claude Code's text gives is used"
+      },
+      {
+        "capability": "hook_lines",
+        "instead": "a hook of nestbox's that fails in a session is noticed only by its self-test"
+      }
+    ]
   },
   "keeper": {
     "state": "running",

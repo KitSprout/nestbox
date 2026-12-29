@@ -10,7 +10,8 @@
     "reason": "claude_unavailable",
     "version": null,
     "pending_version": null,
-    "rollout": null
+    "rollout": null,
+    "missing": null
   },
   "keeper": {
     "state": "unknown",

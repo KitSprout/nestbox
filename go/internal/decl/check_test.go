@@ -24,7 +24,8 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 	run := func(Conversion) error { return nil }
 	pattern := Pattern{Name: "line", Doc: "A line.", Seen: "2.1.358", Without: "It is not told."}
 	capability := func(f func(*Capability)) Capability {
-		c := Capability{Name: "login", Owner: "m", Doc: "The login.", Patterns: []string{"line"}, Found: FoundByAnswer, Need: Optional, Without: "It is unknown."}
+		c := Capability{Name: "login", Owner: "m", Doc: "The login.", Patterns: []string{"line"}, Found: FoundByAnswer, Need: Optional, Without: "It is unknown.",
+			Lost: "the login", Instead: "it is unknown"}
 		f(&c)
 		return c
 	}
@@ -134,7 +135,9 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 		{"a capability that says all of it", func(d *Decl) {
 			d.Pattern(pattern)
 			d.Capability(capability(func(*Capability) {}), capability(func(c *Capability) { c.Name, c.Found, c.Since = "newer", FoundByVersion, "2.1.340" }),
-				capability(func(c *Capability) { c.Name, c.Need, c.While = "asked", RequiredWhile, "m.key" }))
+				capability(func(c *Capability) {
+					c.Name, c.Need, c.While, c.Lost, c.Instead = "asked", RequiredWhile, "m.key", "", ""
+				}))
 		}, nil},
 		{"a capability's name", func(d *Decl) { d.Pattern(pattern); d.Capability(capability(func(c *Capability) { c.Name = "Login" })) },
 			[]string{`capability "Login": not a lowercase name`}},
@@ -156,9 +159,16 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 			`capability "other": the first version that has it goes with one found out by the version, and with no other`}},
 		{"a capability for a setting", func(d *Decl) {
 			d.Pattern(pattern)
-			d.Capability(capability(func(c *Capability) { c.Need = RequiredWhile }), capability(func(c *Capability) { c.Name, c.While = "other", "m.key" }))
+			d.Capability(capability(func(c *Capability) { c.Need, c.Lost, c.Instead = RequiredWhile, "", "" }), capability(func(c *Capability) { c.Name, c.While = "other", "m.key" }))
 		}, []string{`capability "login": a settings key goes with one required while a setting needs it, and with no other`,
 			`capability "other": a settings key goes with one required while a setting needs it, and with no other`}},
+		{"what a user is told of a capability", func(d *Decl) {
+			d.Pattern(pattern)
+			d.Capability(capability(func(c *Capability) { c.Instead = "" }), capability(func(c *Capability) { c.Name, c.Lost = "other", "the login." }),
+				capability(func(c *Capability) { c.Name, c.Need = "needed", Required }))
+		}, []string{`capability "login": what the user is told where it is missing goes with an optional one, as parts of a sentence, and with no other`,
+			`capability "other": what the user is told where it is missing goes with an optional one, as parts of a sentence, and with no other`,
+			`capability "needed": what the user is told where it is missing goes with an optional one, as parts of a sentence, and with no other`}},
 		{"a pattern that says nothing", func(d *Decl) { d.Pattern(Pattern{Name: "line", Texts: []string{""}}) }, []string{
 			`pattern "line": what it is and what holds without it must be one sentence each, starting with a capital letter`,
 			`pattern "line": the version or the day it was last seen is missing`, `pattern "line": an empty text`}},

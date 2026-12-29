@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -192,6 +193,8 @@ func TestAHeldVersionIsRetriedOnlyAfterNestboxChanged(t *testing.T) {
 func TestACanaryWhoseSessionSendsNoHookSignalHoldsTheVersion(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
+	var seen []core.CapabilitySeen
+	e.w.c.On(core.OnNotify(core.NotifyCapabilitySeen, core.Report, func(data any) { seen = append(seen, data.(core.CapabilitySeen)) }))
 	e.publish(newV)
 	e.updateNow()
 	if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
@@ -201,6 +204,9 @@ func TestACanaryWhoseSessionSendsNoHookSignalHoldsTheVersion(t *testing.T) {
 		Running: []string{"c1"}, Unsignalled: []string{"c1"}})
 	e.Settle()
 	e.Advance(api.OnlineWait)
+	if !slices.Equal(seen, []core.CapabilitySeen{{Version: newV, Capability: "service_plugin"}}) {
+		t.Errorf("told %+v", seen)
+	}
 	if e.versionState(newV) != "held" || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 		t.Fatalf("state %q a %q", e.versionState(newV), e.exeOf("a"))
 	}

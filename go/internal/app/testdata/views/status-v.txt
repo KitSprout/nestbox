@@ -6,6 +6,10 @@ Host, read <time>
   backup:            destination ~/backups
   blocked:           1 item, <size>, oldest <time>
   claude_code:       2.1.350 ok
+  claude_missing:    the start option --keep-environment; the service starts with a session of its own
+  claude_missing:    the time by which your login ends; the day that Claude Code's text gives is used, and without that nobody reminds you; claude auth status shows the login
+  claude_missing:    which account is logged in; nestbox does not notice a login to another account; claude auth status shows it
+  claude_missing:    a way to agree to Remote Control beforehand; a service asks once, and you answer it in a terminal
   claude_update:     auto, channel latest; last check <time> found no new version
   entry_sender_only: off
   link:              missing: ~/.local/bin/nestbox

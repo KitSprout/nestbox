@@ -114,6 +114,9 @@ type Control struct {
 	// Trust is what `workspace-trust --json` prints; empty: the stand-in is a
 	// version without that command.
 	Trust string `json:"trust,omitempty"`
+	// TrustRefused: `workspace-trust --json` is refused as by a real version
+	// without the question.
+	TrustRefused bool `json:"trust_refused,omitempty"`
 	// PluginExit is the exit code of `plugin ...`, which otherwise ends with 0
 	// and changes nothing; PluginError is then its line on standard error.
 	PluginExit  int    `json:"plugin_exit,omitempty"`
@@ -295,6 +298,10 @@ func Main() {
 		authLogin(c)
 	case (has(args, "-p") || has(args, "--print")) && flag(args, "--input-format") == "stream-json":
 		usageMode(c, args)
+	case args[0] == "workspace-trust" && c.TrustRefused:
+		begin(c, "workspace-trust", args, "")
+		fmt.Fprintln(os.Stderr, fill("option_refused", "option", "--json"))
+		os.Exit(1)
 	case args[0] == "workspace-trust" && c.Trust != "":
 		begin(c, "workspace-trust", args, "")
 		fmt.Println(c.Trust)

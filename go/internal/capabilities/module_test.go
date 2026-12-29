@@ -175,7 +175,7 @@ func TestAVersionThereFromBeforeIsLookedAtOnce(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil, usable(oldV), usable(newV))
 	rows := e.rows(oldV)
-	if len(rows) != len(claudecheck.Capabilities) || len(e.rows(newV)) != len(rows) {
+	if len(rows) != len(claudecheck.OfExecutable()) || len(e.rows(newV)) != len(rows) {
 		t.Fatalf("%d rows, and %d of the other", len(rows), len(e.rows(newV)))
 	}
 	if r := rows["permission_mode"]; r.result != "yes" || r.by != "help" || r.at != e.Clock.Now().UnixMilli() ||
@@ -203,7 +203,7 @@ func TestWhatAVerificationFoundIsKept(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	var found []claudecheck.Finding
-	for _, c := range claudecheck.Capabilities {
+	for _, c := range claudecheck.OfExecutable() {
 		found = append(found, claudecheck.Finding{Capability: c.Name, Result: claudecheck.No, By: c.Found})
 	}
 	e.w.c.Notify(core.NotifyClaudeChecked, core.ClaudeChecked{Version: newV, Found: found})
@@ -236,7 +236,7 @@ func TestTheNextWardenFindsOutWhatIsMissing(t *testing.T) {
 	}
 	change(`DELETE FROM versions_capabilities`)
 	e.Restart()
-	if rows := e.rows(oldV); len(rows) != len(claudecheck.Capabilities) {
+	if rows := e.rows(oldV); len(rows) != len(claudecheck.OfExecutable()) {
 		t.Errorf("%d rows", len(rows))
 	}
 }
@@ -363,7 +363,7 @@ func TestAWriteThatFailsLosesNothing(t *testing.T) {
 		t.Fatal("rows without a table")
 	}
 	e.Restart()
-	if n := len(e.rows(newV)); n != len(claudecheck.Capabilities) {
+	if n := len(e.rows(newV)); n != len(claudecheck.OfExecutable()) {
 		t.Errorf("%d rows", n)
 	}
 }

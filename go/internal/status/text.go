@@ -209,6 +209,12 @@ func (t *texter) fields(prefix string, m map[string]any, first, skip []string, s
 			left++
 			continue
 		}
+		if l, ok := part.([]any); ok && k == "claude_missing" {
+			for _, e := range l {
+				lines = append(lines, line{k, str(obj(e)["what"]) + "; " + str(obj(e)["instead"])})
+			}
+			continue
+		}
 		if l, ok := part.([]any); ok && k == "sessions" {
 			for _, e := range l {
 				lines = append(lines, line{"session", sessionText(e, t.zone)})

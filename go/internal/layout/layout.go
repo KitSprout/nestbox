@@ -358,6 +358,14 @@ func (l Layout) ClaudeVersions() string { return l.data("versions", "claude") }
 func (l Layout) ClaudeExe(version string) string {
 	return l.data("versions", "claude", version, "claude")
 }
+
+// ClaudeVersionOf is the version whose executable exe is; "" for another path.
+func (l Layout) ClaudeVersionOf(exe string) string {
+	if dir := filepath.Dir(exe); exe != "" && filepath.Dir(dir) == l.ClaudeVersions() {
+		return filepath.Base(dir)
+	}
+	return ""
+}
 func (l Layout) NestboxVersions() string { return l.data("versions", "nestbox") }
 
 // NestboxVersionsLock is the lock under which install places a version of

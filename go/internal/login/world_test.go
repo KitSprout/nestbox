@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -55,7 +56,10 @@ type claude struct {
 	textErr  error
 	onWindow func() // called when the text is asked for
 	noEnd    bool   // the JSON names no end of the login
-	noURL    error
+	// has and early are what the answer and the text show that the version gives.
+	has   func(*claudecli.Auth)
+	early claudetext.Has
+	noURL error
 	// onCode is what the login command does with a code: it may write the
 	// login file and returns how it ended.
 	onCode func(code string) error
@@ -88,6 +92,9 @@ func (c *claude) Login(context.Context) (claudecli.Auth, error) {
 	if c.noEnd {
 		a.Later = nil
 	}
+	if c.has != nil {
+		c.has(&a)
+	}
 	return a, nil
 }
 
@@ -102,7 +109,7 @@ func (c *claude) LoginWindow(_ context.Context, a claudecli.Auth) (claudecli.Aut
 		return a, c.textErr
 	}
 	now := c.auth()
-	a.Earlier, a.Later = now.Earlier, now.Later
+	a.Earlier, a.Later, a.HasEarly = now.Earlier, now.Later, c.early
 	return a, nil
 }
 
@@ -186,6 +193,7 @@ type world struct {
 	under   map[string]string // the accounts that running services were started under
 	told    []core.LoginRead  // what each read of the login told
 	noExe   bool              // no launch spec names a Claude Code
+	version string            // the version of the one that they name, from the data location
 }
 
 func (w *world) Name() string         { return "world" }
@@ -205,6 +213,9 @@ func (w *world) Start(c core.Core) error {
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 		if !w.noExe {
 			d.Exe = testExe
+			if w.version != "" {
+				d.Exe = c.Layout().ClaudeExe(w.version)
+			}
 		}
 		d.Env = append(d.Env, "CLAUDE_CONFIG_DIR=/cfg")
 	}))
@@ -293,7 +304,13 @@ func newFixture(t *testing.T, folders ...string) *fixture {
 // newFixtureOn is newFixture on a harness with the options o.
 func newFixtureOn(t *testing.T, o coretest.Options, folders ...string) *fixture {
 	t.Helper()
-	w := &world{folders: folders}
+	return newFixtureOf(t, "", o, folders...)
+}
+
+// newFixtureOf is newFixtureOn with the services on a version of the data location.
+func newFixtureOf(t *testing.T, version string, o coretest.Options, folders ...string) *fixture {
+	t.Helper()
+	w := &world{folders: folders, version: version}
 	cl := &claude{FakeClaude: coretest.NewFakeClaude("2.1.350")}
 	f := &fixture{t: t, w: w, cl: cl}
 	o.Before = func(l layout.Layout) {

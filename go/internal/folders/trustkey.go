@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 
+	"nestbox/internal/claudecheck"
+	"nestbox/internal/claudecli"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
@@ -34,9 +36,13 @@ func (m *Module) trustKey(real string) (string, error) {
 	return fsx.TrustKey(real)
 }
 
+// trustQuery is the capability by which Claude Code says where a trust is recorded.
+const trustQuery = "trust_query"
+
 // askTrust asks Claude Code for its trust in the folder at real and runs then
 // with the answer in trustSaid while it does. The command is not documented:
-// without an answer the documented rule decides, and the log says so.
+// without an answer the documented rule decides, and the log says so; a version
+// known to be without it is not asked.
 func (m *Module) askTrust(real string, then func()) {
 	exe, env := "", []string(nil)
 	for _, f := range append([]string{core.EntryFolder}, m.c.Facts().Folders()...) {
@@ -44,6 +50,13 @@ func (m *Module) askTrust(real string, then func()) {
 			exe, env = sp.Exe, sp.Env
 			break
 		}
+	}
+	version := m.c.Layout().ClaudeVersionOf(exe)
+	if f, _ := core.Capability(m.c, version, trustQuery); f.Result == claudecheck.No {
+		m.c.Log().Info("folders.trust", "this Claude Code does not say where a folder's trust is recorded; its documented rule is followed",
+			"version", version)
+		then()
+		return
 	}
 	ask := func(ctx context.Context) (claudetext.Trust, error) {
 		if exe == "" {
@@ -64,6 +77,9 @@ func (m *Module) askTrust(real string, then func()) {
 		return t, err
 	}
 	worker(m.c, "trust_ask", ask, func(t claudetext.Trust, err error) {
+		if gone := errors.Is(err, claudecli.ErrNoTrustQuery); gone || err == nil {
+			core.SeeCapability(m.c, core.CapabilitySeen{Version: version, Capability: trustQuery, There: !gone})
+		}
 		if err != nil {
 			m.c.Log().Info("folders.trust", "Claude Code gave no usable answer where a folder's trust is recorded; its documented rule is followed",
 				"reason", logx.CodeOf(err), "detail", err.Error())

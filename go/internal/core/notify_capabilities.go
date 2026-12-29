@@ -31,3 +31,35 @@ type ClaudeChecked struct {
 	Version string
 	Found   []claudecheck.Finding
 }
+
+// NotifyCapabilitySeen is sent, with a CapabilitySeen, by the module that sees
+// Claude Code at work and with it that a version has a capability, or that it does
+// not. Send it with SeeCapability.
+const NotifyCapabilitySeen = "capability_seen"
+
+// CapabilitySeen is the data of NotifyCapabilitySeen: the version that did it, the
+// capability, the folder it was seen in ("" for none), and whether it was there.
+// Not there is only what came whole and lacks what nestbox reads: an answer that
+// did not come, was cut off or tells of an error says nothing of the version.
+type CapabilitySeen struct {
+	Version    string
+	Capability string
+	Folder     string
+	There      bool
+}
+
+// SeeCapability tells what was seen of a capability of a version. It costs a look
+// in the memory where that is known already, so it may be called at each use.
+func SeeCapability(c Core, s CapabilitySeen) {
+	if s.Version == "" {
+		return
+	}
+	want := claudecheck.No
+	if s.There {
+		want = claudecheck.Yes
+	}
+	if f, known := Capability(c, s.Version, s.Capability); known && f.Result == want {
+		return
+	}
+	c.Notify(NotifyCapabilitySeen, s)
+}
