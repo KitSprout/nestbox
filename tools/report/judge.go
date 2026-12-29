@@ -485,6 +485,9 @@ func judgeTests(p *page, s *sources) aspect {
 		t.Ran += " with changes"
 	}
 	t.Ran += "."
+	if !slices.ContainsFunc(s.tests.Runs, func(r testRun) bool { return r.Kind == "race" }) {
+		t.Ran += " The tests with the race detector were left out."
+	}
 	var wrong []string
 	names := map[string]string{"plain": "Unit and component tests", "race": "The same with the race detector", "integration": "Integration tests"}
 	for _, r := range s.tests.Runs {
