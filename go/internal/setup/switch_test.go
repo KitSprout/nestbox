@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
@@ -326,8 +327,10 @@ func TestAConversionThatDoesNotEndIsEndedAtItsLimit(t *testing.T) {
 	m := placed(t, layout.Linux)
 	m.converts(targetHangs)
 	m.warden.begin = nil
+	m.cfg.Clock = lateLimit{m.clk, m}
 	go func() {
 		m.untilConverted()
+		m.clk.BlockUntil(1) // the limit counts from when the program runs, which it can do before it is counted
 		m.clk.Advance(switchlog.ConvertLimit)
 	}()
 	_, err := m.change()
@@ -336,6 +339,21 @@ func TestAConversionThatDoesNotEndIsEndedAtItsLimit(t *testing.T) {
 	}
 	m.wantData(dataBefore)
 	m.wantResult(switchlog.OutcomeReturned, switchlog.StageConvert, switchlog.CodeConvertFailed)
+}
+
+// lateLimit is the clock of a busy host: the limit of a conversion is set only
+// once the program has converted, and a moment later.
+type lateLimit struct {
+	*clocktest.Fake
+	m *host
+}
+
+func (c lateLimit) NewTimer(d time.Duration) clock.Timer {
+	if d == switchlog.ConvertLimit && c.m.journal().Stage == switchlog.StageConvert {
+		c.m.untilConverted()
+		_ = clock.Sleep(context.Background(), clock.Real(), 50*time.Millisecond)
+	}
+	return c.Fake.NewTimer(d)
 }
 
 // untilConverted waits until the stand-in has written its half of the
