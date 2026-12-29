@@ -181,6 +181,7 @@ type Warden struct {
 
 	deliveryReader   func(folder string) Delivery
 	talkReader       func(tx *store.Tx, folder string) ([]Talk, error)
+	usageLimitReader func(tx *store.Tx) UsageLimit
 	lineTaker        func(folder, mode string) bool
 	modeReader       func(folder string) string
 	capabilityReader func(version, name string) (claudecheck.Finding, bool)

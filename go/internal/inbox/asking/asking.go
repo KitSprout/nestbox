@@ -71,13 +71,13 @@ func (h Host) Waits() (retry, lost time.Duration) {
 	return Retry, LostRetry
 }
 
-var errNotIdle = errors.New("the session is no longer idle")
+var errNotIdle = errors.New("the session is no longer in a state in which it takes the line")
 
-// Write writes a line to the session at the socket while it is still idle. It runs in
-// a worker.
-func (h Host) Write(ctx context.Context, socket, text string) error {
+// Write writes a line to the session at the socket while it is still idle, or, with
+// atWork, in a turn that waits for nobody. It runs in a worker.
+func (h Host) Write(ctx context.Context, socket, text string, atWork bool) error {
 	for _, o := range h.Open() {
-		if o.Socket == socket && o.Status == claudetext.SessionIdle {
+		if o.Socket == socket && (o.Status == claudetext.SessionIdle || atWork && o.Status == claudetext.SessionBusy) {
 			return h.Send(ctx, socket, text)
 		}
 	}
@@ -131,11 +131,17 @@ const Delivered = "This turn was started by nestbox, the program that runs this 
 	"not present. The messages below came in by themselves, as the user set it; each is given " +
 	"here, and none needs a tool to be read, but one that says it was cut. Handle them as each one's note says."
 
-// NoDelivery is the text of a turn nestbox's delivery line started when there
-// is nothing to bring in: the line is not the one sent there last, or what it
-// was for was brought in or handled elsewhere meanwhile.
+// Joined heads the text where the line came into a turn that ran already.
+const Joined = fromNestbox + "The messages below came in by themselves, as the user set it, while you were at work; each is given " +
+	"here, and none needs a tool to be read, but one that says it was cut. Handle them as each one's note says, and finish the " +
+	"work of this turn as well, unless the user broke it off."
+
+// NoDelivery is the text for nestbox's delivery line when there is nothing to bring
+// in: the line is not the one sent there last, or what it was for was brought in or
+// handled elsewhere meanwhile.
 const NoDelivery = fromNestbox + "Nothing " +
-	"waits to be brought in any more: ignore the line and end the turn without a word."
+	"waits to be brought in any more: ignore the line. In a turn that began with it, end the turn without a word; in one that " +
+	"ran already, go on with your work."
 
 // Elsewhere is said when the user has the messages brought in and none is left.
 const Elsewhere = "nestbox: the messages this question was about were brought in or handled elsewhere meanwhile; none waits here. " +

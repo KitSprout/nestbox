@@ -85,7 +85,7 @@ func TestAMessageWhoseSessionIsArchivedInItsTurnWaitsAgainUnclaimed(t *testing.T
 		"read":        func(w *world, id string) { w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id}) },
 		"brought in ": func(w *world, id string) { w.prompt("notes", "a", "hello"); w.ack("notes", "a") },
 	} {
-		ends := []string{decl.HookUserPromptSubmit} // it says nothing of the turn before
+		ends := []string{decl.HookUserPromptSubmit} // it comes into the turn
 		if name == "claimed" {
 			ends = []string{"", decl.HookStop}
 		}
@@ -95,6 +95,7 @@ func TestAMessageWhoseSessionIsArchivedInItsTurnWaitsAgainUnclaimed(t *testing.T
 			w.open("b", "notes", "2")
 			w.open("s", "web", "1")
 			id := w.mustSend("s", "notes", "job")
+			w.h.Signal("notes", "a", decl.HookUserPromptSubmit, map[string]string{"prompt": "hello"})
 			given(w, id)
 			if r := w.read(id); r.State != "read" || r.Session != "a" {
 				t.Fatalf("%s: %+v", name, r)

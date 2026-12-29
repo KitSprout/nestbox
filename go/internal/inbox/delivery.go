@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
+	"nestbox/internal/core/turns"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/asking"
@@ -54,12 +55,12 @@ type talk struct {
 	own  plan.Kind
 	id   string
 	away bool
+	at   time.Time // when the prompt came
 	// texts are when messages were last handed over for which text of the hook's.
 	texts map[string]time.Time
 	// answered is set from the answer to a question to the end of its turn, brings
 	// where it brings the messages in.
 	answered, brings bool
-	turn             plan.Turn
 	spoke            time.Time
 }
 
@@ -83,15 +84,14 @@ func (m *Module) onPrompt(s core.Signal) {
 	prompt := in.Prompt
 	t := m.talkOf(s.Session)
 	answered := t.answered || m.asks(s.Session)
-	t.own, t.id = "", ""
+	t.own, t.id, t.at = "", "", s.At
 	if id, own := question.ID(prompt); own {
 		t.own, t.id, t.answered = plan.KindQuestion, id, false
 	} else if id, own := question.Delivery(prompt); own {
 		t.own, t.id = plan.KindDelivery, id
 	}
-	// A prompt can come into a turn that goes on.
-	if t.turn.Began.IsZero() || !t.turn.Ended.IsZero() {
-		t.turn = plan.Turn{Began: ms(s.At)}
+	if t.own != "" {
+		m.sees(s.Session, s.Folder, capLine, true)
 	}
 	if t.away = !hooktext.FromUserAfter(prompt, answered); !t.away {
 		t.answered, t.spoke = false, ms(s.At)
@@ -112,16 +112,27 @@ func stands(r tables.Row) bool {
 	return r.Kind == plan.KindQuestion && (r.Stage == string(plan.Handed) || r.Stage == string(plan.Shown))
 }
 
-// onTurnEnd notes how a turn ended.
+// onTurnEnd has a plan made of how a turn ended, which the sessions' records hold by then.
+// The end of one can be heard after the prompt that began the next.
 func (m *Module) onTurnEnd(s core.Signal) {
+	at := s.At
 	t := m.talkOf(s.Session)
-	t.own, t.id, t.answered = "", "", false
-	t.turn.Ended = ms(s.At)
-	t.turn.End = map[string]plan.End{decl.HookStopFailure: plan.EndFailed, decl.HookInterrupt: plan.EndInterrupt}[s.Event]
-	if t.turn.End == "" {
-		t.turn.End = plan.EndUsual
+	if s.Event == decl.HookInterrupt && t.own != "" && turns.Interrupts(at, t.at).Equal(t.at) {
+		at = time.Time{} // of the turn before the line's
+	}
+	if !t.at.After(at) {
+		t.own, t.id, t.answered = "", "", false
 	}
 	m.look()
+}
+
+// sees tells what a session showed of what its version of Claude Code can do.
+func (m *Module) sees(session, folder, capability string, there bool) {
+	core.SeeCapability(m.c, core.CapabilitySeen{Version: m.c.Facts().ClaudeVersion(ipc.Folder(folder)),
+		Capability: capability, Folder: folder, There: there})
+	if !there {
+		m.c.Log().Info("inbox.line", "a session did not do what a line of nestbox's asks for", "session", session, "capability", capability)
+	}
 }
 
 // onBox notes that the question's box is before the user.
@@ -403,12 +414,18 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 		}
 	}
 	takes := map[[2]string]bool{} // read from files, once for a plan
+	var met map[string]plan.Limit
+	v.in.Limit, met = limitsMet(core.UsageLimitOf(m.c, tx), w.sessions, m.c.Facts().OfAccountInUse)
+	v.in.Versions = map[string]plan.Version{}
 	for _, s := range w.sessions {
 		address := withoutHost(s.Address)
 		if address == "" {
 			continue // opened by hand
 		}
-		p := plan.Session{Address: address, Folder: s.Folder, Account: s.Organization, Open: s.Active, Archived: s.Gone, Stopped: s.Ended}
+		p := plan.Session{Address: address, Folder: s.Folder, Account: s.Organization, Open: s.Active, Archived: s.Gone, Stopped: s.Ended, Limit: met[s.ID]}
+		if n := len(s.Turns); n > 0 {
+			p.Turn, p.Before = s.Turns[n-1], s.Turns[:n-1]
+		}
 		if !s.Active && !s.Gone && !s.Ended.IsZero() {
 			until := s.Ended.Add(coredecl.ResumeWindow)
 			p.Ended = !until.After(v.in.Now)
@@ -417,11 +434,13 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 			}
 		}
 		if t := m.talks[s.ID]; t != nil {
-			p.Turn, p.Spoke = t.turn, t.spoke
+			p.Spoke = t.spoke
 		}
 		if wanted[address] {
 			t := talks[s.ID]
 			p.Version, p.Signalled = m.c.Facts().ClaudeVersion(ipc.Folder(s.Folder)), t.Signalled
+			v.in.Versions[p.Version] = plan.Version{Line: able(m.c, p.Version, capLine), Question: able(m.c, p.Version, capQuestion)}
+			p.NoRecord = able(m.c, p.Version, capRecord).No
 			p.LineLost, p.BoxLost = noLine[s.ID], noBox[s.ID]
 			if run, ok := m.c.Servers().State(s.Folder); ok {
 				p.ServiceStarted = run.Start
@@ -437,9 +456,7 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 			p.Takes, p.DontAsk = takes[k], mode == modeDontAsk
 			if s.Active {
 				o := open[s.LocalID]
-				if p.Socket = o.Socket; o.Status != claudetext.SessionBusy { // one at work is given its line once it is idle
-					p.Status = plan.Status(o.Status)
-				}
+				p.Socket, p.Status = o.Socket, plan.Status(o.Status)
 			}
 		}
 		v.in.Sessions = append(v.in.Sessions, p)
@@ -546,7 +563,7 @@ func (m *Module) readRecords() {
 // writeLine writes a line to its session. Its rows are stored first, so that a restart in between writes
 // none twice, and taken back when the line cannot be written.
 func (m *Module) writeLine(l plan.Line) {
-	at, session := ms(m.c.Now()), ""
+	at, session, version := ms(m.c.Now()), "", ""
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := m.lookWorld(tx)
 		if err != nil {
@@ -554,7 +571,7 @@ func (m *Module) writeLine(l plan.Line) {
 		}
 		for _, s := range v.sessions {
 			if s.Address != "" && withoutHost(s.Address) == l.Session {
-				session = s.ID
+				session, version = s.ID, m.c.Facts().ClaudeVersion(ipc.Folder(s.Folder))
 			}
 		}
 		if l.Kind == plan.KindQuestion { // one that was lost is asked anew
@@ -573,12 +590,16 @@ func (m *Module) writeLine(l plan.Line) {
 		m.look()
 		return
 	}
+	if !try(m.c, version, l.Kind) {
+		m.unwritten(l, session, at)
+		return
+	}
 	text := question.DeliveryLine(len(l.What), asking.ID(at))
 	if l.Kind == plan.KindQuestion {
 		text = question.Line(len(l.What), asking.ID(at))
 	}
 	core.Go(m.c, "inbox.line", asking.DeliveryAckWait, l.Socket, func(ctx context.Context, socket string) (struct{}, error) {
-		return struct{}{}, m.host.Write(ctx, socket, text)
+		return struct{}{}, m.host.Write(ctx, socket, text, l.Kind == plan.KindDelivery)
 	}, func(_ struct{}, err error) {
 		if err == nil {
 			m.c.Log().Info("inbox.line", "a session was given a line of nestbox's", "session", session, "kind", string(l.Kind), "messages", len(l.What))
@@ -586,22 +607,28 @@ func (m *Module) writeLine(l plan.Line) {
 			return
 		}
 		m.c.Log().Info("inbox.line", "a line could not be written to a session; it is tried again", "session", session, "kind", string(l.Kind), "reason", err.Error())
-		if err := m.c.Tx(func(tx *store.Tx) error {
-			rows, err := tables.Rows(tx)
-			for _, r := range rows {
-				if err == nil && r.Kind == l.Kind && r.Receiver == session && r.Stage == string(plan.Sent) && r.At.Equal(at) {
-					err = tables.DropRows(tx, l.Kind, session, r.Message)
-				}
-			}
-			return err
-		}); err != nil {
-			m.c.Log().WarnErr("inbox.line", logx.Code(err, "db_write"), "a line that was not written could not be taken back", "session", session)
-		}
+		m.unwritten(l, session, at)
 		retry, _ := m.host.Waits()
 		m.again = m.c.Now().Add(retry)
 		m.timer.Stop()
 		m.timer = m.c.At(m.again, core.Act, "inbox.plan", m.look)
 	})
+}
+
+// unwritten drops the rows of a line that was not written.
+func (m *Module) unwritten(l plan.Line, session string, at time.Time) {
+	err := m.c.Tx(func(tx *store.Tx) error {
+		rows, err := tables.Rows(tx)
+		for _, r := range rows {
+			if err == nil && r.Kind == l.Kind && r.Receiver == session && r.Stage == string(plan.Sent) && r.At.Equal(at) {
+				err = tables.DropRows(tx, l.Kind, session, r.Message)
+			}
+		}
+		return err
+	})
+	if err != nil {
+		m.c.Log().WarnErr("inbox.line", logx.Code(err, "db_write"), "a line that was not written could not be taken back", "session", session)
+	}
 }
 
 // keep stores what a plan found to have ended, which the plan has counted already.
@@ -651,6 +678,9 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 		case plan.NotTaken:
 			if err = drop(c.Kind); err == nil {
 				err = tables.SetTold(tx, toldLine, session, c.At)
+			}
+			if folder, _, _ := strings.Cut(c.Session, "/"); c.Ran {
+				tx.AfterCommit(func() { m.sees(session, folder, capLine, false) })
 			}
 		case plan.NoBox:
 			if err = drop(plan.KindQuestion); err == nil {

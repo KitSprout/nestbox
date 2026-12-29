@@ -196,6 +196,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `CapabilityReader` | reader | what is known of a capability of a Claude Code version |
   | `SettingCheck` | setting part | why a value that somebody sets cannot be taken |
   | `DeliveryReader` | reader | what is set to come into a folder's sessions |
+  | `UsageLimitReader` | reader | the usage limit of the account that the readings tell of |
   | `ExtensionReader` | reader | the installed extensions, and the hand-over of an item or a report to one's program |
   | `KeepPart` | refused content | the place where the content of a refused input is kept |
   | `BeforeHello` | hello check | a check that a new warden passes before it answers the keeper |

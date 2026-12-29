@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/core/installed"
+	"nestbox/internal/core/turns"
 	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -42,6 +43,8 @@ type SessionRecord struct {
 	// Organization is the account it was begun under, as the hash of its
 	// organisation, for Facts.OfAccountInUse; "" while it is not known.
 	Organization string
+	// Turns are its newest turns, with how each ended.
+	Turns turns.List
 }
 
 // AccountRead is an account the login was read as, by the hashes of its
@@ -114,6 +117,28 @@ type Talk struct {
 // the ended ones too.
 func TalkReader(fn func(tx *store.Tx, folder string) ([]Talk, error)) Part {
 	return Part{func(h *handle) { h.w.talkReader = fn }}
+}
+
+// UsageLimit is a usage limit of the account that is met: since when that is known, and
+// until when it holds, zero where that is not known.
+type UsageLimit struct {
+	Met          bool
+	Since, Reset time.Time
+}
+
+// UsageLimitReader contributes the usage limit that the readings of the account in use
+// tell of.
+func UsageLimitReader(fn func(tx *store.Tx) UsageLimit) Part {
+	return Part{func(h *handle) { h.w.usageLimitReader = fn }}
+}
+
+// UsageLimitOf is the usage limit of the account in use as the readings have it; not met
+// where no module reads the usage.
+func UsageLimitOf(c Core, tx *store.Tx) UsageLimit {
+	if h, ok := c.(*handle); ok && h.w.usageLimitReader != nil {
+		return h.w.usageLimitReader(tx)
+	}
+	return UsageLimit{}
 }
 
 // LineTaker contributes whether a session of a folder in the permission mode

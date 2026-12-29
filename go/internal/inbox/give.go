@@ -82,6 +82,12 @@ func (v *view) line(session string, t *talk) []tables.Row {
 	})
 }
 
+// joined says that the line came into a turn of the session that ran already.
+func (v *view) joined(session string, t *talk) bool {
+	i := slices.IndexFunc(v.in.Sessions, func(s plan.Session) bool { return v.id(s.Address) == session })
+	return i >= 0 && v.in.Sessions[i].Turn.Runs() && v.in.Sessions[i].Turn.Began.Before(ms(t.at))
+}
+
 // due are the messages that the hook's text brings in or asks about.
 func (v *view) due(r hooktext.Request, t *talk) []plan.Bring {
 	address := v.address(r.Session)
@@ -128,7 +134,9 @@ func (m *Module) give(tx *store.Tx, r hooktext.Request, t *talk, room int) (stri
 	case r.Event == eventAnswer:
 		none = asking.Elsewhere
 	case t.own == plan.KindDelivery:
-		head, none = asking.Delivered, asking.NoDelivery
+		if head, none = asking.Delivered, asking.NoDelivery; v.joined(r.Session, t) {
+			head = asking.Joined
+		}
 	}
 	if len(due) == 0 {
 		return none, nil

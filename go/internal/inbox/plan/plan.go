@@ -114,6 +114,9 @@ type Change struct {
 	// Messages are those it is about, and of TimePassed the notice's name.
 	Messages []string
 	At       time.Time // when it was so
+	// Ran, of NotTaken, says that the session ran all the while: a stop of it, or of its
+	// service, loses a line that it had, and says nothing of its version.
+	Ran bool
 }
 
 // Line is a line to write to a session now.
@@ -266,7 +269,7 @@ func (p *Planner) look(t time.Time) {
 }
 
 func (p *Planner) change(o Outcome, k Kind, session string, at time.Time, messages ...string) {
-	p.plan.Changes = append(p.plan.Changes, Change{o, k, session, messages, at})
+	p.plan.Changes = append(p.plan.Changes, Change{Outcome: o, Kind: k, Session: session, Messages: messages, At: at})
 }
 
 func (p *Planner) message(id string) *Message {
@@ -458,7 +461,7 @@ func (p *Planner) into(m Message, d Decision, it items.Item, since time.Time) De
 		}
 		return d
 	}
-	switch limited, until := p.limited(); {
+	switch limited, until := p.limited(s.Limit); {
 	case !s.Open || p.in.Folders[s.Folder].Disabled:
 		d.Next = &Step{Action: WhenOpen}
 	case limited && !until.IsZero():
@@ -474,19 +477,22 @@ func (p *Planner) into(m Message, d Decision, it items.Item, since time.Time) De
 }
 
 // limited says that the usage limit holds everything that starts a turn, and
-// until when where that is known.
-func (p *Planner) limited() (bool, time.Time) {
-	l := p.in.Limit
-	switch {
-	case !l.Met:
-		return false, time.Time{}
-	case !l.Reset.IsZero():
-		p.look(l.Reset)
-		return l.Reset.After(p.in.Now), l.Reset
+// until when where that is known. own is what a session met by itself.
+func (p *Planner) limited(own Limit) (is bool, until time.Time) {
+	for _, l := range []Limit{p.in.Limit, own} {
+		end := l.Reset
+		if end.IsZero() {
+			end = l.Since.Add(p.in.Waits.Lost)
+		}
+		if !l.Met || !end.After(p.in.Now) {
+			continue
+		}
+		p.look(end)
+		if is = true; l.Reset.After(until) {
+			until = l.Reset
+		}
 	}
-	end := l.Since.Add(p.in.Waits.Lost)
-	p.look(end)
-	return end.After(p.in.Now), time.Time{}
+	return is, until
 }
 
 // ForTurn are the messages that a turn the user begins in the session brings in

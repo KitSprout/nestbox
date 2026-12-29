@@ -57,3 +57,60 @@ func TestTheUserIsAskedInAnIdleSessionAndTheAnswerBringsTheMessageIn(t *testing.
 		t.Fatalf("after the answer the message is %s", m.inboxState(id))
 	}
 }
+
+// Messages that come in by themselves reach a session at work, and what becomes of each
+// goes by the end of its own turn: the one whose permission is refused is broken off, the
+// one that the waiting line begins right after it ends as usual, and one that failed at the
+// usage limit holds back what comes next.
+func TestMessagesComeIntoASessionAtWorkAndGoByTheEndOfTheirOwnTurn(t *testing.T) {
+	scenario(t)
+	drop := t.TempDir()
+	m, records, session := sessionHostShaped(t, func(c *fakeclaude.Session) { c.IDs, c.Hooks, c.Turns, c.Lines = true, true, true, true },
+		nil, "NESTBOX_TEST_INBOX_DROP="+drop, "NESTBOX_TEST_QUESTION_AFTER=2s")
+	m.waitEntryOnline("online", isOnline)
+	srv := m.services(records)
+	dir := filepath.Join(session, strconv.Itoa(srv[len(srv)-1].PID))
+	fakeclaude.Steer(t, dir, "turn", "pause\npermission Bash")
+	m.confirmAtTerminal("settings", "set", "entry.deliver", `[{way = "automatic", session = "entry/1"}]`)
+	send := func(body string) string {
+		return dropMessage(t, drop, map[string]any{"nestbox": true, "to": "entry", "body": body})["id"].(string)
+	}
+	wait := func(name, want string) {
+		t.Helper()
+		if !within(onlinePatience, func() bool {
+			b, err := os.ReadFile(filepath.Join(dir, name))
+			return err == nil && strings.Contains(string(b), want)
+		}) {
+			b, _ := os.ReadFile(filepath.Join(dir, name))
+			t.Fatalf("%s is %q, want %q\n%s", name, b, want, m.systemServiceOutput())
+		}
+	}
+	state := func(id, want string) {
+		t.Helper()
+		if !within(commandTime, func() bool { return strings.Contains(m.command("inbox", "read", id).stdout, want) }) {
+			t.Fatalf("want %q:\n%s", want, m.command("inbox", "read", id).stdout)
+		}
+	}
+	first := send("the first message")
+	wait("pause.1.started", "")
+	wait("saw.jsonl", "the first message")
+	second := send("the second message")
+	wait("held.txt", "1") // the session is at work and keeps the line
+	fakeclaude.Steer(t, dir, "pause.1.release", "")
+	wait("permission.txt", "Bash")
+	fakeclaude.Steer(t, dir, "permission.answer", "deny")
+	wait("saw.jsonl", "the second message")
+	state(first, "broken off in")
+	state(second, "read")
+	if out := m.command("inbox", "read", second).stdout; strings.Contains(out, "broken off") {
+		t.Fatalf("the turn after the refused one is broken off too:\n%s", out)
+	}
+	fakeclaude.Steer(t, dir, "turn", "stopfailure rate_limit")
+	third := send("the third message")
+	state(third, "broken off in")
+	fourth := send("the fourth message")
+	state(fourth, "unread")
+	if b, _ := os.ReadFile(filepath.Join(dir, "saw.jsonl")); strings.Count(string(b), "the first message") != 1 || strings.Contains(string(b), "the fourth message") {
+		t.Fatalf("the session was given\n%s", b)
+	}
+}

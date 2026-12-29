@@ -127,10 +127,12 @@ var FormerTools = map[string]string{
 }
 
 // SignalArgs are the arguments of a hook signal. ID is the hook's own id
-// for it, which a spooled copy of the same signal carries too.
+// for it, which a spooled copy of the same signal carries too, and T when the hook
+// began, which an earlier plugin does not say.
 type SignalArgs struct {
 	Event   string          `json:"event"`
 	ID      string          `json:"id,omitempty"`
+	T       time.Time       `json:"t,omitzero"`
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
 

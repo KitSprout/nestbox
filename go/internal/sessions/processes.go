@@ -135,6 +135,7 @@ func (m *Module) takeScan(services map[int]string, out scan.Out) {
 			// copy.
 			cv.tr = activity.EndTurn(cv.tr, now)
 			changed = true
+			m.c.Notify(core.NotifyTurnEnded, cv.id)
 		}
 		if changed {
 			m.save(cv)

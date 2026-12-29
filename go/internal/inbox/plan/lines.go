@@ -55,7 +55,7 @@ func (p *Planner) refusesNow(s *Session, kind Kind) Why {
 		return WhyLine
 	case passed(s.LineLost), kind == KindQuestion && passed(s.BoxLost):
 		return WhyPassed
-	case p.in.Records == RecordsUnreadable:
+	case p.in.Records == RecordsUnreadable || s.NoRecord:
 		return WhyRecord
 	}
 	return ""
@@ -78,7 +78,7 @@ func (p *Planner) able(s *Session, kind Kind) bool {
 	if p.refusesNow(s, kind) != "" {
 		return false
 	}
-	if limited, _ := p.limited(); limited || !s.Open || p.in.Folders[s.Folder].Disabled || p.line[s.Address] {
+	if limited, _ := p.limited(s.Limit); limited || !s.Open || p.in.Folders[s.Folder].Disabled || p.line[s.Address] {
 		return false
 	}
 	if p.in.Records == RecordsUnread {
@@ -191,7 +191,7 @@ func (p *Planner) anew(m Message, d Decision, it items.Item, since time.Time) De
 	}
 	d.Next = &Step{Action: NewSession, Behind: p.behind}
 	d.Unsure = p.free == 0 && p.in.Records == RecordsUnread
-	if limited, until := p.limited(); limited {
+	if limited, until := p.limited(Limit{}); limited {
 		d.Next = &Step{Action: Now, Why: WhyLimit}
 		if !until.IsZero() {
 			d.Next = &Step{Action: At, At: until, Why: WhyLimit}

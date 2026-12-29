@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,11 +13,14 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/question"
+	"nestbox/internal/core/turns"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -24,6 +28,7 @@ import (
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/handover"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
 )
@@ -48,14 +53,27 @@ type world struct {
 	talks  map[string]core.Talk
 	status map[string]string
 	lines  []string
-	deaf   bool   // no line can be written
-	turned string // a session that Claude Code's records give as busy from the second read on
-	reads  int
+	deaf   bool // no line can be written
+	// turned is a session that Claude Code's records give as turnedTo from the second read
+	// on.
+	turned, turnedTo string
+	reads            int
 	// modes are the permission modes the folders' sessions start in; nil: not
 	// known.
 	modes map[string]string
 	// beside is what another part of a turn's text says.
 	beside string
+	// prompts are when each session's newest prompt came.
+	// lineAt when that was nestbox's own line.
+	prompts, lineAt map[string]time.Time
+	// lacks are the capabilities that Claude Code does not have, with when each was
+	// last tried; seen what the inbox told of them, by the folder.
+	lacks map[string]time.Time
+	seen  []string
+	// closed are the sessions' modes and folders that take no line; limit is what the
+	// usage readings tell of.
+	closed map[string]bool
+	limit  core.UsageLimit
 }
 
 func (w *world) Name() string { return "world" }
@@ -87,6 +105,26 @@ func (w *world) Start(c core.Core) error {
 		return core.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil
 	}))
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe, d.Cwd = "/c/claude", "/x/"+folder }))
+	for _, ev := range []string{"UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "PreToolUse", "PostToolUse", "SessionEnd"} {
+		c.On(core.OnSignal(ev, core.Observe, w.signal)) // as the sessions module does before the inbox
+	}
+	for _, f := range []string{"notes", "web"} {
+		c.Publish(facts.SetClaudeVersion(ipc.Folder(f), "2.1.358"))
+	}
+	c.Contribute(core.CapabilityReader(func(version, name string) (claudecheck.Finding, bool) {
+		f := claudecheck.Finding{Capability: name, Result: claudecheck.Unknown}
+		if tried, no := w.lacks[name]; no {
+			f.Result, f.Tried = claudecheck.No, tried
+			f.Try = func() bool { w.lacks[name] = c.Now(); return true }
+		}
+		return f, true
+	}))
+	c.On(core.OnNotify(core.NotifyCapabilitySeen, core.Observe, func(d any) {
+		s := d.(core.CapabilitySeen)
+		w.seen = append(w.seen, fmt.Sprintf("%s %s %v", s.Capability, s.Folder, s.There))
+	}))
+	c.Contribute(core.LineTaker(func(folder, mode string) bool { return !w.closed[folder] && !w.closed[mode] }))
+	c.Contribute(core.UsageLimitReader(func(*store.Tx) core.UsageLimit { return w.limit }))
 	c.Publish(facts.SetEnviron([]string{"PATH=/usr/bin:/bin"}))
 	c.Contribute(core.TextPart(func(hooktext.Request) hooktext.Piece { return hooktext.Piece{Context: w.beside} }))
 	if w.modes != nil {
@@ -106,6 +144,33 @@ func (w *world) Start(c core.Core) error {
 	return nil
 }
 
+// signal follows the turns of the session, as the sessions module records them.
+func (w *world) signal(s core.Signal) {
+	var in struct {
+		Error  string `json:"error"`
+		Prompt string `json:"prompt"`
+	}
+	_ = json.Unmarshal(s.Payload, &in)
+	if s.Event == "UserPromptSubmit" && s.At.After(w.prompts[s.Session]) {
+		w.prompts[s.Session] = s.At
+		if delete(w.lineAt, s.Session); question.Own(in.Prompt) {
+			w.lineAt[s.Session] = s.At
+		}
+	}
+	at := s.At
+	if s.Event == "Interrupt" {
+		at = turns.Interrupts(at, w.lineAt[s.Session])
+	}
+	for i := range w.sessions {
+		if r := &w.sessions[i]; r.ID == s.Session {
+			r.Turns = r.Turns.Hook(s.Event, at, in.Error, true, w.prompts[s.Session])
+			if s.Event == "SessionEnd" {
+				r.Turns = r.Turns.Leaves(s.At, w.status[r.ID] == "waiting")
+			}
+		}
+	}
+}
+
 type opt struct {
 	keep     bool
 	modes    map[string]string // the permission modes the folders' sessions start in
@@ -118,14 +183,14 @@ type opt struct {
 // and web listed and the settings given.
 func newWorld(t *testing.T, o opt) *world {
 	t.Helper()
-	w := &world{t: t, keep: o.keep, modes: o.modes, talks: map[string]core.Talk{}, status: map[string]string{}}
+	w := &world{t: t, keep: o.keep, modes: o.modes, talks: map[string]core.Talk{}, prompts: map[string]time.Time{}, lineAt: map[string]time.Time{}, lacks: map[string]time.Time{}, closed: map[string]bool{}, status: map[string]string{}}
 	m := inbox.New(inbox.WithHost(asking.Host{Open: func() map[string]claudetext.OpenSession {
 		out := map[string]claudetext.OpenSession{}
 		for id, st := range w.status {
 			out[id] = claudetext.OpenSession{ID: id, Status: st, Socket: id}
 		}
 		if w.reads++; w.reads > 1 && w.turned != "" {
-			out[w.turned] = claudetext.OpenSession{ID: w.turned, Status: "busy", Socket: w.turned}
+			out[w.turned] = claudetext.OpenSession{ID: w.turned, Status: w.turnedTo, Socket: w.turned}
 		}
 		return out
 	}, Send: func(_ context.Context, socket, text string) error {

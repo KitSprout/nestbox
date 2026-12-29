@@ -21,6 +21,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/launch"
+	"nestbox/internal/store"
 )
 
 // world is a warden with the launch module, a stand-in for the Claude Code
@@ -43,6 +44,8 @@ type world struct {
 	busy     map[string]bool
 	// turns are the folders in which nestbox begins turns by itself, as the inbox says.
 	turns map[string]bool
+	// sessions are those that are recorded.
+	sessions []core.SessionRecord
 }
 
 // claudeV is the Claude Code version of every service.
@@ -67,6 +70,7 @@ func (s standIn) Start(c core.Core) error {
 		}
 		return claudecheck.Finding{Capability: name, Result: s.w.keeps}, s.w.keeps != ""
 	}))
+	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) { return s.w.sessions, nil }))
 	c.Contribute(core.DeliveryReader(func(folder string) core.Delivery { return core.Delivery{Turns: s.w.turns[folder]} }))
 	for _, f := range c.Facts().Folders() {
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), s.w.busy[f]))
