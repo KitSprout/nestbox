@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/installed"
 	"nestbox/internal/core/keeperlink"
 	"nestbox/internal/core/launchspec"
+	"nestbox/internal/core/refusal"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/serverholder"
 	"nestbox/internal/core/services"
@@ -343,7 +344,7 @@ func (w *Warden) Start(ctx context.Context) error {
 		w.log.Warn("core.start", "database_newer", "the database was written for a newer nestbox; managing nothing",
 			"written_by", newer.WrittenBy, "min_reader", newer.MinReader, "reader", newer.Reader)
 		w.connect()
-		w.unreadableIsNoStart(codeNewer)
+		w.unreadableIsNoStart(refusal.CodeNewer)
 		return nil
 	case err != nil:
 		return fmt.Errorf("database: %w", err)
