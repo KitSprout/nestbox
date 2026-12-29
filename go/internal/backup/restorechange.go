@@ -95,7 +95,7 @@ func (m *Module) findSubject(a RestoreContent, rows []sessionRow) (subject, erro
 		}
 	}
 	if strings.Contains(name, "/") || !sessionIDShape.MatchString(name) {
-		return subject{}, refuse(fmt.Sprintf("This host has no session %s; nestbox sessions --all lists them.", name))
+		return subject{}, refuse(fmt.Sprintf("This host has no session %s; nestbox sessions --all lists those of the account in use.", name))
 	}
 	// A session no record knows: its transcript by its local id.
 	return subject{what: "session " + name, sel: selection{Locals: []string{name}}}, nil
@@ -107,25 +107,40 @@ const heldMax = 10
 
 // heldText ends the refusal of a session the backups do not hold with
 // the sessions they do hold, each by the name restore takes: its address
-// when a record knows it, else its local id. No command lists them.
-func heldText(held []string, rows []sessionRow) string {
+// when a record knows it, else its local id. No command lists them. Those
+// that shown does not hold for are of another account than the one in use, and
+// are counted alone.
+func heldText(held []string, rows []sessionRow, shown func(account string) bool) string {
 	if len(held) == 0 {
 		return ", nor of any other session."
 	}
 	var names []string
 	seen := map[string]bool{}
+	unshown := 0
 	for _, id := range held {
-		name := id
+		name, account := id, ""
 		for _, r := range rows {
 			if r.LocalID == id || r.ID == id {
-				name = label(r)
+				name, account = label(r), r.Organization
 				break
 			}
 		}
-		if !seen[name] {
-			seen[name] = true
-			names = append(names, name)
+		if seen[name] {
+			continue
 		}
+		seen[name] = true
+		if !shown(account) {
+			unshown++
+			continue
+		}
+		names = append(names, name)
+	}
+	others := ""
+	if unshown > 0 {
+		others = fmt.Sprintf("; they hold %d of another account than the one in use", unshown)
+	}
+	if len(names) == 0 {
+		return others + "."
 	}
 	slices.Sort(names)
 	more := ""
@@ -133,7 +148,7 @@ func heldText(held []string, rows []sessionRow) string {
 		more = fmt.Sprintf(" and %d more", len(names)-heldMax)
 		names = names[:heldMax]
 	}
-	return "; give one of: " + strings.Join(names, ", ") + more + "."
+	return "; give one of: " + strings.Join(names, ", ") + more + others + "."
 }
 
 func label(r sessionRow) string {
@@ -248,7 +263,7 @@ func (m *Module) prepareRestore(r change.PlanRequest, done func(any, error)) {
 			d.Session = sub.row.ID
 		}
 		if len(p.Items) == 0 && a.Folder == "" {
-			done(nil, refuse("The backups hold no "+sub.what+heldText(p.Held, rows)))
+			done(nil, refuse("The backups hold no "+sub.what+heldText(p.Held, rows, m.c.Facts().OfAccountInUse)))
 			return
 		}
 		done(d, nil)

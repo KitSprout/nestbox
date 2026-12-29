@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -123,18 +124,11 @@ func (r Run) Args() []string {
 // envPrefix starts every variable a program gets from nestbox.
 const envPrefix = "NESTBOX_EXT_"
 
-// Env is the environment of the run: the caller's, with the environment's
-// path first in PATH, and what nestbox tells the program.
-func (r Run) Env() []string {
-	var out []string
-	for _, kv := range r.Environ {
-		if !strings.HasPrefix(kv, envPrefix) {
-			out = append(out, kv)
-		}
-	}
-	out = FirstInPath(out, r.Ext.Env.Dirs(r.Ext.Dir))
+// Variables are what nestbox tells the program, beside the environment it runs in.
+func (r Run) Variables() map[string]string {
+	out := map[string]string{}
 	set := func(name, value string) {
-		out = append(out, envPrefix+strings.ToUpper(strings.ReplaceAll(name, "-", "_"))+"="+value)
+		out[envPrefix+strings.ToUpper(strings.ReplaceAll(name, "-", "_"))] = value
 	}
 	set("NAME", r.Ext.Name)
 	set("DIR", r.Ext.Dir)
@@ -167,6 +161,10 @@ func (r Run) Env() []string {
 	return out
 }
 
+// Env is the environment of the run: the caller's, with the environment's
+// path first in PATH, and what nestbox tells the program.
+func (r Run) Env() []string { return r.program().Env() }
+
 // FirstInPath is environ with dirs put first in its PATH.
 func FirstInPath(environ, dirs []string) []string {
 	if len(dirs) == 0 {
@@ -186,30 +184,80 @@ func FirstInPath(environ, dirs []string) []string {
 	return append(out, "PATH="+front)
 }
 
+// makeDirs makes the folders the program finds in its variables.
+func (x *Installed) makeDirs() error {
+	if err := fsx.EnsureDir(x.lay.ExtensionData(x.Name)); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(x.Manifest.Settings, func(s manifest.Setting) bool { return s.Secret }) {
+		return fsx.EnsureDir(x.lay.ExtensionSecrets(x.Name))
+	}
+	return nil
+}
+
+// program is the run as it is started.
+func (r Run) program() Program {
+	return Program{Name: strings.TrimPrefix(r.Command.Run[0], "./"), Args: r.Args(), Variables: r.Variables(), Path: r.Ext.Env.Dirs(r.Ext.Dir), Dir: r.Dir, Environ: r.Environ,
+		Stdin: r.Stdin, Stdout: r.Stdout, Stderr: r.Stderr, Apart: r.Apart, Timeout: r.Timeout, Clock: r.Clock, LookPath: r.LookPath}
+}
+
 // Do runs the program and waits for it. The error says why it did not start,
 // or that it printed more than nestbox keeps.
 func (r Run) Do(ctx context.Context) (Result, error) {
-	if err := fsx.EnsureDir(r.Ext.lay.ExtensionData(r.Ext.Name)); err != nil {
+	if err := r.Ext.makeDirs(); err != nil {
 		return Result{Code: 1}, err
 	}
-	if slices.ContainsFunc(r.Ext.Manifest.Settings, func(s manifest.Setting) bool { return s.Secret }) {
-		if err := fsx.EnsureDir(r.Ext.lay.ExtensionSecrets(r.Ext.Name)); err != nil {
-			return Result{Code: 1}, err
+	return r.program().Do(ctx)
+}
+
+// Program is a program of an extension as whoever runs it starts it: what is run is
+// worked out already, and nothing of the extension's files is read for it.
+type Program struct {
+	Name      string   // what an error calls it, as its manifest names it
+	Args      []string // the program and its arguments
+	Variables map[string]string
+	Path      []string // the folders that come first in PATH
+	Dir       string   // the working folder
+	Environ   []string // the environment of who starts it
+
+	Stdin          io.Reader // as Run's, like all below
+	Stdout, Stderr io.Writer
+	Apart          bool
+	Timeout        time.Duration
+	Clock          clock.Clock
+	LookPath       func(name string) (string, error)
+}
+
+// Env is the program's environment.
+func (p Program) Env() []string {
+	var out []string
+	for _, kv := range p.Environ {
+		if !strings.HasPrefix(kv, envPrefix) {
+			out = append(out, kv)
 		}
 	}
-	args := r.Args()
-	if r.LookPath != nil && !strings.Contains(args[0], "/") {
-		p, err := r.LookPath(args[0])
+	out = FirstInPath(out, p.Path)
+	for _, name := range slices.Sorted(maps.Keys(p.Variables)) {
+		out = append(out, name+"="+p.Variables[name])
+	}
+	return out
+}
+
+// Do runs the program and waits for it, as Run.Do.
+func (p Program) Do(ctx context.Context) (Result, error) {
+	path := p.Args[0]
+	if p.LookPath != nil && !strings.Contains(path, "/") {
+		at, err := p.LookPath(path)
 		if err != nil {
 			return Result{Code: 1}, err
 		}
-		args[0] = p
+		path = at
 	}
-	c := proc.Command{Path: args[0], Args: args[1:], Dir: r.Dir, Env: r.Env(), Group: proc.CallersGroup, Input: r.Stdin,
-		Stdout: output(r.Stdout), Stderr: output(r.Stderr), Joined: r.Stdout != nil && r.Stdout == r.Stderr,
-		Limit: r.Timeout, LimitSignal: syscall.SIGTERM, CancelSignal: syscall.SIGINT, Grace: StopGrace,
-		OutputWait: pipeGrace, Clock: r.Clock}
-	if r.Apart {
+	c := proc.Command{Path: path, Args: p.Args[1:], Dir: p.Dir, Env: p.Env(), Group: proc.CallersGroup, Input: p.Stdin,
+		Stdout: output(p.Stdout), Stderr: output(p.Stderr), Joined: p.Stdout != nil && p.Stdout == p.Stderr,
+		Limit: p.Timeout, LimitSignal: syscall.SIGTERM, CancelSignal: syscall.SIGINT, Grace: StopGrace,
+		OutputWait: pipeGrace, Clock: p.Clock}
+	if p.Apart {
 		c.Group = proc.OwnGroup
 	}
 	e, err := proc.Run(ctx, c)
@@ -217,7 +265,7 @@ func (r Run) Do(ctx context.Context) (Result, error) {
 		if errors.Is(err, ctx.Err()) { // stopped before it began
 			return Result{Code: 1, Stopped: true}, nil
 		}
-		return Result{Code: 1}, fmt.Errorf("%s could not be started: %w", strings.TrimPrefix(r.Command.Run[0], "./"), bare(err))
+		return Result{Code: 1}, fmt.Errorf("%s could not be started: %w", p.Name, bare(err))
 	}
 	res := Result{Code: exitCode(e), Stdout: e.Stdout, Stderr: string(e.Stderr),
 		TimedOut: e.Why == proc.AtLimit, Stopped: e.Why == proc.AtDeadline || e.Why == proc.Cancelled, KillErr: e.KillErr}

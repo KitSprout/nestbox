@@ -383,8 +383,11 @@ func attention(d Doc, f map[string]any, state string) (events int, why string) {
 		if is(f["other_account"]) {
 			ms = append(ms, "other account")
 		}
-		if pa := obj(f["pending_action"]); pa != nil && str(pa["waiting_for"]) == "hold" {
+		switch pa := obj(f["pending_action"]); str(pa["waiting_for"]) {
+		case "hold":
 			ms = append(ms, "held: "+str(pa["action"]))
+		case waitsForUnshown:
+			ms = append(ms, "waits for a session of another account")
 		}
 		if is(f["settings_rolled_back"]) {
 			ms = append(ms, "settings fell back")

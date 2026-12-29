@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
+	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 	"nestbox/internal/layout"
@@ -44,12 +46,13 @@ func demo(t *testing.T, allowed map[string]extension.Allowed) console.Env {
 	home := t.TempDir()
 	writeExtension(t, home, "demo", demoManifest, map[string]string{"demo.sh": demoScript})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	if err := extension.Save(lay, "demo", extension.Record{Allowed: allowed,
+	if err := coretest.SaveExtension(lay, "demo", extension.Record{Allowed: allowed,
 		Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "demo")}}); err != nil {
 		t.Fatal(err)
 	}
 	return console.Env{Decls: extensionDecls(), Client: listing{lay: lay}, Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600), Host: func() string { return "studio" },
-		Getwd: func() (string, error) { return home, nil }, Signals: func() (<-chan os.Signal, func()) { return make(chan os.Signal), func() {} }}
+		Installed: func() map[string]string { return installedIn(lay) },
+		Getwd:     func() (string, error) { return home, nil }, Signals: func() (<-chan os.Signal, func()) { return make(chan os.Signal), func() {} }}
 }
 
 func runDemo(env console.Env, args ...string) (int, string, string) {
@@ -99,27 +102,69 @@ func TestAnExtensionsCommandsRunLikeNestboxsOwn(t *testing.T) {
 
 func TestWhoMayRunAnExtensionsCommand(t *testing.T) {
 	refused := "error: 'nestbox demo say' is not allowed for Claude here; run 'nestbox extensions set demo' in a terminal to allow it\n"
+	outside := "error: this session was opened outside the folders nestbox lists, so it can only ask, not act; open it in a listed folder, or list this folder with 'nestbox add <path>'\n"
+	web, hand := extension.RunCaller{Session: true, Folder: "web"}, extension.RunCaller{Session: true, Hand: true}
+	byHand := extension.RunCaller{Session: true, Hand: true, Folder: "web"}
 	noTerminal := "error: not from a terminal of your own; run it in your own terminal on the host\n"
 	for _, c := range []struct {
 		name              string
-		terminal, session bool
+		terminal          bool
+		who               extension.RunCaller
 		allowed           extension.Allowed
 		args, out, errOut string
 		code              int
 	}{
-		{"a script's query", false, false, extension.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
-		{"a script's action", false, false, extension.Allowed{}, "demo say x", "", noTerminal, 3},
-		{"a session's query", false, true, extension.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
-		{"a session's action", true, true, extension.Allowed{}, "demo say x", "", refused, 3},
-		{"allowed to service sessions", false, true, extension.Allowed{All: true}, "demo say x", "", refused, 3},
-		{"allowed by hand", false, true, extension.Allowed{ByHand: true}, "demo say x", "session says x\n", "", 0},
-		{"a session's change", true, true, extension.Allowed{ByHand: true}, "demo log in", "", noTerminal, 3},
+		{"a script's query", false, extension.RunCaller{}, extension.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
+		{"a script's action", false, extension.RunCaller{}, extension.Allowed{}, "demo say x", "", noTerminal, 3},
+		{"a person's action", true, extension.RunCaller{}, extension.Allowed{}, "demo say x", "user says x\n", "", 0},
+		{"a session's query", false, web, extension.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
+		{"a session's action", true, web, extension.Allowed{}, "demo say x", "", refused, 3},
+		{"allowed everywhere", false, web, extension.Allowed{All: true}, "demo say x", "session says x\n", "", 0},
+		{"allowed here", false, web, extension.Allowed{Folders: []string{"web"}}, "demo say x", "session says x\n", "", 0},
+		{"allowed elsewhere", false, web, extension.Allowed{Folders: []string{"docs"}}, "demo say x", "", refused, 3},
+		{"one opened by hand counts as its folder", false, byHand, extension.Allowed{Folders: []string{"web"}}, "demo say x", "session says x\n", "", 0},
+		{"the former tick of those opened by hand counts for nothing", false, byHand, extension.Allowed{}, "demo say x", "", refused, 3},
+		{"one opened by hand elsewhere", false, hand, extension.Allowed{All: true}, "demo say x", "", outside, 3},
+		{"its query", false, hand, extension.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
+		{"a session that is not known", false, extension.RunCaller{Session: true}, extension.Allowed{All: true}, "demo say x", "", refused, 3},
+		{"a session's change", true, web, extension.Allowed{All: true}, "demo log in", "", noTerminal, 3},
 	} {
 		env := demo(t, map[string]extension.Allowed{"say": c.allowed, "log in": c.allowed})
-		env.Terminal, env.FromClaude = c.terminal, func() bool { return c.session }
+		env.Terminal, env.Client = c.terminal, listing{lay: env.Layout, who: c.who}
 		if code, out, errOut := runDemo(env, strings.Fields(c.args)...); code != c.code || out != c.out || errOut != c.errOut {
 			t.Errorf("%s: exit %d %q %q, want %d %q %q", c.name, code, out, errOut, c.code, c.out, c.errOut)
 		}
+	}
+}
+
+// Nothing is run without the warden's answer, also where it said a moment before that
+// the command is there; and what it answers is run as it says, whatever the list had.
+func TestNothingIsRunWithoutTheWardensAnswer(t *testing.T) {
+	env := demo(t, nil)
+	for name, c := range map[string]struct {
+		err    error
+		errOut string
+		code   int
+	}{
+		"it went away": {wardenDown(""), notRunning, 4},
+		"it was taken away": {&api.Error{Code: api.CodeNotFound, Exit: api.ExitError, Message: extension.Gone("demo", "say").Message},
+			"error: 'nestbox demo say' is gone: the extension was changed meanwhile\n", 1},
+		"it is being changed": {extension.Changing(extension.RunCaller{}, "demo"), "error: demo is being changed; try again when that is done\n", 1},
+	} {
+		env.Client = listing{lay: env.Layout, run: c.err}
+		if code, out, errOut := runDemo(env, "demo", "say", "x"); code != c.code || out != "" || errOut != c.errOut {
+			t.Errorf("%s: exit %d %q %q", name, code, out, errOut)
+		}
+	}
+}
+
+// What the warden answers is shown as that says, also where the list was made before the
+// command was declared otherwise.
+func TestACommandIsShownAsTheAnswerDeclaresIt(t *testing.T) {
+	env := demo(t, nil)
+	env.Client = listing{lay: env.Layout, answers: func(r *extension.RunReply) { r.Output, r.RowsOf = nil, "" }}
+	if code, out, errOut := runDemo(env, "demo", "list", "--all"); code != 0 || !strings.HasPrefix(out, "one\t1536\t") {
+		t.Errorf("one that gives no rows any more: %d %q %q", code, out, errOut)
 	}
 }
 

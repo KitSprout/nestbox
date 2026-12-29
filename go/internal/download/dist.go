@@ -108,7 +108,7 @@ func New(cfg Config) (*Source, error) {
 		return nil, errors.New("no data location")
 	}
 	s := &Source{base: strings.TrimRight(cfg.BaseURL, "/"), platform: cfg.Platform, layout: cfg.Layout,
-		client: client, log: cfg.Log.WithComp("claudedist"), lockWait: cfg.LockWait}
+		client: client, log: cfg.Log, lockWait: cfg.LockWait}
 	if s.lockWait <= 0 {
 		s.lockWait = DefaultLockWait
 	}

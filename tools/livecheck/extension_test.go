@@ -62,15 +62,15 @@ func (w *world) hand(m *messageRow, state, own string) {
 	b, _ := json.Marshal(map[string]any{"id": m.ID, "kind": m.Kind, "text": m.Text, "from": m.From, "state": state, "source_msg_id": own})
 	must(w.t, os.WriteFile(filepath.Join(p.Items, m.ID+".run"), []byte("nestbox\n"+realPath(dir)+"\n"), 0o600))
 	must(w.t, os.WriteFile(filepath.Join(p.Items, m.ID+".json"), b, 0o600))
-	m.State, m.Next = "done", nil
+	m.State, m.Next = "read", nil
 }
 
 // tryItems hands over the items that wait: those due at now, or every one
 // for the zero time.
 func (w *world) tryItems(now time.Time) {
 	for i := range w.ext.msgs {
-		if m := &w.ext.msgs[i]; m.Kind == "status" && m.State != "done" && (now.IsZero() || !m.Next.At.After(now)) {
-			w.hand(m, "skipped", skippedID)
+		if m := &w.ext.msgs[i]; m.Kind == "status" && m.State != "read" && (now.IsZero() || !m.Next.At.After(now)) {
+			w.hand(m, "done", skippedID)
 		}
 	}
 }
@@ -128,12 +128,12 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 		m := e.find(args[2])
 		m.State, m.Next = args[3], nil
 		it := e.write(messageRow{Kind: "status", State: "unread", From: "nestbox", To: extAddress, ReplyTo: m.ID,
-			Text: "The message was skipped: " + m.Text, CreatedAt: w.l.clk.Now()})
-		w.hand(e.find(it), "skipped", skippedID)
-		return ok("Message " + m.ID + " is skipped.\n")
+			Text: "The message was read: " + m.Text, CreatedAt: w.l.clk.Now()})
+		w.hand(e.find(it), "done", skippedID)
+		return ok("Message " + m.ID + " is read.\n")
 	case line == "inbox":
 		w.tryItems(w.l.clk.Now())
-		out := "ID  STATE  NEXT  FROM  TO  RECEIVED  CLAIMED BY  TEXT\n"
+		out := "ID  STATE  NEXT  FROM  TO  RECEIVED  SESSION  TEXT\n"
 		for _, m := range e.msgs {
 			out += m.ID + "  " + m.State + "  " + m.next() + " 08:01  " + m.From + "  " + m.To + "  " + m.Text + "\n"
 		}
@@ -150,7 +150,7 @@ func (w *world) extMessages(line string) []messageRow {
 	out := []messageRow{}
 	folder := option(strings.Fields(line), "--folder")
 	for _, m := range w.ext.msgs {
-		ended := m.State == "done" || m.State == "skipped"
+		ended := m.State != "unread"
 		if strings.Contains(line, "--all") || !ended && (folder == "" || strings.HasSuffix(m.To, "/"+folder)) {
 			out = append(out, m)
 		}
@@ -168,7 +168,7 @@ func TestTheExtensionsStepsInAWholeRun(t *testing.T) {
 	}
 	send := "nestbox api send --from livecheck --id notice-1 --text live-check-notice"
 	order := []string{"nestbox add " + l.p.Work, "nestbox extensions add " + l.p.Ext, "nestbox folders --json", send, "nestbox inbox --folder work --verbose --json",
-		send, "nestbox api send --from livecheck --to entry", "nestbox inbox mark msg-01EXT02 skipped", "nestbox extensions update livecheck",
+		send, "nestbox api send --from livecheck --to entry", "nestbox inbox mark msg-01EXT02 read", "nestbox extensions update livecheck",
 		"nestbox extensions remove livecheck", "nestbox disable work"}
 	if at := inOrder(w.calls, order); at != "" {
 		t.Fatalf("out of order at %q:\n%s", at, strings.Join(w.calls, "\n"))
@@ -209,16 +209,16 @@ func TestTurnSevenFailsWithoutTheAnswerOrTheMessage(t *testing.T) {
 		t.Errorf("failures: %s", failed)
 	}
 	at := time.Unix(1_800_000_000, 0)
-	m := messageRow{ID: "m1", Text: noticeText, State: "done", History: []historyStep{{At: at, What: "delivered", By: "nb-live/work/1"}}}
+	m := messageRow{ID: "m1", Text: noticeText, State: "read", History: []historyStep{{At: at, What: "delivered", By: "nb-live/work/1"}}}
 	if p := broughtIn(inboxDoc{Messages: []messageRow{m}}, "nb-live/work/1"); p != nil {
 		t.Errorf("a message that came in: %v", p)
 	}
 	if p := broughtIn(inboxDoc{Messages: []messageRow{m}}, "nb-live/work/2"); p == nil {
 		t.Error("another session's message passed")
 	}
-	m.State = "read"
+	m.State = "unread"
 	if p := broughtIn(inboxDoc{Messages: []messageRow{m}}, "nb-live/work/1"); p == nil {
-		t.Error("a message that is only read passed")
+		t.Error("a message that is unread passed")
 	}
 	if broughtIn(inboxDoc{}, "nb-live/work/1") == nil {
 		t.Error("a message that is not listed passed")

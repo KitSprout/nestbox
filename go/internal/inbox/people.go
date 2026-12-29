@@ -34,7 +34,7 @@ const StateDeleted = "deleted"
 
 // handedBack are the states an inbox extension is told of for a message it
 // brought in.
-var handedBack = []string{StateRead, StateInProgress, StateDone, StateSkipped, StateExpired, StateDeleted}
+var handedBack = []string{StateRead, StateExpired, StateDeleted}
 
 // inboxNamed says whether name is an installed inbox extension.
 func (m *Module) inboxNamed(name string) bool {
@@ -102,9 +102,9 @@ func (m *Module) handBack(tx *store.Tx, r record, state string) error {
 	}
 	now := m.c.Now()
 	it := record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: KindState, Source: Source{Type: SourceNestbox},
-		Target: Target{Type: TargetExtension, Address: extension.Address(r.Via)}, CreatedAt: now, ReplyTo: r.ID,
+		Target: Target{Type: TargetExtension, Address: extension.Address(r.Via)}, CreatedAt: now, ReplyTo: r.ID, Organization: r.Organization,
 		Ended:     &Ended{State: state, SourceMsgID: r.SourceMsgID},
-		Body:      fmt.Sprintf("The message from %s is %s: %s", form.FromText(r.Message), strings.ReplaceAll(state, "_", " "), form.FirstWords(r.Body, firstWordsMax)),
+		Body:      fmt.Sprintf("The message from %s is %s: %s", form.FromText(r.Message), state, form.FirstWords(r.Body, firstWordsMax)),
 		ExpiresAt: lastDay(nil, now)}}
 	it.State, it.StateChangedAt, it.UnreadSince = StateUnread, now, now
 	it.step(Step{At: now, What: stepWritten, By: "nestbox", State: StateUnread})
@@ -121,13 +121,13 @@ func (m *Module) handBack(tx *store.Tx, r record, state string) error {
 // dropPeople takes away the people of the extensions that are no longer
 // installed inbox extensions.
 func (m *Module) dropPeople(tx *store.Tx) error {
-	all, err := extapi.Registered(tx)
+	all, err := core.Extensions(m.c).Targets(tx)
 	if err != nil {
 		return err
 	}
 	for name := range all {
 		if !m.inboxNamed(name) {
-			if err := extapi.ReplacePeople(tx, name, nil); err != nil {
+			if err := core.Extensions(m.c).SetTargets(tx, name, manifest.KindPerson, nil); err != nil {
 				return err
 			}
 		}
@@ -161,7 +161,7 @@ func (m *Module) resolvePerson(tx *store.Tx, w world, d *Draft) (p person, handl
 				"extension %s, which was removed, so the reply cannot be carried back; nothing was sent.", orig.ID, orig.Via)}
 		}
 	}
-	x, reason, says := extapi.Find(tx, m.inboxes(), name, d.To)
+	x, reason, says := extapi.Find(tx, core.Extensions(m.c), name, d.To)
 	if says != "" {
 		return person{}, true, &Refusal{Reason: reason, Message: says}
 	}
@@ -186,7 +186,7 @@ func mayWritePerson(d *Draft, x extension.InboxExtension) *Refusal {
 	if d.Kind == KindReply && d.ReplyTo != "" {
 		return nil
 	}
-	if why := extapi.MayWrite(x, d.Source.Type == SourceSession, d.Source.Folder, namesOf(d.Source), d.Labels); why != "" {
+	if why := extapi.MayWrite(x, bySession(d.Source), d.Source.Folder, namesOf(d.Source), d.Labels); why != "" {
 		return &Refusal{Reason: ReasonNotAllowed, Message: why}
 	}
 	return nil

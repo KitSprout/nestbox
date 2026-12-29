@@ -47,6 +47,7 @@ const (
 	FactWaitsFor        ServiceFact = iota + 1 // what a service that cannot start yet waits for (written by the core)
 	FactAccount         Fact        = iota + 1 // host: the account in use, as the hash of its organisation
 	FactStartedUnder    ServiceFact = iota + 1 // the account a running service was started under, as the same hash
+	FactBusyUnshown     Fact        = iota + 1 // per folder: whether a session of another account than the one in use keeps it busy
 )
 
 var factNames = map[Fact]string{
@@ -57,7 +58,7 @@ var factNames = map[Fact]string{
 	FactSession: "session", FactRestartBlock: "restart_block", FactNetwork: "network",
 	FactSwitch:      "switch",
 	FactClaudeInUse: "claude_in_use", FactEnviron: "environ", Fact(FactWaitsFor): "waits_for",
-	FactAccount: "account", Fact(FactStartedUnder): "started_under",
+	FactAccount: "account", Fact(FactStartedUnder): "started_under", FactBusyUnshown: "busy_unshown",
 }
 
 func (f Fact) String() string { return factNames[f] }
@@ -95,7 +96,33 @@ type Verdict struct {
 	State   string
 	Reason  string
 	Limited bool
+	// Run is the run of the service that the verdict is about: the running one
+	// or the last that ended; the zero value when no run is known.
+	Run Run
 }
+
+// Run names one run of a service: its process id and when it started. Two of
+// RunOf's are compared with ==. A run whose process nobody saw, a start that the
+// operating system refused among them, has no process id and the time of its end.
+type Run struct {
+	PID   int
+	Start time.Time
+}
+
+// RunOf is the run of the process that a service's state names; the zero value
+// for a state without one.
+func RunOf(p ipc.ServiceProc) Run {
+	if p.PID == 0 {
+		return Run{}
+	}
+	return Run{PID: p.PID, Start: runTime(p.Start)}
+}
+
+// EndedAt is the run that ended at a time, of which nothing else is known.
+func EndedAt(at time.Time) Run { return Run{Start: runTime(at)} }
+
+// runTime is a time in the one form in which equal times are ==.
+func runTime(t time.Time) time.Time { return t.UTC().Round(0) }
 
 // ReasonAlreadyServed is the reason of a folder that is starting while Claude
 // Code refuses its service because it still holds the folder as served, as it
@@ -361,6 +388,14 @@ func (f *Facts) OfAccountInUse(organization string) bool {
 // use. What is not known of either is no other one.
 func (f *Facts) OtherAccount(s ipc.Service) bool { return !f.OfAccountInUse(f.StartedUnder(s)) }
 
+// BusyUnshown reports whether a session that is not shown, since it is of another account
+// than the one in use, keeps the folder busy, perhaps beside others.
+func (f *Facts) BusyUnshown(folder string) bool {
+	v, _ := f.get(FactBusyUnshown, folder)
+	unshown, _ := v.(bool)
+	return unshown
+}
+
 // Network reports whether the network probe reaches the backend, and
 // whether that is known.
 func (f *Facts) Network() (reachable, known bool) {
@@ -585,6 +620,11 @@ func SetOnline(s ipc.Service, v Verdict) Update {
 // "or" of the sources.
 func SetBusy(source BusySource, s ipc.Service, busy bool) Update {
 	return Update{fact: Fact(FactBusy), key: key{service: s}, value: busy, source: source}
+}
+
+// SetBusyUnshown writes whether a session that is not shown keeps the folder busy.
+func SetBusyUnshown(folder string, unshown bool) Update {
+	return Update{fact: FactBusyUnshown, key: key{name: folder}, value: unshown}
 }
 
 // SetClaudeVersion writes the Claude Code version the service runs.

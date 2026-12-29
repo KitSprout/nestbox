@@ -87,7 +87,7 @@ func TestTheHistoryCommandIsAListCutAtFiftyWithTheFiltersAsOptions(t *testing.T)
 			for _, f := range c.Flags {
 				names = append(names, f.Name)
 			}
-			if strings.Join(names, " ") != "since until kind login v" {
+			if strings.Join(names, " ") != "since until kind v" {
 				t.Fatalf("options %v", names)
 			}
 			return

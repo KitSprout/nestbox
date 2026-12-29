@@ -49,13 +49,13 @@ func TestACredentialIsKeptApartAndTheRecordHoldsOnlyItsHash(t *testing.T) {
 		t.Fatalf("credential %q, hash %q", cred, hash)
 	}
 	h := manifest.ThisHost("1.0.0")
-	if _, err := Open(lay, h, "nightly"); err != ErrNotInstalled {
+	if _, err := open(lay, h, "nightly"); err != ErrNotInstalled {
 		t.Fatalf("an extension without a record: %v", err)
 	}
-	if err := Save(lay, "nightly", Record{Messages: &Sending{Credential: hash, Folders: []string{"web"}, Handling: "later"}}); err != nil {
+	if err := save(lay, "nightly", Record{Messages: &Sending{Credential: hash, Folders: []string{"web"}, Handling: "later"}}); err != nil {
 		t.Fatal(err)
 	}
-	x, err := Open(lay, h, "nightly")
+	x, err := open(lay, h, "nightly")
 	if err != nil {
 		t.Fatal(err)
 	}

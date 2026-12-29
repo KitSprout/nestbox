@@ -32,36 +32,36 @@
     "to": "列出每個資料夾的每日紀錄，新的在前；可依 folder、since、until、limit。"
   },
   "inbox_claim/doc": {
-    "en": "Claim an inbox message so this session handles it; mark it done or skipped when finished.",
-    "to": "認領一則收件夾訊息，由這個對話處理；完成後標為 done 或 skipped。"
+    "en": "Take an inbox message to handle it in this session, and get it whole; the session it was for no longer gets it.",
+    "to": "把一則收件夾訊息收到這個對話處理，並取得全文；原本要收到它的對話就不會再收到。"
   },
   "inbox_list/doc": {
-    "en": "List the inbox's unhandled messages for this folder, or another folder's, with their ids, senders and first words.",
-    "to": "列出這個資料夾（或其他資料夾）收件夾裡未處理的訊息，附 id、寄件者與開頭幾個字。"
+    "en": "List the inbox's unread and failed messages for this folder, or another folder's, with their ids, senders and first words.",
+    "to": "列出這個資料夾（或其他資料夾）收件夾裡未讀與失敗的訊息，附 id、寄件者與開頭幾個字。"
   },
   "inbox_mark/doc": {
-    "en": "Mark an inbox message done, skipped or unread.",
-    "to": "把一則收件夾訊息標為 done、skipped 或 unread。"
+    "en": "Mark an inbox message read, or unread to have it wait again.",
+    "to": "把一則收件夾訊息標為 read，或標為 unread 讓它重新等待。"
   },
   "inbox_read/doc": {
-    "en": "Read one inbox message in full by its id; an unread one becomes read by this session.",
-    "to": "用 id 讀一則完整的收件夾訊息；未讀的會標為由這個對話讀取。"
+    "en": "Read one inbox message in full by its id; one for this session or its folder becomes read by it, of any other the look is noted.",
+    "to": "用 id 讀一則完整的收件夾訊息；寄給這個對話或其資料夾的會標為由它讀取，其他的只記下它看過。"
   },
   "inbox_reassign/doc": {
     "en": "Hand an inbox message over to another folder or session.",
     "to": "把一則收件夾訊息交給另一個資料夾或對話。"
   },
   "inbox_reply/doc": {
-    "en": "Reply to an inbox message this session was sent or handled; the reply reaches the sender's inbox.",
-    "to": "回覆這個對話收到或處理過的收件夾訊息；回覆送到寄件者的收件夾。"
+    "en": "Reply to an inbox message this session was sent, has or looked at; the reply reaches the sender's inbox.",
+    "to": "回覆寄給這個對話、由它收下或它看過的收件夾訊息；回覆送到寄件者的收件夾。"
   },
   "inbox_send/doc": {
     "en": "Send a message to another session, folder or extension on this host and learn whether the receiver subscribes.",
     "to": "傳訊息給這台主機上的另一個對話、資料夾或擴充功能，並得知對方有沒有訂閱。"
   },
   "inbox_sent_status/doc": {
-    "en": "Show the state of the messages this session sent: unread, read or claimed by whom, done with its reply, or refused.",
-    "to": "顯示這個對話送出的訊息狀態：未讀、已讀或被誰認領、已完成並回覆，或被拒絕。"
+    "en": "Show the state of the messages this session sent: unread, read by whom, answered with which reply, failed or refused.",
+    "to": "顯示這個對話送出的訊息狀態：未讀、由誰讀取、以哪則回覆答覆、失敗或被拒絕。"
   },
   "inbox_subscribe/doc": {
     "en": "Subscribe this session to inbox messages or events, beside its folder's subscription, when the user asks.",
@@ -156,8 +156,8 @@
     "to": "顯示帳號的用量：每個額度的使用百分比與重置時間，來自 Claude Code。"
   },
   "usage_history/doc": {
-    "en": "List recorded usage readings, newest first, optionally by since, until, kind, login and limit.",
-    "to": "列出記錄的用量讀數，新的在前；可依 since、until、kind、login、limit。"
+    "en": "List recorded usage readings, newest first, optionally by since, until, kind and limit.",
+    "to": "列出記錄的用量讀數，新的在前；可依 since、until、kind、limit。"
   },
   "whoami/doc": {
     "en": "Show this session's id, address, title, host, folder, model, start time, context use and transcript path, and the host's date, time and time zone.",

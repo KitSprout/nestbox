@@ -252,20 +252,20 @@ What each turn checks:
    applied at once with none) with an item no Claude Code setting has. `changes` holds one pending change; the tool
    confirms it at its pseudo-terminal with `changes confirm <id>`; `changes --all` records it applied and confirmed by
    the terminal; `settings` shows the item; `settings set blacklist.settings []` at the pseudo-terminal sets it back.
-3. The entry calls `inbox_send` to `work`. `inbox --folder work` lists the message unread (or already read by a session,
+3. The entry calls `inbox_send` to `work`. `inbox --folder work --all` lists the message unread (or already read by a session,
    when turn 4 was given before this check, which the capture says), from the entry's session.
 4. A session of `work` reads it and replies. `inbox --all` lists the message no longer unread and one reply to it from
    a session of `work`.
-5. The same session of `work` calls `inbox_send` to `mail`. `inbox --folder mail` lists the message unread (or already
+5. The same session of `work` calls `inbox_send` to `mail`. `inbox --folder mail --all` lists the message unread (or already
    read by a session, when turn 6 was given before this check), from that session.
 6. A session of `mail` takes a turn whose prompt names no message. `inbox --all --verbose --json`: the message is `read`, its
-   `read_by` holds that session, and its history has a `delivered` step by that session after the message's
+   `session` is that session, and its history has a `delivered` step by that session after the message's
    `written` step and after the turn steps began (the hook brought it in at the turn's start); the session's transcript holds the message's text. The tools the session
    called, if any, are written into the capture.
-7. The session of `work` calls `inbox_send` to the extension. `inbox --all --verbose --json`: the message is done, and the extension's
+7. The session of `work` calls `inbox_send` to the extension. `inbox --all --verbose --json`: the message is answered, and the extension's
    answer `live-check-done: live-check-job` is for that session, its next step `next_turn`. What the program kept is that
    message, from that session. The message the extension had sent before came into that session at the start of a turn
-   (turn 4), and is done.
+   (turn 4), and is read.
 
 `--model <name>` writes `"model": "<name>"` into `.claude/settings.json` of the entry folder and of `work` (and `mail`
 with `--turns`), before install. The run makes the entry folder for it, so install takes it as a folder that was there:

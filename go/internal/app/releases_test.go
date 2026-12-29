@@ -114,7 +114,7 @@ func form1Location(t *testing.T) layout.Layout {
 func aheadLocation(t *testing.T) layout.Layout {
 	t.Helper()
 	lay := form1Location(t)
-	execRaw(t, lay, `UPDATE schema SET version = 99 WHERE module = 'selfupdate'`)
+	execRaw(t, lay, `UPDATE schema SET version = 99 WHERE module = 'backup'`)
 	return lay
 }
 
@@ -520,15 +520,15 @@ func staleKeeps(t *testing.T, k keeps, decls []*decl.Decl, locations ...layout.L
 func TestEveryLineOfTheKeptFormsStillHolds(t *testing.T) {
 	t.Parallel()
 	k, lay := readKeeps(t), aheadLocation(t)
-	if got := staleKeeps(t, k, programDecls(), lay); len(got) > 0 {
+	if got := staleKeeps(t, k, programDecls(), lay, releaseLocation(t, "0.4.1")); len(got) > 0 {
 		t.Errorf("stale lines of keeps.txt:\n%s", strings.Join(got, "\n"))
 	}
 	k.columns["events.gone"] = true
 	k.files = append(k.files, "run/gone.json")
 	d := decl.New("later")
-	d.Converter(decl.Converter{Converts: []string{"inbox_progress", "changes.state", "extensions/*/report.json"}})
+	d.Converter(decl.Converter{Converts: []string{"inbox_subscriptions", "changes.state", "extensions/*/lock"}})
 	got := staleKeeps(t, k, append(programDecls(), d), lay)
-	for _, want := range []string{"events.gone", "run/gone.json", "inbox_progress.kind", "changes.state", "extensions/*/report.json"} {
+	for _, want := range []string{"events.gone", "run/gone.json", "inbox_subscriptions.item", "changes.state", "extensions/*/lock"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("%s is not found stale: %q", want, got)
 		}
@@ -620,7 +620,7 @@ func TestTheConversionNamesServicesByKindAndDropsTheVersionsRestarts(t *testing.
 	db := openRaw(t, lay.DB())
 	for q, want := range map[string][]string{
 		`SELECT service_kind || ' ' || service_name || ' ' || module || ' ' || reason || ' ' || since FROM holds ORDER BY rowid`: {
-			"folder infra claudever claude_unavailable 1798387228567", "entry entry login login_invalid 7"},
+			"folder infra versions claude_unavailable 1798387228567", "entry entry login login_invalid 7"},
 		`SELECT service_kind || ' ' || service_name || ' ' || kind || ' ' || module || ' ' || data FROM waits ORDER BY since, rowid`: {
 			`folder web restart online {"by":"terminal"}`, `folder web apply changes {"change":"chg-NFKE","previous":{"folder.service.extra_flags":"[]"}}`,
 			"entry entry restart login "},
@@ -644,12 +644,12 @@ func TestTheConversionNamesServicesByKindAndDropsTheVersionsRestarts(t *testing.
 func TestTheConversionBringsEachModulesTablesUpAndLeavesOneAhead(t *testing.T) {
 	t.Parallel()
 	lay := aheadLocation(t)
-	const q = `SELECT module || ' ' || version || ' ' || min_reader FROM schema WHERE module IN ('inbox', 'selfupdate') ORDER BY module`
-	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"inbox 2 1", "selfupdate 99 1"}) {
+	const q = `SELECT module || ' ' || version || ' ' || min_reader FROM schema WHERE module IN ('backup', 'inbox') ORDER BY module`
+	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"backup 99 1", "inbox 2 1"}) {
 		t.Fatalf("before: %q", got)
 	}
 	convertData(t, newSwitching(lay))
-	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"inbox 4 2", "selfupdate 99 2"}) {
+	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"backup 99 2", "inbox 4 2"}) {
 		t.Errorf("after: %q", got)
 	}
 }
@@ -684,12 +684,13 @@ func TestAStartAddsNothingToDataOfAnEarlierForm(t *testing.T) {
 }
 
 // The version before had a notice open that this one waits, and an update to it
-// asked for that a stop cut short. The first start here ends both; the update of
-// the version before itself, asked for earlier, stands again and is behind.
+// asked for that a stop cut short, beside one of the version before itself. The
+// first start here closes the notice, and nothing is asked for any more.
 func TestTheFirstStartAfterAReleaseEndsWhatWaitedForThisVersion(t *testing.T) {
 	t.Parallel()
 	const waits = `SELECT state FROM events WHERE code = 'nestbox_update_waiting'`
-	const asked = `SELECT waiting || '|' || forced || '|' || forced_by FROM selfupdate_state`
+	const stands = `SELECT waits || '|' || last_outcome || '|' || last_reason || '|' || in_use FROM versions_checks WHERE kind = 'nestbox'`
+	const asked = `SELECT version FROM versions_items WHERE asked != '' OR state = 'available'`
 	lay := releaseLocation(t, "0.4.1")
 	if got := queryAll(t, openRaw(t, lay.DB()), waits); !slices.Equal(got, []string{"open"}) {
 		t.Fatalf("the notice before: %q", got)
@@ -715,8 +716,11 @@ func TestTheFirstStartAfterAReleaseEndsWhatWaitedForThisVersion(t *testing.T) {
 	if got := queryAll(t, db, waits); !slices.Equal(got, []string{"closed"}) {
 		t.Errorf("the notice after the first start: %q", got)
 	}
-	if got := queryAll(t, db, asked); !slices.Equal(got, []string{"|0.4.1|"}) {
-		t.Errorf("what was asked for, after the first start: %q", got)
+	if got := queryAll(t, db, stands); !slices.Equal(got, []string{"|up_to_date||0.5.0"}) {
+		t.Errorf("how the updates stand after the first start: %q", got)
+	}
+	if got := queryAll(t, db, asked); len(got) != 0 {
+		t.Errorf("asked for or waiting after the first start: %q", got)
 	}
 }
 
@@ -744,7 +748,7 @@ func TestTheConversionLeavesNoFormerWordOfASession(t *testing.T) {
 
 // After the conversion an event is the one that was there: a matter that goes on
 // opens no second one, whether it is open or acknowledged, one that ended opens a
-// new one, and the copy of an event inside a message stays as it was written.
+// new one, and the copy of an event inside a message has the word of now too.
 func TestAnEventOfAReleaseIsNeitherOpenedAgainNorForgotten(t *testing.T) {
 	t.Parallel()
 	lay := releaseLocation(t, "0.4.1")
@@ -796,7 +800,7 @@ func TestAnEventOfAReleaseIsNeitherOpenedAgainNorForgotten(t *testing.T) {
 	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"11", "10"}) {
 		t.Errorf("handed out: an acknowledged event whose cause cleared, one whose cause lasts: %q", got)
 	}
-	if got := queryAll(t, openRaw(t, lay.DB()), `SELECT event FROM inbox_messages WHERE event != ''`); len(got) != 1 || !strings.Contains(got[0], `"state":"resolved"`) {
+	if got := queryAll(t, openRaw(t, lay.DB()), `SELECT event FROM inbox_messages WHERE event != ''`); len(got) != 1 || !strings.Contains(got[0], `"state":"closed"`) {
 		t.Errorf("the event inside a message: %q", got)
 	}
 }

@@ -100,42 +100,71 @@ func Lock(lay layout.Layout, clk clock.Clock) (release func(), err error) {
 	return release, nil
 }
 
-// Data says whether data of an extension of this name is kept. A folder
+// Data says whether data of an extension of this name is kept, also where a change that
+// was cut off set it aside. A folder
 // that cannot be read counts as kept, so it is never removed.
 func Data(lay layout.Layout, name string) bool {
-	entries, err := os.ReadDir(lay.ExtensionData(name))
+	return holdsData(lay.ExtensionData(name)) || holdsData(foldersOf(lay, name).swap)
+}
+
+// DataAt is where its data is, in words.
+func DataAt(lay layout.Layout, name string, shown func(path string) string) string {
+	at, f := []string{}, foldersOf(lay, name)
+	for _, p := range []string{f.data, f.swap} {
+		if holdsData(p) {
+			at = append(at, shown(p))
+		}
+	}
+	return strings.Join(at, " and ")
+}
+
+func holdsData(path string) bool {
+	entries, err := os.ReadDir(path)
 	if err != nil {
 		return !errors.Is(err, os.ErrNotExist)
 	}
 	return len(entries) > 0
 }
 
-// Remove takes an extension away: its record first, so that its commands are
-// gone at once, then its code, its secret settings, the copy of its data
+// Remove takes the files of an extension away whose row is gone: its code, its secret
+// settings, the copy of its data
 // from before its last update (data.prev), its lock and, when there is
-// nothing in it, its folder. Its data is kept.
+// nothing in it, its folder. Its data is kept, and the record of an earlier version goes.
 func Remove(lay layout.Layout, name string) error {
-	if err := os.Remove(lay.ExtensionRecord(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	err := errors.Join(os.RemoveAll(lay.ExtensionSecrets(name)), os.RemoveAll(lay.ExtensionVersion(name, "")),
-		os.RemoveAll(lay.ExtensionDataPrev(name)), os.RemoveAll(lay.ExtensionLock(name)), os.RemoveAll(lay.ExtensionFailure(name)),
-		os.RemoveAll(lay.ExtensionReport(name)), os.RemoveAll(lay.ExtensionService(name)))
+	f := foldersOf(lay, name)
+	err := errors.Join(os.RemoveAll(f.fresh), os.RemoveAll(f.old), os.RemoveAll(lay.ExtensionSecrets(name)), os.RemoveAll(lay.ExtensionVersion(name, "")),
+		os.RemoveAll(lay.ExtensionDataPrev(name)), os.RemoveAll(lay.ExtensionRecord(name)), os.RemoveAll(lay.ExtensionLock(name)))
 	if !Data(lay, name) {
 		err = errors.Join(err, os.RemoveAll(lay.Extension(name)))
 	}
 	return err
 }
 
-// Clashes are the names of the installed extensions that are among words,
-// the first words of a nestbox's own commands.
-func Clashes(lay layout.Layout, words []string) []string {
+// Clashes are the names of installed extensions that are among words, the first words
+// of a nestbox's own commands.
+func Clashes(names, words []string) []string {
 	var out []string
 	for _, w := range words {
-		if _, err := os.Stat(lay.ExtensionRecord(w)); err == nil && manifest.CheckName(w) == nil && !slices.Contains(out, w) {
+		if slices.Contains(names, w) && !slices.Contains(out, w) {
 			out = append(out, w)
 		}
 	}
 	slices.Sort(out)
+	return out
+}
+
+// FormerNames are the names of the extensions that an earlier version installed and
+// whose records are still files: what was not converted yet.
+func FormerNames(lay layout.Layout) []string {
+	entries, _ := os.ReadDir(lay.Extensions())
+	var out []string
+	for _, e := range entries {
+		if manifest.CheckName(e.Name()) != nil {
+			continue
+		}
+		if _, err := os.Stat(lay.ExtensionRecord(e.Name())); err == nil {
+			out = append(out, e.Name())
+		}
+	}
 	return out
 }

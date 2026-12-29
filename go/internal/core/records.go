@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/decl"
@@ -19,8 +20,7 @@ import (
 // change there is met by its own tests, and the readers' callers see only
 // the types below.
 
-// SessionRecord is one session as the module that keeps the
-// sessions records it.
+// SessionRecord is one session as the module that keeps the sessions records it.
 type SessionRecord struct {
 	ID, LocalID, Address, Folder, Title, Kind string
 	// State is the session's state as shown to people; Active says
@@ -39,6 +39,9 @@ type SessionRecord struct {
 	// come back: it was archived, or its folder was removed.
 	Ended time.Time
 	Gone  bool
+	// Organization is the account it was begun under, as the hash of its
+	// organisation, for Facts.OfAccountInUse; "" while it is not known.
+	Organization string
 }
 
 // AccountRead is an account the login was read as, by the hashes of its
@@ -132,13 +135,23 @@ func LoginReader(fn func(answer func())) Part {
 	return Part{func(h *handle) { h.w.loginReader = fn }}
 }
 
-// WithLogin calls answer, once, when the login was read just now or waited for enough.
-func WithLogin(c Core, answer func()) {
-	if h, ok := c.(*handle); ok && h.w.loginReader != nil {
-		h.w.loginReader(answer)
-		return
+// WithLogin has answer answer the call once the login was read just now or waited for enough.
+func WithLogin(c Core, call *Call, answer func()) {
+	call.Later()
+	answered := func() {
+		defer func() { // nobody else answers a call that is answered later; the loop logs the panic
+			if p := recover(); p != nil {
+				call.Fail(&api.Error{Code: api.CodeInternal, Message: "The answer could not be made.", Exit: api.ExitError})
+				panic(p)
+			}
+		}()
+		answer()
 	}
-	answer()
+	if h, ok := c.(*handle); ok && h.w.loginReader != nil {
+		h.w.loginReader(answered)
+	} else {
+		answered()
+	}
 }
 
 // OnlineReader contributes the folders whose services were online when an
@@ -174,22 +187,22 @@ func Extensions(c Core) installed.Extensions { return c.(*handle).w.extensions }
 // contributed the reader.
 var ErrNoReader = errors.New("no module keeps these records")
 
+// recorded reads in tx with the reader that a module contributed.
+func recorded[T any](c Core, tx *store.Tx, reader func(*Warden) func(*store.Tx) (T, error)) (none T, err error) {
+	if h, ok := c.(*handle); ok && reader(h.w) != nil {
+		return reader(h.w)(tx)
+	}
+	return none, ErrNoReader
+}
+
 // Sessions reads every recorded session in tx.
 func Sessions(c Core, tx *store.Tx) ([]SessionRecord, error) {
-	h, ok := c.(*handle)
-	if !ok || h.w.sessionReader == nil {
-		return nil, ErrNoReader
-	}
-	return h.w.sessionReader(tx)
+	return recorded(c, tx, func(w *Warden) func(*store.Tx) ([]SessionRecord, error) { return w.sessionReader })
 }
 
 // Folders reads the folders' records in tx.
 func Folders(c Core, tx *store.Tx) (FolderRecords, error) {
-	h, ok := c.(*handle)
-	if !ok || h.w.folderReader == nil {
-		return FolderRecords{}, ErrNoReader
-	}
-	return h.w.folderReader(tx)
+	return recorded(c, tx, func(w *Warden) func(*store.Tx) (FolderRecords, error) { return w.folderReader })
 }
 
 // OwnSubscriptions reads the items a session subscribed to itself in tx; none
@@ -204,11 +217,7 @@ func OwnSubscriptions(c Core, tx *store.Tx, session string) ([]any, error) {
 
 // Accounts reads every account the login was read as in tx.
 func Accounts(c Core, tx *store.Tx) ([]AccountRead, error) {
-	h, ok := c.(*handle)
-	if !ok || h.w.accountReader == nil {
-		return nil, ErrNoReader
-	}
-	return h.w.accountReader(tx)
+	return recorded(c, tx, func(w *Warden) func(*store.Tx) ([]AccountRead, error) { return w.accountReader })
 }
 
 // Talks reads a folder's sessions as conversations in tx.

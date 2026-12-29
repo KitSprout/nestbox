@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "source": {
+    "kind": "folder",
+    "address": "/Users/you/src/desk"
+  },
+  "settings": {},
+  "allowed": {},
+  "messages": {
+    "credential": "",
+    "folders": [
+      "docs"
+    ],
+    "handling": "task",
+    "task": "Sort it into the list.",
+    "from": {
+      "folders": [
+        "docs",
+        "web"
+      ],
+      "by_hand": true
+    },
+    "subscribe": [
+      {
+        "kind": "message",
+        "label": [
+          "desk"
+        ],
+        "run": [
+          "./take.sh"
+        ]
+      }
+    ]
+  },
+  "added": "2026-12-27T15:10:00Z"
+}

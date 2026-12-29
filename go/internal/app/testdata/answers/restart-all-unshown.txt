@@ -1,0 +1,2 @@
+3 folders will restart when idle.
+A session of another account, which is not listed, is busy in docs, web; run 'nestbox restart --all --now' not to wait for it.

@@ -64,6 +64,9 @@ type Warden interface {
 	Address(session string) string
 	// Mode is the permission mode of the session that calls, "" when it is not known.
 	Mode(c Caller) string
+	// HooksRun says whether the hooks of the caller's folder run, as far as nestbox
+	// knows: without them the question cannot show the change.
+	HooksRun(c Caller) bool
 	// Unreadable says why one of nestbox's settings files, by its name, cannot be read
 	// as it stands; "" when it can, and for any other name.
 	Unreadable(file string) string
@@ -200,6 +203,9 @@ type Proposed struct {
 	// AtTerminal says that the session that asked cannot confirm it: its permission
 	// mode denies the question.
 	AtTerminal bool `json:"at_terminal,omitempty"`
+	// HooksBroken says that it cannot, since the hook that shows the change in the
+	// question does not run in its folder.
+	HooksBroken bool `json:"hooks_broken,omitempty"`
 	// Outcome is, for a change applied at once, what is true now of its
 	// target (StateReply.Outcome).
 	Outcome string `json:"outcome,omitempty"`
@@ -713,7 +719,9 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 			r.Expires = clock.Calendar(now).Add(s.h.Expiry())
 		}
 		out.Ask = p.TTY && p.Caller.Class == decl.Terminal
-		out.AtTerminal = askedInSession(p.Caller) && s.h.Mode(p.Caller) == modeDenies
+		if askedInSession(p.Caller) {
+			out.AtTerminal, out.HooksBroken = s.h.Mode(p.Caller) == modeDenies, !s.h.HooksRun(p.Caller)
+		}
 		for _, old := range replaced {
 			old.State, old.Decided, old.Reason = confirm.Superseded, now, "replaced by "+id
 			s.end(old)

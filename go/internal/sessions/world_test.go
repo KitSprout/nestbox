@@ -25,6 +25,8 @@ type versions struct {
 	mode string   // the permission mode of every service's launch spec, when set
 	env  []string // the environment of every service's launch spec
 	log  string   // the debug log that web's launch spec has, when set
+	// login is the read of the login before a query; nil answers at once.
+	login func(answer func())
 }
 
 func (v *versions) Name() string       { return "versions" }
@@ -39,6 +41,13 @@ func (v *versions) Start(c core.Core) error {
 		if v.log != "" && folder == "web" {
 			d.Args = append(d.Args, "--debug-file", v.log)
 		}
+	}))
+	c.Contribute(core.LoginReader(func(answer func()) {
+		if v.login == nil {
+			answer()
+			return
+		}
+		v.login(answer)
 	}))
 	for f, ver := range v.v {
 		c.Publish(facts.SetClaudeVersion(ipc.Folder(f), ver))

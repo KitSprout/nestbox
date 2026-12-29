@@ -574,8 +574,8 @@ How much the host's inbox holds, and when status counts a message that is left l
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
 | `inbox.capacity` | `10000` | a whole number, at least 1 | host | A | The number of messages the inbox holds before it refuses writes from sessions. |
-| `inbox.finished_retention` | `"30d"` | a length of time, at least 1h | host | A | Handled, skipped, expired and failed messages are deleted after this. |
-| `inbox.claim_warn_after` | `"1d"` | a length of time | host | A | A message claimed and unfinished this long is counted in status. |
+| `inbox.finished_retention` | `"30d"` | a length of time, at least 1h | host | A | Read, expired and failed messages are deleted after this. |
+| `inbox.claim_warn_after` | `"1d"` | a length of time | host | A | A message that a session has had this long, in a turn that has not ended, is counted in status. |
 | `inbox.unread_warn_after` | `"1d"` | a length of time | host | A | A message unread this long is counted in status, without its sender or content. |
 | `inbox.waiting_notice_after` | `"off"` | a length of time, at least 1h, or `off` | host | A | When a subscribed message waits and you have not spoken there for this long, an open conversation asks whether to bring it in; off: never. |
 | `inbox.automatic_after` | `"5m"` | a length of time | host | A | How long you have not spoken in a folder before a subscription with when auto brings messages in by themselves; 0: no wait. |
@@ -598,10 +598,10 @@ $ nestbox settings set inbox.finished_retention 7d
 
 ### `inbox.claim_warn_after`
 
-A session claims a message to work on it, so the count shows work that was taken up and not finished. `nestbox status` shows it.
+The count shows work that was taken up and hangs, at a permission question for example. `nestbox status` shows it.
 
 ```console
-# Count a claimed message after six hours.
+# Count such a message after six hours.
 $ nestbox settings set inbox.claim_warn_after 6h
 ```
 

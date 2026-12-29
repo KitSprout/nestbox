@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"nestbox/internal/cli/console"
+	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 )
@@ -98,7 +99,7 @@ func TestInstallStopsWhenAnExtensionHasTheNameOfOneOfItsCommands(t *testing.T) {
 	if _, out, _ := runDemo(env, "version", "--json"); !strings.Contains(out, `"status"`) || !strings.Contains(out, `"words"`) {
 		t.Errorf("version --json: %s", out)
 	}
-	if err := extension.Save(env.Layout, "status", extension.Record{}); err != nil {
+	if err := coretest.SaveExtension(env.Layout, "status", extension.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	code, _, errOut := runDemo(env, "install")
@@ -106,7 +107,7 @@ func TestInstallStopsWhenAnExtensionHasTheNameOfOneOfItsCommands(t *testing.T) {
 		"run 'nestbox extensions remove status', then add it again with --as <name>, before installing it\n" {
 		t.Errorf("install: %d %v %q", code, ran, errOut)
 	}
-	if err := extension.Remove(env.Layout, "status"); err != nil {
+	if err := coretest.RemoveExtension(env.Layout, "status"); err != nil {
 		t.Fatal(err)
 	}
 	if code, _, _ := runDemo(env, "install"); code != 0 || !ran {

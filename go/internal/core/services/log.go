@@ -3,7 +3,9 @@ package services
 import (
 	"errors"
 	"fmt"
+	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/claudetext"
@@ -91,10 +93,36 @@ func (l *Log) write(of ipc.Service) {
 	})
 }
 
+// runHead begins the line above what a run printed.
+const runHead = "=== "
+
+// LastRun is the end of the service's log at path that belongs to the last run in it, at
+// most limit bytes, and "" when there is none or it cannot be read.
+func LastRun(path string, limit int64) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return ""
+	}
+	b := make([]byte, min(limit, fi.Size()))
+	n, _ := f.ReadAt(b, fi.Size()-int64(len(b)))
+	text := string(b[:n])
+	if i := strings.LastIndex("\n"+text, "\n"+runHead); i >= 0 {
+		_, text, _ = strings.Cut(text[i:], "\n")
+	} else if int64(n) < fi.Size() {
+		_, text, _ = strings.Cut(text, "\n") // the first line may be cut
+	}
+	return text
+}
+
 // text is the segment as it is written: a line with the time, the pid and how the run
 // ended, then what it printed, without terminal codes.
 func (s segment) text() []byte {
-	head := fmt.Appendf(nil, "=== %s pid %d ended (%s)\n", s.At.UTC().Format(time.RFC3339), s.PID, s.How)
+	head := fmt.Appendf(nil, runHead+"%s pid %d ended (%s)\n", s.At.UTC().Format(time.RFC3339), s.PID, s.How)
 	out := claudetext.StripANSI(s.output)
 	for len(out) > 0 && out[len(out)-1] == '\n' {
 		out = out[:len(out)-1]

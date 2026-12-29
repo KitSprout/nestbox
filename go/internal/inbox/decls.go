@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/convert"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/items"
@@ -56,38 +57,31 @@ const (
 
 // The states of a message.
 const (
-	StateUnread     = "unread"
-	StateRead       = "read"
-	StateInProgress = "in_progress"
-	StateDone       = "done"
-	StateSkipped    = "skipped"
-	StateExpired    = "expired"
-	// StateFailed: an extension could not take it; it has ended.
-	StateFailed = "failed"
+	StateUnread  = form.StateUnread
+	StateRead    = form.StateRead
+	StateExpired = form.StateExpired
+	StateFailed  = form.StateFailed
 )
 
-// unhandled are the states of a message still to be handled; the others have
-// ended.
-var unhandled = []string{StateUnread, StateRead, StateInProgress}
-
 // ended are the states of a message that has ended.
-var ended = []string{StateDone, StateSkipped, StateExpired, StateFailed}
+var ended = []string{StateRead, StateExpired, StateFailed}
 
 // The kinds of a message.
 const (
 	KindMessage = "message"
 	KindReply   = "reply"
 	KindEvent   = "event"
-	// KindStatus tells an extension how a message of its own ended.
-	KindStatus = "status"
-	// KindState tells an inbox extension that a message it brought in
-	// changed state.
+	// KindState tells an extension what became of a message that it sent or
+	// brought in.
 	KindState = "state"
 )
 
 // The types of a source and of a target.
 const (
 	SourceSession = "session"
+	// SourceFolder is a session opened by hand in a listed folder: it has no
+	// address, so the folder is the sender and an answer goes there.
+	SourceFolder  = "folder"
 	SourceNestbox = "nestbox"
 	// SourceExtension is an installed extension that sends messages, proven
 	// by its credential; its id is its name.
@@ -148,13 +142,13 @@ var (
 		settings.Example("20000", "Let the inbox hold twice as many messages."))
 	keyFinishedRetention = settings.Duration("inbox.finished_retention", "720h", decl.Host,
 		settings.Confirm(decl.AtOnce), settings.Min(time.Hour),
-		settings.Doc("Handled, skipped, expired and failed messages are deleted after this."),
+		settings.Doc("Read, expired and failed messages are deleted after this."),
 		settings.Example("7d", "Delete ended messages after a week."))
 	keyClaimWarn = settings.Duration("inbox.claim_warn_after", "24h", decl.Host, settings.Confirm(decl.AtOnce),
-		settings.Doc("A message claimed and unfinished this long is counted in status."),
-		settings.Details("A session claims a message to work on it, so the count shows work that was taken up and not "+
-			"finished. `nestbox status` shows it."),
-		settings.Example("6h", "Count a claimed message after six hours."))
+		settings.Doc("A message that a session has had this long, in a turn that has not ended, is counted in status."),
+		settings.Details("The count shows work that was taken up and hangs, at a permission question for example. "+
+			"`nestbox status` shows it."),
+		settings.Example("6h", "Count such a message after six hours."))
 	keyUnreadWarn = settings.Duration("inbox.unread_warn_after", "24h", decl.Host, settings.Confirm(decl.AtOnce),
 		settings.Doc("A message unread this long is counted in status, without its sender or content."),
 		settings.Details("`nestbox status` shows the count."),
@@ -327,7 +321,7 @@ type DeliveredArgs struct {
 	ID    string `json:"id,omitempty"`
 }
 
-// MarkReply is a message's state after a mark, a claim or a read.
+// MarkReply is a message's state after a mark.
 type MarkReply struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
@@ -371,13 +365,13 @@ func (*Module) Declare(d *decl.Decl) {
 	d.ChangeKind(changeKinds...)
 	d.Op(
 		decl.Op{Name: OpList, Kind: decl.Query, Args: ListArgs{}, Reply: ListReply{},
-			Doc: "List the inbox's unhandled messages and the open action events, or with all the ended messages too; a session's tool call sees its own folder's unless it names another, and gets text."},
+			Doc: "List the inbox's unread and failed messages and the open action events, or with all the ended messages too; a session's tool call sees its own folder's unless it names another, and gets text."},
 		decl.Op{Name: OpRead, Kind: decl.Query, Args: IDArgs{}, Reply: Row{},
-			Doc: "Give one message in full; a session that reads an unread message marks it read, a terminal changes nothing."},
+			Doc: "Give one message in full; a session that reads one for it has it from then on, any other is noted as having looked, a terminal changes nothing."},
 		decl.Op{Name: OpMark, Kind: decl.Action, AnyCommand: true, Args: MarkArgs{}, Reply: MarkReply{},
-			Doc: "Mark a message done, skipped or unread."},
+			Doc: "Mark a message read or unread."},
 		decl.Op{Name: OpClaim, Kind: decl.Action, Args: IDArgs{}, Reply: Row{},
-			Doc: "Claim a message for the calling session, which handles it; it returns to unread if the session ends unfinished."},
+			Doc: "Take a message into the calling session, which has it from then on, whichever session it was for; it is unread again if the session is archived before that turn ended."},
 		decl.Op{Name: OpReassign, Kind: decl.Action, Args: ReassignArgs{}, Reply: WriteReply{},
 			Doc: "Hand a message over to another folder or session, within the sending scope; it becomes unread there."},
 		decl.Op{Name: OpSubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
@@ -388,22 +382,22 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "The hook program's report that the turn's text reached Claude Code: the messages it carried are read."},
 	)
 	listSchema := schemaOf(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name, or * for every folder; default: this session's folder."},` +
-		`"state":{"type":"string","description":"unread, read, in_progress, done, skipped, expired or failed."},` +
+		`"state":{"type":"string","description":"unread, read, expired or failed."},` +
 		`"from":{"type":"string","description":"Only the messages of one sender: a session's address, a folder, extension:<name> or person:<name>."},` +
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
-		`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most messages to list; without it all lists 30, and the unhandled ones are all listed."}}}`)
+		`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most messages to list; without it all lists 30, and the unread ones are all listed."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
 	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Short words (direct, messages, events) or tables with kind, from, label, code, at (a time of day), when (turn, start, auto or ask), every (15m, 30m or 1h, with auto or ask) and do.","items":{}}}}`)
 	d.Tool(
 		decl.Tool{Name: ToolList, Op: OpList, Command: "inbox", Confirm: decl.NoConfirm, Group: "inbox", Schema: listSchema,
-			Description: "List the inbox's unhandled messages for this folder, or another folder's, with their ids, senders and first words."},
+			Description: "List the inbox's unread and failed messages for this folder, or another folder's, with their ids, senders and first words."},
 		decl.Tool{Name: OpRead, Op: OpRead, Command: "inbox read", Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
-			Description: "Read one inbox message in full by its id; an unread one becomes read by this session."},
+			Description: "Read one inbox message in full by its id; one for this session or its folder becomes read by it, of any other the look is noted."},
 		decl.Tool{Name: OpClaim, Op: OpClaim, ServiceOnly: true, Render: form.RenderRead, Alone: "a session takes a message, a terminal does not", Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
-			Description: "Claim an inbox message so this session handles it; mark it done or skipped when finished."},
+			Description: "Take an inbox message to handle it in this session, and get it whole; the session it was for no longer gets it."},
 		decl.Tool{Name: OpMark, Op: OpMark, Command: "inbox mark", Confirm: decl.NoConfirm, Group: "inbox",
-			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"state":{"type":"string","enum":["done","skipped","unread"]}},"required":["id","state"]}`),
-			Description: "Mark an inbox message done, skipped or unread."},
+			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"state":{"type":"string","enum":["read","unread"]}},"required":["id","state"]}`),
+			Description: "Mark an inbox message read, or unread to have it wait again."},
 		decl.Tool{Name: OpReassign, Op: OpReassign, Alone: "messages are handed over by the session that has them", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"to":{"type":"string","description":"A folder's short name or a session's address or id."}},"required":["id","to"]}`),
 			Description: "Hand an inbox message over to another folder or session."},
@@ -413,14 +407,17 @@ func (*Module) Declare(d *decl.Decl) {
 			Description: "Remove items of this session's own inbox subscription, or all of them without items."},
 	)
 	d.Command(
-		decl.Command{Name: "inbox", JSON: form.AnswerList{}, Schema: 3, Answer: form.Answer, Verbose: form.VerboseFields, Brief: "list unhandled messages",
+		decl.Command{Name: "inbox", JSON: form.AnswerList{}, Schema: 3, Answer: form.Answer, Verbose: form.VerboseFields, Brief: "list waiting messages",
 			Examples: []decl.Example{
-				{Line: "nestbox inbox", Doc: "List the messages still to be handled, and the open events."},
+				{Line: "nestbox inbox", Doc: "List the messages that wait or failed, and the open events."},
 				{Line: "nestbox inbox --folder notes --state unread", Doc: "List what a folder has not read yet."},
 				{Line: "nestbox inbox --all --limit 100", Doc: "List at most 100 entries, ended messages and closed events included."},
 			},
 			Details: "A session can write to a folder or to another session on the same host. The message waits here, on " +
-				"disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows " +
+				"disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and " +
+				"`answered` once it was answered; `unclaimed` is an unread one that no session gets by itself any more: you put it off at the " +
+				"question, or the turn in which a session had it was broken off. SESSION is the one that has it or that it is " +
+				"for. TEXT holds its first words; `nestbox inbox read` shows " +
 				"all of it.\n\n" +
 				"NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a " +
 				"conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a " +
@@ -431,15 +428,15 @@ func (*Module) Declare(d *decl.Decl) {
 				"It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is " +
 				"open again. A message an extension could not take is " +
 				"`failed` and stays in the list until you mark it; marked `unread` it is tried again.\n\n" +
-				"Ended messages are deleted after `inbox.finished_retention`.",
+				"Read, expired and failed messages are deleted after `inbox.finished_retention`.",
 			Synopsis: "nestbox inbox [--folder <name>] [--state <state>] [--from <sender>] [--all] [--since <time>] [--until <time>]",
 			Kind:     decl.CommandQuery, Op: OpList, Group: "inbox",
-			Help: "List the inbox's unhandled messages and the open action events; --all adds the ended messages, newest first.",
+			Help: "List the inbox's unread and failed messages and the open action events; --all adds the ended messages, newest first.",
 			Flags: []decl.Flag{
 				{Name: "folder", Value: "name", Doc: "only messages for this folder and its sessions"},
-				{Name: "state", Value: "state", Doc: "only messages in this state: unread, read, in_progress, done, skipped, expired or failed"},
+				{Name: "state", Value: "state", Doc: "only messages in this state: unread, read, expired or failed"},
 				{Name: "from", Value: "sender", Doc: "only messages of this sender: a session's address, a folder, extension:<name> or person:<name>"},
-				{Name: "all", Doc: "include handled, skipped and expired messages"},
+				{Name: "all", Doc: "include read and expired messages"},
 				{Name: "since", Value: "time", Doc: "only messages received from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only messages received up to this time or this long ago"}},
 			List: &decl.List{Rows: "messages", Key: "id", Limit: listCut, CutWith: []string{"all"}, Empty: "No messages.",
@@ -447,7 +444,7 @@ func (*Module) Declare(d *decl.Decl) {
 				FooterWhen: map[string]string{"held": "hourly_limit"},
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"},
 					{Head: "NEXT", Field: "next.action", After: "next.at", Words: map[string]string{extension.NextTurn: "next turn", extension.NextSession: "new session"}}, {Head: "FROM", Field: "from", Key: true},
-					{Head: "TO", Field: "to", Key: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "CLAIMED BY", Field: "claimed_by", Key: true},
+					{Head: "TO", Field: "to", Key: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "SESSION", Field: "session", Key: true},
 					{Head: "TEXT", Field: "text", Sentence: true}}}},
 		decl.Command{Name: "inbox read", JSON: form.AnswerOne{}, Schema: 3, TextOfReply: true, Answer: form.AnswerRead, Brief: "show one message",
 			Examples: []decl.Example{
@@ -455,14 +452,14 @@ func (*Module) Declare(d *decl.Decl) {
 			},
 			Synopsis: "nestbox inbox read <id>", Kind: decl.CommandQuery, Op: OpRead, Group: "inbox", Render: form.RenderRead,
 			Help: "Show one message in full, with its state and history; reading it here changes nothing."},
-		decl.Command{Name: "inbox mark", JSON: markForm{}, Schema: 2, Answer: answerMark, TextOfReply: true, Brief: "mark a message done, skipped or unread",
+		decl.Command{Name: "inbox mark", JSON: markForm{}, Schema: 2, Answer: answerMark, TextOfReply: true, Brief: "mark a message read or unread",
 			Examples: []decl.Example{
-				{Line: "nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y done", Doc: "Close a message you have dealt with yourself."},
-				{Line: "nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y unread", Doc: "Put a message back to be handled again."},
+				{Line: "nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y read", Doc: "Close a message you have dealt with yourself."},
+				{Line: "nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y unread", Doc: "Have a message wait again, as if it had just arrived."},
 			},
 			Details:  "A message that has expired cannot be marked, only deleted.",
 			Synopsis: "nestbox inbox mark <id> <state>", Kind: decl.CommandAction, Op: OpMark, Group: "inbox", Render: renderMark,
-			Help: "Mark a message done, skipped or unread."},
+			Help: "Mark a message read or unread."},
 		decl.Command{Name: "inbox delete", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "delete a message",
 			Examples: []decl.Example{
 				{Line: "nestbox inbox delete msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y", Doc: "Delete a message for good."},
@@ -473,6 +470,7 @@ func (*Module) Declare(d *decl.Decl) {
 	messaging.Declare(d)
 	extapi.Declare(d)
 	tables.Declare(d)
+	d.Converter(convert.Messages(keyFinishedRetention))
 	d.Limit(limits...)
 	d.DeliveryWay(items.Ways...)
 }

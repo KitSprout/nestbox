@@ -194,12 +194,13 @@ type TakenCopy struct {
 	Name    string
 	At      time.Time // when the copy was written
 	Damaged bool      // the database was damaged, not missing
+	Lost    bool      // it is gone, and there is no copy
 }
 
-// TakeNewestCopy puts the newest whole copy in place of a missing or damaged
-// database. Nothing is set aside: the caller has saved what is there. A whole
-// database stays, and so does what is there when there is no such copy.
-func TakeNewestCopy(lay layout.Layout) (TakenCopy, error) {
+// TakeNewestCopy puts the newest whole copy, of a form that reader reads, in place of a
+// missing or damaged database. Nothing is set aside: the caller has saved what is there. A whole
+// database stays, and so does what is there when there is no such copy (Lost).
+func TakeNewestCopy(lay layout.Layout, reader int) (TakenCopy, error) {
 	path, err := fsx.Resolve(lay.DB())
 	if err != nil {
 		return TakenCopy{}, err
@@ -212,20 +213,86 @@ func TakeNewestCopy(lay layout.Layout) (TakenCopy, error) {
 		return TakenCopy{}, err
 	}
 	hurt := damaged(err)
-	c, ok := newestCopy(lay.DBBackups(), Form)
+	c, ok := newestCopy(lay.DBBackups(), reader)
 	if !ok {
-		return TakenCopy{}, CopiesUnread(lay)
+		return TakenCopy{Damaged: hurt, Lost: true}, CopiesUnread(lay)
 	}
 	b, err := os.ReadFile(c.path)
 	if err != nil {
 		return TakenCopy{}, err
 	}
-	for _, suffix := range sideSuffixes { // of the file that is replaced
-		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return TakenCopy{}, err
-		}
+	if err := dropSides(path); err != nil { // of the file that is replaced
+		return TakenCopy{}, err
 	}
 	return TakenCopy{Name: filepath.Base(c.path), At: copyTime(c.path), Damaged: hurt}, fsx.WriteFile(path, b, layout.FileMode)
+}
+
+func dropSides(path string) error {
+	for _, suffix := range sideSuffixes {
+		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// begunAnew is the number a database that MakeEmpty made carries in its header until
+// it is opened for writing (user_version, which nothing else sets): 0 for any other.
+var begunAnew = map[Cause]int{Missing: 1, Corrupt: 2}
+
+// MakeEmpty puts an empty database of the earlier form in place of the one of lay that
+// is lost (TakenCopy.Lost), so that a conversion has one to carry data into that other
+// files hold. It is as the version version left it with nothing in it. The next Open
+// says that it was begun anew.
+func MakeEmpty(ctx context.Context, lay layout.Layout, form int, version string, damaged bool, mods []Module) error {
+	path, err := fsx.Resolve(lay.DB())
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := errors.Join(dropSides(path), fsx.EnsureDir(filepath.Dir(path))); err != nil {
+		return err
+	}
+	s, err := openWriter(path)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	tx, err := s.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	r := running{tx: tx, version: version, at: map[string]int{}}
+	mods = append([]Module{{Name: storeModule, Migrations: storeMigrations}}, mods...)
+	if err := r.run(mods, func(mg decl.Migration) bool { return mg.MinReader <= form }, form); err != nil {
+		return err
+	}
+	cause := Missing
+	if damaged {
+		cause = Corrupt
+	}
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", begunAnew[cause])); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// anew takes note of a database that MakeEmpty made, once.
+func anew(s *sql.DB) (Recovery, error) {
+	var n int
+	if err := s.QueryRow("PRAGMA user_version").Scan(&n); err != nil || n == 0 {
+		return Recovery{}, err
+	}
+	for cause, of := range begunAnew {
+		if n == of {
+			_, err := s.Exec("PRAGMA user_version = 0")
+			return Recovery{Kind: StartedEmpty, Cause: cause}, err
+		}
+	}
+	return Recovery{}, nil
 }
 
 // Snapshot is the database at path, of any form, as the bytes of one file that

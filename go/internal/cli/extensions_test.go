@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nestbox/internal/cli/console"
+	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
@@ -140,7 +141,7 @@ func TestTheVerboseListNamesTheCapabilitiesPassedOver(t *testing.T) {
 	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["report"],
 		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "report": {"every": "6h", "run": ["sh"]}}`, nil)
 	const line = "feeds goes without report, which this version of nestbox does not run"
-	if err := extension.Save(env.Layout, "feeds", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "feeds")}}); err != nil {
+	if err := coretest.SaveExtension(env.Layout, "feeds", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "feeds")}}); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, errOut := runDemo(env, "extensions", "-v"); code != 0 || !strings.Contains(out, line) {
@@ -230,9 +231,9 @@ asks was added; run 'nestbox help asks' to see its commands.
 	if _, out, _ := runDemo(env, "asks", "put"); out != home+"/my things 8080 1 a\n" {
 		t.Errorf("the settings reach the program as %q", out)
 	}
-	x, err := extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "asks")
-	if err != nil || !x.Record.Allowed["put"].In("docs") || x.Record.Allowed["put"].In("entry") || x.Record.Allowed["put"].ByHand ||
-		!x.Record.Allowed["drop"].All || !x.Record.Allowed["drop"].ByHand {
+	x, err := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "asks")
+	if err != nil || !x.Record.Allowed["put"].In("docs") || x.Record.Allowed["put"].In("entry") ||
+		!x.Record.Allowed["drop"].All {
 		t.Errorf("allowed: %+v %v", x.Record.Allowed, err)
 	}
 
@@ -246,8 +247,8 @@ asks was added; run 'nestbox help asks' to see its commands.
 	if _, out, _ := runDemo(env, "asks", "put"); out != home+"/my things 8080 1 none\n" {
 		t.Errorf("after set the settings reach the program as %q", out)
 	}
-	x, _ = extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "asks")
-	if !x.Record.Allowed["put"].In("web") || x.Record.Allowed["drop"].All || x.Record.Allowed["drop"].ByHand {
+	x, _ = coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "asks")
+	if !x.Record.Allowed["put"].In("web") || x.Record.Allowed["drop"].All {
 		t.Errorf("after set allowed: %+v", x.Record.Allowed)
 	}
 	if code, out, _ := inMenu(env, esc, "extensions", "set", "asks"); code != 0 || !strings.HasSuffix(out, "Nothing was changed.\n") {
@@ -374,7 +375,7 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 	writeExtension(t, home, "pinger", extdir.Head("pinger", "1.0.0", "keep in touch")+`,
 		"service": {"run": ["sh", "./run.sh"]}}`, map[string]string{"run.sh": "sleep 1\n"})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")}, ServiceAsked: true}); err != nil {
+	if err := coretest.SaveExtension(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")}, ServiceAsked: true}); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, _ := runExtension(t, home, "extensions"); code != 0 ||
@@ -384,10 +385,8 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 	code := 1
 	at := time.Date(2026, 12, 20, 1, 2, 0, 0, time.UTC)
 	note := extension.ServiceNote{State: ipc.StateBackoff, Since: at, Ends: extension.ServiceEnds,
-		LastEnd: &extension.ServiceEnd{RunEnd: extension.RunEnd{At: at, ExitCode: &code}, Lines: []string{"connecting", "refused: bad token"}}}
-	if err := extension.NoteService(lay, "pinger", note); err != nil {
-		t.Fatal(err)
-	}
+		LastEnd: &extension.RunEnd{At: at, ExitCode: &code}, Lines: []string{"connecting", "refused: bad token"}}
+	stand(lay, "pinger", extension.Stand{Service: note})
 	if code, out, _ := runExtension(t, home, "extensions", "-v"); code != 0 ||
 		!strings.Contains(out, "pinger  1.0.0  problem  restarting  its background service keeps ending: refused: bad token  keep in touch\n") ||
 		!strings.Contains(out, "\npinger: its background service ended at "+textfmt.Time(at, nil)+" with exit code 1\n  connecting\n  refused: bad token\n") {
@@ -395,18 +394,14 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 	}
 	refused := ipc.ExitStartRefused
 	refusedNote := note
-	refusedNote.LastEnd = &extension.ServiceEnd{RunEnd: extension.RunEnd{At: at, ExitCode: &refused}}
-	if err := extension.NoteService(lay, "pinger", refusedNote); err != nil {
-		t.Fatal(err)
-	}
+	refusedNote.LastEnd = &extension.RunEnd{At: at, ExitCode: &refused}
+	stand(lay, "pinger", extension.Stand{Service: refusedNote})
 	if code, out, _ := runExtension(t, home, "extensions", "-v"); code != 0 ||
 		!strings.Contains(out, "keeps ending: its program could not be started") ||
 		!strings.Contains(out, "\npinger: its background service ended at "+textfmt.Time(at, nil)+" as its program could not be started\n") {
 		t.Errorf("-v after a start was refused: %d\n%s", code, out)
 	}
-	if err := extension.NoteService(lay, "pinger", note); err != nil {
-		t.Fatal(err)
-	}
+	stand(lay, "pinger", extension.Stand{Service: note})
 	_, out, _ := runExtension(t, home, "extensions", "--json")
 	var l struct {
 		Rows []extension.Listed `json:"rows"`
@@ -415,7 +410,7 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 		l.Rows[0].Service.Since != nil || l.Rows[0].Service.LastEnd.ExitCode == nil {
 		t.Errorf("as JSON: %v\n%s", err, out)
 	}
-	if err := extension.Save(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")},
+	if err := coretest.SaveExtension(lay, "pinger", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "pinger")},
 		ServiceOff: true, ServiceAsked: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -448,13 +443,13 @@ func TestAServiceAFolderGainsAfterItWasAddedRunsOnlyOnceAllowed(t *testing.T) {
 		!strings.Contains(out, "Runs its background service") {
 		t.Errorf("set: %d\n%s", code, out)
 	}
-	if x, _ := extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "pinger"); !x.ServiceHeld() {
+	if x, _ := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "pinger"); !x.ServiceHeld() {
 		t.Fatal("cancelled, it is allowed")
 	}
 	if code, out, _ := inMenu(env, enter+up+enter+down+enter, "extensions", "set", "pinger"); code != 0 || !strings.HasSuffix(out, "pinger was changed.\n") {
 		t.Errorf("allowed: %d\n%s", code, out)
 	}
-	if x, _ := extension.Open(env.Layout, manifest.ThisHost("0.3.0"), "pinger"); x.ServiceHeld() || x.Record.ServiceOff {
+	if x, _ := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "pinger"); x.ServiceHeld() || x.Record.ServiceOff {
 		t.Errorf("after yes: %+v", x.Record)
 	}
 }
