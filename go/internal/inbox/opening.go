@@ -59,7 +59,7 @@ func (m *Module) openFor(o plan.Opening) {
 		words = r.Body
 		return err
 	})
-	if o.Folder == core.EntryFolder && keySenderOnly.Get(m.c.Settings()) {
+	if o.OneLine { // the title says no more than the text does
 		words = ""
 	}
 	core.OpenSession(m.c, opened.Request{Folder: o.Folder, Words: words,

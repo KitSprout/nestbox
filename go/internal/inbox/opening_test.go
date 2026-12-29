@@ -382,24 +382,30 @@ func TestNewWithoutAFolderIsOneOfTheMessagesOwn(t *testing.T) {
 	}
 }
 
-func TestTheTitleOfTheEntrysSessionSaysNothingOfTheMessageWhereItSeesSendersOnly(t *testing.T) {
+func TestTheTitleSaysNothingOfAMessageThatIsToldOfInOneLine(t *testing.T) {
 	t.Parallel()
-	for set, words := range map[string]string{"": "the plan", "entry.sender_only = true\n": ""} {
-		w := lineWorld(t, "defaults.deliver = [{way = \"automatic\", session = \"entry/new\"}]\n"+set)
-		id := w.mustSend("w1", "entry", "the plan")
-		w.wantAsked(1, set)
-		if w.asks[0].words != words {
-			t.Errorf("%q: the title has %q", set, w.asks[0].words)
+	for _, c := range []struct{ folder, item, set, words string }{
+		{"entry", "", "", "the plan"},
+		{"entry", "", "entry.sender_only = true\n", ""},
+		{"notes", "", "entry.sender_only = true\n", "the plan"},
+		{"notes", ", content = \"one_line\"", "", ""},
+	} {
+		name := c.folder + c.item + c.set
+		w := lineWorld(t, "defaults.deliver = [{way = \"automatic\", session = \""+c.folder+"/new\""+c.item+"}]\n"+c.set)
+		id := w.mustSend("w1", c.folder, "the plan")
+		w.wantAsked(1, name)
+		if w.asks[0].words != c.words {
+			t.Errorf("%q: the title has %q", name, w.asks[0].words)
 		}
 		text := w.begins(w.asks[0])
-		if strings.Contains(text, "the plan") != (words != "") {
-			t.Errorf("%q: the text: %s", set, text)
+		if strings.Contains(text, "the plan") != (c.words != "") {
+			t.Errorf("%q: the text: %s", name, text)
 		}
-		w.ack("entry", w.asks[0].id())
-		w.turnEnds("entry", w.asks[0].id())
+		w.ack(c.folder, w.asks[0].id())
+		w.turnEnds(c.folder, w.asks[0].id())
 		w.h.Advance(time.Hour)
-		w.wantAsked(1, set+" later")
-		if words == "" {
+		w.wantAsked(1, name+" later")
+		if c.words == "" {
 			w.want("told of alone", id, "unread")
 		}
 	}

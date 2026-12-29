@@ -138,6 +138,8 @@ type Line struct {
 type Opening struct {
 	Folder   string
 	Messages []string
+	// OneLine says that it is told only how many they are and from whom.
+	OneLine bool
 }
 
 // Plan is what to do now and when to look again.

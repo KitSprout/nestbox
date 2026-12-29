@@ -192,7 +192,7 @@ func (p *Planner) anew(m Message, d Decision, it items.Item, since time.Time) De
 		d.Next = &Step{Action: At, At: at}
 		return d
 	}
-	d.due = true
+	d.due, d.oneLine = true, it.OneLine || p.in.Folders[d.folder].SenderOnly
 	// What had waited when the item was set goes into one session, as does what
 	// gathers until a time.
 	if it.Way == items.Scheduled || !m.Arrived.After(since) {
@@ -227,7 +227,7 @@ func (p *Planner) open() {
 			continue
 		}
 		at[d.batch] = len(all)
-		all = append(all, Opening{d.folder, []string{m.ID}})
+		all = append(all, Opening{d.folder, []string{m.ID}, d.oneLine})
 	}
 	p.plan.Openings = all[:min(len(all), p.free)]
 }
