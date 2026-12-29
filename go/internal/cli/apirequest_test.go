@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,9 @@ func requestEnv(t *testing.T) (console.Env, *requestWarden) {
 	}
 	env.Decls[0].Command(decl.Command{Name: "api config", Synopsis: "nestbox api config [--extension <name>]", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeConfig)})
 	env.Decls[0].Command(decl.Command{Name: "api ack", Synopsis: "nestbox api ack --id <id> --outcome <outcome>", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeAck)})
+	env.Decls[0].Command(decl.Command{Name: "api targets", Synopsis: "nestbox api targets", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeTargets)})
+	env.Decls[0].Command(decl.Command{Name: "api progress", Synopsis: "nestbox api progress", Kind: decl.CommandQuery, JSON: extension.ProgressReply{},
+		Flags: append(flags(envelope.TypeProgress), decl.Flag{Name: "id", Value: "id"}, decl.Flag{Name: "from", Value: "extension"})})
 	for _, name := range []string{"notes", "mail"} {
 		if _, err := extension.IssueCredential(env.Layout, name); err != nil {
 			t.Fatal(err)
@@ -91,6 +95,35 @@ func TestARequestIsTheSameByOptionsAndAsOneObject(t *testing.T) {
 		}
 		if line := `{"protocol":2,"type":"answer","id":"rep-1","error":null}` + "\n"; len(c.args) == 1 && out != line || len(c.args) != 1 && out != "Noted: rep-1 is later.\n" {
 			t.Errorf("%s: printed %q", name, out)
+		}
+	}
+}
+
+func TestTargetsAndProgressAreSaidInWordsAndTheFormerProgressStaysAsItWas(t *testing.T) {
+	env, w := requestEnv(t)
+	w.answer = func(e envelope.Envelope) *envelope.Answer {
+		if e.Type == "targets" {
+			return &envelope.Answer{Of: &envelope.Registered{LeftOut: []envelope.LeftOut{{Name: "bob b", Reason: "a name has no blank"}}}}
+		}
+		return &envelope.Answer{}
+	}
+	code, out, errOut := runDemo(env, "api", "targets", "--extension", "mail", "--scheme", "person", "--targets", `[{"name":"amy"},{"name":"bob b"}]`)
+	if code != 0 || out != "Registered for person: 1 of 2.\n" || errOut != "\"bob b\" was left out: a name has no blank.\n" {
+		t.Errorf("targets: %d %q %q", code, out, errOut)
+	}
+	code, out, errOut = runDemo(env, "api", "progress", "--extension", "mail", "--message-id", "msg-1", "--state", "unclaimed")
+	if code != 0 || out != "Noted: msg-1 is unclaimed.\n" || errOut != "" {
+		t.Errorf("progress: %d %q %q", code, out, errOut)
+	}
+	// One of interface 1 names the message by --id and itself by --from: another operation, and errors of nestbox's own form.
+	asked := len(w.asked)
+	for _, args := range [][]string{{"--from", "mail", "--id", "msg-1", "--state", "unclaimed"}, {"--id=msg-1", "--colour", "red"}, {"--from", "mail"},
+		{"--from", "mail", "--message-id", "msg-1", "--state", "read"}, {"--extension", "mail", "--id", "msg-1", "--state", "read"}} {
+		code, out, _ := runDemo(env, append([]string{"--json", "api", "progress"}, args...)...)
+		var e struct{ Error console.ErrorForm }
+		if err := json.Unmarshal([]byte(out), &e); err != nil || code != 2 || e.Error.Exit != 2 || len(w.asked) != asked ||
+			slices.ContainsFunc(args, func(a string) bool { return a == "--message-id" || a == "--extension" }) != strings.Contains(e.Error.Message, "do not go together") {
+			t.Errorf("%v: %d %q", args, code, out)
 		}
 	}
 }

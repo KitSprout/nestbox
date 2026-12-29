@@ -15,6 +15,7 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
 )
@@ -61,7 +62,7 @@ func (m *Module) startMode(folder string) string {
 // at once, and is no reason to restart a service for what stands of it in the file. s
 // gives the mode that the service starts in.
 func (m *Module) letsIn(s *settings.Set, folder, dir string) bool {
-	if !core.DeliveryOf(m.c, folder).Turns {
+	if !records.DeliveryOf(m.c, folder).Turns {
 		return false
 	}
 	set, ok := m.settingsOf(folder, dir)

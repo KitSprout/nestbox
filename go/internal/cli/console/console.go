@@ -126,7 +126,7 @@ type InstallForm struct {
 	From    *string `json:"from" doc:"the version before, where another one was in place" is:"text or null"`
 	// Stage and what follows it say how a switch of versions failed.
 	Stage      *string            `json:"stage" doc:"the stage of the change of version that failed, or in which it was handed on: fetch, check, backup, convert, keeper or start" is:"text or null"`
-	Code       *string            `json:"code" doc:"why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off or cancelled" is:"text or null"`
+	Code       *string            `json:"code" doc:"why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off, cancelled, unknown_run or no_service_manager" is:"text or null"`
 	Detail     *string            `json:"detail" doc:"why it failed, in words" is:"text or null"`
 	Log        *string            `json:"log" doc:"the log file that says more" is:"text or null"`
 	Extensions []InstallExtension `json:"extensions" doc:"the installed extensions that do not run on this version"`

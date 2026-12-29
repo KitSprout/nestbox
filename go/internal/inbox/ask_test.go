@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox"
@@ -40,7 +41,7 @@ func (w *world) idle(id, folder, seq string, ago time.Duration) {
 }
 
 func (w *world) said(id string, ago time.Duration) {
-	w.talks[id] = core.Talk{Said: w.h.Clock.Now().Add(-ago), Signalled: w.h.Clock.Now().Add(-ago)}
+	w.talks[id] = records.Talk{Said: w.h.Clock.Now().Add(-ago), Signalled: w.h.Clock.Now().Add(-ago)}
 }
 
 // lineTaken has the session's hook take the newest line, which it gives the text of.

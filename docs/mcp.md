@@ -128,11 +128,11 @@ List the inbox's unread and failed messages for this folder and for none, or ano
 
 - Confirmation: none
 - Operation: `inbox_list`
-- Parameters: `folder`, `state`, `from`, `all`, `since`, `until`, `limit`
+- Parameters: `folder`, `state`, `unclaimed`, `from`, `all`, `since`, `until`, `limit`
 
 ### `inbox_read`
 
-Read one inbox message in full by its id; one for this session or its folder becomes read by it, of any other the look is noted.
+Read one inbox message in full by its id; one that belongs to this session becomes read, any other is only looked at.
 
 - Confirmation: none
 - Operation: `inbox_read`
@@ -204,7 +204,7 @@ Show the state of the messages this session sent: unread, read by whom, answered
 
 ### `inbox_targets`
 
-List whom this session can write to with inbox_send: this host's folders and the people each inbox extension reaches.
+List whom this session can write to with inbox_send: this host's folders and the targets that extensions registered.
 
 - Confirmation: none
 - Operation: `inbox_targets`
@@ -301,3 +301,13 @@ List recorded usage readings, newest first, optionally by since, until, kind and
 - Confirmation: none
 - Operation: `usage_history`
 - Parameters: `since`, `until`, `kind`, `limit`, `verbose`
+
+## version
+
+### `version_show`
+
+Show the versions of nestbox and Claude Code: in use, available, the last check, a switch under way and the last one; with check new ones are looked for first, and none is fetched.
+
+- Confirmation: none
+- Operation: `version_show`
+- Parameters: `check`

@@ -32,8 +32,10 @@
       "not_read": []
     }
   ],
-  "unread_messages": {
-    "count": 2
+  "inbox": {
+    "unclaimed": 2,
+    "failed": 1,
+    "not_read": []
   },
   "late_reports": 1,
   "pending_changes": 3,

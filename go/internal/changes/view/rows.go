@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
@@ -47,8 +48,7 @@ type FolderRow struct {
 	// Deliver is the folder's delivery list in effect (the entry's for the
 	// entry), as the settings hold it.
 	Deliver json.RawMessage `json:"deliver"`
-	// Messaging is the folder's messaging scope; the entry sends under the
-	// host's.
+	// Messaging is the messaging scope of the folder, or of the entry.
 	Messaging string `json:"messaging"`
 	Inbound   string `json:"inbound"` // crossSessionInbound
 	// Unread names the values that are not known, a level that could set
@@ -91,7 +91,7 @@ func textRow(key, value string, levels []string) KeyRow {
 }
 
 // folderKeys are the names of a folder's own nestbox keys the screens read;
-// the entry has keys of its own and sends under the host's scope.
+// the entry has keys of its own.
 type folderKeys struct {
 	mode, deliver, messaging, peer string
 	scope                          decl.Scope
@@ -99,7 +99,7 @@ type folderKeys struct {
 
 func keysFor(short string) folderKeys {
 	if short == core.EntryFolder {
-		return folderKeys{"entry.permission_mode", "entry.deliver", "defaults.messaging.scope", "entry.peer_messages", decl.Entry}
+		return folderKeys{"entry.permission_mode", "entry.deliver", "entry.messaging.scope", "entry.peer_messages", decl.Entry}
 	}
 	return folderKeys{"folder.permission_mode", "folder.deliver", "folder.messaging.scope", "folder.peer_messages", decl.Folder}
 }
@@ -223,6 +223,7 @@ var nouns = map[string][2]string{
 	"folder.service.extra_flags":        {"flag", "flags"},
 	"entry.service.extra_flags":         {"flag", "flags"},
 	"folder.messaging.scope_pairs":      {"pair", "pairs"},
+	"entry.messaging.scope_pairs":       {"pair", "pairs"},
 }
 
 func nounOf(path string, object bool) [2]string {
@@ -511,7 +512,7 @@ func (rd *Reader) folderRow(short string) (FolderRow, []ccsettings.Content, erro
 		row.Sandbox = "off"
 	}
 	row.Model, row.Inbound = read(scalarRow(e, ccModel), "model"), read(scalarRow(e, ccInbound), "inbound")
-	row.Deliver, _ = json.Marshal(core.DeliveryOf(rd.c, short).Items)
+	row.Deliver, _ = json.Marshal(records.DeliveryOf(rd.c, short).Items)
 	if r, ok := rd.nestboxRow(k.messaging, short); ok {
 		row.Messaging = r.Value
 	}

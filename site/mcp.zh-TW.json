@@ -44,8 +44,8 @@
     "to": "把一則收件夾訊息標為 read，或標為 unread 讓它重新等待。"
   },
   "inbox_read/doc": {
-    "en": "Read one inbox message in full by its id; one for this session or its folder becomes read by it, of any other the look is noted.",
-    "to": "用 id 讀一則完整的收件夾訊息；寄給這個對話或其資料夾的會標為由它讀取，其他的只記下它看過。"
+    "en": "Read one inbox message in full by its id; one that belongs to this session becomes read, any other is only looked at.",
+    "to": "用 id 讀一則完整的收件夾訊息；屬於這個對話的會標為已讀，其他的只算看過。"
   },
   "inbox_reassign/doc": {
     "en": "Hand an inbox message over to another folder or session.",
@@ -178,6 +178,10 @@
   "whoami/doc": {
     "en": "Show this session's id, address, title, host, folder, model, start time, context use and transcript path, and the host's date, time and time zone.",
     "to": "顯示這個對話的 id、位址、標題、主機、資料夾、模型、開始時間、上下文用量與紀錄檔路徑，以及主機的日期、時間與時區。"
+  },
+  "version_show/doc": {
+    "en": "Show the versions of nestbox and Claude Code: in use, available, the last check, a switch under way and the last one; with check new ones are looked for first, and none is fetched.",
+    "to": "顯示 Nestbox 與 Claude Code 的版本：使用中、可用、上次檢查、正在進行的切換與上一次切換；加上 check 會先查詢新版本，但不下載。"
   },
   "inbox_targets/doc": {
     "en": "List whom this session can write to with inbox_send: this host's folders and the people each inbox extension reaches.",

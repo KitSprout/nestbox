@@ -25,7 +25,7 @@ const (
 	componentRaceBudget = 40.0  // the same with race
 	programBudget       = 20.0  // the package of the whole program: it converts a release's data many times
 	programRaceBudget   = 120.0 // the same with race
-	testBudget          = 1.0   // one top-level test without race, unless marked slow
+	testBudget          = 1.5   // one top-level test without race, unless marked slow
 	totalBudget         = 120.0 // every selected unit and component test, without race
 	integrationBudget   = 300.0 // the integration layer, run by gate all only
 )

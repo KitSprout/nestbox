@@ -10,9 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/download"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
@@ -49,7 +50,7 @@ func (m *Part) grounds() kept.Grounds {
 			g.Unknown = "the service of " + name
 		}
 	}
-	if m.chk.outcome == coredecl.OutcomeCheckFailed && m.chk.reason == coredecl.ReasonCheckFailed && lower(m.active, m.chk.found) {
+	if m.chk.outcome == api.OutcomeCheckFailed && m.chk.reason == api.ReasonCheckFailed && lower(m.active, m.chk.found) {
 		// It may be here whole, and have failed to start: it is not fetched anew at
 		// each check. Files of it that are not the ones published now fail with
 		// another code, and go.
@@ -72,7 +73,7 @@ func (m *Part) grounds() kept.Grounds {
 func (m *Part) byHand() ([]string, error) {
 	var out []string
 	err := m.c.Tx(func(tx *store.Tx) error {
-		recs, err := core.Sessions(m.c, tx)
+		recs, err := records.Sessions(m.c, tx)
 		for _, r := range recs {
 			if r.Claude != "" {
 				out = append(out, r.Claude)
@@ -80,7 +81,7 @@ func (m *Part) byHand() ([]string, error) {
 		}
 		return err
 	})
-	if errors.Is(err, core.ErrNoReader) {
+	if errors.Is(err, records.ErrNoReader) {
 		err = nil
 	}
 	return out, err

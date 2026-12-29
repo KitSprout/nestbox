@@ -3,6 +3,7 @@ package login_test
 import (
 	"errors"
 	"fmt"
+	"nestbox/internal/core/records"
 	"nestbox/internal/logx"
 	"nestbox/internal/textfmt"
 	"os"
@@ -790,11 +791,11 @@ func TestTheAccountsTheLoginWasReadAsAreKnownToOtherModules(t *testing.T) {
 		f.w.c.Notify(core.NotifyLoginCheck, core.LoginCheck{Folder: "a", Reason: "test"})
 		f.h.Settle()
 	}
-	var got []core.AccountRead
-	if err := f.w.c.Tx(func(tx *store.Tx) (err error) { got, err = core.Accounts(f.w.c, tx); return }); err != nil {
+	var got []records.AccountRead
+	if err := f.w.c.Tx(func(tx *store.Tx) (err error) { got, err = records.Accounts(f.w.c, tx); return }); err != nil {
 		t.Fatal(err)
 	}
-	if want := []core.AccountRead{{EmailHash: "acct1"}, {EmailHash: "acct2", OrgHash: "org1"}, {EmailHash: "acct2", OrgHash: "org2"}}; !slices.Equal(got, want) {
+	if want := []records.AccountRead{{EmailHash: "acct1"}, {EmailHash: "acct2", OrgHash: "org1"}, {EmailHash: "acct2", OrgHash: "org2"}}; !slices.Equal(got, want) {
 		t.Fatalf("%+v, want %+v", got, want)
 	}
 }

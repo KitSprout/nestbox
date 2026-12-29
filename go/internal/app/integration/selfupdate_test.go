@@ -206,7 +206,7 @@ func (m *host) everyServiceOn(v, records string) {
 			return false
 		}
 		said = m.command("version").stdout
-		return said == "nestbox "+v+"\n"
+		return strings.HasPrefix(said, "nestbox "+v+"\n") && !strings.Contains(said, "still runs")
 	}) {
 		m.t.Fatalf("not every service came onto %s: running %q, version says %q\n%s", v, running, said,
 			m.logLines("nestbox.", "keeper.", "core.keeper", "core.wait", "service.start"))
