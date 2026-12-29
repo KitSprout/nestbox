@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/logx"
@@ -274,6 +275,36 @@ func rowsOf(x extension.InboxExtension, targets []extension.Target) (rows []Targ
 		}
 	}
 	return rows
+}
+
+// Senders are those that an item of a delivery list can be ticked for: the folders, the
+// extensions that send messages, and the targets that extensions registered.
+func Senders(tx *store.Tx, known installed.Extensions, folders []string) (out []decl.ListChoice, err error) {
+	for _, f := range folders {
+		out = append(out, decl.ListChoice{Value: f, Label: f})
+	}
+	for _, v := range known.Versions() {
+		if s, ok := known.Sending(v.Name); ok && (len(s.Folders) > 0 || s.Inbox != nil) {
+			out = append(out, decl.ListChoice{Value: extension.Address(v.Name), Label: extension.Address(v.Name)})
+		}
+	}
+	list := Inboxes(known)
+	if len(list) == 0 {
+		return out, nil
+	}
+	all, err := known.Targets(tx)
+	for _, x := range list {
+		for _, r := range rowsOf(x, all[x.Name]) {
+			c := decl.ListChoice{Value: r.Target, Label: r.Target}
+			if r.Title != nil {
+				c.Label += "  " + *r.Title
+			}
+			if !slices.ContainsFunc(out, func(o decl.ListChoice) bool { return o.Value == c.Value }) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out, err
 }
 
 // Person is who wrote a message from elsewhere, as the inbox extension that

@@ -35,7 +35,9 @@ func TestAKeySaysWhatItsOwnPlaceHoldsAndWhatCountsWithoutIt(t *testing.T) {
 }
 
 func TestAKeySaysHowItsValueIsGiven(t *testing.T) {
-	words := settings.Items("defaults.words", []any{}, decl.Host, settings.Words("messages", "events"))
+	page := decl.ListPage{Op: "items_page", Label: "The items"}
+	items := settings.Items("defaults.items", []any{}, decl.Host, settings.OnPage(page))
+	folders := settings.Inherit("folder.items", decl.Folder, items)
 	for _, c := range []struct {
 		key     settings.Placed
 		form    settings.Form
@@ -50,12 +52,15 @@ func TestAKeySaysHowItsValueIsGiven(t *testing.T) {
 		{remindDays, settings.FormList, nil},
 		{dispatch, settings.FormTable, nil},
 		{folderExpires, settings.FormTable, nil},
-		{words, settings.FormWords, []string{"messages", "events"}},
-		{settings.Inherit("folder.words", decl.Folder, words), settings.FormWords, []string{"messages", "events"}},
+		{items, settings.FormItems, nil},
+		{folders, settings.FormItems, nil},
 	} {
 		if form, choices := c.key.Form(); form != c.form || !reflect.DeepEqual(choices, c.choices) {
 			t.Errorf("%v: %v %v", c.key.(decl.Key).Name(), form, choices)
 		}
+	}
+	if folders.Page() != page || dispatch.Page() != (decl.ListPage{}) {
+		t.Errorf("the pages: %v, %v", folders.Page(), dispatch.Page())
 	}
 }
 

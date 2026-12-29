@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"nestbox/internal/cli/menu"
+	"nestbox/internal/decl"
 	"nestbox/internal/settings"
 	"nestbox/internal/textfmt"
 )
@@ -34,10 +35,13 @@ type Folder struct {
 // without a value of its own.
 type Setting struct {
 	Key       string   `json:"key"`
+	Label     string   `json:"label"` // its row's name, where that is not the key
+	Page      string   `json:"page"`  // the operation of a list's page
 	Group     string   `json:"group"`
 	About     string   `json:"about"`
 	Form      string   `json:"form"`
 	Choices   []string `json:"choices"`
+	Titles    []string `json:"titles"` // the choices as they are shown, where that is not the value
 	Own       string   `json:"own"`
 	Value     string   `json:"value"`
 	From      string   `json:"from"`
@@ -96,6 +100,8 @@ type Host interface {
 	// Parse reads a value typed for one of nestbox's own keys as its file
 	// writes it.
 	Parse(key, typed string) (string, error)
+	// List asks the operation of a list's page for the list as the menu holds it.
+	List(op string, a decl.ListAsk) (decl.ListShown, error)
 	// Look says what a change of the edits would do, and proposes nothing.
 	Look(Edits) (Plan, error)
 	// Propose proposes a change of the edits; the error says why it is
@@ -122,16 +128,31 @@ type item struct {
 	folder string // the entry's or the folder's name; "" for the host
 	parent *item  // the host's setting its value comes from without its own
 	edited bool
-	text   string // what its place is to hold, as its file writes it; "" for nothing
-	value  string // that value as a person types it
+	text   string   // what its place is to hold, as its file writes it; "" for nothing
+	value  string   // that value as a person types it
+	says   []string // what a list that was changed does, in sentences
 }
 
 // name is the key as its page shows it: a folder's without its start.
 func (it *item) name() string {
+	if it.Label != "" {
+		return it.Label
+	}
 	if it.folder == "" {
 		return it.Key
 	}
 	return strings.TrimPrefix(strings.TrimPrefix(it.Key, "folder."), "entry.")
+}
+
+// title is the heading of the setting's own page.
+func (it *item) title() string {
+	switch {
+	case it.Label == "":
+		return it.name()
+	case it.folder == "":
+		return it.Label + ": host default"
+	}
+	return it.Label + ": " + it.folder
 }
 
 // now is the value the setting would have and where that comes from.
@@ -174,6 +195,9 @@ func orDash(s string) string {
 // holds it, the other place is named.
 func (it *item) change() string {
 	value, from := it.now()
+	if it.isList() {
+		return it.listChange(value, from)
+	}
 	before, after := orDash(it.Value), orDash(value)
 	if before == after && from != "" {
 		after += " (" + from + ")"
@@ -185,6 +209,9 @@ func (it *item) change() string {
 
 func (it *item) row(on bool) textfmt.MenuLine {
 	value, from := it.now()
+	if it.isList() && from != "" {
+		value, from = it.follows(value, from), ""
+	}
 	l := menu.Row(on, it.name(), orDash(value))
 	if it.edited {
 		l.Value, l.Changed = it.change(), true
@@ -360,7 +387,7 @@ func (p *page) found(find string) []listed {
 	var out []listed
 	add := func(first bool) {
 		for _, it := range p.items {
-			if (it.Group == "") == first && hit(it.Key, it.About, it.Group) {
+			if (it.Group == "") == first && hit(it.Key, it.Label, it.About, it.Group) {
 				out = append(out, listed{group: it.Group, about: it.About, line: it.row, open: func() { p.change(it) }})
 			}
 		}
@@ -369,7 +396,7 @@ func (p *page) found(find string) []listed {
 	for _, f := range p.folders {
 		texts := []string{f, "folders"}
 		for _, it := range p.of[f] {
-			texts = append(texts, it.name())
+			texts = append(texts, it.name(), it.Key)
 		}
 		if hit(texts...) {
 			out = append(out, listed{group: "Folders", about: p.folderAbout(f), line: func(on bool) textfmt.MenuLine { return menu.Row(on, f, p.summary(f)) },
@@ -478,22 +505,23 @@ func (p *page) change(it *item) {
 		p.put(it, map[bool]string{true: off, false: on}[value == on])
 	case it.Form == string(settings.FormChoice):
 		items := append([]string{it.use()}, it.Choices...)
+		titles := items
+		if len(it.Titles) == len(it.Choices) {
+			titles = append(items[:1:1], it.Titles...)
+		}
 		cur := 0
 		if value, from := it.now(); from == "" {
 			cur = max(slices.Index(it.Choices, value)+1, 0)
 		}
-		switch i, ok := p.Pick(it.name(), it.About, items, cur); {
+		switch i, ok := p.Pick(it.name(), it.About, titles, cur); {
 		case !ok:
 		case i == 0:
 			it.put("", "")
 		default:
 			it.put(p.text(it, items[i]), items[i])
 		}
-	case it.Form == string(settings.FormWords):
-		value, _ := it.now()
-		if words, ok := p.Tick(it.name(), it.About, it.Choices, split(value), ""); ok {
-			p.words(it, words)
-		}
+	case it.isList():
+		p.list(it)
 	default:
 		p.typed(it)
 	}
@@ -507,30 +535,6 @@ func (p *page) put(it *item, value string) {
 		return
 	}
 	it.put(p.text(it, value), value)
-}
-
-// words gives a list the words ticked; those that count without a value of
-// its own take it back, and the ones it has are no change.
-func (p *page) words(it *item, words []string) {
-	is := func(list string) bool {
-		had := split(list)
-		slices.Sort(had)
-		return slices.Equal(had, slices.Sorted(slices.Values(words)))
-	}
-	now, _ := it.now()
-	under, _ := it.under()
-	value := strings.Join(words, ", ")
-	switch text, err := p.host.Parse(it.Key, value); {
-	case is(now), err != nil:
-	case is(under):
-		it.put("", "")
-	default:
-		it.put(text, value)
-	}
-}
-
-func split(list string) []string {
-	return strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' })
 }
 
 // text is a value picked or turned over as its file writes it.
@@ -678,7 +682,7 @@ func (p *page) save(out bool) (plan *Plan, done bool, note string) {
 			l.Note = when(it)
 			out.List = append(out.List, l)
 		}
-		for i, n := range made.Notes {
+		for i, n := range slices.Concat(listsSay(items), made.Notes) {
 			if i == 0 {
 				out.List = append(out.List, textfmt.MenuLine{})
 			}

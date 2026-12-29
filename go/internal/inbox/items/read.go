@@ -89,6 +89,8 @@ type Known struct {
 	// Sessions are the addresses, without the host, of the sessions an item may
 	// name, and Away those of an account that is not in use.
 	Sessions, Away []string
+	// Stand are sessions that the list names already, so that they are not named anew.
+	Stand []string
 	// New says that nestbox can open a new session for messages.
 	New bool
 }
@@ -107,6 +109,36 @@ func Check(folder string, item any, k Known) error {
 	return it.Session.check(folder, k)
 }
 
+// CheckNamed is Check of the session alone, for an item that stands but for that.
+func CheckNamed(folder string, item any, k Known) error {
+	r := &reader{hosts: k.Hosts, it: Item{Way: Manual}}
+	if t, ok := item.(map[string]any); ok {
+		r.session(t)
+	}
+	if r.first != nil {
+		return r.first
+	}
+	return r.it.Session.check(folder, k)
+}
+
+// SessionIn is the address of the session that an item as it is written names, without the
+// host; "" for none.
+func SessionIn(item any, hosts []string) string {
+	it, _ := read(item, hosts)
+	return it.Session.Address
+}
+
+// WithoutSession is an item as it is written without its session.
+func WithoutSession(item any) any {
+	t, ok := item.(map[string]any)
+	if !ok {
+		return item
+	}
+	t = maps.Clone(t)
+	delete(t, fieldSession)
+	return t
+}
+
 func (s Session) check(folder string, k Known) error {
 	of := func(folder string) string {
 		if l := sessionsOf(folder, k); l != "" {
@@ -123,7 +155,7 @@ func (s Session) check(folder string, k Known) error {
 		return fmt.Errorf("session names the folder %q, which is not listed", s.Folder)
 	case folder != "" && s.Folder != folder:
 		return fmt.Errorf("session names one of %s; the list of %s takes its own alone: %s", s.Folder, folder, of(folder))
-	case s.New || slices.Contains(k.Sessions, s.Address):
+	case s.New || slices.Contains(k.Sessions, s.Address) || slices.Contains(k.Stand, s.Address):
 		return nil
 	case slices.Contains(k.Away, s.Address):
 		return fmt.Errorf("the session %s belongs to another account, which is not in use", s.Address)
