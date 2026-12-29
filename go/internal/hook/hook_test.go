@@ -644,4 +644,11 @@ func TestASpooledSignalNamesTheClaudeCodeAboveIt(t *testing.T) {
 	if s := strings.Join(got, ", "); s != "8 false, 7 false, 6 true, 5 true" || before.V != 1 {
 		t.Errorf("%s: %s", s, b)
 	}
+	// Nothing above the parent of the nearest one: the version before would go on from there
+	// to the session that started it.
+	procs.Add(shell(4, 3), claude(3, 2), claude(2, 1), claude(1, 0))
+	procs.Add(shell(20, 19), shell(19, 3))
+	if a := ancestors(procs, 20); len(a) != 3 || a[2].PID != 2 {
+		t.Errorf("recorded: %+v", a)
+	}
 }

@@ -60,8 +60,8 @@ func ancestors(p proc.Proc, pid int) []SpoolProc {
 	anc, _ := proc.Ancestors(p, pid)
 	var out []SpoolProc
 	for i, a := range anc {
-		if i == spoolAncestors {
-			break
+		if i == spoolAncestors || i > 1 && out[i-2].Claude {
+			break // the nearest Claude Code and its parent say whose the hook is
 		}
 		out = append(out, SpoolProc{PID: a.PID, PPID: a.PPID, Start: a.Start, Run: a.Run, BackendID: proc.BackendID(a.Args),
 			Claude: proc.IsClaude(a)})
