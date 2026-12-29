@@ -11,7 +11,7 @@ import (
 )
 
 // Who reads what is kept of the extensions. The module extensions alone keeps their
-// rows and reads their manifests, with the packages extension and manifest below it: the
+// rows and reads their manifests, with the packages extform and manifest below it: the
 // other modules ask it by its contributor, the front ends by an operation. A
 // package that uses the files by itself all the same is in the table below with what
 // it uses and why. The README of this tool holds the same table, and a test compares
@@ -31,11 +31,11 @@ const (
 )
 
 var defaultExtReaders = []extReader{
-	{"app", []string{"Layout.ExtensionRecord", "Layout.Extensions", "Layout.ExtensionsLock", "extension.FormerNames", "extension.LockExtension", "extension.Look", "record.json"},
+	{"app", []string{"Layout.ExtensionRecord", "Layout.Extensions", "Layout.ExtensionsLock", "disk.FormerNames", "disk.LockExtension", "disk.Look", "record.json"},
 		"a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which has the version it brings check every extension, both with no warden there"},
-	{"cli/apicmd", []string{"extension.Credential"},
+	{"cli/apicmd", []string{"extform.Credential"},
 		"`nestbox api` proves with the extension's credential whose request it is"},
-	{"cli/extcmd", []string{"extension.Credential", "manifest.Check"},
+	{"cli/extcmd", []string{"extform.Credential", "manifest.Check"},
 		"`nestbox api send` signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed"},
 	{"inbox/convert", []string{"record.json"},
 		"the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there"},
@@ -44,7 +44,7 @@ var defaultExtReaders = []extReader{
 }
 
 // The packages that the files belong to.
-var ownsExtensions = set("extensions", "extensions/changes", "extensions/tables", "extension", "manifest", "layout")
+var ownsExtensions = set("extensions", "extensions/changes", "extensions/disk", "extensions/listing", "extensions/programs", "extensions/tables", "extform", "manifest", "layout")
 
 // fileNames are the files of an extension's record and manifest: a text that ends in
 // one names such a file.
@@ -54,27 +54,31 @@ var fileNames = []string{"record.json", "nestbox-extension.json"}
 var manifestReaders = set("Load", "Check", "CheckPrepared", "File")
 
 // extUse is what the use of o is of the extensions' files, by its name; "" for none.
-// Of the package extension it is what takes the layout, so that a function that is
+// Of extform and of the packages below extensions it is what takes the layout, so that a function that is
 // added later counts by itself: with the layout every file can be found.
 func extUse(module string, o types.Object) string {
 	if o == nil || o.Pkg() == nil {
 		return ""
 	}
 	isLayout := func(t types.Type) bool { return namedPath(t) == module+"/internal/layout.Layout" }
-	switch strings.TrimPrefix(o.Pkg().Path(), module+"/internal/") {
-	case "extension":
+	pkg := strings.TrimPrefix(o.Pkg().Path(), module+"/internal/")
+	if strings.HasPrefix(pkg, "extensions/") {
+		pkg = "extform"
+	}
+	switch pkg {
+	case "extform":
 		switch o := o.(type) {
 		case *types.Func:
 			for i := range o.Signature().Params().Len() {
 				if isLayout(o.Signature().Params().At(i).Type()) {
-					return "extension." + o.Name()
+					return o.Pkg().Name() + "." + o.Name()
 				}
 			}
 		case *types.TypeName:
 			if s, ok := o.Type().Underlying().(*types.Struct); ok {
 				for i := range s.NumFields() {
 					if s.Field(i).Exported() && isLayout(s.Field(i).Type()) {
-						return "extension." + o.Name()
+						return o.Pkg().Name() + "." + o.Name()
 					}
 				}
 			}

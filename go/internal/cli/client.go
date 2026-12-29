@@ -13,7 +13,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/textfmt"
@@ -50,10 +50,10 @@ func (c socketClient) Call(req api.Request) (api.Response, error) {
 	switch req.Op {
 	case opConfirm:
 		wait = confirmAnswerTimeout
-	case extension.OpReport, extension.OpReportSend, extension.OpReportTried:
+	case extform.OpReport, extform.OpReportSend, extform.OpReportTried:
 		wait = reportAnswerTimeout
-	case extension.OpLook: // a version may be fetched for it
-		wait = extension.FetchLimit + api.AnswerWait
+	case extform.OpLook: // a version may be fetched for it
+		wait = extform.FetchLimit + api.AnswerWait
 	}
 	// The wait for the answer is counted from the start of the request; the
 	// connect has its own, shorter bound inside it.

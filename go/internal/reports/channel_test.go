@@ -9,7 +9,7 @@ import (
 
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/envelope"
@@ -22,7 +22,7 @@ var ship = ipc.Extension("ship")
 func channelled(t *testing.T, run string, off bool) *world {
 	t.Helper()
 	w := &world{t: t, given: map[string][]reportdoc.Report{}, orgs: map[string]string{"org-w": "work"},
-		ends: func(string) extension.Outcome { return extension.Outcome{End: extension.Done} }}
+		ends: func(string) extform.Outcome { return extform.Outcome{End: extform.Done} }}
 	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}, HostClock: true}, w, coretest.Extensions(), &fresh{w})
 	w.Settle()
 	dir := filepath.Join(w.Layout.Home, "ship")
@@ -33,7 +33,7 @@ func channelled(t *testing.T, run string, off bool) *world {
 		"service": {"run": ["sh"], "channel": "stdio"}, "report": {"every": "1h", "timeout": "90s"`+run+`}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := coretest.SaveExtension(w.Layout, "ship", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}, ServiceAsked: true, ServiceOff: off,
+	if err := coretest.SaveExtension(w.Layout, "ship", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir}, ServiceAsked: true, ServiceOff: off,
 		Report: &manifest.ReportChoice{On: true, Every: time.Hour}}); err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,7 @@ import (
 	"nestbox/internal/core/installed"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/messaging"
 )
@@ -24,14 +24,14 @@ func (w *world) install(name, handling, task string, folders ...string) string {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	rec := extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/" + name},
-		Messages: &extension.Sending{Credential: hash, Folders: folders, Handling: handling, Task: task}}
+	rec := extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: "/x/" + name},
+		Messages: &extform.Sending{Credential: hash, Folders: folders, Handling: handling, Task: task}}
 	if err := coretest.SaveExtension(lay, name, rec); err != nil {
 		w.t.Fatal(err)
 	}
 	core.Extensions(w.c).Changed(name)
 	w.h.Settle()
-	return extension.Credential(lay, name)
+	return extform.Credential(lay, name)
 }
 
 // apiSend is nestbox api send as a program outside any session runs it.
@@ -50,9 +50,9 @@ func (w *world) apiSend(a inbox.APISendArgs) (inbox.APISendReply, *api.Error) {
 func TestAnExtensionSendsToTheFoldersChosenForItWithItsCredentialAndToNoOther(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{keep: true})
-	cred := w.install("backup", extension.HandlingData, "", "notes")
+	cred := w.install("backup", extform.HandlingData, "", "notes")
 	got, e := w.apiSend(inbox.APISendArgs{From: "backup", Credential: cred, Text: "backup failed", ID: "run-1"})
-	if e != nil || got.Schema != extension.APISendSchema || got.Delivery != inbox.DeliveryWaits {
+	if e != nil || got.Schema != extform.APISendSchema || got.Delivery != inbox.DeliveryWaits {
 		t.Fatalf("send: %+v %v", got, e)
 	}
 	row := w.read(got.ID)
@@ -78,7 +78,7 @@ func TestAnExtensionSendsToTheFoldersChosenForItWithItsCredentialAndToNoOther(t 
 		t.Fatalf("rejected %d, kept %d", n, len(w.kept))
 	}
 	// Without a target it belongs to no folder, however many it may send to.
-	cred2 := w.install("two", extension.HandlingData, "", "notes", "web")
+	cred2 := w.install("two", extform.HandlingData, "", "notes", "web")
 	if _, e := w.apiSend(inbox.APISendArgs{From: "two", Credential: cred2, Text: "x"}); e != nil {
 		t.Fatalf("no target: %+v", e)
 	}
@@ -93,7 +93,7 @@ func TestAnExtensionsMessageComesInWhereTheFolderSubscribesToItAsTheUserChoseToT
 		folderOf("web", `{from = "extension:ci", way = "next_turn", session = "web/1"}`)})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
-	cred := w.install("backup", extension.HandlingData, "", "notes")
+	cred := w.install("backup", extform.HandlingData, "", "notes")
 	got, e := w.apiSend(inbox.APISendArgs{From: "backup", Credential: cred, To: "notes", Text: "backup failed"})
 	if e != nil || got.Delivery != inbox.DeliverySubscribed {
 		t.Fatalf("send: %+v %v", got, e)
@@ -107,7 +107,7 @@ func TestAnExtensionsMessageComesInWhereTheFolderSubscribesToItAsTheUserChoseToT
 		t.Fatalf("data brought in whole: %s", s)
 	}
 	// A task carries the user's words.
-	ci := w.install("ci", extension.HandlingTask, "find the cause and tell me", "web")
+	ci := w.install("ci", extform.HandlingTask, "find the cause and tell me", "web")
 	task, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: ci, To: "web", Text: "build 41 failed"})
 	if e != nil {
 		t.Fatal(e)
@@ -121,8 +121,8 @@ func TestAnExtensionsMessageComesInWhereTheFolderSubscribesToItAsTheUserChoseToT
 		t.Fatalf("a task brought in: %s", s)
 	}
 	// A request reads as one from an extension.
-	w.install("ci", extension.HandlingRequest, "", "web")
-	if _, e = w.apiSend(inbox.APISendArgs{From: "ci", Credential: extension.Credential(w.c.Layout(), "ci"), To: "web", Text: "run the tests"}); e != nil {
+	w.install("ci", extform.HandlingRequest, "", "web")
+	if _, e = w.apiSend(inbox.APISendArgs{From: "ci", Credential: extform.Credential(w.c.Layout(), "ci"), To: "web", Text: "run the tests"}); e != nil {
 		t.Fatal(e)
 	}
 	contains(t, w.turn("web", "b"), "type: request from an extension]")
@@ -132,7 +132,7 @@ func TestOneMessageLoweredToDataComesInAsInformationOnlyAndCannotBeRaised(t *tes
 	t.Parallel()
 	w := newWorld(t, opt{folders: folderOf("web", `{from = "extension:ci", way = "next_turn", session = "web/1"}`)})
 	w.open("b", "web", "1")
-	ci := w.install("ci", extension.HandlingTask, "find the cause and tell me", "web")
+	ci := w.install("ci", extform.HandlingTask, "find the cause and tell me", "web")
 	// Lowered: data, without the user's words, and kept so on the message.
 	low, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: ci, To: "web", Text: "the answer is 42", Handling: "data"})
 	if e != nil {
@@ -170,7 +170,7 @@ func TestASessionRepliesToAnExtensionsMessageWhichIsThenDoneAndTheExtensionAnswe
 	t.Parallel()
 	w := newWorld(t, opt{folders: toFirst})
 	w.open("a", "notes", "1")
-	cred := w.install("ci", extension.HandlingRequest, "", "notes")
+	cred := w.install("ci", extform.HandlingRequest, "", "notes")
 	got, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "notes", Text: "which branch?"})
 	if e != nil {
 		t.Fatal(e)
@@ -210,8 +210,8 @@ func TestASessionRepliesToAnExtensionsMessageWhichIsThenDoneAndTheExtensionAnswe
 	contains(t, turn, `· type: data · reply to `+reply+` "main"]`)
 	lacks(t, turn, "request from an extension")
 	w.ack("notes", "a")
-	w.install("ci", extension.HandlingTask, "send build to extension:ci", "notes")
-	again, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: extension.Credential(w.c.Layout(), "ci"), ReplyTo: reply, Text: "built twice"})
+	w.install("ci", extform.HandlingTask, "send build to extension:ci", "notes")
+	again, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: extform.Credential(w.c.Layout(), "ci"), ReplyTo: reply, Text: "built twice"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -233,7 +233,7 @@ func TestAnExtensionReportsToAnOpenSessionThatCalledItWhateverItsFolder(t *testi
 	w := newWorld(t, opt{})
 	w.open("a", "web", "1")
 	w.open("b", "web", "2")
-	cred := w.install("ci", extension.HandlingData, "", "notes")
+	cred := w.install("ci", extform.HandlingData, "", "notes")
 	w.c.Notify(installed.NotifyCalled, installed.Called{Extension: "ci", Session: "a"})
 	w.h.Settle()
 	if _, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "web/1", Text: "done"}); e != nil {

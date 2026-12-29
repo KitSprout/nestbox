@@ -13,7 +13,8 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
@@ -41,16 +42,16 @@ esac
 
 // demo installs the demonstration extension in a home folder and gives the
 // environment its commands run in.
-func demo(t *testing.T, allowed map[string]extension.Allowed) console.Env {
+func demo(t *testing.T, allowed map[string]extform.Allowed) console.Env {
 	t.Helper()
 	home := t.TempDir()
 	if allowed == nil { // asked about, and nowhere
-		allowed = map[string]extension.Allowed{"say": {}}
+		allowed = map[string]extform.Allowed{"say": {}}
 	}
 	writeExtension(t, home, "demo", demoManifest, map[string]string{"demo.sh": demoScript})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	if err := coretest.SaveExtension(lay, "demo", extension.Record{Allowed: allowed,
-		Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "demo")}}); err != nil {
+	if err := coretest.SaveExtension(lay, "demo", extform.Record{Allowed: allowed,
+		Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(home, "demo")}}); err != nil {
 		t.Fatal(err)
 	}
 	return console.Env{Decls: extensionDecls(), Client: extWarden{t: t, lay: lay}, Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600), Host: func() string { return "studio" },
@@ -113,26 +114,26 @@ func TestWhoMayRunAnExtensionsCommand(t *testing.T) {
 		name              string
 		terminal          bool
 		who               coretest.RunCaller
-		allowed           extension.Allowed
+		allowed           extform.Allowed
 		args, out, errOut string
 		code              int
 	}{
-		{"a script's query", false, coretest.RunCaller{}, extension.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
-		{"a script's action", false, coretest.RunCaller{}, extension.Allowed{}, "demo say x", "", noTerminal, 3},
-		{"a person's action", true, coretest.RunCaller{}, extension.Allowed{}, "demo say x", "user says x\n", "", 0},
-		{"a session's query", false, web, extension.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
-		{"a session's action", true, web, extension.Allowed{}, "demo say x", "", refused, 3},
-		{"allowed everywhere", false, web, extension.Allowed{All: true}, "demo say x", "session says x\n", "", 0},
-		{"allowed here", false, web, extension.Allowed{Folders: []string{"web"}}, "demo say x", "session says x\n", "", 0},
-		{"allowed elsewhere", false, web, extension.Allowed{Folders: []string{"docs"}}, "demo say x", "", refused, 3},
-		{"one opened by hand counts as its folder", false, byHand, extension.Allowed{Folders: []string{"web"}}, "demo say x", "session says x\n", "", 0},
-		{"the former tick of those opened by hand counts for nothing", false, byHand, extension.Allowed{}, "demo say x", "", refused, 3},
-		{"one opened by hand elsewhere", false, hand, extension.Allowed{All: true}, "demo say x", "", outside, 3},
-		{"its query", false, hand, extension.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
-		{"a session that is not known", false, coretest.RunCaller{Session: true}, extension.Allowed{All: true}, "demo say x", "", refused, 3},
-		{"a session's change", true, web, extension.Allowed{All: true}, "demo log in", "", noTerminal, 3},
+		{"a script's query", false, coretest.RunCaller{}, extform.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
+		{"a script's action", false, coretest.RunCaller{}, extform.Allowed{}, "demo say x", "", noTerminal, 3},
+		{"a person's action", true, coretest.RunCaller{}, extform.Allowed{}, "demo say x", "user says x\n", "", 0},
+		{"a session's query", false, web, extform.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
+		{"a session's action", true, web, extform.Allowed{}, "demo say x", "", refused, 3},
+		{"allowed everywhere", false, web, extform.Allowed{All: true}, "demo say x", "session says x\n", "", 0},
+		{"allowed here", false, web, extform.Allowed{Folders: []string{"web"}}, "demo say x", "session says x\n", "", 0},
+		{"allowed elsewhere", false, web, extform.Allowed{Folders: []string{"docs"}}, "demo say x", "", refused, 3},
+		{"one opened by hand counts as its folder", false, byHand, extform.Allowed{Folders: []string{"web"}}, "demo say x", "session says x\n", "", 0},
+		{"the former tick of those opened by hand counts for nothing", false, byHand, extform.Allowed{}, "demo say x", "", refused, 3},
+		{"one opened by hand elsewhere", false, hand, extform.Allowed{All: true}, "demo say x", "", outside, 3},
+		{"its query", false, hand, extform.Allowed{}, "demo list -q --all", "one\ntwo\n", "", 0},
+		{"a session that is not known", false, coretest.RunCaller{Session: true}, extform.Allowed{All: true}, "demo say x", "", refused, 3},
+		{"a session's change", true, web, extform.Allowed{All: true}, "demo log in", "", noTerminal, 3},
 	} {
-		env := demo(t, map[string]extension.Allowed{"say": c.allowed, "log in": c.allowed})
+		env := demo(t, map[string]extform.Allowed{"say": c.allowed, "log in": c.allowed})
 		env.Terminal, env.Client = c.terminal, extWarden{t: t, lay: env.Layout, who: c.who}
 		if code, out, errOut := runDemo(env, strings.Fields(c.args)...); code != c.code || out != c.out || errOut != c.errOut {
 			t.Errorf("%s: exit %d %q %q, want %d %q %q", c.name, code, out, errOut, c.code, c.out, c.errOut)
@@ -165,7 +166,7 @@ func TestNothingIsRunWithoutTheWardensAnswer(t *testing.T) {
 // command was declared otherwise.
 func TestACommandIsShownAsTheAnswerDeclaresIt(t *testing.T) {
 	env := demo(t, nil)
-	env.Client = extWarden{t: t, lay: env.Layout, answers: func(r *extension.RunReply) { r.Output, r.RowsOf = nil, "" }}
+	env.Client = extWarden{t: t, lay: env.Layout, answers: func(r *extrun.RunReply) { r.Output, r.RowsOf = nil, "" }}
 	if code, out, errOut := runDemo(env, "demo", "list", "--all"); code != 0 || !strings.HasPrefix(out, "one\t1536\t") {
 		t.Errorf("one that gives no rows any more: %d %q %q", code, out, errOut)
 	}

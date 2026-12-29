@@ -13,7 +13,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extrun"
 	"nestbox/internal/manifest"
 	"nestbox/internal/proc"
 	"nestbox/internal/textfmt"
@@ -42,10 +42,10 @@ func Run(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError,
 			Message: "The current folder cannot be read: " + err.Error() + "."})
 	}
-	args := extension.RunArgs{Extension: c.Ext.Name, Command: c.ExtCommand.Name}.Given(flags, p.Args).
+	args := extrun.RunArgs{Extension: c.Ext.Name, Command: c.ExtCommand.Name}.Given(flags, p.Args).
 		From(dir, r.Env.Environ(), r.Env.Clock.Now(), r.Zone)
-	var run extension.RunReply
-	switch e := ask(r, extension.OpRun, args, &run); {
+	var run extrun.RunReply
+	switch e := ask(r, extrun.OpRun, args, &run); {
 	case e != nil && e.Code == api.CodeBadArgs:
 		return r.Usage(&c, "%s", e.Message)
 	case e != nil:
@@ -67,7 +67,7 @@ func OwnTerminal(r *console.Run) *api.Error {
 		Message: "N" + decl.NotOwnTerminal[1:] + "; run it in your own terminal on the host."}
 }
 
-func start(r *console.Run, c console.Command, run extension.RunReply) int {
+func start(r *console.Run, c console.Command, run extrun.RunReply) int {
 	do := run.Start(r.Env.Environ())
 	do.Stdin, do.Stderr, do.Clock = r.Env.Stdin, r.Env.Stderr, r.Env.Clock
 	do.Apart = run.Kind == manifest.Query || !r.Env.Terminal
@@ -141,7 +141,7 @@ func start(r *console.Run, c console.Command, run extension.RunReply) int {
 
 // emitFailure is the JSON error object of a program that failed, with what it
 // said on standard error.
-func emitFailure(r *console.Run, res extension.Result, name string) int {
+func emitFailure(r *console.Run, res extrun.Result, name string) int {
 	e := &api.Error{Code: codeExtension, Exit: res.Code, Message: res.Reason()}
 	if e.Message == "" {
 		e.Message = name + " failed and gave no reason"

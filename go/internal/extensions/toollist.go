@@ -10,7 +10,8 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/listing"
+	"nestbox/internal/extform"
 )
 
 // toolLists gives each tool process its list of tools, and holds the request of
@@ -32,7 +33,7 @@ type heldList struct {
 
 func newToolLists(c core.Core, b *book) *toolLists {
 	l := &toolLists{c: c, book: b, held: map[int]heldList{}, alive: func(pid int) bool { return syscall.Kill(pid, 0) != syscall.ESRCH }}
-	c.Handle(extension.OpToolsList, func(call *core.Call) {
+	c.Handle(extform.OpToolsList, func(call *core.Call) {
 		call.Later()
 		b.Fresh("", func() { l.asked(call) }) // one changed by hand since the last list is seen
 	})
@@ -48,7 +49,7 @@ func newToolLists(c core.Core, b *book) *toolLists {
 }
 
 func (l *toolLists) asked(call *core.Call) {
-	var a extension.ToolsListArgs
+	var a extform.ToolsListArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
@@ -56,7 +57,7 @@ func (l *toolLists) asked(call *core.Call) {
 	for pid, h := range l.held { // one request to a process, and none for one that ended
 		if pid == call.Caller.PID || !l.alive(pid) {
 			delete(l.held, pid)
-			h.call.Reply(extension.ToolsListReply{Mark: h.mark})
+			h.call.Reply(extform.ToolsListReply{Mark: h.mark})
 		}
 	}
 	now := l.listOf(call)
@@ -87,9 +88,9 @@ func (l *toolLists) look() {
 	}
 }
 
-func (l *toolLists) listOf(call *core.Call) extension.ToolsListReply {
+func (l *toolLists) listOf(call *core.Call) extform.ToolsListReply {
 	folder, place := call.Place()
-	r := extension.ToolsListReply{Tools: extension.ToolsAt(l.c.Declarations(), l.book.list, folder, place)}
+	r := extform.ToolsListReply{Tools: listing.ToolsAt(l.c.Declarations(), l.book.list, folder, place)}
 	b, _ := json.Marshal(r.Tools)
 	sum := sha256.Sum256(b)
 	r.Mark = hex.EncodeToString(sum[:8])

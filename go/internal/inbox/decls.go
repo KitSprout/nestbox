@@ -8,7 +8,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/convert"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
@@ -237,10 +237,10 @@ type WriteReply struct {
 	ID       string `json:"id"`
 	Delivery string `json:"delivery"`
 	// Next is what nestbox does next with it; nil when nothing is planned as things stand.
-	Next *extension.Next `json:"next"`
+	Next *extform.Next `json:"next"`
 	// ReplyNext is the step of an answer to a message that a session sent; nil where it
 	// would wait until somebody takes it.
-	ReplyNext *extension.Next `json:"reply_next,omitempty"`
+	ReplyNext *extform.Next `json:"reply_next,omitempty"`
 	// NotSupported says the target is on another host: the message is
 	// kept, and carrying it is not supported yet.
 	NotSupported bool `json:"not_supported,omitempty"`

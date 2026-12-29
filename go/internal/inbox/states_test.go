@@ -12,7 +12,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
@@ -624,7 +624,7 @@ func TestALookEndsWithAClaimAndRepliesOfAnotherAccountAreNotShown(t *testing.T) 
 func TestWhatARemovedExtensionWasToBeToldIsDeleted(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
-	w.ends = func(handover.Task) extension.Outcome { return extension.Outcome{Reason: "offline"} }
+	w.ends = func(handover.Task) extform.Outcome { return extform.Outcome{Reason: "offline"} }
 	cred := w.takes("ci", []string{"status"})
 	r, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "notes", Text: "x"})
 	if e != nil {

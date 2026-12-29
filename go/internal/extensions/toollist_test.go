@@ -14,11 +14,12 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 	"nestbox/internal/manifest"
 )
 
-func listedNames(r extension.ToolsListReply) (out []string) {
+func listedNames(r extform.ToolsListReply) (out []string) {
 	for _, t := range r.Tools {
 		out = append(out, t.Name)
 	}
@@ -26,7 +27,7 @@ func listedNames(r extension.ToolsListReply) (out []string) {
 }
 
 // addActs installs an extension with a query and an action, let run as allowed.
-func (w *world) addActs(allowed extension.Allowed) {
+func (w *world) addActs(allowed extform.Allowed) {
 	w.t.Helper()
 	dir := filepath.Join(w.Layout.Home, "acts")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -38,8 +39,8 @@ func (w *world) addActs(allowed extension.Allowed) {
 		{"name": "log in", "kind": "change", "brief": "log in", "run": ["sh"]}]}`), 0o600); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := coretest.SaveExtension(w.Layout, "acts", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir},
-		Allowed: map[string]extension.Allowed{"do": allowed}}); err != nil {
+	if err := coretest.SaveExtension(w.Layout, "acts", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir},
+		Allowed: map[string]extform.Allowed{"do": allowed}}); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -48,7 +49,7 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 	w := newWorld(t)
 	ask := func(c core.Caller, mark string) chan api.Response {
 		got := make(chan api.Response, 1)
-		req, err := api.NewPluginRequest(extension.OpToolsList, "", extension.ToolsListArgs{Mark: mark})
+		req, err := api.NewPluginRequest(extform.OpToolsList, "", extform.ToolsListArgs{Mark: mark})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +57,7 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 		w.Settle()
 		return got
 	}
-	read := func(name string, ch chan api.Response) (r extension.ToolsListReply) {
+	read := func(name string, ch chan api.Response) (r extform.ToolsListReply) {
 		t.Helper()
 		select {
 		case resp := <-ch:
@@ -86,21 +87,21 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 	}
 	inWeb, inDocs := ask(web, first.Mark), ask(docs, read("docs", ask(docs, "")).Mark)
 	silent("unchanged", inWeb)
-	install := func(allowed extension.Allowed) {
+	install := func(allowed extform.Allowed) {
 		w.addActs(allowed)
 		core.Extensions(w.c).Changed("acts")
 		w.Settle()
 	}
-	install(extension.Allowed{All: true})
+	install(extform.Allowed{All: true})
 	a, b := read("web after the add", inWeb), read("docs after the add", inDocs)
-	for _, l := range []extension.ToolsListReply{a, b} {
+	for _, l := range []extform.ToolsListReply{a, b} {
 		if n := strings.Join(listedNames(l), " "); !strings.Contains(n, "ext_acts_look") || !strings.Contains(n, "ext_acts_do") {
 			t.Errorf("after the add: %s", n)
 		}
 	}
 	// Unticked for one folder, its sessions alone lose the action.
 	inWeb, inDocs = ask(web, a.Mark), ask(docs, b.Mark)
-	install(extension.Allowed{Folders: []string{"docs"}})
+	install(extform.Allowed{Folders: []string{"docs"}})
 	if n := listedNames(read("web after the untick", inWeb)); slices.Contains(n, "ext_acts_do") || !slices.Contains(n, "ext_acts_look") {
 		t.Errorf("web after the untick: %v", n)
 	}
@@ -119,7 +120,7 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 	read("the process that ended", left)
 	// What was held is no request's time.
 	for _, r := range w.Logs.Records() {
-		if r.Op == "core.request" && r.Folder == "docs" && strings.Contains(fmt.Sprint(r.Attrs), extension.OpToolsList) {
+		if r.Op == "core.request" && r.Folder == "docs" && strings.Contains(fmt.Sprint(r.Attrs), extform.OpToolsList) {
 			timed++
 		}
 	}
@@ -134,9 +135,9 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 		t.Errorf("by hand: %v", n)
 	}
 	// It goes to a listed folder, and its next call tells; then the folder goes.
-	install(extension.Allowed{All: true})
+	install(extform.Allowed{All: true})
 	call := func() {
-		w.Call(hand, false, extension.OpRun, extension.RunArgs{Extension: "acts", Command: "look"})
+		w.Call(hand, false, extrun.OpRun, extrun.RunArgs{Extension: "acts", Command: "look"})
 		w.Settle()
 	}
 	held := ask(hand, outside.Mark)

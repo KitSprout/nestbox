@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -54,7 +54,7 @@ type Host interface {
 	// over; false where nothing waits for it.
 	Acknowledged(name, id string, said ack.Said) bool
 	// Says keeps what the run pid says of itself.
-	Says(name string, pid int, change func(*extension.Says))
+	Says(name string, pid int, change func(*extform.Says))
 	// Opened is told that the channel of the extension name is open.
 	Opened(name string)
 }
@@ -92,7 +92,7 @@ type line struct {
 
 // handed is something that the program was handed and has said nothing of.
 type handed struct {
-	done func(extension.Outcome)
+	done func(extform.Outcome)
 	late *core.Timer
 }
 
@@ -100,7 +100,7 @@ type handed struct {
 type waiting struct {
 	e     envelope.Envelope
 	limit time.Duration
-	done  func(extension.Outcome)
+	done  func(extform.Outcome)
 	late  *core.Timer
 }
 
@@ -198,16 +198,16 @@ func (x *Channels) end(l *line, p ipc.ServiceProc) {
 	delete(x.of, l.name)
 	l.again.Stop()
 	x.writeStray(l.name)
-	o := extension.Outcome{End: extension.Fault, Reason: "its background service ended without saying what became of it"}
+	o := extform.Outcome{End: extform.Fault, Reason: "its background service ended without saying what became of it"}
 	if l.stopping || p.Asked || p.State == ipc.StateRunning {
-		o = extension.Outcome{End: extension.Later, Reason: "its background service was stopped"}
+		o = extform.Outcome{End: extform.Later, Reason: "its background service was stopped"}
 	}
 	for id := range l.handed {
 		l.finish(id, o)
 	}
 }
 
-func (l *line) finish(id string, o extension.Outcome) {
+func (l *line) finish(id string, o extform.Outcome) {
 	if h := l.handed[id]; h != nil {
 		delete(l.handed, id)
 		h.late.Stop()
@@ -340,15 +340,15 @@ func (x *Channels) wrote(m ipc.Message) (asks bool) {
 	case *envelope.Health:
 		if l != nil {
 			at := x.c.Now().UTC()
-			x.host.Says(name, l.pid, func(s *extension.Says) {
-				s.Health = &extension.Health{State: body.State, Message: ack.Line(body.Message), At: at}
+			x.host.Says(name, l.pid, func(s *extform.Says) {
+				s.Health = &extform.Health{State: body.State, Message: ack.Line(body.Message), At: at}
 			})
 		}
 	case *envelope.Page:
 		if _, err := manifest.PageAddress(body.URL); err != nil {
 			x.answer(l, e.ID, envelope.Answer{Error: envelope.Refuse(envelope.BadArguments, "url: %v", err)})
 		} else if l != nil {
-			x.host.Says(name, l.pid, func(s *extension.Says) { s.Page = body.URL })
+			x.host.Says(name, l.pid, func(s *extform.Says) { s.Page = body.URL })
 		}
 	default:
 		q := x.asked[name]
@@ -533,15 +533,15 @@ func (x *Channels) wait(name string, w *waiting, why string) {
 	x.waits[name] = append(x.waits[name], w)
 	w.late = x.c.At(x.c.Now().Add(helloWait), core.Act, "extensions.channel_waits", func() {
 		x.waits[name] = slices.DeleteFunc(x.waits[name], func(o *waiting) bool { return o == w })
-		w.done(extension.Outcome{End: extension.Later, Reason: why})
+		w.done(extform.Outcome{End: extform.Later, Reason: why})
 	})
 }
 
 // Hand gives the program something that it acknowledges within limit, once its channel is
 // open; done gets what became of it, once.
-func (x *Channels) Hand(name string, e envelope.Envelope, limit time.Duration, done func(extension.Outcome)) {
+func (x *Channels) Hand(name string, e envelope.Envelope, limit time.Duration, done func(extform.Outcome)) {
 	l := x.of[name]
-	later := func(why string) { done(extension.Outcome{End: extension.Later, Reason: why}) }
+	later := func(why string) { done(extform.Outcome{End: extform.Later, Reason: why}) }
 	switch {
 	case l == nil:
 		x.wait(name, &waiting{e: e, limit: limit, done: done}, "its background service does not run")
@@ -559,15 +559,15 @@ func (x *Channels) Hand(name string, e envelope.Envelope, limit time.Duration, d
 	h := &handed{done: done}
 	l.handed[e.ID] = h
 	h.late = x.c.At(x.c.Now().Add(limit), core.Act, "extensions.handed", func() {
-		l.finish(e.ID, extension.Outcome{End: extension.Fault, Reason: "its background service did not say what became of it within " + limit.String()})
+		l.finish(e.ID, extform.Outcome{End: extform.Fault, Reason: "its background service did not say what became of it within " + limit.String()})
 	})
 	x.write(l, e, func(code string) {
-		o := extension.Outcome{End: extension.Later, Reason: "its background service does not read its channel"}
+		o := extform.Outcome{End: extform.Later, Reason: "its background service does not read its channel"}
 		switch code {
 		case ipc.CodeNoChannel:
 			o.Reason = "its background service has ended"
 		case ipc.CodeLineTooLong, ipc.CodeBadLine:
-			o = extension.Outcome{End: extension.Fault, Reason: "it is too long for the channel of its background service"}
+			o = extform.Outcome{End: extform.Fault, Reason: "it is too long for the channel of its background service"}
 		case ipc.CodeNotSent:
 			o.Reason = "it could not be written to its background service"
 		}
@@ -578,6 +578,6 @@ func (x *Channels) Hand(name string, e envelope.Envelope, limit time.Duration, d
 // Said takes what the extension said of something it was handed, whichever way it said it.
 func (x *Channels) Said(name, id string, said ack.Said) {
 	if l := x.of[name]; l != nil {
-		l.finish(id, extension.OutcomeOf(said))
+		l.finish(id, extform.OutcomeOf(said))
 	}
 }

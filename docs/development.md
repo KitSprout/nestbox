@@ -137,7 +137,7 @@ listed extensions in English and Traditional Chinese with Python 3's standard li
   the documents, and stops the build at a part of a form it does not know, so change it together with the generator
   (`go/internal/docgen`). `assets/reference.css` and `assets/reference.js`
   (the filter) belong to these pages alone.
-- `extensions.html.tmpl` is the page of the listed extensions, made from `go/internal/extension/available.json`, the
+- `extensions.html.tmpl` is the page of the listed extensions, made from `go/internal/extform/available.json`, the
   file the program is built with. Each entry leads to the page the extension provides, its `homepage` or else its
   `repository`; the build makes none for it and fetches nothing. With an empty list there is no such page and no link
   to it. `--list <file>` takes another list, as the site's tests do.

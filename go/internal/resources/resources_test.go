@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
@@ -19,7 +21,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
@@ -28,8 +30,6 @@ import (
 	"nestbox/internal/resources"
 	"nestbox/internal/settings"
 	"nestbox/internal/sysinfo"
-
-	"golang.org/x/sys/unix"
 )
 
 const mb = 1 << 20
@@ -741,7 +741,7 @@ func TestTheLogOfAnExtensionsServiceIsMeasuredWithoutItsData(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(extdir.Head("notes", "1.0.0", "b")+`, "service": {"run": ["sh"]}}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := coretest.SaveExtension(lay, "notes", extension.Record{ServiceAsked: true, Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
+		if err := coretest.SaveExtension(lay, "notes", extform.Record{ServiceAsked: true, Source: extform.Source{Kind: extform.FromFolder, Address: dir}}); err != nil {
 			t.Fatal(err)
 		}
 		file(t, coretest.Start, lay.ServiceLog("extension", "notes"), 2*mb, 0)
@@ -754,7 +754,7 @@ func TestTheLogOfAnExtensionsServiceIsMeasuredWithoutItsData(t *testing.T) {
 	}
 	// The list of the extensions has the same figure.
 	var logs *int64
-	core.Extensions(r.p.c).Listed("notes", func(rows []extension.Listed, err error) {
+	core.Extensions(r.p.c).Listed("notes", func(rows []extform.Listed, err error) {
 		if err == nil && len(rows) == 1 && rows[0].Service != nil {
 			logs = rows[0].Service.LogsMB
 		}

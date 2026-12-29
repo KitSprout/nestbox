@@ -11,14 +11,14 @@ import (
 	"time"
 
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 	"nestbox/internal/manifest"
 )
 
 // speaker is an extension of interface 2 whose service has a channel, with the settings
 // server and token, a secret, and rest beside them in its manifest.
-func (w *world) speaker(rec extension.Record, rest string) {
+func (w *world) speaker(rec extform.Record, rest string) {
 	w.t.Helper()
 	dir := filepath.Join(w.Layout.Home, "pinger")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -32,7 +32,7 @@ func (w *world) speaker(rec extension.Record, rest string) {
 	if err := os.WriteFile(filepath.Join(dir, "run.sh"), []byte("sleep 1000\n"), 0o700); err != nil {
 		w.t.Fatal(err)
 	}
-	rec.Source, rec.ServiceAsked = extension.Source{Kind: extension.FromFolder, Address: dir}, true
+	rec.Source, rec.ServiceAsked = extform.Source{Kind: extform.FromFolder, Address: dir}, true
 	if err := coretest.SaveExtension(w.Layout, "pinger", rec); err != nil {
 		w.t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func (w *world) opens() {
 
 func TestAChannelOpensWithAHelloAndAnswersWhatItsProgramAsks(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, "")
+	w.speaker(extform.Record{}, "")
 	if specs, _, _ := w.Keeper.State(); specs[service].Channel != ipc.ChannelStdio {
 		t.Fatalf("the keeper is asked for no channel: %+v", specs[service])
 	}
@@ -121,7 +121,7 @@ func TestAChannelOpensWithAHelloAndAnswersWhatItsProgramAsks(t *testing.T) {
 
 func TestALineThatIsNoEnvelopeIsAnsweredAndLoggedAndTheChannelStaysOpen(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, "")
+	w.speaker(extform.Record{}, "")
 	w.opens()
 	w.heard()
 	w.wrote("starting ...", "", `{"protocol":2,"type":"config"`, `[1]`, `{"protocol":2,"type":"dance","id":"d1"}`, `{"protocol":2,"type":"notice","id":"n1","what":"stopping"}`)
@@ -157,7 +157,7 @@ func TestALineThatIsNoEnvelopeIsAnsweredAndLoggedAndTheChannelStaysOpen(t *testi
 
 func TestAThousandRequestsAreAnsweredInTheirOrderAndEveryOneOnce(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, "")
+	w.speaker(extform.Record{}, "")
 	w.opens()
 	w.heard()
 	var lines []string
@@ -178,7 +178,7 @@ func TestAThousandRequestsAreAnsweredInTheirOrderAndEveryOneOnce(t *testing.T) {
 
 func TestAProgramThatDoesNotAnswerTheHelloIsAProblemAndIsAskedAgain(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, "")
+	w.speaker(extform.Record{}, "")
 	first := w.heard()[0]["id"].(string)
 	w.Advance(29 * time.Second)
 	if e := w.listed(); e.State != "ok" || len(w.heard()) != 0 {
@@ -209,14 +209,14 @@ func TestAProgramThatDoesNotAnswerTheHelloIsAProblemAndIsAskedAgain(t *testing.T
 
 func TestSavingASettingTellsAProgramWithAChannelAndRestartsNothing(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, "")
+	w.speaker(extform.Record{}, "")
 	w.opens()
 	w.heard()
 	pid := w.Keeper.PIDOf(service)
 	// The environment of the login shell changed meanwhile, too.
 	w.plugin = "2.0.0"
 	w.environ()
-	w.speaker(extension.Record{Settings: map[string]string{"server": "two"}}, "")
+	w.speaker(extform.Record{Settings: map[string]string{"server": "two"}}, "")
 	got := w.heard()
 	if w.Keeper.PIDOf(service) != pid || !slices.Equal(types(got), []string{"config_changed"}) {
 		t.Fatalf("it runs as %d, before as %d, told %v", w.Keeper.PIDOf(service), pid, types(got))
@@ -243,7 +243,7 @@ func TestSavingASettingTellsAProgramWithAChannelAndRestartsNothing(t *testing.T)
 		t.Errorf("its next run gets %v", specs[service].Env)
 	}
 	// Another program is another run, which the one before is told of first.
-	w.speaker(extension.Record{Settings: map[string]string{"server": "two"}}, "")
+	w.speaker(extform.Record{Settings: map[string]string{"server": "two"}}, "")
 	w.opens()
 	w.heard()
 	pid = w.Keeper.PIDOf(service)
@@ -260,7 +260,7 @@ func TestSavingASettingTellsAProgramWithAChannelAndRestartsNothing(t *testing.T)
 
 func TestAProgramIsToldBeforeItIsStopped(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, "")
+	w.speaker(extform.Record{}, "")
 	w.opens()
 	w.heard()
 	w.rests("pinger")
@@ -270,7 +270,7 @@ func TestAProgramIsToldBeforeItIsStopped(t *testing.T) {
 	w.changed()
 	w.opens()
 	w.heard()
-	w.speaker(extension.Record{ServiceOff: true}, "")
+	w.speaker(extform.Record{ServiceOff: true}, "")
 	if got := types(w.heard()); !slices.Equal(got, []string{"config_changed", "stopping"}) || w.Keeper.PIDOf(service) != 0 {
 		t.Errorf("turned off it is told %v", got)
 	}
@@ -280,7 +280,7 @@ func TestAProgramIsToldBeforeItIsStopped(t *testing.T) {
 // answered the new hello; what a run that has ended asked for is done and not answered.
 func TestLinesOfBeforeAreAnsweredToTheRunThatWroteThem(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, "")
+	w.speaker(extform.Record{}, "")
 	w.opens()
 	w.heard()
 	old := w.Keeper.PIDOf(service)
@@ -305,7 +305,7 @@ func TestLinesOfBeforeAreAnsweredToTheRunThatWroteThem(t *testing.T) {
 
 func TestWhatAProgramSaysOfItselfCountsWhileItRuns(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, `, "page": {}`)
+	w.speaker(extform.Record{}, `, "page": {}`)
 	w.opens()
 	if e := w.listed(); e.Health != nil || e.Page == nil || e.Page.URL != "" {
 		t.Fatalf("before it said anything: %+v, %+v", e.Health, e.Page)
@@ -341,7 +341,7 @@ func TestWhatAProgramSaysOfItselfCountsWhileItRuns(t *testing.T) {
 // What stands in the lines, a secret's file among them, is in no log of nestbox's.
 func TestNothingOfTheChannelGoesIntoTheLog(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{Settings: map[string]string{"server": "quite-private"}}, "")
+	w.speaker(extform.Record{Settings: map[string]string{"server": "quite-private"}}, "")
 	if err := os.MkdirAll(w.Layout.ExtensionSecrets("pinger"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -364,11 +364,11 @@ func TestNothingOfTheChannelGoesIntoTheLog(t *testing.T) {
 // with a channel is, since its code can be another.
 func TestAChangeOfAServiceWithAChannelRestartsItOnlyWhereItsCodeIsTakenUpAnew(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{Allowed: map[string]extension.Allowed{}, Settings: map[string]string{}}, "")
+	w.speaker(extform.Record{Allowed: map[string]extform.Allowed{}, Settings: map[string]string{}}, "")
 	w.opens()
 	w.heard()
 	pid := w.Keeper.PIDOf(service)
-	p, e := w.propose(extension.KindSet, `{"extension":"pinger","choices":{"settings":{"server":"two"}}}`)
+	p, e := w.propose(extform.KindSet, `{"extension":"pinger","choices":{"settings":{"server":"two"}}}`)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -379,10 +379,10 @@ func TestAChangeOfAServiceWithAChannelRestartsItOnlyWhereItsCodeIsTakenUpAnew(t 
 	if got := types(w.heard()); w.Keeper.PIDOf(service) != pid || !slices.Equal(got, []string{"config_changed"}) {
 		t.Errorf("set: it runs as %d, before as %d, told %v", w.Keeper.PIDOf(service), pid, got)
 	}
-	if _, e := w.propose(extension.KindSet, `{"extension":"pinger","choices":{"health":{"every":"10m"}}}`); e == nil || !strings.Contains(e.Message, "has no health check of its own") {
+	if _, e := w.propose(extform.KindSet, `{"extension":"pinger","choices":{"health":{"every":"10m"}}}`); e == nil || !strings.Contains(e.Message, "has no health check of its own") {
 		t.Errorf("a check at an interval: %v", e)
 	}
-	p, e = w.propose(extension.KindUpdate, `{"extension":"pinger"}`)
+	p, e = w.propose(extform.KindUpdate, `{"extension":"pinger"}`)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -400,7 +400,7 @@ func TestAChangeOfAServiceWithAChannelRestartsItOnlyWhereItsCodeIsTakenUpAnew(t 
 func TestAProgramThatDoesNotReadIsNotAnswering(t *testing.T) {
 	w := newWorld(t)
 	w.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeChannelIn: {Code: ipc.CodeChannelFull, Error: "full"}}
-	w.speaker(extension.Record{}, "")
+	w.speaker(extform.Record{}, "")
 	w.Advance(time.Minute)
 	if e := w.listed(); e.State != "problem" || !strings.Contains(e.Reason, "does not answer on its channel") {
 		t.Errorf("%s %s", e.State, e.Reason)
@@ -417,9 +417,9 @@ func TestAProgramThatDoesNotReadIsNotAnswering(t *testing.T) {
 // One that goes on with the spec of before a change stays stopped while an update has it so.
 func TestAServiceThatWasToldOfAChangeIsNotStartedWhileAnUpdateHasItStopped(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, "")
+	w.speaker(extform.Record{}, "")
 	w.opens()
-	w.speaker(extension.Record{Settings: map[string]string{"server": "two"}}, "")
+	w.speaker(extform.Record{Settings: map[string]string{"server": "two"}}, "")
 	if !w.rests("pinger") {
 		t.Fatal("it was not stopped")
 	}
@@ -436,15 +436,15 @@ func TestAServiceThatWasToldOfAChangeIsNotStartedWhileAnUpdateHasItStopped(t *te
 
 func TestAProgramIsToldOfASecretThatWasGivenAnew(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{Allowed: map[string]extension.Allowed{}, Settings: map[string]string{}}, "")
+	w.speaker(extform.Record{Allowed: map[string]extform.Allowed{}, Settings: map[string]string{}}, "")
 	w.opens()
 	w.heard()
 	for i, value := range []string{"first", "second"} {
-		p, e := w.atTerminal(extension.KindSet, extension.SetContent{Extension: "pinger", Secrets: []string{"token"}})
+		p, e := w.atTerminal(extform.KindSet, extform.SetContent{Extension: "pinger", Secrets: []string{"token"}})
 		if e != nil {
 			t.Fatal(e)
 		}
-		if r := w.Call(coretest.Terminal(), true, extension.OpSecrets, extension.SecretsArgs{ID: p.ID, Values: map[string]string{"token": value}}); !r.OK {
+		if r := w.Call(coretest.Terminal(), true, extform.OpSecrets, extform.SecretsArgs{ID: p.ID, Values: map[string]string{"token": value}}); !r.OK {
 			t.Fatal(r.Error)
 		}
 		w.yes(p.ID)
@@ -458,7 +458,7 @@ func TestAProgramIsToldOfASecretThatWasGivenAnew(t *testing.T) {
 // Another run can have the process number of the one before, as after a restart of the computer.
 func TestWhatARunSaidIsNotTakenForTheWordOfOneWithTheSameNumber(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, "")
+	w.speaker(extform.Record{}, "")
 	w.opens()
 	w.wrote(says("health", "h", `,"state":"problem","message":"signed out"`))
 	w.Advance(time.Minute)
@@ -479,7 +479,7 @@ func TestWhatARunSaidIsNotTakenForTheWordOfOneWithTheSameNumber(t *testing.T) {
 
 func TestTheHelloThatAMistakeInTheManifestKeptBackComesOnceItIsRepaired(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, "")
+	w.speaker(extform.Record{}, "")
 	file := filepath.Join(w.Layout.Home, "pinger", manifest.File)
 	whole, _ := os.ReadFile(file)
 	if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
@@ -505,8 +505,8 @@ func TestTheHelloThatAMistakeInTheManifestKeptBackComesOnceItIsRepaired(t *testi
 // with the next change; one that changed before the hello was answered comes after it.
 func TestAConfigurationThatDidNotArriveIsToldLater(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, "")
-	w.speaker(extension.Record{Settings: map[string]string{"server": "two"}}, "")
+	w.speaker(extform.Record{}, "")
+	w.speaker(extform.Record{Settings: map[string]string{"server": "two"}}, "")
 	if got := types(w.heard()); !slices.Equal(got, []string{"hello"}) {
 		t.Fatalf("before the hello was answered: %v", got)
 	}
@@ -518,7 +518,7 @@ func TestAConfigurationThatDidNotArriveIsToldLater(t *testing.T) {
 		t.Fatalf("after it: %v", got)
 	}
 	w.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeChannelIn: {Code: ipc.CodeChannelFull, Error: "full"}}
-	w.speaker(extension.Record{Settings: map[string]string{"server": "three"}}, "")
+	w.speaker(extform.Record{Settings: map[string]string{"server": "three"}}, "")
 	for range 100 {
 		w.wrote("junk")
 	}
@@ -551,7 +551,7 @@ func (w *world) taken() (lines, words int) {
 // and its state says so until it pauses.
 func TestAProgramThatWritesWithoutAPauseIsHeldBackAndSaysSo(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, "")
+	w.speaker(extform.Record{}, "")
 	w.opens()
 	w.heard()
 	half := make([]string, ipc.ExtChannelWindow/2)
@@ -621,7 +621,7 @@ func TestAProgramThatWritesWithoutAPauseIsHeldBackAndSaysSo(t *testing.T) {
 // A request is dealt with once it is answered, so no more of them wait than may come.
 func TestARequestIsDealtWithOnceItIsAnswered(t *testing.T) {
 	w := newWorld(t)
-	w.speaker(extension.Record{}, "")
+	w.speaker(extform.Record{}, "")
 	w.opens()
 	w.heard()
 	total := 1 // the answer to the hello

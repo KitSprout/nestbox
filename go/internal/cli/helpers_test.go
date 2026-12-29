@@ -17,7 +17,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 )
 
 // safeBuffer is a buffer the prompt's reader may look into while the command
@@ -94,10 +94,10 @@ func (w *warden) asSession() {
 }
 
 func (w *warden) Call(req api.Request) (api.Response, error) {
-	if req.Op == extension.OpList && w.down == nil {
+	if req.Op == extform.OpList && w.down == nil {
 		// Whether a word is an extension's is asked before it is an unknown one, which
 		// counts as no request of the command's; there is none here.
-		return api.Reply(extension.Listing{Rows: []extension.Listed{}})
+		return api.Reply(extform.Listing{Rows: []extform.Listed{}})
 	}
 	w.calls = append(w.calls, req)
 	if w.down != nil {

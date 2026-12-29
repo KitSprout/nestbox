@@ -9,7 +9,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extcmd"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 )
 
 // aboutNestbox is the line at the head of the program's help.
@@ -385,7 +385,7 @@ func takesFields(c decl.Command) bool {
 func takesVerbose(c decl.Command) bool { return c.JSON != nil && !c.JSONLines && takesFields(c) }
 
 // extensionRows are the lines of the help's list of extensions.
-func extensionRows(list []extension.Listed) [][2]string {
+func extensionRows(list []extform.Listed) [][2]string {
 	var rows [][2]string
 	for _, x := range list {
 		brief := "problem; run 'nestbox extensions' to see it"

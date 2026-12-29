@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
@@ -29,7 +30,7 @@ const (
 // former is a record as those versions wrote it.
 type former struct {
 	V                   int                      `json:"v"`
-	Source              extension.Source         `json:"source"`
+	Source              extform.Source           `json:"source"`
 	Version             string                   `json:"version"`
 	Previous            string                   `json:"previous"`
 	Environment         string                   `json:"environment"`
@@ -58,8 +59,8 @@ type formerAllowed struct {
 	Folders []string `json:"folders"`
 }
 
-func (a formerAllowed) now() extension.Allowed {
-	return extension.Allowed{All: a.All, Folders: a.Folders}
+func (a formerAllowed) now() extform.Allowed {
+	return extform.Allowed{All: a.All, Folders: a.Folders}
 }
 
 // convertRecords makes a row of each record. The files go once the rows are written for
@@ -135,16 +136,16 @@ func readFormer(c decl.Conversion, file string) (r former, text []byte, err erro
 }
 
 // rowOf is the row that the record in file becomes.
-func rowOf(c decl.Conversion, file, name string) (extension.Row, error) {
-	out := extension.Row{Revision: 1}
+func rowOf(c decl.Conversion, file, name string) (extform.Row, error) {
+	out := extform.Row{Revision: 1}
 	r, _, err := readFormer(c, file)
 	if err != nil {
 		out.Unread = fmt.Sprintf("its record %s cannot be read", c.Place(file))
 		c.Changed(recordFiles, name, fmt.Sprintf("The record of the extension %s cannot be read, so what was chosen for it is not known; the file stays: %s.", name, c.Place(file)), true)
 		return out, nil
 	}
-	out.Record = extension.Record{Source: r.Source, Version: r.Version, Previous: r.Previous, Environment: r.Environment,
-		PreviousEnvironment: r.PreviousEnvironment, Settings: r.Settings, Allowed: map[string]extension.Allowed{}, Added: r.Added}
+	out.Record = extform.Record{Source: r.Source, Version: r.Version, Previous: r.Previous, Environment: r.Environment,
+		PreviousEnvironment: r.PreviousEnvironment, Settings: r.Settings, Allowed: map[string]extform.Allowed{}, Added: r.Added}
 	for action, a := range r.Allowed {
 		out.Allowed[action] = a.now()
 	}
@@ -162,11 +163,11 @@ func rowOf(c decl.Conversion, file, name string) (extension.Row, error) {
 	}
 	var takes []manifest.Take
 	if m := r.Messages; m != nil {
-		out.Messages = &extension.Sending{Credential: m.Credential, Folders: m.Folders, Handling: m.Handling, Task: m.Task, From: m.From.now()}
+		out.Messages = &extform.Sending{Credential: m.Credential, Folders: m.Folders, Handling: m.Handling, Task: m.Task, From: m.From.now()}
 		takes = m.Subscribe
 	}
 	out.Manifest = manifestOf(c, file, r, takes)
-	out.Unsettled, err = extension.LeftOf(layout.Layout{Data: c.Place("")}, name)
+	out.Unsettled, err = disk.LeftOf(layout.Layout{Data: c.Place("")}, name)
 	return out, err
 }
 
@@ -175,7 +176,7 @@ func rowOf(c decl.Conversion, file, name string) (extension.Row, error) {
 // what the user agreed to, what the record has of it.
 func manifestOf(c decl.Conversion, file string, r former, takes []manifest.Take) string {
 	dir := r.Source.Address
-	if r.Source.Kind != extension.FromFolder {
+	if r.Source.Kind != extform.FromFolder {
 		dir = filepath.Join(c.Place(path.Dir(file)), "versions", r.Version)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, manifest.File))

@@ -19,7 +19,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 )
 
 // cannedReply answers every operation with one reply of the warden's.
@@ -152,7 +152,7 @@ func TestEveryCommandOfAChangeAnswersWithTheChangeAsItIsShown(t *testing.T) {
 }
 
 func TestTheAnswersMadeWithoutTheWardenAreAsTheirFormSays(t *testing.T) {
-	defer extension.SetAvailable(extension.Available{Extensions: []extension.Offered{
+	defer extform.SetAvailable(extform.Available{Extensions: []extform.Offered{
 		{Name: "notes", Repository: "https://example.org/notes", Description: "Keeps notes."}}})()
 	for _, c := range commandsNamed("extensions available", "settings keys") {
 		for _, verbose := range []bool{false, true} {

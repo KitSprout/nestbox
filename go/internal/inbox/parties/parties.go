@@ -11,7 +11,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/records"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/rules"
@@ -180,7 +180,7 @@ func Resolve(c core.Core, w World, to string) (Resolved, bool) {
 	if to == "" {
 		return Resolved{Target: form.Target{Type: TargetNone}}, true
 	}
-	if name, ok := extension.Named(to); ok {
+	if name, ok := extform.Named(to); ok {
 		if _, sends := core.Extensions(c).Sending(name); sends {
 			return Resolved{Target: form.Target{Type: TargetExtension, Address: to}}, true
 		}

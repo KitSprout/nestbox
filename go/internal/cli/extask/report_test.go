@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"nestbox/internal/coretest/extdir"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
@@ -59,7 +59,7 @@ func TestAReportComesAtItsIntervalAnotherWithEachReadingOrNotAtAll(t *testing.T)
 
 func TestSetShowsWhatWasChosenForTheReportAndNoWhereNothingWas(t *testing.T) {
 	m := reporter(t, "")
-	x := &extension.Installed{Name: "notes", Manifest: m}
+	x := &extform.Installed{Name: "notes", Manifest: m}
 	if a, _, last, _ := show(t, m, x, esc); a.Report.On || !strings.Contains(last, "❯ Gets a report of this host  no\n") {
 		t.Errorf("a manifest in place that gained it: %+v\n%s", a.Report, last)
 	}
@@ -75,13 +75,13 @@ func TestSetShowsWhatWasChosenForTheReportAndNoWhereNothingWas(t *testing.T) {
 }
 
 func TestAVersionThatGainsTheReportAsks(t *testing.T) {
-	x := &extension.Installed{Name: "notes", Manifest: &manifest.Manifest{}}
-	g := extension.Gain(x, x.Manifest, reporter(t, ""))
+	x := &extform.Installed{Name: "notes", Manifest: &manifest.Manifest{}}
+	g := extform.Gain(x, x.Manifest, reporter(t, ""))
 	if !slices.Contains(g.Labels, "Gets a report of this host") || g.Record.Report == nil || !g.Record.Report.On || g.Record.Report.Every != time.Hour {
 		t.Errorf("gained: %+v", g)
 	}
 	x.Record.Report = &manifest.ReportChoice{Every: time.Hour}
-	if g := extension.Gain(x, x.Manifest, reporter(t, "")); len(g.Labels) != 0 || g.Record.Report.On {
+	if g := extform.Gain(x, x.Manifest, reporter(t, "")); len(g.Labels) != 0 || g.Record.Report.On {
 		t.Errorf("chosen before: %+v", g)
 	}
 }
@@ -89,7 +89,7 @@ func TestAVersionThatGainsTheReportAsks(t *testing.T) {
 func TestThePermissionsNameEverythingTheReportHolds(t *testing.T) {
 	var b strings.Builder
 	o := textfmt.New(&b, textfmt.Plain, 0)
-	Describe(o, "notes", extension.Source{Kind: extension.FromFolder}, reporter(t, ""), nil, "~/notes", "", nil)
+	Describe(o, "notes", extform.Source{Kind: extform.FromFolder}, reporter(t, ""), nil, "~/notes", "", nil)
 	got := strings.Join(strings.Fields(b.String()), " ")
 	if strings.Contains(got, "none needed") {
 		t.Errorf("described as needing nothing:\n%s", b.String())

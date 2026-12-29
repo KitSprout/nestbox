@@ -18,7 +18,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/disk"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
@@ -214,7 +214,7 @@ func (s *switching) lockExtensions(ctx context.Context) (release func(), err err
 		}
 		for _, n := range names {
 			if held[n] == nil {
-				if held[n], err = extension.LockExtension(ctx, s.lay, s.clk, n, func() {
+				if held[n], err = disk.LockExtension(ctx, s.lay, s.clk, n, func() {
 					fmt.Fprintf(s.errOut, "another command holds the extension %s; waiting for it\n", n)
 				}); err != nil {
 					return nil, err

@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"nestbox/internal/core"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
 )
@@ -44,26 +44,26 @@ func (m *Module) handling(msg Message, folder string) (how, task string) {
 	switch msg.Source.Type {
 	case SourceSession, SourceFolder:
 		if messaging.DataFor(m.c.Settings(), folder) {
-			return extension.HandlingData, ""
+			return extform.HandlingData, ""
 		}
 		return "", ""
 	case SourceExtension, SourcePerson:
-		if msg.Kind == KindReply || msg.Handling == extension.HandlingData {
-			return extension.HandlingData, ""
+		if msg.Kind == KindReply || msg.Handling == extform.HandlingData {
+			return extform.HandlingData, ""
 		}
 		name := msg.Source.ID
 		if msg.Source.Type == SourcePerson {
 			name = msg.Via // a person's message is handled as its extension's
 		}
 		s, _ := core.Extensions(m.c).Sending(name)
-		if s.Handling == extension.HandlingTask && strings.TrimSpace(s.Task) == "" {
-			return extension.HandlingData, ""
+		if s.Handling == extform.HandlingTask && strings.TrimSpace(s.Task) == "" {
+			return extform.HandlingData, ""
 		}
 		if s.Handling != "" {
 			return s.Handling, s.Task
 		}
 	}
-	return extension.HandlingData, ""
+	return extform.HandlingData, ""
 }
 
 // present is how a message is brought into a session of folder in

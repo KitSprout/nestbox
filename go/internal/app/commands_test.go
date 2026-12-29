@@ -21,7 +21,7 @@ import (
 	"nestbox/internal/core/refusal"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/folders"
 	"nestbox/internal/inbox"
 	"nestbox/internal/login"
@@ -137,8 +137,8 @@ func TestTheHelpSaysOfEveryKindOfChangeWhetherItCanBeUndone(t *testing.T) {
 	words := map[string]string{changes.KindSetting: "Settings", changes.KindClaudeSetting: "Claude Code settings", changes.KindMany: "Settings",
 		changes.KindDirectEdit: "Settings", folders.KindState: "enabling or disabling a folder", folders.KindExpiry: "expiries",
 		folders.KindAdd: "Adding", folders.KindRemove: "removing a folder", backup.KindRestore: "a restore", inbox.KindDelete: "a deletion", blocked.KindDelete: "a deletion",
-		change.KindRevert: "an earlier undoing", extension.KindSet: "what was chosen for an extension", extension.KindRemove: "removing a folder or an extension",
-		extension.KindAdd: "Adding", extension.KindUpdate: "an extension's update"}
+		change.KindRevert: "an earlier undoing", extform.KindSet: "what was chosen for an extension", extform.KindRemove: "removing a folder or an extension",
+		extform.KindAdd: "Adding", extform.KindUpdate: "an extension's update"}
 	for _, k := range decl.ChangeKindsOf(programDecls()) {
 		said, there := words[k.Name], can
 		if k.Undone == "" {

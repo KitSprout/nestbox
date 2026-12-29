@@ -8,7 +8,7 @@ import (
 
 	"nestbox/internal/cli/console"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/ipc"
 )
 
@@ -18,7 +18,7 @@ func paged(t *testing.T) (console.Env, *[]string) {
 	env := demo(t, nil)
 	writeExtension(t, env.Layout.Home, "dash", `{"interface": 2, "name": "dash", "version": "1.0.0", "brief": "a page",
 		"service": {"run": ["sh"], "channel": "stdio"}, "page": {}}`, nil)
-	if err := coretest.SaveExtension(env.Layout, "dash", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(env.Layout.Home, "dash")}, ServiceAsked: true}); err != nil {
+	if err := coretest.SaveExtension(env.Layout, "dash", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(env.Layout.Home, "dash")}, ServiceAsked: true}); err != nil {
 		t.Fatal(err)
 	}
 	opened := &[]string{}
@@ -31,11 +31,11 @@ func TestOpenOpensThePageThatTheServiceNames(t *testing.T) {
 	run := func(args ...string) (int, string, string) {
 		return runDemo(env, append([]string{"dash", "open"}, args...)...)
 	}
-	stand(env.Layout, "dash", extension.Stand{Service: extension.ServiceNote{State: ipc.StateBackoff}})
+	stand(env.Layout, "dash", extform.Stand{Service: extform.ServiceNote{State: ipc.StateBackoff}})
 	if code, out, errOut := run(); code != 1 || out != "" || errOut != "error: dash has no page now: its background service is not running (backoff)\n" {
 		t.Errorf("while it does not run: %d %q %q", code, out, errOut)
 	}
-	runs := extension.Stand{Service: extension.ServiceNote{State: ipc.StateRunning}}
+	runs := extform.Stand{Service: extform.ServiceNote{State: ipc.StateRunning}}
 	stand(env.Layout, "dash", runs)
 	if code, _, errOut := run(); code != 1 || !strings.Contains(errOut, "has not said where it is; try again in a moment") {
 		t.Errorf("before it said where: %d %q", code, errOut)

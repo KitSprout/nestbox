@@ -16,7 +16,8 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 	"nestbox/internal/manifest"
 )
 
@@ -25,12 +26,12 @@ import (
 type messagesWarden struct {
 	down      bool
 	into      []string
-	now       extension.DeliveryShown // how the messages come in by the lists; next_turn where into has a folder
-	own       []string                // the folders that get a list of their own
-	asked     []extension.DeliveryArgs
+	now       extform.DeliveryShown // how the messages come in by the lists; next_turn where into has a folder
+	own       []string              // the folders that get a list of their own
+	asked     []extform.DeliveryArgs
 	saved     []string // the settings changed, as key folder value
 	confirm   int
-	sent      []extension.APISendArgs
+	sent      []extform.APISendArgs
 	duplicate bool // the message was taken before
 	noLists   bool // the settings cannot be changed
 	refuse    *api.Error
@@ -42,8 +43,8 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 	}
 	reply := func(v any) (api.Response, error) { return api.Reply(v) }
 	switch req.Op {
-	case extension.OpDelivery:
-		var a extension.DeliveryArgs
+	case extform.OpDelivery:
+		var a extform.DeliveryArgs
 		_ = req.DecodeArgs(&a)
 		w.asked = append(w.asked, a)
 		shown := w.now
@@ -63,12 +64,12 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 		on := d.Shown.Way != "manual"
 		for _, f := range a.Folders {
 			if !slices.Contains(w.into, f) && on {
-				d.Edits = append(d.Edits, extension.DeliveryEdit{Key: "folder.deliver", Folder: f, Value: "[on]"})
+				d.Edits = append(d.Edits, extform.DeliveryEdit{Key: "folder.deliver", Folder: f, Value: "[on]"})
 			}
 		}
 		for _, f := range w.into {
 			if !slices.Contains(a.Folders, f) || !on {
-				d.Edits = append(d.Edits, extension.DeliveryEdit{Key: "folder.deliver", Folder: f, Value: "[]"})
+				d.Edits = append(d.Edits, extform.DeliveryEdit{Key: "folder.deliver", Folder: f, Value: "[]"})
 			}
 		}
 		return reply(d)
@@ -77,7 +78,7 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 			return api.Fail(&api.Error{Code: "file_write", Exit: api.ExitError, Message: "The settings cannot be written."}), nil
 		}
 		var a struct {
-			Changes []extension.DeliveryEdit `json:"changes"`
+			Changes []extform.DeliveryEdit `json:"changes"`
 		}
 		_ = req.DecodeArgs(&a)
 		for _, k := range a.Changes {
@@ -87,14 +88,14 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 	case "changes_confirm":
 		w.confirm++
 		return reply(map[string]any{"id": "chg-1", "state": "applied"})
-	case extension.OpAPISend:
-		var a extension.APISendArgs
+	case extform.OpAPISend:
+		var a extform.APISendArgs
 		_ = req.DecodeArgs(&a)
 		w.sent = append(w.sent, a)
 		if w.refuse != nil {
 			return api.Fail(w.refuse), nil
 		}
-		return reply(extension.APISendReply{Schema: extension.APISendSchema, ID: "msg-1", Delivery: "waits", Duplicate: w.duplicate})
+		return reply(extform.APISendReply{Schema: extform.APISendSchema, ID: "msg-1", Delivery: "waits", Duplicate: w.duplicate})
 	}
 	return api.Fail(&api.Error{Code: api.CodeUnknownOp, Exit: api.ExitError, Message: "unknown " + req.Op}), nil
 }
@@ -140,8 +141,8 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredential(t *tes
 		t.Fatalf("add: %d %q\n%s", code, errOut, out)
 	}
 	s, ok := coretest.SendingOf(env.Layout, "nightly")
-	cred := extension.Credential(env.Layout, "nightly")
-	if !ok || !s.Holds(cred) || strings.Join(s.Folders, ",") != "web" || s.Handling != extension.HandlingTask || s.Task != "find out why" {
+	cred := extform.Credential(env.Layout, "nightly")
+	if !ok || !s.Holds(cred) || strings.Join(s.Folders, ",") != "web" || s.Handling != extform.HandlingTask || s.Task != "find out why" {
 		t.Fatalf("the record: %+v %v", s, ok)
 	}
 	if last := w.asked[len(w.asked)-1]; last.Shown.Way != "next_turn" || strings.Join(last.Shown.Picked, ",") != "way" || last.Had == nil || len(last.Had) > 0 {
@@ -152,7 +153,7 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredential(t *tes
 	}
 	// The list gives what was chosen.
 	installed, _ := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "nightly")
-	for _, x := range coretest.ListExtensions([]*extension.Installed{installed}, manifest.ThisHost("0.3.0")).Rows {
+	for _, x := range coretest.ListExtensions([]*extform.Installed{installed}, manifest.ThisHost("0.3.0")).Rows {
 		if b, _ := json.Marshal(x.Choices.Messages); x.Name == "nightly" &&
 			(string(b) != `{"folders":["web"],"handling":"task","task":"find out why","senders":null,"events":null}` || x.Messages.Send != "the result of each backup") {
 			t.Fatalf("the list: %s", b)
@@ -166,12 +167,12 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredential(t *tes
 	if code, out, errOut := inMenu(env, keys, "extensions", "set", "nightly"); code != 0 || !strings.HasSuffix(out, "nightly was changed. The delivery list of web was changed.\n") {
 		t.Fatalf("set: %d %q\n%s", code, errOut, out)
 	}
-	if s, _ := coretest.SendingOf(env.Layout, "nightly"); !s.Holds(cred) || s.Handling != extension.HandlingData || s.Task != "" ||
+	if s, _ := coretest.SendingOf(env.Layout, "nightly"); !s.Holds(cred) || s.Handling != extform.HandlingData || s.Task != "" ||
 		strings.Join(w.saved, "; ") != "folder.deliver web []" {
 		t.Fatalf("after set: %+v %v", s, w.saved)
 	}
 	// Scheduled is asked for with its timing; a Save that leaves the rows alone picks nothing.
-	last := func() (a extension.DeliveryArgs, picked string) {
+	last := func() (a extform.DeliveryArgs, picked string) {
 		if a = w.asked[len(w.asked)-1]; a.Shown == nil {
 			t.Fatalf("only asked how it is: %+v", a)
 		}
@@ -191,14 +192,14 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredential(t *tes
 		t.Fatalf("untouched asked for: %+v", a)
 	}
 	// A timing written by hand that the menu does not offer is shown and kept.
-	w.now = extension.DeliveryShown{DeliveryWay: extension.DeliveryWay{Way: "scheduled", Timing: map[string]any{"every": "6h"}}}
+	w.now = extform.DeliveryShown{DeliveryWay: extform.DeliveryWay{Way: "scheduled", Timing: map[string]any{"every": "6h"}}}
 	code, out, errOut = inMenu(env, down+down+down+down+down+enter, "extensions", "set", "nightly")
 	if a, picked := last(); code != 0 || picked != "" || a.Shown.Timing["every"] != "6h" || !strings.Contains(out, "Every 6 hours") {
 		t.Fatalf("by hand: %d %q %+v\n%s", code, errOut, a, out)
 	}
 	// Where the folders differ the row says so.
-	w.now = extension.DeliveryShown{Differs: []string{"way"}}
-	coretest.ChangeExtension(env.Layout, "nightly", func(r *extension.Row) { r.Messages.Folders = []string{"web", "docs"} })
+	w.now = extform.DeliveryShown{Differs: []string{"way"}}
+	coretest.ChangeExtension(env.Layout, "nightly", func(r *extform.Row) { r.Messages.Folders = []string{"web", "docs"} })
 	w.saved = nil
 	code, out, errOut = inMenu(env, down+down+down+enter, "extensions", "set", "nightly")
 	if a, picked := last(); code != 0 || picked != "" || strings.Join(a.Shown.Differs, ",") != "way" || strings.Join(a.Had, ",") != "web,docs" || !strings.Contains(out, "Message delivery   differs by folder") {
@@ -213,8 +214,8 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredential(t *tes
 		t.Fatalf("updated: %d %q %+v\n%s", code, errOut, a, out)
 	}
 	// Where the lists cannot be changed the answer names them: a next Save would not.
-	coretest.ChangeExtension(env.Layout, "nightly", func(r *extension.Row) { r.Messages.Folders = []string{"web"} })
-	w.now, w.into, w.noLists = extension.DeliveryShown{}, nil, true
+	coretest.ChangeExtension(env.Layout, "nightly", func(r *extform.Row) { r.Messages.Folders = []string{"web"} })
+	w.now, w.into, w.noLists = extform.DeliveryShown{}, nil, true
 	code, out, errOut = inMenu(env, down+down+enter+down+enter+down+down+down+enter, "extensions", "set", "nightly")
 	if code != 1 || !strings.Contains(strings.Join(strings.Fields(errOut), " "), "nightly was changed; the delivery list of web was not changed: The settings cannot be written; change them with 'nestbox settings set --folder <name>'") {
 		t.Fatalf("lists that cannot be changed: %d %q\n%s", code, errOut, out)
@@ -225,7 +226,7 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredential(t *tes
 	if code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "nightly"); code != 0 {
 		t.Fatalf("remove: %d %q", code, errOut)
 	}
-	if extension.Credential(env.Layout, "nightly") != "" || len(w.saved) != 0 {
+	if extform.Credential(env.Layout, "nightly") != "" || len(w.saved) != 0 {
 		t.Fatalf("after remove: %v", w.saved)
 	}
 }
@@ -248,7 +249,7 @@ func TestAPISendSendsWithTheExtensionsCredentialAndEndsWithTheCodeItsProgramActs
 		t.Fatalf("send: %d %q", code, out)
 	}
 	got := w.sent[0]
-	if (extension.Sending{Credential: hash}).Holds(got.Credential) == false || got.Text != "the disk is full" ||
+	if (extform.Sending{Credential: hash}).Holds(got.Credential) == false || got.Text != "the disk is full" ||
 		strings.Join(got.Labels, ",") != "a,b" || got.ID != "run-1" {
 		t.Fatalf("sent: %+v", got)
 	}
@@ -265,7 +266,7 @@ func TestAPISendSendsWithTheExtensionsCredentialAndEndsWithTheCodeItsProgramActs
 		t.Fatalf("standard input: %d %q %+v", code, errOut, w.sent[1])
 	}
 	code, out, _ = send(`{"text": "as JSON", "to": "web", "reply_to": "msg-9", "labels": ["x"]}`, "--json")
-	var reply extension.APISendReply
+	var reply extform.APISendReply
 	if json.Unmarshal([]byte(out), &reply) != nil || code != 0 || reply.Schema != 2 || reply.ID != "msg-1" || w.sent[2].To != "web" || w.sent[2].ReplyTo != "msg-9" {
 		t.Fatalf("JSON: %d %q %+v", code, out, w.sent[2])
 	}
@@ -292,7 +293,7 @@ func TestAPISendSendsWithTheExtensionsCredentialAndEndsWithTheCodeItsProgramActs
 			fake.Advance(2 * time.Second)
 		}
 	}()
-	if code, _, errOut := send("", "--from", "nightly", "--text", "x"); code != extension.ExitLater || !strings.Contains(errOut, "nothing is kept to send later") {
+	if code, _, errOut := send("", "--from", "nightly", "--text", "x"); code != extrun.ExitLater || !strings.Contains(errOut, "nothing is kept to send later") {
 		t.Fatalf("the warden away: %d %q", code, errOut)
 	}
 }
@@ -323,7 +324,7 @@ func TestAnExtensionThatOnlyTakesMessagesAsksWhoMaySendToItAndNoFolder(t *testin
 		t.Fatalf("after set: %+v", s.From)
 	}
 	installed, _ := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "ci")
-	for _, x := range coretest.ListExtensions([]*extension.Installed{installed}, manifest.ThisHost("0.3.0")).Rows {
+	for _, x := range coretest.ListExtensions([]*extform.Installed{installed}, manifest.ThisHost("0.3.0")).Rows {
 		if b, _ := json.Marshal(x.Choices); x.Name == "ci" && !strings.Contains(string(b), `"senders":{"all":false,"folders":["web"]}`) {
 			t.Fatalf("the list: %s", b)
 		}
@@ -338,7 +339,7 @@ func TestAnExtensionThatOnlyTakesMessagesAsksWhoMaySendToItAndNoFolder(t *testin
 		t.Fatalf("after update: %+v", s)
 	}
 	// An item it could not take is a problem of its state, and nothing else.
-	if err := coretest.ChangeExtension(env.Layout, "ci", func(r *extension.Row) { r.Failure = "no token" }); err != nil {
+	if err := coretest.ChangeExtension(env.Layout, "ci", func(r *extform.Row) { r.Failure = "no token" }); err != nil {
 		t.Fatal(err)
 	}
 	if _, out, _ := manage(env, nil, "extensions"); !strings.Contains(out, "a message could not be handed to it: no token") {
@@ -366,7 +367,7 @@ func TestAnUpdateAsksForWhatANewVersionTakesAndKeepsWhatWasChosen(t *testing.T) 
 	if code, out, errOut := inMenu(env, enter+enter+down+" "+enter+down+enter+down+enter+down+down+down+enter, "extensions", "add", "file://"+repo); code != 0 {
 		t.Fatalf("add: %d %q\n%s", code, errOut, out)
 	}
-	cred := extension.Credential(env.Layout, "chat")
+	cred := extform.Credential(env.Layout, "chat")
 	tagged(t, repo, "1.1.0", map[string]string{manifest.File: manifestJSON("1.1.0", `, "subscribe": [{"kind": "message", "run": ["./take.sh"]}]`)})
 	w.saved = nil
 	code, out, errOut := inMenu(env, enter, "extensions", "update", "chat")
@@ -392,7 +393,7 @@ func TestAnUpdateAsksForWhatANewVersionTakesAndKeepsWhatWasChosen(t *testing.T) 
 }
 
 // inPlace is an extension that runs in place, installed with what s says.
-func inPlace(t *testing.T, env console.Env, initial string, s extension.Sending) (put func(manifest string)) {
+func inPlace(t *testing.T, env console.Env, initial string, s extform.Sending) (put func(manifest string)) {
 	t.Helper()
 	dir := filepath.Join(env.Layout.Home, "ext", "chat")
 	put = func(m string) {
@@ -404,11 +405,11 @@ func inPlace(t *testing.T, env console.Env, initial string, s extension.Sending)
 	}
 	put(initial)
 	s.Credential, _ = coretest.IssueCredential(env.Layout, "chat")
-	if err := coretest.SaveExtension(env.Layout, "chat", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir},
-		Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Messages: &s}); err != nil {
+	if err := coretest.SaveExtension(env.Layout, "chat", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir},
+		Settings: map[string]string{}, Allowed: map[string]extform.Allowed{}, Messages: &s}); err != nil {
 		t.Fatal(err)
 	}
-	if err := coretest.ChangeExtension(env.Layout, "chat", func(r *extension.Row) { r.Manifest = initial }); err != nil {
+	if err := coretest.ChangeExtension(env.Layout, "chat", func(r *extform.Row) { r.Manifest = initial }); err != nil {
 		t.Fatal(err)
 	}
 	return put
@@ -425,8 +426,8 @@ func TestUpdateAndSetSayThatAnExtensionRests(t *testing.T) {
 		env := demo(t, nil)
 		w := &messagesWarden{into: []string{"web"}}
 		env.Client = extWarden{t: t, lay: env.Layout, next: w}
-		put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extension.Sending{Folders: []string{"web"},
-			From: extension.Allowed{All: true}, Handling: extension.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
+		put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extform.Sending{Folders: []string{"web"},
+			From: extform.Allowed{All: true}, Handling: extform.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
 		put(strings.Replace(chatHead, extdir.Interface, `"interface": 2`, 1) + `, "messages": {"send": "what others write"}}`)
 		code, _, errOut := manage(env, nil, "extensions", command, "chat")
 		if code != 1 || !strings.Contains(errOut, "chat cannot be used: it asks for messages, which this version of nestbox does not run yet") {
@@ -442,8 +443,8 @@ func TestAnExtensionInPlaceWhoseManifestHasNoMessagesAnyMoreLosesWhatWasChosenFo
 	env := demo(t, nil)
 	w := &messagesWarden{into: []string{"web"}}
 	env.Client = extWarden{t: t, lay: env.Layout, next: w}
-	put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extension.Sending{Folders: []string{"web"},
-		From: extension.Allowed{All: true}, Handling: extension.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
+	put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extform.Sending{Folders: []string{"web"},
+		From: extform.Allowed{All: true}, Handling: extform.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
 	put(chatHead + `}`)
 	if code, out, errOut := manage(env, nil, "extensions", "update", "chat"); code != 0 {
 		t.Fatalf("update: %d %s%s", code, out, errOut)
@@ -463,7 +464,7 @@ func TestSettingAnExtensionThatOnlyAnswersLeavesTheSubscriptionsToItAlone(t *tes
 	w := &messagesWarden{into: []string{"web"}}
 	env.Client = extWarden{t: t, lay: env.Layout, next: w}
 	inPlace(t, env, extdir.Head("chat", "1.0.0", "b")+`, "settings": [{"key": "a", "ask": "A", "default": "1"}], "messages": {`+chatTake+`}}`,
-		extension.Sending{From: extension.Allowed{All: true}, Handling: extension.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
+		extform.Sending{From: extform.Allowed{All: true}, Handling: extform.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
 	if code, out, errOut := inMenu(env, down+down+enter, "extensions", "set", "chat"); code != 0 {
 		t.Fatalf("set: %d %s%s", code, out, errOut)
 	}
@@ -477,8 +478,8 @@ func TestAnExtensionInPlaceThatOnlyAnswersFromNowOnMayNoLongerSendByItself(t *te
 	env := demo(t, nil)
 	w := &messagesWarden{into: []string{"web"}}
 	env.Client = extWarden{t: t, lay: env.Layout, next: w}
-	put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extension.Sending{Folders: []string{"web"},
-		From: extension.Allowed{All: true}, Handling: extension.HandlingTask, Task: "tell me", Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
+	put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extform.Sending{Folders: []string{"web"},
+		From: extform.Allowed{All: true}, Handling: extform.HandlingTask, Task: "tell me", Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
 	put(chatHead + `, "messages": {` + chatTake + `}}`)
 	if code, out, errOut := manage(env, nil, "extensions", "update", "chat"); code != 0 {
 		t.Fatalf("update: %d %s%s", code, out, errOut)
@@ -501,8 +502,8 @@ func TestARemovalTouchesNoDeliveryListByTheCommand(t *testing.T) {
 	writeExtension(t, env.Layout.Home, "nightly", sendingManifest, nil)
 	hash, err := coretest.IssueCredential(env.Layout, "nightly")
 	if err == nil {
-		err = coretest.SaveExtension(env.Layout, "nightly", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(env.Layout.Home, "nightly")},
-			Messages: &extension.Sending{Credential: hash, Folders: []string{"web"}}})
+		err = coretest.SaveExtension(env.Layout, "nightly", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: filepath.Join(env.Layout.Home, "nightly")},
+			Messages: &extform.Sending{Credential: hash, Folders: []string{"web"}}})
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -512,7 +513,7 @@ func TestARemovalTouchesNoDeliveryListByTheCommand(t *testing.T) {
 	var out, errb safeBuffer
 	env.Stdout, env.Stderr = &out, &errb
 	env.Stdin = &typist{out: &out, err: &errb, lines: []func(string) string{func(string) string {
-		if err := coretest.ChangeExtension(env.Layout, "nightly", func(r *extension.Row) { r.Revision++ }); err != nil {
+		if err := coretest.ChangeExtension(env.Layout, "nightly", func(r *extform.Row) { r.Revision++ }); err != nil {
 			t.Fatal(err)
 		}
 		return "y\n"
