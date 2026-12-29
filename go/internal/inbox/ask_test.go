@@ -129,7 +129,7 @@ func TestTheUserIsAskedAsSoonAsTheSessionIsIdleAndTheAnswerBringsTheMessagesIn(t
 		t.Fatalf("next: %s", w.next(first))
 	}
 	second := w.mustSend("w1", "n1", "and the docs")
-	w.h.Advance(14 * time.Hour)
+	w.h.Advance(3 * time.Hour)
 	w.wantLines(1, "with the box up")
 	if w.state(first) != "unread" {
 		t.Fatalf("the message %s", w.state(first))
@@ -295,14 +295,14 @@ func TestARestartOfTheWardenKeepsAQuestionAtEachOfItsStages(t *testing.T) {
 	w.restart() // before the box
 	w.box("notes", "n1")
 	w.restart()
-	w.h.Advance(14 * time.Hour)
+	w.h.Advance(3 * time.Hour)
 	w.wantLines(1, "with the box up")
 	if got := w.answer("notes", "n1", "Bring it in"); !strings.Contains(got, "the build is red") {
 		t.Fatalf("the answer brings %q", got)
 	}
 	w.turnEnds("notes", "n1")
 	w.restart()
-	w.h.Advance(14 * time.Hour)
+	w.h.Advance(3 * time.Hour)
 	w.wantLines(1, "after the answer")
 	if w.state(id) != "read" {
 		t.Fatalf("the message is %s", w.state(id))

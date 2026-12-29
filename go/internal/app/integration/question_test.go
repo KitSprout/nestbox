@@ -104,14 +104,14 @@ func TestMessagesComeIntoASessionAtWorkAndGoByTheEndOfTheirOwnTurn(t *testing.T)
 	wait("permission.txt", "Bash")
 	fakeclaude.Steer(t, dir, "permission.answer", "deny")
 	wait("saw.jsonl", "the second message")
-	state(first, "broken off in")
+	state(first, "broken off (")
 	state(second, "read")
 	if out := m.command("inbox", "read", second).stdout; strings.Contains(out, "broken off") {
 		t.Fatalf("the turn after the refused one is broken off too:\n%s", out)
 	}
 	fakeclaude.Steer(t, dir, "turn", "stopfailure rate_limit")
 	third := send("the third message")
-	state(third, "broken off in")
+	state(third, "broken off (")
 	fourth := send("the fourth message")
 	state(fourth, "unread")
 	if b, _ := os.ReadFile(filepath.Join(dir, "saw.jsonl")); strings.Count(string(b), "the first message") != 1 || strings.Contains(string(b), "the fourth message") {
