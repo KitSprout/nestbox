@@ -334,6 +334,13 @@ func (h *History) recording() Recording {
 	return r
 }
 
+// addresses are those that somebody can mean with name.
+func (h *History) addresses(name string) (out []string) {
+	out = []string{name}
+	_ = h.c.Tx(func(tx *store.Tx) error { out = records.Addresses(records.Hosts(h.c, tx), name); return nil })
+	return out
+}
+
 // Answer answers the sessions history.
 func (h *History) Answer(call *core.Call) {
 	var a Args
@@ -344,7 +351,13 @@ func (h *History) Answer(call *core.Call) {
 	now := h.c.Now()
 	where, args := []string{"1 = 1"}, []any{}
 	if a.AddressOrID != "" {
-		where, args = append(where, "(session = ? OR address = ?)"), append(args, a.AddressOrID, a.AddressOrID)
+		cond := "(session = ?"
+		args = append(args, a.AddressOrID)
+		for _, address := range h.addresses(a.AddressOrID) {
+			cond += " OR address = ?"
+			args = append(args, address)
+		}
+		where = append(where, cond+")")
 	}
 	if a.Folder != "" {
 		where, args = append(where, "folder = ?"), append(args, a.Folder)

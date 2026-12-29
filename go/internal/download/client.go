@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"nestbox/internal/clock"
+	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
 )
 
@@ -106,6 +107,11 @@ type NewFile interface {
 	Sync() error
 }
 
+// onDisk is a file on the disk, which is waited for as for any that nestbox writes.
+type onDisk struct{ *os.File }
+
+func (f onDisk) Sync() error { return fsx.Flush(f.File) }
+
 // Client is the one way anything is downloaded: over HTTPS alone, at the first
 // address and at each redirect, through the user's proxy, within the limits
 // above, measured on the injected clock.
@@ -124,7 +130,11 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	c := &Client{allowHTTP: cfg.AllowHTTP, clk: cfg.Clock, create: cfg.Create}
 	if c.create == nil {
 		c.create = func(path string) (NewFile, error) {
-			return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			if err != nil {
+				return nil, err
+			}
+			return onDisk{f}, nil
 		}
 	}
 	var transport http.RoundTripper

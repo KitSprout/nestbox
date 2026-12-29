@@ -4,7 +4,6 @@
 package extask
 
 import (
-	"cmp"
 	"io"
 	"slices"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/menu"
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
@@ -22,15 +22,10 @@ type Answers struct {
 	Settings map[string]string
 	Allowed  map[string]extension.Allowed
 	// Sending is what was chosen for its messages, without the credential;
-	// nil when it has none. Delivery is how they come into the sessions
-	// of the folders it sends to, a way of folder.deliver's items; Every, with
-	// scheduled, how long they gather, "" for a timing written by hand.
+	// nil when it has none. Delivery is how they come into the sessions of the folders it
+	// sends to, with the rows that show that.
 	Sending  *extension.Sending
-	Delivery string
-	Every    string
-	// Rechosen: the user changed Delivery or Every in the menu; else the
-	// items the folders have stay as they are.
-	Rechosen bool
+	Delivery extension.DeliveryReply
 	// Report is what was chosen for the report of the host, its beginning
 	// left out; nil when the extension asks for none.
 	Report *manifest.ReportChoice
@@ -61,12 +56,10 @@ type Asker struct {
 	// Gains: what the record of the installed extension does not know is
 	// shown as adding gives it, not as it is now, which is off.
 	Gains bool
-	// Ways are how the installed extension's messages come into each folder now
-	// (Heard); Halts are the folders whose permission
-	// mode stops a turn of its own at a permission question, Refuses those
-	// whose mode denies the question.
-	Ways           map[string]extension.DeliveryWay
-	Halts, Refuses []string
+	// Deliver asks nestbox how its messages come into the sessions of the folders, with a
+	// field changed as Do says; Now is that as it is now.
+	Deliver func(folders []string, shown *extension.DeliveryShown, do *decl.ListDo) (extension.DeliveryReply, error)
+	Now     extension.DeliveryReply
 	// Service: the menu of an installed extension has the row that turns its
 	// background service on or off.
 	Service bool
@@ -75,34 +68,6 @@ type Asker struct {
 	// come in.
 	New []string
 }
-
-// Heard takes in where and how the extension's messages come in now.
-func (k *Asker) Heard(d extension.DeliveryReply) {
-	k.Ways, k.Halts, k.Refuses = d.Ways, d.Halts, d.Refuses
-}
-
-// Present is how the messages come into the sessions of folders now: Differs where that
-// is not the same in all, Manual without a folder.
-func (k Asker) Present(folders []string) (delivery, every string) {
-	for i, f := range folders {
-		w := k.Ways[f]
-		if w.Way == "" {
-			w.Way = Manual
-		}
-		if i > 0 && (w.Way != delivery || w.Every != every) {
-			return Differs, ""
-		}
-		delivery, every = w.Way, w.Every
-	}
-	return cmp.Or(delivery, Manual), every
-}
-
-// Differs is shown for a way that is not the same in every folder. It cannot be chosen.
-const Differs = "differs by folder"
-
-// Manual: an extension's messages come into no session by themselves;
-// they are found by asking.
-const Manual = extension.WayManual
 
 // Everywhere lets Claude run an action in every conversation; what adding
 // gives.
@@ -127,7 +92,7 @@ func (k Asker) Defaults(m *manifest.Manifest) (a Answers, missing []string) {
 		a.Allowed[c.Name] = Everywhere
 	}
 	if m.Messages != nil {
-		a.Sending, a.Delivery = &extension.Sending{Handling: extension.HandlingData, From: extension.TakesFrom(m)}, Manual
+		a.Sending, a.Delivery = &extension.Sending{Handling: extension.HandlingData, From: extension.TakesFrom(m)}, k.Now
 		if m.Messages.Send != "" {
 			missing = append(missing, sendsTo) // the folders have no default
 		}
@@ -167,8 +132,6 @@ func serviceRow(a Answers) [][2]string {
 // The rows of an extension's messages.
 var (
 	sendsTo = manifest.MessagesCapability.Row("messages.folders").Label
-	comesIn = manifest.MessagesCapability.Row("messages.deliver.way").Label
-	timedAt = manifest.MessagesCapability.Row("messages.deliver.timing").Label
 	areWhat = manifest.MessagesCapability.Row("messages.handling").Label
 	canSend = manifest.MessagesCapability.Row("messages.senders").Label
 )
@@ -190,42 +153,11 @@ func messageRows(m *manifest.Manifest, a Answers) [][2]string {
 	if len(a.Sending.Folders) > 0 {
 		to = strings.Join(a.Sending.Folders, ", ")
 	}
-	rows := [][2]string{{sendsTo, to}, {comesIn, deliveryText(a.Delivery)}}
-	if timed(a.Delivery) {
-		rows = append(rows, [2]string{timedAt, timingText(a.Every)})
+	rows := [][2]string{{sendsTo, to}}
+	for _, r := range a.Delivery.Rows {
+		rows = append(rows, [2]string{r.Label, r.Value})
 	}
 	return append(append(rows, [2]string{areWhat, extension.HandlingShown(*a.Sending)}), from...)
-}
-
-// The ways an extension's messages come in, as the menu offers them, and
-// their timings.
-var (
-	deliveries = []string{Manual, extension.WayNextTurn, extension.WayAutomatic, extension.WayScheduled, extension.WayAskFirst}
-	delivered  = []string{"Manual", "Next turn", "Automatic", "Scheduled", "Ask first"}
-	everies    = []string{"15m", "30m", "1h"}
-	timings    = []string{"Every 15 minutes", "Every 30 minutes", "Every hour"}
-)
-
-// timed says whether messages that come in as delivery have a timing.
-func timed(delivery string) bool { return delivery == extension.WayScheduled }
-
-// deliveryText is how messages come in, as the row shows it.
-func deliveryText(delivery string) string {
-	if delivery == "" {
-		delivery = Manual
-	}
-	if i := slices.Index(deliveries, delivery); i >= 0 {
-		return strings.ToLower(delivered[i])
-	}
-	return delivery
-}
-
-// timingText is when scheduled messages come in, as the row shows it.
-func timingText(every string) string {
-	if i := slices.Index(everies, every); i >= 0 {
-		return strings.ToLower(timings[i])
-	}
-	return "as the folder's list says"
 }
 
 // Yes asks a yes or no question; anything else is no, as is the end of the
@@ -249,14 +181,14 @@ func (k Asker) Menu(name string, m *manifest.Manifest, x *extension.Installed) (
 	if x == nil {
 		n.a, _ = k.Defaults(m)
 	} else {
-		n.a = k.Now(m, x)
+		n.a = k.Present(m, x)
 	}
 	defer n.Close()
 	return n.a, n.main(name)
 }
 
-// Now are the answers of an installed extension as it is.
-func (k Asker) Now(m *manifest.Manifest, x *extension.Installed) Answers {
+// Present are the answers of an installed extension as it is.
+func (k Asker) Present(m *manifest.Manifest, x *extension.Installed) Answers {
 	a, _ := k.Defaults(m)
 	a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Sending: a.Sending, Report: a.Report, HealthEvery: x.Record.HealthEvery}
 	for _, s := range m.Settings {
@@ -274,7 +206,7 @@ func (k Asker) Now(m *manifest.Manifest, x *extension.Installed) Answers {
 		s := x.Record.Sending()
 		s.Credential = ""
 		a.Sending = &s
-		a.Delivery, a.Every = k.Present(s.Folders)
+		a.Delivery = k.Now
 	}
 	switch now := x.Record.Report; {
 	case a.Report == nil:
@@ -292,10 +224,17 @@ func (k Asker) Now(m *manifest.Manifest, x *extension.Installed) Answers {
 
 // has says whether the menu has the row of the label.
 func (k Asker) has(label string) bool {
-	if label == comesIn || label == timedAt {
+	if isDelivery(label) {
 		label = sendsTo
 	}
 	return k.New == nil || slices.Contains(k.New, label)
+}
+
+// isDelivery says whether the row is one of how the messages come in.
+func isDelivery(label string) bool {
+	return slices.ContainsFunc(manifest.MessagesCapability.Rows, func(r decl.ExtensionRow) bool {
+		return r.Label == label && strings.HasPrefix(r.Writes, "messages.deliver.")
+	})
 }
 
 // settings, actions and shown are those rows that the menu has.
@@ -366,6 +305,14 @@ func (n *asked) main(name string) bool {
 		for _, row := range n.k.shown(serviceRow(n.a)) {
 			p.List = append(p.List, menu.Row(cur == service, row[0], row[1]))
 		}
+		if rows := n.k.shown(messageRows(n.m, n.a)); cur >= plain && cur-plain < len(rows) && isDelivery(rows[cur-plain][0]) {
+			for i, s := range n.a.Delivery.Says {
+				if i == 0 {
+					p.Foot = append(p.Foot, textfmt.MenuLine{})
+				}
+				p.Foot = append(p.Foot, menu.Line(textfmt.MenuNote, s))
+			}
+		}
 		if note != "" {
 			p.Foot = append(p.Foot, textfmt.MenuLine{}, menu.Line(textfmt.MenuNote, note))
 		}
@@ -384,7 +331,7 @@ func (n *asked) main(name string) bool {
 			case cur < plain:
 				n.claude(acts[cur-len(settings)])
 			case cur < report:
-				n.messages(name, n.k.shown(messageRows(n.m, n.a))[cur-plain][0])
+				note = n.messages(name, n.k.shown(messageRows(n.m, n.a))[cur-plain][0])
 			case cur < health:
 				n.report(name)
 			case cur < service:
@@ -541,39 +488,27 @@ func (n *asked) where(question, folders string, now extension.Allowed) (extensio
 // messages changes one row of the extension's messages: the folders it sends
 // to, whether its messages come into their conversations, how a session takes
 // them, and who may send it messages.
-func (n *asked) messages(name, row string) {
+func (n *asked) messages(name, row string) (note string) {
 	s := n.a.Sending
+	if i := slices.IndexFunc(n.a.Delivery.Rows, func(r decl.ListRow) bool { return r.Label == row }); i >= 0 {
+		r := n.a.Delivery.Rows[i]
+		return n.Field(r, func(values ...string) string {
+			return n.deliver(&decl.ListDo{What: decl.ListSet, Field: r.Field, Values: values})
+		})
+	}
 	switch row {
 	case sendsTo:
 		if len(n.k.Folders) == 0 {
-			return
+			return ""
 		}
 		if folders, ok := n.Tick("Which folders does "+name+" send messages to?", "", n.k.Folders, s.Folders,
 			"Tick a folder with Space first, or press Esc to go back."); ok {
 			s.Folders = folders
+			return n.deliver(nil)
 		}
 	case canSend:
 		if a, ok := n.where("Can Claude send messages to "+name+"?", "In which folders can Claude send messages to "+name+"?", s.From); ok {
 			s.From = extension.Allowed{All: a.All, Folders: a.Folders}
-		}
-	case comesIn:
-		about := "Manual: they wait in the inbox until they are asked for. The other ways bring in what the extension sends to a " +
-			"session; a message for a folder alone waits until an item of folder.deliver names a session. Next turn: when you next speak " +
-			"there. Automatic: as they arrive; a session at work takes them at its next step. Scheduled: the same, together at set times. Ask " +
-			"first: the session asks you whether to bring them in."
-		about += n.modes()
-		cur := max(slices.Index(deliveries, n.a.Delivery), 0)
-		if i, ok := n.Pick("How do its messages come into conversations?", about, delivered, cur); ok && deliveries[i] != n.a.Delivery {
-			n.a.Delivery, n.a.Every, n.a.Rechosen = deliveries[i], "", true
-			if timed(n.a.Delivery) {
-				n.a.Every = "30m"
-			}
-		}
-	case timedAt:
-		about := "What has gathered by then, counted from midnight, comes in together; with nothing waiting nothing " +
-			"happens. Each delivery spends one turn of usage." + n.modes()
-		if i, ok := n.Pick("When do its messages come in?", about, timings, max(slices.Index(everies, n.a.Every), 0)); ok && everies[i] != n.a.Every {
-			n.a.Every, n.a.Rechosen = everies[i], true
 		}
 	case areWhat:
 		const data, task, request = "Information only", "Handled as I write here", "Requests"
@@ -601,26 +536,21 @@ func (n *asked) messages(name, row string) {
 			}
 		}
 	}
+	return ""
 }
 
-// chosen are those of folders that the extension sends to.
-func (n *asked) chosen(folders []string) []string {
-	return slices.DeleteFunc(slices.Clone(n.a.Sending.Folders), func(f string) bool { return !slices.Contains(folders, f) })
-}
-
-// modes says where the permission mode of the folders the extension sends to
-// stops a turn of its own or denies the question; "" nowhere.
-func (n *asked) modes() string {
-	out := ""
-	if halts := n.chosen(n.k.Halts); len(halts) > 0 {
-		out += " The sessions of " + strings.Join(halts, ", ") + " start in default mode, where a turn of its own stops at the " +
-			"first permission question."
+// deliver asks how the messages come in with one field changed, or for the folders as they
+// are chosen now; it gives why that is not so.
+func (n *asked) deliver(do *decl.ListDo) (refused string) {
+	d, err := n.k.Deliver(n.a.Sending.Folders, &n.a.Delivery.Shown, do)
+	switch {
+	case err != nil:
+		return manifest.Capital(strings.TrimSuffix(err.Error(), ".")) + "."
+	case d.Refused != "":
+		return d.Refused
 	}
-	if refuses := n.chosen(n.k.Refuses); len(refuses) > 0 {
-		out += " The sessions of " + strings.Join(refuses, ", ") + " start in dontAsk mode, which denies the question, so " +
-			"with Ask first they come in when you next speak there."
-	}
-	return out
+	n.a.Delivery = d
+	return ""
 }
 
 // Describe shows what an extension is before anything is asked: name, as

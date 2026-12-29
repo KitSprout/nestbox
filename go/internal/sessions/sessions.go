@@ -183,6 +183,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SessionBook(book{m}))
 	c.On(core.OnNotify(core.NotifySessionOpened, core.Observe, func(any) { m.readSpool(); m.judge() }))
 	c.On(core.OnNotify(core.NotifySessionGone, core.Observe, m.onSessionGone))
+	c.On(core.OnNotify(core.NotifyOthersGiven, core.Observe, m.onOthersGiven))
 	c.On(core.OnNotify(core.NotifySessionOpening, core.Observe, func(any) { m.judge() }))
 	c.At(c.Now(), core.Observe, "sessions_background", m.endUnknown)
 	c.Handle(OpList, m.list)
@@ -567,6 +568,14 @@ func firstWords(msg string, max int) string {
 		cut = cut[:i]
 	}
 	return strings.TrimSpace(cut)
+}
+
+// onOthersGiven marks the turn of a session into which nestbox brought others' messages,
+// as one in which the session reads them itself.
+func (m *Module) onOthersGiven(session any) {
+	if id, _ := session.(string); m.sessions[id] != nil {
+		m.c.Publish(facts.SetReadOthers(id, true))
+	}
 }
 
 // readerTools are the tools whose answer carries other sessions' text:

@@ -58,6 +58,7 @@ type world struct {
 	judging  bool              // a service is being judged on another Claude Code
 	judged   func()            // called once none is any more
 	cut      []string          // the folders whose turn that Claude Code interrupted
+	checking bool              // Claude Code is being checked
 }
 
 // wanted is a request for a Claude Code.
@@ -76,6 +77,10 @@ func (w *world) WantNone()              { w.wanted = nil }
 func (w *world) Interrupted() []string  { return w.cut }
 func (w *world) Judging() bool          { return w.judging }
 func (w *world) WhenJudged(then func()) { w.judged = then }
+
+func (w *world) Checking() bool { return w.checking }
+
+func (w *world) Stuck() string { return "" }
 
 // alone is the module of the versions with this part of it only.
 type alone struct {

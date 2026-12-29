@@ -234,7 +234,7 @@ func writeFirst(path, session string) error {
 	}
 	defer os.Remove(f.Name()) // gone once it is in its place
 	_, err = f.Write(now)
-	if err = errors.Join(err, f.Chmod(info.Mode().Perm()), f.Sync(), f.Close()); err != nil {
+	if err = errors.Join(err, f.Chmod(info.Mode().Perm()), fsx.Flush(f), f.Close()); err != nil {
 		return err
 	}
 	if again, _, err := named(path, session); err != nil || !bytes.Equal(again, was) {

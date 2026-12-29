@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/core"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
@@ -97,6 +98,15 @@ func TestAReportNotTakenIsTriedAgainAndTheNextCoversAllSince(t *testing.T) {
 	w.Advance(3 * time.Hour)
 	if l := w.late(); !slices.Equal(l, []string{"ship"}) {
 		t.Fatalf("status: %v", l)
+	}
+	// The record of another that does not read leaves what is known of this one.
+	if err := coretest.ChangeExtension(w.Layout, "torn", func(r *extension.Row) { r.Unread = "its record x cannot be read" }); err != nil {
+		t.Fatal(err)
+	}
+	core.Extensions(w.c).Changed("torn")
+	w.Settle()
+	if l := w.late(); !slices.Equal(l, []string{"ship"}) {
+		t.Fatalf("beside one whose record does not read: %v", l)
 	}
 	w.ends = func(string) extension.Outcome { return extension.Outcome{End: extension.Done} }
 	n := len(w.given["ship"])

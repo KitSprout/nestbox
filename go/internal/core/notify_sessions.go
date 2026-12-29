@@ -27,6 +27,10 @@ const NotifySessionArchived = "session_archived"
 // as over that no hook told the end of (SessionRecord.Turns).
 const NotifyTurnEnded = "session_turn_ended"
 
+// NotifyOthersGiven is sent, with its id, once a session of a service was given what others
+// wrote: the text of messages that nestbox brought into its turn.
+const NotifyOthersGiven = "others_given"
+
 // NotifyHandPlaced is sent with the Caller, a tool process of a session opened by
 // hand, each time it makes a call: the session may run in another folder than at
 // the call before.

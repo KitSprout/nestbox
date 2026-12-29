@@ -113,7 +113,7 @@ func (m *Module) takeSpool(files []scan.SpoolFile) {
 // so the core could not place it: at a full stop the keeper ends the warden
 // before the services, and every session's SessionEnd is spooled then.
 // It goes to the session nestbox knows by the backend id among its
-// ancestors, when that session is still active and sent nothing newer
+// ancestors, that of the nearest Claude Code, when that session is still active and sent nothing newer
 // (a later service may have taken it up again). It reports whether it was
 // placed; a session nestbox does not know is never registered by it.
 func (m *Module) placeGone(s scan.Spooled) bool {
@@ -121,8 +121,9 @@ func (m *Module) placeGone(s scan.Spooled) bool {
 		return false
 	}
 	id := ""
-	for i := 0; i+1 < len(s.Ancestors); i++ {
-		if a := s.Ancestors[i]; a.BackendID != "" && a.PPID == s.Ancestors[i+1].PID {
+	anc := spooledToCore(s).Ancestors
+	for i := 0; i+1 < len(anc); i++ {
+		if a := anc[i]; a.BackendID != "" && a.PPID == anc[i+1].PID && socket.MayBeSession(anc, i) {
 			id = a.BackendID
 			break
 		}
@@ -147,7 +148,7 @@ func spooledToCore(s scan.Spooled) socket.Spooled {
 	out := socket.Spooled{Event: s.Event, ID: s.ID, At: s.T, Payload: s.Payload}
 	for _, a := range s.Ancestors {
 		out.Ancestors = append(out.Ancestors, socket.SpooledAncestor{PID: a.PID, PPID: a.PPID, Start: a.Start,
-			Run: a.Run, BackendID: a.BackendID})
+			Run: a.Run, BackendID: a.BackendID, Claude: a.Claude})
 	}
 	return out
 }

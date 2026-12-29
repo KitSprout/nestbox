@@ -73,6 +73,8 @@ type world struct {
 	// last tried; seen what the inbox told of them, by the folder.
 	lacks map[string]time.Time
 	seen  []string
+	// others are the sessions told to have been given what others wrote.
+	others []string
 	// closed are the sessions' modes and folders that take no line; limit is what the
 	// usage readings tell of.
 	closed map[string]bool
@@ -146,6 +148,7 @@ func (w *world) Start(c core.Core) error {
 		s := d.(core.CapabilitySeen)
 		w.seen = append(w.seen, fmt.Sprintf("%s %s %v", s.Capability, s.Folder, s.There))
 	}))
+	c.On(core.OnNotify(core.NotifyOthersGiven, core.Observe, func(d any) { w.others = append(w.others, d.(string)) }))
 	c.Contribute(core.LineTaker(func(folder string, own int, mode string) bool {
 		if own > 0 { // which has a settings file of its own
 			return !w.closed[fmt.Sprintf("%s/%d", folder, own)]
@@ -213,6 +216,8 @@ type opt struct {
 	folders  string            // folders.toml body
 	settings string            // host.toml body
 	rules    string            // rules.toml body
+	// hostClock has the clock be like a host's, which can be set back.
+	hostClock bool
 }
 
 // newWorld starts a warden over the inbox and the world, with folders notes
@@ -252,7 +257,7 @@ func newWorld(t *testing.T, o opt) *world {
 	if folders == "" {
 		folders = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
 	}
-	h := coretest.New(t, coretest.Options{Folders: []string{"notes", "web"}, Before: func(l layout.Layout) {
+	h := coretest.New(t, coretest.Options{Folders: []string{"notes", "web"}, HostClock: o.hostClock, Before: func(l layout.Layout) {
 		write(t, l.HostSettings(), "schema = 2\n"+o.settings)
 		write(t, l.FolderSettings(), "schema = 2\n"+folders)
 		write(t, l.RulesSettings(), "schema = 2\n"+o.rules)

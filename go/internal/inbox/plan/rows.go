@@ -149,6 +149,15 @@ func (p *Planner) sent(r Row, lost map[string][]Row) bool {
 
 func (p *Planner) judgeDelivery(r Row, lost map[string][]Row, taken map[string]bool) {
 	m := p.message(r.Message)
+	if r.New && r.Stage == Sent && taken[r.Session] && p.gone(r.Session) {
+		// Its first turn began and it has ended, without this one: nothing gives it that any
+		// more. A message that waits says itself which session it was for.
+		if m != nil && !m.Read && m.Session == "" {
+			m.Session, m.Opened = r.Session, true
+		}
+		p.change(Settled, KindDelivery, r.Session, p.in.Now, r.Message)
+		return
+	}
 	if m == nil {
 		if r.Stage == Sent && !r.New {
 			p.sent(r, lost) // it expired or was deleted, and the line is still on its way

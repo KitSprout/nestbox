@@ -49,7 +49,7 @@ func (m *Module) planRemove(r change.PlanRequest) (change.Plan, error) {
 		lines = append(lines, "Stopped: its background service")
 	}
 	if now.Messages != nil {
-		lines = append(lines, "Messages: messages and replies not handed to it yet end as failed, and what else waits for it is deleted; what it sent stays in the inbox")
+		lines = append(lines, "Messages: messages and replies not handed to it yet end as failed, and what else waits for it is deleted; what it sent stays in the inbox, and the items of the delivery lists that name it are taken out")
 	}
 	if now.Source.Kind == extension.FromFolder {
 		lines = append(lines, "Not touched: the folder it runs in, "+m.home(now.Source.Address))

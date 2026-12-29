@@ -96,12 +96,10 @@ func TestANewExecutableThatDoesNotAnswerIsEnded(t *testing.T) {
 
 // What a new executable leaves running with its output open does not hold up the
 // check, and its answer counts.
-//
-//gate:slow it waits out the time for which that output is read
 func TestWhatANewExecutableLeavesRunningDoesNotHoldUpTheCheck(t *testing.T) {
 	t.Parallel()
 	exe, started := program(t, `sleep 60 & echo $! >"$said"; echo '{"version":"1.1.0"}'`)
-	says, err := ReadExe(t.Context(), clock.Real(), exe)
+	says, err := readExe(t.Context(), clock.Real(), exe, 50*time.Millisecond)
 	if err != nil || says.Version != "1.1.0" {
 		t.Errorf("%+v, %v", says, err)
 	}

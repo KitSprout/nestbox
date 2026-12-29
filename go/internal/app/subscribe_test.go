@@ -27,6 +27,7 @@ import (
 	"nestbox/internal/manifest"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
 )
 
 // asks is a warden with the inbox and the settings' changes, and a stand-in for what the
@@ -226,8 +227,14 @@ func (a *asks) want(when, host, git string) {
 	}
 }
 
+// inZone is a text whose times are written for UTC as it reads where the test runs.
+func inZone(text string) string {
+	return strings.ReplaceAll(text, textfmt.Time(coretest.Start, time.UTC), textfmt.Time(coretest.Start, time.Local))
+}
+
 func sameText(t *testing.T, name, got, want string) {
 	t.Helper()
+	want = inZone(want)
 	if got = strings.TrimSpace(got); got != strings.TrimSpace(want) {
 		t.Errorf("%s:\n%s\nwant\n%s", name, got, strings.TrimSpace(want))
 	}
@@ -385,12 +392,38 @@ func TestTheTextOfWhatASessionAsksForSaysOnlyWhatIsTrue(t *testing.T) {
 			r := a.tool("git/2", c.op, json.RawMessage(`{"items":[`+c.items+`]}`))
 			var text string
 			_ = json.Unmarshal(r.Data, &text)
-			if !strings.Contains(strings.Replace(text, "\n\nThis", "\nThis", 1), "\n\n"+c.want+"\n\nNothing is changed yet, and this session cannot confirm it: its permission mode, dontAsk,") ||
+			if !strings.Contains(strings.Replace(text, "\n\nThis", "\nThis", 1), "\n\n"+inZone(c.want)+"\n\nNothing is changed yet, and this session cannot confirm it: its permission mode, dontAsk,") ||
 				!strings.Contains(text, "'nestbox changes confirm chg-") {
 				t.Errorf("%s", text)
 			}
 		})
 	}
+}
+
+// With entry.sender_only on, a session of the entry is told how many messages there are and
+// from whom, whatever the item says of their content; a folder's session has them whole. The
+// answer after the yes says nothing else either.
+func TestTheTextOfAnItemForTheEntryThatSeesSendersAloneSaysSo(t *testing.T) {
+	t.Parallel()
+	const told = "\nClaude is told only how many there are and from whom."
+	a := asksWith(t, "", "")
+	r := a.h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: "setting", Content: json.RawMessage(`{"key":"entry.sender_only","value":"true"}`)})
+	var p change.Proposed
+	a.h.Decode(r, &p)
+	a.h.Call(coretest.Terminal(), true, coredecl.OpConfirm, change.ConfirmArgs{ID: p.ID})
+	a.h.Settle()
+	a.pigeon(extension.HandlingData, "")
+	a.modes["cse_e1"], a.modes["cse_g2"] = "default", "default"
+	id, text := a.subscribe("entry/1", inbox.OpSubscribe, `{"from":"extension:pigeon","way":"automatic"}`)
+	sameText(t, "into the entry", text, "Messages from extension:pigeon start a turn in entry/1 as soon as they arrive."+told+
+		"\nEach turn uses usage and reads the whole context of entry/1.")
+	if r := a.mustYes("entry/1", id); strings.Contains(r, "does not act on them") {
+		t.Errorf("after the yes: %s", r)
+	}
+	_, text = a.subscribe("entry/1", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"}`)
+	sameText(t, "a session's", text, "Messages from docs come into entry/1 with your next message there."+told)
+	_, text = a.subscribe("git/2", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"}`)
+	sameText(t, "into a folder", text, "Messages from docs come into git/2 with your next message there.\nClaude acts on what they ask for.")
 }
 
 // Which list an item goes into, and where it stands there.
@@ -910,7 +943,7 @@ func TestThatTheSessionReadOthersMessagesStandsBelow(t *testing.T) {
 	a.c.Publish(facts.SetReadOthers("cse_g2", true))
 	a.h.Settle()
 	_, text := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"}`)
-	sameText(t, "read others", text, "Messages from docs come into git/2 with your next message there.\nClaude acts on what they ask for.\nThe session that asked read other sessions' messages in the same turn.")
+	sameText(t, "read others", text, "Messages from docs come into git/2 with your next message there.\nClaude acts on what they ask for.\nThe session that asked was given others' messages in the same turn.")
 }
 
 // In the program as it is put together, the question and the answer after the yes both say
