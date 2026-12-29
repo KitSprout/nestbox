@@ -73,6 +73,7 @@ var (
 const (
 	OpShow   = "settings_show"
 	OpMenu   = "settings_menu"
+	OpLook   = "settings_look"
 	ToolShow = "settings_show"
 )
 
@@ -90,6 +91,8 @@ var ops = []decl.Op{
 		Doc: "Show a service's nestbox settings, start options and Claude Code settings by file, or in effect."},
 	{Name: OpMenu, Kind: decl.Query, Args: struct{}{}, Reply: view.Menu{},
 		Doc: "Give the settings as the settings menu shows them: each with its value, where that comes from and how it is given."},
+	{Name: OpLook, Kind: decl.Query, Args: stored.Many{}, Reply: LookReply{},
+		Doc: "Say what a change of several settings would do, and change and propose nothing."},
 }
 
 // changeKinds are the changes of settings.
@@ -147,7 +150,7 @@ var commands = []decl.Command{
 		},
 		Details: "Without a key it opens a menu of the settings: each with its value, where that comes from and what it is " +
 			"for. Typing searches them. Nothing is changed until you save, and all of it is one change, reverted together. Where one " +
-			"of the settings asks for confirmation, the menu first lists what changes and when it takes effect. The menu needs a " +
+			"of the settings asks for confirmation, and when you leave with Esc, the menu first lists what changes and when it takes effect. The menu needs a " +
 			"terminal of your own.\n\n" +
 			"With a key, give one operation: a value, `--remove`, or for a list `--add` or `--drop`, each of them several " +
 			"times if you like; an item that is there already, or is not there, is left out and named. A folder that follows the " +

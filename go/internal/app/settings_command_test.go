@@ -128,6 +128,7 @@ func TestANameWithADotIsRefusedWithItsQuotedForm(t *testing.T) {
 		{command: `settings set --claude user 'enabledPlugins."y@my.market"' true`, answer: "y\n"},
 		{command: "settings set --claude user enabledPlugins.y@my.market false", answer: "y\n"}, // it is there: found without them
 		{command: "settings set --claude user env.A b", answer: "y\n"},
+		{command: "settings set --claude user skillOverrides.my.skill off", code: 2, says: []string{`skillOverrides."my.skill"`}},
 		{command: "settings set --claude user permissions.defaultMode plan", answer: "y\n"},
 	})
 	if now := m.file(t, m.Layout.UserSettings()); !strings.Contains(now, `"y@my.market":false`) || !strings.Contains(now, `"A":"b"`) {

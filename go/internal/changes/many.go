@@ -28,6 +28,32 @@ type SaveReply struct {
 	Notes []string     `json:"notes,omitempty" doc:"what else there is to know"`
 }
 
+// LookReply is what a change of several settings would do.
+type LookReply struct {
+	Rows  []stored.Row `json:"rows" doc:"the settings it changes"`
+	Notes []string     `json:"notes,omitempty" doc:"what else there is to know"`
+	Asks  bool         `json:"asks" doc:"it needs the user's yes"`
+}
+
+// look serves what a change of several settings would do.
+func (m *Module) look(call *core.Call) {
+	var a stored.Many
+	if err := call.Args(&a); err != nil {
+		call.FailErr(err)
+		return
+	}
+	p, err := m.many(a)
+	if err != nil {
+		call.FailErr(err)
+		return
+	}
+	call.Reply(LookReply{Rows: p.Rows, Notes: p.notes, Asks: p.needsYes()})
+}
+
+// needsYes says whether one of the settings asks for the user's yes; every write of
+// Claude Code's does.
+func (p *many) needsYes() bool { return p.asks || len(p.writes) > 0 }
+
 // many is what a change of several settings does.
 type many struct {
 	stored.ManyDetails
@@ -474,7 +500,7 @@ func (m *Module) planMany(r change.PlanRequest) (change.Plan, error) {
 		diffs = append(diffs, values.Home(w.File.Path)+":\n"+w.Diff)
 	}
 	out := change.Plan{Target: n, What: n + ": " + strings.Join(what, "; "), Diff: strings.Join(diffs, ""),
-		Sentence: p.summary(), Lines: append(lines, p.notes...), Targets: p.targets, Content: p.content, NeedsConfirm: p.asks || len(p.writes) > 0, Details: p.ManyDetails}
+		Sentence: p.summary(), Lines: append(lines, p.notes...), Targets: p.targets, Content: p.content, NeedsConfirm: p.needsYes(), Details: p.ManyDetails}
 	if len(folders) == 1 {
 		out.Folder = folders[0]
 		out.Target = map[string]string{"": "the host", core.EntryFolder: "the entry"}[folders[0]]

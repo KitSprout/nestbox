@@ -972,8 +972,8 @@
     "to": "在選單中更改設定；加上設定的名稱則只更改那一項：Nestbox 自己的設定，或加上 --claude 時，更改 Claude Code 在指定檔案裡的設定。啟動選項在受影響的服務重啟時生效，各服務在資料夾閒置時重啟，加上 --now 則立刻重啟。Claude Code 的更新模式是 update.claude 這項設定。"
   },
   "settings set/details/1": {
-    "en": "Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save, and all of it is one change, reverted together. Where one of the settings asks for confirmation, the menu first lists what changes and when it takes effect. The menu needs a terminal of your own.",
-    "to": "不加設定名稱會開啟設定選單，列出每項設定的值、值的來源和用途，直接打字就能搜尋。儲存之前不會更改任何設定；全部算一筆變更，也一起還原。其中有需要確認的設定時，選單會先列出要更改的項目和生效時間。選單需要在你自己的終端機中使用。"
+    "en": "Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save, and all of it is one change, reverted together. Where one of the settings asks for confirmation, and when you leave with Esc, the menu first lists what changes and when it takes effect. The menu needs a terminal of your own.",
+    "to": "不加設定名稱會開啟設定選單，列出每項設定的值、值的來源和用途，直接打字就能搜尋。儲存之前不會更改任何設定；全部算一筆變更，也一起還原。其中有需要確認的設定，或按 Esc 離開時，選單會先列出要更改的項目和生效時間。選單需要在你自己的終端機中使用。"
   },
   "settings set/details/2": {
     "en": "With a key, give one operation: a value, `--remove`, or for a list `--add` or `--drop`, each of them several times if you like; an item that is there already, or is not there, is left out and named. A folder that follows the host's list gets one of its own when you add an item to it or drop one.",

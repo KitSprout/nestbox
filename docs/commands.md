@@ -1190,7 +1190,7 @@ $ nestbox settings --folder journal --effective
 
 Change settings in a menu or, with a key, one setting: nestbox's own or, with --claude, one of Claude Code's in the file it names. A start option applies when the services it changes restart, each when its folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.
 
-Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save, and all of it is one change, reverted together. Where one of the settings asks for confirmation, the menu first lists what changes and when it takes effect. The menu needs a terminal of your own.
+Without a key it opens a menu of the settings: each with its value, where that comes from and what it is for. Typing searches them. Nothing is changed until you save, and all of it is one change, reverted together. Where one of the settings asks for confirmation, and when you leave with Esc, the menu first lists what changes and when it takes effect. The menu needs a terminal of your own.
 
 With a key, give one operation: a value, `--remove`, or for a list `--add` or `--drop`, each of them several times if you like; an item that is there already, or is not there, is left out and named. A folder that follows the host's list gets one of its own when you add an item to it or drop one.
 

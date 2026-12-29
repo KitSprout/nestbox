@@ -24,6 +24,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `events_ack` | action | status | Acknowledge an open event; who acknowledged it is recorded. |
 | `settings_show` | query | changes | Show a service's nestbox settings, start options and Claude Code settings by file, or in effect. |
 | `settings_menu` | query | changes | Give the settings as the settings menu shows them: each with its value, where that comes from and how it is given. |
+| `settings_look` | query | changes | Say what a change of several settings would do, and change and propose nothing. |
 | `setting` | change | changes | Changes one nestbox setting or start option. |
 | `claude_setting` | change | changes | Writes one Claude Code setting into the file it belongs in. |
 | `settings` | change | changes | Changes several settings, nestbox's own and Claude Code's, as one change. |

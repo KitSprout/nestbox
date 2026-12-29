@@ -18,6 +18,7 @@ import (
 const (
 	opSetting      = "setting"
 	opSettingsMenu = "settings_menu"
+	opSettingsLook = "settings_look"
 	opSettings     = "settings"
 )
 
@@ -98,17 +99,20 @@ func (h *menuHost) Parse(key, typed string) (string, error) {
 	return "", errors.New("this nestbox has no setting " + key)
 }
 
+func (h *menuHost) Look(e setmenu.Edits) (setmenu.Plan, error) {
+	var plan setmenu.Plan
+	resp, err := h.ask(opSettingsLook, e)
+	if err == nil && resp.DecodeData(&plan) != nil {
+		err = errors.New("the warden's answer could not be read")
+	}
+	return plan, err
+}
+
 func (h *menuHost) Propose(e setmenu.Edits) (setmenu.Plan, error) {
 	var plan setmenu.Plan
-	resp, err := h.r.Call(opSettings, e)
+	resp, err := h.ask(opSettings, e)
 	if err != nil {
 		return plan, err
-	}
-	if !resp.OK {
-		if resp.Error == nil {
-			return plan, errors.New("the warden refused the change and gave no reason")
-		}
-		return plan, resp.Error
 	}
 	if err := errors.Join(resp.DecodeData(&h.made), resp.DecodeData(&plan)); err != nil {
 		return plan, errors.New("the warden's answer could not be read")
@@ -116,6 +120,20 @@ func (h *menuHost) Propose(e setmenu.Edits) (setmenu.Plan, error) {
 	h.made.raw = resp.Data
 	plan.Applied = !h.made.NeedsConfirm
 	return plan, nil
+}
+
+// ask gives the answer to an operation on the edits; the error says why it is refused.
+func (h *menuHost) ask(op string, e setmenu.Edits) (api.Response, error) {
+	resp, err := h.r.Call(op, e)
+	switch {
+	case err != nil:
+		return resp, err
+	case !resp.OK && resp.Error != nil:
+		return resp, resp.Error
+	case !resp.OK:
+		return resp, errors.New("the warden refused the change and gave no reason")
+	}
+	return resp, nil
 }
 
 // Drop takes the change back; one that was decided elsewhere meanwhile stays

@@ -137,27 +137,48 @@ func TestSettingsSetWithoutAKeyChangesSettingsInAMenu(t *testing.T) {
 	}
 }
 
-// Settings that need no yes are saved without another question. One among them that
-// needs it has all of them listed first.
+// Settings that need no yes are saved by Save without another question. One among them
+// that needs it has all of them listed first.
 func TestTheMenuAsksOnlyWhereASettingNeedsTheYes(t *testing.T) {
 	m := newMenuHost(t)
-	turn := "usage.record" + keyEnter + keyEsc
-	code, left, all := m.run(turn+keyEsc, "settings", "set")
+	turn := "usage.record" + keyEnter + keyEsc // the search ends, the first row is chosen
+	save := keyUp + keyUp + keyEnter
+	code, left, all := m.run(turn+save, "settings", "set")
 	if code != 0 || left != "usage.record is false.\n" || strings.Contains(all, "Save these changes?") || m.states(t) != "applied" {
 		t.Errorf("%d %q, changes %s\n%s", code, left, m.states(t), all)
 	}
 	if s := m.file(t, m.Layout.HostSettings()); !strings.Contains(s, "record = false") {
 		t.Errorf("host settings:\n%s", s)
 	}
-	// The switch is on the row below it: searching ends with the change, Save follows.
 	both := turn + "actions.unatt" + keyEnter + keyEsc
-	code, left, all = m.run(both+keyEsc+keyEsc+"\x03", "settings", "set")
+	code, left, all = m.run(both+save+"\x03", "settings", "set")
 	if code != 0 || left != "Nothing was changed.\n" || !strings.Contains(all, "Save these changes?") {
 		t.Errorf("%d %q\n%s", code, left, all)
 	}
-	code, left, all = m.run(both+keyEsc+keyEnter, "settings", "set")
+	code, left, all = m.run(both+save+keyEnter, "settings", "set")
 	if code != 0 || left != "2 settings were changed.\n" || !strings.Contains(all, "Save these changes?") {
 		t.Errorf("%d %q\n%s", code, left, all)
+	}
+}
+
+// Esc is what people press to get out: with changes it lists them, whatever they are,
+// and saves nothing by itself, nor proposes it.
+func TestEscWithChangesNeverSavesByItself(t *testing.T) {
+	m := newMenuHost(t)
+	before := m.file(t, m.Layout.HostSettings())
+	out := "usage.record" + keyEnter + keyEsc + keyEsc
+	for name, keys := range map[string]string{"discarded": out + keyUp + keyEnter, "ctrl-c": out + "\x03", "the end of the keys": out,
+		"back, then cancelled": out + keyEsc + keyUp + keyEnter} {
+		code, left, all := m.run(keys, "settings", "set")
+		if code != 0 || left != "Nothing was changed.\n" || !strings.Contains(all, "Save these changes?") || !strings.Contains(all, "Discard them") {
+			t.Errorf("%s: %d %q\n%s", name, code, left, all)
+		}
+	}
+	if s := m.states(t); s != "" || m.file(t, m.Layout.HostSettings()) != before {
+		t.Errorf("changes: %s", s)
+	}
+	if code, left, all := m.run(out+keyEnter, "settings", "set"); code != 0 || left != "usage.record is false.\n" || m.states(t) != "applied" {
+		t.Errorf("saved in the list: %d %q\n%s", code, left, all)
 	}
 }
 

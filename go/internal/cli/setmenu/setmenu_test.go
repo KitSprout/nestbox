@@ -46,6 +46,8 @@ func data() Data {
 type host struct {
 	asked   []Edits
 	refuse  string
+	looked  int
+	quiet   string
 	dropped []string
 }
 
@@ -60,6 +62,20 @@ func (h *host) Parse(key, typed string) (string, error) {
 		return `["` + strings.ReplaceAll(typed, ", ", `", "`) + `"]`, nil
 	}
 	return `"` + typed + `"`, nil
+}
+
+// Look says that a yes is needed, but for the setting quiet.
+func (h *host) Look(e Edits) (Plan, error) {
+	h.looked++
+	p := Plan{}
+	for _, c := range e.Changes {
+		p.Asks = p.Asks || c.Key != h.quiet
+		p.Rows = append(p.Rows, Row{Folder: c.Folder, Key: c.Key, When: "now"})
+	}
+	if h.refuse != "" {
+		return p, errors.New(h.refuse)
+	}
+	return p, nil
 }
 
 func (h *host) Propose(e Edits) (Plan, error) {
@@ -223,6 +239,18 @@ func TestBackFromTheChangesAndDiscardingThem(t *testing.T) {
 	}
 }
 
+// A setting that needs no yes is listed by Esc without a proposal, so that nothing is to
+// be taken back; the list's Save proposes it.
+func TestEscListsWithoutProposingWhatNeedsNoYes(t *testing.T) {
+	turned := down + down + enter + esc
+	for keys, asked := range map[string]int{esc + "\x03": 0, down + down + enter: 0, down + enter + up + up + enter: 0, enter: 1} {
+		h := &host{quiet: "usage.record"}
+		if p, _, all := run(t, h, "", turned+keys); len(h.asked) != asked || len(h.dropped) != 0 || (p != nil) != (asked == 1) || !strings.Contains(all, "Save these changes?") {
+			t.Errorf("%q: %+v, asked %d, dropped %v", keys, p, len(h.asked), h.dropped)
+		}
+	}
+}
+
 func TestAChangeTurnedBackIsNone(t *testing.T) {
 	h := &host{}
 	_, last, _ := run(t, h, "", down+down+enter+enter+esc)
@@ -234,7 +262,7 @@ func TestAChangeTurnedBackIsNone(t *testing.T) {
 func TestARefusalIsShownAndTheChangesStay(t *testing.T) {
 	h := &host{refuse: "backup.schedule was changed meanwhile and is 04:00 now; nothing was changed."}
 	_, last, _ := run(t, h, "", down+down+enter+esc+"\x03")
-	if len(h.asked) != 1 || !strings.Contains(last, "is 04:00 now; nothing was changed.") || !strings.Contains(last, "true → false") {
+	if h.looked != 1 || len(h.asked) != 0 || !strings.Contains(last, "is 04:00 now; nothing was changed.") || !strings.Contains(last, "true → false") {
 		t.Errorf("%+v\n%s", h.asked, last)
 	}
 }

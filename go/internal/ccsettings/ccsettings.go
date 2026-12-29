@@ -126,7 +126,7 @@ func (c Content) Find(p Path) Path {
 }
 
 // flat are the keys of Claude Code's that hold members by name, none of them an object.
-var flat = []string{"enabledPlugins", "env"}
+var flat = []string{"enabledPlugins", "env", "skillOverrides"}
 
 // WantsQuotes says that p, as Find gives it, goes into a member of a key that holds no
 // objects, where the file has nothing at p: it was written without quotes round a name
