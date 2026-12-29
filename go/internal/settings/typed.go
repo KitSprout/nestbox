@@ -41,6 +41,18 @@ type Placed interface {
 // also be tables.
 func Words(words ...string) Option { return func(b *base) { b.words = words } }
 
+// Read reads a value written as its file writes it, "" as the default.
+func (k *Key[T]) Read(text string) (T, error) {
+	if text == "" {
+		return k.defaultValue(), nil
+	}
+	raw, err := parseValue(text)
+	if err != nil {
+		return k.defaultValue(), err
+	}
+	return k.decode(raw)
+}
+
 func (k *Key[T]) Own(s *Set, short string) string {
 	if k.scope != decl.Folder {
 		short = ""

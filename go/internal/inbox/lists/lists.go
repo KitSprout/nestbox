@@ -156,10 +156,10 @@ func (h Host) All() (own map[string]plan.List, host plan.List) {
 	return own, h.Read("")
 }
 
-// ItemsOf reads a list as a change gives it, a TOML value.
+// ItemsOf reads a list as a change gives it, a TOML value. Its numbers and dates stay what
+// they are, so that an item of a later version is written back as it stands.
 func ItemsOf(text string) []any {
-	var out []any
-	_ = json.Unmarshal(settings.ValueJSON(text), &out)
+	out, _ := KeyDefaults.Read(text)
 	return out
 }
 

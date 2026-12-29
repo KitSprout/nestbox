@@ -96,3 +96,17 @@ func TestAValueIsShownAsItIsTypedAndReadBack(t *testing.T) {
 		t.Errorf("%s %v", got, err)
 	}
 }
+
+// What a list holds that this version does not know is written as it was read, a date or a
+// time without a zone too.
+func TestAnItemIsWrittenAsItWasRead(t *testing.T) {
+	const text = `[{ a = 2026-12-01, b = 2026-12-01T08:30:00, c = 08:30:00.5, d = 2026-12-01T08:30:00+08:00, e = 3, f = 3.0, g = [1, "x"], h = { i = true } }]`
+	items := settings.Items("defaults.items", []any{}, decl.Host)
+	list, err := items.Read(text)
+	if err != nil || items.Text(list) != text {
+		t.Errorf("%v\n%s\nwant\n%s", err, items.Text(list), text)
+	}
+	if list, err := items.Read(""); err != nil || len(list) != 0 {
+		t.Errorf("none: %v %v", list, err)
+	}
+}
