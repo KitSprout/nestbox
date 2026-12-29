@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
@@ -374,7 +375,7 @@ func (m *Part) goOn() {
 		return
 	}
 	if job := m.jobUnderWay(); job != "" {
-		if t := k.Trial; job == core.JobSwitch && t != nil && t.Stable && t.Version == v {
+		if t := k.Trial; job == jobs.Switch && t != nil && t.Stable && t.Version == v {
 			return // it is over as soon as the keeper sees that bin/nestbox has moved
 		}
 		m.tell("Waiting for " + api.JobEnd(job) + ".")

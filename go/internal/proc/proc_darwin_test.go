@@ -26,7 +26,7 @@ func TestCwdDoesNotWaitForeverForLsof(t *testing.T) {
 	go func() { d, err := cwd(clk, lsof, 1); done <- answer{d, err} }()
 	clk.BlockUntil(1)
 	clk.Advance(lsofLimit)
-	if a := <-done; a.dir != "" || a.err == nil || !strings.Contains(a.err.Error(), "no answer within 10s") {
+	if a := clocktest.Receive(t, "the answer", done); a.dir != "" || a.err == nil || !strings.Contains(a.err.Error(), "no answer within 10s") {
 		t.Errorf("%q, %v", a.dir, a.err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/fsx"
@@ -306,15 +307,15 @@ func TestOnlyTheSessionThatStartedARenewalGivesItsCodeAndOneRunsAtATime(t *testi
 func TestARenewalWaitingForItsCodeKeepsServicesFromRestartingAtOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
-	if f.h.W.Facts().RestartBlocked() {
+	if core.JobRuns(f.w.c, jobs.LoginRenewal) {
 		t.Fatal("blocked before any renewal")
 	}
 	f.h.Tool("a", "session-1", login.OpRenewStart, map[string]any{})
-	if !f.h.W.Facts().RestartBlocked() {
+	if !core.JobRuns(f.w.c, jobs.LoginRenewal) {
 		t.Fatal("a renewal waiting for its code does not block")
 	}
 	f.h.Advance(15 * time.Minute)
-	if f.h.W.Facts().RestartBlocked() {
+	if core.JobRuns(f.w.c, jobs.LoginRenewal) {
 		t.Fatal("still blocked after the renewal ended")
 	}
 }
@@ -345,7 +346,7 @@ func TestARenewalWithNoCodeIsCancelledAfterTheWaitAndKeepsTheOldLogin(t *testing
 func TestARenewalStartWaitsForAUsageReadUnderWay(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
-	f.w.c.Notify(core.NotifyUsageRead, true)
+	f.w.jobs.Set(jobs.UsageRead, true)
 	f.h.Settle()
 	// The tool call is answered only once the read ended.
 	resp := f.callAsync(coretest.ToolOf("a", "session-1"), login.OpRenewStart)
@@ -355,7 +356,7 @@ func TestARenewalStartWaitsForAUsageReadUnderWay(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(f.h.Layout.Secrets(), "login-backup-*")); len(left) != 0 {
 		t.Fatal("the login was copied while a usage read ran")
 	}
-	f.w.c.Notify(core.NotifyUsageRead, false)
+	f.w.jobs.Set(jobs.UsageRead, false)
 	f.h.Settle()
 	if !resp.got || !resp.r.OK {
 		t.Fatalf("after the read: %+v", resp.r)
@@ -367,11 +368,11 @@ func TestARenewalAskedForDuringASwitchWaitsForItsEnd(t *testing.T) {
 	f := newFixture(t, "a")
 	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindRolling, From: "0.9.0", To: "1.0.0"}
 	j.Begin(switchlog.StageStart, f.h.Clock.Now())
-	f.w.c.Notify(core.NotifyUsageRead, true)
+	f.w.jobs.Set(jobs.UsageRead, true)
 	f.h.Settle()
 	before := f.callAsync(coretest.ToolOf("a", "session-1"), login.OpRenewStart) // it waits for the usage read
 	f.h.SwitchGoesTo(j)
-	f.w.c.Notify(core.NotifyUsageRead, false)
+	f.w.jobs.Set(jobs.UsageRead, false)
 	f.h.Settle()
 	if !before.got || before.r.WaitingFor != "switch" {
 		t.Errorf("one that waited for a usage read: %+v", before.r)
@@ -797,5 +798,17 @@ func TestTheAccountsTheLoginWasReadAsAreKnownToOtherModules(t *testing.T) {
 	}
 	if want := []records.AccountRead{{EmailHash: "acct1"}, {EmailHash: "acct2", OrgHash: "org1"}, {EmailHash: "acct2", OrgHash: "org2"}}; !slices.Equal(got, want) {
 		t.Fatalf("%+v, want %+v", got, want)
+	}
+}
+
+func TestARenewalIsAJobWhoseBeginningAndEndAreTold(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	var told []bool
+	f.w.c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { told = append(told, core.JobRuns(f.w.c, jobs.LoginRenewal)) }))
+	f.h.Tool("a", "session-1", login.OpRenewStart, map[string]any{})
+	f.h.Advance(15 * time.Minute)
+	if !slices.Equal(told, []bool{true, false}) {
+		t.Errorf("told %v", told)
 	}
 }

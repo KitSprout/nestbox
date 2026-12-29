@@ -39,7 +39,6 @@ const (
 	FactReadOthers      Fact        = iota + 1 // per session: this turn read other sessions' text
 	FactPluginBehind    ServiceFact = iota + 1 // its plugin speaks an older protocol than the warden serves (written by the core)
 	FactSession         Fact        = iota + 1 // per session: its address and titles as nestbox knows them
-	FactRestartBlock    Fact        = iota + 1 // per source: a job under way that no service may be restarted during (any module writes its own)
 	FactNetwork         Fact        = iota + 1 // host: whether the network probe reaches the backend
 	FactSwitch          Fact        = iota + 1 // host: the last switch of versions as its journal had it when last read (written by the core)
 	FactClaudeInUse     Fact        = iota + 1 // host: the Claude Code version a service is started with now
@@ -55,7 +54,7 @@ var factNames = map[Fact]string{
 	Fact(FactClaudeVersion): "claude_version", FactLogin: "login", FactEnabled: "enabled",
 	FactPathPresent: "path_present", FactSettingsVersion: "settings_version",
 	Fact(FactPluginHealthy): "plugin_healthy", FactReadOthers: "read_others", Fact(FactPluginBehind): "plugin_behind",
-	FactSession: "session", FactRestartBlock: "restart_block", FactNetwork: "network",
+	FactSession: "session", FactNetwork: "network",
 	FactSwitch:      "switch",
 	FactClaudeInUse: "claude_in_use", FactEnviron: "environ", Fact(FactWaitsFor): "waits_for",
 	FactAccount: "account", Fact(FactStartedUnder): "started_under", FactBusyUnshown: "busy_unshown",
@@ -471,29 +470,6 @@ func (f *Facts) ReadOthers(session string) bool {
 	return b
 }
 
-// RestartBlocked reports whether some source says a restart at once would
-// cut a job short: a login renewal waiting for its code, a running backup.
-func (f *Facts) RestartBlocked() bool {
-	for _, v := range f.values[FactRestartBlock] {
-		if b, _ := v.(bool); b {
-			return true
-		}
-	}
-	return false
-}
-
-// RestartBlockers names the sources that say so, sorted.
-func (f *Facts) RestartBlockers() []string {
-	var out []string
-	for source, v := range f.values[FactRestartBlock] {
-		if b, _ := v.(bool); b {
-			out = append(out, source.name)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
 // SwitchRecord is the value of FactSwitch: the journal, and whether the keeper
 // has a part in the switch by now. One that install has written and nobody has
 // taken over may end without the warden hearing of it.
@@ -536,12 +512,6 @@ func (f *Facts) Restarting() *switchlog.Journal {
 func (f *Facts) JobsWait() bool {
 	j := f.Switching()
 	return j != nil && (j.WaitingFor == nil || j.WaitingFor.What != switchlog.WaitIdle)
-}
-
-// SetRestartBlock writes one source's view: whether a job under way keeps
-// services from restarting at once.
-func SetRestartBlock(source string, blocked bool) Update {
-	return Update{fact: FactRestartBlock, key: key{name: source}, value: blocked}
 }
 
 // declareSource adds a busy source.

@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -239,10 +240,16 @@ func TestAKilledInstallTakesItsConvertingProgramWithIt(t *testing.T) {
 	}
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), installEnv+"="+string(b))
+	var said bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &said, &said
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	m.untilConverted()
+	if !m.untilConverted() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("the install did not come to its conversion:\n%s", said.String())
+	}
 	if _, err := fsx.TryLock(m.lay.SwitchLock()); !errors.Is(err, fsx.ErrLocked) {
 		t.Errorf("the converting program does not hold the lock: %v", err)
 	}

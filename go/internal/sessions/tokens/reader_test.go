@@ -102,9 +102,17 @@ func TestALineInAnotherFormFailsTheCountsOfItsHourAlone(t *testing.T) {
 }
 
 // Whatever is written and in whatever order it is counted, a reader that
-// remembers counts what one that reads from the beginning does.
+// remembers counts what one that reads from the beginning does. Ten seeds find
+// what is known to break it; before a release all forty run, with
+// NESTBOX_ALL_SEEDS=1.
+//
+//gate:slow it writes and reads hundreds of transcripts for each seed
 func TestAReaderThatRemembersCountsAsOneThatDoesNot(t *testing.T) {
-	for seed := range uint64(40) {
+	seeds := uint64(10)
+	if os.Getenv("NESTBOX_ALL_SEEDS") == "1" {
+		seeds = 40
+	}
+	for seed := range seeds {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) { t.Parallel(); remembersAsOneThatDoesNot(t, seed) })
 	}
 }

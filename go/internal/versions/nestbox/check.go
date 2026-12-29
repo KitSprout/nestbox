@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -211,17 +212,41 @@ func readExe(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) 
 	return says, nil
 }
 
-// judgeClash opens extension_name_clash for version when names, installed
-// extensions, are named as its commands, and closes it when none are.
+// judgeClash opens the notice that version waits when names, installed extensions, are
+// named as its commands, and closes one for another version, or every one when none are.
 func (m *Part) judgeClash(version string, names []string) {
+	key := version + " " + api.ReasonExtension
+	m.closeClash(func(e events.Event) bool { return len(names) == 0 || e.Key != key })
 	if len(names) == 0 {
-		m.c.Resolve(codeNameClash, "", m.c.Host())
 		return
 	}
-	m.c.Log().Warn("nestbox.check", "extension_name_clash", "a new nestbox has a command named as an installed extension",
-		"version", version, "extension", strings.Join(names, ", "))
-	m.c.Emit(codeNameClash, events.Occurrence{Key: m.c.Host(),
-		Fields: map[string]string{"version": version, "extension": strings.Join(names, ", ")}})
+	of := strings.Join(names, ", ")
+	m.c.Log().Warn("nestbox.check", codeWaiting.Name(), "a new nestbox has a command named as an installed extension", "version", version, "extension", of)
+	m.c.Emit(codeWaiting, events.Occurrence{Key: key, Form: formName,
+		Fields: map[string]string{"version": version, "extension": of, "reason": api.ReasonExtension, "waits": "waits for " + of}})
+}
+
+// clashGone closes such a notice once none of the extensions that it names is installed;
+// the next check then takes the version.
+func (m *Part) clashGone() {
+	installed := core.Extensions(m.c)
+	m.closeClash(func(e events.Event) bool {
+		return len(installed.Clashes(strings.Split(e.Fields["extension"], ", "))) == 0
+	})
+}
+
+// closeClash closes the open notices of that sort that over names.
+func (m *Part) closeClash(over func(events.Event) bool) {
+	open, err := m.c.Events().Open(context.Background())
+	if err != nil {
+		m.c.Log().WarnErr("nestbox.check", logx.Code(err, "db_read"), "the open events could not be read")
+		return
+	}
+	for _, e := range open {
+		if e.Code == codeWaiting.Name() && e.Fields["reason"] == api.ReasonExtension && over(e) {
+			m.c.Resolve(codeWaiting, "", e.Key)
+		}
+	}
 }
 
 // place puts the executable of c at versions/nestbox/<version>/nestbox:
@@ -366,7 +391,7 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		}
 		m.giveOpts(out.Version, asked, m.askedRun())
 	}
-	if err == nil && !m.platform() && !(requested && out.Waiting != nil) { // no lower release was looked at then
+	if err == nil && !m.platform() && !(requested && out.Waiting != nil) && (requested || !m.off()) { // no lower release was looked at then
 		m.judgeClash(out.Version, out.Clashes)
 	}
 	if err == nil && out.Outcome != api.OutcomeNewVersion {
@@ -418,9 +443,13 @@ func (m *Part) refused(ref *releases.RefusedError) {
 // it: the version waits for their end then, and advance asks. So it does
 // while a switch of versions is under way.
 func (m *Part) upgradeWarden(v string, retry bool) {
-	if m.c.Facts().RestartBlocked() || m.c.Facts().Switching() != nil {
+	job := m.jobBefore()
+	if job == "" && m.c.Facts().Switching() != nil {
+		job = jobs.Switch
+	}
+	if job != "" {
 		if m.wardenWaits != v {
-			m.c.Log().Info("nestbox.upgrade", "a new warden waits for the end of a login renewal, a backup or a switch of versions", "version", v)
+			m.c.Log().Info("nestbox.upgrade", "a new warden waits for the end of a job that may not be cut short", "version", v, "job", job)
 		}
 		// A retry stays one: the version counts as placed since it was asked for.
 		m.wardenRetry = retry || m.wardenRetry && m.wardenWaits == v

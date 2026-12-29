@@ -27,6 +27,8 @@ $ nestbox backup
 
 Run a backup now, without confirmation; nestbox backup shows its result.
 
+While a new nestbox is on trial or being switched to, the backup begins once that has ended.
+
 Kind: action.
 
 ```console
@@ -365,9 +367,11 @@ Kind: query.
 $ nestbox api people --from relay
 ```
 
-### `nestbox api progress [--from <extension>] --id <id> --state <state> [--note <text>]`
+### `nestbox api progress --message-id <id> --state <state> [--note <text>] [--extension <name>] [--id <id>] [--from <extension>]`
 
-Say how far a message an inbox extension carries to a person has come: held, delivered, read, done, answered or failed, in any order, the last kept. Run by the extension's program.
+Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, read, answered or failed, in any order, the last kept. Run by the extension's program.
+
+An extension of interface 2 gives `--message-id`, and `--extension` unless nestbox runs it; without options one JSON object with message_id, state and note is read from standard input, and the answer is that of the other requests, with --json the envelope `answer`. It has the state unclaimed too. One of interface 1 gives `--id` and `--from`, and has the state done.
 
 The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never brought into a conversation. `--note` is one line, cut at 300 characters.
 
@@ -377,14 +381,16 @@ Kind: query.
 
 | Option | Does |
 | --- | --- |
-| `--id <id>` | the message, as nestbox handed it to the extension |
-| `--state <state>` | held, delivered, read, done, answered or failed |
+| `--message-id <id>` | the message, by the id of its item |
+| `--id <id>` | the same for an extension of interface 1 |
+| `--state <state>` | held, delivered, unclaimed, read, answered or failed; for interface 1 done, and not unclaimed |
 | `--note <text>` | one line said with it |
-| `--from <extension>` | the inbox extension, by the name it is installed under |
+| `--extension <name>` | the inbox extension, by the name it is installed under |
+| `--from <extension>` | the same for an extension of interface 1 |
 
 ```console
 # Say that a message the extension relay carries has reached the person.
-$ nestbox api progress --from relay --id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --state delivered
+$ nestbox api progress --extension relay --message-id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --state delivered
 ```
 
 ### `nestbox api config [--extension <name>]`
@@ -402,6 +408,27 @@ Kind: query.
 ```console
 # Give a script the settings of the extension notes.
 $ nestbox api config --extension notes --json
+```
+
+### `nestbox api targets --scheme <scheme> --targets <json> [--extension <name>]`
+
+Register for an inbox extension whom or what sessions can write to through it: the whole list of one scheme of its manifest, in place of the one before.
+
+A name has letters and digits of any script, dots, underscores and hyphens, at most 64 characters. One that is wrong or there twice is left out and named in the answer; the others are registered. Without options one JSON object with scheme and targets is read from standard input.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--scheme <scheme>` | one of the manifest's inbox.schemes |
+| `--targets <json>` | every target of the scheme; the list replaces the one before, and an empty one takes all of them out |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
+
+```console
+# Register one person for the inbox extension relay, who can be written to as person:amy.
+$ nestbox api targets --extension relay --scheme person --targets '[{"name": "amy", "title": "Amy"}]'
 ```
 
 ### `nestbox api ack --id <id> --outcome <done|later|failed> [--reason <text>] [--extension <name>]`
@@ -897,16 +924,16 @@ $ nestbox inbox delete msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y
 
 ### `nestbox inbox targets`
 
-List whom a session can write to: this host's folders, then each inbox extension's people.
+List whom a session can write to: this host's folders, then the targets that extensions registered.
 
-An inbox extension carries messages to people elsewhere: a session writes to `person:<name>`, or `person:<name>/<folder>` for one of their folders. Without one installed only the folders are listed.
+An inbox extension carries messages to targets of its own, such as people elsewhere: a session writes to the address in TARGET. A name that two extensions registered is written with the one that is meant, `person:<name>@<extension>`. Without one installed only the folders are listed.
 
 Kind: query.
 
-A list with the columns TARGET, KIND, VIA, TITLE; `-q` prints only the targets, one per line.
+A list with the columns TARGET, VIA, TITLE; `-q` prints only the targets, one per line.
 
 ```console
-# List this host's folders and the people each inbox extension reaches.
+# List this host's folders and the targets that extensions registered.
 $ nestbox inbox targets
 ```
 
@@ -1019,6 +1046,8 @@ $ nestbox login
 Renew the login in this terminal: open the URL shown, log in, and paste the code at the prompt.
 
 It works over SSH too: open the URL in a browser on any device. The code has to be given within 15 minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running service restarts once, when it is idle, to use the new login. A service of another account than the new login's is not restarted, and the renewal names its folder.
+
+While a new nestbox is on trial or being switched to, the renewal begins once that has ended.
 
 If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it cannot be copied first.
 
@@ -1175,7 +1204,7 @@ FOLDER   PERMISSION MODE  SANDBOX  MODEL   DELIVER  MESSAGING  INBOUND
 entry    default          off      opus    -        host       -
 journal  acceptEdits      off      sonnet  1 item   folder     -
 
-53 other keys are at their default; run 'nestbox settings -v' to list them.
+65 other keys are at their default; run 'nestbox settings -v' to list them.
 Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.
 
 # See one folder's settings and where each value comes from.
@@ -1363,7 +1392,7 @@ $ nestbox update
 
 Check for updates of Claude Code and nestbox and install them now. The Claude Code update mode is the setting update.claude (nestbox settings set update.claude auto|off).
 
-The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.
+The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same. While a login is renewed, a backup made or the usage read, the update moves no service.
 
 A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool update_run. The command fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.
 

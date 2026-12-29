@@ -66,7 +66,7 @@ func (m *Part) switchForm() *api.SwitchUnderWay {
 		return u
 	}
 	u.Since = stamp(m.st.KeeperWaitSince)
-	if m.c.Facts().RestartBlocked() {
+	if m.jobBefore() != "" {
 		u.WaitingFor = m.jobUnderWay()
 		return u
 	}

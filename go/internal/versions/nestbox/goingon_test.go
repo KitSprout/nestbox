@@ -12,7 +12,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core/coredecl"
-	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
@@ -165,7 +164,7 @@ func TestClaudeCodeCanBeCancelledUntilItsFirstServiceIsSwitched(t *testing.T) {
 func TestARequestThatOnlyWaitedIsDroppedAtARestartAndTold(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{update: hourly}, toOne())
-	e.w.c.Publish(facts.SetRestartBlock("backup", true))
+	e.w.jobs.Set("backup", true)
 	e.updateRun(coredecl.UpdateArgs{})
 	if e.standing() == nothingStands {
 		t.Fatal("nothing stands")
@@ -419,10 +418,10 @@ func TestAnotherSwitchIsSeenBeforeAnythingStops(t *testing.T) {
 	i := needsClaude("1.1.0")
 	for name, e := range map[string]*env{"nothing else to do": convertEnv(t, setup{}, toOne()), "an old Claude Code": convertEnv(t, setup{}, i)} {
 		// It begins while the update waits.
-		e.w.c.Publish(facts.SetRestartBlock("backup", true))
+		e.w.jobs.Set("backup", true)
 		e.updateRun(coredecl.UpdateArgs{})
 		coretest.PlantJournal(t, e.Layout, other)
-		e.w.c.Publish(facts.SetRestartBlock("backup", false))
+		e.w.jobs.Set("backup", false)
 		e.Settle()
 		if p := e.progress(); p.Code != switchlog.CodeRunning || p.Begun || len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 || e.w.wanted != nil {
 			t.Errorf("%s: %+v", name, p)
@@ -435,7 +434,7 @@ func TestAConversionThatEndsLeavesThisVersionsOwnUpdateAsItWas(t *testing.T) {
 	begin := func() *env {
 		e := convertEnv(t, setup{}, toOne())
 		e.m.st.Forced, e.m.st.Opts = "1.0.0", coredecl.UpdateArgs{NoTrial: true}
-		e.w.c.Publish(facts.SetRestartBlock("backup", true))
+		e.w.jobs.Set("backup", true)
 		e.updateRun(coredecl.UpdateArgs{})
 		if e.m.st.Forced != "1.1.0" {
 			t.Fatalf("standing %q", e.standing())
@@ -454,7 +453,7 @@ func TestAConversionThatEndsLeavesThisVersionsOwnUpdateAsItWas(t *testing.T) {
 
 	e = begin()
 	e.disk.SetDisk(sysinfo.Disk{Total: 1 << 40, Free: 1})
-	e.w.c.Publish(facts.SetRestartBlock("backup", false))
+	e.w.jobs.Set("backup", false)
 	e.Settle()
 	left("failed", e)
 

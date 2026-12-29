@@ -45,7 +45,6 @@ Rules that cannot be met in some environments or with some Claude Code versions,
 | `online_unseen_failures` | everywhere | Failures only session heartbeats show, a cut on a service with no session, a gap on the phone's side, a service with a running turn and a service whose hook program is not running are not guaranteed back within five minutes. |
 | `online_new_computer_after_long_stop` | everywhere | A service stopped for 30 days or more may come back as a new computer in the app. |
 | `online_old_sessions_after_four_hours` | everywhere | A folder down for more than about four hours keeps its old sessions, but they cannot be continued. |
-| `text_relay_depends_on_model` | everywhere | The events listed at the start of a session reach the user only when the model relays them in its first reply, which the phone app does not show by itself; the events stay findable by status and the events tool. |
 | `two_installs_consent_shared` | everywhere | Two installs under one login share Claude Code's Remote Control consent: uninstalling the one that wrote it takes it back, though the other still relies on it. |
 | `two_installs_locks_separate` | everywhere | Two installs under one login each keep their own lock for login renewal and usage reads, so one may renew the login or read usage while the other renews it. |
 | `login_keychain_no_backup` | macos | A login kept only in the macOS keychain cannot be copied before a renewal, so a failed renewal may not keep the old login. |

@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
 	"nestbox/internal/ipc"
@@ -107,13 +108,13 @@ func TestTheNewKeeperNamesWhatItWaitsFor(t *testing.T) {
 	if s := e.m.Versions().Switch; s == nil || s.Stage != "keeper" || s.WaitingFor != "idle" || !slices.Equal(s.Folders, []string{"a"}) || s.Since == "" {
 		t.Errorf("a folder at work: %+v", s)
 	}
-	e.job("login", true)
-	if s := e.m.Versions().Switch; s == nil || s.WaitingFor != jobLoginRenewal || len(s.Folders) != 0 {
+	e.job("login_renewal", true)
+	if s := e.m.Versions().Switch; s == nil || s.WaitingFor != jobs.LoginRenewal || len(s.Folders) != 0 {
 		t.Errorf("a login renewal beside it: %+v", s)
 	}
 	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), false))
 	e.Settle()
-	if s := e.m.Versions().Switch; s == nil || s.WaitingFor != jobLoginRenewal || len(s.Folders) != 0 {
+	if s := e.m.Versions().Switch; s == nil || s.WaitingFor != jobs.LoginRenewal || len(s.Folders) != 0 {
 		t.Errorf("the login renewal alone: %+v", s)
 	}
 }

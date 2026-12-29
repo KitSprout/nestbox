@@ -3,6 +3,7 @@ package claude
 import (
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
+	"nestbox/internal/core"
 	"nestbox/internal/versions/claude/rollout"
 	"nestbox/internal/versions/items"
 )
@@ -35,6 +36,10 @@ func (m *Part) switchForm() *api.SwitchUnderWay {
 		return u
 	}
 	if o.Immediate {
+		return u
+	}
+	if others := core.Jobs(m.c); len(others) > 0 && (m.ro.Moving == "" || m.ro.At.IsZero()) {
+		u.WaitingFor = others[0].Name
 		return u
 	}
 	for _, f := range o.Folders {

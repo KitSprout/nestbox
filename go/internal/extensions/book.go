@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -31,6 +32,8 @@ type files struct {
 	// rows are the rows as they are now, also for a worker that looks later.
 	rows *atomic.Pointer[map[string]extension.Row]
 	use  *use
+	// words are the first words of nestbox's own commands.
+	words []string
 }
 
 func (f files) row(name string) (extension.Row, bool) {
@@ -43,6 +46,7 @@ func (f files) row(name string) (extension.Row, bool) {
 // PATH says nothing of it.
 func (f files) host(env []string) manifest.Host {
 	h := manifest.ThisHost(f.version)
+	h.Words = f.words
 	h.LookPath = func(name string) (string, error) { return name, nil }
 	if env != nil {
 		h.LookPath = manifest.LookPathIn(env)
@@ -68,6 +72,7 @@ func (f files) Hand(ctx context.Context, h extension.Handing, environ []string) 
 		return extension.Outcome{End: extension.Later, Reason: "it is being updated"}
 	}
 	defer f.use.end(h.Extension, func(r *run) bool { return r == mine })
+	h.Words = f.words
 	return h.Do(ctx, f.lay, f.row, f.version, f.clk, environ)
 }
 
@@ -110,16 +115,31 @@ type book struct {
 	report func(name string) extension.ReportNote
 	// acks are those that take what an extension says of what it was handed.
 	acks []func(name, id string, said ack.Said) bool
+	// progress keeps how far a message has come that an extension carries.
+	progress func(tx *store.Tx, name, id, state, note string) (bool, error)
 }
 
 // Reader reads the installed extensions and gives the answers about them.
 func Reader(c core.Core) installed.Extensions { return newBook(c) }
 
 func newBook(c core.Core) *book {
-	b := &book{files: files{c.Layout(), c.Version(), c.Clock(), &atomic.Pointer[map[string]extension.Row]{}, newUse()}, c: c, one: map[string]int{}}
+	b := &book{files: files{c.Layout(), c.Version(), c.Clock(), &atomic.Pointer[map[string]extension.Row]{}, newUse(), ownWords(c)}, c: c, one: map[string]int{}}
 	b.rows.Store(&map[string]extension.Row{})
 	b.readNow()
 	return b
+}
+
+// ownWords are the first words of the commands that nestbox has.
+func ownWords(c core.Core) []string {
+	var out []string
+	for _, d := range c.Declarations() {
+		for _, x := range d.Commands() {
+			if w, _, _ := strings.Cut(x.Name, " "); !slices.Contains(out, w) {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
 }
 
 // loadRows reads the rows. Where they cannot be read what was known before stays.
@@ -328,6 +348,17 @@ func (b *book) AcknowledgedBy(take func(name, id string, said ack.Said) bool) {
 	b.acks = append(b.acks, take)
 }
 
+func (b *book) ProgressedBy(take func(tx *store.Tx, name, id, state, note string) (bool, error)) {
+	b.progress = take
+}
+
+func (b *book) Progressed(tx *store.Tx, name, id, state, note string) (handed bool, err error) {
+	if b.progress == nil {
+		return false, nil
+	}
+	return b.progress(tx, name, id, state, note)
+}
+
 // Acknowledged gives what the extension name says of the id to who handed it over; false
 // where nobody did.
 func (b *book) Acknowledged(name, id string, said ack.Said) bool {
@@ -446,6 +477,21 @@ func (b *book) Gone(name string) bool {
 	}
 	x := b.of(name)
 	return x == nil || !x.Unread && x.Record.Messages == nil
+}
+
+func (b *book) Schemes(name string) (schemes []manifest.Scheme, known bool) {
+	x := b.of(name)
+	if x == nil || x.Unread {
+		return nil, x == nil && b.whole > 0
+	}
+	m := x.Manifest
+	if m == nil {
+		m = x.Asks
+	}
+	if m == nil || slices.Contains(m.Skipped, manifest.InboxCapability.Name) {
+		return nil, false
+	}
+	return m.Inbox.AllSchemes(), true
 }
 
 func (b *book) Reporters() (on map[string]manifest.ReportChoice, unread []string) {

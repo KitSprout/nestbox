@@ -10,7 +10,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/backup"
 	"nestbox/internal/core"
-	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -21,6 +21,7 @@ import (
 // records, the folders' names and paths and the host's names, given
 // through the readers their modules contribute to the core.
 type world struct {
+	jobs     coretest.Jobs // those of the other modules
 	t        *testing.T
 	c        core.Core
 	sessions []records.SessionRecord
@@ -33,6 +34,8 @@ func (w *world) Name() string       { return "world" }
 func (w *world) Declare(*decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	w.jobs.Switches = true
+	_ = w.jobs.Start(c)
 	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
 		if w.readErr != nil {
 			return nil, w.readErr
@@ -42,7 +45,7 @@ func (w *world) Start(c core.Core) error {
 	c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
 		return records.FolderRecords{Known: slices.Clone(w.folders.Known), HostNames: slices.Clone(w.folders.HostNames)}, nil
 	}))
-	c.On(core.OnFact(facts.FactRestartBlock, core.Observe, func(facts.Change) { w.blocks = append(w.blocks, c.Facts().RestartBlocked()) }))
+	c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { w.blocks = append(w.blocks, core.JobRuns(c, jobs.Backup)) }))
 	_, _ = c.SettingsFiles().Reload()
 	return nil
 }

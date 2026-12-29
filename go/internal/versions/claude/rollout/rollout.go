@@ -162,6 +162,9 @@ type Obs struct {
 	// Immediate says services switch without waiting for idle, one at a
 	// time, a busy one interrupted.
 	Immediate bool
+	// Later says that no service is to be switched now: none is picked, so that the one
+	// that is idle afterwards is.
+	Later bool
 }
 
 func (o Obs) folder(name string) (Folder, bool) {
@@ -257,7 +260,7 @@ func Step(s State, o Obs) (State, []Effect) {
 		return State{}, append(effs, Effect{Kind: SetState, Version: s.Version, State: items.InUse},
 			Effect{Kind: Finished, Version: s.Version})
 	}
-	if next, ok := pickAfter(s, rest, o.Immediate); ok {
+	if next, ok := pickAfter(s, rest, o.Immediate); ok && !o.Later {
 		s.Moving, s.At, s.Forced = next, time.Time{}, o.Immediate
 		effs = append(effs, Effect{Kind: Switch, Folder: next, Version: s.Version, Now: o.Immediate})
 		if s.Stage == Canary {

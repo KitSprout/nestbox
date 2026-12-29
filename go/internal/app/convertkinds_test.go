@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/switchlog"
 )
@@ -149,6 +150,8 @@ func confirmedAsShown(t *testing.T, w *core.Warden, id, text string) change.Reco
 
 // Each change that waited for its yes when 0.4.1 was left, one of every kind that
 // can wait, does after the conversion what its text said; and so does undoing it.
+//
+//gate:slow its cases each convert the data of a release
 func TestEveryKindOfWaitingChangeDoesAfterTheConversionWhatItSaid(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -222,6 +225,8 @@ func TestEveryKindOfWaitingChangeDoesAfterTheConversionWhatItSaid(t *testing.T) 
 
 // What else can wait, each row as 0.4.1 writes it: a revert of every kind that has
 // one, a revert of a revert, what was confirmed and not applied yet, and a restore.
+//
+//gate:slow its cases each convert the data of a release
 func TestAWaitingRevertAndWhatWasConfirmedDoAfterTheConversionWhatTheySaid(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -354,6 +359,9 @@ func TestAWaitingRestoreIsOfItsKindAfterTheConversion(t *testing.T) {
 				t.Errorf("the details %s\nwant %s", row["details"], jsonText(t, found))
 			}
 			w := startCoreAt(t, lay, soonAfter)
+			quiet(t, w)
+			// A restore waits until the keeper has said that no new version is on trial.
+			w.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHello, Version: "0.5.0", KnownGoodWarden: "0.5.0"})
 			quiet(t, w)
 			rec := confirmedAsShown(t, w, "chg-BACK", "As asked?")
 			b, _ := os.ReadFile(place)

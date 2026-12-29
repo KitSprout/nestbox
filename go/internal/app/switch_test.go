@@ -451,6 +451,7 @@ var lostDatabases = map[string]func(*testing.T, layout.Layout){
 	},
 }
 
+//gate:slow its cases each convert the data of a release
 func TestALostDatabaseIsSavedAsItIsAndItsNewestCopyIsConverted(t *testing.T) {
 	t.Parallel()
 	for name, lose := range lostDatabases {
@@ -522,6 +523,8 @@ func TestADamagedDatabaseWithoutACopyStopsNoConversion(t *testing.T) {
 // What other files hold is to become a part of the database: where it is lost without a
 // copy, an empty one of the former form takes its place first, and the start tells of
 // it. A copy that a try before left, in the form of now, is not taken for one.
+//
+//gate:slow its cases each convert the data of a release
 func TestALostDatabaseWithoutACopyStillTakesWhatOtherFilesHold(t *testing.T) {
 	t.Parallel()
 	for name, lose := range lostDatabases {
@@ -970,6 +973,8 @@ func makeBigCopy(t *testing.T) []byte {
 // The conversion is cut in the middle of its transaction, on a copy that took
 // the place of a lost database: nothing it left behind may reach the database
 // that is put back.
+//
+//gate:slow its cases each convert the data of a release
 func TestATransactionThatIsCutLeavesNothingBesideWhatIsPutBack(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"no database at all", "missing, its log left"} {
