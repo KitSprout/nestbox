@@ -23,6 +23,7 @@ import (
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/sessions"
 	"nestbox/internal/inbox/subscribe"
 	"nestbox/internal/logx"
 	"nestbox/internal/settings"
@@ -257,7 +258,7 @@ func (m *Module) listFacts(changed []change.ListChange) subscribe.Facts {
 		folder, _, _ := strings.Cut(session, "/")
 		for _, s := range core.Opened(m.c).All() { // which keeps the settings that it began with
 			if parties.WithoutHost(s.Address) == session {
-				return subscribe.Line{Now: records.TakesLine(m.c, folder, seqOf(session), f.Mode(session))}
+				return subscribe.Line{Now: records.TakesLine(m.c, folder, sessions.Number(session), f.Mode(session))}
 			}
 		}
 		return subscribe.Line{Now: records.TakesLine(m.c, folder, 0, f.Mode(session)), Later: records.TakesLineLater(m.c, folder)}
