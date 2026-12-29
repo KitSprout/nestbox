@@ -864,8 +864,8 @@
     "to": "設為 `next_turn` 時，由 Nestbox 在你開始的每個回合顯示訊息數量、寄件者與開頭文字。Claude 不會收到這些內容，也不使用用量。訊息維持原狀：請某個對話處理，或執行 `nestbox inbox --unclaimed`。對話在該回合列出或讀取過收件夾時不顯示；你自行開啟的對話也不顯示。"
   },
   "inbox.notice.way/details/2": {
-    "en": "`automatic` tells of them as soon as one is unclaimed, `scheduled` at the times of `inbox.notice.timing`: nestbox begins a turn in the session of `inbox.notice.show_in`, once it is idle, and Claude says in one line how many there are and from whom. Each such turn spends usage and reads that session's whole context. None begins while a usage limit is met.",
-    "to": "`automatic` 在出現無人認領的訊息時立即告知，`scheduled` 在 `inbox.notice.timing` 的時間告知：`inbox.notice.show_in` 的對話閒置後，Nestbox 在其中開始一個回合，由 Claude 以一行說明數量與寄件者。每個這樣的回合都會使用用量，並讀取該對話的完整內容。達到用量上限期間不會開始。"
+    "en": "`automatic` tells of them as soon as one is unclaimed, `scheduled` at the times of `inbox.notice.timing`: nestbox begins a turn in the session of `inbox.notice.show_in`, once it is idle, and Claude says in one line how many there are and from whom. Each such turn spends usage and reads that session's whole context. None begins while a usage limit is met. `automatic` tells of what you put off with `Later` only after a day.",
+    "to": "`automatic` 在出現無人認領的訊息時立即告知，`scheduled` 在 `inbox.notice.timing` 的時間告知：`inbox.notice.show_in` 的對話閒置後，Nestbox 在其中開始一個回合，由 Claude 以一行說明數量與寄件者。每個這樣的回合都會使用用量，並讀取該對話的完整內容。達到用量上限期間不會開始。以 `Later` 延後的訊息，`automatic` 在一天後才告知。"
   },
   "inbox.notice.way/details/3": {
     "en": "Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting `crossSessionInbound` at `accept`. nestbox sets it for the service of that session, from its next start on, where you have not set it yourself. Messages that other sessions send with Claude Code's own tools then come into a session that skips these questions too.",
@@ -960,8 +960,8 @@
     "to": "以 scheduled 方式告知時，無人認領訊息的提醒的時間；scheduled 必須設定這一項。"
   },
   "inbox.notice.timing/details/1": {
-    "en": "With nothing to tell no turn begins. A time at which the session could not be reached has passed, and the next one tells; while it is at work the notice waits until it is idle.",
-    "to": "沒有需要告知的內容時，不會開始回合。無法聯絡該對話的時間視為已過，由下一個時間告知；對話正在工作時，提醒會等到它閒置。"
+    "en": "With nothing to tell no turn begins. A time at which the session could not be reached has passed, and the next one tells; while it is at work the notice waits until it is idle. Of two times a day the second tells only what is new, unless `inbox.notice.repeat` is `always`.",
+    "to": "沒有需要告知的內容時，不會開始回合。無法聯絡該對話的時間視為已過，由下一個時間告知；對話正在工作時，提醒會等到它閒置。一天設定兩個時間時，第二次只告知新的內容，除非 `inbox.notice.repeat` 為 `always`。"
   },
   "inbox.notice.timing/examples/1": {
     "en": "Be told at six in the evening.",
