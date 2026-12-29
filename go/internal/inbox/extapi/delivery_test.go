@@ -2,6 +2,7 @@ package extapi
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -64,56 +65,59 @@ func TestWhatIsPickedHoldsInEveryList(t *testing.T) {
 			picks = append(picks, []decl.ListDo{way, {Field: "session", Values: []string{"notes/1"}}})
 		}
 	}
-	for _, host := range some {
-		for _, notes := range append([]string{none}, some...) {
-			for _, web := range append([]string{none}, some...) {
-				was := map[string]string{"": host, "notes": notes, "web": web}
-				d := read(was)
-				for _, p := range picks {
-					s := d.present(folders, true)
-					for _, do := range p {
-						if s, err = d.pick(s, do, folders, known); err != nil {
-							t.Fatal(err)
+	for i, host := range some {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			t.Parallel()
+			for _, notes := range append([]string{none}, some...) {
+				for _, web := range append([]string{none}, some...) {
+					was := map[string]string{"": host, "notes": notes, "web": web}
+					d := read(was)
+					for _, p := range picks {
+						s, err := d.present(folders, true), error(nil)
+						for _, do := range p {
+							if s, err = d.pick(s, do, folders, known); err != nil {
+								t.Fatal(err)
+							}
 						}
-					}
-					edits, own := d.edits(s, folders, folders)
-					if p == nil && len(edits) > 0 {
-						t.Fatalf("%v: left alone it writes %v", was, edits)
-					}
-					next := map[string]string{"": host, "notes": notes, "web": web}
-					for _, e := range edits {
-						if next[e.Folder] == none != slices.Contains(own, e.Folder) {
-							t.Fatalf("%v, %v: lists of their own: %v", was, p, own)
+						edits, own := d.edits(s, folders, folders)
+						if p == nil && len(edits) > 0 {
+							t.Fatalf("%v: left alone it writes %v", was, edits)
 						}
-						next[e.Folder] = e.Value
-					}
-					after := read(next)
-					for _, l := range []string{"", "notes", "web"} {
-						before, raw := lists.Effective(d.set, l), lists.Effective(after.set, l)
-						if others(before) != others(raw) {
-							t.Fatalf("%v, %v: the others' items in %q\n%s\n%s", was, p, l, others(before), others(raw))
+						next := map[string]string{"": host, "notes": notes, "web": web}
+						for _, e := range edits {
+							if next[e.Folder] == none != slices.Contains(own, e.Folder) {
+								t.Fatalf("%v, %v: lists of their own: %v", was, p, own)
+							}
+							next[e.Folder] = e.Value
 						}
-						had, has := d.wayIn(l, before), after.wayIn(l, raw)
-						want := had.Way
-						if slices.Contains(s.Picked, "way") {
-							want = s.Way
+						after := read(next)
+						for _, l := range []string{"", "notes", "web"} {
+							before, raw := lists.Effective(d.set, l), lists.Effective(after.set, l)
+							if others(before) != others(raw) {
+								t.Fatalf("%v, %v: the others' items in %q\n%s\n%s", was, p, l, others(before), others(raw))
+							}
+							had, has := d.wayIn(l, before), after.wayIn(l, raw)
+							want := had.Way
+							if slices.Contains(s.Picked, "way") {
+								want = s.Way
+							}
+							if has.Way != want {
+								t.Fatalf("%v, %v: in %q they come in as %q, not %q: %v", was, p, l, has.Way, want, next)
+							}
+							session := s.Session
+							if l == "web" || has.Way == items.Manual || !strings.HasPrefix(session, "notes/") {
+								session = ""
+							}
+							if slices.Contains(s.Picked, "session") && has.Session != session {
+								t.Fatalf("%v, %v: in %q they come into %q, not %q: %v", was, p, l, has.Session, session, next)
+							}
 						}
-						if has.Way != want {
-							t.Fatalf("%v, %v: in %q they come in as %q, not %q: %v", was, p, l, has.Way, want, next)
+						if again, _ := after.edits(s, folders, folders); len(again) > 0 {
+							t.Fatalf("%v, %v: a second Save writes %v", was, p, again)
 						}
-						session := s.Session
-						if l == "web" || has.Way == items.Manual || !strings.HasPrefix(session, "notes/") {
-							session = ""
-						}
-						if slices.Contains(s.Picked, "session") && has.Session != session {
-							t.Fatalf("%v, %v: in %q they come into %q, not %q: %v", was, p, l, has.Session, session, next)
-						}
-					}
-					if again, _ := after.edits(s, folders, folders); len(again) > 0 {
-						t.Fatalf("%v, %v: a second Save writes %v", was, p, again)
 					}
 				}
 			}
-		}
+		})
 	}
 }
