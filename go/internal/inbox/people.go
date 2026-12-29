@@ -19,6 +19,8 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
+	"nestbox/internal/inbox/parties"
+	"nestbox/internal/inbox/stored"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
@@ -49,13 +51,13 @@ func (m *Module) inboxes() []extension.InboxExtension { return extapi.Inboxes(co
 type apiSide struct{ m *Module }
 
 func (a apiSide) Folders(tx *store.Tx) ([]string, error) {
-	w, err := Look(a.m.c, tx)
+	w, err := parties.Look(a.m.c, tx)
 	return w.Folders, err
 }
 
 func (a apiSide) Progress(tx *store.Tx, id, from string, rem Remote) (changed, handed bool, err error) {
-	r, err := Get(tx, id)
-	if errors.Is(err, ErrNoMessage) || err == nil && (r.Target.Type != TargetPerson || r.Via != from) {
+	r, err := stored.Get(tx, id)
+	if errors.Is(err, stored.ErrNoMessage) || err == nil && (r.Target.Type != TargetPerson || r.Via != from) {
 		return false, false, nil
 	}
 	if err != nil {
@@ -63,7 +65,7 @@ func (a apiSide) Progress(tx *store.Tx, id, from string, rem Remote) (changed, h
 	}
 	changed = r.Remote == nil || r.Remote.State != rem.State
 	r.Remote = &rem
-	return changed, true, StoreStatus(tx, r)
+	return changed, true, stored.StoreStatus(tx, r)
 }
 
 // Targets are the types of the list of targets, the api package's.
@@ -74,14 +76,14 @@ type (
 
 // saveStatus writes a message's status; a message from a person whose state
 // changed is handed back to the extension that brought it in.
-func (m *Module) saveStatus(tx *store.Tx, r record) error {
+func (m *Module) saveStatus(tx *store.Tx, r stored.Record) error {
 	old := ""
 	if r.Source.Type == SourcePerson {
 		if err := tx.QueryRow(`SELECT state FROM inbox_history WHERE msg_id = ?`, r.ID).Scan(&old); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 	}
-	if err := StoreStatus(tx, r); err != nil {
+	if err := stored.StoreStatus(tx, r); err != nil {
 		return err
 	}
 	if r.Source.Type == SourcePerson && old != r.State {
@@ -92,7 +94,7 @@ func (m *Module) saveStatus(tx *store.Tx, r record) error {
 
 // handBack writes an item of the kind state for the inbox extension that
 // brought r in, when it takes such items.
-func (m *Module) handBack(tx *store.Tx, r record, state string) error {
+func (m *Module) handBack(tx *store.Tx, r stored.Record, state string) error {
 	if r.Source.Type != SourcePerson || r.Via == "" || !slices.Contains(handedBack, state) {
 		return nil
 	}
@@ -101,14 +103,14 @@ func (m *Module) handBack(tx *store.Tx, r record, state string) error {
 		return nil
 	}
 	now := m.c.Now()
-	it := record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: KindState, Source: Source{Type: SourceNestbox},
+	it := stored.Record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: KindState, Source: Source{Type: SourceNestbox},
 		Target: Target{Type: TargetExtension, Address: extension.Address(r.Via)}, CreatedAt: now, ReplyTo: r.ID, Organization: r.Organization,
 		Ended:     &Ended{State: state, SourceMsgID: r.SourceMsgID},
 		Body:      fmt.Sprintf("The message from %s is %s: %s", form.FromText(r.Message), state, form.FirstWords(r.Body, firstWordsMax)),
 		ExpiresAt: lastDay(nil, now)}}
 	it.State, it.StateChangedAt, it.UnreadSince = StateUnread, now, now
 	it.Step(Step{At: now, What: stepWritten, By: "nestbox", State: StateUnread})
-	if err := Insert(tx, it); err != nil {
+	if err := stored.Insert(tx, it); err != nil {
 		return err
 	}
 	tx.AfterCommit(func() {
@@ -144,20 +146,20 @@ func (m *Module) dropPeople(tx *store.Tx) error {
 
 // person is a target that an extension registered, as a write finds it.
 type person struct {
-	target Resolved
+	target parties.Resolved
 	via    extension.InboxExtension
 }
 
 // resolvePerson reads a target of the form <scheme>:<name>[@<extension>][/<folder>];
 // what it finds of a scheme that no installed extension declares is a refusal. handled is
 // false for any other target, an extension among them, which goes on as before.
-func (m *Module) resolvePerson(tx *store.Tx, w World, d *Draft) (p person, handled bool, why *Refusal) {
+func (m *Module) resolvePerson(tx *store.Tx, w parties.World, d *Draft) (p person, handled bool, why *Refusal) {
 	if d.ReplyTo != "" && d.Kind == KindReply {
 		// A reply goes back through the extension that brought the message in.
-		if orig, err := Get(tx, d.ReplyTo); err == nil && orig.Source.Type == SourcePerson {
+		if orig, err := stored.Get(tx, d.ReplyTo); err == nil && orig.Source.Type == SourcePerson {
 			for _, x := range m.inboxes() {
 				if x.Name == orig.Via {
-					return person{target: Resolved{Target: Target{Type: TargetPerson, Address: orig.Source.Address}}, via: x}, true, nil
+					return person{target: parties.Resolved{Target: Target{Type: TargetPerson, Address: orig.Source.Address}}, via: x}, true, nil
 				}
 			}
 			return person{}, true, &Refusal{Reason: ReasonExtensionRemoved, Message: fmt.Sprintf("Message %s came in through "+
@@ -168,14 +170,14 @@ func (m *Module) resolvePerson(tx *store.Tx, w World, d *Draft) (p person, handl
 	if _, ext := extension.Named(strings.TrimSpace(d.To)); !ok || ext {
 		return person{}, false, nil
 	}
-	if t, found := Resolve(m.c, w, d.To); found && !t.OtherHost { // a session's id can have a colon, as pid:629
+	if t, found := parties.Resolve(m.c, w, d.To); found && !t.OtherHost { // a session's id can have a colon, as pid:629
 		return person{}, false, nil
 	}
 	x, address, reason, says := extapi.Find(tx, core.Extensions(m.c), at, d.To)
 	if says != "" {
 		return person{}, true, &Refusal{Reason: reason, Message: says}
 	}
-	return person{target: Resolved{Target: Target{Type: TargetPerson, Address: address}}, via: x}, true, nil
+	return person{target: parties.Resolved{Target: Target{Type: TargetPerson, Address: address}}, via: x}, true, nil
 }
 
 // otherHostRefusal is the refusal of an x/y whose x is no host this host
@@ -193,7 +195,7 @@ func mayWritePerson(d *Draft, x extension.InboxExtension) *Refusal {
 	if d.Kind == KindReply && d.ReplyTo != "" {
 		return nil
 	}
-	if why := extapi.MayWrite(x, d.To, BySession(d.Source), d.Source.Folder, namesOf(d.Source), d.Labels); why != "" {
+	if why := extapi.MayWrite(x, d.To, parties.BySession(d.Source), d.Source.Folder, namesOf(d.Source), d.Labels); why != "" {
 		return &Refusal{Reason: ReasonNotAllowed, Message: why}
 	}
 	return nil

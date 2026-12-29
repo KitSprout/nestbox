@@ -1,4 +1,7 @@
-package inbox
+// Package parties tells who writes a message and whom it is for: what the host's names,
+// folders and sessions are, which of them a target names, the folder of a message without
+// one, and between which of them a session may send.
+package parties
 
 import (
 	"errors"
@@ -10,8 +13,37 @@ import (
 	"nestbox/internal/core/records"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/form"
+	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/rules"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
+)
+
+// The types of a source and of a target.
+const (
+	SourceSession = "session"
+	// SourceFolder is a session opened by hand in a listed folder: it has no
+	// address, so the folder is the sender and an answer goes there.
+	SourceFolder  = "folder"
+	SourceNestbox = "nestbox"
+	// SourceExtension is an installed extension that sends messages, proven
+	// by its credential; its id is its name.
+	SourceExtension = "extension"
+	// SourcePerson is a person elsewhere whose message an inbox extension
+	// brought in; its id is the person's name.
+	SourcePerson = "person"
+	// Reserved for messages from outside this host; refused until built.
+	SourceExternal = "external"
+
+	TargetSession = "session"
+	TargetFolder  = "folder"
+	TargetHost    = "host"
+	TargetNone    = "none"
+	// TargetExtension is an extension that takes messages.
+	TargetExtension = "extension"
+	// TargetPerson is a person elsewhere, reached through the inbox
+	// extension that registered the name.
+	TargetPerson = "person"
 )
 
 // World is what a write and a delivery look up: the host's names, the
@@ -79,9 +111,27 @@ func Account(c core.Core, w World, src form.Source, t Resolved) string {
 // BySession says whether a session wrote it, one opened by hand included.
 func BySession(s form.Source) bool { return s.Type == SourceSession || s.Type == SourceFolder }
 
-func refuseOtherAccount(to string) *Refusal {
-	return &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("Session %s belongs to another account than the one in use; "+
-		"nothing was sent.", to)}
+// WithoutHost is the address of a session without the name of its host.
+func WithoutHost(address string) string {
+	if parts := strings.Split(address, "/"); len(parts) == 3 {
+		return parts[1] + "/" + parts[2]
+	}
+	return address
+}
+
+// Known is what an item can name on this host.
+func Known(c core.Core, w World) items.Known {
+	k := items.Known{Hosts: w.Hosts, Folders: w.Folders}
+	for _, s := range w.Sessions {
+		switch {
+		case s.Address == "":
+		case c.Facts().OfAccountInUse(s.Organization):
+			k.Sessions = append(k.Sessions, WithoutHost(s.Address))
+		default:
+			k.Away = append(k.Away, WithoutHost(s.Address))
+		}
+	}
+	return k
 }
 
 func (w World) isHost(name string) bool    { return slices.Contains(w.Hosts, name) }
@@ -216,6 +266,20 @@ func InScope(c core.Core, from, to string) bool {
 		}
 	}
 	return false
+}
+
+// Rule is one rule of the rules file and the folder it names.
+type Rule struct{ Line, Folder string }
+
+// Rules are the default handler and the dispatch rules, as "default
+// handler" and "dispatch rule <n>".
+func Rules(set *settings.Set) []Rule {
+	out := []Rule{{"default handler", keyUntargeted.Get(set)}}
+	list, _ := rules.Parse(keyDispatch.Get(set))
+	for i, r := range list {
+		out = append(out, Rule{"dispatch rule " + itoa(i+1), r.To})
+	}
+	return out
 }
 
 func itoa(n int) string {

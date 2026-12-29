@@ -1,4 +1,4 @@
-package inbox
+package stored
 
 import (
 	"database/sql"
@@ -11,7 +11,7 @@ import (
 )
 
 // Insert stores a new message with its status.
-func Insert(tx *store.Tx, r record) error {
+func Insert(tx *store.Tx, r Record) error {
 	var exp any
 	if r.ExpiresAt != nil {
 		exp = tables.MS(*r.ExpiresAt)
@@ -44,7 +44,7 @@ func Insert(tx *store.Tx, r record) error {
 
 // StoreStatus writes a message's status, its target and its account (a hand-over
 // changes them) and its end of validity (an item handed over anew gets another).
-func StoreStatus(tx *store.Tx, r record) error {
+func StoreStatus(tx *store.Tx, r Record) error {
 	removed := 0
 	if r.TargetRemoved {
 		removed = 1
@@ -83,8 +83,8 @@ const selectRecord = `SELECT m.id, m.schema, m.kind, m.source_type, m.source_id,
 	h.target_removed, h.steps, h.remote
 	FROM inbox_messages m JOIN inbox_history h ON h.msg_id = m.id`
 
-func scanRecord(s interface{ Scan(...any) error }) (record, error) {
-	var r record
+func scanRecord(s interface{ Scan(...any) error }) (Record, error) {
+	var r Record
 	var created, changed, since, over, why int64
 	var u form.Unclaimed
 	var exp sql.NullInt64
@@ -124,7 +124,7 @@ func scanRecord(s interface{ Scan(...any) error }) (record, error) {
 var ErrNoMessage = errors.New("no such message")
 
 // Get reads one message.
-func Get(tx *store.Tx, id string) (record, error) {
+func Get(tx *store.Tx, id string) (Record, error) {
 	r, err := scanRecord(tx.QueryRow(selectRecord+` WHERE m.id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNoMessage
@@ -133,7 +133,7 @@ func Get(tx *store.Tx, id string) (record, error) {
 }
 
 // Query reads the messages a where clause selects, oldest first.
-func Query(tx *store.Tx, where string, args ...any) ([]record, error) {
+func Query(tx *store.Tx, where string, args ...any) ([]Record, error) {
 	q := selectRecord
 	if where != "" {
 		q += " WHERE " + where
@@ -143,7 +143,7 @@ func Query(tx *store.Tx, where string, args ...any) ([]record, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []record
+	var out []Record
 	for rows.Next() {
 		r, err := scanRecord(rows)
 		if err != nil {
