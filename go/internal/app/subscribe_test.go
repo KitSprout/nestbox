@@ -65,6 +65,9 @@ func (a *asks) Start(c core.Core) error {
 		}
 		return out, nil
 	}))
+	c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
+		return records.FolderRecords{HostNames: []string{"box"}, Known: []records.KnownFolder{{Short: "git", Path: "/x/git"}, {Short: "docs", Path: "/x/docs"}}}, nil
+	}))
 	c.Contribute(core.ModeReader(func(string) string { return "auto" }))
 	c.Contribute(core.LineTaker(func(folder, _ string) bool { return !a.shut[folder] && !a.never[folder] }, func(folder string) bool { return !a.never[folder] }))
 	c.Contribute(core.SettingPart(func(key, _ string) string {
@@ -571,6 +574,35 @@ func TestAYesCountsForTheListsAsTheyStandThen(t *testing.T) {
 	a.mustYes("git/2", id)
 	a.want("somebody did the same", kim2, "-")
 
+	// What it takes out is gone already, as after a try that ended before it was recorded.
+	a = asksWith(t, kim2, "")
+	id, _ = a.subscribe("git/2", inbox.OpUnsubscribe, "")
+	terminal(a, list())
+	if text := a.mustYes("git/2", id); recordShown(a, id).State != "applied" {
+		t.Error(text)
+	}
+
+	// An edit of the file that nestbox has not taken up yet stays.
+	a, id = begin()
+	file := a.c.Layout().HostSettings()
+	b, _ := os.ReadFile(file)
+	putFile(t, file, strings.Replace(string(b), "automatic", "manual", 1))
+	a.mustYes("git/2", id)
+	a.want("a hand edit", kim2+", "+strings.Replace(kim3, "automatic", "manual", 1), "-")
+
+	// A list that the change gave the folder goes with the last of its items.
+	a = asksWith(t, "", "")
+	id, _ = a.subscribe("git/2", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"},{"from":"git","way":"next_turn"}`)
+	a.mustYes("git/2", id)
+	out, _ := a.subscribe("git/2", inbox.OpUnsubscribe, `{"from":"git"}`)
+	a.mustYes("git/2", out)
+	a.want("one of the two is taken out", "", `{ from = "docs", session = "git/2", way = "next_turn" }`)
+	if r := a.h.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: id}); !r.OK {
+		t.Fatalf("%+v", r.Error)
+	}
+	a.h.Settle()
+	a.want("undone", "", "-")
+
 	// The folder that followed the host's list is given a copy of it as it is then.
 	a = asksWith(t, "", "")
 	id, _ = a.subscribe("git/2", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"}`)
@@ -661,4 +693,55 @@ func TestTheEntrysProposalOfADeliveryListHasTheSameText(t *testing.T) {
 	}
 	a.h.Settle()
 	a.want("at a terminal", `{ way = "next_turn" }`, "-")
+
+	// Where only the order changes, or not all can be told so, it has the text of any setting.
+	a = asksWith(t, kim3+`, { way = "next_turn" }`, "")
+	_, text = propose(a, "setting", `{"key":"defaults.deliver","value":"[{way = \"next_turn\"}, {from = \"person:kim\", session = \"git/3\", way = \"automatic\"}, {from = \"docs\"}]"}`)
+	if !strings.HasPrefix(text, "Set defaults.deliver to ") || !strings.Contains(text, "Value now: ") {
+		t.Errorf("another order: %s", text)
+	}
+}
+
+// A session that the user opened by hand asks for nothing and answers nothing, in a listed
+// folder or elsewhere.
+func TestASessionOpenedByHandAsksForNoMessages(t *testing.T) {
+	t.Parallel()
+	a := asksWith(t, "", "")
+	a.pigeon(extension.HandlingData, "")
+	id, _ := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"}`)
+	for dir, want := range map[string]string{"/x/git": "opened by hand", "/elsewhere": "outside the folders nestbox lists"} {
+		for tool, args := range map[string]string{inbox.OpSubscribe: `{"items":[{"way":"next_turn"}]}`, inbox.OpUnsubscribe: `{}`,
+			coredecl.ToolConfirm: `{"id":"` + id + `"}`, coredecl.ToolReject: `{"id":"` + id + `"}`} {
+			for _, session := range []string{"hand-1", "cse_g2"} {
+				r := a.h.Call(coretest.HandToolOf(session, dir), false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: tool, Args: json.RawMessage(args)})
+				if r.OK || !strings.Contains(r.Error.Message, want) {
+					t.Errorf("%s in %s: %+v", tool, dir, r.Error)
+				}
+			}
+		}
+	}
+	if recordShown(a, id).State != "pending" {
+		t.Error("it was answered")
+	}
+}
+
+// The entry's session asks for its own messages in the same way, into the entry's list.
+func TestTheEntrysSessionAsksForItsOwnMessages(t *testing.T) {
+	t.Parallel()
+	a := asksWith(t, `{ way = "next_turn" }`, "")
+	a.shut["entry"] = true
+	id, text := a.subscribe("entry/1", inbox.OpSubscribe, `{"from":"docs","way":"automatic"}`)
+	sameText(t, "the entry's", text, "Messages from docs start a turn in entry/1 as soon as they arrive.\nClaude acts on what they ask for.\n"+
+		"Each turn uses usage and reads the whole context of entry/1.\nUntil the entry is restarted, they come in with your next message there.")
+	answer := a.mustYes("entry/1", id)
+	if !strings.Contains(answer, "Set in entry.deliver as item 1: from docs, automatic, session entry/1. The entry has a list of its own now and no longer follows defaults.deliver.") {
+		t.Error(answer)
+	}
+	b, _ := os.ReadFile(a.c.Layout().HostSettings())
+	if !strings.Contains(string(b), `deliver = [{ from = "docs", session = "entry/1", way = "automatic" }, { way = "next_turn" }]`) {
+		t.Errorf("%s", b)
+	}
+	id, text = a.subscribe("entry/1", inbox.OpUnsubscribe, "")
+	sameText(t, "taken out", text, "Messages from docs no longer come into entry/1 by themselves.\nBy the next item, messages from anyone come into the session each is for with your next message there.")
+	a.mustYes("entry/1", id)
 }
