@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/serverholder"
+	"nestbox/internal/core/services"
 	"nestbox/internal/ipc"
 )
 
@@ -80,7 +81,7 @@ func (m *Module) readOutput(folder string, ended int, since time.Time, p ipc.Ser
 			if s.pid != pid {
 				return
 			}
-			m.judgeRunning(folder, text, dbg)
+			m.judgeRunning(folder, text, wholeRun(out, pid), dbg)
 		})
 	})
 }
@@ -104,10 +105,10 @@ func (m *Module) noteRunLog(folder string, s *folderState, dbg debugSignals) {
 	switch {
 	case dbg.Readable && s.logRead != s.pid:
 		s.logRead = s.pid
-		m.c.Notify(core.NotifyServiceRunLog, core.ServiceRunLog{Folder: folder, PID: s.pid})
+		m.c.Notify(services.NotifyRunLog, services.RunLog{Folder: folder, PID: s.pid})
 	case !dbg.Readable && s.logTold != s.pid && m.c.Now().Sub(s.started) >= m.scaled(api.OnlineWait):
 		s.logTold = s.pid
-		m.c.Notify(core.NotifyServiceRunLog, core.ServiceRunLog{Folder: folder, PID: s.pid, Silent: true})
+		m.c.Notify(services.NotifyRunLog, services.RunLog{Folder: folder, PID: s.pid, Silent: true})
 	}
 }
 
@@ -130,7 +131,7 @@ func (m *Module) noteEndedRunLog(folder string, s *folderState, pid int, since t
 		} else {
 			s.logTold = pid
 		}
-		m.c.Notify(core.NotifyServiceRunLog, core.ServiceRunLog{Folder: folder, PID: pid, Silent: !dbg.Readable})
+		m.c.Notify(services.NotifyRunLog, services.RunLog{Folder: folder, PID: pid, Silent: !dbg.Readable})
 	})
 }
 

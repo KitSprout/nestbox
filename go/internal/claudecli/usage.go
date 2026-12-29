@@ -50,6 +50,7 @@ type UsageResult struct {
 	Quotas []claudetext.Quota
 	Plan   string          // the account's plan, as Claude Code names it; "" when it did not say
 	Answer json.RawMessage // of a read that worked, the whole usage answer as it came
+	Has    claudetext.Has  // whether the answer was in the form known (claudetext.UsageAnswer.Has)
 }
 
 // Usage reads the account's usage with one fresh start of Claude Code in dir
@@ -87,7 +88,7 @@ func (c *CLI) usage(ctx context.Context, dir string) UsageResult {
 	if perr != nil {
 		c.log.WarnErr("claude.usage", logx.Code(perr, ReasonUnreadable), "the usage answer cannot be read", "exit", run.code)
 	}
-	return UsageResult{OK: a.OK, Reason: a.Reason, Source: a.Source, Cached: a.Cached, Quotas: a.Quotas, Plan: a.Plan, Answer: a.Answer}
+	return UsageResult{OK: a.OK, Reason: a.Reason, Source: a.Source, Cached: a.Cached, Quotas: a.Quotas, Plan: a.Plan, Answer: a.Answer, Has: a.Has}
 }
 
 // emptyDir makes dir an empty folder: its entries are removed, and a dir

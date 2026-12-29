@@ -37,6 +37,14 @@ type claudeForm struct {
 	Version string `json:"version" doc:"its version; null when there is none" is:"text or null"`
 	Pending string `json:"pending_version" doc:"the version being brought in; null when there is none" is:"text or null"`
 	Rollout string `json:"rollout" doc:"how far that is: canary (one folder first), rollout (every folder) or rollback; null when there is none" is:"text or null"`
+	// Missing is null from a warden that does not give it.
+	Missing []missingForm `json:"missing" doc:"what this version lacks of the things that nestbox uses; null when the nestbox that runs does not give it" is:"list or null"`
+}
+
+type missingForm struct {
+	Capability string `json:"capability" doc:"its name, such as login_end"`
+	What       string `json:"what" doc:"what is missed, in words"`
+	Instead    string `json:"instead" doc:"what holds without it"`
 }
 
 type keeperForm struct {
@@ -113,7 +121,7 @@ type statusEntry struct {
 }
 
 // verboseFields are the documented fields that come only with --verbose.
-var verboseFields = []string{"logins.source", "logins.read_at", "unread_messages.per_target", "late_report_extensions", "extensions",
+var verboseFields = []string{"claude_code.missing", "logins.source", "logins.read_at", "unread_messages.per_target", "late_report_extensions", "extensions",
 	"events.updated_at", "limits", "sources"}
 
 // words are the fields of the host and of a folder that are a name or a state,
@@ -136,6 +144,17 @@ func answer(reply json.RawMessage, _ bool) (any, error) {
 	out["zone"] = r.Zone
 	if cc, up := obj(out["claude_code"]), obj(out["claude_update"]); cc != nil && up != nil {
 		cc["pending_version"], cc["rollout"] = up["waiting"], up["rollout"]
+	}
+	if cc := obj(out["claude_code"]); cc != nil {
+		cc["missing"] = nil
+		if l, ok := out["claude_missing"].([]any); ok {
+			rows := make([]any, len(l))
+			for i, x := range l {
+				rows[i] = map[string]any{"capability": obj(x)["capability"], "what": obj(x)["what"], "instead": obj(x)["instead"]}
+			}
+			cc["missing"] = rows
+		}
+		delete(out, "claude_missing")
 	}
 	if late := obj(out["late_reports"]); late != nil {
 		out["late_reports"], out["late_report_extensions"] = late["count"], late["extensions"]
@@ -225,8 +244,11 @@ func noEmpty(v any) any {
 // sourceName is the key of a value's source by the names of the form.
 func sourceName(key string) string {
 	if field, ok := strings.CutPrefix(key, "host."); ok {
-		if field == "name" {
+		switch field {
+		case "name":
 			return "host"
+		case "claude_missing":
+			return "claude_code.missing"
 		}
 		return field
 	}

@@ -43,15 +43,15 @@ func (m *Module) update(r *core.UpdateRequest) {
 	}
 	if !m.check(true) {
 		r.AnswerState(Name, "claude", "Claude Code is already being checked.",
-			map[string]any{"checking": true, "started": false, "channel": m.channelShown()})
+			map[string]any{"checking": true, "started": false})
 		return
 	}
-	text := "Claude Code is being checked on the " + m.channelShown() + " channel."
+	text := "Claude Code is being checked for a new version." // the check reads the channel first, so it is not named here
 	if v := m.vers[m.chk.found]; v != nil && v.Reason == reasonCapability && m.leftOut(m.chk.found, v, true) {
 		text += " " + m.chk.found + ", found before, is not used: " + m.lacks(m.chk.found) + "."
 	}
 	r.AnswerState(Name, "claude", text,
-		map[string]any{"checking": true, "started": true, "channel": m.channelShown()})
+		map[string]any{"checking": true, "started": true})
 }
 
 // channelShown is the channel followed, "latest" before the first check.

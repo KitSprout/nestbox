@@ -348,12 +348,18 @@ func (f *Facts) StartedUnder(s ipc.Service) string {
 	return account
 }
 
+// OfAccountInUse reports whether something is of the account in use, by the hash of the
+// organisation it is of. It is the one condition of everything that goes by the account.
+// What is of no known account, "", counts as of it, and so does everything while no
+// account is known. Two accounts of one organisation count as one.
+func (f *Facts) OfAccountInUse(organization string) bool {
+	now := f.Account()
+	return organization == "" || now == "" || organization == now
+}
+
 // OtherAccount reports whether the service runs under another account than the one in
 // use. What is not known of either is no other one.
-func (f *Facts) OtherAccount(s ipc.Service) bool {
-	started, now := f.StartedUnder(s), f.Account()
-	return started != "" && now != "" && started != now
-}
+func (f *Facts) OtherAccount(s ipc.Service) bool { return !f.OfAccountInUse(f.StartedUnder(s)) }
 
 // Network reports whether the network probe reaches the backend, and
 // whether that is known.

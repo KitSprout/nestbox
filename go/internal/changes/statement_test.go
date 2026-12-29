@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/stored"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
@@ -22,7 +23,7 @@ func TestASettingIsStatedShortAndAClaudeCodeSettingKeepsItsChangedLinesBesideIt(
 	if p.Statement != `Set blacklist.flags to [--beta] now (currently [])?` {
 		t.Errorf("setting: %q", p.Statement)
 	}
-	p = w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, changes.ClaudeContent{Target: "user",
+	p = w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, stored.Claude{Target: "user",
 		Path: "cleanupPeriodDays", Value: json.RawMessage(`30`)}))
 	want := "Set cleanupPeriodDays to 30 in every folder.\n\nFile: " + w.Layout.UserSettings() + " (new)\n" +
 		"cleanupPeriodDays: 30 (not set now)\nApplies to new sessions, maybe sooner."
@@ -38,20 +39,20 @@ func TestAClaudeCodeSettingsResultSaysWhatTheFileHoldsNow(t *testing.T) {
 	w := newWorld(t, "")
 	file := filepath.Join(w.web, ".claude", "settings.json")
 	for _, c := range []struct {
-		args      changes.ClaudeContent
+		args      stored.Claude
 		statement string
 		outcome   string
 	}{
-		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "permissions.allow", Add: decl.Items{json.RawMessage(`"Bash(ls)"`)}},
+		{stored.Claude{Folder: "web", Target: "shared", Path: "permissions.allow", Add: decl.Items{json.RawMessage(`"Bash(ls)"`)}},
 			"Allow 1 command without asking in the folder web: ls.\n\nFile: " + file + " (new; shared, may be in its repository)\nAdd to permissions.allow: Bash(ls)\nApplies at once, also in running sessions.",
 			`permissions.allow has "Bash(ls)" in ` + file + `.`},
-		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "permissions.allow", Drop: decl.Items{json.RawMessage(`"Bash(ls)"`)}},
+		{stored.Claude{Folder: "web", Target: "shared", Path: "permissions.allow", Drop: decl.Items{json.RawMessage(`"Bash(ls)"`)}},
 			"Take 1 command off the allow list in the folder web: ls.\n\nFile: " + file + " (shared, may be in its repository)\nDrop from permissions.allow: Bash(ls)\nApplies at once, also in running sessions.",
 			`permissions.allow no longer has "Bash(ls)" in ` + file + `.`},
-		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "outputStyle", Value: json.RawMessage(`"concise"`)},
+		{stored.Claude{Folder: "web", Target: "shared", Path: "outputStyle", Value: json.RawMessage(`"concise"`)},
 			"Set outputStyle to concise in the folder web.\n\nFile: " + file + " (shared, may be in its repository)\noutputStyle: concise (not set now)\nApplies to new sessions, maybe sooner.",
 			`outputStyle is "concise" in ` + file + `.`},
-		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "outputStyle", Remove: true},
+		{stored.Claude{Folder: "web", Target: "shared", Path: "outputStyle", Remove: true},
 			"Remove outputStyle in the folder web.\n\nFile: " + file + " (shared, may be in its repository)\noutputStyle: removed (now concise)\nApplies to new sessions, maybe sooner.",
 			`outputStyle is removed from ` + file + `.`},
 	} {

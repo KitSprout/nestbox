@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/services"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/download"
 	"nestbox/internal/events"
@@ -192,7 +193,7 @@ func (m *Module) checked(ts []target, files []repair.Files) {
 // silentRunsRepair of them has the executable's content hashed at once. A run
 // reported silent and then readable is taken back.
 func (m *Module) runLogged(data any) {
-	r, ok := data.(core.ServiceRunLog)
+	r, ok := data.(services.RunLog)
 	if !ok {
 		return
 	}

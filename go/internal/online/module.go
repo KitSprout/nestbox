@@ -144,6 +144,10 @@ type folderState struct {
 	logRead      int           // the pid whose readable debug log was reported
 	staleRun     int           // the run whose stale heartbeats stretch is followed
 	staleSince   time.Time     // when that stretch began; zero when the heartbeats are fresh
+	// lacks is since when the run lackRun shows nothing of a capability that it
+	// should show by now (see).
+	lackRun int
+	lacks   map[string]time.Time
 
 	pending     string // the reason of a restart ordered and not yet seen
 	pendingBy   string

@@ -12,7 +12,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"syscall"
@@ -24,12 +23,12 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/services"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
 	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
-	"nestbox/internal/layout"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
@@ -306,7 +305,7 @@ func (m *Module) Start(c core.Core) error {
 	// and every busy or service change look at the waits.
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.tellDelays() }))
 	c.On(core.OnNotify(core.NotifySessionProcesses, core.Observe, m.processes))
-	c.On(core.OnNotify(core.NotifyServiceRunLog, core.Observe, m.runLogged))
+	c.On(core.OnNotify(services.NotifyRunLog, core.Observe, m.runLogged))
 	advance := func(facts.Change) { m.advance() }
 	for _, f := range []facts.ServiceFact{facts.FactOnline, facts.FactBusy} {
 		c.On(core.OnService(f, decl.RunsClaudeCode, core.Act, advance))
@@ -321,6 +320,8 @@ func (m *Module) Start(c core.Core) error {
 	for _, ev := range []string{decl.HookSessionStart, decl.HookUserPromptSubmit, decl.HookStop} {
 		c.On(core.OnSignal(ev, core.Observe, func(s core.Signal) {
 			m.hookAt[s.Folder] = c.Now()
+			core.SeeCapability(c, core.CapabilitySeen{Version: c.Facts().ClaudeVersion(ipc.Folder(s.Folder)),
+				Capability: "service_plugin", Folder: s.Folder, There: true})
 			m.advance()
 		}))
 	}
@@ -595,16 +596,6 @@ func (m *Module) heldForRollout(name string) []core.Hold {
 	return slices.DeleteFunc(slices.Clone(holds), func(h core.Hold) bool { return h.Module == Name && h.Reason == holdUnavailable })
 }
 
-// versionOfExe reads the version from an executable's path in the versions
-// folder; "" for another path.
-func versionOfExe(l layout.Layout, exe string) string {
-	dir := filepath.Dir(exe)
-	if exe == "" || filepath.Dir(dir) != l.ClaudeVersions() {
-		return ""
-	}
-	return filepath.Base(dir)
-}
-
 // service follows the keeper's service states: the version a started service
 // runs, and an OS-refused start, which may be a damaged executable.
 func (m *Module) service(ch facts.Change) {
@@ -615,7 +606,7 @@ func (m *Module) service(ch facts.Change) {
 	switch {
 	case p.State == ipc.StateRunning:
 		sp, _ := m.c.Servers().SpecOf(ch.Service)
-		m.c.Publish(facts.SetClaudeVersion(ch.Service, versionOfExe(m.c.Layout(), sp.Exe)))
+		m.c.Publish(facts.SetClaudeVersion(ch.Service, m.c.Layout().ClaudeVersionOf(sp.Exe)))
 	case p.State == ipc.StateExited && damageSign(p):
 		m.rep.suspect = true
 		m.checkSoon()
@@ -658,7 +649,7 @@ func (m *Module) observe() rollout.Obs {
 		}
 		o.Folders = append(o.Folders, rollout.Folder{
 			Name: name, Entry: name == core.EntryFolder, Idle: !f.Busy(ipc.Folder(name)), Sessions: len(f.Sessions(name)) > 0,
-			Running: p.State == ipc.StateRunning, Version: versionOfExe(m.c.Layout(), sp.Exe),
+			Running: p.State == ipc.StateRunning, Version: m.c.Layout().ClaudeVersionOf(sp.Exe),
 			Online: v.State, Reason: v.Reason, Limited: v.State == "online" && v.Limited,
 			Held: len(m.heldForRollout(name)) > 0, HeldElsewhere: heldElsewhere(m.heldForRollout(name)),
 			Hook:       !m.ro.At.IsZero() && !m.hookAt[name].Before(m.ro.At),
@@ -763,6 +754,9 @@ func (m *Module) effect(e rollout.Effect) {
 			m.activate(e.Version)
 		} else {
 			m.setVersion(e.Version, e.State, e.Reason)
+			if e.Reason == rollout.ReasonNoHookSignal {
+				core.SeeCapability(c, core.CapabilitySeen{Version: e.Version, Capability: "service_plugin"})
+			}
 		}
 	case rollout.RolledBack:
 		form := ""

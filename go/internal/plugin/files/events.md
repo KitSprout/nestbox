@@ -328,11 +328,12 @@ A request for a nestbox change was refused, for its caller or for its content; t
 
 ### `claude_capability_lost`
 
-A Claude Code version lacks something that the services need. A new version is then not used, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version; when updates are off, once you run nestbox update run. The version in use stays in use, and only a service whose setting needs what is lacking starts without it.
+A Claude Code version lacks something that nestbox uses. Where the services can do without it, the version is used and the event says what holds instead; nestbox status --verbose lists what the version in use lacks. Where the services need it, a new version is then not used, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version; when updates are off, once you run nestbox update run. The version in use stays in use, and only a service whose setting needs what is lacking starts without it.
 
 - Message: `Claude Code <version> is not used: it lacks <what>, which <setting> needs.`
 - Message: `Claude Code <version> stays in use, though it lacks <what>, which <setting> needs; <instead>.`
 - Message: `Claude Code <version> is not used: it lacks <what>, which <setting> needs; <in_use> is below the minimum, so no service starts: change <setting> so that the services can start.`
+- Message: `Claude Code <version> no longer gives <what>; <instead>.`
 - Module: capabilities
 
 ### `claude_repaired`

@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -83,6 +84,17 @@ func LastContext(path string) (Figure, error) {
 	return fig, nil
 }
 
+// HasRecords tells whether the end of the transcript at path holds a record in a form
+// known.
+func HasRecords(path string) claudetext.Has {
+	f, err := os.Open(path)
+	if err != nil {
+		return claudetext.HasUntold
+	}
+	defer f.Close()
+	return claudetext.HasRecords(bytes.Split(tailOf(f), []byte{'\n'}))
+}
+
 // findClaudeTranscript is the transcript of a session whose hooks never
 // named one: the file named by its session id under one of the config
 // folder's project folders; "" when there is none.
@@ -90,11 +102,15 @@ func findClaudeTranscript(configDir, id string) string {
 	if configDir == "" || id == "" || strings.ContainsAny(id, `/\`) || strings.HasPrefix(id, "pid:") {
 		return ""
 	}
-	hits, err := fsx.Match(configDir, "projects/*/"+id+".jsonl")
-	if err != nil || len(hits) == 0 {
-		return ""
+	// The file is asked for by its name: a project's folder can hold thousands.
+	projects, _ := fsx.Match(configDir, "projects/*")
+	for _, dir := range projects {
+		p := filepath.Join(dir, id+".jsonl")
+		if _, err := os.Lstat(p); err == nil {
+			return p
+		}
 	}
-	return hits[0]
+	return ""
 }
 
 // TranscriptOf is the path of a session's Claude Code transcript: the

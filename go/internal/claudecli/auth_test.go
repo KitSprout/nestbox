@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nestbox/internal/claudetext"
 )
 
 // loggedIn is the shape Claude Code's auth status --json has for a claude.ai
@@ -207,6 +209,32 @@ func TestAShortNameIsTheFirstEightDigitsOfAnAccountsHash(t *testing.T) {
 		"": "", "0123": "", "not a hash": ""} {
 		if got := ShortName(in); got != want {
 			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
+
+// What the two answers show of the version: the text only once it was read, and an
+// error in its place or a login of another kind nothing.
+func TestTheLoginSaysWhatTheVersionGives(t *testing.T) {
+	const early = "Login method: Claude Max account\nSign-in ends: between 2026-12-20 and 2026-12-22\n"
+	for name, c := range map[string]struct {
+		auth        map[string]any
+		text        string
+		ends, first claudetext.Has
+	}{
+		"both":               {map[string]any{"loggedIn": true, "authMethod": "claude.ai", "loginExpiresAt": "2026-12-22T10:00:00Z"}, early, claudetext.HasIt, claudetext.HasIt},
+		"no early day":       {map[string]any{"loggedIn": true, "authMethod": "claude.ai", "loginExpiresAt": "2026-12-22T10:00:00Z"}, "Login method: Claude Max account\n", claudetext.HasIt, claudetext.HasNot},
+		"an error":           {map[string]any{"loggedIn": true, "authMethod": "claude.ai", "loginExpiresAt": "2026-12-22T10:00:00Z"}, "Error: busy\n", claudetext.HasIt, claudetext.HasUntold},
+		"no field":           {map[string]any{"loggedIn": true, "authMethod": "claude.ai"}, early, claudetext.HasNot, claudetext.HasIt},
+		"a login by a token": {map[string]any{"loggedIn": true, "authMethod": "oauth_token", "loginExpiresAt": "2026-12-22T10:00:00Z"}, "Login method: token\n", claudetext.HasUntold, claudetext.HasUntold},
+	} {
+		cli := newTestCLI(t, fakeControl{Auth: c.auth, AuthText: c.text})
+		a, err := cli.Login(context.Background())
+		if err != nil || a.HasEnds != c.ends || a.HasEarly != claudetext.HasUntold {
+			t.Errorf("%s: the answer: %+v %v", name, a, err)
+		}
+		if a, err = cli.LoginWindow(context.Background(), a); err != nil || a.HasEarly != c.first {
+			t.Errorf("%s: the text: %+v %v, want %d", name, a, err, c.first)
 		}
 	}
 }

@@ -271,7 +271,7 @@ func (w *world) restore(to string) {
 		must(w.t, os.MkdirAll(filepath.Dir(dst), 0o700))
 		must(w.t, os.WriteFile(dst, data, 0o600))
 	}
-	w.changes = append(w.changes, changeRow{ID: "r7q2", Kind: "restore", State: "applied", ConfirmedBy: "terminal"})
+	w.changes = append(w.changes, changeRow{ID: "r7q2", Kind: "backup_restore", State: "applied", ConfirmedBy: "terminal"})
 }
 
 // trust sets or removes a folder's key in the global file, as the program

@@ -1,34 +1,135 @@
-package changes
+// Package wording has the words of a change of a Claude Code setting: the summary, in
+// words of its own for the settings that people meet daily, the rows below it, and
+// what is true once the change is applied.
+package wording
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
-	"slices"
-	"strings"
-	"unicode/utf8"
-
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/changes/stored"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/changes/view"
 	"nestbox/internal/core"
+	"nestbox/internal/core/confirm"
+	"slices"
+	"strings"
+	"unicode/utf8"
 )
 
-// This file has the words of a change of a Claude Code setting: the summary, in
-// words of its own for the settings that people meet daily, and the rows.
-
-// in says where a setting that is written as cc counts, for a sentence; others are
+// In says where a setting that is written as cc counts, for a sentence; others are
 // the folders that read the same file.
-func (cc ClaudeContent) in(others []string) string {
+func In(cc stored.Claude, others []string) string {
 	switch {
 	case cc.Target == "user":
 		return "in every folder"
-	case cc.of() == core.EntryFolder && len(others) == 0:
+	case cc.Of() == core.EntryFolder && len(others) == 0:
 		return "in the entry"
 	case len(others) == 0:
-		return "in the folder " + cc.of()
+		return "in the folder " + cc.Of()
 	}
-	all := append([]string{cc.of()}, others...)
+	all := append([]string{cc.Of()}, others...)
 	return "in the folders " + strings.Join(all[:len(all)-1], ", ") + " and " + all[len(all)-1]
+}
+
+// hasParts says whether a value is a list or a group.
+func hasParts(v ccsettings.Value) bool {
+	_, list := itemsIn(v)
+	_, group := membersOf(v)
+	return list || group
+}
+
+// What says a Claude Code setting write in words: "set model to
+// \"opus\"", "remove model", "add \"Bash(ls)\" to permissions.allow".
+func What(w ccsettings.Write) string {
+	path := w.Path.String()
+	switch w.Op {
+	case ccsettings.OpRemove:
+		return "remove " + path
+	case ccsettings.OpAddItem:
+		return fmt.Sprintf("add %s to %s", asWritten(w.Items), path)
+	case ccsettings.OpRemoveItem:
+		return fmt.Sprintf("drop %s from %s", asWritten(w.Items), path)
+	}
+	return fmt.Sprintf("set %s to %s", path, w.Value)
+}
+
+// asWritten are items as JSON writes them.
+func asWritten(items []json.RawMessage) string {
+	out := make([]string, len(items))
+	for i, it := range items {
+		out[i] = string(it)
+	}
+	return strings.Join(out, ", ")
+}
+
+// NoItem says that a list has every item to add already, or none to drop; "" for
+// any other change.
+func NoItem(cc stored.Claude) string {
+	switch {
+	case len(cc.Add) > 0:
+		return cc.Path + " has " + ItemsText(cc.Add) + " already"
+	case len(cc.Drop) > 0:
+		return cc.Path + " does not have " + ItemsText(cc.Drop)
+	}
+	return ""
+}
+
+// RevertSummary says that the value before a write is put back; changed, that
+// somebody has written another one since. Of a list or a group it does not name what
+// is in it: the rows say what changes, and the rest may be a secret.
+func RevertSummary(key, in string, before ccsettings.Value, changed bool) string {
+	text := "Put " + key + " back as it was before " + in
+	if !before.Present {
+		text = "Remove " + key + " again " + in
+	} else if v, short := values.Short(values.Shown(before.Raw)); short && !hasParts(before) {
+		text = "Put " + key + " back to " + v + " " + in
+	}
+	if changed {
+		text += ", though it was changed since"
+	}
+	return text + "."
+}
+
+// Timing says when a Claude Code setting takes effect, as the words
+// after "applies"; for a key nestbox does not know, Claude Code decides, in
+// new sessions at the latest.
+func Timing(p ccsettings.Path, op ccsettings.Op) string {
+	s := p.String()
+	switch {
+	case s == "model" || s == "effortLevel" || s == "modelSettings" || s == "permissions.defaultMode" ||
+		strings.HasPrefix(s, "modelSettings."):
+		return "to new sessions"
+	case strings.HasPrefix(s, "permissions.additionalDirectories") && (op == ccsettings.OpRemove || op == ccsettings.OpRemoveItem):
+		return "at once to additions; a removed working folder needs its session restarted"
+	case view.HeadingOf(s) == view.HeadingOther:
+		return "to new sessions, maybe sooner"
+	}
+	return "at once, also in running sessions"
+}
+
+// Outcome is what is true of a Claude Code setting once its change is
+// applied: "cleanupPeriodDays is 30 in ~/.claude/settings.json.",
+// "permissions.allow has \"Bash(ls)\" in ~/web/.claude/settings.json.".
+func Outcome(r confirm.Record) string {
+	var cc stored.Claude
+	var rec ccsettings.Record
+	if json.Unmarshal([]byte(r.Content), &cc) != nil || json.Unmarshal([]byte(r.Details), &rec) != nil || rec.File == "" {
+		return ""
+	}
+	key, file := rec.Path.String(), values.Home(rec.File)
+	switch {
+	case len(cc.Add) > 0:
+		return fmt.Sprintf("%s has %s in %s.", key, asWritten(cc.Add), file)
+	case len(cc.Drop) > 0:
+		return fmt.Sprintf("%s no longer has %s in %s.", key, asWritten(cc.Drop), file)
+	case cc.Revert != nil && !rec.Written.Present, cc.Revert == nil && cc.Remove:
+		return fmt.Sprintf("%s is removed from %s.", key, file)
+	case cc.Revert != nil:
+		return fmt.Sprintf("%s is %s in %s.", key, rec.Written.Raw, file)
+	}
+	return fmt.Sprintf("%s is %s in %s.", key, cc.Value, file)
 }
 
 // ruleLists are the lists of permission rules, by the words for them: what one more
@@ -191,9 +292,9 @@ func itemsIn(v ccsettings.Value) ([]json.RawMessage, bool) {
 	return out, true
 }
 
-// claudeSummary says in one sentence what a write does and where; in is
-// ClaudeContent.in.
-func claudeSummary(w ccsettings.Write, in string) string {
+// Summary says in one sentence what a write does and where; in is
+// Claude.in.
+func Summary(w ccsettings.Write, in string) string {
 	key := w.Path.String()
 	switch rules, daily := ruleLists[key]; {
 	case daily && w.Op == ccsettings.OpAddItem:
@@ -223,7 +324,7 @@ func claudeSummary(w ccsettings.Write, in string) string {
 		count, names := listNames(key, w.Items)
 		return withNames("Add "+count+" to "+key+" "+in, names)
 	case ccsettings.OpRemoveItem:
-		return withNames("Drop "+itemCount(w.Items)+" from "+key+" "+in, values.Names(shown(w.Items)))
+		return withNames("Drop "+itemCount(w.Items)+" from "+key+" "+in, values.Names(Shown(w.Items)))
 	case ccsettings.OpRemove:
 		text = "Remove " + key + " " + in
 	default:
@@ -266,10 +367,10 @@ func changedRows(p ccsettings.Path, before, after ccsettings.Value) []string {
 	if listed && lists {
 		var out []string
 		if added := lacking(b, a); len(added) > 0 {
-			out = append(out, "Add to "+key+": "+itemsText(added))
+			out = append(out, "Add to "+key+": "+ItemsText(added))
 		}
 		if dropped := lacking(a, b); len(dropped) > 0 {
-			out = append(out, "Drop from "+key+": "+itemsText(dropped))
+			out = append(out, "Drop from "+key+": "+ItemsText(dropped))
 		}
 		if len(out) == 0 {
 			out = []string{key + ": the same items, in another order or number"}
@@ -278,15 +379,15 @@ func changedRows(p ccsettings.Path, before, after ccsettings.Value) []string {
 	}
 	switch {
 	case !after.Present:
-		return []string{key + ": removed (now " + valueText(before) + ")"}
+		return []string{key + ": removed (now " + ValueText(before) + ")"}
 	case !before.Present:
-		return []string{key + ": " + valueText(after) + " (not set now)"}
+		return []string{key + ": " + ValueText(after) + " (not set now)"}
 	}
-	return []string{key + ": from " + valueText(before) + " to " + valueText(after)}
+	return []string{key + ": from " + ValueText(before) + " to " + ValueText(after)}
 }
 
-// valueText is a value in a row: a list as its items.
-func valueText(v ccsettings.Value) string {
+// ValueText is a value in a row: a list as its items.
+func ValueText(v ccsettings.Value) string {
 	if !v.Present {
 		return "not set"
 	}
@@ -294,14 +395,14 @@ func valueText(v ccsettings.Value) string {
 		if len(items) == 0 {
 			return "an empty list"
 		}
-		return itemsText(items)
+		return ItemsText(items)
 	}
 	return values.Shown(v.Raw)
 }
 
-func itemsText(items []json.RawMessage) string { return strings.Join(shown(items), ", ") }
+func ItemsText(items []json.RawMessage) string { return strings.Join(Shown(items), ", ") }
 
-func shown(items []json.RawMessage) []string {
+func Shown(items []json.RawMessage) []string {
 	out := make([]string, len(items))
 	for i, it := range items {
 		out[i] = values.Shown(it)
@@ -342,10 +443,10 @@ func lacking(a, b []json.RawMessage) []json.RawMessage {
 	return out
 }
 
-// fileRow names the file of a write and what it is, where the reader needs to know:
+// FileRow names the file of a write and what it is, where the reader needs to know:
 // a new one, or a listed folder's shared file, which may be in its repository (the
 // entry's is in the working folder nestbox made, never in one).
-func fileRow(w ccsettings.Write, shared bool) string {
+func FileRow(w ccsettings.Write, shared bool) string {
 	var about []string
 	if w.Creates {
 		about = append(about, "new")
@@ -360,14 +461,14 @@ func fileRow(w ccsettings.Write, shared bool) string {
 	return row
 }
 
-// writeRows are the rows of a write; sandbox is what the sandbox is now, for a
+// Rows are the rows of a write; sandbox is what the sandbox is now, for a
 // change of it.
-func writeRows(cc ClaudeContent, w ccsettings.Write, others []string, sandbox string) []string {
-	out := []string{fileRow(w, cc.Target == "shared")}
+func Rows(cc stored.Claude, w ccsettings.Write, others []string, sandbox string) []string {
+	out := []string{FileRow(w, cc.Target == "shared")}
 	key := w.Path.String()
 	switch w.Op {
 	case ccsettings.OpAddItem, ccsettings.OpRemoveItem:
-		out = append(out, itemRows(w.Op == ccsettings.OpAddItem, key, shown(w.Items), shown(w.Left))...)
+		out = append(out, ItemRows(w.Op == ccsettings.OpAddItem, key, Shown(w.Items), Shown(w.Left))...)
 	default:
 		out = append(out, changedRows(w.Path, w.Before, w.After)...)
 	}
@@ -380,8 +481,78 @@ func writeRows(cc ClaudeContent, w ccsettings.Write, others []string, sandbox st
 	if sandbox != "" {
 		out = append(out, "Sandbox now: "+strings.TrimPrefix(sandbox, view.SandboxLabel))
 	}
-	return append(out, "Applies "+claudeTiming(w.Path, w.Op)+".")
+	return append(out, "Applies "+Timing(w.Path, w.Op)+".")
 }
 
-// fits says whether a sentence is short enough to be read whole on a phone.
-func fits(sentence string) bool { return utf8.RuneCountInString(sentence) <= 120 }
+// Fits says whether a sentence is short enough to be read whole on a phone.
+func Fits(sentence string) bool { return utf8.RuneCountInString(sentence) <= 120 }
+
+// Permission says what a write does to a setting of the permissions, for a
+// sentence.
+func Permission(w ccsettings.Write) string {
+	key := w.Path.String()
+	named := func(items []json.RawMessage) string {
+		count, names := listNames(key, items)
+		if names != "" {
+			count += " (" + names + ")"
+		}
+		return count
+	}
+	switch w.Op {
+	case ccsettings.OpAddItem:
+		return "adds " + named(w.Items)
+	case ccsettings.OpRemoveItem:
+		return "drops " + named(w.Items)
+	case ccsettings.OpRemove:
+		if items, ok := itemsIn(w.Before); ok && len(items) > 0 {
+			return "taken out with " + named(items)
+		}
+		return "taken out"
+	}
+	if group, ok := membersOf(w.After); ok && len(group) > 0 {
+		return "to " + groupText(w.Path, w.Before, w.After)
+	}
+	if items, ok := itemsIn(w.After); ok {
+		return "to " + named(items) + droppedText(key, w.Before, w.After)
+	}
+	value, _ := values.Short(values.Shown(w.Value))
+	return "to " + value
+}
+
+// Items says in a row which items a change adds or drops.
+func Items(add bool, did []string) string {
+	if add {
+		return "add " + strings.Join(did, ", ")
+	}
+	return "drop " + strings.Join(did, ", ")
+}
+
+// CellNow is Cell for a value that nobody was shown: "" for a list or a group, since
+// what somebody else put into it may be a secret.
+func CellNow(v ccsettings.Value) string {
+	if hasParts(v) {
+		return ""
+	}
+	return Cell(v)
+}
+
+// Cell is a value in one word or as JSON, "-" for none.
+func Cell(v ccsettings.Value) string {
+	if !v.Present {
+		return "-"
+	}
+	return values.Cell(v.Raw)
+}
+
+// ItemRows name the items that a change adds or drops, and those it leaves out.
+func ItemRows(add bool, key string, did, left []string) []string {
+	names := []string{"Drop from " + key + ": ", "Not there, left out: "}
+	if add {
+		names = []string{"Add to " + key + ": ", "There already, left out: "}
+	}
+	out := []string{names[0] + strings.Join(did, ", ")}
+	if len(left) > 0 {
+		out = append(out, names[1]+strings.Join(left, ", "))
+	}
+	return out
+}

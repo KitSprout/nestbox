@@ -28,6 +28,7 @@ import (
 // (which says a service is online once its process runs) and a stand-in for
 // the modules that hold things aimed at a folder.
 type world struct {
+	version  string // the Claude Code version the services run, from the data location
 	t        *testing.T
 	h        *coretest.Harness
 	mod      *folders.Module
@@ -50,7 +51,12 @@ var codeOther = events.Define("other_trouble", events.Action, events.Doc("Someth
 
 func (s standIn) Start(c core.Core) error {
 	s.w.c = c
-	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe, d.Args = "/c/claude", []string{"remote-control"} }))
+	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
+		d.Exe, d.Args = "/c/claude", []string{"remote-control"}
+		if s.w.version != "" {
+			d.Exe = c.Layout().ClaudeExe(s.w.version)
+		}
+	}))
 	c.Contribute(core.ImpactPart(func(folder string, k core.ImpactKind) []string {
 		switch k {
 		case core.ImpactRemove:
@@ -102,11 +108,17 @@ func newWorld(t *testing.T) *world {
 // about its trust in a folder.
 func newWorldAsking(t *testing.T, ask folders.TrustQuery) *world {
 	t.Helper()
+	return newWorldOf(t, "", ask)
+}
+
+// newWorldOf is newWorldAsking with the services on a version of the data location.
+func newWorldOf(t *testing.T, version string, ask folders.TrustQuery) *world {
+	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, projects: root, served: map[string]bool{}, impact: map[string][]string{}, busy: map[string]bool{}}
+	w := &world{t: t, version: version, projects: root, served: map[string]bool{}, impact: map[string][]string{}, busy: map[string]bool{}}
 	w.mod = folders.New(folders.WithServed(func(p string) bool { return w.served[p] }), folders.WithTrustQuery(ask))
 	w.h = coretest.New(t, coretest.Options{}, w.mod, standIn{w}, onlineModule{w})
 	return w

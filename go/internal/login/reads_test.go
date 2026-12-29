@@ -2,13 +2,17 @@ package login_test
 
 import (
 	"errors"
+	"fmt"
+	"nestbox/internal/claudetext"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/coretest"
 	"nestbox/internal/login"
 	"nestbox/internal/store"
 )
@@ -268,4 +272,34 @@ func TestATextThatFailsWithinItsHourIsTriedAgainAfterAMinute(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A read tells what its answer shows that the version gives; the text only where it
+// was read, and a read that failed or an answer that cannot tell nothing.
+func TestAReadTellsWhatTheVersionGives(t *testing.T) {
+	t.Parallel()
+	f := newFixtureOf(t, "2.1.360", coretest.Options{}, "a")
+	var got []string
+	f.w.c.On(core.OnNotify(core.NotifyCapabilitySeen, core.Report, func(data any) {
+		s := data.(core.CapabilitySeen)
+		got = append(got, fmt.Sprintf("%s %s %v", s.Version, s.Capability, s.There))
+	}))
+	want := func(what string, want ...string) {
+		t.Helper()
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: told %q, want %q", what, got, want)
+		}
+		got = nil
+	}
+	f.ask()
+	want("an answer that tells nothing")
+	f.cl.has = func(a *claudecli.Auth) { a.HasEnds, a.HasAccount = claudetext.HasNot, claudetext.HasIt }
+	f.cl.early = claudetext.HasNot
+	f.ask()
+	want("the answer alone", "2.1.360 login_end false", "2.1.360 account_identity true")
+	f.h.Advance(time.Hour)
+	want("with the text", "2.1.360 login_end false", "2.1.360 login_end_early false", "2.1.360 account_identity true")
+	f.cl.readErr = errors.New("no answer in time")
+	f.ask()
+	want("a read that failed")
 }

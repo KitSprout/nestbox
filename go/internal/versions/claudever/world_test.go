@@ -99,10 +99,10 @@ func (w *world) Start(c core.Core) error {
 		v := facts.Verdict{State: "online"}
 		if p.State != ipc.StateRunning {
 			v = facts.Verdict{State: "down", Reason: "stopped"}
-		} else if sp, _ := c.Facts().Spec(ch.Service); w.limited[versionOfExe(c.Layout(), sp.Exe)] {
+		} else if sp, _ := c.Facts().Spec(ch.Service); w.limited[c.Layout().ClaudeVersionOf(sp.Exe)] {
 			v.Limited = true
-		} else if w.bad[versionOfExe(c.Layout(), sp.Exe)] != "" {
-			v = facts.Verdict{State: w.bad[versionOfExe(c.Layout(), sp.Exe)], Reason: "not_online_after_start"}
+		} else if w.bad[c.Layout().ClaudeVersionOf(sp.Exe)] != "" {
+			v = facts.Verdict{State: w.bad[c.Layout().ClaudeVersionOf(sp.Exe)], Reason: "not_online_after_start"}
 		}
 		if w.late {
 			c.At(c.Now(), core.Act, "world.verdict", func() { c.Publish(facts.SetOnline(ch.Service, v)) })

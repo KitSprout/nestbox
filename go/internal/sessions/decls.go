@@ -245,6 +245,10 @@ CREATE TABLE sessions_history (
 );
 CREATE INDEX sessions_history_at ON sessions_history (at);
 CREATE INDEX sessions_history_session ON sessions_history (session, id);`},
+	// The account a session was begun under, as the hash of its organisation; empty
+	// while its transcript has not said it.
+	{Version: 5, SQL: `
+ALTER TABLE sessions ADD COLUMN organization TEXT NOT NULL DEFAULT '';`},
 }
 
 var emptySchema = json.RawMessage(`{"type":"object","properties":{}}`)

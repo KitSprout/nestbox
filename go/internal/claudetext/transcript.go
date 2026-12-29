@@ -180,6 +180,16 @@ const (
 
 const typeOwner = "session-owner"
 
+// ParseOwner reads a line of a transcript; ok is false when it does not say whose a
+// session is.
+func ParseOwner(line []byte) (o SessionOwner, ok bool) {
+	if !bytes.Contains(line, []byte(typeOwner)) {
+		return SessionOwner{}, false
+	}
+	o, ok = ParseCountLine(line).(SessionOwner)
+	return o, ok
+}
+
 // ParseCountLine reads a line of a transcript: SessionOwner, OwnAnswer, Call or
 // UnknownAnswer; nil for any other line.
 func ParseCountLine(b []byte) any {
@@ -294,4 +304,43 @@ func ParsePrices(b []byte) (map[string]ModelPrices, error) {
 		}
 	}
 	return out, nil
+}
+
+// HasPrices tells whether Claude Code's global state file has the prices in the form
+// known; untold where it has none, as before the first use.
+func HasPrices(b []byte) Has {
+	models, ok := fieldsOf(b)["additionalModelCostsCache"]
+	if !ok || string(models) == "null" || string(models) == "{}" {
+		return HasUntold
+	}
+	prices, err := ParsePrices(b)
+	for _, p := range prices {
+		if p.Input != nil && p.Output != nil {
+			return HasIt
+		}
+	}
+	if err != nil && fieldsOf(b) == nil {
+		return HasUntold
+	}
+	return HasNot
+}
+
+// HasRecords tells whether the lines of a transcript have a record in a form known;
+// untold where no line is a record at all.
+func HasRecords(lines [][]byte) Has {
+	out := HasUntold
+	for _, l := range lines {
+		if fieldsOf(l) == nil {
+			continue
+		}
+		_, reply := ParseReply(l)
+		_, title := ParseTitle(l)
+		_, prompt := ParsePrompt(l)
+		_, owner := ParseOwner(l)
+		if reply || title || prompt || owner {
+			return HasIt
+		}
+		out = HasNot
+	}
+	return out
 }

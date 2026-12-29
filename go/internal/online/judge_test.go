@@ -93,7 +93,7 @@ func TestTheDebugLogsGiveRegistrationFailuresHeartbeatsAndCauses(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := readDebug([]string{service}, start, now)
-	want := debugSignals{Readable: true, Registered: true, EnvID: "env_abc", LastFailure: start.Add(6 * time.Minute),
+	want := debugSignals{Readable: true, Written: true, Told: true, Registered: true, EnvID: "env_abc", LastFailure: start.Add(6 * time.Minute),
 		LastHeartbeat: start.Add(5 * time.Minute), Owing: true}
 	if s != want {
 		t.Fatalf("got %+v\nwant %+v", s, want)

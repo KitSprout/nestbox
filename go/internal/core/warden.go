@@ -168,6 +168,7 @@ type Warden struct {
 	sessionReader  func(tx *store.Tx) ([]SessionRecord, error)
 	folderReader   func(tx *store.Tx) (FolderRecords, error)
 	accountReader  func(tx *store.Tx) ([]AccountRead, error)
+	loginReader    func(answer func())
 	onlineReader   func() []string
 	reportParts    []reportdoc.Contributor
 	reportAccounts func() reportdoc.Accounts

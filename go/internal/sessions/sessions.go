@@ -70,6 +70,8 @@ type Module struct {
 	// registered sessions' processes as last seen.
 	logs map[string]*files.ServiceLog
 	seen map[string]scan.Known
+	// noRecord is since when Claude Code keeps no record of a session that runs.
+	noRecord map[string]time.Time
 	// arcChecked holds, for registered sessions never seen running,
 	// the newest signal at the last read of their files; copies what was
 	// read of the transcript copies; started is the module's start.
@@ -88,6 +90,8 @@ type Module struct {
 	deaths map[string][]time.Time
 	// openedAt is when a session of each folder last registered.
 	openedAt map[string]time.Time
+	// owners is the reading of whose the recorded sessions are.
+	owners ownersRead
 	// hist keeps the sessions history and the token count of the report.
 	hist *history.History
 }
@@ -120,6 +124,7 @@ func (m *Module) Start(c core.Core) error {
 	m.unregistered = map[string]bool{}
 	m.running = map[string]bool{}
 	m.rescan, m.logs, m.seen, m.notices = false, map[string]*files.ServiceLog{}, map[string]scan.Known{}, map[string]ProcessesNotice{}
+	m.noRecord = map[string]time.Time{}
 	m.gone, m.held, m.deaths = map[string][]goneSession{}, map[string][]files.OpenLine{}, map[string][]time.Time{}
 	m.openedAt = map[string]time.Time{}
 	m.arcChecked, m.copies, m.started = map[string]time.Time{}, files.Copies{}, c.Now()
@@ -185,6 +190,7 @@ func (m *Module) Start(c core.Core) error {
 	c.At(c.Now().Add(spoolScanInterval), core.Observe, "sessions_spool", m.spoolTick)
 	c.At(c.Now().Add(processScanInterval), core.Observe, "sessions_processes", m.processTick)
 	m.hist.Start(c)
+	m.startOwners()
 	return nil
 }
 
@@ -236,6 +242,9 @@ func (m *Module) onSignal(s core.Signal) {
 			delete(m.ending, cv.id)
 		}
 		m.followTitle(cv, s.Event)
+		if titleEvents[s.Event] {
+			followOwner(cv)
+		}
 		if s.Event == "Stop" || s.Event == "StopFailure" {
 			m.stopContext(cv)
 		}

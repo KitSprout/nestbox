@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -60,7 +62,17 @@ type health struct {
 	logPos     map[string]int64     // where the next scan of each debug log starts
 	scanning   map[string]bool      // a scan of the folder's logs is running
 	lastSignal map[string]time.Time // the newest hook signal of each folder
+	ran        map[string]hookRan   // the first hook of each session since its service started, by session
 }
+
+// hookRan is a hook that ran in a session of a folder's service.
+type hookRan struct {
+	folder string
+	at     time.Time
+}
+
+// capHookLines is the capability of Claude Code to log the end of each hook.
+const capHookLines = "hook_lines"
 
 // ensurePlugin writes the plugin of this version at start, so a service that
 // starts at once finds it, and points the local marketplace at it. The
@@ -81,7 +93,8 @@ func (m *Module) startHealth() {
 	c := m.c
 	m.health = health{marks: map[string]*mark{}, fails: map[string]int{}, flying: map[string]bool{},
 		again: map[string]bool{}, warmed: map[string]bool{}, restarted: map[string]bool{},
-		logPos: map[string]int64{}, scanning: map[string]bool{}, lastSignal: map[string]time.Time{}}
+		logPos: map[string]int64{}, scanning: map[string]bool{}, lastSignal: map[string]time.Time{},
+		ran: map[string]hookRan{}}
 	m.restoreMarks()
 	lay, v := c.Layout(), c.Version()
 	own := testIn{version: v, dir: lay.NestboxPlugin(v), exe: lay.NestboxExe(v), own: true, warm: true}
@@ -320,6 +333,11 @@ func (m *Module) onSignal(s core.Signal) {
 	if s.Folder == "" {
 		return
 	}
+	if _, ok := h.ran[s.Session]; !ok && s.Session != "" {
+		if f, _ := core.Capability(m.c, m.c.Facts().ClaudeVersion(ipc.Folder(s.Folder)), capHookLines); f.Result != claudecheck.Yes {
+			h.ran[s.Session] = hookRan{s.Folder, s.At}
+		}
+	}
 	if s.At.After(h.lastSignal[s.Folder]) {
 		h.lastSignal[s.Folder] = s.At
 	}
@@ -340,6 +358,7 @@ func (m *Module) onService(ch facts.Change) {
 	}
 	folder := ch.Service.Name
 	m.health.restarted[folder] = true
+	maps.DeleteFunc(m.health.ran, func(_ string, r hookRan) bool { return r.folder == folder })
 	if v := m.versionOf(folder); v != "" {
 		m.startTest(v)
 	}
@@ -369,9 +388,12 @@ type scanIn struct {
 	dirs  []string
 	pos   map[string]int64
 	since time.Time
+	// ran are the hooks whose line is looked for, by the name of the session's log.
+	ran map[string]time.Time
 }
 
 type scanOut struct {
+	hooks    claudetext.Has // whether the logs have the lines of hooks that ran
 	pos      map[string]int64
 	newest   hookFailure
 	failures int
@@ -403,11 +425,17 @@ func (m *Module) scanLogs(folder string) {
 		}
 	}
 	h.scanning[folder] = true
-	core.Go(c, "plugin.scan_logs", scanWorkerLimit, scanIn{dirs: dirs, pos: pos, since: since},
+	version, pid := c.Facts().ClaudeVersion(ipc.Folder(folder)), sp.PID
+	core.Go(c, "plugin.scan_logs", scanWorkerLimit, scanIn{dirs: dirs, pos: pos, since: since, ran: m.hooksRan(folder, version)},
 		scanDir, func(out scanOut, err error) {
 			h.scanning[folder] = false
 			if err != nil {
 				return
+			}
+			if cur, _ := c.Servers().State(folder); out.hooks != claudetext.HasUntold && cur.PID == pid {
+				core.SeeCapability(c, core.CapabilitySeen{Version: version, Capability: capHookLines, Folder: folder,
+					There: out.hooks == claudetext.HasIt})
+				maps.DeleteFunc(h.ran, func(_ string, r hookRan) bool { return r.folder == folder })
 			}
 			for p := range h.logPos {
 				if inThem(p) {
@@ -425,6 +453,21 @@ func (m *Module) scanLogs(folder string) {
 		})
 }
 
+// hooksRan are the hooks of the folder's sessions that ran long enough ago for their
+// line to be there, while it is not known that the version writes them.
+func (m *Module) hooksRan(folder, version string) map[string]time.Time {
+	out := map[string]time.Time{}
+	if f, _ := core.Capability(m.c, version, capHookLines); f.Result == claudecheck.Yes {
+		return out
+	}
+	for session, r := range m.health.ran {
+		if r.folder == folder && m.c.Now().Sub(r.at) >= api.HookTimeout {
+			out[claudetext.SessionLogName(session)] = r.at
+		}
+	}
+	return out
+}
+
 // scanDir scans every session debug log of a folder (debug-*.log beside
 // the service's own, also where the versions before 0.5.0 had them) from where the last scan stopped.
 func scanDir(_ context.Context, in scanIn) (scanOut, error) {
@@ -438,6 +481,11 @@ func scanDir(_ context.Context, in scanIn) (scanOut, error) {
 	}
 	out := scanOut{pos: map[string]int64{}}
 	for _, p := range files {
+		if at, ok := in.ran[filepath.Base(p)]; ok && out.hooks != claudetext.HasIt {
+			if has := showsHooks(p, at); has != claudetext.HasUntold {
+				out.hooks = has
+			}
+		}
 		fails, next := scanLog(p, in.pos[p], in.since)
 		out.pos[p] = next
 		for _, f := range fails {

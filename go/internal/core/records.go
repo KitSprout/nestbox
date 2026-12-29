@@ -31,6 +31,7 @@ type SessionRecord struct {
 	// runs, as long as its process does, whatever its state; "" for every
 	// other one, whose service names its version.
 	Claude  string
+	Mode    string // the permission mode that its hooks told last; "" when none did
 	Created time.Time
 	Updated time.Time
 	// Ended is when it ended, zero while it runs; Gone says that it does not
@@ -124,6 +125,20 @@ func HandPlacer(fn func(session string) (folder, id string, service bool)) Part 
 // as.
 func AccountReader(fn func(tx *store.Tx) ([]AccountRead, error)) Part {
 	return Part{func(h *handle) { h.w.accountReader = fn }}
+}
+
+// LoginReader contributes the read of the login before a query (WithLogin).
+func LoginReader(fn func(answer func())) Part {
+	return Part{func(h *handle) { h.w.loginReader = fn }}
+}
+
+// WithLogin calls answer, once, when the login was read just now or waited for enough.
+func WithLogin(c Core, answer func()) {
+	if h, ok := c.(*handle); ok && h.w.loginReader != nil {
+		h.w.loginReader(answer)
+		return
+	}
+	answer()
 }
 
 // OnlineReader contributes the folders whose services were online when an

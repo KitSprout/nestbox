@@ -24,9 +24,13 @@ some or all nestbox tools off in that folder; the settings query shows which.
 ## Where changes are made
 
 Changes to nestbox itself (the folder list, nestbox's settings, start options, Claude Code settings it manages) are
-made in the entry session, which proposes the change and asks the user to confirm it, or in a terminal on the
-host with the `nestbox` command (`nestbox add`, `nestbox settings set`, `nestbox settings claude-set`, `nestbox changes confirm <id>`).
-A change is never applied without the user's confirmation, unless it is one that needs none.
+made in the entry session or in a terminal on the host with the `nestbox` command (`nestbox add`, `nestbox settings set`,
+`nestbox settings claude-set`, `nestbox changes confirm <id>`).
+
+In the entry session every change waits for the user's yes, a small setting too: `changes_propose` changes nothing, and
+its answer says how to go on. Settings that the user asks for together are one proposal of the kind `settings`, so that
+they are asked once. To undo a change, propose the kind `change_revert` with its id; `nestbox changes --all` lists the ids.
+A session in dontAsk mode cannot ask: the answer then has the command that the user runs in a terminal on the host.
 
 When a nestbox tool refuses a call, its answer says where the action can be done: the entry session or a
 terminal. When the user asks for something no tool here can do, tell them where it can be done instead of trying

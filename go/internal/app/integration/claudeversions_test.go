@@ -173,7 +173,7 @@ func TestAVersionSwitchWithAServiceRunning(t *testing.T) {
 	var found map[string]map[string]string
 	if !eventually(func() bool {
 		found = capabilitiesOf(t, m)
-		return len(found[activeClaude]) == len(claudecheck.Capabilities) && len(found[nextClaude]) == len(claudecheck.Capabilities)
+		return len(found[activeClaude]) == len(claudecheck.OfExecutable()) && len(found[nextClaude]) == len(claudecheck.OfExecutable())
 	}) {
 		t.Fatalf("found out: %v", found)
 	}
@@ -194,8 +194,9 @@ func TestAVersionSwitchWithAServiceRunning(t *testing.T) {
 	m.stopSystemService()
 }
 
-// capabilitiesOf are the rows of what each Claude Code version can do: the
-// result, what told it and when.
+// capabilitiesOf are the rows of what each Claude Code version can do, of what its
+// executable tells: the result, what told it and when. What the services show comes
+// when they show it.
 func capabilitiesOf(t *testing.T, m *host) map[string]map[string]string {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+under.layout(m.home).DB()+"?mode=ro&_pragma=busy_timeout(5000)")
@@ -213,6 +214,9 @@ func capabilitiesOf(t *testing.T, m *host) map[string]map[string]string {
 		var version, name, found string
 		if err := rows.Scan(&version, &name, &found); err != nil {
 			t.Fatal(err)
+		}
+		if c, ok := claudecheck.Of(name); !ok || !c.Found.OfExecutable() {
+			continue
 		}
 		if out[version] == nil {
 			out[version] = map[string]string{}

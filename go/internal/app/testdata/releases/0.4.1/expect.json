@@ -37,6 +37,11 @@
         "truncated": "0"
       }
     },
+    "capabilities_had": {
+      "added": true,
+      "before": 0,
+      "after": 0
+    },
     "changes": {
       "before": 35,
       "after": 35,
@@ -811,6 +816,9 @@
         "track": "'{\"Activity\":\"idle\",\"Since\":\"2026-12-27T15:59:55.431365Z\",\"LastSignal\":\"Stop\",\"LastSignalAt\":\"2026-12-27T15:59:55.431365Z\",\"Tasks\":null,\"Turns\":8,\"FirstTurnAt\":\"2026-12-27T15:59:43.884429Z\",\"Context\":null,\"ContextFor\":\"2026-12-27T15:59:55.416382Z\",\"ActivityAt\":\"2026-12-27T15:59:55.431365Z\",\"ActivityBy\":\"Stop\",\"PromptAt\":\"2026-12-27T15:59:55.416382Z\",\"RunEndedAt\":\"2026-12-27T16:00:24.448041Z\",\"SaidAt\":\"2026-12-27T15:59:55.416382Z\",\"HeardAt\":\"2026-12-27T15:59:55.416382Z\"}'",
         "transcript": "''",
         "updated": "1798387224657"
+      },
+      "becomes": {
+        "organization": "''"
       }
     },
     "sessions_history": {

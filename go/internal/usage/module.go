@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
@@ -368,7 +369,13 @@ func (m *Module) start(trigger string, w *waiter) {
 	in := readIn{claude: cl, dir: m.c.Layout().UsageDir()}
 	// A login renewal waits for the read: it may rewrite the login.
 	m.c.Notify(core.NotifyUsageRead, true)
-	core.Go(m.c, "usage.read", workerTimeout, in, runRead, m.finish)
+	version := m.c.Layout().ClaudeVersionOf(exe)
+	core.Go(m.c, "usage.read", workerTimeout, in, runRead, func(out readOut, err error) {
+		if has := out.res.Has; err == nil && has != claudetext.HasUntold {
+			core.SeeCapability(m.c, core.CapabilitySeen{Version: version, Capability: "usage_request", There: has == claudetext.HasIt})
+		}
+		m.finish(out, err)
+	})
 }
 
 // finish records a read's result in the loop and answers the queries that
