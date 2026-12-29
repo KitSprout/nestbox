@@ -100,7 +100,7 @@ func TestTheStartAtBootIsARowThatIsOnlyShown(t *testing.T) {
 	for starts, says := range map[string]string{"off": "off", "on": "on", "": "unknown"} {
 		w := newWorldWith(t, "", &others{starts: starts})
 		s := w.show(coretest.Terminal(), view.ShowArgs{})
-		if text := renderSettings(t, s); !strings.Contains(text, "\nautostart  = "+says+" (nestbox autostart)\n") {
+		if text := renderSettings(t, s); !strings.Contains(text, "\nautostart  = "+says+" (nestbox autostart on|off)\n") {
 			t.Errorf("%q:\n%s", starts, text)
 		}
 		m := settingIn(t, w.menu(), "", "autostart")

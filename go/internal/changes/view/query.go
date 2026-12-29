@@ -231,7 +231,7 @@ func (rd *Reader) Show(call *core.Call) {
 // manager has it, and the command changes it.
 const (
 	KeyAutostart     = "autostart"
-	commandAutostart = "nestbox autostart"
+	commandAutostart = "nestbox autostart on|off"
 )
 
 // overview is the settings query with no folder named: the host's

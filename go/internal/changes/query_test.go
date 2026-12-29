@@ -382,7 +382,7 @@ func TestWithNoFolderNamedTheCommandShowsTheHostsKeysAndEachFoldersValuesInEffec
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.json"), `{"sandbox":{"enabled":true},"model":"opus"}`)
 	s := w.show(coretest.Terminal(), view.ShowArgs{})
 	text := renderSettings(t, s)
-	want := "update.claude  = auto\nplugin.by_hand  = off\nautostart  = unknown (nestbox autostart)\nusage.interval  = 2d\n\n" +
+	want := "update.claude  = auto\nplugin.by_hand  = off\nautostart  = unknown (nestbox autostart on|off)\nusage.interval  = 2d\n\n" +
 		"FOLDER  PERMISSION MODE  SANDBOX  MODEL  SUBSCRIBE  MESSAGING  INBOUND\n" +
 		"entry  default  off  claude-sonnet-5-5  -  host  hold\n" +
 		"web  default  on  opus  -  host  hold\n\n" +

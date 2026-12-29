@@ -116,7 +116,7 @@ func (rd *Reader) replyMenu(call *core.Call, starts string) {
 	}
 	out.Settings = append(out.Settings, MenuSetting{Key: KeyAutostart, About: "Whether nestbox starts with this host, before anyone logs in where the system allows it.",
 		Form: string(settings.FormTable), Value: starts, Under: starts, UnderFrom: fromSystem, From: fromSystem, Nothing: "unknown",
-		Fixed: "The system service manager has it. Changed with: " + commandAutostart + " on|off"})
+		Fixed: "The system service manager has it. Changed with: " + commandAutostart})
 	for _, g := range menuGroups {
 		host = slices.DeleteFunc(host, func(k decl.Key) bool {
 			if !slices.ContainsFunc(g.starts, func(s string) bool { return strings.HasPrefix(k.Name(), s) }) {

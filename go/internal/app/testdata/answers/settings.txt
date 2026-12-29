@@ -4,7 +4,7 @@ update.nestbox  = auto (not in effect: this build has no release key)
 usage.interval  = 30m
 usage.record  = true
 plugin.by_hand  = on
-autostart  = off (nestbox autostart)
+autostart  = off (nestbox autostart on|off)
 
 FOLDER  PERMISSION MODE  SANDBOX  MODEL  SUBSCRIBE  MESSAGING  INBOUND
 entry  default  off  -  -  host  -

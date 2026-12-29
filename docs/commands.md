@@ -1114,7 +1114,7 @@ backup.destination  = -
 usage.record        = true
 protect.files       = true
 plugin.by_hand      = off
-autostart           = on (nestbox autostart)
+autostart           = on (nestbox autostart on|off)
 
 FOLDER   PERMISSION MODE  SANDBOX  MODEL   SUBSCRIBE  MESSAGING  INBOUND
 entry    default          off      opus    -          host       -
