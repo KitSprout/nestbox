@@ -52,7 +52,7 @@ var (
 		"needs_restart", "other_account", "other_nestbox_version", "limited", "pending_action", "settings_rolled_back", "served_elsewhere", "adding", "new_computer", "not_read"}
 	statusSessionMembers = []string{"id", "address", "title", "activity", "last_signal_at"}
 	statusHostMembers    = []string{"schema", "host", "observed_at", "zone", "pending_changes", "sources", "not_read", "summary", "nestbox_version", "entry_sender_only",
-		"claude_update", "nestbox_update", "claude_code", "logins", "keeper", "backup", "long_claimed_messages",
+		"claude_update", "nestbox_update", "claude_code", "logins", "keeper", "backup",
 		"unread_messages", "blocked", "usage_recording", "link", "start_at_boot", "limits", "claude_logs_outside"}
 )
 
@@ -96,7 +96,7 @@ func textRules(c *decl.Command, args []string, term, wide bool, shown string) []
 // line, which is a hint line when it ends in a hint ("51 more keys at their
 // defaults; run ..."). A result line that ends in a hint stays a result line.
 var (
-	reHintLine  = regexp.MustCompile(`^(Next|What to do|When done|To answer one): `)
+	reHintLine  = regexp.MustCompile(`^(Next|What to do|When done|To answer one): \S`)
 	reCountLine = regexp.MustCompile(`^(\d+|\.\.\. \d+) `)
 )
 
@@ -311,7 +311,7 @@ func TestTheTextRulesCatchWhatTheyAreMadeFor(t *testing.T) {
 	if got := leftovers("Set a to [\"x\"] for the host (now []) now.\nv: <nil>\n"); len(got) != 2 {
 		t.Errorf("the leftovers were not both found: %v", got)
 	}
-	if got := leftovers("  folder.subscribe = []\nSet a for the host from [] to [\"x\"] now.\nblacklist.flags: [] -> [\"--beta\"]\nweb  -  []  x\n"); len(got) != 0 {
+	if got := leftovers("  folder.deliver = []\nSet a for the host from [] to [\"x\"] now.\nblacklist.flags: [] -> [\"--beta\"]\nweb  -  []  x\n"); len(got) != 0 {
 		t.Errorf("an empty list as a value was found: %v", got)
 	}
 	if got := glued("Set x in f (a new file).\n+{\n+  \"x\": 1\n+} [y/N] y\n"); len(got) != 1 {

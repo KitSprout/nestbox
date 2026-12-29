@@ -72,7 +72,7 @@ func TestWithTheWardenDownSessionStartBringsNoEventIntoTheSession(t *testing.T) 
 		t.Fatalf("exit %d", r.code)
 	}
 	if ctx := sessionContext(t, r.stdout); ctx != "" {
-		t.Fatalf("context %q: no subscription can be read while the warden is down, so no event is brought in", ctx)
+		t.Fatalf("context %q: nothing is brought in while the warden is down", ctx)
 	}
 	if sp := spooled(t, lay); len(sp) != 1 {
 		t.Fatalf("spooled %+v", sp)

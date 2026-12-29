@@ -35,11 +35,9 @@
     }
   ],
   "unread_messages": null,
-  "long_claimed_messages": null,
   "late_reports": 0,
   "pending_changes": null,
   "not_read": [
-    "long_claimed_messages",
     "unread_messages",
     "pending_changes",
     "events"

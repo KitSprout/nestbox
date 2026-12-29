@@ -6,7 +6,7 @@ usage.record  = true
 plugin.by_hand  = on
 autostart  = off (nestbox autostart on|off)
 
-FOLDER  PERMISSION MODE  SANDBOX  MODEL  SUBSCRIBE  MESSAGING  INBOUND
+FOLDER  PERMISSION MODE  SANDBOX  MODEL  DELIVER  MESSAGING  INBOUND
 entry  default  off  -  -  host  -
 web  unknown  on  opus  2 items  folder  unknown
 --- standard error

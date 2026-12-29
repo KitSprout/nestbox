@@ -2,39 +2,38 @@
 // host, on disk, that every message enters first through one write path
 // (source, target, sending scope, rate and size, de-duplication, capacity).
 // A message waits there until a session is given it, by a query or a
-// claim, or the user marks it; it is brought into a session only where a subscription of
-// its folder, of the entry or of the session itself says so, at the
-// start of a turn or of a new session, never as an interruption.
+// claim, or the user marks it; it is brought into a session only as an item of a
+// delivery list says, never as an interruption.
 //
 // The module keeps the messages (inbox_messages), their status and history
-// beside them (inbox_history) and the sessions' own subscription items
-// (inbox_subscriptions), and in inbox_progress how far each message for an
-// extension is, which the package handover gives to its program, which
-// messages the user was asked about, by the package asking, and which a
-// session was given in a turn that has not ended. Untargeted
+// beside them (inbox_history), in inbox_progress how far what was begun with each is (a
+// hand-over to an extension, a question to the user, what a session was given in a turn
+// that has not ended), since when each item stands in its list (inbox_items), and what
+// was told, or not taken (inbox_told). Untargeted
 // messages are given a folder by the rules of config/rules.toml. Refused content is handed to the module that keeps
 // it, through the core.
 package inbox
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/core/statusdoc"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
+	"nestbox/internal/inbox/lists"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
@@ -51,35 +50,27 @@ type Module struct {
 	// sent are the times of each session's messages in the last
 	// minute, for the rate cap; in memory only.
 	sent map[string][]time.Time
-	// pending are the messages given in full to each session, waiting
-	// for the hook's report.
-	pending map[string]*pending
-	// eventGiven are the events given to each session at a turn.
-	eventGiven map[string]map[int64]bool
-	// away are the sessions whose newest prompt is not the user's: that turn
-	// brings nothing in. In memory only: a prompt nestbox did not see counts
-	// as the user's.
-	away map[string]bool
+	// talks are the turns of the sessions, by the hooks' signals; in memory only.
+	talks map[string]*talk
+	// lists are the delivery lists that count, by folder, and before what each was until
+	// it was changed last.
+	lists, before map[string][]any
 	// rulesWarned are the rules (by folder and line) already announced as
 	// naming a folder that is not listed.
 	rulesWarned map[string]bool
-	expiry      *core.Timer
-	// goneAt is when the next session that ended does not come back any more.
-	goneAt *core.Timer
+	// timer has a plan made anew at the next time that one said. from is when the first
+	// line may be written: what the user said while no warden ran is read by then. again
+	// is when something that failed is tried again. planning: a plan is being stored,
+	// and stale that something changed by it; reading: the sessions' records are read.
+	timer                    *core.Timer
+	from, again              time.Time
+	planning, stale, reading bool
 	// called are the open sessions that called each extension's tools, by
 	// the extension's name; in memory only.
 	called map[string][]string
 
-	// ask has the user asked about messages that wait, through host; asked is
-	// the question whose line began each session's turn, answers what the user
-	// answered in each session's turn: whether to bring the messages in.
-	ask     *asking.Service
-	host    asking.Host
-	asked   map[string]string
-	answers map[string]bool
-	// delivering is the delivery whose line began each session's turn, for
-	// messages that come in by themselves.
-	delivering map[string]string
+	// host is Claude Code as a line reaches it.
+	host asking.Host
 
 	// hand gives the messages for extensions to their programs, with runner.
 	hand   *handover.Service
@@ -106,20 +97,21 @@ func New(opts ...Option) *Module {
 // Name is the module's name.
 func (*Module) Name() string { return Name }
 
-// Start registers the handlers, contributors and subscribers, has the messages
-// wait again whose sessions do not come back and drops these sessions' own
-// items, and arms the expiry of messages.
+// Start registers the handlers, contributors and subscribers, and makes the first
+// plan.
 func (m *Module) Start(c core.Core) error {
 	m.c = c
-	m.sent, m.pending, m.eventGiven = map[string][]time.Time{}, map[string]*pending{}, map[string]map[int64]bool{}
-	m.away = map[string]bool{}
+	m.sent, m.talks = map[string][]time.Time{}, map[string]*talk{}
+	m.host = m.host.Of(c.Layout().ConfigDir)
+	retry, _ := m.host.Waits()
+	m.from, m.again, m.reading, m.lists, m.before = c.Now().Add(retry), time.Time{}, false, nil, nil
 	c.Handle(OpList, m.listOp)
 	c.Handle(OpRead, m.readOp)
 	c.Handle(OpMark, m.markOp)
 	c.Handle(OpClaim, m.claimOp)
 	c.Handle(OpReassign, m.reassignOp)
 	c.Handle(OpSubscribe, m.subscribeOp)
-	c.Handle(OpUnsubscribe, m.unsubscribeOp)
+	c.Handle(OpUnsubscribe, m.subscribeOp)
 	c.Handle(OpDelivered, m.delivered)
 	c.Handle(OpAPISend, m.apiSend)
 	m.called = map[string][]string{}
@@ -128,188 +120,53 @@ func (m *Module) Start(c core.Core) error {
 	extapi.Start(c, apiSide{m})
 	c.Changes().Register(change.Kind{Name: KindDelete, Plan: m.planDelete, Apply: m.applyDelete, Outcome: deletedOutcome})
 	c.On(core.OnSignal(eventTurnStart, core.Act, m.onPrompt))
+	c.On(core.OnSignal(eventAnswer, core.Act, m.onAnswer))
+	for _, ev := range []string{decl.HookPreToolUse, decl.HookNotification} {
+		c.On(core.OnSignal(ev, core.Act, m.onBox))
+	}
+	for _, ev := range []string{decl.HookStop, decl.HookStopFailure, decl.HookInterrupt} {
+		c.On(core.OnSignal(ev, core.Act, m.onTurnEnd))
+	}
 	c.Contribute(core.TextPart(m.textPart))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.ImpactPart(m.impact))
 	c.Contribute(core.SettingPart(m.settingSays))
-	c.Contribute(core.SubscriptionReader(tables.OwnItems))
-	c.Contribute(core.DeliveryReader(m.deliveryOf))
+	c.Contribute(core.SettingCheck(m.settingRefused))
+	c.Contribute(core.DeliveryReader(func(folder string) core.Delivery {
+		return core.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder)}
+	}))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))
-	c.On(core.OnNotify(core.NotifySessionArchived, core.Act, func(any) { m.lookForGone() }))
-	c.On(core.OnFact(facts.FactAccount, core.Act, func(facts.Change) {
-		m.lookForGone()
-		m.ask.Look()
-	}))
+	c.On(core.OnNotify(core.NotifySessionArchived, core.Act, func(any) { m.look() }))
+	c.On(core.OnFact(facts.FactAccount, core.Act, func(facts.Change) { m.look() }))
+	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.look() }))
+	c.On(core.OnService(facts.FactStartedUnder, decl.HoldsSessions, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
-	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.checkRules() }))
+	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) {
+		m.checkRules()
+		m.keepLists()
+		m.look()
+	}))
 	m.checkRules()
-	m.lookForGone()
+	m.keepLists()
 	m.startHandover(c)
-	m.startAsking(c)
-	m.armExpiry()
+	m.look()
 	m.startDrop()
 	return nil
 }
 
-// onSession acts on a session that ended or was archived: unless it can come
-// back, what it was given in a turn that had not ended waits again, and its own
-// subscription ends.
+// onSession has a plan made anew when a session opens or ends, and forgets what is kept
+// in memory of one that ended.
 func (m *Module) onSession(ch facts.Change) {
 	if ch.New == nil {
-		m.sessionEnded(ch.Key)
+		delete(m.talks, ch.Key)
+		for ext, list := range m.called {
+			m.called[ext] = slices.DeleteFunc(list, func(s string) bool { return s == ch.Key })
+		}
 	}
 	if ch.New == nil || ch.Old == nil {
-		m.ask.Look()
+		m.look()
 	}
-}
-
-// sessionEnded forgets what is kept in memory of the session.
-func (m *Module) sessionEnded(session string) {
-	delete(m.eventGiven, session)
-	delete(m.away, session)
-	delete(m.asked, session)
-	delete(m.answers, session)
-	delete(m.delivering, session)
-	for ext, list := range m.called {
-		m.called[ext] = slices.DeleteFunc(list, func(s string) bool { return s == session })
-	}
-	if p, ok := m.pending[session]; ok {
-		p.timer.Stop()
-		delete(m.pending, session)
-	}
-	m.lookForGone()
-}
-
-// lookForGone ends what is kept for the sessions that do not come back: archived,
-// of a removed folder, or ended longer ago than Claude Code resumes a session. The
-// messages that such a session was given in a turn that had not ended are unread
-// again, unclaimed; its own items are dropped. A restart of a service ends its
-// sessions and resumes them, so it looks again when the next one is past that
-// time. That a session of another account than the one in use ended counts for
-// nothing by the time alone. Without a module that keeps the sessions nothing is
-// judged.
-func (m *Module) lookForGone() {
-	m.goneAt.Stop()
-	m.goneAt = nil
-	now := m.c.Now()
-	var next time.Time
-	broken := 0
-	err := m.c.Tx(func(tx *store.Tx) error {
-		subs, err := tables.Subscribers(tx)
-		if err != nil {
-			return err
-		}
-		given, err := tables.InTurn(tx)
-		if err != nil || len(subs)+len(given) == 0 {
-			return err
-		}
-		sessions, err := core.Sessions(m.c, tx)
-		if err != nil {
-			return err
-		}
-		gone := func(id string) bool {
-			i := slices.IndexFunc(sessions, func(s core.SessionRecord) bool { return s.ID == id })
-			switch {
-			case i < 0 || sessions[i].Gone:
-				return true
-			case sessions[i].Active || !m.c.Facts().OfAccountInUse(sessions[i].Organization):
-				return false
-			}
-			until := sessions[i].Ended.Add(coredecl.ResumeWindow)
-			if until.After(now) && (next.IsZero() || until.Before(next)) {
-				next = until
-			}
-			return !until.After(now)
-		}
-		for _, id := range subs {
-			if gone(id) {
-				if err := tables.SetOwnItems(tx, id, nil); err != nil {
-					return err
-				}
-			}
-		}
-		for _, g := range given {
-			if !gone(g.Session) {
-				continue
-			}
-			if err := m.breakOff(tx, g, now); err != nil {
-				return err
-			}
-			broken++
-		}
-		return nil
-	})
-	if err != nil {
-		if !errors.Is(err, core.ErrNoReader) {
-			m.c.Log().WarnErr("inbox.gone", logx.Code(err, "db_write"), "what is kept for sessions that are gone could not be ended")
-		}
-		return
-	}
-	if broken > 0 {
-		m.c.Log().Info("inbox.gone", "messages of sessions that are gone wait again", "messages", broken)
-		m.armExpiry()
-	}
-	if !next.IsZero() {
-		m.goneAt = m.c.At(next, core.Act, "sessions_gone", m.lookForGone)
-	}
-}
-
-// breakOff has a message wait again whose session is gone before the turn ended
-// in which it was given it. One that the user marked or handed over since, or that
-// was answered, stays as it is.
-func (m *Module) breakOff(tx *store.Tx, g tables.Given, now time.Time) error {
-	if err := tables.Settle(tx, g.Session, g.At, g.ID); err != nil {
-		return err
-	}
-	r, err := get(tx, g.ID)
-	if errors.Is(err, errNoMessage) || err == nil && (r.State != StateRead || r.Session != g.Session || r.Answered) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if f := r.Target.Folder; f != "" && f != core.EntryFolder && !m.c.Settings().HasFolder(f) {
-		r.TargetRemoved = true
-	}
-	r.brokenOff(now, "its session was gone before its turn ended")
-	return m.saveStatus(tx, r)
-}
-
-// armExpiry sets the timer of the next end of validity.
-func (m *Module) armExpiry() {
-	m.expiry.Stop()
-	m.expiry = nil
-	var next time.Time
-	var ok bool
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { next, ok, err = tables.NextExpiry(tx, StateUnread); return }); err != nil || !ok {
-		return
-	}
-	m.expiry = m.c.At(next, core.Act, "expire", m.expire)
-}
-
-// expire marks the unread messages whose validity passed expired.
-func (m *Module) expire() {
-	m.expiry = nil
-	now := m.c.Now()
-	err := m.c.Tx(func(tx *store.Tx) error {
-		list, err := query(tx, "h.state = ? AND m.expires_at IS NOT NULL AND m.expires_at <= ?", StateUnread, tables.MS(now))
-		if err != nil {
-			return err
-		}
-		for _, r := range list {
-			r.setState(StateExpired, "nestbox", now, "its validity passed")
-			if err := m.saveEnding(tx, r); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		m.c.Log().WarnErr("inbox.expire", logx.Code(err, "db_write"), "expired messages could not be marked")
-	}
-	m.armExpiry()
-	m.hand.Look() // those behind an expired item are next
 }
 
 // sweep deletes the messages that ended before inbox.finished_retention, in
@@ -335,7 +192,7 @@ func (m *Module) sweep(data any) {
 
 // onFolderRemoved marks the messages for a removed folder and its
 // sessions target removed (they stay, to be handed over, marked read or
-// deleted), drops its sessions' own items, and opens rules_disabled for each
+// deleted), and opens rules_disabled for each
 // rule that names it.
 func (m *Module) onFolderRemoved(data any) {
 	fr, ok := data.(core.FolderRemoved)
@@ -355,25 +212,13 @@ func (m *Module) onFolderRemoved(data any) {
 				return err
 			}
 		}
-		sessions, err := core.Sessions(m.c, tx)
-		if errors.Is(err, core.ErrNoReader) {
-			return nil
-		}
-		for _, s := range sessions {
-			if s.Folder != fr.Short {
-				continue
-			}
-			if err := tables.SetOwnItems(tx, s.ID, nil); err != nil {
-				return err
-			}
-		}
-		return err
+		return nil
 	})
 	if err != nil {
 		m.c.Log().WarnErr("inbox.folder_removed", logx.Code(err, "db_write"), "messages of a removed folder could not be marked")
 	}
 	m.checkRules()
-	m.lookForGone()
+	m.look()
 }
 
 // ruleLine is one rule of the rules file and the folder it names.
@@ -475,44 +320,34 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 	return out
 }
 
-// statusPart gives the host fields of the inbox: messages unread for too long or that
-// no session gets by itself, those an extension could not take, those a session has
-// for too long in a turn that has not ended, and whether the entry sees senders only.
+// statusPart gives the host fields of the inbox: the messages that no session gets by
+// itself or that wait for too long, those an extension could not take, and whether the
+// entry sees senders only.
 func (m *Module) statusPart(b *statusdoc.Builder) {
-	set := m.c.Settings()
-	b.Host("entry_sender_only", keySenderOnly.Get(set), "host.toml")
-	now := b.Now()
+	b.Host("entry_sender_only", keySenderOnly.Get(m.c.Settings()), "host.toml")
 	var list []record
-	var given []tables.Given
+	var decided map[string]plan.Decision
 	if err := m.c.Tx(func(tx *store.Tx) (err error) {
 		w, args := tables.InStates(StateFailed, StateUnread)
 		if list, err = query(tx, w, args...); err != nil {
 			return err
 		}
 		list = m.ofAccount(list)
-		given, err = tables.InTurn(tx)
+		decided, _, err = m.decisions(tx)
 		return err
 	}); err != nil {
 		b.UnknownHost("unread_messages", "the inbox")
-		b.UnknownHost("long_claimed_messages", "the inbox")
 		return
 	}
-	unreadAfter, claimAfter := keyUnreadWarn.Get(set), keyClaimWarn.Get(set)
-	unread, claimed := 0, 0
+	unread := 0
 	per := map[string]any{}
 	for _, r := range list {
-		if r.State == StateFailed || r.Unclaimed != nil || now.Sub(r.UnreadSince) >= unreadAfter {
+		if r.State == StateFailed || r.Unclaimed != nil || decided[r.ID].Unclaimed != "" || isItem(r.Target) && b.Now().Sub(r.UnreadSince) >= keyUnreadWarn.Get(m.c.Settings()) {
 			unread++
 			t := form.ToText(r.Message)
 			n, _ := per[t].(int)
 			per[t] = n + 1
 		}
 	}
-	for _, g := range given {
-		if now.Sub(g.At) >= claimAfter && m.c.Facts().OfAccountInUse(g.Organization) {
-			claimed++
-		}
-	}
 	b.Host("unread_messages", map[string]any{"count": unread, "per_target": per}, "the inbox")
-	b.Host("long_claimed_messages", claimed, "the inbox")
 }

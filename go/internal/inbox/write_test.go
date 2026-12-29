@@ -15,7 +15,7 @@ func TestAMessageShowsItsSourceTargetNumberAndTimeAndSurvivesARestart(t *testing
 	id := w.mustSend("c1", "web", "please check the build")
 	row := w.read(id)
 	if !strings.HasPrefix(row.ID, "msg-") || row.Source.Type != "session" || row.Source.Address != "box/notes/1" ||
-		row.Target.Type != "folder" || row.Target.Address != "box/web" || row.CreatedAt.IsZero() || row.State != "unread" {
+		row.Target.Type != "folder" || row.Target.Address != "box/web" || row.CreatedAt.IsZero() || row.State != "unclaimed" {
 		t.Fatalf("the message: %+v", row)
 	}
 	// Claimed before the restart, it is still that session's after it.
@@ -201,7 +201,7 @@ func TestAFullInboxClearsEndedMessagesFirstThenRefusesSessionsButNotRepliesOrNes
 		t.Fatalf("nestbox refused: %v", err)
 	}
 	for _, id := range []string{b, c} {
-		if w.state(id) != "unread" {
+		if w.state(id) != "unclaimed" {
 			t.Fatalf("%s was not kept", id)
 		}
 	}

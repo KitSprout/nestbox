@@ -151,10 +151,10 @@ func (l *live) extensionState() (state, reason string, problems []string) {
 	return "", "", out
 }
 
-// takesFrom says whether a folder's subscription has an item for the
+// takesFrom says whether a folder's delivery list has an item for the
 // messages of address.
 func (f folderRow) takesFrom(address string) bool {
-	for _, it := range f.Subscribe {
+	for _, it := range f.Deliver {
 		if t, ok := it.(map[string]any); ok && t["from"] == address {
 			return true
 		}
@@ -162,7 +162,7 @@ func (f folderRow) takesFrom(address string) bool {
 	return false
 }
 
-// workTakesIt: whether the work folder's subscription names the extension.
+// workTakesIt: whether the work folder's delivery list names the extension.
 func (l *live) workTakesIt(want bool) []string {
 	r, out := l.call(false, "folders", "--json")
 	if !ended(r) {
@@ -170,7 +170,7 @@ func (l *live) workTakesIt(want bool) []string {
 	}
 	d, err := parseFolders(r.Stdout)
 	if f, ok := d.find(workName); err != nil || !ok || f.takesFrom(extAddress) != want {
-		out = append(out, fmt.Sprintf("folders --json: %s subscribes to %v; an item for %s expected: %v", workName, f.Subscribe, extAddress, want))
+		out = append(out, fmt.Sprintf("folders --json: %s has the delivery list %v; an item for %s expected: %v", workName, f.Deliver, extAddress, want))
 	}
 	return out
 }

@@ -14,7 +14,7 @@ extraKnownMarketplaces   1 marketplace  user
 hooks                    1 hook         user
 modelSettings            1 key          user
 crossSessionInbound      -              -
-folder.subscribe         messages       folder
+folder.deliver           1 item         folder
 folder.messaging.scope   folder         folder
 folder.peer_messages     request        -
 

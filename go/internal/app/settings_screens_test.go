@@ -11,7 +11,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/events"
+	"nestbox/internal/inbox/lists"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 )
@@ -43,8 +43,7 @@ func (programKeys) Declare(d *decl.Decl) {
 func (p programKeys) Start(c core.Core) error {
 	c.Contribute(core.BootReader(func(answer func(string)) { answer("on") }))
 	c.Contribute(core.DeliveryReader(func(folder string) core.Delivery {
-		items, _, _ := events.EffectiveSubscriptions(c.Settings(), folder, core.EntryFolder)
-		return core.Delivery{Items: items}
+		return core.Delivery{Items: lists.Effective(c.Settings(), folder)}
 	}))
 	for f, v := range p.versions {
 		c.Publish(facts.SetClaudeVersion(ipc.Folder(f), v))
@@ -75,7 +74,7 @@ func TestTheSettingsScreensPrintTheirExpectedTexts(t *testing.T) {
 		journal = filepath.Join(home, "git", "journal")
 		writeText(t, l.HostSettings(), "schema = 2\nhost_name = \"studio\"\n")
 		writeText(t, l.FolderSettings(), "schema = 2\n\n[[folder]]\nshort = \"journal\"\npath = \""+journal+
-			"\"\nsubscribe = [\"messages\"]\n\n  [folder.messaging]\n  scope = \"folder\"\n")
+			"\"\ndeliver = [{way = \"next_turn\"}]\n\n  [folder.messaging]\n  scope = \"folder\"\n")
 		// The user settings as a real one holds them: beside the keys the
 		// screens show, keys of no kind they are for (the theme, the status
 		// line, notifications, the update channel), which they only count.

@@ -15,11 +15,15 @@
       "level": "default"
     },
     {
-      "key": "folder.subscribe",
+      "key": "folder.deliver",
       "value": [
-        "messages",
         {
-          "from": "extension:notes"
+          "from": "extension:notes",
+          "session": "web/1",
+          "way": "automatic"
+        },
+        {
+          "way": "next_turn"
         }
       ],
       "level": "host"
@@ -76,7 +80,7 @@
         "not_read": []
       },
       {
-        "key": "folder.subscribe",
+        "key": "folder.deliver",
         "value": null,
         "count": 2,
         "levels": [

@@ -242,7 +242,7 @@ func TestWhatIsConvertedAndHowItIsRecorded(t *testing.T) {
 			counted[l.What] = l.Entries
 		}
 	}
-	if want := map[string]int{"changes": 3, "events": 1, "changes_snapshots": 2, "changes_applies": 1, "holds": 1, "inbox_messages": 1, "inbox_history": 1, "inbox_progress": 1, "waits": 1, "launch_files": 1, "extensions/*/record.json": 1, "usage_reads": 1, "sessions": 1, "sessions_history": 1, "claudever_versions": 1, "claudever_state": 1, "selfupdate_versions": 1, "selfupdate_state": 1, "config/host.toml": 2, "config/folders.toml": 4, "config/rules.toml": 0,
+	if want := map[string]int{"changes": 3, "events": 1, "changes_snapshots": 2, "changes_applies": 1, "holds": 1, "inbox_messages": 1, "inbox_history": 1, "inbox_progress": 1, "inbox_subscriptions": 1, "waits": 1, "launch_files": 1, "extensions/*/record.json": 1, "usage_reads": 1, "sessions": 1, "sessions_history": 1, "claudever_versions": 1, "claudever_state": 1, "selfupdate_versions": 1, "selfupdate_state": 1, "config/host.toml": 2, "config/folders.toml": 4, "config/rules.toml": 0,
 		"state/confirmed/host.toml": 2, "state/confirmed/folders.toml": 3, "state/confirmed/rules.toml": 0}; !maps.Equal(counted, want) {
 		t.Errorf("counted %v", counted)
 	}
@@ -548,9 +548,9 @@ func TestALostDatabaseWithoutACopyStillTakesWhatOtherFilesHold(t *testing.T) {
 				asBefore(t, lay, before, "put back")
 			}
 			lines, _ := switchlog.ReadRecord(lay, j.ID)
-			told := switchlog.Told(lines) // of both tries, which have one id here
-			if len(told) != 2 || told[1].What != databasePath || !strings.Contains(told[1].Text, "has no copy, so an empty one took its place") ||
-				strings.Contains(told[1].Text, "damaged") != (name == "no database at all" || name == "damaged inside") {
+			told := switchlog.Told(lines) // both tries have one id here, and it is told once
+			if len(told) != 1 || told[0].What != databasePath || !strings.Contains(told[0].Text, "has no copy, so an empty one took its place") ||
+				strings.Contains(told[0].Text, "damaged") != (name == "no database at all" || name == "damaged inside") {
 				t.Errorf("told %+v", told)
 			}
 			for start := range 2 { // and only the first start tells of it

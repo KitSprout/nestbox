@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"nestbox/internal/core/change"
-	"nestbox/internal/core/question"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
@@ -14,6 +13,7 @@ import (
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/items"
+	"nestbox/internal/inbox/lists"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/inbox/tables"
@@ -25,19 +25,6 @@ const Name = "inbox"
 
 // Fixed values.
 const (
-	// turnTextPerMessage is the most of one message's body a turn's text
-	// carries; api.TurnTextMax bounds all the inbox brings into a turn.
-	//
-	//nestbox:fixed turn_text_per_message
-	turnTextPerMessage = 1500
-	// startMessagesTextMax is the share of the session-start text the
-	// messages get: what is left of the whole answer after the events'
-	// share and the headroom for the session's address and title lines.
-	startMessagesTextMax = 2000
-	startHeadroom        = 1000
-	// minBodyShown is the least of a body worth giving once it is cut to make
-	// room for the count of the messages that wait.
-	minBodyShown = 200
 	// listCut is how many rows `nestbox inbox --all` and inbox_list with all
 	// show unless a limit says otherwise.
 	listCut = 30
@@ -70,7 +57,6 @@ var ended = []string{StateRead, StateExpired, StateFailed}
 const (
 	KindMessage = "message"
 	KindReply   = "reply"
-	KindEvent   = "event"
 	// KindState tells an extension what became of a message that it sent or
 	// brought in.
 	KindState = "state"
@@ -103,9 +89,8 @@ const (
 	TargetPerson = "person"
 )
 
-// The answers on delivery: a subscription of the receiver matches the
-// message, or none does now and it waits: for a query, or for a session that
-// subscribes to it to be open again.
+// The answers on delivery: the message comes into a session, or is told of there; or it
+// waits in the inbox.
 const (
 	DeliverySubscribed = "subscribed"
 	DeliveryWaits      = "waits"
@@ -144,15 +129,11 @@ var (
 		settings.Confirm(decl.AtOnce), settings.Min(time.Hour),
 		settings.Doc("Read, expired and failed messages are deleted after this."),
 		settings.Example("7d", "Delete ended messages after a week."))
-	keyClaimWarn = settings.Duration("inbox.claim_warn_after", "24h", decl.Host, settings.Confirm(decl.AtOnce),
-		settings.Doc("A message that a session has had this long, in a turn that has not ended, is counted in status."),
-		settings.Details("The count shows work that was taken up and hangs, at a permission question for example. "+
-			"`nestbox status` shows it."),
-		settings.Example("6h", "Count such a message after six hours."))
 	keyUnreadWarn = settings.Duration("inbox.unread_warn_after", "24h", decl.Host, settings.Confirm(decl.AtOnce),
-		settings.Doc("A message unread this long is counted in status, without its sender or content."),
-		settings.Details("`nestbox status` shows the count."),
-		settings.Example("3d", "Count an unread message only after three days."))
+		settings.Doc("A message that has waited this long for its session counts as unclaimed, in the list and in status."),
+		settings.Details("It still comes in as its delivery item says. A message that no session is certain for counts at once. "+
+			"`nestbox status` shows the count, without sender or content."),
+		settings.Example("3d", "Count such a message only after three days."))
 	keyRate = settings.IntOrOff("messaging.rate_per_minute", settings.On(60), decl.Host,
 		settings.Confirm(decl.AtOnce), settings.Min(1),
 		settings.Doc("The messages one session may send per minute; off: no cap."),
@@ -163,7 +144,7 @@ var (
 		settings.Doc("The largest message body in kilobytes; off: no cap. Send a file's path for more."),
 		settings.Example("256", "Allow messages of up to 256 KB."))
 	keySenderOnly = settings.Bool("entry.sender_only", false, decl.Entry, settings.Confirm(decl.AtOnce),
-		settings.Doc("On: what the entry's subscriptions bring in from other sessions is given as senders and counts; content only when asked."),
+		settings.Doc("On: what comes into the entry by itself is given as senders and counts; content only when asked."),
 		settings.Details("The entry can change the setup, so this keeps the text of other sessions out of it until it is "+
 			"asked for."),
 		settings.Example("true", "Show the entry who wrote, not what."))
@@ -309,8 +290,7 @@ type ReassignArgs struct {
 	To string `json:"to"`
 }
 
-// SubscribeArgs are a session's own subscription items: short words or
-// tables, as folder.subscribe takes them.
+// SubscribeArgs are the items a session asks for, as folder.deliver takes them.
 type SubscribeArgs struct {
 	Items []any `json:"items,omitempty"`
 }
@@ -327,8 +307,8 @@ type MarkReply struct {
 	State string `json:"state"`
 }
 
-// WriteReply answers a write or a hand-over: the message's id and whether a
-// subscription of the receiver brings it in.
+// WriteReply answers a write or a hand-over: the message's id and whether it comes into
+// a session.
 type WriteReply struct {
 	ID       string `json:"id"`
 	Delivery string `json:"delivery"`
@@ -340,10 +320,9 @@ type WriteReply struct {
 	Duplicate    bool `json:"duplicate,omitempty"`
 }
 
-// SubscribeReply lists the session's own items in effect.
-type SubscribeReply struct {
-	Items []any `json:"items"`
-}
+// nextWords are the steps as the list shows them.
+var nextWords = map[string]string{extension.NextTurn: "next turn", extension.NextNow: "now", extension.NextAt: "at", extension.NextSession: "new session",
+	extension.NextOtherAccount: "other account", extension.NextNeedsRestart: "needs restart", extension.NextYourAnswer: "your answer", extension.NextWhenOpen: "when open"}
 
 var limits = []decl.Limit{
 	{Name: "inbox_prompts_that_look_like_the_users",
@@ -359,13 +338,14 @@ func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("inbox", "The host's inbox: messages for its folders and sessions.")
-	d.Key(keyCapacity, keyFinishedRetention, keyClaimWarn, keyUnreadWarn, question.After, question.AutomaticAfter, keyRate, keyMaxBody, keySenderOnly,
+	d.Key(keyCapacity, keyFinishedRetention, keyUnreadWarn, keyRate, keyMaxBody, keySenderOnly,
 		keyDefaultScope, keyDefaultPairs, keyFolderScope, keyFolderPairs, keyUntargeted, keyDispatch)
+	d.Key(lists.Keys()...)
 	d.Code(codeFull, codeRejected, codeRulesDisabled)
 	d.ChangeKind(changeKinds...)
 	d.Op(
 		decl.Op{Name: OpList, Kind: decl.Query, Args: ListArgs{}, Reply: ListReply{},
-			Doc: "List the inbox's unread and failed messages and the open action events, or with all the ended messages too; a session's tool call sees its own folder's unless it names another, and gets text."},
+			Doc: "List the inbox's unread and failed messages, or with all the ended messages too; a session's tool call sees its own folder's and those of no folder unless it names another, and gets text."},
 		decl.Op{Name: OpRead, Kind: decl.Query, Args: IDArgs{}, Reply: Row{},
 			Doc: "Give one message in full; a session that reads one for it has it from then on, any other is noted as having looked, a terminal changes nothing."},
 		decl.Op{Name: OpMark, Kind: decl.Action, AnyCommand: true, Args: MarkArgs{}, Reply: MarkReply{},
@@ -374,10 +354,10 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "Take a message into the calling session, which has it from then on, whichever session it was for; it is unread again if the session is archived before that turn ended."},
 		decl.Op{Name: OpReassign, Kind: decl.Action, Args: ReassignArgs{}, Reply: WriteReply{},
 			Doc: "Hand a message over to another folder or session, within the sending scope; it becomes unread there."},
-		decl.Op{Name: OpSubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
-			Doc: "Add items to the calling session's own subscription; they outlast a restart of its service and end when the session is archived or can no longer be resumed."},
-		decl.Op{Name: OpUnsubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
-			Doc: "Remove items of the calling session's own subscription, or all of them."},
+		decl.Op{Name: OpSubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: struct{}{},
+			Doc: "Refused: which messages come into a session is set in the settings."},
+		decl.Op{Name: OpUnsubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: struct{}{},
+			Doc: "Refused: which messages come into a session is set in the settings."},
 		decl.Op{Name: OpDelivered, Kind: decl.HookRequest, Args: DeliveredArgs{}, Reply: struct{}{},
 			Doc: "The hook program's report that the turn's text reached Claude Code: the messages it carried are read."},
 	)
@@ -387,10 +367,10 @@ func (*Module) Declare(d *decl.Decl) {
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
 		`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most messages to list; without it all lists 30, and the unread ones are all listed."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
-	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Short words (direct, messages, events) or tables with kind, from, label, code, at (a time of day), when (turn, start, auto or ask), every (15m, 30m or 1h, with auto or ask) and do.","items":{}}}}`)
+	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Items as the setting folder.deliver takes them.","items":{}}}}`)
 	d.Tool(
 		decl.Tool{Name: ToolList, Op: OpList, Command: "inbox", Confirm: decl.NoConfirm, Group: "inbox", Schema: listSchema,
-			Description: "List the inbox's unread and failed messages for this folder, or another folder's, with their ids, senders and first words."},
+			Description: "List the inbox's unread and failed messages for this folder and for none, or another folder's, with their ids, senders and first words."},
 		decl.Tool{Name: OpRead, Op: OpRead, Command: "inbox read", Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
 			Description: "Read one inbox message in full by its id; one for this session or its folder becomes read by it, of any other the look is noted."},
 		decl.Tool{Name: OpClaim, Op: OpClaim, ServiceOnly: true, Render: form.RenderRead, Alone: "a session takes a message, a terminal does not", Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
@@ -402,36 +382,35 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"to":{"type":"string","description":"A folder's short name or a session's address or id."}},"required":["id","to"]}`),
 			Description: "Hand an inbox message over to another folder or session."},
 		decl.Tool{Name: OpSubscribe, Op: OpSubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
-			Description: "Subscribe this session to inbox messages or events, beside its folder's subscription, when the user asks."},
+			Description: "Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user."},
 		decl.Tool{Name: OpUnsubscribe, Op: OpUnsubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
-			Description: "Remove items of this session's own inbox subscription, or all of them without items."},
+			Description: "Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user."},
 	)
 	d.Command(
 		decl.Command{Name: "inbox", JSON: form.AnswerList{}, Schema: 3, Answer: form.Answer, Verbose: form.VerboseFields, Brief: "list waiting messages",
 			Examples: []decl.Example{
-				{Line: "nestbox inbox", Doc: "List the messages that wait or failed, and the open events."},
+				{Line: "nestbox inbox", Doc: "List the messages that wait or failed."},
 				{Line: "nestbox inbox --folder notes --state unread", Doc: "List what a folder has not read yet."},
-				{Line: "nestbox inbox --all --limit 100", Doc: "List at most 100 entries, ended messages and closed events included."},
+				{Line: "nestbox inbox --all --limit 100", Doc: "List at most 100 messages, ended ones included."},
 			},
 			Details: "A session can write to a folder or to another session on the same host. The message waits here, on " +
 				"disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and " +
-				"`answered` once it was answered; `unclaimed` is an unread one that no session gets by itself any more: you put it off at the " +
-				"question, or the turn in which a session had it was broken off. SESSION is the one that has it or that it is " +
+				"`answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no " +
+				"session is certain for it, its session is archived, you put it off at the question, its turn ended early, or its session did not " +
+				"say that it got it; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is " +
 				"for. TEXT holds its first words; `nestbox inbox read` shows " +
 				"all of it.\n\n" +
-				"NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a " +
-				"conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a " +
-				"subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` " +
-				"with a time, it is handed to an extension's program. A message that a subscription with `when` `auto` " +
-				"brings in by itself shows `next turn` as well; past the limit of 20 such turns in a folder in an hour a " +
-				"line under the list says so. " +
-				"It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is " +
-				"open again. A message an extension could not take is " +
+				"NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): " +
+				"`next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; " +
+				"`ask`, you are asked about it once its session is idle; `your answer`, it waits for your answer there; `when open`, its session is " +
+				"not open; `other account` and `needs restart`, its session or its folder runs under another account; `manual`, it comes in only when " +
+				"you ask for it; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's " +
+				"program. It is empty for a message that nobody gets by itself. A message an extension could not take is " +
 				"`failed` and stays in the list until you mark it; marked `unread` it is tried again.\n\n" +
 				"Read, expired and failed messages are deleted after `inbox.finished_retention`.",
 			Synopsis: "nestbox inbox [--folder <name>] [--state <state>] [--from <sender>] [--all] [--since <time>] [--until <time>]",
 			Kind:     decl.CommandQuery, Op: OpList, Group: "inbox",
-			Help: "List the inbox's unread and failed messages and the open action events; --all adds the ended messages, newest first.",
+			Help: "List the inbox's unread and failed messages; --all adds the ended ones, newest first.",
 			Flags: []decl.Flag{
 				{Name: "folder", Value: "name", Doc: "only messages for this folder and its sessions"},
 				{Name: "state", Value: "state", Doc: "only messages in this state: unread, read, expired or failed"},
@@ -440,10 +419,8 @@ func (*Module) Declare(d *decl.Decl) {
 				{Name: "since", Value: "time", Doc: "only messages received from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only messages received up to this time or this long ago"}},
 			List: &decl.List{Rows: "messages", Key: "id", Limit: listCut, CutWith: []string{"all"}, Empty: "No messages.",
-				Footer:     decl.Hint{Text: "A folder started 20 turns by itself in the last hour: <id> and the like come in at your next turn there, or once the hour has passed (held_until in --json)."},
-				FooterWhen: map[string]string{"held": "hourly_limit"},
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"},
-					{Head: "NEXT", Field: "next.action", After: "next.at", Words: map[string]string{extension.NextTurn: "next turn", extension.NextSession: "new session"}}, {Head: "FROM", Field: "from", Key: true},
+					{Head: "NEXT", Field: "next.action", After: "next.at", Words: nextWords}, {Head: "FROM", Field: "from", Key: true},
 					{Head: "TO", Field: "to", Key: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "SESSION", Field: "session", Key: true},
 					{Head: "TEXT", Field: "text", Sentence: true}}}},
 		decl.Command{Name: "inbox read", JSON: form.AnswerOne{}, Schema: 3, TextOfReply: true, Answer: form.AnswerRead, Brief: "show one message",

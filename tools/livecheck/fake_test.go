@@ -88,8 +88,7 @@ type fakeFolder struct {
 	path      string
 	expiresAt time.Time
 	action    string
-	subscribe []string
-	items     []any // the subscription's tables
+	items     []any // the delivery list
 }
 
 // Under lists the processes running from the run folder: none, unless a
@@ -208,7 +207,7 @@ func (w *world) tickExpiry() {
 
 // listJSON is folders --json.
 func (w *world) listJSON() string {
-	rows := []any{map[string]any{"folder": entryName, "path": w.l.p.Entry, "enabled": true, "expires": nil, "subscribe": []any{}}}
+	rows := []any{map[string]any{"folder": entryName, "path": w.l.p.Entry, "enabled": true, "expires": nil, "deliver": []any{}}}
 	for _, short := range w.added {
 		f, ok := w.listed[short]
 		if !ok {
@@ -218,12 +217,8 @@ func (w *world) listJSON() string {
 		if !f.expiresAt.IsZero() {
 			exp = map[string]any{"at": f.expiresAt, "action": f.action}
 		}
-		sub := []any{}
-		for _, x := range f.subscribe {
-			sub = append(sub, x)
-		}
-		sub = append(sub, f.items...)
-		rows = append(rows, map[string]any{"folder": short, "path": f.path, "enabled": true, "expires": exp, "subscribe": sub})
+		list := append([]any{}, f.items...)
+		rows = append(rows, map[string]any{"folder": short, "path": f.path, "enabled": true, "expires": exp, "deliver": list})
 	}
 	b, _ := json.Marshal(map[string]any{"schema": 3, "host": w.l.cfg.HostName, "rows": rows})
 	return string(b)
@@ -467,7 +462,7 @@ func (w *world) play(c Cmd) Result {
 		w.tickExpiry()
 		r.Stdout = w.listJSON()
 	case line == "folders":
-		r.Stdout = "FOLDER    PATH  STATE    EXPIRES           ON EXPIRY  SUBSCRIBE\n" +
+		r.Stdout = "FOLDER    PATH  STATE    EXPIRES           ON EXPIRY  DELIVER\n" +
 			entryName + "  " + p.Entry + "  enabled  -  -  -\n"
 		for _, short := range w.added {
 			if f, ok := w.listed[short]; ok {
@@ -475,7 +470,7 @@ func (w *world) play(c Cmd) Result {
 				if !f.expiresAt.IsZero() {
 					exp, act = f.expiresAt.Format("2006-01-02 15:04"), f.action
 				}
-				r.Stdout += short + "  " + f.path + "  enabled  " + exp + "  " + act + "  " + strings.Join(f.subscribe, ",") + "\n"
+				r.Stdout += short + "  " + f.path + "  enabled  " + exp + "  " + act + "  " + fmt.Sprint(len(f.items), " items") + "\n"
 			}
 		}
 	case line == "status -v":
@@ -487,11 +482,11 @@ func (w *world) play(c Cmd) Result {
 		w.tickExpiry()
 		b, _ := json.Marshal(map[string]any{"schema": 3, "rows": append([]map[string]any{}, w.events...)})
 		r.Stdout = string(b)
-	case strings.HasPrefix(line, "settings set folder.subscribe "):
+	case strings.HasPrefix(line, "settings set folder.deliver "):
 		if f := w.listed[c.Args[len(c.Args)-1]]; f != nil {
-			f.subscribe = []string{"messages"}
+			f.items = append(f.items, map[string]any{"way": "next_turn"})
 		}
-		r.Stdout = "folder.subscribe is [messages] for mail.\n"
+		r.Stdout = "folder.deliver is [{ way = \"next_turn\" }] for mail.\n"
 	case strings.HasPrefix(line, "settings set backup.destination "):
 		r.Answered, w.dest = 1, c.Args[4]
 		r.Stdout = "Set backup.destination to " + w.dest + "? [y/N] y\r\nbackup.destination is " + w.dest + ".\r\n"

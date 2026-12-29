@@ -120,7 +120,7 @@ List the daily record per folder, newest first, optionally by folder, since, unt
 
 ### `inbox_list`
 
-List the inbox's unread and failed messages for this folder, or another folder's, with their ids, senders and first words.
+List the inbox's unread and failed messages for this folder and for none, or another folder's, with their ids, senders and first words.
 
 - Confirmation: none
 - Operation: `inbox_list`
@@ -160,7 +160,7 @@ Hand an inbox message over to another folder or session.
 
 ### `inbox_subscribe`
 
-Subscribe this session to inbox messages or events, beside its folder's subscription, when the user asks.
+Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user.
 
 - Confirmation: none
 - Operation: `inbox_subscribe`
@@ -168,7 +168,7 @@ Subscribe this session to inbox messages or events, beside its folder's subscrip
 
 ### `inbox_unsubscribe`
 
-Remove items of this session's own inbox subscription, or all of them without items.
+Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user.
 
 - Confirmation: none
 - Operation: `inbox_unsubscribe`
@@ -176,7 +176,7 @@ Remove items of this session's own inbox subscription, or all of them without it
 
 ### `inbox_send`
 
-Send a message to another session, folder or extension on this host and learn whether the receiver subscribes.
+Send a message to another session, folder or extension on this host and learn when it comes in there.
 
 - Confirmation: none
 - Operation: `inbox_send`

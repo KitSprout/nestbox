@@ -352,12 +352,17 @@ func checkChanges(t *testing.T, want map[string]changeExpect, before, after map[
 		}
 		if x.Content == nil { // a hand edit
 			edit := read(was["content"]).(map[string]any)
-			text := inFormTwo(t, id, edit["content"].(string))
+			text := edit["content"].(string)
+			if was["state"] == "pending" { // as the file that it is an edit of
+				text = inFormTwo(t, id, text)
+			} else {
+				text = pastInFormTwo(text)
+			}
 			edit["content"], edit["hash"] = text, hashText(text)
 			x.Content = edit
 		}
 		if x.Details == nil {
-			x.Details = read(settingsNow.Replace(was["details"]))
+			x.Details = read(asNow(was["details"]))
 		}
 		if now["kind"] != x.Kind || now["folder"] != x.Folder {
 			t.Errorf("%s is of kind %s for %q, want %s for %q", id, now["kind"], now["folder"], x.Kind, x.Folder)
@@ -380,7 +385,7 @@ func checkChanges(t *testing.T, want map[string]changeExpect, before, after map[
 			}
 		}
 		for _, column := range []string{"old_value", "new_value"} {
-			if w := settingsNow.Replace(was[column]); now[column] != w {
+			if w := asNow(was[column]); now[column] != w {
 				t.Errorf("the %s of %s is %q, want %q", column, id, now[column], w)
 			}
 		}
@@ -391,7 +396,31 @@ func checkChanges(t *testing.T, want map[string]changeExpect, before, after map[
 // or writes in another way: in the contents of changes and in the files.
 var settingsNow = strings.NewReplacer(`"entry.extra_flags"`, `"entry.service.extra_flags"`, "::entry.extra_flags", "::entry.service.extra_flags",
 	`["claudever", "selfupdate"`, `["versions"`, `[\"claudever\", \"selfupdate\"`, `[\"versions\"`,
-	`"+3:30`, `"03:30`, "[entry]\nextra_flags = ", "[entry]\nservice.extra_flags = ")
+	`"+3:30`, `"03:30`, "[entry]\nextra_flags = ", "[entry]\nservice.extra_flags = ",
+	"::defaults.subscribe", "::defaults.deliver", "::entry.subscribe", "::entry.deliver",
+	// In a file: a session's own items stand in front of its folder's list.
+	"subscribe = "+formerWeb, `deliver = [{ from = "docs", kind = "message", session = "web/1", way = "ask_first" }, { way = "ask_first" }]`,
+	"subscribe = "+formerAPI, `deliver = [{ session = "api/1", way = "ask_first" }, { kind = "reply", way = "ask_first" }, { way = "ask_first" }]`,
+	"[entry]\nsubscribe = ", "[entry]\ndeliver = ", "[defaults]\nsubscribe = ", "[defaults]\ndeliver = ", "\nsubscribe = [\"messages\", { at", "\ndeliver = [\"messages\", { at",
+	"\nwaiting_notice_after = ", "\n# waiting_notice_after = ", "\nclaim_warn_after = ", "\n# claim_warn_after = ")
+
+// listsNow are the delivery lists of the releases' data as the specification's table
+// makes them of the subscriptions, with questions about waiting messages turned on.
+var listsNow = strings.NewReplacer(
+	`["direct", "messages", "events", { from = "docs", kind = "message", label = "build" }]`, `[{ from = "docs", kind = "message", label = "build", way = "ask_first" }, { way = "ask_first" }]`,
+	`["messages", { at = "18:00", from = "notes" }, { when = "start" }, { do = "notice" }, { code = "disk_low", kind = "event", when = "start" }]`, `[{ from = "notes", way = "ask_first" }, { way = "ask_first" }]`,
+	formerWeb, `[{ way = "ask_first" }]`, formerAPI, `[{ kind = "reply", way = "ask_first" }, { way = "ask_first" }]`)
+
+const (
+	formerWeb = `["direct", { do = "deliver", when = "turn" }]`
+	formerAPI = `["messages", { kind = "reply" }, { do = "notice", from = "web", when = "start" }]`
+	// noticeNow is what became of the items for events: every folder had one but api.
+	noticeNow = "\n[events.notice]\nway = \"next_turn\"\nrepeat = \"once\"\n" +
+		`folders = ["entry", "notes", "web", "docs", "mobile", "infra", "data", "ops", "blog", "lab"]` + "\n"
+)
+
+// asNow writes a text of the releases' data as this version has it.
+func asNow(text string) string { return listsNow.Replace(settingsNow.Replace(text)) }
 
 // inFormTwo is a settings file of form 1 with the new number, the settings that
 // changed as they are now, and nothing else changed, comments and layout
@@ -402,7 +431,18 @@ func inFormTwo(t *testing.T, name, text string) string {
 	if !ok {
 		t.Fatalf("%s is not of form 1: %q", name, text)
 	}
-	return "schema = 2\n" + settingsNow.Replace(rest)
+	now := "schema = 2\n" + asNow(rest)
+	if strings.Contains(rest, "[entry]\n") { // host.toml
+		now += noticeNow
+	}
+	return now
+}
+
+// pastInFormTwo is a text that a settings file had once: its lists are its own, and
+// what holds for the host as it is now is not in it.
+func pastInFormTwo(text string) string {
+	return strings.Replace(asNow(strings.NewReplacer("subscribe = "+formerWeb, "deliver = "+formerWeb, "subscribe = "+formerAPI, "deliver = "+formerAPI).Replace(text)),
+		"schema = 1\n", "schema = 2\n", 1)
 }
 
 // checkTexts holds each settings file and each confirmed copy to its text of
@@ -587,7 +627,7 @@ func TestWriteTheExpectationOfARelease(t *testing.T) {
 	edit.Becomes = map[string]string{"content": sqlQuote(string(b)), "lock": sqlQuote(`[{"file":"folders.toml"}]`), "folder": "''"}
 	want.Tables["changes"] = edit
 	snap := want.Tables["changes_snapshots"]
-	snap.Becomes = map[string]string{"content": sqlQuote(inFormTwo(t, "the snapshot", unquote(snap.Row["content"])))}
+	snap.Becomes = map[string]string{"content": sqlQuote(pastInFormTwo(unquote(snap.Row["content"])))}
 	want.Tables["changes_snapshots"] = snap
 	// A service is named by its kind and its name; each of these rows is a folder's.
 	for _, table := range []string{"holds", "launch_files", "waits"} {

@@ -299,8 +299,8 @@ type Column struct {
 	Repeats string
 	// Path says the member is a path, written with ~ for the home folder.
 	Path bool
-	// WordList says the member is a list of words and tables (a
-	// subscription): its words joined by commas, or, when it holds a table,
+	// WordList says the member is a list of words or of tables (a
+	// delivery list): its words joined by commas, or, when it holds a table,
 	// its count of items, as the settings screen writes it.
 	WordList bool
 	// NotRead names the field of the row whose name in its not_read has the cell read

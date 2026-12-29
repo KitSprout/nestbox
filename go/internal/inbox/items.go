@@ -101,8 +101,7 @@ func (m *Module) tellEnded(tx *store.Tx, r record) error {
 		return err
 	}
 	tx.AfterCommit(func() {
-		m.armExpiry()
-		m.hand.Look()
+		m.look()
 	})
 	return nil
 }
@@ -123,6 +122,8 @@ const statusDone = "done"
 // itemSide is the inbox as the handover package sees it.
 type itemSide struct{ m *Module }
 
+func (s itemSide) Look() { s.m.look() }
+
 func itemsWhere(states ...string) (string, []any) {
 	w, args := tables.InStates(states...)
 	return w + " AND m.target_type IN (?, ?)", append(args, TargetExtension, TargetPerson)
@@ -142,20 +143,6 @@ func receiver(r record) (string, bool) {
 		return r.Via, r.Via != ""
 	}
 	return "", false
-}
-
-func (s itemSide) Items(tx *store.Tx) ([]handover.Item, error) {
-	// One whose validity passed is not handed over, also before it is marked
-	// expired: after a sleep of the host both fall due at once.
-	w, args := itemsWhere(StateUnread)
-	list, err := query(tx, w+" AND (m.expires_at IS NULL OR m.expires_at > ?)", append(args, tables.MS(s.m.c.Now()))...)
-	out := make([]handover.Item, 0, len(list))
-	for _, r := range list {
-		if name, ok := receiver(r); ok {
-			out = append(out, handover.Item{ID: r.ID, Extension: name})
-		}
-	}
-	return out, err
 }
 
 func (itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
@@ -268,7 +255,7 @@ func (m *Module) settleFailure(name string) {
 // extension: one made unread again is handed over anew, and once no failed one is left the
 // extension's problem is gone.
 func (m *Module) marked(r record) {
-	m.ask.Look()
+	defer m.look()
 	name, ok := receiver(r)
 	if !ok {
 		return
@@ -277,7 +264,6 @@ func (m *Module) marked(r record) {
 		m.c.Log().WarnErr("inbox.handover", logx.Code(err, "db_write"), "the progress of a message could not be dropped", "id", r.ID)
 	}
 	m.settleFailure(name)
-	m.hand.Look()
 }
 
 // changedOp has what waits for an extension that was added, set or updated
@@ -297,7 +283,7 @@ func (m *Module) changedOp(call *core.Call) {
 	}
 	m.takeBack()
 	m.settleFailures()
-	m.hand.Look()
+	m.look()
 	call.Reply(struct{}{})
 }
 
@@ -352,12 +338,11 @@ func (m *Module) startHandover(c core.Core) {
 	c.Handle(extension.OpChanged, m.changedOp)
 	c.On(core.OnFact(facts.FactEnviron, core.Act, func(ch facts.Change) {
 		if ch.Old == nil {
-			m.hand.Look() // the first environment to run a program in
+			m.look() // the first environment to run a program in
 		}
 	}))
 	m.takeBack()
 	m.settleFailures()
-	m.hand.Look()
 }
 
 // noClaim is the refusal of a claim of an item for an extension.

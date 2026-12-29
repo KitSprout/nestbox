@@ -435,7 +435,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		told(r, x.Name, m.Service != nil)
 	}
 	if e != nil {
-		return r.PrintError(failure("%s was changed, but the folders' subscriptions were not: %s; run 'nestbox extensions set %s' again",
+		return r.PrintError(failure("%s was changed, but the folders' delivery lists were not: %s; run 'nestbox extensions set %s' again",
 			x.Name, strings.TrimSuffix(e.Error(), "."), x.Name))
 	}
 	return finish(r, x.Name, first, x.Name+" was changed.")
@@ -534,12 +534,12 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, x.Name+" was not removed", err)
 	}
 	if x.Record.Messages != nil {
-		// The folders' subscriptions that name it go first: nestbox writes them.
+		// The items of the delivery lists that name it go first: nestbox writes them.
 		if _, e := messagesReady(r, x.Name, "removed"); e != nil {
 			return r.PrintError(e)
 		}
 		if e := deliver(r, x.Name, nil, "", "", false); e != nil {
-			return r.PrintError(failure("%s was not removed: the folders' subscriptions that name it were not changed: %s",
+			return r.PrintError(failure("%s was not removed: the items of the delivery lists that name it were not changed: %s",
 				x.Name, strings.TrimSuffix(e.Error(), ".")))
 		}
 	}
