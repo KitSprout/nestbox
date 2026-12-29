@@ -941,3 +941,67 @@ func TestWhatANewWardenSaysTooLateOrTooEarly(t *testing.T) {
 	r.attempt(2)
 	mustAlive(t, "in the second attempt", r.up...)
 }
+
+// A keeper that finds an update at its start and brings it as far as its stage
+// `services` has a warden from then on, as one that has started as usual: an
+// install of the very version that this keeper is of stops everything and hands
+// the process on, and starts no second warden beside the first.
+func TestAnInstallOfThisVersionOverAnUpdateFoundAtTheStart(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		stage string
+		later bool // the journal can be read once the services run
+	}{
+		"in its services, which run": {switchlog.StageServices, true},
+		"on trial":                   {switchlog.StageWarden, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if tc.later && os.Getuid() == 0 {
+				t.Skip("the superuser reads everything")
+			}
+			l := switchHost(t)
+			placeWarden(t, l, harnessVersion)
+			writeState(t, l, statefile.State{Desired: statefile.Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
+			writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { byItself(j); j.Stage, j.Driver = tc.stage, goneDriver() }))
+			if tc.later {
+				if err := os.Chmod(l.SwitchJournal(), 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h, execs := switchKeeper(t, l, harnessVersion, "")
+			r := &rolling{h, execs, nil}
+			if tc.later {
+				h.waitRecord("switch.journal", nil)
+				h.clk.Advance(keeperWardenWait)
+				h.waitRecord("service.start", nil)
+				if err := os.Chmod(l.SwitchJournal(), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				eventually(t, "the switch found", func() bool {
+					h.clk.Advance(h.retry(3))
+					return len(h.findRecords("switch.found", nil)) > 0
+				})
+				h.keeperHello()
+				h.sayHello("warden", switchTo)
+			} else {
+				r.newWarden(1)
+				r.trialStands()
+				h.clk.Advance(trialOfUpdate)
+			}
+			h.waitSwitchState(switchlog.StageServices, false)
+			wardens := len(h.wardenExes())
+			h.mustSwitch(aSwitch(func(j *switchlog.Journal) {
+				byInstall(j)
+				j.ID, j.To, j.Kind, j.Stage = "sw-20261119T080000Z-"+harnessVersion, harnessVersion, switchlog.KindRolling, switchlog.StageKeeper
+			}))
+			eventually(t, "the hand-over, or another warden", func() bool { return len(execs) > 0 || len(h.wardenExes()) > wardens })
+			if n := len(h.wardenExes()); n != wardens {
+				t.Fatalf("%d wardens started beside the one that runs", n-wardens)
+			}
+			if c := h.waitExec(execs, l.NestboxExe(harnessVersion)); c.state.Warden != nil || len(c.state.Services) != 0 || c.journal.Stage != switchlog.StageKeeper {
+				t.Errorf("at the hand-over: %+v, %+v", c.state, c.journal)
+			}
+		})
+	}
+}

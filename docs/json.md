@@ -293,7 +293,9 @@ Register the people an inbox extension carries messages to, read from standard i
 
 ## `nestbox api progress --json`
 
-Say how far a message an inbox extension carries to a person has come: held, delivered, read, done, answered or failed, in any order, the last kept.
+Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, read, answered or failed, in any order, the last kept.
+
+This is the answer to an extension of interface 1. With `--message-id`, or an object on standard input, it is the envelope `answer` of the contract.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
@@ -669,7 +671,7 @@ List the inbox's unread and failed messages.
 | `rows[].next.at` | time or null | by default | when, where a time is known |
 | `rows[].reply_to` | text or null | by default | the message it answers |
 | `rows[].remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said; null for any other |
-| `rows[].remote.state` | text | by default | held, delivered, read, done, answered or failed |
+| `rows[].remote.state` | text | by default | held, delivered, unclaimed, read, done, answered or failed |
 | `rows[].remote.at` | time | `--verbose` | when the extension said so |
 | `rows[].remote.note` | text or null | by default | what it said with it |
 | `rows[].labels` | list of text | `--verbose` | the sender's labels |
@@ -722,7 +724,7 @@ Show one message in full, with its state and history.
 | `next.at` | time or null | by default | when, where a time is known |
 | `reply_to` | text or null | by default | the message it answers |
 | `remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said; null for any other |
-| `remote.state` | text | by default | held, delivered, read, done, answered or failed |
+| `remote.state` | text | by default | held, delivered, unclaimed, read, done, answered or failed |
 | `remote.at` | time | `--verbose` | when the extension said so |
 | `remote.note` | text or null | by default | what it said with it |
 | `labels` | list of text | `--verbose` | the sender's labels |
@@ -780,22 +782,21 @@ The fields are those of `nestbox backup restore --json`.
 
 ## `nestbox inbox targets --json`
 
-List whom a session can write to: this host's folders, then each inbox extension's people.
+List whom a session can write to: this host's folders, then the targets that extensions registered.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `extensions` | list | by default | each inbox extension, which carries messages to people elsewhere; empty without one |
+| `extensions` | list | by default | each extension that a row names in via; empty without one |
 | `extensions[].name` | text | by default | the extension |
 | `extensions[].state` | text | by default | ok, or problem, as nestbox extensions shows it |
 | `extensions[].service` | text | by default | its background service: running, starting, restarting, off, or - without one |
-| `rows` | list | by default | this host's folders, then each inbox extension's people |
+| `rows` | list | by default | this host's folders, then the targets that extensions registered, each folder of one as a row of its own |
 | `rows[].target` | text | by default | what to write as to |
-| `rows[].kind` | text | by default | folder or person |
-| `rows[].via` | text or null | by default | the inbox extension that carries messages to the person; null for a folder |
-| `rows[].title` | text or null | by default | the person's title; null for a folder, and for a person registered without one |
+| `rows[].via` | text or null | by default | the extension that registered it and carries messages to it; null for a folder |
+| `rows[].title` | text or null | by default | its name as people read it; null for a folder, and for a target registered without one |
 
 ## `nestbox install --json`
 
