@@ -287,8 +287,8 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 }
 
 // An update asked for while a login renewal waits for its code: the exchange
-// of the warden, which would end the renewal, waits until the code is typed;
-// then the update goes on by itself.
+// of the warden, which would end the renewal, waits until the code is typed, and the
+// command says so; then the update goes on.
 func TestAnUpdateDuringALoginRenewalWaitsForItsEnd(t *testing.T) {
 	scenario(t)
 	b, err := os.ReadFile(versioned[newVersion])
@@ -312,7 +312,12 @@ func TestAnUpdateDuringALoginRenewalWaitsForItsEnd(t *testing.T) {
 		t.Fatalf("the renewal did not begin: %s\n%s", <-renewed, m.logLines("login"))
 	}
 	warden := m.wardenPID()
-	m.confirmAtTerminal("update", "run")
+	updated := make(chan string, 1)
+	go func() { // it stays until the switch begins
+		defer close(updated)
+		out, _ := m.onTerminal("update", "run")
+		updated <- out
+	}()
 	waits := eventually(func() bool {
 		return strings.Contains(m.logLines("nestbox.upgrade"), `"job":"login_renewal"`)
 	})
@@ -322,6 +327,9 @@ func TestAnUpdateDuringALoginRenewalWaitsForItsEnd(t *testing.T) {
 	close(paste)
 	if out := <-renewed; !strings.Contains(out, "Renewal done") {
 		t.Errorf("the renewal ended with:\n%s\n%s", out, m.logLines("login"))
+	}
+	if out := <-updated; !strings.Contains(out, "Waiting for the login renewal to end.") || !strings.Contains(out, "nestbox updates to "+newVersion+" now") {
+		t.Errorf("update run said:\n%s", out)
 	}
 	m.everyServiceOn(newVersion, records)
 	m.manager.down()

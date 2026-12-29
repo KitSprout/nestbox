@@ -213,8 +213,6 @@ func JobRuns(c Core, names ...string) bool {
 func JobsChanged(c Core) {
 	if h, ok := c.(*handle); ok {
 		c.Notify(jobs.Notify, h.module)
-		for of := range h.w.waits {
-			h.w.checkIdle(of)
-		}
+		h.w.holds.CheckAll()
 	}
 }

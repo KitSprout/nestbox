@@ -262,7 +262,8 @@ func readTranscripts(_ context.Context, jobs []transcriptJob) (map[string]transc
 // context of a query of one session, and for the context of a shown active
 // service session whose record has no cache lifetime yet (no context read
 // since this program was installed, or none at all): it is stored, so later
-// lists and the history have it; nothing else of a transcript is read, and
+// lists and the history have it; and each time for the context of an active session
+// opened by hand, which sends no signal that would tell of a turn; nothing else of a transcript is read, and
 // no model is called.
 func (m *Module) list(call *core.Call) {
 	var a ListArgs
@@ -300,13 +301,14 @@ func (m *Module) answerList(call *core.Call, q query) {
 	for _, c := range cands {
 		// The rows whose title must be known: every candidate when title words
 		// filter, else the rows that are shown.
-		needed := len(q.words) > 0 || !c.unshown && (q.limit == 0 || rows < q.limit)
+		shown := !c.unshown && (q.limit == 0 || rows < q.limit)
+		needed := len(q.words) > 0 || shown
 		if !c.unshown {
 			rows++
 		}
 		wantTitle := c.title == "" && c.path != "" && needed
 		latest := c.follow && needed
-		ctx := c.path != "" && (q.one != "" || needed && m.noCacheRead(c))
+		ctx := c.path != "" && (q.one != "" || needed && m.noCacheRead(c) || shown && c.e.Kind == kindHand && c.e.State == stateActive)
 		if wantTitle || latest || ctx {
 			jobs = append(jobs, transcriptJob{id: c.e.ID, path: c.path, title: wantTitle, ctx: ctx, latest: latest})
 		}

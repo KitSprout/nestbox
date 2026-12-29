@@ -345,14 +345,15 @@ func (*Module) Declare(d *decl.Decl) {
 			"nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back " +
 			"between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` " +
 			"turns the record off.",
-		Synopsis: "nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>]",
+		Synopsis: "nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>] [-v]",
 		Kind:     decl.CommandQuery, Op: OpHistory, Group: commandGroup,
 		Help: "List the sessions history, newest first; " + coredecl.RowsText + " rows unless --limit says otherwise. A row is written when a " +
 			"session's turns, context, state, title or model changed since its last row; CACHE is the time its prompt " +
 			"cache had left at the row's time.",
 		Flags: []decl.Flag{{Name: "folder", Value: "name", Doc: "only this folder's sessions"},
 			{Name: "since", Value: "time", Doc: "only rows from this time or this long ago"},
-			{Name: "until", Value: "time", Doc: "only rows up to this time or this long ago"}},
+			{Name: "until", Value: "time", Doc: "only rows up to this time or this long ago"},
+			{Name: "v", Short: true, Doc: "add the columns TURNS, FOLDER and ID; with --json every field"}},
 		List: &decl.List{Rows: "records", Key: "address", Limit: coredecl.ListRows, LimitArg: true, Empty: "No sessions history.", Unshown: "rows",
 			EmptyFiltered: "No sessions history matches.",
 			EmptyBecause: []decl.EmptyReason{{Member: "recording.on", Value: "false",
@@ -361,7 +362,8 @@ func (*Module) Declare(d *decl.Decl) {
 				{Head: "TITLE", Field: "title", Text: true, Repeats: "address"},
 				{Head: "STATE", Field: "activity", Else: "state"}, {Head: "MODEL", Field: "model"},
 				{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent"},
-				{Head: "CACHE", Field: "context.cache_expires_at", Left: true, Past: "cold", From: "read_at"}}}})
+				{Head: "CACHE", Field: "context.cache_expires_at", Left: true, Past: "cold", From: "read_at"},
+				{Head: "TURNS", Field: "turns", Full: true}, {Head: "FOLDER", Field: "folder", Full: true}, {Head: "ID", Field: "id", Full: true}}}})
 	d.Table("sessions", "sessions_seq", "sessions_signals", "sessions_history")
 	d.Migration(migrations...)
 	d.Converter(convertWords)

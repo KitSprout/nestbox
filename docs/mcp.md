@@ -276,7 +276,7 @@ Show the status of this host at a glance: each folder's state and sessions, and 
 
 ### `update_run`
 
-Check for and start updates of Claude Code and nestbox now; folders switch as update.restart says, but a nestbox that needs all services stopped is switched to at once and interrupts every turn; results come later in status and events.
+Check for and start updates of Claude Code and nestbox now; a new nestbox is switched to at once, which restarts every service, the asking folder's last, and interrupts turns in progress; folders take a new Claude Code as update.restart says; results come later in status and events.
 
 - Confirmation: none
 - Operation: `update_run`
