@@ -173,7 +173,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Observe, m.onFolderRemoved))
 	c.Contribute(core.SessionReader(m.readRecords))
 	c.Contribute(core.TalkReader(readTalks))
-	c.Contribute(core.HandPlacer(m.placeHand))
+	c.Contribute(core.HandReader(m.handSession))
 	c.Handle(OpList, m.list)
 	c.Handle(OpOpened, m.listOpened)
 	c.Handle(OpWhoami, m.whoami)
@@ -765,7 +765,6 @@ func (m *Module) onFolderRemoved(data any) {
 	delete(m.held, r.Short)
 	delete(m.openedAt, r.Short)
 	m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(r.Short), false))
-	m.c.Notify(core.NotifyHandPlaced, nil) // those opened by hand there are outside now
 	m.judge()
 }
 

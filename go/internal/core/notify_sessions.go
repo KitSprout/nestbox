@@ -22,7 +22,7 @@ type SessionProcesses struct {
 // first: the session's fact may be gone already.
 const NotifySessionArchived = "session_archived"
 
-// NotifyHandPlaced is sent by the module that keeps the sessions once a session
-// opened by hand has got another place: it was recorded in a listed folder, it
-// ended, or its folder was taken off the list. It has no data.
+// NotifyHandPlaced is sent with the Caller, a tool process of a session opened by
+// hand, each time it makes a call: the session may run in another folder than at
+// the call before.
 const NotifyHandPlaced = "hand_placed"

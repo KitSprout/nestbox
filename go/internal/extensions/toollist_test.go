@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
@@ -125,27 +126,50 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 		t.Errorf("%d answers of docs are timed, want the one given at once", timed)
 	}
 	// Outside every listed folder there are queries alone.
-	hand := coretest.HandHookOf("pid:63", "")
+	hand := coretest.HandToolOf("pid:63", "/elsewhere")
 	hand.PID = os.Getpid()
-	if n := listedNames(read("by hand", ask(hand, ""))); slices.Contains(n, "ext_acts_do") || !slices.Contains(n, "ext_acts_look") {
+	outside := read("by hand", ask(hand, ""))
+	if n := listedNames(outside); slices.Contains(n, "ext_acts_do") || !slices.Contains(n, "ext_acts_look") {
 		t.Errorf("by hand: %v", n)
 	}
-	// Its folder was listed and it told of itself; then the folder goes.
-	outside := read("outside", ask(hand, ""))
+	// It goes to a listed folder, and its next call tells; then the folder goes.
+	install(extension.Allowed{All: true})
+	call := func() {
+		w.Call(hand, false, extension.OpCaller, extension.CallerArgs{Extension: "acts", Command: "look"})
+		w.Settle()
+	}
 	held := ask(hand, outside.Mark)
-	w.hand = "docs"
-	w.c.Notify(core.NotifyHandPlaced, nil)
-	w.Settle()
+	call()
+	silent("a call from where it was", held)
+	hand.Dir = "/x/web/sub"
+	call()
 	inside := read("placed", held)
 	if n := listedNames(inside); !slices.Contains(n, "ext_acts_do") || !slices.Contains(n, "update_run") {
-		t.Errorf("placed in docs: %v", n)
+		t.Errorf("placed in web: %v", n)
 	}
 	held = ask(hand, inside.Mark)
-	w.hand = ""
-	w.c.Notify(core.NotifyHandPlaced, nil)
-	w.Settle()
+	w.RemoveFolder("web")
 	if r := read("outside again", held); r.Mark != outside.Mark {
 		t.Errorf("outside again: %v", listedNames(r))
+	}
+	held = ask(hand, outside.Mark)
+	w.SetEnabled("web", true)
+	if r := read("listed again", held); r.Mark != inside.Mark {
+		t.Errorf("listed again: %v", listedNames(r))
+	}
+	// A call of nestbox's own tool tells as an extension's does.
+	held = ask(hand, inside.Mark)
+	hand.Dir = "/elsewhere"
+	w.Call(hand, false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: coredecl.ToolCheckUpdate})
+	if r := read("gone elsewhere", held); r.Mark != outside.Mark {
+		t.Errorf("gone elsewhere: %v", listedNames(r))
+	}
+	// A folder that is listed and disabled has no service, and counts too.
+	hand.Dir = "/x/docs"
+	held = ask(hand, read("in docs", ask(hand, "")).Mark)
+	w.SetEnabled("docs", false)
+	if r := read("listed disabled", held); r.Mark != inside.Mark {
+		t.Errorf("listed disabled: %v", listedNames(r))
 	}
 }
 

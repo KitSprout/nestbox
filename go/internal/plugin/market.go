@@ -34,33 +34,45 @@ func marketFile() []byte {
 		"name":  MarketName,
 		"owner": map[string]string{"name": "Nestbox"},
 		"plugins": []map[string]string{{"name": pluginName, "source": "./" + handPlugin,
-			"description": "Nestbox's tools and hooks in the sessions you open yourself"}},
+			"description": handDescription}},
 	}, "", "  ")
 	return append(b, '\n')
 }
 
 // handPlugin is the folder, in a version's folder, of the plugin that
-// sessions opened by hand load. Its hooks and tool process run bin/nestbox,
-// not the version's own executable: such a session keeps the hook entries it
-// started with, and the version it started under may be swept after an
-// update while it is still open.
-const handPlugin = "hand-plugin"
+// sessions opened by hand load: the tools and the help, and no hook. Its tool
+// process runs bin/nestbox, not the version's own executable: the version that
+// such a session started under may be swept after an update while it is still
+// open.
+const (
+	handPlugin      = "hand-plugin"
+	handDescription = "Nestbox's tools in the sessions you open yourself"
+)
 
 // WriteMarket writes the plugin of sessions opened by hand and the
 // marketplace's file into the folder of version, and points the marketplace's
 // fixed path at that folder.
 func WriteMarket(lay layout.Layout, version string) error {
 	dir := lay.NestboxDir(version)
-	if err := Write(filepath.Join(dir, handPlugin), lay.Bin(), version); err != nil {
+	hand := filepath.Join(dir, handPlugin)
+	want, err := toolFiles(lay.Bin(), version, handDescription)
+	if err != nil {
+		return err
+	}
+	if err := writeFiles(hand, want); err != nil {
+		return err
+	}
+	// Written by an earlier build of the same version.
+	if err := os.RemoveAll(filepath.Join(hand, filepath.Dir(hooksPath))); err != nil {
 		return err
 	}
 	p := filepath.Join(dir, ".claude-plugin", "marketplace.json")
-	want := marketFile()
-	if have, ok, err := fsx.ReadIfExists(p); err != nil || !ok || !bytes.Equal(have, want) {
+	market := marketFile()
+	if have, ok, err := fsx.ReadIfExists(p); err != nil || !ok || !bytes.Equal(have, market) {
 		if err := fsx.EnsureDir(filepath.Dir(p)); err != nil {
 			return err
 		}
-		if err := fsx.WriteFile(p, want, fileMode); err != nil {
+		if err := fsx.WriteFile(p, market, fileMode); err != nil {
 			return err
 		}
 	}

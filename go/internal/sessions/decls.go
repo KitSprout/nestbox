@@ -144,14 +144,15 @@ type ListReply struct {
 const IdentitySchema = 2
 
 // Identity is a session's own identity with what the record and the
-// host's clock add. A value that is not known is null.
+// host's clock add. A value that is not known is null: of a session opened by
+// hand all that only a hook tells, and the folder outside the listed ones.
 type Identity struct {
 	Schema         int              `json:"schema"`
 	Host           string           `json:"host"`
-	ID             string           `json:"id"`
+	ID             *string          `json:"id"`
 	Address        *string          `json:"address"`
 	Title          *string          `json:"title"`
-	Folder         string           `json:"folder"`
+	Folder         *string          `json:"folder"`
 	Model          *string          `json:"model"`
 	StartedAt      *time.Time       `json:"started_at"`
 	Context        *IdentityContext `json:"context"`

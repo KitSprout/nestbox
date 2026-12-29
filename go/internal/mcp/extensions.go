@@ -95,7 +95,14 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 		return failed(codeExtensionBroken, text+".")
 	}
 	c, _ := x.Manifest.Command(command)
-	dir, _ := os.Getwd()
+	var who extension.CallerReply
+	if asked := s.relay.ask(ctx, extension.OpCaller, cid, extension.CallerArgs{Extension: x.Name, Command: c.Name}, &who); asked.isError {
+		return asked
+	}
+	dir := who.Dir
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
 	flags, words, err := c.FromJSON(args)
 	var values manifest.Values
 	if err == nil {
@@ -109,10 +116,6 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 		return failed(api.CodeBadArgs, fmt.Sprintf("%s: %v.", name, err))
 	}
 
-	var who extension.CallerReply
-	if asked := s.relay.ask(ctx, extension.OpCaller, cid, extension.CallerArgs{Extension: x.Name, Command: c.Name}, &who); asked.isError {
-		return asked
-	}
 	if c.Kind != manifest.Query && !who.Allowed {
 		return failed(api.CodeNotAllowed, extension.NotAllowed(x.Name, c.Name)+".")
 	}
