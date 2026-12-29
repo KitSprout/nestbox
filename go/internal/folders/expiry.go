@@ -59,12 +59,17 @@ func (m *Module) planExpiry(r change.PlanRequest) (change.Plan, error) {
 	}
 	p := change.Plan{Target: "the expiry of folder " + e.Short, Targets: folderTargets(e.Short, "expires"), Folder: e.Short, NeedsConfirm: true,
 		Old: expiryString(e.Expires)}
+	since := m.expirySince(r.RevertOf, e) // that a revert undoes what is no longer there
+	though := ""
+	if since != "" {
+		though, p.Lines = ", though it was changed since", []string{"Changed since: " + since}
+	}
 	if xc.Cancel {
 		if e.Expires == nil {
 			return change.Plan{}, refuse("no_expiry", "The folder %s has no expiry; there is nothing to cancel.", e.Short)
 		}
 		p.What = fmt.Sprintf("expiry: cancelled (was %s at %s)", e.Expires.Action, whenText(e.Expires.At))
-		p.Sentence = fmt.Sprintf("Cancel the expiry of %s (%s at %s)?", e.Short, e.Expires.Action, whenText(e.Expires.At))
+		p.Sentence = fmt.Sprintf("Cancel the expiry of %s (%s at %s)%s?", e.Short, e.Expires.Action, whenText(e.Expires.At), though)
 		p.Details = expiryDetails{}
 		return p, nil
 	}
@@ -88,7 +93,7 @@ func (m *Module) planExpiry(r change.PlanRequest) (change.Plan, error) {
 	if x.Action == actionRemove {
 		p.Sentence += " (nothing on disk is deleted)"
 	}
-	p.Sentence += "?"
+	p.Sentence += though + "?"
 	if e.Expires != nil {
 		p.Lines = append(p.Lines, fmt.Sprintf("Instead of: %s at %s", map[string]string{actionDisable: "disabling it",
 			actionRemove: "removing it"}[e.Expires.Action], whenText(e.Expires.At)))
@@ -96,6 +101,26 @@ func (m *Module) planExpiry(r change.PlanRequest) (change.Plan, error) {
 	p.Lines = append(p.Lines, alsoLines(affected)...)
 	p.Details = expiryDetails{Expires: x}
 	return p, nil
+}
+
+// expirySince says what the change that a revert undoes had set, where the folder's
+// expiry is another one now; "" where it is that one still, and for no revert.
+func (m *Module) expirySince(undoes string, e entry) string {
+	if undoes == "" {
+		return ""
+	}
+	recs, _ := m.c.Changes().Records()
+	for _, r := range recs {
+		if r.ID != undoes || r.New == expiryString(e.Expires) {
+			continue
+		}
+		var d expiryDetails
+		if _ = json.Unmarshal([]byte(r.Details), &d); d.Expires == nil {
+			return undoes + " cancelled it"
+		}
+		return fmt.Sprintf("%s set it to %s at %s", undoes, d.Expires.Action, whenText(d.Expires.At))
+	}
+	return ""
 }
 
 // expiryOutcome says the folder's expiry as it now is.

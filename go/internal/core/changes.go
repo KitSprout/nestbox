@@ -1,7 +1,6 @@
 package core
 
 import (
-	"encoding/json"
 	"time"
 
 	"nestbox/internal/core/change"
@@ -35,12 +34,8 @@ func (s Changes) Register(k change.Kind) {
 		return
 	}
 	s.h.serve(k.Name, func(c *Call) {
-		content := c.args
-		if len(content) == 0 {
-			content = json.RawMessage("{}")
-		}
 		c.Later()
-		w.changes.ProposeThen(change.Proposal{Kind: k.Name, Content: content, Caller: c.Caller, TTY: c.TTY},
+		w.changes.ProposeThen(change.Proposal{Kind: k.Name, Content: c.args, Caller: c.Caller, TTY: c.TTY},
 			func(p change.Proposed, err error) { c.result(p, err) })
 	})
 }
@@ -48,8 +43,7 @@ func (s Changes) Register(k change.Kind) {
 // Propose submits a change.
 func (s Changes) Propose(p change.Proposal) (change.Proposed, error) { return s.h.w.changes.Propose(p) }
 
-// ProposeThen submits a change after its kind's Prepare; done gets the
-// result, at once or later.
+// ProposeThen is Propose after the kind's Prepare; done gets the result, at once or later.
 func (s Changes) ProposeThen(p change.Proposal, done func(change.Proposed, error)) {
 	s.h.w.changes.ProposeThen(p, done)
 }
@@ -57,12 +51,10 @@ func (s Changes) ProposeThen(p change.Proposal, done func(change.Proposed, error
 // Records reads the recorded changes.
 func (s Changes) Records() ([]confirm.Record, error) { return s.h.w.changes.Records() }
 
-// Withdraw ends a pending change of the module's that has become moot, as
-// superseded with the reason.
+// Withdraw ends a pending change of the module's that is moot, as superseded with the reason.
 func (s Changes) Withdraw(id, reason string) { s.h.w.changes.Withdraw(id, reason) }
 
-// Prune deletes the ended changes decided before cutoff (the log sweep calls
-// it).
+// Prune deletes the ended changes decided before cutoff, for the log sweep.
 func (s Changes) Prune(cutoff time.Time) (int, error) { return s.h.w.changes.Prune(cutoff) }
 
 // changeWarden is the warden as the change service sees it.
@@ -87,27 +79,35 @@ func (h changeWarden) Kind(name string) (decl.ChangeKind, bool) {
 func (h changeWarden) Expiry() time.Duration          { return coredecl.KeyChangeExpiry.Get(h.w.set) }
 func (h changeWarden) ReadOthers(session string) bool { return h.w.facts.ReadOthers(session) }
 
-// Address reads a session's address from the sessions' records.
-func (h changeWarden) Address(session string) string {
-	if session == "" || h.w.sessionReader == nil {
-		return ""
+func (h changeWarden) Unreadable(file string) string { return h.w.files.Unreadable(file) }
+func (h changeWarden) Address(session string) string { return h.session(session).Address }
+func (h changeWarden) Mode(c change.Caller) string {
+	if mode := h.session(c.Session).Mode; mode != "" || h.w.modeReader == nil {
+		return mode
 	}
-	addr := ""
-	_ = h.w.tx(func(tx *store.Tx) error {
-		recs, err := h.w.sessionReader(tx)
-		for _, r := range recs {
-			if r.ID == session || r.LocalID == session {
-				addr = r.Address
+	return h.w.modeReader(c.Folder)
+}
+
+// session is a session as it is recorded, by either of its ids.
+func (h changeWarden) session(id string) (out SessionRecord) {
+	if id != "" && h.w.sessionReader != nil {
+		_ = h.w.tx(func(tx *store.Tx) error {
+			recs, err := h.w.sessionReader(tx)
+			for _, r := range recs {
+				if r.ID == id || r.LocalID == id {
+					out = r
+				}
 			}
-		}
-		return err
-	})
-	return addr
+			return err
+		})
+	}
+	return out
 }
 
 // registerChanges serves the change operations from the change service.
 func (w *Warden) registerChanges(h *handle) {
 	s := w.changes
+	h.Changes().Register(change.Kind{Name: change.KindRevert, Revert: change.OfNoRecord})
 	h.Handle(coredecl.OpPropose, func(c *Call) {
 		var a change.ProposeArgs
 		if c.decode(&a) {
@@ -131,7 +131,6 @@ func (w *Warden) registerChanges(h *handle) {
 		}
 	}
 	h.Handle(coredecl.OpReject, byID(func(c *Call, id string) (any, error) { return s.Reject(c.Caller, id) }))
-	h.Handle(coredecl.OpRevert, byID(func(c *Call, id string) (any, error) { return s.Revert(c.Caller, c.TTY, id) }))
 	h.Handle(coredecl.OpDisplay, byID(func(_ *Call, id string) (any, error) { return s.Display(id) }))
 	h.Handle(coredecl.OpShow, byID(func(_ *Call, id string) (any, error) { return s.Show(id) }))
 	h.Handle(coredecl.OpStatus, byID(func(_ *Call, id string) (any, error) { return s.Status(id) }))

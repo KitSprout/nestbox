@@ -2,7 +2,7 @@
 
 # Settings
 
-Every settings key with its default, values, scope, confirmation and meaning, grouped by the first word of its name. In the confirmation column C needs the user's confirmation and A is applied at once and recorded; a suffix says when it takes effect: r at the service's next restart, s at each service's next start, i when the folder is idle or at once on request; no suffix, at once.
+Every settings key with its default, values, scope, confirmation and meaning, grouped by the first word of its name. In the confirmation column C needs the user's confirmation and A is applied at once and recorded, but asked for in a session it is confirmed too; a suffix says when it takes effect: r at the service's next restart, s at each service's next start, i when the folder is idle or at once on request; no suffix, at once.
 
 ## general
 

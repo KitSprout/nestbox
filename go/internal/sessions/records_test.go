@@ -15,6 +15,7 @@ func TestOtherModulesReadTheRecordedSessionsThroughTheCore(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.350", nil)
 	w.Signal("web", "cse_a", "SessionStart", map[string]string{"source": "startup"})
+	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "hello", "permission_mode": "dontAsk"})
 	w.Signal("web", "cse_b", "SessionStart", map[string]string{"source": "startup"})
 	w.Signal("web", "cse_b", "SessionEnd", map[string]string{"reason": "logout"})
 	var got []core.SessionRecord
@@ -26,6 +27,9 @@ func TestOtherModulesReadTheRecordedSessionsThroughTheCore(t *testing.T) {
 		byID[r.ID] = r
 	}
 	a, b := byID["cse_a"], byID["cse_b"]
+	if a.Mode != "dontAsk" || b.Mode != "" {
+		t.Errorf("the modes that the hooks told: %q, %q", a.Mode, b.Mode)
+	}
 	if len(got) != 2 || a.Address != "box/web/1" || a.Folder != "web" || !a.Active || a.State != "active" ||
 		a.Kind == "" || a.Created.IsZero() || a.Updated.IsZero() {
 		t.Fatalf("records: %+v", got)

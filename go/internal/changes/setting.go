@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/changes/stored"
 	"nestbox/internal/changes/values"
+	"nestbox/internal/changes/wording"
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
@@ -26,97 +28,6 @@ import (
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
-
-// callbackApplied is the waiting action of a start-option change: it runs
-// when the folder is idle, just before the folder's new spec is sent.
-const callbackApplied = "applied"
-
-// SettingContent is the content of a change of one nestbox setting. A value is as
-// typed: TOML text, or plain text as a string.
-type SettingContent struct {
-	Key    string     `json:"key" doc:"the setting, as nestbox settings keys lists it"`
-	Folder string     `json:"folder,omitempty" doc:"the folder whose setting it is, by its short name" is:"for a folder's setting; entry for the entry"`
-	Value  *string    `json:"value,omitempty" doc:"the new value, as the settings file writes it; text needs no quotes"`
-	Remove bool       `json:"remove,omitempty" doc:"take the value out, so that the default counts"`
-	Add    decl.Items `json:"add,omitempty" doc:"what to add to a list" is:"an item, or a list of several"`
-	Drop   decl.Items `json:"drop,omitempty" doc:"what to take out of a list" is:"an item, or a list of several"`
-	Now    bool       `json:"now,omitempty" doc:"restart the service at once for a start option, not when it is idle"`
-}
-
-// normal is the content in its one form: an empty value takes the key out.
-func (sc SettingContent) normal() SettingContent {
-	if sc.Value != nil && *sc.Value == "" {
-		sc.Value, sc.Remove = nil, true
-	}
-	return sc
-}
-
-// check refuses a content without its one operation.
-func (sc SettingContent) check() error {
-	n := 0
-	for _, given := range []bool{sc.Value != nil, sc.Remove, len(sc.Add) > 0, len(sc.Drop) > 0} {
-		if given {
-			n++
-		}
-	}
-	if n != 1 {
-		return usage("Give one of value, remove, add and drop for " + sc.Key + ".")
-	}
-	return noListItem(sc.Key, append(slices.Clip(sc.Add), sc.Drop...))
-}
-
-// noListItem refuses an item that is a list itself: several items were meant, or a
-// list that no setting of a list takes.
-func noListItem(key string, items decl.Items) error {
-	l := items.List()
-	if l == nil {
-		return nil
-	}
-	return usage(fmt.Sprintf("%s takes items, and %s is a list itself; give its items one beside the other: as one list in add or drop, or each with an --add or --drop of its own.",
-		key, values.Shown(l)))
-}
-
-// typed are items as a person types them.
-func typed(items decl.Items) []string {
-	out := make([]string, len(items))
-	for i, it := range items {
-		out[i] = *textIn(it)
-	}
-	return out
-}
-
-// items says that it adds or drops items of a list.
-func (sc SettingContent) items() bool { return len(sc.Add)+len(sc.Drop) > 0 }
-
-// itemsDone are the items that a change adds to a list or takes out of it, and those
-// that it leaves out, since they are there already or are not there, as a text names
-// them.
-type itemsDone struct {
-	did, left []string
-	items     decl.Items // those of did, as they were given
-}
-
-// textOf is what the key's place is to hold, as TOML text, "" for nothing; now is
-// the value in effect, which a list is changed from.
-func (sc SettingContent) textOf(k decl.Key, now string) (text string, done itemsDone, err error) {
-	switch {
-	case sc.Remove:
-		return "", done, nil
-	case sc.items():
-		text, done.did, done.left, err = settings.WithItems(k, now, typed(append(slices.Clip(sc.Add), sc.Drop...)), len(sc.Add) > 0)
-		for _, it := range done.did {
-			done.items = append(done.items, inJSON(it))
-		}
-		for _, names := range [][]string{done.did, done.left} {
-			for i, it := range names {
-				names[i] = values.ShownText(it)
-			}
-		}
-	default:
-		text, err = settings.ParseText(k, *sc.Value)
-	}
-	return text, done, err
-}
 
 // target is where a setting is written: its file, the folder's entry and its
 // path there.
@@ -140,29 +51,29 @@ func fileOfScope(s decl.Scope) settings.File {
 
 // resolve finds the key and where it is written. A folder key with the
 // entry as folder is the entry's key of the same name.
-func (m *Module) resolve(sc SettingContent) (target, error) {
+func (m *Module) resolve(sc stored.Setting) (target, error) {
 	name := sc.Key
 	if sc.Folder == core.EntryFolder && strings.HasPrefix(name, "folder.") {
 		name = "entry." + strings.TrimPrefix(name, "folder.")
 	}
 	k, ok := values.KeyNamed(m.c, name)
 	if now, renamed := settings.NameNow(name); !ok && renamed {
-		return target{}, usage(fmt.Sprintf("%s is no longer a setting; its name is %s now.", name, now))
+		return target{}, stored.Usage(fmt.Sprintf("%s is no longer a setting; its name is %s now.", name, now))
 	}
 	if !ok {
-		return target{}, usage(fmt.Sprintf("nestbox has no setting %s; run 'nestbox settings keys' to list settings.", sc.Key))
+		return target{}, stored.Usage(fmt.Sprintf("nestbox has no setting %s; run 'nestbox settings keys' to list settings.", sc.Key))
 	}
 	if k.Reserved() != "" {
-		return target{}, usage(name + " " + settings.ReservedReason + ".")
+		return target{}, stored.Usage(name + " " + settings.ReservedReason + ".")
 	}
 	t := target{key: k, file: fileOfScope(k.Scope()), path: name}
 	switch k.Scope() {
 	case decl.Folder:
 		if sc.Folder == "" {
-			return target{}, usage(fmt.Sprintf("%s is a folder's setting; name the folder with --folder.", name))
+			return target{}, stored.Usage(fmt.Sprintf("%s is a folder's setting; name the folder with --folder.", name))
 		}
 		if !m.c.Settings().HasFolder(sc.Folder) {
-			return target{}, usage(fmt.Sprintf("There is no listed folder %s.", sc.Folder))
+			return target{}, stored.Usage(fmt.Sprintf("There is no listed folder %s.", sc.Folder))
 		}
 		t.folder, t.service, t.path = sc.Folder, sc.Folder, strings.TrimPrefix(name, "folder.")
 		if name == "folder.short" || name == "folder.path" {
@@ -175,7 +86,7 @@ func (m *Module) resolve(sc SettingContent) (target, error) {
 		t.path = strings.TrimPrefix(name, "rules.")
 	default:
 		if sc.Folder != "" && sc.Folder != core.EntryFolder {
-			return target{}, usage(fmt.Sprintf("%s is a host setting; leave --folder out.", name))
+			return target{}, stored.Usage(fmt.Sprintf("%s is a host setting; leave --folder out.", name))
 		}
 	}
 	return t, nil
@@ -190,22 +101,25 @@ func (t target) edit(text string) func([]byte) ([]byte, error) {
 // checked against its key and the whole files against every check, the
 // blacklist of start options included.
 func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
-	var sc SettingContent
+	var sc stored.Setting
 	if err := json.Unmarshal(r.Content, &sc); err != nil {
-		return change.Plan{}, usage("The content of a setting change does not read: " + err.Error())
+		return change.Plan{}, stored.Usage("The content of a setting change does not read: " + err.Error())
 	}
-	sc = sc.normal()
+	sc = sc.Normal()
 	t, err := m.resolve(sc)
 	if err != nil {
 		return change.Plan{}, err
 	}
-	if err := sc.check(); err != nil {
+	if err := sc.Check(); err != nil {
 		return change.Plan{}, err
 	}
 	cur := m.c.Settings()
-	text, done, err := sc.textOf(t.key, values.Text(t.key, cur, t.folder))
+	text, done, err := sc.TextOf(t.key, values.Text(t.key, cur, t.folder))
+	if errors.Is(err, settings.ErrNoItem) && r.RevertOf != "" {
+		return change.Plan{}, stored.Usage(fmt.Sprintf("What %s changed in %s is as it was before already; there is nothing to undo.", r.RevertOf, t.key.Name()))
+	}
 	if err != nil {
-		return change.Plan{}, usage(err.Error())
+		return change.Plan{}, stored.Usage(err.Error())
 	}
 	raw := m.copies.With(t.file, nil)
 	base, ok := m.copies.Confirmed(t.file)
@@ -214,7 +128,7 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	}
 	out, err := t.edit(text)(base)
 	if err != nil {
-		return change.Plan{}, usage(err.Error())
+		return change.Plan{}, stored.Usage(err.Error())
 	}
 	raw[t.file] = out
 	next, rep := m.copies.Read(raw)
@@ -227,8 +141,15 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	}
 	old := values.Text(t.key, cur, t.folder)
 	now := values.Text(t.key, next, t.folder)
-	if old == now && r.RevertOf == "" && !m.leftOut(t) {
-		return change.Plan{}, usage(fmt.Sprintf("%s is %s already.", t.key.Name(), orDefault(old)))
+	own := old // what a revert takes out can count for the same as what is there then
+	if placed, ok := t.key.(settings.Placed); ok && r.RevertOf != "" {
+		own = placed.Own(cur, t.folder)
+	}
+	if old == now && (r.RevertOf == "" || own == text) && !m.leftOut(t) {
+		if r.RevertOf != "" {
+			return change.Plan{}, stored.Usage(fmt.Sprintf("%s is %s already, as before %s; there is nothing to undo.", t.key.Name(), values.Plain(values.Person(old)), r.RevertOf))
+		}
+		return change.Plan{}, stored.Usage(fmt.Sprintf("%s is %s already.", t.key.Name(), orDefault(old)))
 	}
 	targetText := "the host"
 	switch {
@@ -239,15 +160,41 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	}
 	timing := effectText(t.key.Effect(), sc.Now)
 	notes := append(modeNotes(t, now), startNotes(t, old, now)...)
-	sentence, lines := m.settingText(t, old, now, timing, notes)
+	since := m.setSince(r.RevertOf, t, old)
+	sentence, lines := m.settingText(t, old, now, timing, since, notes)
 	targets := []confirm.Target{t.written()}
-	if sc.items() {
+	if sc.ByItems() {
 		sentence, lines = m.itemsText(t, len(sc.Add) > 0, done, timing, notes)
-		sc, targets = sc.only(done.items), t.writtenItems(done.items)
+		sc, targets = sc.Only(done.Items), t.writtenItems(done.Items)
 	}
 	return change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
 		Sentence: sentence, Lines: lines, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
 		Targets: targets, Folder: t.of(), Content: sc, Old: old, New: now}, nil
+}
+
+// setSince says of a revert that somebody changed the value after the change it undoes,
+// and what that one had set; "" where the value is still that one's, and for no revert.
+func (m *Module) setSince(undoes string, t target, now string) string {
+	if undoes == "" {
+		return ""
+	}
+	recs, _ := m.c.Changes().Records()
+	i := slices.IndexFunc(recs, func(r confirm.Record) bool { return r.ID == undoes })
+	if i < 0 {
+		return ""
+	}
+	var did stored.Setting
+	_ = json.Unmarshal([]byte(recs[i].Content), &did)
+	if placed, ok := t.key.(settings.Placed); ok && did.Remove { // what counts for it may have changed, it is out still
+		if placed.Own(m.c.Settings(), t.folder) == "" {
+			return ""
+		}
+		return undoes + " took it out"
+	}
+	if recs[i].New == now {
+		return ""
+	}
+	return undoes + " set it to " + values.Plain(values.Person(recs[i].New))
 }
 
 // written is the target as the record of a change has it.
@@ -260,20 +207,9 @@ func (t target) writtenItems(items decl.Items) []confirm.Target {
 	out := make([]confirm.Target, len(items))
 	for i, it := range items {
 		out[i] = t.written()
-		out[i].Item = settings.ItemText(t.key, *textIn(it))
+		out[i].Item = settings.ItemText(t.key, *stored.TextIn(it))
 	}
 	return out
-}
-
-// only is the content with these items alone: what it leaves out now is not added or
-// dropped later either, since the text says that it is left out.
-func (sc SettingContent) only(items decl.Items) SettingContent {
-	if len(sc.Add) > 0 {
-		sc.Add = items
-	} else {
-		sc.Drop = items
-	}
-	return sc
 }
 
 // byItem says whether a stored change is about items of a list. One of an earlier
@@ -337,21 +273,27 @@ func startNotes(t target, old, now string) []string {
 
 // settingText is what is asked about a setting: a question of one line where that
 // says all of it ("Set backup.destination to ~/backups now (currently unset)?"),
-// else a summary with rows, notes among them.
-func (m *Module) settingText(t target, old, now, timing string, notes []string) (sentence string, lines []string) {
+// else a summary with rows, notes among them. since, when it is not "", says that a
+// revert undoes what is no longer there.
+func (m *Module) settingText(t target, old, now, timing, since string, notes []string) (sentence string, lines []string) {
 	where, reach := m.reaches(t)
 	was, is := values.Plain(values.Person(old)), values.Plain(values.Person(now))
 	value, short := values.Short(is)
 	_, shortBefore := values.Short(was)
 	one := fmt.Sprintf("Set %s to %s%s now%s (currently %s)?", t.key.Name(), is, where, reach, was)
-	if short && shortBefore && timing == "now" && len(notes) == 0 && fits(one) {
+	if short && shortBefore && timing == "now" && since == "" && len(notes) == 0 && wording.Fits(one) {
 		return one, nil
 	}
 	if !short {
 		lines = append(lines, "New value: "+is)
 	}
-	lines = append(append(lines, "Value now: "+was), notes...)
-	return fmt.Sprintf("Set %s to %s%s.", t.key.Name(), value, where+reach), append(lines, "Applies "+timing+".")
+	lines = append(lines, "Value now: "+was)
+	sentence = fmt.Sprintf("Set %s to %s%s", t.key.Name(), value, where+reach)
+	if since != "" {
+		sentence += ", though it was changed since"
+		lines = append(lines, "Changed since: "+since)
+	}
+	return sentence + ".", append(append(lines, notes...), "Applies "+timing+".")
 }
 
 // reaches says whose setting a target is: a folder's, or one that counts for every
@@ -369,32 +311,19 @@ func (m *Module) reaches(t target) (folder, every string) {
 // itemsText is settingText of items that are added to a list or taken out of it. It
 // names them and not the list as it is then: another change of the list may be
 // applied before this one.
-func (m *Module) itemsText(t target, add bool, done itemsDone, timing string, notes []string) (sentence string, lines []string) {
+func (m *Module) itemsText(t target, add bool, done stored.Done, timing string, notes []string) (sentence string, lines []string) {
 	where, reach := m.reaches(t)
 	verb, to := "Drop", "from"
 	if add {
 		verb, to = "Add", "to"
 	}
-	did, key := done.did, t.key.Name()
-	if one := fmt.Sprintf("%s %s %s %s%s now%s?", verb, strings.Join(did, ", "), to, key, where, reach); timing == "now" && len(notes)+len(done.left) == 0 && fits(one) {
+	did, key := done.Did, t.key.Name()
+	if one := fmt.Sprintf("%s %s %s %s%s now%s?", verb, strings.Join(did, ", "), to, key, where, reach); timing == "now" && len(notes)+len(done.Left) == 0 && wording.Fits(one) {
 		return one, nil
 	}
-	lines = append(lines, itemRows(add, key, did, done.left)...)
+	lines = append(lines, wording.ItemRows(add, key, did, done.Left)...)
 	return fmt.Sprintf("%s %s %s %s%s%s: %s.", verb, values.Counted(len(did), [2]string{"item", "items"}), to, key, where, reach, values.Names(did)),
 		append(append(lines, notes...), "Applies "+timing+".")
-}
-
-// itemRows name the items that a change adds or drops, and those it leaves out.
-func itemRows(add bool, key string, did, left []string) []string {
-	names := []string{"Drop from " + key + ": ", "Not there, left out: "}
-	if add {
-		names = []string{"Add to " + key + ": ", "There already, left out: "}
-	}
-	out := []string{names[0] + strings.Join(did, ", ")}
-	if len(left) > 0 {
-		out = append(out, names[1]+strings.Join(left, ", "))
-	}
-	return out
 }
 
 // inherited says whether folders or the entry have a key of their own that stands
@@ -414,7 +343,7 @@ func (m *Module) inherited(k decl.Key) bool {
 // "backup.destination is ~/backups.", "folder.subscribe is [messages] for
 // docs.", and what the modules say of it.
 func (m *Module) settingOutcome(r confirm.Record) string {
-	var sc SettingContent
+	var sc stored.Setting
 	if json.Unmarshal([]byte(r.Content), &sc) != nil || sc.Key == "" {
 		return ""
 	}
@@ -528,7 +457,7 @@ func (m *Module) modes() []string {
 // applySetting writes the setting through the core's one settings write and
 // arranges what its effect needs.
 func (m *Module) applySetting(a *change.Applying) {
-	var sc SettingContent
+	var sc stored.Setting
 	_ = json.Unmarshal([]byte(a.Change.Content), &sc)
 	t, err := m.resolve(sc)
 	if err != nil {
@@ -538,11 +467,11 @@ func (m *Module) applySetting(a *change.Applying) {
 	before := m.c.Settings()
 	text := ""
 	switch {
-	case sc.items() && byItem(a.Change):
+	case sc.ByItems() && byItem(a.Change):
 		// The items go into the list as it is now, or out of it: what somebody else did
 		// to the list since stays.
 		now := values.Text(t.key, before, t.folder)
-		text, _, err = sc.textOf(t.key, now)
+		text, _, err = sc.TextOf(t.key, now)
 		if errors.Is(err, settings.ErrNoItem) {
 			// An earlier try of this change wrote it and could not record its end, or
 			// somebody else did it.
@@ -557,7 +486,7 @@ func (m *Module) applySetting(a *change.Applying) {
 			return
 		}
 		a.Wrote(now, text, nil)
-	case sc.items():
+	case sc.ByItems():
 		// The list that was shown is written, and only over the one it was made from.
 		text = a.Change.New
 		if now := values.Text(t.key, before, t.folder); now != a.Change.Old && now != text {
@@ -565,14 +494,14 @@ func (m *Module) applySetting(a *change.Applying) {
 			return
 		}
 	default:
-		if text, _, err = sc.normal().textOf(t.key, ""); err != nil {
+		if text, _, err = sc.Normal().TextOf(t.key, ""); err != nil {
 			a.Refuse(err)
 			return
 		}
 	}
 	m.copies.ChangeID = a.Change.ID
 	write := t.edit(text)
-	if sc.items() && byItem(a.Change) {
+	if sc.ByItems() && byItem(a.Change) {
 		write = m.itemsEdit(sc, t, text)
 	}
 	_, err = m.c.SettingsFiles().Edit(t.file, write)
@@ -588,13 +517,13 @@ func (m *Module) applySetting(a *change.Applying) {
 // itemsEdit puts the items into the list that each text has: the file can hold another
 // one than the confirmed copy, by a hand edit that nestbox has not taken up yet, and
 // that stays. text is the list for a file that does not read.
-func (m *Module) itemsEdit(sc SettingContent, t target, text string) func([]byte) ([]byte, error) {
+func (m *Module) itemsEdit(sc stored.Setting, t target, text string) func([]byte) ([]byte, error) {
 	return func(src []byte) ([]byte, error) {
 		set, _ := m.copies.Read(m.copies.With(t.file, src))
 		if set == nil || t.folder != "" && !set.HasFolder(t.folder) {
 			return t.edit(text)(src)
 		}
-		own, _, err := sc.textOf(t.key, values.Text(t.key, set, t.folder))
+		own, _, err := sc.TextOf(t.key, values.Text(t.key, set, t.folder))
 		if errors.Is(err, settings.ErrNoItem) {
 			return src, nil
 		}
@@ -609,11 +538,11 @@ func (m *Module) itemsEdit(sc SettingContent, t target, text string) func([]byte
 // these alone, since the list can have others since; dropped ones come back to their
 // places where the list is as it was left.
 func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
-	var sc SettingContent
+	var sc stored.Setting
 	if err := json.Unmarshal([]byte(r.Content), &sc); err != nil {
 		return nil, err
 	}
-	if sc.items() && byItem(r) {
+	if sc.ByItems() && byItem(r) {
 		if r.Old == r.New {
 			return nil, &api.Error{Code: "not_revertible", Exit: api.ExitError, Message: fmt.Sprintf("Change %s changed nothing, so there is nothing to undo.", r.ID)}
 		}
@@ -625,24 +554,24 @@ func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
 			return json.Marshal(back)
 		}
 	}
-	return json.Marshal(SettingContent{Key: sc.Key, Folder: sc.Folder, Value: &r.Old}.normal())
+	return json.Marshal(stored.Setting{Key: sc.Key, Folder: sc.Folder, Value: &r.Old}.Normal())
 }
 
 // undone is the content that takes back what a change of items did to a list, which
 // was old before it and now after it; false where the lists do not read.
-func undone(sc SettingContent, old, now string) (SettingContent, bool) {
+func undone(sc stored.Setting, old, now string) (stored.Setting, bool) {
 	was, ok := values.Items(old)
 	is, okNow := values.Items(now)
 	if !ok || !okNow {
-		return SettingContent{}, false
+		return stored.Setting{}, false
 	}
 	items := func(texts []string) (out decl.Items) {
 		for _, x := range texts {
-			out = append(out, inJSON(x))
+			out = append(out, stored.InJSON(x))
 		}
 		return out
 	}
-	back := SettingContent{Key: sc.Key, Folder: sc.Folder, Add: items(values.Missing(was, is)), Drop: items(values.Missing(is, was))}
+	back := stored.Setting{Key: sc.Key, Folder: sc.Folder, Add: items(values.Missing(was, is)), Drop: items(values.Missing(is, was))}
 	return back, (len(back.Add) == 0) != (len(back.Drop) == 0)
 }
 
@@ -671,26 +600,20 @@ func (m *Module) effects(d []settings.Change, changeID string, now bool) {
 		for _, wt := range m.c.Services().Waits(ipc.Folder(f)) {
 			// The action replaces one still waiting, whose options never ran:
 			// the values before that one are the ones that worked.
-			if wt.Kind == whenidle.Apply && wt.Module == Name && wt.Name == callbackApplied {
-				var waiting appliedData
+			if wt.Kind == whenidle.Apply && wt.Module == Name && wt.Name == stored.CallbackApplied {
+				var waiting stored.Applied
 				_ = json.Unmarshal(wt.Data, &waiting)
 				maps.Copy(previous, waiting.Previous)
 			}
 		}
-		data, _ := json.Marshal(appliedData{Change: changeID, Previous: previous})
-		m.c.Services().WhenIdle(ipc.Folder(f), whenidle.Action{Kind: whenidle.Apply, Name: callbackApplied, Reason: restartApply, Data: data, Now: now, OnPurpose: true})
+		data, _ := json.Marshal(stored.Applied{Change: changeID, Previous: previous})
+		m.c.Services().WhenIdle(ipc.Folder(f), whenidle.Action{Kind: whenidle.Apply, Name: stored.CallbackApplied, Reason: restartApply, Data: data, Now: now, OnPurpose: true})
 	}
 }
 
 // restartApply is the restart reason of start options, their fall-back
 // included.
 const restartApply = "apply"
-
-// appliedData is handed to the waiting action of a start-option change.
-type appliedData struct {
-	Change   string            `json:"change"`
-	Previous map[string]string `json:"previous"` // key -> TOML text that last worked ("" unset)
-}
 
 // previousOptions are the folder's start options before the change, as the
 // change recorded them.
@@ -703,14 +626,14 @@ func (m *Module) previousOptions(changeID, folder string) map[string]string {
 		}
 		switch r.Kind {
 		case KindSetting:
-			var sc SettingContent
+			var sc stored.Setting
 			_ = json.Unmarshal([]byte(r.Content), &sc)
 			if t, err := m.resolve(sc); err == nil && (t.service == folder || t.service == "") {
 				out[t.key.Name()] = r.Old
 			}
 		case KindDirectEdit, KindMany:
 			// These record each key they changed.
-			var d directDetails
+			var d stored.DirectDetails
 			_ = json.Unmarshal([]byte(r.Details), &d)
 			for _, kc := range d.Keys {
 				if m.optionOf(kc, folder) {
@@ -724,7 +647,7 @@ func (m *Module) previousOptions(changeID, folder string) map[string]string {
 
 // optionOf reports whether a key a direct edit changed is a start option of
 // folder's service.
-func (m *Module) optionOf(kc keyChange, folder string) bool {
+func (m *Module) optionOf(kc stored.KeyChange, folder string) bool {
 	k, ok := values.KeyNamed(m.c, kc.Name)
 	if !ok || k.Effect() != decl.AtRestart {
 		return false
@@ -757,7 +680,7 @@ type apply struct {
 // out: the fall-back watch starts.
 func (m *Module) onApplied(of ipc.Service, data json.RawMessage) {
 	folder := of.Name
-	var d appliedData
+	var d stored.Applied
 	_ = json.Unmarshal(data, &d)
 	if len(d.Previous) == 0 {
 		return
@@ -958,7 +881,7 @@ func (m *Module) fallBack(folder, why string) {
 			ON CONFLICT (folder) DO UPDATE SET at = excluded.at`, folder, m.c.Now().UTC().Format(time.RFC3339Nano))
 		return err
 	})
-	m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Apply, Name: callbackApplied, Reason: restartApply, Now: true})
+	m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Apply, Name: stored.CallbackApplied, Reason: restartApply, Now: true})
 	// The event carries the end of the service's last output, which the keeper
 	// holds; it is recorded without it if the keeper does not answer in time.
 	recorded := false

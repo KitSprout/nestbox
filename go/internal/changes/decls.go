@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"nestbox/internal/changes/convert"
+	"nestbox/internal/changes/stored"
 	"nestbox/internal/changes/view"
 	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
@@ -12,7 +14,7 @@ import (
 )
 
 // Name is the module's name; its tables are prefixed with it.
-const Name = "changes"
+const Name = stored.Module
 
 // The fixed values of the module.
 const (
@@ -77,10 +79,10 @@ const (
 // The kinds of change the module registers; the entry proposes them by name
 // with changes_propose.
 const (
-	KindSetting       = "setting"
-	KindClaudeSetting = "claude_setting"
-	KindMany          = "settings"
-	KindDirectEdit    = "direct_edit"
+	KindSetting       = stored.KindSetting
+	KindClaudeSetting = stored.KindClaudeSetting
+	KindMany          = stored.KindMany
+	KindDirectEdit    = stored.KindDirectEdit
 )
 
 var ops = []decl.Op{
@@ -92,13 +94,13 @@ var ops = []decl.Op{
 
 // changeKinds are the changes of settings.
 var changeKinds = []decl.ChangeKind{
-	{Name: KindSetting, Content: SettingContent{}, Session: true, Rule: "one of value, remove, add and drop",
-		Doc: "Changes one nestbox setting or start option.", Confirmed: "where the setting asks for it", Undone: "the value before"},
-	{Name: KindClaudeSetting, Content: ClaudeContent{}, Session: true, Rule: "one of value, remove, add and drop",
+	{Name: KindSetting, Content: stored.Setting{}, Session: true, Rule: "one of value, remove, add and drop",
+		Doc: "Changes one nestbox setting or start option.", Confirmed: "where the setting asks for it, and whenever a session asks", Undone: "the value before"},
+	{Name: KindClaudeSetting, Content: stored.Claude{}, Session: true, Rule: "one of value, remove, add and drop",
 		Doc: "Writes one Claude Code setting into the file it belongs in.", Undone: "the value before"},
-	{Name: KindMany, Content: ManyContent{}, Also: "the settings menu, the `nestbox extensions` commands for an extension's messages", Undone: "all of them together",
+	{Name: KindMany, Content: stored.Many{}, Session: true, Rule: "all that is asked for together, for one yes; each has key or key_path, and one of value, remove, add and drop", Also: "the settings menu, the `nestbox extensions` commands for an extension's messages", Undone: "all of them together",
 		Doc: "Changes several settings, nestbox's own and Claude Code's, as one change."},
-	{Name: KindDirectEdit, Content: directContent{}, Also: "a hand edit of one of nestbox's settings files",
+	{Name: KindDirectEdit, Content: stored.Direct{}, Also: "a hand edit of one of nestbox's settings files",
 		Confirmed: "where one of the settings it changes asks for it", Undone: "the values before",
 		Doc: "Takes up what was changed by hand in one of nestbox's settings files."},
 }
@@ -233,6 +235,6 @@ func (m *Module) Declare(d *decl.Decl) {
 	d.Command(commands...)
 	d.Table("changes_snapshots", "changes_applies", "changes_fallen")
 	d.Migration(migrations...)
-	d.Converter(convertChanges)
+	d.Converter(convert.Changes)
 	d.Limit(limits...)
 }

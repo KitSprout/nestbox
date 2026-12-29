@@ -180,12 +180,12 @@
     "to": "還原一筆已記錄的變更，恢復成變更前的內容。"
   },
   "changes revert/details/1": {
-    "en": "Settings, Claude Code settings, expiries and enabling or disabling a folder can be undone. Adding or removing a folder, a restore and a deletion cannot: add or remove the folder again instead.",
-    "to": "設定、Claude Code 設定、到期時間，以及資料夾的啟用與停用都可以還原。加入或移除資料夾、從備份還原與刪除則不行；資料夾請重新加入或移除。"
+    "en": "Settings, Claude Code settings, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder, a restore and a deletion cannot: add or remove the folder again instead.",
+    "to": "設定、Claude Code 設定、到期時間、資料夾的啟用與停用，以及先前的還原，都可以還原。加入或移除資料夾、從備份還原與刪除則不行；資料夾請重新加入或移除。"
   },
   "changes revert/details/2": {
-    "en": "Undoing is a change of its own: it asks first where the original did, and is recorded with the id of the change it undoes.",
-    "to": "還原本身也是一筆變更：原本的變更需要確認時，還原也會先問你，並記下它還原的是哪一筆變更（id）。"
+    "en": "Undoing is a change of its own: it asks first where the original did, and is recorded with the id of the change it undoes. In an entry session Claude can propose it too, and it always asks you.",
+    "to": "還原本身也是一筆變更：原本的變更需要確認時，還原也會先問你，並記下它還原的是哪一筆變更（id）。在入口的對話裡，Claude 也可以提出還原，而且一定會先問你。"
   },
   "changes revert/examples/1": {
     "en": "Put back what an applied change replaced.",

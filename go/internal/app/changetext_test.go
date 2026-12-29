@@ -75,7 +75,6 @@ func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 	}
 	for _, c := range []struct{ kind, content string }{
 		{"setting", `{"key":"backup.destination","value":"/srv/backups"}`},
-		{"setting", `{"key":"entry.permission_mode","value":"dontAsk"}`},
 		{"claude_setting", `{"target":"shared","folder":"web","key_path":"permissions.allow","add":"Bash(ls)"}`},
 		{"claude_setting", `{"target":"user","key_path":"permissions.allow","add":["Bash(ls:*)","Bash(cat:*)","Bash(git status:*)"]}`},
 		{"claude_setting", `{"target":"user","key_path":"env","value":{"A":"x","B":"y"}}`},
@@ -92,6 +91,7 @@ func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 		{"folder_expiry", `{"folder":"notes","at":"30d","action":"disable"}`},
 		{"inbox_delete", `{"id":"msg-01MAW3NGQDSQ3C1W70VHTM4ZNR"}`},
 		{"blocked_delete", `{"id":"blk-562dc64b"}`},
+		{"setting", `{"key":"entry.permission_mode","value":"dontAsk"}`},
 	} {
 		name := c.kind + " " + c.content
 		var answer string
