@@ -135,9 +135,7 @@ func (w *Warden) sayHello() {
 	if w.servers.Open() {
 		w.stateDirty = true
 	}
-	for of := range w.waits {
-		w.checkIdle(of)
-	}
+	w.holds.CheckAll()
 }
 
 // KeeperMessage queues a message from the keeper for the loop; any goroutine
@@ -481,7 +479,7 @@ func (w *Warden) mayStart(of ipc.Service) bool {
 			return false
 		}
 	}
-	return len(w.holds[of]) == 0
+	return !w.holds.Held(of)
 }
 
 // startsService reports whether the desired state has the keeper start a
@@ -626,7 +624,7 @@ func (w *Warden) pushState() {
 	}
 	w.keeper.swap = nil
 	w.wantServers(others)
-	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: slices.Concat(w.allHolds(), w.waitForFirst(specs), w.heldBetween(specs))}
+	m := ipc.Message{Type: ipc.TypeSetState, Specs: specs, Disabled: disabled, Holds: slices.Concat(w.holds.All(w.servers.KeeperHolds), w.waitForFirst(specs), w.heldBetween(specs))}
 	if last := w.keeper.lastState; last != nil && keeperlink.SameState(*last, m) {
 		return
 	}
