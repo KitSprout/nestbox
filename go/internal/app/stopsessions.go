@@ -11,6 +11,11 @@ import (
 	"nestbox/internal/store"
 )
 
+// openSessions counts, for the statement of an uninstall, the sessions that nestbox opened.
+func openSessions(ctx context.Context, db *store.DB) (int, error) {
+	return background.Running(ctx, db, proc.System())
+}
+
 // stopSessions ends, for an uninstall, the sessions that nestbox opened.
 func stopSessions(lay layout.Layout, clk clock.Clock) func(context.Context, *store.DB, string, []string) error {
 	return func(ctx context.Context, db *store.DB, newest string, env []string) error {

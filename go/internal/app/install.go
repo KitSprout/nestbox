@@ -266,5 +266,6 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 		FormsFor: installFormsFor(lay), CheckExtensions: checkExtensions(lay, clk),
 		KeeperProcs:  func() stopping.KeeperProcs { return keeperProcs(lay) },
 		StopSessions: stopSessions(lay, clk),
+		OpenSessions: openSessions,
 	}, nil
 }

@@ -65,7 +65,7 @@ type uninstallAction struct {
 type uninstallPlan struct {
 	does, kept string
 	actions    []uninstallAction
-	// what is what the two sentences say apart from the number of services.
+	// what is what the two sentences say apart from the numbers of services and sessions.
 	what string
 	// hand says what goes of nestbox's plugin in sessions opened by hand without a
 	// question, as the sentence has it; "" for nothing.
@@ -600,8 +600,14 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		}
 		services = max(services, folders)
 	}
-	plan.does = uninstallSentence(services, removes, bootOff, plan.hand, deletes)
-	plan.what = uninstallSentence(0, removes, bootOff, plan.hand, deletes) + plan.kept + plan.stays
+	sessions := 0
+	if cfg.OpenSessions != nil && st.rec.DB != nil {
+		if sessions, err = cfg.OpenSessions(ctx, st.rec.DB); err != nil {
+			return uninstallPlan{}, err
+		}
+	}
+	plan.does = uninstallSentence(services, sessions, removes, bootOff, plan.hand, deletes)
+	plan.what = uninstallSentence(0, 0, removes, bootOff, plan.hand, deletes) + plan.kept + plan.stays
 	plan.actions = acts
 	return plan, nil
 }
@@ -620,16 +626,23 @@ func (st *state) openConfirmed(plan uninstallPlan) (done func(), err error) {
 }
 
 // uninstallSentence is the one sentence of what uninstall does: the services
-// it stops, what it removes, start at boot it turns off and, with --purge,
+// it stops, the sessions that nestbox opened and that end with it, what it removes, start at boot it turns off and, with --purge,
 // what it deletes. What it takes
 // back of install's own writes is not said: the person did not ask for those
 // and keeps nothing by them.
-func uninstallSentence(services int, removes []string, bootOff bool, hand, deletes string) string {
+func uninstallSentence(services, sessions int, removes []string, bootOff bool, hand, deletes string) string {
 	stops := fmt.Sprintf("stops %d services", services)
 	if services == 1 {
 		stops = "stops 1 service"
 	}
-	parts := []string{stops, "removes " + stopping.AndList(removes)}
+	parts := []string{stops}
+	switch {
+	case sessions == 1:
+		parts = append(parts, "ends 1 session that nestbox opened")
+	case sessions > 1:
+		parts = append(parts, fmt.Sprintf("ends %d sessions that nestbox opened", sessions))
+	}
+	parts = append(parts, "removes "+stopping.AndList(removes))
 	if bootOff {
 		parts = append(parts, "turns off start at boot (asks for the administrator password)")
 	}

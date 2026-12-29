@@ -126,6 +126,33 @@ func Delete(tx *store.Tx, address string) error {
 	return err
 }
 
+// read are the records of an installation whose warden may be of a version that kept none.
+func read(ctx context.Context, db *store.DB) (rows []Row, err error) {
+	err = db.Tx(ctx, func(tx *store.Tx) (err error) {
+		var there int
+		if err = tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&there); err != nil || there == 0 {
+			return err
+		}
+		rows, err = Load(tx)
+		return err
+	})
+	return rows, err
+}
+
+// Running is how many of the sessions on record run, one that is being opened among them.
+func Running(ctx context.Context, db *store.DB, p proc.Proc) (n int, err error) {
+	rows, err := read(ctx, db)
+	for _, r := range rows {
+		if r.Known() {
+			if i, err := p.Get(r.PID); errors.Is(err, proc.ErrNotFound) || err == nil && (i.Ended || !i.Is(r.Start, r.Run)) {
+				continue
+			}
+		}
+		n++
+	}
+	return n, err
+}
+
 // All is what StopAll works with: the records of an installation whose warden has
 // ended.
 type All struct {
@@ -148,15 +175,8 @@ type All struct {
 // app with it, and forgets each that is gone. What a person opened is no record's and
 // goes on, and so does Claude Code's supervisor. The error names those that still run.
 func StopAll(ctx context.Context, a All) error {
-	var rows []Row
-	if err := a.DB.Tx(ctx, func(tx *store.Tx) (err error) {
-		var there int
-		if err = tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&there); err != nil || there == 0 {
-			return err // a version before kept none
-		}
-		rows, err = Load(tx)
-		return err
-	}); err != nil {
+	rows, err := read(ctx, a.DB)
+	if err != nil {
 		return err
 	}
 	var errs []error
