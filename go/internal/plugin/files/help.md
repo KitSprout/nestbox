@@ -26,7 +26,8 @@ some or all nestbox tools off in that folder; the settings query shows which.
 
 Changes to nestbox itself (the folder list, nestbox's settings, start options, Claude Code settings it manages) are
 made in the entry session or in a terminal on the host with the `nestbox` command (`nestbox add`, `nestbox settings set`,
-`nestbox changes confirm <id>`).
+`nestbox changes confirm <id>`). To find a setting's name and what it takes, run `nestbox settings keys` in a shell: it
+lists them all and changes nothing.
 
 In the entry session every change waits for the user's yes, a small setting too: `changes_propose` changes nothing, and
 its answer says how to go on. Settings that the user asks for together are one proposal of the kind `settings`, so that

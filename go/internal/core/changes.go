@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -88,6 +89,10 @@ func (h changeWarden) Mode(c change.Caller) string {
 		return mode
 	}
 	return h.w.modeReader(c.Folder)
+}
+
+func (h changeWarden) HooksRun(c change.Caller) bool {
+	return c.Folder == "" || h.w.facts.PluginHealthy(ipc.Folder(c.Folder))
 }
 
 // session is a session as it is recorded, by either of its ids.
