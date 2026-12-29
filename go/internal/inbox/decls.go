@@ -176,7 +176,7 @@ var (
 		settings.Details("What folders may send to the entry does not depend on it."),
 		settings.Example("folder", "Let the entry's sessions write only to the folders you name in the pairs."))
 	keyEntryPairs = settings.Inherit("entry.messaging.scope_pairs", decl.Entry, keyDefaultPairs,
-		settings.Doc("Extra {from, to} pairs of folders an entry restricted to itself may send between."),
+		settings.Doc("The folders that an entry restricted to itself may also send to, as {from, to} pairs."),
 		settings.Details("Each item is a table with `to`, the folder that the entry may also write to. The pairs count only where "+
 			"`entry.messaging.scope` is `folder`."),
 		settings.Example(`'[{to = "docs"}]'`, "Let a restricted entry also write to docs."))

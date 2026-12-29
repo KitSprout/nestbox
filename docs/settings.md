@@ -312,7 +312,7 @@ The entry's own values: the session from which you set up folders in the Claude 
 | `entry.backup.exclude` | `false` | `true` or `false` | entry | A | As folder.backup.exclude, for the entry. |
 | `entry.sender_only` | `false` | `true` or `false` | entry | A | On: what comes into the entry by itself is given as senders and counts; content only when asked. |
 | `entry.messaging.scope` | `[defaults]` | `host` or `folder` | entry | C | Where the entry's sessions may send: host, anywhere on this host; folder, only to the entry itself and its scope pairs. |
-| `entry.messaging.scope_pairs` | `[defaults]` | a list of words or tables | entry | C | Extra {from, to} pairs of folders an entry restricted to itself may send between. |
+| `entry.messaging.scope_pairs` | `[defaults]` | a list of words or tables | entry | C | The folders that an entry restricted to itself may also send to, as {from, to} pairs. |
 | `entry.deliver` | `[defaults]` | a list of tables with from, to, kind, label, way, content, timing and session | entry | A | The entry's delivery list, as folder.deliver. |
 | `entry.peer_messages` | `"request"` | `request` or `data` | entry | A | As folder.peer_messages, for the messages the entry receives. |
 
