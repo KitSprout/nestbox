@@ -836,16 +836,16 @@
     "to": "無人認領訊息的提醒樣式：回合結束時的一列摺疊內容，或回覆下方的表格、引用或一行文字。"
   },
   "inbox.notice.format/details/1": {
-    "en": "`folded` is one folded row at the end of the turn that opens to a line for each message; `folded_line` opens to one line. `table`, `quote` and `plain` stand below the first text of the turn, `count` there as the number alone.",
-    "to": "`folded` 是回合結束時的一列摺疊內容，展開後每則訊息一行；`folded_line` 展開後是一行。`table`、`quote` 與 `plain` 顯示在該回合第一段回覆的下方，`count` 在同一位置只顯示數量。"
+    "en": "`folded` is a row at the end of the turn with a line for each message, and `folded_line` one with a single line; an app may show either unfolded. `table`, `quote` and `plain` stand below the first text of the turn, `count` there as the number alone.",
+    "to": "`folded` 是回合結束時的一列，每則訊息一行；`folded_line` 則只有一行；App 可能不摺疊而直接顯示。`table`、`quote` 與 `plain` 顯示在該回合第一段回覆的下方，`count` 在同一位置只顯示數量。"
   },
   "inbox.notice.format/details/2": {
     "en": "A line of your own stands there too: `{count}` is the number, `{senders}` who wrote, `{excerpt}` the first words of the newest. Markdown in it counts.",
     "to": "自訂的一行也顯示在該處：`{count}` 是數量，`{senders}` 是寄件者，`{excerpt}` 是最新一則的開頭文字。其中的 Markdown 有效。"
   },
   "inbox.notice.format/details/3": {
-    "en": "What stands below an answer needs a hook in the service's settings, so a folder shows it from its service's next start. In a session that others can read on claude.ai it looks like Claude's own words.",
-    "to": "顯示在回覆下方的樣式需要服務設定中的 hook，因此資料夾從其服務下次啟動起才會顯示。對話若開放他人在 claude.ai 閱讀，這些文字看起來會像是 Claude 所寫。"
+    "en": "What stands below an answer needs a hook in the service's settings, so a folder shows it from its service's next start. A session that nestbox opened by itself shows it as `folded_line`. In a session that others can read on claude.ai it looks like Claude's own words.",
+    "to": "顯示在回覆下方的樣式需要服務設定中的 hook，因此資料夾從其服務下次啟動起才會顯示。由 Nestbox 自行開啟的對話改以 `folded_line` 顯示。對話若開放他人在 claude.ai 閱讀，這些文字看起來會像是 Claude 所寫。"
   },
   "inbox.notice.format/examples/1": {
     "en": "Show a table below the answer.",

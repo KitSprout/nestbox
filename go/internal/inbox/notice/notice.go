@@ -61,11 +61,12 @@ var (
 		settings.Example("next_turn", "Be shown in your turns what nobody has."))
 	keyInboxFormat = settings.String(inboxGroup+".format", formatDefault, decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(formTakes), settings.Valid(checkForm),
 		settings.Doc("How the notice of unclaimed messages looks: a folded row at the end of the turn, or a table, a quote or a line below the answer."),
-		settings.Details("`folded` is one folded row at the end of the turn that opens to a line for each message; `folded_line` opens to one line. "+
+		settings.Details("`folded` is a row at the end of the turn with a line for each message, and `folded_line` one with a single line; an app may show either unfolded. "+
 			"`table`, `quote` and `plain` stand below the first text of the turn, `count` there as the number alone.\n\n"+
 			"A line of your own stands there too: `{count}` is the number, `{senders}` who wrote, `{excerpt}` the first words of the newest. "+
 			"Markdown in it counts.\n\n"+
-			"What stands below an answer needs a hook in the service's settings, so a folder shows it from its service's next start. In a "+
+			"What stands below an answer needs a hook in the service's settings, so a folder shows it from its service's next start. A "+
+			"session that nestbox opened by itself shows it as `folded_line`. In a "+
 			"session that others can read on claude.ai it looks like Claude's own words."),
 		settings.Example("table", "Show a table below the answer."),
 		settings.Example("'**Inbox** {count}: {senders}'", "Show a line of your own below the answer."))

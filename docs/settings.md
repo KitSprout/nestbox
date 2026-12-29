@@ -713,11 +713,11 @@ $ nestbox settings set inbox.notice.way next_turn
 
 ### `inbox.notice.format`
 
-`folded` is one folded row at the end of the turn that opens to a line for each message; `folded_line` opens to one line. `table`, `quote` and `plain` stand below the first text of the turn, `count` there as the number alone.
+`folded` is a row at the end of the turn with a line for each message, and `folded_line` one with a single line; an app may show either unfolded. `table`, `quote` and `plain` stand below the first text of the turn, `count` there as the number alone.
 
 A line of your own stands there too: `{count}` is the number, `{senders}` who wrote, `{excerpt}` the first words of the newest. Markdown in it counts.
 
-What stands below an answer needs a hook in the service's settings, so a folder shows it from its service's next start. In a session that others can read on claude.ai it looks like Claude's own words.
+What stands below an answer needs a hook in the service's settings, so a folder shows it from its service's next start. A session that nestbox opened by itself shows it as `folded_line`. In a session that others can read on claude.ai it looks like Claude's own words.
 
 ```console
 # Show a table below the answer.

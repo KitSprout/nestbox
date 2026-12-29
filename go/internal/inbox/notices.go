@@ -68,7 +68,7 @@ func (m *Module) noticeOp(call *core.Call) {
 	session := call.Caller.Session
 	t := m.talks[session]
 	if t != nil {
-		due = t.notices.Due(m.c, a.Event)
+		due = t.notices.Due(m.c, a.Event, call.Caller.Background)
 	}
 	if len(due) == 0 {
 		call.Reply(notice.Reply{})
@@ -79,7 +79,7 @@ func (m *Module) noticeOp(call *core.Call) {
 		v, err := m.read(tx, nil)
 		if err == nil {
 			address := v.address(session)
-			text = t.notices.Text(a.Event, a.ID, due, notice.Source{Settings: v.notices, Events: v.events,
+			text = t.notices.Text(a.Event, a.ID, due, notice.Source{Settings: v.notices, Events: v.events, Opened: call.Caller.Background,
 				For:     func(name string) plan.Telling { return v.ForNotice(name, address) },
 				Message: func(id string) form.Message { return v.messages[id].Message }})
 		}

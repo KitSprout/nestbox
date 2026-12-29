@@ -32,8 +32,9 @@ func DeliveryReader(fn func(folder string) records.Delivery) Part {
 }
 
 // TurnTeller contributes what says that nestbox may show the user something at the end of
-// their turns in a folder. Any goroutine calls it.
-func TurnTeller(fn func(folder string) bool) Part {
+// their turns in a folder; opened asks it for a session that nestbox opened. Any goroutine
+// calls it.
+func TurnTeller(fn func(folder string, opened bool) bool) Part {
 	return Part{func(h *handle) { h.w.turnTeller = fn }}
 }
 

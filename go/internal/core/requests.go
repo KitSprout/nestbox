@@ -263,7 +263,7 @@ func (w *Warden) Request(c Caller, req api.Request, reply func(api.Response)) {
 		// Acknowledged when queued: the hook needs no answer and must
 		// not wait for the loop.
 		r := api.Response{V: api.Version, OK: true}
-		if c.Event == decl.HookStop && w.turnTeller != nil && w.turnTeller(c.Folder) {
+		if c.Event == decl.HookStop && w.turnTeller != nil && w.turnTeller(c.Folder, c.Background) {
 			r.Data = json.RawMessage(`{"tells":true}`) // coredecl.SignalReply
 		}
 		reply(r)

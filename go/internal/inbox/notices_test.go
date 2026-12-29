@@ -317,6 +317,41 @@ func TestWhatComesDuringATurnDoesNotKeepTheNoticeBack(t *testing.T) {
 	}
 }
 
+// What stands below an answer does not reach the app from a session that nestbox opened.
+func TestASessionThatNestboxOpenedIsToldAtTheEndInEveryForm(t *testing.T) {
+	t.Parallel()
+	for more, want := range map[string]string{
+		"format = \"table\"\n":                            "Nestbox inbox: 1 unclaimed (web/1)",
+		"format = \"folded\"\nfirst = \"{count} left\"\n": "Nestbox inbox: 1 unclaimed (web/1)",
+		"": "Nestbox inbox: 1 unclaimed\nweb/1: one",
+	} {
+		w := noticing(t, noticeOn(more), "one")
+		w.speaks("notes", "a")
+		ask := func(event string) string {
+			c := coretest.HookOf("notes", "a", event)
+			c.Background = true
+			var s coredecl.SignalReply
+			if w.h.Decode(w.h.Call(c, false, coredecl.OpSignal, coredecl.SignalArgs{Event: event}), &s); s.Tells != (event == decl.HookStop) {
+				t.Errorf("%q: the signal of %s says %v", more, event, s.Tells)
+			}
+			var r notice.Reply
+			w.h.Decode(w.h.Call(c, false, notice.Op, notice.Args{Event: event, ID: event}), &r)
+			return r.Text
+		}
+		if got := ask(decl.HookMessageDisplay); got != "" {
+			t.Errorf("%q below an answer: %q", more, got)
+		}
+		if got := ask(decl.HookStop); got != want {
+			t.Errorf("%q: %q, want %q", more, got, want)
+		}
+	}
+	w := noticing(t, noticeOn("format = \"table\"\n"), "one") // in a service's session the end has nothing to ask for
+	var s coredecl.SignalReply
+	if w.h.Decode(w.h.Call(coretest.HookOf("notes", "a", decl.HookStop), false, coredecl.OpSignal, coredecl.SignalArgs{Event: decl.HookStop}), &s); s.Tells {
+		t.Error("asked for at the end though it stands below the answer")
+	}
+}
+
 // A turn that its service's end cut off has no end of its own.
 func TestATurnWithoutAnEndKeepsNothingFromTheNext(t *testing.T) {
 	t.Parallel()

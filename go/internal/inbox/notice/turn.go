@@ -58,15 +58,17 @@ type Turn struct {
 
 // Due are the notices that the event can show in the turn. It is asked at the end of a turn,
 // and, where a form stands below an answer, for each text of Claude's: only the first of a
-// turn has one below it, since nothing tells which is the last.
-func (t *Turn) Due(c core.Core, event string) []string {
+// turn has one below it, since nothing tells which is the last. What stands below an answer
+// does not reach the app from a session that nestbox opened: there all is shown at the end.
+func (t *Turn) Due(c core.Core, event string, opened bool) []string {
 	below := event == decl.HookMessageDisplay
-	if !t.User || !Hears(event) || below && t.answered {
+	if !t.User || !Hears(event) || below && (t.answered || opened) {
 		return nil
 	}
 	t.answered = t.answered || below
 	return slices.DeleteFunc(slices.Clone(Names), func(name string) bool {
-		return slices.Contains(t.done, name) || !Of(c.Settings(), name, nil).Shows(below)
+		s := Of(c.Settings(), name, nil)
+		return slices.Contains(t.done, name) || !s.Shows(below) && !(opened && s.Turn)
 	})
 }
 
@@ -77,6 +79,7 @@ type Source struct {
 	Settings map[string]Setting
 	Message  func(id string) form.Message
 	Events   map[string]events.Event
+	Opened   bool // the session is one that nestbox opened
 }
 
 // Text is what the event shows of the notices that are due, for the hook's request id.
@@ -86,7 +89,11 @@ func (t *Turn) Text(event, id string, due []string, s Source) string {
 	for _, name := range due {
 		tells := s.For(name)
 		format := s.Settings[name].Form(tells.First)
-		if !below && Below(format) { // the first text is past, or the service has no hook for it yet
+		switch {
+		case below || !Below(format):
+		case s.Opened:
+			format = FoldedLine
+		default: // the first text is past, or the service has no hook for it yet
 			format = s.Settings[name].format
 		}
 		if len(tells.What) == 0 || Below(format) != below {
@@ -201,8 +208,32 @@ func Forget(c core.Core) {
 	}
 }
 
-// Folders are the folders in whose sessions a notice can be shown at the end of a turn.
-func Folders(c core.Core) []string {
-	set := c.Settings()
-	return slices.DeleteFunc(append(set.Folders(), core.EntryFolder), func(f string) bool { end, _ := In(set, f); return !end })
+// Places are the folders in whose sessions a notice can be shown at the end of a turn: in the
+// sessions of their services, and in those that nestbox opened, where every form is.
+type Places struct{ services, opened []string }
+
+// PlacesOf are the places by the settings in force.
+func PlacesOf(c core.Core) *Places {
+	set, p := c.Settings(), &Places{}
+	for _, f := range append(set.Folders(), core.EntryFolder) {
+		end, below := In(set, f)
+		if end {
+			p.services = append(p.services, f)
+		}
+		if end || below {
+			p.opened = append(p.opened, f)
+		}
+	}
+	return p
+}
+
+// At says whether the folder is among them.
+func (p *Places) At(folder string, opened bool) bool {
+	switch {
+	case p == nil:
+		return false
+	case opened:
+		return slices.Contains(p.opened, folder)
+	}
+	return slices.Contains(p.services, folder)
 }
