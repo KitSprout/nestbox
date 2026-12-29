@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/switchlog"
@@ -97,7 +98,7 @@ func standIn() int {
 		return refuse(fmt.Errorf("the journal is %+v, %v", j, err))
 	}
 	version := filepath.Base(filepath.Dir(os.Args[0]))
-	st, _ := loadState(l.KeeperFile())
+	st, _ := statefile.Load(l.KeeperFile())
 	dir, _ := os.Getwd()
 	stdin, _ := os.Stdin.Stat()
 	call, _ := json.Marshal(standInCall{Args: os.Args[1:], Version: version, Dir: dir, Env: os.Getenv(driverEnv),
@@ -309,7 +310,7 @@ func (h *harness) waitResult(outcome, stage, code string) *switchlog.Journal {
 type execCall struct {
 	argv    []string
 	journal *switchlog.Journal
-	state   State
+	state   statefile.State
 }
 
 // switchKeeper starts an in-process keeper of version, whose executable is exe
@@ -328,7 +329,7 @@ func switchKeeper(t *testing.T, l layout.Layout, version, exe string, tweak ...f
 				t.Errorf("exec of %s with the arguments %q, the keeper's environment: %v", argv0, argv, slices.Equal(env, os.Environ()))
 			}
 			j, _ := switchlog.Read(l.SwitchJournal())
-			st, _ := loadState(l.KeeperFile())
+			st, _ := statefile.Load(l.KeeperFile())
 			execs <- execCall{argv, j, st}
 			return nil
 		}

@@ -76,13 +76,13 @@ var keeperWays = map[string]string{
 	"core/serverholder.Servers.SpecOf":  "service facts",
 	"layout.Layout.KeeperFile":          "its file",
 	"layout.Layout.KeeperState":         "its file",
-	"keeper.ReadState":                  "its file",
-	"keeper.ReadStateOf":                "its file",
-	"keeper.ReadSpecs":                  "its file",
+	"keeper/statefile.Read":             "its file",
+	"keeper/statefile.ReadOf":           "its file",
+	"keeper/statefile.ReadSpecs":        "its file",
 }
 
 // The packages that are no askers: the keeper, and those that these ways are of.
-var notAsked = set("keeper", "ipc", "core/facts")
+var notAsked = set("keeper", "keeper/statefile", "ipc", "core/facts")
 
 // asksOf notes in found what the package asks of the keeper, each with the place where
 // it first does, and returns the messages whose type cannot be read.
