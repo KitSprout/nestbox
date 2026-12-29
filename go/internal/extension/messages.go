@@ -129,15 +129,7 @@ const (
 	// OpDelivery answers which subscription items bring an extension's
 	// messages into conversations, and which settings would change them.
 	OpDelivery = "extension_delivery"
-	// OpChanged tells the inbox that an extension was added, set, updated or
-	// removed: what waits for it is tried at once, or taken back.
-	OpChanged = "extension_changed"
 )
-
-// ChangedArgs name the extension that changed.
-type ChangedArgs struct {
-	Extension string `json:"extension"`
-}
 
 // What nestbox does next with a message that waits.
 const (

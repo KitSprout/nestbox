@@ -56,16 +56,11 @@ var waits = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time
 // WaitAfter is the wait after the try numbered n, from 1.
 func WaitAfter(n int) time.Duration { return waits[min(max(n, 1), len(waits))-1] }
 
-// Do hands it over once to the extension as row finds it once nobody changes it, the
+// Do hands it over once to the extension as row finds it, the
 // program run with environ, and says how that ended.
 func (h Handing) Do(ctx context.Context, lay layout.Layout, row func(name string) (Row, bool), version string, clk clock.Clock, environ []string) Outcome {
 	host := manifest.ThisHost(version)
 	host.LookPath = manifest.LookPathIn(environ)
-	release, err := TryLockExtension(lay, h.Extension)
-	if err != nil {
-		return Outcome{Later, "it is being updated"}
-	}
-	release()
 	r, there := row(h.Extension)
 	if !there {
 		return Outcome{Later, "it is not installed"}

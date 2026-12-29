@@ -2,13 +2,13 @@ package extension
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -76,7 +76,7 @@ func TestTheHighestVersionTagIsFetchedWithoutItsHistory(t *testing.T) {
 		map[string]string{"tag": "latest"})
 	g := Git{Env: gitEnv(home)}
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	f, rep := g.Get(lay, "file://"+repo, "", manifest.ThisHost("0.3.0"))
+	f, rep := g.Get(context.Background(), lay, "file://"+repo, "", manifest.ThisHost("0.3.0"))
 	if f == nil || !rep.OK() || f.Version != "1.10.0" || rep.Manifest.Version != "1.10.0" {
 		t.Fatalf("got %+v %+v", f, rep)
 	}
@@ -89,6 +89,9 @@ func TestTheHighestVersionTagIsFetchedWithoutItsHistory(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(lay.ExtensionVersion("fetched", "1.10.0"), "go")); err != nil {
 		t.Errorf("not placed: %v", err)
 	}
+	if f.Discard(); len(Copies(lay)) != 0 {
+		t.Errorf("a copy stays: %v", Copies(lay))
+	}
 	if entries, _ := os.ReadDir(lay.Extensions()); len(entries) != 1 {
 		t.Errorf("something is left beside it: %v", entries)
 	}
@@ -100,7 +103,7 @@ func TestAManifestThatNamesAnotherVersionThanItsTagIsSaid(t *testing.T) {
 	repo := filepath.Join(home, "wrong")
 	gitRepo(t, repo, map[string]string{manifest.File: manifestOf("1.0.0"), "go": "#!/bin/sh\n", "tag": "v1.0.1"})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	f, rep := Git{Env: gitEnv(home)}.Get(lay, "file://"+repo, "", manifest.ThisHost("0.3.0"))
+	f, rep := Git{Env: gitEnv(home)}.Get(context.Background(), lay, "file://"+repo, "", manifest.ThisHost("0.3.0"))
 	if f == nil || rep.OK() || rep.Problems[0] != "its manifest says version 1.0.0, its tag v1.0.1" {
 		t.Errorf("%+v", rep)
 	}
@@ -116,11 +119,11 @@ func TestWhatCannotBeFetchedIsSaid(t *testing.T) {
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 	g := Git{Env: gitEnv(home)}
 	address := "file://" + filepath.Join(home, "untagged")
-	if _, rep := g.Get(lay, address, "", manifest.ThisHost("0.3.0")); len(rep.Problems) != 1 ||
+	if _, rep := g.Get(context.Background(), lay, address, "", manifest.ThisHost("0.3.0")); len(rep.Problems) != 1 ||
 		rep.Problems[0] != address+" has no tag that names a version, as v1.0.0" {
 		t.Errorf("no version tag: %+v", rep)
 	}
-	if _, rep := g.Get(lay, "file://"+filepath.Join(home, "none"), "", manifest.ThisHost("0.3.0")); len(rep.Problems) != 1 ||
+	if _, rep := g.Get(context.Background(), lay, "file://"+filepath.Join(home, "none"), "", manifest.ThisHost("0.3.0")); len(rep.Problems) != 1 ||
 		!strings.HasPrefix(rep.Problems[0], "git ls-remote failed: ") {
 		t.Errorf("no repository: %+v", rep)
 	}
@@ -131,7 +134,7 @@ func TestWhatCannotBeFetchedIsSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.Env = append(g.Env, "GIT_CONFIG_GLOBAL="+config)
-	if _, rep := g.Get(lay, signed, "", manifest.ThisHost("0.3.0")); len(rep.Problems) != 1 ||
+	if _, rep := g.Get(context.Background(), lay, signed, "", manifest.ThisHost("0.3.0")); len(rep.Problems) != 1 ||
 		rep.Problems[0] != "https://example.invalid/you/nestbox-x has no tag that names a version, as v1.0.0" {
 		t.Errorf("the token is shown: %+v", rep)
 	}
@@ -140,80 +143,6 @@ func TestWhatCannotBeFetchedIsSaid(t *testing.T) {
 		t.Errorf("without git: %v", err)
 	}
 	if entries, _ := os.ReadDir(lay.Extensions()); len(entries) != 0 {
-		t.Errorf("something is left: %v", entries)
-	}
-}
-
-func TestAnUpdateKeepsOnePreviousVersionAndItsData(t *testing.T) {
-	home := t.TempDir()
-	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	write := func(path, text string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	read := func(path string) string { b, _ := os.ReadFile(path); return string(b) }
-	for _, v := range []string{"1.0.0", "1.1.0", "1.2.0"} {
-		write(filepath.Join(lay.ExtensionVersion("xx", v), manifest.File), v)
-	}
-	rec := Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0"}
-	write(filepath.Join(lay.ExtensionData("xx"), "n"), "one")
-	rec, err := Advance(lay, "xx", rec, "1.1.0", "uv", saves(lay, "xx"))
-	if err != nil || rec.Version != "1.1.0" || rec.Previous != "1.0.0" || rec.Environment != "uv" || read(filepath.Join(lay.ExtensionDataPrev("xx"), "n")) != "one" {
-		t.Fatalf("advance: %+v %v", rec, err)
-	}
-	write(filepath.Join(lay.ExtensionData("xx"), "n"), "two")
-	if rec, err = Advance(lay, "xx", rec, "1.2.0", "pip", saves(lay, "xx")); err != nil || rec.Previous != "1.1.0" || rec.PreviousEnvironment != "uv" || read(filepath.Join(lay.ExtensionDataPrev("xx"), "n")) != "two" {
-		t.Fatalf("advance again: %+v %v", rec, err)
-	}
-	if _, err := os.Stat(lay.ExtensionVersion("xx", "1.0.0")); !os.IsNotExist(err) {
-		t.Errorf("the version before the previous one stays: %v", err)
-	}
-	write(filepath.Join(lay.ExtensionData("xx"), "n"), "three")
-	if rec, err = Back(lay, "xx", rec, saves(lay, "xx")); err != nil || rec.Version != "1.1.0" || rec.Previous != "1.2.0" ||
-		rec.Environment != "uv" || rec.PreviousEnvironment != "pip" ||
-		read(filepath.Join(lay.ExtensionData("xx"), "n")) != "two" || read(filepath.Join(lay.ExtensionDataPrev("xx"), "n")) != "three" {
-		t.Fatalf("back: %+v %v", rec, err)
-	}
-	if rec, err = Back(lay, "xx", rec, saves(lay, "xx")); err != nil || rec.Version != "1.2.0" || read(filepath.Join(lay.ExtensionData("xx"), "n")) != "three" {
-		t.Errorf("back again: %+v %v", rec, err)
-	}
-	if x, err := open(lay, manifest.ThisHost("0.3.0"), "xx"); err != nil || x.Record.Version != "1.2.0" || x.Record.Previous != "1.1.0" {
-		t.Errorf("the record: %+v %v", x, err)
-	}
-}
-
-func TestAFailedCopyKeepsTheDataBeforeTheUpdate(t *testing.T) {
-	home := t.TempDir()
-	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	data, prev := lay.ExtensionData("xx"), lay.ExtensionDataPrev("xx")
-	if err := os.MkdirAll(data, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(data, "n"), []byte("one"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	rec, err := Advance(lay, "xx", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0"}, "1.1.0", "", saves(lay, "xx"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(filepath.Join(data, "pipe"), 0o600); err != nil { // a pipe is not copied
-		t.Skip(err)
-	}
-	if _, err := Advance(lay, "xx", rec, "1.2.0", "", saves(lay, "xx")); err == nil {
-		t.Fatal("the copy did not fail")
-	}
-	if b, err := os.ReadFile(filepath.Join(prev, "n")); err != nil || string(b) != "one" {
-		t.Errorf("data.prev: %q %v", b, err)
-	}
-	if x, err := open(lay, manifest.ThisHost("0.3.0"), "xx"); err != nil || x.Record.Version != "1.1.0" || x.Record.Previous != "1.0.0" {
-		t.Errorf("the record: %+v %v", x, err)
-	}
-	if entries, _ := os.ReadDir(lay.Extension("xx")); len(entries) != 2 {
 		t.Errorf("something is left: %v", entries)
 	}
 }
@@ -259,7 +188,7 @@ func TestTheTagIsFetchedNotABranchOfTheSameName(t *testing.T) {
 		map[string]string{"go": "#!/bin/sh\necho branch\n", "branch": "v1.0.0"})
 	g := Git{Env: gitEnv(home)}
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	f, rep := g.Get(lay, "file://"+repo, "1.0.0", manifest.ThisHost("0.3.0")) // asked for by name
+	f, rep := g.Get(context.Background(), lay, "file://"+repo, "1.0.0", manifest.ThisHost("0.3.0")) // asked for by name
 	if f == nil || !rep.OK() {
 		t.Fatalf("%+v", rep)
 	}
@@ -296,13 +225,13 @@ func TestAFetchThatHangsIsEndedWithWhatItStartedAndLeavesNothing(t *testing.T) {
 	g := Git{Clock: clk, Env: append(gitEnv(home), "GIT_SSH_COMMAND=sleep 60 & echo $! > '"+pid+"'; wait; :")}
 	done := make(chan manifest.Report)
 	go func() {
-		_, rep := g.Get(lay, "ssh://git@example.com/you/nestbox-x", "1.0.0", manifest.ThisHost("0.3.0"))
+		_, rep := g.Get(context.Background(), lay, "ssh://git@example.com/you/nestbox-x", "1.0.0", manifest.ThisHost("0.3.0"))
 		done <- rep
 	}()
 	left := child(t, line()) // once git runs
 	clk.BlockUntil(1)
 	start := clock.Real().Now()
-	clk.Advance(fetchLimit)
+	clk.Advance(FetchLimit)
 	rep := <-done
 	// The program git started holds git's output open: had it stayed, Get
 	// would have waited out gitStopWait.

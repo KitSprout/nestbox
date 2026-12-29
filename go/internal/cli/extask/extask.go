@@ -70,6 +70,10 @@ type Asker struct {
 	// Service: the menu of an installed extension has the row that turns its
 	// background service on or off.
 	Service bool
+	// New, when not nil, are the labels of the rows that the menu has: those that an
+	// update brings. With the folders it sends to come the rows of how its messages
+	// come in.
+	New []string
 }
 
 // Heard takes in where and how the extension's messages come in now.
@@ -97,7 +101,7 @@ const Manual = ""
 
 // Everywhere lets Claude run an action in every conversation; what adding
 // gives.
-var Everywhere = extension.Allowed{All: true}
+var Everywhere = extension.Everywhere
 
 // Defaults are the answers of an extension added without changing
 // anything; missing are the questions of the settings that have no value
@@ -133,14 +137,14 @@ func (k Asker) Defaults(m *manifest.Manifest) (a Answers, missing []string) {
 // Rows are the answers as a label and a value each, as the menu shows them.
 func (k Asker) Rows(m *manifest.Manifest, a Answers) [][2]string {
 	var rows [][2]string
-	for _, s := range m.Settings {
+	for _, s := range k.settings(m) {
 		v, ok := a.Settings[s.Key]
 		rows = append(rows, [2]string{s.Ask, extension.SettingShown(s, v, ok, k.Home)})
 	}
-	for _, c := range m.Actions() {
+	for _, c := range k.actions(m) {
 		rows = append(rows, [2]string{"Claude can " + c.Brief, extension.WhoShown(a.Allowed[c.Name])})
 	}
-	return append(append(append(rows, messageRows(m, a)...), reportRow(m, a)...), serviceRow(a)...)
+	return append(append(append(rows, k.shown(messageRows(m, a))...), k.shown(reportRow(m, a))...), k.shown(serviceRow(a))...)
 }
 
 // runsService is the row of the background service.
@@ -235,40 +239,69 @@ func (k Asker) Yes(question string) bool {
 // user cancelled, or the keys ended.
 func (k Asker) Menu(name string, m *manifest.Manifest, x *extension.Installed) (Answers, bool) {
 	n := &asked{Menu: menu.New(k.Keys, k.Screen), k: k, m: m, x: x}
-	n.a, _ = k.Defaults(m)
-	if x != nil {
-		n.a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Sending: n.a.Sending, Report: n.a.Report}
-		for _, s := range m.Settings {
-			if v, ok := x.Value(s); ok {
-				n.a.Settings[s.Key] = v
-				if s.Secret {
-					n.a.Settings[s.Key] = extension.KeptSecret
-				}
-			}
-		}
-		for _, c := range m.Actions() {
-			n.a.Allowed[c.Name] = x.Record.Allowed[c.Name]
-		}
-		if m.Messages != nil && x.Record.Messages != nil {
-			s := x.Record.Sending()
-			s.Credential = ""
-			n.a.Sending = &s
-			n.a.Delivery, n.a.Every = k.Present(s.Folders)
-		}
-		switch now := x.Record.Report; {
-		case n.a.Report == nil:
-		case now != nil:
-			n.a.Report = &manifest.ReportChoice{On: now.On, Live: now.Live, Every: now.Every}
-		default:
-			n.a.Report.On = k.Gains
-		}
-		if k.Service && m.Service != nil {
-			off := x.Record.ServiceOff || x.ServiceHeld() // one its folder gained is off until allowed
-			n.a.ServiceOff = &off
-		}
+	if x == nil {
+		n.a, _ = k.Defaults(m)
+	} else {
+		n.a = k.Now(m, x)
 	}
 	defer n.Close()
 	return n.a, n.main(name)
+}
+
+// Now are the answers of an installed extension as it is.
+func (k Asker) Now(m *manifest.Manifest, x *extension.Installed) Answers {
+	a, _ := k.Defaults(m)
+	a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Sending: a.Sending, Report: a.Report}
+	for _, s := range m.Settings {
+		if v, ok := x.Value(s); ok {
+			a.Settings[s.Key] = v
+			if s.Secret {
+				a.Settings[s.Key] = extension.KeptSecret
+			}
+		}
+	}
+	for _, c := range m.Actions() {
+		a.Allowed[c.Name] = x.Record.Allowed[c.Name]
+	}
+	if m.Messages != nil && x.Record.Messages != nil {
+		s := x.Record.Sending()
+		s.Credential = ""
+		a.Sending = &s
+		a.Delivery, a.Every = k.Present(s.Folders)
+	}
+	switch now := x.Record.Report; {
+	case a.Report == nil:
+	case now != nil:
+		a.Report = &manifest.ReportChoice{On: now.On, Live: now.Live, Every: now.Every}
+	default:
+		a.Report.On = k.Gains
+	}
+	if k.Service && m.Service != nil {
+		off := x.Record.ServiceOff || x.ServiceHeld() && !k.Gains // one its folder gained is off until allowed
+		a.ServiceOff = &off
+	}
+	return a
+}
+
+// has says whether the menu has the row of the label.
+func (k Asker) has(label string) bool {
+	if label == comesIn || label == timedAt {
+		label = sendsTo
+	}
+	return k.New == nil || slices.Contains(k.New, label)
+}
+
+// settings, actions and shown are those rows that the menu has.
+func (k Asker) settings(m *manifest.Manifest) []manifest.Setting {
+	return slices.DeleteFunc(slices.Clone(m.Settings), func(s manifest.Setting) bool { return !k.has(s.Ask) })
+}
+
+func (k Asker) actions(m *manifest.Manifest) []manifest.Command {
+	return slices.DeleteFunc(m.Actions(), func(c manifest.Command) bool { return !k.has("Claude can " + c.Brief) })
+}
+
+func (k Asker) shown(rows [][2]string) [][2]string {
+	return slices.DeleteFunc(rows, func(r [2]string) bool { return !k.has(r[0]) })
 }
 
 // asked is one extension's menu being shown.
@@ -285,14 +318,14 @@ const mainHint = "↑↓ move · Enter change or choose · Esc cancel"
 // main runs the menu's first screen; true when the user chose to add or
 // save.
 func (n *asked) main(name string) bool {
-	acts := n.m.Actions()
-	plain := len(n.m.Settings) + len(acts)
+	acts, settings := n.k.actions(n.m), n.k.settings(n.m)
+	plain := len(settings) + len(acts)
 	// The rows of the messages grow or shrink with what is chosen there.
 	var report, service, rows int
 	bounds := func() {
-		report = plain + len(messageRows(n.m, n.a))
-		service = report + len(reportRow(n.m, n.a))
-		rows = service + len(serviceRow(n.a))
+		report = plain + len(n.k.shown(messageRows(n.m, n.a)))
+		service = report + len(n.k.shown(reportRow(n.m, n.a)))
+		rows = service + len(n.k.shown(serviceRow(n.a)))
 	}
 	bounds()
 	done, cur := "Save", 0
@@ -306,20 +339,20 @@ func (n *asked) main(name string) bool {
 	for {
 		bounds()
 		p := textfmt.Page{At: &at}
-		for i, s := range n.m.Settings {
+		for i, s := range settings {
 			v, ok := n.a.Settings[s.Key]
 			p.List = append(p.List, menu.Row(cur == i, s.Ask, extension.SettingShown(s, v, ok, n.k.Home)))
 		}
 		for i, c := range acts {
-			p.List = append(p.List, menu.Row(cur == len(n.m.Settings)+i, "Claude can "+c.Brief, extension.WhoShown(n.a.Allowed[c.Name])))
+			p.List = append(p.List, menu.Row(cur == len(settings)+i, "Claude can "+c.Brief, extension.WhoShown(n.a.Allowed[c.Name])))
 		}
-		for i, row := range messageRows(n.m, n.a) {
+		for i, row := range n.k.shown(messageRows(n.m, n.a)) {
 			p.List = append(p.List, menu.Row(cur == plain+i, row[0], row[1]))
 		}
-		for _, row := range reportRow(n.m, n.a) {
+		for _, row := range n.k.shown(reportRow(n.m, n.a)) {
 			p.List = append(p.List, menu.Row(cur == report, row[0], row[1]))
 		}
-		for _, row := range serviceRow(n.a) {
+		for _, row := range n.k.shown(serviceRow(n.a)) {
 			p.List = append(p.List, menu.Row(cur == service, row[0], row[1]))
 		}
 		if note != "" {
@@ -335,19 +368,19 @@ func (n *asked) main(name string) bool {
 			return false
 		case menu.Enter, menu.Space:
 			switch {
-			case cur < len(n.m.Settings):
-				n.setting(n.m.Settings[cur])
+			case cur < len(settings):
+				n.setting(settings[cur])
 			case cur < plain:
-				n.claude(acts[cur-len(n.m.Settings)])
+				n.claude(acts[cur-len(settings)])
 			case cur < report:
-				n.messages(name, messageRows(n.m, n.a)[cur-plain][0])
+				n.messages(name, n.k.shown(messageRows(n.m, n.a))[cur-plain][0])
 			case cur < service:
 				n.report(name)
 			case cur < rows:
 				n.service()
 			case cur == rows:
-				if i := n.firstMissing(); i >= 0 {
-					note, cur = n.m.Settings[i].Ask+" needs a value first.", i
+				if i := n.firstMissing(settings); i >= 0 {
+					note, cur = settings[i].Ask+" needs a value first.", i
 					continue
 				}
 				if n.a.Sending != nil && n.m.Messages.Send != "" && len(n.a.Sending.Folders) == 0 {
@@ -378,8 +411,8 @@ func (n *asked) service() {
 
 // firstMissing is the first setting that needs a value and has none; -1:
 // none.
-func (n *asked) firstMissing() int {
-	return slices.IndexFunc(n.m.Settings, func(s manifest.Setting) bool {
+func (n *asked) firstMissing(settings []manifest.Setting) int {
+	return slices.IndexFunc(settings, func(s manifest.Setting) bool {
 		_, ok := n.a.Settings[s.Key]
 		return !ok && !s.Optional
 	})
@@ -581,85 +614,6 @@ func (n *asked) modes() string {
 			"Automatic and Ask first come in at the next turn there."
 	}
 	return out
-}
-
-// Carry carries the settings and what Claude may run of the installed
-// extension x over to the manifest m of another version: rec, with every
-// action m adds allowed as adding does, y the extension as it would be, now
-// the values then. asks: m adds an action or a setting without a value;
-// missing is the question of the first such setting.
-func Carry(x *extension.Installed, m *manifest.Manifest) (rec extension.Record, y *extension.Installed, now Answers, missing string, asks bool) {
-	rec = extension.Carry(x.Record, m)
-	for _, c := range m.Actions() {
-		if _, known := rec.Allowed[c.Name]; !known {
-			rec.Allowed[c.Name], asks = Everywhere, true
-		}
-	}
-	now = Answers{Settings: map[string]string{}, Allowed: rec.Allowed}
-	if m.Messages != nil {
-		// What it sends or takes from this version on is asked for.
-		s, gains := gained(rec.Messages, m)
-		if rec.Messages != nil {
-			rec.Messages = &s
-		}
-		if gains {
-			asks, now.Sending = true, &s
-			if m.Messages.Send != "" && len(s.Folders) == 0 {
-				missing = sendsTo
-			}
-		}
-	}
-	if m.Report != nil {
-		if now.Report = rec.Report; now.Report == nil {
-			c := m.Report.Proposed()
-			asks, now.Report = true, &c
-		}
-	}
-	if GainsService(x, m) {
-		asks = true
-	}
-	y = x.With(m, rec)
-	for _, s := range m.Settings {
-		v, ok := y.Value(s)
-		switch {
-		case ok && s.Secret:
-			now.Settings[s.Key] = extension.KeptSecret
-		case ok:
-			now.Settings[s.Key] = v
-		case !s.Optional && missing == "":
-			asks, missing = true, s.Ask
-		}
-	}
-	return rec, y, now, missing, asks
-}
-
-// ServiceText is the permission an extension's background service needs.
-var ServiceText = manifest.ServiceCapability.Permission[0]
-
-// GainsService says whether the manifest m brings the installed extension x
-// a background service it did not have.
-func GainsService(x *extension.Installed, m *manifest.Manifest) bool {
-	return m.Service != nil && (x.Manifest == nil || x.Manifest.Service == nil)
-}
-
-// gained is what the user chose for an extension's messages, old, nil when it
-// had none, carried over to the manifest m, and whether m sends or takes
-// what it did not before.
-func gained(old *extension.Sending, m *manifest.Manifest) (s extension.Sending, gains bool) {
-	now := m.Messages.Subscribe
-	if old == nil {
-		return extension.Sending{Handling: extension.HandlingData, From: extension.TakesFrom(m), Subscribe: now, Inbox: m.Inbox}, true
-	}
-	s = old.Under(m.Messages)
-	for _, t := range now {
-		gains = gains || !manifest.Takes(old.Subscribe, t.Kind)
-	}
-	if manifest.Takes(now, manifest.TakesMessage) && !manifest.Takes(old.Subscribe, manifest.TakesMessage) {
-		s.From = extension.TakesFrom(m)
-	}
-	s.Subscribe, s.Inbox = now, m.Inbox
-	gains = gains || m.Inbox != nil && old.Inbox == nil
-	return s, gains || m.Messages.Send != "" && len(old.Folders) == 0
 }
 
 // Describe shows what an extension is before anything is asked: name, as

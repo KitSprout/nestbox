@@ -31,7 +31,6 @@ type messagesWarden struct {
 	sent      []extension.APISendArgs
 	duplicate bool // the message was taken before
 	refuse    *api.Error
-	changed   []string // the extensions the inbox was told of
 }
 
 func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
@@ -40,8 +39,6 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 	}
 	reply := func(v any) (api.Response, error) { return api.Reply(v) }
 	switch req.Op {
-	case extension.OpServiceStop:
-		return api.Reply(struct{}{})
 	case extension.OpDelivery:
 		var a extension.DeliveryArgs
 		_ = req.DecodeArgs(&a)
@@ -70,11 +67,6 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 	case "changes_confirm":
 		w.confirm++
 		return reply(map[string]any{"id": "chg-1", "state": "applied"})
-	case extension.OpChanged:
-		var a extension.ChangedArgs
-		_ = req.DecodeArgs(&a)
-		w.changed = append(w.changed, a.Extension)
-		return reply(struct{}{})
 	case extension.OpAPISend:
 		var a extension.APISendArgs
 		_ = req.DecodeArgs(&a)
@@ -277,8 +269,8 @@ func TestAnExtensionThatOnlyTakesMessagesAsksWhoMaySendToItAndNoFolder(t *testin
 		t.Fatalf("add: %d %q\n%s", code, errOut, out)
 	}
 	s, ok := coretest.SendingOf(env.Layout, "ci")
-	if !ok || !s.From.All || !manifest.Takes(s.Subscribe, manifest.TakesReply) || strings.Join(w.changed, " ") != "ci" {
-		t.Fatalf("the record: %+v %v, told %v", s, ok, w.changed)
+	if !ok || !s.From.All || !manifest.Takes(s.Subscribe, manifest.TakesReply) {
+		t.Fatalf("the record: %+v %v", s, ok)
 	}
 	// Only one folder's sessions may send to it.
 	if code, out, errOut := inMenu(env, enter+down+enter+down+" "+enter+down+enter, "extensions", "set", "ci"); code != 0 {
@@ -375,10 +367,9 @@ var chatHead = extdir.Head("chat", "1.0.0", "b") + `, "commands": [{"name": "go"
 
 const chatTake = `"subscribe": [{"kind": "message", "run": ["./take.sh"]}]`
 
-// The warden is told of an extension in place that its author changed to a number
-// of which nothing is run, so that it stops what still runs; what the user chose
-// for it stays.
-func TestUpdateAndSetTellTheWardenOfAnExtensionThatRests(t *testing.T) {
+// An extension in place that its author changed to a number of which nothing is run
+// says so, and what the user chose for it stays.
+func TestUpdateAndSetSayThatAnExtensionRests(t *testing.T) {
 	for _, command := range []string{"update", "set"} {
 		env := demo(t, nil)
 		w := &messagesWarden{into: []string{"web"}}
@@ -389,9 +380,6 @@ func TestUpdateAndSetTellTheWardenOfAnExtensionThatRests(t *testing.T) {
 		code, _, errOut := manage(env, nil, "extensions", command, "chat")
 		if code != 1 || !strings.Contains(errOut, "chat cannot be used: it asks for messages, which this version of nestbox does not run yet") {
 			t.Errorf("%s: %d %q", command, code, errOut)
-		}
-		if len(w.changed) == 0 {
-			t.Errorf("%s did not tell the warden", command)
 		}
 		if s, ok := coretest.SendingOf(env.Layout, "chat"); !ok || len(s.Folders) != 1 {
 			t.Errorf("%s: what was chosen is %+v", command, s)
@@ -412,8 +400,8 @@ func TestAnExtensionInPlaceWhoseManifestHasNoMessagesAnyMoreLosesWhatWasChosenFo
 	if s, ok := coretest.SendingOf(env.Layout, "chat"); ok {
 		t.Errorf("it may still send and take: %+v", s)
 	}
-	if len(w.saved) != 1 || len(w.changed) == 0 {
-		t.Errorf("the subscription and the inbox: saved %v, told of %v", w.saved, w.changed)
+	if len(w.saved) != 1 {
+		t.Errorf("the subscription: saved %v", w.saved)
 	}
 }
 
@@ -467,14 +455,19 @@ func TestARefusedRemovalTouchesNoSubscription(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	release, err := extension.TryLockExtension(env.Layout, "nightly")
-	if err != nil {
-		t.Fatal(err)
+	// Changed while the question stands.
+	env.Terminal = true
+	var out, errb safeBuffer
+	env.Stdout, env.Stderr = &out, &errb
+	env.Stdin = &typist{out: &out, err: &errb, lines: []func(string) string{func(string) string {
+		if err := coretest.ChangeExtension(env.Layout, "nightly", func(r *extension.Row) { r.Revision++ }); err != nil {
+			t.Fatal(err)
+		}
+		return "y\n"
+	}}}
+	if code := Run(env, []string{"extensions", "remove", "nightly"}); code != 1 || !strings.Contains(errb.String(), "was changed meanwhile") || len(w.saved) != 0 {
+		t.Errorf("%d %q, saved %q", code, errb.String(), w.saved)
 	}
-	if code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "nightly"); code != 1 || !strings.Contains(errOut, "is being prepared") || len(w.saved) != 0 {
-		t.Errorf("%d %q, saved %q", code, errOut, w.saved)
-	}
-	release()
 	if code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "nightly"); code != 0 || len(w.saved) != 1 {
 		t.Errorf("%d %q, saved %q", code, errOut, w.saved)
 	}

@@ -1,6 +1,7 @@
 package extension
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,8 +29,11 @@ func loopedData(t *testing.T) layout.Layout {
 
 func TestAnUpdateStopsWhenTheDataCannotBeRead(t *testing.T) {
 	lay := loopedData(t)
-	if _, err := Advance(lay, "x", Record{Version: "1.0.0"}, "1.1.0", "", saves(lay, "x")); err == nil {
-		t.Fatal("advanced over data it could not read")
+	if err := BeginMove(lay, "x", MoveUpdate); err == nil {
+		t.Fatal("began over data it could not read")
+	}
+	if _, err := EndMove(lay, "x", MoveUpdate); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(lay.ExtensionDataPrev("x"), "kept")); err != nil {
 		t.Errorf("data.prev lost: %v", err)
@@ -46,5 +50,174 @@ func TestDataThatCannotBeReadCountsAsKept(t *testing.T) {
 	}
 	if _, err := os.Lstat(lay.ExtensionData("x")); err != nil {
 		t.Errorf("the folder with the data went: %v", err)
+	}
+}
+
+func put(t *testing.T, dir, text string) {
+	t.Helper()
+	if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "is"), []byte(text), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func holds(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "is"))
+	if err != nil {
+		return "nothing"
+	}
+	return string(b)
+}
+
+// A move that is cut off anywhere is settled by its note: until the version is switched
+// the data is as it was, and from then on each version has its own. Settling it is cut
+// off anywhere too.
+func TestAMoveIsSettledFromWhereverItWasCutOff(t *testing.T) {
+	t.Parallel()
+	type at = map[string]string // what each folder holds; "" for an empty one
+	for name, c := range map[string]struct {
+		moving     string
+		found      at
+		data, prev string
+		aside      string
+	}{
+		"update, noted":                          {MoveUpdate, at{"data": "new", "data.prev": "older"}, "new", "older", ""},
+		"update, half copied":                    {MoveUpdate, at{"data": "new", "data.copy": "ha", "data.prev": "older"}, "new", "older", ""},
+		"update, switched":                       {Switched(MoveUpdate), at{"data": "new", "data.copy": "new", "data.prev": "older"}, "new", "new", ""},
+		"update, switched, the older gone":       {Switched(MoveUpdate), at{"data": "new", "data.copy": "new"}, "new", "new", ""},
+		"update, all done":                       {Switched(MoveUpdate), at{"data": "new", "data.prev": "new"}, "new", "new", ""},
+		"back, noted":                            {MoveBack, at{"data": "new", "data.prev": "old"}, "new", "old", ""},
+		"back, set aside":                        {MoveBack, at{"data.copy": "new", "data.prev": "old"}, "new", "old", ""},
+		"back, set aside, a program wrote":       {MoveBack, at{"data": "stray", "data.copy": "new", "data.prev": "old"}, "new", "old", "stray"},
+		"back, switched":                         {Switched(MoveBack), at{"data.copy": "new", "data.prev": "old"}, "old", "new", ""},
+		"back, switched, a program wrote":        {Switched(MoveBack), at{"data": "stray", "data.copy": "new", "data.prev": "old"}, "old", "new", "stray"},
+		"back, the older data there":             {Switched(MoveBack), at{"data": "old", "data.copy": "new"}, "old", "new", ""},
+		"back, all done":                         {Switched(MoveBack), at{"data": "old", "data.prev": "new"}, "old", "new", ""},
+		"back, switched, the older one had none": {Switched(MoveBack), at{"data.copy": "new"}, "nothing", "new", ""},
+	} {
+		home := t.TempDir()
+		lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+		for dir, text := range c.found {
+			put(t, filepath.Join(lay.Extension("x"), dir), text)
+		}
+		aside, err := EndMove(lay, "x", c.moving)
+		again, err2 := EndMove(lay, "x", c.moving) // cut off before its note went
+		if err != nil || err2 != nil || again != "" {
+			t.Errorf("%s: %v %v %q", name, err, err2, again)
+		}
+		if d, p := holds(lay.ExtensionData("x")), holds(lay.ExtensionDataPrev("x")); d != c.data || p != c.prev {
+			t.Errorf("%s: the data is %s, of before %s", name, d, p)
+		}
+		if there(dataCopy(lay, "x")) {
+			t.Errorf("%s: the copy stays", name)
+		}
+		if c.aside != "" && holds(aside) != c.aside || c.aside == "" && aside != "" {
+			t.Errorf("%s: put aside in %q", name, aside)
+		}
+	}
+}
+
+func TestAMoveKeepsTheDataOfBothVersions(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	do := func(moving string) {
+		t.Helper()
+		if err := BeginMove(lay, "x", moving); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := EndMove(lay, "x", Switched(moving)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	do(MoveUpdate) // one that has no data yet
+	put(t, lay.ExtensionData("x"), "one")
+	do(MoveUpdate)
+	put(t, lay.ExtensionData("x"), "two")
+	shut := filepath.Join(lay.ExtensionDataPrev("x"), "shut")
+	if err := errors.Join(os.Mkdir(shut, 0o700), os.WriteFile(filepath.Join(shut, "x"), nil, 0o400), os.Chmod(shut, 0o500)); err != nil {
+		t.Fatal(err)
+	}
+	do(MoveBack)
+	if d, p := holds(lay.ExtensionData("x")), holds(lay.ExtensionDataPrev("x")); d != "one" || p != "two" {
+		t.Errorf("back: %s %s", d, p)
+	}
+	do(MoveBack)
+	do(MoveUpdate) // over a folder that is only for reading
+	if d, p := holds(lay.ExtensionData("x")), holds(lay.ExtensionDataPrev("x")); d != "two" || p != "two" {
+		t.Errorf("forward again: %s %s", d, p)
+	}
+	_ = os.Chmod(filepath.Join(lay.ExtensionData("x"), "shut"), 0o700)
+	_ = os.Chmod(filepath.Join(lay.ExtensionDataPrev("x"), "shut"), 0o700)
+}
+
+// The code of a version that was placed is taken back from wherever that was cut off,
+// and the same version from before, to which --back goes, is there as it was.
+func TestWhatWasPlacedIsTakenBackAndNothingElse(t *testing.T) {
+	t.Parallel()
+	for name, prepare := range map[string]func(t *testing.T, lay layout.Layout, f Fetched){
+		"before it was placed": func(*testing.T, layout.Layout, Fetched) {},
+		"with that of before away": func(t *testing.T, lay layout.Layout, f Fetched) {
+			move(t, lay.ExtensionVersion("x", "1.1.0"), before(lay, "x", "1.1.0"))
+		},
+		"placed": func(t *testing.T, lay layout.Layout, f Fetched) {
+			if err := f.Place(lay, "x"); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"placed and taken away again": func(t *testing.T, lay layout.Layout, f Fetched) {
+			if err := f.Place(lay, "x"); err != nil {
+				t.Fatal(err)
+			}
+			move(t, lay.ExtensionVersion("x", "1.1.0"), lay.ExtensionVersion("x", unusedPrefix+"1"))
+		},
+		"taken back already": func(t *testing.T, lay layout.Layout, f Fetched) {
+			if err := errors.Join(f.Place(lay, "x"), UndoPlace(lay, "x", "1.1.0", "1.0.0", f.Copy())); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		home := t.TempDir()
+		lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+		put(t, lay.ExtensionVersion("x", "1.0.0"), "in use")
+		put(t, lay.ExtensionVersion("x", "1.1.0"), "before")
+		f := CopyOf(filepath.Join(lay.Extensions(), fetchPrefix+"1"), "1.1.0")
+		put(t, f.Dir, "new")
+		prepare(t, lay, f)
+		if err := UndoPlace(lay, "x", "1.1.0", "1.0.0", f.Copy()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if a, b := holds(lay.ExtensionVersion("x", "1.0.0")), holds(lay.ExtensionVersion("x", "1.1.0")); a != "in use" || b != "before" {
+			t.Errorf("%s: %s, %s", name, a, b)
+		}
+		if left, _ := os.ReadDir(lay.ExtensionVersion("x", "")); len(left) != 2 || there(f.Copy()) {
+			t.Errorf("%s: beside them %v", name, left)
+		}
+	}
+	// One that is not added leaves nothing.
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	f := CopyOf(filepath.Join(lay.Extensions(), fetchPrefix+"1"), "1.1.0")
+	put(t, f.Dir, "new")
+	if err := errors.Join(f.Place(lay, "x"), UndoPlace(lay, "x", "1.1.0", "", f.Copy())); err != nil || there(lay.Extension("x")) {
+		t.Errorf("%v, its folder stays: %v", err, there(lay.Extension("x")))
+	}
+}
+
+func move(t *testing.T, from, to string) {
+	t.Helper()
+	if err := os.Rename(from, to); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Once the version is in use the one that it replaced goes.
+func TestTheVersionReplacedGoesOnceTheNewOneIsInUse(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	put(t, lay.ExtensionVersion("x", "1.1.0"), "new")
+	put(t, before(lay, "x", "1.1.0"), "before")
+	if err := SettleVersions(lay, "x", "1.1.0"); err != nil || holds(lay.ExtensionVersion("x", "1.1.0")) != "new" || there(before(lay, "x", "1.1.0")) {
+		t.Errorf("%v", err)
 	}
 }

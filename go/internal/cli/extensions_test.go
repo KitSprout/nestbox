@@ -433,8 +433,8 @@ func TestAServiceAFolderGainsAfterItWasAddedRunsOnlyOnceAllowed(t *testing.T) {
 		"pinger  1.0.0  problem  held  its folder gained a background service, which runs once you allow it: run 'nestbox extensions set pinger'  keep in touch\n") {
 		t.Errorf("the list: %d\n%s", code, out)
 	}
-	if code, out, _ := runDemo(env, "extensions", "update", "pinger"); code != 0 ||
-		!strings.Contains(out, "; its background service runs once you allow it: run 'nestbox extensions set pinger'.") {
+	if code, out, _ := manage(env, []string{"n"}, "extensions", "update", "pinger"); code != 0 || !strings.HasPrefix(out, "pinger 1.0.0 adds\n  A background service runs all the time") ||
+		!strings.HasSuffix(out, "Update pinger with these settings? [y/N] Not updated.\n") {
 		t.Errorf("update: %d %q", code, out)
 	}
 	// The menu says what it needs and starts with it off.
@@ -465,6 +465,9 @@ func TestARemovalWhoseFilesCannotBeDeletedSaysSoAndIsDoneLater(t *testing.T) {
 		t.Fatalf("add: %d %q %q", code, out, errOut)
 	}
 	dir := env.Layout.Extension("pinger")
+	if err := os.MkdirAll(env.Layout.ExtensionDataPrev("pinger"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 package extensions
 
 import (
+	"strconv"
 	"time"
 
 	"nestbox/internal/api"
@@ -18,11 +19,25 @@ type runs struct {
 	c        core.Core
 	book     *book
 	services *services
+	begun    int // the runs answered so far
 }
 
+// movedWait is how long a command waits while the extension's data is moved, which
+// takes a moment as a rule; one that waited as long is refused.
+const movedWait = 5 * time.Second
+
 func newRuns(c core.Core, b *book, s *services) {
-	r := &runs{c, b, s}
+	r := &runs{c: c, book: b, services: s}
 	c.Handle(extension.OpRun, r.asked)
+	c.Handle(extension.OpRunEnded, func(call *core.Call) {
+		var a extension.RunEndedArgs
+		if err := call.Args(&a); err != nil {
+			call.FailErr(err)
+			return
+		}
+		b.use.end(a.Extension, func(x *run) bool { return x.id == a.Run && x.pid == call.Caller.PID })
+		call.Reply(struct{}{})
+	})
 }
 
 // ordered is what the worker made of a request.
@@ -30,7 +45,6 @@ type ordered struct {
 	reply   extension.RunReply
 	refused *api.Error
 	there   bool
-	moving  bool // a command is at work on the extension's files
 }
 
 func (r *runs) asked(call *core.Call) {
@@ -46,22 +60,31 @@ func (r *runs) asked(call *core.Call) {
 			a.Dir = extension.Text(dir) // its tool process stays in the folder the session was opened in
 		}
 	}
-	name, now, lay, folders := a.Extension, r.c.Now(), r.c.Layout(), r.c.Facts().Folders()
-	soon := r.services.changing[name]
 	call.Later()
+	r.services.whenOpen(a.Extension, movedWait, func() { r.order(call, a, who) })
+}
+
+// order answers with the run, once the extension's data is in its place or was waited
+// for as long as may be.
+func (r *runs) order(call *core.Call, a extension.RunArgs, who extension.RunCaller) {
+	name, now, folders := a.Extension, r.c.Now(), r.c.Facts().Folders()
 	reading(r.book, name, nil, nil, func(found []*extension.Installed, h manifest.Host) (o ordered) {
 		if len(found) == 0 {
 			return o
 		}
 		o.there = true
-		if o.moving = extension.Moving(lay, name, now.Before(soon)); o.moving {
-			return o
-		}
 		h.LookPath = manifest.LookPathIn([]string{"PATH=" + string(a.Path)})
 		o.reply, o.refused = found[0].Order(a, who, h, now, folders)
 		return o
 	}, func(o ordered, err error) {
-		refused := r.verdict(a, who, o, soon)
+		refused := r.verdict(a, who, o)
+		if refused == nil {
+			r.begun++
+			o.reply.Run = strconv.Itoa(r.begun)
+			if !r.book.use.begin(name, &run{id: o.reply.Run, what: "nestbox " + name + " " + a.Command, pid: call.Caller.PID}) {
+				refused = extension.Changing(who, name)
+			}
+		}
 		if refused == nil {
 			if id := call.Caller.Session; id != "" {
 				r.c.Notify(installed.NotifyCalled, installed.Called{Extension: name, Session: id})
@@ -81,16 +104,12 @@ func (r *runs) asked(call *core.Call) {
 }
 
 // verdict is why the run is refused all the same, now that the loop has it: what a
-// later reading found counts, which may have ended first, and that a command began to
-// change the extension since the request came, when soon was what was known of that.
-func (r *runs) verdict(a extension.RunArgs, who extension.RunCaller, o ordered, soon time.Time) *api.Error {
+// later reading found counts, which may have ended first.
+func (r *runs) verdict(a extension.RunArgs, who extension.RunCaller, o ordered) *api.Error {
 	latest := r.book.of(a.Extension)
-	since, changing := r.services.changing[a.Extension]
 	switch {
 	case !o.there || latest == nil:
 		return extension.Gone(a.Extension, a.Command)
-	case o.moving || changing && !since.Equal(soon):
-		return extension.Changing(who, a.Extension)
 	case o.refused != nil:
 		return o.refused
 	}

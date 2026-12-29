@@ -27,6 +27,7 @@ type files struct {
 	clk     clock.Clock
 	// rows are the rows as they are now, also for a worker that looks later.
 	rows *atomic.Pointer[map[string]extension.Row]
+	use  *use
 }
 
 func (f files) row(name string) (extension.Row, bool) {
@@ -59,6 +60,11 @@ func (f files) read(name string, env []string) []*extension.Installed {
 }
 
 func (f files) Hand(ctx context.Context, h extension.Handing, environ []string) extension.Outcome {
+	mine := &run{what: "what nestbox hands to it"}
+	if !f.use.begin(h.Extension, mine) {
+		return extension.Outcome{End: extension.Later, Reason: "it is being updated"}
+	}
+	defer f.use.end(h.Extension, func(r *run) bool { return r == mine })
 	return h.Do(ctx, f.lay, f.row, f.version, f.clk, environ)
 }
 
@@ -105,7 +111,7 @@ type book struct {
 func Reader(c core.Core) installed.Extensions { return newBook(c) }
 
 func newBook(c core.Core) *book {
-	b := &book{files: files{c.Layout(), c.Version(), c.Clock(), &atomic.Pointer[map[string]extension.Row]{}}, c: c, one: map[string]int{}}
+	b := &book{files: files{c.Layout(), c.Version(), c.Clock(), &atomic.Pointer[map[string]extension.Row]{}, newUse()}, c: c, one: map[string]int{}}
 	b.rows.Store(&map[string]extension.Row{})
 	b.readNow()
 	return b

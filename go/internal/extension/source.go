@@ -64,8 +64,28 @@ func (s Source) Shown() string {
 	return s.Address
 }
 
-// lockWait is how long a change of the extensions waits for another one.
-const lockWait = 2 * time.Second
+// lockRetry is how often LockExtension looks whether the lock is free.
+const lockRetry = 200 * time.Millisecond
+
+// LockExtension keeps a command of an earlier version, which changed the extension name
+// itself, out until release, waiting for one that runs, as long as it takes; waiting
+// is called once when it starts to wait. The error is ctx's when it ends
+// first.
+func LockExtension(ctx context.Context, lay layout.Layout, clk clock.Clock, name string, waiting func()) (release func(), err error) {
+	for {
+		release, err = fsx.TryLock(lay.ExtensionLock(name))
+		if !errors.Is(err, fsx.ErrLocked) {
+			return release, err
+		}
+		if waiting != nil {
+			waiting()
+			waiting = nil
+		}
+		if err := clock.Sleep(ctx, clk, lockRetry); err != nil {
+			return nil, err
+		}
+	}
+}
 
 // UpdatingError refuses a change of what is stored of the extensions while the
 // switch of nestbox's version Journal may put the stored data back.
@@ -73,38 +93,25 @@ type UpdatingError struct{ Journal *switchlog.Journal }
 
 func (e *UpdatingError) Error() string { return e.Journal.Updating() }
 
-// Lock keeps other changes of the installed extensions out until release, the
-// copy of the stored data that a switch of versions makes among them. Once that
-// has begun nothing is changed: the error is an *UpdatingError. Nor is anything
-// while it cannot be told whether one has.
-func Lock(lay layout.Layout, clk clock.Clock) (release func(), err error) {
-	if err := fsx.EnsureDir(lay.Extensions()); err != nil {
-		return nil, err
-	}
-	release, err = fsx.LockWithin(context.Background(), clk, lay.ExtensionsLock(), lockWait)
-	if errors.Is(err, fsx.ErrLocked) {
-		return nil, errors.New("another command is changing the extensions; try again in a moment")
-	}
-	if err != nil {
-		return nil, err
-	}
+// Unswitched says whether what is stored of the extensions may be changed: the error is
+// an *UpdatingError while a switch of versions may put the stored data back, or why it
+// cannot be told whether one does.
+func Unswitched(lay layout.Layout) error {
 	j, err := switchlog.Risk(lay.SwitchJournal())
-	if err != nil {
-		release()
-		return nil, fmt.Errorf("nothing is changed: %w", err)
+	switch {
+	case err != nil:
+		return fmt.Errorf("nothing is changed: %w", err)
+	case j != nil:
+		return &UpdatingError{j}
 	}
-	if j != nil {
-		release()
-		return nil, &UpdatingError{j}
-	}
-	return release, nil
+	return nil
 }
 
 // Data says whether data of an extension of this name is kept, also where a change that
 // was cut off set it aside. A folder
 // that cannot be read counts as kept, so it is never removed.
 func Data(lay layout.Layout, name string) bool {
-	return holdsData(lay.ExtensionData(name)) || holdsData(foldersOf(lay, name).swap)
+	return holdsData(lay.ExtensionData(name)) || holdsData(foldersOf(lay, name).swap) || holdsData(dataCopy(lay, name)) && !there(lay.ExtensionData(name))
 }
 
 // DataAt is where its data is, in words.

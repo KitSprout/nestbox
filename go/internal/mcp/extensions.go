@@ -86,6 +86,7 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 	do := run.Start(environ)
 	do.Apart, do.Clock = true, s.env.Clock
 	res, err := do.Do(ctx)
+	s.relay.ask(context.WithoutCancel(ctx), extension.OpRunEnded, cid, extension.RunEndedArgs{Extension: x, Run: run.Run}, new(struct{}))
 	switch {
 	case err != nil:
 		return failed(codeExtensionFailed, fmt.Sprintf("%s failed: %v.", name, err))

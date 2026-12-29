@@ -96,7 +96,7 @@ func (m *Module) removalEnded(r confirm.Record) {
 }
 
 func (m *Module) takeAway(a *change.Applying, name string, d details) {
-	m.free(a, name, func() {
+	m.free(a, func() {
 		_, now, there := m.book.Now(name)
 		if there && now.Revision != d.From {
 			a.Refuse(meanwhile(name))
@@ -112,10 +112,7 @@ func (m *Module) takeAway(a *change.Applying, name string, d details) {
 			}
 		}
 		a.Step(stepRemove) // told only once it is so
-		m.files(name, func() error {
-			if m.book.Installed(name) { // added again since
-				return nil
-			}
+		m.files(func() error {
 			return extension.Remove(m.c.Layout(), name)
 		}, func(err error) {
 			if err != nil {

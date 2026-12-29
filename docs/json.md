@@ -406,6 +406,12 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].fetch.next_at` | time or null | `--verbose` | when the next one is due, or tried again |
 | `rows[].fetch.reason` | text or null | by default | why the last one did not end well; null when it did |
 
+## `nestbox extensions add --json`
+
+Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults.
+
+The fields are those of `nestbox backup restore --json`.
+
 ## `nestbox extensions available --json`
 
 List the extensions this version of nestbox adds by name, each with what it is for.

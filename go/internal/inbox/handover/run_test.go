@@ -137,14 +137,6 @@ func TestAnItemWaitsWhileItsExtensionCannotRunAndIsDeclinedOnceItTakesNoSuchThin
 		t.Fatal(err)
 	}
 	try := func() extension.Outcome { return run(context.Background(), reply(), env) }
-	release, err := extension.TryLockExtension(lay, "ci")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if o := try(); o.End != extension.Later || o.Reason != "it is being updated" {
-		t.Errorf("while it is updated: %+v", o)
-	}
-	release()
 	if err := os.Rename(filepath.Join(dir, "take.sh"), filepath.Join(dir, "away")); err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,10 @@ import (
 const Name = "extensions"
 
 // Module declares the extensions' commands.
-type Module struct{ book *book }
+type Module struct {
+	book     *book
+	services *services
+}
 
 // New makes the module.
 func New() *Module { return &Module{} }
@@ -35,7 +38,6 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Noun("extensions", "Extensions: programs of their own that add commands to nestbox.")
 	d.ServiceKind(extension.KindOfService)
 	tables.Declare(d)
-	declareWrites(d)
 	changes.Declare(d)
 	d.ExtensionCapability(manifest.MessagesCapability, manifest.InboxCapability, manifest.FetchCapability, manifest.ReportCapability,
 		manifest.ServiceCapability, manifest.HealthCapability, manifest.PageCapability)
@@ -52,8 +54,8 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "List the installed extensions as they are kept and as their folders say now, with what the user chose for each and how each stands."},
 		decl.Op{Name: extension.OpToolsList, Kind: decl.ToolCall, Args: extension.ToolsListArgs{}, Reply: extension.ToolsListReply{},
 			Doc: "Give the tool process the list of tools its session is offered; with the mark of the list it has, once the list is another."},
-		decl.Op{Name: extension.OpServiceStop, Kind: decl.Action, Args: extension.ServiceArgs{}, Reply: struct{}{},
-			Doc: "Run none of an extension's commands and stop its background service, and answer once that has ended, before an update copies or swaps its data; the update's end starts it again."},
+		decl.Op{Name: extension.OpRunEnded, Kind: decl.ToolCall, Args: extension.RunEndedArgs{}, Reply: struct{}{},
+			Doc: "Take note that a run which the tool process started is over; an update of the extension waits for it."},
 		decl.Op{Name: extension.OpServiceLines, Kind: decl.Query, Args: extension.ServiceArgs{}, Reply: extension.ServiceLines{},
 			Doc: "Answer the last lines an extension's background service printed: those of the run under way, or of the last one that ended by itself."})
 	d.Command(decl.Command{Name: "extensions", Brief: "list the installed extensions",
@@ -82,14 +84,14 @@ func (*Module) Declare(d *decl.Decl) {
 			{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"}, {Head: "STATE", Field: "state"},
 			{Head: "SERVICE", Field: "service.state"},
 			{Head: "REASON", Field: "reason", Sentence: true, Else: "service.reason", Words: textfmt.StateReasons}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
-	d.Command(decl.Command{Name: "extensions add", Brief: "add an extension", Cancelled: "Not added.",
+	d.Command(decl.Command{Name: "extensions add", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "add an extension", Cancelled: "Not added.",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions add ./notes", Doc: "Add the extension in the folder notes."},
 			{Line: "nestbox extensions add ./notes --as work-notes", Doc: "Add it under another name, beside the first one."},
 			{Line: "nestbox extensions add https://github.com/someone/nestbox-weather", Doc: "Add the latest version of an extension from its repository."},
 		},
 		Synopsis: "nestbox extensions add <source> [--as <name>]",
-		Kind:     decl.CommandChange, Group: "extensions", NoFields: true,
+		Kind:     decl.CommandChange, Op: extension.KindAdd, Group: "extensions", NoFields: true,
 		Flags: []decl.Flag{{Name: "as", Value: "name", Doc: "the name its commands start with, instead of its own"}},
 		Help: "Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what " +
 			"Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from " +
@@ -98,7 +100,10 @@ func (*Module) Declare(d *decl.Decl) {
 		Details: "An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. " +
 			"Claude can always run its queries, and its actions in every conversation unless you choose no, or only some " +
 			"folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with " +
-			"the defaults."})
+			"the defaults.\n\n" +
+			"An extension that prepares an environment does so after your yes, and what that prints is shown as it comes; it is also in " +
+			"the file that `nestbox changes show` names. Ctrl+C ends the preparation and adds nothing; a terminal that is closed leaves it " +
+			"to nestbox. In an entry session Claude can propose an extension too, and asks you before anything of it is run."})
 	d.Command(decl.Command{Name: "extensions available", Brief: "list the extensions that can be added by name",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions available", Doc: "List the extensions that nestbox extensions add takes by name."},
@@ -116,15 +121,17 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: "nestbox extensions update notes --back", Doc: "Take notes back to its version before the last update."},
 		},
 		Synopsis: "nestbox extensions update [<name>] [--back]",
-		Kind:     decl.CommandChange, Group: "extensions", NoFields: true,
+		Kind:     decl.CommandChange, Op: extension.KindUpdate, Group: "extensions", NoFields: true,
 		Flags: []decl.Flag{{Name: "back", Doc: "with an extension's name: go back to the version before the last update, with its data as it was then"}},
 		Help: "Fetch the highest version tag of an extension added from an address and switch to it when it passes the " +
-			"check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. " +
+			"check; settings and what Claude may run carry over, and the menu asks only for what is new. " +
 			"The data is copied first, so --back returns the previous version with its data as it was; the newer " +
-			"version's data is then the copy, which the next update replaces. One added from a folder runs in place and " +
-			"is not updated. It needs a terminal of your own.",
-		Details: "An extension's background service is stopped before its data is copied or swapped, and started again after; " +
-			"when it cannot be stopped, the version in use stays."})
+			"version's data is then the copy, which the next update replaces. One added from a folder runs in place: what is new " +
+			"in its folder is asked about, and its environment is prepared again. It needs a terminal of your own.",
+		Details: "The background service is stopped before the data is copied or swapped, and started again after. A command of the extension " +
+			"waits for that some seconds at most; when the service, or a command that runs, does not end, the version in use stays.\n\n" +
+			"An update is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back while the version before " +
+			"is kept. In an entry session Claude can propose one too, and asks you."})
 	d.Command(decl.Command{Name: "extensions set", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "change an extension's settings and what Claude may run",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions set notes", Doc: "Change the settings of notes in a menu."},
@@ -189,11 +196,10 @@ func (m *Module) Start(c core.Core) error {
 		})
 	})
 	b.settle()
-	lists := newToolLists(c, b)
-	newWrites(c, b, lists.look)
-	running := newServices(c, b)
-	newRuns(c, b, running)
-	changes.Start(c, changeable{b, running})
+	newToolLists(c, b)
+	m.services = newServices(c, b)
+	newRuns(c, b, m.services)
+	changes.Start(c, changeable{b, m.services})
 	return nil
 }
 

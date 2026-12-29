@@ -17,7 +17,6 @@ import (
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
-	"nestbox/internal/fsx"
 	"nestbox/internal/manifest"
 )
 
@@ -183,7 +182,7 @@ func TestTheAnswerIsTheWholeRun(t *testing.T) {
 	add := extension.RunArgs{Command: "add", Input: json.RawMessage(`{"text": "call Dana", "file": "a.txt", "since": "2026-12-01 09:00", "folder": "web"}`)}.
 		From("/work", []string{"PATH=/usr/bin"}, w.Clock.Now(), time.FixedZone("", 8*3600))
 	got, e := ask(add)
-	want := extension.RunReply{Kind: manifest.Action, Name: "n.sh", Dir: "/work", Path: []extension.Text{extension.Text(filepath.Join(dir, "bin"))},
+	want := extension.RunReply{Run: "1", Kind: manifest.Action, Name: "n.sh", Dir: "/work", Path: []extension.Text{extension.Text(filepath.Join(dir, "bin"))},
 		Program: []extension.Text{extension.Text(filepath.Join(dir, "n.sh")), "add", "--since", "2026-12-01T01:00:00Z", "--folder", "web", "--", "call Dana", "/work/a.txt"},
 		Variables: map[string]extension.Text{"NESTBOX_EXT_NAME": "notes", "NESTBOX_EXT_DIR": extension.Text(dir), "NESTBOX_EXT_DATA": extension.Text(w.Layout.ExtensionData("notes")), "NESTBOX_EXT_CALLER": "session",
 			"NESTBOX_EXT_FOLDER": "web", "NESTBOX_EXT_SET_PLACE": "the-attic", "NESTBOX_EXT_SECRET_TOKEN": extension.Text(filepath.Join(secrets, "token")),
@@ -238,66 +237,110 @@ func TestARunLooksForItsNeedsInTheCallersPath(t *testing.T) {
 	}
 }
 
-// From the moment a command is about to move an extension's data until it is through
-// none of its commands is run, also not by a warden that was started meanwhile; while a
-// new version is only prepared they are.
-func TestNoCommandRunsWhileTheExtensionIsChanged(t *testing.T) {
+// From the moment the extension's data is to be moved until it is through a command
+// waits for that, some seconds at most; also with a warden that was started meanwhile.
+func TestACommandWaitsWhileTheExtensionsDataIsMoved(t *testing.T) {
 	w := newWorld(t)
 	w.addActs(extension.Allowed{All: true})
 	args := extension.RunArgs{Extension: "acts", Command: "look"}
-	runs := func(when, code string) {
+	ask := func() *api.Response {
 		t.Helper()
-		_, e := w.run(coretest.Terminal(), true, args)
-		got := ""
-		if e != nil {
-			got = e.Code
-		}
-		if got != code {
-			t.Errorf("%s: %+v, want %q", when, e, code)
-		}
-	}
-	hold := func(path string) func() {
-		t.Helper()
-		release, err := fsx.TryLock(path)
+		req, err := api.NewRequest(extension.OpRun, "", args)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return release
-	}
-	stop := func() {
-		t.Helper()
-		if r := w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: "acts"}); !r.OK {
-			t.Fatalf("the stop: %+v", r)
+		req.TTY = true
+		got := new(*api.Response)
+		w.W.Request(coretest.Terminal(), req, func(r api.Response) { *got = &r })
+		w.Settle()
+		if *got != nil {
+			t.Fatalf("answered at once: %+v", (*got).Error)
 		}
+		w.Advance(4 * time.Second)
+		return *got
 	}
-	own := hold(w.Layout.ExtensionLock("acts"))
-	runs("while a new version is prepared", "")
-	stop()
-	runs("before the data is moved", extension.CodeChanging)
-	all := hold(w.Layout.ExtensionsLock())
-	w.Advance(time.Minute)
-	runs("while the data is moved", extension.CodeChanging)
-	w.Restart()
-	runs("while it is moved, by another warden", extension.CodeChanging)
-	all()
-	own()
-	runs("after an update that was cut off", "")
-	stop()
-	runs("after one cut off before it moved anything", "")
-	w.Advance(time.Minute)
-	own = hold(w.Layout.ExtensionLock("acts"))
-	runs("while the next one prepares", "")
-	stop()
+	w.rests("acts")
+	if r := ask(); r != nil {
+		t.Fatalf("while it is moved: %+v", r.Error)
+	}
+	// Once it is through the command that waits runs.
+	req, _ := api.NewRequest(extension.OpRun, "", args)
+	req.TTY = true
+	var late *api.Response
+	w.W.Request(coretest.Terminal(), req, func(r api.Response) { late = &r })
+	w.Settle()
 	core.Extensions(w.c).Changed("acts")
 	w.Settle()
-	runs("once it is through", "")
-	own()
+	if late == nil || !late.OK {
+		t.Fatalf("after it: %+v", late)
+	}
+	// It is not waited for long.
+	w.rests("acts")
+	late = nil
+	w.W.Request(coretest.Terminal(), req, func(r api.Response) { late = &r })
+	w.Settle()
+	w.Advance(6 * time.Second)
+	if late == nil || late.OK || late.Error.Code != extension.CodeChanging || late.Error.Message != "acts is being changed; try again when that is done" {
+		t.Fatalf("a move that takes long: %+v", late)
+	}
 	if err := coretest.RemoveExtension(w.Layout, "acts"); err != nil {
 		t.Fatal(err)
 	}
-	runs("while it is removed", api.CodeNotFound)
-	args.Extension = "nope"
-	runs("one that is not installed", api.CodeNotFound)
+	core.Extensions(w.c).Changed("acts")
+	w.Settle()
+	for _, name := range []string{"acts", "nope"} {
+		args.Extension = name
+		if _, e := w.run(coretest.Terminal(), true, args); e == nil || e.Code != api.CodeNotFound {
+			t.Errorf("%s: %+v", name, e)
+		}
+	}
+}
+
+// A run that began is known until its process ends, or until the tool process says so.
+func TestWhatRunsOfAnExtensionIsKnown(t *testing.T) {
+	w := newWorld(t)
+	w.addActs(extension.Allowed{All: true})
+	tool := coretest.ToolOf("web", "s")
+	tool.PID = os.Getpid()
+	r, e := w.run(tool, false, extension.RunArgs{Extension: "acts", Command: "look"})
+	if e != nil || r.Run == "" {
+		t.Fatalf("%+v %+v", r, e)
+	}
+	quiet := func() (done bool, why error) {
+		w.mod.Quiet("acts", func(err error) { done, why = true, err })
+		w.Settle()
+		return done, why
+	}
+	if done, _ := quiet(); done {
+		t.Fatal("it is not known")
+	}
+	other := tool
+	other.PID++
+	w.Call(other, false, extension.OpRunEnded, extension.RunEndedArgs{Extension: "acts", Run: r.Run})
+	if done, _ := quiet(); done {
+		t.Fatal("another process ended it")
+	}
+	w.Call(tool, false, extension.OpRunEnded, extension.RunEndedArgs{Extension: "acts", Run: r.Run})
+	if done, why := quiet(); !done || why != nil {
+		t.Fatalf("after its end: %v %v", done, why)
+	}
+	// One that does not end is named after a while, and one whose process is gone counts no more.
+	if _, e := w.run(tool, false, extension.RunArgs{Extension: "acts", Command: "look"}); e != nil {
+		t.Fatal(e)
+	}
+	var why error
+	w.mod.Quiet("acts", func(err error) { why = err })
+	w.Advance(time.Minute)
+	if why == nil || why.Error() != "'nestbox acts look' still runs" {
+		t.Errorf("%v", why)
+	}
+	if _, e := w.run(coretest.Terminal(), true, extension.RunArgs{Extension: "acts", Command: "look"}); e != nil {
+		t.Fatal(e)
+	}
+	w.Call(tool, false, extension.OpRunEnded, extension.RunEndedArgs{Extension: "acts", Run: "2"})
+	if done, why := quiet(); !done || why != nil {
+		t.Errorf("one of a process that is gone: %v %v", done, why)
+	}
 }
 
 // What is no UTF-8 reaches the program as it was given.

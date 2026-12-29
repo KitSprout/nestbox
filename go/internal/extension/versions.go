@@ -11,76 +11,6 @@ import (
 	"nestbox/internal/manifest"
 )
 
-// Advance makes version, placed beside the one that runs, the extension's
-// current one: its data is copied beside data.prev first and takes its place
-// only once whole, then the record is switched with rec's settings and
-// ticks, then the version before the one that ran is removed. One previous
-// version and one data.prev are kept; if a step fails, the data.prev there
-// was stays. env is the entry of the environment version was prepared with, and write
-// has the record written.
-func Advance(lay layout.Layout, name string, rec Record, version, env string, write func(Record) error) (Record, error) {
-	prev := lay.ExtensionDataPrev(name)
-	fresh, old := prev+".new", prev+".old"
-	if err := errors.Join(os.RemoveAll(fresh), os.RemoveAll(old)); err != nil {
-		return rec, err
-	}
-	data := lay.ExtensionData(name)
-	if _, err := os.Stat(data); err == nil {
-		if err := os.CopyFS(fresh, os.DirFS(data)); err != nil {
-			return rec, errors.Join(err, os.RemoveAll(fresh))
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return rec, err
-	}
-	if err := renameIfThere(prev, old); err != nil {
-		return rec, errors.Join(err, os.RemoveAll(fresh))
-	}
-	if err := renameIfThere(fresh, prev); err != nil {
-		return rec, errors.Join(err, os.RemoveAll(fresh), renameIfThere(old, prev))
-	}
-	older := rec.Previous
-	next := rec
-	next.Previous, next.Version = rec.Version, version
-	next.PreviousEnvironment, next.Environment = rec.Environment, env
-	if err := write(next); err != nil {
-		return rec, errors.Join(err, os.RemoveAll(prev), renameIfThere(old, prev))
-	}
-	_ = os.RemoveAll(old) // only space is lost if it stays
-	if older != "" && older != next.Version && older != next.Previous {
-		_ = os.RemoveAll(lay.ExtensionVersion(name, older)) // only space is lost if it stays
-	}
-	return next, nil
-}
-
-// Back makes the previous version and data.prev current again, and the
-// current ones previous, with rec's settings and ticks; write has the record written.
-func Back(lay layout.Layout, name string, rec Record, write func(Record) error) (Record, error) {
-	data, prev := lay.ExtensionData(name), lay.ExtensionDataPrev(name)
-	swap := foldersOf(lay, name).swap
-	if there(swap) { // of a step that was cut off: it can be the only copy
-		if done, err := SettleData(lay, name, LeftBefore); err != nil {
-			return rec, err
-		} else if !done {
-			return rec, errors.New(unsettledText(lay, name))
-		}
-	}
-	if err := renameIfThere(data, swap); err != nil {
-		return rec, err
-	}
-	if err := renameIfThere(prev, data); err != nil {
-		return rec, errors.Join(err, renameIfThere(swap, data))
-	}
-	if err := renameIfThere(swap, prev); err != nil { // put both back
-		return rec, errors.Join(err, renameIfThere(data, prev), renameIfThere(swap, data))
-	}
-	rec.Version, rec.Previous = rec.Previous, rec.Version
-	rec.Environment, rec.PreviousEnvironment = rec.PreviousEnvironment, rec.Environment
-	if err := write(rec); err != nil { // the data as it was
-		return rec, errors.Join(err, renameIfThere(data, swap), renameIfThere(prev, data), renameIfThere(swap, prev))
-	}
-	return rec, nil
-}
-
 func renameIfThere(from, to string) error {
 	if err := os.Rename(from, to); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -115,8 +45,8 @@ func Carry(rec Record, m *manifest.Manifest) Record {
 	if m.Report == nil {
 		rec.Report = nil
 	}
-	if m.Service == nil {
-		rec.ServiceOff = false
+	if m.Service == nil { // one that a later version brings is asked about
+		rec.ServiceOff, rec.ServiceAsked = false, false
 	}
 	return rec
 }
@@ -135,12 +65,12 @@ func before(lay layout.Layout, name, version string) string {
 	return lay.ExtensionVersion(name, beforePrefix+version)
 }
 
-// settle ends what a step left of the versions it replaced, one that was cut off
+// SettleVersions ends what a change left of the versions it replaced, one that was cut off
 // too: where version is the one in use, the step was done and the folder
 // before it goes; else that is put back. unread says why the version in use is not
 // known. The caller holds the extension's own
 // lock. An error says where a folder that could not be put back is.
-func settle(lay layout.Layout, name, version string, unread error) error {
+func SettleVersions(lay layout.Layout, name, version string) error {
 	entries, err := os.ReadDir(lay.ExtensionVersion(name, ""))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -156,10 +86,6 @@ func settle(lay layout.Layout, name, version string, unread error) error {
 		}
 		of, ok := strings.CutPrefix(e.Name(), beforePrefix)
 		if !ok {
-			continue
-		}
-		if unread != nil {
-			errs = append(errs, fmt.Errorf("its version %s is kept in %s, since its record cannot be read: %w", of, at, unread))
 			continue
 		}
 		if of == version {
@@ -178,11 +104,8 @@ func settle(lay layout.Layout, name, version string, unread error) error {
 // may not be deletable, which must not stand in the way of the other.
 func unplace(lay layout.Layout, name, version string) error {
 	to := lay.ExtensionVersion(name, version)
-	aside, err := os.MkdirTemp(filepath.Dir(to), unusedPrefix)
+	aside, err := freeName(filepath.Dir(to), unusedPrefix)
 	if err != nil {
-		return err
-	}
-	if err := os.Remove(aside); err != nil { // only its name is wanted
 		return err
 	}
 	if err := renameIfThere(to, aside); err != nil {

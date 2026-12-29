@@ -1,14 +1,14 @@
 package extcmd
 
 import (
-	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
+	"syscall"
 	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
-	"nestbox/internal/clock"
 )
 
 // The operations by which a command has its change confirmed and follows it. The menu,
@@ -19,7 +19,8 @@ const (
 )
 
 type changeID struct {
-	ID string `json:"id"`
+	ID     string `json:"id"`
+	Offset *int64 `json:"offset,omitempty"`
 }
 
 // standing is how a change stands.
@@ -30,8 +31,12 @@ type standing struct {
 	Outcome  string `json:"outcome"`
 	Stuck    bool   `json:"stuck"`
 	Failures int    `json:"failures"`
+	Printed  string `json:"printed"` // what a preparation printed since it was looked at last
+	Offset   int64  `json:"offset"`
+	Output   string `json:"output"` // the file with all of it
 
 	said  string          // what is true now
+	left  bool            // Ctrl+C came as it was applied: nothing more is waited for
 	reply json.RawMessage // the answer that this is read of
 }
 
@@ -54,7 +59,9 @@ func change(r *console.Run, kind string, content any, beside func(id string) *ap
 	if err != nil {
 		return standing{}, failure("The change cannot be written: %v.", err)
 	}
-	var made changeID
+	var made struct {
+		ID string `json:"id"`
+	}
 	if e := ask(r, kind, json.RawMessage(b), &made); e != nil {
 		return standing{}, e
 	}
@@ -64,7 +71,7 @@ func change(r *console.Run, kind string, content any, beside func(id string) *ap
 			return standing{}, e
 		}
 	}
-	s, e := standingOf(r, opConfirm, made)
+	s, e := standingOf(r, opConfirm, changeID{ID: made.ID})
 	if e != nil {
 		if e.Exit != api.ExitWardenDown && e.Code != codeExtension {
 			return standing{}, e
@@ -85,20 +92,53 @@ func standingOf(r *console.Run, op string, of changeID) (s standing, e *api.Erro
 }
 
 // follow waits for the end of a confirmed change, or for its first try to fail, after
-// which nestbox tries again by itself.
+// which nestbox tries again by itself. What a preparation prints is shown on standard
+// error as it comes, and is waited for without a limit. Ctrl+C then ends the preparation;
+// a terminal that is closed leaves it to nestbox.
 func follow(r *console.Run, s standing) (standing, *api.Error) {
 	wait := followWait
 	if r.Env.FollowScale > 0 {
 		wait = time.Duration(float64(wait) * r.Env.FollowScale)
 	}
-	ctx, cancel := clock.WithTimeout(context.Background(), r.Env.Clock, wait)
-	defer cancel()
-	next := followFirst
-	for (s.State == "applying" && !s.Stuck && s.Failures == 0 || s.State == "") && clock.Sleep(ctx, r.Env.Clock, next) == nil {
-		next = min(2*next, followPoll)
-		if now, e := standingOf(r, opStatus, changeID{s.ID}); e == nil && now.State != "" {
-			s = now
+	r.Hear()
+	left := false
+	until, next, shown := r.Env.Clock.Now().Add(wait), followFirst, int64(0)
+	for s.State == "applying" && !s.Stuck && s.Failures == 0 || s.State == "" {
+		if !r.Env.Clock.Now().Before(until) {
+			break
 		}
+		t := r.Env.Clock.NewTimer(next)
+		select {
+		case <-t.C():
+		case sig := <-r.Sig:
+			t.Stop()
+			if sig == syscall.SIGHUP {
+				return s, nil
+			}
+			_ = ask(r, opReject, changeID{ID: s.ID}, nil) // the change says how it ended
+			left = true
+		}
+		next = min(2*next, followPoll)
+		now, e := standingOf(r, opStatus, changeID{s.ID, &shown})
+		if e != nil || now.State == "" {
+			continue
+		}
+		if s = now; s.Printed != "" {
+			fmt.Fprint(r.Env.Stderr, s.Printed)
+			shown, next = s.Offset, followFirst
+			until = r.Env.Clock.Now().Add(wait)
+		}
+		if s.Output != "" && s.State == "applying" {
+			until = r.Env.Clock.Now().Add(wait) // a preparation has no limit of time
+		}
+	}
+	for s.Output != "" { // the end of what it printed
+		now, e := standingOf(r, opStatus, changeID{s.ID, &shown})
+		if e != nil || now.Printed == "" {
+			break
+		}
+		fmt.Fprint(r.Env.Stderr, now.Printed)
+		shown = now.Offset
 	}
 	show := "run 'nestbox changes show " + s.ID + "' to follow it"
 	switch {
@@ -115,5 +155,16 @@ func follow(r *console.Run, s standing) (standing, *api.Error) {
 	default:
 		return s, failure("%s is %s.", s.ID, s.State)
 	}
+	s.left = left
 	return s, nil
+}
+
+// notMade is e with what was not done, where nestbox could not be asked.
+func notMade(e *api.Error, what string) *api.Error {
+	if e.Exit != api.ExitWardenDown {
+		return e
+	}
+	told := *e
+	told.Message = strings.TrimSuffix(e.Message, ".") + "; " + what + "."
+	return &told
 }
