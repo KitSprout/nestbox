@@ -3,6 +3,7 @@ package claudetext
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -55,12 +56,62 @@ func IsClaude(exe string, args []string) bool {
 		}
 	}
 	for idx, a := range args {
-		if idx > 2 {
-			break
-		}
-		if strings.Contains(a, npmPackage) || strings.Contains(a, npmAgentSDK) {
+		if idx <= scriptWithin && isPackage(a) {
 			return true
 		}
 	}
 	return false
+}
+
+// scriptWithin is the last argument at which node's script can stand.
+const scriptWithin = 2
+
+func isPackage(arg string) bool {
+	return strings.Contains(arg, npmPackage) || strings.Contains(arg, npmAgentSDK)
+}
+
+// serverCommands start a Remote Control server: the command and its other names,
+// each of which prints the same help.
+var serverCommands = []string{"remote-control", "bridge", "rc", "remote", "sync"}
+
+// daemonCommand runs Claude Code's own service.
+const daemonCommand = "daemon"
+
+// IsServer reports whether a process with that executable and those arguments is a
+// Remote Control server. One whose command stands behind an option that is not known
+// is told by the word remote-control alone.
+func IsServer(exe string, args []string) bool {
+	if !IsClaude(exe, args) {
+		return false
+	}
+	args = ofProgram(args)
+	i, ok := firstWord(args)
+	switch {
+	case !ok:
+		return slices.Contains(args[i:], serverCommands[0])
+	case i > 0 && slices.Contains(firstWordOnly, args[i]):
+		return false
+	}
+	return slices.Contains(serverCommands, args[i])
+}
+
+// IsDaemon reports whether a process with that executable and those arguments is
+// Claude Code's own service, which starts what runs in the background.
+func IsDaemon(exe string, args []string) bool {
+	rest := ofProgram(args)
+	return IsClaude(exe, args) && len(rest) > 0 && rest[0] == daemonCommand
+}
+
+// ofProgram is what Claude Code itself is given of a process's arguments: those
+// after its executable, or after the script that node runs.
+func ofProgram(args []string) []string {
+	for i, a := range args {
+		if i > 0 && i <= scriptWithin && isPackage(a) {
+			return args[i+1:]
+		}
+	}
+	if len(args) == 0 {
+		return nil
+	}
+	return args[1:]
 }

@@ -255,6 +255,39 @@ func TestTheMarksOfAFolderAreItsWhy(t *testing.T) {
 	}
 }
 
+func TestAFolderThatAnotherServerServesTooSaysSoBesideItsCause(t *testing.T) {
+	by := func(who string) map[string]any {
+		return map[string]any{"by": who, "pid": 4242, "since": "2026-12-28T10:00:00Z"}
+	}
+	d := status.Doc{Host: host(nil), Folders: []map[string]any{
+		fol("entry", "online", map[string]any{"served_elsewhere": by("hand")}),
+		fol("a", "online", map[string]any{"served_elsewhere": by("claude_service"), "limited": true}),
+		fol("b", "starting", map[string]any{"served_elsewhere": by("hand"), "reason": "already_served"}),
+		fol("c", "down", map[string]any{"served_elsewhere": by("hand"), "reason": "exit 69"}),
+		fol("d", "online", map[string]any{"served_elsewhere": nil})}}
+	got := lines(status.DefaultText(d, time.UTC, "", 0))
+	for i, want := range []string{"entry  online  0  -  -  also served by hand",
+		"a  online  0  -  -  limited, also served by Claude Code",
+		"b  starting  0  -  -  waiting for Claude Code to accept it, also served by hand",
+		"c  down  0  -  -  exit 69, also served by hand", "d  online  0  -  -  -"} {
+		if got[3+i] != want {
+			t.Errorf("line %q, want %q", got[3+i], want)
+		}
+	}
+	full := status.Text(d, time.UTC, 0)
+	for _, want := range []string{
+		"also served by hand, process 4242 since 2026-12-28 10:00; end that server\n",
+		"also served by Claude Code, process 4242 since 2026-12-28 10:00; end that server, or run nestbox disable a\n",
+		"also served by hand, process 4242 since 2026-12-28 10:00; end that server, or run nestbox disable b\n"} {
+		if strings.Count(full, want) != 1 {
+			t.Errorf("no %q in\n%s", want, full)
+		}
+	}
+	if n := strings.Count(full, "served_elsewhere:"); n != 4 {
+		t.Errorf("%d folders say it", n)
+	}
+}
+
 func TestTheHostLineNamesWhatCannotBeReadAndTheStateOfClaudeCode(t *testing.T) {
 	d := status.Doc{Host: host(map[string]any{"claude_code": map[string]any{"state": "repairing", "version": ""},
 		"logins": []any{map[string]any{"state": "invalid"}}, "keeper": map[string]any{"state": "unknown"}}),

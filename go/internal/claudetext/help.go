@@ -14,6 +14,9 @@ type Help struct {
 	options         map[string]bool
 	PermissionModes []string
 	Commands        []string
+	// ServiceInstall says that it is the help of claude daemon and offers to install
+	// Claude Code's own service.
+	ServiceInstall bool
 }
 
 // Has reports whether the help defines the option opt ("--spawn", "-c").
@@ -50,7 +53,7 @@ func (h Help) Missing(want []string) []string {
 // ParseHelp reads a help text.
 func ParseHelp(text string) Help {
 	modes, _ := permissionModes(text)
-	return Help{options: helpOptions(text), PermissionModes: modes, Commands: ParseCommands(text)}
+	return Help{options: helpOptions(text), PermissionModes: modes, Commands: ParseCommands(text), ServiceInstall: serviceInstall(text)}
 }
 
 // helpOptions collects the options a help text defines: the leading
@@ -145,4 +148,25 @@ func wordList(s string) []string {
 		words = append(words, w)
 	}
 	return words
+}
+
+// The help of claude daemon: how it begins, and what it says in a version that does
+// not install the service.
+const (
+	daemonUsage    = "Usage: claude daemon"
+	installOff     = "Service install is disabled"
+	installCommand = "install"
+)
+
+// serviceInstall reads it: the command install is listed, and not said to be off.
+func serviceInstall(text string) bool {
+	if !strings.Contains(text, daemonUsage) || strings.Contains(text, installOff) {
+		return false
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if f := strings.Fields(line); len(f) > 1 && f[0] == installCommand && strings.HasPrefix(line, " ") {
+			return true
+		}
+	}
+	return false
 }

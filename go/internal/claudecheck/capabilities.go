@@ -55,6 +55,9 @@ var Capabilities = []decl.Capability{
 	{Name: "command_names", Owner: "claudever", Doc: "The names of Claude Code's own commands, for which nestbox claude opens no session.",
 		Patterns: []string{"command_names"}, Found: decl.FoundByHelp, Need: decl.Optional,
 		Without: "The built-in list holds."},
+	{Name: "own_service", Owner: "online", Doc: "Whether Claude Code can install a service of its own, which runs beside nestbox's.",
+		Patterns: []string{"daemon_help"}, Found: decl.FoundByHelp, Need: decl.Optional,
+		Without: "A service of Claude Code's own is told by its process alone."},
 }
 
 // Needed are those of Capabilities without which a version cannot be used, or
@@ -169,6 +172,9 @@ var helps = map[string]struct {
 	args []string
 	has  func(claudetext.Help) (bool, []string)
 }{
+	"own_service": {[]string{"daemon", "--help"}, func(h claudetext.Help) (bool, []string) {
+		return h.ServiceInstall, nil
+	}},
 	"start_options": {remoteControlHelp, func(h claudetext.Help) (bool, []string) {
 		return len(h.Missing(ServiceOptions)) == 0, h.Options()
 	}},

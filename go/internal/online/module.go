@@ -29,6 +29,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/online/netprobe"
+	"nestbox/internal/proc"
 	"nestbox/internal/store"
 )
 
@@ -96,6 +97,9 @@ type Module struct {
 	exiting      bool // a restart of every folder ended this warden's work: it asked to end
 	firstDone    bool
 	f            map[string]*folderState
+
+	procs              Processes // the host's
+	looking, lookAgain bool      // lookElsewhere is under way, and asked for meanwhile
 }
 
 // folderState is what the module keeps about one folder.
@@ -161,6 +165,8 @@ type folderState struct {
 	// netTrial: the hold of a cut-off service was let go for one start while
 	// the probe still fails.
 	netTrial bool
+	// elsewhere is a server in the folder that nestbox did not start; nil for none.
+	elsewhere *elsewhere
 }
 
 type restartRecord struct {
@@ -179,7 +185,7 @@ func (m *Module) scaled(d time.Duration) time.Duration {
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{}
+	m := &Module{procs: Processes{Proc: proc.System(), Cwd: proc.Cwd}}
 	for _, o := range opts {
 		o(m)
 	}
@@ -213,6 +219,7 @@ func (m *Module) Start(c core.Core) error {
 	m.f = map[string]*folderState{}
 	m.exiting = false
 	m.bootRetries = 0
+	m.looking, m.lookAgain = false, false
 	m.loadInstall()
 	if err := m.load(); err != nil {
 		c.Log().WarnErr("online.start", logx.Code(err, "db_read"), "what earlier wardens recorded could not be read")
@@ -257,6 +264,11 @@ func (m *Module) status(b *statusdoc.Builder) {
 		}
 		b.Folder(folder, "limited", s.limited, Name)
 		b.Folder(folder, "new_computer", s.newComputer, Name)
+		if s.elsewhere == nil {
+			b.Folder(folder, "served_elsewhere", nil, Name)
+		} else {
+			b.Folder(folder, "served_elsewhere", *s.elsewhere, Name)
+		}
 	}
 }
 
@@ -270,6 +282,7 @@ func (m *Module) onEnabled(ch facts.Change) {
 	s := m.state(ch.Key)
 	m.c.Resolve(codeFolderDown, ch.Key, "")
 	s.notOnline, s.downEmitted, s.offline, s.ordered = time.Time{}, false, time.Time{}, false
+	s.elsewhere = nil
 	if s.needs != "" {
 		m.release(ch.Key)
 	}
@@ -292,6 +305,9 @@ func (m *Module) onService(ch facts.Change) {
 	}
 	folder := ch.Service.Name
 	s := m.state(folder)
+	if p.State == ipc.StateRunning && p.PID != s.pid {
+		defer m.lookElsewhere()
+	}
 	first := !s.reported
 	s.reported = true
 	switch {

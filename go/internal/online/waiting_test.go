@@ -32,7 +32,7 @@ func TestAFolderShowsWhatItsLaunchSpecWaitsFor(t *testing.T) {
 		launchspec.WaitsForSettings:    "waiting for its settings",
 	} {
 		w, n := &world{}, &notReady{reason}
-		m := New(WithProbe((&netState{}).probe))
+		m := New(noProcesses(), WithProbe((&netState{}).probe))
 		h := coretest.New(t, coretest.Options{Folders: []string{"a"}}, w, n, m)
 		w.idle(core.EntryFolder, "a")
 		f := &fixture{t: t, h: h, w: w, m: m}

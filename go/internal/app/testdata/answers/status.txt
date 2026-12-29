@@ -15,7 +15,7 @@ entry, read 2026-12-31 09:30
   logs_mb:   12
   memory_mb: 300
   sandbox:   off
-  17 values at their normal state are not shown.
+  18 values at their normal state are not shown.
 
 web, read 2026-12-31 09:30
   state:                 needs action
@@ -30,6 +30,7 @@ web, read 2026-12-31 09:30
   pending_action:        action restart, reason update, since 2026-12-31 09:00, waiting for hold
   pending_version:       2.1.353
   sandbox:               unknown
+  served_elsewhere:      also served by hand, process 4242 since 2026-12-31 07:00; end that server, or run nestbox disable web
   session:               studio/web/1  working, last signal 2026-12-31 09:29
   7 values at their normal state are not shown.
 

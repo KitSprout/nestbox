@@ -112,17 +112,28 @@ var claudeOptions = map[string]takes{
 // an option's value is a built-in name that counts there too. Behind an option
 // that is not known, a group of short ones or a "--", none is told.
 func RunsCommand(args, names []string) bool {
+	i, ok := firstWord(args)
+	switch {
+	case !ok:
+		return false
+	case i == 0:
+		return slices.Contains(names, args[0])
+	}
+	return slices.Contains(CommandNames, args[i]) && !slices.Contains(firstWordOnly, args[i])
+}
+
+// firstWord is the place of the first word that is neither an option nor an
+// option's value. Without ok i is the place of an option that is not known, behind
+// which none can be told, or the end where there is none.
+func firstWord(args []string) (i int, ok bool) {
 	for i := 0; i < len(args); i++ {
 		if !strings.HasPrefix(args[i], "-") {
-			if i == 0 {
-				return slices.Contains(names, args[i])
-			}
-			return slices.Contains(CommandNames, args[i]) && !slices.Contains(firstWordOnly, args[i])
+			return i, true
 		}
 		name, _, joined := strings.Cut(args[i], "=")
 		t, known := claudeOptions[name]
 		if !known {
-			return false
+			return i, false
 		}
 		word := func() bool { return i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") }
 		switch {
@@ -137,5 +148,5 @@ func RunsCommand(args, names []string) bool {
 			}
 		}
 	}
-	return false
+	return len(args), false
 }
