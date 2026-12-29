@@ -400,6 +400,32 @@ func TestTheTextOfWhatASessionAsksForSaysOnlyWhatIsTrue(t *testing.T) {
 	}
 }
 
+// With entry.sender_only on, a session of the entry is told how many messages there are and
+// from whom, whatever the item says of their content; a folder's session has them whole. The
+// answer after the yes says nothing else either.
+func TestTheTextOfAnItemForTheEntryThatSeesSendersAloneSaysSo(t *testing.T) {
+	t.Parallel()
+	const told = "\nClaude is told only how many there are and from whom."
+	a := asksWith(t, "", "")
+	r := a.h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: "setting", Content: json.RawMessage(`{"key":"entry.sender_only","value":"true"}`)})
+	var p change.Proposed
+	a.h.Decode(r, &p)
+	a.h.Call(coretest.Terminal(), true, coredecl.OpConfirm, change.ConfirmArgs{ID: p.ID})
+	a.h.Settle()
+	a.pigeon(extension.HandlingData, "")
+	a.modes["cse_e1"], a.modes["cse_g2"] = "default", "default"
+	id, text := a.subscribe("entry/1", inbox.OpSubscribe, `{"from":"extension:pigeon","way":"automatic"}`)
+	sameText(t, "into the entry", text, "Messages from extension:pigeon start a turn in entry/1 as soon as they arrive."+told+
+		"\nEach turn uses usage and reads the whole context of entry/1.")
+	if r := a.mustYes("entry/1", id); strings.Contains(r, "does not act on them") {
+		t.Errorf("after the yes: %s", r)
+	}
+	_, text = a.subscribe("entry/1", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"}`)
+	sameText(t, "a session's", text, "Messages from docs come into entry/1 with your next message there."+told)
+	_, text = a.subscribe("git/2", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"}`)
+	sameText(t, "into a folder", text, "Messages from docs come into git/2 with your next message there.\nClaude acts on what they ask for.")
+}
+
 // Which list an item goes into, and where it stands there.
 func TestAnItemGoesIntoTheListThatDecidesForItsMessages(t *testing.T) {
 	t.Parallel()

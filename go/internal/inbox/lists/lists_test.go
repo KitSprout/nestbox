@@ -160,10 +160,12 @@ func TestAChangedListSaysWhatItsItemsDo(t *testing.T) {
 		"an extension's": {[]any{auto("from", "extension:relay", "session", "git/3")}, nil, []any{table{"way": "next_turn"}}, nil, "",
 			[]string{usage, "Claude tells you about the messages of relay and does not act on them; 'nestbox extensions set relay' changes that.",
 				"Messages of relay for no folder go by defaults.deliver alone, where no item for them names a session.", archived}},
-		"an extension's, as requests": {[]any{auto("from", "extension:ci", "session", "git/3")}, nil, []any{auto("session", "git/3")}, nil, "", []string{usage, archived}},
+		"an extension's, told in one line": {[]any{auto("from", "extension:relay", "session", "git/3", "content", "one_line")}, nil, []any{auto("session", "git/3")}, nil, "", []string{usage, archived}},
+		"an extension's, as requests":      {[]any{auto("from", "extension:ci", "session", "git/3")}, nil, []any{auto("session", "git/3")}, nil, "", []string{usage, archived}},
 	} {
 		got := Changed{Now: items.Read("git", c.now, nil), Was: items.Read("git", c.was, nil), Host: items.Read("", c.host, nil), Waiting: c.waiting,
-			Data: func(x string) bool { return x == "relay" }, Mode: func(string) string { return c.mode }}.Says(time.UTC)
+			Data: func(x string) bool { return x == "relay" }, Mode: func(string) string { return c.mode },
+			SendersOnly: func(string) bool { return false }}.Says(time.UTC)
 		if want := strings.Join(c.want, " "); got != want {
 			t.Errorf("%s:\n%s\nwant\n%s", name, got, want)
 		}
