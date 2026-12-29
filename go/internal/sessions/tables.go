@@ -188,7 +188,7 @@ func pruneSignals(tx *store.Tx) error {
 // the core's session reader.
 func (m *Module) readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
 	rows, err := tx.Query(`SELECT id, local_id, address, folder, title, kind, state, transcript,
-		COALESCE(json_extract(track, '$.HandClaude'), ''), created, updated, ended FROM sessions`)
+		COALESCE(json_extract(track, '$.HandClaude'), ''), COALESCE(json_extract(track, '$.Mode'), ''), created, updated, ended FROM sessions`)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +197,7 @@ func (m *Module) readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
 	for rows.Next() {
 		var r core.SessionRecord
 		var c, u, e int64
-		if err := rows.Scan(&r.ID, &r.LocalID, &r.Address, &r.Folder, &r.Title, &r.Kind, &r.State, &r.Transcript, &r.Claude, &c, &u, &e); err != nil {
+		if err := rows.Scan(&r.ID, &r.LocalID, &r.Address, &r.Folder, &r.Title, &r.Kind, &r.State, &r.Transcript, &r.Claude, &r.Mode, &c, &u, &e); err != nil {
 			return nil, err
 		}
 		r.Active, r.Gone = r.State == stateActive, r.State == stateArchived || r.State == stateFolderRemoved

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/stored"
 	"nestbox/internal/changes/view"
 	"nestbox/internal/core"
 	"nestbox/internal/core/whenidle"
@@ -64,7 +65,7 @@ func TestTheHostWideValuesAreTheUserSettingsAndNestboxsHostSettings(t *testing.T
 	writeFile(t, localOf(w.web), `{"model": "haiku"}`)
 	folderFile := readFile(t, w.Layout.FolderSettings())
 
-	user := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, changes.ClaudeContent{Target: "user",
+	user := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, stored.Claude{Target: "user",
 		Path: "model", Value: []byte(`"sonnet"`)}))
 	w.confirmByCode(user)
 	if !strings.Contains(readFile(t, w.Layout.UserSettings()), `"sonnet"`) {

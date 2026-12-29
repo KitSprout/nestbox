@@ -144,7 +144,7 @@ Every command takes `--help`, and all but `nestbox claude` take `--json`; `nestb
 
 - Every session Nestbox starts has its [MCP tools](https://kitsprout.github.io/nestbox/mcp/): status, events, settings, sessions, usage and the inbox.
 - An extension's queries are tools there too, and its actions where you allow them; one that takes messages is asked with the tool `inbox_send`.
-- Only the entry, or a terminal, can propose a change to the setup; in a session, Claude Code asks you before one is confirmed.
+- Only the entry, or a terminal, can propose a change to the setup; in a session, Claude Code asks you before anything is changed or undone.
 - At a terminal, `nestbox changes confirm <id>` confirms a change and `nestbox changes revert <id>` undoes an applied one.
 
 ## Uninstall

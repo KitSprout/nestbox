@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/stored"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
@@ -66,7 +67,7 @@ func TestSeveralSettingsAreOneChangeOneConfirmationAndOneRestart(t *testing.T) {
 	if !r.OK || p.State != "pending" || !p.NeedsConfirm || !p.Ask {
 		t.Fatalf("%+v %+v", r.Error, p)
 	}
-	want := []changes.SaveRow{
+	want := []stored.Row{
 		{Key: "usage.interval", Old: "10m", New: "20m", When: "now"},
 		{Folder: "web", Key: "folder.capacity", Old: "-", New: "8", When: "restarts web when idle"},
 		{Folder: "web", Key: "folder.permission_mode", Old: "-", New: "plan", When: "restarts web when idle"},

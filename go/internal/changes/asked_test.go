@@ -2,8 +2,7 @@ package changes_test
 
 import (
 	"encoding/json"
-
-	"nestbox/internal/changes"
+	"nestbox/internal/changes/stored"
 )
 
 // setArgs is a change of one nestbox setting as the command asks for it.
@@ -32,18 +31,18 @@ type claudeEdit struct {
 	Value, Old   json.RawMessage
 }
 
-func (a edits) content() changes.ManyContent {
+func (a edits) content() stored.Many {
 	text := func(s string) json.RawMessage { b, _ := json.Marshal(s); return b }
-	var out changes.ManyContent
+	var out stored.Many
 	for _, k := range a.Keys {
-		p := changes.Part{Key: k.Key, Folder: k.Folder, Value: text(k.Value)}
+		p := stored.Part{Key: k.Key, Folder: k.Folder, Value: text(k.Value)}
 		if k.Old != nil {
 			p.Old = text(*k.Old)
 		}
 		out.Changes = append(out.Changes, p)
 	}
 	for _, c := range a.Claude {
-		p := changes.Part{Folder: c.Folder, Path: c.Path, Value: c.Value, Remove: len(c.Value) == 0, Old: c.Old}
+		p := stored.Part{Folder: c.Folder, Path: c.Path, Value: c.Value, Remove: len(c.Value) == 0, Old: c.Old}
 		if p.Old == nil {
 			p.Old = json.RawMessage("null")
 		}

@@ -191,7 +191,7 @@ func TestItemsAmongSeveralSettingsWaitBesideOthers(t *testing.T) {
 	}
 	// A part that would do nothing is no part of the change.
 	p := w.byCommand(changes.KindMany, raw(`{"changes":[{"key":"blacklist.flags","add":"--b"},{"folder":"web","key_path":"permissions.allow","drop":["Write"]},{"key":"usage.interval","value":"20m"}]}`))
-	if got := w.stored(p.ID); got.Content != `{"changes":[{"key":"usage.interval","value":"20m"}]}` || len(got.Targets) != 1 ||
+	if got := w.stored(p.ID); got.Content != `{"changes":[{"key":"usage.interval","value":"20m","old":""}]}` || len(got.Targets) != 1 ||
 		!strings.Contains(p.Statement, "\nLeft out, as nothing changes: --b in blacklist.flags") || !strings.Contains(p.Statement, "Write in permissions.allow of web") {
 		t.Errorf("%s; %v\n%s", got.Content, got.Targets, p.Statement)
 	}

@@ -1,4 +1,4 @@
-package changes
+package wording
 
 import (
 	"encoding/json"
@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"nestbox/internal/ccsettings"
+	"nestbox/internal/changes/stored"
 )
 
 func val(s string) ccsettings.Value {
@@ -44,9 +45,9 @@ func TestPermissionRulesAreNamedByWhatTheyCover(t *testing.T) {
 
 func TestTheSummaryOfAWriteSaysWhatItDoesAndWhere(t *testing.T) {
 	t.Parallel()
-	work, user := ClaudeContent{Target: "shared", Folder: "work"}, ClaudeContent{Target: "user"}
+	work, user := stored.Claude{Target: "shared", Folder: "work"}, stored.Claude{Target: "user"}
 	for _, c := range []struct {
-		cc     ClaudeContent
+		cc     stored.Claude
 		others []string
 		w      ccsettings.Write
 		want   string
@@ -60,12 +61,12 @@ func TestTheSummaryOfAWriteSaysWhatItDoesAndWhere(t *testing.T) {
 		{work, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "deny"}, Op: ccsettings.OpSet, After: val(`[]`)}, "Empty the deny list in the folder work."},
 		{user, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "deny"}, Op: ccsettings.OpRemove}, "Remove the deny list in every folder."},
 		{user, nil, ccsettings.Write{Path: ccsettings.Path{"model"}, Op: ccsettings.OpSet, Value: json.RawMessage(`"opus"`)}, "Set the model to opus for new sessions in every folder."},
-		{ClaudeContent{Target: "entry"}, nil, ccsettings.Write{Path: ccsettings.Path{"model"}, Op: ccsettings.OpRemove}, "Remove the model setting in the entry."},
+		{stored.Claude{Target: "entry"}, nil, ccsettings.Write{Path: ccsettings.Path{"model"}, Op: ccsettings.OpRemove}, "Remove the model setting in the entry."},
 		{work, nil, ccsettings.Write{Path: ccsettings.Path{"hooks"}, Op: ccsettings.OpSet, After: val(`{"b":1,"a":2}`)}, "Set hooks in the folder work to 2 values: a, b."},
 		{work, nil, ccsettings.Write{Path: ccsettings.Path{"language"}, Op: ccsettings.OpSet, Value: json.RawMessage(`"` + strings.Repeat("x", 61) + `"`)}, "Set language to a value of 61 characters in the folder work."},
 		{work, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "defaultMode"}, Op: ccsettings.OpSet, Value: json.RawMessage(`"auto"`), NoEffect: "x"}, "Set permissions.defaultMode to auto in the folder work, where it has no effect."},
 	} {
-		if got := claudeSummary(c.w, c.cc.in(c.others)); got != c.want {
+		if got := Summary(c.w, In(c.cc, c.others)); got != c.want {
 			t.Errorf("%q, want %q", got, c.want)
 		}
 	}
@@ -81,11 +82,11 @@ func TestTheSummaryOfARevertNamesNoPartThatStays(t *testing.T) {
 		`{"TOKEN":"s","A":"x"}`: "Put k back as it was before in every folder.",
 		`["a","b"]`:             "Put k back as it was before in every folder.",
 	} {
-		if got := revertSummary("k", "in every folder", val(before), false); got != want {
+		if got := RevertSummary("k", "in every folder", val(before), false); got != want {
 			t.Errorf("%s: %q, want %q", before, got, want)
 		}
 	}
-	if got := revertSummary("k", "in every folder", val("1"), true); got != "Put k back to 1 in every folder, though it was changed since." {
+	if got := RevertSummary("k", "in every folder", val("1"), true); got != "Put k back to 1 in every folder, though it was changed since." {
 		t.Errorf("%q", got)
 	}
 }

@@ -44,21 +44,15 @@ func RenderState(reply json.RawMessage, out decl.Out) error {
 	return nil
 }
 
-// RenderProposed is the answer to a proposal: what is true now of a change that
-// was applied at once, else what the user is to be asked. It says that the change is
-// to be confirmed at once, since Claude Code then asks the user: a session that asked
-// first in its own words would have the user say yes twice.
+// RenderProposed is the answer to a session's proposal, which always waits for the
+// user's yes: what they are to be asked, and how. The change is to be confirmed at once,
+// since Claude Code then asks the user: a session that asked first in its own words would
+// have the user say yes twice. A session whose mode denies that question names the
+// command that asks it at a terminal.
 func RenderProposed(reply json.RawMessage, out decl.Out) error {
 	var p Proposed
 	if err := json.Unmarshal(reply, &p); err != nil {
 		return err
-	}
-	if !p.NeedsConfirm {
-		if p.Outcome == "" {
-			p.Outcome = p.ID + " is " + p.State + "."
-		}
-		out.Line(0, 2, p.Outcome)
-		return nil
 	}
 	expires := "never"
 	if !p.Expires.IsZero() {
@@ -67,6 +61,12 @@ func RenderProposed(reply json.RawMessage, out decl.Out) error {
 	out.Fields([][2]string{{"ID", p.ID}, {"State", p.State}, {"Expires", expires}})
 	out.Blank()
 	out.Verbatim(p.Statement)
+	if p.AtTerminal {
+		out.Blank()
+		out.Line(0, 0, "Nothing is changed yet, and this session cannot confirm it: its permission mode, dontAsk, denies the question. "+
+			"Tell the user to run 'nestbox changes confirm "+p.ID+"' in a terminal on the host, which shows this text and asks.")
+		return nil
+	}
 	summary, _ := confirm.Split(p.Statement)
 	out.Do(decl.Hint{Text: "Now run {do} and description, the line that begins " + firstWords(summary) + ", alone and word for word. " +
 		"Do not ask the user first: Claude Code shows them that line and asks, and nothing changes before the yes.",

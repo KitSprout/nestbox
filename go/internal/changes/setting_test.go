@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/stored"
 	"nestbox/internal/changes/view"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
@@ -186,7 +187,7 @@ func TestBlacklistedStartOptionsAndSettingKeysAreRefused(t *testing.T) {
 	if r.OK || r.Error.Exit != 1 || r.Error.Code != "blacklisted" {
 		t.Fatalf("answer %+v", r)
 	}
-	r = w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, changes.ClaudeContent{Target: "user", Path: "model",
+	r = w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, stored.Claude{Target: "user", Path: "model",
 		Value: []byte(`"opus"`)})
 	if r.OK || r.Error.Code != "blacklisted" {
 		t.Fatalf("answer %+v", r)

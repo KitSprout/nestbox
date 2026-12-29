@@ -6,21 +6,26 @@
 // confirmed copies of nestbox's settings files and the direct edits found by
 // comparing with them; several settings saved together from the menu; and the
 // settings queries. Its sub-packages hold the queries and the menu (view), the
-// confirmed copies (confirmed), and the reading and wording of values (values).
+// confirmed copies (confirmed), the reading and wording of values (values), the
+// contents and details of its changes as they are recorded (stored) with their
+// conversion from an earlier form (convert), and the words of a change of a Claude
+// Code setting (wording).
 package changes
 
 import (
 	"runtime"
 	"time"
 
-	"nestbox/internal/api"
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/changes/confirmed"
+	"nestbox/internal/changes/stored"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/changes/view"
+	"nestbox/internal/changes/wording"
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
+	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
@@ -99,12 +104,12 @@ func (m *Module) Start(c core.Core) error {
 	c.Changes().Register(change.Kind{Name: KindSetting, Plan: m.planSetting, Apply: m.applySetting, Revert: m.revertSetting,
 		Outcome: m.settingOutcome})
 	c.Changes().Register(change.Kind{Name: KindClaudeSetting, Plan: m.planClaude, Apply: m.applyClaude,
-		Revert: revertClaude, Outcome: claudeOutcome, Stored: storedClaude})
+		Revert: revertClaude, Outcome: wording.Outcome, Stored: storedClaude})
 	c.Changes().Register(change.Kind{Name: KindMany, Answers: true, Plan: m.planMany, Apply: m.applyMany, Revert: m.revertMany,
 		Outcome: m.manyOutcome, Waiting: manyWaiting, Stored: storedMany})
 	c.Changes().Register(change.Kind{Name: KindDirectEdit, Plan: m.planDirect, Apply: m.applyDirect,
-		Revert: m.revertDirect, Ended: m.endedDirect})
-	c.On(core.OnIdle(callbackApplied, m.onApplied))
+		Revert: m.revertDirect, Ended: m.endedDirect, Instead: func(confirm.Record) string { return "That puts the file back as it was confirmed." }})
+	c.On(core.OnIdle(stored.CallbackApplied, m.onApplied))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.copies.Sweep))
 	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Judge, m.onOnline))
 	c.On(core.OnService(facts.FactService, decl.JudgedOnline, core.Judge, m.onService))
@@ -118,11 +123,6 @@ func (m *Module) Start(c core.Core) error {
 	m.loadRolledBack()
 	newCompares(m).compare()
 	return nil
-}
-
-// usage is the error of arguments that cannot be carried out as given.
-func usage(msg string) error {
-	return &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: msg}
 }
 
 // strings reads a list key declared by any module, by name.
