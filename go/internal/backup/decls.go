@@ -82,14 +82,6 @@ const (
 // NoArgs are the arguments of the operations that take none.
 type NoArgs struct{}
 
-// RestoreArgs name what is restored: one session by address or id, or
-// one folder by short name; To restores under another path.
-type RestoreArgs struct {
-	AddressOrID string `json:"address_or_id,omitempty"`
-	Folder      string `json:"folder,omitempty"`
-	To          string `json:"to,omitempty"`
-}
-
 var migrations = []decl.Migration{
 	{Version: 1, SQL: `
 CREATE TABLE backup_runs (
@@ -129,7 +121,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Code(codeUnusable, codeRetentionFailed)
 	d.Format(decl.Format{Name: "session_backup", Label: "the backups of session records", Where: "the manifests under the folder that backup.destination names",
 		Writes: manifestSchema, Reads: manifestSchema})
-	d.ChangeKind(decl.ChangeKind{Name: KindRestore, Content: restoreContent{}, Rule: "one of address_or_id and folder",
+	d.ChangeKind(decl.ChangeKind{Name: KindRestore, Content: RestoreContent{}, Rule: "one of session and folder", Session: true,
 		Doc:     "Restores a session or a folder from the backups, to its place or under another path.",
 		Instead: "a file that was replaced is kept beside the restored one"})
 	d.Op(
@@ -168,11 +160,12 @@ func (*Module) Declare(d *decl.Decl) {
 				{Line: "nestbox backup restore studio/notes/3", Doc: "Put one session's transcript back in its original place."},
 				{Line: "nestbox backup restore --folder notes --to ~/restored", Doc: "Write a folder's sessions and memory under another path and leave the originals alone."},
 			},
-			Details: "The newest intact copy of each file is used, and the question says how many files are written and how " +
-				"many of them replace one. A session in progress is not restored in place; use `--to` for it.\n\n" +
+			Details: "The newest intact copy of each file is used, and the question says how many files are written and names " +
+				"those that are replaced, ten of them at most. One that changes before the yes is not written over: nothing is " +
+				"restored then. A session in progress is not restored in place; use `--to` for it.\n\n" +
 				"`nestbox changes revert` does not undo a restore; the renamed files are the way back.",
 			Synopsis: "nestbox backup restore <address-or-id> | --folder <name> [--to <path>]",
-			Kind:     decl.CommandChange, Op: KindRestore, Group: "backup",
+			Kind:     decl.CommandChange, Op: KindRestore, Group: "backup", ArgFields: map[string]string{"address-or-id": "session"},
 			Help: "Restore a session, or with --folder a folder, from the backups after confirmation; files in " +
 				"the way keep their content under their name with .pre-restore-<time> added, never overwritten.",
 			Flags: []decl.Flag{

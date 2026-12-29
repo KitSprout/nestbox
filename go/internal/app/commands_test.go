@@ -81,7 +81,7 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 		{"update run", coredecl.OpUpdateNw, nil},
 		{"backup", backup.OpBackup, nil},
 		{"backup run", backup.OpBackupNow, nil},
-		{"backup restore abc --to /x", backup.KindRestore, map[string]any{"address_or_id": "abc", "to": "/x"}},
+		{"backup restore abc --to /x", backup.KindRestore, map[string]any{"session": "abc", "to": "/x"}},
 		{"backup restore --folder web", backup.KindRestore, map[string]any{"folder": "web"}},
 		{"blocked --since 7d", blocked.OpList, map[string]any{"since": "7d", "limit": float64(50)}},
 		{"blocked read blk-1", blocked.OpRead, map[string]any{"id": "blk-1"}},
@@ -333,7 +333,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 		"changes confirm": entry("changes_confirm"), "changes reject": entry("changes_reject"),
 		"add": propose, "enable": propose, "disable": propose, "remove": propose, "expire": propose,
 		"settings set": propose, "inbox delete": propose, "blocked delete": propose,
-		"changes revert": propose, "backup restore": ".", "report send": ".",
+		"changes revert": propose, "backup restore": propose, "report send": ".",
 	}
 	decls := programDecls()
 	ops := map[string]decl.Op{}

@@ -88,9 +88,10 @@ type Kind struct {
 	// a refusal for the content, recorded as change_refused.
 	Plan func(r PlanRequest) (Plan, error)
 	// Prepare, when set, finds out before Plan what cannot be read in the
-	// loop, and calls done in the loop, at once or later. Only a proposal
-	// made with ProposeThen waits for it; Plan must do without it too.
-	Prepare func(r PlanRequest, done func())
+	// loop, and calls done in the loop, at once or later: with what it found, which
+	// Plan gets, or with why the change is refused. Only a proposal made with
+	// ProposeThen waits for it; Plan must do without it too.
+	Prepare func(r PlanRequest, done func(found any, err error))
 	// Apply carries out a confirmed change, or one that needs none, from
 	// the step after a.Progress(). It calls a.Done, a.Fail or a.Refuse,
 	// at once or later from a worker's result, and a.Rest while it only waits.
@@ -126,6 +127,7 @@ type PlanRequest struct {
 	Content  json.RawMessage
 	Caller   Caller
 	RevertOf string
+	Found    any // what Prepare found; nil without it
 }
 
 // Plan is what a change does, as its kind computed it.
@@ -175,6 +177,7 @@ type Proposal struct {
 	// PartOf is the change being applied that this one carries out a part of: it
 	// does not wait for that one, and is ahead of all that do.
 	PartOf string
+	found  any // what the kind's Prepare found
 }
 
 // Proposed is the core's answer to a proposal: the change as it is recorded, and
@@ -613,7 +616,34 @@ func (s *Service) ProposeThen(p Proposal, done func(Proposed, error)) {
 		done(s.Propose(p))
 		return
 	}
-	k.Prepare(PlanRequest{Content: given(p.Content), Caller: p.Caller, RevertOf: p.RevertOf}, func() { done(s.Propose(p)) })
+	p.Content = given(p.Content)
+	if err := s.checkContent(p); err != nil { // before anything is looked for
+		done(Proposed{}, err)
+		return
+	}
+	k.Prepare(PlanRequest{Content: p.Content, Caller: p.Caller, RevertOf: p.RevertOf}, func(found any, err error) {
+		if err != nil {
+			done(Proposed{}, s.refusedAtProposal(p, err))
+			return
+		}
+		p.found = found
+		done(s.Propose(p))
+	})
+}
+
+// refusedAtProposal is the answer to a proposal that its kind refused, which is
+// recorded where a refusal for the content is; another error is answered as it is.
+func (s *Service) refusedAtProposal(p Proposal, err error) error {
+	var rf *refused
+	if !errors.As(err, &rf) {
+		return err
+	}
+	if p.Caller.Class != decl.Terminal || recordedForATerminal[rf.reason] {
+		form, fields := RefusedBy(p.Caller, rf.reason)
+		fields["subject"], fields["kind"], fields["message"] = "A change of kind "+p.Kind, p.Kind, rf.msg
+		s.h.Emit(events.CodeChangeRefused, events.Occurrence{Folder: p.Caller.Folder, Form: form, Fields: fields})
+	}
+	return &api.Error{Code: rf.reason, Message: rf.msg, Exit: api.ExitError}
 }
 
 // askedInSession says that a change needs the user's yes whatever it is, since a
@@ -627,23 +657,14 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 		return Proposed{}, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage,
 			Message: fmt.Sprintf("nestbox has no change kind %q.", p.Kind)}
 	}
-	plan, err := k.Plan(PlanRequest{Content: p.Content, Caller: p.Caller, RevertOf: p.RevertOf})
+	plan, err := k.Plan(PlanRequest{Content: p.Content, Caller: p.Caller, RevertOf: p.RevertOf, Found: p.found})
 	if err == nil && p.Caller.Class != 0 {
 		if err = s.unreadable(plan.Targets); err != nil && k.Ended != nil { // what planning it set aside is given back
 			s.h.Run(k.module, func() { k.Ended(confirm.Record{Kind: p.Kind, State: confirm.Rejected, Details: detailsOf(plan)}) })
 		}
 	}
 	if err != nil {
-		var rf *refused
-		if errors.As(err, &rf) {
-			if p.Caller.Class != decl.Terminal || recordedForATerminal[rf.reason] {
-				form, fields := RefusedBy(p.Caller, rf.reason)
-				fields["subject"], fields["kind"], fields["message"] = "A change of kind "+p.Kind, p.Kind, rf.msg
-				s.h.Emit(events.CodeChangeRefused, events.Occurrence{Folder: p.Caller.Folder, Form: form, Fields: fields})
-			}
-			return Proposed{}, &api.Error{Code: rf.reason, Message: rf.msg, Exit: api.ExitError}
-		}
-		return Proposed{}, err
+		return Proposed{}, s.refusedAtProposal(p, err)
 	}
 	plan.NeedsConfirm = plan.NeedsConfirm || askedInSession(p.Caller)
 	now := s.h.Now()

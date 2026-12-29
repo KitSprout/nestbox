@@ -1,9 +1,10 @@
 package backup
 
-// A restore is a confirmed change. The operation finds what the request
-// names and plans the files in a worker; the proposal carries the planned
-// files, and its description lists every target, so what the user confirms
-// is exactly what is written. The apply checks each copy again.
+// A restore is a confirmed change. What is asked for names a session or a folder;
+// before the change is planned a worker finds the backed-up files and what is at
+// their places now, and the change keeps both beside its content. Its statement
+// names what is replaced, and the apply writes over nothing else: it looks at each
+// copy and each place again.
 
 import (
 	"context"
@@ -18,30 +19,38 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/decl"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
-	"nestbox/internal/textfmt"
 )
 
-// stepStarted is the apply's marker once it began writing.
+// stepStarted is the apply's marker once it may have begun to write.
 const stepStarted = "started"
 
-// restoreContent is a restore change's content: what is asked for, and what the
-// operation makes of it before it proposes the change.
-type restoreContent struct {
-	AddressOrID string `json:"address_or_id,omitempty" doc:"the session, by its address or its id"`
-	Folder      string `json:"folder,omitempty" doc:"the folder all of whose sessions are restored, by its short name"`
-	To          string `json:"to,omitempty" doc:"the path it is restored under, not its own place"`
+// RestoreContent is a restore change's content: what is asked for.
+type RestoreContent struct {
+	Session string `json:"session,omitempty" doc:"the session, by its address or its id"`
+	Folder  string `json:"folder,omitempty" doc:"the folder whose sessions and memory are restored, by its short name" is:"entry for the entry"`
+	To      string `json:"to,omitempty" doc:"the path it is restored under, not its own place" is:"an absolute path; without it each file goes back to its own place"`
+}
 
-	Request     RestoreArgs `json:"request" set:"command"` // what was asked for
-	What        string      `json:"what" set:"command"`
-	Session     string      `json:"session,omitempty" set:"command"` // a recorded session's id
-	Destination string      `json:"destination" set:"command"`
-	Items       []item      `json:"items" set:"command"`
-	Skipped     []string    `json:"skipped,omitempty" set:"command"` // sessions in progress left out of a folder's restore
-	Unreadable  []string    `json:"unreadable,omitempty" set:"command"`
-	Missing     []string    `json:"missing,omitempty" set:"command"`
+// restoreDetails are what nestbox keeps beside it: the files that were found when
+// it was asked for, and then what became of them.
+type restoreDetails struct {
+	What        string   `json:"what"`
+	Session     string   `json:"session,omitempty"` // a recorded session's id
+	Destination string   `json:"destination"`
+	Items       []item   `json:"items"`
+	Skipped     []string `json:"skipped,omitempty"` // sessions in progress left out of a folder's restore
+	Unreadable  []string `json:"unreadable,omitempty"`
+	Missing     []string `json:"missing,omitempty"`
+
+	Stamp   string   `json:"stamp,omitempty"`   // what the names of the files kept end with, once it began
+	Left    []string `json:"left,omitempty"`    // sessions in progress by then, left out too
+	Written []string `json:"written,omitempty"` // the targets that hold the backup's files since
+	Kept    []string `json:"kept,omitempty"`    // the names under which what was replaced is kept
 }
 
 // subject is what a request names.
@@ -52,12 +61,13 @@ type subject struct {
 	row  *sessionRow
 }
 
-func refuse(msg string) error {
-	return &api.Error{Code: "restore_refused", Exit: api.ExitError, Message: msg}
-}
+func refuse(msg string) error { return change.Refuse("restore_refused", msg) }
+
+// entryName names the entry where a folder is named by its short name.
+const entryName = "the entry"
 
 // findSubject finds the folder or session a request names.
-func (m *Module) findSubject(a RestoreArgs, rows []sessionRow) (subject, error) {
+func (m *Module) findSubject(a RestoreContent, rows []sessionRow) (subject, error) {
 	if a.Folder != "" {
 		in, err := m.gather()
 		if err != nil {
@@ -65,12 +75,16 @@ func (m *Module) findSubject(a RestoreArgs, rows []sessionRow) (subject, error) 
 		}
 		for _, f := range in.folders {
 			if f.Short == a.Folder {
-				return subject{what: "folder " + f.Short, path: f.Path}, nil
+				what := "folder " + f.Short
+				if f.Short == core.EntryFolder {
+					what = entryName
+				}
+				return subject{what: what, path: f.Path}, nil
 			}
 		}
 		return subject{}, refuse(fmt.Sprintf("This host has no folder %s (listed, the entry or removed); nestbox folders lists them.", a.Folder))
 	}
-	name := a.AddressOrID
+	name := a.Session
 	for i, r := range rows {
 		if r.ID == name || r.Address != "" && r.Address == name || r.LocalID != "" && r.LocalID == name {
 			return subject{what: "session " + label(r), row: &rows[i], sel: rowSelection(r)}, nil
@@ -148,92 +162,101 @@ type planIn struct {
 	to    string
 }
 
-// restoreOp plans a restore and proposes it.
-func (m *Module) restoreOp(call *core.Call) {
-	var a RestoreArgs
-	if err := call.Args(&a); err != nil {
-		call.FailErr(err)
-		return
+// toOption is how whoever asks gives another place: a session by the field, a person
+// by the command's option.
+func toOption(by change.Caller) string {
+	if by.Class == decl.ToolProcess {
+		return "give the field to, another path,"
 	}
-	a.AddressOrID, a.Folder, a.To = strings.TrimSpace(a.AddressOrID), strings.TrimSpace(a.Folder), strings.TrimSpace(a.To)
-	if (a.AddressOrID == "") == (a.Folder == "") {
-		call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage,
-			Message: "Name either one session (an address or an id) or one folder (--folder <name>)."})
-		return
+	return "add --to <path>"
+}
+
+// restoreAsked reads what is asked for and refuses what no restore can be.
+func (m *Module) restoreAsked(r change.PlanRequest) (RestoreContent, error) {
+	var a RestoreContent
+	session := r.Caller.Class == decl.ToolProcess
+	bad := func(terminal, tool string) error {
+		if session {
+			terminal = tool
+		}
+		return &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: terminal}
 	}
-	if a.To != "" && !filepath.IsAbs(a.To) {
-		call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: "--to needs an absolute path."})
+	if err := json.Unmarshal(r.Content, &a); err != nil {
+		return a, bad("The restore does not read.", "The content of a restore has session or folder, and to, each a text.")
+	}
+	a.Session, a.Folder, a.To = strings.TrimSpace(a.Session), strings.TrimSpace(a.Folder), strings.TrimSpace(a.To)
+	if (a.Session == "") == (a.Folder == "") {
+		return a, bad("Name either one session (an address or an id) or one folder (--folder <name>).",
+			"A restore needs either session (an address or an id) or folder (a short name).")
+	}
+	if rest, ok := strings.CutPrefix(a.To, "~/"); ok { // as a person says it; a shell has written it out
+		a.To = filepath.Join(m.c.Layout().Home, rest)
+	}
+	if a.To != "" {
+		if !filepath.IsAbs(a.To) {
+			return a, bad("--to needs an absolute path.", "The field to needs an absolute path.")
+		}
+		a.To = filepath.Clean(a.To)
+	}
+	return a, nil
+}
+
+// prepareRestore finds the files of a restore in a worker, before it is planned and
+// stated.
+func (m *Module) prepareRestore(r change.PlanRequest, done func(any, error)) {
+	a, err := m.restoreAsked(r)
+	if err != nil {
+		done(nil, err)
 		return
 	}
 	dest := m.destination()
 	if dest == "" {
-		call.FailErr(refuse("No backup destination is set in backup.destination, so there is no backup to restore from."))
+		done(nil, refuse("No backup destination is set in backup.destination, so there is no backup to restore from."))
 		return
 	}
-	var rows []sessionRow
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { rows, err = m.readSessions(tx); return }); err != nil {
-		call.FailErr(logx.Code(err, "db_read"))
+	rows, err := m.sessionsNow()
+	if err != nil {
+		done(nil, err)
 		return
 	}
 	sub, err := m.findSubject(a, rows)
 	if err != nil {
-		call.FailErr(err)
+		done(nil, err)
 		return
 	}
-	here := inPlace(m.c.Layout(), a.To)
-	if here && sub.row != nil && sub.row.Active {
-		call.FailErr(refuse(activeText(sub.what)))
+	if inPlace(m.c.Layout(), a.To) && sub.row != nil && sub.row.Active {
+		done(nil, refuse(activeText(sub.what, toOption(r.Caller))))
 		return
 	}
 	in, err := m.gather()
 	if err != nil {
-		call.FailErr(err)
+		done(nil, err)
 		return
 	}
-	call.Later()
 	pin := planIn{lay: m.c.Layout(), dest: dest, names: in.opts.Names, sub: sub, to: a.To}
 	core.Go(m.c, "backup.plan", 0, pin, doPlan, func(p plan, err error) {
 		if err != nil {
-			call.FailErr(refuse("Nothing can be restored: " + err.Error()))
+			done(nil, refuse("Nothing can be restored: "+m.errorText(err)))
 			return
 		}
-		items, skipped := p.Items, []string(nil)
-		if here && a.Folder != "" {
-			items, skipped = m.withoutActive(items)
-		}
-		same := 0
-		for _, it := range items {
-			if it.Same {
-				same++
-			}
-		}
-		switch {
-		case len(items) == 0 && len(skipped) > 0:
-			call.FailErr(refuse("The backed-up files of " + sub.what + " all belong to sessions in progress, which a restore in place leaves out; add --to <path> to restore elsewhere."))
-			return
-		case len(items) == 0 && a.Folder != "":
-			call.FailErr(refuse("The backups hold no files of " + sub.what + "; nestbox folders lists the folders."))
-			return
-		case len(items) == 0:
-			call.FailErr(refuse("The backups hold no " + sub.what + heldText(p.Held, rows)))
-			return
-		case same == len(items):
-			call.FailErr(refuse(fmt.Sprintf("All %d backed-up files of %s are already in place with the backup's content.", same, sub.what)))
-			return
-		}
-		rc := restoreContent{Request: a, What: sub.what, Destination: dest, Items: items, Skipped: skipped, Unreadable: p.Unreadable,
-			Missing: p.Missing}
+		d := restoreDetails{What: sub.what, Destination: dest, Items: p.Items, Unreadable: p.Unreadable, Missing: p.Missing}
 		if sub.row != nil {
-			rc.Session = sub.row.ID
+			d.Session = sub.row.ID
 		}
-		content, _ := json.Marshal(rc)
-		prop, err := m.c.Changes().Propose(change.Proposal{Kind: KindRestore, Content: content, Caller: call.Caller, TTY: call.TTY})
-		if err != nil {
-			call.FailErr(err)
+		if len(p.Items) == 0 && a.Folder == "" {
+			done(nil, refuse("The backups hold no "+sub.what+heldText(p.Held, rows)))
 			return
 		}
-		call.Reply(prop)
+		done(d, nil)
 	})
+}
+
+// sessionsNow reads the sessions' records.
+func (m *Module) sessionsNow() (rows []sessionRow, err error) {
+	if err := m.c.Tx(func(tx *store.Tx) (err error) { rows, err = m.readSessions(tx); return }); err != nil {
+		return nil, logx.Code(err, "db_read")
+	}
+	return rows, nil
 }
 
 // doPlan is the planning worker.
@@ -247,11 +270,7 @@ func doPlan(_ context.Context, in planIn) (plan, error) {
 
 // withoutActive leaves out the files of the sessions in progress
 // (Claude Code may be writing them) and names each with its count.
-func (m *Module) withoutActive(items []item) (keep []item, skipped []string) {
-	var rows []sessionRow
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { rows, err = m.readSessions(tx); return }); err != nil {
-		m.c.Log().WarnErr("backup.restore", logx.Code(err, "db_read"), "the sessions in progress could not be read")
-	}
+func (m *Module) withoutActive(items []item, rows []sessionRow) (keep []item, skipped []string) {
 	count := map[string]int{}
 	var order []string
 	for _, it := range items {
@@ -272,111 +291,88 @@ func (m *Module) withoutActive(items []item) (keep []item, skipped []string) {
 		count[name]++
 	}
 	for _, n := range order {
-		skipped = append(skipped, fmt.Sprintf("%s (%d files)", n, count[n]))
+		skipped = append(skipped, n+" ("+filesText(count[n])+")")
 	}
 	return keep, skipped
 }
 
-func activeText(what string) string {
-	return what + " is in progress and Claude Code may be writing its record, so it is not restored in place; add --to <path> to restore it elsewhere."
+func activeText(what, to string) string {
+	return what + " is in progress and Claude Code may be writing its record, so it is not restored in place; " + to + " to restore it elsewhere."
 }
 
-// planRestore checks a restore's content and describes it. The content
-// must carry planned files: a restore is proposed by its own operation.
+// planRestore says what a restore of the files that were found does. A restore is
+// planned with them alone: nothing that is asked for names a file.
 func (m *Module) planRestore(r change.PlanRequest) (change.Plan, error) {
-	var rc restoreContent
-	if err := json.Unmarshal(r.Content, &rc); err != nil || len(rc.Items) == 0 || rc.Destination == "" {
-		return change.Plan{}, change.Refuse("restore_unplanned", "A restore is proposed with nestbox backup restore, which finds the backed-up files first.")
+	d, ok := r.Found.(restoreDetails)
+	a, err := m.restoreAsked(r)
+	if err != nil {
+		return change.Plan{}, err
 	}
-	if rc.Destination != m.destination() {
-		return change.Plan{}, change.Refuse("restore_other_destination",
-			"The restore names "+rc.Destination+", which is not the backup destination backup.destination sets now.")
+	if !ok {
+		return change.Plan{}, change.Refuse("restore_unplanned", "The files of a restore have to be found before it is stated; ask for it again.")
 	}
-	for _, it := range rc.Items {
-		if !filepath.IsAbs(it.Target) || !filepath.IsLocal(filepath.FromSlash(it.Rel)) || !filepath.IsLocal(filepath.FromSlash(it.Run)) {
-			return change.Plan{}, change.Refuse("restore_bad_item", "The restore names a file it cannot write: "+it.Target)
+	if d.Destination != m.destination() {
+		return change.Plan{}, refuse("The backup destination was changed while the files were looked for; ask for the restore again.")
+	}
+	rows, err := m.sessionsNow()
+	if err != nil {
+		return change.Plan{}, err
+	}
+	if inPlace(m.c.Layout(), a.To) {
+		d.Items, d.Skipped = m.withoutActive(d.Items, rows)
+		if len(d.Skipped) > 0 && a.Folder == "" {
+			return change.Plan{}, refuse(activeText(d.What, toOption(r.Caller)))
 		}
 	}
-	replaced := 0
-	for _, it := range rc.Items {
-		if it.Exists && !it.Same {
-			replaced++
+	same := 0
+	for _, it := range d.Items {
+		if it.Same {
+			same++
 		}
 	}
-	files := "files"
-	if len(rc.Items) == 1 {
-		files = "file"
-	}
-	home := func(p string) string { return textfmt.HomePath(p, m.c.Layout().Home) }
-	lines := []string{"From: " + home(rc.Destination)}
-	if len(rc.Items) == 1 {
-		lines = append(lines, "File: "+targetText(rc.Items[0], home))
-	}
-	if replaced > 0 {
-		lines = append(lines, "Replaced: each file there is kept, with "+preRestore+"<time> added to its name")
-	}
-	for _, s := range rc.Skipped {
-		lines = append(lines, "Left out, in progress: "+s)
-	}
-	for _, u := range rc.Unreadable {
-		lines = append(lines, "Not considered, its manifest cannot be read: run "+u)
-	}
-	for _, f := range rc.Missing {
-		lines = append(lines, "Not restored, no intact copy in the backups: "+f)
-	}
-	to := "its original place"
-	if rc.Request.To != "" {
-		to = home(rc.Request.To)
-	}
-	sentence := fmt.Sprintf("Restore %s (%d %s) to %s", rc.What, len(rc.Items), files, to)
-	if replaced > 0 {
-		sentence += fmt.Sprintf(" and replace %d %s there", replaced, map[bool]string{true: "file", false: "files"}[replaced == 1])
-	}
-	return change.Plan{Target: rc.What, What: fmt.Sprintf("restore %s (%d %s) to %s", rc.What, len(rc.Items), files, to),
-		Sentence: sentence + ".", Lines: lines,
-		Targets: []confirm.Target{{File: "backup.restore"}}, Folder: rc.Request.Folder, NeedsConfirm: true}, nil
-}
-
-// targetText is the file that a restore of one file writes, and what is there now:
-// none, a file it replaces, or one that matches the backup already.
-func targetText(it item, home func(string) string) string {
 	switch {
-	case it.Same:
-		return home(it.Target) + " (the same as the backup; left as it is)"
-	case it.Exists:
-		return home(it.Target) + " (one is there now)"
+	case len(d.Items) == 0 && len(d.Skipped) > 0:
+		return change.Plan{}, refuse("The backed-up files of " + d.What + " all belong to sessions in progress, which a restore in place leaves out; " + toOption(r.Caller) + " to restore elsewhere.")
+	case len(d.Items) == 0:
+		return change.Plan{}, refuse("The backups hold no files of " + d.What + "; nestbox folders lists the folders.")
+	case same == len(d.Items):
+		return change.Plan{}, refuse(fmt.Sprintf("All %d backed-up files of %s are already in place with the backup's content.", same, d.What))
 	}
-	return home(it.Target) + " (no file there now)"
+	folder := a.Folder
+	for _, r := range rows {
+		if folder == "" && r.ID == d.Session {
+			folder = r.Folder
+		}
+	}
+	what, sentence, lines := m.restoreText(a, d)
+	return change.Plan{Target: d.What, What: what, Sentence: sentence, Lines: lines,
+		Targets: restoreTargets(a, d.What), Folder: folder, Content: a, Details: d, NeedsConfirm: true}, nil
 }
 
-// restoredOutcome is the result line of a confirmed restore: what it
-// restored and where.
-func (m *Module) restoredOutcome(r confirm.Record) string {
-	var rc restoreContent
-	if json.Unmarshal([]byte(r.Content), &rc) != nil {
-		return ""
-	}
-	name := rc.Request.AddressOrID
-	if name == "" {
-		name = rc.Request.Folder
-	}
-	to := "its original place"
-	if rc.Request.To != "" {
-		to = textfmt.HomePath(rc.Request.To, m.c.Layout().Home)
-	}
-	return name + " is restored to " + to + "."
+// restoreTargets are what a restore writes: the same files at the same place are one
+// thing, and all restores are applied one after the other. The slash says that the
+// key is no name of a setting, which others could lie in.
+func restoreTargets(a RestoreContent, what string) []confirm.Target {
+	return []confirm.Target{{File: "backup.restore", Key: "/" + what + " to " + a.To}}
 }
 
 // applyIn is what the restore worker gets.
 type applyIn struct {
-	lay   layout.Layout
-	rc    restoreContent
-	items []item
-	plan  planIn // the request planned again: every item must be one of its files
+	lay  layout.Layout
+	d    restoreDetails
+	to   string
+	plan planIn // the request planned again: every item must be one of its files
+}
+
+// applyOut is what it returns. An error is in it, since what was written before it
+// counts.
+type applyOut struct {
+	outcome
+	err error
 }
 
 // errNotPlanned: an item the request, planned again, does not give.
-var errNotPlanned = errors.New("the restore names a file the backups do not hold for its request")
+var errNotPlanned = errors.New("the backups do not hold it for this restore any more")
 
 // planned checks that every item is a file the request's own plan writes,
 // at the same target.
@@ -394,28 +390,29 @@ func planned(items []item, p plan) error {
 }
 
 // applyRestore carries out a confirmed restore. One that a stopped warden
-// left half done is not carried on: what it wrote and renamed stays.
+// left half done is not carried on: what it restored stays and is told.
 func (m *Module) applyRestore(a *change.Applying) {
-	if a.Progress() == stepStarted {
-		a.Refuse(errors.New("the warden stopped during this restore; the files written and those renamed " + preRestore + "<time> stay; propose it again to restore the rest"))
+	var rc RestoreContent
+	var d restoreDetails
+	if err := errors.Join(json.Unmarshal([]byte(a.Change.Content), &rc), json.Unmarshal([]byte(a.Change.Details), &d)); err != nil {
+		a.Refuse(fmt.Errorf("the restore's files cannot be read: %w", err))
 		return
 	}
-	var rc restoreContent
-	if err := json.Unmarshal([]byte(a.Change.Content), &rc); err != nil {
-		a.Refuse(fmt.Errorf("the restore's content cannot be read: %w", err))
+	if a.Progress() != "" {
+		m.cutOff(a, d)
 		return
 	}
-	items := rc.Items
-	if rc.Destination != m.destination() {
-		a.Refuse(errors.New("the backup destination changed since this restore was proposed; propose it again"))
+	unchanged := func(why string) { a.Refuse(errors.New(why)) }
+	if d.Destination != m.destination() {
+		unchanged("the backup destination was changed since; nothing was restored. " + askAgain)
 		return
 	}
-	var rows []sessionRow
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { rows, err = m.readSessions(tx); return }); err != nil {
-		a.Fail(logx.Code(err, "db_read"))
+	rows, err := m.sessionsNow()
+	if err != nil {
+		a.Fail(err)
 		return
 	}
-	sub, err := m.findSubject(rc.Request, rows)
+	sub, err := m.findSubject(rc, rows)
 	if err != nil {
 		a.Refuse(err)
 		return
@@ -425,44 +422,84 @@ func (m *Module) applyRestore(a *change.Applying) {
 		a.Fail(logx.Code(err, "db_read"))
 		return
 	}
-	pin := planIn{lay: m.c.Layout(), dest: rc.Destination, names: in.opts.Names, sub: sub, to: rc.Request.To}
-	if inPlace(m.c.Layout(), rc.Request.To) {
-		for _, r := range rows {
-			if rc.Session != "" && r.ID == rc.Session && r.Active {
-				a.Refuse(errors.New(activeText(rc.What)))
-				return
-			}
-		}
-		if rc.Request.Folder != "" {
-			items, _ = m.withoutActive(items)
-			if len(items) == 0 {
-				a.Refuse(errors.New("the files to restore all belong to sessions in progress now; add --to <path> to restore elsewhere"))
-				return
-			}
+	if inPlace(m.c.Layout(), rc.To) {
+		d.Items, d.Left = m.withoutActive(d.Items, rows)
+		switch {
+		case len(d.Left) > 0 && rc.Folder == "":
+			unchanged(activeText(d.What, toOption(change.Caller{})))
+			return
+		case len(d.Items) == 0:
+			unchanged("its files all belong to sessions in progress now; nothing was restored. Add --to <path> to restore them elsewhere.")
+			return
 		}
 	}
+	d.Stamp = stampOf(m.c.Now())
+	a.Wrote("", "", d)
 	a.Step(stepStarted)
-	at := m.c.Now()
-	core.Go(m.c, "backup.restore", 0, applyIn{lay: m.c.Layout(), rc: rc, items: items, plan: pin},
-		func(ctx context.Context, in applyIn) (outcome, error) {
+	m.restores(true)
+	pin := planIn{lay: m.c.Layout(), dest: d.Destination, names: in.opts.Names, sub: sub, to: rc.To}
+	core.Go(m.c, "backup.restore", 0, applyIn{lay: m.c.Layout(), d: d, to: rc.To, plan: pin},
+		func(ctx context.Context, in applyIn) (applyOut, error) {
 			p, err := doPlan(ctx, in.plan)
+			if err == nil {
+				err = planned(in.d.Items, p)
+			}
 			if err != nil {
-				return outcome{}, err
+				return applyOut{err: err}, nil
 			}
-			if err := planned(in.items, p); err != nil {
-				return outcome{}, err
-			}
-			return applyRestore(ctx, in.lay, in.rc.Destination, in.rc.Request.To, in.items, at)
+			out, err := applyRestore(ctx, in.lay, in.d.Destination, in.to, in.d.Items, in.d.Stamp)
+			return applyOut{out, err}, nil
 		},
-		func(out outcome, err error) {
-			if err != nil {
-				m.c.Log().WarnErr("backup.restore", logx.Code(err, "restore_failed"), "the restore failed",
-					"written", len(out.Written), "renamed", len(out.Renamed))
-				a.Refuse(fmt.Errorf("%w (written %d, renamed %d)", err, len(out.Written), len(out.Renamed)))
-				return
-			}
-			m.c.Log().Info("backup.restore", "restored", "what", rc.What, "written", len(out.Written),
-				"renamed", len(out.Renamed), "same", len(out.Same))
-			a.Done()
+		func(out applyOut, err error) {
+			m.restores(false)
+			m.restored(a, d, out.outcome, errors.Join(out.err, err))
 		})
+}
+
+// restores says that a restore writes or has ended; one keeps the services and the
+// warden from being restarted at once, as a backup does.
+func (m *Module) restores(now bool) {
+	m.restoring = now
+	m.c.Publish(facts.SetRestartBlock(Name, m.running || m.restoring))
+}
+
+// restored records what a restore did, and how it ended.
+func (m *Module) restored(a *change.Applying, d restoreDetails, out outcome, err error) {
+	d.Written = out.Written
+	for _, r := range out.Renamed {
+		d.Kept = append(d.Kept, r.To)
+	}
+	a.Wrote("", "", d)
+	if err == nil {
+		m.c.Log().Info("backup.restore", "restored", "what", d.What, "written", len(out.Written),
+			"renamed", len(out.Renamed), "same", len(out.Same))
+		a.Done()
+		return
+	}
+	m.c.Log().WarnErr("backup.restore", logx.Code(err, "restore_failed"), "the restore failed",
+		"written", len(out.Written), "renamed", len(out.Renamed))
+	if len(d.Written) == 0 {
+		a.Step("") // no step was made that somebody could want to undo
+	} else {
+		a.Step(d.steps())
+	}
+	a.Refuse(errors.New(m.failedText(d, out.Same, err)))
+}
+
+// errCutOff: nestbox was stopped during a restore.
+var errCutOff = errors.New("nestbox was stopped while it restored")
+
+// cutOff ends a restore that the end of a warden cut off: a worker looks at what
+// stands and clears away what is neither the old nor the new.
+func (m *Module) cutOff(a *change.Applying, d restoreDetails) {
+	m.restores(true)
+	core.Go(m.c, "backup.restore", 0, d, func(_ context.Context, d restoreDetails) (outcome, error) {
+		return standing(d.Items, d.Stamp), nil
+	}, func(out outcome, err error) {
+		m.restores(false)
+		if err == nil && len(out.Written)+len(out.Same) < len(d.Items) {
+			err = errCutOff
+		}
+		m.restored(a, d, out, err)
+	})
 }

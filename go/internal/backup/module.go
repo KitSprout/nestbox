@@ -58,6 +58,7 @@ type Module struct {
 	c core.Core
 
 	running   bool         // a backup is under way
+	restoring bool         // a restore writes
 	retaining bool         // a retention pass of the sweep is under way
 	requested bool         // a session asked for a backup during a retention pass
 	waiters   []*core.Call // terminal requests waiting for the next backup's result
@@ -92,8 +93,8 @@ func (m *Module) Start(c core.Core) error {
 	m.c = c
 	c.Handle(OpBackup, m.stateOp)
 	c.Handle(OpBackupNow, m.nowOp)
-	c.Handle(KindRestore, m.restoreOp)
-	c.Changes().Register(change.Kind{Name: KindRestore, Answers: true, Plan: m.planRestore, Apply: m.applyRestore, Outcome: m.restoredOutcome})
+	c.Changes().Register(change.Kind{Name: KindRestore, Prepare: m.prepareRestore, Plan: m.planRestore, Apply: m.applyRestore,
+		Outcome: m.restoredOutcome, Waiting: restoreWaiting, Instead: m.restoreInstead})
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { m.arm() }))
 	c.On(core.OnFact(facts.FactSwitch, core.Act, func(facts.Change) { m.goOn() }))
@@ -328,7 +329,7 @@ func repaired(dest string, open []string) []string {
 // waiting requests.
 func (m *Module) ended(trigger string, in runIn, out runOut, err error) {
 	m.running = false
-	m.c.Publish(facts.SetRestartBlock(Name, false))
+	m.c.Publish(facts.SetRestartBlock(Name, m.restoring))
 	dest := in.opts.Destination
 	rec := runRecord{At: in.opts.Now.UTC(), Trigger: trigger, Destination: dest, RunDir: out.res.Dir, Files: out.res.Files,
 		Copied: out.res.Copied, Bytes: out.res.Bytes, ManifestSHA256: out.res.ManifestSHA256, Result: resultOK}

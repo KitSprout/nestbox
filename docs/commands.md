@@ -38,7 +38,7 @@ $ nestbox backup run
 
 Restore a session, or with --folder a folder, from the backups after confirmation; files in the way keep their content under their name with .pre-restore-\<time> added, never overwritten.
 
-The newest intact copy of each file is used, and the question says how many files are written and how many of them replace one. A session in progress is not restored in place; use `--to` for it.
+The newest intact copy of each file is used, and the question says how many files are written and names those that are replaced, ten of them at most. One that changes before the yes is not written over: nothing is restored then. A session in progress is not restored in place; use `--to` for it.
 
 `nestbox changes revert` does not undo a restore; the renamed files are the way back.
 

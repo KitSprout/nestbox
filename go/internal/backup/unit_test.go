@@ -230,7 +230,7 @@ func TestARestoreRenamesTheFileInTheWayAndWritesTheBackedUpCopy(t *testing.T) {
 	if err != nil || len(p.Items) != 1 || !p.Items[0].Exists || p.Items[0].Same {
 		t.Fatalf("plan %+v %v", p, err)
 	}
-	out, err := applyRestore(context.Background(), l, d, "", p.Items, t0)
+	out, err := applyRestore(context.Background(), l, d, "", p.Items, stampOf(t0))
 	if err != nil || len(out.Written) != 1 || len(out.Renamed) != 1 {
 		t.Fatalf("outcome %+v %v", out, err)
 	}
@@ -252,7 +252,7 @@ func TestARestoreToAnotherPlaceLeavesTheOriginalFilesUnchanged(t *testing.T) {
 	if err != nil || len(p.Items) != 1 {
 		t.Fatalf("plan %+v %v", p, err)
 	}
-	if _, err := applyRestore(context.Background(), l, d, to, p.Items, t0); err != nil {
+	if _, err := applyRestore(context.Background(), l, d, to, p.Items, stampOf(t0)); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(tr); string(b) != "newer\n" {
@@ -293,7 +293,7 @@ func TestARestoreWithADamagedCopyWritesNothing(t *testing.T) {
 	put(t, copyPathOf(d, p.Items[0].Run, p.Items[0].Rel), "tampered\n")
 	put(t, tr, "current\n")
 	var me *mismatchError
-	if _, err := applyRestore(context.Background(), l, d, "", p.Items, t0); !errors.As(err, &me) {
+	if _, err := applyRestore(context.Background(), l, d, "", p.Items, stampOf(t0)); !errors.As(err, &me) {
 		t.Fatalf("error %v", err)
 	}
 	if b, _ := os.ReadFile(tr); string(b) != "current\n" {

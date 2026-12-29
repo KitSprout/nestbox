@@ -93,21 +93,21 @@ func (m *Module) askTrust(real string, then func()) {
 
 // prepareAdd asks where the trust of the folder to be added goes, before the
 // add is planned and stated.
-func (m *Module) prepareAdd(r change.PlanRequest, done func()) {
+func (m *Module) prepareAdd(r change.PlanRequest, done func(any, error)) {
 	var ac AddContent
 	if json.Unmarshal(r.Content, &ac) != nil || ac.Path == "" {
-		done()
+		done(nil, nil)
 		return
 	}
 	abs, err := m.absolute(ac.Path, r.Caller)
 	if err != nil {
-		done()
+		done(nil, nil)
 		return
 	}
 	real, err := realPath(abs)
 	if err != nil {
-		done()
+		done(nil, nil)
 		return
 	}
-	m.askTrust(real, done)
+	m.askTrust(real, func() { done(nil, nil) })
 }

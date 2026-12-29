@@ -185,7 +185,7 @@ destination = "`+d+`"
 		t.Fatalf("backup now: %+v", r.Error)
 	}
 	must(t, os.Remove(tr))
-	r := h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreArgs{AddressOrID: "box/web/1"})
+	r := h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreContent{Session: "box/web/1"})
 	if !r.OK {
 		t.Fatalf("restore: %+v", r.Error)
 	}
@@ -229,16 +229,16 @@ destination = "`+d+`"
 	}
 	// A name the backups do not hold is answered with the names they do
 	// hold, in the form restore takes: no command lists them.
-	if e := failure(t, h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreArgs{AddressOrID: "nosuch"})); e.Message !=
+	if e := failure(t, h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreContent{Session: "nosuch"})); e.Message !=
 		"The backups hold no session nosuch; give one of: box/web/1." {
 		t.Errorf("a refusal that does not name what can be restored: %+v", e)
 	}
-	e := failure(t, h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreArgs{AddressOrID: "c1"}))
+	e := failure(t, h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreContent{Session: "c1"}))
 	if !strings.Contains(e.Message, "in progress") {
 		t.Fatalf("refusal: %+v", e)
 	}
 	to := filepath.Join(h.Layout.Home, "elsewhere")
-	if r := h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreArgs{AddressOrID: "c1", To: to}); !r.OK {
+	if r := h.Call(coretest.Terminal(), true, backup.KindRestore, backup.RestoreContent{Session: "c1", To: to}); !r.OK {
 		t.Fatalf("restore elsewhere: %+v", r.Error)
 	}
 }

@@ -79,6 +79,10 @@
     "en": "Propose a nestbox change, which waits until the user says yes to changes_confirm: settings asked for together are one change of the kind settings, with one question, and undoing a change is one of the kind change_revert.",
     "to": "提出一項 Nestbox 變更；使用者在 changes_confirm 的詢問中同意後才會套用。一起要求的多項設定用 settings 這一種提出，只問一次；還原一項變更用 change_revert。"
   },
+  "changes_propose/kinds/backup_restore": {
+    "en": "`session` (optional): the session, by its address or its id. `folder` (optional): the folder whose sessions and memory are restored, by its short name (entry for the entry). `to` (optional): the path it is restored under, not its own place (an absolute path; without it each file goes back to its own place). Give one of session and folder.",
+    "to": "`session`（可省略）：對話，用位址或 id。`folder`（可省略）：要還原對話與記憶的資料夾，用短名（入口用 entry）。`to`（可省略）：還原到這個路徑底下，不放回原位置（絕對路徑；不給就放回各自的原位置）。session 和 folder 給其中一個。"
+  },
   "changes_propose/kinds/blocked_delete": {
     "en": "`id`: the item, as nestbox blocked lists it.",
     "to": "`id`：要刪除的項目，`nestbox blocked` 會列出它的 id。"
