@@ -644,7 +644,7 @@ func (m *Part) advance() {
 	m.holdBelowMinimum()
 	defer m.holdBelowMinimum()
 	defer m.tellJudged()
-	if m.ro.Lent { // the switch of nestbox judges it, by what is new
+	if m.ro.Lent || m.ro.Failed != "" { // the switch of nestbox judges it, by what is new
 		if m.judged != nil {
 			m.c.At(m.c.Now(), core.Act, "claude.lent", m.judged)
 		}

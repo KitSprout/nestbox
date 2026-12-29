@@ -549,7 +549,7 @@ func (m *Part) handOver() {
 	if m.otherSwitch() {
 		return
 	}
-	m.beginStops(false)
+	m.beginStops(m.claude.Comes() != nil) // its rollout restarts every service
 	r.handing = true
 	m.dropStanding()
 	ready := func(j *switchlog.Journal) {

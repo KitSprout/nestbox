@@ -357,6 +357,7 @@ func TestTheEndOfTheJudgingIsTold(t *testing.T) {
 	e.publish(newV)
 	e.w.bad[newV] = "starting"
 	e.updateNow()
+	told = 0 // that a rollout has begun is told too
 	if !e.m.Judging() || told != 0 {
 		t.Fatalf("while the first is judged: %v, told %d times", e.m.Judging(), told)
 	}

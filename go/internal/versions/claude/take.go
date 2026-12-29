@@ -55,7 +55,7 @@ func (m *Part) update(r *core.UpdateRequest) {
 		}
 		m.record()
 		m.saveState()
-		defer m.advance()
+		m.Wake() // once the part of nestbox has the request too
 	}
 	if !m.check(true) {
 		r.AnswerState(items.Module, "claude", "Claude Code is already being checked.",
@@ -458,6 +458,9 @@ func (m *Part) taken(data any) {
 	m.ro, m.resumed, m.cut = rollout.New(name, m.active, m.c.Now()), true, nil
 	m.ro.Now, m.ro.By = want.Now, want.By
 	m.rec, m.recTried = nil, false // once it is not to come with a new nestbox
+	if m.judged != nil {           // whose switch may be waiting for a first folder to try both
+		m.c.At(m.c.Now(), core.Act, "claude.comes", m.judged)
+	}
 	m.saveState()
 	m.c.Log().Info("claude.rollout", "rollout begins", "version", name, "from", m.active)
 	m.advance()
