@@ -23,6 +23,7 @@ func TestWhatTheVersionBeforeLeftOfAWaitingReleaseIsClosed(t *testing.T) {
 		atOnce              bool
 	}{
 		{"with what was asked before", conversion, `{"now":true,"no_trial":true}`, "1.0.0", true},
+		{"with what was asked and could wait", conversion, `{"no_trial":true}`, "1.0.0", false},
 		{"nothing before", `{"conversion":true}`, "", "", false},
 		{"not readable", `{"conversion":`, `{"by":5}`, "", false},
 		{"none stands", `{"now":true}`, "", "1.1.0", true},
@@ -120,5 +121,16 @@ func TestWhoAskedBeforeComesBackAndEndsWithItsUpdate(t *testing.T) {
 		if it.Asked != nil {
 			t.Errorf("%s is still asked for: %+v", v, it.Asked)
 		}
+	}
+}
+
+// Who had asked for an update that stood is not who asks for the next one.
+func TestTheNextRequestNamesWhoAskedForIt(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.m.stand("1.1.0", switchlog.Asker{Type: switchlog.AskedByTerminal}, true)
+	e.m.askAtOnce("1.1.0", &switchlog.Asker{Type: switchlog.AskedByProgram})
+	if s := e.m.st; s.By == nil || s.By.Type != switchlog.AskedByProgram || s.Standing || !s.AtOnce {
+		t.Errorf("%+v, by %+v", s, s.By)
 	}
 }

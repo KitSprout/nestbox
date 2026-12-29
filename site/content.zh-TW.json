@@ -140,7 +140,7 @@
   "aria.setup": "從手機上的 Claude App，入口對話設定你電腦上 api、site、notes 三個資料夾：正在把 site 的權限模式設成 auto，也可以再加入一個資料夾。",
   "aria.query": "在你的電腦上，四件事各用一個指令就查得到：實際生效的設定、用量與它的歷史、每個對話的上下文用量、每個資料夾的每日紀錄。",
   "aria.asis": "一個 Claude Code 對話，你的權限模式、沙箱、環境變數與啟動選項照你的設定；旁邊是 Nestbox 加的一塊：它的工具、一份設定檔、版本切換與檔案保護。",
-  "aria.inbox": "在同一台電腦上，資料夾 site 裡的對話寄出一個給資料夾 api 的任務；它先放在這台主機的收件夾裡，存於磁碟；api 裡的對話接收並回覆；site 看得到它處理中。每個指令也都能輸出 JSON 給其他程式。",
+  "aria.inbox": "在同一台電腦上，資料夾 site 裡的對話寄出一個給資料夾 api 的任務；它先放在這台主機的收件夾裡，存於磁碟；api 裡的對話接收並回覆；site 看得到 api 已讀。每個指令也都能輸出 JSON 給其他程式。",
   "questions.mark": "？",
   "head.description": "把資料夾加進清單，Nestbox 就讓它的 Claude Code Remote Control 持續運作；當掉、斷網或重開機後會自己重啟。",
   "header.language": "English",

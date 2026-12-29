@@ -344,7 +344,7 @@ func TestUpdateRunSaysHowClaudeCodeStands(t *testing.T) {
 		code   int
 	}{
 		"on its way": {func(v *api.VersionForm) {
-			v.ClaudeCode.Outcome, v.ClaudeCode.Switch = api.OutcomeSwitching, &api.SwitchUnderWay{To: "2.1.400", Stage: "canary"}
+			v.ClaudeCode.Outcome, v.ClaudeCode.Switch = api.OutcomeSwitching, &api.SwitchUnderWay{To: "2.1.400", Stage: "canary", WaitingFor: "idle"}
 		}, "2.1.358", "Claude Code 2.1.358: switching to 2.1.400: canary.", api.ClaudeResult{From: "2.1.358", To: "2.1.400", Outcome: "switching"}, 0},
 		"in use": {nil, "2.1.400", "Claude Code 2.1.400 is up to date.", api.ClaudeResult{From: "2.1.358", To: "2.1.400", Outcome: "done"}, 0},
 		"its check failed": {func(v *api.VersionForm) { v.ClaudeCode.Outcome = api.OutcomeCheckFailed }, "2.1.358", "Claude Code 2.1.358: last check failed.",
@@ -683,6 +683,57 @@ func TestUpdateRunFollowsClaudeCodeToItsEnd(t *testing.T) {
 		res, _ = o.run(t)
 		if u := answerOf(t, res); res.code != code || u.Outcome != "up_to_date" || u.ClaudeCode.Outcome != c.outcome || u.ClaudeCode.From != from {
 			t.Errorf("%s, as JSON: %+v", name, u)
+		}
+	}
+}
+
+// A Claude Code that came with nestbox is judged in every folder after nestbox's own switch
+// has ended: the command stays until that is over, and where it is taken back says so.
+//
+//gate:slow the command asks for 20 minutes of the test's clock
+func TestUpdateFollowsAClaudeCodeThatCameWithNestbox(t *testing.T) {
+	const from, to = "2.1.358", "2.1.400"
+	on := func(waits string) api.VersionForm {
+		return versionsAt("0.5.0", to, func(v *api.VersionForm) {
+			v.ClaudeCode.Outcome, v.ClaudeCode.Switch = api.OutcomeSwitching, &api.SwitchUnderWay{To: to, Stage: "rollout", WaitingFor: waits}
+		})
+	}
+	ended := func(version, outcome, code string) api.VersionForm {
+		return versionsAt("0.5.0", version, func(v *api.VersionForm) {
+			v.ClaudeCode.LastSwitch = &api.LastSwitch{From: from, To: to, Outcome: outcome, Code: code}
+		})
+	}
+	const nestbox = "nestbox is updated from 0.4.1 to 0.5.0.\n"
+	for name, c := range map[string]struct {
+		versions []api.VersionForm
+		stuck    string
+		out, err string
+		outcome  string
+	}{
+		"done":       {[]api.VersionForm{on(""), on(""), on("backup"), ended(to, "done", "")}, "", nestbox + "Claude Code is updated from 2.1.358 to 2.1.400.\n", "", "done"},
+		"taken back": {[]api.VersionForm{on(""), on(""), ended(from, "returned", "start_failed")}, "", nestbox, "Claude Code was not updated to 2.1.400: start failed. 2.1.358 runs again", "returned"},
+		"held":       {[]api.VersionForm{on("")}, to + " cannot be tried now, since web is held (login_invalid)", nestbox, "Claude Code: 2.1.400 cannot be tried now, since web is held (login_invalid); it goes on by itself once it can", "switching"},
+		"for ever": {[]api.VersionForm{on("")}, "", nestbox + "Waiting until every service runs on Claude Code 2.1.400.\n",
+			"Claude Code 2.1.400: the switch to it has taken 20m by now; 'nestbox version' shows how it stands", "switching"},
+		"one that waits for idle folders": {[]api.VersionForm{on("idle")}, "", nestbox + "Claude Code 2.1.400: switching to 2.1.400: rollout.\n", "", "switching"},
+	} {
+		done := withEnd(switchAt(switchlog.KindRolling, rolling...), switchlog.OutcomeDone, "", "")
+		done.Claude = &switchlog.Claude{From: from, To: to}
+		o := runOf{alone: true, args: []string{"--json"}, versions: append([]api.VersionForm{versionsAt("0.4.1", from, nil)}, c.versions...),
+			journal: writes(t, map[int]*switchlog.Journal{1: done}), steps: []func() (api.Response, error){is(started), is(`{"claude_stuck":"` + c.stuck + `"}`)}}
+		res, _ := o.run(t)
+		u := answerOf(t, res)
+		if u.Outcome != "done" || u.ClaudeCode != (api.ClaudeResult{From: from, To: to, Outcome: c.outcome}) || (res.code == 0) != (c.err == "") {
+			t.Errorf("%s, as JSON: exit %d, %+v", name, res.code, u)
+		}
+		o.args = nil
+		res, _ = o.run(t)
+		want := ""
+		if c.err != "" {
+			want = "error: " + c.err + "\n"
+		}
+		if !strings.HasSuffix(res.out, c.out) || !strings.EqualFold(res.err, want) {
+			t.Errorf("%s: %+v", name, res)
 		}
 	}
 }

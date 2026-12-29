@@ -87,6 +87,7 @@ func TestAFeatureThatIsOffIsOneWordAndNeverLeftOut(t *testing.T) {
 func TestTheFullTextSaysWhatTheLastCheckFound(t *testing.T) {
 	for want, c := range map[string]map[string]any{
 		"auto; up to date; last check 2026-12-01 08:00":                                   {"outcome": "up_to_date", "last_check_at": "2026-12-01T08:00:00Z"},
+		"auto; new version 1.5.0; the last try failed: no; last check 2026-12-01 08:00":   {"outcome": "new_version", "available": "1.5.0", "last_try": "the last try failed: no", "last_check_at": "2026-12-01T08:00:00Z"},
 		"auto; new version 1.5.0; last check 2026-12-01 08:00":                            {"outcome": "new_version", "available": "1.5.0", "last_check_at": "2026-12-01T08:00:00Z"},
 		"auto; 1.5.0 needs 'nestbox update'; last check 2026-12-01 08:00":                 {"outcome": "waiting", "available": "1.5.0", "last_check_at": "2026-12-01T08:00:00Z"},
 		"auto, installed by the platform; not checked: the platform installs the updates": {"outcome": "not_checked", "reason": "platform_updates", "updated_by": "platform"},

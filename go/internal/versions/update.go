@@ -41,7 +41,7 @@ func declareUpdate(d *decl.Decl) {
 			"too, which comes with the same switch. While the switch is under way, `install` is refused with exit code 1, and " +
 			"`autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.\n\n" +
 			"With `update.claude` and `update.nestbox` on auto, a new version is also checked for every `update.check_interval` and " +
-			"taken by itself once the folders are idle. Set to off, a program changes only by this command or the tool. How the " +
+			"taken by itself, as `update.restart` says. Set to off, a program changes only by this command or the tool. How the " +
 			"versions stand, `nestbox version` shows. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.",
 		Synopsis: "nestbox update", Kind: decl.CommandAction, Op: asked.OpUpdate, Group: "update",
 		Render: renderUpdate, Help: "Update Claude Code and nestbox to their latest versions now, whatever the update mode."})
@@ -60,22 +60,37 @@ func renderUpdate(data json.RawMessage, out decl.Out) error {
 // update has both programs checked now, and answers what it began.
 func (m *Module) update(c core.Core, call *core.Call) {
 	by := asked.By(c, call)
+	n, k := m.nestbox.Versions(), m.claude.Versions()
 	r := asked.Reply{ClaudeCode: m.claude.Update(by), Nestbox: m.nestbox.Update(by)}
 	r.Text = strings.TrimSuffix(r.ClaudeCode.Text, ".") + "; " + r.Nestbox.Text
+	waits := "" // an update under way that not every service has come to: its wait for idle folders ends
+	switch {
+	case r.Nestbox.Checking && n.Switch != nil:
+		waits = "nestbox " + n.Switch.To
+	case r.Nestbox.Checking && len(n.FoldersOnOtherVersion) > 0:
+		waits = "nestbox " + n.Version
+	case r.ClaudeCode.Checking && k.Switch != nil:
+		waits = "Claude Code " + k.Switch.To
+	}
 	if call.Caller.Class == decl.ToolProcess && (r.ClaudeCode.Checking || r.Nestbox.Checking) {
-		r.Text += " " + m.followsText(by.Folder)
+		r.Text += " " + m.followsText(by.Folder, waits)
 	}
 	call.Reply(r)
 }
 
 // followsText says to a session of folder what comes of its request, which it does not
-// follow itself.
-func (m *Module) followsText(folder string) string {
+// follow itself; waits is the update that had not reached every service.
+func (m *Module) followsText(folder, waits string) string {
 	text := "nestbox " + m.nestbox.Versions().Version + " is in use"
 	if v := m.claude.Versions().Version; v != "" {
 		text += ", with Claude Code " + v
 	}
-	text += ". If there is a newer version, every service restarts at once, that of this folder last"
+	if waits == "" {
+		text += ". If there is a newer version, every service restarts at once, that of this folder last"
+	} else {
+		text += ". The update to " + waits + " is under way and waits for no idle folder any more: every service that it has not reached " +
+			"restarts at once, that of this folder last, also where there is no newer version"
+	}
 	if at := slices.DeleteFunc(m.nestbox.Working(), func(f string) bool { return f == folder }); len(at) > 0 {
 		text += ", and the turns that run in " + strings.Join(at, ", ") + " are interrupted"
 	}

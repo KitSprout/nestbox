@@ -93,6 +93,8 @@ var (
 		events.Says(formSwitch, "The switch to nestbox {version} failed at its stage {stage} ({code}); the previous version runs again.", ""),
 		events.Says(formCutOff, "The switch to nestbox {version} was cut off at its stage {stage}; the previous version runs again.",
 			"Run 'nestbox update' to try again."),
+		events.Says(formCutTwice, "The switch to nestbox {version} was cut off twice, by the end of the host or of nestbox; the previous version runs again.",
+			"Run 'nestbox update' to try it again."),
 		events.Says(formDisk, "The switch to nestbox {version} failed at its stage {stage} ({code}); the previous version runs again.",
 			"Check the disk's free space, then run 'nestbox update' to try again."),
 		events.Says(formRefused, "nestbox {version} was not switched to ({detail}); nestbox {from} goes on.", ""),
@@ -142,10 +144,11 @@ const (
 
 // The forms of nestbox_rolled_back for a switch with a journal.
 const (
-	formSwitch  = "switch"
-	formCutOff  = "cut_off"
-	formDisk    = "disk"    // full, or it took no write
-	formRefused = "refused" // nothing had stopped
+	formSwitch   = "switch"
+	formCutOff   = "cut_off"
+	formCutTwice = "cut_twice" // the same, the second attempt of an update
+	formDisk     = "disk"      // full, or it took no write
+	formRefused  = "refused"   // nothing had stopped
 )
 
 // Option tunes the part.
@@ -332,12 +335,12 @@ type state struct {
 	// Forced is the version update now asked for, which completes in off
 	// mode too.
 	Forced string
-	// Opts are the options update now gave for Forced, By who asked for it, nil
+	// AtOnce says that Forced waits for no idle folder, By who asked for it, nil
 	// where that is not known.
-	AtOnce bool // it waits for no idle folder
+	AtOnce bool
 	By     *switchlog.Asker
 	// Standing says that Forced is a conversion that has not come to its switch.
-	// Opts.Now then says that a service was stopped for it, and Before is what
+	// AtOnce then says that a service was stopped for it, and Before is what
 	// was asked for the running version's own update.
 	Standing bool
 	Before   *before

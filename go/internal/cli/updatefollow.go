@@ -667,6 +667,9 @@ func (f *updateFollower) claude() (failure string) {
 	if !ok || k == nil || k.Version == "" {
 		return ""
 	}
+	if k.Switch != nil && k.Switch.WaitingFor != switchlog.WaitIdle {
+		return f.claudeComes(k.Switch.To)
+	}
 	c.Outcome = k.Outcome
 	switch {
 	case k.Switch != nil:
@@ -765,31 +768,99 @@ func (f *updateFollower) claudeSwitch() (failure string, followed bool) {
 	}
 }
 
+// claudeComes follows a switch to the version to of Claude Code that has no journal of its
+// own, as one that came with nestbox and is judged in each folder after that has ended: by
+// what the warden says of the versions, until it shows none any more.
+func (f *updateFollower) claudeComes(to string) (failure string) {
+	c, clk := &f.result.ClaudeCode, f.r.Env.Clock
+	c.To, c.Outcome = to, api.OutcomeSwitching
+	began := clk.Now()
+	for answered := began; ; {
+		now := clk.Now()
+		v, ok := f.versions()
+		k := v.ClaudeCode
+		switch {
+		case !ok || k == nil:
+			if now.Sub(answered) >= f.scaled(followAway) {
+				return "Claude Code " + to + ": nestbox does not answer; 'nestbox version' shows how it stands."
+			}
+		case k.Switch == nil || k.Switch.To != to:
+			if l := k.LastSwitch; l != nil && l.To == to {
+				return f.claudeWent(l.From, to, l.Outcome, l.Stage, l.Code, l.Detail)
+			}
+			text := standsText("Claude Code", k.Version, k.KindVersions)
+			c.Outcome = k.Outcome
+			f.tell(text)
+			return ""
+		default:
+			answered = now
+			if why := f.claudeStuck(); why != "" {
+				return why
+			}
+			if now.Sub(began) >= f.scaled(awayTold) {
+				f.tell("Waiting until every service runs on Claude Code " + to + ".")
+			}
+		}
+		if now.Sub(began) >= stages.Limit {
+			return fmt.Sprintf("Claude Code %s: the switch to it has taken %s by now; 'nestbox version' shows how it stands.", to, textfmt.Span(stages.Limit))
+		}
+		poll := clk.NewTimer(f.scaled(followAgain))
+		select {
+		case <-poll.C():
+		case <-f.r.Sig:
+			poll.Stop()
+			f.tell("The update of Claude Code goes on without this command.")
+			return ""
+		}
+	}
+}
+
+// claudeStuck says why the version of Claude Code that is being tried gets no verdict for
+// now, "" for nothing.
+func (f *updateFollower) claudeStuck() string {
+	var p updateProgress
+	resp, err := f.call(opUpdateFollow, map[string]int{"after": -1})
+	if err != nil || !resp.OK || resp.DecodeData(&p) != nil || p.ClaudeStuck == "" {
+		return ""
+	}
+	return "Claude Code: " + strings.TrimSuffix(p.ClaudeStuck, ".") + ". It goes on by itself once it can."
+}
+
 // claudeEnded says how the switch of Claude Code went, and gives a failure back.
 func (f *updateFollower) claudeEnded(j *switchlog.Journal) (failure string) {
-	r, v := j.Result, j.Claude
-	f.result.ClaudeCode.Outcome = r.Outcome
-	if r.Outcome == switchlog.OutcomeDone {
-		text := fmt.Sprintf("Claude Code is updated from %s to %s.", v.From, v.To)
+	r := j.Result
+	return f.claudeWent(j.Claude.From, j.Claude.To, r.Outcome, r.Stage, r.Code, r.Detail)
+}
+
+func (f *updateFollower) claudeWent(from, to, outcome, stage, code, detail string) (failure string) {
+	f.result.ClaudeCode.To, f.result.ClaudeCode.Outcome = to, outcome
+	if outcome == switchlog.OutcomeDone {
+		text := fmt.Sprintf("Claude Code is updated from %s to %s.", from, to)
+		if from == "" {
+			text = fmt.Sprintf("Claude Code %s is in use.", to)
+		}
 		f.result.Message = strings.TrimSpace(f.result.Message + " " + text)
 		f.tell(text)
 		return ""
 	}
-	why := strings.TrimRight(r.Detail, ". \n")
+	why := strings.TrimRight(detail, ". \n")
 	if why == "" {
-		why = strings.ReplaceAll(r.Code, "_", " ")
+		why = strings.ReplaceAll(code, "_", " ")
 	}
-	text := fmt.Sprintf("Claude Code was not updated to %s (%s)", v.To, r.Stage)
+	text := "Claude Code was not updated to " + to
+	if stage != "" {
+		text += " (" + stage + ")"
+	}
 	if why != "" {
 		text += ": " + why
 	}
-	if v.From == "" {
+	switch {
+	case from == "":
 		return text + "."
+	case outcome == switchlog.OutcomeReturned:
+		return text + ". " + from + " runs again."
 	}
-	if r.Outcome == switchlog.OutcomeReturned {
-		return text + ". " + v.From + " runs again."
-	}
-	return text + ". " + v.From + " runs on."
+	return text + ". " + from + " runs on."
 }
 
 func orCode(code string) string {

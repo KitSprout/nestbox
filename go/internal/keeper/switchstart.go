@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -121,7 +120,7 @@ func attemptsUsed(j *switchlog.Journal) bool {
 		return false
 	}
 	limit := attemptLimit(j)
-	if slices.ContainsFunc(j.Trial.Failures, func(f switchlog.Failure) bool { return f.Code == switchlog.CodeCutOff }) {
+	if j.Cuts() > 0 {
 		limit = max(limit, 2)
 	}
 	return j.Trial.Attempts >= limit

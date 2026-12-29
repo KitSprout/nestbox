@@ -62,6 +62,12 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 		"it was cut off": {end(switchlog.OutcomeReturned, switchlog.CodeCutOff, ""),
 			"The switch to nestbox 1.1.0 was cut off at its stage convert; the previous version runs again.", false,
 			"it failed (convert: cut off), and 1.0.0 runs again"},
+		"it was cut off twice": {func(j *switchlog.Journal) {
+			j.Trial = &switchlog.Trial{Attempts: 2, Failures: []switchlog.Failure{{Stage: "warden", Code: switchlog.CodeCutOff}, {Stage: "warden", Code: switchlog.CodeCutOff}}}
+			end(switchlog.OutcomeReturned, switchlog.CodeCutOff, "x")(j)
+		},
+			"The switch to nestbox 1.1.0 was cut off twice, by the end of the host or of nestbox; the previous version runs again.", false,
+			"it failed (convert: x), and 1.0.0 runs again"},
 		"the disk got full": {end(switchlog.OutcomeReturned, switchlog.CodeNoSpace, ""),
 			"The switch to nestbox 1.1.0 failed at its stage convert (no_space); the previous version runs again.", false,
 			"it failed (convert: no space), and 1.0.0 runs again"},
@@ -241,5 +247,37 @@ func TestATryThatFailedIsToldUntilASwitchComesAfterIt(t *testing.T) {
 		if s := e.switchText(); s != "1.1.0 needs 'nestbox update'"+c.want {
 			t.Errorf("%s: shown as %q", c.name, s)
 		}
+	}
+}
+
+// The failed try is one of nestbox: a switch of Claude Code since does not hide it, a switch
+// under way does, and so do checks that are off for good.
+func TestAFailedTryIsToldBesideClaudeCodeAndNotDuringASwitch(t *testing.T) {
+	t.Parallel()
+	e := convertEnv(t, setup{}, needsClaude("1.1.0"))
+	e.w.fetching = true
+	e.updateNow()
+	e.claudeIs("", "there is none")
+	e.Advance(time.Minute)
+	const tried = "the last try failed: nestbox 1.1.0 needs Claude Code 2.1.400 or newer: there is none"
+	c := &switchlog.Journal{ID: "sw-c", Caller: switchlog.CallerUpdate, Kind: switchlog.KindClaude, Claude: &switchlog.Claude{From: "2.1.1", To: "2.1.2"}}
+	c.Begin("canary", e.Clock.Now())
+	c.End(switchlog.OutcomeDone, "", "", e.Clock.Now())
+	e.SwitchGoesTo(c)
+	if v := e.m.Versions(); v.LastTry != tried {
+		t.Errorf("after a switch of Claude Code: %q", v.LastTry)
+	}
+	j := journalAt(switchlog.KindConversion, switchlog.CallerInstall, switchlog.StageBackup)
+	e.SwitchGoesTo(j)
+	if v := e.m.Versions(); v.Switch == nil || v.LastTry != "" {
+		t.Errorf("during a switch: %+v, %q", v.Switch, v.LastTry)
+	}
+	n := convertEnv(t, setup{}, needsClaude("1.1.0"))
+	n.w.fetching = true
+	n.updateNow()
+	n.claudeIs("", "there is none")
+	n.m.src = nil
+	if v := n.m.Versions(); v.LastTry != "" {
+		t.Errorf("in a build that does not check: %q", v.LastTry)
 	}
 }

@@ -140,7 +140,7 @@
   "aria.setup": "From the Claude app on a phone, the entry session sets up the folders api, site and notes on your computer: it is setting the permission mode of site to auto, and can add another folder.",
   "aria.query": "From your computer, four things are one command away: the settings in effect, usage and its history, each session's context use, and each folder's daily history.",
   "aria.asis": "A Claude Code session with your permission mode, sandbox, environment and start options as you set them, and beside it a block added by Nestbox: its tools, a settings file, version switching and file protection.",
-  "aria.inbox": "On one computer, a session in the folder site sends a task addressed to the folder api; it waits in the inbox of the host, on disk; a session in api picks it up and replies; site sees it in progress. Every command also prints JSON for other programs.",
+  "aria.inbox": "On one computer, a session in the folder site sends a task addressed to the folder api; it waits in the inbox of the host, on disk; a session in api picks it up and replies; site sees that api has read it. Every command also prints JSON for other programs.",
   "questions.mark": "?",
   "head.description": "Nestbox keeps Claude Code Remote Control running for the folders you list, and restarts each one after a crash, a lost network or a reboot.",
   "header.language": "中文",

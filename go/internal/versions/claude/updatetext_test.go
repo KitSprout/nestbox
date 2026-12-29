@@ -46,7 +46,7 @@ func TestUpdateRunDoesNotWaitForABusyFolder(t *testing.T) {
 // nestbox's own update may replace the warden while it downloads the Claude
 // Code version nestbox update asked for: the next warden takes it up at
 // once, still without waiting for idle, in off mode too.
-func TestAVersionAskedForIsTakenUpByTheNextWardenWithItsOptions(t *testing.T) {
+func TestAVersionAskedForIsTakenUpByTheNextWardenAtOnce(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) { w.busy["b"], w.update = true, "claude = \"off\"\n" }})
 	e.publish(newV)

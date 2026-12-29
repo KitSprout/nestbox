@@ -1094,9 +1094,9 @@ What belongs to one part of nestbox stands in one object. With `--verbose` it is
 | `nestbox.last_switch.code` | text or null | `--verbose` | why it failed, as a code; null when it did not |
 | `nestbox.last_switch.detail` | text or null | `--verbose` | why, in words; null when nothing more is known |
 | `nestbox.last_switch.notes` | list of text | `--verbose` | what a conversion of the stored data could not keep as it was |
-| `nestbox.last_try` | text or null | `--verbose` | how an update that was asked for ended before its switch began; null when none did since the last switch |
 | `nestbox.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `nestbox.updated_by` | text or null | `--verbose` | who installs its updates: nestbox or platform |
+| `nestbox.last_try` | text or null | `--verbose` | how an update that was asked for ended before its switch began; null when none did since the last switch |
 | `nestbox.folders_on_other_version` | list or null | `--verbose` | the folders whose service still runs another nestbox version |
 | `nestbox.folders_on_other_version[].folder` | text | `--verbose` | the folder's short name |
 | `nestbox.folders_on_other_version[].version` | text | `--verbose` | the version its service runs |
@@ -1131,7 +1131,6 @@ What belongs to one part of nestbox stands in one object. With `--verbose` it is
 | `claude_code.last_switch.code` | text or null | `--verbose` | why it failed, as a code; null when it did not |
 | `claude_code.last_switch.detail` | text or null | `--verbose` | why, in words; null when nothing more is known |
 | `claude_code.last_switch.notes` | list of text | `--verbose` | what a conversion of the stored data could not keep as it was |
-| `claude_code.last_try` | text or null | `--verbose` | how an update that was asked for ended before its switch began; null when none did since the last switch |
 | `claude_code.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `claude_code.channel` | text or null | `--verbose` | the release channel followed |
 | `claude_code.missing` | list | `--verbose` | what the version in use lacks of what nestbox uses |
@@ -1429,9 +1428,9 @@ Show the versions of nestbox and Claude Code: the one in use, a newer one that i
 | `nestbox.last_switch.code` | text or null | `--verbose` | why it failed, as a code; null when it did not |
 | `nestbox.last_switch.detail` | text or null | `--verbose` | why, in words; null when nothing more is known |
 | `nestbox.last_switch.notes` | list of text | by default | what a conversion of the stored data could not keep as it was |
-| `nestbox.last_try` | text or null | by default | how an update that was asked for ended before its switch began; null when none did since the last switch |
 | `nestbox.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `nestbox.updated_by` | text or null | by default | who installs its updates: nestbox or platform |
+| `nestbox.last_try` | text or null | by default | how an update that was asked for ended before its switch began; null when none did since the last switch |
 | `nestbox.folders_on_other_version` | list or null | by default | the folders whose service still runs another nestbox version |
 | `nestbox.folders_on_other_version[].folder` | text | by default | the folder's short name |
 | `nestbox.folders_on_other_version[].version` | text | by default | the version its service runs |
@@ -1466,7 +1465,6 @@ Show the versions of nestbox and Claude Code: the one in use, a newer one that i
 | `claude_code.last_switch.code` | text or null | `--verbose` | why it failed, as a code; null when it did not |
 | `claude_code.last_switch.detail` | text or null | `--verbose` | why, in words; null when nothing more is known |
 | `claude_code.last_switch.notes` | list of text | by default | what a conversion of the stored data could not keep as it was |
-| `claude_code.last_try` | text or null | by default | how an update that was asked for ended before its switch began; null when none did since the last switch |
 | `claude_code.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `claude_code.channel` | text or null | by default | the release channel followed |
 | `claude_code.missing` | list | `--verbose` | what the version in use lacks of what nestbox uses |

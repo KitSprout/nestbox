@@ -47,7 +47,7 @@ func TestTheTrialsTimeIsGivenToTheKeeperWithEachTrial(t *testing.T) {
 	}
 }
 
-func TestUpdateRunNowReachesAnUpdateThatAlreadyWaits(t *testing.T) {
+func TestAnUpdateAskedForReachesOneThatAlreadyWaits(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{journal: atServices()})
 	e.site.Publish("1.1.0", script("1.1.0"))
@@ -59,7 +59,13 @@ func TestUpdateRunNowReachesAnUpdateThatAlreadyWaits(t *testing.T) {
 
 // switchText is how nestbox's updates stand, as nestbox version says it below the version,
 // without the check.
-func (e *env) switchText() string { return e.shownAs()[0] }
+func (e *env) switchText() string {
+	lines := e.shownAs()
+	if try := e.m.Versions().LastTry; try != "" && slices.Contains(lines, try) {
+		return lines[0] + "; " + try
+	}
+	return lines[0]
+}
 
 // lastSwitch is the line of nestbox version about the last switch, "" for none.
 func (e *env) lastSwitch() string {
@@ -121,7 +127,7 @@ func TestAServiceStillOnTheEarlierVersionIsNamedUntilItRunsTheNewOne(t *testing.
 
 // The options of nestbox update hold until every service runs the new version,
 // one that is ending for it or has not started yet included.
-func TestUpdateRunsOptionsEndOnlyOnceEveryServiceRunsTheNewVersion(t *testing.T) {
+func TestWhatWasAskedForStandsUntilEveryServiceRunsTheNewVersion(t *testing.T) {
 	t.Parallel()
 	inUpdate := func() *env {
 		e := updated(t, setup{})
@@ -229,7 +235,7 @@ func TestWhatUpdateRunAskedForEndsOnceItIsComplete(t *testing.T) {
 
 // What the release check finds, or that it finds nothing, makes no difference
 // to an update that already waits.
-func TestUpdateRunsOptionsReachAWaitingUpdateWhateverTheCheckFinds(t *testing.T) {
+func TestARequestReachesAWaitingUpdateWhateverTheCheckFinds(t *testing.T) {
 	t.Parallel()
 	for name, site := range map[string]func(e *env){
 		"no release":        func(e *env) {},

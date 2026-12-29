@@ -38,7 +38,7 @@ var queries = [][]string{
 	{"sessions"}, {"changes"}, {"changes", "--all"}, {"settings"}, {"settings", "--folder", entryName},
 	{"settings", "keys"}, {"folders"}, {"folders", "history"}, {"login"}, {"usage", "history"},
 	{"time"}, {"logs", "--limit", "20"}, {"diag", "perf"}, {"backup"}, {"inbox"}, {"blocked"},
-	{"update"}, {"version"}, {"help"}, {"help", "all"},
+	{"version"}, {"help"}, {"help", "all"},
 }
 
 // steps is the run, in order.

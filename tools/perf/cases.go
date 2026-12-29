@@ -57,7 +57,7 @@ func cases() []benchCase {
 		}})
 	}
 	for _, line := range []string{"version", "status", "status --json", "status -v", "folders", "sessions", "events", "inbox",
-		"changes", "settings keys", "update", "logs", "notes list"} {
+		"changes", "settings keys", "logs", "notes list"} {
 		out = append(out, benchCase{name: "nestbox " + line, command: func(h host) command {
 			return command{Args: append([]string{h.Exe}, strings.Fields(line)...), Env: h.Env}
 		}})

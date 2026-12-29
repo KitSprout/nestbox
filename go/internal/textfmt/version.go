@@ -39,6 +39,9 @@ func Version(data json.RawMessage, out decl.Out, zone *time.Location) error {
 			out.Line(2, 2, "This command is of "+v.Version+"; nestbox "+n.Version+" runs.")
 		}
 		kindText(n.Version, n.KindVersions, out, zone)
+		if n.LastTry != "" {
+			out.Line(2, 4, n.LastTry)
+		}
 		for _, f := range n.FoldersOnOtherVersion {
 			text := "The service of " + f.Folder + " still runs " + f.Version
 			if f.Hold != "" {
@@ -80,9 +83,6 @@ func kindText(inUse string, k api.KindVersions, out decl.Out, zone *time.Locatio
 		}
 		if k.CheckFailedSince != "" {
 			text += "; no check has succeeded since " + timeText(k.CheckFailedSince, zone)
-		}
-		if k.LastTry != "" {
-			text += "; " + k.LastTry
 		}
 		out.Line(2, 4, text)
 	}

@@ -15,9 +15,9 @@
     "last_check_at": "2026-12-31T09:00:00Z",
     "check_failed_since": "2026-12-28T09:00:00Z",
     "last_switch": null,
-    "last_try": null,
     "not_read": [],
     "updated_by": "platform",
+    "last_try": null,
     "folders_on_other_version": []
   },
   "claude_code": {
@@ -32,7 +32,6 @@
     "last_check_at": null,
     "check_failed_since": null,
     "last_switch": null,
-    "last_try": null,
     "not_read": [],
     "channel": "latest",
     "missing": []

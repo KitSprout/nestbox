@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/download"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/claude"
 	"nestbox/internal/versions/nestbox"
@@ -43,5 +44,24 @@ func TestAnUpdateAskedForReachesBothPrograms(t *testing.T) {
 		"and the turns that run in docs are interrupted. The tool version_show gives the result."
 	if !a.OK || !strings.Contains(string(a.Data), then) {
 		t.Errorf("a session: %s, %+v", a.Data, a.Error)
+	}
+}
+
+// An update that waits for idle folders is made at once by the request, also where nothing
+// newer is out: the session is told that, and to which version.
+func TestASessionIsToldThatAnUpdateThatWaitsIsMade(t *testing.T) {
+	t.Parallel()
+	noDist := claude.WithDist(func(core.Core) (download.Dist, error) { return nil, os.ErrNotExist })
+	site := fakerelease.NewNestbox(t)
+	h := coretest.New(t, coretest.Options{Version: "0.5.0", Folders: []string{"docs", "web"}}, &idle{}, New(Options{Claude: []claude.Option{noDist},
+		Nestbox: []nestbox.Option{nestbox.WithSite(site.URL, fakerelease.NestboxRepo, site.Pub, site.Client())}}))
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerAutomatic, Kind: switchlog.KindRolling, From: "0.4.9", To: "0.5.0", WaitingFor: &switchlog.Waiting{What: switchlog.WaitIdle}}
+	j.Begin(switchlog.StageServices, coretest.Start)
+	h.SwitchGoesTo(j)
+	a := h.Tool("web", "cse_1", asked.ToolUpdate, struct{}{})
+	const want = "The update to nestbox 0.5.0 is under way and waits for no idle folder any more: every service that it has not reached restarts at once, " +
+		"that of this folder last, also where there is no newer version. The tool version_show gives the result."
+	if !a.OK || !strings.Contains(string(a.Data), want) || strings.Contains(string(a.Data), "If there is a newer version") {
+		t.Errorf("%s, %+v", a.Data, a.Error)
 	}
 }

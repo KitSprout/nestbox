@@ -172,7 +172,9 @@ func (m *Part) switchEnded(j *switchlog.Journal) {
 	case r.Outcome == switchlog.OutcomeFailed: // an update stays only where the keeper refused it
 		form = formRefused
 	case r.Code == switchlog.CodeCutOff:
-		form = formCutOff
+		if form = formCutOff; j.Cuts() > 1 {
+			form = formCutTwice
+		}
 	case r.Code == switchlog.CodeNoSpace || r.Code == switchlog.CodeNotRecorded:
 		form = formDisk
 	}

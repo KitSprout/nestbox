@@ -616,10 +616,14 @@
     "to": "切換到 Nestbox <version> 時在 <stage> 階段中斷；已恢復執行先前的版本：執行 'nestbox update' 可再試一次。"
   },
   "nestbox_rolled_back/messages/4": {
+    "en": "The switch to nestbox <version> was cut off twice, by the end of the host or of nestbox; the previous version runs again: run 'nestbox update' to try it again.",
+    "to": "切換到 Nestbox <version> 時中斷了兩次，原因是主機或 Nestbox 結束執行；已恢復執行先前的版本：執行 'nestbox update' 可再試一次。"
+  },
+  "nestbox_rolled_back/messages/5": {
     "en": "The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again: check the disk's free space, then run 'nestbox update' to try again.",
     "to": "切換到 Nestbox <version> 時在 <stage> 階段失敗（<code>）；已恢復執行先前的版本：請先確認磁碟的可用空間，再執行 'nestbox update' 重試。"
   },
-  "nestbox_rolled_back/messages/5": {
+  "nestbox_rolled_back/messages/6": {
     "en": "nestbox <version> was not switched to (<detail>); nestbox <from> goes on.",
     "to": "沒有切換到 Nestbox <version>（<detail>）；Nestbox <from> 繼續執行。"
   },

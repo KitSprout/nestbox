@@ -1209,7 +1209,7 @@ func TestTheRoleIsNoCommandOfTheHelp(t *testing.T) {
 	if code := Main([]string{"help", "all"}, &out, &errOut); code != 0 || strings.Contains(out.String(), "\n  switch") {
 		t.Errorf("exit %d, %s", code, out.String())
 	}
-	if code := Main([]string{"switch"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "nestbox update") {
+	if code := Main([]string{"switch"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "'nestbox update'") {
 		t.Errorf("exit %d, %q", code, errOut.String())
 	}
 }

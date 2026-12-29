@@ -322,8 +322,8 @@ func (t *texter) updates(v any, in map[string]any) []string {
 	k := kindOf(in)
 	if k.Switch == nil {
 		s += "; " + k.StandingOf(str(in["version"])).Text()
-		if k.LastTry != "" {
-			s += "; " + k.LastTry
+		if last := str(in["last_try"]); last != "" {
+			s += "; " + last
 		}
 	}
 	if last := t.time(k.LastCheckAt); last != "" {
