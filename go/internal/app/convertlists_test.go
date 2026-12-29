@@ -72,7 +72,8 @@ func TestAConversionThatIsCutAtAnyWriteGoesOnAndTellsAllOnce(t *testing.T) {
 }
 
 // A file with a list that the version before did not take was not in force: it is kept
-// aside, and what was in force takes its place.
+// aside, and what was in force takes its place. One case has the whole data of the
+// release, since a host without a database is converted another way.
 func TestAListThatWasNotInForceGivesWayToTheCopy(t *testing.T) {
 	t.Parallel()
 	for list, why := range map[string]string{
@@ -85,6 +86,9 @@ func TestAListThatWasNotInForceGivesWayToTheCopy(t *testing.T) {
 		t.Run(list, func(t *testing.T) {
 			t.Parallel()
 			lay := settingsAlone(t)
+			if list == `["direct", "mesages"]` {
+				lay = releaseLocation(t, "0.4.1")
+			}
 			text := editHost(t, lay, `subscribe = ["direct", "messages", "events", { from = "docs", kind = "message", label = "build" }]`, "subscribe = "+list)
 			j := convertData(t, newSwitching(lay))
 			files := filesOf(t, lay)

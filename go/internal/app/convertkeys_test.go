@@ -158,7 +158,8 @@ func TestAWaitingChangeOfAKeyWithAnotherNameAppliesWhatItSaid(t *testing.T) {
 			want: []string{`["--verbose"]`, `["--debug"] # mine` + "\npermission_mode = \"plan\""}},
 	}
 	id := func(name string) string { return "chg-" + strings.ReplaceAll(name, " ", "-") }
-	hosts := map[bool]saved{}
+	hosts, stored := map[bool]saved{}, map[bool][]string{}
+	const count = `SELECT count(*) FROM changes`
 	for _, edited := range []bool{false, true} {
 		lay := releaseLocation(t, "0.4.1")
 		for name, c := range cases {
@@ -168,6 +169,7 @@ func TestAWaitingChangeOfAKeyWithAnotherNameAppliesWhatItSaid(t *testing.T) {
 				editHost(t, lay, c.edit...)
 			}
 		}
+		stored[edited] = queryAll(t, openRaw(t, lay.DB()), count)
 		convertData(t, newSwitching(lay))
 		hosts[edited] = saveLocation(t, lay)
 	}
@@ -175,7 +177,6 @@ func TestAWaitingChangeOfAKeyWithAnotherNameAppliesWhatItSaid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			lay, mine := hosts[c.edit != nil].copy(t), id(name)
-			stored := queryAll(t, openRaw(t, lay.DB()), `SELECT count(*) FROM changes`)
 			copied := filesOf(t, lay)["state/confirmed/host.toml"]
 			w := startCoreAt(t, lay, soonAfter)
 			w.RunPending()
@@ -184,8 +185,8 @@ func TestAWaitingChangeOfAKeyWithAnotherNameAppliesWhatItSaid(t *testing.T) {
 					t.Errorf("after the start %s is %s: %s", id, rec.State, rec.Reason)
 				}
 			}
-			if n := queryAll(t, openRaw(t, lay.DB()), `SELECT count(*) FROM changes`); !slices.Equal(n, stored) {
-				t.Errorf("%s changes after the start, %s before: one was proposed anew", n, stored)
+			if n, was := queryAll(t, openRaw(t, lay.DB()), count), stored[c.edit != nil]; !slices.Equal(n, was) {
+				t.Errorf("%s changes after the start, %s before the conversion: one was proposed anew or lost", n, was)
 			}
 			confirmChange(t, w, mine)
 			want := strings.NewReplacer(c.want...).Replace(copied)
@@ -239,6 +240,10 @@ func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 			if c.id == "" {
 				c.id = c.stored.id
 			}
+			const named = `SELECT id FROM changes WHERE lock = '[{"file":"host.toml","key":"entry.service.extra_flags"}]'`
+			if c.id == released && !slices.Contains(queryAll(t, openRaw(t, lay.DB()), named), released) {
+				t.Error("what it writes does not have the name of now")
+			}
 			before := filesOf(t, lay)[hostInData]
 			w := startCoreAt(t, lay, soonAfter)
 			r := asked(t, w, coredecl.OpRevert, change.IDArgs{ID: c.id})
@@ -261,6 +266,8 @@ func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 // effect. An edit of it alone, undone after the conversion, leaves the value that
 // was in force all the while, which has that name now; the rest is undone. The cases
 // that begin with the same file were recorded on one host.
+//
+//gate:slow it converts the data of a release for each of the files
 func TestUndoingAnEditOfANameThatHadNoEffectLeavesTheValueInForce(t *testing.T) {
 	t.Parallel()
 	const (

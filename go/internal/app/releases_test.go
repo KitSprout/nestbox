@@ -618,6 +618,7 @@ func TestEveryFormAReleaseStoredIsConvertedOrKept(t *testing.T) {
 // one test: they are converted together, once.
 var moreOfARelease = struct {
 	sync.Once
+	by   string // the test that converted them
 	rows []string
 	data saved
 }{rows: []string{
@@ -634,9 +635,12 @@ var moreOfARelease = struct {
 func convertedWithMore(t *testing.T) layout.Layout {
 	t.Helper()
 	m := &moreOfARelease
-	m.Do(func() { m.data = convertedWith(t, m.rows...) })
+	m.Do(func() {
+		m.by = t.Name() // first: the next line may end this test
+		m.data = convertedWith(t, m.rows...)
+	})
 	if len(m.data.entries) == 0 {
-		t.Fatal("the test that converted the data failed")
+		t.Fatalf("the data was not converted: %s did it for all, and says why", m.by)
 	}
 	return m.data.copy(t)
 }

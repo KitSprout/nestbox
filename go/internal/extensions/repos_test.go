@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"nestbox/internal/coretest/extdir"
@@ -24,11 +25,12 @@ import (
 // TestMain runs the tests, or is their git.
 func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "git" {
+		code := 0
 		if err := ownGit(os.Args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "fatal: "+err.Error())
-			os.Exit(128)
+			code = 128
 		}
-		os.Exit(0)
+		syscall.Exit(code) // os.Exit waits a second in a build that looks for races
 	}
 	os.Exit(m.Run())
 }
@@ -37,7 +39,7 @@ func TestMain(m *testing.M) {
 // folder for each tag. What it is not made for is an error.
 func ownGit(args []string) error {
 	dir := ""
-	for len(args) > 1 && (args[0] == "-C" || args[0] == "-c") {
+	for len(args) > 1 && (args[0] == "-C" || args[0] == "-c" && args[1] == "advice.detachedHead=false") {
 		if args[0] == "-C" {
 			dir = args[1]
 		}

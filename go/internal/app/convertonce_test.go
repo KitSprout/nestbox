@@ -102,14 +102,19 @@ func convertedWith(t *testing.T, before ...string) saved {
 // is asked of its settings files alone: their conversion takes little time.
 func settingsAlone(t *testing.T) layout.Layout {
 	t.Helper()
-	from, lay := releaseLocation(t, "0.4.1"), layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
-	for _, p := range []string{filepath.Dir(from.HostSettings()), from.Confirmed()} {
-		rel, err := filepath.Rel(from.Data, p)
-		if err == nil {
-			err = os.CopyFS(filepath.Join(lay.Data, rel), os.DirFS(p))
-		}
+	lay := releaseLocation(t, "0.4.1")
+	config, confirmed := filepath.Dir(lay.HostSettings()), lay.Confirmed()
+	for _, dir := range []string{lay.Data, filepath.Dir(confirmed)} {
+		entries, err := os.ReadDir(dir)
 		if err != nil {
 			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if p := filepath.Join(dir, e.Name()); p != config && p != confirmed && p != filepath.Dir(confirmed) {
+				if err := os.RemoveAll(p); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 	}
 	return lay
@@ -119,6 +124,7 @@ func settingsAlone(t *testing.T) layout.Layout {
 // it and not cut off. It is made once for all tests.
 var wholeConversion struct {
 	sync.Once
+	by      string // the test that made it
 	data    saved
 	journal switchlog.Journal
 	points  []string // at which it could have been cut off
@@ -128,6 +134,7 @@ func convertWhole(t *testing.T) {
 	t.Helper()
 	w := &wholeConversion
 	w.Do(func() {
+		w.by = t.Name()
 		s := newSwitching(releaseLocation(t, "0.4.1"))
 		j := save(t, s)
 		atStage(t, s.lay, j, switchlog.StageConvert)
@@ -138,7 +145,7 @@ func convertWhole(t *testing.T) {
 		w.data, w.journal = saveLocation(t, s.lay), *j
 	})
 	if len(w.data.entries) == 0 {
-		t.Fatal("the test that converted the release's data failed")
+		t.Fatalf("the release's data was not converted: %s did it for all, and says why", w.by)
 	}
 }
 
