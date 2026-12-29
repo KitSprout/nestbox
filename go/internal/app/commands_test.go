@@ -16,9 +16,9 @@ import (
 	"nestbox/internal/blocked"
 	"nestbox/internal/changes"
 	"nestbox/internal/cli"
-	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/refusal"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/folders"
@@ -349,7 +349,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 				t.Errorf("nestbox %s is refused in a session and has no row here", c.Name)
 				continue
 			}
-			if got := core.Refusal(decls, op); got != here+w {
+			if got := refusal.Text(decls, op); got != here+w {
 				t.Errorf("nestbox %s: %q, want %q", c.Name, got, here+w)
 			}
 			delete(want, c.Name)
@@ -360,7 +360,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 	}
 	// nestbox changes confirm asks for the change's display first and is
 	// refused there.
-	if got := core.Refusal(decls, ops[coredecl.OpDisplay]); got != here+entry("changes_confirm") {
+	if got := refusal.Text(decls, ops[coredecl.OpDisplay]); got != here+entry("changes_confirm") {
 		t.Errorf("the display before a confirmation: %q", got)
 	}
 }

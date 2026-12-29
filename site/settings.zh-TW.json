@@ -244,8 +244,8 @@
     "to": "Nestbox 一律不傳給服務的啟動選項。"
   },
   "blacklist.flags/details/1": {
-    "en": "An option named here is refused in `folder.service.extra_flags` and `entry.service.extra_flags`, and left out at each service's next start; no restart is arranged. The change is refused while one of those two keys uses the option.",
-    "to": "列在這裡的選項，不能寫入 `folder.service.extra_flags` 與 `entry.service.extra_flags`，服務下次啟動時也不會帶入；Nestbox 不會為此安排重啟。這兩項設定正在使用某個選項時，不能把它列在這裡。"
+    "en": "An option named here is refused in `folder.service.extra_flags` and `entry.service.extra_flags`. One that a hand edit put there all the same is left out of the service's start, and a change of this list that has the service start otherwise restarts it when it is idle. The change is refused while one of those two keys uses the option.",
+    "to": "列在這裡的選項，不能寫入 `folder.service.extra_flags` 與 `entry.service.extra_flags`。以手動編輯寫入的，服務啟動時不會帶入；更動這份清單而使服務的啟動方式改變時，該服務會在閒置時重啟。這兩項設定正在使用某個選項時，不能把它列在這裡。"
   },
   "blacklist.flags/examples/1": {
     "en": "Never pass this option to a service.",
