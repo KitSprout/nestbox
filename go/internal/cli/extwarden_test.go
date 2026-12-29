@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"sync"
+	"testing"
 	"time"
 
 	"nestbox/internal/api"
@@ -18,6 +19,7 @@ import (
 // listing is a warden that says of the extensions what their files say, as the real
 // one does; it passes on to next, when there is one, what that knows.
 type listing struct {
+	t    testing.TB
 	lay  layout.Layout
 	next console.Client
 	list error // when set, the list of the extensions fails with it
@@ -69,6 +71,9 @@ func (w *reportWarden) isAway() bool   { return w.down }
 func (w listing) Call(req api.Request) (api.Response, error) {
 	if n, ok := w.next.(away); ok && n.isAway() && (req.Op == extension.OpRow || req.Op == extension.OpWrite) {
 		return api.Response{}, wardenDown("")
+	}
+	if resp, ok := w.change(req); ok {
+		return resp, nil
 	}
 	switch req.Op {
 	case extension.OpRow:

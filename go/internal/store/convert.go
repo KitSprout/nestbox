@@ -307,13 +307,7 @@ func Snapshot(ctx context.Context, path string, read func(*sql.Tx) error) ([]byt
 	}
 	defer s.Close()
 	if read != nil {
-		tx, err := s.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		if err != nil {
-			return nil, err
-		}
-		err = read(tx)
-		_ = tx.Rollback()
-		if err != nil {
+		if err := inRead(ctx, s, read); err != nil {
 			return nil, err
 		}
 	}
@@ -332,6 +326,25 @@ func Snapshot(ctx context.Context, path string, read func(*sql.Tx) error) ([]byt
 		return err
 	})
 	return out, err
+}
+
+// Read gives read the database at path, of any form. A missing or empty file is
+// ErrMissing, a damaged one an error (Damaged). Neither the file nor its log is changed.
+func Read(ctx context.Context, path string, read func(*sql.Tx) error) error {
+	s, err := openWhole(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(inRead(ctx, s, read), s.Close())
+}
+
+func inRead(ctx context.Context, s *sql.DB, read func(*sql.Tx) error) error {
+	tx, err := s.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	return read(tx)
 }
 
 // Conversion is what the database is converted with.

@@ -54,6 +54,8 @@ type ServiceKind struct{ Name, Doc string }
 
 type ChangeKind struct{ Name, Doc, Reserved string }
 
+type VersionKind struct{ Name, Doc, Program, Back string }
+
 type DeliveryWay struct{ Name, Doc, Label, Statement string }
 
 type Capability struct{ Name, Doc string }
@@ -93,6 +95,7 @@ func (d *Decl) HookEvent(h ...HookEvent) {}
 
 func (d *Decl) ServiceKind(k ...ServiceKind) {}
 func (d *Decl) ChangeKind(k ...ChangeKind)   {}
+func (d *Decl) VersionKind(k ...VersionKind) {}
 func (d *Decl) DeliveryWay(w ...DeliveryWay) {}
 func (d *Decl) Capability(c ...Capability)   {}
 func (d *Decl) Pattern(p ...Pattern)         {}
@@ -275,6 +278,8 @@ var (
 var migrations = []decl.Migration{
 	{Version: 1, SQL: "CREATE TABLE folders_names (short TEXT PRIMARY KEY)"},
 	{Version: 2, SQL: "CREATE TABLE folders_names_next (short TEXT); DROP TABLE folders_names; ALTER TABLE folders_names_next RENAME TO folders_names"},
+	{Version: 3, SQL: "CREATE TABLE folders_passing (short TEXT)"},
+	{Version: 4, SQL: "DROP TABLE folders_passing"},
 }
 
 func Declare(d *decl.Decl) {
@@ -449,10 +454,12 @@ var migrations = []decl.Migration{
 	{Version: 3, SQL: "CREATE TEMP TABLE online_temp (x TEXT); CREATE VIRTUAL TABLE IF NOT EXISTS online_fts USING fts5(x);" +
 		" ALTER TABLE online_runtime RENAME TO online_renamed; CREATE TABLE main.online_schema (x TEXT)"},
 	{Version: 4, SQL: "CREATE TABLE online_again (x TEXT); ALTER TABLE online_again RENAME TO online_renamed; CREATE TABLE online_again (x TEXT)"},
+	{Version: 5, SQL: "CREATE TABLE online_dropped (x TEXT)"},
+	{Version: 6, SQL: "DROP TABLE IF EXISTS online_dropped"},
 }
 
 func Declare(d *decl.Decl) {
-	d.Table("online_runtime", "online_ghost", "folders_names", "Bad-Table")
+	d.Table("online_runtime", "online_ghost", "online_dropped", "folders_names", "Bad-Table")
 	d.Migration(migrations...)
 	d.Key(keyAgain, keyUnread, keyBadName, keyNoDoc, keyReserved, keyTestOnly, keyLinux, keyDynamic)
 	d.Code(codeSilent, codeShared, codeKind, codeFake)
@@ -473,6 +480,8 @@ func Declare(d *decl.Decl) {
 		decl.ChangeKind{Name: "leaf_dry"}, decl.ChangeKind{Name: "run", Doc: "Runs.", Reserved: "no"}, decl.ChangeKind{Name: "leaf_later", Doc: "Later.", Reserved: "no"})
 	d.Op(decl.Op{Name: "leaf_add", Kind: decl.Change})
 	d.Command(decl.Command{Name: "leaf cut", Op: "leaf_cut"})
+	d.VersionKind(decl.VersionKind{Name: "tool", Doc: "A site's.", Program: "Tool", Back: "The one before."},
+		decl.VersionKind{Name: "tool", Doc: "Again.", Program: "Tool", Back: "The one before."}, decl.VersionKind{Name: "Part"})
 	d.DeliveryWay(ways...)
 	d.ExtensionCapability(decl.ExtensionCapability{Name: "page", Doc: "A page."}, decl.ExtensionCapability{Name: "page", Doc: "Again."},
 		decl.ExtensionCapability{Name: "fetch"})
@@ -491,6 +500,8 @@ var ways = []decl.DeliveryWay{
 }
 
 var wayLost = decl.DeliveryWay{Name: "way_lost", Doc: "Never given.", Label: "Lost", Statement: "They stay."}
+
+var versionLost = decl.VersionKind{Name: "version_lost", Doc: "Never given.", Program: "Lost", Back: "Nothing."}
 
 var changeLost = decl.ChangeKind{Name: "change_lost", Doc: "Never given."}
 
@@ -651,6 +662,7 @@ func emitOwn(s *Store) { s.Emit(codeOwn, "x") }
 		{"online.go", `command "Restart Now" is not lowercase words`},
 		{"online.go", `command "probe" calls operation "missing_op"`},
 		{"online.go", `table "online_ghost" is declared, and no migration`},
+		{"online.go", `table "online_dropped" is declared, and no migration`},
 		{"online.go", `creates table "online_extra"`, "does not declare it"},
 		{`table "folders_names" is created by the migrations of more than one package`},
 		{"online.go", `table "folders_names" is declared again`},
@@ -693,6 +705,12 @@ func emitOwn(s *Store) { s.Emit(codeOwn, "x") }
 		{"online.go", `kind of change "change_lost" is never registered`},
 		{"online.go", `operation "change_lost" is never given to its declaration with Decl.Op`},
 		{"online.go", `operation "change_lost" has no handler`},
+		{"online.go", `kind of version "tool" is declared again`},
+		{"online.go", `kind of version "Part" is not a lowercase name`},
+		{"online.go", `kind of version "Part" has no Doc`},
+		{"online.go", `kind of version "Part" has no Program`},
+		{"online.go", `kind of version "Part" has no Back`},
+		{"online.go", `kind of version "version_lost" is never given to its declaration with Decl.VersionKind`},
 		{"online.go", `delivery way "at_once" is declared again`},
 		{"online.go", `delivery way "Next turn" is not a lowercase name`},
 		{"online.go", `delivery way "mute" has no Doc`},

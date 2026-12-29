@@ -46,6 +46,9 @@ func (m *Module) scanProcesses() {
 		}
 	}
 	for id, cv := range m.sessions {
+		if cv.kind == kindBackground { // the module that opened it follows its process
+			continue
+		}
 		in.Registered[id] = true
 		// A turn under way whose copy still shows the one before is no end.
 		if !inTurn(cv.tr, m.c.Now()) && !cv.tr.ContextFor.Equal(cv.tr.PromptAt) {
@@ -141,7 +144,7 @@ func (m *Module) takeScan(services map[int]string, out scan.Out) {
 		}
 	}
 	for _, cv := range m.sessions {
-		if served[cv.folder] && !running[cv.id] {
+		if cv.kind == kindService && served[cv.folder] && !running[cv.id] {
 			if cv.tr.Activity != activity.Idle {
 				cv.tr = activity.Gone(cv.tr, now)
 				m.save(cv)

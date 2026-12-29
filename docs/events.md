@@ -56,7 +56,7 @@ A confirmed change failed to apply several times, so it is not in effect yet; ne
 
 ### `claude_check_failed`
 
-A Claude Code release could not be used (its signature, size or SHA-256 is wrong), or no update check has succeeded for a long time; nestbox keeps checking. The first kind closes when acknowledged, the second with a successful check.
+A Claude Code release could not be used (its signature, size or SHA-256 is wrong, or its program names another version), or no update check has succeeded for a long time; nestbox keeps checking. The first kind is told once for a release and closes when acknowledged, or once that release has been put right; the second closes with a successful check.
 
 - Message: `No successful Claude Code update check since <since>: check the connection to downloads.claude.ai.`
 - Message: `Claude Code <version> was not used because its release content is wrong: acknowledge this; nestbox keeps checking for a newer one.`

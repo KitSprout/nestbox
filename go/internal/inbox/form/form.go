@@ -17,7 +17,6 @@ import (
 
 // The kinds and types the layout tells apart; the inbox names them all.
 const (
-	kindEvent     = "event"
 	sourceNestbox = "nestbox"
 	sourceSession = "session"
 	sourcePerson  = "person"
@@ -85,6 +84,9 @@ type Message struct {
 	Via string `json:"via,omitempty" doc:"-"`
 	// Person is who wrote a message an inbox extension brought in.
 	Person *Person `json:"person,omitempty" doc:"-"`
+	// Group is the group it was sent to, as the inbox extension that brought it in
+	// says; "" for none.
+	Group string `json:"-"`
 	// Organization is the account it belongs to, as the hash of its organisation;
 	// "" for none. It is in no answer.
 	Organization string `json:"-"`
@@ -145,7 +147,7 @@ type Look struct {
 // it, why no session gets it by itself, who looked at it, the sessions given a
 // notice of it, and its history.
 type Status struct {
-	State          string    `json:"state" doc:"unread, unclaimed (unread, and no session gets it by itself any more), read, answered (read, and answered), expired or failed; for an event open, closed or acknowledged"`
+	State          string    `json:"state" doc:"unread, unclaimed (unread, and no session gets it by itself any more), read, answered (read, and answered), expired or failed"`
 	StateChangedAt time.Time `json:"state_changed_at" doc:"when the state last changed"`
 	// UnreadSince is when it was received, last handed over or marked unread.
 	UnreadSince time.Time `json:"-"`
@@ -185,11 +187,7 @@ type Row struct {
 	To        string `json:"to" doc:"the receiver as the list shows it"`
 	Text      string `json:"text" doc:"the first words"`
 	// Next is the step planned for it.
-	Next *extension.Next `json:"next" doc:"what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended"`
-	// Held says why a message that would come in by itself waits for the
-	// next turn.
-	Held      string     `json:"held,omitempty" doc:"null, or hourly_limit: it would come in by itself, but its folder started as many such turns in the last hour as it may, so it comes in at the next turn or once the hour has passed"`
-	HeldUntil *time.Time `json:"held_until,omitempty" doc:"with held: when the hour has passed; else null"`
+	Next *extension.Next `json:"next" doc:"what nestbox does next with it; null when nobody gets it by itself, or when it has ended"`
 	// Replies are the replies to it; a read gives them.
 	Replies []ReplyRef `json:"replies,omitempty" doc:"-"`
 	// SessionAddresses gives the address of each session the status
@@ -213,7 +211,7 @@ type AnswerOne struct {
 
 // AnswerList is the JSON of nestbox inbox.
 type AnswerList struct {
-	Rows []AnswerRow `json:"rows" doc:"the messages and events, newest first"`
+	Rows []AnswerRow `json:"rows" doc:"the messages, newest first"`
 }
 
 // Answer makes of a list's reply what the JSON of nestbox inbox gives, and
@@ -255,8 +253,7 @@ func (r Row) ForAnswer() AnswerRow {
 		via := r.Via
 		r.Source.Via, r.Source.Person = &via, r.Person
 	}
-	// An event's text is its code and its message, never cut.
-	return AnswerRow{Row: r, TextCut: r.Kind != kindEvent && r.Text != OneLine(r.Body)}
+	return AnswerRow{Row: r, TextCut: r.Text != OneLine(r.Body)}
 }
 
 // verboseFields are the fields of a listed message that come only with
@@ -348,6 +345,9 @@ func FromText(m Message) string {
 func ToText(m Message) string {
 	switch m.Target.Type {
 	case targetNone:
+		if m.Target.Folder == "" {
+			return "no folder"
+		}
 		return m.Target.Folder + " (untargeted)"
 	case targetHost:
 		return m.Target.Address
@@ -394,25 +394,6 @@ type Ended struct {
 	SourceMsgID string `json:"source_msg_id,omitempty" doc:"the extension's own id of the message"`
 }
 
-// NextText is the step planned for a message, for a list in text.
-func NextText(n *extension.Next) string {
-	switch {
-	case n == nil:
-		return ""
-	case n.What == extension.NextTurn:
-		return ", next: comes in at the user's next turn"
-	case n.What == extension.NextSession:
-		return ", next: comes in at a new session"
-	case n.What == extension.NextAfter:
-		return ", next: held back until " + textfmt.Time(*n.At, time.Local)
-	case n.What == extension.NextExpires:
-		return ", next: held back, and expires at " + textfmt.Time(*n.At, time.Local)
-	case n.At != nil:
-		return ", next: handed to its extension again at " + textfmt.Time(*n.At, time.Local)
-	}
-	return ", next: handed to its extension"
-}
-
 // renderRead prints one message: the list's columns as Label: value lines,
 // what else it carries, its text, and its history when that holds more than
 // the write.
@@ -428,7 +409,9 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 			rows = append(rows, [2]string{label, v})
 		}
 	}
-	optional("Next", strings.TrimPrefix(NextText(r.Next), ", next: "))
+	if r.Next != nil {
+		optional("Next", r.Next.Says(time.Local))
+	}
 	optional("Labels", strings.Join(r.Labels, ", "))
 	optional("Reply to", r.ReplyTo)
 	if r.Session != "" && (r.State != StateUnread || r.SessionName(r.Session) != r.To) { // else To says it

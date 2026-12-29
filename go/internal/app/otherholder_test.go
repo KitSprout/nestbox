@@ -129,7 +129,7 @@ func (w *besideKeeper) hook(event string, payload map[string]string) {
 func TestASessionUnderAnotherHoldersServerHasItsAddressItsToolsAndItsMessages(t *testing.T) {
 	m := &hosted{}
 	holder := coretest.NewFakeHolder(t, "web")
-	folders := "schema = 2\n[[folder]]\nshort = \"api\"\npath = \"/p/api\"\n[[folder]]\nshort = \"web\"\npath = \"/p/web\"\nsubscribe = [\"messages\"]\n"
+	folders := "schema = 2\n[[folder]]\nshort = \"api\"\npath = \"/p/api\"\n[[folder]]\nshort = \"web\"\npath = \"/p/web\"\ndeliver = [{way = \"next_turn\"}]\n"
 	procs := coretest.NewFakeProc()
 	h := coretest.New(t, coretest.Options{Folders: []string{"api", "web"}, Socket: true, KeeperPID: 4900, Holder: holder},
 		m, sessions.New(sessions.WithProc(procs)), online.New(online.WithProbe(func(context.Context, string) error { return nil })), inbox.New())
@@ -166,7 +166,7 @@ func TestASessionUnderAnotherHoldersServerHasItsAddressItsToolsAndItsMessages(t 
 		t.Fatalf("the message was refused: %+v", sent.Error)
 	}
 	w.hook(decl.HookUserPromptSubmit, map[string]string{"session_id": "local-1", "prompt": "go on"})
-	if in := w.c.Text(hooktext.Request{Event: decl.HookUserPromptSubmit, Folder: s.Folder, Session: s.ID}); !strings.Contains(in.Context, "please run the build") {
+	if in := w.c.Text(hooktext.Request{Event: decl.HookUserPromptSubmit, Folder: s.Folder, Session: s.ID, Login: true}); !strings.Contains(in.Context, "please run the build") {
 		t.Errorf("the turn begins with %q", in.Context)
 	}
 

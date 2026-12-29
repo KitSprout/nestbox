@@ -257,6 +257,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 		Needs:  launch.Needs(set),
 		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(), OwnText: folders.IsEntryText,
 		TerminalLookPath: proc.TerminalLookPath, Forms: installForms(lay), SetSize: installSetSize(lay),
-		KeeperProcs: func() stopping.KeeperProcs { return keeperProcs(lay) },
+		KeeperProcs:  func() stopping.KeeperProcs { return keeperProcs(lay) },
+		StopSessions: stopSessions(lay, clk),
 	}, nil
 }

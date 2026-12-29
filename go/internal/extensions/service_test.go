@@ -33,6 +33,8 @@ type world struct {
 	plugin string
 	path   string // PATH, where it is not /bin
 	claude string // the Claude Code of the folders' services; "" for none
+	// stopped says that chat's service did not run when the warden was cut off.
+	stopped bool
 }
 
 func (w *world) Name() string         { return "world" }

@@ -95,8 +95,8 @@ func addressOf(t *testing.T, session string, pid int, name string) string {
 	return a
 }
 
-// A session sends to another by address and learns the receiver
-// subscribes; the next turn of the user's there brings it in under nestbox's
+// A session sends to another by address and learns that it
+// comes in there; the next turn of the user's there brings it in under nestbox's
 // header, one that a subagent's report starts does not; the sender then sees it read; the receiver's reply reaches the sender's inbox,
 // linked to the original.
 func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *testing.T) {
@@ -108,7 +108,7 @@ func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *test
 	hookAs(t, session, entryPID, "SessionStart", "s-entry")
 	hookAs(t, session, webPID, "SessionStart", "s-web")
 	entryAddr := addressOf(t, session, entryPID, "who-entry")
-	m.confirmAtTerminal("settings", "set", "entry.subscribe", `["messages"]`)
+	m.confirmAtTerminal("settings", "set", "entry.deliver", `[{way = "next_turn"}]`)
 
 	text, isErr := toolText(t, ask(t, session, webPID, "send", call(1, "inbox_send", map[string]any{"to": entryAddr, "text": "please look at the logs"}))[1])
 	id := regexp.MustCompile(`msg-\w+`).FindString(text)
@@ -153,17 +153,17 @@ func TestASessionSendsToAnotherAndTheReplyComesBackLinkedThroughTheInbox(t *test
 		t.Fatalf("the reply in the sender's inbox: %q", read)
 	}
 
-	// With a time of day in the subscription a message is held back until then:
-	// the sender is told so, and a turn of the user's before it brings nothing in.
+	// With the way scheduled a message comes in at the item's time: the sender is told
+	// so, and a turn of the user's before it brings nothing in.
 	at := realClock.Now().Add(2 * time.Hour).Format("15:04")
-	set := strings.Join(strings.Fields(m.confirmAtTerminal("settings", "set", "entry.subscribe", `[{ at = "`+at+`" }]`)), " ")
-	if !strings.Contains(set, "held until "+at+", then brought in at your next turn there") {
+	set := strings.Join(strings.Fields(m.confirmAtTerminal("settings", "set", "entry.deliver", `[{way = "scheduled", timing = {at = "`+at+`"}}]`)), " ")
+	if !strings.Contains(set, at) {
 		t.Fatalf("the answer to the setting: %q", set)
 	}
 	text, _ = toolText(t, ask(t, session, webPID, "send-held", call(1, "inbox_send", map[string]any{"to": entryAddr, "text": "no hurry"}))[1])
 	held := regexp.MustCompile(`msg-\w+`).FindString(text)
-	if held == "" || !strings.Contains(text, "holds it back until 20") {
-		t.Fatalf("send to one that holds it back: %q", text)
+	if held == "" || !strings.Contains(text, "it comes in at 20") {
+		t.Fatalf("send to one that has a time: %q", text)
 	}
 	if out := hookAs(t, session, entryPID, "UserPromptSubmit", "s-entry"); strings.Contains(out, held) {
 		t.Fatalf("brought in before its time: %s", out)

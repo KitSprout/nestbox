@@ -294,7 +294,7 @@ func capTable() []capForm {
 		{name: "settings set", runs: []capRun{
 			term("settings", "set", "usage.interval", "25m"),
 			term("settings", "set", "usage.interval", "30m", "--json"),
-			term("settings", "set", "folder.subscribe", `["messages"]`, "--folder", "docs"),
+			term("settings", "set", "folder.deliver", `[{way = "next_turn"}]`, "--folder", "docs"),
 			failing([]int{exitNotHere}, "settings", "set", "usage.interval", "20m"),
 			failing([]int{exitNotHere}, "settings", "set", "usage.interval", "20m", "--json"),
 			termExit([]int{exitError, exitUsage}, "settings", "set", "no.such.key", "1", "--json"),
@@ -643,7 +643,7 @@ func stageCapture(t *testing.T) *capStage {
 	hookAs(t, session, docsPID, "SessionStart", "s-docs")
 	s.entryAddr = addressOf(t, session, entryPID, "who-entry")
 	s.webAddr = addressOf(t, session, webPID, "who-web")
-	m.confirmAtTerminal("settings", "set", "entry.subscribe", `["messages"]`)
+	m.confirmAtTerminal("settings", "set", "entry.deliver", `[{way = "next_turn"}]`)
 
 	send := func(pid int, name string, args map[string]any, tool string) string {
 		text, isErr := toolText(t, ask(t, session, pid, name, call(1, tool, args))[1])

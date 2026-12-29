@@ -105,50 +105,75 @@ func (w *writes) write(call *core.Call, a extension.WriteArgs, text string, read
 		call.Fail(&api.Error{Code: extension.CodeChanged, Exit: api.ExitError, Message: extension.ErrChanged.Error()})
 		return
 	}
-	var next *extension.Row
-	if a.Record != nil {
-		if m, err := manifest.Parse([]byte(text), w.c.Version()); err == nil {
-			// One that became a secret is given anew, into a file of its own.
-			for _, s := range m.Settings {
-				if s.Secret {
-					delete(a.Record.Settings, s.Key)
-				}
-			}
-		}
-		// A row that is added begins above every one that the name had before.
-		next = &extension.Row{Record: *a.Record, Revision: max(before.Revision+1, w.now(there)), BuiltFrom: before.BuiltFrom, Failure: before.Failure,
-			Unsettled: before.Unsettled, Manifest: before.Manifest, Credential: before.Credential}
-		if m := a.Record.Messages; m != nil {
-			next.Credential = m.Credential // the command made it with what was chosen for them
-		}
-		if read {
-			next.Manifest = text
-		}
-		if err := prove(w.c.Layout(), a.Extension, next); err != nil {
-			w.c.Log().WarnErr("extensions.credential", logx.Code(err, "file_write"), "an extension could not be given a credential", "extension", a.Extension)
-		}
+	if !read {
+		text = ""
 	}
-	err := w.c.Tx(func(tx *store.Tx) error {
-		if next == nil {
-			return tables.Remove(tx, a.Extension)
-		}
-		return tables.Save(tx, a.Extension, *next)
-	})
-	if err != nil {
-		call.FailErr(logx.Code(err, "db_write"))
+	if err := w.book.Write(a.Extension, a.Record, text); err != nil {
+		call.FailErr(err)
 		return
 	}
-	w.book.readNow()
 	w.told()
-	call.Log().Info("extensions.write", "what is kept of an extension was changed", "extension", a.Extension, "removed", a.Record == nil)
 	call.Reply(struct{}{})
 }
 
-func (w *writes) now(there bool) int64 {
-	if there {
-		return 0
+// Write writes the row of the extension name with the record r, nil to take it away;
+// text is the manifest that it takes up, "" where the one before counts.
+func (b *book) Write(name string, r *extension.Record, text string) error {
+	before, there := b.row(name)
+	var next *extension.Row
+	if r != nil {
+		rec := *r
+		rec.Settings = maps.Clone(r.Settings)
+		if m, err := manifest.Parse([]byte(text), b.c.Version()); err == nil {
+			// One that became a secret is given anew, into a file of its own.
+			for _, s := range m.Settings {
+				if s.Secret {
+					delete(rec.Settings, s.Key)
+				}
+			}
+		}
+		next = &extension.Row{Record: rec, Revision: before.Revision + 1, BuiltFrom: before.BuiltFrom, Failure: before.Failure,
+			Unsettled: before.Unsettled, Manifest: before.Manifest, Credential: before.Credential}
+		if m := rec.Messages; m != nil && m.Credential != "" {
+			next.Credential = m.Credential // made with what was chosen for them
+		}
+		if !there { // it begins above every one that the name had before
+			next.Revision = max(next.Revision, b.c.Now().UnixMilli())
+		}
+		if text != "" {
+			next.Manifest = text
+		}
+		if err := prove(b.lay, name, next); err != nil {
+			b.c.Log().WarnErr("extensions.credential", logx.Code(err, "file_write"), "an extension could not be given a credential", "extension", name)
+		}
 	}
-	return w.c.Now().UnixMilli()
+	err := b.c.Tx(func(tx *store.Tx) error {
+		if next == nil {
+			return tables.Remove(tx, name)
+		}
+		return tables.Save(tx, name, *next)
+	})
+	if err != nil {
+		return logx.Code(err, "db_write")
+	}
+	b.readNow()
+	b.c.Log().Info("extensions.write", "what is kept of an extension was changed", "extension", name, "removed", r == nil)
+	return nil
+}
+
+// Installed says whether the extension name is, also in a worker.
+func (b *book) Installed(name string) bool {
+	_, ok := b.row(name)
+	return ok
+}
+
+// Now is the extension name as it is kept and as its files are, read in the loop.
+func (b *book) Now(name string) (*extension.Installed, extension.Row, bool) {
+	r, ok := b.row(name)
+	if !ok {
+		return nil, r, false
+	}
+	return extension.Look(b.lay, b.host(nil), name, r), r, true
 }
 
 // declareWrites declares the two operations of the command line.

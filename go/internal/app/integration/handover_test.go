@@ -19,7 +19,7 @@ func TestAMessageToAnExtensionIsHandedToItsProgramWhichAnswersTheSession(t *test
 	m, records, session := sessionHost(t)
 	m.waitEntryOnline("online", isOnline)
 	_, pids := folderServices(t, m, records, "web")
-	m.confirmAtTerminal("settings", "set", "folder.subscribe", `["direct"]`, "--folder", "web")
+	m.confirmAtTerminal("settings", "set", "folder.deliver", `[{way = "next_turn"}]`, "--folder", "web")
 
 	dir := filepath.Join(m.home, "ci")
 	if err := os.MkdirAll(dir, 0o700); err != nil {

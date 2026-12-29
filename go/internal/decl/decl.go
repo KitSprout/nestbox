@@ -299,8 +299,8 @@ type Column struct {
 	Repeats string
 	// Path says the member is a path, written with ~ for the home folder.
 	Path bool
-	// WordList says the member is a list of words and tables (a
-	// subscription): its words joined by commas, or, when it holds a table,
+	// WordList says the member is a list of words or of tables (a
+	// delivery list): its words joined by commas, or, when it holds a table,
 	// its count of items, as the settings screen writes it.
 	WordList bool
 	// NotRead names the field of the row whose name in its not_read has the cell read
@@ -610,6 +610,7 @@ type Decl struct {
 
 	changeKinds  []ChangeKind
 	serviceKinds []ServiceKind
+	versionKinds []VersionKind
 	deliveryWays []DeliveryWay
 	capabilities []Capability
 	patterns     []Pattern
@@ -646,6 +647,7 @@ func (d *Decl) ChangeKind(k ...ChangeKind) {
 }
 
 func (d *Decl) ServiceKind(k ...ServiceKind) { d.serviceKinds = append(d.serviceKinds, k...) }
+func (d *Decl) VersionKind(k ...VersionKind) { d.versionKinds = append(d.versionKinds, k...) }
 func (d *Decl) DeliveryWay(w ...DeliveryWay) { d.deliveryWays = append(d.deliveryWays, w...) }
 func (d *Decl) Capability(c ...Capability)   { d.capabilities = append(d.capabilities, c...) }
 func (d *Decl) Pattern(p ...Pattern)         { d.patterns = append(d.patterns, p...) }
@@ -674,6 +676,7 @@ func (d *Decl) Converters() []Converter { return d.converters }
 
 func (d *Decl) ChangeKinds() []ChangeKind                    { return d.changeKinds }
 func (d *Decl) ServiceKinds() []ServiceKind                  { return d.serviceKinds }
+func (d *Decl) VersionKinds() []VersionKind                  { return d.versionKinds }
 func (d *Decl) DeliveryWays() []DeliveryWay                  { return d.deliveryWays }
 func (d *Decl) Capabilities() []Capability                   { return d.capabilities }
 func (d *Decl) ProtocolTypes() []ProtocolType                { return d.protocolTypes }
@@ -721,6 +724,7 @@ var registries = []registry{
 	members("format", shape{}, (*Decl).Formats, func(f Format) string { return f.Name }, nil), // and checkFormats
 	members("kind of change", wordName, (*Decl).ChangeKinds, func(k ChangeKind) string { return k.Name }, (*checker).changeKind),
 	members("kind of service", wordName, (*Decl).ServiceKinds, func(k ServiceKind) string { return k.Name }, (*checker).serviceKind),
+	members("kind of version", wordName, (*Decl).VersionKinds, func(k VersionKind) string { return k.Name }, (*checker).versionKind),
 	members("delivery way", wordName, (*Decl).DeliveryWays, func(w DeliveryWay) string { return w.Name }, (*checker).deliveryWay),
 	members("capability", wordName, (*Decl).Capabilities, func(x Capability) string { return x.Name }, (*checker).capability),
 	members("extension capability", wordName, (*Decl).ExtensionCapabilities, func(x ExtensionCapability) string { return x.Name }, (*checker).extensionCapability),

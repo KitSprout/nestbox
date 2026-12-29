@@ -74,32 +74,6 @@
     },
     {
       "schema": 1,
-      "id": "evt-9",
-      "kind": "event",
-      "source": {
-        "type": "nestbox"
-      },
-      "target": {
-        "type": "host",
-        "address": "studio"
-      },
-      "body": "Free disk 9%: free some space.",
-      "created_at": "2026-12-31T08:00:00Z",
-      "event": {
-        "id": "evt-9",
-        "code": "disk_low",
-        "folder": "",
-        "state": "closed"
-      },
-      "state": "closed",
-      "state_changed_at": "2026-12-31T08:30:00Z",
-      "from": "nestbox",
-      "to": "studio",
-      "text": "disk_low: Free disk 9%: free some space.",
-      "next": null
-    },
-    {
-      "schema": 1,
       "id": "msg-2",
       "kind": "reply",
       "source": {
@@ -120,7 +94,7 @@
       "to": "studio/web/1",
       "text": "Done.",
       "next": {
-        "what": "after",
+        "what": "scheduled",
         "at": "2026-12-31T12:00:00Z"
       }
     },
@@ -178,5 +152,5 @@
       ]
     }
   ],
-  "total": 5
+  "total": 4
 }

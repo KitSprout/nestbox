@@ -44,9 +44,9 @@ type FolderRow struct {
 	PermissionMode string `json:"permission_mode"`
 	Sandbox        string `json:"sandbox"` // on, off or unknown
 	Model          string `json:"model"`
-	// Subscribe is the folder's subscription list (the entry's for the
+	// Deliver is the folder's delivery list in effect (the entry's for the
 	// entry), as the settings hold it.
-	Subscribe json.RawMessage `json:"subscribe"`
+	Deliver json.RawMessage `json:"deliver"`
 	// Messaging is the folder's messaging scope; the entry sends under the
 	// host's.
 	Messaging string `json:"messaging"`
@@ -93,15 +93,15 @@ func textRow(key, value string, levels []string) KeyRow {
 // folderKeys are the names of a folder's own nestbox keys the screens read;
 // the entry has keys of its own and sends under the host's scope.
 type folderKeys struct {
-	mode, subscribe, messaging, peer string
-	scope                            decl.Scope
+	mode, deliver, messaging, peer string
+	scope                          decl.Scope
 }
 
 func keysFor(short string) folderKeys {
 	if short == core.EntryFolder {
-		return folderKeys{"entry.permission_mode", "entry.subscribe", "defaults.messaging.scope", "entry.peer_messages", decl.Entry}
+		return folderKeys{"entry.permission_mode", "entry.deliver", "defaults.messaging.scope", "entry.peer_messages", decl.Entry}
 	}
-	return folderKeys{"folder.permission_mode", "folder.subscribe", "folder.messaging.scope", "folder.peer_messages", decl.Folder}
+	return folderKeys{"folder.permission_mode", "folder.deliver", "folder.messaging.scope", "folder.peer_messages", decl.Folder}
 }
 
 // claudeView reads a folder's Claude Code settings files now and combines
@@ -416,26 +416,17 @@ func valueJSON(k decl.Key, set *settings.Set, short string) json.RawMessage {
 	return b
 }
 
-// subscribeWords is a subscription list as a cell: its words joined with
-// commas, a count of items when one is a table, "" when empty.
-func subscribeWords(raw json.RawMessage) string {
-	var items []any
-	if json.Unmarshal(raw, &items) != nil {
+// deliverCount is a delivery list as a cell: how many items it has, "" when empty.
+func deliverCount(raw json.RawMessage) string {
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil || len(items) == 0 {
 		return ""
 	}
-	words := make([]string, 0, len(items))
-	for _, it := range items {
-		s, ok := it.(string)
-		if !ok {
-			return values.Counted(len(items), [2]string{"item", "items"})
-		}
-		words = append(words, s)
-	}
-	return strings.Join(words, ",")
+	return values.Counted(len(items), nounOf("deliver", false))
 }
 
 // nestboxRow is one of nestbox's keys for a folder's screen: its value (a
-// subscription in its words, another list as a count) and the level it is
+// a list as a count) and the level it is
 // written at.
 func (rd *Reader) nestboxRow(name, short string) (KeyRow, bool) {
 	k, ok := values.KeyNamed(rd.c, name)
@@ -455,8 +446,6 @@ func (rd *Reader) nestboxRow(name, short string) (KeyRow, bool) {
 		row.Count = &n
 	}
 	switch {
-	case strings.HasSuffix(name, ".subscribe"):
-		row.Value = subscribeWords(raw)
 	case list:
 		row.Value = values.Counted(len(items), nounOf(name, false))
 	default:
@@ -469,18 +458,18 @@ func (rd *Reader) nestboxRow(name, short string) (KeyRow, bool) {
 	return row, true
 }
 
-// nestboxRows are a folder's own nestbox keys: the subscription, the
+// nestboxRows are a folder's own nestbox keys: the delivery list, the
 // messaging scope and the peer messages always, any other of its keys only
 // when a file writes it, or each of them with every (its path and short name are the
 // screen's first line, its permission mode the mode row).
 func (rd *Reader) nestboxRows(short string, k folderKeys, every bool) []KeyRow {
 	var out []KeyRow
-	for _, name := range []string{k.subscribe, k.messaging, k.peer} {
+	for _, name := range []string{k.deliver, k.messaging, k.peer} {
 		if r, ok := rd.nestboxRow(name, short); ok {
 			out = append(out, r)
 		}
 	}
-	skip := map[string]bool{k.mode: true, k.subscribe: true, k.messaging: true, k.peer: true,
+	skip := map[string]bool{k.mode: true, k.deliver: true, k.messaging: true, k.peer: true,
 		"folder.path": true, "folder.short": true}
 	var rest []KeyRow
 	for _, d := range rd.c.Declarations() {
@@ -522,14 +511,7 @@ func (rd *Reader) folderRow(short string) (FolderRow, []ccsettings.Content, erro
 		row.Sandbox = "off"
 	}
 	row.Model, row.Inbound = read(scalarRow(e, ccModel), "model"), read(scalarRow(e, ccInbound), "inbound")
-	set := rd.c.Settings()
-	if key, ok := values.KeyNamed(rd.c, k.subscribe); ok {
-		of := short
-		if key.Scope() != decl.Folder {
-			of = ""
-		}
-		row.Subscribe = valueJSON(key, set, of)
-	}
+	row.Deliver, _ = json.Marshal(core.DeliveryOf(rd.c, short).Items)
 	if r, ok := rd.nestboxRow(k.messaging, short); ok {
 		row.Messaging = r.Value
 	}

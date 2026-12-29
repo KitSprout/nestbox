@@ -62,22 +62,25 @@ type Remote struct {
 const (
 	BrokenOff = "broken_off" // the turn in which a session had it was broken off
 	PutOff    = "put_off"    // the user put it off at the question
+	// MaybeReceived: a session was given it and did not say that it got it.
+	MaybeReceived = "maybe_received"
 )
+
+// unclaimed are the reasons in words.
+var unclaimed = map[string]string{BrokenOff: "broken off", PutOff: "put off", MaybeReceived: "maybe received", "needs_session": "needs a session",
+	"session_gone": "session gone", "open_failed": "no session could be opened", "waiting": "waiting for long"}
 
 // Unclaimed is why no session gets a message by itself any more, the session that
 // this is about, and since when.
 type Unclaimed struct {
-	Reason  string    `json:"reason" doc:"broken_off: the turn in which a session had it was broken off; put_off: you chose Later at the question"`
+	Reason  string    `json:"reason" doc:"needs_session: no session is certain for it; session_gone: its session is archived or has ended; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says"`
 	Session string    `json:"session,omitempty" doc:"the session it was with, by its address, or its id where none is known"`
 	Since   time.Time `json:"since" doc:"since when"`
 }
 
 // Text says it in words, session naming the session it is about.
 func (u Unclaimed) Text(session string) string {
-	how := "put off"
-	if u.Reason == BrokenOff {
-		how = "broken off"
-	}
+	how := unclaimed[u.Reason]
 	if u.Session == "" {
 		return how
 	}
@@ -302,21 +305,7 @@ func orHost(to string) string {
 }
 
 // deliveryNote says what becomes of a message just written.
-func deliveryNote(n *extension.Next) string {
-	switch {
-	case n == nil:
-		return " (no open session there subscribes to it; it waits until a session queries its inbox, or until one that subscribes is open again)"
-	case n.What == extension.NextTurn:
-		return " (the receiver's subscription brings it in at the user's next turn there)"
-	case n.What == extension.NextSession:
-		return " (the receiver's subscription brings it in when a new session starts there)"
-	case n.What == extension.NextAfter:
-		return " (the receiver's subscription holds it back until " + textfmt.Time(*n.At, time.Local) + ", then brings it in)"
-	case n.What == extension.NextExpires:
-		return " (the receiver's subscription holds it back past its validity: it expires at " + textfmt.Time(*n.At, time.Local) + ")"
-	}
-	return " (nestbox hands it to the extension's program)"
-}
+func deliveryNote(n *extension.Next) string { return " (" + n.Says(time.Local) + ")" }
 
 // mayReply says whether a session may reply to a message: the
 // session it was for, or one that has it or looked at it.

@@ -17,20 +17,36 @@ type formerKey struct {
 	name string
 	now  string // its name in the next form; "" where it keeps the one it had
 	// value is a value as the next form writes it, false where it stays as it
-	// is written; nil where every value does.
-	value func(raw any) (any, bool)
-	// within is the text of a value that has comments in it, as the next form
-	// writes it with them; nil where they are not kept.
-	within func(src string) string
+	// is written, with what of it could not be kept; nil where every value does.
+	// folder is the one whose list it is, "" where that says nothing.
+	value func(w Former, folder string, raw any) (now any, changed bool, lost []string)
+	// within is the text of a value that has comments in it, src, as the next form
+	// writes it with them, which without them is now; nil where they are not kept.
+	within func(w Former, src, now string) string
+	// gone says why the next form has no such key; its line becomes a comment.
+	gone string
 }
 
 // formerKeys are those keys by the form they are converted from.
 var formerKeys = map[int][]formerKey{
 	1: {
 		{name: "entry.extra_flags", now: "entry.service.extra_flags"},
-		{name: "backup.schedule", value: timeOfDay},
-		{name: "log.debug", value: versionsAsOne, within: versionsAsOneWithin},
+		{name: "backup.schedule", value: alone(timeOfDay)},
+		{name: "log.debug", value: alone(versionsAsOne), within: func(_ Former, src, _ string) string { return versionsAsOneWithin(src) }},
+		{name: wasDefaultList, now: "defaults.deliver", value: listNow, within: listWithin},
+		{name: wasEntryList, now: "entry.deliver", value: listNow, within: listWithin},
+		{name: wasFolderList, now: "folder.deliver", value: listNow, within: listWithin},
+		{name: wasAskAfter, gone: "an item with the way ask_first in a list of folder.deliver is asked about as soon as its session is idle"},
+		{name: wasClaimWarn, gone: "that a session is at work on a message is no longer counted"},
 	},
+}
+
+// alone is a value that depends on nothing else.
+func alone(value func(raw any) (any, bool)) func(Former, string, any) (any, bool, []string) {
+	return func(_ Former, _ string, raw any) (any, bool, []string) {
+		v, ok := value(raw)
+		return v, ok, nil
+	}
 }
 
 // timeOfDay writes a time of day as HH:MM. The first form took a sign for one of
@@ -135,6 +151,23 @@ func NameNow(name string) (string, bool) {
 	return now, now != name
 }
 
+// GoneNow says why there is no key of the name any more that an earlier form had; ""
+// for any other name.
+func GoneNow(name string) string {
+	for form := 1; form < FormatVersion; form++ {
+		if k, ok := formerNamed(name, form); ok && k.gone != "" {
+			return k.gone
+		}
+	}
+	return ""
+}
+
+// Gone says that the next form has no key in the place of the key name of the form from.
+func Gone(name string, from int) bool {
+	k, ok := formerNamed(name, from)
+	return ok && k.gone != ""
+}
+
 // GivenTo is the key of the form from whose name in the next form is path in f, or
 // a path that it needs: something written there in the form from had no effect. It
 // is "" for any other path.
@@ -149,11 +182,22 @@ func GivenTo(f File, path string, from int) string {
 	return ""
 }
 
-// NowWritten is text, a value of the key name of the form from, as the next form
+// NowWritten is Written on a host of which nothing is known.
+func NowWritten(name, text string, from int) string {
+	return Former{Form: from}.Written(name, "", text)
+}
+
+// Written is text, a value of the key name of w's form, as the next form
 // writes it. Text is TOML or, as a person types a value, plain; it stays the one
 // or the other, and one that needs no other form stays as it is.
-func NowWritten(name, text string, from int) string {
-	k, ok := formerNamed(name, from)
+//
+// folder is the one whose value it is; what its sessions had of their own goes into a
+// list, which Values leaves out.
+func (w Former) Written(name, folder, text string) string {
+	k, ok := formerNamed(name, w.Form)
+	if name == wasEntryList {
+		folder = entryFolder
+	}
 	if !ok || k.value == nil || text == "" {
 		return text
 	}
@@ -162,10 +206,10 @@ func NowWritten(name, text string, from int) string {
 	if typed {
 		raw = text
 	}
-	v, ok := k.value(raw)
+	v, ok, _ := k.value(w, folder, raw)
 	if _, isText := raw.(string); !ok && !isText { // a plain text that TOML reads as a time, say
 		typed = true
-		v, ok = k.value(text)
+		v, ok, _ = k.value(w, folder, text)
 	}
 	if !ok {
 		return text
@@ -178,6 +222,21 @@ func NowWritten(name, text string, from int) string {
 		return text
 	}
 	return out
+}
+
+// Lost says what a value of the key name, as Written takes it, had that the next form
+// does not.
+func (w Former) Lost(name, text string) []string {
+	k, ok := formerNamed(name, w.Form)
+	raw, err := parseValue(text)
+	if !ok || k.value == nil || err != nil {
+		return nil
+	}
+	_, _, lost := k.value(w.Values(), "", raw)
+	if list, err := itemList(raw); err == nil && k.within != nil && slices.ContainsFunc(list, func(item any) bool { _, is := ofEvents(item); return is }) {
+		lost = append(lost, "the items for events are no part of a list any more")
+	}
+	return lost
 }
 
 // NameAt is the name of the key written at path in f, or in a folder's entry of
@@ -197,13 +256,17 @@ func PathOf(name string) (File, string) {
 var prefixes = map[File]string{FoldersFile: "folder.", RulesFile: "rules."}
 
 // Note is what a conversion could not keep as it was: what of, and what became
-// of it; Bare says that without the value, which can hold a secret.
-type Note struct{ Key, Text, Bare string }
+// of it; Bare says that without the value, which can hold a secret. Quiet marks one for
+// the record alone.
+type Note struct {
+	Key, Text, Bare string
+	Quiet           bool
+}
 
 // convertKeys brings the keys of a settings file to the next form.
 // Of each it changes the key and the value where they stand; comments, the order
 // and every key it does not know stay.
-func convertKeys(src string, f File, former []formerKey) (string, []Note) {
+func (w Former) convertKeys(src string, f File, former []formerKey) (string, []Note) {
 	var notes []Note
 	for _, k := range former {
 		if file, _ := PathOf(k.name); file != f {
@@ -211,10 +274,9 @@ func convertKeys(src string, f File, former []formerKey) (string, []Note) {
 		}
 		doc, _ := decodeDoc(src)
 		for n := range scopes(doc, f) {
-			var note *Note
-			if src, note = k.convert(src, f, n); note != nil {
-				notes = append(notes, *note)
-			}
+			var more []Note
+			src, more = k.convert(w, src, f, n)
+			notes = append(notes, more...)
 		}
 	}
 	return src, notes
@@ -233,7 +295,7 @@ func scopes(doc map[string]any, f File) []map[string]any {
 // convert converts the key in the scope n of src. What the file has to hold
 // afterwards is worked out from its values; a text that holds anything else is
 // not taken.
-func (k formerKey) convert(src string, f File, n int) (string, *Note) {
+func (k formerKey) convert(w Former, src string, f File, n int) (string, []Note) {
 	want, err := decodeDoc(src)
 	if err != nil {
 		return src, nil
@@ -245,11 +307,29 @@ func (k formerKey) convert(src string, f File, n int) (string, *Note) {
 	if !there {
 		return src, nil
 	}
+	short, _ := m["short"].(string)
+	folder := short
+	if k.name == wasEntryList {
+		folder = entryFolder
+	}
+	if k.gone != "" {
+		text, _ := encodeValue(raw)
+		setPath(m, was, nil)
+		out := former{src: src, f: f, n: n, folder: short}.takeOut(strings.Split(was, ".")).src
+		if got, err := decodeDoc(out); err != nil || !sameValue(withoutEmpty(got), withoutEmpty(want)) {
+			return src, nil // a key that this version does not know has no effect
+		}
+		gone := " is no longer a setting: " + k.gone + "."
+		return out, []Note{{Key: k.name, Text: k.name + " (" + text + ")" + gone, Bare: k.name + gone, Quiet: true}}
+	}
 	text := "" // the value as it is written now, where that changed
+	var notes []Note
 	if k.value != nil {
-		if v, ok := k.value(raw); ok {
+		if v, ok, lost := k.value(w, folder, raw); ok {
 			if t, err := encodeValue(v); err == nil {
+				old, _ := encodeValue(raw)
 				raw, text = v, t
+				notes = append(k.listNote(folder, old, t), lostNotes(k.nowNamed(), folder, lost)...)
 			}
 		}
 	}
@@ -258,8 +338,10 @@ func (k formerKey) convert(src string, f File, n int) (string, *Note) {
 	}
 	setPath(m, was, nil)
 	at, had := putPath(m, strings.Split(now, "."), raw)
-	x := former{src: src, f: f, n: n, within: k.within}
-	x.folder, _ = m["short"].(string)
+	x := former{src: src, f: f, n: n, folder: short}
+	if k.within != nil {
+		x.within = func(src string) string { return k.within(w, src, text) }
+	}
 	if at != nil {
 		// Something without effect stands where the key goes now. Only the key
 		// was in force.
@@ -270,15 +352,15 @@ func (k formerKey) convert(src string, f File, n int) (string, *Note) {
 			continue
 		}
 		if had == nil || sameValue(had, raw) {
-			return out, nil
+			return out, notes
 		}
 		old, _ := encodeValue(had)
 		name := NameAt(f, strings.Join(at, "."))
 		became := fmt.Sprintf(", which had no effect, is taken out of %s: what %s was set to, which was in force, has that name now.", f.Name(), k.name)
-		return out, &Note{k.nowNamed(), name + " = " + old + became, name + became}
+		return out, append(notes, Note{Key: k.nowNamed(), Text: name + " = " + old + became, Bare: name + became})
 	}
 	failed := fmt.Sprintf("%s in %s could not be brought to its present form and does not count any more; set %s again.", k.name, f.Name(), k.nowNamed())
-	return src, &Note{k.name, failed, failed}
+	return src, []Note{{Key: k.name, Text: failed, Bare: failed}}
 }
 
 // putPath sets the value at path in m. What stood there, or in the way, goes: at

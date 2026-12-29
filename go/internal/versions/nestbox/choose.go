@@ -1,6 +1,7 @@
 package nestbox
 
 import (
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/events"
 	"nestbox/internal/releases"
 	"nestbox/internal/versions/choice"
@@ -48,7 +49,7 @@ func (m *Part) conversionFound(w *choice.Conversion) {
 // waitingForm is the form of the notice for the version that waits, and its
 // fields.
 func (m *Part) waitingForm() (string, map[string]string) {
-	fields := map[string]string{"version": m.st.Waiting, "reason": choice.ReasonConversion}
+	fields := map[string]string{"version": m.st.Waiting, "reason": coredecl.ReasonConversion}
 	if m.st.WaitingFirst == "" {
 		return "", fields
 	}
@@ -66,13 +67,17 @@ func (m *Part) endWaiting() {
 	m.saveState()
 }
 
-// modeChanged closes the notice when the update mode was turned off: no check
+// modeChanged forgets how the last check ended, and closes the notice, when the update mode was turned off: no check
 // would ever close it then. The first check after it is turned on again opens
 // it anew where the version still waits.
 func (m *Part) modeChanged() {
 	was := m.wasOff
 	if m.wasOff = m.off(); m.wasOff && !was {
 		m.endWaiting()
+		// What the last check found is no longer followed; one that update run
+		// asks for says anew how things stand.
+		m.st.Outcome, m.st.Reason = coredecl.OutcomeNotChecked, ""
+		m.saveState()
 	}
 }
 
@@ -84,7 +89,7 @@ func (m *Part) judgeWaiting() {
 	}
 }
 
-func waitingKey(v string) string { return v + " " + choice.ReasonConversion }
+func waitingKey(v string) string { return v + " " + coredecl.ReasonConversion }
 
 // waiting is the version that waits for the user; "" when none does, or when
 // it or a newer one runs by now.

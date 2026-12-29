@@ -3,6 +3,7 @@
 package tables
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -160,6 +161,23 @@ func (c choices) into(r *extension.Record) error {
 	return nil
 }
 
+// Choices are what is chosen in r, in the form in which it is kept.
+func Choices(r extension.Record) json.RawMessage {
+	b, _ := json.Marshal(choicesOf(r))
+	return b
+}
+
+// FromChoices puts what is chosen by text, as Choices gives it, into r in place of all
+// that was chosen there.
+func FromChoices(text json.RawMessage, r *extension.Record) error {
+	var c choices
+	if err := json.Unmarshal(text, &c); err != nil {
+		return err
+	}
+	r.Messages, r.Report, r.ServiceAsked, r.ServiceOff = nil, nil, false, false
+	return c.into(r)
+}
+
 func ms(t time.Time) int64 {
 	if t.IsZero() {
 		return 0
@@ -290,4 +308,28 @@ func Targets(tx *store.Tx) (map[string][]extension.Target, error) {
 		out[ext] = append(out[ext], t)
 	}
 	return out, q.Err()
+}
+
+// InUse are the versions of the installed extensions by their names, read from the
+// database as it stands, for a program that works on it without a warden; none where it
+// is of a form without these rows, and none for one that runs in a folder of the user's.
+func InUse(tx *sql.Tx) (map[string]string, error) {
+	var n int
+	if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'extensions_installed'`).Scan(&n); err != nil || n == 0 {
+		return nil, err
+	}
+	rows, err := tx.Query(`SELECT name, version FROM extensions_installed WHERE version != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var name, version string
+		if err := rows.Scan(&name, &version); err != nil {
+			return nil, err
+		}
+		out[name] = version
+	}
+	return out, rows.Err()
 }
