@@ -15,8 +15,8 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/settings"
-	"nestbox/internal/versions/choice"
 	"nestbox/internal/versions/items"
 )
 

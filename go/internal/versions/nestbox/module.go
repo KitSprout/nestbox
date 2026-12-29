@@ -26,6 +26,7 @@ import (
 	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/layout"
+	"nestbox/internal/placing"
 	"nestbox/internal/releases"
 	"nestbox/internal/settings"
 	"nestbox/internal/switchlog"
@@ -39,8 +40,6 @@ const (
 	// checkWait is how long a check that falls due while one runs waits
 	// before it looks again.
 	checkWait = time.Minute
-	// sweepWait is how long the placing of a version waits for a sweep to end.
-	sweepWait = 10 * time.Second
 	// repairRetryAfter is the retry of a repair whose download did not match.
 	//
 	//nestbox:fixed repair_retry_after
@@ -55,9 +54,6 @@ const (
 	//
 	//nestbox:fixed keeper_update_delayed_after
 	keeperUpdateDelayedAfter = 7 * 24 * time.Hour
-	// versionRunTimeout bounds the run of a new executable that reads its
-	// version (the system holds the first start of a new file a moment).
-	versionRunTimeout = 30 * time.Second
 )
 
 const (
@@ -238,7 +234,7 @@ type Part struct {
 	wardenRetry bool
 	// readExe runs an executable to read what it says of itself; tests
 	// replace it.
-	readExe func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error)
+	readExe func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error)
 	// checked has an executable check an extension's folder; tests replace it.
 	checked func(ctx context.Context, clk clock.Clock, exe, dir string) ([]string, error)
 	sys     sysinfo.Sysinfo                    // the host's free disk; tests replace it
@@ -318,7 +314,7 @@ type state struct {
 // New returns the part.
 func New(opts ...Option) *Part {
 	m := &Part{vers: map[string]*items.Item{}, ordered: map[string]int{}, orderedNow: map[string]int{},
-		running: map[string]runningService{}, readExe: readExe, checked: checkedBy, sys: sysinfo.Real()}
+		running: map[string]runningService{}, readExe: placing.ReadExe, checked: placing.CheckedBy, sys: sysinfo.Real()}
 	for _, o := range opts {
 		o(m)
 	}
