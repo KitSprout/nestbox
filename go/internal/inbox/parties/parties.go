@@ -218,6 +218,17 @@ func Resolve(c core.Core, w World, to string) (Resolved, bool) {
 	return Resolved{}, false
 }
 
+// Whole is a target as it is recorded where it could not be written to: the short name of
+// a folder and the short address of a session get the name of this host in front.
+func (w World) Whole(to string) string {
+	folder, rest, two := strings.Cut(to, "/")
+	switch {
+	case !two && !w.isHost(to), two && records.IsSeq(rest) && !w.isFolder(rest) && (w.isHost(folder) || w.isFolder(folder)):
+		return w.Hosts[0] + "/" + to
+	}
+	return to
+}
+
 // Dispatch gives an untargeted message its folder: the first rule that
 // matches and names a listed folder, else the default handler when it is
 // listed, else the entry. A rule naming a folder that is gone is skipped.

@@ -455,6 +455,11 @@ func TestASessionIsRestoredByItsAddressWithAnyNameOfTheHostOrNone(t *testing.T) 
 			}
 		}
 	}
+	// Its text is short; what it is of, by which two restores are the same, is whole.
+	p := r.proposed(r.inEntry(backup.RestoreContent{Session: "w0", To: "~/restored"}))
+	if p.Target != "session attic/web/1" || !strings.HasPrefix(p.What, "restore session web/1 (") || !strings.HasPrefix(p.Statement, "Restore session web/1 (") {
+		t.Errorf("of %q: %s\n%s", p.Target, p.What, p.Statement)
+	}
 	for _, name := range []string{"shed/web/1", "web/3", "box/web"} {
 		if a := r.inEntry(backup.RestoreContent{Session: name}); a.OK || !strings.Contains(a.Error.Message, name) {
 			t.Errorf("%s: %+v", name, a.Error)

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/records"
@@ -204,7 +205,7 @@ func TestEveryTextOfAMessageNamesASessionWithoutItsHost(t *testing.T) {
 func TestARefusalIsToldWithoutTheHostAndRecordedWithIt(t *testing.T) {
 	t.Parallel()
 	w := ofOldbox(t)
-	for _, c := range []struct{ to, field, shown string }{{"nowhere", "box/nowhere", "nowhere"}, {"box/web/9", "box/web/9", "web/9"}, {"shed/web/1/x", "shed/web/1/x", "shed/web/1/x"}} {
+	for _, c := range []struct{ to, field, shown string }{{"nowhere", "box/nowhere", "nowhere"}, {"box/web/9", "box/web/9", "web/9"}, {"web/9", "box/web/9", "web/9"}, {"oldbox/7", "box/oldbox/7", "oldbox/7"}, {"box/gone", "box/gone", "gone"}, {"shed/web/1/x", "shed/web/1/x", "shed/web/1/x"}} {
 		if _, err := w.send("a", c.to, "x"); err == nil {
 			t.Fatalf("sent to %s", c.to)
 		}
@@ -228,4 +229,55 @@ func TestAnAddressOfAnotherHostIsShownWhole(t *testing.T) {
 		t.Fatal(e)
 	}
 	contains(t, text, " shed/web\n")
+}
+
+// What a session looked at, took and handed over, and a reply to it, are told by short
+// addresses; the note of the hand-over is recorded with the whole ones.
+func TestTheHistoryOfAMessageIsToldWithoutTheHostAndRecordedWithIt(t *testing.T) {
+	t.Parallel()
+	w := ofOldbox(t)
+	id := w.mustSend("a", "notes", "build the docs")
+	if _, e := w.tool("notes", "c", inbox.OpReassign, inbox.ReassignArgs{ID: id, To: "web"}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := w.tool("web", "b", inbox.OpRead, inbox.IDArgs{ID: id}); e != nil {
+		t.Fatal(e)
+	}
+	looked, _ := w.tool("web", "a", inbox.OpRead, inbox.IDArgs{ID: id})
+	contains(t, looked, "Looked at by:  web/2 (")
+	lacks(t, looked, "box/")
+	for _, step := range []struct {
+		name string
+		args any
+	}{{inbox.OpClaim, inbox.IDArgs{ID: id}}, {"inbox_reply", messaging.ReplyArgs{ID: id, Text: "built"}}} {
+		if _, e := w.tool("web", "b", step.name, step.args); e != nil {
+			t.Fatalf("%s: %+v", step.name, e)
+		}
+	}
+	text, e := w.tool("web", "b", inbox.OpRead, inbox.IDArgs{ID: id})
+	if e != nil {
+		t.Fatal(e)
+	}
+	lacks(t, text, "box/")
+	for _, want := range []string{" web/1\n", "  web/2  built", "reassigned notes/1 notes -> web\n"} {
+		contains(t, text, want)
+	}
+	contains(t, asJSON(w.read(id).Steps), "box/notes -\\u003e box/web")
+}
+
+func TestASessionThatBrokeOffIsNamedWithoutTheHost(t *testing.T) {
+	t.Parallel()
+	w := ofOldbox(t)
+	id := w.mustSend("c", "web/2", "x")
+	if _, e := w.tool("web", "b", inbox.OpClaim, inbox.IDArgs{ID: id}); e != nil {
+		t.Fatal(e)
+	}
+	w.end("b")
+	w.h.Advance(time.Minute)
+	text, e := w.tool("web", "a", inbox.OpRead, inbox.IDArgs{ID: id})
+	if e != nil {
+		t.Fatal(e)
+	}
+	contains(t, text, "(web/2), since ")
+	lacks(t, text, "box/")
 }

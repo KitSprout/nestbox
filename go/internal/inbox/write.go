@@ -451,9 +451,14 @@ func (m *Module) refuse(d Draft, r *Refusal, now time.Time) {
 	sender := form.FromText(Message{Source: d.Source})
 	target := strings.TrimSpace(d.To)
 	_, scheme := manifest.TargetOf(target)
-	if _, ext := extension.Named(target); target != "" && !ext && !scheme && !strings.Contains(target, "/") && target != m.c.Host() {
-		// A folder's short name is written as its address on this host.
-		target = m.c.Host() + "/" + target
+	if _, ext := extension.Named(target); target != "" && !ext && !scheme {
+		_ = m.c.Tx(func(tx *store.Tx) error {
+			w, err := parties.Look(m.c, tx)
+			if err == nil {
+				target = w.Whole(target)
+			}
+			return err
+		})
 	}
 	r.Kept = m.c.Keep(core.Refused{Kind: "message", Sender: sender, Target: target, Time: now, Reason: r.Reason,
 		Content: []byte(d.Body)})

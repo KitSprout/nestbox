@@ -355,7 +355,7 @@ func TestATurnTheUserDidNotStartBringsNothingInAndTheUsersNextOneDoes(t *testing
 			if got := w.prompt("notes", "b", "go on"); got != "" {
 				t.Fatalf("%s: into another session: %q", name, got)
 			}
-			contains(t, w.prompt("notes", "a", "go on"), "web/1")
+			contains(t, w.prompt("notes", "a", "go on"), " from web/1")
 		}
 	}
 }

@@ -530,7 +530,7 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 		if who == "" {
 			who = "terminal"
 		}
-		r.Step(Step{At: now, What: stepReassigned, By: who, Note: core.Address(m.c, form.ToText(r.Message)) + " -> " + core.Address(m.c, form.ToText(Message{Target: t.Target}))})
+		r.Step(Step{At: now, What: stepReassigned, By: who, Note: form.HandedOver(form.ToText(r.Message), form.ToText(Message{Target: t.Target}))})
 		if isItem(r.Target) && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoingExpiry)) {
 			r.ExpiresAt = nil // the week was the extension's; an end its sender gave it stays
 		}

@@ -24,6 +24,9 @@ func Hosts(c Core, tx *store.Tx) []string {
 // seqForm is the number of a session in its folder, the last part of its address.
 var seqForm = regexp.MustCompile(`^[1-9][0-9]*$`)
 
+// IsSeq says that s is the number of a session in its folder.
+func IsSeq(s string) bool { return seqForm.MatchString(s) }
+
 // Addresses are the addresses, as they are recorded, that somebody can mean with name: a
 // session of this host is named with the host's name in front or without, web/3, and is
 // recorded under the name that the host had when it began. Whatever else name is, an id or

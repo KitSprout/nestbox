@@ -67,7 +67,7 @@ func (m *Module) restoreText(a RestoreContent, d restoreDetails) (what, sentence
 			same++
 		}
 	}
-	what = fmt.Sprintf("restore %s (%s) to %s", d.What, filesText(len(d.Items)), m.placeText(a.To))
+	what = fmt.Sprintf("restore %s (%s) to %s", m.subjectText(d.What), filesText(len(d.Items)), m.placeText(a.To))
 	sentence = confirm.Capital(what)
 	if n := len(replaced); n > 0 {
 		sentence += " and replace " + filesText(n) + " there"
@@ -189,12 +189,12 @@ func (m *Module) restoredOutcome(r confirm.Record) string {
 }
 
 // restoreWaiting says of a restore under way what it writes.
-func restoreWaiting(r confirm.Record) string {
+func (m *Module) restoreWaiting(r confirm.Record) string {
 	_, d, ok := readRestore(r)
 	if !ok {
 		return ""
 	}
-	return fmt.Sprintf("%s of %s %s being restored; 'nestbox changes show %s' tells how it ended.", filesText(len(d.Items)), d.What,
+	return fmt.Sprintf("%s of %s %s being restored; 'nestbox changes show %s' tells how it ended.", filesText(len(d.Items)), m.subjectText(d.What),
 		plural(len(d.Items), "is", "are"), r.ID)
 }
 

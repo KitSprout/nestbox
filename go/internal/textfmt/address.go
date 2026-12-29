@@ -22,7 +22,19 @@ func Address(hosts []string, address string) string {
 // behind it, with every address as Address writes it. A title that only repeats the
 // address is left out.
 func AddressList(hosts []string, list string) string {
-	parts := strings.Split(list, ", ")
+	var parts []string
+	depth, begin := 0, 0
+	for i, r := range list {
+		switch {
+		case r == '(':
+			depth++
+		case r == ')':
+			depth--
+		case depth <= 0 && strings.HasPrefix(list[i:], ", "): // one in a title is the title's
+			parts, begin = append(parts, list[begin:i]), i+len(", ")
+		}
+	}
+	parts = append(parts, list[begin:])
 	for i, p := range parts {
 		address, title, titled := strings.Cut(p, " (")
 		if parts[i] = Address(hosts, address); titled && title != parts[i]+")" {

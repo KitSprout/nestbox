@@ -200,9 +200,6 @@ type Row struct {
 	SessionAddresses map[string]string `json:"session_addresses,omitempty" doc:"-"`
 }
 
-// Sender is the sender with its session's title, for a text.
-func (r Row) Sender() string { return messaging.SenderText(r.From, r.FromTitle) }
-
 // SessionName names a session the status records by its id: its address,
 // or "session <id>" when none is known. A session opened by hand is recorded by
 // its folder's address.
@@ -214,6 +211,21 @@ func (r Row) SessionName(id string) string {
 		return id
 	}
 	return "session " + id
+}
+
+// handedOver stands between the two targets in the note of a hand-over.
+const handedOver = " -> "
+
+// HandedOver is the note of a hand-over from one target to another, by their whole
+// addresses.
+func HandedOver(from, to string) string { return from + handedOver + to }
+
+// shownNote is the step's note as a text of this host shows it.
+func (s Step) shownNote(out decl.Out) string {
+	if from, to, is := strings.Cut(s.Note, handedOver); is && s.What == StepReassigned {
+		return HandedOver(out.Address(from), out.Address(to))
+	}
+	return s.Note
 }
 
 // StepBy names who made a history step: the write names its sender as the
@@ -425,7 +437,7 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 		out.Heading("History:")
 		for _, s := range r.Steps {
 			line := textfmt.Time(s.At, time.Local) + "  " + s.What
-			for _, p := range []string{s.State, out.Address(r.StepBy(s)), s.Note} {
+			for _, p := range []string{s.State, out.Address(r.StepBy(s)), s.shownNote(out)} {
 				if p != "" {
 					line += " " + p
 				}

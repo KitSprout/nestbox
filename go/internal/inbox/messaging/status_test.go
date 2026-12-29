@@ -58,3 +58,13 @@ func TestRefusalsThatAreLeftOutAreCounted(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestATitleThatOnlyRepeatsTheAddressIsNotShownBesideIt(t *testing.T) {
+	t.Parallel()
+	for _, c := range [][3]string{{"web/1", "web/1", "web/1"}, {"box/web/1", "web/1", "box/web/1"}, {"web/1", "", "web/1"},
+		{"web/1", "Fix the build", `web/1 "Fix the build"`}, {"web/11", "1", `web/11 "1"`}, {"web/1", "web/2", `web/1 "web/2"`}} {
+		if got := SenderText(c[0], c[1]); got != c[2] {
+			t.Errorf("%s titled %q is shown as %s, want %s", c[0], c[1], got, c[2])
+		}
+	}
+}

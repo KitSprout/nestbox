@@ -327,7 +327,7 @@ func TestASessionLooksUpItsIdentityAndListsTheActiveSessions(t *testing.T) {
 		t.Errorf("whoami: %+v", who)
 	}
 	all := w.toolText("cse_a", sessions.ToolList)
-	if !strings.Contains(all, "web/1") || strings.Contains(all, "web/2 ") {
+	if !strings.Contains(all, "\nweb/1 ") || strings.Contains(all, "web/2 ") {
 		t.Fatalf("the list is not the active sessions:\n%s", all)
 	}
 	if r := w.Call(coretest.Terminal(), true, sessions.OpWhoami, nil); r.OK {

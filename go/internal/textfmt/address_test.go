@@ -36,8 +36,8 @@ func TestAStreamShowsAddressesOfItsHostWithoutTheName(t *testing.T) {
 }
 
 func TestEachAddressOfAListIsShownWithoutTheHostAndItsTitleStays(t *testing.T) {
-	got := AddressList([]string{"studio"}, "studio/web/1 (Fix studio/web), shed/web/2, studio/docs/3, studio/web/4 (web/4)")
-	if want := "web/1 (Fix studio/web), shed/web/2, docs/3, web/4"; got != want {
+	got := AddressList([]string{"studio"}, "studio/web/1 (Fix docs, studio/web (new)), shed/web/2, studio/docs/3, studio/web/4 (web/4)")
+	if want := "web/1 (Fix docs, studio/web (new)), shed/web/2, docs/3, web/4"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
 }
