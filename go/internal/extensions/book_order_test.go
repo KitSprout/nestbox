@@ -11,6 +11,7 @@ import (
 // earlier one found never takes the place of what a later one did, also not of what
 // that one no longer found.
 func TestAnEarlierReadingNeverTakesTheLaterOnesPlace(t *testing.T) {
+	t.Parallel()
 	x := func(name, version string) *extform.Installed {
 		return &extform.Installed{Name: name, Record: extform.Record{Version: version}}
 	}

@@ -136,6 +136,7 @@ func (m *Part) switchEnded(j *switchlog.Journal) {
 			m.st.PreviousBin = j.From // the keeper moved the link
 		}
 		if moved || !noted {
+			last.Told = noted && before.Told
 			m.st.LastSwitch = last
 			m.saveState()
 			if j.To == v {
@@ -254,20 +255,56 @@ var codeWords = map[string]string{
 	switchlog.CodeCutOff:        "the switch was cut off",
 }
 
-// whyNot is the stage in which a switch ended that did not take, and why.
-func whyNot(r *switchlog.Result) string {
-	why := r.Detail
-	if why == "" || r.Code == switchlog.CodeCutOff {
-		if w := codeWords[r.Code]; w != "" {
-			why = w
-		} else if why == "" {
-			why = r.Code
+// Ended is the last switch of nestbox while the session that asked for it is to be told how
+// it ended, and what notes that it was; nil for none, or one that the user ended.
+func (m *Part) Ended() (*items.Switch, func()) {
+	last := m.st.LastSwitch
+	if last == nil || last.Told || last.Code == switchlog.CodeCancelled {
+		return nil, nil
+	}
+	return last, func() {
+		if now := m.st.LastSwitch; now.Same(last) {
+			told := *now
+			told.Told = true
+			m.st.LastSwitch = &told
+			m.saveState()
 		}
 	}
+}
+
+// Unbegun is the update asked for last where it failed before its switch began, in the same
+// form; not where another switch was under way, which ends by itself. A restart of nestbox
+// forgets it.
+func (m *Part) Unbegun() (*items.Switch, func()) {
+	r := m.run
+	if r == nil || r.told || r.p.State != runEnded || r.p.Outcome != outcomeFailed || r.p.To == "" || r.p.Code == switchlog.CodeRunning ||
+		m.st.LastSwitch != nil && m.st.LastSwitch.ID == r.p.Switch { // which that tells
+		return nil, nil
+	}
+	return &items.Switch{From: m.c.Version(), To: r.p.To, Outcome: switchlog.OutcomeFailed, Stage: r.p.Stage, Code: r.p.Code, Detail: r.p.Error, At: r.ended, By: &r.by},
+		func() { r.told = true }
+}
+
+// Why is why the switch s did not take, "" where nothing says it.
+func (m *Part) Why(s *items.Switch) string { return whyOf(s.Code, s.Detail) }
+
+func whyOf(code, detail string) string {
+	if w := codeWords[code]; w != "" && (detail == "" || code == switchlog.CodeCutOff) {
+		return w
+	}
+	if detail == "" {
+		return code
+	}
+	return oneLine(detail)
+}
+
+// whyNot is the stage in which a switch ended that did not take, and why.
+func whyNot(r *switchlog.Result) string {
+	why := whyOf(r.Code, r.Detail)
 	if why == "" {
 		return r.Stage
 	}
-	return r.Stage + ": " + oneLine(why)
+	return r.Stage + ": " + why
 }
 
 // lastTry says how an update that was asked for ended without coming to its switch, "" where

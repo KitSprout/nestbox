@@ -49,7 +49,7 @@ func newVersionsWith(t *testing.T, path string, through int, before func(layout.
 		if worker != "extensions.change_files" && worker != "extensions.setup" {
 			return 0
 		}
-		if left := limits[w]; left != nil {
+		if left := w.through; left != nil {
 			if *left--; *left < 0 {
 				return hangs
 			}
@@ -111,6 +111,7 @@ func (w *world) left(name string) []string {
 }
 
 func TestAnExtensionIsAddedInTheEntryAfterAYes(t *testing.T) {
+	t.Parallel()
 	r := newGitRepo(t)
 	ran := filepath.Join(t.TempDir(), "ran")
 	r.tag("1.0.0", `, "docs": "https://example.com/notes", "needs": {"programs": ["sh"]}, "settings": [{"key": "dir", "ask": "Where to keep the notes", "type": "path", "default": "~/notes"},
@@ -195,6 +196,7 @@ Applies once it is prepared.`
 }
 
 func TestWhatCannotBeAddedIsRefusedAndLeavesNothing(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	r.tag("1.0.0", `, "settings": [{"key": "port", "ask": "Port", "type": "number"}, {"key": "token", "ask": "Token", "secret": true}], "commands": [`+goes+`]`)
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
@@ -237,6 +239,7 @@ func TestWhatCannotBeAddedIsRefusedAndLeavesNothing(t *testing.T) {
 
 // A command looks first and shows its menu; the change is made of what it looked at.
 func TestACommandAddsWhatItsMenuShowed(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	r.tag("1.0.0", `, "settings": [{"key": "token", "ask": "Token", "secret": true}], "commands": [`+goes+`],
 		"environment": [{"name": "plain", "setup": ["sh", "-c", "echo $ONLY_HERE"]}]`)
@@ -290,6 +293,7 @@ func TestACommandAddsWhatItsMenuShowed(t *testing.T) {
 }
 
 func TestAPreparationThatFailsInstallsNothing(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	r.tag("1.0.0", `, "commands": [`+goes+`], "environment": [{"name": "uv", "needs": ["no-such-program"]}, {"name": "pip", "setup": ["sh", "-c", "echo one; echo two; exit 3"]}]`)
 	w, _ := newVersions(t, 1<<30, nil)
@@ -310,6 +314,7 @@ func TestAPreparationThatFailsInstallsNothing(t *testing.T) {
 // The warden ends at each step of an add: nothing is installed by half, and what it had
 // prepared whole is taken up.
 func TestAnAddThatIsCutOffIsWholeOrNotThere(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	r.tag("1.0.0", `, "commands": [`+goes+`], "environment": [{"name": "plain", "setup": ["true"]}]`)
 	for through, installed := range []bool{true, false, false, true, true} {
@@ -351,9 +356,10 @@ func installedOne(t *testing.T, r repo) func(layout.Layout) {
 }
 
 func TestAnUpdateAsksForWhatIsNewAndIsUndone(t *testing.T) {
-	r := newGitRepo(t)
+	t.Parallel()
+	r := newRepo(t)
 	r.tag("1.0.0", `, "commands": [`+goes+`, `+adds+`]`)
-	w, _ := newVersionsWith(t, os.Getenv("PATH"), 1<<30, func(lay layout.Layout) {
+	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
 		installedOne(t, r)(lay)
 		if err := coretest.ChangeExtension(lay, "notes", func(r *extform.Row) { r.ServiceAsked = false }); err != nil {
 			t.Fatal(err)
@@ -429,6 +435,7 @@ Applies at once.`
 }
 
 func TestAnUpdateWithoutItsServiceLeavesItOff(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	r.tag("1.0.0", `, "commands": [`+goes+`, `+adds+`]`)
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
@@ -450,6 +457,7 @@ func TestAnUpdateWithoutItsServiceLeavesItOff(t *testing.T) {
 // The warden ends at each step of an update and of a way back: after the next start the
 // version in use has its data, and so has the one kept beside it.
 func TestAVersionAndItsDataAreSwitchedTogetherWhereverItIsCutOff(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	r.tag("1.0.0", twoCommands)
 	r.tag("1.1.0", strings.Replace(twoCommands, "sleep 1000", "sleep 1001", 1)+`, "environment": [{"name": "plain", "setup": ["true"]}]`)
@@ -524,13 +532,12 @@ func TestAVersionAndItsDataAreSwitchedTogetherWhereverItIsCutOff(t *testing.T) {
 	}
 }
 
-var limits = map[*world]*int{}
-
 // limit cuts the changes of the world off once as many of their workers are through.
-func (w *world) limit(left *int) { limits[w] = left }
+func (w *world) limit(left *int) { w.through = left }
 
 // Two changes of one extension, a running command, and the end asked for by a person.
 func TestAnExtensionIsChangedByOneChangeAtATime(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	r.tag("1.0.0", twoCommands)
 	w, goesOn := newVersions(t, 1<<30, installedOne(t, r))
@@ -584,6 +591,7 @@ func TestAnExtensionIsChangedByOneChangeAtATime(t *testing.T) {
 
 // A program that the manifest names is gone, though no newer version is there.
 func TestAnUpdateSaysWhatIsMissingOfTheVersionInUse(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	r.tag("1.0.0", twoCommands)
 	w, _ := newVersions(t, 1<<30, installedOne(t, r))
@@ -612,6 +620,7 @@ func TestAnUpdateSaysWhatIsMissingOfTheVersionInUse(t *testing.T) {
 
 // What a warden left that no change goes on with is cleared at the next start.
 func TestWhatNoChangeGoesOnWithIsSettledAtTheStart(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	r.tag("1.0.0", twoCommands)
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
@@ -679,6 +688,7 @@ func notRoot(t *testing.T) {
 // Data that cannot be put in its place is tried again, and until then a removal waits:
 // it would not know which folder holds it.
 func TestDataThatIsStillToBeMovedIsNeverLostWithItsExtension(t *testing.T) {
+	t.Parallel()
 	notRoot(t)
 	r := both(t)
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
@@ -707,6 +717,7 @@ func TestDataThatIsStillToBeMovedIsNeverLostWithItsExtension(t *testing.T) {
 }
 
 func TestDataThatCouldNotBeMovedIsMovedOnceItCan(t *testing.T) {
+	t.Parallel()
 	notRoot(t)
 	r := both(t)
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
@@ -726,6 +737,7 @@ func TestDataThatCouldNotBeMovedIsMovedOnceItCan(t *testing.T) {
 // An update that stalls after its version was switched and is given up leaves the
 // extension whole: its data is moved, and it runs again.
 func TestAnUpdateThatIsGivenUpLeavesTheExtensionToRun(t *testing.T) {
+	t.Parallel()
 	notRoot(t)
 	r := both(t)
 	w, _ := newVersions(t, 1<<30, installedOne(t, r))
@@ -758,6 +770,7 @@ func TestAnUpdateThatIsGivenUpLeavesTheExtensionToRun(t *testing.T) {
 // The warden ends just after the code of a version that is not taken up was deleted: the
 // update ends as it was to, and does not begin again without it.
 func TestAnUpdateThatKeepsTheVersionInUseDoesNotBeginAgain(t *testing.T) {
+	t.Parallel()
 	r := both(t)
 	w, _ := newVersions(t, 1<<30, installedOne(t, r))
 	tool := coretest.ToolOf("web", "s")
@@ -787,6 +800,7 @@ func TestAnUpdateThatKeepsTheVersionInUseDoesNotBeginAgain(t *testing.T) {
 
 // What an update may do from then on stands in its one sentence.
 func TestTheSentenceOfAnUpdateNamesAnInbox(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	const takes = `, "messages": {"subscribe": [{"kind": "message", "run": ["./go.sh"]}`
 	r.tag("1.0.0", takes+`]}`)
@@ -809,6 +823,7 @@ func TestTheSentenceOfAnUpdateNamesAnInbox(t *testing.T) {
 // way, which has placed one that the row does not name yet, and none is placed beside a
 // deletion.
 func TestAnUpdateAndTheSweepOfVersionsKeepOutOfEachOthersWay(t *testing.T) {
+	t.Parallel()
 	r := both(t)
 	w, _ := newVersions(t, 1<<30, installedOne(t, r))
 	lock := func() (release func(), busy bool) {
@@ -878,6 +893,7 @@ func TestAnUpdateAndTheSweepOfVersionsKeepOutOfEachOthersWay(t *testing.T) {
 // An extension that this nestbox cannot run rests with all that it has, and runs again
 // once it can.
 func TestAnExtensionThatThisNestboxCannotRunRests(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	r.tag("1.0.0", twoCommands)
 	w, _ := newVersions(t, 1<<30, installedOne(t, r))
@@ -921,6 +937,7 @@ func TestAnExtensionThatThisNestboxCannotRunRests(t *testing.T) {
 // The author of one that runs in place saves it with a mistake, and corrects it: nobody is
 // told, and its service runs again.
 func TestAServiceThatRestedForAMistakeRunsAgainOnceItIsCorrected(t *testing.T) {
+	t.Parallel()
 	whole := extdir.Head("here", "1.0.0", "b") + `, "service": {"run": ["sh", "-c", "sleep 1000"]}}`
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) { put(t, lay, "here", whole, extform.Record{ServiceAsked: true}) })
 	write := func(text string) {
@@ -946,6 +963,7 @@ func TestAServiceThatRestedForAMistakeRunsAgainOnceItIsCorrected(t *testing.T) {
 // One that has the name of a command of nestbox's own rests, which is told until it is
 // removed.
 func TestAnExtensionNamedAsACommandOfNestboxsRestsAndIsTold(t *testing.T) {
+	t.Parallel()
 	const word = "extensions"
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
 		put(t, lay, word, extdir.Head(word, "1.0.0", "b")+`, "commands": [`+strings.ReplaceAll(goes, "./go.sh", "sh")+`], "service": {"run": ["sh", "-c", "sleep 1000"]}}`, extform.Record{ServiceAsked: true})

@@ -10,7 +10,10 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
+	"nestbox/internal/layout"
+	"nestbox/internal/switchlog"
 )
 
 // versionClient answers version_show with these members beside the version.
@@ -54,7 +57,17 @@ func TestVersionShowsHowTheVersionsStand(t *testing.T) {
 		own    string
 		want   string
 	}{
-		"up to date": {standing(func(*api.VersionForm) {}), "0.2.2", "nestbox 0.2.2\n  up to date" + checked + claude},
+		"up to date":                      {standing(func(*api.VersionForm) {}), "0.2.2", "nestbox 0.2.2\n  up to date" + checked + claude},
+		"updates are off for one of them": {standing(func(v *api.VersionForm) { v.Nestbox.Mode = "off" }), "0.2.2", "nestbox 0.2.2\n  up to date; updates off" + checked + claude},
+		"updates are off for both": {standing(func(v *api.VersionForm) {
+			v.Nestbox.Mode, v.Nestbox.Outcome, v.Nestbox.Available, v.ClaudeCode.Mode = "off", api.OutcomeNewVersion, "0.2.3", "off"
+		}), "0.2.2", "nestbox 0.2.2\n  new version 0.2.3; updates off" + checked + "Claude Code 2.1.350, channel latest\n  up to date; updates off" + checked},
+		"updates are off, and none was looked for": {standing(func(v *api.VersionForm) {
+			v.Nestbox.Mode, v.Nestbox.Outcome, v.ClaudeCode.Mode, v.ClaudeCode.Outcome, v.ClaudeCode.Reason = "off", api.OutcomeNotChecked, "off", api.OutcomeNotChecked, api.ReasonNoKey
+		}), "0.2.2", "nestbox 0.2.2\n  not checked; updates off" + checked + "Claude Code 2.1.350, channel latest\n  not checked: this build has no release key" + checked},
+		"on trial, with updates off": {standing(func(v *api.VersionForm) {
+			v.Nestbox.Mode, v.Nestbox.Outcome, v.Nestbox.Switch = "off", api.OutcomeSwitching, &api.SwitchUnderWay{To: "0.2.3", Stage: "keeper"}
+		}), "0.2.2", "nestbox 0.2.2 (switching to 0.2.3: keeper)\n  switching to 0.2.3: keeper" + checked + claude},
 		"on trial": {standing(func(v *api.VersionForm) {
 			v.Nestbox.Outcome, v.Nestbox.Switch = api.OutcomeSwitching, &api.SwitchUnderWay{To: "0.2.3", Stage: "keeper", EndsAt: "2026-12-19T14:20:00Z"}
 		}), "0.2.2", "nestbox 0.2.2 (switching to 0.2.3: keeper, done about 14:20)\n  switching to 0.2.3: keeper, done about 14:20" + checked + claude},
@@ -194,5 +207,63 @@ func TestAnAnswerAfterVersionStoppedWaitingChangesNothing(t *testing.T) {
 	clk.Advance(versionAskTimeout)
 	if code := <-done; code != 0 || !strings.Contains(out.String(), `"version":"0.2.2"`) {
 		t.Fatalf("exit %d, %q", code, out.String())
+	}
+}
+
+// A switch that converted the data has just ended, and the warden, which answers only once
+// it has noted what became of the permission rules, does not yet: the command waits for it,
+// a few seconds.
+func TestVersionWaitsForTheNotesOfAConversionThatHasJustEnded(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		kind, outcome string
+		ago           time.Duration
+		from          int // the question that is answered first
+		notes         bool
+	}{
+		"just now":                 {switchlog.KindConversion, switchlog.OutcomeDone, time.Second, 4, true},
+		"it failed and stays":      {switchlog.KindConversion, switchlog.OutcomeFailed, time.Second, 4, true},
+		"the warden stays away":    {switchlog.KindConversion, switchlog.OutcomeDone, time.Second, 1000, false},
+		"a while ago":              {switchlog.KindConversion, switchlog.OutcomeDone, time.Minute, 4, false},
+		"the data went back":       {switchlog.KindConversion, switchlog.OutcomeReturned, time.Second, 4, false},
+		"nothing was converted":    {switchlog.KindRolling, switchlog.OutcomeDone, time.Second, 4, false},
+		"the clock was moved back": {switchlog.KindConversion, switchlog.OutcomeDone, -time.Hour, 4, false},
+	} {
+		lay := layout.Layout{Data: t.TempDir()}
+		j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerInstall, Kind: c.kind, From: "0.4.1", To: "0.5.0"}
+		j.Begin(switchlog.StageStart, start)
+		j.End(c.outcome, "", "", start)
+		clk, stop := clocktest.PumpedOf(1)
+		began := clk.Now()
+		j.Result.At = switchlog.At(began.Add(-c.ago))
+		coretest.PlantJournal(t, lay, j)
+		asked := 0
+		_, answered := afterConversion(&console.Run{Env: console.Env{Layout: lay, Clock: clk}}, func() (api.VersionForm, bool) {
+			asked++
+			return api.VersionForm{}, asked >= c.from
+		})
+		took := clk.Now().Sub(began)
+		stop()
+		if answered != c.notes || took > 2*notesWait || (asked > 0) != (c.notes || c.from == 1000) {
+			t.Errorf("%s: answered %v after %s and %d questions", name, answered, took, asked)
+		}
+		if !c.notes {
+			continue
+		}
+		asked = 0
+		var out bytes.Buffer
+		client := clientFunc(func(api.Request) (api.Response, error) {
+			if asked++; asked == 1 {
+				return api.Response{}, api.ErrNoWarden
+			}
+			return standing(func(v *api.VersionForm) {
+				v.Nestbox.LastSwitch = &api.LastSwitch{From: "0.4.1", To: "0.5.0", Outcome: c.outcome, Notes: []string{"A rule was added."}}
+			}).Call(api.Request{})
+		})
+		code := Run(console.Env{Decls: versionDecls(), Client: client, Stdout: &out, Stderr: &bytes.Buffer{}, Clock: clocktest.New(began), Layout: lay, Zone: time.UTC, Version: "0.5.0"}, []string{"version"})
+		if code != 0 || !strings.Contains(out.String(), "    A rule was added.\n") {
+			t.Errorf("%s: exit %d\n%s", name, code, out.String())
+		}
 	}
 }

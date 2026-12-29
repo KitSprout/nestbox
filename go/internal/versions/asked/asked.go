@@ -27,6 +27,13 @@ type Program struct {
 	Checking bool `json:"checking"`
 	// Reason is why it is not checked, "" where it is, or is being updated already.
 	Reason string `json:"reason"`
+	// Mine: who asks now is told the result, and not someone who asked for it before.
+	Mine bool `json:"-"`
+}
+
+// Same says whether two requests came from the same place.
+func Same(a, b *switchlog.Asker) bool {
+	return a != nil && b != nil && a.Type == b.Type && a.Folder == b.Folder && a.Session == b.Session && a.Address == b.Address
 }
 
 // Reply is the answer to the action. Text says all of it to who asked.

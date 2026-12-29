@@ -162,7 +162,8 @@ func (m *Part) SetAside(folder, state, reason string, back bool) {
 	m.write(func(*store.Tx) error {
 		m.effect(rollout.Effect{Kind: rollout.SetState, Version: failed.Version, State: state, Reason: reason})
 		m.c.Emit(codeRolledBack, events.Occurrence{Folder: folder, Fields: map[string]string{"version": failed.Version, "reason": reason, "to": m.active}})
-		m.ro, m.last = rollout.State{}, switchOf(failed, m.c.Now())
+		m.setLast(failed)
+		m.ro = rollout.State{}
 		if back {
 			m.ro = rollout.GoesBack(failed)
 			m.resumed = false // which orders the way back
@@ -220,7 +221,8 @@ func (m *Part) resumeAlong() {
 		m.ro.All = true
 	case mine && j.Result == nil && j.Stage == switchlog.StageStart && m.ro.Stage == rollout.Back:
 		// Every service starts anew, on the version in use.
-		m.last, m.ro = switchOf(m.ro, m.c.Now()), rollout.State{}
+		m.setLast(m.ro)
+		m.ro = rollout.State{}
 	case m.ro.All && !mine, (m.ro.Lent || m.ro.Failed != "") && !(mine && j.Result == nil && (j.Stage == switchlog.StageServices || j.Stage == switchlog.StageStart)):
 		m.ro = rollout.Anew(m.ro, m.c.Now())
 	default:

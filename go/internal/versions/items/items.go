@@ -126,6 +126,8 @@ type Switch struct {
 	Detail  string           `json:"detail,omitempty"`
 	At      time.Time        `json:"at"`
 	By      *switchlog.Asker `json:"by,omitempty"` // nil: it came by itself
+	// Told: the session that asked for it was told how it ended.
+	Told bool `json:"told,omitempty"`
 }
 
 // Declare adds the tables of the rows to the module's declarations.

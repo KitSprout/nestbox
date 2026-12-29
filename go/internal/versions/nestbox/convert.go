@@ -55,6 +55,7 @@ type run struct {
 	newest  bool   // the newest Claude Code was asked for once more
 	handing bool   // the last look before the switch is under way, or the keeper has the switch
 	ended   time.Time
+	told    bool // the session that asked was told how it failed
 }
 
 // follower is a request that waits for something new.

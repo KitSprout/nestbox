@@ -17,7 +17,7 @@ func declareUpdate(d *decl.Decl) {
 	d.Tool(decl.Tool{Name: asked.ToolUpdate, Op: asked.OpUpdate, Command: "update", Confirm: decl.NoConfirm, Group: "update",
 		Description: "Update nestbox and Claude Code to their latest versions now, which restarts every service at once, this folder's last, and " +
 			"interrupts running turns in all folders, so only when the user asks for the update; when status_show has other folders working, " +
-			"say which first and call it once the user still wants it; it answers at once, and version_show has the result.",
+			"say which first and call it once the user still wants it; it answers at once, and the result of a switch comes to this session at its next start or turn.",
 		Schema: json.RawMessage(`{"type":"object","properties":{}}`)})
 	d.Noun("update", "Updating Claude Code and nestbox.")
 	d.Command(decl.Command{Name: "update", JSON: api.UpdateResult{}, Schema: 4, TextOfReply: true, NoFields: true,
@@ -75,14 +75,15 @@ func (m *Module) update(c core.Core, call *core.Call) {
 		waits = "Claude Code " + k.Switch.To
 	}
 	if call.Caller.Class == decl.ToolProcess && (r.ClaudeCode.Checking || r.Nestbox.Checking) {
-		r.Text += " " + m.followsText(by.Folder, waits)
+		r.Text += " " + m.followsText(by.Folder, waits, r.ClaudeCode.Checking == r.ClaudeCode.Mine && r.Nestbox.Checking == r.Nestbox.Mine)
 	}
 	call.Reply(r)
 }
 
 // followsText says to a session of folder what comes of its request, which it does not
-// follow itself; waits is the update that had not reached every service.
-func (m *Module) followsText(folder, waits string) string {
+// follow itself; waits is the update that had not reached every service, told that this
+// session is the one that gets the result.
+func (m *Module) followsText(folder, waits string, told bool) string {
 	text := "nestbox " + m.nestbox.Versions().Version + " is in use"
 	if v := m.claude.Versions().Version; v != "" {
 		text += ", with Claude Code " + v
@@ -96,5 +97,8 @@ func (m *Module) followsText(folder, waits string) string {
 	if at := slices.DeleteFunc(m.nestbox.Working(), func(f string) bool { return f == folder }); len(at) > 0 {
 		text += ", and the turns that run in " + strings.Join(at, ", ") + " are interrupted"
 	}
-	return text + ". The tool version_show gives the result."
+	if told {
+		return text + ". This session is told how a switch ended at its next start or turn; the tool version_show shows how the versions stand."
+	}
+	return text + ". The tool version_show shows how the versions stand."
 }

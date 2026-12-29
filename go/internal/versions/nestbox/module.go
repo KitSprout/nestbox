@@ -524,15 +524,16 @@ func (m *Part) Update(by switchlog.Asker) asked.Program {
 		m.newRun(by)
 	}
 	m.asked = true
+	mine := asked.Same(&m.run.by, &by)
 	if !m.check(true) {
-		return asked.Program{Text: "nestbox is already being checked.", Checking: true}
+		return asked.Program{Text: "nestbox is already being checked.", Checking: true, Mine: mine}
 	}
 	m.run.own = true
 	text := "nestbox is being checked for a new version."
 	if s := m.lastFound(); m.vers[s.Version].SetAside() {
 		text += " " + s.Again()
 	}
-	return asked.Program{Text: text, Checking: true}
+	return asked.Program{Text: text, Checking: true, Mine: mine}
 }
 
 // Why this nestbox does not check for its updates: the platform installs
