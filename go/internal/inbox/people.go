@@ -10,15 +10,20 @@ package inbox
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/change"
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
+	"nestbox/internal/inbox/items"
+	"nestbox/internal/inbox/lists"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/logx"
@@ -66,6 +71,52 @@ func (a apiSide) Progress(tx *store.Tx, id, from string, rem Remote) (changed, h
 	changed = r.Remote == nil || r.Remote.State != rem.State
 	r.Remote = &rem
 	return changed, true, stored.StoreStatus(tx, r)
+}
+
+func (a apiSide) Nameable() (k items.Known, sessions []decl.ListChoice, err error) {
+	err = a.m.c.Tx(func(tx *store.Tx) error {
+		w, err := parties.Look(a.m.c, tx)
+		k, sessions = named(a.m.c, w), sessionsFor(a.m.c, w, "")
+		return err
+	})
+	return k, sessions, err
+}
+
+func (a apiSide) ListsSay(edits []extension.DeliveryEdit) []string {
+	if len(edits) == 0 {
+		return nil
+	}
+	set := a.m.c.Settings()
+	var changed []change.ListChange
+	for _, e := range edits {
+		list, _ := lists.Of(e.Key, e.Folder)
+		_, own := lists.Own(set, list)
+		changed = append(changed, change.ListChange{Key: e.Key, Folder: list, Was: lists.KeyDefaults.Text(lists.Effective(set, list)), Now: e.Value, Leaves: !own})
+	}
+	return a.m.listFacts(changed).Asked(changed)
+}
+
+// dropGone takes the items that name the extension out of the delivery lists once it is
+// gone, or has no messages any more, whoever removed it. One that was never there is none
+// of these: an item can name an extension before it is added.
+func (m *Module) dropGone(name string) {
+	gone, was := core.Extensions(m.c).Gone(name), m.talking[name]
+	if m.talking[name] = !gone; !gone || !was {
+		return
+	}
+	edits := extapi.Removed(m.c.Settings(), name)
+	if len(edits) == 0 {
+		return
+	}
+	content, err := json.Marshal(struct {
+		Changes []extension.DeliveryEdit `json:"changes"`
+	}{edits})
+	if err == nil {
+		_, err = m.c.Changes().Propose(change.Proposal{Kind: change.KindSettings, Content: content})
+	}
+	if err != nil {
+		m.c.Log().WarnErr("inbox.lists", logx.Code(err, "write_failed"), "the items that name a removed extension could not be taken out of the delivery lists", "extension", name)
+	}
 }
 
 // Targets are the types of the list of targets, the api package's.

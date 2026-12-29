@@ -81,8 +81,10 @@ type Module struct {
 	host asking.Host
 
 	// hand gives the messages for extensions to their programs, with runner.
-	hand   *handover.Service
-	runner handover.Runner
+	hand *handover.Service
+	// talking are the extensions that are there and have messages.
+	talking map[string]bool
+	runner  handover.Runner
 
 	drop string // the test build's folder of messages to write
 }

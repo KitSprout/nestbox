@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/core/installed"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -26,6 +27,11 @@ type Side interface {
 	// Progress keeps how far the message id handed to the extension from has
 	// come; handed is false for a message not handed to it.
 	Progress(tx *store.Tx, id, from string, r messaging.Remote) (changed, handed bool, err error)
+	// Nameable is what an item of a delivery list can name now, and the sessions among it
+	// as a menu offers them.
+	Nameable() (items.Known, []decl.ListChoice, error)
+	// ListsSay is what the delivery lists do once they are changed so, in sentences.
+	ListsSay(edits []extension.DeliveryEdit) []string
 }
 
 type service struct {

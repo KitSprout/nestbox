@@ -150,11 +150,9 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	name := l.Name
 	ask := asker(r, dir)
 	if m.Messages != nil {
-		d, e := messagesReady(r, name, "added")
-		if e != nil {
+		if e := messagesReady(r, &ask, name, nil, "added"); e != nil {
 			return r.PrintError(e)
 		}
-		ask.Heard(d)
 	}
 	x := &extension.Listed{Name: name}
 	extask.Describe(r.Prose(), name, l.Source, m, m.Env(l.Environment), r.Home(l.Source.Shown()), l.Data,
@@ -399,13 +397,6 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	asks := asker(r, dir)
 	asks.Service = m.Service != nil
-	if m.Messages != nil {
-		d, e := messagesReady(r, x.Name, "changed")
-		if e != nil {
-			return r.PrintError(e)
-		}
-		asks.Heard(d)
-	}
 	r.Prose().Heading(x.Name + ": " + m.Brief)
 	if had := x.Record.Report; m.Report != nil && had == nil {
 		sayReport(r, m.Report.Proposed())
@@ -430,6 +421,11 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		x.Record.Messages.From.Folders = slices.DeleteFunc(slices.Clone(x.Record.Messages.From.Folders), gone)
 	}
 	had := slices.Clone(x.Record.Sending().Folders)
+	if m.Messages != nil {
+		if e := messagesReady(r, &asks, x.Name, had, "changed"); e != nil {
+			return r.PrintError(e)
+		}
+	}
 	a, ok, shown := menu(r, asks, x.Name, m, x)
 	switch {
 	case !shown:
@@ -503,26 +499,7 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
-	var before func(string) *api.Error
-	if x.Record.Messages != nil {
-		// The items of the delivery lists that name it go once it is sure that it can be
-		// removed, and before it is.
-		before = func(string) *api.Error {
-			if now, _, e := open(r, x.Name); e != nil {
-				return e
-			} else if now.Revision != x.Revision {
-				return failure("%s was changed meanwhile, so nothing was changed; ask for the change again", x.Name)
-			}
-			if _, e := messagesReady(r, x.Name, "removed"); e != nil {
-				return e
-			}
-			if _, e := deliver(r, extension.DeliveryArgs{Extension: x.Name}); e != nil {
-				return failure("%s was not removed: the items of the delivery lists that name it were not changed: %s", x.Name, strings.TrimSuffix(e.Error(), "."))
-			}
-			return nil
-		}
-	}
-	s, e := confirmed(r, made, before)
+	s, e := confirmed(r, made, nil)
 	if e != nil {
 		return r.PrintError(e)
 	}

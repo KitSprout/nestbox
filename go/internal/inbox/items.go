@@ -277,6 +277,7 @@ func (m *Module) extensionChanged(name string) {
 	}
 	m.takeBack()
 	m.settleFailures()
+	m.dropGone(name)
 	m.look()
 }
 
@@ -339,6 +340,10 @@ func (m *Module) startHandover(c core.Core) {
 	}))
 	m.takeBack()
 	m.settleFailures()
+	m.talking = map[string]bool{}
+	for _, v := range core.Extensions(c).Versions() {
+		m.talking[v.Name] = !core.Extensions(c).Gone(v.Name)
+	}
 }
 
 // noClaim is the refusal of a claim of an item for an extension.
