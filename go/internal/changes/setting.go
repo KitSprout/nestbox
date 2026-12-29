@@ -1,6 +1,7 @@
 package changes
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/BurntSushi/toml"
 
 	"nestbox/internal/api"
 	"nestbox/internal/changes/stored"
@@ -21,10 +24,12 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/serverholder"
+	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
@@ -150,6 +155,11 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	if problems := m.startOptionProblems(next, t.service); len(problems) > 0 && t.key.Effect() == decl.AtRestart ||
 		len(problems) > 0 && strings.HasPrefix(t.key.Name(), "blacklist.") {
 		return change.Plan{}, change.Refuse("blacklisted", strings.Join(problems, " "))
+	}
+	if r.RevertOf != "" && !sc.ByItems() && sc.Undoes == nil {
+		if err := m.editWaits(t, text); err != nil {
+			return change.Plan{}, err
+		}
 	}
 	old := values.Text(t.key, cur, t.folder)
 	now := values.Text(t.key, next, t.folder)
@@ -547,6 +557,12 @@ func (m *Module) applySetting(a *change.Applying) {
 			a.Refuse(meanwhile(t.key.Name(), t.folder, values.Listed(now)))
 			return
 		}
+		if a.Change.RevertOf != "" && sc.Undoes == nil {
+			if err := m.editWaits(t, text); err != nil {
+				a.Refuse(err)
+				return
+			}
+		}
 	}
 	m.copies.ChangeID = a.Change.ID
 	write := t.edit(text)
@@ -585,6 +601,77 @@ func (m *Module) itemsEdit(sc stored.Setting, t target, text string) func([]byte
 	}
 }
 
+// editWaits refuses an undoing that would write text over an edit by hand of the same
+// setting that is not taken up yet, and names that; nil where there is none, or where it
+// says the same.
+func (m *Module) editWaits(t target, text string) error {
+	by, waits := m.editByHand(t)
+	if !waits || by == text {
+		return nil
+	}
+	which := "nestbox changes lists it once it is taken up"
+	if edits, _ := m.waitingEdits(); edits[t.file] != nil {
+		which = "it waits as " + edits[t.file].ID + ", which nestbox changes shows"
+	}
+	return change.Refuse("changed_since", fmt.Sprintf("%s was edited by hand in %s, and that is not confirmed yet; %s. Nothing was changed.",
+		stored.SettingOf(t.key.Name(), t.folder), t.file.Name(), which))
+}
+
+// editByHand is what an edit by hand that is not taken up or not confirmed yet makes of the
+// setting in its own place; false without one.
+func (m *Module) editByHand(t target) (value string, waits bool) {
+	disk, there, err := fsx.ReadIfExists(settingsfile.Path(m.c.Layout(), t.file))
+	conf, has := m.copies.Confirmed(t.file)
+	if err != nil || !has || there && bytes.Equal(disk, conf) {
+		return "", false // what cannot be read cannot be written either, and that says so
+	}
+	if !there {
+		disk = settings.NewFile(t.file)
+	}
+	own := func(b []byte) (string, bool) {
+		set, _ := m.copies.Read(m.copies.With(t.file, b))
+		if set == nil || t.folder != "" && !set.HasFolder(t.folder) {
+			return "", false
+		}
+		if placed, ok := t.key.(settings.Placed); ok {
+			return placed.Own(set, t.folder), true
+		}
+		return values.Text(t.key, set, t.folder), true
+	}
+	by, reads := own(disk)
+	was, readsToo := own(conf)
+	if set, _ := m.copies.Read(m.copies.With(t.file, disk)); set == nil { // a value in it cannot be used, perhaps this one
+		by, reads = asWritten(disk, t)
+		was, readsToo = asWritten(conf, t)
+	}
+	return by, reads && readsToo && by != was
+}
+
+// asWritten is the setting as the text of its file has it, whether it can be used or not,
+// "" where it is not there; false for a text that is no TOML.
+func asWritten(text []byte, t target) (string, bool) {
+	var doc map[string]any
+	if _, err := toml.Decode(string(text), &doc); err != nil {
+		return "", false
+	}
+	var at any = doc
+	if t.folder != "" {
+		folders, _ := doc["folder"].([]map[string]any)
+		i := slices.IndexFunc(folders, func(f map[string]any) bool { return f["short"] == t.folder })
+		if i < 0 {
+			return "", false
+		}
+		at = folders[i]
+	}
+	for _, part := range strings.Split(t.path, ".") {
+		group, _ := at.(map[string]any)
+		if at = group[part]; at == nil {
+			return "", true
+		}
+	}
+	return stored.AsJSON(at), true
+}
+
 // undoEdit puts text back where the list that a text has is as the change undone left it,
 // and takes its items alone back in any other.
 func (m *Module) undoEdit(sc stored.Setting, t target, text string) func([]byte) ([]byte, error) {
@@ -600,7 +687,7 @@ func (m *Module) undoEdit(sc stored.Setting, t target, text string) func([]byte)
 
 // revertSetting is the change that puts back the value before. Of items it takes back
 // these alone, since the list can have others since; dropped ones come back to their
-// places where the list is as it was left.
+// places.
 func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
 	var sc stored.Setting
 	if err := json.Unmarshal([]byte(r.Content), &sc); err != nil {
@@ -639,7 +726,7 @@ func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
 			whole = stored.PutBack(sc.Key, sc.Folder, own)
 		}
 		if ok {
-			whole.Undoes = &stored.Undoes{Left: r.New, Add: back.Add, Drop: back.Drop}
+			whole.Undoes = &stored.Undoes{Left: r.New, Add: back.Add, Drop: back.Drop, Stood: back.Stood}
 		}
 		return json.Marshal(whole)
 	}
@@ -667,6 +754,9 @@ func undone(k decl.Key, sc stored.Setting, old, now string) (stored.Setting, boo
 	back := stored.Setting{Key: sc.Key, Folder: sc.Folder, Add: items(values.Missing(was, is)), Drop: items(values.Missing(is, was))}
 	if (len(back.Add) == 0) == (len(back.Drop) == 0) { // as where an item stands there twice
 		back.Add, back.Drop = sc.Drop, sc.Add
+	}
+	if len(back.Add) > 0 {
+		back.Stood = &old
 	}
 	return back, true
 }
@@ -874,7 +964,7 @@ func (m *Module) fallBack(folder, why string) {
 			m.c.Changes().FellBack(id)
 		}
 	}
-	var put []string
+	var put, edited []string // edited: the edits by hand that this writes over
 	for name, text := range ap.Previous {
 		k, ok := values.KeyNamed(m.c, name)
 		if !ok {
@@ -887,13 +977,18 @@ func (m *Module) fallBack(folder, why string) {
 			}
 			t.folder, t.path = folder, strings.TrimPrefix(name, "folder.")
 		}
+		by, waits := m.editByHand(t)
 		if _, err := m.c.SettingsFiles().Edit(t.file, t.edit(text)); err != nil {
 			m.c.Log().Warn("changes", "fallback_failed", "start options could not fall back", "folder", folder, "key", name, "err", err)
 			continue
 		}
 		put = append(put, fmt.Sprintf("%s = %s", name, orDefault(text)))
+		if waits && by != text {
+			edited = append(edited, fmt.Sprintf("%s = %s", name, orDefault(by)))
+		}
 	}
 	slices.Sort(put)
+	slices.Sort(edited)
 	m.rolledBack[folder] = m.c.Now()
 	_ = m.c.Tx(func(tx *store.Tx) error {
 		_, err := tx.Exec(`INSERT INTO changes_fallen (folder, at) VALUES (?, ?)
@@ -919,6 +1014,12 @@ func (m *Module) fallBack(folder, why string) {
 		}
 		if ap.Change == "" {
 			form, fields["version"], fields["what"] = formLacks, version, strings.Join(lacks, ", ")
+		}
+		if len(edited) > 0 {
+			fields["edited"] = strings.Join(edited, ", ")
+			if form = formEdited; ap.Change == "" {
+				form = formLacksEdited
+			}
 		}
 		m.c.Emit(codeRolledBack, events.Occurrence{Folder: folder, Key: ap.Change, Form: form, Fields: fields})
 	}
