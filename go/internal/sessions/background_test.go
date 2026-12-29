@@ -70,7 +70,7 @@ func TestASessionThatNestboxOpenedIsListedAsItsFolders(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.358", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
-	s := w.opens(ownID, 900, "the build is red since the last change of the makefile")
+	s := w.opens(ownID, 900, "the build\x00is\x1b\nred since the last change of the makefile")
 	const title = "web/2 the build is red since the last change"
 	if s.Address != "box/web/2" {
 		t.Errorf("address %s", s.Address)
