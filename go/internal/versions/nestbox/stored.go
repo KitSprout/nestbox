@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/versions/items"
@@ -37,7 +36,7 @@ func (m *Part) load() error {
 func (m *Part) loadAsked() {
 	for name, v := range m.vers {
 		if a := v.Asked; a != nil {
-			m.st.Forced, m.st.Opts, m.st.By = name, coredecl.UpdateArgs{Now: a.Now, NoTrial: a.NoTrial}, a.By
+			m.st.Forced, m.st.AtOnce, m.st.By = name, a.Now, a.By
 		}
 	}
 }
@@ -47,7 +46,7 @@ func (s state) asked() map[string]*items.Asked {
 	if s.Forced == "" {
 		return map[string]*items.Asked{}
 	}
-	return map[string]*items.Asked{s.Forced: {Now: s.Opts.Now, NoTrial: s.Opts.NoTrial, By: s.By}}
+	return map[string]*items.Asked{s.Forced: {Now: s.AtOnce, By: s.By}}
 }
 
 func (m *Part) saveState() {

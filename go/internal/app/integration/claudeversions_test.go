@@ -268,7 +268,7 @@ func TestAVersionThatLacksWhatASettingNeedsWaitsForTheSetting(t *testing.T) {
 	}) {
 		t.Fatalf("no event\n%s", m.logLines("claude."))
 	}
-	if u := m.command("update"); !strings.Contains(strings.Join(strings.Fields(u.stdout), " "), nextClaude+" held: "+lacks) {
+	if u := m.command("version"); !strings.Contains(strings.Join(strings.Fields(u.stdout), " "), nextClaude+" held: "+lacks) {
 		t.Errorf("the state of the updates:\n%s", u.stdout)
 	}
 	if runs := m.services(records); len(runs) != 1 {

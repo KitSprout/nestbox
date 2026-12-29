@@ -3,6 +3,7 @@ package claude
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/items"
 	"nestbox/internal/versions/kept"
 )
@@ -235,6 +237,9 @@ type alone struct{ *Part }
 
 func (alone) Name() string { return items.Module }
 func (a alone) Declare(d *decl.Decl) {
+	d.Op(decl.Op{Name: asked.OpUpdate, Kind: decl.Action, Unattended: true, Args: struct{}{}, Reply: asked.Program{}, Doc: "Update."})
+	d.Tool(decl.Tool{Name: asked.ToolUpdate, Op: asked.OpUpdate, Alone: "the module has it", Confirm: decl.NoConfirm, Group: "update", Description: "Update.", Schema: json.RawMessage(`{"type":"object","properties":{}}`)})
+	d.Noun("update", "Updating.")
 	items.Declare(d)
 	a.Part.Declare(d)
 }
@@ -244,6 +249,10 @@ func (a alone) Start(c core.Core) error {
 			kept.Sweep(c, s)
 		}
 	}))
+	c.Handle(asked.OpUpdate, func(call *core.Call) {
+		p := a.Update(asked.By(c, call))
+		call.Reply(answered{p.Text, p.Checking})
+	})
 	return a.Part.Start(c, items.Of(items.Claude, c.Log()))
 }
 
@@ -307,7 +316,7 @@ func (e *env) publish(v string) {
 
 func (e *env) updateNow() {
 	e.T.Helper()
-	if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, nil); !r.OK {
+	if r := e.Call(coretest.Terminal(), true, asked.OpUpdate, nil); !r.OK {
 		e.T.Fatalf("update now: %+v", r.Error)
 	}
 }
@@ -341,4 +350,10 @@ func standIn(t *testing.T, c core.Core, v string) (claudecli.Claude, error) {
 	exe, env := fakeclaude.Setup(t, fakeclaude.Control{Version: v,
 		Auth: map[string]any{"loggedIn": true, "authMethod": "claude.ai"}})
 	return claudecli.New(exe, env, c.Clock(), c.Log())
+}
+
+// answered is what the update that was asked for answers.
+type answered struct {
+	Text     string `json:"text"`
+	Checking bool   `json:"checking"`
 }

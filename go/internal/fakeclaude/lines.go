@@ -3,15 +3,24 @@ package fakeclaude
 import (
 	"bufio"
 	"cmp"
+	"context"
 	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
+
+	"nestbox/internal/clock"
 )
 
-// listen opens the session's socket and keeps its record, idle.
+// bridgeAfter is how long after its record a session of claude --bg has its
+// bridgeSessionId there (measured, once).
+const bridgeAfter = 700 * time.Millisecond
+
+// listen opens the session's socket and keeps its record, idle. The id at the
+// backend follows.
 func (cv *session) listen() {
 	socket := strings.TrimSuffix(recordPath(), ".json") + ".sock"
 	if os.MkdirAll(filepath.Dir(socket), 0o700) != nil {
@@ -21,7 +30,18 @@ func (cv *session) listen() {
 	if err != nil {
 		return
 	}
-	cv.changeRecord(func() { cv.socket, cv.state = socket, "idle" })
+	bridge := cv.bridge
+	cv.changeRecord(func() { cv.socket, cv.state, cv.bridge = socket, "idle", "" })
+	if bridge != "" {
+		go func() {
+			_ = clock.Sleep(context.Background(), clock.Real(), bridgeAfter)
+			cv.changeRecord(func() {
+				if !cv.archived {
+					cv.bridge = bridge
+				}
+			})
+		}()
+	}
 	go func() {
 		for {
 			conn, err := l.Accept()

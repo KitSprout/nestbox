@@ -9,11 +9,11 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/claude/rollout"
 	"nestbox/internal/versions/items"
 )
@@ -21,7 +21,7 @@ import (
 // askedIn has a session of the folder ask for an update.
 func (e *env) askedIn(folder string) {
 	e.T.Helper()
-	if r := e.Tool(folder, "s-"+folder, coredecl.ToolCheckUpdate, map[string]any{}); !r.OK {
+	if r := e.Tool(folder, "s-"+folder, asked.ToolUpdate, map[string]any{}); !r.OK {
 		e.T.Fatalf("update_run in %s: %+v", folder, r.Error)
 	}
 	e.Settle()

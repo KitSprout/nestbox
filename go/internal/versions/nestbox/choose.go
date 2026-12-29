@@ -27,7 +27,7 @@ func (m *Part) oldestPart() string {
 }
 
 // conversionFound opens the notice of a release that waits for the user. An
-// update run goes on with it (convert); the notice then stays until the
+// nestbox update goes on with it (convert); the notice then stays until the
 // version runs, whatever becomes of the update. quiet opens none, for a look while the
 // updates are turned off.
 func (m *Part) conversionFound(w *choice.Conversion, quiet bool) {
@@ -53,7 +53,7 @@ func (m *Part) conversionFound(w *choice.Conversion, quiet bool) {
 // waitingForm is the form of the notice for the version that waits, and its
 // fields.
 func (m *Part) waitingForm() (string, map[string]string) {
-	fields := map[string]string{"version": m.st.Waiting, "reason": api.ReasonConversion, "waits": "needs 'nestbox update run'"}
+	fields := map[string]string{"version": m.st.Waiting, "reason": api.ReasonConversion, "waits": "needs 'nestbox update'"}
 	if m.st.WaitingFirst == "" {
 		return "", fields
 	}
@@ -82,7 +82,7 @@ func (m *Part) modeChanged() {
 		}
 		m.endWaiting()
 		m.closeClash(func(events.Event) bool { return true })
-		// What the last check found is no longer followed; one that update run
+		// What the last check found is no longer followed; one that nestbox update
 		// asks for says anew how things stand.
 		m.st.Outcome, m.st.Reason = api.OutcomeNotChecked, ""
 		m.saveState()
@@ -113,7 +113,7 @@ func (m *Part) waiting() string {
 func (m *Part) heldCheck() {
 	switch {
 	case !m.checkHeld:
-	case m.asked != nil:
+	case m.asked:
 		m.checkHeld = false
 		m.check(true)
 	default:

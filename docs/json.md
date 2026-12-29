@@ -12,7 +12,7 @@ What another program reads from nestbox: the JSON of the queries, of the changes
 - **Absent.** Only a field marked "may be absent" is left out when it has no value.
 - **Words.** A state, reason or code can get new values; treat one you do not know as unknown. The sentences are for people and may be worded anew.
 - **Names.** `folder` is a folder's short name; a time ends in `_at`, in RFC 3339, such as `2026-12-31T09:30:00Z`; a span is `since` and `until`; a measure has its unit. A duration is written with its units, such as `10m`, `2160h` or `90d`.
-- **Failure.** The exit code is not 0, and standard output holds an object with `error` alone: its `code`, `message` and `exit`. A change or an action that succeeded answers with `message`, the line a person reads, beside its own fields. An `update run` that nestbox began has its whole answer also where the update failed, went back or was cancelled, with `outcome` and `code`. `extensions check` always answers with `schema`, `name`, `version`, `ok`, `problems`, `warnings` and `skipped`, and ends with exit code 1 when `ok` is false. Exit code 4: nestbox is not running, not installed, did not answer, or is being updated. Exit code 2: the command line is not one this version takes, as an earlier one that has no `--verbose`.
+- **Failure.** The exit code is not 0, and standard output holds an object with `error` alone: its `code`, `message` and `exit`. A change or an action that succeeded answers with `message`, the line a person reads, beside its own fields. An `update` that nestbox began has its whole answer also where the update failed, went back or was cancelled, with `outcome` and `code`. `extensions check` always answers with `schema`, `name`, `version`, `ok`, `problems`, `warnings` and `skipped`, and ends with exit code 1 when `ok` is false. Exit code 4: nestbox is not running, not installed, did not answer, or is being updated. Exit code 2: the command line is not one this version takes, as an earlier one that has no `--verbose`.
 
 A field of an object inside another is written with a dot, and `[]` stands for each row of a list. `logs`, `version`, `report`, `report send` and `api send` answer in a form of their own: an empty text there is `""`. `logs` and `report send` refuse `--verbose`; the others have nothing more to give with it.
 
@@ -1096,6 +1096,7 @@ What belongs to one part of nestbox stands in one object. With `--verbose` it is
 | `nestbox.last_switch.notes` | list of text | `--verbose` | what a conversion of the stored data could not keep as it was |
 | `nestbox.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `nestbox.updated_by` | text or null | `--verbose` | who installs its updates: nestbox or platform |
+| `nestbox.last_try` | text or null | `--verbose` | how an update that was asked for ended before its switch began; null when none did since the last switch |
 | `nestbox.folders_on_other_version` | list or null | `--verbose` | the folders whose service still runs another nestbox version |
 | `nestbox.folders_on_other_version[].folder` | text | `--verbose` | the folder's short name |
 | `nestbox.folders_on_other_version[].version` | text | `--verbose` | the version its service runs |
@@ -1291,44 +1292,7 @@ Show the host's current date, time and time zone.
 
 ## `nestbox update --json`
 
-Show the versions, the channel and the update state of Claude Code and nestbox.
-
-| Field | Type | Given | Meaning |
-| --- | --- | --- | --- |
-| `schema` | number | by default | the version of this answer's form |
-| `host` | text | by default | this host's name |
-| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `claude_code` | object | by default | Claude Code |
-| `claude_code.version` | text or null | by default | the version in use; null while there is none |
-| `claude_code.channel` | text or null | by default | the release channel followed; null before the first check |
-| `claude_code.pending_version` | text or null | by default | the version being brought in; null when there is none |
-| `claude_code.rollout` | text or null | by default | how far that is: canary (one folder first), rollout (every folder) or rollback; null when there is none |
-| `claude_code.mode` | text | by default | auto or off |
-| `claude_code.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
-| `claude_code.last_outcome` | text | by default | how its updates stand: up_to_date, new_version, switching (a switch is under way), waiting (an update by itself does not take the version), refused (its content is wrong, or it is below the lowest version allowed), bad (it did not run here), held (something stands against its use), check_failed, or not_checked |
-| `claude_code.last_reason` | text or null | by default | why, as a code, such as conversion, bad_signature or no_hook_signal; null when there is none |
-| `claude_code.last_found` | text or null | by default | the version that is about, one not yet in use; null when there is none |
-| `claude_code.last_text` | text | by default | the same in words, as nestbox update and nestbox status show it |
-| `claude_code.last_success_at` | time or null | by default | when a check last succeeded; null before the first time |
-| `claude_code.check_warning` | true or false | by default | whether the checks have failed for long |
-| `nestbox` | object | by default | nestbox itself |
-| `nestbox.version` | text | by default | the version that runs |
-| `nestbox.no_checks` | text or null | by default | why it checks for no new version: platform_updates (the platform updates it) or no_release_key; null when it does check |
-| `nestbox.switching_to` | text or null | by default | the version a switch under way goes to, if there is one |
-| `nestbox.switching_done_at` | time or null | by default | when that switch should end, where that is known: not while it waits for idle folders or while the stored data is converted |
-| `nestbox.other_version_in` | list of text | by default | the folders whose service still runs another nestbox version than the one running; empty when none does |
-| `nestbox.mode` | text | by default | auto or off |
-| `nestbox.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
-| `nestbox.last_outcome` | text | by default | how its updates stand: up_to_date, new_version, switching (a switch is under way), waiting (an update by itself does not take the version), refused (its content is wrong, or it is below the lowest version allowed), bad (it did not run here), held (something stands against its use), check_failed, or not_checked |
-| `nestbox.last_reason` | text or null | by default | why, as a code, such as conversion, bad_signature or no_hook_signal; null when there is none |
-| `nestbox.last_found` | text or null | by default | the version that is about, one not yet in use; null when there is none |
-| `nestbox.last_text` | text | by default | the same in words, as nestbox update and nestbox status show it |
-| `nestbox.last_success_at` | time or null | by default | when a check last succeeded; null before the first time |
-| `nestbox.check_warning` | true or false | by default | whether the checks have failed for long |
-
-## `nestbox update run --json`
-
-Check for updates of Claude Code and nestbox and install them now.
+Update Claude Code and nestbox to their latest versions now, whatever the update mode.
 
 It is given once the update has ended, or the command before it, also where the exit code is not 0. An object with `error` stands for a request that nestbox did not take.
 
@@ -1466,6 +1430,7 @@ Show the versions of nestbox and Claude Code: the one in use, a newer one that i
 | `nestbox.last_switch.notes` | list of text | by default | what a conversion of the stored data could not keep as it was |
 | `nestbox.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `nestbox.updated_by` | text or null | by default | who installs its updates: nestbox or platform |
+| `nestbox.last_try` | text or null | by default | how an update that was asked for ended before its switch began; null when none did since the last switch |
 | `nestbox.folders_on_other_version` | list or null | by default | the folders whose service still runs another nestbox version |
 | `nestbox.folders_on_other_version[].folder` | text | by default | the folder's short name |
 | `nestbox.folders_on_other_version[].version` | text | by default | the version its service runs |

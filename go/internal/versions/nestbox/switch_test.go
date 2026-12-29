@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
@@ -394,11 +393,11 @@ func TestAWardenThatStartsLaterDoesNotTellAFailureAgain(t *testing.T) {
 func TestTheOptionsOfAnUpdateEndWithTheSwitchThatReturned(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{version: "1.0.0"})
-	e.m.giveOpts("1.1.0", coredecl.UpdateArgs{Now: true}, nil)
+	e.m.askAtOnce("1.1.0", nil)
 	j := journalAt(switchlog.KindConversion, switchlog.CallerUpdate, switchlog.StageStart)
 	j.End(switchlog.OutcomeReturned, switchlog.CodeStartFailed, "", coretest.Start)
 	e.SwitchGoesTo(j)
-	if o := e.m.optsFor("1.1.0"); o.Now {
+	if o := e.m.askedFor("1.1.0"); o {
 		t.Errorf("options %+v", o)
 	}
 }

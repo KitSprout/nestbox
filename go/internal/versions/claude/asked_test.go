@@ -6,10 +6,10 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/items"
 )
 
@@ -135,7 +135,7 @@ func TestARequestGoesOnWithTheVersionThatTheChannelNamesNow(t *testing.T) {
 	e.publish(newV)
 	e.m.setVersion(newV, items.Downloading, "")
 	e.m.taking.Store(true)
-	if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true}); !r.OK {
+	if r := e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{}); !r.OK {
 		t.Fatalf("%+v", r.Error)
 	}
 	e.publish(nextV)
@@ -153,7 +153,7 @@ func TestAVersionAskedForDuringACheckIsTakenAsItWasAskedFor(t *testing.T) {
 	e := newEnv(t, setup{world: func(w *world) { w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = true, true, true }})
 	e.publish(newV)
 	e.m.taking.Store(true)
-	if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true}); !r.OK {
+	if r := e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{}); !r.OK {
 		t.Fatalf("%+v", r.Error)
 	}
 	e.m.taking.Store(false)
@@ -211,7 +211,7 @@ func TestARequestEndsWithItsVersion(t *testing.T) {
 		e := newEnv(t, setup{})
 		e.site.SetChannel("latest", oldV)
 		prepare(e)
-		if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true}); !r.OK {
+		if r := e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{}); !r.OK {
 			t.Fatalf("%+v", r.Error)
 		}
 		e.w.setBusy("a", true)

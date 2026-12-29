@@ -76,8 +76,8 @@ func (u *updates) shown() api.VersionForm {
 	return v
 }
 
-const nowAnswer = `{"parts":[{"module":"claudever","text":"Claude Code is being checked for a new version.","key":"claude","state":{"checking":true}},` +
-	`{"module":"selfupdate","text":"nestbox is being checked for a new version.","key":"nestbox","state":{"checking":true,"started":true}}]}`
+const nowAnswer = `{"text":"Claude Code is being checked for a new version; nestbox is being checked for a new version.",` +
+	`"claude_code":{"checking":true},"nestbox":{"checking":true}}`
 
 // is a step that gives a state.
 func is(state string) func() (api.Response, error) {
@@ -150,12 +150,12 @@ func (o runOf) run(t *testing.T) (result, *updates) {
 	var out, errOut safeBuffer
 	env := console.Env{Decls: w.h.W.Declarations(), Client: u, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Terminal: true,
 		Zone: time.UTC, Clock: clk, Layout: w.h.Layout, Signals: func() (<-chan os.Signal, func()) { return sigs, func() {} }}
-	code := Run(env, append([]string{"update", "run"}, o.args...))
+	code := Run(env, append([]string{"update"}, o.args...))
 	return result{code, out.String(), errOut.String()}, u
 }
 
 // claudeNot is nowAnswer where Claude Code's check was not started.
-var claudeNot = strings.Replace(nowAnswer, `"state":{"checking":true}`, `"state":{"checking":false}`, 1)
+var claudeNot = strings.Replace(nowAnswer, `"claude_code":{"checking":true}`, `"claude_code":{"checking":false}`, 1)
 
 const (
 	alone     = "The update is cancelled; nestbox was not changed.\n"
@@ -236,7 +236,7 @@ func TestUpdateRunFollowsAnUpdateToItsEnd(t *testing.T) {
 	u := answerOf(t, res)
 	if res.code != 0 || u.Outcome != "done" || u.From != "0.4.1" || u.To != "0.5.0" || u.Message != "nestbox is updated from 0.4.1 to 0.5.0." || u.Code != "" || u.Stage != "" ||
 		!reflect.DeepEqual(u.Extensions, []api.ResultExtension{{Name: "notes", Version: "1.2.0", Reason: "p; q"}}) || u.Notes == nil ||
-		u.ClaudeCode != (api.ClaudeResult{From: "2.1.358", Outcome: "up_to_date"}) || !strings.Contains(res.out, `"schema": 2`) || !strings.Contains(res.err, "Waiting for the backup") {
+		u.ClaudeCode != (api.ClaudeResult{From: "2.1.358", Outcome: "up_to_date"}) || !strings.Contains(res.out, `"schema": 4`) || !strings.Contains(res.err, "Waiting for the backup") {
 		t.Errorf("as JSON: %+v\n%+v", u, res)
 	}
 }
@@ -321,7 +321,7 @@ func TestUpdateRunSaysThatThereIsNothingNewer(t *testing.T) {
 		t.Errorf("as JSON: %+v", u)
 	}
 
-	o = runOf{steps: []func() (api.Response, error){is(`{}`)}, now: `{"parts":[{"module":"selfupdate","text":"nestbox is not checked (this build has no release key).","key":"nestbox","state":{"checking":false,"reason":"no_release_key"}}]}`,
+	o = runOf{steps: []func() (api.Response, error){is(`{}`)}, now: `{"text":"nestbox is not checked (this build has no release key).","nestbox":{"checking":false,"reason":"no_release_key"}}`,
 		versions: []api.VersionForm{versionsAt("0.4.1", "", func(v *api.VersionForm) {
 			v.Nestbox.Outcome, v.Nestbox.Reason = api.OutcomeNotChecked, api.ReasonNoKey
 		})}}
@@ -344,7 +344,7 @@ func TestUpdateRunSaysHowClaudeCodeStands(t *testing.T) {
 		code   int
 	}{
 		"on its way": {func(v *api.VersionForm) {
-			v.ClaudeCode.Outcome, v.ClaudeCode.Switch = api.OutcomeSwitching, &api.SwitchUnderWay{To: "2.1.400", Stage: "canary"}
+			v.ClaudeCode.Outcome, v.ClaudeCode.Switch = api.OutcomeSwitching, &api.SwitchUnderWay{To: "2.1.400", Stage: "canary", WaitingFor: "idle"}
 		}, "2.1.358", "Claude Code 2.1.358: switching to 2.1.400: canary.", api.ClaudeResult{From: "2.1.358", To: "2.1.400", Outcome: "switching"}, 0},
 		"in use": {nil, "2.1.400", "Claude Code 2.1.400 is up to date.", api.ClaudeResult{From: "2.1.358", To: "2.1.400", Outcome: "done"}, 0},
 		"its check failed": {func(v *api.VersionForm) { v.ClaudeCode.Outcome = api.OutcomeCheckFailed }, "2.1.358", "Claude Code 2.1.358: last check failed.",
@@ -448,7 +448,7 @@ func TestCtrlCDuringTheSwitchEndsTheCommandAlone(t *testing.T) {
 		clk, stop := clocktest.PumpedOf(1)
 		var out, errOut safeBuffer
 		code := Run(console.Env{Decls: w.h.W.Declarations(), Client: u, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Terminal: true,
-			Zone: time.UTC, Clock: clk, Layout: w.h.Layout, Signals: func() (<-chan os.Signal, func()) { return sigs, func() {} }}, []string{"update", "run"})
+			Zone: time.UTC, Clock: clk, Layout: w.h.Layout, Signals: func() (<-chan os.Signal, func()) { return sigs, func() {} }}, []string{"update"})
 		stop()
 		if code != 0 || !strings.HasSuffix(out.String(), want) || u.cancels != 0 {
 			t.Errorf("%v: exit %d, %q, %q", sig, code, out.String(), errOut.String())
@@ -459,7 +459,7 @@ func TestCtrlCDuringTheSwitchEndsTheCommandAlone(t *testing.T) {
 // A request that had only waited, or whose check had not ended, ends with the
 // warden.
 func TestAnUpdateThatEndedWithTheWardenIsToldAsThat(t *testing.T) {
-	const want = "error: nestbox restarted before the update began; run 'nestbox update run' to ask for it again\n"
+	const want = "error: nestbox restarted before the update began; run 'nestbox update' to ask for it again\n"
 	for name, first := range map[string]string{"checking": checking, "waiting": going} {
 		res, _ := runOf{steps: []func() (api.Response, error){is(first), gone, is(`{"seq":0,"state":""}`)}}.run(t)
 		if res.code != 1 || res.err != want {
@@ -565,7 +565,7 @@ func (u *updates) begin(t *testing.T, args ...string) (clk *clocktest.Fake, says
 	ended := make(chan int, 1)
 	go func() {
 		ended <- Run(console.Env{Decls: u.h.W.Declarations(), Client: u, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Terminal: true,
-			Zone: time.UTC, Clock: clk, Layout: u.h.Layout, Signals: func() (<-chan os.Signal, func()) { return nil, func() {} }}, append([]string{"update", "run"}, args...))
+			Zone: time.UTC, Clock: clk, Layout: u.h.Layout, Signals: func() (<-chan os.Signal, func()) { return nil, func() {} }}, append([]string{"update"}, args...))
 	}()
 	says = func(line string) {
 		for !strings.Contains(out.String(), line) {
@@ -683,6 +683,57 @@ func TestUpdateRunFollowsClaudeCodeToItsEnd(t *testing.T) {
 		res, _ = o.run(t)
 		if u := answerOf(t, res); res.code != code || u.Outcome != "up_to_date" || u.ClaudeCode.Outcome != c.outcome || u.ClaudeCode.From != from {
 			t.Errorf("%s, as JSON: %+v", name, u)
+		}
+	}
+}
+
+// A Claude Code that came with nestbox is judged in every folder after nestbox's own switch
+// has ended: the command stays until that is over, and where it is taken back says so.
+//
+//gate:slow the command asks for 20 minutes of the test's clock
+func TestUpdateFollowsAClaudeCodeThatCameWithNestbox(t *testing.T) {
+	const from, to = "2.1.358", "2.1.400"
+	on := func(waits string) api.VersionForm {
+		return versionsAt("0.5.0", to, func(v *api.VersionForm) {
+			v.ClaudeCode.Outcome, v.ClaudeCode.Switch = api.OutcomeSwitching, &api.SwitchUnderWay{To: to, Stage: "rollout", WaitingFor: waits}
+		})
+	}
+	ended := func(version, outcome, code string) api.VersionForm {
+		return versionsAt("0.5.0", version, func(v *api.VersionForm) {
+			v.ClaudeCode.LastSwitch = &api.LastSwitch{From: from, To: to, Outcome: outcome, Code: code}
+		})
+	}
+	const nestbox = "nestbox is updated from 0.4.1 to 0.5.0.\n"
+	for name, c := range map[string]struct {
+		versions []api.VersionForm
+		stuck    string
+		out, err string
+		outcome  string
+	}{
+		"done":       {[]api.VersionForm{on(""), on(""), on("backup"), ended(to, "done", "")}, "", nestbox + "Claude Code is updated from 2.1.358 to 2.1.400.\n", "", "done"},
+		"taken back": {[]api.VersionForm{on(""), on(""), ended(from, "returned", "start_failed")}, "", nestbox, "Claude Code was not updated to 2.1.400: start failed. 2.1.358 runs again", "returned"},
+		"held":       {[]api.VersionForm{on("")}, to + " cannot be tried now, since web is held (login_invalid)", nestbox, "Claude Code: 2.1.400 cannot be tried now, since web is held (login_invalid); it goes on by itself once it can", "switching"},
+		"for ever": {[]api.VersionForm{on("")}, "", nestbox + "Waiting until every service runs on Claude Code 2.1.400.\n",
+			"Claude Code 2.1.400: the switch to it has taken 20m by now; 'nestbox version' shows how it stands", "switching"},
+		"one that waits for idle folders": {[]api.VersionForm{on("idle")}, "", nestbox + "Claude Code 2.1.400: switching to 2.1.400: rollout.\n", "", "switching"},
+	} {
+		done := withEnd(switchAt(switchlog.KindRolling, rolling...), switchlog.OutcomeDone, "", "")
+		done.Claude = &switchlog.Claude{From: from, To: to}
+		o := runOf{alone: true, args: []string{"--json"}, versions: append([]api.VersionForm{versionsAt("0.4.1", from, nil)}, c.versions...),
+			journal: writes(t, map[int]*switchlog.Journal{1: done}), steps: []func() (api.Response, error){is(started), is(`{"claude_stuck":"` + c.stuck + `"}`)}}
+		res, _ := o.run(t)
+		u := answerOf(t, res)
+		if u.Outcome != "done" || u.ClaudeCode != (api.ClaudeResult{From: from, To: to, Outcome: c.outcome}) || (res.code == 0) != (c.err == "") {
+			t.Errorf("%s, as JSON: exit %d, %+v", name, res.code, u)
+		}
+		o.args = nil
+		res, _ = o.run(t)
+		want := ""
+		if c.err != "" {
+			want = "error: " + c.err + "\n"
+		}
+		if !strings.HasSuffix(res.out, c.out) || !strings.EqualFold(res.err, want) {
+			t.Errorf("%s: %+v", name, res)
 		}
 	}
 }

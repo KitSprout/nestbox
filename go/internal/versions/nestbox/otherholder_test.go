@@ -6,7 +6,6 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
@@ -43,7 +42,7 @@ func TestOnlyTurnsUnderTheKeepersServersAreInterrupted(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{folders: []string{"a", "b"}, other: []string{"b"}}, toOne())
 	e.busy(true, "a", "b")
-	e.updateRun(coredecl.UpdateArgs{})
+	e.updateNow()
 	if p := e.progress(); !slices.Equal(p.Interrupts, []string{"a"}) {
 		t.Errorf("interrupted: %+v", p)
 	}

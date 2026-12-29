@@ -7,8 +7,8 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/claude/rollout"
 	"nestbox/internal/versions/items"
 )
@@ -34,7 +34,7 @@ func TestWhatIsAskedForDuringALookIsNotLost(t *testing.T) {
 	n := newEnv(t, off)
 	n.publish(newV)
 	n.lookWith(func() {
-		req, err := api.NewRequest(coredecl.OpUpdateNw, "", nil)
+		req, err := api.NewRequest(asked.OpUpdate, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -42,7 +42,7 @@ func TestWhatIsAskedForDuringALookIsNotLost(t *testing.T) {
 		n.W.Request(coretest.Terminal(), req, func(api.Response) {})
 	})
 	if n.m.ro.Over() || n.m.ro.Version != newV {
-		t.Errorf("update run during a look: %+v", n.m.ro)
+		t.Errorf("nestbox update during a look: %+v", n.m.ro)
 	}
 }
 

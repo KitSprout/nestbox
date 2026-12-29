@@ -367,7 +367,7 @@ func (m *Part) goOnWith(j *switchlog.Journal) {
 	m.tellJobs() // from now on this warden can end at any moment
 	m.c.Log().Info("nestbox.upgrade", "the services have come over: the keeper goes on with the update", "version", j.To, "switch", j.ID)
 	msg := ipc.Message{Type: ipc.TypeSwitchProceed, CID: j.ID, SwitchID: j.ID}
-	if by := m.st.By; j.Caller == switchlog.CallerAutomatic && by != nil && m.optsFor(j.To).Now {
+	if by := m.st.By; j.Caller == switchlog.CallerAutomatic && by != nil && m.askedFor(j.To) {
 		msg.Asked = &ipc.Asked{Type: by.Type, Folder: by.Folder, Session: by.Session, Address: by.Address}
 	}
 	m.c.Services().Keeper(msg, func(a ipc.Message) {

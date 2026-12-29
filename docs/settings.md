@@ -25,7 +25,7 @@ Settings of the host that belong to no larger group.
 
 ### `actions.unattended`
 
-For a scheduled job or a home automation: `nestbox restart` with one folder, `nestbox update run` and `nestbox backup run`, and nothing else. A command that a session runs stays refused, but one it leaves running in the background, whose parent has ended, counts as a program of the host.
+For a scheduled job or a home automation: `nestbox restart` with one folder, `nestbox update` and `nestbox backup run`, and nothing else. A command that a session runs stays refused, but one it leaves running in the background, whose parent has ended, counts as a program of the host.
 
 ```console
 # Let a scheduled job restart a folder.
@@ -1086,12 +1086,12 @@ How new versions of Claude Code and nestbox are checked for and taken.
 | `update.restart` | `"idle"` | `idle` or `now` | host | A | After an update of Claude Code or nestbox, services restart when idle (idle) or at once, one at a time (now). |
 | `update.switch_delayed_after` | `"7d"` | a length of time, at least 1m | host | A | A switch to a new Claude Code version, or a restart onto a new nestbox version, waiting this long on a busy folder gets one event. |
 | `update.claude` | `"auto"` | `auto` or `off` | host | A | Claude Code update mode: auto checks, verifies and switches to new versions; off changes nothing until asked. |
-| `update.nestbox` | `"auto"` | `auto` or `off` | host | A | nestbox's own update mode: auto checks and updates by itself; off only on update run. |
+| `update.nestbox` | `"auto"` | `auto` or `off` | host | A | nestbox's own update mode: auto checks and updates by itself; off only on nestbox update. |
 | `update.trial` | `"2m"` | a duration of at least 1m, or 0 for no trial | host | A | How long a new nestbox must run well before it replaces the old one; 0 does not wait. |
 
 ### `update.check_interval`
 
-`nestbox update run` checks at once, whatever the interval.
+`nestbox update` checks at once, whatever the interval.
 
 ```console
 # Check four times a day.
@@ -1130,16 +1130,16 @@ $ nestbox settings set update.switch_delayed_after 2d
 A new version is verified before it is used, and the services go back to the earlier one when they fail on it. Which versions are offered is set in your Claude Code user settings: `autoUpdatesChannel` (latest or stable) and `minimumVersion`.
 
 ```console
-# Update Claude Code only when you run nestbox update run.
+# Update Claude Code only when you run nestbox update.
 $ nestbox settings set update.claude off
 ```
 
 ### `update.nestbox`
 
-A new version runs on trial first, and the earlier one comes back when the trial fails. One that can only be switched to with all services stopped is never taken by itself: an event says so, and `nestbox update run` takes it.
+A new version runs on trial first, and the earlier one comes back when the trial fails. One that can only be switched to with all services stopped is never taken by itself: an event says so, and `nestbox update` takes it.
 
 ```console
-# Update nestbox only when you run nestbox update run.
+# Update nestbox only when you run nestbox update.
 $ nestbox settings set update.nestbox off
 ```
 

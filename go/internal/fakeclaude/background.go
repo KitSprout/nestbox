@@ -29,19 +29,22 @@ import (
 // session (heldBy). `claude stop <id>` ends and archives the session.
 // Archived in the app, its process went on and still took a line, its
 // bridgeSessionId became empty and its debug log said so.
+// Its record is there 11 to 24 ms before its hook of SessionStart runs, and
+// bridgeSessionId in it some 0.7 s later (Linux).
 //
 // Not measured, so only the stand-in's own choice: the words it prints (the
 // short id alone is measured); whether the id is printed before the hook of
 // SessionStart runs, while it does or after (nothing waits for the other here, so
-// either may come first); that stop takes no other id than the short one, how long
-// it waits and what it says when the session goes on; the record of an ended
-// session (it stays); how a session ends that nobody stops (the stand-in's session
-// ends once its folder is gone or after orphanLimit); which hooks run when the
-// supervisor ends (none here; the real session ends about a minute later, this one at
-// once); what follows "session_" in the
-// id of the backend; the words about a --settings file that is
-// not there. The real supervisor holds all sessions; here each has one of its
-// own, which ends with it.
+// either may come first); what its record says while that hook runs ("idle" here), and
+// what becomes of a line that comes then (it is kept, as one that comes in a turn;
+// without a message it begins a turn once the hook has ended); that stop takes no
+// other id than the short one, how long it waits and what it says when the session
+// goes on; the record of an ended session (it stays); how a session ends that nobody
+// stops (the stand-in's session ends once its folder is gone or after orphanLimit);
+// which hooks run when the supervisor ends (none here; the real session ends about a
+// minute later, this one at once); what follows "session_" in the id of the backend;
+// the words about a --settings file that is not there. The real supervisor holds all
+// sessions; here each has one of its own, which ends with it.
 //
 // The word after --remote-control is the session's name and starts no turn (2.1.358).
 
@@ -354,7 +357,6 @@ func stopBackground(c Control, args []string) {
 // opened: its process goes on, its record says no bridge session any more and
 // its debug log says so.
 func (cv *session) archiveInApp() {
-	cv.archived = true
-	cv.changeRecord(func() { cv.bridge = "" })
+	cv.changeRecord(func() { cv.archived, cv.bridge = true, "" })
 	appendLines(cv.debugFile, fill("session_archived_elsewhere"))
 }

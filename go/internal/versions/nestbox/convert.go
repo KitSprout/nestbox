@@ -222,7 +222,7 @@ func (m *Part) nameInterrupts() {
 	}
 }
 
-// convert begins the update that the check of an update run found, by a switch of
+// convert begins the update that the check of nestbox update found, by a switch of
 // kind.
 func (m *Part) convert(w *choice.Conversion, kind string) {
 	r := m.run
@@ -393,6 +393,9 @@ func (m *Part) beginStops(all bool) {
 func interruptsLine(folders []string) string {
 	return "Working now and interrupted by the update: " + strings.Join(folders, ", ") + "."
 }
+
+// Working are the folders in whose service a turn runs.
+func (m *Part) Working() []string { return m.working(true) }
 
 // working are the folders in whose service a turn runs; without all only those whose
 // server the keeper holds, which is what a switch of nestbox ends.
@@ -599,7 +602,7 @@ func (m *Part) abandonCheck() {
 	if r == nil {
 		return
 	}
-	m.asked = nil
+	m.asked = false
 	switch {
 	case !r.own:
 	case m.checking:

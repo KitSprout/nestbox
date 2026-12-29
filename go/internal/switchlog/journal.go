@@ -132,6 +132,18 @@ type Trial struct {
 	unknown extra
 }
 
+// Cuts is how many of the attempts were cut off, by the end of the keeper or of the host.
+func (j *Journal) Cuts() (n int) {
+	if j.Trial != nil {
+		for _, f := range j.Trial.Failures {
+			if f.Code == CodeCutOff {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // Failure is one failed attempt.
 type Failure struct {
 	Stage  string `json:"stage"`

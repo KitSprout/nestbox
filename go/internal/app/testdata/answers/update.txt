@@ -1,3 +1,0 @@
-PROGRAM  VERSION  CHANNEL  MODE  LAST CHECK  STATE
-Claude Code  2.1.352  -  -  -  -
-nestbox  1.0.0  -  -  -  -

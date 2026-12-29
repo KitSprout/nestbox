@@ -330,19 +330,29 @@ func (k *keeper) waitPidGone(r statefile.ProcRef, max time.Duration) {
 	}
 }
 
+// socketPair are the two ends of the connection to a warden. No program that is started
+// meanwhile, as a service is, inherits one: it would hold the connection open.
+func socketPair() (mine, theirs *os.File, err error) {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	unix.CloseOnExec(fds[0])
+	unix.CloseOnExec(fds[1])
+	return os.NewFile(uintptr(fds[0]), "keeper-end"), os.NewFile(uintptr(fds[1]), "warden-end"), nil
+}
+
 // launchWarden starts exe as the warden on a new socket pair (file
 // descriptor 3) and says hello, naming the known-good warden's version; the
 // caller decides what a failed start means (startWarden). The warden's own
 // output goes to the keeper's log, line by line.
 func (k *keeper) launchWarden(exe string) (int, error) {
-	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+	mine, theirs, err := socketPair()
 	if err != nil {
 		return 0, fmt.Errorf("socketpair: %w", err)
 	}
-	unix.CloseOnExec(fds[0])
-	unix.CloseOnExec(fds[1])
-	mine := os.NewFile(uintptr(fds[0]), "keeper-end")
-	theirs := os.NewFile(uintptr(fds[1]), "warden-end")
 	conn, err := net.FileConn(mine)
 	mine.Close()
 	if err != nil {

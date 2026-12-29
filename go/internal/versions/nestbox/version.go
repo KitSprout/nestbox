@@ -19,6 +19,9 @@ func (m *Part) Versions() *api.NestboxVersions {
 	v := &api.NestboxVersions{Version: m.c.Version(), UpdatedBy: "nestbox", FoldersOnOtherVersion: []api.OtherVersion{}}
 	v.KindVersions = api.KindVersions{Switch: m.switchForm(), Outcome: s.Outcome, Reason: s.Reason, Detail: s.Detail, Mode: m.mode(), NotRead: []string{},
 		LastCheckAt: stamp(m.st.LastCheck), CheckFailedSince: stamp(m.st.FailingSince), LastSwitch: m.st.LastSwitch.Form()}
+	if v.Switch == nil && m.noChecks() == "" {
+		v.LastTry = m.lastTry()
+	}
 	if v.Switch != nil { // it says these itself
 		v.Outcome, v.Reason, v.Detail = api.OutcomeSwitching, "", ""
 	}
@@ -66,7 +69,7 @@ func (m *Part) switchForm() *api.SwitchUnderWay {
 
 // pausedOff is said of an update whose services have come over, or do so, while updates
 // are off: it ends once the user asks for one.
-const pausedOff = "paused while update.nestbox is off: run 'nestbox update run' to finish it"
+const pausedOff = "paused while update.nestbox is off: run 'nestbox update' to finish it"
 
 // bringsForm is the stage in which the services come over, with what this warden
 // knows of the wait and the journal does not: the job, or the folders at work.

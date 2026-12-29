@@ -19,7 +19,6 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/formone"
@@ -378,10 +377,10 @@ func TestTheFirstStartAfterTheConversionBeginsNoUpdateOfItsOwn(t *testing.T) {
 			if strings.Contains(strings.Join(c.rows, " "), "canary") && sites.Hits("/"+triedV+"/"+platform+"/claude") != 0 {
 				t.Error("the version that was being tried is fetched again")
 			}
-			var u coredecl.UpdateReply
-			h.Decode(h.Call(coretest.Terminal(), false, coredecl.OpUpdate, nil), &u)
-			if len(u.Parts) != 2 || u.Parts[0].Key != "claude" || u.Parts[1].Key != "nestbox" {
-				t.Errorf("the answer has the parts %+v", u.Parts)
+			var v api.VersionForm
+			h.Decode(h.Call(coretest.Terminal(), false, OpVersion, nil), &v)
+			if v.Nestbox == nil || v.ClaudeCode == nil {
+				t.Errorf("the answer is %+v", v)
 			}
 		})
 	}

@@ -11,7 +11,6 @@ import (
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -24,6 +23,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/claude"
 	"nestbox/internal/versions/nestbox"
 )
@@ -160,9 +160,9 @@ func (p *pair) asked(folder string) {
 	p.T.Helper()
 	r := api.Response{}
 	if folder == "" {
-		r = p.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, nil)
+		r = p.Call(coretest.Terminal(), true, asked.OpUpdate, nil)
 	} else {
-		r = p.Tool(folder, "s-"+folder, coredecl.ToolCheckUpdate, map[string]any{})
+		r = p.Tool(folder, "s-"+folder, asked.ToolUpdate, map[string]any{})
 	}
 	if !r.OK {
 		p.T.Fatalf("%+v", r.Error)
