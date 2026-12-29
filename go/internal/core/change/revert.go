@@ -22,11 +22,10 @@ type RevertContent struct {
 	ID string `json:"id" doc:"the change to undo" is:"the id that its proposal gave; nestbox changes --all lists every change"`
 }
 
-// RevertKind is KindRevert as the core registers it.
-func RevertKind() Kind {
-	return Kind{Name: KindRevert, Revert: func(r confirm.Record) (json.RawMessage, error) {
-		return nil, fmt.Errorf("%s is recorded as a revert, which no change is", r.ID)
-	}}
+// OfNoRecord is the Revert of KindRevert: that kind is undone by a revert of its own,
+// which is one of the kind that its change was recorded with.
+func OfNoRecord(r confirm.Record) (json.RawMessage, error) {
+	return nil, fmt.Errorf("%s is recorded as a revert, which no change is", r.ID)
 }
 
 // modeDenies is the permission mode in which Claude Code denies the question of

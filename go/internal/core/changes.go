@@ -107,7 +107,7 @@ func (h changeWarden) session(id string) (out SessionRecord) {
 // registerChanges serves the change operations from the change service.
 func (w *Warden) registerChanges(h *handle) {
 	s := w.changes
-	h.Changes().Register(change.RevertKind())
+	h.Changes().Register(change.Kind{Name: change.KindRevert, Revert: change.OfNoRecord})
 	h.Handle(coredecl.OpPropose, func(c *Call) {
 		var a change.ProposeArgs
 		if c.decode(&a) {
