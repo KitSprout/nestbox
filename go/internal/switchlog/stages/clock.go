@@ -1,6 +1,4 @@
-// Package stageclock says when a switch of versions has worked at one stage for
-// longer than it may, for the commands that wait for it.
-package stageclock
+package stages
 
 import (
 	"fmt"

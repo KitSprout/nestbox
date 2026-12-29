@@ -10,6 +10,9 @@ import (
 
 // runLogin reads the login, and makes one where there is none.
 func runLogin(ctx context.Context, st *state) error {
+	if st.platformStarts {
+		return errNotDone // nestbox says itself what it lacks, once it runs
+	}
 	if st.claudeExe == "" {
 		return errors.New("no verified Claude Code is recorded; run nestbox install again")
 	}

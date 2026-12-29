@@ -81,6 +81,11 @@ func TestASpooledSignalOfASessionThatNestboxOpenedIsPlaced(t *testing.T) {
 	if s, ok := PlaceOpened(anc, ours(m)); !ok || s.Folder != "web" || s.ID != "0a1b2c3d-1" {
 		t.Errorf("%+v %v", s, ok)
 	}
+	anc[1].Claude = true
+	below := append([]SpooledAncestor{{PID: 88, PPID: 82, Start: t0, Claude: true}}, anc[1:]...)
+	if s, ok := PlaceOpened(below, ours(m)); ok {
+		t.Errorf("a Claude Code that it started: %+v", s)
+	}
 	anc[1].Start = t0.Add(time.Hour)
 	if s, ok := PlaceOpened(anc, ours(m)); ok {
 		t.Errorf("another process: %+v", s)

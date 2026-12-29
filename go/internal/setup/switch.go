@@ -17,13 +17,15 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/program"
 	"nestbox/internal/setup/reach"
-	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/switchlog/stages"
+	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
 
@@ -225,7 +227,7 @@ func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 	}
 	if at.same && !older && st.over == nil {
 		if !answers || !otherVersion(v.Version, st.cfg.Version) {
-			return false, st.rerun(ctx, loaded, err)
+			return st.rerun(ctx, loaded, err)
 		}
 		from = v.Version // it runs, whatever the link names
 	}
@@ -331,25 +333,42 @@ func (st *state) cancel(j *switchlog.Journal) {
 }
 
 // rerun is an install of the version that is in place. asked is why the
-// running warden did not say its version, nil when it did.
-func (st *state) rerun(ctx context.Context, loaded bool, asked error) error {
+// running warden did not say its version, nil when it did. ended says that install ends
+// here: a package's own supervisor starts the keeper, which goes on with the switch.
+func (st *state) rerun(ctx context.Context, loaded bool, asked error) (ended bool, err error) {
 	if loaded && asked != nil {
 		st.cfg.Log.WarnErr("install.running", asked, "the running nestbox version could not be read")
 		st.unread = asked
 	}
+	st.platformStarts = !loaded && st.cfg.Platform.Supervised() && st.wasSetUp()
 	if st.pending == "" {
-		return nil
+		return false, nil
+	}
+	if st.platformStarts {
+		j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
+		if err != nil {
+			return false, err
+		}
+		if !st.registered() {
+			if err := st.placeDefinition(st.systemServiceSpec()); err != nil {
+				return false, err
+			}
+		}
+		st.report.From = j.From
+		st.leftToPlatform(j)
+		st.report.Stage = switchlog.StageKeeper // also where a keeper had begun to start it
+		return true, nil
 	}
 	st.ran, st.switched, st.wereOnline = true, true, []string{reach.EntryShort}
 	if !loaded {
-		return nil // the step of the system service starts the keeper, which goes on
+		return false, nil // the step of the system service starts the keeper, which goes on
 	}
 	id := st.pending
 	st.pending = ""
 	if err := st.cfg.Platform.Restart(context.WithoutCancel(ctx)); err != nil {
-		return err
+		return false, err
 	}
-	return st.follow(ctx, id)
+	return false, st.follow(ctx, id)
 }
 
 // versionOf is the version whose placed program link names, "" for another
@@ -834,7 +853,7 @@ func (st *state) waitFor(ctx context.Context, j *switchlog.Journal, stage, job s
 	if err := record(j); err != nil {
 		return st.unrecorded(j, err)
 	}
-	if w := outcome.WaitWords(j); w != *said {
+	if w := stages.Waits(j); w != *said {
 		*said = w
 		fmt.Fprintln(st.warn, w)
 	}
@@ -1158,11 +1177,11 @@ func (st *state) putBack(ctx context.Context, j *switchlog.Journal) error {
 	if j.Set == "" {
 		return nil
 	}
-	lctx, cancel := clock.WithTimeout(ctx, st.cfg.Clock, stageclock.Limit)
+	lctx, cancel := clock.WithTimeout(ctx, st.cfg.Clock, stages.Limit)
 	defer cancel()
 	release, err := switchlog.Lock(lctx, st.cfg.Clock, st.cfg.Layout)
 	if err != nil && lctx.Err() != nil && ctx.Err() == nil {
-		return fmt.Errorf("another program has worked on it for %s", stopping.Seconds(stageclock.Limit))
+		return fmt.Errorf("another program has worked on it for %s", stopping.Seconds(stages.Limit))
 	}
 	if err != nil {
 		return err
@@ -1191,7 +1210,7 @@ func (st *state) switchLog() string {
 func (st *state) startNew(ctx context.Context, j *switchlog.Journal) (ended bool, err error) {
 	switch {
 	case !st.wasUp && st.cfg.Platform.Supervised():
-		st.result(j, "nestbox %s is placed; the switch goes on when nestbox starts.", j.To)
+		st.leftToPlatform(j)
 		return true, nil
 	case !st.wasUp && !st.registered():
 		st.pending = j.ID
@@ -1210,10 +1229,26 @@ func (st *state) registered() bool {
 	return len(files) > 0 && fileExists(files[0].Path)
 }
 
+// wasSetUp says whether an install before got as far as starting nestbox, by what it
+// recorded then: the definition alone is there too where that start was refused. Where
+// all records are lost the definition says it.
+func (st *state) wasSetUp() bool {
+	if _, started, err := entryplace.Row(st.cfg.Layout, st.cfg.Reader, sysservice.SpecRow); err == nil && started {
+		return true
+	}
+	_, begun, err := entryplace.Row(st.cfg.Layout, st.cfg.Reader, stepCopy)
+	return (err != nil || !begun) && st.registered()
+}
+
 // handedOn is the result of an install in a session: the service it runs in
 // restarts with the switch.
 func (st *state) handedOn(j *switchlog.Journal) {
 	st.result(j, "nestbox %s is in place. The services restart now; 'nestbox version' shows the result.", j.To)
+}
+
+// leftToPlatform is the result where a package's own supervisor starts nestbox.
+func (st *state) leftToPlatform(j *switchlog.Journal) {
+	st.result(j, "nestbox %s is placed; the switch goes on when nestbox starts.", j.To)
 }
 
 // result prints the last line of an install that ends when it hands the switch
@@ -1231,7 +1266,7 @@ func (st *state) follow(ctx context.Context, id string) error {
 	defer key.End()
 	on := &switchlog.Journal{To: st.report.Version}
 	since := st.cfg.Clock.Now()
-	var stage stageclock.Clock
+	var stage stages.Clock
 	waits := ""
 	for {
 		j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
@@ -1248,7 +1283,7 @@ func (st *state) follow(ctx context.Context, id string) error {
 			if j.Result != nil {
 				return st.ended(j)
 			}
-			if w := outcome.WaitWords(j); w != waits {
+			if w := stages.Waits(j); w != waits {
 				if waits = w; w != "" {
 					fmt.Fprintln(st.warn, w)
 				}
@@ -1312,9 +1347,9 @@ func (st *state) say(stage, to string) {
 	if st.said == nil {
 		st.said = map[string]bool{}
 	}
-	text := outcome.StageBegins[stage]
+	text := stages.Begins[stage]
 	if st.restores {
-		text = cmp.Or(outcome.RestoreBegins[stage], text)
+		text = cmp.Or(stages.RestoreBegins[stage], text)
 	}
 	if st.restores && stage == switchlog.StageBackup {
 		text = "" // nothing is copied

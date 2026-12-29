@@ -176,9 +176,11 @@ var settingAbout = map[string]string{
 	"limits":        "The caps on nestbox's own logs, and the free disk and memory below which you are told.",
 	"messaging":     "How much one session may send to others.",
 	"online":        "How soon a folder that is not online is restarted, and when you are told.",
+	"provider":      "A key reserved for what Claude Code may come to do itself in place of nestbox.",
 	"rules":         "Which folder gets a message sent without a target. They are in `rules.toml`.",
 	"runs":          "Keys reserved for one-shot runs, which nestbox does not have.",
 	"sessions":      "When a silent turn counts as ended, and the history kept of the sessions.",
+	"summaries":     "Keys reserved for summaries of sessions, which nestbox does not make.",
 	"update":        "How new versions of Claude Code and nestbox are checked for and taken.",
 	"usage":         "The record of the account's usage.",
 }

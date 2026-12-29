@@ -43,12 +43,13 @@ func TestAnUpdateThatConvertsTheDataStaysWhereTheLoginHasEnded(t *testing.T) {
 	}
 
 	goOn := o.holdBackup()
-	o.updateRun()
+	ends := o.updateRun()
 	o.waitLocked()
 	j := o.journal()
 	o.plantFormOne() // what the version before really leaves
 	goOn()
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	ends()
 	if j.Kind != switchlog.KindConversion {
 		t.Errorf("the journal: %+v", j)
 	}

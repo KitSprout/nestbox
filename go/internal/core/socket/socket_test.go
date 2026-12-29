@@ -207,6 +207,36 @@ func TestAHookAndAToolProcessOfASessionOpenedByHandAreMarkedButNotTakenForAServi
 	}
 }
 
+// A Claude Code that a hook of a session starts, with no shell between or with one, is a
+// session of its own, whatever stands above it: neither the service's nor one that
+// nestbox opened. What a session runs itself, a subagent's too, is below its own process.
+func TestAClaudeCodeThatASessionsHookStartsIsASessionOfItsOwn(t *testing.T) {
+	const uid = 501
+	nb, claude := data+"/versions/nestbox/1.0.0/nestbox", data+"/versions/claude/2.1.350/claude"
+	for name, outer := range map[string]int{"a service's session": 21, "one that nestbox opened": 82} {
+		for _, shell := range []bool{false, true} {
+			m := background(procs(uid), uid, 1)
+			up := above{held: held, holder: keeper, opened: ours(m)}
+			parent := outer
+			if shell {
+				m[90] = proc.Info{PID: 90, PPID: outer, UID: uid, Exe: "/bin/sh", Args: []string{"/bin/sh", "-c", "claude -p x"}}
+				parent = 90
+			}
+			m[91] = proc.Info{PID: 91, PPID: parent, UID: uid, Exe: claude, Args: []string{"claude", "-p", "x"}, Start: t0}
+			m[92] = proc.Info{PID: 92, PPID: 91, UID: uid, Exe: nb, Args: []string{"nestbox", "mcp"}}
+			m[93] = proc.Info{PID: 93, PPID: 91, UID: uid, Exe: nb, Args: []string{"nestbox", "hook", "Stop"}}
+			m[94] = proc.Info{PID: 94, PPID: 91, UID: uid, Exe: "/bin/sh", Args: []string{"/bin/sh", "-c", "nestbox hook Stop"}}
+			m[95] = proc.Info{PID: 95, PPID: 94, UID: uid, Exe: nb, Args: []string{"nestbox", "hook", "Stop"}}
+			for _, pid := range []int{92, 93, 95} {
+				got, by := classify(chain(m, pid), uid, data, up)
+				if !got.Hand || got.Class != decl.Other || got.Folder != "" || got.Session != "pid:91" || got.Background || by.PID != 91 {
+					t.Errorf("below %s, a shell between %v, pid %d: %+v", name, shell, pid, got)
+				}
+			}
+		}
+	}
+}
+
 // A service the keeper has just started, whose state the warden has not
 // handled yet: a hook or a tool process under it is not placed, and is
 // never taken for a session opened by hand.

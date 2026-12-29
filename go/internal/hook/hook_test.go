@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -601,5 +603,52 @@ func TestASpooledSignalNamesTheStartsOfItsAncestors(t *testing.T) {
 	b, err := json.Marshal(ancestors(procs, 9))
 	if err != nil || !strings.Contains(string(b), `"run":"boot-b:200"`) || !strings.Contains(string(b), `"run":"boot-b:100"`) {
 		t.Errorf("%s, %v", b, err)
+	}
+}
+
+// It records as far up as the warden looks for a session above a hook and the service
+// above that, and which of them are Claude Code. The version before reads it as its own.
+func TestASpooledSignalNamesTheClaudeCodeAboveIt(t *testing.T) {
+	procs := coretest.NewFakeProc()
+	claude := func(pid, ppid int) proc.Info {
+		return proc.Info{PID: pid, PPID: ppid, Exe: "/c/claude", Args: []string{"claude"}}
+	}
+	shell := func(pid, ppid int) proc.Info {
+		return proc.Info{PID: pid, PPID: ppid, Exe: "/bin/sh", Args: []string{"sh"}}
+	}
+	procs.Add(shell(9, 8), shell(8, 7), shell(7, 6), claude(6, 5), claude(5, 4), shell(4, 0))
+	b, err := json.Marshal(Spooled{V: spoolFormat, Ancestors: ancestors(procs, 9)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before struct {
+		V         int
+		Ancestors []struct {
+			PID, PPID int
+			Start     time.Time
+			Run       string
+			BackendID string `json:"backend_id"`
+		}
+	}
+	var now Spooled
+	if err := errors.Join(json.Unmarshal(b, &before), json.Unmarshal(b, &now)); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for i, a := range now.Ancestors {
+		got = append(got, fmt.Sprint(a.PID, a.Claude))
+		if before.Ancestors[i].PID != a.PID || before.Ancestors[i].PPID != a.PPID {
+			t.Errorf("read by the version before: %+v", before)
+		}
+	}
+	if s := strings.Join(got, ", "); s != "8 false, 7 false, 6 true, 5 true" || before.V != 1 {
+		t.Errorf("%s: %s", s, b)
+	}
+	// Nothing above the parent of the nearest one: the version before would go on from there
+	// to the session that started it.
+	procs.Add(shell(4, 3), claude(3, 2), claude(2, 1), claude(1, 0))
+	procs.Add(shell(20, 19), shell(19, 3))
+	if a := ancestors(procs, 20); len(a) != 3 || a[2].PID != 2 {
+		t.Errorf("recorded: %+v", a)
 	}
 }

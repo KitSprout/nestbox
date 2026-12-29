@@ -162,7 +162,7 @@ func TestTheUpdateNamedOnAHostBelowTheMinimumBringsEveryServiceOnline(t *testing
 	o, site := releaseOnOlderClaude(t, before, "web")
 	o.hurry()
 	o.released("") // a release that says nothing of Claude Code: the switch goes ahead
-	o.updateRun()
+	o.updateRun()()
 	if !eventually(func() bool { return o.journal() != nil }) {
 		t.Fatalf("no switch began\n%s", o.logLines("nestbox."))
 	}
@@ -258,7 +258,7 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 
 	o.touch(o.refuse())
 	o.steerSwitch("backup/copying the files hold")
-	o.updateRun()
+	o.updateRun()()
 	o.waitHeld()
 	o.sameServices("while the data is saved")
 	want := o.stored() // no warden runs
@@ -281,7 +281,7 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	if err := os.Remove(o.refuse()); err != nil {
 		t.Fatal(err)
 	}
-	o.updateRun()
+	o.updateRun()()
 	j = o.journal()
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	o.startedOnceOn(newVersion)

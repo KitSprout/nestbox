@@ -26,6 +26,7 @@ import (
 	"nestbox/internal/inbox"
 	"nestbox/internal/login"
 	"nestbox/internal/online"
+	"nestbox/internal/versions"
 	"nestbox/internal/versions/nestbox"
 )
 
@@ -94,8 +95,8 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 			t.Errorf("%s: exit %d, nothing sent: %s%s", c.args, code, out, errOut)
 			continue
 		}
-		if len(reqs) == 2 && c.op == coredecl.OpUpdateNw && reqs[1].Op == nestbox.OpUpdateFollow {
-			reqs = reqs[:1] // the command then stays with the update
+		if c.op == coredecl.OpUpdateNw { // the command asks how the versions stand too, and stays with the update
+			reqs = slices.DeleteFunc(reqs, func(r api.Request) bool { return r.Op == versions.OpVersion || r.Op == nestbox.OpUpdateFollow })
 		}
 		if len(reqs) != 1 || reqs[0].Op != c.op {
 			t.Errorf("%s: sent %v, want one %s", c.args, reqs, c.op)

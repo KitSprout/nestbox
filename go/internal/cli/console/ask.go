@@ -21,7 +21,10 @@ func (r *Run) Hear() {
 		return
 	}
 	ch := make(chan os.Signal, 2)
-	signal.Notify(ch, os.Interrupt, syscall.SIGHUP)
+	signal.Notify(ch, os.Interrupt)
+	if !signal.Ignored(syscall.SIGHUP) { // as under nohup
+		signal.Notify(ch, syscall.SIGHUP)
+	}
 	r.Sig, r.stop = ch, func() { signal.Stop(ch) }
 }
 

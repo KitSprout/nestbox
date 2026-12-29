@@ -385,7 +385,7 @@ func TestAVersionThatWasGoneBackFromIsNotTakenByItselfAgain(t *testing.T) {
 	c = o.version(oldVersion)
 	c.termTime = 2 * patience
 	out, code = c.onTerminal("update", "run")
-	says(t, "update run", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "nestbox updates to "+newVersion+" now")
+	says(t, "update run", result{stdout: unwrapped(stripEscapes(out)), code: code}, 0, "Trying nestbox "+newVersion+" in one folder first...", "nestbox is updated from "+oldVersion+" to "+newVersion+".")
 	now := o.journal()
 	if now.ID == j.ID || now.Kind != switchlog.KindRolling || now.Caller != switchlog.CallerUpdate || now.To != newVersion {
 		t.Fatalf("the journal: %+v", now)
