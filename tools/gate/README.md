@@ -111,6 +111,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     name and is registered with the core (`Changes().Register` with a `change.Kind` that names it), and what is registered
     is declared; only `run` and `schedule` may be marked reserved, and are neither;
   - kinds of service (`decl.ServiceKind` values): a lowercase name and a non-empty `Doc`;
+  - kinds of version (`decl.VersionKind` values): a lowercase name, a non-empty `Doc`, a `Program` and a `Back`;
   - delivery ways (`decl.DeliveryWay` values): a lowercase name, a non-empty `Doc`, a `Label` and a `Statement`;
   - what an extension can ask for (`decl.ExtensionCapability` values): a lowercase name and a non-empty `Doc`;
   - the contract with extensions (`decl.ProtocolType`, `decl.ItemKind` and `decl.ProtocolError` values): a lowercase

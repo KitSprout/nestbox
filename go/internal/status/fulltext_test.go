@@ -296,10 +296,10 @@ func TestNoServiceOfAnExtensionIsCountedAsAValueNotShown(t *testing.T) {
 // "off" alone and never auto.
 func TestTheNestboxUpdateLineOfABuildWithNoReleaseKeySaysSo(t *testing.T) {
 	d := fullDoc(t)
-	d.Host["nestbox_update"] = map[string]any{"mode": "off", "last_outcome": "no_key", "last_check_at": "",
+	d.Host["nestbox_update"] = map[string]any{"mode": "off", "last_outcome": "not_checked", "last_reason": "no_release_key", "last_text": "not checked: this build has no release key", "last_check_at": "",
 		"last_success_at": "", "check_warning": false}
 	text := status.Text(d, time.UTC, 0)
-	if !hasValue(text, "nestbox_update", "off: this build has no release key, so no update checks") {
+	if !hasValue(text, "nestbox_update", "off: this build has no release key") {
 		t.Errorf("the nestbox_update line:\n%s", text)
 	}
 }

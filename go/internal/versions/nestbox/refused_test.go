@@ -1,0 +1,198 @@
+package nestbox
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/coretest"
+	"nestbox/internal/extension"
+	"nestbox/internal/fakerelease"
+	"nestbox/internal/layout"
+	"nestbox/internal/releases"
+	"nestbox/internal/versions/choice"
+	"nestbox/internal/versions/items"
+)
+
+// A release refused stays so while the site has the same for it, with one event and
+// one fetch of its executable; put right, it is taken by the next check.
+func TestARefusedReleaseIsTakenByItselfOnceItWasPutRight(t *testing.T) {
+	t.Parallel()
+	one := info("1.1.0", "1.0.0", "1.0.0")
+	for name, c := range map[string]struct {
+		wrong  func(*fakerelease.NestboxSite)
+		reason string
+		text   string
+		hits   int // of the executable
+	}{
+		"its files are not all there yet": {func(s *fakerelease.NestboxSite) {
+			s.PublishAssets("1.1.0", map[string][]byte{fakerelease.Named("1.1.0"): script("1.1.0")})
+		}, releases.RefusedMissingAssets, "a file of the release is missing", 0},
+		"not signed": {func(s *fakerelease.NestboxSite) {
+			s.SetAsset("1.1.0", "SHA256SUMS.sig", []byte("ed25519 0000000000000000 AAAA\n"))
+		}, releases.RefusedUnsigned, "it is not signed with a known key", 0},
+		"its release.json is wrong": {func(s *fakerelease.NestboxSite) { s.SetAsset("1.1.0", releases.InfoAsset, []byte("{}")) },
+			releases.RefusedInfo, "its release.json cannot be read", 0},
+		"its executable is another file": {func(s *fakerelease.NestboxSite) {
+			s.SetAsset("1.1.0", fakerelease.Named("1.1.0"), []byte("something else"))
+		}, releases.RefusedHashMismatch, "a file is not the one that was signed", 2},
+		"its executable names another version": {func(s *fakerelease.NestboxSite) { s.PublishInfo(one, script("1.0.9")) },
+			releases.RefusedUnreadable, "it is not the version it says, or does not say one", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, one); c.wrong(s) }})
+			for range 3 {
+				u, ev := e.nestboxUpdate(), e.EventsOf("nestbox_update_refused")
+				if u["last_outcome"] != coredecl.OutcomeRefused || u["last_reason"] != c.reason || u["last_found"] != "1.1.0" || len(ev) != 1 {
+					t.Fatalf("%+v, told %+v", u, ev)
+				}
+				if got := e.switchText(); got != "1.1.0 refused: "+c.text {
+					t.Errorf("shown as %q", got)
+				}
+				if n := e.site.Hits("1.1.0", fakerelease.Named("1.1.0")); n != c.hits || len(e.tried()) != 0 {
+					t.Fatalf("the executable was fetched %d times, tried %v", n, e.tried())
+				}
+				e.Advance(time.Hour)
+			}
+			right := one
+			right.Reads = map[string]int{"database": 2} // so that what is signed is another
+			publish(e.site, right)
+			e.Advance(time.Hour)
+			if !slices.Equal(e.tried(), []string{"1.1.0"}) || e.m.st.Forced != "" {
+				t.Errorf("put right: tried %v, asked for %q, %+v", e.tried(), e.m.st.Forced, e.nestboxUpdate())
+			}
+		})
+	}
+}
+
+// The list of files alone can tell that a release was put right, with what is signed as
+// it was; and while the site cannot be read nothing says that it was.
+func TestARefusedReleaseIsHeldAgainstItsListOfFilesToo(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) {
+		publish(s, info("1.1.0", "1.0.0", "1.0.0"))
+		s.SetAsset("1.1.0", fakerelease.Named("1.1.0"), nil)
+	}})
+	if u := e.nestboxUpdate(); u["last_reason"] != releases.RefusedMissingAssets {
+		t.Fatalf("%+v", u)
+	}
+	list, err := e.m.src.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	aside := choice.Aside{State: items.Refused, Mark: e.m.vers["1.1.0"].SHA}
+	src := e.m.src
+	e.offline()
+	if _, err := e.m.src.Mark(t.Context(), list[0]); err == nil {
+		t.Error("a mark without the network")
+	}
+	in := e.m.checkIn(false)
+	in.Src = e.m.src
+	if !in.AsRefused(t.Context(), list[0], aside) {
+		t.Error("taken as put right while it cannot be read")
+	}
+	e.m.src = src
+	e.site.SetAsset("1.1.0", fakerelease.Named("1.1.0"), script("1.1.0"))
+	e.Advance(time.Hour)
+	if !slices.Equal(e.tried(), []string{"1.1.0"}) {
+		t.Errorf("tried %v, %+v", e.tried(), e.nestboxUpdate())
+	}
+}
+
+// Neither the network nor this host sets a release aside.
+func TestAReleaseThatCouldNotBeFetchedOrRunIsNotRefused(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		wrong  func(*fakerelease.NestboxSite)
+		reason string
+	}{
+		"its executable does not start": {func(s *fakerelease.NestboxSite) { s.PublishInfo(info("1.1.0", "1.0.0", "1.0.0"), []byte("no program")) }, "check_failed"},
+	} {
+		e := newEnv(t, setup{update: hourly, before: c.wrong})
+		if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeCheckFailed || u["last_reason"] != c.reason || e.m.vers["1.1.0"].SetAside() ||
+			e.switchText() != "last check failed" {
+			t.Errorf("%s: %+v, %+v, %q", name, u, e.m.vers["1.1.0"], e.switchText())
+		}
+	}
+	e := newEnv(t, setup{update: hourly})
+	e.offline()
+	e.Advance(time.Hour)
+	if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeCheckFailed || u["last_reason"] != "fetch_failed" {
+		t.Errorf("without the network: %+v", u)
+	}
+}
+
+func TestUpdateRunSaysWhyAReleaseWasSetAside(t *testing.T) {
+	t.Parallel()
+	for state, want := range map[string]string{
+		items.Refused: "1.1.0 refused: its signature is wrong; if it is still the newest, it is tried once more.",
+		items.Bad:     "1.1.0 did not run here; if it is still the newest, it is tried once more.",
+	} {
+		e := newEnv(t, setup{})
+		publish(e.site, info("1.1.0", "1.0.0", "1.0.0"))
+		e.m.setVersion("1.1.0", state, "bad_signature", "")
+		e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Reason, e.m.st.Found = e.Clock.Now(), state, "bad_signature", "1.1.0"
+		var u coredecl.UpdateReply
+		e.Decode(e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, struct{}{}), &u)
+		e.Settle()
+		if got := u.Parts[0].Text; got != "nestbox is being checked for a new version. "+want || !slices.Equal(e.tried(), []string{"1.1.0"}) {
+			t.Errorf("%s: %q, tried %v", state, got, e.tried())
+		}
+	}
+}
+
+// What waits is told with its reason: an extension's name, or the stop of all services.
+func TestAReleaseThatWaitsSaysForWhat(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{update: hourly})
+	if err := e.install("notes", extension.Record{}); err != nil {
+		t.Fatal(err)
+	}
+	publish(e.site, info("1.1.0", "1.0.0", "1.0.0")) // it has a command of that name
+	e.Advance(time.Hour)
+	if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeWaiting || u["last_reason"] != coredecl.ReasonExtension ||
+		e.switchText() != "1.1.0 waits: an extension has the name of one of its commands" {
+		t.Errorf("%+v, shown as %q", u, e.switchText())
+	}
+	publish(e.site, info("1.2.0", "1.2.0", "1.0.0"))
+	e.Advance(time.Hour)
+	if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeWaiting || u["last_reason"] != coredecl.ReasonConversion || u["last_found"] != "1.2.0" ||
+		e.switchText() != "1.2.0 needs 'nestbox update run'" {
+		t.Errorf("%+v, shown as %q", u, e.switchText())
+	}
+}
+
+// With the updates turned off nothing is checked, whatever was found before; what
+// update run finds then is shown.
+func TestInOffModeNothingIsCheckedButWhatUpdateRunFindsIsShown(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, info("1.0.0", "1.0.0", "1.0.0")) }})
+	if got := e.switchText(); got != "up to date" {
+		t.Fatalf("%q", got)
+	}
+	e.w.update = hourly + "nestbox = \"off\"\n"
+	e.w.set(e.w.update)
+	e.Settle()
+	for range 2 {
+		if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeNotChecked || u["last_reason"] != "" || e.switchText() != "not checked" {
+			t.Errorf("%+v, shown as %q", u, e.switchText())
+		}
+		e.Restart()
+	}
+	e.updateNow()
+	if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeUpToDate {
+		t.Errorf("after update run: %+v", u)
+	}
+}
+
+// A host whose platform installs the updates looks for none.
+func TestWhereThePlatformUpdatesNothingIsChecked(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{env: layout.HAAddon})
+	if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeNotChecked || u["last_reason"] != coredecl.ReasonPlatform ||
+		e.switchText() != "not checked: the platform installs the updates" {
+		t.Errorf("%+v, shown as %q", u, e.switchText())
+	}
+}

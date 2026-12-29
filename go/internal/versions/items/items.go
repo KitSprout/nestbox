@@ -28,6 +28,14 @@ const (
 	Nestbox = "nestbox"
 )
 
+// What the texts and the documents say of these kinds.
+var (
+	OfClaude = decl.VersionKind{Name: Claude, Program: "Claude Code", Trial: "canary", Scheduled: true, Back: "the last usable version",
+		Doc: "The versions of Claude Code, from the channel that its own setting names, verified by the signature, the size and the SHA-256 of the release."}
+	OfNestbox = decl.VersionKind{Name: Nestbox, Program: "nestbox", Trial: "trial", Scheduled: true, Back: "the version before",
+		Doc: "The versions of nestbox itself, from its published releases, verified by the signature and the signed SHA-256."}
+)
+
 // The states of a version.
 const (
 	Available   = "available"   // found, and not fetched
@@ -40,15 +48,23 @@ const (
 	Held        = "held"    // it runs, but something stands against its use
 )
 
+// SetAside says that a version stands aside, with the reason.
+func (it *Item) SetAside() bool {
+	return it != nil && (it.State == Refused || it.State == Bad || it.State == Held)
+}
+
 // Item is what is kept of one version.
 type Item struct {
-	State, Reason, SHA string
+	State, Reason string
+	// SHA is the SHA-256 of its executable; of a refused version, the mark of what
+	// the site had for it, by which another state of that is known.
+	SHA string
 	// PlacedAt is when its files came to their place, VerifiedAt when they were
 	// found to be the published ones; a kind that does both at once has one.
 	PlacedAt, VerifiedAt time.Time
 	RanHere              bool // a service ran it on this host
-	// HeldBy is the version of nestbox that holds it, which another one tries
-	// once more.
+	// HeldBy is the version of nestbox that holds or refused it, which another one
+	// tries once more.
 	HeldBy string
 	// Asked is the update that asked for it, while that goes on; nil when none
 	// did.
@@ -72,8 +88,8 @@ type Checks struct {
 	InUseSince               time.Time
 	LastCheck, LastSuccess   time.Time
 	FailingSince             time.Time
-	// Outcome is what the last check came to, Reason the code that goes with it
-	// and Found the version that it found.
+	// Outcome is what the last check came to, a word of coredecl's, Reason the code
+	// that goes with it and Found the version that it found.
 	Outcome, Reason, Found string
 	// WaitingSince is since when the switch waits for idle folders.
 	WaitingSince time.Time
@@ -104,6 +120,7 @@ type Switch struct {
 
 // Declare adds the tables of the rows to the module's declarations.
 func Declare(d *decl.Decl) {
+	d.VersionKind(OfClaude, OfNestbox)
 	d.Table("versions_items", "versions_checks")
 	d.Migration(migrations...)
 }
@@ -217,6 +234,7 @@ func (r *Rows) Checks(tx *store.Tx) (Checks, bool, error) {
 	}
 	c.InUseSince, c.LastCheck, c.LastSuccess = timeOf(since), timeOf(checked), timeOf(success)
 	c.FailingSince, c.WaitingSince = timeOf(failing), timeOf(idl)
+	c.Outcome, c.Reason = outcomeRead(c.Outcome, c.Reason)
 	c.Waits, c.LastSwitch = read[Waiting](r, "waits", waits), read[Switch](r, "last_switch", last)
 	if rollout != "" {
 		c.Rollout = json.RawMessage(rollout)

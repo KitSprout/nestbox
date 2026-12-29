@@ -579,6 +579,11 @@ func operations(decls []*decl.Decl) string {
 			"the settings menu, a session of the entry or a hand edit. Each but the hand edit has the operation of its name.\n\n")
 		table(b, []string{"Kind", "Does", "Asked for by", "Confirmed", "Undone by a revert"}, kinds)
 	}
+	if kinds := versionKinds(decls); len(kinds) > 0 {
+		b.WriteString("\n## Kinds of version\n\nWhat has versions on the host is one of these kinds. All of them stand in the same states, and one set of " +
+			"words says how the updates of each stand.\n\n")
+		table(b, []string{"Kind", "Versions", "Looked for by itself", "Tried first", "Goes back to"}, kinds)
+	}
 	return b.String()
 }
 
@@ -622,6 +627,23 @@ func changeKinds(decls []*decl.Decl) [][]string {
 
 // fieldsText are a kind's fields in words, each with what it is, and the rule of
 // which go together.
+func versionKinds(decls []*decl.Decl) [][]string {
+	var rows [][]string
+	for _, d := range decls {
+		for _, k := range d.VersionKinds() {
+			by, trial := "no", "no"
+			if k.Scheduled {
+				by = "yes"
+			}
+			if k.Trial != "" {
+				trial = "yes, the " + k.Trial
+			}
+			rows = append(rows, []string{mono(k.Name), cell(k.Doc), by, trial, cell(k.Back)})
+		}
+	}
+	return rows
+}
+
 func fieldsText(k decl.ChangeKind) string {
 	text := fieldsInWords(k.Fields(), ". ") + "."
 	if k.Rule != "" {

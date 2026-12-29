@@ -31,7 +31,7 @@ func TestAnUnverifiedVersionIsNeverStartedEvenWhenAServiceCrashes(t *testing.T) 
 	}})
 	e.publish(newV)
 	e.updateNow()
-	if e.versionState(newV) != "bad" {
+	if e.versionState(newV) != items.Refused {
 		t.Fatalf("state %q", e.versionState(newV))
 	}
 	// The new version's executable is on the host, unverified.
@@ -317,10 +317,10 @@ func TestBelowTheMinimumTheWardenChecksAtItsStartAndThenEveryHour(t *testing.T) 
 	e.publish("2.1.338")
 	e.Advance(time.Hour)
 	want("after a failed check", 3)
-	if got := e.m.stateWords(); got != "below the minimum" {
+	if got := e.m.stateWords(); got != "2.1.338 refused: below 2.1.339, the lowest version that nestbox runs" {
 		t.Errorf("the update list says %q", got)
 	}
-	if got := e.m.summary(); !strings.HasSuffix(got, " (below the minimum).") {
+	if got := e.m.summary(); !strings.HasSuffix(got, " (2.1.338 refused: below 2.1.339, the lowest version that nestbox runs).") {
 		t.Errorf("the summary says %q", got)
 	}
 	e.publish(newV)

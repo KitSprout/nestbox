@@ -6,7 +6,7 @@ Host, read 2026-12-31 09:30
   claude_logs_outside:   unknown
   claude_missing:        the time by which your login ends; the day that Claude Code's text gives is used
   claude_missing:        the lines of a session's debug log about the hooks; a hook of nestbox's that fails in a session is noticed only by its self-test
-  claude_update:         auto; waiting: 2.1.353 (canary)
+  claude_update:         auto; switching to 2.1.353: canary
   entry_sender_only:     off
   late_reports:          count 1, extensions post
   logins:                valid, expiry unknown

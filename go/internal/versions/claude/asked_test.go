@@ -86,8 +86,8 @@ func TestAVersionFoundDuringARolloutWaitsAsAvailable(t *testing.T) {
 		t.Fatalf("%s is %s, %s is %s", nextV, e.versionState(nextV), lastV, e.versionState(lastV))
 	}
 	e.Restart()
-	if u := e.claudeUpdate(); u["last_outcome"] != outcomeWaits {
-		t.Errorf("after a restart: %+v", u)
+	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeSwitching || e.m.chk.outcome != coredecl.OutcomeNewVersion || e.m.chk.found != lastV {
+		t.Errorf("after a restart: %+v, found %q", u, e.m.chk.found)
 	}
 	for _, v := range e.versionsTold() {
 		if v == lastV {
@@ -181,7 +181,7 @@ func TestTheRowOfAFetchThatNobodyGoesOnWithGoes(t *testing.T) {
 	}
 	e.site.SetChannel("latest", oldV)
 	e.updateNow()
-	if s := e.versionState(newV); s != "none" || e.claudeUpdate()["last_outcome"] != outcomeUpToDate {
+	if s := e.versionState(newV); s != "none" || e.claudeUpdate()["last_outcome"] != coredecl.OutcomeUpToDate {
 		t.Errorf("after one that found nothing newer: %s, %+v", s, e.claudeUpdate())
 	}
 }
@@ -193,12 +193,12 @@ func TestThatAVersionCouldNotBeFetchedIsKept(t *testing.T) {
 	e.site.SetChannel("latest", newV) // and nothing else of it is there
 	e.updateNow()
 	e.Restart()
-	if s := e.m.stateWords(); s != "download failed" || e.versionState(newV) != "none" || e.claudeUpdate()["last_outcome"] != outcomeNew {
+	if s := e.m.stateWords(); s != "last check failed" || e.versionState(newV) != "none" || e.claudeUpdate()["last_reason"] != coredecl.ReasonFetchFailed {
 		t.Errorf("%q, the version is %s, %+v", s, e.versionState(newV), e.claudeUpdate())
 	}
 	e.publish(newV)
 	e.updateNow()
-	if s := e.m.stateWords(); s == "download failed" {
+	if s := e.m.stateWords(); s != "switching to "+newV+": canary" {
 		t.Errorf("%q once it was fetched", s)
 	}
 }

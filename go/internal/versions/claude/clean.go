@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/download"
 	"nestbox/internal/ipc"
@@ -51,6 +52,12 @@ func (m *Part) keep() map[string]bool {
 		if sp, ok := m.c.Servers().Spec(name); ok {
 			add(m.c.Layout().ClaudeVersionOf(sp.Exe))
 		}
+	}
+	if m.chk.outcome == coredecl.OutcomeCheckFailed && m.chk.reason == coredecl.ReasonCheckFailed && lower(m.active, m.chk.found) {
+		// It may be here whole, and have failed to start: it is not fetched anew at
+		// each check. Files of it that are not the ones published now fail with
+		// another code, and go.
+		add(m.chk.found)
 	}
 	for name, v := range m.vers {
 		// One that is newer than the one in use and verified waits for its turn, as
@@ -205,7 +212,7 @@ func (m *Part) sweep(any) {
 		}
 		m.write(func(*store.Tx) error {
 			for _, name := range removed {
-				if v := m.vers[name]; v != nil && v.State != items.Bad && v.State != items.Held &&
+				if v := m.vers[name]; v != nil && !v.SetAside() &&
 					!m.keep()[name] {
 					delete(m.vers, name)
 					m.saveVersion(name)
@@ -218,14 +225,14 @@ func (m *Part) sweep(any) {
 	})
 }
 
-// tellVersions says which versions are there. The row of a bad or held one
+// tellVersions says which versions are there. The row of one set aside
 // stays when its executable is deleted; it is not there then, but for one held for
 // what it lacks: what was found out of it says when it is tried again. A version
 // below the minimum runs no service.
 func (m *Part) tellVersions() {
 	var list []core.ClaudeVersion
 	for name, v := range m.vers {
-		put := v.State == items.Bad || v.State == items.Held
+		put := v.SetAside()
 		if v.State == items.Downloading || v.State == items.Available {
 			continue
 		}
@@ -234,7 +241,7 @@ func (m *Part) tellVersions() {
 		if gone && v.Reason != reasonCapability {
 			continue
 		}
-		list = append(list, core.ClaudeVersion{Version: name, Usable: !gone && v.State != items.Bad && !belowMinimum(name)})
+		list = append(list, core.ClaudeVersion{Version: name, Usable: !gone && v.State != items.Bad && v.State != items.Refused && !belowMinimum(name)})
 	}
 	slices.SortFunc(list, func(a, b core.ClaudeVersion) int { return compareStrings(a.Version, b.Version) })
 	m.c.Notify(core.NotifyClaudeVersions, list)

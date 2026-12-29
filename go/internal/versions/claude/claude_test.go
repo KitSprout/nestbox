@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"nestbox/internal/core/coredecl"
 	"os"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"nestbox/internal/core/services"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
+	"nestbox/internal/download"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -123,7 +125,7 @@ func TestAVersionThatCannotConnectRollsBackAndIsNeverRetried(t *testing.T) {
 	if n := len(e.EventsOf("version_rolled_back")); n != 1 || e.versionState(newV) != "bad" {
 		t.Fatalf("events %d state %q", n, e.versionState(newV))
 	}
-	if got := e.m.stateWords(); got != "newest version failed its trial" {
+	if got := e.m.stateWords(); got != newV+" did not run here" {
 		t.Errorf("the update list after the rollback: %q", got)
 	}
 	// Checks by themselves pass it by.
@@ -132,7 +134,7 @@ func TestAVersionThatCannotConnectRollsBackAndIsNeverRetried(t *testing.T) {
 	if e.site.Hits("/"+newV+"/manifest.json") != hits || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 		t.Fatal("a bad version was tried again by itself")
 	}
-	if got := e.m.stateWords(); got != "newest version failed its trial" {
+	if got := e.m.stateWords(); got != newV+" did not run here" {
 		t.Errorf("the update list a day after the rollback: %q", got)
 	}
 }
@@ -192,38 +194,40 @@ func TestTheUpdateListSaysWhatBecameOfTheVersionFound(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
 	e.m.vers["9.9.9"] = &items.Item{State: items.Bad} // an older finding, withdrawn since
-	e.m.chk.lastAt, e.m.chk.outcome, e.m.chk.found = e.Clock.Now(), outcomeNew, newV
+	e.m.chk.lastAt, e.m.chk.outcome, e.m.chk.found = e.Clock.Now(), coredecl.OutcomeNewVersion, newV
 	for _, c := range []struct {
 		v    *items.Item
 		want string
 	}{
-		{nil, "a new version found"}, // the conversion of the data drops one that was being fetched
-		{&items.Item{State: items.Downloading}, "a new version found"},
-		{&items.Item{State: items.Held}, "newest version rolled back"},
-		{&items.Item{State: items.Bad, Reason: reasonUnverified}, "newest version refused"},
-		{&items.Item{State: items.Bad, Reason: "down"}, "newest version failed its trial"},
+		{nil, "new"}, // the conversion of the data drops one that was being fetched
+		{&items.Item{State: items.Downloading}, "new"},
+		{&items.Item{State: items.Held, Reason: "no_hook_signal"}, newV + " held: its sessions do not run nestbox's plugin"},
+		{&items.Item{State: items.Held, Reason: "login_invalid"}, newV + " held: login invalid"},
+		{&items.Item{State: items.Refused, Reason: "bad_signature"}, newV + " refused: its signature is wrong"},
+		{&items.Item{State: items.Refused, Reason: "bad_signature", Asked: &items.Asked{}}, "new"}, // it is being fetched once more
+		{&items.Item{State: items.Bad, Reason: "unverified"}, newV + " did not run here"},          // as 0.4.1 set it aside
 	} {
 		delete(e.m.vers, newV)
 		if c.v != nil {
 			e.m.vers[newV] = c.v
+		}
+		if c.want == "new" {
+			c.want = "new version " + newV
 		}
 		if got := e.m.stateWords(); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.v, got, c.want)
 		}
 	}
 	delete(e.m.vers, newV)
-	e.m.chk.notFetched = true
-	if got := e.m.stateWords(); got != "download failed" {
-		t.Errorf("not fetched: %q", got)
-	}
-	e.m.chk.notFetched = false
 	// Found while another version was being switched to: not fetched, so
 	// nothing failed.
-	delete(e.m.vers, newV)
 	e.m.ro = rollout.New("9.9.9", oldV, e.Clock.Now())
-	e.m.chk.outcome = e.m.take(newV, "", false)
+	if got := e.m.stateWords(); got != "switching to 9.9.9: canary" {
+		t.Errorf("during a switch: %q", got)
+	}
+	e.m.chk.outcome, e.m.chk.reason = e.m.take(newV, "", false)
 	e.m.ro = rollout.State{}
-	if got := e.m.stateWords(); got != "a new version found" {
+	if got := e.m.stateWords(); got != "new version "+newV {
 		t.Errorf("a version found during a switch: %q", got)
 	}
 	e.m.chk.found = oldV
@@ -307,7 +311,7 @@ func TestAReleaseWithWrongContentIsNotUsed(t *testing.T) {
 	e.site.Set("/"+newV+"/"+platform+"/claude", []byte("something else"))
 	e.updateNow()
 	if len(e.EventsOf("claude_check_failed")) != 1 || e.exeOf("a") != e.Layout.ClaudeExe(oldV) ||
-		e.versionState(newV) != "none" {
+		e.versionState(newV) != items.Refused {
 		t.Fatalf("events %v state %q", e.EventsOf("claude_check_failed"), e.versionState(newV))
 	}
 	// The raw error is a field; the sentence says what happened.
@@ -336,8 +340,8 @@ func TestAStandInOfAnotherVersionFailsVerification(t *testing.T) {
 	}})
 	e.publish(newV)
 	e.updateNow()
-	if e.versionState(newV) != "bad" || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
-		t.Fatalf("state %q", e.versionState(newV))
+	if e.versionState(newV) != items.Refused || e.m.vers[newV].Reason != download.RefusedUnreadable || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+		t.Fatalf("state %+v", e.m.vers[newV])
 	}
 }
 

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"nestbox/internal/logx"
 )
 
 // The size caps of what the site serves. The executable's cap is a bound on
@@ -21,23 +23,24 @@ type Kind string
 
 const (
 	// Network: the site was not reached or did not serve (a network error, a
-	// refusal or limit, a file that is not there, a timeout, a download cut off
-	// or stalled).
+	// refusal or limit, a file that is not there, a signature's too, a timeout, a
+	// download cut off or stalled).
 	Network Kind = "network"
 	// Content: the site answered but the release is wrong (a version that
-	// cannot be read, no entry for the platform, a signature that is not there
-	// or fails, a size or SHA-256 that differs).
+	// cannot be read, no entry for the platform, a signature that fails, a size
+	// or SHA-256 that differs).
 	Content Kind = "content"
 	// Local: a fault of this host (a folder that cannot be written, a full
-	// disk, an installed file that does not match).
+	// disk, an installed file that does not match, a clock by which a signature
+	// is not valid yet or any more).
 	Local Kind = "local"
 )
 
 var (
 	// ErrRelease marks a release whose content is wrong.
 	ErrRelease = errors.New("release content not as expected")
-	// ErrSignature means a manifest was refused: no signature, one that does
-	// not verify, or one made by a key other than the pinned primary key.
+	// ErrSignature means a manifest was refused: its signature does not verify,
+	// or was made by a key other than the pinned primary key.
 	ErrSignature = errors.New("manifest signature not accepted")
 	// ErrIntegrity means an executable does not have the size or SHA-256 its
 	// signed manifest lists.
@@ -65,8 +68,31 @@ func KindOf(err error) Kind {
 	return Local
 }
 
-// release marks err as a release of wrong content; its text is err's.
-func release(err error) error { return &releaseError{err} }
+// The codes a release of wrong content is refused with, as those of nestbox's own
+// releases are.
+const (
+	RefusedMissingAssets = "missing_assets" // it has no executable for this platform
+	RefusedUnsigned      = "unsigned"       // signed by another key than the pinned one
+	RefusedBadSignature  = "bad_signature"  // its signature does not verify
+	RefusedUnreadable    = "unreadable"     // its manifest does not read, or is another version's
+	RefusedHashMismatch  = codeHashMismatch // the executable is not the one that the manifest lists, twice
+)
+
+// RefusedAs is the code that a version is refused with after err; "" where err says
+// nothing of what the site gave, but of the network or of this host.
+func RefusedAs(err error) string {
+	if KindOf(err) != Content {
+		return ""
+	}
+	if code := logx.CodeOf(err); code != "" && code != codeFetchFailed {
+		return code
+	}
+	return RefusedUnreadable
+}
+
+// release marks err as a release of wrong content, refused as unreadable; its text is
+// err's.
+func release(err error) error { return logx.Code(&releaseError{err}, RefusedUnreadable) }
 
 type releaseError struct{ err error }
 

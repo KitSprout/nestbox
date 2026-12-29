@@ -207,10 +207,6 @@ func TestHowTheChecksStoodComesOverWithEachOutcome(t *testing.T) {
 		if got := texts(t, lay, q+`'nestbox'`); !slices.Equal(got, []string{"|0.4.1|2004000|0.4.0|2001000|" + want + "|0.5.0|2002000|2003000|0|" + waits + "||"}) {
 			t.Errorf("%q: %q", former, got)
 		}
-		word, reason := items.Outcome(items.Nestbox, former)
-		if back := items.Former(items.Nestbox, word, reason); back != former {
-			t.Errorf("%q is shown as %q", former, back)
-		}
 	}
 }
 
@@ -460,6 +456,38 @@ func TestEachKindReadsAndDeletesItsOwnRows(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	h.Settle()
+}
+
+// Every outcome that the conversion or an earlier warden of this form stored is read
+// as a word that every view knows, a version that could not be fetched as a check that
+// failed; and what an answer says of it is one of these too.
+func TestEveryStoredOutcomeIsReadAsAWordOfOneSet(t *testing.T) {
+	t.Parallel()
+	x := &tables{}
+	h := coretest.New(t, coretest.Options{Version: "0.5.0", Folders: []string{"web"}}, x)
+	for stored, want := range map[[2]string][2]string{
+		{"", ""}: {}, {"up_to_date", ""}: {"up_to_date", ""}, {"new_version", ""}: {"new_version", ""},
+		{"new_version", "fetch_failed"}: {"check_failed", "fetch_failed"}, {"refused", "below_minimum"}: {"refused", "below_minimum"},
+		{"refused", ""}: {"refused", ""}, {"bad", ""}: {"bad", ""}, {"check_failed", ""}: {"check_failed", ""},
+		{"waiting", "extension"}: {"waiting", "extension"}, {"waiting", "conversion"}: {"waiting", "conversion"}, {"not_checked", ""}: {"not_checked", ""},
+		{"new_version_waits", ""}: {}, {"clash", ""}: {}, {"no_key", ""}: {}, {"switching", ""}: {},
+	} {
+		r := items.Of(items.Nestbox, x.c.Log())
+		err := x.c.Tx(func(tx *store.Tx) error {
+			if err := r.PutChecks(tx, items.Checks{Outcome: stored[0], Reason: stored[1]}); err != nil {
+				return err
+			}
+			c, _, err := r.Checks(tx)
+			if c.Outcome != want[0] || c.Reason != want[1] {
+				t.Errorf("%q is read as %q, %q", stored, c.Outcome, c.Reason)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	h.Settle()
 }

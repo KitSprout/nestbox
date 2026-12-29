@@ -33,18 +33,6 @@ var (
 		settings.Example("off", "Update Claude Code only when you run nestbox update run."))
 )
 
-// The outcomes of a check, as status shows them; items has the words that are
-// stored.
-const (
-	outcomeUpToDate = "up_to_date"
-	outcomeNew      = "new_version"
-	// outcomeWaits: a newer version, not fetched while another one is being
-	// switched to; the next check takes it.
-	outcomeWaits    = "new_version_waits"
-	outcomeBelowMin = "below_minimum"
-	outcomeFailed   = "failed"
-)
-
 // The keys Claude Code's user settings hold for its updates.
 var (
 	pathChannel    = ccsettings.Path{"autoUpdatesChannel"}
@@ -54,9 +42,10 @@ var (
 // checks is what the module keeps of its checks.
 type checks struct {
 	lastAt, lastSuccess, failingSince time.Time
-	outcome                           string
+	outcome, reason                   string // a word of coredecl's, and the code that goes with it
 	found                             string // the version the last check that reached the site read
-	notFetched                        bool   // that version could not be fetched
+	notFetched                        bool   // that version could not be fetched or tried, as this warden saw
+	begun                             bool   // and its executable was asked for: it is not tried again before the interval is over
 	timer                             *core.Timer
 	warned                            bool
 	warnTimer                         *core.Timer
@@ -90,7 +79,7 @@ func (m *Part) scheduleCheck() {
 	noneRuns := belowMinimum(m.active)
 	if !m.chk.lastAt.IsZero() && (m.chk.looked || !noneRuns) {
 		at = m.chk.lastAt.Add(coredecl.KeyCheckInterval.Get(m.c.Settings()))
-		if retry := m.chk.lastAt.Add(coredecl.ReleaseCheckRetry); (m.chk.outcome == outcomeFailed || noneRuns) && retry.Before(at) {
+		if retry := m.chk.lastAt.Add(coredecl.ReleaseCheckRetry); (m.chk.outcome == coredecl.OutcomeCheckFailed && !m.chk.begun || noneRuns) && retry.Before(at) {
 			at = retry
 		}
 	}
@@ -168,7 +157,7 @@ func (m *Part) check(requested bool) bool {
 // checkDone records a check's outcome and takes the version it found.
 func (m *Part) checkDone(r release, err error, requested bool) {
 	now := clock.Calendar(m.c.Now()) // the intervals of the checks are days
-	m.chk.lastAt, m.chk.looked = now, true
+	m.chk.lastAt, m.chk.looked, m.chk.begun = now, true, false
 	if r.Unreadable != nil {
 		m.c.Log().WarnErr("claude.check", r.Unreadable, "the user settings file could not be read; following latest with no minimum")
 	}
@@ -177,29 +166,51 @@ func (m *Part) checkDone(r release, err error, requested bool) {
 		m.channel = r.Channel
 	}
 	if err != nil {
-		m.chk.outcome = outcomeFailed
-		if m.chk.failingSince.IsZero() {
-			m.chk.failingSince = now
-		}
+		m.checkFailed(err)
 		m.c.Log().WarnErr("claude.check", err, "the release channel could not be read; tried at the next check",
 			"channel", r.Channel)
 	} else {
-		m.chk.lastSuccess, m.chk.failingSince = now, time.Time{}
 		m.chk.found, m.chk.notFetched = r.Version, false
-		m.chk.outcome = m.take(r.Version, r.Minimum, requested)
+		m.chk.outcome, m.chk.reason = m.take(r.Version, r.Minimum, requested)
 		// A check that reached the site says the network is back: a repair
 		// waiting for its next try runs now.
 		m.networkBack()
 	}
-	if !m.taking.Load() { // nothing new is being taken
+	m.checkEnds(err == nil)
+}
+
+// checkEnds goes on after a check. One that began to fetch a version, or to look
+// whether a refused one is still as it was, has not ended yet (fetched, lookedAgain).
+func (m *Part) checkEnds(reached bool) {
+	if !m.taking.Load() {
 		m.takeNow, m.takeBy = false, nil
-		if err == nil {
+		if reached {
+			if m.chk.outcome != coredecl.OutcomeCheckFailed {
+				m.checkSucceeded()
+			}
+			m.dropRequests()
 			m.dropUnfetched(items.Downloading)
 		}
 	}
 	m.saveState()
 	m.scheduleCheck()
 	m.wantedLook()
+}
+
+// checkSucceeded notes that the site was reached, and that a version found there was
+// fetched, or is not to be.
+func (m *Part) checkSucceeded() {
+	m.chk.lastSuccess, m.chk.failingSince = clock.Calendar(m.c.Now()), time.Time{}
+}
+
+// checkFailed notes a check that err ended: the site was not reached, or the version
+// that it names could not be fetched or tried, which says nothing against that.
+func (m *Part) checkFailed(err error) {
+	m.chk.lastAt = clock.Calendar(m.c.Now())
+	m.chk.outcome, m.chk.reason = coredecl.OutcomeCheckFailed, coredecl.CheckFailure(err)
+	if m.chk.failingSince.IsZero() {
+		m.chk.failingSince = m.chk.lastAt
+	}
 }
 
 // judgeChecks opens one claude_check_failed for the host when no check
@@ -262,8 +273,16 @@ func below(version, minimum string) bool {
 }
 
 // settingsChanged follows a new reading of the settings: the mode and the
-// interval re-arm the check.
-func (m *Part) settingsChanged(any) { m.scheduleCheck() }
+// interval re-arm the check. Once the mode is turned off, what the last check found
+// is no longer followed; one that update now asks for says anew how things stand.
+func (m *Part) settingsChanged(any) {
+	was := m.wasOff
+	if m.wasOff = m.off(); m.wasOff && !was {
+		m.chk.outcome, m.chk.reason = coredecl.OutcomeNotChecked, ""
+		m.saveState()
+	}
+	m.scheduleCheck()
+}
 
 func (m *Part) checkSummary() map[string]any {
 	at := func(t time.Time) string {
@@ -272,28 +291,31 @@ func (m *Part) checkSummary() map[string]any {
 		}
 		return t.UTC().Format(time.RFC3339)
 	}
+	s := m.standing()
 	return map[string]any{"mode": keyMode.Get(m.c.Settings()), "channel": m.channel,
-		"last_check_at": at(m.chk.lastAt), "last_outcome": m.chk.outcome,
+		"last_check_at": at(m.chk.lastAt), "last_outcome": s.Outcome, "last_reason": s.Reason, "last_found": s.Version, "last_text": s.Text(),
 		"last_success_at": at(m.chk.lastSuccess), "check_warning": m.checkWarning()}
 }
 
 // loadChecks takes what is kept of the checks, checksKept gives it.
 func (m *Part) loadChecks(c items.Checks) {
 	m.chk.lastAt, m.chk.lastSuccess, m.chk.failingSince = c.LastCheck, c.LastSuccess, c.FailingSince
-	m.chk.found, m.chk.notFetched = c.Found, c.Reason == items.ReasonFetch
-	m.chk.outcome = items.Former(items.Claude, c.Outcome, c.Reason)
-	if v := m.vers[c.Found]; m.chk.outcome == outcomeNew && v != nil && v.State == items.Available {
-		m.chk.outcome = outcomeWaits
-	}
+	m.chk.found, m.chk.outcome, m.chk.reason = c.Found, c.Outcome, c.Reason
 }
 
 func (m *Part) checksKept() items.Checks {
-	c := items.Checks{LastCheck: m.chk.lastAt, LastSuccess: m.chk.lastSuccess, FailingSince: m.chk.failingSince, Found: m.chk.found}
-	c.Outcome, c.Reason = items.Outcome(items.Claude, m.chk.outcome)
-	if m.chk.notFetched {
-		c.Reason = items.ReasonFetch
+	return items.Checks{LastCheck: m.chk.lastAt, LastSuccess: m.chk.lastSuccess, FailingSince: m.chk.failingSince,
+		Outcome: m.chk.outcome, Reason: m.chk.reason, Found: m.chk.found}
+}
+
+// dropRequests ends what was asked for of the versions that no check goes on with.
+func (m *Part) dropRequests() {
+	for name, v := range m.vers {
+		if v.Asked != nil {
+			v.Asked = nil
+			m.saveVersion(name)
+		}
 	}
-	return c
 }
 
 // dropUnfetched takes away the rows of the versions in that state, which have no
