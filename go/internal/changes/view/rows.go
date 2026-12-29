@@ -522,14 +522,7 @@ func (rd *Reader) folderRow(short string) (FolderRow, []ccsettings.Content, erro
 		row.Sandbox = "off"
 	}
 	row.Model, row.Inbound = read(scalarRow(e, ccModel), "model"), read(scalarRow(e, ccInbound), "inbound")
-	set := rd.c.Settings()
-	if key, ok := values.KeyNamed(rd.c, k.subscribe); ok {
-		of := short
-		if key.Scope() != decl.Folder {
-			of = ""
-		}
-		row.Subscribe = valueJSON(key, set, of)
-	}
+	row.Subscribe, _ = json.Marshal(core.DeliveryOf(rd.c, short).Items)
 	if r, ok := rd.nestboxRow(k.messaging, short); ok {
 		row.Messaging = r.Value
 	}

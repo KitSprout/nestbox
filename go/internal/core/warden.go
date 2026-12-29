@@ -179,6 +179,7 @@ type Warden struct {
 	tokenCounter   func(from, to time.Time) reportdoc.Count
 
 	subscriptionReader func(tx *store.Tx, session string) ([]any, error)
+	deliveryReader     func(folder string) Delivery
 	talkReader         func(tx *store.Tx, folder string) ([]Talk, error)
 	lineTaker          func(folder, mode string) bool
 	modeReader         func(folder string) string

@@ -58,7 +58,7 @@ func (m *Module) eventsPart(r hooktext.Request) hooktext.Piece {
 	if r.Event != eventSessionStart {
 		return hooktext.Piece{}
 	}
-	_, subs, err := events.EffectiveSubscriptions(m.c.Settings(), r.Folder, core.EntryFolder)
+	subs, err := events.ParseSubscriptions(core.DeliveryOf(m.c, r.Folder).Items)
 	if err != nil {
 		m.c.Log().WarnErr("plugin.text", logx.Code(err, "subscribe_invalid"), "the subscriptions of a folder could not be read", "folder", r.Folder)
 		return hooktext.Piece{}

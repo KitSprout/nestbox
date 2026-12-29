@@ -41,6 +41,8 @@ type world struct {
 	loginErr error
 	reads    int
 	busy     map[string]bool
+	// turns are the folders in which nestbox begins turns by itself, as the inbox says.
+	turns map[string]bool
 }
 
 // claudeV is the Claude Code version of every service.
@@ -65,6 +67,7 @@ func (s standIn) Start(c core.Core) error {
 		}
 		return claudecheck.Finding{Capability: name, Result: s.w.keeps}, s.w.keeps != ""
 	}))
+	c.Contribute(core.DeliveryReader(func(folder string) core.Delivery { return core.Delivery{Turns: s.w.turns[folder]} }))
 	for _, f := range c.Facts().Folders() {
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), s.w.busy[f]))
 	}

@@ -133,6 +133,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.ImpactPart(m.impact))
 	c.Contribute(core.SettingPart(m.settingSays))
 	c.Contribute(core.SubscriptionReader(tables.OwnItems))
+	c.Contribute(core.DeliveryReader(m.deliveryOf))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))
 	c.On(core.OnNotify(core.NotifySessionArchived, core.Act, func(any) { m.lookForGone() }))

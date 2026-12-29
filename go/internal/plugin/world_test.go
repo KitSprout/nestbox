@@ -50,6 +50,10 @@ func (s *standIn) Start(c core.Core) error {
 		d.Env = []string{"CLAUDE_CODE_PLUGIN_DIRS=" + c.Layout().NestboxPlugin(s.w.versionOf(folder))}
 	}))
 	c.Contribute(core.SubscriptionReader(func(_ *store.Tx, session string) ([]any, error) { return s.w.own[session], nil }))
+	c.Contribute(core.DeliveryReader(func(folder string) core.Delivery {
+		items, _, _ := events.EffectiveSubscriptions(c.Settings(), folder, core.EntryFolder)
+		return core.Delivery{Items: items}
+	}))
 	c.Contribute(core.TextPart(func(r hooktext.Request) hooktext.Piece {
 		s.w.mu.Lock()
 		defer s.w.mu.Unlock()

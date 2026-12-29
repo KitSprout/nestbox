@@ -16,7 +16,7 @@ import (
 
 // Reads of data one module keeps in its own tables that other modules need.
 // The owning module contributes the reader (SessionReader, FolderReader,
-// SubscriptionReader, TalkReader), so its tables' columns and state values stay its own: a
+// SubscriptionReader, DeliveryReader, TalkReader), so its tables' columns and state values stay its own: a
 // change there is met by its own tests, and the readers' callers see only
 // the types below.
 
@@ -74,6 +74,29 @@ func FolderReader(fn func(tx *store.Tx) (FolderRecords, error)) Part {
 // subscribed to itself, beside its folder's.
 func SubscriptionReader(fn func(tx *store.Tx, session string) ([]any, error)) Part {
 	return Part{func(h *handle) { h.w.subscriptionReader = fn }}
+}
+
+// Delivery is what is set to come into the sessions of a folder or of the entry.
+type Delivery struct {
+	Items []any // the list in effect, as the settings hold it; empty for none
+	// Turns says that nestbox begins turns there by itself, with a line of its own
+	// that the sessions have to take.
+	Turns bool
+}
+
+// DeliveryReader contributes the reader of what comes into a folder's sessions, by
+// the settings in force.
+func DeliveryReader(fn func(folder string) Delivery) Part {
+	return Part{func(h *handle) { h.w.deliveryReader = fn }}
+}
+
+// DeliveryOf is what is set to come into the sessions of the folder; nothing when no
+// module says.
+func DeliveryOf(c Core, folder string) Delivery {
+	if h, ok := c.(*handle); ok && h.w.deliveryReader != nil {
+		return h.w.deliveryReader(folder)
+	}
+	return Delivery{Items: []any{}}
 }
 
 // Talk is one of a folder's sessions as a conversation with the user.
