@@ -88,8 +88,8 @@
     "to": "變更 <change> 停滯"
   },
   "claude_check_failed/doc": {
-    "en": "A Claude Code release could not be used (its signature, size or SHA-256 is wrong), or no update check has succeeded for a long time; nestbox keeps checking. The first kind closes when acknowledged, the second with a successful check.",
-    "to": "某個 Claude Code 版本無法使用（簽章、大小或 SHA-256 不符），或很久沒有成功檢查更新；Nestbox 會繼續檢查。第一種在你確認這個事件後關閉，第二種在檢查成功後關閉。"
+    "en": "A Claude Code release could not be used (its signature, size or SHA-256 is wrong, or its program names another version), or no update check has succeeded for a long time; nestbox keeps checking. The first kind is told once for a release and closes when acknowledged, or once that release has been put right; the second closes with a successful check.",
+    "to": "某個 Claude Code 版本無法使用（簽章、大小或 SHA-256 不符，或程式回報的是另一個版本），或很久沒有成功檢查更新；Nestbox 會繼續檢查。第一種對每個發布只通知一次，在你確認這個事件後，或該發布修正後關閉；第二種在檢查成功後關閉。"
   },
   "claude_check_failed/messages/1": {
     "en": "No successful Claude Code update check since <since>: check the connection to downloads.claude.ai.",

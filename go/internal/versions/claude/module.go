@@ -97,7 +97,7 @@ var (
 		events.Says("", "No successful Claude Code update check since {since:time}.", "Check the connection to downloads.claude.ai."),
 		events.Says(formBadRelease, "Claude Code {version} was not used because its release content is wrong.",
 			"Acknowledge this; nestbox keeps checking for a newer one."),
-		events.Doc("A Claude Code release could not be used (its signature, size or SHA-256 is wrong), or no update check has succeeded for a long time; nestbox keeps checking. The first kind closes when acknowledged, the second with a successful check."))
+		events.Doc("A Claude Code release could not be used (its signature, size or SHA-256 is wrong, or its program names another version), or no update check has succeeded for a long time; nestbox keeps checking. The first kind is told once for a release and closes when acknowledged, or once that release has been put right; the second closes with a successful check."))
 	codeUnavailable = events.Define("claude_unavailable", events.Action, events.Brief("no usable Claude Code"),
 		events.Says(formBelowMinimum, "Claude Code {version} is below the minimum {minimum}, so no service starts.",
 			"Run 'nestbox update run' to take a newer version."),
@@ -169,6 +169,8 @@ type Part struct {
 
 	rep repairs
 	chk checks
+	// wasOff says that the update mode was off when it was last looked at.
+	wasOff bool
 	// silent is, per folder, when the last look at its session
 	// processes found one that never sent a hook signal (zero for none).
 	silent map[string]time.Time
@@ -237,6 +239,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 		return err
 	}
 	m.publishInUse()
+	m.wasOff = m.off()
 	m.resumed = m.ro.Over()
 	if d, err := m.newDist(c); err != nil {
 		c.Log().WarnErr("claude.start", err, "the release site cannot be reached; no download until restart")
@@ -285,7 +288,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 		}))
 	}
 	for _, v := range m.vers {
-		if v.State == items.Downloading && v.Asked != nil {
+		if v.Asked != nil {
 			// The warden before was replaced, as by nestbox's own update, while
 			// it took the version that somebody asked for.
 			c.At(c.Now(), core.Act, "claude.asked", func() { m.check(true) })
@@ -412,7 +415,7 @@ func (m *Part) setVersion(name, state, reason string) {
 		m.vers[name] = v
 	}
 	v.State, v.Reason, v.HeldBy = state, reason, ""
-	if state == items.Held {
+	if state == items.Held || state == items.Refused {
 		v.HeldBy = m.c.Version()
 	}
 	m.saveVersion(name)

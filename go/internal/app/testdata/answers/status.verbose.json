@@ -214,6 +214,9 @@
   },
   "claude_logs_outside": null,
   "claude_update": {
+    "last_found": "2.1.353",
+    "last_outcome": "switching",
+    "last_reason": null,
     "mode": "auto",
     "rollout": "canary",
     "waiting": "2.1.353"

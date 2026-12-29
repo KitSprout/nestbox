@@ -64,7 +64,7 @@ func (m *Part) checkFiles() {
 	inUse := m.inUse()
 	var ts []target
 	for name, v := range m.vers {
-		if v.State == items.Downloading || v.State == items.Bad && !slices.Contains(inUse, name) {
+		if v.State == items.Downloading || v.State == items.Refused || v.State == items.Bad && !slices.Contains(inUse, name) {
 			continue
 		}
 		ts = append(ts, target{Version: name, Exe: m.c.Layout().ClaudeExe(name), Link: m.c.Layout().ClaudeLink(name),

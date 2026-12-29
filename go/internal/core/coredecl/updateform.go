@@ -19,7 +19,9 @@ type UpdateForm struct {
 type UpdateChecks struct {
 	Mode          string `json:"mode" doc:"auto or off"`
 	LastCheckAt   string `json:"last_check_at" doc:"when it last checked for a new version; null before the first time" is:"time or empty"`
-	LastOutcome   string `json:"last_outcome" doc:"what that check found, as a code; null before the first time" is:"text or null"`
+	LastOutcome   string `json:"last_outcome" doc:"how its updates stand: up_to_date, new_version, switching (a switch is under way), waiting (an update by itself does not take the version), refused (its content is wrong, or it is below the lowest version allowed), bad (it did not run here), held (something stands against its use), check_failed, or not_checked"`
+	LastReason    string `json:"last_reason" doc:"why, as a code, such as conversion, bad_signature or no_hook_signal; null when there is none" is:"text or null"`
+	LastFound     string `json:"last_found" doc:"the version that is about, one not yet in use; null when there is none" is:"text or null"`
 	LastSuccessAt string `json:"last_success_at" doc:"when a check last succeeded; null before the first time" is:"time or empty"`
 	CheckWarning  bool   `json:"check_warning" doc:"whether the checks have failed for long"`
 }

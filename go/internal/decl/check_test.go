@@ -96,6 +96,16 @@ func TestCheckSaysEachRefusalInItsWords(t *testing.T) {
 		{"a kind of service twice", func(d *Decl) {
 			d.ServiceKind(ServiceKind{Name: "run", Doc: "A run."}, ServiceKind{Name: "run", Doc: "Again."})
 		}, []string{`kind of service "run" is declared by m and m`}},
+		{"a kind of version that says all of it", func(d *Decl) {
+			d.VersionKind(VersionKind{Name: "tool", Program: "Tool", Doc: "From its site.", Back: "the one before"})
+		}, nil},
+		{"a kind of version that says nothing", func(d *Decl) { d.VersionKind(VersionKind{Name: "Tool"}) }, []string{
+			`kind of version "Tool": not a lowercase name`, `kind of version "Tool": the description must be one sentence starting with a capital letter`,
+			`kind of version "Tool": it must say what the texts call it and what it goes back to`}},
+		{"a kind of version twice", func(d *Decl) {
+			k := VersionKind{Name: "tool", Program: "Tool", Doc: "From its site.", Back: "the one before"}
+			d.VersionKind(k, k)
+		}, []string{`kind of version "tool" is declared by m and m`}},
 		{"a delivery way that says all of it", func(d *Decl) { d.DeliveryWay(way(func(*DeliveryWay) {})) }, nil},
 		{"a delivery way's name", func(d *Decl) { d.DeliveryWay(way(func(w *DeliveryWay) { w.Name = "At once" })) },
 			[]string{`delivery way "At once": not a lowercase name`}},

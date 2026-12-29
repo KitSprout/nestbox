@@ -25,13 +25,13 @@ func (m *Part) update(r *core.UpdateRequest) {
 	if !r.Now {
 		state := m.updateState()
 		state["in_use"] = m.active
-		r.AnswerRow(items.Module, "claude", m.summary(), state, coredecl.UpdateRow{Program: "Claude Code", Version: m.active,
+		r.AnswerRow(items.Module, "claude", m.summary(), state, coredecl.UpdateRow{Program: items.OfClaude.Program, Version: m.active,
 			Channel: m.channelShown(), Mode: keyMode.Get(m.c.Settings()), LastCheck: m.chk.lastAt, State: m.stateWords()})
 		return
 	}
 	by := asked.By(m.c, r)
 	for name, v := range m.vers {
-		if v.State == items.Downloading {
+		if v.State == items.Downloading || v.Asked != nil {
 			v.Asked = join(v.Asked, r.Args.Now, &by)
 			m.saveVersion(name)
 		}
@@ -58,8 +58,12 @@ func (m *Part) update(r *core.UpdateRequest) {
 		return
 	}
 	text := "Claude Code is being checked for a new version." // the check reads the channel first, so it is not named here
-	if v := m.vers[m.chk.found]; v != nil && v.Reason == reasonCapability && m.leftOut(m.chk.found, v, true) {
-		text += " " + m.chk.found + ", found before, is not used: " + m.lacks(m.chk.found) + "."
+	if v := m.vers[m.chk.found]; v.SetAside() && lower(m.active, m.chk.found) {
+		if s := m.setAside(m.chk.found, v); m.leftOut(m.chk.found, v, true) {
+			text += " " + s.Text() + "."
+		} else {
+			text += " " + s.Again()
+		}
 	}
 	r.AnswerState(items.Module, "claude", text,
 		map[string]any{"checking": true, "started": true})
@@ -88,180 +92,182 @@ func (m *Part) channelShown() string {
 }
 
 // summary is the version state in one line: the version in use, the
-// channel followed, the update mode, the last check and a switch under way.
+// channel followed, the update mode, the last check and how the updates stand.
 func (m *Part) summary() string {
 	s := fmt.Sprintf("Claude Code %s in use; channel %s, update mode %s, ", m.active, m.channelShown(), keyMode.Get(m.c.Settings()))
 	if m.chk.lastAt.IsZero() {
-		s += "not checked yet"
-	} else {
-		s += "last check " + m.chk.lastAt.Local().Format(textTime)
-		if m.chk.outcome != "" {
-			s += " (" + m.wordsFor(m.chk.outcome) + ")"
-		}
+		return s + m.stateWords() + "."
 	}
+	return s + "last check " + m.chk.lastAt.Local().Format(textTime) + " (" + m.stateWords() + ")."
+}
+
+// stateWords is how Claude Code's updates stand in a few words.
+func (m *Part) stateWords() string { return m.standing().Text() }
+
+// standing is how Claude Code's updates stand by now: a switch under way, else what
+// the last check found, and what has become of the version it found since.
+func (m *Part) standing() coredecl.Standing {
 	if !m.ro.Over() {
-		stage, ok := stageWords[string(m.ro.Stage)]
-		if !ok {
-			stage = string(m.ro.Stage)
+		s := coredecl.Standing{Outcome: coredecl.OutcomeSwitching, Version: m.ro.Version, Stage: string(m.ro.Stage)}
+		if m.ro.Stage == rollout.Canary {
+			s.Stage = items.OfClaude.Trial
 		}
-		s += fmt.Sprintf("; switching to %s (%s)", m.ro.Version, stage)
+		return s
 	}
-	return s + "."
+	found := m.chk.found
+	v, s := m.vers[found], coredecl.Standing{Outcome: m.chk.outcome, Reason: m.chk.reason, Version: found}
+	switch s.Outcome {
+	case "", coredecl.OutcomeNotChecked:
+		return coredecl.Standing{Outcome: coredecl.OutcomeNotChecked}
+	case coredecl.OutcomeCheckFailed:
+		return coredecl.Standing{Outcome: s.Outcome, Reason: s.Reason}
+	}
+	switch {
+	case !lower(m.active, found):
+		if belowMinimum(m.active) { // also where the channel has no newer one
+			return m.belowTheMinimum(m.active)
+		}
+		return coredecl.Standing{Outcome: coredecl.OutcomeUpToDate}
+	case v.SetAside() && v.Asked == nil: // else it is being fetched once more
+		return m.setAside(found, v)
+	case s.Outcome == coredecl.OutcomeRefused && s.Reason == coredecl.ReasonBelowMinimum:
+		return m.belowTheMinimum(found)
+	}
+	return coredecl.Standing{Outcome: coredecl.OutcomeNewVersion, Version: found}
 }
 
-// stateWords is how Claude Code's updates stand in a few words: a switch
-// under way, else the last check's outcome.
-func (m *Part) stateWords() string {
-	if !m.ro.Over() {
-		stage, ok := stageShort[string(m.ro.Stage)]
-		if !ok {
-			stage = string(m.ro.Stage)
-		}
-		return "switching to " + m.ro.Version + ", " + stage
+// setAside is the standing of a version set aside; its state is the word for it.
+func (m *Part) setAside(name string, v *items.Item) coredecl.Standing {
+	s := coredecl.Standing{Outcome: v.State, Version: name, Reason: v.Reason}
+	if v.State == items.Held && v.Reason == reasonCapability {
+		s.Detail = m.lacks(name)
 	}
-	if m.chk.lastAt.IsZero() {
-		return "not checked yet"
-	}
-	return m.outcomeText()
+	return s
 }
 
-// outcomeText is the last check's outcome in words as it stands by now: the
-// version it found may since have become the one in use, or not have made it.
-func (m *Part) outcomeText() string {
-	words := m.wordsFor(m.chk.outcome)
-	found, err := claudecli.ParseVersion(m.chk.found)
-	if err != nil || m.chk.outcome != outcomeNew && m.chk.outcome != outcomeWaits && m.chk.outcome != outcomeUpToDate {
-		return words
+// belowTheMinimum is the standing of a version below the lowest one allowed: that of
+// nestbox, or the one that the user's own settings give.
+func (m *Part) belowTheMinimum(version string) coredecl.Standing {
+	s := coredecl.Standing{Outcome: coredecl.OutcomeRefused, Version: version, Reason: coredecl.ReasonBelowMinimum}
+	if belowMinimum(version) {
+		s.Detail = "below " + claudecli.MinVersion.String() + ", the lowest version that nestbox runs"
 	}
-	if cur, err := claudecli.ParseVersion(m.active); err == nil && !cur.Less(found) {
-		return m.wordsFor(outcomeUpToDate)
-	}
-	switch v := m.vers[m.chk.found]; {
-	case v == nil && m.chk.notFetched:
-		return "download failed"
-	case v == nil, v.State == items.Available:
-		return words
-	case v.State == items.Held && v.Reason == reasonCapability:
-		if lacks := m.lacks(m.chk.found); lacks != "" {
-			return "newest version not used: " + lacks
-		}
-	case v.State == items.Held:
-		return "newest version rolled back"
-	case v.State == items.Bad && v.Reason == reasonUnverified:
-		return "newest version refused"
-	case v.State == items.Bad:
-		return "newest version failed its trial"
-	}
-	return outcomeWords[outcomeNew]
-}
-
-// stageShort writes a rollout's stage after the version switched to.
-var stageShort = map[string]string{"canary": "one folder first", "rollout": "every folder", "rollback": "rolling back"}
-
-// outcomeWords and stageWords write a check's outcome and a rollout's stage
-// in words; the JSON keeps the codes.
-var (
-	outcomeWords = map[string]string{"up_to_date": "up to date", "new_version": "a new version found",
-		"new_version_waits": "a new version found",
-		"below_minimum":     "below the minimum", "failed": "failed"}
-	stageWords = map[string]string{"canary": "tried on one folder first", "rollout": "on every folder", "rollback": "rolling back"}
-)
-
-// wordsFor is an outcome in words. A version that nestbox does not run is not
-// up to date, also where the channel has no newer one.
-func (m *Part) wordsFor(outcome string) string {
-	if outcome == outcomeUpToDate && belowMinimum(m.active) {
-		outcome = outcomeBelowMin
-	}
-	if w, ok := outcomeWords[outcome]; ok {
-		return w
-	}
-	return outcome
+	return s
 }
 
 // textTime is how a text writes a time: the host's zone, to the minute,
 // with its offset, as every other view.
 const textTime = "2006-01-02 15:04"
 
-// reasonUnverified marks a release refused at verification; update now does
-// not try it again.
-const reasonUnverified = "unverified"
-
 // reasonCapability marks a version held since it lacks something that the services
 // cannot do without. What that is stands with what the version can do.
 const reasonCapability = "capability"
 
 // take downloads, verifies and rolls out a version newer than the one in
-// use and not below the floor, and returns the check's outcome. A bad
-// version is not tried again by itself and a held one not while the same
-// nestbox holds it; update now (requested) tries either once more, except a
-// release refused at verification. One held for what it lacks is tried again once
-// the settings no longer need that, and by update now no sooner.
-func (m *Part) take(name, minimum string, requested bool) string {
+// use and not below the floor, and returns the check's outcome with its reason. A bad
+// version is not tried again by itself, a held or refused one not while the same
+// nestbox set it aside; update now (requested) tries each once more. One held for
+// what it lacks is tried again once the settings no longer need that, and by update
+// now no sooner; a refused one by itself too once the site has something else for it.
+func (m *Part) take(name, minimum string, requested bool) (outcome, reason string) {
 	want, err := claudecli.ParseVersion(name)
 	if err != nil {
 		m.c.Log().Warn("claude.check", "unreadable_version", "the channel names an unreadable version",
 			"version", name)
-		return outcomeFailed
+		return coredecl.OutcomeCheckFailed, coredecl.ReasonCheckFailed
 	}
 	if cur, err := claudecli.ParseVersion(m.active); err == nil && !cur.Less(want) {
-		return outcomeUpToDate // nestbox never downgrades
+		return coredecl.OutcomeUpToDate, "" // nestbox never downgrades
 	}
 	if below(name, minimum) {
 		m.c.Log().Info("claude.check", "a version below the minimum is left out", "version", name,
 			"minimum", floor(minimum).String())
-		return outcomeBelowMin
+		return coredecl.OutcomeRefused, coredecl.ReasonBelowMinimum
 	}
-	if v := m.vers[name]; v != nil && m.leftOut(name, v, requested) {
+	v := m.vers[name]
+	requested = requested || m.takeBy != nil || v != nil && v.Asked != nil // or asked for while the check ran
+	if v != nil && m.leftOut(name, v, requested) {
 		m.c.Log().Info("claude.check", "a version not to be tried again is left out", "version", name,
 			"state", v.State, "reason", v.Reason, "lacks", m.lacks(name))
-		return outcomeUpToDate
+		if v.State == items.Refused && m.ro.Over() && !m.taking.Load() {
+			m.lookAgain(name, minimum)
+		}
+		return v.State, v.Reason
 	}
 	if !m.ro.Over() || m.taking.Load() {
-		if m.vers[name] == nil {
+		if v == nil {
 			m.dropUnfetched(items.Available)
 			m.setVersion(name, items.Available, "")
 		}
-		return outcomeWaits
+		return coredecl.OutcomeNewVersion, ""
 	}
 	m.taking.Store(true)
-	if m.vers[name] == nil {
-		m.vers[name] = &items.Item{}
+	if v == nil {
+		v = &items.Item{}
+		m.vers[name] = v
 	}
-	v := m.vers[name]
+	ask := v.Asked
 	for _, x := range m.vers { // a fetch that ended with the warden before, of a version passed over since
-		if x.State == items.Downloading && x.Asked != nil {
-			v.Asked = join(v.Asked, x.Asked.Now, x.Asked.By)
+		if x != v && x.Asked != nil {
+			ask = join(ask, x.Asked.Now, x.Asked.By)
 		}
 	}
-	if requested || m.takeBy != nil { // or asked for while the check ran
-		v.Asked = join(v.Asked, m.takeNow, m.takeBy)
+	if requested {
+		ask = join(ask, m.takeNow, m.takeBy)
 	}
 	m.write(func(*store.Tx) error {
+		m.dropRequests()
 		m.dropUnfetched(items.Available)
 		m.dropUnfetched(items.Downloading)
-		m.vers[name] = v
-		m.setVersion(name, items.Downloading, "")
+		m.vers[name], v.Asked = v, ask
+		if v.SetAside() { // it stays so until it has been tried once more
+			m.saveVersion(name)
+		} else {
+			m.setVersion(name, items.Downloading, "")
+		}
 		return nil
 	})
 	core.Go(m.c, "claude.take", 0, want, m.fetch, func(r fetched, err error) {
 		m.taking.Store(false)
 		m.fetched(name, r, err)
 	})
-	return outcomeNew
+	return coredecl.OutcomeNewVersion, ""
 }
 
 // leftOut says that a version set aside is not to be tried again now.
 func (m *Part) leftOut(name string, v *items.Item, requested bool) bool {
 	switch {
 	case v.State == items.Bad:
-		return !requested || v.Reason == reasonUnverified
-	case v.State != items.Held || v.HeldBy != m.c.Version():
+		return !requested
+	case v.State != items.Held && v.State != items.Refused || v.HeldBy != m.c.Version():
 		return false
-	case v.Reason == reasonCapability:
+	case v.State == items.Held && v.Reason == reasonCapability:
 		return m.lacks(name) != ""
 	}
 	return !requested
+}
+
+// lookAgain reads whether the site still has for a refused version what it was refused
+// with; where it has something else, the version is taken as one just found. The
+// executable is not fetched for it.
+func (m *Part) lookAgain(name, minimum string) {
+	m.taking.Store(true)
+	core.Go(m.c, "claude.refused", 0, name, m.dist.Mark, func(mark string, err error) {
+		m.taking.Store(false)
+		v := m.vers[name]
+		switch {
+		case err != nil:
+			m.c.Log().WarnErr("claude.refused", err, "whether a refused version was put right could not be read; tried at the next check",
+				"version", name)
+		case v != nil && mark != v.SHA:
+			m.c.Log().Info("claude.refused", "a refused version was published anew", "version", name)
+			m.setVersion(name, items.Available, "")
+		}
+		if v == nil || v.State != items.Refused || m.takeBy != nil { // or update now came meanwhile
+			m.chk.outcome, m.chk.reason = m.take(name, minimum, false)
+		}
+		m.checkEnds(true)
+	})
 }
 
 // lacks says what a version lacks that the services need by the settings in
@@ -312,6 +318,7 @@ func (m *Part) holdLacking() {
 
 type fetched struct {
 	inst download.Installed
+	mark string // tells what the site had for the version
 	// found is what the version can do of what a service needs, for the module
 	// that keeps it.
 	found []claudecheck.Finding
@@ -321,19 +328,32 @@ type fetched struct {
 // in the background, opening no service; it runs in a worker.
 func (m *Part) fetch(ctx context.Context, want claudecli.Version) (fetched, error) {
 	man, err := m.dist.Manifest(ctx, want.String())
+	r := fetched{mark: man.Mark}
 	if err != nil {
-		return fetched{}, err
+		return r, err
 	}
-	inst, err := m.dist.Install(ctx, man)
+	if r.inst, err = m.dist.Install(ctx, man); err != nil {
+		return r, err
+	}
+	cl, err := m.newClaude(m.c, r.inst.Exe)
 	if err != nil {
-		return fetched{}, err
+		return r, err
 	}
-	cl, err := m.newClaude(m.c, inst.Exe)
-	if err != nil {
-		return fetched{inst: inst}, err
+	r.found, err = claudecheck.Examine(ctx, cl, r.inst.Exe, want, m.c.Log())
+	return r, err
+}
+
+// refusedAs is the code that a version is refused with after err: the site gave it
+// whole, and it is wrong. "" for anything else, which says nothing of the version: the
+// network, this host, or a program that did not start or gave an error.
+func refusedAs(err error) string {
+	if errors.Is(err, claudecheck.ErrOtherVersion) {
+		return download.RefusedUnreadable
 	}
-	found, err := claudecheck.Examine(ctx, cl, inst.Exe, want, m.c.Log())
-	return fetched{inst: inst, found: found}, err
+	if errors.Is(err, claudecheck.ErrUnverified) {
+		return ""
+	}
+	return download.RefusedAs(err)
 }
 
 // fetched records the download's outcome. What a verified version can do is
@@ -342,42 +362,54 @@ func (m *Part) fetch(ctx context.Context, want claudecli.Version) (fetched, erro
 // lost.
 func (m *Part) fetched(name string, r fetched, err error) {
 	m.takeNow, m.takeBy = false, nil
-	v := m.vers[name]
 	if err == nil {
 		m.taking.Store(true)
 		m.took = &r
 		m.c.Notify(core.NotifyClaudeChecked, core.ClaudeChecked{Version: name, Found: r.found})
 		return
 	}
-	v.Asked = nil
-	m.chk.notFetched = m.chk.found == name && !errors.Is(err, claudecheck.ErrUnverified)
-	defer m.saveState()
-	switch {
-	case download.KindOf(err) == download.Content && !errors.Is(err, claudecheck.ErrUnverified):
-		// Wrong release content: nothing is placed, the version in use stays.
-		delete(m.vers, name)
-		defer m.wantedLook()
-		defer m.tellVersions()
-		m.write(func(*store.Tx) error {
-			m.saveVersion(name)
-			m.c.Emit(codeCheckFailed, events.Occurrence{Key: name, Form: formBadRelease,
-				Fields: map[string]string{"version": name, "error": err.Error()}})
-			return nil
-		})
-		return
-	case errors.Is(err, claudecheck.ErrUnverified):
-		m.c.Log().WarnErr("claude.verify", err, "a new Claude Code version failed its verification", "version", name)
-		m.setVersion(name, items.Bad, reasonUnverified)
-		m.wantedLook()
-		return
-	default:
-		m.c.Log().WarnErr("claude.take", err, "a new Claude Code version could not be taken; tried at the next check",
-			"version", name)
-		delete(m.vers, name)
-		m.saveVersion(name)
-		m.tellVersions()
-		m.wantedLook()
+	if code := refusedAs(err); code != "" {
+		m.refuse(name, code, r.mark, err)
+	} else {
+		m.notTaken(name, err)
 	}
+	m.tellVersions()
+	m.saveState()
+	m.scheduleCheck()
+	m.wantedLook()
+}
+
+// refuse sets a version aside whose release is wrong, with the mark of what the site
+// had for it. It is told once; also where update now has found it as it was.
+func (m *Part) refuse(name, code, mark string, err error) {
+	v := m.vers[name]
+	told := v.State == items.Refused && v.Reason == code && v.SHA == mark && v.HeldBy == m.c.Version()
+	m.c.Log().WarnErr("claude.refused", err, "a new Claude Code version was refused", "version", name, "reason", code)
+	v.Asked, v.SHA = nil, mark
+	m.chk.outcome, m.chk.reason = coredecl.OutcomeRefused, code
+	m.checkSucceeded()
+	m.write(func(*store.Tx) error {
+		m.setVersion(name, items.Refused, code)
+		if !told {
+			m.c.Emit(codeCheckFailed, events.Occurrence{Key: name, Form: formBadRelease,
+				Fields: map[string]string{"version": name, "reason": code, "error": err.Error()}})
+		}
+		return nil
+	})
+}
+
+// notTaken ends a try that says nothing of the version: it is tried again at the next
+// check. One set aside before stays so.
+func (m *Part) notTaken(name string, err error) {
+	m.c.Log().WarnErr("claude.take", err, "a new Claude Code version could not be taken; tried at the next check", "version", name)
+	m.checkFailed(err)
+	m.chk.notFetched = m.chk.found == name
+	if v := m.vers[name]; v.SetAside() {
+		v.Asked = nil
+	} else {
+		delete(m.vers, name)
+	}
+	m.saveVersion(name)
 }
 
 // taken starts the rollout of a version just verified, once what it can do is
@@ -396,10 +428,14 @@ func (m *Part) taken(data any) {
 		want, v.Asked = *v.Asked, nil
 	}
 	v.SHA, v.VerifiedAt = r.inst.SHA256, m.c.Now()
+	m.checkSucceeded()
+	m.judgeChecks()
+	m.c.Resolve(codeCheckFailed, "", name) // it was refused before, and is right now
 	if lacking := claudecheck.Lacking(m.needs(m.c.Settings()), claudecheck.In(r.found)); len(lacking) > 0 {
 		m.setVersion(name, items.Held, reasonCapability)
 		m.c.Log().Warn("claude.verify", "capability", "a new Claude Code version lacks what the services need and is not used",
 			"version", name, "lacks", claudecheck.Lacks(lacking))
+		m.saveState()
 		m.tellVersions()
 		m.wantedLook()
 		return

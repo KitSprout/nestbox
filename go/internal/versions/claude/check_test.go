@@ -71,7 +71,7 @@ func TestTheAutoModeChecksEveryIntervalWithoutBeingAsked(t *testing.T) {
 		t.Fatalf("a %q after the periodic check", e.exeOf("a"))
 	}
 	u := e.claudeUpdate()
-	if u["mode"] != "auto" || u["channel"] != "latest" || u["last_outcome"] != outcomeNew || u["last_check_at"] == "" {
+	if u["mode"] != "auto" || u["channel"] != "latest" || u["last_outcome"] != coredecl.OutcomeSwitching || u["last_check_at"] == "" {
 		t.Fatalf("claude_update %+v", u)
 	}
 }
@@ -119,7 +119,7 @@ func TestTheChannelFollowsAutoUpdatesChannelAndNothingBelowTheFloorIsTaken(t *te
 	userSettings(t, e.Layout, `{"autoUpdatesChannel": "stable", "minimumVersion": "2.1.353"}`)
 	latest := e.site.Hits("/latest")
 	e.updateNow()
-	if e.claudeUpdate()["channel"] != "stable" || e.claudeUpdate()["last_outcome"] != outcomeBelowMin {
+	if e.claudeUpdate()["channel"] != "stable" || e.claudeUpdate()["last_outcome"] != coredecl.OutcomeRefused {
 		t.Fatalf("claude_update %+v", e.claudeUpdate())
 	}
 	if e.site.Hits("/2.1.352/manifest.json") != 0 || e.site.Hits("/latest") != latest {
@@ -152,7 +152,7 @@ func TestFailingChecksPastTheLimitOpenOneEventThatASuccessCloses(t *testing.T) {
 		}
 		return n
 	}
-	if open() != 1 || e.claudeUpdate()["check_warning"] != true || e.claudeUpdate()["last_outcome"] != outcomeFailed {
+	if open() != 1 || e.claudeUpdate()["check_warning"] != true || e.claudeUpdate()["last_outcome"] != coredecl.OutcomeCheckFailed {
 		t.Fatalf("open %d claude_update %+v", open(), e.claudeUpdate())
 	}
 	e.site.SetChannel("latest", oldV)
@@ -340,7 +340,7 @@ func TestAnUnreadableUserSettingsFileFallsBackToLatestAndTheCheckGoesOn(t *testi
 	e.publish(newV)
 	userSettings(t, e.Layout, `{"autoUpdatesChannel": "stable",`)
 	e.updateNow()
-	if e.claudeUpdate()["last_outcome"] == outcomeFailed || e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+	if e.claudeUpdate()["last_outcome"] == coredecl.OutcomeCheckFailed || e.exeOf("a") != e.Layout.ClaudeExe(newV) {
 		t.Fatalf("claude_update %+v, a %q", e.claudeUpdate(), e.exeOf("a"))
 	}
 }
@@ -495,7 +495,7 @@ func TestAHostThatSleepsChecksByTheCalendar(t *testing.T) {
 	e.publish(newV)
 	e.Clock.Sleep(time.Hour)
 	e.Advance(time.Minute)
-	if u := e.claudeUpdate(); u["last_outcome"] != outcomeNew {
+	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeSwitching {
 		t.Fatalf("a minute after a sleep of the check interval: %+v", u)
 	}
 }
@@ -520,12 +520,12 @@ func TestACheckThatFallsDueInASleepWhileAnotherRunsWaitsForIt(t *testing.T) {
 	e.m.taking.Store(true) // a download of update now, as the lid is closed
 	e.Clock.Sleep(3 * time.Hour)
 	e.Advance(5 * time.Minute) // a loop kept busy fails the harness
-	if u := e.claudeUpdate(); u["last_outcome"] == outcomeNew {
+	if u := e.claudeUpdate(); u["last_outcome"] == coredecl.OutcomeSwitching {
 		t.Fatalf("a check ran beside another: %+v", u)
 	}
 	e.m.taking.Store(false)
 	e.Advance(time.Minute)
-	if u := e.claudeUpdate(); u["last_outcome"] != outcomeNew {
+	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeSwitching {
 		t.Fatalf("a minute after the other ended: %+v", u)
 	}
 }
@@ -536,12 +536,12 @@ func TestACheckThatFailedIsTriedAgainAfterAnHour(t *testing.T) {
 	// The host wakes and its network is not back yet: the site is not reached.
 	e.Clock.Sleep(24 * time.Hour)
 	e.Advance(time.Minute)
-	if u := e.claudeUpdate(); u["last_outcome"] != outcomeFailed {
+	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeCheckFailed {
 		t.Fatalf("the check after the sleep: %+v", u)
 	}
 	e.publish(newV)
 	e.Advance(time.Hour)
-	if u := e.claudeUpdate(); u["last_outcome"] != outcomeNew {
+	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeSwitching {
 		t.Fatalf("an hour after a check that failed: %+v", u)
 	}
 }

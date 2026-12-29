@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/releases"
 	"nestbox/internal/versions/items"
@@ -18,17 +19,24 @@ type In struct {
 	Src     *releases.Source
 	Exts    installed.Files // the installed extensions
 	Running string
-	Oldest  string            // the lowest version of a running part; "" when none is known
-	Skip    map[string]string // version -> its state, for refused and bad versions
-	Want    string            // the one version looked for; "" for the highest
+	Oldest  string // the lowest version of a running part; "" when none is known
+	// Skip are the versions set aside, refused or bad. A refused one is passed over
+	// only while the site has for it what it was refused with.
+	Skip map[string]Aside
+	Want string // the one version looked for; "" for the highest
 }
+
+// Aside is a version set aside: its state, the reason, and for a refused one the mark
+// of what the site had for it.
+type Aside struct{ State, Reason, Mark string }
 
 // Out is what was found.
 type Out struct {
 	// Version is the release taken by itself, with the services running, and
-	// Outcome what became of it; both "" when only Waiting was found.
-	Version, Outcome string
-	Refused          *releases.RefusedError
+	// Outcome what became of it, a word of coredecl's with its Reason; all ""
+	// when only Waiting was found.
+	Version, Outcome, Reason string
+	Refused                  *releases.RefusedError
 	// Take is the release to take by itself, whose outcome is not known yet.
 	Take *releases.Contents
 	// Waiting is the highest release when it needs a conversion.
@@ -36,13 +44,6 @@ type Out struct {
 	// Gone: the version wanted is not on the site.
 	Gone bool
 }
-
-// The outcomes of a check that the choice gives; the nestbox part has the others.
-const (
-	OutcomeCurrent = "current" // no newer release
-	OutcomeRefused = "refused" // the newest release failed verification
-	OutcomeBad     = "bad"     // the newest release failed its trial before
-)
 
 // Conversion is a release that this host does not come to with its services
 // running: some part of nestbox that runs here is below its
@@ -63,13 +64,9 @@ type Conversion struct {
 	Extensions bool
 }
 
-const (
-	// DataTooOld: the release does not convert this version's data, and no
-	// release between does.
-	DataTooOld = "data_too_old"
-	// ReasonConversion is why a release waits for the user.
-	ReasonConversion = "conversion"
-)
+// DataTooOld: the release does not convert this version's data, and no release
+// between does.
+const DataTooOld = "data_too_old"
 
 // converts says whether this host comes to the release c only by a
 // conversion.
@@ -91,7 +88,7 @@ func Below(oldest, minimum string) bool {
 func Find(ctx context.Context, in In) (Out, error) {
 	list, err := in.Src.List(ctx)
 	if errors.Is(err, releases.ErrNoRelease) {
-		return Out{Outcome: OutcomeCurrent}, nil
+		return Out{Outcome: coredecl.OutcomeUpToDate}, nil
 	}
 	if err != nil {
 		return Out{}, err
@@ -109,9 +106,9 @@ func Find(ctx context.Context, in In) (Out, error) {
 		if releases.ValidVersion(in.Running) && releases.Compare(r.Version, in.Running) <= 0 {
 			break
 		}
-		state := in.Skip[r.Version]
-		if state == items.Refused {
-			return Out{Version: r.Version, Outcome: OutcomeRefused, Waiting: waits}, nil
+		aside := in.Skip[r.Version]
+		if aside.State == items.Refused && in.asRefused(ctx, r, aside) {
+			return Out{Version: r.Version, Outcome: coredecl.OutcomeRefused, Reason: aside.Reason, Waiting: waits}, nil
 		}
 		c, err := read(ctx, r)
 		if err != nil {
@@ -122,7 +119,7 @@ func Find(ctx context.Context, in In) (Out, error) {
 		if in.converts(c) {
 			switch {
 			case waits != nil || badWaits != "": // only the highest counts
-			case state == items.Bad:
+			case aside.State == items.Bad:
 				badWaits = r.Version
 			default:
 				if waits, err = byWay(ctx, in, read, list, c); err != nil {
@@ -131,8 +128,8 @@ func Find(ctx context.Context, in In) (Out, error) {
 			}
 			continue
 		}
-		if state == items.Bad {
-			return Out{Version: r.Version, Outcome: OutcomeBad, Waiting: waits}, nil
+		if aside.State == items.Bad {
+			return Out{Version: r.Version, Outcome: coredecl.OutcomeBad, Waiting: waits}, nil
 		}
 		return Out{Version: r.Version, Take: &c, Waiting: waits}, nil
 	}
@@ -140,9 +137,16 @@ func Find(ctx context.Context, in In) (Out, error) {
 	case waits != nil:
 		return Out{Waiting: waits}, nil
 	case badWaits != "":
-		return Out{Version: badWaits, Outcome: OutcomeBad}, nil
+		return Out{Version: badWaits, Outcome: coredecl.OutcomeBad}, nil
 	}
-	return Out{Version: list[0].Version, Outcome: OutcomeCurrent}, nil
+	return Out{Version: list[0].Version, Outcome: coredecl.OutcomeUpToDate}, nil
+}
+
+// asRefused says whether the site still has for a refused release what it was refused
+// with; so it does where that cannot be read now, which is told by the next check.
+func (in In) asRefused(ctx context.Context, r releases.Release, a Aside) bool {
+	mark, err := in.Src.Mark(ctx, r)
+	return err != nil || mark == a.Mark
 }
 
 // reader reads what a release signs about itself, each release once.
@@ -201,7 +205,7 @@ func byWay(ctx context.Context, in In, read func(context.Context, releases.Relea
 func RefusedOr(r releases.Release, err error) (Out, error) {
 	var ref *releases.RefusedError
 	if errors.As(err, &ref) {
-		return Out{Version: r.Version, Outcome: OutcomeRefused, Refused: ref}, nil
+		return Out{Version: r.Version, Outcome: coredecl.OutcomeRefused, Reason: ref.Reason, Refused: ref}, nil
 	}
 	return Out{Version: r.Version}, err
 }
