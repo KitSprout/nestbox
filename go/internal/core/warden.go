@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"runtime"
 	"slices"
 	"sync/atomic"
@@ -70,6 +72,9 @@ type Options struct {
 	// before a conversion: the new version has passed, or the switch has ended.
 	// It may be called more than once.
 	Passed func()
+	// WaysOut says what the user can do about a database that a later version wrote; nil:
+	// nothing is said.
+	WaysOut func(*store.NewerError) string
 	// BeforeSocket is called once with the settings in force, before the first
 	// answer to anybody: the stored data stays as it is by then.
 	BeforeSocket func(*settings.Set)
@@ -133,11 +138,12 @@ type Warden struct {
 	started bool
 	closed  bool
 
-	db    *store.DB
-	ev    *events.Store
-	newer *store.NewerError // set: the database is for a newer reader; nothing is managed
-	older *store.OlderError // set: the stored data is of an earlier form, or lost with copies that cannot be read; nothing is managed
-	set   *settings.Set
+	db      *store.DB
+	ev      *events.Store
+	newer   *store.NewerError // set: the database is for a newer reader; nothing is managed
+	waysOut string            // beside newer: what the user can do
+	older   *store.OlderError // set: the stored data is of an earlier form, or lost with copies that cannot be read; nothing is managed
+	set     *settings.Set
 	// read: the settings files gave a reading at some time; unread: they gave none
 	// since the start, so set is the defaults and nothing is changed by them.
 	read, unread bool
@@ -320,7 +326,7 @@ func (w *Warden) Start(ctx context.Context) error {
 	case errors.As(err, &older):
 		w.older = older
 		if older.Copies != "" {
-			w.copiesAgain()
+			w.endsOnce("copies_unread", func() bool { return store.CopiesUnread(w.o.Layout) == nil })
 		}
 		w.log.Warn("core.start", older.Code(), "the stored data is not converted, nor begun anew, at a start; managing nothing",
 			"written_by", older.WrittenBy, "form", older.Form, "reader", older.Reader)
@@ -332,6 +338,13 @@ func (w *Warden) Start(ctx context.Context) error {
 		w.log.Warn("core.start", "database_newer", "the database was written for a newer nestbox; managing nothing",
 			"written_by", newer.WrittenBy, "min_reader", newer.MinReader, "reader", newer.Reader)
 		w.connect()
+		if w.o.WaysOut != nil { // it looks at the disk, and the keeper has its hello by now
+			w.waysOut = w.o.WaysOut(newer)
+		}
+		w.endsOnce("database_moved", func() bool {
+			_, err := os.Stat(w.o.Layout.DB())
+			return errors.Is(err, fs.ErrNotExist)
+		})
 		w.unreadableIsNoStart(refusal.CodeNewer)
 		return nil
 	case err != nil:
@@ -497,18 +510,17 @@ func (w *Warden) Newer() *store.NewerError { return w.newer }
 // earlier form, or lost.
 func (w *Warden) dbRefused() bool { return w.newer != nil || w.older != nil }
 
-// copiesAgain ends a warden without its database once the copies can be read: the
-// next one takes the newest.
-func (w *Warden) copiesAgain() {
-	w.at(w.clk.Now().Add(w.scaled(healthInterval)), Observe, "copies_unread", func() {
-		w.work("copies_unread", 0, func(context.Context) (any, error) { return nil, store.CopiesUnread(w.o.Layout) },
-			func(_ any, err error) {
-				if err == nil {
-					w.exit()
-				} else {
-					w.copiesAgain()
-				}
-			})
+// endsOnce ends a warden without its database once done says that the next one can go on:
+// the copies can be read, or the user has moved a database away that a later version wrote.
+func (w *Warden) endsOnce(name string, done func() bool) {
+	w.at(w.clk.Now().Add(w.scaled(healthInterval)), Observe, name, func() {
+		w.work(name, 0, func(context.Context) (any, error) { return done(), nil }, func(can any, _ error) {
+			if can == true {
+				w.exit()
+			} else {
+				w.endsOnce(name, done)
+			}
+		})
 	})
 }
 

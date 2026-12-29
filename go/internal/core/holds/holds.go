@@ -65,11 +65,12 @@ type Desk struct {
 	holds map[ipc.Service]map[holdKey]time.Time
 	waits map[ipc.Service][]whenidle.Wait
 	fns   map[string]func(ipc.Service, []byte) // the modules' callbacks, by module.callback
+	ofAll map[string]bool                      // those of them that wait for the sessions nestbox opened too
 }
 
 // New is a desk with nothing on it; Load reads what is stored.
 func New(w Warden) *Desk {
-	return &Desk{w: w, holds: map[ipc.Service]map[holdKey]time.Time{}, waits: map[ipc.Service][]whenidle.Wait{}, fns: map[string]func(ipc.Service, []byte){}}
+	return &Desk{w: w, holds: map[ipc.Service]map[holdKey]time.Time{}, waits: map[ipc.Service][]whenidle.Wait{}, fns: map[string]func(ipc.Service, []byte){}, ofAll: map[string]bool{}}
 }
 
 // Load reads the holds and the waiting actions of the warden before.
@@ -82,6 +83,9 @@ func (d *Desk) Load() error {
 
 // OnIdle registers the module's callback of the name, given as module.callback.
 func (d *Desk) OnIdle(name string, fn func(of ipc.Service, data []byte)) { d.fns[name] = fn }
+
+// OfAll has the callback wait for the sessions of the folder that nestbox opened too.
+func (d *Desk) OfAll(name string) { d.ofAll[name] = true }
 
 type holdKey struct{ module, reason string }
 
@@ -342,7 +346,8 @@ func (d *Desk) Idle(of ipc.Service) {
 	}
 	var run, keep []whenidle.Wait
 	for _, wt := range d.waits[of] {
-		if restarts(wt) && (later || d.w.InJob(wt.Module, wt.Name)) {
+		if restarts(wt) && (later || d.w.InJob(wt.Module, wt.Name)) ||
+			d.ofAll[wt.Module+"."+wt.Name] && d.w.Facts().BusyOpened(of.Name) {
 			keep = append(keep, wt)
 		} else {
 			run = append(run, wt)

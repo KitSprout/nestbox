@@ -16,6 +16,7 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/core"
+	"nestbox/internal/core/opened"
 	"nestbox/internal/core/records"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
@@ -89,10 +90,11 @@ func (m *Module) mayLetIn(folder, dir string) bool {
 	return true
 }
 
-// takesLine reports whether a session of the folder's running service takes the
+// takesLine reports whether a session of the folder's running service, or with own the
+// one of that number that nestbox opened, takes the
 // line now; mode is its permission mode, "" when no hook gave it
 // yet and the one it starts in counts.
-func (m *Module) takesLine(folder, mode string) bool {
+func (m *Module) takesLine(folder string, own int, mode string) bool {
 	set, ok := m.settingsOf(folder, "")
 	if !ok {
 		return false
@@ -110,6 +112,9 @@ func (m *Module) takesLine(folder, mode string) bool {
 		mode = start
 	}
 	set.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())}
+	if own > 0 {
+		set.Service.Path = m.c.Layout().SessionSettings(folder, own)
+	}
 	if v, ok := ccsettings.ReadEffective(set, start).Setting(inboundKey); ok {
 		return isAccept(v.Value)
 	}
@@ -137,13 +142,14 @@ func (m *Module) inboundSays(key, _ string) string {
 			continue
 		}
 		if m.startMode(f) == bypassMode {
-			if open = append(open, f); !m.takesLine(f, "") {
+			// A new session has a settings file of its own, from its beginning.
+			if open = append(open, f); !m.takesLine(f, 0, "") && !records.DeliveryOf(m.c, f).NewOnly {
 				wait = append(wait, f)
 			}
 			continue
 		}
 		for _, s := range m.skipping(f) {
-			if open = append(open, s); !m.takesLine(f, bypassMode) {
+			if open = append(open, s); !m.takesLine(f, 0, bypassMode) {
 				wait = append(wait, s)
 			}
 		}
@@ -174,7 +180,7 @@ func (m *Module) inboundSays(key, _ string) string {
 // stillLetsIn reports whether the folder's service runs with the setting that nestbox gave
 // it for an item that is there no more, and nothing else keeps other sessions' messages out.
 func (m *Module) stillLetsIn(folder string) bool {
-	if st, ok := m.c.Servers().State(folder); !ok || st.State != ipc.StateRunning || !m.takesLine(folder, bypassMode) {
+	if st, ok := m.c.Servers().State(folder); !ok || st.State != ipc.StateRunning || !m.takesLine(folder, 0, bypassMode) {
 		return false
 	}
 	c, err := ccsettings.Read(ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())})
@@ -191,7 +197,7 @@ func (m *Module) skipping(folder string) (out []string) {
 	err := m.c.Tx(func(tx *store.Tx) error {
 		all, err := records.Sessions(m.c, tx)
 		for _, s := range all {
-			if s.Folder == folder && s.Active && s.Mode == bypassMode && s.Address != "" {
+			if s.Folder == folder && s.Active && s.Mode == bypassMode && s.Address != "" && s.Kind != opened.Kind {
 				out = append(out, strings.TrimPrefix(s.Address, m.c.Host()+"/"))
 			}
 		}

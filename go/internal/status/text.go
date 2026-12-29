@@ -3,109 +3,52 @@ package status
 import (
 	"fmt"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/textfmt"
 )
 
-// Text is the document for people, in the zone given (the host's). It has
-// the same content as the JSON form but the sources of the values, which
-// only the JSON form gives: the host line, the host's values and each
-// folder's as Label: value lines, a value read well before its block's time
-// followed by when it was read, the open events as the events list's table,
-// and the limits and pending changes as count lines.
+// Text is the full status for people, in the zone given (the host's): the host line, the
+// host's values a line each, the folders as one table, the services of extensions, and
+// below them how much is listed elsewhere. A value at its normal state is left out and
+// counted; a value read well before its block is followed by when it was read, and one
+// that could not be read by where it is read from.
 func Text(d Doc, zone *time.Location) string {
 	var b strings.Builder
-	WriteText(textfmt.New(&b, textfmt.Plain, 0), d, zone, false)
+	WriteText(textfmt.New(&b, textfmt.Plain, 0), d, zone, "")
 	return b.String()
 }
 
-// WriteText writes the full status to out; one says that a folder was named, whose status
-// leaves out the changes that wait.
-func WriteText(out decl.Out, d Doc, zone *time.Location, one bool) {
+// WriteText writes the full status to out. A folder that was named has lines of its own in
+// place of the table, and the changes that wait are left out.
+func WriteText(out decl.Out, d Doc, zone *time.Location, folder string) {
+	d = plain(d)
 	at, _ := timeOf(d.Host["observed_at"])
-	out.Heading(hostLine(plain(d)) + "  zone " + textfmt.Zone(at, zone))
-	pending, silent := pendingChanges(d), unreadLines(d)
-	if one {
-		pending, silent = 0, nil
-	}
-	d = fullText(d)
-	t := &texter{zone: zone, doc: d, out: out}
+	t := &texter{zone: zone, doc: d, out: out, at: at}
+	out.Heading(hostLine(d) + "  zone " + textfmt.Zone(at, zone))
 	out.Blank()
-	out.Heading("Host" + blockTime(d.Host, zone))
-	// The name and the summary are on the host line.
-	skipped := append([]string{"name", "summary"}, shownInBlocks(d.Host)...)
-	limits := t.fields("host", d.Host, hostOrder, skipped, d.Host["observed_at"])
-	hostVersion := str(obj(jsonShape(d.Host["claude_code"]))["version"])
-	for _, f := range d.Folders {
-		short := str(f["short"])
-		out.Blank()
-		out.Heading(short + blockTime(f, zone))
-		// A folder's Claude Code version is said only where it differs from
-		// the host's; its state only where it is not online.
-		skip := []string{"short"}
-		if v := str(f["version"]); v == "" || v == hostVersion {
-			skip = append(skip, "version")
-		}
-		if str(f["state"]) == "online" {
-			skip = append(skip, "state")
-		}
-		t.fields("folders."+short, f, folderOrder, skip, f["observed_at"])
+	t.host()
+	if folder == "" {
+		t.folders()
+	} else {
+		t.folder()
 	}
-	t.serviceTables(d.Host)
-	if len(d.Events) > 0 {
-		out.Blank()
-		rows := make([][]string, 0, len(d.Events))
-		for _, e := range d.Events {
-			rows = append(rows, []string{EventName(int64(e.ID)), e.Code, orDash(e.Folder), orDash(e.State),
-				textfmt.Time(e.Started, zone), EventText(e)})
-		}
-		out.GridSentence([]string{"ID", "CODE", "FOLDER", "STATE", "CREATED", "MESSAGE"}, rows, 5, 0, 2, 4)
-	}
-	if limits > 0 {
-		out.Do(decl.Hint{Text: fmt.Sprintf("%d %s; run {do} to list them.", limits, plural(limits, "limit applies", "limits apply")), Command: "status", Options: "--json --verbose"})
-	}
-	if line := changesLine(pending); line != "" {
-		out.Hint(line)
-	}
-	for _, line := range silent {
-		out.Hint(line)
-	}
+	t.serviceTables()
+	t.counts(folder)
 }
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
-// hostOrder and folderOrder are the orders values are shown in, before the rest by name.
-var (
-	hostOrder   = []string{"keeper"}
-	folderOrder = []string{"state", "reason", "version"}
-)
 
 type texter struct {
 	zone *time.Location
 	doc  Doc
 	out  decl.Out
-}
-
-// blockTime is the time the block's values were read, once, after its
-// heading; a value read at another time carries its own.
-func blockTime(m map[string]any, zone *time.Location) string {
-	t, ok := timeOf(m["observed_at"])
-	if !ok {
-		return ""
-	}
-	return ", read " + textfmt.Time(t, zone)
+	at   time.Time // when the status was made
+	left int       // the values at their normal state, which are not shown
+	// shared are the marks that every folder has, by their words: a line of the host.
+	shared []string
 }
 
 // timeOf reads a time of the document, as JSON gives it back (RFC 3339) or as
@@ -121,183 +64,29 @@ func timeOf(v any) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// normal tells whether a value is at its normal state, which the full text
-// leaves out and counts: nothing, an empty text or list, false, zero, "not
-// set", or an object whose members are all so.
+// normal tells whether a value is at its normal state: nothing, an empty text or list,
+// false, zero, or an object whose members are all so.
 func normal(v any) bool {
 	switch x := v.(type) {
 	case nil:
 		return true
 	case string:
-		return x == "" || x == "not set" || x == "none"
+		return x == ""
 	case bool:
 		return !x
 	case float64:
 		return x == 0
-	case int:
-		return x == 0
-	case int64:
-		return x == 0
 	case []any:
 		return len(x) == 0
 	case map[string]any:
-		for _, e := range x {
-			if !normal(e) {
+		for k, e := range x {
+			if k != decl.NotRead && !normal(e) {
 				return false
 			}
 		}
 		return true
 	}
 	return false
-}
-
-// line is one Label: value line of a block.
-type line struct{ label, value string }
-
-// fields prints a section's fields but skip as Label: value lines, the values
-// aligned, a value read well before the block followed by when it was read.
-// A value at its normal state is left out and counted in one line
-// at the end, a skipped one too when the block does not show it otherwise;
-// the host's limits are counted for the hint after the blocks, and their
-// number returned.
-func (t *texter) fields(prefix string, m map[string]any, first, skip []string, sectionTime any) (limits int) {
-	hidden := map[string]bool{}
-	for _, s := range skip {
-		hidden[s] = true
-	}
-	left := 0
-	var lines []line
-	for _, k := range orderedKeys(m, first) {
-		if hidden[k] || k == "observed_at" || prefix == "host" && k == "system_service" {
-			if hidden[k] && (k == "state" || k == "version") && prefix != "host" {
-				left++ // the state online, a version equal to the host's
-			}
-			continue
-		}
-		v := jsonShape(m[k])
-		if l, ok := v.([]any); ok && k == "limits" && prefix == "host" {
-			limits = len(l)
-			continue
-		}
-		if k == "can_bypass_confirmation" {
-			if b, isBool := m[k].(bool); isBool {
-				if on, ok := switchOf("sandbox", jsonShape(m["sandbox"])); ok {
-					if !b || on {
-						left++ // the bypass mark not set
-					}
-					continue // when set, said on the sandbox's line
-				}
-			}
-		}
-		read := t.readNote(prefix, k, sectionTime)
-		if v == Unknown {
-			// The one value that names where it was read from: where to
-			// look when it cannot be read.
-			value := Unknown
-			if src := t.doc.Sources[prefix+"."+k].Source; src != "" {
-				value += ", from " + src
-			}
-			lines = append(lines, line{k, value + read})
-			continue
-		}
-		if k == "nestbox_update" && str(obj(v)["last_reason"]) == api.ReasonNoKey {
-			lines = append(lines, line{k, "off: " + strings.TrimPrefix(str(obj(v)["last_text"]), "not checked: ") + read})
-			continue
-		}
-		if on, ok := switchOf(k, v); ok && !on {
-			// A feature's switch is never a normal state left out: off is
-			// the one word, without the feature's other values.
-			value := "off"
-			if k == "sandbox" && m["can_bypass_confirmation"] == true {
-				value += bypassNote
-			}
-			lines = append(lines, line{k, value + read})
-			continue
-		}
-		part := shownPart(k, v)
-		if normal(part) {
-			left++
-			continue
-		}
-		if l, ok := part.([]any); ok && k == "claude_missing" {
-			for _, e := range l {
-				lines = append(lines, line{k, str(obj(e)["what"]) + "; " + str(obj(e)["instead"])})
-			}
-			continue
-		}
-		if l, ok := part.([]any); ok && k == "sessions" {
-			for _, e := range l {
-				lines = append(lines, line{"session", sessionText(e, t.zone)})
-			}
-			continue
-		}
-		value := t.words(k, part)
-		if k == "start_at_boot" && prefix == "host" {
-			// The system service's name, to find it in launchctl or systemctl.
-			if name := str(obj(jsonShape(m["system_service"]))["name"]); name != "" {
-				value += ", system service " + name
-			}
-		}
-		if folder, ok := strings.CutPrefix(prefix, "folders."); ok && k == "served_elsewhere" {
-			value += "; end that server"
-			if folder != core.EntryFolder { // the entry cannot be disabled
-				value += ", or run nestbox disable " + folder
-			}
-		}
-		lines = append(lines, line{k, value + read})
-	}
-	labelW := 0
-	for _, l := range lines {
-		labelW = max(labelW, len(l.label)+1)
-	}
-	for _, l := range lines {
-		t.out.Line(2, labelW+3, fmt.Sprintf("%-*s %s", labelW, l.label+":", l.value))
-	}
-	if left > 0 {
-		t.out.Line(2, 4, fmt.Sprintf("%d %s not shown.", left, plural(left, "value at its normal state is", "values at their normal state are")))
-	}
-	return limits
-}
-
-// bypassNote follows "off" on the sandbox line when no rule denies the
-// command tool either: what the bypass mark means, said once on the line it
-// follows from.
-const bypassNote = ": commands can edit nestbox's files"
-
-// shownPart is the part of a field the full text shows: the kept blocked
-// content without its caps, which are the blocked.* settings that nestbox
-// settings shows; Claude Code's files outside the data location only from
-// the size limits.log_total_mb lets nestbox's own logs take, as the value
-// carries it (below that, or with the cap off, their normal state).
-func shownPart(k string, v any) any {
-	m, ok := v.(map[string]any)
-	if !ok {
-		return v
-	}
-	switch k {
-	case "blocked":
-		out := map[string]any{}
-		for name, x := range m {
-			if name != "caps" {
-				out[name] = x
-			}
-		}
-		return out
-	case "claude_logs_outside":
-		b, ok := m["bytes"].(float64)
-		limit, capped := m["limit_mb"].(float64)
-		if !ok || !capped || b < limit*(1<<20) {
-			return nil
-		}
-		out := map[string]any{}
-		for name, x := range m {
-			if name != "limit_mb" {
-				out[name] = x
-			}
-		}
-		return out
-	}
-	return v
 }
 
 // StaleAfter is how much earlier than its block a value must have been read for
@@ -307,265 +96,42 @@ func shownPart(k string, v any) any {
 //nestbox:fixed status_stale_after
 const StaleAfter = 5 * time.Minute
 
-// readNote is ", read <time>" for a value read well before its block's
-// time, else nothing; where it was read is in the JSON form.
-func (t *texter) readNote(prefix, k string, sectionTime any) string {
-	src := t.doc.Sources[prefix+"."+k]
-	section, ok := timeOf(sectionTime)
-	if src.ReadAt.IsZero() || ok && section.Sub(src.ReadAt) < StaleAfter {
+// readNote is ", read <time>" for the value at a path that was read well before the
+// status was made, else nothing.
+func (t *texter) readNote(path string) string {
+	src, own := t.doc.Sources[path]
+	if object, _, in := strings.Cut(path, "."); in && !own {
+		src = t.doc.Sources[object] // it was read with its object
+	}
+	if src.ReadAt.IsZero() || t.at.Sub(src.ReadAt) < StaleAfter {
 		return ""
 	}
-	return ", read " + textfmt.Time(src.ReadAt, t.zone)
+	return ", read " + t.time(src.ReadAt)
 }
 
-// sessionText is one session of a folder: its address, its title in quotes
-// where it says more than the address's end, its activity and last signal;
-// its internal id is in the JSON form.
-func sessionText(v any, zone *time.Location) string {
-	m, ok := v.(map[string]any)
+// silent is what stands for the value at a path that could not be read.
+func (t *texter) silent(path string) string { return unknownFrom(t.doc, path) + t.readNote(path) }
+
+func (t *texter) time(v any) string {
+	at, ok := timeOf(v)
 	if !ok {
-		return valueText(v, zone)
-	}
-	s := str(m["address"])
-	if title := str(m["title"]); title != "" && !strings.HasSuffix(s, "/"+title) {
-		s += fmt.Sprintf(" %q", title)
-	}
-	s += "  " + str(m["activity"])
-	if at := m["last_signal_at"]; !normal(at) {
-		s += ", last signal " + valueText(at, zone)
-	}
-	return s
-}
-
-// switches are the fields that hold a feature's on/off switch, with how to
-// read it: a boolean field itself, or the member of an object that says it
-// is on, or a mode or destination that turns it off.
-var switches = map[string]func(v any) (on bool, ok bool){
-	"usage_recording":   member("on", func(x any) bool { return x == true }),
-	"sandbox":           member("in_effect", func(x any) bool { return x == true }),
-	"backup":            member("destination", func(x any) bool { s, _ := x.(string); return s != "" && s != "not set" }),
-	"claude_update":     member("mode", func(x any) bool { return x != "off" }),
-	"nestbox_update":    member("mode", func(x any) bool { return x != "off" }),
-	"entry_sender_only": func(v any) (bool, bool) { b, ok := v.(bool); return b, ok },
-}
-
-func member(name string, on func(any) bool) func(any) (bool, bool) {
-	return func(v any) (bool, bool) {
-		m, ok := v.(map[string]any)
-		if !ok {
-			return false, false
-		}
-		x, ok := m[name]
-		if !ok {
-			return false, false
-		}
-		return on(x), true
-	}
-}
-
-// switchOf reads the switch of field k, ok false when k has none or its
-// value does not say (unknown).
-func switchOf(k string, v any) (on, ok bool) {
-	if f, has := switches[k]; has {
-		return f(v)
-	}
-	return false, false
-}
-
-// words writes a value in a few words a person reads: a state first, then
-// the other members by name, times in the zone and paths under the home
-// folder with ~; a feature's few known shapes in their own words.
-func (t *texter) words(k string, v any) string {
-	switch x := v.(type) {
-	case []any:
-		parts := make([]string, len(x))
-		for i, e := range x {
-			parts[i] = t.words(k, e)
-		}
-		return strings.Join(parts, "; ")
-	case map[string]any:
-		return t.objectWords(k, x)
-	case bool:
-		return "yes"
-	case string:
-		return t.scalar(x)
-	}
-	return valueText(v, t.zone)
-}
-
-// scalar is one plain value: a time in the zone, a path with ~, a code's
-// underscores as spaces.
-func (t *texter) scalar(s string) string {
-	if tm, err := time.Parse(time.RFC3339Nano, s); err == nil && strings.Contains(s, "T") {
-		return textfmt.Time(tm, t.zone)
-	}
-	if strings.HasPrefix(s, "/") {
-		if home, err := os.UserHomeDir(); err == nil {
-			return textfmt.HomePath(s, home)
-		}
-		return s
-	}
-	if !strings.Contains(s, " ") {
-		return strings.ReplaceAll(s, "_", " ")
-	}
-	return s
-}
-
-// restartWords say why a folder's service last started, after its time.
-var restartWords = map[string]string{
-	"requested":         "on request",
-	"exited":            "after the service exited",
-	"offline":           "after it was not online",
-	"network_recovered": "after the network came back",
-	"version_switch":    "for a new Claude Code version",
-	"nestbox_update":    "for a nestbox update",
-	"apply":             "for changed start options",
-	"renewal":           "after a login renewal",
-	"claude_repaired":   "after Claude Code was repaired",
-	"system_service":    "when nestbox's system service restarted",
-}
-
-func orElse(s, other string) string {
-	if s == "" {
-		return other
-	}
-	return s
-}
-
-func (t *texter) objectWords(k string, m map[string]any) string {
-	get := func(name string) string {
-		if v, ok := m[name]; ok && !normal(v) {
-			return t.words(name, v)
-		}
 		return ""
 	}
-	switch k {
-	case "keeper":
-		if since := get("since"); since != "" {
-			return get("state") + " since " + since
-		}
-	case "link":
-		if path := get("path"); path != "" {
-			return get("state") + ": " + path
-		}
-	case "claude_code":
-		s := strings.TrimSpace(get("version") + " " + get("state"))
-		if r := get("reason"); r != "" {
-			s += " (" + r + ")"
-		}
-		return s
-	case "blocked":
-		n := count(m["count"])
-		s := fmt.Sprintf("%d %s", n, plural(n, "item", "items"))
-		if b, ok := m["bytes"].(float64); ok {
-			s += ", " + textfmt.Size(int64(b))
-		}
-		if o := get("oldest_at"); o != "" {
-			s += ", oldest " + o
-		}
-		return s
-	case "inbox":
-		return inboxWords(m)
-	case "logins":
-		s := get("state")
-		exp := obj(m["expires"])
-		early, late := t.scalar(str(exp["earlier"])), t.scalar(str(exp["later"]))
-		switch {
-		case early == "" || early == "unknown":
-			s += ", expiry unknown"
-		case early == late:
-			s += ", expires " + early
-		default:
-			s += ", expires between " + early + " and " + late
-		}
-		if m["account_changed"] == true {
-			s += ", account changed"
-		}
-		return s
-	case "claude_update", "nestbox_update":
-		s := get("mode")
-		if c := get("channel"); c != "" {
-			s += ", channel " + c
-		}
-		if u := str(m["last_text"]); u != "" {
-			s += "; " + u
-		}
-		if at := get("last_check_at"); at != "" {
-			s += "; last check " + at
-		}
-		if m["check_warning"] == true {
-			s += "; checks failing"
-		}
-		return s
-	case "usage_recording":
-		s := "on"
-		if i := get("interval"); i != "" {
-			s += ", every " + i
-		}
-		if l := get("last_record_at"); l != "" {
-			s += ", last reading " + l
-		}
-		return s
-	case "last_restart":
-		s := get("at")
-		if r := str(m["reason"]); r != "" {
-			s += ", " + orElse(restartWords[r], strings.ReplaceAll(r, "_", " "))
-		}
-		return s
-	case "served_elsewhere":
-		return fmt.Sprintf("%s, process %s since %s", alsoServed(m), valueText(m["pid"], t.zone), get("since"))
-	case "claude_logs_outside":
-		b, _ := m["bytes"].(float64)
-		return textfmt.Size(int64(b)) + " of Claude Code's session files in " + get("path") +
-			", outside nestbox's log limits"
-	case "start_at_boot":
-		s := get("state")
-		if str(m["state"]) == "ok" {
-			switch str(m["when"]) { // read as is: get leaves "none" out
-			case "boot":
-				s += " at boot"
-			case "none":
-				s += ", not at boot"
-				if todo := str(m["todo"]); todo != "" {
-					s += " (" + todo + ")"
-				}
-			}
-		}
-		if by := str(m["by"]); by != "" {
-			s += ", started by " + by
-		}
-		if at := get("checked_at"); at != "" {
-			s += ", checked " + at
-		}
-		return s
-	case "sandbox":
-		if src := get("source"); src != "" {
-			return "on, from " + src
-		}
-		return "on"
+	return textfmt.Time(at, t.zone)
+}
+
+func homePath(path string) string {
+	if home, err := os.UserHomeDir(); err == nil {
+		return textfmt.HomePath(path, home)
 	}
-	// Any other object: its state first, then its members by name.
-	var parts []string
-	if st := get("state"); st != "" {
-		parts = append(parts, st)
+	return path
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
 	}
-	names := make([]string, 0, len(m))
-	for name := range m {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		if name == "state" || normal(m[name]) {
-			continue
-		}
-		label := strings.ReplaceAll(strings.TrimSuffix(name, "_at"), "_", " ")
-		if b, ok := m[name].(float64); ok && name == "bytes" {
-			parts = append(parts, textfmt.Size(int64(b)))
-			continue
-		}
-		parts = append(parts, label+" "+t.words(name, m[name]))
-	}
-	return strings.Join(parts, ", ")
+	return many
 }
 
 func str(v any) string {
@@ -573,51 +139,358 @@ func str(v any) string {
 	return s
 }
 
-// valueText writes any value of the document in one line: times in the
-// zone, a limit as its name and text, other objects as sorted key=value.
-func valueText(v any, zone *time.Location) string {
+// spaced is a code in words.
+func spaced(code string) string { return strings.ReplaceAll(code, "_", " ") }
+
+// line is one line of a block.
+type line struct{ label, value string }
+
+// lines writes a block's lines, their values aligned.
+func (t *texter) lines(ls []line) {
+	width := 0
+	for _, l := range ls {
+		width = max(width, len(l.label)+1)
+	}
+	for _, l := range ls {
+		t.out.Line(2, width+3, fmt.Sprintf("%-*s %s", width, l.label+":", l.value))
+	}
+}
+
+// host writes the host's lines.
+func (t *texter) host() {
+	t.out.Heading("Host, read " + t.time(t.at))
+	var ls []line
+	for _, x := range hostLines {
+		in, name := t.doc.Host, x.path
+		if object, member, deeper := strings.Cut(x.path, "."); deeper {
+			in, name = obj(t.doc.Host[object]), member
+		}
+		v, given := in[name]
+		switch {
+		case !given:
+		case unread(in, name):
+			ls = append(ls, line{x.label, t.silent(x.path)})
+		default:
+			said := x.says(t, v, in)
+			for i, s := range said {
+				if i == len(said)-1 {
+					s += t.readNote(x.path)
+				}
+				ls = append(ls, line{x.label, s})
+			}
+		}
+	}
+	t.countHost()
+	ls = append(ls, t.others()...)
+	ls = append(ls, t.everywhere()...)
+	t.lines(ls)
+}
+
+// hostValue is a line of the host's block: its label, the value it is of, by its path, and
+// what is said of that, a line for each text; none for a value at its normal state. in is
+// the object that the value stands in.
+type hostValue struct {
+	label, path string
+	says        func(t *texter, v any, in map[string]any) []string
+}
+
+// hostLines are the lines of the host's block, in their order.
+var hostLines = []hostValue{
+	{"Keeper", "keeper.state", func(t *texter, v any, in map[string]any) []string {
+		if v == Unknown {
+			return []string{t.silent("keeper")}
+		}
+		if since := t.time(in["since"]); since != "" {
+			return []string{str(v) + " since " + since}
+		}
+		return []string{str(v)}
+	}},
+	{claudeName, "claude_code.state", func(_ *texter, v any, in map[string]any) []string {
+		if str(v) == "ok" || str(v) == "" {
+			return nil
+		}
+		return []string{strings.TrimPrefix(str(in["version"])+", ", ", ") + spaced(str(v))}
+	}},
+	{"Nestbox updates", "nestbox.mode", (*texter).updates},
+	{"Nestbox switch", "nestbox.switch", (*texter).switching},
+	{"Last nestbox switch", "nestbox.last_switch", (*texter).switched},
+	{"Claude Code updates", "claude_code.mode", (*texter).updates},
+	{"Claude Code switch", "claude_code.switch", (*texter).switching},
+	{"Last Claude Code switch", "claude_code.last_switch", (*texter).switched},
+	{"Claude Code lacks", "claude_code.missing", func(_ *texter, v any, _ map[string]any) (out []string) {
+		for _, m := range list(v) {
+			out = append(out, str(obj(m)["what"])+"; "+str(obj(m)["instead"]))
+		}
+		return out
+	}},
+	{"Login", "logins", (*texter).logins},
+	{"Inbox", "inbox.unread", func(_ *texter, _ any, in map[string]any) []string { return said(inboxWords(in)) }},
+	{"Entry sees senders only", "inbox.entry_sender_only", yes},
+	{"Blocked content", "inbox.blocked", func(t *texter, v any, _ map[string]any) []string {
+		m := obj(v)
+		n := count(m["count"])
+		if n == 0 {
+			return nil
+		}
+		s := fmt.Sprintf("%d %s, %s", n, plural(n, "item", "items"), textfmt.Size(int64(count(m["bytes"]))))
+		if oldest := t.time(m["oldest_at"]); oldest != "" {
+			s += ", oldest " + oldest
+		}
+		return []string{s}
+	}},
+	{"Extensions in problem", "extensions.problem", names},
+	{"Reports late for", "extensions.late_reports", names},
+	{"Usage history", "usage.recording", func(t *texter, v any, _ map[string]any) []string {
+		m := obj(v)
+		if m == nil {
+			return nil
+		}
+		if !is(m["on"]) {
+			return []string{off}
+		}
+		s := "on, every " + str(m["interval"])
+		if unread(m, "last_record_at") {
+			s += ", last reading unknown"
+		} else if last := t.time(m["last_record_at"]); last != "" {
+			s += ", last reading " + last
+		}
+		return []string{s}
+	}},
+	{"Backup", "backup.destination", func(_ *texter, v any, _ map[string]any) []string {
+		if str(v) == "" {
+			return []string{off}
+		}
+		return []string{homePath(str(v))}
+	}},
+	{"Command link", "install.link", func(_ *texter, v any, _ map[string]any) []string {
+		m := obj(v)
+		if path := str(m["path"]); path != "" {
+			return []string{str(m["state"]) + ": " + homePath(path)}
+		}
+		return nil
+	}},
+	{"Start at boot", "install.start_at_boot", (*texter).boot},
+	{"Claude Code's files", "resources.claude_logs_outside", func(t *texter, v any, _ map[string]any) []string {
+		if t.fewFiles(v) {
+			return nil
+		}
+		return []string{textfmt.Size(int64(count(obj(v)["bytes"]))) + " of sessions in " + homePath(str(obj(v)["path"])) + ", outside nestbox's log limits"}
+	}},
+}
+
+// off is a feature that is turned off, whatever else is known of it.
+const off = "off"
+
+func said(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return []string{s}
+}
+
+func yes(_ *texter, v any, _ map[string]any) []string {
+	if is(v) {
+		return []string{"yes"}
+	}
+	return nil
+}
+
+func names(_ *texter, v any, _ map[string]any) []string { return said(strings.Join(texts(v), ", ")) }
+
+// kindOf is how the versions of a program stand, read back from its object.
+func kindOf(in map[string]any) (k api.KindVersions) {
+	_ = into(in, &k)
+	return k
+}
+
+// updates is how the updates of a program stand: the mode, what the last check found, when
+// it was, and since when the checks fail, with a warning once that is long.
+func (t *texter) updates(v any, in map[string]any) []string {
+	if str(v) == "" {
+		return nil
+	}
+	if str(v) == off {
+		return []string{off}
+	}
+	s := str(v)
+	if channel := str(in["channel"]); channel != "" {
+		s += ", channel " + channel
+	}
+	if str(in["updated_by"]) == "platform" {
+		s += ", installed by the platform"
+	}
+	k := kindOf(in)
+	if k.Switch == nil {
+		standing := k.Standing()
+		if standing.Version == "" { // what is said is of the version in use
+			standing.Version = str(in["version"])
+		}
+		s += "; " + standing.Text()
+	}
+	if last := t.time(k.LastCheckAt); last != "" {
+		s += "; last check " + last
+	}
+	if since, failing := timeOf(k.CheckFailedSince); failing {
+		s += "; "
+		if t.at.Sub(since) >= t.doc.CheckFailedAfter {
+			s += "warning: "
+		}
+		s += "no check has succeeded since " + t.time(since)
+	}
+	return []string{s}
+}
+
+func (t *texter) switching(v any, in map[string]any) []string {
+	if v == nil {
+		return nil
+	}
+	return []string{textfmt.SwitchText(kindOf(in), t.zone)}
+}
+
+func (t *texter) switched(v any, in map[string]any) []string {
+	l := kindOf(in).LastSwitch
+	if l == nil {
+		return nil
+	}
+	s := textfmt.LastSwitchText(l, t.zone)
+	if n := len(l.Notes); n > 0 {
+		s += fmt.Sprintf("; nestbox version has %d %s on it", n, plural(n, "note", "notes"))
+	}
+	return []string{s}
+}
+
+func (t *texter) logins(v any, _ map[string]any) (out []string) {
+	for _, x := range list(v) {
+		m := obj(x)
+		s := str(m["state"])
+		if s == Unknown {
+			out = append(out, t.silent("logins"))
+			continue
+		}
+		e := obj(m["expires"])
+		switch early, late := t.time(e["earlier"]), t.time(e["later"]); {
+		case e["earlier"] == Unknown || e["later"] == Unknown:
+			s += ", expiry unknown"
+		case early == "":
+		case early == late:
+			s += ", expires " + early
+		default:
+			s += ", expires between " + early + " and " + late
+		}
+		if account := str(m["account"]); account != "" {
+			s += ", account " + account
+		}
+		if is(m["account_changed"]) {
+			s += ", another account than before"
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func (t *texter) boot(v any, in map[string]any) []string {
+	m := obj(v)
+	if m == nil {
+		return nil
+	}
+	s := spaced(str(m["state"]))
+	if str(m["state"]) == "ok" {
+		switch str(m["when"]) {
+		case "boot":
+			s += " at boot"
+		case "none":
+			s += ", not at boot"
+			if todo := str(m["todo"]); todo != "" {
+				s += " (" + todo + ")"
+			}
+		}
+	}
+	if by := str(m["by"]); by != "" {
+		s += ", started by " + by
+	}
+	if checked := t.time(m["checked_at"]); checked != "" {
+		s += ", checked " + checked
+	}
+	// The system service's name, to find it in launchctl or systemctl.
+	if name := str(obj(in["system_service"])["name"]); name != "" {
+		s += ", system service " + name
+	}
+	return []string{s}
+}
+
+// countHost counts the host's values that are at their normal state and not shown, each
+// member of an object for itself. A feature that is off is shown, and so are the lists.
+func (t *texter) countHost() {
+	each := func(before string, in map[string]any) {
+		for k, v := range in {
+			switch path := before + k; {
+			case k == decl.NotRead, unread(in, k), before == "" && isObject(k):
+			case path == "limits", path == "logins", path == "backup.destination", path == "usage.recording", path == "install.start_at_boot":
+			case normal(v), path == "claude_code.state" && v == "ok", path == "nestbox.updated_by" && v == "nestbox",
+				path == "resources.claude_logs_outside" && t.fewFiles(v):
+				t.left++
+			}
+		}
+	}
+	each("", t.doc.Host)
+	for k, v := range t.doc.Host {
+		if isObject(k) {
+			each(k+".", obj(v))
+		}
+	}
+}
+
+// fewFiles says that Claude Code's files outside the data location are at their normal
+// state: below the cap that nestbox's own logs have as set.
+func (t *texter) fewFiles(v any) bool {
+	m := obj(v)
+	limit, capped := m["limit_mb"].(float64)
+	b, _ := m["bytes"].(float64)
+	return !capped || b < limit*(1<<20)
+}
+
+// others are lines for what a module gives and the answer's form does not have.
+func (t *texter) others() (out []line) {
+	for _, path := range Unplaced(t.doc.Host) {
+		in, name := t.doc.Host, path
+		if object, member, deeper := strings.Cut(path, "."); deeper {
+			in, name = obj(t.doc.Host[object]), member
+		}
+		switch {
+		case name == rowsField: // it has a block of its own
+		case unread(in, name):
+			out = append(out, line{path, t.silent(path)})
+		case !normal(in[name]):
+			out = append(out, line{path, asText(in[name], t.zone) + t.readNote(path)})
+		}
+	}
+	return out
+}
+
+// asText writes a value of which nothing is known in one line.
+func asText(v any, zone *time.Location) string {
 	switch x := v.(type) {
-	case nil:
-		return "none"
 	case string:
-		if t, err := time.Parse(time.RFC3339Nano, x); err == nil && strings.Contains(x, "T") {
-			return textfmt.Time(t, zone)
+		if at, ok := timeOf(x); ok {
+			return textfmt.Time(at, zone)
 		}
 		return x
-	case bool:
-		return strconv.FormatBool(x)
 	case float64:
 		return strconv.FormatFloat(x, 'f', -1, 64)
-	case int:
-		return strconv.Itoa(x)
-	case int64:
-		return strconv.FormatInt(x, 10)
-	case time.Time:
-		return textfmt.Time(x, zone)
 	case []any:
 		parts := make([]string, len(x))
 		for i, e := range x {
-			parts[i] = valueText(e, zone)
+			parts[i] = asText(e, zone)
 		}
 		return strings.Join(parts, ", ")
 	case map[string]any:
-		if name, ok := x["name"].(string); ok {
-			if text, ok := x["text"].(string); ok && len(x) == 2 {
-				return name + ": " + text
+		var parts []string
+		for _, k := range orderedKeys(x, nil) {
+			if k != decl.NotRead && !normal(x[k]) {
+				parts = append(parts, spaced(k)+" "+asText(x[k], zone))
 			}
 		}
-		keys := make([]string, 0, len(x))
-		for k, e := range x {
-			if !normal(e) {
-				keys = append(keys, k)
-			}
-		}
-		sort.Strings(keys)
-		parts := make([]string, len(keys))
-		for i, k := range keys {
-			parts[i] = k + "=" + valueText(x[k], zone)
-		}
-		return strings.Join(parts, " ")
+		return strings.Join(parts, ", ")
 	}
 	return fmt.Sprint(v)
 }

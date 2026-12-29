@@ -25,7 +25,7 @@ func Version(data json.RawMessage, out decl.Out, zone *time.Location) error {
 	switch {
 	case n == nil:
 	case n.Switch != nil:
-		line += " (" + switchText(n.KindVersions, zone) + ")"
+		line += " (" + SwitchText(n.KindVersions, zone) + ")"
 	case lastFailed(n.LastSwitch, v.Version):
 		line += " (the switch to " + n.LastSwitch.To + " failed: " + n.LastSwitch.Stage
 		if n.LastSwitch.Code != "" {
@@ -73,7 +73,7 @@ func kindText(inUse string, k api.KindVersions, out decl.Out, zone *time.Locatio
 	if k.Outcome != "" {
 		text := k.StandingOf(inUse).Text()
 		if k.Switch != nil {
-			text = switchText(k, zone)
+			text = SwitchText(k, zone)
 		}
 		if k.LastCheckAt != "" {
 			text += "; last check " + timeText(k.LastCheckAt, zone)
@@ -87,7 +87,16 @@ func kindText(inUse string, k api.KindVersions, out decl.Out, zone *time.Locatio
 	if l == nil {
 		return
 	}
-	text := "last switch: "
+	out.Line(2, 4, "last switch: "+LastSwitchText(l, zone))
+	for _, note := range l.Notes {
+		out.Line(4, 4, note)
+	}
+}
+
+// LastSwitchText is how a switch went: between which versions, when, who asked for it, and
+// why it failed.
+func LastSwitchText(l *api.LastSwitch, zone *time.Location) string {
+	text := ""
 	if l.From != "" {
 		text += l.From + " to "
 	}
@@ -123,15 +132,12 @@ func kindText(inUse string, k api.KindVersions, out decl.Out, zone *time.Locatio
 			text += ", and " + l.From + " runs again"
 		}
 	}
-	out.Line(2, 4, text)
-	for _, note := range l.Notes {
-		out.Line(4, 4, note)
-	}
+	return text
 }
 
-// switchText is a switch under way: its stage, and when a trial ends, what it waits for,
+// SwitchText is a switch under way: its stage, and when a trial ends, what it waits for,
 // or what to do where nothing drives it.
-func switchText(k api.KindVersions, zone *time.Location) string {
+func SwitchText(k api.KindVersions, zone *time.Location) string {
 	u := k.Switch
 	text := api.Standing{Outcome: api.OutcomeSwitching, Version: u.To, Stage: u.Stage}.Text()
 	switch {

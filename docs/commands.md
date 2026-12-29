@@ -857,7 +857,7 @@ List the inbox's unread and failed messages; --all adds the ended ones, newest f
 
 A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.
 
-NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, `put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for `your answer`, `when open`, `other account`, `needs restart` and `manual`. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
+NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `new session`, a new session opens for it, once fewer than `inbox.new_sessions` are at work; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, `put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for `your answer`, `when open`, `other account`, `needs restart` and `manual`. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
 
 Read, expired and failed messages are deleted after `inbox.finished_retention`.
 
@@ -1146,7 +1146,7 @@ $ nestbox sessions --folder notes --since 7d
 $ nestbox sessions --all --title release
 ```
 
-### `nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>]`
+### `nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>] [-v]`
 
 List the sessions history, newest first; 50 rows unless --limit says otherwise. A row is written when a session's turns, context, state, title or model changed since its last row; CACHE is the time its prompt cache had left at the row's time.
 
@@ -1156,13 +1156,14 @@ nestbox looks at the active sessions every `sessions.history_interval`; what cha
 
 Kind: query.
 
-A list with the columns READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE; `-q` prints only the addresses, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE, and with `-v` TURNS, FOLDER, ID; `-q` prints only the addresses, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
 | `--folder <name>` | only this folder's sessions |
 | `--since <time>` | only rows from this time or this long ago |
 | `--until <time>` | only rows up to this time or this long ago |
+| `-v, --verbose` | add the columns TURNS, FOLDER and ID; with --json every field |
 
 ```console
 # See how the sessions changed over time.
@@ -1212,7 +1213,7 @@ FOLDER   PERMISSION MODE  SANDBOX  MODEL   DELIVER  MESSAGING  INBOUND
 entry    default          off      opus    -        host       -
 journal  acceptEdits      off      sonnet  1 item   folder     -
 
-69 other keys are at their default; run 'nestbox settings -v' to list them.
+70 other keys are at their default; run 'nestbox settings -v' to list them.
 Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.
 
 # See one folder's settings and where each value comes from.
@@ -1331,7 +1332,7 @@ The host, its folders and the events that need you.
 
 ### `nestbox status [<name>] [-v]`
 
-Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); \<name> shows one folder.
+Show the host, each folder and the open events that need you; -v the full status: each folder in one row, sessions, events and limits as numbers, and the values at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); \<name> shows one folder.
 
 STATE is online, starting, down, disabled, missing (the path does not exist), needs_action (a cause only you can clear) or unknown (the state could not be read). REASON gives the cause in a few words, and EVENTS counts the folder's open events; `nestbox events` says what to do about them.
 

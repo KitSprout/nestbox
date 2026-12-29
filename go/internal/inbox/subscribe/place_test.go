@@ -1,12 +1,14 @@
 package subscribe
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 
 	"nestbox/internal/core/change"
+	"nestbox/internal/decl"
 	"nestbox/internal/inbox/lists"
 )
 
@@ -170,5 +172,14 @@ func TestWhatIsTakenOutMayBeKeptByAnotherItem(t *testing.T) {
 		if (err != nil) != refused || !refused && (len(edits) != 1 || len(edits[0].Place.Out) != 1) {
 			t.Errorf("%s: %v %v", way, edits, err)
 		}
+	}
+}
+
+// An item of a later version stays as it is written while others are put in beside it.
+func TestAnItemThatIsNotKnownStaysAsItIsWritten(t *testing.T) {
+	const later = `{ since = 2026-12-01, tries = 3, way = "run" }`
+	next, err := Host{}.PlaceText("["+later+"]", change.Placing{In: decl.Items{json.RawMessage(`{"from": "docs", "way": "next_turn"}`)}})
+	if want := `[{ from = "docs", way = "next_turn" }, ` + later + `]`; err != nil || next != want {
+		t.Errorf("%v\n%s\nwant\n%s", err, next, want)
 	}
 }

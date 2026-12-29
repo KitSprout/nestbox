@@ -58,14 +58,7 @@ type World struct {
 // records only the host's current name is known; without one that keeps
 // the sessions, the sessions nestbox knows are running.
 func Look(c core.Core, tx *store.Tx) (World, error) {
-	w := World{Hosts: []string{c.Host()}, Folders: []string{core.EntryFolder}}
-	if recs, err := records.Folders(c, tx); err == nil {
-		for _, n := range recs.HostNames {
-			if !slices.Contains(w.Hosts, n) {
-				w.Hosts = append(w.Hosts, n)
-			}
-		}
-	}
+	w := World{Hosts: records.Hosts(c, tx), Folders: []string{core.EntryFolder}}
 	for _, f := range c.Settings().Folders() {
 		if !slices.Contains(w.Folders, f) {
 			w.Folders = append(w.Folders, f)
@@ -82,11 +75,7 @@ func Look(c core.Core, tx *store.Tx) (World, error) {
 // Hosts are the names that this host has and had.
 func Hosts(c core.Core) []string {
 	out := []string{c.Host()}
-	_ = c.Tx(func(tx *store.Tx) error { // without the records the present name alone is known
-		recs, err := records.Folders(c, tx)
-		out = append(out, recs.HostNames...)
-		return err
-	})
+	_ = c.Tx(func(tx *store.Tx) error { out = records.Hosts(c, tx); return nil })
 	return out
 }
 
@@ -119,9 +108,36 @@ func WithoutHost(address string) string {
 	return address
 }
 
+// NamesOf are the names that a from can give a source by: its id, and its folder and its
+// address, those of this host with any of the host's names in front or without.
+func NamesOf(hosts []string, s form.Source) []string {
+	var out []string
+	add := func(name string) {
+		if name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	add(s.Folder)
+	add(s.Address)
+	add(s.ID)
+	if BySession(s) && s.Folder != "" {
+		short := []string{s.Folder}
+		if host, rest, ok := strings.Cut(s.Address, "/"); ok && slices.Contains(hosts, host) {
+			add(rest)
+			short = append(short, rest)
+		}
+		for _, host := range hosts {
+			for _, name := range short {
+				add(host + "/" + name)
+			}
+		}
+	}
+	return out
+}
+
 // Known is what an item can name on this host.
 func Known(c core.Core, w World) items.Known {
-	k := items.Known{Hosts: w.Hosts, Folders: w.Folders}
+	k := items.Known{Hosts: w.Hosts, Folders: w.Folders, New: true}
 	for _, s := range w.Sessions {
 		switch {
 		case s.Address == "":
@@ -137,19 +153,13 @@ func Known(c core.Core, w World) items.Known {
 func (w World) isHost(name string) bool    { return slices.Contains(w.Hosts, name) }
 func (w World) isFolder(short string) bool { return slices.Contains(w.Folders, short) }
 
-// session finds a session by its id, its local id or its address (the
-// host part may be an earlier name of this host).
+// session finds a session by its id, its local id or its address, in any form that
+// names it (records.Addresses).
 func (w World) session(name string) (records.SessionRecord, bool) {
+	addresses := records.Addresses(w.Hosts, name)
 	for _, c := range w.Sessions {
-		if c.ID == name || c.LocalID != "" && c.LocalID == name || c.Address != "" && c.Address == name {
+		if c.ID == name || c.LocalID != "" && c.LocalID == name || c.Address != "" && slices.Contains(addresses, c.Address) {
 			return c, true
-		}
-	}
-	if mach, rest, ok := strings.Cut(name, "/"); ok && w.isHost(mach) {
-		for _, c := range w.Sessions {
-			if _, r, ok := strings.Cut(c.Address, "/"); ok && r == rest {
-				return c, true
-			}
 		}
 	}
 	return records.SessionRecord{}, false
@@ -165,7 +175,7 @@ type Resolved struct {
 
 // Resolve reads a target as it was given: empty for none; a folder's short
 // name or <host>/<name>; the host's name; a session's id or
-// address. An address of another host is kept as given; one of this
+// address, that of this host's with the host or without. An address of another host is kept as given; one of this
 // host that names nothing is unknown.
 func Resolve(c core.Core, w World, to string) (Resolved, bool) {
 	to = strings.TrimSpace(to)
@@ -188,18 +198,13 @@ func Resolve(c core.Core, w World, to string) (Resolved, bool) {
 			return Resolved{Target: form.Target{Type: TargetHost, Address: w.Hosts[0], Folder: core.EntryFolder}}, true
 		}
 	case 2:
-		if !w.isHost(parts[0]) && w.isFolder(parts[0]) {
-			// <folder>/<n>: a session of this host, written without the host.
-			to = w.Hosts[0] + "/" + to
-			break
-		}
-		if !w.isHost(parts[0]) {
+		switch {
+		case w.isHost(parts[0]) && w.isFolder(parts[1]):
+			return Resolved{Target: form.Target{Type: TargetFolder, Address: w.Hosts[0] + "/" + parts[1], Folder: parts[1]}}, true
+		case !w.isHost(parts[0]) && !w.isFolder(parts[0]):
 			return Resolved{Target: form.Target{Type: TargetFolder, Address: to}, OtherHost: true}, true
 		}
-		if w.isFolder(parts[1]) {
-			return Resolved{Target: form.Target{Type: TargetFolder, Address: w.Hosts[0] + "/" + parts[1], Folder: parts[1]}}, true
-		}
-		return Resolved{}, false
+		// <folder>/<n>: a session of this host, written without the host.
 	case 3:
 		if !w.isHost(parts[0]) {
 			return Resolved{Target: form.Target{Type: TargetSession, Address: to}, OtherHost: true}, true
@@ -223,7 +228,7 @@ func Dispatch(c core.Core, w World, src form.Source, labels []string) (folder, w
 	list, err := rules.Parse(keyDispatch.Get(set))
 	if err == nil {
 		for i, r := range list {
-			if r.Matches(src.Folder, src.Address, src.Type == SourceNestbox, labels) && w.isFolder(r.To) {
+			if r.Matches(NamesOf(w.Hosts, src), src.Type == SourceNestbox, labels) && w.isFolder(r.To) {
 				return r.To, "rule " + itoa(i+1)
 			}
 		}
@@ -289,12 +294,13 @@ func itoa(n int) string {
 	return itoa(n/10) + string(rune('0'+n%10))
 }
 
-// Nameable is what a setting can name on this host now.
+// Nameable is what a setting can name on this host now, but for a new session.
 func Nameable(c core.Core) (k items.Known, err error) {
 	err = c.Tx(func(tx *store.Tx) error {
 		w, err := Look(c, tx)
 		w.Sessions = slices.DeleteFunc(w.Sessions, func(s records.SessionRecord) bool { return s.Gone })
 		k = Known(c, w)
+		k.New = false
 		return err
 	})
 	return k, err

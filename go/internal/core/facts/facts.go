@@ -47,6 +47,7 @@ const (
 	FactAccount         Fact        = iota + 1 // host: the account in use, as the hash of its organisation
 	FactStartedUnder    ServiceFact = iota + 1 // the account a running service was started under, as the same hash
 	FactBusyUnshown     Fact        = iota + 1 // per folder: whether a session of another account than the one in use keeps it busy
+	FactBusyOpened      Fact        = iota + 1 // per folder: whether a session of its that nestbox opened is busy, which no restart waits for
 )
 
 var factNames = map[Fact]string{
@@ -57,7 +58,7 @@ var factNames = map[Fact]string{
 	FactSession: "session", FactNetwork: "network",
 	FactSwitch:      "switch",
 	FactClaudeInUse: "claude_in_use", FactEnviron: "environ", Fact(FactWaitsFor): "waits_for",
-	FactAccount: "account", Fact(FactStartedUnder): "started_under", FactBusyUnshown: "busy_unshown",
+	FactAccount: "account", Fact(FactStartedUnder): "started_under", FactBusyUnshown: "busy_unshown", FactBusyOpened: "busy_opened",
 }
 
 func (f Fact) String() string { return factNames[f] }
@@ -395,6 +396,13 @@ func (f *Facts) BusyUnshown(folder string) bool {
 	return unshown
 }
 
+// BusyOpened reports whether a session of the folder that nestbox opened is busy.
+func (f *Facts) BusyOpened(folder string) bool {
+	v, _ := f.get(FactBusyOpened, folder)
+	busy, _ := v.(bool)
+	return busy
+}
+
 // Network reports whether the network probe reaches the backend, and
 // whether that is known.
 func (f *Facts) Network() (reachable, known bool) {
@@ -603,6 +611,11 @@ func SetBusy(source BusySource, s ipc.Service, busy bool) Update {
 // SetBusyUnshown writes whether a session that is not shown keeps the folder busy.
 func SetBusyUnshown(folder string, unshown bool) Update {
 	return Update{fact: FactBusyUnshown, key: key{name: folder}, value: unshown}
+}
+
+// SetBusyOpened writes whether a session of the folder that nestbox opened is busy.
+func SetBusyOpened(folder string, busy bool) Update {
+	return Update{fact: FactBusyOpened, key: key{name: folder}, value: busy}
 }
 
 // SetClaudeVersion writes the Claude Code version the service runs.

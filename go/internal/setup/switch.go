@@ -21,6 +21,7 @@ import (
 	"nestbox/internal/setup/program"
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/stopping"
+	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/switchlog/stages"
 	"nestbox/internal/textfmt"
@@ -614,12 +615,32 @@ func (st *state) checkHost(ctx context.Context) (kind string, err error) {
 
 // dataTooNew refuses data that was written in a later form than this version reads.
 func (st *state) dataTooNew(forms DataForms) error {
+	return st.refusal(switchlog.StageCheck, codeDataTooNew, errors.New(st.tooNewWords(forms)))
+}
+
+// tooNewWords say who wrote the data that this version does not read, and the ways out.
+func (st *state) tooNewWords(forms DataForms) string {
 	who := "a later nestbox"
 	if forms.By != "" {
 		who = "nestbox " + forms.By
 	}
-	return st.refusal(switchlog.StageCheck, codeDataTooNew, fmt.Errorf("the stored data was written by %s in a later form than nestbox %s reads%s",
-		who, st.cfg.Version, formsWords(forms.Forms)))
+	alone := len(forms.Forms) == 1 && strings.HasSuffix(forms.Forms[0].Name, store.FormatName)
+	return fmt.Sprintf("the stored data was written by %s in a later form than nestbox %s reads%s. %s",
+		who, st.cfg.Version, formsWords(forms.Forms), st.waysOut(forms.By, alone))
+}
+
+// readsData is the stop of an install that brings no other version and does not read the
+// data that is there.
+func (st *state) readsData(ctx context.Context) error {
+	if st.cfg.Forms == nil {
+		return nil
+	}
+	forms, err := st.cfg.Forms(ctx)
+	if err != nil || forms.State != DataTooNew {
+		return nil // what cannot be read is for the opening of the database to say
+	}
+	words := st.tooNewWords(forms)
+	return &outcome.Stop{Code: codeDataTooNew, Detail: words, Text: "nestbox cannot go on: " + words}
 }
 
 // formsWords names the forms that do not fit: " (database 3, it reads 2)".

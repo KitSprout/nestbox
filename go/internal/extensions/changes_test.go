@@ -376,7 +376,10 @@ func TestASecretGoesBesideItsChangeAndIsInNothingElse(t *testing.T) {
 		"rejected": func(id string) {
 			w.Call(coretest.Terminal(), true, coredecl.OpReject, change.IDArgs{ID: id})
 		},
-		"expired":  func(string) { w.Advance(8 * 24 * time.Hour) },
+		"expired": func(string) { // the computer slept meanwhile: nothing is asked of each minute
+			w.Clock.Advance(8 * 24 * time.Hour)
+			w.Settle()
+		},
 		"replaced": func(string) { ask() },
 	} {
 		id := ask().ID
@@ -569,7 +572,7 @@ func TestAnExtensionIsRemovedInTheEntryAfterAYes(t *testing.T) {
 
 Deleted: its commands, its settings, what Claude may run, its secrets, the copy of its data from before its last update
 Stopped: its background service
-Messages: messages and replies not handed to it yet end as failed, and what else waits for it is deleted; what it sent stays in the inbox
+Messages: messages and replies not handed to it yet end as failed, and what else waits for it is deleted; what it sent stays in the inbox, and the items of the delivery lists that name it are taken out
 Not touched: the folder it runs in, ~/chat
 Applies at once.`
 	if p.Statement != want {

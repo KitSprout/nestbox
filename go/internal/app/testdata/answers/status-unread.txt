@@ -1,36 +1,33 @@
 studio  online  nestbox 1.0.0  Claude Code unavailable  login invalid  keeper unknown  inbox unknown  extensions unknown  zone +00:00
 
 Host, read 2026-12-31 09:30
-  keeper:              unknown
-  backup:              off
-  blocked:             unknown
-  claude_code:         unavailable
-  claude_logs_outside: unknown
-  claude_update:       auto, channel latest; not checked
-  entry_sender_only:   yes
-  extension_problem:   unknown
-  inbox:               unknown
-  late_reports:        unknown
-  link:                ours: /srv/bin/nestbox
-  logins:              invalid, expiry unknown
-  nestbox_update:      auto; last check failed; last check 2026-12-31 09:00; checks failing
-  start_at_boot:       not checked, started by the platform
-  usage_recording:     off
-  1 value at its normal state is not shown.
+  Keeper:                  unknown
+  Claude Code:             unavailable
+  Nestbox updates:         auto, installed by the platform; last check failed; last check 2026-12-31 09:00; warning: no check has succeeded since 2026-12-28 09:00
+  Claude Code updates:     auto, channel latest; not checked
+  Login:                   invalid
+  Inbox:                   unknown
+  Entry sees senders only: yes
+  Blocked content:         unknown
+  Extensions in problem:   unknown
+  Reports late for:        unknown
+  Usage history:           off
+  Backup:                  off
+  Command link:            ours: /srv/bin/nestbox
+  Start at boot:           not checked, started by the platform
+  Claude Code's files:     unknown
 
-entry, read 2026-12-31 09:30
-  state:     unknown
-  version:   2.1.352
-  logs_mb:   12
-  memory_mb: 300
-  sandbox:   off
-  17 values at their normal state are not shown.
+Folders, read 2026-12-31 09:30
+FOLDER  LAST RESTART  AFTER  MEMORY  LOGS  SESSIONS  EVENTS  MARKS
+entry  -  -  300 MB  12 MB  0  unknown  state unknown, Claude Code 2.1.352, sandbox off
 
 Services of extensions
 NAME  STATE  RESTARTS  MEMORY  LOGS  LOG
-post  starting  0  unknown  unknown  /srv/data/nestbox/logs/services/extension/post/service.log
+post  starting: waiting for the login shell's environment  0  unknown  unknown  /srv/data/nestbox/logs/services/extension/post/service.log
+  Memory unknown.
+  Logs unknown.
 --- standard error
 
-1 limit applies; run 'nestbox status --json --verbose' to list them.
+31 values at their normal state are not shown, and 1 limit applies; run 'nestbox status --json --verbose' to list them.
 The open events could not be read.
 The pending changes could not be read.

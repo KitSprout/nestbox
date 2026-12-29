@@ -16,7 +16,7 @@ type Form string
 const (
 	FormSwitch Form = "switch" // true or false
 	FormChoice Form = "choice" // one of the key's choices
-	FormWords  Form = "words"  // some of the key's words
+	FormItems  Form = "items"  // items in order, on a page of their own
 	FormList   Form = "list"   // texts or numbers, typed with commas
 	FormTable  Form = "table"  // a table or a list of tables
 	FormText   Form = "text"   // anything else, typed
@@ -35,11 +35,26 @@ type Placed interface {
 	Parent() string
 	// Form is how the value is given, with the choices it is picked from.
 	Form() (Form, []string)
+	// Page is the page of a value given as FormItems.
+	Page() decl.ListPage
 }
 
-// Words names the words an item of a list may be, for a list whose items may
-// also be tables.
-func Words(words ...string) Option { return func(b *base) { b.words = words } }
+// OnPage gives a list whose order counts a page of its own in the settings menu.
+func OnPage(p decl.ListPage) Option { return func(b *base) { b.page = p } }
+
+func (b *base) Page() decl.ListPage { return b.page }
+
+// Read reads a value written as its file writes it, "" as the default.
+func (k *Key[T]) Read(text string) (T, error) {
+	if text == "" {
+		return k.defaultValue(), nil
+	}
+	raw, err := parseValue(text)
+	if err != nil {
+		return k.defaultValue(), err
+	}
+	return k.decode(raw)
+}
 
 func (k *Key[T]) Own(s *Set, short string) string {
 	if k.scope != decl.Folder {
@@ -73,8 +88,8 @@ func (k *Key[T]) Parent() string {
 
 func (b *base) Form() (Form, []string) {
 	switch {
-	case len(b.words) > 0:
-		return FormWords, b.words
+	case b.page.Op != "":
+		return FormItems, nil
 	case b.inner == reflect.TypeFor[bool]():
 		return FormSwitch, nil
 	case b.one && len(b.choices) > 0:
@@ -138,7 +153,7 @@ func ParseTyped(k decl.Key, typed string) (string, error) {
 	if !ok || strings.HasPrefix(strings.TrimSpace(typed), "[") {
 		return ParseText(k, typed)
 	}
-	if form, _ := p.Form(); form != FormList && form != FormWords {
+	if form, _ := p.Form(); form != FormList {
 		return ParseText(k, typed)
 	}
 	numbers := strings.HasPrefix(k.Values(), "a list of whole numbers")

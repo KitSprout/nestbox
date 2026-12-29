@@ -145,7 +145,7 @@ func (o runOf) run(t *testing.T) (result, *updates) {
 	if o.alone {
 		timers = 1
 	}
-	clk, stop := clocktest.PumpedWith(timers)
+	clk, stop := clocktest.PumpedOf(timers)
 	defer stop()
 	var out, errOut safeBuffer
 	env := console.Env{Decls: w.h.W.Declarations(), Client: u, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Terminal: true,
@@ -445,7 +445,7 @@ func TestCtrlCDuringTheSwitchEndsTheCommandAlone(t *testing.T) {
 			sigs <- sig
 			return is(started)()
 		}}}
-		clk, stop := clocktest.PumpedWith(1)
+		clk, stop := clocktest.PumpedOf(1)
 		var out, errOut safeBuffer
 		code := Run(console.Env{Decls: w.h.W.Declarations(), Client: u, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Terminal: true,
 			Zone: time.UTC, Clock: clk, Layout: w.h.Layout, Signals: func() (<-chan os.Signal, func()) { return sigs, func() {} }}, []string{"update", "run"})

@@ -27,6 +27,7 @@ import (
 	"nestbox/internal/manifest"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
+	"nestbox/internal/textfmt"
 )
 
 // asks is a warden with the inbox and the settings' changes, and a stand-in for what the
@@ -69,7 +70,7 @@ func (a *asks) Start(c core.Core) error {
 		return records.FolderRecords{HostNames: []string{"box"}, Known: []records.KnownFolder{{Short: "git", Path: "/x/git"}, {Short: "docs", Path: "/x/docs"}}}, nil
 	}))
 	c.Contribute(core.ModeReader(func(string) string { return "auto" }))
-	c.Contribute(core.LineTaker(func(folder, _ string) bool { return !a.shut[folder] && !a.never[folder] }, func(folder string) bool { return !a.never[folder] }))
+	c.Contribute(core.LineTaker(func(folder string, _ int, _ string) bool { return !a.shut[folder] && !a.never[folder] }, func(folder string) bool { return !a.never[folder] }))
 	c.Contribute(core.SettingPart(func(key, _ string) string {
 		if strings.HasSuffix(key, ".deliver") {
 			return "And another module's word."
@@ -226,8 +227,14 @@ func (a *asks) want(when, host, git string) {
 	}
 }
 
+// inZone is a text whose times are written for UTC as it reads where the test runs.
+func inZone(text string) string {
+	return strings.ReplaceAll(text, textfmt.Time(coretest.Start, time.UTC), textfmt.Time(coretest.Start, time.Local))
+}
+
 func sameText(t *testing.T, name, got, want string) {
 	t.Helper()
+	want = inZone(want)
 	if got = strings.TrimSpace(got); got != strings.TrimSpace(want) {
 		t.Errorf("%s:\n%s\nwant\n%s", name, got, strings.TrimSpace(want))
 	}
@@ -385,7 +392,7 @@ func TestTheTextOfWhatASessionAsksForSaysOnlyWhatIsTrue(t *testing.T) {
 			r := a.tool("git/2", c.op, json.RawMessage(`{"items":[`+c.items+`]}`))
 			var text string
 			_ = json.Unmarshal(r.Data, &text)
-			if !strings.Contains(strings.Replace(text, "\n\nThis", "\nThis", 1), "\n\n"+c.want+"\n\nNothing is changed yet, and this session cannot confirm it: its permission mode, dontAsk,") ||
+			if !strings.Contains(strings.Replace(text, "\n\nThis", "\nThis", 1), "\n\n"+inZone(c.want)+"\n\nNothing is changed yet, and this session cannot confirm it: its permission mode, dontAsk,") ||
 				!strings.Contains(text, "'nestbox changes confirm chg-") {
 				t.Errorf("%s", text)
 			}
