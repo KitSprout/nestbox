@@ -51,6 +51,8 @@ var (
 			"time of `timing`, `{at = \"18:00\"}`, with `days` where wanted, or `{every = \"30m\"}`) or `ask_first` (the session "+
 			"asks you as soon as it is idle). `automatic` and `scheduled` act without you, and each turn spends usage and reads "+
 			"the session's whole context; while a usage limit is met they wait for its reset. `content = \"one_line\"` gives one line with the number and the senders.\n\n"+
+			"After its service restarts, a session that messages for `automatic`, `scheduled` or `ask_first` wait for is open again without you, where Claude Code allows it: "+
+			"one for each folder, the one with the longest waiting message, else the first that an item names. The others are open again once you open them.\n\n"+
 			"Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting "+
 			"`crossSessionInbound` at `accept`. nestbox sets it for a service, from its next start on, while an item with "+
 			"`automatic`, `scheduled` or `ask_first` counts there and you have not set it yourself. Messages that other "+

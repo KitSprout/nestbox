@@ -95,6 +95,7 @@ type Module struct {
 	locator ccsettings.Locator
 	login   loginEnv
 	files   map[string]*fileState
+	firsts  map[string]*firstState
 	bg      sessions
 }
 
@@ -160,6 +161,7 @@ func (m *Module) Start(c core.Core) error {
 	}
 	c.Contribute(core.SpecPart(m.specPart))
 	c.Contribute(core.StartInput(m.readBeforeStart))
+	m.startFirst(c)
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.LineTaker(m.takesLine))
 	c.Contribute(core.ModeReader(m.startMode))
@@ -172,6 +174,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, func(d any) {
 		if r, ok := d.(core.FolderRemoved); ok {
 			m.forget(r.Short)
+			delete(m.firsts, r.Short)
 			m.stopRemoved(r.Short)
 		}
 	}))
@@ -371,6 +374,9 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	// carries it.
 	d.Env = setEnv(d.Env, envSettingsGen, digest(file))
 	d.TTY = false
+	if d.Sending && !d.Comparing {
+		d.Taken = func() { m.nameFirst(folder, d.LaunchSpec, d.ClaudeVersion) }
+	}
 }
 
 // serviceFile is the environment and the content of the settings file of the folder's

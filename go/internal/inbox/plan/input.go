@@ -183,7 +183,9 @@ type Session struct {
 	Opened          bool      // nestbox opened it for messages
 	// Awaited says that its service was started with it, so that it opens by
 	// itself; until AwaitedUntil, zero while that is not known yet.
-	Awaited      bool
+	Awaited bool
+	// AtStop says that it was open until its service stopped, or that it is open.
+	AtStop       bool
 	AwaitedUntil time.Time
 
 	// Status and Socket are Claude Code's own record of an open session.

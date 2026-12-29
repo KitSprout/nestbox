@@ -248,6 +248,8 @@ func (m *Module) onSignal(s core.Signal) {
 		case s.Event == "SessionEnd" && sig.Reason != "clear" && sig.Reason != "resume":
 			cv.state = stateEnded
 			cv.endedAt = activity.SignalTime(sig, now)
+			run, told := m.c.Servers().State(cv.folder)
+			cv.tr.AtStop = told && run.State != ipc.StateRunning // heard after its service's end
 			m.ending[cv.id] = cv
 		case cv.state != stateActive:
 			cv.state = stateActive // a resumed session
@@ -743,6 +745,9 @@ func (m *Module) save(cv *session) {
 // idle: their processes ended with it.
 func (m *Module) onService(fc facts.Change) {
 	m.serviceChanged(fc, m.c.Now())
+	if at := serviceEnds(fc, m.c.Now()); !at.IsZero() {
+		m.noteAtStop(fc.Service.Name, at)
+	}
 	s, ok := fc.New.(ipc.ServiceProc)
 	if ok && s.State == ipc.StateRunning {
 		// A hook of the new service's session that came before the
@@ -810,7 +815,7 @@ func (m *Module) endOfDisabled(folder string, now time.Time) {
 		if cv.folder != folder || cv.kind != kindService {
 			continue
 		}
-		cv.state, cv.endedAt = stateEnded, now
+		cv.state, cv.endedAt, cv.tr.AtStop = stateEnded, now, true
 		m.save(cv)
 		delete(m.sessions, id)
 		m.c.Publish(facts.SetSession(id, nil))

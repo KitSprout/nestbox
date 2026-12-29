@@ -205,6 +205,9 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `SettingCheck` | setting part | why a value that somebody sets cannot be taken |
   | `DeliveryReader` | reader | what is set to come into a folder's sessions |
   | `UsageLimitReader` | reader | the usage limit of the account that the readings tell of |
+  | `BetweenRuns` | spec part | whether something is to be done for a folder between the end of its service and the next start |
+  | `FirstChooser` | reader | which session of a folder is to be open first after its service starts |
+  | `FirstNamer` | reader | which session Claude Code was told to take up first, and by when it is open |
   | `TurnTeller` | reader | whether the user may be shown something at the end of a turn in a folder |
   | `ExtensionReader` | reader | the installed extensions, and the hand-over of an item or a report to one's program |
   | `JobsUnderWay` | jobs under way | which jobs of a module are under way that may not be cut short |

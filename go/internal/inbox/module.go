@@ -143,11 +143,12 @@ func (m *Module) Start(c core.Core) error {
 		_, d.Below = notice.In(c.Settings(), folder)
 		return d
 	}))
+	c.Contribute(core.FirstChooser(m.first))
 	keepNotices := func() { m.noticeIn.Store(notice.PlacesOf(c)) }
 	c.Contribute(core.TurnTeller(func(folder string, opened bool) bool { return m.noticeIn.Load().At(folder, opened) }))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))
-	for _, name := range []string{core.NotifySessionArchived, core.NotifyTurnEnded, core.NotifyUsageLimit} {
+	for _, name := range []string{core.NotifySessionArchived, core.NotifyTurnEnded, core.NotifyUsageLimit, core.NotifyFirstNamed} {
 		c.On(core.OnNotify(name, core.Act, func(any) { m.look() }))
 	}
 	c.On(core.OnFact(facts.FactAccount, core.Act, func(facts.Change) { m.look() }))

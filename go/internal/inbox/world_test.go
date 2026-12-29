@@ -75,6 +75,8 @@ type world struct {
 	// usage readings tell of.
 	closed map[string]bool
 	limit  records.UsageLimit
+	// named are the sessions named to Claude Code at their folder's last start.
+	named map[string]records.Named
 }
 
 func (w *world) Name() string { return "world" }
@@ -126,6 +128,7 @@ func (w *world) Start(c core.Core) error {
 	}))
 	c.Contribute(core.LineTaker(func(folder, mode string) bool { return !w.closed[folder] && !w.closed[mode] }))
 	c.Contribute(core.UsageLimitReader(func(*store.Tx) records.UsageLimit { return w.limit }))
+	c.Contribute(core.FirstNamer(func(folder string) records.Named { return w.named[folder] }))
 	c.Publish(facts.SetEnviron([]string{"PATH=/usr/bin:/bin"}))
 	c.Contribute(core.TextPart(func(hooktext.Request) hooktext.Piece { return hooktext.Piece{Context: w.beside} }))
 	if w.modes != nil {
@@ -293,7 +296,7 @@ func (w *world) runs(id string, active bool) {
 			s.Active, s.State, s.Ended, s.Gone = true, "active", time.Time{}, false
 			w.c.Publish(facts.SetSession(id, &facts.Session{ID: id, Folder: s.Folder, Address: s.Address}))
 		} else {
-			s.Active, s.State, s.Ended = false, "ended", w.c.Now()
+			s.Active, s.State, s.Ended, s.OpenAtStop = false, "ended", w.c.Now(), true
 			w.c.Publish(facts.SetSession(id, nil))
 		}
 	}

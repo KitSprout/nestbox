@@ -142,6 +142,8 @@ func (m *Module) pastWindow(cv *session, now time.Time) (bool, time.Time) {
 		return false, due
 	}
 	cv.state, cv.endedAt = stateEnded, cv.tr.RunEndedAt
+	run, ran := m.c.Services().Record(ipc.Folder(cv.folder))
+	cv.tr.AtStop = !ran || !run.Started.After(cv.tr.RunEndedAt)
 	m.save(cv)
 	delete(m.sessions, cv.id)
 	m.c.Publish(facts.SetSession(cv.id, nil))

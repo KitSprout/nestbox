@@ -172,7 +172,8 @@ type Warden struct {
 	turnTeller     func(folder string, opened bool) bool
 	settingChecks  []func(key, folder, was, now string) error
 	keepSink       KeepSink
-	readers        records.Readers // of what one module keeps and others need
+	between        []func(folder string) bool // whether a restart has something to do while the service is stopped
+	readers        records.Readers            // of what one module keeps and others need
 	extensions     installed.Extensions
 	reportParts    []reportdoc.Contributor
 	reportAccounts func() reportdoc.Accounts
