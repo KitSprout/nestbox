@@ -258,6 +258,10 @@ func (r *reader) unknown(field, value string, why error) {
 	r.refuse(fmt.Errorf("%s %s is not known: %w", field, value, why))
 }
 
+// ReadSender reads a sender as an item's from names one; hosts are the names this host has
+// and had.
+func ReadSender(w string, hosts []string) (Sender, error) { return (&reader{hosts: hosts}).sender(w) }
+
 // sender reads a value of from.
 func (r *reader) sender(w string) (Sender, error) {
 	const forms = "it is a folder, a session such as git/3, extension:<name> or the address of an extension's target"

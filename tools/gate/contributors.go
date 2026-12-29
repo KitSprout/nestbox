@@ -50,6 +50,7 @@ var defaultContributors = []contributor{
 	{"CapabilityReader", "reader", "what is known of a capability of a Claude Code version"},
 	{"SettingCheck", "setting part", "why a value that somebody sets cannot be taken"},
 	{"DeliveryReader", "reader", "what is set to come into a folder's sessions"},
+	{"TurnTeller", "reader", "whether the user may be shown something at the end of a turn in a folder"},
 	{"ExtensionReader", "reader", "the installed extensions, and the hand-over of an item or a report to one's program"},
 	{"KeepPart", "refused content", "the place where the content of a refused input is kept"},
 	{"BeforeHello", "hello check", "a check that a new warden passes before it answers the keeper"},

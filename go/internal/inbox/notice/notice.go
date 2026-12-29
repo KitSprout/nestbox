@@ -1,0 +1,263 @@
+// Package notice is the notices of the inbox and of nestbox's open events that are
+// shown to the user in their own turns: their settings, and their text in each form.
+// What a notice tells of and when it is told again is the package plan's; here is
+// what the user has set, and what they then see. Claude is given nothing of it.
+package notice
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+
+	"nestbox/internal/decl"
+	"nestbox/internal/inbox/items"
+	"nestbox/internal/inbox/plan"
+	"nestbox/internal/manifest"
+	"nestbox/internal/settings"
+)
+
+// The forms of a notice.
+const (
+	Folded     = "folded"      // a row for each, folded, at the end of the turn
+	FoldedLine = "folded_line" // one line, folded, at the end of the turn
+	Table      = "table"       // the others stand below an answer
+	Quote      = "quote"
+	Plain      = "plain"
+	Count      = "count"
+
+	// formatDefault is the form where none is set. No text and no test beside those of
+	// the default itself rests on it.
+	formatDefault = Folded
+)
+
+var forms = []string{Folded, FoldedLine, Table, Quote, Plain, Count}
+
+// Below says that the form stands below an answer. Any other is shown at the end of the turn.
+func Below(form string) bool { return form != Folded && form != FoldedLine }
+
+const (
+	off      = "off"
+	always   = "always"
+	once     = "once"
+	takesOne = " or a list of them"
+)
+
+const (
+	inboxGroup  = "inbox.notice"
+	eventsGroup = "events.notice"
+)
+
+const formTakes = "`folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}`"
+
+// The settings of the two notices.
+var (
+	keyInboxWay = settings.Texts(inboxGroup+".way", []string{off}, decl.Host, settings.Confirm(decl.AtOnce), settings.OneOf(off, items.NextTurn), settings.Valid(checkWay),
+		settings.Doc("Whether nestbox tells you of the inbox's unclaimed messages: with your next turn in any session, or not at all."),
+		settings.Details("With `next_turn` nestbox itself shows how many there are, with their senders and first words, in each turn that you "+
+			"begin. Claude is not given it and it spends no usage. The messages stay as they are: ask a session for them, or run "+
+			"`nestbox inbox --unclaimed`. It is left out in a turn in which the session listed or read the inbox, and in sessions you opened by hand."),
+		settings.Example("next_turn", "Be shown in your turns what nobody has."))
+	keyInboxFormat = settings.String(inboxGroup+".format", formatDefault, decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(formTakes), settings.Valid(checkForm),
+		settings.Doc("How the notice of unclaimed messages looks: a folded row at the end of the turn, or a table, a quote or a line below the answer."),
+		settings.Details("`folded` is one folded row at the end of the turn that opens to a line for each message; `folded_line` opens to one line. "+
+			"`table`, `quote` and `plain` stand below the first text of the turn, `count` there as the number alone.\n\n"+
+			"A line of your own stands there too: `{count}` is the number, `{senders}` who wrote, `{excerpt}` the first words of the newest. "+
+			"Markdown in it counts.\n\n"+
+			"What stands below an answer needs a hook in the service's settings, so a folder shows it from its service's next start. In a "+
+			"session that others can read on claude.ai it looks like Claude's own words."),
+		settings.Example("table", "Show a table below the answer."),
+		settings.Example("'**Inbox** {count}: {senders}'", "Show a line of your own below the answer."))
+	keyInboxFirst = settings.OptString(inboxGroup+".first", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(formTakes), settings.Valid(checkForm),
+		settings.Doc("Another form of the notice for the first time a session shows a message; unset: as inbox.notice.format."),
+		settings.Example("table", "Show a new message in a table, and later ones as inbox.notice.format says."))
+	keyInboxRepeat = settings.String(inboxGroup+".repeat", always, decl.Host, settings.Confirm(decl.AtOnce), settings.Takes("`always`, `once` or a length of time"), settings.Valid(checkRepeat),
+		settings.Doc("When a session shows an unclaimed message again that it has shown: always, at each turn; after a length of time; or once, never again."),
+		settings.Example("once", "Be shown each message once in each session."),
+		settings.Example("4h", "Be shown a message again after four hours."))
+	keyInboxFrom = settings.Texts(inboxGroup+".from", nil, decl.Host, settings.Confirm(decl.AtOnce), settings.DefaultText("unset"),
+		settings.Takes("a sender"+takesOne), settings.Valid(checkTexts),
+		settings.Doc("Only messages of these senders are told of; unset: of all."),
+		settings.Details("A sender is written as in `folder.deliver`: a folder, a session such as `notes/3`, `extension:<name>`, or a target's address "+
+			"such as `person:<name>`."),
+		settings.Example(`'["person:kim", "extension:backup"]'`, "Be told of the messages of two senders alone."))
+	keyInboxFolders = settings.Texts(inboxGroup+".folders", nil, decl.Host, settings.Confirm(decl.AtOnce), settings.DefaultText("unset"),
+		settings.Takes("a folder's short name or `entry`,"+takesOne), settings.Valid(checkTexts),
+		settings.Doc("The folders, the entry among them, in whose sessions the notice of unclaimed messages is shown; unset: in all."),
+		settings.Example(`'["entry", "notes"]'`, "Show it in the entry and in one folder alone."))
+	keyEventsWay = settings.Texts(eventsGroup+".way", []string{off}, decl.Host, settings.Confirm(decl.AtOnce), settings.OneOf(off, items.NextTurn), settings.Valid(checkWay),
+		settings.Doc("Whether nestbox tells you of open events that need you: with your next turn in any session, or not at all."),
+		settings.Details("As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage."),
+		settings.Example("next_turn", "Be shown in your turns what needs you."))
+	keyEventsFormat = settings.String(eventsGroup+".format", formatDefault, decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(formTakes), settings.Valid(checkForm),
+		settings.Doc("How the notice of events looks, as inbox.notice.format."),
+		settings.Details("The event's code stands where a message has its sender, and the folder with what happened where it has its first words."),
+		settings.Example("quote", "Show one line below the answer."))
+	keyEventsFirst = settings.OptString(eventsGroup+".first", decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(formTakes), settings.Valid(checkForm),
+		settings.Doc("Another form of the notice for the first time a session shows an event; unset: as events.notice.format."),
+		settings.Example("table", "Show a new event in a table, and later ones as events.notice.format says."))
+	keyEventsRepeat = settings.String(eventsGroup+".repeat", always, decl.Host, settings.Confirm(decl.AtOnce), settings.Takes("`always`, `once` or a length of time"), settings.Valid(checkRepeat),
+		settings.Doc("When a session shows an open event again that it has shown, as inbox.notice.repeat."),
+		settings.Example("once", "Be shown each event once in each session."))
+	keyEventsCodes = settings.Texts(eventsGroup+".codes", nil, decl.Host, settings.Confirm(decl.AtOnce), settings.DefaultText("unset"),
+		settings.Takes("an event's code"+takesOne), settings.Valid(checkTexts),
+		settings.Doc("Only events of these codes are told of; unset: of all that need you."),
+		settings.Example("disk_low", "Be told of a full disk alone."))
+	keyEventsFolders = settings.Texts(eventsGroup+".folders", nil, decl.Host, settings.Confirm(decl.AtOnce), settings.DefaultText("unset"),
+		settings.Takes("a folder's short name or `entry`,"+takesOne), settings.Valid(checkTexts),
+		settings.Doc("The folders, the entry among them, in whose sessions the notice of events is shown; unset: in all."),
+		settings.Example(`'["entry", "notes"]'`, "Show it in the entry and in one folder alone."))
+)
+
+// Keys are the settings of the notices.
+func Keys() []decl.Key {
+	return []decl.Key{keyInboxWay, keyInboxFormat, keyInboxFirst, keyInboxRepeat, keyInboxFrom, keyInboxFolders,
+		keyEventsWay, keyEventsFormat, keyEventsFirst, keyEventsRepeat, keyEventsCodes, keyEventsFolders}
+}
+
+// Names are the notices, in the order they are shown.
+var Names = []string{plan.NoticeInbox, plan.NoticeEvents}
+
+func checkWay(ways []string) error {
+	if len(ways) > 1 && slices.Contains(ways, off) {
+		return errors.New("off stands alone")
+	}
+	return nil
+}
+
+func checkForm(form string) error {
+	switch {
+	case slices.Contains(forms, form):
+		return nil
+	case !strings.Contains(form, "{count}") && !strings.Contains(form, "{senders}") && !strings.Contains(form, "{excerpt}"):
+		return fmt.Errorf("%q is not one of %q, nor a line with {count}, {senders} or {excerpt}", form, forms)
+	case strings.ContainsFunc(form, breaks):
+		return errors.New("it is one line, without a line break or a control character")
+	}
+	return nil
+}
+
+func breaks(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }
+
+func checkRepeat(v string) error {
+	if v == always || v == once {
+		return nil
+	}
+	if d, err := settings.ParseDuration(v); err != nil || d <= 0 {
+		return fmt.Errorf("%q is not always, once or a length of time such as \"24h\"", v)
+	}
+	return nil
+}
+
+func checkTexts(list []string) error {
+	if slices.Contains(list, "") {
+		return errors.New("an empty text names nothing")
+	}
+	return nil
+}
+
+// Refused says why a value that somebody sets for a setting of a notice cannot be taken
+// on this host: a sender, an event or a folder that it does not know. now is the value as
+// TOML text. It is nil for any other setting.
+func Refused(key, now string, k items.Known) error {
+	var check func(string) error
+	switch key {
+	case keyInboxFrom.Name():
+		check = func(v string) error { _, err := items.ReadSender(v, k.Hosts); return err }
+	case keyEventsCodes.Name():
+		check = checkCode
+	case keyInboxFolders.Name(), keyEventsFolders.Name():
+		check = func(v string) error {
+			if !slices.Contains(k.Folders, v) {
+				return fmt.Errorf("the folder %q is not listed", v)
+			}
+			return nil
+		}
+	default:
+		return nil
+	}
+	for _, v := range settings.TextsOf(now) {
+		if err := check(v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkCode(code string) error {
+	switch records, gone, known := manifest.EventCode(code); {
+	case !known || gone:
+		return fmt.Errorf("there is no event %q; 'nestbox events --all' lists those there were, with their codes", code)
+	case records:
+		return fmt.Errorf("the event %s only records something and never needs you, so no notice tells of it", code)
+	}
+	return nil
+}
+
+// Setting is what is set for one notice: what the plan goes by, and its forms.
+type Setting struct {
+	plan.Notice
+	format, first string
+}
+
+// Of reads the settings of a notice. hosts are the names that this host has and had.
+func Of(set *settings.Set, name string, hosts []string) Setting {
+	var out Setting
+	ways, repeat := keyInboxWay.Get(set), keyInboxRepeat.Get(set)
+	if name == plan.NoticeEvents {
+		ways, repeat = keyEventsWay.Get(set), keyEventsRepeat.Get(set)
+		out.format, out.first, out.Folders = keyEventsFormat.Get(set), keyEventsFirst.Get(set).V, keyEventsFolders.Get(set)
+		codes := keyEventsCodes.Get(set)
+		out.Codes = items.Field[string]{Given: len(codes) > 0, Values: codes}
+	} else {
+		out.format, out.first, out.Folders = keyInboxFormat.Get(set), keyInboxFirst.Get(set).V, keyInboxFolders.Get(set)
+		from := keyInboxFrom.Get(set)
+		out.From.Given = len(from) > 0
+		for _, v := range from { // one that is not known, or not any more, is nobody's
+			if s, err := items.ReadSender(v, hosts); err == nil {
+				out.From.Values = append(out.From.Values, s)
+			}
+		}
+	}
+	out.Turn = slices.Contains(ways, items.NextTurn)
+	switch repeat {
+	case always:
+		out.Repeat.Always = true
+	case once:
+		out.Repeat.Once = true
+	default:
+		out.Repeat.Every, _ = settings.ParseDuration(repeat)
+	}
+	return out
+}
+
+// Form is the form in which something is shown; first says that a session shows
+// something of it for the first time.
+func (s Setting) Form(first bool) string {
+	if first && s.first != "" {
+		return s.first
+	}
+	return s.format
+}
+
+// Shows says that the notice can be shown below an answer, or at the end of a turn.
+func (s Setting) Shows(below bool) bool {
+	return s.Turn && (Below(s.format) == below || s.first != "" && Below(s.first) == below)
+}
+
+// In says whether a notice is on in the sessions of the folder, and whether one of its
+// forms there stands below an answer.
+func In(set *settings.Set, folder string) (on, below bool) {
+	for _, name := range Names {
+		if s := Of(set, name, nil); s.Turn && (len(s.Folders) == 0 || slices.Contains(s.Folders, folder)) {
+			on, below = true, below || s.Shows(true)
+		}
+	}
+	return on, below
+}
+
+// IsKey says that the setting is one of a notice's.
+func IsKey(key string) bool {
+	return strings.HasPrefix(key, inboxGroup+".") || strings.HasPrefix(key, eventsGroup+".")
+}

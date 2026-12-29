@@ -55,9 +55,13 @@ func TestTheNoticeOfUnclaimedMessagesAtTheUsersTurn(t *testing.T) {
 	in.Now = clock("13:00")
 	want(t, "two hours later", shows(in, "git/1"), "m4 m3 m2 m1 first")
 
+	in.Notices.Inbox.Repeat = Repeat{Once: true}
+	in.Messages[0].Arrived = clock("12:30") // marked unread again
+	want(t, "one that waits anew", shows(in, "git/1"), "m1 m4 first")
+
 	in.Notices.Inbox = Notice{Turn: true, Folders: []string{"docs", "entry"}}
 	want(t, "not in this folder", shows(in, "git/1"), "")
-	want(t, "in this", shows(in, "docs/1"), "m4 m3 m2 m1 first")
+	want(t, "in this", shows(in, "docs/1"), "m1 m4 m3 m2 first")
 	in.Notices.Inbox = Notice{Turn: true, From: items.Field[items.Sender]{Given: true, Values: []items.Sender{{Folder: "docs"}}}}
 	want(t, "of other senders", shows(in, "docs/1"), "")
 

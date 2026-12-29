@@ -34,8 +34,7 @@ type Telling struct {
 type thing struct {
 	id string
 	at time.Time
-	// since is when it came to be so, where that is known: what was told before
-	// is told as new.
+	// since is when it came to be so: what was told before is told as new.
 	since time.Time
 }
 
@@ -63,8 +62,8 @@ func (p *Planner) things(name string) []thing {
 		for _, m := range p.msgs {
 			why := p.decisions[m.ID].Unclaimed
 			if m.Extension == "" && why != "" && from.Matches(m.Message) {
-				t := thing{id: m.ID, at: m.Arrived}
-				if why == m.Unclaimed.Reason {
+				t := thing{id: m.ID, at: m.Arrived, since: m.Arrived} // it arrives anew when it is marked unread
+				if why == m.Unclaimed.Reason && m.Unclaimed.Since.After(t.since) {
 					t.since = m.Unclaimed.Since
 				}
 				out = append(out, t)

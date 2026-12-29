@@ -413,6 +413,65 @@ $ nestbox settings set entry.deliver '[{way = "next_turn"}]'
 $ nestbox settings set entry.peer_messages data
 ```
 
+## events
+
+Whether nestbox shows you its open events in your sessions, and how.
+
+| Key | Default | Values | Scope | Confirmation | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `events.notice.way` | `"off"` | `off` or `next_turn` | host | A | Whether nestbox tells you of open events that need you: with your next turn in any session, or not at all. |
+| `events.notice.format` | `"folded"` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | How the notice of events looks, as inbox.notice.format. |
+| `events.notice.first` | `unset` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | Another form of the notice for the first time a session shows an event; unset: as events.notice.format. |
+| `events.notice.repeat` | `"always"` | `always`, `once` or a length of time | host | A | When a session shows an open event again that it has shown, as inbox.notice.repeat. |
+| `events.notice.codes` | `unset` | an event's code or a list of them | host | A | Only events of these codes are told of; unset: of all that need you. |
+| `events.notice.folders` | `unset` | a folder's short name or `entry`, or a list of them | host | A | The folders, the entry among them, in whose sessions the notice of events is shown; unset: in all. |
+
+### `events.notice.way`
+
+As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage.
+
+```console
+# Be shown in your turns what needs you.
+$ nestbox settings set events.notice.way next_turn
+```
+
+### `events.notice.format`
+
+The event's code stands where a message has its sender, and the folder with what happened where it has its first words.
+
+```console
+# Show one line below the answer.
+$ nestbox settings set events.notice.format quote
+```
+
+### `events.notice.first`
+
+```console
+# Show a new event in a table, and later ones as events.notice.format says.
+$ nestbox settings set events.notice.first table
+```
+
+### `events.notice.repeat`
+
+```console
+# Be shown each event once in each session.
+$ nestbox settings set events.notice.repeat once
+```
+
+### `events.notice.codes`
+
+```console
+# Be told of a full disk alone.
+$ nestbox settings set events.notice.codes disk_low
+```
+
+### `events.notice.folders`
+
+```console
+# Show it in the entry and in one folder alone.
+$ nestbox settings set events.notice.folders '["entry", "notes"]'
+```
+
 ## folder
 
 One folder's own values. Set them with `--folder <name>`.
@@ -604,13 +663,19 @@ $ nestbox settings set folders.history_retention 365d
 
 ## inbox
 
-How much the host's inbox holds, and when status counts a message that is left lying.
+How much the host's inbox holds, when status counts a message that is left lying, and whether nestbox shows you in your sessions what nobody has.
 
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
 | `inbox.capacity` | `10000` | a whole number, at least 1 | host | A | The number of messages the inbox holds before it refuses writes from sessions. |
 | `inbox.finished_retention` | `"30d"` | a length of time, at least 1h | host | A | Read, expired and failed messages are deleted after this. |
 | `inbox.unread_warn_after` | `"1d"` | a length of time | host | A | A message that has waited this long for its session counts as unclaimed, in the list and in status. |
+| `inbox.notice.way` | `"off"` | `off` or `next_turn` | host | A | Whether nestbox tells you of the inbox's unclaimed messages: with your next turn in any session, or not at all. |
+| `inbox.notice.format` | `"folded"` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | How the notice of unclaimed messages looks: a folded row at the end of the turn, or a table, a quote or a line below the answer. |
+| `inbox.notice.first` | `unset` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | Another form of the notice for the first time a session shows a message; unset: as inbox.notice.format. |
+| `inbox.notice.repeat` | `"always"` | `always`, `once` or a length of time | host | A | When a session shows an unclaimed message again that it has shown: always, at each turn; after a length of time; or once, never again. |
+| `inbox.notice.from` | `unset` | a sender or a list of them | host | A | Only messages of these senders are told of; unset: of all. |
+| `inbox.notice.folders` | `unset` | a folder's short name or `entry`, or a list of them | host | A | The folders, the entry among them, in whose sessions the notice of unclaimed messages is shown; unset: in all. |
 
 ### `inbox.capacity`
 
@@ -635,6 +700,64 @@ It still comes in as its delivery item says. A message that no session is certai
 ```console
 # Count such a message only after three days.
 $ nestbox settings set inbox.unread_warn_after 3d
+```
+
+### `inbox.notice.way`
+
+With `next_turn` nestbox itself shows how many there are, with their senders and first words, in each turn that you begin. Claude is not given it and it spends no usage. The messages stay as they are: ask a session for them, or run `nestbox inbox --unclaimed`. It is left out in a turn in which the session listed or read the inbox, and in sessions you opened by hand.
+
+```console
+# Be shown in your turns what nobody has.
+$ nestbox settings set inbox.notice.way next_turn
+```
+
+### `inbox.notice.format`
+
+`folded` is one folded row at the end of the turn that opens to a line for each message; `folded_line` opens to one line. `table`, `quote` and `plain` stand below the first text of the turn, `count` there as the number alone.
+
+A line of your own stands there too: `{count}` is the number, `{senders}` who wrote, `{excerpt}` the first words of the newest. Markdown in it counts.
+
+What stands below an answer needs a hook in the service's settings, so a folder shows it from its service's next start. In a session that others can read on claude.ai it looks like Claude's own words.
+
+```console
+# Show a table below the answer.
+$ nestbox settings set inbox.notice.format table
+
+# Show a line of your own below the answer.
+$ nestbox settings set inbox.notice.format '**Inbox** {count}: {senders}'
+```
+
+### `inbox.notice.first`
+
+```console
+# Show a new message in a table, and later ones as inbox.notice.format says.
+$ nestbox settings set inbox.notice.first table
+```
+
+### `inbox.notice.repeat`
+
+```console
+# Be shown each message once in each session.
+$ nestbox settings set inbox.notice.repeat once
+
+# Be shown a message again after four hours.
+$ nestbox settings set inbox.notice.repeat 4h
+```
+
+### `inbox.notice.from`
+
+A sender is written as in `folder.deliver`: a folder, a session such as `notes/3`, `extension:<name>`, or a target's address such as `person:<name>`.
+
+```console
+# Be told of the messages of two senders alone.
+$ nestbox settings set inbox.notice.from '["person:kim", "extension:backup"]'
+```
+
+### `inbox.notice.folders`
+
+```console
+# Show it in the entry and in one folder alone.
+$ nestbox settings set inbox.notice.folders '["entry", "notes"]'
 ```
 
 ## limits

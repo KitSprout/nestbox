@@ -79,12 +79,20 @@ type Delivery struct {
 	// Turns says that nestbox begins turns there by itself, with a line of its own
 	// that the sessions have to take.
 	Turns bool
+	// Below says that nestbox shows the user something there below an answer.
+	Below bool
 }
 
 // DeliveryReader contributes the reader of what comes into a folder's sessions, by
 // the settings in force.
 func DeliveryReader(fn func(folder string) Delivery) Part {
 	return Part{func(h *handle) { h.w.deliveryReader = fn }}
+}
+
+// TurnTeller contributes what says that nestbox may show the user something at the end of
+// their turns in a folder. Any goroutine calls it.
+func TurnTeller(fn func(folder string) bool) Part {
+	return Part{func(h *handle) { h.w.turnTeller = fn }}
 }
 
 // DeliveryOf is what is set to come into the sessions of the folder; nothing when no

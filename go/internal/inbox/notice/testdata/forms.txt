@@ -1,0 +1,84 @@
+== folded
+Nestbox inbox: 3 unclaimed
+kim: Which version of the API is in use, v2...
+backup: Done in 4 minutes.
+git/2: The docs build again. All of them.
+== folded
+Nestbox inbox: 7 unclaimed
+kim: Which version of the API is in use, v2...
+backup: Done in 4 minutes.
+git/2: The docs build again. All of them.
+kim: And one more
+docs
++2 more
+== folded
+Nestbox events: 2 open
+disk_low: Free disk 9.4% (limit 10%)
+folder_down: git: Not online since 2026-12-29 09:00...
+== folded
+Nestbox inbox: 1 unclaimed
+kim
+== folded_line
+Nestbox inbox: 3 unclaimed (kim, backup, git/2)
+== folded_line
+Nestbox inbox: 7 unclaimed (kim, backup, git/2, +3)
+== folded_line
+Nestbox events: 2 open (disk_low, folder_down)
+== folded_line
+Nestbox inbox: 1 unclaimed (kim)
+== table
+| Nestbox inbox | 3 unclaimed |
+| --- | --- |
+| kim | Which version of the API is in use, v2... |
+| backup | Done in 4 minutes. |
+| git/2 | The docs build again. All of them. |
+== table
+| Nestbox inbox | 7 unclaimed |
+| --- | --- |
+| kim | Which version of the API is in use, v2... |
+| backup | Done in 4 minutes. |
+| git/2 | The docs build again. All of them. |
+| kim | And one more |
+| docs |  |
+| +2 more | |
+== table
+| Nestbox events | 2 open |
+| --- | --- |
+| disk\_low | Free disk 9.4% (limit 10%) |
+| folder\_down | git: Not online since 2026-12-29 09:00... |
+== table
+| Nestbox inbox | 1 unclaimed |
+| --- | --- |
+| kim |  |
+== quote
+> **Nestbox inbox**: 3 unclaimed (kim, backup, git/2)
+== quote
+> **Nestbox inbox**: 7 unclaimed (kim, backup, git/2, +3)
+== quote
+> **Nestbox events**: 2 open (disk\_low, folder\_down)
+== quote
+> **Nestbox inbox**: 1 unclaimed (kim)
+== plain
+Nestbox inbox: 3 unclaimed (kim, backup, git/2)
+== plain
+Nestbox inbox: 7 unclaimed (kim, backup, git/2, +3)
+== plain
+Nestbox events: 2 open (disk\_low, folder\_down)
+== plain
+Nestbox inbox: 1 unclaimed (kim)
+== count
+> Nestbox inbox: 3
+== count
+> Nestbox inbox: 7
+== count
+> Nestbox events: 2
+== count
+> Nestbox inbox: 1
+== **Inbox** {count}: {senders} - {excerpt}
+**Inbox** 3: kim, backup, git/2 - Which version of the API is in use, v2...
+== **Inbox** {count}: {senders} - {excerpt}
+**Inbox** 7: kim, backup, git/2, +3 - Which version of the API is in use, v2...
+== **Inbox** {count}: {senders} - {excerpt}
+**Inbox** 2: disk\_low, folder\_down - Free disk 9.4% (limit 10%)
+== **Inbox** {count}: {senders} - {excerpt}
+**Inbox** 1: kim - 

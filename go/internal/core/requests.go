@@ -262,7 +262,11 @@ func (w *Warden) Request(c Caller, req api.Request, reply func(api.Response)) {
 	if req.Op == coredecl.OpSignal && (c.Class == decl.Hook || c.Hand) && !w.dbRefused() {
 		// Acknowledged when queued: the hook needs no answer and must
 		// not wait for the loop.
-		reply(api.Response{V: api.Version, OK: true})
+		r := api.Response{V: api.Version, OK: true}
+		if c.Event == decl.HookStop && w.turnTeller != nil && w.turnTeller(c.Folder) {
+			r.Data = json.RawMessage(`{"tells":true}`) // coredecl.SignalReply
+		}
+		reply(r)
 		reply = func(api.Response) {}
 	}
 	w.post(func() { w.dispatch(c, req, reply) })

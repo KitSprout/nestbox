@@ -167,6 +167,7 @@ type Warden struct {
 	hello          helloState
 	impactParts    []ImpactContributor
 	settingParts   []func(key, folder string) string
+	turnTeller     func(folder string) bool
 	settingChecks  []func(key, folder, was, now string) error
 	keepSink       KeepSink
 	sessionReader  func(tx *store.Tx) ([]SessionRecord, error)
