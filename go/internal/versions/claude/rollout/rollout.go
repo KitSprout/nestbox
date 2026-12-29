@@ -36,8 +36,8 @@ const (
 
 // Reasons for a bad or held version.
 const (
-	ReasonDidNotRun    = "did_not_run"    // the switched service does not run
-	ReasonNotOnline    = "not_online"     // it runs but is not online in time
+	ReasonDidNotRun    = items.DidNotRun  // the switched service does not run
+	ReasonNotOnline    = items.NotOnline  // it runs but is not online in time
 	ReasonLimited      = "limited"        // online, its status lines unreadable
 	ReasonNoHookSignal = "no_hook_signal" // online, its sessions send no hook signal
 	// ReasonUnreachable is the online verdict's reason for a service that

@@ -9,7 +9,6 @@ import (
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
-	"nestbox/internal/versions/claude/rollout"
 	"nestbox/internal/versions/items"
 )
 
@@ -166,9 +165,9 @@ func (m *Part) judgeClaude(s *judged, p ipc.ServiceProc, done, ok bool, reason s
 	case ok:
 		m.claude.TakeBack()
 	default:
-		s.claude, s.failed = false, rollout.ReasonNotOnline
+		s.claude, s.failed = false, items.NotOnline
 		if p.State != ipc.StateRunning {
-			s.failed = rollout.ReasonDidNotRun
+			s.failed = items.DidNotRun
 		}
 		if !m.claude.Again(s.folder, s.failed) {
 			m.claude.TakeBack()
