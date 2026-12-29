@@ -47,7 +47,8 @@ var (
 	KeyRestart = settings.String("update.restart", RestartIdle, decl.Host, settings.OneOf(RestartIdle, RestartNow),
 		settings.Confirm(decl.AtOnce),
 		settings.Doc("After an update of Claude Code or nestbox, services restart when idle (idle) or at once, one at a time (now)."),
-		settings.Details("`now` does not wait for a turn in progress. A new nestbox that needs all services stopped does not go by "+
+		settings.Details("`now` does not wait for a turn in progress. An update that you ask for does not go by this setting: it waits for no "+
+			"turn, and restarts the services together once one of them has tried the new version. A new nestbox that needs all services stopped does not go by "+
 			"this setting: once you have asked for it, they all stop together, at once."),
 		settings.Example("now", "Move the services to a new version without waiting."))
 )

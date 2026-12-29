@@ -187,9 +187,10 @@ type Part struct {
 	wanted   *wants
 	inTheWay bool
 	// rec is the record in the journal of the rollout under way, or of the last one, as it
-	// is to be; nil for none. judged is told when no service is being judged any
+	// is to be, and recIn that it stood in the journal; nil for none. judged is told when no service is being judged any
 	// more, judgedTold what it was told of last.
 	rec        *switchlog.Journal
+	recIn      bool
 	cut        []string // the folders in whose turn the rollout under way was switched
 	judged     func()
 	judgedTold bool
@@ -231,7 +232,8 @@ func (*Part) Declare(d *decl.Decl) {
 var limits = []decl.Limit{
 	{Name: "folder_offline_while_switching",
 		Text: "Each folder's service restarts to switch Claude Code versions, so the folder is briefly offline " +
-			"while it switches; a host with a single folder is unreachable for that moment."},
+			"while it switches; a host with a single folder is unreachable for that moment. An update that you " +
+			"ask for restarts the others together once one folder has tried the version."},
 	{Name: "claude_nothing_usable",
 		Text: "When no Claude Code version can be used and the fallback version fails too, no service starts until " +
 			"a person acts; status shows each folder as needs_action (claude_unavailable)."},
@@ -587,8 +589,9 @@ func damageSign(p ipc.ServiceProc) bool {
 func (m *Part) observe() rollout.Obs {
 	f := m.c.Facts()
 	// Nor is one switched once an update of nestbox was written down for the keeper,
-	// which has not taken it yet.
-	later := len(core.Jobs(m.c)) > 0 || f.Switching() == nil && f.Switch().Begun()
+	// which has not taken it yet. One that an install left there may never be taken.
+	handed := f.Switching() == nil && f.Switch().Begun() && f.Switch().Caller != switchlog.CallerInstall
+	later := len(core.Jobs(m.c)) > 0 || handed
 	o := rollout.Obs{Later: later, Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings()),
 		Immediate: (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && !later}
 	for _, name := range f.Folders() {
@@ -644,6 +647,9 @@ func (m *Part) advance() {
 		// the services come over one by one, which can take days, it goes on; not
 		// in an update asked for, which tries nestbox in one of them for minutes.
 		m.resumed = false
+		if s, effs := rollout.Pause(m.ro); len(effs) > 0 && s.Stage != rollout.Back {
+			m.carryOut(s, effs)
+		}
 		if m.timer != nil {
 			m.timer.Stop()
 			m.timer = nil

@@ -69,6 +69,10 @@ func (m *Part) hurryWanted() {
 		return
 	}
 	m.ro.Now, w.hurry = true, true
+	if m.ro.By == nil {
+		m.ro.By = w.by
+	}
+	m.record()
 	m.saveState()
 }
 

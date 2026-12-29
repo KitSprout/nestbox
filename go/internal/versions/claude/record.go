@@ -19,29 +19,47 @@ import (
 // (rollout.State), so one that cannot be written holds nothing up. A switch of nestbox
 // takes its place, and a rollout that begins beside one has none.
 
-// beginRecord writes that the rollout begins, unless a switch of nestbox stands in the
-// journal, or has ended there without this warden having taken note of it.
+// beginRecord writes that the rollout begins, where the journal is free for it.
 func (m *Part) beginRecord() {
-	m.rec = nil
-	now, err := switchlog.Read(m.c.Layout().SwitchJournal())
-	if err != nil {
-		m.noteRecord(err, "the record of a switch of Claude Code cannot be begun, since the journal of the last switch cannot be read")
+	m.rec, m.recIn = nil, false
+	if !m.recordFree() {
 		return
 	}
-	if now != nil && now.Kind != switchlog.KindClaude {
-		if known := m.c.Facts().Switch(); now.Result == nil || known == nil || known.ID != now.ID || known.Result == nil {
-			return
-		}
-	}
-	at := m.c.Now()
-	m.ro.ID = switchlog.NewID(at, m.ro.Version)
+	m.ro.ID = switchlog.NewID(m.c.Now(), m.ro.Version)
+	m.newRecord()
+}
+
+// newRecord writes the record of the rollout as one that has just begun its stage.
+func (m *Part) newRecord() {
 	j := &switchlog.Journal{ID: m.ro.ID, Kind: switchlog.KindClaude, OnFailure: switchlog.OnFailureReturn,
 		Claude: &switchlog.Claude{From: m.ro.Previous, To: m.ro.Version}}
-	j.Begin(string(m.ro.Stage), at)
+	j.Begin(string(m.ro.Stage), m.c.Now())
 	m.fill(j)
 	if m.putRecord(j) {
 		m.noteRecord(switchlog.NoteStage(m.c.Layout(), m.c.Clock(), j), noLine)
 	}
+}
+
+// endStays is how long the end of a switch of nestbox stays in the journal at least, for
+// whoever follows that switch there.
+const endStays = time.Minute
+
+// recordFree says whether a record may take the place of what the journal holds: not of a
+// switch of nestbox that stands there, nor of one whose end is new or is not known to this
+// warden yet.
+func (m *Part) recordFree() bool {
+	now, err := switchlog.Read(m.c.Layout().SwitchJournal())
+	switch {
+	case err != nil:
+		m.noteRecord(err, "the record of a switch of Claude Code cannot be begun, since the journal of the last switch cannot be read")
+		return false
+	case now == nil || now.Kind == switchlog.KindClaude:
+		return true
+	case now.Result == nil:
+		return !now.Stands() // else cut off before it had changed anything
+	}
+	known := m.c.Facts().Switch()
+	return known != nil && known.ID == now.ID && known.Result != nil && !m.c.Now().Before(now.Result.At.Add(endStays))
 }
 
 const noLine = "a line could not be added to the log of the switches"
@@ -117,13 +135,14 @@ func (m *Part) recordLacks(version string) {
 // putRecord has the record be j, and writes it where the journal holds it: not once a
 // switch of nestbox has taken its place. It says whether it was written.
 func (m *Part) putRecord(j *switchlog.Journal) bool {
-	first := m.rec == nil
 	m.rec = j
 	path := m.c.Layout().SwitchJournal()
-	if !first {
-		if now, err := switchlog.Read(path); err != nil || now == nil || now.ID != j.ID {
+	if !m.recIn {
+		if !m.recordFree() {
 			return false
 		}
+	} else if now, err := switchlog.Read(path); err != nil || now == nil || now.ID != j.ID {
+		return false
 	}
 	if err := switchlog.Write(path, j); err != nil {
 		m.noteRecord(err, "how far a switch of Claude Code is could not be written into the journal; it is tried again")
@@ -134,6 +153,7 @@ func (m *Part) putRecord(j *switchlog.Journal) bool {
 		})
 		return false
 	}
+	m.recIn = true
 	m.c.Services().ReadSwitch()
 	return true
 }
@@ -152,12 +172,18 @@ func (m *Part) recordBack() {
 // resumeRecord takes up, at the warden's start, the record that a warden before has left
 // in the journal. One whose rollout is over by the rows gets its end.
 func (m *Part) resumeRecord() {
-	m.rec = nil
+	m.rec, m.recIn = nil, false
 	j, err := switchlog.Read(m.c.Layout().SwitchJournal())
-	if err != nil || j == nil || j.Kind != switchlog.KindClaude {
-		return // whoever may set an unreadable one aside says so
+	switch {
+	case err != nil || j == nil: // whoever may set an unreadable one aside says so
+		return
+	case j.Kind != switchlog.KindClaude:
+		if !m.ro.Over() && m.ro.ID != "" && j.Result == nil && !j.Stands() {
+			m.newRecord() // an update of nestbox that had changed nothing had taken its place
+		}
+		return
 	}
-	m.rec = j
+	m.rec, m.recIn = j, true
 	if m.ro.Over() || m.ro.ID != j.ID {
 		if j.Result != nil {
 			return

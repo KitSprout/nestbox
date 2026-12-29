@@ -3,7 +3,9 @@ package claude
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
@@ -382,5 +384,114 @@ func TestTheOneWhoWantsAVersionLearnsWhatItHasInterruptedAlready(t *testing.T) {
 	e.Settle()
 	if !begun {
 		t.Error("not told that it has begun")
+	}
+}
+
+// The record is written later where it could not be at first, and an update of nestbox that
+// was cut off before it had changed anything does not keep it out; the end of one stays for
+// a minute.
+func TestWhenTheRecordOfARolloutIsBegun(t *testing.T) {
+	t.Parallel()
+	over := func(j *switchlog.Journal) *switchlog.Journal {
+		j.End(switchlog.OutcomeDone, "", "", coretest.Start)
+		return j
+	}
+	gone := ofNestbox("sw-n", switchlog.CallerUpdate, switchlog.StageFetch)
+	gone.Driver = &switchlog.Driver{PID: 1 << 30}
+	for name, c := range map[string]struct {
+		journal *switchlog.Journal
+		after   time.Duration
+		want    bool
+	}{
+		"cut off in fetch": {gone, 0, true},
+		"just ended":       {over(ofNestbox("sw-n", switchlog.CallerUpdate, switchlog.StageStart)), 0, false},
+		"ended before":     {over(ofNestbox("sw-n", switchlog.CallerUpdate, switchlog.StageStart)), time.Hour, true},
+	} {
+		e := newEnv(t, four())
+		coretest.PlantJournal(t, e.Layout, c.journal)
+		e.w.c.Services().ReadSwitch()
+		e.Settle()
+		e.Advance(c.after)
+		e.publish(newV)
+		e.updateNow()
+		if got := e.record().Kind == switchlog.KindClaude; got != c.want {
+			t.Errorf("%s: %+v", name, e.record())
+		}
+	}
+	e := newEnv(t, four())
+	e.publish(newV)
+	path := e.Layout.SwitchJournal()
+	if err := os.MkdirAll(path+"/in", 0o700); err != nil { // a folder in its place
+		t.Fatal(err)
+	}
+	e.byItself()
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	if e.record().ID != "" {
+		t.Fatalf("written: %+v", e.record())
+	}
+}
+
+// Every stage and the end are in the log of the switches; a version that comes to lack what
+// the settings need ends its record too, and one that fails in the first folder says so.
+func TestTheLogAndTheRecordOfEachEnd(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, four())
+	e.publish(newV)
+	e.updateNow()
+	e.Signal("a", "c1", "SessionStart", nil)
+	e.Settle()
+	log, _ := os.ReadFile(e.Layout.SwitchLog())
+	for _, want := range []string{`"stage":"canary"`, `"stage":"rollout"`, `"outcome":"done"`, `"cid":"` + e.record().ID + `"`} {
+		if !strings.Contains(string(log), want) {
+			t.Errorf("no %s in\n%s", want, log)
+		}
+	}
+	e = newEnv(t, four())
+	e.publish(newV)
+	e.w.bad[newV] = "down"
+	e.updateNow()
+	e.Advance(2 * api.OnlineWait)
+	if j := e.record(); j.Canary == nil || j.Canary.Folder != "a" || j.Canary.OK || j.Canary.ClaudeOK == nil || *j.Canary.ClaudeOK || e.ended() != switchlog.OutcomeReturned {
+		t.Errorf("failed in the first folder: %+v", j)
+	}
+	end := e.record().Result.At
+	e.Advance(time.Hour)
+	e.Restart()
+	if e.record().Result.At != end {
+		t.Errorf("ended once more by the next warden: %+v", e.record().Result)
+	}
+
+	h, needed := held(t, "")
+	*needed = false
+	for _, f := range []string{"a", "b", core.EntryFolder} {
+		h.w.setBusy(f, true)
+	}
+	h.byItself()
+	if h.record().Stage != "canary" {
+		t.Fatalf("not begun: %+v", h.record())
+	}
+	*needed = true
+	h.w.c.Notify(core.NotifySettings, nil)
+	h.Settle()
+	if r := h.record().Result; r == nil || r.Outcome != switchlog.OutcomeFailed || r.Code != reasonCapability {
+		t.Errorf("for what it lacks: %+v", h.record())
+	}
+}
+
+// What the user asked for goes on at once, though what hurried the rollout before ends.
+func TestAnUpdateAskedForStaysAtOnceWhenAWantEnds(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, four())
+	e.publish(newV)
+	e.w.jobs.Set("backup", true)
+	e.byItself()
+	e.wanted(newV)
+	e.updateNow()
+	e.m.WantNone()
+	e.Settle()
+	if !e.m.ro.Now || e.m.ro.By == nil {
+		t.Errorf("%+v", e.m.ro)
 	}
 }

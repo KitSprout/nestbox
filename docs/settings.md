@@ -1084,7 +1084,7 @@ $ nestbox settings set update.check_failed_after 2d
 
 ### `update.restart`
 
-`now` does not wait for a turn in progress. A new nestbox that needs all services stopped does not go by this setting: once you have asked for it, they all stop together, at once.
+`now` does not wait for a turn in progress. An update that you ask for does not go by this setting: it waits for no turn, and restarts the services together once one of them has tried the new version. A new nestbox that needs all services stopped does not go by this setting: once you have asked for it, they all stop together, at once.
 
 ```console
 # Move the services to a new version without waiting.

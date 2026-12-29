@@ -131,6 +131,24 @@ func New(version, previous string, now time.Time) State {
 	return State{Version: version, Previous: previous, Stage: Canary, Waiting: clock.Calendar(now), StartedAt: now}
 }
 
+// Pause drops the switches that are ordered and not carried out, while services are
+// switched for something else.
+func Pause(s State) (State, []Effect) {
+	s = clone(s)
+	var effs []Effect
+	for _, m := range slices.Clone(s.moves()) {
+		if !m.At.IsZero() {
+			continue
+		}
+		effs = append(effs, Effect{Kind: Cancel, Folder: m.Folder})
+		if m.Folder == s.Moving {
+			s.unmove()
+		}
+		s.Together = slices.DeleteFunc(s.Together, func(x Moved) bool { return x.Folder == m.Folder })
+	}
+	return s, effs
+}
+
 // Over reports whether no rollout is in progress.
 func (s State) Over() bool { return s.Version == "" }
 
@@ -272,8 +290,9 @@ func Step(s State, o Obs) (State, []Effect) {
 	if s.Stage == Back {
 		return back(s, o)
 	}
-	if s.Moving != "" && s.Stage == Rolling && s.Now && o.Immediate && s.At.IsZero() {
-		// Asked for while it waited for idle: it goes with the others.
+	if s.Moving != "" && s.Now && o.Immediate && s.At.IsZero() && !s.Forced && (s.Stage == Rolling || s.Moving == s.asker()) {
+		// Asked for while it waited for idle: it goes with the others, and the folder
+		// that asked is not the one to try the version where another can.
 		effs = append(effs, Effect{Kind: Cancel, Folder: s.Moving})
 		s.unmove()
 	}

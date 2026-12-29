@@ -46,6 +46,9 @@ func (m *Part) update(r *core.UpdateRequest) {
 		}
 	default: // it is what is asked for
 		m.ro.Now = true
+		if m.wanted != nil {
+			m.wanted.hurry = false // it stays so, whatever becomes of that
+		}
 		if m.ro.By == nil && m.ro.Stage != rollout.Back {
 			m.ro.By = &by
 		}
