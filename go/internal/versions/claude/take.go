@@ -34,25 +34,24 @@ func (m *Part) update(r *core.UpdateRequest) {
 	by := asked.By(m.c, r)
 	for name, v := range m.vers {
 		if v.State == items.Downloading || v.Asked != nil || name == m.fetching {
-			v.Asked = join(v.Asked, r.Args.Now, &by)
+			v.Asked = join(v.Asked, true, &by)
 			m.saveVersion(name)
 		}
 	}
 	switch {
 	case m.ro.Over():
-		m.takeNow = m.takeNow || r.Args.Now
+		m.takeNow = true
 		if m.takeBy == nil {
 			m.takeBy = &by
 		}
 	default: // it is what is asked for
-		m.ro.Now = m.ro.Now || r.Args.Now
+		m.ro.Now = true
 		if m.ro.By == nil && m.ro.Stage != rollout.Back {
 			m.ro.By = &by
 		}
+		m.record()
 		m.saveState()
-		if r.Args.Now {
-			defer m.advance()
-		}
+		defer m.advance()
 	}
 	if !m.check(true) {
 		r.AnswerState(items.Module, "claude", "Claude Code is already being checked.",
@@ -311,6 +310,7 @@ func (m *Part) holdLacking() {
 			m.effect(rollout.Effect{Kind: rollout.Cancel, Folder: moving})
 		}
 		m.ro = rollout.State{}
+		m.recordLacks(name)
 		m.saveState()
 		m.setVersion(name, items.Held, reasonCapability)
 		return nil
@@ -451,6 +451,7 @@ func (m *Part) taken(data any) {
 	m.tellVersions()
 	m.ro, m.resumed = rollout.New(name, m.active, m.c.Now()), true
 	m.ro.Now, m.ro.By = want.Now, want.By
+	m.beginRecord()
 	m.saveState()
 	m.c.Log().Info("claude.rollout", "rollout begins", "version", name, "from", m.active)
 	m.advance()

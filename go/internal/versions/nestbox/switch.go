@@ -36,10 +36,14 @@ type SwitchArgs struct {
 type SwitchReply struct{}
 
 // jobBefore names a job of another module that the end of this warden would cut short, ""
-// for none.
+// for none. A switch of Claude Code is one while a service of it is judged: the switch of
+// nestbox would restart that a second time.
 func (m *Part) jobBefore() string {
 	if jobs := core.Jobs(m.c); len(jobs) > 0 {
 		return jobs[0].Name
+	}
+	if m.claude.Judging() {
+		return jobs.Switch
 	}
 	return ""
 }
@@ -273,14 +277,28 @@ func (m *Part) lastTry() string {
 	} else if releases.Compare(m.dropped, m.c.Version()) > 0 {
 		words, at = "; the update to "+m.dropped+" was dropped: nestbox restarted before it began", m.droppedAt
 	}
-	j := m.c.Facts().Switch()
-	if j == nil || j.Kind == switchlog.KindClaude || j.Result == nil || words != "" && j.Result.At.Before(at.Truncate(time.Second)) {
+	j := m.lastJournal()
+	if j == nil || j.Result == nil || words != "" && j.Result.At.Before(at.Truncate(time.Second)) {
 		return words
 	}
 	if s := m.lastSwitch(j); s != "" {
 		return s
 	}
 	return words
+}
+
+// lastJournal is the last switch of nestbox: by its journal, or by what is kept beside the
+// versions once a switch of Claude Code has taken the place of that; nil for none.
+func (m *Part) lastJournal() *switchlog.Journal {
+	j, l := m.c.Facts().Switch(), m.st.LastSwitch
+	switch {
+	case j != nil && j.Kind != switchlog.KindClaude:
+		return j
+	case l == nil:
+		return nil
+	}
+	return &switchlog.Journal{ID: l.ID, From: l.From, To: l.To, AskedBy: l.By,
+		Result: &switchlog.Result{Outcome: l.Outcome, Stage: l.Stage, Code: l.Code, Detail: l.Detail, At: switchlog.At(l.At)}}
 }
 
 // lastSwitch says how the switch j ended, where that still says something of

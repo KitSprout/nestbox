@@ -85,6 +85,7 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 		// One host reads each journal as its warden does at a start.
 		n := len(e.EventsOf("nestbox_rolled_back"))
 		clear(e.m.vers)
+		e.m.st.LastSwitch = nil
 		e.waitsForOne()
 		e.ended("sw-"+name, c.change)
 		for range 2 {
@@ -104,6 +105,29 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 		if s := e.switchText(); !strings.HasSuffix(s, c.shown) {
 			t.Errorf("%s: shown as %q", name, s)
 		}
+	}
+}
+
+// A switch of Claude Code takes the place of the record of nestbox's last one, which is
+// shown from what is kept beside the versions then.
+func TestTheLastSwitchOfNestboxIsShownAfterOneOfClaudeCode(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	j := journalAt(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageDone)
+	j.ID, j.From, j.To = "sw-0", "0.9.0", "1.0.0"
+	j.End(switchlog.OutcomeDone, "", "", coretest.Start)
+	e.SwitchGoesTo(j)
+	before, last := e.switchText(), e.m.Versions().LastSwitch
+	c := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerAutomatic, Kind: switchlog.KindClaude, Claude: &switchlog.Claude{From: "2.1.350", To: "2.1.351"}}
+	c.Begin("canary", coretest.Start)
+	coretest.PlantJournal(t, e.Layout, c)
+	e.w.c.Services().ReadSwitch()
+	e.Settle()
+	if got := e.switchText(); got != before || !strings.Contains(got, "switched from 0.9.0 on") {
+		t.Errorf("shown as %q, before %q", got, before)
+	}
+	if l := e.m.Versions().LastSwitch; last == nil || l == nil || l.From != last.From || l.At != last.At {
+		t.Errorf("the last switch is %+v, before %+v", l, last)
 	}
 }
 

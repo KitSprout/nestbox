@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "sw-20270302T141007Z-2.1.360",
+  "caller": "update",
+  "kind": "claude",
+  "claude": {
+    "from": "2.1.358",
+    "to": "2.1.360"
+  },
+  "stage": "rollout",
+  "since": {
+    "canary": "2027-03-02T14:10:07Z",
+    "rollout": "2027-03-02T14:10:19Z"
+  },
+  "on_failure": "return",
+  "canary": {
+    "folder": "docs",
+    "ok": true,
+    "claude_ok": true
+  },
+  "asked_by": {
+    "type": "session",
+    "folder": "web",
+    "session": "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10",
+    "address": "mini/web/2"
+  },
+  "result": {
+    "outcome": "done",
+    "stage": "rollout",
+    "at": "2027-03-02T14:10:31Z"
+  }
+}

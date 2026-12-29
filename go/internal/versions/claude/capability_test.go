@@ -169,7 +169,7 @@ func TestARolloutEndsWhenTheSettingsComeToNeedWhatTheVersionLacks(t *testing.T) 
 			return nil
 		}})
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	if e.m.ro.Version != newV || len(k.checked) != 1 {
 		t.Fatalf("rollout %+v", e.m.ro)
 	}

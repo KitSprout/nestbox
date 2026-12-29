@@ -171,14 +171,18 @@ func (m *Part) dropWanted() {
 // one that was switched already; "" while it can. A later one held before that
 // is passed over.
 func (m *Part) cannotTry() string {
-	if m.ro.Stage != rollout.Canary && (m.ro.Stage != rollout.Rolling || m.ro.Moving == "" || m.ro.At.IsZero()) {
+	folders := m.observe().Folders
+	for _, f := range folders {
+		if m.judging(f.Name) && f.HeldElsewhere {
+			return m.ro.Version + " cannot be tried now, since " + f.Name + " is held (" + m.holdReasons(f.Name) + ")"
+		}
+	}
+	if m.ro.Stage != rollout.Canary {
 		return ""
 	}
 	var held []string // the folders that count, all held
-	for _, f := range m.observe().Folders {
+	for _, f := range folders {
 		switch {
-		case f.Name == m.ro.Moving && f.HeldElsewhere:
-			return m.ro.Version + " cannot be tried now, since " + f.Name + " is held (" + m.holdReasons(f.Name) + ")"
 		case m.ro.Moving != "" && f.Name != m.ro.Moving:
 		case m.ro.Moving == "" && f.Held:
 			held = append(held, f.Name)

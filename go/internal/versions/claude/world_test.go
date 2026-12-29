@@ -76,6 +76,8 @@ type world struct {
 	starts map[string]int
 	badIn  map[string]string
 	lacks  map[string]bool
+	// beforeStart is called when a folder's service was seen to run anew.
+	beforeStart func(folder string)
 	// cwd gives every folder but c the path /srv/<name> in its launch spec.
 	cwd bool
 }
@@ -117,6 +119,9 @@ func (w *world) Start(c core.Core) error {
 		if r := facts.RunOf(p); r != (facts.Run{}) && r != w.runs[ch.Service.Name] {
 			w.starts[ch.Service.Name]++
 			w.runs[ch.Service.Name] = r
+			if w.beforeStart != nil {
+				w.beforeStart(ch.Service.Name)
+			}
 		}
 		v := facts.Verdict{State: "online"}
 		if p.State != ipc.StateRunning {
@@ -191,6 +196,12 @@ func (w *world) remove(f string) {
 func (w *world) says(f string, v facts.Verdict) {
 	v.Run = w.runs[f]
 	w.c.Publish(facts.SetOnline(ipc.Folder(f), v))
+}
+
+// online has the folder's service come online on the run it has.
+func (e *env) online(f string) {
+	e.w.says(f, facts.Verdict{State: "online"})
+	e.Settle()
 }
 
 func (w *world) setBusy(f string, b bool) {
@@ -299,6 +310,13 @@ func (e *env) updateNow() {
 	if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, nil); !r.OK {
 		e.T.Fatalf("update now: %+v", r.Error)
 	}
+}
+
+// byItself has the periodic check look now: a version that it finds is taken by itself,
+// each service once it is idle.
+func (e *env) byItself() {
+	e.m.check(false)
+	e.Settle()
 }
 
 // exeOf is the executable the keeper holds for the folder.

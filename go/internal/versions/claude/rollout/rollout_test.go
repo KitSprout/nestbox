@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/items"
 )
 
@@ -836,5 +837,109 @@ func TestARunIsKnownByItsProcessThoughItsStartIsReadALittleApart(t *testing.T) {
 	near.Start, reused.Start = near.Start.Add(500*time.Millisecond), reused.Start.Add(time.Hour)
 	if !near.Same(oldRun) || reused.Same(oldRun) || newRun.Same(oldRun) || (Run{Start: t0}).Same(Run{Start: t0.Add(500 * time.Millisecond)}) {
 		t.Error("runs are told apart wrongly")
+	}
+}
+
+// together is a rollout that the user asked for in folder, whose first folder, a, passed.
+func together(t *testing.T, asker string, fs ...Folder) State {
+	t.Helper()
+	s := New("2.0.0", "1.0.0", t0)
+	s.Now, s.By = true, &switchlog.Asker{Folder: asker}
+	o := obs(t0, fs...)
+	o.Immediate = true
+	s, _ = Step(s, o)
+	s = switched(t, s, "a", t0)
+	s.Stage, s.First = Rolling, "a"
+	s.unmove()
+	return s
+}
+
+func ordered(effs []Effect, k Kind) (out []string) {
+	for _, e := range effs {
+		if e.Kind == k {
+			out = append(out, e.Folder)
+		}
+	}
+	return out
+}
+
+func TestTheFolderThatAskedTriesTheVersionOnlyWhereNoOtherCan(t *testing.T) {
+	for _, c := range []struct {
+		fs   []Folder
+		want string
+	}{{[]Folder{idle("a"), idle("b")}, "b"}, {[]Folder{idle("a"), held("b")}, "a"}, {[]Folder{idle("a")}, "a"}} {
+		s := New("2.0.0", "1.0.0", t0)
+		s.Now, s.By = true, &switchlog.Asker{Folder: "a"}
+		o := obs(t0, c.fs...)
+		o.Immediate = true
+		if s, _ = Step(s, o); s.Moving != c.want {
+			t.Errorf("%d folders: %q tries it, want %q", len(c.fs), s.Moving, c.want)
+		}
+	}
+}
+
+func TestTheOthersAreOrderedTogetherOnlyWhereTheUserAskedAndNothingStandsAgainstIt(t *testing.T) {
+	a, b, c, d := onNew(idle("a")), idle("b"), idle("c"), idle("d")
+	b.Idle = false
+	for name, x := range map[string]struct {
+		now, immediate, later bool
+		want                  []string
+	}{
+		"asked for":            {true, true, false, []string{"b", "c"}},
+		"a job runs":           {true, false, true, nil},
+		"restarts at once":     {false, true, false, []string{"b"}},
+		"by itself, once idle": {false, false, false, []string{"c"}},
+	} {
+		s := together(t, "d", idle("a"), b, c, d)
+		s.Now = x.now
+		o := obs(t0, a, b, c, d)
+		o.Immediate, o.Later = x.immediate, x.later
+		if _, effs := Step(s, o); !slices.Equal(ordered(effs, Switch), x.want) {
+			t.Errorf("%s: ordered %q, want %q", name, ordered(effs, Switch), x.want)
+		}
+	}
+}
+
+// One fails while another's switch is not carried out yet: that is cancelled, and those
+// that run the version go back.
+func TestAFailureCancelsWhatIsStillOrdered(t *testing.T) {
+	s := together(t, "", idle("a"), idle("b"), idle("c"))
+	a, b, c := onNew(idle("a")), onNew(idle("b")), idle("c")
+	o := obs(t0, a, idle("b"), c)
+	o.Immediate = true
+	s, _ = Step(s, o)
+	s, _ = Applied(s, SwitchApplied, "b", oldRun, t0)
+	b.Online, b.Reason = "needs_action", "login_invalid"
+	o = obs(t0, a, b, c)
+	o.Immediate = true
+	s, effs := Step(s, o)
+	if s.Stage != Back || !slices.Equal(ordered(effs, Cancel), []string{"c"}) || !slices.Equal(ordered(effs, Return), []string{"a", "b"}) || s.AnyJudged() {
+		t.Errorf("%+v, %+v", s, effs)
+	}
+	if _, ok := Applied(s, SwitchApplied, "c", oldRun, t0); ok {
+		t.Error("a switch carried out after the failure is taken")
+	}
+}
+
+// A folder of those switched together that is turned off or held meanwhile holds nothing
+// up; one that cannot reach the backend while another can is judged.
+func TestTheOthersSwitchedTogetherAreJudgedEachByItself(t *testing.T) {
+	s := together(t, "", idle("a"), idle("b"), idle("c"))
+	a := onNew(idle("a"))
+	o := obs(t0, a, idle("b"), idle("c"))
+	o.Immediate = true
+	s, _ = Step(s, o)
+	s, _ = Applied(s, SwitchApplied, "b", oldRun, t0)
+	b := onNew(idle("b"))
+	b.Online, b.Reason = "down", ReasonUnreachable
+	o = obs(t0, a, b, held("c"))
+	o.Immediate = true
+	s, effs := Step(s, o)
+	if len(s.Together) != 1 || !slices.Equal(ordered(effs, Cancel), []string{"c"}) || !Judging(s, o) || Due(s, o) != t0.Add(wait) {
+		t.Fatalf("%+v, %+v, due %v", s, effs, Due(s, o))
+	}
+	o.Now = t0.Add(wait)
+	if s, _ = Step(s, o); s.Stage != Back || s.Reason != ReasonNotOnline {
+		t.Errorf("unreachable alone: %+v", s)
 	}
 }

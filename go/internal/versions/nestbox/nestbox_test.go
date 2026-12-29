@@ -55,6 +55,8 @@ type world struct {
 	gone     []string          // the folders whose path is not there
 	claude   string            // the Claude Code that services are started with
 	wanted   *wanted           // the Claude Code asked for last
+	judging  bool              // a service is being judged on another Claude Code
+	judged   func()            // called once none is any more
 }
 
 // wanted is a request for a Claude Code.
@@ -69,7 +71,9 @@ type wanted struct {
 func (w *world) Want(minimum string, by *switchlog.Asker, begin func(), done func(why string)) {
 	w.wanted = &wanted{minimum, by, begin, done}
 }
-func (w *world) WantNone() { w.wanted = nil }
+func (w *world) WantNone()              { w.wanted = nil }
+func (w *world) Judging() bool          { return w.judging }
+func (w *world) WhenJudged(then func()) { w.judged = then }
 
 // alone is the module of the versions with this part of it only.
 type alone struct {

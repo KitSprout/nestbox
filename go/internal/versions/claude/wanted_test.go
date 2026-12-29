@@ -159,10 +159,11 @@ func TestAFolderHeldAfterTheFirstOnePassedEndsTheRequest(t *testing.T) {
 	e.publish(newV)
 	got := e.ask(newV)
 	e.w.bad[newV] = "starting" // the next one is not online, and does not come online
-	e.w.says("b", facts.Verdict{State: "starting"})
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Settle()
-	if len(*got) != 1 || e.m.ro.Moving != "b" {
+	e.w.says(core.EntryFolder, facts.Verdict{State: "online"})
+	e.Settle()
+	if len(*got) != 1 || !e.m.judging("b") {
 		t.Fatalf("%q, %+v", *got, e.m.ro)
 	}
 	e.w.c.Services().Hold(ipc.Folder("b"), "login_invalid")
@@ -171,14 +172,13 @@ func TestAFolderHeldAfterTheFirstOnePassedEndsTheRequest(t *testing.T) {
 	if want := []string{"begin", "done " + newV + " cannot be tried now, since b is held (login_invalid)"}; !slices.Equal(*got, want) {
 		t.Fatalf("%q, want %q", *got, want)
 	}
-	if e.m.ro.Over() || e.m.ro.Moving != "b" {
+	if e.m.ro.Over() || !e.m.judging("b") {
 		t.Errorf("the rollout does not wait for the hold: %+v", e.m.ro)
 	}
 	delete(e.w.bad, newV)
 	e.w.says("b", facts.Verdict{State: "online"})
 	e.w.c.Services().Release(ipc.Folder("b"), "login_invalid")
 	e.Settle()
-	e.Advance(api.OnlineWait)
 	if v := e.w.c.Facts().ClaudeInUse(); v != newV || len(*got) != 2 {
 		t.Errorf("after the hold: in use %s, %q, %+v", v, *got, e.m.ro)
 	}
@@ -271,7 +271,7 @@ func TestAVersionNoLongerWantedHurriesNothing(t *testing.T) {
 		w.update, w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = "claude = \"off\"\n", true, true, true
 	}})
 	e.publish(newV)
-	e.updateNow() // the user's own: it waits for idle
+	e.byItself() // the user's own: it waits for idle
 	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 		t.Fatal("a busy folder was switched")
 	}
@@ -295,7 +295,7 @@ func TestARolloutInTheWayOfAWantedVersionIsHurriedToo(t *testing.T) {
 		w.update, w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = "claude = \"off\"\n", true, true, true
 	}})
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	e.publish(later)
 	got := e.ask(later)
 	for i := range 8 {
@@ -313,7 +313,7 @@ func TestARolloutInTheWayOfAWantedVersionIsHurriedToo(t *testing.T) {
 		w.update, w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = "claude = \"off\"\n", true, true, true
 	}})
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	if got := e.ask(later); len(*got) != 1 || !strings.Contains((*got)[0], "is "+newV) || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 		t.Errorf("%q, a runs %s", *got, e.exeOf("a"))
 	}

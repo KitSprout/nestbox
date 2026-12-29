@@ -22,7 +22,7 @@ func (e *env) runsNew(folder string) bool { return e.exeOf(folder) == e.Layout.C
 func (e *env) passFirst() {
 	e.T.Helper()
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	if e.m.ro.Moving != "a" || !e.runsNew("a") {
 		e.T.Fatalf("the first folder: %+v", e.m.ro)
 	}
@@ -202,7 +202,7 @@ func TestAWardenReplacedWhileAFolderIsSwitchedJudgesItsNewRun(t *testing.T) {
 				e.w.badIn[core.EntryFolder] = "down"
 			}
 			e.publish(newV)
-			e.updateNow()
+			e.byItself()
 			e.Keeper.Lingers = true
 			e.Signal("a", "c1", "SessionStart", nil)
 			second := e.m.ro.Moving
@@ -256,7 +256,7 @@ func TestARolloutThatNamesNoRunReplacedGoesOn(t *testing.T) {
 	for _, works := range []bool{true, false} {
 		e := newEnv(t, setup{})
 		e.publish(newV)
-		e.updateNow()
+		e.byItself()
 		e.w.bad[newV] = "starting" // so that b is not judged yet
 		e.Signal("a", "c1", "SessionStart", nil)
 		if e.m.ro.Moving != "b" {

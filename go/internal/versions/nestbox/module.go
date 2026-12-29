@@ -190,6 +190,10 @@ type ClaudeVersions interface {
 	Want(minimum string, by *switchlog.Asker, begin func(), done func(why string))
 	// WantNone takes that back.
 	WantNone()
+	// Judging says that a service was restarted on a new version and is to have its
+	// verdict soon; WhenJudged has a function called each time none is any more.
+	Judging() bool
+	WhenJudged(func())
 }
 
 // Part is nestbox's own updates.
@@ -395,6 +399,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Act, func(facts.Change) { m.advance() }))
 	c.Contribute(core.JobsUnderWay(m.jobs))
 	m.jobTold = len(m.jobs()) > 0 // whoever asks from now on finds it
+	claude.WhenJudged(func() { m.advance(); m.goOn() })
 	c.On(core.OnNotify(jobs.Notify, core.Act, func(of any) {
 		if of != items.Module { // its own switch is not news to it
 			m.advance()

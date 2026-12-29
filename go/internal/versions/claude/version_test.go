@@ -93,7 +93,7 @@ func TestTheRolloutAfterTheFirstFolderNamesTheFoldersItWaitsFor(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{folders: []string{"a", "b", "c"}, world: func(w *world) { w.busy["c"], w.late = true, true }})
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	for range 60 {
 		if e.m.ro.Stage == rollout.Rolling {
 			s := e.m.Versions().Switch
@@ -138,7 +138,7 @@ func TestAFolderThatIsBusyAfterTheJobIsNotWaitedForAlone(t *testing.T) {
 	e := newEnv(t, setup{})
 	e.w.jobs.Set("login_renewal", true)
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	e.Settle()
 	e.w.setBusy("a", true)
 	e.w.jobs.Set("login_renewal", false)
