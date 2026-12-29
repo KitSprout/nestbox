@@ -299,7 +299,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     every other package keeps the unit budget;
   - `app`, which puts all modules together and converts the stored data of each release many times, has 20 s (120 s with
     race);
-  - one top-level test 1 s without race, unless its doc comment has a line `//gate:slow <reason>`;
+  - one top-level test 1.5 s without race, unless its doc comment has a line `//gate:slow <reason>`;
   - all selected tests together 120 s without race;
   - the integration layer (`go/internal/app/integration`) 300 s: its scenarios build the executables and run them
     as processes, so `gate all` alone runs it, once more after the other tests with `NESTBOX_INTEGRATION=1`, which
