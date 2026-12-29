@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/folders"
 	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
 )
 
 func (w *world) running(short string) bool {
@@ -100,6 +101,7 @@ func TestRemovingAFolderIsOneActionThatKeepsRecordsAndSettings(t *testing.T) {
 	web := w.add(dir, "")
 	w.impact[web] = []string{"3 unhandled messages", "1 rule"}
 	pointers := w.h.Layout.BridgePointers(dir)
+	pointers = append(pointers, pointers[1]+layout.Unfinished)
 	for _, p := range pointers {
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, []byte("{}"), 0o600)

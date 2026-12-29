@@ -100,13 +100,13 @@ func (m *host) waitBackup(result string) backupState {
 }
 
 // No destination: the schedule passes (every slot is past, so one would be
-// due), no backup runs, status shows "not set" and no event is recorded.
-func TestWithNoDestinationNoBackupRunsAndStatusShowsNotSet(t *testing.T) {
+// due), no backup runs, status has none and no event is recorded.
+func TestWithNoDestinationNoBackupRunsAndStatusHasNone(t *testing.T) {
 	scenario(t)
 	m := newHost(t, under)
 	m.startSystemService()
 	m.waitStatus()
-	if got := path(m.statusFile(), "backup", "destination"); got != "not set" {
+	if got := path(m.statusFile(), "backup", "destination"); got != nil {
 		t.Fatalf("backup.destination = %v", got)
 	}
 	if s := m.backupState(); s.Last != nil {

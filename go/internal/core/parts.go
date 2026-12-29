@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"nestbox/internal/settings"
 	"slices"
 	"strings"
 
@@ -87,6 +88,29 @@ func SettingPart(fn func(key, folder string) string) Part {
 // file is not asked about.
 func SettingCheck(fn func(key, folder, was, now string) error) Part {
 	return Part{func(h *handle) { h.w.settingChecks = append(h.w.settingChecks, fn) }}
+}
+
+// NextSettings contributes what the module says of the settings next, as a change of keys
+// would leave them: why they cannot stand together, or, for the question before the change,
+// what they do that the values do not show.
+func NextSettings(fn func(next *settings.Set, keys []string) (note string, refused error)) Part {
+	return Part{func(h *handle) { h.w.nextSettings = append(h.w.nextSettings, fn) }}
+}
+
+// SettingsNext asks every module about the settings next.
+func SettingsNext(c Core, next *settings.Set, keys ...string) (notes []string, refused error) {
+	if h, ok := c.(*handle); ok {
+		for _, fn := range h.w.nextSettings {
+			note, err := fn(next, keys)
+			if err != nil {
+				return nil, err
+			}
+			if note != "" {
+				notes = append(notes, note)
+			}
+		}
+	}
+	return notes, nil
 }
 
 // SettingRefused is the first reason that a module gives against a new value.

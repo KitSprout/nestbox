@@ -16,3 +16,7 @@ type EventAcknowledged struct {
 // NotifyEventsListed is sent, with its id, once a session of a service was given a list of
 // the events, by its tool or by a command that it runs.
 const NotifyEventsListed = "events_listed"
+
+// NotifyEventOpened is sent, without data, once an event that needs the user was recorded,
+// also where the same matter was open already.
+const NotifyEventOpened = "event_opened"

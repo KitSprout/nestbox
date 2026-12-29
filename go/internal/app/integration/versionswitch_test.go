@@ -221,8 +221,8 @@ func (o *older) onlineOn(v string) {
 			return false
 		}
 		doc, r, ok := o.statusJSON()
-		if !ok || doc["nestbox_version"] != v {
-			why = fmt.Sprintf("status: %v %s", doc["nestbox_version"], r.stderr)
+		if !ok || path(doc, "nestbox", "version") != v {
+			why = fmt.Sprintf("status: %v %s", path(doc, "nestbox", "version"), r.stderr)
 			return false
 		}
 		now := o.running()

@@ -5,8 +5,11 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/changes"
+	"nestbox/internal/core/change"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 )
 
@@ -23,7 +26,7 @@ func TestAnUndoingLeavesAnEditByHandOfTheSameList(t *testing.T) {
 		want     string
 	}{
 		"a dropped item": {before: []typedSetting{{command: flags + "--add --a --add --b", answer: "y\n"}}, change: flags + "--drop --a",
-			from: `["--b"]`, to: `["--b", "--mine"]`, want: `flags = ["--b", "--mine", "--a"]`},
+			from: `["--b"]`, to: `["--b", "--mine"]`, want: `flags = ["--a", "--b", "--mine"]`},
 		"a folder's list that followed the host's": {before: []typedSetting{{command: "settings set defaults.deliver --add '" + ofDocs + "'"}},
 			change: "settings set folder.deliver --add '" + replies + "' --folder journal", folder: true,
 			from: ofDocs + ", " + replies, to: ofDocs + ", " + replies + ", " + others, want: "deliver = [" + ofDocs + ", " + others + "]"},
@@ -31,7 +34,7 @@ func TestAnUndoingLeavesAnEditByHandOfTheSameList(t *testing.T) {
 			from: `["--a"]`, to: `["--a", "--mine"]`, want: `flags = ["--mine"]`},
 		"items dropped among several settings": {before: []typedSetting{{command: flags + "--add --a --add --b", answer: "y\n"}},
 			several: `{"changes":[{"key":"blacklist.flags","drop":["--a"]},{"key":"usage.interval","value":"20m"}]}`,
-			from:    `["--b"]`, to: `["--b", "--mine"]`, want: `flags = ["--b", "--mine", "--a"]`},
+			from:    `["--b"]`, to: `["--b", "--mine"]`, want: `flags = ["--a", "--b", "--mine"]`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newMenuHost(t)
@@ -111,4 +114,115 @@ func TestUndoingAnUndoingLeavesWhatCameInSince(t *testing.T) {
 	if s := m.file(t, m.Layout.HostSettings()); !strings.Contains(s, `exclude = ["A", "B"]`) {
 		t.Errorf("the item that came in since is gone:\n%s", s)
 	}
+}
+
+// An item that comes back takes the place it had, since the first item of a delivery list
+// that takes a message decides: before the nearest that followed it and is still there,
+// else behind the nearest that stood before it, else at the end.
+func TestAnItemThatComesBackTakesThePlaceItHad(t *testing.T) {
+	const exclude = "settings set env.exclude "
+	for name, c := range map[string]struct {
+		was, drop, since, want string
+	}{
+		"before the one that followed it":        {`["A", "B", "C"]`, "--drop B", "--add D", `["A", "B", "C", "D"]`},
+		"the first one":                          {`["A", "B"]`, "--drop A", "--add D", `["A", "B", "D"]`},
+		"behind the one that stood before it":    {`["A", "B", "C"]`, "--drop B", "--drop C", `["A", "B"]`},
+		"behind that, before what came since":    {`["A", "B"]`, "--drop B", "--add D", `["A", "B", "D"]`},
+		"the one that followed it is gone":       {`["A", "B", "ALL"]`, "--drop A", "--drop B", `["A", "ALL"]`},
+		"the one before it is gone":              {`["A", "B", "C"]`, "--drop C", `'["A", "D"]'`, `["A", "C", "D"]`},
+		"neither is there":                       {`["A", "B", "C"]`, "--drop B", `'["D"]'`, `["D", "B"]`},
+		"two that stood beside one another":      {`["A", "B", "C", "D"]`, "--drop C --drop B", "--add E", `["A", "B", "C", "D", "E"]`},
+		"two apart":                              {`["A", "B", "C", "D"]`, "--drop A --drop D", "--add E", `["A", "B", "C", "D", "E"]`},
+		"two at the end, before what came since": {`["A", "B", "C"]`, "--drop B --drop C", "--add E", `["A", "B", "C", "E"]`},
+	} {
+		m := newMenuHost(t)
+		m.all(t, []typedSetting{{command: exclude + "'" + c.was + "'"}, {command: exclude + c.drop}})
+		drop := m.records(t)[0].ID
+		m.all(t, []typedSetting{{command: exclude + c.since}, {command: "changes revert " + drop}})
+		if s := m.file(t, m.Layout.HostSettings()); !strings.Contains(s, "exclude = "+c.want+"\n") {
+			t.Errorf("%s: want %s in\n%s", name, c.want, s)
+		}
+	}
+	m := newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set defaults.deliver --add '" + ofDocs + "' --add '" + replies + "'"}, {command: "settings set defaults.deliver --drop '" + ofDocs + "'"}})
+	drop := m.records(t)[0].ID
+	m.all(t, []typedSetting{{command: "settings set defaults.deliver --add '" + others + "'"},
+		{command: "changes revert " + drop, last: "defaults.deliver is [" + ofDocs + ", " + replies + ", " + others + "]."}})
+}
+
+// The undoing of a value writes over no edit by hand of the same setting that waits: it is
+// refused and names it, alone and among several settings, also where the edit comes
+// between the question and the yes. An edit of another setting is not in the way.
+func TestUndoingAValueIsRefusedWhileAnEditByHandOfItWaits(t *testing.T) {
+	hand := func(m *menuHost, from, to string) {
+		t.Helper()
+		s := m.file(t, m.Layout.HostSettings())
+		if !strings.Contains(s, from) {
+			t.Fatalf("no %s in\n%s", from, s)
+		}
+		if err := os.WriteFile(m.Layout.HostSettings(), []byte(strings.Replace(s, from, to, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	still := func(m *menuHost, want string) {
+		t.Helper()
+		if s := m.file(t, m.Layout.HostSettings()); !strings.Contains(s, want) {
+			t.Errorf("no %s in\n%s", want, s)
+		}
+	}
+	m := newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set backup.destination ~/copies", answer: "y\n"}})
+	id := m.records(t)[0].ID
+	hand(m, `"~/copies"`, `"~/mine"`)
+	m.all(t, []typedSetting{{command: "changes revert " + id, code: 1, says: []string{"backup.destination was edited by hand in host.toml, and that is not confirmed yet; nestbox changes lists it once it is taken up"}}})
+	still(m, `"~/mine"`)
+	m.Advance(time.Minute) // taken up, it waits for its yes
+	m.all(t, []typedSetting{{command: "changes revert " + id, code: 1, says: []string{"it waits as " + m.records(t)[0].ID}}})
+	still(m, `"~/mine"`)
+
+	m = newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set backup.destination ~/copies", answer: "y\n"}})
+	id = m.records(t)[0].ID
+	if r := m.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: id}); !r.OK {
+		t.Fatalf("%+v", r)
+	}
+	hand(m, `"~/copies"`, `"~/mine"`)
+	m.all(t, []typedSetting{{command: "changes confirm " + m.records(t)[0].ID, answer: "y\n", code: 1, says: []string{"backup.destination was edited by hand"}}})
+	still(m, `"~/mine"`)
+
+	m = newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set usage.interval 20m"}})
+	id = m.records(t)[0].ID
+	hand(m, "20m", "30m")
+	m.all(t, []typedSetting{{command: "changes revert " + id, code: 1, says: []string{"usage.interval was edited by hand"}}})
+	still(m, "30m")
+
+	m = newMenuHost(t)
+	if r := m.Call(coretest.Terminal(), true, changes.KindMany, json.RawMessage(`{"changes":[{"key":"usage.interval","value":"20m"},{"key":"usage.record","value":"true"}]}`)); !r.OK {
+		t.Fatalf("%+v", r)
+	}
+	id = m.records(t)[0].ID
+	hand(m, "20m", "30m")
+	m.all(t, []typedSetting{{command: "changes revert " + id, code: 1, says: []string{"usage.interval was edited by hand"}}})
+	still(m, "30m")
+
+	// The undoing of an edit by hand itself, with a later one of the same setting waiting.
+	m = newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set usage.interval 15m"}})
+	hand(m, "15m", "20m")
+	m.Advance(time.Minute)
+	id = m.records(t)[0].ID
+	hand(m, "20m", "30m")
+	m.all(t, []typedSetting{{command: "changes revert " + id, answer: "y\n", code: 1, says: []string{"usage.interval was edited by hand"}}})
+	still(m, "30m")
+	hand(m, "30m", "20m")
+	m.all(t, []typedSetting{{command: "changes revert " + id, answer: "y\n"}})
+	still(m, "15m")
+
+	m = newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set usage.interval 20m"}})
+	id = m.records(t)[0].ID
+	hand(m, "schema = 2\n", "schema = 2 # mine\n")
+	m.all(t, []typedSetting{{command: "changes revert " + id, last: "usage.interval is 10m."}})
+	still(m, "# mine")
 }

@@ -19,7 +19,7 @@ func until(d time.Duration) *time.Time { t := ago(d); return &t }
 func whole() *sources {
 	s := &sources{from: ago(48 * time.Hour), status: &hostStatus{}, history: []folderDay{{Day: "2026-12-21", Folder: "web", Restarts: 2}},
 		events: []event{}, hooks: &hookCounts{Sent: 1200, Kept: 3}, disk: []disk{{"Logs", 3.2}, {"Database", 12}}}
-	s.status.Host, s.status.Version, s.status.Claude.Version = "studio", "0.3.0", "2.1.353"
+	s.status.Host, s.status.Nestbox.Version, s.status.Claude.Version = "studio", "0.3.0", "2.1.353"
 	s.status.Folders = append(s.status.Folders, folderNow{"web", 536})
 	s.states = []folderState{
 		{Folder: "web", Since: ago(13 * time.Hour), State: "online"},

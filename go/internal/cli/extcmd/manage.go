@@ -182,19 +182,28 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	was := extension.Told(r.Env.Layout.Home, r.Env.Version, name, extension.Row{Record: extension.Defaults(m, r.Env.Layout.Home, dir)}, l.New, nil)
 	to, typed, secrets := chosenIn(was.Record, m, a)
 	content := extension.AddContent{Source: l.Source.Address, Name: name, Choices: extension.Between(was, to), Look: l.Look, Secrets: secrets}
+	var in lists
+	sends := a.Sending != nil && m.Messages.Send != ""
+	if sends {
+		if in, e = listsFor(r, name, nil, a, "added"); e != nil {
+			return r.PrintError(e)
+		}
+	}
 	made = true
 	s, e := change(r, extension.KindAdd, content, give(r, typed))
 	if e != nil {
 		return r.PrintError(e)
 	}
 	if s.State != "applied" {
+		s.also(in.waiting())
 		return finish(r, name, "", s)
 	}
-	if a.Sending != nil && m.Messages.Send != "" {
-		if e := deliverAs(r, name, a); e != nil {
-			return r.PrintError(failure("%s was added, but the folders' delivery lists were not changed (%s); run 'nestbox extensions set %s'",
-				name, strings.TrimSuffix(e.Error(), "."), name))
+	if sends {
+		said, e := in.write(r)
+		if e != nil {
+			return r.PrintError(failure("%s was added. %s", name, strings.TrimSuffix(e.Error(), ".")))
 		}
+		s.also(said)
 	}
 	first := ""
 	if a.Report != nil && a.Report.On {
@@ -420,6 +429,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		x.Record.Messages.Folders = slices.DeleteFunc(slices.Clone(x.Record.Messages.Folders), gone)
 		x.Record.Messages.From.Folders = slices.DeleteFunc(slices.Clone(x.Record.Messages.From.Folders), gone)
 	}
+	had := slices.Clone(x.Record.Sending().Folders)
 	a, ok, shown := menu(r, asks, x.Name, m, x)
 	switch {
 	case !shown:
@@ -428,18 +438,27 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
+	var in lists
+	sends := a.Sending != nil && m.Messages.Send != "" // else nobody was asked where its messages come in
+	if sends {
+		if in, e = listsFor(r, x.Name, had, a, "changed"); e != nil {
+			return r.PrintError(e)
+		}
+	}
 	first, made, e := set(r, x, m, a)
 	if e != nil {
 		return r.PrintError(e)
 	}
 	if made.State != "applied" { // nestbox goes on with it by itself
+		made.also(in.waiting())
 		return finish(r, x.Name, "", made)
 	}
-	if a.Sending != nil && m.Messages.Send != "" { // else nobody was asked where its messages come in
-		if e := deliverAs(r, x.Name, a); e != nil {
-			return r.PrintError(failure("%s was changed, but the folders' delivery lists were not: %s; run 'nestbox extensions set %s' again",
-				x.Name, strings.TrimSuffix(e.Error(), "."), x.Name))
+	if sends {
+		said, e := in.write(r)
+		if e != nil {
+			return r.PrintError(failure("%s was changed. %s", x.Name, strings.TrimSuffix(e.Error(), ".")))
 		}
+		made.also(said)
 	}
 	return finish(r, x.Name, first, made)
 }
@@ -497,7 +516,7 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 			if _, e := messagesReady(r, x.Name, "removed"); e != nil {
 				return e
 			}
-			if e := deliver(r, x.Name, nil, "", "", false); e != nil {
+			if _, e := deliver(r, extension.DeliveryArgs{Extension: x.Name}); e != nil {
 				return failure("%s was not removed: the items of the delivery lists that name it were not changed: %s", x.Name, strings.TrimSuffix(e.Error(), "."))
 			}
 			return nil

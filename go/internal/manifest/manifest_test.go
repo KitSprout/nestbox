@@ -223,14 +223,14 @@ func TestCheckLooksAtTheFilesAndTheHost(t *testing.T) {
 const example = "../../../examples/extensions/notes"
 
 func TestTheExampleCanBeInstalled(t *testing.T) {
-	r := Check(example, Host{Version: "0.3.0", Platform: "macos", LookPath: func(string) (string, error) { return "", errors.New("none") }})
+	r := Check(example, Host{Version: "0.5.0", Platform: "macos", LookPath: func(string) (string, error) { return "", errors.New("none") }})
 	if !r.OK() || len(r.Warnings) > 0 {
 		t.Errorf("%+v", r)
 	}
 }
 
 func TestTheExampleOfTheReportCanBeInstalled(t *testing.T) {
-	r := Check("../../../examples/extensions/post-report", Host{Version: "0.4.0", Platform: "linux", LookPath: func(string) (string, error) { return "/bin/x", nil }})
+	r := Check("../../../examples/extensions/post-report", Host{Version: "0.5.0", Platform: "linux", LookPath: func(string) (string, error) { return "/bin/x", nil }})
 	if !r.OK() || len(r.Warnings) > 0 || r.Manifest.Report == nil {
 		t.Errorf("%+v", r)
 	}

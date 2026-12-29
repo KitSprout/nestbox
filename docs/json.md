@@ -806,11 +806,11 @@ An install that ran gives this answer also when it failed: exit code 1, 3 when a
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
-| `outcome` | installed, already_installed, needs_login or failed | by default | installed: this version is in place, or its switch is handed on to nestbox's own start; already_installed: nothing was to be done; needs_login: a first install ended without a login, so nestbox does not run yet; failed |
+| `outcome` | installed, already_installed, needs_login, needs_confirmation or failed | by default | installed: this version is in place, or its switch is handed on to nestbox's own start; already_installed: nothing was to be done; needs_login: a first install ended without a login, so nestbox does not run yet; needs_confirmation: going back to an earlier version loses or changes what detail says, and nobody was there to say yes; failed |
 | `version` | text | by default | the version that was installed |
 | `from` | text or null | by default | the version before, where another one was in place |
 | `stage` | text or null | by default | the stage of the change of version that failed, or in which it was handed on: fetch, check, backup, convert, keeper or start |
-| `code` | text or null | by default | why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off, cancelled, unknown_run or no_service_manager |
+| `code` | text or null | by default | why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off, cancelled, unknown_run or no_service_manager; of a release that --version names also platform (the platform updates nestbox), no_such_version, fetch_failed, no_release_key, or why it was refused: missing_assets, release_info, unsigned, bad_signature, hash_mismatch or unreadable |
 | `detail` | text or null | by default | why it failed, in words |
 | `log` | text or null | by default | the log file that says more |
 | `extensions` | list | by default | the installed extensions that do not run on this version |
@@ -1056,39 +1056,99 @@ List every nestbox settings key with its default, scope, confirmation, effect an
 
 Show the host, each folder and the open events that need you.
 
-With `--verbose` it is the whole status, and holds more parts of the host and of a folder than are listed here; those may change.
+What belongs to one part of nestbox stands in one object. With `--verbose` it is the whole status, which nestbox also keeps in `run/status.json`.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
 | `observed_at` | time | by default | when this was read |
-| `zone` | text or null | by default | the host's offset from UTC, as +08:00; null when the nestbox that runs does not give it |
+| `zone` | text | by default | the host's offset from UTC, as +08:00 |
 | `summary` | text | by default | the host's own state: online when nestbox runs and the entry is online, else the entry's state |
-| `nestbox_version` | text | by default | the nestbox version that runs |
-| `claude_code` | object | by default | the Claude Code in use |
-| `claude_code.state` | text | by default | ok when it can be used, unavailable or repairing |
-| `claude_code.reason` | text or null | by default | why it cannot; null when it can |
-| `claude_code.version` | text or null | by default | its version; null when there is none |
-| `claude_code.pending_version` | text or null | by default | the version being brought in; null when there is none |
-| `claude_code.rollout` | text or null | by default | how far that is: canary (one folder first), rollout (every folder) or rollback; null when there is none |
-| `claude_code.missing` | list or null | `--verbose` | what this version lacks of the things that nestbox uses; null when the nestbox that runs does not give it |
-| `claude_code.missing[].capability` | text | `--verbose` | its name, such as login_end |
-| `claude_code.missing[].what` | text | `--verbose` | what is missed, in words |
+| `nestbox` | object or null | by default | the nestbox that runs, as in nestbox version |
+| `nestbox.version` | text or null | by default | the version that runs |
+| `nestbox.switch` | object or null | by default | the switch under way; null when there is none |
+| `nestbox.switch.to` | text | by default | the version it goes to |
+| `nestbox.switch.stage` | text | by default | how far it is: of nestbox fetch, check, warden, services, backup, convert, keeper or start; of Claude Code canary (one folder first), rollout (every folder) or rollback |
+| `nestbox.switch.since` | time or null | by default | when that stage began; null when that is not known |
+| `nestbox.switch.ends_at` | time or null | by default | when a trial that is under way ends; null when none is |
+| `nestbox.switch.waiting_for` | text or null | by default | what it waits for: idle (the folders below), or the job that must end first, such as login_renewal or backup; null when it waits for nothing |
+| `nestbox.switch.folders` | list of text | by default | the folders that must be idle first; empty when it does not wait for that |
+| `nestbox.switch.unsettled` | text or null | by default | what to do where nothing brings it to its end; null while something does |
+| `nestbox.outcome` | text or null | `--verbose` | how its updates stand: up_to_date, new_version, switching (a switch is under way), waiting (an update by itself does not take the version), refused (its content is wrong, or it is below the lowest version allowed), bad (it did not run here), held (something stands against its use), check_failed, or not_checked |
+| `nestbox.reason` | text or null | `--verbose` | why, as a code, such as conversion, bad_signature or no_hook_signal; null when there is none |
+| `nestbox.detail` | text or null | `--verbose` | what that code does not say, in words; null when it says all |
+| `nestbox.available` | text or null | `--verbose` | a newer version found and not yet in use; null when there is none |
+| `nestbox.mode` | text or null | `--verbose` | the update mode in effect, auto or off |
+| `nestbox.last_check_at` | time or null | `--verbose` | when it last checked for a new version; null before the first time |
+| `nestbox.check_failed_since` | time or null | `--verbose` | since when every check has failed; null when the last one succeeded |
+| `nestbox.last_switch` | object or null | `--verbose` | the last switch to another version, once it had ended; null when none is known |
+| `nestbox.last_switch.from` | text or null | `--verbose` | the version before |
+| `nestbox.last_switch.to` | text | `--verbose` | the version it went to |
+| `nestbox.last_switch.at` | time or null | `--verbose` | when it ended |
+| `nestbox.last_switch.outcome` | text | `--verbose` | done, returned (the version before runs again) or failed |
+| `nestbox.last_switch.asked_by` | object or null | `--verbose` | who asked for it; null when it came by itself |
+| `nestbox.last_switch.asked_by.type` | text | `--verbose` | terminal, session or program |
+| `nestbox.last_switch.asked_by.session` | text or null | `--verbose` | the address of that session; null when it was none, or is not known |
+| `nestbox.last_switch.stage` | text or null | `--verbose` | the stage in which it failed; null when it did not |
+| `nestbox.last_switch.code` | text or null | `--verbose` | why it failed, as a code; null when it did not |
+| `nestbox.last_switch.detail` | text or null | `--verbose` | why, in words; null when nothing more is known |
+| `nestbox.last_switch.notes` | list of text | `--verbose` | what a conversion of the stored data could not keep as it was |
+| `nestbox.not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `nestbox.updated_by` | text or null | `--verbose` | who installs its updates: nestbox or platform |
+| `nestbox.folders_on_other_version` | list or null | `--verbose` | the folders whose service still runs another nestbox version |
+| `nestbox.folders_on_other_version[].folder` | text | `--verbose` | the folder's short name |
+| `nestbox.folders_on_other_version[].version` | text | `--verbose` | the version its service runs |
+| `nestbox.folders_on_other_version[].hold` | text or null | `--verbose` | why its service is not restarted, as a code; null when nothing holds it |
+| `claude_code` | object or null | by default | the Claude Code in use, as in nestbox version |
+| `claude_code.version` | text or null | by default | the version in use; null while there is none |
+| `claude_code.state` | text | by default | ok, repairing, or unavailable when no usable version is there |
+| `claude_code.switch` | object or null | by default | the switch under way; null when there is none |
+| `claude_code.switch.to` | text | by default | the version it goes to |
+| `claude_code.switch.stage` | text | by default | how far it is: of nestbox fetch, check, warden, services, backup, convert, keeper or start; of Claude Code canary (one folder first), rollout (every folder) or rollback |
+| `claude_code.switch.since` | time or null | by default | when that stage began; null when that is not known |
+| `claude_code.switch.ends_at` | time or null | by default | when a trial that is under way ends; null when none is |
+| `claude_code.switch.waiting_for` | text or null | by default | what it waits for: idle (the folders below), or the job that must end first, such as login_renewal or backup; null when it waits for nothing |
+| `claude_code.switch.folders` | list of text | by default | the folders that must be idle first; empty when it does not wait for that |
+| `claude_code.switch.unsettled` | text or null | by default | what to do where nothing brings it to its end; null while something does |
+| `claude_code.outcome` | text or null | `--verbose` | how its updates stand: up_to_date, new_version, switching (a switch is under way), waiting (an update by itself does not take the version), refused (its content is wrong, or it is below the lowest version allowed), bad (it did not run here), held (something stands against its use), check_failed, or not_checked |
+| `claude_code.reason` | text or null | `--verbose` | why, as a code, such as conversion, bad_signature or no_hook_signal; null when there is none |
+| `claude_code.detail` | text or null | `--verbose` | what that code does not say, in words; null when it says all |
+| `claude_code.available` | text or null | `--verbose` | a newer version found and not yet in use; null when there is none |
+| `claude_code.mode` | text or null | `--verbose` | the update mode in effect, auto or off |
+| `claude_code.last_check_at` | time or null | `--verbose` | when it last checked for a new version; null before the first time |
+| `claude_code.check_failed_since` | time or null | `--verbose` | since when every check has failed; null when the last one succeeded |
+| `claude_code.last_switch` | object or null | `--verbose` | the last switch to another version, once it had ended; null when none is known |
+| `claude_code.last_switch.from` | text or null | `--verbose` | the version before |
+| `claude_code.last_switch.to` | text | `--verbose` | the version it went to |
+| `claude_code.last_switch.at` | time or null | `--verbose` | when it ended |
+| `claude_code.last_switch.outcome` | text | `--verbose` | done, returned (the version before runs again) or failed |
+| `claude_code.last_switch.asked_by` | object or null | `--verbose` | who asked for it; null when it came by itself |
+| `claude_code.last_switch.asked_by.type` | text | `--verbose` | terminal, session or program |
+| `claude_code.last_switch.asked_by.session` | text or null | `--verbose` | the address of that session; null when it was none, or is not known |
+| `claude_code.last_switch.stage` | text or null | `--verbose` | the stage in which it failed; null when it did not |
+| `claude_code.last_switch.code` | text or null | `--verbose` | why it failed, as a code; null when it did not |
+| `claude_code.last_switch.detail` | text or null | `--verbose` | why, in words; null when nothing more is known |
+| `claude_code.last_switch.notes` | list of text | `--verbose` | what a conversion of the stored data could not keep as it was |
+| `claude_code.not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `claude_code.channel` | text or null | `--verbose` | the release channel followed |
+| `claude_code.missing` | list | `--verbose` | what the version in use lacks of what nestbox uses |
+| `claude_code.missing[].capability` | text | `--verbose` | its name |
+| `claude_code.missing[].what` | text | `--verbose` | what it is |
 | `claude_code.missing[].instead` | text | `--verbose` | what holds without it |
 | `keeper` | object | by default | the process that keeps the services running |
 | `keeper.state` | text | by default | running when it answers |
-| `keeper.since` | time or null | by default | since when; null until it has answered |
+| `keeper.since` | time or null | `--verbose` | since when; null until it has answered |
 | `keeper.not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `logins` | list | by default | the logins in use, as in nestbox login |
+| `logins` | list | by default | the logins in use |
 | `logins[].state` | text | by default | valid, invalid or unknown |
 | `logins[].expires` | object | by default | the span in which it ends |
 | `logins[].expires.earlier` | time or null | by default | the earliest time |
 | `logins[].expires.later` | time or null | by default | the latest time |
 | `logins[].expires.not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `logins[].account_changed` | true or false | by default | whether the account is another one than before |
-| `logins[].source` | text | `--verbose` | what told it |
-| `logins[].read_at` | time or null | `--verbose` | when it was read |
+| `logins[].login` | text | `--verbose` | its name: default for the one that all services share |
+| `logins[].account` | text or null | `--verbose` | the id of its account, as in nestbox login; null when logged out or not read yet |
+| `logins[].account_changed` | true or false | `--verbose` | whether the account is another one than before |
 | `logins[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `inbox` | object | by default | the messages that wait in the inbox |
 | `inbox.unclaimed` | number or null | by default | how many messages nobody has, as nestbox inbox --unclaimed lists them |
@@ -1110,10 +1170,10 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `inbox.blocked.caps.total_mb` | any | `--verbose` | blocked.total_mb, or off |
 | `inbox.blocked.caps.retention` | any | `--verbose` | blocked.retention, or off |
 | `inbox.not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `late_reports` | number or null | by default | how many extensions did not get their report in time |
-| `late_report_extensions` | list of text | `--verbose` | their names |
-| `extensions` | object or null | `--verbose` | the installed extensions; null when the nestbox that runs does not give it |
-| `extensions.services` | list | `--verbose` | a row for each extension with a background service |
+| `extensions` | object | by default | the installed extensions |
+| `extensions.problem` | list of text or null | by default | the names of those that do not work as they should, as nestbox extensions says; null before they were looked at |
+| `extensions.late_reports` | list of text or null | by default | the names of those that did not get their report in time |
+| `extensions.services` | list or null | `--verbose` | a row for each extension with a background service |
 | `extensions.services[].name` | text | `--verbose` | its name: the extension's |
 | `extensions.services[].state` | text | `--verbose` | starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (it waits to be allowed), off (you turned it off) or unknown |
 | `extensions.services[].reason` | text or null | `--verbose` | why, as a code such as waiting_environment or not_allowed, or as exit 1 |
@@ -1123,14 +1183,16 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `extensions.services[].logs_mb` | number or null | `--verbose` | the size of its log, without the data of the extension |
 | `extensions.services[].log` | text | `--verbose` | the file with what its runs printed that ended by themselves |
 | `extensions.services[].not_read` | list of text | `--verbose` | the names of the fields of this object that could not be read |
-| `pending_changes` | number or null | by default | how many changes wait for your answer |
-| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `extensions.not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `changes` | object | by default | the changes made through nestbox |
+| `changes.pending` | number or null | by default | how many wait for your answer |
+| `changes.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `folders` | list | by default | the entry first, then each listed folder |
 | `folders[].folder` | text | by default | the folder's short name |
 | `folders[].state` | text | by default | online, starting, down, disabled, missing, needs_action or unknown |
 | `folders[].reason` | text or null | by default | why, as a code such as unreachable or login_invalid, or as exit 1 |
-| `folders[].limited` | true or false | by default | whether it was judged online by its process and a probe alone, nothing else being readable |
-| `folders[].claude_version` | text or null | by default | the Claude Code version its service runs |
+| `folders[].limited` | true or false or null | by default | whether it was judged online by its process and a probe alone, nothing else being readable |
+| `folders[].claude_version` | text or null | by default | the Claude Code version its service runs; null for a folder without a service |
 | `folders[].pending_version` | text or null | by default | the version it goes to once it is idle |
 | `folders[].other_nestbox_version` | text or null | by default | another nestbox version its service still runs; null when it runs this one |
 | `folders[].needs_restart` | true or false | by default | whether a change waits for its restart |
@@ -1140,7 +1202,7 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `folders[].pending_action.reason` | text or null | by default | why, as a code |
 | `folders[].pending_action.waiting_for` | text | by default | idle, hold while something keeps the service stopped, or other_account_session while a session that is not listed, since it is of another account than the one in use, keeps the folder busy |
 | `folders[].pending_action.since` | time | by default | since when it waits |
-| `folders[].settings_rolled_back` | true or false | by default | whether its service went back to the start options before, the new ones having failed |
+| `folders[].settings_rolled_back` | true or false or null | by default | whether its service went back to the start options before, the new ones having failed |
 | `folders[].served_elsewhere` | object or null | by default | a Remote Control server that nestbox did not start and that runs in the folder too |
 | `folders[].served_elsewhere.by` | text | by default | who runs it: claude_service (Claude Code's own service) or hand |
 | `folders[].served_elsewhere.pid` | number | by default | its process |
@@ -1154,12 +1216,22 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `folders[].memory_mb` | number or null | by default | the memory its processes use |
 | `folders[].logs_mb` | number or null | by default | the size of its logs |
 | `folders[].sessions` | list | by default | its active sessions, but those of another account than the one in use |
-| `folders[].sessions[].id` | text | by default | the session's id |
+| `folders[].sessions[].id` | text | `--verbose` | the session's id |
 | `folders[].sessions[].address` | text | by default | its address |
-| `folders[].sessions[].title` | text or null | by default | its title |
+| `folders[].sessions[].title` | text or null | `--verbose` | its title |
 | `folders[].sessions[].activity` | text | by default | as in nestbox sessions |
 | `folders[].sessions[].last_signal_at` | time or null | by default | when it last told of itself |
 | `folders[].sessions[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `folders[].sandbox` | object or null | `--verbose` | the sandbox of its sessions |
+| `folders[].sandbox.in_effect` | true or false | `--verbose` | whether one is in effect |
+| `folders[].sandbox.source` | text or null | `--verbose` | the settings file that says so; null when none does |
+| `folders[].can_bypass_confirmation` | true or false or null | `--verbose` | whether commands in its sessions could change nestbox's files without your answer, since no sandbox keeps them from it |
+| `folders[].expiry_blocked` | text or null | `--verbose` | why what its expiry does could not be prepared; null when it could |
+| `folders[].hook_broken` | true or false or null | `--verbose` | whether nestbox's hook program does not run in its sessions |
+| `folders[].adding` | object or null | `--verbose` | how far its adding is; null once it was added |
+| `folders[].adding.step` | text | `--verbose` | what is being done |
+| `folders[].adding.since` | time | `--verbose` | since when |
+| `folders[].new_computer` | true or false or null | `--verbose` | whether Claude Code registered it as another computer than before |
 | `folders[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `events` | list or null | by default | the open events; null when they could not be read |
 | `events[].id` | text | by default | the event, as nestbox events ack takes it |
@@ -1170,10 +1242,40 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `events[].todo` | text or null | by default | what to do, as a sentence; null when nothing |
 | `events[].created_at` | time | by default | when it began |
 | `events[].updated_at` | time | `--verbose` | when it last changed |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `usage` | object | `--verbose` | the readings of the usage |
+| `usage.recording` | object | `--verbose` | the usage history |
+| `usage.recording.on` | true or false | `--verbose` | whether the usage is read by itself, for its history |
+| `usage.recording.interval` | text | `--verbose` | how often |
+| `usage.recording.last_record_at` | time or null | `--verbose` | when it was last read so; null before the first time |
+| `usage.recording.not_read` | list of text | `--verbose` | the names of the fields of this object that could not be read |
+| `usage.not_read` | list of text | `--verbose` | the names of the fields of this object that could not be read |
+| `backup` | object | `--verbose` | the backups |
+| `backup.destination` | text or null | `--verbose` | the folder that backups go to; null when they are off |
+| `backup.not_read` | list of text | `--verbose` | the names of the fields of this object that could not be read |
+| `install` | object | `--verbose` | how nestbox is installed on this host |
+| `install.link` | object | `--verbose` | the link by which a terminal finds the nestbox command |
+| `install.link.path` | text or null | `--verbose` | where the link of the nestbox command stands; null where there is to be none |
+| `install.link.state` | text | `--verbose` | ours (it leads to this nestbox), missing, taken (something else stands there), or none where there is to be none |
+| `install.start_at_boot` | object | `--verbose` | whether nestbox starts with the host |
+| `install.start_at_boot.state` | text | `--verbose` | what the last check of the files for the start with the host found: not_checked, ok, put_back, left or needs_install |
+| `install.start_at_boot.checked_at` | time or null | `--verbose` | when that was; null before the first time |
+| `install.start_at_boot.when` | text or null | `--verbose` | boot when nestbox starts with the host, none when nothing starts it; null when that is not known |
+| `install.start_at_boot.todo` | text or null | `--verbose` | the command that has it start with the host; null when there is nothing to do |
+| `install.start_at_boot.by` | text or null | `--verbose` | who starts nestbox with the host, where that is not its own system service; null when it is |
+| `install.system_service` | object or null | `--verbose` | the system service that runs nestbox; null where another starts it |
+| `install.system_service.name` | text | `--verbose` | its name |
+| `install.system_service.definition` | text | `--verbose` | the file that defines it |
+| `install.not_read` | list of text | `--verbose` | the names of the fields of this object that could not be read |
+| `resources` | object | `--verbose` | what is measured of this host |
+| `resources.claude_logs_outside` | object or null | `--verbose` | Claude Code's own files outside nestbox's data location; null before they were measured |
+| `resources.claude_logs_outside.bytes` | number | `--verbose` | their size |
+| `resources.claude_logs_outside.path` | text | `--verbose` | the folder they are in |
+| `resources.not_read` | list of text | `--verbose` | the names of the fields of this object that could not be read |
 | `limits` | list | `--verbose` | the marked limits that hold on this host |
 | `limits[].name` | text | `--verbose` | its name; docs/limits.md lists them all |
 | `limits[].text` | text | `--verbose` | the rule and what holds instead |
-| `sources` | object of object | `--verbose` | where each value was read from (source) and when (read_at), by its name: summary, or folders.\<name>.state for a folder's |
+| `sources` | object of object | `--verbose` | where each value was read from (source) and when (read_at), by its path: summary, inbox, folders.\<name>.state for a folder's, or extensions.services.\<name>.state for a service's; a member of an object that was read apart from the rest has its own, as inbox.blocked |
 
 ## `nestbox time --json`
 

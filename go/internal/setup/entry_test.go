@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/reach"
 )
 
 // advanceWhileBlocked moves the fake clock forward by step after each look at
@@ -85,7 +86,7 @@ func TestInstallWaitsOnWhileClaudeCodeRefusesTheEntryForNow(t *testing.T) {
 	m := newHost(t, layout.Linux)
 	m.cfg.AddWait = 10 * time.Second
 	m.warden.states = append(slices.Repeat([]string{"starting/already_served"}, 20), "no warden", "starting/already_served", "online")
-	defer advanceWhileBlocked(m, m.warden.looked(), entryPollInterval)()
+	defer advanceWhileBlocked(m, m.warden.looked(), reach.PollInterval)()
 	m.mustRun()
 	out := m.out.String() + m.warn.String()
 	if strings.Count(out, "The entry is starting (waiting for Claude Code to accept it); this takes about five minutes, once.\n") != 1 ||
@@ -100,7 +101,7 @@ func TestAnEntryThatIsNotOnlineAfterClaudeCodesRefusalEndedIsSaidAfterTheWait(t 
 	m := newHost(t, layout.Linux)
 	m.cfg.AddWait = 10 * time.Second
 	m.warden.states = append(slices.Repeat([]string{"starting/already_served"}, 20), "starting/registering")
-	stop := advanceWhileBlocked(m, m.warden.looked(), entryPollInterval)
+	stop := advanceWhileBlocked(m, m.warden.looked(), reach.PollInterval)
 	err := m.run()
 	stop()
 	if err != nil || m.out.String() != "nestbox is installed. The entry is not online: registering.\n" {
@@ -140,7 +141,7 @@ func TestAnEntryThatStaysOfflineIsNoFailureAndARerunWaitsAgain(t *testing.T) {
 	m.cfg.AddWait = 10 * time.Second
 	m.warden.states = []string{"starting"}
 	m.warden.reason = "registering"
-	stop := advanceWhileBlocked(m, m.warden.looked(), entryPollInterval)
+	stop := advanceWhileBlocked(m, m.warden.looked(), reach.PollInterval)
 	err := m.run()
 	stop()
 	if err != nil || m.out.String() != "nestbox is installed. The entry is not online: registering.\n" {
@@ -202,7 +203,7 @@ func TestAnInstallThatChangesTheVersionWaitsForTheEntryBeforeItSaysItIsOnline(t 
 	m.setSelf("nestbox program, build 2")
 	m.warden = &fakeWarden{states: []string{"no warden", "no warden", "starting", "online"}}
 	m.cfg.Warden = m.warden
-	defer advanceWhileBlocked(m, m.warden.looked(), entryPollInterval)()
+	defer advanceWhileBlocked(m, m.warden.looked(), reach.PollInterval)()
 	m.mustRun()
 	if n := m.warden.asked(); n < 4 {
 		t.Fatalf("install asked the warden %d times; it did not wait for the entry", n)
@@ -226,7 +227,7 @@ func TestAnInstallAfterWhichTheWardenDoesNotAnswerSaysSo(t *testing.T) {
 	m.setSelf("nestbox program, build 2")
 	m.warden = &fakeWarden{states: []string{"no warden"}}
 	m.cfg.Warden = m.warden
-	stop := advanceWhileBlocked(m, m.warden.looked(), 10*entryPollInterval)
+	stop := advanceWhileBlocked(m, m.warden.looked(), 10*reach.PollInterval)
 	m.out.Reset()
 	report, err := Run(context.Background(), m.cfg)
 	stop()

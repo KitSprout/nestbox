@@ -23,8 +23,8 @@ func (e *env) job(name string, on bool) {
 
 func (e *env) wantUpgrades(when string, want int) {
 	e.T.Helper()
-	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != want {
-		e.T.Fatalf("%s: upgrade_warden sent %d times, want %d", when, n, want)
+	if n := len(e.tried()); n != want {
+		e.T.Fatalf("%s: an update handed over %d times, want %d", when, n, want)
 	}
 }
 
@@ -52,42 +52,41 @@ func (e *env) holdUpdate() {
 func badVersion(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t, setup{update: "check_interval = \"1h\"\n", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
-	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.1.0", Detail: "no hello"})
-	e.Restart()
+	e.returned()
 	return e
 }
 
 func TestABadVersionAskedForDuringARenewalIsStillTriedOnceMoreAfterLaterChecks(t *testing.T) {
 	t.Parallel()
 	e := badVersion(t)
-	before := len(e.upgrades(ipc.TypeUpgradeWarden))
+	before := len(e.tried())
 	e.job("login_renewal", true)
 	e.updateNow()
 	e.updateNow()
 	e.Advance(2 * time.Hour)
 	e.wantUpgrades("during the renewal", before)
 	e.job("login_renewal", false)
-	if up := e.upgrades(ipc.TypeUpgradeWarden); len(up) != before+1 || !up[before].Retry {
-		t.Fatalf("upgrade_warden %+v", up[before:])
-	}
+	e.wantUpgrades("after it", before+1)
 }
 
-// The keeper refuses a version on its bad list when the request does not say
-// that it is to be tried again: it counts as bad then, and update now asks
-// for it anew.
-func TestAWardenTheKeeperHasOnItsBadListIsRecordedBad(t *testing.T) {
+// A keeper that does not take an update leaves the version as it was: it is handed over
+// again with a later check, and told once for each reason.
+func TestAnUpdateTheKeeperRefusesIsHandedOverAgainAndToldOnce(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: "check_interval = \"1h\"\n"})
-	e.Keeper.Refuse = &ipc.Message{Code: ipc.CodeBadVersion, Error: "version 1.1.0 failed before"}
+	e.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeSwitch: {Code: switchlog.CodeNotRecorded, Error: "the journal could not be read"}}
 	e.site.Publish("1.1.0", script("1.1.0"))
-	e.Advance(2 * time.Hour)
-	if v := e.m.vers["1.1.0"]; v == nil || v.State != items.Bad {
+	e.Advance(3 * time.Hour)
+	if n, told := len(e.tried()), e.rolledBackEvents(); n < 2 || len(told) != 1 || told[0]["code"] != switchlog.CodeNotRecorded || told[0]["from"] != "1.0.0" {
+		t.Fatalf("handed over %d times, told %v", n, told)
+	}
+	if v := e.m.vers["1.1.0"]; v == nil || v.State != items.Verified {
 		t.Fatalf("record %+v", v)
 	}
+	e.Keeper.Refusals = nil
+	n := len(e.tried())
 	e.updateNow()
-	if up := e.upgrades(ipc.TypeUpgradeWarden); len(up) == 0 || !up[len(up)-1].Retry {
-		t.Fatalf("upgrade_warden %+v", up)
-	}
+	e.wantUpgrades("asked for", n+1)
 }
 
 func TestTheNewWardenWaitsForTheEndOfARenewalAndOfABackup(t *testing.T) {
@@ -98,8 +97,8 @@ func TestTheNewWardenWaitsForTheEndOfARenewalAndOfABackup(t *testing.T) {
 	e.wantUpgrades("while the backup runs", 0)
 	e.job("backup", false)
 	e.wantUpgrades("once both are over", 1)
-	if up := e.upgrades(ipc.TypeUpgradeWarden)[0]; up.Version != "1.1.0" || up.Exe != e.Layout.NestboxExe("1.1.0") || up.TrialTime == nil {
-		t.Fatalf("upgrade_warden %+v", up)
+	if j := e.handed()[0]; j.To != "1.1.0" || j.Stage != switchlog.StageWarden || j.Trial == nil || j.WaitingFor != nil {
+		t.Fatalf("handed over %+v", j)
 	}
 	e.job("backup", true)
 	e.job("backup", false)

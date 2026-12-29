@@ -205,6 +205,11 @@ func (m *Module) many(a stored.Many) (*many, error) {
 				return nil, stored.Usage(t.key.Name() + ": " + err.Error() + ".")
 			}
 		}
+		if e.Set != nil && !sc.ByItems() && sc.Undoes == nil {
+			if err := m.editWaits(t, text); err != nil {
+				return nil, err
+			}
+		}
 		if len(p.edits[t.file]) == 0 {
 			p.files = append(p.files, t.file)
 		}
@@ -237,6 +242,17 @@ func (m *Module) many(a stored.Many) (*many, error) {
 	next, err := m.after(p)
 	if err != nil {
 		return nil, err
+	}
+	keys := make([]string, len(p.Keys))
+	for i, k := range p.Keys {
+		keys[i] = k.Name
+	}
+	notes, err := core.SettingsNext(m.c, next, keys...)
+	if err != nil {
+		return nil, stored.Usage(sentence(err))
+	}
+	for _, n := range notes {
+		p.note(n)
 	}
 	if slices.Contains(options, "") {
 		options = []string{""}
@@ -823,9 +839,9 @@ func (m *Module) itemsBack(did stored.Many, k stored.KeyChange) (stored.Part, bo
 			back.Add, back.Drop = sc.Drop, sc.Add
 		}
 		if placed.Own(m.c.Settings(), t.folder) == k.New {
-			return stored.Part{Undoes: &stored.Undoes{Left: k.New, Add: back.Add, Drop: back.Drop}}, false
+			return stored.Part{Undoes: &stored.Undoes{Left: k.New, Add: back.Add, Drop: back.Drop, Stood: back.Stood}}, false
 		}
-		return stored.Part{Key: p.Key, Folder: p.Folder, Add: back.Add, Drop: back.Drop}, true
+		return stored.Part{Key: p.Key, Folder: p.Folder, Add: back.Add, Drop: back.Drop, Stood: back.Stood}, true
 	}
 	return stored.Part{}, false
 }

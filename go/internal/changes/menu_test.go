@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/changes"
 	"nestbox/internal/changes/view"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 )
 
@@ -126,5 +127,19 @@ func TestTheMenuOnlyShowsWhatItCannotChange(t *testing.T) {
 	s := settingIn(t, w.menu(), "web", "model")
 	if !strings.Contains(s.Fixed, "not valid JSON") {
 		t.Errorf("%+v", s)
+	}
+}
+
+// The session that tells of a notice is picked from the open ones.
+func TestTheMenuOffersTheOpenSessionsForANotice(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{sessions: []records.SessionRecord{{ID: "b", Address: "box/web/2", Folder: "web", Active: true},
+		{ID: "a", Address: "box/entry/1", Folder: "entry", Active: true}, {ID: "c", Address: "box/web/1", Folder: "web"}, {ID: "d", Folder: "web", Active: true}}})
+	s := settingIn(t, w.menu(), "", "inbox.notice.show_in")
+	if s.Form != "choice" || !reflect.DeepEqual(s.Choices, []string{"entry/1", "web/2"}) {
+		t.Errorf("%+v", s)
+	}
+	if s := settingIn(t, newWorld(t, "").menu(), "", "inbox.notice.show_in"); s.Form != "text" {
+		t.Errorf("with none open: %+v", s)
 	}
 }

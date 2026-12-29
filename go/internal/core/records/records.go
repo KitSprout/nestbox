@@ -30,6 +30,8 @@ type Readers struct {
 	Mode       func(folder string) string
 	Capability func(version, name string) (claudecheck.Finding, bool)
 	Hand       func(session string) (id string, service bool)
+	First      func(folder string) (session string)
+	Named      func(folder string) Named
 }
 
 // Core is what a reading needs of the core, and Call a call that is answered later.
@@ -65,6 +67,9 @@ type SessionRecord struct {
 	Organization string
 	// Turns are its newest turns, with how each ended.
 	Turns turns.List
+	// OpenAtStop says that it was open until its service last stopped, or runs: the last
+	// stop under its own account, where another one was in use since.
+	OpenAtStop bool
 }
 
 // AccountRead is an account the login was read as, by the hashes of its
@@ -137,6 +142,28 @@ func UsageLimitOf(c Core, tx *store.Tx) UsageLimit {
 		return r(tx)
 	}
 	return UsageLimit{}
+}
+
+// FirstSession is the id of the folder's session that is to be open first after its service
+// starts; "" for none.
+func FirstSession(c Core, folder string) string {
+	if r := c.Records().First; r != nil {
+		return r(folder)
+	}
+	return ""
+}
+
+// Named are the sessions that Claude Code was told to take up first at a start of a folder's
+// service and that are not open since, by when each is open; zero while the folder is not
+// online.
+type Named map[string]time.Time
+
+// NamedFirst are those sessions of the folder.
+func NamedFirst(c Core, folder string) Named {
+	if r := c.Records().Named; r != nil {
+		return r(folder)
+	}
+	return nil
 }
 
 // WithLogin has answer answer the call once the login was read just now or waited for enough.

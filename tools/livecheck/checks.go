@@ -82,15 +82,17 @@ func exitProblem(r Result, want int) []string {
 // statusDoc is the part of status --json the run reads; the system service
 // comes with --verbose.
 type statusDoc struct {
-	Schema        int    `json:"schema"`
-	Version       string `json:"nestbox_version"`
-	Host          string `json:"host"`
-	SystemService struct {
-		Name       string `json:"name"`
-		Definition string `json:"definition"`
-	} `json:"system_service"`
-	Folders []map[string]any `json:"folders"`
-	Events  []eventRow       `json:"events"`
+	Schema        int
+	Version       string // of the nestbox that runs
+	Host          string
+	SystemService systemService
+	Folders       []map[string]any
+	Events        []eventRow
+}
+
+type systemService struct {
+	Name       string `json:"name"`
+	Definition string `json:"definition"`
 }
 
 // eventRow is one event as status --json and events --json give it.
@@ -103,9 +105,20 @@ type eventRow struct {
 }
 
 func parseStatus(s string) (statusDoc, error) {
-	var d statusDoc
-	err := json.Unmarshal([]byte(s), &d)
-	return d, err
+	var a struct {
+		Schema  int    `json:"schema"`
+		Host    string `json:"host"`
+		Nestbox struct {
+			Version string `json:"version"`
+		} `json:"nestbox"`
+		Install struct {
+			SystemService systemService `json:"system_service"`
+		} `json:"install"`
+		Folders []map[string]any `json:"folders"`
+		Events  []eventRow       `json:"events"`
+	}
+	err := json.Unmarshal([]byte(s), &a)
+	return statusDoc{a.Schema, a.Nestbox.Version, a.Host, a.Install.SystemService, a.Folders, a.Events}, err
 }
 
 // folderState is a folder's state, "" when it is not listed.

@@ -943,7 +943,7 @@ $ nestbox inbox targets
 
 Setting up and removing nestbox on this host.
 
-### `nestbox install [--entry <path>]`
+### `nestbox install [--entry <path>] [--version <X.Y.Z>]`
 
 Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and nestbox settings set plugin.by_hand on (nestbox's tools in Claude Code sessions you open yourself).
 
@@ -951,11 +951,14 @@ The entry is nestbox's own folder: in its sessions in the Claude app you ask for
 
 Ctrl+C ends install, and the next one goes on from there. Once a change of version has begun to stop or convert something, it goes on by itself and install says so. While install waits for the login, or for a service to come online, Ctrl+C ends that wait alone.
 
+With an earlier version than the one in place, --version goes back to it. Where that version does not read the stored data, the newest saved copy that it reads takes the data's place. If anything is lost by it, or an extension does not run there, install lists it and asks first (default no); without a terminal it lists it and changes nothing.
+
 Kind: install.
 
 | Option | Does |
 | --- | --- |
 | `--entry <path>` | the absolute path of the entry's working folder, instead of nestbox-entry beside the data location; given only at install |
+| `--version <X.Y.Z>` | fetch this release from GitHub, verify it and install it, instead of the program that runs |
 
 ```console
 # Set up nestbox on this host.
@@ -972,6 +975,9 @@ Kept your CLAUDE.md; the entry runs without nestbox's text.
 Downloading Claude Code 2.1.345...
 nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
 Next: nestbox add <path>
+
+# Install the release 0.5.1.
+$ nestbox install --version 0.5.1
 ```
 
 ### `nestbox autostart on`
@@ -1206,7 +1212,7 @@ FOLDER   PERMISSION MODE  SANDBOX  MODEL   DELIVER  MESSAGING  INBOUND
 entry    default          off      opus    -        host       -
 journal  acceptEdits      off      sonnet  1 item   folder     -
 
-65 other keys are at their default; run 'nestbox settings -v' to list them.
+69 other keys are at their default; run 'nestbox settings -v' to list them.
 Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.
 
 # See one folder's settings and where each value comes from.

@@ -4,6 +4,7 @@
 package extask
 
 import (
+	"cmp"
 	"io"
 	"slices"
 	"strings"
@@ -80,16 +81,24 @@ func (k *Asker) Heard(d extension.DeliveryReply) {
 	k.Ways, k.Halts, k.Refuses = d.Ways, d.Halts, d.Refuses
 }
 
-// Present is how the messages come into the sessions of folders now, as in the first of
-// them where they do: Manual where they come into none.
+// Present is how the messages come into the sessions of folders now: Differs where that
+// is not the same in all, Manual without a folder.
 func (k Asker) Present(folders []string) (delivery, every string) {
-	for _, f := range folders {
-		if w := k.Ways[f]; w.Way != "" && w.Way != Manual {
-			return w.Way, w.Every
+	for i, f := range folders {
+		w := k.Ways[f]
+		if w.Way == "" {
+			w.Way = Manual
 		}
+		if i > 0 && (w.Way != delivery || w.Every != every) {
+			return Differs, ""
+		}
+		delivery, every = w.Way, w.Every
 	}
-	return Manual, ""
+	return cmp.Or(delivery, Manual), every
 }
+
+// Differs is shown for a way that is not the same in every folder. It cannot be chosen.
+const Differs = "differs by folder"
 
 // Manual: an extension's messages come into no session by themselves;
 // they are found by asking.

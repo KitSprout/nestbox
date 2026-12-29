@@ -23,7 +23,7 @@ import (
 // wanted is a report to make.
 type wanted struct {
 	period reportdoc.Period
-	every  string    // as extension.ReportChoice.EveryText; "": it was asked for
+	every  string    // as manifest.ReportChoice.EveryText; "": it was asked for
 	live   bool      // with the hour under way
 	tokens time.Time // the first hour of tokens
 }

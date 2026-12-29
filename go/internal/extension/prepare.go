@@ -115,7 +115,7 @@ func setup(ctx context.Context, words []string, dir string, env []string, h mani
 		OutputWait: setupStopWait, Clock: clock.Real()}) // no limit: the clock only tells how long it took
 	switch {
 	case err != nil:
-		return fmt.Sprintf("setup could not be started: %s: %v", words[0], bare(err))
+		return fmt.Sprintf("setup could not be started: %s: %v", words[0], Bare(err))
 	case e.Code < 0:
 		return "setup was ended by a signal" + lastLines(e.Stdout)
 	case e.Code > 0:
@@ -124,8 +124,8 @@ func setup(ctx context.Context, words []string, dir string, env []string, h mani
 	return "" // that its output could not be kept is no failure of it
 }
 
-// bare is err without the operation and the path it names.
-func bare(err error) error {
+// Bare is err without the operation and the path it names.
+func Bare(err error) error {
 	var pe *os.PathError
 	if errors.As(err, &pe) {
 		return pe.Err

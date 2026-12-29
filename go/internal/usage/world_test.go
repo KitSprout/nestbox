@@ -297,13 +297,13 @@ func holdRenewLock(t *testing.T, h *coretest.Harness) func() {
 
 func coretestTerminal() core.Caller { return coretest.Terminal() }
 
-// statusField is the host's usage_recording field of the status.
+// statusField is the host's usage.recording field of the status.
 func statusField(t *testing.T, w *world) map[string]any {
 	t.Helper()
 	doc := w.c.Status()
-	v, ok := doc.Host["usage_recording"]
+	v, ok := doc.Host["usage.recording"]
 	if !ok {
-		t.Fatalf("no usage_recording in the status: %+v", doc.Host)
+		t.Fatalf("no usage.recording in the status: %+v", doc.Host)
 	}
 	b, _ := json.Marshal(v.Value)
 	var m map[string]any

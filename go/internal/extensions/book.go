@@ -75,7 +75,7 @@ func (f files) Hand(ctx context.Context, h extension.Handing, environ []string) 
 	}
 	defer f.use.end(h.Extension, func(r *run) bool { return r == mine })
 	h.Words = f.words
-	return h.Do(ctx, f.lay, f.row, f.version, f.clk, environ)
+	return extension.Hand(ctx, f.lay, h, f.row, f.version, f.clk, environ)
 }
 
 func (f files) Clashes(words []string) []string {
@@ -85,14 +85,7 @@ func (f files) Clashes(words []string) []string {
 func (f files) Found() []installed.Found {
 	var out []installed.Found
 	for _, x := range f.read("", nil) {
-		e := installed.Found{Name: x.Name, Version: x.Record.Version, Dir: x.Dir, Problem: x.Problem}
-		if x.Record.Source.Kind == extension.FromFolder {
-			e.InPlace = x.Record.Source.Address
-			if x.Manifest != nil {
-				e.Version = x.Manifest.Version
-			}
-		}
-		out = append(out, e)
+		out = append(out, installed.Found(x.Found()))
 	}
 	return out
 }
@@ -110,6 +103,7 @@ type book struct {
 	// found never takes the place of a later one's. While whole is 0 their rows
 	// could not be read yet, and nothing is known.
 	reads, whole int
+	stood        stood
 	one          map[string]int
 	// takes says what the service of an extension takes, and report how far the report of
 	// the host is with one.
@@ -251,13 +245,49 @@ func (b *book) Fresh(name string, then func()) {
 // Listed adds to what the files say what the warden knows beside them.
 func (b *book) Listed(name string, then func([]extension.Listed, error)) {
 	env, _ := b.c.Facts().Environ()
+	asked := b.reads + 1
 	reading(b, name, env, b.stands(), func(found []*extension.Installed, h manifest.Host) []extension.Listed {
 		return extension.ListAll(found, h).Rows
 	}, func(rows []extension.Listed, err error) {
 		b.figures(rows)
 		b.registered(rows)
+		if name == "" && asked > b.stood.asked {
+			b.stood = stood{asked, b.c.Now(), rows, err}
+		}
 		then(rows, err)
 	})
+}
+
+// stood is how the extensions stood when somebody asked last.
+type stood struct {
+	asked int       // which reading it was
+	at    time.Time // zero before the first time
+	rows  []extension.Listed
+	err   error
+}
+
+// status names the extensions whose state is problem. Whoever makes a status that is
+// waited for has them looked at first (Listed).
+func (b *book) status(d *statusdoc.Builder) {
+	const field, source = "extensions.problem", "the installed extensions"
+	if !b.Read() { // which services there are is not known either
+		d.UnreadHost("extensions.services", source, d.Now())
+	}
+	switch {
+	case b.stood.at.IsZero():
+		d.Host(field, nil, source) // not known yet
+		return
+	case b.stood.err != nil:
+		d.UnreadHost(field, source, b.stood.at)
+		return
+	}
+	names := []string{}
+	for _, x := range b.stood.rows {
+		if _, there := b.row(x.Name); there && x.State == "problem" {
+			names = append(names, x.Name)
+		}
+	}
+	d.HostAt(field, names, source, b.stood.at)
 }
 
 // stands is how each extension stands by what the keeper, the record of its service and
@@ -270,7 +300,7 @@ func (b *book) stands() map[string]extension.Stand {
 		if sp, ok := b.c.Facts().Service(of); ok && sp.State == ipc.StateRunning {
 			run = sp.PID
 		}
-		if state, reason, since := core.ServiceState(b.c, of); state != statusdoc.Unknown {
+		if state, reason, since := core.ServiceState(b.c, of); state != core.ServiceUnknown {
 			st.Service.State, st.Service.Reason, st.Service.Since = state, reason, since
 		}
 		if record, ok := b.c.Services().Record(of); ok {
@@ -288,7 +318,7 @@ func (b *book) stands() map[string]extension.Stand {
 		if x := b.of(name); x != nil {
 			r, _ := b.row(name)
 			record, _ := b.c.Services().Record(of)
-			says := x.CountsOf(b.saidBy(name, r), run, record.Started)
+			says := extension.CountsOf(x, b.saidBy(name, r), run, record.Started)
 			st.Page, st.Health.Last = says.Page, says.Health
 		}
 		st.Health.Checking = b.health != nil && b.health.checks(name)
@@ -409,12 +439,15 @@ func reading[T any](b *book, name string, env []string, stands map[string]extens
 	core.Go(b.c, "extensions.read", 0, asked{b.files, name, env}, func(_ context.Context, a asked) (read, error) {
 		found := a.read(a.name, a.env)
 		for _, x := range found {
-			if x.Stand = stands[x.Name]; x.KeepsEnding() {
+			if x.Stand = stands[x.Name]; extension.KeepsEnding(x) {
 				x.Stand.Service.Lines = extension.Lines(servicelog.LastRun(a.lay.ServiceLog(ipc.Extension(x.Name).Parts()), linesMax))
 			}
 		}
 		return read{found, make(found, a.host(a.env))}, nil
-	}, func(r read, _ error) {
+	}, func(r read, failed error) {
+		if err == nil {
+			err = failed // what was known before stays
+		}
 		if err == nil {
 			b.take(name, n, r.found)
 		}
@@ -437,14 +470,14 @@ func (b *book) of(name string) *extension.Installed {
 
 func (b *book) Sending(name string) (extension.Sending, bool) {
 	if x := b.of(name); x != nil {
-		return x.Sends()
+		return extension.Sends(x)
 	}
 	return extension.Sending{}, false
 }
 
 func (b *book) Silent(name string) string {
 	if x := b.of(name); x != nil {
-		return x.Silent()
+		return extension.Silent(x)
 	}
 	return ""
 }
@@ -452,7 +485,7 @@ func (b *book) Silent(name string) string {
 func (b *book) Inboxes() []extension.InboxExtension {
 	var out []extension.InboxExtension
 	for _, x := range b.list {
-		if s, ok := x.Sends(); ok && s.Inbox != nil {
+		if s, ok := extension.Sends(x); ok && s.Inbox != nil {
 			out = append(out, extension.InboxExtension{Name: x.Name, Inbox: *s.Inbox, Sending: s})
 		}
 	}
@@ -519,6 +552,9 @@ func (b *book) Schemes(name string) (schemes []manifest.Scheme, known bool) {
 	}
 	return m.Inbox.AllSchemes(), true
 }
+
+// Read says whether the rows could be read since the start.
+func (b *book) Read() bool { return b.whole > 0 }
 
 func (b *book) Reporters() (on map[string]manifest.ReportChoice, unread []string) {
 	on = map[string]manifest.ReportChoice{}

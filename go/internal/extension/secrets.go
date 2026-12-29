@@ -54,7 +54,7 @@ func PutInForce(lay layout.Layout, name, change string, keys []string) error {
 	for _, k := range keys {
 		err := os.Rename(filepath.Join(from, k), filepath.Join(lay.ExtensionSecrets(name), k))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("the secret setting %q cannot be written: %w", k, bare(err))
+			return fmt.Errorf("the secret setting %q cannot be written: %w", k, Bare(err))
 		}
 	}
 	return DropWaiting(lay, name, change)
@@ -93,7 +93,7 @@ func DropSecrets(lay layout.Layout, name string) error {
 func Secrets(lay layout.Layout, name string) bool {
 	entries, _ := os.ReadDir(lay.ExtensionSecrets(name))
 	return slices.ContainsFunc(entries, func(e os.DirEntry) bool {
-		return e.Name() != filepath.Base(credentialFile(lay, name)) && !strings.HasPrefix(e.Name(), waitingPrefix)
+		return e.Name() != filepath.Base(CredentialFile(lay, name)) && !strings.HasPrefix(e.Name(), waitingPrefix)
 	})
 }
 

@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"nestbox/internal/releases"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/program"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
@@ -83,8 +85,6 @@ const (
 // Codes of a refused check, beside those of the journal.
 const (
 	codeDataTooNew = "data_too_new"
-	codeUnknownRun = "unknown_run"
-	codeNoManager  = "no_service_manager"
 	codeDataTooOld = "data_too_old"
 )
 
@@ -119,7 +119,14 @@ func (st *state) changeVersion(ctx context.Context) (ended bool, err error) {
 	for range movedTries {
 		st.over, st.byItself = nil, false
 		st.goingOn.Store(false)
-		if ended, err = st.toThisVersion(ctx); !errors.Is(err, errMoved) {
+		ended, err = st.toThisVersion(ctx)
+		if errors.Is(err, errAimed) {
+			if err := st.aim(ctx); err != nil {
+				return st.startedAgain(ctx, false, err)
+			}
+			continue
+		}
+		if !errors.Is(err, errMoved) {
 			break
 		}
 		if st.handOver.Pressed() {
@@ -128,15 +135,21 @@ func (st *state) changeVersion(ctx context.Context) (ended bool, err error) {
 		}
 		st.handOver.End()
 	}
-	if errors.Is(err, errMoved) {
+	if errors.Is(err, errMoved) || errors.Is(err, errAimed) {
 		err = st.refusal(switchlog.StageCheck, switchlog.CodeRunning, err)
 	}
+	return st.startedAgain(ctx, ended, err)
+}
+
+// startedAgain is the end of changeVersion: where err leaves nestbox stopped that an
+// install before this one had stopped, the version in place is started again.
+func (st *state) startedAgain(ctx context.Context, ended bool, err error) (bool, error) {
 	if err == nil || !st.leftDown || !st.registered() || st.runs() {
 		return ended, err
 	}
 	var e *outcome.SwitchError
 	is := errors.As(err, &e)
-	if is && (e.InPlace || e.Half || e.Runs) || !is && ctx.Err() == nil {
+	if is && (e.InPlace || e.Half || e.Onwards || e.Runs) || !is && ctx.Err() == nil {
 		return ended, err
 	}
 	j, jerr := switchlog.Read(st.cfg.Layout.SwitchJournal())
@@ -163,6 +176,7 @@ func readsJournal(version string) bool {
 // switches to this one. ended says that install ends here, the switch being
 // handed on or gone on with.
 func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
+	defer func() { st.hand().Settle(ctx, st.standing().version, st.tookOut) }()
 	before := st.standing()
 	cutOff, err := st.settle(ctx, before.same)
 	if err != nil {
@@ -172,12 +186,16 @@ func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 	if cutOff == nil {
 		st.settlePrograms()
 		at = st.standing() // what was settled can have moved the link
+		st.hand().Settle(ctx, at.version, false)
 	}
 	loaded, err := st.up(ctx)
 	if err != nil {
 		return false, err
 	}
 	st.wasUp = loaded || st.leftDown && st.registered()
+	if err := st.aimed(); err != nil && cutOff == nil {
+		return false, err
+	}
 	if cutOff != nil {
 		return true, st.goOn(ctx, cutOff, loaded)
 	}
@@ -195,29 +213,29 @@ func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 		return false, nil // no version yet: the first step places this one
 	}
 	from := at.version
-	var v statusView
+	var v reach.View
 	answers := false
 	if loaded && st.cfg.Warden != nil {
-		v, err = st.status(ctx)
+		v, err = reach.Status(ctx, st.cfg.Warden)
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
 		answers = err == nil
 	}
 	if at.same && !older && st.over == nil {
-		if !answers || !otherVersion(v.Host.Version, st.cfg.Version) {
+		if !answers || !otherVersion(v.Version, st.cfg.Version) {
 			return false, st.rerun(ctx, loaded, err)
 		}
-		from = v.Host.Version // it runs, whatever the link names
+		from = v.Version // it runs, whatever the link names
 	}
 	replaces := st.pending
 	st.pending, st.ran, st.switched = "", true, true
 	st.report.From = from
 	// Without an answer it is not known what was online: the entry is waited
 	// for, by which a person sees that nestbox runs.
-	st.wereOnline = []string{entryShort}
+	st.wereOnline = []string{reach.EntryShort}
 	if answers {
-		st.wereOnline = onlineIn(v)
+		st.wereOnline = reach.OnlineIn(v)
 	}
 	inside := st.cfg.insideService()
 	j, err := st.begin(ctx, from, replaces, !answers && !inside)
@@ -321,7 +339,7 @@ func (st *state) rerun(ctx context.Context, loaded bool, asked error) error {
 	if st.pending == "" {
 		return nil
 	}
-	st.ran, st.switched, st.wereOnline = true, true, []string{entryShort}
+	st.ran, st.switched, st.wereOnline = true, true, []string{reach.EntryShort}
 	if !loaded {
 		return nil // the step of the system service starts the keeper, which goes on
 	}
@@ -405,17 +423,23 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 	// A running warden's sweep deletes the versions that nothing names, and
 	// works under this lock: it never comes between the program and the
 	// journal that names it.
-	release, err := st.program().LockVersions(ctx)
+	release, err := st.lockTarget(ctx)
 	if st.all.Pressed() {
 		if err == nil {
 			release()
 		}
 		return nil, st.cancelled(switchlog.StageFetch)
 	}
+	if sw := (*outcome.SwitchError)(nil); errors.As(err, &sw) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, st.refusal(switchlog.StageFetch, "", err)
 	}
 	defer release()
+	if err := errors.Join(st.aimed(), st.sameWay(ctx)); err != nil {
+		return nil, err
+	}
 	// Another install may have begun one meanwhile: of two the lock lets the
 	// first write its journal, and the second finds it here.
 	switch now, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); {
@@ -444,6 +468,9 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 	}
 	j := &switchlog.Journal{ID: id, Caller: switchlog.CallerInstall, Kind: kind, From: from,
 		To: st.cfg.Version, OnFailure: switchlog.OnFailureReport, Extensions: st.report.Extensions, AskedBy: st.asker(ctx)}
+	if st.target != nil {
+		j.ByWay = st.target.byWay
+	}
 	stage := switchlog.StageKeeper
 	if kind == switchlog.KindConversion {
 		stage = switchlog.StageBackup
@@ -453,10 +480,18 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 		}
 		j.Set = switchlog.NewSet(now, old)
 	}
+	if kind == switchlog.KindRestore {
+		stage, j.Set = switchlog.StageBackup, st.back.way.Copy.Name // which only ends the warden
+	}
 	j.Begin(stage, now)
 	if own && st.over == nil {
 		self := switchlog.Self(st.procs())
 		j.Driver = &self
+	}
+	st.restores = kind == switchlog.KindRestore
+	if st.back != nil && st.back.handsOff { // before anybody can go on with the switch
+		st.tookOut = true
+		st.hand().TakeOut(ctx, j.ID, j.To)
 	}
 	st.beginHandOver(j.To)
 	if st.all.Pressed() {
@@ -518,9 +553,20 @@ func (st *state) whoami(ctx context.Context, a *switchlog.Asker) error {
 	return nil
 }
 
+// ExtensionsUnread: the records of the extensions cannot be read, so that none can be
+// checked, which stops no install.
+type ExtensionsUnread struct{ Err error }
+
+func (e *ExtensionsUnread) Error() string { return e.Err.Error() }
+func (e *ExtensionsUnread) Unwrap() error { return e.Err }
+
 // checkHost finds which kind of switch this version needs on this host, and
 // refuses one that cannot be made.
 func (st *state) checkHost(ctx context.Context) (kind string, err error) {
+	st.back = nil
+	if inPlace := st.standing().version; st.earlier(inPlace) {
+		return st.checkBack(ctx, inPlace)
+	}
 	var forms DataForms
 	if st.cfg.Forms != nil {
 		if forms, err = st.cfg.Forms(ctx); err != nil {
@@ -543,18 +589,20 @@ func (st *state) checkHost(ctx context.Context) (kind string, err error) {
 			st.cfg.Version, formsWords(forms.Forms), first))
 	case DataOlder:
 		kind = switchlog.KindConversion
-		if err := st.checkSpace(ctx); err != nil {
+	}
+	if st.target != nil && len(st.target.byWay) > 0 {
+		kind = switchlog.KindConversion
+	}
+	if kind == switchlog.KindConversion {
+		if err := st.checkSpace(ctx, 0); err != nil {
 			return "", err
 		}
 	}
-	if st.cfg.CheckExtensions != nil {
-		if st.report.Extensions, err = st.cfg.CheckExtensions(ctx); err != nil {
-			return "", st.refusal(switchlog.StageCheck, "", fmt.Errorf("the installed extensions cannot be checked: %w", err))
-		}
-		for _, e := range st.report.Extensions {
-			fmt.Fprintf(st.warn, "%s %s rests until it is updated: %s.\n", e.Name, e.Version, strings.Join(e.Problems, "; "))
-		}
+	rests, err := st.checkExtensions(ctx, nil)
+	if err != nil {
+		return "", err
 	}
+	st.nameResting(rests)
 	return kind, nil
 }
 
@@ -582,8 +630,9 @@ func formsWords(forms []DataForm) string {
 
 // checkSpace refuses a conversion for which the disk has too little free:
 // twice what the copy of the stored data holds, and the Claude Code in use
-// once, which the copy keeps on the disk beside a later one.
-func (st *state) checkSpace(ctx context.Context) error {
+// once, which the copy keeps on the disk beside a later one; and besides, what is
+// still to be fetched.
+func (st *state) checkSpace(ctx context.Context, besides int64) error {
 	if st.cfg.SetSize == nil {
 		return nil
 	}
@@ -591,11 +640,19 @@ func (st *state) checkSpace(ctx context.Context) error {
 	if err != nil {
 		return st.refusal(switchlog.StageCheck, "", fmt.Errorf("the size of the stored data cannot be read: %w", err))
 	}
+	return st.freeFor(2*size + st.claudeSize() + besides)
+}
+
+// freeFor refuses the switch where the disk has less than need free.
+func (st *state) freeFor(need int64) error {
+	if need == 0 {
+		return nil
+	}
 	free, err := st.freeSpace()
 	if err != nil {
 		return st.refusal(switchlog.StageCheck, "", fmt.Errorf("the free space of the disk cannot be read: %w", err))
 	}
-	if need := 2*size + st.claudeSize(); free < need {
+	if free < need {
 		return st.refusal(switchlog.StageCheck, switchlog.CodeNoSpace, fmt.Errorf("nestbox %s needs %s free to install, and %s are free",
 			st.cfg.Version, textfmt.Size(need), textfmt.Size(free)))
 	}
@@ -687,7 +744,7 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 			return false, nil
 		}
 		if refused.Code == api.CodeStarting && st.cfg.Clock.Now().Sub(began) < api.AnswerWait {
-			if err := clock.Sleep(ctx, st.cfg.Clock, entryPollInterval); err != nil {
+			if err := clock.Sleep(ctx, st.cfg.Clock, reach.PollInterval); err != nil {
 				st.cancel(j)
 				return false, err
 			}
@@ -752,7 +809,7 @@ func (st *state) waitFor(ctx context.Context, j *switchlog.Journal, stage, job s
 		*said = w
 		fmt.Fprintln(st.warn, w)
 	}
-	if err := clock.Sleep(ctx, st.cfg.Clock, entryPollInterval); err != nil {
+	if err := clock.Sleep(ctx, st.cfg.Clock, reach.PollInterval); err != nil {
 		st.cancel(j)
 		return err
 	}
@@ -840,9 +897,17 @@ func (st *state) drive(ctx context.Context, j *switchlog.Journal) error {
 			return st.goBack(ctx, j, switchlog.CodeNotRecorded, err)
 		}
 	}
-	release, err := st.program().LockVersions(ctx)
+	lock := st.lockTarget
+	if j.To != st.cfg.Version {
+		lock = st.program().LockVersions
+	}
+	release, err := lock(ctx)
 	if err != nil {
-		return st.stays(ctx, j, "", err, func() error { return st.goBack(ctx, j, "", err) })
+		code := ""
+		if sw := (*outcome.SwitchError)(nil); errors.As(err, &sw) {
+			code, err = sw.Code, errors.New(sw.Reason)
+		}
+		return st.stays(ctx, j, code, err, func() error { return st.goBack(ctx, j, code, err) })
 	}
 	// A warden of a version that does not read the journal may have swept the
 	// program away.
@@ -869,21 +934,30 @@ func (st *state) drive(ctx context.Context, j *switchlog.Journal) error {
 		err = fmt.Errorf("stopping nestbox: %w", err)
 		return st.stays(ctx, j, "", err, func() error { return st.goBack(ctx, j, "", err) })
 	}
-	if j.Stage == switchlog.StageBackup {
-		if err := st.runChild(ctx, j, switchlog.SaveData); err != nil {
+	if j.Kind == switchlog.KindRestore && j.Stage == switchlog.StageBackup {
+		if err := st.restore(ctx, j); err != nil {
+			return err
+		}
+	} else if j.Stage == switchlog.StageBackup {
+		if err := st.runChild(ctx, j, j.To, switchlog.SaveData); err != nil {
 			return st.goBack(ctx, j, logx.CodeOf(err), err)
 		}
 		if err := st.nextStage(ctx, j, switchlog.StageConvert); err != nil {
 			return st.goBack(ctx, j, switchlog.CodeNotRecorded, err)
 		}
-		if err := st.runChild(ctx, j, switchlog.ConvertData); err != nil {
-			return st.goBack(ctx, j, logx.CodeOf(err), err)
+		for _, v := range convertsBy(j) {
+			if err := st.runChild(ctx, j, v, switchlog.ConvertData); err != nil {
+				return st.goBack(ctx, j, logx.CodeOf(err), err)
+			}
 		}
 		if err := st.nextStage(ctx, j, switchlog.StageKeeper); err != nil {
 			return st.goBack(ctx, j, switchlog.CodeNotRecorded, err)
 		}
 	}
 	if err := st.program().MoveLinks(j.To); err != nil {
+		if j.Kind == switchlog.KindRestore {
+			return st.onwards(ctx, j, switchlog.CodeStartFailed, err)
+		}
 		return st.goBack(ctx, j, "", err)
 	}
 	// The version is in place: from here on nothing is put back.
@@ -913,10 +987,10 @@ func (st *state) nextStage(ctx context.Context, j *switchlog.Journal, stage stri
 
 // runChild runs one step of the new version's program. The error of one that
 // failed has the code for the journal.
-func (st *state) runChild(ctx context.Context, j *switchlog.Journal, what string) error {
+func (st *state) runChild(ctx context.Context, j *switchlog.Journal, version, what string) error {
 	lay := st.cfg.Layout
 	log := st.cfg.Log.WithCID(j.ID)
-	e, err := switchlog.Command{Exe: lay.NestboxExe(j.To), What: what, Journal: lay.SwitchJournal(), Dir: lay.Data, Env: st.cfg.Environ,
+	e, err := switchlog.Command{Exe: lay.NestboxExe(version), What: what, Journal: lay.SwitchJournal(), Dir: lay.Data, Env: st.cfg.Environ,
 		Clock: st.cfg.Clock, Said: func(line string) {
 			if line = strings.TrimSpace(line); line != "" {
 				log.Info("switch.child", "the new version's program said a line", "command", what, "line", line)
@@ -1018,7 +1092,9 @@ func (st *state) goBack(ctx context.Context, j *switchlog.Journal, code string, 
 		Log: st.cfg.Layout.InstallLog(), Err: cause}
 	st.cfg.Log.Error("switch.failed", logx.Code(cause, code), "the switch failed; the version before stays", "stage", j.Stage)
 	rest := context.WithoutCancel(ctx)
-	if err := st.putBack(rest, j); err != nil {
+	if j.Kind == switchlog.KindRestore {
+		// Nothing of the copy was moved yet, which stays for the next try.
+	} else if err := st.putBack(rest, j); err != nil {
 		// Without a result the journal keeps every keeper that reads it from
 		// starting a warden on data put back in part; it tries again itself.
 		st.cfg.Log.Error("switch.back", logx.Code(err, "put_back_failed"), "the stored data could not be put back whole")
@@ -1207,7 +1283,14 @@ func (st *state) say(stage, to string) {
 	if st.said == nil {
 		st.said = map[string]bool{}
 	}
-	if text := outcome.StageBegins[stage]; text != "" && !st.said[stage] {
+	text := outcome.StageBegins[stage]
+	if st.restores {
+		text = cmp.Or(outcome.RestoreBegins[stage], text)
+	}
+	if st.restores && stage == switchlog.StageBackup {
+		text = "" // nothing is copied
+	}
+	if text != "" && !st.said[stage] {
 		fmt.Fprintf(st.warn, text+"\n", to)
 	}
 	st.said[stage] = true

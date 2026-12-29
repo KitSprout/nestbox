@@ -44,6 +44,8 @@ type Module struct {
 	// status; rebuilt at start from the open settings_rolled_back events,
 	// which are the lasting record.
 	rolledBack map[string]time.Time
+	// rolledBackUnread says that those of earlier wardens could not be read.
+	rolledBackUnread bool
 	// ran is the Claude Code version on which each folder's service was last seen
 	// online.
 	ran map[string]string
