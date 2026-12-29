@@ -283,7 +283,7 @@ func (m *Module) claudeEdit(p *many, e *stored.Part, cc stored.Claude, next *set
 	if e.Any && !now.Equal(valueOf(e.Set)) {
 		since = changedSince(wording.Cell(valueOf(e.Set)))
 	}
-	w, others, err := m.planWrite(cc, next)
+	w, others, err := m.planWrite(cc, next, e.Any)
 	if errors.Is(err, ccsettings.ErrNoChange) {
 		if all := append(slices.Clip(cc.Add), cc.Drop...); len(all) > 0 {
 			p.leftOut(stored.SettingOf(e.Path, folder), wording.ItemsText(all))

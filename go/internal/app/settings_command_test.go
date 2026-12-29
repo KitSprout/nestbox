@@ -1,9 +1,14 @@
 package app
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"nestbox/internal/changes"
+	"nestbox/internal/core/change"
+	"nestbox/internal/core/coredecl"
 )
 
 // typedSetting is one command at a terminal of the user's, with the answer to its question,
@@ -143,5 +148,78 @@ func TestAPlaceOfClaudeCodesSettingIsGivenWhole(t *testing.T) {
 	})
 	if s := m.states(t); s != "" {
 		t.Errorf("changes: %s", s)
+	}
+}
+
+// Two changes that wait can both add to the list of a folder that follows the host. The
+// first one makes the folder's list; undoing the second takes its own item alone.
+func TestUndoingAnItemLeavesTheOneOfAnotherChange(t *testing.T) {
+	m := newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set defaults.subscribe --add messages"}})
+	var ids []string
+	for _, item := range []string{"events", "direct"} {
+		raw, _ := json.Marshal(map[string]any{"key": "folder.subscribe", "folder": "journal", "add": item})
+		var p change.Proposed
+		m.Decode(m.Tool("entry", "cse_e", coredecl.ToolPropose, change.ProposeArgs{Kind: changes.KindSetting, Content: raw}), &p)
+		ids = append(ids, p.ID)
+	}
+	for i, says := range []bool{true, false} {
+		var st change.StateReply
+		m.Decode(m.Confirm("cse_e", ids[i]), &st)
+		if strings.Contains(st.Outcome, "no longer follows") != says {
+			t.Errorf("change %d: %q", i+1, st.Outcome)
+		}
+	}
+	m.all(t, []typedSetting{{command: "changes revert " + ids[1], last: "folder.subscribe is [messages, events] for journal."}})
+}
+
+// Undoing gives a folder's place back as it was: where it held nothing, the folder follows
+// the host again, however often it is undone.
+func TestUndoingHasAFolderFollowTheHostAgain(t *testing.T) {
+	for _, set := range []string{"folder.subscribe --add events", "folder.capacity 8"} {
+		m := newMenuHost(t)
+		m.all(t, []typedSetting{{command: "settings set defaults.subscribe --add messages"}, {command: "settings set defaults.capacity 4", answer: "y\n"},
+			{command: "settings set " + set + " --folder journal", answer: "y\n"}})
+		was := strings.Contains(set, "capacity")
+		for i := range 3 {
+			m.all(t, []typedSetting{{command: "changes revert " + m.records(t)[0].ID, answer: "y\n"}})
+			own := strings.Contains(m.file(t, m.Layout.FolderSettings()), map[bool]string{true: "capacity", false: "subscribe"}[was])
+			if own != (i == 1) {
+				t.Errorf("%s, undone %d times: a value of its own %v", set, i+1, own)
+			}
+		}
+	}
+}
+
+func TestTakingASettingOutSaysSo(t *testing.T) {
+	m := newMenuHost(t)
+	m.all(t, []typedSetting{
+		{command: "settings set defaults.capacity 4", answer: "y\n"},
+		{command: "settings set folder.capacity 8 --folder journal", answer: "y\n"},
+		{command: "settings set folder.capacity --remove --folder journal", answer: "y\n", says: []string{"Take out folder.capacity, so that it is 4 for journal."}},
+		{command: "settings set folder.capacity --remove --folder journal", code: 2, says: []string{"folder.capacity has no value of its own to take out; it is 4"}},
+		{command: "settings set --claude user theme --remove", code: 2, says: []string{"theme is not in the file; there is nothing to take out"}},
+		{command: "settings set rules.schema --remove", code: 1, says: []string{"it is no setting"}},
+		{command: "settings set --claude  --folder journal model sonnet", code: 2},
+	})
+}
+
+// Several settings say of a list that it leaves the host's too, and what was taken out of
+// an object, where Claude Code has none, comes back to its place.
+func TestSeveralSettingsSayWhatOneSaysAndAreUndone(t *testing.T) {
+	m := newMenuHost(t)
+	const nested = `{"enabledPlugins":{"y@my":{"market":true}}}`
+	writeText(t, m.Layout.UserSettings(), nested)
+	raw := json.RawMessage(`{"changes":[{"key":"folder.subscribe","folder":"journal","add":"events"},{"target":"user","key_path":"enabledPlugins.y@my.market","remove":true}]}`)
+	var p change.Proposed
+	m.Decode(m.Tool("entry", "cse_e", coredecl.ToolPropose, change.ProposeArgs{Kind: changes.KindMany, Content: raw}), &p)
+	if !strings.Contains(p.Statement, "From here on: journal has a list of its own and no longer follows defaults.subscribe") {
+		t.Errorf("the text:\n%s", p.Statement)
+	}
+	m.Confirm("cse_e", p.ID)
+	m.Settle()
+	m.all(t, []typedSetting{{command: "changes revert " + p.ID, answer: "y\n"}})
+	if now := m.file(t, m.Layout.UserSettings()); !strings.Contains(now, `"y@my":{"market":true}`) || strings.Contains(m.file(t, m.Layout.FolderSettings()), "subscribe") {
+		t.Errorf("the file:\n%s", now)
 	}
 }

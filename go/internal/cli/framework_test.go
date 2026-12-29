@@ -292,7 +292,7 @@ func TestARemovedFormAnswersAnErrorAndTheUsageLineOfTheNewFormAndSendsNothing(t 
 		}
 	}
 	// The new forms are not caught by the table.
-	for _, args := range []string{"changes", "update run", "update", "backup run", "settings keys", "logs --folder web", "settings set --claude user model sonnet", "settings set a -- --user"} {
+	for _, args := range []string{"changes", "update run", "update", "backup run", "settings keys", "logs --folder web", "settings set --claude user model sonnet", "settings set a -- --user", "settings set a --add --shared"} {
 		if f, ok := movedTo(strings.Fields(args)); ok {
 			t.Errorf("%q is a current form but the table answers %+v", args, f)
 		}

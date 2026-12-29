@@ -222,9 +222,6 @@ type Flag struct {
 	// inside another after a dot; "" is the option's own name, its dashes read as
 	// underscores.
 	Field string
-	// Gives is, for a switch that stands for a value of a member, that value:
-	// --user gives target the value user.
-	Gives string
 	// Op is, for an option that makes the command one about something else, the
 	// operation it then asks for; ArgFields names the members of that one which its
 	// positional arguments fill, as the command's own ArgFields does.

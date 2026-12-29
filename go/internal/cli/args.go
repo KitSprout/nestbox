@@ -128,7 +128,10 @@ func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any,
 	}
 	about := "" // the option that makes the command one about something else
 	for _, f := range c.Flags {
-		if _, given := p.Flags[f.Name]; given && f.Op != "" {
+		if v, given := p.Flags[f.Name]; given && f.Op != "" {
+			if v[len(v)-1] == "" {
+				return op, nil, fmt.Errorf("option --%s needs a value: --%s <%s>", f.Name, f.Name, f.Value)
+			}
 			op, c.ArgFields, about = r.Table.Ops[f.Op], f.ArgFields, f.Name
 		}
 	}
@@ -157,7 +160,6 @@ func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any,
 		setIn(vals, f.name, v)
 		return nil
 	}
-	gave := map[string]string{} // the member that a switch gave a value: the switch
 	for _, name := range slices.Sorted(maps.Keys(p.Flags)) {
 		if fullList(c, name) {
 			continue
@@ -172,13 +174,6 @@ func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any,
 				return op, nil, fmt.Errorf("option --%s does not go with --%s", name, about)
 			}
 			return op, nil, fmt.Errorf("this nestbox does not serve option --%s", name)
-		}
-		if gives := flagGives(c, name); gives != "" {
-			if other := gave[f.name]; other != "" {
-				return op, nil, fmt.Errorf("options --%s and --%s cannot be used together", other, name)
-			}
-			vals[f.name], gave[f.name] = gives, name
-			continue
 		}
 		if console.FlagValue(c, name) == "" {
 			vals[f.name] = true
@@ -259,16 +254,6 @@ func argName(c console.Command, name string) string {
 		}
 	}
 	return console.JSONName(name)
-}
-
-// flagGives is the value that a switch stands for; "" for one that is on or off.
-func flagGives(c console.Command, name string) string {
-	for _, f := range c.Flags {
-		if f.Name == name {
-			return f.Gives
-		}
-	}
-	return ""
 }
 
 // setIn sets a member by its name, one inside another by both names with a dot

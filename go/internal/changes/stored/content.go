@@ -175,9 +175,6 @@ type Setting struct {
 	Add    decl.Items `json:"add,omitempty" doc:"what to add to a list" is:"an item, or a list of several"`
 	Drop   decl.Items `json:"drop,omitempty" doc:"what to take out of a list" is:"an item, or a list of several"`
 	Now    bool       `json:"now,omitempty" doc:"restart the service at once for a start option, not when it is idle"`
-	// Leaves is the host's key whose list counted for the folder, or the entry, until
-	// this change gave it a list of its own.
-	Leaves string `json:"leaves,omitempty" set:"nestbox"`
 }
 
 // PutBack is the change of a setting to the TOML text it had, "" for none.
