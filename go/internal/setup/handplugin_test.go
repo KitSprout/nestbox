@@ -59,6 +59,8 @@ func TestUninstallAsksWhetherNestboxsToolsGoFromSessionsOpenedByHand(t *testing.
 		{"answered yes", false, []string{"y", "y"}, false, true, takenOut},
 		{"not answered", false, []string{"y"}, false, true, nil},
 		{"turned off", false, []string{"y"}, true, false, nil},
+		{"the marketplace alone is left", false, []string{"y"}, false, false, takenOut[1:]},
+		{"the marketplace alone, answered no", false, []string{"n"}, false, false, nil},
 		{"a purge", true, []string{"y"}, false, false, takenOut},
 		{"a purge, turned off", true, []string{"y"}, true, false, takenOut},
 	} {
@@ -67,6 +69,13 @@ func TestUninstallAsksWhetherNestboxsToolsGoFromSessionsOpenedByHand(t *testing.
 			m := withPlugin(t)
 			if c.off {
 				if err := m.claude.Plugin(context.Background(), "disable", "nestbox@nestbox-local"); err != nil {
+					t.Fatal(err)
+				}
+				m.claude.plugins = nil
+			}
+			alone := strings.HasPrefix(c.name, "the marketplace alone")
+			if alone {
+				if err := m.claude.Plugin(context.Background(), "uninstall", "nestbox@nestbox-local"); err != nil {
 					t.Fatal(err)
 				}
 				m.claude.plugins = nil
@@ -83,6 +92,9 @@ func TestUninstallAsksWhetherNestboxsToolsGoFromSessionsOpenedByHand(t *testing.
 			}
 			if says := strings.Contains(out, "and its system service, removes nestbox's tools from sessions opened by hand, and deletes "); says != c.purge {
 				t.Errorf("the statement says it: %v\n%s", says, out)
+			}
+			if says := strings.Contains(out, ", and removes nestbox's marketplace from your Claude Code settings.\n"); says != alone {
+				t.Errorf("the statement says the marketplace: %v\n%s", says, out)
 			}
 			if !slices.Equal(m.claude.plugins, c.ran) {
 				t.Errorf("ran %q", m.claude.plugins)

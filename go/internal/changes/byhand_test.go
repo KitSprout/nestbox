@@ -138,8 +138,11 @@ func TestThePluginOfSessionsOpenedByHandIsASetting(t *testing.T) {
 			if c.on {
 				value, was = "off", "on"
 			}
-			if r := w.Call(coretest.Terminal(), true, changes.KindSetting, raw(`{"key":"plugin.by_hand","value":"`+was+`"}`)); r.OK || !strings.Contains(r.Error.Message, "plugin.by_hand is "+was+" already.") {
-				t.Errorf("as it is: %+v", r)
+			// Off takes out what is left there, which has a test of its own.
+			if left := name == "known" || name == "installed and off"; !left {
+				if r := w.Call(coretest.Terminal(), true, changes.KindSetting, raw(`{"key":"plugin.by_hand","value":"`+was+`"}`)); r.OK || !strings.Contains(r.Error.Message, "plugin.by_hand is "+was+" already.") {
+					t.Errorf("as it is: %+v", r)
+				}
 			}
 			p := w.setByHand(value)
 			if p.State != "pending" || !p.Ask || len(w.plugin.taken()) != 0 {
@@ -494,5 +497,55 @@ func TestAPluginChangeThatWaitsIsHeldAgainstTheBlacklistAsItIsThen(t *testing.T)
 	w.carriedOut(w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, raw(`{"key":"blacklist.settings","add":["enabledPlugins"]}`))))
 	if st := w.carriedOut(p); st.State != "failed" || !strings.Contains(st.Reason, "blacklist.settings") || len(w.plugin.taken()) != 0 {
 		t.Errorf("%+v", st)
+	}
+}
+
+// Off takes out what is left of the plugin where the value is off already, says so, and
+// its undoing gives that back; on from there, and the value to be taken out, as ever.
+func TestTurningThePluginOffTakesOutWhatIsLeftOfIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		holds string
+		runs  []string
+	}{
+		"the marketplace alone": {`{"model": "opus", "extraKnownMarketplaces": {` + market + `}}`, []string{"marketplace remove nestbox-local"}},
+		"the plugin, off": {`{"extraKnownMarketplaces": {` + market + `}, "enabledPlugins": {` + plugID + `: false}}`,
+			[]string{"uninstall nestbox@nestbox-local", "marketplace remove nestbox-local"}},
+		"the plugin alone": {`{"enabledPlugins": {` + plugID + `: true, "a@b": true}}`, []string{"uninstall nestbox@nestbox-local"}},
+	} {
+		for kind, content := range map[string]string{
+			`{"key":"plugin.by_hand","value":"off"}`:                                                      changes.KindSetting,
+			`{"key":"plugin.by_hand","remove":true}`:                                                      changes.KindSetting,
+			`{"changes":[{"key":"plugin.by_hand","value":"off"},{"key":"usage.interval","value":"20m"}]}`: changes.KindMany,
+		} {
+			kind, content = content, kind
+			w := newWorld(t, "")
+			writeFile(t, w.Layout.UserSettings(), c.holds)
+			before := w.userSettings()
+			p := w.proposed(w.Call(coretest.Terminal(), true, kind, raw(content)))
+			says := "Take what is left of nestbox's plugin out of your Claude Code user settings; plugin.by_hand stays off.\n"
+			if kind == changes.KindMany {
+				says = "\nplugin.by_hand: from off (some of the plugin is left) to off, in sessions opened from then on\n"
+			}
+			if !p.NeedsConfirm || !strings.Contains(p.Statement, says) {
+				t.Errorf("%s: %s", name, p.Statement)
+			}
+			if st := w.carriedOut(p); st.State != "applied" || w.handState().Any() || !slices.Equal(w.plugin.taken(), c.runs) {
+				t.Errorf("%s: %+v %+v", name, st, w.handState())
+			}
+			if r := w.Call(coretest.Terminal(), true, changes.KindSetting, raw(`{"key":"plugin.by_hand","value":"off"}`)); r.OK || !strings.Contains(r.Error.Message, "is off already") {
+				t.Errorf("%s: nothing is left, and %+v", name, r)
+			}
+			if st := w.undone(p.ID); st.State != "applied" || !reflect.DeepEqual(w.userSettings(), before) {
+				t.Errorf("%s, undone: %+v\n%v\nwant\n%v", name, st, w.userSettings(), before)
+			}
+			on := w.setByHand("on")
+			if st := w.carriedOut(on); st.State != "applied" || !w.handState().On() {
+				t.Errorf("%s, on: %+v", name, st)
+			}
+			if st := w.undone(on.ID); st.State != "applied" || !reflect.DeepEqual(w.userSettings(), before) {
+				t.Errorf("%s, on and undone: %+v\n%v", name, st, w.userSettings())
+			}
+		}
 	}
 }
