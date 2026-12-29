@@ -397,7 +397,7 @@ func (m *Module) mark(call *core.Call, a MarkArgs) {
 		if isItem(r.Target) {
 			r.ExpiresAt = lastDay(nil, m.c.Now()) // it is handed over anew
 		}
-		return nil, errors.Join(handover.Forget(tx, r.ID), tables.ForgetTried(tx, r.ID)) // what was begun with it counts no more
+		return nil, m.begunAnew(tx, r.ID, call.Caller.Class == decl.Terminal) // what was begun with it counts no more
 	})
 	if !ok {
 		return
@@ -407,6 +407,16 @@ func (m *Module) mark(call *core.Call, a MarkArgs) {
 	reply := MarkReply{ID: r.ID, State: r.State}
 
 	call.Reply(reply)
+}
+
+// begunAnew ends what was begun with a message that waits anew. How often it was tried is
+// forgotten only where the user says so at a terminal: a session that has one and the same
+// message wait again and again, or two that hand it to and fro, do not go on without end.
+func (*Module) begunAnew(tx *store.Tx, id string, user bool) error {
+	if err := handover.Forget(tx, id); err != nil || !user {
+		return err
+	}
+	return tables.ForgetTried(tx, id)
 }
 
 // byOf names who acted: a session, or the terminal.
@@ -546,7 +556,7 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 			return err
 		}
 		// Where it goes, nobody was asked about it yet.
-		if err := errors.Join(handover.Forget(tx, r.ID), tables.ForgetTried(tx, r.ID)); err != nil {
+		if err := m.begunAnew(tx, r.ID, by.ID == ""); err != nil {
 			return err
 		}
 		decided, _, err := m.decisions(tx)

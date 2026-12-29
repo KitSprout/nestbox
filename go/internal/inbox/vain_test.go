@@ -1,6 +1,7 @@
 package inbox_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"nestbox/internal/coretest"
 	"nestbox/internal/inbox"
+	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/store"
@@ -21,7 +23,7 @@ import (
 // is taken, and answer is what the user says to a box, "" for nothing.
 func (w *world) works(long time.Duration, answer string, does func()) (turns int) {
 	w.t.Helper()
-	for end := w.h.Clock.Now().Add(long); w.h.Clock.Now().Before(end); {
+	for end := w.h.Clock.Now().Add(long); w.h.Clock.Now().Before(end) && turns < 50; {
 		if len(w.lines) == 0 || !strings.HasPrefix(w.lines[len(w.lines)-1], "n1 ") {
 			w.lines = nil
 			next, ok := w.h.Clock.Next()
@@ -140,7 +142,7 @@ func TestTurnsForNothingEndByThemselves(t *testing.T) {
 			t.Errorf("%s: %d turns in the first hour, %d in the day after, %d then", name, hour, day, later)
 		}
 		w.want(name, id, "waiting")
-		if got := w.read(id); got.Next == nil || got.Next.What != "next_turn" || !strings.Contains(got.Why, "begins no more of them") {
+		if got := w.read(id); got.Next == nil || got.Next.What != "next_turn" || !strings.Contains(got.Why, "then no more by itself") {
 			t.Errorf("%s: %+v %q", name, got.Next, got.Why)
 		}
 		if text := w.prompt("notes", "n1", "hello"); !strings.Contains(text, "the build is red") {
@@ -181,4 +183,226 @@ func TestAMessageMarkedUnreadIsTriedAnew(t *testing.T) {
 		w.want("given", id, "read")
 		w.mark(id, "unread")
 	}
+}
+
+// A session's own tools begin no loop: Claude marks what it was given unread, or two
+// sessions hand one message to and fro.
+func TestASessionsOwnToolsLeadToNoLoop(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, listWith(`way = "automatic"`))
+	id := w.mustSend("w1", "notes", "x")
+	again := func() {
+		w.h.Advance(0)
+		if _, err := w.tool("notes", "n1", inbox.OpMark, inbox.MarkArgs{ID: id, State: "unread"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := w.workingOn(3*time.Hour, again); n < 2 || n > 5 {
+		t.Errorf("marked unread by its session each time: %d turns in three hours", n)
+	}
+	// One time costs a minute at the most.
+	w = lineWorld(t, listWith(`way = "automatic"`))
+	id = w.mustSend("w1", "notes", "x")
+	w.works(20*time.Second, "", nil)
+	again()
+	if n := w.works(61*time.Second, "", nil); n != 1 {
+		t.Errorf("marked unread once: %d turns", n)
+	}
+
+	w = lineWorld(t, intoNew)
+	id = w.mustSend("w1", "notes", "x")
+	for end := w.h.Clock.Now().Add(3 * time.Hour); w.h.Clock.Now().Before(end) && len(w.asks) < 20; w.h.Advance(5 * time.Second) {
+		if s := w.asks[len(w.asks)-1]; !s.up {
+			w.begins(s)
+			w.ack("notes", s.id())
+			if _, err := w.tool("notes", s.id(), inbox.OpMark, inbox.MarkArgs{ID: id, State: "unread"}); err != nil {
+				t.Fatal(err)
+			}
+			w.turnEnds("notes", s.id())
+		}
+	}
+	if n := len(w.asks); n < 2 || n > 5 {
+		t.Errorf("by each new session: %d sessions in three hours", n)
+	}
+}
+
+// workingOn is works with something done in each turn once its text is there.
+func (w *world) workingOn(long time.Duration, does func()) (turns int) {
+	w.t.Helper()
+	for end := w.h.Clock.Now().Add(long); w.h.Clock.Now().Before(end) && turns < 20; w.h.Advance(5 * time.Second) {
+		if len(w.lines) == 0 {
+			continue
+		}
+		w.lineTaken("notes", "n1")
+		w.lines = nil
+		turns++
+		w.ack("notes", "n1")
+		does()
+		w.h.Advance(time.Second)
+		w.turnEnds("notes", "n1")
+	}
+	return turns
+}
+
+// A question whose turn fails each time is asked ever more seldom, and then no more.
+func TestAQuestionThatIsLostEachTimeIsNotAskedForEver(t *testing.T) {
+	t.Parallel()
+	for _, shown := range []bool{false, true} {
+		w := lineWorld(t, listWith(`way = "ask_first"`))
+		w.mustSend("w1", "notes", "x")
+		var at []time.Duration
+		began := w.h.Clock.Now()
+		for end := began.Add(5 * 24 * time.Hour); w.h.Clock.Now().Before(end); {
+			if len(w.lines) == 0 {
+				if next, ok := w.h.Clock.Next(); ok && next.Before(end) {
+					w.h.AdvanceTo(next)
+				} else {
+					w.h.AdvanceTo(end)
+				}
+				continue
+			}
+			at = append(at, w.h.Clock.Now().Sub(began).Round(time.Minute))
+			w.lineTaken("notes", "n1")
+			w.lines = nil
+			if shown {
+				w.box("notes", "n1")
+			}
+			w.h.Advance(time.Second)
+			w.fails("notes", "n1", "server_error")
+		}
+		if len(at) < 3 || len(at) > 7 || at[1] < time.Hour {
+			t.Errorf("shown %v: asked at %v", shown, at)
+		}
+	}
+}
+
+// The user's acts begin anew: a list that is changed, whatever was tried before it.
+func TestAChangedListTriesAnew(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, listWith(`way = "automatic"`))
+	id := w.mustSend("w1", "notes", "the build is red")
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		for range 9 {
+			if err := tables.SetTried(tx, plan.KindDelivery, "n1", w.h.Clock.Now(), id); err != nil {
+				return err
+			}
+		}
+		return tables.DropRows(tx, plan.KindDelivery, "n1")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.lines = nil
+	if n := w.works(time.Hour, "", nil); n != 0 || w.next(id) != "next_turn" {
+		t.Fatalf("%d turns, %s", n, w.next(id))
+	}
+	w.settings(w.h.Layout.HostSettings, "defaults.deliver = [{way = \"automatic\", session = \"notes/1\", label = [\"x\"]}, {way = \"automatic\", session = \"notes/1\"}]\n")
+	if n := w.works(time.Minute, "", nil); n != 1 {
+		t.Errorf("%d turns once the list was changed", n)
+	}
+	w.want("then", id, "read")
+}
+
+// While it waits for its next try, a message says when that is.
+func TestAMessageSaysWhenItIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, "")
+	id := w.mustSend("w1", "notes", "x")
+	w.settings(w.h.Layout.HostSettings, listWith(`way = "automatic"`))
+	if got := w.next(id); got != "automatic" {
+		t.Errorf("with its line on its way: %s", got)
+	}
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		return errors.Join(tables.SetTried(tx, plan.KindDelivery, "n1", w.h.Clock.Now(), id), tables.DropRows(tx, plan.KindDelivery, "n1"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.read(id); w.next(id) != "scheduled 4m0s" || !strings.Contains(got.Why, "ever more seldom") {
+		t.Errorf("%s, %q", w.next(id), got.Why)
+	}
+}
+
+// Openings that fail one after the other for the same message, whatever says that it is to
+// have one: with the clock set back the item seems to be set anew each time.
+func TestOpeningsThatFailEndByThemselves(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, intoNew)
+	w.h.Clock.SetBack(24 * time.Hour)
+	w.restart()
+	w.mustSend("w1", "notes", "x")
+	for end := w.h.Clock.Now().Add(3 * time.Hour); w.h.Clock.Now().Before(end) && len(w.asks) < 20; w.h.Advance(5 * time.Second) {
+		if n := len(w.asks); n > 0 && !w.asks[n-1].over {
+			w.notOpen(w.asks[n-1])
+		}
+	}
+	w.wantAsked(1, "each fails")
+
+	// The same where what became of it is lost each time.
+	w = lineWorld(t, intoNew)
+	id := w.mustSend("w1", "notes", "x")
+	for end := w.h.Clock.Now().Add(3 * time.Hour); w.h.Clock.Now().Before(end) && len(w.asks) < 20; w.h.Advance(5 * time.Second) {
+		if s := w.asks[len(w.asks)-1]; !s.over {
+			s.over = true
+			w.tells(s)
+			if err := w.c.Tx(func(tx *store.Tx) error { return handover.Forget(tx, id) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if n := len(w.asks); n < 2 || n > 5 {
+		t.Errorf("%d openings in three hours", n)
+	}
+}
+
+// Set back without a start of the warden, the clock holds nothing up for as long.
+func TestAClockThatIsSetBackHoldsNothingUp(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, listWith(`way = "automatic"`))
+	w.h.Clock.SetBack(24 * time.Hour)
+	id := w.mustSend("w1", "notes", "x")
+	if n := w.works(5*time.Minute, "", nil); n != 1 {
+		t.Errorf("%d turns", n)
+	}
+	w.want("then", id, "read")
+}
+
+// Two sessions that hand one message to each other end by themselves too.
+func TestAMessageThatIsHandedToAndFroComesToRest(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, "defaults.deliver = [{way = \"automatic\"}]\n")
+	id, turns := w.mustSend("n1", "w1", "x"), 0
+	for end := w.h.Clock.Now().Add(3 * time.Hour); w.h.Clock.Now().Before(end) && turns < 20; w.h.Advance(5 * time.Second) {
+		if len(w.lines) == 0 {
+			continue
+		}
+		at, to, folder := "n1", "w1", "notes"
+		if strings.HasPrefix(w.lines[len(w.lines)-1], "w1 ") {
+			at, to, folder = "w1", "n1", "web"
+		}
+		w.lineTaken(folder, at)
+		w.lines = nil
+		turns++
+		w.ack(folder, at)
+		if _, err := w.tool(folder, at, inbox.OpReassign, inbox.ReassignArgs{ID: id, To: to}); err != nil {
+			t.Fatal(err)
+		}
+		w.h.Advance(time.Second)
+		w.turnEnds(folder, at)
+	}
+	if turns < 3 || turns > 10 {
+		t.Errorf("%d turns in three hours", turns)
+	}
+}
+
+// A line that could not be written spent nothing and does not count.
+func TestALineThatCouldNotBeWrittenIsNoTry(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, listWith(`way = "automatic"`))
+	w.deaf = true
+	id := w.mustSend("w1", "notes", "x")
+	w.h.Advance(2 * time.Hour)
+	w.deaf = false
+	if n := w.works(2*time.Minute, "", nil); n != 1 {
+		t.Errorf("%d turns once it can be written", n)
+	}
+	w.want("then", id, "read")
 }

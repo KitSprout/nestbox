@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -393,6 +394,11 @@ func KeepItems(tx *store.Tx, now time.Time, keys []ItemKey) error {
 	had, err := Items(tx)
 	if err != nil {
 		return err
+	}
+	if slices.ContainsFunc(keys, func(k ItemKey) bool { _, ok := had[k]; return !ok }) { // by the user
+		if err := ForgetAllTried(tx); err != nil {
+			return err
+		}
 	}
 	for _, k := range keys {
 		if _, ok := had[k]; !ok {

@@ -127,6 +127,11 @@ func (m *Module) give(tx *store.Tx, r hooktext.Request, t *talk, room int) (stri
 		if len(lineOf(v, r.Session, t)) > 0 {
 			own = v.ForOwn(v.Address(r.Session))
 		}
+		if len(own) > 0 {
+			if err := tables.ForgetTold(tx, r.Session); err != nil {
+				return "", err
+			}
+		}
 		return v.Source().TellOwn(tx, own)
 	}
 	if r.Event == eventTurnStart && t.own == plan.KindQuestion {

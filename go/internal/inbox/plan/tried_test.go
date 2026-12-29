@@ -54,9 +54,7 @@ func TestNothingIsBegunWithoutEnd(t *testing.T) {
 				times := 1
 				for i, x := range in.Tried {
 					if x.What == w {
-						if !x.Over(in.Now, in.Waits.Retry) {
-							times = x.Times + 1
-						}
+						times = x.Times + 1
 						in.Tried = append(in.Tried[:i:i], in.Tried[i+1:]...)
 						break
 					}

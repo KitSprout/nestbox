@@ -199,6 +199,10 @@ func (p *Planner) anew(m Message, d Decision, it items.Item, since time.Time) De
 		d.batch = d.List + "|" + strconv.Itoa(d.Item) + "|" + d.folder
 	}
 	d.Next = &Step{Action: NewSession, Behind: p.behind}
+	if held, until := p.held(KindNew, m.ID, ""); held {
+		p.look(until)
+		d.Next = &Step{Action: At, At: until, Why: WhyVain}
+	}
 	d.Unsure = p.free == 0 && p.in.Records == RecordsUnread
 	if limited, until := p.limited(Limit{}); limited {
 		d.Next = &Step{Action: Now, Why: WhyLimit}
@@ -220,10 +224,6 @@ func (p *Planner) open() {
 		}
 		if again := p.in.Folders[d.folder].NotBefore; again.After(p.in.Now) {
 			p.look(again)
-			continue
-		}
-		if held, until := p.held(KindNew, m.ID, ""); held {
-			p.look(until)
 			continue
 		}
 		if i, ok := at[d.batch]; ok && d.batch != "" {

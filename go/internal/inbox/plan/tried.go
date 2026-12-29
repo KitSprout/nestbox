@@ -9,8 +9,10 @@ import (
 // spends usage and reads the session's whole context, so whatever leads to the same line
 // once more, two places here that do not agree on what waits among it, has to end by
 // itself: the second one comes no sooner than Waits.Retry after the first, each further one
-// after four times as long, and none once that is as long as Waits.PassOver. Whoever stores
-// what became of a line takes a try back where it was none in vain.
+// after four times as long, and none once that is as long as Waits.PassOver. A try is taken
+// back only where nothing was written or there was no room; what is given needs no other.
+// It begins anew where the user acts: by a list that is changed, or by a mark or a hand-over
+// at a terminal, and a notice once it was told, whose own record says when it comes again.
 
 // tryOf names what was tried: a line of a kind to a session, or with "" a new session.
 type tryOf struct {
@@ -36,20 +38,6 @@ func (p *Planner) held(kind Kind, what, session string) (is bool, until time.Tim
 	}
 	until = t.At.Add(wait)
 	return until.After(p.in.Now), until
-}
-
-// Over says that a try does not count any more. A notice of its own accord comes again
-// after hours or days, which is no trying in vain: it is one only where it comes back about
-// as soon as it may.
-func (t Tried) Over(now time.Time, retry time.Duration) bool {
-	if t.Kind != KindNotice {
-		return false
-	}
-	wait := retry
-	for range min(t.Times, 10) {
-		wait *= 4
-	}
-	return now.Sub(t.At) > wait
 }
 
 // Tries are what a line is a try of: the messages, of a scheduled notice the time that it is

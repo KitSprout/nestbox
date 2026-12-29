@@ -198,9 +198,6 @@ func New(in Input) *Planner {
 		p.at[m.ID] = i
 	}
 	for _, t := range in.Tried {
-		if t.Over(in.Now, in.Waits.Retry) {
-			continue
-		}
 		p.tried[tryOf{t.Kind, t.What, t.Session}] = t
 	}
 	p.expire()
@@ -233,11 +230,6 @@ func (p *Planner) takeUp() {
 		}
 		m.Unclaimed = Unclaimed{}
 		p.change(WaitsAgain, "", "", p.in.Now, m.ID)
-		for k := range p.tried { // it was the user who set the item
-			if k.what == m.ID {
-				delete(p.tried, k)
-			}
-		}
 	}
 }
 
@@ -370,7 +362,7 @@ func (p *Planner) decide(m Message) Decision {
 		d.Session, d.Unclaimed = u.Session, SessionGone
 		return d
 	case u.Reason == BrokenOff, u.Reason == MaybeReceived, u.Reason == PutOff,
-		u.Reason == OpenFailed && (d.Item < 0 || it.Session.New && !since.After(u.Since)):
+		u.Reason == OpenFailed && (d.Item < 0 || it.Session.New && !(since.After(u.Since) && !since.After(p.in.Now))):
 		d.Session, d.Unclaimed = u.Session, u.Reason
 		return d
 	}
@@ -394,6 +386,10 @@ func (p *Planner) decide(m Message) Decision {
 		}
 		if _, listed := p.in.Folders[folder]; !listed || !it.Session.New || it.Way == items.Manual {
 			d.Unclaimed = NeedsSession
+			return d
+		}
+		if held, until := p.held(KindNew, m.ID, ""); held && until.IsZero() {
+			d.Unclaimed = OpenFailed
 			return d
 		}
 		d.folder = folder
@@ -496,11 +492,17 @@ func (p *Planner) into(m Message, d Decision, it items.Item, since time.Time) De
 		d.Next = &Step{Action: NextTurn, Why: why}
 		return d
 	}
-	if held, until := p.held(kind, m.ID, s.Address); held && until.IsZero() {
+	_, under := p.deliver[m.ID]
+	held, again := p.held(kind, m.ID, s.Address)
+	if held = held && !under && p.asked[s.Address] == nil; held && again.IsZero() {
 		d.Next = &Step{Action: NextTurn, Why: WhyVain}
 		return d
 	}
 	if kind == KindQuestion {
+		if held {
+			d.Next = &Step{Action: At, At: again, Why: WhyVain}
+			return d
+		}
 		d.Next = &Step{Action: Ask}
 		if p.boxStands(s.Address) {
 			d.Next.Action = YourAnswer
@@ -516,6 +518,8 @@ func (p *Planner) into(m Message, d Decision, it items.Item, since time.Time) De
 		d.Next = &Step{Action: Now, Why: WhyLimit}
 	case p.status(s) == StatusWait:
 		d.Next = &Step{Action: YourAnswer}
+	case held:
+		d.Next = &Step{Action: At, At: again, Why: WhyVain}
 	default:
 		d.Next, d.Unsure = &Step{Action: Now}, p.in.Records == RecordsUnread
 	}
