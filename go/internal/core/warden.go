@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -111,29 +112,23 @@ type KeeperLink interface {
 
 // Warden is the warden's core: its loop and everything the loop owns.
 type Warden struct {
-	o      Options
-	clk    clock.Clock
-	log    *logx.Logger
-	mods   []Module
-	decls  []*decl.Decl
-	reg    *settings.Registry
-	inline bool
-	env    layout.Env
-	plugin int    // the current plugin protocol
-	host   string // the host's name, read once at the start
+	o     Options
+	clk   clock.Clock
+	log   *logx.Logger
+	mods  []Module
+	decls []*decl.Decl
+	reg   *settings.Registry
+	env   layout.Env
+	host  string // the host's name, read once at the start
 
-	q *queue
+	loop *Loop
 	// exiting is set when a module asked the warden to end; exitCh wakes
 	// Run. Only the loop writes exiting.
 	exiting bool
 	exitCh  chan struct{}
-	// timers are the armed timers in no order: they are a few dozen, and which
-	// comes first changes when the host sleeps, a time only some of them count.
-	timers     []*Timer
-	clockTimer clock.Timer
-	seq        uint64
-	started    bool
-	closed     bool
+	seq     uint64 // of the subscriptions
+	started bool
+	closed  bool
 
 	db    *store.DB
 	ev    *events.Store
@@ -145,12 +140,10 @@ type Warden struct {
 	read, unread bool
 	files        settingsfile.Files // nestbox's settings files, read against reg
 	facts        *facts.Table
-	factOwner    map[facts.Fact]string // the module that writes each fact
-	ops          map[string]decl.Op
+	factOwner    map[facts.Fact]string      // the module that writes each fact
 	changeKinds  map[string]decl.ChangeKind // by name
 	forms        map[string]decl.Command    // the commands whose answers have a public form, by operation
-	tools        map[string]decl.Tool
-	routes       map[string]Handler
+	router       *Router
 
 	signalSubs     map[string][]subscriber[func(Signal)]
 	handSubs       map[string][]subscriber[func(Signal)] // signals of sessions opened by hand
@@ -159,7 +152,6 @@ type Warden struct {
 	notifySubs     map[string][]subscriber[func(any)]
 	keeperSubs     []func(ipc.Message)
 	updateSubs     []subscriber[func(*UpdateRequest)]
-	idleFns        map[string]func(ipc.Service, []byte)
 	specs          launchspec.Builder
 	startInputs    []func(done func()) bool
 	jobs           jobs.Book
@@ -183,8 +175,7 @@ type Warden struct {
 	tokenCounter   func(from, to time.Time) reportdoc.Count
 
 	kinds  decl.ServiceKinds
-	holds  map[ipc.Service]map[holdKey]time.Time
-	waits  map[ipc.Service][]whenidle.Wait
+	holds  *Desk // and what waits for a service to be idle
 	keeper keeperState
 	// servers is who holds the folders' servers, and how they are asked.
 	servers *serverholder.Desk
@@ -212,7 +203,6 @@ type Warden struct {
 
 	sock       *socket.Server
 	sockCancel context.CancelFunc
-	refusals   map[string]time.Time // op|reason -> last logged
 	stateDirty bool
 }
 
@@ -224,17 +214,14 @@ func New(o Options, mods ...Module) (*Warden, error) {
 	if o.Proc == nil {
 		o.Proc = proc.System()
 	}
-	w := &Warden{o: o, clk: o.Clock, log: o.Log.WithComp("core"), mods: mods, inline: o.InlineWorkers,
-		q: newQueue(), exitCh: make(chan struct{}), facts: facts.NewTable(), ops: map[string]decl.Op{}, changeKinds: map[string]decl.ChangeKind{}, tools: map[string]decl.Tool{},
-		routes: map[string]Handler{}, signalSubs: map[string][]subscriber[func(Signal)]{},
-		handSubs: map[string][]subscriber[func(Signal)]{},
-		factSubs: map[facts.Fact][]subscriber[func(facts.Change)]{}, factOwner: map[facts.Fact]string{}, notifySubs: map[string][]subscriber[func(any)]{},
-		idleFns: map[string]func(ipc.Service, []byte){}, holds: map[ipc.Service]map[holdKey]time.Time{},
-		waits: map[ipc.Service][]whenidle.Wait{}, refusals: map[string]time.Time{}, signalIDs: socket.NewSignalIDs(signalIDsKept), opened: opened.NewTable()}
-	w.plugin = o.PluginProtocol
-	if w.plugin == 0 {
-		w.plugin = api.PluginProtocol
-	}
+	w := &Warden{o: o, clk: o.Clock, log: o.Log.WithComp("core"), mods: mods,
+		exitCh: make(chan struct{}), facts: facts.NewTable(), changeKinds: map[string]decl.ChangeKind{},
+		signalSubs: map[string][]subscriber[func(Signal)]{},
+		handSubs:   map[string][]subscriber[func(Signal)]{},
+		factSubs:   map[facts.Fact][]subscriber[func(facts.Change)]{}, factOwner: map[facts.Fact]string{}, notifySubs: map[string][]subscriber[func(any)]{},
+		signalIDs: socket.NewSignalIDs(signalIDsKept), opened: opened.NewTable()}
+	w.loop = NewLoop(LoopOptions{Clock: o.Clock, Log: w.log, Inline: o.InlineWorkers, InlineTakes: o.InlineTakes, After: w.afterIteration})
+	w.holds = NewDesk(holdsWarden{w})
 	w.env = o.Env
 	if w.env == 0 {
 		w.env, _ = layout.ForGOOS(runtime.GOOS)
@@ -248,14 +235,8 @@ func New(o Options, mods ...Module) (*Warden, error) {
 	w.kinds = decl.ServiceKindsOf(w.decls)
 	for _, d := range w.decls {
 		keys = append(keys, d.Keys()...)
-		for _, op := range d.Ops() {
-			w.ops[op.Name] = op
-		}
 		for _, k := range d.ChangeKinds() {
 			w.changeKinds[k.Name] = k
-		}
-		for _, t := range d.Tools() {
-			w.tools[t.Name] = t
 		}
 	}
 	reg, err := settings.NewRegistry(keys...)
@@ -273,10 +254,11 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		w.set = set
 	}
 	w.host = hostName(o.Host, keys, w.set)
+	w.router = NewRouter(RouterOptions{Decls: w.decls, Host: w.host, Home: o.Layout.Home, Plugin: cmp.Or(o.PluginProtocol, api.PluginProtocol)}, routerWarden{w})
 	w.changes = change.New(changeWarden{w})
 	w.servers = serverholder.New(serverholder.Options{Facts: &w.facts.Facts, Other: o.ServerHolder,
 		Keeper: serverholder.Keeper{Send: w.sendKeeper, PID: o.KeeperPID, Before: w.beforeStart},
-		Held:   func(of ipc.Service) bool { return len(w.holds[of]) > 0 },
+		Held:   w.holds.Held,
 		First:  func() bool { return w.keeper.first != (ipc.Service{}) },
 		Post:   func(f func()) { w.post(func() { w.handle("core.server", "output", f) }) }})
 	w.book = services.NewBook(services.Options{Now: w.clk.Now,
@@ -384,10 +366,7 @@ func (w *Warden) Start(ctx context.Context) error {
 		w.emitRestored(rec)
 	}
 	w.backupDaily()
-	if err := w.loadHolds(); err != nil {
-		return err
-	}
-	if err := w.loadWaits(); err != nil {
+	if err := w.holds.Load(); err != nil {
 		return err
 	}
 	if err := w.tx(w.book.Load); err != nil {
@@ -488,14 +467,16 @@ func (w *Warden) Close() error {
 	if w.sock != nil {
 		w.sock.Close()
 	}
-	if w.clockTimer != nil {
-		w.clockTimer.Stop()
-	}
+	w.loop.Stop()
 	if w.db != nil {
 		return w.db.Close()
 	}
 	return nil
 }
+
+// Holds lists the service's holds, Waits its waiting actions, oldest first.
+func (w *Warden) Holds(of ipc.Service) []Hold          { return w.holds.Of(of) }
+func (w *Warden) Waits(of ipc.Service) []whenidle.Wait { return w.holds.Waits(of) }
 
 // Facts reads the facts.
 func (w *Warden) Facts() *facts.Facts { return &w.facts.Facts }

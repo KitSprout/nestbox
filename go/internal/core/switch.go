@@ -144,7 +144,7 @@ func (w *Warden) waitForFirst(specs []ipc.LaunchSpec) []ipc.Hold {
 	}
 	var out []ipc.Hold
 	for _, s := range specs {
-		if s.Service != w.keeper.first && len(w.holds[s.Service]) == 0 {
+		if s.Service != w.keeper.first && !w.holds.Held(s.Service) {
 			out = append(out, ipc.Hold{Service: s.Service, Module: firstModule, Reason: firstReason})
 		}
 	}
@@ -163,7 +163,7 @@ func (w *Warden) lastAnswers() {
 			break
 		}
 		select {
-		case <-w.q.wake:
+		case <-w.loop.Woken():
 		case <-ctx.Done():
 			return
 		}

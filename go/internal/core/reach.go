@@ -46,7 +46,7 @@ func (s Services) Reach(without *settings.Set, with ...*settings.Set) [][]launch
 			}
 			running, has := w.facts.Spec(of)
 			r.Runs = d.Ready() && has && d.SpecID == running.SpecID
-			r.Restarts = r.Enabled && !r.Runs && (has || !w.keeper.helloSeen) && (len(w.holds[of]) == 0 || w.serviceRuns(of))
+			r.Restarts = r.Enabled && !r.Runs && (has || !w.keeper.helloSeen) && (!w.holds.Held(of) || w.serviceRuns(of))
 			out[i] = append(out[i], r)
 		}
 	}

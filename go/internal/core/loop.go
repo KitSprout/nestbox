@@ -2,14 +2,12 @@ package core
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"sync"
 	"time"
 
 	"nestbox/internal/clock"
-	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 )
 
@@ -26,6 +24,49 @@ const (
 	//nestbox:fixed slow_handler_debug
 	slowHandlerDebug = 100 * time.Millisecond
 )
+
+// Loop runs what is posted to it, one after the other, and its timers.
+type Loop struct {
+	o   LoopOptions
+	clk clock.Clock
+	log *logx.Logger
+	q   *queue
+	// timers are the armed timers in no order: they are a few dozen, and which
+	// comes first changes when the host sleeps, a time only some of them count.
+	timers     []*Timer
+	clockTimer clock.Timer
+	seq        uint64
+}
+
+// LoopOptions are what a Loop is built with.
+type LoopOptions struct {
+	Clock clock.Clock
+	Log   *logx.Logger
+	// Inline and InlineTakes are the warden's InlineWorkers and InlineTakes.
+	Inline      bool
+	InlineTakes func(name string) time.Duration
+	// After does what is collected over an iteration, once the queue is empty. It is
+	// always given.
+	After func()
+}
+
+// NewLoop is a loop with nothing to do.
+func NewLoop(o LoopOptions) *Loop {
+	return &Loop{o: o, clk: o.Clock, log: o.Log, q: newQueue()}
+}
+
+// Post puts a message on the loop's queue; any goroutine may call it.
+func (l *Loop) Post(m func()) { l.q.post(m) }
+
+// Woken gets a value once something was posted to an empty queue.
+func (l *Loop) Woken() <-chan struct{} { return l.q.wake }
+
+// Stop stops the clock timer that wakes the loop for its timers.
+func (l *Loop) Stop() {
+	if l.clockTimer != nil {
+		l.clockTimer.Stop()
+	}
+}
 
 // message is one thing for the loop to handle.
 type message func()
@@ -67,6 +108,18 @@ func (q *queue) workers(delta int) int {
 	return q.working
 }
 
+// Phase orders the work of different modules that falls on the same moment:
+// subscribers of one notification and timers due at the same time run in
+// phase order, then in the order they were registered.
+type Phase int
+
+const (
+	Observe Phase = iota + 1 // read the world: process states, files, signals
+	Judge                    // decide from what was observed: online, idle
+	Act                      // carry out: restarts, rollouts, applies
+	Report                   // tell: status, events
+)
+
 // Timer is a timer of the loop. Stop cancels it; a stopped or fired timer is
 // re-armed with a new At.
 type Timer struct {
@@ -79,7 +132,7 @@ type Timer struct {
 	name  string
 	f     func()
 	index int // among the armed timers; -1 when not armed
-	w     *Warden
+	l     *Loop
 }
 
 // Stop cancels the timer; it reports whether it was armed.
@@ -87,8 +140,8 @@ func (t *Timer) Stop() bool {
 	if t == nil || t.index < 0 {
 		return false
 	}
-	t.w.disarm(t)
-	t.w.armClock()
+	t.l.disarm(t)
+	t.l.armClock()
 	return true
 }
 
@@ -117,23 +170,23 @@ func (t *Timer) before(u *Timer, now time.Time) bool {
 	return t.seq < u.seq
 }
 
-// at arms a timer of the loop.
-func (w *Warden) at(t time.Time, p Phase, name string, f func()) *Timer {
-	w.seq++
-	now := w.clk.Now()
-	tm := &Timer{due: t, awake: now.Add(t.Sub(now)), phase: p, seq: w.seq, name: name, f: f, w: w, index: len(w.timers)}
-	w.timers = append(w.timers, tm)
-	w.armClock()
+// At arms a timer of the loop.
+func (l *Loop) At(t time.Time, p Phase, name string, f func()) *Timer {
+	l.seq++
+	now := l.clk.Now()
+	tm := &Timer{due: t, awake: now.Add(t.Sub(now)), phase: p, seq: l.seq, name: name, f: f, l: l, index: len(l.timers)}
+	l.timers = append(l.timers, tm)
+	l.armClock()
 	return tm
 }
 
 // disarm takes a timer out of the armed ones.
-func (w *Warden) disarm(t *Timer) {
-	last := len(w.timers) - 1
-	w.timers[t.index] = w.timers[last]
-	w.timers[t.index].index = t.index
-	w.timers[last] = nil
-	w.timers = w.timers[:last]
+func (l *Loop) disarm(t *Timer) {
+	last := len(l.timers) - 1
+	l.timers[t.index] = l.timers[last]
+	l.timers[t.index].index = t.index
+	l.timers[last] = nil
+	l.timers = l.timers[:last]
 	t.index = -1
 }
 
@@ -146,43 +199,43 @@ const calendarLook = time.Minute
 
 // armClock keeps one clock timer for the timer that is due next. When it fires
 // it posts a tick, which runs every timer that is due.
-func (w *Warden) armClock() {
-	if w.clockTimer != nil {
-		w.clockTimer.Stop()
-		w.clockTimer = nil
+func (l *Loop) armClock() {
+	if l.clockTimer != nil {
+		l.clockTimer.Stop()
+		l.clockTimer = nil
 	}
-	if len(w.timers) == 0 {
+	if len(l.timers) == 0 {
 		return
 	}
-	now := w.clk.Now()
-	next := w.timers[0].left(now)
-	for _, t := range w.timers[1:] {
+	now := l.clk.Now()
+	next := l.timers[0].left(now)
+	for _, t := range l.timers[1:] {
 		next = min(next, t.left(now))
 	}
 	if next <= 0 {
 		// Due already: tick after the current message.
-		w.q.post(w.tick)
+		l.q.post(l.tick)
 		return
 	}
 	if now != clock.Calendar(now) {
 		next = min(next, calendarLook)
 	}
-	w.clockTimer = w.clk.AfterFunc(next, func() { w.q.post(w.tick) })
+	l.clockTimer = l.clk.AfterFunc(next, func() { l.q.post(l.tick) })
 }
 
-func (w *Warden) tick() {
+func (l *Loop) tick() {
 	// Stopping a timer that already fired does nothing; one armed since by a
 	// message that ran before this tick must not be left running.
-	if w.clockTimer != nil {
-		w.clockTimer.Stop()
-		w.clockTimer = nil
+	if l.clockTimer != nil {
+		l.clockTimer.Stop()
+		l.clockTimer = nil
 	}
-	now := w.clk.Now()
+	now := l.clk.Now()
 	// Only the timers armed before this tick run in it: one that re-arms
 	// itself at a time already past runs in the next tick, so the loop's
 	// other messages and its runaway bound see it.
 	var due []*Timer
-	for _, t := range w.timers {
+	for _, t := range l.timers {
 		if t.left(now) <= 0 {
 			due = append(due, t)
 		}
@@ -192,20 +245,20 @@ func (w *Warden) tick() {
 		if t.index < 0 {
 			continue // stopped by one that ran before it
 		}
-		w.disarm(t)
-		w.handle("core.timer", t.name, t.f)
+		l.disarm(t)
+		l.Handle("core.timer", t.name, t.f)
 	}
-	w.armClock()
+	l.armClock()
 }
 
-// work runs fn off the loop and posts its result to done. With inline
+// Work runs fn off the loop and posts its result to done. With inline
 // workers (component tests) fn runs as a message of the loop itself, so the
 // test knows the loop is quiet when the queue is empty.
-func (w *Warden) work(name string, timeout time.Duration, fn func(context.Context) (any, error), done func(any, error)) {
+func (l *Loop) Work(name string, timeout time.Duration, fn func(context.Context) (any, error), done func(any, error)) {
 	run := func() (out any, err error) {
 		ctx, cancel := context.Background(), func() {}
 		if timeout > 0 {
-			ctx, cancel = clock.WithTimeout(ctx, w.clk, timeout)
+			ctx, cancel = clock.WithTimeout(ctx, l.clk, timeout)
 		}
 		defer cancel()
 		defer func() {
@@ -215,41 +268,41 @@ func (w *Warden) work(name string, timeout time.Duration, fn func(context.Contex
 		}()
 		return fn(ctx)
 	}
-	if w.inline {
+	if l.o.Inline {
 		begin := func() {
 			out, err := run()
-			w.q.post(func() { w.handle("core.worker", name, func() { done(out, err) }) })
+			l.q.post(func() { l.Handle("core.worker", name, func() { done(out, err) }) })
 		}
-		if w.o.InlineTakes != nil && w.o.InlineTakes(name) > 0 {
-			w.at(w.clk.Now().Add(w.o.InlineTakes(name)), Observe, name, begin)
+		if l.o.InlineTakes != nil && l.o.InlineTakes(name) > 0 {
+			l.At(l.clk.Now().Add(l.o.InlineTakes(name)), Observe, name, begin)
 			return
 		}
-		w.q.post(begin)
+		l.q.post(begin)
 		return
 	}
-	w.q.workers(1)
+	l.q.workers(1)
 	go func() {
 		out, err := run()
-		w.q.post(func() {
-			w.q.workers(-1)
-			w.handle("core.worker", name, func() { done(out, err) })
+		l.q.post(func() {
+			l.q.workers(-1)
+			l.Handle("core.worker", name, func() { done(out, err) })
 		})
 	}()
 }
 
-// handle runs one handler, timing it and keeping a panic from ending the
+// Handle runs one handler, timing it and keeping a panic from ending the
 // loop.
-func (w *Warden) handle(op, name string, f func()) {
-	start := w.clk.Now()
+func (l *Loop) Handle(op, name string, f func()) {
+	start := l.clk.Now()
 	defer func() {
 		if r := recover(); r != nil {
-			w.log.Error(op, logx.Code(fmt.Errorf("%s: %v", name, r), "handler_panic"), "a handler failed")
+			l.log.Error(op, logx.Code(fmt.Errorf("%s: %v", name, r), "handler_panic"), "a handler failed")
 		}
-		switch d := w.clk.Now().Sub(start); {
+		switch d := l.clk.Now().Sub(start); {
 		case d >= slowHandlerWarn:
-			w.log.Warn(op, "slow_handler", "a handler held the loop", "name", name, "ms", d.Milliseconds())
+			l.log.Warn(op, "slow_handler", "a handler held the loop", "name", name, "ms", d.Milliseconds())
 		case d > slowHandlerDebug:
-			w.log.Debug(op, "a handler was slow", "name", name, "ms", d.Milliseconds())
+			l.log.Debug(op, "a handler was slow", "name", name, "ms", d.Milliseconds())
 		}
 	}()
 	f()
@@ -263,13 +316,13 @@ const RunawayLimit = 10000
 // RunPending handles queued messages until the queue is empty, or RunawayLimit
 // have been handled, and returns how many it handled. Run calls it whenever messages arrive; component tests
 // call it to run the loop until it is quiet.
-func (w *Warden) RunPending() int {
+func (l *Loop) RunPending() int {
 	n := 0
 	for {
-		batch := w.q.take()
+		batch := l.q.take()
 		if len(batch) == 0 {
-			w.afterIteration()
-			if len(w.q.take0()) == 0 {
+			l.o.After()
+			if len(l.q.take0()) == 0 {
 				return n
 			}
 			continue
@@ -292,80 +345,6 @@ func (q *queue) take0() []message {
 }
 
 // Quiet reports whether nothing is queued and no worker runs.
-func (w *Warden) Quiet() bool {
-	return len(w.q.take0()) == 0 && w.q.workers(0) == 0
+func (l *Loop) Quiet() bool {
+	return len(l.q.take0()) == 0 && l.q.workers(0) == 0
 }
-
-// afterIteration does what is collected over an iteration: the desired state
-// is sent to the keeper once, however many holds and specs changed.
-func (w *Warden) afterIteration() {
-	if w.stateDirty {
-		w.pushState()
-	}
-}
-
-// Run starts the warden if Start was not called, then runs the loop until
-// ctx ends, and closes it.
-func (w *Warden) Run(ctx context.Context) error {
-	if !w.started {
-		if err := w.Start(ctx); err != nil {
-			return err
-		}
-	}
-	defer w.Close()
-	for {
-		w.RunPending()
-		select {
-		case <-ctx.Done():
-			w.lastAnswers()
-			return nil
-		case <-w.exitCh:
-			// The answer that asked for the end is on its way out first.
-			_ = clock.Sleep(ctx, w.clk, exitGrace)
-			return nil
-		case <-w.q.wake:
-		}
-	}
-}
-
-// exitGrace is how long the warden waits, after a module asked it to end,
-// for the answers already given to leave through the socket.
-const exitGrace = 500 * time.Millisecond
-
-// exit asks the warden to end; the keeper starts it again. Waiting actions
-// stay as they are, to be carried out by the next warden.
-func (w *Warden) exit() {
-	if w.exiting {
-		return
-	}
-	w.exiting = true
-	// The keeper learns the end is asked for, so it does not count it as a failed start of a warden on trial.
-	w.sendKeeper(ipc.Message{Type: ipc.TypeWardenEnding}, nil)
-	w.log.Info("core.exit", "a module asked the warden to end; the keeper starts it again")
-	close(w.exitCh)
-}
-
-// Exiting reports whether a module asked the warden to end.
-func (w *Warden) Exiting() bool { return w.exiting }
-
-// post puts a message on the loop's queue; any goroutine may call it.
-func (w *Warden) post(m message) { w.q.post(m) }
-
-// subscriber is one registered function with its phase and order.
-type subscriber[F any] struct {
-	phase  Phase
-	seq    uint64
-	module string
-	fn     F
-}
-
-func sortSubs[F any](s []subscriber[F]) {
-	sort.SliceStable(s, func(i, j int) bool {
-		if s[i].phase != s[j].phase {
-			return s[i].phase < s[j].phase
-		}
-		return s[i].seq < s[j].seq
-	})
-}
-
-var errStarted = errors.New("the warden is already started")

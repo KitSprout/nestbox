@@ -1,145 +1,85 @@
 package core
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 	"sort"
 	"time"
 
 	"nestbox/internal/clock"
-	"nestbox/internal/core/launchspec"
-	"nestbox/internal/core/services"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
 
-// Go runs fn on in as a worker and hands its result to done in the loop. The
-// worker gets a value and returns a value; it must not touch module state,
-// the database or the events store (the loop records what the result says).
-// timeout, when above zero, bounds it on the warden's clock.
-func Go[In, Out any](c Core, name string, timeout time.Duration, in In,
-	fn func(context.Context, In) (Out, error), done func(Out, error)) {
-	c.work(name, timeout, func(ctx context.Context) (any, error) { return fn(ctx, in) },
-		func(v any, err error) {
-			out, _ := v.(Out)
-			done(out, err)
-		})
+// HoldsWarden is what the desk needs of the warden.
+type HoldsWarden interface {
+	Now() time.Time
+	LogOf(of ipc.Service) *logx.Logger
+	At(t time.Time, name string, f func())
+	Post(f func())
+	// Run runs a module's callback, named module.callback.
+	Run(name string, f func())
+	Tx(fn func(*store.Tx) error) error
+	// Write runs one write about the service and then, once it is committed, after; also
+	// where it failed, so that what was asked for holds all the same.
+	Write(op, what string, fn func(*store.Tx) error, after func(), of ipc.Service)
+	Facts() *facts.Facts
+	// Changed says that the keeper's desired state is another now.
+	Changed()
+	// Exiting reports whether the warden was asked to end, KeeperTakes whether the
+	// keeper takes messages by now.
+	Exiting() bool
+	KeeperTakes() bool
+	// InJob reports whether a job runs that the module's action may not cut short.
+	InJob(module, name string) bool
+	// SpecSoon reports whether the service's launch spec cannot be built yet and is
+	// still waited for, SpecWaits whether a newly built one waits for the next restart,
+	// which SwapSpec carries out with it.
+	SpecSoon(of ipc.Service) bool
+	SpecWaits(of ipc.Service) bool
+	SwapSpec(of ipc.Service)
+	// ReadFirst reports whether an input of the launch specs is too old for a start and
+	// is read again now; then runs, in a message of its own, once every such input was.
+	ReadFirst(then func()) bool
+	// StopFirst makes a restart a stop and a start where a module has something to do
+	// in between; false where none has.
+	StopFirst(of ipc.Service) bool
+	Stop(of ipc.Service)
+	Restart(of ipc.Service)
+	// OnPurpose says that the user has the service start.
+	OnPurpose(of ipc.Service)
+	// Restarting tells the modules of a restart that is about to be carried out.
+	Restarting(r whenidle.Restarting)
 }
 
-// Services is a module's control of the services: holds that keep a
-// service from being started, actions that wait for it to be idle,
-// the launch specs and messages to the keeper.
-type Services struct{ h *handle }
+// Desk keeps what holds a service from being started and what waits for it to be idle,
+// and carries the waiting actions out.
+type Desk struct {
+	w     HoldsWarden
+	holds map[ipc.Service]map[holdKey]time.Time
+	waits map[ipc.Service][]whenidle.Wait
+	fns   map[string]func(ipc.Service, []byte) // the modules' callbacks, by module.callback
+}
 
-func (h *handle) Services() Services { return Services{h} }
+// NewDesk is a desk with nothing on it; Load reads what is stored.
+func NewDesk(w HoldsWarden) *Desk {
+	return &Desk{w: w, holds: map[ipc.Service]map[holdKey]time.Time{}, waits: map[ipc.Service][]whenidle.Wait{}, fns: map[string]func(ipc.Service, []byte){}}
+}
 
-// Hold adds a reason of the module that keeps the service from being
-// started; Release removes it. Both persist and reach the keeper's desired
-// state.
-func (s Services) Hold(of ipc.Service, reason string) {
-	if !s.h.w.knows(of) {
-		s.h.w.log.Error("core.hold", logx.Code(fmt.Errorf("module %s holds a service of the kind %q", s.h.module, of.Kind), "unknown_kind"),
-			"a hold was refused: no module declares this kind of service")
-		return
+// Load reads the holds and the waiting actions of the warden before.
+func (d *Desk) Load() error {
+	if err := d.loadHolds(); err != nil {
+		return err
 	}
-	s.h.w.hold(s.h.module, of, reason)
-}
-func (s Services) Release(of ipc.Service, reason string) { s.h.w.release(s.h.module, of, reason) }
-
-// Holds and Waits read a service's holds and waiting actions, every module's,
-// oldest first.
-func (s Services) Holds(of ipc.Service) []Hold          { return s.h.w.Holds(of) }
-func (s Services) Waits(of ipc.Service) []whenidle.Wait { return s.h.w.Waits(of) }
-
-// OwnHolds are the module's holds on the services of a kind, in no order.
-func (s Services) OwnHolds(kind string) []Hold {
-	var out []Hold
-	for of := range s.h.w.holds {
-		if of.Kind == kind {
-			out = append(out, slices.DeleteFunc(s.h.w.Holds(of), func(h Hold) bool { return h.Module != s.h.module })...)
-		}
-	}
-	return out
+	return d.loadWaits()
 }
 
-// WhenIdle carries out a once the service is idle, or at once with a.Now. A
-// Restart or Apply also waits while the service is held and runs
-// (a hold restarts nothing). Waiting actions survive a warden restart. For a
-// service of a kind that is never idle or busy it is refused: nothing would
-// ever carry it out.
-func (s Services) WhenIdle(of ipc.Service, a whenidle.Action) {
-	a.Module = s.h.module
-	if !s.h.w.kinds[of.Kind].Idle {
-		s.h.w.log.Error("core.wait", logx.Code(fmt.Errorf("module %s has %q wait for a service of the kind %q to be idle", a.Module, a.Kind, of.Kind),
-			"never_idle"), "an action was refused: a service of this kind is never idle")
-		return
-	}
-	s.h.w.whenIdle(of, a)
-}
-
-// CancelWait drops the module's waiting actions of a kind (and name, for a
-// callback) on the service.
-func (s Services) CancelWait(of ipc.Service, kind whenidle.ActionKind, name string) {
-	s.h.w.cancelWait(of, kind, s.h.module, name)
-}
-
-// InvalidateSpecs says an input of the launch specs changed, so they are
-// assembled again and sent to the keeper when they differ.
-func (s Services) InvalidateSpecs() { s.h.w.stateDirty = true }
-
-// SpecWaits reports whether a newly built launch spec of the service waits for
-// its next restart: a restart now would start the service with it.
-func (s Services) SpecWaits(of ipc.Service) bool { return s.h.w.specWaits(of) }
-
-// OnPurpose says that the user has the service start: it was added, set, updated,
-// turned on or restarted. Its record begins anew with that start. For a restart
-// that waits it is said with the action (whenidle.Action).
-func (s Services) OnPurpose(of ipc.Service) { s.h.w.book.OnPurpose(of) }
-
-// All lists every service there is to be, those that cannot start yet too.
-func (s Services) All() []ipc.Service { return s.h.w.services() }
-
-// Record is what is known of the service's runs; false before it ran.
-func (s Services) Record(of ipc.Service) (services.Record, bool) { return s.h.w.book.Of(of) }
-
-// SetLogFileBytes sets the size at which a service's log is rotated; 0 turns that off.
-func (s Services) SetLogFileBytes(n int64) { s.h.w.serviceLogs.SetMaxBytes(n) }
-
-// Note writes lines about the run of a service that is under way into its log.
-func (s Services) Note(of ipc.Service, pid int, what string, lines []string) {
-	s.h.w.serviceLogs.Note(of, pid, what, lines)
-}
-
-// DebugLog is where the folder's service writes its debug log: the place its launch
-// spec gives it, which is another for one that an earlier version made.
-func (s Services) DebugLog(folder string) string {
-	of := ipc.Folder(folder)
-	spec, _ := s.h.w.facts.Spec(of)
-	if i := slices.Index(spec.Args, "--debug-file") + 1; i > 0 && i < len(spec.Args) {
-		return spec.Args[i]
-	}
-	return s.h.w.o.Layout.ServiceDebugLog(of.Parts())
-}
-
-// Keeper sends a message to the keeper; done, when not nil, gets its answer
-// (ack or output). It is for what the keeper alone does; a message about the server
-// of a folder is refused, as Core.Servers knows who holds that.
-func (s Services) Keeper(m ipc.Message, done func(ipc.Message)) {
-	if _, folder := m.Service.Folder(); folder {
-		s.h.w.log.Error("core.keeper", logx.Code(fmt.Errorf("module %s sends the keeper %s for the server of %s", s.h.module, m.Type, m.Name),
-			"not_the_keepers"), "a message to the keeper was refused: it is about the server of a folder")
-		if done != nil {
-			done(ipc.Message{Type: ipc.TypeAck, Code: ipc.CodeUnknownService, Error: "the server of a folder is not asked of the keeper"})
-		}
-		return
-	}
-	s.h.w.sendKeeper(m, done)
-}
+// OnIdle registers the module's callback of the name, given as module.callback.
+func (d *Desk) OnIdle(name string, fn func(of ipc.Service, data []byte)) { d.fns[name] = fn }
 
 type holdKey struct{ module, reason string }
 
@@ -150,10 +90,10 @@ type Hold struct {
 	Since          time.Time
 }
 
-// Holds lists the service's holds, oldest first.
-func (w *Warden) Holds(of ipc.Service) []Hold {
+// Of lists the service's holds, oldest first.
+func (d *Desk) Of(of ipc.Service) []Hold {
 	var out []Hold
-	for k, since := range w.holds[of] {
+	for k, since := range d.holds[of] {
 		out = append(out, Hold{Service: of, Module: k.module, Reason: k.reason, Since: since})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -165,71 +105,77 @@ func (w *Warden) Holds(of ipc.Service) []Hold {
 	return out
 }
 
-// logOf is the log for a record about the service: a folder's carries the
-// folder, any other's its kind and name, as the keeper's do.
-func (w *Warden) logOf(of ipc.Service) *logx.Logger {
-	if short, ok := of.Folder(); ok {
-		return w.log.WithFolder(short)
+// Own are the module's holds on the services of a kind, in no order.
+func (d *Desk) Own(module, kind string) []Hold {
+	var out []Hold
+	for of := range d.holds {
+		if of.Kind == kind {
+			out = append(out, slices.DeleteFunc(d.Of(of), func(h Hold) bool { return h.Module != module })...)
+		}
 	}
-	return w.log.With("kind", of.Kind, "name", of.Name)
+	return out
 }
 
-func (w *Warden) hold(module string, of ipc.Service, reason string) {
+// Held reports whether anything holds the service.
+func (d *Desk) Held(of ipc.Service) bool { return len(d.holds[of]) > 0 }
+
+// Hold adds a reason of the module, Release removes it, Drop removes every one.
+func (d *Desk) Hold(module string, of ipc.Service, reason string) {
 	k := holdKey{module, reason}
-	if _, ok := w.holds[of][k]; ok {
+	if _, ok := d.holds[of][k]; ok {
 		return
 	}
-	now := w.clk.Now()
-	w.write("core.hold", "a hold could not be recorded", func(tx *store.Tx) error {
+	now := d.w.Now()
+	d.w.Write("core.hold", "a hold could not be recorded", func(tx *store.Tx) error {
 		_, err := tx.Exec(`INSERT OR IGNORE INTO holds (service_kind, service_name, module, reason, since) VALUES (?, ?, ?, ?, ?)`,
 			of.Kind, of.Name, module, reason, now.UnixMilli())
 		return err
 	}, func() {
-		if _, ok := w.holds[of][k]; ok {
+		if _, ok := d.holds[of][k]; ok {
 			return
 		}
-		if w.holds[of] == nil {
-			w.holds[of] = map[holdKey]time.Time{}
+		if d.holds[of] == nil {
+			d.holds[of] = map[holdKey]time.Time{}
 		}
-		w.holds[of][k] = now
-		w.stateDirty = true
-		w.logOf(of).Info("core.hold", "service held", "module", module, "reason", reason)
+		d.holds[of][k] = now
+		d.w.Changed()
+		d.w.LogOf(of).Info("core.hold", "service held", "module", module, "reason", reason)
 	}, of)
 }
 
-func (w *Warden) release(module string, of ipc.Service, reason string) {
+func (d *Desk) Release(module string, of ipc.Service, reason string) {
 	k := holdKey{module, reason}
-	if _, ok := w.holds[of][k]; !ok {
+	if _, ok := d.holds[of][k]; !ok {
 		return
 	}
-	w.write("core.hold", "a hold could not be removed", func(tx *store.Tx) error {
+	d.w.Write("core.hold", "a hold could not be removed", func(tx *store.Tx) error {
 		_, err := tx.Exec(`DELETE FROM holds WHERE service_kind = ? AND service_name = ? AND module = ? AND reason = ?`,
 			of.Kind, of.Name, module, reason)
 		return err
 	}, func() {
-		if _, ok := w.holds[of][k]; !ok {
+		if _, ok := d.holds[of][k]; !ok {
 			return
 		}
-		delete(w.holds[of], k)
-		if len(w.holds[of]) == 0 {
-			delete(w.holds, of)
-			if len(w.waits[of]) > 0 {
-				w.checkIdle(of) // a restart may have waited for the hold to end
+		delete(d.holds[of], k)
+		if len(d.holds[of]) == 0 {
+			delete(d.holds, of)
+			if len(d.waits[of]) > 0 {
+				d.CheckIdle(of) // a restart may have waited for the hold to end
 			}
 		}
-		w.stateDirty = true
-		w.logOf(of).Info("core.hold", "hold released", "module", module, "reason", reason)
+		d.w.Changed()
+		d.w.LogOf(of).Info("core.hold", "hold released", "module", module, "reason", reason)
 	}, of)
 }
 
-func (w *Warden) dropHolds(of ipc.Service) {
-	for k := range w.holds[of] {
-		w.release(k.module, of, k.reason)
+func (d *Desk) Drop(of ipc.Service) {
+	for k := range d.holds[of] {
+		d.Release(k.module, of, k.reason)
 	}
 }
 
-func (w *Warden) loadHolds() error {
-	return w.tx(func(tx *store.Tx) error {
+func (d *Desk) loadHolds() error {
+	return d.w.Tx(func(tx *store.Tx) error {
 		rows, err := tx.Query(`SELECT service_kind, service_name, module, reason, since FROM holds`)
 		if err != nil {
 			return err
@@ -242,21 +188,22 @@ func (w *Warden) loadHolds() error {
 			if err := rows.Scan(&of.Kind, &of.Name, &module, &reason, &since); err != nil {
 				return err
 			}
-			if w.holds[of] == nil {
-				w.holds[of] = map[holdKey]time.Time{}
+			if d.holds[of] == nil {
+				d.holds[of] = map[holdKey]time.Time{}
 			}
-			w.holds[of][holdKey{module, reason}] = time.UnixMilli(since).UTC()
+			d.holds[of][holdKey{module, reason}] = time.UnixMilli(since).UTC()
 		}
 		return rows.Err()
 	})
 }
 
-// allHolds is every hold on a service of the keeper's in its form, in a fixed order.
-func (w *Warden) allHolds() []ipc.Hold {
+// All is every hold on a service of those that are meant, in the keeper's form and a
+// fixed order.
+func (d *Desk) All(meant func(ipc.Service) bool) []ipc.Hold {
 	var out []ipc.Hold
-	for _, of := range slices.SortedFunc(maps.Keys(w.holds), ipc.CompareServices) {
-		for _, h := range w.Holds(of) {
-			if w.servers.KeeperHolds(of) {
+	for _, of := range slices.SortedFunc(maps.Keys(d.holds), ipc.CompareServices) {
+		for _, h := range d.Of(of) {
+			if meant(of) {
 				out = append(out, ipc.Hold{Service: of, Module: h.Module, Reason: h.Reason})
 			}
 		}
@@ -265,56 +212,67 @@ func (w *Warden) allHolds() []ipc.Hold {
 }
 
 // Waits lists the service's waiting actions, oldest first.
-func (w *Warden) Waits(of ipc.Service) []whenidle.Wait { return slices.Clone(w.waits[of]) }
+func (d *Desk) Waits(of ipc.Service) []whenidle.Wait { return slices.Clone(d.waits[of]) }
 
-func (w *Warden) whenIdle(of ipc.Service, a whenidle.Action) {
+// Waiting reports whether anything waits for the service.
+func (d *Desk) Waiting(of ipc.Service) bool { return len(d.waits[of]) > 0 }
+
+// WhenIdle has the action carried out once the service is idle, or at once with a.Now.
+func (d *Desk) WhenIdle(of ipc.Service, a whenidle.Action) {
 	if a.Now {
 		// What the user asked for is carried out with it.
-		a.OnPurpose = a.OnPurpose || slices.ContainsFunc(w.waits[of], func(x whenidle.Wait) bool { return x.Same(a) && x.OnPurpose })
-		w.cancelWait(of, a.Kind, a.Module, a.Name)
-		w.carryOut(of, a)
+		a.OnPurpose = a.OnPurpose || slices.ContainsFunc(d.waits[of], func(x whenidle.Wait) bool { return x.Same(a) && x.OnPurpose })
+		d.CancelWait(of, a.Kind, a.Module, a.Name)
+		d.carryOut(of, a)
 		return
 	}
-	for _, x := range w.waits[of] {
+	for _, x := range d.waits[of] {
 		if x.Same(a) {
 			// Merged: it keeps waiting from when it first did, with the
 			// newest reason and data.
 			x.Reason, x.Data, x.OnPurpose = a.Reason, a.Data, x.OnPurpose || a.OnPurpose
-			w.saveWait(x, func() {
-				for i := range w.waits[of] {
-					if w.waits[of][i].Same(a) {
-						w.waits[of][i].Reason, w.waits[of][i].Data, w.waits[of][i].OnPurpose = x.Reason, x.Data, x.OnPurpose
+			d.saveWait(x, func() {
+				for i := range d.waits[of] {
+					if d.waits[of][i].Same(a) {
+						d.waits[of][i].Reason, d.waits[of][i].Data, d.waits[of][i].OnPurpose = x.Reason, x.Data, x.OnPurpose
 					}
 				}
-				w.checkIdle(of)
+				d.CheckIdle(of)
 			})
 			return
 		}
 	}
-	wt := whenidle.Wait{Service: of, Action: a, Since: clock.Calendar(w.clk.Now())} // told after days
-	w.saveWait(wt, func() {
-		for _, x := range w.waits[of] {
+	wt := whenidle.Wait{Service: of, Action: a, Since: clock.Calendar(d.w.Now())} // told after days
+	d.saveWait(wt, func() {
+		for _, x := range d.waits[of] {
 			if x.Same(a) {
 				return
 			}
 		}
-		w.waits[of] = append(w.waits[of], wt)
-		w.logOf(of).Info("core.wait", "an action waits for the service to be idle", "kind", string(a.Kind),
+		d.waits[of] = append(d.waits[of], wt)
+		d.w.LogOf(of).Info("core.wait", "an action waits for the service to be idle", "kind", string(a.Kind),
 			"module", a.Module, "reason", a.Reason)
-		w.checkIdle(of)
+		d.CheckIdle(of)
 	})
 }
 
-// checkIdle runs the service's waiting actions after the current message when
+// CheckIdle runs the service's waiting actions after the current message when
 // it is idle already.
-func (w *Warden) checkIdle(of ipc.Service) {
-	if !w.facts.Busy(of) {
-		w.post(func() { w.serviceIdle(of) })
+func (d *Desk) CheckIdle(of ipc.Service) {
+	if !d.w.Facts().Busy(of) {
+		d.w.Post(func() { d.Idle(of) })
 	}
 }
 
-func (w *Warden) saveWait(wt whenidle.Wait, after func()) {
-	w.write("core.wait", "a waiting action could not be recorded", func(tx *store.Tx) error {
+// CheckAll is CheckIdle for every service that something waits for.
+func (d *Desk) CheckAll() {
+	for of := range d.waits {
+		d.CheckIdle(of)
+	}
+}
+
+func (d *Desk) saveWait(wt whenidle.Wait, after func()) {
+	d.w.Write("core.wait", "a waiting action could not be recorded", func(tx *store.Tx) error {
 		_, err := tx.Exec(`INSERT INTO waits (service_kind, service_name, kind, module, name, reason, data, since, on_purpose) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (service_kind, service_name, kind, module, name) DO UPDATE
 			SET reason = excluded.reason, data = excluded.data, on_purpose = excluded.on_purpose`,
@@ -323,19 +281,20 @@ func (w *Warden) saveWait(wt whenidle.Wait, after func()) {
 	}, after, wt.Service)
 }
 
-func (w *Warden) deleteWait(wt whenidle.Wait, after func()) {
-	w.write("core.wait", "a waiting action could not be removed", func(tx *store.Tx) error {
+func (d *Desk) deleteWait(wt whenidle.Wait, after func()) {
+	d.w.Write("core.wait", "a waiting action could not be removed", func(tx *store.Tx) error {
 		_, err := tx.Exec(`DELETE FROM waits WHERE service_kind = ? AND service_name = ? AND kind = ? AND module = ? AND name = ?`,
 			wt.Service.Kind, wt.Service.Name, string(wt.Kind), wt.Module, wt.Name)
 		return err
 	}, after, wt.Service)
 }
 
-func (w *Warden) cancelWait(of ipc.Service, kind whenidle.ActionKind, module, name string) {
-	for _, x := range w.waits[of] {
+// CancelWait drops the module's waiting actions of the kind and name.
+func (d *Desk) CancelWait(of ipc.Service, kind whenidle.ActionKind, module, name string) {
+	for _, x := range d.waits[of] {
 		if x.Kind == kind && x.Module == module && x.Name == name {
-			w.deleteWait(x, func() {
-				w.setWaits(of, slices.DeleteFunc(w.waits[of], func(y whenidle.Wait) bool {
+			d.deleteWait(x, func() {
+				d.setWaits(of, slices.DeleteFunc(d.waits[of], func(y whenidle.Wait) bool {
 					return y.Kind == kind && y.Module == module && y.Name == name
 				}))
 			})
@@ -343,62 +302,62 @@ func (w *Warden) cancelWait(of ipc.Service, kind whenidle.ActionKind, module, na
 	}
 }
 
-func (w *Warden) setWaits(of ipc.Service, list []whenidle.Wait) {
+func (d *Desk) setWaits(of ipc.Service, list []whenidle.Wait) {
 	if len(list) == 0 {
-		delete(w.waits, of)
+		delete(d.waits, of)
 		return
 	}
-	w.waits[of] = list
+	d.waits[of] = list
 }
 
-// serviceIdle carries out the service's waiting actions, oldest first, if it is
+// Idle carries out the service's waiting actions, oldest first, if it is
 // still idle. A restart, or an apply with its restart, waits on while the
 // service is held and runs: carried out, it would stop the service
 // and the hold would keep it from starting again. It runs once the last hold
 // ends, or once the held service has ended by itself (a restart then stops
 // nothing, and the next start takes the newest spec). Just after the warden's
 // start they also wait a while for a launch spec that cannot be built yet, and
-// always for an input of it that is too old for a start (readFirst). Those of some modules
+// always for an input of it that is too old for a start (HoldsWarden.ReadFirst). Those of some modules
 // also wait for the jobs that may not be cut short (RestartsAfterJobs). The restarts and
 // applies due now, of every module, are carried out by one restart.
-func (w *Warden) serviceIdle(of ipc.Service) {
-	if w.exiting || w.facts.Busy(of) {
+func (d *Desk) Idle(of ipc.Service) {
+	if d.w.Exiting() || d.w.Facts().Busy(of) {
 		return
 	}
-	if w.o.KeeperLink != nil && !w.keeper.said {
+	if !d.w.KeeperTakes() {
 		return // kept in the database until the keeper takes messages
 	}
 	restarts := func(wt whenidle.Wait) bool { return wt.Kind == whenidle.Restart || wt.Kind == whenidle.Apply }
 	// A switch of versions brings everything onto one version by itself, and
 	// judges its first service meanwhile.
-	later := w.heldRunning(of) || w.facts.Restarting() != nil
-	if !later && slices.ContainsFunc(w.waits[of], restarts) && w.specSoon(of) {
+	later := d.heldRunning(of) || d.w.Facts().Restarting() != nil
+	if !later && slices.ContainsFunc(d.waits[of], restarts) && d.w.SpecSoon(of) {
 		later = true
-		w.at(w.clk.Now().Add(specLook), Act, "idle_spec", func() { w.checkIdle(of) })
+		d.w.At(d.w.Now().Add(specLook), "idle_spec", func() { d.CheckIdle(of) })
 	}
-	if !later && slices.ContainsFunc(w.waits[of], restarts) {
-		later = w.readFirst(func() { w.checkIdle(of) })
+	if !later && slices.ContainsFunc(d.waits[of], restarts) {
+		later = d.w.ReadFirst(func() { d.CheckIdle(of) })
 	}
 	var run, keep []whenidle.Wait
-	for _, wt := range w.waits[of] {
-		if restarts(wt) && (later || w.jobs.Holds(wt.Module, wt.Name)) {
+	for _, wt := range d.waits[of] {
+		if restarts(wt) && (later || d.w.InJob(wt.Module, wt.Name)) {
 			keep = append(keep, wt)
 		} else {
 			run = append(run, wt)
 		}
 	}
-	w.setWaits(of, keep)
+	d.setWaits(of, keep)
 	var together []whenidle.Action
 	for _, wt := range run {
-		w.deleteWait(wt, func() {})
+		d.deleteWait(wt, func() {})
 		if restarts(wt) {
 			together = append(together, wt.Action)
 			continue
 		}
-		w.carryOut(of, wt.Action)
+		d.carryOut(of, wt.Action)
 	}
 	if len(together) > 0 {
-		w.restart(of, together, false)
+		d.restart(of, together, false)
 	}
 }
 
@@ -406,37 +365,26 @@ func (w *Warden) serviceIdle(of ipc.Service) {
 // spec can be built.
 const specLook = time.Second
 
-// specSoon reports whether the service's launch spec cannot be built yet and
-// this warden has not waited long for it: a restart now would start the
-// service with the spec it runs already, and the new one need another.
-func (w *Warden) specSoon(of ipc.Service) bool {
-	if !w.clk.Now().Before(w.keeper.specsBy) {
-		return false
-	}
-	d := w.buildSpec(of)
-	return d.Missing != "" && d.Missing != launchspec.NoExecutable
-}
-
 // heldRunning reports whether the service has a hold while it runs,
 // or may run: one the keeper has not reported yet counts as running.
-func (w *Warden) heldRunning(of ipc.Service) bool {
-	if len(w.holds[of]) == 0 {
+func (d *Desk) heldRunning(of ipc.Service) bool {
+	if len(d.holds[of]) == 0 {
 		return false
 	}
-	s, ok := w.facts.Service(of)
+	s, ok := d.w.Facts().Service(of)
 	return !ok || s.State == ipc.StateRunning
 }
 
-func (w *Warden) carryOut(of ipc.Service, a whenidle.Action) {
+func (d *Desk) carryOut(of ipc.Service, a whenidle.Action) {
 	switch a.Kind {
 	case whenidle.Restart, whenidle.Apply:
-		w.restartNow(of, a)
+		d.restartNow(of, a)
 	case whenidle.Stop:
-		w.logCarryOut(of, a)
-		w.servers.StopOf(of)
+		d.logCarryOut(of, a)
+		d.w.Stop(of)
 	case whenidle.Callback:
-		w.logCarryOut(of, a)
-		w.callback(of, a)
+		d.logCarryOut(of, a)
+		d.callback(of, a)
 	}
 }
 
@@ -444,64 +392,44 @@ func (w *Warden) carryOut(of ipc.Service, a whenidle.Action) {
 // input of the launch specs is too old for a start, it is recorded as one that
 // waits, so that it can be cancelled and outlives the warden, and is carried
 // out once the input was read again, idle or not; where the service is held by
-// then and runs, it waits on as serviceIdle has it.
-func (w *Warden) restartNow(of ipc.Service, a whenidle.Action) {
-	if !w.readFirst(func() { w.restartRead(of, a) }) {
-		w.restart(of, []whenidle.Action{a}, true)
+// then and runs, it waits on as Idle has it.
+func (d *Desk) restartNow(of ipc.Service, a whenidle.Action) {
+	if !d.w.ReadFirst(func() { d.restartRead(of, a) }) {
+		d.restart(of, []whenidle.Action{a}, true)
 		return
 	}
 	a.Now = false
-	w.whenIdle(of, a)
+	d.WhenIdle(of, a)
 }
 
 // restartRead carries out a restart or an apply that waited for the inputs of
 // the launch specs, unless it is carried out or cancelled by now.
-func (w *Warden) restartRead(of ipc.Service, a whenidle.Action) {
-	i := slices.IndexFunc(w.waits[of], func(wt whenidle.Wait) bool { return wt.Same(a) })
-	if i < 0 || w.exiting || w.heldRunning(of) {
+func (d *Desk) restartRead(of ipc.Service, a whenidle.Action) {
+	i := slices.IndexFunc(d.waits[of], func(wt whenidle.Wait) bool { return wt.Same(a) })
+	if i < 0 || d.w.Exiting() || d.heldRunning(of) {
 		return
 	}
-	wt := w.waits[of][i]
-	w.deleteWait(wt, func() {})
-	w.setWaits(of, slices.Delete(slices.Clone(w.waits[of]), i, i+1))
-	w.restart(of, []whenidle.Action{wt.Action}, true)
+	wt := d.waits[of][i]
+	d.deleteWait(wt, func() {})
+	d.setWaits(of, slices.Delete(slices.Clone(d.waits[of]), i, i+1))
+	d.restart(of, []whenidle.Action{wt.Action}, true)
 }
 
-// readFirst reports whether an input of the launch specs is too old for a
-// start and is read again now; then runs, in a message of its own, once every
-// such input was.
-func (w *Warden) readFirst(then func()) bool {
-	left := 0
-	done := func() {
-		if left--; left == 0 {
-			w.post(then)
-		}
-	}
-	for _, fn := range w.startInputs {
-		w.handle("core.start_input", "", func() {
-			if fn(done) {
-				left++
-			}
-		})
-	}
-	return left > 0
-}
-
-func (w *Warden) logCarryOut(of ipc.Service, a whenidle.Action) {
-	w.logOf(of).Info("core.wait", "carrying out an action", "kind", string(a.Kind), "module", a.Module,
+func (d *Desk) logCarryOut(of ipc.Service, a whenidle.Action) {
+	d.w.LogOf(of).Info("core.wait", "carrying out an action", "kind", string(a.Kind), "module", a.Module,
 		"reason", a.Reason)
 }
 
 // callback runs the module's named callback of a; false when none is
 // registered.
-func (w *Warden) callback(of ipc.Service, a whenidle.Action) bool {
-	fn := w.idleFns[a.Module+"."+a.Name]
+func (d *Desk) callback(of ipc.Service, a whenidle.Action) bool {
+	fn := d.fns[a.Module+"."+a.Name]
 	if fn == nil {
-		w.logOf(of).Warn("core.wait", "unknown_callback", "a waiting action names no registered callback",
+		d.w.LogOf(of).Warn("core.wait", "unknown_callback", "a waiting action names no registered callback",
 			"module", a.Module, "callback", a.Name)
 		return false
 	}
-	w.handle("core.wait", a.Module+"."+a.Name, func() { fn(of, a.Data) })
+	d.w.Run(a.Module+"."+a.Name, func() { fn(of, a.Data) })
 	return true
 }
 
@@ -513,58 +441,58 @@ func (w *Warden) callback(of ipc.Service, a whenidle.Action) bool {
 // out, when it starts a run: the service runs, or it may start. A restart
 // asked for at once (now) takes along the service's waiting restarts and
 // applies, of every module, so the service does not restart again at idle.
-func (w *Warden) restart(of ipc.Service, acts []whenidle.Action, now bool) {
-	done, restart := w.prepare(of, acts)
-	s, reported := w.facts.Service(of)
+func (d *Desk) restart(of ipc.Service, acts []whenidle.Action, now bool) {
+	done, restart := d.prepare(of, acts)
+	s, reported := d.w.Facts().Service(of)
 	running := reported && s.State == ipc.StateRunning
-	if now && len(done) > 0 && (restart || running && w.specWaits(of)) {
+	if now && len(done) > 0 && (restart || running && d.w.SpecWaits(of)) {
 		var along []whenidle.Action
 		var keep []whenidle.Wait
-		for _, wt := range w.waits[of] {
+		for _, wt := range d.waits[of] {
 			if (wt.Kind == whenidle.Restart || wt.Kind == whenidle.Apply) && !wt.Same(acts[0]) {
-				w.deleteWait(wt, func() {})
+				d.deleteWait(wt, func() {})
 				along = append(along, wt.Action)
 			} else {
 				keep = append(keep, wt)
 			}
 		}
-		w.setWaits(of, keep)
-		d, r := w.prepare(of, along)
-		done, restart = append(done, d...), restart || r
+		d.setWaits(of, keep)
+		more, r := d.prepare(of, along)
+		done, restart = append(done, more...), restart || r
 	}
 	if len(done) == 0 {
 		return
 	}
-	swap := w.specWaits(of)
+	swap := d.w.SpecWaits(of)
 	if (restart || swap) && slices.ContainsFunc(done, func(a whenidle.Action) bool { return a.OnPurpose }) {
-		w.book.OnPurpose(of)
+		d.w.OnPurpose(of)
 	}
-	enabled, _ := w.facts.Enabled(of.Name)
-	if running && (restart || swap) || restart && len(w.holds[of]) == 0 && enabled {
+	enabled, _ := d.w.Facts().Enabled(of.Name)
+	if running && (restart || swap) || restart && len(d.holds[of]) == 0 && enabled {
 		n := whenidle.Restarting{Service: of, Module: done[0].Module, Reason: done[0].Reason}
 		for _, a := range done[1:] {
 			n.Also = append(n.Also, whenidle.Restarting{Service: of, Module: a.Module, Reason: a.Reason})
 		}
-		w.notify(whenidle.NotifyRestart, n)
+		d.w.Restarting(n)
 	}
 	switch {
-	case running && (restart || swap) && w.stopFirst(of):
+	case running && (restart || swap) && d.w.StopFirst(of):
 	case swap:
-		w.swapSpec(of) // the keeper replaces the service with the new spec
+		d.w.SwapSpec(of) // the keeper replaces the service with the new spec
 	case restart:
-		w.servers.RestartOf(of)
+		d.w.Restart(of)
 	}
 }
 
 // prepare logs each action and runs each apply's callback; it returns the
 // actions carried out and whether one of them is a restart.
-func (w *Warden) prepare(of ipc.Service, acts []whenidle.Action) (done []whenidle.Action, restart bool) {
+func (d *Desk) prepare(of ipc.Service, acts []whenidle.Action) (done []whenidle.Action, restart bool) {
 	for _, a := range acts {
-		w.logCarryOut(of, a)
+		d.logCarryOut(of, a)
 		switch {
 		case a.Kind == whenidle.Restart:
 			restart = true
-		case !w.callback(of, a):
+		case !d.callback(of, a):
 			continue
 		}
 		done = append(done, a)
@@ -572,8 +500,8 @@ func (w *Warden) prepare(of ipc.Service, acts []whenidle.Action) (done []whenidl
 	return done, restart
 }
 
-func (w *Warden) loadWaits() error {
-	return w.tx(func(tx *store.Tx) error {
+func (d *Desk) loadWaits() error {
+	return d.w.Tx(func(tx *store.Tx) error {
 		rows, err := tx.Query(`SELECT service_kind, service_name, kind, module, name, reason, data, since, on_purpose FROM waits ORDER BY since, rowid`)
 		if err != nil {
 			return err
@@ -590,7 +518,7 @@ func (w *Warden) loadWaits() error {
 			if data != "" {
 				wt.Data = json.RawMessage(data)
 			}
-			w.waits[wt.Service] = append(w.waits[wt.Service], wt)
+			d.waits[wt.Service] = append(d.waits[wt.Service], wt)
 		}
 		return rows.Err()
 	})
