@@ -133,11 +133,16 @@ func stands(r tables.Row) bool {
 func (m *Module) onTurnEnd(s core.Signal) {
 	at := s.At
 	t := m.talkOf(s.Session)
+	if t.late { // the end before this one, whose hook did not ask for a notice
+		m.follow(s.Session, s.Folder)
+	}
 	if s.Event == decl.HookInterrupt && t.own != "" && turns.Interrupts(at, t.at).Equal(t.at) {
 		at = time.Time{} // of the turn before the line's
 	}
 	if t.late = t.at.After(at); !t.late {
 		t.own, t.id, t.answered = "", "", false
+	} else if s.Event != decl.HookStop { // whose hook asks for none
+		m.follow(s.Session, s.Folder)
 	}
 	m.look()
 }
