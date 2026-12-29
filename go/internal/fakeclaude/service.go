@@ -163,6 +163,9 @@ type Session struct {
 	// status and its socket) and takes a line written to the socket as a prompt
 	// (session.take).
 	Lines bool `json:"lines,omitempty"`
+	// LateRecord: a session of claude --bg has its record only once its
+	// SessionStart hook has ended, later than the real one was seen to.
+	LateRecord bool `json:"late_record,omitempty"`
 	// Script is the script of a turn (see turn.go) that has no file "turn" of
 	// its own in its session's folder.
 	Script string `json:"script,omitempty"`

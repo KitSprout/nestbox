@@ -249,15 +249,23 @@ func (cv *session) live(settings, message string) {
 		<-terms
 		cv.end(143)
 	}()
-	// SessionStart runs first, before any request or archive is looked at,
-	// as a real session runs it right after it is spawned.
+	takes := cv.session != nil && cv.session.Lines && cv.id != ""
+	early := takes && cv.detached && !cv.session.LateRecord
+	if cv.detached {
+		cv.claim() // no line begins a turn before the message has, or the hook has ended
+	}
+	if early {
+		cv.listen()
+	}
+	// SessionStart runs before any request or archive is looked at, as a real
+	// session runs it right after it is spawned.
 	cv.start()
 	stood, err := os.ReadFile(cv.boxFile())
 	stands := cv.resumed && err == nil
-	if message != "" || stands {
+	if stands {
 		cv.claim() // before the first line can come
 	}
-	if cv.session != nil && cv.session.Lines && cv.id != "" {
+	if takes && !early {
 		cv.listen()
 	}
 	if stands {
@@ -269,6 +277,8 @@ func (cv *session) live(settings, message string) {
 		cv.mu.Unlock()
 		if message != "" {
 			go cv.run(prompt{text: message, record: "transcript_record/user"})
+		} else if next, ok := cv.following(); ok {
+			go cv.run(next)
 		}
 		cv.write("ready", strconv.Itoa(os.Getpid()))
 	}
