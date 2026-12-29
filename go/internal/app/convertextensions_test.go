@@ -56,6 +56,8 @@ func convertWhole(t *testing.T) (rows, points []string) {
 // the data having been put back ends as one that was not: each extension is there once,
 // with all that was chosen for it. Here it is cut off again and again, a point further
 // each time, and once more between two of the files that go.
+//
+//gate:slow it cuts the conversion of a whole release off at each of its points
 func TestNoExtensionIsLostByAConversionThatIsCutOffAndGoesOn(t *testing.T) {
 	t.Parallel()
 	want, points := convertWhole(t)
@@ -82,6 +84,8 @@ func TestNoExtensionIsLostByAConversionThatIsCutOffAndGoesOn(t *testing.T) {
 
 // Where the data is put back after the cut it is as it was, and the next conversion is
 // like the first.
+//
+//gate:slow it cuts the conversion of a whole release off at each of its points and puts the data back
 func TestNoExtensionIsLostByAConversionThatIsCutOffAndPutBack(t *testing.T) {
 	t.Parallel()
 	want, _ := convertWhole(t)
@@ -141,6 +145,8 @@ func isWhole(t *testing.T, lay layout.Layout, want []string) {
 
 // Without a database and a copy of one the extensions come over all the same, and one
 // whose manifest is broken or gone keeps all that was chosen for it.
+//
+//gate:slow it converts the data of a whole release once for each way in which it can be damaged
 func TestTheExtensionsOutliveTheDatabaseAndTheirManifests(t *testing.T) {
 	t.Parallel()
 	want, _ := convertWhole(t)
@@ -177,6 +183,8 @@ func TestTheExtensionsOutliveTheDatabaseAndTheirManifests(t *testing.T) {
 
 // What a change that was cut off had come to is told by which was written first; that is
 // told alike after the data was put back, as by a switch that failed.
+//
+//gate:slow it converts the data of a whole release several times
 func TestWhereACutOffUpdateStoodIsKnownAfterTheDataWasPutBack(t *testing.T) {
 	t.Parallel()
 	lay := releaseLocation(t, "0.4.1")
