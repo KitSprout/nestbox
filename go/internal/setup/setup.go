@@ -273,6 +273,8 @@ type state struct {
 	// whose version is program0.
 	target   *published
 	program0 string
+	// forms0 are the forms of the stored data for the running program.
+	forms0 func(ctx context.Context) (DataForms, error)
 	// back is the way that this install goes back to an earlier version, nil for none;
 	// agreed is what the user said yes to for it.
 	back, agreed *goingBack
@@ -402,7 +404,7 @@ func steps() []step {
 func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
 	cfg.defaults()
 	cfg.Err = &ctrlc.Writer{W: cfg.Err}
-	st := &state{cfg: cfg, program0: cfg.Version, lines: prompt.New(cfg.In), out: cfg.Out, warn: cfg.Err}
+	st := &state{cfg: cfg, program0: cfg.Version, forms0: cfg.Forms, lines: prompt.New(cfg.In), out: cfg.Out, warn: cfg.Err}
 	st.report = outcome.Report{Version: cfg.Version}
 	defer st.program().DropOwn()
 	keys, stop := ctrlc.Watch(cfg.CtrlC)

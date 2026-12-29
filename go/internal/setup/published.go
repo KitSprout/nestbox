@@ -67,7 +67,10 @@ func (st *state) aim(ctx context.Context) error {
 	if st.cfg.ReadExe == nil {
 		st.cfg.ReadExe = placing.ReadExe
 	}
-	inPlace := at.version
+	inPlace := st.dataOf(ctx, at.version)
+	if inPlace != at.version && releases.ValidVersion(want) && releases.Compare(want, inPlace) <= 0 {
+		inPlace = "" // the data is of that version already, or of a later one
+	}
 	switch {
 	case at.version == want:
 		if says, err := st.cfg.ReadExe(ctx, st.cfg.Clock, at.link); err == nil && says.Version == want {
@@ -82,13 +85,17 @@ func (st *state) aim(ctx context.Context) error {
 	set := &published{from: at.version, host: placing.Host{Src: src, Layout: st.cfg.Layout, Clock: st.cfg.Clock, ReadExe: st.cfg.ReadExe}}
 	find, back := st.find, st.earlier(at.version)
 	if back {
-		find = st.findEarlier
+		find, inPlace = st.findEarlier, at.version
 	}
 	if err := find(ctx, set, inPlace); err != nil {
 		return st.orCancelled(ctx, err)
 	}
 	set.info = *set.fetch[len(set.fetch)-1].Info
 	st.cfg.Forms = func(ctx context.Context) (DataForms, error) { return st.cfg.FormsFor(ctx, set.info.Reads) }
+	if forms, err := st.cfg.Forms(ctx); err == nil && !back && forms.State == DataTooNew {
+		st.target = set // of which the ways out tell
+		return st.dataTooNew(forms)
+	}
 	if err := st.room(ctx, set); err != nil {
 		return st.orCancelled(ctx, err)
 	}
@@ -147,6 +154,19 @@ func (st *state) after() {
 	}
 	st.report.From, st.report.Extensions = j.From, j.Extensions
 	st.ran, st.switched, st.wereOnline = true, true, st.cfg.After.Online
+}
+
+// dataOf is the version whose data is there: the one in place, whose link moves with the
+// data alone, but for a database that a later version wrote and that came under this one.
+func (st *state) dataOf(ctx context.Context, inPlace string) string {
+	if st.forms0 == nil {
+		return inPlace
+	}
+	forms, err := st.forms0(ctx)
+	if err == nil && forms.State == DataTooNew && otherVersion(forms.By, inPlace) && releases.Compare(forms.By, inPlace) > 0 {
+		return forms.By
+	}
+	return inPlace
 }
 
 // orCancelled is err, or that the user ended the install before anything had changed.

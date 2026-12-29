@@ -66,6 +66,9 @@ type Options struct {
 	// before a conversion: the new version has passed, or the switch has ended.
 	// It may be called more than once.
 	Passed func()
+	// KeptCopy says whether a copy of the stored data from before the version by is there
+	// that this one can go back to; nil: none is.
+	KeptCopy func(by string) bool
 	// BeforeSocket is called once with the settings in force, before the first
 	// answer to anybody: the stored data stays as it is by then.
 	BeforeSocket func(*settings.Set)
@@ -138,6 +141,7 @@ type Warden struct {
 	db    *store.DB
 	ev    *events.Store
 	newer *store.NewerError // set: the database is for a newer reader; nothing is managed
+	kept  bool              // beside newer: a saved copy of before is there that this version reads
 	older *store.OlderError // set: the stored data is of an earlier form, or lost with copies that cannot be read; nothing is managed
 	set   *settings.Set
 	// read: the settings files gave a reading at some time; unread: they gave none
@@ -342,6 +346,7 @@ func (w *Warden) Start(ctx context.Context) error {
 		return nil
 	case errors.As(err, &newer):
 		w.newer = newer
+		w.kept = w.o.KeptCopy != nil && w.o.KeptCopy(newer.WrittenBy)
 		w.log.Warn("core.start", "database_newer", "the database was written for a newer nestbox; managing nothing",
 			"written_by", newer.WrittenBy, "min_reader", newer.MinReader, "reader", newer.Reader)
 		w.connect()

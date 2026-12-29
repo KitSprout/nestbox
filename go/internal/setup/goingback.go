@@ -172,6 +172,38 @@ func (st *state) goesTo() releases.Info {
 	return releases.Info{Version: st.cfg.Version}
 }
 
+// waysOut are the ways out of a database that the version by wrote and this install's
+// version does not read.
+// alone: only the form of the database stands against it, so that one can be moved away.
+func (st *state) waysOut(by string, alone bool) string {
+	if !releases.ValidVersion(by) {
+		by = ""
+	}
+	kept := false
+	if in, err := st.quietBack(); err == nil {
+		in.From, in.To = by, st.goesTo()
+		way, err := goback.Find(in)
+		kept = err == nil && way.Copy != nil
+	}
+	database := ""
+	if alone {
+		database = st.tilde(st.cfg.Layout.DB())
+	}
+	return switchlog.WaysOut(by, st.cfg.Version, database, kept)
+}
+
+// quietBack is what a way back goes by on this host, without a word on what cannot be read.
+func (st *state) quietBack() (goback.In, error) {
+	if st.cfg.Back == nil {
+		return goback.In{}, nil
+	}
+	in, err := st.cfg.Back(context.Background())
+	if errors.As(err, new(*ExtensionsUnread)) {
+		err = nil
+	}
+	return in, err
+}
+
 // agrees asks q. The error is that of an install which goes no further: the user said no,
 // or there is nobody to ask.
 func (st *state) agrees(ctx context.Context, back *goingBack, q goback.Question) error {

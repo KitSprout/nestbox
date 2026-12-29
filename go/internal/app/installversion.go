@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -60,6 +61,7 @@ func installSite(getenv func(string) string, test bool, clk clock.Clock) (*relea
 func installFormsFor(lay layout.Layout) func(context.Context, map[string]int) (setup.DataForms, error) {
 	return func(_ context.Context, reads map[string]int) (setup.DataForms, error) {
 		var newer, older []setup.DataForm
+		by := linkedVersion(lay)
 		for _, f := range hostForms(lay) {
 			up, uses := reads[f.Name]
 			switch d := (setup.DataForm{Name: f.Label, Have: f.Form, Reads: up}); {
@@ -68,13 +70,14 @@ func installFormsFor(lay layout.Layout) func(context.Context, map[string]int) (s
 			case !f.Present || !uses:
 			case f.Form > up:
 				newer = append(newer, d)
+				by = cmp.Or(f.WrittenBy, by)
 			case f.Form < up:
 				older = append(older, d)
 			}
 		}
 		switch {
 		case len(newer) > 0:
-			return setup.DataForms{State: setup.DataTooNew, Forms: newer, By: linkedVersion(lay)}, nil
+			return setup.DataForms{State: setup.DataTooNew, Forms: newer, By: by}, nil
 		case len(older) > 0:
 			return setup.DataForms{State: setup.DataOlder, Forms: older}, nil
 		}
@@ -122,6 +125,18 @@ func installBack(lay layout.Layout) func(context.Context) (goback.In, error) {
 		}
 		return in, err
 	}
+}
+
+// keptCopy says whether this program could go back from the version by to a saved copy of
+// the data that it reads.
+func keptCopy(lay layout.Layout, by string) bool {
+	in, err := installBack(lay)(context.Background())
+	if unread := (*setup.ExtensionsUnread)(nil); err != nil && !errors.As(err, &unread) {
+		return false
+	}
+	in.From, in.To = by, releases.Declared(version, "")
+	way, err := goback.Find(in)
+	return err == nil && way.Copy != nil
 }
 
 // claudeInUse is the version of Claude Code that the services run, by the database; ""

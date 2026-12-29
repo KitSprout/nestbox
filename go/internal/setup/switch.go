@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
+	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/textfmt"
 )
@@ -612,8 +613,8 @@ func (st *state) dataTooNew(forms DataForms) error {
 	if forms.By != "" {
 		who = "nestbox " + forms.By
 	}
-	return st.refusal(switchlog.StageCheck, codeDataTooNew, fmt.Errorf("the stored data was written by %s in a later form than nestbox %s reads%s",
-		who, st.cfg.Version, formsWords(forms.Forms)))
+	return st.refusal(switchlog.StageCheck, codeDataTooNew, fmt.Errorf("the stored data was written by %s in a later form than nestbox %s reads%s. %s",
+		who, st.cfg.Version, formsWords(forms.Forms), st.waysOut(forms.By, len(forms.Forms) == 1 && strings.HasSuffix(forms.Forms[0].Name, store.FormatName))))
 }
 
 // formsWords names the forms that do not fit: " (database 3, it reads 2)".

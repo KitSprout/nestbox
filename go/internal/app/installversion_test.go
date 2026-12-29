@@ -315,3 +315,35 @@ func TestAWayBackIsFoundOverADatabaseOfALaterForm(t *testing.T) {
 		t.Errorf("asked was %s", b)
 	}
 }
+
+// The warden names the way back to a saved copy only where this program would go it.
+func TestACopyThatThisVersionReadsIsAWayBack(t *testing.T) {
+	t.Parallel()
+	for form, want := range map[int]bool{readerVersion: true, 9: false} {
+		lay := layout.Layout{Home: t.TempDir(), Data: filepath.Join(t.TempDir(), "nestbox")}
+		db, err := store.Open(lay, store.Options{Reader: 9, Version: "9.0.0", OwnTables: true})
+		if err == nil {
+			err = db.Tx(ctx, func(tx *store.Tx) error {
+				_, err := tx.Exec(`UPDATE schema SET min_reader = 9`)
+				return err
+			})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+		if keptCopy(lay, "9.0.0") {
+			t.Error("a way back without a copy")
+		}
+		name := switchlog.NewSet(clock.Real().Now(), version)
+		if err := os.MkdirAll(lay.BackupSet(name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := switchlog.WriteList(lay.BackupSet(name), &switchlog.List{ID: name, Versions: switchlog.Versions{Nestbox: "0.5.0"}, Formats: map[string]int{"database": form, "settings": 2}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := keptCopy(lay, "9.0.0"); got != want {
+			t.Errorf("a copy of form %d: %v", form, got)
+		}
+	}
+}
