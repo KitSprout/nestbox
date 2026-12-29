@@ -568,6 +568,9 @@ func TestAnUpdateThatConvertsTakesBothVersionsWithOneRestart(t *testing.T) {
 			t.Fatalf("told the keeper %+v", c)
 		}
 		p.wantRuns("the others", map[string][]string{"a": {before}, "c": {before, both}, "entry": {before, both}})
+		p.Restart() // the next warden knows that every service was started on the version
+		p.Keeper.Hello()
+		p.Settle()
 		p.ends(j, switchlog.OutcomeDone, "")
 		p.wantRuns("the one that asked", map[string][]string{"a": {before, both}})
 		if p.c.Facts().ClaudeInUse() == nowC {
