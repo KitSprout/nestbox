@@ -239,6 +239,7 @@ type Part struct {
 	sys     sysinfo.Sysinfo                    // the host's free disk; tests replace it
 	setSize func(layout.Layout) (int64, error) // WithSetSize
 	ordered map[string]int                     // folder -> the service pid whose idle restart was ordered
+	endedAt map[string]time.Time               // when that service was first seen to have ended, while the next one is not online
 	running map[string]runningService          // what each folder's service was last seen to run
 	// orderedNow is the same for a restart ordered at once; a waiting idle
 	// restart does not stop the one at once.
@@ -253,6 +254,7 @@ type Part struct {
 	// spec that could not be built.
 	started   time.Time
 	specTimer *core.Timer
+	specAt    time.Time // when that is due
 	// first is the service judged for a version that is being started, nil when
 	// there is none; scale is WithTimerScale.
 	first   *firstService
@@ -312,7 +314,7 @@ type state struct {
 
 // New returns the part.
 func New(opts ...Option) *Part {
-	m := &Part{vers: map[string]*items.Item{}, ordered: map[string]int{}, orderedNow: map[string]int{},
+	m := &Part{vers: map[string]*items.Item{}, ordered: map[string]int{}, endedAt: map[string]time.Time{}, orderedNow: map[string]int{},
 		running: map[string]runningService{}, readExe: placing.ReadExe, checked: placing.CheckedBy, sys: sysinfo.Real()}
 	for _, o := range opts {
 		o(m)

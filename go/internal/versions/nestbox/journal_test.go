@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
@@ -282,6 +283,29 @@ func TestTheKeepersChangeWaitsForAServiceThatIsReplaced(t *testing.T) {
 	e.wantProceeds("once they run again", 1)
 }
 
+// A service restarted for the update is waited for until it is online, but not for ever.
+func TestTheKeepersChangeWaitsUntilARestartedServiceIsOnline(t *testing.T) {
+	t.Parallel()
+	for _, comes := range []bool{true, false} {
+		e := updated(t, setup{journal: atServices()})
+		e.busy(true, "a")
+		e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "starting"}))
+		e.busy(false, "a")
+		if e.runs("a") != "1.1.0" {
+			t.Fatalf("a runs %q", e.runs("a"))
+		}
+		e.Advance(api.OnlineWait - time.Second)
+		e.wantProceeds("before it is online", 0)
+		if comes {
+			e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "online"}))
+			e.Settle()
+		} else {
+			e.Advance(2 * time.Second)
+		}
+		e.wantProceeds("after it", 1)
+	}
+}
+
 func TestTheKeepersChangeWaitsForAJob(t *testing.T) {
 	t.Parallel()
 	for _, restart := range []string{"idle", "now"} {
@@ -342,6 +366,10 @@ func TestTheWaitForIdleFoldersOutlastsTheWarden(t *testing.T) {
 		t.Fatalf("after a week: %d open", n)
 	}
 	e.busy(false, "a", core.EntryFolder)
+	for _, f := range []string{"a", core.EntryFolder} {
+		e.w.c.Publish(facts.SetOnline(ipc.Folder(f), facts.Verdict{State: "online"}))
+	}
+	e.Settle()
 	e.wantProceeds("once they are idle", 1)
 	j := atServices()
 	j.WaitingFor = nil

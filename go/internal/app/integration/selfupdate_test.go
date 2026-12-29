@@ -168,7 +168,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 	if info, err := proc.System().Get(m.systemServicePID()); err != nil || !runsVersion(info, newVersion) {
 		t.Fatalf("the system service no longer runs the new version after the move: %v %q", err, info.Exe)
 	}
-	if !eventually(func() bool { return strings.Contains(m.command("version").stdout, "from "+oldVersion) }) {
+	if !eventually(func() bool { return strings.Contains(m.command("version").stdout, "last switch: "+oldVersion+" to "+newVersion) }) {
 		t.Errorf("the update is not told as the last switch:\n%s\n%s", m.command("version").stdout, m.logLines("switch.", "nestbox."))
 	}
 	m.manager.down()

@@ -212,7 +212,7 @@ func (m *Part) advance() {
 		if !now || !m.c.Servers().OfKeeper(folder) {
 			if pid := m.staleService(folder); pid != 0 && m.ordered[folder] != pid && m.newSpecReady(folder) {
 				// Once per service process: the restart gives a new one.
-				m.ordered[folder] = pid
+				m.order(folder, pid)
 				m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate})
 			}
 		}
@@ -263,9 +263,22 @@ func (m *Part) newSpecReady(folder string) bool {
 
 // lookAgain has advance run once more in so long, or sooner.
 func (m *Part) lookAgain(in time.Duration) {
-	if m.specTimer == nil {
-		m.specTimer = m.c.At(m.c.Now().Add(in), core.Act, "nestbox.spec", func() { m.specTimer = nil; m.advance() })
+	at := m.c.Now().Add(in)
+	if m.specTimer != nil {
+		if !at.Before(m.specAt) {
+			return
+		}
+		m.specTimer.Stop()
 	}
+	m.specAt = at
+	m.specTimer = m.c.At(at, core.Act, "nestbox.spec", func() { m.specTimer = nil; m.advance() })
+}
+
+// order notes that the folder's service of the process pid is to be restarted for this
+// version.
+func (m *Part) order(folder string, pid int) {
+	m.ordered[folder] = pid
+	delete(m.endedAt, folder)
 }
 
 // starting says whether this warden started less than specWait ago.
@@ -485,7 +498,7 @@ func (m *Part) restartInTurn() {
 			}
 			if len(m.c.Services().Holds(ipc.Folder(folder))) > 0 {
 				if m.ordered[folder] != pid && m.newSpecReady(folder) { // waits for the hold's end
-					m.ordered[folder] = pid
+					m.order(folder, pid)
 					m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate})
 				}
 				continue
@@ -496,7 +509,8 @@ func (m *Part) restartInTurn() {
 				}
 				continue
 			}
-			m.ordered[folder], m.orderedNow[folder] = pid, pid
+			m.order(folder, pid)
+			m.orderedNow[folder] = pid
 			m.moving, m.movingPID, m.movingAt = folder, pid, m.c.Now()
 			m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate, Now: true})
 			return

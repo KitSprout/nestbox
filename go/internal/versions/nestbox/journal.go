@@ -5,6 +5,7 @@ import (
 	"os"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/events"
@@ -286,8 +287,8 @@ func (m *Part) proceed(j *switchlog.Journal) {
 	})
 }
 
-// comingOver says whether a service is being restarted onto this version, or is
-// about to be, or the keeper has not said yet how it is: one outage for all
+// comingOver says whether a service is being restarted onto this version and not online
+// again, or is about to be, or the keeper has not said yet how it is: one outage for all
 // follows, not two for it.
 func (m *Part) comingOver() bool {
 	for _, folder := range m.c.Facts().Folders() {
@@ -298,11 +299,35 @@ func (m *Part) comingOver() bool {
 			m.lookAgain(specLook)
 			return true
 		}
-		if m.beingReplaced(folder) || m.staleService(folder) != 0 && (m.starting() || m.newSpecReady(folder)) {
+		if m.beingReplaced(folder) || m.staleService(folder) != 0 && (m.starting() || m.newSpecReady(folder)) || m.comesBack(folder) {
 			return true
 		}
 	}
 	return false
+}
+
+// comesBack says whether the folder's service was restarted for this version and is
+// not online again yet; one that is not within api.OnlineWait is waited for no longer.
+func (m *Part) comesBack(folder string) bool {
+	was := m.ordered[folder]
+	s, _ := m.c.Servers().State(folder)
+	if was == 0 || s.PID == was {
+		return false
+	}
+	if s.State == ipc.StateRunning && m.c.Facts().Online(ipc.Folder(folder)).State == "online" {
+		return false
+	}
+	ended, ok := m.endedAt[folder]
+	if !ok {
+		ended = m.c.Now()
+		m.endedAt[folder] = ended
+	}
+	left := ended.Add(m.scaled(api.OnlineWait)).Sub(m.c.Now())
+	if left <= 0 {
+		return false
+	}
+	m.lookAgain(left)
+	return true
 }
 
 // keeperWaits tells of a new keeper that has waited for long, since then, for every
