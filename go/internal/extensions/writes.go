@@ -79,7 +79,7 @@ func (b *book) write(name string, r *extension.Record, text, moving string) erro
 			}
 		}
 		next = &extension.Row{Record: rec, Revision: before.Revision + 1, BuiltFrom: before.BuiltFrom, Failure: before.Failure,
-			Unsettled: before.Unsettled, Moving: moving, Manifest: before.Manifest, Credential: before.Credential}
+			Unsettled: before.Unsettled, Moving: moving, Says: before.Says, Manifest: before.Manifest, Credential: before.Credential}
 		if m := rec.Messages; m != nil && m.Credential != "" {
 			next.Credential = m.Credential // made with what was chosen for them
 		}

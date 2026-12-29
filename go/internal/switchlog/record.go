@@ -2,6 +2,7 @@ package switchlog
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -69,9 +70,27 @@ func NoteEnd(lay layout.Layout, clk clock.Clock, j *Journal) error {
 	})
 }
 
-// note adds what say logs for the switch j to the log of the switches. Its one
-// writer is the driver, and what the driver runs while it waits for that.
+// logLockWait is how long a writer of the log waits for another one.
+const logLockWait = 2 * time.Second
+
+// lockLog keeps other writers of the log away, since each reads the whole and replaces
+// it: the driver notes the end of a switch while the new warden adds what it did after
+// the conversion. One that does not get the lock in time writes all the same.
+func lockLog(lay layout.Layout) (release func()) {
+	dir := filepath.Dir(lay.SwitchLog()) // itself: a lock's file would be left by a switch that goes back
+	if fsx.EnsureDir(dir) != nil {
+		return func() {} // the write says why
+	}
+	release, err := fsx.LockFolderWithin(context.Background(), clock.Real(), dir, logLockWait)
+	if err != nil {
+		return func() {}
+	}
+	return release
+}
+
+// note adds what say logs for the switch j to the log of the switches.
 func note(lay layout.Layout, clk clock.Clock, j *Journal, say func(*logx.Logger)) error {
+	defer lockLog(lay)()
 	was, _, err := fsx.ReadIfExists(lay.SwitchLog())
 	if err != nil {
 		return err
@@ -95,6 +114,7 @@ func writeLog(lay layout.Layout, out *records) error {
 // the earlier of them began; what is older goes. The file is replaced in one
 // step, so nobody else keeps it open.
 func WriteRecord(lay layout.Layout, clk clock.Clock, id, version string, lines []Line) error {
+	defer lockLog(lay)()
 	was, _, err := fsx.ReadIfExists(lay.SwitchLog())
 	if err != nil {
 		return err

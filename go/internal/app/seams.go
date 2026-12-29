@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/launch"
 	"nestbox/internal/online"
+	"nestbox/internal/proc"
 	"nestbox/internal/releases"
 	"nestbox/internal/versions"
 	"nestbox/internal/versions/claude"
@@ -125,7 +126,7 @@ func wardenModules(getenv func(string) string, test bool) (mods []core.Module, s
 			}
 		case *launch.Module:
 			if dir := getenv(openSessionsEnv); dir != "" {
-				mods[i] = launch.New(launch.WithRequests(dir))
+				mods[i] = launch.New(launch.WithRequests(dir), launch.WithUnit("0::/", proc.LookPath)) // in no service, wherever the tests run
 				standIns = append(standIns, launch.Name)
 			}
 		case *inbox.Module:

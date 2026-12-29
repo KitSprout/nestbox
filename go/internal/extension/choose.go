@@ -25,6 +25,7 @@ type Wanted struct {
 	Sessions map[string]Who             `json:"sessions,omitempty" doc:"by the name of each action, which folders' sessions Claude may run it in" is:"an object by action, each {all, folders}; neither is nowhere"`
 	Messages *WantedMessages            `json:"messages,omitempty" doc:"what is done with its messages"`
 	Service  *ServiceChoice             `json:"service,omitempty" doc:"whether its background service runs"`
+	Health   *EveryChoice               `json:"health,omitempty" doc:"when its health check runs"`
 	Report   *WantedReport              `json:"report,omitempty" doc:"whether it is given the report of this host, and how often"`
 }
 
@@ -44,7 +45,7 @@ type WantedReport struct {
 
 // Empty says that nothing is asked for.
 func (w Wanted) Empty() bool {
-	return len(w.Settings)+len(w.Sessions) == 0 && w.Messages == nil && w.Service == nil && w.Report == nil
+	return len(w.Settings)+len(w.Sessions) == 0 && w.Messages == nil && w.Service == nil && w.Health == nil && w.Report == nil
 }
 
 // The capabilities whose choices can be taken back to where nobody was asked about them.
@@ -67,7 +68,7 @@ type Chooser struct {
 // cannot be. A folder that is no longer listed goes from what was chosen before.
 func (c Chooser) Choose(rec Record, w Wanted) (Record, error) {
 	rec = c.Kept(rec)
-	for _, step := range []func(*Record, Wanted) error{c.settings, c.sessions, c.messages, c.service, c.report} {
+	for _, step := range []func(*Record, Wanted) error{c.settings, c.sessions, c.messages, c.service, c.health, c.report} {
 		if err := step(&rec, w); err != nil {
 			return rec, err
 		}
@@ -321,6 +322,21 @@ func (c Chooser) service(rec *Record, w Wanted) error {
 	return nil
 }
 
+func (c Chooser) health(rec *Record, w Wanted) error {
+	if w.Health == nil {
+		return nil
+	}
+	if c.M.Health == nil {
+		return c.none("health", "health check of its own")
+	}
+	every, err := ParseHealthEvery(w.Health.Every)
+	if err != nil {
+		return fmt.Errorf("health.every of %s: %v", c.Name, err)
+	}
+	rec.HealthEvery = every
+	return nil
+}
+
 func (c Chooser) report(rec *Record, w Wanted) error {
 	if w.Report == nil {
 		return nil
@@ -422,6 +438,9 @@ func (w *Wanted) others(from, to Record, m *manifest.Manifest) {
 	if m.Service != nil && to.ServiceAsked && (!from.ServiceAsked || from.ServiceOff != to.ServiceOff) {
 		w.Service = &ServiceChoice{On: !to.ServiceOff}
 	}
+	if m.Health != nil && from.HealthEvery != to.HealthEvery {
+		w.Health = &EveryChoice{Every: HealthEveryText(to.HealthEvery)}
+	}
 	if m.Report != nil && to.Report != nil && (from.Report == nil || *from.Report != *to.Report) {
 		on := to.Report.On
 		w.Report = &WantedReport{On: &on, Every: to.Report.EveryText()}
@@ -506,6 +525,9 @@ func (x *Installed) ChoiceRows() [][2]string {
 			v = ReportShown(*x.Record.Report)
 		}
 		add(manifest.ReportCapability.Row("report").Label, v)
+	}
+	if m.Health != nil {
+		add(manifest.HealthCapability.Row("health.every").Label, HealthEveryShown(x.Record.HealthEvery))
 	}
 	if m.Service != nil {
 		v := map[bool]string{false: "yes", true: "no"}[x.Record.ServiceOff]

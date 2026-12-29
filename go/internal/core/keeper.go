@@ -257,16 +257,17 @@ func (w *Warden) fromTheKeeper(s ipc.ServiceProc) (ipc.ServiceProc, bool) {
 	return w.serviceState(s), w.knows(s.Service)
 }
 
-// serviceState notes what its holder says of a service, and returns it with the
-// start the warden read itself.
+// serviceState notes what its holder says of a service, and returns it with its
+// start.
 func (w *Warden) serviceState(s ipc.ServiceProc) ipc.ServiceProc {
-	// The service is known by its pid and start, which the warden reads
-	// itself for a child of its holder: on Linux a start is worked out from the
-	// boot time, which moves when the clock is set, so a keeper and a warden
-	// started at different times read different ones for the same process.
-	if s.State == ipc.StateRunning && s.PID > 0 {
+	// A keeper that names the start saw it itself, whatever became of the clock
+	// since. Else the warden reads it, for a child of its holder: an earlier
+	// keeper's can be off by as much as the clock was set.
+	if s.State == ipc.StateRunning && s.PID > 0 && s.Run == "" {
 		if p, err := w.o.Proc.Get(s.PID); err == nil && w.servers.Parent(p.PPID) && !p.Start.IsZero() {
-			s.Start = p.Start
+			s.Start, s.Run = p.Start, p.Run
+		} else if was, ok := w.facts.Service(s.Service); ok && err != nil && was.Run != "" && was.PID == s.PID && was.State == s.State {
+			s.Start, s.Run = was.Start, was.Run // read before, and just ending now: the same run still
 		}
 	}
 	if !w.knows(s.Service) {

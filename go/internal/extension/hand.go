@@ -84,6 +84,9 @@ func (h Handing) Do(ctx context.Context, lay layout.Layout, row func(name string
 	if refused != "" {
 		return Outcome{Refused, refused}
 	}
+	if len(run) == 0 {
+		return Outcome{Later, "its background service, which takes it, is off"}
+	}
 	if missing := manifest.FilesOf(manifest.Command{Run: run}, x.Dir, host, x.Env.Dirs(x.Dir)); len(missing) > 0 {
 		return Outcome{Later, missing[0]}
 	}

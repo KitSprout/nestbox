@@ -135,7 +135,7 @@ func TestALineThatCannotBeGivenIsRefused(t *testing.T) {
 	}
 	first := h.startAll("1", chanSpec("a", echo))[0]
 	for what, tc := range map[string]struct{ line, code string }{
-		"empty": {"", ipc.CodeBadLine}, "two lines": {"a\nb", ipc.CodeBadLine}, "too long": {strings.Repeat("a", ipc.ExtLineMax+1), ipc.CodeLineTooLong},
+		"empty": {"", ipc.CodeBadLine}, "two lines": {"a\nb", ipc.CodeBadLine}, "too long": {strings.Repeat("a", channel.ExtChannelBuffer), ipc.CodeLineTooLong},
 	} {
 		if r := h.giveLine("a", 0, tc.line); r.Code != tc.code {
 			t.Errorf("%s: refused with %q, want %q", what, r.Code, tc.code)
@@ -188,6 +188,19 @@ func TestALineThatIsTooLongIsToldAsSuch(t *testing.T) {
 	}
 	h.giveLine("a", 0, "go on")
 	h.wantLine("a", "after")
+}
+
+// A line for a program can be longer than one that it may write: as long as what may wait
+// for it, and it arrives whole.
+func TestALongLineReachesTheProgramWhole(t *testing.T) {
+	t.Parallel()
+	h := startHarness(t, newLayout(t))
+	h.hello()
+	h.startAll("1", chanSpec("a", `echo "$(head -n 1 | wc -c | tr -d ' ')"; sleep 1000`))
+	if r := h.giveLine("a", 0, strings.Repeat("a", channel.ExtChannelBuffer-1)); r.Refused() {
+		t.Fatalf("refused: %s %s", r.Code, r.Error)
+	}
+	h.wantLine("a", itoa(channel.ExtChannelBuffer))
 }
 
 // A program that does not read its input holds up neither the keeper nor another

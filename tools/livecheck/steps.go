@@ -26,6 +26,8 @@ type step struct {
 	// action is a step that is not a nestbox command; plan says what it does.
 	action func(l *live) []string
 	plan   []string
+	// before runs before the command, which a problem it finds keeps from running.
+	before func(l *live) []string
 	// check runs after the command, with its result.
 	check func(l *live, r Result) []string
 }
@@ -79,7 +81,7 @@ func (l *live) steps() []step {
 		step{name: "enable", args: []string{"enable", workName}, terminal: true, long: true, stop: true,
 			check: func(l *live, _ Result) []string { return l.waitState(workName, "online") }},
 		step{name: "restart", args: []string{"restart", workName, "--now"}, terminal: true, long: true, stop: true,
-			check: (*live).afterRestart},
+			before: (*live).beforeRestart, check: (*live).afterRestart},
 		l.unattendedStep(),
 		step{name: "usage", args: []string{"usage"}, long: true},
 		l.reportStep(),
