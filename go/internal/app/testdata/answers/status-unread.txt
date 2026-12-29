@@ -1,14 +1,13 @@
 studio  online  nestbox 1.0.0  Claude Code unavailable  login valid  keeper unknown  zone +00:00
 
 Host, read 2026-12-31 09:30
-  keeper:                unknown
-  claude_code:           unavailable (claude unavailable)
-  claude_logs_outside:   unknown
-  claude_update:         auto
-  entry_sender_only:     off
-  logins:                valid, expiry unknown
-  long_claimed_messages: unknown
-  unread_messages:       unknown
+  keeper:              unknown
+  claude_code:         unavailable (claude unavailable)
+  claude_logs_outside: unknown
+  claude_update:       auto
+  entry_sender_only:   off
+  logins:              valid, expiry unknown
+  unread_messages:     unknown
   1 value at its normal state is not shown.
 
 unknown, read 2026-12-31 09:30

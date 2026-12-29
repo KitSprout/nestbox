@@ -344,7 +344,7 @@ func TestAPersonsMessageWithoutAStateEntryHandsNothingBack(t *testing.T) {
 	w.open("a", "notes", "1")
 	cred := w.inboxExt("relay", false, 0)
 	got, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, Text: "hi", Person: &extension.PersonInput{Name: "amy"}})
-	if e != nil || w.read(got.ID).To != "entry (untargeted)" {
+	if e != nil || w.read(got.ID).To != "no folder" {
 		t.Fatalf("untargeted: %+v %v", got, e)
 	}
 	w.mark(got.ID, "read")
@@ -413,8 +413,7 @@ func TestAnInboxExtensionIsWrittenToAsPeopleOnlyAndItsRefusalsSayWhatToDo(t *tes
 
 func TestAPersonsMessageComesInWhereASubscriptionNamesThePerson(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{from = \"person:amy\"}]\n" +
-		"[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
+	w := newWorld(t, opt{folders: folderOf("notes", `{from = "person:amy", way = "next_turn", session = "notes/1"}`) + webs})
 	w.open("a", "notes", "1")
 	cred := w.inboxExt("relay", false, 0)
 	amy, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, To: "notes", Text: "from amy", Person: &extension.PersonInput{Name: "amy", Title: "Amy"}})

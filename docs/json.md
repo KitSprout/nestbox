@@ -276,10 +276,10 @@ Send a message into the inbox as an installed extension whose manifest has messa
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `id` | text | by default | the message, as nestbox inbox read takes it |
-| `delivery` | text | by default | subscribed: the receiver's subscription brings it in; waits: no open session there subscribes to it, so it waits until it is asked for or one that does is open again |
-| `next` | object or null | by default | what nestbox does next with it; null when it waits, or was handled before |
-| `next.what` | text | by default | next_turn, new_session, after, expires, retry or queued |
-| `next.at` | time, may be absent | by default | when, for after, expires and retry |
+| `delivery` | text | by default | subscribed: it comes into a session, as next says; waits: it waits in the inbox until it is asked for |
+| `next` | object or null | by default | what nestbox does next with it; null when nobody gets it by itself, or it was handled before |
+| `next.what` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual |
+| `next.at` | time, may be absent | by default | when, where a time is known |
 | `duplicate` | true or false, may be absent | by default | whether a message with the same own id was taken before |
 
 ## `nestbox api people --json`
@@ -522,7 +522,7 @@ Give an extension the report of a period once, for a receiver that lost what it 
 
 ## `nestbox folders --json`
 
-List the host entry and each listed folder with its path, whether it is enabled, its expiry and its subscriptions.
+List the host entry and each listed folder with its path, whether it is enabled, its expiry and its delivery list.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
@@ -536,7 +536,7 @@ List the host entry and each listed folder with its path, whether it is enabled,
 | `rows[].expires` | object or null | by default | its expiry |
 | `rows[].expires.at` | time | by default | when |
 | `rows[].expires.action` | text | by default | what happens then: disable or remove |
-| `rows[].subscribe` | list of any | by default | its inbox subscriptions in effect, as folder.subscribe takes them |
+| `rows[].deliver` | list of any | by default | its delivery list in effect, the host's where it has none of its own, as folder.deliver takes it |
 
 ## `nestbox add --json`
 
@@ -631,7 +631,7 @@ List when each folder came online, went offline or changed otherwise, newest fir
 
 ## `nestbox inbox --json`
 
-List the inbox's unread and failed messages and the open action events.
+List the inbox's unread and failed messages.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
@@ -640,7 +640,7 @@ List the inbox's unread and failed messages and the open action events.
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `rows` | list | by default | the messages and events, newest first |
+| `rows` | list | by default | the messages, newest first |
 | `rows[].id` | text | by default | the message, as nestbox inbox read takes it |
 | `rows[].kind` | text | by default | message, reply, event, or state, which tells an extension what became of a message it sent or brought in |
 | `rows[].source` | object | `--verbose` | who wrote it |
@@ -670,11 +670,11 @@ List the inbox's unread and failed messages and the open action events.
 | `rows[].ended.state` | text | `--verbose` | read, expired or deleted |
 | `rows[].ended.reason` | text | `--verbose` | why |
 | `rows[].ended.source_msg_id` | text or null | `--verbose` | the extension's own id of the message |
-| `rows[].state` | text | by default | unread, unclaimed (unread, and no session gets it by itself any more), read, answered (read, and answered), expired or failed; for an event open, closed or acknowledged |
+| `rows[].state` | text | by default | unread, unclaimed (unread, and no session gets it by itself any more), read, answered (read, and answered), expired or failed |
 | `rows[].state_changed_at` | time | by default | when the state last changed |
 | `rows[].session` | text or null | by default | the session that has it, or that it is for while it is unread, by its address, or its id where none is known |
 | `rows[].unclaimed` | object or null | by default | why no session gets it by itself any more; null for any other |
-| `rows[].unclaimed.reason` | text | by default | broken_off: the turn in which a session had it was broken off; put_off: you chose Later at the question |
+| `rows[].unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
 | `rows[].unclaimed.session` | text or null | by default | the session it was with, by its address, or its id where none is known |
 | `rows[].unclaimed.since` | time | `--verbose` | since when |
 | `rows[].looked` | list | by default | the sessions that looked at it and do not have it |
@@ -695,11 +695,9 @@ List the inbox's unread and failed messages and the open action events.
 | `rows[].from_title` | text or null | by default | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
 | `rows[].to` | text | by default | the receiver as the list shows it |
 | `rows[].text` | text | by default | the first words |
-| `rows[].next` | object or null | by default | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
-| `rows[].next.action` | text | by default | next_turn, new_session, after, expires, retry or queued |
-| `rows[].next.at` | time or null | by default | when, for after, expires and retry |
-| `rows[].held` | text or null | by default | null, or hourly_limit: it would come in by itself, but its folder started as many such turns in the last hour as it may, so it comes in at the next turn or once the hour has passed |
-| `rows[].held_until` | time or null | by default | with held: when the hour has passed; else null |
+| `rows[].next` | object or null | by default | what nestbox does next with it; null when nobody gets it by itself, or when it has ended |
+| `rows[].next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual |
+| `rows[].next.at` | time or null | by default | when, where a time is known |
 | `rows[].text_truncated` | true or false | by default | whether text is only the start of body |
 
 ## `nestbox inbox read --json`
@@ -740,11 +738,11 @@ Show one message in full, with its state and history.
 | `ended.state` | text | by default | read, expired or deleted |
 | `ended.reason` | text | by default | why |
 | `ended.source_msg_id` | text or null | by default | the extension's own id of the message |
-| `state` | text | by default | unread, unclaimed (unread, and no session gets it by itself any more), read, answered (read, and answered), expired or failed; for an event open, closed or acknowledged |
+| `state` | text | by default | unread, unclaimed (unread, and no session gets it by itself any more), read, answered (read, and answered), expired or failed |
 | `state_changed_at` | time | by default | when the state last changed |
 | `session` | text or null | by default | the session that has it, or that it is for while it is unread, by its address, or its id where none is known |
 | `unclaimed` | object or null | by default | why no session gets it by itself any more; null for any other |
-| `unclaimed.reason` | text | by default | broken_off: the turn in which a session had it was broken off; put_off: you chose Later at the question |
+| `unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
 | `unclaimed.session` | text or null | by default | the session it was with, by its address, or its id where none is known |
 | `unclaimed.since` | time | by default | since when |
 | `looked` | list | by default | the sessions that looked at it and do not have it |
@@ -765,11 +763,9 @@ Show one message in full, with its state and history.
 | `from_title` | text or null | by default | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
 | `to` | text | by default | the receiver as the list shows it |
 | `text` | text | by default | the first words |
-| `next` | object or null | by default | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
-| `next.action` | text | by default | next_turn, new_session, after, expires, retry or queued |
-| `next.at` | time or null | by default | when, for after, expires and retry |
-| `held` | text or null | by default | null, or hourly_limit: it would come in by itself, but its folder started as many such turns in the last hour as it may, so it comes in at the next turn or once the hour has passed |
-| `held_until` | time or null | by default | with held: when the hour has passed; else null |
+| `next` | object or null | by default | what nestbox does next with it; null when nobody gets it by itself, or when it has ended |
+| `next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual |
+| `next.at` | time or null | by default | when, where a time is known |
 | `text_truncated` | true or false | by default | whether text is only the start of body |
 | `replies` | list | by default | the replies to it, the earliest first |
 | `replies[].id` | text | by default | the reply |
@@ -989,7 +985,7 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `folders[].permission_mode` | text or null | by default | the permission mode a new session starts in; one that a running session was switched to is not shown |
 | `folders[].sandbox` | text or null | by default | on or off |
 | `folders[].model` | text or null | by default | the model set, if one is |
-| `folders[].subscribe` | any | by default | its subscriptions, a list as folder.subscribe takes it |
+| `folders[].deliver` | any | by default | its delivery list in effect, as folder.deliver takes it |
 | `folders[].messaging` | text or null | by default | its messaging scope |
 | `folders[].inbound` | text or null | by default | Claude Code's crossSessionInbound, if it is set |
 | `folders[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
@@ -1110,7 +1106,6 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `unread_messages` | object or null | by default | messages left lying in the inbox |
 | `unread_messages.count` | number | by default | how many messages have been unread for longer than inbox.unread_warn_after |
 | `unread_messages.per_target` | object of number | `--verbose` | how many of them are for each address |
-| `long_claimed_messages` | number or null | by default | how many messages a session has had for longer than inbox.claim_warn_after, in a turn that has not ended |
 | `late_reports` | number or null | by default | how many extensions did not get their report in time |
 | `late_report_extensions` | list of text | `--verbose` | their names |
 | `extensions` | object or null | `--verbose` | the installed extensions; null when the nestbox that runs does not give it |

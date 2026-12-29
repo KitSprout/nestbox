@@ -1,7 +1,7 @@
 package main
 
-// The folder that subscribes to messages, for the turn steps: added, given
-// the subscription, sent a message by a session of the work folder (turn
+// The folder whose sessions get their messages, for the turn steps: added, given
+// its delivery list, a session of it sent a message by one of the work folder (turn
 // 5), and the message delivered at the start of a turn of one of its
 // sessions (turn 6), then removed.
 
@@ -14,22 +14,21 @@ import (
 	"time"
 )
 
-// subscribeValue is the folder's subscription as the settings command takes
-// it: messages sent to the folder or to its session, brought in at a turn's
-// start.
-const subscribeValue = "['messages']"
+// deliverValue is the folder's delivery list as the settings command takes
+// it: messages sent to a session, brought in at the start of a turn there.
+const deliverValue = "[{way = 'next_turn'}]"
 
-// mailSteps add the folder that subscribes and check its subscription.
+// mailSteps add the folder and give it its delivery list.
 func (l *live) mailSteps() []step {
 	return []step{
 		{name: "add " + mailName, args: []string{"add", l.p.Mail}, terminal: true, long: true, stop: true,
 			check: func(l *live, _ Result) []string { return l.waitState(mailName, "online") }},
-		{name: "subscribe " + mailName + " to messages", args: []string{"settings", "set", "folder.subscribe", subscribeValue,
-			"--folder", mailName}, terminal: true, stop: true, check: (*live).afterSubscribe},
+		{name: "have " + mailName + "'s messages come in", args: []string{"settings", "set", "folder.deliver", deliverValue,
+			"--folder", mailName}, terminal: true, stop: true, check: (*live).afterDeliver},
 	}
 }
 
-// removeMail removes the folder that subscribes once its turn is over.
+// removeMail removes the folder once its turn is over.
 func (l *live) removeMail() step {
 	return step{name: "remove " + mailName, args: []string{"remove", mailName, "--now"}, terminal: true, long: true,
 		check: func(l *live, _ Result) []string { return l.waitState(mailName, "") }}
@@ -44,7 +43,7 @@ type folderRow struct {
 		At     time.Time `json:"at"`
 		Action string    `json:"action"`
 	} `json:"expires"`
-	Subscribe []any `json:"subscribe"`
+	Deliver []any `json:"deliver"`
 }
 
 type foldersDoc struct {
@@ -67,32 +66,32 @@ func (d foldersDoc) find(short string) (folderRow, bool) {
 	return folderRow{}, false
 }
 
-// subscribes says whether a folder's subscription list holds the word.
-func (f folderRow) subscribes(word string) bool {
-	for _, it := range f.Subscribe {
-		if s, ok := it.(string); ok && s == word {
+// delivers says whether a folder's delivery list has an item for every message with the way.
+func (f folderRow) delivers(way string) bool {
+	for _, it := range f.Deliver {
+		if t, ok := it.(map[string]any); ok && len(t) == 1 && t["way"] == way {
 			return true
 		}
 	}
 	return false
 }
 
-// afterSubscribe: the folder list gives the folder's subscription.
-func (l *live) afterSubscribe(Result) []string {
-	out := l.pollFor(mailName+" subscribes to messages", func() (bool, string) {
+// afterDeliver: the folder list gives the folder's delivery list.
+func (l *live) afterDeliver(Result) []string {
+	out := l.pollFor(mailName+"'s messages come in", func() (bool, string) {
 		r := l.nestbox(l.context(), false, false, false, "folders", "--json")
 		if !ended(r) {
 			return false, "folders --json did not answer"
 		}
 		d, _ := parseFolders(r.Stdout)
 		f, ok := d.find(mailName)
-		return ok && f.subscribes("messages"), fmt.Sprintf("listed %v, subscribe %v", ok, f.Subscribe)
+		return ok && f.delivers("next_turn"), fmt.Sprintf("listed %v, deliver %v", ok, f.Deliver)
 	})
 	r, p := l.call(false, "folders", "--json")
 	if out = append(out, p...); ended(r) {
 		d, err := parseFolders(r.Stdout)
-		if f, ok := d.find(mailName); err != nil || !ok || !f.subscribes("messages") {
-			out = append(out, fmt.Sprintf("folders --json does not give %s subscribing to messages: %v", mailName, f.Subscribe))
+		if f, ok := d.find(mailName); err != nil || !ok || !f.delivers("next_turn") {
+			out = append(out, fmt.Sprintf("folders --json does not give %s with its delivery list: %v", mailName, f.Deliver))
 		}
 	}
 	return out

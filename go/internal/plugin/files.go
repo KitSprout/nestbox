@@ -60,7 +60,7 @@ type hookGroup struct {
 }
 
 // hookEvents are the hook events the plugin declares: those a module can
-// subscribe to. hookGroups says how each is registered.
+// ask to be told of. hookGroups says how each is registered.
 var hookEvents = []decl.HookEvent{
 	{Name: decl.HookSessionStart, Doc: "A session starts, or starts anew after it was resumed, cleared or compacted."},
 	{Name: decl.HookUserPromptSubmit, Doc: "A prompt was given to the session, before its turn starts."},

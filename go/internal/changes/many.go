@@ -180,6 +180,11 @@ func (m *Module) many(a stored.Many) (*many, error) {
 		if !sc.ByItems() { // items go into the list as it is then
 			c.Old = stored.InJSON(old)
 		}
+		if e.Set == nil { // no revert, which writes back what stood there
+			if err := core.SettingRefused(m.c, t.key.Name(), t.of(), values.Text(t.key, cur, t.folder), text); err != nil {
+				return nil, stored.Usage(t.key.Name() + ": " + err.Error() + ".")
+			}
+		}
 		if len(p.edits[t.file]) == 0 {
 			p.files = append(p.files, t.file)
 		}

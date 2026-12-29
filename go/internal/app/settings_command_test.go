@@ -91,25 +91,34 @@ func TestAnEmptyValueIsNoWayToTakeASettingOut(t *testing.T) {
 	}
 }
 
+// Items of the delivery lists that these tests set.
+const (
+	ofDocs  = `{ from = "docs", way = "next_turn" }`
+	replies = `{ kind = "reply", way = "automatic" }`
+	others  = `{ way = "ask_first" }`
+)
+
 // Adding an item to the list of a folder that follows the host gives it a list of its
 // own, which is said; undoing that has it follow the host again.
 func TestAnItemOfAFoldersListSaysThatItLeavesTheHosts(t *testing.T) {
 	m := newMenuHost(t)
-	const leaves = "From here on: journal has a list of its own and no longer follows defaults.subscribe"
+	const leaves = "From here on: journal has a list of its own and no longer follows defaults.deliver"
 	m.all(t, []typedSetting{
-		{command: "settings set defaults.subscribe --add messages", last: "defaults.subscribe is [messages]."},
-		{command: "settings set folder.subscribe --add events --folder journal", last: "folder.subscribe is [messages, events] for journal. " + leaves + "."},
-		{command: "settings set folder.subscribe --add direct --folder journal", last: "folder.subscribe is [messages, events, direct] for journal."},
-		{command: "settings set folder.subscribe --drop direct --folder journal", last: "folder.subscribe is [messages, events] for journal."},
+		{command: "settings set defaults.deliver --add '" + ofDocs + "'", last: "defaults.deliver is [" + ofDocs + "]."},
+		{command: "settings set folder.deliver --add '" + replies + "' --folder journal",
+			last: "folder.deliver is [" + ofDocs + ", " + replies + "] for journal. " + leaves + "."},
+		{command: "settings set folder.deliver --add '" + others + "' --folder journal",
+			last: "folder.deliver is [" + ofDocs + ", " + replies + ", " + others + "] for journal."},
+		{command: "settings set folder.deliver --drop '" + others + "' --folder journal", last: "folder.deliver is [" + ofDocs + ", " + replies + "] for journal."},
 	})
 	id := ""
 	for _, r := range m.records(t) {
-		if strings.HasSuffix(r.New, `"events"]`) && !strings.Contains(r.Old, "events") {
+		if strings.HasSuffix(r.New, replies+"]") && !strings.Contains(r.Old, replies) {
 			id = r.ID
 		}
 	}
 	m.all(t, []typedSetting{{command: "changes revert " + id}})
-	if s := m.file(t, m.Layout.FolderSettings()); strings.Contains(s, "subscribe") {
+	if s := m.file(t, m.Layout.FolderSettings()); strings.Contains(s, "deliver") {
 		t.Errorf("journal has a list of its own still:\n%s", s)
 	}
 }
@@ -156,10 +165,10 @@ func TestAPlaceOfClaudeCodesSettingIsGivenWhole(t *testing.T) {
 // first one makes the folder's list; undoing the second takes its own item alone.
 func TestUndoingAnItemLeavesTheOneOfAnotherChange(t *testing.T) {
 	m := newMenuHost(t)
-	m.all(t, []typedSetting{{command: "settings set defaults.subscribe --add messages"}})
+	m.all(t, []typedSetting{{command: "settings set defaults.deliver --add '" + ofDocs + "'"}})
 	var ids []string
-	for _, item := range []string{"events", "direct"} {
-		raw, _ := json.Marshal(map[string]any{"key": "folder.subscribe", "folder": "journal", "add": item})
+	for _, item := range []string{replies, others} {
+		raw, _ := json.Marshal(map[string]any{"key": "folder.deliver", "folder": "journal", "add": item})
 		var p change.Proposed
 		m.Decode(m.Tool("entry", "cse_e", coredecl.ToolPropose, change.ProposeArgs{Kind: changes.KindSetting, Content: raw}), &p)
 		ids = append(ids, p.ID)
@@ -171,20 +180,20 @@ func TestUndoingAnItemLeavesTheOneOfAnotherChange(t *testing.T) {
 			t.Errorf("change %d: %q", i+1, st.Outcome)
 		}
 	}
-	m.all(t, []typedSetting{{command: "changes revert " + ids[1], last: "folder.subscribe is [messages, events] for journal."}})
+	m.all(t, []typedSetting{{command: "changes revert " + ids[1], last: "folder.deliver is [" + ofDocs + ", " + replies + "] for journal."}})
 }
 
 // Undoing gives a folder's place back as it was: where it held nothing, the folder follows
 // the host again, however often it is undone.
 func TestUndoingHasAFolderFollowTheHostAgain(t *testing.T) {
-	for _, set := range []string{"folder.subscribe --add events", "folder.capacity 8"} {
+	for _, set := range []string{"folder.deliver --add '" + replies + "'", "folder.capacity 8"} {
 		m := newMenuHost(t)
-		m.all(t, []typedSetting{{command: "settings set defaults.subscribe --add messages"}, {command: "settings set defaults.capacity 4", answer: "y\n"},
+		m.all(t, []typedSetting{{command: "settings set defaults.deliver --add '" + ofDocs + "'"}, {command: "settings set defaults.capacity 4", answer: "y\n"},
 			{command: "settings set " + set + " --folder journal", answer: "y\n"}})
 		was := strings.Contains(set, "capacity")
 		for i := range 3 {
 			m.all(t, []typedSetting{{command: "changes revert " + m.records(t)[0].ID, answer: "y\n"}})
-			own := strings.Contains(m.file(t, m.Layout.FolderSettings()), map[bool]string{true: "capacity", false: "subscribe"}[was])
+			own := strings.Contains(m.file(t, m.Layout.FolderSettings()), map[bool]string{true: "capacity", false: "deliver"}[was])
 			if own != (i == 1) {
 				t.Errorf("%s, undone %d times: a value of its own %v", set, i+1, own)
 			}
@@ -211,16 +220,16 @@ func TestSeveralSettingsSayWhatOneSaysAndAreUndone(t *testing.T) {
 	m := newMenuHost(t)
 	const nested = `{"enabledPlugins":{"y@my":{"market":true}}}`
 	writeText(t, m.Layout.UserSettings(), nested)
-	raw := json.RawMessage(`{"changes":[{"key":"folder.subscribe","folder":"journal","add":"events"},{"target":"user","key_path":"enabledPlugins.y@my.market","remove":true}]}`)
+	raw := json.RawMessage(`{"changes":[{"key":"folder.deliver","folder":"journal","add":"{way = \"next_turn\"}"},{"target":"user","key_path":"enabledPlugins.y@my.market","remove":true}]}`)
 	var p change.Proposed
 	m.Decode(m.Tool("entry", "cse_e", coredecl.ToolPropose, change.ProposeArgs{Kind: changes.KindMany, Content: raw}), &p)
-	if !strings.Contains(p.Statement, "From here on: journal has a list of its own and no longer follows defaults.subscribe") {
+	if !strings.Contains(p.Statement, "From here on: journal has a list of its own and no longer follows defaults.deliver") {
 		t.Errorf("the text:\n%s", p.Statement)
 	}
 	m.Confirm("cse_e", p.ID)
 	m.Settle()
 	m.all(t, []typedSetting{{command: "changes revert " + p.ID, answer: "y\n"}})
-	if now := m.file(t, m.Layout.UserSettings()); !strings.Contains(now, `"y@my":{"market":true}`) || strings.Contains(m.file(t, m.Layout.FolderSettings()), "subscribe") {
+	if now := m.file(t, m.Layout.UserSettings()); !strings.Contains(now, `"y@my":{"market":true}`) || strings.Contains(m.file(t, m.Layout.FolderSettings()), "deliver") {
 		t.Errorf("the file:\n%s", now)
 	}
 }

@@ -432,7 +432,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	if a.Sending != nil && m.Messages.Send != "" { // else nobody was asked where its messages come in
 		if e := deliverAs(r, x.Name, a); e != nil {
-			return r.PrintError(failure("%s was changed, but the folders' subscriptions were not: %s; run 'nestbox extensions set %s' again",
+			return r.PrintError(failure("%s was changed, but the folders' delivery lists were not: %s; run 'nestbox extensions set %s' again",
 				x.Name, strings.TrimSuffix(e.Error(), "."), x.Name))
 		}
 	}
@@ -504,11 +504,11 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		if _, e := messagesReady(r, x.Name, "removed"); e != nil {
 			return r.PrintError(e)
 		}
-		// The folders' subscriptions that name it go once it is sure that it can be
+		// The items of the delivery lists that name it go once it is sure that it can be
 		// removed, and before it is.
 		before = func(string) *api.Error {
 			if e := deliver(r, x.Name, nil, "", "", false); e != nil {
-				return failure("%s was not removed: the folders' subscriptions that name it were not changed: %s", x.Name, strings.TrimSuffix(e.Error(), "."))
+				return failure("%s was not removed: the items of the delivery lists that name it were not changed: %s", x.Name, strings.TrimSuffix(e.Error(), "."))
 			}
 			return nil
 		}

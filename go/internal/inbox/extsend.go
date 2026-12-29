@@ -36,7 +36,6 @@ type (
 	DeliveryArgs  = extension.DeliveryArgs
 	DeliveryEdit  = extension.DeliveryEdit
 	DeliveryReply = extension.DeliveryReply
-	DeliveryWay   = extension.DeliveryWay
 )
 
 // refusedSend is a refusal as an extension's program gets it: exit 3, or 7
@@ -128,11 +127,8 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 		return t.Type == TargetSession && open && slices.Contains(m.called[a.From], t.Session)
 	}
 	if a.Person != nil && a.ReplyTo == "" {
-		// A person writes to a folder of this host, or the inbox's rules
-		// choose one.
-		d.MayReach = func(t Target) bool {
-			return t.Type == TargetFolder || t.Type == TargetHost || t.Type == TargetNone
-		}
+		// A person writes to a folder of this host, or to none.
+		d.MayReach = func(t Target) bool { return t.Type == TargetFolder || t.Type == TargetHost }
 	}
 	switch {
 	case a.ReplyTo != "" && a.Person != nil:
@@ -160,11 +156,6 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 		}
 		d.Kind, d.To = KindReply, orig.Source.ID
 		d.MayReach = func(Target) bool { return true }
-	case a.To == "" && len(sending.Folders) == 1:
-		d.To = sending.Folders[0]
-	case a.To == "":
-		badArgs(call, "Name the folder or session with --to: %s sends to %d folders.", a.From, len(sending.Folders))
-		return
 	}
 	out, err := m.write(d, true)
 	if err != nil {

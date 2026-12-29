@@ -42,11 +42,22 @@ func FormatOf(content []byte) (int, error) {
 	return schemaKey.decode(doc.Schema)
 }
 
-// Convert is content, the settings file f in the form from or stating no form,
+// Convert is Former.Convert for a file that stands alone, where nothing else of the
+// host is known: only the host's own file says whether the user was asked.
+func Convert(f File, content []byte, from int) ([]byte, []Note, error) {
+	w := Former{Form: from}
+	if doc, err := decodeDoc(strings.TrimPrefix(string(content), byteOrderMark)); err == nil && f == HostFile {
+		w.Asks = asksIn(doc)
+	}
+	return w.Convert(f, content)
+}
+
+// Convert is content, the settings file f in w's form or stating no form,
 // in the next form, and what of it could not be kept as it was. The keys that the
 // next form writes in another way are changed; comments and all else stay byte
 // for byte. Content that is no TOML is an error.
-func Convert(f File, content []byte, from int) ([]byte, []Note, error) {
+func (w Former) Convert(f File, content []byte) ([]byte, []Note, error) {
+	from := w.Form
 	form, err := FormatOf(content)
 	if err != nil {
 		return nil, nil, fmt.Errorf("not valid TOML: %w", err)
@@ -62,7 +73,9 @@ func Convert(f File, content []byte, from int) ([]byte, []Note, error) {
 		return nil, nil, fmt.Errorf("the format version cannot be changed in it (form %d: %v)", form, err)
 	}
 	src, marked := strings.CutPrefix(string(out), byteOrderMark)
-	src, notes := convertKeys(src, f, formerKeys[from])
+	src, notes := w.convertKeys(src, f, formerKeys[from])
+	src, more := w.withLists(src, f)
+	notes = append(notes, more...)
 	if marked {
 		src = byteOrderMark + src
 	}

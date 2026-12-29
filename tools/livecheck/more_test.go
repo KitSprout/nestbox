@@ -100,7 +100,7 @@ func TestExpiryProblems(t *testing.T) {
 	if p := expiryProblems(folderRow{Short: expireName}, r, 3*time.Minute); len(p) != 1 || !strings.Contains(p[0], "no expiry") {
 		t.Errorf("none: %v", p)
 	}
-	plain := "FOLDER    PATH  STATE    EXPIRES           ON EXPIRY  SUBSCRIBE\nexpiring  /tmp/x  enabled  2026-12-18 09:03  remove\n"
+	plain := "FOLDER    PATH  STATE    EXPIRES           ON EXPIRY  DELIVER\nexpiring  /tmp/x  enabled  2026-12-18 09:03  remove\n"
 	if p := rowWith(plain, expireName, "remove", "folders"); p != nil {
 		t.Errorf("the row: %v", p)
 	}
@@ -170,7 +170,7 @@ func TestManifestProblems(t *testing.T) {
 	}
 }
 
-// With --turns the mail folder is added and subscribed before turn 1,
+// With --turns the mail folder is added and given its delivery list before turn 1,
 // turn 5 sends to it from the work folder's session, turn 6 finds the
 // message delivered to a session of it, and it is removed before the backup.
 func TestTheMailFolderAndItsTurns(t *testing.T) {
@@ -178,7 +178,7 @@ func TestTheMailFolderAndItsTurns(t *testing.T) {
 	if code := l.Run(context.Background()); code != 0 {
 		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}
-	order := []string{"nestbox add " + l.p.Mail, "nestbox settings set folder.subscribe ['messages'] --folder mail",
+	order := []string{"nestbox add " + l.p.Mail, "nestbox settings set folder.deliver [{way = 'next_turn'}] --folder mail",
 		"nestbox folders --json", "nestbox sessions --folder entry --verbose --json", "nestbox sessions --folder work --verbose --json",
 		"nestbox inbox --folder mail --all --verbose --json", "nestbox sessions --folder mail --verbose --json", "nestbox inbox --all --verbose --json",
 		"nestbox remove mail --now", "nestbox settings set backup.destination", "nestbox disable work"}
@@ -206,7 +206,7 @@ func TestAMessageNotDeliveredFails(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	failed := strings.Join(l.failed, "\n")
-	for _, want := range []string{"turn 6: a session of mail gets the message at its turn's start: the message msg-01JF61MAIL is unread, not read",
+	for _, want := range []string{"turn 6: the session mail/1 gets the message at its turn's start: the message msg-01JF61MAIL is unread, not read",
 		"has no delivered step by nb-live/mail/1 after the message was written", "the session's transcript was not found"} {
 		if !strings.Contains(failed, want) {
 			t.Errorf("no failure saying %q:\n%s", want, failed)

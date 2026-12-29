@@ -1,7 +1,6 @@
 package plan
 
 import (
-	"cmp"
 	"slices"
 	"time"
 
@@ -180,9 +179,7 @@ func New(in Input) *Planner {
 		p.sessions[s.Address] = &s
 	}
 	p.msgs = slices.Clone(in.Messages)
-	slices.SortStableFunc(p.msgs, func(a, b Message) int {
-		return cmp.Or(a.Arrived.Compare(b.Arrived), cmp.Compare(a.ID, b.ID))
-	})
+	slices.SortStableFunc(p.msgs, func(a, b Message) int { return a.Arrived.Compare(b.Arrived) })
 	for i, m := range p.msgs {
 		p.at[m.ID] = i
 	}
@@ -537,3 +534,6 @@ func ids(list []Bring) []string {
 	}
 	return out
 }
+
+// Asked says that the item which decides for a message has the user asked about it.
+func (p *Planner) Asked(id string) bool { return p.decisions[id].way == items.AskFirst }
