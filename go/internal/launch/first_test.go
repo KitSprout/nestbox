@@ -1,6 +1,7 @@
 package launch_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -73,6 +74,7 @@ func TestTheSessionIsNamedWhileTheServiceIsStopped(t *testing.T) {
 	if got := w.holds(record); got != recordOfNone {
 		t.Fatalf("written while the service runs: %s", got)
 	}
+	w.put(record+".nestbox", "half") // of a warden that ended while it wrote
 	pid := w.h.Keeper.PID("web")
 	w.h.Keeper.Lingers = true
 	w.restartNow("web")
@@ -94,7 +96,7 @@ func TestTheSessionIsNamedWhileTheServiceIsStopped(t *testing.T) {
 		t.Errorf("left behind: %q", left)
 	}
 	// By when it is open is known once the folder is online.
-	if got := records.NamedFirst(w.c, "web"); got != (records.Named{Session: "cse_b"}) {
+	if got := records.NamedFirst(w.c, "web"); !maps.Equal(got, records.Named{"cse_b": {}}) {
 		t.Fatalf("named: %+v", got)
 	}
 	w.online("online")
@@ -102,12 +104,12 @@ func TestTheSessionIsNamedWhileTheServiceIsStopped(t *testing.T) {
 	w.h.Advance(time.Minute)
 	w.online("starting")
 	w.online("online")
-	if got := records.NamedFirst(w.c, "web"); got.Session != "cse_b" || !got.Until.Equal(until) {
+	if got := records.NamedFirst(w.c, "web"); len(got) != 1 || !got["cse_b"].Equal(until) {
 		t.Fatalf("online: %+v, want until %s", got, until)
 	}
 	w.c.Publish(facts.SetSession("cse_b", &facts.Session{ID: "cse_b", Folder: "web"}))
 	w.h.Settle()
-	if got := records.NamedFirst(w.c, "web"); got != (records.Named{}) {
+	if got := records.NamedFirst(w.c, "web"); len(got) != 0 {
 		t.Errorf("open: %+v", got)
 	}
 }
@@ -136,11 +138,25 @@ func TestTheSessionIsNamedOnceForEachStop(t *testing.T) {
 	w.put(record, recordOfA)
 	restarts := len(w.h.Keeper.Sent(ipc.TypeRestart))
 	w.restartNow("web")
-	if got := w.holds(record); got != recordOfA || records.NamedFirst(w.c, "web") != (records.Named{}) {
-		t.Errorf("with none to name: %s", got)
-	}
 	if got := len(w.h.Keeper.Sent(ipc.TypeRestart)); got != restarts+1 {
 		t.Errorf("a restart with none to name is no longer one step")
+	}
+	if got := w.holds(record); got != recordOfA {
+		t.Errorf("with none to name: %s", got)
+	}
+	if got := records.NamedFirst(w.c, "web"); len(got) != 1 {
+		t.Errorf("the session that did not open is forgotten and would be named again: %+v", got)
+	}
+	w.chosen["web"] = "cse_c"
+	w.restartNow("web")
+	if got := records.NamedFirst(w.c, "web"); len(got) != 2 {
+		t.Errorf("another one named forgets the first: %+v", got)
+	}
+	w.chosen["web"] = ""
+	w.h.Signal("web", "cse_c", "SessionStart", map[string]string{"source": "resume"})
+	w.h.Signal("web", "cse_b", "SessionStart", map[string]string{"source": "resume"})
+	if got := records.NamedFirst(w.c, "web"); len(got) != 0 {
+		t.Errorf("the user opened it: %+v", got)
 	}
 }
 
@@ -166,6 +182,11 @@ func TestARecordThatIsNotAsKnownIsLeftAlone(t *testing.T) {
 				w.t.Fatal(err)
 			}
 		},
+		"one that may not be written": func(w *world, record string) {
+			if err := os.Chmod(record, 0o400); err != nil {
+				w.t.Fatal(err)
+			}
+		},
 		"a version that has no such record": func(w *world, _ string) { w.first = claudecheck.No },
 	} {
 		w, record := firstWorld(t, recordOfNone)
@@ -185,7 +206,12 @@ func TestARecordThatIsNotAsKnownIsLeftAlone(t *testing.T) {
 		if i, err := os.Lstat(record); err == nil && i.Mode().String() != info {
 			t.Errorf("%s: it is %s, was %s", what, i.Mode(), info)
 		}
-		if got := records.NamedFirst(w.c, "web"); got != (records.Named{}) {
+		w.h.RestartKeeper() // the way on which the file is looked at whatever a restart is
+		w.h.Settle()
+		if got := w.holds(record); got != was {
+			t.Errorf("%s: after a boot %.200s, was %.200s", what, got, was)
+		}
+		if got := records.NamedFirst(w.c, "web"); len(got) != 0 {
 			t.Errorf("%s: %+v counts as named", what, got)
 		}
 	}
@@ -244,12 +270,12 @@ func TestTheWaitForTheSessionOutlastsACrash(t *testing.T) {
 	w, _ := firstWorld(t, recordOfNone)
 	w.restartNow("web")
 	w.online("online")
-	named := records.NamedFirst(w.c, "web")
+	named := maps.Clone(records.NamedFirst(w.c, "web"))
 	w.h.Keeper.Exit("web", 1)
 	w.h.Settle()
 	w.online("starting")
 	w.online("online")
-	if got := records.NamedFirst(w.c, "web"); got != named || got.Until.IsZero() {
+	if got := records.NamedFirst(w.c, "web"); !maps.Equal(got, named) || got["cse_b"].IsZero() {
 		t.Errorf("after a crash: %+v, was %+v", got, named)
 	}
 }

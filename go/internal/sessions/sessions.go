@@ -237,6 +237,7 @@ func (m *Module) onSignal(s core.Signal) {
 		}
 		users := hooktext.FromUserAfter(sig.Prompt, cv.tr.Box == activity.BoxAnswered || cv.tr.Box == activity.BoxShown)
 		cv.tr = activity.Apply(cv.tr, sig, now)
+		runEnded := cv.tr.RunEndedAt
 		signalledAfterRun(cv, activity.SignalTime(sig, now))
 		if sig.SessionID != "" {
 			cv.localID = sig.SessionID
@@ -248,8 +249,8 @@ func (m *Module) onSignal(s core.Signal) {
 		case s.Event == "SessionEnd" && sig.Reason != "clear" && sig.Reason != "resume":
 			cv.state = stateEnded
 			cv.endedAt = activity.SignalTime(sig, now)
-			run, told := m.c.Servers().State(cv.folder)
-			cv.tr.AtStop = told && run.State != ipc.StateRunning // heard after its service's end
+			cv.tr.AtStop = runEnded.IsZero() || endsWithRun(cv, runEnded)
+			m.stopFollows(cv.folder)
 			m.ending[cv.id] = cv
 		case cv.state != stateActive:
 			cv.state = stateActive // a resumed session

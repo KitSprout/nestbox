@@ -11,7 +11,7 @@ import (
 // names is what launch does once it has named the session of notes: until says by when it
 // is open, zero while that is not known.
 func (w *world) names(id string, until time.Time) {
-	w.named = map[string]records.Named{"notes": {Session: id, Until: until}}
+	w.named = map[string]records.Named{"notes": {id: until}}
 	w.c.Notify(core.NotifyFirstNamed, "notes")
 	w.h.Settle()
 }

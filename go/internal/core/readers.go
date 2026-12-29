@@ -56,7 +56,7 @@ func FirstChooser(fn func(folder string) (session string)) Part {
 	return Part{func(h *handle) { h.w.readers.First = fn }}
 }
 
-// FirstNamer contributes which one Claude Code was told of, and by when it is open.
+// FirstNamer contributes which ones Claude Code was told of, and by when each is open.
 func FirstNamer(fn func(folder string) records.Named) Part {
 	return Part{func(h *handle) { h.w.readers.Named = fn }}
 }

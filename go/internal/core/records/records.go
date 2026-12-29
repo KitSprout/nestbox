@@ -152,19 +152,17 @@ func FirstSession(c Core, folder string) string {
 	return ""
 }
 
-// Named is the session that Claude Code was told to take up first at the last start of a
-// folder's service, "" for none, and by when it is open; zero while the folder is not online.
-type Named struct {
-	Session string
-	Until   time.Time
-}
+// Named are the sessions that Claude Code was told to take up first at a start of a folder's
+// service and that are not open since, by when each is open; zero while the folder is not
+// online.
+type Named map[string]time.Time
 
-// NamedFirst is that session of the folder.
+// NamedFirst are those sessions of the folder.
 func NamedFirst(c Core, folder string) Named {
 	if r := c.Records().Named; r != nil {
 		return r(folder)
 	}
-	return Named{}
+	return nil
 }
 
 // WithLogin has answer answer the call once the login was read just now or waited for enough.

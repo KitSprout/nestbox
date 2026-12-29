@@ -11,9 +11,26 @@ import (
 // warden that ends in between leaves a service that the next one has started.
 
 // BetweenRuns contributes whether something is to be done for a folder between the end of
-// its service and the next start.
-func BetweenRuns(fn func(folder string) bool) Part {
-	return Part{func(h *handle) { h.w.between = append(h.w.between, fn) }}
+// its service and the next start, and what is done before the keeper is asked for a start
+// by itself, with the spec that it holds.
+func BetweenRuns(wants func(folder string) bool, start func(folder string)) Part {
+	return Part{func(h *handle) { h.w.between = append(h.w.between, betweenPart{wants, start}) }}
+}
+
+type betweenPart struct {
+	wants func(folder string) bool
+	start func(folder string)
+}
+
+// beforeStart has the modules do their part before a start of a service that does not run.
+func (w *Warden) beforeStart(of ipc.Service) {
+	folder, ok := of.Folder()
+	if !ok || w.serviceRuns(of) {
+		return
+	}
+	for _, p := range w.between {
+		w.handle("core.between", folder, func() { p.start(folder) })
+	}
 }
 
 const (
@@ -29,8 +46,8 @@ func (w *Warden) stopFirst(of ipc.Service) bool {
 		return ok && w.keeper.between[of] != 0
 	}
 	wants := false
-	for _, fn := range w.between {
-		w.handle("core.between", folder, func() { wants = wants || fn(folder) })
+	for _, p := range w.between {
+		w.handle("core.between", folder, func() { wants = wants || p.wants(folder) })
 	}
 	if !wants {
 		return false

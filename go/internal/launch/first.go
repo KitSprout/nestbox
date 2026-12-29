@@ -5,7 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecheck"
@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 )
 
@@ -26,13 +27,13 @@ import (
 // Claude Code's and not documented: one that is not as known is left alone, and the
 // session is open once the user opens it.
 
-// firstState is what is known of the session named at a folder's last start.
+// firstState is what is known of the sessions named at a folder's starts.
 type firstState struct {
+	// named are those not open since. One that did not open in time stays among them until
+	// the user opens it, so that it is not named at every start again.
 	named records.Named
 	// done: the file was looked at since the service last ran.
 	done bool
-	// ran is the service since, zero until it runs.
-	ran ipc.ServiceProc
 }
 
 // startFirst registers what names the session.
@@ -45,14 +46,23 @@ func (m *Module) startFirst(c core.Core) {
 		}
 		_, _, wants := m.wantsFirst(folder, spec, c.Facts().ClaudeInUse())
 		return wants
+	}, func(folder string) {
+		if spec, ok := c.Servers().Spec(folder); ok {
+			m.nameFirst(folder, spec, c.Facts().ClaudeInUse())
+		}
 	}))
 	c.Contribute(core.FirstNamer(func(folder string) records.Named {
 		if st := m.firsts[folder]; st != nil {
 			return st.named
 		}
-		return records.Named{}
+		return nil
 	}))
-	c.On(core.OnFact(facts.FactSession, core.Observe, m.firstOpens))
+	c.On(core.OnFact(facts.FactSession, core.Observe, func(ch facts.Change) {
+		if s, open := ch.New.(facts.Session); open {
+			m.firstOpens(s.Folder, s.ID)
+		}
+	}))
+	c.On(core.OnSignal("SessionStart", core.Observe, func(s core.Signal) { m.firstOpens(s.Folder, s.Session) })) // one whose end was not heard
 	for _, f := range []facts.ServiceFact{facts.FactService, facts.FactOnline} {
 		c.On(core.OnService(f, decl.HoldsSessions, core.Observe, m.firstRuns))
 	}
@@ -60,7 +70,7 @@ func (m *Module) startFirst(c core.Core) {
 
 func (m *Module) firstOf(folder string) *firstState {
 	if m.firsts[folder] == nil {
-		m.firsts[folder] = &firstState{}
+		m.firsts[folder] = &firstState{named: records.Named{}}
 	}
 	return m.firsts[folder]
 }
@@ -120,7 +130,7 @@ func (m *Module) nameFirst(folder string, spec ipc.LaunchSpec, version string) {
 	if st.done {
 		return
 	}
-	st.done, st.named = true, records.Named{}
+	st.done = true
 	defer m.c.Notify(core.NotifyFirstNamed, folder)
 	session, path, wants := m.wantsFirst(folder, spec, version)
 	if path == "" || session == "" {
@@ -138,7 +148,7 @@ func (m *Module) nameFirst(folder string, spec ipc.LaunchSpec, version string) {
 		}
 		return
 	}
-	st.named = records.Named{Session: session}
+	st.named[session] = time.Time{}
 	m.c.Log().Info("launch.first", "the session that is to be open first was named to Claude Code", "folder", folder, "session", session)
 }
 
@@ -151,25 +161,23 @@ func (m *Module) firstRuns(ch facts.Change) {
 		return
 	}
 	if p, told := m.c.Servers().State(folder); told && p.State == ipc.StateRunning {
-		if st.done { // the next stop is another one
-			st.done, st.ran = false, p
-		}
-		if p.PID != st.ran.PID && p.Restarts == st.ran.Restarts {
-			st.named = records.Named{} // not a crash but a restart, with none to name
-		}
-		st.ran = p
+		st.done = false // the next stop is another one
 	}
-	if v, is := ch.New.(facts.Verdict); is && v.State == stateOnline && st.named.Session != "" && st.named.Until.IsZero() {
-		st.named.Until = m.c.Now().Add(api.OnlineWait)
-		m.c.Notify(core.NotifyFirstNamed, folder)
+	if v, is := ch.New.(facts.Verdict); !is || v.State != stateOnline {
+		return
+	}
+	for session, until := range st.named {
+		if until.IsZero() {
+			st.named[session] = m.c.Now().Add(api.OnlineWait)
+			m.c.Notify(core.NotifyFirstNamed, folder)
+		}
 	}
 }
 
 // firstOpens ends the wait for a session that is open.
-func (m *Module) firstOpens(ch facts.Change) {
-	s, open := ch.New.(facts.Session)
-	if st := m.firsts[s.Folder]; open && st != nil && st.named.Session == s.ID {
-		st.named = records.Named{}
+func (m *Module) firstOpens(folder, session string) {
+	if st := m.firsts[folder]; st != nil {
+		delete(st.named, session)
 	}
 }
 
@@ -179,7 +187,7 @@ const stateOnline = "online"
 // pointerMost is more than such a file ever held.
 const pointerMost = 64 << 10
 
-var errNoFile = errors.New("it is not a file of its own")
+var errNoFile = errors.New("it is not a file of its own that may be written")
 
 // named is what the file at path holds and what it is to hold to name the session, nil
 // where it names it already.
@@ -188,7 +196,7 @@ func named(path, session string) (was, now []byte, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > pointerMost {
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o200 == 0 || info.Size() > pointerMost {
 		return nil, nil, errNoFile // a link, too: what it leads to is not Claude Code's alone
 	}
 	if was, err = os.ReadFile(path); err != nil {
@@ -216,7 +224,11 @@ func writeFirst(path, session string) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".nestbox-*")
+	beside := path + layout.Unfinished
+	if err := os.Remove(beside); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err // of a warden that ended in between
+	}
+	f, err := os.OpenFile(beside, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}

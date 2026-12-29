@@ -33,6 +33,17 @@ func (w *world) endsNow(id string) {
 	w.Signal("web", id, "SessionEnd", map[string]string{"reason": "other"})
 }
 
+// endedAt is an end that its hook could not tell and left in the spool.
+func (w *world) endedAt(id string, at time.Time) {
+	writeSpool(w.t, w.Layout, "s-"+id, "SessionEnd", at, id, map[string]any{"reason": "other"})
+}
+
+// startsAgain is the service with a process that starts now.
+func (w *world) startsAgain() {
+	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: servicePID + 1, Start: w.Clock.Now()})
+	w.Settle()
+}
+
 func (w *world) serviceStops() {
 	w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateStopped})
 	w.Settle()
@@ -90,8 +101,8 @@ func TestASessionOpenAtTheLastStopUnderItsAccountCountsAfterAnothersRun(t *testi
 	w.endsNow("cse_a")
 	w.serviceStops()
 	w.c.Publish(facts.SetAccount("bb"))
-	w.serviceUp()
-	w.Settle()
+	w.Advance(time.Second)
+	w.startsAgain()
 	w.Advance(5 * time.Hour)
 	w.serviceStops()
 	w.c.Publish(facts.SetAccount("aa"))
@@ -116,8 +127,7 @@ func TestASessionWhoseEndWasNotHeardWasOpenUntilTheStop(t *testing.T) {
 		"not resumed by the run since": {func(w *world) {
 			w.serviceStops()
 			w.Advance(time.Minute)
-			w.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: servicePID + 1, Start: w.Clock.Now()})
-			w.Settle()
+			w.startsAgain()
 			w.Advance(5 * time.Hour)
 		}, false},
 		"disabled": {func(w *world) {
@@ -132,6 +142,49 @@ func TestASessionWhoseEndWasNotHeardWasOpenUntilTheStop(t *testing.T) {
 		if n := len(w.c.Facts().Sessions("web")); n != 0 {
 			t.Fatalf("%s: %d sessions are still open", what, n)
 		}
+		if got := w.atStop("cse_a"); got != c.want {
+			t.Errorf("%s: %v", what, got)
+		}
+	}
+}
+
+// The end of a session is heard once its service, or the whole of nestbox, runs again.
+func TestAnEndHeardLateIsThatOfTheStop(t *testing.T) {
+	t.Parallel()
+	for what, c := range map[string]struct {
+		stops func(w *world, end func())
+		want  bool
+	}{
+		"by the next warden, before the keeper told of a service": {func(w *world, end func()) {
+			w.RestartKeeper()
+			w.c = w.v.c
+			end()
+		}, true},
+		"heard as nestbox stops": {func(w *world, end func()) {
+			end()
+			w.RestartKeeper()
+			w.c = w.v.c
+		}, true},
+		"once the service runs again": {func(w *world, end func()) {
+			at := w.Clock.Now()
+			w.serviceStops()
+			w.Advance(2 * time.Second)
+			w.startsAgain()
+			w.Advance(time.Second)
+			w.endedAt("cse_a", at)
+		}, true},
+		"of one that ended long before the stop": {func(w *world, end func()) {
+			at := w.Clock.Now()
+			w.Advance(10 * time.Minute)
+			w.serviceStops()
+			w.endedAt("cse_a", at)
+		}, false},
+	} {
+		w := newWorld(t, "2.1.352", nil)
+		w.starts("cse_a")
+		w.Advance(time.Minute)
+		c.stops(w, func() { w.endsNow("cse_a") })
+		w.Advance(5 * time.Minute)
 		if got := w.atStop("cse_a"); got != c.want {
 			t.Errorf("%s: %v", what, got)
 		}

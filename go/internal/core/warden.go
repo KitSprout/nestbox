@@ -172,8 +172,8 @@ type Warden struct {
 	turnTeller     func(folder string, opened bool) bool
 	settingChecks  []func(key, folder, was, now string) error
 	keepSink       KeepSink
-	between        []func(folder string) bool // whether a restart has something to do while the service is stopped
-	readers        records.Readers            // of what one module keeps and others need
+	between        []betweenPart   // whether a restart has something to do while the service is stopped
+	readers        records.Readers // of what one module keeps and others need
 	extensions     installed.Extensions
 	reportParts    []reportdoc.Contributor
 	reportAccounts func() reportdoc.Accounts
@@ -272,7 +272,7 @@ func New(o Options, mods ...Module) (*Warden, error) {
 	w.host = hostName(o.Host, keys, w.set)
 	w.changes = change.New(changeWarden{w})
 	w.servers = serverholder.New(serverholder.Options{Facts: &w.facts.Facts, Other: o.ServerHolder,
-		Keeper: serverholder.Keeper{Send: w.sendKeeper, PID: o.KeeperPID},
+		Keeper: serverholder.Keeper{Send: w.sendKeeper, PID: o.KeeperPID, Before: w.beforeStart},
 		Held:   func(of ipc.Service) bool { return len(w.holds[of]) > 0 },
 		First:  func() bool { return w.keeper.first != (ipc.Service{}) },
 		Post:   func(f func()) { w.post(func() { w.handle("core.server", "output", f) }) }})

@@ -455,9 +455,7 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 			continue // opened by hand
 		}
 		p := plan.Session{Address: address, Folder: s.Folder, Account: s.Organization, Open: s.Active, Archived: s.Gone, Stopped: s.Ended, Limit: met[s.ID], AtStop: s.OpenAtStop}
-		if n := named(s.Folder); n.Session == s.ID {
-			p.Awaited, p.AwaitedUntil = true, n.Until
-		}
+		p.AwaitedUntil, p.Awaited = named(s.Folder)[s.ID]
 		if n := len(s.Turns); n > 0 {
 			p.Turn, p.Before = s.Turns[n-1], s.Turns[:n-1]
 		}

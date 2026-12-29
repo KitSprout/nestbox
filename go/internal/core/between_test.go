@@ -22,7 +22,7 @@ func betweenHost(t *testing.T) (h *coretest.Harness, m *testModule, seen *[]stri
 	seen = &[]string{}
 	m = &testModule{name: "m"}
 	m.start = func(c core.Core) error {
-		c.Contribute(core.BetweenRuns(func(folder string) bool { return folder == "web" }))
+		c.Contribute(core.BetweenRuns(func(folder string) bool { return folder == "web" }, func(string) { *seen = append(*seen, "start") }))
 		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 			if folder == "web" {
 				d.Args = append(d.Args, exe)
@@ -99,5 +99,23 @@ func TestAServiceBetweenTwoRunsGoesByWhatIsWantedByThen(t *testing.T) {
 		if _, _, holds := h.Keeper.State(); len(holds) != 0 {
 			t.Errorf("%s: held for %v", what, holds)
 		}
+	}
+}
+
+// A start that a module asks for by itself.
+func TestWhatIsToBeDoneInBetweenIsDoneBeforeAStart(t *testing.T) {
+	h, m, seen := betweenHost(t)
+	m.c.Servers().Stop("web")
+	h.Settle()
+	*seen = nil
+	m.c.Servers().Start("web")
+	h.Settle()
+	if got := strings.Join(slices.Compact(*seen), ", "); got != "start, running" {
+		t.Errorf("a start: %s", got)
+	}
+	m.c.Servers().Start("web")
+	h.Settle()
+	if got := strings.Join(slices.Compact(*seen), ", "); got != "start, running" {
+		t.Errorf("of one that runs: %s", got)
 	}
 }
