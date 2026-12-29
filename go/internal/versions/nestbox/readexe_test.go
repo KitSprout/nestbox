@@ -33,9 +33,10 @@ func program(t *testing.T, body string) (exe string, started func() int) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { f.Close() })
+	next := clocktest.Lines(t, "the program to run and say what it started", func() (string, error) { return bufio.NewReader(f).ReadString('\n') })
 	return exe, func() int {
 		t.Helper()
-		line, _ := bufio.NewReader(f).ReadString('\n')
+		line := next()
 		pid, err := strconv.Atoi(strings.TrimSpace(line))
 		if err != nil || pid <= 1 {
 			t.Fatalf("no process id: %q", line)
@@ -81,7 +82,7 @@ func TestANewExecutableThatDoesNotAnswerIsEnded(t *testing.T) {
 			default:
 			}
 			end(clk, cancel)
-			if err := <-done; err == nil || err.Error() != exe+" version --json: signal: killed" {
+			if err := clocktest.Receive(t, "the end of the check", done); err == nil || err.Error() != exe+" version --json: signal: killed" {
 				t.Errorf("%v", err)
 			}
 			if runs(pid) {

@@ -77,6 +77,8 @@ func (b *base) Form() (Form, []string) {
 		return FormWords, b.words
 	case b.inner == reflect.TypeFor[bool]():
 		return FormSwitch, nil
+	case b.one && len(b.choices) > 0:
+		return FormChoice, b.choices
 	case b.inner == reflect.TypeFor[[]string](), b.inner == reflect.TypeFor[[]int]():
 		return FormList, nil
 	case len(b.choices) > 0:
@@ -156,3 +158,12 @@ func ParseTyped(k decl.Key, typed string) (string, error) {
 
 // Quoted is a text as a settings file writes it.
 func Quoted(s string) string { return quote(s) }
+
+// TextsOf are the texts of a value that is one text or a list of them, as TOML text.
+func TextsOf(text string) []string {
+	raw, err := parseValue(text)
+	if err != nil {
+		return nil
+	}
+	return textsOf(raw)
+}

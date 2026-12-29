@@ -63,6 +63,7 @@ func (p *parser) inbox(raw json.RawMessage, m *Manifest) *Inbox {
 	}
 	for _, k := range in.Kinds {
 		if k != KindPerson {
+			p.newer++
 			p.bad("inbox.kinds: %s", notKnown(fmt.Sprintf("the kind %q", k)))
 		}
 	}
@@ -79,6 +80,7 @@ func (p *parser) inbox(raw json.RawMessage, m *Manifest) *Inbox {
 		case f == "name":
 			p.bad("inbox.sender: name is always given and is not listed; the fields that may be are %s", strings.Join(SenderFields, ", "))
 		case !slices.Contains(SenderFields, f):
+			p.newer++
 			p.bad("inbox.sender: %s; the fields are %s", notKnown(fmt.Sprintf("the field %q", f)), strings.Join(SenderFields, ", "))
 		}
 	}

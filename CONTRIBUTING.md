@@ -25,6 +25,7 @@ Requirements: Go, the version `go/go.mod` names; Docker for the Linux run.
     cd go && go build -o ../build/nestbox .     # the program
     cd tools/gate && go run . auto              # every check, with only the tests the change selects
     cd tools/gate && go run . all               # every check and every test, the integration layer included
+    cd tools/gate && go run . all --no-race     # the same without the tests with race, which GitHub Actions runs
     cd tools/gate && go run . all --linux       # the same again in a Linux container
 
 The gate is the judge of a change: it exits 0 only when every step passed. Its steps (build and vet for macOS and

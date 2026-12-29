@@ -309,7 +309,7 @@ func TestAnUpdateDuringALoginRenewalWaitsForItsEnd(t *testing.T) {
 	warden := m.wardenPID()
 	m.confirmAtTerminal("update", "run")
 	waits := eventually(func() bool {
-		return strings.Contains(m.logLines("nestbox.upgrade"), "waits for the end of a login renewal")
+		return strings.Contains(m.logLines("nestbox.upgrade"), `"job":"login_renewal"`)
 	})
 	if pid := m.wardenPID(); !waits || pid != warden {
 		t.Errorf("the renewal's warden %d; now %d, the update waits %v\n%s", warden, pid, waits, m.logLines("nestbox.", "keeper."))

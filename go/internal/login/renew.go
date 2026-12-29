@@ -14,7 +14,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
-	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
@@ -74,12 +74,18 @@ func who(call *core.Call) (by, session string) {
 	return "a terminal on this host (nestbox login renew)", ""
 }
 
-// onUsageRead notes whether a usage read is under way (one runs at a time);
-// a renewal start that waits goes on once it ended.
-func (m *Module) onUsageRead(data any) {
-	m.usageRead, _ = data.(bool)
-	if !m.usageRead && m.waiting != nil {
-		w := m.waiting
+// jobs is the renewal under way.
+func (m *Module) jobs() []jobs.Job {
+	if m.ren == nil {
+		return nil
+	}
+	return []jobs.Job{{Name: jobs.LoginRenewal, Since: m.ren.since}}
+}
+
+// jobsChanged goes on with a renewal start that waits for a usage read once that
+// has ended.
+func (m *Module) jobsChanged() {
+	if w := m.waiting; w != nil && !core.JobRuns(m.c, jobs.UsageRead) {
 		m.waiting = nil
 		w.timer.Stop()
 		m.begin(w.call)
@@ -92,8 +98,8 @@ func (m *Module) onUsageRead(data any) {
 // the login file; during a switch of versions, which would cut the renewal
 // off, it is to be asked for again.
 func (m *Module) startOp(call *core.Call) {
-	if m.c.Facts().JobsWait() {
-		call.Wait(core.JobSwitch)
+	if core.JobRuns(m.c, jobs.Switch) {
+		call.Wait(jobs.Switch)
 		return
 	}
 	_, session := who(call)
@@ -111,7 +117,7 @@ func (m *Module) startOp(call *core.Call) {
 		return
 	}
 	call.Later()
-	if m.usageRead {
+	if core.JobRuns(m.c, jobs.UsageRead) {
 		w := &waitingStart{call: call}
 		w.timer = m.c.At(m.c.Now().Add(usageReadWait), core.Act, "login.renew_wait", func() {
 			if m.waiting == w {
@@ -147,8 +153,8 @@ type startOut struct {
 // begin takes the lock, then copies the login file and starts the login
 // command in a worker.
 func (m *Module) begin(call *core.Call) {
-	if m.c.Facts().JobsWait() { // it began while a usage read was waited for
-		call.Wait(core.JobSwitch)
+	if core.JobRuns(m.c, jobs.Switch) { // it began while a usage read was waited for
+		call.Wait(jobs.Switch)
 		return
 	}
 	by, session := who(call)
@@ -181,7 +187,7 @@ func (m *Module) begin(call *core.Call) {
 	r := &renewal{by: by, name: name, session: session, since: m.c.Now(), phase: phaseStarting, release: release, claude: claude,
 		beforeValid: m.state == StateValid, before: m.auth}
 	m.ren = r
-	m.c.Publish(facts.SetRestartBlock(Name, true))
+	core.JobsChanged(m.c)
 	m.c.Log().Info("login.renew", "a renewal begins", "by", by)
 	in := startIn{claude: claude, clk: m.c.Clock(), creds: credentialsPath(m.c.Layout()), secrets: m.c.Layout().Secrets(), now: m.c.Now()}
 	core.Go(m.c, "login.renew_start", urlWait+10*time.Second, in, doStart, func(out startOut, err error) {
@@ -256,7 +262,7 @@ func (m *Module) end(r *renewal) {
 	}
 	if m.ren == r {
 		m.ren = nil
-		m.c.Publish(facts.SetRestartBlock(Name, false))
+		core.JobsChanged(m.c)
 	}
 }
 

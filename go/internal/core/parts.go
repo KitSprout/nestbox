@@ -2,9 +2,11 @@ package core
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
@@ -123,4 +125,37 @@ func BeforeHello(name string, check func(ctx context.Context) error, after func(
 	return Part{func(h *handle) {
 		h.w.gates = append(h.w.gates, helloGate{module: h.module, name: name, check: check, after: after})
 	}}
+}
+
+// JobsUnderWay contributes which of the module's jobs are under way that may not be cut
+// short. The module says each beginning and end with JobsChanged.
+func JobsUnderWay(fn func() []jobs.Job) Part {
+	return Part{func(h *handle) { h.w.jobs.Add(h.module, fn) }}
+}
+
+// RestartsAfterJobs has the module's waiting restarts wait for the others' jobs too.
+func RestartsAfterJobs() Part { return Part{func(h *handle) { h.w.jobs.AfterOthers(h.module) }} }
+
+// Jobs are the jobs under way of every module but c's own, by their names.
+func Jobs(c Core) []jobs.Job {
+	h, ok := c.(*handle)
+	if !ok {
+		return nil
+	}
+	return h.w.jobs.Beside(h.module)
+}
+
+// JobRuns says whether a job of another module with one of the names is under way.
+func JobRuns(c Core, names ...string) bool {
+	return slices.ContainsFunc(Jobs(c), func(j jobs.Job) bool { return slices.Contains(names, j.Name) })
+}
+
+// JobsChanged tells every module that one of c's jobs began or ended.
+func JobsChanged(c Core) {
+	if h, ok := c.(*handle); ok {
+		c.Notify(jobs.Notify, h.module)
+		for of := range h.w.waits {
+			h.w.checkIdle(of)
+		}
+	}
 }

@@ -144,10 +144,6 @@ func (c *Call) Reply(data any) {
 	c.answer(r)
 }
 
-// JobSwitch is the name of a switch of versions, or of a new version on trial,
-// among the jobs that may not be cut short (Call.Wait).
-const JobSwitch = "switch"
-
 // Wait answers that nothing was done while job runs, which may not be cut
 // short: the request is to be sent again.
 func (c *Call) Wait(job string) { c.answer(api.Response{V: api.Version, OK: true, WaitingFor: job}) }
@@ -262,7 +258,11 @@ func (w *Warden) Request(c Caller, req api.Request, reply func(api.Response)) {
 	if req.Op == coredecl.OpSignal && (c.Class == decl.Hook || c.Hand) && !w.dbRefused() {
 		// Acknowledged when queued: the hook needs no answer and must
 		// not wait for the loop.
-		reply(api.Response{V: api.Version, OK: true})
+		r := api.Response{V: api.Version, OK: true}
+		if c.Event == decl.HookStop && w.turnTeller != nil && w.turnTeller(c.Folder, c.Background) {
+			r.Data = json.RawMessage(`{"tells":true}`) // coredecl.SignalReply
+		}
+		reply(r)
 		reply = func(api.Response) {}
 	}
 	w.post(func() { w.dispatch(c, req, reply) })

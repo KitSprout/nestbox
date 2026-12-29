@@ -88,7 +88,7 @@ func when(p change.Proposed) string {
 
 // another is a value that the key takes and does not have, "" where there is none.
 func (s *starts) another(k decl.Key) string {
-	try := []string{"true", "false", "auto", "off", "on", "idle", "now", "folder", "data", "plan", "worktree", "newname", "05:15", "7", "3m", "7h", "900h", "/backups"}
+	try := []string{"true", "false", "auto", "off", "on", "next_turn", "count", "once", "idle", "now", "folder", "data", "plan", "worktree", "newname", "05:15", "7", "3m", "7h", "900h", "/backups"}
 	if text := values.Text(k, s.c.Settings(), "web"); strings.HasPrefix(text, "[") {
 		try = []string{`["GH_TOKEN"]`, `["--verbose"]`, `[5]`, `["messages"]`, `[{from = "web", to = "docs"}]`, "[]"}
 	}

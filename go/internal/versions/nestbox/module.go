@@ -12,7 +12,6 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"net/http"
-	"os"
 	"time"
 
 	"nestbox/internal/api"
@@ -20,6 +19,8 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/installed"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/download"
@@ -30,7 +31,6 @@ import (
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
 	"nestbox/internal/versions/asked"
-	"nestbox/internal/versions/choice"
 	"nestbox/internal/versions/items"
 )
 
@@ -117,17 +117,16 @@ var (
 		events.Says("", "nestbox {version}'s executable is damaged ({why}) and its repair is retried.",
 			"If this stays, download nestbox again and run its 'install'."),
 		events.Doc("A nestbox version the host relies on is damaged and could not be repaired yet; nestbox tries again and closes the event once it is repaired."))
-	codeNameClash = events.Define("extension_name_clash", events.Action, events.Brief("{version} waits for {extension}"),
-		events.Says("", "nestbox {version} has a command of its own named {extension}, which an installed extension is named.",
-			"For each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."),
-		events.Doc("A new nestbox version has a top-level word that an installed extension is named. An update that keeps the services running does not switch to it, so that a script's 'nestbox <name> ...' never runs another command. Where the platform updates nestbox, and after an update that needs all services stopped, nestbox's own command wins; that update names the extension, which then rests. It closes once no extension has such a name, or when a later check no longer finds such a version to take."))
-	codeWaiting = events.Define("nestbox_update_waiting", events.Action, events.Brief("{version} needs 'nestbox update run'"),
+	codeWaiting = events.Define("nestbox_update_waiting", events.Action, events.Brief("{version} {waits}"),
 		events.Says("", waitingWhat, waitingToDo),
 		events.Says(formExtensions, waitingWhat, waitingToDo+waitingRest+"; the command lists them."),
 		events.Says(formFirst, waitingFirstWhat, waitingFirstToDo),
 		events.Says(formFirstExtensions, waitingFirstWhat, waitingFirstToDo+waitingRest+"; install names them."),
+		events.Says(formName, "nestbox {version} is available and has a command of its own named {extension}, which an installed extension is named.",
+			"For each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."),
 		events.Doc("A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. Where neither the new version nor a release between converts this host's data, the event names the version to install first. "+
-			"It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the older part of nestbox that made the stop necessary has restarted onto the version in use: the next check then takes the new version with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits."))
+			"It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the older part of nestbox that made the stop necessary has restarted onto the version in use: the next check then takes the new version with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits. "+
+			"A version that has a command named as an installed extension waits too, so that a script's 'nestbox <name> ...' never runs another command; that notice closes once no such extension is installed, or when a later check finds no such name."))
 	codeRefused = events.Define("nestbox_update_refused", events.Record, events.Brief("{version} refused"),
 		events.Says("", "nestbox {version} was not used ({reason}).", ""),
 		events.Doc("A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used, and the version in use stays. It is recorded once for each release and reason, and once more when another version of nestbox reads the release."))
@@ -143,6 +142,7 @@ const (
 	waitingFirstToDo = "Download nestbox {first} from {address} and run its 'install' first."
 	waitingRest      = " Extensions that do not run on it rest until they are updated"
 
+	formName            = "name"
 	formExtensions      = "extensions"
 	formFirst           = "first"
 	formFirstExtensions = "first_extensions"
@@ -229,6 +229,7 @@ type Part struct {
 	warnTimer, waitTimer *core.Timer
 	warned               bool
 	keeperAsked          bool
+	keeperRefused        bool                 // what it was asked for last
 	asked                *coredecl.UpdateArgs // update now's options, until the check under way ends
 	keeperRetry          bool                 // the next upgrade_keeper asks the keeper to forget its bad list
 	// wardenWaits is the placed version whose trial as the warden waits for
@@ -259,10 +260,9 @@ type Part struct {
 	specTimer *core.Timer
 	// first is the service judged for a version that is being started, nil when
 	// there is none; scale is WithTimerScale.
-	first *firstService
-	scale float64
-	// readsUsage says that a usage read runs.
-	readsUsage bool
+	first   *firstService
+	scale   float64
+	jobTold bool // the other modules were told of a switch that they wait for
 }
 
 // runningService is a service's process and the nestbox version whose plugin
@@ -328,7 +328,7 @@ func New(opts ...Option) *Part {
 // Declare lists the part's declarations.
 func (*Part) Declare(d *decl.Decl) {
 	d.Key(keyMode, keyTrial)
-	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused, codeNameClash, codeWaiting)
+	d.Code(codeCheckFailed, codeRolledBack, codeKeeperDelayed, codeFileRefused, codeDamaged, codeRefused, codeWaiting)
 	d.Op(decl.Op{Name: opSwitchBegin, Kind: decl.Action, AnyCommand: true, Args: SwitchArgs{}, Reply: SwitchReply{},
 		Doc: "Hand the switch of nestbox's version that 'nestbox install' has prepared to the keeper; only install asks for it. While a job runs that may not be cut short nothing is done, and the answer names it (waiting_for)."})
 	d.Op(progressOps...)
@@ -367,7 +367,7 @@ func (m *Part) source(cfg releases.Config) (*releases.Source, error) {
 // claude is asked for the Claude Code that an update needs.
 func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error {
 	m.c, m.rows, m.claude, m.started = c, rows, claude, c.Now()
-	m.first, m.readsUsage = nil, false
+	m.first, m.jobTold = nil, false
 	m.run, m.followers, m.taking, m.dropped, m.unsent, m.unsentOut, m.trialEndAsked = nil, nil, nil, "", 0, false, false
 	if err := m.load(); err != nil {
 		return err
@@ -396,7 +396,15 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	c.On(core.OnService(facts.FactService, decl.RunsClaudeCode, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnFact(facts.FactKeeper, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Act, func(facts.Change) { m.advance() }))
-	c.On(core.OnFact(facts.FactRestartBlock, core.Act, func(facts.Change) { m.advance() }))
+	c.Contribute(core.JobsUnderWay(m.jobs))
+	m.jobTold = len(m.jobs()) > 0 // whoever asks from now on finds it
+	c.On(core.OnNotify(jobs.Notify, core.Act, func(of any) {
+		if of != items.Module { // its own switch is not news to it
+			m.advance()
+			m.goOn()
+		}
+	}))
+	c.On(core.OnFact(facts.FactKeeper, core.Act, func(facts.Change) { m.tellJobs() }))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.advance() }))
 	// A hook program that stops running may be a damaged executable.
 	c.On(core.OnService(facts.FactPluginHealthy, decl.HoldsSessions, core.Act, func(ch facts.Change) {
@@ -407,8 +415,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	c.Handle(opSwitchBegin, m.switchBegin)
 	c.Handle(OpUpdateFollow, m.follow)
 	c.Handle(OpUpdateCancel, m.cancelRun)
-	c.On(core.OnNotify(core.NotifyUsageRead, core.Act, func(on any) { m.readsUsage, _ = on.(bool); m.goOn() }))
-	c.On(core.OnFact(facts.FactSwitch, core.Act, func(facts.Change) { m.switchChanged(); m.advance() }))
+	c.On(core.OnFact(facts.FactSwitch, core.Act, func(facts.Change) { m.switchChanged(); m.advance(); m.tellJobs() }))
 	c.On(core.OnFact(facts.FactNetwork, core.Act, func(facts.Change) { m.lookAtFirst() }))
 	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.lookAtFirst() }))
 	m.newWarden()
@@ -422,23 +429,12 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	m.switchChanged()
 	c.At(c.Now(), core.Act, "nestbox.first", m.chooseFirst)
 	c.At(c.Now(), core.Act, "nestbox.repair", m.repairCheck)
-	if m.platform() { // the platform switched already: its own command wins, and the user is told
-		in := checkIn{In: choice.In{Exts: core.Extensions(c)}, clk: c.Clock(), readExe: m.readExe}
-		core.Go(c, "nestbox.names", 0, in, func(ctx context.Context, in checkIn) ([]string, error) {
-			exe, err := os.Executable()
-			if err != nil {
-				return nil, err
-			}
-			says, err := in.readExe(ctx, in.clk, exe)
-			return in.Exts.Clashes(says.Words), err
-		}, func(names []string, err error) {
-			if err != nil { // the event stays as it is
-				c.Log().WarnErr("nestbox.names", err, "the names of nestbox's own commands could not be read")
-				return
-			}
-			m.judgeClash(c.Version(), names)
-		})
-	}
+	c.At(c.Now(), core.Act, "nestbox.clash", func() {
+		if m.clashGone(); m.off() {
+			m.closeClash(func(events.Event) bool { return true })
+		}
+	})
+	c.On(core.OnNotify(installed.NotifyChanged, core.Observe, func(any) { m.clashGone() }))
 	m.scheduleCheck()
 	return nil
 }

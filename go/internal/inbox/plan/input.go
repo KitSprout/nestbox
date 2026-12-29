@@ -202,6 +202,8 @@ type Session struct {
 	LineLost, BoxLost, ServiceStarted time.Time
 	// Looked says that the inbox was listed or read there in this turn.
 	Looked bool
+	// LookedAtEvents says that the events were listed there in this turn.
+	LookedAtEvents bool
 }
 
 // Status is what a session does, by Claude Code's own record; "" where the

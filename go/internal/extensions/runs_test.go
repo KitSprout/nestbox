@@ -337,7 +337,9 @@ func TestWhatRunsOfAnExtensionIsKnown(t *testing.T) {
 	if why == nil || why.Error() != "'nestbox acts look' still runs" {
 		t.Errorf("%v", why)
 	}
-	if _, e := w.run(coretest.Terminal(), true, extension.RunArgs{Extension: "acts", Command: "look"}); e != nil {
+	gone := coretest.Terminal()
+	gone.PID = 1 << 30 // above what any system gives out: the real processes are asked
+	if _, e := w.run(gone, true, extension.RunArgs{Extension: "acts", Command: "look"}); e != nil {
 		t.Fatal(e)
 	}
 	w.Call(tool, false, extension.OpRunEnded, extension.RunEndedArgs{Extension: "acts", Run: second})
