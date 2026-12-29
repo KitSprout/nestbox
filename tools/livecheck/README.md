@@ -281,6 +281,8 @@ run's folders, which the clean-up removes.
 
 - Every exit code is 0, but those of the extension's send to the entry and of what a program without a terminal may not do,
   which are 3.
+- Each restart of `work` gives it another `last_restart` in the status, and the new process is online: until then the one
+  before still answers. The status gives that time in whole seconds, so the next restart is ordered once that second is over.
 - The entry and the added folder are online within the online wait after install, add, enable, restart, the
   second install and the system service's start; the folder is disabled after disable and gone after remove.
 - The expiry, the settings and the report as JSON, a program without a terminal, the extension's messages,
