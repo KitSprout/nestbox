@@ -203,7 +203,7 @@ func TestTheFoldersWhoseMessagesWaitForASessionAreNamed(t *testing.T) {
 		settings.FoldersFile: []byte("[[folder]]\nshort = \"web\"\n[[folder]]\nshort = \"docs\"\nsubscribe = [\"direct\"]\n[[folder]]\nshort = \"api\"\nsubscribe = [{from = \"web\"}]\n[[folder]]\nshort = \"ops\"\n"),
 	}, []settings.OwnList{{Folder: "ops", Session: "ops/2", Items: []any{"messages"}}, {Folder: "web", Session: "web/1", Items: []any{"direct", map[string]any{"from": "docs"}}}}, nil)
 	if !w.Asks || len(notes) != 4 || !strings.Contains(notes[1].Text, "had asked for all of it: ops/2.") || !strings.Contains(notes[0].Text, "In web and api they wait in the inbox now until an item names a session: ") ||
-		!strings.Contains(notes[2].Text, "no longer after 12h ") || !strings.Contains(notes[3].Text, "your turn in the entry, each once") {
+		!strings.Contains(notes[2].Text, "no longer after 12h ") || !strings.Contains(notes[3].Text, "shows them to you in your turns in the entry, each once") {
 		t.Errorf("%+v", notes)
 	}
 }

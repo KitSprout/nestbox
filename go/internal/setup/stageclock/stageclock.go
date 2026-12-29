@@ -24,13 +24,14 @@ type Clock struct {
 
 // Over says whether the switch, which stands as j now, has worked at its stage
 // for as long as it may: Limit, in a conversion the limit of each release on the
-// way besides, and on trial the time of that.
+// way besides, and on trial, of the warden or in an automatic update of the keeper too,
+// the time of that.
 func (c *Clock) Over(j *switchlog.Journal, now time.Time) (limit time.Duration, over bool) {
 	at := j.ID + " " + j.Stage
 	limit = Limit
 	if t := j.Trial; t != nil {
 		at += fmt.Sprint(" ", t.Attempts)
-		if j.Stage == switchlog.StageWarden {
+		if j.Stage == switchlog.StageWarden || j.Stage == switchlog.StageStart && j.Caller == switchlog.CallerAutomatic {
 			limit += time.Duration(t.Seconds) * time.Second
 		}
 	}

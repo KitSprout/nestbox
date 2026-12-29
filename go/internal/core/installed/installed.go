@@ -65,6 +65,10 @@ type Extensions interface {
 	// something the module handed to the extension and that waits for its word, or was the
 	// last to get one.
 	AcknowledgedBy(take func(name, id string, said ack.Said) (known bool))
+	// ProgressedBy takes how far a message has come that an extension carries to one of
+	// its targets; the inbox does at its start. handed is false for a message that was not
+	// handed to the extension for one.
+	ProgressedBy(take func(tx *store.Tx, name, id, state, note string) (handed bool, err error))
 }
 
 // Known is what was read last. It is asked in the loop and looks at no file.
@@ -81,6 +85,10 @@ type Known interface {
 	// no messages; one whose record cannot be read is not gone, and none is while
 	// their folder could not be listed.
 	Gone(name string) bool
+	// Schemes are the kinds of target that the manifest of the extension name declares
+	// now, also while it rests; known is false while that cannot be said, because the
+	// manifest does not read or its inbox is passed over.
+	Schemes(name string) (schemes []manifest.Scheme, known bool)
 	// Reporters are the extensions whose report is turned on, with what was
 	// chosen; unread are those whose record cannot be read.
 	Reporters() (on map[string]manifest.ReportChoice, unread []string)

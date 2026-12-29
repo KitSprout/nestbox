@@ -19,6 +19,7 @@ import (
 const (
 	sourceNestbox = "nestbox"
 	sourceSession = "session"
+	sourceFolder  = "folder"
 	sourcePerson  = "person"
 	targetHost    = "host"
 	targetNone    = "none"
@@ -161,7 +162,7 @@ type Status struct {
 	Notices       []string `json:"-"`
 	TargetRemoved bool     `json:"target_removed,omitempty" doc:"whether its folder has left the list"`
 	// Remote is the progress of a message to a person; nil for any other.
-	Remote *Remote `json:"remote" doc:"for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, read, done, answered or failed), at and note; null for any other"`
+	Remote *Remote `json:"remote" doc:"for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, unclaimed, read, done, answered or failed), at and note; null for any other"`
 	Steps  []Step  `json:"history,omitempty" doc:"what happened to it, the earliest first"`
 }
 
@@ -274,6 +275,21 @@ func FromText(m Message) string {
 		return m.Source.Address
 	case m.Source.Type == sourceSession && m.Source.ID != "":
 		return "session " + m.Source.ID
+	}
+	return m.Source.ID
+}
+
+// ShortSender names the sender by the name alone, for a line in a session of this
+// host: a session or a folder without the host, an extension, a person.
+func ShortSender(m Message) string {
+	switch m.Source.Type {
+	case sourceSession, sourceFolder:
+		if _, name, ok := strings.Cut(m.Source.Address, "/"); ok {
+			return name
+		}
+		return FromText(m)
+	case sourceNestbox:
+		return "nestbox"
 	}
 	return m.Source.ID
 }

@@ -1108,17 +1108,45 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.updateNow()
 	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.open("extension_name_clash") != 1 || e.nestboxUpdate()["last_outcome"] != api.OutcomeWaiting {
-		t.Fatalf("with a clash: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.open("nestbox_update_waiting") != 1 || e.nestboxUpdate()["last_outcome"] != api.OutcomeWaiting {
+		t.Fatalf("with a clash: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("nestbox_update_waiting"), e.nestboxUpdate())
 	}
 	if err := coretest.RemoveExtension(e.Layout, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	core.Extensions(e.m.c).Changed("notes")
+	if e.Settle(); e.open("nestbox_update_waiting") != 0 {
+		t.Fatal("the notice stays without the extension")
+	}
 	e.updateNow()
 	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 0 {
-		t.Fatalf("after the removal: %d upgrades, %d open", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"))
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("nestbox_update_waiting") != 0 {
+		t.Fatalf("after the removal: %d upgrades, %d open", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("nestbox_update_waiting"))
+	}
+}
+
+// The notice says what to do, and goes when nestbox is no longer to look for its updates.
+func TestTheNoticeOfAVersionThatWaitsForAnExtensionsName(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	if err := e.install("notes", extension.Record{}); err != nil {
+		t.Fatal(err)
+	}
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.updateNow()
+	e.Settle()
+	open := slices.DeleteFunc(e.Events(false), func(ev events.Event) bool { return ev.Code != "nestbox_update_waiting" })
+	if len(open) != 1 || open[0].Brief != "1.1.0 waits for notes" || open[0].Text() != "nestbox 1.1.0 is available and has a command of its own named notes, which an installed extension is named: "+
+		"for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>." {
+		t.Fatalf("%+v", open)
+	}
+	e.Restart()
+	if e.Settle(); e.open("nestbox_update_waiting") != 1 {
+		t.Fatal("closed by a restart")
+	}
+	e.w.set("nestbox = \"off\"\n")
+	if e.Settle(); e.open("nestbox_update_waiting") != 0 {
+		t.Error("open with the updates turned off")
 	}
 }
 
@@ -1131,8 +1159,8 @@ func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.updateRun(coredecl.UpdateArgs{NoTrial: true})
 	e.Settle()
-	if e.open("extension_name_clash") != 1 || e.m.optsFor("1.1.0").NoTrial {
-		t.Fatalf("with a clash: %d open, %+v", e.open("extension_name_clash"), e.m.optsFor("1.1.0"))
+	if e.open("nestbox_update_waiting") != 1 || e.m.optsFor("1.1.0").NoTrial {
+		t.Fatalf("with a clash: %d open, %+v", e.open("nestbox_update_waiting"), e.m.optsFor("1.1.0"))
 	}
 	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
 		says, err := fakeReadExe(ctx, clk, exe)
@@ -1140,8 +1168,8 @@ func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	}
 	e.updateNow()
 	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeNewVersion {
-		t.Fatalf("without its commands: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("nestbox_update_waiting") != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeNewVersion {
+		t.Fatalf("without its commands: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("nestbox_update_waiting"), e.nestboxUpdate())
 	}
 }
 

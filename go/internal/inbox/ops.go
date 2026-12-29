@@ -171,6 +171,7 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 	if a.All {
 		slices.Reverse(rows)
 	}
+	m.looks(call)
 	call.Reply(ListReply{Messages: rows, Total: len(rows), Offer: offer})
 }
 
@@ -282,6 +283,7 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 	if !ok {
 		return
 	}
+	m.looks(call)
 	var next *extension.Next
 	why, given := "", ""
 	_ = m.c.Tx(func(tx *store.Tx) error {

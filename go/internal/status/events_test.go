@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/status"
 	"nestbox/internal/store"
@@ -325,4 +326,30 @@ func TestAnEventMarkedHandledByASessionNamesItByItsAddress(t *testing.T) {
 	if err := json.Unmarshal(h.Public(status.OpEvents, status.EventsArgs{All: true}, false), &got); err != nil || got.Rows[0].MarkedBy != "box/web/1" {
 		t.Errorf("%v %+v", err, got)
 	}
+}
+
+// The inbox is told which session of a service was given the list, for its notice of events.
+func TestASessionThatListsTheEventsIsNamed(t *testing.T) {
+	var got []any
+	seen := &listener{on: func(v any) { got = append(got, v) }}
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, status.New(), seen)
+	h.Settle()
+	h.Call(coretest.Terminal(), false, status.OpEvents, status.EventsArgs{})
+	toolText(t, h, "events_list", map[string]bool{})
+	command := coretest.Terminal()
+	command.RunFolder, command.RunSession = "web", "cse_2"
+	h.Call(command, false, status.OpEvents, status.EventsArgs{})
+	h.Settle()
+	if len(got) != 2 || got[0] == "" || got[1] != "cse_2" {
+		t.Errorf("%q", got)
+	}
+}
+
+type listener struct{ on func(any) }
+
+func (*listener) Name() string       { return "listener" }
+func (*listener) Declare(*decl.Decl) {}
+func (l *listener) Start(c core.Core) error {
+	c.On(core.OnNotify(core.NotifyEventsListed, core.Observe, l.on))
+	return nil
 }

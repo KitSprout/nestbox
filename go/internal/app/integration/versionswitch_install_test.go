@@ -21,8 +21,10 @@ func (o *older) atTerminal(v string) <-chan result {
 	c := o.version(v)
 	done := make(chan result, 1)
 	go func() {
+		r := result{code: -1}
+		defer func() { done <- r }() // also where onTerminal has failed the test, which ends this goroutine
 		out, code := c.onTerminal("install")
-		done <- result{stdout: unwrapped(stripEscapes(out)), code: code}
+		r = result{stdout: unwrapped(stripEscapes(out)), code: code}
 	}()
 	return done
 }

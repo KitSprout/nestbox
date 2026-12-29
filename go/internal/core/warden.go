@@ -169,6 +169,7 @@ type Warden struct {
 	hello          helloState
 	impactParts    []ImpactContributor
 	settingParts   []func(key, folder string) string
+	turnTeller     func(folder string, opened bool) bool
 	settingChecks  []func(key, folder, was, now string) error
 	keepSink       KeepSink
 	readers        records.Readers // of what one module keeps and others need

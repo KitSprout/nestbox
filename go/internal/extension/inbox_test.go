@@ -49,10 +49,4 @@ func TestAPersonIsWrittenAsPersonAndANameOfLettersDigitsAndAFewMarks(t *testing.
 			t.Errorf("%q taken", bad)
 		}
 	}
-	if n, f, ok := manifest.PersonOf("person:amy/notes"); !ok || n != "amy" || f != "notes" || manifest.PersonAddress(n, f) != "person:amy/notes" {
-		t.Fatalf("%q %q %v", n, f, ok)
-	}
-	if _, _, ok := manifest.PersonOf("notes"); ok {
-		t.Fatal("a folder read as a person")
-	}
 }

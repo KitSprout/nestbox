@@ -2,6 +2,7 @@ package launch_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -460,10 +461,22 @@ func (r *room) byHand(folder string) int {
 // by hand, is never stopped, and neither is anything while it is there.
 func TestNothingIsStoppedWhereAnotherProcessHasTheID(t *testing.T) {
 	t.Parallel()
-	r := newRoom(t, fakeclaude.Control{}, "alpha")
+	r := newRoom(t, fakeclaude.Control{Background: &fakeclaude.Session{Transcript: true}}, "alpha")
 	s := r.open("alpha", "")
 	mine := r.byHand("alpha")
 	config := r.h.Layout.ConfigDir
+	// Until its first turn is over it writes its record anew. The prompt is in its
+	// transcript once the record says busy.
+	record := func() (is struct{ SessionID, Status string }) {
+		b, _ := os.ReadFile(filepath.Join(config, "sessions", strconv.Itoa(mine)+".json"))
+		_ = json.Unmarshal(b, &is)
+		return is
+	}
+	eventually(t, "its first turn", func() bool {
+		said, _ := filepath.Glob(filepath.Join(config, "projects", "*", record().SessionID+".jsonl"))
+		return record().SessionID != "" && len(said) == 1
+	})
+	eventually(t, "the end of it", func() bool { return record().Status == "idle" })
 	b, err := os.ReadFile(filepath.Join(config, "sessions", strconv.Itoa(s.PID)+".json"))
 	if err != nil {
 		t.Fatal(err)
