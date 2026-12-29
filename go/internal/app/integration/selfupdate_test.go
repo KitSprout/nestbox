@@ -22,7 +22,7 @@ import (
 const selfUpdateScale = "0.1"
 
 // selfUpdateWardenScale is the warden's: its first health request comes at
-// 6 s, well inside the new keeper's own 30 s watchdog, and a service that
+// 6 s, well inside the new keeper's own 30 s watch on it, and a service that
 // starts slowly on a loaded host (a freshly written executable is checked
 // by the system on its first run) is not yet judged by the 36 s the online
 // wait has become.

@@ -20,7 +20,7 @@ import (
 	"nestbox/internal/switchlog"
 )
 
-// fakeWarden is a new warden executable placed where an upgrade expects it,
+// fakeWarden is a new warden executable placed where a version stands,
 // <data>/versions/nestbox/<ver>/nestbox: a hard link to this test binary
 // (keptLinks), which notes each start and does what the mode file says
 // (placedWarden in main_test.go), so the test plays that warden through the
@@ -153,19 +153,16 @@ func TestALinkElsewhereNamesNoWarden(t *testing.T) {
 	for name, target := range map[string]func(l layout.Layout) string{
 		"a program beside the versions":   func(l layout.Layout) string { return filepath.Join(l.Home, "nestbox") },
 		"a version of the earlier form":   func(l layout.Layout) string { return l.NestboxExe("0.4.1") },
-		"a version that is not there":     func(l layout.Layout) string { return l.NestboxExe("0.5.7") + ".gone" },
 		"a program in a version's folder": func(l layout.Layout) string { return filepath.Join(l.NestboxDir("0.5.7"), "other") },
 	} {
 		l := newLayout(t)
 		k, _ := quietKeeper(l)
 		k.cfg.WardenExe = ownExe(t)
 		exe := target(l)
-		if !strings.HasSuffix(exe, ".gone") {
-			if err := os.MkdirAll(filepath.Dir(exe), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			writeExecutable(t, exe, []byte("#!/bin/sh\n"), 0o700)
+		if err := os.MkdirAll(filepath.Dir(exe), 0o700); err != nil {
+			t.Fatal(err)
 		}
+		writeExecutable(t, exe, []byte("#!/bin/sh\n"), 0o700)
 		repoint(t, l.Bin(), exe)
 		if got, v := k.knownGood(); got != ownExe(t) || v != k.cfg.Version {
 			t.Errorf("%s: %s of version %s", name, got, v)
@@ -174,20 +171,36 @@ func TestALinkElsewhereNamesNoWarden(t *testing.T) {
 }
 
 // The new version's keeper starts its own executable whether or not the link could be
-// moved yet.
+// moved yet, however it came to the switch.
 func TestTheKeeperOfASwitchKeepsItsOwnWarden(t *testing.T) {
 	t.Parallel()
-	l := switchHost(t)
-	before := placeWarden(t, l, "0.5.7")
-	repoint(t, l.Bin(), before.exe)
-	k, _ := quietKeeper(l)
-	k.cfg.Version, k.cfg.WardenExe = switchTo, l.NestboxExe(switchTo)
-	if _, v := k.knownGood(); v != "0.5.7" {
-		t.Fatalf("before the switch the known-good warden is %s", v)
-	}
-	k.ownOnly = true
-	if exe, v := k.knownGood(); v != switchTo || exe != resolved(t, l.NestboxExe(switchTo)) {
-		t.Errorf("in the switch it is %s, %s", v, exe)
+	for name, change := range map[string]func(*switchlog.Journal){
+		"it goes on with the start": handedOver,
+		"it had succeeded":          func(j *switchlog.Journal) { j.Stage, j.Driver = switchlog.StageDone, goneDriver() },
+		"it is given up": func(j *switchlog.Journal) {
+			byInstall(j)
+			j.Kind, j.Stage, j.Driver = switchlog.KindRolling, switchlog.StageStart, goneDriver()
+			j.Trial = &switchlog.Trial{Attempts: trialFailLimit, Failures: make([]switchlog.Failure, trialFailLimit)}
+		},
+	} {
+		l := switchHost(t)
+		repoint(t, l.Bin(), placeWarden(t, l, "0.5.7").exe)
+		if err := putFile(filepath.Join(l.Bin()+".switch", "in the way"), ""); err != nil {
+			t.Fatal(err)
+		}
+		k, _ := quietKeeper(l)
+		k.cfg.Version, k.cfg.WardenExe = switchTo, l.NestboxExe(switchTo)
+		k.cfg.Exec = func(string, []string, []string) error { return nil }
+		if _, v := k.knownGood(); v != "0.5.7" {
+			t.Fatalf("%s: before it the known-good warden is %s", name, v)
+		}
+		writeJournal(t, l, aSwitch(change))
+		k.open(nil)
+		k.settleSwitch()
+		k.stopHealthWatch()
+		if exe, v := k.knownGood(); v != switchTo || exe != resolved(t, l.NestboxExe(switchTo)) {
+			t.Errorf("%s: the known-good warden is %s, %s", name, v, exe)
+		}
 	}
 }
 
@@ -202,6 +215,7 @@ func TestAKnownGoodWardenThatCannotBeUsed(t *testing.T) {
 		spoil   func(fw fakeWarden) error
 		refused bool // by its check; else it could not be started
 	}{
+		"gone":             {func(fw fakeWarden) error { return os.Remove(fw.exe) }, true},
 		"group-writable":   {func(fw fakeWarden) error { return os.Chmod(fw.exe, 0o720) }, true},
 		"not executable":   {func(fw fakeWarden) error { return os.Chmod(fw.exe, 0o600) }, true},
 		"interpreter gone": {func(fw fakeWarden) error { return os.WriteFile(fw.exe, []byte("#!/nonexistent/sh\n"), 0o700) }, false},
@@ -220,7 +234,9 @@ func TestAKnownGoodWardenThatCannotBeUsed(t *testing.T) {
 				t.Fatal(err)
 			}
 			h.endWarden() // it starts again at once
-			h.hello()
+			if m := h.hello(); m.KnownGoodWarden != harnessVersion {
+				t.Errorf("its own warden is told that %s is the known-good one", m.KnownGoodWarden)
+			}
 			if tc.refused {
 				if m := h.waitMsg(ipc.TypePendingRecords); m.Records[0].Kind != ipc.RecordWardenFileRefused || m.Records[0].Version != "0.5.7" {
 					t.Errorf("the records: %+v", m.Records)
@@ -239,6 +255,15 @@ func TestAKnownGoodWardenThatCannotBeUsed(t *testing.T) {
 			}
 			if fw.starts(t) != 0 {
 				t.Error("it was started")
+			}
+			// Put right it is started again, and a later fault is told anew.
+			_ = os.Remove(fw.exe)
+			fw.link(t)
+			h.endWarden()
+			h.waitRecords("warden.restart", 2)
+			h.clk.Advance(h.retry(2))
+			if m := h.hello(); m.KnownGoodWarden != "0.5.7" || fw.starts(t) != 1 {
+				t.Errorf("once it was put right: %s, started %d times", m.KnownGoodWarden, fw.starts(t))
 			}
 			mustAlive(t, "beside its own warden", a)
 		})

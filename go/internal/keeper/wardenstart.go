@@ -46,19 +46,34 @@ func (k *keeper) ownExe() string {
 // knownGood is the known-good warden, its executable and version: the version
 // that bin/nestbox names. It is the keeper's own where the link names no version
 // placed under versions/nestbox, or one that knows neither this keeper's state nor
-// its messages, and in the keeper of a switch's new version, which is there to stay
-// whether or not the link could be moved yet.
+// its messages, or whose file the last start could not use, and in the keeper of a
+// switch's new version, which is there to stay whether or not the link could be moved yet.
 func (k *keeper) knownGood() (exe, version string) {
 	own := k.ownExe()
-	exe, err := k.binTarget()
-	if err != nil || exe == own || k.ownOnly {
+	exe, version = k.linked()
+	if exe == "" || exe == own || exe == k.unusable || k.ownOnly || statefile.WroteOlder(version) {
 		return own, k.cfg.Version
 	}
-	v := filepath.Base(filepath.Dir(exe))
-	if placed, err := filepath.EvalSymlinks(k.cfg.Layout.NestboxExe(v)); err != nil || placed != exe || statefile.WroteOlder(v) {
-		return own, k.cfg.Version
+	return exe, version
+}
+
+// linked is the version placed under versions/nestbox that bin/nestbox names, "" for
+// none. Its file may be gone.
+func (k *keeper) linked() (exe, version string) {
+	target, err := os.Readlink(k.cfg.Layout.Bin())
+	if err != nil {
+		return "", ""
 	}
-	return exe, v
+	version = filepath.Base(filepath.Dir(target))
+	placed := k.cfg.Layout.NestboxExe(version)
+	exe, err = filepath.EvalSymlinks(placed)
+	if err != nil && target == placed {
+		return placed, version // named as an update writes it
+	}
+	if named, nerr := k.binTarget(); err != nil || nerr != nil || named != exe {
+		return "", ""
+	}
+	return exe, version
 }
 
 // refuseWardenFile logs a warden file that failed its file check and keeps a
@@ -79,22 +94,22 @@ func (k *keeper) startWarden() {
 		k.startServicesWarden()
 		return
 	}
-	own := k.ownExe()
+	own, before := k.ownExe(), k.unusable
+	k.unusable = "" // it may have been put right
 	exe, version := k.knownGood()
 	if exe != own {
-		if err := versionfile.CheckFile(exe, os.Getuid()); err == nil {
-			k.refused = ""
-		} else {
-			if k.refused != exe { // told once, however often a warden starts
+		if err := versionfile.CheckFile(exe, os.Getuid()); err != nil {
+			if before != exe { // told once, however often a warden starts
 				k.refuseWardenFile(version, err, "The known-good warden fails its file check; starting this keeper's own executable.")
 			}
-			k.refused, exe = exe, own
+			k.unusable, exe = exe, own
 		}
 	}
 	_, err := k.launchWarden(exe)
 	if err != nil && exe != own && fileError(err) {
 		k.log.WarnErr("warden.start", logx.Code(err, "known_good_unusable"), "The known-good warden cannot be started; starting this keeper's own executable.",
 			"known_good", exe, "known_good_version", version, "exe", own)
+		k.unusable = exe // before the hello, which names the version that starts
 		_, err = k.launchWarden(own)
 	}
 	if err != nil {

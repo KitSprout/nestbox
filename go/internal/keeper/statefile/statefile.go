@@ -139,7 +139,7 @@ func Load(path string) (State, error) {
 		return Empty(), err
 	}
 	for name := range all {
-		if !slices.Contains(fields, name) {
+		if !slices.ContainsFunc(fields, func(f string) bool { return strings.EqualFold(f, name) }) { // as they are read
 			if st.unknown == nil {
 				st.unknown = map[string]json.RawMessage{}
 			}

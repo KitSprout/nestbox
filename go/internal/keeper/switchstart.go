@@ -173,6 +173,7 @@ func (k *keeper) unreadableJournal(path string, err error) {
 func (k *keeper) settleFoundDone() {
 	s := k.sw.now
 	if s.j.To == k.cfg.Version {
+		k.ownOnly = true // the link may still name the version before
 		k.startAsUsual()
 		k.finishSwitch()
 		return

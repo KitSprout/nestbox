@@ -217,7 +217,7 @@ type Part struct {
 	run                  *run      // the update asked for last; nil when none was since the start
 	seq                  int       // counts the changes of run
 	followers            []*follower
-	trialRefused         bool // the keeper refused the last warden trial; the next check comes after coredecl.ReleaseCheckRetry
+	trialRefused         bool // the keeper refused the last update; the next check comes after coredecl.ReleaseCheckRetry
 	checkTimer           *core.Timer
 	warnTimer, waitTimer *core.Timer
 	warned               bool

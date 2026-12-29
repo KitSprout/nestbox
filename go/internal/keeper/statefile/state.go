@@ -9,7 +9,7 @@ import (
 )
 
 // Schema is the form of run/keeper.json. Within it keys are only added,
-// never removed or changed, and a keeper leaves keys it does not know as they are; a
+// never removed or changed, and a keeper leaves those of the whole that it does not know as they are; a
 // changed form gets another file name, so that a version gone back to finds
 // its own file as it left it. The first form is run/keeper-state.json
 // (statefile.go).

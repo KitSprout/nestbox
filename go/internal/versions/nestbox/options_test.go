@@ -309,3 +309,12 @@ func TestNoTrialIsWrittenAsAnyZeroTime(t *testing.T) {
 		}
 	}
 }
+
+func TestTheVersionThatTheLinkNamesIsReliedOn(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{version: "1.1.0"})
+	e.binAt("1.0.0")
+	if got := e.m.relied(); !slices.Equal(got, []string{"1.1.0", "1.0.0"}) {
+		t.Errorf("relied on: %v", got)
+	}
+}

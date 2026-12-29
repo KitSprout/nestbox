@@ -41,8 +41,8 @@ const (
 	// network may take a moment too.
 	resumeTries = 5
 	resumeAgain = 30 * time.Second
-	// switchTries is how often a keeper that says another switch or a trial
-	// is under way is asked again.
+	// switchTries is how often a keeper that says another switch is
+	// under way is asked again.
 	switchTries = 3
 )
 
@@ -589,7 +589,7 @@ func (m *Part) unsentSwitch() *switchlog.Journal {
 }
 
 // sendUnsent sends the keeper such a switch. While something stands before it,
-// or the keeper is still on trial, the keeper's next message brings it here
+// the keeper's next message brings it here
 // again.
 func (m *Part) sendUnsent() {
 	if m.unsent == 0 || m.unsentOut || m.jobBefore() != "" {

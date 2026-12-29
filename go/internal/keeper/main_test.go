@@ -347,11 +347,11 @@ func exitCode(err error) int {
 }
 
 // childScale is the child keepers' timer scale: a new keeper's ten minutes to
-// become healthy are 6 s and its watchdog's five minutes 3 s (a test answers a
+// become healthy are 6 s and the watch's five minutes 3 s (a test answers a
 // new keeper's first health at once, inside that), and the warden wait is
 // short, so the services start from the state file soon after a keeper starts
 // when the test sends no desired state. At load 28 a new keeper took 0.89 s
-// from its start to its warden's hello, so a watchdog of 0.9 s ended it before
+// from its start to its warden's hello, so a watch of 0.9 s ended it before
 // the test's first health reached it.
 const childScale = 0.01
 

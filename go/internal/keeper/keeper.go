@@ -137,7 +137,7 @@ type keeper struct {
 	warden       wardenRun // the running warden's end (wardenstart.go)
 	own          string    // the keeper's own executable, resolved once (ownExe)
 	ownOnly      bool      // this is the keeper of a switch's new version: its own executable is the warden
-	refused      string    // the known-good warden's executable that was told to fail its check, until it passes
+	unusable     string    // the known-good warden's executable that the last start could not use, "" where it could
 	healthFrom   time.Time // a new version's keeper: its first health answered (switchrolling.go)
 	// healthAnswered is set once a health request has been answered; the
 	// watch reads it from its own goroutine (healthwatch.go).
