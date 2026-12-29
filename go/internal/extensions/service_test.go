@@ -881,3 +881,49 @@ func TestAnExtensionWhoseRecordDoesNotReadHasAServiceOnlyWhereSomethingTellsOfOn
 	w.Settle()
 	check("with the next warden")
 }
+
+// The same of one whose manifest does not read: it is given no service that nothing tells
+// of, and one that it had, or that its manifest asks for in vain, stays.
+func TestAnExtensionWhoseManifestDoesNotReadHasAServiceOnlyWhereSomethingTellsOfOne(t *testing.T) {
+	w := newWorld(t)
+	lists := func(name string) bool { return slices.Contains(w.c.Services().All(), ipc.Extension(name)) }
+	dir := t.TempDir()
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		core.Extensions(w.c).Changed("plain")
+		w.Settle()
+	}
+	write(extdir.Head("plain", "1.0.0", "b") + `, "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]}`)
+	rec := extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}}
+	if err := coretest.SaveExtension(w.Layout, "plain", rec); err != nil {
+		t.Fatal(err)
+	}
+	for what, text := range map[string]string{"a broken one": "{", "one for a later nestbox": `{"interface": 99, "name": "plain"}`} {
+		if write(text); lists("plain") {
+			t.Errorf("%s: it has a service: %v", what, w.c.Services().All())
+		}
+	}
+	w.add(extension.Record{ServiceAsked: true})
+	pid, file := w.Keeper.PIDOf(service), filepath.Join(w.Layout.Home, "pinger", manifest.File)
+	whole, err := os.ReadFile(file)
+	if err != nil || pid == 0 {
+		t.Fatal(pid, err)
+	}
+	for what, text := range map[string]string{"while its manifest is broken": "{", "once it is mended": string(whole)} {
+		if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w.Advance(time.Minute)
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		core.Extensions(w.c).Fresh("", func() {})
+		w.Advance(5 * time.Minute)
+		if !lists(name) || w.Keeper.PIDOf(service) != pid {
+			t.Errorf("%s the service does not run on: %v, process %d, before %d", what, w.c.Services().All(), w.Keeper.PIDOf(service), pid)
+		}
+	}
+}
