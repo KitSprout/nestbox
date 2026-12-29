@@ -172,6 +172,21 @@ func ReadRecord(lay layout.Layout, id string) ([]Line, error) {
 	return out, err
 }
 
+// LoggedEnd is how the switch id ended, as its keeper noted it in the log of the switches,
+// for one whose journal another switch has replaced: with its versions, its last stage and
+// its result alone. nil where the log does not have it.
+func LoggedEnd(lay layout.Layout, id string) (*Journal, error) {
+	b, _, err := fsx.ReadIfExists(lay.SwitchLog())
+	var out *Journal
+	for line := range bytes.Lines(b) {
+		if r, err := logx.Decode(line); err == nil && r.CID == id && r.Op == opEnd {
+			out = &Journal{ID: id, From: r.Attr("from"), To: r.Attr("to"), Stage: r.Attr("stage"),
+				Result: &Result{Outcome: r.Attr("outcome"), Stage: r.Attr("stage"), Code: r.Attr("why"), Detail: r.Attr("detail"), At: At(r.T)}}
+		}
+	}
+	return out, err
+}
+
 // LastConversion gives the switch whose conversion wrote to the log last and all
 // that its conversions wrote; "" where nothing was converted.
 func LastConversion(lay layout.Layout) (id string, lines []Line, err error) {
