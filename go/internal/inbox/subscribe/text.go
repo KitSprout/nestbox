@@ -26,6 +26,10 @@ type Facts struct {
 	Mode   func(session string) string
 	Tokens func(session string) int64
 	Line   func(session string) Line
+	// Opens are the folders whose services let in, for an item that begins turns there, what
+	// other sessions send with Claude Code's own tools, and that have sessions which would
+	// not take it else: the folder, or for "" those that go by the host's list.
+	Opens func(folder string) []string
 	// Waiting are the messages that wait and that an item brings in, by lists.Text.
 	Waiting map[string]Waiting
 }
@@ -233,6 +237,20 @@ func (f Facts) of(m made) (out []string, own int) {
 			service = "the entry"
 		}
 		out = append(out, "Until "+service+" is restarted, they come in with your next message there.")
+	}
+	if way.Turn {
+		folder := it.Session.Folder
+		if folder == "" {
+			folder = m.in[0].Folder
+		}
+		if opens := f.Opens(folder); len(opens) > 0 {
+			for i, x := range opens {
+				if x == "entry" {
+					opens[i] = "the entry"
+				}
+			}
+			out = append(out, "With this, messages that other sessions send with Claude Code's own tools come into the sessions of "+and(opens)+" that skip permission questions too.")
+		}
 	}
 	return out, own
 }

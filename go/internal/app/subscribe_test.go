@@ -297,6 +297,7 @@ func TestTheTextOfWhatASessionAsksForSaysOnlyWhatIsTrue(t *testing.T) {
 	const (
 		usage  = "\nEach turn uses usage and reads the whole context of git/2 (252k now)."
 		wait14 = "\nThis includes 14 that are waiting, the oldest from 2026-12-01 09:00."
+		opens  = "\nWith this, messages that other sessions send with Claude Code's own tools come into the sessions of git that skip permission questions too."
 		not3   = "\nThey no longer come into git/3."
 	)
 	for _, c := range []struct {
@@ -313,7 +314,13 @@ func TestTheTextOfWhatASessionAsksForSaysOnlyWhatIsTrue(t *testing.T) {
 				"\nClaude acts on what they ask for." + usage + "\ngit/2 asks before it runs commands, so a turn can wait there for your answer."},
 		{name: "a service to start again", how: "task", host: kim3, items: `{"from":"person:kim","way":"automatic"}`, mode: "bypassPermissions", set: func(a *asks) { a.shut["git"] = true },
 			want: "Messages from person:kim start a turn in git/2 as soon as they arrive." + wait14 + not3 + "\nClaude handles them as you wrote for pigeon." + usage +
-				"\nUntil git is restarted, they come in with your next message there."},
+				"\nUntil git is restarted, they come in with your next message there." + opens},
+		{name: "one that begins no turn, in a folder that skips the questions", how: "data", items: `{"from":"docs","way":"next_turn"}`, mode: "bypassPermissions",
+			want: "Messages from docs come into git/2 with your next message there.\nClaude acts on what they ask for."},
+		{name: "beside a session that skips the questions", how: "data", items: `{"from":"docs","way":"ask_first"}`, set: func(a *asks) { a.modes["cse_g4"] = "bypassPermissions" },
+			want: "git/2 asks you before messages from docs come in." + opens},
+		{name: "where nestbox may not let them in", how: "data", items: `{"from":"docs","way":"next_turn"}`, mode: "bypassPermissions", set: func(a *asks) { a.never["git"] = true },
+			want: "Messages from docs come into git/2 with your next message there.\nClaude acts on what they ask for."},
 		{name: "a folder that lets no turn begin", how: "data", items: `{"from":"person:kim","way":"automatic"}`, set: func(a *asks) { a.never["git"] = true },
 			want: "Messages from person:kim come into git/2 with your next message there." + wait14 + "\nClaude tells you about them and does not act on them."},
 		{name: "at a time", how: "data", items: `{"from":"extension:pigeon","way":"scheduled","timing":{"at":"18:00"}}`,
@@ -904,4 +911,29 @@ func TestThatTheSessionReadOthersMessagesStandsBelow(t *testing.T) {
 	a.h.Settle()
 	_, text := a.subscribe("git/2", inbox.OpSubscribe, `{"from":"docs","way":"next_turn"}`)
 	sameText(t, "read others", text, "Messages from docs come into git/2 with your next message there.\nClaude acts on what they ask for.\nThe session that asked read other sessions' messages in the same turn.")
+}
+
+// In the program as it is put together, the question and the answer after the yes both say
+// what else such an item lets into sessions that skip permission questions.
+func TestWhatElseAnItemLetsInIsSaidBeforeAndAfterTheYes(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	lay := layout.Layout{Data: home + "/nestbox", Home: home, ConfigDir: home + "/.claude", Entry: home + "/entry"}
+	putFile(t, home+"/.claude/settings.json", "{}")
+	putFile(t, lay.HostSettings(), "schema = 2\n[entry]\npermission_mode = \"bypassPermissions\"\n")
+	w := startCoreAt(t, lay, soonAfter)
+	r := askedByEntry(t, w, coredecl.ToolPropose, change.ProposeArgs{Kind: "setting", Content: json.RawMessage(`{"key":"defaults.deliver","add":{"way":"automatic"}}`)})
+	var said string
+	if !r.OK || json.Unmarshal(r.Data, &said) != nil {
+		t.Fatalf("%+v", r.Error)
+	}
+	if !strings.Contains(said, "\nWith this, messages that other sessions send with Claude Code's own tools come into the sessions of the entry that skip permission questions too.\n") {
+		t.Errorf("the question: %s", said)
+	}
+	id := said[strings.Index(said, "chg-"):][:8]
+	q := questionOf(t, w, id)
+	r = askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: id, Summary: q.Summary, Details: q.Details})
+	if _ = json.Unmarshal(r.Data, &said); !r.OK || !strings.Contains(said, "messages that other sessions send with Claude Code's own tools come into entry too.") {
+		t.Errorf("the answer: %s %+v", said, r.Error)
+	}
 }
