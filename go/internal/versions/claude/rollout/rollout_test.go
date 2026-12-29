@@ -1028,3 +1028,19 @@ func TestJudgingLeavesOutWhatCanLast(t *testing.T) {
 		}
 	}
 }
+
+// Every service was started on the version together with a new nestbox: each is judged by
+// its own run, but for a held one and one that the keeper starts with another version.
+func TestEveryServiceStartedTogetherIsJudged(t *testing.T) {
+	s := New("2.0.0", "1.0.0", t0)
+	s.Stage, s.All, s.Switched = Rolling, true, []string{"a"}
+	if s.VersionFor("x", "1.0.0") != "2.0.0" {
+		t.Error("a folder is not given the version")
+	}
+	off := onNew(held("b"))
+	off.Running = false
+	s, _ = Resume(s, obs(t0, onNew(idle("a")), off, onNew(idle("c")), idle("d")))
+	if s.All || !slices.Equal(s.Switched, []string{"a", "c"}) || len(s.Together) != 2 || !s.Together[1].At.Equal(t0) {
+		t.Errorf("%+v", s)
+	}
+}

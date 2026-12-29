@@ -415,3 +415,17 @@ func TestThereIsNoSecondTryWithAClaudeCodeThatIsTooOld(t *testing.T) {
 		}
 	}
 }
+
+// A new Claude Code is held back from the check on, not only once an update is found.
+func TestAnUpdateMayComeWhileItIsLookedFor(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	if e.w.coming() {
+		t.Error("with nothing under way")
+	}
+	e.m.checking = true
+	if !e.w.coming() {
+		t.Error("during a check")
+	}
+	e.m.checking = false
+}
