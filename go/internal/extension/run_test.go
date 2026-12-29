@@ -29,7 +29,7 @@ func install(t *testing.T, name, dir string, settings map[string]string) *Instal
 	if err := save(lay, name, Record{Source: Source{Kind: FromFolder, Address: abs}, Settings: settings}); err != nil {
 		t.Fatal(err)
 	}
-	x, err := open(lay, manifest.ThisHost("0.3.0"), name)
+	x, err := open(lay, manifest.ThisHost("0.5.0"), name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,10 +244,10 @@ func TestWhatKeepsAnInstalledExtensionFromRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	x := install(t, "a1", dir, nil)
-	if state, reason := x.State(manifest.ThisHost("0.3.0")); state != "problem" || reason != `the setting "host" has no value; run 'nestbox extensions set a1'` {
+	if state, reason := x.State(manifest.ThisHost("0.5.0")); state != "problem" || reason != `the setting "host" has no value; run 'nestbox extensions set a1'` {
 		t.Errorf("a setting without a value: %s", reason)
 	}
-	list := list(x.lay, manifest.ThisHost("0.3.0"))
+	list := list(x.lay, manifest.ThisHost("0.5.0"))
 	if len(list) != 1 || !slices.Contains([]string{"a1"}, list[0].Name) {
 		t.Errorf("the list is %v", list)
 	}
