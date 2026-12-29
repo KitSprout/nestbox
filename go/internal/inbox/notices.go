@@ -13,7 +13,6 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
-	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
@@ -61,18 +60,14 @@ func (m *Module) follow(session, folder string) {
 	}
 }
 
-// tells says that the turn, which the user began, can end with a notice, whichever account
+// canTell says that the turn, which the user began, can end with a notice, whichever account
 // is in use: that is what the login is read for.
-func (v *view) tells(session string, t *talk) bool {
-	if n := v.in.Notices; !t.notices.User || !n.Inbox.On() && !n.Events.On() {
+func canTell(v *view, session string, t *talk) bool {
+	if n := v.In.Notices; !t.notices.User || !n.Inbox.On() && !n.Events.On() {
 		return false
 	}
-	p := plan.WhicheverAccount(v.in)
-	return slices.ContainsFunc(notice.Names, func(name string) bool { return len(p.ForNotice(name, v.address(session)).What) > 0 })
-}
-
-func (v *view) source() notice.Source {
-	return notice.Source{Settings: v.notices, Events: v.events, Message: func(id string) form.Message { return v.messages[id].Message }}
+	p := plan.WhicheverAccount(v.In)
+	return slices.ContainsFunc(notice.Names, func(name string) bool { return len(p.ForNotice(name, v.Address(session)).What) > 0 })
 }
 
 // noticeOp gives the hook what the user is shown now.
@@ -102,8 +97,8 @@ func (m *Module) noticeOp(call *core.Call) {
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := m.read(tx, nil)
 		if err == nil {
-			address := v.address(session)
-			s := v.source()
+			address := v.Address(session)
+			s := v.Source()
 			s.For, s.Opened = func(name string) plan.Telling { return v.ForNotice(name, address) }, call.Caller.Background
 			text = t.notices.Text(a.Event, a.ID, due, s)
 		}

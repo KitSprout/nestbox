@@ -8,14 +8,24 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/records"
+	"nestbox/internal/core/whenidle"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
 )
 
-// The last step of the start check of an update: one service that was online
-// when the switch began starts first, and the others follow once it is online.
-// The warden says to the keeper how it did. An install has no such step: a
-// service that does not come online is no failure there.
+// The last step of the start check of an update: a service that was online when the
+// switch began comes online on the new version, and the warden says to the keeper how
+// it did. An install has no such step: a service that does not come online is no failure
+// there.
+//
+//   - In an update that the user asked for and that converts nothing, one service is
+//     restarted onto the new version while the others run on (stage `services`), and
+//     once it is online the keepers change. Then every service starts together, and the
+//     first one online is enough.
+//   - In any other, one service starts first after the keepers have changed, and the
+//     others follow once it is online.
+//
+// The service of the folder that asked is started last, once the switch has ended.
 
 // Why the first service is not online, when its verdict names no reason.
 const (
@@ -23,12 +33,18 @@ const (
 	reasonDidNotRun = "did_not_run"
 )
 
-// firstService is the service that is judged for the new version.
+// firstService is what is judged for the new version: one service, or several of which
+// one is enough.
 type firstService struct {
+	of    []*judged
+	timer *core.Timer
+}
+
+type judged struct {
 	folder string
+	pid    int       // its process on the version before, which is being replaced; 0 for none
 	by     time.Time // when it has to be online
 	ran    bool      // it was seen running, and by counts from then
-	timer  *core.Timer
 }
 
 // inStart is the update whose new version is being started, nil when there is
@@ -39,6 +55,24 @@ func (m *Part) inStart() *switchlog.Journal {
 		return nil
 	}
 	return j
+}
+
+// bringsFirst is the update that the user asked for in whose stage `services` this
+// warden, of the new version, judges the first service; nil when there is none.
+func (m *Part) bringsFirst() *switchlog.Journal {
+	j := m.c.Facts().Switching()
+	if j == nil || j.Stage != switchlog.StageServices || j.To != m.c.Version() || j.Caller != switchlog.CallerUpdate {
+		return nil
+	}
+	return j
+}
+
+// askedFrom is the folder that asked for the switch j, "" for none.
+func askedFrom(j *switchlog.Journal) string {
+	if j.AskedBy == nil || j.Caller == switchlog.CallerAutomatic {
+		return ""
+	}
+	return j.AskedBy.Folder
 }
 
 // candidate is a folder whose service was online when the switch began.
@@ -79,37 +113,114 @@ func pickFirst(from []candidate, asked string) string {
 	return from[best].name
 }
 
-// chooseFirst has one service start before the others, or says at once that
-// there is none to wait for. It runs once every module has started and before
-// the keeper is told which services to run.
+// wereOnline are the services that can be judged for the new version: those online when
+// the switch began whose server the keeper holds. The switch does nothing to another
+// one, so that says nothing of the new version.
+func (m *Part) wereOnline() (out []candidate) {
+	f := m.c.Facts()
+	for _, folder := range records.WereOnline(m.c) {
+		if en, _ := f.Enabled(folder); en && f.PathPresent(folder) && m.c.Servers().OfKeeper(folder) {
+			out = append(out, candidate{name: folder, entry: folder == core.EntryFolder,
+				session: len(f.ServiceSessions(folder)) > 0, held: len(m.c.Services().Holds(ipc.Folder(folder))) > 0})
+		}
+	}
+	return out
+}
+
+// chooseFirst has a service judged on the new version, or says at once that there is
+// none to wait for. In the stage `start` it runs once every module has started and
+// before the keeper is told which services to run.
 func (m *Part) chooseFirst() {
+	if m.first != nil {
+		return
+	}
+	if j := m.bringsFirst(); j != nil {
+		m.chooseBrought(j)
+		return
+	}
 	j := m.inStart()
 	if j == nil {
 		return
 	}
-	f := m.c.Facts()
-	var from []candidate
-	for _, folder := range records.WereOnline(m.c) {
-		// The switch does nothing to a server that the keeper does not hold, so
-		// one of these says nothing of the new version.
-		if en, _ := f.Enabled(folder); en && f.PathPresent(folder) && m.c.Servers().OfKeeper(folder) {
-			from = append(from, candidate{name: folder, entry: folder == core.EntryFolder,
-				session: len(f.ServiceSessions(folder)) > 0, held: len(m.c.Services().Holds(ipc.Folder(folder))) > 0})
-		}
-	}
-	asked := ""
-	if j.AskedBy != nil {
-		asked = j.AskedBy.Folder
-	}
+	from, asked := m.wereOnline(), askedFrom(j)
 	folder := pickFirst(from, asked)
 	if folder == "" {
 		m.firstDone("", true, "")
 		return
 	}
+	by := m.c.Now().Add(m.scaled(api.OnlineWait))
+	if j.Kind == switchlog.KindRolling && j.Canary != nil && j.Canary.OK && len(from) > 1 {
+		m.c.Log().Info("nestbox.first", "every service starts on the new version, on which one has been online", "were_online", len(from))
+		m.first = &firstService{}
+		for _, c := range from {
+			if c.name != asked {
+				m.first.of = append(m.first.of, &judged{folder: c.name, by: by})
+			}
+		}
+		m.startAllBut(asked)
+		m.lookAtFirst()
+		return
+	}
 	m.c.Log().Info("nestbox.first", "one service starts first on the new version", "folder", folder, "were_online", len(from))
-	m.first = &firstService{folder: folder, by: m.c.Now().Add(m.scaled(api.OnlineWait))}
+	m.first = &firstService{of: []*judged{{folder: folder, by: by}}}
 	m.c.Services().StartFirst(ipc.Folder(folder))
 	m.lookAtFirst()
+}
+
+// chooseBrought restarts one service onto the new version while the others run on. One
+// that is held is left alone, since it would not start again.
+func (m *Part) chooseBrought(j *switchlog.Journal) {
+	if j.Canary != nil {
+		if j.Canary.OK {
+			m.goOnWith(j)
+		}
+		return // else the keeper goes back
+	}
+	if m.toldFirst == j.ID || m.c.Facts().Keeper().State != facts.KeeperRunning {
+		return
+	}
+	folder := m.moved(askedFrom(j))
+	if folder == "" {
+		folder = pickFirst(slices.DeleteFunc(m.wereOnline(), func(c candidate) bool { return c.held }), askedFrom(j))
+	}
+	if folder == "" {
+		m.toldFirst = j.ID
+		m.firstDone("", true, "")
+		return
+	}
+	pid := m.staleService(folder)
+	if pid != 0 && !m.newSpecReady(folder) {
+		if m.starting() {
+			return // it looks again soon
+		}
+		pid = 0 // it cannot be moved: how it does as it is says something too
+	}
+	m.c.Log().Info("nestbox.first", "one service is restarted onto the new version first", "folder", folder)
+	m.first = &firstService{of: []*judged{{folder: folder, pid: pid, by: m.c.Now().Add(m.scaled(api.OnlineWait))}}}
+	if pid != 0 {
+		m.order(folder, pid)
+		m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonUpdate, Now: true})
+	}
+	m.lookAtFirst()
+}
+
+// moved is a folder whose service is to run this version already, "" for none: the one that
+// a warden before this one had restarted, whether or not it has come online since. That of
+// the folder that asked counts only where no other has.
+func (m *Part) moved(asked string) string {
+	last := ""
+	for _, folder := range m.c.Facts().Folders() {
+		if en, _ := m.c.Facts().Enabled(folder); !en || !m.c.Servers().OfKeeper(folder) || len(m.c.Services().Holds(ipc.Folder(folder))) > 0 {
+			continue
+		}
+		if sp, ok := m.c.Servers().Spec(folder); ok && pluginVersion(m.c.Layout().NestboxVersions(), sp.Env) == m.c.Version() {
+			if folder != asked {
+				return folder
+			}
+			last = folder
+		}
+	}
+	return last
 }
 
 // firstLook is what the warden sees of the first service at one moment.
@@ -144,39 +255,83 @@ func (l firstLook) judge() (done, ok bool, reason string) {
 	return true, false, reasonDidNotRun
 }
 
-// lookAtFirst judges the first service by what is known now.
+// lookAtFirst judges by what is known now: the new version has passed with the first
+// service that is, and has failed once every one of them has.
 func (m *Part) lookAtFirst() {
-	s := m.first
-	if s == nil {
+	if m.first == nil {
+		m.chooseBroughtNow()
 		return
 	}
 	f := m.c.Facts()
-	if m.inStart() == nil { // the keeper has decided without it
+	if m.inStart() == nil && m.bringsFirst() == nil { // the keeper has decided without it
 		m.endFirst()
 		return
 	}
-	if en, _ := f.Enabled(s.folder); !en { // turned off meanwhile: another one
+	m.first.of = slices.DeleteFunc(m.first.of, func(s *judged) bool { en, _ := f.Enabled(s.folder); return !en })
+	if len(m.first.of) == 0 { // turned off meanwhile: another one
 		m.endFirst()
 		m.chooseFirst()
 		return
 	}
-	now := m.c.Now()
-	p, _ := m.c.Servers().State(s.folder)
-	running := p.State == ipc.StateRunning
-	if running && !s.ran {
-		s.ran, s.by = true, now.Add(m.scaled(api.OnlineWait))
+	now, next := m.c.Now(), time.Time{}
+	failed, passed, why := "", "", "" // passed: one that says nothing against the version, by why
+	for _, s := range m.first.of {
+		p, _ := m.c.Servers().State(s.folder)
+		running := p.State == ipc.StateRunning && p.PID != s.pid
+		if running && !s.ran {
+			s.ran, s.by = true, now.Add(m.scaled(api.OnlineWait))
+		}
+		v := f.Online(ipc.Folder(s.folder))
+		if s.pid != 0 && !s.ran {
+			v = facts.Verdict{} // of the version before
+		}
+		reachable, known := f.Network()
+		done, ok, reason := firstLook{verdict: v, running: running, network: reachable || !known, waited: !now.Before(s.by)}.judge()
+		switch {
+		case done && ok && reason != "":
+			passed, why = s.folder, reason
+		case done && ok:
+			m.endFirst()
+			m.firstDone(s.folder, true, reason)
+			return
+		case done:
+			failed = reason
+		case next.IsZero() || s.by.Before(next):
+			next = s.by
+		}
 	}
-	reachable, known := f.Network()
-	done, ok, reason := firstLook{verdict: f.Online(ipc.Folder(s.folder)), running: running, network: reachable || !known, waited: !now.Before(s.by)}.judge()
-	if done {
+	if next.IsZero() && passed != "" {
 		m.endFirst()
-		m.firstDone(s.folder, ok, reason)
+		m.firstDone(passed, true, why)
 		return
 	}
-	if s.timer != nil {
-		s.timer.Stop()
+	if next.IsZero() {
+		folder := m.first.of[len(m.first.of)-1].folder
+		m.endFirst()
+		m.firstDone(folder, false, failed)
+		return
 	}
-	s.timer = m.c.At(s.by, core.Act, "nestbox.first", m.lookAtFirst)
+	if m.first.timer != nil {
+		m.first.timer.Stop()
+	}
+	m.first.timer = m.c.At(next, core.Act, "nestbox.first", m.lookAtFirst)
+}
+
+// chooseBroughtNow has the first service of the stage `services` chosen once that has
+// begun.
+func (m *Part) chooseBroughtNow() {
+	if m.bringsFirst() != nil {
+		m.chooseFirst()
+	}
+}
+
+// startAllBut has every service start but that of the folder last; "" holds none back.
+func (m *Part) startAllBut(last string) {
+	if last == "" {
+		m.c.Services().StartRest()
+		return
+	}
+	m.c.Services().StartAllBut(ipc.Folder(last))
 }
 
 func (m *Part) endFirst() {
@@ -186,17 +341,26 @@ func (m *Part) endFirst() {
 	m.first = nil
 }
 
-// firstDone tells the keeper how the first service did, and lets the others
-// start when the version has passed; otherwise the keeper goes back. A Claude
-// Code version that comes with the switch would be judged here too (ClaudeOK).
+// firstDone tells the keeper how the first service did, and in the stage `start` lets
+// the others start when the version has passed, but the one of the folder that asked;
+// otherwise the keeper goes back. A Claude Code version that comes with the switch would
+// be judged here too (ClaudeOK).
 func (m *Part) firstDone(folder string, ok bool, reason string) {
 	m.c.Log().Info("nestbox.first", "the first service on the new version is judged", "folder", folder, "ok", ok, "reason", reason)
-	if ok {
-		m.c.Services().StartRest()
+	if j := m.inStart(); ok && j != nil {
+		if asked := askedFrom(j); asked != folder {
+			m.startAllBut(asked)
+		} else {
+			m.c.Services().StartRest()
+		}
+	}
+	if j := m.bringsFirst(); j != nil {
+		m.toldFirst = j.ID
 	}
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeSwitchCanary, Canary: &ipc.SwitchCanary{Folder: folder, OK: ok, Reason: reason}},
 		func(r ipc.Message) {
 			if r.Refused() {
+				m.toldFirst = ""
 				m.c.Log().Warn("nestbox.first", "keeper_refused", "the keeper did not take how the first service did", "code", r.Code, "error", r.Error)
 			}
 		})

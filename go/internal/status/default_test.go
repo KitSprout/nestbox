@@ -290,14 +290,14 @@ func TestAFolderThatAnotherServerServesTooSaysSoBesideItsCause(t *testing.T) {
 	}
 	full := status.Text(d, time.UTC)
 	for _, want := range []string{
-		"also served by hand, process 4242 since 2026-12-28 10:00; end that server\n",
-		"also served by Claude Code, process 4242 since 2026-12-28 10:00; end that server, or run nestbox disable a\n",
-		"also served by hand, process 4242 since 2026-12-28 10:00; end that server, or run nestbox disable b\n"} {
+		"\n  Also served by hand, process 4242 since 2026-12-28 10:00: end that server.\n",
+		"\n  Also served by Claude Code, process 4242 since 2026-12-28 10:00: end that server, or run 'nestbox disable a'.\n",
+		"\n  Also served by hand, process 4242 since 2026-12-28 10:00: end that server, or run 'nestbox disable b'.\n"} {
 		if strings.Count(full, want) != 1 {
 			t.Errorf("no %q in\n%s", want, full)
 		}
 	}
-	if n := strings.Count(full, "served_elsewhere:"); n != 4 {
+	if n := strings.Count(full, "\n  Also served by "); n != 4 {
 		t.Errorf("%d folders say it", n)
 	}
 }
@@ -339,7 +339,7 @@ func TestTheStatusToolGivesTheDefaultTextOrWithVerboseTheFullOneAndCanNameAFolde
 		t.Errorf("one folder:\n%s", one)
 	}
 	full := toolText(t, h, status.ToolStatus, map[string]any{"folder": "web", "verbose": true})
-	if strings.Contains(full, "\ndocs, read") || !strings.Contains(full, "\nweb, read") || !strings.Contains(full, "values at their normal state") {
+	if strings.Contains(full, "\ndocs, read") || !strings.Contains(full, "\nweb, read") || !strings.Contains(full, "values at their normal state") || strings.Contains(full, "FOLDER") {
 		t.Errorf("one folder, full:\n%s", full)
 	}
 	r := h.Tool("web", "c1", status.ToolStatus, map[string]any{"folder": "nowhere"})

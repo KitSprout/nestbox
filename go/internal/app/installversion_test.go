@@ -93,6 +93,13 @@ func TestInstallJudgesTheFormsForAPublishedProgram(t *testing.T) {
 			t.Errorf("%s: %+v, %v", name, got, err)
 		}
 	}
+	// The settings do not say who wrote them, and the version in place did not.
+	for _, f := range []string{lay.HostSettings(), filepath.Join(lay.Confirmed(), "host.toml")} {
+		putFile(t, f, "schema = 9\n")
+	}
+	if got, err := installFormsFor(lay)(context.Background(), map[string]int{"database": 1, "settings": 2}); err != nil || got.State != setup.DataTooNew || got.By != "" {
+		t.Errorf("settings of a later form: %+v, %v", got, err)
+	}
 	if got, err := installFormsFor(layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")})(context.Background(), map[string]int{"database": 2}); err != nil || got.State != setup.DataFits {
 		t.Errorf("no data: %+v, %v", got, err)
 	}
@@ -313,5 +320,37 @@ func TestAWayBackIsFoundOverADatabaseOfALaterForm(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(asked); strings.TrimSpace(string(b)) != lay.ExtensionVersion("mine", "1.0.0") {
 		t.Errorf("asked was %s", b)
+	}
+}
+
+// The warden names the way back to a saved copy only where this program would go it.
+func TestACopyThatThisVersionReadsIsAWayBack(t *testing.T) {
+	t.Parallel()
+	for form, want := range map[int]bool{readerVersion: true, 9: false} {
+		lay := layout.Layout{Home: t.TempDir(), Data: filepath.Join(t.TempDir(), "nestbox")}
+		db, err := store.Open(lay, store.Options{Reader: 9, Version: "9.0.0", OwnTables: true})
+		if err == nil {
+			err = db.Tx(ctx, func(tx *store.Tx) error {
+				_, err := tx.Exec(`UPDATE schema SET min_reader = 9`)
+				return err
+			})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+		if kept, err := keptCopy(lay, "9.0.0"); kept || err != nil {
+			t.Errorf("a way back without a copy: %v", err)
+		}
+		name := switchlog.NewSet(clock.Real().Now(), version)
+		if err := os.MkdirAll(lay.BackupSet(name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := switchlog.WriteList(lay.BackupSet(name), &switchlog.List{ID: name, Versions: switchlog.Versions{Nestbox: "0.5.0"}, Formats: map[string]int{"database": form, "settings": 2}}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := keptCopy(lay, "9.0.0"); got != want || err != nil {
+			t.Errorf("a copy of form %d: %v, %v", form, got, err)
+		}
 	}
 }
