@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 	"nestbox/internal/versions/claude/rollout"
+	"nestbox/internal/versions/items"
 )
 
 // runsNew reports whether the keeper holds the new version's spec for the folder.
@@ -45,11 +46,11 @@ func TestAnUnusedSessionInTheFirstFolderPassesItOnceTheWaitIsOver(t *testing.T) 
 	e.publish(newV)
 	e.updateNow()
 	e.Advance(api.OnlineWait - time.Second)
-	if !e.runsNew("b") || e.runsNew("a") || e.versionState(newV) != "canary" {
+	if !e.runsNew("b") || e.runsNew("a") || e.versionState(newV) != items.Trial {
 		t.Fatalf("before the wait is over: %+v, state %q", e.m.ro, e.versionState(newV))
 	}
 	e.Advance(time.Second)
-	if !e.runsNew("a") || !e.runsNew(core.EntryFolder) || e.versionState(newV) != "active" {
+	if !e.runsNew("a") || !e.runsNew(core.EntryFolder) || e.versionState(newV) != items.InUse {
 		t.Fatalf("after it: %+v, state %q", e.m.ro, e.versionState(newV))
 	}
 }
@@ -72,18 +73,18 @@ func TestAVerdictOfTheRunReplacedJudgesNothing(t *testing.T) {
 		e.w.c.Notify(core.NotifySessionProcesses, core.SessionProcesses{Folder: "a", Running: []string{"s"}, Unsignalled: []string{"s"}})
 		e.Signal("a", "c0", "Stop", nil)
 		e.Settle()
-		if e.versionState(newV) != "canary" || e.m.ro.Moving != "a" || e.m.ro.At.IsZero() {
+		if e.versionState(newV) != items.Trial || e.m.ro.Moving != "a" || e.m.ro.At.IsZero() {
 			t.Errorf("%s: state %q, %+v", name, e.versionState(newV), e.m.ro)
 			continue
 		}
 		e.Keeper.EndStopped()
 		e.Settle()
-		if e.versionState(newV) != "canary" {
+		if e.versionState(newV) != items.Trial {
 			t.Errorf("%s: judged by a hook of the run before: state %q", name, e.versionState(newV))
 		}
 		e.Signal("a", "c1", "SessionStart", nil)
 		e.Settle()
-		if e.versionState(newV) != "active" {
+		if e.versionState(newV) != items.InUse {
 			t.Errorf("%s: state %q once the new run is online with a hook, %+v", name, e.versionState(newV), e.m.ro)
 		}
 	}
@@ -98,14 +99,14 @@ func TestAServiceThatIsSlowToEndIsRestartedOnce(t *testing.T) {
 	e.publish(newV)
 	e.updateNow()
 	e.Advance(3*api.OnlineWait + time.Second)
-	if e.m.ro.Moving != "a" || len(e.m.ro.Again) != 0 || e.versionState(newV) != "canary" {
+	if e.m.ro.Moving != "a" || len(e.m.ro.Again) != 0 || e.versionState(newV) != items.Trial {
 		t.Fatalf("while it ends: %+v", e.m.ro)
 	}
 	e.Keeper.EndStopped()
 	e.Settle()
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Settle()
-	if e.versionState(newV) != "active" || e.w.starts["a"] != 2 {
+	if e.versionState(newV) != items.InUse || e.w.starts["a"] != 2 {
 		t.Fatalf("state %q, a started %d times", e.versionState(newV), e.w.starts["a"])
 	}
 }
@@ -125,12 +126,12 @@ func TestASwitchThatBringsNoNewRunIsTakenBackAndOrderedAgain(t *testing.T) {
 		e.w.lacks["b"] = true
 		e.passFirst()
 		e.Advance(10 * api.OnlineWait)
-		if e.runsNew("b") || e.w.starts["b"] != 1 || !e.runsNew(core.EntryFolder) || e.versionState(newV) != "canary" || len(e.EventsOf("version_rolled_back")) != 0 {
+		if e.runsNew("b") || e.w.starts["b"] != 1 || !e.runsNew(core.EntryFolder) || e.versionState(newV) != items.Trial || len(e.EventsOf("version_rolled_back")) != 0 {
 			t.Fatalf("at once %v: b started %d times, state %q, %+v", now, e.w.starts["b"], e.versionState(newV), e.m.ro)
 		}
 		delete(e.w.lacks, "b")
 		e.Advance(2 * api.OnlineWait)
-		if !e.runsNew("b") || e.w.starts["b"] != 2 || e.versionState(newV) != "active" {
+		if !e.runsNew("b") || e.w.starts["b"] != 2 || e.versionState(newV) != items.InUse {
 			t.Fatalf("at once %v: with a spec b started %d times, state %q, %+v", now, e.w.starts["b"], e.versionState(newV), e.m.ro)
 		}
 	}
@@ -144,7 +145,7 @@ func TestAnotherFolderTriesTheVersionWhereTheFirstCannotBeRestarted(t *testing.T
 	e.publish(newV)
 	e.updateNow()
 	e.Advance(api.OnlineWait + time.Minute) // a restart at idle waits a while for a spec first
-	if e.m.ro.Moving != "b" || !e.runsNew("b") || e.versionState(newV) != "canary" {
+	if e.m.ro.Moving != "b" || !e.runsNew("b") || e.versionState(newV) != items.Trial {
 		t.Fatalf("%+v, state %q", e.m.ro, e.versionState(newV))
 	}
 	e.Signal("b", "c1", "SessionStart", nil)
@@ -184,7 +185,7 @@ func TestASwitchThatBringsNoNewRunForLongIsToldOnce(t *testing.T) {
 	}
 	delete(e.w.lacks, "b")
 	e.Advance(2 * api.OnlineWait)
-	if ev := e.EventsOf("version_switch_delayed"); len(ev) != 1 || ev[0].State == "open" || e.versionState(newV) != "active" {
+	if ev := e.EventsOf("version_switch_delayed"); len(ev) != 1 || ev[0].State == "open" || e.versionState(newV) != items.InUse {
 		t.Fatalf("after the new run: %+v, state %q", ev, e.versionState(newV))
 	}
 }
@@ -216,13 +217,13 @@ func TestAWardenReplacedWhileAFolderIsSwitchedJudgesItsNewRun(t *testing.T) {
 			}
 			e.restartWarden()
 			if !runs {
-				if e.m.ro.Moving != "b" || e.versionState(newV) != "canary" {
+				if e.m.ro.Moving != "b" || e.versionState(newV) != items.Trial {
 					t.Fatalf("works %v: passed by the run before: %+v", works, e.m.ro)
 				}
 				e.Keeper.EndStopped()
 			}
 			e.Advance(3 * api.OnlineWait)
-			want, starts := "active", 2
+			want, starts := items.InUse, 2
 			if !works {
 				want, starts = "bad", 3 // and back
 			}
@@ -243,7 +244,7 @@ func TestAWardenReplacedAfterAnOrderWithoutASpecOrdersAgain(t *testing.T) {
 	e.restartWarden()
 	delete(e.w.lacks, "b")
 	e.Advance(3 * api.OnlineWait)
-	if e.versionState(newV) != "active" || e.w.starts["b"] != 2 {
+	if e.versionState(newV) != items.InUse || e.w.starts["b"] != 2 {
 		t.Fatalf("state %q, %+v, b started %d times", e.versionState(newV), e.m.ro, e.w.starts["b"])
 	}
 }
@@ -263,7 +264,7 @@ func TestARolloutThatNamesNoRunReplacedGoesOn(t *testing.T) {
 		}
 		err := e.w.c.Tx(func(tx *store.Tx) error {
 			var text string
-			if err := tx.QueryRow(`SELECT rollout FROM claudever_state`).Scan(&text); err != nil {
+			if err := tx.QueryRow(`SELECT rollout FROM versions_checks WHERE kind = 'claude'`).Scan(&text); err != nil {
 				return err
 			}
 			var ro map[string]any
@@ -275,7 +276,7 @@ func TestARolloutThatNamesNoRunReplacedGoesOn(t *testing.T) {
 			}
 			delete(ro, "replaced")
 			old, _ := json.Marshal(ro)
-			_, err := tx.Exec(`UPDATE claudever_state SET rollout = ?`, string(old))
+			_, err := tx.Exec(`UPDATE versions_checks SET rollout = ? WHERE kind = 'claude'`, string(old))
 			return err
 		})
 		if err != nil {
@@ -286,11 +287,11 @@ func TestARolloutThatNamesNoRunReplacedGoesOn(t *testing.T) {
 		}
 		e.restartWarden()
 		e.Advance(api.OnlineWait - time.Second)
-		if !works && e.versionState(newV) != "canary" {
+		if !works && e.versionState(newV) != items.Trial {
 			t.Fatalf("judged before its wait: %q", e.versionState(newV))
 		}
 		e.Advance(2 * api.OnlineWait)
-		want, starts := "active", 2
+		want, starts := items.InUse, 2
 		if !works {
 			want, starts = "bad", 3
 		}
@@ -312,12 +313,12 @@ func TestTheNewRunsVerdictCountsAfterItsEnd(t *testing.T) {
 	e.Settle()
 	e.w.says("a", facts.Verdict{State: "starting", Reason: facts.ReasonAlreadyServed})
 	e.Advance(2 * api.OnlineWait)
-	if e.w.runs["a"] != run || e.versionState(newV) != "canary" || len(e.m.ro.Again) != 0 {
+	if e.w.runs["a"] != run || e.versionState(newV) != items.Trial || len(e.m.ro.Again) != 0 {
 		t.Fatalf("still served: state %q, %+v", e.versionState(newV), e.m.ro)
 	}
 	e.w.says("a", facts.Verdict{State: "needs_action", Reason: "login_invalid"})
 	e.Settle()
-	if ev := e.EventsOf("version_rolled_back"); e.versionState(newV) != rollout.StateHeld || len(ev) != 1 || ev[0].Fields["reason"] != "login_invalid" {
+	if ev := e.EventsOf("version_rolled_back"); e.versionState(newV) != items.Held || len(ev) != 1 || ev[0].Fields["reason"] != "login_invalid" {
 		t.Fatalf("state %q, told %+v", e.versionState(newV), ev)
 	}
 }
@@ -338,7 +339,7 @@ func TestTheNetworkGoneAfterTheOrderJudgesNothing(t *testing.T) {
 	e.Settle()
 	e.w.says("a", facts.Verdict{State: "down", Reason: rollout.ReasonUnreachable})
 	e.Advance(3 * api.OnlineWait)
-	if e.versionState(newV) != "canary" || e.m.ro.Moving != "a" || len(e.m.ro.Again) != 0 {
+	if e.versionState(newV) != items.Trial || e.m.ro.Moving != "a" || len(e.m.ro.Again) != 0 {
 		t.Fatalf("state %q, %+v", e.versionState(newV), e.m.ro)
 	}
 }
@@ -370,7 +371,7 @@ func TestANewRunThatComesLateHasTheWholeWait(t *testing.T) {
 	e.Keeper.EndStopped()
 	e.Settle()
 	e.Advance(api.OnlineWait - time.Second)
-	if e.versionState(newV) != "canary" {
+	if e.versionState(newV) != items.Trial {
 		t.Fatalf("judged before its wait is over: %q", e.versionState(newV))
 	}
 	e.Advance(time.Second)
@@ -398,7 +399,7 @@ func TestARequestDoesNotWaitForAFolderThatCannotBeRestarted(t *testing.T) {
 	}
 	delete(e.w.lacks, "b")
 	e.Advance(3 * api.OnlineWait)
-	if e.versionState(newV) != "active" || len(*told) != 1 {
+	if e.versionState(newV) != items.InUse || len(*told) != 1 {
 		t.Fatalf("state %q, told %q", e.versionState(newV), *told)
 	}
 }
@@ -419,7 +420,7 @@ func TestARunThatHadEndedBeforeTheSwitchJudgesNothing(t *testing.T) {
 	}
 	e.w.says("a", facts.Verdict{State: "needs_action", Reason: "login_invalid"})
 	e.Settle()
-	if e.versionState(newV) != "canary" {
+	if e.versionState(newV) != items.Trial {
 		t.Fatalf("judged by the run before: %q", e.versionState(newV))
 	}
 }

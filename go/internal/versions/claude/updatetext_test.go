@@ -6,6 +6,8 @@ import (
 
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
+	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/items"
 )
 
 func TestTheUpdateStateNamesTheChannelTheModeAndTheLastCheck(t *testing.T) {
@@ -75,13 +77,13 @@ func TestAVersionAskedForIsTakenUpByTheNextWardenWithItsOptions(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) { w.busy["b"], w.update = true, "claude = \"off\"\n" }})
 	e.publish(newV)
-	e.m.setVersion(newV, stateDownloading, "")
+	e.m.setVersion(newV, items.Downloading, "")
 	e.m.taking.Store(true)
 	if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true}); !r.OK {
 		t.Fatalf("%+v", r.Error)
 	}
 	// The next warden is another process: it has what is stored only.
-	e.m.vers, e.m.takeNow = map[string]*version{}, false
+	e.m.vers, e.m.takeNow = map[string]*items.Item{}, false
 	e.m.taking.Store(false)
 	e.Restart()
 	for _, f := range []string{"a", "b"} {
@@ -91,8 +93,11 @@ func TestAVersionAskedForIsTakenUpByTheNextWardenWithItsOptions(t *testing.T) {
 	if e.exeOf("b") != e.Layout.ClaudeExe(newV) {
 		t.Fatalf("the busy folder runs %q; rollout %+v, version %+v", e.exeOf("b"), e.m.ro, e.m.vers[newV])
 	}
-	if v := e.m.vers[newV]; v.Asked || v.Now {
-		t.Fatalf("the options stay with the version taken: %+v", v)
+	if v := e.m.vers[newV]; v.Asked != nil {
+		t.Fatalf("the options stay with the version taken: %+v", v.Asked)
+	}
+	if by := e.m.last.By; by == nil || by.Type != switchlog.AskedByTerminal {
+		t.Errorf("the last switch: %+v, asked for by %+v", e.m.last, by)
 	}
 }
 

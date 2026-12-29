@@ -20,7 +20,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
 	"nestbox/internal/versions/claude/repair"
-	"nestbox/internal/versions/claude/rollout"
+	"nestbox/internal/versions/items"
 )
 
 // repairs is the little a repair keeps between checks; the rest is read
@@ -46,17 +46,17 @@ type target struct {
 }
 
 // checkSoon checks the executables after the current message.
-func (m *Module) checkSoon() {
-	m.c.At(m.c.Now(), core.Act, "claudever.check", m.checkFiles)
+func (m *Part) checkSoon() {
+	m.c.At(m.c.Now(), core.Act, "claude.check", m.checkFiles)
 }
 
 // checkFiles checks the executable of every version in use, and of the
 // others a repair could move to, in a worker; it re-arms itself.
-func (m *Module) checkFiles() {
+func (m *Part) checkFiles() {
 	if m.rep.timer != nil {
 		m.rep.timer.Stop()
 	}
-	m.rep.timer = m.c.At(m.c.Now().Add(executableCheckInterval), core.Act, "claudever.check", m.checkFiles)
+	m.rep.timer = m.c.At(m.c.Now().Add(executableCheckInterval), core.Act, "claude.check", m.checkFiles)
 	if m.rep.checking {
 		m.rep.again = true
 		return
@@ -64,7 +64,7 @@ func (m *Module) checkFiles() {
 	inUse := m.inUse()
 	var ts []target
 	for name, v := range m.vers {
-		if v.State == stateDownloading || v.State == rollout.StateBad && !slices.Contains(inUse, name) {
+		if v.State == items.Downloading || v.State == items.Bad && !slices.Contains(inUse, name) {
 			continue
 		}
 		ts = append(ts, target{Version: name, Exe: m.c.Layout().ClaudeExe(name), Link: m.c.Layout().ClaudeLink(name),
@@ -73,7 +73,7 @@ func (m *Module) checkFiles() {
 	slices.SortFunc(ts, func(a, b target) int { return compareStrings(a.Version, b.Version) })
 	deep := m.rep.suspect
 	m.rep.suspect, m.rep.checking = false, true
-	core.Go(m.c, "claudever.check", 0, ts, func(_ context.Context, ts []target) ([]repair.Files, error) {
+	core.Go(m.c, "claude.check", 0, ts, func(_ context.Context, ts []target) ([]repair.Files, error) {
 		out := make([]repair.Files, len(ts))
 		for i, t := range ts {
 			out[i] = inspect(t, deep && t.InUse)
@@ -90,7 +90,7 @@ func (m *Module) checkFiles() {
 }
 
 // inUse lists the versions the services are to run.
-func (m *Module) inUse() []string {
+func (m *Part) inUse() []string {
 	var out []string
 	add := func(v string) {
 		if v != "" && !slices.Contains(out, v) {
@@ -140,7 +140,7 @@ func inspect(t target, deep bool) repair.Files {
 
 // checked acts on a check: one broken version in use at a time is taken a
 // step further; sound ones end their repair and release their services.
-func (m *Module) checked(ts []target, files []repair.Files) {
+func (m *Part) checked(ts []target, files []repair.Files) {
 	now := m.c.Now()
 	var cands []repair.Candidate
 	for _, f := range files {
@@ -175,7 +175,7 @@ func (m *Module) checked(ts []target, files []repair.Files) {
 			continue
 		}
 		acted = true
-		m.c.Log().Info("claudever.repair", "the executable of a Claude Code version needs repair", "version", f.Version,
+		m.c.Log().Info("claude.repair", "the executable of a Claude Code version needs repair", "version", f.Version,
 			"step", string(step))
 		switch step {
 		case repair.Hash:
@@ -192,7 +192,7 @@ func (m *Module) checked(ts []target, files []repair.Files) {
 // runLogged counts the silent runs of a version in a row; the run that makes
 // silentRunsRepair of them has the executable's content hashed at once. A run
 // reported silent and then readable is taken back.
-func (m *Module) runLogged(data any) {
+func (m *Part) runLogged(data any) {
 	r, ok := data.(services.RunLog)
 	if !ok {
 		return
@@ -219,16 +219,16 @@ func (m *Module) runLogged(data any) {
 }
 
 // fix takes one repair step in a worker, then checks again.
-func (m *Module) fix(t target, step repair.Step) {
+func (m *Part) fix(t target, step repair.Step) {
 	m.rep.checking = true
 	m.rep.how[t.Version] = string(step)
 	dist := m.dist
-	core.Go(m.c, "claudever.repair", 0, t, func(ctx context.Context, t target) (struct{}, error) {
+	core.Go(m.c, "claude.repair", 0, t, func(ctx context.Context, t target) (struct{}, error) {
 		return struct{}{}, fixFile(ctx, dist, t, step)
 	}, func(_ struct{}, err error) {
 		m.rep.checking = false
 		if err != nil {
-			m.c.Log().WarnErr("claudever.repair", err, "a repair step failed", "version", t.Version, "step", string(step))
+			m.c.Log().WarnErr("claude.repair", err, "a repair step failed", "version", t.Version, "step", string(step))
 			if step == repair.Download {
 				m.rep.failed[t.Version] = true
 			}
@@ -284,7 +284,7 @@ func putInPlace(exe string, make func(tmp string) error) error {
 }
 
 // foldersOn lists the known folders whose services are to run version.
-func (m *Module) foldersOn(version string) []string {
+func (m *Part) foldersOn(version string) []string {
 	var out []string
 	for _, f := range m.c.Facts().Folders() {
 		if m.versionFor(f) == version {
@@ -295,7 +295,7 @@ func (m *Module) foldersOn(version string) []string {
 }
 
 // sound ends a repair of a version whose executable checks sound again.
-func (m *Module) sound(version string) {
+func (m *Part) sound(version string) {
 	how, repairing := m.rep.how[version]
 	_, given := m.rep.retryAt[version]
 	delete(m.rep.how, version)
@@ -311,21 +311,21 @@ func (m *Module) sound(version string) {
 		}
 		if repairing {
 			m.c.Emit(codeRepaired, events.Occurrence{Fields: map[string]string{"version": version, "how": how}})
-			m.c.Log().Info("claudever.repair", "executable repaired", "version", version, "how", how)
+			m.c.Log().Info("claude.repair", "executable repaired", "version", version, "how", how)
 		}
 		return nil
 	})
 }
 
 // releaseHolds releases the module's holds of the version's folders.
-func (m *Module) releaseHolds(version string) bool {
+func (m *Part) releaseHolds(version string) bool {
 	if belowMinimum(version) {
 		return false // held for the minimum, not for the repair
 	}
 	released := false
 	for _, f := range m.foldersOn(version) {
 		for _, h := range m.c.Services().Holds(ipc.Folder(f)) {
-			if h.Module == Name && h.Reason == holdUnavailable {
+			if h.Module == items.Module && h.Reason == holdUnavailable {
 				m.c.Services().Release(ipc.Folder(f), holdUnavailable)
 				released = true
 			}
@@ -335,7 +335,7 @@ func (m *Module) releaseHolds(version string) bool {
 }
 
 // resolveUnavailable closes what giveUp opened for the version.
-func (m *Module) resolveUnavailable(version string) {
+func (m *Part) resolveUnavailable(version string) {
 	m.c.Resolve(codeUnavailable, "", "")
 	for _, f := range m.foldersOn(version) {
 		m.c.Resolve(events.CodeFolderNeedsAction, f, holdUnavailable)
@@ -343,7 +343,7 @@ func (m *Module) resolveUnavailable(version string) {
 }
 
 // networkBack runs a repair waiting for its next try now.
-func (m *Module) networkBack() {
+func (m *Part) networkBack() {
 	if len(m.rep.retryAt) == 0 {
 		return
 	}
@@ -359,7 +359,7 @@ const reasonDamaged = "damaged"
 
 // another moves the services of a version that cannot be repaired in place
 // to another usable one, each once idle; with none, its services are held.
-func (m *Module) another(broken string, cands []repair.Candidate) {
+func (m *Part) another(broken string, cands []repair.Candidate) {
 	other, ok := repair.Pick(cands, broken, m.off())
 	if !ok || broken != m.active || !m.ro.Over() {
 		m.giveUp(broken)
@@ -369,12 +369,12 @@ func (m *Module) another(broken string, cands []repair.Candidate) {
 	m.write(func(*store.Tx) error {
 		// The broken version is no longer in use; it is not the previous
 		// usable one either, so previous stays.
-		m.setVersion(broken, rollout.StateVerified, reasonDamaged)
+		m.setVersion(broken, items.Verified, reasonDamaged)
 		if m.previous == other {
 			m.previous = "" // the version moved to is in use now, not the previous one
 		}
 		m.active = other
-		m.setVersion(other, rollout.StateActive, "")
+		m.setVersion(other, items.InUse, "")
 		m.saveState()
 		for _, f := range folders {
 			m.c.Services().Release(ipc.Folder(f), holdUnavailable)
@@ -389,14 +389,14 @@ func (m *Module) another(broken string, cands []repair.Candidate) {
 	})
 	delete(m.rep.how, broken)
 	delete(m.rep.failed, broken)
-	m.c.Log().Info("claudever.repair", "services move to another version", "from", broken, "to", other)
+	m.c.Log().Info("claude.repair", "services move to another version", "from", broken, "to", other)
 	m.c.Services().InvalidateSpecs()
 	m.keepLinks()
 }
 
 // giveUp holds the services of a version nothing could repair (running ones
 // keep running) and tries again every coredecl.RepairCheckInterval.
-func (m *Module) giveUp(version string) {
+func (m *Part) giveUp(version string) {
 	m.rep.retryAt[version] = m.c.Now().Add(coredecl.RepairCheckInterval)
 	delete(m.rep.how, version)
 	m.write(func(*store.Tx) error {
@@ -416,13 +416,13 @@ func (m *Module) giveUp(version string) {
 		}
 		return nil
 	})
-	m.c.Log().Warn("claudever.repair", "claude_unavailable", "no repair step worked; the services are held",
+	m.c.Log().Warn("claude.repair", "claude_unavailable", "no repair step worked; the services are held",
 		"version", version)
 }
 
 // keepLinks keeps the hard links of the versions in use and before, so a
 // later repair can put their content back; it runs in a worker.
-func (m *Module) keepLinks() {
+func (m *Part) keepLinks() {
 	l := m.c.Layout()
 	keep := map[string]bool{}
 	for _, v := range []string{m.active, m.previous} {
@@ -434,7 +434,7 @@ func (m *Module) keepLinks() {
 	// it could kill that start on macOS. The sweep deletes it with the
 	// version.
 	inUse := m.keep()
-	core.Go(m.c, "claudever.links", 0, keep, func(_ context.Context, keep map[string]bool) (struct{}, error) {
+	core.Go(m.c, "claude.links", 0, keep, func(_ context.Context, keep map[string]bool) (struct{}, error) {
 		if err := os.MkdirAll(l.ClaudeLinks(), layout.DirMode); err != nil {
 			return struct{}{}, err
 		}
@@ -455,7 +455,7 @@ func (m *Module) keepLinks() {
 		return struct{}{}, nil
 	}, func(_ struct{}, err error) {
 		if err != nil {
-			m.c.Log().WarnErr("claudever.links", err, "the hard links of the Claude Code versions could not be kept")
+			m.c.Log().WarnErr("claude.links", err, "the hard links of the Claude Code versions could not be kept")
 		}
 	})
 }

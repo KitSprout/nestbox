@@ -19,6 +19,9 @@ type formerKey struct {
 	// value is a value as the next form writes it, false where it stays as it
 	// is written; nil where every value does.
 	value func(raw any) (any, bool)
+	// within is the text of a value that has comments in it, as the next form
+	// writes it with them; nil where they are not kept.
+	within func(src string) string
 }
 
 // formerKeys are those keys by the form they are converted from.
@@ -26,6 +29,7 @@ var formerKeys = map[int][]formerKey{
 	1: {
 		{name: "entry.extra_flags", now: "entry.service.extra_flags"},
 		{name: "backup.schedule", value: timeOfDay},
+		{name: "log.debug", value: versionsAsOne, within: versionsAsOneWithin},
 	},
 }
 
@@ -41,6 +45,61 @@ func timeOfDay(raw any) (any, bool) {
 	}
 	now := schedule.TimeText(hour*60 + minute)
 	return now, now != text
+}
+
+// versionsAsOne names the one part of nestbox that keeps the versions, once, where
+// a list of its parts has one of those that did so in the first form.
+func versionsAsOne(raw any) (any, bool) {
+	list, _ := raw.([]any)
+	out, changed := []any{}, false
+	for _, x := range list {
+		if text, _ := x.(string); ofTheVersions(text) {
+			x, changed = "versions", true
+		}
+		if x != "versions" || !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out, changed
+}
+
+func ofTheVersions(part string) bool {
+	return part == "claudever" || part == "selfupdate" || part == "claudedist"
+}
+
+// versionsAsOneWithin does the same in the list as it is written.
+func versionsAsOneWithin(src string) string {
+	var b strings.Builder
+	named := false
+	for i := 0; i < len(src); {
+		end := i + 1
+		switch src[i] {
+		case '#':
+			end = lineEnd(src, i)
+		case '"', '\'':
+			to, err := valueEnd(src, i)
+			if err != nil {
+				return src
+			}
+			end = to
+			text := strings.Trim(src[i:end], string(src[i]))
+			if !ofTheVersions(text) && text != "versions" {
+				break
+			}
+			if named {
+				if rest := strings.TrimLeft(src[end:], " \t"); strings.HasPrefix(rest, ",") {
+					end = len(src) - len(rest) + 1
+				}
+			} else {
+				b.WriteString(`"versions"`)
+			}
+			named, i = true, end
+			continue
+		}
+		b.WriteString(src[i:end])
+		i = end
+	}
+	return b.String()
 }
 
 func (k formerKey) nowNamed() string {
@@ -199,7 +258,7 @@ func (k formerKey) convert(src string, f File, n int) (string, *Note) {
 	}
 	setPath(m, was, nil)
 	at, had := putPath(m, strings.Split(now, "."), raw)
-	x := former{src: src, f: f, n: n}
+	x := former{src: src, f: f, n: n, within: k.within}
 	x.folder, _ = m["short"].(string)
 	if at != nil {
 		// Something without effect stands where the key goes now. Only the key
@@ -273,6 +332,7 @@ type former struct {
 	f      File
 	n      int
 	folder string // the short name of the folder whose entry it is
+	within func(string) string
 }
 
 // spot is where a key and its value stand: on lines of their own, or in an
@@ -406,7 +466,10 @@ func (x former) moved(was, now []string, v any, text string) func(func(string) b
 				return len(o.path) > len(s.table) && len(o.path) < len(now) && under(now, o.path)
 			})
 			if under(now, s.table) && !defined {
-				out := x.src
+				out, text := x.src, text
+				if was := x.src[s.valStart:s.valEnd]; text != "" && x.within != nil && strings.Contains(was, "#") {
+					text = x.within(was)
+				}
 				if text != "" {
 					out = out[:s.valStart] + text + out[s.valEnd:]
 				}

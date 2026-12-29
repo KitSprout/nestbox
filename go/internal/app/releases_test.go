@@ -114,7 +114,7 @@ func form1Location(t *testing.T) layout.Layout {
 func aheadLocation(t *testing.T) layout.Layout {
 	t.Helper()
 	lay := form1Location(t)
-	execRaw(t, lay, `UPDATE schema SET version = 99 WHERE module = 'selfupdate'`)
+	execRaw(t, lay, `UPDATE schema SET version = 99 WHERE module = 'backup'`)
 	return lay
 }
 
@@ -620,7 +620,7 @@ func TestTheConversionNamesServicesByKindAndDropsTheVersionsRestarts(t *testing.
 	db := openRaw(t, lay.DB())
 	for q, want := range map[string][]string{
 		`SELECT service_kind || ' ' || service_name || ' ' || module || ' ' || reason || ' ' || since FROM holds ORDER BY rowid`: {
-			"folder infra claudever claude_unavailable 1798387228567", "entry entry login login_invalid 7"},
+			"folder infra versions claude_unavailable 1798387228567", "entry entry login login_invalid 7"},
 		`SELECT service_kind || ' ' || service_name || ' ' || kind || ' ' || module || ' ' || data FROM waits ORDER BY since, rowid`: {
 			`folder web restart online {"by":"terminal"}`, `folder web apply changes {"change":"chg-NFKE","previous":{"folder.service.extra_flags":"[]"}}`,
 			"entry entry restart login "},
@@ -644,12 +644,12 @@ func TestTheConversionNamesServicesByKindAndDropsTheVersionsRestarts(t *testing.
 func TestTheConversionBringsEachModulesTablesUpAndLeavesOneAhead(t *testing.T) {
 	t.Parallel()
 	lay := aheadLocation(t)
-	const q = `SELECT module || ' ' || version || ' ' || min_reader FROM schema WHERE module IN ('inbox', 'selfupdate') ORDER BY module`
-	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"inbox 2 1", "selfupdate 99 1"}) {
+	const q = `SELECT module || ' ' || version || ' ' || min_reader FROM schema WHERE module IN ('backup', 'inbox') ORDER BY module`
+	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"backup 99 1", "inbox 2 1"}) {
 		t.Fatalf("before: %q", got)
 	}
 	convertData(t, newSwitching(lay))
-	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"inbox 4 2", "selfupdate 99 2"}) {
+	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"backup 99 2", "inbox 4 2"}) {
 		t.Errorf("after: %q", got)
 	}
 }
@@ -684,12 +684,13 @@ func TestAStartAddsNothingToDataOfAnEarlierForm(t *testing.T) {
 }
 
 // The version before had a notice open that this one waits, and an update to it
-// asked for that a stop cut short. The first start here ends both; the update of
-// the version before itself, asked for earlier, stands again and is behind.
+// asked for that a stop cut short, beside one of the version before itself. The
+// first start here closes the notice, and nothing is asked for any more.
 func TestTheFirstStartAfterAReleaseEndsWhatWaitedForThisVersion(t *testing.T) {
 	t.Parallel()
 	const waits = `SELECT state FROM events WHERE code = 'nestbox_update_waiting'`
-	const asked = `SELECT waiting || '|' || forced || '|' || forced_by FROM selfupdate_state`
+	const stands = `SELECT waits || '|' || last_outcome || '|' || last_reason || '|' || in_use FROM versions_checks WHERE kind = 'nestbox'`
+	const asked = `SELECT version FROM versions_items WHERE asked != '' OR state = 'available'`
 	lay := releaseLocation(t, "0.4.1")
 	if got := queryAll(t, openRaw(t, lay.DB()), waits); !slices.Equal(got, []string{"open"}) {
 		t.Fatalf("the notice before: %q", got)
@@ -715,8 +716,11 @@ func TestTheFirstStartAfterAReleaseEndsWhatWaitedForThisVersion(t *testing.T) {
 	if got := queryAll(t, db, waits); !slices.Equal(got, []string{"closed"}) {
 		t.Errorf("the notice after the first start: %q", got)
 	}
-	if got := queryAll(t, db, asked); !slices.Equal(got, []string{"|0.4.1|"}) {
-		t.Errorf("what was asked for, after the first start: %q", got)
+	if got := queryAll(t, db, stands); !slices.Equal(got, []string{"|up_to_date||0.5.0"}) {
+		t.Errorf("how the updates stand after the first start: %q", got)
+	}
+	if got := queryAll(t, db, asked); len(got) != 0 {
+		t.Errorf("asked for or waiting after the first start: %q", got)
 	}
 }
 

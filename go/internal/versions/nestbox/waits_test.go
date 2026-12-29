@@ -9,7 +9,7 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
-	"nestbox/internal/versions/choice"
+	"nestbox/internal/versions/items"
 )
 
 // job says that a login renewal or a backup, which a restart would end, runs
@@ -41,7 +41,7 @@ func (e *env) holdUpdate() {
 	e.job("backup", true)
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.Advance(150 * time.Minute)
-	if v := e.m.vers["1.1.0"]; v == nil || v.State != statePlaced {
+	if v := e.m.vers["1.1.0"]; v == nil || v.State != items.Verified {
 		e.T.Fatalf("1.1.0 was not placed: %+v", v)
 	}
 }
@@ -79,7 +79,7 @@ func TestAWardenTheKeeperHasOnItsBadListIsRecordedBad(t *testing.T) {
 	e.Keeper.Refuse = &ipc.Message{Code: ipc.CodeBadVersion, Error: "version 1.1.0 failed before"}
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.Advance(2 * time.Hour)
-	if v := e.m.vers["1.1.0"]; v == nil || v.State != choice.StateBad {
+	if v := e.m.vers["1.1.0"]; v == nil || v.State != items.Bad {
 		t.Fatalf("record %+v", v)
 	}
 	e.updateNow()

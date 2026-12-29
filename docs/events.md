@@ -61,7 +61,7 @@ A Claude Code release could not be used (its signature, size or SHA-256 is wrong
 - Message: `No successful Claude Code update check since <since>: check the connection to downloads.claude.ai.`
 - Message: `Claude Code <version> was not used because its release content is wrong: acknowledge this; nestbox keeps checking for a newer one.`
 - In status: `Claude Code update failing`
-- Module: claudever
+- Module: versions
 
 ### `claude_unavailable`
 
@@ -70,7 +70,7 @@ No usable Claude Code executable, or the one in use is below the minimum version
 - Message: `Claude Code <version> is below the minimum <minimum>, so no service starts: run 'nestbox update run' to take a newer version.`
 - Message: `Claude Code <version> cannot run and its repair is retried: run 'nestbox update run' to take a newer version, or wait.`
 - In status: `no usable Claude Code`
-- Module: claudever
+- Module: versions
 
 ### `config_invalid`
 
@@ -96,7 +96,7 @@ A new nestbox version has a top-level word that an installed extension is named.
 
 - Message: `nestbox <version> has a command of its own named <extension>, which an installed extension is named: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.`
 - In status: `<version> waits for <extension>`
-- Module: selfupdate
+- Module: versions
 
 ### `folder_down`
 
@@ -171,7 +171,7 @@ A new keeper has waited long for every folder to be idle. Only the update waits,
 
 - Message: `The new keeper of nestbox <version> has waited since <since> for every folder to be idle: leave them idle a moment, or restart nestbox's system service, which 'nestbox status -v' names.`
 - In status: `keeper update waiting`
-- Module: selfupdate
+- Module: versions
 
 ### `login_expiring`
 
@@ -203,7 +203,7 @@ No check for a new nestbox version has succeeded for update.check_failed_after; 
 
 - Message: `No successful nestbox update check since <since>: check the connection to github.com.`
 - In status: `update check failing`
-- Module: selfupdate
+- Module: versions
 
 ### `nestbox_damaged`
 
@@ -211,7 +211,7 @@ A nestbox version the host relies on is damaged and could not be repaired yet; n
 
 - Message: `nestbox <version>'s executable is damaged (<why>) and its repair is retried: if this stays, download nestbox again and run its 'install'.`
 - In status: `nestbox <version> damaged`
-- Module: selfupdate
+- Module: versions
 
 ### `nestbox_update_waiting`
 
@@ -222,7 +222,7 @@ A new nestbox version can only be switched to with all services stopped, so nest
 - Message: `nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first.`
 - Message: `nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first. Extensions that do not run on it rest until they are updated; install names them.`
 - In status: `<version> needs 'nestbox update run'`
-- Module: selfupdate
+- Module: versions
 
 ### `rules_disabled`
 
@@ -288,7 +288,7 @@ A folder has been busy, or its service could not be restarted, for so long that 
 - Message: `Busy, so its switch to Claude Code <version> and its restart onto the new nestbox version wait: if its work can stop, run 'nestbox restart <folder> --now' to switch now.`
 - Message: `Its switch to Claude Code <version> waits, since its service could not be restarted: see 'nestbox status <folder>'.`
 - In status: `switch waiting`
-- Module: claudever
+- Module: versions
 
 ### `warden_file_refused`
 
@@ -296,7 +296,7 @@ The keeper refused a new warden file and kept another executable running meanwhi
 
 - Message: `The keeper refused nestbox <version>'s warden file (<detail>): check its owner and mode under versions/nestbox.`
 - In status: `<version> refused: <check>`
-- Module: selfupdate
+- Module: versions
 
 ## record
 
@@ -343,7 +343,7 @@ A missing or damaged Claude Code executable was repaired, and how. When it could
 
 - Message: `Claude Code <version> was repaired (<how>).`
 - Message: `Claude Code <version> could not be repaired; the services move to <to>, each once idle.`
-- Module: claudever
+- Module: versions
 
 ### `first_enable_done`
 
@@ -398,14 +398,14 @@ A new nestbox version failed its trial, or the switch to it failed, and the prev
 - Message: `The switch to nestbox <version> was cut off at its stage <stage>; the previous version runs again: run 'nestbox update run' to try again.`
 - Message: `The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again: check the disk's free space, then run 'nestbox update run' to try again.`
 - Message: `nestbox <version> was not switched to (<detail>); nestbox <from> goes on.`
-- Module: selfupdate
+- Module: versions
 
 ### `nestbox_update_refused`
 
 A nestbox release failed verification (signature, checksum, size, version or release.json) and was not used, and the version in use stays. It is recorded once for each release and reason, and once more when another version of nestbox reads the release.
 
 - Message: `nestbox <version> was not used (<reason>).`
-- Module: selfupdate
+- Module: versions
 
 ### `service_settings_restored`
 
@@ -429,5 +429,5 @@ A switch to a new Claude Code version failed and the services went back to the v
 
 - Message: `Claude Code <version> failed (<reason>); the services went back to <to>.`
 - Message: `Claude Code <version> failed (<reason>), and <to>, used before, is below the minimum, so no service starts.`
-- Module: claudever
+- Module: versions
 

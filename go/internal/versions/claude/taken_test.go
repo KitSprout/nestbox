@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
+	"nestbox/internal/versions/items"
 )
 
 // specs hears what hearer does, and looks at each folder's launch spec after the
@@ -73,6 +74,6 @@ func TestAVersionWhoseProgramFileCannotBeReadIsTriedAgain(t *testing.T) {
 	gone = false
 	e.updateNow()
 	if s := e.versionState(newV); s == "none" || len(h.checked) != 1 {
-		t.Errorf("the version is %s, told %d times: %+v", s, len(h.checked), e.Logs.Find("claudever", "", "", ""))
+		t.Errorf("the version is %s, told %d times: %+v", s, len(h.checked), e.Logs.Find(items.Module, "", "", ""))
 	}
 }

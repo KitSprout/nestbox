@@ -35,6 +35,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 	"nestbox/internal/usage"
+	"nestbox/internal/versions"
 	"nestbox/internal/versions/claude"
 	"nestbox/internal/versions/nestbox"
 )
@@ -55,10 +56,9 @@ func modules() []core.Module {
 		folders.New(),
 		bootfile.New(),
 		sessions.New(),
-		claude.New(claude.WithNeeds(launch.Needs)),
+		versions.New(versionsOptions()), // before launch: a start option depends on the program file it chooses
 		capabilities.New(capabilities.WithNeeds(launch.Needs)),
-		launch.New(), // after claudever: a start option depends on the program file it chose
-		nestbox.New(nestbox.WithSetSize(dataSetSize)),
+		launch.New(),
 		online.New(),
 		plugin.New(),
 		login.New(),
@@ -70,6 +70,11 @@ func modules() []core.Module {
 		extensions.New(),
 		reports.New(),
 	}
+}
+
+// versionsOptions are the options of the versions, whatever the build.
+func versionsOptions() versions.Options {
+	return versions.Options{Claude: []claude.Option{claude.WithNeeds(launch.Needs)}, Nestbox: []nestbox.Option{nestbox.WithSetSize(dataSetSize)}}
 }
 
 // runCLI runs a terminal command: nestbox <command>.

@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"nestbox/internal/versions/items"
 )
 
 var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
@@ -55,7 +57,7 @@ func TestCanaryIsAnIdleOrdinaryFolderBeforeTheEntry(t *testing.T) {
 	if !ok || e.Folder != "b" || e.Version != "2.0.0" {
 		t.Fatalf("effects %+v", effs)
 	}
-	if e, _ := find(effs, SetState); e.State != StateCanary {
+	if e, _ := find(effs, SetState); e.State != items.Trial {
 		t.Fatalf("effects %+v", effs)
 	}
 	// Ordered once: a second step waits for the switch.
@@ -141,7 +143,7 @@ func TestCanaryPassesOnlineWithAHookSignalThenTheRestFollowOneAtATime(t *testing
 	}
 	s = switched(t, s, "c", t0.Add(4*time.Minute))
 	s, effs = Step(s, obs(t0.Add(5*time.Minute), a, b, onNew(idle("c"))))
-	if !slices.Equal(kinds(effs), []Kind{Passed, SetState, Finished}) || effs[1].State != StateActive {
+	if !slices.Equal(kinds(effs), []Kind{Passed, SetState, Finished}) || effs[1].State != items.InUse {
 		t.Fatalf("effects %+v", effs)
 	}
 	if !s.Over() {
@@ -159,7 +161,7 @@ func TestCanaryNotConnectingRollsBackAsBad(t *testing.T) {
 		t.Fatalf("state %+v", s)
 	}
 	e, _ := find(effs, SetState)
-	if e.State != StateBad {
+	if e.State != items.Bad {
 		t.Fatalf("effects %+v", effs)
 	}
 	if e, ok := find(effs, Return); !ok || e.Folder != "a" || e.Now {
@@ -183,7 +185,7 @@ func TestCanaryThatDoesNotRunIsBadAndReturnsAtOnce(t *testing.T) {
 	a := onNew(idle("a"))
 	a.Running, a.Online, a.Idle = false, "down", false
 	_, effs := Step(s, obs(t0.Add(wait), a))
-	if e, _ := find(effs, SetState); e.State != StateBad || e.Reason != ReasonDidNotRun {
+	if e, _ := find(effs, SetState); e.State != items.Bad || e.Reason != ReasonDidNotRun {
 		t.Fatalf("effects %+v", effs)
 	}
 	if e, _ := find(effs, Return); !e.Now {
@@ -197,7 +199,7 @@ func TestLimitedCanaryHoldsTheVersion(t *testing.T) {
 	a := onNew(idle("a"))
 	a.Limited, a.Hook = true, true
 	_, effs := Step(s, obs(t0.Add(time.Minute), a))
-	if e, _ := find(effs, SetState); e.State != StateHeld || e.Reason != ReasonLimited {
+	if e, _ := find(effs, SetState); e.State != items.Held || e.Reason != ReasonLimited {
 		t.Fatalf("effects %+v", effs)
 	}
 	if e, _ := find(effs, Return); e.Now {
@@ -211,7 +213,7 @@ func TestCanaryNeedingAPersonHoldsTheVersion(t *testing.T) {
 	a := onNew(idle("a"))
 	a.Online, a.Reason = "needs_action", "remote_control_disabled"
 	_, effs := Step(s, obs(t0.Add(time.Second), a))
-	if e, _ := find(effs, SetState); e.State != StateHeld || e.Reason != "remote_control_disabled" {
+	if e, _ := find(effs, SetState); e.State != items.Held || e.Reason != "remote_control_disabled" {
 		t.Fatalf("effects %+v", effs)
 	}
 }
@@ -222,7 +224,7 @@ func TestCanaryWithASilentSessionHoldsTheVersion(t *testing.T) {
 	a := onNew(idle("a"))
 	a.HookSilent = true
 	_, effs := Step(s, obs(t0.Add(time.Minute), a))
-	if e, _ := find(effs, SetState); e.State != StateHeld || e.Reason != ReasonNoHookSignal {
+	if e, _ := find(effs, SetState); e.State != items.Held || e.Reason != ReasonNoHookSignal {
 		t.Fatalf("effects %+v", effs)
 	}
 }
@@ -311,7 +313,7 @@ func TestResumeAfterAWardenRestart(t *testing.T) {
 	if r.Moving != "" || r.Stage != Canary {
 		t.Fatalf("state %+v", r)
 	}
-	if e, _ := find(effs, SetState); e.State != StateVerified {
+	if e, _ := find(effs, SetState); e.State != items.Verified {
 		t.Fatalf("effects %+v", effs)
 	}
 	if _, ok := find(effs, Cancel); !ok {
@@ -370,7 +372,7 @@ func TestAHeldFolderIsNeverPickedAndDoesNotKeepTheRolloutOpen(t *testing.T) {
 	if !s.Over() {
 		t.Fatalf("state %+v effects %+v", s, effs)
 	}
-	if e, ok := find(effs, SetState); !ok || e.State != StateActive {
+	if e, ok := find(effs, SetState); !ok || e.State != items.InUse {
 		t.Fatalf("effects %+v", effs)
 	}
 }
@@ -437,7 +439,7 @@ func TestANetworkOutageDuringTheCanaryWaitExtendsItInsteadOfMarkingTheVersion(t 
 	a.Online, a.Reason = "down", "unreachable"
 	if _, effs := Step(s, obs(t0.Add(time.Hour+wait), a, idle("b"))); len(effs) == 0 {
 		t.Fatal("not judged")
-	} else if e, _ := find(effs, SetState); e.State != StateBad {
+	} else if e, _ := find(effs, SetState); e.State != items.Bad {
 		t.Fatalf("effects %+v", effs)
 	}
 }
@@ -576,7 +578,7 @@ func TestAnEndedNewRunIsJudged(t *testing.T) {
 	s = switched(t, s, "a", t0)
 	a := onNew(idle("a"))
 	a.Running, a.Process, a.Online, a.Reason = false, Run{}, "needs_action", "remote_control_disabled"
-	if _, effs := Step(s, obs(t0.Add(time.Minute), a, idle("b"))); len(effs) == 0 || effs[0].State != StateHeld {
+	if _, effs := Step(s, obs(t0.Add(time.Minute), a, idle("b"))); len(effs) == 0 || effs[0].State != items.Held {
 		t.Errorf("effects %+v", effs)
 	}
 	a.Online, a.Reason = "starting", ReasonAlreadyServed

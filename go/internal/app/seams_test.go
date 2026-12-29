@@ -23,7 +23,7 @@ func TestTheStandInReleaseSitesAreHonouredOnlyInTheTestsOwnBuild(t *testing.T) {
 	}
 	_, standIns := wardenModules(getenv, true)
 	slices.Sort(standIns)
-	if !slices.Equal(standIns, []string{"claudever", "selfupdate"}) {
+	if !slices.Equal(standIns, []string{"claude", "nestbox"}) {
 		t.Fatalf("test build stand-ins %v", standIns)
 	}
 	if _, standIns := wardenModules(func(string) string { return "" }, true); len(standIns) != 0 {
@@ -67,7 +67,7 @@ func TestTheWardenTimerScaleIsHonouredOnlyInTheTestsOwnBuild(t *testing.T) {
 	}
 	_, standIns := wardenModules(getenv, true)
 	slices.Sort(standIns)
-	if !slices.Equal(standIns, []string{"claudever", "online", "selfupdate"}) {
+	if !slices.Equal(standIns, []string{"claude", "nestbox", "online"}) {
 		t.Fatalf("test build stand-ins %v", standIns)
 	}
 }

@@ -27,7 +27,7 @@ const formNotRestarted = "not_restarted"
 
 // pluginWaitSince is when the folder's restart onto a new nestbox plugin
 // began to wait; zero when none waits.
-func (m *Module) pluginWaitSince(folder string) time.Time {
+func (m *Part) pluginWaitSince(folder string) time.Time {
 	for _, w := range m.c.Services().Waits(ipc.Folder(folder)) {
 		if w.Kind == whenidle.Restart && w.Reason == reasonPluginUpdate {
 			return w.Since
@@ -40,7 +40,7 @@ func (m *Module) pluginWaitSince(folder string) time.Time {
 // what waits past update.switch_delayed_after: the Claude Code switch the
 // rollout told, the restart onto a new nestbox plugin, or both. It closes
 // when neither waits.
-func (m *Module) tellDelay(folder string) {
+func (m *Part) tellDelay(folder string) {
 	claude := false
 	for _, d := range m.ro.Delayed {
 		claude = claude || d == folder
@@ -79,7 +79,7 @@ func (m *Module) tellDelay(folder string) {
 
 // tellDelays brings every folder's event in step, and arms one timer for the
 // next plugin restart that will have waited too long.
-func (m *Module) tellDelays() {
+func (m *Part) tellDelays() {
 	if m.delayTimer != nil {
 		m.delayTimer.Stop()
 		m.delayTimer = nil
@@ -95,6 +95,6 @@ func (m *Module) tellDelays() {
 		}
 	}
 	if !next.IsZero() {
-		m.delayTimer = m.c.At(next, core.Act, "claudever.delay", m.tellDelays)
+		m.delayTimer = m.c.At(next, core.Act, "claude.delay", m.tellDelays)
 	}
 }

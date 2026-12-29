@@ -9,7 +9,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
-	"nestbox/internal/versions/choice"
+	"nestbox/internal/versions/items"
 )
 
 // Another version may refuse a release that this one can read, as one with
@@ -17,7 +17,7 @@ import (
 func TestAReleaseThatAnotherVersionRefusedIsReadAnew(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly})
-	e.m.setVersion("1.1.0", choice.StateRefused, "missing_assets", "")
+	e.m.setVersion("1.1.0", items.Refused, "missing_assets", "")
 	e.m.st.WardenVersion = "0.9.0" // the one that ran before this start
 	e.m.saveState()
 	publish(e.site, info("1.1.0", "1.1.0", "1.0.0"), info("1.0.1", "1.0.0", "1.0.0"))
@@ -33,7 +33,7 @@ func TestAReleaseThatAnotherVersionRefusedIsReadAnew(t *testing.T) {
 func TestTheRefusedReleasesAreForgottenAtALaterStartWhereTheFirstCouldNotStoreIt(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: "nestbox = \"off\"\n"})
-	e.m.setVersion("1.1.0", choice.StateRefused, "missing_assets", "")
+	e.m.setVersion("1.1.0", items.Refused, "missing_assets", "")
 	e.m.st.WardenVersion = "0.9.0"
 	e.m.saveState()
 	sql := func(stmt string) {
@@ -42,13 +42,13 @@ func TestTheRefusedReleasesAreForgottenAtALaterStartWhereTheFirstCouldNotStoreIt
 			t.Fatal(err)
 		}
 	}
-	sql(`CREATE TRIGGER keep BEFORE DELETE ON selfupdate_versions BEGIN SELECT RAISE(ABORT, 'no'); END`)
+	sql(`CREATE TRIGGER keep BEFORE DELETE ON versions_items BEGIN SELECT RAISE(ABORT, 'no'); END`)
 	e.Restart()
 	sql(`DROP TRIGGER keep`)
 	e.Restart()
-	e.m.vers = map[string]*version{}
-	if err := e.m.load(); err != nil || e.m.vers["1.1.0"] != nil || e.m.st.PrevWarden != "0.9.0" {
-		t.Fatalf("%v, %+v, before it %q", err, e.m.vers["1.1.0"], e.m.st.PrevWarden)
+	e.m.vers = map[string]*items.Item{}
+	if err := e.m.load(); err != nil || e.m.vers["1.1.0"] != nil || e.m.st.WardenVersion != "1.0.0" {
+		t.Fatalf("%v, %+v, runs %q", err, e.m.vers["1.1.0"], e.m.st.WardenVersion)
 	}
 }
 

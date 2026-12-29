@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/versions/items"
 )
 
 // hearer records what the module tells of the versions.
@@ -26,7 +27,7 @@ type hearer struct {
 	late     bool
 	repaired []string
 	// open says that another version could be taken when m told of one.
-	m    *Module
+	m    *Part
 	open bool
 }
 
@@ -64,7 +65,7 @@ func TestTheVersionsThereAreToldAtTheStart(t *testing.T) {
 			plant(t, l, v, content(v))
 		}
 	}, world: func(w *world) {
-		for v, state := range map[string]string{"2.1.330": "verified", "2.1.345": "bad", "2.1.346": "bad", "2.1.347": "held", "2.1.348": "held", "2.1.349": "downloading"} {
+		for v, state := range map[string]string{"2.1.330": items.Verified, "2.1.345": "bad", "2.1.346": "bad", "2.1.347": "held", "2.1.348": "held", "2.1.349": "downloading"} {
 			w.rows = append(w.rows, `('`+v+`', '`+state+`', '', '', 0, 0)`)
 		}
 	}})
@@ -99,7 +100,7 @@ func TestWhatAVersionCanDoIsToldAndDecidesNothing(t *testing.T) {
 		t.Errorf("the new version is not among those there: %+v", h.last(t))
 	}
 	e.Advance(2 * api.OnlineWait)
-	if s := e.versionState(newV); s != "active" || e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+	if s := e.versionState(newV); s != items.InUse || e.exeOf("a") != e.Layout.ClaudeExe(newV) {
 		t.Errorf("the version is %s, and a runs %s", s, e.exeOf("a"))
 	}
 }

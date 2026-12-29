@@ -59,7 +59,7 @@ var defaultTable = &packageTable{rows: []tableRow{
 		"core")},
 	{layer: "features", kind: kindFeature, mayImport: "core, foundation, their own sub-packages", pkgs: pkgs(
 		"folders", "online", "launch", "changes", "sessions", "plugin", "status", "bootfile",
-		"capabilities", withApart(pkgUntil("versions", "until the two parts of the updates are one"), "claude", "nestbox"),
+		"capabilities", withApart(tablePackage{name: "versions"}, "claude", "nestbox"),
 		"login", "usage", "resources", "backup", "inbox", "blocked", "extensions", "reports",
 		planned("runs"), planned("triggers"), planned("summaries"))},
 	{layer: "front ends", kind: kindFrontEnd, mayImport: "foundation", pkgs: pkgs(
@@ -89,8 +89,6 @@ func pkgs(items ...any) []tablePackage {
 }
 
 func planned(name string) tablePackage { return tablePackage{name: name, planned: true} }
-
-func pkgUntil(name, until string) tablePackage { return tablePackage{name: name, until: until} }
 
 func withApart(p tablePackage, subs ...string) tablePackage {
 	p.apart = subs

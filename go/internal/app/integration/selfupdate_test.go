@@ -148,7 +148,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 	}) {
 		info, _ := proc.System().Get(keeper)
 		t.Fatalf("the system service process %d runs %q\n%s\n%s", keeper, info.Exe, m.systemServiceOutput(),
-			m.logLines("selfupdate", "trial", "upgrade"))
+			m.logLines("nestbox.", "trial", "upgrade"))
 	}
 	// Stopped once the new keeper runs its loop (the replaced process takes
 	// a moment to set up its signal handling).
@@ -163,7 +163,7 @@ func TestNestboxUpdatesItselfWithServicesRunning(t *testing.T) {
 	// the system service still runs it.
 	if !eventually(func() bool { l, _ := os.Readlink(m.data("bin", "nestbox")); return l == newLink }) {
 		l, _ := os.Readlink(m.data("bin", "nestbox"))
-		t.Fatalf("bin/nestbox never moved to the new version: %q\n%s", l, m.logLines("keeper.", "selfupdate"))
+		t.Fatalf("bin/nestbox never moved to the new version: %q\n%s", l, m.logLines("keeper.", "nestbox."))
 	}
 	if info, err := proc.System().Get(m.systemServicePID()); err != nil || !runsVersion(info, newVersion) {
 		t.Fatalf("the system service no longer runs the new version after the move: %v %q", err, info.Exe)
@@ -209,7 +209,7 @@ func (m *host) everyServiceOn(v, records string) {
 		return said == "nestbox "+v+"\n"
 	}) {
 		m.t.Fatalf("not every service came onto %s: running %q, version says %q\n%s", v, running, said,
-			m.logLines("selfupdate", "keeper.", "core.keeper", "core.wait", "service.start"))
+			m.logLines("nestbox.", "keeper.", "core.keeper", "core.wait", "service.start"))
 	}
 }
 
@@ -267,14 +267,14 @@ func TestAfterAnUpdateEveryServiceRunsTheNewVersion(t *testing.T) {
 			}
 			if name == rebooted {
 				if !eventually(func() bool { return m.nestboxVersion() == newVersion }) {
-					t.Fatalf("the warden never ran %s\n%s", newVersion, m.logLines("selfupdate", "keeper."))
+					t.Fatalf("the warden never ran %s\n%s", newVersion, m.logLines("nestbox.", "keeper."))
 				}
 				m.manager.down()
 				m.manager.up()
 			}
 			m.everyServiceOn(newVersion, records)
 			if started := m.startedSince(before, records); run != nil && slices.Contains(started, oldVersion) {
-				t.Errorf("started during the update with %q\n%s", started, m.logLines("selfupdate", "keeper.", "service.start"))
+				t.Errorf("started during the update with %q\n%s", started, m.logLines("nestbox.", "keeper.", "service.start"))
 			}
 			m.manager.down()
 		})
@@ -309,10 +309,10 @@ func TestAnUpdateDuringALoginRenewalWaitsForItsEnd(t *testing.T) {
 	warden := m.wardenPID()
 	m.confirmAtTerminal("update", "run")
 	waits := eventually(func() bool {
-		return strings.Contains(m.logLines("selfupdate.upgrade"), "waits for the end of a login renewal")
+		return strings.Contains(m.logLines("nestbox.upgrade"), "waits for the end of a login renewal")
 	})
 	if pid := m.wardenPID(); !waits || pid != warden {
-		t.Errorf("the renewal's warden %d; now %d, the update waits %v\n%s", warden, pid, waits, m.logLines("selfupdate", "keeper."))
+		t.Errorf("the renewal's warden %d; now %d, the update waits %v\n%s", warden, pid, waits, m.logLines("nestbox.", "keeper."))
 	}
 	close(paste)
 	if out := <-renewed; !strings.Contains(out, "Renewal done") {
@@ -370,7 +370,7 @@ func TestAFailedUpdateRollsBackWithAnEventAndServicesOnline(t *testing.T) {
 		r := m.command("events", "--all", "--json")
 		return r.code == 0 && strings.Contains(r.stdout, "nestbox_rolled_back")
 	}) {
-		t.Fatalf("no rollback event\n%s\n%s", m.systemServiceOutput(), m.logLines("keeper.", "selfupdate", "warden.", "launch", "online"))
+		t.Fatalf("no rollback event\n%s\n%s", m.systemServiceOutput(), m.logLines("keeper.", "nestbox.", "warden.", "launch", "online"))
 	}
 	if v := m.nestboxVersion(); v != oldVersion {
 		t.Fatalf("version %q after the rollback", v)

@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/items"
 )
 
 // sweep deletes the version folders nothing needs. Kept: bin/nestbox's
@@ -24,17 +25,17 @@ import (
 // It works under the lock of the versions folder, which install holds from
 // writing a new version until bin/nestbox names it; while install holds it,
 // nothing is deleted, and the link is read under it.
-func (m *Module) sweep() {
+func (m *Part) sweep() {
 	if m.checking || m.repairing || m.going() && !m.run.ready {
 		return
 	}
 	release, err := fsx.TryLock(m.c.Layout().NestboxVersionsLock())
 	if errors.Is(err, fsx.ErrLocked) {
-		m.c.Log().Info("selfupdate.sweep", "an install is placing a version; the versions are swept next time")
+		m.c.Log().Info("nestbox.sweep", "an install is placing a version; the versions are swept next time")
 		return
 	}
 	if err != nil {
-		m.c.Log().WarnErr("selfupdate.sweep", err, "the lock of the versions folder could not be taken")
+		m.c.Log().WarnErr("nestbox.sweep", err, "the lock of the versions folder could not be taken")
 		return
 	}
 	defer release()
@@ -42,11 +43,11 @@ func (m *Module) sweep() {
 	// version it has written.
 	named, err := switchlog.KeptVersions(m.c.Layout())
 	if err != nil {
-		m.c.Log().WarnErr("selfupdate.sweep", err, "the versions that a switch or a backup set needs could not be read; nothing is deleted")
+		m.c.Log().WarnErr("nestbox.sweep", err, "the versions that a switch or a backup set needs could not be read; nothing is deleted")
 		return
 	}
 	if named.Unread != nil {
-		m.c.Log().WarnErr("selfupdate.sweep", named.Unread, "a kept backup set could not be read; the version in its name stays")
+		m.c.Log().WarnErr("nestbox.sweep", named.Unread, "a kept backup set could not be read; the version in its name stays")
 	}
 	keep := map[string]bool{m.c.Version(): true, m.st.PreviousBin: true}
 	if t, err := os.Readlink(m.c.Layout().Bin()); err == nil {
@@ -58,7 +59,7 @@ func (m *Module) sweep() {
 		keep[k.Trial.Version] = true
 	}
 	for name, v := range m.vers {
-		if v.State == statePlaced && releases.Compare(name, m.c.Version()) > 0 {
+		if v.State == items.Verified && releases.Compare(name, m.c.Version()) > 0 {
 			keep[name] = true
 		}
 	}
@@ -103,7 +104,7 @@ func (m *Module) sweep() {
 			continue // not a version folder of nestbox's
 		}
 		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
-			m.c.Log().WarnErr("selfupdate.sweep", err, "an unneeded version could not be deleted", "version", name)
+			m.c.Log().WarnErr("nestbox.sweep", err, "an unneeded version could not be deleted", "version", name)
 			continue
 		}
 		removed = append(removed, name)
@@ -111,11 +112,11 @@ func (m *Module) sweep() {
 	if len(removed) == 0 {
 		return
 	}
-	m.c.Log().Info("selfupdate.sweep", "unneeded nestbox versions deleted", "versions", strings.Join(removed, ","))
+	m.c.Log().Info("nestbox.sweep", "unneeded nestbox versions deleted", "versions", strings.Join(removed, ","))
 	err = m.c.Tx(func(tx *store.Tx) error {
 		for _, name := range removed {
-			if v := m.vers[name]; v != nil && v.State == statePlaced {
-				if _, err := tx.Exec(`DELETE FROM selfupdate_versions WHERE version = ?`, name); err != nil {
+			if v := m.vers[name]; v != nil && v.State == items.Verified {
+				if err := m.rows.Put(tx, name, nil); err != nil {
 					return err
 				}
 				delete(m.vers, name)
@@ -124,7 +125,7 @@ func (m *Module) sweep() {
 		return nil
 	})
 	if err != nil {
-		m.c.Log().WarnErr("selfupdate.sweep", err, "the records of deleted versions could not be removed")
+		m.c.Log().WarnErr("nestbox.sweep", err, "the records of deleted versions could not be removed")
 	}
 }
 

@@ -299,7 +299,7 @@ func TestInstallRefusesAWrongExecutable(t *testing.T) {
 		if v, _ := e.src.Versions(); len(v) != 0 {
 			t.Errorf("%s: versions %q", name, v)
 		}
-		if len(e.logs.Find("claudedist", "claude.download", "download_content", "")) != 1 {
+		if len(e.logs.Find("test", "claude.download", "download_content", "")) != 1 {
 			t.Errorf("%s: no warning for the failed download", name)
 		}
 	}

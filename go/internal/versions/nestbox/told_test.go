@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/choice"
+	"nestbox/internal/versions/items"
 )
 
 // beforeSwitch is a host of 1.0.0 on which 1.1.0 waits.
@@ -93,7 +94,7 @@ func TestASwitchThatDidNotTakeIsToldOnce(t *testing.T) {
 		if c.what == "" && len(ev) != 0 || c.what != "" && (len(ev) != 1 || ev[0].What != c.what) {
 			t.Errorf("%s: %+v", name, ev)
 		}
-		if v := e.m.vers["1.1.0"]; (v != nil && v.State == choice.StateBad) != c.bad {
+		if v := e.m.vers["1.1.0"]; (v != nil && v.State == items.Bad) != c.bad {
 			t.Errorf("%s: the version is %+v", name, v)
 		}
 		if (e.waits() == "") != c.bad {
@@ -117,7 +118,7 @@ func TestASwitchThatDidNotTakeIsNotToldAgainAndIsTriedAgain(t *testing.T) {
 		if n := len(e.EventsOf("nestbox_rolled_back")); n != 1 {
 			t.Errorf("%s: %d events", code, n)
 		}
-		if v := e.m.vers["1.1.0"]; (v != nil && v.State == choice.StateBad) != (code == switchlog.CodeConvertFailed) {
+		if v := e.m.vers["1.1.0"]; (v != nil && v.State == items.Bad) != (code == switchlog.CodeConvertFailed) {
 			t.Errorf("%s: the version is %+v", code, v)
 		}
 		if e.updateNow(); e.progress().To != "1.1.0" {

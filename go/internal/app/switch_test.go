@@ -113,6 +113,33 @@ func TestTheCopyHoldsAllThatAConversionCanChange(t *testing.T) {
 	}
 }
 
+// The copy of either form names the Claude Code in use, which is kept for as long as
+// the copy is: the way back needs it.
+func TestACopyOfEitherFormNamesItsClaudeCode(t *testing.T) {
+	t.Parallel()
+	lay := releaseLocation(t, "0.4.1")
+	s := newSwitching(lay)
+	named := func(j *switchlog.Journal) string {
+		t.Helper()
+		l, err := switchlog.ReadList(lay.BackupSet(j.Set))
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept, err := switchlog.KeptVersions(lay)
+		if err != nil || !kept.ClaudeCode[l.Versions.ClaudeCode] {
+			t.Errorf("%q is not among the versions kept: %+v, %v", l.Versions.ClaudeCode, kept, err)
+		}
+		return l.Versions.ClaudeCode
+	}
+	if v := named(convertData(t, s)); v != "2.1.330" {
+		t.Errorf("of the release's data: %q", v)
+	}
+	execRaw(t, lay, `UPDATE versions_checks SET in_use = '2.1.331' WHERE kind = 'claude'`)
+	if v := named(save(t, s)); v != "2.1.331" {
+		t.Errorf("of this version's: %q", v)
+	}
+}
+
 func TestAHostWithLittleDataIsSavedAndConverted(t *testing.T) {
 	t.Parallel()
 	lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
@@ -215,7 +242,7 @@ func TestWhatIsConvertedAndHowItIsRecorded(t *testing.T) {
 			counted[l.What] = l.Entries
 		}
 	}
-	if want := map[string]int{"changes": 3, "events": 1, "changes_snapshots": 2, "changes_applies": 1, "holds": 1, "inbox_messages": 1, "inbox_history": 1, "inbox_progress": 1, "waits": 1, "launch_files": 1, "extensions/*/record.json": 1, "usage_reads": 1, "sessions": 1, "sessions_history": 1, "config/host.toml": 2, "config/folders.toml": 4, "config/rules.toml": 0,
+	if want := map[string]int{"changes": 3, "events": 1, "changes_snapshots": 2, "changes_applies": 1, "holds": 1, "inbox_messages": 1, "inbox_history": 1, "inbox_progress": 1, "waits": 1, "launch_files": 1, "extensions/*/record.json": 1, "usage_reads": 1, "sessions": 1, "sessions_history": 1, "claudever_versions": 1, "claudever_state": 1, "selfupdate_versions": 1, "selfupdate_state": 1, "config/host.toml": 2, "config/folders.toml": 4, "config/rules.toml": 0,
 		"state/confirmed/host.toml": 2, "state/confirmed/folders.toml": 3, "state/confirmed/rules.toml": 0}; !maps.Equal(counted, want) {
 		t.Errorf("counted %v", counted)
 	}
@@ -447,7 +474,7 @@ func TestALostDatabaseIsSavedAsItIsAndItsNewestCopyIsConverted(t *testing.T) {
 				t.Errorf("recovery %+v", db.Recovery())
 			}
 			db.Close()
-			if got := queryAll(t, openRaw(t, lay.DB()), `SELECT active FROM claudever_state`); !slices.Equal(got, []string{"2.1.340"}) {
+			if got := queryAll(t, openRaw(t, lay.DB()), `SELECT in_use FROM versions_checks WHERE kind = 'claude'`); !slices.Equal(got, []string{"2.1.340"}) {
 				t.Errorf("rows %q", got)
 			}
 			lines, _ := switchlog.ReadRecord(lay, j.ID)
@@ -1378,10 +1405,10 @@ func TestTheLogOfADatabaseBehindALink(t *testing.T) {
 			}
 			logged(t, lay, `UPDATE claudever_state SET active = 'in the log'`)
 			j := convertData(t, newSwitching(lay))
-			if got := queryAll(t, openRaw(t, lay.DB()), `SELECT active FROM claudever_state`); !slices.Equal(got, []string{"in the log"}) {
+			if got := queryAll(t, openRaw(t, lay.DB()), `SELECT in_use FROM versions_checks WHERE kind = 'claude'`); !slices.Equal(got, []string{"in the log"}) {
 				t.Errorf("converted: %q", got)
 			}
-			logged(t, lay, `UPDATE claudever_state SET active = 'after the conversion'`, `CREATE TABLE later (x)`)
+			logged(t, lay, `UPDATE versions_checks SET in_use = 'after the conversion'`, `CREATE TABLE later (x)`)
 			if err := switchlog.PutBack(lay, j.Set); err != nil {
 				t.Fatal(err)
 			}
@@ -1422,7 +1449,7 @@ func TestADamagedDatabaseBehindALinkGoesBackAsItWas(t *testing.T) {
 		putFile(t, p, b)
 	}
 	j := convertData(t, newSwitching(lay))
-	if got := queryAll(t, openRaw(t, lay.DB()), `SELECT active FROM claudever_state`); !slices.Equal(got, []string{"2.1.340"}) {
+	if got := queryAll(t, openRaw(t, lay.DB()), `SELECT in_use FROM versions_checks WHERE kind = 'claude'`); !slices.Equal(got, []string{"2.1.340"}) {
 		t.Errorf("converted: %q", got)
 	}
 	if err := switchlog.PutBack(lay, j.Set); err != nil {

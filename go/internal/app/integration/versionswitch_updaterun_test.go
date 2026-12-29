@@ -42,7 +42,7 @@ func (o *older) released(claudeMinimum string) {
 		says = o.updateSays()
 		return strings.Contains(says, newVersion+" needs 'nestbox update run'")
 	}) {
-		o.t.Fatalf("the release is not found: %q\n%s", says, o.logLines("selfupdate", "releases."))
+		o.t.Fatalf("the release is not found: %q\n%s", says, o.logLines("nestbox.", "releases."))
 	}
 	if n := len(o.openEvents("nestbox_update_waiting")); n != 1 {
 		o.t.Errorf("%d notices are open", n)
@@ -91,7 +91,7 @@ func (o *older) updateRun(want ...string) {
 	for _, w := range want {
 		i := strings.Index(unwrapped[at:], w)
 		if i < 0 {
-			o.t.Fatalf("the update does not print %q in its place: exit %d\n%s\n%s", w, code, out, o.logLines("selfupdate", "claudever", "switch.", "keeper."))
+			o.t.Fatalf("the update does not print %q in its place: exit %d\n%s\n%s", w, code, out, o.logLines("nestbox.", "claude.", "switch.", "keeper."))
 		}
 		at += i
 	}
@@ -198,7 +198,7 @@ func (o *older) takesClaudeFirst(site *fakerelease.ClaudeSite, needed string) {
 		r := o.running()["entry"]
 		info, err := proc.System().Get(r.PID)
 		if err != nil || pluginOf(r) != plugin || filepath.Base(filepath.Dir(info.Exe)) != nextClaude {
-			t.Errorf("%s the service runs %q with the plugin of %s (%v)\n%s", when, info.Exe, pluginOf(r), err, o.logLines("claudever", "core.wait", "service."))
+			t.Errorf("%s the service runs %q with the plugin of %s (%v)\n%s", when, info.Exe, pluginOf(r), err, o.logLines("claude.", "core.wait", "service."))
 		}
 	}
 	runsNext("as the switch begins", oldVersion)

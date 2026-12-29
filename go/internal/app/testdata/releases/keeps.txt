@@ -9,8 +9,6 @@ changes: applied_at, asked_by, confirmed_by, created_at, decided_at, expires_at,
 changes_applies: change_id, folder, restarted_at, tries
 changes_fallen: at, folder
 changes_snapshots: change_id, confirmed_at, file
-claudever_state: active, channel, failing_since, id, last_check_at, last_found, last_outcome, last_success_at, previous, rollout
-claudever_versions: asked, asked_now, held_by, ran_here, reason, sha256, state, verified_at, version
 events: code, content_key, dedupe_key, ended_at, fields, folder, held, host, id, kind, marked_by, started_at, todo, updated_at, what
 folders_host_names: current, name, since
 folders_names: path, short, since, state
@@ -25,8 +23,6 @@ online_runtime: cut_from, env_id, first_enable_done, folder, last_restart_at, la
 online_states: at, folder, id, reason, state
 reports_host: id
 reports_progress: began, due, extension, next, reason, taken, tokens, tries, until
-selfupdate_state: failing_since, forced, forced_by, forced_no_trial, forced_now, id, keeper_wait_since, last_check_at, last_found, last_outcome, last_success_at, prev_warden, previous_bin, switch_told, updated_at, waiting, warden_version
-selfupdate_versions: placed_at, reason, sha256, state, version
 sessions: address, created, ended, folder, id, last_signal, last_signal_at, local_id, model, seq, state, title, titled, transcript, updated
 sessions_history: address, at, cache_ttl, folder, id, model, response_at, session, state, title, turns, used, window, window_source
 sessions_seq: next, short

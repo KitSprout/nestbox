@@ -25,7 +25,9 @@ import (
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/versions"
 	"nestbox/internal/versions/claude"
+	"nestbox/internal/versions/nestbox"
 )
 
 // trialHost is a host whose services run a Claude Code of the data location: what
@@ -69,14 +71,14 @@ type trialOf struct {
 func newTrial(t *testing.T) *trialOf {
 	t.Helper()
 	h, site := &trialHost{}, fakerelease.NewClaude(t)
-	versions := claude.New(
+	updates := versions.New(versions.Options{Nestbox: []nestbox.Option{nestbox.WithoutKeys()}, Claude: []claude.Option{
 		claude.WithNeeds(func(*settings.Set) []claudecheck.Need { return claudecheck.Always() }),
 		claude.WithDist(func(c core.Core) (download.Dist, error) {
 			return download.New(site.Config(t, c.Layout(), platform, c.Clock(), c.Log()))
 		}),
 		claude.WithClaude(func(_ core.Core, exe string) (claudecli.Claude, error) {
 			return coretest.NewFakeClaude(filepath.Base(filepath.Dir(exe))), nil
-		}))
+		})}})
 	e := &trialOf{Harness: coretest.New(t, coretest.Options{Folders: []string{"docs", "web"}, Before: func(l layout.Layout) {
 		exe := l.ClaudeExe(beforeV)
 		if err := os.MkdirAll(filepath.Dir(exe), 0o700); err != nil {
@@ -85,7 +87,7 @@ func newTrial(t *testing.T) *trialOf {
 		if err := os.WriteFile(exe, trialContent(beforeV), 0o755); err != nil {
 			t.Fatal(err)
 		}
-	}}, h, versions, online.New(online.WithProbe(func(context.Context, string) error { return nil })))}
+	}}, h, updates, online.New(online.WithProbe(func(context.Context, string) error { return nil })))}
 	e.c = h.c
 	e.Settle()
 	for _, f := range e.folders() {

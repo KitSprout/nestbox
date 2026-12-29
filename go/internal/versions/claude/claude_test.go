@@ -1,17 +1,17 @@
 package claude
 
 import (
-	"nestbox/internal/api"
-	"nestbox/internal/core/whenidle"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/services"
+	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/ipc"
@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/versions/claude/rollout"
+	"nestbox/internal/versions/items"
 )
 
 func TestMain(m *testing.M) {
@@ -85,7 +86,7 @@ func TestANewVersionRollsOutOneIdleFolderAtATime(t *testing.T) {
 		e.exeOf(core.EntryFolder) != e.Layout.ClaudeExe(oldV) {
 		t.Fatalf("a %q b %q entry %q", e.exeOf("a"), e.exeOf("b"), e.exeOf(core.EntryFolder))
 	}
-	if e.W.Facts().ClaudeVersion(ipc.Folder("a")) != newV || e.versionState(newV) != "canary" {
+	if e.W.Facts().ClaudeVersion(ipc.Folder("a")) != newV || e.versionState(newV) != items.Trial {
 		t.Fatalf("fact %q state %q", e.W.Facts().ClaudeVersion(ipc.Folder("a")), e.versionState(newV))
 	}
 	// A hook signal from the canary's session: it passes; the entry follows.
@@ -95,8 +96,8 @@ func TestANewVersionRollsOutOneIdleFolderAtATime(t *testing.T) {
 	}
 	e.w.setBusy("b", false)
 	e.Settle()
-	if e.exeOf("b") != e.Layout.ClaudeExe(newV) || e.versionState(newV) != "active" ||
-		e.versionState(oldV) != "verified" {
+	if e.exeOf("b") != e.Layout.ClaudeExe(newV) || e.versionState(newV) != items.InUse ||
+		e.versionState(oldV) != items.Verified {
 		t.Fatalf("b %q new %q old %q", e.exeOf("b"), e.versionState(newV), e.versionState(oldV))
 	}
 	if len(e.EventsOf("version_rolled_back")) != 0 {
@@ -154,13 +155,13 @@ func TestASwitchOfNestboxDoesNotJudgeAClaudeCodeVersion(t *testing.T) {
 	j := startingSwitch()
 	e.SwitchGoesTo(j)
 	e.Advance(2 * api.OnlineWait)
-	if e.exeOf("a") != e.Layout.ClaudeExe(newV) || e.versionState(newV) != "canary" {
+	if e.exeOf("a") != e.Layout.ClaudeExe(newV) || e.versionState(newV) != items.Trial {
 		t.Fatalf("during the switch a runs %q, state %q", e.exeOf("a"), e.versionState(newV))
 	}
 	j.End(switchlog.OutcomeDone, "", "", e.Clock.Now())
 	e.SwitchGoesTo(j)
 	e.Advance(api.OnlineWait - time.Second)
-	if e.versionState(newV) != "canary" {
+	if e.versionState(newV) != items.Trial {
 		t.Fatalf("state %q before its wait, begun anew, is over", e.versionState(newV))
 	}
 	e.Advance(time.Second)
@@ -177,7 +178,7 @@ func TestDuringASwitchOfNestboxNoServiceTakesANewClaudeCode(t *testing.T) {
 	e.publish(newV)
 	e.updateNow()
 	e.Advance(time.Minute)
-	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) || e.versionState(newV) != "verified" {
+	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) || e.versionState(newV) != items.Verified {
 		t.Fatalf("a runs %q, state %q", e.exeOf("a"), e.versionState(newV))
 	}
 	j.End(switchlog.OutcomeDone, "", "", e.Clock.Now())
@@ -190,17 +191,17 @@ func TestDuringASwitchOfNestboxNoServiceTakesANewClaudeCode(t *testing.T) {
 func TestTheUpdateListSaysWhatBecameOfTheVersionFound(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	e.m.vers["9.9.9"] = &version{State: rollout.StateBad} // an older finding, withdrawn since
+	e.m.vers["9.9.9"] = &items.Item{State: items.Bad} // an older finding, withdrawn since
 	e.m.chk.lastAt, e.m.chk.outcome, e.m.chk.found = e.Clock.Now(), outcomeNew, newV
 	for _, c := range []struct {
-		v    *version
+		v    *items.Item
 		want string
 	}{
-		{nil, "download failed"},
-		{&version{State: stateDownloading}, "a new version found"},
-		{&version{State: rollout.StateHeld}, "newest version rolled back"},
-		{&version{State: rollout.StateBad, Reason: reasonUnverified}, "newest version refused"},
-		{&version{State: rollout.StateBad, Reason: "down"}, "newest version failed its trial"},
+		{nil, "a new version found"}, // the conversion of the data drops one that was being fetched
+		{&items.Item{State: items.Downloading}, "a new version found"},
+		{&items.Item{State: items.Held}, "newest version rolled back"},
+		{&items.Item{State: items.Bad, Reason: reasonUnverified}, "newest version refused"},
+		{&items.Item{State: items.Bad, Reason: "down"}, "newest version failed its trial"},
 	} {
 		delete(e.m.vers, newV)
 		if c.v != nil {
@@ -210,6 +211,12 @@ func TestTheUpdateListSaysWhatBecameOfTheVersionFound(t *testing.T) {
 			t.Errorf("%+v: %q, want %q", c.v, got, c.want)
 		}
 	}
+	delete(e.m.vers, newV)
+	e.m.chk.notFetched = true
+	if got := e.m.stateWords(); got != "download failed" {
+		t.Errorf("not fetched: %q", got)
+	}
+	e.m.chk.notFetched = false
 	// Found while another version was being switched to: not fetched, so
 	// nothing failed.
 	delete(e.m.vers, newV)
@@ -256,7 +263,7 @@ func TestUpdateNowTriesABadVersionAndItPassesOnceTheCauseIsGone(t *testing.T) {
 	e.Settle()
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Settle()
-	if e.versionState(newV) != "active" || e.exeOf("b") != e.Layout.ClaudeExe(newV) {
+	if e.versionState(newV) != items.InUse || e.exeOf("b") != e.Layout.ClaudeExe(newV) {
 		t.Fatalf("state %q b %q", e.versionState(newV), e.exeOf("b"))
 	}
 }
@@ -317,7 +324,7 @@ func TestVerificationRunsTheDownloadedVersionsCommands(t *testing.T) {
 	}})
 	e.publish(newV)
 	e.updateNow()
-	if e.versionState(newV) != "canary" {
+	if e.versionState(newV) != items.Trial {
 		t.Fatalf("state %q", e.versionState(newV))
 	}
 }
@@ -398,11 +405,11 @@ func TestACanaryUnderWayContinuesAfterAWardenRestart(t *testing.T) {
 	// Its window starts again: no verdict two minutes on, then it passes
 	// with a hook signal and the rest follow to the end.
 	e.Advance(2 * time.Minute)
-	if e.versionState(newV) != "canary" {
+	if e.versionState(newV) != items.Trial {
 		t.Fatalf("state %q", e.versionState(newV))
 	}
 	e.Signal("a", "c1", "SessionStart", nil)
-	if e.versionState(newV) != "active" {
+	if e.versionState(newV) != items.InUse {
 		t.Fatalf("state %q", e.versionState(newV))
 	}
 }
@@ -514,7 +521,7 @@ func TestARepairMovesIdleServicesAtOnceAndABusyOneOnceIdle(t *testing.T) {
 		t.Fatalf("events %+v", ev)
 	}
 	// One version is in use: the broken one is no longer recorded active.
-	if e.versionState(ranV) != "active" || e.versionState(oldV) != "verified" {
+	if e.versionState(ranV) != items.InUse || e.versionState(oldV) != items.Verified {
 		t.Fatalf("new %q broken %q", e.versionState(ranV), e.versionState(oldV))
 	}
 }
@@ -592,7 +599,7 @@ func TestAHeldFolderIsNeverTheCanaryAndTakesTheVersionAtItsNextStart(t *testing.
 	}
 	e.Signal("b", "c1", "SessionStart", nil)
 	e.Settle()
-	if !e.m.ro.Over() || e.versionState(newV) != "active" {
+	if !e.m.ro.Over() || e.versionState(newV) != items.InUse {
 		t.Fatalf("rollout %+v state %q", e.m.ro, e.versionState(newV))
 	}
 	// The held folder's service is not running: its spec already names the
@@ -619,7 +626,7 @@ func TestAHeldRunningFolderDoesNotStallTheRolloutAcrossAWardenRestart(t *testing
 	}
 	e.Signal("b", "c1", "SessionStart", nil)
 	e.Settle()
-	if !e.m.ro.Over() || e.versionState(newV) != "active" {
+	if !e.m.ro.Over() || e.versionState(newV) != items.InUse {
 		t.Fatalf("rollout %+v state %q", e.m.ro, e.versionState(newV))
 	}
 	// Its running service keeps its spec until its next start.
@@ -670,14 +677,14 @@ func TestALoginHoldDuringTheCanaryWaitDoesNotMarkTheVersionAlsoAfterAWardenResta
 	e.Keeper.Hello()
 	e.Settle()
 	e.Advance(2 * api.OnlineWait)
-	if e.versionState(newV) != "canary" || len(e.EventsOf("version_rolled_back")) != 0 {
+	if e.versionState(newV) != items.Trial || len(e.EventsOf("version_rolled_back")) != 0 {
 		t.Fatalf("state %q rollout %+v", e.versionState(newV), e.m.ro)
 	}
 	// The login is valid again: the canary is judged on its own.
 	e.w.c.Services().Release(ipc.Folder("a"), "login_invalid")
 	e.w.says("a", facts.Verdict{State: "online"})
 	e.Signal("a", "c1", "SessionStart", nil)
-	if e.versionState(newV) != "active" {
+	if e.versionState(newV) != items.InUse {
 		t.Fatalf("state %q rollout %+v", e.versionState(newV), e.m.ro)
 	}
 }
@@ -810,7 +817,7 @@ func TestWithRestartNowEveryServiceSwitchesInTurnWithoutWaitingForIdle(t *testin
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Settle()
 	if e.exeOf("b") != e.Layout.ClaudeExe(newV) || e.exeOf(core.EntryFolder) != e.Layout.ClaudeExe(newV) ||
-		e.versionState(newV) != "active" {
+		e.versionState(newV) != items.InUse {
 		t.Fatalf("entry %q state %q", e.exeOf(core.EntryFolder), e.versionState(newV))
 	}
 	if len(e.EventsOf("version_switch_delayed")) != 0 {

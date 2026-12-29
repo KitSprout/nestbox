@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/core/installed"
 	"nestbox/internal/releases"
+	"nestbox/internal/versions/items"
 )
 
 // In is what the choice goes by.
@@ -35,13 +36,6 @@ type Out struct {
 	// Gone: the version wanted is not on the site.
 	Gone bool
 }
-
-// The states of a version that the choice passes over or stops at, as they are
-// stored in selfupdate_versions.
-const (
-	StateBad     = "bad"     // failed its trial; never tried again
-	StateRefused = "refused" // failed verification; not fetched again
-)
 
 // The outcomes of a check that the choice gives; the nestbox part has the others.
 const (
@@ -116,7 +110,7 @@ func Find(ctx context.Context, in In) (Out, error) {
 			break
 		}
 		state := in.Skip[r.Version]
-		if state == StateRefused {
+		if state == items.Refused {
 			return Out{Version: r.Version, Outcome: OutcomeRefused, Waiting: waits}, nil
 		}
 		c, err := read(ctx, r)
@@ -128,7 +122,7 @@ func Find(ctx context.Context, in In) (Out, error) {
 		if in.converts(c) {
 			switch {
 			case waits != nil || badWaits != "": // only the highest counts
-			case state == StateBad:
+			case state == items.Bad:
 				badWaits = r.Version
 			default:
 				if waits, err = byWay(ctx, in, read, list, c); err != nil {
@@ -137,7 +131,7 @@ func Find(ctx context.Context, in In) (Out, error) {
 			}
 			continue
 		}
-		if state == StateBad {
+		if state == items.Bad {
 			return Out{Version: r.Version, Outcome: OutcomeBad, Waiting: waits}, nil
 		}
 		return Out{Version: r.Version, Take: &c, Waiting: waits}, nil

@@ -75,7 +75,7 @@ func TestABuildWithNoReleaseKeyShowsNoKeyAndNoModeAuto(t *testing.T) {
 func TestAModuleWithoutKeysDoesNotCheck(t *testing.T) {
 	m := New(WithoutKeys())
 	m.readExe = fakeReadExe
-	coretest.New(t, coretest.Options{Version: "1.0.0", Folders: []string{"a"}}, &world{}, m)
+	coretest.New(t, coretest.Options{Version: "1.0.0", Folders: []string{"a"}}, &world{}, alone{m, &world{}})
 	if m.src != nil {
 		t.Fatal("a source was built without keys")
 	}

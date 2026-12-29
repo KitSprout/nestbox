@@ -21,6 +21,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
 	"nestbox/internal/versions/choice"
+	"nestbox/internal/versions/items"
 )
 
 // info is the release.json of version: from minimum on a host comes to it
@@ -211,7 +212,7 @@ func TestARefusedLowerReleaseIsNotPassedOverForOneBelowIt(t *testing.T) {
 func TestAReleaseThatDidNotRunHereIsNotOfferedByItselfAndALowerOneIsStillTaken(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, info("1.1.0", "1.1.0", "1.0.0")) }})
-	e.m.setVersion("1.1.0", choice.StateBad, "convert", "")
+	e.m.setVersion("1.1.0", items.Bad, "convert", "")
 	e.Advance(time.Hour)
 	if e.waits() != "" || e.switchText() != outcomeWords[choice.OutcomeBad] {
 		t.Errorf("waits %q, shown as %q", e.waits(), e.switchText())

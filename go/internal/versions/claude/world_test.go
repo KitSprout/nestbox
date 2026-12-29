@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/versions/items"
 )
 
 const (
@@ -50,7 +51,7 @@ type world struct {
 	bad  map[string]string // version -> the verdict state its services get
 	// limited are the versions whose services are online but limited.
 	limited map[string]bool
-	rows    []string // extra claudever_versions rows (SQL values)
+	rows    []string // extra rows of versions (SQL values)
 	noInst  bool
 	// installV is the version install recorded; oldV when empty.
 	installV string
@@ -162,13 +163,14 @@ func (w *world) Start(c core.Core) error {
 			}
 		}
 		if !w.checked.IsZero() {
-			if _, err := tx.Exec(`INSERT INTO claudever_state (id, channel, active, last_check_at, last_success_at, last_outcome, last_found)
-				VALUES (1, 'latest', ?, ?, ?, 'up_to_date', ?)`, w.installV, millis(w.checked), millis(w.checked), w.installV); err != nil {
+			if _, err := tx.Exec(`INSERT INTO versions_checks (kind, name, channel, in_use, last_check_at, last_success_at, last_outcome, last_found)
+				VALUES ('claude', 'claude', 'latest', ?, ?, ?, 'up_to_date', ?)`, w.installV, w.checked.UnixMilli(), w.checked.UnixMilli(), w.installV); err != nil {
 				return err
 			}
 		}
 		for _, r := range w.rows {
-			if _, err := tx.Exec(`INSERT OR IGNORE INTO claudever_versions (version, state, reason, sha256, verified_at, ran_here) VALUES ` + r); err != nil {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO versions_items (kind, name, version, state, reason, sha256, verified_at, ran_here)
+				SELECT 'claude', 'claude', * FROM (VALUES ` + r + `)`); err != nil {
 				return err
 			}
 		}
@@ -211,8 +213,18 @@ type env struct {
 	*coretest.Harness
 	w    *world
 	site *fakerelease.ClaudeSite
-	m    *Module
+	m    *Part
 }
+
+// alone is the module of the versions with this part of it only.
+type alone struct{ *Part }
+
+func (alone) Name() string { return items.Module }
+func (a alone) Declare(d *decl.Decl) {
+	items.Declare(d)
+	a.Part.Declare(d)
+}
+func (a alone) Start(c core.Core) error { return a.Part.Start(c, items.Of(items.Claude, c.Log())) }
 
 type setup struct {
 	folders []string
@@ -251,7 +263,7 @@ func newEnv(t *testing.T, s setup) *env {
 		e.w.list = append([]string{core.EntryFolder}, s.folders...)
 		folders = nil
 	}
-	mods := []core.Module{e.w, e.m}
+	mods := []core.Module{e.w, alone{e.m}}
 	if s.after != nil {
 		mods = append(mods, s.after)
 	}
@@ -288,7 +300,7 @@ func (e *env) exeOf(folder string) string {
 func (e *env) versionState(v string) string {
 	s := "none"
 	_ = e.w.c.Tx(func(tx *store.Tx) error {
-		return tx.QueryRow(`SELECT state FROM claudever_versions WHERE version = ?`, v).Scan(&s)
+		return tx.QueryRow(`SELECT state FROM versions_items WHERE kind = 'claude' AND version = ?`, v).Scan(&s)
 	})
 	return s
 }

@@ -1,6 +1,10 @@
 package repair
 
-import "testing"
+import (
+	"testing"
+
+	"nestbox/internal/versions/items"
+)
 
 const sum = "aa"
 
@@ -34,11 +38,11 @@ func TestNextStep(t *testing.T) {
 
 func TestPickAnother(t *testing.T) {
 	cands := []Candidate{
-		{Version: "3.0.0", State: "active", RanHere: true, Sound: false},
-		{Version: "2.9.0", State: "verified", RanHere: true, Sound: true},
-		{Version: "3.1.0", State: "verified", RanHere: false, Sound: true},
+		{Version: "3.0.0", State: items.InUse, RanHere: true, Sound: false},
+		{Version: "2.9.0", State: items.Verified, RanHere: true, Sound: true},
+		{Version: "3.1.0", State: items.Verified, RanHere: false, Sound: true},
 		{Version: "3.2.0", State: "bad", RanHere: true, Sound: true},
-		{Version: "2.8.0", State: "verified", RanHere: true, Sound: false},
+		{Version: "2.8.0", State: items.Verified, RanHere: true, Sound: false},
 	}
 	if v, ok := Pick(cands, "3.0.0", false); !ok || v != "2.9.0" {
 		t.Fatalf("auto: %q %v", v, ok)
@@ -56,7 +60,7 @@ func TestPickAnother(t *testing.T) {
 		t.Fatalf("off mode took %q", v)
 	}
 	// The newest of several that ran here.
-	cands = []Candidate{{Version: "2.9.0", State: "verified", RanHere: true, Sound: true},
+	cands = []Candidate{{Version: "2.9.0", State: items.Verified, RanHere: true, Sound: true},
 		{Version: "2.10.0", State: "held", RanHere: true, Sound: true}}
 	if v, _ := Pick(cands, "3.0.0", true); v != "2.10.0" {
 		t.Fatalf("got %q", v)
@@ -67,8 +71,8 @@ func TestPickAnother(t *testing.T) {
 // the only other sound one that ran here.
 func TestPickNeverChoosesAVersionBelowTheMinimum(t *testing.T) {
 	below := "2.1.300"
-	cands := []Candidate{{Version: "3.0.0", State: "active", RanHere: true},
-		{Version: below, State: "verified", RanHere: true, Sound: true}}
+	cands := []Candidate{{Version: "3.0.0", State: items.InUse, RanHere: true},
+		{Version: below, State: items.Verified, RanHere: true, Sound: true}}
 	if v, ok := Pick(cands, "3.0.0", true); ok {
 		t.Fatalf("off mode took %q", v)
 	}

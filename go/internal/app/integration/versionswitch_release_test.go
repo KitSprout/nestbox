@@ -143,7 +143,7 @@ func (o *older) onClaude(want string) {
 	for f, r := range o.running() {
 		info, err := proc.System().Get(r.PID)
 		if err != nil || filepath.Base(filepath.Dir(info.Exe)) != want {
-			o.t.Errorf("%s runs %q, want Claude Code %s (%v)\n%s", f, info.Exe, want, err, o.logLines("claudever", "service."))
+			o.t.Errorf("%s runs %q, want Claude Code %s (%v)\n%s", f, info.Exe, want, err, o.logLines("claude.", "service."))
 		}
 	}
 	if ev := o.recordedEvents("version_rolled_back"); len(ev) != 0 {
@@ -162,7 +162,7 @@ func TestTheUpdateNamedOnAHostBelowTheMinimumBringsEveryServiceOnline(t *testing
 	o.released("") // a release that says nothing of Claude Code: the switch goes ahead
 	o.updateRun()
 	if !eventually(func() bool { return o.journal() != nil }) {
-		t.Fatalf("no switch began\n%s", o.logLines("selfupdate"))
+		t.Fatalf("no switch began\n%s", o.logLines("nestbox."))
 	}
 	o.wantResult(o.journal().ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	if !eventually(func() bool {

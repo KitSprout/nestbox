@@ -20,18 +20,18 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
-	"nestbox/internal/versions/claude/rollout"
+	"nestbox/internal/versions/items"
 )
 
 // keep lists the versions whose files stay: the one in use, the previous
 // usable one, the rollout's, any a launch spec or a running service names,
-// and any being downloaded or tried; sweep adds those byHand lists and those
+// and any being downloaded, tried or waiting for its turn; sweep adds those byHand lists and those
 // that a switch of nestbox's version or a kept backup set names. A
 // service restart, a crash restart or a start ordered meanwhile starts from
 // one of these, so removing any other cannot kill a starting process (on
 // macOS a start whose file loses the link it was opened by is killed by the
 // system).
-func (m *Module) keep() map[string]bool {
+func (m *Part) keep() map[string]bool {
 	keep := map[string]bool{}
 	add := func(v string) {
 		if v != "" {
@@ -53,7 +53,10 @@ func (m *Module) keep() map[string]bool {
 		}
 	}
 	for name, v := range m.vers {
-		if v.State == stateDownloading || v.State == rollout.StateCanary {
+		// One that is newer than the one in use and verified waits for its turn, as
+		// after a switch of nestbox that came into its rollout.
+		waits := v.State == items.Verified && v.Reason == "" && lower(m.active, name)
+		if v.State == items.Downloading || v.State == items.Trial || waits {
 			add(name)
 		}
 	}
@@ -61,7 +64,7 @@ func (m *Module) keep() map[string]bool {
 }
 
 // byHand lists the versions that sessions nestbox claude opened run.
-func (m *Module) byHand() ([]string, error) {
+func (m *Part) byHand() ([]string, error) {
 	var out []string
 	err := m.c.Tx(func(tx *store.Tx) error {
 		recs, err := core.Sessions(m.c, tx)
@@ -86,7 +89,7 @@ const installKept = time.Hour
 
 // installRecorded is the version install recorded within installKept, ""
 // when none.
-func (m *Module) installRecorded() string {
+func (m *Part) installRecorded() string {
 	var raw string
 	var at int64
 	err := m.c.Tx(func(tx *store.Tx) error {
@@ -120,7 +123,7 @@ func (m *Module) installRecorded() string {
 // either sees the record or finds the lock held and deletes nothing. Nor is
 // anything deleted before the version install verified is in use: install
 // puts its version in place before it records it.
-func (m *Module) sweep(any) {
+func (m *Part) sweep(any) {
 	if m.taking.Load() || m.rep.checking || m.active == "" {
 		return
 	}
@@ -130,18 +133,18 @@ func (m *Module) sweep(any) {
 	}
 	release, err := download.Lock(l)
 	if errors.Is(err, download.ErrBusy) {
-		m.c.Log().Info("claudever.sweep", "a Claude Code install is under way; the versions are swept next time")
+		m.c.Log().Info("claude.sweep", "a Claude Code install is under way; the versions are swept next time")
 		return
 	}
 	if err != nil {
-		m.c.Log().WarnErr("claudever.sweep", err, "an unused Claude Code version could not be deleted")
+		m.c.Log().WarnErr("claude.sweep", err, "an unused Claude Code version could not be deleted")
 		return
 	}
 	keep := m.keep()
 	byHand, err := m.byHand()
 	if err != nil {
 		release()
-		m.c.Log().WarnErr("claudever.sweep", logx.Code(err, "db_read"), "the sessions opened by hand could not be read; nothing is deleted")
+		m.c.Log().WarnErr("claude.sweep", logx.Code(err, "db_read"), "the sessions opened by hand could not be read; nothing is deleted")
 		return
 	}
 	for _, v := range byHand {
@@ -153,14 +156,14 @@ func (m *Module) sweep(any) {
 	named, err := switchlog.KeptVersions(l)
 	if err != nil {
 		release()
-		m.c.Log().WarnErr("claudever.sweep", err, "the versions that a switch or a backup set needs could not be read; nothing is deleted")
+		m.c.Log().WarnErr("claude.sweep", err, "the versions that a switch or a backup set needs could not be read; nothing is deleted")
 		return
 	}
 	if named.Unread != nil {
-		m.c.Log().WarnErr("claudever.sweep", named.Unread, "a kept backup set could not be read; the version in its name stays")
+		m.c.Log().WarnErr("claude.sweep", named.Unread, "a kept backup set could not be read; the version in its name stays")
 	}
 	maps.Copy(keep, named.ClaudeCode)
-	core.Go(m.c, "claudever.sweep", 0, keep, func(_ context.Context, keep map[string]bool) ([]string, error) {
+	core.Go(m.c, "claude.sweep", 0, keep, func(_ context.Context, keep map[string]bool) ([]string, error) {
 		defer release()
 		var removed []string
 		err := func() error {
@@ -195,14 +198,14 @@ func (m *Module) sweep(any) {
 		return removed, err
 	}, func(removed []string, err error) {
 		if err != nil {
-			m.c.Log().WarnErr("claudever.sweep", err, "an unused Claude Code version could not be deleted")
+			m.c.Log().WarnErr("claude.sweep", err, "an unused Claude Code version could not be deleted")
 		}
 		if len(removed) == 0 {
 			return
 		}
 		m.write(func(*store.Tx) error {
 			for _, name := range removed {
-				if v := m.vers[name]; v != nil && v.State != rollout.StateBad && v.State != rollout.StateHeld &&
+				if v := m.vers[name]; v != nil && v.State != items.Bad && v.State != items.Held &&
 					!m.keep()[name] {
 					delete(m.vers, name)
 					m.saveVersion(name)
@@ -211,7 +214,7 @@ func (m *Module) sweep(any) {
 			return nil
 		})
 		m.tellVersions()
-		m.c.Log().Info("claudever.sweep", "unused Claude Code versions deleted", "versions", slices.Sorted(slices.Values(removed)))
+		m.c.Log().Info("claude.sweep", "unused Claude Code versions deleted", "versions", slices.Sorted(slices.Values(removed)))
 	})
 }
 
@@ -219,11 +222,11 @@ func (m *Module) sweep(any) {
 // stays when its executable is deleted; it is not there then, but for one held for
 // what it lacks: what was found out of it says when it is tried again. A version
 // below the minimum runs no service.
-func (m *Module) tellVersions() {
+func (m *Part) tellVersions() {
 	var list []core.ClaudeVersion
 	for name, v := range m.vers {
-		put := v.State == rollout.StateBad || v.State == rollout.StateHeld
-		if v.State == stateDownloading {
+		put := v.State == items.Bad || v.State == items.Held
+		if v.State == items.Downloading || v.State == items.Available {
 			continue
 		}
 		_, err := os.Lstat(m.c.Layout().ClaudeExe(name))
@@ -231,7 +234,7 @@ func (m *Module) tellVersions() {
 		if gone && v.Reason != reasonCapability {
 			continue
 		}
-		list = append(list, core.ClaudeVersion{Version: name, Usable: !gone && v.State != rollout.StateBad && !belowMinimum(name)})
+		list = append(list, core.ClaudeVersion{Version: name, Usable: !gone && v.State != items.Bad && !belowMinimum(name)})
 	}
 	slices.SortFunc(list, func(a, b core.ClaudeVersion) int { return compareStrings(a.Version, b.Version) })
 	m.c.Notify(core.NotifyClaudeVersions, list)
@@ -240,7 +243,7 @@ func (m *Module) tellVersions() {
 // processes follows the session processes of a folder's service: one
 // that never sent a hook signal shows a version that no longer loads the
 // plugin.
-func (m *Module) processes(data any) {
+func (m *Part) processes(data any) {
 	p, ok := data.(core.SessionProcesses)
 	if !ok {
 		return
@@ -255,7 +258,7 @@ func (m *Module) processes(data any) {
 
 // onlineChanged takes a folder coming online after the probe failed as the
 // network having returned.
-func (m *Module) onlineChanged(ch facts.Change) {
+func (m *Part) onlineChanged(ch facts.Change) {
 	old, _ := ch.Old.(facts.Verdict)
 	now, _ := ch.New.(facts.Verdict)
 	if old.Reason == "unreachable" && now.State == "online" {
