@@ -82,6 +82,7 @@ type fakePlatform struct{ *sysservice.Fake }
 
 func (p fakePlatform) Stop(ctx context.Context) error                          { return p.Remove(ctx) }
 func (p fakePlatform) Start(ctx context.Context) error                         { return p.Install(ctx, sysservice.Spec{}) }
+func (fakePlatform) Reachable(context.Context) error                           { return nil }
 func (fakePlatform) Supervised() bool                                          { return false }
 func (fakePlatform) Files(sysservice.Spec) []sysservice.File                   { return nil }
 func (fakePlatform) HasBootService() bool                                      { return false }

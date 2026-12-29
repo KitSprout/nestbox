@@ -6,8 +6,8 @@ Host, read 2026-12-31 09:30
   claude_logs_outside: unknown
   claude_update:       auto
   entry_sender_only:   off
+  inbox:               unknown
   logins:              valid, expiry unknown
-  unread_messages:     unknown
   1 value at its normal state is not shown.
 
 unknown, read 2026-12-31 09:30

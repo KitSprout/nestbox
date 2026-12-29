@@ -259,7 +259,7 @@ func (k *keeper) startFirstWarden() {
 }
 
 // startWarden starts the current warden executable: the trial's during a
-// trial, otherwise the known-good one as chooseWarden settles it then (every
+// trial, the new version's in the stage `services` of a switch, otherwise the known-good one as chooseWarden settles it then (every
 // such start, not only the keeper's first). A known-good warden whose start
 // fails because of its file (gone, not a program, not permitted) is replaced
 // by the keeper's own executable, recorded and logged; any other failed start
@@ -267,6 +267,10 @@ func (k *keeper) startFirstWarden() {
 func (k *keeper) startWarden() {
 	if k.trial() != nil {
 		k.startTrialWarden()
+		return
+	}
+	if k.inServices() {
+		k.startServicesWarden()
 		return
 	}
 	if k.chooseWarden() {

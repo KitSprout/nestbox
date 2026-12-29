@@ -51,9 +51,9 @@ var (
 		"memory_mb", "logs_mb", "sandbox", "can_bypass_confirmation", "expires", "expiry_blocked", "hook_broken",
 		"needs_restart", "other_account", "other_nestbox_version", "limited", "pending_action", "settings_rolled_back", "served_elsewhere", "adding", "new_computer", "not_read"}
 	statusSessionMembers = []string{"id", "address", "title", "activity", "last_signal_at"}
-	statusHostMembers    = []string{"schema", "host", "observed_at", "zone", "pending_changes", "sources", "not_read", "summary", "nestbox_version", "entry_sender_only",
+	statusHostMembers    = []string{"schema", "host", "observed_at", "zone", "pending_changes", "sources", "not_read", "summary", "nestbox_version",
 		"claude_update", "nestbox_update", "claude_code", "logins", "keeper", "backup",
-		"unread_messages", "blocked", "usage_recording", "link", "start_at_boot", "limits", "claude_logs_outside"}
+		"inbox", "usage_recording", "link", "start_at_boot", "limits", "claude_logs_outside"}
 )
 
 // textRules holds a text output (not --json) to the rules above. term says

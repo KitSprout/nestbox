@@ -79,11 +79,9 @@ func Asset() string { return "nestbox-" + platform }
 // platform is this host's as a release.json names it.
 const platform = runtime.GOOS + "-" + runtime.GOARCH
 
-// Named is an asset name for this host's executable of version that only a
-// release.json tells.
-func Named(version string) string {
-	return "nestbox_" + version + "_" + runtime.GOOS + "_" + runtime.GOARCH
-}
+// Named is the asset name of this host's executable in a release made of this
+// program as version, which only its release.json tells.
+func Named(version string) string { return releases.AssetName(version, platform) }
 
 // Publish publishes version with exe as this host's executable under Asset's
 // name, and a release.json by which every version comes to it with its

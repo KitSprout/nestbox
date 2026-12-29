@@ -298,11 +298,11 @@ func TestAReplyMakesWhatItAnswersReadAndAnswered(t *testing.T) {
 		t.Fatalf("a reply read whole: %s", s)
 	}
 	// A request that was read is read, however long ago.
-	second := w.mustSend("a", "web", "two")
+	second := w.mustSend("a", "web/1", "two")
 	if _, e := w.tool("web", "b", inbox.OpRead, inbox.IDArgs{ID: second}); e != nil {
 		t.Fatal(e)
 	}
-	count := func() any { return w.host("unread_messages").(map[string]any)["count"] }
+	count := func() any { return w.unclaimed() }
 	if count() != 0 {
 		t.Fatalf("counted at once: %v", count())
 	}

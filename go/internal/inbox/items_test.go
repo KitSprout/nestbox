@@ -43,9 +43,7 @@ func (w *world) takes(name string, kinds []string, from ...string) string {
 
 func (w *world) changed(name string) {
 	w.t.Helper()
-	if r := w.h.Call(coretest.Terminal(), false, extension.OpChanged, extension.ChangedArgs{Extension: name}); !r.OK {
-		w.t.Fatal(r.Error)
-	}
+	core.Extensions(w.c).Changed(name)
 	w.h.Settle()
 }
 
@@ -190,8 +188,8 @@ func TestAnItemThatFailsTwiceIsFailedCountedAndShownUntilItIsMarked(t *testing.T
 		t.Fatalf("after two: %s %q", w.state(id), w.next(id))
 	}
 	failure := func() string { r, _ := coretest.ExtensionRow(w.c.Layout(), "ci"); return r.Failure }
-	if !strings.Contains(failure(), "no token") || w.host("unread_messages").(map[string]any)["count"] != 1 {
-		t.Fatalf("failure %q, status %v", failure(), w.host("unread_messages"))
+	if !strings.Contains(failure(), "no token") || w.failed() != 1 {
+		t.Fatalf("failure %q, status %v", failure(), w.host("inbox"))
 	}
 	if l := ids(w.list(inbox.ListArgs{})); len(l) != 1 || l[0] != id {
 		t.Fatalf("the list: %v", l)

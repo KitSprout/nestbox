@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/opened"
+	"nestbox/internal/core/records"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/launch/background"
@@ -112,7 +113,7 @@ func (m *Module) pathOf(folder string) string {
 	}
 	if dir == "" {
 		_ = m.c.Tx(func(tx *store.Tx) error {
-			recs, err := core.Folders(m.c, tx)
+			recs, err := records.Folders(m.c, tx)
 			for _, k := range recs.Known {
 				if k.Short == folder {
 					dir = k.Path
@@ -140,7 +141,7 @@ func (m *Module) mayOpen(folder string) error {
 	case m.c.Facts().ClaudeInUse() == "":
 		return logx.Code(errors.New("there is no Claude Code to open it with"), codeNoClaude)
 	}
-	if f, known := core.Capability(m.c, m.c.Facts().ClaudeInUse(), capBackground); known && f.Result == claudecheck.No {
+	if f, known := records.Capability(m.c, m.c.Facts().ClaudeInUse(), capBackground); known && f.Result == claudecheck.No {
 		return logx.Code(errors.New("this Claude Code version opens no session in the background"), codeNoBackground)
 	}
 	return nil
@@ -199,7 +200,7 @@ func (m *Module) beginSession(r opened.Request) (run claudecli.Background, s *ow
 	err = m.c.Tx(func(tx *store.Tx) error {
 		book := core.Book(m.c)
 		if book == nil {
-			return core.ErrNoReader
+			return records.ErrNoReader
 		}
 		if s.Name, err = book.Name(tx, r.Folder, r.Words); err != nil {
 			return err
@@ -571,12 +572,12 @@ func (m *Module) stopRemoved(now ...string) {
 	}
 	removed := map[string]bool{}
 	if err := m.c.Tx(func(tx *store.Tx) error {
-		recs, err := core.Folders(m.c, tx)
+		recs, err := records.Folders(m.c, tx)
 		for _, k := range recs.Known {
 			removed[k.Short] = k.Retired
 		}
 		return err
-	}); err != nil && !errors.Is(err, core.ErrNoReader) {
+	}); err != nil && !errors.Is(err, records.ErrNoReader) {
 		m.c.Log().WarnErr("launch.session", logx.Code(err, "db_read"), "the removed folders could not be read")
 	}
 	for _, s := range m.bg.own {

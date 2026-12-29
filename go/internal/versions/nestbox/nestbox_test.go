@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/opened"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -126,8 +127,8 @@ func (w *world) Start(c core.Core) error {
 	}
 	c.Contribute(core.OnlineReader(func() []string { return w.were }))
 	w.wanted = nil
-	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
-		return []core.SessionRecord{{ID: "cse_1", LocalID: "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10", Address: "box/a/2", Folder: "a"}}, nil
+	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
+		return []records.SessionRecord{{ID: "cse_1", LocalID: "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10", Address: "box/a/2", Folder: "a"}}, nil
 	}))
 	c.Publish(facts.SetClaudeInUse(w.claude))
 	if w.update != "" {
@@ -278,7 +279,7 @@ func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testi
 	if v := e.m.vers["1.1.0"]; v == nil || v.SHA != shaOf(script("1.1.0")) || v.State != items.Verified {
 		t.Fatalf("record %+v", v)
 	}
-	if u := e.nestboxUpdate(); u["mode"] != "auto" || u["last_outcome"] != coredecl.OutcomeNewVersion || u["check_warning"] != false {
+	if u := e.nestboxUpdate(); u["mode"] != "auto" || u["last_outcome"] != api.OutcomeNewVersion || u["check_warning"] != false {
 		t.Fatalf("nestbox_update %+v", u)
 	}
 	entries, _ := os.ReadDir(e.Layout.NestboxVersions())
@@ -292,7 +293,7 @@ func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testi
 func TestAnOlderOrEqualReleaseChangesNothing(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{before: func(s *fakerelease.NestboxSite) { s.Publish("1.0.0", script("1.0.0")) }})
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeUpToDate {
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeUpToDate {
 		t.Fatalf("outcome %+v", e.nestboxUpdate())
 	}
 }
@@ -351,7 +352,7 @@ func TestFailingChecksPastTheLimitOpenOneEventAndASuccessClosesIt(t *testing.T) 
 	if e.open("nestbox_check_failed") != 1 || e.nestboxUpdate()["check_warning"] != true {
 		t.Fatalf("open %d, status %+v", e.open("nestbox_check_failed"), e.nestboxUpdate())
 	}
-	if e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeCheckFailed || e.nestboxUpdate()["last_check_at"] == "" {
+	if e.nestboxUpdate()["last_outcome"] != api.OutcomeCheckFailed || e.nestboxUpdate()["last_check_at"] == "" {
 		t.Fatalf("status %+v", e.nestboxUpdate())
 	}
 	e.siteAt(fakerelease.NewNestbox(t).URL)
@@ -374,7 +375,7 @@ func TestARolledBackVersionLeavesAnEventAndIsNeverTriedAgain(t *testing.T) {
 	if n := len(e.upgrades(ipc.TypeUpgradeWarden)); n != 1 {
 		t.Fatalf("the bad version was asked for %d times", n)
 	}
-	if e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeBad {
+	if e.nestboxUpdate()["last_outcome"] != api.OutcomeBad {
 		t.Fatalf("status %+v", e.nestboxUpdate())
 	}
 }
@@ -1101,7 +1102,7 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.updateNow()
 	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.open("extension_name_clash") != 1 || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeWaiting {
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.open("extension_name_clash") != 1 || e.nestboxUpdate()["last_outcome"] != api.OutcomeWaiting {
 		t.Fatalf("with a clash: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
 	}
 	if err := coretest.RemoveExtension(e.Layout, "notes"); err != nil {
@@ -1133,7 +1134,7 @@ func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	}
 	e.updateNow()
 	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 0 || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeNewVersion {
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeNewVersion {
 		t.Fatalf("without its commands: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
 	}
 }

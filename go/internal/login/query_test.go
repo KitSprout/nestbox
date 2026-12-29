@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/login"
 )
@@ -22,7 +23,7 @@ type asked struct {
 
 func (f *fixture) query() *asked {
 	q, began := &asked{}, f.h.Clock.Now()
-	core.WithLogin(f.w.c, &core.Call{}, func() {
+	records.WithLogin(f.w.c, &core.Call{}, func() {
 		q.answers++
 		q.after, q.account = f.h.Clock.Now().Sub(began), f.w.c.Facts().Account()
 	})
@@ -190,7 +191,7 @@ func TestAQueryIsAnsweredAfterTheOthersHeardOfTheAccount(t *testing.T) {
 	f.after.heard = func() { told = true }
 	f.w.c.On(core.OnFact(facts.FactAccount, core.Report, func(c facts.Change) { heard, _ = c.New.(string) }))
 	f.switchTo("acct2", "org2")
-	core.WithLogin(f.w.c, &core.Call{}, func() { before, toldBefore = heard, told })
+	records.WithLogin(f.w.c, &core.Call{}, func() { before, toldBefore = heard, told })
 	f.h.Settle()
 	if before != "org2" || !toldBefore {
 		t.Errorf("answered when the others knew of %q, and of the read: %v", before, toldBefore)

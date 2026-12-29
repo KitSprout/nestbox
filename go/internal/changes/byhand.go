@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
 	"nestbox/internal/textfmt"
@@ -52,6 +53,8 @@ var keyByHand = settings.String(values.KeyByHand, values.ByHandOff, decl.Host, s
 		"folder or to list the folder.\n\n"+
 		"The value is kept in your Claude Code user settings, not in nestbox's files, and read from there: turned off in Claude Code's `/plugin`, it is off. "+
 		"nestbox changes it by Claude Code's own `claude plugin` commands, which the confirmation lists. "+
+		"Two installs of nestbox under one Claude Code configuration share these settings: while they lead to the other one, the value is off here, "+
+		"and turning it on replaces the other's. "+
 		"Claude Code loads the files of the nestbox version in use, also after an update. The sessions of nestbox's services always have a plugin of their own."),
 	settings.Example(values.ByHandOn, "Give the sessions you open with claude nestbox's tools."),
 	settings.Example(values.ByHandOff, "Leave nestbox out of the sessions you open yourself."))
@@ -81,7 +84,7 @@ func byHandText(s ccsettings.HandPlugin) string { return keyByHand.Text(values.B
 
 // byHandNow reads what the user settings say.
 func (m *Module) byHandNow() (ccsettings.HandPlugin, error) {
-	return ccsettings.ReadHandPlugin(m.c.Layout().UserSettings())
+	return ccsettings.ReadHandPlugin(m.c.Layout().UserSettings(), m.c.Layout().PluginMarket())
 }
 
 // byHand works out a change of the setting from what the user settings hold now. does is
@@ -117,7 +120,7 @@ func (m *Module) possible(w handWork) error {
 		return change.Refuse("no_claude", "nestbox has no Claude Code of its own in use, whose commands write "+values.KeyByHand+"; nothing was changed. "+
 			"Run 'nestbox status' to see why.")
 	}
-	if f, _ := core.Capability(m.c, version, capByHand); f.Result == claudecheck.No && w.want.Any() {
+	if f, _ := records.Capability(m.c, version, capByHand); f.Result == claudecheck.No && (w.want.Market.Present || w.want.Plugin.Present) {
 		return change.Refuse("claude_lacks", fmt.Sprintf("Claude Code %s lacks the commands that add a plugin, so %s cannot be turned on; nothing was changed.",
 			version, values.KeyByHand))
 	}
@@ -161,7 +164,7 @@ func (m *Module) planByHand(r change.PlanRequest, sc stored.Setting) (change.Pla
 	case sc.Remove:
 		return change.Plan{}, stored.Usage(fmt.Sprintf("%s has no value of its own to take out; it is %s.", key, is))
 	default:
-		return change.Plan{}, stored.Usage(fmt.Sprintf("%s is %s already.", key, is))
+		return change.Plan{}, stored.Usage(fmt.Sprintf("%s is %s already.", key, is) + othersStays(w.now))
 	}
 	if err := m.possible(w); err != nil {
 		return change.Plan{}, err
@@ -171,6 +174,9 @@ func (m *Module) planByHand(r change.PlanRequest, sc stored.Setting) (change.Pla
 		since = m.setSince(r.RevertOf, t, old)
 	}
 	sentence := byHandSentence(old, now, r.RevertOf)
+	if w.want.Other != "" {
+		sentence = fmt.Sprintf("Set %s to %s: nestbox's plugin in your Claude Code user settings is the other nestbox's again.", key, values.Person(now))
+	}
 	lines := []string{"Value now: " + is}
 	if since != "" {
 		lines = append(lines, "Changed since: "+since)
@@ -183,6 +189,15 @@ func (m *Module) planByHand(r change.PlanRequest, sc stored.Setting) (change.Pla
 	return change.Plan{Target: "the host", What: what, Sentence: sentence, Lines: append(lines, byHandApplies),
 		NeedsConfirm: true, Targets: m.byHandTargets(), Content: sc, Old: old, New: now,
 		Details: stored.SettingDetails{Own: old, Hand: &stored.HandDetails{Before: w.now}}}, nil
+}
+
+// othersStays says that the plugin of another install is not touched.
+func othersStays(now ccsettings.HandPlugin) string {
+	if now.Other == "" {
+		return ""
+	}
+	return fmt.Sprintf(" The marketplace %s in your Claude Code user settings leads to another nestbox (%s) and stays.",
+		ccsettings.HandMarket, values.Home(now.Other))
 }
 
 // byHandSentence is the summary of a change of it; undoes is the change that it undoes.
@@ -203,8 +218,18 @@ func byHandSentence(old, now, undoes string) string {
 
 // byHandRows are the file that a change of it writes, and by which commands.
 func (m *Module) byHandRows(w handWork) []string {
-	return []string{"File: " + values.Home(m.c.Layout().UserSettings()) + " (your Claude Code user settings)",
-		"Runs: " + strings.Join(m.commands(w), "; ")}
+	rows := []string{"File: " + values.Home(m.c.Layout().UserSettings()) + " (your Claude Code user settings)"}
+	switch {
+	case w.now.Other != "" && w.want.Other == "":
+		row := fmt.Sprintf("Replaces: the marketplace %s, which leads to another nestbox now (%s)", ccsettings.HandMarket, values.Home(w.now.Other))
+		if w.now.Enabled() {
+			row += "; sessions you open yourself lose that one's tools"
+		}
+		rows = append(rows, row)
+	case w.want.Other != "":
+		rows = append(rows, fmt.Sprintf("Leads back: the marketplace %s to the other nestbox (%s)", ccsettings.HandMarket, values.Home(w.want.Other)))
+	}
+	return append(rows, "Runs: "+strings.Join(m.commands(w), "; "))
 }
 
 // applyByHand carries out a change of the setting alone.

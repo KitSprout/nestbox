@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
@@ -27,6 +28,7 @@ type taker struct {
 	c     core.Core
 	waits map[string]string // the extension that has it, by the id
 	said  []ack.Said
+	far   []string // how far the messages have come, as it was told
 }
 
 func (*taker) Name() string       { return "taker" }
@@ -39,6 +41,13 @@ func (k *taker) Start(c core.Core) error {
 		}
 		k.said = append(k.said, said)
 		return true
+	})
+	core.Extensions(c).ProgressedBy(func(_ *store.Tx, name, id, state, note string) (bool, error) {
+		if k.waits[id] != name {
+			return false, nil
+		}
+		k.far = append(k.far, id+" "+state+" "+note)
+		return true, nil
 	})
 	return nil
 }
@@ -69,7 +78,7 @@ func place(t *testing.T, lay layout.Layout, name, text string, r extension.Recor
 
 func newAsks(t *testing.T) *asks {
 	t.Helper()
-	w := &asks{t: t, k: &taker{waits: map[string]string{"rep-1": "notes"}}}
+	w := &asks{t: t, k: &taker{waits: map[string]string{"rep-1": "notes", "msg-1": "carries"}}}
 	w.Harness = coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		place(t, lay, "notes", two+`"notes", "settings": [{"key": "token", "ask": "T", "secret": true, "optional": true},
 			{"key": "place", "ask": "P", "default": "attic"}, {"key": "count", "ask": "C", "type": "number", "default": 3}, {"key": "loud", "ask": "L", "type": "switch"},
@@ -77,6 +86,12 @@ func newAsks(t *testing.T) *asks {
 			extension.Record{Settings: map[string]string{"loud": manifest.On}, Report: &manifest.ReportChoice{On: true, Every: time.Hour}})
 		place(t, lay, "former", strings.Replace(two, "2", "1", 1)+`"former"`+withCommand+`]}`, extension.Record{})
 		place(t, lay, "rests", two+`"rests", "service": {"run": ["sh"]}}`, extension.Record{})
+		place(t, lay, "carries", two+`"carries", "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}, "inbox": {"schemes": [
+			{"scheme": "person", "names": ["person", "people"]}, {"scheme": "host", "names": ["computer", "computers"], "folders": true}]}}`, extension.Record{})
+		place(t, lay, "passes", two+`"passes", "optional": ["messages", "inbox"], "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}, "inbox": {"schemes": [
+			{"scheme": "person", "names": ["person", "people"]}]}`+withCommand+`]}`, extension.Record{})
+		place(t, lay, "well", two+`"well", "health": {"run": ["sh"]}`+withCommand+`]}`, extension.Record{})
+		place(t, lay, "odd", two+`"odd", "service": {"runs": ["sh"]}}`, extension.Record{})
 		place(t, lay, "broken", "{", extension.Record{})
 	}}, extensions.New(), w.k)
 	return w
@@ -173,24 +188,14 @@ func TestACredentialThatIsGoneOrWrongIsMadeAnewAtTheStart(t *testing.T) {
 }
 
 // One of an earlier version that has messages, whose file is gone: its row and what it
-// sends by follow the new one. While a command is at work on it, it is left and tried again.
-func TestAnExtensionWithMessagesIsGivenACredentialOnceNoCommandIsAtWorkOnIt(t *testing.T) {
+// sends by follow the new one.
+func TestAnExtensionWithMessagesWhoseCredentialIsGoneIsGivenAnother(t *testing.T) {
 	t.Parallel()
 	k := &taker{}
-	var release func()
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		place(t, lay, "chat", strings.Replace(two, "2", "1", 1)+`"chat", "messages": {"send": "s"}}`, extension.Record{Messages: &extension.Sending{Credential: "gone", Folders: []string{"web"}}})
-		var err error
-		if release, err = extension.TryLockExtension(lay, "chat"); err != nil {
-			t.Fatal(err)
-		}
 	}}, extensions.New(), k)
 	w.Settle()
-	if got := extension.Credential(w.Layout, "chat"); got != "" {
-		t.Errorf("made beside a command: %q", got)
-	}
-	release()
-	w.Advance(time.Minute)
 	cred := extension.Credential(w.Layout, "chat")
 	s, ok := core.Extensions(k.c).Sending("chat")
 	r, _ := coretest.ExtensionRow(w.Layout, "chat")
@@ -199,31 +204,38 @@ func TestAnExtensionWithMessagesIsGivenACredentialOnceNoCommandIsAtWorkOnIt(t *t
 	}
 }
 
-// One that the command line adds has a credential before anything of it is run, whatever
+// One that is added has a credential before anything of it is run, whatever
 // it asks for, and one that a change gives none keeps its own.
 func TestAnAddedExtensionHasACredentialAndAChangeLeavesIt(t *testing.T) {
 	t.Parallel()
 	w := newAsks(t)
-	write := func(from int64, r extension.Record) {
+	change := func(kind string, content any) {
 		t.Helper()
-		if resp := w.Call(coretest.Terminal(), true, extension.OpWrite, extension.WriteArgs{Extension: "later", From: from, Record: &r}); !resp.OK {
-			t.Fatalf("%+v", resp.Error)
+		resp := w.Call(coretest.Terminal(), true, kind, content)
+		var p struct{ ID string }
+		if !resp.OK || resp.DecodeData(&p) != nil {
+			t.Fatalf("%s: %+v", kind, resp.Error)
 		}
+		w.Call(coretest.Terminal(), true, coredecl.OpConfirm, map[string]string{"id": p.ID})
+		w.Settle()
 	}
 	dir := filepath.Join(w.Layout.Home, "later")
 	_ = os.MkdirAll(dir, 0o700)
 	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(two+`"later"`+withCommand+`]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rec := extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}}
-	write(0, rec)
+	var l extension.LookReply
+	w.Decode(w.Call(coretest.Terminal(), true, extension.OpLook, extension.LookArgs{Source: extension.Text(dir), Environ: []extension.Text{extension.Text("PATH=" + os.Getenv("PATH"))}}), &l)
+	change(extension.KindAdd, extension.AddContent{Source: dir, Name: "later", Look: l.Look})
 	first := extension.Credential(w.Layout, "later")
 	if _, a := w.ask("later", first, askConfig); first == "" || a.Error != nil {
 		t.Fatalf("%q, %+v", first, a.Error)
 	}
 	r, _ := coretest.ExtensionRow(w.Layout, "later")
-	rec.Settings = map[string]string{"a": "b"}
-	write(r.Revision, rec)
+	change(extension.KindSet, extension.SetContent{Extension: "later", From: r.Revision})
+	if now, _ := coretest.ExtensionRow(w.Layout, "later"); now.Revision != r.Revision+1 {
+		t.Fatalf("not changed: %+v", now)
+	}
 	if _, a := w.ask("later", first, askConfig); a.Error != nil || extension.Credential(w.Layout, "later") != first {
 		t.Errorf("after a change: %+v", a.Error)
 	}
@@ -236,18 +248,26 @@ func TestTheConfigurationIsWhatTheUserChoseByItsTypes(t *testing.T) {
 	if err := os.WriteFile(secret, []byte("hunter2"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.k.c.Tx(func(tx *store.Tx) error {
-		return core.Extensions(w.k.c).SetTargets(tx, "notes", "person", []extension.Target{{Scheme: "person", Name: "amy", Title: "Amy"}, {Scheme: "person", Name: "bob"}})
-	}); err != nil {
-		t.Fatal(err)
-	}
 	e, a := w.ask("notes", extension.Credential(w.Layout, "notes"), askConfig)
 	const want = `{"choices":{"report":{"every":"1h","on":true},"settings":{"count":3,"loud":true,"place":"attic","token":{"set":true}}},` +
-		`"name":"notes","skipped":["calendar"],"targets":{"person":[{"name":"amy","title":"Amy"},{"name":"bob"}]},"version":"1.2.0"}`
+		`"name":"notes","skipped":["calendar"],"version":"1.2.0"}`
 	var of map[string]any
 	_ = json.Unmarshal(a.Of.(json.RawMessage), &of)
 	if got, _ := json.Marshal(of); string(got) != want || e.ID != "r-1" {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestWhatNobodyChoseOrDeclaresAnyMoreInTheConfiguration(t *testing.T) {
+	t.Parallel()
+	w := newAsks(t)
+	if _, a := w.ask("well", extension.Credential(w.Layout, "well"), askConfig); a.Error != nil || !strings.Contains(string(a.Of.(json.RawMessage)), `"health":{"every":"look"}`) {
+		t.Errorf("a check: %+v %s", a.Error, a.Of)
+	}
+	m := &manifest.Manifest{Inbox: &manifest.Inbox{Schemes: []manifest.Scheme{{Scheme: "person", Names: []string{"person", "people"}}}}}
+	out, err := requests.ConfigOf("n", m, &extension.Choices{}, []extension.Target{{Scheme: "person", Name: "amy", Folders: []string{"docs"}}, {Scheme: "ticket", Name: "42"}})
+	if got, _ := json.Marshal(out.Targets); err != nil || string(got) != `{"person":[{"name":"amy"}]}` {
+		t.Errorf("targets of a manifest before: %s, %v", got, err)
 	}
 }
 
@@ -256,7 +276,16 @@ func TestEveryRefusalHasItsCodeAndTheIDOfWhatWasAsked(t *testing.T) {
 	w := newAsks(t)
 	for what, c := range map[string]struct{ name, line, code, id, says string }{
 		"of interface 1":        {"former", askConfig, envelope.NotAllowed, "r-1", "former is written for interface 1, which has no request config"},
-		"one that rests":        {"rests", askConfig, envelope.NotAllowed, "r-1", "rests cannot be used now: it asks for service"},
+		"a manifest wrong":      {"odd", askConfig, envelope.NotAllowed, "r-1", "odd cannot be used now: "},
+		"no inbox, targets":     {"notes", `{"protocol":2,"type":"targets","id":"r-6","scheme":"person","targets":[]}`, envelope.NotAllowed, "r-6", "no inbox extension"},
+		"no inbox, progress":    {"notes", `{"protocol":2,"type":"progress","id":"r-7","message_id":"msg-1","state":"read"}`, envelope.NotAllowed, "r-7", "no inbox extension"},
+		"an inbox passed over":  {"passes", `{"protocol":2,"type":"targets","id":"r-6","scheme":"person","targets":[]}`, envelope.NotAllowed, "r-6", "passes asks for inbox, which this version of nestbox does not run"},
+		"another scheme":        {"carries", `{"protocol":2,"type":"targets","id":"r-8","scheme":"ticket","targets":[]}`, envelope.BadArguments, "r-8", `scheme is "ticket"`},
+		"no list of targets":    {"carries", `{"protocol":2,"type":"targets","id":"r-9","scheme":"person"}`, envelope.BadArguments, "r-9", "targets is missing"},
+		"a title of two lines":  {"carries", `{"protocol":2,"type":"targets","id":"r-9","scheme":"person","targets":[{"name":"a","title":"x\ny"}]}`, envelope.BadArguments, "r-9", "targets[0].title"},
+		"no message of its own": {"carries", `{"protocol":2,"type":"progress","id":"r-10","message_id":"rep-1","state":"read"}`, envelope.NotFound, "r-10", "no message rep-1"},
+		"a state of 1":          {"carries", `{"protocol":2,"type":"progress","id":"r-11","message_id":"msg-1","state":"done"}`, envelope.BadArguments, "r-11", "state"},
+		"send":                  {"carries", `{"protocol":2,"type":"send","id":"r-12","text":"x"}`, envelope.UnknownOperation, "r-12", "does not answer send"},
 		"a broken manifest":     {"broken", askConfig, envelope.NotAllowed, "r-1", "broken cannot be used now"},
 		"no type there is":      {"notes", `{"protocol":2,"type":"dance","id":"r-2"}`, envelope.UnknownOperation, "r-2", `"dance"`},
 		"one not answered yet":  {"notes", `{"protocol":2,"type":"poll","id":"r-3"}`, envelope.UnknownOperation, "r-3", "does not answer poll"},
@@ -273,6 +302,72 @@ func TestEveryRefusalHasItsCodeAndTheIDOfWhatWasAsked(t *testing.T) {
 	}
 	if len(w.k.said) != 0 {
 		t.Errorf("taken: %+v", w.k.said)
+	}
+}
+
+// The capabilities of an inbox extension do not run yet, so it rests; what it registers and
+// what was chosen for it is answered all the same.
+func TestAnInboxExtensionRegistersItsTargetsByTheirSchemesAndIsToldWhatWasLeftOut(t *testing.T) {
+	t.Parallel()
+	w := newAsks(t)
+	cred := extension.Credential(w.Layout, "carries")
+	register := func(scheme, list string) *envelope.Registered {
+		t.Helper()
+		_, a := w.ask("carries", cred, `{"protocol":2,"type":"targets","id":"r-1","scheme":"`+scheme+`","targets":`+list+`}`)
+		of, err := a.To("targets")
+		if a.Error != nil || err != nil {
+			t.Fatalf("%s: %+v, %v", list, a.Error, err)
+		}
+		return of.(*envelope.Registered)
+	}
+	register("host", `[{"name":"studio-2","folders":["docs","web/3"]},{"name":"odd","folders":["a\nb"]}]`)
+	out := register("person", `[{"name":"amy","title":"Amy"},{"name":"\u5c0f\u660e","folders":["docs"]},{"name":"bob b"},{"name":"Zoe\u0308"},{"name":"Zo\u00eb"}]`).LeftOut
+	if len(out) != 2 || out[0].Name != "bob b" || !strings.Contains(out[0].Reason, "not ' '") || !strings.Contains(out[1].Reason, "there twice") {
+		t.Errorf("left out: %+v", out)
+	}
+	targets := func() string {
+		t.Helper()
+		_, a := w.ask("carries", cred, askConfig)
+		of, err := a.To("config")
+		if a.Error != nil || err != nil {
+			t.Fatalf("%+v, %v", a.Error, err)
+		}
+		b, _ := json.Marshal(of.(*envelope.Config).Targets)
+		return string(b)
+	}
+	const hosts = `"host":[{"name":"studio-2","folders":["docs","web/3"]}]`
+	if got := targets(); got != `{`+hosts+`,"person":[{"name":"amy","title":"Amy"},{"name":"`+"\u5c0f\u660e"+`"},{"name":"Zoë"}]}` {
+		t.Errorf("kept: %s", got)
+	}
+	register("person", `[]`) // the whole list of the scheme, and of that alone
+	w.Restart()
+	if got := targets(); got != `{`+hosts+`}` {
+		t.Errorf("after an empty list and a start: %s", got)
+	}
+	if e := w.state("carries"); !strings.HasPrefix(e, "problem it asks for messages and inbox") {
+		t.Errorf("it is run: %s", e)
+	}
+}
+
+func (w *asks) state(name string) string {
+	w.t.Helper()
+	out := ""
+	core.Extensions(w.k.c).Listed(name, func(rows []extension.Listed, _ error) { out = rows[0].State + " " + rows[0].Reason })
+	w.Settle()
+	return out
+}
+
+func TestTheProgressOfAMessageReachesTheInboxInOneLine(t *testing.T) {
+	t.Parallel()
+	w := newAsks(t)
+	cred := extension.Credential(w.Layout, "carries")
+	for _, state := range []string{"held", "delivered", "unclaimed", "read", "answered", "failed"} {
+		if _, a := w.ask("carries", cred, `{"protocol":2,"type":"progress","id":"r-1","message_id":"msg-1","state":"`+state+`","note":"on her\u0007phone\nmore"}`); a.Error != nil {
+			t.Errorf("%s: %+v", state, a.Error)
+		}
+	}
+	if len(w.k.far) != 6 || w.k.far[2] != "msg-1 unclaimed on her phone more" {
+		t.Errorf("%q", w.k.far)
 	}
 }
 

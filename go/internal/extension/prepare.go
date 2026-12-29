@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"nestbox/internal/clock"
@@ -24,8 +25,6 @@ const (
 	tailLines = 5
 	// tailMax bounds what is kept of a setup's output for them.
 	tailMax = 64 << 10
-	// lockRetry is how often a preparation waiting for another one looks.
-	lockRetry = 200 * time.Millisecond
 )
 
 // setupStopWait is how long after a setup's end its output may stay open; a
@@ -40,15 +39,19 @@ func (e *PrepareError) Error() string {
 	return "no environment could be prepared:\n  " + strings.Join(e.Reasons, "\n  ")
 }
 
-// ErrCancelled says a preparation was interrupted; no other entry is tried.
-var ErrCancelled = errors.New("it was interrupted")
+// ErrCancelled says a preparation was ended by whoever asked for it; no other entry is
+// tried.
+var ErrCancelled = errors.New("the preparation was ended")
+
+// setupGrace is how long a setup that is ended may take to end by itself.
+const setupGrace = 5 * time.Second
 
 // Prepare tries the entries of m's environment in order in dir, the
 // extension's folder, and gives the name of the first that is prepared:
 // its programs are in PATH, its setup succeeds, and every command's program
 // is found with its path. A setup runs with environ and the shared cache
-// and data folders, its output going to out. "" and nil when m has no
-// environment.
+// and data folders, without a terminal, its output going to out; once ctx ends, it is
+// ended with all that it started. "" and nil when m has no environment.
 func Prepare(ctx context.Context, lay layout.Layout, m *manifest.Manifest, dir string, h manifest.Host, environ []string, out io.Writer) (string, error) {
 	if len(m.Environment) == 0 {
 		return "", nil
@@ -65,7 +68,7 @@ func Prepare(ctx context.Context, lay layout.Layout, m *manifest.Manifest, dir s
 			continue
 		}
 		if len(e.Setup) > 0 {
-			if why := setup(ctx, e.Setup, dir, env, out); ctx.Err() != nil {
+			if why := setup(ctx, e.Setup, dir, env, h, out); ctx.Err() != nil {
 				return "", ErrCancelled
 			} else if why != "" {
 				reasons = append(reasons, e.Name+": "+why)
@@ -98,11 +101,18 @@ func setupEnv(lay layout.Layout, environ []string) ([]string, error) {
 }
 
 // setup runs one entry's setup and says why it failed; "" when it did not.
-func setup(ctx context.Context, words []string, dir string, env []string, out io.Writer) string {
-	e, err := proc.Run(ctx, proc.Command{Path: words[0], Args: words[1:], Dir: dir, Env: env, Group: proc.CallersGroup,
-		Stdout: proc.Output{Keep: tailMax, Tail: true, To: out}, Joined: true,
+func setup(ctx context.Context, words []string, dir string, env []string, h manifest.Host, out io.Writer) string {
+	path := words[0]
+	if !strings.Contains(path, "/") {
+		found, err := h.LookPath(path)
+		if err != nil {
+			return fmt.Sprintf("needs the program %q, which is not in PATH", path)
+		}
+		path = found
+	}
+	e, err := proc.Run(ctx, proc.Command{Path: path, Args: words[1:], Dir: dir, Env: env, Group: proc.OwnSession,
+		CancelSignal: syscall.SIGTERM, Grace: setupGrace, Stdout: proc.Output{Keep: tailMax, Tail: true, To: out}, Joined: true,
 		OutputWait: setupStopWait, Clock: clock.Real()}) // no limit: the clock only tells how long it took
-	// Ended.KillErr is of a group of its own, which a setup has not.
 	switch {
 	case err != nil:
 		return fmt.Sprintf("setup could not be started: %s: %v", words[0], bare(err))
@@ -110,10 +120,8 @@ func setup(ctx context.Context, words []string, dir string, env []string, out io
 		return "setup was ended by a signal" + lastLines(e.Stdout)
 	case e.Code > 0:
 		return fmt.Sprintf("setup failed (exit %d)", e.Code) + lastLines(e.Stdout)
-	case e.OutputErr != nil && !errors.Is(e.OutputErr, proc.ErrOutputHeld): // held, it is by a program the setup left running
-		return fmt.Sprintf("setup ran, and its output could not be shown: %v", bare(e.OutputErr))
 	}
-	return ""
+	return "" // that its output could not be kept is no failure of it
 }
 
 // bare is err without the operation and the path it names.
@@ -133,47 +141,4 @@ func lastLines(b []byte) string {
 	}
 	all = all[max(len(all)-tailLines, 0):]
 	return "\n    " + strings.Join(all, "\n    ")
-}
-
-// LockExtension keeps other changes of the extension name that prepare it
-// out until release, waiting for one that runs, as long as it takes; waiting
-// is called once when it starts to wait. The error is ctx's when it ends
-// first.
-func LockExtension(ctx context.Context, lay layout.Layout, clk clock.Clock, name string, waiting func()) (release func(), err error) {
-	for {
-		release, err = fsx.TryLock(lay.ExtensionLock(name))
-		if !errors.Is(err, fsx.ErrLocked) {
-			return release, err
-		}
-		if waiting != nil {
-			waiting()
-			waiting = nil
-		}
-		if err := clock.Sleep(ctx, clk, lockRetry); err != nil {
-			return nil, err
-		}
-	}
-}
-
-// Moving says whether a command changes the files of the extension name now, beyond
-// preparing a new version beside the one in use: it holds the extension's own lock, and
-// that of them all as well or, with soon, is about to take it. One that was cut off holds
-// neither. What cannot be told counts as a change.
-func Moving(lay layout.Layout, name string, soon bool) bool {
-	own, err := fsx.Locked(lay.ExtensionLock(name))
-	if err != nil || !own || soon {
-		return err != nil || own
-	}
-	all, err := fsx.Locked(lay.ExtensionsLock())
-	return err != nil || all
-}
-
-// TryLockExtension is LockExtension without waiting: the error says the
-// extension is being prepared.
-func TryLockExtension(lay layout.Layout, name string) (release func(), err error) {
-	release, err = fsx.TryLock(lay.ExtensionLock(name))
-	if errors.Is(err, fsx.ErrLocked) {
-		return nil, fmt.Errorf("%s is being prepared; try again when it is done", name)
-	}
-	return release, err
 }

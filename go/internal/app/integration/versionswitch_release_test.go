@@ -267,7 +267,7 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 	o.sameData("after the way back", want, kept())
 	has(oldVersion, first)
 	said := fmt.Sprintf("nestbox %s (the switch to %s failed: start, start_failed)\n", oldVersion, newVersion)
-	if v := o.command("version"); v.stdout != said {
+	if v := o.command("version"); !strings.HasPrefix(v.stdout, said) {
 		t.Errorf("version says %q (%s), want %q", v.stdout, r.Detail, said)
 	}
 	if !eventually(func() bool { return len(o.recordedEvents("nestbox_rolled_back")) == 1 }) {

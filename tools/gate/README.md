@@ -10,6 +10,7 @@ go run . all --linux     # the same, then every step again in a golang:1.27.5 co
 go run . auto [<base>]   # every step, with only the tests the change since the merge base with <base> (default main, else origin/main) selects
 go run . <step>          # one step on the whole tree: build, imports, time, definitions, logging, text, tests
 go run . fixed           # no check: prints the program's fixed values, one a line
+go run . goargs <run>    # no check: prints the arguments of go test for a run, race or integration; GitHub Actions uses them
 ```
 
 Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
@@ -243,7 +244,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | --- | --- | --- |
   | `app` | `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which looks for an extension with the name of a command, both with no warden there |
   | `cli/apicmd` | `extension.Credential` | `nestbox api` proves with the extension's credential whose request it is |
-  | `cli/extcmd` | `Layout.ExtensionVersion`, `extension.Credential`, `extension.CredentialHash`, `extension.Data`, `extension.DataAt`, `extension.Get`, `extension.IssueCredential`, `extension.Look`, `extension.Steps`, `manifest.Check`, `manifest.CheckPrepared` | adding and updating place the code, move the data and write the secrets by the command line; `extensions check` reads a folder that is not installed |
+  | `cli/extcmd` | `extension.Credential`, `manifest.Check` | `nestbox api send` signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed |
   | `inbox/convert` | `record.json` | the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there |
   | `setup/purging` | `Layout.ExtensionSecrets`, `Layout.Extensions` | an uninstall that deletes the data |
   <!-- end extension readers table -->
@@ -322,6 +323,16 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   - the race run sets `GORACE=atexit_sleep_ms=0`, so the race runtime's one-second sleep before a test binary exits is
     not counted (a race found during a test fails that test before then).
 
+  The race run leaves two packages unwatched, `modernc.org/sqlite/lib` and `modernc.org/libc` (`goargs.go`): SQLite and
+  its C library, translated from C, which take most of its time. The driver above them stays watched, so a buffer that
+  the program changes while a query reads it is found; a test of the gate plants such a race. What is lost is a race
+  whose other side lies inside those two, and Go's pointer checks in them. The detector does not see their locks either, so a report whose stack ends in
+  the driver is run again without the two flags before anybody looks for the fault:
+  `cd go && go test -race -count=1 <package>`.
+
+  The integration layer runs 12 scenarios side by side whatever the number of processors, since they mostly wait for
+  processes.
+
   The output also shows the wall time of each run, building included.
 
   A shared machine can make a package slower than its budget with no test at fault. So when the step has no failed
@@ -344,13 +355,14 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
 
 The changed files are those that differ from the merge base with `<base>`, committed or not, and untracked files.
 
-- `go/go.mod` or `go/go.sum` changed: every package, with race.
+- `go/go.mod` or `go/go.sum` changed: every package, with race, and the gate's own tests, since the race run names packages
+  of a dependency.
 - Only test files changed: their packages, with race. A file under a package's `testdata` counts as a test file of
   that package; any other file under `go/` (an embedded file, say) counts as a file of the package of the nearest
   folder above it.
 - Otherwise: the changed packages and every package whose code or tests depend on them; race on the changed packages,
   and on the core's packages when the core or a foundation package changed.
-- The gate's own files changed: the gate's own tests.
+- The gate's own files changed, or `.github/workflows/ci.yml`, which its tests read: the gate's own tests.
 
 The build, imports, time, definitions, logging and text steps always cover the whole tree; they take seconds.
 

@@ -83,6 +83,8 @@ const (
 // Codes of a refused check, beside those of the journal.
 const (
 	codeDataTooNew = "data_too_new"
+	codeUnknownRun = "unknown_run"
+	codeNoManager  = "no_service_manager"
 	codeDataTooOld = "data_too_old"
 )
 
@@ -494,12 +496,7 @@ func (st *state) checkHost(ctx context.Context) (kind string, err error) {
 	kind = switchlog.KindRolling
 	switch forms.State {
 	case DataTooNew:
-		who := "a later nestbox"
-		if forms.By != "" {
-			who = "nestbox " + forms.By
-		}
-		return "", st.refusal(switchlog.StageCheck, codeDataTooNew, fmt.Errorf("the stored data was written by %s in a later form than nestbox %s reads%s",
-			who, st.cfg.Version, formsWords(forms.Forms)))
+		return "", st.dataTooNew(forms)
 	case DataTooOld:
 		if forms.Why != "" {
 			return "", st.refusal(switchlog.StageCheck, codeDataTooOld, errors.New(forms.Why))
@@ -525,6 +522,16 @@ func (st *state) checkHost(ctx context.Context) (kind string, err error) {
 		}
 	}
 	return kind, nil
+}
+
+// dataTooNew refuses data that was written in a later form than this version reads.
+func (st *state) dataTooNew(forms DataForms) error {
+	who := "a later nestbox"
+	if forms.By != "" {
+		who = "nestbox " + forms.By
+	}
+	return st.refusal(switchlog.StageCheck, codeDataTooNew, fmt.Errorf("the stored data was written by %s in a later form than nestbox %s reads%s",
+		who, st.cfg.Version, formsWords(forms.Forms)))
 }
 
 // formsWords names the forms that do not fit: " (database 3, it reads 2)".

@@ -72,8 +72,7 @@ func listOf(w *coretest.Harness, name string) []extension.Listed {
 
 const query = `, "commands": [{"name": "list", "kind": "query", "brief": "list", "run": ["sh"]}`
 
-// Whatever is wrong with an extension, it has its row and hides no other; one that is
-// being updated is shown as it is until the update is through.
+// Whatever is wrong with an extension, it has its row and hides no other.
 func TestTheListHasARowForEachExtension(t *testing.T) {
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "keep notes")+query+`]}`, extension.Record{})
@@ -91,11 +90,6 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 			t.Fatal(err)
 		}
 	}}, extensions.New(), &beside{})
-	unlock, err := extension.TryLockExtension(w.Layout, "notes") // it is being updated
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unlock()
 	rows := listOf(w, "")
 	var names []string
 	for _, x := range rows {

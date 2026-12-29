@@ -43,6 +43,7 @@ func (*Module) Name() string { return Name }
 // Declare lists the declarations of both parts, and the tables of the rows.
 func (m *Module) Declare(d *decl.Decl) {
 	items.Declare(d)
+	declareVersion(d)
 	d.Converter(convertRows)
 	m.claude.Declare(d)
 	m.nestbox.Declare(d)
@@ -56,6 +57,7 @@ func (m *Module) Start(c core.Core) error {
 	if err := m.nestbox.Start(c, items.Of(items.Nestbox, c.Log()), m.claude); err != nil {
 		return err
 	}
+	c.Handle(OpVersion, func(call *core.Call) { m.version(c, call) })
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.sweep(c) }))
 	return nil
 }
@@ -72,9 +74,7 @@ func (m *Module) sweep(c core.Core) {
 	}
 }
 
-// extensionShelf is where the versions of the installed extension of stand. The lock is
-// the extension's own, which a command holds from placing a version until its row names
-// it. A folder that a step set aside begins with a dot; the next step settles it.
+// extensionShelf is where the versions of the installed extension of stand. A folder that a step set aside begins with a dot; the next step settles it.
 func extensionShelf(c core.Core, of installed.Versions) kept.Shelf {
 	return kept.Shelf{Kind: items.OfExtension, Name: of.Name, Folder: of.Folder,
 		IsVersion: func(v string) bool { return !strings.HasPrefix(v, ".") },
