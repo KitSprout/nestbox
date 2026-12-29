@@ -141,7 +141,17 @@ func (w *Warden) sayHello() {
 // KeeperMessage queues a message from the keeper for the loop; any goroutine
 // may call it.
 func (w *Warden) KeeperMessage(m ipc.Message) {
-	w.post(func() { w.handle("core.keeper", m.Type, func() { w.fromKeeper(m) }) })
+	take := func(m ipc.Message) { w.handle("core.keeper", m.Type, func() { w.fromKeeper(m) }) }
+	if b := w.lines.Add(m); b != nil {
+		w.post(func() {
+			for _, m := range w.lines.Take(b) {
+				take(m)
+			}
+		})
+	}
+	if m.Type != ipc.TypeChannelOut {
+		w.post(func() { take(m) })
+	}
 }
 
 func (w *Warden) fromKeeper(m ipc.Message) {

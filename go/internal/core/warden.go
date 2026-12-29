@@ -186,6 +186,7 @@ type Warden struct {
 	kinds  decl.ServiceKinds
 	holds  *holds.Desk // and what waits for a service to be idle
 	keeper keeperState
+	lines  keeperlink.Lines // of the channels, on their way to the loop
 	// servers is who holds the folders' servers, and how they are asked.
 	servers *serverholder.Desk
 	book    *services.Book // the record of each service

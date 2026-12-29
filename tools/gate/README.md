@@ -236,7 +236,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `core/holds` | service facts | whether a service that is held, or is to be restarted, runs |
   | `core/serverholder` | get_output, restart, service facts, start, stop | the keeper as the holder of the folders' servers |
   | `extensions` | get_output, restart, service facts, start, stop | the services of extensions, which the keeper alone holds |
-  | `extensions/channel` | channel_in, its messages, service facts | the channels of the extensions' services, whose lines the keeper passes on |
+  | `extensions/channel` | channel_in, channel_taken, its messages, service facts | the channels of the extensions' services, whose lines the keeper passes on |
   | `resources` | its messages, log_debug, service facts | the keeper's own log; the figures of every kind of service |
   | `versions/claude` | service facts | the Claude Code of each kind of service that runs it |
   | `versions/nestbox` | first service, its messages, switch, switch_canary, switch_proceed | a switch of versions |

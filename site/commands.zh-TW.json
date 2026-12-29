@@ -1268,8 +1268,8 @@
     "to": "列出已安裝的擴充功能：自成一體、為 Nestbox 增加指令的程式，用 nestbox <name> <command> 執行。nestbox help <name> 顯示其中一個的指令。"
   },
   "extensions/details/1": {
-    "en": "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 minutes of its start or does not answer nestbox, when the extension itself says that it does not work, when a message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the first hold up nothing else. The reason is the first of these that holds.",
-    "to": "擴充功能的所有指令都不能執行時（它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值）、它的背景服務連續 3 次在啟動後 10 分鐘內結束或不回應 Nestbox 時、擴充功能自己回報不能運作時、有訊息或報告沒能交給它時，或某個指令因為需要較新的 Nestbox 而關閉時，狀態是 `problem`。除了第一種，其他都不影響其餘部分。原因欄顯示其中最先成立的一項。"
+    "en": "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 minutes of its start or does not answer nestbox or writes to it without a pause, when the extension itself says that it does not work, when a message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the first hold up nothing else. The reason is the first of these that holds.",
+    "to": "擴充功能的所有指令都不能執行時（它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值）、它的背景服務連續 3 次在啟動後 10 分鐘內結束、不回應 Nestbox 或不停地對它輸出時、擴充功能自己回報不能運作時、有訊息或報告沒能交給它時，或某個指令因為需要較新的 Nestbox 而關閉時，狀態是 `problem`。除了第一種，其他都不影響其餘部分。原因欄顯示其中最先成立的一項。"
   },
   "extensions/details/2": {
     "en": "The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), `stopped`, `off` (you turned it off or refused it), `held` (the folder it runs in gained it, and `nestbox extensions update` asks you about it), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.",
