@@ -89,12 +89,12 @@ func TestBudgets(t *testing.T) {
 func TestTotalBudgetCountsOnlyTheTestsTime(t *testing.T) {
 	run := &testRun{pkgs: map[string]*pkgResult{}}
 	classes := map[string]string{}
-	for i := range 10 {
+	for i := range 13 {
 		path := fmt.Sprintf("c/p%d", i)
 		run.pkgs[path] = &pkgResult{elapsed: 9.5, tests: map[string]*testResult{}}
 		classes[path] = "component"
 	}
-	if got, want := strings.Join(budgetProblems(run, classes, nil, false), "\n"), "the tests took 95.0s together; the budget is 90s"; got != want {
+	if got, want := strings.Join(budgetProblems(run, classes, nil, false), "\n"), "the tests took 123.5s together; the budget is 120s"; got != want {
 		t.Errorf("problems %q, want %q", got, want)
 	}
 	if got := budgetProblems(run, classes, nil, true); len(got) != 0 {
