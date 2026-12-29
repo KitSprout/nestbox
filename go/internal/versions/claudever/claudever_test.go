@@ -663,7 +663,7 @@ func TestALoginHoldDuringTheCanaryWaitDoesNotMarkTheVersionAlsoAfterAWardenResta
 	e.publish(newV)
 	e.updateNow()
 	e.w.c.Services().Hold(ipc.Folder("a"), "login_invalid")
-	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "needs_action", Reason: "login_invalid"}))
+	e.w.says("a", facts.Verdict{State: "needs_action", Reason: "login_invalid"})
 	e.Settle()
 	e.Advance(api.OnlineWait)
 	e.Restart()
@@ -675,7 +675,7 @@ func TestALoginHoldDuringTheCanaryWaitDoesNotMarkTheVersionAlsoAfterAWardenResta
 	}
 	// The login is valid again: the canary is judged on its own.
 	e.w.c.Services().Release(ipc.Folder("a"), "login_invalid")
-	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "online"}))
+	e.w.says("a", facts.Verdict{State: "online"})
 	e.Signal("a", "c1", "SessionStart", nil)
 	if e.versionState(newV) != "active" {
 		t.Fatalf("state %q rollout %+v", e.versionState(newV), e.m.ro)

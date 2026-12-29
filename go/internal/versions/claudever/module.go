@@ -92,7 +92,8 @@ var (
 			"If its work can stop, run 'nestbox restart {folder} --now' to switch now."),
 		events.Says(waitsBoth, "Busy, so its switch to Claude Code {version} and its restart onto the new nestbox version wait.",
 			"If its work can stop, run 'nestbox restart {folder} --now' to switch now."),
-		events.Doc("A folder has been busy so long that its switch to a new Claude Code version or to the new nestbox plugin still waits; it closes once switched. nestbox restart <name> alone waits for the folder to be idle again, so use --now when the work can stop."))
+		events.Says(formNotRestarted, "Its switch to Claude Code {version} waits, since its service could not be restarted.", "See 'nestbox status {folder}'."),
+		events.Doc("A folder has been busy, or its service could not be restarted, for so long that its switch to a new Claude Code version or to the new nestbox plugin still waits; it closes once switched. nestbox restart <name> alone waits for the folder to be idle again, so use --now when the work can stop."))
 	codeCheckFailed = events.Define("claude_check_failed", events.Action, events.Brief("Claude Code update failing"),
 		events.Says("", "No successful Claude Code update check since {since:time}.", "Check the connection to downloads.claude.ai."),
 		events.Says(formBadRelease, "Claude Code {version} was not used because its release content is wrong.",
@@ -292,6 +293,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnIdle(idleReturn, func(of ipc.Service, _ json.RawMessage) { m.applied(rollout.ReturnApplied, of.Name) }))
 	c.On(core.OnIdle(idleMove, func(ipc.Service, json.RawMessage) {})) // the spec part gives the new version
 	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Observe, func(ch facts.Change) {
+		m.logVerdict(ch)
 		m.ranHere(ch.Service.Name)
 		m.onlineChanged(ch)
 	}))
@@ -607,11 +609,40 @@ func (m *Module) service(ch facts.Change) {
 	case p.State == ipc.StateRunning:
 		sp, _ := m.c.Servers().SpecOf(ch.Service)
 		m.c.Publish(facts.SetClaudeVersion(ch.Service, m.c.Layout().ClaudeVersionOf(sp.Exe)))
+		if was, _ := ch.Old.(ipc.ServiceProc); facts.RunOf(was) != facts.RunOf(p) {
+			m.newRun(ch.Service.Name, p)
+		}
 	case p.State == ipc.StateExited && damageSign(p):
 		m.rep.suspect = true
 		m.checkSoon()
 	}
 	m.advance()
+}
+
+// newRun forgets what the sessions of the folder's run before showed of its hooks,
+// and logs the run that a switch brought.
+func (m *Module) newRun(folder string, p ipc.ServiceProc) {
+	delete(m.hookAt, folder)
+	delete(m.silent, folder)
+	if m.judging(folder) {
+		m.c.Log().Info("claudever.rollout", "the switched service runs anew", "folder", folder, "version", m.ro.Version, "pid", p.PID)
+	}
+}
+
+// judging reports whether the folder's service was switched and has no verdict of
+// the rollout yet.
+func (m *Module) judging(folder string) bool {
+	return !m.ro.Over() && m.ro.Moving == folder && !m.ro.At.IsZero()
+}
+
+// logVerdict logs what the online verdict says of the service being judged, and of
+// which run.
+func (m *Module) logVerdict(ch facts.Change) {
+	if v, ok := ch.New.(facts.Verdict); ok && m.judging(ch.Service.Name) {
+		m.c.Log().Info("claudever.rollout", "the online verdict on a switched service", "folder", ch.Service.Name,
+			"state", v.State, "reason", v.Reason, "limited", v.Limited, "pid", v.Run.PID,
+			"replaced", rollout.Run(v.Run).Same(m.ro.Replaced))
+	}
 }
 
 // signalKilled is how the keeper names SIGKILL in a service's state.
@@ -645,11 +676,11 @@ func (m *Module) observe() rollout.Obs {
 			// This module's own hold gave that verdict. It says nothing of the
 			// version that ends the hold, whose service starts before it is
 			// judged anew.
-			v = facts.Verdict{}
+			v = facts.Verdict{Run: v.Run}
 		}
 		o.Folders = append(o.Folders, rollout.Folder{
 			Name: name, Entry: name == core.EntryFolder, Idle: !f.Busy(ipc.Folder(name)), Sessions: len(f.Sessions(name)) > 0,
-			Running: p.State == ipc.StateRunning, Version: m.c.Layout().ClaudeVersionOf(sp.Exe),
+			Running: p.State == ipc.StateRunning, Process: rollout.Run(facts.RunOf(p)), Version: m.c.Layout().ClaudeVersionOf(sp.Exe), Run: rollout.Run(v.Run),
 			Online: v.State, Reason: v.Reason, Limited: v.State == "online" && v.Limited,
 			Held: len(m.heldForRollout(name)) > 0, HeldElsewhere: heldElsewhere(m.heldForRollout(name)),
 			Hook:       !m.ro.At.IsZero() && !m.hookAt[name].Before(m.ro.At),
@@ -707,6 +738,11 @@ func (m *Module) advance() {
 	}
 	s, effs := rollout.Step(m.ro, o)
 	m.carryOut(s, effs)
+	m.lookWhenDue()
+}
+
+// lookWhenDue has the rollout looked at when it is due with no other change.
+func (m *Module) lookWhenDue() {
 	if m.timer != nil {
 		m.timer.Stop()
 		m.timer = nil
@@ -769,6 +805,12 @@ func (m *Module) effect(e rollout.Effect) {
 		m.tellDelay(e.Folder)
 	case rollout.Finished:
 		c.Services().InvalidateSpecs()
+	case rollout.Passed:
+		c.Log().Info("claudever.rollout", "the switched service passed", "folder", e.Folder, "version", e.Version)
+	case rollout.TakenBack:
+		c.Log().Info("claudever.rollout", "a switch that brought no new run of the service was taken back; it is ordered again",
+			"folder", e.Folder, "version", e.Version)
+		c.Services().InvalidateSpecs()
 	}
 }
 
@@ -795,7 +837,11 @@ func (m *Module) activate(v string) {
 
 // applied records a switch or return carried out once its folder was idle.
 func (m *Module) applied(kind, folder string) {
-	s, ok := rollout.Applied(m.ro, kind, folder, m.c.Now())
+	var replaced rollout.Run
+	if kind == rollout.SwitchApplied {
+		replaced = m.replacedRun(folder)
+	}
+	s, ok := rollout.Applied(m.ro, kind, folder, replaced, m.c.Now())
 	if !ok {
 		m.c.Log().Info("claudever.rollout", "a switch no longer wanted was left out", "folder", folder, "kind", kind)
 		return
@@ -804,14 +850,30 @@ func (m *Module) applied(kind, folder string) {
 	m.saveState()
 	if kind == rollout.SwitchApplied {
 		m.tellDelay(folder)
+		m.lookWhenDue() // no change of the service follows where no spec can be built
 	}
 	m.c.Log().Info("claudever.rollout", "service switched", "folder", folder, "kind", kind,
-		"version", m.versionFor(folder))
+		"version", m.versionFor(folder), "replaces", replaced.PID)
 	if kind == rollout.ReturnApplied && belowMinimum(m.versionFor(folder)) {
 		// The version before is not started, so no change of the service
 		// follows that would end the rollout and hold the folder.
 		m.advance()
 	}
+}
+
+// replacedRun is the folder's run that a switch now replaces: the running one, else
+// the last that ended; zero for one that runs the rollout's version already, as
+// when a switch taken back came through after all.
+func (m *Module) replacedRun(folder string) rollout.Run {
+	of := ipc.Folder(folder)
+	p, _ := m.c.Servers().State(folder)
+	switch {
+	case p.State != ipc.StateRunning:
+		return rollout.Run(m.c.Facts().Online(of).Run)
+	case m.c.Facts().ClaudeVersion(of) == m.ro.Version:
+		return rollout.Run{}
+	}
+	return rollout.Run(facts.RunOf(p))
 }
 
 // ranHere marks the version of an online folder as one that ran here.
