@@ -46,6 +46,17 @@ const optionRefused = "error: unknown option"
 // OptionRefused tells whether a command failed for that.
 func OptionRefused(stderr []byte) bool { return strings.Contains(string(stderr), optionRefused) }
 
+// RefusedOption is the line that says so, "" without one. What else the command printed can
+// hold words of its arguments.
+func RefusedOption(said []byte) string {
+	for line := range strings.Lines(string(said)) {
+		if strings.HasPrefix(line, optionRefused) {
+			return FirstLine([]byte(line))
+		}
+	}
+	return ""
+}
+
 // The classes of a failed turn, in the input of the StopFailure hook, that say
 // the login is the cause.
 const (

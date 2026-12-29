@@ -9,8 +9,8 @@ import (
 	"nestbox/internal/clock"
 )
 
-// What systemd-run says of a scope that it cannot start is told; what Claude Code says
-// is not, whatever it begins with, since it can hold words of the session's title.
+// What systemd-run says of a scope that it cannot start is told, and an option that Claude
+// Code does not have; what else that says is not, whatever it begins with, since it can hold words of the session's title.
 func TestWhyASessionCouldNotBeOpenedIsToldWhereSystemdRunSaysIt(t *testing.T) {
 	t.Parallel()
 	const failed = "claude --bg: exit status 1: "
@@ -26,6 +26,9 @@ func TestWhyASessionCouldNotBeOpenedIsToldWhereSystemdRunSaysIt(t *testing.T) {
 		{"Failed to start transient scope unit: Access denied\nmore", true, failed + "systemd-run: Failed to start transient scope unit: Access denied"},
 		{"Failed to connect to bus: of the build", false, hidden},
 		{"Failed to open web/1 the build is red", true, hidden},
+		{"error: unknown option '--bg'\nweb/1 the build is red", false, failed + "error: unknown option '--bg'"},
+		{"web/1 the build is red\nerror: unknown option '--bg'", false, failed + "error: unknown option '--bg'"},
+		{"Could not open 'web/1 why error: unknown option --foo'", false, hidden},
 		{"the build is red: Failed to connect to bus: x", true, hidden},
 	} {
 		dir := t.TempDir()

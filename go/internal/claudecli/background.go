@@ -78,8 +78,9 @@ func OpenBackground(ctx context.Context, b Background) error {
 	case ended.Err() != nil:
 		said, _ := os.ReadFile(b.Output)
 		why := claudetext.FirstLine(said)
-		switch {
-		case claudetext.OptionRefused(said):
+		switch refused := claudetext.RefusedOption(said); {
+		case refused != "":
+			why = refused
 		case len(b.Outside) > 0 && scopeFailed(why):
 			why = "systemd-run: " + why
 		default: // any other line can hold words of the title
