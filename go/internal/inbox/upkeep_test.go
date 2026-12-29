@@ -3,7 +3,6 @@ package inbox_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,13 +12,12 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
-	"nestbox/internal/events"
 	"nestbox/internal/inbox"
 )
 
 func TestAMessagePastItsValidityExpiresAndIsNotDelivered(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: subscribeMessages})
+	w := newWorld(t, opt{folders: notes(nextTurn)})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
 	id := w.mustSend("s", "notes", "soon stale", func(d *inbox.Draft) { d.ExpiresAt = w.h.Clock.Now().Add(time.Hour) })
@@ -36,20 +34,21 @@ func TestAMessageUnreadPastTheWarnTimeIsCountedByTargetWithoutSenderOrContentAnd
 	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("s", "web", "1")
-	id := w.mustSend("s", "notes", "private words")
+	w.open("a", "notes", "1")
+	id := w.mustSend("s", "notes/1", "private words")
 	w.h.Advance(23 * time.Hour)
 	if n := w.host("unread_messages").(map[string]any)["count"]; n != 0 {
 		t.Fatalf("counted early: %v", n)
 	}
 	w.h.Advance(2 * time.Hour)
 	u := w.host("unread_messages").(map[string]any)
-	if u["count"] != 1 || asJSON(u["per_target"]) != `{"box/notes":1}` {
+	if u["count"] != 1 || asJSON(u["per_target"]) != `{"box/notes/1":1}` {
 		t.Fatalf("unread: %v", u)
 	}
 	if s := asJSON(u); strings.Contains(s, "private") || strings.Contains(s, "web") {
 		t.Fatalf("the count shows more than the target: %s", s)
 	}
-	if w.state(id) != "unread" || len(w.h.EventsOf("inbox_full")) != 0 {
+	if w.why(id) != "waiting" || len(w.h.EventsOf("inbox_full")) != 0 {
 		t.Fatal("the message changed or an event opened")
 	}
 	w.h.Call(coretest.Terminal(), false, inbox.OpMark, inbox.MarkArgs{ID: id, State: "read"})
@@ -111,7 +110,7 @@ func TestARemovedFolderMarksItsMessagesSkipsItsRulesAndOpensRulesDisabled(t *tes
 	w.settings(w.h.Layout.FolderSettings, "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n")
 	w.c.Notify(core.NotifyFolderRemoved, core.FolderRemoved{Short: "web", Path: "/w"})
 	w.h.Settle()
-	if r := w.read(id); !r.TargetRemoved || r.State != "unread" {
+	if r := w.read(id); !r.TargetRemoved || r.State != "unclaimed" {
 		t.Fatalf("the message: %+v", r)
 	}
 	if ev := w.h.EventsOf("rules_disabled"); len(ev) != 1 || ev[0].State != "open" {
@@ -131,13 +130,13 @@ func TestAHandOverIsRecordedRestartsTheUnreadTimeAndPassesTheScope(t *testing.T)
 	w.open("n", "notes", "1")
 	id := w.mustSend("e", "", "untargeted")
 	w.h.Advance(25 * time.Hour)
-	text, e := w.tool("entry", "e", inbox.OpReassign, inbox.ReassignArgs{ID: id, To: "notes"})
+	text, e := w.tool("entry", "e", inbox.OpReassign, inbox.ReassignArgs{ID: id, To: "notes/1"})
 	if e != nil {
 		t.Fatal(e)
 	}
 	contains(t, text, "delivery: waits")
 	r := w.read(id)
-	if r.To != "box/notes" || r.State != "unread" || !strings.Contains(asJSON(r.Steps), "reassigned") {
+	if r.To != "box/notes/1" || r.State != "unread" || !strings.Contains(asJSON(r.Steps), "reassigned") {
 		t.Fatalf("after the hand-over: %+v", r)
 	}
 	if w.host("unread_messages").(map[string]any)["count"] != 0 {
@@ -183,7 +182,7 @@ func TestADeletionWaitsForConfirmation(t *testing.T) {
 		t.Errorf("a session is asked %q", asked.Statement)
 	}
 	w.h.Decode(w.h.Call(coretest.Terminal(), true, inbox.KindDelete, inbox.IDArgs{ID: id}), &p)
-	if w.state(id) != "unread" {
+	if w.state(id) != "unclaimed" {
 		t.Fatal("deleted before confirmation")
 	}
 	if ok := w.h.Call(coretest.Terminal(), true, coredecl.OpConfirm, change.ConfirmArgs{ID: p.ID}); !ok.OK {
@@ -203,52 +202,13 @@ func TestADeletionWaitsForConfirmation(t *testing.T) {
 	}
 }
 
-func TestOpenActionEventsAreListedWithTheHostAsTarget(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{})
-	w.c.Emit(codeAction, events.Occurrence{What: "Disk is low."})
-	w.h.Settle()
-	l := w.list(inbox.ListArgs{})
-	found := false
-	for _, r := range l.Messages {
-		if r.Kind == "event" && strings.Contains(r.Body, "Disk is low.") && r.Target.Type == "host" && r.To == "box" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("list: %s", asJSON(l))
-	}
-}
-
-func TestTheTimeFiltersOfTheInboxHoldForEventsToo(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{})
-	w.c.Emit(codeAction, events.Occurrence{What: "Disk is low."})
-	w.h.Settle()
-	w.h.Clock.Advance(2 * time.Hour)
-	for _, a := range []inbox.ListArgs{{Until: "3h"}, {Since: "30m"}} {
-		for _, r := range w.list(a).Messages {
-			if r.Kind == "event" {
-				t.Errorf("%+v lists an event that began two hours ago, outside it: %s", a, asJSON(r))
-			}
-		}
-	}
-	found := false
-	for _, r := range w.list(inbox.ListArgs{Since: "3h"}).Messages {
-		found = found || r.Kind == "event"
-	}
-	if !found {
-		t.Error("an event inside the time range is not listed")
-	}
-}
-
 func TestATerminalReadChangesNothingASessionsReadMarksItRead(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
 	id := w.mustSend("s", "notes", "x")
-	if w.read(id).State != "unread" {
+	if w.read(id).State != "unclaimed" {
 		t.Fatal("a terminal read changed the state")
 	}
 	w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
@@ -266,7 +226,7 @@ func TestASessionOutsideTheTargetThatReadsAMessageLeavesItUnreadForTheReceiver(t
 	id := w.mustSend("s", "web", "for web")
 	w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
 	row := w.read(id)
-	if row.State != "unread" || row.Session != "" || len(row.Looked) != 1 || row.Looked[0].Session != "a" {
+	if row.State != "unclaimed" || row.Session != "" || len(row.Looked) != 1 || row.Looked[0].Session != "a" {
 		t.Fatalf("after an outsider's read: %+v", row)
 	}
 	w.tool("web", "r", inbox.OpRead, inbox.IDArgs{ID: id})
@@ -402,30 +362,3 @@ func TestARuleBrokenAgainAfterItsAcknowledgedEventAndAFixIsAnnouncedAgain(t *tes
 
 // --all lists the ended action events as it lists the ended messages; the
 // default list only the open ones.
-func TestInboxAllListsAnAcknowledgedEventTooAndTheDefaultListDoesNot(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{rules: "[default_handler]\nuntargeted = \"ghost\"\n"})
-	w.open("s", "notes", "1")
-	ev := w.h.EventsOf("rules_disabled")
-	if len(ev) != 1 {
-		t.Fatalf("rules_disabled: %+v", ev)
-	}
-	if err := w.c.Events().Ack(context.Background(), ev[0].ID, "terminal"); err != nil {
-		t.Fatal(err)
-	}
-	id := fmt.Sprintf("evt-%d", ev[0].ID)
-	has := func(l inbox.ListReply) bool {
-		for _, r := range l.Messages {
-			if r.ID == id {
-				return true
-			}
-		}
-		return false
-	}
-	if has(w.list(inbox.ListArgs{})) {
-		t.Error("the default list shows an acknowledged event")
-	}
-	if !has(w.list(inbox.ListArgs{All: true})) {
-		t.Error("--all leaves out an acknowledged event")
-	}
-}

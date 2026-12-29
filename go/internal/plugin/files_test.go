@@ -133,7 +133,7 @@ func TestEveryHookEntryRunsTheOneLineShellWithTheExecutableAndTheEvent(t *testin
 		t.Fatalf("HookEvents %v", HookEvents())
 	}
 	// What is registered is what the plugin declares, so what a module can
-	// subscribe to.
+	// ask to be told of.
 	d := decl.New(Name)
 	New().Declare(d)
 	var declared []string
@@ -206,11 +206,11 @@ func TestThePluginIsNotWrittenForARelativeExecutableOrNoVersion(t *testing.T) {
 	}
 }
 
-func TestTheHelpTextDescribesEventsAsSubscribedNotListedByDefault(t *testing.T) {
+func TestTheHelpTextSaysWhereEventsAreShownAndHowMessagesComeIn(t *testing.T) {
 	if strings.Contains(helpBody, "worth knowing") {
 		t.Error("the help still mentions events worth knowing")
 	}
-	for _, want := range []string{"subscribe", "nestbox status", "-v", "--all"} {
+	for _, want := range []string{"deliver", "nestbox status", "-v", "--all"} {
 		if !strings.Contains(helpBody, want) {
 			t.Errorf("the help does not mention %q", want)
 		}

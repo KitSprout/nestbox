@@ -112,8 +112,7 @@ func (m *Module) handBack(tx *store.Tx, r record, state string) error {
 		return err
 	}
 	tx.AfterCommit(func() {
-		m.armExpiry()
-		m.hand.Look()
+		m.look()
 	})
 	return nil
 }

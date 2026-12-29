@@ -1,0 +1,272 @@
+// Package apicmd is nestbox api: one request of an extension's program, given as options
+// or as one JSON object, and its answer.
+package apicmd
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
+	"nestbox/internal/clock"
+	"nestbox/internal/extension"
+	"nestbox/internal/manifest/envelope"
+)
+
+const (
+	// Wait is how long a request waits for a warden that is away.
+	//
+	//nestbox:fixed api_send_wait
+	Wait = 60 * time.Second
+	// again is how often it is made meanwhile.
+	again = 2 * time.Second
+)
+
+// words start the name of every command here.
+const words = "api "
+
+// extensionOption names the extension; it is no field of a request.
+const extensionOption = "extension"
+
+// Is says whether the command c makes a request of the contract.
+func Is(c console.Command) bool {
+	_, ok := says[typeOf(c)]
+	return ok && strings.HasPrefix(c.Name, words)
+}
+
+func typeOf(c console.Command) string { return envelope.CommandType(strings.TrimPrefix(c.Name, words)) }
+
+// says writes the answer to a request of each type in words.
+var says = map[string]func(r *console.Run, e envelope.Envelope, of any){
+	envelope.TypeConfig.Name: func(r *console.Run, _ envelope.Envelope, of any) { sayConfig(r, of.(*envelope.Config)) },
+	envelope.TypeAck.Name: func(r *console.Run, e envelope.Envelope, _ any) {
+		r.Say("Noted: %s is %s.", e.ID, e.Body.(*envelope.Ack).Outcome)
+	},
+}
+
+// readsNothing are the requests all of whose fields can be left out: without options
+// they do not wait for standard input.
+var readsNothing = map[string]bool{envelope.TypeConfig.Name: true, envelope.TypePoll.Name: true}
+
+// Run makes the request that the command line gives, waits for a warden that is away and
+// prints the answer. All its tries are one request with one id.
+func Run(r *console.Run, c console.Command, p console.Parsed) int {
+	e := envelope.Envelope{Type: typeOf(c), ID: newID()}
+	if len(p.Args) > 0 {
+		return Wrong(r, c, fmt.Errorf("unexpected argument %q", p.Args[0]))
+	}
+	given := maps.Clone(p.Flags)
+	delete(given, extensionOption)
+	e, line, refused := request(r, e, given)
+	if refused != nil {
+		return refuse(r, c.Synopsis, e, refused)
+	}
+	name := environ(r, "NESTBOX_EXT_NAME")
+	if v := p.Flags[extensionOption]; len(v) > 0 {
+		name = v[len(v)-1]
+	}
+	if name == "" {
+		return refuse(r, c.Synopsis, e, envelope.Refuse(envelope.BadArguments, "--extension is missing: whose request it is"))
+	}
+	credential := extension.Credential(r.Env.Layout, name)
+	if credential == "" {
+		return refuse(r, c.Synopsis, e, envelope.Refuse(envelope.NotAllowed, "no credential of an extension %q can be read", name))
+	}
+	return answered(r, c, e, ask(r, extension.RequestArgs{Extension: name, Credential: credential, Request: line}))
+}
+
+// Wrong refuses a command line of which not even the options could be read.
+func Wrong(r *console.Run, c console.Command, err error) int {
+	return refuse(r, c.Synopsis, envelope.Envelope{Type: typeOf(c), ID: newID()}, envelope.Refuse(envelope.BadArguments, "%v", err))
+}
+
+// Group says whether the first word of a command line is that of the requests.
+func Group(word string) bool { return word+" " == words }
+
+// Unknown refuses the request that word names, of which this version has no command.
+func Unknown(r *console.Run, word string) int {
+	why := envelope.Refuse(envelope.UnknownOperation, "this version of nestbox has no request %q", word)
+	e := envelope.Envelope{Type: envelope.CommandType(word), ID: newID()}
+	return refuse(r, "nestbox help api", e, why)
+}
+
+func newID() string {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b) // it never fails
+	return "cli-" + hex.EncodeToString(b)
+}
+
+// request reads the request from the options, or from standard input where there are none.
+func request(r *console.Run, e envelope.Envelope, given map[string][]string) (envelope.Envelope, []byte, *envelope.Error) {
+	if len(given) > 0 || readsNothing[e.Type] {
+		return envelope.FromOptions(e.Type, e.ID, given)
+	}
+	b, err := io.ReadAll(io.LimitReader(r.Env.Stdin, envelope.ChannelLineMax+2))
+	if err != nil {
+		return e, nil, envelope.Refuse(envelope.BadArguments, "standard input cannot be read: %v", err)
+	}
+	return envelope.FromObject(e.Type, e.ID, b)
+}
+
+// ask makes the request until there is an answer or the wait is over.
+func ask(r *console.Run, a extension.RequestArgs) *envelope.Answer {
+	ctx, cancel := clock.WithTimeout(context.Background(), r.Env.Clock, Wait)
+	defer cancel()
+	for {
+		answer, away := once(r, a)
+		if !away || clock.Sleep(ctx, r.Env.Clock, again) != nil {
+			return answer
+		}
+	}
+}
+
+// once makes the request once; away says that no warden took it, or one that is not ready.
+func once(r *console.Run, a extension.RequestArgs) (answer *envelope.Answer, away bool) {
+	failed := func(format string, with ...any) *envelope.Answer {
+		return &envelope.Answer{Error: envelope.Refuse(envelope.Internal, format, with...)}
+	}
+	if r.Env.Client == nil {
+		return failed("nestbox cannot be reached"), false
+	}
+	resp, err := r.Call(extension.OpRequest, a)
+	var e *api.Error
+	if err != nil && !errors.As(err, &e) {
+		return failed("nestbox did not answer: %v", err), false
+	}
+	if e == nil && !resp.OK {
+		if e = resp.Error; e == nil {
+			return failed("nestbox refused and gave no reason"), false
+		}
+	}
+	if e != nil {
+		why := strings.TrimSuffix(e.Message, ".")
+		if e.Exit == api.ExitWardenDown || e.Code == api.CodeStarting {
+			return failed("%s; nothing was done, make the request again later", why), true
+		}
+		return failed("%s", why), false
+	}
+	var reply extension.RequestReply
+	if err := resp.DecodeData(&reply); err != nil {
+		return failed("the answer of nestbox cannot be read: %v", err), false
+	}
+	got, refused := envelope.DecodeOwn(reply.Answer)
+	if of, ok := got.Body.(*envelope.Answer); ok && refused == nil {
+		return of, false
+	}
+	return failed("the answer of nestbox cannot be read"), false
+}
+
+// answered prints the answer and gives its exit code.
+func answered(r *console.Run, c console.Command, e envelope.Envelope, a *envelope.Answer) int {
+	if a.Error != nil {
+		return refuse(r, c.Synopsis, e, a.Error)
+	}
+	of, err := a.To(e.Type)
+	if err != nil {
+		return refuse(r, c.Synopsis, e, envelope.Refuse(envelope.Internal, "the answer of nestbox cannot be read: %v", err))
+	}
+	if r.JSON {
+		emit(r, e, a)
+	} else {
+		says[e.Type](r, e, of)
+	}
+	return envelope.ExitTaken
+}
+
+// refuse prints why the request was not done; form is that of the command.
+func refuse(r *console.Run, form string, e envelope.Envelope, why *envelope.Error) int {
+	code := why.Exit()
+	if r.JSON {
+		emit(r, e, &envelope.Answer{Error: why})
+		return code
+	}
+	if code == envelope.ExitUsage {
+		return r.UsageError(why.Message, form)
+	}
+	r.Errf("%s", why.Message)
+	return code
+}
+
+// emit prints the envelope answer to the request e, on one line.
+func emit(r *console.Run, e envelope.Envelope, a *envelope.Answer) {
+	if err := envelope.Write(r.Env.Stdout, envelope.Envelope{Type: envelope.TypeAnswer.Name, ID: e.ID, Body: a}); err != nil {
+		r.Errf("%v", err)
+	}
+}
+
+// sayConfig shows what the user chose, each value under the name that --json gives it.
+func sayConfig(r *console.Run, c *envelope.Config) {
+	r.Say("%s %s", c.Name, c.Version)
+	b, err := json.Marshal(c.Choices)
+	var choices map[string]json.RawMessage
+	if err == nil {
+		err = json.Unmarshal(b, &choices)
+	}
+	if err != nil {
+		r.Errf("%v", err)
+		return
+	}
+	var rows [][2]string
+	for _, part := range slices.Sorted(maps.Keys(choices)) {
+		rows = append(rows, flat(part, choices[part])...)
+	}
+	for _, scheme := range slices.Sorted(maps.Keys(c.Targets)) {
+		names := make([]string, 0, len(c.Targets[scheme]))
+		for _, t := range c.Targets[scheme] {
+			names = append(names, t.Name)
+		}
+		rows = append(rows, [2]string{"targets." + scheme, strings.Join(names, ", ")})
+	}
+	if len(c.Skipped) > 0 {
+		rows = append(rows, [2]string{"skipped", strings.Join(c.Skipped, ", ")})
+	}
+	r.Prose().Entries(2, rows)
+}
+
+// flat are the values of an object by their paths.
+func flat(path string, raw json.RawMessage) [][2]string {
+	var of map[string]json.RawMessage
+	if json.Unmarshal(raw, &of) == nil && of != nil {
+		var out [][2]string
+		for _, k := range slices.Sorted(maps.Keys(of)) {
+			out = append(out, flat(path+"."+k, of[k])...)
+		}
+		return out
+	}
+	var text string
+	var list []string
+	switch {
+	case json.Unmarshal(raw, &list) == nil && list != nil:
+		text = strings.Join(list, ", ")
+	case bytes.Equal(raw, []byte("null")):
+		text = "-"
+	case json.Unmarshal(raw, &text) != nil:
+		text = string(raw)
+	}
+	return [][2]string{{path, text}}
+}
+
+// environ reads one variable of the command's environment.
+func environ(r *console.Run, name string) string {
+	env := os.Environ
+	if r.Env.Environ != nil {
+		env = r.Env.Environ
+	}
+	for _, kv := range env() {
+		if v, ok := strings.CutPrefix(kv, name+"="); ok {
+			return v
+		}
+	}
+	return ""
+}

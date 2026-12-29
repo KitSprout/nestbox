@@ -3,7 +3,6 @@ package claudecli
 import (
 	"context"
 	"net"
-	"os"
 	"time"
 
 	"nestbox/internal/claudetext"
@@ -18,17 +17,9 @@ func OpenSessions(configDir string) map[string]claudetext.OpenSession {
 	out := map[string]claudetext.OpenSession{}
 	written := map[string]time.Time{}
 	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		s, ok := claudetext.ParseOpenSession(b)
+		s, at, ok := readOpenSession(f)
 		if !ok {
 			continue
-		}
-		var at time.Time
-		if st, err := os.Stat(f); err == nil {
-			at = st.ModTime()
 		}
 		if old, twice := written[s.ID]; !twice || at.After(old) {
 			out[s.ID], written[s.ID] = s, at

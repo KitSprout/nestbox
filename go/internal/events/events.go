@@ -7,8 +7,7 @@
 // matter, so it does not open again until its cause clears). A record event
 // never opens, its state is record; every occurrence is a row of its own, seen
 // only on query. The store deletes closed events after the log retention, and
-// lists events for status, the events commands and tools, and the text shown
-// at the start of the sessions that subscribe to events. Every change of
+// lists events for status and the events commands and tools. Every change of
 // an event is also one record of the operational log, and each new action
 // event is handed to the outputs added with AddOutput, so a later
 // notification channel needs no change in the modules.
@@ -98,7 +97,6 @@ var convertStates = decl.Converter{Format: store.FormatName, From: 1, Converts: 
 // the shared codes. Every other code is defined by the module that emits it.
 func Declare(d *decl.Decl) {
 	d.Table("events")
-	d.Key(KeyDefaults, KeyEntry, KeyFolder)
 	d.Migration(migrations...)
 	d.Converter(convertStates)
 	for _, c := range sharedCodes {

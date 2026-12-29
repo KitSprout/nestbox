@@ -237,7 +237,8 @@ func TestTheReleaseBeforeSwitchesToThisOneAndComesBack(t *testing.T) {
 			t.Errorf("on %s the folder turned off is %v", v, f)
 		}
 		for _, id := range messages {
-			if s := o.inboxState(id); s != "unread" {
+			// To a folder and to none of its sessions: nobody gets it by itself now.
+			if s := o.inboxState(id); s != map[bool]string{true: "unclaimed", false: "unread"}[v == newVersion] {
 				t.Errorf("on %s the message that waited is %q", v, s)
 			}
 		}

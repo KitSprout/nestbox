@@ -4,6 +4,7 @@ State:     unread
 From:      studio/docs/1 "docs/1"
 To:        studio/web/1
 Received:  <time>
+Next:      it waits in the inbox until somebody takes it
 
 a third message, to delete
 [exit 0]

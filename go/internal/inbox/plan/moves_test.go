@@ -129,7 +129,7 @@ func TestADisabledFolderStartsNoTurn(t *testing.T) {
 	in.Messages = []Message{reply, msg("m", "git/3", noon)}
 	want(t, "the lines", lines(New(in).Plan()), "")
 	decided(t, in, "reply", "when_open")
-	want(t, "the user's turn", ids(New(in).ForTurn("git/3")), "m reply")
+	want(t, "the user's turn", ids(New(in).ForTurn("git/3")), "reply m")
 }
 
 func TestASenderIsToldWhatTheListWillShow(t *testing.T) {

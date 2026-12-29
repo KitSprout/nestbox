@@ -207,9 +207,6 @@ func hostLine(d Doc) string {
 	if n := count(m["unread_messages"]); n > 0 {
 		parts = append(parts, fmt.Sprintf("unread %d", n))
 	}
-	if n := count(m["long_claimed_messages"]); n > 0 {
-		parts = append(parts, fmt.Sprintf("claimed too long: %d", n))
-	}
 	if n := count(m["late_reports"]); n > 0 {
 		parts = append(parts, fmt.Sprintf("late reports %d", n))
 	}

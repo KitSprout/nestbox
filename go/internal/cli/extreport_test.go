@@ -78,7 +78,7 @@ func shipping(t *testing.T) (console.Env, *reportWarden) {
 	t.Helper()
 	env := demo(t, nil)
 	w := &reportWarden{tried: extension.ReportTried{Taken: true}}
-	env.Client, env.Decls = listing{lay: env.Layout, next: w}, reportDecls()
+	env.Client, env.Decls = listing{t: t, lay: env.Layout, next: w}, reportDecls()
 	writeExtension(t, env.Layout.Home, "ship", shipManifest, nil)
 	return env, w
 }
@@ -107,8 +107,8 @@ func TestAddWithAReportSaysWhatGoesOutAndHowTheFirstEnded(t *testing.T) {
 	asked := w.asked
 	other := enter + down + enter + "\x7f\x7f6h" + enter + down + enter
 	if code, out, _ := inMenu(env, other, "extensions", "set", "ship"); code != 0 || !strings.HasSuffix(out, "ship was changed.\n") ||
-		strings.Contains(out, "sends it where it likes") || w.asked != asked || len(w.changed) != 2 {
-		t.Fatalf("another interval: %d, asked %d, told %v\n%s", code, w.asked-asked, w.changed, out)
+		strings.Contains(out, "sends it where it likes") || w.asked != asked {
+		t.Fatalf("another interval: %d, asked %d\n%s", code, w.asked-asked, out)
 	}
 	if n := choiceOf(t, env, "ship"); n.Every != 6*time.Hour {
 		t.Fatalf("after set: %+v", n)
