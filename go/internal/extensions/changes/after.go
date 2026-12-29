@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
+	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
@@ -23,8 +24,8 @@ import (
 // decide, stays as it is, and why is told with the result of the switch.
 type after struct {
 	extform.AfterSwitch
-	began string   // the last switch seen under way, whose end this nestbox sees
-	next  []string // the extensions still to go through
+	began string                // the last switch seen under way, whose end this nestbox sees
+	next  []switchlog.Extension // the extensions still to go through
 }
 
 const (
@@ -32,6 +33,9 @@ const (
 	environWait = time.Minute
 	// updateWait is how long the update of one is waited for; it goes on after that.
 	updateWait = 20 * time.Minute
+	// againFor is how long after a switch a nestbox that starts goes through them once more:
+	// the one before may have ended in the middle of it.
+	againFor = time.Hour
 )
 
 func (m *Module) followSwitches() {
@@ -44,6 +48,9 @@ func (m *Module) followSwitches() {
 		case m.after.began == j.ID && m.after.Switch != j.ID && bringsBack(j) && j.To == m.c.Version():
 			m.goThrough(j)
 		}
+	}
+	if j := m.c.Facts().Switch(); j != nil && j.Result != nil && m.c.Now().Sub(j.Result.At.Time) < againFor {
+		m.after.began = j.ID
 	}
 	look()
 	m.c.On(core.OnFact(facts.FactSwitch, core.Act, func(facts.Change) { look() }))
@@ -70,10 +77,7 @@ func (m *Module) afterSwitch() extform.AfterSwitch {
 
 // goThrough begins with the extensions that the version which j switched to does not run.
 func (m *Module) goThrough(j *switchlog.Journal) {
-	m.after.AfterSwitch, m.after.next = extform.AfterSwitch{Switch: j.ID}, nil
-	for _, x := range j.Extensions {
-		m.after.next = append(m.after.next, x.Name)
-	}
+	m.after.AfterSwitch, m.after.next = extform.AfterSwitch{Switch: j.ID}, slices.Clone(j.Extensions)
 	until := m.c.Now().Add(environWait)
 	var ready func()
 	ready = func() {
@@ -95,9 +99,10 @@ func (m *Module) nextAfter() {
 		m.after.Over = true
 		return
 	}
-	name, id := m.after.next[0], m.after.Switch
+	was, id := m.after.next[0], m.after.Switch
+	name := was.Name
 	m.after.next = m.after.next[1:]
-	m.bringUp(name, func(b *extform.Brought) {
+	m.bringUp(was, m.c.Now().Add(updateWait), func(b *extform.Brought) {
 		if m.after.Switch != id {
 			return
 		}
@@ -110,8 +115,18 @@ func (m *Module) nextAfter() {
 	})
 }
 
-// bringUp updates the extension, or says why it rests; nil for one that is gone, or runs.
-func (m *Module) bringUp(name string, done func(*extform.Brought)) {
+// bringUp updates the extension, which was at a version that rests, or says why it stays; nil
+// for one that is gone. A change of it that is under way is waited for until then.
+func (m *Module) bringUp(was switchlog.Extension, until time.Time, done func(*extform.Brought)) {
+	name := was.Name
+	if m.busy[name] || m.underWay(name) {
+		if m.c.Now().Before(until) {
+			m.c.At(m.c.Now().Add(time.Second), core.Act, "extensions.after_switch_busy", func() { m.bringUp(was, until, done) })
+			return
+		}
+		done(&extform.Brought{Text: stillUpdated(name)})
+		return
+	}
 	x, row, ok := m.book.Now(name)
 	if !ok {
 		done(nil)
@@ -132,7 +147,11 @@ func (m *Module) bringUp(name string, done func(*extform.Brought)) {
 		return manifest.CheckPrepared(dir, in.host, in.row.Environment).Problems, nil
 	}, func(problems []string, _ error) {
 		if len(problems) == 0 {
-			done(nil)
+			text := strings.TrimSpace(name+" "+row.Version) + " runs."
+			if was.Version != "" && row.Version != "" && row.Version != was.Version { // before this nestbox started
+				text = updatedText(name, was.Version, row.Version)
+			}
+			done(&extform.Brought{Runs: true, Text: text})
 			return
 		}
 		m.bringOn(name, x, row, strings.Join(problems, "; "), done)
@@ -179,11 +198,12 @@ func (m *Module) bringOn(name string, x *extform.Installed, row extform.Row, pro
 				rests(why, again)
 				return
 			}
-			done(&extform.Brought{Runs: true, Text: fmt.Sprintf("%s was updated from version %s to %s and runs again.", name, l.was, l.version)})
+			done(&extform.Brought{Runs: true, Text: updatedText(name, l.was, l.version)})
 		}
 		late = m.c.At(m.c.Now().Add(updateWait), core.Act, "extensions.after_switch_late", func() {
-			if end := m.ends[name]; end != nil {
-				end(name + " is still being updated")
+			if m.ends[name] != nil {
+				delete(m.ends, name)
+				done(&extform.Brought{Text: stillUpdated(name)})
 			}
 		})
 		m.c.Changes().ProposeThen(change.Proposal{Kind: extform.KindUpdate, Content: content, Made: true}, func(_ change.Proposed, err error) {
@@ -192,6 +212,23 @@ func (m *Module) bringOn(name string, x *extform.Installed, row extform.Row, pro
 			}
 		})
 	})
+}
+
+// underWay says whether a change of the extension is recorded that has not ended, which this
+// nestbox may still have to take up.
+func (m *Module) underWay(name string) bool {
+	all, err := m.c.Changes().Records()
+	return err == nil && slices.ContainsFunc(all, func(r confirm.Record) bool {
+		return r.State == confirm.Applying && slices.ContainsFunc(target(name), func(t confirm.Target) bool { return slices.Contains(r.Targets, t) })
+	})
+}
+
+func updatedText(name, was, now string) string {
+	return fmt.Sprintf("%s was updated from version %s to %s and runs again.", name, was, now)
+}
+
+func stillUpdated(name string) string {
+	return name + " is still being updated; 'nestbox extensions' shows how it stands."
 }
 
 // tellEnd says to who waits for it how the change of the extension ended, "" where it was made.
@@ -216,10 +253,37 @@ func (m *Module) ownWord(name string) bool {
 // decides is what the version found asks of the user: a choice that is new, and what it may
 // do that it could not before.
 func decides(x *extform.Installed, l *looked) []string {
-	was, _ := manifest.Parse([]byte(l.row.Manifest), "")
+	was, err := manifest.Parse([]byte(l.row.Manifest), "")
+	if err != nil { // this nestbox does not read it: what was agreed to stands in the record
+		was = agreed(x.Record, l.m)
+	}
 	g := extform.Gain(x, was, l.m)
 	if fresh := slices.Concat(g.Labels, g.Permissions); len(fresh) > 0 {
 		return fresh
 	}
 	return gainsMore(l, x, x.With(l.m, g.Record), g)
+}
+
+// agreed are the capabilities that the record says the user agreed to, as the manifest m of a
+// later version would word them. What fetches messages is not in the record.
+func agreed(r extform.Record, m *manifest.Manifest) *manifest.Manifest {
+	was := &manifest.Manifest{}
+	if s := r.Messages; s != nil && m.Messages != nil {
+		messages := *m.Messages
+		messages.Subscribe = s.Subscribe
+		if len(s.Folders) == 0 {
+			messages.Send = ""
+		}
+		was.Messages, was.Inbox = &messages, s.Inbox
+	}
+	if r.Report != nil {
+		was.Report = m.Report
+	}
+	if r.ServiceAsked {
+		was.Service = m.Service
+	}
+	if r.HealthEvery > 0 {
+		was.Health = m.Health
+	}
+	return was
 }

@@ -48,11 +48,12 @@ func (m *Module) resultPart(c core.Core, r hooktext.Request) hooktext.Piece {
 	if s, told := m.claude.Ended(); s != nil && mine(s.By) {
 		lines, tell = append(lines, resultLine(s, "Claude Code", "Claude Code ", strings.ReplaceAll(s.Code, "_", " "), m.claude.Versions().Version)), append(tell, told)
 	}
-	if a, s := core.Extensions(c).AfterSwitch(), m.nestbox.LastSwitch(); a.Over && len(a.Rows) > 0 && a.Switch != m.brought && s != nil && s.ID == a.Switch && mine(s.By) {
+	a := core.Extensions(c).AfterSwitch()
+	if s, told := m.nestbox.ExtensionsAfter(a.Switch); a.Over && len(a.Rows) > 0 && s != nil && mine(s.By) {
 		for _, x := range a.Rows {
 			lines = append(lines, x.Text)
 		}
-		tell = append(tell, func() { m.brought = a.Switch })
+		tell = append(tell, told)
 	}
 	if len(lines) == 0 {
 		return hooktext.Piece{}

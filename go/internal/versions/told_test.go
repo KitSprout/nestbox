@@ -245,6 +245,11 @@ func TestTheSessionThatAskedIsToldOfTheExtensions(t *testing.T) {
 	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != "" {
 		t.Errorf("once more: %q", got)
 	}
+	h.Restart()
+	h.x.c.Contribute(core.ExtensionReader(rested))
+	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != "" {
+		t.Errorf("once more after a restart: %q", got)
+	}
 }
 
 type restingReader struct {

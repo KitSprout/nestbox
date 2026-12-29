@@ -118,7 +118,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 			changed, err = st.settleBeforeRemoval(ctx)
 		}
 		if err == nil {
-			if !changed {
+			if !changed && !opt.Purge { // whose data goes anyway
 				st.waitForExtensions(ctx)
 			}
 			err = ctx.Err() // a question that Ctrl+C cut off has no answer: nothing is removed

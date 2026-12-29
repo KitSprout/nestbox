@@ -128,6 +128,8 @@ type Switch struct {
 	By      *switchlog.Asker `json:"by,omitempty"` // nil: it came by itself
 	// Told: the session that asked for it was told how it ended.
 	Told bool `json:"told,omitempty"`
+	// ExtensionsTold: also what became of the extensions that rested after it.
+	ExtensionsTold bool `json:"extensions_told,omitempty"`
 }
 
 // Declare adds the tables of the rows to the module's declarations.

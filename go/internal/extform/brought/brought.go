@@ -3,6 +3,7 @@
 package brought
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -69,9 +70,11 @@ func (f Follow) Rows(names []string) []extform.Brought {
 		}
 		if ok && a.Switch == f.Switch {
 			known = now
-			for _, r := range a.Rows[min(len(rows), len(a.Rows)):] {
-				rows = append(rows, r)
-				f.Say(r.Text)
+			for _, r := range a.Rows { // a nestbox that was started again begins anew
+				if !slices.ContainsFunc(rows, func(b extform.Brought) bool { return b.Name == r.Name }) {
+					rows = append(rows, r)
+					f.Say(r.Text)
+				}
 			}
 			if a.Over {
 				return rows
@@ -79,7 +82,8 @@ func (f Follow) Rows(names []string) []extform.Brought {
 		}
 		switch {
 		case now.Sub(answered) >= f.scaled(away), ok && now.Sub(known) >= f.scaled(unseen):
-			return rows // each was named with what to do before the switch
+			f.Say("nestbox does not say what became of the extensions that rest; 'nestbox extensions' shows how they stand.")
+			return rows
 		case now.Sub(began) >= f.scaled(limit):
 			f.Say(goesOn)
 			return rows

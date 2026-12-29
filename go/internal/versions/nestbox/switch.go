@@ -136,7 +136,9 @@ func (m *Part) switchEnded(j *switchlog.Journal) {
 			m.st.PreviousBin = j.From // the keeper moved the link
 		}
 		if moved || !noted {
-			last.Told = noted && before.Told
+			if noted {
+				last.Told, last.ExtensionsTold = before.Told, before.ExtensionsTold
+			}
 			m.st.LastSwitch = last
 			m.saveState()
 			if j.To == v {
@@ -255,8 +257,25 @@ var codeWords = map[string]string{
 	switchlog.CodeCutOff:        "the switch was cut off",
 }
 
-// LastSwitch is the last switch of nestbox, told or not; nil for none.
-func (m *Part) LastSwitch() *items.Switch { return m.st.LastSwitch }
+// ExtensionsAfter is the switch id while it is the last one and the session that asked for it
+// is to be told what became of the extensions that rested, and what notes that it was.
+func (m *Part) ExtensionsAfter(id string) (*items.Switch, func()) {
+	last := m.st.LastSwitch
+	if last == nil || last.ID != id || last.ExtensionsTold {
+		return nil, nil
+	}
+	return last, func() { m.noteTold(last, func(s *items.Switch) { s.ExtensionsTold = true }) }
+}
+
+// noteTold notes something on the last switch, while it is still that one.
+func (m *Part) noteTold(last *items.Switch, note func(*items.Switch)) {
+	if now := m.st.LastSwitch; now.Same(last) {
+		told := *now
+		note(&told)
+		m.st.LastSwitch = &told
+		m.saveState()
+	}
+}
 
 // Ended is the last switch of nestbox while the session that asked for it is to be told how
 // it ended, and what notes that it was; nil for none, or one that the user ended.
@@ -265,14 +284,7 @@ func (m *Part) Ended() (*items.Switch, func()) {
 	if last == nil || last.Told || last.Code == switchlog.CodeCancelled {
 		return nil, nil
 	}
-	return last, func() {
-		if now := m.st.LastSwitch; now.Same(last) {
-			told := *now
-			told.Told = true
-			m.st.LastSwitch = &told
-			m.saveState()
-		}
-	}
+	return last, func() { m.noteTold(last, func(s *items.Switch) { s.Told = true }) }
 }
 
 // Unbegun is the update asked for last where it failed before its switch began, in the same

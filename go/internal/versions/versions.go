@@ -27,8 +27,6 @@ type Module struct {
 	nestbox *nestbox.Part
 	// given is the last text with a result, by its request, and what notes that it was told.
 	given map[string][]func()
-	// brought is the switch whose extensions were told of.
-	brought string
 }
 
 // Options are those of the parts.

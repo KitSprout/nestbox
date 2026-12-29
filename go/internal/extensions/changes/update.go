@@ -152,7 +152,11 @@ func (m *Module) statedUpdate(r change.PlanRequest, l *looked) (change.Plan, err
 	if m.book.ServiceRuns(name) {
 		applies += map[bool]string{true: "; its background service is stopped meanwhile", false: "; its background service is started again"}[l.what == updates || l.what == goesBack]
 	}
-	p := change.Plan{Target: "extension " + name, Sentence: sentenceOfUpdate(l, x, y, g), Lines: append(lines, applies+"."),
+	source := ""
+	if r.Caller.Class == 0 {
+		source = "nestbox, after a switch of its version"
+	}
+	p := change.Plan{Source: source, Target: "extension " + name, Sentence: sentenceOfUpdate(l, x, y, g), Lines: append(lines, applies+"."),
 		Targets: target(name), Content: c, NeedsConfirm: r.Caller.Class != 0 || r.RevertOf != "", // nestbox itself, after a switch
 		Details: d, Old: l.was, New: l.version}
 	p.What = name + ": version " + l.was + " -> " + l.version
@@ -471,6 +475,7 @@ func (m *Module) write(name string, d details, id string, into func(rec *extform
 // after it began leaves the version that the row has, with its data, and it runs again.
 func (m *Module) updateEnded(r confirm.Record) {
 	d, name := detailsOf(r), nameIn(r)
+	defer m.tellEnd(name, "its update was ended")
 	_, now, there := m.book.Now(name)
 	if r.Progress == "" || !there {
 		m.ended(r)

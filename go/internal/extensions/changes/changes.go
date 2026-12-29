@@ -105,7 +105,7 @@ func Declare(d *decl.Decl) {
 			Instead: "`nestbox extensions remove` removes it again"},
 		decl.ChangeKind{Name: extform.KindUpdate, Content: extform.UpdateContent{}, Session: true,
 			Doc:       "Updates an extension to its latest version, or takes it back to the version before.",
-			Confirmed: "always; at a terminal the command itself is the yes where nothing new is asked", Undone: "the version before with its data as it was, while it is kept"})
+			Confirmed: "always; at a terminal the command itself is the yes where nothing new is asked, and after a switch of versions that was asked for, that was", Undone: "the version before with its data as it was, while it is kept"})
 	d.Op(decl.Op{Name: extform.OpLook, Kind: decl.Action, Args: extform.LookArgs{}, Reply: extform.LookReply{},
 		Doc: "Give the command that changes an extension what its menu shows: what is chosen now, and for an add or an update the version fetched and checked; nothing of it is run."},
 		decl.Op{Name: extform.OpLookEnd, Kind: decl.Action, Args: extform.LookEndArgs{}, Reply: struct{}{},

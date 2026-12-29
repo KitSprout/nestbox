@@ -1,6 +1,7 @@
 package extensions_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -61,17 +62,28 @@ func TestARestingExtensionIsUpdatedAfterASwitchThatWasAskedFor(t *testing.T) {
 	w.Settle()
 	w.switched("sw-3", switchlog.CallerInstall, switchlog.OutcomeDone, "notes", "gone", "fine")
 	a := w.after()
-	if a.Switch != "sw-3" || !a.Over || len(a.Changing) != 0 || len(a.Rows) != 1 ||
+	if a.Switch != "sw-3" || !a.Over || len(a.Changing) != 0 || len(a.Rows) != 2 || a.Rows[1] != (extform.Brought{Name: "fine", Runs: true, Text: "fine runs."}) ||
 		a.Rows[0] != (extform.Brought{Name: "notes", Runs: true, Text: "notes was updated from version 1.0.0 to 1.1.0 and runs again."}) {
 		t.Errorf("%+v", a)
 	}
 	if row := w.row("notes"); row.Version != "1.1.0" || row.Previous != "1.0.0" || fileIn(w.Layout.ExtensionDataPrev("notes"), "is") != "one" || w.Keeper.PIDOf(ipc.Extension("notes")) == 0 {
 		t.Errorf("%+v", row)
 	}
+	id := w.changesOf(extform.KindUpdate)[0]
+	if p := w.state(id); p.State != "applied" {
+		t.Errorf("the change: %+v", p)
+	}
+	was := a
+	w.Restart()
+	w.Settle()
+	if a := w.after(); !reflect.DeepEqual(a, was) || len(w.changesOf(extform.KindUpdate)) != 1 {
+		t.Errorf("a nestbox that starts soon after says something else: %+v", a)
+	}
+	w.Advance(time.Hour)
 	w.Restart()
 	w.Settle()
 	if a := w.after(); a.Switch != "" {
-		t.Errorf("a switch that ended before this start is gone through again: %+v", a)
+		t.Errorf("one that starts later goes through them again: %+v", a)
 	}
 }
 
@@ -84,6 +96,7 @@ func TestAnExtensionThatCannotBeBroughtBackSaysWhy(t *testing.T) {
 		"the newest does not either": {twoCommands + lacks, "notes stays at version 1.0.0: needs nestbox 0.9.0 or newer; this is 0.5.0. Run 'nestbox extensions update notes'."},
 		"a new action": {strings.Replace(twoCommands, adds, adds+", "+drops, 1),
 			"notes stays at version 1.0.0: version 1.1.0 brings something to decide (Claude can drop a note). Run 'nestbox extensions update notes'."},
+		"it may do more":        {twoCommands + `, "report": {"every": "6h", "run": ["./go.sh"]}`, "notes stays at version 1.0.0: version 1.1.0 brings something to decide ("},
 		"its preparation fails": {twoCommands + `, "environment": [{"name": "plain", "setup": ["false"]}]`, "notes stays at version 1.0.0: version 1.1.0: "},
 	} {
 		r := newRepo(t)
@@ -118,10 +131,90 @@ func TestAnUpdateAfterASwitchIsNotWaitedForForEver(t *testing.T) {
 		t.Errorf("under way: %+v", a)
 	}
 	w.Advance(20 * time.Minute)
-	if a := w.after(); !a.Over || len(a.Rows) != 1 || a.Rows[0].Text != "notes is still being updated. Run 'nestbox extensions update notes'." {
+	if a := w.after(); !a.Over || len(a.Rows) != 1 || a.Rows[0].Text != "notes is still being updated; 'nestbox extensions' shows how it stands." {
 		t.Errorf("%+v", a)
 	}
 	if core.Extensions(w.c).AfterSwitch().Switch != "sw-1" {
 		t.Error("the other modules are not told")
+	}
+}
+
+// changesOf are the recorded changes of the kind, the newest first.
+func (w *world) changesOf(kind string) (ids []string) {
+	w.t.Helper()
+	all, err := w.c.Changes().Records()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	for _, r := range all {
+		if r.Kind == kind {
+			ids = append(ids, r.ID)
+			if strings.Contains(r.Source, "unknown") {
+				w.t.Errorf("%s was asked for by %q", r.ID, r.Source)
+			}
+		}
+	}
+	return ids
+}
+
+// A nestbox that ends in the middle of an update leaves it as it was; the next one goes
+// through the extensions again.
+func TestANestboxThatStartsAgainGoesOnWithTheExtensions(t *testing.T) {
+	r := newRepo(t)
+	r.tag("1.0.0", twoCommands+lacks)
+	w, goesOn := newVersionsOn(t, "0.5.0", ownGitPath(t), 1, installedOne(t, r))
+	r.tag("1.1.0", twoCommands+`, "environment": [{"name": "plain", "setup": ["true"]}]`)
+	w.switched("sw-1", switchlog.CallerUpdate, switchlog.OutcomeDone, "notes")
+	if a := w.after(); a.Over || len(a.Changing) != 1 {
+		t.Fatalf("%+v", a)
+	}
+	goesOn()
+	w.Advance(5 * time.Second)
+	if a := w.after(); a.Switch != "sw-1" || !a.Over || len(a.Rows) != 1 || a.Rows[0].Text != "notes was updated from version 1.0.0 to 1.1.0 and runs again." || w.row("notes").Version != "1.1.0" {
+		t.Errorf("%+v, at %s", a, w.row("notes").Version)
+	}
+}
+
+// Where this nestbox does not read the manifest of the version in use at all, what was
+// agreed to is known from the record: a service that was asked about is nothing new.
+func TestWhatWasAgreedToIsKnownWithoutTheFormerManifest(t *testing.T) {
+	for asked, want := range map[bool]string{true: "notes was updated from version 1.0.0 to 1.1.0 and runs again.",
+		false: "notes stays at version 1.0.0: version 1.1.0 brings something to decide ("} {
+		r := newRepo(t)
+		r.tag("1.0.0", twoCommands+`, "unheard_of": {}`)
+		w, _ := newVersionsOn(t, "0.5.0", ownGitPath(t), 1<<30, func(lay layout.Layout) {
+			installedOne(t, r)(lay)
+			if err := coretest.ChangeExtension(lay, "notes", func(r *extform.Row) { r.ServiceAsked = asked }); err != nil {
+				t.Fatal(err)
+			}
+		})
+		r.tag("1.1.0", twoCommands)
+		w.switched("sw-1", switchlog.CallerUpdate, switchlog.OutcomeDone, "notes")
+		if a := w.after(); len(a.Rows) != 1 || !strings.HasPrefix(a.Rows[0].Text, want) {
+			t.Errorf("asked about its service %v: %+v", asked, a)
+		}
+	}
+}
+
+// Only nestbox itself needs no yes for it: a person's update waits for one, as ever.
+func TestAnUpdateThatAPersonAsksForStillNeedsAYes(t *testing.T) {
+	r := newRepo(t)
+	r.tag("1.0.0", twoCommands)
+	w, _ := newVersions(t, 1<<30, installedOne(t, r))
+	r.tag("1.1.0", twoCommands)
+	p, e := w.atTerminal(extform.KindUpdate, extform.UpdateContent{Extension: "notes"})
+	if e != nil || !p.NeedsConfirm || !p.Ask || p.AppliedAtOnce || w.row("notes").Version != "1.0.0" {
+		t.Errorf("%+v, %+v", p, e)
+	}
+}
+
+// One with the name of a command that nestbox has now is not updated.
+func TestAnExtensionWithTheNameOfACommandStays(t *testing.T) {
+	w, _ := newVersionsOn(t, "0.5.0", ownGitPath(t), 1<<30, func(lay layout.Layout) {
+		put(t, lay, "extensions", extdir.Head("extensions", "1.0.0", "b")+lacks+`, "commands": [`+goes+`]}`, extform.Record{})
+	})
+	w.switched("sw-1", switchlog.CallerUpdate, switchlog.OutcomeDone, "extensions")
+	if a := w.after(); len(a.Rows) != 1 || a.Rows[0].Text != "extensions rests, since nestbox has a command of this name. Run 'nestbox extensions remove extensions', then add it again with --as <another name>." {
+		t.Errorf("%+v", a)
 	}
 }
