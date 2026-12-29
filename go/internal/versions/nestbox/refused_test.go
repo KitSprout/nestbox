@@ -14,7 +14,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
-	"nestbox/internal/versions/choice"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/versions/items"
 )
 

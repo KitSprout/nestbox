@@ -79,8 +79,12 @@ type Module struct {
 	// ending holds the sessions a SessionEnd ended whose process may
 	// still run: an archive from the app runs that hook before the process
 	// ends, so the archive line is read once the process is gone.
-	ending  map[string]*session
-	copies  files.Copies
+	ending map[string]*session
+	copies files.Copies
+	// spoolAt is when the last read of the spool that worked began; quiet what was read of
+	// the transcripts of sessions without a signal.
+	spoolAt time.Time
+	quiet   scan.QuietReads
 	started time.Time
 	// notices are the session processes last notified, by folder.
 	notices map[string]ProcessesNotice
@@ -128,6 +132,7 @@ func (m *Module) Start(c core.Core) error {
 	m.gone, m.held, m.deaths = map[string][]goneSession{}, map[string][]files.OpenLine{}, map[string][]time.Time{}
 	m.openedAt = map[string]time.Time{}
 	m.arcChecked, m.copies, m.started = map[string]time.Time{}, files.Copies{}, c.Now()
+	m.quiet, m.spoolAt = scan.QuietReads{}, time.Time{}
 	m.ending = map[string]*session{}
 	err := c.Tx(func(tx *store.Tx) error {
 		cs, err := loadSessions(tx, stateActive)

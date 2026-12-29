@@ -17,7 +17,7 @@ func (m *Module) readSpool() {
 		return
 	}
 	m.spoolBusy = true
-	dir := m.c.Layout().Spool()
+	dir, began := m.c.Layout().Spool(), m.c.Now()
 	core.Go(m.c, "sessions_spool", 0, dir, func(_ context.Context, dir string) ([]scan.SpoolFile, error) {
 		return scan.ReadSpoolDir(dir)
 	}, func(files []scan.SpoolFile, err error) {
@@ -27,6 +27,7 @@ func (m *Module) readSpool() {
 			m.spoolFailed()
 			return
 		}
+		m.spoolAt = began
 		m.takeSpool(files)
 	})
 }
