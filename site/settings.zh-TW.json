@@ -348,12 +348,12 @@
     "to": "每個資料夾的新對話都有自己的 git worktree。"
   },
   "defaults.messaging.scope/doc": {
-    "en": "The host default of folder.messaging.scope; the entry's sessions send under it.",
-    "to": "folder.messaging.scope 的主機預設值；入口的對話寄送訊息時也以它為準。"
+    "en": "The host default of folder.messaging.scope and entry.messaging.scope.",
+    "to": "folder.messaging.scope 與 entry.messaging.scope 的主機預設值。"
   },
   "defaults.messaging.scope/details/1": {
-    "en": "It counts for every folder without a value of its own, and for the entry. `folder.messaging.scope` says what each value allows.",
-    "to": "適用於沒有自行設定的每個資料夾，以及入口。每個值允許的範圍，請看 `folder.messaging.scope` 的說明。"
+    "en": "It counts for every folder, and for the entry, without a value of its own. `folder.messaging.scope` says what each value allows.",
+    "to": "適用於沒有自行設定的每個資料夾，以及沒有自行設定的入口。每個值允許的範圍，請看 `folder.messaging.scope` 的說明。"
   },
   "values/`host` or `folder`": {
     "en": "`host` or `folder`",
@@ -364,8 +364,8 @@
     "to": "讓對話只能寄給自己的資料夾與入口。"
   },
   "defaults.messaging.scope_pairs/doc": {
-    "en": "The host default of folder.messaging.scope_pairs.",
-    "to": "folder.messaging.scope_pairs 的主機預設值。"
+    "en": "The host default of folder.messaging.scope_pairs and entry.messaging.scope_pairs.",
+    "to": "folder.messaging.scope_pairs 與 entry.messaging.scope_pairs 的主機預設值。"
   },
   "defaults.messaging.scope_pairs/details/1": {
     "en": "Each item is a table with `to`, the folder that may be written to, and `from`, the folder that may write. Without `from` it holds for every folder. The pairs count only where the scope is `folder`.",
@@ -1242,5 +1242,29 @@
   "folder.deliver/examples/3": {
     "en": "Gather an extension's messages until six in the evening.",
     "to": "把擴充功能的訊息累積到晚上六點。"
+  },
+  "entry.messaging.scope/doc": {
+    "en": "Where the entry's sessions may send: host, anywhere on this host; folder, only to the entry itself and its scope pairs.",
+    "to": "入口的對話可以寄到哪裡：host 是這台主機上的任何地方；folder 只能寄給入口自己與 scope_pairs 列出的對象。"
+  },
+  "entry.messaging.scope/details/1": {
+    "en": "What folders may send to the entry does not depend on it.",
+    "to": "資料夾可以寄什麼給入口，不受這個設定影響。"
+  },
+  "entry.messaging.scope/examples/1": {
+    "en": "Let the entry's sessions write only to the folders you name in the pairs.",
+    "to": "讓入口的對話只能寄給你在配對裡列出的資料夾。"
+  },
+  "entry.messaging.scope_pairs/doc": {
+    "en": "The folders that an entry restricted to itself may also send to, as {from, to} pairs.",
+    "to": "範圍限制在自己的入口另外可以寄往的資料夾，寫成 {from, to} 配對。"
+  },
+  "entry.messaging.scope_pairs/details/1": {
+    "en": "Each item is a table with `to`, the folder that the entry may also write to. The pairs count only where `entry.messaging.scope` is `folder`.",
+    "to": "每個項目是一個表格，`to` 是入口另外可以寄往的資料夾。只有 `entry.messaging.scope` 是 `folder` 時，這些配對才有作用。"
+  },
+  "entry.messaging.scope_pairs/examples/1": {
+    "en": "Let a restricted entry also write to docs.",
+    "to": "讓範圍受限的入口也能寄給 docs。"
   }
 }

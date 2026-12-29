@@ -150,13 +150,13 @@ var (
 		settings.Example("true", "Show the entry who wrote, not what."))
 	keyDefaultScope = settings.String("defaults.messaging.scope", scopeHost, decl.Host,
 		settings.Confirm(decl.Confirmed), settings.OneOf(scopeHost, scopeFolder),
-		settings.Doc("The host default of folder.messaging.scope; the entry's sessions send under it."),
-		settings.Details("It counts for every folder without a value of its own, and for the entry. `folder.messaging.scope` "+
+		settings.Doc("The host default of folder.messaging.scope and entry.messaging.scope."),
+		settings.Details("It counts for every folder, and for the entry, without a value of its own. `folder.messaging.scope` "+
 			"says what each value allows."),
 		settings.Example("folder", "Let sessions write only to their own folder and the entry."))
 	keyDefaultPairs = settings.Items("defaults.messaging.scope_pairs", []any{}, decl.Host,
 		settings.Confirm(decl.Confirmed), settings.Valid(checkPairs), settings.DefaultText("[]"),
-		settings.Doc("The host default of folder.messaging.scope_pairs."),
+		settings.Doc("The host default of folder.messaging.scope_pairs and entry.messaging.scope_pairs."),
 		settings.Details("Each item is a table with `to`, the folder that may be written to, and `from`, the folder that may "+
 			"write. Without `from` it holds for every folder. The pairs count only where the scope is `folder`."),
 		settings.Example(`'[{from = "web", to = "docs"}]'`, "Let web's sessions also write to docs."))
@@ -170,6 +170,16 @@ var (
 		settings.Details("Each item is a table with `to`, the folder that may also be written to. The pairs count only where "+
 			"`folder.messaging.scope` is `folder`."),
 		settings.Example(`'[{to = "docs"}]'`, "Let a restricted folder also write to docs."))
+	keyEntryScope = settings.Inherit("entry.messaging.scope", decl.Entry, keyDefaultScope,
+		settings.Doc("Where the entry's sessions may send: host, anywhere on this host; folder, only to "+
+			"the entry itself and its scope pairs."),
+		settings.Details("What folders may send to the entry does not depend on it."),
+		settings.Example("folder", "Let the entry's sessions write only to the folders you name in the pairs."))
+	keyEntryPairs = settings.Inherit("entry.messaging.scope_pairs", decl.Entry, keyDefaultPairs,
+		settings.Doc("The folders that an entry restricted to itself may also send to, as {from, to} pairs."),
+		settings.Details("Each item is a table with `to`, the folder that the entry may also write to. The pairs count only where "+
+			"`entry.messaging.scope` is `folder`."),
+		settings.Example(`'[{to = "docs"}]'`, "Let a restricted entry also write to docs."))
 	keyUntargeted = settings.String("rules.default_handler.untargeted", "", decl.Rules,
 		settings.Confirm(decl.Confirmed),
 		settings.Doc("The folder that handles messages sent with no target; empty: the entry."),
@@ -256,11 +266,13 @@ type ListArgs struct {
 	State  string `json:"state,omitempty"`
 	// From keeps the messages of one sender: a session's address or id, a
 	// folder, extension:<name>, or person:<name>.
-	From  string `json:"from,omitempty"`
-	All   bool   `json:"all,omitempty"`
-	Since string `json:"since,omitempty"`
-	Until string `json:"until,omitempty"`
-	Limit *int   `json:"limit,omitempty"`
+	From string `json:"from,omitempty"`
+	All  bool   `json:"all,omitempty"`
+	// Unclaimed keeps those that nobody has.
+	Unclaimed bool   `json:"unclaimed,omitempty"`
+	Since     string `json:"since,omitempty"`
+	Until     string `json:"until,omitempty"`
+	Limit     *int   `json:"limit,omitempty"`
 }
 
 // deleteContent is the content of the change that deletes a message.
@@ -314,15 +326,14 @@ type WriteReply struct {
 	Delivery string `json:"delivery"`
 	// Next is what nestbox does next with it; nil when nothing is planned as things stand.
 	Next *extension.Next `json:"next"`
+	// ReplyNext is the step of an answer to a message that a session sent; nil where it
+	// would wait until somebody takes it.
+	ReplyNext *extension.Next `json:"reply_next,omitempty"`
 	// NotSupported says the target is on another host: the message is
 	// kept, and carrying it is not supported yet.
 	NotSupported bool `json:"not_supported,omitempty"`
 	Duplicate    bool `json:"duplicate,omitempty"`
 }
-
-// nextWords are the steps as the list shows them.
-var nextWords = map[string]string{extension.NextTurn: "next turn", extension.NextNow: "now", extension.NextAt: "at", extension.NextSession: "new session",
-	extension.NextOtherAccount: "other account", extension.NextNeedsRestart: "needs restart", extension.NextYourAnswer: "your answer", extension.NextWhenOpen: "when open"}
 
 var limits = []decl.Limit{
 	{Name: "inbox_prompts_that_look_like_the_users",
@@ -339,7 +350,7 @@ func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("inbox", "The host's inbox: messages for its folders and sessions.")
 	d.Key(keyCapacity, keyFinishedRetention, keyUnreadWarn, keyRate, keyMaxBody, keySenderOnly,
-		keyDefaultScope, keyDefaultPairs, keyFolderScope, keyFolderPairs, keyUntargeted, keyDispatch)
+		keyDefaultScope, keyDefaultPairs, keyFolderScope, keyFolderPairs, keyEntryScope, keyEntryPairs, keyUntargeted, keyDispatch)
 	d.Key(lists.Keys()...)
 	d.Code(codeFull, codeRejected, codeRulesDisabled)
 	d.ChangeKind(changeKinds...)
@@ -347,7 +358,7 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Op{Name: OpList, Kind: decl.Query, Args: ListArgs{}, Reply: ListReply{},
 			Doc: "List the inbox's unread and failed messages, or with all the ended messages too; a session's tool call sees its own folder's and those of no folder unless it names another, and gets text."},
 		decl.Op{Name: OpRead, Kind: decl.Query, Args: IDArgs{}, Reply: Row{},
-			Doc: "Give one message in full; a session that reads one for it has it from then on, any other is noted as having looked, a terminal changes nothing."},
+			Doc: "Give one message in full; the session it belongs to has it from then on, any other is noted as having looked, a terminal changes nothing."},
 		decl.Op{Name: OpMark, Kind: decl.Action, AnyCommand: true, Args: MarkArgs{}, Reply: MarkReply{},
 			Doc: "Mark a message read or unread."},
 		decl.Op{Name: OpClaim, Kind: decl.Action, Args: IDArgs{}, Reply: Row{},
@@ -362,17 +373,18 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "The hook program's report that the turn's text reached Claude Code: the messages it carried are read."},
 	)
 	listSchema := schemaOf(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name, or * for every folder; default: this session's folder."},` +
-		`"state":{"type":"string","description":"unread, read, expired or failed."},` +
+		`"state":{"type":"string","description":"unread, unclaimed, read, answered, expired or failed, as the list shows it."},` +
+		`"unclaimed":{"type":"boolean","description":"Only the messages that nobody has: no session is certain for them, or theirs did not get them."},` +
 		`"from":{"type":"string","description":"Only the messages of one sender: a session's address, a folder, extension:<name> or person:<name>."},` +
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
 		`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most messages to list; without it all lists 30, and the unread ones are all listed."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
 	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Items as the setting folder.deliver takes them.","items":{}}}}`)
 	d.Tool(
-		decl.Tool{Name: ToolList, Op: OpList, Command: "inbox", Confirm: decl.NoConfirm, Group: "inbox", Schema: listSchema,
+		decl.Tool{Name: ToolList, Op: OpList, Command: "inbox", Confirm: decl.NoConfirm, Group: "inbox", Schema: listSchema, After: form.OfferOf,
 			Description: "List the inbox's unread and failed messages for this folder and for none, or another folder's, with their ids, senders and first words."},
-		decl.Tool{Name: OpRead, Op: OpRead, Command: "inbox read", Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
-			Description: "Read one inbox message in full by its id; one for this session or its folder becomes read by it, of any other the look is noted."},
+		decl.Tool{Name: OpRead, Op: OpRead, Command: "inbox read", Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema, After: form.OfferOf,
+			Description: "Read one inbox message in full by its id; one that belongs to this session becomes read, any other is only looked at."},
 		decl.Tool{Name: OpClaim, Op: OpClaim, ServiceOnly: true, Render: form.RenderRead, Alone: "a session takes a message, a terminal does not", Confirm: decl.NoConfirm, Group: "inbox", Schema: idSchema,
 			Description: "Take an inbox message to handle it in this session, and get it whole; the session it was for no longer gets it."},
 		decl.Tool{Name: OpMark, Op: OpMark, Command: "inbox mark", Confirm: decl.NoConfirm, Group: "inbox",
@@ -390,40 +402,42 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Command{Name: "inbox", JSON: form.AnswerList{}, Schema: 3, Answer: form.Answer, Verbose: form.VerboseFields, Brief: "list waiting messages",
 			Examples: []decl.Example{
 				{Line: "nestbox inbox", Doc: "List the messages that wait or failed."},
-				{Line: "nestbox inbox --folder notes --state unread", Doc: "List what a folder has not read yet."},
+				{Line: "nestbox inbox --folder notes --unclaimed", Doc: "List a folder's messages that nobody has."},
 				{Line: "nestbox inbox --all --limit 100", Doc: "List at most 100 messages, ended ones included."},
 			},
 			Details: "A session can write to a folder or to another session on the same host. The message waits here, on " +
 				"disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and " +
 				"`answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no " +
-				"session is certain for it, its session is archived, you put it off at the question, its turn ended early, or its session did not " +
-				"say that it got it; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is " +
+				"session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not " +
+				"say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is " +
 				"for. TEXT holds its first words; `nestbox inbox read` shows " +
 				"all of it.\n\n" +
 				"NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): " +
 				"`next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; " +
-				"`ask`, you are asked about it once its session is idle; `your answer`, it waits for your answer there; `when open`, its session is " +
-				"not open; `other account` and `needs restart`, its session or its folder runs under another account; `manual`, it comes in only when " +
-				"you ask for it; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's " +
-				"program. It is empty for a message that nobody gets by itself. A message an extension could not take is " +
+				"`ask`, you are asked about it once its session is idle; `expires`, its validity ends before that; `queued` and `retry` with a " +
+				"time, it is handed to an extension's program. For a message that nobody has it says why instead: `needs session`, `session gone`, " +
+				"`put off`, `broken off`, `maybe received` or `open failed`. A line below the list says what to do for each such word, and for " +
+				"`your answer`, `when open`, `other account`, `needs restart` and `manual`. A message an extension could not take is " +
 				"`failed` and stays in the list until you mark it; marked `unread` it is tried again.\n\n" +
 				"Read, expired and failed messages are deleted after `inbox.finished_retention`.",
-			Synopsis: "nestbox inbox [--folder <name>] [--state <state>] [--from <sender>] [--all] [--since <time>] [--until <time>]",
+			Synopsis: "nestbox inbox [--folder <name>] [--state <state>] [--unclaimed] [--from <sender>] [--all] [--since <time>] [--until <time>]",
 			Kind:     decl.CommandQuery, Op: OpList, Group: "inbox",
 			Help: "List the inbox's unread and failed messages; --all adds the ended ones, newest first.",
 			Flags: []decl.Flag{
 				{Name: "folder", Value: "name", Doc: "only messages for this folder and its sessions"},
-				{Name: "state", Value: "state", Doc: "only messages in this state: unread, read, expired or failed"},
+				{Name: "state", Value: "state", Doc: "only messages in this state, as the list shows it: unread, unclaimed, read, answered, expired or failed"},
+				{Name: "unclaimed", Doc: "only messages that nobody has"},
 				{Name: "from", Value: "sender", Doc: "only messages of this sender: a session's address, a folder, extension:<name> or person:<name>"},
 				{Name: "all", Doc: "include read and expired messages"},
 				{Name: "since", Value: "time", Doc: "only messages received from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only messages received up to this time or this long ago"}},
 			List: &decl.List{Rows: "messages", Key: "id", Limit: listCut, CutWith: []string{"all"}, Empty: "No messages.",
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "STATE", Field: "state"},
-					{Head: "NEXT", Field: "next.action", After: "next.at", Words: nextWords}, {Head: "FROM", Field: "from", Key: true},
+					{Head: "NEXT", Field: "next.action", After: "next.at", Else: "unclaimed.reason", Words: form.NextWords()}, {Head: "FROM", Field: "from", Key: true},
 					{Head: "TO", Field: "to", Key: true}, {Head: "RECEIVED", Field: "created_at", Time: true}, {Head: "SESSION", Field: "session", Key: true},
-					{Head: "TEXT", Field: "text", Sentence: true}}}},
-		decl.Command{Name: "inbox read", JSON: form.AnswerOne{}, Schema: 3, TextOfReply: true, Answer: form.AnswerRead, Brief: "show one message",
+					{Head: "TEXT", Field: "excerpt", Sentence: true}},
+				Below: form.Below}},
+		decl.Command{Name: "inbox read", JSON: form.AnswerOne{}, Schema: 3, TextOfReply: true, Answer: form.AnswerRead, Verbose: form.VerboseRead, Brief: "show one message",
 			Examples: []decl.Example{
 				{Line: "nestbox inbox read msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y", Doc: "Read one message in full."},
 			},

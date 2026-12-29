@@ -488,13 +488,14 @@ func (w *Warden) toolCall(call *Call) {
 	}
 	if t.Render != nil {
 		call.text = w.toolTexts().Rendered(t.Name, t.Render)
+		call.text.After = t.After
 	} else if c, ok := decl.CommandNamed(w.decls, t.Command); ok {
 		text, args, err := w.toolTexts().AsCommand(c, a.Args)
 		if err != nil {
 			call.FailErr(logx.Code(err, api.CodeBadArgs))
 			return
 		}
-		text.Before = t.Before
+		text.Before, text.After = t.Before, t.After
 		call.text, call.args = text, args
 	}
 	w.run(call, op)

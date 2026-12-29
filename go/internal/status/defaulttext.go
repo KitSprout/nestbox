@@ -204,8 +204,12 @@ func hostLine(d Doc) string {
 	if k := obj(m["keeper"]); k == nil || str(k["state"]) == Unknown {
 		parts = append(parts, "keeper "+unknownFrom(d, "host.keeper"))
 	}
-	if n := count(m["unread_messages"]); n > 0 {
-		parts = append(parts, fmt.Sprintf("unread %d", n))
+	inbox := obj(m["inbox"])
+	if n := count(inbox["unclaimed"]); n > 0 {
+		parts = append(parts, fmt.Sprintf("unclaimed %d", n))
+	}
+	if n := count(inbox["failed"]); n > 0 {
+		parts = append(parts, fmt.Sprintf("failed messages %d", n))
 	}
 	if n := count(m["late_reports"]); n > 0 {
 		parts = append(parts, fmt.Sprintf("late reports %d", n))

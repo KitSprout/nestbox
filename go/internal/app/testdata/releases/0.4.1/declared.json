@@ -2,383 +2,473 @@
  "settings": {
   "backup.destination": {
    "scope": "host",
+   "values": "an absolute path",
    "default": "\"\""
   },
   "backup.keep_age": {
    "scope": "host",
+   "values": "a length of time",
    "default": "\"90d\""
   },
   "backup.keep_count": {
    "scope": "host",
+   "values": "a whole number, at least 1",
    "default": "14"
   },
   "backup.schedule": {
    "scope": "host",
+   "values": "a time of day, HH:MM",
    "default": "\"03:30\""
   },
   "blacklist.flags": {
    "scope": "host",
+   "values": "a list of texts",
    "default": "[]"
   },
   "blacklist.settings": {
    "scope": "host",
+   "values": "a list of texts",
    "default": "[]"
   },
   "blocked.max_entry_kb": {
    "scope": "host",
+   "values": "a whole number, at least 1, or `off`",
    "default": "64",
    "off": true
   },
   "blocked.retention": {
    "scope": "host",
+   "values": "a length of time, at least 1h, or `off`",
    "default": "\"30d\"",
    "off": true
   },
   "blocked.total_mb": {
    "scope": "host",
+   "values": "a whole number, at least 1, or `off`",
    "default": "100",
    "off": true
   },
   "changes.expiry": {
    "scope": "host",
+   "values": "a length of time",
    "default": "\"1d\""
   },
   "claude.remote_control": {
    "scope": "host",
+   "values": "`true` or `false`",
    "default": "true"
   },
   "defaults.capacity": {
    "scope": "host",
+   "values": "a whole number, at least 1",
    "default": "unset"
   },
   "defaults.messaging.scope": {
    "scope": "host",
+   "values": "`host` or `folder`",
    "default": "\"host\""
   },
   "defaults.messaging.scope_pairs": {
    "scope": "host",
+   "values": "a list of words or tables",
    "default": "[]"
   },
   "defaults.spawn": {
    "scope": "host",
+   "values": "`same-dir`, `worktree` or `session`",
    "default": "unset"
   },
   "defaults.subscribe": {
    "scope": "host",
+   "values": "a list of words or tables",
    "default": "[]"
   },
   "entry.capacity": {
    "scope": "entry",
+   "values": "a whole number, at least 1",
    "default": "[defaults]"
   },
   "entry.create_session": {
    "scope": "entry",
+   "values": "`true` or `false`",
    "default": "false"
   },
   "entry.extra_flags": {
    "scope": "entry",
+   "values": "a list of texts",
    "default": "[]"
   },
   "entry.peer_messages": {
    "scope": "entry",
+   "values": "`request` or `data`",
    "default": "\"request\""
   },
   "entry.permission_mode": {
    "scope": "entry",
+   "values": "a permission mode of Claude Code",
    "default": "unset"
   },
   "entry.sender_only": {
    "scope": "entry",
+   "values": "`true` or `false`",
    "default": "false"
   },
   "entry.spawn": {
    "scope": "entry",
+   "values": "`same-dir`, `worktree` or `session`",
    "default": "[defaults]"
   },
   "entry.subscribe": {
    "scope": "entry",
+   "values": "a list of words or tables",
    "default": "[defaults]"
   },
   "env.exclude": {
    "scope": "host",
+   "values": "a list of texts",
    "default": "[]"
   },
   "folder.backup.exclude": {
    "scope": "folder",
+   "values": "`true` or `false`",
    "default": "false"
   },
   "folder.capacity": {
    "scope": "folder",
+   "values": "a whole number, at least 1",
    "default": "[defaults]"
   },
   "folder.config_dir": {
    "scope": "folder",
+   "values": "text",
    "default": "unset",
    "no_effect": true
   },
   "folder.create_session": {
    "scope": "folder",
+   "values": "`true` or `false`",
    "default": "false"
   },
   "folder.expires": {
    "scope": "folder",
+   "values": "a table",
    "default": "unset"
   },
   "folder.messaging.scope": {
    "scope": "folder",
+   "values": "`host` or `folder`",
    "default": "[defaults]"
   },
   "folder.messaging.scope_pairs": {
    "scope": "folder",
+   "values": "a list of words or tables",
    "default": "[defaults]"
   },
   "folder.path": {
    "scope": "folder",
+   "values": "an absolute path",
    "default": "required"
   },
   "folder.peer_messages": {
    "scope": "folder",
+   "values": "`request` or `data`",
    "default": "\"request\""
   },
   "folder.permission_mode": {
    "scope": "folder",
+   "values": "a permission mode of Claude Code",
    "default": "unset"
   },
   "folder.service.extra_flags": {
    "scope": "folder",
+   "values": "a list of texts",
    "default": "[]"
   },
   "folder.short": {
    "scope": "folder",
+   "values": "text",
    "default": "required"
   },
   "folder.spawn": {
    "scope": "folder",
+   "values": "`same-dir`, `worktree` or `session`",
    "default": "[defaults]"
   },
   "folder.state": {
    "scope": "folder",
+   "values": "`enabled` or `disabled`",
    "default": "\"enabled\""
   },
   "folder.subscribe": {
    "scope": "folder",
+   "values": "a list of words or tables",
    "default": "[defaults]"
   },
   "folders.add_wait": {
    "scope": "host",
+   "values": "a length of time, at least 1s",
    "default": "\"3m\""
   },
   "folders.history": {
    "scope": "host",
+   "values": "`true` or `false`",
    "default": "true"
   },
   "folders.history_retention": {
    "scope": "host",
+   "values": "a length of time, at least 1d, or `off`",
    "default": "\"90d\"",
    "off": true
   },
   "folders.missing_check": {
    "scope": "host",
+   "values": "a length of time, at least 1s",
    "default": "\"1m\""
   },
   "host_name": {
    "scope": "host",
+   "values": "lowercase letters, digits and hyphens, at most 32 characters",
    "default": "the hostname"
   },
   "inbox.capacity": {
    "scope": "host",
+   "values": "a whole number, at least 1",
    "default": "10000"
   },
   "inbox.claim_warn_after": {
    "scope": "host",
+   "values": "a length of time",
    "default": "\"1d\""
   },
   "inbox.finished_retention": {
    "scope": "host",
+   "values": "a length of time, at least 1h",
    "default": "\"30d\""
   },
   "inbox.unread_warn_after": {
    "scope": "host",
+   "values": "a length of time",
    "default": "\"1d\""
   },
   "inbox.waiting_notice_after": {
    "scope": "host",
+   "values": "a length of time, at least 1h, or `off`",
    "default": "\"off\"",
    "off": true
   },
   "limits.disk_free_pct": {
    "scope": "host",
+   "values": "a whole number from 1 to 100, or `off`",
    "default": "10",
    "off": true
   },
   "limits.log_file_mb": {
    "scope": "host",
+   "values": "a whole number, at least 1, or `off`",
    "default": "10",
    "off": true
   },
   "limits.log_retention": {
    "scope": "host",
+   "values": "a length of time, at least 1h, or `off`",
    "default": "\"30d\"",
    "off": true
   },
   "limits.log_total_mb": {
    "scope": "host",
+   "values": "a whole number, at least 1, or `off`",
    "default": "500",
    "off": true
   },
   "limits.log_total_partition_pct": {
    "scope": "host",
+   "values": "a whole number from 1 to 100, or `off`",
    "default": "20",
    "off": true
   },
   "limits.memory_free_pct": {
    "scope": "host",
+   "values": "a whole number from 1 to 100, or `off`",
    "default": "10",
    "off": true
   },
   "limits.memory_free_window": {
    "scope": "host",
+   "values": "a length of time, at least 1s, or `off`",
    "default": "\"5m\"",
    "off": true
   },
   "log.debug": {
    "scope": "host",
+   "values": "a list of texts",
    "default": "[]"
   },
   "login.remind_days": {
    "scope": "host",
+   "values": "a list of whole numbers",
    "default": "[7, 3, 1]"
   },
   "messaging.max_body_kb": {
    "scope": "host",
+   "values": "a whole number, at least 1, or `off`",
    "default": "64",
    "off": true
   },
   "messaging.rate_per_minute": {
    "scope": "host",
+   "values": "a whole number, at least 1, or `off`",
    "default": "60",
    "off": true
   },
   "online.down_event_after": {
    "scope": "host",
+   "values": "a length of time, at least 1s",
    "default": "\"15m\""
   },
   "online.probe_interval": {
    "scope": "host",
+   "values": "a length of time, at least 1s",
    "default": "\"1m\""
   },
   "online.recovery_grace": {
    "scope": "host",
+   "values": "a length of time, at least 1s",
    "default": "\"1m\""
   },
   "online.restart_after": {
    "scope": "host",
+   "values": "a length of time, at least 1s",
    "default": "\"3m\""
   },
   "protect.files": {
    "scope": "host",
+   "values": "`true` or `false`",
    "default": "true"
   },
   "report.tokens": {
    "scope": "host",
+   "values": "`true` or `false`",
    "default": "true"
   },
   "rules.default_handler.untargeted": {
    "scope": "rules",
+   "values": "a folder's short name",
    "default": "\"\""
   },
   "rules.dispatch": {
    "scope": "rules",
+   "values": "a list of tables",
    "default": "unset"
   },
   "rules.schedule": {
    "scope": "rules",
+   "values": "a list of words or tables",
    "default": "[]",
    "no_effect": true
   },
   "rules.schema": {
    "scope": "rules",
+   "values": "a whole number, at least 1",
    "default": "1"
   },
   "runs.max_cost_usd": {
    "scope": "host",
+   "values": "a number",
    "default": "1.0",
    "no_effect": true
   },
   "runs.per_folder": {
    "scope": "host",
+   "values": "a whole number",
    "default": "1",
    "no_effect": true
   },
   "runs.timeout": {
    "scope": "host",
+   "values": "a length of time",
    "default": "\"10m\"",
    "no_effect": true
   },
   "sessions.history": {
    "scope": "host",
+   "values": "`true` or `false`",
    "default": "true"
   },
   "sessions.history_interval": {
    "scope": "host",
+   "values": "a length of time, at least 1m",
    "default": "\"10m\""
   },
   "sessions.history_retention": {
    "scope": "host",
+   "values": "a length of time, at least 1d, or `off`",
    "default": "\"90d\"",
    "off": true
   },
   "sessions.turn_timeout": {
    "scope": "host",
+   "values": "a length of time, at least 1m",
    "default": "\"6h\""
   },
   "system_service.restore": {
    "scope": "host",
+   "values": "`true` or `false`",
    "default": "true"
   },
   "update.check_failed_after": {
    "scope": "host",
+   "values": "a length of time, at least 1m",
    "default": "\"7d\""
   },
   "update.check_interval": {
    "scope": "host",
+   "values": "a length of time, at least 1m",
    "default": "\"1d\""
   },
   "update.claude": {
    "scope": "host",
+   "values": "`auto` or `off`",
    "default": "\"auto\""
   },
   "update.nestbox": {
    "scope": "host",
+   "values": "`auto` or `off`",
    "default": "\"auto\""
   },
   "update.restart": {
    "scope": "host",
+   "values": "`idle` or `now`",
    "default": "\"idle\""
   },
   "update.switch_delayed_after": {
    "scope": "host",
+   "values": "a length of time, at least 1m",
    "default": "\"7d\""
   },
   "update.trial": {
    "scope": "host",
+   "values": "a duration of at least 1m, or 0 for no trial",
    "default": "\"10m\""
   },
   "usage.interval": {
    "scope": "host",
+   "values": "a length of time, at least 5m",
    "default": "\"10m\""
   },
   "usage.record": {
    "scope": "host",
+   "values": "`true` or `false`",
    "default": "true"
   },
   "usage.retention": {
    "scope": "host",
+   "values": "a length of time, at least 1h, or `off`",
    "default": "\"90d\"",
    "off": true
   },
   "usage.session_reads_per_hour": {
    "scope": "host",
+   "values": "a whole number, at least 1, or `off`",
    "default": "\"off\"",
    "off": true
   }

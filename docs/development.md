@@ -6,13 +6,13 @@ Nestbox, see the [README](../README.md).
 ## Installing by hand
 
 1. From the [latest release](https://github.com/KitSprout/nestbox/releases/latest), download
-   `nestbox-<os>-<arch>` for this host (`darwin-arm64`, `darwin-amd64`, `linux-arm64` or `linux-amd64`) and
+   `nestbox_<version>_<os>_<arch>` for this host (`darwin_arm64`, `darwin_amd64`, `linux_arm64` or `linux_amd64`) and
    `SHA256SUMS`.
-2. Check the binary: `awk '$2 == "nestbox-<os>-<arch>"' SHA256SUMS` must print the same hash as
-   `shasum -a 256 nestbox-<os>-<arch>` (or `sha256sum`).
-3. `chmod +x nestbox-<os>-<arch>`. On macOS, a file downloaded with a browser carries a quarantine mark that
-   Gatekeeper refuses for an unsigned binary: remove it with `xattr -d com.apple.quarantine nestbox-<os>-<arch>`.
-4. Run `./nestbox-<os>-<arch> install` once, in a real terminal. The downloaded file may be deleted afterwards.
+2. Check the binary: `awk '$2 == "nestbox_<version>_<os>_<arch>"' SHA256SUMS` must print the same hash as
+   `shasum -a 256 nestbox_<version>_<os>_<arch>` (or `sha256sum`).
+3. `chmod +x nestbox_<version>_<os>_<arch>`. On macOS, a file downloaded with a browser carries a quarantine mark that
+   Gatekeeper refuses for an unsigned binary: remove it with `xattr -d com.apple.quarantine nestbox_<version>_<os>_<arch>`.
+4. Run `./nestbox_<version>_<os>_<arch> install` once, in a real terminal. The downloaded file may be deleted afterwards.
 
 ## Building and checking
 
@@ -92,7 +92,7 @@ numbers, its stored formats, operations, events and tools. The test compares it 
 is gone or changed and carried over by nothing: a key without its line in `former.go`, a field that went while the number of its
 answer stayed, a format raised without a converter, a code whose events stay in the data, a tool without its line in
 `coredecl.FormerTools`. What went on purpose is a line of `changed.txt` with the reason. For a new release both are made in its
-own source, `changed.txt` with no line:
+own source, `changed.txt` without a line:
 
     cd go && RELEASES_WRITE_DECLARED=<version> go test -count=1 ./internal/app -run TestWriteWhatAReleaseDeclared
 
@@ -209,12 +209,14 @@ The workflow checks that the version is greater than every `v*` tag and every re
 commit is on `main`; builds the four binaries with the Go version `go/go.mod` names; writes `release.json`, what the
 program declares of the release (the oldest version that updates to it with the services running, the oldest whose
 data it converts, the forms of the stored files it reads, the executables' names and the lowest Claude Code it runs),
-and checks the build against it (executables named `nestbox-<os>-<arch>` are refused there: Nestbox 0.4.0 would take
-such a release, which does not convert its data); writes `SHA256SUMS`, with a line for each binary and one for `release.json`; signs it
-with the release key kept as a secret of the `release` environment and verifies the signature with the public keys
-built into that commit; then creates a draft release titled "Nestbox vX.Y.Z", uploads the binaries, `release.json`,
-`SHA256SUMS` and `SHA256SUMS.sig`, publishes it as the latest release and checks that the tag points at the commit.
-Its last job publishes the product page and `install.sh`.
+and checks the build against it. Refused there are executables named `nestbox-<os>-<arch>`, since Nestbox 0.4.0 would
+take such a release, which does not convert its data; and a stored form that an earlier release cannot read, where
+`minimum_compatible` lets a host come from that release with its services running (its tag tells what it reads). The
+workflow then writes `SHA256SUMS`, with a line for each binary and one for `release.json`; signs it with the release
+key kept as a secret of the `release` environment and verifies the signature with the public keys built into that
+commit; then creates a draft release titled "Nestbox vX.Y.Z", uploads the binaries, `release.json`, `SHA256SUMS` and
+`SHA256SUMS.sig`, publishes it as the latest release and checks that the tag points at the commit. Its last job
+publishes the product page and `install.sh`.
 
 If the release job fails before publishing, at most a draft is left, which no host sees: fix the problem on `main`
 and run the workflow again (it reuses the draft), or delete the draft. If only the page job fails, the release is out
