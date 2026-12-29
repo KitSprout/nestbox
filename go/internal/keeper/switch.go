@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/versionfile"
 	"nestbox/internal/logx"
 	"nestbox/internal/switchlog"
 )
@@ -249,9 +250,9 @@ func targets(j *switchlog.Journal) []string { return slices.Concat(j.ByWay, []st
 // version's file.
 func (k *keeper) checkTarget(version string) (string, error) {
 	exe := k.cfg.Layout.NestboxExe(version)
-	err := checkVersionPath(k.cfg.Layout, exe, version)
+	err := versionfile.CheckPath(k.cfg.Layout, exe, version)
 	if err == nil {
-		_, err = checkVersionFile(k.cfg.Layout, exe, version)
+		_, err = versionfile.Check(k.cfg.Layout, exe, version)
 	}
 	if err != nil {
 		return "", logx.Code(fmt.Errorf("the executable of version %s is refused: %s: %w", version, logx.CodeOf(err), err), switchlog.CodeFileRefused)

@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 )
@@ -28,18 +29,18 @@ func TestALeftoverIsKnownByItsStart(t *testing.T) {
 	t.Parallel()
 	const off = -5 * time.Second
 	for name, tc := range map[string]struct {
-		change func(*ProcRef)
+		change func(*statefile.ProcRef)
 		older  bool // the state is in the file of the first form
 		ended  bool
 		silent bool // the system names no start now
 	}{
-		"the clock was set":                    {change: func(r *ProcRef) { r.Start = r.Start.Add(off) }, ended: true},
-		"the clock was set, an older file":     {change: func(r *ProcRef) { r.Start = r.Start.Add(off) }, older: true, ended: true},
-		"another process with its pid":         {change: func(r *ProcRef) { r.Run = "another start" }},
-		"no name, the same time":               {change: func(r *ProcRef) { r.Run = "" }, older: true, ended: true},
-		"no name, another time, an older file": {change: func(r *ProcRef) { r.Run, r.Start = "", r.Start.Add(off) }, older: true},
-		"no name now, the same time":           {change: func(*ProcRef) {}, silent: true, ended: true},
-		"no name now, another time":            {change: func(r *ProcRef) { r.Start = r.Start.Add(off) }, silent: true},
+		"the clock was set":                    {change: func(r *statefile.ProcRef) { r.Start = r.Start.Add(off) }, ended: true},
+		"the clock was set, an older file":     {change: func(r *statefile.ProcRef) { r.Start = r.Start.Add(off) }, older: true, ended: true},
+		"another process with its pid":         {change: func(r *statefile.ProcRef) { r.Run = "another start" }},
+		"no name, the same time":               {change: func(r *statefile.ProcRef) { r.Run = "" }, older: true, ended: true},
+		"no name, another time, an older file": {change: func(r *statefile.ProcRef) { r.Run, r.Start = "", r.Start.Add(off) }, older: true},
+		"no name now, the same time":           {change: func(*statefile.ProcRef) {}, silent: true, ended: true},
+		"no name now, another time":            {change: func(r *statefile.ProcRef) { r.Start = r.Start.Add(off) }, silent: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -48,11 +49,11 @@ func TestALeftoverIsKnownByItsStart(t *testing.T) {
 			if info.Run == "" {
 				t.Fatal("no name for the start of a process of this test")
 			}
-			ref := ProcRef{PID: info.PID, PGID: info.PGID, Start: info.Start, Run: info.Run}
+			ref := statefile.ProcRef{PID: info.PID, PGID: info.PGID, Start: info.Start, Run: info.Run}
 			tc.change(&ref)
-			st := State{Services: map[ipc.Service]ProcRef{ipc.Folder("a"): ref}}
+			st := statefile.State{Services: map[ipc.Service]statefile.ProcRef{ipc.Folder("a"): ref}}
 			if tc.older {
-				b, err := json.Marshal(olderFile{Schema: 1, Services: map[string]ProcRef{"a": ref}})
+				b, err := json.Marshal(statefile.OlderFile{Schema: 1, Services: map[string]statefile.ProcRef{"a": ref}})
 				if err == nil {
 					err = putFile(l.KeeperState(), string(b))
 				}
@@ -114,7 +115,7 @@ func TestTheWaitForAProcessKnowsItByTheNameOfItsStart(t *testing.T) {
 	for run, waits := range map[string]bool{p.Run: true, p.Run + "0": false} {
 		procs := &countedGets{Proc: movedStarts{Proc: sysProcs, pid: p.PID, by: 3 * time.Second}}
 		k := newKeeper(Config{Layout: newLayout(t), Procs: procs})
-		k.waitPidGone(ProcRef{PID: p.PID, PGID: p.PGID, Start: p.Start, Run: run}, 5*osPoll)
+		k.waitPidGone(statefile.ProcRef{PID: p.PID, PGID: p.PGID, Start: p.Start, Run: run}, 5*osPoll)
 		if (procs.n > 1) != waits {
 			t.Errorf("recorded as %q, runs as %q: asked %d times, want a wait %v", run, p.Run, procs.n, waits)
 		}

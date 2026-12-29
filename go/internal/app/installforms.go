@@ -9,7 +9,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
-	"nestbox/internal/keeper"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
 	"nestbox/internal/settings"
@@ -143,11 +143,11 @@ func installSettings(lay layout.Layout) *settings.Set {
 // keeperProcs are the processes that the state of the keeper that bin/nestbox
 // names tells of; none where it cannot be read.
 func keeperProcs(lay layout.Layout) stopping.KeeperProcs {
-	st, err := keeper.ReadStateOf(lay, linkedVersion(lay))
+	st, err := statefile.ReadOf(lay, linkedVersion(lay))
 	if err != nil {
 		return stopping.KeeperProcs{}
 	}
-	ref := func(r keeper.ProcRef) stopping.ProcRef {
+	ref := func(r statefile.ProcRef) stopping.ProcRef {
 		return stopping.ProcRef{PID: r.PID, PGID: r.PGID, Start: r.Start, Run: r.Run}
 	}
 	out := stopping.KeeperProcs{Services: map[ipc.Service]stopping.ProcRef{}}
