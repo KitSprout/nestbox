@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/download"
@@ -14,6 +16,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
 	"nestbox/internal/setup/goback"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
@@ -67,7 +70,7 @@ func TestAnInstallBringsANewerClaudeCodeAlongWhereItNeedsOne(t *testing.T) {
 			if handed == nil || handed.Claude == nil || handed.Claude.From != usedClaude || handed.Claude.To != claudeVersion {
 				t.Errorf("handed on was %+v", handed)
 			}
-			if j := m.journal(); j.Claude == nil || j.Claude.To != claudeVersion || !fileExists(m.lay.ClaudeExe(claudeVersion)) {
+			if j := m.journal(); j.Claude == nil || j.Claude.To != claudeVersion || !hostswitch.FileExists(m.lay.ClaudeExe(claudeVersion)) {
 				t.Errorf("the journal is %+v", j)
 			}
 			want := "Checking this host for nestbox 1.1.0...\nDownloading Claude Code 2.1.347...\nPlacing nestbox 1.1.0...\n"
@@ -118,15 +121,15 @@ func TestAnInstallWithoutAClaudeCodeThatIsNewEnoughChangesNothing(t *testing.T) 
 		stage, code, error string
 	}{
 		"the channel has none": {func(m *host) { m.site.SetChannel("latest", "2.1.344") },
-			switchlog.StageCheck, codeClaudeMinimum, needs + "the newest on the channel latest is 2.1.344"},
+			switchlog.StageCheck, hostswitch.CodeClaudeMinimum, needs + "the newest on the channel latest is 2.1.344"},
 		"the site does not answer": {func(m *host) { m.site.SetChannel("latest", "") },
-			switchlog.StageCheck, codeClaudeMinimum, needs + "reading the latest channel: "},
+			switchlog.StageCheck, hostswitch.CodeClaudeMinimum, needs + "reading the latest channel: "},
 		"its manifest is not signed right": {func(m *host) { m.site.Set("/"+claudeVersion+"/manifest.json", []byte("{}")) },
-			switchlog.StageCheck, codeClaudeMinimum, needs + "the manifest of Claude Code 2.1.347: "},
+			switchlog.StageCheck, hostswitch.CodeClaudeMinimum, needs + "the manifest of Claude Code 2.1.347: "},
 		"it does not work here": {func(m *host) { m.claude.verify = errors.New("it does not start") },
-			switchlog.StageCheck, codeClaudeMinimum, needs + "Claude Code 2.1.347: "},
+			switchlog.StageCheck, hostswitch.CodeClaudeMinimum, needs + "Claude Code 2.1.347: "},
 		"its executable does not come": {func(m *host) { m.site.Set("/"+claudeVersion+"/linux-x64/claude", nil) },
-			switchlog.StageCheck, codeFetchFailed, needs + "downloading Claude Code 2.1.347: "},
+			switchlog.StageCheck, hostswitch.CodeFetchFailed, needs + "downloading Claude Code 2.1.347: "},
 		"no room for it": {func(m *host) { m.cfg.FreeSpace = func(string) (int64, error) { return 1, nil } },
 			switchlog.StageCheck, switchlog.CodeNoSpace, "nestbox 1.1.0 needs "},
 	} {
@@ -139,7 +142,7 @@ func TestAnInstallWithoutAClaudeCodeThatIsNewEnoughChangesNothing(t *testing.T) 
 			if e := switchError(t, err); e.Code != c.code || e.Stage != c.stage || !strings.HasPrefix(e.Reason, c.error) || !e.Runs {
 				t.Errorf("the error is %+v", e)
 			}
-			if m.journal() != nil || fileExists(m.lay.NestboxExe("1.1.0")) || m.sh.count("systemctl --user stop") != 0 {
+			if m.journal() != nil || hostswitch.FileExists(m.lay.NestboxExe("1.1.0")) || m.sh.count("systemctl --user stop") != 0 {
 				t.Error("something was placed, written or stopped")
 			}
 			m.wantLink("1.0.0")
@@ -177,22 +180,22 @@ func TestAClaudeCodeThatWasSweptIsFetchedAgain(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
 	m.usesClaude(usedClaude, "2.1.345")
-	st := &state{cfg: m.cfg, out: m.out, warn: m.warn, report: outcome.Report{Version: "1.1.0"}}
-	if err := st.bringClaude(context.Background(), false); err != nil {
+	st := &state{Change: hostswitch.Change{Cfg: m.cfg, Out: m.out, Warn: m.warn, Report: outcome.Report{Version: "1.1.0"}}}
+	if err := st.BringClaude(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.RemoveAll(filepath.Dir(m.lay.ClaudeExe(claudeVersion))); err != nil {
 		t.Fatal(err)
 	}
-	release, err := st.lockTarget(context.Background())
-	if err != nil || !fileExists(m.lay.ClaudeExe(claudeVersion)) || st.along == nil || st.along.To != claudeVersion {
-		t.Fatalf("%v, along comes %+v", err, st.along)
+	release, err := st.LockTarget(context.Background())
+	if err != nil || !hostswitch.FileExists(m.lay.ClaudeExe(claudeVersion)) || st.Along == nil || st.Along.To != claudeVersion {
+		t.Fatalf("%v, along comes %+v", err, st.Along)
 	}
 	release()
 	if _, err := download.Lock(m.lay); !errors.Is(err, download.ErrBusy) {
 		t.Errorf("a sweep of Claude Code could begin: %v", err)
 	}
-	st.freeClaude()
+	st.FreeClaude()
 	if n := m.site.Hits("/" + claudeVersion + "/linux-x64/claude"); n != 2 {
 		t.Errorf("it was fetched %d times", n)
 	}
@@ -214,7 +217,7 @@ func TestNoSweepTakesTheNewClaudeCodeWhileInstallWaits(t *testing.T) {
 		}
 		m.clk.Advance(reach.PollInterval)
 	}
-	if _, err := m.change(); err != nil || !fileExists(m.lay.ClaudeExe(claudeVersion)) {
+	if _, err := m.change(); err != nil || !hostswitch.FileExists(m.lay.ClaudeExe(claudeVersion)) {
 		t.Fatal(err)
 	}
 	release, err := download.Lock(m.lay)
@@ -237,5 +240,38 @@ func TestTheStepsAfterItUseTheClaudeCodeThatCameAlong(t *testing.T) {
 		if err := m.run(); err != nil || m.claude.exe != m.lay.ClaudeExe(want) {
 			t.Errorf("where %s is the lowest: %v, the login was read with %s", lowest, err, m.claude.exe)
 		}
+	}
+}
+
+// Another download of Claude Code is waited for, which is said after a while, and in the
+// end what to do.
+func TestAnotherDownloadOfClaudeCodeIsWaitedForAndTold(t *testing.T) {
+	t.Parallel()
+	for name, ends := range map[string]bool{"it ends": true, "it goes on": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := placed(t, layout.Linux)
+			m.usesClaude(usedClaude, "2.1.345")
+			release, err := download.Lock(m.lay)
+			if err != nil {
+				t.Fatal(err)
+			}
+			free := sync.OnceFunc(release)
+			defer free()
+			waited := m.goesOn(func() { _, err = m.change() }, func(waited time.Duration) {
+				if ends && waited >= hostswitch.ClaudeBusyTold {
+					free()
+				}
+			})
+			if !ends && waited < hostswitch.ClaudeBusyLimit {
+				t.Errorf("it waited %s", waited)
+			}
+			if n := strings.Count(m.warn.String(), "Waiting for another download of Claude Code to end.\n"); n != 1 {
+				t.Errorf("it is said %d times:\n%s", n, m.warn)
+			}
+			if ends && err != nil || !ends && (err == nil || !strings.Contains(err.Error(), "another Claude Code install is under way; try again in a minute.")) {
+				t.Errorf("it ended with %v", err)
+			}
+		})
 	}
 }

@@ -24,11 +24,11 @@ const hostNameKey = "host_name"
 // file already has is left as it is, and so is the file when no name was
 // given.
 func runHostName(_ context.Context, st *state) error {
-	name := st.cfg.HostName
+	name := st.Cfg.HostName
 	if name == "" {
 		return nil
 	}
-	path := st.cfg.Layout.HostSettings()
+	path := st.Cfg.Layout.HostSettings()
 	src, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

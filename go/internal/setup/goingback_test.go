@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/placing"
 	"nestbox/internal/releases"
 	"nestbox/internal/setup/goback"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/switchlog"
 )
@@ -121,8 +122,8 @@ func TestGoingBackPutsTheSavedCopyBackOnceItIsConfirmed(t *testing.T) {
 				return
 			}
 			p.wantData(dataBefore)
-			if len(p.stages()) != 0 || fileExists(p.lay.BackupSet(set)) {
-				t.Errorf("a program ran %q; the copy is still there: %v", p.stages(), fileExists(p.lay.BackupSet(set)))
+			if len(p.stages()) != 0 || hostswitch.FileExists(p.lay.BackupSet(set)) {
+				t.Errorf("a program ran %q; the copy is still there: %v", p.stages(), hostswitch.FileExists(p.lay.BackupSet(set)))
 			}
 			if want := "Putting the saved copy of the data back for nestbox 1.0.0...\n"; !strings.Contains(p.warn.String(), want) || strings.Contains(p.warn.String(), "Copying") {
 				t.Errorf("it says\n%s", p.warn)
@@ -192,7 +193,7 @@ func TestGoingBackAsksOnlyWhereSomethingIsLost(t *testing.T) {
 			}
 			p.says("y")
 			r, err := p.brings("1.0.0")
-			if err != nil || linked(p.host) != "1.0.0" || r.From != "1.1.0" || p.journal().Kind != switchlog.KindRolling || !fileExists(p.lay.BackupSet(set)) {
+			if err != nil || linked(p.host) != "1.0.0" || r.From != "1.1.0" || p.journal().Kind != switchlog.KindRolling || !hostswitch.FileExists(p.lay.BackupSet(set)) {
 				t.Errorf("%v, the link names %s, the journal %+v", err, linked(p.host), p.journal())
 			}
 			p.wantData(dataConverted)
@@ -222,7 +223,7 @@ func TestAWayBackThatIsNotThereIsRefusedBeforeTheDownload(t *testing.T) {
 			if err == nil || r.Code != c.code || r.Stage != switchlog.StageCheck || !strings.Contains(err.Error(), c.says) {
 				t.Errorf("%v; the report is %+v", err, r)
 			}
-			if linked(p.host) != "1.1.0" || fileExists(p.lay.NestboxExe("1.0.0")) {
+			if linked(p.host) != "1.1.0" || hostswitch.FileExists(p.lay.NestboxExe("1.0.0")) {
 				t.Errorf("the link names %s; it says\n%s", linked(p.host), p.warn)
 			}
 		})
@@ -269,7 +270,7 @@ func TestGoingBackTakesTheToolsFromTheSessionsOpenedByHand(t *testing.T) {
 					t.Errorf("ran %q", p.claude.plugins)
 				}
 			}
-			if fileExists(p.lay.SwitchJournal() + ".hand") {
+			if hostswitch.FileExists(p.lay.SwitchJournal() + ".hand") {
 				t.Error("the note of what was taken out stays")
 			}
 			if now := p.handState(); now.Same(before) != (c.other || c.refused) {
@@ -324,7 +325,7 @@ func TestAWayBackThatFailsOnceTheDataHasMovedGoesOn(t *testing.T) {
 			p.sh.onLoad = func() { _ = p.keeperTakes() }
 			p.warden.version = "0.5.0"
 			p.goesOnWhile(func() { _, err = p.installs("0.4.1") })
-			if err != nil && !errors.As(err, new(*outcome.Own)) || linked(p.host) != "0.4.1" || p.handState().Any() || fileExists(p.lay.SwitchJournal()+".hand") {
+			if err != nil && !errors.As(err, new(*outcome.Own)) || linked(p.host) != "0.4.1" || p.handState().Any() || hostswitch.FileExists(p.lay.SwitchJournal()+".hand") {
 				t.Errorf("the next install: %v, the link names %s, the settings hold %+v\n%s", err, linked(p.host), p.handState(), p.warn)
 			}
 			p.wantData(dataBefore)
@@ -354,12 +355,12 @@ func TestTheNextInstallPutsTheToolsBackOfASwitchThatDidNotComeAbout(t *testing.T
 	p := later(t, "0.5.0", "0.4.1")
 	p.byHand(p.lay.PluginMarket())
 	before := p.handState()
-	st := &state{cfg: p.cfg, warn: p.warn}
+	st := &state{Change: hostswitch.Change{Cfg: p.cfg, Warn: p.warn}}
 	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerInstall, Kind: switchlog.KindRolling, From: "0.5.0", To: "0.4.1", Driver: &switchlog.Driver{PID: 1 << 30}}
 	j.Begin(switchlog.StageKeeper, p.clk.Now())
 	p.putJournal(j)
-	st.hand().TakeOut(context.Background(), j.ID, j.To)
-	if st.hand().Settle(context.Background(), "0.5.0", false); p.handState().Any() {
+	st.Hand().TakeOut(context.Background(), j.ID, j.To)
+	if st.Hand().Settle(context.Background(), "0.5.0", false); p.handState().Any() {
 		t.Fatal("they are back while the switch is under way")
 	}
 	var err error

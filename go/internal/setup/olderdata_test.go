@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/store"
 )
 
@@ -49,11 +51,11 @@ func TestUninstallPurgeRemovesAnEarlierBuildsData(t *testing.T) {
 	m.mustRun()
 	m.asEarlierBuild()
 	key := m.entryKey()
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 	if err != nil {
 		t.Fatalf("uninstall --purge: %v\n%s", err, out)
 	}
-	if fileExists(m.lay.Data) || fileExists(m.lay.Entry) {
+	if hostswitch.FileExists(m.lay.Data) || hostswitch.FileExists(m.lay.Entry) {
 		t.Error("the data location or the entry's folder is still there after --purge")
 	}
 	if doc := m.globalDoc(); doc["remoteDialogSeen"] != nil || m.trusted(key) {

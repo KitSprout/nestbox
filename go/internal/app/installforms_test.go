@@ -11,7 +11,7 @@ import (
 
 	"nestbox/internal/folders"
 	"nestbox/internal/layout"
-	"nestbox/internal/setup"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/switchlog"
 )
 
@@ -32,8 +32,8 @@ func linkTo(t *testing.T, lay layout.Layout, version string) {
 func TestInstallJudgesTheFormsOfTheHost(t *testing.T) {
 	t.Parallel()
 	lay := form1Location(t)
-	for version, want := range map[string]setup.DataForms{
-		ConvertsFrom(): {State: setup.DataOlder}, "9.0.0": {State: setup.DataOlder}, "0.4.0": {State: setup.DataTooOld, By: ConvertsFrom()},
+	for version, want := range map[string]config.DataForms{
+		ConvertsFrom(): {State: config.DataOlder}, "9.0.0": {State: config.DataOlder}, "0.4.0": {State: config.DataTooOld, By: ConvertsFrom()},
 	} {
 		linkTo(t, lay, version)
 		got, err := installForms(lay)(context.Background())
@@ -42,7 +42,7 @@ func TestInstallJudgesTheFormsOfTheHost(t *testing.T) {
 		}
 	}
 	empty := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
-	if got, err := installForms(empty)(context.Background()); err != nil || got.State != setup.DataFits {
+	if got, err := installForms(empty)(context.Background()); err != nil || got.State != config.DataFits {
 		t.Errorf("no data: %+v, %v", got, err)
 	}
 }
@@ -60,7 +60,7 @@ func TestInstallNamesTheFormsItDoesNotRead(t *testing.T) {
 		}
 	}
 	got, err := installForms(lay)(context.Background())
-	if err != nil || got.State != setup.DataTooNew || len(got.Forms) != 1 || got.Forms[0].Name != "settings" || got.Forms[0].Have != 9 {
+	if err != nil || got.State != config.DataTooNew || len(got.Forms) != 1 || got.Forms[0].Name != "settings" || got.Forms[0].Have != 9 {
 		t.Errorf("%+v, %v", got, err)
 	}
 }
@@ -180,7 +180,7 @@ func TestInstallNamesNoVersionForDataNoneConverts(t *testing.T) {
 	}
 	db.Close()
 	got, err := installForms(lay)(context.Background())
-	if err != nil || got.State != setup.DataTooOld || got.By != "" ||
+	if err != nil || got.State != config.DataTooOld || got.By != "" ||
 		!strings.Contains(got.Why, "no release converts this data") || strings.Contains(got.Why, "purge") {
 		t.Errorf("%+v, %v", got, err)
 	}

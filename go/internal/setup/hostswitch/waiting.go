@@ -1,4 +1,4 @@
-package setup
+package hostswitch
 
 import (
 	"cmp"
@@ -39,11 +39,11 @@ var errMoved = errors.New("the switch that waited for idle folders waits no long
 const movedTries = 3
 
 // aside is where the journal of a switch that waits lies while it gives way.
-func (st *state) aside() string { return st.cfg.Layout.SwitchJournal() + ".waiting" }
+func (st *Change) aside() string { return st.Cfg.Layout.SwitchJournal() + ".waiting" }
 
 // stillWaits reads the switch that waits once more; errMoved where it does not.
-func (st *state) stillWaits() error {
-	j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
+func (st *Change) stillWaits() error {
+	j, err := switchlog.Read(st.Cfg.Layout.SwitchJournal())
 	if err != nil {
 		return errors.Join(errMoved, err)
 	}
@@ -57,25 +57,25 @@ func (st *state) stillWaits() error {
 // putOver puts the journal of j in the place of the one that waits, for a keeper to
 // read. The program is placed again where a sweep took it, since only a journal names
 // it.
-func (st *state) putOver(ctx context.Context, j *switchlog.Journal) error {
-	release, err := st.lockTarget(ctx)
+func (st *Change) putOver(ctx context.Context, j *switchlog.Journal) error {
+	release, err := st.LockTarget(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
-	if now, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); err == nil && now != nil && now.ID == j.ID {
+	if now, err := switchlog.Read(st.Cfg.Layout.SwitchJournal()); err == nil && now != nil && now.ID == j.ID {
 		return nil // nobody has read it yet
 	}
 	if err := st.stillWaits(); err != nil {
 		return err
 	}
-	if !fileExists(st.cfg.Layout.NestboxExe(j.To)) {
-		if err := st.program().Place(); err != nil {
+	if !FileExists(st.Cfg.Layout.NestboxExe(j.To)) {
+		if err := st.Program().Place(); err != nil {
 			return err
 		}
 	}
 	_ = os.Remove(st.aside())
-	if err := program.LinkOrCopy(st.cfg.Layout.SwitchJournal(), st.aside(), layout.FileMode); err != nil {
+	if err := program.LinkOrCopy(st.Cfg.Layout.SwitchJournal(), st.aside(), layout.FileMode); err != nil {
 		return err
 	}
 	if err := st.record(j); err != nil {
@@ -87,14 +87,14 @@ func (st *state) putOver(ctx context.Context, j *switchlog.Journal) error {
 
 // giveBack puts the journal of the switch that waits back, if that of j, which nobody
 // took, still stands in its place.
-func (st *state) giveBack(j *switchlog.Journal) {
-	path := st.cfg.Layout.SwitchJournal()
+func (st *Change) giveBack(j *switchlog.Journal) {
+	path := st.Cfg.Layout.SwitchJournal()
 	if now, err := switchlog.Read(path); err != nil || now == nil || now.ID != j.ID || now.Driver != nil || now.Result != nil {
 		_ = os.Remove(st.aside())
 		return // the keeper has put it back, or has taken j
 	}
 	if err := os.Rename(st.aside(), path); err != nil {
-		st.cfg.Log.WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "the journal of the switch that waits for idle folders could not be put back")
+		st.Cfg.Log.WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "the journal of the switch that waits for idle folders could not be put back")
 		return
 	}
 	fsx.SyncDir(filepath.Dir(path))
@@ -103,7 +103,7 @@ func (st *state) giveBack(j *switchlog.Journal) {
 // tookOver waits a moment, after a request without an answer, for the keeper to take
 // the switch j. Else the switch that waits has its journal again; errMoved where that
 // went on meanwhile.
-func (st *state) tookOver(ctx context.Context, j *switchlog.Journal) (bool, error) {
+func (st *Change) tookOver(ctx context.Context, j *switchlog.Journal) (bool, error) {
 	mine := func(now *switchlog.Journal) bool { return now != nil && now.ID == j.ID }
 	now, _, err := st.untilTaken(ctx, j, takenWait)
 	switch {
@@ -123,7 +123,7 @@ func (st *state) tookOver(ctx context.Context, j *switchlog.Journal) (bool, erro
 // settleAside puts the journal of a switch that waits back which an install that was
 // killed had put aside for its own, while its keeper runs on. One that is asking now
 // has a moment to end that. again: the journal is to be read anew.
-func (st *state) settleAside(ctx context.Context, j *switchlog.Journal) (again bool, err error) {
+func (st *Change) settleAside(ctx context.Context, j *switchlog.Journal) (again bool, err error) {
 	w, err := switchlog.Read(st.aside())
 	if err != nil || w == nil {
 		return false, nil
@@ -133,7 +133,7 @@ func (st *state) settleAside(ctx context.Context, j *switchlog.Journal) (again b
 		if err != nil || changed {
 			return changed, err
 		}
-		path := st.cfg.Layout.SwitchJournal()
+		path := st.Cfg.Layout.SwitchJournal()
 		if err := os.Rename(st.aside(), path); err != nil {
 			return false, err
 		}
@@ -148,7 +148,7 @@ func (st *state) settleAside(ctx context.Context, j *switchlog.Journal) (again b
 // stays is a failure of drive before the journal of j was written. That of a switch
 // that waits stands as it was: its keeper goes on with it, and so does the one that
 // starts where that had ended. Else back does what follows.
-func (st *state) stays(ctx context.Context, j *switchlog.Journal, code string, cause error, back func() error) error {
+func (st *Change) stays(ctx context.Context, j *switchlog.Journal, code string, cause error, back func() error) error {
 	if st.over == nil {
 		return back()
 	}
@@ -157,21 +157,21 @@ func (st *state) stays(ctx context.Context, j *switchlog.Journal, code string, c
 	}
 	st.putBefore(j.To)
 	e := &outcome.SwitchError{From: j.From, To: j.To, Stage: j.Stage, Code: cmp.Or(code, switchlog.CodeCutOff), Reason: cause.Error(),
-		Log: st.cfg.Layout.InstallLog(), Err: cause}
-	if st.stopsYet != nil || !st.runs() {
+		Log: st.Cfg.Layout.InstallLog(), Err: cause}
+	if st.stopsYet != nil || !st.Runs() {
 		if err := st.startWasUp(ctx); err != nil {
 			e.Reason = joinReason(e.Reason, fmt.Errorf("the system service could not be started again: %w", err))
 		}
 	}
-	e.Runs = st.runs()
+	e.Runs = st.Runs()
 	return e
 }
 
 // madeWay says, once the keeper of the switch that waited has ended, whether that is
 // still the last one: errMoved where it had ended before, or where another install was
 // faster. Nestbox is stopped then, and the new look starts it again.
-func (st *state) madeWay() error {
-	now, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
+func (st *Change) madeWay() error {
+	now, err := switchlog.Read(st.Cfg.Layout.SwitchJournal())
 	if err != nil || now == nil || now.ID != st.over.j.ID || now.Result != nil || st.driven(now) {
 		st.leftDown = true
 		return errMoved
@@ -181,7 +181,7 @@ func (st *state) madeWay() error {
 
 // movedOr is errMoved where err is that, by which the look at the host begins anew, and
 // err itself where it is a refusal; else otherwise.
-func (st *state) movedOr(err, otherwise error) error {
+func (st *Change) movedOr(err, otherwise error) error {
 	if sw := (*outcome.SwitchError)(nil); errors.Is(err, errMoved) || errors.As(err, &sw) {
 		return err
 	}

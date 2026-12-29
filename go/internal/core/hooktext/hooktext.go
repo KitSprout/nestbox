@@ -18,7 +18,9 @@ type Request struct {
 	Folder       string
 	Session      string
 	LocalSession string
-	ID           string // of this very request; the report that its text arrived names it
+	// User says that the turn began with the user's own prompt.
+	User bool
+	ID   string // of this very request; the report that its text arrived names it
 	// Login says that the login was read for this request (Piece.Login).
 	Login bool
 }
@@ -29,6 +31,8 @@ type Request struct {
 type Piece struct {
 	Context string
 	Title   string
+	// Shown is what the user is shown by nestbox itself, beside the text for the model.
+	Shown string
 	// Fill gives a part that fits into the room that all the other parts left, in
 	// characters. It is asked last, and once: what it gives is given to the session.
 	Fill func(room int) string
@@ -47,12 +51,15 @@ type Contributor func(r Request) Piece
 // it says that alone.
 func Join(r Request, cs []Contributor) Piece {
 	var out Piece
-	var parts []string
+	var parts, shown []string
 	var fills []func(int) string
 	for _, c := range cs {
 		t := c(r)
 		if t.Context != "" {
 			parts = append(parts, t.Context)
+		}
+		if t.Shown != "" {
+			shown = append(shown, t.Shown)
 		}
 		if out.Title == "" {
 			out.Title = t.Title
@@ -75,6 +82,6 @@ func Join(r Request, cs []Contributor) Piece {
 			parts = append(parts, s)
 		}
 	}
-	out.Context = strings.Join(parts, "\n")
+	out.Context, out.Shown = strings.Join(parts, "\n"), strings.Join(shown, "\n")
 	return out
 }
