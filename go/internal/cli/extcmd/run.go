@@ -22,10 +22,19 @@ import (
 // Run runs an extension's command for a person at a terminal, a
 // script or a session's command.
 func Run(r *console.Run, c console.Command, p console.Parsed) int {
-	x, name := c.Ext, "'nestbox "+c.Name+"'"
+	name := "'nestbox " + c.Name + "'"
+	// What is run is read from its files, once the warden said that it is there.
+	x, e := open(r, c.Ext.Name)
+	if e != nil {
+		return r.PrintError(e)
+	}
+	if x.Problem != "" {
+		return cannotBeUsed(r, x.Name, x.Unusable())
+	}
+	cmd, there := x.Manifest.Command(c.ExtCommand.Name)
 	switch {
-	case x.Problem != "":
-		return Problem(r, x)
+	case !there:
+		return r.PrintError(failure("%s is gone: the extension was changed meanwhile.", name))
 	case c.ExtCommand.Disabled != "":
 		return r.PrintError(unusable("%s is turned off: %s", name, c.ExtCommand.Disabled))
 	}
@@ -47,30 +56,30 @@ func Run(r *console.Run, c console.Command, p console.Parsed) int {
 	if _, ok := flags["folder"]; ok && r.Env.Folders != nil {
 		at.Folders = append([]string{}, r.Env.Folders()...)
 	}
-	values, err := c.ExtCommand.Bind(flags, p.Args, at)
+	values, err := cmd.Bind(flags, p.Args, at)
 	if err != nil {
 		return r.Usage(&c, "%v", err)
 	}
 	session := r.Env.FromClaude != nil && r.Env.FromClaude()
-	if e := mayRun(r, c, session); e != nil {
+	if e := mayRun(r, x, cmd, session); e != nil {
 		return r.PrintError(e)
 	}
-	return start(r, c, values, dir, session)
+	return start(r, c, x, cmd, values, dir, session)
 }
 
 // mayRun is who may run an extension's command from the command line: a
 // query anyone; an action a person at a terminal, and a session where the
 // user allowed it; a change only a person at a terminal.
-func mayRun(r *console.Run, c console.Command, session bool) *api.Error {
-	kind := c.ExtCommand.Kind
+func mayRun(r *console.Run, x *extension.Installed, c manifest.Command, session bool) *api.Error {
+	kind := c.Kind
 	switch {
 	case kind == manifest.Query:
 		return nil
 	case session && kind == manifest.Action:
-		if c.Ext.Record.Allowed[c.ExtCommand.Name].ByHand {
+		if x.Record.Allowed[c.Name].ByHand {
 			return nil
 		}
-		return &api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed, Message: extension.NotAllowed(c.Ext.Name, c.ExtCommand.Name)}
+		return &api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed, Message: extension.NotAllowed(x.Name, c.Name)}
 	}
 	return OwnTerminal(r)
 }
@@ -85,17 +94,17 @@ func OwnTerminal(r *console.Run) *api.Error {
 		Message: "N" + decl.NotOwnTerminal[1:] + "; run it in your own terminal on the host."}
 }
 
-func start(r *console.Run, c console.Command, values manifest.Values, dir string, session bool) int {
-	do := extension.Run{Ext: c.Ext, Command: c.ExtCommand, Values: values, Caller: extension.ByUser, Dir: dir, Environ: r.Env.Environ(),
-		Stdin: r.Env.Stdin, Stderr: r.Env.Stderr, Timeout: c.ExtCommand.Limit(), Clock: r.Env.Clock,
-		Apart: c.ExtCommand.Kind == manifest.Query || !r.Env.Terminal}
+func start(r *console.Run, c console.Command, x *extension.Installed, cmd manifest.Command, values manifest.Values, dir string, session bool) int {
+	do := extension.Run{Ext: x, Command: cmd, Values: values, Caller: extension.ByUser, Dir: dir, Environ: r.Env.Environ(),
+		Stdin: r.Env.Stdin, Stderr: r.Env.Stderr, Timeout: cmd.Limit(), Clock: r.Env.Clock,
+		Apart: cmd.Kind == manifest.Query || !r.Env.Terminal}
 	if session {
 		do.Caller = extension.BySession
 	}
 	if f, ok := r.Env.Stdin.(*os.File); ok && do.Apart && proc.IsTerminal(f.Fd()) {
 		do.Stdin = nil // a program outside the terminal's group would stop at reading it
 	}
-	asText := r.JSON && c.List == nil && c.ExtCommand.Kind != manifest.Change
+	asText := r.JSON && c.List == nil && cmd.Kind != manifest.Change
 	told := &toldWriter{w: r.Env.Stderr}
 	switch {
 	case c.List == nil && !asText:
@@ -149,7 +158,7 @@ func start(r *console.Run, c console.Command, values manifest.Values, dir string
 	case c.List == nil:
 		return api.ExitOK
 	}
-	rows, err := c.ExtCommand.Output.Read(res.Stdout)
+	rows, err := cmd.Output.Read(res.Stdout)
 	if err != nil {
 		return fail(api.ExitError, "printed what its extension does not declare: %v", err)
 	}

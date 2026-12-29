@@ -29,60 +29,73 @@ func pending() Record {
 		Expires: t0.Add(24 * time.Hour)}
 }
 
-func TestAConfirmationNeedsThePendingChangeAndItsExactDescription(t *testing.T) {
+func TestAConfirmationNeedsThePendingChangeAndItsTextWordForWord(t *testing.T) {
 	r := pending()
-	if e := CheckStatement(r, strings.ReplaceAll(strings.TrimSpace(r.Statement), "\n", "  \n\t"), t0); e != nil {
-		t.Fatalf("the same words, spaced otherwise: %+v", e)
+	summary, details := Question(r)
+	if summary != "Start mode plan for folder web at the next restart." || details != "One line.\nAnother." {
+		t.Fatalf("the question shows %q and %q", summary, details)
 	}
-	if e := CheckStatement(r, r.Statement, t0); e != nil {
+	if e := CheckStatement(r, summary, details, t0); e != nil {
 		t.Fatal(e)
 	}
-	if e := CheckStatement(r, r.Statement+" too", t0); e == nil || e.Code != "description_mismatch" {
-		t.Fatalf("changed description: %v", e)
+	for _, given := range [][2]string{{"", ""}, {summary, ""}, {"", details}, {summary, "One line."}, {summary, "Another.\nOne line."},
+		{summary, details + "\nMore."}, {summary + " ", details}, {summary, "One line. Another."}, {r.Statement, ""}, {details, summary}} {
+		if e := CheckStatement(r, given[0], given[1], t0); e == nil || e.Code != "description_mismatch" || !strings.Contains(e.Message, "'nestbox changes confirm chg-AAAA'") {
+			t.Errorf("%q: %v", given, e)
+		} else if strings.Contains(e.Message, "plan") {
+			t.Errorf("the refusal tells the change: %s", e.Message)
+		}
 	}
-	if e := CheckStatement(r, r.Statement, t0.Add(24*time.Hour)); e == nil || e.Code != "change_expired" {
+	if e := CheckStatement(r, summary, details, t0.Add(24*time.Hour)); e == nil || e.Code != "change_expired" {
 		t.Fatalf("expired: %v", e)
 	}
+	r.StatementHash = Hash("another")
+	if e := CheckStatement(r, summary, details, t0); e == nil || e.Code != "description_mismatch" {
+		t.Fatalf("a record whose text was changed: %v", e)
+	}
+	r = pending()
 	r.NeedsConfirm = false
-	if e := CheckStatement(r, r.Statement, t0); e == nil || e.Code != "no_confirmation_needed" {
+	if e := CheckStatement(r, summary, details, t0); e == nil || e.Code != "no_confirmation_needed" {
 		t.Fatalf("no confirmation needed: %v", e)
 	}
 	r = pending()
 	r.State = Applied
-	if e := CheckStatement(r, r.Statement, t0); e == nil || e.Code != "change_not_pending" {
+	if e := CheckStatement(r, summary, details, t0); e == nil || e.Code != "change_not_pending" {
 		t.Fatalf("applied: %v", e)
 	}
 }
 
-// What the user was shown is the summary, or it with whole rows: a yes to that is
-// good. A row that is not one of the statement's, or a summary with another word, is
-// not what nestbox said.
-func TestAConfirmationNeedsTheSummaryAndNoRowThatIsNotThere(t *testing.T) {
-	d := Statement(Parts{Sentence: "Allow 2 commands: ls, cat.", Lines: []string{"File: a (new)", "Add: ls, cat", "Applies at once."}})
-	r := Record{ID: "chg-AAAA", State: Pending, NeedsConfirm: true, Statement: d, StatementHash: Hash(d), AskedBy: "tool of session c1 in entry"}
-	const summary = "Allow 2 commands: ls, cat."
-	for _, given := range []string{d, summary, summary + "\nApplies at once.", summary + " File: a (new) Applies at once."} {
-		if e := CheckStatement(r, given, t0); e != nil {
-			t.Errorf("%q: %v", given, e)
+// A text of an earlier version has no line that is true alone: the change's one line
+// stands above it, and the whole is below.
+func TestTheQuestionOfAChangeOfAnEarlierVersionHasItsOneLineAndTheWholeText(t *testing.T) {
+	const old = "Change chg-AAAA\nTarget: the host\nChange: a:\n+\n\n+b"
+	for _, c := range []struct{ what, statement, summary, details string }{
+		{"a: 1 -> 2", old, "a: 1 -> 2", old},
+		{"", old, "Change chg-AAAA", old},
+		{"a: 1 -> 2", "Set a to 2 now?", "Set a to 2 now.", ""}, // Claude Code asks, not the text
+	} {
+		r := Record{ID: "chg-AAAA", State: Pending, NeedsConfirm: true, What: c.what, Statement: c.statement, StatementHash: Hash(c.statement)}
+		if s, d := Question(r); s != c.summary || d != c.details {
+			t.Errorf("%q: %q and %q", c.statement, s, d)
+		}
+		if e := CheckStatement(r, c.summary, c.details, t0); e != nil {
+			t.Errorf("%q: %v", c.statement, e)
+		}
+		if c.details != "" && CheckStatement(r, c.summary, "", t0) == nil {
+			t.Errorf("%q: confirmed without the whole text", c.statement)
 		}
 	}
-	for _, given := range []string{"", "Allow 2 commands: ls.", "File: a (new)", summary + " File: a", summary + " Applies at once. File: a (new)", summary + " Applies never.", summary + " " + summary} {
-		if e := CheckStatement(r, given, t0); e == nil || e.Code != "description_mismatch" || !strings.HasSuffix(e.Message, "it is this line alone: "+summary) {
-			t.Errorf("%q: %v", given, e)
-		}
+}
+
+// No value of a text can hide or turn what stands beside it, and a text of an earlier
+// version is compared as it comes back through JSON.
+func TestATextHasNoCharacterThatChangesHowItReads(t *testing.T) {
+	got := Statement(Parts{Sentence: "Add ~/w\x1b[2K\u202efas\u2066.", Lines: []string{"File: a\vb\u0085c \u5b57\U0001f468\u200d\U0001f469"}})
+	if want := "Add ~/w?[2K?fas?.\n\nFile: a?b?c \u5b57\U0001f468\u200d\U0001f469"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
-	// The words of a change that a session did not ask for are not told to it.
-	r.AskedBy = "terminal (pid 7)"
-	if e := CheckStatement(r, "x", t0); e == nil || strings.Contains(e.Message, "Allow") {
-		t.Errorf("%v", e)
-	}
-	// A text of an earlier version, whose first line says nothing alone, is given whole.
-	old := "Change chg-AAAA\nTarget: the host\nChange: a:\n+\n\n+b"
-	r.Statement, r.StatementHash = old, Hash(old)
-	if e := CheckStatement(r, "Change chg-AAAA", t0); e == nil {
-		t.Error("the first line of an earlier text confirms it")
-	}
-	if e := CheckStatement(r, old, t0); e != nil {
+	r := Record{ID: "chg-AAAA", State: Pending, NeedsConfirm: true, What: "add", Statement: "Change\nPath: \xff", StatementHash: Hash("Change\nPath: \xff")}
+	if e := CheckStatement(r, "add", "Change\nPath: \uFFFD", t0); e != nil {
 		t.Error(e)
 	}
 }

@@ -7,6 +7,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox"
@@ -27,6 +28,8 @@ func (w *world) install(name, handling, task string, folders ...string) string {
 	if err := extension.Save(lay, name, rec); err != nil {
 		w.t.Fatal(err)
 	}
+	core.Extensions(w.c).Changed(name)
+	w.h.Settle()
 	return extension.Credential(lay, name)
 }
 
@@ -231,7 +234,7 @@ func TestAnExtensionReportsToAnOpenSessionThatCalledItWhateverItsFolder(t *testi
 	w.open("a", "web", "1")
 	w.open("b", "web", "2")
 	cred := w.install("ci", extension.HandlingData, "", "notes")
-	w.c.Notify(core.NotifyExtensionCalled, core.ExtensionCalled{Extension: "ci", Session: "a"})
+	w.c.Notify(installed.NotifyCalled, installed.Called{Extension: "ci", Session: "a"})
 	w.h.Settle()
 	if _, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: cred, To: "web/1", Text: "done"}); e != nil {
 		t.Fatalf("to the session that called it: %v", e)

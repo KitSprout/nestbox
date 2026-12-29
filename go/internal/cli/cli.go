@@ -82,11 +82,14 @@ func dispatchWith(r *console.Run, args, shared []string) int {
 		case words > 0:
 			// A command line that names no command still answers in the form asked for.
 			r.JSON = slices.Contains(args, "--json") || slices.Contains(shared, "--json")
-			if x := extcmd.Find(r, args[0]); x != nil {
-				return dispatchExtension(r, x, args, shared)
-			}
 			if group := r.Table.Under(args[:words]); len(group) > 0 {
 				return groupUsage(r, args[:words], group)
+			}
+			switch x, e := extcmd.Find(r, args[0]); {
+			case e != nil:
+				return r.PrintError(extcmd.Unknown(args[0], e))
+			case x != nil:
+				return dispatchExtension(r, x, args, shared)
 			}
 			return r.Usage(nil, "unknown command %q", strings.Join(args[:words], " "))
 		}
@@ -123,14 +126,14 @@ func groupUsage(r *console.Run, words []string, group []console.Command) int {
 
 // dispatchExtension runs a command line whose first word is an installed
 // extension's name.
-func dispatchExtension(r *console.Run, x *extension.Installed, args, shared []string) int {
+func dispatchExtension(r *console.Run, x *extension.Listed, args, shared []string) int {
 	all := append(append([]string{}, shared...), args...)
 	r.JSON = hasOption(all, "--json")
 	if c, rest, ok := r.Table.Find(args); ok {
 		r.JSON = false
 		return runCommand(r, c, append(shared, rest...))
 	}
-	if x.Manifest == nil {
+	if x.Version == "" {
 		return extcmd.Problem(r, x)
 	}
 	if len(args) == 1 || strings.HasPrefix(args[1], "-") {

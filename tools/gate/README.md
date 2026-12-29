@@ -193,6 +193,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `LineTaker` | reader | whether a session in a permission mode takes a line from outside |
   | `CapabilityReader` | reader | what is known of a capability of a Claude Code version |
   | `SubscriptionReader` | reader | what a session subscribed to itself |
+  | `ExtensionReader` | reader | the installed extensions, and the hand-over of an item or a report to one's program |
   | `KeepPart` | refused content | the place where the content of a refused input is kept |
   | `BeforeHello` | hello check | a check that a new warden passes before it answers the keeper |
   <!-- end contributors table -->
@@ -223,6 +224,24 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   Of the keeper it does not count what is said to everybody, whoever holds a service: a subscription to the facts about
   services (`core.OnService`), and what is known of the keeper itself (its version, a trial). It takes an answer that is
   passed on for a message without a readable type.
+
+  And it holds who goes to the files of the extensions. The module `extensions` alone reads their records and manifests,
+  with the packages `extension` and `manifest` below it; the other modules ask it (`core.Extensions`), the front ends by
+  an operation. What a package uses counts: a function or a struct of `extension` that takes the layout, what of
+  `manifest` reads a manifest's file, the places of the extensions in `layout`, and a text that ends in the name of
+  the record's or the manifest's file. The packages that do so all the same stand in the table of `extreaders.go`, which is the table below; one that is
+  not listed fails, a use that its row lacks too, and so does one that nothing needs any more. A test compares the two
+  tables.
+
+  <!-- extension readers table -->
+  | Package under `go/internal/` | Uses | Why itself |
+  | --- | --- | --- |
+  | `app` | `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.LockExtension`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records, with no warden there |
+  | `cli` | `extension.Clashes` | an install, which looks for an extension with the name of a command before there is a warden |
+  | `cli/extcmd` | `Layout.ExtensionData`, `Layout.ExtensionVersion`, `extension.Credential`, `extension.Data`, `extension.DropSending`, `extension.Get`, `extension.IssueCredential`, `extension.List`, `extension.Lock`, `extension.Open`, `extension.ReadServiceNote`, `extension.Remove`, `extension.SaveSending`, `extension.SaveWith`, `extension.Settle`, `extension.Steps`, `extension.TryLockExtension`, `manifest.Check`, `manifest.CheckPrepared` | adding, setting, updating and removing write by the command line, which also starts a command of an extension; `extensions check` reads a folder that is not installed |
+  | `mcp` | `extension.Open` | the tool process of a session starts what a tool of an extension runs |
+  | `setup/purging` | `Layout.ExtensionSecrets`, `Layout.Extensions` | an uninstall that deletes the data |
+  <!-- end extension readers table -->
 
   And it holds the parts of nestbox that Claude Code may come to do itself. Who does one is said by one function, which
   everything that depends on the part asks. What the part is made of (the reminder's event, the texts of the

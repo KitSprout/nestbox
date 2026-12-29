@@ -1,0 +1,277 @@
+package extensions_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/decl"
+	"nestbox/internal/extension"
+	"nestbox/internal/extensions"
+	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
+)
+
+// beside stands in for the modules that the list asks: the environment of the login
+// shell, what the services take, and who counts the targets.
+type beside struct {
+	c   core.Core
+	env []string
+}
+
+func (*beside) Name() string         { return "beside" }
+func (*beside) Declare(d *decl.Decl) {}
+
+func (b *beside) Start(c core.Core) error {
+	b.c = c
+	if b.env != nil {
+		c.Publish(facts.SetEnviron(b.env))
+	}
+	core.Extensions(c).ServicesTake(func(name string) (int64, int64) { return map[string]int64{"pinger": 24}[name], -1 })
+	core.Extensions(c).CountTargets(func() map[string]map[string]int { return map[string]map[string]int{"relay": {"person": 3}} })
+	return nil
+}
+
+// put writes an extension's folder with its manifest, "" for none, and its record.
+func put(t *testing.T, lay layout.Layout, name, text string, r extension.Record) string {
+	t.Helper()
+	dir := filepath.Join(lay.Home, name)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if text != "" {
+		if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.Source = extension.Source{Kind: extension.FromFolder, Address: dir}
+	save(t, lay, name, r)
+	return dir
+}
+
+func listOf(w *coretest.Harness, name string) []extension.Listed {
+	w.T.Helper()
+	var l extension.Listing
+	w.Decode(w.Call(coretest.Terminal(), true, extension.OpList, extension.ListArgs{Extension: name}), &l)
+	return l.Rows
+}
+
+const query = `, "commands": [{"name": "list", "kind": "query", "brief": "list", "run": ["sh"]}`
+
+// Whatever is wrong with an extension, it has its row and hides no other; one that is
+// being updated is shown as it is until the update is through.
+func TestTheListHasARowForEachExtension(t *testing.T) {
+	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
+		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "keep notes")+query+`]}`, extension.Record{})
+		put(t, lay, "broken", `{"interface": 1,`, extension.Record{})
+		put(t, lay, "bare", "", extension.Record{})
+		put(t, lay, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "service": {"run": ["sh"]}}`, extension.Record{})
+		put(t, lay, "passes", `{"interface": 2, "name": "passes", "version": "1.0.0", "brief": "b", "optional": ["service"], "service": {"run": ["sh"]}`+query+`]}`, extension.Record{})
+		if err := os.RemoveAll(put(t, lay, "moved", "", extension.Record{})); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(lay.Extension("torn"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(lay.ExtensionRecord("torn"), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(lay.ExtensionData("removed"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}}, extensions.New(), &beside{})
+	unlock, err := extension.TryLockExtension(w.Layout, "notes") // it is being updated
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	rows := listOf(w, "")
+	var names []string
+	for _, x := range rows {
+		names = append(names, x.Name)
+		want := map[string]string{"notes": "ok ", "passes": "ok ", "newer": "problem it asks for service, which this version of nestbox does not run yet", "bare": "problem there is no nestbox-extension.json in ",
+			"broken": "problem nestbox-extension.json", "moved": "problem its folder ", "torn": "problem its record "}[x.Name]
+		if got := x.State + " " + x.Reason; want == "" || !strings.HasPrefix(got, want) {
+			t.Errorf("%s: %q, want %q", x.Name, got, want)
+		}
+		if whole := x.Name == "notes" || x.Name == "passes"; (x.Version != "") != whole || (x.Choices != nil) != whole || len(x.Commands) == 0 && whole {
+			t.Errorf("%s: %+v", x.Name, x)
+		}
+		if x.Name == "passes" && !slices.Equal(x.Skipped, []string{"service"}) {
+			t.Errorf("passed over: %q", x.Skipped)
+		}
+	}
+	if !slices.Equal(names, []string{"bare", "broken", "moved", "newer", "notes", "passes", "torn"}) {
+		t.Errorf("the rows: %q", names)
+	}
+	if one := listOf(w, "broken"); len(one) != 1 || one[0].Name != "broken" {
+		t.Errorf("one alone: %+v", one)
+	}
+	for _, none := range []string{"removed", "nope", "../notes"} {
+		if rows := listOf(w, none); len(rows) != 0 {
+			t.Errorf("%s: %+v", none, rows)
+		}
+	}
+}
+
+// Nobody tells of an edit by hand: the next question sees it.
+func TestAnExtensionChangedByHandIsSeenWithoutANotice(t *testing.T) {
+	head := extdir.Head("notes", "1.0.0", "keep notes")
+	var dir string
+	w := coretest.New(t, coretest.Options{Folders: []string{"web"}, Before: func(lay layout.Layout) {
+		dir = put(t, lay, "notes", head+query+`]}`, extension.Record{})
+	}}, extensions.New(), &beside{})
+	tools := func() (names []string) {
+		var r extension.ToolsListReply
+		w.Decode(w.Call(coretest.ToolOf("web", "a"), false, extension.OpToolsList, extension.ToolsListArgs{}), &r)
+		for _, x := range r.Tools {
+			if strings.HasPrefix(x.Name, manifest.ToolPrefix) {
+				names = append(names, x.Name)
+			}
+		}
+		return names
+	}
+	if got := tools(); !slices.Equal(got, []string{"ext_notes_list"}) {
+		t.Fatalf("tools: %q", got)
+	}
+	const add = `, {"name": "add", "kind": "action", "brief": "add", "run": ["sh"]}]}`
+	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(head+query+add), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if x := listOf(w, "notes")[0]; len(x.Commands) != 2 || x.Choices.Sessions["add"].All || len(x.Choices.Sessions["add"].Folders) != 0 {
+		t.Errorf("the list after an edit: %+v %+v", x.Commands, x.Choices)
+	}
+	// The record too, as by a command of a version that could not tell of it.
+	save(t, w.Layout, "notes", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}, Allowed: map[string]extension.Allowed{"add": {Folders: []string{"web"}}}})
+	if got := tools(); !slices.Equal(got, []string{"ext_notes_list", "ext_notes_add"}) {
+		t.Errorf("tools after it was ticked: %q", got)
+	}
+	save(t, w.Layout, "notes", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}})
+	var who extension.CallerReply
+	w.Decode(w.Call(coretest.ToolOf("web", "a"), false, extension.OpCaller, extension.CallerArgs{Extension: "notes", Command: "add"}), &who)
+	if who.Allowed || who.Folder != "web" {
+		t.Errorf("a call after the tick was taken: %+v", who)
+	}
+	if err := extension.Remove(w.Layout, "notes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tools(); len(got) != 0 || len(listOf(w, "")) != 0 {
+		t.Errorf("after it was removed: %q", got)
+	}
+}
+
+// What an extension needs is looked for where its programs will find it: in the PATH
+// of the login shell, not in the warden's own.
+func TestTheListLooksForProgramsInTheLoginShellsPath(t *testing.T) {
+	text := extdir.Head("notes", "1.0.0", "keep notes") + `, "needs": {"programs": ["only-in-the-shell"]}` + query + `]}`
+	for name, c := range map[string]struct {
+		there, known bool
+		state        string
+	}{"there": {true, true, "ok"}, "not there": {false, true, "problem"}, "the shell not read yet": {false, false, "ok"}} {
+		bin := t.TempDir()
+		if c.there {
+			if err := os.WriteFile(filepath.Join(bin, "only-in-the-shell"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b := &beside{}
+		if c.known {
+			b.env = []string{"PATH=" + bin + ":/usr/bin:/bin"}
+		}
+		w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) { put(t, lay, "notes", text, extension.Record{}) }}, extensions.New(), b)
+		if x := listOf(w, "")[0]; x.State != c.state {
+			t.Errorf("%s: %s, %s", name, x.State, x.Reason)
+		}
+	}
+}
+
+// The list has what the user chose in one object, by the type of each setting, and
+// what only the warden knows.
+func TestTheListSaysWhatTheUserChoseAndHowEachPartStands(t *testing.T) {
+	text := strings.NewReplacer("\n", "", "\t", "").Replace(extdir.Head("pinger", "1.0.0", "keep in touch") + `,
+		"settings": [{"key": "dir", "ask": "Dir", "type": "path", "default": "~/x"}, {"key": "port", "ask": "Port", "type": "number", "default": 80},
+			{"key": "odd", "ask": "Odd", "type": "number"}, {"key": "lan", "ask": "Open", "type": "switch"}, {"key": "mode", "ask": "Mode", "optional": true},
+			{"key": "token", "ask": "Token", "secret": true, "optional": true}],
+		"commands": [{"name": "add", "kind": "action", "brief": "add", "run": ["sh"], "examples": ["add x"]}, {"name": "drop", "kind": "action", "brief": "drop", "run": ["sh"]}],
+		"service": {"run": ["sh"]}, "report": {"every": "1h", "run": ["sh"]}}`)
+	relay := extdir.Head("relay", "1.0.0", "carry") + `, "messages": {"send": "what people write", "subscribe": [{"kind": "message", "run": ["sh"]}, {"kind": "reply", "run": ["sh"]}]},
+		"inbox": {"kinds": ["person"], "max_text_kb": 16, "sender": ["title"]}}`
+	b := &beside{env: []string{"PATH=/usr/bin:/bin"}}
+	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
+		put(t, lay, "pinger", text, extension.Record{ServiceAsked: true, Previous: "0.9.0", Settings: map[string]string{"port": "8080", "odd": "007", "lan": "1"},
+			Allowed: map[string]extension.Allowed{"add": {Folders: []string{"web"}, ByHand: true}}, Report: &manifest.ReportChoice{On: true, Live: true}})
+		put(t, lay, "relay", relay, extension.Record{Messages: &extension.Sending{Credential: "x", Folders: []string{"web"}, Handling: extension.HandlingTask, Task: "find out", From: extension.Allowed{All: true}}})
+	}}, extensions.New(), b)
+	pinger, carries := listOf(w, "pinger")[0], listOf(w, "relay")[0]
+	asJSON := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	for what, c := range map[string][2]string{
+		"pinger's choices": {asJSON(pinger.Choices), `{"settings":{"dir":"` + w.Layout.Home + `/x","lan":true,"mode":null,"odd":7,"port":8080,"token":{"set":false}},"sessions":{"add":{"all":false,"folders":["web"]},"drop":{"all":false,"folders":[]}},` +
+			`"messages":null,"service":{"on":true},"health":null,"fetch":null,"report":{"on":true,"every":"live"}}`},
+		"relay's choices":                  {asJSON(carries.Choices), `{"settings":null,"sessions":null,"messages":{"folders":["web"],"handling":"task","task":"find out","senders":{"all":true,"folders":[]},"events":null},"service":null,"health":null,"fetch":null,"report":null}`},
+		"relay's inbox":                    {asJSON(carries.Inbox), `{"schemes":[{"scheme":"person","targets":3}],"max_text_kb":16,"sender":["title"]}`},
+		"relay's messages":                 {asJSON(carries.Messages), `{"send":"what people write"}`},
+		"the version before, the examples": {pinger.Previous + " " + strings.Join(pinger.Commands[0].Examples, ","), "0.9.0 add x"},
+	} {
+		if c[0] != c[1] {
+			t.Errorf("%s:\n%s\nwant\n%s", what, c[0], c[1])
+		}
+	}
+	s := pinger.Service
+	if s == nil || s.State != extension.ServiceRunning || s.Since == nil || s.MemoryMB == nil || *s.MemoryMB != 24 || s.LogsMB != nil || !slices.Equal(s.NotRead, []string{"logs_mb"}) ||
+		s.Log != w.Layout.ServiceLog(ipc.Extension("pinger").Parts()) || s.Restarts != 0 {
+		t.Fatalf("its service: %s", asJSON(s))
+	}
+	w.Keeper.ExitOf(ipc.Extension("pinger"), 3)
+	w.Settle()
+	if s := listOf(w, "pinger")[0].Service; s.Restarts != 1 || s.LastEnd == nil || *s.LastEnd.ExitCode != 3 {
+		t.Errorf("after it ended by itself: %s", asJSON(s))
+	}
+}
+
+// A folder of extensions that cannot be listed for a moment, as when too many files
+// are open, says nothing: no extension is taken for removed.
+func TestAFolderThatCannotBeListedTakesNoExtensionAway(t *testing.T) {
+	a := &asker{}
+	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
+		put(t, lay, "relay", extdir.Head("relay", "1.0.0", "b")+query+`]}`, extension.Record{Messages: &extension.Sending{Credential: "x"}})
+	}}, a, extensions.New())
+	dir := w.Layout.Extensions()
+	bar := func(mode os.FileMode) {
+		t.Helper()
+		if err := os.Chmod(dir, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	bar(0o100)
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Skip("this user may read every folder")
+	}
+	a.x.Changed("relay")
+	a.x.Fresh("", func() {})
+	w.Settle()
+	if _, sends := a.x.Sending("relay"); !sends || a.x.Gone("relay") {
+		t.Errorf("it sends %v, is gone %v", sends, a.x.Gone("relay"))
+	}
+	if r := w.Call(coretest.Terminal(), true, extension.OpList, extension.ListArgs{}); r.OK || !strings.Contains(r.Error.Message, "could not be read") {
+		t.Errorf("the list: %+v", r)
+	}
+	w.Restart() // nothing was read yet: nothing is known to be gone
+	if a.x.Gone("relay") {
+		t.Error("gone after a restart")
+	}
+	bar(0o700)
+	a.x.Fresh("", func() {})
+	w.Settle()
+	if _, sends := a.x.Sending("relay"); !sends || !a.x.Gone("nope") {
+		t.Error("it is not known once the folder can be read")
+	}
+}

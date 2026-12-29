@@ -6,9 +6,13 @@
 package extensions
 
 import (
+	"fmt"
+
 	"nestbox/internal/core"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/store"
@@ -19,7 +23,7 @@ import (
 const Name = "extensions"
 
 // Module declares the extensions' commands.
-type Module struct{}
+type Module struct{ book *book }
 
 // New makes the module.
 func New() *Module { return &Module{} }
@@ -40,12 +44,14 @@ func (*Module) Declare(d *decl.Decl) {
 		envelope.ErrTargetAmbiguous, envelope.ErrTooLarge, envelope.ErrTooMany, envelope.ErrFull, envelope.ErrInternal)
 	d.Op(decl.Op{Name: extension.OpCaller, Kind: decl.ToolCall, Args: extension.CallerArgs{}, Reply: extension.CallerReply{},
 		Doc: "Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action."},
+		decl.Op{Name: extension.OpList, Kind: decl.Query, Args: extension.ListArgs{}, Reply: extension.Listing{},
+			Doc: "List the installed extensions as their folders and records say now, with what the user chose for each and how each stands."},
 		decl.Op{Name: extension.OpToolsList, Kind: decl.ToolCall, Args: extension.ToolsListArgs{}, Reply: extension.ToolsListReply{},
 			Doc: "Give the tool process the list of tools its session is offered; with the mark of the list it has, once the list is another."},
 		decl.Op{Name: extension.OpServiceStop, Kind: decl.Action, Args: extension.ServiceArgs{}, Reply: struct{}{},
 			Doc: "Stop an extension's background service and answer once it has ended, before an update copies or swaps its data; the update's end starts it again."},
 		decl.Op{Name: extension.OpServiceLines, Kind: decl.Query, Args: extension.ServiceArgs{}, Reply: extension.ServiceLines{},
-			Doc: "Answer the last lines an extension's running background service printed."})
+			Doc: "Answer the last lines an extension's background service printed: those of the run under way, or of the last one that ended by itself."})
 	d.Command(decl.Command{Name: "extensions", Brief: "list the installed extensions",
 		Examples: []decl.Example{
 			{Line: "nestbox extensions", Doc: "List the installed extensions and whether each can be used."},
@@ -53,8 +59,9 @@ func (*Module) Declare(d *decl.Decl) {
 		},
 		Synopsis: "nestbox extensions [-v]",
 		Flags:    []decl.Flag{{Name: "v", Short: true, Doc: "add each background service's last lines, or how it last ended"}},
-		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Listing{}, Schema: 3,
-		Verbose: []string{"rows.docs", "rows.commands.help", "rows.service.last_end.lines"},
+		Kind:     decl.CommandQuery, Op: extension.OpList, Group: "extensions", JSON: extension.Listing{}, Schema: 3,
+		Verbose: []string{"rows.previous_version", "rows.docs", "rows.skipped", "rows.inbox", "rows.commands.help", "rows.commands.examples", "rows.report.next_at", "rows.fetch.next_at",
+			"rows.service.reason", "rows.service.since", "rows.service.restarts", "rows.service.last_end", "rows.service.memory_mb", "rows.service.logs_mb", "rows.service.log"},
 		JSONNote: "The commands are given with their arguments, options and columns, so that another program can offer " +
 			"their queries and lay out the rows: `nestbox <name> <command> --json` answers with `rows`, each row holding " +
 			"the columns, or, for a command without `output`, with `text`.",
@@ -67,7 +74,7 @@ func (*Module) Declare(d *decl.Decl) {
 			"The service column is `running`, `starting`, `restarting` (between a run that ended and the next), `off` " +
 			"(turned off in `nestbox extensions set`), or `-` for an extension without a background service. A background " +
 			"service starts with nestbox and is started again whenever it ends.",
-		List: &decl.List{Rows: "extensions", Empty: "No extensions installed.", Columns: []decl.Column{
+		List: &decl.List{Rows: "rows", Empty: "No extensions installed.", Columns: []decl.Column{
 			{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"}, {Head: "STATE", Field: "state"},
 			{Head: "SERVICE", Field: "service.state"},
 			{Head: "REASON", Field: "reason", Sentence: true, Else: "service.reason", Words: textfmt.StateReasons}, {Head: "DESCRIPTION", Field: "description", Text: true}}}})
@@ -148,27 +155,55 @@ func (*Module) Declare(d *decl.Decl) {
 			"`warnings` and `skipped`, the capabilities passed over."})
 }
 
+// Answer reads the installed extensions, which the other modules ask about.
+func (m *Module) Answer(c core.Core) {
+	m.book = newBook(c)
+	c.Contribute(core.ExtensionReader(m.book))
+}
+
 // Start serves the tool process's question who its session is, and runs the
 // extensions' background services under the keeper.
-func (*Module) Start(c core.Core) error {
-	newServices(c)
-	newToolLists(c)
+func (m *Module) Start(c core.Core) error {
+	b := m.book
+	c.Handle(extension.OpList, func(call *core.Call) {
+		var a extension.ListArgs
+		if err := call.Args(&a); err != nil {
+			call.FailErr(err)
+			return
+		}
+		call.Later()
+		b.Listed(a.Extension, func(rows []extension.Listed, err error) {
+			if err != nil {
+				call.FailErr(logx.Code(fmt.Errorf("the installed extensions could not be read: %w", err), "file_read"))
+				return
+			}
+			call.Reply(extension.Listing{Rows: append([]extension.Listed{}, rows...)})
+		})
+	})
+	newServices(c, b)
+	newToolLists(c, b)
 	c.Handle(extension.OpCaller, func(call *core.Call) {
 		var a extension.CallerArgs
 		if err := call.Args(&a); err != nil {
 			call.FailErr(err)
 			return
 		}
-		folder, _ := call.Place()
-		r := extension.CallerReply{Folder: folder, Allowed: extension.AllowedFor(c.Layout(), a.Extension, a.Command).In(folder)}
-		_ = c.Tx(func(tx *store.Tx) error {
-			r.Session = core.SessionAddresses(c, tx)[call.Caller.Session]
-			return nil
+		call.Later()
+		b.Fresh(a.Extension, func() {
+			folder, _ := call.Place()
+			r := extension.CallerReply{Folder: folder}
+			if x := b.of(a.Extension); x != nil {
+				r.Allowed = x.Record.Allowed[a.Command].In(folder)
+			}
+			_ = c.Tx(func(tx *store.Tx) error {
+				r.Session = core.SessionAddresses(c, tx)[call.Caller.Session]
+				return nil
+			})
+			if call.Caller.Session != "" {
+				c.Notify(installed.NotifyCalled, installed.Called{Extension: a.Extension, Session: call.Caller.Session})
+			}
+			call.Reply(r)
 		})
-		if call.Caller.Session != "" {
-			c.Notify(core.NotifyExtensionCalled, core.ExtensionCalled{Extension: a.Extension, Session: call.Caller.Session})
-		}
-		call.Reply(r)
 	})
 	return nil
 }

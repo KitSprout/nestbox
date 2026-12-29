@@ -65,7 +65,7 @@ func TestTheEntryAddsAFolderWithItsChangeToolsAndTheDescription(t *testing.T) {
 	if got := w.h.Tool("web", "c2", coredecl.ToolPropose, change.ProposeArgs{Kind: folders.KindAdd, Content: content}); got.OK {
 		t.Fatal("a folder's session proposed an add")
 	}
-	r = w.h.Tool("entry", "c1", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Statement})
+	r = w.h.Confirm("c1", p.ID)
 	if !r.OK {
 		t.Fatalf("confirm: %+v", r.Error)
 	}

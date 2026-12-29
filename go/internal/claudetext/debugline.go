@@ -302,7 +302,8 @@ const (
 // "[command hook]" when the event has one hook only (2.1.345). A plugin loaded
 // through CLAUDE_CODE_PLUGIN_DIRS is the first hook of each of its events (the
 // first form names it as command hook 1), so only hook 1, or the only hook, is
-// taken as the plugin's.
+// taken as the plugin's. The second hook that nestbox has for the tool that confirms
+// a change is so not seen in this form.
 var secondFormHooks = []string{" " + commandHook + " 1] ", " " + commandHook + "] "}
 
 // HookEnded is what a line says of a hook of a plugin.

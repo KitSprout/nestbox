@@ -43,6 +43,7 @@ type claudeForm struct {
 
 type missingForm struct {
 	Capability string `json:"capability" doc:"its name, such as login_end"`
+	What       string `json:"what" doc:"what is missed, in words"`
 	Instead    string `json:"instead" doc:"what holds without it"`
 }
 
@@ -148,8 +149,8 @@ func answer(reply json.RawMessage, _ bool) (any, error) {
 		cc["missing"] = nil
 		if l, ok := out["claude_missing"].([]any); ok {
 			rows := make([]any, len(l))
-			for i, x := range l { // what it is in words is for the text
-				rows[i] = map[string]any{"capability": obj(x)["capability"], "instead": obj(x)["instead"]}
+			for i, x := range l {
+				rows[i] = map[string]any{"capability": obj(x)["capability"], "what": obj(x)["what"], "instead": obj(x)["instead"]}
 			}
 			cc["missing"] = rows
 		}

@@ -78,9 +78,8 @@ func (h changeWarden) Kind(name string) (decl.ChangeKind, bool) {
 }
 func (h changeWarden) Expiry() time.Duration          { return coredecl.KeyChangeExpiry.Get(h.w.set) }
 func (h changeWarden) ReadOthers(session string) bool { return h.w.facts.ReadOthers(session) }
-
-func (h changeWarden) Unreadable(file string) string { return h.w.files.Unreadable(file) }
-func (h changeWarden) Address(session string) string { return h.session(session).Address }
+func (h changeWarden) Unreadable(file string) string  { return h.w.files.Unreadable(file) }
+func (h changeWarden) Address(session string) string  { return h.session(session).Address }
 func (h changeWarden) Mode(c change.Caller) string {
 	if mode := h.session(c.Session).Mode; mode != "" || h.w.modeReader == nil {
 		return mode
@@ -131,6 +130,7 @@ func (w *Warden) registerChanges(h *handle) {
 		}
 	}
 	h.Handle(coredecl.OpReject, byID(func(c *Call, id string) (any, error) { return s.Reject(c.Caller, id) }))
+	h.Handle(coredecl.OpQuestion, byID(func(c *Call, id string) (any, error) { return s.Question(c.Caller, id) }))
 	h.Handle(coredecl.OpDisplay, byID(func(_ *Call, id string) (any, error) { return s.Display(id) }))
 	h.Handle(coredecl.OpShow, byID(func(_ *Call, id string) (any, error) { return s.Show(id) }))
 	h.Handle(coredecl.OpStatus, byID(func(_ *Call, id string) (any, error) { return s.Status(id) }))

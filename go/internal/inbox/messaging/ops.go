@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
@@ -130,7 +131,7 @@ type Service struct {
 // Start registers the handlers of send, reply and inbox_sent_status.
 func Start(c core.Core, h Inbox) {
 	s := &Service{c: c, h: h}
-	c.Handle(OpSend, s.send)
+	c.Handle(OpSend, s.sendOp)
 	c.Handle(OpReply, s.reply)
 	c.Handle(OpSentStatus, s.sentStatus)
 }
@@ -164,12 +165,29 @@ func (s *Service) sender(call *core.Call) (Sender, bool) {
 	return from, true
 }
 
-func (s *Service) send(call *core.Call) {
+// sendOp takes a session's message. Who the extensions are is read again for one
+// that is written to an extension, or to a person that one carries to.
+func (s *Service) sendOp(call *core.Call) {
 	var a SendArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
 	}
+	if !slices.ContainsFunc(a.Targets(), throughExtension) {
+		s.send(call, a)
+		return
+	}
+	call.Later()
+	core.Extensions(s.c).Fresh("", func() { s.send(call, a) })
+}
+
+// throughExtension says whether what a message is written to is an extension's.
+func throughExtension(to string) bool {
+	to = strings.TrimSpace(to)
+	return strings.HasPrefix(to, extension.AddressPrefix) || strings.HasPrefix(to, manifest.PersonPrefix)
+}
+
+func (s *Service) send(call *core.Call, a SendArgs) {
 	if strings.TrimSpace(a.Text) == "" {
 		badArgs(call, "A message needs text.")
 		return

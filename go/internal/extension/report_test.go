@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -123,37 +122,17 @@ func reporter(t *testing.T, name string, c *manifest.ReportChoice) (layout.Layou
 	return lay, dir
 }
 
-func TestTheExtensionsThatGetTheReportAreReadFromTheirRecords(t *testing.T) {
-	on := manifest.ReportChoice{On: true, Every: time.Hour, From: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
-	lay, _ := reporter(t, "ship", &on)
-	for name, r := range map[string]Record{"quiet": {Report: &manifest.ReportChoice{Every: time.Hour}}, "plain": {}} {
-		if err := Save(lay, name, r); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.MkdirAll(lay.Extension("torn"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(lay.ExtensionRecord("torn"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, unread := Reporters(lay)
-	if len(got) != 1 || !reflect.DeepEqual(got["ship"], on) || !slices.Equal(unread, []string{"torn"}) {
-		t.Fatalf("%+v, not read %v", got, unread)
-	}
-}
-
 func TestAReportThatWasNotTakenIsAProblemOfItsOwnUntilItIsOrIsTurnedOff(t *testing.T) {
 	lay, dir := reporter(t, "ship", &manifest.ReportChoice{On: true, Every: time.Hour})
 	h := manifest.ThisHost("0.4.0")
-	state := func() (string, string, *ListedReport) {
-		l := ListAll(lay, h).Extensions
+	state := func() (string, string, *LastRun) {
+		l := ListAll(List(lay, h), h).Rows
 		if len(l) != 1 {
 			t.Fatalf("%d listed", len(l))
 		}
 		return l[0].State, l[0].Reason, l[0].Report
 	}
-	if s, why, r := state(); s != "ok" || why != "" || r == nil || !r.On || r.Every != "1h" || r.TakenAt != nil || r.NextAt != nil {
+	if s, why, r := state(); s != "ok" || why != "" || r == nil || r.LastAt != nil || r.NextAt != nil {
 		t.Fatalf("before any: %s %q %+v", s, why, r)
 	}
 	taken, next := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 10, 5, 0, 0, time.UTC)
@@ -161,7 +140,7 @@ func TestAReportThatWasNotTakenIsAProblemOfItsOwnUntilItIsOrIsTurnedOff(t *testi
 		t.Fatal(err)
 	}
 	s, why, r := state()
-	if s != "problem" || !strings.Contains(why, "its report was not taken: no route; tried again at 2026-12-01") || !r.TakenAt.Equal(taken) || !r.NextAt.Equal(next) {
+	if s != "problem" || !strings.Contains(why, "its report was not taken: no route; tried again at 2026-12-01") || !r.LastAt.Equal(taken) || !r.NextAt.Equal(next) {
 		t.Fatalf("not taken: %s %q %+v", s, why, r)
 	}
 	// An item that was handed over does not clear it, nor it an item's.
@@ -190,7 +169,7 @@ func TestAReportThatWasNotTakenIsAProblemOfItsOwnUntilItIsOrIsTurnedOff(t *testi
 	if err := Save(lay, "ship", Record{Source: Source{Kind: FromFolder, Address: dir}, Report: &manifest.ReportChoice{Every: time.Hour}}); err != nil {
 		t.Fatal(err)
 	}
-	if s, why, r := state(); s != "ok" || why != "" || r.On || r.Every != "1h" {
+	if s, why, r := state(); s != "ok" || why != "" || r.Reason != "" {
 		t.Fatalf("turned off: %s %q %+v", s, why, r)
 	}
 	if err := Remove(lay, "ship"); err != nil {

@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
 
@@ -29,14 +28,11 @@ type ToolsListReply struct {
 const sendTool = "inbox_send"
 
 // ToolsAt are the tools a session in folder ("" for one outside the listed
-// folders) is offered at p: those declared, and of the installed extensions every
+// folders) is offered at p: those declared, and of the extensions of list every
 // query and the actions the user lets the folder run. What a program needs of the
 // host is not looked at: a tool whose extension cannot run says why when it is
 // called.
-func ToolsAt(decls []*decl.Decl, lay layout.Layout, version, folder string, p decl.Place) []decl.ListedTool {
-	host := manifest.ThisHost(version)
-	host.LookPath = func(name string) (string, error) { return name, nil }
-	list := List(lay, host)
+func ToolsAt(decls []*decl.Decl, list []*Installed, folder string, p decl.Place) []decl.ListedTool {
 	out := decl.ToolsAt(decls, p)
 	for i := range out {
 		if out[i].Name == sendTool {

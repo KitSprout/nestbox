@@ -48,7 +48,7 @@ func demo(t *testing.T, allowed map[string]extension.Allowed) console.Env {
 		Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "demo")}}); err != nil {
 		t.Fatal(err)
 	}
-	return console.Env{Decls: extensionDecls(), Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600), Host: func() string { return "studio" },
+	return console.Env{Decls: extensionDecls(), Client: listing{lay: lay}, Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600), Host: func() string { return "studio" },
 		Getwd: func() (string, error) { return home, nil }, Signals: func() (<-chan os.Signal, func()) { return make(chan os.Signal), func() {} }}
 }
 

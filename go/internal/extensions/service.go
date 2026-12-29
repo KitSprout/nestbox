@@ -8,13 +8,13 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/core/launchspec"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
-	"nestbox/internal/manifest"
 )
 
 // updateWait is how long a service stopped for an update stays stopped when
@@ -76,6 +76,7 @@ const stopAgain = 30 * time.Second
 // maps go by the extension's name.
 type services struct {
 	c      core.Core
+	book   *book
 	want   map[string]wanted
 	notes  map[string]extension.ServiceNote
 	runs   map[string]run // the run under way
@@ -95,15 +96,15 @@ type services struct {
 	updating map[string]*core.Timer
 }
 
-func newServices(c core.Core) *services {
-	s := &services{c: c, want: map[string]wanted{}, notes: map[string]extension.ServiceNote{},
+func newServices(c core.Core, b *book) *services {
+	s := &services{c: c, book: b, want: map[string]wanted{}, notes: map[string]extension.ServiceNote{},
 		runs: map[string]run{}, stable: map[string]*core.Timer{}, stops: map[string][]*core.Call{}, fresh: map[string]bool{},
 		again: map[string]bool{}, updating: map[string]*core.Timer{}}
 	c.Contribute(core.ServicesBeside(s.services))
 	c.Contribute(core.SpecPartOf(decl.OfKind(ipc.KindExtension), s.spec))
 	c.Handle(extension.OpServiceStop, s.stopOp)
 	c.Handle(extension.OpServiceLines, s.linesOp)
-	c.On(core.OnNotify(core.NotifyExtensionChanged, core.Act, func(v any) {
+	c.On(core.OnNotify(installed.NotifyChanged, core.Act, func(v any) {
 		name, _ := v.(string)
 		s.changed(name)
 	}))
@@ -119,8 +120,8 @@ func newServices(c core.Core) *services {
 	return s
 }
 
-// look reads every extension again, brings the holds in line and has the desired
-// state sent when it differs.
+// look goes through every extension as it was read last, brings the holds in line
+// and has the desired state sent when it differs.
 func (s *services) look() {
 	holds := s.c.Services().OwnHolds(ipc.KindExtension)
 	held := map[string]string{}
@@ -128,10 +129,11 @@ func (s *services) look() {
 		held[h.Service.Name] = h.Reason
 	}
 	want := map[string]wanted{}
-	for _, x := range extension.List(s.c.Layout(), s.host(nil)) {
+	for _, x := range s.book.list {
 		if x.Manifest != nil && x.Manifest.Service == nil {
 			continue
 		}
+		s.notes[x.Name] = s.note(x.Name) // read at a change, not when it is asked for
 		want[x.Name] = wanted{held: heldFor(x, held[x.Name]), record: extension.RecordDigest(s.c.Layout(), x.Name)}
 	}
 	s.want = want
@@ -139,24 +141,15 @@ func (s *services) look() {
 	s.c.Services().InvalidateSpecs()
 }
 
-// lookSoon looks again after the current message.
+// lookSoon reads the extensions again and looks at them after the current message.
 func (s *services) lookSoon() {
 	if s.looking == nil {
 		s.looking = s.c.At(s.c.Now(), core.Act, "extensions.look", func() {
 			s.looking = nil
+			s.book.readNow()
 			s.look()
 		})
 	}
-}
-
-// host is this host to an extension that runs with the environment env; nil while
-// that is not known.
-func (s *services) host(env []string) manifest.Host {
-	h := manifest.ThisHost(s.c.Version())
-	if env != nil {
-		h.LookPath = manifest.LookPathIn(env)
-	}
-	return h
 }
 
 // hold brings the holds in line with what is wanted; holds are those of before. A
@@ -226,7 +219,7 @@ func (s *services) spec(of ipc.Service, d *core.SpecDraft) {
 		return
 	}
 	record := extension.RecordDigest(s.c.Layout(), name)
-	x, err := extension.Open(s.c.Layout(), s.host(env), name)
+	x, err := extension.Open(s.c.Layout(), s.book.host(env), name)
 	why := ""
 	if err != nil {
 		why = err.Error()
@@ -371,7 +364,7 @@ func (s *services) state(ch facts.Change) {
 		} else {
 			n.Ends++
 		}
-		end := &extension.ServiceEnd{At: n.Since, ExitCode: sp.ExitCode}
+		end := &extension.ServiceEnd{RunEnd: extension.RunEnd{At: n.Since, ExitCode: sp.ExitCode}}
 		n.LastEnd = end
 		if end.Refused() {
 			break // it printed nothing; what the keeper holds is an earlier run's
@@ -472,12 +465,20 @@ func (s *services) answer(name string, call *core.Call, failed *api.Error) {
 	call.Reply(struct{}{})
 }
 
-// linesOp answers the last lines of a running background service, from the
-// keeper's buffer.
+// linesOp answers the last lines of a background service: of the run under way from
+// the keeper's buffer, else of the last one that ended by itself.
 func (s *services) linesOp(call *core.Call) {
 	var a extension.ServiceArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
+		return
+	}
+	if n := s.notes[a.Extension]; n.State != ipc.StateRunning {
+		lines := []string{}
+		if n.LastEnd != nil {
+			lines = append(lines, n.LastEnd.Lines...)
+		}
+		call.Reply(extension.ServiceLines{Lines: lines})
 		return
 	}
 	call.Later()

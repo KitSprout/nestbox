@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -15,6 +16,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
+	"nestbox/internal/textfmt"
 )
 
 // codeExtension is the reason code of an extension's command that failed.
@@ -71,43 +73,102 @@ func maxBodyKB(r *console.Run) int {
 	return manifest.DefaultMaxBodyKB
 }
 
-// Find opens an installed extension and adds its commands to the table,
-// so that they are found, parsed and explained like nestbox's own; nil when
-// no extension has the name.
-func Find(r *console.Run, name string) *extension.Installed {
-	x, err := extension.Open(r.Env.Layout, host(r), name)
-	if err != nil {
-		return nil
+// find asks the warden for the installed extensions, the one of the name or every one
+// for "".
+func find(r *console.Run, name string) ([]extension.Listed, *api.Error) {
+	var l extension.Listing
+	e := ask(r, extension.OpList, extension.ListArgs{Extension: name}, &l)
+	switch {
+	case e == nil:
+		return l.Rows, nil
+	case e.Code == console.CodeNotInstalled: // without nestbox there is no extension
+		return nil, nil
 	}
-	add(r, x)
-	return x
+	return nil, listRefused(e)
 }
 
-func add(r *console.Run, x *extension.Installed) {
-	if x.Manifest == nil {
+// listRefused is the error of a request for the list. A warden that does not know the
+// operation is one of an earlier version.
+func listRefused(e *api.Error) *api.Error {
+	if e.Code != api.CodeUnknownOp {
+		return e
+	}
+	return &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown,
+		Message: "The nestbox warden that runs is of an earlier version, which cannot say what extensions there are.",
+		Where:   "Try again once the update has ended; 'nestbox version' shows it."}
+}
+
+// Find asks the warden for an installed extension and adds its commands to the
+// table, so that they are found, parsed and explained like nestbox's own; nil when
+// no extension has the name. An error says why the warden could not be asked.
+func Find(r *console.Run, name string) (*extension.Listed, *api.Error) {
+	if manifest.CheckName(name) != nil {
+		return nil, nil
+	}
+	rows, e := find(r, name)
+	if e != nil || len(rows) == 0 {
+		return nil, e
+	}
+	add(r, &rows[0])
+	return &rows[0], nil
+}
+
+// Unknown is the error e of Find for a word that is no command of nestbox's own: an
+// extension's or a slip of the hand, so it names the word before the reason.
+func Unknown(word string, e *api.Error) *api.Error {
+	told := *e
+	told.Message = fmt.Sprintf("%q is no command of nestbox's own, and which extensions there are is not known: %s", word, textfmt.DiagnosticText(e.Message)) + "."
+	return &told
+}
+
+func add(r *console.Run, x *extension.Listed) {
+	if x.Version == "" {
 		return
 	}
-	r.Table.About[x.Name] = x.Manifest.Brief
-	for _, c := range x.Manifest.Commands {
+	r.Table.About[x.Name] = x.Description
+	for _, c := range x.Commands {
 		if c.Name != "" {
 			r.Table.Cmds = append(r.Table.Cmds, commandOf(x, c))
 		}
 	}
 }
 
-// All opens every installed extension, for the help.
-func All(r *console.Run) []*extension.Installed {
-	list := extension.List(r.Env.Layout, host(r))
-	for _, x := range list {
-		add(r, x)
+// helpWait is how long the help waits for the list of the extensions: what else it
+// says does not need the warden.
+const helpWait = 2 * time.Second
+
+// All asks for every installed extension, for the help; known is false while the
+// warden does not say.
+func All(r *console.Run) (list []extension.Listed, known bool) {
+	type answer struct {
+		rows []extension.Listed
+		e    *api.Error
 	}
-	return list
+	got := make(chan answer, 1)
+	go func() {
+		rows, e := find(r, "")
+		got <- answer{rows, e}
+	}()
+	late := r.Env.Clock.NewTimer(helpWait)
+	defer late.Stop()
+	select {
+	case a := <-got:
+		if a.e != nil {
+			return nil, false
+		}
+		for i := range a.rows {
+			add(r, &a.rows[i])
+		}
+		return a.rows, true
+	case <-late.C():
+		return nil, false
+	}
 }
 
 // commandOf is an extension's command as the command line handles a
 // declared one. It is made while nestbox runs, so it is no declaration of the
 // program and stands in no document.
-func commandOf(x *extension.Installed, c manifest.Command) console.Command {
+func commandOf(x *extension.Listed, c extension.ListedCommand) console.Command {
 	var d decl.Command
 	d.Name = x.Name + " " + c.Name
 	d.Brief, d.Help, d.Group = c.Brief, c.Help, x.Name
@@ -167,10 +228,8 @@ func withChoices(brief string, choices []string) string {
 }
 
 // Problem says why an extension's commands do not run.
-func Problem(r *console.Run, x *extension.Installed) int {
-	msg := fmt.Sprintf("%s cannot be used: %s", x.Name, x.Problem)
-	if x.Fix != "" {
-		msg += "; " + x.Fix
-	}
-	return r.PrintError(unusable("%s", msg))
+func Problem(r *console.Run, x *extension.Listed) int { return cannotBeUsed(r, x.Name, x.Reason) }
+
+func cannotBeUsed(r *console.Run, name, why string) int {
+	return r.PrintError(unusable("%s cannot be used: %s", name, why))
 }

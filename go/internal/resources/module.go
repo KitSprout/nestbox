@@ -137,6 +137,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpLogs, m.handleLogs)
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { m.applyLogs() }))
 	c.Contribute(core.StatusPart(m.statusPart))
+	core.Extensions(c).ServicesTake(m.extensionTakes)
 	m.recheck()
 	m.sweepTick()
 	return nil

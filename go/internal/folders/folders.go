@@ -174,7 +174,9 @@ project files here.
 The entry is where the user manages nestbox and this host from the phone: add, disable, enable and remove
 folders; make nestbox changes and write Claude Code settings for any folder and for the entry; manage the host's
 sessions; hand work to folders; renew the login; view status and events. A nestbox change is proposed with the
-nestbox tools and takes effect only when the user confirms it.
+nestbox tools and takes effect only when the user confirms it. The session asks for that by calling
+changes_confirm right after the proposal: Claude Code then shows the user the change with the question. Without
+that call the user sees no question.
 
 The entry's own Claude Code settings are in .claude/settings.json in this folder.
 `

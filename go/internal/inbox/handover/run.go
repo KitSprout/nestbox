@@ -6,9 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"nestbox/internal/clock"
 	"nestbox/internal/extension"
-	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 )
@@ -73,13 +71,16 @@ func (t Task) entry(m *manifest.Manifest) (run []string, limit time.Duration, re
 // Runner hands one item to its extension's program. It runs in a worker.
 type Runner func(ctx context.Context, t Task, environ []string) extension.Outcome
 
+// Hand hands something to an extension once, its program run with environ.
+type Hand func(ctx context.Context, h extension.Handing, environ []string) extension.Outcome
+
 // Programs is the Runner that starts the extensions' programs.
-func Programs(lay layout.Layout, version string, clk clock.Clock, log *logx.Logger) Runner {
+func Programs(hand Hand, log *logx.Logger) Runner {
 	return func(ctx context.Context, t Task, environ []string) extension.Outcome {
 		input, err := json.Marshal(t.Form)
 		if err != nil {
 			return extension.Outcome{End: extension.Fault, Reason: err.Error()}
 		}
-		return extension.Handing{Extension: t.Extension, Needs: manifest.MessagesCapability.Name, Entry: t.entry, Input: input, Item: t.Form.variables(), Log: log}.Do(ctx, lay, version, clk, environ)
+		return hand(ctx, extension.Handing{Extension: t.Extension, Needs: manifest.MessagesCapability.Name, Entry: t.entry, Input: input, Item: t.Form.variables(), Log: log}, environ)
 	}
 }

@@ -81,7 +81,7 @@ func (m *Module) resolve(w world, to string) (resolved, bool) {
 		return resolved{Target: Target{Type: TargetNone}}, true
 	}
 	if name, ok := extension.Named(to); ok {
-		if _, sends := extension.SendingOf(m.c.Layout(), name); sends {
+		if _, sends := core.Extensions(m.c).Sending(name); sends {
 			return resolved{Target: Target{Type: TargetExtension, Address: to}}, true
 		}
 		return resolved{}, false

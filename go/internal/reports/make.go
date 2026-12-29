@@ -54,7 +54,7 @@ func (m *Module) make(w wanted, done func(reportdoc.Report)) {
 		return
 	}
 	core.Go(m.c, "reports.tokens", countTimeout, core.CountTokens(m.c, from, to),
-		func(ctx context.Context, count core.Count) ([]reportdoc.Counted, error) { return count(ctx) },
+		func(ctx context.Context, count reportdoc.Count) ([]reportdoc.Counted, error) { return count(ctx) },
 		func(rows []reportdoc.Counted, err error) {
 			if err != nil {
 				reason := logx.CodeOf(err)

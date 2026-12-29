@@ -1,6 +1,7 @@
 package reports_test
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
+	"nestbox/internal/manifest"
 )
 
 const day = 24 * time.Hour
@@ -63,7 +65,7 @@ func TestTheFirstReportComesAtOnceWithTheWeekBeforeAndThenOneEveryInterval(t *te
 			t.Errorf("the hour %s was given %d times", h, n)
 		}
 	}
-	if n := w.note("ship"); n.TakenAt == nil || n.NextAt == nil || !n.NextAt.Equal(begin.Add(4*time.Hour)) || w.state("ship") != "ok " {
+	if n := w.note("ship"); n.LastAt == nil || n.NextAt == nil || !n.NextAt.Equal(begin.Add(4*time.Hour)) || w.state("ship") != "ok " {
 		t.Fatalf("the list: %+v, %s", n, w.state("ship"))
 	}
 }
@@ -261,6 +263,28 @@ func TestTheOutcomeOfTheTryAfterAChangeIsAnswered(t *testing.T) {
 	}
 	if !tried.Taken || tried.Reason != "" {
 		t.Fatalf("taken: %+v", tried)
+	}
+}
+
+// Nobody tells of a change by hand: the next report and one asked for go by the files.
+func TestAnExtensionRemovedOrTurnedOffByHandIsGivenNothing(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.choose("ship", true, time.Hour)
+	w.choose("log", true, time.Hour)
+	if err := extension.Remove(w.Layout, "ship"); err != nil {
+		t.Fatal(err)
+	}
+	if err := extension.Save(w.Layout, "log", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(w.Layout.Home, "log")},
+		Report: &manifest.ReportChoice{Every: time.Hour}}); err != nil {
+		t.Fatal(err)
+	}
+	if r := w.Call(coretest.Terminal(), true, extension.OpReportSend, extension.ReportSendArgs{Extension: "log"}); r.OK || r.Error.Code != "report_off" {
+		t.Errorf("one asked for after it was turned off: %+v", r)
+	}
+	w.Advance(3 * time.Hour)
+	if len(w.given["ship"]) != 1 || len(w.given["log"]) != 1 {
+		t.Errorf("%d and %d given", len(w.given["ship"]), len(w.given["log"]))
 	}
 }
 

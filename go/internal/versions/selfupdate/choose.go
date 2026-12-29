@@ -3,12 +3,9 @@ package selfupdate
 import (
 	"context"
 	"errors"
-	"os"
 	"slices"
 
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
-	"nestbox/internal/layout"
 	"nestbox/internal/releases"
 )
 
@@ -151,7 +148,7 @@ func (in checkIn) reader() func(context.Context, releases.Release) (releases.Con
 // as it stands, the data goes by way of the highest release that does.
 func byWay(ctx context.Context, in checkIn, read func(context.Context, releases.Release) (releases.Contents, error),
 	list []releases.Release, target releases.Contents) (*conversion, error) {
-	w := &conversion{Target: target, Extensions: anyExtension(in.lay)}
+	w := &conversion{Target: target, Extensions: len(in.exts.Found()) > 0}
 	data := in.running // the data is as this version writes it
 	for releases.ValidVersion(data) && releases.Compare(data, target.Info.ConvertsFrom) < 0 {
 		next := ""
@@ -181,20 +178,6 @@ func byWay(ctx context.Context, in checkIn, read func(context.Context, releases.
 		data = next
 	}
 	return w, nil
-}
-
-// anyExtension says whether an extension is installed, whether or not its
-// manifest can be read.
-func anyExtension(lay layout.Layout) bool {
-	entries, err := os.ReadDir(lay.Extensions())
-	if err != nil {
-		return false
-	}
-	var names []string
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	return len(extension.Clashes(lay, names)) > 0
 }
 
 // conversionFound opens the notice of a release that waits for the user. An

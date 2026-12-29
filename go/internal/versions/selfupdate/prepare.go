@@ -12,9 +12,7 @@ import (
 	"syscall"
 
 	"nestbox/internal/clock"
-	"nestbox/internal/extension"
 	"nestbox/internal/layout"
-	"nestbox/internal/manifest"
 	"nestbox/internal/proc"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
@@ -83,11 +81,7 @@ func (x resting) line(to string) string {
 func (in prepareIn) resting(words []string) []resting {
 	exe := in.lay.NestboxExe(in.w.Target.Version)
 	var out []resting
-	for _, x := range extension.List(in.lay, manifest.ThisHost(in.running)) {
-		version := x.Record.Version
-		if x.Manifest != nil && x.Record.Source.Kind == extension.FromFolder {
-			version = x.Manifest.Version
-		}
+	for _, x := range in.exts.Found() {
 		var problems []string
 		if x.Dir == "" {
 			problems = []string{x.Problem} // its record names no folder to check
@@ -102,9 +96,9 @@ func (in prepareIn) resting(words []string) []resting {
 			problems = append(problems, named)
 		}
 		if len(problems) > 0 {
-			r := resting{Extension: switchlog.Extension{Name: x.Name, Version: version, Problems: problems}, taken: taken}
-			if x.Record.Source.Kind == extension.FromFolder {
-				r.folder = textfmt.HomePath(x.Record.Source.Address, in.lay.Home)
+			r := resting{Extension: switchlog.Extension{Name: x.Name, Version: x.Version, Problems: problems}, taken: taken}
+			if x.InPlace != "" {
+				r.folder = textfmt.HomePath(x.InPlace, in.lay.Home)
 			}
 			out = append(out, r)
 		}

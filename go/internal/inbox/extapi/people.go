@@ -9,9 +9,9 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/messaging"
-	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
@@ -43,6 +43,7 @@ func Start(c core.Core, side Side) {
 	c.Handle(extension.OpAPIProgress, s.progressOp)
 	c.Handle(extension.OpDelivery, s.deliveryOp)
 	c.Handle(OpTargets, s.targetsOp)
+	core.Extensions(c).CountTargets(s.count)
 }
 
 func badArgs(call *core.Call, format string, a ...any) {
@@ -50,8 +51,8 @@ func badArgs(call *core.Call, format string, a ...any) {
 }
 
 // Inboxes are the installed inbox extensions that carry messages to people.
-func Inboxes(lay layout.Layout) []extension.InboxExtension {
-	return slices.DeleteFunc(extension.InboxExtensions(lay), func(x extension.InboxExtension) bool {
+func Inboxes(known installed.Known) []extension.InboxExtension {
+	return slices.DeleteFunc(known.Inboxes(), func(x extension.InboxExtension) bool {
 		return !x.Inbox.Carries(manifest.KindPerson)
 	})
 }
@@ -101,6 +102,22 @@ func Registered(tx *store.Tx) (map[string][]extension.Person, error) {
 	return out, rows.Err()
 }
 
+// count is how many targets each extension registered, by their scheme.
+func (s *service) count() map[string]map[string]int {
+	out := map[string]map[string]int{}
+	err := s.c.Tx(func(tx *store.Tx) error {
+		all, err := Registered(tx)
+		for name, people := range all {
+			out[name] = map[string]int{manifest.KindPerson: len(people)}
+		}
+		return err
+	})
+	if err != nil {
+		s.c.Log().WarnErr("inbox.people", logx.Code(err, "db_read"), "the people could not be counted")
+	}
+	return out
+}
+
 // peopleOp takes an inbox extension's list of people.
 func (s *service) peopleOp(call *core.Call) {
 	var a extension.PeopleArgs
@@ -108,7 +125,12 @@ func (s *service) peopleOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	x, ok := extension.SendingOf(s.c.Layout(), a.From)
+	call.Later()
+	core.Extensions(s.c).Fresh(a.From, func() { s.people(call, a) })
+}
+
+func (s *service) people(call *core.Call, a extension.PeopleArgs) {
+	x, ok := core.Extensions(s.c).Sending(a.From)
 	switch {
 	case !ok || !x.Holds(a.Credential):
 		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("No installed extension %q "+
@@ -119,7 +141,7 @@ func (s *service) peopleOp(call *core.Call) {
 			"extension: its manifest has no inbox. Nothing was changed.", a.From)})
 		return
 	}
-	if why := extension.Silent(s.c.Layout(), s.c.Version(), a.From); why != "" {
+	if why := core.Extensions(s.c).Silent(a.From); why != "" {
 		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Extension %s cannot be used "+
 			"now: %s; nothing was changed.", a.From, why)})
 		return
@@ -173,13 +195,18 @@ func (s *service) progressOp(call *core.Call) {
 		badArgs(call, "state: %q is none of %s.", a.State, strings.Join(extension.ProgressStates, ", "))
 		return
 	}
+	call.Later()
+	core.Extensions(s.c).Fresh(a.From, func() { s.progress(call, a) })
+}
+
+func (s *service) progress(call *core.Call, a extension.ProgressArgs) {
 	notAllowed := &api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Message %s was not handed "+
 		"to extension %s; nothing was changed.", a.ID, a.From)}
-	if x, ok := extension.SendingOf(s.c.Layout(), a.From); !ok || !x.Holds(a.Credential) || x.Inbox == nil {
+	if x, ok := core.Extensions(s.c).Sending(a.From); !ok || !x.Holds(a.Credential) || x.Inbox == nil {
 		call.Fail(notAllowed)
 		return
 	}
-	if why := extension.Silent(s.c.Layout(), s.c.Version(), a.From); why != "" {
+	if why := core.Extensions(s.c).Silent(a.From); why != "" {
 		call.Fail(&api.Error{Code: "not_allowed", Exit: api.ExitNotAllowed, Message: fmt.Sprintf("Extension %s cannot be used "+
 			"now: %s; nothing was changed.", a.From, why)})
 		return
@@ -233,9 +260,20 @@ type TargetRow struct {
 
 // targetsOp lists whom a session can write to.
 func (s *service) targetsOp(call *core.Call) {
+	call.Later()
+	core.Extensions(s.c).Listed("", func(rows []extension.Listed, err error) {
+		if err != nil {
+			call.FailErr(logx.Code(err, "file_read"))
+			return
+		}
+		s.targets(call, rows)
+	})
+}
+
+func (s *service) targets(call *core.Call, listed []extension.Listed) {
 	out := TargetsReply{Host: s.c.Host(), Extensions: []TargetsCarrier{}, Rows: []TargetRow{}}
 	var all map[string][]extension.Person
-	list := Inboxes(s.c.Layout())
+	list := Inboxes(core.Extensions(s.c))
 	err := s.c.Tx(func(tx *store.Tx) error {
 		folders, err := s.side.Folders(tx)
 		if err != nil {
@@ -254,10 +292,9 @@ func (s *service) targetsOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	listed := extension.ListAll(s.c.Layout(), manifest.ThisHost(s.c.Version()))
 	for _, x := range list {
 		c := TargetsCarrier{Name: x.Name, State: "problem", Service: "-"}
-		for _, e := range listed.Extensions {
+		for _, e := range listed {
 			if e.Name == x.Name {
 				c.State = e.State
 				if e.Service != nil {

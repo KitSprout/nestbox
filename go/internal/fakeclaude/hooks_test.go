@@ -29,7 +29,7 @@ func TestAMatcherTakesTheNamesOrTheExpressionItHolds(t *testing.T) {
 		{"Stop", "anything", "", true}, // it has nothing to hold it against
 	} {
 		in := map[string]any{matched[c.event]: c.value}
-		if got := (HookOn{c.event, c.matcher}).takes(c.event, in); got != c.want {
+		if got := (HookOn{Event: c.event, Matcher: c.matcher}).takes(c.event, in); got != c.want {
 			t.Errorf("%s with the matcher %q takes %q: %v", c.event, c.matcher, c.value, got)
 		}
 	}
@@ -89,7 +89,7 @@ func TestWhatIsRegisteredWithoutAFileThatNamesAHook(t *testing.T) {
 	if got := readHooks(`{"disableAllHooks":false}`, "", everyHook); len(got) != len(everyHook) {
 		t.Errorf("none named: %v", got)
 	}
-	if got := readHooks(`{"hooks":{"Stop":[{"matcher":"x"}]}}`, "", everyHook); len(got) != 1 || got[0] != (HookOn{"Stop", "x"}) {
+	if got := readHooks(`{"hooks":{"Stop":[{"matcher":"x"}]}}`, "", everyHook); len(got) != 1 || got[0] != (HookOn{Event: "Stop", Matcher: "x"}) {
 		t.Errorf("one named: %v", got)
 	}
 }

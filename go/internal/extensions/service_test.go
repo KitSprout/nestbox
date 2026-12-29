@@ -89,19 +89,26 @@ func (w *world) add(rec extension.Record) {
 }
 
 func (w *world) changed() {
-	w.c.Notify(core.NotifyExtensionChanged, "pinger")
+	core.Extensions(w.c).Changed("pinger")
 	w.Settle()
 }
 
 func (w *world) listed() extension.Listed {
 	w.t.Helper()
-	for _, e := range extension.ListAll(w.Layout, manifest.ThisHost("1.0.0")).Extensions {
-		if e.Name == "pinger" {
-			return e
-		}
+	var l extension.Listing
+	w.Decode(w.Call(coretest.Terminal(), true, extension.OpList, extension.ListArgs{Extension: "pinger"}), &l)
+	if len(l.Rows) != 1 {
+		w.t.Fatalf("pinger is not listed: %+v", l)
 	}
-	w.t.Fatal("pinger is not listed")
-	return extension.Listed{}
+	return l.Rows[0]
+}
+
+// lines are what the last run of its service that ended by itself printed.
+func (w *world) lines() []string {
+	if end := extension.ReadServiceNote(w.Layout, "pinger").LastEnd; end != nil {
+		return end.Lines
+	}
+	return nil
 }
 
 func TestABackgroundServiceRunsUnderTheKeeperApartFromTheFolders(t *testing.T) {
@@ -167,7 +174,7 @@ func TestABackgroundServiceThatKeepsEndingIsAProblemUntilARunLasts(t *testing.T)
 		t.Fatalf("the state is %s: %s", e.State, e.Reason)
 	}
 	end := e.Service.LastEnd
-	if end == nil || end.ExitCode == nil || *end.ExitCode != 2 || !slices.Equal(end.Lines, []string{"refused: bad token"}) {
+	if end == nil || end.ExitCode == nil || *end.ExitCode != 2 || !slices.Equal(w.lines(), []string{"refused: bad token"}) {
 		t.Fatalf("the last end is %+v", end)
 	}
 	if e.Service.State != extension.ServiceRunning {
@@ -176,7 +183,7 @@ func TestABackgroundServiceThatKeepsEndingIsAProblemUntilARunLasts(t *testing.T)
 	// The record outlives the keeper's buffer.
 	w.RestartKeeper()
 	w.Settle()
-	if e := w.listed(); e.Service.LastEnd == nil || len(e.Service.LastEnd.Lines) != 1 {
+	if e := w.listed(); e.Service.LastEnd == nil || len(w.lines()) != 1 {
 		t.Errorf("after a restart of the keeper the last end is %+v", e.Service.LastEnd)
 	}
 	w.Advance(10 * time.Minute)
@@ -454,7 +461,7 @@ func TestAChangeOfTheFoldersEnvironmentRestartsNoService(t *testing.T) {
 	if sp, _ := w.c.Facts().Spec(ipc.Folder("entry")); !slices.Contains(sp.Env, "PLUGIN=1.0.1") {
 		t.Fatalf("the entry's spec did not change: %v", sp.Env)
 	}
-	w.c.Notify(core.NotifyExtensionChanged, "other") // another extension was set
+	core.Extensions(w.c).Changed("other") // another extension was set
 	w.Settle()
 	w.Restart() // and the warden was updated
 	w.Settle()
@@ -543,7 +550,7 @@ func TestAServiceThatCannotBeStartedSaysSoNotWhatAnEarlierRunPrinted(t *testing.
 		t.Errorf("after a refused start the service's reason is %q", e.Service.Reason)
 	}
 	e := w.listed()
-	if end := e.Service.LastEnd; end == nil || !end.Refused() || len(end.Lines) != 0 {
+	if end := e.Service.LastEnd; end == nil || !end.Refused() || len(w.lines()) != 0 {
 		t.Fatalf("the last end is %+v", end)
 	}
 	if e.State != "problem" || !strings.HasSuffix(e.Reason, "keeps ending: its program could not be started") {

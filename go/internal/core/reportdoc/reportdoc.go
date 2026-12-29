@@ -3,7 +3,11 @@
 // module that keeps it, through the core.
 package reportdoc
 
-import "time"
+import (
+	"context"
+	"errors"
+	"time"
+)
 
 // Schema is the version of the report's form, and Kind its kind, by which a
 // program tells it from an item of the inbox.
@@ -167,3 +171,9 @@ type Counted struct {
 	Organization string // the hash of the organisation's id; "" when not known
 	Tokens
 }
+
+// Count counts the tokens of the hours of a period. It runs in a worker.
+type Count func(ctx context.Context) ([]Counted, error)
+
+// ErrNoCounter is the error of a count when no module contributed one.
+var ErrNoCounter = errors.New("no module counts the tokens")
