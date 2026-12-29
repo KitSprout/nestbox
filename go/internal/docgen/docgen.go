@@ -660,6 +660,9 @@ func limits(decls []*decl.Decl) string {
 					where += ", only while running as root"
 				}
 			}
+			if l.AtTimes {
+				where += ", while the status lists it"
+			}
 			rows = append(rows, []string{mono(l.Name), where, cell(l.Text)})
 		}
 	}

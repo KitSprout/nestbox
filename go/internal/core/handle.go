@@ -58,7 +58,7 @@ func (h *handle) Limits() []decl.Limit {
 	var out []decl.Limit
 	for _, d := range h.w.decls {
 		for _, l := range d.Limits() {
-			if l.AsRoot && !h.w.asRoot() {
+			if l.AsRoot && !h.w.asRoot() || l.AtTimes {
 				continue
 			}
 			if len(l.Environments) == 0 || slices.Contains(l.Environments, h.w.env.String()) {
