@@ -275,11 +275,11 @@ func TestAVersionNoLongerWantedHurriesNothing(t *testing.T) {
 	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 		t.Fatal("a busy folder was switched")
 	}
-	e.w.c.Publish(facts.SetRestartBlock("backup", true)) // so that nothing is switched at once
+	e.w.jobs.Set("backup", true) // so that nothing is switched at once
 	got := e.ask(newV)
 	e.m.WantNone()
 	e.Settle()
-	e.w.c.Publish(facts.SetRestartBlock("backup", false))
+	e.w.jobs.Set("backup", false)
 	e.Settle()
 	if len(*got) != 0 || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 		t.Errorf("%q, a runs %s", *got, e.exeOf("a"))

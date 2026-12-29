@@ -98,9 +98,11 @@ func (r *rolling) wantReturned(stage, code string, bad bool) *switchlog.Journal 
 	if m := r.hello(); m.Version != harnessVersion {
 		r.t.Errorf("the keeper that goes on: %+v", m)
 	}
-	if got := r.wardenExes(); got[len(got)-1] != ownExe(r.t) {
-		r.t.Errorf("the wardens started: %q", got)
-	}
+	own := ownExe(r.t)
+	eventually(r.t, "the record of its own warden", func() bool { // written after the hello, which is there before
+		got := r.wardenExes()
+		return got[len(got)-1] == own
+	})
 	mustAlive(r.t, "after the way back", r.up...)
 	if resolved(r.t, r.layout.Bin()) != ownExe(r.t) || len(r.execs) != 0 {
 		r.t.Error("bin/nestbox or the keeper has changed")

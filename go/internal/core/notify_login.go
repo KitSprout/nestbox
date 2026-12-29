@@ -13,10 +13,6 @@ const (
 	// NotifyLoginRead is sent, with a LoginRead, when a read of the login ended,
 	// however it did.
 	NotifyLoginRead = "login_read"
-	// NotifyUsageRead is sent with true when a usage read through Claude
-	// Code starts and false when it ended, so a login renewal does not begin
-	// while a read that may rewrite the login runs.
-	NotifyUsageRead = "usage_read"
 	// NotifyUsageKept is sent when a reading of the usage was recorded.
 	NotifyUsageKept = "usage_kept"
 )

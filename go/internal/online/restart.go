@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
@@ -168,7 +169,7 @@ func (m *Module) restartAll(call *core.Call, a RestartArgs) {
 		"by", by, "now", a.Now, "folders", n, "at", m.c.Now().Format(time.RFC3339))
 	m.exiting = true
 	m.c.Exit()
-	m.reply(call, RestartReply{Short: restartAllName, Now: a.Now, All: true, Folders: n, Unshown: unshown, EndsJob: f.RestartBlocked()})
+	m.reply(call, RestartReply{Short: restartAllName, Now: a.Now, All: true, Folders: n, Unshown: unshown, EndsJob: core.JobRuns(m.c, jobs.LoginRenewal, jobs.Backup)})
 }
 
 // resumeAll carries out, at once, the restarts of every folder a warden

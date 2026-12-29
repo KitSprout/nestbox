@@ -83,6 +83,7 @@ func (m *Part) keeperMessage(msg ipc.Message) {
 		m.resume()
 		m.heldCheck()
 		m.goOn()
+		m.tellJobs()
 	}
 }
 
@@ -214,7 +215,7 @@ func (m *Part) advance() {
 	if !m.mayProceed() {
 		return
 	}
-	if v := m.wardenWaits; v != "" && !f.RestartBlocked() && (!m.off() || m.st.Forced == v) {
+	if v := m.wardenWaits; v != "" && m.jobBefore() == "" && (!m.off() || m.st.Forced == v) {
 		m.upgradeWarden(m.wardenWaits, m.wardenRetry)
 	}
 	// A conversion that stands, or that the keeper is asked for, brings its
@@ -359,7 +360,7 @@ func (m *Part) endingVersion(folder string) (v string, known bool) {
 // restart would cut short is under way.
 func (m *Part) immediate() bool {
 	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || m.optsFor(m.c.Version()).Now) &&
-		!m.c.Facts().RestartBlocked()
+		m.jobBefore() == ""
 }
 
 // askUpdate keeps update now's options for the check that answers it, one
@@ -561,7 +562,7 @@ func (m *Part) keeperUpgrade(k facts.KeeperInfo) {
 	if x := m.vers[v]; x != nil && x.State == items.Bad {
 		return
 	}
-	if m.c.Facts().RestartBlocked() || !m.immediate() && !m.c.Servers().KeeperIdle() {
+	if m.jobBefore() != "" || !m.immediate() && !m.c.Servers().KeeperIdle() {
 		if m.st.KeeperWaitSince.IsZero() {
 			m.st.KeeperWaitSince = clock.Calendar(m.c.Now()) // told after days
 			m.saveState()
@@ -579,7 +580,7 @@ func (m *Part) keeperUpgrade(k facts.KeeperInfo) {
 		}
 		return
 	}
-	m.keeperAsked = true
+	m.keeperAsked, m.keeperRefused = true, false
 	retry := m.keeperRetry
 	m.keeperRetry = false
 	m.c.Log().Info("nestbox.upgrade", "the folders are idle: asking the keeper to trial the new keeper", "version", v,
@@ -588,6 +589,8 @@ func (m *Part) keeperUpgrade(k facts.KeeperInfo) {
 		TrialTime: m.trialTime(v)},
 		func(r ipc.Message) {
 			if r.Refused() {
+				m.keeperRefused = true
+				m.tellJobs()
 				m.c.Log().Warn("nestbox.upgrade", "keeper_refused", "the keeper refused the keeper trial",
 					"version", v, "code", r.Code, "error", r.Error)
 				if r.Code == ipc.CodeBadVersion {
@@ -595,4 +598,5 @@ func (m *Part) keeperUpgrade(k facts.KeeperInfo) {
 				}
 			}
 		})
+	m.tellJobs()
 }

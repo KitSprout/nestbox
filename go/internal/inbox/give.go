@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/inbox/text"
@@ -39,17 +40,20 @@ func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	default:
 		return hooktext.Piece{}
 	}
-	var due bool
+	var due, tells bool
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := m.read(tx, nil)
 		if err == nil {
-			due = len(v.due(r, t)) > 0
+			due, tells = len(v.due(r, t)) > 0, r.Event == eventTurnStart && !r.Login && v.tells(r.Session, t)
 		}
 		return err
 	})
 	if err != nil {
 		m.c.Log().WarnErr("inbox.deliver", logx.Code(err, "db_read"), "what waits for a session could not be read")
 		return hooktext.Piece{}
+	}
+	if tells && !due {
+		records.AfterLogin(m.c, func() {}) // so that the account in use is known by the end of the turn; nothing waits for it
 	}
 	if !due && r.Event == eventTurnStart && t.own == "" {
 		return hooktext.Piece{}
@@ -270,6 +274,10 @@ func (m *Module) delivered(call *core.Call) {
 	var a DeliveredArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
+		return
+	}
+	if notice.Hears(a.Event) {
+		m.noticed(call, a.ID)
 		return
 	}
 	at, known := m.talkOf(session).texts[a.ID]

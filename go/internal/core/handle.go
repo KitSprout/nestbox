@@ -213,13 +213,13 @@ func (h *handle) writes(f facts.Fact) bool {
 	return true
 }
 
-// Publish writes a fact this module owns. Busy and the restart block have no one writer: it is the
+// Publish writes a fact this module owns. Busy has no one writer: it is the
 // "or" of its sources, and a change of it runs the actions waiting for idle.
 // A folder's enabled fact, or its removal, changes the keeper's desired
 // state; a removal also drops the folder's holds.
 func (h *handle) Publish(u facts.Update) {
 	f := u.Fact()
-	if f == 0 || f != facts.Fact(facts.FactBusy) && f != facts.FactRestartBlock && !h.writes(f) {
+	if f == 0 || f != facts.Fact(facts.FactBusy) && !h.writes(f) {
 		return
 	}
 	c := h.w.facts.Apply(u)

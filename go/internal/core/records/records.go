@@ -87,6 +87,8 @@ type Delivery struct {
 	// Turns says that nestbox begins turns there by itself, with a line of its own
 	// that the sessions have to take.
 	Turns bool
+	// Below says that nestbox shows the user something there below an answer.
+	Below bool
 }
 
 // DeliveryOf is what is set to come into the sessions of the folder; nothing when no

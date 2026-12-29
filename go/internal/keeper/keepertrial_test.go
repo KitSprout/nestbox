@@ -938,9 +938,11 @@ func TestStopDuringKeeperUpgradeWins(t *testing.T) {
 		c.Exec = func(string, []string, []string) error { execs.Add(1); return nil }
 	})
 	h.hello()
-	slow := "trap 'while [ ! -f " + flag + " ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; exit 0' INT; while kill -0 $PPID 2>/dev/null; do sleep 0.05; done"
+	up := filepath.Join(l.Home, "a-is-up") // once its trap is set: without it the interrupt ends it at once
+	slow := "trap 'while [ ! -f " + flag + " ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; exit 0' INT; echo up > " + up + "; while kill -0 $PPID 2>/dev/null; do sleep 0.05; done"
 	h.send(ipc.Message{Type: ipc.TypeSetState, ID: "1", Specs: []ipc.LaunchSpec{shSpec("a", slow)}})
 	h.waitState("a", ipc.StateRunning)
+	waitLaunches(t, up, 1)
 	if r := h.upgradeKeeper("u", nk.exe, "0.2.0"); !r.OK {
 		t.Fatalf("upgrade_keeper refused: %s", r.Error)
 	}

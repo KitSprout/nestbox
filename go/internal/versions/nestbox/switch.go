@@ -6,6 +6,8 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
@@ -32,35 +34,57 @@ type SwitchArgs struct {
 // the keeper took the switch over.
 type SwitchReply struct{}
 
-// The jobs that may not be cut short, by the names an answer gives them.
-const (
-	jobLoginRenewal = "login_renewal"
-	jobUsageRead    = "usage_read"
-)
+// jobBefore names a job of another module that the end of this warden would cut short, ""
+// for none.
+func (m *Part) jobBefore() string {
+	if jobs := core.Jobs(m.c); len(jobs) > 0 {
+		return jobs[0].Name
+	}
+	return ""
+}
 
-// blockers are the names of the jobs by the module that runs them, where the
-// two differ.
-var blockers = map[string]string{"login": jobLoginRenewal}
+// onTrial says whether a new warden or keeper is on trial, or the keeper was asked for one:
+// its end replaces this warden.
+func (m *Part) onTrial() bool {
+	k := m.c.Facts().Keeper()
+	return k.KnownGoodWarden != "" && k.KnownGoodWarden != m.c.Version() || k.Trial != nil && k.Trial.Version == k.Version ||
+		m.keeperAsked && !m.keeperRefused
+}
 
 // jobUnderWay names a job that the end of this warden would cut short, "" for
 // none. A switch that the journal names is the keeper's to refuse.
 func (m *Part) jobUnderWay() string {
-	f := m.c.Facts()
-	for _, by := range f.RestartBlockers() {
-		if job := blockers[by]; job != "" {
-			return job
-		}
-		return by
+	if job := m.jobBefore(); job != "" {
+		return job
 	}
-	if m.readsUsage {
-		return jobUsageRead
-	}
-	k := f.Keeper()
-	onTrial := k.KnownGoodWarden != "" && k.KnownGoodWarden != m.c.Version() || k.Trial != nil && k.Trial.Version == k.Version
-	if f.Switching() == nil && (onTrial || m.keeperAsked) {
-		return core.JobSwitch
+	if m.c.Facts().Switching() == nil && m.onTrial() {
+		return jobs.Switch
 	}
 	return ""
+}
+
+// jobs is the switch of nestbox under way that would cut another job short: not while it
+// waits for idle folders, which lets one run.
+func (m *Part) jobs() []jobs.Job {
+	switch f := m.c.Facts(); {
+	case f.JobsWait():
+		j := f.Switching()
+		return []jobs.Job{{Name: jobs.Switch, Since: j.Since[j.Stage].Time}}
+	case f.Switching() != nil:
+	case f.Keeper().State == facts.KeeperUnknown: // it has not said yet whether this warden is on trial
+		return []jobs.Job{{Name: jobs.Switch, Since: m.started}}
+	case m.onTrial() && !(f.Keeper().Trial != nil && f.Keeper().Trial.Stable): // a stable one replaces nothing any more
+		return []jobs.Job{{Name: jobs.Switch, Since: m.st.UpdatedAt}}
+	}
+	return nil
+}
+
+// tellJobs tells the other modules once a switch has begun or ended that they wait for.
+func (m *Part) tellJobs() {
+	if now := len(m.jobs()) > 0; now != m.jobTold {
+		m.jobTold = now
+		core.JobsChanged(m.c)
+	}
 }
 
 // switchCode is the code with which the keeper refused the switch it was handed;

@@ -274,6 +274,7 @@ func (*Module) Declare(d *decl.Decl) {
 				"minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running " +
 				"service restarts once, when it is idle, to use the new login. A service of another account than the " +
 				"new login's is not restarted, and the renewal names its folder.\n\n" +
+				"While a new nestbox is on trial or being switched to, the renewal begins once that has ended.\n\n" +
 				"If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it " +
 				"cannot be copied first.",
 			Synopsis: "nestbox login renew", Kind: decl.CommandAction,

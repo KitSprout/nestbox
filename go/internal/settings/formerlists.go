@@ -516,7 +516,7 @@ func FormerHost(files map[File][]byte, own []OwnList, sender func(string) string
 		if !every {
 			w.Notice = append(w.Notice, Field{"codes", listText(codes)})
 		}
-		tell(eventsNotice, fmt.Sprintf("Open events are no longer given to the sessions: nestbox shows them to you at the end of your turn in %s, "+
+		tell(eventsNotice, fmt.Sprintf("Open events are no longer given to the sessions: nestbox shows them to you in your turns in %s, "+
 			"each once (%s).", placesText(told), eventsNotice))
 	}
 	return w, notes

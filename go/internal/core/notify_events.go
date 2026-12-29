@@ -12,3 +12,7 @@ type EventAcknowledged struct {
 	Folder string
 	Key    string
 }
+
+// NotifyEventsListed is sent, with its id, once a session of a service was given a list of
+// the events, by its tool or by a command that it runs.
+const NotifyEventsListed = "events_listed"
