@@ -261,6 +261,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	} else {
 		m.dist = d
 	}
+	m.takeInstalled()
 	c.Contribute(core.SpecPart(m.spec))
 	c.Contribute(core.StatusPart(m.status))
 	// For the other part too. A service on a version that failed goes back at once: its end

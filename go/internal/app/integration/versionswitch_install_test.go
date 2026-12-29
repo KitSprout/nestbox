@@ -394,3 +394,40 @@ func TestAVersionThatWasGoneBackFromIsNotTakenByItselfAgain(t *testing.T) {
 	o.onlineOn(newVersion)
 	o.sys.down()
 }
+
+// An install over the release before, whose services run a Claude Code that is too old for
+// this version: a newer one is fetched while they run, and each starts once, on both.
+// Without one that is new enough the install ends and changes nothing.
+func TestInstallBringsANewerClaudeCodeAlongWhereItNeedsOne(t *testing.T) {
+	before := releaseProgram(t)
+	scenario(t)
+	o, site := releaseOnOlderClaude(t, before, "web")
+	o.sys.down() // for the site
+	o.sys.up()
+	o.onlineOn(oldVersion)
+	o.look()
+	c := o.version(newVersion)
+	c.cmdEnv = append(slices.Clone(c.cmdEnv), o.extraEnv...)
+	c.termTime = 2 * patience
+	install := func() result {
+		out, code := c.onTerminal("install")
+		return result{stdout: unwrapped(stripEscapes(out)), code: code}
+	}
+	says(t, "without a newer one", install(), 1, saysChecking, "nestbox "+newVersion+" is not installed: ",
+		"it needs Claude Code ", olderClaude+" is in use: the newest on the channel latest is "+olderClaude, "nestbox "+oldVersion+" runs on")
+	o.sameServices("after an install that was refused")
+
+	site.SetChannel("latest", nextClaude)
+	says(t, "install", install(), 0, saysChecking, "Downloading Claude Code "+nextClaude, saysPlacing, saysCopying, saysStarting, saysInstalled)
+	j := o.journal()
+	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	if j.Claude == nil || j.Claude.From != olderClaude || j.Claude.To != nextClaude {
+		t.Errorf("the journal names %+v", j.Claude)
+	}
+	o.startedOnceOn(newVersion)
+	o.onClaude(nextClaude)
+	if n := len(o.openEvents("claude_unavailable")); n != 0 {
+		t.Errorf("%d events are open", n)
+	}
+	o.sys.down()
+}

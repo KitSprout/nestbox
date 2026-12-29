@@ -55,6 +55,17 @@ func installSite(getenv func(string) string, test bool, clk clock.Clock) (*relea
 	return releases.New(cfg)
 }
 
+// installClaudeSite is the site that an install fetches Claude Code from: the official one,
+// or in the test build the stand-in that the variables name.
+func installClaudeSite(getenv func(string) string, test bool, lay layout.Layout, clk clock.Clock) (*download.Source, error) {
+	cfg, ok := claudeSiteOf(getenv)
+	if !test || !ok {
+		return download.Official(lay, clk, nil)
+	}
+	cfg.Layout, cfg.Clock = lay, clk
+	return download.New(cfg)
+}
+
 // installFormsFor looks at the forms of the data on this host for a program that reads
 // each up to the number in reads; a form that it does not name it does not use. What it
 // converts the data by, its release says.

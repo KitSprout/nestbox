@@ -81,6 +81,9 @@ func (s *Source) Install(ctx context.Context, m Manifest) (Installed, error) {
 	return s.InstallThen(ctx, m, nil)
 }
 
+// Size is how many bytes the executable of m for this platform holds, 0 for none.
+func (s *Source) Size(m Manifest) int64 { return m.Platforms[s.platform].Size }
+
 // InstallThen is Install that also runs then, when not nil, on the version
 // in place before it lets go of the install lock: whoever deletes from the
 // versions folder works under that lock, so nothing deletes the version

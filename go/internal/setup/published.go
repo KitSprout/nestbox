@@ -310,22 +310,35 @@ func (st *state) mend(ctx context.Context, t *published) error {
 }
 
 // lockTarget takes the lock of the versions folder, as LockVersions does, with every
-// fetched release there: nothing names one before the journal of its switch does, so a
-// sweep of the running warden may have taken it, and it is fetched once more.
+// fetched release and the Claude Code that comes along there: nothing names one before the
+// journal of its switch does, so a sweep of the running warden may have taken it, and it
+// is fetched once more.
 func (st *state) lockTarget(ctx context.Context) (release func(), err error) {
 	for range 2 {
-		if release, err = st.program().LockVersions(ctx); err != nil || st.target == nil {
+		if release, err = st.program().LockVersions(ctx); err != nil || st.allFetched() {
 			return release, err
 		}
-		if !slices.ContainsFunc(st.target.fetch, func(c releases.Contents) bool { return !fileExists(st.cfg.Layout.NestboxExe(c.Version)) }) {
-			return release, nil
-		}
 		release()
-		if err := st.fetchAll(ctx, st.target); err != nil {
-			return nil, err
+		if st.target != nil {
+			if err := st.fetchAll(ctx, st.target); err != nil {
+				return nil, err
+			}
+		}
+		if st.along != nil {
+			if err := st.bringClaude(ctx, false); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return nil, &fs.PathError{Op: "open", Path: st.cfg.Layout.NestboxExe(st.cfg.Version), Err: os.ErrNotExist}
+}
+
+// allFetched says whether what this install has fetched for the switch is there.
+func (st *state) allFetched() bool {
+	if st.along != nil && !fileExists(st.cfg.Layout.ClaudeExe(st.along.To)) {
+		return false
+	}
+	return st.target == nil || !slices.ContainsFunc(st.target.fetch, func(c releases.Contents) bool { return !fileExists(st.cfg.Layout.NestboxExe(c.Version)) })
 }
 
 // convertsBy are the versions whose programs convert the data for j, in order.

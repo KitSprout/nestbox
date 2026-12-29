@@ -274,6 +274,7 @@ type state struct {
 	// target is the release that this install fetched; nil for the running program,
 	// whose version is program0.
 	target   *published
+	along    *switchlog.Claude // the Claude Code that comes along with the switch, nil for none
 	program0 string
 	// forms0 are the forms of the stored data for the running program.
 	forms0 func(ctx context.Context) (DataForms, error)
