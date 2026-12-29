@@ -39,6 +39,8 @@ const (
 	// checkWait is how long a check that falls due while one runs waits
 	// before it looks again.
 	checkWait = time.Minute
+	// sweepWait is how long the placing of a version waits for a sweep to end.
+	sweepWait = 10 * time.Second
 	// repairRetryAfter is the retry of a repair whose download did not match.
 	//
 	//nestbox:fixed repair_retry_after
@@ -390,7 +392,6 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	c.On(core.OnUpdate(m.update))
 	c.On(core.OnKeeper(m.keeperMessage))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.modeChanged(); m.scheduleCheck() }))
-	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.sweep() }))
 	c.On(core.OnService(facts.FactBusy, decl.RunsClaudeCode, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnService(facts.FactService, decl.RunsClaudeCode, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnFact(facts.FactKeeper, core.Act, func(facts.Change) { m.advance() }))

@@ -617,7 +617,7 @@ func Strings(name string, def []string, scope decl.Scope, opts ...Option) *Key[[
 }
 
 // Items is a list whose items are words (text) or tables, such as a list of
-// subscriptions written `["direct", { kind = "event", when = "start" }]`. The
+// delivery items written `[{ from = "docs", way = "next_turn" }]`. The
 // value is kept as TOML decodes it: each item a string or a map; what an
 // item may hold is checked by the declaration's Valid.
 func Items(name string, def []any, scope decl.Scope, opts ...Option) *Key[[]any] {

@@ -66,31 +66,6 @@ func (m *Module) account(w world, src Source, t resolved) string {
 // bySession says whether a session wrote it, one opened by hand included.
 func bySession(s Source) bool { return s.Type == SourceSession || s.Type == SourceFolder }
 
-// accounts are the accounts of the recorded sessions, by their ids.
-func (m *Module) accounts(tx *store.Tx) (map[string]string, error) {
-	sessions, err := core.Sessions(m.c, tx)
-	if err != nil && !errors.Is(err, core.ErrNoReader) {
-		return nil, err
-	}
-	out := map[string]string{}
-	for _, s := range sessions {
-		out[s.ID] = s.Organization
-	}
-	return out, nil
-}
-
-func (m *Module) accountOf(tx *store.Tx, session string) (string, error) {
-	all, err := m.accounts(tx)
-	return all[session], err
-}
-
-// sameAccount says whether a message may come into a session by itself, by the
-// accounts of both; one that is not known hinders nothing. A session goes on under
-// the account it was begun under when another one is logged in.
-func sameAccount(message, session string) bool {
-	return message == "" || session == "" || message == session
-}
-
 func refuseOtherAccount(to string) *Refusal {
 	return &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("Session %s belongs to another account than the one in use; "+
 		"nothing was sent.", to)}

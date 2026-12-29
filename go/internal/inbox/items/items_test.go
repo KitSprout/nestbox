@@ -160,9 +160,9 @@ func TestAnItemOfAnotherVersionTakesItselfOutAlone(t *testing.T) {
 		{table{"way": "manual", "content": "one_line"}, "content goes with way next_turn or automatic or scheduled, not with manual", true, true},
 		{table{"way": "ask_first", "content": "full"}, "content goes with way next_turn or automatic or scheduled, not with ask_first", true, true},
 		{table{"way": "automatic", "content": "summary"}, `content "summary" is not known: it is full or one_line`, true, true},
-		{table{"way": "next_turn", "session": "new"}, "a new session goes with way automatic or scheduled, not with next_turn", true, true},
-		{table{"way": "automatic", "session": "git"}, `session "git" is no session: it is an address such as git/3, <folder>/new or new`, true, true},
-		{table{"way": "automatic", "session": 3}, `session "3" is no session: it is an address such as git/3, <folder>/new or new`, true, true},
+		{table{"way": "next_turn", "session": "new"}, "session \"new\" is no session: it is an address such as git/3", true, true},
+		{table{"way": "automatic", "session": "git"}, `session "git" is no session: it is an address such as git/3`, true, true},
+		{table{"way": "automatic", "session": 3}, `session "3" is no session: it is an address such as git/3`, true, true},
 		{table{"way": "automatic", "task": "Answer."}, `no field "task" ` + fieldsAre, true, true},
 		{table{"way": "automatic", "colour": "red"}, `no field "colour" ` + fieldsAre, true, true},
 		{"messages", "an item is a table", true, false},
@@ -184,7 +184,7 @@ func TestAnItemOfAnotherVersionTakesItselfOutAlone(t *testing.T) {
 		{table{"way": "automatic", "from": []any{"schedule:morning", "person:kim"}}, `from "schedule:morning" is not known: it is a folder, a session such as git/3, ` +
 			`extension:<name> or the address of an extension's target`, false, true},
 	} {
-		if err := Check("", c.item, Known{Hosts: hosts}); err == nil || err.Error() != c.refused {
+		if err := Check("", c.item, Known{Hosts: hosts, New: true}); err == nil || err.Error() != c.refused {
 			t.Errorf("%v is refused with %v\nwant %s", c.item, err, c.refused)
 		}
 		last := table{"way": "next_turn"}
@@ -203,7 +203,7 @@ func TestAnItemOfAnotherVersionTakesItselfOutAlone(t *testing.T) {
 }
 
 func TestAnItemNamesASessionThatIsThere(t *testing.T) {
-	k := Known{Hosts: hosts, Folders: []string{"git", "docs", "entry"}, Sessions: []string{"git/1", "git/3", "docs/1"}, Away: []string{"git/2"}}
+	k := Known{Hosts: hosts, Folders: []string{"git", "docs", "entry"}, Sessions: []string{"git/1", "git/3", "docs/1"}, Away: []string{"git/2"}, New: true}
 	for _, c := range []struct{ folder, session, refused string }{
 		{"", "git/3", ""},
 		{"", "studio/docs/1", ""},
@@ -214,8 +214,8 @@ func TestAnItemNamesASessionThatIsThere(t *testing.T) {
 		{"git", "new", ""},
 		{"git", "git/99", "there is no session git/99; it is one of git/1, git/3, git/new"},
 		{"", "docs/99", "there is no session docs/99; it is one of docs/1, docs/new"},
-		{"git", "docs/1", "session names one of docs, and in the list of git it is one of git/1, git/3, git/new"},
-		{"git", "docs/new", "session names one of docs, and in the list of git it is one of git/1, git/3, git/new"},
+		{"git", "docs/1", "session names one of docs; the list of git takes its own alone: it is one of git/1, git/3, git/new"},
+		{"git", "docs/new", "session names one of docs; the list of git takes its own alone: it is one of git/1, git/3, git/new"},
 		{"", "notes/1", `session names the folder "notes", which is not listed`},
 		{"", "notes/new", `session names the folder "notes", which is not listed`},
 		{"", "git/2", "the session git/2 belongs to another account, which is not in use"},
@@ -402,7 +402,7 @@ func TestTheContentAndTheRowsOfAWay(t *testing.T) {
 // An item whose session does not exist keeps what it matches and says so; one
 // of an account that is not in use stands and counts.
 func TestAListHeldAgainstTheSessionsThereAre(t *testing.T) {
-	k := Known{Hosts: hosts, Folders: []string{"git"}, Sessions: []string{"git/1"}, Away: []string{"git/2"}}
+	k := Known{Hosts: hosts, Folders: []string{"git"}, Sessions: []string{"git/1"}, Away: []string{"git/2"}, New: true}
 	l := Read("git", []any{
 		table{"way": "automatic", "content": "one_line", "session": "git/99"},
 		table{"way": "automatic", "session": "git/2"},
@@ -427,5 +427,28 @@ func TestAListHeldAgainstTheSessionsThereAre(t *testing.T) {
 	}
 	if it := Read("", []any{table{"way": "automatic", "session": "notes/new"}}, hosts).Against(k).Items[0]; it.Held != `session names the folder "notes", which is not listed` {
 		t.Errorf("%+v", it)
+	}
+}
+
+// While nestbox opens no session for messages, none can be named, no text offers it,
+// and an item that names one keeps its messages.
+func TestANewSessionIsNoneWhereNestboxOpensNone(t *testing.T) {
+	k := Known{Hosts: hosts, Folders: []string{"git", "docs"}, Sessions: []string{"git/1"}}
+	for _, c := range []struct{ folder, session, refused string }{
+		{"", "git/new", `session "git/new" is no session: it is an address such as git/3`},
+		{"git", "new", `session "new" is no session: it is an address such as git/3`},
+		{"", "git/99", "there is no session git/99; it is one of git/1"},
+		{"", "docs/1", "there is no session docs/1; docs has none yet"},
+		{"docs", "git/1", "session names one of git; the list of docs takes its own alone: docs has none yet"},
+	} {
+		for _, way := range []string{"automatic", "next_turn"} {
+			item := table{"way": way, "session": c.session}
+			if err := Check(c.folder, item, k); err == nil || err.Error() != c.refused {
+				t.Errorf("%s with %s: %v", c.session, way, err)
+			}
+		}
+		if it := Read(c.folder, []any{table{"way": "automatic", "session": c.session}}, hosts).Against(k).Items[0]; it.Way != Manual || it.Held != c.refused {
+			t.Errorf("%s, written by hand: %+v", c.session, it)
+		}
 	}
 }

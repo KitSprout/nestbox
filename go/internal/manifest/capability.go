@@ -21,9 +21,9 @@ var (
 			"Gets from the inbox, by running its program: {takes}"},
 		Rows: []decl.ExtensionRow{
 			{Label: "Sends messages to", Takes: "folders, the entry one of them", Default: "none: one has to be ticked", Writes: "messages.folders", When: "with `send`"},
-			{Label: "Message delivery", Takes: "`Manual`, `Next turn`, `Automatic`, `Ask first`", Default: "`Manual`", Writes: "messages.deliver.way", When: "with `send`"},
-			{Label: "Delivery timing", Takes: "`Immediately`, or every 15 minutes, 30 minutes or hour",
-				Default: "every 30 minutes with `Automatic`, immediately with `Ask first`", Writes: "messages.deliver.timing", When: "with `Automatic` and `Ask first`"},
+			{Label: "Message delivery", Takes: "`Manual`, `Next turn`, `Automatic`, `Scheduled`, `Ask first`", Default: "`Manual`", Writes: "messages.deliver.way", When: "with `send`"},
+			{Label: "Delivery timing", Takes: "every 15 minutes, 30 minutes or hour",
+				Default: "every 30 minutes", Writes: "messages.deliver.timing", When: "with `Scheduled`"},
 			{Label: "Its messages are", Takes: "information only, handled as the user writes there, or requests", Default: "information only", Writes: "messages.handling", When: "with `send`"},
 			{Label: "Claude can send it messages", Takes: "every folder, some folders, or no", Default: "every folder", Writes: "messages.senders", When: "with an entry of `kind` `message`"},
 			{Label: "Gets these events", Takes: "each code of the manifest, on or off", Default: "all on", Writes: "messages.events", When: "with an entry of `kind` `event`"},
@@ -92,7 +92,8 @@ var capabilities = []capability{
 			}
 			return "fetch needs messages.send, one line that says what the extension sends: what its program prints is written into the inbox"
 		}},
-	{of: ReportCapability, has: func(m *Manifest) bool { return m.Report != nil }, drop: func(m *Manifest) { m.Report = nil }, waits: all,
+	{of: ReportCapability, has: func(m *Manifest) bool { return m.Report != nil }, drop: func(m *Manifest) { m.Report = nil },
+		waits: func(m *Manifest) bool { return len(m.Report.Run) == 0 }, // the channel of a service takes it
 		needs: "service", why: func(m *Manifest) string {
 			if len(m.Report.Run) > 0 || m.channel() {
 				return ""

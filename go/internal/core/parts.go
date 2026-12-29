@@ -79,6 +79,25 @@ func SettingPart(fn func(key, folder string) string) Part {
 	return Part{func(h *handle) { h.w.settingParts = append(h.w.settingParts, fn) }}
 }
 
+// SettingCheck contributes why a value that somebody sets for a setting, now, cannot be
+// taken where it was was, both as TOML text; nil where it can. A value that stands in a
+// file is not asked about.
+func SettingCheck(fn func(key, folder, was, now string) error) Part {
+	return Part{func(h *handle) { h.w.settingChecks = append(h.w.settingChecks, fn) }}
+}
+
+// SettingRefused is the first reason that a module gives against a new value.
+func SettingRefused(c Core, key, folder, was, now string) error {
+	if h, ok := c.(*handle); ok {
+		for _, fn := range h.w.settingChecks {
+			if err := fn(key, folder, was, now); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // SettingSays joins what the modules say of a changed setting.
 func (h *handle) SettingSays(key, folder string) string {
 	var out []string

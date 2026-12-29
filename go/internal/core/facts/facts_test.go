@@ -55,3 +55,12 @@ func TestOneStartIsOneRunInEveryForm(t *testing.T) {
 		t.Error("a state without a process names a run")
 	}
 }
+
+func TestASessionInTheBackgroundIsNoneOfItsFoldersService(t *testing.T) {
+	f := NewTable()
+	f.Apply(SetSession("a", &Session{ID: "a", Folder: "web"}))
+	f.Apply(SetSession("b", &Session{ID: "b", Folder: "web", Background: true}))
+	if got := f.ServiceSessions("web"); len(got) != 1 || got[0] != "a" || len(f.Sessions("web")) != 2 {
+		t.Errorf("of the service %v, in all %v", got, f.Sessions("web"))
+	}
+}

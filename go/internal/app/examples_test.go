@@ -81,7 +81,11 @@ func TestEverySettingsExampleIsAValueItsKeyTakes(t *testing.T) {
 		for _, k := range d.Keys() {
 			for _, e := range k.Examples() {
 				args := words(e.Line)
-				if _, err := settings.ParseText(k, args[4]); args[4] != "" && err != nil {
+				value := args[4]
+				if value == "--add" { // one item of a list
+					value = "[" + args[5] + "]"
+				}
+				if _, err := settings.ParseText(k, value); value != "" && err != nil {
 					t.Errorf("%s: %v", e.Line, err)
 				}
 				if args[3] != k.Name() || !strings.HasSuffix(e.Doc, ".") || strings.Contains(e.Doc, ". ") {
@@ -169,8 +173,9 @@ func TestTheDetailsNameOnlyWhatExists(t *testing.T) {
 }
 
 // refusals are the words with an underscore that details name and that are
-// not events: reasons a message is refused for.
-var refusals = []string{"target_unknown", "needs_action"}
+// not events: reasons a message is refused for, and what an item of a delivery list can
+// say.
+var refusals = []string{"target_unknown", "needs_action", "next_turn", "ask_first", "content = \"one_line\""}
 
 // Every group of settings keys has its introduction, and none is left over
 // from keys that are gone.

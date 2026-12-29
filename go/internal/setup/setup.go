@@ -171,6 +171,10 @@ type Config struct {
 
 	// KeeperProcs reads which processes the keeper's state names; nil: none.
 	KeeperProcs func() stopping.KeeperProcs
+	// StopSessions ends the sessions that nestbox opened in Claude Code's background,
+	// by the records in db; newest is nestbox's newest Claude Code, "" for none, and
+	// env what it runs with. nil: there are none.
+	StopSessions func(ctx context.Context, db *store.DB, newest string, env []string) error
 	// Procs is the process table install and uninstall read to see that this
 	// install's warden and services have ended, and who drives a switch of
 	// versions; nil: the system's.

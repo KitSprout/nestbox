@@ -60,6 +60,9 @@ func (m *Module) resolve(sc stored.Setting) (target, error) {
 	if now, renamed := settings.NameNow(name); !ok && renamed {
 		return target{}, stored.Usage(fmt.Sprintf("%s is no longer a setting; its name is %s now.", name, now))
 	}
+	if why := settings.GoneNow(name); !ok && why != "" {
+		return target{}, stored.Usage(fmt.Sprintf("%s is no longer a setting: %s.", name, why))
+	}
 	if !ok {
 		return target{}, stored.Usage(fmt.Sprintf("nestbox has no setting %s; run 'nestbox settings keys' to list settings.", sc.Key))
 	}
@@ -125,6 +128,9 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	}
 	if err != nil {
 		return change.Plan{}, sc.Refused(err, terminal)
+	}
+	if err := core.SettingRefused(m.c, t.key.Name(), t.of(), values.Text(t.key, cur, t.folder), text); err != nil && r.RevertOf == "" {
+		return change.Plan{}, stored.Usage(t.key.Name() + ": " + err.Error() + ".")
 	}
 	raw := m.copies.With(t.file, nil)
 	base, ok := m.copies.Confirmed(t.file)
@@ -386,7 +392,7 @@ func (m *Module) inherited(k decl.Key) bool {
 }
 
 // settingOutcome is what is true of a setting once its change is applied:
-// "backup.destination is ~/backups.", "folder.subscribe is [messages] for
+// "backup.destination is ~/backups.", "folder.capacity is 8 for
 // docs.", and what the modules say of it.
 func (m *Module) settingOutcome(r confirm.Record) string {
 	var sc stored.Setting

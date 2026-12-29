@@ -1,3 +1,7 @@
+// Package handover hands the inbox's messages for extensions to their
+// programs. Which is handed over now is the inbox's plan: one at a time for an
+// extension and in order, a few at the same time for all of them, again later when the
+// program says so. The package knows the inbox only through the Side the inbox gives it.
 package handover
 
 import (
@@ -8,18 +12,40 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/plan"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest/ack"
 	"nestbox/internal/store"
 )
 
-// kindItem is an item for an extension, among the kinds of handover the
+// Parallel is how many items are handed over at the same time, for all
+// extensions together.
+//
+//nestbox:fixed ext_items_parallel
+const Parallel = 4
+
+// kindItem is an item for an extension, among the kinds of row that the
 // table inbox_progress keeps.
-const kindItem = "item"
+const kindItem = string(plan.KindItem)
+
+// Progress is how far an item is.
+type Progress struct {
+	Tries  int // the runs so far, those that could not start included
+	Faults int // the runs that failed for good, of which the second ends it
+	Last   time.Time
+	Next   time.Time // when it is tried again; zero: at once
+	Result string    // why the last try did not hand it over
+}
+
+// after is the progress of an item whose try ended Later or in a Fault, and
+// whether it is given up.
+func after(p Progress, o extension.Outcome, now time.Time) (Progress, bool) {
+	t, over := ack.Tries{Count: p.Tries, Failed: p.Faults}.Item(o.Said(), now)
+	return Progress{Tries: t.Count, Faults: t.Failed, Last: now, Next: t.Next, Result: t.Reason}, over
+}
 
 // Side is what the inbox gives: its messages for extensions.
 type Side interface {
-	// Items are the messages that wait for an extension, oldest first.
-	Items(tx *store.Tx) ([]Item, error)
 	// Task is an item as it is handed over; false when it has ended.
 	Task(tx *store.Tx, id string) (Task, bool, error)
 	// HandedOver, GivenUp and Declined end an item: read, or failed with the
@@ -31,6 +57,8 @@ type Side interface {
 	// Environ is the environment that services inherit; false while it is not
 	// known.
 	Environ() ([]string, bool)
+	// Look plans anew, since an item came further.
+	Look()
 }
 
 // Service hands the items over.
@@ -40,35 +68,31 @@ type Service struct {
 	run  Runner
 	// running is the item each extension is being given, by its name.
 	running map[string]string
-	timer   *core.Timer
 }
 
-// New is the service over the inbox's side; it does nothing until Look.
+// New is the service over the inbox's side; it does nothing until Hand.
 func New(c core.Core, side Side, run Runner) *Service {
 	return &Service{c: c, side: side, run: run, running: map[string]string{}}
 }
 
-// Look hands over what is due and sets the time to look again. It is called
-// whenever something changed that the plan rests on.
-func (s *Service) Look() {
-	s.timer.Stop()
-	s.timer = nil
-	now := s.c.Now()
+// Running is the item that each extension is being given, by its name.
+func (s *Service) Running() map[string]string { return s.running }
+
+// Hand hands the items over, by the messages' ids. Without the environment of a service
+// nothing is run: they are due still once there is one.
+func (s *Service) Hand(ids []string) {
+	env, ok := s.side.Environ()
+	if len(ids) == 0 || !ok {
+		return
+	}
 	var tasks []Task
-	var look time.Time
 	err := s.c.Tx(func(tx *store.Tx) error {
-		items, progress, err := s.waiting(tx)
-		if err != nil {
-			return err
-		}
-		var start []Item
-		start, look = plan(items, progress, s.running, now)
-		for _, it := range start {
-			t, ok, err := s.side.Task(tx, it.ID)
+		for _, id := range ids {
+			t, ok, err := s.side.Task(tx, id)
 			if err != nil {
 				return err
 			}
-			if ok {
+			if ok && s.running[t.Extension] == "" {
 				tasks = append(tasks, t)
 			}
 		}
@@ -78,27 +102,9 @@ func (s *Service) Look() {
 		s.c.Log().WarnErr("inbox.handover", logx.Code(err, "db_read"), "the messages for extensions could not be read")
 		return
 	}
-	if len(tasks) > 0 {
-		// Without the environment of a service nothing is run; Look is called
-		// again once there is one.
-		if env, ok := s.side.Environ(); ok {
-			for _, t := range tasks {
-				s.start(t, env)
-			}
-		}
+	for _, t := range tasks {
+		s.start(t, env)
 	}
-	if !look.IsZero() {
-		s.timer = s.c.At(look, core.Act, "handover", s.Look)
-	}
-}
-
-func (s *Service) waiting(tx *store.Tx) ([]Item, map[string]Progress, error) {
-	items, err := s.side.Items(tx)
-	if err != nil || len(items) == 0 {
-		return nil, nil, err
-	}
-	progress, err := readProgress(tx)
-	return items, progress, err
 }
 
 type job struct {
@@ -147,8 +153,11 @@ func (s *Service) finish(t Task, o extension.Outcome) {
 	case err != nil:
 		log.WarnErr("inbox.handover", logx.Code(err, "db_write"), "the end of a handover could not be recorded", "id", t.ID)
 		// Without its record the item would be tried again at once.
-		s.timer.Stop()
-		s.timer = s.c.At(now.Add(extension.WaitAfter(1)), core.Act, "handover", s.Look)
+		s.running[t.Extension] = t.ID
+		s.c.At(now.Add(ack.Wait(1)), core.Act, "handover.unrecorded", func() {
+			delete(s.running, t.Extension)
+			s.side.Look()
+		})
 		return
 	case o.End == extension.Done:
 		log.Info("inbox.handover", "a message was handed to its extension", "id", t.ID, "extension", t.Extension)
@@ -156,13 +165,7 @@ func (s *Service) finish(t Task, o extension.Outcome) {
 		log.Info("inbox.handover", "a message was not handed to its extension", "id", t.ID, "extension", t.Extension,
 			"reason", o.Reason, "given_up", failed || o.End == extension.Refused)
 	}
-	s.Look()
-}
-
-// Steps says what nestbox does next with each waiting item, by its id.
-func (s *Service) Steps(tx *store.Tx) (map[string]extension.Next, error) {
-	items, progress, err := s.waiting(tx)
-	return steps(items, progress, s.running, s.c.Now()), err
+	s.side.Look()
 }
 
 // Again has what waits for the extension tried at once, however long its

@@ -226,3 +226,17 @@ func (r *Run) EmitJSON(v any) int {
 	fmt.Fprintf(r.Env.Stdout, "%s\n", b)
 	return api.ExitOK
 }
+
+// Changed prints the JSON of a command that made or answered a change: the change as
+// the warden's last reply about it has it, in the form of nestbox changes show, with
+// the line that a person reads.
+func (r *Run) Changed(line string, reply json.RawMessage) int {
+	if r.Cmd.JSON == nil {
+		return r.EmitResult(line, reply)
+	}
+	m := map[string]json.RawMessage{}
+	_ = json.Unmarshal(reply, &m)
+	m["message"], _ = json.Marshal(line)
+	b, _ := json.Marshal(m)
+	return r.Answer(r.Cmd, b)
+}

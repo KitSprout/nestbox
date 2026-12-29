@@ -71,7 +71,7 @@ var menuGroups = []struct {
 	{"Usage and login", []string{"usage.", "login."}},
 	{"Sessions and history", []string{"sessions.", "folders.history"}},
 	{"Connection", []string{"online."}},
-	{"Messages", []string{"inbox.", "messaging.", "rules.", "defaults.subscribe", "defaults.messaging."}},
+	{"Messages", []string{"inbox.", "messaging.", "rules.", "defaults.deliver", "defaults.messaging."}},
 	{"Logs and limits", []string{"limits.", "log.", "blocked."}},
 	{"Defaults for folders", []string{"defaults."}},
 	{"Other", []string{""}},
@@ -79,7 +79,7 @@ var menuGroups = []struct {
 
 // menuFolderKeys is the order of a folder's settings, without the start of
 // nestbox's own keys; others follow.
-var menuFolderKeys = []string{"permission_mode", ccModel, ccSandbox, "subscribe", "messaging.scope", "peer_messages", "capacity", "spawn",
+var menuFolderKeys = []string{"permission_mode", ccModel, ccSandbox, "deliver", "messaging.scope", "peer_messages", "capacity", "spawn",
 	"messaging.scope_pairs", "service.extra_flags", "sender_only"}
 
 // notInMenu are keys the user does not change by themselves: a folder's have
