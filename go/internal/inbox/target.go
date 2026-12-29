@@ -9,93 +9,94 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/records"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/store"
 )
 
-// world is what a write and a delivery look up: the host's names, the
+// World is what a write and a delivery look up: the host's names, the
 // listed folders and the recorded sessions.
-type world struct {
-	hosts    []string // current name first, then the earlier ones
-	folders  []string // listed folders, the entry first
-	sessions []records.SessionRecord
+type World struct {
+	Hosts    []string // current name first, then the earlier ones
+	Folders  []string // listed folders, the entry first
+	Sessions []records.SessionRecord
 }
 
-// lookWorld reads the world in tx. Without a module that keeps the folders'
+// Look reads the world in tx. Without a module that keeps the folders'
 // records only the host's current name is known; without one that keeps
 // the sessions, the sessions nestbox knows are running.
-func (m *Module) lookWorld(tx *store.Tx) (world, error) {
-	w := world{hosts: []string{m.c.Host()}, folders: []string{core.EntryFolder}}
-	if recs, err := records.Folders(m.c, tx); err == nil {
+func Look(c core.Core, tx *store.Tx) (World, error) {
+	w := World{Hosts: []string{c.Host()}, Folders: []string{core.EntryFolder}}
+	if recs, err := records.Folders(c, tx); err == nil {
 		for _, n := range recs.HostNames {
-			if !slices.Contains(w.hosts, n) {
-				w.hosts = append(w.hosts, n)
+			if !slices.Contains(w.Hosts, n) {
+				w.Hosts = append(w.Hosts, n)
 			}
 		}
 	}
-	for _, f := range m.c.Settings().Folders() {
-		if !slices.Contains(w.folders, f) {
-			w.folders = append(w.folders, f)
+	for _, f := range c.Settings().Folders() {
+		if !slices.Contains(w.Folders, f) {
+			w.Folders = append(w.Folders, f)
 		}
 	}
-	sessions, err := records.Sessions(m.c, tx)
+	sessions, err := records.Sessions(c, tx)
 	if err != nil && !errors.Is(err, records.ErrNoReader) {
 		return w, err
 	}
-	w.sessions = sessions
+	w.Sessions = sessions
 	return w, nil
 }
 
-// hosts are the names that this host has and had.
-func (m *Module) hosts() []string {
-	out := []string{m.c.Host()}
-	_ = m.c.Tx(func(tx *store.Tx) error { // without the records the present name alone is known
-		recs, err := records.Folders(m.c, tx)
+// Hosts are the names that this host has and had.
+func Hosts(c core.Core) []string {
+	out := []string{c.Host()}
+	_ = c.Tx(func(tx *store.Tx) error { // without the records the present name alone is known
+		recs, err := records.Folders(c, tx)
 		out = append(out, recs.HostNames...)
 		return err
 	})
 	return out
 }
 
-// account is the account a message belongs to: for a session that session's,
+// Account is the account a message belongs to: for a session that session's,
 // whoever wrote it; else, where a session wrote it, that session's, or the one in
 // use while that is not known; else none.
-func (m *Module) account(w world, src Source, t resolved) string {
-	if t.organization != "" {
-		return t.organization
+func Account(c core.Core, w World, src form.Source, t Resolved) string {
+	if t.Organization != "" {
+		return t.Organization
 	}
-	if !bySession(src) {
+	if !BySession(src) {
 		return ""
 	}
-	for _, s := range w.sessions {
+	for _, s := range w.Sessions {
 		if s.ID == src.ID && s.Organization != "" {
 			return s.Organization
 		}
 	}
-	return m.c.Facts().Account()
+	return c.Facts().Account()
 }
 
-// bySession says whether a session wrote it, one opened by hand included.
-func bySession(s Source) bool { return s.Type == SourceSession || s.Type == SourceFolder }
+// BySession says whether a session wrote it, one opened by hand included.
+func BySession(s form.Source) bool { return s.Type == SourceSession || s.Type == SourceFolder }
 
 func refuseOtherAccount(to string) *Refusal {
 	return &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("Session %s belongs to another account than the one in use; "+
 		"nothing was sent.", to)}
 }
 
-func (w world) isHost(name string) bool    { return slices.Contains(w.hosts, name) }
-func (w world) isFolder(short string) bool { return slices.Contains(w.folders, short) }
+func (w World) isHost(name string) bool    { return slices.Contains(w.Hosts, name) }
+func (w World) isFolder(short string) bool { return slices.Contains(w.Folders, short) }
 
 // session finds a session by its id, its local id or its address (the
 // host part may be an earlier name of this host).
-func (w world) session(name string) (records.SessionRecord, bool) {
-	for _, c := range w.sessions {
+func (w World) session(name string) (records.SessionRecord, bool) {
+	for _, c := range w.Sessions {
 		if c.ID == name || c.LocalID != "" && c.LocalID == name || c.Address != "" && c.Address == name {
 			return c, true
 		}
 	}
 	if mach, rest, ok := strings.Cut(name, "/"); ok && w.isHost(mach) {
-		for _, c := range w.sessions {
+		for _, c := range w.Sessions {
 			if _, r, ok := strings.Cut(c.Address, "/"); ok && r == rest {
 				return c, true
 			}
@@ -104,71 +105,71 @@ func (w world) session(name string) (records.SessionRecord, bool) {
 	return records.SessionRecord{}, false
 }
 
-// resolved is a target as a write finds it.
-type resolved struct {
-	Target
-	otherHost bool
-	// organization is the account of a session, "" where it is not known.
-	organization string
+// Resolved is a target as a write finds it.
+type Resolved struct {
+	form.Target
+	OtherHost bool
+	// Organization is the account of a session, "" where it is not known.
+	Organization string
 }
 
-// resolve reads a target as it was given: empty for none; a folder's short
+// Resolve reads a target as it was given: empty for none; a folder's short
 // name or <host>/<name>; the host's name; a session's id or
 // address. An address of another host is kept as given; one of this
 // host that names nothing is unknown.
-func (m *Module) resolve(w world, to string) (resolved, bool) {
+func Resolve(c core.Core, w World, to string) (Resolved, bool) {
 	to = strings.TrimSpace(to)
 	if to == "" {
-		return resolved{Target: Target{Type: TargetNone}}, true
+		return Resolved{Target: form.Target{Type: TargetNone}}, true
 	}
 	if name, ok := extension.Named(to); ok {
-		if _, sends := core.Extensions(m.c).Sending(name); sends {
-			return resolved{Target: Target{Type: TargetExtension, Address: to}}, true
+		if _, sends := core.Extensions(c).Sending(name); sends {
+			return Resolved{Target: form.Target{Type: TargetExtension, Address: to}}, true
 		}
-		return resolved{}, false
+		return Resolved{}, false
 	}
 	parts := strings.Split(to, "/")
 	switch len(parts) {
 	case 1:
 		switch {
 		case w.isFolder(to):
-			return resolved{Target: Target{Type: TargetFolder, Address: w.hosts[0] + "/" + to, Folder: to}}, true
+			return Resolved{Target: form.Target{Type: TargetFolder, Address: w.Hosts[0] + "/" + to, Folder: to}}, true
 		case w.isHost(to) || to == TargetHost:
-			return resolved{Target: Target{Type: TargetHost, Address: w.hosts[0], Folder: core.EntryFolder}}, true
+			return Resolved{Target: form.Target{Type: TargetHost, Address: w.Hosts[0], Folder: core.EntryFolder}}, true
 		}
 	case 2:
 		if !w.isHost(parts[0]) && w.isFolder(parts[0]) {
 			// <folder>/<n>: a session of this host, written without the host.
-			to = w.hosts[0] + "/" + to
+			to = w.Hosts[0] + "/" + to
 			break
 		}
 		if !w.isHost(parts[0]) {
-			return resolved{Target: Target{Type: TargetFolder, Address: to}, otherHost: true}, true
+			return Resolved{Target: form.Target{Type: TargetFolder, Address: to}, OtherHost: true}, true
 		}
 		if w.isFolder(parts[1]) {
-			return resolved{Target: Target{Type: TargetFolder, Address: w.hosts[0] + "/" + parts[1], Folder: parts[1]}}, true
+			return Resolved{Target: form.Target{Type: TargetFolder, Address: w.Hosts[0] + "/" + parts[1], Folder: parts[1]}}, true
 		}
-		return resolved{}, false
+		return Resolved{}, false
 	case 3:
 		if !w.isHost(parts[0]) {
-			return resolved{Target: Target{Type: TargetSession, Address: to}, otherHost: true}, true
+			return Resolved{Target: form.Target{Type: TargetSession, Address: to}, OtherHost: true}, true
 		}
 	}
 	if c, ok := w.session(to); ok && (c.Folder == "" || w.isFolder(c.Folder)) {
 		if c.Address == "" && c.Folder != "" { // opened by hand: its folder stands for it
-			return resolved{Target: Target{Type: TargetFolder, Address: w.hosts[0] + "/" + c.Folder, Folder: c.Folder}}, true
+			return Resolved{Target: form.Target{Type: TargetFolder, Address: w.Hosts[0] + "/" + c.Folder, Folder: c.Folder}}, true
 		}
-		return resolved{Target: Target{Type: TargetSession, Address: c.Address, Folder: c.Folder, Session: c.ID},
-			organization: c.Organization}, true
+		return Resolved{Target: form.Target{Type: TargetSession, Address: c.Address, Folder: c.Folder, Session: c.ID},
+			Organization: c.Organization}, true
 	}
-	return resolved{}, false
+	return Resolved{}, false
 }
 
-// dispatch gives an untargeted message its folder: the first rule that
+// Dispatch gives an untargeted message its folder: the first rule that
 // matches and names a listed folder, else the default handler when it is
 // listed, else the entry. A rule naming a folder that is gone is skipped.
-func (m *Module) dispatch(w world, src Source, labels []string) (folder, why string) {
-	set := m.c.Settings()
+func Dispatch(c core.Core, w World, src form.Source, labels []string) (folder, why string) {
+	set := c.Settings()
 	list, err := rules.Parse(keyDispatch.Get(set))
 	if err == nil {
 		for i, r := range list {
@@ -183,19 +184,19 @@ func (m *Module) dispatch(w world, src Source, labels []string) (folder, why str
 	return core.EntryFolder, "no rule or default handler: the entry"
 }
 
-// scopeText says what a session of the folder may do only within its scope.
-func scopeText(from, may string) string {
+// ScopeText says what a session of the folder may do only within its scope.
+func ScopeText(from, may string) string {
 	if from == core.EntryFolder {
 		return fmt.Sprintf("The entry may %s only to itself and its scope pairs (entry.messaging.scope)", may)
 	}
 	return fmt.Sprintf("Folder %s may %s only to its own folder, the entry and its scope pairs (folder.messaging.scope)", from, may)
 }
 
-// inScope reports whether a session of folder from may send to folder
+// InScope reports whether a session of folder from may send to folder
 // to: anywhere under scope host; under scope folder only to its own
 // folder, the entry and its scope pairs.
-func (m *Module) inScope(from, to string) bool {
-	set := m.c.Settings()
+func InScope(c core.Core, from, to string) bool {
+	set := c.Settings()
 	scope, pairs := keyDefaultScope.Get(set), keyDefaultPairs.Get(set)
 	switch {
 	case from == core.EntryFolder:

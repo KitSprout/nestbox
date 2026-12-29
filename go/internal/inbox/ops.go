@@ -135,7 +135,7 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 			args = append(args, tables.MS(until))
 		}
 		var err error
-		if list, err = query(tx, w, args...); err != nil {
+		if list, err = Query(tx, w, args...); err != nil {
 			return err
 		}
 		list = m.ofAccount(list)
@@ -151,7 +151,7 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 	session, others, looked := m.fromSession(call), false, []string{}
 	for _, r := range list {
 		d, ok := decided[r.ID]
-		row := listRow(v.shown(r, d)).WithNames(addresses, titles)
+		row := ListRow(v.shown(r, d)).WithNames(addresses, titles)
 		if a.State != "" && row.State != a.State {
 			continue
 		}
@@ -194,7 +194,7 @@ func (m *Module) ofAccount(list []record) []record {
 // getShown reads a message; errOtherAccount for one of another account than the
 // one in use.
 func (m *Module) getShown(tx *store.Tx, id string) (record, error) {
-	r, err := get(tx, id)
+	r, err := Get(tx, id)
 	if err == nil && !m.c.Facts().OfAccountInUse(r.Organization) {
 		return record{}, errOtherAccount
 	}
@@ -229,7 +229,7 @@ func (m *Module) update(call *core.Call, id string, fn func(tx *store.Tx, r *rec
 		return m.saveEnding(tx, r)
 	})
 	switch {
-	case err == errNoMessage:
+	case err == ErrNoMessage:
 		notFound(call, id)
 		return out, false
 	case err == errOtherAccount:
@@ -276,7 +276,7 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 		case r.State == StateUnread && (held == "" || held == session) && v.belongs(*r, decided[r.ID], session):
 			return nil, give(tx, r, session, now, "")
 		default:
-			r.lookedAt(session, now)
+			r.LookedAt(session, now)
 		}
 		return nil, nil
 	})
@@ -295,7 +295,7 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 		}
 		return err
 	})
-	row := m.withReplies(m.named(listRow(r)))
+	row := m.withReplies(m.named(ListRow(r)))
 	row.Next, row.Why = next, why
 	if session != "" && r.State == StateUnread && !isItem(r.Target) && given == "" { // else it has the message now
 		var looked []string
@@ -311,10 +311,10 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 // withReplies adds the replies to the row's message.
 func (m *Module) withReplies(row Row) Row {
 	_ = m.c.Tx(func(tx *store.Tx) error {
-		replies, err := query(tx, "m.reply_to = ? AND m.kind = ?", row.ID, KindReply)
+		replies, err := Query(tx, "m.reply_to = ? AND m.kind = ?", row.ID, KindReply)
 		for _, rep := range m.ofAccount(replies) {
 			row.Replies = append(row.Replies, ReplyRef{ID: rep.ID, From: form.FromText(rep.Message), At: rep.CreatedAt,
-				Text: form.FirstWords(rep.Body, inboxTextChars)})
+				Text: form.FirstWords(rep.Body, TextChars)})
 		}
 		return err
 	})
@@ -333,7 +333,7 @@ func (m *Module) named(row Row) Row {
 // the session was given it ends. A session opened by hand has no turns that nestbox
 // knows.
 func give(tx *store.Tx, r *record, session string, now time.Time, note string) error {
-	r.given(session, now, note)
+	r.Given(session, now, note)
 	if strings.Contains(session, "/") {
 		return nil
 	}
@@ -367,11 +367,11 @@ func (m *Module) mark(call *core.Call, a MarkArgs) {
 		}
 		if a.State == StateRead {
 			if r.State != StateRead {
-				r.setState(StateRead, by, m.c.Now(), "")
+				r.SetState(StateRead, by, m.c.Now(), "")
 			}
 			return nil, tables.SettleMessage(tx, r.ID) // it stays read, whatever becomes of a turn
 		}
-		r.setState(StateUnread, by, m.c.Now(), "")
+		r.SetState(StateUnread, by, m.c.Now(), "")
 		if isItem(r.Target) {
 			r.ExpiresAt = lastDay(nil, m.c.Now()) // it is handed over anew
 		}
@@ -433,7 +433,7 @@ func (m *Module) claim(call *core.Call, a IDArgs) {
 		return nil, give(tx, r, session, now, "claimed")
 	})
 	if ok {
-		m.answer(call, m.named(rowOf(r)))
+		m.answer(call, m.named(RowOf(r)))
 		m.look()
 	}
 }
@@ -485,41 +485,41 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 		if expired = r.State == StateExpired; expired {
 			return nil
 		}
-		w, err := m.lookWorld(tx)
+		w, err := Look(m.c, tx)
 		if err != nil {
 			return err
 		}
-		t, ok := m.resolve(w, to)
+		t, ok := Resolve(m.c, w, to)
 		switch {
-		case !ok || t.otherHost:
+		case !ok || t.OtherHost:
 			refusal = &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host has no folder or session %s.", to)}
 			return nil
 		case t.Type == TargetNone || t.Type == TargetExtension:
 			refusal = &Refusal{Reason: ReasonTargetUnknown, Message: "Name the folder or session to hand the message over to."}
 			return nil
-		case !m.c.Facts().OfAccountInUse(t.organization):
+		case !m.c.Facts().OfAccountInUse(t.Organization):
 			refusal = refuseOtherAccount(to)
 			return nil
-		case !anyCaller && !m.inScope(by.Folder, t.Folder):
-			refusal = &Refusal{Reason: ReasonScope, Message: scopeText(by.Folder, "hand messages over") + "."}
+		case !anyCaller && !InScope(m.c, by.Folder, t.Folder):
+			refusal = &Refusal{Reason: ReasonScope, Message: ScopeText(by.Folder, "hand messages over") + "."}
 			return nil
 		}
 		who := by.ID
 		if who == "" {
 			who = "terminal"
 		}
-		r.step(Step{At: now, What: stepReassigned, By: who, Note: form.ToText(r.Message) + " -> " + form.ToText(Message{Target: t.Target})})
+		r.Step(Step{At: now, What: stepReassigned, By: who, Note: form.ToText(r.Message) + " -> " + form.ToText(Message{Target: t.Target})})
 		if isItem(r.Target) && r.ExpiresAt != nil && !r.ExpiresAt.Before(r.CreatedAt.Add(outgoingExpiry)) {
 			r.ExpiresAt = nil // the week was the extension's; an end its sender gave it stays
 		}
 		r.Target, r.TargetRemoved = t.Target, false
 		switch {
-		case t.organization != "":
-			r.Organization = t.organization
-		case !bySession(r.Source):
+		case t.Organization != "":
+			r.Organization = t.Organization
+		case !BySession(r.Source):
 			r.Organization = "" // it had the account of the session it was for
 		}
-		r.setState(StateUnread, who, now, "handed over")
+		r.SetState(StateUnread, who, now, "handed over")
 		if err := m.saveStatus(tx, r); err != nil {
 			return err
 		}
@@ -532,7 +532,7 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 		out = answerOf(r.ID, d, ok)
 		return err
 	})
-	if err == errNoMessage {
+	if err == ErrNoMessage {
 		return out, &api.Error{Code: api.CodeNotFound, Exit: api.ExitError, Message: fmt.Sprintf("The inbox has no message %s.", id)}
 	}
 	if err == errOtherAccount {
@@ -567,7 +567,7 @@ func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
 	}
 	var rec record
 	err := m.c.Tx(func(tx *store.Tx) (err error) { rec, err = m.getShown(tx, a.ID); return })
-	if err == errNoMessage {
+	if err == ErrNoMessage {
 		return change.Plan{}, change.Refuse("inbox_no_message", fmt.Sprintf("The inbox has no message %s.", a.ID))
 	}
 	if err == errOtherAccount {
@@ -605,7 +605,7 @@ func (m *Module) applyDelete(a *change.Applying) {
 	_ = json.Unmarshal([]byte(a.Change.Content), &args)
 	var r record
 	if err := m.c.Tx(func(tx *store.Tx) error {
-		r, _ = get(tx, args.ID)
+		r, _ = Get(tx, args.ID)
 		if err := m.handBack(tx, r, StateDeleted); err != nil {
 			return err
 		}

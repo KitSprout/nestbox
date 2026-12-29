@@ -133,7 +133,7 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 	var counted map[string]int
 	err := m.c.Tx(func(tx *store.Tx) error {
 		counted = map[string]int{}
-		w, err := m.lookWorld(tx)
+		w, err := Look(m.c, tx)
 		if err != nil {
 			return err
 		}
@@ -158,7 +158,7 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 				}
 				continue
 			}
-			if err := insert(tx, *r); err != nil {
+			if err := Insert(tx, *r); err != nil {
 				return err
 			}
 			if err := m.answered(tx, *r, now); err != nil {
@@ -174,7 +174,7 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 			d, ok := decided[o.ID]
 			out[i] = answerOf(o.ID, d, ok)
 			out[i].Duplicate, out[i].NotSupported = o.Duplicate, o.NotSupported
-			if r := written[i]; r != nil && r.Kind == KindMessage && bySession(r.Source) && !o.NotSupported {
+			if r := written[i]; r != nil && r.Kind == KindMessage && BySession(r.Source) && !o.NotSupported {
 				out[i].ReplyNext = v.answerTo(*r)
 			}
 		}
@@ -209,7 +209,7 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 // check runs the checks in order and builds the record; nil without a
 // refusal is a duplicate. counted are the messages of each sender already
 // checked in this write, which count against the rate and are counted here.
-func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time.Time, counted map[string]int) (*record, *Refusal, error) {
+func (m *Module) check(tx *store.Tx, w World, d *Draft, skipScope bool, now time.Time, counted map[string]int) (*record, *Refusal, error) {
 	set := m.c.Settings()
 	nestbox := d.Source.Type == SourceNestbox
 	fromPerson := d.Source.Type == SourcePerson
@@ -217,7 +217,7 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 	if d.Source.Type == SourceExternal {
 		return nil, &Refusal{Reason: ReasonSource, Message: fmt.Sprintf("The source type %s is reserved and not supported.", d.Source.Type)}, nil
 	}
-	if !nestbox && (!bySession(d.Source) && !ext || d.Source.ID == "") {
+	if !nestbox && (!BySession(d.Source) && !ext || d.Source.ID == "") {
 		return nil, &Refusal{Reason: ReasonSource, Message: "Only a session of a listed folder or of the entry, an installed " +
 			"extension that sends messages, or nestbox writes to the inbox."}, nil
 	}
@@ -225,7 +225,7 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 	if fromPerson {
 		sender = d.Via
 	}
-	var t resolved
+	var t Resolved
 	var via *extension.InboxExtension
 	p, isPerson, why := m.resolvePerson(tx, w, d)
 	switch {
@@ -235,17 +235,17 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 		t, via = p.target, &p.via
 	default:
 		var ok bool
-		t, ok = m.resolve(w, d.To)
+		t, ok = Resolve(m.c, w, d.To)
 		if name, ext := extension.Named(strings.TrimSpace(d.To)); !ok && ext {
 			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("No installed extension %s takes messages; nothing was sent.", name)}, nil
 		}
 		if !ok {
 			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host has no folder or session %s; nothing was sent.", d.To)}, nil
 		}
-		if bySession(d.Source) && !m.c.Facts().OfAccountInUse(t.organization) {
+		if BySession(d.Source) && !m.c.Facts().OfAccountInUse(t.Organization) {
 			return nil, refuseOtherAccount(d.To), nil
 		}
-		if t.otherHost && t.Type == TargetFolder {
+		if t.OtherHost && t.Type == TargetFolder {
 			if why := m.otherHostRefusal(d.To); why != nil {
 				return nil, why, nil
 			}
@@ -254,7 +254,7 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 	r := &record{Message: Message{Schema: schema, ID: "msg-" + logx.NewCID(now), Kind: d.Kind, Source: d.Source,
 		Target: t.Target, Body: d.Body, CreatedAt: now, ReplyTo: d.ReplyTo, Event: d.Event, Labels: d.Labels,
 		SourceMsgID: d.SourceMsgID, Handling: d.Handling, Person: d.Person,
-		Organization: m.account(w, d.Source, t)}}
+		Organization: Account(m.c, w, d.Source, t)}}
 	if fromPerson {
 		r.Via = d.Via
 	}
@@ -285,20 +285,20 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 		r.Via, r.ExpiresAt = via.Name, lastDay(r.ExpiresAt, now)
 		r.Remote = &Remote{State: RemoteHeld, At: now.UTC()}
 	}
-	if ext && (t.otherHost || isItem(t.Target) || t.Type != TargetNone && (d.MayReach == nil || !d.MayReach(t.Target))) {
+	if ext && (t.OtherHost || isItem(t.Target) || t.Type != TargetNone && (d.MayReach == nil || !d.MayReach(t.Target))) {
 		return nil, &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Extension %s may not send to %s; run 'nestbox "+
 			"extensions set %s' in a terminal to choose the folders it sends to.", sender, orNone(d.To), sender)}, nil
 	}
 	r.State, r.StateChangedAt, r.UnreadSince = StateUnread, now, now
-	r.step(Step{At: now, What: stepWritten, By: form.FromText(r.Message), State: StateUnread})
+	r.Step(Step{At: now, What: stepWritten, By: form.FromText(r.Message), State: StateUnread})
 	if t.Type == TargetNone && !ext { // what an extension leaves without a folder belongs to none
-		folder, why := m.dispatch(w, d.Source, d.Labels)
+		folder, why := Dispatch(m.c, w, d.Source, d.Labels)
 		r.Target.Folder = folder
-		r.step(Step{At: now, What: stepDispatched, Note: folder + " (" + why + ")"})
+		r.Step(Step{At: now, What: stepDispatched, Note: folder + " (" + why + ")"})
 	}
-	if !t.otherHost && !nestbox && !ext && !isItem(t.Target) && !skipScope && !m.inScope(d.Source.Folder, r.Target.Folder) {
+	if !t.OtherHost && !nestbox && !ext && !isItem(t.Target) && !skipScope && !InScope(m.c, d.Source.Folder, r.Target.Folder) {
 		return nil, &Refusal{Reason: ReasonScope, Message: fmt.Sprintf("%s; %s is outside it, so nothing was sent.",
-			scopeText(d.Source.Folder, "send"), form.ToText(r.Message))}, nil
+			ScopeText(d.Source.Folder, "send"), form.ToText(r.Message))}, nil
 	}
 	key := rateKey(d.Source, d.Via)
 	if !nestbox {
@@ -333,12 +333,12 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 			return nil, nil, err
 		}
 	}
-	if t.otherHost {
-		r.setState(StateFailed, "nestbox", now, noteOtherHost+"carrying messages between hosts is not supported yet")
+	if t.OtherHost {
+		r.SetState(StateFailed, "nestbox", now, noteOtherHost+"carrying messages between hosts is not supported yet")
 		return r, nil, nil
 	}
 	if t.Type == TargetExtension && !taken {
-		r.setState(StateRead, "nestbox", now, "the extension takes no replies; kept here")
+		r.SetState(StateRead, "nestbox", now, "the extension takes no replies; kept here")
 		return r, nil, nil
 	}
 	full, others, err := m.makeRoom(tx, now)
@@ -375,15 +375,15 @@ func (m *Module) answered(tx *store.Tx, reply record, now time.Time) error {
 	if reply.Kind != KindReply || reply.ReplyTo == "" {
 		return nil
 	}
-	orig, err := get(tx, reply.ReplyTo)
+	orig, err := Get(tx, reply.ReplyTo)
 	switch {
 	case err != nil || orig.State != StateUnread && orig.State != StateRead:
 		return nil // gone, or it ended without having been read
 	case orig.State == StateRead:
-	case bySession(reply.Source):
-		orig.given(reply.Source.ID, now, "answered with "+reply.ID)
+	case BySession(reply.Source):
+		orig.Given(reply.Source.ID, now, "answered with "+reply.ID)
 	default:
-		orig.setState(StateRead, reply.Source.Address, now, "answered with "+reply.ID)
+		orig.SetState(StateRead, reply.Source.Address, now, "answered with "+reply.ID)
 	}
 	orig.Answered = true
 	if orig.Session == reply.Source.ID { // an answer settles it, however the turn ends

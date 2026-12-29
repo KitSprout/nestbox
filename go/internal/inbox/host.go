@@ -82,7 +82,7 @@ func (h inboxSide) Lookup(id string) (messaging.Entry, error) {
 		return err
 	})
 	switch {
-	case errors.Is(err, errNoMessage):
+	case errors.Is(err, ErrNoMessage):
 		return e, messaging.ErrNone
 	case errors.Is(err, errOtherAccount):
 		return e, &api.Error{Code: api.CodeNotFound, Exit: api.ExitError, Message: otherAccount(id)}
@@ -92,7 +92,7 @@ func (h inboxSide) Lookup(id string) (messaging.Entry, error) {
 
 func (h inboxSide) SentBy(session string, since time.Time, limit int) (out []messaging.Entry, total int, _ error) {
 	err := h.m.c.Tx(func(tx *store.Tx) error {
-		rs, err := query(tx, "m.source_type IN (?, ?) AND m.created_at >= ? AND m.source_id = ?", SourceSession, SourceFolder, tables.MS(since), session)
+		rs, err := Query(tx, "m.source_type IN (?, ?) AND m.created_at >= ? AND m.source_id = ?", SourceSession, SourceFolder, tables.MS(since), session)
 		if err != nil {
 			return err
 		}
@@ -130,9 +130,9 @@ func entryOf(c core.Core, tx *store.Tx, r record, v *view, decided map[string]pl
 	target := r.Target.Session
 	r = v.shown(r, d)
 	e := messaging.Entry{ID: r.ID, Kind: r.Kind, State: r.Shown(), From: form.FromText(r.Message), To: form.ToText(r.Message),
-		CreatedAt: r.CreatedAt, TargetType: r.Target.Type, TargetFolder: r.Target.Folder, TargetSession: target, Excerpt: form.FirstWords(r.Body, inboxTextChars), ChangedAt: r.StateChangedAt, Next: nextOf(d, ok),
+		CreatedAt: r.CreatedAt, TargetType: r.Target.Type, TargetFolder: r.Target.Folder, TargetSession: target, Excerpt: form.FirstWords(r.Body, TextChars), ChangedAt: r.StateChangedAt, Next: nextOf(d, ok),
 		Session: r.Session, Unclaimed: r.Unclaimed, TargetRemoved: r.TargetRemoved, Remote: r.Remote}
-	if row := rowOf(r); r.State == StateUnread {
+	if row := RowOf(r); r.State == StateUnread {
 		e.For = row.Session
 	}
 	for _, l := range r.Looked {
@@ -151,7 +151,7 @@ func entryOf(c core.Core, tx *store.Tx, r record, v *view, decided map[string]pl
 			e.Reason = s.Note
 		}
 	}
-	replies, err := query(tx, "m.reply_to = ? AND m.kind = ?", r.ID, KindReply)
+	replies, err := Query(tx, "m.reply_to = ? AND m.kind = ?", r.ID, KindReply)
 	for _, rep := range replies {
 		e.Replies = append(e.Replies, rep.ID)
 	}

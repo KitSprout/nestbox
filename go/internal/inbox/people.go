@@ -49,13 +49,13 @@ func (m *Module) inboxes() []extension.InboxExtension { return extapi.Inboxes(co
 type apiSide struct{ m *Module }
 
 func (a apiSide) Folders(tx *store.Tx) ([]string, error) {
-	w, err := a.m.lookWorld(tx)
-	return w.folders, err
+	w, err := Look(a.m.c, tx)
+	return w.Folders, err
 }
 
 func (a apiSide) Progress(tx *store.Tx, id, from string, rem Remote) (changed, handed bool, err error) {
-	r, err := get(tx, id)
-	if errors.Is(err, errNoMessage) || err == nil && (r.Target.Type != TargetPerson || r.Via != from) {
+	r, err := Get(tx, id)
+	if errors.Is(err, ErrNoMessage) || err == nil && (r.Target.Type != TargetPerson || r.Via != from) {
 		return false, false, nil
 	}
 	if err != nil {
@@ -63,7 +63,7 @@ func (a apiSide) Progress(tx *store.Tx, id, from string, rem Remote) (changed, h
 	}
 	changed = r.Remote == nil || r.Remote.State != rem.State
 	r.Remote = &rem
-	return changed, true, storeStatus(tx, r)
+	return changed, true, StoreStatus(tx, r)
 }
 
 // Targets are the types of the list of targets, the api package's.
@@ -81,7 +81,7 @@ func (m *Module) saveStatus(tx *store.Tx, r record) error {
 			return err
 		}
 	}
-	if err := storeStatus(tx, r); err != nil {
+	if err := StoreStatus(tx, r); err != nil {
 		return err
 	}
 	if r.Source.Type == SourcePerson && old != r.State {
@@ -107,8 +107,8 @@ func (m *Module) handBack(tx *store.Tx, r record, state string) error {
 		Body:      fmt.Sprintf("The message from %s is %s: %s", form.FromText(r.Message), state, form.FirstWords(r.Body, firstWordsMax)),
 		ExpiresAt: lastDay(nil, now)}}
 	it.State, it.StateChangedAt, it.UnreadSince = StateUnread, now, now
-	it.step(Step{At: now, What: stepWritten, By: "nestbox", State: StateUnread})
-	if err := insert(tx, it); err != nil {
+	it.Step(Step{At: now, What: stepWritten, By: "nestbox", State: StateUnread})
+	if err := Insert(tx, it); err != nil {
 		return err
 	}
 	tx.AfterCommit(func() {
@@ -144,20 +144,20 @@ func (m *Module) dropPeople(tx *store.Tx) error {
 
 // person is a target that an extension registered, as a write finds it.
 type person struct {
-	target resolved
+	target Resolved
 	via    extension.InboxExtension
 }
 
 // resolvePerson reads a target of the form <scheme>:<name>[@<extension>][/<folder>];
 // what it finds of a scheme that no installed extension declares is a refusal. handled is
 // false for any other target, an extension among them, which goes on as before.
-func (m *Module) resolvePerson(tx *store.Tx, w world, d *Draft) (p person, handled bool, why *Refusal) {
+func (m *Module) resolvePerson(tx *store.Tx, w World, d *Draft) (p person, handled bool, why *Refusal) {
 	if d.ReplyTo != "" && d.Kind == KindReply {
 		// A reply goes back through the extension that brought the message in.
-		if orig, err := get(tx, d.ReplyTo); err == nil && orig.Source.Type == SourcePerson {
+		if orig, err := Get(tx, d.ReplyTo); err == nil && orig.Source.Type == SourcePerson {
 			for _, x := range m.inboxes() {
 				if x.Name == orig.Via {
-					return person{target: resolved{Target: Target{Type: TargetPerson, Address: orig.Source.Address}}, via: x}, true, nil
+					return person{target: Resolved{Target: Target{Type: TargetPerson, Address: orig.Source.Address}}, via: x}, true, nil
 				}
 			}
 			return person{}, true, &Refusal{Reason: ReasonExtensionRemoved, Message: fmt.Sprintf("Message %s came in through "+
@@ -168,14 +168,14 @@ func (m *Module) resolvePerson(tx *store.Tx, w world, d *Draft) (p person, handl
 	if _, ext := extension.Named(strings.TrimSpace(d.To)); !ok || ext {
 		return person{}, false, nil
 	}
-	if t, found := m.resolve(w, d.To); found && !t.otherHost { // a session's id can have a colon, as pid:629
+	if t, found := Resolve(m.c, w, d.To); found && !t.OtherHost { // a session's id can have a colon, as pid:629
 		return person{}, false, nil
 	}
 	x, address, reason, says := extapi.Find(tx, core.Extensions(m.c), at, d.To)
 	if says != "" {
 		return person{}, true, &Refusal{Reason: reason, Message: says}
 	}
-	return person{target: resolved{Target: Target{Type: TargetPerson, Address: address}}, via: x}, true, nil
+	return person{target: Resolved{Target: Target{Type: TargetPerson, Address: address}}, via: x}, true, nil
 }
 
 // otherHostRefusal is the refusal of an x/y whose x is no host this host
@@ -193,7 +193,7 @@ func mayWritePerson(d *Draft, x extension.InboxExtension) *Refusal {
 	if d.Kind == KindReply && d.ReplyTo != "" {
 		return nil
 	}
-	if why := extapi.MayWrite(x, d.To, bySession(d.Source), d.Source.Folder, namesOf(d.Source), d.Labels); why != "" {
+	if why := extapi.MayWrite(x, d.To, BySession(d.Source), d.Source.Folder, namesOf(d.Source), d.Labels); why != "" {
 		return &Refusal{Reason: ReasonNotAllowed, Message: why}
 	}
 	return nil

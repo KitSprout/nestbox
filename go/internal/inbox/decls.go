@@ -34,11 +34,11 @@ const (
 	// firstWordsMax is the length of a message's first words in the
 	// statement of a deletion.
 	firstWordsMax = 60
-	// inboxTextChars is how much of a message's body a row of the inbox list
+	// TextChars is how much of a message's body a row of the inbox list
 	// carries; inbox read gives it whole.
 	//
 	//nestbox:fixed inbox_text_chars
-	inboxTextChars = 200
+	TextChars = 200
 	// schema is the message format's version.
 	schema = 1
 )
@@ -198,6 +198,11 @@ var (
 		settings.Example(`'[{label = "docs", to = "docs"}]'`, "Send messages labelled docs to the folder docs."))
 )
 
+// Keys are the keys of the sending scope and of the rules for a message without a target.
+func Keys() []decl.Key {
+	return []decl.Key{keyDefaultScope, keyDefaultPairs, keyFolderScope, keyFolderPairs, keyEntryScope, keyEntryPairs, keyUntargeted, keyDispatch}
+}
+
 // checkPairs checks a list of scope pairs: tables with a folder in to and
 // optionally one in from.
 func checkPairs(items []any) error {
@@ -350,8 +355,8 @@ func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("inbox", "The host's inbox: messages for its folders and sessions.")
-	d.Key(keyCapacity, keyFinishedRetention, keyUnreadWarn, keyRate, keyMaxBody, keySenderOnly,
-		keyDefaultScope, keyDefaultPairs, keyFolderScope, keyFolderPairs, keyEntryScope, keyEntryPairs, keyUntargeted, keyDispatch)
+	d.Key(keyCapacity, keyFinishedRetention, keyUnreadWarn, keyRate, keyMaxBody, keySenderOnly)
+	d.Key(Keys()...)
 	d.Key(lists.Keys()...)
 	notice.Declare(d)
 	d.Code(codeFull, codeRejected, codeRulesDisabled)

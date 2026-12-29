@@ -42,7 +42,7 @@ func namesOf(s Source) []string {
 func forExtension(tx *store.Tx, d *Draft, name string, s extension.Sending) (taken bool, refusal *Refusal) {
 	_, matches := manifest.TakeFor(s.Subscribe, d.Kind, namesOf(d.Source), d.Labels)
 	if d.Kind == KindReply {
-		if orig, err := get(tx, d.ReplyTo); err == nil && orig.Source.Type == SourceExtension && orig.Source.ID == name {
+		if orig, err := Get(tx, d.ReplyTo); err == nil && orig.Source.Type == SourceExtension && orig.Source.ID == name {
 			return matches, nil
 		}
 	}
@@ -52,7 +52,7 @@ func forExtension(tx *store.Tx, d *Draft, name string, s extension.Sending) (tak
 	switch {
 	case d.Kind != KindMessage || !manifest.Takes(s.Subscribe, KindMessage):
 		return no("Extension %s takes no messages; a session can only reply to a message the extension sent.", name)
-	case !bySession(d.Source) || !s.From.In(d.Source.Folder):
+	case !BySession(d.Source) || !s.From.In(d.Source.Folder):
 		return no("Sessions of %s may not send to extension %s; run 'nestbox extensions set %s' in a terminal to allow it.",
 			orNone(d.Source.Folder), name, name)
 	case !matches:
@@ -82,7 +82,7 @@ func (m *Module) tellEnded(tx *store.Tx, r record) error {
 	if !ok || !manifest.Takes(s.Subscribe, manifest.TakesStatus) {
 		return nil
 	}
-	linked, err := query(tx, "m.reply_to = ?", r.ID)
+	linked, err := Query(tx, "m.reply_to = ?", r.ID)
 	if err != nil || slices.ContainsFunc(linked, func(l record) bool { return l.Kind == KindState || r.State == StateRead }) {
 		return err
 	}
@@ -97,8 +97,8 @@ func (m *Module) tellEnded(tx *store.Tx, r record) error {
 		Body:      fmt.Sprintf("The message to %s %s: %s", form.ToText(r.Message), how, form.FirstWords(r.Body, firstWordsMax)),
 		ExpiresAt: lastDay(nil, now)}}
 	it.State, it.StateChangedAt, it.UnreadSince = StateUnread, now, now
-	it.step(Step{At: now, What: stepWritten, By: "nestbox", State: StateUnread})
-	if err := insert(tx, it); err != nil {
+	it.Step(Step{At: now, What: stepWritten, By: "nestbox", State: StateUnread})
+	if err := Insert(tx, it); err != nil {
 		return err
 	}
 	tx.AfterCommit(func() {
@@ -147,8 +147,8 @@ func receiver(r record) (string, bool) {
 }
 
 func (itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
-	r, err := get(tx, id)
-	if errors.Is(err, errNoMessage) || err == nil && r.ended() {
+	r, err := Get(tx, id)
+	if errors.Is(err, ErrNoMessage) || err == nil && r.HasEnded() {
 		return handover.Task{}, false, nil
 	}
 	if err != nil {
@@ -170,7 +170,7 @@ func (itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 		}
 	default:
 		t.Form.From, t.Form.To, t.Form.Labels = form.FromText(r.Message), form.ToText(r.Message), r.Labels
-		if orig, err := get(tx, r.ReplyTo); r.Kind == KindReply && err == nil {
+		if orig, err := Get(tx, r.ReplyTo); r.Kind == KindReply && err == nil {
 			t.Form.SourceMsgID = orig.SourceMsgID
 		}
 	}
@@ -181,17 +181,17 @@ func (itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 // it ended otherwise or was handed over to somebody else meanwhile. One whose
 // validity passed while its program ran and took it is read all the same.
 func (s itemSide) end(tx *store.Tx, t handover.Task, state, note string) (bool, error) {
-	r, err := get(tx, t.ID)
+	r, err := Get(tx, t.ID)
 	switch {
-	case errors.Is(err, errNoMessage):
+	case errors.Is(err, ErrNoMessage):
 		return false, nil
 	case err != nil:
 		return false, err
 	case func() bool { n, _ := receiver(r); return n != t.Extension }(),
-		r.ended() && (r.State != StateExpired || state != StateRead):
+		r.HasEnded() && (r.State != StateExpired || state != StateRead):
 		return false, nil
 	}
-	r.setState(state, "nestbox", s.m.c.Now(), note)
+	r.SetState(state, "nestbox", s.m.c.Now(), note)
 	return true, s.m.saveStatus(tx, r)
 }
 
@@ -242,7 +242,7 @@ func (m *Module) settleFailure(name string) {
 	failed := 0
 	err := m.c.Tx(func(tx *store.Tx) error {
 		w, args := itemsWhere(StateFailed)
-		list, err := query(tx, w+" AND (m.target_address = ? OR m.target_type = ? AND m.via = ?)",
+		list, err := Query(tx, w+" AND (m.target_address = ? OR m.target_type = ? AND m.via = ?)",
 			append(args, extension.Address(name), TargetPerson, name)...)
 		failed = len(list)
 		return err
@@ -287,7 +287,7 @@ func (m *Module) takeBack() {
 			return err
 		}
 		w, args := itemsWhere(StateUnread)
-		list, err := query(tx, w, args...)
+		list, err := Query(tx, w, args...)
 		if err != nil {
 			return err
 		}
@@ -302,7 +302,7 @@ func (m *Module) takeBack() {
 				}
 				continue
 			}
-			r.setState(StateFailed, "nestbox", m.c.Now(), noteExtensionRemoved)
+			r.SetState(StateFailed, "nestbox", m.c.Now(), noteExtensionRemoved)
 			if r.Target.Type == TargetPerson {
 				r.Remote = &Remote{State: "failed", At: m.c.Now().UTC(), Note: "the extension was removed"}
 			}

@@ -133,8 +133,8 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 	switch {
 	case a.ReplyTo != "" && a.Person != nil:
 		var orig record
-		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = get(tx, a.ReplyTo); return })
-		if err != nil || orig.Target.Type != TargetPerson || orig.Via != a.From || !bySession(orig.Source) {
+		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = Get(tx, a.ReplyTo); return })
+		if err != nil || orig.Target.Type != TargetPerson || orig.Via != a.From || !BySession(orig.Source) {
 			r := &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s was not carried by extension %s, so a "+
 				"person's answer cannot reply to it.", a.ReplyTo, a.From)}
 			m.refuse(d, r, now)
@@ -146,8 +146,8 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 	case a.Person != nil:
 	case a.ReplyTo != "":
 		var orig record
-		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = get(tx, a.ReplyTo); return })
-		if err != nil || orig.Target.Type != TargetExtension || orig.Target.Address != src.Address || !bySession(orig.Source) {
+		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = Get(tx, a.ReplyTo); return })
+		if err != nil || orig.Target.Type != TargetExtension || orig.Target.Address != src.Address || !BySession(orig.Source) {
 			r := &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s was not sent to extension %s, so it "+
 				"cannot reply to it.", a.ReplyTo, a.From)}
 			m.refuse(d, r, now)

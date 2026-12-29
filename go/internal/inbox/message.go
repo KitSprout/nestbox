@@ -39,66 +39,66 @@ const (
 
 // record is a message with its status.
 type record struct {
-	Message
-	Status
+	form.Message
+	form.Status
 }
 
-func (r *record) step(s Step) {
+func (r *record) Step(s form.Step) {
 	s.At = s.At.UTC()
 	r.Steps = append(r.Steps, s)
 }
 
-// setState changes the state, timed and recorded with who did it. An unread
+// SetState changes the state, timed and recorded with who did it. An unread
 // message waits as if it had just arrived; one in any other state has ended.
-func (r *record) setState(state, by string, at time.Time, note string) {
-	if state == StateUnread {
+func (r *record) SetState(state, by string, at time.Time, note string) {
+	if state == form.StateUnread {
 		r.UnreadSince, r.EndedAt = at, time.Time{}
 		r.Session, r.Answered, r.Notices = "", false, nil
 	} else {
 		r.EndedAt = at
 	}
 	r.State, r.StateChangedAt, r.Unclaimed = state, at, nil
-	r.step(Step{At: at, What: stepState, By: by, State: state, Note: note})
+	r.Step(form.Step{At: at, What: form.StepState, By: by, State: state, Note: note})
 }
 
-// given marks a message read by the session, which has it from now on.
-func (r *record) given(session string, at time.Time, note string) {
-	r.setState(StateRead, session, at, note)
+// Given marks a message read by the session, which has it from now on.
+func (r *record) Given(session string, at time.Time, note string) {
+	r.SetState(form.StateRead, session, at, note)
 	r.Session = session
 	r.Looked = slices.DeleteFunc(r.Looked, func(l form.Look) bool { return l.Session == session })
 }
 
-// brokenOff has the message wait again, unclaimed: the turn in which its session
+// BrokenOff has the message wait again, unclaimed: the turn in which its session
 // was given it did not end as usual.
-func (r *record) brokenOff(at time.Time, note string) {
+func (r *record) BrokenOff(at time.Time, note string) {
 	session, since := r.Session, r.UnreadSince
-	r.setState(StateUnread, "nestbox", at, note)
+	r.SetState(form.StateUnread, "nestbox", at, note)
 	r.UnreadSince = since
 	r.Unclaimed = &form.Unclaimed{Reason: messaging.BrokenOff, Session: session, Since: at}
 }
 
-// lookedAt records that a session that does not have the message looked at it.
-func (r *record) lookedAt(session string, at time.Time) {
+// LookedAt records that a session that does not have the message looked at it.
+func (r *record) LookedAt(session string, at time.Time) {
 	r.Looked = append(slices.DeleteFunc(r.Looked, func(l form.Look) bool { return l.Session == session }), form.Look{Session: session, At: at.UTC()})
 }
 
-// arrived is when the message reached its receiver: its receipt, or the last
+// Arrived is when the message reached its receiver: its receipt, or the last
 // time it was handed over. A claim that returned moves nothing.
-func (r *record) arrived() time.Time {
+func (r *record) Arrived() time.Time {
 	for _, s := range slices.Backward(r.Steps) {
-		if s.What == stepReassigned {
+		if s.What == form.StepReassigned {
 			return s.At
 		}
 	}
 	return r.CreatedAt
 }
 
-func (r *record) ended() bool { return r.State != StateUnread }
+func (r *record) HasEnded() bool { return r.State != form.StateUnread }
 
-func rowOf(r record) Row {
+func RowOf(r record) form.Row {
 	// Every JSON form writes its times in UTC; steps stored before that
 	// carried the host's zone.
-	steps := make([]Step, len(r.Steps))
+	steps := make([]form.Step, len(r.Steps))
 	for i, s := range r.Steps {
 		s.At = s.At.UTC()
 		steps[i] = s
@@ -108,18 +108,18 @@ func rowOf(r record) Row {
 	switch { // the one it was with, else the one it is for
 	case r.Unclaimed != nil:
 		r.Session = r.Unclaimed.Session
-	case r.State == StateUnread:
+	case r.State == form.StateUnread:
 		r.Session = r.Target.Session
 	}
-	return Row{Message: r.Message, Status: r.Status, From: form.FromText(r.Message), To: form.ToText(r.Message),
+	return form.Row{Message: r.Message, Status: r.Status, From: form.FromText(r.Message), To: form.ToText(r.Message),
 		Text: form.OneLine(r.Body)}
 }
 
-// listRow is a message as the list gives it: its body on one line in the
-// row's text, cut to its first inboxTextChars characters.
-func listRow(r record) Row {
-	row := rowOf(r)
-	row.Text = form.FirstWords(row.Text, inboxTextChars)
+// ListRow is a message as the list gives it: its body on one line in the
+// row's text, cut to its first TextChars characters.
+func ListRow(r record) form.Row {
+	row := RowOf(r)
+	row.Text = form.FirstWords(row.Text, TextChars)
 	return row
 }
 

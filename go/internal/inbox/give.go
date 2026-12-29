@@ -184,7 +184,7 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 	for _, x := range full {
 		var answers *Message
 		if x.Kind == KindReply && x.ReplyTo != "" {
-			if orig, err := get(tx, x.ReplyTo); err == nil {
+			if orig, err := Get(tx, x.ReplyTo); err == nil {
 				answers = &orig.Message
 			}
 		}
@@ -286,9 +286,9 @@ func (m *Module) delivered(call *core.Call) {
 			if !mine(row) || !row.At.Equal(at) { // another text's has a report of its own, or none
 				continue
 			}
-			r, err := get(tx, row.Message)
+			r, err := Get(tx, row.Message)
 			switch {
-			case errors.Is(err, errNoMessage):
+			case errors.Is(err, ErrNoMessage):
 				continue
 			case err != nil:
 				return err
@@ -298,12 +298,12 @@ func (m *Module) delivered(call *core.Call) {
 				}
 				if r.State == StateUnread {
 					r.Notices = append(r.Notices, session)
-					r.step(Step{At: now, What: stepNotice, By: session})
+					r.Step(Step{At: now, What: stepNotice, By: session})
 					err = m.saveStatus(tx, r)
 				}
 			default:
-				r.step(Step{At: now, What: stepDelivered, By: session})
-				r.given(session, now, "")
+				r.Step(Step{At: now, What: stepDelivered, By: session})
+				r.Given(session, now, "")
 				if err = m.saveEnding(tx, r); err == nil {
 					row.Stage = string(plan.Given)
 					err = tables.SetRow(tx, row)

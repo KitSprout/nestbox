@@ -40,6 +40,7 @@ import (
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
 
@@ -139,7 +140,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SettingPart(m.settingSays))
 	c.Contribute(core.SettingCheck(m.settingRefused))
 	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
-		d := records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder, m.hosts())}
+		d := records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder, Hosts(m.c))}
 		_, d.Below = notice.In(c.Settings(), folder)
 		return d
 	}))
@@ -217,13 +218,13 @@ func (m *Module) onFolderRemoved(data any) {
 	}
 	now := m.c.Now()
 	err := m.c.Tx(func(tx *store.Tx) error {
-		list, err := query(tx, "h.state = ? AND m.target_folder = ?", StateUnread, fr.Short)
+		list, err := Query(tx, "h.state = ? AND m.target_folder = ?", StateUnread, fr.Short)
 		if err != nil {
 			return err
 		}
 		for _, r := range list {
 			r.TargetRemoved = true
-			r.step(Step{At: now, What: stepRemoved, Note: "folder " + fr.Short + " was removed"})
+			r.Step(Step{At: now, What: stepRemoved, Note: "folder " + fr.Short + " was removed"})
 			if err := m.saveStatus(tx, r); err != nil {
 				return err
 			}
@@ -237,17 +238,16 @@ func (m *Module) onFolderRemoved(data any) {
 	m.look()
 }
 
-// ruleLine is one rule of the rules file and the folder it names.
-type ruleLine struct{ line, folder string }
+// Rule is one rule of the rules file and the folder it names.
+type Rule struct{ Line, Folder string }
 
-// ruleLines are the default handler and the dispatch rules, as "default
+// Rules are the default handler and the dispatch rules, as "default
 // handler" and "dispatch rule <n>".
-func (m *Module) ruleLines() []ruleLine {
-	set := m.c.Settings()
-	out := []ruleLine{{"default handler", keyUntargeted.Get(set)}}
+func Rules(set *settings.Set) []Rule {
+	out := []Rule{{"default handler", keyUntargeted.Get(set)}}
 	list, _ := rules.Parse(keyDispatch.Get(set))
 	for i, r := range list {
-		out = append(out, ruleLine{"dispatch rule " + itoa(i+1), r.To})
+		out = append(out, Rule{"dispatch rule " + itoa(i+1), r.To})
 	}
 	return out
 }
@@ -259,15 +259,15 @@ func (m *Module) ruleLines() []ruleLine {
 func (m *Module) checkRules() {
 	listed := append([]string{core.EntryFolder}, m.c.Settings().Folders()...)
 	now := map[string]bool{}
-	for _, r := range m.ruleLines() {
-		key := r.folder + ":" + r.line
-		if r.folder == "" || slices.Contains(listed, r.folder) {
+	for _, r := range Rules(m.c.Settings()) {
+		key := r.Folder + ":" + r.Line
+		if r.Folder == "" || slices.Contains(listed, r.Folder) {
 			continue
 		}
 		now[key] = true
 		if !m.rulesWarned[key] {
 			m.c.Emit(codeRulesDisabled, events.Occurrence{Key: key,
-				Fields: map[string]string{"folder": r.folder, "rule": r.line}})
+				Fields: map[string]string{"folder": r.Folder, "rule": r.Line}})
 		}
 	}
 	m.whole(now)
@@ -302,9 +302,9 @@ func (m *Module) whole(now map[string]bool) {
 // rulesNaming lists the rules that name folder.
 func (m *Module) rulesNaming(folder string) []string {
 	var out []string
-	for _, r := range m.ruleLines() {
-		if r.folder == folder {
-			out = append(out, r.line)
+	for _, r := range Rules(m.c.Settings()) {
+		if r.Folder == folder {
+			out = append(out, r.Line)
 		}
 	}
 	return out
@@ -314,7 +314,7 @@ func (m *Module) rulesNaming(folder string) []string {
 func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 	n := 0
 	_ = m.c.Tx(func(tx *store.Tx) error {
-		list, err := query(tx, "h.state = ? AND m.target_folder = ?", StateUnread, folder)
+		list, err := Query(tx, "h.state = ? AND m.target_folder = ?", StateUnread, folder)
 		n = len(m.ofAccount(list))
 		return err
 	})
@@ -345,7 +345,7 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	var v *view
 	if err := m.c.Tx(func(tx *store.Tx) (err error) {
 		w, args := tables.InStates(StateFailed, StateUnread)
-		if list, err = query(tx, w, args...); err != nil {
+		if list, err = Query(tx, w, args...); err != nil {
 			return err
 		}
 		list = m.ofAccount(list)
