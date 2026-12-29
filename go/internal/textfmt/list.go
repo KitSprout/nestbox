@@ -19,6 +19,7 @@ type ListText struct {
 	Zone *time.Location
 	Now  time.Time
 	Home string // the home folder, written as ~
+	Full bool   // the list's full text, with all its columns
 }
 
 // Show writes the answer's table and what belongs under it, or the line that says
@@ -77,7 +78,7 @@ func listKey(l *decl.List) string {
 // the key columns never cut, the short free text cut first and a sentence
 // written under its row in a window too narrow for it.
 func (r ListText) table(l *decl.List, rows []map[string]json.RawMessage) {
-	cols := l.Columns
+	cols := l.Shown(r.Full)
 	header := make([]string, len(cols))
 	var texts, sentences []int
 	for i, col := range cols {
@@ -122,6 +123,9 @@ func member(row map[string]json.RawMessage, field string) json.RawMessage {
 // noted is the cell of a column with the member its Note names written
 // after it, when that member has a value.
 func (r ListText) noted(row map[string]json.RawMessage, col decl.Column) string {
+	if col.Cell != nil {
+		return col.Cell(row)
+	}
 	v := r.cell(member(row, col.Field), col)
 	if col.Left && col.From != "" {
 		v = leftFrom(member(row, col.Field), member(row, col.From), col.Past)

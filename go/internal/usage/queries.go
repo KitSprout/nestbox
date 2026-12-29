@@ -39,7 +39,7 @@ func (m *Module) historyOp(call *core.Call) {
 		return
 	}
 	now := m.c.Now()
-	q := historyQuery{Kind: a.Kind, Login: strings.ToLower(a.Login), Limit: a.Limit}
+	q := historyQuery{Kind: a.Kind, Account: strings.ToLower(a.Login), Limit: a.Limit}
 	var err error
 	if a.Since != "" {
 		if q.Since, err = textfmt.ReadTime(a.Since, now, nil); err != nil {
@@ -69,7 +69,7 @@ func (m *Module) historyOp(call *core.Call) {
 		Recording: m.recording()}
 	for _, s := range got {
 		l := loginOut(s.reading, "")
-		rep.Records = append(rep.Records, Record{ID: s.ID, Trigger: s.Trigger, Summary: summary(l), LoginOut: l, Answer: s.Answer})
+		rep.Records = append(rep.Records, Record{ID: s.ID, Trigger: s.Trigger, LoginOut: l, Answer: s.Answer})
 	}
 	call.Reply(rep)
 }
@@ -77,13 +77,9 @@ func (m *Module) historyOp(call *core.Call) {
 // recording is the recording's settings as a reply states them.
 func (m *Module) recording() Recording {
 	s := m.c.Settings()
-	r := Recording{On: keyRecord.Get(s), Interval: textfmt.Duration(m.interval()), Retention: "off",
-		SessionReadsPerHour: "off"}
+	r := Recording{On: keyRecord.Get(s), Interval: textfmt.Duration(m.interval()), Retention: "off"}
 	if ret := keyRetention.Get(s); !ret.Off {
 		r.Retention = textfmt.Duration(ret.V)
-	}
-	if l := keyReadsPerHour.Get(s); !l.Off {
-		r.SessionReadsPerHour = l.V
 	}
 	return r
 }

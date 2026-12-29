@@ -298,6 +298,12 @@ type Column struct {
 	// subscription): its words joined by commas, or, when it holds a table,
 	// its count of items, as the settings screen writes it.
 	WordList bool
+	// Full says that only the list's full text (-v) has the column.
+	Full bool
+	// Cell, when set, makes the text of the value from the whole row, for one that
+	// is made of a list in it; Reads are the members it reads beside Field.
+	Cell  func(row map[string]json.RawMessage) string
+	Reads []string
 }
 
 // List says a command prints a list: the reply holds rows, and the command
@@ -345,6 +351,20 @@ type List struct {
 	// never travels whole.
 	LimitArg bool
 }
+
+// Shown are the columns of the list's text: all of them in the full one.
+func (l *List) Shown(full bool) []Column {
+	var out []Column
+	for _, c := range l.Columns {
+		if full || !c.Full {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// HasFull says whether the list's full text has a column more.
+func (l *List) HasFull() bool { return len(l.Shown(false)) < len(l.Columns) }
 
 // EmptyReason is why a list is empty: the reply's Member (a dotted path such
 // as "recording.on") holds Value, as JSON writes it, and Line says so.
@@ -884,6 +904,9 @@ func checkFlags(c Command, bad func(string, ...any)) {
 			if col.Head == "" || col.Field == "" {
 				bad("command %q: a column needs a heading and a field", c.Name)
 			}
+		}
+		if l.HasFull() && !slices.ContainsFunc(c.Flags, func(f Flag) bool { return f.Short && f.Name == "v" }) {
+			bad("command %q: a list with a column of its full text declares the option -v", c.Name)
 		}
 	}
 }

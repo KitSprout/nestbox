@@ -153,6 +153,9 @@ func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any,
 	}
 	gave := map[string]string{} // the member that a switch gave a value: the switch
 	for _, name := range slices.Sorted(maps.Keys(p.Flags)) {
+		if fullList(c, name) {
+			continue
+		}
 		texts := p.Flags[name]
 		f, ok := have[argName(c, name)]
 		if !ok {
@@ -221,6 +224,12 @@ func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any,
 		return op, nil, nil
 	}
 	return op, vals, nil
+}
+
+// fullList says that an option is the -v of a list whose full text has more columns:
+// it is for the text alone, and nothing is asked of the operation.
+func fullList(c console.Command, option string) bool {
+	return option == "v" && c.List != nil && c.List.HasFull()
 }
 
 // posField is the member of an operation's arguments a positional argument
@@ -389,7 +398,7 @@ func Check(decls []*decl.Decl) []error {
 			if _, ok := t.Ops[c.Op+"_"+console.JSONName(f.Name)]; ok {
 				continue
 			}
-			if _, ok := have[argName(c, f.Name)]; !ok && f.Name != "json" {
+			if _, ok := have[argName(c, f.Name)]; !ok && f.Name != "json" && !fullList(c, f.Name) {
 				errs = append(errs, fmt.Errorf("command %q: flag --%s selects no operation and is not a member of the arguments of %s",
 					c.Name, f.Name, op.Name))
 			}

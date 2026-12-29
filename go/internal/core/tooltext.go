@@ -112,7 +112,7 @@ func (t *toolText) of(data any) (string, error) {
 	if t.limit > 0 && len(rows) > t.limit {
 		rows = rows[:t.limit]
 	}
-	textfmt.ListText{Out: out, Zone: time.Local, Now: t.w.clk.Now(), Home: t.w.o.Layout.Home}.Show(c.List, obj, rows, t.filtered)
+	textfmt.ListText{Out: out, Zone: time.Local, Now: t.w.clk.Now(), Home: t.w.o.Layout.Home, Full: t.verbose}.Show(c.List, obj, rows, t.filtered)
 	if more := total - len(rows); more > 0 {
 		out.Line(0, 0, fmt.Sprintf("... %d more (limit takes up to %d)", more, coredecl.ListMaxRows))
 	}

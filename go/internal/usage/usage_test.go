@@ -21,8 +21,8 @@ func TestAUsageQueryWithRecordingOffGivesEachQuotaAndReadsOnce(t *testing.T) {
 	if l.State != "ok" || l.Reused || l.Reason != nil {
 		t.Fatalf("login %+v", l)
 	}
-	if l.Login == nil || *l.Login != "01234567" {
-		t.Fatalf("login id %v: the first eight digits of the account hash are wanted", l.Login)
+	if l.Login != "default" || l.Account == nil || *l.Account != "01234567" {
+		t.Fatalf("login %q, account %v: the first eight digits of the account's hash are wanted", l.Login, l.Account)
 	}
 	if l.Source == nil || *l.Source != "claude /usage (2.1.350)" || l.ReadAt != h.Clock.Now().UTC().Format(time.RFC3339) {
 		t.Fatalf("source %v, read at %s", l.Source, l.ReadAt)
@@ -82,7 +82,7 @@ func TestARateLimitedReadIsReusedButOtherFailuresAreNot(t *testing.T) {
 	w, h := newWorld(t)
 	w.SetUsage(claudecli.UsageResult{Reason: claudecli.ReasonRateLimited})
 	l := query(t, h).Logins[0]
-	if l.State != "unavailable" || *l.Reason != "rate_limited" {
+	if l.State != "unknown" || *l.Reason != "rate_limited" {
 		t.Fatalf("%+v", l)
 	}
 	h.Advance(5 * time.Second)
@@ -171,7 +171,7 @@ func TestAUsageIsNotReadForAMissingClaudeAnInvalidLoginOrARenewal(t *testing.T) 
 		h := coretest.New(t, coretest.Options{Folders: []string{}}, w, usage.New(usage.WithClaude(
 			func(core2 coreCore, exe string, env []string) (claudecli.Claude, error) { return &w.claude, nil })))
 		l := query(t, h).Logins[0]
-		if l.State != "unavailable" || *l.Reason != "claude_unavailable" || w.count() != 0 {
+		if l.State != "unknown" || *l.Reason != "claude_unavailable" || w.count() != 0 {
 			t.Fatalf("%+v reads %d", l, w.count())
 		}
 	})
@@ -216,7 +216,7 @@ func TestAFailureThatClaudeCodeGivesIsNamedByItsReason(t *testing.T) {
 		w, h := newWorld(t)
 		w.SetUsage(claudecli.UsageResult{Reason: reason})
 		l := query(t, h).Logins[0]
-		if l.State != "unavailable" || *l.Reason != reason || len(l.Quotas) != 0 {
+		if l.State != "unknown" || *l.Reason != reason || len(l.Quotas) != 0 {
 			t.Fatalf("%s: %+v", reason, l)
 		}
 	}

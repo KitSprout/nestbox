@@ -44,9 +44,8 @@ var UsageFlags = []string{"-p", "--input-format", "stream-json", "--output-forma
 type UsageResult struct {
 	OK     bool
 	Reason string
-	ReadAt time.Time  // when the read ended
-	Source string     // the Claude Code version that answered, as it said
-	Cached *time.Time // when the answer says its figures were fetched; nil when it does not say
+	ReadAt time.Time // when the read ended
+	Source string    // the Claude Code version that answered, as it said
 	Quotas []claudetext.Quota
 	Plan   string          // the account's plan, as Claude Code names it; "" when it did not say
 	Answer json.RawMessage // of a read that worked, the whole usage answer as it came
@@ -88,7 +87,7 @@ func (c *CLI) usage(ctx context.Context, dir string) UsageResult {
 	if perr != nil {
 		c.log.WarnErr("claude.usage", logx.Code(perr, ReasonUnreadable), "the usage answer cannot be read", "exit", run.code)
 	}
-	return UsageResult{OK: a.OK, Reason: a.Reason, Source: a.Source, Cached: a.Cached, Quotas: a.Quotas, Plan: a.Plan, Answer: a.Answer, Has: a.Has}
+	return UsageResult{OK: a.OK, Reason: a.Reason, Source: a.Source, Quotas: a.Quotas, Plan: a.Plan, Answer: a.Answer, Has: a.Has}
 }
 
 // emptyDir makes dir an empty folder: its entries are removed, and a dir

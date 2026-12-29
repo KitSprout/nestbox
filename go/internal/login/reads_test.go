@@ -125,7 +125,7 @@ func TestNoTextIsAskedForWhileLoggedOut(t *testing.T) {
 	if reads, texts := f.counted(func() { f.h.Advance(2 * time.Hour) }); reads != 120 || texts != 0 {
 		t.Errorf("%d reads and %d of the text in two hours logged out", reads, texts)
 	}
-	f.wantWindow("logged out", login.StateUnknown, login.StateUnknown)
+	f.wantWindow("logged out", "", "") // it has no end: nothing that could not be read
 }
 
 func TestAReadSaysWhenItBeganWhetherItWorkedAndWhichOrganisationItNamed(t *testing.T) {

@@ -233,7 +233,7 @@ func TestTheFolderListsPrintTheirTablesWithTheShortNamesForQuiet(t *testing.T) {
 func TestUsageHistoryIsCutAtFiftyRowsAndTellsTheRest(t *testing.T) {
 	var rows []string
 	for i := 1; i <= 55; i++ {
-		rows = append(rows, `{"id":`+strconv.Itoa(i)+`,"trigger":"record","login":"01234567","state":"ok","read_at":"2026-12-01T09:00:00Z","summary":"five_hour 42%"}`)
+		rows = append(rows, `{"id":`+strconv.Itoa(i)+`,"trigger":"record","login":"default","state":"ok","read_at":"2026-12-01T09:00:00Z","quotas":[{"kind":"five_hour","percent":42}]}`)
 	}
 	c := cannedClient{"usage_history": `{"records":[` + strings.Join(rows, ",") + `]}`}
 	code, out, errOut := runCanned(t, c, "usage", "history", "--kind", "five_hour")
@@ -253,13 +253,13 @@ func TestUsageHistoryIsCutAtFiftyRowsAndTellsTheRest(t *testing.T) {
 // A recorded reading without figures shows its reason in words in the
 // text, as the usage command's failure line does; the JSON keeps the code.
 func TestUsageHistoryShowsAReasonInWordsAndItsJSONTheCode(t *testing.T) {
-	c := cannedClient{"usage_history": `{"records":[{"id":1,"trigger":"record","login":"01234567",` +
-		`"state":"unavailable","reason":"timeout","read_at":"2026-12-01T09:00:00Z","summary":"timeout"},` +
-		`{"id":2,"trigger":"record","login":"01234567","state":"unavailable","reason":"not_available",` +
-		`"read_at":"2026-12-01T09:10:00Z","summary":"not_available"}]}`}
+	c := cannedClient{"usage_history": `{"records":[{"id":1,"trigger":"record","login":"default",` +
+		`"state":"unknown","reason":"timeout","read_at":"2026-12-01T09:00:00Z"},` +
+		`{"id":2,"trigger":"record","login":"default","state":"unknown","reason":"not_available",` +
+		`"read_at":"2026-12-01T09:10:00Z"}]}`}
 	code, out, _ := runCanned(t, c, "usage", "history", "--plain")
-	if code != 0 || !strings.Contains(out, "  unavailable  Claude Code did not answer in time\n") ||
-		!strings.Contains(out, "  unavailable  Claude Code gives no usage for this login\n") {
+	if code != 0 || !strings.Contains(out, "  unknown  Claude Code did not answer in time\n") ||
+		!strings.Contains(out, "  unknown  Claude Code gives no usage for this login\n") {
 		t.Errorf("text: exit %d\n%s", code, out)
 	}
 	if code, out, _ := runCanned(t, c, "usage", "history", "--json"); code != 0 || !strings.Contains(out, `"reason": "timeout"`) || strings.Contains(out, "in time") {

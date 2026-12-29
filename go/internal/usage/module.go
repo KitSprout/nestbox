@@ -12,7 +12,7 @@
 // changes or the event it opens is acknowledged; the event itself is the
 // record of that stop, so a warden restart stops the same way.
 //
-// An interval read that fails for the same reason and login as the newest
+// An interval read that fails for the same reason and account as the newest
 // recorded one is neither recorded nor logged again, so a host whose usage
 // cannot be read keeps one record of why until the outcome changes. An
 // interval read waits for a launch spec rather than recording that none is
@@ -30,6 +30,7 @@ import (
 	"nestbox/internal/claudetext"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -72,7 +73,7 @@ type Module struct {
 	lastRecordAt time.Time // when the newest interval read was recorded
 	pending      bool      // an interval read waits for the read under way
 	waitSpec     bool      // an interval read waits for a launch spec
-	// lastFailure is the reason and login of the newest interval reading when
+	// lastFailure is the reason and account of the newest interval reading when
 	// it failed, "" when it read or there is none.
 	lastFailure string
 }
@@ -174,7 +175,7 @@ func (m *Module) target() (exe string, env []string, ok bool) {
 
 // notRead is a reading of a read that could not start.
 func (m *Module) notRead(reason string) reading {
-	return reading{UsageResult: claudecli.UsageResult{Reason: reason, ReadAt: m.c.Now()}, Account: m.account}
+	return reading{UsageResult: claudecli.UsageResult{Reason: reason, ReadAt: m.c.Now()}, Login: coredecl.SharedLogin, Account: m.account}
 }
 
 // beforeReuse says why no read can be made or reused at all: no usable
@@ -402,7 +403,7 @@ func (m *Module) finish(out readOut, err error) {
 	if out.login != nil {
 		m.account = out.login.Account()
 	}
-	rd := reading{UsageResult: res, Account: m.account}
+	rd := reading{UsageResult: res, Login: coredecl.SharedLogin, Account: m.account}
 	if err != nil && !m.repeated(fl.trigger, rd) {
 		m.c.Log().WarnErr("usage.read", logx.Code(err, res.Reason), "the usage read did not finish")
 	}
@@ -506,7 +507,7 @@ func orUnknown(s string) string {
 	return s
 }
 
-// failureOf is the reason and login of a reading that failed, "" for one
+// failureOf is the reason and account of a reading that failed, "" for one
 // that read.
 func failureOf(r reading) string {
 	if r.OK {

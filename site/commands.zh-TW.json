@@ -1208,12 +1208,12 @@
     "to": "列出記錄下來的用量，最新的在前；沒有指定 --limit 時列出 50 筆。"
   },
   "usage history/details/1": {
-    "en": "While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the newest recorded interval reading did (the same reason and login) is kept once, until the outcome changes.",
-    "to": "`usage.record` 為 true 時（預設如此），每隔 `usage.interval` 保留一筆，保留 `usage.retention` 這麼久。定時讀取的失敗若與最新一筆定時紀錄相同（原因與登入都相同），只保留一次，直到結果改變。"
+    "en": "While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the newest recorded interval reading did (the same reason and account) is kept once, until the outcome changes.",
+    "to": "`usage.record` 為 true 時（預設如此），每隔 `usage.interval` 保留一筆，保留 `usage.retention` 這麼久。定時讀取的失敗若與最新一筆定時紀錄相同（原因與帳號都相同），只保留一次，直到結果改變。"
   },
   "usage history/list": {
-    "en": "A list with the columns ID, READ AT, TRIGGER, LOGIN, STATE, FIGURES; `-q` prints only the ids, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
-    "to": "清單的欄位是 ID, READ AT, TRIGGER, LOGIN, STATE, FIGURES；`-q` 只印出 id，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
+    "en": "A list with the columns ID, READ AT, TRIGGER, STATE, FIGURES, and with `-v` LOGIN; `-q` prints only the ids, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, READ AT, TRIGGER, STATE, FIGURES，加上 `-v` 時還有 LOGIN；`-q` 只印出 id，一行一個。清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 50 列；JSON 附有 `truncated` 與 `total`。"
   },
   "usage history/options/--since <time>": {
     "en": "only readings from this time or this long ago",
@@ -1228,8 +1228,12 @@
     "to": "只列出含有這種額度的紀錄，名稱與 --json 相同：five_hour、session、weekly_all、weekly_scoped"
   },
   "usage history/options/--login <login>": {
-    "en": "only this login, by the first digits of its id",
-    "to": "只列出這個登入，用它 id 的開頭幾碼指定"
+    "en": "only this account, by the first digits of its id",
+    "to": "只列出這個帳號，用它 id 的開頭幾碼指定"
+  },
+  "usage history/options/-v, --verbose": {
+    "en": "add the column LOGIN; with --json every field",
+    "to": "加上 LOGIN 欄；與 --json 一起時給出所有欄位"
   },
   "usage history/examples/1": {
     "en": "List the readings of the last seven days.",

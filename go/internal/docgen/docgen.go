@@ -528,9 +528,13 @@ func optionForm(c decl.Command, f decl.Flag) string {
 
 // listLine says what a command that prints a list takes of the shared options.
 func listLine(l *decl.List) string {
-	var cols []string
+	var cols, more []string
 	for _, c := range l.Columns {
-		cols = append(cols, c.Head)
+		if c.Full {
+			more = append(more, c.Head)
+		} else {
+			cols = append(cols, c.Head)
+		}
 	}
 	key := l.Columns[0]
 	for _, c := range l.Columns {
@@ -542,7 +546,11 @@ func listLine(l *decl.List) string {
 	if strings.HasSuffix(key.Head, "S") {
 		noun = strings.ToLower(key.Head) + "es" // addresses
 	}
-	s := "A list with the columns " + strings.Join(cols, ", ") + "; `-q` prints only the " + noun + ", one per line."
+	full := ""
+	if len(more) > 0 {
+		full = ", and with `-v` " + strings.Join(more, ", ")
+	}
+	s := "A list with the columns " + strings.Join(cols, ", ") + full + "; `-q` prints only the " + noun + ", one per line."
 	if l.Limit > 0 && len(l.CutWith) > 0 {
 		opts := make([]string, len(l.CutWith))
 		for i, o := range l.CutWith {

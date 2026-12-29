@@ -828,6 +828,9 @@ Show the login nestbox's services use: its state, its account and the window in 
 | `host` | text | by default | this host's name |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `rows` | list | by default | the logins in use |
+| `rows[].account` | text or null | by default | the id of its account, the same for the same account; null when logged out or not read yet |
+| `rows[].email` | text or null | by default | the account's e-mail address |
+| `rows[].organization` | text or null | by default | the name of its organisation |
 | `rows[].state` | text | by default | valid, invalid or unknown |
 | `rows[].expires` | object | by default | the span in which it ends |
 | `rows[].expires.earlier` | time or null | by default | the earliest time |
@@ -837,11 +840,7 @@ Show the login nestbox's services use: its state, its account and the window in 
 | `rows[].read_at` | time or null | by default | when it was read |
 | `rows[].account_changed` | true or false | by default | whether the account is another one than before |
 | `rows[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `rows[].account` | object or null | by default | whose it is; null when logged out or not read yet |
-| `rows[].account.login` | text | by default | its short name, as nestbox usage gives it |
-| `rows[].account.email` | text or null | by default | its e-mail address |
-| `rows[].account.organization` | text or null | by default | the organisation's name |
-| `renewing` | true or false | by default | whether a renewal is under way |
+| `rows[].login` | text | `--verbose` | its name: default for the one that all services share |
 
 ## `nestbox logs --json`
 
@@ -1218,22 +1217,24 @@ Show the account's usage: each quota's percent used and reset time, with when an
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `observed_at` | time | by default | when this was answered |
 | `rows` | list | by default | one reading for each login |
-| `rows[].login` | text or null | by default | a short name made from the account, the same for the same account |
-| `rows[].state` | text | by default | ok or unavailable |
+| `rows[].login` | text | `--verbose` | the login that was read: default for the one that all services share |
+| `rows[].account` | text or null | `--verbose` | the id of the account it was of, as in nestbox login; null when it is not known |
+| `rows[].state` | text | by default | ok, or unknown when it could not be read |
 | `rows[].reason` | text or null | by default | why there are no figures |
 | `rows[].read_at` | time | by default | when it was read |
 | `rows[].reused` | true or false | `--verbose` | whether an earlier reading is given again |
 | `rows[].reuse_reason` | text or null | `--verbose` | short (read a moment ago) or cap (read too often) |
-| `rows[].figures_at` | time or null | by default | the time of the figures, when Claude Code gave earlier ones |
 | `rows[].source` | text or null | `--verbose` | what told it |
-| `rows[].plan` | text or null | by default | the account's plan, as Claude Code names it |
+| `rows[].plan` | text or null | by default | the account's plan, as Claude Code names it; null when it did not say |
 | `rows[].quotas` | list | by default | the limits of the account |
 | `rows[].quotas[].kind` | text | by default | Claude Code's name of the limit, such as session or weekly_all |
-| `rows[].quotas[].scope` | text or null | by default | what it is limited to, such as a model |
+| `rows[].quotas[].scope` | text or null | by default | what it is limited to, such as a model; null for the whole account |
 | `rows[].quotas[].percent` | number or null | by default | how much is used, 0 to 100 |
 | `rows[].quotas[].resets_at` | time or null | by default | when it starts again |
 | `rows[].quotas[].severity` | text or null | by default | Claude Code's word for it, such as normal or warning |
 | `rows[].quotas[].raw` | any or null | `--verbose` | the limit as Claude Code gave it, whose form may change |
+| `rows[].quotas[].not_read` | list of text | by default | the names of the fields of this limit that Claude Code did not give |
+| `rows[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
 
 ## `nestbox usage history --json`
 
@@ -1249,28 +1250,29 @@ List recorded usage readings, newest first.
 | `rows` | list | by default | the readings, newest first |
 | `rows[].id` | number | `--verbose` | the reading's number |
 | `rows[].trigger` | text | `--verbose` | record (by the interval) or direct (asked for) |
-| `rows[].login` | text or null | by default | a short name made from the account, the same for the same account |
-| `rows[].state` | text | by default | ok or unavailable |
+| `rows[].login` | text | `--verbose` | the login that was read: default for the one that all services share |
+| `rows[].account` | text or null | `--verbose` | the id of the account it was of, as in nestbox login; null when it is not known |
+| `rows[].state` | text | by default | ok, or unknown when it could not be read |
 | `rows[].reason` | text or null | by default | why there are no figures |
 | `rows[].read_at` | time | by default | when it was read |
 | `rows[].reused` | true or false | `--verbose` | whether an earlier reading is given again |
 | `rows[].reuse_reason` | text or null | `--verbose` | short (read a moment ago) or cap (read too often) |
-| `rows[].figures_at` | time or null | by default | the time of the figures, when Claude Code gave earlier ones |
 | `rows[].source` | text or null | `--verbose` | what told it |
-| `rows[].plan` | text or null | `--verbose` | the account's plan, as Claude Code names it |
+| `rows[].plan` | text or null | `--verbose` | the account's plan, as Claude Code names it; null when it did not say |
 | `rows[].quotas` | list | by default | the limits of the account |
 | `rows[].quotas[].kind` | text | by default | Claude Code's name of the limit, such as session or weekly_all |
-| `rows[].quotas[].scope` | text or null | by default | what it is limited to, such as a model |
+| `rows[].quotas[].scope` | text or null | by default | what it is limited to, such as a model; null for the whole account |
 | `rows[].quotas[].percent` | number or null | by default | how much is used, 0 to 100 |
 | `rows[].quotas[].resets_at` | time or null | by default | when it starts again |
-| `rows[].quotas[].severity` | text or null | `--verbose` | Claude Code's word for it, such as normal or warning |
+| `rows[].quotas[].severity` | text or null | by default | Claude Code's word for it, such as normal or warning |
 | `rows[].quotas[].raw` | any or null | `--verbose` | the limit as Claude Code gave it, whose form may change |
-| `rows[].answer` | any or null | `--verbose` | Claude Code's whole usage answer, kept once a day for each login, whose form may change; else null |
+| `rows[].quotas[].not_read` | list of text | by default | the names of the fields of this limit that Claude Code did not give |
+| `rows[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `rows[].answer` | any or null | `--verbose` | Claude Code's whole usage answer, kept once a day for each account, whose form may change; else null |
 | `recording` | object | by default | the settings of this record |
 | `recording.on` | true or false | by default | whether readings are recorded |
 | `recording.interval` | text | by default | the time between two readings |
-| `recording.retention` | text or null | by default | how long they are kept; null when they are not deleted |
-| `recording.session_reads_per_hour` | number or null | by default | how often sessions may read within an hour; null when there is no cap |
+| `recording.retention` | text or null | `--verbose` | how long they are kept; null when they are not deleted |
 
 ## `nestbox version --json`
 

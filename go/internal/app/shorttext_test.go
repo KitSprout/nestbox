@@ -54,6 +54,7 @@ var notInTheText = map[string]string{
 	"sessions history id":                    "the address holds it; one opened by hand outside a service has none, and --json gives it",
 	"sessions history folder":                "the address holds it; one opened by hand outside a service has none, and --json gives it",
 	"sessions history turns":                 "for a program",
+	"usage history quotas.resets_at":         "for a program; nestbox usage shows when each limit starts again",
 	"sessions history context.window_tokens": "the share of it is beside the tokens",
 }
 
@@ -70,7 +71,9 @@ func TestEveryDefaultFieldOfAListIsInItsTextOrHasAReason(t *testing.T) {
 			}
 			var shown []string
 			for _, x := range c.List.Columns {
-				shown = append(shown, x.Field, x.Share, x.Else, x.Note, x.After, x.From, x.Repeats)
+				if !x.Full {
+					shown = append(append(shown, x.Field, x.Share, x.Else, x.Note, x.After, x.From, x.Repeats), x.Reads...)
+				}
 			}
 			var walk func(before string, fields []decl.FormField)
 			walk = func(before string, fields []decl.FormField) {
@@ -102,15 +105,19 @@ func TestEveryDefaultFieldOfAListIsInItsTextOrHasAReason(t *testing.T) {
 
 // notInTheView is notInTheText for a view that is no list.
 var notInTheView = map[string]string{
-	"backup last.what":  "null where the last one went well; why one did not is in the text",
-	"blocked read kind": "message is the only one so far",
+	"backup last.what":        "null where the last one went well; why one did not is in the text",
+	"blocked read kind":       "message is the only one so far",
+	"login rows.read_at":      "for a program; the full status says when it was read",
+	"usage observed_at":       "the text says when each reading was made",
+	"usage rows.reason":       "null where the reading worked; else in words in place of the figures",
+	"usage rows.quotas.scope": "null for the whole account; else in the quota's name",
 }
 
 // Of a view that is no list a default field is in the text when the text is
 // another one with another value of it.
 func TestEveryDefaultFieldOfAViewIsInItsTextOrHasAReason(t *testing.T) {
 	left := maps.Clone(notInTheView)
-	for _, c := range commandsNamed("backup", "blocked read", "time") {
+	for _, c := range commandsNamed("backup", "blocked read", "login", "time", "usage") {
 		reply, err := os.ReadFile(filepath.Join(answersDir, strings.ReplaceAll(c.Name, " ", "-")+".reply.json"))
 		if err != nil {
 			t.Fatal(err)
@@ -148,6 +155,10 @@ func TestEveryDefaultFieldOfAViewIsInItsTextOrHasAReason(t *testing.T) {
 				}
 				if o, ok := old.(map[string]any); ok {
 					walk(path+".", o, x.Fields)
+					continue
+				}
+				if l, ok := old.([]any); ok && x.List { // the first row stands for the others
+					walk(path+".", l[0].(map[string]any), x.Fields)
 					continue
 				}
 				in[x.Name] = another(old)

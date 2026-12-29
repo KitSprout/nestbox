@@ -27,7 +27,7 @@ func TestAReadThatSpentUsageFailsOpensAnEventAndStopsReading(t *testing.T) {
 	w, h := newWorld(t)
 	spend(w)
 	l := query(t, h).Logins[0]
-	if l.State != "unavailable" || *l.Reason != "spent_usage" || w.count() != 1 {
+	if l.State != "unknown" || *l.Reason != "spent_usage" || w.count() != 1 {
 		t.Fatalf("%+v", l)
 	}
 	open := openSpent(h)

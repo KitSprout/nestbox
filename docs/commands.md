@@ -1398,22 +1398,23 @@ Kind: query.
 $ nestbox usage
 ```
 
-### `nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [--login <login>]`
+### `nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [--login <login>] [-v]`
 
 List recorded usage readings, newest first; 50 unless --limit says otherwise.
 
-While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the newest recorded interval reading did (the same reason and login) is kept once, until the outcome changes.
+While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the newest recorded interval reading did (the same reason and account) is kept once, until the outcome changes.
 
 Kind: query.
 
-A list with the columns ID, READ AT, TRIGGER, LOGIN, STATE, FIGURES; `-q` prints only the ids, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ID, READ AT, TRIGGER, STATE, FIGURES, and with `-v` LOGIN; `-q` prints only the ids, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
 | `--since <time>` | only readings from this time or this long ago |
 | `--until <time>` | only readings up to this time or this long ago |
 | `--kind <kind>` | only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped |
-| `--login <login>` | only this login, by the first digits of its id |
+| `--login <login>` | only this account, by the first digits of its id |
+| `-v, --verbose` | add the column LOGIN; with --json every field |
 
 ```console
 # List the readings of the last seven days.

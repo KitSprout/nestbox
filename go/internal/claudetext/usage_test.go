@@ -38,7 +38,7 @@ func withLimits(limits string) string {
 // came; the source is the version that answered.
 func TestParseUsageAnswer(t *testing.T) {
 	r, err := ParseUsage(sample(t, "usage-2.1.352.jsonl"))
-	if err != nil || !r.OK || r.Reason != "" || r.Source != "2.1.352" || r.Cached != nil {
+	if err != nil || !r.OK || r.Reason != "" || r.Source != "2.1.352" {
 		t.Fatalf("result %+v, err %v", r, err)
 	}
 	want := []struct {

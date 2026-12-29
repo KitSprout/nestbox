@@ -901,7 +901,38 @@
         "reason": "''",
         "source": "'2.1.345'",
         "trigger_kind": "'record'"
-      }
+      },
+      "becomes": {
+        "account": "'1b45388be83a4516fe9f4f7dc78cf5330e35f45f628df0e91512ecae82ab69de'",
+        "login": "'default'"
+      },
+      "gone": [
+        "cached_at"
+      ],
+      "also": [
+        {
+          "where": "id = 2",
+          "row": {
+            "answer": "''",
+            "cached_at": "0",
+            "id": "2",
+            "login": "'1b45388be83a4516fe9f4f7dc78cf5330e35f45f628df0e91512ecae82ab69de'",
+            "ok": "1",
+            "plan": "'Claude Max'",
+            "read_at": "1798387207236",
+            "reason": "''",
+            "source": "'2.1.345'",
+            "trigger_kind": "'direct'"
+          },
+          "becomes": {
+            "account": "'1b45388be83a4516fe9f4f7dc78cf5330e35f45f628df0e91512ecae82ab69de'",
+            "login": "'default'"
+          },
+          "gone": [
+            "cached_at"
+          ]
+        }
+      ]
     },
     "versions_capabilities": {
       "added": true,

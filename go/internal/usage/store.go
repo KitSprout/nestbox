@@ -18,28 +18,24 @@ func fromMs(v int64) time.Time { return time.UnixMilli(v).UTC() }
 // insertReading stores one reading with its quotas and returns its id. The
 // whole answer is kept with an account's first reading of the day that has one.
 func insertReading(tx *store.Tx, trigger string, r reading) (int64, error) {
-	var cached int64
-	if r.Cached != nil {
-		cached = ms(*r.Cached)
-	}
 	ok := 0
 	if r.OK {
 		ok = 1
 	}
-	login, answer := strings.ToLower(r.Account), string(r.Answer)
+	account, answer := strings.ToLower(r.Account), string(r.Answer)
 	if answer != "" {
 		y, m, d := r.ReadAt.In(time.Local).Date()
 		var kept bool
-		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM usage_reads WHERE read_at >= ? AND login = ? AND answer != '')`,
-			ms(time.Date(y, m, d, 0, 0, 0, 0, time.Local)), login).Scan(&kept); err != nil {
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM usage_reads WHERE read_at >= ? AND account = ? AND answer != '')`,
+			ms(time.Date(y, m, d, 0, 0, 0, 0, time.Local)), account).Scan(&kept); err != nil {
 			return 0, err
 		}
 		if kept {
 			answer = ""
 		}
 	}
-	res, err := tx.Exec(`INSERT INTO usage_reads (read_at, trigger_kind, ok, reason, source, login, cached_at, plan, answer)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, ms(r.ReadAt), trigger, ok, r.Reason, r.Source, login, cached, r.Plan, answer)
+	res, err := tx.Exec(`INSERT INTO usage_reads (read_at, trigger_kind, ok, reason, source, login, account, plan, answer)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, ms(r.ReadAt), trigger, ok, r.Reason, r.Source, r.Login, account, r.Plan, answer)
 	if err != nil {
 		return 0, err
 	}
@@ -63,7 +59,8 @@ func insertReading(tx *store.Tx, trigger string, r reading) (int64, error) {
 // historyQuery selects recorded readings.
 type historyQuery struct {
 	Since, Until time.Time // zero: no bound
-	Kind, Login  string
+	Kind         string
+	Account      string // the first digits of its hash
 	Trigger      string
 	Limit        int
 }
@@ -88,9 +85,9 @@ func queryReads(tx *store.Tx, q historyQuery) (out []storedRead, total int, err 
 		where = append(where, "r.read_at <= ?")
 		args = append(args, ms(q.Until))
 	}
-	if q.Login != "" {
-		where = append(where, "substr(r.login, 1, ?) = ?")
-		args = append(args, len(q.Login), strings.ToLower(q.Login))
+	if q.Account != "" {
+		where = append(where, "substr(r.account, 1, ?) = ?")
+		args = append(args, len(q.Account), strings.ToLower(q.Account))
 	}
 	if q.Trigger != "" {
 		where = append(where, "r.trigger_kind = ?")
@@ -104,7 +101,7 @@ func queryReads(tx *store.Tx, q historyQuery) (out []storedRead, total int, err 
 	if err := tx.QueryRow(`SELECT count(*) FROM usage_reads r WHERE `+cond, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	sqlText := `SELECT r.id, r.read_at, r.trigger_kind, r.ok, r.reason, r.source, r.login, r.cached_at, r.plan, r.answer FROM usage_reads r
+	sqlText := `SELECT r.id, r.read_at, r.trigger_kind, r.ok, r.reason, r.source, r.login, r.account, r.plan, r.answer FROM usage_reads r
 		WHERE ` + cond + ` ORDER BY r.read_at DESC, r.id DESC`
 	if q.Limit > 0 {
 		sqlText += ` LIMIT ?`
@@ -116,18 +113,14 @@ func queryReads(tx *store.Tx, q historyQuery) (out []storedRead, total int, err 
 	}
 	for rows.Next() {
 		var s storedRead
-		var at, cached int64
+		var at int64
 		var ok int
 		var answer string
-		if err := rows.Scan(&s.ID, &at, &s.Trigger, &ok, &s.Reason, &s.Source, &s.Account, &cached, &s.Plan, &answer); err != nil {
+		if err := rows.Scan(&s.ID, &at, &s.Trigger, &ok, &s.Reason, &s.Source, &s.Login, &s.Account, &s.Plan, &answer); err != nil {
 			rows.Close()
 			return nil, 0, err
 		}
 		s.ReadAt, s.OK = fromMs(at), ok != 0
-		if cached > 0 {
-			c := fromMs(cached)
-			s.Cached = &c
-		}
 		if json.Valid([]byte(answer)) {
 			s.Answer = json.RawMessage(answer)
 		}
@@ -194,14 +187,14 @@ func deleteReadsBefore(tx *store.Tx, before time.Time) error {
 
 // renameAccount gives the readings stored under one account's name another.
 func renameAccount(tx *store.Tx, from, to string) error {
-	_, err := tx.Exec(`UPDATE usage_reads SET login = ? WHERE login = ?`, strings.ToLower(to), strings.ToLower(from))
+	_, err := tx.Exec(`UPDATE usage_reads SET account = ? WHERE account = ?`, strings.ToLower(to), strings.ToLower(from))
 	return err
 }
 
 // plansOf are the accounts' plans, by the accounts' short names: what the
 // newest reading that says one gives, up to the time.
 func plansOf(tx *store.Tx, until time.Time) (map[string]string, error) {
-	rows, err := tx.Query(`SELECT login, plan, max(read_at) FROM usage_reads WHERE plan != '' AND read_at <= ? GROUP BY login`, ms(until))
+	rows, err := tx.Query(`SELECT account, plan, max(read_at) FROM usage_reads WHERE plan != '' AND read_at <= ? GROUP BY account`, ms(until))
 	if err != nil {
 		return nil, err
 	}

@@ -20,7 +20,7 @@ func (m *Module) reportPart(p reportdoc.Period, out *reportdoc.Parts) {
 		return
 	}
 	var before, in []storedRead
-	var plans map[string]string // the logins', as last said
+	var plans map[string]string // the accounts', as last said
 	end := p.Until.Add(time.Second - time.Millisecond)
 	err := m.c.Tx(func(tx *store.Tx) (err error) {
 		if before, _, err = queryReads(tx, historyQuery{Until: p.Since, Limit: 1}); err == nil {
@@ -45,10 +45,10 @@ func (m *Module) reportPart(p reportdoc.Period, out *reportdoc.Parts) {
 	var rows []reportdoc.Usage
 	for i, s := range append(before, in...) {
 		r := reportRow(s.reading)
-		n, login := len(rows), claudecli.ShortName(s.Account)
-		same := n > 0 && sameFigures(rows[n-1], r) && (s.Plan == "" || plans[login] == "" || s.Plan == plans[login])
+		n, account := len(rows), claudecli.ShortName(s.Account)
+		same := n > 0 && sameFigures(rows[n-1], r) && (s.Plan == "" || plans[account] == "" || s.Plan == plans[account])
 		if s.Plan != "" {
-			plans[login] = s.Plan
+			plans[account] = s.Plan
 		}
 		if same && (i < len(before)+len(in)-1 || rows[n-1].ReadAt == r.ReadAt) {
 			continue
@@ -58,11 +58,18 @@ func (m *Module) reportPart(p reportdoc.Period, out *reportdoc.Parts) {
 	out.Usage = reportdoc.Given(rows)
 }
 
-// reportRow is a reading as the usage history gives it, without the form
-// Claude Code gave.
+// reportUnread is the state of a reading without figures in the report, whose form is
+// the one that the extensions which take it were made for: it names the account
+// in the field login, too.
+const reportUnread = "unavailable"
+
+// reportRow is a reading as the report gives it.
 func reportRow(r reading) reportdoc.Usage {
 	l := loginOut(r, "")
-	u := reportdoc.Usage{Login: l.Login, Plan: l.Plan, ReadAt: l.ReadAt, State: l.State, Reason: l.Reason, Quotas: []reportdoc.Quota{}}
+	u := reportdoc.Usage{Login: l.Account, Plan: l.Plan, ReadAt: l.ReadAt, State: l.State, Reason: l.Reason, Quotas: []reportdoc.Quota{}}
+	if l.State != stateOK {
+		u.State = reportUnread
+	}
 	for _, q := range l.Quotas {
 		u.Quotas = append(u.Quotas, reportdoc.Quota{Kind: q.Kind, Scope: q.Scope, Percent: q.Percent, ResetsAt: q.ResetsAt, Severity: q.Severity})
 	}

@@ -31,18 +31,17 @@ func TestARecordedReadComesEveryIntervalAndAFailureKeepsItsReason(t *testing.T) 
 		t.Fatalf("one read per interval: %d", w.count())
 	}
 	rec := history(t, h, usage.HistoryArgs{})
-	if len(rec.Records) != 3 || !rec.Recording.On || rec.Recording.Interval != "10m" || rec.Recording.Retention != "2160h" ||
-		rec.Recording.SessionReadsPerHour != "off" {
+	if len(rec.Records) != 3 || !rec.Recording.On || rec.Recording.Interval != "10m" || rec.Recording.Retention != "2160h" {
 		t.Fatalf("%+v", rec)
 	}
 	newest, middle := rec.Records[0], rec.Records[1]
 	if newest.Trigger != "record" || newest.State != "ok" || *newest.Quotas[0].Percent != 50 {
 		t.Fatalf("newest first: %+v", newest)
 	}
-	if middle.State != "unavailable" || *middle.Reason != "timeout" || len(middle.Quotas) != 0 {
+	if middle.State != "unknown" || *middle.Reason != "timeout" || len(middle.Quotas) != 0 {
 		t.Fatalf("a failure is recorded with its reason: %+v", middle)
 	}
-	if newest.Login == nil || *newest.Login != "01234567" {
+	if newest.Account == nil || *newest.Account != "01234567" || newest.Login != "default" {
 		t.Fatalf("login %v", newest.Login)
 	}
 }

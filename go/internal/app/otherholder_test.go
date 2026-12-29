@@ -44,7 +44,12 @@ type besideKeeper struct {
 	holder *coretest.FakeHolder
 }
 
-const sessionPID = 8001
+// The numbers of the processes that are pretended beside this one, which has its own: no
+// system gives a process one as high.
+const (
+	sessionPID   = 5_008_001
+	untoldServer = 5_007_999
+)
 
 // as makes this process a program of nestbox's plugin below the session.
 func (w *besideKeeper) as(role ...string) {
@@ -142,7 +147,7 @@ func TestASessionUnderAnotherHoldersServerHasItsAddressItsToolsAndItsMessages(t 
 	}
 
 	// A session of a server that its holder has just started and not told of.
-	w.asOf(7999, "mcp")
+	w.asOf(untoldServer, "mcp")
 	if r := w.ask(coredecl.OpToolCall, coredecl.ToolCallArgs{Name: sessions.ToolWhoami}); r.OK || r.Error.Code != api.CodeStarting {
 		t.Errorf("a server not told of yet: %+v", r)
 	}

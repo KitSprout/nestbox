@@ -295,4 +295,4 @@ List recorded usage readings, newest first, optionally by since, until, kind, lo
 
 - Confirmation: none
 - Operation: `usage_history`
-- Parameters: `since`, `until`, `kind`, `login`, `limit`
+- Parameters: `since`, `until`, `kind`, `login`, `limit`, `verbose`
