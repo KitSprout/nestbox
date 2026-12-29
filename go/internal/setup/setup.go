@@ -482,7 +482,8 @@ func (st *state) install(ctx context.Context) (err error) {
 		return fmt.Errorf("preparing the database failed: %w", err)
 	}
 	st.rec = records.Table{DB: db, Clk: cfg.Clock}
-	if err := st.setUpEntry(ctx, entry); ctx.Err() != nil {
+	st.cfg.Layout.Entry = entry.Place.Path
+	if err := st.theEntry().SetUp(ctx, entry); ctx.Err() != nil {
 		return interrupted(step{text: "setting up the entry's working folder"})
 	} else if err != nil {
 		return fmt.Errorf("setting up the entry's working folder failed: %w", err)

@@ -117,7 +117,7 @@ func (st *state) withoutLogin(ctx context.Context) error {
 	} else if err != nil {
 		return st.silent(err)
 	}
-	if state, _, err := st.entryState(ctx); err == nil {
+	if state, _, err := entryStateOf(ctx, st.cfg.Warden); err == nil {
 		st.report.Entry = state
 	}
 	how, line := outcome.AlreadyInstalled, "nestbox is already installed"
@@ -157,7 +157,7 @@ func (st *state) entryLine(ctx context.Context) string {
 	case st.unread != nil:
 		return "The entry's state is unknown: " + st.unread.Error() + "."
 	}
-	state, reason, err := st.entryState(ctx)
+	state, reason, err := entryStateOf(ctx, st.cfg.Warden)
 	if err == nil {
 		st.report.Entry = state
 	}

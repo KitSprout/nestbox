@@ -41,7 +41,7 @@ func (st *state) answers(ctx context.Context) (bool, error) {
 	if st.switched {
 		_, err = st.waitOnline(ctx, nil)
 	} else {
-		_, err = st.status(ctx)
+		_, err = statusOf(ctx, st.cfg.Warden)
 	}
 	return err == nil, ctx.Err()
 }

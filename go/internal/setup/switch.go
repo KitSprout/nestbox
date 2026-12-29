@@ -83,8 +83,6 @@ const (
 // Codes of a refused check, beside those of the journal.
 const (
 	codeDataTooNew = "data_too_new"
-	codeUnknownRun = "unknown_run"
-	codeNoManager  = "no_service_manager"
 	codeDataTooOld = "data_too_old"
 )
 
@@ -214,7 +212,7 @@ func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 	var v statusView
 	answers := false
 	if loaded && st.cfg.Warden != nil {
-		v, err = st.status(ctx)
+		v, err = statusOf(ctx, st.cfg.Warden)
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
