@@ -154,6 +154,21 @@ func WithLogin(c Core, call *Call, answer func()) {
 	}
 }
 
+// BootReader contributes the read of whether nestbox starts at boot (WithBoot).
+func BootReader(fn func(answer func(starts string))) Part {
+	return Part{func(h *handle) { h.w.bootReader = fn }}
+}
+
+// WithBoot calls answer, once, with whether nestbox starts with the host as the system
+// service manager has it now: "on", "off", or "unknown".
+func WithBoot(c Core, answer func(starts string)) {
+	if h, ok := c.(*handle); ok && h.w.bootReader != nil {
+		h.w.bootReader(answer)
+		return
+	}
+	answer("unknown")
+}
+
 // OnlineReader contributes the folders whose services were online when an
 // earlier warden last recorded them.
 func OnlineReader(fn func() []string) Part {

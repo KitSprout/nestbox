@@ -31,4 +31,6 @@ func New(c core.Core, loc ccsettings.Locator, own OwnValue, modes func() []strin
 type ShowArgs struct {
 	Folder    string `json:"folder,omitempty"`
 	Effective bool   `json:"effective,omitempty"`
+	// Verbose has the text list every key.
+	Verbose bool `json:"verbose,omitempty"`
 }

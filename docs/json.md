@@ -965,10 +965,10 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `host` | text | by default | this host's name |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `folder` | text or null | by default | the folder it is about: that of --folder, or of the session that asks; null for the answer about the whole host |
-| `nestbox` | list | by default | nestbox's own settings that apply there; for one folder its own keys and those that are set, all of them with --verbose |
+| `nestbox` | list | by default | nestbox's own settings that apply there: for the host those it always shows and those that are set, with autostart, which is no setting; for one folder its own keys and those that are set; all of them with --verbose |
 | `nestbox[].key` | text | by default | the key |
 | `nestbox[].value` | any or null | by default | its value in effect, the default when no file sets it; null when it has none |
-| `nestbox[].level` | text | by default | where the value is from: default, host, folder, entry or rules; user for plugin.by_hand, which Claude Code's user settings hold |
+| `nestbox[].level` | text or null | by default | where the value is from: default, host, folder, entry or rules; user for plugin.by_hand, which Claude Code's user settings hold; null for autostart, which the system service manager has |
 | `no_effect` | list | by default | the settings whose value does not take effect |
 | `no_effect[].key` | text | by default | the key |
 | `no_effect[].reason` | text | by default | why, as a sentence |
@@ -981,23 +981,23 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `folders[].messaging` | text or null | by default | its messaging scope |
 | `folders[].inbound` | text or null | by default | Claude Code's crossSessionInbound, if it is set |
 | `folders[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `warnings` | list of text | by default | conditions to look at first, for a person: a file that cannot be read, a value that has no effect, a restart that waits, a permission rule for a nestbox tool that does not exist |
 | `claude_code` | object or null | by default | for one folder, its Claude Code settings |
 | `claude_code.claude_version` | text or null | by default | the Claude Code version the folder's service runs; null when not known |
 | `claude_code.path` | text | by default | the folder's path |
-| `claude_code.rows` | list | by default | its main keys, nestbox's own for the folder included |
+| `claude_code.rows` | list | by default | its main keys, nestbox's own for the folder included; with --verbose every one of these |
 | `claude_code.rows[].key` | text | by default | the key |
 | `claude_code.rows[].value` | any or null | by default | its value in effect; when no level sets it, what Claude Code then does, such as default or false; null for a list or an object, and when there is none |
 | `claude_code.rows[].count` | number or null | by default | how many a list or an object holds; null for another value |
 | `claude_code.rows[].levels` | list of text | by default | the levels it comes from, the highest first: user, shared, local, service or managed, or folder, entry or host for nestbox's own; empty for a default |
 | `claude_code.rows[].not_read` | list of text | by default | value, when a settings file that could set it could not be read |
 | `claude_code.other_keys` | number | by default | how many further keys some level sets |
-| `claude_code.warnings` | list of text | by default | conditions to look at first, for a person |
 | `claude_code.denied_tools` | list of text | by default | the nestbox tools a deny rule turns off there |
-| `claude_code.notes` | list of text | by default | remarks for a person |
+| `claude_code.notes` | list of text | `--verbose` | remarks for a person |
 | `claude_code.restart` | object or null | by default | the restart that a change waits for; null when none does |
 | `claude_code.restart.waits_for` | list of text | by default | what it waits for, for a person |
-| `claude_code.restart.new_start_options` | true or false | by default | whether it takes new start options |
-| `claude_code.restart.until_then` | list of text or null | by default | the start options in use until then; null when they are those of args |
+| `claude_code.restart.new_start_options` | true or false | `--verbose` | whether it takes new start options |
+| `claude_code.restart.until_then` | list of text or null | by default | the start options in use until then, beyond those nestbox always gives; null when they are not known |
 | `claude_code.effective` | object or null | by default | with --effective, the settings in effect; else null |
 | `claude_code.effective.settings` | list | by default | the keys |
 | `claude_code.effective.settings[].key` | text | by default | the key path; permissions.deny, permissions.ask or permissions.allow for a rule |
@@ -1016,13 +1016,13 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `claude_code.effective.mode_source` | text or null | by default | start_mode (nestbox's setting), settings (a Claude Code settings file) or claude_default |
 | `claude_code.effective.mode_file` | text or null | by default | the file it comes from, if one sets it |
 | `claude_code.effective.ignored_mode` | text or null | by default | a mode that is set and has no effect, in words |
-| `claude_code.effective.managed_level` | text | by default | read, or unknown when the managed settings could not be read |
-| `claude_code.effective.unread_files` | list of text | by default | files left out, not being valid JSON |
+| `claude_code.effective.unread_files` | list of text | by default | the files left out, since they cannot be read or are not valid JSON, managed settings among them |
 | `claude_code.effective.sandbox` | object | by default | the sandbox in effect |
 | `claude_code.effective.sandbox.in_effect` | true or false or null | by default | whether it is on |
-| `claude_code.effective.sandbox.source` | text or null | by default | the file it comes from; null when none sets it |
-| `claude_code.effective.sandbox.can_bypass_confirmation` | true or false or null | by default | whether commands can edit nestbox's files |
+| `claude_code.effective.sandbox.source` | text or null | `--verbose` | the file it comes from; null when none sets it |
+| `claude_code.effective.sandbox.can_bypass_confirmation` | true or false or null | `--verbose` | whether commands can edit nestbox's files |
 | `claude_code.effective.sandbox.not_read` | list of text | by default | in_effect and can_bypass_confirmation, when the managed settings could not be read |
+| `claude_code.effective.checked_with` | text | `--verbose` | the Claude Code version whose rules they were combined by |
 | `claude_code.effective.not_read` | list of text | by default | mode, mode_source and mode_file, when a settings file that could set the mode could not be read |
 | `claude_code.files` | list | `--verbose` | the Claude Code settings files and what each sets |
 | `claude_code.files[].path` | text | `--verbose` | the file |
@@ -1031,7 +1031,7 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `claude_code.files[].settings` | list | `--verbose` | what it sets |
 | `claude_code.files[].settings[].key` | text | `--verbose` | the key path; permissions.deny, permissions.ask or permissions.allow for a rule |
 | `claude_code.files[].settings[].value` | any | `--verbose` | its value, as the file has it |
-| `claude_code.args` | list of text | `--verbose` | the arguments nestbox starts the service with; while a restart takes new start options and its until_then is null, those of the next start |
+| `claude_code.args` | list of text | `--verbose` | the arguments nestbox starts the service with; those of the next start where a restart waits and its until_then is null |
 
 ## `nestbox settings set --json`
 

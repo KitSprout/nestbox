@@ -207,7 +207,7 @@ func capTable() []capForm {
 			lazy(func(s *capStage) []string { return []string{"changes", "show", s.chgShow, "--json"} }),
 			failing([]int{exitError}, "changes", "show", "chg-nosuch")}},
 		{name: "settings", runs: join(levels("settings"), levels("settings", "--folder", "web"),
-			both("settings", "--folder", "entry"), both("settings", "--effective"),
+			both("settings", "-v"), both("settings", "--folder", "web", "-v"), both("settings", "--folder", "entry"), both("settings", "--effective"),
 			levels("settings", "--folder", "entry", "--effective"), atWidths("settings"),
 			atWidths("settings", "--folder", "web"), atWidths("settings", "--folder", "entry"))},
 		{name: "settings keys", runs: join(levels("settings", "keys"), []capRun{plain("settings", "keys", "-q")})},

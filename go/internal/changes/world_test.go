@@ -112,6 +112,8 @@ type others struct {
 	noClaude bool
 	// lacks is a capability that every version but the one at the start is without.
 	lacks string
+	// starts is whether nestbox starts with the host, as the system service says it.
+	starts string
 }
 
 func (o *others) Name() string { return "others" }
@@ -133,6 +135,11 @@ func (o *others) Start(c core.Core) error {
 		}
 		return o.says(key, folder)
 	}))
+	if o.starts != "" {
+		c.Contribute(core.BootReader(func(answer func(string)) {
+			c.At(c.Now(), core.Observe, "boot", func() { answer(o.starts) })
+		}))
+	}
 	c.On(core.OnIdle("noop", func(ipc.Service, json.RawMessage) {}))
 	if o.noKey {
 		c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {

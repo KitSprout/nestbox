@@ -2,6 +2,7 @@ package view
 
 import (
 	"encoding/json"
+	"slices"
 
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
@@ -12,9 +13,10 @@ import (
 // screens use.
 type Answered struct {
 	Folder     *string        `json:"folder" doc:"the folder it is about: that of --folder, or of the session that asks; null for the answer about the whole host"`
-	Nestbox    []Setting      `json:"nestbox" doc:"nestbox's own settings that apply there; for one folder its own keys and those that are set, all of them with --verbose"`
+	Nestbox    []Setting      `json:"nestbox" doc:"nestbox's own settings that apply there: for the host those it always shows and those that are set, with autostart, which is no setting; for one folder its own keys and those that are set; all of them with --verbose"`
 	NoEffect   []NoEffect     `json:"no_effect" doc:"the settings whose value does not take effect"`
 	Folders    []FolderValues `json:"folders" doc:"for the host, the main values in effect in the entry and each folder"`
+	Warnings   []string       `json:"warnings" doc:"conditions to look at first, for a person: a file that cannot be read, a value that has no effect, a restart that waits, a permission rule for a nestbox tool that does not exist"`
 	ClaudeCode *ClaudeCode    `json:"claude_code" doc:"for one folder, its Claude Code settings"`
 }
 
@@ -22,7 +24,7 @@ type Answered struct {
 type Setting struct {
 	Key   string          `json:"key" doc:"the key"`
 	Value json.RawMessage `json:"value" doc:"its value in effect, the default when no file sets it; null when it has none" is:"any or null"`
-	Level string          `json:"level" doc:"where the value is from: default, host, folder, entry or rules; user for plugin.by_hand, which Claude Code's user settings hold"`
+	Level string          `json:"level" doc:"where the value is from: default, host, folder, entry or rules; user for plugin.by_hand, which Claude Code's user settings hold; null for autostart, which the system service manager has" is:"text or null"`
 }
 
 // NoEffect is a setting whose value does not take effect.
@@ -47,15 +49,14 @@ type FolderValues struct {
 type ClaudeCode struct {
 	Version     string         `json:"claude_version" doc:"the Claude Code version the folder's service runs; null when not known" is:"text or null"`
 	Path        string         `json:"path" doc:"the folder's path"`
-	Rows        []MainKey      `json:"rows" doc:"its main keys, nestbox's own for the folder included"`
+	Rows        []MainKey      `json:"rows" doc:"its main keys, nestbox's own for the folder included; with --verbose every one of these"`
 	OtherKeys   int            `json:"other_keys" doc:"how many further keys some level sets"`
-	Warnings    []string       `json:"warnings" doc:"conditions to look at first, for a person"`
 	DeniedTools []string       `json:"denied_tools" doc:"the nestbox tools a deny rule turns off there"`
 	Notes       []string       `json:"notes" doc:"remarks for a person"`
 	Restart     *Restart       `json:"restart" doc:"the restart that a change waits for; null when none does"`
 	Effective   *InEffect      `json:"effective" doc:"with --effective, the settings in effect; else null"`
 	Files       []SettingsFile `json:"files" doc:"the Claude Code settings files and what each sets"`
-	Args        []string       `json:"args" doc:"the arguments nestbox starts the service with; while a restart takes new start options and its until_then is null, those of the next start"`
+	Args        []string       `json:"args" doc:"the arguments nestbox starts the service with; those of the next start where a restart waits and its until_then is null"`
 }
 
 // MainKey is one of a folder's main keys.
@@ -71,7 +72,7 @@ type MainKey struct {
 type Restart struct {
 	WaitsFor   []string  `json:"waits_for" doc:"what it waits for, for a person"`
 	NewOptions bool      `json:"new_start_options" doc:"whether it takes new start options"`
-	UntilThen  *[]string `json:"until_then" doc:"the start options in use until then; null when they are those of args"`
+	UntilThen  *[]string `json:"until_then" doc:"the start options in use until then, beyond those nestbox always gives; null when they are not known"`
 }
 
 // SettingsFile is one Claude Code settings file.
@@ -110,44 +111,47 @@ type InSandbox struct {
 
 // InEffect are the Claude Code settings in effect in a folder.
 type InEffect struct {
-	Settings     []FromFile `json:"settings" doc:"the keys"`
-	Deny         []Rule     `json:"deny" doc:"the deny rules"`
-	Ask          []Rule     `json:"ask" doc:"the ask rules"`
-	Allow        []Rule     `json:"allow" doc:"the allow rules"`
-	Mode         string     `json:"mode" doc:"the permission mode a new session starts in; one that a running session was switched to is not shown" is:"text or null"`
-	ModeSource   string     `json:"mode_source" doc:"start_mode (nestbox's setting), settings (a Claude Code settings file) or claude_default" is:"text or null"`
-	ModeFile     string     `json:"mode_file" doc:"the file it comes from, if one sets it" is:"text or null"`
-	IgnoredMode  string     `json:"ignored_mode" doc:"a mode that is set and has no effect, in words" is:"text or null"`
-	ManagedLevel string     `json:"managed_level" doc:"read, or unknown when the managed settings could not be read" unsure:"unknown"`
-	UnreadFiles  []string   `json:"unread_files" doc:"files left out, not being valid JSON"`
-	Sandbox      InSandbox  `json:"sandbox" doc:"the sandbox in effect"`
-	NotRead      []string   `json:"not_read" doc:"mode, mode_source and mode_file, when a settings file that could set the mode could not be read"`
+	Settings    []FromFile `json:"settings" doc:"the keys"`
+	Deny        []Rule     `json:"deny" doc:"the deny rules"`
+	Ask         []Rule     `json:"ask" doc:"the ask rules"`
+	Allow       []Rule     `json:"allow" doc:"the allow rules"`
+	Mode        string     `json:"mode" doc:"the permission mode a new session starts in; one that a running session was switched to is not shown" is:"text or null"`
+	ModeSource  string     `json:"mode_source" doc:"start_mode (nestbox's setting), settings (a Claude Code settings file) or claude_default" is:"text or null"`
+	ModeFile    string     `json:"mode_file" doc:"the file it comes from, if one sets it" is:"text or null"`
+	IgnoredMode string     `json:"ignored_mode" doc:"a mode that is set and has no effect, in words" is:"text or null"`
+	UnreadFiles []string   `json:"unread_files" doc:"the files left out, since they cannot be read or are not valid JSON, managed settings among them"`
+	Sandbox     InSandbox  `json:"sandbox" doc:"the sandbox in effect"`
+	CheckedWith string     `json:"checked_with" doc:"the Claude Code version whose rules they were combined by"`
+	NotRead     []string   `json:"not_read" doc:"mode, mode_source and mode_file, when a settings file that could set the mode could not be read"`
 }
 
 // CommandName is the command whose JSON is Answered.
 const CommandName = "settings"
 
 // VerboseFields are the fields of Answered that come only with --verbose.
-var VerboseFields = []string{"claude_code.files", "claude_code.args"}
+var VerboseFields = []string{"claude_code.notes", "claude_code.files", "claude_code.args", "claude_code.restart.new_start_options",
+	"claude_code.effective.checked_with", "claude_code.effective.sandbox.source", "claude_code.effective.sandbox.can_bypass_confirmation"}
 
-// Answer makes the answer of the reply to a settings query. For one folder
-// the host's own keys that nothing sets come only with verbose.
+// Answer makes the answer of the reply to a settings query. The host's own keys that
+// nothing sets come only with verbose, but for those that the host's answer always has.
 func Answer(reply json.RawMessage, verbose bool) (any, error) {
 	var s Shown
 	if err := json.Unmarshal(reply, &s); err != nil {
 		return nil, err
 	}
 	host := s.Scope == decl.Host.String()
-	a := Answered{Nestbox: []Setting{}, NoEffect: []NoEffect{}}
+	a := Answered{Nestbox: []Setting{}, NoEffect: []NoEffect{}, Warnings: s.Warnings}
 	for _, v := range s.Nestbox {
 		if v.Note != "" {
 			a.NoEffect = append(a.NoEffect, NoEffect{Key: v.Key, Reason: v.Note})
 		}
-		if !host && !verbose && !v.Set && v.Scope == decl.Host.String() {
+		if !verbose && !v.Set && v.Scope == decl.Host.String() && !(host && slices.Contains(hostKeys, v.Key)) {
 			continue
 		}
 		x := Setting{Key: v.Key, Value: noEmpty(settings.ValueJSON(v.Value)), Level: v.Level}
 		switch {
+		case v.Key == KeyAutostart:
+			x.Level = ""
 		case !v.Set:
 			x.Level = "default"
 		case x.Level == "":
@@ -167,7 +171,7 @@ func Answer(reply json.RawMessage, verbose bool) (any, error) {
 		return a, nil
 	}
 	a.Folder = &s.Folder
-	c := &ClaudeCode{Version: s.ClaudeVersion, Path: s.Path, OtherKeys: s.OtherKeys, Warnings: s.Warnings, DeniedTools: s.DeniedTools, Notes: s.Notes}
+	c := &ClaudeCode{Version: s.ClaudeVersion, Path: s.Path, OtherKeys: s.OtherKeys, DeniedTools: s.DeniedTools, Notes: s.Notes}
 	for _, r := range s.Rows {
 		k := MainKey{Key: r.Key, Value: noEmpty(r.JSON), Count: r.Count, Levels: r.Levels}
 		if r.Value != "" && r.JSON == nil && r.Count == nil { // a text alone says what is not known
@@ -205,7 +209,7 @@ func noEmpty(v json.RawMessage) json.RawMessage {
 
 func inEffect(e Effective) *InEffect {
 	out := &InEffect{Mode: e.Mode, ModeSource: e.ModeSource, ModeFile: e.ModeFile, IgnoredMode: e.IgnoredMode,
-		ManagedLevel: e.ManagedLevel, UnreadFiles: e.UnreadFiles,
+		UnreadFiles: e.UnreadFiles, CheckedWith: e.CheckedWith,
 		Sandbox: InSandbox{InEffect: &e.Sandbox.InEffect, Source: e.Sandbox.Source, CanBypass: &e.Sandbox.CanBypass}}
 	if e.Sandbox.Unknown {
 		out.Sandbox.InEffect, out.Sandbox.CanBypass, out.Sandbox.NotRead = nil, nil, []string{"in_effect", "can_bypass_confirmation"}

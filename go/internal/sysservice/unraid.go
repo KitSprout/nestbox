@@ -140,6 +140,15 @@ func (u *unraid) running(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
+// enabled looks for what the control script's minute check goes by.
+func (u *unraid) enabled(context.Context) (bool, error) {
+	_, err := os.Stat(u.enabledPath())
+	if os.IsNotExist(err) || err == nil && !u.hasCtl() {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (u *unraid) restart(ctx context.Context) error {
 	for _, verb := range []string{"stop", "start"} {
 		if out, err := u.cfg.Run(ctx, u.ctl(), verb); err != nil {

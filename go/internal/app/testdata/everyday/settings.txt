@@ -6,9 +6,11 @@ backup.destination  = -
 usage.record        = true
 protect.files       = true
 plugin.by_hand      = off
+autostart           = on (nestbox autostart on|off)
 
 FOLDER   PERMISSION MODE  SANDBOX  MODEL   SUBSCRIBE  MESSAGING  INBOUND
 entry    default          off      opus    -          host       -
 journal  acceptEdits      off      sonnet  messages   folder     -
 
+56 other keys are at their default; run 'nestbox settings -v' to list them.
 Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.

@@ -1,12 +1,17 @@
+backup.destination  = /Users/you/backups
 host_name  = studio
 update.nestbox  = auto (not in effect: this build has no release key)
-backup.destination  = /Users/you/backups
-usage.record  = true
 usage.interval  = 30m
+usage.record  = true
+plugin.by_hand  = on
+autostart  = off (nestbox autostart on|off)
 
 FOLDER  PERMISSION MODE  SANDBOX  MODEL  SUBSCRIBE  MESSAGING  INBOUND
 entry  default  off  -  -  host  -
 web  unknown  on  opus  2 items  folder  unknown
 --- standard error
+warning: ~/git/web/.claude/settings.json: the rule "mcp__plugin_nestbox_nestbox__send" names a nestbox tool that does not exist; its name now is inbox_send
+Ask in the entry to correct it, or use 'nestbox settings set --claude <target>'.
 
+2 other keys are at their default; run 'nestbox settings -v' to list them.
 Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.

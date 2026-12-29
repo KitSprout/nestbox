@@ -108,10 +108,10 @@ func keysFor(short string) folderKeys {
 // them as Claude Code does. Of the service settings file nestbox writes only
 // the deny rules count (the file protections); its other entries are
 // nestbox's own plumbing, listed by --effective and the JSON.
-func (rd *Reader) claudeView(short, path string) (ccsettings.Effective, error) {
+func (rd *Reader) claudeView(short, path string) (ccsettings.Effective, []ccsettings.Content, error) {
 	files, err := rd.loc.Files(path)
 	if err != nil {
-		return ccsettings.Effective{}, err
+		return ccsettings.Effective{}, nil, err
 	}
 	files.Service = ccsettings.File{Scope: ccsettings.Service, Path: rd.c.Layout().ServiceSettings(ipc.Folder(short).Parts())}
 	contents := ccsettings.ReadAll(files)
@@ -120,7 +120,7 @@ func (rd *Reader) claudeView(short, path string) (ccsettings.Effective, error) {
 			contents[i] = denyOnly(c)
 		}
 	}
-	return ccsettings.Combine(contents, files.ManagedErr, values.StartMode(rd.c, rd.c.Settings(), short)), nil
+	return ccsettings.Combine(contents, files.ManagedErr, values.StartMode(rd.c, rd.c.Settings(), short)), contents, nil
 }
 
 // denyOnly keeps of a settings file its deny rules alone.
@@ -471,9 +471,9 @@ func (rd *Reader) nestboxRow(name, short string) (KeyRow, bool) {
 
 // nestboxRows are a folder's own nestbox keys: the subscription, the
 // messaging scope and the peer messages always, any other of its keys only
-// when a file writes it (its path and short name are the screen's first
-// line, its permission mode the mode row).
-func (rd *Reader) nestboxRows(short string, k folderKeys) []KeyRow {
+// when a file writes it, or each of them with every (its path and short name are the
+// screen's first line, its permission mode the mode row).
+func (rd *Reader) nestboxRows(short string, k folderKeys, every bool) []KeyRow {
 	var out []KeyRow
 	for _, name := range []string{k.subscribe, k.messaging, k.peer} {
 		if r, ok := rd.nestboxRow(name, short); ok {
@@ -488,7 +488,7 @@ func (rd *Reader) nestboxRows(short string, k folderKeys) []KeyRow {
 			if key.Scope() != k.scope || skip[key.Name()] {
 				continue
 			}
-			if r, ok := rd.nestboxRow(key.Name(), short); ok && len(r.Levels) > 0 {
+			if r, ok := rd.nestboxRow(key.Name(), short); ok && (every || len(r.Levels) > 0) {
 				rest = append(rest, r)
 			}
 		}
@@ -498,11 +498,11 @@ func (rd *Reader) nestboxRows(short string, k folderKeys) []KeyRow {
 }
 
 // folderRow is one folder of the overview.
-func (rd *Reader) folderRow(short string) (FolderRow, error) {
+func (rd *Reader) folderRow(short string) (FolderRow, []ccsettings.Content, error) {
 	path, _ := values.FolderPath(rd.c, short)
-	e, err := rd.claudeView(short, path)
+	e, files, err := rd.claudeView(short, path)
 	if err != nil {
-		return FolderRow{}, err
+		return FolderRow{}, nil, err
 	}
 	k := keysFor(short)
 	row := FolderRow{Folder: short}
@@ -533,22 +533,23 @@ func (rd *Reader) folderRow(short string) (FolderRow, error) {
 	if r, ok := rd.nestboxRow(k.messaging, short); ok {
 		row.Messaging = r.Value
 	}
-	return row, nil
+	return row, files, nil
 }
 
 // folderRows are the overview's rows: the entry, then each listed folder in
-// the list's order.
-func (rd *Reader) folderRows() ([]FolderRow, error) {
+// the list's order; with the files that they were read from.
+func (rd *Reader) folderRows() ([]FolderRow, []ccsettings.Content, error) {
 	shorts := append([]string{core.EntryFolder}, rd.c.Settings().Folders()...)
 	out := make([]FolderRow, 0, len(shorts))
+	var read []ccsettings.Content
 	for _, short := range shorts {
-		r, err := rd.folderRow(short)
+		r, files, err := rd.folderRow(short)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		out = append(out, r)
+		out, read = append(out, r), append(read, files...)
 	}
-	return out, nil
+	return out, read, nil
 }
 
 // screenWarnings are the conditions a folder's screen states first: a mode
@@ -585,14 +586,17 @@ func screenWarnings(short string, e ccsettings.Effective, r *Running) []string {
 	return out
 }
 
-// deniedTools are the nestbox tools a deny rule in effect turns off;
-// "every nestbox tool" for a rule on the whole tool server.
-func deniedTools(deny []ccsettings.Rule) []string {
+// deniedTools are the nestbox tools a deny rule in effect turns off, each once;
+// "every nestbox tool" for a rule on the whole tool server. A rule that names no tool
+// turns off none.
+func (rd *Reader) deniedTools(deny []ccsettings.Rule) []string {
 	var off []string
+	tools := rd.tools()
 	for _, r := range deny {
 		if r.Text == toolPrefix || r.Text == toolPrefix+"__*" {
 			return []string{"every nestbox tool"}
-		} else if t, ok := strings.CutPrefix(r.Text, toolPrefix+"__"); ok {
+		}
+		if t, ok := strings.CutPrefix(r.Text, toolPrefix+"__"); ok && namesATool(t, tools) && !slices.Contains(off, t) {
 			off = append(off, t)
 		}
 	}
@@ -612,7 +616,6 @@ func (rd *Reader) running(short string) *Running {
 			r.PendingRestart, r.NewOptions = true, true
 		}
 	}
-	applying := false
 	for _, w := range rd.c.Services().Waits(ipc.Folder(short)) {
 		what := string(w.Kind)
 		if w.Reason != "" && w.Reason != what {
@@ -621,15 +624,14 @@ func (rd *Reader) running(short string) *Running {
 		r.Waiting = append(r.Waiting, fmt.Sprintf("%s since %s", what, w.Since.Local().Format(timeLayout)))
 		switch w.Kind {
 		case whenidle.Apply:
-			r.PendingRestart, r.NewOptions, applying = true, true, true
+			r.PendingRestart, r.NewOptions = true, true
 		case whenidle.Restart:
 			r.PendingRestart = true
 		}
 	}
-	// While a change waits to be applied the keeper still holds the
-	// running service's spec: its start options are those the service runs
-	// with until the restart.
-	if applying && held && !ahead {
+	// Unless the keeper holds a newer one, the spec it has is the running service's, while a
+	// change waits to be applied too: its start options are those of now.
+	if held && !ahead {
 		now := ownOptionsLeftOut(spec.Args)
 		r.UntilRestart = &now
 	}

@@ -258,7 +258,7 @@ Show nestbox settings, start options and Claude Code settings by file, or the se
 
 - Confirmation: none
 - Operation: `settings_show`
-- Parameters: `folder`, `effective`
+- Parameters: `folder`, `effective`, `verbose`
 
 ## status
 

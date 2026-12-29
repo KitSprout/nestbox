@@ -53,6 +53,8 @@ type MenuSetting struct {
 const (
 	fromDefault = "default"
 	fromHost    = "host default"
+	// fromSystem is what the system service manager says.
+	fromSystem = "system service"
 	// claudesOwn is a value left to Claude Code.
 	claudesOwn = "Claude Code's own"
 )
@@ -87,6 +89,11 @@ var notInMenu = []string{"folder.short", "folder.path", "folder.state", "folder.
 // Menu answers the query of the settings menu, read from the files at the
 // request.
 func (rd *Reader) Menu(call *core.Call) {
+	call.Later()
+	core.WithBoot(rd.c, func(starts string) { rd.replyMenu(call, starts) })
+}
+
+func (rd *Reader) replyMenu(call *core.Call, starts string) {
 	set := rd.c.Settings()
 	var out Menu
 	if k, ok := values.KeyNamed(rd.c, "host_name"); ok {
@@ -107,6 +114,9 @@ func (rd *Reader) Menu(call *core.Call) {
 			host = slices.Delete(host, i, i+1)
 		}
 	}
+	out.Settings = append(out.Settings, MenuSetting{Key: KeyAutostart, About: "Whether nestbox starts with this host, before anyone logs in where the system allows it.",
+		Form: string(settings.FormTable), Value: starts, Under: starts, UnderFrom: fromSystem, From: fromSystem, Nothing: "unknown",
+		Fixed: "The system service manager has it. Changed with: " + commandAutostart})
 	for _, g := range menuGroups {
 		host = slices.DeleteFunc(host, func(k decl.Key) bool {
 			if !slices.ContainsFunc(g.starts, func(s string) bool { return strings.HasPrefix(k.Name(), s) }) {
