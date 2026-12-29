@@ -44,6 +44,7 @@ type room struct {
 	ended   []opened.Ended
 	told    []opened.Session
 	retired []string // the folders that were removed
+	claude  string   // what runs the stand-in, for a script in its place
 }
 
 // Name and Record are what the module that keeps the sessions does.
@@ -88,9 +89,14 @@ func newRoomIn(t *testing.T, c fakeclaude.Control, opts []launch.Option, folders
 			if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Symlink(exe, at); err != nil {
-				t.Fatal(err)
+			// What makes the test binary the stand-in cannot stand in the environment: the
+			// command is given only what Claude Code needs.
+			for _, v := range env[2:] {
+				name, value, _ := strings.Cut(v, "=")
+				r.claude += "export " + name + "='" + value + "'\n"
 			}
+			r.claude += "claude='" + exe + "'\n"
+			r.wrap(at, `exec "$claude" "$@"`)
 		}
 		w.start = func(c core.Core) {
 			c.Contribute(core.SessionBook(r))
@@ -224,13 +230,10 @@ func TestASessionIsOpenedWithItsFoldersSettingsAndNoService(t *testing.T) {
 	r.h.Settle()
 	s := r.open("alpha", "the build is red")
 	lay := r.h.Layout
-	want := []string{"--bg", "--remote-control", "--name", "alpha/1 the build is red", "--settings", lay.ServiceSettings("folder", "alpha"),
+	want := []string{"--bg", "--remote-control", "--name", "alpha/1 the build is red", "--settings", lay.SessionSettings("alpha", 1),
 		"--debug-file", lay.SessionDebugLog("folder", "alpha", 1), "--permission-mode", "plan", line}
 	if got := r.calls("--bg"); len(got) != 1 || !slices.Equal(got[0], want) {
 		t.Errorf("claude %q\nwant   %q", got, want)
-	}
-	if r.file("alpha")["enabledPlugins"] == nil {
-		t.Error("the settings file is not the folder's")
 	}
 	if len(r.kept) != 1 || r.kept[0] != s || len(r.told) != 1 || r.told[0] != s || s.Address != "box/alpha/1" || s.Folder != "alpha" {
 		t.Errorf("recorded %+v, told %+v of %+v", r.kept, r.told, s)
@@ -245,13 +248,106 @@ func TestASessionIsOpenedWithItsFoldersSettingsAndNoService(t *testing.T) {
 	if cwd, err := proc.Cwd(s.PID); err != nil || cwd != r.project("alpha") {
 		t.Errorf("it runs in %s (%v)", cwd, err)
 	}
-	env, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(s.PID), "environ"))
-	if err == nil {
-		for _, v := range []string{"NESTBOX_ROLE=folder", "FROM_PROFILE=yes", "CLAUDE_CODE_PLUGIN_DIRS=" + lay.NestboxPlugin(r.c.Version())} {
-			if !strings.Contains(string(env), v+"\x00") {
-				t.Errorf("its environment has no %s", v)
+}
+
+// Claude Code's supervisor keeps the environment of the command that started it, for the
+// sessions that the user opens too. So the command is given what Claude Code needs to
+// start and nothing of nestbox's or of the user's own; that stands in a settings file of
+// the session's, which goes with it.
+func TestTheRestOfTheEnvironmentStandsInTheSessionsOwnSettingsFile(t *testing.T) {
+	t.Parallel()
+	r := newRoom(t, fakeclaude.Control{}, "alpha")
+	r.mu.Lock()
+	r.login = append(r.login, "LC_ALL=C.UTF-8", "PWD=/somewhere", "SHLVL=1", "TOKEN=a secret", "UNWANTED=x", "NESTBOX_ROLE=entry")
+	r.mu.Unlock()
+	r.h.Restart()
+	r.writeSettings("[env]\nexclude = [\"UNWANTED\"]\n", "[[folder]]\nshort = \"alpha\"\npath = \"/p/alpha\"\n")
+	s := r.open("alpha", "")
+	lay := r.h.Layout
+	names := map[string]string{}
+	for _, c := range fakeclaude.Records(t, r.records) {
+		if len(c.Args) > 0 && c.Args[0] == "--bg" {
+			for _, v := range c.Env {
+				name, value, _ := strings.Cut(v, "=")
+				names[name] = value
 			}
 		}
+	}
+	for name := range names {
+		if known := []string{"PATH", "HOME", "LC_ALL", "CLAUDE_CODE_PLUGIN_DIRS"}; !slices.Contains(known, name) &&
+			!strings.HasPrefix(name, "FAKECLAUDE_") && !slices.Contains([]string{"GORACE", "PWD", "OLDPWD", "SHLVL", "_"}, name) { // of the script around it
+			t.Errorf("the command is given %s", name)
+		}
+	}
+	if names["PWD"] == "/somewhere" || names["LC_ALL"] != "C.UTF-8" || names["CLAUDE_CODE_PLUGIN_DIRS"] != lay.NestboxPlugin(r.c.Version()) {
+		t.Errorf("the command's environment is %v", names)
+	}
+	file := lay.SessionSettings("alpha", 1)
+	st, err := os.Stat(file)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("its settings file: %v %v", st, err)
+	}
+	var doc struct {
+		Env     map[string]string
+		Plugins map[string]bool `json:"enabledPlugins"`
+	}
+	b, err := os.ReadFile(file)
+	if err != nil || json.Unmarshal(b, &doc) != nil {
+		t.Fatalf("%v %s", err, b)
+	}
+	if doc.Env["TOKEN"] != "a secret" || doc.Env["FROM_PROFILE"] != "yes" || doc.Env["NESTBOX_ROLE"] != "folder" || doc.Env["DISABLE_AUTOUPDATER"] != "1" ||
+		!doc.Plugins["nestbox@inline"] {
+		t.Errorf("its settings file: %s", b)
+	}
+	for _, name := range []string{"UNWANTED", "PWD", "SHLVL", "HOME", "PATH"} {
+		if v, there := doc.Env[name]; there {
+			t.Errorf("its settings file has %s=%s", name, v)
+		}
+	}
+	if err := syscall.Kill(s.PID, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	r.pass("it has ended", func() bool { return len(r.ended) == 1 })
+	if left, _ := os.ReadDir(lay.SessionsOpening()); len(left) != 0 {
+		t.Errorf("files left: %v", left)
+	}
+}
+
+// The file is gone also where a warden was killed between writing it and opening the
+// session, or before the record of one that had ended was gone.
+func TestTheSettingsFileOfASessionThatNeverWasIsDeleted(t *testing.T) {
+	t.Parallel()
+	r := newRoom(t, fakeclaude.Control{}, "alpha")
+	lay := r.h.Layout
+	of := []string{lay.SessionSettings("alpha", 7), lay.SessionSettings("alpha", 8), lay.SessionOutput("alpha", 8)}
+	if err := os.MkdirAll(lay.SessionsOpening(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range of {
+		if err := os.WriteFile(f, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.c.Tx(func(tx *store.Tx) error {
+		return background.Save(tx, background.Row{Folder: "alpha", Name: opened.Name{Seq: 7, Address: "box/alpha/7", Title: "alpha/7"}, Claude: claudeV, Began: r.c.Now()})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.h.Restart()
+	there := func() (out []string) {
+		for _, f := range of {
+			if _, err := os.Stat(f); err == nil {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	if got := there(); !slices.Equal(got, of[:1]) {
+		t.Errorf("at the start: %v", got)
+	}
+	r.h.Advance(40 * time.Second)
+	if got := there(); len(got) != 0 || len(r.calls("--bg")) != 0 || len(r.ended) != 1 {
+		t.Errorf("given up: %v, told %+v", got, r.ended)
 	}
 }
 
@@ -660,7 +756,7 @@ func TestEverySessionOnRecordIsStoppedWithoutAWarden(t *testing.T) {
 	}
 	defer db.Close()
 	lay := r.h.Layout
-	all := background.All{DB: db, Output: lay.SessionOutput, Exe: func(string) string { return "" }, Newest: lay.ClaudeExe(claudeV),
+	all := background.All{DB: db, Output: lay.SessionOutput, Settings: lay.SessionSettings, Exe: func(string) string { return "" }, Newest: lay.ClaudeExe(claudeV),
 		Env: r.login, ConfigDir: lay.ConfigDir, Proc: proc.System(), UID: os.Getuid(), Clock: clock.Real()}
 	if err := background.StopAll(context.Background(), all); err != nil {
 		t.Fatalf("records of a version that opened none: %v", err)
@@ -677,6 +773,9 @@ func TestEverySessionOnRecordIsStoppedWithoutAWarden(t *testing.T) {
 	}
 	if err := background.StopAll(context.Background(), all); err != nil {
 		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(lay.SessionsOpening()); len(left) != 0 {
+		t.Errorf("files left: %v", left)
 	}
 	if alive(known.PID) || alive(printed.PID) || !alive(taken.PID) || !alive(mine) {
 		t.Errorf("alive: %v %v, and of others %v %v", alive(known.PID), alive(printed.PID), alive(taken.PID), alive(mine))
@@ -696,16 +795,15 @@ func TestEverySessionOnRecordIsStoppedWithoutAWarden(t *testing.T) {
 // stand-in as $claude.
 func (r *room) wrapped(script string) {
 	r.t.Helper()
-	at := r.h.Layout.ClaudeExe(claudeV)
-	exe, err := os.Readlink(at)
-	if err != nil {
-		r.t.Fatal(err)
+	r.wrap(r.h.Layout.ClaudeExe(claudeV), script)
+}
+
+func (r *room) wrap(at, script string) {
+	if err := os.WriteFile(at+".part", []byte("#!/bin/sh\n"+r.claude+script+"\n"), 0o700); err != nil {
+		panic(err)
 	}
-	if err := os.Remove(at); err != nil {
-		r.t.Fatal(err)
-	}
-	if err := os.WriteFile(at, []byte("#!/bin/sh\nclaude='"+exe+"'\n"+script+"\n"), 0o700); err != nil {
-		r.t.Fatal(err)
+	if err := os.Rename(at+".part", at); err != nil {
+		panic(err)
 	}
 }
 
@@ -832,7 +930,7 @@ func TestASessionThatIsBeingOpenedIsNotForgottenWithoutAWarden(t *testing.T) {
 		}
 	}
 	lay := r.h.Layout
-	all := background.All{DB: db, Output: lay.SessionOutput, Exe: func(string) string { return "" }, Newest: lay.ClaudeExe(claudeV),
+	all := background.All{DB: db, Output: lay.SessionOutput, Settings: lay.SessionSettings, Exe: func(string) string { return "" }, Newest: lay.ClaudeExe(claudeV),
 		Env: r.login, ConfigDir: config, Proc: proc.System(), UID: os.Getuid(), Clock: clock.Real()}
 	began(time.Minute)
 	if err := background.StopAll(context.Background(), all); err == nil || !strings.Contains(err.Error(), "box/alpha/1") || !alive(s.PID) {

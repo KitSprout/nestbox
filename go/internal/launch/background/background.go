@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"nestbox/internal/claudecli"
@@ -129,13 +130,14 @@ func Delete(tx *store.Tx, address string) error {
 // ended.
 type All struct {
 	DB *store.DB
-	// Output is the file of what claude --bg printed for a session.
-	Output func(short string, seq int) string
+	// Output is the file of what claude --bg printed for a session, and Settings the
+	// session's own settings file.
+	Output, Settings func(short string, seq int) string
 	// Exe is the executable of a Claude Code version, "" where it is not there, and
 	// Newest that of the newest one that is.
 	Exe       func(version string) string
 	Newest    string
-	Env       []string
+	Env       []string // that of the folders' sessions
 	ConfigDir string
 	Proc      proc.Proc
 	UID       int
@@ -158,6 +160,7 @@ func StopAll(ctx context.Context, a All) error {
 		return err
 	}
 	var errs []error
+	env, _ := Environ(a.Env)
 	for _, r := range rows {
 		for !r.Known() {
 			if r.Job = cmp.Or(r.Job, claudecli.OpenedJob(a.Output(r.Folder, r.Name.Seq), r.Name.Title)); r.Job != "" {
@@ -178,13 +181,15 @@ func StopAll(ctx context.Context, a All) error {
 			continue
 		}
 		if r.Known() {
-			err := claudecli.StopBackground(ctx, claudecli.Stopping{Exe: cmp.Or(a.Exe(r.Claude), a.Newest), Env: a.Env, ConfigDir: a.ConfigDir,
+			err := claudecli.StopBackground(ctx, claudecli.Stopping{Exe: cmp.Or(a.Exe(r.Claude), a.Newest), Env: env, ConfigDir: a.ConfigDir,
 				Job: r.Job, PID: r.PID, UID: a.UID, Start: r.Start, Run: r.Run, Proc: a.Proc, Clock: a.Clock})
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", r.Name.Address, err))
 				continue
 			}
 		}
+		_ = os.Remove(a.Settings(r.Folder, r.Name.Seq))
+		_ = os.Remove(a.Output(r.Folder, r.Name.Seq))
 		// A record that stays, of a database that is only read, is of a process that is gone.
 		_ = a.DB.Tx(ctx, func(tx *store.Tx) error { return Delete(tx, r.Name.Address) })
 	}
