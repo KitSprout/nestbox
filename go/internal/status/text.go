@@ -192,7 +192,7 @@ func (t *texter) fields(prefix string, m map[string]any, first, skip []string, s
 			continue
 		}
 		if k == "nestbox_update" && str(obj(v)["last_reason"]) == coredecl.ReasonNoKey {
-			lines = append(lines, line{k, "off; " + updateText(obj(v)) + read})
+			lines = append(lines, line{k, "off; " + str(obj(v)["last_text"]) + read})
 			continue
 		}
 		if on, ok := switchOf(k, v); ok && !on {
@@ -347,16 +347,6 @@ func sessionText(v any, zone *time.Location) string {
 	return s
 }
 
-// updateText is how the updates of a program stand, in the words of every view of
-// them; "" where the status does not say it.
-func updateText(m map[string]any) string {
-	s := coredecl.Standing{Outcome: str(m["last_outcome"]), Reason: str(m["last_reason"]), Version: str(m["last_found"]), Stage: str(m["rollout"])}
-	if s.Outcome == "" {
-		return ""
-	}
-	return s.Text()
-}
-
 // switches are the fields that hold a feature's on/off switch, with how to
 // read it: a boolean field itself, or the member of an object that says it
 // is on, or a mode or destination that turns it off.
@@ -505,7 +495,7 @@ func (t *texter) objectWords(k string, m map[string]any) string {
 		if c := get("channel"); c != "" {
 			s += ", channel " + c
 		}
-		if u := updateText(m); u != "" {
+		if u := str(m["last_text"]); u != "" {
 			s += "; " + u
 		}
 		if at := get("last_check_at"); at != "" {

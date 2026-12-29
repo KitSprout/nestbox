@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
+	"nestbox/internal/versions/choice"
 	"nestbox/internal/versions/items"
 )
 
@@ -63,6 +64,40 @@ func TestARefusedReleaseIsTakenByItselfOnceItWasPutRight(t *testing.T) {
 				t.Errorf("put right: tried %v, asked for %q, %+v", e.tried(), e.m.st.Forced, e.nestboxUpdate())
 			}
 		})
+	}
+}
+
+// The list of files alone can tell that a release was put right, with what is signed as
+// it was; and while the site cannot be read nothing says that it was.
+func TestARefusedReleaseIsHeldAgainstItsListOfFilesToo(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) {
+		publish(s, info("1.1.0", "1.0.0", "1.0.0"))
+		s.SetAsset("1.1.0", fakerelease.Named("1.1.0"), nil)
+	}})
+	if u := e.nestboxUpdate(); u["last_reason"] != releases.RefusedMissingAssets {
+		t.Fatalf("%+v", u)
+	}
+	list, err := e.m.src.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	aside := choice.Aside{State: items.Refused, Mark: e.m.vers["1.1.0"].SHA}
+	src := e.m.src
+	e.offline()
+	if _, err := e.m.src.Mark(t.Context(), list[0]); err == nil {
+		t.Error("a mark without the network")
+	}
+	in := e.m.checkIn(false)
+	in.Src = e.m.src
+	if !in.AsRefused(t.Context(), list[0], aside) {
+		t.Error("taken as put right while it cannot be read")
+	}
+	e.m.src = src
+	e.site.SetAsset("1.1.0", fakerelease.Named("1.1.0"), script("1.1.0"))
+	e.Advance(time.Hour)
+	if !slices.Equal(e.tried(), []string{"1.1.0"}) {
+		t.Errorf("tried %v, %+v", e.tried(), e.nestboxUpdate())
 	}
 }
 

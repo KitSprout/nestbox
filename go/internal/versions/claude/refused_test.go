@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/download"
 	"nestbox/internal/fakerelease"
+	"nestbox/internal/versions/claude/rollout"
 	"nestbox/internal/versions/items"
 )
 
@@ -173,9 +174,13 @@ func TestAFullDiskSaysNothingAgainstAVersion(t *testing.T) {
 		t.Fatalf("%+v, %q, the version is %s", u, e.m.stateWords(), e.versionState(newV))
 	}
 	e.m.dist = was
-	e.Advance(coredecl.ReleaseCheckRetry)
+	hits := e.site.Hits("/latest")
+	if e.Advance(23 * time.Hour); e.site.Hits("/latest") != hits {
+		t.Errorf("a large file that does not get through is fetched again before the interval is over")
+	}
+	e.Advance(time.Hour)
 	if e.m.ro.Version != newV {
-		t.Errorf("not tried an hour later: %+v", e.claudeUpdate())
+		t.Errorf("not tried a day later: %+v", e.claudeUpdate())
 	}
 }
 
@@ -227,6 +232,31 @@ func TestARefusedVersionWithAnotherManifestIsTriedByItself(t *testing.T) {
 		if ev.State == "open" {
 			t.Errorf("still told: %+v", ev)
 		}
+	}
+}
+
+// The files of a refused version stand in the way of the ones published in their place
+// until the next sweep, not for good.
+func TestTheFilesOfARefusedVersionGiveWayToTheOnesPublishedInTheirPlace(t *testing.T) {
+	t.Parallel()
+	says := "2.1.349"
+	e := newEnv(t, setup{world: func(w *world) { w.update = fast }, claude: func(_ core.Core, exe string) (claudecli.Claude, error) {
+		return coretest.NewFakeClaude(says), nil
+	}})
+	e.publish(newV)
+	e.updateNow()
+	if e.versionState(newV) != items.Refused {
+		t.Fatalf("%s, %+v", e.versionState(newV), e.claudeUpdate())
+	}
+	says = newV
+	e.site.AddVersion(t, newV, platform, append(content(newV), '#'))
+	for range 2 {
+		e.Advance(time.Hour)
+		e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.Clock.Now()})
+		e.Settle()
+	}
+	if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+		t.Errorf("a runs %s, %+v", e.exeOf("a"), e.claudeUpdate())
 	}
 }
 
@@ -433,5 +463,115 @@ func TestInOffModeNothingIsCheckedButWhatUpdateNowFindsIsShown(t *testing.T) {
 	e.Restart()
 	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeRefused {
 		t.Errorf("after update now: %+v", u)
+	}
+}
+
+// Files in a version's folder that are not the published ones go with the next sweep,
+// whatever left them there, and the version is taken after it.
+func TestFilesThatAreNotThePublishedOnesDoNotKeepAVersionOut(t *testing.T) {
+	t.Parallel()
+	for name, starts := range map[string]bool{"a damaged file": true, "a program that did not start, published anew": false} {
+		works := starts
+		e := newEnv(t, setup{world: func(w *world) { w.update = fast }, claude: func(_ core.Core, exe string) (claudecli.Claude, error) {
+			if !works {
+				return failing{coretest.NewFakeClaude(newV), claudecli.ErrStart}, nil
+			}
+			return coretest.NewFakeClaude(newV), nil
+		}})
+		e.publish(newV)
+		if starts {
+			plant(t, e.Layout, newV, []byte("damaged"))
+		}
+		e.m.check(false)
+		e.Settle()
+		if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeCheckFailed {
+			t.Fatalf("%s: %+v", name, u)
+		}
+		if works = true; !starts {
+			e.site.AddVersion(t, newV, platform, append(content(newV), '#'))
+		}
+		for range 3 {
+			e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.Clock.Now()})
+			e.Advance(time.Hour)
+		}
+		if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+			t.Errorf("%s: a runs %s, %+v", name, e.exeOf("a"), e.claudeUpdate())
+		}
+	}
+}
+
+// Update now comes while a version that an earlier nestbox set aside is being fetched by
+// itself: it goes on as asked for.
+func TestUpdateNowDuringTheFetchOfAVersionSetAsideIsKeptWithIt(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) {
+		w.busy["b"] = true
+		w.rows = []string{`('` + newV + `', 'held', 'limited', '', 0, 0)`} // by no nestbox that runs
+	}})
+	e.publish(newV)
+	release := e.site.Hold(exePath)
+	defer release()
+	e.m.chk.found, e.m.chk.outcome = newV, coredecl.OutcomeHeld
+	e.m.fetching = newV
+	if got := e.m.stateWords(); got != "new version "+newV {
+		t.Errorf("while it is fetched: %q", got)
+	}
+	e.m.taking.Store(true)
+	if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true}); !r.OK {
+		t.Fatalf("%+v", r.Error)
+	}
+	if a := e.m.vers[newV].Asked; a == nil || !a.Now || a.By == nil {
+		t.Errorf("the request is %+v", a)
+	}
+	e.m.taking.Store(false)
+}
+
+// While services go back from a version, update now does not promise to try it.
+func TestUpdateNowDuringAWayBackPromisesNothing(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.failsInTheEntry(func() { e.w.setBusy("a", true) })
+	var u coredecl.UpdateReply
+	e.Decode(e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, nil), &u)
+	if got := u.Parts[0].Text; e.m.ro.Over() || got != "Claude Code is being checked for a new version. "+newV+" did not run here." {
+		t.Errorf("%q, %+v", got, e.m.ro)
+	}
+}
+
+// A refused version whose files are still there is none to start, a check that refused
+// it reached the site, and none is looked at while services are switched.
+func TestARefusedVersionIsNotUsableAndItsCheckSucceeded(t *testing.T) {
+	t.Parallel()
+	h := &hearer{}
+	e := newEnv(t, setup{after: h, claude: func(_ core.Core, exe string) (claudecli.Claude, error) {
+		return coretest.NewFakeClaude("2.1.349"), nil
+	}})
+	e.publish(newV)
+	e.m.check(false)
+	e.Settle()
+	for _, v := range h.last(t) {
+		if v.Version == newV && v.Usable {
+			t.Error("told as usable")
+		}
+	}
+	if e.m.chk.lastSuccess.IsZero() || !e.m.chk.failingSince.IsZero() {
+		t.Errorf("the check: %+v", e.m.chk)
+	}
+	hits := e.site.Hits(manifestPath)
+	e.m.ro = rollout.New("2.1.352", oldV, e.Clock.Now())
+	if o, _ := e.m.take(newV, "", false); o != coredecl.OutcomeRefused || e.m.taking.Load() || e.site.Hits(manifestPath) != hits {
+		t.Errorf("during a rollout: %q, looked at", o)
+	}
+}
+
+func TestARequestWithAVersionThatIsNotTriedEndsWithTheCheck(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) { w.rows = []string{`('` + newV + `', 'bad', 'not_online', '', 0, 0)`} }})
+	e.m.vers[newV].Asked = &items.Asked{Now: true}
+	e.publish(oldV)
+	e.m.check(false)
+	e.Settle()
+	if e.m.vers[newV].Asked != nil {
+		t.Error("the request stays with a version that the channel no longer names")
 	}
 }

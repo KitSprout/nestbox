@@ -12,6 +12,7 @@
     "last_outcome": "switching",
     "last_reason": null,
     "last_found": "2.1.353",
+    "last_text": "switching to 2.1.353: canary",
     "last_success_at": "2026-12-31T09:00:00Z",
     "check_warning": false
   },
@@ -28,6 +29,7 @@
     "last_outcome": "not_checked",
     "last_reason": "no_release_key",
     "last_found": null,
+    "last_text": "not checked: this build has no release key",
     "last_success_at": null,
     "check_warning": false
   }

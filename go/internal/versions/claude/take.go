@@ -31,7 +31,7 @@ func (m *Part) update(r *core.UpdateRequest) {
 	}
 	by := asked.By(m.c, r)
 	for name, v := range m.vers {
-		if v.State == items.Downloading || v.Asked != nil {
+		if v.State == items.Downloading || v.Asked != nil || name == m.fetching {
 			v.Asked = join(v.Asked, r.Args.Now, &by)
 			m.saveVersion(name)
 		}
@@ -59,7 +59,8 @@ func (m *Part) update(r *core.UpdateRequest) {
 	}
 	text := "Claude Code is being checked for a new version." // the check reads the channel first, so it is not named here
 	if v := m.vers[m.chk.found]; v.SetAside() && lower(m.active, m.chk.found) {
-		if s := m.setAside(m.chk.found, v); m.leftOut(m.chk.found, v, true) {
+		// While another switch is under way none is tried.
+		if s := m.setAside(m.chk.found, v); m.leftOut(m.chk.found, v, true) || !m.ro.Over() {
 			text += " " + s.Text() + "."
 		} else {
 			text += " " + s.Again()
@@ -128,7 +129,7 @@ func (m *Part) standing() coredecl.Standing {
 			return m.belowTheMinimum(m.active)
 		}
 		return coredecl.Standing{Outcome: coredecl.OutcomeUpToDate}
-	case v.SetAside() && v.Asked == nil: // else it is being fetched once more
+	case v.SetAside() && v.Asked == nil && found != m.fetching: // else it is being fetched once more
 		return m.setAside(found, v)
 	case s.Outcome == coredecl.OutcomeRefused && s.Reason == coredecl.ReasonBelowMinimum:
 		return m.belowTheMinimum(found)
@@ -227,8 +228,10 @@ func (m *Part) take(name, minimum string, requested bool) (outcome, reason strin
 		}
 		return nil
 	})
+	m.fetching = name
 	core.Go(m.c, "claude.take", 0, want, m.fetch, func(r fetched, err error) {
 		m.taking.Store(false)
+		m.fetching = ""
 		m.fetched(name, r, err)
 	})
 	return coredecl.OutcomeNewVersion, ""
@@ -371,7 +374,7 @@ func (m *Part) fetched(name string, r fetched, err error) {
 	if code := refusedAs(err); code != "" {
 		m.refuse(name, code, r.mark, err)
 	} else {
-		m.notTaken(name, err)
+		m.notTaken(name, r.mark != "", err)
 	}
 	m.tellVersions()
 	m.saveState()
@@ -399,11 +402,13 @@ func (m *Part) refuse(name, code, mark string, err error) {
 }
 
 // notTaken ends a try that says nothing of the version: it is tried again at the next
-// check. One set aside before stays so.
-func (m *Part) notTaken(name string, err error) {
+// check; that is a whole interval later where its executable was begun, so that a large
+// file which does not get through is not fetched every hour. One set aside before stays
+// so.
+func (m *Part) notTaken(name string, begun bool, err error) {
 	m.c.Log().WarnErr("claude.take", err, "a new Claude Code version could not be taken; tried at the next check", "version", name)
 	m.checkFailed(err)
-	m.chk.notFetched = m.chk.found == name
+	m.chk.notFetched, m.chk.begun = m.chk.found == name, begun
 	if v := m.vers[name]; v.SetAside() {
 		v.Asked = nil
 	} else {

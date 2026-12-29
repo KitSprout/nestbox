@@ -158,6 +158,7 @@ type Part struct {
 	last                      *items.Switch // how the last rollout ended
 	resumed                   bool
 	taking                    atomic.Bool      // a check or a download is in progress; the sweep's worker reads it
+	fetching                  string           // the version whose files are being fetched and tried
 	took                      *fetched         // a version just verified, until its rollout begins
 	takeNow                   bool             // update now said not to wait for idle, for the version being taken
 	takeBy                    *switchlog.Asker // who asked for it; nil when nobody did
@@ -233,7 +234,7 @@ var limits = []decl.Limit{
 // Start loads what rows keep of Claude Code and registers what the part does.
 func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	m.c, m.rows = c, rows
-	m.took, m.takeNow, m.takeBy = nil, false, nil
+	m.took, m.takeNow, m.takeBy, m.fetching = nil, false, nil, ""
 	m.rep.init()
 	if err := m.load(); err != nil {
 		return err

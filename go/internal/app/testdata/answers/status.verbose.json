@@ -217,6 +217,7 @@
     "last_found": "2.1.353",
     "last_outcome": "switching",
     "last_reason": null,
+    "last_text": "switching to 2.1.353: canary",
     "mode": "auto",
     "rollout": "canary",
     "waiting": "2.1.353"

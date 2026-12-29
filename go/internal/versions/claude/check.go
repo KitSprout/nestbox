@@ -45,6 +45,7 @@ type checks struct {
 	outcome, reason                   string // a word of coredecl's, and the code that goes with it
 	found                             string // the version the last check that reached the site read
 	notFetched                        bool   // that version could not be fetched or tried, as this warden saw
+	begun                             bool   // and its executable was asked for: it is not tried again before the interval is over
 	timer                             *core.Timer
 	warned                            bool
 	warnTimer                         *core.Timer
@@ -78,7 +79,7 @@ func (m *Part) scheduleCheck() {
 	noneRuns := belowMinimum(m.active)
 	if !m.chk.lastAt.IsZero() && (m.chk.looked || !noneRuns) {
 		at = m.chk.lastAt.Add(coredecl.KeyCheckInterval.Get(m.c.Settings()))
-		if retry := m.chk.lastAt.Add(coredecl.ReleaseCheckRetry); (m.chk.outcome == coredecl.OutcomeCheckFailed || noneRuns) && retry.Before(at) {
+		if retry := m.chk.lastAt.Add(coredecl.ReleaseCheckRetry); (m.chk.outcome == coredecl.OutcomeCheckFailed && !m.chk.begun || noneRuns) && retry.Before(at) {
 			at = retry
 		}
 	}
@@ -156,7 +157,7 @@ func (m *Part) check(requested bool) bool {
 // checkDone records a check's outcome and takes the version it found.
 func (m *Part) checkDone(r release, err error, requested bool) {
 	now := clock.Calendar(m.c.Now()) // the intervals of the checks are days
-	m.chk.lastAt, m.chk.looked = now, true
+	m.chk.lastAt, m.chk.looked, m.chk.begun = now, true, false
 	if r.Unreadable != nil {
 		m.c.Log().WarnErr("claude.check", r.Unreadable, "the user settings file could not be read; following latest with no minimum")
 	}
@@ -292,7 +293,7 @@ func (m *Part) checkSummary() map[string]any {
 	}
 	s := m.standing()
 	return map[string]any{"mode": keyMode.Get(m.c.Settings()), "channel": m.channel,
-		"last_check_at": at(m.chk.lastAt), "last_outcome": s.Outcome, "last_reason": s.Reason, "last_found": s.Version,
+		"last_check_at": at(m.chk.lastAt), "last_outcome": s.Outcome, "last_reason": s.Reason, "last_found": s.Version, "last_text": s.Text(),
 		"last_success_at": at(m.chk.lastSuccess), "check_warning": m.checkWarning()}
 }
 

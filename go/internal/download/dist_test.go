@@ -249,6 +249,17 @@ func TestASignatureThatIsNotValidAtThisHostsTimeRefusesNothing(t *testing.T) {
 	}
 }
 
+// A manifest over its size cannot be told from another such one, and is no fault of the
+// network.
+func TestAManifestOverItsSizeHasNoMark(t *testing.T) {
+	e := newEnv(t)
+	e.site.Set("/2.1.327/manifest.json", make([]byte, 1<<20+1))
+	e.site.Set("/2.1.327/manifest.json.sig", []byte("x"))
+	if mark, err := e.src.Mark(context.Background(), "2.1.327"); err != nil || mark != "" {
+		t.Errorf("%q, %v", mark, err)
+	}
+}
+
 func TestManifestWithAnArmoredSignature(t *testing.T) {
 	e := newEnv(t)
 	body := testdata(t, "manifest-2.1.327.json")

@@ -53,9 +53,10 @@ func (m *Part) keep() map[string]bool {
 			add(m.c.Layout().ClaudeVersionOf(sp.Exe))
 		}
 	}
-	if m.chk.outcome == coredecl.OutcomeCheckFailed && lower(m.active, m.chk.found) {
+	if m.chk.outcome == coredecl.OutcomeCheckFailed && m.chk.reason == coredecl.ReasonCheckFailed && lower(m.active, m.chk.found) {
 		// It may be here whole, and have failed to start: it is not fetched anew at
-		// each check.
+		// each check. Files of it that are not the ones published now fail with
+		// another code, and go.
 		add(m.chk.found)
 	}
 	for name, v := range m.vers {

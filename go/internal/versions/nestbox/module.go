@@ -470,7 +470,7 @@ func (m *Part) updateState() map[string]any {
 	s := m.standing()
 	to, done := m.switching()
 	return map[string]any{"mode": m.mode(), "last_check_at": stamp(m.st.LastCheck),
-		"last_outcome": s.Outcome, "last_reason": s.Reason, "last_found": s.Version, "last_success_at": stamp(m.st.LastSuccess), "check_warning": m.checkWarning(),
+		"last_outcome": s.Outcome, "last_reason": s.Reason, "last_found": s.Version, "last_text": s.Text(), "last_success_at": stamp(m.st.LastSuccess), "check_warning": m.checkWarning(),
 		"switching_to": to, "switching_done_at": stamp(done), "other_version_in": m.behind()}
 }
 

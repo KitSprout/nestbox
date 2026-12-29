@@ -107,7 +107,7 @@ func Find(ctx context.Context, in In) (Out, error) {
 			break
 		}
 		aside := in.Skip[r.Version]
-		if aside.State == items.Refused && in.asRefused(ctx, r, aside) {
+		if aside.State == items.Refused && in.AsRefused(ctx, r, aside) {
 			return Out{Version: r.Version, Outcome: coredecl.OutcomeRefused, Reason: aside.Reason, Waiting: waits}, nil
 		}
 		c, err := read(ctx, r)
@@ -142,9 +142,9 @@ func Find(ctx context.Context, in In) (Out, error) {
 	return Out{Version: list[0].Version, Outcome: coredecl.OutcomeUpToDate}, nil
 }
 
-// asRefused says whether the site still has for a refused release what it was refused
+// AsRefused says whether the site still has for a refused release what it was refused
 // with; so it does where that cannot be read now, which is told by the next check.
-func (in In) asRefused(ctx context.Context, r releases.Release, a Aside) bool {
+func (in In) AsRefused(ctx context.Context, r releases.Release, a Aside) bool {
 	mark, err := in.Src.Mark(ctx, r)
 	return err != nil || mark == a.Mark
 }
