@@ -49,7 +49,7 @@ func before(cv *session, start time.Time) bool {
 // for which of holds (all with nil) ended at at, where no end is noted yet.
 func (m *Module) runEnded(folder string, at time.Time, of func(*session) bool) {
 	for _, cv := range m.sessions {
-		if cv.folder != folder || cv.kind == kindHand || !cv.tr.RunEndedAt.IsZero() || (of != nil && !of(cv)) {
+		if cv.folder != folder || cv.kind != kindService || !cv.tr.RunEndedAt.IsZero() || (of != nil && !of(cv)) {
 			continue
 		}
 		cv.tr.RunEndedAt = at
@@ -103,7 +103,7 @@ func (m *Module) scanRuns(services map[int]string, running map[string]bool) {
 			continue
 		}
 		for id, cv := range m.sessions {
-			if cv.folder != folder {
+			if cv.folder != folder || cv.kind != kindService {
 				continue
 			}
 			if running[id] {
@@ -134,7 +134,7 @@ func signalledAfterRun(cv *session, at time.Time) {
 // or more; it reports whether it did, else when it will (zero for never).
 // The end time is the run's end, when its process last ran.
 func (m *Module) pastWindow(cv *session, now time.Time) (bool, time.Time) {
-	if cv.tr.RunEndedAt.IsZero() || cv.kind == kindHand {
+	if cv.tr.RunEndedAt.IsZero() || cv.kind != kindService {
 		return false, time.Time{}
 	}
 	due := cv.tr.RunEndedAt.Add(coredecl.ResumeWindow)

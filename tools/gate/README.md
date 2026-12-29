@@ -186,6 +186,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `HandReader` | reader | the recorded id of a session opened by hand |
   | `TalkReader` | reader | a folder's sessions as conversations with the user |
   | `FolderReader` | reader | the folders' short names and paths, and the names the host has had |
+  | `SessionBook` | reader | the name of the next session of a folder, and the record of one that nestbox opened |
+  | `SessionOpener` | reader | a session of a folder, opened in Claude Code's background |
   | `OnlineReader` | reader | the folders that were online when an earlier warden recorded them |
   | `AccountReader` | reader | the accounts the login was read as |
   | `LoginReader` | reader | the login, read again before a query that goes by the account in use |

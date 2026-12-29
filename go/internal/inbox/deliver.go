@@ -6,7 +6,7 @@ package inbox
 // as at a subagent's report, brings nothing in. A message given in full waits
 // for the hook's report that the text reached Claude Code; it is then read by
 // the session, and without the report it is simply unread again after
-// asking.DeliveryAckWait (nothing was written meanwhile, so a restart loses
+// coredecl.DeliveryAckWait (nothing was written meanwhile, so a restart loses
 // nothing). A notice leaves the message unread and is given once per message
 // and session.
 
@@ -21,12 +21,12 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/tables"
@@ -390,13 +390,13 @@ func (m *Module) unhold(id string) {
 }
 
 // hold keeps the messages given to session until the hook reports the text
-// delivered, or asking.DeliveryAckWait passes.
+// delivered, or coredecl.DeliveryAckWait passes.
 func (m *Module) hold(session string, ids []string) {
 	if old, ok := m.pending[session]; ok {
 		old.timer.Stop()
 	}
 	p := &pending{ids: ids}
-	p.timer = m.c.At(m.c.Now().Add(asking.DeliveryAckWait), core.Act, "deliver.unacknowledged", func() {
+	p.timer = m.c.At(m.c.Now().Add(coredecl.DeliveryAckWait), core.Act, "deliver.unacknowledged", func() {
 		if m.pending[session] == p {
 			delete(m.pending, session)
 			m.c.Log().Info("inbox.deliver", "the hook did not report the text delivered; the messages stay unread",

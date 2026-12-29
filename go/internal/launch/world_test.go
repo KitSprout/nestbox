@@ -21,6 +21,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/launch"
+	"nestbox/internal/layout"
 )
 
 // world is a warden with the launch module, a stand-in for the Claude Code
@@ -35,6 +36,10 @@ type world struct {
 	locator ccsettings.Locator
 	keeps   claudecheck.Result // whether the Claude Code in use keeps an environment; "" while it is not known
 	options []string           // the start options that its help lists
+
+	before func(layout.Layout) // makes the data location ready
+	start  func(core.Core)     // at each start of the warden
+	from   time.Time           // the clock at the beginning, zero for the harness's own
 
 	mu       sync.Mutex
 	login    []string
@@ -65,6 +70,9 @@ func (s standIn) Start(c core.Core) error {
 		}
 		return claudecheck.Finding{Capability: name, Result: s.w.keeps}, s.w.keeps != ""
 	}))
+	if s.w.start != nil {
+		s.w.start(c)
+	}
 	for _, f := range c.Facts().Folders() {
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), s.w.busy[f]))
 	}
@@ -108,7 +116,7 @@ func newWorldWith(t *testing.T, folders []string, before func(*world)) *world {
 		}),
 		launch.WithBaseEnv(func() []string { return []string{"PATH=/service/bin", "SHELL=/bin/zsh", "SERVICE=1"} }),
 		launch.WithLocator(w.locator))
-	w.h = coretest.New(t, coretest.Options{Folders: folders}, standIn{w}, mod)
+	w.h = coretest.New(t, coretest.Options{Folders: folders, Before: w.before, Start: w.from}, standIn{w}, mod)
 	return w
 }
 

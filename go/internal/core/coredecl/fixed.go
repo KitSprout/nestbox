@@ -14,6 +14,11 @@ const (
 	//
 	//nestbox:fixed recheck_interval
 	RecheckInterval = 60 * time.Second
+	// DeliveryAckWait is how long what nestbox brings to a session waits for the
+	// session's word that it came, and a session that nestbox opens for its own.
+	//
+	//nestbox:fixed delivery_ack_wait
+	DeliveryAckWait = 30 * time.Second
 	// ReleaseCheckRetry is the retry of a check for a new version that did not
 	// reach the site. The interval is a day, and a host that has just woken may
 	// be without its network for a moment.

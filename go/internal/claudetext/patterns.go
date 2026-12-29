@@ -87,6 +87,10 @@ var Patterns = []decl.Pattern{
 	// Files.
 	{Name: "open_session_record", Seen: "2.1.358", Doc: "The record that Claude Code keeps of a session that runs, with its state and its socket.",
 		Without: "The hooks tell the state, and no turn is started.", Words: []string{"messagingSocketPath"}},
+	{Name: "opened_job", Seen: "2.1.358", Doc: "The short id that claude --bg prints of the session it opened, with which the id in its record begins.",
+		Without: "The session counts as one opened by hand."},
+	{Name: "session_archived_elsewhere", Seen: "2.1.352", Doc: "The line of the debug log of a session in the background that it was archived in the app.",
+		Without: "Its process goes on until its folder is removed.", Texts: []string{archivedElsewhere}},
 	{Name: "prompt_line", Seen: "2.1.355", Doc: "The line that gives a session a prompt when it is written to its socket.",
 		Without: "Messages wait for the user's next turn."},
 	{Name: "transcript_record", Seen: "2.1.358", Doc: "The records of a session's transcript: answers with their tokens, titles, prompts and the account.",

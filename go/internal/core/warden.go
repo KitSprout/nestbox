@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/installed"
 	"nestbox/internal/core/keeperlink"
 	"nestbox/internal/core/launchspec"
+	"nestbox/internal/core/opened"
 	"nestbox/internal/core/refusal"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/serverholder"
@@ -207,6 +208,11 @@ type Warden struct {
 	// held is the services the keeper holds by pid, kept current by the loop
 	// and read by the socket's connections and the spool's replay.
 	held atomic.Pointer[map[int]heldService]
+	// opened are the sessions that nestbox opened in Claude Code's background, which
+	// the same two read; the module that opens them writes it.
+	opened     *opened.Table
+	opener     func(opened.Request, func(opened.Session, error))
+	openedBook opened.Book
 
 	sock       *socket.Server
 	sockCancel context.CancelFunc
@@ -228,7 +234,7 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		handSubs: map[string][]subscriber[func(Signal)]{},
 		factSubs: map[facts.Fact][]subscriber[func(facts.Change)]{}, factOwner: map[facts.Fact]string{}, notifySubs: map[string][]subscriber[func(any)]{},
 		idleFns: map[string]func(ipc.Service, []byte){}, holds: map[ipc.Service]map[holdKey]time.Time{},
-		waits: map[ipc.Service][]whenidle.Wait{}, refusals: map[string]time.Time{}, signalIDs: socket.NewSignalIDs(signalIDsKept)}
+		waits: map[ipc.Service][]whenidle.Wait{}, refusals: map[string]time.Time{}, signalIDs: socket.NewSignalIDs(signalIDsKept), opened: opened.NewTable()}
 	w.plugin = o.PluginProtocol
 	if w.plugin == 0 {
 		w.plugin = api.PluginProtocol

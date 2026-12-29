@@ -1,0 +1,200 @@
+package integration
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+
+	"nestbox/internal/core/question"
+	"nestbox/internal/fakeclaude"
+	"nestbox/internal/proc"
+)
+
+// openings is a host on which nestbox is asked to open sessions of itself.
+type openings struct {
+	*host
+	records  string
+	asked    string // the folder of the requests
+	sessions string // the stand-in's sessions in the background
+}
+
+type openedSession struct {
+	Address string `json:"address"`
+	ID      string `json:"id"`
+	PID     int    `json:"pid"`
+	Code    string `json:"code"`
+}
+
+func openingHost(t *testing.T) *openings {
+	t.Helper()
+	o := &openings{asked: t.TempDir()}
+	m, records, _ := sessionHostShaped(t, func(c *fakeclaude.Session) { c.IDs, c.Hooks, c.Turns = true, true, true }, func(m *host) {
+		o.sessions = filepath.Join(m.home, "background")
+		path := filepath.Join(m.home, "claude", "control.json")
+		b, err := os.ReadFile(path)
+		var c fakeclaude.Control
+		if err != nil || json.Unmarshal(b, &c) != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		c.Background = &fakeclaude.Session{Dir: o.sessions, Lines: true, Transcript: true, Hooks: true,
+			Command: []string{m.data("versions", "nestbox", "test", "nestbox"), "mcp"}, Env: m.p.env(m.home)}
+		fakeclaude.Write(t, path, c)
+	}, "NESTBOX_TEST_OPEN_SESSIONS="+o.asked)
+	o.host, o.records = m, records
+	t.Cleanup(func() {
+		dirs, _ := filepath.Glob(filepath.Join(o.sessions, "bg", "*"))
+		for _, d := range dirs {
+			within(commandTime, func() bool { return os.RemoveAll(d) == nil }) // which ends each
+		}
+	})
+	m.waitEntryOnline("online", isOnline)
+	web := filepath.Join(m.home, "web")
+	if err := os.MkdirAll(web, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.confirmAtTerminal("add", web, "--name", "web")
+	m.waitFolderOnline("web")
+	return o
+}
+
+// request asks for a session of a folder and does not wait.
+func (o *openings) request(name, folder string) {
+	o.t.Helper()
+	b, _ := json.Marshal(map[string]string{"folder": folder, "words": "the build is red", "line": question.DeliveryLine(1, "k3x")})
+	part := filepath.Join(o.asked, name+".part")
+	if err := os.WriteFile(part, b, 0o600); err != nil {
+		o.t.Fatal(err)
+	}
+	if err := os.Rename(part, filepath.Join(o.asked, name+".open")); err != nil {
+		o.t.Fatal(err)
+	}
+}
+
+func (o *openings) open(name, folder string) (s openedSession) {
+	o.t.Helper()
+	o.request(name, folder)
+	if !within(onlinePatience, func() bool {
+		b, err := os.ReadFile(filepath.Join(o.asked, name+".result"))
+		return err == nil && json.Unmarshal(b, &s) == nil
+	}) {
+		o.t.Fatalf("no answer about %s\n%s", name, o.systemServiceOutput())
+	}
+	if s.Code != "" || s.PID == 0 {
+		o.t.Fatalf("%s was not opened: %+v\n%s", name, s, o.systemServiceOutput())
+	}
+	return s
+}
+
+// listed is a session as nestbox lists it, found by its address.
+func (o *openings) listed(address string) (e struct {
+	Kind, State, Title, Activity string
+	Turns                        int
+}) {
+	o.t.Helper()
+	var r struct {
+		Sessions []json.RawMessage `json:"sessions"`
+		Rows     []json.RawMessage `json:"rows"`
+	}
+	out := o.command("sessions", address, "--json").stdout
+	if json.Unmarshal([]byte(out), &r) != nil {
+		o.t.Fatalf("nestbox sessions %s: %s", address, out)
+	}
+	for _, row := range append(r.Sessions, r.Rows...) {
+		_ = json.Unmarshal(row, &e)
+	}
+	return e
+}
+
+func (o *openings) wantState(s openedSession, state string) {
+	o.t.Helper()
+	if !within(onlinePatience, func() bool { return o.listed(s.Address).State == state }) {
+		o.t.Fatalf("%s is %+v, not %s\n%s", s.Address, o.listed(s.Address), state, o.systemServiceOutput())
+	}
+}
+
+func runs(pid int) bool {
+	i, err := proc.System().Get(pid)
+	return err == nil && !i.Ended
+}
+
+// The program's own hooks and tools run in a session that nestbox opened, and are taken
+// for its folder's: its first hook comes before the session is known. It goes on over a
+// restart of the service and of the warden, and ends once it is archived in the app.
+func TestASessionThatNestboxOpenedHasItsFoldersHooksAndTools(t *testing.T) {
+	scenario(t)
+	o := openingHost(t)
+	s := o.open("one", "web")
+	if !strings.HasSuffix(s.Address, "/web/1") && !strings.HasSuffix(s.Address, "/web/2") {
+		t.Errorf("address %s", s.Address)
+	}
+	if !within(onlinePatience, func() bool { e := o.listed(s.Address); return e.State == "active" && e.Activity == "idle" }) {
+		t.Fatalf("its turn did not end: %+v\n%s", o.listed(s.Address), o.systemServiceOutput())
+	}
+	short := strings.SplitN(s.Address, "/", 2)[1]
+	if e := o.listed(s.Address); e.Kind != "background" || e.Turns != 0 || e.Title != short+" the build is red" {
+		t.Errorf("%+v", e)
+	}
+	if left := o.spooled(); len(left) != 0 {
+		t.Errorf("spooled: %v", left)
+	}
+
+	o.confirmAtTerminal("restart", "web", "--now")
+	o.waitFolderOnline("web")
+	if err := syscall.Kill(o.wardenPID(), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	o.waitEntryOnline("online", isOnline)
+	o.wantState(s, "active")
+	if !runs(s.PID) {
+		t.Fatal("its process ended with the service or the warden")
+	}
+
+	other := o.open("two", "web")
+	fakeclaude.Steer(t, filepath.Join(o.sessions, "bg", s.ID[:8]), "archive", "")
+	o.wantState(s, "archived")
+	if runs(s.PID) || !runs(other.PID) {
+		t.Error("the archived one still runs, or the other one does not")
+	}
+	o.stopSystemService()
+	if !runs(other.PID) {
+		t.Error("it ended with nestbox")
+	}
+}
+
+// The warden is killed while claude --bg runs for it: the next one finds the session by
+// what the command printed. Its folder's removal ends it.
+func TestAWardenKilledWhileItOpensASessionIsFollowedByOneThatKnowsIt(t *testing.T) {
+	scenario(t)
+	o := openingHost(t)
+	o.request("one", "web")
+	if !within(commandTime, func() bool { _, err := os.Stat(filepath.Join(o.asked, "one.taken")); return err == nil }) {
+		t.Fatal("the request was not taken")
+	}
+	if err := syscall.Kill(o.wardenPID(), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	o.waitEntryOnline("online", isOnline)
+	dirs, _ := filepath.Glob(filepath.Join(o.sessions, "bg", "*"))
+	if len(dirs) == 0 {
+		t.Skip("the warden was gone before the command ran") // as the unit tests have it
+	}
+	var pid int
+	if !within(onlinePatience, func() bool {
+		return strings.Contains(o.command("sessions", "--folder", "web", "--json", "-v").stdout, `"kind":"background"`)
+	}) {
+		t.Fatalf("the session is not known\n%s\n%s", o.command("sessions", "--all"), o.systemServiceOutput())
+	}
+	b, _ := os.ReadFile(filepath.Join(dirs[0], "pid"))
+	_ = json.Unmarshal(b, &pid)
+	if !runs(pid) {
+		t.Fatalf("process %d does not run", pid)
+	}
+	o.confirmAtTerminal("remove", "web", "--now")
+	if !within(onlinePatience, func() bool { return !runs(pid) }) {
+		t.Errorf("it goes on without its folder\n%s", o.systemServiceOutput())
+	}
+	o.stopSystemService()
+}

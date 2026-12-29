@@ -464,6 +464,14 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			})
 		}
 	}
+	if cfg.StopSessions != nil { // no service is above them, and they need the executable and the records
+		afterStop("end the sessions that nestbox opened", func(ctx context.Context) error {
+			if st.rec.db == nil {
+				return nil
+			}
+			return cfg.StopSessions(ctx, st.rec.db, st.newestClaude(), cfg.claudeEnv())
+		})
+	}
 	for _, t := range []struct{ row, text, what string }{
 		{writtenConsent, "take back the Remote Control consent that install wrote", "the Remote Control consent"},
 		{writtenEntryTrst, "take back the entry folder's trust that install wrote", "the entry folder's trust"},

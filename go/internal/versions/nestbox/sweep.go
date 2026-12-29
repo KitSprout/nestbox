@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"nestbox/internal/core"
 	"nestbox/internal/fsx"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
@@ -88,6 +89,9 @@ func (m *Part) sweep() {
 			}
 			keep[v] = true
 		}
+	}
+	for _, v := range core.Opened(m.c).Nestboxes() {
+		keep[v] = true
 	}
 	dir := m.c.Layout().NestboxVersions()
 	entries, err := os.ReadDir(dir)

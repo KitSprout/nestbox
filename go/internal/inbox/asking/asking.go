@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	line "nestbox/internal/core/question"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -136,7 +137,7 @@ func (s *Service) Look() {
 		return
 	}
 	s.reading = true
-	core.Go(s.c, "asking.sessions", DeliveryAckWait, s.host.Open,
+	core.Go(s.c, "asking.sessions", coredecl.DeliveryAckWait, s.host.Open,
 		func(_ context.Context, read func() map[string]claudetext.OpenSession) (map[string]claudetext.OpenSession, error) {
 			return read(), nil
 		},
@@ -240,7 +241,7 @@ func (s *Service) deliver(ds []delivery) {
 		s.runs[d.folder] = &run{session: d.session, at: at}
 		s.started[d.folder] = append(s.started[d.folder], at)
 		q := question{folder: d.folder, session: d.session, socket: d.socket}
-		core.Go(s.c, "asking.delivery", DeliveryAckWait, q, func(ctx context.Context, q question) (struct{}, error) {
+		core.Go(s.c, "asking.delivery", coredecl.DeliveryAckWait, q, func(ctx context.Context, q question) (struct{}, error) {
 			return struct{}{}, s.send(ctx, q, line.DeliveryLine(len(d.messages), idOf(at)))
 		}, func(_ struct{}, err error) { s.delivered(d, at, err) })
 	}
@@ -258,7 +259,7 @@ func (s *Service) delivered(d delivery, at time.Time, err error) {
 		return
 	}
 	s.c.Log().Info("inbox.ask", "a session was given a turn to bring messages in", "session", d.session, "folder", d.folder, "messages", len(d.messages))
-	s.c.At(at.Add(DeliveryAckWait), core.Act, "asking.undelivered", func() {
+	s.c.At(at.Add(coredecl.DeliveryAckWait), core.Act, "asking.undelivered", func() {
 		if r := s.runs[d.folder]; r != nil && r.at.Equal(at) && !r.taken {
 			s.c.Log().Info("inbox.ask", "a session's hook did not take nestbox's delivery line; the folder's messages wait for a turn", "session", d.session)
 		}
@@ -313,7 +314,7 @@ func (s *Service) ask(qs []question) {
 			continue
 		}
 		s.open[q.session] = &pending{at: at}
-		core.Go(s.c, "asking.line", DeliveryAckWait, q, func(ctx context.Context, q question) (struct{}, error) {
+		core.Go(s.c, "asking.line", coredecl.DeliveryAckWait, q, func(ctx context.Context, q question) (struct{}, error) {
 			return struct{}{}, s.send(ctx, q, line.Line(len(q.messages), idOf(at)))
 		}, func(_ struct{}, err error) { s.sent(q, at, err) })
 	}
@@ -339,7 +340,7 @@ func (s *Service) sent(q question, at time.Time, err error) {
 		return
 	}
 	s.c.Log().Info("inbox.ask", "a session was given a question", "session", q.session, "folder", q.folder, "messages", len(q.messages))
-	s.c.At(at.Add(DeliveryAckWait), core.Act, "asking.untaken", func() {
+	s.c.At(at.Add(coredecl.DeliveryAckWait), core.Act, "asking.untaken", func() {
 		if p := s.open[q.session]; p != nil && p.at.Equal(at) && !p.taken {
 			s.c.Log().Info("inbox.ask", "a session's hook did not take nestbox's line; the question is asked again later", "session", q.session)
 		}

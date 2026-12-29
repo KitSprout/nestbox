@@ -21,12 +21,6 @@ const (
 	//
 	//nestbox:fixed question_retry
 	retry = time.Minute
-	// DeliveryAckWait is how long what nestbox brings to a session waits for
-	// the hook that reports it: a message brought into a turn then counts as
-	// unread again, and a line as not taken.
-	//
-	//nestbox:fixed delivery_ack_wait
-	DeliveryAckWait = 30 * time.Second
 	// standingLook is how often a box that stands is looked at.
 	standingLook = time.Hour
 	// TurnsPerHour is how many turns that bring messages in by themselves start
