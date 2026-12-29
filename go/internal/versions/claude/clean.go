@@ -1,13 +1,11 @@
 package claude
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"maps"
+	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -19,55 +17,55 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
-	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/versions/items"
+	"nestbox/internal/versions/kept"
 )
 
-// keep lists the versions whose files stay: the one in use, the previous
-// usable one, the rollout's, any a launch spec or a running service names,
-// and any being downloaded, tried or waiting for its turn; sweep adds those byHand lists and those
-// that a switch of nestbox's version or a kept backup set names. A
-// service restart, a crash restart or a start ordered meanwhile starts from
-// one of these, so removing any other cannot kill a starting process (on
-// macOS a start whose file loses the link it was opened by is killed by the
-// system).
-func (m *Part) keep() map[string]bool {
-	keep := map[string]bool{}
-	add := func(v string) {
-		if v != "" {
-			keep[v] = true
-		}
-	}
-	add(m.active)
-	add(m.previous)
+// grounds are why versions stay: beside the one in use and the previous usable one those
+// of the rollout, any that waits for its turn or is being fetched, and any that a launch
+// spec or a running service names, since a restart ordered meanwhile starts from it (on
+// macOS a start whose file loses the link it was opened by is killed by the system).
+func (m *Part) grounds() kept.Grounds {
+	g := kept.Grounds{InUse: m.active, Previous: m.previous}
 	if !m.ro.Over() {
-		add(m.ro.Version)
-		add(m.ro.Previous)
+		g.Trial = append(g.Trial, m.ro.Version, m.ro.Previous)
 	}
-	f := m.c.Facts()
+	f, l := m.c.Facts(), m.c.Layout()
+	if f.Keeper().State == facts.KeeperUnknown {
+		g.Unknown = "the keeper"
+	}
 	for _, name := range f.Folders() {
-		add(m.versionFor(name))
-		add(f.ClaudeVersion(ipc.Folder(name)))
-		if sp, ok := m.c.Servers().Spec(name); ok {
-			add(m.c.Layout().ClaudeVersionOf(sp.Exe))
+		of := ipc.Folder(name)
+		runs, given := f.ClaudeVersion(of), ""
+		sp, ok := m.c.Servers().Spec(name)
+		if ok {
+			given = l.ClaudeVersionOf(sp.Exe)
+		}
+		g.Running = append(g.Running, m.versionFor(name), runs, given)
+		p, _ := m.c.Servers().State(name)
+		replaced := p.SpecID != "" && p.SpecID != m.c.Servers().SpecID(name) // it still ends, for a spec that is there already
+		if p.State == ipc.StateRunning && (runs == "" && (!ok || given != "") || replaced && m.startedWith[name] != p.PID) {
+			g.Unknown = "the service of " + name
 		}
 	}
 	if m.chk.outcome == coredecl.OutcomeCheckFailed && m.chk.reason == coredecl.ReasonCheckFailed && lower(m.active, m.chk.found) {
 		// It may be here whole, and have failed to start: it is not fetched anew at
 		// each check. Files of it that are not the ones published now fail with
 		// another code, and go.
-		add(m.chk.found)
+		g.Placing = append(g.Placing, m.chk.found)
 	}
 	for name, v := range m.vers {
-		// One that is newer than the one in use and verified waits for its turn, as
-		// after a switch of nestbox that came into its rollout.
-		waits := v.State == items.Verified && v.Reason == "" && lower(m.active, name)
-		if v.State == items.Downloading || v.State == items.Trial || waits {
-			add(name)
+		switch {
+		case v.State == items.Downloading:
+			g.Placing = append(g.Placing, name)
+		case v.State == items.Trial, v.State == items.Verified && v.Reason == "" && lower(m.active, name):
+			// A verified one newer than the one in use waits for its turn, as after a
+			// switch of nestbox that came into its rollout.
+			g.Trial = append(g.Trial, name)
 		}
 	}
-	return keep
+	return g
 }
 
 // byHand lists the versions that sessions nestbox claude opened run.
@@ -121,108 +119,57 @@ func (m *Part) installRecorded() string {
 	return r.Version
 }
 
-// sweep answers the sweep: the versions nothing runs or may start from are
-// deleted, folder and hard link. A bad or held version keeps its row, so it
-// is not fetched again; the row of another deleted version goes with it.
-// The install lock is taken before the versions to keep are read, and held
-// until the worker has deleted the others: an install, in this process or
-// another, downloads and records its version under that lock, so the sweep
-// either sees the record or finds the lock held and deletes nothing. Nor is
-// anything deleted before the version install verified is in use: install
-// puts its version in place before it records it.
-func (m *Part) sweep(any) {
-	if m.taking.Load() || m.rep.checking || m.active == "" {
-		return
-	}
+// Shelf is where the versions of Claude Code stand; false while none is swept: during a
+// check, a fetch or a repair, and before the version that install verified is in use,
+// since install puts it in its place before it records it.
+func (m *Part) Shelf() (kept.Shelf, bool) {
 	l := m.c.Layout()
-	if _, err := os.Stat(l.ClaudeVersions()); err != nil {
-		return
-	}
-	release, err := download.Lock(l)
-	if errors.Is(err, download.ErrBusy) {
-		m.c.Log().Info("claude.sweep", "a Claude Code install is under way; the versions are swept next time")
-		return
-	}
-	if err != nil {
-		m.c.Log().WarnErr("claude.sweep", err, "an unused Claude Code version could not be deleted")
-		return
-	}
-	keep := m.keep()
-	byHand, err := m.byHand()
-	if err != nil {
-		release()
-		m.c.Log().WarnErr("claude.sweep", logx.Code(err, "db_read"), "the sessions opened by hand could not be read; nothing is deleted")
-		return
-	}
-	for _, v := range byHand {
-		keep[v] = true
-	}
-	if v := m.installRecorded(); v != "" {
-		keep[v] = true
-	}
-	named, err := switchlog.KeptVersions(l)
-	if err != nil {
-		release()
-		m.c.Log().WarnErr("claude.sweep", err, "the versions that a switch or a backup set needs could not be read; nothing is deleted")
-		return
-	}
-	if named.Unread != nil {
-		m.c.Log().WarnErr("claude.sweep", named.Unread, "a kept backup set could not be read; the version in its name stays")
-	}
-	maps.Copy(keep, named.ClaudeCode)
-	core.Go(m.c, "claude.sweep", 0, keep, func(_ context.Context, keep map[string]bool) ([]string, error) {
-		defer release()
-		var removed []string
-		err := func() error {
-			entries, err := os.ReadDir(l.ClaudeVersions())
-			if err != nil {
-				return nil
+	return kept.Shelf{Kind: items.OfClaude, Folder: l.ClaudeVersions(),
+		// The install lock's file and anything else that begins with a dot is none.
+		IsVersion: func(name string) bool { return !strings.HasPrefix(name, ".") },
+		Lock: func() (func(), error) {
+			release, err := download.Lock(l)
+			if errors.Is(err, download.ErrBusy) {
+				err = kept.ErrBusy
 			}
+			return release, err
+		},
+		Grounds: func() (kept.Grounds, error) {
+			g := m.grounds()
+			byHand, err := m.byHand()
+			if err != nil {
+				return g, logx.Code(fmt.Errorf("the sessions opened by hand: %w", err), "db_read")
+			}
+			g.Running = append(g.Running, byHand...)
+			g.Placing = append(g.Placing, m.installRecorded())
+			return g, nil
+		},
+		Busy: func() bool {
 			if m.sweepListed != nil {
 				m.sweepListed()
 			}
-			// A download that began after the keep list was taken writes a
-			// folder this list does not name; the next sweep looks again.
-			if m.taking.Load() {
-				return nil
+			return m.taking.Load()
+		},
+		// The hard link first: a repair never takes content from a version on its
+		// way out.
+		Before: func(v string) { _ = os.Remove(l.ClaudeLink(v)) },
+		Gone:   m.swept,
+	}, !m.taking.Load() && !m.rep.checking && m.active != ""
+}
+
+// swept takes away the rows of deleted versions; that of one set aside stays, so that it
+// is not fetched again.
+func (m *Part) swept(gone []string) {
+	m.write(func(*store.Tx) error {
+		for _, name := range gone {
+			if v := m.vers[name]; v != nil && !v.SetAside() && v.State != items.Downloading && !slices.Contains([]string{m.active, m.previous, m.ro.Version}, name) {
+				delete(m.vers, name)
+				m.saveVersion(name)
 			}
-			for _, e := range entries {
-				// Only a version's folder is swept: the install lock file and
-				// anything else whose name starts with a dot is not a version.
-				if keep[e.Name()] || !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-					continue
-				}
-				// The hard link first: a repair never takes content from a
-				// version on its way out.
-				_ = os.Remove(l.ClaudeLink(e.Name()))
-				if err := os.RemoveAll(filepath.Join(l.ClaudeVersions(), e.Name())); err != nil {
-					return err
-				}
-				removed = append(removed, e.Name())
-			}
-			return nil
-		}()
-		return removed, err
-	}, func(removed []string, err error) {
-		if err != nil {
-			m.c.Log().WarnErr("claude.sweep", err, "an unused Claude Code version could not be deleted")
 		}
-		if len(removed) == 0 {
-			return
-		}
-		m.write(func(*store.Tx) error {
-			for _, name := range removed {
-				if v := m.vers[name]; v != nil && !v.SetAside() &&
-					!m.keep()[name] {
-					delete(m.vers, name)
-					m.saveVersion(name)
-				}
-			}
-			return nil
-		})
-		m.tellVersions()
-		m.c.Log().Info("claude.sweep", "unused Claude Code versions deleted", "versions", slices.Sorted(slices.Values(removed)))
+		return nil
 	})
+	m.tellVersions()
 }
 
 // tellVersions says which versions are there. The row of one set aside

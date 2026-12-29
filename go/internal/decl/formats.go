@@ -76,8 +76,9 @@ type Conversion interface {
 	Set() string
 	// Now is the time of the conversion.
 	Now() time.Time
-	// Tx is the one transaction the database is converted in; nil for a
-	// converter of another format.
+	// Tx is the one transaction the database is converted in. For another format,
+	// which is converted before the database, it only reads, and is nil where there
+	// is no database.
 	Tx() *sql.Tx
 	// Place is the full path of a file in the data location, to name it.
 	Place(path string) string

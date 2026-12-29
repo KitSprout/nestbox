@@ -172,7 +172,7 @@ func (x *Installed) listed(h manifest.Host) Listed {
 	}
 	e.Skipped = append(e.Skipped, m.Skipped...)
 	e.Version, e.Description, e.Docs = m.Version, m.Brief, x.Docs()
-	e.Choices, e.Report, e.Service = x.choices(), x.listedReport(), x.listedService()
+	e.Choices, e.Report, e.Service = x.Choices(), x.listedReport(), x.listedService()
 	if m.Messages != nil {
 		e.Messages = &ListedMessages{Send: m.Messages.Send}
 	}
@@ -197,8 +197,8 @@ func ListedOf(c manifest.Command) ListedCommand {
 		Args: c.Args, Flags: c.Flags, Output: c.Output, Examples: append([]string{}, c.Examples...)}
 }
 
-// choices are what the user chose for the extension, whose manifest is read.
-func (x *Installed) choices() *Choices {
+// Choices are what the user chose for the extension, whose manifest is read.
+func (x *Installed) Choices() *Choices {
 	m, c := x.Manifest, &Choices{}
 	if len(m.Settings) > 0 {
 		c.Settings = map[string]any{}

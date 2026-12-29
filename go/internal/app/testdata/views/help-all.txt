@@ -4,7 +4,7 @@ The commands outside the everyday list.
 Usage: nestbox <command> [options]
 
 Commands:
-  folders  list folders with path, state, expiry and subscriptions
+  folders  list folders with path, state, expiry and delivery list
   folders history  list the daily record per folder
   folders states  list when folders came online or went offline
   expire <name> [<time> <action>]  set or cancel a folder's expiry
@@ -48,6 +48,8 @@ Commands:
   api send  send a message from an extension
   api people  register the people an inbox extension reaches
   api progress --id <id> --state <state>  say how far a message to a person has come
+  api config  show an extension's program what you chose for it
+  api ack --id <id> --outcome <done|later|failed>  say what became of what an extension was handed
   install  set up nestbox on this host
   uninstall  remove nestbox from this host
   autostart on  start nestbox at boot

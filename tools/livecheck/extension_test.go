@@ -59,7 +59,11 @@ func (w *world) hand(m *messageRow, state, own string) {
 	}
 	dir := filepath.Join(p.Data, "extensions", extName, "data")
 	must(w.t, os.MkdirAll(dir, 0o700))
-	b, _ := json.Marshal(map[string]any{"id": m.ID, "kind": m.Kind, "text": m.Text, "from": m.From, "state": state, "source_msg_id": own})
+	kind := m.Kind
+	if kind == "state" { // a program of interface 1 knows it by its former name
+		kind = "status"
+	}
+	b, _ := json.Marshal(map[string]any{"id": m.ID, "kind": kind, "text": m.Text, "from": m.From, "state": state, "source_msg_id": own})
 	must(w.t, os.WriteFile(filepath.Join(p.Items, m.ID+".run"), []byte("nestbox\n"+realPath(dir)+"\n"), 0o600))
 	must(w.t, os.WriteFile(filepath.Join(p.Items, m.ID+".json"), b, 0o600))
 	m.State, m.Next = "read", nil
@@ -69,8 +73,8 @@ func (w *world) hand(m *messageRow, state, own string) {
 // for the zero time.
 func (w *world) tryItems(now time.Time) {
 	for i := range w.ext.msgs {
-		if m := &w.ext.msgs[i]; m.Kind == "status" && m.State != "read" && (now.IsZero() || !m.Next.At.After(now)) {
-			w.hand(m, "done", skippedID)
+		if m := &w.ext.msgs[i]; m.Kind == "state" && m.State != "read" && (now.IsZero() || !m.Next.At.After(now)) {
+			w.hand(m, "done", endedID)
 		}
 	}
 }
@@ -127,9 +131,9 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 	case strings.HasPrefix(line, "inbox mark "):
 		m := e.find(args[2])
 		m.State, m.Next = args[3], nil
-		it := e.write(messageRow{Kind: "status", State: "unread", From: "nestbox", To: extAddress, ReplyTo: m.ID,
+		it := e.write(messageRow{Kind: "state", State: "unread", From: "nestbox", To: extAddress, ReplyTo: m.ID,
 			Text: "The message was read: " + m.Text, CreatedAt: w.l.clk.Now()})
-		w.hand(e.find(it), "done", skippedID)
+		w.hand(e.find(it), "done", endedID)
 		return ok("Message " + m.ID + " is read.\n")
 	case line == "inbox":
 		w.tryItems(w.l.clk.Now())

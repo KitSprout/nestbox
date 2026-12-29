@@ -237,14 +237,14 @@ func b2i(b bool) int {
 // has had, oldest first, for the other modules, as the core's folder reader.
 func readRecords(tx *store.Tx) (core.FolderRecords, error) {
 	var out core.FolderRecords
-	rows, err := tx.Query(`SELECT short, path FROM folders_names WHERE path <> '' AND state <> ? ORDER BY short`, nameReserved)
+	rows, err := tx.Query(`SELECT short, path, state = ? FROM folders_names WHERE path <> '' AND state <> ? ORDER BY short`, nameRetired, nameReserved)
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var k core.KnownFolder
-		if err := rows.Scan(&k.Short, &k.Path); err != nil {
+		if err := rows.Scan(&k.Short, &k.Path, &k.Retired); err != nil {
 			return out, err
 		}
 		out.Known = append(out.Known, k)

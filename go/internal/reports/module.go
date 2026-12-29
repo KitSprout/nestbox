@@ -10,7 +10,6 @@ package reports
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -30,9 +29,9 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-// Runner runs the program of the extension name with a report on standard
-// input. It runs in a worker.
-type Runner func(ctx context.Context, name string, input []byte, environ []string) extension.Outcome
+// Runner runs the program of the extension name with a report on standard input, which
+// form gives for the interface the extension is written for. It runs in a worker.
+type Runner func(ctx context.Context, name string, form func(number int) ([]byte, error), environ []string) extension.Outcome
 
 // Option tunes a Module.
 type Option func(*Module)
@@ -56,13 +55,14 @@ type Module struct {
 	// tried is when the last report was made for each extension.
 	tried   map[string]time.Time
 	waiters map[string][]*core.Call // queries for how a try ends
+	desk    desk
 	onLogin []func()
 }
 
 // New makes the module.
 func New(opts ...Option) *Module {
 	m := &Module{far: map[string]progress{}, running: map[string]bool{}, again: map[string]bool{}, read: map[string]bool{}, tried: map[string]time.Time{},
-		waiters: map[string][]*core.Call{}}
+		waiters: map[string][]*core.Call{}, desk: desk{with: map[string]*handing{}, last: map[string]string{}}}
 	for _, o := range opts {
 		o(m)
 	}
@@ -93,6 +93,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(extension.OpReportTried, m.triedOp)
 	c.Contribute(core.StatusPart(m.statusPart))
 	core.Extensions(c).ReportsStand(m.stands)
+	core.Extensions(c).AcknowledgedBy(m.desk.acknowledged)
 	c.On(core.OnNotify(installed.NotifyChanged, core.Act, m.changed))
 	c.On(core.OnNotify(core.NotifyLoginRead, core.Act, m.loginRead))
 	c.On(core.OnNotify(core.NotifyUsageKept, core.Act, m.usageKept))
@@ -109,8 +110,8 @@ func (m *Module) Start(c core.Core) error {
 // programs is the Runner that starts the extensions' programs.
 func programs(c core.Core) Runner {
 	x := core.Extensions(c)
-	return func(ctx context.Context, name string, input []byte, environ []string) extension.Outcome {
-		return x.Hand(ctx, extension.Handing{Extension: name, Input: input, Entry: func(m *manifest.Manifest) ([]string, time.Duration, string) {
+	return func(ctx context.Context, name string, form func(number int) ([]byte, error), environ []string) extension.Outcome {
+		return x.Hand(ctx, extension.Handing{Extension: name, Form: form, Entry: func(m *manifest.Manifest) ([]string, time.Duration, string) {
 			if m.Report == nil {
 				return nil, 0, "its manifest asks for no report any more"
 			}
@@ -187,39 +188,49 @@ func (m *Module) give(name string, choice manifest.ReportChoice, p progress, env
 	m.tried[name] = m.now()
 	w := wanted{period: reportdoc.Period{Since: p.until, Until: m.now().Truncate(time.Second)}, every: choice.EveryText(), live: choice.Live, tokens: p.tokens}
 	m.make(w, func(r reportdoc.Report) {
-		m.hand(name, r, env, func(o extension.Outcome) { m.ended(name, choice, p, w, r, o) })
+		m.hand(name, r, env, func(o extension.Outcome) { m.ended(name, choice, p, w, r, o) }, func() { m.over(name) })
 	})
 }
 
 type job struct {
-	name  string
-	input []byte
-	env   []string
+	name string
+	form func(number int) ([]byte, error)
+	env  []string
 }
 
-// hand runs the extension's program with the report and gives done its end.
-func (m *Module) hand(name string, r reportdoc.Report, env []string, done func(extension.Outcome)) {
-	input, err := json.Marshal(r)
-	if err != nil {
-		done(extension.Outcome{End: extension.Fault, Reason: err.Error()})
-		return
-	}
+// hand runs the extension's program with the report. ended gets how that ended, once: by
+// what the extension said while its program ran, or by the program's end; over is called
+// once the program has ended.
+func (m *Module) hand(name string, r reportdoc.Report, env []string, ended func(extension.Outcome), over func()) {
+	id := newID()
+	m.desk.give(id, name, ended)
 	run := m.run
-	core.Go(m.c, "reports.hand", 0, job{name, input, env},
+	core.Go(m.c, "reports.hand", 0, job{name, func(number int) ([]byte, error) { return formOf(r, id, number) }, env},
 		func(ctx context.Context, j job) (extension.Outcome, error) {
-			return run(ctx, j.name, j.input, j.env), nil
+			return run(ctx, j.name, j.form, j.env), nil
 		},
 		func(o extension.Outcome, err error) {
 			if err != nil {
 				o = extension.Outcome{End: extension.Fault, Reason: err.Error()}
 			}
-			done(o)
+			m.desk.end(id, o)
+			over()
 		})
 }
 
-// ended takes the end of a try by the interval.
-func (m *Module) ended(name string, choice manifest.ReportChoice, p progress, w wanted, r reportdoc.Report, o extension.Outcome) {
+// over goes on once the program of a try by the interval has ended.
+func (m *Module) over(name string) {
 	delete(m.running, name)
+	if p, ok := m.far[name]; ok && m.again[name] && p.tries > 0 { // it changed meanwhile
+		p.next = m.now()
+		m.keep(name, p)
+	}
+	m.look()
+	m.answer(name)
+}
+
+// ended takes how a try by the interval ended.
+func (m *Module) ended(name string, choice manifest.ReportChoice, p progress, w wanted, r reportdoc.Report, o extension.Outcome) {
 	now := m.now()
 	switch o.End {
 	case extension.Refused:
@@ -235,16 +246,12 @@ func (m *Module) ended(name string, choice manifest.ReportChoice, p progress, w 
 		p = p.took(w.period.Until, tokens, choice.Live, choice.Interval(), now)
 		m.c.Log().Info("reports.hand", "a report was taken by its extension", "extension", name)
 	default:
-		if p = p.failed(o.Reason, now); m.again[name] {
-			p.next = now
-		}
+		p = p.failed(o.Said(), now)
 		m.c.Log().Info("reports.hand", "a report was not taken by its extension", "extension", name, "reason", o.Reason, "tries", p.tries)
 	}
 	if cur, ok := m.far[name]; ok && ms(cur.began) == ms(p.began) { // else it was turned off or anew meanwhile
 		m.keep(name, p)
 	}
-	m.look()
-	m.answer(name)
 }
 
 // keep keeps the progress. One that cannot be written is kept in memory: after
@@ -346,7 +353,14 @@ func (m *Module) reportOp(call *core.Call) {
 	}
 	if since, ok := m.since(call, a.Since); ok {
 		call.Later()
-		m.make(m.asked(since), func(r reportdoc.Report) { call.Reply(r) })
+		m.make(m.asked(since), func(r reportdoc.Report) {
+			body, err := enveloped(r)
+			if err != nil {
+				call.FailErr(err)
+				return
+			}
+			call.Reply(Shown{manifest.Interface, *body})
+		})
 	}
 }
 
@@ -384,7 +398,7 @@ func (m *Module) sendTo(call *core.Call, a extension.ReportSendArgs, since time.
 	m.make(w, func(r reportdoc.Report) {
 		m.hand(a.Extension, r, env, func(o extension.Outcome) {
 			call.Reply(extension.ReportTried{Taken: o.End == extension.Done, Reason: o.Reason})
-		})
+		}, func() {})
 	})
 }
 

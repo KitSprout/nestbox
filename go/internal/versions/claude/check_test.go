@@ -566,3 +566,33 @@ func TestASwitchThatWaitsIsToldByTheCalendar(t *testing.T) {
 		t.Fatalf("%d told after two days, want the entry and b", n)
 	}
 }
+
+// A service whose version is not known, as one that was being replaced when this warden
+// came, keeps every version; once the new one runs the others go.
+func TestNothingIsSweptWhileAServiceOfAnUnknownVersionStillEnds(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{before: func(l layout.Layout) { plant(t, l, "2.1.348", content("2.1.348")) }})
+	there := func() bool {
+		e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.Clock.Now()})
+		e.Settle()
+		_, err := os.Stat(e.Layout.ClaudeExe("2.1.348"))
+		return err == nil
+	}
+	e.Keeper.Lingers = true
+	e.publish(newV)
+	e.updateNow()
+	e.Restart()
+	if !there() {
+		t.Fatal("swept before the keeper said what runs")
+	}
+	e.Keeper.Hello()
+	e.Settle()
+	if !there() {
+		t.Fatal("swept while a still ends")
+	}
+	e.Keeper.EndStopped()
+	e.Settle()
+	if there() {
+		t.Error("not swept once every version is known")
+	}
+}

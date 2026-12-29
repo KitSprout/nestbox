@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/apicmd"
 	"nestbox/internal/cli/claudecmd"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extcmd"
@@ -82,6 +83,9 @@ func dispatchWith(r *console.Run, args, shared []string) int {
 		case words > 0:
 			// A command line that names no command still answers in the form asked for.
 			r.JSON = slices.Contains(args, "--json") || slices.Contains(shared, "--json")
+			if words > 1 && apicmd.Group(args[0]) {
+				return apicmd.Unknown(r, args[1])
+			}
 			if group := r.Table.Under(args[:words]); len(group) > 0 {
 				return groupUsage(r, args[:words], group)
 			}
@@ -174,6 +178,9 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		// The error is the JSON error object when --json is among the words,
 		// also when the parse stopped before it.
 		r.JSON = r.JSON || slices.Contains(rest, "--json")
+		if apicmd.Is(c) {
+			return apicmd.Wrong(r, c, err)
+		}
 		return r.Usage(&c, "%v", err)
 	}
 	if p.Help {
@@ -332,6 +339,8 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"api send":             extcmd.APISend,
 	"api people":           extcmd.APIPeople,
 	"api progress":         extcmd.APIProgress,
+	"api config":           apicmd.Run,
+	"api ack":              apicmd.Run,
 	"report":               extcmd.Report,
 	"report send":          extcmd.ReportSend,
 }
@@ -351,7 +360,7 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 			// where the command has no form of its own, the members of the reply.
 			var b bytes.Buffer
 			if err := c.Render(data, textfmt.New(&b, textfmt.Plain, 0)); err == nil {
-				return changed(r, strings.TrimSpace(b.String()), data)
+				return r.Changed(strings.TrimSpace(b.String()), data)
 			}
 		}
 		return r.Answer(c, data)

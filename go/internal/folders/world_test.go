@@ -38,6 +38,7 @@ type world struct {
 	removed  []core.FolderRemoved
 	busy     map[string]bool
 	noOnline bool
+	delivery map[string][]any // what is set to come into each folder's sessions, as the inbox says
 	c        core.Core
 }
 
@@ -56,6 +57,9 @@ func (s standIn) Start(c core.Core) error {
 		if s.w.version != "" {
 			d.Exe = c.Layout().ClaudeExe(s.w.version)
 		}
+	}))
+	c.Contribute(core.DeliveryReader(func(folder string) core.Delivery {
+		return core.Delivery{Items: append([]any{}, s.w.delivery[folder]...)}
 	}))
 	c.Contribute(core.ImpactPart(func(folder string, k core.ImpactKind) []string {
 		switch k {

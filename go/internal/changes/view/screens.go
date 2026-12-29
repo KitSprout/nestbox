@@ -58,12 +58,12 @@ func renderOverview(s *Shown, out decl.Out) {
 	out.Blank()
 	cells := make([][]string, 0, len(s.Folders))
 	for _, f := range s.Folders {
-		cells = append(cells, []string{f.Folder, f.PermissionMode, f.Sandbox, f.Model, subscribeWords(f.Subscribe),
+		cells = append(cells, []string{f.Folder, f.PermissionMode, f.Sandbox, f.Model, deliverCount(f.Deliver),
 			f.Messaging, f.Inbound})
 	}
 	// The folder, its permission mode and its model are typed back whole;
-	// the subscription gives way first in a narrow window.
-	out.GridText([]string{"FOLDER", "PERMISSION MODE", "SANDBOX", "MODEL", "SUBSCRIBE", "MESSAGING", "INBOUND"},
+	// the delivery list gives way first in a narrow window.
+	out.GridText([]string{"FOLDER", "PERMISSION MODE", "SANDBOX", "MODEL", "DELIVER", "MESSAGING", "INBOUND"},
 		cells, []int{0, 1, 3}, []int{4})
 	if left > 0 {
 		out.Do(decl.Hint{Text: strconv.Itoa(left) + " other " + values.Plural(left, "key is at its default", "keys are at their default") + "; run {do} to list " +

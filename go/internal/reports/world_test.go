@@ -40,6 +40,8 @@ type world struct {
 	rows     []reportdoc.Counted // counted instead of a call each hour
 	counts   [][2]time.Time
 	loginAsk int
+	// read2, when set, gets what an extension of interface 2 is given, while its program runs.
+	read2 func(name string, line []byte)
 	// accountsErr is why the accounts cannot be read.
 	accountsErr string
 	live        bool // what choose turns on comes with each reading
@@ -87,10 +89,21 @@ func (w *world) Start(c core.Core) error {
 type fresh struct{ w *world }
 
 func (f *fresh) mk() *reports.Module {
-	return reports.New(reports.WithRunner(func(_ context.Context, name string, input []byte, environ []string) extension.Outcome {
+	return reports.New(reports.WithRunner(func(_ context.Context, name string, form func(int) ([]byte, error), environ []string) extension.Outcome {
+		input, err := form(1)
+		if err != nil {
+			f.w.t.Error(err)
+		}
 		var r reportdoc.Report
 		if err := json.Unmarshal(input, &r); err != nil {
 			f.w.t.Errorf("the input: %v", err)
+		}
+		if f.w.read2 != nil {
+			line, err := form(2)
+			if err != nil {
+				f.w.t.Error(err)
+			}
+			f.w.read2(name, line)
 		}
 		if !slices.Contains(environ, "PATH=/bin") {
 			f.w.t.Errorf("the environment is not a service's: %v", environ)

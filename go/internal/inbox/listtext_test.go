@@ -3,25 +3,16 @@ package inbox
 import (
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
-
-	"nestbox/internal/events"
 )
 
-// The list's TEXT is an event's sentence whole and a message's body on one
-// line, cut to its first inboxTextChars characters: the cut is the row's
+// The list's TEXT is a message's body on one line, cut to its first inboxTextChars characters: the cut is the row's
 // content, in the JSON, the plain form and a session's tool list alike;
 // inbox read gives the body whole.
-func TestAListRowCarriesAnEventWholeAndAMessagesFirstCharacters(t *testing.T) {
+func TestAListRowCarriesAMessagesFirstCharacters(t *testing.T) {
 	t.Parallel()
 	if inboxTextChars != 200 {
 		t.Fatalf("inbox_text_chars is %d", inboxTextChars)
-	}
-	ev := eventRow(events.Event{ID: 3, Code: "folder_down", Started: time.Date(2026, 12, 17, 10, 8, 0, 0, time.UTC),
-		What: "A new conversation in journal could not start.", ToDo: "Run 'nestbox logs --folder journal' to see why."}, "studio")
-	if want := "folder_down: A new conversation in journal could not start: run 'nestbox logs --folder journal' to see why."; ev.Text != want {
-		t.Errorf("the event's row text %q, want %q", ev.Text, want)
 	}
 	short := "a short body\non two lines"
 	if row := listRow(record{Message: Message{ID: "msg-1", Body: short}}); row.Text != "a short body on two lines" {

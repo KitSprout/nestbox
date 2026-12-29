@@ -1,7 +1,6 @@
 package inbox
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,11 +13,11 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/decl"
-	"nestbox/internal/events"
 	"nestbox/internal/extension"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
+	"nestbox/internal/inbox/lists"
+	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -49,9 +48,8 @@ func (m *Module) fromSession(call *core.Call) string {
 
 var allStates = []string{StateUnread, StateRead, StateExpired, StateFailed}
 
-// listOp lists messages, and the open action events with the host as
-// their target. A session sees its own folder's messages unless it
-// names another folder or * for all; a terminal sees all. The messages of another
+// listOp lists messages. A session sees its own folder's messages and those of no folder
+// unless it names another folder or * for all; a terminal sees all. The messages of another
 // account than the one in use are left out, so the login is read first.
 func (m *Module) listOp(call *core.Call) {
 	var a ListArgs
@@ -82,18 +80,17 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 		badArgs(call, "state %q is not one of %s.", a.State, strings.Join(allStates, ", "))
 		return
 	}
-	folder := a.Folder
+	folder, own := a.Folder, false
 	if folder == "" && m.fromSession(call) != "" {
-		folder = call.Caller.Folder
+		folder, own = call.Caller.Folder, true
 	}
 	if folder == "*" {
 		folder = ""
 	}
 	var list []record
-	var open []events.Event
+	var decided map[string]plan.Decision
+	var v *view
 	var addresses, titles map[string]string
-	next := map[string]*extension.Next{}
-	held := map[string]time.Time{}
 	err = m.c.Tx(func(tx *store.Tx) error {
 		var w string
 		var args []any
@@ -105,7 +102,11 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 		default:
 			w, args = tables.InStates(StateFailed, StateUnread)
 		}
-		if folder != "" {
+		switch {
+		case own:
+			w += " AND (m.target_folder = ? OR m.target_folder = '' AND m.target_type = ?)"
+			args = append(args, folder, TargetNone)
+		case folder != "":
 			w += " AND m.target_folder = ?"
 			args = append(args, folder)
 		}
@@ -127,76 +128,24 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 		}
 		list = m.ofAccount(list)
 		addresses, titles = core.SessionNames(m.c, tx)
-		p, err := m.planner(tx)
-		if err != nil {
-			return err
-		}
-		for _, r := range list {
-			next[r.ID] = p.of(r)
-			if until := m.ask.Limited(r.Target.Folder); !until.IsZero() && next[r.ID] != nil && p.bySelf(r) {
-				held[r.ID] = until.UTC()
-			}
-		}
-		if a.State == "" && a.From == "" {
-			// --all lists the ended action events too, as it does the
-			// ended messages.
-			open, err = m.c.Events().ListTx(context.Background(), tx, a.All)
-		}
+		decided, v, err = m.decisions(tx)
 		return err
 	})
 	if err != nil {
 		call.FailErr(logx.Code(err, "db_read"))
 		return
 	}
-	rows := make([]Row, 0, len(list)+len(open))
-	for _, e := range open {
-		// The time filters hold for events as for messages: by when each
-		// began.
-		if e.Kind != events.Action || !since.IsZero() && e.Started.Before(since) || !until.IsZero() && e.Started.After(until) {
-			continue
-		}
-		rows = append(rows, eventRow(e, m.c.Host()))
-	}
+	rows := make([]Row, 0, len(list))
 	for _, r := range list {
-		row := listRow(r).WithNames(addresses, titles)
-		row.Next = next[r.ID]
-		if until, ok := held[r.ID]; ok {
-			row.Held, row.HeldUntil = heldLimit, &until
-		}
+		d, ok := decided[r.ID]
+		row := listRow(v.shown(r, d)).WithNames(addresses, titles)
+		row.Next = nextOf(d, ok)
 		rows = append(rows, row)
 	}
 	if a.All {
 		slices.Reverse(rows)
 	}
-	reply := ListReply{Messages: rows, Total: len(rows)}
-
-	call.Reply(reply)
-}
-
-// eventRow is an open action event as the inbox lists it: for the whole
-// host, its id prefixed evt-, handled with events_ack.
-func eventRow(e events.Event, host string) Row {
-	body := e.Text()
-	msg := Message{Schema: schema, ID: fmt.Sprintf("evt-%d", e.ID), Kind: KindEvent, Source: Source{Type: SourceNestbox},
-		Target: Target{Type: TargetHost, Address: host}, Body: body, CreatedAt: e.Started}
-	ev, _ := json.Marshal(map[string]any{"id": fmt.Sprintf("evt-%d", e.ID), "code": e.Code, "folder": e.Folder, "state": e.State})
-	msg.Event = ev
-	return Row{Message: msg, Status: Status{State: string(e.State), StateChangedAt: e.Updated}, From: "nestbox",
-		To: host, Text: form.OneLine(e.Code + ": " + e.Text())}
-}
-
-// heldLimit is why a message that would come in by itself waits: its folder
-// started as many such turns in the hour as it may.
-const heldLimit = "hourly_limit"
-
-// limitText says, for a list in text, that a message waits for the hour's
-// limit of turns that bring messages in by themselves.
-func limitText(r Row) string {
-	if r.Held != heldLimit || r.HeldUntil == nil {
-		return ""
-	}
-	return fmt.Sprintf(" (the folder started %d turns by itself in the last hour; none more before %s)",
-		asking.TurnsPerHour, textfmt.Time(*r.HeldUntil, time.Local))
+	call.Reply(ListReply{Messages: rows, Total: len(rows)})
 }
 
 // ofAccount leaves out the messages of another account than the one in use.
@@ -277,9 +226,12 @@ func (m *Module) readOp(call *core.Call) {
 func (m *Module) readKnown(call *core.Call, a IDArgs) {
 	session, now := m.fromSession(call), m.c.Now()
 	r, ok := m.update(call, a.ID, func(tx *store.Tx, r *record) (*api.Error, error) {
+		held, err := heldBy(tx, r.ID)
 		switch {
+		case err != nil:
+			return nil, err
 		case session == "" || r.State == StateRead && r.Session == session:
-		case r.State == StateUnread && forSession(*r, session, call.Caller.Folder):
+		case r.State == StateUnread && (held == "" || held == session) && forSession(*r, session, call.Caller.Folder):
 			return nil, give(tx, r, session, now, "")
 		default:
 			r.lookedAt(session, now)
@@ -289,9 +241,19 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 	if !ok {
 		return
 	}
+	var next *extension.Next
+	_ = m.c.Tx(func(tx *store.Tx) error {
+		decided, v, err := m.decisions(tx)
+		if err == nil {
+			d, ok := decided[r.ID]
+			r, next = v.shown(r, d), nextOf(d, ok)
+		}
+		return err
+	})
 	row := m.withReplies(m.named(rowOf(r)))
-	_ = m.c.Tx(func(tx *store.Tx) error { row.Next = m.nextOf(tx, r); return nil })
+	row.Next = next
 	m.answer(call, row)
+	m.look()
 }
 
 // withReplies adds the replies to the row's message.
@@ -370,13 +332,11 @@ func (m *Module) mark(call *core.Call, a MarkArgs) {
 		if isItem(r.Target) {
 			r.ExpiresAt = lastDay(nil, m.c.Now()) // it is handed over anew
 		}
-		m.unhold(r.ID)
 		return nil, handover.Forget(tx, r.ID) // what was begun with it counts no more
 	})
 	if !ok {
 		return
 	}
-	m.armExpiry()
 	m.marked(r)
 	m.closeFullIfRoom()
 	reply := MarkReply{ID: r.ID, State: r.State}
@@ -410,12 +370,15 @@ func (m *Module) claim(call *core.Call, a IDArgs) {
 	}
 	now := m.c.Now()
 	r, ok := m.update(call, a.ID, func(tx *store.Tx, r *record) (*api.Error, error) {
+		held, err := heldBy(tx, r.ID)
 		switch {
+		case err != nil:
+			return nil, err
 		case isItem(r.Target):
 			return noClaim(r), nil
 		case r.State == StateRead && r.Session == session:
 			return nil, nil
-		case m.heldBy(r.ID) != "" && m.heldBy(r.ID) != session:
+		case held != "" && held != session:
 			return refusedErr("Message %s is just being given to another session; look at it again in a minute.", r.ID), nil
 		case r.State == StateRead && r.Session != "":
 			addresses, _ := core.SessionNames(m.c, tx)
@@ -428,6 +391,7 @@ func (m *Module) claim(call *core.Call, a IDArgs) {
 	})
 	if ok {
 		m.answer(call, m.named(rowOf(r)))
+		m.look()
 	}
 }
 
@@ -454,7 +418,7 @@ func (m *Module) reassign(call *core.Call, a ReassignArgs) {
 		return
 	}
 	if call.Tool != "" {
-		call.Reply(fmt.Sprintf("Message %s was handed over to %s; delivery: %s%s.", reply.ID, a.To, reply.Delivery, form.NextText(reply.Next)))
+		call.Reply(fmt.Sprintf("Message %s was handed over to %s; delivery: %s (%s).", reply.ID, a.To, reply.Delivery, reply.Next.Says(time.Local)))
 		return
 	}
 	call.Reply(reply)
@@ -513,7 +477,6 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 		case !bySession(r.Source):
 			r.Organization = "" // it had the account of the session it was for
 		}
-		m.unhold(r.ID)
 		r.setState(StateUnread, who, now, "handed over")
 		if err := m.saveStatus(tx, r); err != nil {
 			return err
@@ -522,9 +485,10 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 		if err := handover.Forget(tx, r.ID); err != nil {
 			return err
 		}
-		out = WriteReply{ID: r.ID, Next: m.nextOf(tx, r)}
-		out.Delivery = deliveryOf(out.Next)
-		return nil
+		decided, _, err := m.decisions(tx)
+		d, ok := decided[r.ID]
+		out = answerOf(r.ID, d, ok)
+		return err
 	})
 	if err == errNoMessage {
 		return out, &api.Error{Code: api.CodeNotFound, Exit: api.ExitError, Message: fmt.Sprintf("The inbox has no message %s.", id)}
@@ -545,86 +509,13 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 	return out, nil
 }
 
-// subscribeOp adds items to the calling session's own subscription.
-func (m *Module) subscribeOp(call *core.Call) { m.ownOp(call, true) }
-
-// unsubscribeOp removes items, or all of them.
-func (m *Module) unsubscribeOp(call *core.Call) { m.ownOp(call, false) }
-
-func (m *Module) ownOp(call *core.Call, add bool) {
-	var a SubscribeArgs
-	if err := call.Args(&a); err != nil {
-		call.FailErr(err)
-		return
-	}
-	session := m.fromSession(call)
-	if session == "" {
-		call.Fail(refusedErr("A session subscribes for itself, with the tool inbox_subscribe."))
-		return
-	}
-	subs, err := events.ParseSubscriptions(a.Items)
-	if err != nil {
-		badArgs(call, "items: %v", err)
-		return
-	}
-	if add && len(a.Items) == 0 {
-		badArgs(call, "Name the items to subscribe to: direct, messages, events, or tables.")
-		return
-	}
-	var items []any
-	all := subs // with its folder's and its other items
-	err = m.c.Tx(func(tx *store.Tx) error {
-		cur, err := tables.OwnItems(tx, session)
-		if err != nil {
-			return err
-		}
-		switch {
-		case add:
-			for _, it := range a.Items {
-				if !slices.ContainsFunc(cur, func(c any) bool { return sameItem(c, it) }) {
-					cur = append(cur, it)
-				}
-			}
-		case len(a.Items) == 0:
-			cur = nil
-		default:
-			cur = slices.DeleteFunc(cur, func(c any) bool {
-				return slices.ContainsFunc(a.Items, func(it any) bool { return sameItem(c, it) })
-			})
-		}
-		items = cur
-		if err := tables.SetOwnItems(tx, session, cur); err != nil {
-			return err
-		}
-		all = m.subsOf(tx, call.Caller.Folder, session)
-		return nil
-	})
-	if err != nil {
-		call.FailErr(logx.Code(err, "db_write"))
-		return
-	}
-	if items == nil {
-		items = []any{}
-	}
-	m.ask.Look()
-	m.c.Log().Info("inbox.subscribe", "a session's own subscription changed", "session", session, "items", len(items))
-	if call.Tool != "" {
-		b, _ := json.Marshal(items)
-		text := "Subscribed by the session itself, in addition to its folder: " + string(b) + "."
-		if s := heldText(subs, all, "at the user's next turn", "when this session starts again"); add && s != "" {
-			text += " With at: " + s + "." + asksAt(m.c.Settings(), subs, all, "The user is asked once they have")
-		}
-		call.Reply(text)
-		return
-	}
-	call.Reply(SubscribeReply{Items: items})
+// subscribeOp answers a session that asks for messages of its own, or for none any more:
+// that stands in the settings.
+func (m *Module) subscribeOp(call *core.Call) {
+	call.Fail(refusedErr("%s", capital(lists.ErrAskSettings.Error())+"."))
 }
 
-func sameItem(a, b any) bool {
-	x, _ := json.Marshal(a)
-	y, _ := json.Marshal(b)
-	return string(x) == string(y)
-}
+func capital(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 
 // planDelete describes deleting a message.
 func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {

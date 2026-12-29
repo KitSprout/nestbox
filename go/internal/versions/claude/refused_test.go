@@ -187,14 +187,16 @@ func TestAFullDiskSaysNothingAgainstAVersion(t *testing.T) {
 // blockVersions has no folder of a version made any more.
 func (e *env) blockVersions() {
 	e.T.Helper()
-	partial := filepath.Dir(e.Layout.ClaudeExe(newV)) + ".partial"
-	if err := os.MkdirAll(filepath.Join(partial, "x"), 0o700); err != nil {
+	folder := e.Layout.ClaudeVersions()
+	release, err := download.Lock(e.Layout) // whose file is there from now on
+	if err != nil {
 		e.T.Fatal(err)
 	}
-	if err := os.Chmod(partial, 0o500); err != nil {
+	release()
+	if err := os.Chmod(folder, 0o500); err != nil {
 		e.T.Fatal(err)
 	}
-	e.T.Cleanup(func() { _ = os.Chmod(partial, 0o700) })
+	e.T.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
 }
 
 // The site puts a refused version right under the same number: the next check takes

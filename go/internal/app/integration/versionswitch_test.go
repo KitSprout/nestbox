@@ -24,7 +24,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
-	"nestbox/internal/setup"
+	setuprecords "nestbox/internal/setup/records"
 	"nestbox/internal/setup/socket"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -95,7 +95,7 @@ func olderOf(t *testing.T, before string, plant func(o *older), folders ...strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Migrate(setup.Module()); err != nil {
+	if err := db.Migrate(setuprecords.Module()); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Tx(context.Background(), func(tx *store.Tx) error {

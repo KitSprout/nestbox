@@ -55,6 +55,10 @@ type Options struct {
 	loginShell func(ctx context.Context, shell string) ([]string, error)
 	baseEnv    func() []string
 	locator    *ccsettings.Locator
+	proc       proc.Proc
+	lookPath   func(name string) (string, error)
+	cgroup     func() string // what /proc/self/cgroup holds
+	requests   string        // the folder of WithRequests, "" for none
 }
 
 // Option changes an Option of the module, for tests.
@@ -72,6 +76,15 @@ func WithBaseEnv(f func() []string) Option { return func(o *Options) { o.baseEnv
 // WithLocator replaces where Claude Code's settings files are looked for.
 func WithLocator(l ccsettings.Locator) Option { return func(o *Options) { o.locator = &l } }
 
+// WithProc replaces the process table that the sessions nestbox opened are read from.
+func WithProc(p proc.Proc) Option { return func(o *Options) { o.proc = p } }
+
+// WithUnit replaces what says whether a systemd service holds this process, and where
+// programs are looked for.
+func WithUnit(cgroup string, lookPath func(string) (string, error)) Option {
+	return func(o *Options) { o.cgroup, o.lookPath = func() string { return cgroup }, lookPath }
+}
+
 // Module is the starting of services.
 type Module struct {
 	opts Options
@@ -81,6 +94,7 @@ type Module struct {
 	locator ccsettings.Locator
 	login   loginEnv
 	files   map[string]*fileState
+	bg      sessions
 }
 
 // loginEnv is the last read of the login shell's environment.
@@ -116,7 +130,7 @@ func (st *fileState) ended() {
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{opts: Options{loginShell: proc.LoginShellEnv, baseEnv: os.Environ}, files: map[string]*fileState{}}
+	m := &Module{opts: Options{loginShell: proc.LoginShellEnv, baseEnv: os.Environ, proc: proc.System(), lookPath: proc.LookPath, cgroup: ownCgroup}, files: map[string]*fileState{}}
 	for _, o := range opts {
 		o(&m.opts)
 	}
@@ -148,7 +162,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.LineTaker(m.takesLine))
 	c.Contribute(core.ModeReader(m.startMode))
-	c.Contribute(core.SettingPart(m.askingSays))
+	c.Contribute(core.SettingPart(m.inboundSays))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) {
 		m.publishEnviron()
 		c.Services().InvalidateSpecs()
@@ -156,6 +170,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, func(d any) {
 		if r, ok := d.(core.FolderRemoved); ok {
 			m.forget(r.Short)
+			m.stopRemoved(r.Short)
 		}
 	}))
 	c.On(core.OnService(facts.FactService, decl.RunsClaudeCode, core.Observe, func(ch facts.Change) {
@@ -167,6 +182,8 @@ func (m *Module) Start(c core.Core) error {
 	}))
 	c.At(c.Now().Add(coredecl.RecheckInterval), core.Observe, "launch_recheck", m.recheck)
 	m.readLogin()
+	m.startSessions()
+	c.At(c.Now(), core.Act, "launch_removed", func() { m.stopRemoved() })
 	return nil
 }
 
@@ -335,13 +352,7 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 			return f
 		})) == 0
 	}
-	role := "folder"
-	if folder == core.EntryFolder {
-		role = "entry"
-	}
-	env := buildServiceEnv(m.inherited(s, role))
-	file := buildServiceFile(fileInput{lay: m.c.Layout(), tools: m.tools, block: env.Block,
-		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(s, folder, d.Cwd)})
+	env, file := m.serviceFile(s, folder, d.Cwd, o)
 	if d.Comparing {
 		// Only the content counts.
 	} else if err := m.place(folder, d, file); err != nil {
@@ -358,6 +369,14 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	// carries it.
 	d.Env = setEnv(d.Env, envSettingsGen, digest(file))
 	d.TTY = false
+}
+
+// serviceFile is the environment and the content of the settings file of the folder's
+// service with the settings s, whose start options are o; dir is the folder's path.
+func (m *Module) serviceFile(s *settings.Set, folder, dir string, o options) (serviceEnv, []byte) {
+	env := buildServiceEnv(m.inherited(s, roleOf(folder)))
+	return env, buildServiceFile(fileInput{lay: m.c.Layout(), tools: m.tools, block: env.Block,
+		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(s, folder, dir)})
 }
 
 // argv is the command line after the executable.
@@ -516,10 +535,15 @@ func (m *Module) place(folder string, d *core.SpecDraft, want []byte) error {
 // told: a version before kept it elsewhere. One that a command changed is put back
 // as recheck does it. The file that a service runs with is recheck's.
 func (m *Module) putRight(folder string, d *core.SpecDraft, content []byte) error {
-	path := m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())
-	if !d.Sending && startsWith(d.Running, path) {
+	if !d.Sending && startsWith(d.Running, m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())) {
 		return nil
 	}
+	return m.putBack(folder, content)
+}
+
+// putBack writes the settings file on record where it is not at its place.
+func (m *Module) putBack(folder string, content []byte) error {
+	path := m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())
 	disk, ok, err := fsx.ReadIfExists(path)
 	if err != nil || ok && bytes.Equal(disk, content) {
 		return err

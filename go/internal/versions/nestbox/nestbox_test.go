@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/opened"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -32,6 +33,7 @@ import (
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
 	"nestbox/internal/versions/items"
+	"nestbox/internal/versions/kept"
 )
 
 // world stands in for the modules that own the busy fact and read the
@@ -77,6 +79,11 @@ func (a alone) Declare(d *decl.Decl) {
 	a.Part.Declare(d)
 }
 func (a alone) Start(c core.Core) error {
+	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) {
+		if s, now := a.Shelf(); now {
+			kept.Sweep(c, s)
+		}
+	}))
 	return a.Part.Start(c, items.Of(items.Nestbox, c.Log()), a.claude)
 }
 
@@ -276,7 +283,7 @@ func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testi
 	}
 	entries, _ := os.ReadDir(e.Layout.NestboxVersions())
 	for _, x := range entries {
-		if strings.HasPrefix(x.Name(), ".") {
+		if strings.HasPrefix(x.Name(), placing) {
 			t.Fatalf("left %s", x.Name())
 		}
 	}
@@ -819,8 +826,13 @@ func TestTheSweepDeletesOnlyVersionsNothingNeeds(t *testing.T) {
 	e.Keeper.Version = "1.0.0"
 	e.Keeper.Hello()
 	e.Settle()
+	// A session that nestbox opened has loaded the plugin of the version that did.
+	if err := os.MkdirAll(e.Layout.NestboxDir("0.8.5"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	core.Opened(e.w.c).Known(opened.Session{ID: "b1", PID: 70, Start: e.Clock.Now(), Nestbox: "0.8.5"})
 	e.sweep("0.8.0")
-	for v, want := range map[string]bool{"0.8.0": false, "0.9.0": true, "1.0.0": true, "1.1.0": true, "1.2.0": true, "notaversion": true} {
+	for v, want := range map[string]bool{"0.8.0": false, "0.8.5": true, "0.9.0": true, "1.0.0": true, "1.1.0": true, "1.2.0": true, "notaversion": true} {
 		_, err := os.Stat(e.Layout.NestboxDir(v))
 		if (err == nil) != want {
 			t.Errorf("%s kept %v, want %v", v, err == nil, want)

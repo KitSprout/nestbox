@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
@@ -101,8 +102,7 @@ func (m *Module) tellEnded(tx *store.Tx, r record) error {
 		return err
 	}
 	tx.AfterCommit(func() {
-		m.armExpiry()
-		m.hand.Look()
+		m.look()
 	})
 	return nil
 }
@@ -123,6 +123,8 @@ const statusDone = "done"
 // itemSide is the inbox as the handover package sees it.
 type itemSide struct{ m *Module }
 
+func (s itemSide) Look() { s.m.look() }
+
 func itemsWhere(states ...string) (string, []any) {
 	w, args := tables.InStates(states...)
 	return w + " AND m.target_type IN (?, ?)", append(args, TargetExtension, TargetPerson)
@@ -142,20 +144,6 @@ func receiver(r record) (string, bool) {
 		return r.Via, r.Via != ""
 	}
 	return "", false
-}
-
-func (s itemSide) Items(tx *store.Tx) ([]handover.Item, error) {
-	// One whose validity passed is not handed over, also before it is marked
-	// expired: after a sleep of the host both fall due at once.
-	w, args := itemsWhere(StateUnread)
-	list, err := query(tx, w+" AND (m.expires_at IS NULL OR m.expires_at > ?)", append(args, tables.MS(s.m.c.Now()))...)
-	out := make([]handover.Item, 0, len(list))
-	for _, r := range list {
-		if name, ok := receiver(r); ok {
-			out = append(out, handover.Item{ID: r.ID, Extension: name})
-		}
-	}
-	return out, err
 }
 
 func (itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
@@ -268,7 +256,7 @@ func (m *Module) settleFailure(name string) {
 // extension: one made unread again is handed over anew, and once no failed one is left the
 // extension's problem is gone.
 func (m *Module) marked(r record) {
-	m.ask.Look()
+	defer m.look()
 	name, ok := receiver(r)
 	if !ok {
 		return
@@ -277,28 +265,28 @@ func (m *Module) marked(r record) {
 		m.c.Log().WarnErr("inbox.handover", logx.Code(err, "db_write"), "the progress of a message could not be dropped", "id", r.ID)
 	}
 	m.settleFailure(name)
-	m.hand.Look()
 }
 
-// changedOp has what waits for an extension that was added, set or updated
-// tried at once, and takes back what waited for one that was removed.
+// changedOp is told by a command that it changed an extension.
 func (m *Module) changedOp(call *core.Call) {
 	var a extension.ChangedArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
 	}
-	// The other modules (an extension's background service, its report) go
-	// by the notice whether or not the inbox's own write below succeeds.
 	core.Extensions(m.c).Changed(a.Extension)
-	if err := m.c.Tx(func(tx *store.Tx) error { return m.hand.Again(tx, a.Extension) }); err != nil {
-		call.FailErr(logx.Code(err, "db_write"))
-		return
+	call.Reply(struct{}{})
+}
+
+// extensionChanged tries at once what waits for the extension name, which was added,
+// set, updated or removed, and takes back what it takes no more.
+func (m *Module) extensionChanged(name string) {
+	if err := m.c.Tx(func(tx *store.Tx) error { return m.hand.Again(tx, name) }); err != nil {
+		m.c.Log().WarnErr("inbox.extension", logx.Code(err, "db_write"), "what waits for an extension that was changed could not be tried at once", "extension", name)
 	}
 	m.takeBack()
 	m.settleFailures()
-	m.hand.Look()
-	call.Reply(struct{}{})
+	m.look()
 }
 
 // takeBack ends the items for extensions that are no longer installed or have no
@@ -350,14 +338,17 @@ func (m *Module) startHandover(c core.Core) {
 	}
 	m.hand = handover.New(c, itemSide{m}, m.runner)
 	c.Handle(extension.OpChanged, m.changedOp)
+	c.On(core.OnNotify(installed.NotifyChanged, core.Act, func(v any) {
+		name, _ := v.(string)
+		m.extensionChanged(name)
+	}))
 	c.On(core.OnFact(facts.FactEnviron, core.Act, func(ch facts.Change) {
 		if ch.Old == nil {
-			m.hand.Look() // the first environment to run a program in
+			m.look() // the first environment to run a program in
 		}
 	}))
 	m.takeBack()
 	m.settleFailures()
-	m.hand.Look()
 }
 
 // noClaim is the refusal of a claim of an item for an extension.
