@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -178,7 +179,7 @@ func TestASwitchThatBringsNoNewRunForLongIsToldOnce(t *testing.T) {
 	}
 	e.Advance(30 * time.Minute)
 	ev := e.EventsOf("version_switch_delayed")
-	if len(ev) != 1 || ev[0].Folder != "b" || ev[0].State != "open" {
+	if len(ev) != 1 || ev[0].Folder != "b" || ev[0].State != "open" || !strings.Contains(ev[0].Text(), "since its service could not be restarted") {
 		t.Fatalf("told %+v", ev)
 	}
 	delete(e.w.lacks, "b")
@@ -392,7 +393,7 @@ func TestARequestDoesNotWaitForAFolderThatCannotBeRestarted(t *testing.T) {
 		t.Fatalf("told %q before a switch was taken back", *told)
 	}
 	e.Advance(2 * api.OnlineWait)
-	if len(*told) != 1 || (*told)[0] != newV+" could not be taken" || e.m.ro.Over() {
+	if len(*told) != 1 || (*told)[0] != newV+" cannot be tried now, since b could not be restarted" || e.m.ro.Over() {
 		t.Fatalf("told %q, %+v", *told, e.m.ro)
 	}
 	delete(e.w.lacks, "b")

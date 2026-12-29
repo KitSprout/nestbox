@@ -1,6 +1,7 @@
 package sessions_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -167,6 +168,7 @@ func TestTheSessionsOfAnEarlierVersionGetTheirAccountAtTheFirstStart(t *testing.
 	if !strings.Contains(string(told), "cse_0") || !strings.Contains(string(told), "were read") {
 		t.Fatal("nothing was looked at")
 	}
+	told = bytes.ReplaceAll(told, []byte("of_other_accounts"), nil) // a field's name
 	for _, name := range []string{"acme", "other", claudecli.HashID("acme")[:8], claudecli.HashID("other")[:8]} {
 		if strings.Contains(string(told), name) {
 			t.Errorf("%s is told", name)
@@ -320,6 +322,7 @@ func TestTheAccountFoundAfterASessionsEndStays(t *testing.T) {
 	w.inUse("other")
 	w.Settle()
 	w.wantOwner("after its end", "cse_a", "acme")
+	w.inUse("acme")
 	w.appendLog(filepath.Join(dir, "debug-cse_a.log"), "[DEBUG] [print.ts] end_session received, reason=archived")
 	w.proc.Remove(501)
 	w.Advance(20 * time.Second)

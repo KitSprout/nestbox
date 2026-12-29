@@ -291,8 +291,8 @@ Show the account's usage: each quota's percent used and reset time, from Claude 
 
 ### `usage_history`
 
-List recorded usage readings, newest first, optionally by since, until, kind, login and limit.
+List recorded usage readings, newest first, optionally by since, until, kind and limit.
 
 - Confirmation: none
 - Operation: `usage_history`
-- Parameters: `since`, `until`, `kind`, `login`, `limit`, `verbose`
+- Parameters: `since`, `until`, `kind`, `limit`, `verbose`

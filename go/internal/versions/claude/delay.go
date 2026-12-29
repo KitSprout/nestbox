@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"slices"
 	"time"
 
 	"nestbox/internal/core"
@@ -19,6 +20,10 @@ const (
 	waitsPlugin = "nestbox_plugin"
 	waitsBoth   = "both"
 )
+
+// formNotRestarted is the wording for a folder that is not busy: its service could
+// not be restarted for the switch.
+const formNotRestarted = "not_restarted"
 
 // pluginWaitSince is when the folder's restart onto a new nestbox plugin
 // began to wait; zero when none waits.
@@ -51,12 +56,16 @@ func (m *Module) tellDelay(folder string) {
 	case plugin:
 		waits = waitsPlugin
 	}
+	form := waits
+	if claude && slices.Contains(m.ro.Again, folder) {
+		form = formNotRestarted
+	}
 	// The first look after the warden's start acts in any case, so an
 	// event an earlier warden opened is brought in step too.
-	if was, ok := m.told[folder]; ok && was == waits {
+	if was, ok := m.told[folder]; ok && was == form {
 		return
 	}
-	m.told[folder] = waits
+	m.told[folder] = form
 	if waits == "" {
 		m.c.Resolve(codeSwitchDelayed, folder, folder)
 		return
@@ -65,7 +74,7 @@ func (m *Module) tellDelay(folder string) {
 	if claude {
 		f["version"] = m.ro.Version
 	}
-	m.c.Emit(codeSwitchDelayed, events.Occurrence{Folder: folder, Key: folder, Form: waits, Fields: f})
+	m.c.Emit(codeSwitchDelayed, events.Occurrence{Folder: folder, Key: folder, Form: form, Fields: f})
 }
 
 // tellDelays brings every folder's event in step, and arms one timer for the

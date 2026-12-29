@@ -100,6 +100,10 @@ func folderNames(c core.Core, given *statusdoc.Doc) []string {
 	return out
 }
 
+// waitsForUnshown is what an action waits for while a session that is not shown, since it
+// is of another account than the one in use, keeps the folder busy.
+const waitsForUnshown = "other_account_session"
+
 // folderDefaults fills the fields of a folder that the core's facts, holds
 // and waiting actions answer, where no contributor gave them.
 func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
@@ -136,8 +140,11 @@ func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
 	if waits := c.Services().Waits(ipc.Folder(folder)); len(waits) > 0 {
 		w := waits[0]
 		waiting := "idle"
-		if len(holds) > 0 && (w.Kind == whenidle.Restart || w.Kind == whenidle.Apply) {
+		switch {
+		case len(holds) > 0 && (w.Kind == whenidle.Restart || w.Kind == whenidle.Apply):
 			waiting = "hold"
+		case f.BusyUnshown(folder):
+			waiting = waitsForUnshown
 		}
 		s.put("pending_action", map[string]any{"action": string(w.Kind), "reason": w.Reason,
 			"waiting_for": waiting, "since": w.Since.UTC()}, sourceWaits, now)

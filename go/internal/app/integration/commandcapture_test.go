@@ -227,7 +227,7 @@ func capTable() []capForm {
 		{name: "time", runs: both("time")},
 		{name: "usage", runs: levels("usage")},
 		{name: "usage history", runs: join(levels("usage", "history"), both("usage", "history", "-v"),
-			both("usage", "history", "--since", "1d", "--until", "1h", "--kind", "five_hour", "--login", "ab"))},
+			both("usage", "history", "--since", "1d", "--until", "1h", "--kind", "five_hour"))},
 		{name: "update", runs: both("update")},
 		{name: "update run", runs: []capRun{term("update", "run"), term("update", "run", "--json"),
 			term("update", "run", "--now", "--no-trial"),
