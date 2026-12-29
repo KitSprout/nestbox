@@ -132,6 +132,14 @@ func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any,
 		vals[name] = v
 	}
 	put := func(f field, texts []string, slice bool) error {
+		if f.typ == itemsType { // the option is given once for each
+			items := make([]any, len(texts))
+			for i, text := range texts {
+				items[i], _ = value(field{typ: rawType}, text)
+			}
+			setIn(vals, f.name, items)
+			return nil
+		}
 		if slice || f.typ.Kind() == reflect.Slice && f.typ != rawType {
 			setIn(vals, f.name, append([]string(nil), texts...))
 			return nil
@@ -300,6 +308,7 @@ func fieldsOf(args any) map[string]field {
 	return out
 }
 
+var itemsType = reflect.TypeOf(decl.Items(nil))
 var rawType = reflect.TypeOf(json.RawMessage(nil))
 var unmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
 

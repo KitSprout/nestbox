@@ -33,13 +33,13 @@ const callbackApplied = "applied"
 // SettingContent is the content of a change of one nestbox setting. A value is as
 // typed: TOML text, or plain text as a string.
 type SettingContent struct {
-	Key    string  `json:"key" doc:"the setting, as nestbox settings keys lists it"`
-	Folder string  `json:"folder,omitempty" doc:"the folder whose setting it is, by its short name" is:"for a folder's setting; entry for the entry"`
-	Value  *string `json:"value,omitempty" doc:"the new value, as the settings file writes it; text needs no quotes"`
-	Remove bool    `json:"remove,omitempty" doc:"take the value out, so that the default counts"`
-	Add    *string `json:"add,omitempty" doc:"one item to add to a list"`
-	Drop   *string `json:"drop,omitempty" doc:"one item to take out of a list"`
-	Now    bool    `json:"now,omitempty" doc:"restart the service at once for a start option, not when it is idle"`
+	Key    string     `json:"key" doc:"the setting, as nestbox settings keys lists it"`
+	Folder string     `json:"folder,omitempty" doc:"the folder whose setting it is, by its short name" is:"for a folder's setting; entry for the entry"`
+	Value  *string    `json:"value,omitempty" doc:"the new value, as the settings file writes it; text needs no quotes"`
+	Remove bool       `json:"remove,omitempty" doc:"take the value out, so that the default counts"`
+	Add    decl.Items `json:"add,omitempty" doc:"what to add to a list" is:"an item, or a list of several"`
+	Drop   decl.Items `json:"drop,omitempty" doc:"what to take out of a list" is:"an item, or a list of several"`
+	Now    bool       `json:"now,omitempty" doc:"restart the service at once for a start option, not when it is idle"`
 }
 
 // normal is the content in its one form: an empty value takes the key out.
@@ -53,7 +53,7 @@ func (sc SettingContent) normal() SettingContent {
 // check refuses a content without its one operation.
 func (sc SettingContent) check() error {
 	n := 0
-	for _, given := range []bool{sc.Value != nil, sc.Remove, sc.Add != nil, sc.Drop != nil} {
+	for _, given := range []bool{sc.Value != nil, sc.Remove, len(sc.Add) > 0, len(sc.Drop) > 0} {
 		if given {
 			n++
 		}
@@ -61,26 +61,54 @@ func (sc SettingContent) check() error {
 	if n != 1 {
 		return usage("Give one of value, remove, add and drop for " + sc.Key + ".")
 	}
-	return nil
+	return noListItem(sc.Key, append(slices.Clip(sc.Add), sc.Drop...))
 }
+
+// noListItem refuses an item that is a list itself: several items were meant, or a
+// list that no setting of a list takes.
+func noListItem(key string, items decl.Items) error {
+	l := items.List()
+	if l == nil {
+		return nil
+	}
+	return usage(fmt.Sprintf("%s takes items, and %s is a list itself; give its items one beside the other: as one list in add or drop, or each with an --add or --drop of its own.",
+		key, values.Shown(l)))
+}
+
+// typed are items as a person types them.
+func typed(items decl.Items) []string {
+	out := make([]string, len(items))
+	for i, it := range items {
+		out[i] = *textIn(it)
+	}
+	return out
+}
+
+// items says that it adds or drops items of a list.
+func (sc SettingContent) items() bool { return len(sc.Add)+len(sc.Drop) > 0 }
+
+// itemsDone are the items that a change adds to a list or takes out of it, and those
+// that it leaves out, since they are there already or are not there, as a text names
+// them.
+type itemsDone struct{ did, left []string }
 
 // textOf is what the key's place is to hold, as TOML text, "" for nothing; now is
 // the value in effect, which a list is changed from.
-func (sc SettingContent) textOf(k decl.Key, now string) (text string, err error) {
+func (sc SettingContent) textOf(k decl.Key, now string) (text string, done itemsDone, err error) {
 	switch {
 	case sc.Remove:
-		return "", nil
-	case sc.Add != nil:
-		text, err = settings.WithItem(k, now, *sc.Add, true)
-	case sc.Drop != nil:
-		text, err = settings.WithItem(k, now, *sc.Drop, false)
+		return "", done, nil
+	case sc.items():
+		text, done.did, done.left, err = settings.WithItems(k, now, typed(append(slices.Clip(sc.Add), sc.Drop...)), len(sc.Add) > 0)
+		for _, names := range [][]string{done.did, done.left} {
+			for i, it := range names {
+				names[i] = values.ShownText(it)
+			}
+		}
 	default:
 		text, err = settings.ParseText(k, *sc.Value)
 	}
-	if err != nil {
-		return "", usage(err.Error())
-	}
-	return text, nil
+	return text, done, err
 }
 
 // target is where a setting is written: its file, the folder's entry and its
@@ -168,9 +196,9 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		return change.Plan{}, err
 	}
 	cur := m.c.Settings()
-	text, err := sc.textOf(t.key, values.Text(t.key, cur, t.folder))
+	text, done, err := sc.textOf(t.key, values.Text(t.key, cur, t.folder))
 	if err != nil {
-		return change.Plan{}, err
+		return change.Plan{}, usage(err.Error())
 	}
 	raw := m.copies.With(t.file, nil)
 	base, ok := m.copies.Confirmed(t.file)
@@ -203,7 +231,11 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		targetText = "the entry"
 	}
 	timing := effectText(t.key.Effect(), sc.Now)
-	sentence, lines := m.settingText(t, old, now, timing, append(modeNotes(t, now), startNotes(t, old, now)...))
+	notes := append(modeNotes(t, now), startNotes(t, old, now)...)
+	sentence, lines := m.settingText(t, old, now, timing, notes)
+	if sc.items() {
+		sentence, lines = m.itemsText(t, len(sc.Add) > 0, done, timing, notes)
+	}
 	return change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
 		Sentence: sentence, Lines: lines, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
 		Targets: []confirm.Target{t.written()}, Folder: t.of(), Content: sc, Old: old, New: now}, nil
@@ -271,13 +303,7 @@ func startNotes(t target, old, now string) []string {
 // says all of it ("Set backup.destination to ~/backups now (currently unset)?"),
 // else a summary with rows, notes among them.
 func (m *Module) settingText(t target, old, now, timing string, notes []string) (sentence string, lines []string) {
-	where, reach := "", ""
-	switch {
-	case t.folder != "":
-		where = " for " + t.folder
-	case t.file == settings.HostFile && t.service == "" && m.inherited(t.key):
-		reach = " for every folder without its own"
-	}
+	where, reach := m.reaches(t)
 	was, is := values.Plain(values.Person(old)), values.Plain(values.Person(now))
 	value, short := values.Short(is)
 	_, shortBefore := values.Short(was)
@@ -290,6 +316,49 @@ func (m *Module) settingText(t target, old, now, timing string, notes []string) 
 	}
 	lines = append(append(lines, "Value now: "+was), notes...)
 	return fmt.Sprintf("Set %s to %s%s.", t.key.Name(), value, where+reach), append(lines, "Applies "+timing+".")
+}
+
+// reaches says whose setting a target is: a folder's, or one that counts for every
+// folder without its own; both "" where the key's name says it.
+func (m *Module) reaches(t target) (folder, every string) {
+	switch {
+	case t.folder != "":
+		return " for " + t.folder, ""
+	case t.file == settings.HostFile && t.service == "" && m.inherited(t.key):
+		return "", " for every folder without its own"
+	}
+	return "", ""
+}
+
+// itemsText is settingText of items that are added to a list or taken out of it. It
+// names them and not the list as it is then: another change of the list may be
+// applied before this one.
+func (m *Module) itemsText(t target, add bool, done itemsDone, timing string, notes []string) (sentence string, lines []string) {
+	where, reach := m.reaches(t)
+	verb, to := "Drop", "from"
+	if add {
+		verb, to = "Add", "to"
+	}
+	did, key := done.did, t.key.Name()
+	if one := fmt.Sprintf("%s %s %s %s%s now%s?", verb, strings.Join(did, ", "), to, key, where, reach); timing == "now" && len(notes)+len(done.left) == 0 && fits(one) {
+		return one, nil
+	}
+	lines = append(lines, itemRows(add, key, did, done.left)...)
+	return fmt.Sprintf("%s %s %s %s%s%s: %s.", verb, values.Counted(len(did), [2]string{"item", "items"}), to, key, where, reach, values.Names(did)),
+		append(append(lines, notes...), "Applies "+timing+".")
+}
+
+// itemRows name the items that a change adds or drops, and those it leaves out.
+func itemRows(add bool, key string, did, left []string) []string {
+	names := []string{"Drop from " + key + ": ", "Not there, left out: "}
+	if add {
+		names = []string{"Add to " + key + ": ", "There already, left out: "}
+	}
+	out := []string{names[0] + strings.Join(did, ", ")}
+	if len(left) > 0 {
+		out = append(out, names[1]+strings.Join(left, ", "))
+	}
+	return out
 }
 
 // inherited says whether folders or the entry have a key of their own that stands
@@ -432,7 +501,7 @@ func (m *Module) applySetting(a *change.Applying) {
 	}
 	before := m.c.Settings()
 	text := ""
-	if sc.Add != nil || sc.Drop != nil {
+	if sc.items() {
 		// The list that was shown is written, and only over the one it was made
 		// from: what somebody else did to the list since stays.
 		text = a.Change.New
@@ -440,7 +509,7 @@ func (m *Module) applySetting(a *change.Applying) {
 			a.Refuse(meanwhile(t.key.Name(), t.folder, values.Listed(now)))
 			return
 		}
-	} else if text, err = sc.normal().textOf(t.key, ""); err != nil {
+	} else if text, _, err = sc.normal().textOf(t.key, ""); err != nil {
 		a.Refuse(err)
 		return
 	}

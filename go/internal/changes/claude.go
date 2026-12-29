@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,8 +33,8 @@ type ClaudeContent struct {
 	Path   string             `json:"key_path" doc:"the setting, its parts separated by dots, a part with a dot of its own in double quotes"`
 	Value  json.RawMessage    `json:"value,omitempty" doc:"the new value, as JSON"`
 	Remove bool               `json:"remove,omitempty" doc:"take the setting out of the file"`
-	Add    json.RawMessage    `json:"add,omitempty" doc:"one item to add to a list, as JSON"`
-	Drop   json.RawMessage    `json:"drop,omitempty" doc:"one item to take out of a list, as JSON"`
+	Add    decl.Items         `json:"add,omitempty" doc:"what to add to a list, as JSON" is:"an item, or a list of several"`
+	Drop   decl.Items         `json:"drop,omitempty" doc:"what to take out of a list, as JSON" is:"an item, or a list of several"`
 	Revert *ccsettings.Record `json:"revert,omitempty" set:"nestbox"`
 }
 
@@ -67,7 +68,7 @@ func (cc ClaudeContent) check(terminal bool) error {
 	if n := len(cc.ops()); n != 1 {
 		return said("Give exactly one operation: a value, --remove, --add <item> or --drop <item>.", "Give one of value, remove, add and drop.")
 	}
-	return nil
+	return noListItem(cc.Path, append(slices.Clip(cc.Add), cc.Drop...))
 }
 
 // ops are the operations it names; there is to be one.
@@ -80,10 +81,10 @@ func (cc ClaudeContent) ops() []ccsettings.Change {
 		out = append(out, ccsettings.Change{Op: ccsettings.OpRemove})
 	}
 	if len(cc.Add) > 0 {
-		out = append(out, ccsettings.Change{Op: ccsettings.OpAddItem, Value: cc.Add})
+		out = append(out, ccsettings.Change{Op: ccsettings.OpAddItem, Items: cc.Add})
 	}
 	if len(cc.Drop) > 0 {
-		out = append(out, ccsettings.Change{Op: ccsettings.OpRemoveItem, Value: cc.Drop})
+		out = append(out, ccsettings.Change{Op: ccsettings.OpRemoveItem, Items: cc.Drop})
 	}
 	return out
 }
@@ -183,6 +184,9 @@ func (m *Module) planWrite(cc ClaudeContent, after *settings.Set) (ccsettings.Wr
 		case errors.Is(err, ccsettings.ErrNoChange):
 			// Kept as it is: applying a change whose value is in the file
 			// already finishes it; a proposal shows the message.
+			if text := noItemText(cc); text != "" {
+				err = errors.New(text)
+			}
 			return w, nil, noChange{usage(err.Error())}
 		case errors.Is(err, ccsettings.ErrManaged):
 			return w, nil, change.Refuse("settings_managed", err.Error())
@@ -226,7 +230,7 @@ func (m *Module) planClaude(r change.PlanRequest) (change.Plan, error) {
 	if view.HeadingOf(w.Path.String()) == view.HeadingSandbox {
 		sandbox, _ = m.sandboxNow(cc)
 	}
-	return change.Plan{Target: w.File.Path, What: writeText(w.Path.String(), w.Op, w.Value),
+	return change.Plan{Target: w.File.Path, What: writeText(w),
 		Sentence: claudeSummary(w, cc.in(others)), Lines: writeRows(cc, w, others, sandbox), Diff: w.Diff,
 		NeedsConfirm: true, Targets: []confirm.Target{claudeTarget(w)}, Folder: cc.of(), Content: cc, Details: w.Record()}, nil
 }
@@ -295,16 +299,38 @@ func hasParts(v ccsettings.Value) bool {
 
 // writeText says a Claude Code setting write in words: "set model to
 // \"opus\"", "remove model", "add \"Bash(ls)\" to permissions.allow".
-func writeText(path string, op ccsettings.Op, value json.RawMessage) string {
-	switch op {
+func writeText(w ccsettings.Write) string {
+	path := w.Path.String()
+	switch w.Op {
 	case ccsettings.OpRemove:
 		return "remove " + path
 	case ccsettings.OpAddItem:
-		return fmt.Sprintf("add %s to %s", value, path)
+		return fmt.Sprintf("add %s to %s", asWritten(w.Items), path)
 	case ccsettings.OpRemoveItem:
-		return fmt.Sprintf("drop %s from %s", value, path)
+		return fmt.Sprintf("drop %s from %s", asWritten(w.Items), path)
 	}
-	return fmt.Sprintf("set %s to %s", path, value)
+	return fmt.Sprintf("set %s to %s", path, w.Value)
+}
+
+// asWritten are items as JSON writes them.
+func asWritten(items []json.RawMessage) string {
+	out := make([]string, len(items))
+	for i, it := range items {
+		out[i] = string(it)
+	}
+	return strings.Join(out, ", ")
+}
+
+// noItemText says that a list has every item to add already, or none to drop; "" for
+// any other change.
+func noItemText(cc ClaudeContent) string {
+	switch {
+	case len(cc.Add) > 0:
+		return cc.Path + " has " + itemsText(cc.Add) + " already"
+	case len(cc.Drop) > 0:
+		return cc.Path + " does not have " + itemsText(cc.Drop)
+	}
+	return ""
 }
 
 // revertSummary says that the value before a write is put back; changed, that
@@ -356,9 +382,9 @@ func claudeOutcome(r confirm.Record) string {
 	case cc.Revert != nil:
 		return fmt.Sprintf("%s is %s in %s.", key, rec.Written.Raw, file)
 	case len(cc.Add) > 0:
-		return fmt.Sprintf("%s has %s in %s.", key, cc.Add, file)
+		return fmt.Sprintf("%s has %s in %s.", key, asWritten(cc.Add), file)
 	case len(cc.Drop) > 0:
-		return fmt.Sprintf("%s no longer has %s in %s.", key, cc.Drop, file)
+		return fmt.Sprintf("%s no longer has %s in %s.", key, asWritten(cc.Drop), file)
 	}
 	return fmt.Sprintf("%s is %s in %s.", key, cc.Value, file)
 }

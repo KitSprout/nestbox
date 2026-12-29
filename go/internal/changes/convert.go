@@ -307,9 +307,9 @@ func claudeNow(r recorded, of map[string]recorded) (recorded, []confirm.Target) 
 	case was.Op == "remove":
 		cc.Remove = true
 	case was.Op == "add":
-		cc.Add = was.Value
+		cc.Add = decl.Items{was.Value}
 	case was.Op == "drop":
-		cc.Drop = was.Value
+		cc.Drop = decl.Items{was.Value}
 	default:
 		cc.Value = was.Value
 	}

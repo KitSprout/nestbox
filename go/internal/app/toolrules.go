@@ -206,7 +206,7 @@ func addToolRules(ctx context.Context, clk clock.Clock, log *logx.Logger, f ccse
 				continue
 			}
 			item, _ := json.Marshal(toolPrefix + now)
-			w, err := ccsettings.Plan(c, ccsettings.Change{Path: path, Op: ccsettings.OpAddItem, Value: item})
+			w, err := ccsettings.Plan(c, ccsettings.Change{Path: path, Op: ccsettings.OpAddItem, Items: []json.RawMessage{item}})
 			if errors.Is(err, ccsettings.ErrNoChange) {
 				continue
 			}

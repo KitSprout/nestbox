@@ -155,11 +155,13 @@ var commands = []decl.Command{
 		Examples: []decl.Example{
 			{Line: "nestbox settings claude-set model sonnet --user", Doc: "Set the model in your user settings."},
 			{Line: `nestbox settings claude-set permissions.allow --add "Bash(git status)" --folder notes`, Doc: "Allow one command in one folder."},
+			{Line: `nestbox settings claude-set permissions.allow --add "Bash(ls:*)" --add "Bash(cat:*)" --folder notes`, Doc: "Allow several commands as one change."},
 			{Line: `nestbox settings claude-set 'enabledPlugins."helper@my.market"' false --folder notes`, Doc: "Turn a plugin off in one folder."},
 			{Line: "nestbox settings claude-set model --remove --folder notes", Doc: "Remove a key from a folder's file, so that the value from another level (shared or user settings) applies."},
 		},
 		Details: "It shows the file and what changes in it, and asks before it writes. Name one place (`--user`, " +
-			"`--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`).\n\n" +
+			"`--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`). `--add` and `--drop` can be given " +
+			"several times; an item that is there already, or is not there, is left out and named.\n\n" +
 			"In the key path, a name with a dot in it is in double quotes. A key that is there already is found without them too.\n\n" +
 			"The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered " +
 			"by `blacklist.settings` is never written.",
@@ -171,8 +173,8 @@ var commands = []decl.Command{
 		Flags: []decl.Flag{{Name: "user", Field: "target", Gives: "user", Doc: "the user settings"}, {Name: "entry", Field: "target", Gives: "entry", Doc: "the entry folder's file"},
 			{Name: "folder", Value: "name", Doc: "a listed folder's local file"},
 			{Name: "shared", Field: "target", Gives: "shared", Doc: "the folder's shared file instead"}, {Name: "remove", Doc: "remove the key"},
-			{Name: "add", Value: "item", Doc: "add an item to a list"},
-			{Name: "drop", Value: "item", Doc: "remove an item from a list"}}},
+			{Name: "add", Value: "item", Doc: "add an item to a list; can be given several times"},
+			{Name: "drop", Value: "item", Doc: "remove an item from a list; can be given several times"}}},
 }
 
 var migrations = []decl.Migration{

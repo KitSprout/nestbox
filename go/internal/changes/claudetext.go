@@ -112,10 +112,10 @@ func claudeSummary(w ccsettings.Write, in string) string {
 	key := w.Path.String()
 	switch rules, daily := ruleLists[key]; {
 	case daily && w.Op == ccsettings.OpAddItem:
-		count, names := rulesText([]json.RawMessage{w.Value})
+		count, names := rulesText(w.Items)
 		return withNames(rules.adds+count+rules.after+" "+in, names)
 	case daily && w.Op == ccsettings.OpRemoveItem:
-		count, names := rulesText([]json.RawMessage{w.Value})
+		count, names := rulesText(w.Items)
 		return withNames("Take "+count+" off the "+rules.name+" "+in, names)
 	case daily && w.Op == ccsettings.OpRemove:
 		return "Remove the " + rules.name + " " + in + "."
@@ -135,9 +135,9 @@ func claudeSummary(w ccsettings.Write, in string) string {
 	var text string
 	switch w.Op {
 	case ccsettings.OpAddItem:
-		return withNames("Add 1 item to "+key+" "+in, values.Names([]string{values.Shown(w.Value)}))
+		return withNames("Add "+itemCount(w.Items)+" to "+key+" "+in, values.Names(shown(w.Items)))
 	case ccsettings.OpRemoveItem:
-		return withNames("Drop 1 item from "+key+" "+in, values.Names([]string{values.Shown(w.Value)}))
+		return withNames("Drop "+itemCount(w.Items)+" from "+key+" "+in, values.Names(shown(w.Items)))
 	case ccsettings.OpRemove:
 		text = "Remove " + key + " " + in
 	default:
@@ -210,12 +210,18 @@ func valueText(v ccsettings.Value) string {
 	return values.Shown(v.Raw)
 }
 
-func itemsText(items []json.RawMessage) string {
+func itemsText(items []json.RawMessage) string { return strings.Join(shown(items), ", ") }
+
+func shown(items []json.RawMessage) []string {
 	out := make([]string, len(items))
 	for i, it := range items {
 		out[i] = values.Shown(it)
 	}
-	return strings.Join(out, ", ")
+	return out
+}
+
+func itemCount(items []json.RawMessage) string {
+	return values.Counted(len(items), [2]string{"item", "items"})
 }
 
 func membersOf(v ccsettings.Value) (map[string]json.RawMessage, bool) {
@@ -271,10 +277,8 @@ func writeRows(cc ClaudeContent, w ccsettings.Write, others []string, sandbox st
 	out := []string{fileRow(w, cc.Target == "shared")}
 	key := w.Path.String()
 	switch w.Op {
-	case ccsettings.OpAddItem:
-		out = append(out, "Add to "+key+": "+values.Shown(w.Value))
-	case ccsettings.OpRemoveItem:
-		out = append(out, "Drop from "+key+": "+values.Shown(w.Value))
+	case ccsettings.OpAddItem, ccsettings.OpRemoveItem:
+		out = append(out, itemRows(w.Op == ccsettings.OpAddItem, key, shown(w.Items), shown(w.Left))...)
 	default:
 		out = append(out, changedRows(w.Path, w.Before, w.After)...)
 	}

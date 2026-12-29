@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
 	"nestbox/internal/settings"
 )
 
@@ -243,14 +244,103 @@ func TestAnItemIsAddedToAListAndDroppedFromIt(t *testing.T) {
 		t.Errorf("%+v; %s", st, flags())
 	}
 	// Among several the list as shown is what is stored.
-	many := w.byCommand(changes.KindMany, changes.ManyContent{Changes: []changes.Part{{Key: "blacklist.flags", Add: raw(`"--z"`)},
-		{Folder: "web", Path: "permissions.deny", Add: raw(`"WebFetch"`)}}})
+	many := w.byCommand(changes.KindMany, changes.ManyContent{Changes: []changes.Part{{Key: "blacklist.flags", Add: decl.Items{raw(`"--z"`)}},
+		{Folder: "web", Path: "permissions.deny", Add: decl.Items{raw(`"WebFetch"`)}}}})
 	want := `{"changes":[{"key":"blacklist.flags","value":"[\"--y\", \"--z\"]","old":"[\"--y\"]"},{"target":"local","folder":"web","key_path":"permissions.deny","add":"WebFetch"}]}`
 	if got := w.stored(many.ID).Content; got != want {
 		t.Errorf("stored\n%s\nwant\n%s", got, want)
 	}
 	if st := w.carriedOut(many); st.State != "applied" || flags() != "--y --z" || !strings.Contains(readFile(t, w.local()), `"WebFetch"`) {
 		t.Errorf("%+v; %s; %s", st, flags(), readFile(t, w.local()))
+	}
+}
+
+// Several items are one change, of nestbox's lists and of Claude Code's, whether they
+// are asked for by a command, a session or among several settings.
+func TestSeveralItemsAreOneChange(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "[blacklist]\nflags = [\"--a\"]\n")
+	flags := func() string { return strings.Join(keyBlackFl.Get(w.o.c.Settings()), " ") }
+	const rules = `["Bash(ls:*)","Bash(cat:*)","Bash(git status:*)"]`
+	p := w.proposed(w.propose(w.entry(), changes.KindClaudeSetting, raw(`{"target":"shared","folder":"web","key_path":"permissions.allow","add":`+rules+`}`)))
+	shared := strings.Replace(w.local(), ".local", "", 1)
+	if want := "Allow 3 commands without asking in the folder web: ls, cat, git status.\n\nFile: " + shared + " (new; shared, may be in its repository)\n" +
+		"Add to permissions.allow: Bash(ls:*), Bash(cat:*), Bash(git status:*)\nApplies at once, also in running sessions."; p.Statement != want {
+		t.Errorf("the text is\n%s\nwant\n%s", p.Statement, want)
+	}
+	w.confirmInEntry(p)
+	w.Settle()
+	holds := func() string {
+		var doc struct{ Permissions struct{ Allow []string } }
+		_ = json.Unmarshal([]byte(readFile(t, shared)), &doc)
+		return strings.Join(doc.Permissions.Allow, " ")
+	}
+	if holds() != "Bash(ls:*) Bash(cat:*) Bash(git status:*)" {
+		t.Fatalf("the file holds %s", readFile(t, shared))
+	}
+	// What is there already is left out and said.
+	p = w.byCommand(changes.KindClaudeSetting, raw(`{"target":"shared","folder":"web","key_path":"permissions.allow","add":["Bash(cat:*)","Bash(rm:*)"]}`))
+	if !strings.HasPrefix(p.Statement, "Allow 1 command without asking in the folder web: rm.\n") || !strings.Contains(p.Statement, "\nAdd to permissions.allow: Bash(rm:*)\nThere already, left out: Bash(cat:*)\n") {
+		t.Errorf("%s", p.Statement)
+	}
+	w.confirmByCode(p)
+	w.Settle()
+	w.confirmByCode(w.byCommand(changes.KindClaudeSetting, raw(`{"target":"shared","folder":"web","key_path":"permissions.allow","drop":["Bash(ls:*)","Bash(rm:*)","Read"]}`)))
+	w.Settle()
+	if holds() != "Bash(cat:*) Bash(git status:*)" {
+		t.Errorf("the file holds %s", readFile(t, shared))
+	}
+
+	p = w.proposed(w.propose(w.entry(), changes.KindSetting, raw(`{"key":"blacklist.flags","add":["--b","--a","--c"]}`)))
+	if want := "Add 2 items to blacklist.flags: --b, --c.\n\nAdd to blacklist.flags: --b, --c\nThere already, left out: --a\nApplies now."; p.Statement != want {
+		t.Errorf("the text is\n%s\nwant\n%s", p.Statement, want)
+	}
+	if w.confirmInEntry(p); flags() != "--a --b --c" {
+		t.Errorf("in force: %s", flags())
+	}
+	if p = w.byCommand(changes.KindSetting, raw(`{"key":"blacklist.flags","drop":["--a","--c"]}`)); p.Statement != "Drop --a, --c from blacklist.flags now?" {
+		t.Errorf("%s", p.Statement)
+	}
+	if w.confirmByCode(p); flags() != "--b" {
+		t.Errorf("in force: %s", flags())
+	}
+
+	p = w.byCommand(changes.KindMany, raw(`{"changes":[{"key":"blacklist.flags","add":["--x","--y","--b"]},{"target":"shared","folder":"web","key_path":"permissions.deny","add":["WebFetch","Read"]}]}`))
+	for _, want := range []string{"Change 2 settings: blacklist.flags add --x, --y, permissions.deny of web add WebFetch, Read.\n\n", "\nblacklist.flags: add --x, --y, now\n",
+		"\npermissions.deny of web: add WebFetch, Read, now\n", "\nLeft out, as they change nothing: blacklist.flags: --b"} {
+		if !strings.Contains(p.Statement, want) {
+			t.Errorf("no %q in\n%s", want, p.Statement)
+		}
+	}
+	if st := w.carriedOut(p); st.State != "applied" || flags() != "--b --x --y" || !strings.Contains(readFile(t, shared), "WebFetch") || !strings.Contains(readFile(t, shared), `"Read"`) {
+		t.Errorf("%+v; %s; %s", st, flags(), readFile(t, shared))
+	}
+}
+
+// An item that is a list itself is refused with the way to give several, and so is
+// a change that every item would leave as it is.
+func TestAnItemThatIsAListIsRefusedWithTheWayToDoIt(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "[blacklist]\nflags = [\"--a\"]\n")
+	for content, says := range map[string]string{
+		`{"target":"user","key_path":"permissions.allow","add":[["Read","Edit"]]}`:       `permissions.allow takes items, and ["Read","Edit"] is a list itself; give its items one beside the other`,
+		`{"target":"user","key_path":"permissions.allow","drop":["Read",["Edit"]]}`:      `["Edit"] is a list itself`,
+		`{"target":"user","key_path":"permissions.allow","add":[]}`:                      "Give exactly one operation",
+		`{"target":"user","key_path":"permissions.allow","drop":["Read"]}`:               "permissions.allow does not have Read",
+		`{"key":"blacklist.flags","add":[["--b"]]}`:                                      `["--b"] is a list itself`,
+		`{"key":"blacklist.flags","add":["--a"]}`:                                        "blacklist.flags has --a already",
+		`{"changes":[{"key":"blacklist.flags","add":[["--b"]]}]}`:                        `["--b"] is a list itself`,
+		`{"changes":[{"folder":"web","key_path":"permissions.allow","add":[["Read"]]}]}`: `["Read"] is a list itself`,
+	} {
+		kind := changes.KindClaudeSetting
+		if strings.HasPrefix(content, `{"key"`) {
+			kind = changes.KindSetting
+		} else if strings.HasPrefix(content, `{"changes"`) {
+			kind = changes.KindMany
+		}
+		if r := w.Call(coretest.Terminal(), true, kind, raw(content)); r.OK || r.Error.Exit != api.ExitUsage || !strings.Contains(r.Error.Message, says) {
+			t.Errorf("%s: %+v", content, r.Error)
+		}
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
 )
 
 // A setting is stated in one sentence; a Claude Code setting in a summary and rows
@@ -41,10 +42,10 @@ func TestAClaudeCodeSettingsResultSaysWhatTheFileHoldsNow(t *testing.T) {
 		statement string
 		outcome   string
 	}{
-		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "permissions.allow", Add: json.RawMessage(`"Bash(ls)"`)},
+		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "permissions.allow", Add: decl.Items{json.RawMessage(`"Bash(ls)"`)}},
 			"Allow 1 command without asking in the folder web: ls.\n\nFile: " + file + " (new; shared, may be in its repository)\nAdd to permissions.allow: Bash(ls)\nApplies at once, also in running sessions.",
 			`permissions.allow has "Bash(ls)" in ` + file + `.`},
-		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "permissions.allow", Drop: json.RawMessage(`"Bash(ls)"`)},
+		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "permissions.allow", Drop: decl.Items{json.RawMessage(`"Bash(ls)"`)}},
 			"Take 1 command off the allow list in the folder web: ls.\n\nFile: " + file + " (shared, may be in its repository)\nDrop from permissions.allow: Bash(ls)\nApplies at once, also in running sessions.",
 			`permissions.allow no longer has "Bash(ls)" in ` + file + `.`},
 		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "outputStyle", Value: json.RawMessage(`"concise"`)},

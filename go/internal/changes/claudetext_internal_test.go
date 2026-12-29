@@ -51,10 +51,12 @@ func TestTheSummaryOfAWriteSaysWhatItDoesAndWhere(t *testing.T) {
 		w      ccsettings.Write
 		want   string
 	}{
-		{user, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "allow"}, Op: ccsettings.OpAddItem, Value: json.RawMessage(`"Bash"`)}, "Allow every command without asking in every folder."},
-		{work, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "deny"}, Op: ccsettings.OpAddItem, Value: json.RawMessage(`"Bash(rm:*)"`)}, "Refuse 1 command in the folder work: rm."},
-		{work, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "ask"}, Op: ccsettings.OpRemoveItem, Value: json.RawMessage(`"WebFetch"`)}, "Take 1 tool use off the ask list in the folder work: WebFetch."},
+		{user, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "allow"}, Op: ccsettings.OpAddItem, Items: []json.RawMessage{json.RawMessage(`"Bash"`)}}, "Allow every command without asking in every folder."},
+		{work, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "deny"}, Op: ccsettings.OpAddItem, Items: []json.RawMessage{json.RawMessage(`"Bash(rm:*)"`)}}, "Refuse 1 command in the folder work: rm."},
+		{work, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "ask"}, Op: ccsettings.OpRemoveItem, Items: []json.RawMessage{json.RawMessage(`"WebFetch"`)}}, "Take 1 tool use off the ask list in the folder work: WebFetch."},
 		{work, []string{"api"}, ccsettings.Write{Path: ccsettings.Path{"permissions", "allow"}, Op: ccsettings.OpSet, After: val(`["Bash(ls)","Bash(cat)"]`)}, "Set the allow list in the folders work and api to 2 commands: ls, cat."},
+		{work, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "allow"}, Op: ccsettings.OpAddItem, Items: []json.RawMessage{json.RawMessage(`"Bash(ls:*)"`), json.RawMessage(`"Bash(cat:*)"`), json.RawMessage(`"Bash(git status:*)"`)}}, "Allow 3 commands without asking in the folder work: ls, cat, git status."},
+		{work, nil, ccsettings.Write{Path: ccsettings.Path{"availableModels"}, Op: ccsettings.OpRemoveItem, Items: []json.RawMessage{json.RawMessage(`"a"`), json.RawMessage(`"b"`)}}, "Drop 2 items from availableModels in the folder work: a, b."},
 		{work, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "deny"}, Op: ccsettings.OpSet, After: val(`[]`)}, "Empty the deny list in the folder work."},
 		{user, nil, ccsettings.Write{Path: ccsettings.Path{"permissions", "deny"}, Op: ccsettings.OpRemove}, "Remove the deny list in every folder."},
 		{user, nil, ccsettings.Write{Path: ccsettings.Path{"model"}, Op: ccsettings.OpSet, Value: json.RawMessage(`"opus"`)}, "Set the model to opus for new sessions in every folder."},

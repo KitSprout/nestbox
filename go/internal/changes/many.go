@@ -34,8 +34,8 @@ type Part struct {
 	Path   string          `json:"key_path,omitempty" doc:"a Claude Code setting"`
 	Value  json.RawMessage `json:"value,omitempty" doc:"the new value: of a nestbox setting a text, of Claude Code's JSON"`
 	Remove bool            `json:"remove,omitempty" doc:"take the value out"`
-	Add    json.RawMessage `json:"add,omitempty" doc:"one item to add to a list"`
-	Drop   json.RawMessage `json:"drop,omitempty" doc:"one item to take out of a list"`
+	Add    decl.Items      `json:"add,omitempty" doc:"what to add to a list" is:"an item, or a list of several"`
+	Drop   decl.Items      `json:"drop,omitempty" doc:"what to take out of a list" is:"an item, or a list of several"`
 	// Old, when given, is what the setting's own place held when the user looked:
 	// of nestbox's own a text as its file writes it, "" for nothing, of Claude
 	// Code's the value, null for nothing. The change is refused when the place holds
@@ -65,7 +65,7 @@ func inJSON(text string) json.RawMessage {
 
 // setting is the part as a change of one nestbox setting.
 func (p Part) setting() SettingContent {
-	return SettingContent{Key: p.Key, Folder: p.Folder, Value: textIn(p.Value), Remove: p.Remove, Add: textIn(p.Add), Drop: textIn(p.Drop)}.normal()
+	return SettingContent{Key: p.Key, Folder: p.Folder, Value: textIn(p.Value), Remove: p.Remove, Add: p.Add, Drop: p.Drop}.normal()
 }
 
 // claude is the part as a change of one Claude Code setting. Among several the
@@ -106,6 +106,8 @@ type SaveRow struct {
 	Old    string `json:"old" doc:"the value before"`
 	New    string `json:"new" doc:"the value after"`
 	When   string `json:"when" doc:"when it takes effect"`
+	// Items says what a change of items does to the list.
+	Items string `json:"items,omitempty" doc:"the items that it adds or takes out"`
 }
 
 // text is the row in the text that is asked about.
@@ -116,6 +118,9 @@ func (r SaveRow) text() string {
 		}
 		return values.Plain(v)
 	}
+	if r.Items != "" {
+		return fmt.Sprintf("%s: %s, %s", settingOf(r.Key, r.Folder), r.Items, r.When)
+	}
 	return fmt.Sprintf("%s: from %s to %s, %s", settingOf(r.Key, r.Folder), word(r.Old), word(r.New), r.When)
 }
 
@@ -123,6 +128,9 @@ func (r SaveRow) String() string {
 	of := ""
 	if r.Folder != "" {
 		of = r.Folder + ": "
+	}
+	if r.Items != "" {
+		return fmt.Sprintf("%s%s: %s, %s", of, r.Key, r.Items, r.When)
 	}
 	return fmt.Sprintf("%s%s: %s -> %s, %s", of, r.Key, r.Old, r.New, r.When)
 }
@@ -191,6 +199,8 @@ func (m *Module) many(a ManyContent) (*many, error) {
 	}
 	var targets []target
 	since := map[int]string{} // what a revert finds changed since, by target
+	items := map[int]string{} // what is added or dropped, by target
+	var left []string         // the items that a list has already, or has not
 	var reached []string      // the services whose start options may change; "" for every one
 	for i, e := range a.Changes {
 		if err := e.check(); err != nil {
@@ -216,15 +226,15 @@ func (m *Module) many(a ManyContent) (*many, error) {
 			return nil, usage(t.key.Name() + " cannot be changed with others; set it by itself.")
 		}
 		old := placed.Own(cur, t.folder)
-		text, err := sc.textOf(t.key, values.Text(t.key, cur, t.folder))
+		text, done, err := sc.textOf(t.key, values.Text(t.key, cur, t.folder))
 		if err != nil {
-			return nil, err
+			return nil, usage(err.Error())
 		}
 		c := &p.content.Changes[i]
 		if sc.Remove {
 			c.Value, c.Remove = nil, true
 		}
-		if e.Add != nil || e.Drop != nil {
+		if sc.items() {
 			c.Value, c.Add, c.Drop = inJSON(text), nil, nil
 			if c.Old == nil {
 				c.Old = inJSON(old)
@@ -242,6 +252,12 @@ func (m *Module) many(a ManyContent) (*many, error) {
 		p.edits[t.file] = append(p.edits[t.file], t.edit(text))
 		p.Keys = append(p.Keys, keyChange{Folder: t.folder, Path: t.path, Name: t.key.Name(), Old: old, New: text})
 		targets, p.targets = append(targets, t), append(p.targets, t.written())
+		if sc.items() {
+			items[len(targets)-1] = itemsDoneText(len(sc.Add) > 0, done.did)
+			if len(done.left) > 0 {
+				left = append(left, settingOf(t.key.Name(), t.of())+": "+strings.Join(done.left, ", "))
+			}
+		}
 		if set := textIn(e.Set); set != nil && *set != old {
 			since[len(targets)-1] = changedSince(values.Listed(*set))
 		}
@@ -264,7 +280,7 @@ func (m *Module) many(a ManyContent) (*many, error) {
 	}
 	for i, t := range targets {
 		row := SaveRow{Folder: t.of(), Key: t.key.Name(), When: m.whenOf(t, p, cur, next),
-			Old: values.Listed(values.Text(t.key, cur, t.folder)), New: values.Listed(values.Text(t.key, next, t.folder))}
+			Items: items[i], Old: values.Listed(values.Text(t.key, cur, t.folder)), New: values.Listed(values.Text(t.key, next, t.folder))}
 		if row.Old == row.New { // the value is only written, or only taken out
 			if p.Keys[i].Old == "" {
 				row.Old += " (default)"
@@ -291,9 +307,20 @@ func (m *Module) many(a ManyContent) (*many, error) {
 			return nil, err
 		}
 	}
+	for _, l := range left {
+		p.note("Left out, as they change nothing: " + l)
+	}
 	order := append([]string{"", core.EntryFolder}, cur.Folders()...)
 	slices.SortStableFunc(p.Rows, func(x, y SaveRow) int { return slices.Index(order, x.Folder) - slices.Index(order, y.Folder) })
 	return p, nil
+}
+
+// itemsDoneText says in a row which items a change adds or drops.
+func itemsDoneText(add bool, did []string) string {
+	if add {
+		return "add " + strings.Join(did, ", ")
+	}
+	return "drop " + strings.Join(did, ", ")
 }
 
 // after are the settings as they are once p is applied.
@@ -362,7 +389,14 @@ func (m *Module) claudeEdit(p *many, e Part, cc ClaudeContent, next *settings.Se
 		return usage(fmt.Sprintf("%s and %s share %s, which holds one %s for both; give them the same value.",
 			p.Claude[same].Folder, folder, values.Home(w.File.Path), e.Path))
 	}
-	p.Rows = append(p.Rows, SaveRow{Folder: folder, Key: e.Path, Old: claudeCell(w.Before) + since, New: claudeCell(w.After), When: when})
+	row := SaveRow{Folder: folder, Key: e.Path, Old: claudeCell(w.Before) + since, New: claudeCell(w.After), When: when}
+	if w.Op == ccsettings.OpAddItem || w.Op == ccsettings.OpRemoveItem {
+		row.Items = itemsDoneText(w.Op == ccsettings.OpAddItem, shown(w.Items))
+		if len(w.Left) > 0 {
+			p.note("Left out, as they change nothing: " + settingOf(e.Path, folder) + ": " + itemsText(w.Left))
+		}
+	}
+	p.Rows = append(p.Rows, row)
 	if same >= 0 {
 		return nil // its file is named already
 	}
@@ -518,7 +552,9 @@ func (p *many) summary() string {
 	for _, r := range p.Rows {
 		name := settingOf(r.Key, r.Folder)
 		names = append(names, name)
-		if to := strings.TrimSuffix(r.New, " (default)"); to == "-" {
+		if r.Items != "" {
+			short = append(short, name+" "+r.Items)
+		} else if to := strings.TrimSuffix(r.New, " (default)"); to == "-" {
 			short = append(short, name+" to unset")
 		} else {
 			short = append(short, name+" to "+values.Plain(to))
