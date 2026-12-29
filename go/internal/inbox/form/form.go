@@ -222,10 +222,14 @@ var VerboseFields = []string{"rows.source", "rows.target", "rows.body", "rows.so
 func (r Row) Sender() string { return messaging.SenderText(r.From, r.FromTitle) }
 
 // SessionName names a session the status records by its id: its address,
-// or "session <id>" when none is known.
+// or "session <id>" when none is known. A session opened by hand is recorded by
+// its folder's address.
 func (r Row) SessionName(id string) string {
 	if a := r.SessionAddresses[id]; a != "" {
 		return a
+	}
+	if strings.Contains(id, "/") {
+		return id
 	}
 	return "session " + id
 }

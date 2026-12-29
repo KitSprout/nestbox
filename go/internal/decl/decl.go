@@ -551,6 +551,9 @@ type Limit struct {
 	Text         string   // the rule and what holds instead, in plain English
 	Environments []string // where it holds; none: everywhere
 	AsRoot       bool     // holds only while nestbox runs as root
+	// AtTimes: it holds only at times, for a cause the module sees. The module lists
+	// it in the status by itself then, with what it says (statusdoc.Builder.Limit).
+	AtTimes bool
 }
 
 // The names of Claude Code's hook events that the plugin registers. A module

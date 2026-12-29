@@ -92,7 +92,7 @@ func TestTheDebugLogsGiveRegistrationFailuresHeartbeatsAndCauses(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "debug-cse_abc.log"), []byte(session), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := readDebug([]string{service}, start, now)
+	s := readDebug([]string{service}, start, now, nil)
 	want := debugSignals{Readable: true, Written: true, Told: true, Registered: true, EnvID: "env_abc", LastFailure: start.Add(6 * time.Minute),
 		LastHeartbeat: start.Add(5 * time.Minute), Owing: true}
 	if s != want {
@@ -103,10 +103,10 @@ func TestTheDebugLogsGiveRegistrationFailuresHeartbeatsAndCauses(t *testing.T) {
 	if err := os.WriteFile(service, []byte(auth), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if s := readDebug([]string{service}, start, now); s.Reason != reasonLoginInvalid {
+	if s := readDebug([]string{service}, start, now, nil); s.Reason != reasonLoginInvalid {
 		t.Fatalf("reason %q", s.Reason)
 	}
-	if s := readDebug([]string{filepath.Join(dir, "absent", "debug.log")}, start, now); s.Readable {
+	if s := readDebug([]string{filepath.Join(dir, "absent", "debug.log")}, start, now, nil); s.Readable {
 		t.Fatal("an absent log reads as readable")
 	}
 }
@@ -125,12 +125,12 @@ func TestTheDebugLogTellsWhenTheConnectionWasCut(t *testing.T) {
 		stamp(at(6), "DEBUG", patWatch+"connecting -> backoff after network") +
 		stamp(at(7), "DEBUG", patWatch+"poll (fallback): unreachable")
 	var s debugSignals
-	scanServiceLog([]byte(log), t0, &s)
+	scanServiceLog([]byte(log), t0, &s, nil, false)
 	if !s.CutSince.Equal(at(5)) {
 		t.Fatalf("cut since %s, want %s", s.CutSince, at(5))
 	}
 	s = debugSignals{}
-	scanServiceLog([]byte(log+stamp(at(8), "DEBUG", patWatch+"connecting -> connected")), t0, &s)
+	scanServiceLog([]byte(log+stamp(at(8), "DEBUG", patWatch+"connecting -> connected")), t0, &s, nil, false)
 	if !s.CutSince.IsZero() {
 		t.Fatalf("cut since %s after the reconnect", s.CutSince)
 	}
@@ -187,9 +187,9 @@ func TestAFailureLineCountsOnlyUntilTheSameThingWorksAgain(t *testing.T) {
 	}
 	for _, c := range cases {
 		var s debugSignals
-		scanServiceLog([]byte(c.service), t0, &s)
+		scanServiceLog([]byte(c.service), t0, &s, nil, false)
 		for _, l := range c.sessions {
-			scanSessionLog([]byte(l), t0, at(8), &s)
+			scanSessionLog([]byte(l), t0, at(8), &s, nil, "", false)
 		}
 		if !s.LastFailure.Equal(c.want) {
 			t.Errorf("%s: last failure %s, want %s", c.name, s.LastFailure, c.want)
@@ -203,7 +203,7 @@ func TestTheServicesLogGivesACauseAndNoCutWithoutAConnection(t *testing.T) {
 	t.Parallel()
 	var s debugSignals
 	scanServiceLog([]byte(stamp(t0, "ERROR", "Error: Workspace not trusted. Please run `claude` first.")+
-		stamp(t0, "DEBUG", patWatch+"backoff -> connecting")), t0, &s)
+		stamp(t0, "DEBUG", patWatch+"backoff -> connecting")), t0, &s, nil, false)
 	if s.Reason != reasonTrustRefused || !s.CutSince.IsZero() {
 		t.Fatalf("%+v", s)
 	}

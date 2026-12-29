@@ -75,17 +75,19 @@ func (h inboxSide) Lookup(id string) (messaging.Entry, error) {
 func (h inboxSide) SentBy(session string, since time.Time, limit int) ([]messaging.Entry, error) {
 	var out []messaging.Entry
 	err := h.m.c.Tx(func(tx *store.Tx) error {
-		rs, err := query(tx, "m.source_type = ? AND m.source_id = ? AND m.created_at >= ?", SourceSession, session, tables.MS(since))
+		rs, err := query(tx, "m.source_type = ? AND m.created_at >= ? AND (m.source_id = ? OR m.source_address = '' AND ? || '/' || m.source_folder = ?)",
+			SourceSession, tables.MS(since), session, h.m.c.Host(), session)
 		if err != nil {
 			return err
 		}
-		slices.Reverse(rs)
-		for _, r := range rs[:min(limit, len(rs))] {
+		for _, r := range slices.Backward(rs) {
 			e, err := entryOf(h.m.c, tx, r)
-			if err != nil {
+			if err != nil || len(out) == limit {
 				return err
 			}
-			out = append(out, e)
+			if e.SenderID == session {
+				out = append(out, e)
+			}
 		}
 		return nil
 	})
@@ -98,10 +100,17 @@ func entryOf(c core.Core, tx *store.Tx, r record) (messaging.Entry, error) {
 	e := messaging.Entry{ID: r.ID, Kind: r.Kind, State: r.State, From: form.FromText(r.Message), To: form.ToText(r.Message),
 		CreatedAt: r.CreatedAt, TargetType: r.Target.Type, TargetFolder: r.Target.Folder, TargetSession: r.Target.Session,
 		ReadBy: r.ReadBy, ClaimedBy: r.ClaimedBy, TargetRemoved: r.TargetRemoved, Remote: r.Remote}
-	e.Addresses = Row{Status: r.Status}.WithAddresses(core.SessionAddresses(c, tx)).SessionAddresses
+	addresses := core.SessionAddresses(c, tx)
+	e.Addresses = Row{Status: r.Status}.WithAddresses(addresses).SessionAddresses
+	if r.Target.Type == TargetSession && r.Target.Address == "" { // opened by hand (forSession)
+		e.TargetType = TargetFolder
+	}
 	switch r.Source.Type {
 	case SourceSession:
 		e.SenderID = r.Source.ID
+		if r.Source.Address == "" && r.Source.Folder != "" && addresses[r.Source.ID] == "" { // opened by hand, as an earlier version kept it
+			e.SenderID = c.Host() + "/" + r.Source.Folder
+		}
 	case SourceExtension, SourcePerson:
 		e.SenderID = r.Source.Address
 	}

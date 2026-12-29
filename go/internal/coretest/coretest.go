@@ -357,6 +357,13 @@ func HandHookOf(session, event string) core.Caller {
 	return core.Caller{Class: decl.Other, PID: 4004, UID: os.Getuid(), Session: session, Event: event, Hand: true}
 }
 
+// HandToolOf is the tool process of the session named session that the user
+// opened by hand, whose Claude Code process runs in dir; "" when that could not
+// be read.
+func HandToolOf(session, dir string) core.Caller {
+	return core.Caller{Class: decl.Other, PID: 4005, UID: os.Getuid(), Session: session, Dir: dir, Hand: true}
+}
+
 // Tool calls a session tool as the tool process of a session in
 // folder.
 func (h *Harness) Tool(folder, session, tool string, args any) api.Response {

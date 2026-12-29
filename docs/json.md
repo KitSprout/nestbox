@@ -868,7 +868,7 @@ One object for each record, on a line of its own, the oldest first; nothing is p
 
 ## `nestbox plugin --json`
 
-Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools and hooks) or off, the default.
+Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools) or off, the default.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
