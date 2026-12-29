@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"maps"
 	"slices"
 	"time"
 
@@ -28,6 +29,16 @@ type Telling struct {
 	NeedsSession bool
 	// SendersOnly says that no first words are shown.
 	SendersOnly bool
+}
+
+// WhicheverAccount reads the input as though the account in use were everything's own.
+func WhicheverAccount(in Input) *Planner {
+	in.Account, in.Folders = "", maps.Clone(in.Folders)
+	for f, x := range in.Folders {
+		x.OtherAccount = false
+		in.Folders[f] = x
+	}
+	return New(in)
 }
 
 // thing is what a notice can tell of.
@@ -127,48 +138,105 @@ func (p *Planner) ForNotice(name, session string) Telling {
 	return out // whole: what is new, or due again, brings the others back
 }
 
-// notices plans the notices that take a turn of their own.
-func (p *Planner) notices(line func(Line) bool) {
-	told := p.told()
+// Own is what a notice tells in a turn of its own.
+type Own struct {
+	Notice string
+	Ways   []string  // by which it is told now
+	What   []string  // everything that it is about, the newest first
+	For    time.Time // the time of Timing that it is told for; zero for none
+}
+
+// ForOwn is what the session tells now, in the turn that nestbox's line began there: also
+// what came since the line was written.
+func (p *Planner) ForOwn(session string) []Own {
+	q := *p // a look at a session notes no time to look again
+	var out []Own
 	for _, name := range []string{NoticeInbox, NoticeEvents} {
-		n := p.notice(name)
-		if !n.Automatic && !n.Scheduled {
-			continue
-		}
-		tells := p.tells(n)
-		if n.Scheduled {
-			due, next := n.Timing.Due(n.Since, n.Done, p.in.Now, p.zone)
-			p.look(next)
-			if !due.IsZero() {
-				var what []string
-				for _, t := range p.things(name) {
-					at, again := told.of(t, items.Scheduled, "")
-					if !again || n.Repeat.again(p.occurrence(n.Timing, at), due, p.zone) {
-						what = append(what, t.id)
-					}
-				}
-				if !tells || len(what) == 0 {
-					p.change(TimePassed, KindNotice, "", due, name)
-				} else {
-					line(Line{Kind: KindNotice, Session: n.ShowIn, What: what, Notice: name, For: due})
-				}
-			}
-		}
-		if n.Automatic && tells {
-			var what []string
-			for _, t := range p.things(name) {
-				at, again := told.of(t, items.Automatic, "")
-				if !again || n.Repeat.again(at, p.in.Now, p.zone) {
-					what = append(what, t.id)
-				} else if !n.Repeat.Once {
-					p.look(n.Repeat.next(at, p.zone))
-				}
-			}
-			if len(what) > 0 {
-				line(Line{Kind: KindNotice, Session: n.ShowIn, What: what, Notice: name})
-			}
+		if o := q.own(name); q.notice(name).ShowIn == session && len(o.Ways) > 0 {
+			out = append(out, o)
 		}
 	}
+	return out
+}
+
+// own is what the notice is to tell in a turn of its own as things stand; no way where
+// nothing is due. What is new, or due again, brings the others back.
+func (p *Planner) own(name string) Own {
+	n, out, told := p.notice(name), Own{Notice: name}, p.told()
+	if !n.Automatic && !n.Scheduled || !p.tells(n) {
+		return out
+	}
+	things := p.things(name)
+	for _, t := range things {
+		out.What = append(out.What, t.id)
+	}
+	due := func(way string, again func(at time.Time) bool) bool {
+		return slices.ContainsFunc(things, func(t thing) bool {
+			at, before := told.of(t, way, "")
+			return !before || again(at)
+		})
+	}
+	if n.Automatic {
+		r := n.Repeat
+		if r.Always {
+			r = Repeat{} // one turn would follow another
+		}
+		if due(items.Automatic, func(at time.Time) bool {
+			if !r.Once {
+				p.look(r.next(at, p.zone))
+			}
+			return r.again(at, p.in.Now, p.zone)
+		}) {
+			out.Ways = append(out.Ways, items.Automatic)
+		}
+	}
+	if at := p.time(n); !at.IsZero() && due(items.Scheduled, func(last time.Time) bool { return n.Repeat.again(p.occurrence(n.Timing, last), at, p.zone) }) {
+		out.Ways, out.For = append(out.Ways, items.Scheduled), at
+	}
+	return out
+}
+
+// time is the time of the notice's schedule that is to be told for now; zero for none. One
+// that came while nobody could be told, such as while the host was off, has passed.
+func (p *Planner) time(n Notice) time.Time {
+	if !n.Scheduled {
+		return time.Time{}
+	}
+	due, next := n.Timing.Due(n.Since, n.Done, p.in.Now, p.zone)
+	p.look(next)
+	if !due.Equal(n.Waits) && p.in.Now.Sub(due) > schedule.OnTime {
+		return time.Time{}
+	}
+	return due
+}
+
+// notices plans the notices that take a turn of their own.
+func (p *Planner) notices(line func(Line) bool) {
+	for _, name := range []string{NoticeInbox, NoticeEvents} {
+		n, o := p.notice(name), p.own(name)
+		if len(o.Ways) > 0 && line(Line{Kind: KindNotice, Session: n.ShowIn, What: o.What, Notice: name, For: o.For}) || !n.Scheduled {
+			if !o.For.IsZero() && !o.For.Equal(n.Waits) {
+				p.change(TimeWaits, KindNotice, "", o.For, name) // until its text is given
+			}
+			continue
+		}
+		due, _ := n.Timing.Due(n.Since, n.Done, p.in.Now, p.zone)
+		switch s := p.sessions[n.ShowIn]; {
+		case due.IsZero():
+		case o.For.IsZero(), !p.reached(s): // it has passed, or there is nothing to tell
+			p.change(TimePassed, KindNotice, "", due, name)
+		case p.plan.NeedRecords: // it is not known yet
+		case !due.Equal(n.Waits):
+			p.change(TimeWaits, KindNotice, "", due, name)
+		}
+	}
+}
+
+// reached says that the session takes the line of a notice once it is idle.
+func (p *Planner) reached(s *Session) bool {
+	limited, _ := p.limited(s.Limit)
+	return !limited && s.Open && !p.in.Folders[s.Folder].Disabled && p.refusesNow(s, KindNotice) == "" &&
+		(!p.lacks(s, KindNotice) || p.tries(p.in.Versions[s.Version].Line))
 }
 
 // occurrence is the time of the schedule for which something was told at t: a

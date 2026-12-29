@@ -7,7 +7,6 @@ package inbox
 
 import (
 	"errors"
-	"maps"
 	"slices"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/inbox/form"
+	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/tables"
@@ -64,17 +64,15 @@ func (m *Module) follow(session, folder string) {
 // tells says that the turn, which the user began, can end with a notice, whichever account
 // is in use: that is what the login is read for.
 func (v *view) tells(session string, t *talk) bool {
-	if !t.notices.User || !v.in.Notices.Inbox.Turn && !v.in.Notices.Events.Turn {
+	if n := v.in.Notices; !t.notices.User || !n.Inbox.On() && !n.Events.On() {
 		return false
 	}
-	in := v.in
-	in.Account, in.Folders = "", maps.Clone(in.Folders)
-	for f, x := range in.Folders {
-		x.OtherAccount = false
-		in.Folders[f] = x
-	}
-	p := plan.New(in)
+	p := plan.WhicheverAccount(v.in)
 	return slices.ContainsFunc(notice.Names, func(name string) bool { return len(p.ForNotice(name, v.address(session)).What) > 0 })
+}
+
+func (v *view) source() notice.Source {
+	return notice.Source{Settings: v.notices, Events: v.events, Message: func(id string) form.Message { return v.messages[id].Message }}
 }
 
 // noticeOp gives the hook what the user is shown now.
@@ -105,9 +103,9 @@ func (m *Module) noticeOp(call *core.Call) {
 		v, err := m.read(tx, nil)
 		if err == nil {
 			address := v.address(session)
-			text = t.notices.Text(a.Event, a.ID, due, notice.Source{Settings: v.notices, Events: v.events, Opened: call.Caller.Background,
-				For:     func(name string) plan.Telling { return v.ForNotice(name, address) },
-				Message: func(id string) form.Message { return v.messages[id].Message }})
+			s := v.source()
+			s.For, s.Opened = func(name string) plan.Telling { return v.ForNotice(name, address) }, call.Caller.Background
+			text = t.notices.Text(a.Event, a.ID, due, s)
 		}
 		return err
 	})
@@ -123,7 +121,9 @@ func (m *Module) noticed(call *core.Call, id string) {
 	session := call.Caller.Session
 	if t := m.talks[session]; t != nil {
 		what := t.notices.Written(id)
-		if err := m.c.Tx(func(tx *store.Tx) error { return tables.SetNoticed(tx, session, ms(m.c.Now()), what...) }); err != nil {
+		if err := m.c.Tx(func(tx *store.Tx) error {
+			return tables.SetNoticed(tx, items.NextTurn, session, ms(m.c.Now()), what...)
+		}); err != nil {
 			m.c.Log().WarnErr("inbox.notice", logx.Code(err, "db_write"), "what the user was shown could not be recorded; it is shown again")
 		}
 	}

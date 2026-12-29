@@ -419,16 +419,18 @@ Whether nestbox shows you its open events in your sessions, and how.
 
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `events.notice.way` | `"off"` | `off` or `next_turn` | host | A | Whether nestbox tells you of open events that need you: with your next turn in any session, or not at all. |
+| `events.notice.way` | `"off"` | `off`, `next_turn`, `automatic` or `scheduled` | host | A | Whether nestbox tells you of open events that need you: with your next turn in any session, or in a turn of its own in one session, which spends usage; or not at all. |
 | `events.notice.format` | `"folded"` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | How the notice of events looks, as inbox.notice.format. |
 | `events.notice.first` | `unset` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | Another form of the notice for the first time a session shows an event; unset: as events.notice.format. |
-| `events.notice.repeat` | `"always"` | `always`, `once` or a length of time | host | A | When a session shows the notice of events again while nothing is new, as inbox.notice.repeat. |
+| `events.notice.repeat` | `unset` | `always`, `once` or a length of time | host | A | When the notice of events comes again while nothing is new, as inbox.notice.repeat. |
 | `events.notice.codes` | `unset` | an event's code or a list of them | host | A | Only events of these codes are told of; unset: of all that need you. |
 | `events.notice.folders` | `unset` | a folder's short name or `entry`, or a list of them | host | A | The folders, the entry among them, in whose sessions the notice of events is shown; unset: in all. |
+| `events.notice.timing` | `unset` | a table with `at` and `days`, or `every`, such as `{at = "18:00"}` | host | A | When the notice of events is told with the way scheduled, which needs it. |
+| `events.notice.show_in` | `unset` | a session's address, such as `entry/1` | host | A | The session that tells of events with the ways automatic and scheduled, which need it. |
 
 ### `events.notice.way`
 
-As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage. It is left out in a turn in which the session listed the events.
+As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage. It is left out in a turn in which the session listed the events. Each notice of `automatic` and `scheduled` is a turn of its own, which spends usage.
 
 ```console
 # Be shown in your turns what needs you.
@@ -470,6 +472,23 @@ $ nestbox settings set events.notice.codes disk_low
 ```console
 # Show it in the entry and in one folder alone.
 $ nestbox settings set events.notice.folders '["entry", "notes"]'
+```
+
+### `events.notice.timing`
+
+```console
+# Be told at six in the evening.
+$ nestbox settings set events.notice.timing '{at = "18:00"}'
+
+# Be told twice on two days of the week.
+$ nestbox settings set events.notice.timing '{at = ["09:00", "18:00"], days = ["mon", "fri"]}'
+```
+
+### `events.notice.show_in`
+
+```console
+# Be told in a session of the entry.
+$ nestbox settings set events.notice.show_in entry/1
 ```
 
 ## folder
@@ -670,12 +689,14 @@ How much the host's inbox holds, when status counts a message that is left lying
 | `inbox.capacity` | `10000` | a whole number, at least 1 | host | A | The number of messages the inbox holds before it refuses writes from sessions. |
 | `inbox.finished_retention` | `"30d"` | a length of time, at least 1h | host | A | Read, expired and failed messages are deleted after this. |
 | `inbox.unread_warn_after` | `"1d"` | a length of time | host | A | A message that has waited this long for its session counts as unclaimed, in the list and in status. |
-| `inbox.notice.way` | `"off"` | `off` or `next_turn` | host | A | Whether nestbox tells you of the inbox's unclaimed messages: with your next turn in any session, or not at all. |
+| `inbox.notice.way` | `"off"` | `off`, `next_turn`, `automatic` or `scheduled` | host | A | Whether nestbox tells you of the inbox's unclaimed messages: with your next turn in any session, or in a turn of its own in one session, which spends usage; or not at all. |
 | `inbox.notice.format` | `"folded"` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | How the notice of unclaimed messages looks: a folded row at the end of the turn, or a table, a quote or a line below the answer. |
 | `inbox.notice.first` | `unset` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | Another form of the notice for the first time a session shows a message; unset: as inbox.notice.format. |
-| `inbox.notice.repeat` | `"always"` | `always`, `once` or a length of time | host | A | When a session shows the notice again while nothing is new: always, at each turn; after a length of time; or once, not at all. |
+| `inbox.notice.repeat` | `unset` | `always`, `once` or a length of time | host | A | When the notice comes again while nothing is new: always, after a length of time, or once, not at all; unset: always with next_turn, else after a day. |
 | `inbox.notice.from` | `unset` | a sender or a list of them | host | A | Only messages of these senders are told of; unset: of all. |
 | `inbox.notice.folders` | `unset` | a folder's short name or `entry`, or a list of them | host | A | The folders, the entry among them, in whose sessions the notice of unclaimed messages is shown; unset: in all. |
+| `inbox.notice.timing` | `unset` | a table with `at` and `days`, or `every`, such as `{at = "18:00"}` | host | A | When the notice of unclaimed messages is told with the way scheduled, which needs it. |
+| `inbox.notice.show_in` | `unset` | a session's address, such as `entry/1` | host | A | The session that tells of unclaimed messages with the ways automatic and scheduled, which need it. |
 
 ### `inbox.capacity`
 
@@ -706,9 +727,16 @@ $ nestbox settings set inbox.unread_warn_after 3d
 
 With `next_turn` nestbox itself shows how many there are, with their senders and first words, in each turn that you begin. Claude is not given it and it spends no usage. The messages stay as they are: ask a session for them, or run `nestbox inbox --unclaimed`. It is left out in a turn in which the session listed or read the inbox, and in sessions you opened by hand.
 
+`automatic` tells of them as soon as one is unclaimed, `scheduled` at the times of `inbox.notice.timing`: nestbox begins a turn in the session of `inbox.notice.show_in`, once it is idle, and Claude says in one line how many there are and from whom. Each such turn spends usage and reads that session's whole context. None begins while a usage limit is met.
+
+Several ways are written as a list.
+
 ```console
 # Be shown in your turns what nobody has.
 $ nestbox settings set inbox.notice.way next_turn
+
+# Be told of it at once as well, in the session of inbox.notice.show_in.
+$ nestbox settings set inbox.notice.way '["next_turn", "automatic"]'
 ```
 
 ### `inbox.notice.format`
@@ -736,7 +764,7 @@ $ nestbox settings set inbox.notice.first table
 
 ### `inbox.notice.repeat`
 
-A message that is new to the session brings the whole notice back, with those that it has shown before.
+`always` is at each of your turns and at each time of `scheduled`; `automatic`, which would begin one turn after another, takes it as a day. A new message brings the whole notice back, with those that it has told of before.
 
 ```console
 # Be shown the notice again only when there is something new.
@@ -760,6 +788,27 @@ $ nestbox settings set inbox.notice.from '["person:kim", "extension:backup"]'
 ```console
 # Show it in the entry and in one folder alone.
 $ nestbox settings set inbox.notice.folders '["entry", "notes"]'
+```
+
+### `inbox.notice.timing`
+
+With nothing to tell no turn begins. A time at which the session could not be reached has passed, and the next one tells; while it is at work the notice waits until it is idle.
+
+```console
+# Be told at six in the evening.
+$ nestbox settings set inbox.notice.timing '{at = "18:00"}'
+
+# Be told twice on two days of the week.
+$ nestbox settings set inbox.notice.timing '{at = ["09:00", "18:00"], days = ["mon", "fri"]}'
+```
+
+### `inbox.notice.show_in`
+
+Each notice is a turn there, which spends usage and reads the session's whole context, so a session with little in it costs least. While that session is archived, gone or of another account than the one in use, the notice is shown with your next turn instead, with a line that says so.
+
+```console
+# Be told in a session of the entry.
+$ nestbox settings set inbox.notice.show_in entry/1
 ```
 
 ## limits

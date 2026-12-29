@@ -45,6 +45,10 @@ type Input struct {
 	// session goes by the one it runs.
 	Versions map[string]Version
 
+	// Jobs says that nestbox does something that may not be cut short, such as a switch
+	// of versions: no notice begins a turn meanwhile.
+	Jobs bool
+
 	// NewSessions is how many new sessions work on their messages at a time.
 	NewSessions int
 	// WaitingAfter is how long a message waits for its session until it counts
@@ -293,7 +297,11 @@ type Notice struct {
 	Repeat                     Repeat    // the zero value is each way's own
 	Since                      time.Time // since when it is set so
 	Done                       time.Time // the last time of Timing that is done with
+	Waits                      time.Time // the time of Timing that waits for its session to be idle
 }
+
+// On says that the notice is told in some way.
+func (n Notice) On() bool { return n.Turn || n.Automatic || n.Scheduled }
 
 // Repeat is when what was told is told again.
 type Repeat struct {

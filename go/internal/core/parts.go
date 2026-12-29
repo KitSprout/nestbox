@@ -88,6 +88,15 @@ func SettingCheck(fn func(key, folder, was, now string) error) Part {
 	return Part{func(h *handle) { h.w.settingChecks = append(h.w.settingChecks, fn) }}
 }
 
+// NeedsSettings is why a value cannot be set while other settings, Keys, are as they are: a
+// change that sets all of them can be made.
+type NeedsSettings struct {
+	Keys []string
+	Err  error
+}
+
+func (e NeedsSettings) Error() string { return e.Err.Error() }
+
 // SettingRefused is the first reason that a module gives against a new value.
 func SettingRefused(c Core, key, folder, was, now string) error {
 	if h, ok := c.(*handle); ok {

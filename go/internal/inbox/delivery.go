@@ -101,6 +101,8 @@ func (m *Module) onPrompt(s core.Signal) {
 		t.own, t.id, t.answered = plan.KindQuestion, id, false
 	} else if id, own := question.Delivery(prompt); own {
 		t.own, t.id = plan.KindDelivery, id
+	} else if id, own := question.Notice(prompt); own {
+		t.own, t.id = plan.KindNotice, id
 	}
 	if t.own != "" {
 		m.sees(s.Session, s.Folder, able.Line, true)
@@ -363,10 +365,11 @@ func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*vi
 		v.in.Folders[f] = plan.Folder{OtherAccount: m.c.Facts().OtherAccount(ipc.Folder(f)), Disabled: told && !enabled,
 			SenderOnly: f == core.EntryFolder && keySenderOnly.Get(m.c.Settings())}
 	}
-	if err := m.readSessions(tx, v, w, open); err != nil {
+	if v.notices, v.in.Notices, v.events, err = notice.Read(m.c, tx, w.hosts, addressOf); err != nil {
 		return nil, err
 	}
-	if v.notices, v.in.Notices, v.events, err = notice.Read(m.c, tx, w.hosts, addressOf); err != nil {
+	v.in.Jobs = len(core.Jobs(m.c)) > 0
+	if err := m.readSessions(tx, v, w, open); err != nil {
 		return nil, err
 	}
 	v.Planner = plan.New(v.in)
@@ -425,7 +428,7 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 	if open != nil {
 		v.in.Records = plan.RecordsRead
 	}
-	wanted, folders := map[string]bool{}, map[string]bool{}
+	wanted, folders := map[string]bool{v.in.Notices.Inbox.ShowIn: true, v.in.Notices.Events.ShowIn: true}, map[string]bool{}
 	for _, x := range v.in.Messages {
 		wanted[x.Session] = true
 	}
@@ -437,6 +440,7 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 			wanted[it.Session.Address] = true
 		}
 	}
+	delete(wanted, "")
 	noLine, err := tables.Told(tx, toldLine)
 	if err != nil {
 		return err
@@ -625,7 +629,11 @@ func (m *Module) writeLine(l plan.Line) {
 		if l.Kind == plan.KindQuestion { // one that was lost is asked anew
 			err = tables.DropRows(tx, l.Kind, session)
 		}
-		for _, id := range l.What {
+		about := l.What
+		if l.Kind == plan.KindNotice { // what it tells of is seen when its text is given
+			about = []string{""}
+		}
+		for _, id := range about {
 			if err == nil {
 				err = tables.SetRow(tx, tables.Row{Message: id, Receiver: session, Kind: l.Kind, Stage: string(plan.Sent), At: at})
 			}
@@ -643,8 +651,11 @@ func (m *Module) writeLine(l plan.Line) {
 		return
 	}
 	text := question.DeliveryLine(len(l.What), asking.ID(at))
-	if l.Kind == plan.KindQuestion {
+	switch l.Kind {
+	case plan.KindQuestion:
 		text = question.Line(len(l.What), asking.ID(at))
+	case plan.KindNotice:
+		text = question.NoticeLine(asking.ID(at))
 	}
 	core.Go(m.c, "inbox.line", coredecl.DeliveryAckWait, l.Socket, func(ctx context.Context, socket string) (struct{}, error) {
 		return struct{}{}, m.host.Write(ctx, socket, text, l.Kind == plan.KindDelivery)
@@ -745,6 +756,8 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 			}
 		case plan.Over:
 			err = drop(plan.KindQuestion)
+		case plan.TimePassed, plan.TimeWaits:
+			err = notice.SetTime(tx, c.Outcome, c.Messages[0], c.At)
 		}
 		if err != nil {
 			return err
@@ -896,7 +909,7 @@ func answerOf(id string, d plan.Decision, ok bool) WriteReply {
 // keepLists has the inbox know since when each item stands in its list.
 func (m *Module) keepLists() {
 	set := m.c.Settings()
-	var keys []tables.ItemKey
+	keys := notice.Timings(set)
 	for _, f := range append([]string{"", core.EntryFolder}, set.Folders()...) {
 		list, own := lists.Own(set, f)
 		if !own {
@@ -943,7 +956,7 @@ func (m *Module) settingRefused(key, folder, was, now string) error {
 		return err
 	}
 	if !is {
-		return notice.Refused(key, now, k)
+		return notice.Refused(m.c.Settings(), key, now, k)
 	}
 	return lists.Refuse(list, was, now, k)
 }
@@ -952,7 +965,7 @@ func (m *Module) settingRefused(key, folder, was, now string) error {
 func (m *Module) settingSays(key, folder string) string {
 	list, is := lists.Of(key, folder)
 	if !is {
-		return ""
+		return notice.Says(m.c.Settings(), key, m.hosts())
 	}
 	c := lists.Changed{Data: m.isData, Carriers: func(string) []string { return nil }, Waiting: map[int]lists.Waiting{}}
 	err := m.c.Tx(func(tx *store.Tx) error {

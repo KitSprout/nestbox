@@ -119,11 +119,17 @@ func TestTheNoticeInATurnOfItsOwn(t *testing.T) {
 		t.Errorf("looks again at %s", look)
 	}
 	in.Messages = append(in.Messages, msg("m3", "", noon))
-	want(t, "a new one", lines(New(in).Plan()), "notice entry/1: m3")
+	want(t, "a new one", lines(New(in).Plan()), "notice entry/1: m3 m2 m1")
 	in.Now = noon.AddDate(0, 0, 1)
 	want(t, "again after a day", lines(New(in).Plan()), "notice entry/1: m3 m2 m1")
 	in.Notices.Inbox.Repeat = Repeat{Once: true}
-	want(t, "or not", lines(New(in).Plan()), "notice entry/1: m3")
+	want(t, "with what is new", lines(New(in).Plan()), "notice entry/1: m3 m2 m1")
+	in.Notices.Told = append(in.Notices.Told, Told{What: "m3", Way: items.Automatic, At: noon})
+	want(t, "or not", lines(New(in).Plan()), "")
+	in.Notices.Inbox.Repeat = Repeat{Always: true}
+	in.Now = noon.Add(time.Hour)
+	want(t, "always is no turn after another", lines(New(in).Plan()), "")
+	in.Notices.Told, in.Now = in.Notices.Told[:2], noon
 
 	// Something for the session itself goes first.
 	in.Default = listOf("", table{"way": "automatic"})
@@ -160,8 +166,29 @@ func TestTheNoticeAtSetTimes(t *testing.T) {
 		t.Errorf("%+v", l)
 	}
 	at(&in, "entry/1").Status = StatusBusy
-	want(t, "the session is at work", lines(New(in).Plan())+changes(New(in).Plan()), "")
+	want(t, "the session is at work", lines(New(in).Plan())+changes(New(in).Plan()), "time_waits inbox")
+	in.Notices.Inbox.Waits, in.Now = clock("18:00"), clock("19:30")
+	want(t, "and still is", lines(New(in).Plan())+changes(New(in).Plan()), "")
 	at(&in, "entry/1").Status = StatusIdle
+	want(t, "it is idle", lines(New(in).Plan()), "notice entry/1: m2 m1")
+	in.Notices.Inbox.Waits = time.Time{}
+	want(t, "a time of which nobody knew has passed", lines(New(in).Plan())+changes(New(in).Plan()), "time_passed inbox")
+	in.Now = clock("18:00")
+	for what, set := range map[string]func(*Input, *Session){
+		"closed":                    func(_ *Input, s *Session) { s.Open = false },
+		"at the usage limit":        func(in *Input, _ *Session) { in.Limit = Limit{Met: true, Since: noon, Reset: clock("20:00")} },
+		"a folder that is disabled": func(in *Input, _ *Session) { in.Folders["entry"] = Folder{Disabled: true} },
+		"a mode that takes no line": func(_ *Input, s *Session) { s.Takes = false },
+		"passed over":               func(_ *Input, s *Session) { s.LineLost = clock("17:00") },
+	} {
+		folder, limit, was := in.Folders["entry"], in.Limit, *at(&in, "entry/1")
+		set(&in, at(&in, "entry/1"))
+		want(t, what, lines(New(in).Plan())+changes(New(in).Plan()), "time_passed inbox")
+		in.Folders["entry"], in.Limit, *at(&in, "entry/1") = folder, limit, was
+	}
+	in.Jobs = true
+	want(t, "during a job", lines(New(in).Plan())+changes(New(in).Plan()), "time_waits inbox")
+	in.Jobs = false
 
 	// Told a little later; the next day at the same time it is told again.
 	in.Notices.Inbox.Done = clock("18:00")
@@ -220,4 +247,23 @@ func TestWhatIsToldEachDayIsToldOnTheDayOfAChangedClock(t *testing.T) {
 		Done: time.Date(2027, 3, 27, 18, 0, 0, 0, zone)}
 	in.Notices.Told = []Told{{What: "m1", Way: items.Scheduled, At: time.Date(2027, 3, 27, 18, 0, 2, 0, zone)}}
 	want(t, "the next day", lines(New(in).Plan()), "notice entry/1: m1")
+}
+
+// What the session is given when it takes the line is what is due then, of both notices.
+func TestWhatTheTurnOfANoticeTells(t *testing.T) {
+	in := unclaimed(1)
+	in.Notices.Inbox = Notice{Automatic: true, ShowIn: "entry/1"}
+	in.Notices.Events = Notice{Scheduled: true, Automatic: true, ShowIn: "entry/1", Timing: schedule.Schedule{At: []int{12 * 60}, CatchUp: true}}
+	in.Notices.Open = []Event{{"evt-1", "disk_low", clock("11:00")}}
+	got := New(in).ForOwn("entry/1")
+	if len(got) != 2 || !slices.Equal(got[0].What, []string{"m1"}) || !slices.Equal(got[1].Ways, []string{items.Automatic, items.Scheduled}) || !got[1].For.Equal(noon) {
+		t.Errorf("%+v", got)
+	}
+	if got := New(in).ForOwn("git/1"); got != nil {
+		t.Errorf("in another session: %+v", got)
+	}
+	in.Messages[0].Read, in.Notices.Open = true, nil
+	if got := New(in).ForOwn("entry/1"); got != nil {
+		t.Errorf("nothing is left: %+v", got)
+	}
 }
