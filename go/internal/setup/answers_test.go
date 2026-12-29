@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/answers"
 )
 
 // globalDoc reads Claude Code's global file of the host as a document.
@@ -54,13 +55,13 @@ func (m *host) trusted(key string) bool {
 	return e["hasTrustDialogAccepted"] == true
 }
 
-func (m *host) written(row string) writtenRecord {
+func (m *host) written(row string) answers.Record {
 	m.t.Helper()
-	v, ok := m.rows(rowWritten)[strings.TrimPrefix(row, rowWritten)]
+	v, ok := m.rows(answers.RowWritten)[strings.TrimPrefix(row, answers.RowWritten)]
 	if !ok {
 		m.t.Fatalf("no row %s: %v", row, m.rows(""))
 	}
-	var w writtenRecord
+	var w answers.Record
 	if err := json.Unmarshal([]byte(v), &w); err != nil {
 		m.t.Fatal(err)
 	}
@@ -74,8 +75,8 @@ func TestInstallWritesTheConsentAndTheEntryTrustWhereAbsentAndRecordsThem(t *tes
 	if m.globalDoc()["remoteDialogSeen"] != true || !m.trusted(m.entryKey()) {
 		t.Fatalf("the global file lacks the consent or the entry's trust: %v", m.globalDoc())
 	}
-	for _, row := range []string{writtenConsent, writtenEntryTrst} {
-		if w := m.written(row); !w.Wrote || !w.AbsentBefore || w.By != byInstall || !w.takenBack() {
+	for _, row := range []string{answers.WrittenConsent, answers.WrittenEntryTrust} {
+		if w := m.written(row); !w.Wrote || !w.AbsentBefore || w.By != answers.ByInstall || !w.TakenBack() {
 			t.Errorf("%s = %+v, want written by install, absent before", row, w)
 		}
 	}
@@ -125,8 +126,8 @@ func TestWhatWasThereBeforeIsLeftAndRecordedAsNotWritten(t *testing.T) {
 	}
 	m.writeGlobal(`{"remoteDialogSeen": true, "numStartups": 7, "projects": {"` + m.entryKey() + `": {"hasTrustDialogAccepted": true, "allowedTools": []}}}` + "\n")
 	m.mustRun()
-	for _, row := range []string{writtenConsent, writtenEntryTrst} {
-		if w := m.written(row); w.Wrote || w.takenBack() {
+	for _, row := range []string{answers.WrittenConsent, answers.WrittenEntryTrust} {
+		if w := m.written(row); w.Wrote || w.TakenBack() {
 			t.Errorf("%s = %+v, want a value that was there before, never taken back", row, w)
 		}
 	}
@@ -152,7 +153,7 @@ func TestARerunKeepsWhatTheFirstRunRecordedAboutAbsence(t *testing.T) {
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	m.mustRun()
-	if w := m.written(writtenConsent); !w.Wrote || !w.AbsentBefore {
+	if w := m.written(answers.WrittenConsent); !w.Wrote || !w.AbsentBefore {
 		t.Fatalf("after a rerun the consent row says %+v, want it kept as written by install, absent before", w)
 	}
 	// a rerun skips the finished step: it neither reports it nor writes again
@@ -172,7 +173,7 @@ func TestAValueOtherThanTrueIsOverwrittenAndNeverTakenBack(t *testing.T) {
 	if m.globalDoc()["remoteDialogSeen"] != true {
 		t.Fatal("the consent is not in place")
 	}
-	if w := m.written(writtenConsent); !w.Wrote || w.AbsentBefore || w.takenBack() {
+	if w := m.written(answers.WrittenConsent); !w.Wrote || w.AbsentBefore || w.TakenBack() {
 		t.Fatalf("consent row %+v, want written but not absent before, so never taken back", w)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 )
@@ -22,10 +23,10 @@ func (st *state) bootServiceOn(ctx context.Context) (bool, error) {
 		}
 		return false, nil
 	}
-	if _, ok, err := st.rec.get(ctx, rowAutostart); err != nil || ok {
+	if _, ok, err := st.rec.Get(ctx, rowAutostart); err != nil || ok {
 		return ok, err
 	}
-	ans, _, err := st.rec.get(ctx, legacyBootAnswer)
+	ans, _, err := st.rec.Get(ctx, legacyBootAnswer)
 	return ans == legacyAccepted, err
 }
 
@@ -65,10 +66,10 @@ func Autostart(ctx context.Context, cfg Config, on bool) error {
 	if rec := db.Recovery(); rec.Kind != store.NotRecovered {
 		fmt.Fprintln(cfg.Err, recoveryWarning(rec))
 	}
-	if err := db.Migrate(Module()); err != nil {
+	if err := db.Migrate(records.Module()); err != nil {
 		return fmt.Errorf("preparing the records failed: %w", err)
 	}
-	st := &state{cfg: cfg, rec: records{db: db, clk: cfg.Clock}, out: cfg.Out, warn: cfg.Err}
+	st := &state{cfg: cfg, rec: records.Table{DB: db, Clk: cfg.Clock}, out: cfg.Out, warn: cfg.Err}
 	spec, err := st.installSpec(ctx)
 	if err != nil {
 		return err
@@ -83,7 +84,7 @@ func Autostart(ctx context.Context, cfg Config, on bool) error {
 				names = append(names, sysservice.BootFileRow(f.Path))
 			}
 		}
-		if err := st.rec.deleteRows(ctx, names...); err != nil {
+		if err := st.rec.Delete(ctx, names...); err != nil {
 			return err
 		}
 		fmt.Fprintln(cfg.Out, map[bool]string{true: "Start at boot is off.", false: "nestbox's own start at boot is off; " + by + " starts nestbox with this host."}[own])
@@ -94,12 +95,12 @@ func Autostart(ctx context.Context, cfg Config, on bool) error {
 	}
 	for _, f := range cfg.Platform.Files(spec) {
 		if !f.Restorable && fileExists(f.Path) {
-			if err := st.rec.put(ctx, sysservice.BootFileRow(f.Path), sysservice.Hash(f.Content)); err != nil {
+			if err := st.rec.Put(ctx, sysservice.BootFileRow(f.Path), sysservice.Hash(f.Content)); err != nil {
 				return err
 			}
 		}
 	}
-	if err := st.rec.put(ctx, rowAutostart, "on"); err != nil {
+	if err := st.rec.Put(ctx, rowAutostart, "on"); err != nil {
 		return err
 	}
 	fmt.Fprintln(cfg.Out, "Start at boot is on.")

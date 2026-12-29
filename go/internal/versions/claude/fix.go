@@ -433,7 +433,7 @@ func (m *Part) keepLinks() {
 	// A link of a version something may still start from stays: removing
 	// it could kill that start on macOS. The sweep deletes it with the
 	// version.
-	inUse := m.keep()
+	inUse := m.grounds().Keep(nil)
 	core.Go(m.c, "claude.links", 0, keep, func(_ context.Context, keep map[string]bool) (struct{}, error) {
 		if err := os.MkdirAll(l.ClaudeLinks(), layout.DirMode); err != nil {
 			return struct{}{}, err

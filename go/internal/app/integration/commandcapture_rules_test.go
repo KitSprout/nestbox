@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/decl"
 	"nestbox/internal/docgen"
+	"nestbox/internal/manifest/envelope"
 )
 
 // capture collects what the scenario ran, for the file the capture variable
@@ -329,6 +330,15 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 		}
 		found := len(args) > 1 && args[0] == "extensions" && args[1] == "check" && res.code == 1 &&
 			json.Unmarshal([]byte(out), &checked) == nil && checked.OK != nil && !*checked.OK && len(checked.Problems) > 0
+		// A request of the contract with extensions is answered by its envelope, which
+		// says by its error which exit code goes with it.
+		if len(args) > 1 && args[0] == "api" && (args[1] == "config" || args[1] == "ack") {
+			got, refused := envelope.Decode([]byte(out))
+			if a, ok := got.Body.(*envelope.Answer); refused != nil || !ok || a.Error.Exit() != res.code {
+				bad("a request with --json is not answered by the envelope of exit %d", res.code)
+			}
+			found = true
+		}
 		if res.code != 0 && out != "" && !found {
 			var e struct {
 				Error *struct {

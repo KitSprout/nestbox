@@ -16,7 +16,7 @@ import (
 	"nestbox/internal/folders"
 	"nestbox/internal/hook"
 	"nestbox/internal/layout"
-	"nestbox/internal/setup"
+	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
 )
 
@@ -32,7 +32,7 @@ func recordEntry(t *testing.T, lay layout.Layout, path string) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.Migrate(setup.Module()); err != nil {
+	if err := db.Migrate(records.Module()); err != nil {
 		t.Fatal(err)
 	}
 	err = db.Tx(context.Background(), func(tx *store.Tx) error {

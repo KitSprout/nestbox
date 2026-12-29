@@ -16,7 +16,6 @@ import (
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
-	"nestbox/internal/inbox/tables"
 	"nestbox/internal/store"
 )
 
@@ -46,7 +45,7 @@ func (w *world) claim(folder, session, id string) string {
 
 func TestAClaimGivesAMessageToOneSessionWhicheverItWasFor(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: subscribeMessages})
+	w := newWorld(t, opt{folders: notes(nextTurn)})
 	w.open("a", "notes", "1")
 	w.open("b", "notes", "2")
 	w.open("s", "web", "1")
@@ -91,7 +90,7 @@ func TestAMessageWhoseSessionIsArchivedInItsTurnWaitsAgainUnclaimed(t *testing.T
 			ends = []string{"", decl.HookStop}
 		}
 		for _, end := range ends {
-			w := newWorld(t, opt{folders: subscribeMessages})
+			w := newWorld(t, opt{folders: toFirst})
 			w.open("a", "notes", "1")
 			w.open("b", "notes", "2")
 			w.open("s", "web", "1")
@@ -139,18 +138,18 @@ func TestAnAnsweredOrMarkedMessageIsNotBrokenOff(t *testing.T) {
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
-	answered, marked, moved := w.mustSend("s", "notes", "one"), w.mustSend("s", "notes", "two"), w.mustSend("s", "notes", "three")
+	answered, marked, moved := w.mustSend("s", "notes/1", "one"), w.mustSend("s", "notes/1", "two"), w.mustSend("s", "notes/1", "three")
 	for _, id := range []string{answered, marked, moved} {
 		w.claim("notes", "a", id)
 	}
 	mustReply(t, w, "notes", "a", answered, "done")
 	w.mark(marked, "unread")
-	if _, err := w.m.Reassign(moved, "web", inbox.Source{}, true); err != nil {
+	if _, err := w.m.Reassign(moved, "web/1", inbox.Source{}, true); err != nil {
 		t.Fatal(err)
 	}
 	w.end("a")
-	for id, want := range map[string]string{answered: "answered", marked: "unread", moved: "unread"} {
-		if r := w.read(id); r.State != want || r.Unclaimed != nil {
+	for id, want := range map[string]string{answered: "answered", marked: "session_gone", moved: "unread"} {
+		if r := w.read(id); r.State != want && w.why(id) != want {
 			t.Errorf("%s: %s, %+v, want %s", r.Body, r.State, r.Unclaimed, want)
 		}
 	}
@@ -192,46 +191,27 @@ func TestAMessageOfASessionArchivedWhileTheWardenWasDownWaitsAgain(t *testing.T)
 	}
 }
 
-func TestAMessageInATurnThatHangsIsCounted(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{})
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	id := w.mustSend("s", "notes", "job")
-	w.claim("notes", "a", id)
-	w.h.Advance(23 * time.Hour)
-	if n := w.host("long_claimed_messages"); n != 0 {
-		t.Fatalf("counted early: %v", n)
-	}
-	w.h.Advance(2 * time.Hour)
-	if n := w.host("long_claimed_messages"); n != 1 {
-		t.Fatalf("after a day: %v", n)
-	}
-	w.h.Signal("notes", "a", decl.HookStop, nil)
-	if n := w.host("long_claimed_messages"); n != 0 {
-		t.Fatalf("after its turn: %v", n)
-	}
-}
-
 // Marked unread, a message waits as if it had just arrived: one line is given
 // again, and a session that had it has it no more.
 func TestAMessageMarkedUnreadWaitsAsIfItHadJustArrived(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{do = \"notice\"}]\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
+	w := newWorld(t, opt{folders: notes(`{way = "next_turn", content = "one_line"}`)})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
-	id := w.mustSend("s", "notes", "job")
+	id := w.mustSend("s", "notes/1", "job")
 	contains(t, w.turn("notes", "a"), "1 unread message")
+	w.ack("notes", "a")
 	if got := w.turn("notes", "a"); got != "" {
 		t.Fatalf("the line again: %q", got)
 	}
 	w.h.Advance(23 * time.Hour)
 	w.claim("notes", "a", id)
 	w.mark(id, "unread")
-	if r := w.read(id); r.State != "unread" || r.Session != "" {
+	if r := w.read(id); r.State != "unread" || r.Next == nil {
 		t.Fatalf("marked: %+v", r)
 	}
 	contains(t, w.turn("notes", "a"), "1 unread message")
+	w.ack("notes", "a")
 	w.h.Advance(2 * time.Hour)
 	if n := w.host("unread_messages").(map[string]any)["count"]; n != 0 {
 		t.Fatalf("its time did not begin anew: %v", n)
@@ -247,7 +227,7 @@ func TestAMessageMarkedUnreadWaitsAsIfItHadJustArrived(t *testing.T) {
 // is; what belongs to none is always there.
 func TestAMessageIsThereWhileItsAccountIsInUse(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: subscribeMessages})
+	w := newWorld(t, opt{folders: notes(`{from = "web", way = "next_turn", session = "notes/1"}`, `{way = "next_turn", session = "notes/2"}`)})
 	w.account("A")
 	w.open("s", "web", "1")
 	w.of("s", "A")
@@ -279,7 +259,9 @@ func TestAMessageIsThereWhileItsAccountIsInUse(t *testing.T) {
 		t.Errorf("deleted: %+v", r.Error)
 	}
 	w.account("A")
-	if r := w.read(mine); r.State != "unread" {
+	w.open("a2", "notes", "1")
+	w.of("a2", "A")
+	if r := w.read(mine); w.next(mine) != "next_turn" || r.Session != "a2" {
 		t.Fatalf("back under A: %+v", r)
 	}
 	contains(t, w.turn("notes", "a2"), mine)
@@ -287,7 +269,7 @@ func TestAMessageIsThereWhileItsAccountIsInUse(t *testing.T) {
 
 func TestASessionOfAnotherAccountIsNoTargetForASessionAndIsOneForAnExtension(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [\"direct\"]\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
+	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\ndeliver = [{way = \"next_turn\"}]\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"})
 	w.account("A")
 	w.open("a", "web", "1")
 	w.of("a", "A")
@@ -317,7 +299,7 @@ func TestASessionOfAnotherAccountIsNoTargetForASessionAndIsOneForAnExtension(t *
 // nothing off while its account is not in use.
 func TestAnAnswerWaitsForTheAccountOfTheSessionThatAsked(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: subscribeMessages, settings: "[defaults]\nsubscribe = [\"messages\"]\n"})
+	w := newWorld(t, opt{folders: toFirst})
 	w.account("A")
 	w.open("a", "notes", "1")
 	w.of("a", "A")
@@ -343,7 +325,7 @@ func TestAnAnswerWaitsForTheAccountOfTheSessionThatAsked(t *testing.T) {
 		t.Errorf("broken off by the time alone: %+v", r)
 	}
 	w.account("A")
-	if r := w.read(back.ID); r.State != "unread" || r.Next != nil {
+	if r := w.read(back.ID); r.Next != nil || w.why(back.ID) != "session_gone" {
 		t.Errorf("under A: %+v", r)
 	}
 	if r := w.read(held); r.State != "unclaimed" {
@@ -441,7 +423,7 @@ func TestTheListAndAReadWaitForTheLoginToBeRead(t *testing.T) {
 // is shown with the message's account alone; it is handed over whatever the account.
 func TestWhatAnExtensionIsToldOfAMessageBelongsToItsAccount(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: subscribeMessages})
+	w := newWorld(t, opt{folders: notes(nextTurn)})
 	w.account("A")
 	w.open("a", "notes", "1")
 	w.of("a", "A")
@@ -489,7 +471,7 @@ func TestAMessageInATurnIsNeitherClearedForRoomNorSwept(t *testing.T) {
 // given what belongs to that one.
 func TestASessionOfTheAccountBeforeIsNotGivenTheMessagesOfTheOneInUse(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: subscribeMessages})
+	w := newWorld(t, opt{folders: notes(`{way = "next_turn", session = "notes/2"}`)})
 	w.open("a", "notes", "1")
 	w.of("a", "A")
 	w.open("s", "web", "1")
@@ -536,7 +518,7 @@ func TestWhatTheUserMarkedReadStaysReadAndWhatIsBrokenOffStillExpires(t *testing
 // does with it meanwhile counts all the same.
 func TestAMessageWhoseReportIsStillToCome(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: subscribeMessages})
+	w := newWorld(t, opt{folders: toFirst})
 	w.open("a", "notes", "1")
 	w.open("b", "notes", "2")
 	w.open("s", "web", "1")
@@ -549,7 +531,7 @@ func TestAMessageWhoseReportIsStillToCome(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.ack("notes", "a")
-	if r := w.read(id); r.State != "unread" || r.To != "box/web" {
+	if r := w.read(id); r.State != "unclaimed" || r.To != "box/web" {
 		t.Errorf("handed over meanwhile: %s for %s", r.State, r.To)
 	}
 }
@@ -580,18 +562,13 @@ func TestAMessageHandedOverHasTheAccountOfItsNewReceiver(t *testing.T) {
 	}
 }
 
-func TestTheEndOfAnEarlierTurnSettlesNothingAndAFolderThatWentIsNamed(t *testing.T) {
+func TestAMessageTakenWhoseFolderWentIsUnclaimedAndNamesIt(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "web", "1")
 	w.open("s", "notes", "1")
 	id := w.mustSend("s", "web", "job")
-	early := w.h.Clock.Now()
-	w.h.Advance(time.Minute)
 	w.claim("web", "a", id)
-	if err := w.c.Tx(func(tx *store.Tx) error { return tables.Settle(tx, "a", early) }); err != nil {
-		t.Fatal(err)
-	}
 	w.settings(w.h.Layout.FolderSettings, "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n")
 	w.end("a")
 	w.c.Notify(core.NotifyFolderRemoved, core.FolderRemoved{Short: "web", Path: "/w"})

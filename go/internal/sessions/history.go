@@ -69,7 +69,7 @@ func (l *historyLook) candidate(cv *session, activity string) history.Candidate 
 func (l *historyLook) Live() []history.Candidate {
 	var out []history.Candidate
 	for _, cv := range l.m.sessions {
-		if cv.kind != kindService {
+		if cv.kind == kindHand {
 			continue
 		}
 		out = append(out, l.candidate(cv, l.m.activity(cv)))
@@ -104,8 +104,8 @@ func (l *historyLook) Left(tx *store.Tx, tracked []string, since time.Time) ([]h
 		}
 		out = append(out, l.candidate(cv, ""))
 	}
-	rows, err := tx.Query(`SELECT `+sessionColumns+` FROM sessions WHERE kind = ? AND state <> ? AND ended >= ?`,
-		kindService, stateActive, since.UnixMilli())
+	rows, err := tx.Query(`SELECT `+sessionColumns+` FROM sessions WHERE kind <> ? AND state <> ? AND ended >= ?`,
+		kindHand, stateActive, since.UnixMilli())
 	if err != nil {
 		return nil, forget, err
 	}

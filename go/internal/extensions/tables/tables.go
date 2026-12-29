@@ -3,6 +3,7 @@
 package tables
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,7 +31,7 @@ var Migrations = []decl.Migration{
 	// revision rises with each change of what was chosen or of the version; built_from is
 	// the one that the launch spec at the keeper was built from. manifest is the text that
 	// was last taken up, choices what the user chose, credential the hash of what it
-	// signs its messages with. failure is why its last item was not taken, unread why the
+	// proves with who it is. failure is why its last item was not taken, unread why the
 	// record of an earlier version could not be read, unsettled how a change of its data
 	// was left that was cut off.
 	{Version: 1, SQL: `
@@ -160,6 +161,23 @@ func (c choices) into(r *extension.Record) error {
 	return nil
 }
 
+// Choices are what is chosen in r, in the form in which it is kept.
+func Choices(r extension.Record) json.RawMessage {
+	b, _ := json.Marshal(choicesOf(r))
+	return b
+}
+
+// FromChoices puts what is chosen by text, as Choices gives it, into r in place of all
+// that was chosen there.
+func FromChoices(text json.RawMessage, r *extension.Record) error {
+	var c choices
+	if err := json.Unmarshal(text, &c); err != nil {
+		return err
+	}
+	r.Messages, r.Report, r.ServiceAsked, r.ServiceOff = nil, nil, false, false
+	return c.into(r)
+}
+
 func ms(t time.Time) int64 {
 	if t.IsZero() {
 		return 0
@@ -195,7 +213,7 @@ func Load(tx *store.Tx) (map[string]extension.Row, error) {
 		if err != nil && r.Unread == "" {
 			r.Unread = fmt.Sprintf("what was chosen for it cannot be read: %v", err)
 		}
-		if r.Messages != nil {
+		if r.Credential = credential; r.Messages != nil {
 			r.Messages.Credential = credential
 			r.Messages.Subscribe, r.Messages.Inbox = manifest.TakenUp(r.Manifest)
 		}
@@ -211,16 +229,24 @@ func Save(tx *store.Tx, name string, r extension.Row) error {
 	return err
 }
 
-// Same says whether two records are kept as one and the same.
+// Same says whether two records are kept as one and the same, but for the credential,
+// which the warden makes anew where the one it was given is not the one in its file.
 func Same(a, b extension.Record) bool {
-	_, x := saved("", extension.Row{Record: a})
-	_, y := saved("", extension.Row{Record: b})
-	return slices.Equal(x, y)
+	bare := func(r extension.Record) []any {
+		if r.Messages != nil {
+			m := *r.Messages
+			m.Credential = ""
+			r.Messages = &m
+		}
+		_, args := saved("", extension.Row{Record: r})
+		return args
+	}
+	return slices.Equal(bare(a), bare(b))
 }
 
 func saved(name string, r extension.Row) (query string, args []any) {
-	credential := ""
-	if r.Messages != nil {
+	credential := r.Credential
+	if r.Messages != nil && r.Messages.Credential != "" {
 		credential = r.Messages.Credential
 	}
 	chosen, _ := json.Marshal(choicesOf(r.Record))
@@ -282,4 +308,28 @@ func Targets(tx *store.Tx) (map[string][]extension.Target, error) {
 		out[ext] = append(out[ext], t)
 	}
 	return out, q.Err()
+}
+
+// InUse are the versions of the installed extensions by their names, read from the
+// database as it stands, for a program that works on it without a warden; none where it
+// is of a form without these rows, and none for one that runs in a folder of the user's.
+func InUse(tx *sql.Tx) (map[string]string, error) {
+	var n int
+	if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'extensions_installed'`).Scan(&n); err != nil || n == 0 {
+		return nil, err
+	}
+	rows, err := tx.Query(`SELECT name, version FROM extensions_installed WHERE version != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var name, version string
+		if err := rows.Scan(&name, &version); err != nil {
+			return nil, err
+		}
+		out[name] = version
+	}
+	return out, rows.Err()
 }

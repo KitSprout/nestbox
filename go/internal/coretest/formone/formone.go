@@ -46,6 +46,7 @@ INSERT INTO waits_was SELECT service_name, kind, module, name, reason, data, sin
 DROP TABLE waits;
 DROP TABLE services;
 ALTER TABLE waits_was RENAME TO waits;
+DROP TABLE launch_sessions;
 CREATE TABLE launch_files_was (folder TEXT PRIMARY KEY, content BLOB NOT NULL);
 INSERT INTO launch_files_was SELECT service_name, content FROM launch_files;
 DROP TABLE launch_files;
@@ -68,6 +69,7 @@ ALTER TABLE inbox_history ADD COLUMN claimed_at INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE inbox_history ADD COLUMN read_by TEXT NOT NULL DEFAULT '';
 UPDATE inbox_history SET read_by = json_array(session) WHERE session != '';
 DROP TRIGGER inbox_progress_gone;
+CREATE TABLE inbox_subscriptions (session TEXT NOT NULL, pos INTEGER NOT NULL, item TEXT NOT NULL, PRIMARY KEY (session, pos));
 CREATE TABLE inbox_progress_was (msg_id TEXT NOT NULL REFERENCES inbox_messages (id) ON DELETE CASCADE, receiver TEXT NOT NULL,
 	kind TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, faults INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL DEFAULT 0,
 	next_at INTEGER NOT NULL DEFAULT 0, result TEXT NOT NULL DEFAULT '', PRIMARY KEY (msg_id, receiver));
@@ -172,6 +174,9 @@ func copyRows(db *store.DB, path string) error {
 			has, err := texts(from, `SELECT name FROM pragma_table_info(?)`, table)
 			if err != nil {
 				return err
+			}
+			if len(has) == 0 {
+				continue // it went with that form
 			}
 			// A service was named by its folder; there was no other.
 			if slices.Contains(to, "folder") && slices.Contains(has, "service_name") {

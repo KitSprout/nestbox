@@ -54,6 +54,8 @@ type world struct {
 	// modes are the permission modes the folders' sessions start in; nil: not
 	// known.
 	modes map[string]string
+	// beside is what another part of a turn's text says.
+	beside string
 }
 
 func (w *world) Name() string { return "world" }
@@ -64,6 +66,9 @@ func (w *world) Declare(d *decl.Decl) { d.Code(codeAction) }
 
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	if _, err := c.SettingsFiles().Reload(); err != nil { // as the folders' module does before the inbox starts
+		return err
+	}
 	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
 		return slices.Clone(w.sessions), nil
 	}))
@@ -83,6 +88,7 @@ func (w *world) Start(c core.Core) error {
 	}))
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe, d.Cwd = "/c/claude", "/x/"+folder }))
 	c.Publish(facts.SetEnviron([]string{"PATH=/usr/bin:/bin"}))
+	c.Contribute(core.TextPart(func(hooktext.Request) hooktext.Piece { return hooktext.Piece{Context: w.beside} }))
 	if w.modes != nil {
 		c.Contribute(core.ModeReader(func(folder string) string { return w.modes[folder] }))
 	}
@@ -151,9 +157,6 @@ func newWorld(t *testing.T, o opt) *world {
 		write(t, l.RulesSettings(), "schema = 2\n"+o.rules)
 	}}, w, m)
 	w.h, w.m = h, m
-	if _, err := w.c.SettingsFiles().Reload(); err != nil {
-		t.Fatal(err)
-	}
 	h.Settle()
 	return w
 }
@@ -266,7 +269,7 @@ func (w *world) source(session string) inbox.Source {
 
 // text is what the inbox brings into session at event.
 func (w *world) text(folder, session, event string) string {
-	return w.c.Text(hooktext.Request{Event: event, Folder: folder, Session: session}).Context
+	return w.c.Text(hooktext.Request{Event: event, Folder: folder, Session: session, Login: true}).Context
 }
 
 func (w *world) turn(folder, session string) string {
@@ -331,9 +334,6 @@ func (w *world) rejected() []events.Event { return w.h.EventsOf("message_rejecte
 func ids(l inbox.ListReply) []string {
 	var out []string
 	for _, r := range l.Messages {
-		if !strings.HasPrefix(r.ID, "msg-") {
-			continue // the open events the inbox lists beside its messages
-		}
 		out = append(out, r.ID)
 	}
 	return out

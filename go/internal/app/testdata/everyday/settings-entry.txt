@@ -13,7 +13,7 @@ extraKnownMarketplaces    1 marketplace  user
 hooks                     1 hook         user
 modelSettings             1 key          user
 crossSessionInbound       -              -
-entry.subscribe           -              -
+entry.deliver             0 items        -
 defaults.messaging.scope  host           -
 entry.peer_messages       request        -
 

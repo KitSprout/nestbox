@@ -28,12 +28,17 @@ const (
 	Nestbox = "nestbox"
 )
 
+// Extension is the kind of the installed extensions, whose own module keeps their rows.
+const Extension = "extension"
+
 // What the texts and the documents say of these kinds.
 var (
 	OfClaude = decl.VersionKind{Name: Claude, Program: "Claude Code", Trial: "canary", Scheduled: true, Back: "the last usable version",
 		Doc: "The versions of Claude Code, from the channel that its own setting names, verified by the signature, the size and the SHA-256 of the release."}
 	OfNestbox = decl.VersionKind{Name: Nestbox, Program: "nestbox", Trial: "trial", Scheduled: true, Back: "the version before",
 		Doc: "The versions of nestbox itself, from its published releases, verified by the signature and the signed SHA-256."}
+	OfExtension = decl.VersionKind{Name: Extension, Program: "extension", Back: "the version before, by `nestbox extensions update <name> --back`",
+		Doc: "The versions of an installed extension, from the repository that it was added from, held against its manifest and prepared."}
 )
 
 // The states of a version.
@@ -120,7 +125,7 @@ type Switch struct {
 
 // Declare adds the tables of the rows to the module's declarations.
 func Declare(d *decl.Decl) {
-	d.VersionKind(OfClaude, OfNestbox)
+	d.VersionKind(OfClaude, OfNestbox, OfExtension)
 	d.Table("versions_items", "versions_checks")
 	d.Migration(migrations...)
 }

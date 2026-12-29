@@ -40,7 +40,7 @@ Remote Control lets you use a Claude Code session on your computer from the Clau
 - **Checked updates**: each Claude Code version is checked, switched one service at a time, rolled back on failure.
 - **The entry sets up the other folders**: add, disable, expire or remove them from your phone.
 - **One command each for the whole host**: settings in effect, usage, sessions and their context use.
-- **One inbox on the host**: a task sent to a folder waits there until a session reads it or the folder subscribes.
+- **One inbox on the host**: a task sent to a folder waits there until a session reads it, and you choose which messages come in by themselves.
 - **Commands of your own**: an [extension](docs/extensions.md) adds commands to Nestbox and tools to its sessions, and exchanges messages with them.
 
 ## What it is not

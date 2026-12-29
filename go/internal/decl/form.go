@@ -251,7 +251,9 @@ func kindOf(t reflect.Type) (string, reflect.Type) {
 	case t.Kind() == reflect.Pointer:
 		kind, inner := kindOf(t.Elem())
 		return kind + " or null", inner
-	case t.Kind() != reflect.Struct && t.Implements(reflect.TypeFor[json.Marshaler]()):
+	case t.Kind() == reflect.Struct && t.NumField() == 1 && t.Field(0).Type == timeType:
+		return "time", nil
+	case t.Kind() != reflect.Struct && t.Kind() != reflect.Slice && t.Implements(reflect.TypeFor[json.Marshaler]()):
 		return "text", nil // an id written with its prefix
 	}
 	switch t.Kind() {

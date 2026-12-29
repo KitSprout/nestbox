@@ -18,7 +18,7 @@ import (
 
 // Declare declares the inbox's tables and their migrations.
 func Declare(d *decl.Decl) {
-	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions", "inbox_progress", "inbox_items", "inbox_told")
+	d.Table("inbox_messages", "inbox_history", "inbox_progress", "inbox_items", "inbox_told")
 	d.Migration(Migrations...)
 }
 
@@ -119,7 +119,8 @@ CREATE TABLE inbox_told (
 	since INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (what, way, receiver)
 );`},
-	// What the columns above took the place of goes. A question, a delivery and
+	// What the columns above took the place of goes, and what the sessions had come
+	// into them of their own, which stands in the delivery lists now. A question, a delivery and
 	// a notice of one message for one session each have a row of progress, a
 	// notice also without a message; opened says that its line opened the
 	// session, one_line that one line was given and not the message.
@@ -127,6 +128,7 @@ CREATE TABLE inbox_told (
 ALTER TABLE inbox_history DROP COLUMN claimed_by;
 ALTER TABLE inbox_history DROP COLUMN claimed_at;
 ALTER TABLE inbox_history DROP COLUMN read_by;
+DROP TABLE inbox_subscriptions;
 CREATE TABLE inbox_progress_next (
 	msg_id TEXT NOT NULL DEFAULT '',
 	receiver TEXT NOT NULL,
@@ -210,26 +212,61 @@ const (
 	stageGiven   = string(plan.Given)
 )
 
-// Give records that the session was given a message at a time of its turn.
-func Give(tx *store.Tx, id, session string, at time.Time) error {
-	_, err := tx.Exec(`INSERT OR REPLACE INTO inbox_progress (msg_id, receiver, kind, last_at, result) VALUES (?, ?, ?, ?, ?)`,
-		id, session, kindDelivery, MS(at), stageGiven)
+// Row is one row of progress: how far a message is with one receiver, by the ids that
+// the tables keep. Stage is one of the plan's; of an item it is why the last try did not
+// hand it over.
+type Row struct {
+	Message, Receiver string
+	Kind              plan.Kind
+	Stage             string
+	At, Next          time.Time
+	OneLine           bool
+}
+
+// Rows are the rows of progress, the earliest begun first.
+func Rows(tx *store.Tx) ([]Row, error) {
+	rows, err := tx.Query(`SELECT msg_id, receiver, kind, result, last_at, next_at, one_line FROM inbox_progress ORDER BY last_at, rowid`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Row
+	for rows.Next() {
+		var r Row
+		var at, next int64
+		if err := rows.Scan(&r.Message, &r.Receiver, &r.Kind, &r.Stage, &at, &next, &r.OneLine); err != nil {
+			return nil, err
+		}
+		r.At, r.Next = FromMS(at), FromMS(next)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// SetRow writes a row of progress in place of what stood there.
+func SetRow(tx *store.Tx, r Row) error {
+	_, err := tx.Exec(`INSERT OR REPLACE INTO inbox_progress (msg_id, receiver, kind, last_at, next_at, result, one_line) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		r.Message, r.Receiver, r.Kind, MS(r.At), MS(r.Next), r.Stage, r.OneLine)
 	return err
 }
 
-// Settle ends what the session was given up to a time, since its turn ended by
-// then; with ids these messages alone.
-func Settle(tx *store.Tx, session string, until time.Time, ids ...string) error {
-	q := `DELETE FROM inbox_progress WHERE kind = ? AND receiver = ? AND last_at <= ?`
-	args := []any{kindDelivery, session, MS(until)}
-	if len(ids) > 0 {
-		q += ` AND msg_id IN (` + strings.TrimSuffix(strings.Repeat("?, ", len(ids)), ", ") + `)`
-		for _, id := range ids {
+// DropRows ends the rows of a kind for a receiver: those of the messages given, or with
+// none all of them.
+func DropRows(tx *store.Tx, kind plan.Kind, receiver string, messages ...string) error {
+	q, args := `DELETE FROM inbox_progress WHERE kind = ? AND receiver = ?`, []any{string(kind), receiver}
+	if len(messages) > 0 {
+		q += ` AND msg_id IN (` + strings.TrimSuffix(strings.Repeat("?, ", len(messages)), ", ") + `)`
+		for _, id := range messages {
 			args = append(args, id)
 		}
 	}
 	_, err := tx.Exec(q, args...)
 	return err
+}
+
+// Give records that the session was given a message at a time of its turn.
+func Give(tx *store.Tx, id, session string, at time.Time) error {
+	return SetRow(tx, Row{Message: id, Receiver: session, Kind: plan.KindDelivery, Stage: stageGiven, At: at})
 }
 
 // SettleMessage ends that a message was given, whoever has it.
@@ -238,32 +275,76 @@ func SettleMessage(tx *store.Tx, id string) error {
 	return err
 }
 
-// Given is a message that a session was given in a turn that has not ended.
-type Given struct {
-	ID, Session  string
-	At           time.Time
-	Organization string // the account of the message
+// SetTold records when something was told to a receiver, or not taken by it.
+func SetTold(tx *store.Tx, what, receiver string, at time.Time) error {
+	_, err := tx.Exec(`INSERT INTO inbox_told (what, receiver, at, times) VALUES (?, ?, ?, 1)
+		ON CONFLICT (what, way, receiver) DO UPDATE SET at = excluded.at, times = times + 1`, what, receiver, MS(at))
+	return err
 }
 
-// InTurn are the messages given in turns that have not ended.
-func InTurn(tx *store.Tx) ([]Given, error) {
-	rows, err := tx.Query(`SELECT p.msg_id, p.receiver, p.last_at, m.organization FROM inbox_progress p
-		JOIN inbox_messages m ON m.id = p.msg_id WHERE p.kind = ? ORDER BY p.rowid`, kindDelivery)
+// Told is when something was told last, by its receiver.
+func Told(tx *store.Tx, what string) (map[string]time.Time, error) {
+	rows, err := tx.Query(`SELECT receiver, at FROM inbox_told WHERE what = ? AND way = ''`, what)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Given
+	out := map[string]time.Time{}
 	for rows.Next() {
-		var g Given
+		var receiver string
 		var at int64
-		if err := rows.Scan(&g.ID, &g.Session, &at, &g.Organization); err != nil {
+		if err := rows.Scan(&receiver, &at); err != nil {
 			return nil, err
 		}
-		g.At = FromMS(at)
-		out = append(out, g)
+		out[receiver] = FromMS(at)
 	}
 	return out, rows.Err()
+}
+
+// ItemKey names an item of a delivery list: the folder whose list it is, "" for the
+// host's, and the item in one form.
+type ItemKey struct{ List, Item string }
+
+// Items is since when each item stands in its list.
+func Items(tx *store.Tx) (map[ItemKey]time.Time, error) {
+	rows, err := tx.Query(`SELECT list, item, since FROM inbox_items`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[ItemKey]time.Time{}
+	for rows.Next() {
+		var k ItemKey
+		var since int64
+		if err := rows.Scan(&k.List, &k.Item, &since); err != nil {
+			return nil, err
+		}
+		out[k] = FromMS(since)
+	}
+	return out, rows.Err()
+}
+
+// KeepItems has the table hold the items that stand in a list now: a new one since now,
+// one that stood there before since then.
+func KeepItems(tx *store.Tx, now time.Time, keys []ItemKey) error {
+	had, err := Items(tx)
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if _, ok := had[k]; !ok {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO inbox_items (list, item, since) VALUES (?, ?, ?)`, k.List, k.Item, MS(now)); err != nil {
+				return err
+			}
+		}
+		delete(had, k)
+	}
+	for k := range had {
+		if _, err := tx.Exec(`DELETE FROM inbox_items WHERE list = ? AND item = ?`, k.List, k.Item); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Count is the number of messages held.
@@ -326,71 +407,4 @@ func DeleteEnded(tx *store.Tx, n int, cutoff time.Time, ended ...string) (int, e
 func Remove(tx *store.Tx, id string) error {
 	_, err := tx.Exec(`DELETE FROM inbox_messages WHERE id = ?`, id)
 	return err
-}
-
-// NextExpiry is the earliest end of validity of a message in a state.
-func NextExpiry(tx *store.Tx, state string) (time.Time, bool, error) {
-	var v sql.NullInt64
-	err := tx.QueryRow(`SELECT min(m.expires_at) FROM inbox_messages m JOIN inbox_history h ON h.msg_id = m.id
-		WHERE m.expires_at IS NOT NULL AND h.state = ?`, state).Scan(&v)
-	if err != nil || !v.Valid {
-		return time.Time{}, false, err
-	}
-	return FromMS(v.Int64), true, nil
-}
-
-// OwnItems are a session's own subscription items, in order.
-func OwnItems(tx *store.Tx, session string) ([]any, error) {
-	rows, err := tx.Query(`SELECT item FROM inbox_subscriptions WHERE session = ? ORDER BY pos`, session)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []any
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			return nil, err
-		}
-		var it any
-		if json.Unmarshal([]byte(s), &it) == nil {
-			out = append(out, it)
-		}
-	}
-	return out, rows.Err()
-}
-
-// SetOwnItems replaces a session's own items.
-func SetOwnItems(tx *store.Tx, session string, items []any) error {
-	if _, err := tx.Exec(`DELETE FROM inbox_subscriptions WHERE session = ?`, session); err != nil {
-		return err
-	}
-	for i, it := range items {
-		b, err := json.Marshal(it)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`INSERT INTO inbox_subscriptions (session, pos, item) VALUES (?, ?, ?)`, session, i, string(b)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Subscribers are the sessions that keep items of their own.
-func Subscribers(tx *store.Tx) ([]string, error) {
-	rows, err := tx.Query(`SELECT DISTINCT session FROM inbox_subscriptions ORDER BY session`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var c string
-		if err := rows.Scan(&c); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
 }

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/tables"
@@ -38,12 +37,11 @@ const (
 func Messages(retention *settings.Key[time.Duration]) decl.Converter {
 	return decl.Converter{Format: store.FormatName, From: formerForm,
 		Converts: []string{"inbox_messages.kind", "inbox_messages.event", "inbox_messages.ended",
-			"inbox_messages.source_type", "inbox_messages.source_id", "inbox_messages.source_address",
 			"inbox_messages.target_type", "inbox_messages.target_address", "inbox_messages.target_session",
-			"inbox_history.state", "inbox_history.claimed_by", "inbox_history.claimed_at", "inbox_history.read_by", "inbox_progress"},
+			"inbox_history.state", "inbox_history.claimed_by", "inbox_history.claimed_at", "inbox_history.read_by", "inbox_progress", OwnTable},
 		Run: func(c decl.Conversion) error {
 			x := &run{c: c, tx: c.Tx(), now: c.Now()}
-			for _, step := range []func() error{x.readSessions, x.messages, x.byHand, x.history} {
+			for _, step := range []func() error{x.readSessions, x.messages, x.toHand, x.history} {
 				if err := step(); err != nil {
 					return fmt.Errorf("the inbox: %w", err)
 				}
@@ -63,8 +61,7 @@ type run struct {
 }
 
 type session struct {
-	address, folder, state, activity string
-	hand                             bool
+	state, activity string
 }
 
 // inTurn says whether the session's turn runs, or ended without a word of it: the
@@ -77,7 +74,7 @@ func (x *run) readSessions() error {
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
-	rows, err := x.tx.Query(`SELECT id, address, folder, state, activity, kind IN ('manual', 'by_hand') FROM sessions`)
+	rows, err := x.tx.Query(`SELECT id, state, activity FROM sessions`)
 	if err != nil {
 		return err
 	}
@@ -85,21 +82,12 @@ func (x *run) readSessions() error {
 	for rows.Next() {
 		var id string
 		var s session
-		if err := rows.Scan(&id, &s.address, &s.folder, &s.state, &s.activity, &s.hand); err != nil {
+		if err := rows.Scan(&id, &s.state, &s.activity); err != nil {
 			return err
 		}
 		x.sessions[id] = s
 	}
 	return rows.Err()
-}
-
-// named is who the session was, as the next form keeps it: the folder stands for
-// a session opened by hand, which has no address.
-func (x *run) named(id string) string {
-	if s, ok := x.sessions[id]; ok && s.hand && s.address == "" && s.folder != "" && x.host != "" {
-		return x.host + "/" + s.folder
-	}
-	return id
 }
 
 // messages gives the messages their words of now: what became of an extension's
@@ -118,17 +106,12 @@ func (x *run) messages() error {
 	return err
 }
 
-// byHand has the folder stand for a session opened by hand, as the sender and as
-// the receiver. Such a session had no address and no messages of its own.
-func (x *run) byHand() error {
+// toHand has the folder stand for a session that nestbox claude opened, as the
+// receiver: one could be written to by its id, had no address and never got the
+// message. None could write or take one, since nestbox gave it no tools.
+func (x *run) toHand() error {
 	if x.host == "" {
 		return nil
-	}
-	if _, err := x.tx.Exec(`UPDATE inbox_messages SET source_type = 'folder', source_id = ? || '/' || source_folder,
-			source_address = ? || '/' || source_folder
-		WHERE source_type = 'session' AND source_address = '' AND source_folder != '' AND source_msg_id = ''
-			AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = source_id AND s.address != '')`, x.host, x.host); err != nil {
-		return err
 	}
 	_, err := x.tx.Exec(`UPDATE inbox_messages SET target_type = 'folder', target_address = ? || '/' || target_folder, target_session = ''
 		WHERE target_type = 'session' AND target_address = '' AND target_folder != ''`, x.host)
@@ -209,18 +192,18 @@ func (x *run) status(w was, replied int64, asked answer) becomes {
 		s, known := x.sessions[w.claimedBy]
 		if !b.answered && (!known || s.state != "active" || s.inTurn()) {
 			b.state = form.StateUnread
-			b.unclaimed, b.unclaimedSession, b.unclaimedSince = messaging.BrokenOff, x.named(w.claimedBy), x.now.UnixMilli()
+			b.unclaimed, b.unclaimedSession, b.unclaimedSince = messaging.BrokenOff, w.claimedBy, x.now.UnixMilli()
 			break
 		}
-		b.state, b.session, b.ended = form.StateRead, x.named(w.claimedBy), x.now.UnixMilli()
+		b.state, b.session, b.ended = form.StateRead, w.claimedBy, x.now.UnixMilli()
 		x.kept++
 	case form.StateRead:
-		b.session, b.ended = x.named(w.haver()), x.now.UnixMilli()
+		b.session, b.ended = w.haver(), x.now.UnixMilli()
 		b.answered = replied >= w.unreadSince
 		x.kept++
 	case wasDone, wasSkipped:
 		ended = true
-		b.state, b.session = form.StateRead, x.named(w.haver())
+		b.state, b.session = form.StateRead, w.haver()
 		b.answered = replied >= w.unreadSince || w.answered()
 	default:
 		ended = true
@@ -229,7 +212,6 @@ func (x *run) status(w was, replied int64, asked answer) becomes {
 		b.ended = w.changed
 	}
 	for _, id := range w.readBy {
-		id = x.named(id)
 		if id != b.session && id != b.unclaimedSession && !slices.ContainsFunc(b.looked, func(l form.Look) bool { return l.Session == id }) {
 			b.looked = append(b.looked, form.Look{Session: id, At: time.UnixMilli(w.changed).UTC()})
 		}
@@ -250,7 +232,7 @@ func (w was) last() []form.Step {
 }
 
 // haver is the session that had the message, "" for none: the last that was
-// given it, read it or claimed it, else one that marked it done.
+// given it, read it or claimed it, else one that marked it done or skipped.
 func (w was) haver() string {
 	marked := ""
 	for _, s := range w.last() {
@@ -261,7 +243,7 @@ func (w was) haver() string {
 		case s.What == form.StepDelivered, s.State == form.StateRead, s.State == wasInProgress,
 			s.State == wasDone && (s.Note == hadWhole || strings.HasPrefix(s.Note, answeredWith)):
 			return s.By
-		case s.State == wasDone && marked == "":
+		case (s.State == wasDone || s.State == wasSkipped) && marked == "":
 			marked = s.By
 		}
 	}
@@ -344,13 +326,17 @@ func (x *run) tellKept(retention *settings.Key[time.Duration]) error {
 		return err
 	}
 	keep := retention.Get(set)
-	what := fmt.Sprintf("%d messages that sessions had read or claimed were", x.kept)
-	if x.kept == 1 {
-		what = "One message that a session had read or claimed was"
-	}
-	x.c.Changed("inbox_history", "", fmt.Sprintf("%s kept until you marked them done. Read messages are deleted after %s now "+
-		"(%s): these on %s.", what, asking.Span(keep), retention.Name(), x.now.Add(keep).Local().Format("2006-01-02")), true)
+	x.c.Changed("inbox_history", "", keptText(x.kept, spanText(keep), retention.Name(), x.now.Add(keep)), true)
 	return nil
+}
+
+// keptText tells the user what becomes of n messages that were kept for good.
+func keptText(n int, span, setting string, until time.Time) string {
+	what, these := fmt.Sprintf("%d messages that sessions had read or claimed were kept until you marked them done", n), "these"
+	if n == 1 {
+		what, these = "One message that a session had read or claimed was kept until you marked it done", "this one"
+	}
+	return fmt.Sprintf("%s. Read messages are deleted after %s now (%s): %s on %s.", what, span, setting, these, until.Local().Format("2006-01-02"))
 }
 
 // settings are the host's settings in force, as far as the key needs them.
@@ -381,4 +367,16 @@ func (x *run) settings(key decl.Key) (*settings.Set, error) {
 	}
 	set, _ := reg.Parse(nil) // what does not read has the defaults
 	return set, nil
+}
+
+// spanText writes a retention in days, or in hours where it is shorter than two.
+func spanText(d time.Duration) string {
+	n, unit := int(d.Hours()), "hour"
+	if n >= 48 {
+		n, unit = n/24, "day"
+	}
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s", n, unit)
 }

@@ -141,8 +141,8 @@ type Core interface {
 	Services() Services
 
 	// Contribute adds one of the module's contributors: StatusPart,
-	// TextPart, SpecPart, ImpactPart, SettingPart, KeepPart, BeforeHello,
-	// SessionReader, FolderReader, SubscriptionReader, TalkReader, LineTaker,
+	// TextPart, SpecPart, ImpactPart, SettingPart, SettingCheck, KeepPart, BeforeHello,
+	// SessionReader, FolderReader, DeliveryReader, TalkReader, LineTaker,
 	// ModeReader, CapabilityReader, HandReader, AccountReader, LoginReader, BootReader, OnlineReader, ExtensionReader, ReportPart,
 	// ReportAccounts or TokenCounter. Status, Text, Impact and SettingSays ask every contributor
 	// of their kind, in the order they were added.

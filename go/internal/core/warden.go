@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/installed"
 	"nestbox/internal/core/keeperlink"
 	"nestbox/internal/core/launchspec"
+	"nestbox/internal/core/opened"
 	"nestbox/internal/core/refusal"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/serverholder"
@@ -166,6 +167,7 @@ type Warden struct {
 	hello          helloState
 	impactParts    []ImpactContributor
 	settingParts   []func(key, folder string) string
+	settingChecks  []func(key, folder, was, now string) error
 	keepSink       KeepSink
 	sessionReader  func(tx *store.Tx) ([]SessionRecord, error)
 	folderReader   func(tx *store.Tx) (FolderRecords, error)
@@ -178,12 +180,12 @@ type Warden struct {
 	reportAccounts func() reportdoc.Accounts
 	tokenCounter   func(from, to time.Time) reportdoc.Count
 
-	subscriptionReader func(tx *store.Tx, session string) ([]any, error)
-	talkReader         func(tx *store.Tx, folder string) ([]Talk, error)
-	lineTaker          func(folder, mode string) bool
-	modeReader         func(folder string) string
-	capabilityReader   func(version, name string) (claudecheck.Finding, bool)
-	handReader         func(session string) (id string, service bool)
+	deliveryReader   func(folder string) Delivery
+	talkReader       func(tx *store.Tx, folder string) ([]Talk, error)
+	lineTaker        func(folder, mode string) bool
+	modeReader       func(folder string) string
+	capabilityReader func(version, name string) (claudecheck.Finding, bool)
+	handReader       func(session string) (id string, service bool)
 
 	kinds  decl.ServiceKinds
 	holds  map[ipc.Service]map[holdKey]time.Time
@@ -207,6 +209,11 @@ type Warden struct {
 	// held is the services the keeper holds by pid, kept current by the loop
 	// and read by the socket's connections and the spool's replay.
 	held atomic.Pointer[map[int]heldService]
+	// opened are the sessions that nestbox opened in Claude Code's background, which
+	// the same two read; the module that opens them writes it.
+	opened     *opened.Table
+	opener     func(opened.Request, func(opened.Session, error))
+	openedBook opened.Book
 
 	sock       *socket.Server
 	sockCancel context.CancelFunc
@@ -228,7 +235,7 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		handSubs: map[string][]subscriber[func(Signal)]{},
 		factSubs: map[facts.Fact][]subscriber[func(facts.Change)]{}, factOwner: map[facts.Fact]string{}, notifySubs: map[string][]subscriber[func(any)]{},
 		idleFns: map[string]func(ipc.Service, []byte){}, holds: map[ipc.Service]map[holdKey]time.Time{},
-		waits: map[ipc.Service][]whenidle.Wait{}, refusals: map[string]time.Time{}, signalIDs: socket.NewSignalIDs(signalIDsKept)}
+		waits: map[ipc.Service][]whenidle.Wait{}, refusals: map[string]time.Time{}, signalIDs: socket.NewSignalIDs(signalIDsKept), opened: opened.NewTable()}
 	w.plugin = o.PluginProtocol
 	if w.plugin == 0 {
 		w.plugin = api.PluginProtocol
