@@ -100,7 +100,8 @@ func (m *Module) byHand(sc stored.Setting, terminal bool) (w handWork, does bool
 	}
 	on := text == keyByHand.Text(values.ByHandOn)
 	w.want = w.now.Turned(on)
-	return w, w.now.On() != on, nil
+	// Off takes out what is left of the plugin too, such as a marketplace without it.
+	return w, w.now.On() != on || !on && w.now.Any(), nil
 }
 
 // possible refuses what the user keeps nestbox from writing, and what the Claude Code in
@@ -175,7 +176,11 @@ func (m *Module) planByHand(r change.PlanRequest, sc stored.Setting) (change.Pla
 		lines = append(lines, "Changed since: "+since)
 	}
 	lines = append(lines, m.byHandRows(w)...)
-	return change.Plan{Target: "the host", What: key + ": " + values.Change(old, now), Sentence: sentence, Lines: append(lines, byHandApplies),
+	what := key + ": " + values.Change(old, now)
+	if old == now && r.RevertOf == "" {
+		what = key + ": take out what is left of the plugin"
+	}
+	return change.Plan{Target: "the host", What: what, Sentence: sentence, Lines: append(lines, byHandApplies),
 		NeedsConfirm: true, Targets: m.byHandTargets(), Content: sc, Old: old, New: now,
 		Details: stored.SettingDetails{Own: old, Hand: &stored.HandDetails{Before: w.now}}}, nil
 }
@@ -184,6 +189,8 @@ func (m *Module) planByHand(r change.PlanRequest, sc stored.Setting) (change.Pla
 func byHandSentence(old, now, undoes string) string {
 	what := "sessions you open yourself "
 	switch {
+	case old == now && undoes == "":
+		return fmt.Sprintf("Take what is left of nestbox's plugin out of your Claude Code user settings; %s stays %s.", values.KeyByHand, values.Person(now))
 	case old == now:
 		return fmt.Sprintf("Put nestbox's plugin back into your Claude Code user settings as it was before %s; %s stays %s.", undoes, values.KeyByHand, values.Person(now))
 	case now == keyByHand.Text(values.ByHandOn):
@@ -283,6 +290,13 @@ func (m *Module) byHandPart(p *many, e *stored.Part, sc stored.Setting) (does bo
 	}
 	e.Old = stored.InJSON(own(old))
 	row := stored.Row{Key: values.KeyByHand, Old: values.Listed(old), New: values.Listed(now), When: byHandWhen}
+	switch {
+	case old != now:
+	case w.back:
+		row.New += " (as it was before)"
+	default:
+		row.Old += " (some of the plugin is left)"
+	}
 	if set := stored.TextIn(e.Set); set != nil && *set != old {
 		row.Old, row.Since = row.Old+changedSince(values.Listed(*set)), true
 	}

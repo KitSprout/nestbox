@@ -64,8 +64,9 @@ type uninstallPlan struct {
 	actions    []uninstallAction
 	// what is what the two sentences say apart from the number of services.
 	what string
-	// hand says that a purge takes nestbox's plugin out of sessions opened by hand.
-	hand bool
+	// hand says what goes of nestbox's plugin in sessions opened by hand without a
+	// question, as the sentence has it; "" for nothing.
+	hand string
 	// places are those that links of the data location lead to, which a purge
 	// leaves as they are; stays says so, a line for each.
 	places []purging.Place
@@ -99,7 +100,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 	if err := notAnotherInstalls(ctx, cfg, toActOnThis); err != nil {
 		return err
 	}
-	hand := false
+	hand := false // the user said yes to the question about it
 	var purgeSince time.Time
 	for confirmed, gaveUp := "", false; ; {
 		// The records are closed while a question stands and while a switch is
@@ -112,9 +113,6 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 		done()
 		if err != nil {
 			return err
-		}
-		if opt.Purge {
-			hand = plan.hand
 		}
 		if plan.what != confirmed { // asked again only where it is not what was said yes to
 			if yes, err := st.confirm(ctx, plan.does+"\n"+plan.kept+"\n"+plan.stays+"Continue? [y/N] "); err != nil || !yes {
@@ -134,7 +132,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 			return nil
 		}
 		if gaveUp {
-			return st.uninstall(ctx, plan, hand)
+			return st.uninstall(ctx, plan, hand || plan.hand != "")
 		}
 		changed := false
 		if opt.Purge {
@@ -156,7 +154,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 		case err != nil:
 			return err
 		case !changed:
-			return st.uninstall(ctx, plan, hand)
+			return st.uninstall(ctx, plan, hand || plan.hand != "")
 		}
 		if err := st.anotherInPlace(); err != nil {
 			return err
@@ -495,7 +493,9 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 	deletes := ""
 	if opt.Purge {
 		// What the plugin runs goes too: it is taken out without a question.
-		plan.hand = st.handPlugin().Any()
+		if st.handPlugin().Any() {
+			plan.hand = "removes nestbox's tools from sessions opened by hand"
+		}
 		data := st.tilde(lay.Data)
 		plan.places = purging.Places(lay)
 		plan.stays = purging.Says(plan.places, lay.Home)
@@ -568,6 +568,9 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		})
 		link()
 	}
+	if h := st.handPlugin(); !opt.Purge && h.Market.Present && !h.Plugin.Present { // it leads nowhere without nestbox
+		plan.hand = "removes nestbox's marketplace from your Claude Code settings"
+	}
 	services := len(cfg.Listed) + 1
 	if st.during {
 		folders := 0
@@ -602,7 +605,7 @@ func (st *state) openConfirmed(plan uninstallPlan) (done func(), err error) {
 // what it deletes. What it takes
 // back of install's own writes is not said: the person did not ask for those
 // and keeps nothing by them.
-func uninstallSentence(services int, removes []string, bootOff, handOff bool, deletes string) string {
+func uninstallSentence(services int, removes []string, bootOff bool, hand, deletes string) string {
 	stops := fmt.Sprintf("stops %d services", services)
 	if services == 1 {
 		stops = "stops 1 service"
@@ -611,8 +614,8 @@ func uninstallSentence(services int, removes []string, bootOff, handOff bool, de
 	if bootOff {
 		parts = append(parts, "turns off start at boot (asks for the administrator password)")
 	}
-	if handOff {
-		parts = append(parts, "removes nestbox's tools from sessions opened by hand")
+	if hand != "" {
+		parts = append(parts, hand)
 	}
 	head := "Uninstall nestbox: "
 	if deletes != "" {
