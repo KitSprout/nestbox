@@ -78,6 +78,20 @@ type Known interface {
 	// Reporters are the extensions whose report is turned on, with what was
 	// chosen; unread are those whose record cannot be read.
 	Reporters() (on map[string]manifest.ReportChoice, unread []string)
+	// Versions are the versions that each installed extension has.
+	Versions() []Versions
+}
+
+// Versions are those of one extension: the one in use and the one that --back goes to.
+type Versions struct {
+	Name, InUse, Previous string
+	// Unread says that its record could not be read, so that neither is known.
+	Unread bool
+	// Folder holds a folder for each version. Lock is the extension's own, which a
+	// command holds from placing a version there until its record names it; busy while
+	// one does.
+	Folder string
+	Lock   func() (release func(), busy bool, err error)
 }
 
 // Files reads the files as they are. It is asked in a worker.
