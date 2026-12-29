@@ -1,7 +1,6 @@
 package inbox_test
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +33,7 @@ func (w *world) takes(name string, kinds []string, from ...string) string {
 		}
 		s.Subscribe = append(s.Subscribe, t)
 	}
-	if err := extension.Save(lay, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/" + name}, Messages: &s}); err != nil {
+	if err := coretest.SaveExtension(lay, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/" + name}, Messages: &s}); err != nil {
 		w.t.Fatal(err)
 	}
 	core.Extensions(w.c).Changed(name)
@@ -190,7 +189,7 @@ func TestAnItemThatFailsTwiceIsFailedCountedAndShownUntilItIsMarked(t *testing.T
 	if w.state(id) != "failed" || w.next(id) != "" {
 		t.Fatalf("after two: %s %q", w.state(id), w.next(id))
 	}
-	failure := func() string { b, _ := os.ReadFile(w.c.Layout().ExtensionFailure("ci")); return string(b) }
+	failure := func() string { r, _ := coretest.ExtensionRow(w.c.Layout(), "ci"); return r.Failure }
 	if !strings.Contains(failure(), "no token") || w.host("unread_messages").(map[string]any)["count"] != 1 {
 		t.Fatalf("failure %q, status %v", failure(), w.host("unread_messages"))
 	}
@@ -281,7 +280,7 @@ func TestAnItemExpiresIsNotClaimedAndIsTakenBackWithItsExtension(t *testing.T) {
 		t.Fatalf("after a week: %s", s)
 	}
 	id = w.mustSend("a", "extension:ci", "two")
-	if err := extension.Remove(w.c.Layout(), "ci"); err != nil {
+	if err := coretest.RemoveExtension(w.c.Layout(), "ci"); err != nil {
 		t.Fatal(err)
 	}
 	w.changed("ci")
@@ -460,7 +459,7 @@ func TestTheProblemOfAnExtensionGoesWithItsLastFailedItemAndAnUnreadableRecordTa
 	}
 	w.ends = func(handover.Task) extension.Outcome { return extension.Outcome{Reason: "offline"} }
 	id = w.mustSend("a", "extension:ci", "two")
-	if err := os.WriteFile(w.c.Layout().ExtensionRecord("ci"), []byte("{"), 0o600); err != nil {
+	if err := coretest.ChangeExtension(w.c.Layout(), "ci", func(r *extension.Row) { r.Unread = "its record cannot be read" }); err != nil {
 		t.Fatal(err)
 	}
 	w.changed("ci")
@@ -505,20 +504,20 @@ func TestAnExtensionThatTakesNoMessagesAnyMoreHasNoProblemWithThem(t *testing.T)
 	}
 	w.mustSend("a", "extension:ci", "one")
 	w.h.Advance(time.Minute)
-	if _, err := os.Stat(w.c.Layout().ExtensionFailure("ci")); err != nil {
-		t.Fatalf("no failure to take back: %v", err)
+	if r, _ := coretest.ExtensionRow(w.c.Layout(), "ci"); r.Failure == "" {
+		t.Fatal("no failure to take back")
 	}
-	if err := extension.Save(w.c.Layout(), "ci", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/ci"}}); err != nil {
+	if err := coretest.SaveExtension(w.c.Layout(), "ci", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/ci"}}); err != nil {
 		t.Fatal(err)
 	}
 	w.changed("ci")
-	if b, err := os.ReadFile(w.c.Layout().ExtensionFailure("ci")); err == nil {
-		t.Fatalf("the failure stays: %s", b)
+	if r, _ := coretest.ExtensionRow(w.c.Layout(), "ci"); r.Failure != "" {
+		t.Fatalf("the failure stays: %s", r.Failure)
 	}
 }
 
-// Nobody told of the removal: a session's message to the extension asks its files
-// first, so that nothing is written for one that is gone.
+// Nobody told of the removal: a session's message to the extension has its row
+// read first, so that nothing is written for one that is gone.
 func TestAMessageToAnExtensionRemovedByHandIsRefused(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
@@ -531,7 +530,7 @@ func TestAMessageToAnExtensionRemovedByHandIsRefused(t *testing.T) {
 	if e := send(); e != nil {
 		t.Fatalf("while it is there: %v", e)
 	}
-	if err := os.RemoveAll(w.c.Layout().Extension("ci")); err != nil {
+	if err := coretest.RemoveExtension(w.c.Layout(), "ci"); err != nil {
 		t.Fatal(err)
 	}
 	if e := send(); e == nil || !strings.Contains(e.Message, "No installed extension ci takes messages") {

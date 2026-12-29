@@ -29,10 +29,10 @@ func TestAPreparedExtensionRunsWithItsEnvironment(t *testing.T) {
 	rec := Record{Source: Source{Kind: FromFolder, Address: dir}}
 	open := func() *Installed {
 		t.Helper()
-		if err := Save(lay, "demo", rec); err != nil {
+		if err := save(lay, "demo", rec); err != nil {
 			t.Fatal(err)
 		}
-		x, err := Open(lay, manifest.ThisHost("0.3.0"), "demo")
+		x, err := open(lay, manifest.ThisHost("0.3.0"), "demo")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,7 +118,7 @@ func TestASetupsOutputsAreOne(t *testing.T) {
 func TestAnUpdateOfAVersionChangedMeanwhilePlacesNothing(t *testing.T) {
 	home := t.TempDir()
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	if err := Save(lay, "demo", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.1.0", Previous: "1.0.0"}); err != nil {
+	if err := save(lay, "demo", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.1.0", Previous: "1.0.0"}); err != nil {
 		t.Fatal(err)
 	}
 	inUse := filepath.Join(lay.ExtensionVersion("demo", "1.1.0"), "in-use")
@@ -130,8 +130,8 @@ func TestAnUpdateOfAVersionChangedMeanwhilePlacesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := Steps{Lay: lay, Clock: clock.Real(), Host: manifest.ThisHost("0.3.0"), Out: &strings.Builder{}}
-	err = s.Update("demo", Record{Version: "1.0.0"}, m, "1.0.0", &Fetched{Version: "1.1.0", Dir: fetched})
+	s := Steps{Lay: lay, Rows: rowsOf(lay), Clock: clock.Real(), Host: manifest.ThisHost("0.3.0"), Out: &strings.Builder{}}
+	err = s.Update("demo", Record{Version: "1.0.0"}, m, 7, &Fetched{Version: "1.1.0", Dir: fetched})
 	if !errors.Is(err, ErrChanged) {
 		t.Errorf("update: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestAnUpdateOfAVersionChangedMeanwhilePlacesNothing(t *testing.T) {
 func TestAnUpdateWhoseServiceCannotBeStoppedChangesNothing(t *testing.T) {
 	home := t.TempDir()
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	if err := Save(lay, "demo", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.1.0", Previous: "1.0.0"}); err != nil {
+	if err := save(lay, "demo", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.1.0", Previous: "1.0.0"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(lay.ExtensionData("demo"), 0o700); err != nil {
@@ -156,16 +156,16 @@ func TestAnUpdateWhoseServiceCannotBeStoppedChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	stopped := ""
-	s := Steps{Lay: lay, Clock: clock.Real(), Host: manifest.ThisHost("0.3.0"), Out: &strings.Builder{},
+	s := Steps{Lay: lay, Rows: rowsOf(lay), Clock: clock.Real(), Host: manifest.ThisHost("0.3.0"), Out: &strings.Builder{},
 		BeforeData: func(name string) error {
 			stopped = name
 			return errors.New("its background service could not be stopped")
 		}}
-	err = s.Update("demo", Record{Version: "1.0.0"}, m, "1.1.0", nil)
+	err = s.Update("demo", Record{Version: "1.0.0"}, m, 1, nil)
 	if err == nil || stopped != "demo" {
 		t.Fatalf("update: %v (stopped %q)", err, stopped)
 	}
-	if b, _ := os.ReadFile(lay.ExtensionRecord("demo")); recordVersion(b) != "1.1.0" {
+	if b := version(lay, "demo"); b != "1.1.0" {
 		t.Error("the version in use changed")
 	}
 	if _, err := os.Stat(lay.ExtensionDataPrev("demo")); !os.IsNotExist(err) {

@@ -34,6 +34,7 @@ import (
 //	        hand edit is its text in the new form
 //	files   for each settings file the values after the conversion, key by key
 //	new     the files that the conversion adds
+//	dropped the files whose content is in the database after it; no other goes
 //	copies  files that it adds with the content that a file had before
 //
 // A form that a converter changes is changed in its table's entry alone: its
@@ -46,6 +47,7 @@ type expectation struct {
 	Changes map[string]changeExpect `json:"changes,omitempty"`
 	Files   map[string]fileExpect   `json:"files"`
 	New     []string                `json:"new,omitempty"`
+	Dropped []string                `json:"dropped,omitempty"`
 	Copies  map[string]string       `json:"copies,omitempty"` // a pattern for the new file: the file whose content it has
 }
 
@@ -173,6 +175,15 @@ func TestTheDataOfEachReleaseIsConvertedAsWrittenAndPutBack(t *testing.T) {
 				if _, ok := after[p]; !ok {
 					t.Errorf("the conversion made no %s", p)
 				}
+			}
+			var gone []string
+			for _, p := range slices.Sorted(maps.Keys(files)) {
+				if _, ok := after[p]; !ok {
+					gone = append(gone, p)
+				}
+			}
+			if !slices.Equal(gone, want.Dropped) {
+				t.Errorf("gone after the conversion: %q, want %q", gone, want.Dropped)
 			}
 			for pattern, old := range want.Copies {
 				var found []string
@@ -615,7 +626,8 @@ func TestWriteTheExpectationOfARelease(t *testing.T) {
 		want.Copies["state/confirmed/"+name+".toml.form-1"] = "state/confirmed/" + name + ".toml"
 	}
 	if _, err := os.Stat(filepath.Join(releasesDir, version, "expect.json")); err == nil {
-		want.Changes = readExpectation(t, version).Changes // written by hand
+		was := readExpectation(t, version) // written by hand
+		want.Changes, want.Dropped = was.Changes, was.Dropped
 	}
 	out, err := json.MarshalIndent(want, "", "  ")
 	if err != nil {

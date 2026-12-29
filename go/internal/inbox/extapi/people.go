@@ -1,7 +1,6 @@
 package extapi
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -43,7 +42,6 @@ func Start(c core.Core, side Side) {
 	c.Handle(extension.OpAPIProgress, s.progressOp)
 	c.Handle(extension.OpDelivery, s.deliveryOp)
 	c.Handle(OpTargets, s.targetsOp)
-	core.Extensions(c).CountTargets(s.count)
 }
 
 func badArgs(call *core.Call, format string, a ...any) {
@@ -55,67 +53,6 @@ func Inboxes(known installed.Known) []extension.InboxExtension {
 	return slices.DeleteFunc(known.Inboxes(), func(x extension.InboxExtension) bool {
 		return !x.Inbox.Carries(manifest.KindPerson)
 	})
-}
-
-func foldersText(f []string) string {
-	if len(f) == 0 {
-		return ""
-	}
-	b, _ := json.Marshal(f)
-	return string(b)
-}
-
-// ReplacePeople puts the list of the extension name in place of its earlier
-// one.
-func ReplacePeople(tx *store.Tx, name string, people []extension.Person) error {
-	if _, err := tx.Exec(`DELETE FROM extension_people WHERE extension = ?`, name); err != nil {
-		return err
-	}
-	for i, p := range people {
-		if _, err := tx.Exec(`INSERT INTO extension_people (extension, pos, name, title, folders) VALUES (?, ?, ?, ?, ?)`,
-			name, i, p.Name, p.Title, foldersText(p.Folders)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Registered are the people of each extension, by its name.
-func Registered(tx *store.Tx) (map[string][]extension.Person, error) {
-	rows, err := tx.Query(`SELECT extension, name, title, folders FROM extension_people ORDER BY extension, pos`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string][]extension.Person{}
-	for rows.Next() {
-		var ext, folders string
-		var p extension.Person
-		if err := rows.Scan(&ext, &p.Name, &p.Title, &folders); err != nil {
-			return nil, err
-		}
-		if folders != "" {
-			_ = json.Unmarshal([]byte(folders), &p.Folders)
-		}
-		out[ext] = append(out[ext], p)
-	}
-	return out, rows.Err()
-}
-
-// count is how many targets each extension registered, by their scheme.
-func (s *service) count() map[string]map[string]int {
-	out := map[string]map[string]int{}
-	err := s.c.Tx(func(tx *store.Tx) error {
-		all, err := Registered(tx)
-		for name, people := range all {
-			out[name] = map[string]int{manifest.KindPerson: len(people)}
-		}
-		return err
-	})
-	if err != nil {
-		s.c.Log().WarnErr("inbox.people", logx.Code(err, "db_read"), "the people could not be counted")
-	}
-	return out
 }
 
 // peopleOp takes an inbox extension's list of people.
@@ -175,7 +112,13 @@ func (s *service) people(call *core.Call, a extension.PeopleArgs) {
 		}
 		seen[p.Name] = true
 	}
-	if err := s.c.Tx(func(tx *store.Tx) error { return ReplacePeople(tx, a.From, a.People) }); err != nil {
+	var people []extension.Target
+	for _, p := range a.People {
+		people = append(people, extension.Target{Scheme: manifest.KindPerson, Name: p.Name, Title: p.Title, Folders: p.Folders})
+	}
+	if err := s.c.Tx(func(tx *store.Tx) error {
+		return core.Extensions(s.c).SetTargets(tx, a.From, manifest.KindPerson, people)
+	}); err != nil {
 		call.FailErr(logx.Code(err, "db_write"))
 		return
 	}
@@ -272,7 +215,7 @@ func (s *service) targetsOp(call *core.Call) {
 
 func (s *service) targets(call *core.Call, listed []extension.Listed) {
 	out := TargetsReply{Host: s.c.Host(), Extensions: []TargetsCarrier{}, Rows: []TargetRow{}}
-	var all map[string][]extension.Person
+	var all map[string][]extension.Target
 	list := Inboxes(core.Extensions(s.c))
 	err := s.c.Tx(func(tx *store.Tx) error {
 		folders, err := s.side.Folders(tx)
@@ -285,7 +228,7 @@ func (s *service) targets(call *core.Call, listed []extension.Listed) {
 		if len(list) == 0 {
 			return nil
 		}
-		all, err = Registered(tx)
+		all, err = core.Extensions(s.c).Targets(tx)
 		return err
 	})
 	if err != nil {
@@ -305,6 +248,9 @@ func (s *service) targets(call *core.Call, listed []extension.Listed) {
 		out.Extensions = append(out.Extensions, c)
 		via := x.Name
 		for _, p := range all[x.Name] {
+			if p.Scheme != manifest.KindPerson {
+				continue
+			}
 			var title *string
 			if p.Title != "" {
 				t := p.Title
@@ -346,9 +292,10 @@ func PersonOf(p *extension.PersonInput) *Person {
 		Host: opt(p.Host), SentAt: opt(p.SentAt)}
 }
 
-// Find is the inbox extension of list that registered the person name, as
+// Find is the inbox extension among those installed that registered the person name, as
 // to names them; else the reason and the sentence of the refusal.
-func Find(tx *store.Tx, list []extension.InboxExtension, name, to string) (x extension.InboxExtension, reason, why string) {
+func Find(tx *store.Tx, known installed.Extensions, name, to string) (x extension.InboxExtension, reason, why string) {
+	list := Inboxes(known)
 	if len(list) == 0 {
 		return x, "target_unknown", fmt.Sprintf("This host has no folder or session %s; nothing was sent.", to)
 	}
@@ -357,13 +304,15 @@ func Find(tx *store.Tx, list []extension.InboxExtension, name, to string) (x ext
 	if manifest.CheckPersonName(name) != nil {
 		return x, "target_unknown", unknown
 	}
-	all, err := Registered(tx)
+	all, err := known.Targets(tx)
 	if err != nil {
 		return x, "target_unknown", "The people cannot be read; nothing was sent."
 	}
 	var found []string
 	for _, e := range list {
-		if slices.ContainsFunc(all[e.Name], func(p extension.Person) bool { return p.Name == name }) {
+		if slices.ContainsFunc(all[e.Name], func(t extension.Target) bool {
+			return t.Scheme == manifest.KindPerson && t.Name == name
+		}) {
 			found, x = append(found, e.Name), e
 		}
 	}

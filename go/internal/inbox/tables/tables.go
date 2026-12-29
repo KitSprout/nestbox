@@ -18,7 +18,7 @@ import (
 
 // Declare declares the inbox's tables and their migrations.
 func Declare(d *decl.Decl) {
-	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions", "inbox_progress", "inbox_items", "inbox_told", "extension_people")
+	d.Table("inbox_messages", "inbox_history", "inbox_subscriptions", "inbox_progress", "inbox_items", "inbox_told")
 	d.Migration(Migrations...)
 }
 
@@ -86,8 +86,8 @@ ALTER TABLE inbox_messages ADD COLUMN ended TEXT NOT NULL DEFAULT '';`},
 	// sender, who wrote it, and group_name, the group it was sent to), and the
 	// account it belongs to. Of its status: the session that has it, since when
 	// its retention counts, why no session gets it by itself, who looked at it,
-	// whether it was answered. The people each inbox extension registered; since
-	// when an item stands in a delivery list; what a session or the host was told.
+	// whether it was answered. Since when an item stands in a delivery list; what a
+	// session or the host was told.
 	{Version: 3, SQL: `
 ALTER TABLE inbox_messages ADD COLUMN handling TEXT NOT NULL DEFAULT '';
 ALTER TABLE inbox_messages ADD COLUMN via TEXT NOT NULL DEFAULT '';
@@ -104,15 +104,6 @@ ALTER TABLE inbox_history ADD COLUMN unclaimed_since INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE inbox_history ADD COLUMN looked TEXT NOT NULL DEFAULT '';
 ALTER TABLE inbox_history ADD COLUMN answered INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE inbox_history ADD COLUMN remote TEXT NOT NULL DEFAULT '';
-CREATE TABLE extension_people (
-	extension TEXT NOT NULL,
-	pos INTEGER NOT NULL,
-	name TEXT NOT NULL,
-	title TEXT NOT NULL DEFAULT '',
-	folders TEXT NOT NULL DEFAULT '',
-	PRIMARY KEY (extension, pos)
-);
-CREATE INDEX extension_people_name ON extension_people (name);
 CREATE TABLE inbox_items (
 	list TEXT NOT NULL,
 	item TEXT NOT NULL,

@@ -2,24 +2,36 @@ package extensions
 
 import (
 	"context"
+	"maps"
 	"slices"
+	"sync/atomic"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
+	servicelog "nestbox/internal/core/services"
 	"nestbox/internal/extension"
+	"nestbox/internal/extensions/tables"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
+	"nestbox/internal/store"
 )
 
-// files reads the extensions' files as they are; it is asked in a worker, and in
-// the loop at a change alone.
+// files reads the extensions' files as they are, for the rows that the module keeps; it
+// is asked in a worker, and in the loop at a change alone.
 type files struct {
 	lay     layout.Layout
 	version string
 	clk     clock.Clock
+	// rows are the rows as they are now, also for a worker that looks later.
+	rows *atomic.Pointer[map[string]extension.Row]
+}
+
+func (f files) row(name string) (extension.Row, bool) {
+	r, ok := (*f.rows.Load())[name]
+	return r, ok
 }
 
 // host is this host to an extension that runs with the environment env. While
@@ -34,28 +46,29 @@ func (f files) host(env []string) manifest.Host {
 	return h
 }
 
-// read reads the extension name, every one for "".
-func (f files) read(name string, env []string) ([]*extension.Installed, error) {
-	if name == "" {
-		return extension.ReadAll(f.lay, f.host(env))
+// read reads the extension name, every one for "", by their names.
+func (f files) read(name string, env []string) []*extension.Installed {
+	var out []*extension.Installed
+	rows, h := *f.rows.Load(), f.host(env)
+	for _, n := range slices.Sorted(maps.Keys(rows)) {
+		if name == "" || n == name {
+			out = append(out, extension.Look(f.lay, h, n, rows[n]))
+		}
 	}
-	x, err := extension.Open(f.lay, f.host(env), name)
-	if err != nil {
-		return nil, nil // it is not installed
-	}
-	return []*extension.Installed{x}, nil
+	return out
 }
 
 func (f files) Hand(ctx context.Context, h extension.Handing, environ []string) extension.Outcome {
-	return h.Do(ctx, f.lay, f.version, f.clk, environ)
+	return h.Do(ctx, f.lay, f.row, f.version, f.clk, environ)
 }
 
-func (f files) Clashes(words []string) []string { return extension.Clashes(f.lay, words) }
+func (f files) Clashes(words []string) []string {
+	return extension.Clashes(slices.Collect(maps.Keys(*f.rows.Load())), words)
+}
 
 func (f files) Found() []installed.Found {
 	var out []installed.Found
-	list, _ := f.read("", nil)
-	for _, x := range list {
+	for _, x := range f.read("", nil) {
 		e := installed.Found{Name: x.Name, Version: x.Record.Version, Dir: x.Dir, Problem: x.Problem}
 		if x.Record.Source.Kind == extension.FromFolder {
 			e.InPlace = x.Record.Source.Address
@@ -68,8 +81,8 @@ func (f files) Found() []installed.Found {
 	return out
 }
 
-// book is what the warden knows of the installed extensions: their records and
-// manifests as they were read last. They are read when the warden starts, at each
+// book is what the warden knows of the installed extensions: their rows, which it alone
+// writes, and their manifests as they were read last. These are read when the warden starts, at each
 // change that a command tells of, and in a worker before a question from outside
 // is answered, which is how an extension changed by hand is seen.
 type book struct {
@@ -78,39 +91,79 @@ type book struct {
 	list []*extension.Installed // by their names
 	// reads counts the readings begun; whole is the one that list is of, and one
 	// the later ones of a single extension, by its name. What an earlier reading
-	// found never takes the place of a later one's. While whole is 0 their folder
-	// could not be listed yet, and nothing is known.
+	// found never takes the place of a later one's. While whole is 0 their rows
+	// could not be read yet, and nothing is known.
 	reads, whole int
 	one          map[string]int
-	// targets counts the targets registered, by the extension and the scheme, and
-	// takes says what the service of an extension takes.
-	targets func() map[string]map[string]int
-	takes   func(name string) (memoryMB, logsMB int64)
+	// takes says what the service of an extension takes, and report how far the report of
+	// the host is with one.
+	takes  func(name string) (memoryMB, logsMB int64)
+	report func(name string) extension.ReportNote
 }
 
 // Reader reads the installed extensions and gives the answers about them.
 func Reader(c core.Core) installed.Extensions { return newBook(c) }
 
 func newBook(c core.Core) *book {
-	b := &book{files: files{c.Layout(), c.Version(), c.Clock()}, c: c, one: map[string]int{}}
+	b := &book{files: files{c.Layout(), c.Version(), c.Clock(), &atomic.Pointer[map[string]extension.Row]{}}, c: c, one: map[string]int{}}
+	b.rows.Store(&map[string]extension.Row{})
 	b.readNow()
 	return b
+}
+
+// loadRows reads the rows. Where they cannot be read what was known before stays.
+func (b *book) loadRows() error {
+	err := b.c.Tx(func(tx *store.Tx) error {
+		rows, err := tables.Load(tx)
+		if err == nil {
+			b.rows.Store(&rows)
+		}
+		return err
+	})
+	if err != nil {
+		err = logx.Code(err, "db_read")
+		b.c.Log().WarnErr("extensions.read", err, "the installed extensions could not be read")
+	}
+	return err
 }
 
 // readNow reads every extension at once, in the loop.
 func (b *book) readNow() {
 	b.reads++
-	found, err := b.read("", nil)
-	if err != nil {
-		b.unread(err)
-		return
+	if b.loadRows() == nil {
+		b.take("", b.reads, b.read("", nil))
 	}
-	b.take("", b.reads, found)
 }
 
-// unread notes a reading that failed: what was known before stays.
-func (b *book) unread(err error) {
-	b.c.Log().WarnErr("extensions.read", logx.Code(err, "file_read"), "the installed extensions could not be read")
+// keep writes the row of the extension name as change makes it, and nothing where none
+// is installed.
+func (b *book) keep(name string, change func(*extension.Row)) error {
+	r, ok := b.row(name)
+	if !ok {
+		return nil
+	}
+	change(&r)
+	if err := b.c.Tx(func(tx *store.Tx) error { return tables.Save(tx, name, r) }); err != nil {
+		return logx.Code(err, "db_write")
+	}
+	b.put(name, &r)
+	return nil
+}
+
+// put has the row of the extension name in place of the one before, nil for none any
+// more, and what is known of it by its manifest as it was read last.
+func (b *book) put(name string, r *extension.Row) {
+	rows := maps.Clone(*b.rows.Load())
+	if delete(rows, name); r != nil {
+		rows[name] = *r
+	}
+	b.rows.Store(&rows)
+	if x := b.of(name); x != nil && r != nil {
+		next := *x
+		next.Failure = r.Failure
+		b.list = slices.Clone(b.list)
+		b.list[slices.Index(b.list, x)] = &next
+	}
 }
 
 // take takes what the reading n found: of the extension name, of every one for "".
@@ -150,19 +203,48 @@ type asked struct {
 }
 
 func (b *book) Fresh(name string, then func()) {
-	reading(b, name, nil, func([]*extension.Installed, manifest.Host) struct{} { return struct{}{} }, func(struct{}, error) { then() })
+	reading(b, name, nil, nil, func([]*extension.Installed, manifest.Host) struct{} { return struct{}{} }, func(struct{}, error) { then() })
 }
 
 // Listed adds to what the files say what the warden knows beside them.
 func (b *book) Listed(name string, then func([]extension.Listed, error)) {
 	env, _ := b.c.Facts().Environ()
-	reading(b, name, env, func(found []*extension.Installed, h manifest.Host) []extension.Listed {
+	reading(b, name, env, b.stands(), func(found []*extension.Installed, h manifest.Host) []extension.Listed {
 		return extension.ListAll(found, h).Rows
 	}, func(rows []extension.Listed, err error) {
 		b.figures(rows)
 		b.registered(rows)
 		then(rows, err)
 	})
+}
+
+// stands is how each extension stands by what the keeper, the record of its service and
+// the module of the reports say.
+func (b *book) stands() map[string]extension.Stand {
+	out := map[string]extension.Stand{}
+	for name := range *b.rows.Load() {
+		of, st := ipc.Extension(name), extension.Stand{}
+		if sp, ok := b.c.Facts().Service(of); ok {
+			st.Service.State, st.Service.Since = sp.State, sp.Since
+		}
+		if record, ok := b.c.Services().Record(of); ok {
+			st.Service.Ends = record.ShortEnds
+			if !record.Ended.IsZero() {
+				st.Service.LastEnd = &extension.RunEnd{At: record.Ended, ExitCode: record.ExitCode}
+			}
+			if st.Service.State == ipc.StateRunning && !record.Started.IsZero() {
+				st.Service.Since = record.Started
+			}
+		}
+		if st.Service.State != ipc.StateRunning {
+			st.Service.WaitsFor = b.c.Facts().WaitsFor(of)
+		}
+		if b.report != nil {
+			st.Report = b.report(name)
+		}
+		out[name] = st
+	}
+	return out
 }
 
 // figures adds how a background service did and what it takes.
@@ -198,42 +280,64 @@ func known(mb int64) *int64 {
 
 // registered adds how many targets each inbox extension has.
 func (b *book) registered(rows []extension.Listed) {
-	if b.targets == nil || !slices.ContainsFunc(rows, func(x extension.Listed) bool { return x.Inbox != nil }) {
+	if !slices.ContainsFunc(rows, func(x extension.Listed) bool { return x.Inbox != nil }) {
 		return
 	}
-	of := b.targets()
+	of := map[string][]extension.Target{}
+	if err := b.c.Tx(func(tx *store.Tx) (err error) { of, err = b.Targets(tx); return }); err != nil {
+		b.c.Log().WarnErr("extensions.targets", logx.Code(err, "db_read"), "the targets of the extensions could not be counted")
+	}
 	for _, x := range rows {
 		if x.Inbox == nil {
 			continue
 		}
 		for i := range x.Inbox.Schemes {
-			x.Inbox.Schemes[i].Targets = of[x.Name][x.Inbox.Schemes[i].Scheme]
+			for _, t := range of[x.Name] {
+				if t.Scheme == x.Inbox.Schemes[i].Scheme {
+					x.Inbox.Schemes[i].Targets++
+				}
+			}
 		}
 	}
 }
 
+func (b *book) Targets(tx *store.Tx) (map[string][]extension.Target, error) {
+	return tables.Targets(tx)
+}
+
+func (b *book) SetTargets(tx *store.Tx, name, scheme string, targets []extension.Target) error {
+	return tables.SetTargets(tx, name, scheme, targets)
+}
+
 func (b *book) ServicesTake(of func(name string) (memoryMB, logsMB int64)) { b.takes = of }
 
-func (b *book) CountTargets(of func() map[string]map[string]int) { b.targets = of }
+func (b *book) ReportsStand(of func(name string) extension.ReportNote) { b.report = of }
+
+// linesMax bounds what is read of the end of a service's log for its last lines.
+const linesMax = 16 << 10
 
 // reading reads the extension name, or every one, in a worker, for programs that
-// run with env, makes something of what it found there, and gives that to then in
-// the loop once the book has what was read. The error says that it
-// could not be read, and what was known before stays.
-func reading[T any](b *book, name string, env []string, make func([]*extension.Installed, manifest.Host) T, then func(T, error)) {
+// run with env, each with how it stands, makes something of what it found there, and
+// gives that to then in the loop once the book has what was read. The error says that
+// the rows could not be read, and what was known before stays.
+func reading[T any](b *book, name string, env []string, stands map[string]extension.Stand, make func([]*extension.Installed, manifest.Host) T, then func(T, error)) {
 	type read struct {
 		found []*extension.Installed
 		made  T
 	}
+	err := b.loadRows()
 	b.reads++
 	n := b.reads
 	core.Go(b.c, "extensions.read", 0, asked{b.files, name, env}, func(_ context.Context, a asked) (read, error) {
-		found, err := a.read(a.name, a.env)
-		return read{found, make(found, a.host(a.env))}, err
-	}, func(r read, err error) {
-		if err != nil {
-			b.unread(err)
-		} else {
+		found := a.read(a.name, a.env)
+		for _, x := range found {
+			if x.Stand = stands[x.Name]; x.KeepsEnding() {
+				x.Stand.Service.Lines = extension.Lines(servicelog.LastRun(a.lay.ServiceLog(ipc.Extension(x.Name).Parts()), linesMax))
+			}
+		}
+		return read{found, make(found, a.host(a.env))}, nil
+	}, func(r read, _ error) {
+		if err == nil {
 			b.take(name, n, r.found)
 		}
 		then(r.made, err)
@@ -298,11 +402,19 @@ func (b *book) Reporters() (on map[string]manifest.ReportChoice, unread []string
 }
 
 func (b *book) NoteFailure(name, reason string) error {
-	return extension.NoteFailure(b.lay, name, reason)
+	if r, ok := b.row(name); !ok || r.Failure == reason {
+		return nil
+	}
+	return b.keep(name, func(r *extension.Row) { r.Failure = reason })
 }
 
-func (b *book) Failing() []string { return extension.Failing(b.lay) }
-
-func (b *book) NoteReport(name string, n extension.ReportNote) error {
-	return extension.NoteReport(b.lay, name, n)
+func (b *book) Failing() []string {
+	var out []string
+	for name, r := range *b.rows.Load() {
+		if r.Failure != "" {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }

@@ -1,14 +1,12 @@
 package extension
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
@@ -18,8 +16,9 @@ import (
 // only once whole, then the record is switched with rec's settings and
 // ticks, then the version before the one that ran is removed. One previous
 // version and one data.prev are kept; if a step fails, the data.prev there
-// was stays. env is the entry of the environment version was prepared with.
-func Advance(lay layout.Layout, name string, rec Record, version, env string) (Record, error) {
+// was stays. env is the entry of the environment version was prepared with, and write
+// has the record written.
+func Advance(lay layout.Layout, name string, rec Record, version, env string, write func(Record) error) (Record, error) {
 	prev := lay.ExtensionDataPrev(name)
 	fresh, old := prev+".new", prev+".old"
 	if err := errors.Join(os.RemoveAll(fresh), os.RemoveAll(old)); err != nil {
@@ -43,7 +42,7 @@ func Advance(lay layout.Layout, name string, rec Record, version, env string) (R
 	next := rec
 	next.Previous, next.Version = rec.Version, version
 	next.PreviousEnvironment, next.Environment = rec.Environment, env
-	if err := Save(lay, name, next); err != nil {
+	if err := write(next); err != nil {
 		return rec, errors.Join(err, os.RemoveAll(prev), renameIfThere(old, prev))
 	}
 	_ = os.RemoveAll(old) // only space is lost if it stays
@@ -54,12 +53,16 @@ func Advance(lay layout.Layout, name string, rec Record, version, env string) (R
 }
 
 // Back makes the previous version and data.prev current again, and the
-// current ones previous, with rec's settings and ticks.
-func Back(lay layout.Layout, name string, rec Record) (Record, error) {
+// current ones previous, with rec's settings and ticks; write has the record written.
+func Back(lay layout.Layout, name string, rec Record, write func(Record) error) (Record, error) {
 	data, prev := lay.ExtensionData(name), lay.ExtensionDataPrev(name)
-	swap := filepath.Join(lay.Extension(name), "data.swap")
-	if err := os.RemoveAll(swap); err != nil {
-		return rec, err
+	swap := foldersOf(lay, name).swap
+	if there(swap) { // of a step that was cut off: it can be the only copy
+		if done, err := SettleData(lay, name, LeftBefore); err != nil {
+			return rec, err
+		} else if !done {
+			return rec, errors.New(unsettledText(lay, name))
+		}
 	}
 	if err := renameIfThere(data, swap); err != nil {
 		return rec, err
@@ -72,7 +75,7 @@ func Back(lay layout.Layout, name string, rec Record) (Record, error) {
 	}
 	rec.Version, rec.Previous = rec.Previous, rec.Version
 	rec.Environment, rec.PreviousEnvironment = rec.PreviousEnvironment, rec.Environment
-	if err := Save(lay, name, rec); err != nil { // the data as it was
+	if err := write(rec); err != nil { // the data as it was
 		return rec, errors.Join(err, renameIfThere(data, swap), renameIfThere(prev, data), renameIfThere(swap, prev))
 	}
 	return rec, nil
@@ -133,10 +136,11 @@ func before(lay layout.Layout, name, version string) string {
 }
 
 // settle ends what a step left of the versions it replaced, one that was cut off
-// too: where the record names the version, the step was done and the folder
-// before it goes; else that is put back. The caller holds the extension's own
+// too: where version is the one in use, the step was done and the folder
+// before it goes; else that is put back. unread says why the version in use is not
+// known. The caller holds the extension's own
 // lock. An error says where a folder that could not be put back is.
-func settle(lay layout.Layout, name string) error {
+func settle(lay layout.Layout, name, version string, unread error) error {
 	entries, err := os.ReadDir(lay.ExtensionVersion(name, ""))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -144,35 +148,26 @@ func settle(lay layout.Layout, name string) error {
 		}
 		return err
 	}
-	// Without a record nothing is in use. One that cannot be read says nothing,
-	// and then a folder could take the place of the one in use.
-	var record Record
-	b, rerr := os.ReadFile(lay.ExtensionRecord(name))
-	if rerr == nil {
-		rerr = json.Unmarshal(b, &record)
-	} else if errors.Is(rerr, os.ErrNotExist) {
-		rerr = nil
-	}
 	var errs []error
 	for _, e := range entries {
 		at := lay.ExtensionVersion(name, e.Name())
 		if strings.HasPrefix(e.Name(), unusedPrefix) {
 			removeTree(at)
 		}
-		version, ok := strings.CutPrefix(e.Name(), beforePrefix)
+		of, ok := strings.CutPrefix(e.Name(), beforePrefix)
 		if !ok {
 			continue
 		}
-		if rerr != nil {
-			errs = append(errs, fmt.Errorf("its version %s is kept in %s, since its record cannot be read: %w", version, at, rerr))
+		if unread != nil {
+			errs = append(errs, fmt.Errorf("its version %s is kept in %s, since its record cannot be read: %w", of, at, unread))
 			continue
 		}
-		if version == record.Version {
+		if of == version {
 			removeTree(at)
 			continue
 		}
-		if err := unplace(lay, name, version); err != nil {
-			errs = append(errs, fmt.Errorf("its version %s is kept in %s and could not be put back: %w", version, at, err))
+		if err := unplace(lay, name, of); err != nil {
+			errs = append(errs, fmt.Errorf("its version %s is kept in %s and could not be put back: %w", of, at, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -211,18 +206,4 @@ func removeTree(path string) {
 		return nil
 	})
 	_ = os.RemoveAll(path)
-}
-
-// Settle puts back what a step on the extension name that was cut off had
-// replaced, unless another is at work on it.
-func Settle(lay layout.Layout, name string) error {
-	release, err := fsx.TryLock(lay.ExtensionLock(name))
-	if errors.Is(err, fsx.ErrLocked) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer release()
-	return settle(lay, name)
 }

@@ -121,13 +121,13 @@ func (m *Module) handBack(tx *store.Tx, r record, state string) error {
 // dropPeople takes away the people of the extensions that are no longer
 // installed inbox extensions.
 func (m *Module) dropPeople(tx *store.Tx) error {
-	all, err := extapi.Registered(tx)
+	all, err := core.Extensions(m.c).Targets(tx)
 	if err != nil {
 		return err
 	}
 	for name := range all {
 		if !m.inboxNamed(name) {
-			if err := extapi.ReplacePeople(tx, name, nil); err != nil {
+			if err := core.Extensions(m.c).SetTargets(tx, name, manifest.KindPerson, nil); err != nil {
 				return err
 			}
 		}
@@ -161,7 +161,7 @@ func (m *Module) resolvePerson(tx *store.Tx, w world, d *Draft) (p person, handl
 				"extension %s, which was removed, so the reply cannot be carried back; nothing was sent.", orig.ID, orig.Via)}
 		}
 	}
-	x, reason, says := extapi.Find(tx, m.inboxes(), name, d.To)
+	x, reason, says := extapi.Find(tx, core.Extensions(m.c), name, d.To)
 	if says != "" {
 		return person{}, true, &Refusal{Reason: reason, Message: says}
 	}

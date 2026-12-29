@@ -49,7 +49,7 @@ func (r *runs) asked(call *core.Call) {
 	name, now, lay, folders := a.Extension, r.c.Now(), r.c.Layout(), r.c.Facts().Folders()
 	soon := r.services.changing[name]
 	call.Later()
-	reading(r.book, name, nil, func(found []*extension.Installed, h manifest.Host) (o ordered) {
+	reading(r.book, name, nil, nil, func(found []*extension.Installed, h manifest.Host) (o ordered) {
 		if len(found) == 0 {
 			return o
 		}

@@ -57,13 +57,12 @@ type Module struct {
 	tried   map[string]time.Time
 	waiters map[string][]*core.Call // queries for how a try ends
 	onLogin []func()
-	noted   map[string]string // the note last written, by the extension
 }
 
 // New makes the module.
 func New(opts ...Option) *Module {
 	m := &Module{far: map[string]progress{}, running: map[string]bool{}, again: map[string]bool{}, read: map[string]bool{}, tried: map[string]time.Time{},
-		waiters: map[string][]*core.Call{}, noted: map[string]string{}}
+		waiters: map[string][]*core.Call{}}
 	for _, o := range opts {
 		o(m)
 	}
@@ -93,6 +92,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(extension.OpReportSend, m.sendOp)
 	c.Handle(extension.OpReportTried, m.triedOp)
 	c.Contribute(core.StatusPart(m.statusPart))
+	core.Extensions(c).ReportsStand(m.stands)
 	c.On(core.OnNotify(installed.NotifyChanged, core.Act, m.changed))
 	c.On(core.OnNotify(core.NotifyLoginRead, core.Act, m.loginRead))
 	c.On(core.OnNotify(core.NotifyUsageKept, core.Act, m.usageKept))
@@ -139,8 +139,8 @@ func (m *Module) look() {
 	for _, name := range slices.Sorted(maps.Keys(on)) {
 		choice := on[name]
 		p, ok := m.far[name]
-		if !ok || ms(p.began) != ms(choice.From) {
-			p = begin(choice.From)
+		if !ok { // just turned on
+			p = begin(now.Add(-manifest.ReportFirstSpan))
 			m.keep(name, p)
 		}
 		if m.running[name] {
@@ -163,7 +163,6 @@ func (m *Module) look() {
 			}
 			continue
 		}
-		m.note(name, p, at)
 		if next.IsZero() || at.Before(next) {
 			next = at
 		}
@@ -176,7 +175,7 @@ func (m *Module) look() {
 	}
 }
 
-// lookAnew looks once the extensions were read again: one whose record was changed
+// lookAnew looks once the extensions were read again: one whose manifest was changed
 // by hand is seen.
 func (m *Module) lookAnew() { core.Extensions(m.c).Fresh("", m.look) }
 
@@ -259,7 +258,6 @@ func (m *Module) keep(name string, p progress) {
 
 func (m *Module) forget(name string) {
 	delete(m.far, name)
-	delete(m.noted, name)
 	delete(m.read, name)
 	delete(m.tried, name)
 	if err := m.c.Tx(func(tx *store.Tx) error { return dropProgress(tx, name) }); err != nil {
@@ -267,22 +265,22 @@ func (m *Module) forget(name string) {
 	}
 }
 
-// note writes beside the extension's record how far its report is, for the
-// list of extensions, when that changed.
-func (m *Module) note(name string, p progress, at time.Time) {
-	n := extension.ReportNote{NextAt: &at, Reason: p.reason}
+// stands is how far the report is with an extension, for the list of extensions.
+func (m *Module) stands(name string) extension.ReportNote {
+	on, _ := core.Extensions(m.c).Reporters()
+	choice, ok := on[name]
+	p, known := m.far[name]
+	if !ok || !known {
+		return extension.ReportNote{}
+	}
+	n := extension.ReportNote{Reason: p.reason}
+	if at := p.at(choice.Interval()); !at.IsZero() {
+		n.NextAt = &at
+	}
 	if !p.taken.IsZero() {
 		n.TakenAt = &p.taken
 	}
-	b, _ := json.Marshal(n)
-	if m.noted[name] == string(b) {
-		return
-	}
-	if err := core.Extensions(m.c).NoteReport(name, n); err != nil {
-		m.c.Log().WarnErr("reports.note", logx.Code(err, "file_write"), "how far a report is could not be noted", "extension", name)
-		return
-	}
-	m.noted[name] = string(b)
+	return n
 }
 
 // changed looks again after an extension was added, set, updated or removed;

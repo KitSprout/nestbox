@@ -17,7 +17,9 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/app"
 	"nestbox/internal/clock"
+	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/formone"
+	"nestbox/internal/extension"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/fsx"
 	"nestbox/internal/keeper"
@@ -241,6 +243,17 @@ func (o *older) onlineOn(v string) {
 func (o *older) plantFormOne() {
 	o.t.Helper()
 	lay := o.p.layout(o.home)
+	// That version kept what it knew of an extension in a file.
+	for _, name := range coretest.ExtensionNames(lay) {
+		row, _ := coretest.ExtensionRow(lay, name)
+		b, err := json.Marshal(struct {
+			V int `json:"v"`
+			extension.Record
+		}{1, row.Record})
+		if err := errors.Join(err, os.WriteFile(lay.ExtensionRecord(name), b, 0o600)); err != nil {
+			o.t.Fatal(err)
+		}
+	}
 	formone.Rewrite(o.t, lay, realClock, app.Declarations())
 	st, err := keeper.ReadState(lay)
 	if err != nil {

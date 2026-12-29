@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/store"
 )
 
 // beside stands in for the modules that the list asks: the environment of the login
@@ -36,8 +37,13 @@ func (b *beside) Start(c core.Core) error {
 		c.Publish(facts.SetEnviron(b.env))
 	}
 	core.Extensions(c).ServicesTake(func(name string) (int64, int64) { return map[string]int64{"pinger": 24}[name], -1 })
-	core.Extensions(c).CountTargets(func() map[string]map[string]int { return map[string]map[string]int{"relay": {"person": 3}} })
-	return nil
+	return c.Tx(func(tx *store.Tx) error {
+		var people []extension.Target
+		for _, n := range []string{"amy", "bo", "cy"} {
+			people = append(people, extension.Target{Scheme: "person", Name: n})
+		}
+		return core.Extensions(c).SetTargets(tx, "relay", "person", people)
+	})
 }
 
 // put writes an extension's folder with its manifest, "" for none, and its record.
@@ -78,10 +84,7 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 		if err := os.RemoveAll(put(t, lay, "moved", "", extension.Record{})); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.MkdirAll(lay.Extension("torn"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(lay.ExtensionRecord("torn"), []byte("{"), 0o600); err != nil {
+		if err := coretest.ChangeExtension(lay, "torn", func(r *extension.Row) { r.Unread = "its record x cannot be read" }); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.MkdirAll(lay.ExtensionData("removed"), 0o700); err != nil {
@@ -158,7 +161,7 @@ func TestAnExtensionChangedByHandIsSeenWithoutANotice(t *testing.T) {
 	if r := w.Call(coretest.ToolOf("web", "a"), false, extension.OpRun, extension.RunArgs{Extension: "notes", Command: "add"}); r.OK || r.Error.Code != "not_allowed" {
 		t.Errorf("a call after the tick was taken: %+v", r)
 	}
-	if err := extension.Remove(w.Layout, "notes"); err != nil {
+	if err := coretest.RemoveExtension(w.Layout, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	if got := tools(); len(got) != 0 || len(listOf(w, "")) != 0 {
@@ -205,7 +208,7 @@ func TestTheListSaysWhatTheUserChoseAndHowEachPartStands(t *testing.T) {
 	b := &beside{env: []string{"PATH=/usr/bin:/bin"}}
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		put(t, lay, "pinger", text, extension.Record{ServiceAsked: true, Previous: "0.9.0", Settings: map[string]string{"port": "8080", "odd": "007", "lan": "1"},
-			Allowed: map[string]extension.Allowed{"add": {Folders: []string{"web"}, ByHand: true}}, Report: &manifest.ReportChoice{On: true, Live: true}})
+			Allowed: map[string]extension.Allowed{"add": {Folders: []string{"web"}}}, Report: &manifest.ReportChoice{On: true, Live: true}})
 		put(t, lay, "relay", relay, extension.Record{Messages: &extension.Sending{Credential: "x", Folders: []string{"web"}, Handling: extension.HandlingTask, Task: "find out", From: extension.Allowed{All: true}}})
 	}}, extensions.New(), b)
 	pinger, carries := listOf(w, "pinger")[0], listOf(w, "relay")[0]
@@ -234,25 +237,23 @@ func TestTheListSaysWhatTheUserChoseAndHowEachPartStands(t *testing.T) {
 	}
 }
 
-// A folder of extensions that cannot be listed for a moment, as when too many files
-// are open, says nothing: no extension is taken for removed.
-func TestAFolderThatCannotBeListedTakesNoExtensionAway(t *testing.T) {
+// Rows that cannot be read for a moment, as when the database is busy, say nothing: no
+// extension is taken for removed.
+func TestRowsThatCannotBeReadTakeNoExtensionAway(t *testing.T) {
 	a := &asker{}
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		put(t, lay, "relay", extdir.Head("relay", "1.0.0", "b")+query+`]}`, extension.Record{Messages: &extension.Sending{Credential: "x"}})
 	}}, a, extensions.New())
-	dir := w.Layout.Extensions()
-	bar := func(mode os.FileMode) {
+	table := func(from, to string) {
 		t.Helper()
-		if err := os.Chmod(dir, mode); err != nil {
+		if err := a.c.Tx(func(tx *store.Tx) error {
+			_, err := tx.Exec("ALTER TABLE " + from + " RENAME TO " + to)
+			return err
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-	bar(0o100)
-	if _, err := os.ReadDir(dir); err == nil {
-		t.Skip("this user may read every folder")
-	}
+	table("extensions_installed", "away")
 	a.x.Changed("relay")
 	a.x.Fresh("", func() {})
 	w.Settle()
@@ -266,10 +267,10 @@ func TestAFolderThatCannotBeListedTakesNoExtensionAway(t *testing.T) {
 	if a.x.Gone("relay") {
 		t.Error("gone after a restart")
 	}
-	bar(0o700)
+	table("away", "extensions_installed")
 	a.x.Fresh("", func() {})
 	w.Settle()
 	if _, sends := a.x.Sending("relay"); !sends || !a.x.Gone("nope") {
-		t.Error("it is not known once the folder can be read")
+		t.Error("it is not known once the rows can be read")
 	}
 }

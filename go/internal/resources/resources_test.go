@@ -725,7 +725,7 @@ func TestTheLogOfAnExtensionsServiceIsMeasuredWithoutItsData(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(extdir.Head("notes", "1.0.0", "b")+`, "service": {"run": ["sh"]}}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := extension.Save(lay, "notes", extension.Record{ServiceAsked: true, Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
+		if err := coretest.SaveExtension(lay, "notes", extension.Record{ServiceAsked: true, Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
 			t.Fatal(err)
 		}
 		file(t, coretest.Start, lay.ServiceLog("extension", "notes"), 2*mb, 0)

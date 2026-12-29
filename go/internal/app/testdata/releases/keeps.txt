@@ -43,11 +43,9 @@ extensions/.lock
 extensions/.shared/cache/**
 extensions/.shared/data/**
 extensions/*/lock
-extensions/*/record.json
-extensions/*/failure.json
-extensions/*/report.json
 extensions/*/versions/**
 extensions/*/data/**
+extensions/*/data.swap/**
 extensions/*/data.prev/**
 logs/warden*.jsonl
 logs/keeper*.jsonl

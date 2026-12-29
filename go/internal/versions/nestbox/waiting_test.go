@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"nestbox/internal/clocktest"
+	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/installed"
+	"nestbox/internal/coretest"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/fakerelease"
@@ -104,7 +106,7 @@ func TestAReleaseThatTheHostIsBelowWaitsWithOneNoticeAndWithoutItsExecutable(t *
 func TestTheNoticeSaysThatExtensionsMayRestWhereOneIsInstalled(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := extension.Save(e.Layout, "notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extension.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	publish(e.site, info("1.1.0", "1.1.0", "1.0.0"))
@@ -114,9 +116,10 @@ func TestTheNoticeSaysThatExtensionsMayRestWhereOneIsInstalled(t *testing.T) {
 		"Extensions that do not run on it rest until they are updated; the command lists them." {
 		t.Fatalf("%+v", ev)
 	}
-	if err := extension.Remove(e.Layout, "notes"); err != nil {
+	if err := coretest.RemoveExtension(e.Layout, "notes"); err != nil {
 		t.Fatal(err)
 	}
+	core.Extensions(e.m.c).Changed("notes")
 	e.updateNow()
 	if ev := e.EventsOf("nestbox_update_waiting"); len(ev) != 1 || strings.Contains(ev[0].ToDo, "Extensions") {
 		t.Fatalf("once none is installed: %+v", ev)
@@ -340,7 +343,7 @@ func TestTheWayOfAConversionGoesByTheHighestReleasesThatConvert(t *testing.T) {
 func TestWhereNothingConvertsThisHostsDataTheOneToInstallFirstIsNamed(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, info("1.9.0", "1.9.0", "1.3.0")) }})
-	if err := extension.Save(e.Layout, "notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extension.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	page := e.site.URL + "/" + fakerelease.NestboxRepo + "/releases/tag/v1.3.0"

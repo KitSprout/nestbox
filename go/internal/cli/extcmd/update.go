@@ -14,7 +14,7 @@ import (
 
 // steps adds, updates and prepares extensions again for this command.
 func steps(r *console.Run) extension.Steps {
-	return extension.Steps{Lay: r.Env.Layout, Clock: r.Env.Clock, Host: checkHost(r), Environ: r.Env.Environ(), Out: r.Env.Stderr}
+	return extension.Steps{Lay: r.Env.Layout, Rows: rows{r}, Clock: r.Env.Clock, Host: checkHost(r), Environ: r.Env.Environ(), Out: r.Env.Stderr}
 }
 
 // stopService has none of the extension's commands run from now on, stops its
@@ -62,7 +62,11 @@ func Update(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	names := p.Args
 	if len(names) == 0 {
-		for _, x := range extension.List(r.Env.Layout, host(r)) {
+		all, e := find(r, "")
+		if e != nil {
+			return r.PrintError(e)
+		}
+		for _, x := range all {
 			names = append(names, x.Name)
 		}
 	}
@@ -123,8 +127,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 				return "", e
 			}
 			s := x.Record.Messages.Under(x.Manifest.Messages)
-			s.Subscribe, s.Inbox = x.Manifest.Messages.Subscribe, x.Manifest.Inbox
-			if err := extension.SaveSending(r.Env.Layout, r.Env.Clock, name, s); err != nil {
+			if err := steps(r).SetSending(name, &s); err != nil {
 				return "", failure("%s was not changed: %v", name, err)
 			}
 			defer told(r, name, x.Manifest.Service != nil) // once it is prepared, below
@@ -136,7 +139,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 			if e := deliver(r, name, nil, "", "", false); e != nil {
 				return "", failure("%s was not changed: %s", name, strings.TrimSuffix(e.Error(), "."))
 			}
-			if err := extension.DropSending(r.Env.Layout, r.Env.Clock, name); err != nil {
+			if err := steps(r).SetSending(name, nil); err != nil {
 				return "", failure("%s was not changed: %v", name, err)
 			}
 			defer told(r, name, x.Manifest.Service != nil)
@@ -162,7 +165,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		}
 		return prepareAgain(r, x, said)
 	}
-	if err := extension.Settle(r.Env.Layout, name); err != nil {
+	if err := steps(r).Settle(name); err != nil {
 		return "", failure("%s stays at version %s: %v", name, x.Record.Version, err)
 	}
 	from, to := x.Record.Version, x.Record.Previous
@@ -212,7 +215,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 	case !ok:
 		return r.Cancelled(), nil
 	}
-	rec.Report = chosen(a, x.Record.Report, r.Env.Clock.Now())
+	rec.Report = chosen(a)
 	service := x.Manifest != nil && x.Manifest.Service != nil || rep.Manifest.Service != nil
 	defer told(r, name, service) // also after a failure: its commands run again, a message tried meanwhile waits, a service stopped starts
 	st := steps(r)
@@ -229,7 +232,7 @@ func update(r *console.Run, name string, back bool) (string, *api.Error) {
 		}
 		return err
 	}
-	if err := st.Update(name, rec, rep.Manifest, from, f); err != nil {
+	if err := st.Update(name, rec, rep.Manifest, x.Revision, f); err != nil {
 		var np *extension.NotPrepared
 		if errors.As(err, &np) {
 			return "", failure("%s stays at version %s: version %s: %s", name, from, to, err.Error())
