@@ -14,11 +14,13 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli"
 	"nestbox/internal/clock"
+	"nestbox/internal/extensions/tables"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/setup"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/store"
 )
 
 // Without a stand-in the tests' own build has no key, so that it can install nothing
@@ -173,5 +175,34 @@ func TestAnInstallIsToldOfTheSwitchBeforeIt(t *testing.T) {
 	putFile(t, exe, "#!/bin/sh\n")
 	if err := goOnWith(&outcome.Own{Exe: exe, After: &outcome.After{Switch: "sw-1"}}, cli.SetupOptions{}); err == nil {
 		t.Error("a file that may not be run is run")
+	}
+}
+
+// A database that a version before this one kept, whose tables have not every column that
+// this one's have, is read as it is: nothing has converted it before the install asks.
+func TestInstallReadsTheExtensionsOfTablesBeforeItsOwn(t *testing.T) {
+	t.Parallel()
+	for n := 1; n <= len(tables.Migrations); n++ {
+		lay := layout.Layout{Home: t.TempDir(), Data: filepath.Join(t.TempDir(), "nestbox")}
+		db, err := store.Open(lay, store.Options{Reader: readerVersion, Version: "0.5.0", OwnTables: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Migrate(store.Module{Name: tables.Module, Migrations: tables.Migrations[:n]}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Tx(ctx, func(tx *store.Tx) error {
+			_, err := tx.Exec(`INSERT INTO extensions_installed (name, revision, source_kind, source, version, choices) VALUES ('notes', 1, 'git', 'https://example.com/notes', '1.2.0', '{}')`)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		got, err := installedExtensions(lay)
+		if r := got["notes"]; err != nil || len(got) != 1 || r.Version != "1.2.0" || r.Source.Address != "https://example.com/notes" || r.Unread != "" {
+			t.Errorf("after %d of its migrations: %+v, %v", n, got, err)
+		}
 	}
 }

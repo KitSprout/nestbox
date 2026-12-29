@@ -18,7 +18,9 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/placing"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
 )
 
@@ -205,7 +207,7 @@ func TestAPublishedVersionIsComeToByWayOfOthers(t *testing.T) {
 
 // unanswering is a warden that answers nothing until the switch is over.
 type unanswering struct {
-	Warden
+	reach.Warden
 	off bool
 }
 
@@ -237,7 +239,7 @@ func TestAPublishedVersionInstallsItselfWhereNestboxIsNotSetUp(t *testing.T) {
 			if !errors.As(err, &own) || own.Exe != p.lay.NestboxExe("1.1.0") || !fileExists(own.Exe) {
 				t.Fatalf("it ended with %v", err)
 			}
-			if fileExists(p.lay.SwitchJournal()) || kept && linked(p.host) != "1.0.0" || !kept && fileThere(p.lay.Bin()) || p.sh.loaded {
+			if fileExists(p.lay.SwitchJournal()) || kept && linked(p.host) != "1.0.0" || !kept && entryplace.FileThere(p.lay.Bin()) || p.sh.loaded {
 				t.Error("this program went on itself")
 			}
 		})
@@ -470,7 +472,7 @@ func TestAReleaseThatIsSweptAsTheInstallWaitsIsFetchedAgain(t *testing.T) {
 // sweeps is a warden that, as long as swept says so, waits for a job in place of beginning
 // a switch.
 type sweeps struct {
-	Warden
+	reach.Warden
 	swept func() bool
 }
 

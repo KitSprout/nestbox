@@ -5,15 +5,11 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
-	"nestbox/internal/setup/entryplace"
-	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/servicespec"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
@@ -28,25 +24,9 @@ const (
 	legacyAccepted   = "accepted"
 )
 
-// serviceSpec is what the system service definitions are made from: the link the
-// system service starts, PATH and the names of the add-on or plugin installation from the installing environment, and the config
-// folder and the data location when install was given them, so every nestbox
-// process and service uses the same ones.
+// systemServiceSpec is the Spec that this command would write.
 func (st *state) systemServiceSpec() sysservice.Spec {
-	env := map[string]string{}
-	for _, kv := range st.cfg.Environ {
-		k, v, ok := strings.Cut(kv, "=")
-		if ok && v != "" && (k == "PATH" || k == layout.SystemServiceEnvVar || k == layout.UnraidPluginEnv) {
-			env[k] = v
-		}
-	}
-	if st.cfg.Layout.ConfigDirFromEnv {
-		env["CLAUDE_CONFIG_DIR"] = st.cfg.Layout.ConfigDir
-	}
-	if v := st.cfg.Layout.DataVar; v != "" {
-		env[v] = filepath.Dir(st.cfg.Layout.Data)
-	}
-	return sysservice.Spec{Exe: st.cfg.Layout.Bin(), Env: env, User: st.cfg.User}
+	return servicespec.Of(st.cfg.Environ, st.cfg.Layout, st.cfg.User)
 }
 
 // installSpec is the Spec this run writes the definitions from. A rerun keeps
@@ -63,26 +43,12 @@ func (st *state) installSpec(ctx context.Context) (sysservice.Spec, error) {
 		return sysservice.Spec{}, err
 	}
 	if ok {
-		if old, err := sysservice.DecodeSpec(text); err == nil && sameApartFromPath(old, spec) {
+		if old, err := sysservice.DecodeSpec(text); err == nil && servicespec.SameApartFromPath(old, spec) {
 			spec = old
 		}
 	}
 	st.spec = &spec
 	return spec, nil
-}
-
-// sameApartFromPath reports whether two Specs differ in nothing but PATH.
-func sameApartFromPath(a, b sysservice.Spec) bool {
-	strip := func(env map[string]string) map[string]string {
-		out := map[string]string{}
-		for k, v := range env {
-			if k != "PATH" {
-				out[k] = v
-			}
-		}
-		return out
-	}
-	return a.Exe == b.Exe && a.User == b.User && maps.Equal(strip(a.Env), strip(b.Env))
 }
 
 // serviceInPlace reports whether the definition files that nestbox puts back
@@ -205,10 +171,12 @@ func (st *state) restartApart(ctx context.Context) error {
 func (st *state) mayInstall(ctx context.Context) error {
 	stop := st.platformUpdates()
 	if stop == nil {
-		stop = st.unknownRun()
+		stop = servicespec.UnknownRun(st.cfg.Layout, st.cfg.Reader, st.cfg.Version)
 	}
-	if stop == nil {
-		stop = st.managerAway(ctx)
+	// In a session of a service the keeper that runs takes the switch, which needs no
+	// systemd.
+	if stop == nil && !st.cfg.insideService() {
+		stop = servicespec.ManagerAway(ctx, st.cfg.Platform, st.cfg.User)
 	}
 	if stop == nil {
 		return nil
@@ -220,44 +188,6 @@ func (st *state) mayInstall(ctx context.Context) error {
 		}
 	}
 	return stop
-}
-
-// unknownRun is the stop where a later nestbox runs here in a way of its own, which
-// this one would replace without knowing it. Records that cannot be read are for the
-// check of the stored data to tell.
-func (st *state) unknownRun() error {
-	text, recorded, err := entryplace.Row(st.cfg.Layout, st.cfg.Reader, sysservice.SpecRow)
-	if err != nil || !recorded {
-		return nil
-	}
-	found, known := sysservice.KnownSpec(text)
-	if known {
-		return nil
-	}
-	return &outcome.Stop{Code: codeUnknownRun, Detail: "the record of the system service: " + found,
-		Text: fmt.Sprintf("nestbox runs here in a way that %s does not know (%s); nothing was changed. "+
-			"Go back to the system service with the nestbox that is installed, or run 'nestbox uninstall', which keeps your data, and install then.",
-			st.cfg.Version, found)}
-}
-
-// managerAway is the stop where systemd does not answer the user. In a session of a
-// service the keeper that runs takes the switch, which needs no systemd.
-func (st *state) managerAway(ctx context.Context) error {
-	if st.cfg.insideService() {
-		return nil
-	}
-	err := st.cfg.Platform.Reachable(ctx)
-	if err == nil || ctx.Err() != nil {
-		return nil
-	}
-	who := ""
-	if st.cfg.User != "" {
-		who = " as " + st.cfg.User
-	}
-	reason := strings.TrimRight(err.Error(), ". \n")
-	return &outcome.Stop{Code: codeNoManager, Detail: reason,
-		Text: fmt.Sprintf("nestbox runs as a service of your account's systemd, which cannot be reached here (%s); nothing was changed. "+
-			"A shell after su or sudo has no login session of its own: log in to this host%s and run nestbox install again.", reason, who)}
 }
 
 // What to do when the system service of this install's name is another

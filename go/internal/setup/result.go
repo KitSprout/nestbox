@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
 )
 
@@ -73,14 +74,14 @@ func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
 			return nil
 		}
 	}
-	if st.unread != nil || st.switched && !slices.Contains(st.wereOnline, entryShort) {
+	if st.unread != nil || st.switched && !slices.Contains(st.wereOnline, reach.EntryShort) {
 		st.end(outcome.Installed, "nestbox is installed. "+st.entryLine(ctx))
 		st.wardenSilent()
 		return nil
 	}
 	// The entry starts with no session, so the app shows it only as a folder of
 	// this computer.
-	st.report.Entry = stateOnline
+	st.report.Entry = reach.StateOnline
 	st.end(outcome.Installed, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, "+
 		filepath.Base(st.cfg.Layout.Entry)+".")
 	if st.firstEntry {
@@ -120,7 +121,7 @@ func (st *state) withoutLogin(ctx context.Context) error {
 	} else if err != nil {
 		return st.silent(err)
 	}
-	if state, _, err := st.entryState(ctx); err == nil {
+	if state, _, err := reach.EntryState(ctx, st.cfg.Warden); err == nil {
 		st.report.Entry = state
 	}
 	how, line := outcome.AlreadyInstalled, "nestbox is already installed"
@@ -160,7 +161,7 @@ func (st *state) entryLine(ctx context.Context) string {
 	case st.unread != nil:
 		return "The entry's state is unknown: " + st.unread.Error() + "."
 	}
-	state, reason, err := st.entryState(ctx)
+	state, reason, err := reach.EntryState(ctx, st.cfg.Warden)
 	if err == nil {
 		st.report.Entry = state
 	}
@@ -168,7 +169,7 @@ func (st *state) entryLine(ctx context.Context) string {
 	case err != nil:
 		return "The entry's state is unknown: " + err.Error() + "."
 	case reason != "":
-		return fmt.Sprintf("The entry is %s (%s).", state, reasonWords(reason))
+		return fmt.Sprintf("The entry is %s (%s).", state, reach.ReasonWords(reason))
 	}
 	return "The entry is " + state + "."
 }
