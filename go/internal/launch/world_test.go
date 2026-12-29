@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -135,6 +136,7 @@ func newWorldWith(t *testing.T, folders []string, before func(*world)) *world {
 			return w.login, w.loginErr
 		}),
 		launch.WithBaseEnv(func() []string { return []string{"PATH=/service/bin", "SHELL=/bin/zsh", "SERVICE=1"} }),
+		launch.WithUnit("0::/", func(string) (string, error) { return "", exec.ErrNotFound }), // wherever the tests run
 		launch.WithLocator(w.locator)}, w.opts...)...)
 	w.h = coretest.New(t, coretest.Options{Folders: folders, Before: w.before, Start: w.from}, standIn{w}, mod)
 	return w

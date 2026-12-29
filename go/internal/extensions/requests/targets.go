@@ -24,25 +24,22 @@ func noInbox(x *extension.Installed) envelope.Answer {
 
 // targets registers the targets of one scheme in place of the earlier ones. One that is
 // wrong is left out and named; the others are registered.
-func (s *service) targets(x *extension.Installed, a *envelope.Targets, answer func(envelope.Answer)) {
+func (s *Service) targets(x *extension.Installed, a *envelope.Targets) envelope.Answer {
 	if x.Manifest.Inbox == nil {
-		answer(noInbox(x))
-		return
+		return noInbox(x)
 	}
 	scheme, ok := x.Manifest.Inbox.Scheme(a.Scheme)
 	if !ok {
-		answer(envelope.Answer{Error: envelope.Refuse(envelope.BadArguments, "scheme is %q, which is none of the manifest's inbox.schemes", a.Scheme)})
-		return
+		return envelope.Answer{Error: envelope.Refuse(envelope.BadArguments, "scheme is %q, which is none of the manifest's inbox.schemes", a.Scheme)}
 	}
 	list, out := TargetsOf(scheme, a.Targets)
 	err := s.c.Tx(func(tx *store.Tx) error { return s.x.SetTargets(tx, x.Name, scheme.Scheme, list) })
 	if err != nil {
 		s.c.Log().WarnErr("extensions.targets", logx.Code(err, "db_write"), "the targets of an extension could not be kept", "extension", x.Name)
-		answer(envelope.Answer{Error: envelope.Refuse(envelope.Internal, "the targets could not be kept; the ones before stay")})
-		return
+		return envelope.Answer{Error: envelope.Refuse(envelope.Internal, "the targets could not be kept; the ones before stay")}
 	}
 	s.c.Log().Info("extensions.targets", "an extension registered its targets", "extension", x.Name, "scheme", scheme.Scheme, "targets", len(list), "left_out", len(out))
-	answer(envelope.Answer{Of: &envelope.Registered{LeftOut: out}})
+	return envelope.Answer{Of: &envelope.Registered{LeftOut: out}}
 }
 
 // TargetsOf are the targets of the list that can be registered, by the names as they are
@@ -68,29 +65,28 @@ func TargetsOf(scheme manifest.Scheme, list []envelope.Target) (targets []extens
 			continue
 		}
 		seen[name] = true
-		targets = append(targets, extension.Target{Scheme: scheme.Scheme, Name: name, Title: oneLine(t.Title), Folders: folders})
+		targets = append(targets, extension.Target{Scheme: scheme.Scheme, Name: name, Title: ack.Line(t.Title), Folders: folders})
 	}
 	return targets, out
 }
 
 // progress keeps how far a message for a target has come on the other side.
-func (s *service) progress(x *extension.Installed, a *envelope.Progress, answer func(envelope.Answer)) {
+func (s *Service) progress(x *extension.Installed, a *envelope.Progress) envelope.Answer {
 	if x.Manifest.Inbox == nil {
-		answer(noInbox(x))
-		return
+		return noInbox(x)
 	}
 	handed := false
 	err := s.c.Tx(func(tx *store.Tx) (err error) {
-		handed, err = s.x.Progressed(tx, x.Name, a.MessageID, a.State, ack.Cut(strings.Join(strings.Fields(plain(a.Note)), " ")))
+		handed, err = s.x.Progressed(tx, x.Name, a.MessageID, a.State, ack.Cut(strings.Join(strings.Fields(ack.Plain(a.Note)), " ")))
 		return err
 	})
 	switch {
 	case err != nil:
 		s.c.Log().WarnErr("extensions.progress", logx.Code(err, "db_write"), "how far a message has come could not be kept", "extension", x.Name)
-		answer(envelope.Answer{Error: envelope.Refuse(envelope.Internal, "how far the message has come could not be kept")})
+		return envelope.Answer{Error: envelope.Refuse(envelope.Internal, "how far the message has come could not be kept")}
 	case !handed:
-		answer(envelope.Answer{Error: envelope.Refuse(envelope.NotFound, "no message %s was handed to %s for one of its targets", a.MessageID, x.Name)})
+		return envelope.Answer{Error: envelope.Refuse(envelope.NotFound, "no message %s was handed to %s for one of its targets", a.MessageID, x.Name)}
 	default:
-		answer(envelope.Answer{})
+		return envelope.Answer{}
 	}
 }

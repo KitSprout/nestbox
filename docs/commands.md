@@ -460,9 +460,11 @@ $ nestbox api ack --extension mail --id rep-3f9a1c77d2e04b5a61c2d3e4 --outcome l
 
 List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>. nestbox help \<name> shows the commands of one.
 
-The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, when a message or a report was not taken, or when its background service ended 3 times in a row within 10 minutes of its start, which holds up nothing else; the reason says which.
+The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 minutes of its start or does not answer nestbox, when the extension itself says that it does not work, when a message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the first hold up nothing else. The reason is the first of these that holds.
 
-The service column is `running`, `starting`, `restarting` (between a run that ended and the next), `off` (turned off in `nestbox extensions set`), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.
+The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), `stopped`, `off` (you turned it off or refused it), `held` (the folder it runs in gained it, and `nestbox extensions update` asks you about it), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.
+
+An extension with a health check is asked first how it stands, at most once a minute, unless you chose an interval for that. This waits at most 5 seconds, then the last answer is shown.
 
 Kind: query.
 
@@ -470,13 +472,13 @@ A list with the columns NAME, VERSION, STATE, SERVICE, REASON, DESCRIPTION; `-q`
 
 | Option | Does |
 | --- | --- |
-| `-v, --verbose` | add each background service's last lines, or how it last ended |
+| `-v, --verbose` | add what each extension said of how it stands, and each background service's last lines, or how it last ended |
 
 ```console
 # List the installed extensions and whether each can be used.
 $ nestbox extensions
 
-# Add, for each background service, since when it runs and its last lines, or how it last ended.
+# Add what each extension said of how it stands, and for each background service since when it runs and its last lines, or how it last ended.
 $ nestbox extensions -v
 ```
 
@@ -544,7 +546,7 @@ $ nestbox extensions update notes --back
 
 Show the menu of an extension's settings and of what Claude may run, with their present values; Enter on its Save row keeps the changes. A folder changed there does not move the files already in the old one. It needs a terminal of your own.
 
-For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs.
+For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs, but for one that takes the change while it runs.
 
 What is saved is one change, listed by `nestbox changes --all`; `nestbox changes revert` puts the choices before back, but for a secret setting, of which no former value is kept. In an entry session Claude can propose such a change too, and asks you; a secret setting is given here alone.
 
@@ -941,7 +943,7 @@ $ nestbox inbox targets
 
 Setting up and removing nestbox on this host.
 
-### `nestbox install [--entry <path>]`
+### `nestbox install [--entry <path>] [--version <X.Y.Z>]`
 
 Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and nestbox settings set plugin.by_hand on (nestbox's tools in Claude Code sessions you open yourself).
 
@@ -954,6 +956,7 @@ Kind: install.
 | Option | Does |
 | --- | --- |
 | `--entry <path>` | the absolute path of the entry's working folder, instead of nestbox-entry beside the data location; given only at install |
+| `--version <X.Y.Z>` | fetch this release from GitHub, verify it and install it, instead of the program that runs |
 
 ```console
 # Set up nestbox on this host.
@@ -970,6 +973,9 @@ Kept your CLAUDE.md; the entry runs without nestbox's text.
 Downloading Claude Code 2.1.345...
 nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
 Next: nestbox add <path>
+
+# Install the release 0.5.1.
+$ nestbox install --version 0.5.1
 ```
 
 ### `nestbox autostart on`

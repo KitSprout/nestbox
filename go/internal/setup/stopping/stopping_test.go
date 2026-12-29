@@ -57,6 +57,8 @@ func TestAnOldStateOfTheKeeperNamesNothingThatRunsNow(t *testing.T) {
 		"a leader of a later boot":          {ours, procTable{{PID: 40, PGID: 40, Start: start.Add(muchLater), Run: "boot-c:100"}, {PID: 41, PGID: 40, Start: start.Add(muchLater)}}, false},
 		"a leader without a noted start":    {ProcRef{PID: 40, PGID: 40, Start: start}, procTable{{PID: 40, PGID: 40, Start: start.Add(muchLater), Run: "x"}}, false},
 		"a member from before the service":  {ours, procTable{{PID: 41, PGID: 40, Start: start.Add(-muchLater)}}, false},
+		"an earlier member, clock set on":   {ours, procTable{{PID: 41, PGID: 40, Start: start.Add(muchLater), Run: "boot-b:90"}}, false},
+		"a member, the clock set back":      {ours, procTable{{PID: 41, PGID: 40, Start: start.Add(-muchLater), Run: "boot-b:120"}}, true},
 		"the leader ended, not yet reaped":  {ours, procTable{{PID: 40, PGID: 40, Start: start, Run: "boot-b:100", Ended: true}}, false},
 		"the clock was set since the start": {ours, procTable{{PID: 40, PGID: 40, Start: start.Add(-muchLater), Run: "boot-b:100"}}, true},
 	} {

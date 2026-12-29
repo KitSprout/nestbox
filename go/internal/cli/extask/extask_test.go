@@ -274,7 +274,17 @@ func TestTheMenuStartsWithHowTheMessagesComeInNow(t *testing.T) {
 	if d, _ := k.Present([]string{"docs"}); d != Manual {
 		t.Errorf("not into docs: %q", d)
 	}
-	if d, e := k.Present([]string{"docs", "entry"}); d != "scheduled" || e != "1h" {
-		t.Errorf("as in the first that they come into: %q %q", d, e)
+	k.Ways["notes"] = extension.DeliveryWay{Way: "scheduled", Every: "30m"}
+	k.Ways["api"] = extension.DeliveryWay{Way: "scheduled", Every: "1h"}
+	for _, folders := range [][]string{{"docs", "entry"}, {"entry", "docs"}, {"entry", "notes"}, {"web", "none"}} {
+		if d, e := k.Present(folders); d != Differs || e != "" {
+			t.Errorf("not the same in %v: %q %q", folders, d, e)
+		}
+	}
+	if d, e := k.Present([]string{"entry", "api"}); d != "scheduled" || e != "1h" {
+		t.Errorf("the same in both: %q %q", d, e)
+	}
+	if d, _ := k.Present(nil); d != Manual {
+		t.Errorf("without a folder: %q", d)
 	}
 }

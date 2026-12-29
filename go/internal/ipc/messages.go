@@ -86,7 +86,8 @@ const (
 // one line for each message; its standard error stays its output.
 const ChannelStdio = "stdio"
 
-// ExtLineMax is the longest line on a channel, without its end.
+// ExtLineMax is the longest line that a program writes on its channel, without its end.
+// One for it can be longer: as long as what may wait for it.
 //
 //nestbox:fixed ext_line_max
 const ExtLineMax = 1 << 20
@@ -353,10 +354,14 @@ func (r RestartPolicy) DelayFor(n int) time.Duration {
 // ServiceProc is one service process as the keeper sees it.
 type ServiceProc struct {
 	Service
-	State    string    `json:"state"`
-	PID      int       `json:"pid,omitempty"`
-	PGID     int       `json:"pgid,omitempty"`
-	Start    time.Time `json:"start,omitzero"`
+	State string    `json:"state"`
+	PID   int       `json:"pid,omitempty"`
+	PGID  int       `json:"pgid,omitempty"`
+	Start time.Time `json:"start,omitzero"`
+	// Run names the start of the process (proc.Info.Run): with it Start is what
+	// the host's clock said then. An earlier keeper never gives it, and its Start
+	// can be off by as much as the clock was set.
+	Run      string    `json:"run,omitempty"`
 	ExitCode *int      `json:"exit_code,omitempty"`
 	Signal   string    `json:"signal,omitempty"`
 	Restarts int       `json:"restarts"`

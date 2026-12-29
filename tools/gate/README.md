@@ -75,7 +75,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `internal/keeper/supervisor.go` | the services, which run on for days and which the keeper watches itself |
   | `internal/keeper/keeper.go` | the warden, which runs beside the keeper |
   | `internal/keeper/switch.go` | the keeper's next version, which takes its place in the same process |
-  | `internal/app/cli.go` | Claude Code for `nestbox claude`, which takes the command's place in the same process |
+  | `internal/app/cli.go` | Claude Code for `nestbox claude`, and the program of another version whose install goes on for this one; each takes the command's place in the same process |
   | `internal/claudecli/login.go` | `claude auth login`, a dialogue on a terminal of its own |
   | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller |
   <!-- end starts table -->
@@ -233,8 +233,8 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `core` | first service, health, service facts, set_state, switch, switch_canary, warden_ending | the connection: the desired state, the health check, the end of the warden |
   | `core/serverholder` | get_output, restart, service facts, start, stop | the keeper as the holder of the folders' servers |
   | `extensions` | get_output, restart, service facts, start, stop | the services of extensions, which the keeper alone holds |
+  | `extensions/channel` | channel_in, its messages, service facts | the channels of the extensions' services, whose lines the keeper passes on |
   | `resources` | its messages, log_debug, service facts | the keeper's own log; the figures of every kind of service |
-  | `status` | service facts | the rows of the services that are no folder's |
   | `versions/claude` | service facts | the Claude Code of each kind of service that runs it |
   | `versions/nestbox` | first service, health, its messages, switch, switch_canary, upgrade_keeper, upgrade_warden | a switch of versions and the trial of one |
   <!-- end keeper table -->
@@ -254,7 +254,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   <!-- extension readers table -->
   | Package under `go/internal/` | Uses | Why itself |
   | --- | --- | --- |
-  | `app` | `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which looks for an extension with the name of a command, both with no warden there |
+  | `app` | `Layout.ExtensionRecord`, `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `extension.Look`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which has the version it brings check every extension, both with no warden there |
   | `cli/apicmd` | `extension.Credential` | `nestbox api` proves with the extension's credential whose request it is |
   | `cli/extcmd` | `extension.Credential`, `manifest.Check` | `nestbox api send` signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed |
   | `inbox/convert` | `record.json` | the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there |

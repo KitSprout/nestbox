@@ -72,6 +72,9 @@ type Report struct {
 	// Problems keep it from being installed; Warnings do not.
 	Problems []string
 	Warnings []string
+	// Missing is how many of the Problems, the last ones, are each of one program that
+	// an extension that was prepared runs and that is not there (CheckPrepared).
+	Missing int
 	// Environment is the entry of the manifest's environment that is tried
 	// first (Check) or that is used (CheckPrepared); nil when there is none.
 	Environment *Environment
@@ -137,7 +140,8 @@ func CheckPrepared(dir string, h Host, env string) Report {
 		}
 		dirs = r.Environment.Dirs(dir)
 	}
-	r.Problems = append(r.Problems, r.Manifest.Targets(dir, h, dirs)...)
+	missing := r.Manifest.Targets(dir, h, dirs)
+	r.Problems, r.Missing = append(r.Problems, missing...), len(missing)
 	return r
 }
 

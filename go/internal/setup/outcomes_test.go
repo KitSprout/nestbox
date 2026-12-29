@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/placing"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/switchlog"
 )
@@ -300,7 +301,7 @@ func TestWhatCtrlCDoesToASwitch(t *testing.T) {
 		result  string // of the journal; "" for none, or no journal
 	}{
 		"at the check": {func(m *host, press func()) {
-			m.cfg.CheckExtensions = func(context.Context) ([]switchlog.Extension, error) { press(); return nil, nil }
+			m.cfg.CheckExtensions = func(context.Context, string) ([]placing.Resting, error) { press(); return nil, nil }
 		}, ended{outcome.Failed, api.ExitError, cancelled, ""}, "1.0.0", ""},
 		"as the program is placed": {func(m *host, press func()) {
 			m.cfg.WritePlugin = func(string, string, string) error { press(); return nil }

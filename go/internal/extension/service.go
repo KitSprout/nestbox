@@ -39,24 +39,14 @@ type ServiceLines struct {
 	Lines []string `json:"lines" doc:"its last lines, oldest first"`
 }
 
-// The service's states, as nestbox extensions shows them.
-const (
-	ServiceRunning    = "running"
-	ServiceStarting   = "starting"
-	ServiceRestarting = "restarting" // between a run that ended and the next
-	ServiceOff        = "off"        // turned off by hand
-	ServiceHeld       = "held"       // gained by its folder, not yet allowed
-)
+// HoldNotAllowed is the reason of the hold on a background service that the folder of
+// an extension gained and that the user has not been asked about.
+const HoldNotAllowed = "not_allowed"
 
 // ServiceHeld says the extension's folder gained a background service that
 // the user has not allowed yet: it does not run.
 func (x *Installed) ServiceHeld() bool {
 	return x.Record.Source.Kind == FromFolder && !x.Record.ServiceAsked && x.Manifest != nil && x.Manifest.Service != nil
-}
-
-// heldText says why a held background service does not run.
-func (x *Installed) heldText() string {
-	return fmt.Sprintf("its folder gained a background service, which runs once you allow it: run 'nestbox extensions set %s'", x.Name)
 }
 
 const (
@@ -85,27 +75,26 @@ func (e *RunEnd) Refused() bool {
 // ServiceNote is how an extension's background service stands: what the keeper says of
 // it and what the record of the service holds.
 type ServiceNote struct {
-	// State is the keeper's state of its process (ipc.StateRunning and the
-	// others), "" while the keeper has not said it; Since when it began.
-	State string
-	Since time.Time
+	// State is its state in the words that all kinds of service share, Reason why it is
+	// in it, a reason code, and Since since when.
+	State, Reason string
+	Since         time.Time
 	// Ends are the runs in a row that ended before the keeper's stable time.
 	Ends    int
 	LastEnd *RunEnd
 	// Lines are the last lines of the last run that ended by itself, where they are
 	// asked for (KeepsEnding).
 	Lines []string
-	// WaitsFor is what its launch spec waits for while it does not run, a reason
-	// code; "" when it waits for nothing.
-	WaitsFor string
+	// Mute says that it has a channel and did not answer on it in time.
+	Mute bool
 }
 
 // ListedService is an extension's background service in nestbox extensions
 // --json.
 type ListedService struct {
-	State    string     `json:"state" doc:"running; starting; restarting, between a run that ended and the next; off, turned off by hand; or held, gained by the folder it runs in and not yet allowed"`
-	Reason   string     `json:"reason" doc:"why it does not run: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; start_refused, the system could not start its program; null for none of these" is:"text or null"`
-	Since    *time.Time `json:"since" doc:"since when it runs; null while it does not"`
+	State    string     `json:"state" doc:"starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (the folder it runs in gained it, and nobody has been asked about it yet, or nestbox runs nothing of the extension) or off (you turned it off or refused it)"`
+	Reason   string     `json:"reason" doc:"why it does not run: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; not_allowed, nobody has been asked about it; not_run, nestbox runs nothing of the extension; start_refused, the system could not start its program; or how its last run ended, as exit 1 or signal killed; null for none of these" is:"text or null"`
+	Since    *time.Time `json:"since" doc:"since when it is in this state; null when that is not known"`
 	Restarts int        `json:"restarts" doc:"how often it was started again after it had ended by itself, since you last added, set or updated it"`
 	LastEnd  *RunEnd    `json:"last_end" doc:"how its last run ended; null before any did"`
 	MemoryMB *int64     `json:"memory_mb" doc:"the memory its processes use"`
@@ -120,35 +109,19 @@ func (x *Installed) listedService() *ListedService {
 		return nil
 	}
 	n := x.Stand.Service
-	l := &ListedService{State: ServiceShown(n.State, x.Record.ServiceOff), LastEnd: n.LastEnd, NotRead: []string{}}
-	if x.ServiceHeld() {
-		l.State = ServiceHeld
+	l := &ListedService{State: n.State, Reason: n.Reason, LastEnd: n.LastEnd, NotRead: []string{}}
+	switch { // what the user chose counts, also before its hold is there or gone
+	case x.Record.ServiceOff:
+		l.State, l.Reason = ipc.HoldOff, ""
+	case x.ServiceHeld():
+		l.State, l.Reason = ipc.StateHeld, HoldNotAllowed
+	case n.State == "", n.State == ipc.HoldOff:
+		l.State = ipc.StateStarting
 	}
-	switch {
-	case l.State == ServiceStarting:
-		l.Reason = n.WaitsFor
-	case l.State == ServiceRestarting && n.LastEnd != nil && n.LastEnd.Refused():
-		l.Reason = ipc.ReasonStartRefused
-	}
-	if l.State == ServiceRunning && !n.Since.IsZero() {
-		since := n.Since
-		l.Since = &since
+	if l.State == n.State && !n.Since.IsZero() {
+		l.Since = &n.Since
 	}
 	return l
-}
-
-// ServiceShown is a background service's state in the keeper's words as
-// nestbox extensions shows it; off when the user turned it off.
-func ServiceShown(state string, off bool) string {
-	switch {
-	case off:
-		return ServiceOff
-	case state == ipc.StateRunning:
-		return ServiceRunning
-	case state == ipc.StateExited || state == ipc.StateBackoff:
-		return ServiceRestarting
-	}
-	return ServiceStarting
 }
 
 // KeepsEnding says whether the extension's background service is a problem: it ended
@@ -213,6 +186,7 @@ func (x *Installed) ServiceSpec(environ []string, spec *ipc.LaunchSpec) (why str
 		}
 		exe = p
 	}
+	spec.Channel = x.Manifest.Service.Channel
 	spec.Exe, spec.Args, spec.Cwd, spec.Env = exe, args[1:], x.lay.ExtensionData(x.Name), env
 	return ""
 }

@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/inbox/text"
 	"nestbox/internal/logx"
@@ -152,7 +153,7 @@ func (m *Module) question(tx *store.Tx, v *view, r hooktext.Request, due []plan.
 	if len(due) == 0 {
 		return asking.Ignore, nil
 	}
-	var about []record
+	var about []stored.Record
 	for _, b := range due {
 		about = append(about, v.messages[b.Message])
 		if err := tables.SetRow(tx, tables.Row{Message: b.Message, Receiver: r.Session, Kind: plan.KindQuestion, Stage: string(plan.Handed), At: ms(m.c.Now())}); err != nil {
@@ -164,7 +165,7 @@ func (m *Module) question(tx *store.Tx, v *view, r hooktext.Request, due []plan.
 
 // compose writes what is due into room characters below head.
 func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.Bring, head string, room int) (string, error) {
-	var short, full []record
+	var short, full []stored.Record
 	for _, b := range due {
 		if b.OneLine {
 			short = append(short, v.messages[b.Message])
@@ -184,7 +185,7 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 	for _, x := range full {
 		var answers *Message
 		if x.Kind == KindReply && x.ReplyTo != "" {
-			if orig, err := get(tx, x.ReplyTo); err == nil {
+			if orig, err := stored.Get(tx, x.ReplyTo); err == nil {
 				answers = &orig.Message
 			}
 		}
@@ -195,7 +196,7 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 	out, took, fits := text.Fit(room, lines, messages)
 	at := ms(m.c.Now())
 	m.handed(r.Session, r.ID, at)
-	aside := func(rs []record, oneLine bool) error {
+	aside := func(rs []stored.Record, oneLine bool) error {
 		for _, x := range rs {
 			if err := tables.SetRow(tx, tables.Row{Message: x.ID, Receiver: r.Session, Kind: plan.KindDelivery, Stage: string(plan.Handed), At: at, OneLine: oneLine}); err != nil {
 				return err
@@ -228,7 +229,7 @@ func (m *Module) handed(session, id string, at time.Time) {
 }
 
 // from are the senders of messages, as a session is told them.
-func from(rs []record) []string {
+func from(rs []stored.Record) []string {
 	out := make([]string, len(rs))
 	for i, r := range rs {
 		out[i] = form.FromText(r.Message)
@@ -286,9 +287,9 @@ func (m *Module) delivered(call *core.Call) {
 			if !mine(row) || !row.At.Equal(at) { // another text's has a report of its own, or none
 				continue
 			}
-			r, err := get(tx, row.Message)
+			r, err := stored.Get(tx, row.Message)
 			switch {
-			case errors.Is(err, errNoMessage):
+			case errors.Is(err, stored.ErrNoMessage):
 				continue
 			case err != nil:
 				return err
@@ -298,12 +299,12 @@ func (m *Module) delivered(call *core.Call) {
 				}
 				if r.State == StateUnread {
 					r.Notices = append(r.Notices, session)
-					r.step(Step{At: now, What: stepNotice, By: session})
+					r.Step(Step{At: now, What: stepNotice, By: session})
 					err = m.saveStatus(tx, r)
 				}
 			default:
-				r.step(Step{At: now, What: stepDelivered, By: session})
-				r.given(session, now, "")
+				r.Step(Step{At: now, What: stepDelivered, By: session})
+				r.Given(session, now, "")
 				if err = m.saveEnding(tx, r); err == nil {
 					row.Stage = string(plan.Given)
 					err = tables.SetRow(tx, row)

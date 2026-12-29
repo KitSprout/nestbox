@@ -27,6 +27,7 @@ func (installModule) Declare(d *decl.Decl) {
 		Examples: []decl.Example{
 			{Line: "nestbox install", Doc: "Set up nestbox on this host.", Output: "install"},
 			{Line: "nestbox install --entry /work/nestbox-entry", Doc: "Use a folder of your own for the entry and keep the CLAUDE.md it has.", Output: "install-entry"},
+			{Line: "nestbox install --version 0.5.1", Doc: "Install the release 0.5.1."},
 		},
 		Details: "The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be " +
 			"changed. If the folder of the " +
@@ -35,9 +36,10 @@ func (installModule) Declare(d *decl.Decl) {
 			"Ctrl+C ends install, and the next one goes on from there. Once a change of version has begun to stop or convert something, " +
 			"it goes on by itself and install says so. While install waits for the login, or for a service to come online, Ctrl+C ends " +
 			"that wait alone.",
-		Synopsis: "nestbox install [--entry <path>]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
+		Synopsis: "nestbox install [--entry <path>] [--version <X.Y.Z>]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
 		Flags: []decl.Flag{{Name: "entry", Value: "path", Doc: "the absolute path of the entry's working folder, " +
-			"instead of nestbox-entry beside the data location; given only at install"}},
+			"instead of nestbox-entry beside the data location; given only at install"},
+			{Name: "version", Value: "X.Y.Z", Doc: "fetch this release from GitHub, verify it and install it, instead of the program that runs"}},
 		Help: "Set up nestbox on this host: place the program, download and verify Claude Code, check the login and " +
 			"register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, " +
 			"whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox " +
