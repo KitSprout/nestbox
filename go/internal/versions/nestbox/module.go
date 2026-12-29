@@ -249,7 +249,7 @@ type Part struct {
 	abandoned            bool      // the check under way was for an update that was cancelled
 	taking               *checkOut // the release the check found, while it is fetched
 	dropped              string    // the version of an update that was asked for and ended with the last warden
-	droppedAt            time.Time // when it was asked for, by the check it began: no other runs while it stands
+	droppedAt            time.Time // when it had begun its stage
 	unsent               int       // how often a switch that an earlier warden did not send may still be sent
 	unsentOut            bool      // it is sent, and the keeper has not answered yet
 	run                  *run      // the update asked for last; nil when none was since the start
@@ -340,11 +340,6 @@ type state struct {
 	// where that is not known.
 	Opts coredecl.UpdateArgs
 	By   *switchlog.Asker
-	// Standing says that Forced is a conversion that has not come to its switch.
-	// Opts.Now then says that a service was stopped for it, and Before is what
-	// was asked for the running version's own update.
-	Standing bool
-	Before   *before
 	// LastSwitch is the last switch whose end was taken note of, and told where
 	// it is to be.
 	LastSwitch *items.Switch
@@ -459,7 +454,6 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	if m.wasOff = m.off(); m.wasOff || m.waiting() == "" { // that version runs now, or a newer one
 		m.endWaiting()
 	}
-	m.dropUnbegun()
 	if m.unsentSwitch() != nil {
 		m.unsent = switchTries
 	}

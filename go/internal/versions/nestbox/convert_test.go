@@ -112,17 +112,6 @@ func needsClaude(version string) releases.Info {
 	return i
 }
 
-// begunEnv is a host on which an update to 1.1.0 has begun to stop services:
-// its warden ends right before the hand-over.
-func begunEnv(t *testing.T, also ...releases.Info) *env {
-	t.Helper()
-	e := convertEnv(t, setup{}, needsClaude("1.1.0"), also...)
-	e.w.fetching = true
-	e.updateRun(coredecl.UpdateArgs{})
-	e.begins()
-	return e
-}
-
 func toOne() releases.Info { return info("1.1.0", "1.1.0", "1.0.0") }
 
 // progress asks where the update stands, as the command does first.
@@ -148,18 +137,6 @@ func (e *env) journal() *switchlog.Journal {
 	}
 	return j
 }
-
-// standing is what the database keeps of an update asked for.
-func (e *env) standing() string {
-	s, by := e.m.st, ""
-	if s.Standing {
-		b, _ := json.Marshal(s.By)
-		by = string(b)
-	}
-	return strings.TrimSpace(s.Forced + " " + fmt.Sprint(s.Opts.Now) + " " + by)
-}
-
-const nothingStands = "false"
 
 // installExtension puts an extension of the interface n from a folder of its
 // author's.
@@ -252,8 +229,8 @@ func TestUpdateRunHandsAConversionToTheKeeper(t *testing.T) {
 			t.Errorf("%s is not placed: %v", v, err)
 		}
 	}
-	if s := e.standing(); s != nothingStands {
-		t.Errorf("%q still stands: it would begin again on the data put back", s)
+	if e.m.st.Forced != "" {
+		t.Errorf("%q is asked for", e.m.st.Forced)
 	}
 	if len(e.tried()) != 0 {
 		t.Error("another way was taken too")
@@ -367,8 +344,8 @@ func TestAClaudeCodeThatCannotBeHadEndsTheUpdate(t *testing.T) {
 	if p.Outcome != outcomeFailed || p.Code != "claude_minimum" || p.Error != "nestbox 1.1.0 needs Claude Code 2.1.400 or newer: the newest on the channel stable is 2.1.350." {
 		t.Errorf("progress %+v", p)
 	}
-	if e.journal() != nil || e.standing() != nothingStands || e.waits() != "1.1.0" {
-		t.Errorf("journal %+v, standing %q, waits %q", e.journal(), e.standing(), e.waits())
+	if e.journal() != nil || e.waits() != "1.1.0" {
+		t.Errorf("journal %+v, waits %q", e.journal(), e.waits())
 	}
 }
 
@@ -419,8 +396,8 @@ func TestAnUpdateWithoutEnoughDiskIsRefusedWithBothFigures(t *testing.T) {
 		!regexp.MustCompile(`^nestbox 1\.1\.0 needs 52\.\d MB free to update, and 40\.0 MB are free\.$`).MatchString(p.Error) {
 		t.Errorf("progress %+v", p)
 	}
-	if n := e.site.Hits("1.1.0", fakerelease.Named("1.1.0")); n != 0 || e.journal() != nil || e.standing() != nothingStands {
-		t.Errorf("fetched %d times, journal %+v, standing %q", n, e.journal(), e.standing())
+	if n := e.site.Hits("1.1.0", fakerelease.Named("1.1.0")); n != 0 || e.journal() != nil {
+		t.Errorf("fetched %d times, journal %+v", n, e.journal())
 	}
 
 	// It gets full while the update waits: looked at once more at the end.
@@ -462,8 +439,8 @@ func TestADiskThatGetsFullDuringTheDownloadIsToldAsThat(t *testing.T) {
 			if p := e.progress(); p.Outcome != outcomeFailed || p.Code != switchlog.CodeNoSpace || !regexp.MustCompile(c.want).MatchString(p.Error) {
 				t.Errorf("progress %+v", p)
 			}
-			if e.journal() != nil || e.standing() != nothingStands || len(e.EventsOf("nestbox_update_refused")) != 0 {
-				t.Errorf("journal %+v, standing %q", e.journal(), e.standing())
+			if e.journal() != nil || len(e.EventsOf("nestbox_update_refused")) != 0 {
+				t.Errorf("journal %+v", e.journal())
 			}
 		})
 	}
@@ -484,11 +461,8 @@ func TestAnUpdateIsCancelledUntilTheFirstServiceStops(t *testing.T) {
 	waits := convertEnv(t, setup{}, toOne())
 	waits.w.jobs.Set("backup", true)
 	waits.updateRun(coredecl.UpdateArgs{})
-	if s := waits.standing(); !strings.HasPrefix(s, "1.1.0 false {") {
-		t.Errorf("standing %q", s)
-	}
-	if !waits.cancel() || waits.standing() != nothingStands {
-		t.Errorf("standing %q", waits.standing())
+	if !waits.cancel() {
+		t.Errorf("%+v", waits.progress())
 	}
 	waits.w.jobs.Set("backup", false)
 	waits.Settle()
@@ -507,16 +481,11 @@ func TestAnUpdateIsCancelledUntilTheFirstServiceStops(t *testing.T) {
 	}
 	fetches.updateRun(coredecl.UpdateArgs{})
 	if p := fetches.progress(); p.Outcome != outcomeCancelled || p.Code != switchlog.CodeCancelled || fetches.journal().UnderWay() ||
-		fetches.standing() != nothingStands || len(fetches.upgrades(ipc.TypeSwitch)) != 0 {
-		t.Errorf("%+v, standing %q", p, fetches.standing())
+		len(fetches.upgrades(ipc.TypeSwitch)) != 0 {
+		t.Errorf("%+v", p)
 	}
 	if n := len(fetches.w.restarts); n != 0 {
 		t.Errorf("%d services restarted", n)
-	}
-
-	later := begunEnv(t)
-	if later.cancel() || !strings.HasPrefix(later.standing(), "1.1.0 true {") || later.progress().State != runGoing {
-		t.Errorf("cancelled once a service is switched: %+v", later.progress())
 	}
 }
 
@@ -623,7 +592,7 @@ func TestAnUpdateThatCannotBeFetchedEndsWithTheReason(t *testing.T) {
 		return placing.Says{}, errors.New("it does not start")
 	}
 	e.updateRun(coredecl.UpdateArgs{})
-	if p := e.progress(); p.Outcome != outcomeFailed || p.Error != "nestbox 1.1.0 could not be fetched: it does not start." || e.standing() != nothingStands {
+	if p := e.progress(); p.Outcome != outcomeFailed || p.Error != "nestbox 1.1.0 could not be fetched: it does not start." {
 		t.Errorf("%+v", p)
 	}
 	e.m.readExe = readTarget
@@ -732,8 +701,8 @@ func TestNothingStandsInTheDatabaseWhenTheSwitchIsSent(t *testing.T) {
 	if len(e.upgrades(ipc.TypeSwitch)) != 1 || e.journal() == nil || e.progress().State != runGoing {
 		t.Fatalf("%+v", e.progress())
 	}
-	if s := e.standing(); s != nothingStands {
-		t.Errorf("%q stands", s)
+	if e.m.st.Forced != "" {
+		t.Errorf("%q is asked for", e.m.st.Forced)
 	}
 	if e.cancel() {
 		t.Error("cancelled after the switch was sent")
@@ -856,8 +825,7 @@ func TestTheSweepLeavesTheVersionsOfASwitchWithoutAResult(t *testing.T) {
 	}
 }
 
-// The one who asked is kept over a restart of the warden too. A scheduled job,
-// a program without a terminal, may stay with the update it may ask for.
+// The one who asked is kept with the switch. A scheduled job, a program without a terminal, may stay with the update it may ask for.
 func TestTheJournalNamesWhoAsked(t *testing.T) {
 	t.Parallel()
 	session := switchlog.Asker{Type: switchlog.AskedBySession, Folder: "a", Session: "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10", Address: "box/a/2"}
@@ -877,8 +845,7 @@ func TestTheJournalNamesWhoAsked(t *testing.T) {
 	if r := e.Tool("a", "cse_1", coredecl.ToolCheckUpdate, struct{}{}); !r.OK {
 		t.Fatalf("%+v", r.Error)
 	}
-	e.begins()
-	e.restarted()
+	e.claudeIs("2.1.401", "")
 	check("a session", e, session)
 
 	job := func(op string, args any) api.Response { return e.Call(coretest.Terminal(), false, op, args) }

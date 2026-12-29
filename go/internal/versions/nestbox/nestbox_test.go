@@ -65,9 +65,7 @@ type world struct {
 	known, old, fetching        bool
 	takes                       []string
 	coming                      func() bool
-	// there says that the one that is fetched is there once the warden starts again.
-	there    bool
-	checking bool // Claude Code is being checked
+	checking                    bool // Claude Code is being checked
 }
 
 // The world is the part that keeps Claude Code's versions.
@@ -141,21 +139,10 @@ func (e *env) claudeIs(v, why string) {
 	e.Settle()
 }
 
-// begins has the update begin to stop services, and its warden end before it hands over.
-func (e *env) begins() {
-	e.T.Helper()
-	e.m.beginStops(true)
-	e.Settle()
-	e.w.there = true
-}
-
 func (*world) Name() string       { return "world" }
 func (*world) Declare(*decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
-	if w.there {
-		w.there, w.fetching, w.comes = false, false, "2.1.401"
-	}
 	_ = w.jobs.Start(c)
 	c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { w.jobsTold++ }))
 	if w.plugin != "" {

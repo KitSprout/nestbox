@@ -93,7 +93,7 @@ func (m *Part) bringsForm(j *switchlog.Journal) *api.SwitchUnderWay {
 // nothing is fetched nor begun, and then is called once it is known. While a check or an
 // update is under way, or where nothing is checked, that says how things stand.
 func (m *Part) Look(then func()) {
-	if m.noChecks() != "" || m.checking || m.going() || m.resuming() || m.c.Facts().Keeper().State == facts.KeeperUnknown {
+	if m.noChecks() != "" || m.checking || m.going() || m.c.Facts().Keeper().State == facts.KeeperUnknown {
 		then()
 		return
 	}

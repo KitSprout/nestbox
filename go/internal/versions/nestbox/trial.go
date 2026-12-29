@@ -72,7 +72,6 @@ func (m *Part) keeperMessage(msg ipc.Message) {
 		}
 	case ipc.TypeHello, ipc.TypeHealthReply:
 		m.sendUnsent()
-		m.resume()
 		m.heldCheck()
 		m.goOn()
 		m.tellJobs()
@@ -248,7 +247,7 @@ func (m *Part) behindOn(folder string) string {
 // endOpts drops what update now asked for: that update is complete or rolled
 // back.
 func (m *Part) endOpts() {
-	if m.st.Forced != "" && !m.st.Standing {
+	if m.st.Forced != "" {
 		m.st.Forced, m.st.Opts, m.st.By = "", coredecl.UpdateArgs{}, nil
 		m.saveState()
 	}
@@ -348,13 +347,13 @@ func (m *Part) hurryWaiting() {
 // add to those given for it before; by is who asked, the first one where it was
 // asked for more than once.
 func (m *Part) giveOpts(v string, a coredecl.UpdateArgs, by *switchlog.Asker) {
-	if m.st.Forced != v || m.st.Standing {
+	if m.st.Forced != v {
 		m.st.Opts, m.st.By = coredecl.UpdateArgs{}, nil
 	}
 	if m.st.By == nil {
 		m.st.By = by
 	}
-	m.st.Forced, m.st.Standing, m.st.Before = v, false, nil
+	m.st.Forced = v
 	m.st.Opts.Now, m.st.Opts.NoTrial = m.st.Opts.Now || a.Now, m.st.Opts.NoTrial || a.NoTrial
 }
 

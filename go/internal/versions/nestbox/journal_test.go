@@ -628,7 +628,6 @@ func TestAnUpdateThatWaitsStaysBackWhileOneThatConvertsIsPrepared(t *testing.T) 
 	if !e.m.going() {
 		t.Fatalf("not prepared: %+v", e.progress())
 	}
-	e.m.stand("1.1.0", switchlog.Asker{Type: switchlog.AskedByTerminal}, true)
 	e.w.jobs.Set(jobs.Backup, false)
 	if e.m.immediate() {
 		t.Error("the update that waits would cut a turn")

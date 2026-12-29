@@ -490,11 +490,4 @@ func TestUpdateRunDoesNotNeedALowerReleaseToBeReadable(t *testing.T) {
 	if e.waits() != "1.1.0" || e.nestboxUpdate()["last_outcome"] != api.OutcomeCheckFailed {
 		t.Errorf("the automatic check: %q waits, %+v", e.waits(), e.nestboxUpdate())
 	}
-
-	e = begunEnv(t)
-	unread(e.site)
-	e.restarted()
-	if p := e.progress(); p.To != "1.1.0" || p.Outcome != outcomeStarted {
-		t.Errorf("after a restart: %+v", p)
-	}
 }
