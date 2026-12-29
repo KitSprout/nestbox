@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/sessions"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
@@ -59,7 +60,7 @@ func (m *Module) openFor(o plan.Opening) {
 		words = r.Body
 		return err
 	})
-	if o.Folder == core.EntryFolder && keySenderOnly.Get(m.c.Settings()) {
+	if o.OneLine { // the title says no more than the text does
 		words = ""
 	}
 	core.OpenSession(m.c, opened.Request{Folder: o.Folder, Words: words,
@@ -77,6 +78,9 @@ func (m *Module) openFor(o plan.Opening) {
 					Stage: string(plan.Sent), At: ms(began), New: true}); err != nil {
 					return err
 				}
+			}
+			if err := tables.SetTold(tx, sessions.Blank, parties.WithoutHost(n.Address), ms(began)); err != nil {
+				return err
 			}
 			tx.AfterCommit(func() {
 				recorded = true
@@ -152,18 +156,18 @@ func (m *Module) onSessionGone(data any) {
 	m.look()
 }
 
-// known puts the ids of the sessions that lines opened into the rows and the messages, once
-// they are known.
-func (v *view) known(tx *store.Tx, ids map[string]string) error {
-	for i, r := range v.rows {
-		id := ids[r.Receiver]
-		if !r.New || id == "" {
+// stop ends new sessions that were given nothing.
+func (m *Module) stop(addresses []string) {
+	for _, s := range core.Opened(m.c).All() {
+		address := parties.WithoutHost(s.Address)
+		if !slices.Contains(addresses, address) {
 			continue
 		}
-		if err := tables.SessionKnown(tx, r.Message, r.Receiver, id); err != nil {
-			return err
+		if err := m.c.Tx(func(tx *store.Tx) error { return tables.DropTold(tx, sessions.Blank, address) }); err != nil {
+			m.c.Log().WarnErr("inbox.open", logx.Code(err, "db_write"), "a session that was given nothing could not be ended; it is tried again", "address", address)
+			continue
 		}
-		v.rows[i].Receiver = id
+		m.c.Log().Info("inbox.open", "a session that was opened for messages and was given none is ended", "address", address)
+		m.c.Notify(core.NotifySessionBlank, s.ID)
 	}
-	return nil
 }

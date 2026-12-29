@@ -210,7 +210,8 @@ func check[T any](f func(T) error) Option {
 type base struct {
 	name, doc, reserved, defText string
 	details, takes, min, max     string
-	choices, words               []string
+	choices                      []string
+	page                         decl.ListPage
 	examples                     []decl.Example
 	scope                        decl.Scope
 	confirm                      decl.Confirm
@@ -737,7 +738,7 @@ func OptTable[T any](name string, scope decl.Scope, opts ...Option) *Key[Opt[T]]
 func Inherit[T any](name string, scope decl.Scope, parent *Key[T], opts ...Option) *Key[T] {
 	k := &Key[T]{base: base{name: name, scope: scope, confirm: parent.confirm, effect: parent.effect,
 		offAllowed: parent.offAllowed, inner: parent.inner, checks: slices.Clone(parent.checks),
-		takes: parent.takes, min: parent.min, max: parent.max, choices: parent.choices, words: parent.words},
+		takes: parent.takes, min: parent.min, max: parent.max, choices: parent.choices, page: parent.page},
 		def: parent.def, defFn: parent.defFn, c: parent.c, parent: parent}
 	for _, o := range opts {
 		o(&k.base)

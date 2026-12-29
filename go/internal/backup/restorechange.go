@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/jobs"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
@@ -88,9 +89,10 @@ func (m *Module) findSubject(a RestoreContent, rows []sessionRow) (subject, erro
 		}
 		return subject{}, refuse(fmt.Sprintf("This host has no folder %s (listed, the entry or removed); nestbox folders lists them.", a.Folder))
 	}
-	name := a.Session
+	name, addresses := a.Session, []string{a.Session}
+	_ = m.c.Tx(func(tx *store.Tx) error { addresses = records.Addresses(records.Hosts(m.c, tx), name); return nil })
 	for i, r := range rows {
-		if r.ID == name || r.Address != "" && r.Address == name || r.LocalID != "" && r.LocalID == name {
+		if r.ID == name || r.Address != "" && slices.Contains(addresses, r.Address) || r.LocalID != "" && r.LocalID == name {
 			return subject{what: "session " + label(r), row: &rows[i], sel: rowSelection(r)}, nil
 		}
 	}

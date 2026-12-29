@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
@@ -230,39 +231,35 @@ type APISendReply struct {
 	Duplicate bool   `json:"duplicate,omitempty" doc:"whether a message with the same own id was taken before"`
 }
 
-// The ways in which an extension's messages come in that its menu offers, as the items
-// of folder.deliver have them.
-const (
-	WayManual    = "manual"
-	WayNextTurn  = "next_turn"
-	WayAutomatic = "automatic"
-	WayScheduled = "scheduled"
-	WayAskFirst  = "ask_first"
-)
-
-// DeliveryArgs name an extension and, to ask what would change, the folders that it
-// sends to, and how its messages are to come into their sessions there: Way as an item
-// of folder.deliver has it, "" is manual, and Every, with scheduled, how long they gather.
-// Had are the folders that it sent to so far, none at an add: only the lists of these and
-// of Folders are changed. Without it (null) it goes from every list that Folders do not
-// name. Keep, where the way was not chosen anew, leaves the lists of the folders in Had
-// as they are, one without an item for it too; a folder that is new gets the item of
-// Way and Every, unless it has one for the extension already.
+// DeliveryArgs name an extension with the folders that it sends to, and ask how its
+// messages come into their sessions, by the folders' delivery lists and the host's, where
+// those that it leaves without a folder are looked up. Had are the folders that it sent to
+// so far, none at an add. Shown is what its menu shows of that, nil for what the lists have
+// now, and Do what the user picks in one of its rows.
 type DeliveryArgs struct {
-	Extension string   `json:"extension"`
-	Folders   []string `json:"folders,omitempty"`
-	Had       []string `json:"had"`
-	Way       string   `json:"way,omitempty"`
-	Every     string   `json:"every,omitempty"`
-	Keep      bool     `json:"keep,omitempty"`
+	Extension string         `json:"extension"`
+	Folders   []string       `json:"folders,omitempty"`
+	Had       []string       `json:"had"`
+	Shown     *DeliveryShown `json:"shown,omitempty"`
+	Do        *decl.ListDo   `json:"do,omitempty"`
 }
 
-// DeliveryWay is how an extension's messages come into a folder's sessions: the way of
-// the item that decides for them, manual where none does, and with scheduled its every,
-// "" for another timing.
+// DeliveryWay is how an extension's messages come in, as the item that decides for them has
+// it: manual where none does.
 type DeliveryWay struct {
-	Way   string `json:"way"`
-	Every string `json:"every,omitempty"`
+	Way     string         `json:"way"`
+	Timing  map[string]any `json:"timing,omitempty"`
+	Session string         `json:"session,omitempty"`
+}
+
+// DeliveryShown is that as the menu shows it. Differs are the fields that are not the same
+// in every list, and Picked those that the user chose there: these alone are written to the
+// lists that the extension had, and a folder newly chosen gets all that is shown, manual
+// where that differs.
+type DeliveryShown struct {
+	DeliveryWay
+	Differs []string `json:"differs,omitempty"`
+	Picked  []string `json:"picked,omitempty"`
 }
 
 // DeliveryEdit is one setting to change, as the change of several settings
@@ -273,17 +270,18 @@ type DeliveryEdit struct {
 	Value  string `json:"value"`
 }
 
-// DeliveryReply says where the extension's messages come in now.
+// DeliveryReply says how the extension's messages come in.
 type DeliveryReply struct {
-	// Edits make the lists as the arguments ask.
+	Shown DeliveryShown  `json:"shown"`
+	Rows  []decl.ListRow `json:"rows"` // of the menu, those that what is shown has
+	// Refused is why what was picked is not taken; the rest is as before then.
+	Refused string `json:"refused,omitempty"`
+	// Says is what the lists do then, in sentences.
+	Says []string `json:"says,omitempty"`
+	// Edits make the lists as what is shown asks, and Own are the folders that get a list
+	// of their own by that.
 	Edits []DeliveryEdit `json:"edits"`
-	// Ways are how they come into each folder now.
-	Ways map[string]DeliveryWay `json:"ways"`
-	// Halts are the folders whose sessions start in a permission mode where a
-	// turn of their own stops at a permission question; Refuses those whose
-	// mode denies the question, so the messages wait for the next turn there.
-	Halts   []string `json:"halts"`
-	Refuses []string `json:"refuses"`
+	Own   []string       `json:"own,omitempty"`
 }
 
 // Under is what stays of s for a manifest with messages m: without

@@ -36,7 +36,10 @@ type Readers struct {
 
 // Core is what a reading needs of the core, and Call a call that is answered later.
 type (
-	Core interface{ Records() *Readers }
+	Core interface {
+		Records() *Readers
+		Host() string // the present name of this host
+	}
 	Call interface {
 		Later()
 		Fail(e *api.Error)

@@ -18,10 +18,14 @@ import (
 
 const takes = "a list of tables with from, to, kind, label, way, content, timing and session"
 
+// OpPage answers for the page of a list in the settings menu.
+const OpPage = "delivery_page"
+
 // The keys of the lists: the host's, the entry's and a folder's. The entry and a
 // folder without a list of their own take the host's whole.
 var (
 	KeyDefaults = settings.Items("defaults.deliver", []any{}, decl.Host, settings.Confirm(decl.AtOnce), settings.DefaultText("[]"),
+		settings.OnPage(decl.ListPage{Op: OpPage, Label: "How messages come in", Host: "Host default, and messages of no folder."}),
 		settings.Doc("The host default of folder.deliver, and the list for messages that belong to no folder. Empty: nothing comes in by itself."),
 		settings.Takes(takes),
 		settings.Details("It counts for the entry and for every folder without a list of its own. `folder.deliver` says "+
@@ -59,7 +63,9 @@ var (
 			"Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting "+
 			"`crossSessionInbound` at `accept`. nestbox sets it for a service, from its next start on, while an item with "+
 			"`automatic`, `scheduled` or `ask_first` counts there and you have not set it yourself. Messages that other "+
-			"sessions send with Claude Code's own tools then come into a session that skips these questions too."),
+			"sessions send with Claude Code's own tools then come into a session that skips these questions too.\n\n"+
+			"In the menu of `nestbox settings set` each list has a page, `How messages come in`: its items in words and in order, each to "+
+			"open, carry up or down, or take out, with what it does, how many messages it brings in, and why where it never can."),
 		settings.Example(`'[{way = "next_turn"}]'`, "Bring each message into the session it was sent to when you next speak there."),
 		settings.Example(`--add '{from = "docs", way = "automatic", session = "notes/3"}'`, "Bring a folder's messages into one session as they arrive."),
 		settings.Example(`--add '{from = "extension:relay", way = "automatic", session = "notes/new"}'`, "Open a new session in the folder for each message of an extension."),
@@ -166,25 +172,35 @@ func (h Host) All() (own map[string]plan.List, host plan.List) {
 	return own, h.Read("")
 }
 
-// ItemsOf reads a list as a change gives it, a TOML value.
+// ItemsOf reads a list as a change gives it, a TOML value. Its numbers and dates stay what
+// they are, so that an item of a later version is written back as it stands.
 func ItemsOf(text string) []any {
-	var out []any
-	_ = json.Unmarshal(settings.ValueJSON(text), &out)
+	out, _ := KeyDefaults.Read(text)
 	return out
 }
 
 // Refuse says why a list cannot be set as now, where was is what it is: for an item that
-// is new or changed. One that stands already stays, whatever is in it.
+// is new or changed. One that stands already stays, whatever is in it; one of which only the
+// session is another is held against that alone, and a session that an item names already
+// is not named anew.
 func Refuse(folder, was, now string, k items.Known) error {
-	had := map[string]bool{}
+	had, but := map[string]bool{}, map[string]bool{}
+	k.Stand = nil
 	for _, it := range ItemsOf(was) {
-		had[Text(it)] = true
+		had[Text(it)], but[Text(items.WithoutSession(it))] = true, true
+		if s := items.SessionIn(it, k.Hosts); s != "" {
+			k.Stand = append(k.Stand, s)
+		}
 	}
 	for i, it := range ItemsOf(now) {
 		if had[Text(it)] {
 			continue
 		}
-		if err := items.Check(folder, it, k); err != nil {
+		check := items.Check
+		if but[Text(items.WithoutSession(it))] {
+			check = items.CheckNamed
+		}
+		if err := check(folder, it, k); err != nil {
 			return fmt.Errorf("item %d: %w", i+1, err)
 		}
 	}

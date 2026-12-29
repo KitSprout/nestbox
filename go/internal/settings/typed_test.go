@@ -35,7 +35,9 @@ func TestAKeySaysWhatItsOwnPlaceHoldsAndWhatCountsWithoutIt(t *testing.T) {
 }
 
 func TestAKeySaysHowItsValueIsGiven(t *testing.T) {
-	words := settings.Items("defaults.words", []any{}, decl.Host, settings.Words("messages", "events"))
+	page := decl.ListPage{Op: "items_page", Label: "The items"}
+	items := settings.Items("defaults.items", []any{}, decl.Host, settings.OnPage(page))
+	folders := settings.Inherit("folder.items", decl.Folder, items)
 	for _, c := range []struct {
 		key     settings.Placed
 		form    settings.Form
@@ -50,12 +52,15 @@ func TestAKeySaysHowItsValueIsGiven(t *testing.T) {
 		{remindDays, settings.FormList, nil},
 		{dispatch, settings.FormTable, nil},
 		{folderExpires, settings.FormTable, nil},
-		{words, settings.FormWords, []string{"messages", "events"}},
-		{settings.Inherit("folder.words", decl.Folder, words), settings.FormWords, []string{"messages", "events"}},
+		{items, settings.FormItems, nil},
+		{folders, settings.FormItems, nil},
 	} {
 		if form, choices := c.key.Form(); form != c.form || !reflect.DeepEqual(choices, c.choices) {
 			t.Errorf("%v: %v %v", c.key.(decl.Key).Name(), form, choices)
 		}
+	}
+	if folders.Page() != page || dispatch.Page() != (decl.ListPage{}) {
+		t.Errorf("the pages: %v, %v", folders.Page(), dispatch.Page())
 	}
 }
 
@@ -94,5 +99,19 @@ func TestAValueIsShownAsItIsTypedAndReadBack(t *testing.T) {
 	}
 	if got, err := settings.ParseTyped(extraFlags, " --a ,, --b,"); err != nil || got != `["--a", "--b"]` {
 		t.Errorf("%s %v", got, err)
+	}
+}
+
+// What a list holds that this version does not know is written as it was read, a date or a
+// time without a zone too.
+func TestAnItemIsWrittenAsItWasRead(t *testing.T) {
+	const text = `[{ a = 2026-12-01, b = 2026-12-01T08:30:00, c = 08:30:00.5, d = 2026-12-01T08:30:00+08:00, e = 3, f = 3.0, g = [1, "x"], h = { i = true } }]`
+	items := settings.Items("defaults.items", []any{}, decl.Host)
+	list, err := items.Read(text)
+	if err != nil || items.Text(list) != text {
+		t.Errorf("%v\n%s\nwant\n%s", err, items.Text(list), text)
+	}
+	if list, err := items.Read(""); err != nil || len(list) != 0 {
+		t.Errorf("none: %v %v", list, err)
 	}
 }
