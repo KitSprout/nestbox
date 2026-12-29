@@ -403,6 +403,11 @@ func (c Command) checkText(f *Form) (missing []string) {
 			look(rows, path)
 		}
 	}
+	for _, x := range l.Columns {
+		for _, path := range x.Reads {
+			look(rows, path)
+		}
+	}
 	for path := range l.FooterWhen {
 		look(rows, path)
 	}

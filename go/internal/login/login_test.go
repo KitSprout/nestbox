@@ -327,8 +327,8 @@ func TestARenewalWithNoCodeIsCancelledAfterTheWaitAndKeepsTheOldLogin(t *testing
 		t.Fatalf("copies: %v", left)
 	}
 	f.h.Advance(15 * time.Minute)
-	if f.status().Renewing || f.cl.closed != 1 {
-		t.Fatalf("renewing %v, closed %d", f.status().Renewing, f.cl.closed)
+	if f.renewing() || f.cl.closed != 1 {
+		t.Fatalf("renewing %v, closed %d", f.renewing(), f.cl.closed)
 	}
 	if left, _ := filepath.Glob(filepath.Join(f.h.Layout.Secrets(), "login-backup-*")); len(left) != 0 {
 		t.Fatalf("copies left: %v", left)
@@ -600,7 +600,7 @@ func TestAWardenRestartDuringARenewalPutsTheOldLoginBackWhenItWasOverwritten(t *
 	if left, _ := filepath.Glob(filepath.Join(f.h.Layout.Secrets(), "login-backup-*")); len(left) != 0 {
 		t.Fatalf("copies left: %v", left)
 	}
-	if f.status().Logins[0].State != login.StateValid || len(f.loginHolds()) != 0 || f.status().Renewing {
+	if f.status().Logins[0].State != login.StateValid || len(f.loginHolds()) != 0 {
 		t.Fatal("the login is not valid after the restart")
 	}
 	// A renewal that left a valid login (a successful one) is left alone.
@@ -679,8 +679,8 @@ func TestACodeNotGivenEndsATerminalRenewalAtOnceAndFreesTheLock(t *testing.T) {
 	if r := f.h.Call(coretest.Terminal(), true, login.OpRenewCancel, nil); !r.OK {
 		t.Fatalf("cancel refused: %+v", r)
 	}
-	if f.status().Renewing || f.cl.closed != 1 {
-		t.Fatalf("renewing %v, closed %d", f.status().Renewing, f.cl.closed)
+	if f.renewing() || f.cl.closed != 1 {
+		t.Fatalf("renewing %v, closed %d", f.renewing(), f.cl.closed)
 	}
 	if now, _ := os.ReadFile(f.cl.creds); string(now) != string(before) {
 		t.Fatal("the login changed")

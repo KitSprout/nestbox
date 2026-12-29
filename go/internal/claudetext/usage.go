@@ -50,8 +50,7 @@ type Quota struct {
 type UsageAnswer struct {
 	OK     bool
 	Reason string
-	Source string     // the Claude Code version that answered, as it said
-	Cached *time.Time // when the answer says its figures were fetched; nil when it does not say
+	Source string // the Claude Code version that answered, as it said
 	Quotas []Quota
 	Plan   string          // the account's plan, as Claude Code names it; "" when it did not say
 	Answer json.RawMessage // with OK, the whole usage answer as it came
@@ -184,7 +183,6 @@ func ParseUsage(stream []byte) (UsageAnswer, error) {
 		quotas = append(quotas, q)
 	}
 	res.OK, res.Quotas, res.Answer, res.Has = true, quotas, answer, HasIt
-	res.Cached = cachedAt(answer)
 	return res, nil
 }
 
@@ -280,33 +278,4 @@ func quotaOf(raw json.RawMessage) (Quota, error) {
 		}
 	}
 	return q, nil
-}
-
-// cachedAt is when the answer says its figures were fetched. The answer as
-// seen has no such field; a cached_at or fetched_at time beside the rows or
-// at the answer's top is taken should Claude Code add one. Nil when there is
-// none.
-func cachedAt(answer json.RawMessage) *time.Time {
-	var r struct {
-		CachedAt   string `json:"cached_at"`
-		FetchedAt  string `json:"fetched_at"`
-		RateLimits *struct {
-			CachedAt  string `json:"cached_at"`
-			FetchedAt string `json:"fetched_at"`
-		} `json:"rate_limits"`
-	}
-	if json.Unmarshal(answer, &r) != nil {
-		return nil
-	}
-	cands := []string{r.CachedAt, r.FetchedAt}
-	if r.RateLimits != nil {
-		cands = append([]string{r.RateLimits.CachedAt, r.RateLimits.FetchedAt}, cands...)
-	}
-	for _, c := range cands {
-		if t, err := time.Parse(time.RFC3339Nano, c); err == nil {
-			t = t.UTC()
-			return &t
-		}
-	}
-	return nil
 }

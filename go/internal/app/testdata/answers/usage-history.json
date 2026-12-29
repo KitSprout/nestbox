@@ -6,33 +6,41 @@
   "not_read": [],
   "rows": [
     {
-      "login": "01234567",
       "state": "ok",
       "reason": null,
       "read_at": "2026-12-31T09:30:00Z",
-      "figures_at": null,
       "quotas": [
         {
           "kind": "session",
           "scope": null,
-          "percent": 12.5,
-          "resets_at": "2026-12-31T12:00:00Z"
+          "percent": 92.5,
+          "resets_at": "2026-12-31T12:00:00Z",
+          "severity": "warning",
+          "not_read": []
+        },
+        {
+          "kind": "weekly_all",
+          "scope": null,
+          "percent": 12,
+          "resets_at": "2027-01-02T12:00:00Z",
+          "severity": "normal",
+          "not_read": []
         }
-      ]
+      ],
+      "not_read": []
     },
     {
-      "login": null,
-      "state": "unavailable",
+      "state": "unknown",
       "reason": "timeout",
       "read_at": "2026-12-31T09:00:00Z",
-      "figures_at": null,
-      "quotas": []
+      "quotas": [],
+      "not_read": [
+        "state"
+      ]
     }
   ],
   "recording": {
     "on": true,
-    "interval": "1h",
-    "retention": "90d",
-    "session_reads_per_hour": null
+    "interval": "1h"
   }
 }

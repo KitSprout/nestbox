@@ -23,15 +23,15 @@ func TestAReadingStandsUnderTheAccountInUse(t *testing.T) {
 	w.SetAuth(other)
 	w.SetUsage(good(5))
 	h.Advance(10 * time.Minute)
-	if r := history(t, h, usage.HistoryArgs{Limit: 1}).Records[0]; *r.Login != other.Account()[:8] {
-		t.Fatalf("the first reading after a change of account stands under %s", *r.Login)
+	if r := history(t, h, usage.HistoryArgs{Limit: 1}).Records[0]; *r.Account != other.Account()[:8] {
+		t.Fatalf("the first reading after a change of account stands under %s", *r.Account)
 	}
 	// One asked for by hand too, long before the next by the interval.
 	w.SetAuth(loggedIn("0123456789abcdef", ""))
 	h.Advance(time.Minute)
 	query(t, h)
-	if r := history(t, h, usage.HistoryArgs{Limit: 1}).Records[0]; r.Trigger != "direct" || *r.Login != "01234567" {
-		t.Fatalf("a reading asked for after a change of account: %s under %s", r.Trigger, *r.Login)
+	if r := history(t, h, usage.HistoryArgs{Limit: 1}).Records[0]; r.Trigger != "direct" || *r.Account != "01234567" {
+		t.Fatalf("a reading asked for after a change of account: %s under %s", r.Trigger, *r.Account)
 	}
 }
 
@@ -42,8 +42,8 @@ func TestTwoAccountsOfOneAddressAreToldApart(t *testing.T) {
 	w.SetAuth(loggedIn("0123456789abcdef", "bbbb"))
 	h.Advance(10 * time.Minute)
 	r := history(t, h, usage.HistoryArgs{}).Records
-	if len(r) != 2 || *r[0].Login == *r[1].Login {
-		t.Fatalf("one address in two organisations: %s and %s", *r[0].Login, *r[1].Login)
+	if len(r) != 2 || *r[0].Account == *r[1].Account {
+		t.Fatalf("one address in two organisations: %s and %s", *r[0].Account, *r[1].Account)
 	}
 }
 

@@ -86,7 +86,7 @@ func (r *Run) ShowList(c Command, data json.RawMessage) int {
 
 // listText lays a list out for this run's reader.
 func (r *Run) listText() textfmt.ListText {
-	return textfmt.ListText{Out: r.Out, Zone: r.Zone, Now: r.Env.Clock.Now(), Home: r.Env.Layout.Home}
+	return textfmt.ListText{Out: r.Out, Zone: r.Zone, Now: r.Env.Clock.Now(), Home: r.Env.Layout.Home, Full: r.Verbose}
 }
 
 // listJSON prints a list's reply with the rows that are kept and, for a list

@@ -1,5 +1,7 @@
 Login:    valid
-Account:  you@example.com (01234567)
+Account:  you@example.com, Example Org (01234567)
 Expires:  between 2026-12-31 09:00 and 2027-01-01 09:00
 Login:    unknown
 Expires:  unknown
+Login:    invalid
+Expires:  -

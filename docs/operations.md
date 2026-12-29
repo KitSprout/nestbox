@@ -50,7 +50,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `login_renew_code` | action | login | Hand the code the login page showed to the renewal under way and answer how it ended. A session's tool call gets the answer as text. |
 | `login_renew_cancel` | action | login | End the renewal that waits for its code, when whoever started it gives none; the earlier login stays. |
 | `usage_show` | query | usage | Read the account's usage through Claude Code, or reuse a reading under thirty seconds old; spends no usage. |
-| `usage_history` | query | usage | List recorded usage readings, newest first, by time range, login and quota kind. |
+| `usage_history` | query | usage | List recorded usage readings, newest first, by time range, account and quota kind. |
 | `time_show` | query | usage | Give the host's current date, time and time zone. |
 | `logs_debug` | query | resources | Turn debug records on for a selector for a time, beside the log.debug setting; unconfirmed. Reading the logs needs no warden and is the command line's own. |
 | `backup_restore` | change | backup | Restores a session or a folder from the backups, to its place or under another path. |

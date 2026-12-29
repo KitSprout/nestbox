@@ -3,6 +3,7 @@ package login_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/login"
@@ -335,6 +337,21 @@ func (f *fixture) writeLogin(c credFile) {
 	if err := os.WriteFile(f.cl.creds, b, 0o600); err != nil {
 		f.t.Fatal(err)
 	}
+}
+
+// renewing reports whether a renewal is under way: it holds the lock that another one, and a
+// usage read, wait for.
+func (f *fixture) renewing() bool {
+	f.t.Helper()
+	release, err := fsx.TryLock(f.h.Layout.RenewLock())
+	if err == nil {
+		release()
+		return false
+	}
+	if !errors.Is(err, fsx.ErrLocked) {
+		f.t.Fatal(err)
+	}
+	return true
 }
 
 func (f *fixture) status() login.StatusReply {

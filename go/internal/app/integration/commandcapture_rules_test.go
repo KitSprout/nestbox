@@ -259,6 +259,8 @@ var (
 // checkOutput holds one output to the rules that hold for every output. Each
 // rule is stated where it is checked; a failure names the command line.
 func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r capRun, res result) {
+	full := slices.Contains(args, "-v") || slices.Contains(args, "--verbose")
+	c = withColumnsShown(c, full)
 	t := s.m.t
 	t.Helper()
 	line := "nestbox " + strings.Join(args, " ")
@@ -463,7 +465,7 @@ func (s *capStage) checkOutput(cp *capture, c *decl.Command, args []string, r ca
 			s.heads = map[string]string{}
 		}
 		for first, h := range tableHeads(c.List, text) {
-			k := c.Name + "\x00" + first
+			k := fmt.Sprintf("%s\x00%v\x00%s", c.Name, full, first)
 			if was, ok := s.heads[k]; ok && was != h {
 				bad("the table's header is %q, another run of %s printed %q", h, c.Name, was)
 			}
@@ -663,6 +665,18 @@ func cutColumns(l *decl.List, text string) []cutCell {
 		return out
 	}
 	return nil
+}
+
+// withColumnsShown is the command with the columns alone that its list shows, in the short
+// text or in the full one.
+func withColumnsShown(c *decl.Command, full bool) *decl.Command {
+	if c == nil || c.List == nil {
+		return c
+	}
+	cp, l := *c, *c.List
+	l.Columns = l.Shown(full)
+	cp.List = &l
+	return &cp
 }
 
 // tableDepartures holds a table printed at a terminal by a command that

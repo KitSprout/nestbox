@@ -2,6 +2,7 @@ package usage
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -19,8 +20,7 @@ func notReadLine(t *testing.T, l LoginOut, others ...LoginOut) string {
 }
 
 func failed(reason string) LoginOut {
-	login := "9032acc3"
-	return LoginOut{Login: &login, State: "unavailable", Reason: &reason, ReadAt: "2026-12-17T13:58:00Z"}
+	return LoginOut{Login: "default", State: "unknown", Reason: &reason, ReadAt: "2026-12-17T13:58:00Z"}
 }
 
 // Each reason a reading has no figures is one line a reader understands
@@ -50,10 +50,9 @@ func TestEveryReasonAReadingHasNoFiguresIsOneLineOfWhatHappenedAndWhatToDo(t *te
 // With more than one login each line names its login as the table's LOGIN
 // column does.
 func TestANotReadLineNamesItsLoginOnlyBesideAnother(t *testing.T) {
-	other := "a1b2c3d4"
-	ok := LoginOut{Login: &other, State: "ok", ReadAt: "2026-12-17T13:58:00Z"}
+	ok := LoginOut{Login: "work", State: "ok", ReadAt: "2026-12-17T13:58:00Z"}
 	got := notReadLine(t, failed("timeout"), ok)
-	want := "9032acc3: Usage not read at 2026-12-17 13:58: Claude Code did not answer in time; run 'nestbox usage' to try again.\n"
+	want := "default: Usage not read at 2026-12-17 13:58: Claude Code did not answer in time; run 'nestbox usage' to try again.\n"
 	if !bytes.Contains([]byte(got), []byte(want)) {
 		t.Fatalf("got\n%s\nwant the line %q", got, want)
 	}
@@ -81,8 +80,7 @@ func TestAReadingWithoutFiguresGivenAgainSaysSo(t *testing.T) {
 // A history row's figures say why a reading has none in words, without the
 // code the row's state already carries.
 func TestAHistoryRowWithoutFiguresSaysWhyInWords(t *testing.T) {
-	reason := "timeout"
-	if got := recordFigures(Record{LoginOut: LoginOut{State: "unavailable", Reason: &reason}}, time.UTC); got != "Claude Code did not answer in time" {
+	if got := figuresCell(map[string]json.RawMessage{"state": json.RawMessage(`"unknown"`), "reason": json.RawMessage(`"timeout"`)}); got != "Claude Code did not answer in time" {
 		t.Fatalf("%q", got)
 	}
 }
@@ -106,14 +104,14 @@ func TestAReadingGivenAgainSaysSoOnlyWhenItsTimeDoesNot(t *testing.T) {
 // Beside another login each row names its login; alone it needs no column.
 func TestTheLoginColumnShowsOnlyBesideAnotherLogin(t *testing.T) {
 	pct := 61.0
-	a, b := "9032acc3", "a1b2c3d4"
-	one := LoginOut{Login: &a, State: "ok", ReadAt: "2026-12-17T09:57:00Z", Quotas: []QuotaOut{{Kind: "weekly_all", Percent: &pct}}}
+	const a, b = "default", "work"
+	one := LoginOut{Login: a, State: "ok", ReadAt: "2026-12-17T09:57:00Z", Quotas: []QuotaOut{{Kind: "weekly_all", Percent: &pct}}}
 	two := one
-	two.Login = &b
+	two.Login = b
 	if got := notReadLine(t, one); strings.Contains(got, "LOGIN") || strings.Contains(got, a) {
 		t.Errorf("one login:\n%s", got)
 	}
-	if got := notReadLine(t, one, two); !strings.Contains(got, "LOGIN     QUOTA") && !strings.Contains(got, "LOGIN  QUOTA") || !strings.Contains(got, b+"  Current week (all models)") {
+	if got := notReadLine(t, one, two); !strings.Contains(got, "LOGIN  QUOTA") || !strings.Contains(got, b+"  Current week (all models)") {
 		t.Errorf("two logins:\n%s", got)
 	}
 }

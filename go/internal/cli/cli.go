@@ -159,7 +159,7 @@ func hasOption(args []string, name string) bool {
 
 // listOptions are the shared options of output and lists, which filter
 // nothing.
-var listOptions = []string{"json", "verbose", "plain", "fields", "limit", "q", "help", "all"}
+var listOptions = []string{"json", "verbose", "plain", "fields", "limit", "q", "v", "help", "all"}
 
 func runCommand(r *console.Run, c console.Command, rest []string) int {
 	r.Cmd = c

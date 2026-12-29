@@ -34,7 +34,7 @@ sessions_seq: next, short
 sessions_signals: at, id
 setup_steps: at, name, value
 usage_quotas: kind, percent, pos, raw, read_id, resets_at, scope, severity
-usage_reads: answer, cached_at, id, login, ok, plan, read_at, reason, source, trigger_kind
+usage_reads: answer, id, ok, plan, read_at, reason, source, trigger_kind
 
 # Files and folders of the data location.
 bin/nestbox

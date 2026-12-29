@@ -5,26 +5,27 @@
   "observed_at": "2026-12-31T09:30:10Z",
   "rows": [
     {
-      "login": "01234567",
+      "login": "default",
+      "account": "01234567",
       "state": "ok",
       "reason": null,
       "read_at": "2026-12-31T09:30:00Z",
       "reused": true,
       "reuse_reason": "short",
-      "figures_at": "2026-12-31T09:25:00Z",
       "source": "claude /usage (2.1.352)",
-      "plan": "max",
+      "plan": "Claude Max",
       "quotas": [
         {
           "kind": "session",
           "scope": null,
-          "percent": 12.5,
+          "percent": 92.5,
           "resets_at": "2026-12-31T12:00:00Z",
-          "severity": "normal",
+          "severity": "warning",
           "raw": {
             "kind": "session",
-            "utilization": 12.5
-          }
+            "utilization": 92.5
+          },
+          "not_read": []
         },
         {
           "kind": "weekly_scoped",
@@ -32,9 +33,15 @@
           "percent": null,
           "resets_at": null,
           "severity": null,
-          "raw": null
+          "raw": null,
+          "not_read": [
+            "percent",
+            "resets_at",
+            "severity"
+          ]
         }
-      ]
+      ],
+      "not_read": []
     }
   ]
 }

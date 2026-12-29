@@ -42,3 +42,7 @@ const (
 
 // RowsText is ListRows as the texts of a list name it.
 var RowsText = strconv.Itoa(ListRows)
+
+// SharedLogin names the login of the config folder that all services share, in the
+// records and the answers.
+const SharedLogin = "default"

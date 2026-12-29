@@ -1,5 +1,5 @@
-QUOTA  USED  RESETS  SEVERITY
-Current session  12.5%  2026-12-31 12:00  -
-Current week (Opus)  unavailable  unavailable  -
+QUOTA  USED  RESETS
+Current session  92.5% warning  2026-12-31 12:00
+Current week (Opus)  unknown  unknown
 
-Read 2026-12-31 09:30 by Claude Code 2.1.352 /usage, figures of 2026-12-31 09:25.
+Read 2026-12-31 09:30 by Claude Code 2.1.352 /usage, plan Claude Max.

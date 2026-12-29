@@ -439,7 +439,7 @@ func (m *Module) load() error {
 		var state, method, email, org string
 		var changed int
 		err := tx.QueryRow(`SELECT read_at, state, method, earlier, later, email_hash, org_hash, account_changed
-			FROM login_reads WHERE login = ? ORDER BY id DESC LIMIT 1`, sharedLogin).Scan(&at, &state, &method, &earlier, &later, &email, &org, &changed)
+			FROM login_reads WHERE login = ? ORDER BY id DESC LIMIT 1`, coredecl.SharedLogin).Scan(&at, &state, &method, &earlier, &later, &email, &org, &changed)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -466,7 +466,7 @@ func (m *Module) load() error {
 // that the condition chooses; none when there is no such read.
 func readAs(tx *store.Tx, condition string) (a account, err error) {
 	err = tx.QueryRow(`SELECT email_hash, org_hash FROM login_reads WHERE login = ? AND state = ?
-		AND (email_hash != '' OR org_hash != '') AND `+condition+` ORDER BY id DESC LIMIT 1`, sharedLogin, StateValid).Scan(&a.email, &a.org)
+		AND (email_hash != '' OR org_hash != '') AND `+condition+` ORDER BY id DESC LIMIT 1`, coredecl.SharedLogin, StateValid).Scan(&a.email, &a.org)
 	if errors.Is(err, sql.ErrNoRows) {
 		return account{}, nil
 	}
@@ -510,7 +510,7 @@ func (m *Module) save() {
 		var id int64
 		err := tx.QueryRow(`SELECT id FROM login_reads WHERE state = ? AND method = ? AND earlier = ? AND later = ?
 			AND email_hash = ? AND org_hash = ? AND account_changed = ? AND id = (SELECT max(id) FROM login_reads WHERE login = ?)`,
-			m.state, a.Method, toMillis(a.Earlier), toMillis(a.Later), email, org, changed, sharedLogin).Scan(&id)
+			m.state, a.Method, toMillis(a.Earlier), toMillis(a.Later), email, org, changed, coredecl.SharedLogin).Scan(&id)
 		switch {
 		case err == nil:
 			_, err = tx.Exec(`UPDATE login_reads SET read_at = ? WHERE id = ?`, m.observedAt.UnixMilli(), id)
@@ -519,7 +519,7 @@ func (m *Module) save() {
 			return err
 		}
 		_, err = tx.Exec(`INSERT INTO login_reads (login, read_at, state, method, earlier, later, email_hash, org_hash, account_changed)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, sharedLogin, m.observedAt.UnixMilli(), m.state, a.Method, toMillis(a.Earlier),
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, coredecl.SharedLogin, m.observedAt.UnixMilli(), m.state, a.Method, toMillis(a.Earlier),
 			toMillis(a.Later), email, org, changed)
 		return err
 	})
@@ -562,5 +562,5 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 }
 
 func (m *Module) statusOp(call *core.Call) {
-	call.Reply(StatusReply{Schema: schema, Host: m.c.Host(), Logins: []InUse{{Entry: m.entry(), Account: m.inUse()}}, Renewing: m.ren != nil})
+	call.Reply(StatusReply{Schema: schema, Host: m.c.Host(), Logins: []InUse{m.inUse()}})
 }

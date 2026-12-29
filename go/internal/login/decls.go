@@ -15,10 +15,6 @@ import (
 // Name is the module's name; its tables are prefixed with it.
 const Name = "login"
 
-// sharedLogin names, in the records, the login of the config folder that all
-// services share.
-const sharedLogin = "default"
-
 // Fixed values.
 const (
 	// readInterval is the time between two regular reads of the login.
@@ -144,26 +140,23 @@ type Entry struct {
 	AccountChanged bool    `json:"account_changed" doc:"whether the account is another one than before"`
 }
 
-// Account is whose a login is.
-type Account struct {
-	Login        string  `json:"login" doc:"its short name, as nestbox usage gives it"`
-	Email        *string `json:"email" doc:"its e-mail address"`
-	Organization *string `json:"organization" doc:"the organisation's name"`
-}
-
 // InUse is one login in use, as the login query gives it: with whose it is,
 // which status leaves out.
 type InUse struct {
+	Account      *string `json:"account" doc:"the id of its account, the same for the same account; null when logged out or not read yet"`
+	Email        *string `json:"email" doc:"the account's e-mail address"`
+	Organization *string `json:"organization" doc:"the name of its organisation"`
 	Entry
-	Account *Account `json:"account" doc:"whose it is; null when logged out or not read yet"`
+	Login string `json:"login" doc:"its name: default for the one that all services share"`
+	// Unread are the names of what could not be read of the account.
+	Unread []string `json:"not_read,omitempty" doc:"-"`
 }
 
 // StatusReply is the login query's answer.
 type StatusReply struct {
-	Schema   int     `json:"schema" doc:"the version of this answer's form"`
-	Host     string  `json:"host" doc:"this host's name"`
-	Logins   []InUse `json:"logins" as:"rows" doc:"the logins in use"`
-	Renewing bool    `json:"renewing" doc:"whether a renewal is under way"`
+	Schema int     `json:"schema" doc:"the version of this answer's form"`
+	Host   string  `json:"host" doc:"this host's name"`
+	Logins []InUse `json:"logins" as:"rows" doc:"the logins in use"`
 }
 
 // StartReply is a started renewal: the URL to log in at and until when its
@@ -265,7 +258,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Schema:      json.RawMessage(`{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`)},
 	)
 	d.Command(
-		decl.Command{Name: "login", JSON: StatusReply{}, Schema: 3, Verbose: []string{"rows.source"}, Brief: "show the login state",
+		decl.Command{Name: "login", JSON: StatusReply{}, Schema: 3, Verbose: []string{"rows.login", "rows.source"}, Brief: "show the login state",
 			Examples: []decl.Example{
 				{Line: "nestbox login", Doc: "See whether the login is valid, whose it is and when it ends."},
 			},
@@ -297,38 +290,40 @@ func (*Module) Declare(d *decl.Decl) {
 func (r StatusReply) Rows() [][2]string {
 	var rows [][2]string
 	for _, e := range r.Logins {
-		expires := StateUnknown
-		if e.Expires.Earlier != StateUnknown && e.Expires.Earlier != "" {
-			expires = "between " + windowTime(e.Expires.Earlier) + " and " + windowTime(e.Expires.Later)
-		}
 		rows = append(rows, [2]string{"Login", e.State})
-		if a := accountText(e.Account, e.AccountChanged); a != "" {
+		if a := accountText(e); a != "" {
 			rows = append(rows, [2]string{"Account", a})
 		}
-		rows = append(rows, [2]string{"Expires", expires})
-	}
-	if r.Renewing {
-		rows = append(rows, [2]string{"Renewal", "under way"})
+		rows = append(rows, [2]string{"Expires", expiresText(e.Expires)})
 	}
 	return rows
 }
 
+// expiresText is the span in which a login ends: "unknown" where neither end could be
+// read, and none ("") for a login that has no end, such as one that is logged out.
+func expiresText(w Window) string {
+	if w.Earlier == w.Later && (w.Earlier == "" || w.Earlier == StateUnknown) {
+		return w.Earlier
+	}
+	return "between " + windowTime(w.Earlier) + " and " + windowTime(w.Later)
+}
+
 // accountText is whose a login is in a line, and that it changed: the address,
 // the organisation unless its name says the address again, as that of a
-// person's own account does, and the short name. "" when there is nothing.
-func accountText(a *Account, changed bool) string {
+// person's own account does, and the account's id. "" when there is nothing.
+func accountText(e InUse) string {
 	s := ""
-	if a != nil {
-		if s = a.Login; a.Email != nil {
-			who := *a.Email
-			if o := a.Organization; o != nil && !strings.Contains(strings.ToLower(*o), strings.ToLower(who)) {
+	if e.Account != nil {
+		if s = *e.Account; e.Email != nil {
+			who := *e.Email
+			if o := e.Organization; o != nil && !strings.Contains(strings.ToLower(*o), strings.ToLower(who)) {
 				who += ", " + *o
 			}
-			s = who + " (" + a.Login + ")"
+			s = who + " (" + *e.Account + ")"
 		}
 	}
 	switch {
-	case !changed:
+	case !e.AccountChanged:
 		return s
 	case s == "":
 		return "changed"
