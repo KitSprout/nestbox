@@ -300,3 +300,22 @@ func TestWhatTheVersionInUseHasToHaveAndLacksIsShown(t *testing.T) {
 		t.Errorf("told %q", got)
 	}
 }
+
+// It counts where it was seen with that version before, as with another nestbox's plugin.
+func TestWhatAVersionNoLongerDoesIsShown(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil, usable(newV))
+	e.checked(newV)
+	e.use(newV)
+	see := func(there, noLonger bool) {
+		core.SeeCapability(e.w.c, core.CapabilitySeen{Version: newV, Capability: "service_plugin", Folder: "a", There: there, NoLonger: noLonger})
+		e.Settle()
+	}
+	see(true, false)
+	see(false, false)
+	e.want(0)
+	see(false, true)
+	e.want(1, "service_plugin")
+	see(true, false)
+	e.want(1)
+}

@@ -49,6 +49,8 @@ type CapabilitySeen struct {
 	Capability string
 	Folder     string
 	There      bool
+	// NoLonger says that it is not there although it was seen before, and that this counts.
+	NoLonger bool
 }
 
 // SeeCapability tells what was seen of a capability of a version. It costs a look

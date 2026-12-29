@@ -45,6 +45,7 @@ type judged struct {
 	pid    int       // its process on the version before, which is being replaced; 0 for none
 	by     time.Time // when it has to be online
 	ran    bool      // it was seen running, and by counts from then
+	came   bool      // it was seen online, and its sessions' hooks have until by (judgeForGood)
 	// claude says that it tries a new Claude Code too, failed why it did not come online
 	// with that and was started once more with the one before, claudeOK how that one did.
 	claude   bool
@@ -345,7 +346,9 @@ func (m *Part) lookAtFirst() {
 		}
 		reachable, known := f.Network()
 		done, ok, reason := firstLook{verdict: v, running: running, network: reachable || !known, waited: !now.Before(s.by)}.judge()
-		if s.claude || s.failed != "" {
+		if done && ok && reason == "" && m.forGood() {
+			done, ok, reason = m.judgeForGood(s)
+		} else if s.claude || s.failed != "" {
 			done, ok, reason = m.judgeClaude(s, p, done, ok, reason)
 		}
 		switch {
@@ -409,6 +412,13 @@ func (m *Part) endFirst() {
 // none came or nothing was found out of it.
 func (m *Part) firstDone(folder string, ok bool, reason string, claudeOK *bool) {
 	m.c.Log().Info("nestbox.first", "the first service on the new version is judged", "folder", folder, "ok", ok, "reason", reason)
+	if ok && !m.claude.WayBack() { // whatever was found out: nothing goes back any more
+		if m.inStart() != nil {
+			m.claude.Online(folder, true)
+		} else {
+			m.claude.Passed(folder)
+		}
+	}
 	if j := m.inStart(); ok && j != nil {
 		if asked := askedFrom(j); asked != folder {
 			m.startAllBut(asked)
