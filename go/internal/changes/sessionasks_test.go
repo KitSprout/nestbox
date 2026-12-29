@@ -1,6 +1,7 @@
 package changes_test
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -335,5 +336,36 @@ func TestASettingOfASessionIsHeldAgainstTheValueItsQuestionNamed(t *testing.T) {
 		if st := w.stored(again.ID); st.State != "applied" {
 			t.Errorf("%s, asked anew: %s: %s", what, st.State, st.Reason)
 		}
+	}
+}
+
+// A setting that asks nothing at a terminal named no value: two that wait behind a
+// change that cannot be written are both applied, and the last one counts.
+func TestTwoSettingsOfATerminalBehindAStalledChangeAreBothApplied(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	folder := filepath.Dir(w.local())
+	if err := os.MkdirAll(folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := os.CreateTemp(folder, "x"); err == nil {
+		f.Close()
+		t.Skip("this user writes into a folder that is read-only")
+	}
+	stalled := w.byCommand(changes.KindMany, stored.Many{Changes: []stored.Part{{Key: "update.claude", Value: raw(`"off"`)},
+		{Folder: "web", Path: "model", Value: raw(`"opus"`)}}})
+	w.carriedOut(stalled)
+	first := w.byCommand(changes.KindSetting, setArgs{Key: "usage.interval", Value: "20m"})
+	last := w.byCommand(changes.KindSetting, setArgs{Key: "usage.interval", Value: "45m"})
+	if a, b := w.state(first.ID), w.state(last.ID); a != "applying" || b != "applying" {
+		t.Fatalf("%s, %s", a, b)
+	}
+	if err := os.Chmod(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.Advance(time.Hour)
+	w.Settle()
+	if a, b, now := w.state(first.ID), w.state(last.ID), keyInterval.Get(w.o.c.Settings()); a != "applied" || b != "applied" || now != 45*time.Minute {
+		t.Errorf("%s, %s; the setting is %s", a, b, now)
 	}
 }

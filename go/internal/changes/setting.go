@@ -499,8 +499,9 @@ func (m *Module) applySetting(a *change.Applying) {
 			return
 		}
 		// The question named the value there was: another one since is not written over.
-		// One that is the new one already is an earlier try of this change.
-		if now := values.Text(t.key, before, t.folder); now != a.Change.Old && now != a.Change.New {
+		// One that is the new one already is an earlier try of this change. A change that
+		// asked nothing named none, and the last of several counts.
+		if now := values.Text(t.key, before, t.folder); a.Change.NeedsConfirm && now != a.Change.Old && now != a.Change.New {
 			a.Refuse(meanwhile(t.key.Name(), t.folder, values.Listed(now)))
 			return
 		}

@@ -373,7 +373,7 @@ func (m *Module) tellOptional(version string) {
 		told := m.told[version][c.Name]
 		tell := (before != "" || c.Found == decl.FoundByTrial || c.ByFolders) && !slices.Contains(told, toldLost)
 		if known && before == "" || before != "" && releases.Compare(version, before) < 0 {
-			continue // a lower version never had what a later one brought
+			continue // a way back: what only the later one had was no loss of this one
 		}
 		if tell {
 			m.keepTold(version, c.Name, append(slices.Clone(told), toldLost))
