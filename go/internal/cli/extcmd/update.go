@@ -94,9 +94,9 @@ func update(r *console.Run, name string, back bool) (standing, *api.Error) {
 		return standing{}, e
 	}
 	had, has := x.Record.Messages != nil, m.Messages != nil
-	var in extension.DeliveryReply
+	var in extask.Asker // how its messages come in
 	if had || has {
-		if in, e = messagesReady(r, name, "changed"); e != nil {
+		if e = messagesReady(r, &in, name, x.Record.Sending().Folders, "changed"); e != nil {
 			return standing{}, e
 		}
 	}
@@ -133,21 +133,12 @@ func update(r *console.Run, name string, back bool) (standing, *api.Error) {
 		s.also(to.waiting())
 		return s, nil
 	}
-	left := ""
-	switch {
-	case sends:
+	if sends {
 		said, e := to.write(r)
 		if e != nil {
 			return standing{}, failure("%s is at version %s now. %s", name, l.Version, strings.TrimSuffix(e.Error(), "."))
 		}
 		s.also(said)
-	case had && !has:
-		if _, e := deliver(r, extension.DeliveryArgs{Extension: name}); e != nil {
-			left = "the items of the delivery lists that name it were not changed (" + strings.TrimSuffix(e.Error(), ".") + ")"
-		}
-	}
-	if left != "" {
-		return standing{}, failure("%s is at version %s now, but %s", name, l.Version, left)
 	}
 	return s, nil
 }
@@ -155,7 +146,7 @@ func update(r *console.Run, name string, back bool) (standing, *api.Error) {
 // askNew asks for what the manifest m brings anew, in the menu, which shows that alone;
 // y is the extension as it would be, in is where its messages come in now. false:
 // cancelled.
-func askNew(r *console.Run, y *extension.Installed, m *manifest.Manifest, g extension.Gained, version string, in extension.DeliveryReply) (extask.Answers, bool, *api.Error) {
+func askNew(r *console.Run, y *extension.Installed, m *manifest.Manifest, g extension.Gained, version string, in extask.Asker) (extask.Answers, bool, *api.Error) {
 	var a extask.Answers
 	dir, err := r.Env.Getwd()
 	if err != nil {
@@ -168,12 +159,12 @@ func askNew(r *console.Run, y *extension.Installed, m *manifest.Manifest, g exte
 	ask := asker(r, dir)
 	ask.Gains, ask.Service, ask.New = true, g.Service, append([]string{}, g.Labels...)
 	ask.Done = "Update " + y.Name
-	ask.Heard(in)
+	ask.Deliver, ask.Now = in.Deliver, in.Now
 	a, ok, shown := menu(r, ask, y.Name, m, y)
 	if shown {
 		return a, ok, nil
 	}
-	a = ask.Now(m, y)
+	a = ask.Present(m, y)
 	if missing := lacks(y, m); missing != "" {
 		return a, false, &api.Error{Code: "no_menu", Exit: api.ExitError, Message: fmt.Sprintf("%s needs a value for %q, "+
 			"which is given in a menu, and this terminal cannot show one; run 'nestbox extensions update %s' in a terminal window", y.Name, missing, y.Name)}

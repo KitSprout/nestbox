@@ -10,15 +10,19 @@ package inbox
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/change"
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
+	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/logx"
@@ -66,6 +70,33 @@ func (a apiSide) Progress(tx *store.Tx, id, from string, rem Remote) (changed, h
 	changed = r.Remote == nil || r.Remote.State != rem.State
 	r.Remote = &rem
 	return changed, true, stored.StoreStatus(tx, r)
+}
+
+func (a apiSide) Nameable() (items.Known, []decl.ListChoice, error) { return a.m.lists.Nameable() }
+
+func (a apiSide) ListsSay(edits []extension.DeliveryEdit) []string { return a.m.lists.EditsSay(edits) }
+
+// dropGone takes the items that name the extension out of the delivery lists once it is
+// gone, or has no messages any more, whoever removed it. One that was never there is none
+// of these: an item can name an extension before it is added.
+func (m *Module) dropGone(name string) {
+	gone, was := core.Extensions(m.c).Gone(name), m.talking[name]
+	if m.talking[name] = !gone; !gone || !was {
+		return
+	}
+	edits := extapi.Removed(m.c.Settings(), name)
+	if len(edits) == 0 {
+		return
+	}
+	content, err := json.Marshal(struct {
+		Changes []extension.DeliveryEdit `json:"changes"`
+	}{edits})
+	if err == nil {
+		_, err = m.c.Changes().Propose(change.Proposal{Kind: change.KindSettings, Content: content})
+	}
+	if err != nil {
+		m.c.Log().WarnErr("inbox.lists", logx.Code(err, "write_failed"), "the items that name a removed extension could not be taken out of the delivery lists", "extension", name)
+	}
 }
 
 // Targets are the types of the list of targets, the api package's.

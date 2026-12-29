@@ -37,7 +37,7 @@ func TestTheExampleOfTheMessagesRunsAScriptAndAnswersTheSession(t *testing.T) {
 	// From the row that adds up to the folders it sends to; the entry is the
 	// first of them, web the second. Then its messages come in at the next
 	// turn.
-	m.termAnswer = strings.Repeat(menuUp, 4) + "\r" + menuDown + " \r" + menuDown + "\r" + menuDown + "\r" + strings.Repeat(menuDown, 3) + "\r"
+	m.termAnswer = strings.Repeat(menuUp, 4) + "\r" + menuDown + " \r" + menuDown + "\r" + menuDown + "\r" + strings.Repeat(menuDown, 4) + "\r"
 	out, code := m.onTerminal("extensions", "add", dir)
 	m.termAnswer = ""
 	if code != 0 || !strings.Contains(out, "jobs was added") {

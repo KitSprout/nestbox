@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
@@ -35,7 +36,7 @@ func TestAddingSaysAndAsksWhatTheCapabilitiesDeclare(t *testing.T) {
 	a, _ := k.Defaults(m)
 	on := false
 	a.ServiceOff = &on
-	a.Delivery, a.Every = "scheduled", "30m"
+	a.Delivery, _ = coretest.Delivery(extension.DeliveryShown{DeliveryWay: extension.DeliveryWay{Way: "scheduled", Timing: map[string]any{"every": "30m"}}}, nil)
 	labels := map[string]string{}
 	for _, r := range k.Rows(m, a) {
 		labels[r[0]] = r[1]
@@ -52,7 +53,7 @@ func TestAddingSaysAndAsksWhatTheCapabilitiesDeclare(t *testing.T) {
 	if len(labels) > 0 {
 		t.Errorf("rows that no capability declares: %v", labels)
 	}
-	if a, _ = k.Defaults(m); a.Delivery != Manual || len(a.Sending.Folders) > 0 || a.Sending.Handling != extension.HandlingData || !a.Sending.From.All ||
+	if a, _ = k.Defaults(m); a.Delivery.Shown.Way != "" || len(a.Sending.Folders) > 0 || a.Sending.Handling != extension.HandlingData || !a.Sending.From.All ||
 		!a.Report.On || a.Report.EveryText() != "1h" {
 		t.Errorf("the defaults are %+v %+v %+v", a, a.Sending, a.Report)
 	}
