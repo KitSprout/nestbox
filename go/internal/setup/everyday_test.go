@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
 )
 
 // everydayDir holds the expected output of the everyday commands, one
@@ -99,7 +100,7 @@ func TestEveryInstallEverydayFormPrintsItsExpectedText(t *testing.T) {
 	everyday(t, "install.txt", "install", installShown(t, m), home)
 	everyday(t, "install-again.txt", "install", installShown(t, m), home)
 	m.cfg.Listed = []string{filepath.Join(m.home, "git", "journal")}
-	out, err := m.uninstall(UninstallOptions{}, "y")
+	out, err := m.uninstall(config.UninstallOptions{}, "y")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +114,7 @@ func TestEveryInstallEverydayFormPrintsItsExpectedText(t *testing.T) {
 	w.writeGlobal("{}\n")
 	installShown(t, w)
 	w.cfg.Listed = []string{filepath.Join(w.home, "git", "journal")}
-	out, err = w.uninstall(UninstallOptions{}, "y")
+	out, err = w.uninstall(config.UninstallOptions{}, "y")
 	if err != nil {
 		t.Fatal(err)
 	}

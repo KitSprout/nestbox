@@ -7,14 +7,14 @@ import (
 
 // chooseEntry decides the entry's place before anything is written.
 func (st *state) chooseEntry() (entryplace.Choice, error) {
-	cfg := st.cfg
-	return entryplace.Choose(entryplace.Question{Layout: cfg.Layout, Reader: cfg.Reader, Given: cfg.Entry, Listed: cfg.Listed, Own: cfg.ownText,
-		LookAgain: !st.registered() && !cfg.Platform.Supervised(),
+	cfg := st.Cfg
+	return entryplace.Choose(entryplace.Question{Layout: cfg.Layout, Reader: cfg.Reader, Given: cfg.Entry, Listed: cfg.Listed, Own: cfg.IsOwnText,
+		LookAgain: !st.Registered() && !cfg.Platform.Supervised(),
 		Steps:     []string{stepAnswers, stepEntry, rowSetupComplete}})
 }
 
 // theEntry is its folder with what this command has for it.
 func (st *state) theEntry() entryfolder.Folder {
-	return entryfolder.Folder{Layout: st.cfg.Layout, Rec: st.rec, Own: st.cfg.ownText, Text: st.cfg.EntryText, Terminal: st.cfg.Terminal,
-		Lines: st.lines, Out: st.out, Warn: st.warn, Log: st.cfg.Log, Tilde: st.tilde}
+	return entryfolder.Folder{Layout: st.Cfg.Layout, Rec: st.rec, Own: st.Cfg.IsOwnText, Text: st.Cfg.EntryText, Terminal: st.Cfg.Terminal,
+		Lines: st.Lines, Out: st.Out, Warn: st.Warn, Log: st.Cfg.Log, Tilde: st.Tilde}
 }

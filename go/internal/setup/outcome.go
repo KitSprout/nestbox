@@ -18,15 +18,15 @@ func (st *state) showLog(path string) {
 	if len(lines) == 0 {
 		return
 	}
-	fmt.Fprintf(st.warn, "The last lines of %s:\n", st.tilde(path))
+	fmt.Fprintf(st.Warn, "The last lines of %s:\n", st.Tilde(path))
 	for _, l := range lines {
-		fmt.Fprintf(st.warn, "  %s\n", l)
+		fmt.Fprintf(st.Warn, "  %s\n", l)
 	}
 }
 
 // failed fills the report of an install that ended with err.
 func (st *state) failed(err error) {
-	r := &st.report
+	r := &st.Report
 	r.Outcome, r.Message, r.Exit = outcome.Failed, err.Error(), api.ExitError
 	if n := (*outcome.NoLogin)(nil); errors.As(err, &n) {
 		if r.Outcome = outcome.NeedsLogin; !n.Terminal {
@@ -51,8 +51,8 @@ func (st *state) failed(err error) {
 
 // waitOnline waits for the services of folders to come online.
 func (st *state) waitOnline(ctx context.Context, folders []string) ([]outcome.NotOnline, error) {
-	if st.cfg.Warden == nil {
+	if st.Cfg.Warden == nil {
 		return nil, nil
 	}
-	return reach.Wait{Warden: st.cfg.Warden, Clock: st.cfg.Clock, Keys: st.keys, Warn: st.warn, Held: st.noLogin != "", Ended: &st.waitEnded}.For(ctx, folders)
+	return reach.Wait{Warden: st.Cfg.Warden, Clock: st.Cfg.Clock, Keys: st.Keys, Warn: st.Warn, Held: st.noLogin != "", Ended: &st.waitEnded}.For(ctx, folders)
 }

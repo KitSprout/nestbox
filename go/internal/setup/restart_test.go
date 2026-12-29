@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/switchlog"
 )
@@ -94,7 +95,7 @@ func TestARerunSwitchesOnlyWhereAnotherVersionIsKnownToRun(t *testing.T) {
 
 // apartPlatform is a platform whose restart from inside is ask.
 type apartPlatform struct {
-	Platform
+	config.Platform
 	ask func() error
 }
 
@@ -104,7 +105,7 @@ func TestARestartFromInsideThatCouldNotBeAskedForIsAskedForAgain(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
 	m.warden.begin = nil
-	m.cfg.Environ = append(m.cfg.Environ, serviceRoleEnv+"=folder")
+	m.cfg.Environ = append(m.cfg.Environ, config.ServiceRoleEnv+"=folder")
 	asked, answer := 0, errors.New("cannot ask")
 	m.cfg.Platform = apartPlatform{m.cfg.Platform, func() error { asked++; return answer }}
 	if _, err := m.change(); err == nil || !strings.Contains(err.Error(), "cannot ask") {

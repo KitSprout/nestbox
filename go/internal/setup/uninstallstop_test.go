@@ -13,6 +13,8 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/stopping"
 )
 
@@ -20,7 +22,7 @@ import (
 // number of questions after it was asked to remove it, as launchd does while
 // the keeper stops its services.
 type lingering struct {
-	Platform
+	config.Platform
 	mu      sync.Mutex
 	removed bool
 	polls   int // Running answers true this many times after Remove
@@ -114,7 +116,7 @@ func TestUninstallDeletesOnlyOnceTheSystemServiceAndEveryProcessOfTheInstallHave
 	svc := &lingering{Platform: m.svc, polls: 1}
 	svc.onPoll = func() {
 		polls++
-		if !fileExists(m.lay.Data) {
+		if !hostswitch.FileExists(m.lay.Data) {
 			dataGoneEarly = true
 		}
 		switch polls {
@@ -125,7 +127,7 @@ func TestUninstallDeletesOnlyOnceTheSystemServiceAndEveryProcessOfTheInstallHave
 		}
 	}
 	m.cfg.Platform, m.cfg.Procs = svc, procs
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 	if err != nil {
 		t.Fatalf("uninstall --purge: %v\n%s", err, out)
 	}
@@ -135,7 +137,7 @@ func TestUninstallDeletesOnlyOnceTheSystemServiceAndEveryProcessOfTheInstallHave
 	if polls < 4 {
 		t.Errorf("uninstall looked %d times; it did not wait for the processes to end", polls)
 	}
-	if fileExists(m.lay.Data) {
+	if hostswitch.FileExists(m.lay.Data) {
 		t.Error("the data location is still there")
 	}
 	contains(t, out, "nestbox and its data are deleted.\n")
@@ -156,7 +158,7 @@ func TestUninstallThatOutwaitsItsLimitNamesWhatStillRunsAndDeletesNothing(t *tes
 	m.cfg.Platform = &lingering{Platform: m.svc, polls: 1 << 30}
 	m.cfg.Procs = &endingProcs{start: start}
 	m.cfg.StopWait = 1500 * time.Millisecond
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 	if err == nil {
 		t.Fatalf("uninstall finished while the install still ran:\n%s", out)
 	}
@@ -165,7 +167,7 @@ func TestUninstallThatOutwaitsItsLimitNamesWhatStillRunsAndDeletesNothing(t *tes
 	if strings.Contains(out, "are deleted") {
 		t.Errorf("it says the data is deleted:\n%s", out)
 	}
-	if !fileExists(m.lay.Data) || !m.trusted(m.entryKey()) {
+	if !hostswitch.FileExists(m.lay.Data) || !m.trusted(m.entryKey()) {
 		t.Error("the data location was deleted, or the trust taken back, while the install still ran")
 	}
 	if !strings.Contains(err.Error(), "uninstall --purge") {
@@ -179,8 +181,8 @@ func TestUninstallSaysSoWhenTheDataLocationIsBackAfterItsDelete(t *testing.T) {
 	m.mustRun()
 	// A process outside the install's records writes into the data
 	// location just after it was deleted.
-	m.cfg.afterPurge = func() { _ = os.MkdirAll(m.lay.ServiceLogs("entry", "entry"), 0o700) }
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	m.cfg.AfterPurge = func() { _ = os.MkdirAll(m.lay.ServiceLogs("entry", "entry"), 0o700) }
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 	if err == nil || strings.Contains(out, "are deleted") {
 		t.Fatalf("err %v, out:\n%s", err, out)
 	}

@@ -1390,6 +1390,8 @@ The command follows the update to its end: it says each stage as it begins and t
 
 A new nestbox is fetched and checked while everything runs, and the extensions that cannot run on it and the folders at work are named. Those extensions are updated after the switch, one after the other, where a version is out that runs and brings nothing to decide; the command says what became of each. Until the switch begins Ctrl+C cancels the update, with exit code 1, and a restart of nestbox ends it; after that Ctrl+C ends the command alone. A version that needs all services stopped, as `nestbox version` then says, is never taken by itself, only by this command and the tool update_run. When the switch does not work, the earlier version runs again on its data as it was.
 
+Where a later nestbox wrote the stored data and the one that runs does not read it, as after an older program was put back, the command installs the newest release itself, as `nestbox install --version` does; Claude Code is not checked then.
+
 Before the switch the command waits for a login renewal, a backup or a usage reading, and until a new Claude Code is there too, which comes with the same switch. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.
 
 With `update.claude` and `update.nestbox` on auto, a new version is also checked for every `update.check_interval` and taken by itself, as `update.restart` says. Set to off, a program changes only by this command or the tool. How the versions stand, `nestbox version` shows. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.

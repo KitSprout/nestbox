@@ -38,6 +38,8 @@ func declareUpdate(d *decl.Decl) {
 			"after that Ctrl+C ends the command alone. A version that needs all services stopped, as `nestbox version` then says, is " +
 			"never taken by itself, only by this command and the tool update_run. When the switch does not work, the earlier version " +
 			"runs again on its data as it was.\n\n" +
+			"Where a later nestbox wrote the stored data and the one that runs does not read it, as after an older program was put " +
+			"back, the command installs the newest release itself, as `nestbox install --version` does; Claude Code is not checked then.\n\n" +
 			"Before the switch the command waits for a login renewal, a backup or a usage reading, and until a new Claude Code is there " +
 			"too, which comes with the same switch. While the switch is under way, `install` is refused with exit code 1, and " +
 			"`autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.\n\n" +

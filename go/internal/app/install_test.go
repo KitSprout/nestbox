@@ -21,6 +21,8 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/plugin"
 	"nestbox/internal/setup"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
@@ -129,7 +131,7 @@ func TestInstallAndUninstallEndWithAnExitCodeOfTheirOwnWhereASwitchStands(t *tes
 	for {
 		select {
 		case r := <-ended:
-			if r.code != api.ExitWardenDown || !errors.Is(r.err, setup.ErrNotSettled) {
+			if r.code != api.ExitWardenDown || !errors.Is(r.err, hostswitch.ErrNotSettled) {
 				t.Errorf("uninstall beside a driver that does not get on: exit %d, %v", r.code, r.err)
 			}
 			for err, want := range map[error]int{nil: api.ExitOK, setup.ErrNoTerminal: api.ExitNotAllowed, errors.New("another"): api.ExitError} {
@@ -156,7 +158,7 @@ func TestAnIgnoredCtrlCIsNotListenedTo(t *testing.T) {
 		signal.Stop(c)
 	}()
 	for _, name := range []string{"install", "uninstall"} {
-		var cfg setup.Config
+		var cfg config.Config
 		_, stop := stepSignals(name, &cfg)
 		if !signal.Ignored(syscall.SIGINT) || cfg.CtrlC != nil {
 			t.Errorf("%s listens to it", name)
@@ -176,7 +178,7 @@ func TestCtrlCIsGivenToAnInstallAndEndsTheOtherSteps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var cfg setup.Config
+	var cfg config.Config
 	ctx, stop := stepSignals("install", &cfg)
 	send(syscall.SIGINT)
 	select {
@@ -194,7 +196,7 @@ func TestCtrlCIsGivenToAnInstallAndEndsTheOtherSteps(t *testing.T) {
 	}
 	stop()
 
-	cfg = setup.Config{}
+	cfg = config.Config{}
 	ctx, stop = stepSignals("uninstall", &cfg)
 	defer stop()
 	send(syscall.SIGINT)

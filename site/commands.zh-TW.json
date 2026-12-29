@@ -1132,10 +1132,14 @@
     "to": "新的 Nestbox 會在一切照常執行時下載並檢查，並列出無法在新版上執行的擴充功能與正在工作的資料夾。這些擴充功能會在切換後逐一更新，前提是已有能執行、且不需要你另外決定的版本；指令會說明每一個的結果。切換開始之前，按 Ctrl+C 可取消更新，結束代碼是 1；Nestbox 在那之前重新啟動，更新也會結束。切換開始之後，Ctrl+C 只會結束指令。有些版本必須停止所有服務才能切換，`nestbox version` 會寫出來；這種版本不會自動採用，只有這個指令與工具 update_run 會採用。切換沒有成功時，會恢復執行先前的版本，資料維持原樣。"
   },
   "update/details/3": {
+    "en": "Where a later nestbox wrote the stored data and the one that runs does not read it, as after an older program was put back, the command installs the newest release itself, as `nestbox install --version` does; Claude Code is not checked then.",
+    "to": "儲存的資料若是由較新的 Nestbox 寫入，而目前執行的版本無法讀取（例如換回較舊的程式之後），這個指令會自行安裝最新的發布版本，做法與 `nestbox install --version` 相同；這時不會檢查 Claude Code。"
+  },
+  "update/details/4": {
     "en": "Before the switch the command waits for a login renewal, a backup or a usage reading, and until a new Claude Code is there too, which comes with the same switch. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.",
     "to": "切換之前，指令會先等登入更新、備份或用量讀取結束，也會等新的 Claude Code 就緒，它會在同一次切換中一起採用。切換進行期間，`install` 會被拒絕，結束代碼是 1；`autostart on`、`autostart off` 以及會變更擴充功能的指令也會被拒絕，結束代碼是 4；`uninstall` 則會等切換結束。"
   },
-  "update/details/4": {
+  "update/details/5": {
     "en": "With `update.claude` and `update.nestbox` on auto, a new version is also checked for every `update.check_interval` and taken by itself, as `update.restart` says. Set to off, a program changes only by this command or the tool. How the versions stand, `nestbox version` shows. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.",
     "to": "`update.claude` 與 `update.nestbox` 設為 auto 時，每隔 `update.check_interval` 也會檢查一次新版本，並依 `update.restart` 的設定自動採用。設為 off 時，只有這個指令或工具會更新程式。版本的狀況由 `nestbox version` 顯示。通道（latest 或 stable）是 Claude Code 自己的設定 `autoUpdatesChannel`。"
   },

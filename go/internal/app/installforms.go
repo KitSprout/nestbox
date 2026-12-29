@@ -13,7 +13,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
 	"nestbox/internal/settings"
-	"nestbox/internal/setup"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 )
@@ -22,8 +22,8 @@ import (
 // data is of the version bin/nestbox names, since that link moves only with
 // the data; one before the oldest version this program converts from is too
 // old, also where its forms have the same numbers.
-func installForms(lay layout.Layout) func(context.Context) (setup.DataForms, error) {
-	return func(context.Context) (setup.DataForms, error) {
+func installForms(lay layout.Layout) func(context.Context) (config.DataForms, error) {
+	return func(context.Context) (config.DataForms, error) {
 		forms := hostForms(lay)
 		if those := forms.TooNew(); len(those) > 0 {
 			by := ""
@@ -32,37 +32,37 @@ func installForms(lay layout.Layout) func(context.Context) (setup.DataForms, err
 					by = f.WrittenBy
 				}
 			}
-			return setup.DataForms{State: setup.DataTooNew, Forms: dataFormsOf(those), By: by}, nil
+			return config.DataForms{State: config.DataTooNew, Forms: dataFormsOf(those), By: by}, nil
 		}
 		first := ConvertsFrom()
 		if those := forms.TooOld(); len(those) > 0 {
 			for _, f := range those {
 				if f.NeverConverted() {
 					why := &store.OlderError{WrittenBy: f.WrittenBy, Form: f.Form, Reader: f.Reads, Data: lay.Data}
-					return setup.DataForms{State: setup.DataTooOld, Why: why.Error()}, nil
+					return config.DataForms{State: config.DataTooOld, Why: why.Error()}, nil
 				}
 			}
-			return setup.DataForms{State: setup.DataTooOld, Forms: dataFormsOf(those), By: first}, nil
+			return config.DataForms{State: config.DataTooOld, Forms: dataFormsOf(those), By: first}, nil
 		}
 		for _, f := range forms {
 			if f.Problem != "" {
-				return setup.DataForms{}, fmt.Errorf("%s: %s", f.Label, f.Problem)
+				return config.DataForms{}, fmt.Errorf("%s: %s", f.Label, f.Problem)
 			}
 		}
 		if forms.NeedConversion() {
 			if v := linkedVersion(lay); releases.ValidVersion(v) && releases.ValidVersion(first) && releases.Compare(v, first) < 0 {
-				return setup.DataForms{State: setup.DataTooOld, By: first}, nil
+				return config.DataForms{State: config.DataTooOld, By: first}, nil
 			}
-			return setup.DataForms{State: setup.DataOlder}, nil
+			return config.DataForms{State: config.DataOlder}, nil
 		}
-		return setup.DataForms{}, nil
+		return config.DataForms{}, nil
 	}
 }
 
-func dataFormsOf(those decl.HostForms) []setup.DataForm {
-	var out []setup.DataForm
+func dataFormsOf(those decl.HostForms) []config.DataForm {
+	var out []config.DataForm
 	for _, f := range those {
-		out = append(out, setup.DataForm{Name: f.Name, Have: f.Form, Reads: f.Reads})
+		out = append(out, config.DataForm{Name: f.Name, Have: f.Form, Reads: f.Reads})
 	}
 	return out
 }

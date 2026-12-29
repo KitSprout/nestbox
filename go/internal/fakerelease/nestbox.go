@@ -38,6 +38,7 @@ type NestboxSite struct {
 	releases map[string]*nestboxRelease
 	nextID   int64
 	hits     map[string]int
+	hold     map[string]chan struct{}
 }
 
 type nestboxRelease struct {
@@ -53,7 +54,7 @@ func NewNestbox(t testing.TB) *NestboxSite {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &NestboxSite{Pub: pub, Priv: priv, releases: map[string]*nestboxRelease{}, nextID: 100, hits: map[string]int{}}
+	s := &NestboxSite{Pub: pub, Priv: priv, releases: map[string]*nestboxRelease{}, nextID: 100, hits: map[string]int{}, hold: map[string]chan struct{}{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
@@ -177,6 +178,21 @@ func (s *NestboxSite) Hits(version, name string) int {
 	return s.hits[version+"/"+name]
 }
 
+// Hold makes the requests for an asset of version wait, counted and before any answer, until
+// release is called or the request ends.
+func (s *NestboxSite) Hold(version, name string) (release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ch := make(chan struct{})
+	s.hold[version+"/"+name] = ch
+	return sync.OnceFunc(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.hold, version+"/"+name)
+		close(ch)
+	})
+}
+
 func (s *NestboxSite) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -208,6 +224,14 @@ func (s *NestboxSite) serve(w http.ResponseWriter, r *http.Request) {
 		rest := strings.TrimPrefix(p, "/"+NestboxRepo+"/releases/download/v")
 		v, name, _ := strings.Cut(rest, "/")
 		s.hits[v+"/"+name]++
+		if ch := s.hold[v+"/"+name]; ch != nil {
+			s.mu.Unlock()
+			select {
+			case <-ch:
+			case <-r.Context().Done():
+			}
+			s.mu.Lock()
+		}
 		x := s.releases[v]
 		if x == nil || x.assets[name] == nil {
 			http.NotFound(w, r)

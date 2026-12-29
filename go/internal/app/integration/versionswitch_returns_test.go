@@ -215,12 +215,7 @@ func (o *older) restore(files map[string]string) {
 func TestTheVersionBeforeTellsWhyASwitchDidNotSucceed(t *testing.T) {
 	scenario(t)
 	o := newOlder(t, "web", "docs")
-	hookAs(t, o.session, o.pids["web"], "SessionStart", "s-web")
-	text, _ := toolText(t, ask(t, o.session, o.pids["web"], "send", call(1, "inbox_send", map[string]any{"to": "docs", "text": "look at the logs"}))[1])
-	waiting := reMsg.FindString(text)
-	if waiting == "" {
-		t.Fatalf("send: %s", text)
-	}
+	waiting := o.leavesAMessage("docs")
 	told := 0
 	tells := func(what, stage, code string, words ...string) {
 		t.Helper()

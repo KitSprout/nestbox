@@ -17,6 +17,8 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/purging"
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/records"
@@ -54,7 +56,7 @@ func switching(t *testing.T, env layout.Env, stage string, driver *switchlog.Dri
 	return m
 }
 
-// goesTo writes the journal of a switch from 1.0.0 to 1.1.0 at stage.
+// GoesTo writes the journal of a switch from 1.0.0 to 1.1.0 at stage.
 func (m *host) goesTo(stage string, driver *switchlog.Driver) *switchlog.Journal {
 	m.t.Helper()
 	j := &switchlog.Journal{ID: "sw-20261212T080000Z-1.1.0", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "1.0.0", To: "1.1.0",
@@ -112,7 +114,7 @@ func (m *host) converting(copied bool) {
 
 // waiting runs uninstall while the clock goes on, and calls at with the time
 // that has passed whenever it waits. It returns that time at the end.
-func (m *host) waiting(opt UninstallOptions, at func(waited time.Duration), lines ...string) (out string, waited time.Duration, err error) {
+func (m *host) waiting(opt config.UninstallOptions, at func(waited time.Duration), lines ...string) (out string, waited time.Duration, err error) {
 	m.t.Helper()
 	waited = m.goesOn(func() { out, err = m.uninstall(opt, lines...) }, at)
 	return out, waited, err
@@ -169,13 +171,13 @@ func TestUninstallSettlesASwitchAfterItsQuestion(t *testing.T) {
 	t.Parallel()
 	m := switching(t, layout.Linux, switchlog.StageConvert, nil)
 	m.converting(true)
-	if out, err := m.uninstall(UninstallOptions{}, "n"); err != nil || !strings.HasSuffix(out, "Continue? [y/N] Not uninstalled.\n") {
+	if out, err := m.uninstall(config.UninstallOptions{}, "n"); err != nil || !strings.HasSuffix(out, "Continue? [y/N] Not uninstalled.\n") {
 		t.Fatalf("after a no: %v\n%s", err, out)
 	}
 	if b, _ := os.ReadFile(m.lay.DB()); string(b) != "another version's" || m.journal().Result != nil {
 		t.Error("the switch was settled after a no")
 	}
-	out, err := m.uninstall(UninstallOptions{}, "y")
+	out, err := m.uninstall(config.UninstallOptions{}, "y")
 	if err != nil || strings.Count(out, "Continue?") != 1 || !strings.Contains(out, "nestbox is uninstalled.") ||
 		!strings.Contains(out, "A switch to nestbox 1.1.0 was cut off; the stored data is as it was before it.\n") {
 		t.Errorf("after a yes: %v\n%s", err, out)
@@ -188,7 +190,7 @@ func TestUninstallSettlesASwitchAfterItsQuestion(t *testing.T) {
 
 	// One that runs is waited for as long as it gets on.
 	m = switching(t, layout.Linux, switchlog.StageBackup, keeperDriver())
-	out, waited, err := m.waiting(UninstallOptions{}, func(waited time.Duration) {
+	out, waited, err := m.waiting(config.UninstallOptions{}, func(waited time.Duration) {
 		switch waited {
 		case 19 * time.Minute:
 			m.goesTo(switchlog.StageConvert, keeperDriver())
@@ -213,7 +215,7 @@ func TestUninstallSettlesASwitchFirst(t *testing.T) {
 	procs := coretest.NewFakeProc()
 	procs.Add(proc.Info{PID: 812, UID: 1, Run: "a"})
 	m.cfg.Procs = procs
-	out, waited, err := m.waiting(UninstallOptions{}, func(waited time.Duration) {
+	out, waited, err := m.waiting(config.UninstallOptions{}, func(waited time.Duration) {
 		if waited == time.Minute {
 			m.wantRemoved(false)
 			procs.Remove(812)
@@ -239,7 +241,7 @@ func TestUninstallRemovesNothingWhereASwitchIsNotSettled(t *testing.T) {
 		says  string
 	}{{nil, 20 * time.Minute, "20 minutes"}, {[]string{"1.0.5", "1.0.6"}, 50 * time.Minute, "50 minutes"}} {
 		m := switching(t, layout.Linux, switchlog.StageBackup, keeperDriver())
-		_, waited, err := m.waiting(UninstallOptions{}, func(waited time.Duration) {
+		_, waited, err := m.waiting(config.UninstallOptions{}, func(waited time.Duration) {
 			if waited == 5*time.Minute { // each stage has its own time
 				j := m.goesTo(switchlog.StageConvert, keeperDriver())
 				j.ByWay = c.byWay
@@ -247,7 +249,7 @@ func TestUninstallRemovesNothingWhereASwitchIsNotSettled(t *testing.T) {
 			}
 		}, "y")
 		want := "the switch was not settled (to 1.1.0, convert): it did not get on within " + c.says + "; see ~/.local/share/nestbox/logs/keeper.jsonl"
-		if !errors.Is(err, ErrNotSettled) || err.Error() != want || waited < 5*time.Minute+c.limit || waited > 6*time.Minute+c.limit {
+		if !errors.Is(err, hostswitch.ErrNotSettled) || err.Error() != want || waited < 5*time.Minute+c.limit || waited > 6*time.Minute+c.limit {
 			t.Errorf("%v after %s", err, waited)
 		}
 		m.wantRemoved(false)
@@ -271,7 +273,7 @@ func TestUninstallSettlesASwitchThatTheKeeperDoesNotTake(t *testing.T) {
 			t.Errorf("the keeper that starts finds %+v", j)
 		}
 	}
-	out, waited, err := m.waiting(UninstallOptions{}, nil, "y")
+	out, waited, err := m.waiting(config.UninstallOptions{}, nil, "y")
 	if err != nil || waited != 2*time.Minute || strings.Count(out, saysWaiting) != 1 || strings.Count(out, "Continue?") != 1 || starts != 1 {
 		t.Errorf("%v after %s, started %d times\n%s", err, waited, starts, out)
 	}
@@ -288,7 +290,7 @@ func TestUninstallSettlesASwitchThatTheKeeperDoesNotTake(t *testing.T) {
 	if err := errors.Join(os.Remove(m.lay.DB()), os.MkdirAll(filepath.Join(m.lay.DB(), "x"), 0o700)); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := m.waiting(UninstallOptions{}, nil, "y"); !errors.Is(err, ErrNotSettled) || !m.sh.loaded {
+	if _, _, err := m.waiting(config.UninstallOptions{}, nil, "y"); !errors.Is(err, hostswitch.ErrNotSettled) || !m.sh.loaded {
 		t.Errorf("%v, runs %v", err, m.sh.loaded)
 	}
 	m.wantRemoved(false)
@@ -304,8 +306,8 @@ func TestAnUninstallThatCannotSettleASwitchLeavesNestboxRunning(t *testing.T) {
 	if err := errors.Join(os.Remove(m.lay.DB()), os.MkdirAll(filepath.Join(m.lay.DB(), "x"), 0o700)); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := m.waiting(UninstallOptions{}, nil, "y")
-	if !errors.Is(err, ErrNotSettled) || !strings.Contains(err.Error(), "putting the stored data back") {
+	out, _, err := m.waiting(config.UninstallOptions{}, nil, "y")
+	if !errors.Is(err, hostswitch.ErrNotSettled) || !strings.Contains(err.Error(), "putting the stored data back") {
 		t.Errorf("%v\n%s", err, out)
 	}
 	m.wantRemoved(false)
@@ -323,7 +325,7 @@ func TestUninstallDoesNotWaitForASwitchThatWaitsForIdleFolders(t *testing.T) {
 		j := m.goesTo(switchlog.StageServices, keeperDriver())
 		j.Kind, j.Set, j.WaitingFor = switchlog.KindRolling, "", &switchlog.Waiting{What: switchlog.WaitIdle, Folders: []string{"web"}}
 		m.putJournal(j)
-		out, waited, err := m.waiting(UninstallOptions{Purge: purge}, nil, "y")
+		out, waited, err := m.waiting(config.UninstallOptions{Purge: purge}, nil, "y")
 		if err != nil || waited != 0 || strings.Contains(out, "Waiting") {
 			t.Errorf("--purge %v: %v after %s\n%s", purge, err, waited, out)
 		}
@@ -341,8 +343,8 @@ func TestPurgeIsNotRefusedForASwitchThatNeverEnds(t *testing.T) {
 		m := switching(t, layout.Linux, switchlog.StageConvert, keeperDriver())
 		m.goesTo(switchlog.StageConvert, driver)
 		m.converting(false)
-		out, waited, err := m.waiting(UninstallOptions{Purge: true}, func(time.Duration) { m.wantRemoved(false) }, "y")
-		if err != nil || waited != 2*time.Minute || fileExists(m.lay.Data) {
+		out, waited, err := m.waiting(config.UninstallOptions{Purge: true}, func(time.Duration) { m.wantRemoved(false) }, "y")
+		if err != nil || waited != 2*time.Minute || hostswitch.FileExists(m.lay.Data) {
 			t.Errorf("%s: %v after %s\n%s", name, err, waited, out)
 		}
 		m.wantRemoved(true)
@@ -362,7 +364,7 @@ func TestPurgeIsNotRefusedForASwitchThatNeverEnds(t *testing.T) {
 	procs := m.cfg.Procs.(*coretest.FakeProc)
 	stop, off := m.sh.onStop, false
 	m.sh.onStop = func() {}
-	out, waited, err := m.waiting(UninstallOptions{Purge: true}, func(waited time.Duration) {
+	out, waited, err := m.waiting(config.UninstallOptions{Purge: true}, func(waited time.Duration) {
 		if off = !off; off {
 			m.goesTo(switchlog.StageConvert, nil)
 			procs.Remove(keeperPID)
@@ -374,7 +376,7 @@ func TestPurgeIsNotRefusedForASwitchThatNeverEnds(t *testing.T) {
 			m.sh.onStop = stop
 		}
 	}, "y")
-	if err != nil || waited > 2*time.Minute || fileExists(m.lay.Data) {
+	if err != nil || waited > 2*time.Minute || hostswitch.FileExists(m.lay.Data) {
 		t.Errorf("a keeper that comes and goes: %v after %s\n%s", err, waited, out)
 	}
 }
@@ -382,7 +384,7 @@ func TestPurgeIsNotRefusedForASwitchThatNeverEnds(t *testing.T) {
 // asked is a service manager that is asked at the moment of Ctrl+C: press ends the
 // command, and the question, cut off, ends with err.
 type asked struct {
-	Platform
+	config.Platform
 	press   func()
 	err     error
 	removes int
@@ -405,11 +407,11 @@ func TestCtrlCAtTheLookForASwitchEndsUninstall(t *testing.T) {
 			ctx, press := context.WithCancel(context.Background())
 			p := &asked{Platform: m.cfg.Platform, press: press, err: cut}
 			m.cfg.Platform = p
-			out, err := m.uninstallIn(ctx, UninstallOptions{Purge: purge}, "y")
-			if !errors.Is(err, context.Canceled) || errors.Is(err, ErrNotSettled) || strings.Contains(out, "warning:") {
+			out, err := m.uninstallIn(ctx, config.UninstallOptions{Purge: purge}, "y")
+			if !errors.Is(err, context.Canceled) || errors.Is(err, hostswitch.ErrNotSettled) || strings.Contains(out, "warning:") {
 				t.Errorf("purge %v, %s: %v\n%s", purge, says, err, out)
 			}
-			if m.wantRemoved(false); p.removes != 0 || !fileExists(m.lay.DB()) {
+			if m.wantRemoved(false); p.removes != 0 || !hostswitch.FileExists(m.lay.DB()) {
 				t.Errorf("purge %v, %s: it went on", purge, says)
 			}
 		}
@@ -435,7 +437,7 @@ func TestAPurgeWithoutRecordsDeletesOnlyWhatIsNestboxs(t *testing.T) {
 		m := switching(t, layout.MacOS, switchlog.StageConvert, nil)
 		m.converting(false)
 		boot := ""
-		for _, f := range m.svc.Files((&state{cfg: m.cfg}).systemServiceSpec()) {
+		for _, f := range m.svc.Files((&state{Change: hostswitch.Change{Cfg: m.cfg}}).SystemServiceSpec()) {
 			if !f.Restorable {
 				boot = f.Path
 			}
@@ -447,9 +449,9 @@ func TestAPurgeWithoutRecordsDeletesOnlyWhatIsNestboxs(t *testing.T) {
 		if c.boot {
 			m.write(boot, "x")
 		}
-		out, waited, err := m.waiting(UninstallOptions{Purge: true}, nil, "y")
-		if err != nil || waited != 0 || fileExists(m.lay.Data) || fileExists(m.lay.Entry) != c.stays || fileExists(boot) {
-			t.Errorf("%s: %v after %s, the entry stays %v, start at boot stays %v\n%s", name, err, waited, fileExists(m.lay.Entry), fileExists(boot), out)
+		out, waited, err := m.waiting(config.UninstallOptions{Purge: true}, nil, "y")
+		if err != nil || waited != 0 || hostswitch.FileExists(m.lay.Data) || hostswitch.FileExists(m.lay.Entry) != c.stays || hostswitch.FileExists(boot) {
+			t.Errorf("%s: %v after %s, the entry stays %v, start at boot stays %v\n%s", name, err, waited, hostswitch.FileExists(m.lay.Entry), hostswitch.FileExists(boot), out)
 		}
 		if strings.Contains(out, "turns off start at boot") != c.boot || strings.Contains(out, "nestbox-entry (nothing says that nestbox created it)") != c.stays ||
 			!strings.Contains(out, ": the Remote Control consent and the entry folder's trust\n") {
@@ -474,14 +476,14 @@ func TestTheRecordsAreReadFromTheCopyWhereTheDatabaseIsConverted(t *testing.T) {
 	m.sh.onLoad, m.sh.loaded = nil, false
 	m.goesTo(switchlog.StageConvert, nil)
 	m.converting(true)
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "n")
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "n")
 	if err != nil || !strings.Contains(out, "Kept: the entry folder ~/mine (not created by nestbox)") {
 		t.Errorf("%v\n%s", err, out)
 	}
 	if left, _ := os.ReadDir(m.lay.BackupSet("set-20261212T080000Z-1.0.0")); len(left) != 2 {
 		t.Errorf("the copy now holds %v", left)
 	}
-	if out, err = m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || fileExists(m.lay.Data) || !fileExists(place) || strings.Contains(out, "warning") {
+	if out, err = m.uninstall(config.UninstallOptions{Purge: true}, "y"); err != nil || hostswitch.FileExists(m.lay.Data) || !hostswitch.FileExists(place) || strings.Contains(out, "warning") {
 		t.Errorf("%v\n%s", err, out)
 	}
 	if _, consent := m.globalDoc()["remoteDialogSeen"]; consent {
@@ -505,13 +507,13 @@ func TestASwitchThatEndsAtTheLaterVersionLeavesNothingToInstallOrUninstall(t *te
 		"uninstall, cut off at the end": {false, nil, "nestbox 1.1.0 is in place now. Run 'nestbox uninstall' again to uninstall it"},
 	} {
 		m := switching(t, layout.Linux, switchlog.StageDone, c.driver)
-		out, _, err := m.waiting(UninstallOptions{Purge: c.purge}, func(waited time.Duration) {
+		out, _, err := m.waiting(config.UninstallOptions{Purge: c.purge}, func(waited time.Duration) {
 			if waited == 10*time.Second {
 				m.point("1.1.0")
 				m.ends(switchlog.OutcomeDone, "")
 			}
 		}, "y")
-		if err == nil || err.Error() != c.says || errors.Is(err, ErrNotSettled) {
+		if err == nil || err.Error() != c.says || errors.Is(err, hostswitch.ErrNotSettled) {
 			t.Errorf("%s: %v\n%s", name, err, out)
 		}
 		m.wantResult(switchlog.OutcomeDone, switchlog.StageDone, "")
@@ -561,7 +563,7 @@ func (m *host) record(name, value string) {
 //gate:slow installs twice, each recording its steps
 func TestUninstallLooksForASwitchAgainAfterItsQuestion(t *testing.T) {
 	t.Parallel()
-	ask := func(m *host, opt UninstallOptions, answers string, first func()) (string, error) {
+	ask := func(m *host, opt config.UninstallOptions, answers string, first func()) (string, error) {
 		var said bytes.Buffer
 		cfg := m.cfg
 		cfg.Terminal, cfg.Out, cfg.Err, cfg.In = true, &said, &said, &onQuestion{strings.NewReader(answers), first}
@@ -571,7 +573,7 @@ func TestUninstallLooksForASwitchAgainAfterItsQuestion(t *testing.T) {
 	m := newHost(t, layout.Linux)
 	m.mustRun()
 	m.cfg.Procs = coretest.NewFakeProc()
-	out, err := ask(m, UninstallOptions{}, "y\n", func() { // cut off at once
+	out, err := ask(m, config.UninstallOptions{}, "y\n", func() { // cut off at once
 		m.sh.onLoad, m.sh.loaded = nil, false
 		m.goesTo(switchlog.StageConvert, nil)
 		m.converting(true)
@@ -585,7 +587,7 @@ func TestUninstallLooksForASwitchAgainAfterItsQuestion(t *testing.T) {
 	m = newHost(t, layout.Linux)
 	m.mustRun()
 	m.cfg.Procs = coretest.NewFakeProc()
-	out, err = ask(m, UninstallOptions{Purge: true}, "y\nn\n", func() { // settled with another entry in the records
+	out, err = ask(m, config.UninstallOptions{Purge: true}, "y\nn\n", func() { // settled with another entry in the records
 		m.keeperWorks()
 		m.goesTo(switchlog.StageConvert, keeperDriver())
 		go func() {
@@ -614,7 +616,7 @@ func TestAJournalThatCannotBeReadForTheMomentStopsUninstallButNoPurge(t *testing
 		t.Fatal(err)
 	}
 	const says = "the journal of the last switch of versions cannot be read for now: "
-	out, err := m.uninstall(UninstallOptions{}, "y")
+	out, err := m.uninstall(config.UninstallOptions{}, "y")
 	if err == nil || !strings.HasPrefix(err.Error(), "nothing was changed: "+says) || out != "" {
 		t.Errorf("uninstall: %v\n%s", err, out)
 	}
@@ -624,8 +626,8 @@ func TestAJournalThatCannotBeReadForTheMomentStopsUninstallButNoPurge(t *testing
 	m.cfg.KeeperProcs = func() stopping.KeeperProcs {
 		return stopping.KeeperProcs{Services: map[ipc.Service]stopping.ProcRef{ipc.Folder("entry"): {}, ipc.Folder("notes"): {}, ipc.Extension("notes"): {}}}
 	}
-	out, waited, err := m.waiting(UninstallOptions{Purge: true}, nil, "y")
-	if err != nil || waited != 0 || fileExists(m.lay.Data) || !strings.Contains(out, "stops 2 services") || !strings.Contains(out, "warning: "+says) ||
+	out, waited, err := m.waiting(config.UninstallOptions{Purge: true}, nil, "y")
+	if err != nil || waited != 0 || hostswitch.FileExists(m.lay.Data) || !strings.Contains(out, "stops 2 services") || !strings.Contains(out, "warning: "+says) ||
 		!strings.Contains(out, "; nestbox is stopped and its data deleted all the same\n") {
 		t.Errorf("--purge: %v after %s\n%s", err, waited, out)
 	}
@@ -646,7 +648,7 @@ func TestAPurgeThatWasCutOffIsRunAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 		left(m)
-		if out, _, err := m.waiting(UninstallOptions{Purge: true}, nil, "y"); err != nil || fileExists(m.lay.Data) || fileExists(m.lay.Entry) {
+		if out, _, err := m.waiting(config.UninstallOptions{Purge: true}, nil, "y"); err != nil || hostswitch.FileExists(m.lay.Data) || hostswitch.FileExists(m.lay.Entry) {
 			t.Errorf("%s: %v\n%s", name, err, out)
 		}
 	}
@@ -687,7 +689,7 @@ func TestInstallSettlesASwitchThatTheKeeperDoesNotTake(t *testing.T) {
 					}
 					return
 				}
-				if j := m.journal(); !sameState(j, found) {
+				if j := m.journal(); !hostswitch.SameState(j, found) {
 					t.Errorf("the switch was settled beside the keeper: %+v", j)
 				}
 				release()
@@ -754,9 +756,9 @@ func TestAPurgeCutOffAfterAnyStepDeletesNothingElseWhenItIsRunAgain(t *testing.T
 				t.Fatal(err)
 			}
 		}
-		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
-		if err != nil || fileExists(m.lay.Data) || fileExists(m.cfg.Entry) || !fileExists(theirs) {
-			t.Errorf("after %s: %v, the entry is there: %v, the user's file: %v\n%s", steps[last].name, err, fileExists(m.cfg.Entry), fileExists(theirs), out)
+		out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
+		if err != nil || hostswitch.FileExists(m.lay.Data) || hostswitch.FileExists(m.cfg.Entry) || !hostswitch.FileExists(theirs) {
+			t.Errorf("after %s: %v, the entry is there: %v, the user's file: %v\n%s", steps[last].name, err, hostswitch.FileExists(m.cfg.Entry), hostswitch.FileExists(theirs), out)
 		}
 		if _, err := os.Lstat(m.lay.Shortcut()); err == nil {
 			t.Errorf("after %s the link is still there", steps[last].name)
@@ -784,7 +786,7 @@ func TestAPurgeThatFailsIsFinishedByTheNextOne(t *testing.T) {
 		m.mustRun()
 		theirs, stuck := filepath.Join(m.lay.DefaultEntry(), "notes.md"), filepath.Join(m.home, "mine", ".claude")
 		mode := fs.FileMode(0o500)
-		if m.cfg.contents = contents; name != "the entry" {
+		if m.cfg.Contents = contents; name != "the entry" {
 			mode = 0o700
 		}
 		if err := errors.Join(os.MkdirAll(m.lay.DefaultEntry(), 0o700), os.MkdirAll(stuck, 0o700), os.WriteFile(filepath.Join(stuck, "settings.json"), nil, 0o600),
@@ -792,17 +794,17 @@ func TestAPurgeThatFailsIsFinishedByTheNextOne(t *testing.T) {
 			os.WriteFile(theirs, nil, 0o600), os.Chmod(stuck, mode)); err != nil {
 			t.Fatal(err)
 		}
-		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 		if err == nil || !strings.HasSuffix(err.Error(), "; run 'nestbox uninstall --purge' to finish it") || strings.Contains(out, "are deleted") {
 			t.Errorf("%s: %v\n%s", name, err, out)
 		}
-		if _, err := os.Lstat(m.lay.Shortcut()); err != nil || !fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) {
+		if _, err := os.Lstat(m.lay.Shortcut()); err != nil || !hostswitch.FileExists(m.lay.DB()) || !hostswitch.FileExists(m.lay.Bin()) {
 			t.Errorf("%s: the link, the records or the program are gone", name)
 		}
 		_ = os.Chmod(stuck, 0o700)
-		m.cfg.contents = nil
-		if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || fileExists(m.lay.Data) || fileExists(m.cfg.Entry) || !fileExists(theirs) {
-			t.Errorf("%s, again: %v, the entry is there: %v, the user's file: %v\n%s", name, err, fileExists(m.cfg.Entry), fileExists(theirs), out)
+		m.cfg.Contents = nil
+		if out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y"); err != nil || hostswitch.FileExists(m.lay.Data) || hostswitch.FileExists(m.cfg.Entry) || !hostswitch.FileExists(theirs) {
+			t.Errorf("%s, again: %v, the entry is there: %v, the user's file: %v\n%s", name, err, hostswitch.FileExists(m.cfg.Entry), hostswitch.FileExists(theirs), out)
 		}
 	}
 }
@@ -820,7 +822,7 @@ func TestASwitchThatTheStopOfAnUninstallCutsOffIsSettled(t *testing.T) {
 		m.goesTo(switchlog.StageConvert, &switchlog.Driver{PID: 812, Run: "a"})
 		m.converting(true)
 	}
-	out, err := m.uninstall(UninstallOptions{}, "y")
+	out, err := m.uninstall(config.UninstallOptions{}, "y")
 	if err != nil || !strings.HasSuffix(out, "nestbox is uninstalled. Your data is kept; run 'nestbox uninstall --purge' to delete it.\n"+
 		"A switch to nestbox 1.1.0 was cut off; the stored data is as it was before it.\n") {
 		t.Errorf("%v\n%s", err, out)
@@ -848,7 +850,7 @@ func TestAPurgeGoesOnBesideAJournalAndADatabaseOfALaterVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.write(m.lay.SwitchJournal(), `{"schema":2,"stage":"convert"}`)
-	if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || fileExists(m.lay.Data) ||
+	if out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y"); err != nil || hostswitch.FileExists(m.lay.Data) ||
 		!strings.Contains(out, "warning: the records of what install wrote cannot be read") {
 		t.Errorf("%v\n%s", err, out)
 	}
@@ -864,8 +866,8 @@ func TestUninstallOfAHostWhoseDatabaseIsGone(t *testing.T) {
 	for _, p := range append(copies, m.lay.DB(), m.lay.DB()+"-wal", m.lay.DB()+"-shm") {
 		_ = os.Remove(p)
 	}
-	out, err := m.uninstall(UninstallOptions{}, "y")
-	if err != nil || fileExists(m.lay.DB()) || !strings.Contains(out, "warning: the records of what install wrote cannot be read") {
+	out, err := m.uninstall(config.UninstallOptions{}, "y")
+	if err != nil || hostswitch.FileExists(m.lay.DB()) || !strings.Contains(out, "warning: the records of what install wrote cannot be read") {
 		t.Errorf("%v\n%s", err, out)
 	}
 	m.wantRemoved(true)
@@ -888,7 +890,7 @@ func TestUninstallOfAHostWhoseDatabaseIsGoneTakesTheCopy(t *testing.T) {
 	for _, p := range []string{m.lay.DB(), m.lay.DB() + "-wal", m.lay.DB() + "-shm"} {
 		_ = os.Remove(p)
 	}
-	out, err := m.uninstall(UninstallOptions{}, "y")
+	out, err := m.uninstall(config.UninstallOptions{}, "y")
 	if err != nil || strings.Contains(out, "cannot be read") {
 		t.Errorf("%v\n%s", err, out)
 	}
@@ -934,11 +936,11 @@ func TestCopiesThatMayNotBeReadStopUninstallAndInstall(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "its copies in "+m.lay.DBBackups()+" cannot be read") || !strings.Contains(err.Error(), "chmod -R u+rwX") {
 			t.Errorf("%s: %v", what, err)
 		}
-		if fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) {
+		if hostswitch.FileExists(m.lay.DB()) || !hostswitch.FileExists(m.lay.Bin()) {
 			t.Errorf("%s: a new database, or the program is gone", what)
 		}
 	}
-	_, err = m.uninstall(UninstallOptions{}, "y")
+	_, err = m.uninstall(config.UninstallOptions{}, "y")
 	says("uninstall", err)
 	m.cfg.Entry = ""
 	says("install", m.run())
@@ -958,7 +960,7 @@ func TestCopiesThatMayNotBeReadStopUninstallAndInstall(t *testing.T) {
 	if err := os.Chmod(m.lay.DBBackups(), 0); err != nil {
 		t.Fatal(err)
 	}
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 	if err != nil || !strings.Contains(out, "warning: the records of what install wrote cannot be read") {
 		t.Errorf("purge: %v\n%s", err, out)
 	}
@@ -975,7 +977,7 @@ func TestUninstallDoesNotWaitForAKeeperThatComesAndGoes(t *testing.T) {
 	m.converting(true)
 	procs := m.cfg.Procs.(*coretest.FakeProc)
 	on := true
-	out, waited, err := m.waiting(UninstallOptions{}, func(time.Duration) {
+	out, waited, err := m.waiting(config.UninstallOptions{}, func(time.Duration) {
 		if on = !on; on {
 			procs.Add(proc.Info{PID: keeperPID, UID: 1, Run: "k"})
 		} else {
@@ -1005,18 +1007,18 @@ func TestOfTwoUninstallsAtOnceTheSecondFindsNothingLeft(t *testing.T) {
 	cfg := m.cfg
 	cfg.Terminal, cfg.Out, cfg.Err = true, &said, &said
 	cfg.In = &onQuestion{strings.NewReader("y\n"), func() {
-		if _, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil {
+		if _, err := m.uninstall(config.UninstallOptions{Purge: true}, "y"); err != nil {
 			t.Error(err)
 		}
 	}}
-	if err := Uninstall(context.Background(), cfg, UninstallOptions{Purge: true}); err != nil || !strings.Contains(said.String(), "Nothing to do.") || fileExists(m.lay.Data) {
+	if err := Uninstall(context.Background(), cfg, config.UninstallOptions{Purge: true}); err != nil || !strings.Contains(said.String(), "Nothing to do.") || hostswitch.FileExists(m.lay.Data) {
 		t.Errorf("%v\n%s", err, said.String())
 	}
 
 	m = newHost(t, layout.Linux)
 	m.mustRun()
 	m.sh.onStop = func() { _ = os.Remove(m.lay.Shortcut()) }
-	if out, err := m.uninstall(UninstallOptions{}, "y"); err != nil {
+	if out, err := m.uninstall(config.UninstallOptions{}, "y"); err != nil {
 		t.Errorf("a link that is gone: %v\n%s", err, out)
 	}
 }
@@ -1030,13 +1032,13 @@ func TestASwitchThatIsGivenUpOnIsNamedWithItsReason(t *testing.T) {
 	procs.Add(proc.Info{PID: 812, UID: 1, Run: "a"})
 	m.cfg.Procs = procs
 	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerInstall, To: "1.1.0", Stage: switchlog.StageConvert, Driver: &switchlog.Driver{PID: 812, Run: "a"}}
-	st := &state{cfg: m.cfg, removal: &UninstallOptions{}}
-	if err := st.notSettled(j, "it failed"); err.Error() != "the switch was not settled (to 1.1.0, convert): it failed; see ~/.local/share/nestbox/logs/install.jsonl" {
+	st := &state{Change: hostswitch.Change{Cfg: m.cfg, Removal: &config.UninstallOptions{}}}
+	if err := st.NotSettled(j, "it failed"); err.Error() != "the switch was not settled (to 1.1.0, convert): it failed; see ~/.local/share/nestbox/logs/install.jsonl" {
 		t.Error(err)
 	}
 	j.Trial = &switchlog.Trial{Failures: []switchlog.Failure{{Code: "start_failed"}, {Code: "start_failed", Detail: "the disk is gone."}}}
-	st.removal.Purge = true
-	if err := st.notSettled(j, "it failed"); err.Error() != "the switch was not settled (to 1.1.0, convert): it failed (the disk is gone)" {
+	st.Removal.Purge = true
+	if err := st.NotSettled(j, "it failed"); err.Error() != "the switch was not settled (to 1.1.0, convert): it failed (the disk is gone)" {
 		t.Error(err)
 	}
 }
@@ -1057,12 +1059,12 @@ func TestAPurgeEndsAnInstallAtWorkElsewhere(t *testing.T) {
 	d.Run = i.Run
 	m.goesTo(switchlog.StageConvert, d)
 	m.sh.loaded = false
-	out, waited, err := m.waiting(UninstallOptions{Purge: true}, func(time.Duration) {
+	out, waited, err := m.waiting(config.UninstallOptions{Purge: true}, func(time.Duration) {
 		if !drives(d) {
 			t.Error("it was ended before its two minutes had passed")
 		}
 	}, "y")
-	if err != nil || waited != 2*time.Minute || fileExists(m.lay.Data) || drives(d) {
+	if err != nil || waited != 2*time.Minute || hostswitch.FileExists(m.lay.Data) || drives(d) {
 		t.Errorf("%v after %s, it runs: %v\n%s", err, waited, drives(d), out)
 	}
 }
@@ -1082,8 +1084,8 @@ func TestAPurgeHeldUpByThePasswordSaysWhereTheDataIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.sh.fail["sudo rm"] = errors.New("a password is required")
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
-	if err == nil || !fileExists(m.lay.DB()) ||
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
+	if err == nil || !hostswitch.FileExists(m.lay.DB()) ||
 		!strings.Contains(err.Error(), "; your data, or what is left of it, is still in ~/Library/Application Support/nestbox; run 'nestbox uninstall --purge' to finish it") {
 		t.Errorf("%v\n%s", err, out)
 	}
@@ -1101,7 +1103,7 @@ func TestUninstallWaitsForAnInstallThatDroveASwitch(t *testing.T) {
 		procs := coretest.NewFakeProc()
 		procs.Add(proc.Info{PID: 812, UID: 1, Run: "a"})
 		m.cfg.Procs = procs
-		out, waited, err := m.waiting(UninstallOptions{}, func(waited time.Duration) {
+		out, waited, err := m.waiting(config.UninstallOptions{}, func(waited time.Duration) {
 			switch {
 			case waited == time.Minute:
 				m.ends(switchlog.OutcomeReturned, switchlog.CodeConvertFailed)
@@ -1113,7 +1115,7 @@ func TestUninstallWaitsForAnInstallThatDroveASwitch(t *testing.T) {
 		if ends && (err != nil || waited < 3*time.Minute || waited > 4*time.Minute) {
 			t.Errorf("%s: %v after %s\n%s", name, err, waited, out)
 		}
-		if !ends && (!errors.Is(err, ErrNotSettled) || !strings.Contains(err.Error(), "the install that drove it (pid 812) has not ended within 20 minutes") || waited > 22*time.Minute) {
+		if !ends && (!errors.Is(err, hostswitch.ErrNotSettled) || !strings.Contains(err.Error(), "the install that drove it (pid 812) has not ended within 20 minutes") || waited > 22*time.Minute) {
 			t.Errorf("%s: %v after %s\n%s", name, err, waited, out)
 		}
 		m.wantRemoved(ends)
@@ -1139,7 +1141,7 @@ func TestADatabaseOfTheVersionInPlaceIsLeftToThat(t *testing.T) {
 	}
 	m.write(m.lay.NestboxExe("1.1.0"), "nestbox program of 1.1.0")
 	m.point("1.1.0")
-	out, err := m.uninstall(UninstallOptions{}, "y")
+	out, err := m.uninstall(config.UninstallOptions{}, "y")
 	if err == nil || err.Error() != "nestbox 1.1.0 runs now. Run 'nestbox uninstall' again to uninstall it" {
 		t.Errorf("%v\n%s", err, out)
 	}

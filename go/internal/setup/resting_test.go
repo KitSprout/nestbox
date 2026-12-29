@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/placing"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/switchlog"
 )
 
@@ -61,7 +62,7 @@ func TestUninstallWaitsForAChangeOfAnExtension(t *testing.T) {
 	for name, c := range map[string]struct {
 		ends int // with which question
 		took [2]time.Duration
-	}{"it ends": {3, [2]time.Duration{time.Second, time.Minute}}, "it does not": {1 << 30, [2]time.Duration{settleWait, settleWait + time.Minute}}} {
+	}{"it ends": {3, [2]time.Duration{time.Second, time.Minute}}, "it does not": {1 << 30, [2]time.Duration{changeWait, changeWait + time.Minute}}} {
 		m := placed(t, layout.Linux)
 		if _, err := m.installs(); err != nil {
 			t.Fatal(err)
@@ -72,7 +73,7 @@ func TestUninstallWaitsForAChangeOfAnExtension(t *testing.T) {
 			}
 			return extform.AfterSwitch{Changing: []string{"feeds", "notes"}}
 		}}
-		out, took, err := m.waiting(UninstallOptions{}, func(time.Duration) { m.wantRemoved(false) }, "y", "n")
+		out, took, err := m.waiting(config.UninstallOptions{}, func(time.Duration) { m.wantRemoved(false) }, "y", "n")
 		if err != nil || took < c.took[0] || took > c.took[1] {
 			t.Errorf("%s: %v after %s", name, err, took)
 		}
