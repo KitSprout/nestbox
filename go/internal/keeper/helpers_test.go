@@ -351,7 +351,7 @@ func startHarnessWith(t *testing.T, l layout.Layout, tweak func(*Config)) *harne
 			t.Errorf("the keeper tried to exec %s %q; this test does not expect it", argv0, argv)
 			return errors.New("exec is not expected in this test")
 		},
-		// Likewise an exit (the keeper trial's watchdog).
+		// Likewise an exit (the watch on a new keeper's health).
 		Exit: func(code int) { t.Errorf("the keeper tried to exit with %d; this test does not expect it", code) },
 	}
 	if tweak != nil {
@@ -370,7 +370,7 @@ func startHarnessWith(t *testing.T, l layout.Layout, tweak func(*Config)) *harne
 //
 // It moves the clock only to a timer due within lockRetryAtMost, the lock
 // wait's own retry: a keeper that took its lock between this loop's check of
-// the log and its move has armed only longer timers (the trial watchdog, the
+// the log and its move has armed only longer timers (the watch on health, the
 // wait for the warden), and moving the clock then would shift every deadline
 // a test measures from the keeper's start.
 func (h *harness) passLock() {
@@ -762,41 +762,6 @@ func attrs(kv ...string) func(logx.Record) bool {
 		}
 		return true
 	}
-}
-
-// waitTrialStart waits for start n of the warden on trial. A start that could
-// not be made (the system refused it, or the file failed its check) logs a
-// failure of start n and no start: the test then fails at once with its
-// reason, instead of waiting for a start that will not come (the next one
-// waits on the fake clock).
-func (h *harness) waitTrialStart(n int) logx.Record {
-	h.t.Helper()
-	for deadline := realClock.Now().Add(patience); ; sleepOS(realClock, 5*time.Millisecond) {
-		if s := h.findRecords("warden.trial.start", attrs("start", itoa(n))); len(s) > 0 {
-			return s[0]
-		}
-		if f := h.findRecords("warden.trial.fail", attrs("start", itoa(n))); len(f) > 0 {
-			h.t.Fatalf("start %d of the warden on trial failed instead of starting (%s, %s); log:\n%s", n, f[0].Code,
-				f[0].Attr("why"), h.logText())
-		}
-		if !realClock.Now().Before(deadline) {
-			h.t.Fatalf("no start %d of the warden on trial; log:\n%s", n, h.logText())
-		}
-	}
-}
-
-// waitTrialHello waits for the counted hello of start n of version.
-func (h *harness) waitTrialHello(version string, n int) {
-	h.t.Helper()
-	h.waitRecord("warden.trial.hello", func(r logx.Record) bool {
-		return r.Level == logx.Info && r.Attr("version") == version && r.Attr("start") == itoa(n)
-	})
-}
-
-// waitTrialFail waits for the failure of start n, with its reason code.
-func (h *harness) waitTrialFail(n int, code string) logx.Record {
-	h.t.Helper()
-	return h.waitRecord("warden.trial.fail", func(r logx.Record) bool { return r.Attr("start") == itoa(n) && r.Code == code })
 }
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }

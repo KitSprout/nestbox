@@ -150,8 +150,7 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		k.helloSeen = true
 		defer w.helloIfReady()
 		w.setKeeperInfo(func(i *facts.KeeperInfo) {
-			i.Version, i.KnownGoodWarden, i.Trial = m.Version, m.KnownGoodWarden, m.KeeperTrial
-			i.WardenTrialEnds = m.WardenTrialEnds
+			i.Version, i.KnownGoodWarden = m.Version, m.KnownGoodWarden
 		})
 		w.markResponsive()
 		w.keeperSpecs(m.Specs)
@@ -176,8 +175,7 @@ func (w *Warden) fromKeeper(m ipc.Message) {
 		k.health.HealthAnswered()
 		w.readSwitchAgain()
 		w.setKeeperInfo(func(i *facts.KeeperInfo) {
-			i.Version, i.KnownGoodWarden, i.Trial = m.Version, m.KnownGoodWarden, m.KeeperTrial
-			i.WardenTrialEnds = m.WardenTrialEnds
+			i.Version, i.KnownGoodWarden = m.Version, m.KnownGoodWarden
 		})
 		w.markResponsive()
 		w.settled()

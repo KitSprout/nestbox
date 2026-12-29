@@ -13,6 +13,16 @@ import (
 )
 
 const (
+	// trialFailLimit is how many attempts the switch of an install, or of an
+	// automatic update that converts nothing, has before the version counts as one
+	// that does not run here.
+	//
+	//nestbox:fixed trial_fail_limit
+	trialFailLimit = 3
+	// wardenHelloTimeout is how long a new version's warden has for its hello.
+	//
+	//nestbox:fixed warden_hello_timeout
+	wardenHelloTimeout = 60 * time.Second
 	// switchLook is how often a keeper looks again at a switch that another
 	// process drives.
 	switchLook = time.Second
@@ -115,7 +125,7 @@ func notStarted(j *switchlog.Journal) (code, detail string) {
 // giveUpStart ends an install whose start was cut off as often as it is tried:
 // the new version stays, and its keeper goes on as after any start.
 func (k *keeper) giveUpStart() {
-	k.ownWardenAlone()
+	k.ownOnly = true
 	_, detail := notStarted(k.sw.now.j)
 	k.endSwitch(switchlog.OutcomeFailed, switchlog.CodeStartFailed, detail)
 	k.startAsUsual()
@@ -147,7 +157,7 @@ func (k *keeper) unreadableJournal(path string, err error) {
 	k.log.WarnErr("switch.journal", logx.Code(err, "journal_unreadable"),
 		"The journal of the last switch cannot be read; it is moved aside, and the version that bin/nestbox names starts. The backup sets stay.",
 		"moved_to", aside, "sets", strings.Join(sets, " "))
-	if exe, err := k.binTarget(); err == nil && exe != k.ownWarden().Exe && !k.onKeeperTrial() {
+	if exe, err := k.binTarget(); err == nil && exe != k.ownExe() {
 		k.leave = func(ctx context.Context) error {
 			k.stopStarted()
 			return k.backToBin(ctx, k.log)
@@ -244,7 +254,7 @@ func (k *keeper) cutOff() {
 // keeper that handed the process on has counted this attempt.
 func (k *keeper) beginStart(counted bool) {
 	s := k.sw.now
-	k.ownWardenAlone()
+	k.ownOnly = true
 	k.usual = true
 	k.armWardenWait()
 	count := func(j *switchlog.Journal) {
@@ -260,20 +270,11 @@ func (k *keeper) beginStart(counted bool) {
 	k.startNewWarden()
 }
 
-// ownWardenAlone makes this keeper's own executable its warden and ends the
-// trials of before.
-func (k *keeper) ownWardenAlone() {
-	own := k.ownWarden()
-	v := k.versions()
-	v.KnownGood, v.Trial, k.st.KeeperTrial = &own, nil, nil
-	k.save()
-}
-
 // startNewWarden starts the new version's warden and waits for its hello.
 func (k *keeper) startNewWarden() {
 	s := k.sw.now
 	s.hello = false
-	if _, err := k.launchWarden(k.ownWarden().Exe); err != nil {
+	if _, err := k.launchWarden(k.ownExe()); err != nil {
 		k.startFailed(fmt.Errorf("the warden could not be started: %w", err))
 		return
 	}
@@ -293,7 +294,7 @@ func (k *keeper) startFailed(err error) { k.switchFailed(logx.Code(err, switchlo
 func (k *keeper) startWardenEnded(err error) {
 	s := k.sw.now
 	switch {
-	case s.hello && k.up.askedEnd:
+	case s.hello && k.warden.askedEnd:
 		s.log.Info("warden.asked_end", "The warden ended by its own request; it starts again at once.")
 		k.startNewWarden()
 	case s.hello && s.passed:
@@ -404,7 +405,7 @@ func (k *keeper) startAgain(ctx context.Context) error {
 	if err := k.countAttempt(); err != nil {
 		return k.goBack(ctx, switchlog.CodeNotRecorded, oneLine(err.Error()))
 	}
-	exe := k.ownWarden().Exe
+	exe := k.ownExe()
 	s.log.Info("keeper.exec", "Starting this keeper again for the next attempt.", "attempts", s.j.Trial.Attempts, "of", trialFailLimit)
 	err := k.execKeeper(exe)
 	if err == nil {
@@ -422,5 +423,6 @@ func (k *keeper) knownGoodVersion() string {
 	if s := k.sw.now; s != nil && s.j.Stage == switchlog.StageStart && s.j.From != "" {
 		return s.j.From
 	}
-	return k.knownGood().Version
+	_, version := k.knownGood()
+	return version
 }

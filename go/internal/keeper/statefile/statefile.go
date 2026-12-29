@@ -5,6 +5,7 @@
 package statefile
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +13,9 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strings"
 
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -34,20 +37,28 @@ func WroteOlder(version string) bool {
 // name.
 type (
 	fileState struct {
-		Schema         int             `json:"schema"`
-		Desired        Desired         `json:"desired"`
-		Warden         *ProcRef        `json:"warden,omitempty"`
-		Services       []fileProc      `json:"services"`
-		Processes      []Process       `json:"processes"` // for other versions; its form stays as it is
-		PendingRecords []ipc.Record    `json:"pending_records,omitempty"`
-		WardenVersions *WardenVersions `json:"warden_versions,omitempty"`
-		KeeperTrial    *KeeperTrial    `json:"keeper_trial,omitempty"`
+		Schema         int          `json:"schema"`
+		Desired        Desired      `json:"desired"`
+		Warden         *ProcRef     `json:"warden,omitempty"`
+		Services       []fileProc   `json:"services"`
+		Processes      []Process    `json:"processes"` // for other versions; its form stays as it is
+		PendingRecords []ipc.Record `json:"pending_records,omitempty"`
 	}
 	fileProc struct {
 		ipc.Service
 		ProcRef
 	}
 )
+
+// fields are the names of fileState's fields.
+var fields = func() (out []string) {
+	t := reflect.TypeFor[fileState]()
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		out = append(out, name)
+	}
+	return out
+}()
 
 // SortedServices are the keys of m in the order the file has them.
 func SortedServices[V any](m map[ipc.Service]V) []ipc.Service {
@@ -58,8 +69,8 @@ func ToFile(st State) fileState {
 	// An empty list is written as one, not as null.
 	d := Desired{Specs: append([]ipc.LaunchSpec{}, st.Desired.Specs...), Disabled: append([]ipc.Service{}, st.Desired.Disabled...),
 		Holds: append([]ipc.Hold{}, st.Desired.Holds...)}
-	f := fileState{Schema: Schema, Desired: d, Warden: st.Warden, PendingRecords: st.PendingRecords, WardenVersions: st.WardenVersions,
-		KeeperTrial: st.KeeperTrial, Services: []fileProc{}, Processes: processesOf(st)}
+	f := fileState{Schema: Schema, Desired: d, Warden: st.Warden, PendingRecords: st.PendingRecords,
+		Services: []fileProc{}, Processes: processesOf(st)}
 	for _, svc := range SortedServices(st.Services) {
 		f.Services = append(f.Services, fileProc{svc, st.Services[svc]})
 	}
@@ -67,8 +78,7 @@ func ToFile(st State) fileState {
 }
 
 func (f fileState) state() State {
-	st := State{Schema: f.Schema, Desired: f.Desired, Warden: f.Warden, Services: map[ipc.Service]ProcRef{}, PendingRecords: f.PendingRecords,
-		WardenVersions: f.WardenVersions, KeeperTrial: f.KeeperTrial}
+	st := State{Schema: f.Schema, Desired: f.Desired, Warden: f.Warden, Services: map[ipc.Service]ProcRef{}, PendingRecords: f.PendingRecords}
 	for _, p := range f.Services {
 		st.Services[p.Service] = p.ProcRef
 	}
@@ -123,7 +133,20 @@ func Load(path string) (State, error) {
 	if ok, err := readJSON(path, &f); err != nil || !ok {
 		return Empty(), err
 	}
-	return f.state(), nil
+	st := f.state()
+	var all map[string]json.RawMessage
+	if _, err := readJSON(path, &all); err != nil {
+		return Empty(), err
+	}
+	for name := range all {
+		if !slices.Contains(fields, name) {
+			if st.unknown == nil {
+				st.unknown = map[string]json.RawMessage{}
+			}
+			st.unknown[name] = all[name]
+		}
+	}
+	return st, nil
 }
 
 // LoadOlder reads a state file of the first form; ok is false when there is
@@ -147,8 +170,15 @@ func readJSON(path string, into any) (ok bool, err error) {
 	return true, nil
 }
 
+// Save writes the state, and after it the fields of the file that this version does
+// not know, as they were.
 func Save(path string, st State) error {
 	b, err := json.MarshalIndent(ToFile(st), "", "  ")
+	if err == nil && len(st.unknown) > 0 {
+		var rest []byte
+		rest, err = json.MarshalIndent(st.unknown, "", "  ")
+		b = append(append(bytes.TrimSuffix(b, []byte("\n}")), ','), rest[1:]...)
+	}
 	if err != nil {
 		return err
 	}

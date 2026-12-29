@@ -214,7 +214,6 @@ type Part struct {
 	droppedAt            time.Time // when it was asked for, by the check it began: no other runs while it stands
 	unsent               int       // how often a switch that an earlier warden did not send may still be sent
 	unsentOut            bool      // it is sent, and the keeper has not answered yet
-	trialEndAsked        bool      // the keeper was asked to look whether its trial is over
 	run                  *run      // the update asked for last; nil when none was since the start
 	seq                  int       // counts the changes of run
 	followers            []*follower
@@ -222,10 +221,7 @@ type Part struct {
 	checkTimer           *core.Timer
 	warnTimer, waitTimer *core.Timer
 	warned               bool
-	keeperAsked          bool
-	keeperRefused        bool                 // what it was asked for last
 	asked                *coredecl.UpdateArgs // update now's options, until the check under way ends
-	keeperRetry          bool                 // the next upgrade_keeper asks the keeper to forget its bad list
 	// next is the placed version that waits for its turn, up its journal while this
 	// warden drives it; proceeded is the switch whose services this one has said to
 	// be over.
@@ -295,8 +291,6 @@ type state struct {
 	// UpdatedAt is when WardenVersion began to run: services started before
 	// it run the previous version's plugin until their idle restart.
 	UpdatedAt time.Time
-	// KeeperWaitSince is when the new keeper began waiting for all idle.
-	KeeperWaitSince time.Time
 	// PreviousBin is the version bin/nestbox named before it last moved.
 	PreviousBin string
 	// Forced is the version update now asked for, which completes in off
@@ -370,7 +364,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	m.c, m.rows, m.claude, m.started = c, rows, claude, c.Now()
 	m.first, m.jobTold = nil, false
 	m.next, m.up, m.proceeded, m.toPutBack = "", nil, "", nil
-	m.run, m.followers, m.taking, m.dropped, m.unsent, m.unsentOut, m.trialEndAsked = nil, nil, nil, "", 0, false, false
+	m.run, m.followers, m.taking, m.dropped, m.unsent, m.unsentOut = nil, nil, nil, "", 0, false
 	if err := m.load(); err != nil {
 		return err
 	}

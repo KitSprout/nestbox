@@ -55,10 +55,6 @@ func TestASwitchWaitsForAJobThatMayNotBeCutShort(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
 	usage := func(on bool) func() { return func() { e.w.jobs.Set(jobs.UsageRead, on) } }
-	trial := func(known string) func() {
-		return func() { e.Keeper.KnownGood = known; e.Keeper.Hello() }
-	}
-	keeper := func(t *ipc.KeeperTrial) func() { return func() { e.health("1.0.0", "1.0.0", t) } }
 	for _, c := range []struct {
 		job        string
 		begin, end func()
@@ -66,8 +62,6 @@ func TestASwitchWaitsForAJobThatMayNotBeCutShort(t *testing.T) {
 		{"login_renewal", func() { e.job("login_renewal", true) }, func() { e.job("login_renewal", false) }},
 		{"backup", func() { e.job("backup", true) }, func() { e.job("backup", false) }},
 		{"usage_read", usage(true), usage(false)},
-		{"switch", trial("0.9.0"), trial("1.0.0")},
-		{"switch", keeper(&ipc.KeeperTrial{Version: "1.0.0", Attempts: 1}), keeper(nil)},
 	} {
 		c.begin()
 		e.Settle()
@@ -540,6 +534,6 @@ func TestNoOtherUpdateBeginsDuringASwitch(t *testing.T) {
 	e.wantUpgrades("during the switch", 0)
 	j.End(switchlog.OutcomeDone, "", "", coretest.Start)
 	e.SwitchGoesTo(j)
-	e.health("1.1.0", "1.1.0", nil)
+	e.health("1.1.0", "1.1.0")
 	e.wantUpgrades("after it", 1)
 }

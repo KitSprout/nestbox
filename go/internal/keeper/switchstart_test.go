@@ -67,15 +67,12 @@ func TestTheNewVersionTakesOverFromAnOlderKeeper(t *testing.T) {
 
 	h, _ := switchKeeper(t, l, to, exe)
 	m := h.keeperHello()
-	if m.Version != to || m.KnownGoodWarden != "0.4.1" || m.KeeperTrial != nil || len(m.Specs) != 1 || m.Specs[0].Name != "web" {
+	if m.Version != to || m.KnownGoodWarden != "0.4.1" || len(m.Specs) != 1 || m.Specs[0].Name != "web" {
 		t.Fatalf("the keeper's hello: %+v", m)
 	}
 	st := readState(t, l)
 	if !slices.Equal(st.Desired.Disabled, []ipc.Service{ipc.Folder("api")}) || st.Desired.Holds[0].Name != "docs" || len(st.PendingRecords) != 1 {
 		t.Errorf("the state taken over: %+v", st)
-	}
-	if badOf(st) != nil || st.KeeperTrial != nil || knownGood(st).Exe != resolved(t, exe) {
-		t.Errorf("trials taken over: %+v, %+v", st.WardenVersions, st.KeeperTrial)
 	}
 	j := readJournal(t, l)
 	if j.Stage != switchlog.StageStart || !reflect.DeepEqual(j.Driver, ownDriver()) || j.Trial.Attempts != 1 || len(j.Extensions) != 1 || j.AskedBy == nil {
@@ -169,7 +166,7 @@ func TestAnUpdateWhoseStartFailsGoesBack(t *testing.T) {
 			if f := c.journal.Trial.Failures; len(f) != 1 || f[0].Detail != tc.detail {
 				t.Errorf("the failures: %+v", f)
 			}
-			if c.state.Warden != nil || len(c.state.Services) != 0 || !slices.Equal(badOf(c.state), []string{switchTo}) {
+			if c.state.Warden != nil || len(c.state.Services) != 0 {
 				t.Errorf("the state: %+v", c.state)
 			}
 			wantData(t, l, dataBefore)
@@ -268,9 +265,6 @@ func TestAWayBackThatIsHeldUp(t *testing.T) {
 		t.Errorf("the service was started again: %+v", a)
 	}
 	wantData(t, l, dataBefore)
-	if got := badOf(readState(t, l)); !slices.Equal(got, []string{switchTo}) {
-		t.Errorf("listed bad: %v", got)
-	}
 }
 
 // A backup set on a volume that is away is not one that was put back: the switch has
@@ -438,9 +432,6 @@ func TestAnInstallWhoseStartFailsStays(t *testing.T) {
 	if s := h.waitSwitchState(switchlog.StageStart, true); s.Result.Outcome != switchlog.OutcomeFailed {
 		t.Errorf("the warden that came up at last was told %+v", s.Result)
 	}
-	if got := badOf(readState(t, l)); got != nil {
-		t.Errorf("listed bad: %v", got)
-	}
 }
 
 // The start check of an install ends with the warden's hello. Cut off in it,
@@ -598,9 +589,6 @@ func TestANewVersionThatEndsAtOnceIsGivenUp(t *testing.T) {
 	if n := fw.starts(t); n != trialFailLimit {
 		t.Errorf("the new version was started %d times", n)
 	}
-	if got := badOf(readState(t, l)); got != nil {
-		t.Errorf("listed bad: %v", got)
-	}
 }
 
 func TestANewKeeperThatAnswersNoHealthInItsStartCheck(t *testing.T) {
@@ -611,7 +599,7 @@ func TestANewKeeperThatAnswersNoHealthInItsStartCheck(t *testing.T) {
 	h, _ := nextKeeper(t, l, func(c *Config) { c.Exit = func(code int) { exits <- code } })
 	h.keeperHello()
 	h.helloTo()
-	h.clk.Advance(keeperTrialHealthWithin)
+	h.clk.Advance(newKeeperHealthWithin)
 	select {
 	case code := <-exits:
 		if code != 1 {
@@ -759,8 +747,8 @@ func TestAKeeperOfTheVersionBeforeFindsASwitch(t *testing.T) {
 			if left, _ := filepath.Glob(l.BackupSet("set-*")); (len(left) != 0) != (tc.data["config/rules.toml"] != "") {
 				t.Errorf("the sets left: %v", left)
 			}
-			if got := badOf(readState(t, l)); (got != nil) != tc.bad {
-				t.Errorf("listed bad: %v, want %v", got, tc.bad)
+			if j := readJournal(t, l); tc.ended != "" && (j.Kind != switchlog.KindRestore && j.Result.AgainstVersion()) != tc.bad {
+				t.Errorf("against the version: %+v, want %v", j.Result, tc.bad)
 			}
 		})
 	}

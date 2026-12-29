@@ -160,17 +160,6 @@ func (k *keeper) takeSwitch(path string) error {
 	if before != nil && !(k.inServices() && before.j.WaitsIdle()) {
 		return k.errSwitching()
 	}
-	if t := k.trial(); t != nil {
-		return logx.Code(fmt.Errorf("a new warden is on trial (%s)", t.Version), switchlog.CodeRunning)
-	}
-	if k.onKeeperTrial() && k.binIsOwn() {
-		// The warden moves the link to a keeper that was healthy in its trial
-		// and may ask at once, before its next health request.
-		k.keeperTrialOver()
-	}
-	if k.onKeeperTrial() {
-		return logx.Code(errOnTrial(k.st.KeeperTrial), switchlog.CodeRunning)
-	}
 	if want := k.cfg.Layout.SwitchJournal(); path != want {
 		return logx.Code(fmt.Errorf("the journal %q is not %s", path, want), switchlog.CodeNotRecorded)
 	}
@@ -200,9 +189,6 @@ func (k *keeper) takeSwitch(path string) error {
 	k.sw.wait.clear()
 	if before != nil {
 		before.log.Info("switch.replaced", "Another switch takes the place of this one, which waited for idle folders.", "by", j.ID, "goes_to", j.To)
-	}
-	if j.Caller != switchlog.CallerAutomatic {
-		k.forgetBad(j.To) // the user asked for it once more
 	}
 	return nil
 }
@@ -542,7 +528,7 @@ func (k *keeper) execKeeper(exe string) error {
 // another program.
 func (k *keeper) stopAll() {
 	k.shuttingDown = true
-	k.stopTrialWatchdog()
+	k.stopHealthWatch()
 	k.sw.wait.clear()
 	k.log.Info("keeper.stop", "Stopping for a switch of versions: ending every service gracefully, then the warden.")
 	k.endProcesses(false)

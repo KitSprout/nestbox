@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -55,7 +54,7 @@ func (k *keeper) switchFailed(err error) {
 		k.noteFailure(code, detail)
 	}
 	if !returns(s.j) {
-		k.stopTrialWatchdog()
+		k.stopHealthWatch()
 		k.endSwitch(switchlog.OutcomeFailed, code, detail)
 		k.tellSwitch()
 		if k.wardenExit == nil && k.wardenTimer == nil {
@@ -153,12 +152,6 @@ func (k *keeper) endSwitch(outcome, code, detail string) {
 	j.End(outcome, code, detail, k.clk.Now())
 	s.log.Info("switch.end", "The switch ended.", "outcome", outcome, "stage", j.Stage, "why", code, "detail", detail)
 	k.noteSwitch(switchlog.NoteEnd(k.cfg.Layout, k.clk, j))
-	if outcome == switchlog.OutcomeReturned && j.Result.AgainstVersion() && j.Caller != switchlog.CallerInstall {
-		if v := k.versions(); !slices.Contains(v.Bad, j.To) {
-			v.Bad = append(v.Bad, j.To)
-			k.save()
-		}
-	}
 	k.sw.kept = j
 	k.saveResult(0)
 	k.switchEnded(j)
@@ -261,7 +254,6 @@ func (k *keeper) finishSwitch() {
 		k.again(k.finishSwitch)
 		return
 	}
-	k.forgetBad(s.j.To)
 	k.switchEnded(s.j)
 	k.tellSwitch()
 }
@@ -286,7 +278,7 @@ func (k *keeper) settleDone() error {
 		return logx.Code(err, switchlog.CodeNotRecorded)
 	}
 	s.j = j
-	k.stopTrialWatchdog()
+	k.stopHealthWatch()
 	s.log.Info("switch.end", "The switch ended.", "outcome", j.Result.Outcome)
 	k.noteSwitch(switchlog.NoteEnd(k.cfg.Layout, k.clk, j))
 	if j.Kind != switchlog.KindConversion || j.Set == "" {

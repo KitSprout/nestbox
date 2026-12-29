@@ -442,7 +442,7 @@ func findSwitch(t *testing.T, l layout.Layout, version string) foundSwitch {
 		out.exec = &execCall{argv: argv, journal: j}
 		return nil
 	}
-	defer k.stopTrialWatchdog()
+	defer k.stopHealthWatch()
 	j, _ := switchlog.Read(l.SwitchJournal())
 	k.open(j)
 	k.settleSwitch()

@@ -4,10 +4,8 @@
 // one rule, keeps the desired state (launch specs, services turned off, holds) in
 // its state file, and keeps their output in memory. It never interprets
 // Claude Code, judges exit codes, uses the network or touches the database;
-// beyond which warden executable it starts (the known-good one or a new one
-// on trial, upgrade.go), its own trial of a new keeper (keepertrial.go) and the
-// switch of a host from one version to another (switch.go), it manages no
-// versions.
+// beyond which warden executable it starts (wardenstart.go) and the switch of a
+// host from one version to another (switch.go), it manages no versions.
 package keeper
 
 import (
@@ -72,7 +70,7 @@ type Config struct {
 	// Procs is the process table; nil means proc.System().
 	Procs proc.Proc
 	// WardenExe is the keeper's own executable: the warden it starts when no
-	// known-good one applies (upgrade.go).
+	// known-good one applies (wardenstart.go).
 	WardenExe  string
 	WardenArgs []string
 	WardenEnv  []string
@@ -93,11 +91,11 @@ type Config struct {
 	// builds set it, so an end-to-end test whose subject is none of these
 	// durations does not wait them out. 0 means 1.
 	TimerScale float64
-	// Exec replaces the keeper with another version's (switch.go, keepertrial.go);
+	// Exec replaces the keeper with another version's (switch.go);
 	// nil means syscall.Exec. Tests that run the keeper in-process set it,
 	// since a real exec would replace the test; Run returns when it returns.
 	Exec func(argv0 string, argv, envv []string) error
-	// Exit ends the process for the keeper trial's watchdog (keepertrial.go);
+	// Exit ends the process for the watch on a new version's keeper (healthwatch.go);
 	// nil means os.Exit.
 	Exit func(code int)
 }
@@ -136,15 +134,16 @@ type keeper struct {
 	wardenWait   clock.Timer
 	fallback     statefile.Desired // the desired state from the state file at start
 	shuttingDown bool
-	up           upgrade                    // a warden upgrade in progress (upgrade.go)
-	own          *statefile.KnownGoodWarden // the keeper's own executable as a warden, resolved once (ownWarden)
-	healthFrom   time.Time                  // a new keeper on trial, by either way: its first health answered (keepertrial.go, switchrolling.go)
-	replace      *keeperReplace             // an accepted upgrade_keeper, for the loop (keepertrial.go)
+	warden       wardenRun // the running warden's end (wardenstart.go)
+	own          string    // the keeper's own executable, resolved once (ownExe)
+	ownOnly      bool      // this is the keeper of a switch's new version: its own executable is the warden
+	refused      string    // the known-good warden's executable that was told to fail its check, until it passes
+	healthFrom   time.Time // a new version's keeper: its first health answered (switchrolling.go)
 	// healthAnswered is set once a health request has been answered; the
-	// keeper trial's watchdog reads it from its own goroutine (keepertrial.go).
+	// watch reads it from its own goroutine (healthwatch.go).
 	healthAnswered atomic.Bool
-	watchdogStop   chan struct{} // closed to end the watchdog (stopTrialWatchdog)
-	groups         serviceGroups // the services' groups, which the watchdog ends
+	healthWatch    chan struct{} // closed to end the watch (stopHealthWatch)
+	groups         serviceGroups // the services' groups, which the watch ends
 
 	sw        switches                    // switches of versions (switch.go)
 	leave     func(context.Context) error // set when the loop is to end in this
@@ -188,7 +187,7 @@ func Run(ctx context.Context, cfg Config) error {
 	j, err := switchlog.Read(k.cfg.Layout.SwitchJournal())
 	k.sw.blind = switchlog.ForNow(err)
 	k.open(j)
-	defer k.stopTrialWatchdog()
+	defer k.stopHealthWatch()
 	k.settleSwitch()
 	return k.loop(ctx)
 }
@@ -213,14 +212,7 @@ func (k *keeper) open(j *switchlog.Journal) {
 // startAsUsual starts the warden with no switch of versions before it.
 func (k *keeper) startAsUsual() {
 	k.usual = true
-	// A new keeper's trial, counted or ended, before the warden's choice
-	// (keepertrial.go); a keeper whose version is not its trial's ends here.
-	if err := k.settleKeeperTrial(); err != nil {
-		k.leave = func(context.Context) error { k.stopStarted(); return err }
-		return
-	}
-	k.startTrialWatchdog()
-	k.startFirstWarden() // the known-good warden, or a trial's next start (upgrade.go)
+	k.startWarden()
 	k.armWardenWait()
 }
 
@@ -380,7 +372,7 @@ func (k *keeper) launchWarden(exe string) (int, error) {
 		go k.copyWardenOutput(outR, pid)
 	}
 	k.conn, k.wcmd = k.lines.Link(conn), cmd
-	k.up.askedEnd, k.helloSeen = false, false
+	k.warden.askedEnd, k.helloSeen = false, false
 	k.wardenStart = k.clk.Now()
 	if info, err := k.procs.Get(pid); err == nil {
 		k.st.Warden = &statefile.ProcRef{PID: info.PID, PGID: info.PGID, Start: info.Start, Run: info.Run}
@@ -410,7 +402,7 @@ func (k *keeper) launchWarden(exe string) (int, error) {
 		services = append(services, k.procsS[svc])
 	}
 	k.write(ipc.Message{Type: ipc.TypeHello, Versions: []int{ipc.ProtocolVersion}, Program: "keeper", Version: k.cfg.Version,
-		KnownGoodWarden: k.knownGoodVersion(), KeeperTrial: k.keeperTrialInfo(), WardenTrialEnds: k.wardenTrialEnds(), Specs: slices.Clone(k.st.Desired.Specs),
+		KnownGoodWarden: k.knownGoodVersion(), Specs: slices.Clone(k.st.Desired.Specs),
 		Services: services})
 	k.log.Info("warden.start", "The warden started.", "pid", pid, "exe", exe)
 	return pid, nil
@@ -482,7 +474,6 @@ func (k *keeper) loop(ctx context.Context) error {
 		if k.wardenTimer != nil {
 			wardenTimerC = k.wardenTimer.C()
 		}
-		trialWaitC, wardenGraceC := k.upgradeTimers()
 		select {
 		case <-ctx.Done():
 			k.stopSwitch()
@@ -498,9 +489,6 @@ func (k *keeper) loop(ctx context.Context) error {
 			k.onServiceState(ev)
 		case b := <-k.wardenMsgs:
 			k.onWardenMessage(b)
-			if k.replace != nil { // an accepted upgrade_keeper: stop everything and exec
-				return k.replaceSelf(ctx)
-			}
 		case <-k.wardenGone:
 			k.wardenGone = nil
 			k.cutWarden()
@@ -509,9 +497,7 @@ func (k *keeper) loop(ctx context.Context) error {
 		case <-wardenTimerC:
 			k.wardenTimer = nil
 			k.startWarden()
-		case <-trialWaitC:
-			k.onTrialWait()
-		case <-wardenGraceC:
+		case <-k.wardenGrace():
 			k.onWardenGrace()
 		case <-wardenWaitC:
 			k.wardenWait = nil
@@ -542,7 +528,7 @@ func (k *keeper) wardenEnded(err error) {
 	k.st.Warden = nil
 	k.save()
 	if !k.switchWardenExited(err) {
-		k.onWardenExited(err)
+		k.onWardenExited()
 	}
 }
 
@@ -609,9 +595,9 @@ func (k *keeper) onWardenMessage(b []byte) {
 		}
 		k.write(r)
 	}
-	if (k.trialUnproven() || k.switchUnproven()) && m.Type != ipc.TypeHello {
+	if k.switchUnproven() && m.Type != ipc.TypeHello {
 		// An unproven warden cannot stop, restart or re-spec a service.
-		log.Warn("warden.trial", ipc.CodeUnproven, "A message from the warden on trial is refused: no hello yet.", "type", m.Type)
+		log.Warn("warden.trial", ipc.CodeUnproven, "A message from the new version's warden is refused: no hello yet.", "type", m.Type)
 		if m.Type == ipc.TypeSwitch { // a refused switch always has one of the journal's codes
 			k.keepJournal()
 			ack(logx.Code(errUnproven, switchlog.CodeRunning))
@@ -622,7 +608,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 	}
 	switch m.Type {
 	case ipc.TypeHello:
-		if !k.trialHello(m) || !k.switchHello(m) {
+		if !k.switchHello(m) {
 			return
 		}
 		log.Info("warden.hello", "The warden said hello.", "program", m.Program, "version", m.Version)
@@ -630,7 +616,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 			k.greeted()
 			return
 		}
-		staying := k.up.grace == nil // it is not being ended
+		staying := k.warden.grace == nil // it is not being ended
 		if staying {
 			k.lines.Greet(k.conn)
 		}
@@ -692,28 +678,18 @@ func (k *keeper) onWardenMessage(b []byte) {
 		}
 		ack(k.lines.Put(m.Service, m.PID, m.Line))
 	case ipc.TypeHealth:
-		k.keeperTrialHealth()
 		var services []ipc.ServiceProc
 		for _, svc := range k.reported() {
 			services = append(services, k.procsS[svc])
 		}
-		// Marked before the reply goes: the watchdog may run as soon as the
+		k.keepsAnswering()
+		// Marked before the reply goes: the watch may look as soon as the
 		// warden has the reply.
 		k.healthAnswered.Store(true)
-		k.keepsAnswering()
 		k.write(ipc.Message{Type: ipc.TypeHealthReply, ID: m.ID, CID: m.CID, Version: k.cfg.Version, Services: services,
-			KnownGoodWarden: k.knownGoodVersion(), KeeperTrial: k.keeperTrialInfo(), WardenTrialEnds: k.wardenTrialEnds()})
+			KnownGoodWarden: k.knownGoodVersion()})
 	case ipc.TypeLogDebug:
 		ack(k.onLogDebug(m.Debug, m.LogFileBytes))
-	case ipc.TypeUpgradeWarden, ipc.TypeUpgradeKeeper:
-		switch {
-		case k.sw.now != nil:
-			ack(k.errSwitching())
-		case m.Type == ipc.TypeUpgradeWarden:
-			k.onUpgradeWarden(m, ack)
-		default:
-			k.onUpgradeKeeper(m, ack)
-		}
 	case ipc.TypeSwitch:
 		k.onSwitch(m, ack)
 	case ipc.TypeSwitchCanary:
@@ -721,7 +697,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 	case ipc.TypeSwitchProceed:
 		k.onSwitchProceed(m, ack)
 	case ipc.TypeWardenEnding:
-		k.up.askedEnd = true
+		k.warden.askedEnd = true
 		ack(nil)
 	default:
 		// A message this keeper does not know is not acted on; it is answered,
@@ -827,11 +803,11 @@ func (k *keeper) applyDesired(d statefile.Desired) {
 
 // shutdown stops every service gracefully and ends the warden (its link
 // closed and SIGTERM to its pid; it runs in the keeper's process group), and
-// kills what is left after keeperShutdownGrace. The system service manager's SIGTERM
-// and an accepted upgrade_keeper (keepertrial.go) both stop this way.
+// kills what is left after keeperShutdownGrace, as the system service manager's SIGTERM
+// asks for.
 func (k *keeper) shutdown() {
 	k.shuttingDown = true
-	k.stopTrialWatchdog()
+	k.stopHealthWatch()
 	k.log.Info("keeper.stop", "Stopping: ending every service gracefully and the warden.")
 	k.endProcesses(true)
 	k.noteUnsent()

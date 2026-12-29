@@ -11,7 +11,6 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
 	"nestbox/internal/ipc"
-	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/items"
 )
 
@@ -24,58 +23,6 @@ func (e *env) look() *api.NestboxVersions {
 		e.T.Fatal("not told of the end")
 	}
 	return e.m.Versions()
-}
-
-// An update that the keeper carries out without a journal is the last switch too, also where
-// the journal of an earlier one is still there; that one's end is not told once more.
-func TestAnUpdateWithoutAJournalIsTheLastSwitch(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0"})
-	e.binAt("1.0.0")
-	e.ended("sw-1", func(j *switchlog.Journal) {
-		j.From, j.To = "0.9.0", "1.0.0"
-		j.End(switchlog.OutcomeReturned, switchlog.CodeStartFailed, "why", coretest.Start)
-	})
-	e.Restart()
-	if l := e.m.Versions().LastSwitch; l == nil || l.From != "0.9.0" || l.Outcome != "returned" || l.Detail != "why" {
-		t.Fatalf("by the journal: %+v", l)
-	}
-	told := len(e.rolledBackEvents())
-	by := &switchlog.Asker{Type: switchlog.AskedByTerminal}
-	e.m.giveOpts("1.1.0", coredecl.UpdateArgs{}, by)
-	e.Advance(time.Hour)
-	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1, Stable: true})
-	for _, when := range []string{"after it", "after a restart"} {
-		if l := e.m.Versions().LastSwitch; l == nil || l.From != "1.0.0" || l.To != "1.1.0" || l.Outcome != "done" || l.At == "" || l.AskedBy == nil || l.AskedBy.Type != "terminal" {
-			t.Errorf("%s: %+v", when, l)
-		}
-		if n := len(e.rolledBackEvents()); n != told {
-			t.Errorf("%s: %d events, before it %d", when, n, told)
-		}
-		e.Restart()
-	}
-	// The next one with a journal takes its place.
-	e.ended("sw-2", end(switchlog.OutcomeDone, "", ""))
-	e.Restart()
-	if l := e.m.Versions().LastSwitch; l == nil || l.To != "1.1.0" || l.AskedBy != nil {
-		t.Errorf("a later one with a journal: %+v", l)
-	}
-}
-
-func TestAVersionThatIsRolledBackIsTheLastSwitch(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{})
-	e.binAt("1.0.0")
-	e.rolledBack("1.1.0")
-	if l := e.m.Versions().LastSwitch; l == nil || l.From != "1.0.0" || l.To != "1.1.0" || l.Outcome != "returned" || l.Stage != "warden" || l.Detail != "ended" || l.AskedBy != nil {
-		t.Errorf("the warden: %+v", l)
-	}
-	k := newEnv(t, setup{version: "1.1.0"})
-	k.binAt("1.0.0")
-	k.rolledBack("1.1.0")
-	if l := k.m.Versions().LastSwitch; l == nil || l.From != "1.0.0" || l.To != "1.1.0" || l.Outcome != "failed" || l.Stage != "keeper" {
-		t.Errorf("the keeper: %+v", l)
-	}
 }
 
 // What a check found out by fetching a release is not forgotten by a look, which fetches
@@ -140,7 +87,7 @@ func TestAFolderOnTheEarlierVersionIsNamedWithItsHold(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{})
 	e.busy(true, "a")
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.w.c.Services().Hold(ipc.Folder("a"), "login_invalid")
 	e.Settle()
 	v := e.m.Versions()

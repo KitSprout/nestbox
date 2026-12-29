@@ -28,16 +28,16 @@ import (
 
 // TestMain lets this test binary run as a keeper when it is started the way
 // the system service definition starts nestbox, "<exe> keeper", with helperKeeperEnv
-// set (runHelperKeeper): the keeper's trial of a new keeper replaces the
-// keeper process by exec, so those tests run the keeper as a child process.
+// set (runHelperKeeper): a switch of versions replaces the
+// keeper process by exec, so its tests run the keeper as a child process.
 // A test only ever starts this binary by a link named nestbox, and a process
 // named so has a role or exits at once (runPlaced): it must never run the test
 // suite itself, which would start the next one.
 //
-// The test binary is the first known-good warden and the keeper on trial (as
+// The test binary is the known-good warden and the new version's keeper (as
 // hard links, keptLinks), and the keeper refuses an executable writable by group or
 // others: its mode is set here, so a umask of 002 at build time does not make
-// the trials fail.
+// the switches fail.
 func TestMain(m *testing.M) {
 	if isPlaced() {
 		os.Exit(runPlaced())
@@ -374,13 +374,6 @@ const childScale = 0.01
 // log file.
 func startChildHarness(t *testing.T, l layout.Layout) (*harness, *systemService) {
 	t.Helper()
-	return startChildHarnessScaled(t, l, childScale)
-}
-
-// startChildHarnessScaled is startChildHarness with the child keepers' timer
-// scale given.
-func startChildHarnessScaled(t *testing.T, l layout.Layout, scale float64) (*harness, *systemService) {
-	t.Helper()
 	h := newHarness(t, l)
 	h.records = func() []logx.Record { return readLogFile(l.KeeperLog()) }
 	if err := os.MkdirAll(filepath.Dir(l.Bin()), 0o700); err != nil {
@@ -390,7 +383,7 @@ func startChildHarnessScaled(t *testing.T, l layout.Layout, scale float64) (*har
 		t.Fatal(err)
 	}
 	b, err := json.Marshal(helperKeeperConf{Data: l.Data, Entry: l.Entry, Home: l.Home, ConfigDir: l.ConfigDir, Relay: h.ln.Addr().String(),
-		Version: harnessVersion, Scale: scale, Starts: keeperStartsFile(l)})
+		Version: harnessVersion, Scale: childScale, Starts: keeperStartsFile(l)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,26 +423,4 @@ func keeperStarts(t *testing.T, l layout.Layout) []string {
 		t.Fatal(err)
 	}
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
-}
-
-// linkKeeper places this test binary as a new keeper's executable at
-// versions/nestbox/<ver>/nestbox, as a hard link (keptLinks; a copy where the
-// two are on different file systems); run as "<it> keeper" it is a keeper of
-// version ver (runHelperKeeper). A link, not a copy: macOS checks a newly
-// written executable at its first run, which can take seconds.
-func linkKeeper(t *testing.T, l layout.Layout, ver string) string {
-	t.Helper()
-	p := l.NestboxExe(ver)
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := linkTestBinary(p); err == nil {
-		return p
-	}
-	b, err := os.ReadFile(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeExecutable(t, p, b, 0o700)
-	return p
 }

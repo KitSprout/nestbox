@@ -244,18 +244,18 @@ func TestTheOldestRunningPartDecides(t *testing.T) {
 			e.w.plugin = c.plugin
 			e.Restart()
 		}
-		e.health(c.keeper, "1.0.0", nil)
+		e.health(c.keeper, "1.0.0")
 		if got := e.m.oldestPart(); got != c.oldest {
 			t.Errorf("%s: the oldest part is %q, want %q", c.name, got, c.oldest)
 		}
 	}
 	publish(e.site, info("1.1.0", "1.0.0", "0.9.0"))
-	e.health("0.9.0", "1.0.0", nil)
+	e.health("0.9.0", "1.0.0")
 	e.Advance(time.Hour)
 	if e.waits() != "1.1.0" || len(e.tried()) != 0 {
 		t.Errorf("below its minimum: waits %q, tried %v", e.waits(), e.tried())
 	}
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.Advance(time.Hour)
 	if e.waits() != "" || !slices.Equal(e.tried(), []string{"1.1.0"}) {
 		t.Errorf("all of this version: waits %q, tried %v", e.waits(), e.tried())

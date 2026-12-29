@@ -462,11 +462,10 @@ func TestTheRecordsOutliveAWardenThatIsBusyWithLines(t *testing.T) {
 
 // While one warden takes over from another, a program that goes on writing has
 // each line taken once.
-func TestAnUpgradeOfTheWardenLosesNoLine(t *testing.T) {
+func TestAChangeOfTheWardenLosesNoLine(t *testing.T) {
 	t.Parallel()
-	l := newLayout(t)
-	fw := placeWarden(t, l, "0.2.0")
-	h := startHarness(t, l)
+	l := switchHost(t)
+	h, _ := switchKeeper(t, l, harnessVersion, "")
 	h.hello()
 	gate := filepath.Join(l.Data, "gate")
 	h.startAll("1", chanSpec("a", `n=0; until [ -e `+gate+` ]; do echo $n; n=$((n+1)); [ $((n%50)) = 0 ] && sleep 0.01; done; echo end; `+idle))
@@ -478,13 +477,13 @@ func TestAnUpgradeOfTheWardenLosesNoLine(t *testing.T) {
 		}
 	}
 	take(200)
-	h.send(ipc.Message{Type: ipc.TypeUpgradeWarden, ID: "u", Exe: fw.exe, Version: "0.2.0"})
+	writeJournal(t, l, aSwitch(byItself))
+	h.send(ipc.Message{Type: ipc.TypeSwitch, ID: "u", Journal: l.SwitchJournal()})
 	if r := h.replyAmongLines("u"); !r.OK {
 		t.Fatalf("refused: %+v", r)
 	}
-	waitLaunches(t, fw.launches, 1)
 	h.keeperHello()
-	h.sayHello("warden", "0.2.0")
+	h.sayHello("warden", switchTo)
 	take(50)
 	if err := putFile(gate, ""); err != nil { // the program writes until the new warden has the lines
 		t.Fatal(err)

@@ -55,7 +55,7 @@ func (m *Part) switchForm() *api.SwitchUnderWay {
 	if m.going() {
 		u := &api.SwitchUnderWay{To: m.run.p.To, Stage: m.run.stage(), Folders: []string{}}
 		if m.run.ready {
-			u.WaitingFor = m.jobUnderWay()
+			u.WaitingFor = m.jobBefore()
 		}
 		return u
 	}

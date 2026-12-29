@@ -233,12 +233,6 @@ func newEnv(t *testing.T, s setup) *env {
 				coretest.PlantJournal(t, lay, s.journal)
 			}
 		}}, w, alone{m, w})
-	if h.Keeper != nil {
-		h.Keeper.TrialEnds = func(k ipc.KeeperTrial) bool {
-			l, err := os.Readlink(h.Layout.Bin())
-			return err == nil && k.Stable && l == h.Layout.NestboxExe(k.Version)
-		}
-	}
 	return &env{Harness: h, m: m, w: w, site: site, disk: disk, other: other}
 }
 
@@ -400,10 +394,10 @@ func TestUpdateNowTriesARolledBackVersionOnceMore(t *testing.T) {
 }
 
 // health sends a health reply as the keeper gives it.
-func (e *env) health(keeperV, knownGood string, trial *ipc.KeeperTrial) {
-	e.Keeper.Version, e.Keeper.KnownGood, e.Keeper.Trial = keeperV, knownGood, trial
+func (e *env) health(keeperV, knownGood string) {
+	e.Keeper.Version, e.Keeper.KnownGood = keeperV, knownGood
 	e.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHealthReply, Version: keeperV,
-		KnownGoodWarden: knownGood, KeeperTrial: trial, Services: e.Keeper.Services()})
+		KnownGoodWarden: knownGood, Services: e.Keeper.Services()})
 	e.Settle()
 }
 
@@ -417,50 +411,9 @@ func TestARefusedWardenFileNamesItsCheckAndALaterAcceptedFileClosesIt(t *testing
 	if len(ev) != 1 || ev[0].Fields["check"] != "writable" {
 		t.Fatalf("events %+v", ev)
 	}
-	e.health("1.0.0", "1.1.0", nil)
+	e.health("1.0.0", "1.1.0")
 	if e.open("warden_file_refused") != 0 {
 		t.Fatal("still open after the file was accepted")
-	}
-}
-
-func TestTheKeeperTrialWaitsForEveryFolderIdleAndBinMovesOnlyOnceStable(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0"})
-	if err := os.MkdirAll(filepath.Dir(e.Layout.Bin()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(e.Layout.NestboxExe("1.0.0"), e.Layout.Bin()); err != nil {
-		t.Fatal(err)
-	}
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
-	e.health("1.0.0", "1.0.0", nil) // the new warden is not known-good yet
-	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
-		t.Fatal("asked before the warden was known-good")
-	}
-	e.health("1.0.0", "1.1.0", nil)
-	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
-		t.Fatal("asked while a folder is busy")
-	}
-	e.Advance(keeperUpdateDelayedAfter)
-	if e.open("keeper_update_delayed") != 1 {
-		t.Fatalf("after a long wait: %d open", e.open("keeper_update_delayed"))
-	}
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), false))
-	e.Settle()
-	up := e.upgrades(ipc.TypeUpgradeKeeper)
-	if len(up) != 1 || up[0].Exe != e.Layout.NestboxExe("1.1.0") {
-		t.Fatalf("upgrade_keeper %+v", up)
-	}
-	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1})
-	if l, _ := os.Readlink(e.Layout.Bin()); l != e.Layout.NestboxExe("1.0.0") {
-		t.Fatalf("bin moved before the trial was stable: %s", l)
-	}
-	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1, Stable: true})
-	if l, _ := os.Readlink(e.Layout.Bin()); l != e.Layout.NestboxExe("1.1.0") {
-		t.Fatalf("bin %s", l)
-	}
-	if e.open("keeper_update_delayed") != 0 || e.m.st.PreviousBin != "1.0.0" {
-		t.Fatalf("delayed open %d, previous %q", e.open("keeper_update_delayed"), e.m.st.PreviousBin)
 	}
 }
 
@@ -517,7 +470,7 @@ func TestServicesOnTheEarlierPluginRestartOntoTheNewOneOnlyWhenIdle(t *testing.T
 	t.Parallel()
 	e := updated(t, setup{})
 	e.busy(true, "a")
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.wantRestarts("while a is busy", core.EntryFolder)
 	if w := e.W.Waits(ipc.Folder("a")); len(w) != 1 || w[0].Kind != whenidle.Restart || w[0].Reason != reasonUpdate {
 		t.Fatalf("waits %+v", w)
@@ -537,7 +490,7 @@ func TestAServiceThatStartedAfterTheUpdateOnTheEarlierPluginIsRestartedToo(t *te
 	e.m.st.UpdatedAt = e.Clock.Now().Add(-time.Hour)
 	e.Keeper.Exit("a", 1)
 	e.Settle()
-	e.health("1.1.0", "1.1.0", nil)
+	e.health("1.1.0", "1.1.0")
 	if e.runs("a") != "1.1.0" || e.runs(core.EntryFolder) != "1.1.0" {
 		t.Fatalf("a runs %q, the entry %q", e.runs("a"), e.runs(core.EntryFolder))
 	}
@@ -547,7 +500,7 @@ func TestAServiceOnTheRunningVersionsPluginIsNotRestartedForAnUpdate(t *testing.
 	t.Parallel()
 	e := newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", update: "restart = \"now\"\n"})
 	e.m.st.UpdatedAt = e.Clock.Now().Add(time.Hour)
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.wantRestarts("nothing is behind")
 }
 
@@ -558,7 +511,7 @@ func TestWithRestartNowBusyServicesRestartOneAtATimeTheEntryLast(t *testing.T) {
 		e.w.c.Publish(facts.SetOnline(ipc.Folder(f), facts.Verdict{State: "starting"}))
 	}
 	e.busy(true, "a", "b", core.EntryFolder)
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.wantRestarts("at first", "a")
 	// Its new process is online: the next folder follows, the entry last.
 	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "online"}))
@@ -573,7 +526,7 @@ func TestWithRestartNowAFolderThatDoesNotComeBackDoesNotStopTheOthersForever(t *
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
 	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "starting"}))
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.wantRestarts("at first", "a")
 	e.Advance(api.OnlineWait)
 	e.wantRestarts("after the wait", "a", "b", core.EntryFolder)
@@ -585,7 +538,7 @@ func TestWithRestartNowTheNextFolderWaitsWhileClaudeCodeRefusesTheOneBefore(t *t
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
 	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "starting", Reason: facts.ReasonAlreadyServed}))
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.Advance(2 * api.OnlineWait)
 	e.wantRestarts("while a is refused", "a")
 	e.w.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "down", Reason: "exit 1"}))
@@ -602,7 +555,7 @@ func TestAServiceIsRestartedForAnUpdateOnlyOnceItsLaunchSpecCanBeBuilt(t *testin
 		for _, wait := range []time.Duration{0, specWait + time.Hour} {
 			e := updated(t, setup{update: "restart = \"" + mode + "\"\n"})
 			e.w.missing["a"], e.w.missing[core.EntryFolder] = "not read yet", "not read yet"
-			e.health("1.0.0", "1.0.0", nil)
+			e.health("1.0.0", "1.0.0")
 			e.Advance(wait)
 			e.wantRestarts(mode + ", while it cannot be built")
 			clear(e.w.missing)
@@ -618,7 +571,7 @@ func TestAFolderWhoseLaunchSpecCannotBeBuiltDoesNotKeepTheOthersOnTheEarlierPlug
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n", folders: []string{"a", "b"}})
 	e.w.missing["a"] = "never"
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.Advance(specWait + specLook)
 	e.wantRestarts("with a held up", "b", core.EntryFolder)
 }
@@ -627,7 +580,7 @@ func TestWithRestartIdleBusyServicesWaitAndTheModeChangeToNowRestartsThem(t *tes
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"idle\"\n"})
 	e.busy(true, "a", core.EntryFolder)
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	if len(e.w.restarts) != 0 || len(e.W.Waits(ipc.Folder("a"))) != 1 {
 		t.Fatalf("restarts %q waits %+v", e.w.restarts, e.W.Waits(ipc.Folder("a")))
 	}
@@ -644,7 +597,7 @@ func TestWithRestartNowNoServiceRestartsWhileAJobThatARestartWouldCutIsUnderWay(
 	e := updated(t, setup{update: "restart = \"now\"\n"})
 	e.w.jobs.Set("backup", true)
 	e.busy(true, "a", core.EntryFolder)
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	e.wantRestarts("during the job")
 	e.w.jobs.Set("backup", false)
 	e.Settle()
@@ -679,7 +632,7 @@ func TestWithRestartNowAHeldServiceIsRestartedOnceItsHoldEnds(t *testing.T) {
 	e := updated(t, setup{update: "restart = \"now\"\n"})
 	e.w.c.Services().Hold(ipc.Folder("a"), "test")
 	e.Settle()
-	e.health("1.1.0", "1.1.0", nil)
+	e.health("1.1.0", "1.1.0")
 	e.busy(false, "a")
 	e.wantRestarts("while a is held", core.EntryFolder)
 	e.w.c.Services().Release(ipc.Folder("a"), "test")
@@ -703,7 +656,7 @@ func TestTheSweepKeepsTheEarlierVersionUntilTheServiceOnItHasEnded(t *testing.T)
 		return err == nil
 	}
 	e.Keeper.Lingers = true
-	e.health("1.1.0", "1.1.0", nil)
+	e.health("1.1.0", "1.1.0")
 	e.Advance(api.OnlineWait) // the entry's turn comes too
 	if !kept("") {
 		t.Fatal("deleted while services still use it")
@@ -719,22 +672,6 @@ func TestTheSweepKeepsTheEarlierVersionUntilTheServiceOnItHasEnded(t *testing.T)
 	e.Settle()
 	if kept("1.0.0") {
 		t.Fatal("kept though nothing uses it")
-	}
-}
-
-func TestWithRestartNowTheKeeperUpdateDoesNotWaitForEveryFolderToBeIdle(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", update: "restart = \"now\"\n"})
-	if err := os.MkdirAll(filepath.Dir(e.Layout.Bin()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(e.Layout.NestboxExe("1.0.0"), e.Layout.Bin()); err != nil {
-		t.Fatal(err)
-	}
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
-	e.health("1.0.0", "1.1.0", nil)
-	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 1 {
-		t.Fatalf("upgrade_keeper %+v", e.upgrades(ipc.TypeUpgradeKeeper))
 	}
 }
 
@@ -1035,31 +972,10 @@ func TestWithoutABuiltInKeyUpdateNowSaysChecksAreOff(t *testing.T) {
 	}
 }
 
-func TestTheKeeperUpdateWaitsForAJobThatARestartWouldCutEvenWhenEveryFolderIsIdle(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0"})
-	if err := os.MkdirAll(filepath.Dir(e.Layout.Bin()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(e.Layout.NestboxExe("1.0.0"), e.Layout.Bin()); err != nil {
-		t.Fatal(err)
-	}
-	e.w.jobs.Set("login_renewal", true)
-	e.health("1.0.0", "1.1.0", nil)
-	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
-		t.Fatal("asked during a login renewal")
-	}
-	e.w.jobs.Set("login_renewal", false)
-	e.Settle()
-	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 1 {
-		t.Fatalf("upgrade_keeper %+v", e.upgrades(ipc.TypeUpgradeKeeper))
-	}
-}
-
 func TestAWardenTrialTheKeeperRefusedIsAskedAgainAfterTheRetryInterval(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{before: func(s *fakerelease.NestboxSite) { s.Publish("1.0.0", script("1.0.0")) }})
-	e.Keeper.Refuse = &ipc.Message{Code: ipc.CodeShuttingDown, Error: "the keeper is stopping"}
+	e.Keeper.Refuse = &ipc.Message{Code: switchlog.CodeNotRecorded, Error: "the keeper is stopping"}
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.updateNow()
 	if n := len(e.tried()); n != 1 {
@@ -1069,29 +985,6 @@ func TestAWardenTrialTheKeeperRefusedIsAskedAgainAfterTheRetryInterval(t *testin
 	e.Advance(coredecl.ReleaseCheckRetry + time.Minute)
 	if n := len(e.tried()); n != 2 {
 		t.Fatalf("after the retry interval: %d asks", n)
-	}
-}
-
-// The warden of 1.1.0 runs and is known-good, but the keeper's trial of 1.1.0
-// failed and the version is bad: nothing asks for it by itself. Update now
-// finds 1.1.0, which is the running warden's own version, and asks the keeper
-// once more with retry, so the keeper forgets its bad list.
-func TestUpdateNowRetriesAKeeperVersionThatFailedItsTrial(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", update: "check_interval = \"1h\"\n",
-		before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
-	e.Keeper.Records(ipc.Record{At: e.Clock.Now(), Kind: ipc.RecordRolledBack, Version: "1.1.0", Detail: "keeper 1.0.0 -> 1.1.0: health"})
-	e.Restart()
-	e.health("1.0.0", "1.1.0", nil)
-	e.Advance(3 * time.Hour)
-	if n := len(e.upgrades(ipc.TypeUpgradeKeeper)); n != 0 {
-		t.Fatalf("the bad keeper version was asked for %d times by itself", n)
-	}
-	e.updateNow()
-	e.Settle()
-	up := e.upgrades(ipc.TypeUpgradeKeeper)
-	if len(up) != 1 || !up[0].Retry || up[0].Version != "1.1.0" {
-		t.Fatalf("upgrade_keeper %+v", up)
 	}
 }
 
