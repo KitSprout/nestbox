@@ -1275,10 +1275,6 @@
     "en": "List the installed extensions and whether each can be used.",
     "to": "列出已安裝的擴充功能，以及各自能不能使用。"
   },
-  "extensions/options/-v": {
-    "en": "add what each extension said of how it stands, and each background service's last lines, or how it last ended",
-    "to": "加上每個擴充功能回報的狀況，以及每個背景服務最後幾行輸出，或它上次如何結束"
-  },
   "extensions/examples/2": {
     "en": "Add what each extension said of how it stands, and for each background service since when it runs and its last lines, or how it last ended.",
     "to": "另外列出每個擴充功能回報的狀況，以及每個背景服務從何時開始執行和最後幾行輸出，或它上次如何結束。"
@@ -1512,56 +1508,148 @@
     "to": "登記收件夾擴充功能 relay 能送達的人，從標準輸入以 JSON 讀取，例如 {\"people\": [{\"name\": \"amy\", \"title\": \"Amy\", \"folders\": [\"notes\"]}]}。"
   },
   "api progress/help": {
-    "en": "Say how far a message an inbox extension carries to a person has come: held, delivered, read, done, answered or failed, in any order, the last kept. Run by the extension's program.",
-    "to": "回報收件夾擴充功能送給某人的訊息進展到哪裡：held、delivered、read、done、answered 或 failed，順序不限，保留最後一個。由擴充功能的程式執行。"
+    "en": "Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, read, answered or failed, in any order, the last kept. Run by the extension's program.",
+    "to": "回報收件夾擴充功能送給某人或它的其他目標的訊息進展到哪裡：held、delivered、read、answered 或 failed，順序不限，保留最後一個。由擴充功能的程式執行。"
   },
   "api progress/details/1": {
+    "en": "An extension of interface 2 gives `--message-id`, and `--extension` unless nestbox runs it; without options one JSON object with message_id, state and note is read from standard input, and the answer is that of the other requests, with --json the envelope `answer`. It has the state unclaimed too. One of interface 1 gives `--id` and `--from`, and has the state done.",
+    "to": "介面 2 的擴充功能給 `--message-id`，不是由 Nestbox 執行時還要給 `--extension`；沒有選項時，從標準輸入讀取一個有 message_id、state 和 note 的 JSON 物件，回答的形式和其他請求相同，加 --json 則是信封 `answer`。它另外有狀態 unclaimed。介面 1 的擴充功能給 `--id` 和 `--from`，另外有狀態 done。"
+  },
+  "api progress/details/2": {
     "en": "The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never brought into a conversation. `--note` is one line, cut at 300 characters.",
     "to": "寄出的對話用工具 inbox_sent_status 看到它，`nestbox inbox read` 與 `nestbox inbox` 的 JSON 以 remote 提供；它不會被帶進對話。`--note` 是一行文字，超過 300 個字元會截斷。"
   },
-  "api progress/details/2": {
-    "en": "The exit code is 0 when it was kept, 2 for a usage error or a state outside the list, 3 when the message was not handed to this extension, and 7 when it can be sent again later.",
-    "to": "結束代碼 0 表示已保留，2 表示用法錯誤或狀態不在清單中，3 表示這則訊息沒有交給這個擴充功能，7 表示可以晚點再送。"
-  },
   "api progress/options/--id <id>": {
-    "en": "the message, as nestbox handed it to the extension",
-    "to": "訊息，以 Nestbox 交給擴充功能時的編號"
+    "en": "the same for an extension of interface 1",
+    "to": "同上，供介面 1 的擴充功能使用"
   },
   "api progress/options/--state <state>": {
-    "en": "held, delivered, read, done, answered or failed",
-    "to": "held、delivered、read、done、answered 或 failed"
+    "en": "held, delivered, unclaimed, read, answered or failed; for interface 1 done, and not unclaimed",
+    "to": "held、delivered、unclaimed、read、answered 或 failed；介面 1 有 done，沒有 unclaimed"
   },
   "api progress/options/--note <text>": {
     "en": "one line said with it",
     "to": "隨附的一行說明"
   },
   "api progress/options/--from <extension>": {
-    "en": "the inbox extension, by the name it is installed under",
-    "to": "收件夾擴充功能，用它安裝時的名稱"
+    "en": "the same for an extension of interface 1",
+    "to": "同上，供介面 1 的擴充功能使用"
   },
   "api progress/examples/1": {
     "en": "Say that a message the extension relay carries has reached the person.",
     "to": "回報擴充功能 relay 送的一則訊息已送達對方。"
+  },
+  "api progress/details/3": {
+    "en": "The exit code is 0 when it was kept, 2 for a usage error or a state outside the list, 3 when the message was not handed to this extension, and 7 when it can be sent again later.",
+    "to": "結束代碼 0 表示已保留，2 表示用法錯誤或狀態不在清單中，3 表示這則訊息沒有交給這個擴充功能，7 表示可以晚點再送。"
+  },
+  "api progress/options/--message-id <id>": {
+    "en": "the message, by the id of its item",
+    "to": "訊息，以它的項目的編號指定"
+  },
+  "api progress/options/--extension <name>": {
+    "en": "the inbox extension, by the name it is installed under",
+    "to": "收件夾擴充功能，用它安裝時的名稱"
+  },
+  "api config/help": {
+    "en": "Give an extension's program what you chose for the extension, its settings among them, and the targets it registered. Of a secret setting it says only whether it has a value.",
+    "to": "把你替擴充功能選的內容交給它的程式，包括它的設定，以及它登記的目標。機密設定只說有沒有值。"
+  },
+  "api config/details/1": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機，供介面 2 的擴充功能使用。"
+  },
+  "api config/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
+  },
+  "api config/examples/1": {
+    "en": "Give a script the settings of the extension notes.",
+    "to": "把擴充功能 notes 的設定交給腳本。"
+  },
+  "api targets/help": {
+    "en": "Register for an inbox extension whom or what sessions can write to through it: the whole list of one scheme of its manifest, in place of the one before.",
+    "to": "替收件夾擴充功能登記對話可以透過它寫給誰或什麼：說明檔中一個 scheme 的完整清單，取代先前的清單。"
+  },
+  "api targets/details/1": {
+    "en": "A name has letters and digits of any script, dots, underscores and hyphens, at most 64 characters. One that is wrong or there twice is left out and named in the answer; the others are registered. Without options one JSON object with scheme and targets is read from standard input.",
+    "to": "名稱可以有任何文字的字母與數字、句點、底線和連字號，最多 64 個字元。有誤或重複的名稱會略過，並在回答中列出；其他的照常登記。沒有選項時，從標準輸入讀取一個有 scheme 和 targets 的 JSON 物件。"
+  },
+  "api targets/details/2": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機，供介面 2 的擴充功能使用。"
+  },
+  "api targets/options/--scheme <scheme>": {
+    "en": "one of the manifest's inbox.schemes",
+    "to": "說明檔的 inbox.schemes 之一"
+  },
+  "api targets/options/--targets <json>": {
+    "en": "every target of the scheme; the list replaces the one before, and an empty one takes all of them out",
+    "to": "這個 scheme 的所有目標；這份清單取代先前的清單，空的清單會移除全部目標"
+  },
+  "api targets/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
+  },
+  "api targets/examples/1": {
+    "en": "Register one person for the inbox extension relay, who can be written to as person:amy.",
+    "to": "替收件夾擴充功能 relay 登記一個人，可以寫給 person:amy。"
+  },
+  "api ack/help": {
+    "en": "Say for an extension what became of the report it was handed: `done`, it was taken; `later` or `failed`, it was not, and nestbox makes it anew and tries again. The first word on a report counts.",
+    "to": "替擴充功能說明交給它的報告結果如何：`done` 表示已收下；`later` 或 `failed` 表示沒有，Nestbox 會重新產生報告再試一次。對一份報告以第一次的回覆為準。"
+  },
+  "api ack/details/1": {
+    "en": "A program that nestbox runs says the same by its exit code; this is for one that knows before it ends. Once the program has ended nothing waits for a word any more, and it is refused. Without options one JSON object with id, outcome and reason is read from standard input.",
+    "to": "由 Nestbox 執行的程式用結束代碼表達同樣的意思；這個指令供在結束前就知道結果的程式使用。程式結束後就不再等待回覆，這時的回覆會被拒絕。沒有選項時，從標準輸入讀取一個有 id、outcome 和 reason 的 JSON 物件。"
+  },
+  "api ack/details/2": {
+    "en": "The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.",
+    "to": "回答以文字印出，加 --json 則是信封 `answer`，拒絕時也一樣。結束代碼 0 表示已完成，2 表示欄位或選項有誤，7 表示可以晚點再送，Nestbox 一分鐘內沒有回應時也是，3 表示其他拒絕。它不需要終端機，供介面 2 的擴充功能使用。"
+  },
+  "api ack/options/--id <id>": {
+    "en": "the id of what it is about",
+    "to": "所回覆對象的編號"
+  },
+  "api ack/options/--outcome <done|later|failed>": {
+    "en": "done: it was taken; later: not now, hand it over again; failed: it cannot be done",
+    "to": "done：已收下；later：現在不行，稍後再交；failed：無法完成"
+  },
+  "api ack/options/--reason <reason>": {
+    "en": "why not, for the user: one line, cut at 300 characters",
+    "to": "沒有收下的原因，給使用者看：一行文字，超過 300 個字元會截斷"
+  },
+  "api ack/options/--extension <name>": {
+    "en": "the extension, by the name it is installed under; a program that nestbox runs for it need not say it",
+    "to": "擴充功能，用它安裝時的名稱；由 Nestbox 替它執行的程式不必給"
+  },
+  "api ack/examples/1": {
+    "en": "Say that the report with this id was taken.",
+    "to": "回報這個編號的報告已收下。"
+  },
+  "api ack/examples/2": {
+    "en": "Have it handed over again later, and say why.",
+    "to": "請 Nestbox 稍後再交一次，並說明原因。"
   },
   "inbox/options/--from <sender>": {
     "en": "only messages of this sender: a session's address, a folder, extension:<name> or person:<name>",
     "to": "只列出這個寄件者的訊息：對話的位址、資料夾、extension:<name> 或 person:<name>"
   },
   "inbox targets/help": {
-    "en": "List whom a session can write to: this host's folders, then each inbox extension's people.",
-    "to": "列出對話可以寫給誰：這台主機的資料夾，接著是每個收件夾擴充功能的人。"
+    "en": "List whom a session can write to: this host's folders, then the targets that extensions registered.",
+    "to": "列出對話可以寫給誰：這台主機的資料夾，接著是各擴充功能登記的目標。"
   },
   "inbox targets/details/1": {
-    "en": "An inbox extension carries messages to people elsewhere: a session writes to `person:<name>`, or `person:<name>/<folder>` for one of their folders. Without one installed only the folders are listed.",
-    "to": "收件夾擴充功能把訊息送給別處的人：對話寫給 `person:<name>`，或寫給對方的某個資料夾 `person:<name>/<folder>`。沒有安裝收件夾擴充功能時只列出資料夾。"
+    "en": "An inbox extension carries messages to targets of its own, such as people elsewhere: a session writes to the address in TARGET. A name that two extensions registered is written with the one that is meant, `person:<name>@<extension>`. Without one installed only the folders are listed.",
+    "to": "收件夾擴充功能把訊息送給它自己的目標，例如別處的人：對話寫給 TARGET 欄的位址。兩個擴充功能登記了同一個名稱時，加上要用的那一個：`person:<name>@<extension>`。沒有安裝收件夾擴充功能時只列出資料夾。"
   },
   "inbox targets/list": {
-    "en": "A list with the columns TARGET, KIND, VIA, TITLE; `-q` prints only the targets, one per line.",
-    "to": "列出欄位 TARGET、KIND、VIA、TITLE 的清單；`-q` 只印出目標，一行一個。"
+    "en": "A list with the columns TARGET, VIA, TITLE; `-q` prints only the targets, one per line.",
+    "to": "列出欄位 TARGET、VIA、TITLE 的清單；`-q` 只印出目標，一行一個。"
   },
   "inbox targets/examples/1": {
-    "en": "List this host's folders and the people each inbox extension reaches.",
-    "to": "列出這台主機的資料夾，以及每個收件夾擴充功能能送達的人。"
+    "en": "List this host's folders and the targets that extensions registered.",
+    "to": "列出這台主機的資料夾，以及各擴充功能登記的目標。"
   },
   "extensions/options/-v, --verbose": {
     "en": "add what each extension said of how it stands, and each background service's last lines, or how it last ended",
