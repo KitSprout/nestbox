@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -26,30 +25,16 @@ func installedRows(t *testing.T, lay layout.Layout) []string {
 		FROM extensions_installed ORDER BY name`)
 }
 
-// wholeConversion is a conversion that was not cut off: its rows, and the points at which
-// it could have been. It is made once for all tests.
-var wholeConversion struct {
-	sync.Once
-	rows, points []string
-}
-
-func convertWhole(t *testing.T) (rows, points []string) {
+// uncutRows are the rows that a conversion gives that was not cut off, and the points at
+// which it could have been.
+func uncutRows(t *testing.T) (rows, points []string) {
 	t.Helper()
-	w := &wholeConversion
-	w.Do(func() {
-		s := newSwitching(releaseLocation(t, "0.4.1"))
-		j := save(t, s)
-		atStage(t, s.lay, j, switchlog.StageConvert)
-		s.at = func(point string) error { w.points = append(w.points, point); return nil }
-		if err := s.run(ctx, switchlog.StageConvert, s.lay.SwitchJournal()); err != nil {
-			t.Fatal(err)
-		}
-		w.rows = installedRows(t, s.lay)
-	})
-	if len(w.rows) != 5 || len(w.points) < 9 {
-		t.Fatalf("rows %q, points %q", w.rows, w.points)
+	lay, _ := convertedRelease(t)
+	rows, points = installedRows(t, lay), wholeConversion.points
+	if len(rows) != 5 || len(points) < 9 {
+		t.Fatalf("rows %q, points %q", rows, points)
 	}
-	return w.rows, w.points
+	return rows, points
 }
 
 // However far a conversion came before it was cut off, one that is begun again without
@@ -60,7 +45,7 @@ func convertWhole(t *testing.T) (rows, points []string) {
 //gate:slow it cuts the conversion of a whole release off at each of its points
 func TestNoExtensionIsLostByAConversionThatIsCutOffAndGoesOn(t *testing.T) {
 	t.Parallel()
-	want, points := convertWhole(t)
+	want, points := uncutRows(t)
 	lay := releaseLocation(t, "0.4.1")
 	s := newSwitching(lay)
 	atStage(t, lay, save(t, s), switchlog.StageConvert)
@@ -88,7 +73,7 @@ func TestNoExtensionIsLostByAConversionThatIsCutOffAndGoesOn(t *testing.T) {
 //gate:slow it cuts the conversion of a whole release off at each of its points and puts the data back
 func TestNoExtensionIsLostByAConversionThatIsCutOffAndPutBack(t *testing.T) {
 	t.Parallel()
-	want, _ := convertWhole(t)
+	want, _ := uncutRows(t)
 	lay := releaseLocation(t, "0.4.1")
 	before := filesOf(t, lay)
 	for where, at := range map[string]int{"in the database": 1, "dropping files": 3, "copying the database": 1} {
@@ -149,7 +134,7 @@ func isWhole(t *testing.T, lay layout.Layout, want []string) {
 //gate:slow it converts the data of a whole release once for each way in which it can be damaged
 func TestTheExtensionsOutliveTheDatabaseAndTheirManifests(t *testing.T) {
 	t.Parallel()
-	want, _ := convertWhole(t)
+	want, _ := uncutRows(t)
 	for name, spoil := range map[string]func(layout.Layout) error{
 		"no database": func(lay layout.Layout) error {
 			return errors.Join(os.RemoveAll(lay.DBBackups()), os.Remove(lay.DB()))

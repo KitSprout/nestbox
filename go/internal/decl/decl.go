@@ -423,6 +423,9 @@ type Out interface {
 	// sentence a reader needs whole (an event's message): never cut, it is
 	// written under its row when the window is too narrow for it.
 	GridSentence(header []string, rows [][]string, sentence int, keys ...int)
+	// GridNotes is GridSentence with sentences below a row, those of notes at the
+	// row's index, where its cells are not enough.
+	GridNotes(header []string, rows, notes [][]string, sentence int, keys ...int)
 	// Entries is a two-column list, a name and what it is.
 	Entries(indent int, rows [][2]string)
 	// Fields is a view of one item: "Label: value" lines, the values

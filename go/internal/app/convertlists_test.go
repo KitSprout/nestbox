@@ -35,8 +35,7 @@ func toldOf(t *testing.T, lay layout.Layout, j *switchlog.Journal) (out []string
 //gate:slow its cases each convert the data of a release
 func TestAConversionThatIsCutAtAnyWriteGoesOnAndTellsAllOnce(t *testing.T) {
 	t.Parallel()
-	once := releaseLocation(t, "0.4.1")
-	first := convertData(t, newSwitching(once))
+	once, first := convertedRelease(t)
 	want, told := settingsFilesOf(t, once), toldOf(t, once, first)
 	if len(told) < 5 {
 		t.Fatalf("told %q", told)
@@ -73,9 +72,8 @@ func TestAConversionThatIsCutAtAnyWriteGoesOnAndTellsAllOnce(t *testing.T) {
 }
 
 // A file with a list that the version before did not take was not in force: it is kept
-// aside, and what was in force takes its place.
-//
-//gate:slow its cases each convert the data of a release
+// aside, and what was in force takes its place. One case has the whole data of the
+// release, since a host without a database is converted another way.
 func TestAListThatWasNotInForceGivesWayToTheCopy(t *testing.T) {
 	t.Parallel()
 	for list, why := range map[string]string{
@@ -87,7 +85,10 @@ func TestAListThatWasNotInForceGivesWayToTheCopy(t *testing.T) {
 	} {
 		t.Run(list, func(t *testing.T) {
 			t.Parallel()
-			lay := releaseLocation(t, "0.4.1")
+			lay := settingsAlone(t)
+			if list == `["direct", "mesages"]` {
+				lay = releaseLocation(t, "0.4.1")
+			}
 			text := editHost(t, lay, `subscribe = ["direct", "messages", "events", { from = "docs", kind = "message", label = "build" }]`, "subscribe = "+list)
 			j := convertData(t, newSwitching(lay))
 			files := filesOf(t, lay)
@@ -110,7 +111,7 @@ func TestAListThatWasNotInForceGivesWayToTheCopy(t *testing.T) {
 // whose sessions had items of their own too; one of a setting that is gone says so.
 func TestAWaitingChangeOfAListOrOfASettingThatIsGone(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct {
+	cases := map[string]struct {
 		change storedChange
 		want   string // in folders.toml; "" where it is refused
 		told   string
@@ -122,23 +123,29 @@ func TestAWaitingChangeOfAListOrOfASettingThatIsGone(t *testing.T) {
 		"a setting that is gone alone": {storedChange{kind: changes.KindMany, lock: "settings",
 			content: `{"keys":[{"key":"inbox.waiting_notice_after","value":"\"off\"","old":"\"12h\""}]}`,
 			details: `{"keys":[{"path":"inbox.waiting_notice_after","name":"inbox.waiting_notice_after","old":"\"12h\"","new":"\"off\""}],"rows":[]}`}, "", ""},
-	} {
+	}
+	from := releaseLocation(t, "0.4.1")
+	execRaw(t, from, `DELETE FROM changes WHERE state = 'pending'`)
+	id := func(name string) string { return "chg-" + strings.ReplaceAll(name, " ", "-") }
+	for name, c := range cases {
+		c.change.id, c.change.state = id(name), "pending"
+		execRaw(t, from, c.change.insert())
+	}
+	j := convertData(t, newSwitching(from))
+	host := saveLocation(t, from)
+	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			lay := releaseLocation(t, "0.4.1")
-			c.change.id, c.change.state = "chg-MINE", "pending"
-			execRaw(t, lay, `DELETE FROM changes WHERE state = 'pending'`)
-			execRaw(t, lay, c.change.insert())
-			j := convertData(t, newSwitching(lay))
+			lay := host.copy(t)
 			if c.told != "" && !slices.ContainsFunc(toldOf(t, lay, j), func(s string) bool { return strings.Contains(s, c.told) }) {
 				t.Errorf("told %q", toldOf(t, lay, j))
 			}
 			putFile(t, lay.FolderSettings(), filesOf(t, lay)["state/confirmed/folders.toml"])
 			w := startCoreAt(t, lay, soonAfter)
 			w.RunPending()
-			r := asked(t, w, coredecl.OpConfirm, change.ConfirmArgs{ID: "chg-MINE"})
+			r := asked(t, w, coredecl.OpConfirm, change.ConfirmArgs{ID: id(name)})
 			quiet(t, w)
-			rec := recordOf(t, w, "chg-MINE")
+			rec := recordOf(t, w, id(name))
 			if c.want != "" {
 				if got := filesOf(t, lay)["config/folders.toml"]; !r.OK || !strings.Contains(got, c.want) {
 					t.Errorf("%+v, %s %s; the file is\n%s", r.Error, rec.State, rec.Reason, got)

@@ -10,12 +10,17 @@ import (
 // follows and stops them, another keeps their records as it does every session's, and
 // whoever wants one asks here.
 
+// NotifySessionOpening is sent once a session is being opened.
+// NotifySessionBlank is sent, with a session's id, once one that nestbox opened for
+// something was given nothing and is over: whoever opened it ends it.
 // NotifySessionOpened is sent, with an opened.Session, once the process of a session
 // that nestbox opened is known, and NotifySessionGone, with an opened.Ended, once it is
 // gone, or once it is clear that the session could not be opened.
 const (
-	NotifySessionOpened = "session_opened"
-	NotifySessionGone   = "session_gone"
+	NotifySessionOpening = "session_opening"
+	NotifySessionOpened  = "session_opened"
+	NotifySessionGone    = "session_gone"
+	NotifySessionBlank   = "session_blank"
 )
 
 // SessionBook contributes the module that keeps the sessions' records.

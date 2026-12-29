@@ -82,7 +82,8 @@ func textRules(c *decl.Command, args []string, term, wide bool, shown string) []
 			bad = append(bad, cutTimeHeads(c.List, shown)...)
 		}
 	}
-	if len(args) > 0 && (!term || wide) && !slices.Contains(args, "-q") {
+	full := len(args) > 0 && args[0] == "status" && slices.Contains(args, "-v") // which has another table
+	if len(args) > 0 && !full && (!term || wide) && !slices.Contains(args, "-q") {
 		name := args[0]
 		if heads, ok := specColumns[name]; ok && (len(args) == 1 || strings.HasPrefix(args[1], "-") || name == "status") {
 			bad = append(bad, missingHeads(heads, c, shown)...)

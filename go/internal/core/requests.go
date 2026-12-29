@@ -185,7 +185,7 @@ func (h routerWarden) ReadRefused(op string, c Caller, args json.RawMessage) {
 func (h routerWarden) Refuses() *api.Error {
 	switch {
 	case h.w.newer != nil:
-		return refusal.Newer(h.w.newer, h.w.o.Version, h.w.o.Layout.DB())
+		return refusal.Newer(h.w.newer, h.w.o.Version, h.w.waysOut)
 	case h.w.older != nil:
 		return refusal.Older(h.w.older, h.w.o.Version)
 	}

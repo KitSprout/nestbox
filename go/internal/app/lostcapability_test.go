@@ -109,7 +109,7 @@ func TestAVersionThatNoLongerNamesTheEndOfTheLogin(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := status.Text(doc, time.UTC)
-		if got := strings.Contains(text, "claude_missing"); got != (listed != "") || !strings.Contains(text, listed) {
+		if got := strings.Contains(text, "Claude Code lacks"); got != (listed != "") || !strings.Contains(text, listed) {
 			t.Errorf("%s: the full status:\n%s", when, text)
 		}
 		if !strings.Contains(text, ends) {

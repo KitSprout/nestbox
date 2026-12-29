@@ -18,6 +18,7 @@ type openings struct {
 	*host
 	records  string
 	asked    string // the folder of the requests
+	drop     string // that of the messages
 	sessions string // the stand-in's sessions in the background
 }
 
@@ -30,7 +31,7 @@ type openedSession struct {
 
 func openingHost(t *testing.T) *openings {
 	t.Helper()
-	o := &openings{asked: t.TempDir()}
+	o := &openings{asked: t.TempDir(), drop: t.TempDir()}
 	m, records, _ := sessionHostShaped(t, func(c *fakeclaude.Session) { c.IDs, c.Hooks, c.Turns = true, true, true }, func(m *host) {
 		o.sessions = filepath.Join(m.home, "background")
 		path := filepath.Join(m.home, "claude", "control.json")
@@ -42,7 +43,7 @@ func openingHost(t *testing.T) *openings {
 		c.Background = &fakeclaude.Session{Dir: o.sessions, Lines: true, Transcript: true, Hooks: true,
 			Command: []string{m.data("versions", "nestbox", "test", "nestbox"), "mcp"}, Env: m.p.env(m.home)}
 		fakeclaude.Write(t, path, c)
-	}, "NESTBOX_TEST_OPEN_SESSIONS="+o.asked)
+	}, "NESTBOX_TEST_OPEN_SESSIONS="+o.asked, "NESTBOX_TEST_INBOX_DROP="+o.drop, "NESTBOX_TEST_QUESTION_AFTER=2s")
 	o.host, o.records = m, records
 	t.Cleanup(func() {
 		dirs, _ := filepath.Glob(filepath.Join(o.sessions, "bg", "*"))
@@ -195,6 +196,63 @@ func TestAWardenKilledWhileItOpensASessionIsFollowedByOneThatKnowsIt(t *testing.
 	o.confirmAtTerminal("remove", "web", "--now")
 	if !within(onlinePatience, func() bool { return !runs(pid) }) {
 		t.Errorf("it goes on without its folder\n%s", o.systemServiceOutput())
+	}
+	o.stopSystemService()
+}
+
+// A message that an item gives a new session has one opened for it, whose first turn is
+// given the message by the program's own hook; the next one waits until that turn is over.
+// Neither the service of the folder nor the warden has to go on for it, and an uninstall
+// says that they end.
+func TestEachMessageOpensASessionOfItsOwn(t *testing.T) {
+	scenario(t)
+	o := openingHost(t)
+	o.confirmAtTerminal("settings", "set", "inbox.new_sessions", "1")
+	o.confirmAtTerminal("settings", "set", "defaults.deliver", `[{way = "automatic", session = "web/new"}]`)
+	ids := make([]string, 2)
+	for i, body := range []string{"the build is red", "the docs are old"} {
+		ids[i] = dropMessage(t, o.drop, map[string]any{"nestbox": true, "to": "web", "body": body})["id"].(string)
+	}
+	for _, id := range ids {
+		if !within(2*onlinePatience, func() bool { return o.inboxState(id) == "read" }) {
+			t.Fatalf("%s is %s\n%s\n%s", id, o.inboxState(id), o.command("inbox", "read", id), o.systemServiceOutput())
+		}
+	}
+	var list struct {
+		Rows []struct{ Address, Kind, Title, State string }
+	}
+	opened := func() (addresses []string) {
+		out := o.command("sessions", "--folder", "web", "--json", "-v").stdout
+		if err := json.Unmarshal([]byte(out), &list); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		for _, r := range list.Rows {
+			if r.Kind != "background" {
+				continue
+			}
+			short := strings.SplitN(r.Address, "/", 2)[1]
+			if r.State != "active" || !strings.HasPrefix(r.Title, short+" the ") {
+				t.Errorf("%+v", r)
+			}
+			addresses = append(addresses, r.Address)
+		}
+		return addresses
+	}
+	if got := opened(); len(got) != 2 {
+		t.Fatalf("sessions %q\n%s", got, o.systemServiceOutput())
+	}
+	if err := syscall.Kill(o.wardenPID(), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	o.waitEntryOnline("online", isOnline)
+	o.confirmAtTerminal("restart", "web", "--now")
+	o.waitFolderOnline("web")
+	if got := opened(); len(got) != 2 {
+		t.Errorf("after the starts: sessions %q\n%s", got, o.systemServiceOutput())
+	}
+	dirs, _ := filepath.Glob(filepath.Join(o.sessions, "bg", "*"))
+	if len(dirs) != 2 {
+		t.Errorf("claude --bg ran %d times", len(dirs))
 	}
 	o.stopSystemService()
 }

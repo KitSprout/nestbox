@@ -73,13 +73,12 @@ func OfChangeTool(name string) bool {
 const CodeNewer = "database_newer"
 
 // Newer is the answer of every request while the database is for a
-// newer reader: the versions and the ways out.
-func Newer(n *store.NewerError, version, db string) *api.Error {
+// newer reader: the versions and the ways out, in the words of whoever knows them.
+func Newer(n *store.NewerError, version, ways string) *api.Error {
 	return &api.Error{Code: CodeNewer, Exit: api.ExitError,
 		Message: fmt.Sprintf("The database was written by nestbox %s for readers of version %d or newer; this "+
-			"nestbox %s reads version %d, so it manages nothing. Run 'nestbox update run' to update it, or the install command "+
-			"of a newer version, or move %s away to start with an empty database.",
-			n.WrittenBy, n.MinReader, version, n.Reader, db)}
+			"nestbox %s reads version %d, so it manages nothing.", n.WrittenBy, n.MinReader, version, n.Reader),
+		Where: ways}
 }
 
 // Older is the answer of every request while the stored data is of an

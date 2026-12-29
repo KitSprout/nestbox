@@ -70,7 +70,7 @@ func TestASessionThatNestboxOpenedIsListedAsItsFolders(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.358", nil)
 	w.Signal("web", "cse_a", "SessionStart", nil)
-	s := w.opens(ownID, 900, "the build is red since the last change of the makefile")
+	s := w.opens(ownID, 900, "the build\x00is\x1b\nred since the last change of the makefile")
 	const title = "web/2 the build is red since the last change"
 	if s.Address != "box/web/2" {
 		t.Errorf("address %s", s.Address)
@@ -106,8 +106,8 @@ func TestASessionThatNestboxOpenedAndTheServiceDoNotTouchEachOther(t *testing.T)
 	if e := w.one(ownID); e.Activity != "working" {
 		t.Errorf("a look at the service's processes changed it: %+v", e)
 	}
-	if w.busy("web") {
-		t.Error("it keeps the folder busy")
+	if w.busy("web") || !w.c.Facts().BusyOpened("web") {
+		t.Error("it keeps the folder's service busy, or its turn is not known")
 	}
 	if n := len(w.c.Facts().ServiceSessions("web")); n != 0 || len(w.c.Facts().Sessions("web")) != 1 {
 		t.Errorf("%d sessions of the service", n)
@@ -281,4 +281,33 @@ func TestASessionThatIsKnownOnlyAfterItsFoldersRemovalIsOneOfARemovedFolder(t *t
 	if e := w.one(ownID); e.State != "folder_removed" {
 		t.Errorf("%+v", e)
 	}
+}
+
+// While one is being opened, and until its first prompt, it is busy for a removal: it was
+// opened for a turn. One that does not come holds nothing up for long.
+func TestASessionThatIsBeingOpenedIsBusyForItsFoldersRemoval(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.358", nil)
+	want := func(when string, busy bool) {
+		t.Helper()
+		if got := w.c.Facts().BusyOpened("web"); got != busy {
+			t.Errorf("%s: %v", when, got)
+		}
+	}
+	begin := func(address string) {
+		core.Opened(w.c).Begin(address, "/web")
+		w.c.Notify(core.NotifySessionOpening, address)
+		w.Settle()
+	}
+	want("before", false)
+	begin("box/web/1")
+	want("being opened", true)
+	core.Opened(w.c).GiveUp("box/web/1")
+	w.c.Notify(core.NotifySessionGone, opened.Ended{Address: "box/web/1"})
+	w.Settle()
+	want("not opened", false)
+	w.opens(ownID, 900, "")
+	want("before its first prompt", true)
+	w.Advance(31 * time.Second)
+	want("without one", false)
 }

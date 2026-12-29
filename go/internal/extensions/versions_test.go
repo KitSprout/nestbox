@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,47 +23,6 @@ import (
 	"nestbox/internal/manifest"
 )
 
-// repo is a repository of an extension whose versions a test makes.
-type repo struct {
-	t   *testing.T
-	dir string
-}
-
-func newRepo(t *testing.T) repo {
-	t.Helper()
-	r := repo{t, filepath.Join(t.TempDir(), "repo")}
-	r.git("init", "--quiet", r.dir)
-	return r
-}
-
-var gitEnv = []string{"PATH=" + os.Getenv("PATH"), "HOME=/nonexistent", "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.com",
-	"GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@example.com"}
-
-func (r repo) git(args ...string) {
-	r.t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Env = gitEnv
-	if out, err := cmd.CombinedOutput(); err != nil {
-		r.t.Fatalf("git %q: %v\n%s", args, err, out)
-	}
-}
-
-// tag makes a version with the manifest's rest and a program that says which it is.
-func (r repo) tag(version, rest string) {
-	r.t.Helper()
-	files := map[string]string{manifest.File: extdir.Head("notes", version, "keep short notes") + rest + "}", "go.sh": "#!/bin/sh\necho " + version + "\n"}
-	for name, text := range files {
-		if err := os.WriteFile(filepath.Join(r.dir, name), []byte(text), 0o700); err != nil {
-			r.t.Fatal(err)
-		}
-	}
-	r.git("-C", r.dir, "add", "-A")
-	r.git("-C", r.dir, "commit", "--quiet", "-m", version)
-	r.git("-C", r.dir, "tag", "v"+version)
-}
-
-func (r repo) address() string { return "file://" + r.dir }
-
 const (
 	goes  = `{"name": "go", "kind": "query", "brief": "go", "run": ["./go.sh"]}`
 	adds  = `{"name": "add", "kind": "action", "brief": "add a note", "run": ["./go.sh"]}`
@@ -78,7 +36,13 @@ const hangs = 10 * time.Hour
 // through as through says; goesOn has the next one start.
 func newVersions(t *testing.T, through int, before func(layout.Layout)) (w *world, goesOn func()) {
 	t.Helper()
-	w = &world{t: t, plugin: "1.0.0", claude: "/opt/claude", path: os.Getenv("PATH"), mod: extensions.New()}
+	return newVersionsWith(t, ownGitPath(t), through, before)
+}
+
+// newVersionsWith is newVersions with another PATH.
+func newVersionsWith(t *testing.T, path string, through int, before func(layout.Layout)) (w *world, goesOn func()) {
+	t.Helper()
+	w = &world{t: t, plugin: "1.0.0", claude: "/opt/claude", path: path, mod: extensions.New()}
 	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web", "docs"}, Before: before, WorkerTakes: func(worker string) time.Duration {
 		if worker != "extensions.change_files" && worker != "extensions.setup" {
 			return 0
@@ -145,13 +109,13 @@ func (w *world) left(name string) []string {
 }
 
 func TestAnExtensionIsAddedInTheEntryAfterAYes(t *testing.T) {
-	r := newRepo(t)
+	r := newGitRepo(t)
 	ran := filepath.Join(t.TempDir(), "ran")
 	r.tag("1.0.0", `, "docs": "https://example.com/notes", "needs": {"programs": ["sh"]}, "settings": [{"key": "dir", "ask": "Where to keep the notes", "type": "path", "default": "~/notes"},
 		{"key": "token", "ask": "Token", "secret": true}], "commands": [`+goes+`, `+adds+`, `+drops+`],
 		"environment": [{"name": "plain", "setup": ["sh", "-c", "echo setting up; echo ran >> `+ran+`"]}],
 		"report": {"every": "6h", "run": ["./go.sh"]}, "service": {"run": ["sh", "-c", "sleep 1000"]}`)
-	w, _ := newVersions(t, 1<<30, nil)
+	w, _ := newVersionsWith(t, os.Getenv("PATH"), 1<<30, nil)
 	ask := func() change.Proposed {
 		t.Helper()
 		p, e := w.propose(extension.KindAdd, `{"source":"`+r.address()+`","choices":{"sessions":{"add":{"folders":["web"]}},"report":{"on":false}}}`)
@@ -278,7 +242,7 @@ func TestACommandAddsWhatItsMenuShowed(t *testing.T) {
 	look := func() (l extension.LookReply) {
 		t.Helper()
 		w.Decode(w.Call(coretest.Terminal(), true, extension.OpLook, extension.LookArgs{Source: extension.Text(r.address()),
-			Environ: []extension.Text{extension.Text("PATH=" + os.Getenv("PATH")), "ONLY_HERE=from-the-terminal"}}), &l)
+			Environ: []extension.Text{extension.Text("PATH=" + w.path), "ONLY_HERE=from-the-terminal"}}), &l)
 		return l
 	}
 	l := look()
@@ -374,28 +338,20 @@ func TestAnAddThatIsCutOffIsWholeOrNotThere(t *testing.T) {
 
 const twoCommands = `, "commands": [` + goes + `, ` + adds + `], "service": {"run": ["sh", "-c", "sleep 1000"]}`
 
-// installedOne installs version 1.0.0 of notes as it is in r, of the repository from
-// where that is another.
-func installedOne(t *testing.T, r repo, from ...repo) func(layout.Layout) {
+// installedOne installs version 1.0.0 of notes from r.
+func installedOne(t *testing.T, r repo) func(layout.Layout) {
 	return func(lay layout.Layout) {
 		t.Helper()
-		dir := lay.ExtensionVersion("notes", "1.0.0")
-		if err := errors.Join(os.MkdirAll(filepath.Dir(dir), 0o700), os.CopyFS(dir, os.DirFS(r.dir)), os.RemoveAll(filepath.Join(dir, ".git")), os.Chmod(filepath.Join(dir, "go.sh"), 0o700)); err != nil {
-			t.Fatal(err)
-		}
-		address := r.address()
-		for _, f := range from {
-			address = f.address()
-		}
-		save(t, lay, "notes", extension.Record{Source: extension.Source{Kind: extension.FromGit, Address: address}, Version: "1.0.0", ServiceAsked: true,
+		r.place(lay, "1.0.0")
+		save(t, lay, "notes", extension.Record{Source: extension.Source{Kind: extension.FromGit, Address: r.address()}, Version: "1.0.0", ServiceAsked: true,
 			Allowed: map[string]extension.Allowed{"add": {Folders: []string{"web"}}}})
 	}
 }
 
 func TestAnUpdateAsksForWhatIsNewAndIsUndone(t *testing.T) {
-	r := newRepo(t)
+	r := newGitRepo(t)
 	r.tag("1.0.0", `, "commands": [`+goes+`, `+adds+`]`)
-	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
+	w, _ := newVersionsWith(t, os.Getenv("PATH"), 1<<30, func(lay layout.Layout) {
 		installedOne(t, r)(lay)
 		if err := coretest.ChangeExtension(lay, "notes", func(r *extension.Row) { r.ServiceAsked = false }); err != nil {
 			t.Fatal(err)
@@ -494,9 +450,6 @@ func TestAnUpdateWithoutItsServiceLeavesItOff(t *testing.T) {
 func TestAVersionAndItsDataAreSwitchedTogetherWhereverItIsCutOff(t *testing.T) {
 	r := newRepo(t)
 	r.tag("1.0.0", twoCommands)
-	base := filepath.Join(t.TempDir(), "base")
-	r.git("clone", "--quiet", r.dir, base)
-	old := repo{t, base}
 	r.tag("1.1.0", strings.Replace(twoCommands, "sleep 1000", "sleep 1001", 1)+`, "environment": [{"name": "plain", "setup": ["true"]}]`)
 	settled := func(w *world, step string, id string) {
 		t.Helper()
@@ -528,7 +481,7 @@ func TestAVersionAndItsDataAreSwitchedTogetherWhereverItIsCutOff(t *testing.T) {
 	}
 	states := map[string]int{}
 	for through := range 12 {
-		w, goesOn := newVersions(t, through, installedOne(t, old, r))
+		w, goesOn := newVersions(t, through, installedOne(t, r))
 		w.put("one")
 		id := w.must(extension.KindUpdate, `{"extension":"notes"}`)
 		during := w.state(id).State
@@ -547,7 +500,7 @@ func TestAVersionAndItsDataAreSwitchedTogetherWhereverItIsCutOff(t *testing.T) {
 		t.Errorf("the ends were %v", states)
 	}
 	for through := range 9 {
-		w, goesOn := newVersions(t, 0, installedOne(t, old, r))
+		w, goesOn := newVersions(t, 0, installedOne(t, r))
 		goesOn()
 		w.put("one")
 		w.must(extension.KindUpdate, `{"extension":"notes"}`)
@@ -677,13 +630,12 @@ func TestWhatNoChangeGoesOnWithIsSettledAtTheStart(t *testing.T) {
 
 // moved installs 1.1.0 of notes, with 1.0.0 beside it, as a way back left it that was
 // ended in the middle.
-func moved(t *testing.T, old, r repo) func(layout.Layout) {
+func moved(t *testing.T, r repo) func(layout.Layout) {
 	return func(lay layout.Layout) {
 		t.Helper()
-		installedOne(t, old, r)(lay)
-		dir := lay.ExtensionVersion("notes", "1.1.0")
-		if err := errors.Join(os.CopyFS(dir, os.DirFS(r.dir)), os.RemoveAll(filepath.Join(dir, ".git")), os.Chmod(filepath.Join(dir, "go.sh"), 0o700),
-			coretest.ChangeExtension(lay, "notes", func(r *extension.Row) { r.Version, r.Previous, r.Moving = "1.1.0", "1.0.0", extension.MoveBack })); err != nil {
+		installedOne(t, r)(lay)
+		r.place(lay, "1.1.0")
+		if err := coretest.ChangeExtension(lay, "notes", func(r *extension.Row) { r.Version, r.Previous, r.Moving = "1.1.0", "1.0.0", extension.MoveBack }); err != nil {
 			t.Fatal(err)
 		}
 		for dir, text := range map[string]string{"data.copy": "two", "data.prev": "one"} {
@@ -695,14 +647,13 @@ func moved(t *testing.T, old, r repo) func(layout.Layout) {
 	}
 }
 
-// both are two versions of notes, the first in a repository of its own.
-func both(t *testing.T) (old, r repo) {
-	r = newRepo(t)
+// both is a repository with two versions of notes.
+func both(t *testing.T) repo {
+	t.Helper()
+	r := newRepo(t)
 	r.tag("1.0.0", twoCommands)
-	base := filepath.Join(t.TempDir(), "base")
-	r.git("clone", "--quiet", r.dir, base)
 	r.tag("1.1.0", strings.Replace(twoCommands, "sleep 1000", "sleep 1001", 1))
-	return repo{t, base}, r
+	return r
 }
 
 // shut keeps the folders of notes from being moved until the function it gives is called.
@@ -727,9 +678,9 @@ func notRoot(t *testing.T) {
 // it would not know which folder holds it.
 func TestDataThatIsStillToBeMovedIsNeverLostWithItsExtension(t *testing.T) {
 	notRoot(t)
-	old, r := both(t)
+	r := both(t)
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
-		moved(t, old, r)(lay)
+		moved(t, r)(lay)
 		if err := os.Chmod(lay.Extension("notes"), 0o500); err != nil {
 			t.Fatal(err)
 		}
@@ -755,9 +706,9 @@ func TestDataThatIsStillToBeMovedIsNeverLostWithItsExtension(t *testing.T) {
 
 func TestDataThatCouldNotBeMovedIsMovedOnceItCan(t *testing.T) {
 	notRoot(t)
-	old, r := both(t)
+	r := both(t)
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
-		moved(t, old, r)(lay)
+		moved(t, r)(lay)
 		if err := os.Chmod(lay.Extension("notes"), 0o500); err != nil {
 			t.Fatal(err)
 		}
@@ -774,8 +725,8 @@ func TestDataThatCouldNotBeMovedIsMovedOnceItCan(t *testing.T) {
 // extension whole: its data is moved, and it runs again.
 func TestAnUpdateThatIsGivenUpLeavesTheExtensionToRun(t *testing.T) {
 	notRoot(t)
-	old, r := both(t)
-	w, _ := newVersions(t, 1<<30, installedOne(t, old, r))
+	r := both(t)
+	w, _ := newVersions(t, 1<<30, installedOne(t, r))
 	w.put("one")
 	left := 4 // free, place, begin the move, switch; settling it hangs
 	w.limit(&left)
@@ -805,8 +756,8 @@ func TestAnUpdateThatIsGivenUpLeavesTheExtensionToRun(t *testing.T) {
 // The warden ends just after the code of a version that is not taken up was deleted: the
 // update ends as it was to, and does not begin again without it.
 func TestAnUpdateThatKeepsTheVersionInUseDoesNotBeginAgain(t *testing.T) {
-	old, r := both(t)
-	w, _ := newVersions(t, 1<<30, installedOne(t, old, r))
+	r := both(t)
+	w, _ := newVersions(t, 1<<30, installedOne(t, r))
 	tool := coretest.ToolOf("web", "s")
 	tool.PID = os.Getpid()
 	if _, e := w.run(tool, false, extension.RunArgs{Extension: "notes", Command: "go"}); e != nil {
@@ -856,8 +807,8 @@ func TestTheSentenceOfAnUpdateNamesAnInbox(t *testing.T) {
 // way, which has placed one that the row does not name yet, and none is placed beside a
 // deletion.
 func TestAnUpdateAndTheSweepOfVersionsKeepOutOfEachOthersWay(t *testing.T) {
-	old, r := both(t)
-	w, _ := newVersions(t, 1<<30, installedOne(t, old, r))
+	r := both(t)
+	w, _ := newVersions(t, 1<<30, installedOne(t, r))
 	lock := func() (release func(), busy bool) {
 		t.Helper()
 		for _, v := range core.Extensions(w.c).Versions() {
