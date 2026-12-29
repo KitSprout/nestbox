@@ -193,15 +193,20 @@ func TestInstallFromASessionHandsTheSwitchOnAndNamesTheSession(t *testing.T) {
 	}
 	o.startedOnceOn(newVersion)
 
-	// Its session is told in the next text that its hooks bring, once.
+	// Its user is shown the result in the next turn that they begin there, once.
 	o.look()
-	want := "nestbox was updated from " + oldVersion + " to " + newVersion + "."
-	if other := hookAs(t, o.session, o.pids["docs"], "SessionStart", "s-docs"); strings.Contains(other, want) {
-		t.Errorf("a session of another folder is told: %s", other)
+	want := `"systemMessage":"nestbox was updated from ` + oldVersion + " to " + newVersion + `."`
+	if other := hookAs(t, o.session, o.pids["docs"], "UserPromptSubmit", "s-docs"); strings.Contains(other, "was updated") {
+		t.Errorf("in a session of another folder: %s", other)
 	}
-	texts := hookAs(t, o.session, o.pids["web"], "SessionStart", asker) + hookAs(t, o.session, o.pids["web"], "UserPromptSubmit", asker)
-	if strings.Count(texts, want) != 1 {
-		t.Errorf("the session that asked is told: %s", texts)
+	if start := hookAs(t, o.session, o.pids["web"], "SessionStart", asker); strings.Contains(start, "was updated") {
+		t.Errorf("as the session starts: %s", start)
+	}
+	if turn := hookAs(t, o.session, o.pids["web"], "UserPromptSubmit", asker); !strings.Contains(turn, want) || !strings.Contains(turn, "nestbox has shown the user this: nestbox was updated from") {
+		t.Errorf("in the user's turn: %s", turn)
+	}
+	if again := hookAs(t, o.session, o.pids["web"], "UserPromptSubmit", asker); strings.Contains(again, "was updated") {
+		t.Errorf("once more: %s", again)
 	}
 	o.sys.down()
 }

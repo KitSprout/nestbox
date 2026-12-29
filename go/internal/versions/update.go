@@ -17,7 +17,7 @@ func declareUpdate(d *decl.Decl) {
 	d.Tool(decl.Tool{Name: asked.ToolUpdate, Op: asked.OpUpdate, Command: "update", Confirm: decl.NoConfirm, Group: "update",
 		Description: "Update nestbox and Claude Code to their latest versions now, which restarts every service at once, this folder's last, and " +
 			"interrupts running turns in all folders, so only when the user asks for the update; when status_show has other folders working, " +
-			"say which first and call it once the user still wants it; it answers at once, and the result of a switch comes to this session at its next start or turn.",
+			"say which first and call it once the user still wants it; it answers at once, and the user is shown the result of a switch in the next turn that they begin in this session.",
 		Schema: json.RawMessage(`{"type":"object","properties":{}}`)})
 	d.Noun("update", "Updating Claude Code and nestbox.")
 	d.Command(decl.Command{Name: "update", JSON: api.UpdateResult{}, Schema: 4, TextOfReply: true, NoFields: true,
@@ -37,6 +37,8 @@ func declareUpdate(d *decl.Decl) {
 			"after that Ctrl+C ends the command alone. A version that needs all services stopped, as `nestbox version` then says, is " +
 			"never taken by itself, only by this command and the tool update_run. When the switch does not work, the earlier version " +
 			"runs again on its data as it was.\n\n" +
+			"Where a later nestbox wrote the stored data and the one that runs does not read it, as after an older program was put " +
+			"back, the command installs the newest release itself, as `nestbox install --version` does; Claude Code is not checked then.\n\n" +
 			"Before the switch the command waits for a login renewal, a backup or a usage reading, and until a new Claude Code is there " +
 			"too, which comes with the same switch. While the switch is under way, `install` is refused with exit code 1, and " +
 			"`autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.\n\n" +
@@ -96,7 +98,7 @@ func (m *Module) followsText(folder, waits string, told bool) string {
 		text += ", and the turns that run in " + strings.Join(at, ", ") + " are interrupted"
 	}
 	if told {
-		return text + ". This session is told how a switch ended at its next start or turn; the tool version_show shows how the versions stand."
+		return text + ". The user is shown how a switch ended in the next turn that they begin here; the tool version_show shows how the versions stand."
 	}
 	return text + ". The tool version_show shows how the versions stand."
 }

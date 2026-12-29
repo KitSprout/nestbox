@@ -26,7 +26,6 @@ import (
 	"nestbox/internal/core/loop"
 	"nestbox/internal/core/opened"
 	"nestbox/internal/core/records"
-	"nestbox/internal/core/refusal"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/requests"
 	"nestbox/internal/core/serverholder"
@@ -345,7 +344,7 @@ func (w *Warden) Start(ctx context.Context) error {
 			_, err := os.Stat(w.o.Layout.DB())
 			return errors.Is(err, fs.ErrNotExist)
 		})
-		w.unreadableIsNoStart(refusal.CodeNewer)
+		w.unreadableIsNoStart(api.CodeNewerData)
 		return nil
 	case err != nil:
 		return fmt.Errorf("database: %w", err)

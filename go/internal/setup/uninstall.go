@@ -6,15 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
-	"nestbox/internal/ccsettings"
-	"nestbox/internal/claudecli"
 	"nestbox/internal/fsx"
 	"nestbox/internal/setup/answers"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/entryplace"
-	"nestbox/internal/setup/handtools"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/oldrecords"
 	"nestbox/internal/setup/prompt"
 	"nestbox/internal/setup/purging"
@@ -35,14 +33,6 @@ type noTerminal string
 func (e noTerminal) Error() string { return string(e) }
 func (e noTerminal) Unwrap() error { return ErrNoTerminal }
 
-// UninstallOptions tune Uninstall.
-type UninstallOptions struct {
-	// Purge also deletes the data location and the entry's working folder:
-	// the folder itself only if nestbox created it, otherwise what nestbox
-	// put in it.
-	Purge bool
-}
-
 // Uninstall removes the whole host: every service stops and the start-at-
 // boot system service goes, the link goes when it is this install's, and the
 // Remote Control consent and the entry folder's trust go when install wrote
@@ -56,14 +46,14 @@ type UninstallOptions struct {
 //
 // A switch to another version is waited for or settled after the yes, since one
 // can begin while the question stands; until then the records are only read.
-// Where it cannot be settled nothing is removed (ErrNotSettled), but a purge
+// Where it cannot be settled nothing is removed (hostswitch.ErrNotSettled), but a purge
 // goes on.
-func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
-	cfg.defaults()
+func Uninstall(ctx context.Context, cfg config.Config, opt config.UninstallOptions) error {
+	cfg.Defaults()
 	if !cfg.Terminal {
 		return noTerminal("nestbox uninstall runs in a terminal: it asks you to confirm")
 	}
-	st := &state{cfg: cfg, rec: records.Table{Clk: cfg.Clock}, lines: prompt.New(cfg.In), out: cfg.Out, warn: cfg.Err, removal: &opt}
+	st := &state{Change: hostswitch.Change{Cfg: cfg, Lines: prompt.New(cfg.In), Out: cfg.Out, Warn: cfg.Err, Removal: &opt}, rec: records.Table{Clk: cfg.Clock}}
 	if st.notInstalled() {
 		return nil
 	}
@@ -85,9 +75,9 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 			return err
 		}
 		if plan.What != confirmed { // asked again only where it is not what was said yes to
-			if yes, err := st.confirm(ctx, plan.Does+"\n"+plan.Kept+"\n"+plan.Stays+"Continue? [y/N] "); err != nil || !yes {
+			if yes, err := st.Confirm(ctx, plan.Does+"\n"+plan.Kept+"\n"+plan.Stays+"Continue? [y/N] "); err != nil || !yes {
 				if err == nil {
-					fmt.Fprintln(st.out, "Not uninstalled.")
+					fmt.Fprintln(st.Out, "Not uninstalled.")
 				}
 				return err
 			}
@@ -109,13 +99,13 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 			if purgeSince.IsZero() {
 				purgeSince = cfg.Clock.Now()
 			}
-			if changed, err = st.waitBeforePurge(ctx, purgeSince); err != nil && ctx.Err() == nil {
-				fmt.Fprintf(st.warn, "warning: %v; nestbox is stopped and its data deleted all the same\n", err)
+			if changed, err = st.WaitBeforePurge(ctx, purgeSince); err != nil && ctx.Err() == nil {
+				fmt.Fprintf(st.Warn, "warning: %v; nestbox is stopped and its data deleted all the same\n", err)
 				gaveUp = true
 				continue
 			}
 		} else {
-			changed, err = st.settleBeforeRemoval(ctx)
+			changed, err = st.SettleBeforeRemoval(ctx)
 		}
 		if err == nil {
 			err = ctx.Err() // a question that Ctrl+C cut off has no answer: nothing is removed
@@ -134,19 +124,19 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 
 // notInstalled says so where there is no data location.
 func (st *state) notInstalled() bool {
-	if _, err := os.Stat(st.cfg.Layout.Data); err == nil {
+	if _, err := os.Stat(st.Cfg.Layout.Data); err == nil {
 		return false
 	}
-	fmt.Fprintf(st.out, "nestbox is not installed on this host: there is no data location at %s. Nothing to do.\n", st.cfg.Layout.Data)
+	fmt.Fprintf(st.Out, "nestbox is not installed on this host: there is no data location at %s. Nothing to do.\n", st.Cfg.Layout.Data)
 	return true
 }
 
 // anotherInPlace is the error where a switch has brought another version than
 // this program into place, which knows its records.
 func (st *state) anotherInPlace() error {
-	v := st.standing().version
-	j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
-	if err != nil || j == nil || v != j.To || v == st.cfg.Version || j.UnderWay() && st.removal.Purge {
+	v := st.Standing().Version
+	j, err := switchlog.Read(st.Cfg.Layout.SwitchJournal())
+	if err != nil || j == nil || v != j.To || v == st.Cfg.Version || j.UnderWay() && st.Removal.Purge {
 		return nil
 	}
 	return st.byVersion(v)
@@ -155,7 +145,7 @@ func (st *state) anotherInPlace() error {
 // byVersion leaves the rest to the version v, which is in place.
 func (st *state) byVersion(v string) error {
 	now := "is in place"
-	if st.runs() {
+	if st.Runs() {
 		now = "runs"
 	}
 	return fmt.Errorf("nestbox %s %s now. Run '%s' again to uninstall it", v, now, st.command())
@@ -169,13 +159,13 @@ func (st *state) byVersion(v string) error {
 // not begun anew: there are no records then. A purge only reads one that is, or
 // whose copies are, where a link leads: that stays as it is. done closes them.
 func (st *state) openRecords(look bool) (done func(), err error) {
-	cfg := st.cfg
+	cfg := st.Cfg
 	j, err := switchlog.Read(cfg.Layout.SwitchJournal())
-	if switchlog.ForNow(err) && !st.removal.Purge {
-		return nil, unreadForNow(err)
+	if switchlog.ForNow(err) && !st.Removal.Purge {
+		return nil, hostswitch.UnreadForNow(err)
 	}
-	st.during = err != nil && st.removal.Purge || err == nil && j.Begun()
-	if st.during && (look || st.removal.Purge) || store.NothingLeft(cfg.Layout) || st.removal.Purge && (purging.Linked(cfg.Layout) || store.CopiesUnread(cfg.Layout) != nil) {
+	st.during = err != nil && st.Removal.Purge || err == nil && j.Begun()
+	if st.during && (look || st.Removal.Purge) || store.NothingLeft(cfg.Layout) || st.Removal.Purge && (purging.Linked(cfg.Layout) || store.CopiesUnread(cfg.Layout) != nil) {
 		set := ""
 		if j != nil {
 			set = j.Set
@@ -185,11 +175,11 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 		return func() { end(); st.rec.DB = nil }, nil
 	}
 	db, err := store.Open(cfg.Layout, store.Options{Reader: cfg.Reader, Version: cfg.Version, Clock: cfg.Clock, Log: cfg.Log, AcceptOlder: true})
-	if v := st.standing().version; errors.As(err, new(*store.NewerError)) && v != "" && v != cfg.Version {
+	if v := st.Standing().Version; errors.As(err, new(*store.NewerError)) && v != "" && v != cfg.Version {
 		return nil, st.byVersion(v)
 	}
 	if newer := (*store.NewerError)(nil); errors.As(err, &newer) {
-		return nil, st.byName(fmt.Errorf("opening the records failed: %w. %s", err, st.waysOut(newer.WrittenBy, true)))
+		return nil, st.byName(fmt.Errorf("opening the records failed: %w. %s", err, st.WaysOut(newer.WrittenBy, true)))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("opening the records failed: %w", err)
@@ -205,7 +195,7 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 // command is the command as it is typed again: by its whole path once the link is
 // gone.
 func (st *state) command() string {
-	if st.removal.Purge {
+	if st.Removal.Purge {
 		return st.typed() + " uninstall --purge"
 	}
 	return st.typed() + " uninstall"
@@ -214,95 +204,69 @@ func (st *state) command() string {
 // typed is how a person types this install's nestbox: by its name where the link
 // is this install's, else by the path of the program that is placed.
 func (st *state) typed() string {
-	lay := st.cfg.Layout
-	if fsx.ShortcutState(lay.Shortcut(), lay.Bin()) == fsx.ShortcutOurs || !fileExists(lay.Bin()) {
+	lay := st.Cfg.Layout
+	if fsx.ShortcutState(lay.Shortcut(), lay.Bin()) == fsx.ShortcutOurs || !hostswitch.FileExists(lay.Bin()) {
 		return "nestbox"
 	}
-	return textfmt.ShellPath(st.tilde(lay.Bin()))
+	return textfmt.ShellPath(st.Tilde(lay.Bin()))
 }
 
 // toFinish says how an uninstall that did not finish is finished.
 func (st *state) toFinish(after string) string {
-	if lay := st.cfg.Layout; !fileExists(lay.Bin()) && !fileExists(lay.DB()) {
-		return "delete " + st.tilde(lay.Data) + " to finish it"
+	if lay := st.Cfg.Layout; !hostswitch.FileExists(lay.Bin()) && !hostswitch.FileExists(lay.DB()) {
+		return "delete " + st.Tilde(lay.Data) + " to finish it"
 	}
 	return "run '" + st.command() + "' to finish it" + after
-}
-
-// confirm asks question; anything but yes is a no.
-func (st *state) confirm(ctx context.Context, question string) (yes bool, err error) {
-	fmt.Fprint(st.out, question)
-	line, err := st.lines.Line(ctx)
-	st.lines.End(st.out)
-	if ctx.Err() != nil {
-		return false, ctx.Err()
-	}
-	answer := strings.ToLower(strings.TrimSpace(line))
-	return err == nil && (answer == "y" || answer == "yes"), nil
 }
 
 // askHandPlugin asks whether nestbox's plugin goes from sessions opened by hand, where
 // they have it: the user's Claude Code settings are theirs and are not changed silently.
 func (st *state) askHandPlugin(ctx context.Context) (yes bool, err error) {
-	if !st.handPlugin().On() {
+	if !st.HandPlugin().On() {
 		return false, nil
 	}
-	return st.confirm(ctx, "Without nestbox its tools answer with an error in sessions opened by hand, until it is installed again.\n"+
+	return st.Confirm(ctx, "Without nestbox its tools answer with an error in sessions opened by hand, until it is installed again.\n"+
 		"Also remove nestbox's tools from sessions opened by hand? [y/N] ")
-}
-
-// hand is where nestbox's plugin in the sessions opened by hand is changed.
-func (st *state) hand() handtools.Hand {
-	return handtools.Hand{Layout: st.cfg.Layout, Clock: st.cfg.Clock, Log: st.cfg.Log, Warn: st.warn,
-		Claude: func(exe string) (claudecli.Claude, error) { return st.cfg.Claude(exe, st.cfg.claudeEnv()) }}
-}
-
-// handPlugin is what the user settings say of nestbox's plugin in the sessions that the
-// user opens; nothing where they cannot be read, which handUnread says.
-func (st *state) handPlugin() ccsettings.HandPlugin {
-	hand, err := st.hand().Read()
-	st.handUnread = err
-	return hand
 }
 
 // removeHandPlugin takes the plugin out by Claude Code's own commands. Ctrl+C does not
 // come between them: half of it would stay in the user's settings.
 // What leads to another install by now is that one's and stays.
 func (st *state) removeHandPlugin(ctx context.Context) error {
-	st.hand().Forget()
-	hand := st.handPlugin()
+	st.Hand().Forget()
+	hand := st.HandPlugin()
 	if !hand.Any() {
-		return st.handUnread
+		return st.HandUnread
 	}
 	if ok, err := claudeInPlace(ctx, st); err != nil || !ok {
 		// Updates have taken the place of the one that install recorded.
-		if st.claudeExe = st.hand().Newest(); st.claudeExe == "" {
+		if st.claudeExe = st.Hand().Newest(); st.claudeExe == "" {
 			return cmp.Or(err, errors.New("no Claude Code of nestbox's own is there"))
 		}
 	}
-	return st.hand().Change(context.WithoutCancel(ctx), st.claudeExe, hand.Turned(false))
+	return st.Hand().Change(context.WithoutCancel(ctx), st.claudeExe, hand.Turned(false))
 }
 
 // toRemove is what an uninstall goes by, as the host is now.
 func (st *state) toRemove() removal.Host {
-	cfg := st.cfg
-	return removal.Host{Layout: cfg.Layout, Platform: cfg.Platform, Purge: st.removal.Purge, Listed: cfg.Listed, Rec: &st.rec,
-		RecordsGone: st.recordsGone, During: st.during, HandUnread: st.handUnread, Own: cfg.ownText, ClaudeEnv: cfg.claudeEnv(),
-		StopSessions: cfg.StopSessions, OpenSessions: cfg.OpenSessions, Contents: cfg.contents, AfterPurge: cfg.afterPurge, Out: st.out, Warn: st.warn, Tilde: st.tilde,
+	cfg := st.Cfg
+	return removal.Host{Layout: cfg.Layout, Platform: cfg.Platform, Purge: st.Removal.Purge, Listed: cfg.Listed, Rec: &st.rec,
+		RecordsGone: st.recordsGone, During: st.during, HandUnread: st.HandUnread, Own: cfg.IsOwnText, ClaudeEnv: cfg.ClaudeEnv(),
+		StopSessions: cfg.StopSessions, OpenSessions: cfg.OpenSessions, Contents: cfg.Contents, AfterPurge: cfg.AfterPurge, Out: st.Out, Warn: st.Warn, Tilde: st.Tilde,
 		Rows: []string{stepSystemService, stepEntry, stepAnswers, stepShortcut, sysservice.SpecRow, rowAutostart, legacyBootAnswer, rowSetupComplete,
 			answers.WrittenConsent, answers.WrittenEntryTrust, entryplace.RowEntryDir},
-		Hand: st.hand(), HandPlugin: st.handPlugin, RemoveHand: st.removeHandPlugin, Answers: st.advance, Entry: st.theEntry, BootOn: st.bootServiceOn,
-		KeeperProcs: st.keeperProcs, Ending: st.ending, ToFinish: st.toFinish, Open: st.openConfirmed,
-		Settle: func(ctx context.Context) error { _, err := st.settle(ctx, false); return err }}
+		Hand: st.Hand(), HandPlugin: st.HandPlugin, RemoveHand: st.removeHandPlugin, Answers: st.advance, Entry: st.theEntry, BootOn: st.bootServiceOn,
+		KeeperProcs: st.KeeperProcs, Ending: st.Ending, ToFinish: st.toFinish, Open: st.openConfirmed,
+		Settle: func(ctx context.Context) error { _, err := st.Settle(ctx, false); return err }}
 }
 
 // openConfirmed opens the records for what was confirmed. Where a link of the data
 // location is not what a purge said of it, one that a folder without rights hid too,
 // nothing is opened: the error names it.
 func (st *state) openConfirmed(plan removal.Plan) (done func(), err error) {
-	if st.removal.Purge {
-		purging.Allow(st.cfg.Layout)
-		if err := purging.Changed(plan.Places, purging.Places(st.cfg.Layout), st.cfg.Layout.Home); err != nil {
+	if st.Removal.Purge {
+		purging.Allow(st.Cfg.Layout)
+		if err := purging.Changed(plan.Places, purging.Places(st.Cfg.Layout), st.Cfg.Layout.Home); err != nil {
 			return nil, fmt.Errorf("uninstall did not finish: %w, so nothing was deleted; %s", err, st.toFinish(""))
 		}
 	}

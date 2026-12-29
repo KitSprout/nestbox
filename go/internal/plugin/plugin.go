@@ -40,6 +40,8 @@ type TextArgs struct {
 type TextReply struct {
 	Context string `json:"context"`
 	Title   string `json:"title,omitempty"`
+	// Shown is what the user is shown, which the model is not given.
+	Shown string `json:"shown,omitempty"`
 }
 
 // The values fixed for hook health and the text.

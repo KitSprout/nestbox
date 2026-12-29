@@ -68,14 +68,10 @@ func OfChangeTool(name string) bool {
 	return name == coredecl.ToolPropose || name == coredecl.ToolConfirm || name == coredecl.ToolReject
 }
 
-// CodeNewer is the code of the answer to every request while the database is
-// for a newer reader; store.OlderError has that of data of an earlier form.
-const CodeNewer = "database_newer"
-
 // Newer is the answer of every request while the database is for a
-// newer reader: the versions and the ways out, in the words of whoever knows them.
+// newer reader (store.OlderError has the code for data of an earlier form): the versions and the ways out, in the words of whoever knows them.
 func Newer(n *store.NewerError, version, ways string) *api.Error {
-	return &api.Error{Code: CodeNewer, Exit: api.ExitError,
+	return &api.Error{Code: api.CodeNewerData, Exit: api.ExitError,
 		Message: fmt.Sprintf("The database was written by nestbox %s for readers of version %d or newer; this "+
 			"nestbox %s reads version %d, so it manages nothing.", n.WrittenBy, n.MinReader, version, n.Reader),
 		Where: ways}

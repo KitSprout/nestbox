@@ -141,6 +141,7 @@ type signalArgs struct {
 type textReply struct {
 	Context string `json:"context"`
 	Title   string `json:"title,omitempty"`
+	Shown   string `json:"shown,omitempty"`
 }
 
 // textArgs are the text requests' arguments.
@@ -254,7 +255,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 		tr.Code = codeDeadline
 		return 1
 	}
-	if shown || writeOutput(o.Stdout, event, text) && text.Context != "" {
+	if shown || writeOutput(o.Stdout, event, text) && (text.Context != "" || text.Shown != "") {
 		// Best effort: without the report the warden counts the text as not
 		// delivered and brings it again later.
 		_, _ = w.call(callCtx, OpDelivered, tr.CID, textArgs{Event: event, ID: tr.CID, LocalSession: in.localSession})
@@ -452,10 +453,10 @@ func putQuestion(ctx context.Context, d time.Duration, o Options, in input, tr *
 }
 
 // writeOutput writes what Claude Code reads from a hook that exits 0: the
-// event's text for the model, and a session title where one is given;
-// nothing for an event without either. It reports whether it wrote.
+// event's text for the model, what the user is shown, and a session title where one is given;
+// nothing for an event without any. It reports whether it wrote.
 func writeOutput(w io.Writer, event string, t textReply) bool {
-	if t.Context == "" && t.Title == "" {
+	if t.Context == "" && t.Title == "" && t.Shown == "" {
 		return false
 	}
 	type specific struct {
@@ -464,8 +465,9 @@ func writeOutput(w io.Writer, event string, t textReply) bool {
 		Title   string `json:"sessionTitle,omitempty"`
 	}
 	out := struct {
+		Message  string   `json:"systemMessage,omitempty"`
 		Specific specific `json:"hookSpecificOutput"`
-	}{specific{Name: event, Context: cutRunes(t.Context, api.TurnTextMax), Title: t.Title}}
+	}{cutRunes(t.Shown, api.TurnTextMax), specific{Name: event, Context: cutRunes(t.Context, api.TurnTextMax), Title: t.Title}}
 	return writeJSON(w, out) == nil
 }
 

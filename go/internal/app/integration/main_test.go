@@ -109,6 +109,17 @@ func releaseProgram(t *testing.T) string {
 	return exe
 }
 
+// builtAs is the tests' own build as version v, made for the scenario that asks for it.
+func builtAs(t *testing.T, v string) string {
+	t.Helper()
+	exe := filepath.Join(t.TempDir(), "nestbox-"+v)
+	out, err := exec.Command("go", "build", "-o", exe, "-ldflags", "-X nestbox/internal/app.testBuild=1 -X nestbox/internal/app.version="+v, "nestbox").CombinedOutput()
+	if err := errors.Join(err, writableByOwnerAlone(exe)); err != nil {
+		t.Fatalf("building %s: %v\n%s", v, err, out)
+	}
+	return exe
+}
+
 var buildRelease = sync.OnceValues(func() (string, error) {
 	const tag = "v" + oldVersion
 	run := func(in, name string, args ...string) error {

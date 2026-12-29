@@ -41,9 +41,14 @@ func (h *teller) text(event, folder, session, local string) string {
 	return text
 }
 
-// lost is a text that does not arrive.
+// lost is what the user is shown in a turn of theirs, whose text does not arrive.
 func (h *teller) lost(event, folder, session, local string) string {
-	return h.x.c.Text(hooktext.Request{Event: event, Folder: folder, Session: session, LocalSession: local, ID: "t-1"}).Context
+	p := h.x.c.Text(hooktext.Request{Event: event, Folder: folder, Session: session, LocalSession: local, ID: "t-1", User: true})
+	line, _, _ := strings.Cut(p.Shown, "\n")
+	if want := "nestbox has shown the user this: " + line; p.Shown == "" && p.Context != "" || p.Shown != "" && p.Context != want {
+		h.T.Errorf("the user is shown %q, and Claude is told %q", p.Shown, p.Context)
+	}
+	return p.Shown
 }
 
 func (h *teller) ended(id, outcome, stage, code, detail string, change func(*switchlog.Journal)) {
@@ -66,8 +71,6 @@ func (h *teller) plant(c items.Checks) {
 	}
 	h.Restart()
 }
-
-const relayed = " Relay this to the user in one line at the start of your first reply."
 
 func TestTheSessionThatAskedIsToldHowTheSwitchEnded(t *testing.T) {
 	t.Parallel()
@@ -96,10 +99,7 @@ func TestTheSessionThatAskedIsToldHowTheSwitchEnded(t *testing.T) {
 		h := newTeller(t)
 		h.ended("sw-1", c.outcome, c.stage, c.code, c.detail, c.change)
 		want := c.want
-		if want != "" {
-			want += relayed
-		}
-		if got := h.text("SessionStart", "web", "cse_9", "local-1"); got != want {
+		if got := h.text("UserPromptSubmit", "web", "cse_9", "local-1"); got != want {
 			t.Errorf("%s: %q", name, got)
 		}
 	}
@@ -109,17 +109,20 @@ func TestTheSessionThatAskedIsToldHowTheSwitchEnded(t *testing.T) {
 // also where nestbox restarted before and after.
 func TestTheResultIsToldOnceAndToThatSessionAlone(t *testing.T) {
 	t.Parallel()
-	const done = "nestbox was updated from 0.5.0 to 0.5.1." + relayed
+	const done = "nestbox was updated from 0.5.0 to 0.5.1."
 	h := newTeller(t)
 	h.ended("sw-1", switchlog.OutcomeDone, switchlog.StageDone, "", "", nil)
-	for _, r := range [][4]string{{"SessionStart", "web", "cse_1", "local-2"}, {"SessionStart", "docs", "cse_1", "local-1"},
-		{"PostToolUse", "web", "cse_1", "local-1"}, {"SessionStart", "web", "cse_1", ""}} {
+	for _, r := range [][4]string{{"SessionStart", "web", "cse_1", "local-1"}, {"UserPromptSubmit", "web", "cse_1", "local-2"}, {"UserPromptSubmit", "docs", "cse_1", "local-1"},
+		{"PostToolUse", "web", "cse_1", "local-1"}, {"UserPromptSubmit", "web", "cse_1", ""}} {
 		if got := h.text(r[0], r[1], r[2], r[3]); got != "" {
 			t.Errorf("%v: %q", r, got)
 		}
 	}
+	if p := h.x.c.Text(hooktext.Request{Event: "UserPromptSubmit", Folder: "web", Session: "cse_1", LocalSession: "local-1", ID: "t-0"}); p.Context != "" || p.Shown != "" {
+		t.Errorf("a turn that the user did not begin: %+v", p)
+	}
 	h.Restart()
-	if got := h.lost("SessionStart", "web", "cse_1", "local-1"); got != done {
+	if got := h.lost("UserPromptSubmit", "web", "cse_1", "local-1"); got != done {
 		t.Errorf("a text that is lost: %q", got)
 	}
 	h.x.c.Notify(core.NotifyTextArrived, "t-2") // of another request
@@ -134,7 +137,7 @@ func TestTheResultIsToldOnceAndToThatSessionAlone(t *testing.T) {
 		h.Restart()
 	}
 	h.ended("sw-2", switchlog.OutcomeDone, switchlog.StageDone, "", "", func(j *switchlog.Journal) { j.AskedBy.Session = "cse_1" })
-	if got := h.text("SessionStart", "web", "cse_1", ""); got != done {
+	if got := h.text("UserPromptSubmit", "web", "cse_1", ""); got != done {
 		t.Errorf("the next switch, asked for by the id of the service: %q", got)
 	}
 }
@@ -154,25 +157,25 @@ func TestTheNotesOfAConversionComeWithTheResult(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const head = "nestbox was updated from 0.5.0 to 0.5.1." + relayed + "\nTell the user this too, which the update could not keep as it was:\n- Note 1."
+	const head = "nestbox was updated from 0.5.0 to 0.5.1." + "\nThe update could not keep this as it was:\n- Note 1."
 	note("sw-1", 1)
 	h.ended("sw-1", switchlog.OutcomeDone, switchlog.StageDone, "", "", nil)
-	if got := h.text("SessionStart", "web", "cse_1", "local-1"); got != head {
+	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != head {
 		t.Errorf("%q", got)
 	}
 	note("sw-2", 7)
 	h.ended("sw-2", switchlog.OutcomeDone, switchlog.StageDone, "", "", nil)
-	if got := h.text("SessionStart", "web", "cse_1", "local-1"); got != head+"\n- Note 2.\n- Note 3.\n- Note 4.\n- Note 5.\n- and 2 more, which the tool version_show has" {
+	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != head+"\n- Note 2.\n- Note 3.\n- Note 4.\n- Note 5.\n- and 2 more, which 'nestbox version' shows" {
 		t.Errorf("%q", got)
 	}
 	note("sw-3", 1)
 	h.ended("sw-3", switchlog.OutcomeFailed, switchlog.StageStart, switchlog.CodeStartFailed, "", nil)
-	if got := h.text("SessionStart", "web", "cse_1", "local-1"); !strings.HasSuffix(got, "- Note 1.") {
+	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); !strings.HasSuffix(got, "- Note 1.") {
 		t.Errorf("it failed and stays: %q", got)
 	}
 	note("sw-4", 1)
 	h.ended("sw-4", switchlog.OutcomeReturned, switchlog.StageStart, switchlog.CodeStartFailed, "", nil)
-	if got := h.text("SessionStart", "web", "cse_1", "local-1"); got == "" || strings.Contains(got, "Note") {
+	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got == "" || strings.Contains(got, "Note") {
 		t.Errorf("it went back: %q", got)
 	}
 }
@@ -195,7 +198,7 @@ func TestTheSessionThatAskedIsKnownByItsAddress(t *testing.T) {
 	h := newTeller(t)
 	h.x.c.Publish(facts.SetSession("cse_7", &facts.Session{ID: "cse_7", Folder: "web", Address: "studio/web/3"}))
 	h.ended("sw-1", switchlog.OutcomeDone, switchlog.StageDone, "", "", func(j *switchlog.Journal) { j.AskedBy.Address = "studio/web/3" })
-	if got := h.text("SessionStart", "web", "cse_7", "local-7"); !strings.HasPrefix(got, "nestbox was updated") {
+	if got := h.text("UserPromptSubmit", "web", "cse_7", "local-7"); !strings.HasPrefix(got, "nestbox was updated") {
 		t.Errorf("%q", got)
 	}
 }
@@ -207,13 +210,13 @@ func TestTheEndOfAClaudeCodeSwitchIsToldToWhoAskedAlone(t *testing.T) {
 	h := newTeller(t)
 	h.plant(items.Checks{InUse: "2.1.1", LastSwitch: &items.Switch{ID: "sw-c", From: "2.1.1", To: "2.1.2", Outcome: switchlog.OutcomeReturned, Code: "not_online",
 		At: h.Clock.Now(), By: &switchlog.Asker{Type: switchlog.AskedBySession, Folder: "web", Session: "local-1"}}})
-	if got := h.text("SessionStart", "web", "cse_2", "local-2"); got != "" {
+	if got := h.text("UserPromptSubmit", "web", "cse_2", "local-2"); got != "" {
 		t.Errorf("another session: %q", got)
 	}
-	if got := h.text("SessionStart", "web", "cse_1", "local-1"); got != "The update to Claude Code 2.1.2 failed: not online. Claude Code 2.1.1 runs again."+relayed {
+	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != "The update to Claude Code 2.1.2 failed: not online. Claude Code 2.1.1 runs again." {
 		t.Errorf("%q", got)
 	}
-	if got := h.text("SessionStart", "web", "cse_1", "local-1"); got != "" {
+	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != "" {
 		t.Errorf("once more: %q", got)
 	}
 }

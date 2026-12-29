@@ -19,8 +19,10 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/placing"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/goback"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
@@ -58,18 +60,18 @@ func withSite(t *testing.T) *publishedHost {
 		return releases.New(releases.Config{Repo: fakerelease.NestboxRepo, APIBase: p.site.URL, DownloadBase: p.site.URL,
 			Keys: []ed25519.PublicKey{p.site.Pub}, Client: p.site.Downloads(t, m.clk)})
 	}
-	m.cfg.FormsFor = func(_ context.Context, reads map[string]int) (DataForms, error) {
+	m.cfg.FormsFor = func(_ context.Context, reads map[string]int) (config.DataForms, error) {
 		have := 1
 		if b, _ := os.ReadFile(m.lay.HostSettings()); string(b) == dataConverted {
 			have = 2
 		}
 		switch up := reads["settings"]; {
 		case have < up:
-			return DataForms{State: DataOlder}, nil
+			return config.DataForms{State: config.DataOlder}, nil
 		case have > up:
-			return DataForms{State: DataTooNew, By: "1.0.0", Forms: []DataForm{{"settings", have, up}}}, nil
+			return config.DataForms{State: config.DataTooNew, By: "1.0.0", Forms: []config.DataForm{{Name: "settings", Have: have, Reads: up}}}, nil
 		}
-		return DataForms{}, nil
+		return config.DataForms{}, nil
 	}
 	m.cfg.ReadExe = func(_ context.Context, _ clock.Clock, exe string) (placing.Says, error) {
 		b, err := os.ReadFile(exe)
@@ -250,10 +252,10 @@ func TestAPublishedVersionInstallsItselfWhereNestboxIsNotSetUp(t *testing.T) {
 			}
 			_, err := p.installs("1.1.0")
 			var own *outcome.Own
-			if !errors.As(err, &own) || own.Exe != p.lay.NestboxExe("1.1.0") || !fileExists(own.Exe) {
+			if !errors.As(err, &own) || own.Exe != p.lay.NestboxExe("1.1.0") || !hostswitch.FileExists(own.Exe) {
 				t.Fatalf("it ended with %v", err)
 			}
-			if fileExists(p.lay.SwitchJournal()) || kept && linked(p.host) != "1.0.0" || !kept && entryplace.FileThere(p.lay.Bin()) || p.sh.loaded {
+			if hostswitch.FileExists(p.lay.SwitchJournal()) || kept && linked(p.host) != "1.0.0" || !kept && entryplace.FileThere(p.lay.Bin()) || p.sh.loaded {
 				t.Error("this program went on itself")
 			}
 		})
@@ -413,7 +415,7 @@ func TestAnotherVersionThatComesIntoPlaceIsJudgedAnew(t *testing.T) {
 				p.publishes("1.1.0", "1.0.0", 1)
 				if says != "" { // its data is of a form that the release does not read
 					p.converted()
-					p.cfg.FormsFor = func(context.Context, map[string]int) (DataForms, error) { return DataForms{}, nil }
+					p.cfg.FormsFor = func(context.Context, map[string]int) (config.DataForms, error) { return config.DataForms{}, nil }
 				}
 				c.comes(p, came)
 				var err error
@@ -495,7 +497,7 @@ type sweeps struct {
 }
 
 func (w sweeps) Call(ctx context.Context, req api.Request) (api.Response, error) {
-	if req.Op == opSwitchBegin && w.swept() {
+	if req.Op == hostswitch.OpSwitchBegin && w.swept() {
 		return api.Response{OK: true, WaitingFor: "backup"}, nil
 	}
 	return w.Warden.Call(ctx, req)
@@ -544,7 +546,7 @@ func TestAProgramInPlaceThatIsDamagedIsFetched(t *testing.T) {
 			}
 			_, err := p.installs("1.0.0")
 			var own *outcome.Own
-			if !errors.As(err, &own) || own.Exe != exe || readText(t, exe) != string(p.releasedProgram("1.0.0")) || !fileExists(beside) || fileExists(exe+".mending") {
+			if !errors.As(err, &own) || own.Exe != exe || readText(t, exe) != string(p.releasedProgram("1.0.0")) || !hostswitch.FileExists(beside) || hostswitch.FileExists(exe+".mending") {
 				t.Errorf("it ended with %v", err)
 			}
 			if fi, err := os.Stat(exe); err != nil || fi.Mode().Perm() != 0o755 {
@@ -574,7 +576,7 @@ func TestAnInstallGoesOnWhereTheExtensionsCannotBeRead(t *testing.T) {
 	p := withSite(t)
 	p.publishes("1.1.0", "1.0.0", 1)
 	p.cfg.CheckExtensions = func(context.Context, string, map[string]string) ([]placing.Resting, error) {
-		return nil, &ExtensionsUnread{Err: errors.New("no database")}
+		return nil, &config.ExtensionsUnread{Err: errors.New("no database")}
 	}
 	if _, err := p.brings("1.1.0"); err != nil {
 		t.Fatal(err)
