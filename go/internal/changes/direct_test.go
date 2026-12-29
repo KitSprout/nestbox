@@ -3,11 +3,13 @@ package changes_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/view"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/settingsfile"
@@ -421,5 +423,52 @@ func TestAModuleWriteDuringAPendingHandEditKeepsItsIDAndBothChanges(t *testing.T
 	w.confirmByCode(p)
 	if !keyCapacity.For(w.o.c.Settings(), "web").Set || !w.o.c.Settings().HasFolder("api") {
 		t.Fatalf("confirming lost one of the changes:\n%s", readFile(t, w.Layout.FolderSettings()))
+	}
+}
+
+// A file with a missing quote changes nothing: the event names the file and the line,
+// no service stops or restarts, the settings are shown as they are in force, and once
+// the quote is there the event closes.
+func TestAMissingQuoteIsNamedByItsLineAndNothingStops(t *testing.T) {
+	t.Parallel()
+	const good = "schema = 2\n\n\n# How often the usage is read.\n[usage]\ninterval = \"20m\"\n\n# Claude Code's version.\n\n[update]\n\nclaude = \"off\" # by hand\n"
+	bad := strings.Replace(good, `"off"`, `"off`, 1)
+	if at := strings.Index(bad, `"off`); strings.Count(bad[:at], "\n") != 11 {
+		t.Fatal("the quote is not missing on line 12")
+	}
+	w := newWorldWith(t, good, &others{spec: true})
+	w.Settle()
+	was := w.Keeper.Services()
+	if len(was) != 2 || was[0].PID == 0 || was[1].PID == 0 {
+		t.Fatalf("the services: %+v", was)
+	}
+
+	writeFile(t, w.Layout.HostSettings(), bad)
+	w.Advance(5 * time.Minute)
+	open := filterCode(w.Events(false), "config_invalid")
+	if len(open) != 1 || !strings.HasPrefix(open[0].What, "host.toml cannot be read (") || !strings.Contains(open[0].What, "line 12") {
+		t.Fatalf("config_invalid: %+v", open)
+	}
+	if now := w.Keeper.Services(); !reflect.DeepEqual(now, was) {
+		t.Errorf("the services were\n%+v\nand are\n%+v", was, now)
+	}
+	text := renderSettings(t, w.show(coretest.Terminal(), view.ShowArgs{}))
+	for _, line := range []string{"usage.interval  = 20m\n", "update.claude  = off\n"} {
+		if !strings.Contains(text, line) {
+			t.Errorf("no %q in\n%s", line, text)
+		}
+	}
+	r := w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "usage.interval", Value: "30m"})
+	if r.OK || r.Error.Code != "config_invalid" || !strings.Contains(r.Error.Message, "line 12") {
+		t.Errorf("a change: %+v %s", r.Error, r.Data)
+	}
+
+	writeFile(t, w.Layout.HostSettings(), good)
+	w.Advance(6 * time.Second)
+	if open := filterCode(w.Events(false), "config_invalid"); len(open) != 0 {
+		t.Errorf("still open with the quote there: %+v", open)
+	}
+	if now := w.Keeper.Services(); !reflect.DeepEqual(now, was) {
+		t.Errorf("the services after it: %+v", now)
 	}
 }

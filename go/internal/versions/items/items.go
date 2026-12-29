@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/decl"
 	"nestbox/internal/logx"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -48,9 +49,9 @@ const (
 	Verified    = "verified"    // on the host, its content the published one
 	Trial       = "trial"       // in use somewhere, to be judged there
 	InUse       = "in_use"
-	Refused     = "refused" // its content failed the verification
-	Bad         = "bad"     // it did not run here
-	Held        = "held"    // it runs, but something stands against its use
+	Refused     = choice.Refused // its content failed the verification
+	Bad         = choice.Bad     // it did not run here
+	Held        = "held"         // it runs, but something stands against its use
 )
 
 // SetAside says that a version stands aside, with the reason.

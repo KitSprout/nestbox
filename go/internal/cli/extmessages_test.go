@@ -80,7 +80,7 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 		if w.refuse != nil {
 			return api.Fail(w.refuse), nil
 		}
-		return reply(extension.APISendReply{ID: "msg-1", Delivery: "waits", Duplicate: w.duplicate})
+		return reply(extension.APISendReply{Schema: extension.APISendSchema, ID: "msg-1", Delivery: "waits", Duplicate: w.duplicate})
 	}
 	return api.Fail(&api.Error{Code: api.CodeUnknownOp, Exit: api.ExitError, Message: "unknown " + req.Op}), nil
 }
@@ -223,7 +223,7 @@ func TestAPISendSendsWithTheExtensionsCredentialAndEndsWithTheCodeItsProgramActs
 	}
 	code, out, _ = send(`{"text": "as JSON", "to": "web", "reply_to": "msg-9", "labels": ["x"]}`, "--json")
 	var reply extension.APISendReply
-	if json.Unmarshal([]byte(out), &reply) != nil || code != 0 || reply.ID != "msg-1" || w.sent[2].To != "web" || w.sent[2].ReplyTo != "msg-9" {
+	if json.Unmarshal([]byte(out), &reply) != nil || code != 0 || reply.Schema != 2 || reply.ID != "msg-1" || w.sent[2].To != "web" || w.sent[2].ReplyTo != "msg-9" {
 		t.Fatalf("JSON: %d %q %+v", code, out, w.sent[2])
 	}
 	env.Environ = func() []string { return nil }
