@@ -1062,6 +1062,8 @@ Sessions of the services, current and earlier.
 
 List the active sessions, or show one; a search filter (--all, --since, --until, --title, --state) searches every session, newest first. CACHE is the time left before the session's prompt cache runs out, estimated from its transcript.
 
+The sessions of the account in use are listed, and those of which nestbox does not know the account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.
+
 STATE says what an active session is doing: working, waiting (for your answer), background (its turn has ended and work it began goes on) or idle; it is unknown while the folder's service is not running, and - for a session opened by hand. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.
 
 Kind: query.
@@ -1098,6 +1100,8 @@ $ nestbox sessions --all --title release
 ### `nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>]`
 
 List the sessions history, newest first; 50 rows unless --limit says otherwise. A row is written when a session's turns, context, state, title or model changed since its last row; CACHE is the time its prompt cache had left at the row's time.
+
+The rows of sessions of another account than the one in use are left out, as in `nestbox sessions`; a line says how many.
 
 nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` turns the record off.
 
@@ -1399,9 +1403,11 @@ Kind: query.
 $ nestbox usage
 ```
 
-### `nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [--login <login>] [-v]`
+### `nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [-v]`
 
 List recorded usage readings, newest first; 50 unless --limit says otherwise.
+
+The readings of the account in use are listed, and those without an account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.
 
 While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the newest recorded interval reading did (the same reason and account) is kept once, until the outcome changes.
 
@@ -1414,7 +1420,6 @@ A list with the columns ID, READ AT, TRIGGER, STATE, FIGURES, and with `-v` LOGI
 | `--since <time>` | only readings from this time or this long ago |
 | `--until <time>` | only readings up to this time or this long ago |
 | `--kind <kind>` | only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped |
-| `--login <login>` | only this account, by the first digits of its id |
 | `-v, --verbose` | add the column LOGIN; with --json every field |
 
 ```console

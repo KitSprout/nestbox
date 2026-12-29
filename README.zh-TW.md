@@ -131,7 +131,7 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 | [`nestbox add <path>`](docs/commands.md#nestbox-add-path---name-name---expires-time---expire-action-action) | 把資料夾加進清單並啟動它的服務 |
 | [`nestbox remove <name>`](docs/commands.md#nestbox-remove-name---now) | 把資料夾移出清單；它的檔案保留 |
 | [`nestbox restart <name>`](docs/commands.md#nestbox-restart-name----all---now) | 等資料夾閒置後重啟它的服務 |
-| [`nestbox sessions`](docs/commands.md#sessions) | 每個進行中的對話，以及它的上下文用量 |
+| [`nestbox sessions`](docs/commands.md#sessions) | 目前使用帳號的每個進行中的對話，以及它的上下文用量 |
 | [`nestbox claude`](docs/commands.md#claude) | 在清單內的資料夾，用這個終端機開啟 Claude Code，並開啟 Remote Control |
 | [`nestbox events`](docs/commands.md#nestbox-events---all) | 需要你處理的事 |
 | [`nestbox changes`](docs/commands.md#nestbox-changes---all) | 等你回答的變更 |

@@ -37,6 +37,14 @@ func TestAHeldFolderNeedingAPersonShowsTheReasonOfItsHold(t *testing.T) {
 	}
 }
 
+// defaultText is the short text of the status.
+func defaultText(t *testing.T, h *coretest.Harness) string {
+	t.Helper()
+	var r status.StatusReply
+	h.Decode(h.Call(coretest.Terminal(), false, status.OpStatus, nil), &r)
+	return r.Text
+}
+
 func TestAWaitingActionShowsWhatItWaitsFor(t *testing.T) {
 	online := &feature{name: "online"}
 	h, _ := start(t, coretest.Options{Folders: []string{"web", "api"}}, online)
@@ -55,6 +63,29 @@ func TestAWaitingActionShowsWhatItWaitsFor(t *testing.T) {
 	}
 	if folder(t, d, core.EntryFolder)["pending_action"] != nil {
 		t.Errorf("the entry waits for nothing: %v", folder(t, d, core.EntryFolder))
+	}
+
+	// Kept busy by a session that no list shows; a hold comes first.
+	const mark = "waits for a session of another account"
+	if text := defaultText(t, h); strings.Contains(text, mark) {
+		t.Errorf("marked before:\n%s", text)
+	}
+	for _, f := range []string{"web", "api", core.EntryFolder} {
+		online.c.Publish(facts.SetOnline(ipc.Folder(f), facts.Verdict{State: "online"}))
+		online.c.Publish(facts.SetBusyUnshown(f, true))
+	}
+	h.Settle()
+	d = getStatus(t, h)
+	web, _ = folder(t, d, "web")["pending_action"].(map[string]any)
+	api, _ = folder(t, d, "api")["pending_action"].(map[string]any)
+	if web["waiting_for"] != "other_account_session" || api["waiting_for"] != "hold" {
+		t.Errorf("web %v, api %v", web, api)
+	}
+	if folder(t, d, core.EntryFolder)["pending_action"] != nil {
+		t.Error("the entry waits, though nothing was asked of it")
+	}
+	if text := defaultText(t, h); strings.Count(text, mark) != 1 || !strings.Contains(text, "held: restart") {
+		t.Errorf("the marks:\n%s", text)
 	}
 }
 

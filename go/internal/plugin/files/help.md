@@ -13,7 +13,7 @@ every other tool is refused.
 - Act: mark an event handled (`events_ack`), restart a folder's service when it is idle (`folder_restart`), check for
   updates of Claude Code and nestbox (`update_run`), renew the login (`login_renew`, `login_renew_code`).
 - Know this session: `whoami` gives its address, title, folder, host, context use and the host's time;
-  `sessions_list` lists the sessions that are active; `address_or_id` shows one, with its context use read now, and
+  `sessions_list` lists the active sessions of the account in use; `address_or_id` shows one, with its context use read now, and
   `all`, `since`, `until`, `state` or `title` search the earlier ones too, ended or in removed folders.
 
 Which tools are offered depends on where you are. Every session offers the same tools, except that the three

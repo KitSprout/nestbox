@@ -69,8 +69,9 @@ func asWritten(t *testing.T, answer []byte) string {
 }
 
 // more are the further replies of a query whose answer has more than one shape:
-// settings about one folder, and a status of which much could not be read.
-var more = map[string][]string{"restart": {"restart-all", "restart-all-idle"}, "settings": {"settings-one"}, "status": {"status-unread"}}
+// settings about one folder, a status of which much could not be read, and a restart that
+// waits for a session that is not listed.
+var more = map[string][]string{"restart": {"restart-all", "restart-all-idle", "restart-all-unshown", "restart-unshown"}, "settings": {"settings-one"}, "status": {"status-unread"}}
 
 // local are the queries whose answer is not made of a reply; tests of the
 // command line hold them to their form.

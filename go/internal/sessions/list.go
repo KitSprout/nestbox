@@ -135,7 +135,14 @@ type cand struct {
 	// follow: a live service session whose transcript the hooks named;
 	// its stored title follows the transcript's latest one.
 	follow bool
+	// unshown: it is of another account than the one in use, so that it is counted
+	// alone.
+	unshown bool
 }
+
+// shown reports whether a session is shown: it is of the account in use, or of which it
+// is is not known.
+func (m *Module) shown(cv *session) bool { return m.c.Facts().OfAccountInUse(cv.organization) }
 
 // lastOf is the time a search places a session at: its last hook signal,
 // else its start.
@@ -159,7 +166,8 @@ func (m *Module) candOf(cv *session) cand {
 		turns := cv.tr.Turns
 		e.Turns = &turns
 	}
-	c := cand{e: e, title: cv.title, last: lastOf(cv), live: live != nil, follow: live != nil && cv.kind == kindService && cv.transcript != ""}
+	c := cand{e: e, title: cv.title, last: lastOf(cv), live: live != nil, follow: live != nil && cv.kind == kindService && cv.transcript != "",
+		unshown: !m.shown(cv)}
 	if r := cv.tr.Context; r != nil {
 		cp := *r
 		c.rec = &cp
@@ -266,6 +274,11 @@ func (m *Module) list(call *core.Call) {
 		badArgs(call, "%v", err)
 		return
 	}
+	core.WithLogin(m.c, call, func() { m.answerList(call, q) })
+}
+
+// answerList answers a list or a search by the account in use now.
+func (m *Module) answerList(call *core.Call, q query) {
 	cands, err := m.selected(q)
 	if err != nil {
 		call.FailErr(err)
@@ -276,15 +289,20 @@ func (m *Module) list(call *core.Call) {
 			Message: fmt.Sprintf("No session has the address or id %q.", q.one)})
 		return
 	}
-	// The rows whose title must be known: every candidate when title words
-	// filter, else the rows that are shown.
-	shown := cands
-	if q.limit > 0 && len(shown) > q.limit && len(q.words) == 0 {
-		shown = shown[:q.limit]
+	if q.one != "" && cands[0].unshown {
+		call.Fail(&api.Error{Code: api.CodeNotFound, Exit: api.ExitError,
+			Message: fmt.Sprintf("The session %q belongs to another account than the one in use.", q.one)})
+		return
 	}
 	var jobs []transcriptJob
-	for i, c := range cands {
-		needed := len(q.words) > 0 || i < len(shown)
+	rows := 0 // those that are shown, before the title words filter
+	for _, c := range cands {
+		// The rows whose title must be known: every candidate when title words
+		// filter, else the rows that are shown.
+		needed := len(q.words) > 0 || !c.unshown && (q.limit == 0 || rows < q.limit)
+		if !c.unshown {
+			rows++
+		}
 		wantTitle := c.title == "" && c.path != "" && needed
 		latest := c.follow && needed
 		ctx := c.path != "" && (q.one != "" || needed && m.noCacheRead(c))
@@ -296,7 +314,6 @@ func (m *Module) list(call *core.Call) {
 		call.Reply(m.listAnswer(call, q, cands, nil))
 		return
 	}
-	call.Later()
 	core.Go(m.c, "sessions.list", listTimeout, jobs, readTranscripts, func(read map[string]transcriptRead, err error) {
 		if err != nil {
 			m.c.Log().WarnErr("sessions.list", logx.Code(err, "transcript_unreadable"),
@@ -320,6 +337,7 @@ func (m *Module) noCacheRead(c cand) bool {
 // limit, and builds the reply: text for a session's tool call.
 func (m *Module) listAnswer(call *core.Call, q query, cands []cand, read map[string]transcriptRead) any {
 	var rows []cand
+	unshown := 0
 	for _, c := range cands {
 		if cv := m.sessions[c.e.ID]; cv != nil && m.takeTitle(cv, read[c.e.ID].latest) {
 			c.title = cv.title
@@ -330,10 +348,14 @@ func (m *Module) listAnswer(call *core.Call, q query, cands []cand, read map[str
 		if !hasWords(c.title, q.words) {
 			continue
 		}
+		if c.unshown {
+			unshown++
+			continue
+		}
 		rows = append(rows, c)
 	}
 	rep := ListReply{Schema: listSchema, Host: m.c.Host(), ObservedAt: m.c.Now().UTC(),
-		Total: len(rows), Sessions: []Entry{}}
+		Total: len(rows), OfOtherAccounts: unshown, Sessions: []Entry{}}
 	if q.limit > 0 && len(rows) > q.limit {
 		rows, rep.Truncated = rows[:q.limit], true
 	}
@@ -519,13 +541,16 @@ func statusEntryOf(cv *session, activity string) statusEntry {
 	return e
 }
 
-// status gives each folder's active sessions.
+// status gives each folder's active sessions that are shown.
 func (m *Module) status(b *statusdoc.Builder) {
 	per := map[string][]statusEntry{}
 	for _, f := range m.c.Facts().Folders() {
 		per[f] = []statusEntry{}
 	}
 	for _, cv := range m.sessions {
+		if !m.shown(cv) {
+			continue
+		}
 		// The status counts the sessions that do something; its folder says why there is
 		// none while the service is not running.
 		does := m.activity(cv)
@@ -545,26 +570,35 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 	if kind != core.ImpactDisable && kind != core.ImpactRemove {
 		return nil
 	}
-	var addrs []string
+	var named []string // the addresses, and without one those that are not shown
+	unshown := 0
 	for _, cv := range m.sessions {
-		if cv.folder == folder {
-			addrs = append(addrs, cv.address)
+		switch {
+		case cv.folder != folder:
+		case m.shown(cv):
+			named = append(named, cv.address)
+		default:
+			unshown++
 		}
 	}
-	if len(addrs) == 0 {
+	all := len(named) + unshown
+	if all == 0 {
 		return nil
 	}
-	slices.Sort(addrs)
+	slices.Sort(named)
+	if unshown > 0 {
+		named = append(named, fmt.Sprintf("%d of another account", unshown))
+	}
 	// A removed folder's sessions stay in the Claude app: Claude Code has no
 	// command that archives a Remote Control session.
-	if len(addrs) == 1 {
-		s := "1 session ends (" + addrs[0] + ")"
+	if all == 1 {
+		s := "1 session ends (" + named[0] + ")"
 		if kind == core.ImpactRemove {
 			s += "; it stays in the Claude app, where it can be archived by hand"
 		}
 		return []string{s}
 	}
-	s := fmt.Sprintf("%d sessions end (%s)", len(addrs), strings.Join(addrs, ", "))
+	s := fmt.Sprintf("%d sessions end (%s)", all, strings.Join(named, ", "))
 	if kind == core.ImpactRemove {
 		s += "; they stay in the Claude app, where they can be archived by hand"
 	}

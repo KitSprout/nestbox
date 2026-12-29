@@ -852,6 +852,10 @@
     "to": "列出進行中的對話，或顯示其中一個；使用搜尋條件（--all、--since、--until、--title、--state）時會搜尋所有對話，最新的在前。CACHE 是對話的提示快取還剩多久，依逐字紀錄估算。"
   },
   "sessions/details/1": {
+    "en": "The sessions of the account in use are listed, and those of which nestbox does not know the account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.",
+    "to": "列出目前使用帳號的對話，以及 Nestbox 不知道屬於哪個帳號的對話。其他帳號的對話會保留，並有一行說明有幾個；換回那個帳號後就會再次列出。"
+  },
+  "sessions/details/2": {
     "en": "STATE says what an active session is doing: working, waiting (for your answer), background (its turn has ended and work it began goes on) or idle; it is unknown while the folder's service is not running, and - for a session opened by hand. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.",
     "to": "STATE 說明進行中的對話在做什麼：working（工作中）、waiting（等你回應）、background（這輪已結束，它開始的工作還在進行）或 idle（閒置）；資料夾的服務沒有執行時則是 unknown（未知），手動開啟的對話則是 -。CONTEXT 是上下文已使用的 token 數，知道上下文視窗大小時，括號內附上所占比例；第一次回覆前顯示 -。提示快取過期後，CACHE 顯示 cold。"
   },
@@ -908,6 +912,10 @@
     "to": "列出對話的歷史，最新的在前；沒有指定 --limit 時列出 50 列。對話的回合數、上下文、狀態、標題或模型與上一列不同時，就寫入新的一列；CACHE 是那一列的時間點，提示快取還剩多久。"
   },
   "sessions history/details/1": {
+    "en": "The rows of sessions of another account than the one in use are left out, as in `nestbox sessions`; a line says how many.",
+    "to": "與 `nestbox sessions` 相同，不列出其他帳號的對話的紀錄，並有一行說明有幾列。"
+  },
+  "sessions history/details/2": {
     "en": "nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` turns the record off.",
     "to": "Nestbox 每隔 `sessions.history_interval` 查看一次進行中的對話；兩次之間改變又變回來的不會記錄。紀錄保留 `sessions.history_retention` 這麼久；`sessions.history` 可以關閉紀錄。"
   },
@@ -1212,6 +1220,10 @@
     "to": "列出記錄下來的用量，最新的在前；沒有指定 --limit 時列出 50 筆。"
   },
   "usage history/details/1": {
+    "en": "The readings of the account in use are listed, and those without an account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.",
+    "to": "列出目前使用帳號的紀錄，以及沒有帳號的紀錄。其他帳號的紀錄會保留，並有一行說明有幾筆；換回那個帳號後就會再次列出。"
+  },
+  "usage history/details/2": {
     "en": "While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the newest recorded interval reading did (the same reason and account) is kept once, until the outcome changes.",
     "to": "`usage.record` 為 true 時（預設如此），每隔 `usage.interval` 保留一筆，保留 `usage.retention` 這麼久。定時讀取的失敗若與最新一筆定時紀錄相同（原因與帳號都相同），只保留一次，直到結果改變。"
   },
@@ -1230,10 +1242,6 @@
   "usage history/options/--kind <kind>": {
     "en": "only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped",
     "to": "只列出含有這種額度的紀錄，名稱與 --json 相同：five_hour、session、weekly_all、weekly_scoped"
-  },
-  "usage history/options/--login <login>": {
-    "en": "only this account, by the first digits of its id",
-    "to": "只列出這個帳號，用它 id 的開頭幾碼指定"
   },
   "usage history/options/-v, --verbose": {
     "en": "add the column LOGIN; with --json every field",

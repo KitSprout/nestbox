@@ -136,8 +136,11 @@ type ListReply struct {
 	Host       string    `json:"host" doc:"this host's name"`
 	ObservedAt time.Time `json:"observed_at" doc:"when this was read"`
 	Truncated  bool      `json:"truncated" doc:"whether rows were left out at the limit"`
-	Total      int       `json:"total" doc:"how many rows match, those left out included"`
-	Sessions   []Entry   `json:"sessions" as:"rows" doc:"the sessions"`
+	Total      int       `json:"total" doc:"how many rows match, those left out at the limit included"`
+	// OfOtherAccounts are those that match and are of another account than the one in
+	// use: nothing else is told of them.
+	OfOtherAccounts int     `json:"of_other_accounts" doc:"how many sessions match and are left out since they are of another account than the one in use; they are not in total"`
+	Sessions        []Entry `json:"sessions" as:"rows" doc:"the sessions"`
 }
 
 // IdentitySchema is the version of the identity's form.
@@ -304,7 +307,9 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: "nestbox sessions --folder notes --since 7d", Doc: "Find a folder's sessions of the last seven days, ended ones included."},
 			{Line: "nestbox sessions --all --title release", Doc: "Search every session by a word of its title."},
 		},
-		Details: "STATE says what an active session is doing: working, waiting (for your answer), background (its turn has ended and " +
+		Details: "The sessions of the account in use are listed, and those of which nestbox does not know the account. Those of " +
+			"another account are kept; a line says how many there are, and they are listed again once their account is in use.\n\n" +
+			"STATE says what an active session is doing: working, waiting (for your answer), background (its turn has ended and " +
 			"work it began goes on) or idle; it is unknown while the folder's service is not running, and - for a session opened " +
 			"by hand. CONTEXT is the tokens in use and, when the window is " +
 			"known, their share of it; it reads - until the first reply. " +
@@ -321,7 +326,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Name: "state", Value: "state", Doc: "only this state: active, ended, archived or folder_removed (repeat it for more)"},
 			{Name: "v", Short: true, Doc: "add the columns MODEL, TURNS, STARTED, FOLDER and ID; with --json every field"}},
 		List: &decl.List{Rows: "sessions", Key: "address", Limit: coredecl.ListRows, LimitArg: true, CutWith: []string{"all", "since", "until", "title", "state"},
-			Empty: "No sessions.",
+			Empty: "No sessions.", Unshown: "sessions",
 			Columns: []decl.Column{{Head: "ADDRESS", Field: "address"}, {Head: "TITLE", Field: "title", Text: true, Repeats: "address"},
 				{Head: "STATE", Field: "activity", Else: "state", Words: noActivity},
 				{Head: "CONTEXT", Field: "context.used_tokens", Count: true, Share: "context.percent", NotRead: "context"},
@@ -335,7 +340,8 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: "nestbox sessions history", Doc: "See how the sessions changed over time.", Output: "sessions-history-100"},
 			{Line: "nestbox sessions history studio/web/3 --since 1d", Doc: "Follow one session over the last day."},
 		},
-		Details: "nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back " +
+		Details: "The rows of sessions of another account than the one in use are left out, as in `nestbox sessions`; a line says how many.\n\n" +
+			"nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back " +
 			"between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` " +
 			"turns the record off.",
 		Synopsis: "nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>]",
@@ -346,7 +352,7 @@ func (*Module) Declare(d *decl.Decl) {
 		Flags: []decl.Flag{{Name: "folder", Value: "name", Doc: "only this folder's sessions"},
 			{Name: "since", Value: "time", Doc: "only rows from this time or this long ago"},
 			{Name: "until", Value: "time", Doc: "only rows up to this time or this long ago"}},
-		List: &decl.List{Rows: "records", Key: "address", Limit: coredecl.ListRows, LimitArg: true, Empty: "No sessions history.",
+		List: &decl.List{Rows: "records", Key: "address", Limit: coredecl.ListRows, LimitArg: true, Empty: "No sessions history.", Unshown: "rows",
 			EmptyFiltered: "No sessions history matches.",
 			EmptyBecause: []decl.EmptyReason{{Member: "recording.on", Value: "false",
 				Line: "No sessions history: recording is off; sessions.history turns it on."}},

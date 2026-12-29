@@ -78,6 +78,8 @@ type world struct {
 	hostText string
 	reads    []bool             // the usage-read notifications, in order
 	accounts []core.AccountRead // those the login was read as
+	// asked is what a query does that has the login read first; nil goes on at once.
+	asked func(answer func())
 	claude
 }
 
@@ -97,6 +99,13 @@ func (w *world) Start(c core.Core) error {
 	if w.login != nil {
 		c.Publish(facts.SetLogin(*w.login))
 	}
+	c.Contribute(core.LoginReader(func(answer func()) {
+		if w.asked == nil {
+			answer()
+			return
+		}
+		w.asked(answer)
+	}))
 	c.Contribute(core.AccountReader(func(*store.Tx) ([]core.AccountRead, error) { return w.accounts, nil }))
 	c.On(core.OnNotify(core.NotifyUsageRead, core.Observe, func(data any) { w.reads = append(w.reads, data.(bool)) }))
 	if path := c.Layout().HostSettings(); w.hostText != "" {

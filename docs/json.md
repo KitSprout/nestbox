@@ -888,10 +888,11 @@ One session that is asked for by its address or its id is given with every field
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
-| `total` | number | by default | how many rows match, those left out included |
+| `total` | number | by default | how many rows match, those left out at the limit included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `observed_at` | time | by default | when this was read |
+| `of_other_accounts` | number | by default | how many sessions match and are left out since they are of another account than the one in use; they are not in total |
 | `rows` | list | by default | the sessions |
 | `rows[].id` | text | by default | the session's id, which it keeps |
 | `rows[].address` | text or null | by default | host/folder/number; null for one opened by hand |
@@ -924,9 +925,10 @@ List the sessions history, newest first.
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
-| `total` | number | by default | how many rows match, those left out included |
+| `total` | number | by default | how many rows match, those left out at the limit included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `of_other_accounts` | number | by default | how many rows match and are left out since their session is of another account than the one in use; they are not in total |
 | `rows` | list | by default | the rows, newest first |
 | `rows[].read_at` | time | by default | when the row was written |
 | `rows[].id` | text | `--verbose` | the session's id |
@@ -1130,7 +1132,7 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `folders[].pending_action` | object or null | by default | what waits until the folder is idle |
 | `folders[].pending_action.action` | text | by default | restart, apply (a change of its start options) or another |
 | `folders[].pending_action.reason` | text or null | by default | why, as a code |
-| `folders[].pending_action.waiting_for` | text | by default | idle, or hold while something keeps the service stopped |
+| `folders[].pending_action.waiting_for` | text | by default | idle, hold while something keeps the service stopped, or other_account_session while a session that is not listed, since it is of another account than the one in use, keeps the folder busy |
 | `folders[].pending_action.since` | time | by default | since when it waits |
 | `folders[].settings_rolled_back` | true or false | by default | whether its service went back to the start options before, the new ones having failed |
 | `folders[].served_elsewhere` | object or null | by default | a Remote Control server that nestbox did not start and that runs in the folder too |
@@ -1145,7 +1147,7 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `folders[].expires.action` | text | by default | what happens then: disable or remove |
 | `folders[].memory_mb` | number or null | by default | the memory its processes use |
 | `folders[].logs_mb` | number or null | by default | the size of its logs |
-| `folders[].sessions` | list | by default | its active sessions |
+| `folders[].sessions` | list | by default | its active sessions, but those of another account than the one in use |
 | `folders[].sessions[].id` | text | by default | the session's id |
 | `folders[].sessions[].address` | text | by default | its address |
 | `folders[].sessions[].title` | text or null | by default | its title |
@@ -1248,9 +1250,10 @@ List recorded usage readings, newest first.
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `host` | text | by default | this host's name |
-| `total` | number | by default | how many rows match, those left out included |
+| `total` | number | by default | how many rows match, those left out at the limit included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `of_other_accounts` | number | by default | how many readings match and are left out since they are of another account than the one in use; they are not in total |
 | `rows` | list | by default | the readings, newest first |
 | `rows[].id` | number | `--verbose` | the reading's number |
 | `rows[].trigger` | text | `--verbose` | record (by the interval) or direct (asked for) |

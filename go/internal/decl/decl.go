@@ -340,6 +340,10 @@ type List struct {
 	// Below gives the paragraphs under the table, made of the answer's rows: what
 	// is too long for a column.
 	Below func(rows []map[string]json.RawMessage) []string
+	// Unshown is what the rows are called in the line under the table that says how
+	// many of another account than the one in use are left out ("sessions"); the
+	// answer has their number in OfOtherAccounts. "" for a list that leaves none out.
+	Unshown string
 	// Footer is a line printed under the table, in the text form only; one
 	// without a text prints none. "<id>" in its text or its arguments stands for
 	// the key of the first row it applies to, so the line names one a reader can
@@ -354,6 +358,10 @@ type List struct {
 	// never travels whole.
 	LimitArg bool
 }
+
+// OfOtherAccounts is the member of a list's answer that counts the rows left out since
+// they are of another account than the one in use.
+const OfOtherAccounts = "of_other_accounts"
 
 // Shown are the columns of the list's text: all of them in the full one.
 func (l *List) Shown(full bool) []Column {
