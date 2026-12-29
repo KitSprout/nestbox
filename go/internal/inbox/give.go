@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/sessions"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/inbox/text"
@@ -207,6 +208,11 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 	at := ms(m.c.Now())
 	m.handed(r.Session, r.ID, at)
 	aside := func(rs []stored.Record, oneLine bool) error {
+		if len(rs) > 0 {
+			if err := tables.DropTold(tx, sessions.Blank, v.address(r.Session)); err != nil {
+				return err
+			}
+		}
 		for _, x := range rs {
 			if err := tables.SetRow(tx, tables.Row{Message: x.ID, Receiver: r.Session, Kind: plan.KindDelivery, Stage: string(plan.Handed), At: at, OneLine: oneLine}); err != nil {
 				return err
