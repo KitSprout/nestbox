@@ -32,6 +32,9 @@ func (st *state) failed(err error) {
 			r.Exit = api.ExitNotAllowed
 		}
 	}
+	if errors.As(err, new(*outcome.Unconfirmed)) {
+		r.Outcome, r.Exit = outcome.NeedsConfirmation, api.ExitNotAllowed
+	}
 	if stop := (*outcome.Stop)(nil); errors.As(err, &stop) {
 		r.Stage, r.Code, r.Detail = switchlog.StageCheck, stop.Code, stop.Detail
 	}

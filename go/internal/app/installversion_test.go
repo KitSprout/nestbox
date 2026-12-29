@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli"
@@ -19,8 +20,10 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/setup"
+	"nestbox/internal/setup/goback"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 )
 
 // Without a stand-in the tests' own build has no key, so that it can install nothing
@@ -115,7 +118,7 @@ esac
 	if err := os.Chmod(exe, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	rest, err := checkExtensions(lay, clock.Real())(ctx, exe)
+	rest, err := checkExtensions(lay, clock.Real())(ctx, exe, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,11 +135,11 @@ esac
 	}
 	putFile(t, lay.DB(), "no database")
 	var unread *setup.ExtensionsUnread
-	if _, err := checkExtensions(lay, clock.Real())(ctx, exe); !errors.As(err, &unread) {
+	if _, err := checkExtensions(lay, clock.Real())(ctx, exe, nil); !errors.As(err, &unread) {
 		t.Errorf("with a database that cannot be read: %v", err)
 	}
 	none := layout.Layout{Home: t.TempDir(), Data: filepath.Join(t.TempDir(), "nestbox")}
-	if rest, err := checkExtensions(none, clock.Real())(ctx, "/no/such/program"); err != nil || len(rest) != 0 {
+	if rest, err := checkExtensions(none, clock.Real())(ctx, "/no/such/program", nil); err != nil || len(rest) != 0 {
 		t.Errorf("without extensions: %v, %v", rest, err)
 	}
 }
@@ -204,5 +207,56 @@ func TestInstallReadsTheExtensionsOfTablesBeforeItsOwn(t *testing.T) {
 		if r := got["notes"]; err != nil || len(got) != 1 || r.Version != "1.2.0" || r.Source.Address != "https://example.com/notes" || r.Unread != "" {
 			t.Errorf("after %d of its migrations: %+v, %v", n, got, err)
 		}
+	}
+}
+
+// A way back goes by the forms of the data that is there, by each saved copy, one whose
+// list cannot be read too, and by the versions in use.
+func TestAWayBackGoesByWhatIsOnTheHost(t *testing.T) {
+	t.Parallel()
+	lay := releaseLocation(t, "0.4.1")
+	linkTo(t, lay, "0.4.1")
+	name := switchlog.NewSet(clock.Real().Now(), "0.4.1")
+	if err := os.MkdirAll(lay.BackupSet(name), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := switchlog.WriteList(lay.BackupSet(name), &switchlog.List{ID: name, Formats: map[string]int{"database": 1}}); err != nil {
+		t.Fatal(err)
+	}
+	torn := switchlog.NewSet(clock.Real().Now(), "0.4.0")
+	putFile(t, filepath.Join(lay.BackupSet(torn), "manifest.json"), "{")
+	in, err := installBack(lay)(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forms := map[string]goback.Form{}
+	for _, f := range in.Forms {
+		forms[f.Name] = f
+	}
+	if d, s := forms["database"], forms["settings"]; d.Have != 1 || !d.InCopy || s.Have != 1 || !s.InCopy || forms["spool"].InCopy {
+		t.Errorf("the forms are %+v", in.Forms)
+	}
+	copies := map[string]goback.Copy{}
+	for _, c := range in.Copies {
+		copies[c.Name] = c
+	}
+	if len(copies) != 2 || copies[name].List == nil || copies[torn].Err == nil {
+		t.Errorf("the copies are %+v", in.Copies)
+	}
+	if _, there := in.InUse.Extensions["mail"]; !there || in.InUse.Nestbox != "0.4.1" || in.InUse.ClaudeCode == "" {
+		t.Errorf("in use are %+v", in.InUse)
+	}
+}
+
+// The answer of an install that needs a yes has the time of the copy.
+func TestAnInstallThatNeedsAYesSaysOfWhenTheCopyIs(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 9, 14, 10, 0, 0, time.UTC)
+	f := installForm(outcome.Report{Outcome: outcome.NeedsConfirmation, CopyAt: at})
+	if f.Outcome != "needs_confirmation" || f.CopyAt == nil || *f.CopyAt != "2026-12-09T14:10:00Z" {
+		t.Errorf("%+v", f)
+	}
+	if f := installForm(outcome.Report{Outcome: outcome.Installed}); f.CopyAt != nil {
+		t.Errorf("%+v", f)
 	}
 }

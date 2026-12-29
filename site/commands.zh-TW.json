@@ -663,6 +663,10 @@
     "en": "Ctrl+C ends install, and the next one goes on from there. Once a change of version has begun to stop or convert something, it goes on by itself and install says so. While install waits for the login, or for a service to come online, Ctrl+C ends that wait alone.",
     "to": "按 Ctrl+C 會結束 install，下次執行會從中斷的地方繼續。更換版本時，一旦開始停止或轉換任何東西，就會自行繼續完成，install 會說明這一點。在等候登入或等候服務上線時，Ctrl+C 只結束這段等候。"
   },
+  "install/details/3": {
+    "en": "With an earlier version than the one in place, --version goes back to it. Where that version does not read the stored data, the newest saved copy that it reads takes the data's place. If anything is lost by it, or an extension does not run there, install lists it and asks first (default no); without a terminal it lists it and changes nothing.",
+    "to": "`--version` 指定的版本比目前的舊時，會退回那個版本。如果它讀不懂目前儲存的資料，就改用它讀得懂的最新一份備份。會遺失資料，或有擴充套件無法在那個版本執行時，install 會先列出來並詢問（預設不退回）；沒有終端機時只列出，不做任何變更。"
+  },
   "install/options/--entry <path>": {
     "en": "the absolute path of the entry's working folder, instead of nestbox-entry beside the data location; given only at install",
     "to": "入口工作資料夾的絕對路徑，取代資料位置旁的 nestbox-entry；只能在安裝時指定"

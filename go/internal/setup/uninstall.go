@@ -303,13 +303,21 @@ func (st *state) removeHandPlugin(ctx context.Context) error {
 			return cmp.Or(err, errors.New("no Claude Code of nestbox's own is there"))
 		}
 	}
-	c, err := st.cfg.Claude(st.claudeExe, st.cfg.claudeEnv())
+	return st.changeHandPlugin(context.WithoutCancel(ctx), st.claudeExe, hand.Turned(false))
+}
+
+// changeHandPlugin brings the plugin in the sessions opened by hand to the state want by
+// the commands of the Claude Code at exe.
+func (st *state) changeHandPlugin(ctx context.Context, exe string, want ccsettings.HandPlugin) error {
+	if exe == "" {
+		return errors.New("no Claude Code of nestbox's own is there")
+	}
+	c, err := st.cfg.Claude(exe, st.cfg.claudeEnv())
 	if err != nil {
 		return err
 	}
 	lay := st.cfg.Layout
-	_, err = ccsettings.HandPluginChange{UserSettings: lay.UserSettings(), Market: lay.PluginMarket(), Run: c.Plugin}.
-		Apply(context.WithoutCancel(ctx), hand.Turned(false))
+	_, err = ccsettings.HandPluginChange{UserSettings: lay.UserSettings(), Market: lay.PluginMarket(), Run: c.Plugin}.Apply(ctx, want)
 	return err
 }
 

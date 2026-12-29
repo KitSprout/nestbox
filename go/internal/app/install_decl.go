@@ -35,7 +35,10 @@ func (installModule) Declare(d *decl.Decl) {
 			"or which line to add to which startup file.\n\n" +
 			"Ctrl+C ends install, and the next one goes on from there. Once a change of version has begun to stop or convert something, " +
 			"it goes on by itself and install says so. While install waits for the login, or for a service to come online, Ctrl+C ends " +
-			"that wait alone.",
+			"that wait alone.\n\n" +
+			"With an earlier version than the one in place, --version goes back to it. Where that version does not read the stored data, " +
+			"the newest saved copy that it reads takes the data's place. If anything is lost by it, or an extension does not run there, install lists " +
+			"it and asks first (default no); without a terminal it lists it and changes nothing.",
 		Synopsis: "nestbox install [--entry <path>] [--version <X.Y.Z>]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
 		Flags: []decl.Flag{{Name: "entry", Value: "path", Doc: "the absolute path of the entry's working folder, " +
 			"instead of nestbox-entry beside the data location; given only at install"},

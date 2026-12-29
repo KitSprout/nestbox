@@ -195,13 +195,16 @@ func Told(lines []Line) []Line {
 	return slices.DeleteFunc(slices.Clone(lines), func(l Line) bool { return !l.Tell })
 }
 
+// FormatSet is the name of the format of a set's list, which goes with its set.
+const FormatSet = "backup_set"
+
 // Formats declares the two files of a switch that other versions read.
 func Formats() []decl.Format {
 	return []decl.Format{
 		{Name: "switch", Label: "the record of the last switch of versions", Where: "state/switch.json", Writes: JournalSchema, Reads: JournalSchema, Look: func(data string) (decl.Found, error) {
 			return schemaIn(layout.Layout{Data: data}.SwitchJournal())
 		}},
-		{Name: "backup_set", Label: "the lists of the saved data", Where: "state/backups/set-*/" + listName, Writes: ListSchema, Reads: ListSchema, Look: lookSets},
+		{Name: FormatSet, Label: "the lists of the saved data", Where: "state/backups/set-*/" + listName, Writes: ListSchema, Reads: ListSchema, Look: lookSets},
 	}
 }
 
@@ -226,7 +229,7 @@ func schemaIn(path string) (decl.Found, error) {
 // lookSets finds the highest form among the lists of the sets.
 func lookSets(data string) (decl.Found, error) {
 	lay := layout.Layout{Data: data}
-	names, err := setNames(lay)
+	names, err := SetNames(lay)
 	var out decl.Found
 	for _, n := range names {
 		f, ferr := schemaIn(filepath.Join(lay.BackupSet(n), listName))

@@ -527,7 +527,7 @@ func TestACheckThatFailsChangesNothing(t *testing.T) {
 func TestAnInstallNamesTheExtensionsThatRest(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
-	m.cfg.CheckExtensions = func(context.Context, string) ([]placing.Resting, error) {
+	m.cfg.CheckExtensions = func(context.Context, string, map[string]string) ([]placing.Resting, error) {
 		return []placing.Resting{{Extension: switchlog.Extension{Name: "notes", Version: "1.2.0", Problems: []string{"interface 1 is not served by this version"}}}}, nil
 	}
 	if _, err := m.change(); err != nil {

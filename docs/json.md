@@ -806,7 +806,7 @@ An install that ran gives this answer also when it failed: exit code 1, 3 when a
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
-| `outcome` | installed, already_installed, needs_login or failed | by default | installed: this version is in place, or its switch is handed on to nestbox's own start; already_installed: nothing was to be done; needs_login: a first install ended without a login, so nestbox does not run yet; failed |
+| `outcome` | installed, already_installed, needs_login, needs_confirmation or failed | by default | installed: this version is in place, or its switch is handed on to nestbox's own start; already_installed: nothing was to be done; needs_login: a first install ended without a login, so nestbox does not run yet; needs_confirmation: going back to an earlier version loses or changes what the message says, and nobody was there to say yes; failed |
 | `version` | text | by default | the version that was installed |
 | `from` | text or null | by default | the version before, where another one was in place |
 | `stage` | text or null | by default | the stage of the change of version that failed, or in which it was handed on: fetch, check, backup, convert, keeper or start |

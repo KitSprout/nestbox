@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/switchlog"
@@ -13,10 +14,11 @@ import (
 
 // How an install ended, as its JSON answer says it.
 const (
-	Installed        = "installed"
-	AlreadyInstalled = "already_installed"
-	Failed           = "failed"
-	NeedsLogin       = "needs_login"
+	Installed         = "installed"
+	AlreadyInstalled  = "already_installed"
+	Failed            = "failed"
+	NeedsLogin        = "needs_login"
+	NeedsConfirmation = "needs_confirmation"
 )
 
 // Report is what an install did. Texts are empty where there is nothing to
@@ -33,8 +35,9 @@ type Report struct {
 	// Extensions are the installed ones that do not run on the version.
 	Extensions []switchlog.Extension
 	NotOnline  []NotOnline
-	Entry      string // the state of the host's entry, where it was read
-	Exit       int    // the command's exit code
+	CopyAt     time.Time // of the saved copy that the data goes back to; zero for none
+	Entry      string    // the state of the host's entry, where it was read
+	Exit       int       // the command's exit code
 }
 
 // NotOnline is a folder whose service was online when the switch began and
@@ -69,6 +72,14 @@ type After struct {
 }
 
 func (e *Own) Error() string { return "the install goes on with " + e.Exe }
+
+// Unconfirmed is an install that goes back to an earlier version, which nobody was there
+// to say yes to.
+type Unconfirmed struct{ From, To string }
+
+func (e *Unconfirmed) Error() string {
+	return fmt.Sprintf("going back from nestbox %s to %s needs your yes: run this in a terminal. Nothing was changed", e.From, e.To)
+}
 
 // Stop is an install that ends before it writes anything, since this host is not one
 // it can install on as it stands.
@@ -192,6 +203,10 @@ var StageBegins = map[string]string{
 	switchlog.StageKeeper:   "Changing to nestbox %s; all services restart...",
 	switchlog.StageStart:    "Starting nestbox %s...",
 }
+
+// RestoreBegins are the lines that differ where a saved copy of the stored data is put
+// back.
+var RestoreBegins = map[string]string{switchlog.StageConvert: "Putting the saved copy of the data back for nestbox %s..."}
 
 // WaitWords is the line that says what a switch waits for, "" for nothing.
 func WaitWords(j *switchlog.Journal) string {
