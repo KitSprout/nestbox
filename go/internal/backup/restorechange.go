@@ -48,6 +48,9 @@ type restoreDetails struct {
 	Missing     []string `json:"missing,omitempty"`
 	Clash       []string `json:"clash,omitempty"` // files whose place a newer backup has another use for
 
+	// Replaces are the files that it was stated to replace, whatever became of them.
+	Replaces []string `json:"replaces,omitempty"`
+
 	Stamp   string   `json:"stamp,omitempty"`   // what the names of the files kept end with, once it began
 	Left    []string `json:"left,omitempty"`    // sessions in progress by then, left out too
 	Written []string `json:"written,omitempty"` // the targets that hold the backup's files since
@@ -338,6 +341,11 @@ func (m *Module) planRestore(r change.PlanRequest) (change.Plan, error) {
 		return change.Plan{}, refuse("The backups hold no files of " + d.What + "; nestbox folders lists the folders.")
 	case same == len(d.Items):
 		return change.Plan{}, refuse(fmt.Sprintf("All %d backed-up files of %s are already in place with the backup's content.", same, d.What))
+	}
+	for _, it := range d.Items {
+		if it.replaces() {
+			d.Replaces = append(d.Replaces, it.Target)
+		}
 	}
 	folder := a.Folder
 	for _, r := range rows {

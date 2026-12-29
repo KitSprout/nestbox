@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/textfmt"
 )
@@ -75,7 +76,11 @@ func (m *Module) restoreText(a RestoreContent, d restoreDetails) (what, sentence
 	if len(d.Items) == 1 {
 		lines = append(lines, "File: "+m.targetText(d.Items[0]))
 	} else {
-		lines = append(lines, labelled("File replaced", replaced)...)
+		named := labelled("File replaced", replaced)
+		if len(replaced) > namedMax {
+			named[namedMax] += "; 'nestbox changes show " + change.ThisChange + "' lists them all"
+		}
+		lines = append(lines, named...)
 	}
 	if len(replaced) > 0 {
 		lines = append(lines, "Replaced: each file there is kept, with "+preRestore+"<time> added to its name")
@@ -145,6 +150,22 @@ func nameOf(a RestoreContent, d restoreDetails) string {
 func readRestore(r confirm.Record) (a RestoreContent, d restoreDetails, ok bool) {
 	ok = json.Unmarshal([]byte(r.Content), &a) == nil && json.Unmarshal([]byte(r.Details), &d) == nil && len(d.Items) > 0
 	return a, d, ok
+}
+
+// restoreReplaces are the files that a restore was stated to replace. One that a
+// version before planned has them among its items alone.
+func restoreReplaces(r confirm.Record) []string {
+	_, d, _ := readRestore(r)
+	if d.Replaces != nil {
+		return d.Replaces
+	}
+	var out []string
+	for _, it := range d.Items {
+		if it.replaces() {
+			out = append(out, it.Target)
+		}
+	}
+	return out
 }
 
 // restoredOutcome is the result line of a confirmed restore: what it restored and

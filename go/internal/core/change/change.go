@@ -119,8 +119,15 @@ type Kind struct {
 	// applied waits for ("notes will be removed when it is idle."); ""
 	// when it says nothing.
 	Waiting func(r confirm.Record) string
-	module  string
+	// Replaces, when set, gives every file that a change replaces, or was to: its text
+	// can name the first ones alone.
+	Replaces func(r confirm.Record) []string
+	module   string
 }
+
+// ThisChange stands in a plan's rows for the id of the change, which it gets once it
+// is planned.
+const ThisChange = "\x00id\x00"
 
 // PlanRequest is what Plan gets.
 type PlanRequest struct {
@@ -378,6 +385,8 @@ type (
 		WaitsFor string `json:"waits_for,omitempty" doc:"the change that has to be applied or ended before this one is"`
 		Output   string `json:"output,omitempty" doc:"the file that holds the output of an extension's preparation"`
 		Diff     string `json:"diff,omitempty" doc:"the lines that change in Claude Code's files"`
+		// Replaces are paths, whole.
+		Replaces []string `json:"replaces,omitempty" doc:"every file that a restore replaces, or was to; null for another change" is:"list of text or null"`
 	}
 	// Changed is the JSON of a command that makes or answers a change.
 	Changed struct {
@@ -680,6 +689,10 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 	r := confirm.Record{ID: id, Kind: p.Kind, Target: plan.Target, Targets: plan.Targets, Folder: plan.Folder}
 	if len(r.Targets) == 0 {
 		r.Targets = []confirm.Target{{File: p.Kind + ":" + plan.Target}}
+	}
+	plan.Lines = slices.Clone(plan.Lines)
+	for i, l := range plan.Lines {
+		plan.Lines[i] = strings.ReplaceAll(l, ThisChange, id)
 	}
 	var replaced []confirm.Record
 	if plan.NeedsConfirm {
@@ -1310,6 +1323,9 @@ func (s *Service) row(r confirm.Record) RecordReply {
 	out.AskedByAddress, out.ConfirmedByAddress = s.addressOf(r.AskedBy), s.addressOf(r.ConfirmedBy)
 	if o, ok := s.waitsFor(r); ok {
 		out.WaitsFor, out.Reason = o.ID, s.waitText(o)
+	}
+	if k := s.kinds[r.Kind]; k.Replaces != nil {
+		out.Replaces = k.Replaces(r)
 	}
 	return out
 }

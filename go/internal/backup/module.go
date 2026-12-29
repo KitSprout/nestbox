@@ -95,7 +95,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpBackup, m.stateOp)
 	c.Handle(OpBackupNow, m.nowOp)
 	c.Changes().Register(change.Kind{Name: KindRestore, Prepare: m.prepareRestore, Plan: m.planRestore, Apply: m.applyRestore,
-		Outcome: m.restoredOutcome, Waiting: restoreWaiting, Instead: m.restoreInstead})
+		Outcome: m.restoredOutcome, Waiting: restoreWaiting, Instead: m.restoreInstead, Replaces: restoreReplaces})
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { m.arm() }))
 	c.On(core.OnFact(facts.FactSwitch, core.Act, func(facts.Change) { m.goOn() }))

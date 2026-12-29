@@ -236,22 +236,73 @@ func TestARestoreInTheEntryTakesItsThreeFieldsAlone(t *testing.T) {
 	}
 }
 
-func TestARestoreOfManyFilesNamesTenAndSaysHowManyMore(t *testing.T) {
-	r := newRestoring(t, 13)
+// The statement names ten files at most and says where all of them are; the change
+// has them all, whoever asked and whatever becomes of it.
+func TestARestoreOfManyFilesNamesTenAndTheChangeNamesAll(t *testing.T) {
+	for _, n := range []int{10, 11, 40} {
+		for name, ask := range map[string]func(*restoring) api.Response{
+			"in the entry":  func(r *restoring) api.Response { return r.inEntry(backup.RestoreContent{Folder: "web"}) },
+			"at a terminal": func(r *restoring) api.Response { return r.atTerminal(backup.RestoreContent{Folder: "web"}) },
+		} {
+			t.Run(fmt.Sprintf("%d %s", n, name), func(t *testing.T) {
+				r := newRestoring(t, n)
+				all := slices.Sorted(slices.Values(r.transcripts))
+				for _, tr := range all {
+					write(t, tr, "newer\n")
+				}
+				shown := func(id, state string) {
+					t.Helper()
+					var c change.RecordReply
+					r.h.Decode(r.h.Call(coretest.Other(), false, coredecl.OpShow, change.IDArgs{ID: id}), &c)
+					if c.State != state || !slices.Equal(c.Replaces, all) {
+						t.Errorf("%s, want %s; it has %d files: %q", c.State, state, len(c.Replaces), c.Replaces)
+					}
+				}
+				p := r.proposed(ask(r))
+				shown(p.ID, "pending")
+				if named := strings.Count(p.Statement, "\nFile replaced: ~/"); named != 10 {
+					t.Errorf("%d are named:\n%s", named, p.Statement)
+				}
+				more := fmt.Sprintf("\nFile replaced: %d more; 'nestbox changes show %s' lists them all\n", n-10, p.ID)
+				if strings.Contains(p.Statement, more) != (n > 10) || strings.Contains(p.Statement, " more") != (n > 10) {
+					t.Errorf("the statement:\n%s", p.Statement)
+				}
+				rejected := r.proposed(ask(r))
+				r.h.Call(coretest.Terminal(), true, coredecl.OpReject, change.IDArgs{ID: rejected.ID})
+				shown(rejected.ID, "rejected")
+
+				failing := r.proposed(ask(r))
+				write(t, all[0], "newest\n")
+				r.confirmed(failing.ID)
+				shown(failing.ID, "failed")
+
+				p = r.proposed(ask(r))
+				if a := r.h.Confirm("s1", p.ID); !a.OK { // the question's text is the change's
+					t.Fatalf("confirm: %+v", a.Error)
+				}
+				r.h.Settle()
+				shown(p.ID, "applied")
+				if kept := len(r.beside()); kept != n {
+					t.Errorf("%d files are kept", kept)
+				}
+			})
+		}
+	}
+}
+
+// The files of a session that came into progress since are left out, and were stated.
+func TestAChangeNamesTheFilesThatWereStated(t *testing.T) {
+	r := newRestoring(t, 2)
 	for _, tr := range r.transcripts {
 		write(t, tr, "newer\n")
 	}
 	p := r.proposed(r.inEntry(backup.RestoreContent{Folder: "web"}))
-	if n := strings.Count(p.Statement, "\nFile replaced: ~/"); n != 10 || !strings.Contains(p.Statement, "\nFile replaced: 3 more\n") ||
-		!strings.HasPrefix(p.Statement, "Restore folder web (14 files) to its original place and replace 13 files there.\n") {
-		t.Errorf("%d are named:\n%s", n, p.Statement)
-	}
-	st := r.confirmed(p.ID)
-	if !strings.HasPrefix(st.Outcome, "web is restored to its original place. The 13 files it replaced are kept beside the restored ones, with .pre-restore-") {
-		t.Errorf("the result: %s", st.Outcome)
-	}
-	if n := len(r.beside()); n != 13 {
-		t.Errorf("%d files are kept", n)
+	r.state("w1", true)
+	r.confirmed(p.ID)
+	var c change.RecordReply
+	r.h.Decode(r.h.Call(coretest.Other(), false, coredecl.OpShow, change.IDArgs{ID: p.ID}), &c)
+	if !slices.Equal(c.Replaces, r.transcripts) {
+		t.Errorf("%q", c.Replaces)
 	}
 }
 
