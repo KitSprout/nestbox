@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"nestbox/internal/clock"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/switchlog"
 )
@@ -62,6 +64,7 @@ func TestAPackageThatRunsInstallOfTheSameVersionStartsNothing(t *testing.T) {
 		t.Helper()
 		again(when, want)
 		first := p.files()
+		_ = clock.Sleep(t.Context(), realClock, 1100*time.Millisecond) // records have their time in seconds
 		again(when+", once more", want)
 		second := p.files()
 		if !maps.Equal(first, second) {
@@ -95,7 +98,11 @@ func TestAPackageThatRunsInstallOfTheSameVersionStartsNothing(t *testing.T) {
 	if err := os.WriteFile(env, []byte(strings.Replace(string(was), "export ", "export BROKEN=1 ", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	again("with files missing or changed", inPlace)
+	again("with a file changed", inPlace)
+	if err := os.Remove(env); err != nil {
+		t.Fatal(err)
+	}
+	again("with files missing", inPlace)
 	if now, err := os.ReadFile(env); err != nil || string(now) != string(was) {
 		t.Errorf("the keeper's file is not put back: %v\n%s", err, now)
 	}

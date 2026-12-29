@@ -93,10 +93,8 @@ func runSystemService(ctx context.Context, st *state) error {
 	running, err := p.Running(ctx)
 	st.wasRunning = err == nil && running
 	if st.platformStarts {
-		for _, f := range p.Files(spec) { // what the supervisor's script starts nestbox by
-			if err := fsx.WriteFile(f.Path, f.Content, cmp.Or(f.Mode, 0o644)); err != nil {
-				return err
-			}
+		if err := st.placeDefinition(spec); err != nil {
+			return err
 		}
 	} else if err := p.Install(ctx, spec); err != nil {
 		return err
@@ -120,6 +118,16 @@ func runSystemService(ctx context.Context, st *state) error {
 			continue // the boot system service is not on
 		}
 		if err := st.rec.Put(ctx, sysservice.BootFileRow(f.Path), sysservice.Hash(f.Content)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// placeDefinition writes what a package's supervisor starts nestbox by, and starts nothing.
+func (st *state) placeDefinition(spec sysservice.Spec) error {
+	for _, f := range st.cfg.Platform.Files(spec) {
+		if err := fsx.WriteFile(f.Path, f.Content, cmp.Or(f.Mode, 0o644)); err != nil {
 			return err
 		}
 	}

@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -14,7 +15,10 @@ import (
 	"nestbox/internal/placing"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/reach"
+	"nestbox/internal/setup/records"
+	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/sysservice"
 )
 
 // ctrlC gives a function that is one Ctrl+C at the install of m. It returns once
@@ -393,34 +397,82 @@ func TestAFailedInstallNamesACommandThatIsFound(t *testing.T) {
 	}
 }
 
+// inPackage is a host on which nestbox was installed and a package's own supervisor
+// starts it, which has not done so yet; its login has ended, and none can be begun.
+func inPackage(t *testing.T) (m *host, definition string) {
+	t.Helper()
+	m = newHost(t, layout.Linux)
+	m.warden.version = "1.0.0"
+	m.mustRun()
+	m.loggedOutNow()
+	m.claude.session, m.sh.loaded, m.sh.calls, m.cfg.Platform = nil, false, nil, supervised{m.cfg.Platform}
+	return m, m.cfg.Platform.Files((&state{cfg: m.cfg}).systemServiceSpec())[0].Path
+}
+
 // Where a package's own supervisor starts nestbox, an install of the version in place
 // starts nothing and begins no login. It puts back the file that the supervisor's script
 // reads, and records nothing anew.
 func TestAnInstallOfTheVersionInPlaceInAPackageLeavesTheStartToThePlatform(t *testing.T) {
 	t.Parallel()
-	m := newHost(t, layout.Linux)
-	m.warden.version = "1.0.0"
-	m.mustRun()
-	m.loggedOutNow()
-	m.claude.session, m.sh.loaded, m.cfg.Platform = nil, false, supervised{m.cfg.Platform}
-	file := m.cfg.Platform.Files((&state{cfg: m.cfg}).systemServiceSpec())[0]
-	was, err := os.ReadFile(file.Path)
+	for name, spoil := range map[string]func(m *host, file string){
+		"whole":           func(*host, string) {},
+		"changed by hand": func(m *host, file string) { m.write(file, "x") },
+		"gone": func(m *host, file string) {
+			if err := os.Remove(file); err != nil {
+				m.t.Fatal(err)
+			}
+		},
+		"no records": func(m *host, _ string) {
+			if err := errors.Join(os.Remove(m.lay.DB()), os.RemoveAll(m.lay.DBBackups())); err != nil {
+				m.t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, file := inPackage(t)
+			was, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			spoil(m, file)
+			for range 2 {
+				r, err := m.installs()
+				m.wantEnd(r, err, ended{outcome.AlreadyInstalled, 0, "nestbox is already installed; the platform starts it.", ""})
+			}
+			if now, _ := os.ReadFile(file); string(now) != string(was) {
+				t.Errorf("the file that nestbox is started by is\n%s\nwant\n%s", now, was)
+			}
+			for _, verb := range []string{"start", "restart", "stop", "enable", "daemon-reload"} {
+				if m.sh.count("systemctl --user "+verb) != 0 {
+					t.Errorf("install told the supervisor something itself: %v", m.sh.calls)
+				}
+			}
+			if m.sh.loaded {
+				t.Error("install started nestbox")
+			}
+		})
+	}
+}
+
+// What only looks like it: a first install that was ended before nestbox had started is
+// gone on with, and beside a nestbox that runs the entry is looked at.
+func TestAnInstallInAPackageStartsWhatNeverStartedAndLooksAtWhatRuns(t *testing.T) {
+	t.Parallel()
+	m, _ := inPackage(t)
+	m.claude.statuses, m.claude.asked = []claudecli.Auth{loggedIn}, 0
+	db, err := store.Open(m.lay, store.Options{Reader: 1, Version: "1.0.0", Clock: m.clk})
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.write(file.Path, "changed by hand")
-	m.sh.calls = nil
+	if err := errors.Join((records.Table{DB: db, Clk: m.clk}).Delete(context.Background(), stepSystemService, sysservice.SpecRow, stepEntry, stepShortcut, rowSetupComplete), db.Close()); err != nil {
+		t.Fatal(err)
+	}
 	r, err := m.installs()
-	m.wantEnd(r, err, ended{outcome.AlreadyInstalled, 0, "nestbox is already installed; the platform starts it.", ""})
-	if now, _ := os.ReadFile(file.Path); string(now) != string(was) {
-		t.Errorf("the file that nestbox is started by is\n%s\nwant\n%s", now, was)
+	m.wantEnd(r, err, ended{outcome.Installed, 0, "nestbox is installed. " + saysEntryOnline, ""})
+	if !m.sh.loaded {
+		t.Error("nobody starts nestbox")
 	}
-	for _, verb := range []string{"start", "restart", "stop", "enable", "daemon-reload"} {
-		if m.sh.count("systemctl --user "+verb) != 0 {
-			t.Errorf("install told the supervisor something itself: %v", m.sh.calls)
-		}
-	}
-	if m.sh.loaded {
-		t.Error("install started nestbox")
-	}
+	r, err = m.installs()
+	m.wantEnd(r, err, ended{outcome.AlreadyInstalled, 0, "nestbox is already installed. The entry is online.", ""})
 }

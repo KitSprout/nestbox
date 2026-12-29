@@ -17,12 +17,14 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/program"
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
 
@@ -337,7 +339,7 @@ func (st *state) rerun(ctx context.Context, loaded bool, asked error) (ended boo
 		st.cfg.Log.WarnErr("install.running", asked, "the running nestbox version could not be read")
 		st.unread = asked
 	}
-	st.platformStarts = !loaded && st.cfg.Platform.Supervised() && st.registered()
+	st.platformStarts = !loaded && st.cfg.Platform.Supervised() && st.wasSetUp()
 	if st.pending == "" {
 		return false, nil
 	}
@@ -346,8 +348,14 @@ func (st *state) rerun(ctx context.Context, loaded bool, asked error) (ended boo
 		if err != nil {
 			return false, err
 		}
+		if !st.registered() {
+			if err := st.placeDefinition(st.systemServiceSpec()); err != nil {
+				return false, err
+			}
+		}
 		st.report.From = j.From
 		st.leftToPlatform(j)
+		st.report.Stage = switchlog.StageKeeper // also where a keeper had begun to start it
 		return true, nil
 	}
 	st.ran, st.switched, st.wereOnline = true, true, []string{reach.EntryShort}
@@ -1190,6 +1198,17 @@ func (st *state) startNew(ctx context.Context, j *switchlog.Journal) (ended bool
 func (st *state) registered() bool {
 	files := st.cfg.Platform.Files(st.systemServiceSpec())
 	return len(files) > 0 && fileExists(files[0].Path)
+}
+
+// wasSetUp says whether an install before got as far as starting nestbox, by what it
+// recorded then: the definition alone is there too where that start was refused. Where
+// all records are lost the definition says it.
+func (st *state) wasSetUp() bool {
+	if _, started, err := entryplace.Row(st.cfg.Layout, st.cfg.Reader, sysservice.SpecRow); err == nil && started {
+		return true
+	}
+	_, begun, err := entryplace.Row(st.cfg.Layout, st.cfg.Reader, stepCopy)
+	return (err != nil || !begun) && st.registered()
 }
 
 // handedOn is the result of an install in a session: the service it runs in
