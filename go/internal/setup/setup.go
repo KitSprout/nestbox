@@ -314,6 +314,10 @@ type state struct {
 	// restartLast: install runs inside the system service, so the restart
 	// it needs, which ends install too, waits until everything is recorded.
 	restartLast bool
+	// platformStarts: this version is in place where a package's own supervisor starts
+	// nestbox, which does not run yet: the steps put back what is missing, and starting
+	// it, the login and the entry are left to what comes after install.
+	platformStarts bool
 	// unread is why the running warden could not be asked for its version.
 	unread error
 	// spec is the system service Spec this run works from, once decided.
@@ -610,8 +614,10 @@ func (st *state) runStep(ctx context.Context, s step) error {
 		} else if err != nil {
 			return err
 		}
-		if err := st.rec.Put(ctx, s.name, "done"); err != nil {
-			return err
+		if !done || !s.always { // one that runs each time is recorded once
+			if err := st.rec.Put(ctx, s.name, "done"); err != nil {
+				return err
+			}
 		}
 		st.cfg.Log.Info("install.step", "an install step finished", "step", s.name, "result", "done")
 	}
