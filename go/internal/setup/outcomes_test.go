@@ -11,7 +11,9 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/placing"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
 )
 
@@ -45,7 +47,7 @@ func (m *host) loggedOutNow() {
 
 // atCall is a warden at whose requests something happens.
 type atCall struct {
-	Warden
+	reach.Warden
 	does func(req api.Request)
 }
 
@@ -270,7 +272,7 @@ func TestHowAnInstallEndsWhereNestboxWasInPlace(t *testing.T) {
 
 // pressing is a warden at whose requests, once at is set, something happens.
 type pressing struct {
-	Warden
+	reach.Warden
 	at func()
 }
 
@@ -300,7 +302,7 @@ func TestWhatCtrlCDoesToASwitch(t *testing.T) {
 		result  string // of the journal; "" for none, or no journal
 	}{
 		"at the check": {func(m *host, press func()) {
-			m.cfg.CheckExtensions = func(context.Context) ([]switchlog.Extension, error) { press(); return nil, nil }
+			m.cfg.CheckExtensions = func(context.Context, string) ([]placing.Resting, error) { press(); return nil, nil }
 		}, ended{outcome.Failed, api.ExitError, cancelled, ""}, "1.0.0", ""},
 		"as the program is placed": {func(m *host, press func()) {
 			m.cfg.WritePlugin = func(string, string, string) error { press(); return nil }
@@ -362,7 +364,7 @@ func TestWhatCtrlCDoesToASwitch(t *testing.T) {
 
 // waitsFor is a warden that has a backup under way.
 type waitsFor struct {
-	Warden
+	reach.Warden
 	press func()
 }
 

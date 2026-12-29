@@ -77,6 +77,9 @@ func (m *Part) endWaiting() {
 func (m *Part) modeChanged() {
 	was := m.wasOff
 	if m.wasOff = m.off(); m.wasOff && !was {
+		if !m.mayProceed() { // the keeper no longer waits for idle folders alone
+			m.c.Resolve(codeKeeperDelayed, "", "")
+		}
 		m.endWaiting()
 		m.closeClash(func(events.Event) bool { return true })
 		// What the last check found is no longer followed; one that update run

@@ -35,12 +35,15 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/placing"
 	"nestbox/internal/proc"
+	"nestbox/internal/releases"
 	"nestbox/internal/setup/ctrlc"
 	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/prompt"
 	"nestbox/internal/setup/purging"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/records"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
@@ -120,7 +123,7 @@ type Config struct {
 
 	// Warden is the running warden, which install asks about the entry. The
 	// real one is that of the package socket.
-	Warden Warden
+	Warden reach.Warden
 	// AddWait is how long install waits for the entry to come online: the
 	// value of the setting for a new folder's wait.
 	AddWait time.Duration
@@ -167,9 +170,21 @@ type Config struct {
 	// FreeSpace is the free space of the disk that holds path; nil: the
 	// system's answer.
 	FreeSpace func(path string) (int64, error)
-	// CheckExtensions names the installed extensions that this version cannot
+	// CheckExtensions names the installed extensions that the program exe cannot
 	// run; nil: none is named.
-	CheckExtensions func(ctx context.Context) ([]switchlog.Extension, error)
+	CheckExtensions func(ctx context.Context, exe string) ([]placing.Resting, error)
+
+	// Target is the version given by --version, "" for the running program. Releases
+	// is the site it is fetched from, an error with a code where none can be used;
+	// FormsFor is Forms for a program that reads up to the forms in reads; ReadExe
+	// has a fetched program say what it is, nil: placing.ReadExe.
+	Target   string
+	Releases func() (*releases.Source, error)
+	FormsFor func(ctx context.Context, reads map[string]int) (DataForms, error)
+	ReadExe  func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error)
+	// After is what the install of another program did before it went on with this one;
+	// nil for none.
+	After *outcome.After
 
 	// KeeperProcs reads which processes the keeper's state names; nil: none.
 	KeeperProcs func() stopping.KeeperProcs
@@ -247,6 +262,10 @@ type state struct {
 	during, recordsGone bool
 	saidWait            bool      // the wait for a switch was said
 	untaken             time.Time // when a switch that nobody drove was seen first
+	// target is the release that this install fetched; nil for the running program,
+	// whose version is program0.
+	target   *published
+	program0 string
 	// over is the switch that waits for idle folders and whose place this install's
 	// takes; nil for none.
 	over *waiting
@@ -369,7 +388,7 @@ func steps() []step {
 func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
 	cfg.defaults()
 	cfg.Err = &ctrlc.Writer{W: cfg.Err}
-	st := &state{cfg: cfg, lines: prompt.New(cfg.In), out: cfg.Out, warn: cfg.Err}
+	st := &state{cfg: cfg, program0: cfg.Version, lines: prompt.New(cfg.In), out: cfg.Out, warn: cfg.Err}
 	st.report = outcome.Report{Version: cfg.Version}
 	defer st.program().DropOwn()
 	keys, stop := ctrlc.Watch(cfg.CtrlC)
@@ -378,6 +397,9 @@ func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
 	ctx, st.all = keys.Context(ctx)
 	defer st.all.End()
 	err := st.byName(st.install(ctx))
+	if own := (*outcome.Own)(nil); errors.As(err, &own) {
+		return st.report, own
+	}
 	if err != nil {
 		if st.failed(err); st.report.Log != "" {
 			st.showLog(st.report.Log)
@@ -416,6 +438,12 @@ func (st *state) install(ctx context.Context) (err error) {
 			st.cfg.Log = logx.New(sink, st.cfg.Clock, nil, "setup")
 		}
 	}
+	if err := st.aim(ctx); err != nil {
+		if sw := (*outcome.SwitchError)(nil); ctx.Err() != nil && (!errors.As(err, &sw) || sw.Code != switchlog.CodeCancelled) {
+			return interrupted(steps()[0])
+		}
+		return err
+	}
 	cfg := st.cfg
 	cfg.Log.Info("install.start", "install started", "version", cfg.Version, "data", lay.Data)
 	ended, err := st.changeVersion(ctx)
@@ -429,6 +457,10 @@ func (st *state) install(ctx context.Context) (err error) {
 	if err != nil || ended {
 		return err
 	}
+	if st.target != nil {
+		return st.goesOver()
+	}
+	st.after()
 	if later || st.switched {
 		// A database that was lost has its records back only now.
 		if entry, err = st.chooseEntry(); err != nil {
@@ -451,7 +483,8 @@ func (st *state) install(ctx context.Context) (err error) {
 		return fmt.Errorf("preparing the database failed: %w", err)
 	}
 	st.rec = records.Table{DB: db, Clk: cfg.Clock}
-	if err := st.setUpEntry(ctx, entry); ctx.Err() != nil {
+	st.cfg.Layout.Entry = entry.Place.Path
+	if err := st.theEntry().SetUp(ctx, entry); ctx.Err() != nil {
 		return interrupted(step{text: "setting up the entry's working folder"})
 	} else if err != nil {
 		return fmt.Errorf("setting up the entry's working folder failed: %w", err)
@@ -481,8 +514,9 @@ func (st *state) install(ctx context.Context) (err error) {
 	return st.conclude(ctx, !st.ran && said.N == 0 && told.N == 0)
 }
 
-// installCommand is the command as the errors of install name it.
-var installCommand = regexp.MustCompile(`\bnestbox install\b`)
+// installCommand is the command as the errors of install name it, with a version where
+// they name one, and "run " where they ask for it again.
+var installCommand = regexp.MustCompile(`(\brun )?\bnestbox install\b( --version)?`)
 
 // said is an error in other words.
 type said struct {
@@ -494,13 +528,19 @@ func (e *said) Error() string { return e.text }
 func (e *said) Unwrap() error { return e.err }
 
 // byName has err name a command that can be typed: the link is the last step, so
-// before that nestbox is run by its path.
+// before that nestbox is run by its path. An install that was to bring a release is run
+// again for it.
 func (st *state) byName(err error) error {
 	exe := st.typed()
-	if err == nil || exe == "nestbox" {
+	if err == nil || exe == "nestbox" && st.cfg.Target == "" {
 		return err
 	}
-	return &said{installCommand.ReplaceAllLiteralString(err.Error(), exe+" install"), err}
+	return &said{installCommand.ReplaceAllStringFunc(err.Error(), func(cmd string) string {
+		if st.cfg.Target != "" && strings.HasPrefix(cmd, "run ") && !strings.HasSuffix(cmd, "--version") {
+			cmd += " --version " + st.cfg.Target
+		}
+		return strings.Replace(cmd, "nestbox", exe, 1)
+	}), err}
 }
 
 // interrupted is the error of an install that was ended at a step.

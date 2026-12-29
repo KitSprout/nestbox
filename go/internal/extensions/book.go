@@ -85,14 +85,7 @@ func (f files) Clashes(words []string) []string {
 func (f files) Found() []installed.Found {
 	var out []installed.Found
 	for _, x := range f.read("", nil) {
-		e := installed.Found{Name: x.Name, Version: x.Record.Version, Dir: x.Dir, Problem: x.Problem}
-		if x.Record.Source.Kind == extension.FromFolder {
-			e.InPlace = x.Record.Source.Address
-			if x.Manifest != nil {
-				e.Version = x.Manifest.Version
-			}
-		}
-		out = append(out, e)
+		out = append(out, installed.Found(x.Found()))
 	}
 	return out
 }

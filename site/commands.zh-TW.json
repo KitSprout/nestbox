@@ -667,6 +667,10 @@
     "en": "the absolute path of the entry's working folder, instead of nestbox-entry beside the data location; given only at install",
     "to": "入口工作資料夾的絕對路徑，取代資料位置旁的 nestbox-entry；只能在安裝時指定"
   },
+  "install/options/--version <X.Y.Z>": {
+    "en": "fetch this release from GitHub, verify it and install it, instead of the program that runs",
+    "to": "從 GitHub 下載這個版本，驗證後安裝，而不是安裝正在執行的程式"
+  },
   "install/examples/1": {
     "en": "Set up nestbox on this host.",
     "to": "在這台主機設定 Nestbox。"
@@ -674,6 +678,10 @@
   "install/examples/2": {
     "en": "Use a folder of your own for the entry and keep the CLAUDE.md it has.",
     "to": "用你自己的資料夾當入口，並保留裡面的 CLAUDE.md。"
+  },
+  "install/examples/3": {
+    "en": "Install the release 0.5.1.",
+    "to": "安裝 0.5.1 版。"
   },
   "autostart on/help": {
     "en": "Start nestbox at boot on macOS: install the system service that starts it before anyone logs in; it asks for the administrator password. Elsewhere start at boot comes with the system service and nothing changes; on Linux, where your account may not run services without a login, it names the command to run.",
