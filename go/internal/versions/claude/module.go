@@ -283,6 +283,9 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	}
 	for _, ev := range []string{decl.HookSessionStart, decl.HookUserPromptSubmit, decl.HookStop} {
 		c.On(core.OnSignal(ev, core.Observe, func(s core.Signal) {
+			if s.Background { // another process than the service, perhaps of another version
+				return
+			}
 			m.hookAt[s.Folder] = c.Now()
 			core.SeeCapability(c, core.CapabilitySeen{Version: c.Facts().ClaudeVersion(ipc.Folder(s.Folder)),
 				Capability: "service_plugin", Folder: s.Folder, There: true})
@@ -579,7 +582,7 @@ func (m *Part) observe() rollout.Obs {
 			v = facts.Verdict{Run: v.Run}
 		}
 		o.Folders = append(o.Folders, rollout.Folder{
-			Name: name, Entry: name == core.EntryFolder, Idle: !f.Busy(ipc.Folder(name)), Sessions: len(f.Sessions(name)) > 0,
+			Name: name, Entry: name == core.EntryFolder, Idle: !f.Busy(ipc.Folder(name)), Sessions: len(f.ServiceSessions(name)) > 0,
 			Running: p.State == ipc.StateRunning, Process: rollout.Run(facts.RunOf(p)), Version: m.c.Layout().ClaudeVersionOf(sp.Exe), Run: rollout.Run(v.Run),
 			Online: v.State, Reason: v.Reason, Limited: v.State == "online" && v.Limited,
 			Held: len(m.heldForRollout(name)) > 0, HeldElsewhere: heldElsewhere(m.heldForRollout(name)),

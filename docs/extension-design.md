@@ -126,8 +126,8 @@ The same program runs from a terminal and from a session. In a session:
 ## Messages or a command
 
 - **A quick result is a command's.** Claude calls the tool and has the answer in the same turn, a failure included.
-- **What takes long, or happens by itself, is a message's.** A session sends a message and goes on; where its
-  folder subscribes to the extension, the answer comes in when the user next speaks there. A script that runs at night
+- **What takes long, or happens by itself, is a message's.** A session sends a message and goes on; the
+  answer comes in as the delivery list of its folder says. A script that runs at night
   sends one when it has something to say.
 - **Send what somebody has to know**, and put it into the first line. Give what is only good for a while, as a backup
   that went well, an end with `--expires`.
@@ -172,5 +172,5 @@ The same program runs from a terminal and from a session. In a session:
 ## What an extension cannot do
 
 An extension adds commands; it does not change Nestbox's own. In this version it has no status of its own in
-`nestbox extensions` beyond its state and its background service's. A message of it starts no turn by itself: it waits until the user speaks there,
-asks for it or, with `inbox.waiting_notice_after` set, answers the question about it.
+`nestbox extensions` beyond its state and its background service's. Whether a message of it starts a turn is the user's choice, not the
+extension's: without an item for it in a delivery list it waits until the user asks for it.

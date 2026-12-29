@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/services"
 	"nestbox/internal/core/whenidle"
@@ -69,6 +70,8 @@ func TestAVersionInstallVerifiesWhileTheWardenRunsGivesEveryServiceItsExecutable
 func TestANewVersionIsTriedFirstWhereASessionIsOpen(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
+	// One that nestbox opened in the background does not run the service's version.
+	e.w.c.Publish(facts.SetSession("a1", &facts.Session{ID: "a1", Folder: "a", Address: "box/a/1", Background: true}))
 	e.w.c.Publish(facts.SetSession("b1", &facts.Session{ID: "b1", Folder: "b", Address: "box/b/1"}))
 	e.publish(newV)
 	e.updateNow()
@@ -89,6 +92,13 @@ func TestANewVersionRollsOutOneIdleFolderAtATime(t *testing.T) {
 	}
 	if e.W.Facts().ClaudeVersion(ipc.Folder("a")) != newV || e.versionState(newV) != items.Trial {
 		t.Fatalf("fact %q state %q", e.W.Facts().ClaudeVersion(ipc.Folder("a")), e.versionState(newV))
+	}
+	// One of a session that nestbox opened there is of another process.
+	of := coretest.HookOf("a", "b1", "SessionStart")
+	of.Background = true
+	e.Call(of, false, coredecl.OpSignal, coredecl.SignalArgs{Event: "SessionStart"})
+	if e.exeOf(core.EntryFolder) != e.Layout.ClaudeExe(oldV) {
+		t.Fatal("a session in the background passed the version")
 	}
 	// A hook signal from the canary's session: it passes; the entry follows.
 	e.Signal("a", "c1", "SessionStart", nil)

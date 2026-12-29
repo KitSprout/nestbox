@@ -231,8 +231,8 @@ func TestAnInstallThatRecordedTheOldQuestionsRerunsAndUninstallsWithoutTakingBac
 	if _, err := m.autostart(true); err != nil {
 		t.Fatal(err)
 	}
-	m.putRow(rowAnswer+"boot_service", "accepted")
-	m.putRow(rowAnswer+"suggested_settings", "accepted")
+	m.putRow(legacyBootAnswer, "accepted")
+	m.putRow("answer:suggested_settings", "accepted")
 	writeJSON(t, m.lay.UserSettings(), map[string]any{"autoUpdatesChannel": "stable", "minimumVersion": claudeVersion})
 	m.setSelf("nestbox program, build 2") // makes the system service step run again
 	m.mustRun()

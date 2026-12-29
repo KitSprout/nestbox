@@ -405,7 +405,17 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 		}
 		return Load(dir, ThisHost("0.5.0"))
 	}
+	if m, err := load(string(sample(t, Interface, "report"))); err != nil || m.Report == nil || len(m.NotRun) > 0 {
+		t.Errorf("a report that a program takes: %v", err)
+	}
+	const channelled = `{"interface": 2, "name": "n1", "version": "1.0.0", "brief": "b", "report": {"every": "1h"}, "service": {"run": ["sh"], "channel": "stdio"}}`
+	if _, err := load(channelled); err == nil || !strings.HasPrefix(err.Error(), "it asks for report and service, ") {
+		t.Errorf("a report that a channel takes: %v", err)
+	}
 	for _, c := range Capabilities {
+		if c.Name == ReportCapability.Name {
+			continue
+		}
 		text := string(sample(t, Interface, c.Name))
 		m, err := load(text)
 		var me *ManifestError

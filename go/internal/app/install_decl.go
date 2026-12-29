@@ -4,7 +4,7 @@ import (
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
-	"nestbox/internal/setup"
+	"nestbox/internal/setup/records"
 )
 
 // installModule declares what install owns for the rest of the program: its
@@ -14,11 +14,11 @@ import (
 // it. It registers nothing with the core.
 type installModule struct{}
 
-func (installModule) Name() string { return setup.Name }
+func (installModule) Name() string { return records.Name }
 
 func (installModule) Declare(d *decl.Decl) {
 	d.Noun("install", "Setting up and removing nestbox on this host.")
-	setup.Declare(d)
+	records.Declare(d)
 	d.Command(decl.Command{Name: "install", JSON: cli.InstallForm{},
 		JSONNote: "An install that ran gives this answer also when it failed: exit code 1, 3 when a first install found no login and " +
 			"ran without a terminal, or 4 when the version is in place and nestbox does not answer. An object with `error` stands for an install that did not begin: a command line that is not " +

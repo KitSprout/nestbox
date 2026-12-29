@@ -61,6 +61,8 @@ Each kind takes these fields in `content`; another field is refused.
 | `backup_restore` | `session` (optional): the session, by its address or its id. `folder` (optional): the folder whose sessions and memory are restored, by its short name (entry for the entry). `to` (optional): the path it is restored under, not its own place (an absolute path; without it each file goes back to its own place). Give one of session and folder. |
 | `blocked_delete` | `id`: the item, as nestbox blocked lists it. |
 | `inbox_delete` | `id`: the message, as nestbox inbox lists it. |
+| `extension_set` | `extension`: the extension (its installed name). `choices`: the choices that change, as nestbox extensions --json gives them, with `settings` (optional): by the key of each setting, its value; null takes it out, so that its default counts (an object by key; a secret setting is given at a terminal only), and `sessions` (optional): by the name of each action, which folders' sessions Claude may run it in (an object by action, each {all, folders}; neither is nowhere), and `messages` (optional): what is done with its messages, with `folders` (optional): the folders it may send to (short names, entry for the entry), and `handling` (optional): how a session takes what it sends (data, task or request), and `task` (optional): the user's words on what to do with each message (with the handling task), and `senders` (optional): which folders' sessions may send it messages, with `all`: whether the sessions of every folder may, and `folders`: the folders whose sessions may, when not all, and `service` (optional): whether its background service runs, with `on`: whether it runs, and `report` (optional): whether it is given the report of this host, and how often, with `on` (optional): whether it is given the report, and `every` (optional): how often (live, or an interval such as 1h). |
+| `extension_remove` | `extension`: the extension; its data is kept (its installed name). |
 
 ### `changes_confirm`
 
@@ -120,7 +122,7 @@ List the daily record per folder, newest first, optionally by folder, since, unt
 
 ### `inbox_list`
 
-List the inbox's unread and failed messages for this folder, or another folder's, with their ids, senders and first words.
+List the inbox's unread and failed messages for this folder and for none, or another folder's, with their ids, senders and first words.
 
 - Confirmation: none
 - Operation: `inbox_list`
@@ -160,7 +162,7 @@ Hand an inbox message over to another folder or session.
 
 ### `inbox_subscribe`
 
-Subscribe this session to inbox messages or events, beside its folder's subscription, when the user asks.
+Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user.
 
 - Confirmation: none
 - Operation: `inbox_subscribe`
@@ -168,7 +170,7 @@ Subscribe this session to inbox messages or events, beside its folder's subscrip
 
 ### `inbox_unsubscribe`
 
-Remove items of this session's own inbox subscription, or all of them without items.
+Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user.
 
 - Confirmation: none
 - Operation: `inbox_unsubscribe`
@@ -176,7 +178,7 @@ Remove items of this session's own inbox subscription, or all of them without it
 
 ### `inbox_send`
 
-Send a message to another session, folder or extension on this host and learn whether the receiver subscribes.
+Send a message to another session, folder or extension on this host and learn when it comes in there.
 
 - Confirmation: none
 - Operation: `inbox_send`

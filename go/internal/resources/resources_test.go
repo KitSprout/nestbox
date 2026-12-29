@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/opened"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
@@ -459,6 +460,20 @@ func TestTheDebugLogOfARunningServiceStaysAtTheOlderPlaceToo(t *testing.T) {
 	r.jump(time.Hour)
 	if !exists(held) || exists(left) {
 		t.Errorf("the log in use is there: %v; the one nobody writes to: %v", exists(held), exists(left))
+	}
+}
+
+// A session that nestbox opened keeps its debug log open, however long it is quiet.
+func TestTheDebugLogOfASessionThatNestboxOpenedStaysWhileItRuns(t *testing.T) {
+	r := newRig(t, rigOpts{folders: []string{"web"}, limits: `log_retention = "48h"`})
+	runs, gone := r.h.Layout.SessionDebugLog("folder", "web", 3), r.h.Layout.SessionDebugLog("folder", "web", 2)
+	core.Opened(r.p.c).Known(opened.Session{ID: "b1", Folder: "web", Seq: 3, PID: 70, Start: coretest.Start})
+	for _, p := range []string{runs, gone} {
+		file(t, coretest.Start, p, 100, 9000*time.Hour)
+	}
+	r.jump(time.Hour)
+	if !exists(runs) || exists(gone) {
+		t.Errorf("of one that runs it is there: %v, of one that is gone: %v", exists(runs), exists(gone))
 	}
 }
 

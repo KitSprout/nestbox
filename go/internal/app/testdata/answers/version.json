@@ -37,8 +37,7 @@
     "set",
     "claude-set",
     "restore",
-    "context",
-    "plugin"
+    "context"
   ],
   "nestbox": {
     "version": "1.0.0",

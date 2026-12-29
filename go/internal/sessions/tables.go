@@ -216,7 +216,7 @@ func (m *Module) readRecords(tx *store.Tx) ([]core.SessionRecord, error) {
 			return nil, err
 		}
 		r.Active, r.Gone = r.State == stateActive, r.State == stateArchived || r.State == stateFolderRemoved
-		if _, runs := m.handPIDs[r.ID]; !runs {
+		if _, runs := m.handPIDs[r.ID]; !runs && !(r.Kind == kindBackground && r.Active) {
 			r.Claude = ""
 		}
 		r.Created, r.Updated = time.UnixMilli(c).UTC(), time.UnixMilli(u).UTC()
@@ -242,7 +242,7 @@ func readTalks(tx *store.Tx, folder string) ([]core.Talk, error) {
 		if err != nil {
 			return nil, err
 		}
-		t := core.Talk{ID: cv.id, LocalID: cv.localID, Open: cv.state == stateActive && cv.kind == kindService,
+		t := core.Talk{ID: cv.id, LocalID: cv.localID, Open: cv.state == stateActive && cv.kind != kindHand,
 			Idle: cv.tr.Activity == activity.Idle, Said: cv.tr.SaidAt, Prompted: cv.tr.Prompted(), Started: cv.created, Mode: cv.tr.Mode,
 			Signalled: cv.tr.LastSignalAt, Ended: cv.endedAt, Archived: cv.state == stateArchived}
 		if cv.tr.AnsweredAt.After(t.Said) {

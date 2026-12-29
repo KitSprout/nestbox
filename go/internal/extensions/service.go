@@ -2,6 +2,7 @@ package extensions
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -73,7 +74,7 @@ type services struct {
 	c     core.Core
 	book  *book
 	want  map[string]wanted
-	stops map[string][]*core.Call // stops waiting for the end of a service
+	stops map[string][]*stop // stops waiting for the end of a service
 	// fresh are the extensions that changed: their newly built spec goes to
 	// the keeper. Any other keeps the spec the keeper holds while its row is of
 	// the revision that spec was built from, so that a change of the environment, or of
@@ -93,7 +94,7 @@ type services struct {
 }
 
 func newServices(c core.Core, b *book) *services {
-	s := &services{c: c, book: b, want: map[string]wanted{}, stops: map[string][]*core.Call{}, fresh: map[string]bool{},
+	s := &services{c: c, book: b, want: map[string]wanted{}, stops: map[string][]*stop{}, fresh: map[string]bool{},
 		again: map[string]bool{}, updating: map[string]*core.Timer{}, changing: map[string]time.Time{}}
 	c.Contribute(core.ServicesBeside(s.services))
 	c.Contribute(core.SpecPartOf(decl.OfKind(ipc.KindExtension), s.spec))
@@ -317,49 +318,69 @@ func (s *services) state(ch facts.Change) {
 	}
 }
 
-// stopOp stops an extension's background service and answers once it has
-// ended, before an update copies or swaps its data; the next change of the
-// extension starts it again. None of its commands is run from now on until then.
+// stop is somebody who waits for the end of a service; done gets why it did not end.
+type stop struct{ done func(error) }
+
+// stopOp is StopService for a command, before it copies or swaps the extension's data.
 func (s *services) stopOp(call *core.Call) {
 	var a extension.ServiceArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
 	}
-	name := a.Extension
+	call.Later()
+	s.StopService(a.Extension, func(err error) {
+		if err != nil {
+			call.Fail(&api.Error{Code: "service_running", Exit: api.ExitError, Message: err.Error()})
+			return
+		}
+		call.Reply(struct{}{})
+	})
+}
+
+// ServiceRuns says whether the background service of the extension name runs.
+func (s *services) ServiceRuns(name string) bool {
+	sp, ok := s.c.Facts().Service(ipc.Extension(name))
+	return ok && sp.State == ipc.StateRunning
+}
+
+// StopService stops the background service of the extension name and calls done once
+// it has ended, at once where none runs; the next change of the extension starts it
+// again. None of its commands is run from now on until then.
+func (s *services) StopService(name string, done func(error)) {
 	s.changing[name] = s.c.Now().Add(extension.ServiceStopWait + lockTaken)
 	sp, ok := s.c.Facts().Service(ipc.Extension(name))
 	if !ok || sp.State == ipc.StateStopped || sp.State == ipc.StateHeld {
-		call.Reply(struct{}{})
+		done(nil)
 		return
 	}
-	call.Later()
-	s.stops[name] = append(s.stops[name], call)
+	w := &stop{done}
+	s.stops[name] = append(s.stops[name], w)
 	s.updating[name].Stop()
 	s.updating[name] = s.c.At(s.c.Now().Add(updateWait), core.Act, "extensions.service_update", func() {
 		delete(s.updating, name)
 		s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStart, Service: ipc.Extension(name)}, nil)
 	})
 	s.c.At(s.c.Now().Add(extension.ServiceStopWait), core.Act, "extensions.service_stop", func() {
-		s.answer(name, call, &api.Error{Code: "service_running", Exit: api.ExitError, Message: "its background service did not end"})
+		s.answer(name, w, errors.New("its background service did not end"))
 	})
 	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Extension(name), Mode: ipc.StopGraceful}, func(ack ipc.Message) {
 		if ack.Refused() { // the keeper has no such service
-			s.answer(name, call, nil)
+			s.answer(name, w, nil)
 		}
 	})
 }
 
 // stopped answers the stops that wait for the service of the extension name.
 func (s *services) stopped(name string) {
-	for _, call := range slices.Clone(s.stops[name]) {
-		s.answer(name, call, nil)
+	for _, w := range slices.Clone(s.stops[name]) {
+		s.answer(name, w, nil)
 	}
 }
 
-// answer answers one stop that waits, once: with failed, when not nil.
-func (s *services) answer(name string, call *core.Call, failed *api.Error) {
-	i := slices.Index(s.stops[name], call)
+// answer answers one stop that waits, once.
+func (s *services) answer(name string, w *stop, why error) {
+	i := slices.Index(s.stops[name], w)
 	if i < 0 {
 		return
 	}
@@ -367,11 +388,7 @@ func (s *services) answer(name string, call *core.Call, failed *api.Error) {
 	if len(s.stops[name]) == 0 {
 		delete(s.stops, name)
 	}
-	if failed != nil {
-		call.Fail(failed)
-		return
-	}
-	call.Reply(struct{}{})
+	w.done(why)
 }
 
 // linesOp answers the last lines of a background service: of the run under way from

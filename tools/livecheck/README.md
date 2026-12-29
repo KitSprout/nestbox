@@ -112,7 +112,7 @@ Before install the run writes `update.nestbox` `off` (the older version is not t
   keeper's list of failed ones. Then both folders are online again.
 - **After the update**: `version --json` and `status --verbose --json` (schema 3) give the new version, nothing switching
   and no folder on another one; `folders` lists both; `ps` shows a keeper and a warden of the new version and no process of the
-  older one; every row kept is there, `update.trial` is still `1m`, the extension and its subscription are there and its message is
+  older one; every row kept is there, `update.trial` is still `1m`, the extension and its delivery item are there and its message is
   unread and next to come in; no event is open that was not before, and none is `nestbox_rolled_back`.
 
 At the end the checks after uninstall hold for both versions: the service is not loaded and no process runs from the run
@@ -162,14 +162,14 @@ it is given under `<root>/items` and answers a message; it does nothing when it 
 so that it never reaches the account's own nestbox. These steps need no model turn:
 
 - `extensions add`, in its menu: it sends to `work`, and its messages come in there at the next turn. `extensions --json`
-  gives it as `ok`, and `folders --json` gives `work` a subscription item for it.
+  gives it as `ok`, and `folders --json` gives `work` a delivery item for it.
 - `api send --from livecheck`, twice with one `--id`: the inbox of `work` holds the message once, unread, its next step
   `next_turn`. The same to the entry, which was not chosen, ends with 3.
-- A second message is marked `skipped`, which nestbox tells the extension by running its program. The program first ends
+- A second message is marked `read`, which nestbox tells the extension by running its program. The program first ends
   with 6, as if the outside were away: `inbox` shows `retry` for the item. After `extensions update livecheck` it is
-  tried at once, before the time `retry` gave, and what the program kept is the status `skipped` of that message, given
+  tried at once, before the time `retry` gave, and what the program kept is the status `done` of that message, given
   by nestbox itself in the extension's data folder.
-- `extensions remove`, after the turn steps: the extension and the subscription item are gone, its folder is still there.
+- `extensions remove`, after the turn steps: the extension and its delivery item are gone, its folder is still there.
 
 ## The backup and the restore
 
@@ -195,8 +195,9 @@ them again before it uninstalls, when the data location is still there.
 
 ## The turn steps (`--turns`)
 
-Two steps after `add` and its status add `mail` and subscribe it to messages (`settings set folder.subscribe
-['messages'] --folder mail`; `folders --json` gives the subscription). Then seven steps, each needing a model turn of a
+Two steps after `add` and its status add `mail` and have the messages of its sessions come in (`settings set
+folder.deliver "[{way = 'next_turn'}]" --folder mail`; `folders --json` gives the list). Turn 5 sends to the session
+`mail/1`, so one of `mail` must be open by then: open it in the Claude app where the service has started none. Then seven steps, each needing a model turn of a
 session of the instance, and `remove mail --now` after them. The tool cannot give a Remote Control session input
 itself, so each step pauses: it prints, on standard output and in the
 capture, which session gets which one-line prompt (the session by its address and its title at the pause) and that in
@@ -283,7 +284,7 @@ run's folders, which the clean-up removes.
 - The entry and the added folder are online within the online wait after install, add, enable, restart, the
   second install and the system service's start; the folder is disabled after disable and gone after remove.
 - The expiry, the settings and the report as JSON, a program without a terminal, the extension's messages,
-  the backup and restore, and with `--turns` the subscription and the delivery, as above.
+  the backup and restore, and with `--turns` the delivery list and the delivery, as above.
 - After install the status names the instance's own system service and host name, the definition file exists, the
   service is loaded, the installed copy exists.
 - After the restart no event is open but those allowed.

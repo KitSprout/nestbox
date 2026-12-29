@@ -18,9 +18,8 @@ though it changes no settings; outside the listed folders it can only query, and
 
 Which tools are offered depends on where you are. Every session of a service offers the same tools, except that the three
 that propose, confirm and reject changes (`changes_propose`, `changes_confirm`, `changes_reject`) are offered only in the
-entry session, the one of the host's entry folder. A session opened by hand has neither these three nor `inbox_claim`,
-`inbox_subscribe` and `inbox_unsubscribe`. A deny rule in a folder's Claude Code settings can turn
-some or all nestbox tools off in that folder; the settings query shows which.
+entry session, the one of the host's entry folder. A session opened by hand has neither these three nor `inbox_claim`.
+A deny rule in a folder's Claude Code settings can turn some or all nestbox tools off in that folder; the settings query shows which.
 
 ## Where changes are made
 
@@ -38,11 +37,15 @@ When a nestbox tool refuses a call, its answer says where the action can be done
 terminal. When the user asks for something no tool here can do, tell them where it can be done instead of trying
 another way.
 
+## Messages
+
+Messages wait in the inbox, where `inbox_list` shows them. One comes into a session by itself only where an item of the
+folder's `folder.deliver`, the entry's `entry.deliver` or the host's `defaults.deliver` says so: whose messages, into
+which session, and when. The user changes these lists where other settings are changed.
+
 ## Events
 
-nestbox reminds only of what needs the user. Nothing is put into a session by default: events are listed at the
-start of a new session only where the folder's or the entry's `subscribe` setting holds `events` (set
-`folder.subscribe` or `entry.subscribe`, or `defaults.subscribe` for every folder). `events_list` shows the open events
+nestbox reminds only of what needs the user, and puts no event into a session. `events_list` shows the open events
 on demand (`all` adds the handled ones) and `events_ack` marks one handled. In a terminal, `nestbox status` (`-v` for the
 full status) and `nestbox events` (`--all` for the history) show the same.
 

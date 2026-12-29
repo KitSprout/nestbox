@@ -36,20 +36,26 @@ import (
 // either may come first); that stop takes no other id than the short one, how long
 // it waits and what it says when the session goes on; the record of an ended
 // session (it stays); how a session ends that nobody stops (the stand-in's session
-// ends once its folder is gone or after orphanLimit); the form of the id of the
-// backend ("cse_" and what follows); the words about a --settings file that is
+// ends once its folder is gone or after orphanLimit); which hooks run when the
+// supervisor ends (none here; the real session ends about a minute later, this one at
+// once); what follows "session_" in the
+// id of the backend; the words about a --settings file that is
 // not there. The real supervisor holds all sessions; here each has one of its
-// own, which ends with it. Whether the message may follow --remote-control
-// directly is not settled: by the help it is the name there, and so it is here.
+// own, which ends with it.
+//
+// The word after --remote-control is the session's name and starts no turn (2.1.358).
 
 // heldBy are the command lines of a session of claude --bg, last, and of its
-// parents, first the one that has none.
-var heldBy = [][]string{{"claude", "daemon", "run"}, {"claude", "bg-pty-host"}, {"claude", "bg-spare"}}
+// parents, first the one that has none (2.1.358, Linux; of the second the options are
+// not known).
+var heldBy = [][]string{{"claude", "daemon", "run", "--origin", "transient", "--spawned-by", "{}"}, {"claude", "bg-pty-host"},
+	{"claude", "bg-spare", "--bg-spare", "/tmp/fake-spare.sock"}}
 
 // backgroundSession is what a session of claude --bg is told, by a file in its
 // folder that is its standard input and its parents': a command line would show
 // it, and its hooks would inherit a variable.
 type backgroundSession struct {
+	Cwd       string `json:"cwd"` // the folder of the session
 	Dir       string `json:"dir"`
 	Job       string `json:"job"`
 	Local     string `json:"local"`
@@ -78,7 +84,11 @@ func heldSession(args []string) (s backgroundSession, ok bool) {
 }
 
 // startHeld starts the process of heldBy at place i, told as this one or by in.
-func startHeld(i int, in *os.File, env []string) (*os.Process, error) {
+// The supervisor runs in the home folder and the session in its own.
+func startHeld(i int, in *os.File, env []string, cwd string) (*os.Process, error) {
+	if i == 0 {
+		cwd = os.Getenv("HOME")
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -88,7 +98,7 @@ func startHeld(i int, in *os.File, env []string) (*os.Process, error) {
 		return nil, err
 	}
 	defer null.Close()
-	return os.StartProcess(exe, heldBy[i], &os.ProcAttr{Files: []*os.File{in, null, null}, Env: env, Sys: &syscall.SysProcAttr{Setsid: i == 0}})
+	return os.StartProcess(exe, heldBy[i], &os.ProcAttr{Dir: cwd, Files: []*os.File{in, null, null}, Env: env, Sys: &syscall.SysProcAttr{Setsid: i == 0}})
 }
 
 // holdBackground is a process of heldBy: the session itself, or a parent, which
@@ -96,13 +106,20 @@ func startHeld(i int, in *os.File, env []string) (*os.Process, error) {
 func holdBackground(c Control, args []string, s backgroundSession) {
 	i := slices.IndexFunc(heldBy, func(line []string) bool { return slices.Equal(line[1:], args) })
 	if i < len(heldBy)-1 {
-		if p, err := startHeld(i+1, os.Stdin, os.Environ()); err == nil {
-			_, _ = p.Wait()
+		parent := os.Getppid()
+		if p, err := startHeld(i+1, os.Stdin, os.Environ(), s.Cwd); err == nil {
+			go func() {
+				_, _ = p.Wait()
+				os.Exit(0)
+			}()
+			for i == 0 || os.Getppid() == parent {
+				_ = clock.Sleep(context.Background(), clock.Real(), 50*time.Millisecond)
+			}
 		}
 		os.Exit(0)
 	}
 	cv := &session{session: c.Background, dir: s.Dir, id: "bg_" + s.Local, debugFile: s.DebugFile, records: c.RecordDir,
-		version: c.Version, job: s.Job, local: s.Local, bridge: s.Bridge, detached: true, title: s.Name}
+		version: c.Version, job: s.Job, local: s.Local, bridge: s.Bridge, detached: true, title: s.Name, parent: os.Getppid()}
 	cv.write("pid", strconv.Itoa(os.Getpid()))
 	cv.live(s.Settings, s.Message)
 }
@@ -223,7 +240,7 @@ func bgIDs() (job, local, bridge string) {
 	job = fmt.Sprintf("%08x", h.Sum32())
 	s := sha1.Sum([]byte(job))
 	local = fmt.Sprintf("%s-%x-%x-%x-%x", job, s[0:2], s[2:4], s[4:6], s[6:12])
-	return job, local, "cse_fake" + job
+	return job, local, "session_fake" + job
 }
 
 // background is claude --bg: it starts the session, held by processes of their
@@ -252,6 +269,7 @@ func background(c Control, args []string) {
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		fail("fakeclaude: " + err.Error())
 	}
+	s.Cwd, _ = os.Getwd()
 	b, _ := json.Marshal(s)
 	file := filepath.Join(s.Dir, "session.json")
 	if err := os.WriteFile(file, b, 0o600); err != nil {
@@ -261,7 +279,7 @@ func background(c Control, args []string) {
 	if err != nil {
 		fail("fakeclaude: " + err.Error())
 	}
-	if _, err := startHeld(0, in, detachedEnv(c.RecordDir)); err != nil {
+	if _, err := startHeld(0, in, detachedEnv(c.RecordDir), ""); err != nil {
 		fail("fakeclaude: the session did not start: " + err.Error())
 	}
 	if !within(15*time.Second, func() bool { return pidOf(s.Dir) != 0 }) {
@@ -270,7 +288,7 @@ func background(c Control, args []string) {
 	if o.sessionID {
 		fmt.Println("--session-id is ignored with --bg")
 	}
-	fmt.Println(job)
+	fmt.Println(fill("opened_job", "job", job))
 }
 
 // detachedEnv is this process's environment for one whose output nobody reads:

@@ -126,7 +126,7 @@ func TestAHostGoesToAVersionThatConvertsItsDataInOneOutage(t *testing.T) {
 	if r := <-posted; r.code != 0 || o.inboxState(reMsg.FindString(r.stdout)) != "unread" {
 		t.Errorf("api send of meanwhile: %s", r)
 	}
-	if s := o.inboxState(waiting); s != "unread" {
+	if s := o.inboxState(waiting); s != "unclaimed" {
 		t.Errorf("the message that waited is %s", s)
 	}
 	doc, _, _ := o.statusJSON()

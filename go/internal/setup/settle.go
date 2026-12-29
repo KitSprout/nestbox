@@ -172,7 +172,7 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 	switch {
 	case j.Stage == switchlog.StageDone:
 		// It had succeeded; only the links and the result were missing.
-		if err := st.moveLinks(j.To); err != nil {
+		if err := st.program().MoveLinks(j.To); err != nil {
 			return nil, err
 		}
 		j.End(switchlog.OutcomeDone, "", "", st.cfg.Clock.Now())
@@ -193,7 +193,7 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 		if _, err := st.settleData(ctx, j); err != nil {
 			return nil, err
 		}
-		if err := st.moveLinks(j.To); err != nil {
+		if err := st.program().MoveLinks(j.To); err != nil {
 			return nil, err
 		}
 		j.Begin(switchlog.StageKeeper, st.cfg.Clock.Now())

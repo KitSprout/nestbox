@@ -368,14 +368,14 @@ func TestAMessageOfAnotherAccountIsNotShownAndWaits(t *testing.T) {
 	theirs.Expires = noon.Add(time.Hour)
 	in.Messages = []Message{ours, theirs, nobodys}
 	p := New(in)
-	want(t, "the line", lines(p.Plan()), "delivery git/3: nobodys ours")
+	want(t, "the line", lines(p.Plan()), "delivery git/3: ours nobodys")
 	if _, shown := p.Plan().Decisions["theirs"]; shown {
 		t.Error("it is shown")
 	}
 	in.Now = theirs.Expires
 	want(t, "its validity goes on", changes(New(in).Plan()), "expired theirs")
 	in.Now, in.Account = noon, ""
-	want(t, "no account known", lines(New(in).Plan()), "delivery git/3: nobodys ours theirs")
+	want(t, "no account known", lines(New(in).Plan()), "delivery git/3: ours theirs nobodys")
 }
 
 // A session that nestbox gives a person's message is of an account that is
@@ -457,7 +457,7 @@ func TestAnItemHoldsForItsSessionAlone(t *testing.T) {
 		t.Errorf("%+v", d)
 	}
 	in.Default = listOf("", table{"way": "automatic", "session": "git/1"})
-	want(t, "another session named", lines(New(in).Plan()), "delivery git/1: nobody other")
+	want(t, "another session named", lines(New(in).Plan()), "delivery git/1: other nobody")
 	decided(t, in, "own", "!session_gone")
 }
 
@@ -537,6 +537,9 @@ func TestTheRecordsAreAskedForOnlyWhereALineIsDue(t *testing.T) {
 // often it is asked.
 func TestTheSameInputGivesTheSamePlan(t *testing.T) {
 	in := busyWorld()
+	for i := range in.Messages { // those of one time come in as they are given
+		in.Messages[i].Arrived = in.Messages[i].Arrived.Add(-time.Duration(i) * time.Millisecond)
+	}
 	first := New(in)
 	plan := first.Plan()
 	if len(plan.Lines) == 0 || len(plan.Openings) == 0 || len(plan.Changes) == 0 || len(plan.Hand) == 0 {
