@@ -362,7 +362,8 @@ func TestAnUpdateThatGoesBackTakesTheClaudeCodeBackToo(t *testing.T) {
 		p.Keeper.Hello()
 		p.Settle()
 		for f, runs := range p.starts {
-			if n := len(runs); f != "a" && runs[n-1] != before && runs[n-1] != wasN+" "+nowC {
+			// In `services` the version has passed, and goes on; in `start` it is tried anew.
+			if n := len(runs); f != "a" && runs[n-1] != before && (stage == switchlog.StageStart || runs[n-1] != wasN+" "+nowC) {
 				t.Errorf("%s: %s runs %q", stage, f, runs)
 			}
 		}
@@ -596,7 +597,11 @@ func TestAClaudeCodeFoundWhileTheServicesComeOverIsReallyTried(t *testing.T) {
 	p.Advance(5 * time.Minute)
 	p.wantRuns("nestbox alone", map[string][]string{"a": {before, ownNew}, "b": {before}})
 	p.site.SetChannel("latest", nowC)
-	p.Advance(24*time.Hour + 30*time.Minute)
+	for p.state(nowC) == "" {
+		p.Advance(time.Minute)
+	}
+	p.Advance(3 * time.Second)
+	p.wantRuns("as soon as it is there", map[string][]string{"a": {before, ownNew, both}})
 	p.setBusy("c", false)
 	p.setBusy("c", true)
 	p.Advance(time.Hour)

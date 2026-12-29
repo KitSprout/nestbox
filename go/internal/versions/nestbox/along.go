@@ -167,7 +167,7 @@ func (m *Part) judgeClaude(s *judged, p ipc.ServiceProc, done, ok bool, reason s
 // together says whether the folder's restart onto the version of the update j that brings
 // the services over is left to the rollout of a new Claude Code, which restarts it for both.
 func (m *Part) together(j *switchlog.Journal, folder string) bool {
-	return j != nil && (m.first != nil || m.claude.Takes(folder))
+	return j != nil && m.claude.Takes(folder)
 }
 
 // waitsIdle says whether the first service is still the one before, since its folder has
