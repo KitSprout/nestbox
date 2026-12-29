@@ -36,7 +36,7 @@ func TestAFolderMessageGoesInFullToTheFirstSessionToStartATurnAndIsNotClaimed(t 
 	}
 	w.ack("notes", "a")
 	row := w.read(r.ID)
-	if row.State != "read" || row.ClaimedBy != "" || len(row.ReadBy) != 1 || row.ReadBy[0] != "a" {
+	if row.State != "read" || row.Session != "a" || len(row.Looked) != 0 {
 		t.Fatalf("after delivery: %+v", row)
 	}
 	if w.turn("notes", "a") != "" || w.turn("notes", "b") != "" {
@@ -79,7 +79,7 @@ func TestAMessageTheHookDoesNotReportDeliveredIsUnreadAgainAfterTheWait(t *testi
 	}
 	contains(t, w.turn("notes", "b"), id)
 	w.ack("notes", "b")
-	if w.read(id).ReadBy[0] != "b" {
+	if w.read(id).Session != "b" {
 		t.Fatal("not read by b")
 	}
 }
@@ -628,14 +628,8 @@ func TestAMessageHandedOverWaitsForTheTimeAfterTheHandOver(t *testing.T) {
 	if got := w.turn("notes", "a"); got != "" {
 		t.Fatalf("brought in: %q", got)
 	}
-	// A claim that returns is no new arrival.
-	if _, err := w.tool("notes", "a", inbox.OpClaim, inbox.IDArgs{ID: id}); err != nil {
-		t.Fatal(err)
-	}
 	w.h.Advance(24 * time.Hour)
-	w.end("a")
-	w.open("b", "notes", "2")
-	contains(t, w.turn("notes", "b"), id)
+	contains(t, w.turn("notes", "a"), id)
 }
 
 func TestTheAnswerToAHandOverSaysUntilWhenTheMessageIsHeld(t *testing.T) {

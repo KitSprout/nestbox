@@ -124,12 +124,8 @@ func (w *world) choose(name string, on bool, every time.Duration) {
 		"report": {"every": "1h", "run": ["sh"]}}`), 0o600); err != nil {
 		w.t.Fatal(err)
 	}
-	var old *manifest.ReportChoice
-	if x, err := extension.Open(w.Layout, manifest.ThisHost("0.4.0"), name); err == nil {
-		old = x.Record.Report
-	}
-	c := manifest.ReportChoice{On: on, Live: w.live, Every: every}.After(old, w.Clock.Now())
-	if err := extension.Save(w.Layout, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}, Report: &c}); err != nil {
+	c := manifest.ReportChoice{On: on, Live: w.live, Every: every}
+	if err := coretest.SaveExtension(w.Layout, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}, Report: &c}); err != nil {
 		w.t.Fatal(err)
 	}
 	w.changed(name)
@@ -170,9 +166,17 @@ func (w *world) last(name string) reportdoc.Report {
 	return g[len(g)-1]
 }
 
+func (w *world) listed() []extension.Listed {
+	w.t.Helper()
+	var rows []extension.Listed
+	core.Extensions(w.c).Listed("", func(l []extension.Listed, _ error) { rows = l })
+	w.Settle()
+	return rows
+}
+
 func (w *world) note(name string) extension.LastRun {
 	w.t.Helper()
-	for _, x := range extension.ListAll(extension.List(w.Layout, manifest.ThisHost("0.4.0")), manifest.ThisHost("0.4.0")).Rows {
+	for _, x := range w.listed() {
 		if x.Name == name {
 			return *x.Report
 		}
@@ -183,7 +187,7 @@ func (w *world) note(name string) extension.LastRun {
 
 func (w *world) state(name string) string {
 	w.t.Helper()
-	for _, x := range extension.ListAll(extension.List(w.Layout, manifest.ThisHost("0.4.0")), manifest.ThisHost("0.4.0")).Rows {
+	for _, x := range w.listed() {
 		if x.Name == name {
 			return x.State + " " + x.Reason
 		}

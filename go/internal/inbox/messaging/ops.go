@@ -19,7 +19,10 @@ import (
 var ErrNone = errors.New("no such message")
 
 // Sender is the session a call comes from, as the warden identified it.
-type Sender struct{ ID, Address, Folder string }
+type Sender struct {
+	ID, Address, Folder string
+	Hand                bool // opened by hand: the folder stands for it, its address is the ID
+}
 
 // Out is a message to write: a send, or a reply when ReplyTo is set.
 type Out struct {
@@ -54,6 +57,33 @@ type Remote struct {
 	Note  string    `json:"note,omitempty" doc:"what it said with it"`
 }
 
+// The reasons of an unread message that no session gets by itself any more, as they
+// are stored.
+const (
+	BrokenOff = "broken_off" // the turn in which a session had it was broken off
+	PutOff    = "put_off"    // the user put it off at the question
+)
+
+// Unclaimed is why no session gets a message by itself any more, the session that
+// this is about, and since when.
+type Unclaimed struct {
+	Reason  string    `json:"reason" doc:"broken_off: the turn in which a session had it was broken off; put_off: you chose Later at the question"`
+	Session string    `json:"session,omitempty" doc:"the session it was with, by its address, or its id where none is known"`
+	Since   time.Time `json:"since" doc:"since when"`
+}
+
+// Text says it in words, session naming the session it is about.
+func (u Unclaimed) Text(session string) string {
+	how := "put off"
+	if u.Reason == BrokenOff {
+		how = "broken off"
+	}
+	if u.Session == "" {
+		return how
+	}
+	return how + " in " + session
+}
+
 // Entry is what the inbox keeps of a message, as far as sending, replying and
 // the sender's view need it.
 type Entry struct {
@@ -67,26 +97,32 @@ type Entry struct {
 	// extension's address; empty for nestbox.
 	SenderID string `json:"-"`
 	// Target of the message: its type, folder and session.
-	TargetType, TargetFolder, TargetSession string   `json:"-"`
-	ReadBy                                  []string `json:"read_by,omitempty"`
-	ClaimedBy                               string   `json:"claimed_by,omitempty"`
-	Replies                                 []string `json:"replies,omitempty"`
-	TargetRemoved                           bool     `json:"target_removed,omitempty"`
-	NotSupported                            bool     `json:"not_supported,omitempty"`
+	TargetType, TargetFolder, TargetSession string `json:"-"`
+	// Session is the session that has the message, Looked those that looked at it,
+	// Unclaimed why no session gets it by itself any more.
+	Session       string     `json:"session,omitempty"`
+	Looked        []string   `json:"-"`
+	Unclaimed     *Unclaimed `json:"unclaimed"`
+	Answered      bool       `json:"answered,omitempty"`
+	Replies       []string   `json:"replies,omitempty"`
+	TargetRemoved bool       `json:"target_removed,omitempty"`
+	NotSupported  bool       `json:"not_supported,omitempty"`
 	// Reason is why an extension could not take a failed message.
 	Reason string `json:"reason,omitempty"`
 	// Remote is the progress of a message to a person; nil for any other.
 	Remote *Remote `json:"remote"`
-	// Addresses maps the ids of ReadBy and ClaimedBy to the sessions'
-	// addresses, when known.
+	// Addresses maps the ids of these sessions to their addresses, when known.
 	Addresses map[string]string `json:"-"`
 }
 
-// sessionName names a session of ReadBy or ClaimedBy: its address, or
-// "session <id>" when none is known.
+// sessionName names a session: its address, which stands for one opened by hand
+// as it is, or "session <id>" when none is known.
 func (e Entry) sessionName(id string) string {
 	if a := e.Addresses[id]; a != "" {
 		return a
+	}
+	if strings.Contains(id, "/") {
+		return id
 	}
 	return "session " + id
 }
@@ -174,11 +210,12 @@ func (s *Service) sendOp(call *core.Call) {
 		return
 	}
 	if !slices.ContainsFunc(a.Targets(), throughExtension) {
-		s.send(call, a)
+		call.Later()
+		core.WithLogin(s.c, func() { s.send(call, a) })
 		return
 	}
 	call.Later()
-	core.Extensions(s.c).Fresh("", func() { s.send(call, a) })
+	core.Extensions(s.c).Fresh("", func() { core.WithLogin(s.c, func() { s.send(call, a) }) })
 }
 
 // throughExtension says whether what a message is written to is an extension's.
@@ -283,14 +320,14 @@ func deliveryNote(n *extension.Next) string {
 }
 
 // mayReply says whether a session may reply to a message: the
-// session it was for, or one that claimed or read it.
+// session it was for, or one that has it or looked at it.
 func mayReply(e Entry, from Sender) bool {
-	return e.ClaimedBy == from.ID || slices.Contains(e.ReadBy, from.ID) || isHandler(e, from)
+	return e.Session == from.ID || slices.Contains(e.Looked, from.ID) || isHandler(e, from)
 }
 
 // isHandler says whether the message is for the session: it is the
 // target, or of the target folder. A reply from any other session that
-// read or claimed the message is limited by the sending scope.
+// has the message or looked at it is limited by the sending scope.
 func isHandler(e Entry, from Sender) bool {
 	if e.TargetType == "session" {
 		return e.TargetSession == from.ID
@@ -312,6 +349,11 @@ func (s *Service) reply(call *core.Call) {
 	if !ok {
 		return
 	}
+	call.Later()
+	core.WithLogin(s.c, func() { s.replyTo(call, a, from) })
+}
+
+func (s *Service) replyTo(call *core.Call, a ReplyArgs, from Sender) {
 	e, err := s.h.Lookup(a.ID)
 	switch {
 	case errors.Is(err, ErrNone):
@@ -321,7 +363,7 @@ func (s *Service) reply(call *core.Call) {
 		call.FailErr(err)
 		return
 	case !mayReply(e, from):
-		fail(call, "reply_refused", "Message %s was not sent to this session and this session did not read or claim it, so it cannot reply.", a.ID)
+		fail(call, "reply_refused", "Message %s was not sent to this session and this session did not look at it or claim it, so it cannot reply.", a.ID)
 		return
 	case e.SenderID == "":
 		fail(call, "reply_refused", "Message %s is from nestbox itself, which takes no reply.", a.ID)
@@ -353,6 +395,12 @@ func (s *Service) sentStatus(call *core.Call) {
 	if !ok {
 		return
 	}
+	call.Later()
+	core.WithLogin(s.c, func() { s.status(call, a, from) })
+}
+
+// status answers sentStatus once the account in use is known.
+func (s *Service) status(call *core.Call, a StatusArgs, from Sender) {
 	var reply StatusReply
 	if a.ID != "" {
 		e, err := s.h.Lookup(a.ID)
@@ -444,25 +492,21 @@ func orNone(s string) string {
 }
 
 // stateText is what the sender sees of a message's state: never "read" for an
-// unread message, and for a handled one the reply linked to it.
+// unread message, and for an answered one the reply linked to it.
 func stateText(e Entry) string {
 	var s string
 	switch {
 	case e.NotSupported:
 		return "not supported yet (another host); kept, not delivered"
-	case e.TargetRemoved:
+	case e.TargetRemoved && e.State == "unread":
 		return "target removed"
 	}
-	switch e.State {
-	case "read":
-		readers := make([]string, len(e.ReadBy))
-		for i, id := range e.ReadBy {
-			readers[i] = e.sessionName(id)
-		}
-		s = "read by " + strings.Join(readers, ", ")
-	case "in_progress":
-		s = "in progress, claimed by " + e.sessionName(e.ClaimedBy)
-	case "failed":
+	switch {
+	case e.State == "read" && e.Session != "":
+		s = "read by " + e.sessionName(e.Session)
+	case e.State == "unread" && e.Unclaimed != nil:
+		s = "unread, " + e.Unclaimed.Text(e.sessionName(e.Unclaimed.Session)) + "; no session gets it by itself any more"
+	case e.State == "failed":
 		s = "failed, the extension could not take it: " + e.Reason
 	default:
 		s = e.State

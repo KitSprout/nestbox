@@ -3,7 +3,7 @@ package inbox
 // Subscriptions: a folder's (folder.subscribe), the entry's (entry.subscribe)
 // and the host default (defaults.subscribe) are read by the events
 // package, which also matches events; the message classes are matched here.
-// A session's own items add to its folder's; endOwnItems says when they end.
+// A session's own items add to its folder's; lookForGone says when they end.
 
 import (
 	"fmt"
@@ -276,7 +276,7 @@ func (m *Module) planner(tx *store.Tx) (*planner, error) {
 // of is the step planned for a message; nil when it waits for a query or
 // waits no more.
 func (p *planner) of(r record) *extension.Next {
-	if r.State != StateUnread {
+	if r.State != StateUnread || r.Unclaimed != nil {
 		return nil
 	}
 	switch r.Target.Type {

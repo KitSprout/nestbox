@@ -95,12 +95,14 @@ type Recording struct {
 
 // HistoryReply is the answer to a history query.
 type HistoryReply struct {
-	Schema    int       `json:"schema" doc:"the version of this answer's form"`
-	Host      string    `json:"host" doc:"this host's name"`
-	Truncated bool      `json:"truncated" doc:"whether rows were left out at the limit"`
-	Total     int       `json:"total" doc:"how many rows match, those left out included"`
-	Records   []Record  `json:"records" as:"rows" doc:"the readings, newest first"`
-	Recording Recording `json:"recording" doc:"the settings of this record"`
+	Schema    int    `json:"schema" doc:"the version of this answer's form"`
+	Host      string `json:"host" doc:"this host's name"`
+	Truncated bool   `json:"truncated" doc:"whether rows were left out at the limit"`
+	Total     int    `json:"total" doc:"how many rows match, those left out at the limit included"`
+	// OfOtherAccounts are those that match and are of another account than the one in use.
+	OfOtherAccounts int       `json:"of_other_accounts" doc:"how many readings match and are left out since they are of another account than the one in use; they are not in total"`
+	Records         []Record  `json:"records" as:"rows" doc:"the readings, newest first"`
+	Recording       Recording `json:"recording" doc:"the settings of this record"`
 }
 
 // TimeReply is the answer to a time query.

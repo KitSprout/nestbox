@@ -12,14 +12,14 @@ type Place struct {
 }
 
 // Offers says whether a session at p is offered the tool t of an operation of
-// kind k: outside the listed folders queries alone; elsewhere all but what only
+// kind k: outside the listed folders queries alone, but those that need one; elsewhere all but what only
 // the entry has, and to a session opened by hand neither a change of settings nor
 // what needs a session of a service. The list of tools and the check of a call
 // both go by it.
 func (p Place) Offers(t Tool, k OpKind) bool {
 	switch {
 	case !p.Listed:
-		return k == Query && !t.EntryOnly && !t.ServiceOnly
+		return k == Query && !t.EntryOnly && !t.ServiceOnly && !t.ListedOnly
 	case t.EntryOnly || k == Change:
 		return p.Entry && !p.Hand
 	}

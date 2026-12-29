@@ -51,8 +51,8 @@ func RenderState(reply json.RawMessage, out decl.Out) error {
 // user's yes: what they are to be asked, and how. The change is to be confirmed at once,
 // since Claude Code then asks the user, with this text, which nestbox's hook puts into
 // the question: a session that asked first in its own words would have the user say yes
-// twice. A session whose mode denies that question names the command that asks it at a
-// terminal.
+// twice. A session whose mode denies that question, or whose hooks do not run, names the
+// command that asks it at a terminal.
 func RenderProposed(reply json.RawMessage, out decl.Out) error {
 	var p Proposed
 	if err := json.Unmarshal(reply, &p); err != nil {
@@ -65,9 +65,16 @@ func RenderProposed(reply json.RawMessage, out decl.Out) error {
 	out.Fields([][2]string{{"ID", p.ID}, {"State", p.State}, {"Expires", expires}})
 	out.Blank()
 	out.Verbatim(p.Statement)
-	if p.AtTerminal {
+	why := ""
+	switch {
+	case p.AtTerminal:
+		why = "its permission mode, dontAsk, denies the question"
+	case p.HooksBroken:
+		why = "nestbox's hooks do not run in it, so the question would not show this text"
+	}
+	if why != "" {
 		out.Blank()
-		out.Line(0, 0, "Nothing is changed yet, and this session cannot confirm it: its permission mode, dontAsk, denies the question. "+
+		out.Line(0, 0, "Nothing is changed yet, and this session cannot confirm it: "+why+". "+
 			"Tell the user to run 'nestbox changes confirm "+p.ID+"' in a terminal on the host, which shows this text and asks.")
 		return nil
 	}

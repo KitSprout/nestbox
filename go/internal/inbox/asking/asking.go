@@ -487,7 +487,7 @@ func idOf(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 36) }
 func name(tx *store.Tx, session string, at time.Time, messages []string) error {
 	for _, id := range messages {
 		_, err := tx.Exec(`INSERT INTO inbox_progress (msg_id, receiver, kind, last_at, result) VALUES (?, ?, ?, ?, ?)
-			ON CONFLICT (msg_id, receiver) DO UPDATE SET last_at = excluded.last_at, result = excluded.result WHERE result <> ?`,
+			ON CONFLICT (msg_id, receiver, kind) DO UPDATE SET last_at = excluded.last_at, result = excluded.result WHERE result <> ?`,
 			id, session, kindQuestion, at.UnixMilli(), stageSent, stageAnswered)
 		if err != nil {
 			return err

@@ -52,7 +52,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `login_renew_code` | action | login | Hand the code the login page showed to the renewal under way and answer how it ended. A session's tool call gets the answer as text. |
 | `login_renew_cancel` | action | login | End the renewal that waits for its code, when whoever started it gives none; the earlier login stays. |
 | `usage_show` | query | usage | Read the account's usage through Claude Code, or reuse a reading under thirty seconds old; spends no usage. |
-| `usage_history` | query | usage | List recorded usage readings, newest first, by time range, account and quota kind. |
+| `usage_history` | query | usage | List recorded usage readings, newest first, by time range and quota kind. |
 | `time_show` | query | usage | Give the host's current date, time and time zone. |
 | `logs_debug` | query | resources | Turn debug records on for a selector for a time, beside the log.debug setting; unconfirmed. Reading the logs needs no warden and is the command line's own. |
 | `backup_restore` | change | backup | Restores a session or a folder from the backups, to its place or under another path. |
@@ -62,16 +62,16 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `blocked_list` | query | blocked | List kept blocked items, newest first, without their content. |
 | `blocked_read` | read | blocked | Read one kept blocked item; from a terminal with a real terminal, or by a tool Claude Code asks the user about. |
 | `inbox_delete` | change | inbox | Deletes a message from the inbox. |
-| `inbox_list` | query | inbox | List the inbox's unhandled messages and the open action events, or with all the ended messages too; a session's tool call sees its own folder's unless it names another, and gets text. |
-| `inbox_read` | query | inbox | Give one message in full; a session that reads an unread message marks it read, a terminal changes nothing. |
-| `inbox_mark` | action | inbox | Mark a message done, skipped or unread. |
-| `inbox_claim` | action | inbox | Claim a message for the calling session, which handles it; it returns to unread if the session ends unfinished. |
+| `inbox_list` | query | inbox | List the inbox's unread and failed messages and the open action events, or with all the ended messages too; a session's tool call sees its own folder's unless it names another, and gets text. |
+| `inbox_read` | query | inbox | Give one message in full; a session that reads one for it has it from then on, any other is noted as having looked, a terminal changes nothing. |
+| `inbox_mark` | action | inbox | Mark a message read or unread. |
+| `inbox_claim` | action | inbox | Take a message into the calling session, which has it from then on, whichever session it was for; it is unread again if the session is archived before that turn ended. |
 | `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope; it becomes unread there. |
 | `inbox_subscribe` | action | inbox | Add items to the calling session's own subscription; they outlast a restart of its service and end when the session is archived or can no longer be resumed. |
 | `inbox_unsubscribe` | action | inbox | Remove items of the calling session's own subscription, or all of them. |
 | `hook_delivered` | hook | inbox | The hook program's report that the turn's text reached Claude Code: the messages it carried are read. |
 | `inbox_send` | action | inbox | Send a message to a folder, a session, an extension, a person through an inbox extension or the host, or one to each of several; the answer gives its id and whether the receiver subscribes. |
-| `inbox_reply` | action | inbox | Reply to a message this session was sent or handled; the reply goes to the sender's inbox, linked to it. |
+| `inbox_reply` | action | inbox | Reply to a message this session was sent, has or looked at; the reply goes to the sender's inbox, linked to it. |
 | `inbox_sent_status` | query | inbox | Give the state of the messages this session sent. |
 | `api_send` | query | inbox | Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, an open session that called one of its tools, or the session whose message it answers. |
 | `extension_delivery` | query | inbox | Say which folders' subscriptions bring an extension's messages into conversations, and which settings would make that as asked. |
@@ -79,10 +79,12 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `api_progress` | query | inbox | Keep how far a message an inbox extension carries to a person has come. |
 | `extension_changed` | query | inbox | Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back. |
 | `inbox_targets` | query | inbox | List whom a session can write to: this host's folders, then each inbox extension's people. |
-| `extension_run` | tool | extensions | Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action. |
-| `extensions_list` | query | extensions | List the installed extensions as their folders and records say now, with what the user chose for each and how each stands. |
+| `extension_row` | action | extensions | Give the command that changes an extension what is kept of it: where it is from, its versions and what was chosen. |
+| `extension_write` | action | extensions | Write what the command that adds, sets, updates or removes an extension made of that, unless something else changed it meanwhile. |
+| `extension_run` | tool | extensions | Give the tool process, or the command line, the run of an extension's command, which it then starts: refused where the caller may not run it, or the extension cannot be used. |
+| `extensions_list` | query | extensions | List the installed extensions as they are kept and as their folders say now, with what the user chose for each and how each stands. |
 | `tools_list` | tool | extensions | Give the tool process the list of tools its session is offered; with the mark of the list it has, once the list is another. |
-| `extension_service_stop` | action | extensions | Stop an extension's background service and answer once it has ended, before an update copies or swaps its data; the update's end starts it again. |
+| `extension_service_stop` | action | extensions | Run none of an extension's commands and stop its background service, and answer once that has ended, before an update copies or swaps its data; the update's end starts it again. |
 | `extension_service_lines` | query | extensions | Answer the last lines an extension's background service printed: those of the run under way, or of the last one that ended by itself. |
 | `report_show` | query | reports | Make the report of this host from a time on, as an extension is given it. |
 | `report_send` | action | reports | Give an extension whose report is on the report of a period once, and answer how that ended; its interval goes on as it was. |

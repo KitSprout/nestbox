@@ -1,13 +1,8 @@
 package extension
 
 import (
-	"encoding/json"
-	"os"
 	"time"
 
-	"nestbox/internal/fsx"
-	"nestbox/internal/layout"
-	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
@@ -46,40 +41,20 @@ type ReportTried struct {
 	NextAt *time.Time `json:"next_at" doc:"when nestbox tries again or gives the next one"`
 }
 
-// ReportNote is how far the report is with an extension, as the warden last
-// wrote it beside the extension's record.
+// ReportNote is how far the report is with an extension, as the module that gives it
+// says.
 type ReportNote struct {
-	TakenAt *time.Time `json:"taken_at"` // when the last one was taken; nil: none was
-	NextAt  *time.Time `json:"next_at"`  // when the next one is due or tried
-	Reason  string     `json:"reason"`   // why the last try was not taken; "" when it was
+	TakenAt *time.Time // when the last one was taken; nil: none was
+	NextAt  *time.Time // when the next one is due or tried
+	Reason  string     // why the last try was not taken; "" when it was
 }
 
-// NoteReport writes how far the report is with the extension name.
-func NoteReport(lay layout.Layout, name string, n ReportNote) error {
-	if manifest.CheckName(name) != nil {
-		return nil
-	}
-	if _, err := os.Stat(lay.ExtensionRecord(name)); err != nil {
-		return nil // removed meanwhile
-	}
-	b, err := json.Marshal(n)
-	if err != nil {
-		return err
-	}
-	return fsx.WriteFile(lay.ExtensionReport(name), append(b, '\n'), layout.FileMode)
-}
-
-// reportNote is what NoteReport kept, nothing while the report is off.
+// reportNote is how far the report is; nothing while it is off.
 func (x *Installed) reportNote() ReportNote {
-	var n ReportNote
 	if x.Record.Report == nil || !x.Record.Report.On {
-		return n
-	}
-	b, ok, err := fsx.ReadIfExists(x.lay.ExtensionReport(x.Name))
-	if !ok || err != nil || json.Unmarshal(b, &n) != nil {
 		return ReportNote{}
 	}
-	return n
+	return x.Stand.Report
 }
 
 // NotTaken says why the last report was not taken; "" when it was.

@@ -227,7 +227,7 @@ func capTable() []capForm {
 		{name: "time", runs: both("time")},
 		{name: "usage", runs: levels("usage")},
 		{name: "usage history", runs: join(levels("usage", "history"), both("usage", "history", "-v"),
-			both("usage", "history", "--since", "1d", "--until", "1h", "--kind", "five_hour", "--login", "ab"))},
+			both("usage", "history", "--since", "1d", "--until", "1h", "--kind", "five_hour"))},
 		{name: "update", runs: both("update")},
 		{name: "update run", runs: []capRun{term("update", "run"), term("update", "run", "--json"),
 			term("update", "run", "--now", "--no-trial"),
@@ -280,9 +280,9 @@ func capTable() []capForm {
 			termExit([]int{exitError}, "events", "ack", "evt-999"),
 			termExit([]int{exitError}, "events", "ack", "evt-999", "--json")}},
 		{name: "inbox mark", runs: []capRun{
-			lazy(func(s *capStage) []string { return []string{"inbox", "mark", s.msgMark, "done"} }),
+			lazy(func(s *capStage) []string { return []string{"inbox", "mark", s.msgMark, "read"} }),
 			lazy(func(s *capStage) []string { return []string{"inbox", "mark", s.msgMark, "unread", "--json"} }),
-			failing([]int{exitError}, "inbox", "mark", "msg-nosuch", "done")}},
+			failing([]int{exitError}, "inbox", "mark", "msg-nosuch", "read")}},
 		{name: "blocked read", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"blocked", "read", s.blk} }, onTerm),
 			lazy(func(s *capStage) []string { return []string{"blocked", "read", s.blk, "--json"} }, onTerm),

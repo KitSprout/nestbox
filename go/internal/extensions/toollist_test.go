@@ -34,10 +34,11 @@ func (w *world) addActs(allowed extension.Allowed) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(extdir.Head("acts", "1.0.0", "b")+`, "commands": [
 		{"name": "look", "kind": "query", "brief": "look", "run": ["sh", "-c", "true"]},
-		{"name": "do", "kind": "action", "brief": "do", "run": ["sh", "-c", "true"]}]}`), 0o600); err != nil {
+		{"name": "do", "kind": "action", "brief": "do", "run": ["sh", "-c", "true"]},
+		{"name": "log in", "kind": "change", "brief": "log in", "run": ["sh"]}]}`), 0o600); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := extension.Save(w.Layout, "acts", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir},
+	if err := coretest.SaveExtension(w.Layout, "acts", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir},
 		Allowed: map[string]extension.Allowed{"do": allowed}}); err != nil {
 		w.t.Fatal(err)
 	}
@@ -135,7 +136,7 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 	// It goes to a listed folder, and its next call tells; then the folder goes.
 	install(extension.Allowed{All: true})
 	call := func() {
-		w.Call(hand, false, extension.OpCaller, extension.CallerArgs{Extension: "acts", Command: "look"})
+		w.Call(hand, false, extension.OpRun, extension.RunArgs{Extension: "acts", Command: "look"})
 		w.Settle()
 	}
 	held := ask(hand, outside.Mark)

@@ -42,9 +42,6 @@ type Env struct {
 	Stdout  io.Writer
 	Stderr  io.Writer // nil: discarded
 	PID     int       // this process, for the trace
-	// Folders are the short names of the listed folders, for the commands of
-	// extensions that take one; nil: not known.
-	Folders func() []string
 }
 
 // protocolVersions are the MCP versions this server knows, oldest first: the

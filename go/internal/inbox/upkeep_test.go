@@ -17,49 +17,6 @@ import (
 	"nestbox/internal/inbox"
 )
 
-func TestOneSessionClaimsAndAClaimerArchivedUnfinishedReturnsTheMessageToUnread(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{})
-	w.open("a", "notes", "1")
-	w.open("b", "notes", "2")
-	w.open("s", "web", "1")
-	id := w.mustSend("s", "notes", "job")
-	text, e := w.tool("notes", "a", inbox.OpClaim, inbox.IDArgs{ID: id})
-	if e != nil {
-		t.Fatal(e)
-	}
-	contains(t, text, "job")
-	if _, e := w.tool("notes", "b", inbox.OpClaim, inbox.IDArgs{ID: id}); e == nil || !strings.Contains(e.Message, "claimed by box/notes/1") {
-		t.Fatalf("a second claimer: %v", e)
-	}
-	w.h.Advance(25 * time.Hour)
-	if w.host("long_claimed_messages") != 1 {
-		t.Fatalf("long claimed: %v", w.host("long_claimed_messages"))
-	}
-	w.end("a")
-	row := w.read(id)
-	if row.State != "unread" || row.ClaimedBy != "" {
-		t.Fatalf("after the claimer ended: %+v", row)
-	}
-	if w.host("long_claimed_messages") != 0 {
-		t.Fatal("still counted")
-	}
-}
-
-func TestAClaimerThatEndedWhileTheWardenWasDownReturnsItsClaimAtTheStart(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{})
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	id := w.mustSend("s", "notes", "job")
-	w.tool("notes", "a", inbox.OpClaim, inbox.IDArgs{ID: id})
-	w.sessions[0].Active = false
-	w.h.Restart()
-	if w.state(id) != "unread" {
-		t.Fatal("the claim was kept")
-	}
-}
-
 func TestAMessagePastItsValidityExpiresAndIsNotDelivered(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{folders: subscribeMessages})
@@ -95,9 +52,9 @@ func TestAMessageUnreadPastTheWarnTimeIsCountedByTargetWithoutSenderOrContentAnd
 	if w.state(id) != "unread" || len(w.h.EventsOf("inbox_full")) != 0 {
 		t.Fatal("the message changed or an event opened")
 	}
-	w.h.Call(coretest.Terminal(), false, inbox.OpMark, inbox.MarkArgs{ID: id, State: "skipped"})
+	w.h.Call(coretest.Terminal(), false, inbox.OpMark, inbox.MarkArgs{ID: id, State: "read"})
 	if w.host("unread_messages").(map[string]any)["count"] != 0 {
-		t.Fatal("a skipped message is still counted")
+		t.Fatal("a read message is still counted")
 	}
 }
 
@@ -107,7 +64,7 @@ func TestTheSweepDeletesEndedMessagesPastTheRetentionAndKeepsUnhandledOnesOfAnyA
 	w.open("s", "web", "1")
 	old := w.mustSend("s", "notes", "old")
 	done := w.mustSend("s", "notes", "done")
-	w.h.Call(coretest.Terminal(), false, inbox.OpMark, inbox.MarkArgs{ID: done, State: "done"})
+	w.h.Call(coretest.Terminal(), false, inbox.OpMark, inbox.MarkArgs{ID: done, State: "read"})
 	w.c.Notify(core.NotifySweep, sweepAt(w, 719*time.Hour))
 	w.h.Settle()
 	if got := ids(w.list(inbox.ListArgs{All: true})); len(got) != 2 {
@@ -145,7 +102,7 @@ func TestARemovedFolderMarksItsMessagesSkipsItsRulesAndOpensRulesDisabled(t *tes
 	w.open("s", "notes", "1")
 	id := w.mustSend("s", "web", "for web")
 	lines := w.c.Impact("web", core.ImpactRemove)
-	if len(lines) != 2 || !strings.Contains(lines[0], "1 unhandled inbox message for it stays in") || !strings.Contains(lines[1], "default handler") {
+	if len(lines) != 2 || !strings.Contains(lines[0], "1 unread inbox message for it stays in") || !strings.Contains(lines[1], "default handler") {
 		t.Fatalf("impact: %q", lines)
 	}
 	if d := w.c.Impact("web", core.ImpactDisable); len(d) != 1 || !strings.Contains(d[0], "message for it waits in") {
@@ -295,7 +252,7 @@ func TestATerminalReadChangesNothingASessionsReadMarksItRead(t *testing.T) {
 		t.Fatal("a terminal read changed the state")
 	}
 	w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
-	if r := w.read(id); r.State != "read" || r.ReadBy[0] != "a" {
+	if r := w.read(id); r.State != "read" || r.Session != "a" {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -309,17 +266,19 @@ func TestASessionOutsideTheTargetThatReadsAMessageLeavesItUnreadForTheReceiver(t
 	id := w.mustSend("s", "web", "for web")
 	w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
 	row := w.read(id)
-	if row.State != "unread" || len(row.ReadBy) != 1 || row.ReadBy[0] != "a" {
+	if row.State != "unread" || row.Session != "" || len(row.Looked) != 1 || row.Looked[0].Session != "a" {
 		t.Fatalf("after an outsider's read: %+v", row)
 	}
 	w.tool("web", "r", inbox.OpRead, inbox.IDArgs{ID: id})
 	row = w.read(id)
-	if row.State != "read" || len(row.ReadBy) != 2 || row.ReadBy[1] != "r" {
+	if row.State != "read" || row.Session != "r" || len(row.Looked) != 1 {
 		t.Fatalf("after the receiver's read: %+v", row)
 	}
-	// A read by the receiver of a message that was already read by another is still recorded.
+	// A second look counts as the last one.
+	at := row.Looked[0].At
+	w.h.Advance(time.Minute)
 	w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
-	if row = w.read(id); len(row.ReadBy) != 2 || row.State != "read" {
+	if row = w.read(id); len(row.Looked) != 1 || !row.Looked[0].At.Equal(at.Add(time.Minute)) || row.Session != "r" {
 		t.Fatalf("a second outside read: %+v", row)
 	}
 }
@@ -469,26 +428,4 @@ func TestInboxAllListsAnAcknowledgedEventTooAndTheDefaultListDoesNot(t *testing.
 	if !has(w.list(inbox.ListArgs{All: true})) {
 		t.Error("--all leaves out an acknowledged event")
 	}
-}
-
-func TestTheSessionsThatReadOrClaimedAMessageAreNamedByAddressBesideTheirIds(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, opt{})
-	w.open("a", "notes", "1")
-	w.open("s", "web", "1")
-	id := w.mustSend("s", "notes", "job")
-	w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
-	w.tool("notes", "a", inbox.OpClaim, inbox.IDArgs{ID: id})
-	row := w.read(id)
-	if row.ReadBy[0] != "a" || row.ClaimedBy != "a" || row.SessionAddresses["a"] != "box/notes/1" {
-		t.Fatalf("%+v", row)
-	}
-	list := w.list(inbox.ListArgs{})
-	if n := len(list.Messages); n == 0 || list.Messages[n-1].SessionAddresses["a"] != "box/notes/1" {
-		t.Fatalf("list: %+v", list.Messages)
-	}
-	text, _ := w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
-	contains(t, text, "Claimed by:  box/notes/1")
-	text, _ = w.tool("notes", "a", inbox.ToolList, inbox.ListArgs{})
-	contains(t, text, "  box/notes/1  job")
 }

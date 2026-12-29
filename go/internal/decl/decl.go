@@ -203,7 +203,10 @@ type Tool struct {
 	// ServiceOnly says it needs a session of a service: what it does stays with the
 	// session, and nestbox brings nothing into one opened by hand.
 	ServiceOnly bool
-	Group       string // the commands' group it is listed under in the documents
+	// ListedOnly says of a query that it is about what sessions of the listed folders
+	// did: outside them it can never answer anything.
+	ListedOnly bool
+	Group      string // the commands' group it is listed under in the documents
 
 	// Proposes says that the tool proposes a change of any kind a session may ask
 	// for: its schema and its place in the documents are made of the declared kinds.
@@ -342,6 +345,10 @@ type List struct {
 	// Below gives the paragraphs under the table, made of the answer's rows: what
 	// is too long for a column.
 	Below func(rows []map[string]json.RawMessage) []string
+	// Unshown is what the rows are called in the line under the table that says how
+	// many of another account than the one in use are left out ("sessions"); the
+	// answer has their number in OfOtherAccounts. "" for a list that leaves none out.
+	Unshown string
 	// Footer is a line printed under the table, in the text form only; one
 	// without a text prints none. "<id>" in its text or its arguments stands for
 	// the key of the first row it applies to, so the line names one a reader can
@@ -356,6 +363,10 @@ type List struct {
 	// never travels whole.
 	LimitArg bool
 }
+
+// OfOtherAccounts is the member of a list's answer that counts the rows left out since
+// they are of another account than the one in use.
+const OfOtherAccounts = "of_other_accounts"
 
 // Shown are the columns of the list's text: all of them in the full one.
 func (l *List) Shown(full bool) []Column {

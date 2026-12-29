@@ -57,6 +57,10 @@ Into the stopped host:
 - one message `expired` and one `failed` (an extension could not take it), which only time brings about; one message that
   carries an event (`evt-9`), which no command of this version writes
 - `extensions/relay/failure.json`, written by the release's own function for it
+- four more extensions, by the form of their records: `mail`, fetched from an address, with a version before, both with
+  an environment, a tick for sessions opened by hand and a live report; `desk`, whose folder is not there, with words of
+  the user's for its messages, a choice of who may write to it and no credential; `torn`, whose record is cut off; and
+  `undone`, whose `--back` was killed after its first step, so that its data stands in `data.swap/`
 
 Through the release's own test helpers, as its integration layer does: the events `hook_broken` (then acknowledged with
 the command), `folder_recovered`, `disk_low`, `memory_low` and `extension_name_clash`, and the rows of `sessions_history`.
