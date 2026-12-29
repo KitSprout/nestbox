@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/answer"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 )
@@ -42,7 +43,7 @@ func TestAnAnswerHasThePublicFormThatItsRequestAsksFor(t *testing.T) {
 		{"a name it has not", "things_list", &api.Want{Fields: []string{"short"}}, ""},
 		{"a form that is not laid out", "things_free", &api.Want{}, reply},
 	} {
-		r := core.PublicAnswer(forms, api.Request{Op: c.op, Want: c.want}, api.Response{OK: true, Host: "box", Data: json.RawMessage(reply)})
+		r := answer.Public(forms, api.Request{Op: c.op, Want: c.want}, api.Response{OK: true, Host: "box", Data: json.RawMessage(reply)})
 		if c.answer == "" {
 			if r.OK || r.Host != "box" || r.Error.Code != api.CodeBadArgs || !strings.Contains(r.Error.Message, `no "short"; its fields are folder, size`) {
 				t.Errorf("%s: %+v %+v", c.what, r, r.Error)
@@ -52,7 +53,7 @@ func TestAnAnswerHasThePublicFormThatItsRequestAsksFor(t *testing.T) {
 		}
 	}
 	for what, r := range map[string]api.Response{"a refusal": api.Fail(&api.Error{Code: "x"}), "one to ask again": {OK: true, WaitingFor: "switch"}} {
-		if got := core.PublicAnswer(forms, api.Request{Op: "things_list", Want: &api.Want{}}, r); got.OK != r.OK || got.WaitingFor != r.WaitingFor || got.Data != nil {
+		if got := answer.Public(forms, api.Request{Op: "things_list", Want: &api.Want{}}, r); got.OK != r.OK || got.WaitingFor != r.WaitingFor || got.Data != nil {
 			t.Errorf("%s became %+v", what, got)
 		}
 	}
