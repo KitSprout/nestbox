@@ -65,27 +65,7 @@ type Place struct {
 // any install, and on an installation made before the place was recorded,
 // which is at the default place.
 func Recorded(lay layout.Layout, reader int) (p Place, ok bool, err error) {
-	db, err := records(lay, reader)
-	if NoDatabase(err) {
-		return Place{}, false, nil
-	}
-	if err != nil {
-		return Place{}, false, err
-	}
-	defer db.Close()
-	var value string
-	err = db.Tx(context.Background(), func(tx *store.Tx) error {
-		var n int
-		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, StepsTable).Scan(&n); err != nil || n == 0 {
-			return err
-		}
-		e := tx.QueryRow(`SELECT value FROM setup_steps WHERE name = ?`, RowEntryDir).Scan(&value)
-		if errors.Is(e, sql.ErrNoRows) {
-			return nil
-		}
-		ok = e == nil
-		return e
-	})
+	value, ok, err := Row(lay, reader, RowEntryDir)
 	if err != nil || !ok {
 		return Place{}, false, err
 	}
@@ -93,6 +73,32 @@ func Recorded(lay layout.Layout, reader int) (p Place, ok bool, err error) {
 		return Place{}, false, fmt.Errorf("the recorded place of the entry %q cannot be read", value)
 	}
 	return p, true, nil
+}
+
+// Row reads what install recorded under name, opening the database only for
+// reading; ok is false where there is no such record or no database.
+func Row(lay layout.Layout, reader int, name string) (value string, ok bool, err error) {
+	db, err := records(lay, reader)
+	if NoDatabase(err) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	defer db.Close()
+	err = db.Tx(context.Background(), func(tx *store.Tx) error {
+		var n int
+		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, StepsTable).Scan(&n); err != nil || n == 0 {
+			return err
+		}
+		e := tx.QueryRow(`SELECT value FROM setup_steps WHERE name = ?`, name).Scan(&value)
+		if errors.Is(e, sql.ErrNoRows) {
+			return nil
+		}
+		ok = e == nil
+		return e
+	})
+	return value, ok, err
 }
 
 // records opens what install recorded, only for reading: in the database, or where

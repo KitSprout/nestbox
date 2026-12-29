@@ -34,11 +34,17 @@
       "not_read": []
     }
   ],
-  "unread_messages": null,
+  "inbox": {
+    "unclaimed": null,
+    "failed": null,
+    "not_read": [
+      "unclaimed",
+      "failed"
+    ]
+  },
   "late_reports": 0,
   "pending_changes": null,
   "not_read": [
-    "unread_messages",
     "pending_changes",
     "events"
   ],

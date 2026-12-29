@@ -24,7 +24,7 @@ x86_64 | amd64) host_arch=amd64 ;;
 arm64 | aarch64) host_arch=arm64 ;;
 *) echo "test-install.sh: unsupported host" >&2; exit 1 ;;
 esac
-name=nestbox-$host_os-$host_arch
+name=nestbox_9.8.7_${host_os}_$host_arch
 
 sha256() {
 	if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi
@@ -39,7 +39,7 @@ fixture() {
 	printf '%s\n' "$2" >"$1/$name"
 	{
 		printf '%s  %s\n' "$(sha256 <"$1/$name")" "$name"
-		printf '%s  %s\n' "0000000000000000000000000000000000000000000000000000000000000000" "nestbox-other-arch"
+		printf '%s  %s\n' "0000000000000000000000000000000000000000000000000000000000000000" "nestbox_9.8.7_other_arch"
 	} >"$1/SHA256SUMS"
 }
 

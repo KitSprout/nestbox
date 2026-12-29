@@ -54,6 +54,15 @@ type SwitchError struct {
 	Err  error
 }
 
+// Stop is an install that ends before it writes anything, since this host is not one
+// it can install on as it stands.
+type Stop struct {
+	Code, Text string
+	Detail     string // the reason alone
+}
+
+func (e *Stop) Error() string { return e.Text }
+
 // NoLogin is a first install that ended without a login: nothing of nestbox runs
 // before there is one.
 type NoLogin struct {

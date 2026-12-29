@@ -71,6 +71,8 @@ type Platform interface {
 	// Start loads it again.
 	Stop(ctx context.Context) error
 	Start(ctx context.Context) error
+	// Reachable is why the system service manager does not answer the user.
+	Reachable(ctx context.Context) error
 	// Supervised says that a package's own supervisor starts nestbox after
 	// install.
 	Supervised() bool
@@ -384,6 +386,9 @@ func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
 func (st *state) install(ctx context.Context) (err error) {
 	lay := st.cfg.Layout
 	if err := lay.CheckSocket(); err != nil {
+		return err
+	}
+	if err := st.mayInstall(ctx); err != nil {
 		return err
 	}
 	if err := notAnotherInstalls(ctx, st.cfg, toInstallApart); err != nil {

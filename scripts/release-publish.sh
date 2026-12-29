@@ -15,8 +15,6 @@
 # touched.
 set -eu
 
-files="nestbox-darwin-amd64 nestbox-darwin-arm64 nestbox-linux-amd64 nestbox-linux-arm64 release.json SHA256SUMS SHA256SUMS.sig"
-
 fail() {
 	echo "release-publish.sh: $*" >&2
 	exit 1
@@ -32,6 +30,7 @@ title="Nestbox $tag"
 printf '%s\n' "$ver" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || fail "the version must be a bare X.Y.Z, got \"$ver\""
 printf '%s\n' "$commit" | grep -Eq '^[0-9a-f]{40}$' || fail "the commit must be a full 40-character hash, got \"$commit\""
 [ -n "${GH_REPO:-}" ] || fail "GH_REPO is not set"
+files="nestbox_${ver}_darwin_amd64 nestbox_${ver}_darwin_arm64 nestbox_${ver}_linux_amd64 nestbox_${ver}_linux_arm64 release.json SHA256SUMS SHA256SUMS.sig"
 paths=
 for f in $files; do
 	[ -f "$dir/$f" ] || fail "$dir/$f is missing"

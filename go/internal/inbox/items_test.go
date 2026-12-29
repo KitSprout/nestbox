@@ -188,8 +188,8 @@ func TestAnItemThatFailsTwiceIsFailedCountedAndShownUntilItIsMarked(t *testing.T
 		t.Fatalf("after two: %s %q", w.state(id), w.next(id))
 	}
 	failure := func() string { r, _ := coretest.ExtensionRow(w.c.Layout(), "ci"); return r.Failure }
-	if !strings.Contains(failure(), "no token") || w.host("unread_messages").(map[string]any)["count"] != 1 {
-		t.Fatalf("failure %q, status %v", failure(), w.host("unread_messages"))
+	if !strings.Contains(failure(), "no token") || w.failed() != 1 {
+		t.Fatalf("failure %q, status %v", failure(), w.host("inbox"))
 	}
 	if l := ids(w.list(inbox.ListArgs{})); len(l) != 1 || l[0] != id {
 		t.Fatalf("the list: %v", l)
