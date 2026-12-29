@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -65,6 +66,7 @@ func (c *claude) count() int {
 // world stands in for what the usage module meets: the launch spec of the
 // entry (which names the Claude Code to run) and the login fact.
 type world struct {
+	jobs  coretest.Jobs // those of the other modules
 	t     *testing.T
 	c     core.Core
 	exe   string
@@ -87,6 +89,7 @@ func (w *world) Name() string         { return "world" }
 func (w *world) Declare(d *decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	_ = w.jobs.Start(c)
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 		if !w.noExe {
 			d.Exe = w.exe
@@ -107,7 +110,7 @@ func (w *world) Start(c core.Core) error {
 		w.asked(answer)
 	}))
 	c.Contribute(core.AccountReader(func(*store.Tx) ([]core.AccountRead, error) { return w.accounts, nil }))
-	c.On(core.OnNotify(core.NotifyUsageRead, core.Observe, func(data any) { w.reads = append(w.reads, data.(bool)) }))
+	c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { w.reads = append(w.reads, core.JobRuns(c, jobs.UsageRead)) }))
 	if path := c.Layout().HostSettings(); w.hostText != "" {
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

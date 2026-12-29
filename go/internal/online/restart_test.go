@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -289,7 +290,7 @@ func TestRestartAllSaysThatItEndsALoginRenewalOrBackupUnderWay(t *testing.T) {
 	}
 	g := newFixture(t, nil)
 	g.online("a")
-	g.w.c.Publish(facts.SetRestartBlock("world", true))
+	g.w.jobs.Set("backup", true)
 	g.h.Settle()
 	g.h.Decode(g.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{All: true}), &r)
 	if !strings.Contains(r.Text(), "login renewal") || !strings.Contains(r.Text(), "backup") {
@@ -408,5 +409,30 @@ func TestARestartAtOnceSaysNothingOfASessionThatIsNotListed(t *testing.T) {
 	f.h.Decode(f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a", Now: true}), &r)
 	if r.Text() != "a is restarting.\n" {
 		t.Errorf("%q", r.Text())
+	}
+}
+
+// A restart of one folder's service ends no job, so it waits for none; what waits for the
+// folder is not told of one either.
+func TestARestartOfOneFolderWaitsForNoJob(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.online("a")
+	f.w.jobs.Set(jobs.LoginRenewal, true)
+	f.w.jobs.Set(jobs.Backup, true)
+	f.h.Settle()
+	pid := func() int {
+		s, _ := f.w.c.Facts().Service(ipc.Folder("a"))
+		return s.PID
+	}
+	for _, now := range []bool{true, false} {
+		before := pid()
+		var r RestartReply
+		f.h.Decode(f.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{Folder: "a", Now: now}), &r)
+		f.h.Settle()
+		if pid() == before || r.EndsJob || r.Waiting {
+			t.Errorf("now %v: %+v, the process %d is still there", now, r, before)
+		}
+		f.online("a")
 	}
 }

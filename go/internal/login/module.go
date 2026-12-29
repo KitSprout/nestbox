@@ -30,6 +30,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -76,9 +77,8 @@ type Module struct {
 	remind      *core.Timer
 	settle      bool // backups a renewal left wait for the next read
 
-	usageRead bool // a usage read is under way
-	ren       *renewal
-	waiting   *waitingStart // a renewal start waiting for a usage read to end
+	ren     *renewal
+	waiting *waitingStart // a renewal start waiting for a usage read to end
 }
 
 // New returns the module.
@@ -136,7 +136,8 @@ func (m *Module) Start(c core.Core) error {
 		}
 		m.read()
 	}))
-	c.On(core.OnNotify(core.NotifyUsageRead, core.Observe, m.onUsageRead))
+	c.Contribute(core.JobsUnderWay(m.jobs))
+	c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { m.jobsChanged() }))
 	c.On(core.OnSignal(decl.HookStopFailure, core.Observe, m.onStopFailure))
 	c.On(core.OnNotify(core.NotifyEventAcknowledged, core.Observe, m.onAcknowledged))
 	c.On(core.OnService(facts.FactStartedUnder, decl.JudgedOnline, core.Judge, func(facts.Change) { m.tellAccount() }))

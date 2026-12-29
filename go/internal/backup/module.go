@@ -27,7 +27,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
-	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/events"
 	"nestbox/internal/layout"
@@ -59,6 +59,7 @@ type Module struct {
 
 	running   bool         // a backup is under way
 	restoring bool         // a restore writes
+	jobSince  time.Time    // since when either is
 	retaining bool         // a retention pass of the sweep is under way
 	requested bool         // a session asked for a backup during a retention pass
 	waiters   []*core.Call // terminal requests waiting for the next backup's result
@@ -97,8 +98,9 @@ func (m *Module) Start(c core.Core) error {
 	c.Changes().Register(change.Kind{Name: KindRestore, Prepare: m.prepareRestore, Plan: m.planRestore, Apply: m.applyRestore,
 		Outcome: m.restoredOutcome, Waiting: restoreWaiting, Instead: m.restoreInstead, Replaces: restoreReplaces})
 	c.Contribute(core.StatusPart(m.statusPart))
+	c.Contribute(core.JobsUnderWay(m.jobs))
 	c.On(core.OnNotify(core.NotifySettings, core.Observe, func(any) { m.arm() }))
-	c.On(core.OnFact(facts.FactSwitch, core.Act, func(facts.Change) { m.goOn() }))
+	c.On(core.OnNotify(jobs.Notify, core.Act, func(any) { m.goOn() }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	var last runRecord
 	err := c.Tx(func(tx *store.Tx) (err error) {
@@ -117,6 +119,19 @@ func (m *Module) Start(c core.Core) error {
 	}
 	m.arm()
 	return nil
+}
+
+// jobs is the backup, or the restore, that is under way.
+func (m *Module) jobs() []jobs.Job {
+	if !m.running && !m.restoring {
+		return nil
+	}
+	return []jobs.Job{{Name: jobs.Backup, Since: m.jobSince}}
+}
+
+func (m *Module) jobBegins() {
+	m.jobSince = m.c.Now()
+	core.JobsChanged(m.c)
 }
 
 // destination is the destination in force; "" when not set.
@@ -177,7 +192,7 @@ func (m *Module) arm() {
 		m.reached = due
 	}
 	if !m.reached.IsZero() {
-		if m.busy() || m.c.Facts().JobsWait() {
+		if m.busy() || core.JobRuns(m.c, jobs.Switch) {
 			return
 		}
 		if !m.begin(triggerSchedule, nil) {
@@ -285,8 +300,8 @@ func (m *Module) begin(trigger string, call *core.Call) bool {
 		return false
 	}
 	m.running = true
+	m.jobBegins()
 	m.reached = time.Time{}
-	m.c.Publish(facts.SetRestartBlock(Name, true))
 	if call != nil {
 		call.Later()
 		m.waiters = append(m.waiters, call)
@@ -330,7 +345,7 @@ func repaired(dest string, open []string) []string {
 // waiting requests.
 func (m *Module) ended(trigger string, in runIn, out runOut, err error) {
 	m.running = false
-	m.c.Publish(facts.SetRestartBlock(Name, m.restoring))
+	core.JobsChanged(m.c)
 	dest := in.opts.Destination
 	rec := runRecord{At: in.opts.Now.UTC(), Trigger: trigger, Destination: dest, RunDir: out.res.Dir, Files: out.res.Files,
 		Copied: out.res.Copied, Bytes: out.res.Bytes, ManifestSHA256: out.res.ManifestSHA256, Result: resultOK}
@@ -435,7 +450,7 @@ func (m *Module) goOn() {
 	if m.busy() {
 		return
 	}
-	if (len(m.waiters) > 0 || m.requested) && !m.c.Facts().JobsWait() {
+	if (len(m.waiters) > 0 || m.requested) && !core.JobRuns(m.c, jobs.Switch) {
 		m.requested = false
 		if m.begin(triggerRequest, nil) {
 			return
@@ -484,8 +499,8 @@ func (m *Module) nowOp(call *core.Call) {
 		return
 	}
 	switch {
-	case m.c.Facts().JobsWait(): // the end of this warden would cut it off
-		call.Wait(core.JobSwitch)
+	case core.JobRuns(m.c, jobs.Switch): // the end of this warden would cut it off
+		call.Wait(jobs.Switch)
 	case call.Tool != "" && m.running:
 		call.Reply(RunReply{State: "busy", Message: "A backup is already under way; nestbox backup shows its result once it ends."})
 	case call.Tool != "" && m.retaining:

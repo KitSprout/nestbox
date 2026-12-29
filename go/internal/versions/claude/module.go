@@ -23,6 +23,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/services"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
@@ -251,6 +252,12 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	}
 	c.Contribute(core.SpecPart(m.spec))
 	c.Contribute(core.StatusPart(m.status))
+	c.Contribute(core.RestartsAfterJobs()) // for the other part too
+	c.On(core.OnNotify(jobs.Notify, core.Act, func(of any) {
+		if of != items.Module { // it waits for no switch of nestbox's
+			m.advance()
+		}
+	}))
 	c.Handle(OpHere, m.here)
 	c.On(core.OnUpdate(m.update))
 	c.On(core.OnIdle(idleSwitch, func(of ipc.Service, _ json.RawMessage) { m.applied(rollout.SwitchApplied, of.Name) }))
@@ -274,7 +281,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	for _, f := range []facts.ServiceFact{facts.FactOnline, facts.FactBusy} {
 		c.On(core.OnService(f, decl.RunsClaudeCode, core.Act, advance))
 	}
-	for _, f := range []facts.Fact{facts.FactEnabled, facts.FactKeeper, facts.FactRestartBlock, facts.FactSwitch} {
+	for _, f := range []facts.Fact{facts.FactEnabled, facts.FactKeeper, facts.FactSwitch} {
 		c.On(core.OnFact(f, core.Act, advance))
 	}
 	c.On(core.OnService(facts.FactService, decl.RunsClaudeCode, core.Observe, m.service))
@@ -567,7 +574,7 @@ func damageSign(p ipc.ServiceProc) bool {
 func (m *Part) observe() rollout.Obs {
 	f := m.c.Facts()
 	o := rollout.Obs{Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings()),
-		Immediate: (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && !m.c.Facts().RestartBlocked()}
+		Immediate: (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && len(core.Jobs(m.c)) == 0}
 	for _, name := range f.Folders() {
 		if en, _ := f.Enabled(name); !en {
 			continue

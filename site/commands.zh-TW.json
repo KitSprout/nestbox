@@ -23,6 +23,10 @@
     "en": "Run a backup now, without confirmation; nestbox backup shows its result.",
     "to": "立刻執行一次備份，不需要確認；結果用 `nestbox backup` 查看。"
   },
+  "backup run/details/1": {
+    "en": "While a new nestbox is on trial or being switched to, the backup begins once that has ended.",
+    "to": "新版 Nestbox 試用或切換期間，備份會等它結束後才開始。"
+  },
   "backup run/examples/1": {
     "en": "Back up now, outside the daily schedule.",
     "to": "在每日排程之外立刻備份。"
@@ -744,6 +748,10 @@
     "to": "透過 SSH 也可以使用：用任何裝置的瀏覽器打開網址即可。代碼要在 15 分鐘內輸入；沒有輸入代碼就按 Enter，原本的登入不變。更新後，每個執行中的服務會在閒置時重啟一次，改用新的登入。與新登入帳號不同的服務不會重新啟動，更新的結果會列出它們的資料夾。"
   },
   "login renew/details/2": {
+    "en": "While a new nestbox is on trial or being switched to, the renewal begins once that has ended.",
+    "to": "新版 Nestbox 試用或切換期間，更新登入會等它結束後才開始。"
+  },
+  "login renew/details/3": {
     "en": "If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it cannot be copied first.",
     "to": "更新失敗時會放回原本的登入；登入存在 macOS 鑰匙圈時例外，因為無法事先複製。"
   },
@@ -1120,8 +1128,8 @@
     "to": "立刻檢查並安裝 Claude Code 與 Nestbox 的更新。Claude Code 的更新模式是 update.claude 這項設定（`nestbox settings set update.claude auto|off`）。"
   },
   "update run/details/1": {
-    "en": "The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same.",
-    "to": "一知道有沒有新的 Nestbox，指令就會返回；結果顯示在 `nestbox update`，發生問題時會顯示在 `nestbox events`。檢查新版 Nestbox 失敗時，結束代碼是 1。不論更新的是哪一個程式，每個服務都會在閒置時自動換到新版本；加上 `--now`，或 `update.restart` 為 now 時，則立刻逐一更換。這些選項只用於這次啟動或已經在等待的更新，設定不會改變。已經開始的試用期維持原本的時間，Claude Code 仍會先在一個資料夾試用。"
+    "en": "The command returns once it is known which new nestbox there is; the result shows in `nestbox update`, and a problem in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is tried on one folder first all the same. While a login is renewed, a backup made or the usage read, no service is moved.",
+    "to": "一知道有沒有新的 Nestbox，指令就會返回；結果顯示在 `nestbox update`，發生問題時會顯示在 `nestbox events`。檢查新版 Nestbox 失敗時，結束代碼是 1。不論更新的是哪一個程式，每個服務都會在閒置時自動換到新版本；加上 `--now`，或 `update.restart` 為 now 時，則立刻逐一更換。這些選項只用於這次啟動或已經在等待的更新，設定不會改變。已經開始的試用期維持原本的時間，Claude Code 仍會先在一個資料夾試用。登入更新、備份或用量讀取進行期間，不會更換任何服務的版本。"
   },
   "update run/details/2": {
     "en": "A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool update_run. The command fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.",

@@ -417,9 +417,9 @@ func (m *Part) refused(ref *releases.RefusedError) {
 // it: the version waits for their end then, and advance asks. So it does
 // while a switch of versions is under way.
 func (m *Part) upgradeWarden(v string, retry bool) {
-	if m.c.Facts().RestartBlocked() || m.c.Facts().Switching() != nil {
+	if m.jobBefore() != "" || m.c.Facts().Switching() != nil {
 		if m.wardenWaits != v {
-			m.c.Log().Info("nestbox.upgrade", "a new warden waits for the end of a login renewal, a backup or a switch of versions", "version", v)
+			m.c.Log().Info("nestbox.upgrade", "a new warden waits for the end of another job or of a switch of versions", "version", v)
 		}
 		// A retry stays one: the version counts as placed since it was asked for.
 		m.wardenRetry = retry || m.wardenRetry && m.wardenWaits == v

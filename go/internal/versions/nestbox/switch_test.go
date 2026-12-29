@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
@@ -54,7 +54,7 @@ func TestInstallHandsItsSwitchToTheKeeperAndGetsTheKeepersAnswer(t *testing.T) {
 func TestASwitchWaitsForAJobThatMayNotBeCutShort(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	usage := func(on bool) func() { return func() { e.w.c.Notify(core.NotifyUsageRead, on) } }
+	usage := func(on bool) func() { return func() { e.w.jobs.Set(jobs.UsageRead, on) } }
 	trial := func(known string) func() {
 		return func() { e.Keeper.KnownGood = known; e.Keeper.Hello() }
 	}
@@ -63,7 +63,7 @@ func TestASwitchWaitsForAJobThatMayNotBeCutShort(t *testing.T) {
 		job        string
 		begin, end func()
 	}{
-		{"login_renewal", func() { e.job("login", true) }, func() { e.job("login", false) }},
+		{"login_renewal", func() { e.job("login_renewal", true) }, func() { e.job("login_renewal", false) }},
 		{"backup", func() { e.job("backup", true) }, func() { e.job("backup", false) }},
 		{"usage_read", usage(true), usage(false)},
 		{"switch", trial("0.9.0"), trial("1.0.0")},
