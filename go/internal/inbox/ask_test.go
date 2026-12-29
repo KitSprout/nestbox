@@ -390,7 +390,7 @@ func TestScheduledMessagesGatherAndComeInTogetherAtTheItemsTime(t *testing.T) {
 	t.Parallel()
 	w := lineWorld(t, "defaults.deliver = [{way = \"scheduled\", timing = {every = \"30m\"}, session = \"notes/1\"}]\n")
 	now := w.h.Clock.Now().In(time.Local)
-	next := now.Truncate(30 * time.Minute).Add(30 * time.Minute)
+	next := now.Truncate(time.Minute).Add(time.Duration(30-now.Minute()%30) * time.Minute) // by the zone's clock
 	first := w.mustSend("w1", "notes", "first")
 	if w.next(first) == "" || !strings.HasPrefix(w.next(first), "scheduled ") {
 		t.Fatalf("next: %q", w.next(first))
