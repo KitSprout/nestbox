@@ -116,14 +116,41 @@ func CheckNamed(folder string, item any, k Known) error {
 	if r.first != nil {
 		return r.first
 	}
+	if it, _ := read(item, k.Hosts); it.Session.New && !slices.Contains(k.Stand, it.Session.Text()) {
+		if way, known := WayOf(wayIn(item)); known && way.New == "" {
+			return newWith(way)
+		}
+	}
 	return r.it.Session.check(folder, k)
 }
 
-// SessionIn is the address of the session that an item as it is written names, without the
-// host; "" for none.
+// wayIn is the way of an item as it is written.
+func wayIn(item any) string {
+	t, _ := item.(map[string]any)
+	if w, given := t[fieldWay]; given {
+		s, _ := w.(string)
+		return s
+	}
+	return Manual
+}
+
+func newWith(way decl.DeliveryWay) error {
+	return fmt.Errorf("a new session goes with way %s, not with %s", waysWith(func(w decl.DeliveryWay) bool { return w.New != "" }), way.Name)
+}
+
+// SessionIn is the session that an item as it is written names, in one form: an address
+// without the host, git/new or new for a new session; "" for none.
 func SessionIn(item any, hosts []string) string {
 	it, _ := read(item, hosts)
-	return it.Session.Address
+	return it.Session.Text()
+}
+
+// Text is the session in the form that an item has it in, without the host; "" for none.
+func (s Session) Text() string {
+	if s.New {
+		return strings.TrimPrefix(s.Folder+"/"+sessionNew, "/")
+	}
+	return s.Address
 }
 
 // WithoutSession is an item as it is written without its session.
@@ -145,6 +172,8 @@ func (s Session) check(folder string, k Known) error {
 		return folder + " has none yet"
 	}
 	switch {
+	case s.New && slices.Contains(k.Stand, s.Text()):
+		return nil
 	case s.New && !k.New:
 		return errors.New("the Claude Code in use opens no new session for messages")
 	case !s.Named() || s.New && s.Folder == "":
@@ -423,7 +452,7 @@ func (r *reader) way(t map[string]any) {
 		}
 	}
 	if r.it.Session.New && way.New == "" {
-		r.hold(fmt.Errorf("a new session goes with way %s, not with %s", waysWith(func(w decl.DeliveryWay) bool { return w.New != "" }), way.Name))
+		r.hold(newWith(way))
 	}
 	if v, given := t[fieldContent]; given {
 		switch v {

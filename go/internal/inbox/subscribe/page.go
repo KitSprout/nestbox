@@ -27,8 +27,11 @@ func (f Facts) Page(c change.ListChange, host items.List, quiet bool) []Of {
 	out := make([]Of, 0, len(e.now.Items))
 	for _, it := range e.now.Items {
 		says, _ := f.of(made{it, []edit{e}})
-		if it.Way != items.Manual && it.Session.Address == "" && !it.Replies() {
+		if it.Way != items.Manual && !it.Session.Named() && !it.Replies() {
 			says = append(says, "A message that was sent to no session waits in the inbox while none is named here.")
+		}
+		if it.Session.New && it.Session.Folder == "" && c.Folder == "" {
+			says = append(says, "A message of no folder waits in the inbox.")
 		}
 		out = append(out, Of{says, f.notes(it, c.Folder, host, quiet)})
 	}

@@ -63,6 +63,9 @@ func (d *Desk) Page(call *core.Call) {
 		}
 	}
 	v := lists.View{Known: parties.Known(d.o.C, w), Offer: items.Offer{Senders: senders, Sessions: sessionsFor(d.o.C, w, list)}}
+	if able.Opens(d.o.C) {
+		v.Offer.New = items.NewSessions(w.Folders, list)
+	}
 	for _, s := range w.Sessions {
 		if s.Gone && s.Address != "" {
 			v.Archived = append(v.Archived, parties.WithoutHost(s.Address))

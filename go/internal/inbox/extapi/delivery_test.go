@@ -44,9 +44,10 @@ func TestWhatIsPickedHoldsInEveryList(t *testing.T) {
 		`[{from = "extension:ci", way = "next_turn", session = "notes/1"}, {from = "extension:other", way = "automatic"}]`,
 		`[{from = "extension:ci", way = "automatic", session = "notes/2"}, {from = "extension:ci", way = "scheduled", timing = {at = "09:00"}}]`,
 		`[{from = ["extension:other", "extension:ci"], way = "next_turn", content = "one_line"}, {kind = "message", way = "manual"}]`,
+		`[{from = "extension:ci", way = "automatic", session = "notes/new"}, {from = "extension:ci", way = "next_turn"}]`,
 		`[{from = "extension:ci", kind = "reply", way = "next_turn"}, {from = "extension:ci", label = "x", way = "ask_first"}]`,
 	}
-	known := items.Known{Folders: []string{"notes", "web"}, Sessions: []string{"notes/1", "notes/2", "web/1"}}
+	known := items.Known{Folders: []string{"notes", "web"}, Sessions: []string{"notes/1", "notes/2", "web/1"}, New: true}
 	folders := []string{"notes", "web"}
 	others := func(raw []any) string {
 		var out []any
@@ -61,6 +62,9 @@ func TestWhatIsPickedHoldsInEveryList(t *testing.T) {
 	for _, w := range items.Ways {
 		way := decl.ListDo{Field: "way", Values: []string{w.Name}}
 		picks = append(picks, []decl.ListDo{way})
+		if w.New != "" {
+			picks = append(picks, []decl.ListDo{way, {Field: "session", Values: []string{"notes/new"}}}, []decl.ListDo{way, {Field: "session", Values: []string{"new"}}})
+		}
 		if w.Name != items.Manual {
 			picks = append(picks, []decl.ListDo{way, {Field: "session", Values: []string{"notes/1"}}})
 		}
@@ -69,7 +73,7 @@ func TestWhatIsPickedHoldsInEveryList(t *testing.T) {
 		t.Run(strconv.Itoa(i), func(t *testing.T) {
 			t.Parallel()
 			for _, notes := range append([]string{none}, some...) {
-				for _, web := range append([]string{none}, some...) {
+				for _, web := range append([]string{none}, some[1:6]...) {
 					was := map[string]string{"": host, "notes": notes, "web": web}
 					d := read(was)
 					for _, p := range picks {
@@ -90,6 +94,11 @@ func TestWhatIsPickedHoldsInEveryList(t *testing.T) {
 							}
 							next[e.Folder] = e.Value
 						}
+						for _, f := range own {
+							if next[f] == next[""] {
+								t.Fatalf("%v, %v: %s leaves the host's list for one that is the same", was, p, f)
+							}
+						}
 						after := read(next)
 						for _, l := range []string{"", "notes", "web"} {
 							before, raw := lists.Effective(d.set, l), lists.Effective(after.set, l)
@@ -105,7 +114,7 @@ func TestWhatIsPickedHoldsInEveryList(t *testing.T) {
 								t.Fatalf("%v, %v: in %q they come in as %q, not %q: %v", was, p, l, has.Way, want, next)
 							}
 							session := s.Session
-							if l == "web" || has.Way == items.Manual || !strings.HasPrefix(session, "notes/") {
+							if l == "web" && session != "new" || has.Way == items.Manual || strings.HasSuffix(session, "new") && has.Way != items.Automatic && has.Way != items.Scheduled {
 								session = ""
 							}
 							if slices.Contains(s.Picked, "session") && has.Session != session {

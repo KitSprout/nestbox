@@ -240,7 +240,7 @@ Messages from docs/1 · Automatic · git/1 | Never decides: row 1 takes its mess
 Messages from anyone · Automatic · docs/1 | Never decides: its session is of docs, and this list is for git.
 Messages from web · Ask first · git/2 | It needs another session: git/2 is archived.
 Messages from anyone · Next turn · git/4 | git/4 belongs to another account, which is not in use.
-Messages from anyone · Next turn · git/99 | Its messages wait in the inbox: there is no session git/99; it is one of git/1, git/2, git/3.`
+Messages from anyone · Next turn · git/99 | Its messages wait in the inbox: there is no session git/99; it is one of git/1, git/2, git/3, git/new.`
 	_, git, _ := strings.Cut(p.lists(t), "\ngit ")
 	git, _, _ = strings.Cut(git, "\n")
 	if got := told(p.ask(t, decl.ListAsk{Key: "folder.deliver", Folder: "git", List: git})); got != want {
@@ -260,11 +260,11 @@ func TestASessionOfAnItemIsPickedOrRefused(t *testing.T) {
 		return p.ask(t, decl.ListAsk{Key: "folder.deliver", Folder: "git", List: gone, Do: &decl.ListDo{What: decl.ListSet, Field: field, Values: values}})
 	}
 	for typed, want := range map[string]string{
-		"git/99":  "There is no session git/99; it is one of git/1, git/3.",
+		"git/99":  "There is no session git/99; it is one of git/1, git/3, git/new.",
 		"git/4":   "The session git/4 belongs to another account, which is not in use.",
-		"docs/1":  "Session names one of docs; the list of git takes its own alone: it is one of git/1, git/3.",
-		"kim":     `Session "kim" is no session: it is an address such as git/3.`,
-		"git/new": `Session "git/new" is no session: it is an address such as git/3.`,
+		"docs/1":  "Session names one of docs; the list of git takes its own alone: it is one of git/1, git/3, git/new.",
+		"kim":     `Session "kim" is no session: it is an address such as git/3, or git/new for a new session.`,
+		"git/new": "A new session goes with way automatic or scheduled, not with next_turn.",
 	} {
 		if s := ask("session", "other", typed); s.Refused != want || s.List != gone {
 			t.Errorf("%s: %q, %s", typed, s.Refused, s.List)
@@ -284,7 +284,7 @@ func TestASessionOfAnItemIsPickedOrRefused(t *testing.T) {
 			}
 		}
 	}
-	if got := strings.Join(offered, "|"); got != "git/2|The one it is for|git/1  Fix the login|git/3  The release|Another address" {
+	if got := strings.Join(offered, "|"); got != "git/2|The one it is for|git/1  Fix the login|git/3  The release|A new session in git|Another address" {
 		t.Errorf("offered: %s", got)
 	}
 	if code, left, all := p.run(folderList+keyEnter+strings.Repeat(keyDown, 4)+keyEnter+keyDown+keyEnter+keyEsc+leaveSave, "settings", "set", "--folder", "git"); code != 0 ||
@@ -437,5 +437,40 @@ func TestWhatSavingAListDoesIsSaidInFull(t *testing.T) {
 		if c.without != "" && strings.Contains(says, c.without) {
 			t.Errorf("%s: it says %q", name, s.Says)
 		}
+	}
+}
+
+// A new session is offered where a way opens one: in each folder that the item may name, and
+// in the host's list in the message's own, which says what becomes of a message of no folder.
+func TestANewSessionIsOfferedWhereAWayOpensOne(t *testing.T) {
+	p := place(t, `{ way = "automatic" }`, `{ way = "automatic" }`, "-")
+	offers := func(s decl.ListShown) (out []string) {
+		for _, r := range s.Items[0].Rows {
+			for _, c := range r.Choices {
+				if r.Field == "session" && strings.HasPrefix(c.Label, "A new") {
+					if out = append(out, c.Label); !strings.Contains(c.About, "uses usage, about 48,000 tokens") {
+						t.Errorf("%s: %q", c.Label, c.About)
+					}
+				}
+			}
+		}
+		return out
+	}
+	host := decl.ListAsk{Key: "defaults.deliver", List: `[{ way = "automatic" }]`}
+	git := decl.ListAsk{Key: "folder.deliver", Folder: "git", List: `[{ way = "automatic" }]`}
+	if got := strings.Join(offers(p.ask(t, host)), "|"); got != "A new session in entry|A new session in git|A new session in docs|A new session in the message's folder" {
+		t.Errorf("the host's: %s", got)
+	}
+	if got := strings.Join(offers(p.ask(t, git)), "|"); got != "A new session in git" {
+		t.Errorf("git's: %s", got)
+	}
+	host.Do = &decl.ListDo{What: decl.ListSet, Field: "session", Values: []string{"new"}}
+	s := p.ask(t, host)
+	if says := strings.Join(s.Items[0].Says, " "); s.List != `[{ session = "new", way = "automatic" }]` || !strings.Contains(says, "A message of no folder waits in the inbox.") || !strings.Contains(says, "Each new session uses usage.") {
+		t.Errorf("%s %q", s.List, says)
+	}
+	git.Do = &decl.ListDo{What: decl.ListSet, Field: "way", Values: []string{"next_turn"}}
+	if got := offers(p.ask(t, git)); len(got) != 0 {
+		t.Errorf("with next turn: %v", got)
 	}
 }

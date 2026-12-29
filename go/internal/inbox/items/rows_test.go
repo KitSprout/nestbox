@@ -27,7 +27,7 @@ func rowsOf(t *testing.T, text string, o Offer) []decl.ListRow {
 
 // Each row stands only with the ways that take its field, and shows what the item has.
 func TestAnItemsRowsAreThoseThatItsWayTakes(t *testing.T) {
-	o := Offer{Senders: []decl.ListChoice{{Value: "docs", Label: "docs"}}, Sessions: []decl.ListChoice{{Value: "git/3", Label: "git/3  The release"}}}
+	o := Offer{Senders: []decl.ListChoice{{Value: "docs", Label: "docs"}}, Sessions: []decl.ListChoice{{Value: "git/3", Label: "git/3  The release"}}, New: NewSessions([]string{"git", "docs"}, "")}
 	const first = "From=Anyone|Sent to=Me or a group|Kind=Messages and replies|Label=Any|"
 	for item, want := range map[string]string{
 		`{}`:                  first + "Message delivery=Manual",
@@ -36,6 +36,8 @@ func TestAnItemsRowsAreThoseThatItsWayTakes(t *testing.T) {
 		`{"way":"automatic"}`: first + "Message delivery=Automatic|Session=The one it is for|Content=The message",
 		`{"way":"ask_first"}`: first + "Message delivery=Ask first|Session=The one it is for",
 		`{"way":"scheduled","timing":{"every":"30m"},"session":"git/3","content":"one_line"}`: first + "Message delivery=Scheduled|Delivery timing=Every 30 minutes|Session=git/3  The release|Content=One line",
+		`{"way":"automatic","session":"studio/git/new"}`:                                      first + "Message delivery=Automatic|Session=A new session in git|Content=The message",
+		`{"way":"automatic","session":"new"}`:                                                 first + "Message delivery=Automatic|Session=A new session in the message's folder|Content=The message",
 		`{"way":"scheduled","timing":{"every":"60m"}}`:                                        first + "Message delivery=Scheduled|Delivery timing=Every hour|Session=The one it is for|Content=The message",
 		`{"way":"scheduled","timing":{"at":["18:00","09:00"]}}`:                               first + "Message delivery=Scheduled|Delivery timing=Every day at 09:00 and 18:00|Session=The one it is for|Content=The message",
 		`{"way":"scheduled","timing":{"at":"09:00","days":["mon"]}}`:                          first + "Message delivery=Scheduled|Delivery timing=Every Monday at 09:00|Session=The one it is for|Content=The message",
@@ -81,31 +83,34 @@ func TestAFieldIsSetAndTheOthersStay(t *testing.T) {
 		values      []string
 		want        string // what differs, by field; "-" is gone
 	}{
-		"anyone":              {all, "from", nil, `{"from":"-"}`},
-		"one of two":          {all, "from", []string{"docs"}, `{"from":"docs"}`},
-		"as it is written":    {all, "from", []string{"person:kim", "git/3"}, `{"from":["studio/git/3","person:kim"]}`},
-		"both kinds":          {all, "kind", []string{"message", "reply"}, `{"kind":"-"}`},
-		"no kind":             {all, "kind", nil, `{"kind":"-"}`},
-		"a kind":              {all, "kind", []string{"message"}, `{"kind":"message"}`},
-		"labels":              {all, "label", []string{" y , x,,y"}, `{"label":["x","y"]}`},
-		"any label":           {all, "label", []string{""}, `{"label":"-"}`},
-		"me or a group":       {all, "to", []string{"any"}, `{"to":"-"}`},
-		"a group":             {all, "to", []string{"group", " front end "}, `{"to":"group:front end"}`},
-		"manual":              {all, "way", []string{"manual"}, `{"way":"manual","timing":"-","content":"-"}`},
-		"automatic":           {all, "way", []string{"automatic"}, `{"way":"automatic","timing":"-"}`},
-		"ask first":           {all, "way", []string{"ask_first"}, `{"way":"ask_first","timing":"-","content":"-"}`},
-		"scheduled again":     {all, "way", []string{"scheduled"}, `{}`},
-		"scheduled":           {`{"way":"automatic"}`, "way", []string{"scheduled"}, `{"way":"scheduled","timing":{"every":"30m"}}`},
-		"every hour":          {all, "timing", []string{"1h0m0s"}, `{"timing":{"every":"1h"}}`},
-		"every 15 minutes":    {all, "timing", []string{"15m0s"}, `{"timing":{"every":"15m"}}`},
-		"a time":              {all, "timing", []string{"at", "9:00"}, `{"timing":{"at":"09:00"}}`},
-		"times":               {all, "timing", []string{"at", "18:00, 09:00,18:00"}, `{"timing":{"at":["18:00","09:00"]}}`},
-		"the timing it has":   {all, "timing", []string{"as it is"}, `{}`},
-		"whichever session":   {all, "session", []string{"any"}, `{"session":"-"}`},
-		"a session":           {all, "session", []string{"git/1"}, `{"session":"git/1"}`},
-		"a session, typed":    {all, "session", []string{"other", " git/1"}, `{"session":"git/1"}`},
-		"the message":         {all, "content", []string{"full"}, `{"content":"-"}`},
-		"what a later one is": {`{"way":"run","task":{"n":1}}`, "session", []string{"git/1"}, `{"session":"git/1"}`},
+		"anyone":                {all, "from", nil, `{"from":"-"}`},
+		"one of two":            {all, "from", []string{"docs"}, `{"from":"docs"}`},
+		"as it is written":      {all, "from", []string{"person:kim", "git/3"}, `{"from":["studio/git/3","person:kim"]}`},
+		"both kinds":            {all, "kind", []string{"message", "reply"}, `{"kind":"-"}`},
+		"no kind":               {all, "kind", nil, `{"kind":"-"}`},
+		"a kind":                {all, "kind", []string{"message"}, `{"kind":"message"}`},
+		"labels":                {all, "label", []string{" y , x,,y"}, `{"label":["x","y"]}`},
+		"any label":             {all, "label", []string{""}, `{"label":"-"}`},
+		"me or a group":         {all, "to", []string{"any"}, `{"to":"-"}`},
+		"a group":               {all, "to", []string{"group", " front end "}, `{"to":"group:front end"}`},
+		"manual":                {all, "way", []string{"manual"}, `{"way":"manual","timing":"-","content":"-"}`},
+		"automatic":             {all, "way", []string{"automatic"}, `{"way":"automatic","timing":"-"}`},
+		"ask first":             {all, "way", []string{"ask_first"}, `{"way":"ask_first","timing":"-","content":"-"}`},
+		"scheduled again":       {all, "way", []string{"scheduled"}, `{}`},
+		"scheduled":             {`{"way":"automatic"}`, "way", []string{"scheduled"}, `{"way":"scheduled","timing":{"every":"30m"}}`},
+		"every hour":            {all, "timing", []string{"1h0m0s"}, `{"timing":{"every":"1h"}}`},
+		"every 15 minutes":      {all, "timing", []string{"15m0s"}, `{"timing":{"every":"15m"}}`},
+		"a time":                {all, "timing", []string{"at", "9:00"}, `{"timing":{"at":"09:00"}}`},
+		"times":                 {all, "timing", []string{"at", "18:00, 09:00,18:00"}, `{"timing":{"at":["18:00","09:00"]}}`},
+		"the timing it has":     {all, "timing", []string{"as it is"}, `{}`},
+		"whichever session":     {all, "session", []string{"any"}, `{"session":"-"}`},
+		"a session":             {all, "session", []string{"git/1"}, `{"session":"git/1"}`},
+		"a session, typed":      {all, "session", []string{"other", " git/1"}, `{"session":"git/1"}`},
+		"a new session":         {all, "session", []string{"git/new"}, `{"session":"git/new"}`},
+		"a way that opens none": {`{"way":"automatic","session":"git/new"}`, "way", []string{"next_turn"}, `{"way":"next_turn","session":"-"}`},
+		"a way that opens one":  {`{"way":"automatic","session":"new"}`, "way", []string{"scheduled"}, `{"way":"scheduled","timing":{"every":"30m"}}`},
+		"the message":           {all, "content", []string{"full"}, `{"content":"-"}`},
+		"what a later one is":   {`{"way":"run","task":{"n":1}}`, "session", []string{"git/1"}, `{"session":"git/1"}`},
 	} {
 		was, want := written(t, c.item), written(t, c.item)
 		for f, v := range written(t, c.want) {

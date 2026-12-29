@@ -86,7 +86,7 @@ func (s *service) deliveryOp(call *core.Call) {
 	} else {
 		reply.Shown = d.present(slices.DeleteFunc(slices.Clone(a.Folders), func(f string) bool { return a.Had != nil && !slices.Contains(a.Had, f) }), len(a.Had) > 0)
 	}
-	if f, _, named := strings.Cut(reply.Shown.Session, "/"); named && !slices.Contains(a.Folders, f) && slices.Contains(reply.Shown.Picked, fieldSession) {
+	if f := folderOf(reply.Shown.Session); f != "" && !slices.Contains(a.Folders, f) && slices.Contains(reply.Shown.Picked, fieldSession) {
 		reply.Shown.Session = "" // it was picked, and it sends there no more
 	}
 	if a.Do != nil {
@@ -100,11 +100,11 @@ func (s *service) deliveryOp(call *core.Call) {
 		badArgs(call, "The messages cannot come in so: %s.", err)
 		return
 	}
-	offered := slices.DeleteFunc(sessions, func(c decl.ListChoice) bool {
-		f, _, _ := strings.Cut(c.Value, "/")
-		return !slices.Contains(a.Folders, f)
-	})
-	reply.Rows = d.rows(reply.Shown, items.Offer{Sessions: offered})
+	o := items.Offer{Sessions: slices.DeleteFunc(sessions, func(c decl.ListChoice) bool { return !slices.Contains(a.Folders, folderOf(c.Value)) })}
+	if known.New && len(a.Folders) > 0 {
+		o.New = items.NewSessions(a.Folders, "")
+	}
+	reply.Rows = d.rows(reply.Shown, o)
 	reply.Edits, reply.Own = d.edits(reply.Shown, a.Folders, a.Had)
 	reply.Says = append(s.side.ListsSay(reply.Edits), s.modes(reply.Shown, a.Folders)...)
 	call.Reply(reply)
@@ -135,6 +135,29 @@ func (s *service) modes(shown extension.DeliveryShown, folders []string) (out []
 	return []string{"The sessions of " + strings.Join(in, ", ") + " " + says}
 }
 
+// folderOf is the folder of a session as an item names it; "" for a new one in the message's
+// own folder.
+func folderOf(session string) string {
+	f, _, _ := strings.Cut(session, "/")
+	if f == session {
+		return ""
+	}
+	return f
+}
+
+// inList says whether the list of a folder, "" for the host's, can have an item that names
+// the session.
+func inList(session, list string) bool {
+	f := folderOf(session)
+	return list == "" || f == "" || f == list
+}
+
+// opens says whether an item of the way can name the session.
+func opens(way, session string) bool {
+	w, _ := items.WayOf(way)
+	return w.New != "" || session != "new" && !strings.HasSuffix(session, "/new")
+}
+
 func (d carried) read(list string, raw []any) []items.Item {
 	return items.Read(list, raw, d.hosts).Items
 }
@@ -153,7 +176,7 @@ func (d carried) wayIn(list string, raw []any) extension.DeliveryWay {
 		return extension.DeliveryWay{Way: items.Manual}
 	}
 	it := d.read(list, raw)[i]
-	out := extension.DeliveryWay{Way: it.Way, Session: it.Session.Address}
+	out := extension.DeliveryWay{Way: it.Way, Session: it.Session.Text()}
 	if it.Way == items.Scheduled {
 		t, _ := raw[i].(map[string]any)
 		out.Timing, _ = t[fieldTiming].(map[string]any)
@@ -206,10 +229,9 @@ func (d carried) present(folders []string, had bool) extension.DeliveryShown {
 			break
 		}
 	}
-	at, _, _ := strings.Cut(out.Session, "/")
 	for _, l := range all {
 		want := out.Session
-		if l != "" && l != at || of[l].Way == items.Manual {
+		if !inList(out.Session, l) || of[l].Way == items.Manual {
 			want = ""
 		}
 		if of[l].Session != want {
@@ -261,13 +283,11 @@ func (d carried) pick(s extension.DeliveryShown, do decl.ListDo, folders []strin
 	next.Timing, _ = t[fieldTiming].(map[string]any)
 	next.Session, _ = t[fieldSession].(string)
 	if do.Field == fieldSession && next.Session != "" {
-		if next.Session, err = items.ReadSession(next.Session, d.hosts); err != nil {
+		if err := items.CheckNamed("", t, k); err != nil {
 			return s, err
 		}
-		if err := items.CheckSession(next.Session, k); err != nil {
-			return s, err
-		}
-		if f, _, _ := strings.Cut(next.Session, "/"); !slices.Contains(folders, f) {
+		next.Session = items.SessionIn(t, d.hosts)
+		if f := folderOf(next.Session); f != "" && !slices.Contains(folders, f) {
 			return s, fmt.Errorf("%s may not send messages to %s", d.name, f)
 		}
 	}
@@ -326,7 +346,7 @@ func (d carried) rows(s extension.DeliveryShown, o items.Offer) []decl.ListRow {
 // newly chosen or the host's at an add, gets all that is shown.
 func (d carried) edits(s extension.DeliveryShown, folders, had []string) (edits []extension.DeliveryEdit, own []string) {
 	edits = []extension.DeliveryEdit{}
-	host, hostNext := lists.Effective(d.set, ""), lists.Effective(d.set, "")
+	host := lists.Effective(d.set, "") // as it is to be, once it was looked at
 	change := func(list string, sends, isNew bool) {
 		now := lists.Effective(d.set, list)
 		next, changed := now, false
@@ -338,11 +358,10 @@ func (d carried) edits(s extension.DeliveryShown, folders, had []string) (edits 
 		_, has := lists.Own(d.set, list)
 		switch {
 		case list == "":
-			hostNext = next
-		case !changed && !has && sends && !d.serves(list, host, hostNext):
-			// It follows the host's list, by which its messages would come in no more as they
-			// do: it keeps the list as it was.
-			changed = true
+			host = next
+		case !has && sends:
+			// It follows the host's list, and goes on doing so where that does the same there.
+			changed = !d.serves(list, next, host)
 		}
 		if !changed {
 			return
@@ -376,9 +395,9 @@ func (d carried) edits(s extension.DeliveryShown, folders, had []string) (edits 
 	return edits, own
 }
 
-// serves says that the host's list next does with the extension's messages of the folder
-// what it did before.
-func (d carried) serves(folder string, before, next []any) bool {
+// serves says that the host's list does with the extension's messages of the folder what
+// the list own would.
+func (d carried) serves(folder string, own, host []any) bool {
 	names := func(raw []any) (n int) { // the extension's own items that can be for the folder
 		for i, it := range d.read("", raw) {
 			if is, _ := namesOnly(raw[i], extension.Address(d.name)); is && (it.Session.Folder == "" || it.Session.Folder == folder) {
@@ -387,8 +406,8 @@ func (d carried) serves(folder string, before, next []any) bool {
 		}
 		return n
 	}
-	was, now := d.wayIn(folder, before), d.wayIn(folder, next)
-	return was.Way == now.Way && was.Session == now.Session && sameTime(was.Timing, now.Timing) && names(next) >= names(before)
+	want, has := d.wayIn(folder, own), d.wayIn(folder, host)
+	return want.Way == has.Way && want.Session == has.Session && sameTime(want.Timing, has.Timing) && names(host) >= names(own)
 }
 
 // without is the list without the extension, and whether that is another one.
@@ -441,11 +460,14 @@ func (d carried) placed(list string, now []any, s extension.DeliveryShown, isNew
 	}
 	if give(fieldSession) {
 		want.Session = ""
-		if f, _, _ := strings.Cut(s.Session, "/"); list == "" || f == list {
+		if inList(s.Session, list) && opens(want.Way, s.Session) {
 			want.Session = s.Session
 		}
 	} else if i := d.deciding(list, now); i >= 0 && want.Session == "" { // it is not taken from the session that has it
-		want.Session = d.read(list, now)[i].Session.Address
+		want.Session = d.read(list, now)[i].Session.Text()
+	}
+	if !opens(want.Way, want.Session) {
+		want.Session = ""
 	}
 	asWanted := func(w extension.DeliveryWay) bool {
 		return w.Way == want.Way && sameTime(w.Timing, want.Timing) && (w.Session == want.Session || want.Way == items.Manual)
@@ -506,7 +528,8 @@ func (d carried) changed(item any, want extension.DeliveryWay, give func(string)
 		t[fieldTiming] = want.Timing
 	}
 	if replies := it.Kinds.Given && !slices.Contains(it.Kinds.Values, items.KindMessage); give(fieldSession) && !replies { // a reply goes to who asked
-		if delete(t, fieldSession); want.Session != "" && t[fieldWay] != items.Manual {
+		delete(t, fieldSession)
+		if way, _ := t[fieldWay].(string); want.Session != "" && way != items.Manual && opens(way, want.Session) {
 			t[fieldSession] = want.Session
 		}
 	}

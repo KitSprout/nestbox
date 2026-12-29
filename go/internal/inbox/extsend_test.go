@@ -434,9 +434,9 @@ func TestWhatIsPickedInTheExtensionsMenuIsWrittenIntoTheLists(t *testing.T) {
 	}{
 		"at an add, left at manual": {listsOf("", "-", ""), both, nil, nil, ""},
 		"at an add, where an item for everybody takes them": {listsOf(`{way = "next_turn"}`, "-", ""), []string{"notes"}, nil, nil,
-			"defaults: [{ from = 'ci', way = 'manual' }, { way = 'next_turn' }]\nnotes: [{ from = 'ci', way = 'manual' }, { way = 'next_turn' }]"},
+			"defaults: [{ from = 'ci', way = 'manual' }, { way = 'next_turn' }]"},
 		"at an add, automatic": {listsOf("", "-", ciNext), both, nil, [][]string{{"way", "automatic"}},
-			"defaults: [{ from = 'ci', way = 'automatic' }]\nnotes: [{ from = 'ci', way = 'automatic' }]\nweb: [{ from = 'ci', way = 'automatic' }]"},
+			"defaults: [{ from = 'ci', way = 'automatic' }]\nweb: [{ from = 'ci', way = 'automatic' }]"},
 		"a session, for its own folder and the host": {listsOf("", "", ""), both, nil, [][]string{{"way", "automatic"}, {"session", "notes/1"}},
 			"defaults: [{ from = 'ci', session = 'notes/1', way = 'automatic' }]\nnotes: [{ from = 'ci', session = 'notes/1', way = 'automatic' }]\nweb: [{ from = 'ci', way = 'automatic' }]"},
 		"the session alone": {listsOf(ciAuto, ciNext, ""), both, both, [][]string{{"session", "notes/1"}},
@@ -453,7 +453,7 @@ func TestWhatIsPickedInTheExtensionsMenuIsWrittenIntoTheLists(t *testing.T) {
 		"items with a label too":                                      {listsOf("", `{from = "extension:ci", label = "urgent", way = "automatic", session = "notes/1"}, {from = "extension:ci", way = "next_turn", session = "notes/1"}`, ""), []string{"notes"}, []string{"notes"}, [][]string{scheduled}, "defaults: [{ from = 'ci', session = 'notes/1', " + every + "]\nnotes: [{ from = 'ci', label = 'urgent', session = 'notes/1', " + every + ", { from = 'ci', session = 'notes/1', " + every + "]"},
 		"not taken from the session that an item for everybody names": {listsOf("", `{way = "next_turn", session = "notes/1"}`, ""), []string{"notes"}, []string{"notes"}, [][]string{scheduled}, "defaults: [{ from = 'ci', session = 'notes/1', " + every + "]\nnotes: [{ from = 'ci', session = 'notes/1', " + every + ", { session = 'notes/1', way = 'next_turn' }]"},
 		"a session of one folder, where the other follows the host's list": {listsOf(ciAuto, "-", "-"), both, both, [][]string{{"session", "notes/1"}},
-			"defaults: [{ from = 'ci', session = 'notes/1', way = 'automatic' }]\nnotes: [{ from = 'ci', session = 'notes/1', way = 'automatic' }]\nweb: [{ from = 'ci', way = 'automatic' }]"},
+			"defaults: [{ from = 'ci', session = 'notes/1', way = 'automatic' }]\nweb: [{ from = 'ci', way = 'automatic' }]"},
 		"two items that become the same": {listsOf("", `{from = "extension:ci", way = "automatic", session = "notes/1"}, {from = "extension:ci", way = "automatic", session = "notes/2"}`, ""), []string{"notes"}, []string{"notes"}, [][]string{{"session", "notes/2"}},
 			"notes: [{ from = 'ci', session = 'notes/2', way = 'automatic' }]"},
 		"no second item that is the same": {listsOf("", `{kind = "message", way = "manual"}, {from = "extension:ci", way = "manual"}`, ""), []string{"notes"}, []string{"notes"}, [][]string{{"way", "ask_first"}},
@@ -495,8 +495,12 @@ func TestASessionOfAFolderThatIsNotChosenIsShown(t *testing.T) {
 // A folder that followed the host's list is told of, once it gets one of its own.
 func TestAFolderThatGetsAListOfItsOwnByThePickIsNamed(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, listsOf("", "-", ""))
-	if d := w.picks(both, both, []string{"way", "automatic"}); strings.Join(d.Own, ",") != "notes" || len(d.Edits) != 3 {
+	w := newWorld(t, listsOf(ciAuto, "-", "-"))
+	w.open("a", "notes", "1")
+	if d := w.picks(both, both, []string{"way", "next_turn"}); len(d.Own) != 0 || len(d.Edits) != 1 {
+		t.Errorf("the host's item does the same in both: %v, %s", d.Own, listsNow(d))
+	}
+	if d := w.picks(both, both, []string{"session", "notes/1"}); strings.Join(d.Own, ",") != "web" || len(d.Edits) != 2 {
 		t.Errorf("%v, %s", d.Own, listsNow(d))
 	}
 }
@@ -507,7 +511,7 @@ func TestAPickThatDoesNotFitIsRefused(t *testing.T) {
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
 	shown := inbox.DeliveryShown{DeliveryWay: inbox.DeliveryWay{Way: "automatic"}}
-	for pick, want := range map[string]string{"session other web/1": "Ci may not send messages to web.", "session other notes/9": "There is no session notes/9; it is one of notes/1.",
+	for pick, want := range map[string]string{"session other web/1": "Ci may not send messages to web.", "session other notes/9": "There is no session notes/9; it is one of notes/1, notes/new.",
 		"timing at noon": `"noon" is no time of day; write it as HH:MM, such as "09:00".`, "label x": `The menu has no row "label".`} {
 		f := strings.Fields(pick)
 		d := w.deliveryOf(inbox.DeliveryArgs{Folders: []string{"notes"}, Had: []string{}, Shown: &shown, Do: &decl.ListDo{What: decl.ListSet, Field: f[0], Values: f[1:]}})

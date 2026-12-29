@@ -17,6 +17,7 @@ import (
 type Offer struct {
 	Senders  []decl.ListChoice // by their addresses, as from has them
 	Sessions []decl.ListChoice // that an item of the list may name, by their addresses
+	New      []decl.ListChoice // the new ones, for the ways that open one
 }
 
 // The values that a row gives back where the field's own do not serve.
@@ -155,18 +156,22 @@ func (it Item) TimingRow() decl.ListRow {
 
 // SessionRow is the row of the session, with those that o offers.
 func (it Item) SessionRow(o Offer) decl.ListRow {
+	var opened []decl.ListChoice
+	if way, _ := WayOf(it.Way); way.New != "" {
+		opened = o.New
+	}
 	r := decl.ListRow{Field: fieldSession, Label: rowSession,
 		About: "Messages that were sent to a session come in there; one that was sent to none needs a session named here.",
-		Choices: slices.Concat([]decl.ListChoice{{Value: pickAny, Label: "The one it is for"}}, o.Sessions, []decl.ListChoice{{Value: pickOther, Label: "Another address",
+		Choices: slices.Concat([]decl.ListChoice{{Value: pickAny, Label: "The one it is for"}}, o.Sessions, opened, []decl.ListChoice{{Value: pickOther, Label: "Another address",
 			Typed: &decl.ListTyped{Label: "Which session?", About: "Its address, such as git/3."}}})}
 	switch s := it.Session; {
 	case !s.Named():
 		r.Pick(pickAny)
-	case s.Address == "" || !slices.ContainsFunc(r.Choices, func(c decl.ListChoice) bool { return c.Value == s.Address }):
+	case s.Text() == "" || !slices.ContainsFunc(r.Choices, func(c decl.ListChoice) bool { return c.Value == s.Text() }):
 		t, _ := it.Written.(map[string]any)
 		r.AsIs(pickNow, fmt.Sprint(t[fieldSession]))
 	default:
-		r.Pick(s.Address)
+		r.Pick(s.Text())
 	}
 	return r
 }
@@ -230,7 +235,7 @@ func With(written any, field string, values, hosts []string) (map[string]any, er
 			t[field] = first
 		}
 	case fieldWay:
-		setWay(t, first)
+		setWay(t, first, hosts)
 	case fieldTiming:
 		if first == pickAt {
 			at, err := timesOf(last)
@@ -262,6 +267,21 @@ func With(written any, field string, values, hosts []string) (map[string]any, er
 		return nil, fmt.Errorf("an item has no field %q", field)
 	}
 	return t, nil
+}
+
+// NewSessions are the choices of a new session in each of the folders, and in the message's
+// own, for the list of folder, "" for the host's.
+func NewSessions(folders []string, folder string) (out []decl.ListChoice) {
+	const uses = "Each new session uses usage, about 48,000 tokens or more in its first turn."
+	for _, f := range folders {
+		if folder == "" || f == folder {
+			out = append(out, decl.ListChoice{Value: f + "/" + sessionNew, Label: "A new session in " + f, About: uses})
+		}
+	}
+	if folder == "" {
+		out = append(out, decl.ListChoice{Value: sessionNew, Label: "A new session in the message's folder", About: uses + " A message of no folder waits in the inbox."})
+	}
+	return out
 }
 
 // Blank is a new item: it is for every message, and keeps it in the inbox.
@@ -313,13 +333,16 @@ func setTexts(t map[string]any, field string, values []string, form func(string)
 }
 
 // setWay gives the item the way, and takes out what that does not take.
-func setWay(t map[string]any, name string) {
+func setWay(t map[string]any, name string, hosts []string) {
 	t[fieldWay] = name
 	way, _ := WayOf(name)
 	for _, f := range []string{fieldContent, fieldTiming} {
 		if _, takes := way.Takes(f); !takes {
 			delete(t, f)
 		}
+	}
+	if s, _ := read(map[string]any{fieldSession: t[fieldSession]}, hosts); s.Session.New && way.New == "" {
+		delete(t, fieldSession)
 	}
 	if f, _ := way.Takes(fieldTiming); f.Required && t[fieldTiming] == nil {
 		t[fieldTiming] = map[string]any{"every": firstEvery}

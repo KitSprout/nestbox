@@ -24,7 +24,7 @@ var (
 			{Label: "Message delivery", Takes: "`Manual`, `Next turn`, `Automatic`, `Scheduled`, `Ask first`", Default: "`Manual`", Writes: "messages.deliver.way", When: "with `send`"},
 			{Label: "Delivery timing", Takes: "every 15 minutes, 30 minutes or hour, or times of day",
 				Default: "every 30 minutes", Writes: "messages.deliver.timing", When: "with `Scheduled`"},
-			{Label: "Session", Takes: "the one that the extension names, or a session of a folder it sends to",
+			{Label: "Session", Takes: "the one that the extension names, a session of a folder it sends to, or with `Automatic` and `Scheduled` a new one",
 				Default: "the one that it names", Writes: "messages.deliver.session", When: "with any delivery but `Manual`"},
 			{Label: "Its messages are", Takes: "information only, handled as the user writes there, or requests", Default: "information only", Writes: "messages.handling", When: "with `send`"},
 			{Label: "Claude can send it messages", Takes: "every folder, some folders, or no", Default: "every folder", Writes: "messages.senders", When: "with an entry of `kind` `message`"},
