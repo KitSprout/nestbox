@@ -131,8 +131,8 @@ func TestAReportThatWasNotTakenIsAProblemOfItsOwnUntilItIsOrIsTurnedOff(t *testi
 	}
 	// An item that was handed over does not clear it, nor it an item's.
 	change(lay, "ship", func(r *Row) { r.Failure = "no token" })
-	if _, why, _ := state(); !strings.Contains(why, "no token") || !strings.Contains(why, "no route") {
-		t.Fatalf("both: %q", why)
+	if _, why, _ := state(); !strings.Contains(why, "no token") || strings.Contains(why, "no route") {
+		t.Fatalf("of both the first is told: %q", why)
 	}
 	change(lay, "ship", func(r *Row) { r.Failure = "" })
 	if _, why, _ := state(); !strings.Contains(why, "no route") {

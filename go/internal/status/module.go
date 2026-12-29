@@ -244,6 +244,7 @@ func replyStatus(c core.Core, call *core.Call) {
 	}
 	// Which account is in use decides what it says, and the login can have changed since
 	// it was last read.
+	core.Extensions(c).Looked()
 	records.WithLogin(c, call, func() { answerStatus(c, call, a) })
 }
 

@@ -78,6 +78,9 @@ func Gain(x *Installed, was, m *manifest.Manifest) Gained {
 		r.Report = &c
 		label(manifest.ReportCapability, "report")
 	}
+	if m.Health != nil && (was == nil || was.Health == nil) {
+		label(manifest.HealthCapability, "health.every")
+	}
 	if g.Service = m.Service != nil && !r.ServiceAsked; g.Service {
 		r.ServiceAsked = true
 		label(manifest.ServiceCapability, "service.on")

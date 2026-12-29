@@ -64,7 +64,7 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 	}
 	lines = append(append(lines, m.grants(now, x, y)...), notes...)
 	applies := "Applies at once"
-	if m.book.ServiceRuns(x.Name) && !next.ServiceOff {
+	if m.book.ServiceRuns(x.Name) && !next.ServiceOff && x.Manifest.Service != nil && x.Manifest.Service.Channel == "" {
 		applies += "; its background service is started again"
 	}
 	p := change.Plan{Target: "extension " + x.Name, What: what(x, d), Sentence: sentence(x, y, d), Lines: append(lines, applies+"."),

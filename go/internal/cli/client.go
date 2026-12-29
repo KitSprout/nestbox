@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -52,6 +53,11 @@ func (c socketClient) Call(req api.Request) (api.Response, error) {
 		wait = confirmAnswerTimeout
 	case extension.OpReport, extension.OpReportSend, extension.OpReportTried:
 		wait = reportAnswerTimeout
+	case extension.OpList:
+		var a extension.ListArgs
+		if json.Unmarshal(req.Args, &a) == nil && a.Look { // it waits for the health checks as long as that
+			wait = 2 * api.AnswerWait
+		}
 	case extension.OpLook: // a version may be fetched for it
 		wait = extension.FetchLimit + api.AnswerWait
 	}

@@ -40,7 +40,7 @@ func samples(t *testing.T, number int) []string {
 func built(t *testing.T) {
 	was := slices.Clone(capabilities)
 	for i := range capabilities {
-		capabilities[i].waits = func(*Manifest) bool { return false }
+		capabilities[i].waits = false
 	}
 	t.Cleanup(func() { copy(capabilities, was) })
 }
@@ -409,15 +409,18 @@ func TestWhatIsNotRunYetRefusesTheExtensionWhole(t *testing.T) {
 		t.Errorf("a report that a program takes: %v", err)
 	}
 	const channelled = `{"interface": 2, "name": "n1", "version": "1.0.0", "brief": "b", "report": {"every": "1h"}, "service": {"run": ["sh"], "channel": "stdio"}}`
-	if _, err := load(channelled); err == nil || !strings.HasPrefix(err.Error(), "it asks for report and service, ") {
+	if m, err := load(channelled); err != nil || m.Service.Channel != ChannelStdio || m.Service.Window != 1 || len(m.Report.Run) > 0 || len(m.NotRun) > 0 {
 		t.Errorf("a report that a channel takes: %v", err)
 	}
 	for _, c := range Capabilities {
-		if c.Name == ReportCapability.Name {
-			continue
-		}
 		text := string(sample(t, Interface, c.Name))
 		m, err := load(text)
+		if runs := []string{ReportCapability.Name, ServiceCapability.Name, HealthCapability.Name, PageCapability.Name}; slices.Contains(runs, c.Name) {
+			if err != nil || len(m.NotRun)+len(m.Skipped) > 0 {
+				t.Errorf("%s: %v, %+v", c.Name, err, m)
+			}
+			continue
+		}
 		var me *ManifestError
 		if !errors.As(err, &me) || !me.Rests || m != nil || !strings.Contains(err.Error(), c.Name) ||
 			!strings.HasPrefix(err.Error(), "it asks for ") || !strings.HasSuffix(err.Error(), ", which this version of nestbox does not run yet") {
