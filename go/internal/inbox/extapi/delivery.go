@@ -87,10 +87,14 @@ func (s *service) deliveryOp(call *core.Call) {
 		}
 		now := lists.Effective(set, f)
 		reply.Ways[f] = wayIn(f, now, a.Extension)
-		if _, own := lists.Own(set, f); !own && !slices.Contains(a.Folders, f) {
+		sends, sent := slices.Contains(a.Folders, f), slices.Contains(a.Had, f)
+		if _, own := lists.Own(set, f); !own && !sends {
 			continue // it follows the host's list, and goes on doing so
 		}
-		next, changed := placed(f, now, a.Extension, slices.Contains(a.Folders, f), want, a.Keep)
+		if a.Had != nil && (!sends && !sent || sends && sent && a.Keep) {
+			continue // nobody chose anything for it
+		}
+		next, changed := placed(f, now, a.Extension, sends, want, a.Keep)
 		if !changed {
 			continue
 		}

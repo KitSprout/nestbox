@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/decl"
@@ -188,9 +189,43 @@ func ms(t time.Time) int64 {
 }
 
 // Load reads every row, by the extension's name.
-func Load(tx *store.Tx) (map[string]extension.Row, error) {
-	q, err := tx.Query(`SELECT name, revision, built_from, source_kind, source, version, previous_version, environment, previous_environment,
-		added_at, manifest, credential, choices, failure, unread, unsettled, moving, says FROM extensions_installed`)
+func Load(tx *store.Tx) (map[string]extension.Row, error) { return load(tx, columns) }
+
+// LoadAsKept is Load for a program that works on a database which another version kept and
+// nothing has brought to this one's tables: what a column says that is not there yet is
+// empty. There is asked before.
+func LoadAsKept(tx *store.Tx) (map[string]extension.Row, error) {
+	q, err := tx.Query(`SELECT name FROM pragma_table_info('extensions_installed')`)
+	if err != nil {
+		return nil, err
+	}
+	defer q.Close()
+	there := map[string]bool{}
+	for q.Next() {
+		var name string
+		if err := q.Scan(&name); err != nil {
+			return nil, err
+		}
+		there[name] = true
+	}
+	if err := q.Err(); err != nil {
+		return nil, err
+	}
+	from := slices.Clone(columns)
+	for i, c := range from {
+		if !there[c] {
+			from[i] = "''" // each column that was added later is a text
+		}
+	}
+	return load(tx, from)
+}
+
+// columns are those of extensions_installed, as load reads them.
+var columns = []string{"name", "revision", "built_from", "source_kind", "source", "version", "previous_version", "environment", "previous_environment",
+	"added_at", "manifest", "credential", "choices", "failure", "unread", "unsettled", "moving", "says"}
+
+func load(tx *store.Tx, from []string) (map[string]extension.Row, error) {
+	q, err := tx.Query(`SELECT ` + strings.Join(from, ", ") + ` FROM extensions_installed`)
 	if err != nil {
 		return nil, err
 	}
@@ -320,12 +355,19 @@ func Targets(tx *store.Tx) (map[string][]extension.Target, error) {
 	return out, q.Err()
 }
 
+// There says whether the database keeps the installed extensions; one of an earlier form
+// does not.
+func There(tx *sql.Tx) (bool, error) {
+	var n int
+	err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'extensions_installed'`).Scan(&n)
+	return n > 0, err
+}
+
 // InUse are the versions of the installed extensions by their names, read from the
 // database as it stands, for a program that works on it without a warden; none where it
 // is of a form without these rows, and none for one that runs in a folder of the user's.
 func InUse(tx *sql.Tx) (map[string]string, error) {
-	var n int
-	if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'extensions_installed'`).Scan(&n); err != nil || n == 0 {
+	if there, err := There(tx); err != nil || !there {
 		return nil, err
 	}
 	rows, err := tx.Query(`SELECT name, version FROM extensions_installed WHERE version != ''`)

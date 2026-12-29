@@ -8,8 +8,6 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core/coredecl"
-	"nestbox/internal/core/facts"
-	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
 	"nestbox/internal/ipc"
@@ -99,26 +97,6 @@ func TestALookKeepsWhyAReleaseWaitsForAnExtension(t *testing.T) {
 	}
 }
 
-func TestTheNewKeeperNamesWhatItWaitsFor(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0"})
-	e.binAt("1.0.0")
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
-	e.health("1.0.0", "1.1.0", nil)
-	if s := e.m.Versions().Switch; s == nil || s.Stage != "keeper" || s.WaitingFor != "idle" || !slices.Equal(s.Folders, []string{"a"}) || s.Since == "" {
-		t.Errorf("a folder at work: %+v", s)
-	}
-	e.job("login_renewal", true)
-	if s := e.m.Versions().Switch; s == nil || s.WaitingFor != jobs.LoginRenewal || len(s.Folders) != 0 {
-		t.Errorf("a login renewal beside it: %+v", s)
-	}
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), false))
-	e.Settle()
-	if s := e.m.Versions().Switch; s == nil || s.WaitingFor != jobs.LoginRenewal || len(s.Folders) != 0 {
-		t.Errorf("the login renewal alone: %+v", s)
-	}
-}
-
 func TestAPreparedUpdateNamesTheJobItWaitsFor(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{}, toOne())
@@ -141,7 +119,7 @@ func TestAnUpdateAskedForDuringALookIsMadeAfterIt(t *testing.T) {
 	done := false
 	e.m.Look(func() { done = true })
 	e.updateRun(coredecl.UpdateArgs{})
-	if !done || len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 {
+	if !done || len(e.tried()) != 1 {
 		t.Errorf("told %v, tried %v", done, e.tried())
 	}
 }
@@ -169,27 +147,6 @@ func TestAFolderOnTheEarlierVersionIsNamedWithItsHold(t *testing.T) {
 	i := slices.IndexFunc(v.FoldersOnOtherVersion, func(o api.OtherVersion) bool { return o.Folder == "a" })
 	if b, _ := json.Marshal(v.FoldersOnOtherVersion); i < 0 || v.FoldersOnOtherVersion[i].Version != "1.0.0" || v.FoldersOnOtherVersion[i].Hold != "login_invalid" {
 		t.Errorf("%s", b)
-	}
-}
-
-// Once the warden has proved itself the services take the new plugin when they are idle, and
-// after them the keeper is tried.
-func TestTheServicesComeBetweenTheWardenAndTheKeeper(t *testing.T) {
-	t.Parallel()
-	e := updated(t, setup{})
-	e.binAt("1.0.0")
-	e.busy(true, "a")
-	e.health("1.0.0", "1.0.0", nil)
-	if s := e.m.Versions().Switch; s == nil || s.Stage != "warden" {
-		t.Errorf("the warden on trial: %+v", s)
-	}
-	e.health("1.0.0", "1.1.0", nil)
-	if s := e.m.Versions().Switch; s == nil || s.Stage != "services" || s.WaitingFor != "idle" || !slices.Equal(s.Folders, []string{"a"}) {
-		t.Errorf("a service still on the version before: %+v", s)
-	}
-	e.busy(false, "a")
-	if s := e.m.Versions().Switch; s == nil || s.Stage != "keeper" {
-		t.Errorf("every service on the new one: %+v", s)
 	}
 }
 

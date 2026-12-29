@@ -17,7 +17,9 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
+	"nestbox/internal/placing"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
 )
 
@@ -266,7 +268,7 @@ func TestAnAnswerCutOffByTheSwitchItselfIsNoReasonToDriveIt(t *testing.T) {
 }
 
 type cutWarden struct {
-	Warden
+	reach.Warden
 	does func()
 }
 
@@ -525,13 +527,13 @@ func TestACheckThatFailsChangesNothing(t *testing.T) {
 func TestAnInstallNamesTheExtensionsThatRest(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
-	m.cfg.CheckExtensions = func(context.Context) ([]switchlog.Extension, error) {
-		return []switchlog.Extension{{Name: "notes", Version: "1.2.0", Problems: []string{"interface 1 is not served by this version"}}}, nil
+	m.cfg.CheckExtensions = func(context.Context, string) ([]placing.Resting, error) {
+		return []placing.Resting{{Extension: switchlog.Extension{Name: "notes", Version: "1.2.0", Problems: []string{"interface 1 is not served by this version"}}}}, nil
 	}
 	if _, err := m.change(); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, m.warn.String(), "notes 1.2.0 rests until it is updated: interface 1 is not served by this version.\n")
+	contains(t, m.warn.String(), "notes 1.2.0 rests until it is updated: interface 1 is not served by this version. Then run 'nestbox extensions update notes'.\n")
 	if j := m.journal(); len(j.Extensions) != 1 || j.Extensions[0].Name != "notes" {
 		t.Errorf("the journal names %v", j.Extensions)
 	}
@@ -561,7 +563,7 @@ func TestAServiceThatDoesNotComeOnlineAfterTheSwitchIsNamed(t *testing.T) {
 	for len(w.seen) > 0 {
 		<-w.seen
 	}
-	defer advanceWhileBlocked(m, w.seen, 10*entryPollInterval)()
+	defer advanceWhileBlocked(m, w.seen, 10*reach.PollInterval)()
 	left, err := st.waitOnline(context.Background(), st.wereOnline)
 	if err != nil {
 		t.Fatal(err)
@@ -670,7 +672,7 @@ func TestAWardenThatHasJustStartedIsAskedAgain(t *testing.T) {
 	takes, asked := m.warden.begin, 0
 	m.warden.begin = func() *api.Error {
 		if asked++; asked == 1 {
-			go func() { m.clk.BlockUntil(1); m.clk.Advance(entryPollInterval) }()
+			go func() { m.clk.BlockUntil(1); m.clk.Advance(reach.PollInterval) }()
 			return &api.Error{Code: api.CodeStarting}
 		}
 		return takes()
@@ -754,7 +756,7 @@ func TestAJobThatMayNotBeCutShortIsWaitedFor(t *testing.T) {
 		if j := m.journal(); j.Stage != switchlog.StageCheck || j.Driver == nil || j.WaitingFor == nil || j.Changed() {
 			t.Errorf("while it waits the journal holds %+v", j)
 		}
-		m.clk.Advance(entryPollInterval)
+		m.clk.Advance(reach.PollInterval)
 	}
 	takes := m.warden.begin
 	m.warden.begin = func() *api.Error {

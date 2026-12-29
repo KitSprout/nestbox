@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup/purging"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/records"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
@@ -135,7 +136,7 @@ func (m *host) goesOn(run func(), at func(waited time.Duration)) (waited time.Du
 			default:
 			}
 			next, armed := m.clk.Next()
-			return armed && next.Sub(m.clk.Now()) <= entryPollInterval
+			return armed && next.Sub(m.clk.Now()) <= reach.PollInterval
 		})
 		if over {
 			return m.clk.Now().Sub(began)
