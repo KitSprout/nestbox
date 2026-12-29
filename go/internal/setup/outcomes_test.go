@@ -483,8 +483,12 @@ func TestAnInstallOfTheVersionInPlaceInAPackageLeavesTheStartToThePlatform(t *te
 			spoil(m, file)
 			var times [2][]string
 			for i := range times {
+				began := m.clk.Now()
 				r, err := m.installs()
 				m.wantEnd(r, err, ended{outcome.AlreadyInstalled, 0, "nestbox is already installed; the platform starts it.", ""})
+				if waited := m.clk.Now().Sub(began); waited > 0 {
+					t.Errorf("install waited %s for what does not run", waited)
+				}
 				times[i] = m.stepTimes()
 				m.clk.Advance(time.Minute)
 			}
