@@ -63,6 +63,7 @@ type talk struct {
 	// answered is set from the answer to a question to the end of its turn, brings
 	// where it brings the messages in.
 	answered, brings bool
+	named            []string // the messages that the answered question named
 	spoke            time.Time
 }
 
@@ -85,7 +86,8 @@ func (m *Module) onPrompt(s core.Signal) {
 	_ = json.Unmarshal(s.Payload, &in)
 	prompt := in.Prompt
 	t := m.talkOf(s.Session)
-	answered := t.answered || m.asks(s.Session)
+	stood := m.asks(s.Session)
+	answered := t.answered || stood
 	t.own, t.id, t.at = "", "", s.At
 	if id, own := question.ID(prompt); own {
 		t.own, t.id, t.answered = plan.KindQuestion, id, false
@@ -97,6 +99,9 @@ func (m *Module) onPrompt(s core.Signal) {
 	}
 	if t.away = !hooktext.FromUserAfter(prompt, answered); !t.away {
 		t.answered, t.spoke = false, ms(s.At)
+		if stood { // what the user said in its place is stored at once
+			m.look()
+		}
 	}
 }
 
@@ -139,19 +144,28 @@ func (m *Module) sees(session, folder, capability string, there bool) {
 
 // onBox notes that the question's box is before the user.
 func (m *Module) onBox(s core.Signal) {
-	if !asking.Shows(s.Event, s.Payload) {
+	box := asking.Shows(s.Event, s.Payload)
+	if !box.Is {
 		return
 	}
-	m.questionTo(s.Session, plan.Shown, s.At, func(r tables.Row) bool { return r.Stage == string(plan.Handed) && !ms(s.At).Before(r.At) })
+	at := ms(s.At)
+	was := m.questionTo(s.Session, plan.Shown, at, func(r tables.Row) bool {
+		// One that counted as lost can stand again after a restart.
+		return !at.Before(r.At) && (r.Stage == string(plan.Handed) || box.Ours && r.Stage == string(plan.Lost))
+	})
+	if box.Ours || was && s.Event == decl.HookPreToolUse {
+		m.sees(s.Session, s.Folder, capQuestion, true)
+	}
 }
 
-// questionTo brings the rows of the session's question that pass to a stage.
-func (m *Module) questionTo(session string, stage plan.Stage, at time.Time, which func(tables.Row) bool) {
+// questionTo brings the rows of the session's question that pass to a stage, and says
+// whether there were any.
+func (m *Module) questionTo(session string, stage plan.Stage, at time.Time, which func(tables.Row) bool) (any bool) {
 	err := m.c.Tx(func(tx *store.Tx) error {
 		rows, err := tables.Rows(tx)
 		for _, r := range rows {
 			if err == nil && r.Kind == plan.KindQuestion && r.Receiver == session && which(r) {
-				r.Stage, r.At = string(stage), ms(at)
+				r.Stage, r.At, any = string(stage), ms(at), true
 				err = tables.SetRow(tx, r)
 			}
 		}
@@ -160,32 +174,39 @@ func (m *Module) questionTo(session string, stage plan.Stage, at time.Time, whic
 	if err != nil {
 		m.c.Log().WarnErr("inbox.ask", logx.Code(err, "db_write"), "how far a question is could not be recorded", "session", session)
 	}
+	return any
 }
 
-// onAnswer stores what the user answered to a question before anything counts it: the
-// messages are to come in, which the hook's text does next, or they are put off.
+// onAnswer stores what the user answered to nestbox's question before anything counts it:
+// the messages are to come in, which the hook's text does next, or they are put off.
 func (m *Module) onAnswer(s core.Signal) {
-	brings, is := asking.Answer(s.Payload)
-	if !is {
+	a := asking.Answer(s.Payload)
+	if !a.Is {
 		return
 	}
-	t := m.talkOf(s.Session)
-	t.answered, t.brings = true, brings
+	var named []string
 	err := m.c.Tx(func(tx *store.Tx) error {
 		rows, err := tables.Rows(tx)
 		if err != nil {
 			return err
 		}
-		var named []string
 		for _, r := range rows {
-			if r.Receiver == s.Session && stands(r) {
+			if r.Receiver == s.Session && (stands(r) && !a.Other || a.Ours && r.Kind == plan.KindQuestion && r.Stage == string(plan.Lost)) {
 				named = append(named, r.Message)
 			}
 		}
 		if len(named) == 0 {
 			return nil
 		}
-		if err := tables.DropRows(tx, plan.KindQuestion, s.Session); err != nil || brings {
+		if a.Brings { // should they not reach the session, they are not asked about anew at once
+			for _, id := range named {
+				if err == nil {
+					err = tables.SetRow(tx, tables.Row{Message: id, Receiver: s.Session, Kind: plan.KindQuestion, Stage: string(plan.Lost), At: ms(s.At)})
+				}
+			}
+			return err
+		}
+		if err := tables.DropRows(tx, plan.KindQuestion, s.Session); err != nil {
 			return err
 		}
 		return m.putOff(tx, s.Session, ms(s.At), named)
@@ -193,7 +214,13 @@ func (m *Module) onAnswer(s core.Signal) {
 	if err != nil {
 		m.c.Log().WarnErr("inbox.ask", logx.Code(err, "db_write"), "the answer to a question could not be recorded", "session", s.Session)
 	}
-	if !brings {
+	t := m.talkOf(s.Session)
+	if len(named) == 0 && !a.Ours { // to a question of Claude's own, maybe after nestbox's
+		t.brings, t.named = false, nil
+		return
+	}
+	t.answered, t.brings, t.named = true, a.Brings, named
+	if !a.Brings {
 		m.look()
 	}
 }
@@ -687,6 +714,9 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 		case plan.NoBox:
 			if err = drop(plan.KindQuestion); err == nil {
 				err = tables.SetTold(tx, toldBox, session, c.At)
+			}
+			if folder, _, _ := strings.Cut(c.Session, "/"); c.Ran {
+				tx.AfterCommit(func() { m.sees(session, folder, capQuestion, false) })
 			}
 		case plan.WasLost:
 			for _, id := range c.Messages {

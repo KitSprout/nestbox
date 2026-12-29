@@ -265,6 +265,14 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 		p.change(WasLost, KindQuestion, session, at, q.messages...)
 		q.lost(p, at)
 	}
+	putOff := func(at time.Time) {
+		for _, id := range q.messages {
+			if m := p.message(id); m != nil && !m.Read && m.Unclaimed.Reason == "" {
+				m.Unclaimed = Unclaimed{PutOff, session, at}
+			}
+		}
+		end(WasPutOff, at)
+	}
 	stopped := s.Stopped.Add(p.in.Waits.Resume)
 	switch q.stage {
 	case Lost:
@@ -283,16 +291,35 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 		switch {
 		case another:
 			lose(s.Turn.Began)
-		case over && own.End == turns.Failed:
+		case over && own.End == turns.Interrupted:
+			putOff(own.Ended) // closed before its hook told that it stands
+		case over && !well(own.End):
 			lose(own.Ended)
 		case !over && !s.Open && !p.resumes(s):
 			lose(stopped)
+		case !over && s.Open && s.ServiceStarted.After(q.at):
+			lose(s.ServiceStarted) // its service ended in the turn, before the box stood
+		case over && own.End == turns.Recorded && own.Ended.Add(p.in.Waits.Ack).After(p.in.Now):
+			p.line[session] = true
+			p.look(own.Ended.Add(p.in.Waits.Ack)) // the hook that says how it ended can still come
 		case over:
 			if own.Ended.After(s.BoxLost) {
 				s.BoxLost = own.Ended
 			}
 			end(NoBox, own.Ended)
+			p.plan.Changes[len(p.plan.Changes)-1].Ran = !s.DontAsk
 		default:
+			quiet := q.at
+			if s.Signalled.After(quiet) {
+				quiet = s.Signalled
+			}
+			if quiet = quiet.Add(p.in.Waits.Retry); s.Open && !quiet.After(p.in.Now) {
+				if p.in.Records == RecordsRead && s.Status == StatusIdle {
+					lose(quiet) // its turn is over, though nothing told so
+					return
+				}
+				p.plan.NeedRecords = p.plan.NeedRecords || p.in.Records == RecordsUnread
+			}
 			p.line[session] = true
 			p.look(p.in.Now.Add(p.in.Waits.Retry))
 		}
@@ -304,12 +331,7 @@ func (p *Planner) judgeQuestion(session string, q *asked, lost map[string][]Row)
 		if !s.Spoke.After(q.at) {
 			at = own.Ended
 		}
-		for _, id := range q.messages {
-			if m := p.message(id); m != nil && !m.Read && m.Unclaimed.Reason == "" {
-				m.Unclaimed = Unclaimed{PutOff, session, at}
-			}
-		}
-		end(WasPutOff, at)
+		putOff(at)
 	case another:
 		lose(s.Turn.Began)
 	case over && own.End == turns.Failed:

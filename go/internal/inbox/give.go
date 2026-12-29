@@ -96,7 +96,7 @@ func (v *view) due(r hooktext.Request, t *talk) []plan.Bring {
 	case address == "":
 		return nil
 	case r.Event == eventAnswer:
-		return v.ForAnswer(address)
+		return v.ForAnswer(address, t.named...)
 	case t.own == "":
 		return v.ForTurn(address)
 	case len(v.line(r.Session, t)) == 0:

@@ -114,8 +114,9 @@ type Change struct {
 	// Messages are those it is about, and of TimePassed the notice's name.
 	Messages []string
 	At       time.Time // when it was so
-	// Ran, of NotTaken, says that the session ran all the while: a stop of it, or of its
-	// service, loses a line that it had, and says nothing of its version.
+	// Ran, of NotTaken and NoBox, says that the session ran all the while in a mode that
+	// does what was asked: a stop of it, or of its service, loses a line that it had, and
+	// says nothing of its version.
 	Ran bool
 }
 
@@ -510,10 +511,24 @@ func (p *Planner) ForLine(session string) []Bring {
 }
 
 // ForAnswer are those that the answer to bring them in gives: all that a turn of
-// the user's would, what the question named among them. The question's text
-// counts these.
-func (p *Planner) ForAnswer(session string) []Bring {
-	return p.bring(session, func(string, Decision) bool { return true })
+// the user's would, what the question named among them, whatever the list says of
+// that by now. The question's text counts these.
+func (p *Planner) ForAnswer(session string, named ...string) []Bring {
+	out := p.bring(session, func(string, Decision) bool { return true })
+	s := p.sessions[session]
+	if s == nil || p.other(s.Account) || p.in.Folders[s.Folder].OtherAccount {
+		return out
+	}
+	for _, m := range p.msgs {
+		_, under := p.deliver[m.ID]
+		if !slices.Contains(named, m.ID) || under || !p.waits(m) || m.Unclaimed.Reason != "" ||
+			slices.ContainsFunc(out, func(b Bring) bool { return b.Message == m.ID }) {
+			continue
+		}
+		out = append(out, Bring{m.ID, p.in.Folders[s.Folder].SenderOnly})
+	}
+	slices.SortStableFunc(out, func(a, b Bring) int { return p.at[a.Message] - p.at[b.Message] })
+	return out
 }
 
 // Bring is a message that comes in.

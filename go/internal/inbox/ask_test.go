@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
@@ -68,7 +69,7 @@ func (w *world) box(folder, session string) {
 func (w *world) answered(folder, session, a string) {
 	w.said(session, 0)
 	w.h.Signal(folder, session, "PostToolUse", map[string]any{"tool_name": "AskUserQuestion",
-		"tool_response": map[string]any{"questions": []any{"Bring it in", "Later"}, "answers": map[string]string{"q": a}}})
+		"tool_response": map[string]any{"questions": []any{"Bring it in", "Later"}, "answers": map[string]string{question.Text(folder, 1, "box/web/1"): a}}})
 }
 
 // answer answers the box and gives what the hook brings with it.
