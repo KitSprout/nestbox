@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/extensions/channel"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
+	"nestbox/internal/manifest"
 )
 
 // runsWait is how long an update waits for the commands of the extension that run when
@@ -220,9 +221,26 @@ func (s *services) stop(name string) {
 func (s *services) services() []ipc.Service {
 	var out []ipc.Service
 	for _, name := range sortedKeys(s.want) {
-		out = append(out, ipc.Extension(name))
+		if x := s.book.of(name); x == nil || !x.Unread || s.tells(name) {
+			out = append(out, ipc.Extension(name))
+		}
 	}
 	return out
+}
+
+// tells says whether anything beside its record tells of a background service of the
+// extension name: its manifest as it was last taken up, a hold, the record of the
+// service's runs, or the keeper.
+func (s *services) tells(name string) bool {
+	of := ipc.Extension(name)
+	row, _ := s.book.row(name)
+	if m, err := manifest.Parse([]byte(row.Manifest), s.c.Version()); err == nil && m.Service != nil {
+		return true
+	}
+	_, ran := s.c.Services().Record(of)
+	_, held := s.c.Facts().Spec(of)
+	_, reported := s.c.Facts().Service(of)
+	return ran || held || reported || len(s.c.Services().Holds(of)) > 0
 }
 
 // spec gives the launch spec of a background service: its program in its data

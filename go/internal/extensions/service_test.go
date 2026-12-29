@@ -842,3 +842,42 @@ func TestAnExtensionAddedAgainHasARecordOfItsOwn(t *testing.T) {
 	w.Settle()
 	w.recorded("added again while the one before was ending", 0, 0)
 }
+
+// Nothing of an extension is known whose record does not read, a background service
+// neither, unless something else tells of one: what runs goes on.
+func TestAnExtensionWhoseRecordDoesNotReadHasAServiceOnlyWhereSomethingTellsOfOne(t *testing.T) {
+	cut := func(w *world, name string) {
+		t.Helper()
+		if err := coretest.ChangeExtension(w.Layout, name, func(r *extension.Row) { *r = extension.Row{Unread: "its record x cannot be read"} }); err != nil {
+			t.Fatal(err)
+		}
+		core.Extensions(w.c).Changed(name)
+		w.Settle()
+	}
+	w := newWorld(t)
+	cut(w, "torn")
+	if all := w.c.Services().All(); slices.Contains(all, ipc.Extension("torn")) {
+		t.Errorf("one that never had a service: %v", all)
+	}
+	w.add(extension.Record{ServiceAsked: true})
+	pid := w.Keeper.PIDOf(service)
+	if pid == 0 {
+		t.Fatal("the service does not run")
+	}
+	cut(w, name)
+	check := func(when string) {
+		t.Helper()
+		specs, _, _ := w.Keeper.State()
+		if _, held := specs[service]; !held || w.Keeper.PIDOf(service) != pid || !slices.Contains(w.c.Services().All(), service) {
+			t.Errorf("%s the service that ran is gone: %v, process %d, before %d", when, w.c.Services().All(), w.Keeper.PIDOf(service), pid)
+		}
+		if _, held := specs[ipc.Extension("torn")]; held || slices.Contains(w.c.Services().All(), ipc.Extension("torn")) {
+			t.Errorf("%s the other has one", when)
+		}
+	}
+	check("at once")
+	w.Restart()
+	w.environ()
+	w.Settle()
+	check("with the next warden")
+}
