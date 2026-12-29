@@ -374,7 +374,11 @@ func (k *keeper) onSwitchCanary(m ipc.Message, ack func(error)) {
 	c := m.Canary
 	k.sw.wait.clear()
 	s.j.Canary = &switchlog.Canary{Folder: c.Folder, OK: c.OK, ClaudeOK: c.ClaudeOK, Reason: c.Reason}
-	ack(nil)
+	var unwritten error
+	if inServices {
+		unwritten = k.writeJournal() // the warden goes on by it, so the answer says that it stands there
+	}
+	ack(unwritten)
 	s.log.Info("switch.canary", "The warden judged the first service on the new version.", "service", c.Folder, "ok", c.OK, "reason", c.Reason)
 	if !c.OK {
 		detail := "the first service did not come online"
@@ -388,8 +392,8 @@ func (k *keeper) onSwitchCanary(m ipc.Message, ack func(error)) {
 		return
 	}
 	if inServices {
-		if err := k.writeJournal(); err != nil { // the warden goes on by it
-			k.switchFailed(err)
+		if unwritten != nil {
+			k.switchFailed(unwritten)
 			return
 		}
 		k.tellSwitch()
