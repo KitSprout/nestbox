@@ -22,6 +22,8 @@ const (
 	// MenuRow is a row that can be chosen: its label and, when given, its
 	// value and its note, each in a column of its own.
 	MenuRow
+	// MenuUnder is a dim line about the row above it, never chosen.
+	MenuUnder
 	// MenuInput is the text being typed, with a cursor after it.
 	MenuInput
 	// MenuNote is a text that says something about the rows; it is wrapped.
@@ -42,6 +44,9 @@ type MenuLine struct {
 	// comes from; Changed marks a value the user changed.
 	Note    string
 	Changed bool
+	// Tail follows the label of a row without a value; where the line is too long the
+	// label is cut and the tail stays.
+	Tail string
 	// Least is how many lines a wrapped text takes at least, so that the
 	// lines around it stay in place.
 	Least int
@@ -221,6 +226,9 @@ type columns struct{ label, value, note int }
 // window too narrow for it the notes are left out.
 const valueLeast = 8
 
+// tailLeaves is how much of a row's label stays beside its tail.
+const tailLeaves = 20
+
 func (s *Screen) columnsOf(p Page) columns {
 	var c columns
 	widest := 0 // of the values
@@ -253,7 +261,7 @@ func (s *Screen) columnsOf(p Page) columns {
 func (s *Screen) lay(lines []MenuLine, c columns) []laid {
 	var out []laid
 	for _, l := range lines { // a value from an extension never moves the cursor
-		l.Label, l.Value, l.Note = clean(l.Label), clean(l.Value), clean(l.Note)
+		l.Label, l.Value, l.Note, l.Tail = clean(l.Label), clean(l.Value), clean(l.Note), clean(l.Tail)
 		if l.Kind != MenuNote && l.Kind != MenuAbout {
 			out = append(out, laid{kind: l.Kind, on: l.On, text: s.styled(l, c)})
 			continue
@@ -285,6 +293,8 @@ func (s *Screen) styled(l MenuLine, c columns) string {
 		return out
 	case MenuHeading:
 		return "  " + dim + cut(l.Label, avail-2) + reset
+	case MenuUnder:
+		return "     " + dim + cut(l.Label, avail-5) + reset
 	case MenuHint:
 		return dim + cut(l.Label, avail) + reset
 	case MenuInput:
@@ -295,6 +305,10 @@ func (s *Screen) styled(l MenuLine, c columns) string {
 			mark = accent + marker + plainColor
 		}
 		label := l.Label
+		if l.Tail != "" {
+			tail := cut(l.Tail, max(avail-2-min(DisplayWidth(label), tailLeaves), 0))
+			label = cut(label, avail-2-DisplayWidth(tail)) + tail
+		}
 		if l.Value != "" {
 			label = cut(label, c.label)
 			label += strings.Repeat(" ", c.label-DisplayWidth(label)+2)

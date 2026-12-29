@@ -271,6 +271,8 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "List the inbox's unread and failed messages, or with all the ended messages too; a session's tool call sees its own folder's and those of no folder unless it names another, and gets text."},
 		decl.Op{Name: OpRead, Kind: decl.Query, Args: IDArgs{}, Reply: Row{},
 			Doc: "Give one message in full; the session it belongs to has it from then on, any other is noted as having looked, a terminal changes nothing."},
+		decl.Op{Name: lists.OpPage, Kind: decl.Query, Args: decl.ListAsk{}, Reply: decl.ListShown{},
+			Doc: "Show a delivery list as the settings menu holds it, in words, with one change made of it; nothing is stored."},
 		decl.Op{Name: OpMark, Kind: decl.Action, AnyCommand: true, Args: MarkArgs{}, Reply: MarkReply{},
 			Doc: "Mark a message read or unread."},
 		decl.Op{Name: OpClaim, Kind: decl.Action, Args: IDArgs{}, Reply: Row{},

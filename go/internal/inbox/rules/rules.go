@@ -73,13 +73,12 @@ func textList(v any) ([]string, error) {
 	return nil, fmt.Errorf("must be text or a list of texts")
 }
 
-// Matches reports whether the rule applies to a message with labels from the
-// folder and address given, or from nestbox itself: from names the source's
-// folder, its address or "nestbox", and one label is among the message's,
-// each where given.
-func (r Rule) Matches(folder, address string, nestbox bool, labels []string) bool {
+// Matches reports whether the rule applies to a message with labels from a source
+// with any of the names given, or from nestbox itself: from holds one of the names
+// or "nestbox", and one label is among the message's, each where given.
+func (r Rule) Matches(names []string, nestbox bool, labels []string) bool {
 	if len(r.From) > 0 && !slices.ContainsFunc(r.From, func(f string) bool {
-		return f == folder && f != "" || f == address && f != "" || nestbox && f == "nestbox"
+		return slices.Contains(names, f) || nestbox && f == "nestbox"
 	}) {
 		return false
 	}
