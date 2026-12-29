@@ -107,9 +107,9 @@ func TestUnreadableLoadAndStrictTimeBehaveStrict(t *testing.T) {
 
 func TestSingleTestOverBudgetIsJudgedOnTheSecondRun(t *testing.T) {
 	f := newJudgeFixture(8)
-	f.run.pkgs["c/keeper"].tests = map[string]*testResult{"TestSlow": {elapsed: 1.4}}
-	n := f.judge(&timeJudge{cpus: 10, load: loadOf(9)}, pkgWith(8, map[string]float64{"TestSlow": 1.2}))
-	if n != 1 || len(f.warns) != 1 || !strings.Contains(f.warns[0], "the test c/keeper TestSlow took 1.2s alone against a budget of 1s") {
+	f.run.pkgs["c/keeper"].tests = map[string]*testResult{"TestSlow": {elapsed: 1.9}}
+	n := f.judge(&timeJudge{cpus: 10, load: loadOf(9)}, pkgWith(8, map[string]float64{"TestSlow": 1.7}))
+	if n != 1 || len(f.warns) != 1 || !strings.Contains(f.warns[0], "the test c/keeper TestSlow took 1.7s alone against a budget of 1.5s") {
 		t.Errorf("n %d budgets %q warns %q", n, f.budgets, f.warns)
 	}
 }
@@ -131,9 +131,9 @@ func TestABudgetBrokenWithoutRaceStillLetsTheRacePackagesRunAgain(t *testing.T) 
 			if race {
 				return pkgWith(14, nil), true
 			}
-			return pkgWith(5, map[string]float64{"TestSlow": 1.2}), true
+			return pkgWith(5, map[string]float64{"TestSlow": 1.7}), true
 		}}
-	s.judge(&testRun{pkgs: map[string]*pkgResult{"c/cli": pkgWith(5, map[string]float64{"TestSlow": 1.3})}}, false)
+	s.judge(&testRun{pkgs: map[string]*pkgResult{"c/cli": pkgWith(5, map[string]float64{"TestSlow": 1.8})}}, false)
 	if len(r.failures) != 1 {
 		t.Fatalf("failures %q, want the slow test", r.failures)
 	}
