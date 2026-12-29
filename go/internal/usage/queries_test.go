@@ -55,7 +55,7 @@ func TestStructuredReplyFieldsAreTheDocumentedOnes(t *testing.T) {
 	has("login", login, "login", "account", "state", "reason", "read_at", "reused", "reuse_reason", "source", "plan", "quotas")
 	has("quota", login["quotas"].([]any)[0].(map[string]any), "kind", "scope", "percent", "resets_at", "severity", "raw", "not_read")
 	hist := keys(usage.OpHistory, nil)
-	has("history", hist, "schema", "host", "truncated", "total", "records", "recording")
+	has("history", hist, "schema", "host", "truncated", "total", "of_other_accounts", "records", "recording")
 	has("recording", hist["recording"].(map[string]any), "on", "interval", "retention")
 	rec := hist["records"].([]any)[0].(map[string]any)
 	has("record", rec, "id", "trigger", "login", "account", "state", "reason", "read_at", "reused", "reuse_reason", "source", "plan", "quotas", "answer")
@@ -129,12 +129,6 @@ func TestHistoryFiltersByTimeLoginKindAndLimit(t *testing.T) {
 	r := history(t, h, usage.HistoryArgs{Kind: "seven_day"})
 	if len(r.Records) != 7 || len(r.Records[0].Quotas) != 1 || r.Records[0].Quotas[0].Kind != "seven_day" {
 		t.Fatalf("a kind keeps the readings that have it and its quotas only: %d %+v", len(r.Records), r.Records[0].Quotas)
-	}
-	if r := history(t, h, usage.HistoryArgs{Login: "FFFFFFFF"}); len(r.Records) != 6 || *r.Records[0].Account != "ffffffff" {
-		t.Fatalf("%+v", r.Records)
-	}
-	if r := history(t, h, usage.HistoryArgs{Login: "01234567"}); len(r.Records) != 2 {
-		t.Fatalf("%d", len(r.Records))
 	}
 }
 

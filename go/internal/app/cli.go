@@ -35,8 +35,8 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 	"nestbox/internal/usage"
-	"nestbox/internal/versions/claudever"
-	"nestbox/internal/versions/selfupdate"
+	"nestbox/internal/versions/claude"
+	"nestbox/internal/versions/nestbox"
 )
 
 // programDecls is every declaration of the program, which the command line
@@ -55,10 +55,10 @@ func modules() []core.Module {
 		folders.New(),
 		bootfile.New(),
 		sessions.New(),
-		claudever.New(claudever.WithNeeds(launch.Needs)),
+		claude.New(claude.WithNeeds(launch.Needs)),
 		capabilities.New(capabilities.WithNeeds(launch.Needs)),
 		launch.New(), // after claudever: a start option depends on the program file it chose
-		selfupdate.New(selfupdate.WithSetSize(dataSetSize)),
+		nestbox.New(nestbox.WithSetSize(dataSetSize)),
 		online.New(),
 		plugin.New(),
 		login.New(),
@@ -168,7 +168,7 @@ func offline(lay layout.Layout) (cli.Offline, error) {
 	}
 	o := cli.Offline{Specs: specs, RemoteControl: true}
 	if set := settingsOrDefaults(lay, nil); set != nil {
-		o.RemoteControl = claudever.RemoteControl(set)
+		o.RemoteControl = claude.RemoteControl(set)
 	}
 	return o, nil
 }

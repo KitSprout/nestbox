@@ -38,7 +38,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | foundation 5 | `events`, `claudecheck`, `manifest` | foundation 1-4 | |
   | extension | `extension` | foundation 1-5 | until extensions run through the warden |
   | core | `core` | foundation; a sub-package of `core` never imports `core` itself | |
-  | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `versions`: until the two parts of the updates are one; `claudever` and `selfupdate` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
+  | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `versions`: until the two parts of the updates are one; `claude` and `nestbox` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
   | front ends | `cli`, `hook`, `mcp`, `setup` | foundation | |
   | keeper | `keeper` | foundation without `store` and `events` | |
   | wiring | `app` | everything above except test support; `main`, the module's root, imports `app` alone | |
@@ -217,8 +217,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `extensions` | get_output, restart, service facts, start, stop | the services of extensions, which the keeper alone holds |
   | `resources` | its messages, log_debug, service facts | the keeper's own log; the figures of every kind of service |
   | `status` | service facts | the rows of the services that are no folder's |
-  | `versions/claudever` | service facts | the Claude Code of each kind of service that runs it |
-  | `versions/selfupdate` | first service, health, its messages, switch, switch_canary, upgrade_keeper, upgrade_warden | a switch of versions and the trial of one |
+  | `versions/claude` | service facts | the Claude Code of each kind of service that runs it |
+  | `versions/nestbox` | first service, health, its messages, switch, switch_canary, upgrade_keeper, upgrade_warden | a switch of versions and the trial of one |
   <!-- end keeper table -->
 
   Of the keeper it does not count what is said to everybody, whoever holds a service: a subscription to the facts about

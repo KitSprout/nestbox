@@ -94,9 +94,8 @@ func (m *host) inboxState(id string) string {
 }
 
 // A message to the entry is brought in at a turn's start only once the entry
-// subscribes; brought in whole, it is done, as what nestbox itself sends is
-// information only. A claim returns to unread when the
-// claiming session ends; what the session subscribed to itself is there when
+// subscribes; brought in, it is read. What a session has stays its own while
+// the session can be resumed, and what it subscribed to itself is there when
 // it is resumed. A refusal is recorded with its reason. The
 // messages and their states survive a restart.
 func TestTheInboxDeliversAtATurnByASubscriptionAndKeepsItsMessages(t *testing.T) {
@@ -122,8 +121,8 @@ func TestTheInboxDeliversAtATurnByASubscriptionAndKeepsItsMessages(t *testing.T)
 		t.Fatalf("not brought in: %s\n%s", out, m.systemServiceOutput())
 	}
 	id2 := second["id"].(string)
-	if !within(commandTime, func() bool { return m.inboxState(id2) == "done" }) {
-		t.Fatalf("not done after delivery: %s", m.inboxState(id2))
+	if !within(commandTime, func() bool { return m.inboxState(id2) == "read" }) {
+		t.Fatalf("not read after delivery: %s", m.inboxState(id2))
 	}
 
 	refused := dropMessage(t, drop, map[string]any{"nestbox": true, "to": "nowhere", "body": "stray words"})
@@ -135,7 +134,7 @@ func TestTheInboxDeliversAtATurnByASubscriptionAndKeepsItsMessages(t *testing.T)
 		t.Fatalf("events: %s", r)
 	}
 
-	// The first message came in with the second and is done too; a third
+	// The first message came in with the second and is read too; a third
 	// waits, as no turn starts after it.
 	third := dropMessage(t, drop, map[string]any{"nestbox": true, "to": "entry", "body": "third words"})
 	id1 := third["id"].(string)
@@ -143,7 +142,7 @@ func TestTheInboxDeliversAtATurnByASubscriptionAndKeepsItsMessages(t *testing.T)
 	if text, isErr := toolText(t, ask(t, session, pid, "claim", claim)[1]); isErr {
 		t.Fatalf("claim: %s", text)
 	}
-	if m.inboxState(id1) != "in_progress" {
+	if m.inboxState(id1) != "read" {
 		t.Fatal("not claimed")
 	}
 
@@ -156,11 +155,8 @@ func TestTheInboxDeliversAtATurnByASubscriptionAndKeepsItsMessages(t *testing.T)
 		return text
 	}
 	subscribe("direct")
+	// A restart of its service ends a session and resumes it: what it has stays its own.
 	hookRun(t, session, pid, "SessionEnd")
-	if !within(commandTime, func() bool { return m.inboxState(id1) == "unread" }) {
-		t.Fatalf("the claim of an ended session stayed: %s", m.inboxState(id1))
-	}
-	// A restart of its service ends a session and resumes it.
 	hookRun(t, session, pid, "SessionStart")
 	if text := subscribe("events"); !strings.Contains(text, `["direct","events"]`) {
 		t.Fatalf("a resumed session's own subscription: %s", text)
@@ -168,7 +164,7 @@ func TestTheInboxDeliversAtATurnByASubscriptionAndKeepsItsMessages(t *testing.T)
 	m.stopSystemService()
 	m.startSystemService()
 	m.waitEntryOnline("online", isOnline)
-	if m.inboxState(id1) != "unread" || m.inboxState(id2) != "done" {
+	if m.inboxState(id1) != "read" || m.inboxState(id2) != "read" {
 		t.Fatalf("after the restart: %s %s", m.inboxState(id1), m.inboxState(id2))
 	}
 

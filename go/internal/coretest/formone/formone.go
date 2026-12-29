@@ -63,7 +63,19 @@ UPDATE sessions_history SET activity = 'turn' WHERE activity = 'working';
 ALTER TABLE usage_reads DROP COLUMN login;
 ALTER TABLE usage_reads RENAME COLUMN account TO login;
 ALTER TABLE usage_reads ADD COLUMN cached_at INTEGER NOT NULL DEFAULT 0;
-UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 WHEN 'events' THEN 4 WHEN 'usage' THEN 2 WHEN 'sessions' THEN 5 ELSE version END;
+ALTER TABLE inbox_history ADD COLUMN claimed_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE inbox_history ADD COLUMN claimed_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE inbox_history ADD COLUMN read_by TEXT NOT NULL DEFAULT '';
+UPDATE inbox_history SET read_by = json_array(session) WHERE session != '';
+DROP TRIGGER inbox_progress_gone;
+CREATE TABLE inbox_progress_was (msg_id TEXT NOT NULL REFERENCES inbox_messages (id) ON DELETE CASCADE, receiver TEXT NOT NULL,
+	kind TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, faults INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL DEFAULT 0,
+	next_at INTEGER NOT NULL DEFAULT 0, result TEXT NOT NULL DEFAULT '', PRIMARY KEY (msg_id, receiver));
+INSERT INTO inbox_progress_was SELECT msg_id, receiver, kind, tries, faults, last_at, next_at, result FROM inbox_progress WHERE kind != 'delivery';
+DROP TABLE inbox_progress;
+ALTER TABLE inbox_progress_was RENAME TO inbox_progress;
+UPDATE inbox_messages SET kind = 'status' WHERE kind = 'state';
+UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 WHEN 'events' THEN 4 WHEN 'usage' THEN 2 WHEN 'sessions' THEN 5 WHEN 'inbox' THEN 3 ELSE version END;
 COMMIT;`
 
 // Open makes the empty database of that release in lay, which has none, with

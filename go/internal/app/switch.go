@@ -522,8 +522,9 @@ type conversion struct {
 	lines []switchlog.Line
 }
 
-func (c *conversion) Set() string { return c.set }
-func (c *conversion) Tx() *sql.Tx { return c.tx }
+func (c *conversion) Set() string    { return c.set }
+func (c *conversion) Now() time.Time { return c.s.clk.Now() }
+func (c *conversion) Tx() *sql.Tx    { return c.tx }
 
 func (c *conversion) place(path string) string {
 	return filepath.Join(c.s.lay.Data, filepath.FromSlash(path))

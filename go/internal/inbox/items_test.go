@@ -81,7 +81,7 @@ func TestASessionsMessageIsHandedToTheExtensionWhereTheUserLetsItsFolderSend(t *
 	}
 	contains(t, text, "delivery: subscribed (nestbox hands it to the extension's program)")
 	id := idOf(t, text)
-	if len(w.handed) != 1 || w.state(id) != "done" {
+	if len(w.handed) != 1 || w.state(id) != "read" {
 		t.Fatalf("handed %+v, state %s", w.handed, w.state(id))
 	}
 	got := w.handed[0].Form
@@ -149,7 +149,7 @@ func TestAnItemTheOutsideCannotTakeIsTriedAgainAndThoseBehindItWaitInOrder(t *te
 	first := w.mustSend("a", "extension:ci", "one")
 	second := w.mustSend("a", "extension:ci", "two")
 	third := w.mustSend("a", "extension:other", "three")
-	if w.next(first) != "retry 1m0s" || w.next(second) != "queued" || w.state(third) != "done" {
+	if w.next(first) != "retry 1m0s" || w.next(second) != "queued" || w.state(third) != "read" {
 		t.Fatalf("next: %q, %q; the other extension's: %s", w.next(first), w.next(second), w.state(third))
 	}
 	w.h.Advance(time.Minute)
@@ -164,7 +164,7 @@ func TestAnItemTheOutsideCannotTakeIsTriedAgainAndThoseBehindItWaitInOrder(t *te
 	// Setting the extension tries at once.
 	offline, w.handed = false, nil
 	w.changed("ci")
-	if len(w.handed) != 2 || w.handed[0].ID != first || w.handed[1].ID != second || w.state(second) != "done" {
+	if len(w.handed) != 2 || w.handed[0].ID != first || w.handed[1].ID != second || w.state(second) != "read" {
 		t.Fatalf("after set: %+v", w.handed)
 	}
 }
@@ -207,7 +207,7 @@ func TestAnItemThatFailsTwiceIsFailedCountedAndShownUntilItIsMarked(t *testing.T
 		t.Fatal(r.Error)
 	}
 	w.h.Settle()
-	if w.state(id) != "done" || failure() != "" {
+	if w.state(id) != "read" || failure() != "" {
 		t.Fatalf("marked unread: %s, failure %q", w.state(id), failure())
 	}
 }
@@ -226,13 +226,13 @@ func TestAnExtensionIsToldOnceHowItsMessageEnded(t *testing.T) {
 	}
 	expired := send("e", "1h")
 	w.h.Advance(time.Hour)
-	skipped := send("s", "")
-	for range 2 {
-		if _, e := w.tool("notes", "a", inbox.OpMark, inbox.MarkArgs{ID: skipped, State: "skipped"}); e != nil {
+	marked := send("m", "")
+	for _, state := range []string{"read", "unread", "read"} {
+		if _, e := w.tool("notes", "a", inbox.OpMark, inbox.MarkArgs{ID: marked, State: state}); e != nil {
 			t.Fatal(e)
 		}
 	}
-	done := send("d", "") // data, had whole at the next turn
+	done := send("d", "")
 	w.turn("notes", "a")
 	w.ack("notes", "a")
 	w.h.Settle()
@@ -248,11 +248,15 @@ func TestAnExtensionIsToldOnceHowItsMessageEnded(t *testing.T) {
 			t.Errorf("status: %+v", h.Form)
 		}
 	}
-	if strings.Join(got, ", ") != "e expired, s skipped, d done" {
+	if strings.Join(got, ", ") != "e expired, m done, d done" {
 		t.Fatalf("told: %s", strings.Join(got, ", "))
 	}
 	if w.handed[0].Form.ReplyTo != expired || w.handed[2].Form.ReplyTo != done {
 		t.Fatal("a status does not name its message")
+	}
+	// It is kept as what became of the message, in the words of now.
+	if r := w.read(w.handed[2].ID); r.Kind != "state" || r.Ended == nil || r.Ended.State != "read" {
+		t.Errorf("the item as it is kept: %s, %+v", r.Kind, r.Ended)
 	}
 	// It is no reply to the message.
 	if n := len(w.read(done).Replies); n != 0 {
@@ -280,8 +284,12 @@ func TestAnItemExpiresIsNotClaimedAndIsTakenBackWithItsExtension(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.changed("ci")
-	if s := w.state(id); s != "skipped" {
+	if s := w.state(id); s != "failed" {
 		t.Fatalf("the extension removed: %s", s)
+	}
+	text, e := w.tool("notes", "a", "inbox_sent_status", messaging.StatusArgs{ID: id})
+	if e != nil || !strings.Contains(text, "could not take it: the extension was removed") {
+		t.Fatalf("the sender sees %q (%v)", text, e)
 	}
 }
 
@@ -361,7 +369,7 @@ func TestThoseBehindAnItemThatIsGoneAreNextAtOnce(t *testing.T) {
 			}
 			w.h.Settle()
 		},
-		"skipped": func(id string) { w.mark(id, "skipped") },
+		"marked": func(id string) { w.mark(id, "read") },
 	} {
 		first := w.mustSend("a", "extension:ci", "stuck "+name, func(d *inbox.Draft) { d.ExpiresAt = w.h.Clock.Now().Add(30 * time.Second) })
 		behind := w.mustSend("a", "extension:ci", "next")
@@ -369,7 +377,7 @@ func TestThoseBehindAnItemThatIsGoneAreNextAtOnce(t *testing.T) {
 			t.Fatalf("%s: overtook: %s", name, s)
 		}
 		gone(first)
-		if s := w.state(behind); s != "done" {
+		if s := w.state(behind); s != "read" {
 			t.Errorf("%s: the one behind is %s", name, s)
 		}
 	}
@@ -418,7 +426,7 @@ func TestAnExtensionIsNotToldOfAMessageThatEndedBeforeItAsked(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	w.mark(r.ID, "done")
+	w.mark(r.ID, "read")
 	w.takes("ci", []string{"status"})
 	w.read(r.ID)
 	if _, e := w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: r.ID}); e != nil {

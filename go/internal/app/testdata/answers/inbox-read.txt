@@ -1,12 +1,12 @@
-ID:           msg-1
-State:        in_progress
-From:         studio/entry/1 "setup"
-To:           studio/web
-Received:     2026-12-31 09:00
-Labels:       ci
-Claimed by:   studio/web/1
-Read by:      studio/web/1, session cse_gone
-Valid until:  2027-01-01 09:00
+ID:            msg-1
+State:         answered
+From:          studio/entry/1 "setup"
+To:            studio/web
+Received:      2026-12-31 09:00
+Labels:        ci
+Session:       studio/web/1
+Looked at by:  session cse_gone (2026-12-31 09:01)
+Valid until:   2027-01-01 09:00
 
 Build it again.
 All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please.
@@ -16,4 +16,4 @@ Replies:
 
 History:
   2026-12-31 09:00  written studio/entry/1
-  2026-12-31 09:02  state in_progress studio/web/1
+  2026-12-31 09:02  state read studio/web/1 answered with msg-2

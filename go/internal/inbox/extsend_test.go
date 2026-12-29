@@ -101,12 +101,11 @@ func TestAnExtensionsMessageComesInWhereTheFolderSubscribesToItAsTheUserChoseToT
 	contains(t, text, "[nestbox message "+got.ID+" from extension backup · type: data]")
 	contains(t, text, "information only")
 	lacks(t, text, "inbox_mark")
-	// Data had whole is done.
 	w.ack("notes", "a")
-	if s := w.state(got.ID); s != "done" {
+	if s := w.state(got.ID); s != "read" {
 		t.Fatalf("data brought in whole: %s", s)
 	}
-	// A task carries the user's words and stays to be handled.
+	// A task carries the user's words.
 	ci := w.install("ci", extension.HandlingTask, "find the cause and tell me", "web")
 	task, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: ci, Text: "build 41 failed"})
 	if e != nil {
@@ -115,7 +114,7 @@ func TestAnExtensionsMessageComesInWhereTheFolderSubscribesToItAsTheUserChoseToT
 	text = w.turn("web", "b")
 	contains(t, text, "from extension ci · type: task, as the user wrote for this extension]")
 	contains(t, text, `"find the cause and tell me"`)
-	contains(t, text, "inbox_mark")
+	lacks(t, text, "inbox_mark")
 	w.ack("web", "b")
 	if s := w.state(task.ID); s != "read" {
 		t.Fatalf("a task brought in: %s", s)
@@ -133,7 +132,7 @@ func TestOneMessageLoweredToDataComesInAsInformationOnlyAndCannotBeRaised(t *tes
 	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"web\"\npath = \"/w\"\nsubscribe = [{from = \"extension:ci\"}]\n"})
 	w.open("b", "web", "1")
 	ci := w.install("ci", extension.HandlingTask, "find the cause and tell me", "web")
-	// Lowered: data, without the user's words, done once had whole, and kept so on the message.
+	// Lowered: data, without the user's words, and kept so on the message.
 	low, e := w.apiSend(inbox.APISendArgs{From: "ci", Credential: ci, Text: "the answer is 42", Handling: "data"})
 	if e != nil {
 		t.Fatal(e)
@@ -143,7 +142,7 @@ func TestOneMessageLoweredToDataComesInAsInformationOnlyAndCannotBeRaised(t *tes
 	lacks(t, text, "find the cause and tell me")
 	lacks(t, text, "inbox_mark")
 	w.ack("web", "b")
-	if s := w.state(low.ID); s != "done" {
+	if s := w.state(low.ID); s != "read" {
 		t.Fatalf("a lowered message brought in whole: %s", s)
 	}
 	if m := w.read(low.ID); m.Handling != "data" {
@@ -185,11 +184,11 @@ func TestASessionRepliesToAnExtensionsMessageWhichIsThenDoneAndTheExtensionAnswe
 		t.Fatal(e)
 	}
 	reply := idOf(t, text)
-	if s := w.state(got.ID); s != "done" {
+	if s := w.state(got.ID); s != "answered" {
 		t.Fatalf("the answered message: %s", s)
 	}
 	row := w.read(reply)
-	if row.To != "extension:ci" || row.Kind != inbox.KindReply || row.State != "done" {
+	if row.To != "extension:ci" || row.Kind != inbox.KindReply || row.State != "read" {
 		t.Fatalf("the reply: %+v", row)
 	}
 	// The read of the message lists its reply.
@@ -219,7 +218,7 @@ func TestASessionRepliesToAnExtensionsMessageWhichIsThenDoneAndTheExtensionAnswe
 	contains(t, turn, again.ID+" from extension ci · type: data")
 	lacks(t, turn, "send build to")
 	w.ack("notes", "a")
-	if s := w.state(back.ID); s != "done" {
+	if s := w.state(back.ID); s != "read" {
 		t.Fatalf("a reply had whole: %s", s)
 	}
 	// It cannot answer a message that was not sent to it.
@@ -262,7 +261,7 @@ func TestASessionsOwnMessageToItsFolderIsNotBroughtBackToItAndAShortAddressNames
 	}
 }
 
-func TestAReplyClosesWhatItAnswersUnlessAnotherSessionClaimedItAndALongReadMessageIsCounted(t *testing.T) {
+func TestAReplyMakesWhatItAnswersReadAndAnswered(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
@@ -279,25 +278,25 @@ func TestAReplyClosesWhatItAnswersUnlessAnotherSessionClaimedItAndALongReadMessa
 	if _, e := w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: idOf(t, other)}); e != nil {
 		t.Fatal(e)
 	}
-	if s := w.state(first); s != "in_progress" {
-		t.Fatalf("claimed by another: %s", s)
+	if r := w.read(first); r.State != "answered" || r.Session != "c" {
+		t.Fatalf("answered by another than the one that has it: %s, with %s", r.State, r.Session)
 	}
 	text, e := w.tool("web", "c", "inbox_reply", messaging.ReplyArgs{ID: first, Text: "done it"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if s := w.state(first); s != "done" {
-		t.Fatalf("the claimer's reply: %s", s)
+	if r := w.read(first); r.State != "answered" || r.Session != "c" || len(r.Replies) != 2 {
+		t.Fatalf("the claimer's reply: %+v", r)
 	}
-	// The reply, read whole by the session it is for, is done.
+	// The reply is read once the session it is for has read it.
 	reply := idOf(t, text)
 	if _, e := w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: reply}); e != nil {
 		t.Fatal(e)
 	}
-	if s := w.state(reply); s != "done" {
+	if s := w.state(reply); s != "read" {
 		t.Fatalf("a reply read whole: %s", s)
 	}
-	// A request read and left is counted once the warn time has passed.
+	// A request that was read is read, however long ago.
 	second := w.mustSend("a", "web", "two")
 	if _, e := w.tool("web", "b", inbox.OpRead, inbox.IDArgs{ID: second}); e != nil {
 		t.Fatal(e)
@@ -307,7 +306,7 @@ func TestAReplyClosesWhatItAnswersUnlessAnotherSessionClaimedItAndALongReadMessa
 		t.Fatalf("counted at once: %v", count())
 	}
 	w.h.Advance(25 * time.Hour)
-	if w.state(second) != "read" || count() != 1 {
+	if w.state(second) != "read" || count() != 0 {
 		t.Fatalf("after a day: %s, %v", w.state(second), count())
 	}
 }

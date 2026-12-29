@@ -55,10 +55,10 @@ type Module struct {
 	newClaude NewClaude
 	c         core.Core
 
-	// latest is the newest read that ran, for reuse and the cap. It lives in
-	// memory only: it is the answer to a query, not a record, and a restarted
+	// latest is the newest read that ran of each account, for reuse and the cap. It
+	// lives in memory only: it is the answer to a query, not a record, and a restarted
 	// warden simply reads again. The recorded readings are in the database.
-	latest *reading
+	latest map[string]reading
 	flight *flight
 	caps   capCounts
 	// account names the account of the newest read (claudecli.Auth.Account).
@@ -82,11 +82,13 @@ type Module struct {
 type waiter struct {
 	call   *core.Call
 	capped bool
+	asked  time.Time
 }
 
 // flight is the read under way.
 type flight struct {
 	trigger string
+	began   time.Time
 	waiters []waiter
 }
 
@@ -175,7 +177,7 @@ func (m *Module) target() (exe string, env []string, ok bool) {
 
 // notRead is a reading of a read that could not start.
 func (m *Module) notRead(reason string) reading {
-	return reading{UsageResult: claudecli.UsageResult{Reason: reason, ReadAt: m.c.Now()}, Login: coredecl.SharedLogin, Account: m.account}
+	return reading{UsageResult: claudecli.UsageResult{Reason: reason, ReadAt: m.c.Now()}, Login: coredecl.SharedLogin, Account: m.accountKnown()}
 }
 
 // beforeReuse says why no read can be made or reused at all: no usable
@@ -268,20 +270,25 @@ func (m *Module) capOf(call *core.Call) (key string, limit int) {
 
 // usageOp answers a direct query.
 func (m *Module) usageOp(call *core.Call) {
+	asked := m.c.Now()
+	core.WithLogin(m.c, call, func() { m.answerUsage(call, asked) })
+}
+
+// answerUsage answers a direct query that came at asked by the account in use now.
+func (m *Module) answerUsage(call *core.Call, asked time.Time) {
 	now := m.c.Now()
 	if r, no := m.beforeReuse(); no {
 		m.answer(call, r, "")
 		return
 	}
-	if l := m.latest; l != nil && reusable(*l, now) {
+	if l := m.latestShown(); l != nil && reusable(*l, now) {
 		m.answer(call, *l, reuseShort)
 		return
 	}
 	key, limit := m.capOf(call)
 	atCap := key != "" && m.caps.count(key, now) >= limit
 	if f := m.flight; f != nil {
-		call.Later()
-		f.waiters = append(f.waiters, waiter{call: call, capped: atCap})
+		f.waiters = append(f.waiters, waiter{call: call, capped: atCap, asked: asked})
 		return
 	}
 	if atCap {
@@ -297,18 +304,23 @@ func (m *Module) usageOp(call *core.Call) {
 	if key != "" {
 		m.caps.add(key, now)
 	}
-	call.Later()
-	m.start(triggerDirect, &waiter{call: call})
+	m.start(triggerDirect, &waiter{call: call, asked: asked})
 }
 
-// newest is the latest reading: the one in memory, else the newest recorded.
+// newest is the latest reading that is shown: the one in memory, else the newest recorded.
 func (m *Module) newest() *reading {
-	if m.latest != nil {
-		return m.latest
+	if l := m.latestShown(); l != nil {
+		return l
 	}
 	var r reading
 	var found bool
-	err := m.c.Tx(func(tx *store.Tx) (err error) { r, found, err = newestRead(tx); return })
+	err := m.c.Tx(func(tx *store.Tx) error {
+		others, err := m.otherAccounts(tx)
+		if err == nil {
+			r, found, err = newestRead(tx, others)
+		}
+		return err
+	})
 	if err != nil {
 		m.c.Log().WarnErr("usage.read", logx.Code(err, "db_read"), "the recorded usage could not be read")
 		return nil
@@ -363,7 +375,7 @@ func (m *Module) start(trigger string, w *waiter) {
 		}
 		return
 	}
-	m.flight = &flight{trigger: trigger}
+	m.flight = &flight{trigger: trigger, began: m.c.Now()}
 	if w != nil {
 		m.flight.waiters = append(m.flight.waiters, *w)
 	}
@@ -402,14 +414,18 @@ func (m *Module) finish(out readOut, err error) {
 	}
 	if out.login != nil {
 		m.account = out.login.Account()
+	} else {
+		m.account = m.accountKnown()
 	}
 	rd := reading{UsageResult: res, Login: coredecl.SharedLogin, Account: m.account}
 	if err != nil && !m.repeated(fl.trigger, rd) {
 		m.c.Log().WarnErr("usage.read", logx.Code(err, res.Reason), "the usage read did not finish")
 	}
 	if !out.notStarted {
-		l := rd
-		m.latest = &l
+		if m.latest == nil {
+			m.latest = map[string]reading{}
+		}
+		m.latest[rd.Account] = rd
 	}
 	if !m.repeated(fl.trigger, rd) {
 		m.logResult(fl.trigger, rd)
@@ -418,7 +434,12 @@ func (m *Module) finish(out readOut, err error) {
 		m.recordSpent(rd)
 	}
 	m.storeIfRecording(fl.trigger, rd, !out.notStarted || fl.trigger == triggerRecord)
+	var later []waiter
 	for _, w := range fl.waiters {
+		if !m.serves(rd, fl.began, w.asked) {
+			later = append(later, w)
+			continue
+		}
 		why := ""
 		if w.capped {
 			why = reuseCap
@@ -429,6 +450,7 @@ func (m *Module) finish(out readOut, err error) {
 		m.pending = false
 		m.beginRecord()
 	}
+	m.again(later)
 }
 
 // nameEarlier gives the readings stored under an address alone, as they were

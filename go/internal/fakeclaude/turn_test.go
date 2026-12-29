@@ -825,6 +825,8 @@ func TestTheQuestionOfAHookWaitsForItsAnswerAndHoldsTheLines(t *testing.T) {
 
 // A turn of the user's holds the lines that come in and follows its script as one
 // of a line does, and does not begin beside another.
+//
+//gate:slow it starts the stand-in as processes and steers them through three turns; the time follows the host's load
 func TestATurnOfTheUsersHoldsLinesAndRunsAlone(t *testing.T) {
 	t.Parallel()
 	s := serviceLines(t, Session{Turns: true, Transcript: true})

@@ -526,9 +526,9 @@ func TestEveryLineOfTheKeptFormsStillHolds(t *testing.T) {
 	k.columns["events.gone"] = true
 	k.files = append(k.files, "run/gone.json")
 	d := decl.New("later")
-	d.Converter(decl.Converter{Converts: []string{"inbox_progress", "changes.state", "extensions/*/lock"}})
+	d.Converter(decl.Converter{Converts: []string{"inbox_subscriptions", "changes.state", "extensions/*/lock"}})
 	got := staleKeeps(t, k, append(programDecls(), d), lay)
-	for _, want := range []string{"events.gone", "run/gone.json", "inbox_progress.kind", "changes.state", "extensions/*/lock"} {
+	for _, want := range []string{"events.gone", "run/gone.json", "inbox_subscriptions.item", "changes.state", "extensions/*/lock"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("%s is not found stale: %q", want, got)
 		}
@@ -744,7 +744,7 @@ func TestTheConversionLeavesNoFormerWordOfASession(t *testing.T) {
 
 // After the conversion an event is the one that was there: a matter that goes on
 // opens no second one, whether it is open or acknowledged, one that ended opens a
-// new one, and the copy of an event inside a message stays as it was written.
+// new one, and the copy of an event inside a message has the word of now too.
 func TestAnEventOfAReleaseIsNeitherOpenedAgainNorForgotten(t *testing.T) {
 	t.Parallel()
 	lay := releaseLocation(t, "0.4.1")
@@ -796,7 +796,7 @@ func TestAnEventOfAReleaseIsNeitherOpenedAgainNorForgotten(t *testing.T) {
 	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"11", "10"}) {
 		t.Errorf("handed out: an acknowledged event whose cause cleared, one whose cause lasts: %q", got)
 	}
-	if got := queryAll(t, openRaw(t, lay.DB()), `SELECT event FROM inbox_messages WHERE event != ''`); len(got) != 1 || !strings.Contains(got[0], `"state":"resolved"`) {
+	if got := queryAll(t, openRaw(t, lay.DB()), `SELECT event FROM inbox_messages WHERE event != ''`); len(got) != 1 || !strings.Contains(got[0], `"state":"closed"`) {
 		t.Errorf("the event inside a message: %q", got)
 	}
 }

@@ -1,5 +1,7 @@
 ID  READ AT  TRIGGER  STATE  FIGURES
 7  2026-12-31 09:30  record  ok  Current session 92.5% warning, Current week (all models) 12%
 6  2026-12-31 09:00  direct  unknown  Claude Code did not answer in time
+
+4 readings of another account are not shown.
 --- standard error
 ... 5 more (--limit 0 for all)

@@ -23,9 +23,33 @@ type ListText struct {
 }
 
 // Show writes the answer's table and what belongs under it, or the line that says
-// why there is none. obj is the answer, rows its rows; filtered says that a
-// filter was given.
+// why there is none, and how many rows of another account are left out. obj is the
+// answer, rows its rows; filtered says that a filter was given.
 func (r ListText) Show(l *decl.List, obj map[string]json.RawMessage, rows []map[string]json.RawMessage, filtered bool) {
+	r.shown(l, obj, rows, filtered)
+	if line := unshown(l, obj); line != "" {
+		if len(rows) > 0 {
+			r.Out.Blank()
+		}
+		r.Out.Line(0, 2, line)
+	}
+}
+
+// unshown is the line on the rows that are left out since they are of another account
+// than the one in use; "" where there is none.
+func unshown(l *decl.List, obj map[string]json.RawMessage) string {
+	var n int
+	if l.Unshown == "" || json.Unmarshal(obj[decl.OfOtherAccounts], &n) != nil || n < 1 {
+		return ""
+	}
+	if n == 1 {
+		return fmt.Sprintf("1 %s of another account is not shown.", strings.TrimSuffix(l.Unshown, "s"))
+	}
+	return fmt.Sprintf("%d %s of another account are not shown.", n, l.Unshown)
+}
+
+// shown writes the table with what belongs to its rows, or why there is none.
+func (r ListText) shown(l *decl.List, obj map[string]json.RawMessage, rows []map[string]json.RawMessage, filtered bool) {
 	switch {
 	case len(rows) == 0 && emptyBecause(l, obj) != "":
 		r.Out.Notice(emptyBecause(l, obj))
