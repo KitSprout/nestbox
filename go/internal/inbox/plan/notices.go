@@ -206,6 +206,18 @@ func (p *Planner) own(name string) Own {
 		return true
 	}
 	fresh := slices.DeleteFunc(slices.Clone(all), known)
+	// What was told just now is not new, whatever became of it since: the session that tells
+	// may mark it unread or hand it on in that turn, and would so begin the next one.
+	justTold := func(t thing) bool {
+		at, before := told[toldKey{t.id, items.Automatic, ""}]
+		_, asItIs := told.of(t, items.Automatic, "")
+		end := at.Add(leastRepeat)
+		if !before || asItIs || !end.After(p.in.Now) {
+			return false
+		}
+		p.look(end)
+		return true
+	}
 	due := func(things []thing, way string, again func(at time.Time) bool) bool {
 		return slices.ContainsFunc(things, func(t thing) bool {
 			at, before := told.of(t, way, "")
@@ -220,7 +232,7 @@ func (p *Planner) own(name string) Own {
 		if r.Every > 0 {
 			r.Every = max(r.Every, leastRepeat)
 		}
-		if due(fresh, items.Automatic, func(at time.Time) bool {
+		if due(slices.DeleteFunc(slices.Clone(fresh), justTold), items.Automatic, func(at time.Time) bool {
 			if !r.Once {
 				p.look(r.next(at, p.zone))
 			}

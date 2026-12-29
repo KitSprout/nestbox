@@ -325,3 +325,26 @@ func TestWhatWasPutOffIsNotToldOfAtOnce(t *testing.T) {
 	in.Notices.Inbox = Notice{Automatic: true, Scheduled: true, ShowIn: "entry/1", Timing: schedule.Schedule{At: []int{12 * 60}, CatchUp: true}}
 	want(t, "at a set time", lines(New(in).Plan()), "notice entry/1: m2 m1")
 }
+
+// What was told a moment ago and waits anew since is new again only after an hour, by
+// whatever repeat; the user's own turns and set times tell of it as before.
+func TestWhatWaitsAnewIsNotToldOfAtOnce(t *testing.T) {
+	in := unclaimed(1)
+	in.Messages[0].Arrived = noon.Add(5 * time.Second)
+	in.Notices.Told = []Told{{What: "m1", Way: items.Automatic, At: noon}, {What: "m1", Way: items.NextTurn, Session: "git/1", At: noon},
+		{What: "m1", Way: items.Scheduled, At: noon}}
+	in.Now = noon.Add(10 * time.Second)
+	for name, r := range map[string]Repeat{"after a day": {}, "once": {Once: true}, "always": {Always: true}, "each minute": {Every: time.Minute}} {
+		in.Notices.Inbox, in.Now = Notice{Automatic: true, ShowIn: "entry/1", Repeat: r}, noon.Add(10*time.Second)
+		p := New(in).Plan()
+		want(t, name, lines(p), "")
+		if !p.Look.Equal(noon.Add(time.Hour)) {
+			t.Errorf("%s: looks again at %s", name, p.Look)
+		}
+		in.Now = noon.Add(time.Hour)
+		want(t, name+", an hour later", lines(New(in).Plan()), "notice entry/1: m1")
+	}
+	in.Now = noon.Add(10 * time.Second)
+	in.Notices.Inbox = Notice{Turn: true, Repeat: Repeat{Once: true}}
+	want(t, "in the user's turn", shows(in, "git/1"), "m1 first")
+}
