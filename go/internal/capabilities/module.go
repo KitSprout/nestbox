@@ -27,6 +27,7 @@ import (
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/releases"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
@@ -371,8 +372,8 @@ func (m *Module) tellOptional(version string) {
 		}
 		told := m.told[version][c.Name]
 		tell := (before != "" || c.Found == decl.FoundByTrial || c.ByFolders) && !slices.Contains(told, toldLost)
-		if known && before == "" {
-			continue
+		if known && before == "" || before != "" && releases.Compare(version, before) < 0 {
+			continue // a lower version never had what a later one brought
 		}
 		if tell {
 			m.keepTold(version, c.Name, append(slices.Clone(told), toldLost))
