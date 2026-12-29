@@ -148,15 +148,12 @@ func TestInOffModeTheServicesStillComeOntoTheInstalledVersion(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{update: "nestbox = \"off\"\n"})
 	e.busy(true, "a")
-	e.health("1.0.0", "1.1.0", nil)
+	e.health("1.0.0", "1.1.0")
 	e.wantRestarts("while a is busy", core.EntryFolder)
 	e.busy(false, "a")
 	e.wantRestarts("once a is idle", core.EntryFolder, "a")
 	if b := e.m.behind(); len(b) != 0 {
 		t.Fatalf("behind: %q", b)
-	}
-	if n := len(e.upgrades(ipc.TypeUpgradeKeeper)); n != 0 {
-		t.Fatalf("off mode replaced the keeper %d times", n)
 	}
 }
 
@@ -164,8 +161,7 @@ func TestInOffModeTheServicesStillComeOntoTheInstalledVersion(t *testing.T) {
 // one that is asked for while the new keeper waits for idle folders begins.
 func TestATrialIsAJobThatTheOthersWaitFor(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0"})
-	e.binAt("1.0.0")
+	e := newEnv(t, setup{version: "1.1.0", journal: journalAt(switchlog.KindRolling, switchlog.CallerAutomatic, switchlog.StageWarden)})
 	runs := func(when string, want bool) {
 		t.Helper()
 		if got := core.JobRuns(e.w.c, jobs.Switch); got != want {
@@ -173,28 +169,24 @@ func TestATrialIsAJobThatTheOthersWaitFor(t *testing.T) {
 		}
 	}
 	e.busy(true, "a")
-	e.health("1.0.0", "1.0.0", nil)
 	runs("the warden is on trial", true)
 	told := e.w.jobsTold
-	e.health("1.0.0", "1.1.0", nil)
+	e.SwitchGoesTo(atServices())
 	runs("the keeper waits for a folder at work", false)
 	if e.w.jobsTold == told {
 		t.Error("the others were not told of its end")
 	}
-	e.busy(false, "a")
-	runs("the keeper is asked for its trial", true)
-	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1})
-	runs("the keeper is on trial", true)
-	e.health("1.1.0", "1.1.0", nil)
-	runs("after it", false)
-
-	r := newEnv(t, setup{version: "1.1.0"})
-	r.binAt("1.0.0")
-	r.Keeper.Refuse = &ipc.Message{Code: ipc.CodeBadVersion, Error: "no"}
-	r.health("1.0.0", "1.1.0", nil)
-	if core.JobRuns(r.w.c, jobs.Switch) {
-		t.Error("a trial that the keeper refused is still waited for")
+	for _, stage := range []string{switchlog.StageKeeper, switchlog.StageStart} {
+		j := atServices()
+		j.WaitingFor = nil
+		j.Begin(stage, e.Clock.Now())
+		e.SwitchGoesTo(j)
+		runs("in the stage "+stage, true)
 	}
+	j := atServices()
+	j.End(switchlog.OutcomeDone, "", "", e.Clock.Now())
+	e.SwitchGoesTo(j)
+	runs("after it", false)
 }
 
 // Neither the new warden nor the restarts for the new plugin come during another job, a
@@ -218,7 +210,7 @@ func TestTheRestartsForTheNewPluginWaitForAJob(t *testing.T) {
 	e := updated(t, setup{})
 	e.job(jobs.UsageRead, true)
 	e.busy(false, "a", core.EntryFolder)
-	e.health("1.0.0", "1.1.0", nil)
+	e.health("1.0.0", "1.1.0")
 	e.wantRestarts("during a usage read")
 	if s := e.m.Versions().Switch; s != nil && s.WaitingFor != jobs.UsageRead {
 		t.Errorf("it says that it waits for %q", s.WaitingFor)
@@ -229,9 +221,8 @@ func TestTheRestartsForTheNewPluginWaitForAJob(t *testing.T) {
 	}
 }
 
-// Before the keeper has said what runs, this warden may be on trial, so a job waits. A trial
-// that is stable replaces nothing, also where bin/nestbox cannot be moved, and a switch that
-// waits for idle folders lets one run.
+// Before the keeper has said what runs, this warden may be on trial, so a job waits. A
+// switch that waits for idle folders lets one run.
 func TestWhenASwitchIsAJobForTheOthers(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{silent: true})
@@ -243,11 +234,6 @@ func TestWhenASwitchIsAJobForTheOthers(t *testing.T) {
 	e.Settle()
 	if core.JobRuns(e.w.c, jobs.Switch) || e.w.jobsTold == told {
 		t.Errorf("after the hello: told %d times", e.w.jobsTold-told)
-	}
-	s := newEnv(t, setup{version: "1.1.0"})
-	s.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1, Stable: true})
-	if core.JobRuns(s.w.c, jobs.Switch) {
-		t.Error("a stable trial is still waited for")
 	}
 	w := newEnv(t, setup{})
 	j := journalAt(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageServices)

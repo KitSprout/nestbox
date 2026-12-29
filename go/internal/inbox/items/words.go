@@ -1,12 +1,17 @@
 package items
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"nestbox/internal/schedule"
 )
+
+// plainName is a group's name that stands in a sentence as it is; any other is quoted, so
+// that its words pass for nothing of nestbox's.
+var plainName = regexp.MustCompile(`^[\p{L}\p{M}\p{Nd}._-]+$`)
 
 // Who is what the item matches, in words that stand inside a sentence:
 // "messages from person:kim". whole names each sender by its whole address, as
@@ -28,6 +33,9 @@ func (it Item) Who(whole bool) string {
 		b += " sent to " + words(it.To, "", func(r Receiver) string {
 			if r.Group == "" {
 				return "me"
+			}
+			if !plainName.MatchString(r.Group) {
+				return "the group " + strconv.Quote(r.Group)
 			}
 			return "the group " + r.Group
 		})

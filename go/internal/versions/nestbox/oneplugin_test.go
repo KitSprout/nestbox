@@ -16,7 +16,7 @@ func TestAnUpdateRestartsAServiceOnceHoweverEarlyItsStartIsGiven(t *testing.T) {
 	for _, early := range []time.Duration{0, 300 * time.Millisecond, 990 * time.Millisecond, 5 * time.Second} {
 		e := updated(t, setup{})
 		e.m.st.UpdatedAt = e.Clock.Now()
-		e.health("1.0.0", "1.0.0", nil)
+		e.health("1.0.0", "1.0.0")
 		for range 5 {
 			e.Advance(30 * time.Millisecond)
 			for _, s := range e.Keeper.Services() {

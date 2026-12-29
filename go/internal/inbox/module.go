@@ -118,8 +118,8 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpMark, m.markOp)
 	c.Handle(OpClaim, m.claimOp)
 	c.Handle(OpReassign, m.reassignOp)
-	c.Handle(OpSubscribe, m.subscribeOp)
-	c.Handle(OpUnsubscribe, m.subscribeOp)
+	c.Handle(OpSubscribe, func(call *core.Call) { m.subscribeOp(call, true) })
+	c.Handle(OpUnsubscribe, func(call *core.Call) { m.subscribeOp(call, false) })
 	c.Handle(OpDelivered, m.delivered)
 	c.Handle(notice.Op, m.noticeOp)
 	c.Handle(OpAPISend, m.apiSend)
@@ -141,6 +141,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.ImpactPart(m.impact))
 	c.Contribute(core.SettingPart(m.settingSays))
 	c.Contribute(core.SettingCheck(m.settingRefused))
+	c.Contribute(core.ListKeeper(m.listKeeper()))
 	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
 		d := records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder, parties.Hosts(c)) || notice.Turns(c.Settings(), folder, parties.Hosts(c))}
 		_, d.Below = notice.In(c.Settings(), folder)

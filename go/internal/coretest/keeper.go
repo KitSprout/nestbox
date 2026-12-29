@@ -61,11 +61,6 @@ type FakeKeeper struct {
 	// KnownGood, when set, is the known-good warden's version it names
 	// instead of Version: a new warden that passed its trial.
 	KnownGood string
-	Trial     *ipc.KeeperTrial
-	// TrialEnds, asked at each health request, says that the trial of its own
-	// version is over, as the keeper sees it by bin/nestbox; nil: never. With
-	// it set the keeper takes no switch while it reports a trial.
-	TrialEnds func(ipc.KeeperTrial) bool
 	services  map[ipc.Service]ipc.ServiceProc // each one's last reported state
 	sups      map[ipc.Service]*fakeSup
 	specs     map[ipc.Service]ipc.LaunchSpec
@@ -199,15 +194,12 @@ func (k *FakeKeeper) take(m ipc.Message) {
 			k.queue(ipc.Message{Type: ipc.TypeServiceState, Proc: &s})
 		}
 	case ipc.TypeHealth:
-		if t := k.Trial; t != nil && k.TrialEnds != nil && k.TrialEnds(*t) {
-			k.Trial = nil
-		}
 		var services []ipc.ServiceProc
 		for _, f := range k.reported() {
 			services = append(services, k.services[f])
 		}
 		k.queue(ipc.Message{Type: ipc.TypeHealthReply, ID: m.ID, CID: m.CID, Version: k.Version, Services: services,
-			KnownGoodWarden: k.knownGood(), KeeperTrial: k.Trial})
+			KnownGoodWarden: k.knownGood()})
 	case ipc.TypeSetState:
 		k.setState(m)
 		ack(nil)
@@ -253,10 +245,6 @@ func (k *FakeKeeper) take(m ipc.Message) {
 			ack(nil)
 		}
 	case ipc.TypeSwitch: // it takes the switch; the warden runs on, and of an update by itself it is told
-		if k.Trial != nil && k.TrialEnds != nil {
-			k.queue(ipc.Message{Type: ipc.TypeAck, ID: m.ID, CID: m.CID, Code: switchlog.CodeRunning, Error: "a keeper trial is under way"})
-			return
-		}
 		ack(nil)
 		if j, err := switchlog.Read(m.Journal); err == nil && j != nil && j.Kind == switchlog.KindRolling && j.Caller == switchlog.CallerAutomatic {
 			self := switchlog.Self(proc.System())
@@ -313,7 +301,7 @@ func (k *FakeKeeper) Hello() {
 		services = append(services, k.services[f])
 	}
 	k.queue(ipc.Message{Type: ipc.TypeHello, Program: "keeper", Version: k.Version,
-		Versions: []int{ipc.ProtocolVersion}, KnownGoodWarden: k.knownGood(), KeeperTrial: k.Trial, Specs: specs,
+		Versions: []int{ipc.ProtocolVersion}, KnownGoodWarden: k.knownGood(), Specs: specs,
 		Services: services})
 	k.mu.Unlock()
 	k.flush()

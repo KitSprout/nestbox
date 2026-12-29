@@ -87,7 +87,7 @@ func TestAReleaseThatDescribesItselfWaitsWhereNoPartsVersionIsKnown(t *testing.T
 func TestTheNoticeClosesOnceTheOldestPartHasCaughtUp(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly, plugin: "1.0.0"})
-	e.health("0.9.0", "1.0.0", nil)
+	e.health("0.9.0", "1.0.0")
 	publish(e.site, info("1.1.0", "1.0.0", "0.9.0"))
 	e.Advance(time.Hour)
 	if e.waits() != "1.1.0" {
@@ -98,7 +98,7 @@ func TestTheNoticeClosesOnceTheOldestPartHasCaughtUp(t *testing.T) {
 	if e.waits() != "1.1.0" {
 		t.Fatalf("with the keeper as it was, after a restart: waits %q", e.waits())
 	}
-	e.health("1.0.0", "1.0.0", nil)
+	e.health("1.0.0", "1.0.0")
 	if e.waits() != "" || e.site.Hits("1.1.0", releases.InfoAsset) != asked {
 		t.Fatalf("waits %q, release.json read %d times, before %d", e.waits(), e.site.Hits("1.1.0", releases.InfoAsset), asked)
 	}

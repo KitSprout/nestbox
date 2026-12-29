@@ -172,10 +172,12 @@ type Warden struct {
 	gates          []helloGate
 	hello          helloState
 	impactParts    []ImpactContributor
-	settingParts   []func(key, folder string) string
+	settingParts   []settingPart
 	turnTeller     func(folder string, opened bool) bool
 	nextSettings   []func(next *settings.Set, keys []string) (string, error)
 	settingChecks  []func(key, folder, was, now string) error
+	lists          change.Lists
+	listsBy        string // the module that contributed it
 	keepSink       KeepSink
 	between        []betweenPart   // whether a restart has something to do while the service is stopped
 	readers        records.Readers // of what one module keeps and others need

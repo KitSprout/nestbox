@@ -7,6 +7,7 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
+	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
 	"slices"
@@ -125,6 +126,9 @@ type Part struct {
 	Back   *ccsettings.HandPlugin `json:"back,omitempty" set:"nestbox"`
 	Stood  *string                `json:"stood,omitempty" set:"nestbox"`
 	Undoes *Undoes                `json:"undoes,omitempty" set:"nestbox"`
+	// Place, for a list in which the order counts, is a change of its items, whose places
+	// the module says that owns the list.
+	Place *change.Placing `json:"place,omitempty" set:"nestbox"`
 }
 
 // TextIn is the text that a JSON value holds, or the value as it is written where
@@ -162,6 +166,8 @@ func (p Part) Check() error {
 	switch {
 	case (p.Key == "") == (p.Path == ""):
 		return Usage("Each of the changes names one setting, by key or by key_path.")
+	case p.Key != "" && p.Place != nil:
+		return nil
 	case p.Key != "" && p.Target != "":
 		return Usage(p.Key + " is a nestbox setting, which has no target.")
 	case p.Key != "":
