@@ -1,6 +1,7 @@
-// Package hostswitch changes the version of nestbox that is in place on a host, for an
-// install: it checks the host, fetches what is needed, hands the switch to the keeper or
-// drives it, follows it to its end, and settles one that was cut off.
+// Package hostswitch changes the version of nestbox that is in place on a host. For an
+// install it checks the host, fetches what is needed, hands the switch to the keeper or
+// drives it, follows it to its end, and settles one that was cut off; an uninstall has
+// it wait for one or settle it.
 package hostswitch
 
 import (
@@ -47,11 +48,11 @@ type Change struct {
 	All, HandOver *ctrlc.Part
 	goingOn       atomic.Bool
 
-	// removal are the options of an uninstall, nil for anything else.
+	// Removal are the options of an uninstall, nil for anything else.
 	Removal  *config.UninstallOptions
 	saidWait bool      // the wait for a switch was said
 	untaken  time.Time // when a switch that nobody drove was seen first
-	// target is the release that this install fetched; nil for the running program,
+	// Target is the release that this install fetched; nil for the running program,
 	// whose version is Program0.
 	Target *published
 	Along  *switchlog.Claude // the Claude Code that comes along with the switch, nil for none
@@ -75,7 +76,7 @@ type Change struct {
 	// over is the switch that waits for idle folders and whose place this install's
 	// takes; nil for none.
 	over *waiting
-	// switched: this run changed the version in place; WereOnline are the
+	// Switched: this run changed the version in place; WereOnline are the
 	// folders whose service was online before.
 	Switched   bool
 	WereOnline []string
@@ -85,7 +86,7 @@ type Change struct {
 	// stopsYet are the processes of a stop that was asked for and whose end was
 	// not seen.
 	stopsYet *stopping.KeeperProcs
-	// pending is the switch that the keeper goes on with once the step of the
+	// Pending is the switch that the keeper goes on with once the step of the
 	// system service has started it.
 	Pending string
 	// ByItself: this process drives the switch, not the keeper.
@@ -95,9 +96,9 @@ type Change struct {
 	// nestbox, which does not run yet: the steps put back what is missing, and starting
 	// it, the login and the entry are left to what comes after install.
 	PlatformStarts bool
-	// unread is why the running warden could not be asked for its version.
+	// Unread is why the running warden could not be asked for its version.
 	Unread error
-	// ran: a step did something this run (one not done before, or one that
+	// Ran: a step did something this run (one not done before, or one that
 	// printed what it did); a rerun with none says nestbox is installed.
 	Ran bool
 }

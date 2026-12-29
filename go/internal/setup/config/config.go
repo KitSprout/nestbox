@@ -191,7 +191,7 @@ type Config struct {
 	// AfterPurge runs right after uninstall deleted the data location: a
 	// test's writer that comes back.
 	AfterPurge func()
-	// contents is purging.Contents; a test has it fail.
+	// Contents is purging.Contents; a test has it fail.
 	Contents func(layout.Layout) error
 }
 
@@ -211,6 +211,7 @@ func (c *Config) Defaults() {
 	}
 }
 
+// IsOwnText says whether b is nestbox's own text of the entry, by OwnText where that is given.
 func (c Config) IsOwnText(b []byte) bool {
 	if c.OwnText != nil {
 		return c.OwnText(b)
