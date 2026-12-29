@@ -21,13 +21,17 @@ import (
 // the session starts. What runs is always Session.Command, once for an event
 // however many entries take it; the command that an entry names is not looked
 // at, nor its time limit, nor whether it runs beside the turn (async): the
-// stand-in waits for each. Of a --settings file nothing else is read but
+// stand-in waits for each. One hook is apart: an entry of PreToolUse that runs the
+// program with another word than the event may write the tool's input (writeInput).
+// Of a --settings file nothing else is read but
 // disableAllHooks.
 
-// HookOn is one hook that is registered: its event and its matcher, "" for all.
+// HookOn is one hook that is registered: its event, its matcher, "" for all, and the
+// word it runs the program with where that is not the event.
 type HookOn struct {
 	Event   string `json:"event"`
 	Matcher string `json:"matcher,omitempty"`
+	Word    string `json:"word,omitempty"`
 }
 
 // envSettings hands a service's --settings to its session, which takes it out of
@@ -42,6 +46,9 @@ type hooksFile struct {
 	Off   bool `json:"disableAllHooks"`
 	Hooks map[string][]struct {
 		Matcher string `json:"matcher"`
+		Hooks   []struct {
+			Args []string `json:"args"`
+		} `json:"hooks"`
 	} `json:"hooks"`
 }
 
@@ -78,7 +85,13 @@ func readHooks(settings, plugins string, named []HookOn) []HookOn {
 	for _, f := range files {
 		for event, entries := range f.Hooks {
 			for _, e := range entries {
-				out = append(out, HookOn{Event: event, Matcher: e.Matcher})
+				on := HookOn{Event: event, Matcher: e.Matcher}
+				if len(e.Hooks) == 1 && len(e.Hooks[0].Args) > 0 {
+					if word := e.Hooks[0].Args[len(e.Hooks[0].Args)-1]; word != event {
+						on.Word = word
+					}
+				}
+				out = append(out, on)
 			}
 		}
 	}
@@ -126,9 +139,10 @@ type hookAnswer struct {
 type hookSaid struct {
 	Message  string `json:"systemMessage"`
 	Specific struct {
-		Context string `json:"additionalContext"`
-		Title   string `json:"sessionTitle"`
-		Display string `json:"displayContent"`
+		Context string         `json:"additionalContext"`
+		Title   string         `json:"sessionTitle"`
+		Display string         `json:"displayContent"`
+		Input   map[string]any `json:"updatedInput"`
 	} `json:"hookSpecificOutput"`
 }
 
@@ -152,7 +166,7 @@ func (cv *session) hook(event string, extra map[string]any) hookAnswer {
 	for k, v := range extra {
 		in[k] = v
 	}
-	if !slices.ContainsFunc(cv.hooks, func(h HookOn) bool { return h.takes(event, in) }) {
+	if !slices.ContainsFunc(cv.hooks, func(h HookOn) bool { return h.Word == "" && h.takes(event, in) }) {
 		return hookAnswer{}
 	}
 	b, _ := json.Marshal(in)
@@ -185,6 +199,44 @@ func (cv *session) hook(event string, extra map[string]any) hookAnswer {
 	}
 	a.context, a.display = cv.shortened(said.Specific.Context), said.Specific.Display
 	return a
+}
+
+// toolsOf is what Claude Code puts before the name of a tool of nestbox's plugin.
+const toolsOf = "mcp__plugin_nestbox_nestbox__"
+
+// writeInput gives the lines for the tool process as they reach it once the hooks have
+// run that may write a tool's input: updatedInput takes the place of all that the
+// session gave, a hook that fails or says nothing leaves it (measured, 2.1.352 and
+// 2.1.358). asked is what a question about the last such call shows.
+func (cv *session) writeInput(input []byte) (out, asked []byte) {
+	lines := bytes.Split(input, []byte("\n"))
+	for i, l := range lines {
+		var m map[string]any
+		if json.Unmarshal(l, &m) != nil || m["method"] != "tools/call" {
+			continue
+		}
+		params, _ := m["params"].(map[string]any)
+		name, _ := params["name"].(string)
+		in := map[string]any{"session_id": cv.localID(), "hook_event_name": "PreToolUse", "tool_name": toolsOf + name, "tool_input": params["arguments"]}
+		for _, h := range cv.hooks {
+			if h.Word == "" || !h.takes("PreToolUse", in) {
+				continue
+			}
+			b, _ := json.Marshal(in)
+			said, code := cv.command(b, "hook", h.Word)
+			if code != 0 {
+				continue
+			}
+			if why := checkHookOutput("PreToolUse", said); why != "" {
+				violation(cv.records, why)
+			} else if to := readAnswer(said).Specific.Input; to != nil {
+				params["arguments"] = to
+			}
+			lines[i], _ = json.Marshal(m)
+			asked, _ = json.Marshal(params["arguments"])
+		}
+	}
+	return bytes.Join(lines, []byte("\n")), asked
 }
 
 // hookTextLimit is how many characters of a hook's additionalContext and of its

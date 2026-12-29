@@ -268,3 +268,19 @@ func TestWhatAUseTellsIsNotLookedFor(t *testing.T) {
 		t.Error("the executable was asked")
 	}
 }
+
+// A way back to a lower version tells of nothing that the later one brought, and
+// what it brought still counts once a version after both is without it.
+func TestAWayBackToALowerVersionLosesNothing(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil, usable(oldV), usable(newV))
+	e.checked(newV)
+	e.use(newV)
+	e.checked(oldV, "login_end")
+	e.use(oldV)
+	e.want(0, "login_end")
+	const later = "9.9.9"
+	e.checked(later, "login_end")
+	e.use(later)
+	e.want(1, "login_end")
+}

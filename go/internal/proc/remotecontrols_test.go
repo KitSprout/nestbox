@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 // startAs starts a shell under the name claude that runs the script word of its
@@ -48,7 +49,15 @@ func TestTheServersOfRemoteControlAreFoundAmongTheHostsProcesses(t *testing.T) {
 		}
 		return out
 	}
+	// The command line of a program that has just begun cannot be read for a moment.
 	got := pids(func(Info) bool { return false })
+	for range 200 {
+		if slices.Contains(got, server) && slices.Contains(got, other) {
+			break
+		}
+		pause(10 * time.Millisecond)
+		got = pids(func(Info) bool { return false })
+	}
 	if !slices.Contains(got, server) || !slices.Contains(got, other) || slices.Contains(got, message) {
 		t.Errorf("found %v, of %d and %d and not %d", got, server, other, message)
 	}

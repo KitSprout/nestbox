@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
+	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
@@ -365,6 +366,19 @@ func (h *Harness) Tool(folder, session, tool string, args any) api.Response {
 		h.T.Fatal(err)
 	}
 	return h.Call(ToolOf(folder, session), false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: tool, Args: raw})
+}
+
+// Confirm confirms a change as a session of the entry does: the hook puts the change's
+// text into the call, the user says yes, and the call runs with it.
+func (h *Harness) Confirm(session, id string) api.Response {
+	h.T.Helper()
+	args := change.ConfirmArgs{ID: id}
+	if r := h.Call(HookOf(core.EntryFolder, session, "ChangesConfirm"), false, coredecl.OpQuestion, change.IDArgs{ID: id}); r.OK {
+		var q change.QuestionReply
+		h.Decode(r, &q)
+		args.Summary, args.Details = q.Summary, q.Details
+	}
+	return h.Tool(core.EntryFolder, session, coredecl.ToolConfirm, args)
 }
 
 // Signal sends a hook signal from a session in folder.

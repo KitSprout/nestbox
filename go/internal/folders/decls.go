@@ -51,6 +51,7 @@ func EntryText() []byte { return []byte(entryNote) }
 // as the user's.
 var entryTexts = []string{
 	"a5ca4ec09793eb1c44b09c3ddee11ab180c1be569930565064d3859c0443bb55", // since 0.2.0
+	"21751479a95f2fbafe3a963679c8f0e7def4647928bab3845309b4e947bd9315", // since 0.5.0
 }
 
 // IsEntryText says whether b is the entry's text of this version or of an

@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/question"
 	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
@@ -24,6 +26,10 @@ const (
 	// serverName is the tool process's key in .mcp.json; Claude Code names
 	// its tools mcp__plugin_<plugin>_<server>__<tool>.
 	serverName = "nestbox"
+	// confirmTool is the full name of the tool that confirms a change, and
+	// confirmEvent what the hook program is run with before it (hook.ConfirmEvent).
+	confirmTool  = "mcp__plugin_" + pluginName + "_" + serverName + "__" + coredecl.ToolConfirm
+	confirmEvent = "ChangesConfirm"
 	// Shell is the executable every hook entry runs: it turns any ending of
 	// the hook program but 0 into 1, so Claude Code never sees 2 (which it
 	// takes as "block").
@@ -48,6 +54,7 @@ const fileMode = 0o600
 type hookGroup struct {
 	Event   string
 	Matcher string // "": every occurrence
+	Run     string // what the hook program is run with; "": the event
 	Async   bool   // Claude Code does not wait for it
 	Seconds int
 }
@@ -70,7 +77,8 @@ var hookEvents = []decl.HookEvent{
 }
 
 // hookGroups are the always-on hook events. No group decides or blocks
-// anything. The self-test event is not among them: only the warden runs it.
+// anything; one writes the text of a question that Claude Code asks
+// anyway. The self-test event is not among them: only the warden runs it.
 var hookGroups = []hookGroup{
 	{Event: decl.HookSessionStart, Seconds: hookTimeoutSessionStartSeconds},
 	{Event: decl.HookUserPromptSubmit, Seconds: hookTimeoutSeconds},
@@ -82,6 +90,8 @@ var hookGroups = []hookGroup{
 	{Event: decl.HookNotification, Matcher: "permission_prompt|elicitation_dialog", Seconds: hookTimeoutSeconds},
 	{Event: decl.HookNotification, Matcher: "elicitation_complete|elicitation_response", Seconds: hookTimeoutSeconds},
 	{Event: decl.HookPreToolUse, Matcher: "*", Async: true, Seconds: hookTimeoutSeconds},
+	// Claude Code waits for this one, before the one tool whose question it writes.
+	{Event: decl.HookPreToolUse, Matcher: confirmTool, Run: confirmEvent, Seconds: hookTimeoutSeconds},
 	{Event: decl.HookPostToolUse, Matcher: question.Tool, Seconds: hookTimeoutSeconds},
 	{Event: decl.HookConfigChange, Seconds: hookTimeoutSeconds},
 	{Event: decl.HookSessionEnd, Seconds: hookTimeoutSeconds},
@@ -154,7 +164,7 @@ func files(exe, version string) (map[string][]byte, error) {
 	hooks := map[string][]hookEntry{}
 	for _, g := range hookGroups {
 		hooks[g.Event] = append(hooks[g.Event], hookEntry{Matcher: g.Matcher, Hooks: []hookCommand{{
-			Type: "command", Command: Shell, Args: HookArgs(exe, g.Event), Timeout: g.Seconds, Async: g.Async}}})
+			Type: "command", Command: Shell, Args: HookArgs(exe, cmp.Or(g.Run, g.Event)), Timeout: g.Seconds, Async: g.Async}}})
 	}
 	type server struct {
 		Command string   `json:"command"`

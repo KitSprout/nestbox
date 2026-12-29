@@ -44,6 +44,25 @@ func (h *harness) giveLine(name string, pid int, line string) ipc.Message {
 	return h.request(ipc.Message{Type: ipc.TypeChannelIn, ID: "line" + itoa(h.nextID), Service: ipc.Extension(name), PID: pid, Line: line})
 }
 
+// replyAmongLines waits for the reply to the request id, and reads on meanwhile what
+// else the warden gets: a program that writes would fill what the harness keeps, and
+// the reply behind it would never be read.
+func (h *harness) replyAmongLines(id string) ipc.Message {
+	h.t.Helper()
+	for deadline := within(patience); ; {
+		select {
+		case r := <-h.replys:
+			if r.ID == id {
+				return r
+			}
+		case m := <-h.events:
+			h.pending = append(h.pending, m)
+		case <-deadline:
+			h.t.Fatalf("no reply to %s; log:\n%s", id, h.logText())
+		}
+	}
+}
+
 // next is the next message about the service name, as one text.
 func (h *harness) next(name string) string {
 	h.t.Helper()
@@ -438,7 +457,8 @@ func TestAnUpgradeOfTheWardenLosesNoLine(t *testing.T) {
 		}
 	}
 	take(200)
-	if r := h.upgrade("u", fw.exe, "0.2.0"); !r.OK {
+	h.send(ipc.Message{Type: ipc.TypeUpgradeWarden, ID: "u", Exe: fw.exe, Version: "0.2.0"})
+	if r := h.replyAmongLines("u"); !r.OK {
 		t.Fatalf("refused: %+v", r)
 	}
 	waitLaunches(t, fw.launches, 1)

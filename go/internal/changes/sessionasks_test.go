@@ -1,6 +1,7 @@
 package changes_test
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -131,7 +132,7 @@ func TestAChangeOfAFileThatDoesNotReadIsRefusedAtOnce(t *testing.T) {
 			refused(what, r.Error.Code, r.Error.Message)
 		}
 	}
-	if r := w.Tool("entry", "cse_e", coredecl.ToolConfirm, change.ConfirmArgs{ID: waits.ID, Description: waits.Statement}); r.OK {
+	if r := w.Confirm("cse_e", waits.ID); r.OK {
 		t.Errorf("confirmed in the entry: %s", r.Data)
 	} else {
 		refused("confirmed in the entry", r.Error.Code, r.Error.Message)
@@ -305,4 +306,66 @@ func TestARefusalOfSeveralSettingsSaysWhy(t *testing.T) {
 	var l change.ListReply
 	w.Decode(w.Call(coretest.Other(), false, coredecl.OpList, nil), &l)
 	refused(change.KindRevert, change.RevertContent{ID: l.Changes[0].ID}, "ends it. That puts the file back as it was confirmed.")
+}
+
+// One setting alone is held against the value that its question named, too.
+func TestASettingOfASessionIsHeldAgainstTheValueItsQuestionNamed(t *testing.T) {
+	t.Parallel()
+	for what, c := range map[string]struct {
+		kind, asked, says string
+		meanwhile         func(w *world)
+	}{
+		"nestbox's own": {changes.KindSetting, `{"key":"usage.interval","value":"20m"}`, "usage.interval was changed meanwhile and is 45m now; nothing was changed.", func(w *world) {
+			w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "usage.interval", Value: "45m"}))
+		}},
+		"Claude Code's": {changes.KindClaudeSetting, `{"folder":"web","key_path":"model","value":"opus"}`, "model of web was changed meanwhile and is haiku now; nothing was changed.",
+			func(w *world) { writeFile(w.T.(*testing.T), localOf(w.web), `{"model":"haiku"}`) }},
+	} {
+		w := newWorld(t, "")
+		same := w.proposed(w.propose(w.entry(), c.kind, raw(c.asked)))
+		c.meanwhile(w)
+		host, local := readFile(t, w.Layout.HostSettings()), readFile(t, localOf(w.web))
+		w.confirmInEntry(same)
+		w.Settle()
+		if st := w.stored(same.ID); st.State != "failed" || st.Reason != c.says || readFile(t, w.Layout.HostSettings()) != host || readFile(t, localOf(w.web)) != local {
+			t.Errorf("%s: %s: %s", what, st.State, st.Reason)
+		}
+		again := w.proposed(w.propose(w.entry(), c.kind, raw(c.asked)))
+		w.confirmInEntry(again)
+		w.Settle()
+		if st := w.stored(again.ID); st.State != "applied" {
+			t.Errorf("%s, asked anew: %s: %s", what, st.State, st.Reason)
+		}
+	}
+}
+
+// A setting that asks nothing at a terminal named no value: two that wait behind a
+// change that cannot be written are both applied, and the last one counts.
+func TestTwoSettingsOfATerminalBehindAStalledChangeAreBothApplied(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	folder := filepath.Dir(w.local())
+	if err := os.MkdirAll(folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := os.CreateTemp(folder, "x"); err == nil {
+		f.Close()
+		t.Skip("this user writes into a folder that is read-only")
+	}
+	stalled := w.byCommand(changes.KindMany, stored.Many{Changes: []stored.Part{{Key: "update.claude", Value: raw(`"off"`)},
+		{Folder: "web", Path: "model", Value: raw(`"opus"`)}}})
+	w.carriedOut(stalled)
+	first := w.byCommand(changes.KindSetting, setArgs{Key: "usage.interval", Value: "20m"})
+	last := w.byCommand(changes.KindSetting, setArgs{Key: "usage.interval", Value: "45m"})
+	if a, b := w.state(first.ID), w.state(last.ID); a != "applying" || b != "applying" {
+		t.Fatalf("%s, %s", a, b)
+	}
+	if err := os.Chmod(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.Advance(time.Hour)
+	w.Settle()
+	if a, b, now := w.state(first.ID), w.state(last.ID), keyInterval.Get(w.o.c.Settings()); a != "applied" || b != "applied" || now != 45*time.Minute {
+		t.Errorf("%s, %s; the setting is %s", a, b, now)
+	}
 }
