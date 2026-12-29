@@ -40,8 +40,12 @@ func (cv *session) listen() {
 			}
 			b, _ := bufio.NewReader(conn).ReadBytes('\n')
 			conn.Close()
-			if json.Unmarshal(b, &in) == nil && in.Message.Content != "" {
+			switch {
+			case json.Unmarshal(b, &in) != nil || in.Message.Content == "":
+			case cv.letsIn():
 				cv.take(in.Message.Content)
+			default: // how Claude Code shows one that it keeps out was not measured
+				cv.append("keptout.jsonl", in.Message.Content)
 			}
 		}
 	}()

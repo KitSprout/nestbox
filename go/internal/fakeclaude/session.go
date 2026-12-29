@@ -45,10 +45,17 @@ type session struct {
 	rmu           sync.Mutex
 	socket, state string
 
-	lmu   sync.Mutex // the lines taken, apart from mu: a line comes in during a turn
-	busy  bool       // a turn runs
-	held  []string   // the lines kept during it
-	tools int        // the tool calls and pauses it has had, which name their files
+	lmu  sync.Mutex // the lines taken, apart from mu: a line comes in during a turn
+	busy bool       // a turn runs
+	held []string   // the lines kept during it
+	// broken: the last turn was interrupted.
+	broken bool
+	tools  int // the tool calls and pauses it has had, which name their files
+
+	// settings is the --settings it was given, startMode the permission mode it starts in,
+	// "" for Claude Code's own; clears counts the times it was cleared.
+	settings, startMode string
+	clears              int
 
 	version string   // the version it says it is
 	hooks   []HookOn // what is registered
@@ -205,14 +212,16 @@ func converse(c Control, args []string) {
 		cv.parent = os.Getppid()
 	}
 	settings := os.Getenv(envSettings)
+	cv.startMode = os.Getenv(envMode)
 	_ = os.Unsetenv(envSettings)
+	_ = os.Unsetenv(envMode)
 	cv.live(settings, "")
 }
 
 // live is a session from its start to its end, with the --settings it was given
 // and the message that is its first turn, "" for none.
 func (cv *session) live(settings, message string) {
-	cv.begun = clock.Real().Now()
+	cv.begun, cv.settings = clock.Real().Now(), settings
 	if cv.session != nil {
 		cv.hooks = readHooks(settings, os.Getenv(envPlugins), cv.session.Registered)
 	}
@@ -252,6 +261,13 @@ func (cv *session) live(settings, message string) {
 	done := map[string]bool{}
 	for {
 		cv.look()
+		if _, err := os.Stat(filepath.Join(cv.dir, "clear")); err == nil && cv.claim() {
+			cv.told("clear")
+			cv.clear()
+			if next, ok := cv.following(); ok {
+				go cv.run(next)
+			}
+		}
 		names, _ := filepath.Glob(filepath.Join(cv.dir, "*.in"))
 		sort.Strings(names)
 		for _, in := range names {
@@ -271,6 +287,37 @@ func (cv *session) live(settings, message string) {
 		}
 		_ = clock.Sleep(context.Background(), clock.Real(), 50*time.Millisecond)
 	}
+}
+
+// clear is the user's /clear: the session ends and starts for its hooks, and goes on
+// under another id with the same process, record and socket.
+func (cv *session) clear() {
+	cv.mu.Lock()
+	defer cv.mu.Unlock()
+	cv.hook("SessionEnd", map[string]any{"reason": "clear"})
+	cv.changeRecord(func() {
+		cv.clears++
+		cv.local = LocalID(cv.id + "/" + strconv.Itoa(cv.clears))
+	})
+	if cv.transcript != "" {
+		cv.transcript = filepath.Join(projectDir(), cv.localID()+".jsonl")
+	}
+	cv.hook("SessionStart", map[string]any{"source": "clear"})
+}
+
+// mode is the permission mode the session is in, "" for Claude Code's own.
+func (cv *session) mode() string {
+	if b, err := os.ReadFile(filepath.Join(cv.dir, "mode")); err == nil {
+		return strings.TrimSpace(string(b))
+	}
+	return cv.startMode
+}
+
+// letsIn says whether the session takes a line from outside: where permission questions
+// are skipped only with the setting for it.
+func (cv *session) letsIn() bool {
+	f, _ := readSettings(cv.settings)
+	return f.Inbound != "hold" && f.Inbound != "refuse" && (cv.mode() != "bypassPermissions" || f.Inbound == "accept")
 }
 
 // look ends the session where something ends it: its service is gone, unless it

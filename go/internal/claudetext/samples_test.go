@@ -101,7 +101,7 @@ var readers = map[string]func(string) any{
 	"own_prompt":     func(s string) any { return [2]bool{OwnPrompt(s), PromptOfSession(s)} },
 	"failed_turn": func(s string) any {
 		class, _ := jsonOf(s)["error"].(string)
-		return LoginFailed(class)
+		return [2]bool{LoginFailed(class), LimitMet(class)}
 	},
 	"open_session_record": func(s string) any { o, _ := ParseOpenSession([]byte(s)); return o },
 	"prompt_line": func(s string) any {
@@ -289,9 +289,10 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 		"own_prompt/background":    {with: []string{"text", "done"}, want: [2]bool{true, false}},
 		"own_prompt/idle":          {with: []string{"text", "web"}, want: [2]bool{true, false}},
 		"own_prompt/limit":         {want: [2]bool{true, false}},
-		"failed_turn/login":        {want: true},
-		"failed_turn/organization": {want: true},
-		"failed_turn/account":      {want: true},
+		"failed_turn/login":        {want: [2]bool{true, false}},
+		"failed_turn/organization": {want: [2]bool{true, false}},
+		"failed_turn/limit":        {want: [2]bool{false, true}},
+		"failed_turn/account":      {want: [2]bool{true, false}},
 
 		"open_session_record": {with: []string{"pid", "12", "session", "local-a", "status", "idle", "socket", "/run/12.sock"},
 			want: OpenSession{ID: "local-a", Status: SessionIdle, Socket: "/run/12.sock"}},

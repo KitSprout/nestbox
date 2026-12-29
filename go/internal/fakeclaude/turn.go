@@ -25,7 +25,13 @@ import (
 // a question was left with Esc, which runs no PostToolUse either. At a permission
 // question PermissionRequest runs, the session is "waiting", and 6 s later comes
 // a Notification of the type permission_prompt; the same comes 6 s after a
-// question of Claude's own. A line that came during a permission question is kept.
+// question of Claude's own. A line that came during a permission question is kept:
+// once it is allowed the line is taken at the end of the call, in the same turn; once it is
+// refused, by No or Esc, Interrupt runs, neither PostToolUse nor Stop, and the line begins a
+// turn of its own 3 to 11 ms later. A session that skips permission questions
+// takes no line unless crossSessionInbound is accept in the settings. /clear keeps the
+// process and the socket and changes the session's id. A line kept is lost with the
+// process.
 // A hook's systemMessage is shown as a row, not given to Claude, and stands in
 // the transcript. MessageDisplay runs for each text of Claude's, in a background
 // session for each piece of one, with message_id, index, delta and final, true
@@ -35,18 +41,16 @@ import (
 // class in "error"; none could be provoked.
 //
 // Not measured, and so only the stand-in's own choice:
-//   - that a line is taken at the end of a call that a permission question or a
-//     question of Claude's own held up, as at the end of any other;
+//   - that a line is taken at the end of a call that a question of Claude's own held
+//     up, as at the end of any other;
 //   - how several held lines are taken (each as its own prompt, in order);
 //   - that a line begins its turn with a record in the transcript only after its
 //     hook has run, the text of that record (the bare line), and what stands
 //     there of a line taken within a turn (nothing here);
-//   - what an interrupt or a failed turn does to the lines held (they are kept, and
-//     begin a turn as after a Stop), and that an interrupt anywhere has the source
-//     "user";
+//   - what an interrupt elsewhere than at a permission question, or a failed turn, does
+//     to the lines held (they are kept, and begin a turn), and that an interrupt
+//     anywhere has the source "user";
 //   - what a failed turn leaves in the transcript copy (nothing here);
-//   - what a permission question that is denied runs (only an allowed one is
-//     built);
 //   - what a prompt of the user's does that comes in a running turn (it waits
 //     for the turn's end);
 //   - what the session says of itself between a Stop and the turn of a held line
@@ -59,6 +63,9 @@ import (
 // starts a turn of its own (measured, once).
 const afterStop = 60 * time.Millisecond
 
+// afterInterrupt is the same after a turn that was interrupted (3 to 11 ms, five times).
+const afterInterrupt = 5 * time.Millisecond
+
 // A turn's script is the file "turn" in the session's folder, read and
 // removed when a turn begins, else the control file's Session.Script. One
 // directive a line, each line ended:
@@ -70,7 +77,8 @@ const afterStop = 60 * time.Millisecond
 //	permission NAME    a call of the tool NAME that a person has to permit:
 //	                   PreToolUse, PermissionRequest, the record says waiting and
 //	                   permission.txt names the tool; once permission.answer is there
-//	                   with the word allow, PostToolUse and the lines held
+//	                   with the word allow, PostToolUse and the lines held, or with
+//	                   the word deny, the end of the turn as interrupted
 //	text TEXT          a text of Claude's, MessageDisplay once, whole
 //	pieces N TEXT      the same text in N pieces cut at its words
 //	stopfailure CLASS  the turn ends as one that failed, with the class of the failure
@@ -78,7 +86,9 @@ const afterStop = 60 * time.Millisecond
 // The file "interrupt" in the folder interrupts the turn that runs, at its
 // next wait or directive; one left from before is removed when a turn begins.
 // The file "notify" gives the notification that comes 6 s after a question;
-// "refuse" makes the session refuse each line. A test writes them with Steer.
+// "refuse" makes the session refuse each line; "mode" holds the permission mode it was
+// switched to, "clear" is the user's /clear, taken while no turn runs. A test writes them
+// with Steer.
 // What reaches Claude is appended to saw.jsonl, what is shown of its texts to
 // shown.jsonl, and the number of lines held is written to held.txt.
 var scriptLine = regexp.MustCompile(`^(?:(tool|permission|text|pieces|stopfailure) (.+)|(pause))$`)
@@ -144,8 +154,12 @@ func (cv *session) following() (prompt, bool) {
 	text := cv.held[0]
 	cv.held = cv.held[1:]
 	cv.write("held.txt", strconv.Itoa(len(cv.held)))
+	pause := afterStop
+	if cv.broken {
+		pause = afterInterrupt
+	}
 	cv.lmu.Unlock()
-	_ = clock.Sleep(context.Background(), clock.Real(), afterStop)
+	_ = clock.Sleep(context.Background(), clock.Real(), pause)
 	return byLine(text), true
 }
 
@@ -261,6 +275,9 @@ func (cv *session) turn(p prompt) {
 	if end == "Stop" {
 		end, class = cv.play(cv.script())
 	}
+	cv.lmu.Lock()
+	cv.broken = end == "Interrupt"
+	cv.lmu.Unlock()
 	cv.mu.Lock()
 	defer cv.mu.Unlock()
 	switch {
@@ -365,8 +382,8 @@ func (cv *session) play(lines []string) (end, class string) {
 	return "Stop", ""
 }
 
-// permission is a tool call that a person has to permit; false when the turn was
-// interrupted instead.
+// permission is a tool call that a person has to permit; false when it was refused or the
+// turn was interrupted.
 func (cv *session) permission(name string) bool {
 	tool := map[string]any{"tool_name": name}
 	cv.toolHook("PreToolUse", tool)
@@ -378,8 +395,12 @@ func (cv *session) permission(name string) bool {
 	if !ok {
 		return false
 	}
-	if answer = strings.TrimSpace(answer); answer != "allow" {
-		violation(cv.records, "script of a turn: a permission is answered with allow, not "+strconv.Quote(answer)+": what a denied one runs was not measured")
+	switch answer = strings.TrimSpace(answer); answer {
+	case "allow":
+	case "deny":
+		return false
+	default:
+		violation(cv.records, "script of a turn: a permission is answered with allow or deny, not "+strconv.Quote(answer))
 	}
 	cv.status("busy")
 	cv.toolHook("PostToolUse", tool)
