@@ -14,9 +14,12 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/fsx"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/answers"
 	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/oldrecords"
+	"nestbox/internal/setup/prompt"
 	"nestbox/internal/setup/purging"
+	"nestbox/internal/setup/records"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -93,7 +96,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 	if !cfg.Terminal {
 		return noTerminal("nestbox uninstall runs in a terminal: it asks you to confirm")
 	}
-	st := &state{cfg: cfg, rec: records{clk: cfg.Clock}, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err, removal: &opt}
+	st := &state{cfg: cfg, rec: records.Table{Clk: cfg.Clock}, lines: prompt.New(cfg.In), out: cfg.Out, warn: cfg.Err, removal: &opt}
 	if st.notInstalled() {
 		return nil
 	}
@@ -211,8 +214,8 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 			set = j.Set
 		}
 		db, end := oldrecords.Open(cfg.Layout, cfg.Reader, set)
-		st.rec.db, st.recordsGone = db, db == nil
-		return func() { end(); st.rec.db = nil }, nil
+		st.rec.DB, st.recordsGone = db, db == nil
+		return func() { end(); st.rec.DB = nil }, nil
 	}
 	db, err := store.Open(cfg.Layout, store.Options{Reader: cfg.Reader, Version: cfg.Version, Clock: cfg.Clock, Log: cfg.Log, AcceptOlder: true})
 	if v := st.standing().version; errors.As(err, new(*store.NewerError)) && v != "" && v != cfg.Version {
@@ -221,12 +224,12 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening the records failed: %w", err)
 	}
-	if err := db.Migrate(Module()); err != nil {
+	if err := db.Migrate(records.Module()); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("preparing the records failed: %w", err)
 	}
-	st.rec.db, st.recordsGone = db, false
-	return func() { db.Close(); st.rec.db = nil }, nil
+	st.rec.DB, st.recordsGone = db, false
+	return func() { db.Close(); st.rec.DB = nil }, nil
 }
 
 // command is the command as it is typed again: by its whole path once the link is
@@ -259,8 +262,8 @@ func (st *state) toFinish(after string) string {
 // confirm asks question; anything but yes is a no.
 func (st *state) confirm(ctx context.Context, question string) (yes bool, err error) {
 	fmt.Fprint(st.out, question)
-	line, err := st.lines.line(ctx)
-	st.endLine()
+	line, err := st.lines.Line(ctx)
+	st.lines.End(st.out)
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
@@ -465,14 +468,14 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		}
 	}
 	for _, t := range []struct{ row, text, what string }{
-		{writtenConsent, "take back the Remote Control consent that install wrote", "the Remote Control consent"},
-		{writtenEntryTrst, "take back the entry folder's trust that install wrote", "the entry folder's trust"},
+		{answers.WrittenConsent, "take back the Remote Control consent that install wrote", "the Remote Control consent"},
+		{answers.WrittenEntryTrust, "take back the entry folder's trust that install wrote", "the entry folder's trust"},
 	} {
-		w, ok, err := st.readWritten(ctx, t.row)
+		w, ok, err := st.advance().Read(ctx, t.row)
 		if err != nil {
 			return uninstallPlan{}, err
 		}
-		if !ok || !w.takenBack() {
+		if !ok || !w.TakenBack() {
 			continue
 		}
 		row, what := t.row, t.what
@@ -480,7 +483,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		// step fails. A running Claude Code writes its global file whole,
 		// so it is taken back once the services have ended.
 		afterStop(t.text, func(ctx context.Context) error {
-			_, err := st.takeBack(ctx, row, what)
+			_, err := st.advance().TakeBack(ctx, row, what)
 			return err
 		})
 	}
@@ -538,8 +541,8 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		last(text, func(context.Context) error { return entryplace.Purge(entry) })
 		text = "delete the data location " + lay.Data + " (the records, settings, inbox and extensions go)"
 		last(text, func(context.Context) error {
-			if st.rec.db != nil {
-				st.rec.db.Close()
+			if st.rec.DB != nil {
+				st.rec.DB.Close()
 			}
 			return cfg.contents(lay)
 		})
@@ -560,11 +563,11 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		afterStop("keep the data location "+lay.Data+" (records, settings, inbox), your folders' trust, the Claude Code settings "+
 			"written through nestbox and the login", func(ctx context.Context) error {
 			names := []string{stepSystemService, stepEntry, stepAnswers, stepShortcut, sysservice.SpecRow, rowAutostart, legacyBootAnswer, rowSetupComplete,
-				writtenConsent, writtenEntryTrst, entryplace.RowEntryDir}
+				answers.WrittenConsent, answers.WrittenEntryTrust, entryplace.RowEntryDir}
 			for row := range mustList(ctx, st.rec, sysservice.BootFilePrefix) {
 				names = append(names, sysservice.BootFileRow(row))
 			}
-			return st.rec.deleteRows(ctx, names...)
+			return st.rec.Delete(ctx, names...)
 		})
 		link()
 	}
@@ -628,7 +631,7 @@ func uninstallSentence(services int, removes []string, bootOff bool, hand, delet
 	return head + strings.Join(parts[:len(parts)-1], ", ") + ", and " + parts[len(parts)-1] + "."
 }
 
-func mustList(ctx context.Context, r records, prefix string) map[string]string {
-	m, _ := r.list(ctx, prefix)
+func mustList(ctx context.Context, r records.Table, prefix string) map[string]string {
+	m, _ := r.List(ctx, prefix)
 	return m
 }
