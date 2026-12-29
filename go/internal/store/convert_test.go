@@ -274,6 +274,32 @@ func TestAMigrationWaitsForAnotherProgramsWrite(t *testing.T) {
 	}
 }
 
+// Of two programs that make the tables of a module at the same time the second
+// finds them made.
+func TestAMigrationThatAnotherProgramRanMeanwhileIsNotRunAgain(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d, other := e.open(t, 2, "0.5.0"), e.open(t, 2, "0.5.0")
+	writes, done := make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- other.Tx(ctx, func(tx *store.Tx) error {
+			_, err := tx.Exec("INSERT INTO schema (module, version, min_reader, written_by) VALUES ('items', 1, 2, 'the other'); " + items.Migrations[0].SQL)
+			close(writes)
+			return errors.Join(err, clock.Sleep(ctx, clock.Real(), 100*time.Millisecond))
+		})
+	}()
+	<-writes
+	if err := d.Migrate(items); err != nil {
+		t.Error(err)
+	}
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	if got := schemaRows(t, d); !slices.Equal(got, []string{"items 1 2 the other", "store 2 2 0.5.0"}) {
+		t.Errorf("schema rows %v", got)
+	}
+}
+
 func TestASnapshotIsTheWholeDatabaseInOneFile(t *testing.T) {
 	t.Parallel()
 	e := ofForm1(t)
