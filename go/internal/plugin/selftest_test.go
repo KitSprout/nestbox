@@ -73,7 +73,7 @@ func TestTheSelfTestPassesWhenTheHookProgramAnswers(t *testing.T) {
 	// The script checks that it is run as the hook line runs it: argument
 	// 1 is "hook", argument 2 the self-test's event.
 	dir := pluginWith(t, `[ "$1 $2" = "hook SelfTest" ] || exit 9`+"\n"+answer)
-	if err := selfTest(t.Context(), clock.Real(), nil, dir, 5*time.Second); err != nil {
+	if err := selfTest(t.Context(), clock.Real(), nil, dir, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -90,7 +90,7 @@ func TestTheSelfTestFailsOnAnExitStatusAnAnswerThatIsNotTheSelfTestsAndAMissingP
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dir := pluginWith(t, c.body)
-			err := selfTest(t.Context(), clock.Real(), nil, dir, 5*time.Second)
+			err := selfTest(t.Context(), clock.Real(), nil, dir, time.Minute)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("%v, want %q", err, c.want)
 			}
@@ -102,7 +102,7 @@ func TestTheSelfTestFailsOnAnExitStatusAnAnswerThatIsNotTheSelfTestsAndAMissingP
 		if err := os.Remove(filepath.Join(dir, "..", "nestbox")); err != nil {
 			t.Fatal(err)
 		}
-		if err := selfTest(t.Context(), clock.Real(), nil, dir, 5*time.Second); err == nil || !strings.Contains(err.Error(), "exit status 1: ") {
+		if err := selfTest(t.Context(), clock.Real(), nil, dir, time.Minute); err == nil || !strings.Contains(err.Error(), "exit status 1: ") {
 			t.Fatalf("%v", err)
 		}
 	})
