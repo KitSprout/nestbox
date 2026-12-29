@@ -44,6 +44,9 @@ esac
 func demo(t *testing.T, allowed map[string]extension.Allowed) console.Env {
 	t.Helper()
 	home := t.TempDir()
+	if allowed == nil { // asked about, and nowhere
+		allowed = map[string]extension.Allowed{"say": {}}
+	}
 	writeExtension(t, home, "demo", demoManifest, map[string]string{"demo.sh": demoScript})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 	if err := coretest.SaveExtension(lay, "demo", extension.Record{Allowed: allowed,

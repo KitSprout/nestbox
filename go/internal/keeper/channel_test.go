@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/proc"
 )
 
@@ -263,7 +264,7 @@ func TestAWardenThatDoesNotReadHoldsUpNoService(t *testing.T) {
 	starts := filepath.Join(l.Data, "starts")
 	h.startAll("1", shSpec("b", launchLog(starts, "b")))
 	waitLaunches(t, starts, 1)
-	b := waitStateFile(t, l, "the other service", func(st State) bool { return st.Services[ipc.Folder("b")].PID > 0 }).Services[ipc.Folder("b")]
+	b := waitStateFile(t, l, "the other service", func(st statefile.State) bool { return st.Services[ipc.Folder("b")].PID > 0 }).Services[ipc.Folder("b")]
 	deafen := h.deafen()
 	h.setState("2", []ipc.LaunchSpec{shSpec("b", launchLog(starts, "b")), chanSpec("a", "yes 0123456789012345678901234567890123456789")}, nil)
 	eventually(t, "the program that writes", func() bool { return readState(t, l).Services[ipc.Extension("a")].PID > 0 })
@@ -428,15 +429,17 @@ func TestTheRecordsOutliveAWardenThatIsBusyWithLines(t *testing.T) {
 		if err := putFile(gate, ""); err != nil {
 			t.Fatal(err)
 		}
-		waitStateFile(t, l, "the end", func(st State) bool { return len(st.PendingRecords) == 1 })
+		waitStateFile(t, l, "the end", func(st statefile.State) bool { return len(st.PendingRecords) == 1 })
 	})
 	h.keeperHello()
 	hear := h.deafen()
 	h.sayHello("warden", "test")
-	waitStateFile(t, l, "the record given to the warden", func(st State) bool { return len(st.PendingRecords) == 0 })
+	waitStateFile(t, l, "the record given to the warden", func(st statefile.State) bool { return len(st.PendingRecords) == 0 })
 	h.endWarden()
 	hear()
-	waitStateFile(t, l, "the record again", func(st State) bool { return len(st.PendingRecords) == 1 && st.PendingRecords[0].Detail == "a exit 3" })
+	waitStateFile(t, l, "the record again", func(st statefile.State) bool {
+		return len(st.PendingRecords) == 1 && st.PendingRecords[0].Detail == "a exit 3"
+	})
 }
 
 // While one warden takes over from another, a program that goes on writing has

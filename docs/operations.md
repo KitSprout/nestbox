@@ -64,7 +64,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `blocked_read` | read | blocked | Read one kept blocked item; from a terminal with a real terminal, or by a tool Claude Code asks the user about. |
 | `inbox_delete` | change | inbox | Deletes a message from the inbox. |
 | `inbox_list` | query | inbox | List the inbox's unread and failed messages, or with all the ended messages too; a session's tool call sees its own folder's and those of no folder unless it names another, and gets text. |
-| `inbox_read` | query | inbox | Give one message in full; a session that reads one for it has it from then on, any other is noted as having looked, a terminal changes nothing. |
+| `inbox_read` | query | inbox | Give one message in full; the session it belongs to has it from then on, any other is noted as having looked, a terminal changes nothing. |
 | `inbox_mark` | action | inbox | Mark a message read or unread. |
 | `inbox_claim` | action | inbox | Take a message into the calling session, which has it from then on, whichever session it was for; it is unread again if the session is archived before that turn ended. |
 | `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope; it becomes unread there. |
@@ -78,18 +78,19 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `extension_delivery` | query | inbox | Say how an extension's messages come into each folder's sessions, and which settings would make that as asked. |
 | `api_people` | query | inbox | Take an inbox extension's whole list of the people it carries messages to, in place of its earlier one. |
 | `api_progress` | query | inbox | Keep how far a message an inbox extension carries to a person has come. |
-| `extension_changed` | query | inbox | Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back. |
 | `inbox_targets` | query | inbox | List whom a session can write to: this host's folders, then each inbox extension's people. |
-| `extension_row` | action | extensions | Give the command that changes an extension what is kept of it: where it is from, its versions and what was chosen. |
-| `extension_write` | action | extensions | Write what the command that adds, sets, updates or removes an extension made of that, unless something else changed it meanwhile. |
 | `api_request` | query | extensions | Answer one request of an installed extension, proven by its credential: an envelope of the contract, which is answered by one, a refusal too. |
 | `extension_set` | change | extensions | Changes the settings of an extension and what Claude may run of it. |
 | `extension_remove` | change | extensions | Removes an extension and keeps its data. |
+| `extension_add` | change | extensions | Adds an extension from a folder, an address or the list of extensions. |
+| `extension_update` | change | extensions | Updates an extension to its latest version, or takes it back to the version before. |
+| `extension_look` | action | extensions | Give the command that changes an extension what its menu shows: what is chosen now, and for an add or an update the version fetched and checked; nothing of it is run. |
+| `extension_look_end` | action | extensions | Delete what was fetched for a menu that was left. |
 | `extension_secrets` | action | extensions | Give a change of an extension that waits for its yes the secret settings typed for it; they are kept apart from the change. |
 | `extension_run` | tool | extensions | Give the tool process, or the command line, the run of an extension's command, which it then starts: refused where the caller may not run it, or the extension cannot be used. |
 | `extensions_list` | query | extensions | List the installed extensions as they are kept and as their folders say now, with what the user chose for each and how each stands. |
 | `tools_list` | tool | extensions | Give the tool process the list of tools its session is offered; with the mark of the list it has, once the list is another. |
-| `extension_service_stop` | action | extensions | Run none of an extension's commands and stop its background service, and answer once that has ended, before an update copies or swaps its data; the update's end starts it again. |
+| `extension_run_ended` | tool | extensions | Take note that a run which the tool process started is over; an update of the extension waits for it. |
 | `extension_service_lines` | query | extensions | Answer the last lines an extension's background service printed: those of the run under way, or of the last one that ended by itself. |
 | `report_show` | query | reports | Make the report of this host from a time on, as an extension is given it. |
 | `report_send` | action | reports | Give an extension whose report is on the report of a period once, and answer how that ended; its interval goes on as it was. |
@@ -116,6 +117,8 @@ What nestbox changes for good is a change of one of these kinds, whoever asks fo
 | `inbox_delete` | Deletes a message from the inbox. | `nestbox inbox delete`, a session of the entry | always | no; the message is gone |
 | `extension_set` | Changes the settings of an extension and what Claude may run of it. | `nestbox extensions set`, a session of the entry | always | the choices before; of a secret setting nestbox keeps no former value |
 | `extension_remove` | Removes an extension and keeps its data. | `nestbox extensions remove`, a session of the entry | always | no; `nestbox extensions add` adds it again, and it takes up its data |
+| `extension_add` | Adds an extension from a folder, an address or the list of extensions. | `nestbox extensions add`, a session of the entry | always | no; `nestbox extensions remove` removes it again |
+| `extension_update` | Updates an extension to its latest version, or takes it back to the version before. | `nestbox extensions update`, a session of the entry | always; at a terminal the command itself is the yes where nothing new is asked | the version before with its data as it was, while it is kept |
 
 
 ## Kinds of version

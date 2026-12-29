@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/switchlog"
 )
 
 // showLog prints the last lines of the log at path.
@@ -31,6 +32,9 @@ func (st *state) failed(err error) {
 		if r.Outcome = outcome.NeedsLogin; !n.Terminal {
 			r.Exit = api.ExitNotAllowed
 		}
+	}
+	if stop := (*outcome.Stop)(nil); errors.As(err, &stop) {
+		r.Stage, r.Code, r.Detail = switchlog.StageCheck, stop.Code, stop.Detail
 	}
 	var s *outcome.SwitchError
 	if !errors.As(err, &s) {

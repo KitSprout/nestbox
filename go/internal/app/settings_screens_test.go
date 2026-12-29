@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/clitest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/inbox/lists"
@@ -42,8 +43,8 @@ func (programKeys) Declare(d *decl.Decl) {
 
 func (p programKeys) Start(c core.Core) error {
 	c.Contribute(core.BootReader(func(answer func(string)) { answer("on") }))
-	c.Contribute(core.DeliveryReader(func(folder string) core.Delivery {
-		return core.Delivery{Items: lists.Effective(c.Settings(), folder)}
+	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
+		return records.Delivery{Items: lists.Effective(c.Settings(), folder)}
 	}))
 	for f, v := range p.versions {
 		c.Publish(facts.SetClaudeVersion(ipc.Folder(f), v))

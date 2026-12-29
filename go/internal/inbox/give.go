@@ -14,6 +14,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/records"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
@@ -168,7 +169,7 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 	if len(short) > 0 {
 		lines = append(lines, shortLine(short))
 	}
-	_, titles := core.SessionNames(m.c, tx)
+	_, titles := records.SessionNames(m.c, tx)
 	var messages []text.Message
 	for _, x := range full {
 		var answers *Message

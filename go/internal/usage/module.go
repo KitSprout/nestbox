@@ -33,6 +33,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/jobs"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
@@ -286,7 +287,7 @@ func (m *Module) capOf(call *core.Call) (key string, limit int) {
 // usageOp answers a direct query.
 func (m *Module) usageOp(call *core.Call) {
 	asked := m.c.Now()
-	core.WithLogin(m.c, call, func() { m.answerUsage(call, asked) })
+	records.WithLogin(m.c, call, func() { m.answerUsage(call, asked) })
 }
 
 // answerUsage answers a direct query that came at asked by the account in use now.
@@ -473,7 +474,7 @@ func (m *Module) finish(out readOut, err error) {
 // accounts stay as they are: whose they were nobody can tell.
 func (m *Module) nameEarlier() {
 	err := m.c.Tx(func(tx *store.Tx) error {
-		read, err := core.Accounts(m.c, tx)
+		read, err := records.Accounts(m.c, tx)
 		if err != nil {
 			return err
 		}

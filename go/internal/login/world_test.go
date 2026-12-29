@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -212,8 +213,8 @@ func (w *world) Start(c core.Core) error {
 		c.Publish(facts.SetStartedUnder(ipc.Folder(f), w.under[f]))
 	}
 	// The sessions' records: session-1 has an address.
-	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
-		return []core.SessionRecord{{ID: "session-1", Address: "box/a/1", Folder: "a"}}, nil
+	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
+		return []records.SessionRecord{{ID: "session-1", Address: "box/a/1", Folder: "a"}}, nil
 	}))
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 		if !w.noExe {

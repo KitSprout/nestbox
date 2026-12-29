@@ -56,13 +56,21 @@ func Declared(version, claudeMinimum string) Info {
 		i.Reads[name] = form
 	}
 	for _, p := range Platforms {
-		i.Files[p] = FormerAsset(p)
+		i.Files[p] = AssetName(version, p)
 	}
 	return i
 }
 
+// AssetName is the name of version's executable for a platform (<os>-<arch>).
+// Only a release is made by it: who fetches one takes the name from its
+// release.json.
+func AssetName(version, platform string) string {
+	return "nestbox_" + version + "_" + strings.ReplaceAll(platform, "-", "_")
+}
+
 // FormerAsset is the name of the executable for a platform (<os>-<arch>) in a
-// release without a release.json, which every version finds it by.
+// release before 0.5.0. Nestbox 0.4.0 finds it by this name alone, and so does
+// a repair in a release without a release.json.
 func FormerAsset(platform string) string { return "nestbox-" + platform }
 
 // ParseInfo reads the release.json of the release version and checks what it

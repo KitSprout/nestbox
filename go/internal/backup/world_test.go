@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/backup"
 	"nestbox/internal/core"
 	"nestbox/internal/core/jobs"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/store"
@@ -23,8 +24,8 @@ type world struct {
 	jobs     coretest.Jobs // those of the other modules
 	t        *testing.T
 	c        core.Core
-	sessions []core.SessionRecord
-	folders  core.FolderRecords
+	sessions []records.SessionRecord
+	folders  records.FolderRecords
 	readErr  error  // when set, reading the sessions fails
 	blocks   []bool // each change of whether a restart is held back
 }
@@ -35,14 +36,14 @@ func (w *world) Start(c core.Core) error {
 	w.c = c
 	w.jobs.Switches = true
 	_ = w.jobs.Start(c)
-	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
+	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
 		if w.readErr != nil {
 			return nil, w.readErr
 		}
 		return slices.Clone(w.sessions), nil
 	}))
-	c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
-		return core.FolderRecords{Known: slices.Clone(w.folders.Known), HostNames: slices.Clone(w.folders.HostNames)}, nil
+	c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
+		return records.FolderRecords{Known: slices.Clone(w.folders.Known), HostNames: slices.Clone(w.folders.HostNames)}, nil
 	}))
 	c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { w.blocks = append(w.blocks, core.JobRuns(c, jobs.Backup)) }))
 	_, _ = c.SettingsFiles().Reload()
@@ -74,12 +75,12 @@ func (w *world) settings(h *coretest.Harness, host, folders string) {
 
 // folder records a folder's short name and path, as the folders module does.
 func (w *world) folder(short, path string) {
-	w.folders.Known = append(w.folders.Known, core.KnownFolder{Short: short, Path: path})
+	w.folders.Known = append(w.folders.Known, records.KnownFolder{Short: short, Path: path})
 }
 
 // session records a session, as the sessions module does.
 func (w *world) session(id, address, folder, title, state, transcript string, at time.Time) {
-	w.sessions = append(w.sessions, core.SessionRecord{ID: id, LocalID: id, Address: address, Folder: folder,
+	w.sessions = append(w.sessions, records.SessionRecord{ID: id, LocalID: id, Address: address, Folder: folder,
 		Title: title, Kind: "service", State: state, Active: state == "active", Transcript: transcript,
 		Created: at, Updated: at})
 }

@@ -4,6 +4,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/records"
 )
 
 func (m *Module) startText() {
@@ -30,7 +31,7 @@ func (m *Module) answer(call *core.Call, event string) {
 		reply(piece)
 		return
 	}
-	core.WithLogin(m.c, call, func() {
+	records.WithLogin(m.c, call, func() {
 		req.Login = true
 		reply(m.c.Text(req))
 	})

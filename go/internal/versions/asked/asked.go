@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -25,7 +26,7 @@ func By(c core.Core, r *core.UpdateRequest) switchlog.Asker {
 		by.Address = s.Address
 	}
 	err := c.Tx(func(tx *store.Tx) error {
-		all, err := core.Sessions(c, tx)
+		all, err := records.Sessions(c, tx)
 		for _, s := range all {
 			if s.ID != from.Session {
 				continue
@@ -39,7 +40,7 @@ func By(c core.Core, r *core.UpdateRequest) switchlog.Asker {
 		}
 		return err
 	})
-	if err != nil && !errors.Is(err, core.ErrNoReader) {
+	if err != nil && !errors.Is(err, records.ErrNoReader) {
 		c.Log().WarnErr("versions.asked", err, "the session that asked for an update could not be looked up")
 	}
 	return by

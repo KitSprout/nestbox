@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -76,7 +77,7 @@ func (s standIn) Start(c core.Core) error {
 	if s.w.start != nil {
 		s.w.start(c)
 	}
-	c.Contribute(core.DeliveryReader(func(folder string) core.Delivery { return core.Delivery{Turns: s.w.turns[folder]} }))
+	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery { return records.Delivery{Turns: s.w.turns[folder]} }))
 	for _, f := range c.Facts().Folders() {
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), s.w.busy[f]))
 	}

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecli"
-	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -23,9 +23,9 @@ import (
 // An account that no login was read as is not the one in use, which was.
 func (m *Module) ofAccountInUse(tx *store.Tx) (func(account string) bool, error) {
 	f := m.c.Facts()
-	read, err := core.Accounts(m.c, tx)
+	read, err := records.Accounts(m.c, tx)
 	switch {
-	case f.Account() == "" || errors.Is(err, core.ErrNoReader):
+	case f.Account() == "" || errors.Is(err, records.ErrNoReader):
 		return func(string) bool { return true }, nil
 	case err != nil:
 		return nil, err

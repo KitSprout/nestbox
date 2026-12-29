@@ -189,7 +189,7 @@ var ops = []decl.Op{
 		Doc: "List the changes waiting for the user, or with all every recorded change, newest first."},
 	{Name: OpShow, Kind: decl.Query, Args: change.IDArgs{}, Reply: change.RecordReply{},
 		Doc: "Show one recorded change."},
-	{Name: OpStatus, Kind: decl.Query, Args: change.IDArgs{}, Reply: change.StateReply{},
+	{Name: OpStatus, Kind: decl.Query, Args: change.StatusArgs{}, Reply: change.StateReply{},
 		Doc: "Read a change's state, as recorded, without asking again."},
 	{Name: OpUpdate, Kind: decl.Query, Args: struct{}{}, Reply: UpdateReply{},
 		Doc: "Show the update state of Claude Code and nestbox as nestbox update prints it."},
@@ -278,8 +278,8 @@ var commands = []decl.Command{
 		Examples: []decl.Example{
 			{Line: "nestbox changes revert chg-7K3M", Doc: "Put back what an applied change replaced."},
 		},
-		Details: "Settings, Claude Code settings, what was chosen for an extension, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or " +
-			"removing a folder, removing an extension, a restore and a deletion cannot: add or remove it again instead.\n\n" +
+		Details: "Settings, Claude Code settings, what was chosen for an extension, an extension's update while the version before is kept, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or " +
+			"removing a folder or an extension, a restore and a deletion cannot: add or remove it again instead.\n\n" +
 			"Undoing is a change of its own: it asks first where the original did, and is recorded with the id of " +
 			"the change it undoes. In an entry session Claude can propose it too, and it always asks you.",
 		Synopsis: "nestbox changes revert <id>", Kind: decl.CommandChange, Op: OpRevert,

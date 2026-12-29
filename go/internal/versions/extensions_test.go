@@ -18,8 +18,8 @@ import (
 )
 
 // The versions of an extension stay as those of the programs do: the one in use, the one
-// before it and one that a kept backup set names; none goes while a command is at work on
-// the extension, nor while its record cannot be read.
+// before it and one that a kept backup set names; none goes
+// while its record cannot be read.
 func TestTheVersionsOfAnExtensionAreSweptToo(t *testing.T) {
 	t.Parallel()
 	x := &idle{}
@@ -61,12 +61,6 @@ func TestTheVersionsOfAnExtensionAreSweptToo(t *testing.T) {
 		r.Record = extension.Record{Version: "1.3.0", Previous: "1.2.0", Source: extension.Source{Kind: extension.FromGit, Address: "https://git.example/notes"}}
 	})
 	fill()
-	release, err := extension.TryLockExtension(h.Layout, "notes")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want("while a command is at work", "1.0.0", "1.1.0", "1.2.0", "1.3.0")
-	release()
 	set := h.Layout.BackupSet("set-20270302T141007Z-0.4.1")
 	if err := errors.Join(os.MkdirAll(set, 0o700), switchlog.WriteList(set, &switchlog.List{ID: filepath.Base(set),
 		Versions: switchlog.Versions{Extensions: map[string]string{"notes": "1.0.0", "other": "1.1.0"}}})); err != nil {

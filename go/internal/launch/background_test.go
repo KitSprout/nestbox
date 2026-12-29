@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/opened"
 	"nestbox/internal/core/question"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/fakeclaude"
@@ -92,9 +93,9 @@ func newRoomIn(t *testing.T, c fakeclaude.Control, opts []launch.Option, folders
 		}
 		w.start = func(c core.Core) {
 			c.Contribute(core.SessionBook(r))
-			c.Contribute(core.FolderReader(func(*store.Tx) (out core.FolderRecords, err error) {
+			c.Contribute(core.FolderReader(func(*store.Tx) (out records.FolderRecords, err error) {
 				for _, f := range folders {
-					out.Known = append(out.Known, core.KnownFolder{Short: f, Path: r.project(f), Retired: slices.Contains(r.retired, f)})
+					out.Known = append(out.Known, records.KnownFolder{Short: f, Path: r.project(f), Retired: slices.Contains(r.retired, f)})
 				}
 				return out, nil
 			}))

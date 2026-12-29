@@ -57,6 +57,9 @@ func TestAToolGivesTheTextOfItsCommand(t *testing.T) {
 				Clock: clock.Real(), Zone: time.Local, Layout: h.Layout}, line); code != api.ExitOK {
 				t.Fatalf("nestbox %s: exit %d\n%s", strings.Join(line, " "), code, &out)
 			}
+			if tool.After != nil { // what only a session is told
+				got, _, _ = strings.Cut(got, "\nOffer the user in the same reply")
+			}
 			if g, w := withoutHints(got), withoutHints(out.String()); g != w || got == "" {
 				t.Errorf("%s gives\n%s\nnestbox %s prints\n%s", tool.Name, got, strings.Join(line, " "), &out)
 			}
