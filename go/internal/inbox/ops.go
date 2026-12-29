@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/reading"
+	"nestbox/internal/inbox/sessions"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
@@ -276,7 +277,7 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 			return nil, err
 		case session == "" || r.State == StateRead && r.Session == session:
 		case r.State == StateUnread && (held == "" || held == session) && v.Belongs(*r, decided[r.ID], session):
-			return nil, give(tx, r, session, now, "")
+			return nil, m.takes(tx, r, session, now, "")
 		default:
 			r.LookedAt(session, now)
 		}
@@ -340,6 +341,16 @@ func give(tx *store.Tx, r *stored.Record, session string, now time.Time, note st
 		return nil
 	}
 	return tables.Give(tx, r.ID, session, now)
+}
+
+// takes is give for a session that asks for the message itself. One that nestbox opened has
+// something by then.
+func (m *Module) takes(tx *store.Tx, r *stored.Record, session string, now time.Time, note string) error {
+	addresses, _ := records.SessionNames(m.c, tx)
+	if err := tables.DropTold(tx, sessions.Blank, parties.WithoutHost(addresses[session])); err != nil {
+		return err
+	}
+	return give(tx, r, session, now, note)
 }
 
 func (m *Module) answer(call *core.Call, row Row) {
@@ -435,7 +446,7 @@ func (m *Module) claim(call *core.Call, a IDArgs) {
 		case r.State == StateExpired || r.State == StateFailed:
 			return refusedErr("Message %s is %s; it cannot be claimed.", r.ID, r.State), nil
 		}
-		return nil, give(tx, r, session, now, "claimed")
+		return nil, m.takes(tx, r, session, now, "claimed")
 	})
 	if ok {
 		m.answer(call, m.named(stored.RowOf(r)))
