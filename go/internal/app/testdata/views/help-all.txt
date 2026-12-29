@@ -51,7 +51,6 @@ Commands:
   api config  show an extension's program what you chose for it
   api targets --scheme <scheme> --targets <json>  register whom an inbox extension reaches
   api ack --id <id> --outcome <done|later|failed>  say what became of what an extension was handed
-  api progress --id <id> --state <state>  say how far a message to a person has come
   install  set up nestbox on this host
   uninstall  remove nestbox from this host
   autostart on  start nestbox at boot

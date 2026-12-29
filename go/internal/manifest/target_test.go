@@ -21,7 +21,7 @@ func TestATargetsNameIsOfAnyScriptAndComparedInOneForm(t *testing.T) {
 
 func TestATargetsAddressIsReadInItsParts(t *testing.T) {
 	for text, want := range map[string]TargetAddress{"person:amy": {"person", "amy", "", ""}, " person:amy/docs ": {"person", "amy", "", "docs"},
-		"host:studio@link/docs/2": {"host", "studio", "link", "docs/2"}, "ticket:42@desk": {"ticket", "42", "desk", ""}, "person:": {"person", "", "", ""}} {
+		"host:studio@link/docs/2": {"host", "studio", "link", "docs/2"}, "ticket:42@desk": {"ticket", "42", "desk", ""}, "person:": {"person", "", "", ""}, "person:amy@": {"person", "amy@", "", ""}} {
 		if got, ok := TargetOf(text); !ok || got != want {
 			t.Errorf("%q: %+v, %v", text, got, ok)
 		}

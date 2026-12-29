@@ -256,14 +256,19 @@ func (s *service) targets(call *core.Call, listed []extension.Listed) {
 // rowsOf are the targets that x registered, each folder of one as a row of its own.
 func rowsOf(x extension.InboxExtension, targets []extension.Target) (rows []TargetRow) {
 	for _, t := range targets {
-		if _, ok := x.Inbox.Scheme(t.Scheme); !ok {
+		scheme, ok := x.Inbox.Scheme(t.Scheme)
+		if !ok {
 			continue // of a manifest before
 		}
 		var title *string
 		if t.Title != "" {
 			title = &t.Title
 		}
-		for _, folder := range append([]string{""}, t.Folders...) {
+		folders := []string{""}
+		if scheme.Folders {
+			folders = append(folders, t.Folders...)
+		}
+		for _, folder := range folders {
 			rows = append(rows, TargetRow{Target: manifest.TargetAddress{Scheme: t.Scheme, Name: t.Name, Folder: folder}.String(), Via: &x.Name, Title: title})
 		}
 	}
@@ -295,11 +300,6 @@ func PersonOf(p *extension.PersonInput) *Person {
 	}
 	return &Person{Name: p.Name, AccountID: opt(p.AccountID), Title: opt(p.Title), Mail: opt(p.Mail), Device: opt(p.Device),
 		Host: opt(p.Host), SentAt: opt(p.SentAt)}
-}
-
-// Declared says whether an installed inbox extension declares the scheme.
-func Declared(known installed.Known, scheme string) bool {
-	return slices.ContainsFunc(Inboxes(known), func(x extension.InboxExtension) bool { _, ok := x.Inbox.Scheme(scheme); return ok })
 }
 
 // Find is the inbox extension among those installed that registered the target at, as to
@@ -345,6 +345,25 @@ func Find(tx *store.Tx, known installed.Extensions, at manifest.TargetAddress, t
 	}
 	at.Name = name
 	return x, at.String(), "", ""
+}
+
+// Elsewhere is the refusal of an x/y whose x is no host this host knows, with the address
+// it may be meant for: of the first scheme whose targets have folders. "" where there is
+// none.
+func Elsewhere(list []extension.InboxExtension, to string) string {
+	host, folder, _ := strings.Cut(to, "/")
+	if folder == "" || strings.Contains(folder, "/") {
+		return ""
+	}
+	for _, x := range list {
+		for _, s := range x.Inbox.AllSchemes() {
+			if s.Folders {
+				return fmt.Sprintf("This host knows no host %s; to write to a %s through an inbox extension, write %s:%s. Nothing was sent.",
+					host, s.Names[0], s.Scheme, to)
+			}
+		}
+	}
+	return ""
 }
 
 // MayWrite says why a sender may not write to the target address through x; "" when it

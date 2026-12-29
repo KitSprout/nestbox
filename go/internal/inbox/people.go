@@ -117,18 +117,23 @@ func (m *Module) handBack(tx *store.Tx, r record, state string) error {
 	return nil
 }
 
-// dropPeople takes away the targets of the extensions that are no longer
-// installed inbox extensions.
+// dropPeople takes away the targets of the extensions that are no longer installed inbox
+// extensions, or whose manifest has their scheme no more. Where that cannot be said now,
+// they stay.
 func (m *Module) dropPeople(tx *store.Tx) error {
 	all, err := core.Extensions(m.c).Targets(tx)
 	if err != nil {
 		return err
 	}
 	for name, targets := range all {
-		if m.inboxNamed(name) || core.Extensions(m.c).Silent(name) != "" { // one that rests keeps them
+		if m.inboxNamed(name) {
 			continue
 		}
+		schemes, known := core.Extensions(m.c).Schemes(name)
 		for _, t := range targets {
+			if !known || slices.ContainsFunc(schemes, func(s manifest.Scheme) bool { return s.Scheme == t.Scheme }) {
+				continue
+			}
 			if err := core.Extensions(m.c).SetTargets(tx, name, t.Scheme, nil); err != nil {
 				return err
 			}
@@ -143,14 +148,10 @@ type person struct {
 	via    extension.InboxExtension
 }
 
-// resolvePerson reads a target of the form <scheme>:<name>[@<extension>][/<folder>] whose
-// scheme an installed extension declares, or person. handled is false for any other
-// target, which goes on as before.
+// resolvePerson reads a target of the form <scheme>:<name>[@<extension>][/<folder>];
+// what it finds of a scheme that no installed extension declares is a refusal. handled is
+// false for any other target, an extension among them, which goes on as before.
 func (m *Module) resolvePerson(tx *store.Tx, w world, d *Draft) (p person, handled bool, why *Refusal) {
-	at, ok := manifest.TargetOf(d.To)
-	if !ok || at.Scheme != manifest.KindPerson && !extapi.Declared(core.Extensions(m.c), at.Scheme) {
-		return person{}, false, nil
-	}
 	if d.ReplyTo != "" && d.Kind == KindReply {
 		// A reply goes back through the extension that brought the message in.
 		if orig, err := get(tx, d.ReplyTo); err == nil && orig.Source.Type == SourcePerson {
@@ -163,6 +164,13 @@ func (m *Module) resolvePerson(tx *store.Tx, w world, d *Draft) (p person, handl
 				"extension %s, which was removed, so the reply cannot be carried back; nothing was sent.", orig.ID, orig.Via)}
 		}
 	}
+	at, ok := manifest.TargetOf(d.To)
+	if _, ext := extension.Named(strings.TrimSpace(d.To)); !ok || ext {
+		return person{}, false, nil
+	}
+	if t, found := m.resolve(w, d.To); found && !t.otherHost { // a session's id can have a colon, as pid:629
+		return person{}, false, nil
+	}
 	x, address, reason, says := extapi.Find(tx, core.Extensions(m.c), at, d.To)
 	if says != "" {
 		return person{}, true, &Refusal{Reason: reason, Message: says}
@@ -173,18 +181,8 @@ func (m *Module) resolvePerson(tx *store.Tx, w world, d *Draft) (p person, handl
 // otherHostRefusal is the refusal of an x/y whose x is no host this host
 // knows, while an inbox extension is installed: it may be meant for a person.
 func (m *Module) otherHostRefusal(to string) *Refusal {
-	to = strings.TrimSpace(to)
-	if strings.Count(to, "/") != 1 {
-		return nil
-	}
-	host, _, _ := strings.Cut(to, "/")
-	for _, x := range m.inboxes() {
-		for _, s := range x.Inbox.AllSchemes() {
-			if s.Folders {
-				return &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host knows no host %s; to write to a %s "+
-					"through an inbox extension, write %s:%s. Nothing was sent.", host, s.Names[0], s.Scheme, to)}
-			}
-		}
+	if says := extapi.Elsewhere(m.inboxes(), strings.TrimSpace(to)); says != "" {
+		return &Refusal{Reason: ReasonTargetUnknown, Message: says}
 	}
 	return nil
 }

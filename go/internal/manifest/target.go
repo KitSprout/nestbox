@@ -48,7 +48,9 @@ func TargetOf(address string) (a TargetAddress, ok bool) {
 	}
 	a.Scheme = scheme
 	a.Name, a.Folder, _ = strings.Cut(rest, "/")
-	a.Name, a.Extension, _ = strings.Cut(a.Name, "@")
+	if name, ext, _ := strings.Cut(a.Name, "@"); ext != "" { // else the @ stays, and there is no such name
+		a.Name, a.Extension = name, ext
+	}
 	return a, true
 }
 

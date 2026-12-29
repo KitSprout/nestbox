@@ -328,6 +328,11 @@ func former(word string) bool {
 func apiProgress(r *console.Run, c console.Command, p console.Parsed) int {
 	_, id := p.Flags["id"]
 	_, from := p.Flags["from"]
+	_, message := p.Flags["message-id"]
+	_, name := p.Flags["extension"]
+	if (id || from) && (message || name) {
+		return r.Usage(&c, "--id and --from are of interface 1, --message-id and --extension of interface 2; they do not go together")
+	}
 	if id || from {
 		return extcmd.APIProgress(r, c, p)
 	}

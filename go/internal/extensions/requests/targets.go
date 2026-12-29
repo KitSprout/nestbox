@@ -2,6 +2,7 @@ package requests
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -15,6 +16,9 @@ import (
 
 // noInbox refuses what only an inbox extension may ask.
 func noInbox(x *extension.Installed) envelope.Answer {
+	if slices.Contains(x.Manifest.Skipped, manifest.InboxCapability.Name) {
+		return envelope.Answer{Error: envelope.Refuse(envelope.NotAllowed, "%s asks for %s", x.Name, manifest.SkippedText([]string{manifest.InboxCapability.Name}))}
+	}
 	return envelope.Answer{Error: envelope.Refuse(envelope.NotAllowed, "%s is no inbox extension: its manifest has no inbox", x.Name)}
 }
 

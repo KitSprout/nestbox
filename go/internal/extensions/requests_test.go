@@ -87,6 +87,9 @@ func newAsks(t *testing.T) *asks {
 		place(t, lay, "rests", two+`"rests", "service": {"run": ["sh"]}}`, extension.Record{})
 		place(t, lay, "carries", two+`"carries", "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}, "inbox": {"schemes": [
 			{"scheme": "person", "names": ["person", "people"]}, {"scheme": "host", "names": ["computer", "computers"], "folders": true}]}}`, extension.Record{})
+		place(t, lay, "passes", two+`"passes", "optional": ["messages", "inbox"], "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}, "inbox": {"schemes": [
+			{"scheme": "person", "names": ["person", "people"]}]}`+withCommand+`]}`, extension.Record{})
+		place(t, lay, "well", two+`"well", "health": {"run": ["sh"]}`+withCommand+`]}`, extension.Record{})
 		place(t, lay, "odd", two+`"odd", "service": {"runs": ["sh"]}}`, extension.Record{})
 		place(t, lay, "broken", "{", extension.Record{})
 	}}, extensions.New(), w.k)
@@ -247,18 +250,26 @@ func TestTheConfigurationIsWhatTheUserChoseByItsTypes(t *testing.T) {
 	if err := os.WriteFile(secret, []byte("hunter2"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.k.c.Tx(func(tx *store.Tx) error {
-		return core.Extensions(w.k.c).SetTargets(tx, "notes", "person", []extension.Target{{Scheme: "person", Name: "amy", Title: "Amy"}, {Scheme: "person", Name: "bob"}})
-	}); err != nil {
-		t.Fatal(err)
-	}
 	e, a := w.ask("notes", extension.Credential(w.Layout, "notes"), askConfig)
 	const want = `{"choices":{"report":{"every":"1h","on":true},"settings":{"count":3,"loud":true,"place":"attic","token":{"set":true}}},` +
-		`"name":"notes","skipped":["calendar"],"targets":{"person":[{"name":"amy","title":"Amy"},{"name":"bob"}]},"version":"1.2.0"}`
+		`"name":"notes","skipped":["calendar"],"version":"1.2.0"}`
 	var of map[string]any
 	_ = json.Unmarshal(a.Of.(json.RawMessage), &of)
 	if got, _ := json.Marshal(of); string(got) != want || e.ID != "r-1" {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestWhatNobodyChoseOrDeclaresAnyMoreInTheConfiguration(t *testing.T) {
+	t.Parallel()
+	w := newAsks(t)
+	if _, a := w.ask("well", extension.Credential(w.Layout, "well"), askConfig); a.Error != nil || !strings.Contains(string(a.Of.(json.RawMessage)), `"health":{"every":"look"}`) {
+		t.Errorf("a check: %+v %s", a.Error, a.Of)
+	}
+	m := &manifest.Manifest{Inbox: &manifest.Inbox{Schemes: []manifest.Scheme{{Scheme: "person", Names: []string{"person", "people"}}}}}
+	out, err := requests.ConfigOf("n", m, &extension.Choices{}, []extension.Target{{Scheme: "person", Name: "amy", Folders: []string{"docs"}}, {Scheme: "ticket", Name: "42"}})
+	if got, _ := json.Marshal(out.Targets); err != nil || string(got) != `{"person":[{"name":"amy"}]}` {
+		t.Errorf("targets of a manifest before: %s, %v", got, err)
 	}
 }
 
@@ -270,6 +281,7 @@ func TestEveryRefusalHasItsCodeAndTheIDOfWhatWasAsked(t *testing.T) {
 		"a manifest wrong":      {"odd", askConfig, envelope.NotAllowed, "r-1", "odd cannot be used now: "},
 		"no inbox, targets":     {"notes", `{"protocol":2,"type":"targets","id":"r-6","scheme":"person","targets":[]}`, envelope.NotAllowed, "r-6", "no inbox extension"},
 		"no inbox, progress":    {"notes", `{"protocol":2,"type":"progress","id":"r-7","message_id":"msg-1","state":"read"}`, envelope.NotAllowed, "r-7", "no inbox extension"},
+		"an inbox passed over":  {"passes", `{"protocol":2,"type":"targets","id":"r-6","scheme":"person","targets":[]}`, envelope.NotAllowed, "r-6", "passes asks for inbox, which this version of nestbox does not run"},
 		"another scheme":        {"carries", `{"protocol":2,"type":"targets","id":"r-8","scheme":"ticket","targets":[]}`, envelope.BadArguments, "r-8", `scheme is "ticket"`},
 		"no list of targets":    {"carries", `{"protocol":2,"type":"targets","id":"r-9","scheme":"person"}`, envelope.BadArguments, "r-9", "targets is missing"},
 		"a title of two lines":  {"carries", `{"protocol":2,"type":"targets","id":"r-9","scheme":"person","targets":[{"name":"a","title":"x\ny"}]}`, envelope.BadArguments, "r-9", "targets[0].title"},

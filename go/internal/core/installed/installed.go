@@ -85,6 +85,10 @@ type Known interface {
 	// no messages; one whose record cannot be read is not gone, and none is while
 	// their folder could not be listed.
 	Gone(name string) bool
+	// Schemes are the kinds of target that the manifest of the extension name declares
+	// now, also while it rests; known is false while that cannot be said, because the
+	// manifest does not read or its inbox is passed over.
+	Schemes(name string) (schemes []manifest.Scheme, known bool)
 	// Reporters are the extensions whose report is turned on, with what was
 	// chosen; unread are those whose record cannot be read.
 	Reporters() (on map[string]manifest.ReportChoice, unread []string)

@@ -153,9 +153,76 @@ func TestTheTargetsOfAnExtensionThatRestsStay(t *testing.T) {
 	if got := w.targets(); strings.Contains(fmt.Sprint(got), "ticket") || len(got.Extensions) != 0 {
 		t.Errorf("sessions are shown what they cannot write to yet: %+v", got)
 	}
+	// While its manifest cannot be read, nothing is known against them.
+	write(`, "messages": `)
+	if n := changed(); n != 1 {
+		t.Errorf("%d while its manifest is broken", n)
+	}
+	if err := os.Rename(dir, dir+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	if n := changed(); n != 1 {
+		t.Errorf("%d while its folder is away", n)
+	}
+	if err := os.Rename(dir+"-away", dir); err != nil {
+		t.Fatal(err)
+	}
+	write(`, "optional": ["messages", "inbox"], "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}, "inbox": {"schemes": [{"scheme": "ticket", "names": ["ticket", "tickets"]}]}`)
+	if n := changed(); n != 1 {
+		t.Errorf("%d while its inbox is passed over", n)
+	}
+	write(`, "messages": {"subscribe": [{"kind": "message", "run": ["sh"]}]}, "inbox": {"schemes": [{"scheme": "note", "names": ["note", "notes"]}]}`)
+	if n := changed(); n != 0 {
+		t.Errorf("%d of a scheme that it declares no more", n)
+	}
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		return core.Extensions(w.c).SetTargets(tx, "link", "note", []extension.Target{{Scheme: "note", Name: "ideas"}})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	write("")
 	if n := changed(); n != 0 {
 		t.Errorf("%d without an inbox", n)
+	}
+}
+
+func TestASessionWhoseIDHasAColonIsWrittenToAndAnswered(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{keep: true})
+	w.open("a", "notes", "1")
+	w.open("pid:629", "web", "1")
+	w.inboxExt("relay", false, 0)
+	if _, e := w.sendTool("notes", "a", "pid:629", "hi"); e != nil {
+		t.Errorf("written to: %v", e)
+	}
+	id := w.mustSend("pid:629", "notes", "are you there?")
+	if _, e := w.tool("notes", "a", "inbox_reply", messaging.ReplyArgs{ID: id, Text: "yes"}); e != nil {
+		t.Errorf("answered: %v", e)
+	}
+}
+
+func TestAnAddressOfASchemeThatNobodyDeclaresIsNoOtherHost(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{keep: true})
+	w.open("a", "notes", "1")
+	for _, installed := range []bool{false, true} {
+		if installed {
+			w.inboxExt("relay", false, 0) // it registered nobody
+			if got := w.targets(); len(got.Extensions) != 0 {
+				t.Errorf("one without targets is listed: %+v", got.Extensions)
+			}
+		}
+		for _, to := range []string{"ticket:42", "ticket:42/docs", "ticket:42/docs/2"} {
+			_, e := w.sendTool("notes", "a", to, "hi")
+			if e == nil || e.Message != "This host has no folder or session "+to+"; nothing was sent." {
+				t.Errorf("%s, an inbox extension %v: %v", to, installed, e)
+			}
+		}
+	}
+	for _, ev := range w.h.EventsOf("message_rejected") {
+		if s := fmt.Sprint(ev); strings.Contains(s, "box/ticket") {
+			t.Errorf("recorded as a folder of this host: %s", s)
+		}
 	}
 }
 
@@ -408,6 +475,16 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 	}
 	if _, e := w.tool("notes", "a", "inbox_reply", messaging.ReplyArgs{ID: got.ID, Text: "again"}); e == nil || e.Code != "message_extension_removed" {
 		t.Fatalf("a reply after the removal: %v", e)
+	}
+	// So is one to what came from a target of a scheme that nobody declares any more.
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`UPDATE inbox_messages SET source_address = 'ticket:9' WHERE id = ?`, got.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, e := w.tool("notes", "a", "inbox_reply", messaging.ReplyArgs{ID: got.ID, Text: "again"}); e == nil || e.Code != "message_extension_removed" {
+		t.Fatalf("a reply to another scheme's: %v", e)
 	}
 }
 

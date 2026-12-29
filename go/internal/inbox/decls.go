@@ -363,7 +363,7 @@ func (*Module) Declare(d *decl.Decl) {
 	)
 	listSchema := schemaOf(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name, or * for every folder; default: this session's folder."},` +
 		`"state":{"type":"string","description":"unread, read, expired or failed."},` +
-		`"from":{"type":"string","description":"Only the messages of one sender: a session's address, a folder, extension:<name> or person:<name>."},` +
+		`"from":{"type":"string","description":"Only the messages of one sender: a session's address, a folder, extension:<name>, or the address that a list shows."},` +
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
 		`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most messages to list; without it all lists 30, and the unread ones are all listed."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)

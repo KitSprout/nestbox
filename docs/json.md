@@ -295,6 +295,8 @@ Register the people an inbox extension carries messages to, read from standard i
 
 Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, read, answered or failed, in any order, the last kept.
 
+This is the answer to an extension of interface 1. With `--message-id`, or an object on standard input, it is the envelope `answer` of the contract.
+
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
@@ -683,7 +685,7 @@ List the inbox's unread and failed messages.
 | `rows[].looked[].at` | time | by default | when it looked last |
 | `rows[].target_removed` | true or false | `--verbose` | whether its folder has left the list |
 | `rows[].remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, unclaimed, read, done, answered or failed), at and note; null for any other |
-| `rows[].remote.state` | text | by default | held, delivered, read, done, answered or failed |
+| `rows[].remote.state` | text | by default | held, delivered, unclaimed, read, done, answered or failed |
 | `rows[].remote.at` | time | by default | when the extension said so |
 | `rows[].remote.note` | text or null | by default | what it said with it |
 | `rows[].history` | list | `--verbose` | what happened to it, the earliest first |
@@ -751,7 +753,7 @@ Show one message in full, with its state and history.
 | `looked[].at` | time | by default | when it looked last |
 | `target_removed` | true or false | by default | whether its folder has left the list |
 | `remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, unclaimed, read, done, answered or failed), at and note; null for any other |
-| `remote.state` | text | by default | held, delivered, read, done, answered or failed |
+| `remote.state` | text | by default | held, delivered, unclaimed, read, done, answered or failed |
 | `remote.at` | time | by default | when the extension said so |
 | `remote.note` | text or null | by default | what it said with it |
 | `history` | list | by default | what happened to it, the earliest first |

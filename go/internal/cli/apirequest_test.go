@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -116,10 +117,12 @@ func TestTargetsAndProgressAreSaidInWordsAndTheFormerProgressStaysAsItWas(t *tes
 	}
 	// One of interface 1 names the message by --id and itself by --from: another operation, and errors of nestbox's own form.
 	asked := len(w.asked)
-	for _, args := range [][]string{{"--from", "mail", "--id", "msg-1", "--state", "unclaimed"}, {"--id=msg-1", "--colour", "red"}, {"--from", "mail"}} {
+	for _, args := range [][]string{{"--from", "mail", "--id", "msg-1", "--state", "unclaimed"}, {"--id=msg-1", "--colour", "red"}, {"--from", "mail"},
+		{"--from", "mail", "--message-id", "msg-1", "--state", "read"}, {"--extension", "mail", "--id", "msg-1", "--state", "read"}} {
 		code, out, _ := runDemo(env, append([]string{"--json", "api", "progress"}, args...)...)
 		var e struct{ Error console.ErrorForm }
-		if err := json.Unmarshal([]byte(out), &e); err != nil || code != 2 || e.Error.Exit != 2 || len(w.asked) != asked {
+		if err := json.Unmarshal([]byte(out), &e); err != nil || code != 2 || e.Error.Exit != 2 || len(w.asked) != asked ||
+			slices.ContainsFunc(args, func(a string) bool { return a == "--message-id" || a == "--extension" }) != strings.Contains(e.Error.Message, "do not go together") {
 			t.Errorf("%v: %d %q", args, code, out)
 		}
 	}

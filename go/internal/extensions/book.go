@@ -431,6 +431,21 @@ func (b *book) Gone(name string) bool {
 	return x == nil || !x.Unread && x.Record.Messages == nil
 }
 
+func (b *book) Schemes(name string) (schemes []manifest.Scheme, known bool) {
+	x := b.of(name)
+	if x == nil || x.Unread {
+		return nil, x == nil && b.whole > 0
+	}
+	m := x.Manifest
+	if m == nil {
+		m = x.Asks
+	}
+	if m == nil || slices.Contains(m.Skipped, manifest.InboxCapability.Name) {
+		return nil, false
+	}
+	return m.Inbox.AllSchemes(), true
+}
+
 func (b *book) Reporters() (on map[string]manifest.ReportChoice, unread []string) {
 	on = map[string]manifest.ReportChoice{}
 	for _, x := range b.list {

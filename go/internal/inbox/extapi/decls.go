@@ -76,6 +76,7 @@ func Declare(d *decl.Decl) {
 			"3 when the extension is no inbox extension, and 7 when it can be sent again later.",
 		Flags: []decl.Flag{{Name: "from", Value: "extension", Doc: "the inbox extension, by the name it is installed under"}}})
 	d.Command(decl.Command{Name: "api progress", Brief: "say how far a message to a target has come", JSON: extension.ProgressReply{},
+		JSONNote: "This is the answer to an extension of interface 1. With `--message-id`, or an object on standard input, it is the envelope `answer` of the contract.",
 		Examples: []decl.Example{
 			{Line: "nestbox api progress --extension relay --message-id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --state delivered", Doc: "Say that a message the extension relay carries has reached the person."},
 		},
@@ -100,7 +101,7 @@ func Declare(d *decl.Decl) {
 	d.Op(decl.Op{Name: OpTargets, Kind: decl.Query, Args: TargetsArgs{}, Reply: TargetsReply{},
 		Doc: "List whom a session can write to: this host's folders, then the targets that extensions registered."})
 	d.Tool(decl.Tool{Name: OpTargets, Op: OpTargets, Command: "inbox targets", Confirm: decl.NoConfirm, Group: "inbox", Schema: schemaOf(`{"type":"object","properties":{}}`),
-		Description: "List whom this session can write to with inbox_send: this host's folders and the targets that extensions registered, such as people."})
+		Description: "List whom this session can write to with inbox_send: this host's folders and the targets that extensions registered."})
 	d.Command(decl.Command{Name: "inbox targets", JSON: TargetsReply{}, Schema: 3, Brief: "list whom a session can write to",
 		Examples: []decl.Example{
 			{Line: "nestbox inbox targets", Doc: "List this host's folders and the targets that extensions registered."},
