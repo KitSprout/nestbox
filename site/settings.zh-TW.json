@@ -488,8 +488,8 @@
     "to": "Nestbox 是否告訴你需要你處理的未結束事件：隨著你在任何對話的下一個回合顯示，或完全不顯示。"
   },
   "events.notice.way/details/1": {
-    "en": "As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage.",
-    "to": "與 `inbox.notice.way` 相同，對象是 `nestbox events` 列為未結束的事件。Claude 不會收到這些內容，也不使用用量。"
+    "en": "As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage. It is left out in a turn in which the session listed the events.",
+    "to": "與 `inbox.notice.way` 相同，對象是 `nestbox events` 列為未結束的事件。Claude 不會收到這些內容，也不使用用量。對話在該回合列出過事件時不顯示。"
   },
   "values/`off` or `next_turn`": {
     "en": "`off` or `next_turn`",
@@ -524,16 +524,16 @@
     "to": "新事件以表格顯示，之後依 events.notice.format 的設定。"
   },
   "events.notice.repeat/doc": {
-    "en": "When a session shows an open event again that it has shown, as inbox.notice.repeat.",
-    "to": "對話已顯示過的未結束事件何時再次顯示，與 inbox.notice.repeat 相同。"
+    "en": "When a session shows the notice of events again while nothing is new, as inbox.notice.repeat.",
+    "to": "沒有新事件時，對話何時再次顯示事件提醒，與 inbox.notice.repeat 相同。"
   },
   "values/`always`, `once` or a length of time": {
     "en": "`always`, `once` or a length of time",
     "to": "`always`、`once` 或時間長度"
   },
   "events.notice.repeat/examples/1": {
-    "en": "Be shown each event once in each session.",
-    "to": "每個事件在每個對話只顯示一次。"
+    "en": "Be shown the notice again only when there is a new event.",
+    "to": "只在有新事件時再次顯示提醒。"
   },
   "events.notice.codes/doc": {
     "en": "Only events of these codes are told of; unset: of all that need you.",
@@ -864,16 +864,20 @@
     "to": "新訊息以表格顯示，之後依 inbox.notice.format 的設定。"
   },
   "inbox.notice.repeat/doc": {
-    "en": "When a session shows an unclaimed message again that it has shown: always, at each turn; after a length of time; or once, never again.",
-    "to": "對話已顯示過的無人認領訊息何時再次顯示：always，每個回合；經過一段時間後；或 once，不再顯示。"
+    "en": "When a session shows the notice again while nothing is new: always, at each turn; after a length of time; or once, not at all.",
+    "to": "沒有新訊息時，對話何時再次顯示提醒：always，每個回合；經過一段時間後；或 once，不再顯示。"
+  },
+  "inbox.notice.repeat/details/1": {
+    "en": "A message that is new to the session brings the whole notice back, with those that it has shown before.",
+    "to": "出現對話尚未顯示過的訊息時，整則提醒會再次顯示，包含先前顯示過的訊息。"
   },
   "inbox.notice.repeat/examples/1": {
-    "en": "Be shown each message once in each session.",
-    "to": "每則訊息在每個對話只顯示一次。"
+    "en": "Be shown the notice again only when there is something new.",
+    "to": "只在有新訊息時再次顯示提醒。"
   },
   "inbox.notice.repeat/examples/2": {
-    "en": "Be shown a message again after four hours.",
-    "to": "四小時後再次顯示同一則訊息。"
+    "en": "Be shown it again after four hours, or when there is something new.",
+    "to": "四小時後，或有新訊息時，再次顯示。"
   },
   "inbox.notice.from/doc": {
     "en": "Only messages of these senders are told of; unset: of all.",

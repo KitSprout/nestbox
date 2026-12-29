@@ -422,13 +422,13 @@ Whether nestbox shows you its open events in your sessions, and how.
 | `events.notice.way` | `"off"` | `off` or `next_turn` | host | A | Whether nestbox tells you of open events that need you: with your next turn in any session, or not at all. |
 | `events.notice.format` | `"folded"` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | How the notice of events looks, as inbox.notice.format. |
 | `events.notice.first` | `unset` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | Another form of the notice for the first time a session shows an event; unset: as events.notice.format. |
-| `events.notice.repeat` | `"always"` | `always`, `once` or a length of time | host | A | When a session shows an open event again that it has shown, as inbox.notice.repeat. |
+| `events.notice.repeat` | `"always"` | `always`, `once` or a length of time | host | A | When a session shows the notice of events again while nothing is new, as inbox.notice.repeat. |
 | `events.notice.codes` | `unset` | an event's code or a list of them | host | A | Only events of these codes are told of; unset: of all that need you. |
 | `events.notice.folders` | `unset` | a folder's short name or `entry`, or a list of them | host | A | The folders, the entry among them, in whose sessions the notice of events is shown; unset: in all. |
 
 ### `events.notice.way`
 
-As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage.
+As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage. It is left out in a turn in which the session listed the events.
 
 ```console
 # Be shown in your turns what needs you.
@@ -454,7 +454,7 @@ $ nestbox settings set events.notice.first table
 ### `events.notice.repeat`
 
 ```console
-# Be shown each event once in each session.
+# Be shown the notice again only when there is a new event.
 $ nestbox settings set events.notice.repeat once
 ```
 
@@ -673,7 +673,7 @@ How much the host's inbox holds, when status counts a message that is left lying
 | `inbox.notice.way` | `"off"` | `off` or `next_turn` | host | A | Whether nestbox tells you of the inbox's unclaimed messages: with your next turn in any session, or not at all. |
 | `inbox.notice.format` | `"folded"` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | How the notice of unclaimed messages looks: a folded row at the end of the turn, or a table, a quote or a line below the answer. |
 | `inbox.notice.first` | `unset` | `folded`, `folded_line`, `table`, `quote`, `plain`, `count`, or a line with `{count}`, `{senders}` or `{excerpt}` | host | A | Another form of the notice for the first time a session shows a message; unset: as inbox.notice.format. |
-| `inbox.notice.repeat` | `"always"` | `always`, `once` or a length of time | host | A | When a session shows an unclaimed message again that it has shown: always, at each turn; after a length of time; or once, never again. |
+| `inbox.notice.repeat` | `"always"` | `always`, `once` or a length of time | host | A | When a session shows the notice again while nothing is new: always, at each turn; after a length of time; or once, not at all. |
 | `inbox.notice.from` | `unset` | a sender or a list of them | host | A | Only messages of these senders are told of; unset: of all. |
 | `inbox.notice.folders` | `unset` | a folder's short name or `entry`, or a list of them | host | A | The folders, the entry among them, in whose sessions the notice of unclaimed messages is shown; unset: in all. |
 
@@ -736,11 +736,13 @@ $ nestbox settings set inbox.notice.first table
 
 ### `inbox.notice.repeat`
 
+A message that is new to the session brings the whole notice back, with those that it has shown before.
+
 ```console
-# Be shown each message once in each session.
+# Be shown the notice again only when there is something new.
 $ nestbox settings set inbox.notice.repeat once
 
-# Be shown a message again after four hours.
+# Be shown it again after four hours, or when there is something new.
 $ nestbox settings set inbox.notice.repeat 4h
 ```
 
