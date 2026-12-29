@@ -34,6 +34,12 @@ type Capability struct {
 	// Awaited says that no version of Claude Code is known to have it yet, so that
 	// a version without it is told as lacking it only where one before had it.
 	Awaited bool
+	// Varies says that it can go while the version stays the same, since the program
+	// alone does not decide it, or since a file outlives the version that wrote it. Any other that a version had once it has.
+	Varies bool
+	// ByFolders says that one failure can lie in a session or its folder: it is
+	// missing only after failures in several folders with no success between them.
+	ByFolders bool
 }
 
 // FoundBy is what tells whether a version has a capability. The first four need
@@ -46,10 +52,11 @@ const (
 	FoundByAnswer  FoundBy = "answer"  // what a command that opens no session answers
 	FoundByText    FoundBy = "text"    // a text in the program file
 	FoundByTrial   FoundBy = "trial"   // what its services write, the first one on a new version before all
+	FoundByUse     FoundBy = "use"     // the first real use that shows it
 )
 
 // OfExecutable says that the executable alone tells it.
-func (f FoundBy) OfExecutable() bool { return f != FoundByTrial }
+func (f FoundBy) OfExecutable() bool { return f != FoundByTrial && f != FoundByUse }
 
 // Need says what a version without a capability is to nestbox.
 type Need int
@@ -93,7 +100,7 @@ func (c *checker) capability(x Capability) {
 	if x.Owner == "" {
 		bad("it does not say whose it is")
 	}
-	if !slices.Contains([]FoundBy{FoundByVersion, FoundByHelp, FoundByAnswer, FoundByText, FoundByTrial}, x.Found) {
+	if !slices.Contains([]FoundBy{FoundByVersion, FoundByHelp, FoundByAnswer, FoundByText, FoundByTrial, FoundByUse}, x.Found) {
 		bad("it does not say how it is found out")
 	}
 	if (x.Found == FoundByVersion) != versionForm.MatchString(x.Since) || x.Found != FoundByVersion && x.Since != "" {
@@ -108,6 +115,9 @@ func (c *checker) capability(x Capability) {
 	if told := x.Lost != "" && x.Instead != ""; told != (x.Need == Optional) || !told && x.Lost+x.Instead != "" ||
 		strings.HasSuffix(x.Lost, ".") || strings.HasSuffix(x.Instead, ".") {
 		bad("what the user is told where it is missing goes with an optional one, as parts of a sentence, and with no other")
+	}
+	if (x.Varies || x.ByFolders) && x.Found != FoundByUse || x.ByFolders && !x.Varies {
+		bad("only what a use tells can vary, and what several folders tell does")
 	}
 	for _, p := range x.Patterns {
 		if !c.patterns[p] {

@@ -24,7 +24,7 @@ func (m *Module) scanProcesses() {
 		m.rescan = true
 		return
 	}
-	in := scan.In{Proc: m.proc, Lay: m.c.Layout(), Services: map[int]string{}, Registered: map[string]bool{},
+	in := scan.In{Proc: m.proc, Lay: m.c.Layout(), Services: map[int]string{}, Began: map[int]time.Time{}, Registered: map[string]bool{},
 		CtxJobs: map[string]scan.CtxJob{}, ConfigDir: m.c.Layout().ConfigDir, Seen: map[string]scan.Known{}, Logs: map[string]*files.ServiceLog{}, Copies: m.copies, Now: m.c.Now,
 		Ending: map[string]scan.Known{}}
 	for id, cv := range m.ending {
@@ -33,7 +33,7 @@ func (m *Module) scanProcesses() {
 	fs := m.c.Facts()
 	for _, f := range fs.Folders() {
 		if s, ok := m.c.Servers().State(f); ok && s.State == ipc.StateRunning && s.PID > 0 {
-			in.Services[s.PID] = f
+			in.Services[s.PID], in.Began[s.PID] = f, s.Start
 			log := m.c.Services().DebugLog(f)
 			if m.logs[f] == nil {
 				since := m.started
@@ -66,6 +66,7 @@ func (m *Module) scanProcesses() {
 		m.checkedNow()
 		return
 	}
+	in.Look = m.unseen(in.Services)
 	m.procBusy = true
 	core.Go(m.c, "sessions_processes", idleDetectBound, in, func(_ context.Context, in scan.In) (scan.Out, error) {
 		return scan.Run(in)
@@ -77,6 +78,7 @@ func (m *Module) scanProcesses() {
 			m.checkedNow()
 		} else {
 			m.takeScan(in.Services, out)
+			m.tellSeen(in.Services, out)
 		}
 		if m.rescan {
 			m.rescan = false

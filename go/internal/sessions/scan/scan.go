@@ -4,6 +4,9 @@
 package scan
 
 import (
+	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -59,7 +62,8 @@ type Known struct {
 type In struct {
 	Proc       proc.Proc
 	Lay        layout.Layout
-	Services   map[int]string // the running services by pid
+	Services   map[int]string    // the running services by pid
+	Began      map[int]time.Time // and when each began
 	Registered map[string]bool
 	CtxJobs    map[string]CtxJob // by session id
 	ConfigDir  string
@@ -68,6 +72,22 @@ type In struct {
 	Logs       map[string]*files.ServiceLog // by folder; used by this worker only
 	Copies     files.Copies                 // used by this worker only
 	Now        func() time.Time
+	// Look are, by folder, the capabilities of its Claude Code version that are not
+	// known to be there: only for those is anything read beside the rest.
+	Look map[string][]string
+}
+
+// The capabilities that a scan can tell of.
+const (
+	CapEndLines   = "session_end_lines"
+	CapRecord     = "session_record"
+	CapTranscript = "transcript"
+)
+
+// Saw is what a scan saw of a capability in a folder.
+type Saw struct {
+	Folder, Capability string
+	Has                claudetext.Has
 }
 
 // Out is what a process scan found.
@@ -78,6 +98,21 @@ type Out struct {
 	// archived or not by the archive line of that end.
 	EndArchived map[string]bool
 	Opens       map[string][]files.OpenLine // by folder, the lines saying a session could not open
+	// Saw is what was seen of In.Look, and NoRecord the registered sessions that run
+	// and of which Claude Code keeps no record, or one without what is read.
+	Saw      []Saw
+	NoRecord []string
+}
+
+// saw notes what a scan saw, but for what says nothing.
+func (o *Out) saw(folder, capability string, has claudetext.Has) {
+	if has != claudetext.HasUntold {
+		o.Saw = append(o.Saw, Saw{folder, capability, has})
+	}
+}
+
+func (in In) looks(folder, capability string) bool {
+	return slices.Contains(in.Look[folder], capability)
 }
 
 // logFolders are the folders a session's files may lie in beside its service's
@@ -107,6 +142,20 @@ func debugLogs(lay layout.Layout, folder, id string) []string {
 	return out
 }
 
+// transcriptHas tells whether the version of a process that began at start writes a
+// transcript in a form known, a turn of it being over: by a reply since then. One of an
+// earlier process, perhaps of another version, says nothing, and neither does a turn
+// that was broken off without a reply.
+func transcriptHas(path string, last files.Figure, start time.Time) claudetext.Has {
+	switch {
+	case last.Model != "" && !last.At.Before(start):
+		return claudetext.HasIt
+	case last.Model == "" && files.HasRecords(path) == claudetext.HasNot:
+		return claudetext.HasNot
+	}
+	return claudetext.HasUntold
+}
+
 // Run finds the Claude Code processes whose parent is a running service
 // and reads what their files say. It runs in a worker.
 func Run(in In) (Out, error) {
@@ -116,9 +165,10 @@ func Run(in In) (Out, error) {
 		return out, err
 	}
 	served := map[string]bool{}
-	for _, f := range in.Services {
+	for pid, f := range in.Services {
 		served[f] = true
 		if lg := in.Logs[f]; lg != nil {
+			lg.Follow(in.Began[pid])
 			if lines, err := lg.Update(); err == nil {
 				out.Opens[f] = lines
 			}
@@ -142,6 +192,7 @@ func Run(in In) (Out, error) {
 		var named string
 		if lg := in.Logs[folder]; lg != nil {
 			named = lg.Named(id)
+			lg.Runs(id)
 		}
 		k.Transcript = files.FindTranscript(named, places(in.Lay, folder, id), k.Start)
 		if k.Transcript != "" {
@@ -155,6 +206,9 @@ func Run(in In) (Out, error) {
 						if path != "" {
 							if fig, err := files.LastContext(path); err == nil {
 								k.Ctx = fig
+								if in.looks(folder, CapTranscript) {
+									out.saw(folder, CapTranscript, transcriptHas(path, fig, k.Start))
+								}
 							}
 						}
 					}
@@ -163,12 +217,24 @@ func Run(in In) (Out, error) {
 				}
 			}
 		}
+		if in.Registered[id] && in.looks(folder, CapRecord) {
+			b, err := os.ReadFile(filepath.Join(in.ConfigDir, "sessions", strconv.Itoa(i.PID)+".json"))
+			switch {
+			case err == nil && claudetext.HasOpenSession(b) == claudetext.HasIt:
+				out.saw(folder, CapRecord, claudetext.HasIt)
+			case errors.Is(err, fs.ErrNotExist), err == nil && claudetext.HasOpenSession(b) == claudetext.HasNot:
+				out.NoRecord = append(out.NoRecord, id)
+			}
+		}
 		running[id] = true
 		out.Kids = append(out.Kids, k)
 	}
 	in.Copies.Prune()
 	for id, s := range in.Seen {
 		if served[s.Folder] && !running[id] {
+			if lg := in.Logs[s.Folder]; lg != nil {
+				lg.Gone(id, in.Now())
+			}
 			tr := s.Transcript
 			if tr == "" {
 				var named string
@@ -178,6 +244,11 @@ func Run(in In) (Out, error) {
 				tr = files.FindTranscript(named, places(in.Lay, s.Folder, id), s.Start)
 			}
 			out.Archived[id] = files.Archived(debugLogs(in.Lay, s.Folder, id), tr, s.Start)
+		}
+	}
+	for f := range served {
+		if lg := in.Logs[f]; lg != nil && in.looks(f, CapEndLines) {
+			out.saw(f, CapEndLines, lg.TellsEnds(in.Now()))
 		}
 	}
 	for id, e := range in.Ending {

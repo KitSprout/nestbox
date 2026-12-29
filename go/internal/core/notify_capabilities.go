@@ -58,7 +58,8 @@ func SeeCapability(c Core, s CapabilitySeen) {
 	if s.There {
 		want = claudecheck.Yes
 	}
-	if f, known := Capability(c, s.Version, s.Capability); known && f.Result == want {
+	f, known := Capability(c, s.Version, s.Capability)
+	if d, _ := claudecheck.Of(s.Capability); known && f.Result == want && !d.ByFolders {
 		return
 	}
 	c.Notify(NotifyCapabilitySeen, s)

@@ -26,3 +26,15 @@ func PromptLine(text string) ([]byte, error) {
 	b, err := json.Marshal(map[string]any{"type": "user", "message": map[string]string{"role": "user", "content": text}})
 	return append(b, '\n'), err
 }
+
+// HasOpenSession tells whether a record of a session that runs has what nestbox reads
+// of it; untold of one that is no whole object, as while it is written.
+func HasOpenSession(b []byte) Has {
+	if s, ok := ParseOpenSession(b); ok && s.Status != "" && s.Socket != "" {
+		return HasIt
+	}
+	if fieldsOf(b) == nil {
+		return HasUntold
+	}
+	return HasNot
+}
