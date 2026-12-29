@@ -211,14 +211,7 @@ type UpdateRequest struct {
 // Answer gives the module's part; the request is answered when every
 // subscriber has given its part.
 func (r *UpdateRequest) Answer(module, text string) {
-	if r.pending == 0 {
-		return
-	}
-	r.parts = append(r.parts, coredecl.UpdatePart{Module: module, Text: text})
-	r.pending--
-	if r.pending == 0 {
-		r.done(r.parts)
-	}
+	r.answer(coredecl.UpdatePart{Module: module, Text: text})
 }
 
 // AnswerState is Answer with the part's fields, which the JSON form gives

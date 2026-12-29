@@ -217,3 +217,21 @@ func TestATimeWrittenAfterAValueIsNeverCut(t *testing.T) {
 		}
 	}
 }
+
+func TestAListSaysHowManyRowsOfAnotherAccountAreLeftOut(t *testing.T) {
+	l := &decl.List{Rows: "rows", Empty: "None.", Unshown: "sessions", Columns: []decl.Column{{Head: "ID", Field: "id"}}}
+	row := []map[string]json.RawMessage{{"id": json.RawMessage(`"a"`)}}
+	for _, c := range []struct {
+		n    string
+		rows []map[string]json.RawMessage
+		want string
+	}{{"0", row, "ID\na\n"}, {"1", row, "ID\na\n\n1 session of another account is not shown.\n"},
+		{"12", row, "ID\na\n\n12 sessions of another account are not shown.\n"},
+		{"0", nil, "None.\n"}, {"2", nil, "None.\n2 sessions of another account are not shown.\n"}} {
+		var buf bytes.Buffer
+		ListText{Out: New(&buf, Plain, 0), Zone: time.UTC}.Show(l, map[string]json.RawMessage{decl.OfOtherAccounts: json.RawMessage(c.n)}, c.rows, false)
+		if buf.String() != c.want {
+			t.Errorf("%s left out of %d: %q, want %q", c.n, len(c.rows), buf.String(), c.want)
+		}
+	}
+}
