@@ -10,14 +10,12 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
+	"nestbox/internal/placing"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/versions/items"
 	"nestbox/internal/versions/kept"
 )
-
-// placing begins the name of the folder in which a version is fetched.
-const placing = ".placing-"
 
 // Shelf is where the versions of nestbox stand; false while none is swept: during a check,
 // a download or a repair. Its lock is held by install from writing a new version until
@@ -25,7 +23,9 @@ const placing = ".placing-"
 func (m *Part) Shelf() (kept.Shelf, bool) {
 	l := m.c.Layout()
 	return kept.Shelf{Kind: items.OfNestbox, Folder: l.NestboxVersions(),
-		IsVersion: func(name string) bool { return strings.HasPrefix(name, placing) || releases.ValidVersion(name) },
+		IsVersion: func(name string) bool {
+			return strings.HasPrefix(name, placing.Unfinished) || releases.ValidVersion(name)
+		},
 		Lock: func() (func(), error) {
 			release, err := fsx.TryLock(l.NestboxVersionsLock())
 			if errors.Is(err, fsx.ErrLocked) {

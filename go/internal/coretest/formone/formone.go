@@ -82,10 +82,11 @@ UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 
 COMMIT;`
 
 // Open makes the empty database of that release in lay, which has none, with
-// the tables that decls declare. The caller closes it.
+// the tables that decls declare. The caller closes it. The migrations make them each
+// time (store.Options.OwnTables): what a conversion begins with is no copy.
 func Open(t testing.TB, lay layout.Layout, clk clock.Clock, decls []*decl.Decl) *store.DB {
 	t.Helper()
-	db, err := store.Open(lay, store.Options{Reader: 1, Version: Version, Clock: clk, SettingsMayPrecede: true})
+	db, err := store.Open(lay, store.Options{Reader: 1, Version: Version, Clock: clk, SettingsMayPrecede: true, OwnTables: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,7 +26,8 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
 - **imports**: first, that no code is hidden from `go list`: under `go/` (testdata and hidden folders aside) a build
   constraint may use only operating systems, architectures and `unix`, since the program has one build variant
   (test-only behaviour is switched by a link-time variable, not a tag; a test binary, known by `testing.Testing()`,
-  does not wait for the disk), and `go/go.mod` is the only `go.mod`. Then
+  does not wait for the disk, and gives a new database the tables of the first one it made of the same modules; a test
+  about the migrations sets `store.Options.OwnTables`), and `go/go.mod` is the only `go.mod`. Then
   each import of the program's packages, for both platforms and for test files, against the layer table in
   `table.go`, which is the table below. A package imports only what its row allows; foundation packages import only
   lower levels. "Foundation" in another row takes in every foundation package, `extension` too. `fakeclaude` holds the
@@ -40,7 +41,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | foundation 2 | `logx`, `docgen`, `claudetext` | foundation 1 | |
   | foundation 3 | `fsx`, `proc` | foundation 1-2 | |
   | foundation 4 | `settings`, `store`, `ccsettings`, `sysservice`, `sysinfo`, `claudecli`, `textfmt`, `releases`, `download`, `switchlog` | foundation 1-3 | |
-  | foundation 5 | `events`, `claudecheck`, `manifest` | foundation 1-4 | |
+  | foundation 5 | `events`, `claudecheck`, `manifest`, `placing` | foundation 1-4 | |
   | extension | `extension` | foundation 1-5 | until extensions run through the warden |
   | core | `core` | foundation; a sub-package of `core` never imports `core` itself | |
   | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `claude` and `nestbox` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
@@ -203,6 +204,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `CapabilityReader` | reader | what is known of a capability of a Claude Code version |
   | `SettingCheck` | setting part | why a value that somebody sets cannot be taken |
   | `DeliveryReader` | reader | what is set to come into a folder's sessions |
+  | `UsageLimitReader` | reader | the usage limit of the account that the readings tell of |
   | `TurnTeller` | reader | whether the user may be shown something at the end of a turn in a folder |
   | `ExtensionReader` | reader | the installed extensions, and the hand-over of an item or a report to one's program |
   | `JobsUnderWay` | jobs under way | which jobs of a module are under way that may not be cut short |

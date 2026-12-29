@@ -133,8 +133,11 @@ func JobsUnderWay(fn func() []jobs.Job) Part {
 	return Part{func(h *handle) { h.w.jobs.Add(h.module, fn) }}
 }
 
-// RestartsAfterJobs has the module's waiting restarts wait for the others' jobs too.
-func RestartsAfterJobs() Part { return Part{func(h *handle) { h.w.jobs.AfterOthers(h.module) }} }
+// RestartsAfterJobs has the module's waiting restarts wait for the others' jobs too, but for
+// the applies whose callback is named.
+func RestartsAfterJobs(but ...string) Part {
+	return Part{func(h *handle) { h.w.jobs.AfterOthers(h.module, but...) }}
+}
 
 // Jobs are the jobs under way of every module but c's own, by their names.
 func Jobs(c Core) []jobs.Job {

@@ -273,7 +273,7 @@ func TestAWardenThatIsStartingGetsTheSignalLater(t *testing.T) {
 		t.Fatalf("request %+v", req)
 	}
 	var a signalArgs
-	if err := req.DecodeArgs(&a); err != nil || a.Event != "Stop" || a.ID != req.CID || string(a.Payload) != stopInput {
+	if err := req.DecodeArgs(&a); err != nil || a.Event != "Stop" || a.ID != req.CID || !a.T.Equal(t0) || string(a.Payload) != stopInput {
 		t.Fatalf("arguments %+v, %v", a, err)
 	}
 	sp := spooled(t, lay)

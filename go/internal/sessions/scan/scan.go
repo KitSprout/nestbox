@@ -43,6 +43,9 @@ type Child struct {
 	Ctx     files.Figure
 	CtxFor  time.Time
 	CtxRead bool
+	// Worked: a registered session of In.Quiet has worked a turn in this process, by a
+	// reply since it began.
+	Worked bool
 }
 
 // CtxJob is a registered session whose turn has not been read for its
@@ -50,6 +53,45 @@ type Child struct {
 type CtxJob struct {
 	Transcript, LocalID, ID string
 	Turn                    time.Time
+}
+
+// QuietJob is where the transcript of a registered session is found, and when its newest
+// signal came.
+type QuietJob struct {
+	Transcript, LocalID string
+	Signal              time.Time
+}
+
+// QuietSince says whether a process that began at start has had no signal, by the newest
+// one of its session. One close before it may be its own, as the system's clock has it.
+func QuietSince(start, signal time.Time) bool { return signal.Before(start.Add(-time.Second)) }
+
+// QuietReads keeps when the last reply in a transcript was, by its path, so that one that has
+// not changed is not read at each scan. It is used by one worker at a time.
+type QuietReads map[string]quietRead
+
+type quietRead struct {
+	size      int64
+	mod, last time.Time
+}
+
+// worked says whether a turn was worked in the process that began at start: the transcript
+// holds a reply since then. One that cannot be read says nothing.
+func (r QuietReads) worked(path string, start time.Time) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	read, ok := r[path]
+	if !ok || read.size != info.Size() || !read.mod.Equal(info.ModTime()) {
+		last, err := files.LastContext(path)
+		if err != nil {
+			return false
+		}
+		read = quietRead{info.Size(), info.ModTime(), last.At}
+		r[path] = read
+	}
+	return !read.last.IsZero() && !read.last.Before(start)
 }
 
 // Known is a registered session as the module last saw its process.
@@ -67,11 +109,15 @@ type In struct {
 	Registered map[string]bool
 	CtxJobs    map[string]CtxJob // by session id
 	ConfigDir  string
-	Seen       map[string]Known             // the registered sessions' processes as last seen
-	Ending     map[string]Known             // sessions a SessionEnd ended, Start being when
-	Logs       map[string]*files.ServiceLog // by folder; used by this worker only
-	Copies     files.Copies                 // used by this worker only
-	Now        func() time.Time
+	// Quiet are the registered sessions whose newest signal is as old as given: where that
+	// is before a process of theirs began, a turn of it is looked for.
+	Quiet  map[string]QuietJob
+	Read   QuietReads                   // used by this worker only
+	Seen   map[string]Known             // the registered sessions' processes as last seen
+	Ending map[string]Known             // sessions a SessionEnd ended, Start being when
+	Logs   map[string]*files.ServiceLog // by folder; used by this worker only
+	Copies files.Copies                 // used by this worker only
+	Now    func() time.Time
 	// Look are, by folder, the capabilities of its Claude Code version that are not
 	// known to be there: only for those is anything read beside the rest.
 	Look map[string][]string
@@ -216,6 +262,9 @@ func Run(in In) (Out, error) {
 					k.NoTurn, k.NoTurnKnown = files.NoTurnUnderWay(t, size)
 				}
 			}
+		}
+		if q, ok := in.Quiet[id]; ok && QuietSince(k.Start, q.Signal) {
+			k.Worked = in.Read.worked(files.TranscriptOf(q.Transcript, q.LocalID, id, in.ConfigDir), k.Start)
 		}
 		if in.Registered[id] && in.looks(folder, CapRecord) {
 			b, err := os.ReadFile(filepath.Join(in.ConfigDir, "sessions", strconv.Itoa(i.PID)+".json"))
