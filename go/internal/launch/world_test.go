@@ -52,6 +52,8 @@ type world struct {
 	busy     map[string]bool
 	// turns are the folders in which nestbox begins turns by itself, as the inbox says.
 	turns map[string]bool
+	// newOnly: each such turn is one of a new session.
+	newOnly bool
 	// sessions are those that are recorded.
 	sessions []records.SessionRecord
 	// below are the folders in which a notice stands below an answer.
@@ -85,7 +87,7 @@ func (s standIn) Start(c core.Core) error {
 		s.w.start(c)
 	}
 	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
-		return records.Delivery{Turns: s.w.turns[folder], Below: s.w.below[folder]}
+		return records.Delivery{Turns: s.w.turns[folder], NewOnly: s.w.newOnly, Below: s.w.below[folder]}
 	}))
 	for _, f := range c.Facts().Folders() {
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), s.w.busy[f]))

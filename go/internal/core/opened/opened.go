@@ -18,12 +18,16 @@ type Request struct {
 	// Words are put behind the address in the title, cut to the length of a
 	// title's first words; "" leaves the address alone.
 	Words string
-	// Line is the session's first prompt, one of nestbox's own lines.
-	Line string
+	// Line gives the session's first prompt, one of nestbox's own lines; began is when
+	// the opening is recorded.
+	Line func(began time.Time) string
 	// Named, where given, is told how the session will be named, in the transaction
 	// that records that it is being opened; its error calls the opening off.
-	Named func(tx *store.Tx, n Name) error
+	Named func(tx *store.Tx, n Name, began time.Time) error
 }
+
+// Kind is the word that the records of the sessions have for one that nestbox opened.
+const Kind = "background"
 
 // Name is how a session is named before it is there.
 type Name struct {

@@ -151,6 +151,9 @@ func (p *Planner) mayAsk(session string) bool {
 func (p *Planner) countNew() {
 	at := map[string]bool{}
 	waiting := 0
+	for session := range p.begun {
+		at[session] = true
+	}
 	for _, r := range p.in.Rows {
 		if d, stands := p.deliver[r.Message]; !stands || r.Kind != KindDelivery || d.Session != r.Session || at[r.Session] {
 			continue
@@ -160,7 +163,7 @@ func (p *Planner) countNew() {
 			continue
 		}
 		at[r.Session] = true
-		if s != nil && p.status(s) == StatusWait {
+		if s != nil && (p.status(s) == StatusWait || p.in.Records != RecordsRead && s.Waits) {
 			waiting++
 			p.behind = append(p.behind, r.Session)
 		}

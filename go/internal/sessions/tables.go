@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/core/opened"
 	"nestbox/internal/core/records"
 	"nestbox/internal/sessions/activity"
 	"nestbox/internal/store"
@@ -17,7 +18,7 @@ import (
 // Kinds and states of a session.
 const (
 	kindService    = "service"
-	kindBackground = "background" // opened by nestbox for a message
+	kindBackground = opened.Kind // opened by nestbox for a message
 
 	stateActive        = "active"
 	stateEnded         = "ended"
@@ -247,7 +248,7 @@ func readTalks(tx *store.Tx, folder string) ([]records.Talk, error) {
 			return nil, err
 		}
 		t := records.Talk{ID: cv.id, LocalID: cv.localID, Open: cv.state == stateActive && cv.kind != kindHand,
-			Idle: cv.tr.Activity == activity.Idle, Said: cv.tr.SaidAt, Prompted: cv.tr.Prompted(), Started: cv.created, Mode: cv.tr.Mode, Turns: cv.tr.Ran,
+			Idle: cv.tr.Activity == activity.Idle, Waits: cv.tr.Activity == activity.Waiting, Said: cv.tr.SaidAt, Prompted: cv.tr.Prompted(), Started: cv.created, Mode: cv.tr.Mode, Turns: cv.tr.Ran,
 			Signalled: cv.tr.LastSignalAt, Ended: cv.endedAt, Archived: cv.state == stateArchived}
 		if cv.tr.AnsweredAt.After(t.Said) {
 			t.Said = cv.tr.AnsweredAt

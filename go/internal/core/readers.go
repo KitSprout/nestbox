@@ -51,8 +51,9 @@ func UsageLimitReader(fn func(tx *store.Tx) records.UsageLimit) Part {
 }
 
 // LineTaker contributes whether a session of a folder in the permission mode
-// takes a line from outside.
-func LineTaker(fn func(folder, mode string) bool) Part {
+// takes a line from outside; own is the number of one that nestbox opened, 0 for a
+// session of the folder's service.
+func LineTaker(fn func(folder string, own int, mode string) bool) Part {
 	return Part{func(h *handle) { h.w.readers.Line = fn }}
 }
 

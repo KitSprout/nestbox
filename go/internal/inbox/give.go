@@ -138,7 +138,10 @@ func (m *Module) give(tx *store.Tx, r hooktext.Request, t *talk, room int) (stri
 	case r.Event == eventAnswer:
 		none = asking.Elsewhere
 	case t.own == plan.KindDelivery:
-		if head, none = asking.Delivered, asking.NoDelivery; v.joined(r.Session, t) {
+		switch head, none = asking.Delivered, asking.NoDelivery; {
+		case slices.ContainsFunc(v.line(r.Session, t), func(row tables.Row) bool { return row.New }):
+			head = asking.Opened
+		case v.joined(r.Session, t):
 			head = asking.Joined
 		}
 	}

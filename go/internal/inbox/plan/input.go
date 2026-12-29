@@ -181,6 +181,7 @@ type Session struct {
 	Archived, Ended bool
 	Stopped         time.Time // when it stopped running, where it does not
 	Opened          bool      // nestbox opened it for messages
+	Waits           bool      // its hooks told that it waits for the user
 	// Awaited says that its service was started with it, so that it opens by
 	// itself; until AwaitedUntil, zero while that is not known yet.
 	Awaited      bool

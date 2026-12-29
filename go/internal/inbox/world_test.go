@@ -75,6 +75,11 @@ type world struct {
 	// usage readings tell of.
 	closed map[string]bool
 	limit  records.UsageLimit
+	// asks are the sessions that the inbox asked for; cannot, where set, is why none is
+	// opened, and holds, where set, keeps a request before anything is recorded of it.
+	asks   []*newSession
+	cannot error
+	holds  func(open func())
 }
 
 func (w *world) Name() string { return "world" }
@@ -124,7 +129,8 @@ func (w *world) Start(c core.Core) error {
 		s := d.(core.CapabilitySeen)
 		w.seen = append(w.seen, fmt.Sprintf("%s %s %v", s.Capability, s.Folder, s.There))
 	}))
-	c.Contribute(core.LineTaker(func(folder, mode string) bool { return !w.closed[folder] && !w.closed[mode] }))
+	c.Contribute(core.LineTaker(func(folder string, _ int, mode string) bool { return !w.closed[folder] && !w.closed[mode] }))
+	c.Contribute(core.SessionOpener(w.opener))
 	c.Contribute(core.UsageLimitReader(func(*store.Tx) records.UsageLimit { return w.limit }))
 	c.Publish(facts.SetEnviron([]string{"PATH=/usr/bin:/bin"}))
 	c.Contribute(core.TextPart(func(hooktext.Request) hooktext.Piece { return hooktext.Piece{Context: w.beside} }))

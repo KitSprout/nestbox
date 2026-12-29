@@ -239,7 +239,7 @@ func (m *Module) beginSession(r opened.Request) (run claudecli.Background, file 
 		if err := background.Save(tx, s.Row); err != nil || r.Named == nil {
 			return err
 		}
-		return r.Named(tx, s.Name)
+		return r.Named(tx, s.Name, s.Began)
 	})
 	if err != nil {
 		return run, nil, nil, err
@@ -252,7 +252,7 @@ func (m *Module) beginSession(r opened.Request) (run claudecli.Background, file 
 	if outside != nil {
 		env = m.withBus(env)
 	}
-	return claudecli.Background{Exe: l.ClaudeExe(claude), Dir: dir, Env: env, Title: s.Name.Title, Line: r.Line, Mode: mode,
+	return claudecli.Background{Exe: l.ClaudeExe(claude), Dir: dir, Env: env, Title: s.Name.Title, Line: r.Line(s.Began), Mode: mode,
 		Settings: l.SessionSettings(r.Folder, s.Name.Seq), DebugFile: l.SessionDebugLog(kind, name, s.Name.Seq),
 		Output: l.SessionOutput(r.Folder, s.Name.Seq), Outside: outside, Clock: m.c.Clock()}, file, s, nil
 }

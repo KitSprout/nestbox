@@ -48,6 +48,7 @@ func TestANewSessionIsOpenedOnceForAMessage(t *testing.T) {
 		in.Messages[0].Read = true
 		if first == "settled" {
 			in.Rows = in.Rows[1:]
+			in.Now = noon.Add(31 * time.Second) // until then the hook of the first turn can still ask for its text
 		}
 		p := New(in).Plan()
 		want(t, string(first)+": the rest follows there", changes(p)+openings(p)+lines(p), "delivery git/4: b")

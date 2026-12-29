@@ -167,6 +167,7 @@ type Planner struct {
 	at        map[string]int    // by id, in msgs
 	decisions map[string]Decision
 	bySession map[string][]string // the messages that a turn of the session can bring in, by arrival
+	begun     map[string]bool     // the new sessions whose first turn runs and whose hook has not asked for its text yet
 	free      int                 // how many new sessions may open
 	working   int                 // the new sessions in the turn of their messages
 	behind    []string            // the new sessions, where all of them wait for the user
@@ -176,7 +177,7 @@ type Planner struct {
 // New reads the input. It keeps nothing of it but for the answers.
 func New(in Input) *Planner {
 	p := &Planner{in: in, zone: in.Zone, sessions: map[string]*Session{}, deliver: map[string]Row{}, line: map[string]bool{},
-		asked: map[string]*asked{}, putOff: map[string]bool{}, at: map[string]int{}, decisions: map[string]Decision{}, bySession: map[string][]string{}}
+		asked: map[string]*asked{}, begun: map[string]bool{}, putOff: map[string]bool{}, at: map[string]int{}, decisions: map[string]Decision{}, bySession: map[string][]string{}}
 	if p.zone == nil {
 		p.zone = time.UTC
 	}

@@ -121,7 +121,7 @@ func WithoutHost(address string) string {
 
 // Known is what an item can name on this host.
 func Known(c core.Core, w World) items.Known {
-	k := items.Known{Hosts: w.Hosts, Folders: w.Folders}
+	k := items.Known{Hosts: w.Hosts, Folders: w.Folders, New: true}
 	for _, s := range w.Sessions {
 		switch {
 		case s.Address == "":

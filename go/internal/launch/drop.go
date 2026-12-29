@@ -59,7 +59,7 @@ func takeRequests(_ context.Context, dir string) (map[string]opened.Request, err
 		b, err := os.ReadFile(f)
 		var r struct{ Folder, Words, Line string }
 		if err == nil && json.Unmarshal(b, &r) == nil && os.Rename(f, name+".taken") == nil {
-			out[name] = opened.Request{Folder: r.Folder, Words: r.Words, Line: r.Line}
+			out[name] = opened.Request{Folder: r.Folder, Words: r.Words, Line: func(time.Time) string { return r.Line }}
 		}
 	}
 	return out, err

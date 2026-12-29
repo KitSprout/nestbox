@@ -71,6 +71,7 @@ type Module struct {
 	timer                    *core.Timer
 	from, again              time.Time
 	planning, stale, reading bool
+	opening                  opening
 	// called are the open sessions that called each extension's tools, by
 	// the extension's name; in memory only.
 	called map[string][]string
@@ -110,7 +111,7 @@ func (m *Module) Start(c core.Core) error {
 	m.sent, m.talks = map[string][]time.Time{}, map[string]*talk{}
 	m.host = m.host.Of(c.Layout().ConfigDir)
 	retry, _ := m.host.Waits()
-	m.from, m.again, m.reading, m.lists, m.before = c.Now().Add(retry), time.Time{}, false, nil, nil
+	m.from, m.again, m.reading, m.lists, m.before, m.opening = c.Now().Add(retry), time.Time{}, false, nil, nil, opening{}
 	c.Handle(OpList, m.listOp)
 	c.Handle(OpRead, m.readOp)
 	c.Handle(OpMark, m.markOp)
@@ -140,7 +141,8 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SettingPart(m.settingSays))
 	c.Contribute(core.SettingCheck(m.settingRefused))
 	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
-		d := records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder, parties.Hosts(m.c))}
+		d := records.Delivery{Items: lists.Effective(c.Settings(), folder)}
+		d.Turns, d.NewOnly = lists.Turns(c.Settings(), folder, parties.Hosts(m.c))
 		_, d.Below = notice.In(c.Settings(), folder)
 		return d
 	}))
@@ -151,6 +153,7 @@ func (m *Module) Start(c core.Core) error {
 	for _, name := range []string{core.NotifySessionArchived, core.NotifyTurnEnded, core.NotifyUsageLimit} {
 		c.On(core.OnNotify(name, core.Act, func(any) { m.look() }))
 	}
+	c.On(core.OnNotify(core.NotifySessionGone, core.Act, m.onSessionGone))
 	c.On(core.OnFact(facts.FactAccount, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnService(facts.FactStartedUnder, decl.HoldsSessions, core.Act, func(facts.Change) { m.look() }))

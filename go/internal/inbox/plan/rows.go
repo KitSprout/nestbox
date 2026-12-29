@@ -38,7 +38,17 @@ func (p *Planner) judge() {
 	lost := map[string][]Row{} // by session: the rows of a line that was not taken
 	taken := map[string]bool{} // the new sessions whose first turn has begun
 	for _, r := range rows {
-		if s := p.sessions[r.Session]; r.Kind == KindDelivery && (r.Stage != Sent || r.New && s != nil && !s.Turn.Began.Before(r.At)) {
+		s := p.sessions[r.Session]
+		switch {
+		case r.Kind != KindDelivery:
+		case r.Stage != Sent:
+			taken[r.Session] = true
+			delete(p.begun, r.Session)
+		case r.New && s != nil && !s.Turn.Began.IsZero() && !s.Turn.Began.Before(r.At):
+			if end := s.Turn.Began.Add(p.in.Waits.Ack); !taken[r.Session] && s.Open && end.After(p.in.Now) {
+				p.look(end)
+				p.begun[r.Session] = true
+			}
 			taken[r.Session] = true
 		}
 	}
@@ -150,17 +160,25 @@ func (p *Planner) judgeDelivery(r Row, lost map[string][]Row, taken map[string]b
 	switch r.Stage {
 	case Sent:
 		if r.New && taken[r.Session] {
-			// The session has its first turn, and this one did not fit into its text.
+			// The session has its first turn, whose hook asks for the text next, or whose
+			// text this one did not fit into.
 			m.Session, m.Opened = r.Session, true
+			p.line[r.Session] = p.line[r.Session] || p.begun[r.Session]
 			return
 		}
 		if r.New {
+			switch { // one that is there has as long for its first prompt, from its newest sign on
+			case s != nil && p.gone(r.Session):
+				ack = p.in.Now
+			case s != nil && s.Signalled.After(r.At):
+				ack = s.Signalled.Add(p.in.Waits.Ack)
+			}
 			if ack.After(p.in.Now) {
 				p.look(ack)
 				p.deliver[m.ID] = r
 				return
 			}
-			m.Unclaimed = Unclaimed{OpenFailed, "", ack}
+			m.Session, m.Opened, m.Unclaimed = "", false, Unclaimed{OpenFailed, "", ack}
 			p.change(NotOpened, KindDelivery, r.Session, ack, m.ID)
 			return
 		}

@@ -61,6 +61,8 @@ func (r *room) Record(_ *store.Tx, s opened.Session, _ opened.Name, _ string, _ 
 
 var line = question.DeliveryLine(1, "k3x")
 
+func says(time.Time) string { return line }
+
 func newRoom(t *testing.T, c fakeclaude.Control, folders ...string) *room {
 	t.Helper()
 	return newRoomIn(t, c, nil, folders...)
@@ -156,7 +158,7 @@ type answer struct {
 // ask asks for a session and lets nothing pass.
 func (r *room) ask(folder, words string) *answer {
 	a := &answer{}
-	core.OpenSession(r.c, opened.Request{Folder: folder, Words: words, Line: line}, func(s opened.Session, err error) { *a = answer{s, err, true} })
+	core.OpenSession(r.c, opened.Request{Folder: folder, Words: words, Line: says}, func(s opened.Session, err error) { *a = answer{s, err, true} })
 	r.h.Settle()
 	return a
 }
@@ -376,7 +378,7 @@ func TestWhoAsksCanCallTheOpeningOffOnceTheNameIsKnown(t *testing.T) {
 	no := errors.New("no")
 	var named opened.Name
 	var got error
-	core.OpenSession(r.c, opened.Request{Folder: "alpha", Line: line, Named: func(_ *store.Tx, n opened.Name) error { named = n; return no }},
+	core.OpenSession(r.c, opened.Request{Folder: "alpha", Line: says, Named: func(_ *store.Tx, n opened.Name, _ time.Time) error { named = n; return no }},
 		func(_ opened.Session, err error) { got = err })
 	r.h.Settle()
 	if !errors.Is(got, no) || named.Address != "box/alpha/1" || len(r.rows()) != 0 || len(r.calls("--bg")) != 0 {
@@ -770,6 +772,9 @@ func TestEverySessionOnRecordIsStoppedWithoutAWarden(t *testing.T) {
 		return errors.Join(background.Save(tx, rows[0]), background.Save(tx, rows[1]), background.Save(tx, rows[2]))
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if n, err := background.Running(context.Background(), db, proc.System()); n != 2 || err != nil { // of the third its process has ended
+		t.Errorf("%d run, %v", n, err)
 	}
 	if err := background.StopAll(context.Background(), all); err != nil {
 		t.Fatal(err)
