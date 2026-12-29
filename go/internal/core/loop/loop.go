@@ -1,4 +1,7 @@
-package core
+// Package loop is the warden's one loop: what is posted to it runs one after the other,
+// so what belongs to the loop needs no lock. It keeps the timers and brings back what the
+// workers found.
+package loop
 
 import (
 	"context"
@@ -27,7 +30,7 @@ const (
 
 // Loop runs what is posted to it, one after the other, and its timers.
 type Loop struct {
-	o   LoopOptions
+	o   Options
 	clk clock.Clock
 	log *logx.Logger
 	q   *queue
@@ -38,8 +41,8 @@ type Loop struct {
 	seq        uint64
 }
 
-// LoopOptions are what a Loop is built with.
-type LoopOptions struct {
+// Options are what a Loop is built with.
+type Options struct {
 	Clock clock.Clock
 	Log   *logx.Logger
 	// Inline and InlineTakes are the warden's InlineWorkers and InlineTakes.
@@ -50,8 +53,8 @@ type LoopOptions struct {
 	After func()
 }
 
-// NewLoop is a loop with nothing to do.
-func NewLoop(o LoopOptions) *Loop {
+// New is a loop with nothing to do.
+func New(o Options) *Loop {
 	return &Loop{o: o, clk: o.Clock, log: o.Log, q: newQueue()}
 }
 

@@ -1,4 +1,6 @@
-package core
+// Package requests brings a request to the handler of its operation: who may ask for what,
+// the refusals, the calls of a session's tools, and the call as its handler sees it.
+package requests
 
 import (
 	"cmp"

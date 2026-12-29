@@ -1,4 +1,4 @@
-package core
+package requests
 
 import (
 	"encoding/json"
@@ -22,8 +22,8 @@ import (
 //nestbox:fixed refusal_log_interval
 const refusalLogInterval = 1 * time.Hour
 
-// RouterWarden is what the router needs of the warden.
-type RouterWarden interface {
+// Warden is what the router needs of the warden.
+type Warden interface {
 	Now() time.Time
 	Log() *logx.Logger
 	// Run runs the handler of the operation.
@@ -52,8 +52,8 @@ type RouterWarden interface {
 	ChangeRefused(o events.Occurrence)
 }
 
-// RouterOptions are what a Router is built with.
-type RouterOptions struct {
+// Options are what a Router is built with.
+type Options struct {
 	Decls  []*decl.Decl
 	Host   string // the host's name
 	Home   string // the user's home folder
@@ -63,16 +63,16 @@ type RouterOptions struct {
 // Router brings each request to the handler of its operation, once its caller may ask
 // for that.
 type Router struct {
-	o        RouterOptions
-	w        RouterWarden
+	o        Options
+	w        Warden
 	ops      map[string]decl.Op
 	tools    map[string]decl.Tool
 	routes   map[string]Handler
 	refusals map[string]time.Time // op|reason -> last logged
 }
 
-// NewRouter is a router that knows every declared operation and serves none yet.
-func NewRouter(o RouterOptions, w RouterWarden) *Router {
+// New is a router that knows every declared operation and serves none yet.
+func New(o Options, w Warden) *Router {
 	r := &Router{o: o, w: w, ops: map[string]decl.Op{}, tools: map[string]decl.Tool{}, routes: map[string]Handler{}, refusals: map[string]time.Time{}}
 	for _, d := range o.Decls {
 		for _, op := range d.Ops() {

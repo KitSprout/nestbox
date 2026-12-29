@@ -1,4 +1,6 @@
-package core
+// Package holds is what keeps a service from being started, and what waits for a service
+// to be idle: both are stored, outlive the warden, and are carried out here.
+package holds
 
 import (
 	"encoding/json"
@@ -15,8 +17,8 @@ import (
 	"nestbox/internal/store"
 )
 
-// HoldsWarden is what the desk needs of the warden.
-type HoldsWarden interface {
+// Warden is what the desk needs of the warden.
+type Warden interface {
 	Now() time.Time
 	LogOf(of ipc.Service) *logx.Logger
 	At(t time.Time, name string, f func())
@@ -59,14 +61,14 @@ type HoldsWarden interface {
 // Desk keeps what holds a service from being started and what waits for it to be idle,
 // and carries the waiting actions out.
 type Desk struct {
-	w     HoldsWarden
+	w     Warden
 	holds map[ipc.Service]map[holdKey]time.Time
 	waits map[ipc.Service][]whenidle.Wait
 	fns   map[string]func(ipc.Service, []byte) // the modules' callbacks, by module.callback
 }
 
-// NewDesk is a desk with nothing on it; Load reads what is stored.
-func NewDesk(w HoldsWarden) *Desk {
+// New is a desk with nothing on it; Load reads what is stored.
+func New(w Warden) *Desk {
 	return &Desk{w: w, holds: map[ipc.Service]map[holdKey]time.Time{}, waits: map[ipc.Service][]whenidle.Wait{}, fns: map[string]func(ipc.Service, []byte){}}
 }
 

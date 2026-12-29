@@ -15,15 +15,18 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/holds"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/keeperlink"
 	"nestbox/internal/core/launchspec"
+	"nestbox/internal/core/loop"
 	"nestbox/internal/core/opened"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/refusal"
 	"nestbox/internal/core/reportdoc"
+	"nestbox/internal/core/requests"
 	"nestbox/internal/core/serverholder"
 	"nestbox/internal/core/services"
 	"nestbox/internal/core/settingsfile"
@@ -121,7 +124,7 @@ type Warden struct {
 	env   layout.Env
 	host  string // the host's name, read once at the start
 
-	loop *Loop
+	loop *loop.Loop
 	// exiting is set when a module asked the warden to end; exitCh wakes
 	// Run. Only the loop writes exiting.
 	exiting bool
@@ -143,7 +146,7 @@ type Warden struct {
 	factOwner    map[facts.Fact]string      // the module that writes each fact
 	changeKinds  map[string]decl.ChangeKind // by name
 	forms        map[string]decl.Command    // the commands whose answers have a public form, by operation
-	router       *Router
+	router       *requests.Router
 
 	signalSubs     map[string][]subscriber[func(Signal)]
 	handSubs       map[string][]subscriber[func(Signal)] // signals of sessions opened by hand
@@ -175,7 +178,7 @@ type Warden struct {
 	tokenCounter   func(from, to time.Time) reportdoc.Count
 
 	kinds  decl.ServiceKinds
-	holds  *Desk // and what waits for a service to be idle
+	holds  *holds.Desk // and what waits for a service to be idle
 	keeper keeperState
 	// servers is who holds the folders' servers, and how they are asked.
 	servers *serverholder.Desk
@@ -220,8 +223,8 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		handSubs:   map[string][]subscriber[func(Signal)]{},
 		factSubs:   map[facts.Fact][]subscriber[func(facts.Change)]{}, factOwner: map[facts.Fact]string{}, notifySubs: map[string][]subscriber[func(any)]{},
 		signalIDs: socket.NewSignalIDs(signalIDsKept), opened: opened.NewTable()}
-	w.loop = NewLoop(LoopOptions{Clock: o.Clock, Log: w.log, Inline: o.InlineWorkers, InlineTakes: o.InlineTakes, After: w.afterIteration})
-	w.holds = NewDesk(holdsWarden{w})
+	w.loop = loop.New(loop.Options{Clock: o.Clock, Log: w.log, Inline: o.InlineWorkers, InlineTakes: o.InlineTakes, After: w.afterIteration})
+	w.holds = holds.New(holdsWarden{w})
 	w.env = o.Env
 	if w.env == 0 {
 		w.env, _ = layout.ForGOOS(runtime.GOOS)
@@ -254,7 +257,7 @@ func New(o Options, mods ...Module) (*Warden, error) {
 		w.set = set
 	}
 	w.host = hostName(o.Host, keys, w.set)
-	w.router = NewRouter(RouterOptions{Decls: w.decls, Host: w.host, Home: o.Layout.Home, Plugin: cmp.Or(o.PluginProtocol, api.PluginProtocol)}, routerWarden{w})
+	w.router = requests.New(requests.Options{Decls: w.decls, Host: w.host, Home: o.Layout.Home, Plugin: cmp.Or(o.PluginProtocol, api.PluginProtocol)}, routerWarden{w})
 	w.changes = change.New(changeWarden{w})
 	w.servers = serverholder.New(serverholder.Options{Facts: &w.facts.Facts, Other: o.ServerHolder,
 		Keeper: serverholder.Keeper{Send: w.sendKeeper, PID: o.KeeperPID, Before: w.beforeStart},

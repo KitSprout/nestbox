@@ -233,6 +233,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `app` | its file | `nestbox claude` without a warden, and what an install and an uninstall stop |
   | `cli/bundle` | its file | the state of the keeper, for a report of a fault |
   | `core` | first service, health, service facts, set_state, switch, switch_canary, warden_ending | the connection: the desired state, the health check, the end of the warden |
+  | `core/holds` | service facts | whether a service that is held, or is to be restarted, runs |
   | `core/serverholder` | get_output, restart, service facts, start, stop | the keeper as the holder of the folders' servers |
   | `extensions` | get_output, restart, service facts, start, stop | the services of extensions, which the keeper alone holds |
   | `extensions/channel` | channel_in, its messages, service facts | the channels of the extensions' services, whose lines the keeper passes on |

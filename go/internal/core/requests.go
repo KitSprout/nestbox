@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/refusal"
+	"nestbox/internal/core/requests"
 	"nestbox/internal/core/socket"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -123,7 +124,7 @@ func (w *Warden) update(call *Call, now bool) {
 	if now && !call.Decode(&args) {
 		return
 	}
-	r := NewUpdate(UpdateRequest{Now: now, Caller: call.Caller, Unattended: call.Unattended, Args: args}, len(w.updateSubs), func(p []coredecl.UpdatePart) {
+	r := requests.NewUpdate(UpdateRequest{Now: now, Caller: call.Caller, Unattended: call.Unattended, Args: args}, len(w.updateSubs), func(p []coredecl.UpdatePart) {
 		sort.SliceStable(p, func(i, j int) bool { return p[i].Module < p[j].Module })
 		call.Reply(coredecl.UpdateReply{Parts: p})
 	})
