@@ -89,7 +89,10 @@ type Missing struct {
 	Instead    string `json:"instead" doc:"what holds without it"`
 }
 
-// StandingOf is how the versions stand, for their text. inUse is the version in use, which what
+// Standing is how the versions stand, for their text.
+func (k *KindVersions) Standing() Standing { return k.StandingOf("") }
+
+// StandingOf is Standing where inUse is the version in use, which what
 // stands against a version is about where none is available.
 func (k *KindVersions) StandingOf(inUse string) Standing {
 	s := Standing{Outcome: k.Outcome, Reason: k.Reason, Detail: k.Detail, Version: k.Available}

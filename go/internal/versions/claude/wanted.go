@@ -29,9 +29,6 @@ type wants struct {
 	begun  bool // a service was switched since
 	checks int  // how often the channel was checked for it
 	hurry  bool // the rollout does not wait for idle on its account alone
-	// outage is since when the host's network is down while a version is tried;
-	// zero while it is not.
-	outage time.Time
 }
 
 // wantedChecks is how often the channel is checked for one request: once
@@ -81,6 +78,7 @@ func (m *Part) beginWanted() {
 // wantedLook tells the one that wants a version once it is there or cannot be
 // had.
 func (m *Part) wantedLook() {
+	m.noteOutage()
 	w := m.wanted
 	switch {
 	case w == nil || m.taking.Load():
@@ -145,19 +143,20 @@ func (m *Part) failedNow() string {
 	return why
 }
 
-// outageLasts says whether the host's network, without which no version is
-// judged, has been down for as long as a service has to come online.
-func (m *Part) outageLasts() bool {
-	w, now := m.wanted, m.c.Now()
+// noteOutage keeps since when the host's network, without which no version is judged, is
+// down while one is tried.
+func (m *Part) noteOutage() {
 	switch {
 	case !rollout.Outage(m.ro, m.observe()):
-		w.outage = time.Time{}
-	case w.outage.IsZero():
-		w.outage = now
-	default:
-		return !now.Before(w.outage.Add(m.scaledOnlineWait()))
+		m.outage = time.Time{}
+	case m.outage.IsZero():
+		m.outage = m.c.Now()
 	}
-	return false
+}
+
+// outageLasts says whether it has been down for as long as a service has to come online.
+func (m *Part) outageLasts() bool {
+	return !m.outage.IsZero() && !m.c.Now().Before(m.outage.Add(m.scaledOnlineWait()))
 }
 
 func (m *Part) tellWanted(why string) {

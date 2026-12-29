@@ -321,3 +321,34 @@ func TestARolloutInTheWayOfAWantedVersionIsHurriedToo(t *testing.T) {
 		t.Errorf("%q, a runs %s", *got, e.exeOf("a"))
 	}
 }
+
+// Why a version cannot be tried for now is said of one that nobody wants for another
+// program too, while it is so and no longer.
+func TestWhyAVersionCannotBeTriedForNow(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	if why := e.m.Stuck(); why != "" {
+		t.Errorf("with none tried: %q", why)
+	}
+	e.publish(newV)
+	e.w.bad[newV] = "starting"
+	e.updateNow()
+	if why := e.m.Stuck(); why != "" || e.m.ro.Over() {
+		t.Fatalf("while it is tried: %q, %+v", why, e.m.ro)
+	}
+	for _, f := range []string{"a", "b", core.EntryFolder} {
+		e.w.says(f, facts.Verdict{State: "down", Reason: rollout.ReasonUnreachable})
+	}
+	e.Settle()
+	e.Advance(api.OnlineWait + time.Second)
+	if want := newV + " cannot be tried now, since nothing can be reached from this host"; e.m.Stuck() != want {
+		t.Errorf("with no network: %q", e.m.Stuck())
+	}
+	for _, f := range []string{"a", "b", core.EntryFolder} {
+		e.w.says(f, facts.Verdict{State: "online"})
+	}
+	e.Settle()
+	if why := e.m.Stuck(); why != "" {
+		t.Errorf("once it is back: %q", why)
+	}
+}
