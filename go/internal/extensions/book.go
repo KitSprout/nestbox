@@ -242,13 +242,14 @@ func (b *book) Fresh(name string, then func()) {
 // Listed adds to what the files say what the warden knows beside them.
 func (b *book) Listed(name string, then func([]extension.Listed, error)) {
 	env, _ := b.c.Facts().Environ()
+	asked := b.reads + 1
 	reading(b, name, env, b.stands(), func(found []*extension.Installed, h manifest.Host) []extension.Listed {
 		return extension.ListAll(found, h).Rows
 	}, func(rows []extension.Listed, err error) {
 		b.figures(rows)
 		b.registered(rows)
-		if name == "" {
-			b.stood = stood{b.c.Now(), rows, err}
+		if name == "" && asked > b.stood.asked {
+			b.stood = stood{asked, b.c.Now(), rows, err}
 		}
 		then(rows, err)
 	})
@@ -256,15 +257,19 @@ func (b *book) Listed(name string, then func([]extension.Listed, error)) {
 
 // stood is how the extensions stood when somebody asked last.
 type stood struct {
-	at   time.Time // zero before the first time
-	rows []extension.Listed
-	err  error
+	asked int       // which reading it was
+	at    time.Time // zero before the first time
+	rows  []extension.Listed
+	err   error
 }
 
 // status names the extensions whose state is problem. Whoever makes a status that is
 // waited for has them looked at first (Listed).
 func (b *book) status(d *statusdoc.Builder) {
 	const field, source = "extensions.problem", "the installed extensions"
+	if !b.Read() { // which services there are is not known either
+		d.UnreadHost("extensions.services", source, d.Now())
+	}
 	switch {
 	case b.stood.at.IsZero():
 		d.Host(field, nil, source) // not known yet
@@ -421,7 +426,10 @@ func reading[T any](b *book, name string, env []string, stands map[string]extens
 			}
 		}
 		return read{found, make(found, a.host(a.env))}, nil
-	}, func(r read, _ error) {
+	}, func(r read, failed error) {
+		if err == nil {
+			err = failed // what was known before stays
+		}
 		if err == nil {
 			b.take(name, n, r.found)
 		}
@@ -526,6 +534,9 @@ func (b *book) Schemes(name string) (schemes []manifest.Scheme, known bool) {
 	}
 	return m.Inbox.AllSchemes(), true
 }
+
+// Read says whether the rows could be read since the start.
+func (b *book) Read() bool { return b.whole > 0 }
 
 func (b *book) Reporters() (on map[string]manifest.ReportChoice, unread []string) {
 	on = map[string]manifest.ReportChoice{}

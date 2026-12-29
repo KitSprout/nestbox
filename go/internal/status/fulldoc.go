@@ -114,6 +114,9 @@ func updates(versions map[string]any, at time.Time, limit time.Duration) map[str
 	if to := obj(versions["switch"]); to != nil {
 		s.Version, s.Stage = str(to["to"]), str(to["stage"])
 	}
+	if s.Version == "" { // what is said is of the version in use
+		s.Version = str(versions["version"])
+	}
 	since, failing := timeOf(versions["check_failed_since"])
 	return map[string]any{"mode": versions["mode"], "last_check_at": versions["last_check_at"], "last_text": s.Text(), "last_reason": s.Reason,
 		"check_warning": failing && at.Sub(since) >= limit}

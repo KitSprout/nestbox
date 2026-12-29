@@ -33,8 +33,8 @@ type serviceForm struct {
 
 type extensionsForm struct {
 	Problem     []string      `json:"problem" doc:"the names of those that do not work as they should, as nestbox extensions says; null before they were looked at" is:"list of text or null"`
-	LateReports []string      `json:"late_reports" doc:"the names of those that did not get their report in time"`
-	Services    []serviceForm `json:"services" doc:"a row for each extension with a background service"`
+	LateReports []string      `json:"late_reports" doc:"the names of those that did not get their report in time" is:"list of text or null"`
+	Services    []serviceForm `json:"services" doc:"a row for each extension with a background service" is:"list or null"`
 	NotRead     []string      `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 }
 
@@ -59,6 +59,9 @@ func serviceRows(c core.Core, host *section, given map[ipc.Service]statusdoc.Fie
 		rows[field] = append(rows[field], row.fields)
 	}
 	for field, of := range rows {
+		if v, given := obj(host.fields[field])[rowsField]; given && v == nil {
+			continue // its module says that they could not be read
+		}
 		host.set(field+"."+rowsField, statusdoc.Value{Value: of, Source: sourceKeeper, At: now})
 	}
 }

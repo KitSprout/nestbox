@@ -167,8 +167,11 @@ func folderDefaults(c core.Core, s *section, folder string, now time.Time) {
 		if of := f.ClaudeVersion(ipc.Folder(folder)); of != "" {
 			v.Value = of
 		} else {
-			// A folder without a service has none; of another it is not known what runs.
-			v.Unread = state != StateDisabled && state != StateMissing
+			// A folder without a running service has none; of one that runs, or of which the
+			// keeper has not said it, it is not known.
+			p, reported := c.Servers().StateOf(ipc.Folder(folder))
+			runs := !reported || p.State == ipc.StateRunning || p.State == ipc.StateStarting
+			v.Unread = runs && state != StateDisabled && state != StateMissing
 		}
 		s.set("claude_version", v)
 	}

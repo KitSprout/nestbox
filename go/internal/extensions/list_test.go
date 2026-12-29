@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
@@ -289,7 +290,9 @@ func TestTheStatusNamesTheExtensionsInProblem(t *testing.T) {
 		t.Errorf("after a look at one: %+v", v)
 	}
 	listOf(w, "")
-	if v := problems(b.c); !slices.Equal(v.Value.([]string), []string{"bare", "broken"}) || v.Source == "" || !v.At.Equal(w.Clock.Now()) {
+	looked := w.Clock.Now()
+	w.Advance(10 * time.Second)
+	if v := problems(b.c); !slices.Equal(v.Value.([]string), []string{"bare", "broken"}) || v.Source == "" || !v.At.Equal(looked) {
 		t.Errorf("after a look: %+v", v)
 	}
 	table := func(from, to string) {

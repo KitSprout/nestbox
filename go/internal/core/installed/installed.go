@@ -92,6 +92,9 @@ type Known interface {
 	// Reporters are the extensions whose report is turned on, with what was
 	// chosen; unread are those whose record cannot be read.
 	Reporters() (on map[string]manifest.ReportChoice, unread []string)
+	// Read says whether it is known which extensions are installed: false while their
+	// rows could not be read since the warden's start.
+	Read() bool
 	// Versions are the versions that each installed extension has.
 	Versions() []Versions
 }

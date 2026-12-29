@@ -31,9 +31,9 @@ func Text(d Doc, zone *time.Location) string {
 func WriteText(out decl.Out, d Doc, zone *time.Location, one bool) {
 	at, _ := timeOf(d.Host["observed_at"])
 	out.Heading(hostLine(plain(d)) + "  zone " + textfmt.Zone(at, zone))
-	pending := pendingChanges(d)
+	pending, silent := pendingChanges(d), unreadLines(d)
 	if one {
-		pending = 0
+		pending, silent = 0, nil
 	}
 	d = fullText(d)
 	t := &texter{zone: zone, doc: d, out: out}
@@ -72,6 +72,9 @@ func WriteText(out decl.Out, d Doc, zone *time.Location, one bool) {
 		out.Do(decl.Hint{Text: fmt.Sprintf("%d %s; run {do} to list them.", limits, plural(limits, "limit applies", "limits apply")), Command: "status", Options: "--json --verbose"})
 	}
 	if line := changesLine(pending); line != "" {
+		out.Hint(line)
+	}
+	for _, line := range silent {
 		out.Hint(line)
 	}
 }

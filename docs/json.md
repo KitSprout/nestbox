@@ -1172,8 +1172,8 @@ What belongs to one part of nestbox stands in one object. With `--verbose` it is
 | `inbox.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `extensions` | object | by default | the installed extensions |
 | `extensions.problem` | list of text or null | by default | the names of those that do not work as they should, as nestbox extensions says; null before they were looked at |
-| `extensions.late_reports` | list of text | by default | the names of those that did not get their report in time |
-| `extensions.services` | list | `--verbose` | a row for each extension with a background service |
+| `extensions.late_reports` | list of text or null | by default | the names of those that did not get their report in time |
+| `extensions.services` | list or null | `--verbose` | a row for each extension with a background service |
 | `extensions.services[].name` | text | `--verbose` | its name: the extension's |
 | `extensions.services[].state` | text | `--verbose` | starting, running, exited (it ended by itself), backoff (it waits for its next start), stopped, held (it waits to be allowed), off (you turned it off) or unknown |
 | `extensions.services[].reason` | text or null | `--verbose` | why, as a code such as waiting_environment or not_allowed, or as exit 1 |
@@ -1202,7 +1202,7 @@ What belongs to one part of nestbox stands in one object. With `--verbose` it is
 | `folders[].pending_action.reason` | text or null | by default | why, as a code |
 | `folders[].pending_action.waiting_for` | text | by default | idle, hold while something keeps the service stopped, or other_account_session while a session that is not listed, since it is of another account than the one in use, keeps the folder busy |
 | `folders[].pending_action.since` | time | by default | since when it waits |
-| `folders[].settings_rolled_back` | true or false | by default | whether its service went back to the start options before, the new ones having failed |
+| `folders[].settings_rolled_back` | true or false or null | by default | whether its service went back to the start options before, the new ones having failed |
 | `folders[].served_elsewhere` | object or null | by default | a Remote Control server that nestbox did not start and that runs in the folder too |
 | `folders[].served_elsewhere.by` | text | by default | who runs it: claude_service (Claude Code's own service) or hand |
 | `folders[].served_elsewhere.pid` | number | by default | its process |
@@ -1248,6 +1248,7 @@ What belongs to one part of nestbox stands in one object. With `--verbose` it is
 | `usage.recording.on` | true or false | `--verbose` | whether the usage is read by itself, for its history |
 | `usage.recording.interval` | text | `--verbose` | how often |
 | `usage.recording.last_record_at` | time or null | `--verbose` | when it was last read so; null before the first time |
+| `usage.recording.not_read` | list of text | `--verbose` | the names of the fields of this object that could not be read |
 | `usage.not_read` | list of text | `--verbose` | the names of the fields of this object that could not be read |
 | `backup` | object | `--verbose` | the backups |
 | `backup.destination` | text or null | `--verbose` | the folder that backups go to; null when they are off |
@@ -1274,7 +1275,7 @@ What belongs to one part of nestbox stands in one object. With `--verbose` it is
 | `limits` | list | `--verbose` | the marked limits that hold on this host |
 | `limits[].name` | text | `--verbose` | its name; docs/limits.md lists them all |
 | `limits[].text` | text | `--verbose` | the rule and what holds instead |
-| `sources` | object of object | `--verbose` | where each value was read from (source) and when (read_at), by its path: summary, inbox, or folders.\<name>.state for a folder's; a member of an object that was read apart from the rest has its own, as inbox.blocked |
+| `sources` | object of object | `--verbose` | where each value was read from (source) and when (read_at), by its path: summary, inbox, folders.\<name>.state for a folder's, or extensions.services.\<name>.state for a service's; a member of an object that was read apart from the rest has its own, as inbox.blocked |
 
 ## `nestbox time --json`
 

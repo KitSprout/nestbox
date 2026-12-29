@@ -111,6 +111,10 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	if !m.lastRecordAt.IsZero() {
 		last = m.lastRecordAt.UTC()
 	}
+	unread := []string{}
+	if last == nil && m.unloaded {
+		unread = append(unread, "last_record_at")
+	}
 	b.Host("usage.recording", map[string]any{"on": keyRecord.Get(m.c.Settings()),
-		"interval": textfmt.Duration(m.interval()), "last_record_at": last}, "usage settings and recorded readings")
+		"interval": textfmt.Duration(m.interval()), "last_record_at": last, "not_read": unread}, "usage settings and recorded readings")
 }

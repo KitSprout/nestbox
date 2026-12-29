@@ -1,4 +1,4 @@
-studio  online  nestbox 1.0.0  Claude Code unavailable  login invalid  keeper unknown  zone +00:00
+studio  online  nestbox 1.0.0  Claude Code unavailable  login invalid  keeper unknown  inbox unknown  extensions unknown  zone +00:00
 
 Host, read 2026-12-31 09:30
   keeper:              unknown
@@ -10,12 +10,13 @@ Host, read 2026-12-31 09:30
   entry_sender_only:   yes
   extension_problem:   unknown
   inbox:               unknown
+  late_reports:        unknown
   link:                ours: /srv/bin/nestbox
   logins:              invalid, expiry unknown
   nestbox_update:      auto; last check failed; last check 2026-12-31 09:00; checks failing
   start_at_boot:       not checked, started by the platform
   usage_recording:     off
-  2 values at their normal state are not shown.
+  1 value at its normal state is not shown.
 
 entry, read 2026-12-31 09:30
   state:     unknown
@@ -31,3 +32,5 @@ post  starting  0  unknown  unknown  /srv/data/nestbox/logs/services/extension/p
 --- standard error
 
 1 limit applies; run 'nestbox status --json --verbose' to list them.
+The open events could not be read.
+The pending changes could not be read.

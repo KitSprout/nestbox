@@ -31,7 +31,7 @@ type jsonForm struct {
 	Install    installForm          `json:"install" doc:"how nestbox is installed on this host"`
 	Resources  resourcesForm        `json:"resources" doc:"what is measured of this host"`
 	Limits     []limit              `json:"limits" doc:"the marked limits that hold on this host"`
-	Sources    map[string]Source    `json:"sources" doc:"where each value was read from (source) and when (read_at), by its path: summary, inbox, or folders.<name>.state for a folder's; a member of an object that was read apart from the rest has its own, as inbox.blocked"`
+	Sources    map[string]Source    `json:"sources" doc:"where each value was read from (source) and when (read_at), by its path: summary, inbox, folders.<name>.state for a folder's, or extensions.services.<name>.state for a service's; a member of an object that was read apart from the rest has its own, as inbox.blocked"`
 }
 
 type keeperForm struct {
@@ -89,6 +89,7 @@ type usageForm struct {
 		On           bool       `json:"on" doc:"whether the usage is read by itself, for its history"`
 		Interval     string     `json:"interval" doc:"how often"`
 		LastRecordAt *time.Time `json:"last_record_at" doc:"when it was last read so; null before the first time"`
+		NotRead      []string   `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 	} `json:"recording" doc:"the usage history"`
 	NotRead []string `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 }
@@ -137,7 +138,7 @@ type folderForm struct {
 	NeedsRestart       bool          `json:"needs_restart" doc:"whether a change waits for its restart"`
 	OtherAccount       bool          `json:"other_account" doc:"whether its service was started under another account than the one in use, which it takes with a restart"`
 	PendingAction      *waitForm     `json:"pending_action" doc:"what waits until the folder is idle"`
-	SettingsRolledBack bool          `json:"settings_rolled_back" doc:"whether its service went back to the start options before, the new ones having failed"`
+	SettingsRolledBack *bool         `json:"settings_rolled_back" doc:"whether its service went back to the start options before, the new ones having failed"`
 	ServedElsewhere    *serverForm   `json:"served_elsewhere" doc:"a Remote Control server that nestbox did not start and that runs in the folder too"`
 	LastRestart        *restartForm  `json:"last_restart" doc:"its last restart"`
 	Expires            *expiryForm   `json:"expires" doc:"its expiry"`
@@ -208,7 +209,7 @@ var verboseFields = []string{
 
 // looseObjects are the objects to which a module can give a member that the form does not
 // have; --verbose shows it as it is.
-var looseObjects = []string{"", "folders", "claude_code", "inbox", "extensions", "changes", "usage", "backup", "install", "resources"}
+var looseObjects = []string{"", "folders", "nestbox", "claude_code", "keeper", "logins", "inbox", "extensions", "changes", "usage", "backup", "install", "resources"}
 
 // answer makes of the status document the value the form describes: the host's values
 // beside the folders and the events, and where all were read.

@@ -332,7 +332,8 @@
     "recording": {
       "on": true,
       "interval": "10m",
-      "last_record_at": "2026-12-31T09:20:00Z"
+      "last_record_at": "2026-12-31T09:20:00Z",
+      "not_read": []
     },
     "not_read": []
   },

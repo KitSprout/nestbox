@@ -1107,3 +1107,14 @@ func TestWhatWasNotMeasuredYetIsNoneAndNotUnread(t *testing.T) {
 	r.h.Advance(2 * time.Minute)
 	look("after it", true)
 }
+
+func TestAFolderOfClaudeCodesFilesThatCannotBeReadIsNamed(t *testing.T) {
+	r := newRig(t, rigOpts{before: func(lay layout.Layout) {
+		if err := errors.Join(os.RemoveAll(lay.ConfigDir), os.MkdirAll(filepath.Dir(lay.ConfigDir), 0o700), os.WriteFile(lay.ConfigDir, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	if v := r.status().Host["resources.claude_logs_outside"]; v.Value != nil || !v.Unread {
+		t.Errorf("%+v", v)
+	}
+}

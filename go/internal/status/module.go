@@ -30,6 +30,11 @@ const Name = "status"
 //nestbox:fixed status_write_interval
 const writeInterval = 30 * time.Second
 
+// lookWait is how long an answer waits at most for the extensions to be looked at.
+//
+//nestbox:fixed status_look_wait
+const lookWait = 2 * time.Second
+
 // writeTimeout bounds one write of the file, which a worker makes.
 const writeTimeout = 10 * time.Second
 
@@ -219,10 +224,11 @@ func renderAck(reply json.RawMessage, out decl.Out) error {
 
 // Start registers the handlers and starts rewriting run/status.json.
 func (*Module) Start(c core.Core) error {
-	c.Handle(OpStatus, func(call *core.Call) { replyStatus(c, call) })
+	l := &looker{c: c}
+	c.Handle(OpStatus, func(call *core.Call) { replyStatus(c, l, call) })
 	c.Handle(OpEvents, func(call *core.Call) { listEvents(c, call) })
 	c.Handle(OpEventAck, func(call *core.Call) { ackEvent(c, call) })
-	w := &writer{c: c, form: decl.PublicForms(c.Declarations())[OpStatus], last: map[string]string{}}
+	w := &writer{c: c, look: l, form: decl.PublicForms(c.Declarations())[OpStatus], last: map[string]string{}}
 	c.At(c.Now(), core.Report, "status.write", w.run)
 	return nil
 }
@@ -231,29 +237,63 @@ func (*Module) Start(c core.Core) error {
 // it shows as it is: the default text, or with verbose the full one. The
 // terminal gets the document, and for the default view the text made from it
 // beside it. A folder that is named limits the document and the text to it.
-func replyStatus(c core.Core, call *core.Call) {
+func replyStatus(c core.Core, l *looker, call *core.Call) {
 	var a StatusArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
 		return
 	}
 	call.Later()
-	look(c, func() {
+	l.look(func() {
 		// Which account is in use decides what it says, and the login can have changed since
 		// it was last read.
 		records.WithLogin(c, call, func() { answerStatus(c, call, a) })
 	})
 }
 
-// look has the extensions looked at, whose state is read from their files, and then calls
-// then.
-func look(c core.Core, then func()) {
-	x := core.Extensions(c)
-	if x == nil {
+// looker has the extensions looked at, whose state is read from their files, once at a
+// time: a folder of the user's can hang with the disk it lies on.
+type looker struct {
+	c     core.Core
+	under bool // a look is under way
+	hangs bool // and somebody waited for it in vain
+	wait  []func()
+}
+
+// look calls then once the extensions were looked at, or after lookWait, or at once while
+// a look hangs: the status has what was found last then.
+func (l *looker) look(then func()) {
+	x := core.Extensions(l.c)
+	if x == nil || l.hangs {
 		then()
 		return
 	}
-	x.Listed("", func([]extension.Listed, error) { then() })
+	once := false
+	first := func() {
+		if !once {
+			once = true
+			then()
+		}
+	}
+	l.wait = append(l.wait, first)
+	l.c.At(l.c.Now().Add(lookWait), core.Report, "status.look", func() {
+		if !once {
+			l.hangs = l.under
+			l.c.Log().Warn("status.look", "extensions_silent", "the extensions could not be looked at in time")
+			first()
+		}
+	})
+	if l.under {
+		return
+	}
+	l.under = true
+	x.Listed("", func([]extension.Listed, error) {
+		waiting := l.wait
+		l.under, l.hangs, l.wait = false, false, nil
+		for _, f := range waiting {
+			f()
+		}
+	})
 }
 
 // answerStatus answers with the status as it is now.
@@ -343,6 +383,7 @@ func ackEvent(c core.Core, call *core.Call) {
 // writer rewrites run/status.json and records the changes of the states.
 type writer struct {
 	c    core.Core
+	look *looker
 	form decl.Command      // of nestbox status
 	last map[string]string // "host" and each folder: the state last recorded
 }
@@ -364,7 +405,7 @@ func (w *writer) run() {
 			})
 	}
 	// The file does not wait for the extensions' files: it has what was found last.
-	look(c, func() {})
+	w.look.look(func() {})
 	c.At(c.Now().Add(writeInterval), core.Report, "status.write", w.run)
 }
 

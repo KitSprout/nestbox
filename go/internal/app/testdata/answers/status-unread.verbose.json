@@ -79,7 +79,7 @@
   },
   "extensions": {
     "problem": null,
-    "late_reports": [],
+    "late_reports": null,
     "services": [
       {
         "name": "post",
@@ -97,6 +97,7 @@
       }
     ],
     "not_read": [
+      "late_reports",
       "problem"
     ]
   },
@@ -147,7 +148,8 @@
     "recording": {
       "on": false,
       "interval": "10m",
-      "last_record_at": null
+      "last_record_at": null,
+      "not_read": []
     },
     "not_read": []
   },

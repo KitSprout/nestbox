@@ -246,3 +246,35 @@ func TestTheStatusFileIsNeverHalfWritten(t *testing.T) {
 		t.Errorf("zone %v", now["zone"])
 	}
 }
+
+// One folder that was named has its own row, in the short and in the full text; the
+// changes that wait and what could not be read of the host are not its.
+func TestTheTextOfOneFolderLeavesOutTheChangesThatWait(t *testing.T) {
+	give := &feature{name: "changes", parts: []statusdoc.Contributor{func(b *statusdoc.Builder) { b.Host("changes.pending", 2, "a") }}}
+	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, give)
+	c, _ := statusForm(t)
+	for _, one := range []bool{false, true} {
+		for _, verbose := range []bool{false, true} {
+			a := status.StatusArgs{Verbose: verbose}
+			if one {
+				a.Folder = "web"
+			}
+			var b strings.Builder
+			if err := c.Render(h.Call(coretest.Terminal(), false, status.OpStatus, a).Data, textfmt.New(&b, textfmt.Plain, 0)); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(b.String(), "2 pending changes"); got == one {
+				t.Errorf("one folder %v, verbose %v:\n%s", one, verbose, b.String())
+			}
+		}
+	}
+}
+
+func TestTheFullTextNamesTheVersionThatWasRefusedWhereItIsTheOneInUse(t *testing.T) {
+	d := fullDoc(t)
+	cc := in(d, "claude_code")
+	cc["mode"], cc["version"], cc["outcome"], cc["reason"] = "auto", "2.1.338", "refused", "below_minimum"
+	if text := status.Text(d, time.UTC); !strings.Contains(text, "latest; 2.1.338 refused: below") {
+		t.Errorf("the text:\n%s", text)
+	}
+}

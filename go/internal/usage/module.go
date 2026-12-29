@@ -78,6 +78,8 @@ type Module struct {
 	// lastFailure is the reason and account of the newest interval reading when
 	// it failed, "" when it read or there is none.
 	lastFailure string
+	// unloaded says that the readings of earlier wardens could not be read.
+	unloaded bool
 }
 
 // waiter is a query that waits for the read under way.
@@ -133,6 +135,7 @@ func (m *Module) Start(c core.Core) error {
 	err := c.Tx(func(tx *store.Tx) (err error) { last, found, err = newestRecorded(tx); return })
 	if err != nil {
 		c.Log().WarnErr("usage.start", logx.Code(err, "db_read"), "the recorded usage could not be read")
+		m.unloaded = true
 	}
 	if found {
 		m.lastRecordAt, m.lastFailure = last.ReadAt, failureOf(last)

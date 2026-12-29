@@ -935,7 +935,7 @@ func (m *Module) saveApply(folder string, ap apply) {
 // loadRolledBack reads the folders whose start options are fallen back, so a
 // warden restart keeps the mark until new start options come online.
 func (m *Module) loadRolledBack() {
-	_ = m.c.Tx(func(tx *store.Tx) error {
+	err := m.c.Tx(func(tx *store.Tx) error {
 		q, err := tx.Query(`SELECT folder, at FROM changes_fallen`)
 		if err != nil {
 			return err
@@ -951,6 +951,9 @@ func (m *Module) loadRolledBack() {
 		}
 		return q.Err()
 	})
+	if m.rolledBackUnread = err != nil; err != nil {
+		m.c.Log().WarnErr("changes.fallen", logx.Code(err, "db_read"), "which folders' start options fell back could not be read")
+	}
 }
 
 // status gives host.changes, and folder.settings_rolled_back for a folder whose start
@@ -964,7 +967,9 @@ func (m *Module) status(b *statusdoc.Builder) {
 		b.Host(pending, n, source)
 	}
 	for _, f := range m.c.Facts().Folders() {
-		if _, ok := m.rolledBack[f]; !ok {
+		if _, ok := m.rolledBack[f]; !ok && m.rolledBackUnread {
+			b.UnreadFolder(f, "settings_rolled_back", "the start options' fall-back", b.Now())
+		} else if !ok {
 			b.Folder(f, "settings_rolled_back", false, "the start options' fall-back")
 		}
 	}

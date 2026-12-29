@@ -42,8 +42,9 @@
   },
   "extensions": {
     "problem": null,
-    "late_reports": [],
+    "late_reports": null,
     "not_read": [
+      "late_reports",
       "problem"
     ]
   },

@@ -32,6 +32,8 @@ type DefaultModel struct {
 	Folders []FolderSummary
 	Events  []HostEvent
 	Pending int
+	// Unread are the lines about what could not be read of the events and the changes.
+	Unread []string
 	// One says the model is of one folder named: no event table and no
 	// hint line.
 	One bool
@@ -66,6 +68,8 @@ type DefaultView struct {
 	ToDo string `json:"todo,omitempty"`
 	// Changes is the line saying how many changes wait for the user.
 	Changes string `json:"changes,omitempty"`
+	// Unread says what could not be read of the events and the changes.
+	Unread []string `json:"unread,omitempty"`
 }
 
 // toDoLine is printed when the view shows any event: each event's full text and what to do are in the events list.
@@ -82,10 +86,10 @@ func BuildDefault(d Doc, zone *time.Location, only string) DefaultView {
 func DefaultOf(d Doc, only string) (DefaultModel, time.Time) {
 	d = plain(d)
 	at, _ := timeOf(d.Host["observed_at"])
-	m := DefaultModel{Host: hostLine(d), Folders: folderRows(d, only), Pending: pendingChanges(d)}
+	m := DefaultModel{Host: hostLine(d), Folders: folderRows(d, only), Pending: pendingChanges(d), Unread: unreadLines(d)}
 	if only != "" {
 		// One folder: the host line and that folder's row only.
-		m.Pending, m.One = 0, true
+		m.Pending, m.Unread, m.One = 0, nil, true
 		return m, at
 	}
 	for _, e := range d.Events {
@@ -120,8 +124,19 @@ func (m DefaultModel) View(zone *time.Location, zoneName string) DefaultView {
 	if shown && !m.One {
 		v.ToDo = toDoLine
 	}
-	v.Changes = changesLine(m.Pending)
+	v.Changes, v.Unread = changesLine(m.Pending), m.Unread
 	return v
+}
+
+// unreadLines say that the open events or the pending changes could not be read.
+func unreadLines(d Doc) (out []string) {
+	if d.EventsUnread {
+		out = append(out, "The open events could not be read.")
+	}
+	if unread(obj(jsonShape(d.Host["changes"])), "pending") {
+		out = append(out, "The pending changes could not be read.")
+	}
+	return out
 }
 
 // changesLine says how many changes wait for the user; "" for none.
@@ -150,6 +165,9 @@ func (v DefaultView) Write(out decl.Out) {
 	}
 	if v.Changes != "" {
 		out.Hint(v.Changes)
+	}
+	for _, line := range v.Unread {
+		out.Hint(line)
 	}
 }
 
@@ -213,19 +231,24 @@ func hostLine(d Doc) string {
 	if k := obj(m["keeper"]); k == nil || str(k["state"]) == Unknown {
 		parts = append(parts, "keeper "+unknownFrom(d, "keeper"))
 	}
-	inbox := obj(m["inbox"])
+	inbox, extensions := obj(m["inbox"]), obj(m["extensions"])
+	if unread(inbox, "unclaimed") || unread(inbox, "failed") {
+		parts = append(parts, "inbox "+unknownFrom(d, "inbox.unclaimed"))
+	}
 	if n := count(inbox["unclaimed"]); n > 0 {
 		parts = append(parts, fmt.Sprintf("unclaimed %d", n))
 	}
 	if n := count(inbox["failed"]); n > 0 {
 		parts = append(parts, fmt.Sprintf("failed messages %d", n))
 	}
-	extensions := obj(m["extensions"])
 	if n := count(extensions["late_reports"]); n > 0 {
 		parts = append(parts, fmt.Sprintf("late reports %d", n))
 	}
 	if names := texts(extensions["problem"]); len(names) > 0 {
 		parts = append(parts, "extension problem: "+strings.Join(names, ", "))
+	}
+	if unread(extensions, "problem") || unread(extensions, "late_reports") {
+		parts = append(parts, "extensions "+unknownFrom(d, "extensions.problem"))
 	}
 	return strings.Join(parts, "  ")
 }
