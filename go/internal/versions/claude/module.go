@@ -91,7 +91,8 @@ var (
 			"If its work can stop, run 'nestbox restart {folder} --now' to switch now."),
 		events.Says(waitsBoth, "Busy, so its switch to Claude Code {version} and its restart onto the new nestbox version wait.",
 			"If its work can stop, run 'nestbox restart {folder} --now' to switch now."),
-		events.Doc("A folder has been busy so long that its switch to a new Claude Code version or to the new nestbox plugin still waits; it closes once switched. nestbox restart <name> alone waits for the folder to be idle again, so use --now when the work can stop."))
+		events.Says(formNotRestarted, "Its switch to Claude Code {version} waits, since its service could not be restarted.", "See 'nestbox status {folder}'."),
+		events.Doc("A folder has been busy, or its service could not be restarted, for so long that its switch to a new Claude Code version or to the new nestbox plugin still waits; it closes once switched. nestbox restart <name> alone waits for the folder to be idle again, so use --now when the work can stop."))
 	codeCheckFailed = events.Define("claude_check_failed", events.Action, events.Brief("Claude Code update failing"),
 		events.Says("", "No successful Claude Code update check since {since:time}.", "Check the connection to downloads.claude.ai."),
 		events.Says(formBadRelease, "Claude Code {version} was not used because its release content is wrong.",
