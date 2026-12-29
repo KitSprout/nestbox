@@ -315,21 +315,9 @@
     "en": "The values a folder and the entry have when they set none of their own.",
     "to": "資料夾與入口沒有自己的設定時使用的值。"
   },
-  "defaults.subscribe/doc": {
-    "en": "The host default of folder.subscribe: what is brought into sessions. Empty: nothing.",
-    "to": "folder.subscribe 的主機預設值：哪些內容會送進對話。空白表示都不送。"
-  },
-  "defaults.subscribe/details/1": {
-    "en": "It counts for the entry and for every folder without a value of its own. `folder.subscribe` says what a list may hold.",
-    "to": "適用於入口，以及沒有自行設定的每個資料夾。清單可以包含的內容，請看 `folder.subscribe` 的說明。"
-  },
   "values/a list of words or tables": {
     "en": "a list of words or tables",
     "to": "單字或表格的清單"
-  },
-  "defaults.subscribe/examples/1": {
-    "en": "Bring messages into the sessions of every folder.",
-    "to": "讓訊息送進每個資料夾的對話。"
   },
   "defaults.capacity/doc": {
     "en": "The host default of --capacity, the most sessions a service runs at once; unset: Claude Code's own.",
@@ -398,18 +386,6 @@
   "entry.backup.exclude/examples/1": {
     "en": "Leave the entry's sessions out of the backups.",
     "to": "備份時排除入口的對話。"
-  },
-  "entry.subscribe/doc": {
-    "en": "The entry's subscriptions, as folder.subscribe.",
-    "to": "入口的訂閱，寫法與 folder.subscribe 相同。"
-  },
-  "entry.subscribe/details/1": {
-    "en": "`folder.subscribe` says what a list may hold.",
-    "to": "清單可以包含的內容，請看 `folder.subscribe` 的說明。"
-  },
-  "entry.subscribe/examples/1": {
-    "en": "Bring the entry's messages into it, and tell a new session of open events.",
-    "to": "把入口的訊息送進對話，並讓新對話知道有哪些未關閉的事件。"
   },
   "entry.permission_mode/doc": {
     "en": "The entry's permission mode, as folder.permission_mode.",
@@ -480,8 +456,8 @@
     "to": "啟動入口的服務時，多加一個選項。"
   },
   "entry.sender_only/doc": {
-    "en": "On: what the entry's subscriptions bring in from other sessions is given as senders and counts; content only when asked.",
-    "to": "開啟時，入口訂閱收到的其他對話內容，只提供寄件者與數量；要求時才提供內容。"
+    "en": "On: what comes into the entry by itself is given as senders and counts; content only when asked.",
+    "to": "開啟時，自行送進入口的內容只提供寄件者與數量；要求時才提供內容。"
   },
   "entry.sender_only/details/1": {
     "en": "The entry can change the setup, so this keeps the text of other sessions out of it until it is asked for.",
@@ -506,34 +482,6 @@
   "folder/about": {
     "en": "One folder's own values. Set them with `--folder <name>`.",
     "to": "單一資料夾自己的值。用 `--folder <name>` 設定。"
-  },
-  "folder.subscribe/doc": {
-    "en": "A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, at, when, every and do.",
-    "to": "資料夾的訂閱：用單字 direct、messages 與 events，或含有 kind、from、label、code、at、when、every 與 do 的表格。"
-  },
-  "folder.subscribe/details/1": {
-    "en": "`direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at your next turn there. A turn that a subagent's report or another session's message starts brings nothing in. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.",
-    "to": "`direct` 送進直接寄給對話的訊息，`messages` 還包括寄給所屬資料夾的訊息，全文在你下次在那裡說話時送進去。由 subagent 的回報或其他對話的訊息開始的回合，不會送進任何訊息。`events` 用一行告訴新對話有哪些未關閉的事件。送進去的內容會占用對話的上下文。"
-  },
-  "folder.subscribe/details/2": {
-    "en": "A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default), `start` (a new session), `auto` or `ask`. `do` is `deliver` (in full, the default) or `notice` (one line).",
-    "to": "用表格可以選得更細。`kind`（message、reply 或 event）、`from`（資料夾或對話）、`label` 與 `code`（事件的代碼）用來縮小範圍。`when` 是 `turn`（你下次說話時，預設值）、`start`（新對話開始時）、`auto` 或 `ask`。`do` 是 `deliver`（全文，預設值）或 `notice`（一行通知）。"
-  },
-  "folder.subscribe/details/3": {
-    "en": "With `auto` an idle conversation of the folder gets the messages in a turn of its own once you have not spoken there for `inbox.automatic_after`; with `ask` it asks you first whether to bring them in. `every` (`15m`, `30m` or `1h`, counted from midnight) gathers them until then; without it they come at once. In a folder at most one such turn runs at a time and 20 start in an hour. Replies and messages sent as information only start nothing. With no conversation open, or past those limits, they come in at your next turn. Each such turn or question spends one turn of usage. Where permission questions are skipped they work from the service's next start, as `inbox.waiting_notice_after` describes.",
-    "to": "`auto` 是在你已經 `inbox.automatic_after` 沒有在該資料夾說話後，由資料夾裡一個閒置的對話以自己的回合接收訊息；`ask` 是先詢問你是否要送進來。`every`（`15m`、`30m` 或 `1h`，從午夜起算）把訊息累積到那個時間點再一起送；沒有指定時立即送。一個資料夾同時最多只有一個這種回合，一小時內最多開始 20 個。回覆，以及寄件者標為僅供參考的訊息，不會開始任何回合。沒有對話開著，或超過這些上限時，訊息在你下次說話時送進去。每個這種回合或詢問都會用掉一個回合的用量。在略過權限詢問的資料夾，要等服務下次啟動後才會生效，說明見 `inbox.waiting_notice_after`。"
-  },
-  "folder.subscribe/examples/1": {
-    "en": "Bring the messages for a folder and its sessions into them.",
-    "to": "把寄給資料夾與其中對話的訊息送進對話。"
-  },
-  "folder.subscribe/examples/2": {
-    "en": "Bring a folder's messages in, those from docs only after 18:00.",
-    "to": "把寄給資料夾的訊息送進對話，來自 docs 的要等到 18:00 之後。"
-  },
-  "folder.subscribe/examples/3": {
-    "en": "Give each new session the text of one event while it is open.",
-    "to": "某個事件未關閉時，把它的內容提供給每個新對話。"
   },
   "folder.short/doc": {
     "en": "The folder's short name, fixed once chosen; a direct edit never changes it.",
@@ -779,49 +727,17 @@
     "en": "Delete ended messages after a week.",
     "to": "已結束的訊息在一週後刪除。"
   },
-  "inbox.claim_warn_after/doc": {
-    "en": "A message that a session has had this long, in a turn that has not ended, is counted in status.",
-    "to": "對話收下訊息的那一回合這麼久仍未結束，就計入狀態。"
-  },
-  "inbox.claim_warn_after/details/1": {
-    "en": "The count shows work that was taken up and hangs, at a permission question for example. `nestbox status` shows it.",
-    "to": "這個數字代表已經開始、但停住的工作，例如停在權限詢問。`nestbox status` 會顯示它。"
-  },
-  "inbox.claim_warn_after/examples/1": {
-    "en": "Count such a message after six hours.",
-    "to": "超過六小時就計入。"
-  },
   "inbox.unread_warn_after/doc": {
-    "en": "A message unread this long is counted in status, without its sender or content.",
-    "to": "訊息這麼久沒有讀，就計入狀態，不顯示寄件者與內容。"
+    "en": "A message that has waited this long for its session counts as unclaimed, in the list and in status.",
+    "to": "訊息等它的對話超過這段時間，就在清單與狀態裡算作 unclaimed。"
   },
   "inbox.unread_warn_after/details/1": {
-    "en": "`nestbox status` shows the count.",
-    "to": "`nestbox status` 會顯示這個數字。"
+    "en": "It still comes in as its delivery item says. A message that no session is certain for counts at once. `nestbox status` shows the count, without sender or content.",
+    "to": "它仍然會依送達項目送進對話。沒有確定對話的訊息立即計入。`nestbox status` 會顯示數量，不含寄件者與內容。"
   },
   "inbox.unread_warn_after/examples/1": {
-    "en": "Count an unread message only after three days.",
-    "to": "訊息超過三天沒讀才計入。"
-  },
-  "inbox.waiting_notice_after/doc": {
-    "en": "When a subscribed message waits and you have not spoken there for this long, an open conversation asks whether to bring it in; off: never.",
-    "to": "有訂閱的訊息在等、而你已經這麼久沒有在那裡說話時，由一個開著的對話詢問是否要送進來；off 表示不詢問。"
-  },
-  "inbox.waiting_notice_after/details/1": {
-    "en": "An idle conversation shows a question with the number of messages, their senders and how long you have been silent, never their text, and does nothing before you answer. `Bring it in` brings them into that conversation, where they are handled. `Later` leaves them for your next turn, and you are not asked about them again. The question goes to the conversation the message is for, otherwise to the idle one of the folder with the smallest context, one question for a folder at a time. With no conversation open nothing is asked.",
-    "to": "閒置的對話會顯示一個問題，內容是訊息數量、寄件者，以及你多久沒有說話，不含訊息內文；你回答之前不做任何事。`Bring it in` 把訊息送進那個對話並在那裡處理。`Later` 留到你下次說話時，而且不再詢問同一批訊息。問題會出現在訊息指定的對話；沒有指定時，出現在該資料夾閒置且上下文最小的對話，一個資料夾一次只問一個。沒有對話開著就不詢問。"
-  },
-  "inbox.waiting_notice_after/details/2": {
-    "en": "It asks only about messages that `folder.subscribe` or `entry.subscribe` brings in in full at your next turn, and not about one that an item with `when` `auto` brings in by itself: that one waits for its own turn. A message held by `at` counts from its time on: with `1h` you are asked at 18:00 if you have not spoken in that folder for an hour. The setting counts for every folder that subscribes, day and night. Each question costs a turn that usually reads the conversation's whole context anew.",
-    "to": "只詢問 `folder.subscribe` 或 `entry.subscribe` 會在你下次說話時送進全文的訊息，不詢問 `when` 為 `auto` 的項目會自行送進來的訊息：那些訊息等自己的回合。用 `at` 保留的訊息從指定的時刻起算：設為 `1h` 時，如果你已經一小時沒有在該資料夾說話，18:00 就會詢問。這項設定適用於每個有訂閱的資料夾，不分日夜。每次詢問會用掉一個回合，通常要重新讀取該對話的全部上下文。"
-  },
-  "inbox.waiting_notice_after/details/3": {
-    "en": "In a folder whose permission mode is `bypassPermissions` Claude Code takes nestbox's line only with its setting `crossSessionInbound` at `accept`. nestbox sets that for such a service from its next start, as long as you have not set it yourself; messages that other sessions send there with Claude Code's own tools are then delivered too.",
-    "to": "資料夾的權限模式是 `bypassPermissions` 時，Claude Code 的設定 `crossSessionInbound` 必須是 `accept`，才會接受 Nestbox 送入的那一行。只要你沒有自行設定，Nestbox 會從這種服務下次啟動起設定它；其他對話用 Claude Code 自己的工具寄到那裡的訊息，從此也會送達。"
-  },
-  "inbox.waiting_notice_after/examples/1": {
-    "en": "Be asked about messages that wait once you have been silent for twelve hours.",
-    "to": "你十二小時沒有說話後，詢問是否處理等待中的訊息。"
+    "en": "Count such a message only after three days.",
+    "to": "這種訊息超過三天才計入。"
   },
   "limits/about": {
     "en": "The caps on nestbox's own logs, and the free disk and memory below which you are told.",
@@ -1263,28 +1179,68 @@
     "en": "While this is `true`, no folder it covers can come online, and the event `folder_needs_action` names the file. The example removes it from your user settings.",
     "to": "設為 `true` 時，受影響的資料夾都無法上線，事件 `folder_needs_action` 會指出是哪個檔案。下方的範例指令會把它從使用者設定移除。"
   },
-  "folder.subscribe/details/4": {
-    "en": "`at`, a time of day or a list of them in this host's local time, holds a message until the next of them after it arrives. It comes in at your next turn after that (with `when` `start`, in the next new session). The time itself starts nothing. Where several items match a message, the latest of their times counts.",
-    "to": "`at` 是一天中的時刻，或時刻的清單，以這台主機的當地時間計算：訊息到達後，等到下一個時刻才送。在那之後你下次在那裡說話時送進去（`when` 是 `start` 時，送進下一個新對話）。時刻到的當下不會有任何動作。同一則訊息符合好幾項時，以最晚的時刻為準。"
+  "defaults.deliver/doc": {
+    "en": "The host default of folder.deliver, and the list for messages that belong to no folder. Empty: nothing comes in by itself.",
+    "to": "folder.deliver 的主機預設值，也是不屬於任何資料夾的訊息所用的清單。空白表示不會自行送進任何訊息。"
   },
-  "folder.subscribe/examples/4": {
-    "en": "Bring an extension's messages into an idle conversation by themselves, gathered every half hour.",
-    "to": "讓擴充功能的訊息自行送進閒置的對話，每半小時累積一次。"
+  "defaults.deliver/details/1": {
+    "en": "It counts for the entry and for every folder without a list of its own. `folder.deliver` says what a list may hold.",
+    "to": "適用於入口，以及沒有自己清單的每個資料夾。清單可以包含的內容，請看 `folder.deliver` 的說明。"
   },
-  "inbox.automatic_after/doc": {
-    "en": "How long you have not spoken in a folder before a subscription with when auto brings messages in by themselves; 0: no wait.",
-    "to": "你在資料夾裡多久沒有說話後，`when` 為 auto 的訂閱才會自行送進訊息；0 表示不等待。"
+  "values/a list of tables with from, to, kind, label, way, content, timing and session": {
+    "en": "a list of tables with from, to, kind, label, way, content, timing and session",
+    "to": "表格清單，欄位有 from、to、kind、label、way、content、timing 與 session"
   },
-  "inbox.automatic_after/details/1": {
-    "en": "An idle conversation of the folder then gets what waits in a turn of its own, so nothing comes in while you work there. A conversation in a turn gets it after that turn. With no conversation open it waits for your next turn.",
-    "to": "之後由資料夾裡一個閒置的對話以自己的回合接收等待中的訊息，所以你在那裡工作時不會有訊息送進來。正在進行回合的對話會在那個回合結束後接收。沒有對話開著時，等到你下次說話。"
+  "defaults.deliver/examples/1": {
+    "en": "Bring messages sent to a session into it when you next speak there.",
+    "to": "你下次在對話裡說話時，把寄給那個對話的訊息送進去。"
   },
-  "inbox.automatic_after/examples/1": {
-    "en": "Bring such messages in as soon as a conversation is idle.",
-    "to": "對話一閒置就送進這類訊息。"
+  "defaults.deliver/examples/2": {
+    "en": "Bring an extension's messages into one session as they arrive, those for no folder too.",
+    "to": "擴充功能的訊息一到就送進同一個對話，不屬於任何資料夾的也一樣。"
   },
-  "inbox.automatic_after/examples/2": {
-    "en": "Wait until you have not spoken in the folder for half an hour.",
-    "to": "等到你半小時沒有在該資料夾說話才送。"
+  "entry.deliver/doc": {
+    "en": "The entry's delivery list, as folder.deliver.",
+    "to": "入口的送達清單，寫法與 folder.deliver 相同。"
+  },
+  "entry.deliver/details/1": {
+    "en": "`folder.deliver` says what a list may hold.",
+    "to": "清單可以包含的內容，請看 `folder.deliver` 的說明。"
+  },
+  "entry.deliver/examples/1": {
+    "en": "Bring the messages sent to a session of the entry into it.",
+    "to": "把寄給入口某個對話的訊息送進那個對話。"
+  },
+  "folder.deliver/doc": {
+    "en": "A folder's delivery list: which messages come into which session, how and when; the first item that matches a message decides.",
+    "to": "資料夾的送達清單：哪些訊息送進哪個對話、怎麼送、什麼時候送；由第一個符合訊息的項目決定。"
+  },
+  "folder.deliver/details/1": {
+    "en": "A message comes only into a session that is certain for it: the one it was sent to, for a reply the one that asked, else the one that the item names with `session`, such as `notes/3`. Any other waits in the inbox until a session is asked to read it.",
+    "to": "訊息只會送進確定的對話：它寄去的那個對話；回覆則是提問的對話；其他情況是項目用 `session` 指定的對話，例如 `notes/3`。沒有確定對話的訊息在收件夾裡等著，直到你請某個對話去讀。"
+  },
+  "folder.deliver/details/2": {
+    "en": "`from` (a folder, a session, `extension:<name>` or a target's address such as `person:<name>`), `to` (`me` or `group:<name>`), `kind` (`message` or `reply`) and `label` say which messages an item is for, each one value or a list; what is left out matches all. An item with `session` is for that session's messages and for those of no certain session.",
+    "to": "`from`（資料夾、對話、`extension:<name>`，或目標的位址，例如 `person:<name>`）、`to`（`me` 或 `group:<name>`）、`kind`（`message` 或 `reply`）與 `label` 說明項目適用於哪些訊息，每個都可以是一個值或一份清單；沒有寫的表示全部符合。有 `session` 的項目適用於寄給那個對話的訊息，以及沒有確定對話的訊息。"
+  },
+  "folder.deliver/details/3": {
+    "en": "`way` is `manual` (they wait until they are asked for, the default), `next_turn` (when you next speak there), `automatic` (as they arrive, in a turn of their own once the session is idle), `scheduled` (all together at the time of `timing`, `{at = \"18:00\"}`, with `days` where wanted, or `{every = \"30m\"}`) or `ask_first` (the session asks you as soon as it is idle). `automatic` and `scheduled` act without you, and each turn spends usage and reads the session's whole context. `content = \"one_line\"` gives one line with the number and the senders.",
+    "to": "`way` 可以是 `manual`（等到有人要求，預設值）、`next_turn`（你下次在那裡說話時）、`automatic`（一到就送，對話閒置後以自己的回合接收）、`scheduled`（到 `timing` 的時間一起送：`{at = \"18:00\"}`，需要時加上 `days`，或 `{every = \"30m\"}`），或 `ask_first`（對話一閒置就詢問你）。`automatic` 與 `scheduled` 不需要你就會執行，每個回合都會用掉用量，並讀取對話的整個上下文。`content = \"one_line\"` 只給一行，含數量與寄件者。"
+  },
+  "folder.deliver/details/4": {
+    "en": "Where permission questions are skipped, turns that nestbox begins need Claude Code's setting `crossSessionInbound` at `accept`, which nestbox sets for such a service from its next start while such an item is there.",
+    "to": "在略過權限詢問的資料夾，由 Nestbox 開始的回合需要 Claude Code 的設定 `crossSessionInbound` 是 `accept`；清單裡有這種項目時，Nestbox 會從服務下次啟動起設定它。"
+  },
+  "folder.deliver/examples/1": {
+    "en": "Bring each message into the session it was sent to when you next speak there.",
+    "to": "你下次在對話裡說話時，把寄給那個對話的每則訊息送進去。"
+  },
+  "folder.deliver/examples/2": {
+    "en": "Bring a folder's messages into one session as they arrive.",
+    "to": "某個資料夾的訊息一到就送進同一個對話。"
+  },
+  "folder.deliver/examples/3": {
+    "en": "Gather an extension's messages until six in the evening.",
+    "to": "把擴充功能的訊息累積到晚上六點。"
   }
 }

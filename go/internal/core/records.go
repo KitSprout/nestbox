@@ -16,7 +16,7 @@ import (
 
 // Reads of data one module keeps in its own tables that other modules need.
 // The owning module contributes the reader (SessionReader, FolderReader,
-// SubscriptionReader, TalkReader), so its tables' columns and state values stay its own: a
+// DeliveryReader, TalkReader), so its tables' columns and state values stay its own: a
 // change there is met by its own tests, and the readers' callers see only
 // the types below.
 
@@ -50,7 +50,10 @@ type AccountRead struct{ EmailHash, OrgHash string }
 
 // KnownFolder is a short name the folders module has given, listed or
 // retired, with its path.
-type KnownFolder struct{ Short, Path string }
+type KnownFolder struct {
+	Short, Path string
+	Retired     bool // the folder was removed; the name is never given again
+}
 
 // FolderRecords is what the folders module records beyond the settings:
 // every short name with its path, and every name the host has had,
@@ -70,10 +73,27 @@ func FolderReader(fn func(tx *store.Tx) (FolderRecords, error)) Part {
 	return Part{func(h *handle) { h.w.folderReader = fn }}
 }
 
-// SubscriptionReader contributes the reader of the items a session
-// subscribed to itself, beside its folder's.
-func SubscriptionReader(fn func(tx *store.Tx, session string) ([]any, error)) Part {
-	return Part{func(h *handle) { h.w.subscriptionReader = fn }}
+// Delivery is what is set to come into the sessions of a folder or of the entry.
+type Delivery struct {
+	Items []any // the list in effect, as the settings hold it; empty for none
+	// Turns says that nestbox begins turns there by itself, with a line of its own
+	// that the sessions have to take.
+	Turns bool
+}
+
+// DeliveryReader contributes the reader of what comes into a folder's sessions, by
+// the settings in force.
+func DeliveryReader(fn func(folder string) Delivery) Part {
+	return Part{func(h *handle) { h.w.deliveryReader = fn }}
+}
+
+// DeliveryOf is what is set to come into the sessions of the folder; nothing when no
+// module says.
+func DeliveryOf(c Core, folder string) Delivery {
+	if h, ok := c.(*handle); ok && h.w.deliveryReader != nil {
+		return h.w.deliveryReader(folder)
+	}
+	return Delivery{Items: []any{}}
 }
 
 // Talk is one of a folder's sessions as a conversation with the user.
@@ -100,7 +120,7 @@ func TalkReader(fn func(tx *store.Tx, folder string) ([]Talk, error)) Part {
 }
 
 // LineTaker contributes whether a session of a folder in the permission mode
-// takes a line from outside and can ask the user a question then.
+// takes a line from outside.
 func LineTaker(fn func(folder, mode string) bool) Part {
 	return Part{func(h *handle) { h.w.lineTaker = fn }}
 }
@@ -147,11 +167,16 @@ func WithLogin(c Core, call *Call, answer func()) {
 		}()
 		answer()
 	}
+	AfterLogin(c, answered)
+}
+
+// AfterLogin has then run once the login was read just now or waited for enough.
+func AfterLogin(c Core, then func()) {
 	if h, ok := c.(*handle); ok && h.w.loginReader != nil {
-		h.w.loginReader(answered)
-	} else {
-		answered()
+		h.w.loginReader(then)
+		return
 	}
+	then()
 }
 
 // BootReader contributes the read of whether nestbox starts at boot (WithBoot).
@@ -220,16 +245,6 @@ func Folders(c Core, tx *store.Tx) (FolderRecords, error) {
 	return recorded(c, tx, func(w *Warden) func(*store.Tx) (FolderRecords, error) { return w.folderReader })
 }
 
-// OwnSubscriptions reads the items a session subscribed to itself in tx; none
-// when no module keeps them.
-func OwnSubscriptions(c Core, tx *store.Tx, session string) ([]any, error) {
-	h, ok := c.(*handle)
-	if !ok || h.w.subscriptionReader == nil {
-		return nil, nil
-	}
-	return h.w.subscriptionReader(tx, session)
-}
-
 // Accounts reads every account the login was read as in tx.
 func Accounts(c Core, tx *store.Tx) ([]AccountRead, error) {
 	return recorded(c, tx, func(w *Warden) func(*store.Tx) ([]AccountRead, error) { return w.accountReader })
@@ -245,7 +260,7 @@ func Talks(c Core, tx *store.Tx, folder string) ([]Talk, error) {
 }
 
 // TakesLine reports whether a session of the folder in the permission mode, ""
-// when that is not known, takes a line from outside and can ask; it does when
+// when that is not known, takes a line from outside; it does when
 // no module says otherwise.
 func TakesLine(c Core, folder, mode string) bool {
 	h, ok := c.(*handle)

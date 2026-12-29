@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup/purging"
+	"nestbox/internal/setup/records"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -542,7 +543,7 @@ func (m *host) record(name, value string) {
 		m.t.Fatal(err)
 	}
 	defer db.Close()
-	if err := (records{db: db, clk: m.clk}).put(context.Background(), name, value); err != nil {
+	if err := (records.Table{DB: db, Clk: m.clk}).Put(context.Background(), name, value); err != nil {
 		m.t.Fatal(err)
 	}
 }

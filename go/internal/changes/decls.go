@@ -143,7 +143,7 @@ var commands = []decl.Command{
 			{Line: "nestbox settings set backup.destination ~/backups", Doc: "Change a setting that asks for confirmation.", Output: "settings-set"},
 			{Line: "nestbox settings set backup.schedule 03:00", Doc: "Change a setting that is applied at once.", Output: "settings-set-schedule"},
 			{Line: "nestbox settings set folder.capacity 4 --folder notes --now", Doc: "Change a start option of one folder and restart its service now."},
-			{Line: "nestbox settings set folder.subscribe --add messages --folder notes", Doc: "Bring the messages sent to a folder into its sessions."},
+			{Line: "nestbox settings set folder.deliver --add '{way = \"next_turn\"}' --folder notes", Doc: "Bring the messages sent to a session of a folder into it when you next speak there."},
 			{Line: "nestbox settings set usage.interval --remove", Doc: "Put a setting back to its default."},
 			{Line: "nestbox settings set --claude user model sonnet", Doc: "Set the model in your user settings."},
 			{Line: `nestbox settings set --claude local --folder notes permissions.allow --add "Bash(ls:*)" --add "Bash(cat:*)"`, Doc: "Allow several commands in one folder, as one change."},
@@ -238,6 +238,6 @@ func (m *Module) Declare(d *decl.Decl) {
 	d.Command(commands...)
 	d.Table("changes_snapshots", "changes_applies", "changes_fallen")
 	d.Migration(migrations...)
-	d.Converter(convert.Changes)
+	d.Converter(convert.Changes(m.former))
 	d.Limit(limits...)
 }

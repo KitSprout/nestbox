@@ -37,6 +37,7 @@ var (
 		`]?([A-Za-z_][A-Za-z0-9_]*)`)
 	// renamedAway is the name a table loses by that.
 	renamedAway = regexp.MustCompile(`(?i)\bALTER\s+TABLE\s+([A-Za-z_][A-Za-z0-9_]*)\s+RENAME\s+TO\b`)
+	dropTable   = regexp.MustCompile(`(?i)\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([A-Za-z_][A-Za-z0-9_]*)`)
 )
 
 // reservedAllowed says which declarations may be marked reserved (declared
@@ -490,7 +491,17 @@ func (s *defScan) migration(e *env, tm *typedModule, p *typedPackage, lit *ast.C
 	for _, at := range renamedAway.FindAllStringSubmatchIndex(sql, -1) {
 		renamedAt[sql[at[2]:at[3]]] = at[0]
 	}
-	for _, at := range append(createTable.FindAllStringSubmatchIndex(sql, -1), renameTable.FindAllStringSubmatchIndex(sql, -1)...) {
+	made := append(createTable.FindAllStringSubmatchIndex(sql, -1), renameTable.FindAllStringSubmatchIndex(sql, -1)...)
+	// One that an earlier migration of the package made and this one drops is gone. The
+	// migrations stand in their order.
+	for _, at := range dropTable.FindAllStringSubmatchIndex(sql, -1) {
+		name := sql[at[2]:at[3]]
+		s.created[name] = slices.DeleteFunc(s.created[name], func(entry string) bool { return strings.HasPrefix(entry, p.path+"|") })
+		if len(s.created[name]) == 0 {
+			delete(s.created, name)
+		}
+	}
+	for _, at := range made {
 		name := sql[at[2]:at[3]]
 		if later, ok := renamedAt[name]; ok && at[0] < later {
 			continue

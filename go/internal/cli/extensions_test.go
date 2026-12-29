@@ -49,7 +49,7 @@ func runExtension(t *testing.T, home string, args ...string) (code int, out, err
 	t.Helper()
 	var o, e strings.Builder
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	code = Run(console.Env{Decls: extensionDecls(), Client: listing{lay: lay}, Stdout: &o, Stderr: &e, Version: "0.3.0",
+	code = Run(console.Env{Decls: extensionDecls(), Client: listing{t: t, lay: lay}, Stdout: &o, Stderr: &e, Version: "0.3.0",
 		Layout: lay,
 		Getwd:  func() (string, error) { return home, nil }}, args)
 	return code, o.String(), e.String()
@@ -138,9 +138,9 @@ func TestExtensionsCheckReadsInterface2(t *testing.T) {
 func TestTheVerboseListNamesTheCapabilitiesPassedOver(t *testing.T) {
 	env := demo(t, nil)
 	home := env.Layout.Home
-	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["report"],
-		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "report": {"every": "6h", "run": ["sh"]}}`, nil)
-	const line = "feeds goes without report, which this version of nestbox does not run"
+	writeExtension(t, home, "feeds", `{"interface": 2, "name": "feeds", "version": "1.0.0", "brief": "b", "optional": ["health"],
+		"commands": [{"name": "list", "kind": "query", "brief": "b", "run": ["sh"]}], "health": {"run": ["sh"]}}`, nil)
+	const line = "feeds goes without health, which this version of nestbox does not run"
 	if err := coretest.SaveExtension(env.Layout, "feeds", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "feeds")}}); err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +454,7 @@ func TestAServiceAFolderGainsAfterItWasAddedRunsOnlyOnceAllowed(t *testing.T) {
 	}
 }
 
-func TestARemovalThatFailsHasTheServiceItStoppedStartedAgain(t *testing.T) {
+func TestARemovalWhoseFilesCannotBeDeletedSaysSoAndIsDoneLater(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes and reads where the mode forbids it")
 	}
@@ -469,11 +469,18 @@ func TestARemovalThatFailsHasTheServiceItStoppedStartedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = os.Chmod(dir, 0o700) }()
-	// Without nestbox running, the warden cannot be told: the note says the
-	// service follows once it runs, which it is told when it does.
-	code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "pinger")
-	if code != 1 || !strings.Contains(errOut, "pinger was not removed whole") ||
-		!strings.Contains(errOut, "The background service of pinger follows this change once nestbox runs") {
-		t.Errorf("remove: %d %q", code, errOut)
+	code, out, errOut := manage(env, []string{"y"}, "extensions", "remove", "pinger")
+	if code != 0 || errOut != "" || !strings.HasSuffix(out, "pinger was removed, and some of its files in ~/data/extensions/pinger could not be deleted yet; nestbox tries again.\n") {
+		t.Errorf("remove: %d %q %q", code, out, errOut)
+	}
+	if _, there := coretest.ExtensionRow(env.Layout, "pinger"); there {
+		t.Error("it is still installed")
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	changers[env.Layout.Data].Advance(time.Minute)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("its files stay: %v", err)
 	}
 }

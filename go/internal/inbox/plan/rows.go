@@ -207,6 +207,8 @@ func (p *Planner) ended(r Row, s *Session) (over, broken bool, at time.Time) {
 		return false, false, time.Time{}
 	case s.Opened:
 		return true, true, s.Stopped
+	case p.other(s.Account):
+		return false, false, time.Time{} // that it ended by the time alone counts for nothing meanwhile
 	case window.After(p.in.Now):
 		p.look(window)
 		return false, false, time.Time{}

@@ -52,7 +52,7 @@ func Declarations() []*decl.Decl { return programDecls() }
 func modules() []core.Module {
 	return []core.Module{
 		status.New(),
-		changes.New(changes.WithNeeds(launch.Needs, launch.Without)), // before folders: the confirmed copies are in force when it reads the list
+		changes.New(changes.WithNeeds(launch.Needs, launch.Without), changes.WithFormer(formerHost)), // before folders: the confirmed copies are in force when it reads the list
 		folders.New(),
 		bootfile.New(),
 		sessions.New(),

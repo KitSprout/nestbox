@@ -29,8 +29,8 @@ const (
 	probeItem = "livecheck.probe"
 	pingText  = "live-check-ping"
 	pongText  = "live-check-pong"
-	// mailText is the message turn 5 sends to the folder that subscribes;
-	// turn 6's prompt does not name it, so a session of that folder sees it
+	// mailText is the message turn 5 sends to a session of the folder mail;
+	// turn 6's prompt does not name it, so that session sees it
 	// only by the delivery at its turn's start.
 	mailText = "live-check-mail"
 	// turnPoll is how often a turn's wait reads the session list.
@@ -46,7 +46,7 @@ var turnPrompts = [7]string{
 	`Call the nestbox tool inbox_send with to "` + workName + `" and text "` + pingText + `", then stop.`,
 	`Call the nestbox tool inbox_list, read the message whose text is ` + pingText + ` with inbox_read, reply to it ` +
 		`with the inbox_reply tool and text "` + pongText + `", then stop.`,
-	`Call the nestbox tool inbox_send with to "` + mailName + `" and text "` + mailText + `", then stop.`,
+	`Call the nestbox tool inbox_send with to "` + mailName + `/1" and text "` + mailText + `", then stop.`,
 	`Without calling any tool, reply with the text of each nestbox inbox message given to you at the start of this turn, or "none".`,
 	`Call the nestbox tool inbox_send with to "` + extAddress + `" and text "` + jobText + `", then stop.`,
 }
@@ -106,13 +106,13 @@ func (l *live) turnSteps() []step {
 					workName+" has reply_to the message's id;",
 				"  "+l.p.Bin+" inbox --all lists both; without them the step fails with the session's last reply",
 				"check, with --model: "+l.p.Bin+" sessions <address> --json: the session's model names the model given")},
-		{name: "turn 5: " + workName + " sends a message to " + mailName, action: (*live).turnSendMail,
+		{name: "turn 5: " + workName + " sends a message to " + mailName + "/1", action: (*live).turnSendMail,
 			plan: append(wait(5, workName, "the same session of "+workName, "inbox --folder "+mailName+" --all --json holds "+mailText+" from that session"),
 				"check: "+l.p.Bin+" inbox --folder "+mailName+" --all --json: one message "+mailText+", unread (or read by a session, when turn 6",
 				"  was given before this check), from the session of "+workName+" of turn 4;",
 				"  "+l.p.Bin+" inbox --folder "+mailName+" --all lists it; without it the step fails with the session's last reply")},
-		{name: "turn 6: a session of " + mailName + " gets the message at its turn's start", action: (*live).turnDelivered,
-			plan: append(wait(6, mailName, "a session of "+mailName+" (a new one when none is listed)",
+		{name: "turn 6: the session " + mailName + "/1 gets the message at its turn's start", action: (*live).turnDelivered,
+			plan: append(wait(6, mailName, "the session "+mailName+"/1",
 				"the history of "+mailText+" in inbox --all --verbose --json has a delivered step by a session of "+mailName),
 				"check: "+l.p.Bin+" inbox --all --verbose --json: the message is read, read by that session, and its history has a delivered",
 				"  step by that session after the message was written and after the turn steps began (the hook brought it in at",

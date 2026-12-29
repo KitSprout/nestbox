@@ -244,20 +244,11 @@ The values a folder and the entry have when they set none of their own.
 
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `defaults.subscribe` | `[]` | a list of words or tables | host | A | The host default of folder.subscribe: what is brought into sessions. Empty: nothing. |
 | `defaults.capacity` | `unset` | a whole number, at least 1 | host | Cr | The host default of --capacity, the most sessions a service runs at once; unset: Claude Code's own. |
 | `defaults.spawn` | `unset` | `same-dir`, `worktree` or `session` | host | Cr | The host default of --spawn: same-dir, worktree or session; unset: Claude Code's own. |
 | `defaults.messaging.scope` | `"host"` | `host` or `folder` | host | C | The host default of folder.messaging.scope; the entry's sessions send under it. |
 | `defaults.messaging.scope_pairs` | `[]` | a list of words or tables | host | C | The host default of folder.messaging.scope_pairs. |
-
-### `defaults.subscribe`
-
-It counts for the entry and for every folder without a value of its own. `folder.subscribe` says what a list may hold.
-
-```console
-# Bring messages into the sessions of every folder.
-$ nestbox settings set defaults.subscribe '["messages"]'
-```
+| `defaults.deliver` | `[]` | a list of tables with from, to, kind, label, way, content, timing and session | host | A | The host default of folder.deliver, and the list for messages that belong to no folder. Empty: nothing comes in by itself. |
 
 ### `defaults.capacity`
 
@@ -295,30 +286,33 @@ Each item is a table with `to`, the folder that may be written to, and `from`, t
 $ nestbox settings set defaults.messaging.scope_pairs '[{from = "web", to = "docs"}]'
 ```
 
+### `defaults.deliver`
+
+It counts for the entry and for every folder without a list of its own. `folder.deliver` says what a list may hold.
+
+```console
+# Bring messages sent to a session into it when you next speak there.
+$ nestbox settings set defaults.deliver '[{way = "next_turn"}]'
+
+# Bring an extension's messages into one session as they arrive, those for no folder too.
+$ nestbox settings set defaults.deliver --add '{from = "extension:relay", way = "automatic", session = "notes/1"}'
+```
+
 ## entry
 
 The entry's own values: the session from which you set up folders in the Claude app.
 
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `entry.subscribe` | `[defaults]` | a list of words or tables | entry | A | The entry's subscriptions, as folder.subscribe. |
 | `entry.permission_mode` | `unset` | a permission mode of Claude Code | entry | Cr | The entry's permission mode, as folder.permission_mode. |
 | `entry.capacity` | `[defaults]` | a whole number, at least 1 | entry | Cr | The entry's --capacity. |
 | `entry.spawn` | `[defaults]` | `same-dir`, `worktree` or `session` | entry | Cr | The entry's --spawn. |
 | `entry.create_session` | `false` | `true` or `false` | entry | Cr | On: the entry's service opens a session of its own when it starts. Off: the entry starts with none. |
 | `entry.service.extra_flags` | `[]` | a list of texts | entry | Cr | The entry's other start options, as folder.service.extra_flags. |
 | `entry.backup.exclude` | `false` | `true` or `false` | entry | A | As folder.backup.exclude, for the entry. |
-| `entry.sender_only` | `false` | `true` or `false` | entry | A | On: what the entry's subscriptions bring in from other sessions is given as senders and counts; content only when asked. |
+| `entry.sender_only` | `false` | `true` or `false` | entry | A | On: what comes into the entry by itself is given as senders and counts; content only when asked. |
+| `entry.deliver` | `[defaults]` | a list of tables with from, to, kind, label, way, content, timing and session | entry | A | The entry's delivery list, as folder.deliver. |
 | `entry.peer_messages` | `"request"` | `request` or `data` | entry | A | As folder.peer_messages, for the messages the entry receives. |
-
-### `entry.subscribe`
-
-`folder.subscribe` says what a list may hold.
-
-```console
-# Bring the entry's messages into it, and tell a new session of open events.
-$ nestbox settings set entry.subscribe '["messages", "events"]'
-```
 
 ### `entry.permission_mode`
 
@@ -383,6 +377,15 @@ The entry can change the setup, so this keeps the text of other sessions out of 
 $ nestbox settings set entry.sender_only true
 ```
 
+### `entry.deliver`
+
+`folder.deliver` says what a list may hold.
+
+```console
+# Bring the messages sent to a session of the entry into it.
+$ nestbox settings set entry.deliver '[{way = "next_turn"}]'
+```
+
 ### `entry.peer_messages`
 
 ```console
@@ -396,7 +399,6 @@ One folder's own values. Set them with `--folder <name>`.
 
 | Key | Default | Values | Scope | Confirmation | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `folder.subscribe` | `[defaults]` | a list of words or tables | folder | A | A folder's subscriptions: the words direct, messages and events, or tables with kind, from, label, code, at, when, every and do. |
 | `folder.short` | `required` | text | folder | C | The folder's short name, fixed once chosen; a direct edit never changes it. |
 | `folder.path` | `required` | an absolute path | folder | C | The folder's path; a direct edit never changes it. |
 | `folder.state` | `"enabled"` | `enabled` or `disabled` | folder | Ci | Whether the folder's service runs: enabled or disabled. |
@@ -410,31 +412,8 @@ One folder's own values. Set them with `--folder <name>`.
 | `folder.backup.exclude` | `false` | `true` or `false` | folder | A | Leave the folder out of backups and summaries; its sessions are still listed. |
 | `folder.messaging.scope` | `[defaults]` | `host` or `folder` | folder | C | Where the folder's sessions may send: host, anywhere on this host; folder, only to their own folder, the entry and the scope pairs. |
 | `folder.messaging.scope_pairs` | `[defaults]` | a list of words or tables | folder | C | Extra {from, to} pairs of folders a folder restricted to itself may send between. |
+| `folder.deliver` | `[defaults]` | a list of tables with from, to, kind, label, way, content, timing and session | folder | A | A folder's delivery list: which messages come into which session, how and when; the first item that matches a message decides. |
 | `folder.peer_messages` | `"request"` | `request` or `data` | folder | A | How the folder's sessions are told to treat a message from another session: request, or data (information only). |
-
-### `folder.subscribe`
-
-`direct` brings in the messages sent to the session itself, `messages` also those sent to its folder, in full at your next turn there. A turn that a subagent's report or another session's message starts brings nothing in. `events` tells a new session in one line which events are open. What is brought in takes room in the session's context.
-
-A table chooses more closely. `kind` (message, reply or event), `from` (a folder or a session), `label` and `code` (of an event) narrow what counts. `when` is `turn` (your next turn, the default), `start` (a new session), `auto` or `ask`. `do` is `deliver` (in full, the default) or `notice` (one line).
-
-With `auto` an idle conversation of the folder gets the messages in a turn of its own once you have not spoken there for `inbox.automatic_after`; with `ask` it asks you first whether to bring them in. `every` (`15m`, `30m` or `1h`, counted from midnight) gathers them until then; without it they come at once. In a folder at most one such turn runs at a time and 20 start in an hour. Replies and messages sent as information only start nothing. With no conversation open, or past those limits, they come in at your next turn. Each such turn or question spends one turn of usage. Where permission questions are skipped they work from the service's next start, as `inbox.waiting_notice_after` describes.
-
-`at`, a time of day or a list of them in this host's local time, holds a message until the next of them after it arrives. It comes in at your next turn after that (with `when` `start`, in the next new session). The time itself starts nothing. Where several items match a message, the latest of their times counts.
-
-```console
-# Bring the messages for a folder and its sessions into them.
-$ nestbox settings set folder.subscribe '["messages"]' --folder notes
-
-# Bring a folder's messages in, those from docs only after 18:00.
-$ nestbox settings set folder.subscribe '["messages", {from = "docs", at = "18:00"}]' --folder notes
-
-# Give each new session the text of one event while it is open.
-$ nestbox settings set folder.subscribe '[{kind = "event", code = "disk_low", when = "start"}]' --folder notes
-
-# Bring an extension's messages into an idle conversation by themselves, gathered every half hour.
-$ nestbox settings set folder.subscribe '[{from = "extension:pigeon", when = "auto", every = "30m"}]' --folder notes
-```
 
 ### `folder.short`
 
@@ -528,6 +507,27 @@ Each item is a table with `to`, the folder that may also be written to. The pair
 $ nestbox settings set folder.messaging.scope_pairs '[{to = "docs"}]' --folder notes
 ```
 
+### `folder.deliver`
+
+A message comes only into a session that is certain for it: the one it was sent to, for a reply the one that asked, else the one that the item names with `session`, such as `notes/3`. Any other waits in the inbox until a session is asked to read it.
+
+`from` (a folder, a session, `extension:<name>` or a target's address such as `person:<name>`), `to` (`me` or `group:<name>`), `kind` (`message` or `reply`) and `label` say which messages an item is for, each one value or a list; what is left out matches all. An item with `session` is for that session's messages and for those of no certain session.
+
+`way` is `manual` (they wait until they are asked for, the default), `next_turn` (when you next speak there), `automatic` (as they arrive, in a turn of their own once the session is idle), `scheduled` (all together at the time of `timing`, `{at = "18:00"}`, with `days` where wanted, or `{every = "30m"}`) or `ask_first` (the session asks you as soon as it is idle). `automatic` and `scheduled` act without you, and each turn spends usage and reads the session's whole context. `content = "one_line"` gives one line with the number and the senders.
+
+Where permission questions are skipped, turns that nestbox begins need Claude Code's setting `crossSessionInbound` at `accept`, which nestbox sets for such a service from its next start while such an item is there.
+
+```console
+# Bring each message into the session it was sent to when you next speak there.
+$ nestbox settings set folder.deliver '[{way = "next_turn"}]' --folder notes
+
+# Bring a folder's messages into one session as they arrive.
+$ nestbox settings set folder.deliver --add '{from = "docs", way = "automatic", session = "notes/3"}' --folder notes
+
+# Gather an extension's messages until six in the evening.
+$ nestbox settings set folder.deliver --add '{from = "extension:backup", way = "scheduled", timing = {at = "18:00"}, session = "notes/3"}' --folder notes
+```
+
 ### `folder.peer_messages`
 
 Each message comes with a note. With `request` it says that the message is another session's, not your consent, and is ordinary work within the folder's permissions. With `data` it says that the message is not a request to act.
@@ -590,10 +590,7 @@ How much the host's inbox holds, and when status counts a message that is left l
 | --- | --- | --- | --- | --- | --- |
 | `inbox.capacity` | `10000` | a whole number, at least 1 | host | A | The number of messages the inbox holds before it refuses writes from sessions. |
 | `inbox.finished_retention` | `"30d"` | a length of time, at least 1h | host | A | Read, expired and failed messages are deleted after this. |
-| `inbox.claim_warn_after` | `"1d"` | a length of time | host | A | A message that a session has had this long, in a turn that has not ended, is counted in status. |
-| `inbox.unread_warn_after` | `"1d"` | a length of time | host | A | A message unread this long is counted in status, without its sender or content. |
-| `inbox.waiting_notice_after` | `"off"` | a length of time, at least 1h, or `off` | host | A | When a subscribed message waits and you have not spoken there for this long, an open conversation asks whether to bring it in; off: never. |
-| `inbox.automatic_after` | `"5m"` | a length of time | host | A | How long you have not spoken in a folder before a subscription with when auto brings messages in by themselves; 0: no wait. |
+| `inbox.unread_warn_after` | `"1d"` | a length of time | host | A | A message that has waited this long for its session counts as unclaimed, in the list and in status. |
 
 ### `inbox.capacity`
 
@@ -611,47 +608,13 @@ $ nestbox settings set inbox.capacity 20000
 $ nestbox settings set inbox.finished_retention 7d
 ```
 
-### `inbox.claim_warn_after`
-
-The count shows work that was taken up and hangs, at a permission question for example. `nestbox status` shows it.
-
-```console
-# Count such a message after six hours.
-$ nestbox settings set inbox.claim_warn_after 6h
-```
-
 ### `inbox.unread_warn_after`
 
-`nestbox status` shows the count.
+It still comes in as its delivery item says. A message that no session is certain for counts at once. `nestbox status` shows the count, without sender or content.
 
 ```console
-# Count an unread message only after three days.
+# Count such a message only after three days.
 $ nestbox settings set inbox.unread_warn_after 3d
-```
-
-### `inbox.waiting_notice_after`
-
-An idle conversation shows a question with the number of messages, their senders and how long you have been silent, never their text, and does nothing before you answer. `Bring it in` brings them into that conversation, where they are handled. `Later` leaves them for your next turn, and you are not asked about them again. The question goes to the conversation the message is for, otherwise to the idle one of the folder with the smallest context, one question for a folder at a time. With no conversation open nothing is asked.
-
-It asks only about messages that `folder.subscribe` or `entry.subscribe` brings in in full at your next turn, and not about one that an item with `when` `auto` brings in by itself: that one waits for its own turn. A message held by `at` counts from its time on: with `1h` you are asked at 18:00 if you have not spoken in that folder for an hour. The setting counts for every folder that subscribes, day and night. Each question costs a turn that usually reads the conversation's whole context anew.
-
-In a folder whose permission mode is `bypassPermissions` Claude Code takes nestbox's line only with its setting `crossSessionInbound` at `accept`. nestbox sets that for such a service from its next start, as long as you have not set it yourself; messages that other sessions send there with Claude Code's own tools are then delivered too.
-
-```console
-# Be asked about messages that wait once you have been silent for twelve hours.
-$ nestbox settings set inbox.waiting_notice_after 12h
-```
-
-### `inbox.automatic_after`
-
-An idle conversation of the folder then gets what waits in a turn of its own, so nothing comes in while you work there. A conversation in a turn gets it after that turn. With no conversation open it waits for your next turn.
-
-```console
-# Bring such messages in as soon as a conversation is idle.
-$ nestbox settings set inbox.automatic_after 0
-
-# Wait until you have not spoken in the folder for half an hour.
-$ nestbox settings set inbox.automatic_after 30m
 ```
 
 ## limits

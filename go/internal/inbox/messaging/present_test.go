@@ -27,16 +27,7 @@ func TestNoLineOfTheContentCanBeginLikeNestboxsOwnLinesAndALongBodyIsCutWithAPoi
 		}
 	}
 	cut := Present(Header{ID: "msg-1", From: "x"}, strings.Repeat("a", 50), 10)
-	if !strings.Contains(cut, "| "+strings.Repeat("a", 10)+"\n[cut; inbox_read msg-1 gives the rest]") || strings.Contains(cut, strings.Repeat("a", 11)) {
+	if !strings.Contains(cut, "| "+strings.Repeat("a", 10)+"\n[cut: 40 of its 50 characters are missing; read it whole with inbox_read msg-1 before anything is done about it]") || strings.Contains(cut, strings.Repeat("a", 11)) {
 		t.Fatalf("cut: %q", cut)
-	}
-}
-
-// A receiver that is not running may still subscribe: the message comes in
-// once it runs again, so the sender is not told that nothing brings it in.
-func TestAMessageNothingBringsInNowMayStillComeInLater(t *testing.T) {
-	want := " (no open session there subscribes to it; it waits until a session queries its inbox, or until one that subscribes is open again)"
-	if got := deliveryNote(nil); got != want {
-		t.Fatalf("%q", got)
 	}
 }

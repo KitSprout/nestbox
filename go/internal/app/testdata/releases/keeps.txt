@@ -14,8 +14,7 @@ folders_host_names: current, name, since
 folders_names: path, short, since, state
 folders_trust: covers_home, folders, key, predates, revoke_failed, since
 inbox_history: msg_id, notices, state_changed_at, steps, target_removed, unread_since
-inbox_messages: body, created_at, expires_at, id, labels, reply_to, schema, source_folder, source_msg_id, target_folder
-inbox_subscriptions: item, pos, session
+inbox_messages: body, created_at, expires_at, id, labels, reply_to, schema, source_address, source_folder, source_id, source_msg_id, source_type, target_folder
 login_accounts: account, email, organization, read_at
 login_reads: account_changed, earlier, email_hash, id, later, method, org_hash, read_at, state
 online_daily: day, day_end, day_start, flushed_at, folder, offline_ms, restarts, unobserved_ms, unplanned, versions

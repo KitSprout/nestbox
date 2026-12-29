@@ -42,8 +42,6 @@ var notInTheText = map[string]string{
 	"inbox looked":                    "inbox read shows it",
 	"inbox remote":                    "the sender's address says it",
 	"inbox from_title":                "the sender's address says who it is",
-	"inbox held":                      "the column NEXT says what it waits for",
-	"inbox held_until":                "the column NEXT says what it waits for",
 	"inbox text_truncated":            "the text ends in ...",
 	"sessions id":                     "the address holds it; the full text shows it, for one opened by hand",
 	"sessions folder":                 "the address holds it; the full text shows it, for one opened by hand",

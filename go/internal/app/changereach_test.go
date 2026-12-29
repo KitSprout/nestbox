@@ -399,7 +399,7 @@ func TestAnUndoingThatStaysIsNotSaidToHaveGone(t *testing.T) {
 // The mode a service starts in is the change's: undoing one that waits finds the
 // service as it runs, though its file lets lines in by that mode.
 func TestAModeUndoneBeforeTheRestartRestartsNothing(t *testing.T) {
-	s := newReach(t, &starts{}, "[inbox]\nwaiting_notice_after = \"2h\"\n", "", "web")
+	s := newReach(t, &starts{}, "defaults.deliver = [{way = \"automatic\"}]\n", "", "web")
 	s.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
 	s.Settle()
 	p := s.asked(changes.KindSetting, map[string]any{"key": "folder.permission_mode", "folder": "web", "value": "bypassPermissions"})

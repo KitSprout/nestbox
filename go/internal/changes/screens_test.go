@@ -63,7 +63,7 @@ func TestAFoldersScreenShowsEachKindOfKeyWithItsValueInEffectAndLevel(t *testing
 		"env":                               "3 variables | local, user",
 		"hooks":                             "2 hooks | user",
 		"crossSessionInbound":               " | ",
-		"folder.subscribe":                  " | ",
+		"folder.deliver":                    "0 items | ",
 		"folder.messaging.scope":            "host | ",
 		"folder.peer_messages":              "request | ",
 	})
@@ -87,7 +87,7 @@ func TestAFoldersScreenShowsEachKindOfKeyWithItsValueInEffectAndLevel(t *testing
 	}
 	if got := strings.Join(keys, " "); got != "permissions.defaultMode sandbox.enabled permissions.deny permissions.allow "+
 		"permissions.additionalDirectories sandbox.autoAllowBashIfSandboxed model effortLevel enabledPlugins env hooks "+
-		"crossSessionInbound folder.subscribe folder.messaging.scope folder.peer_messages" {
+		"crossSessionInbound folder.deliver folder.messaging.scope folder.peer_messages" {
 		t.Errorf("order %s", got)
 	}
 }
@@ -127,20 +127,20 @@ func TestAnIgnoredDefaultModeInAFolderFileShowsTheModeThatCountsAndAWarning(t *t
 }
 
 // The entry's screen reads the entry's own keys: its permission mode as
-// the mode row when set, its subscription and peer messages, and the
+// the mode row when set, its delivery list and peer messages, and the
 // host's messaging scope it sends under.
 func TestTheEntrysScreenShowsTheEntrysOwnKeys(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "schema = 2\n\n[entry]\npermission_mode = \"dontAsk\"\npeer_messages = \"accept\"\n"+
-		"subscribe = [\"messages\", \"events\"]\n\n[defaults.messaging]\nscope = \"folder\"\n")
+		"deliver = [{from = \"web\", way = \"next_turn\"}, {way = \"manual\"}]\n\n[defaults.messaging]\nscope = \"folder\"\n")
 	s := w.show(coretest.Other(), view.ShowArgs{Folder: core.EntryFolder})
 	wantRows(t, s, map[string]string{
 		"entry.permission_mode":    "dontAsk | entry",
-		"entry.subscribe":          "messages,events | entry",
+		"entry.deliver":            "2 items | entry",
 		"defaults.messaging.scope": "folder | host",
 		"entry.peer_messages":      "accept | entry",
 	})
-	for _, k := range []string{"permissions.defaultMode", "folder.subscribe", "folder.messaging.scope"} {
+	for _, k := range []string{"permissions.defaultMode", "folder.deliver", "folder.messaging.scope"} {
 		if _, ok := rowsOf(s)[k]; ok {
 			t.Errorf("the entry's screen shows %s", k)
 		}
@@ -172,13 +172,13 @@ func renderAt(t *testing.T, s view.Shown, width int) string {
 
 // With twelve folders of long names and the widest values, the overview
 // keeps its header, the folders, their permission modes and their models
-// whole at 80, 100 and 120 columns; the subscription gives way first.
+// whole at 80, 100 and 120 columns; the delivery list gives way first.
 func TestTheOverviewKeepsTheFolderModeAndModelWholeInANarrowWindow(t *testing.T) {
 	s := view.Shown{Scope: "host", Folder: core.EntryFolder}
 	for i := range 12 {
 		s.Folders = append(s.Folders, view.FolderRow{Folder: fmt.Sprintf("folder-name-%04d", i),
 			PermissionMode: "bypassPermissions", Sandbox: "unknown", Model: "claude-sonnet-5-5",
-			Subscribe: json.RawMessage(`["messages","events"]`), Messaging: "host", Inbound: "refuse"})
+			Deliver: json.RawMessage(`[{"way":"next_turn"},{"way":"manual"}]`), Messaging: "host", Inbound: "refuse"})
 	}
 	for _, width := range []int{80, 100, 120} {
 		text := renderAt(t, s, width)
@@ -194,16 +194,16 @@ func TestTheOverviewKeepsTheFolderModeAndModelWholeInANarrowWindow(t *testing.T)
 				if !strings.Contains(l, "  bypassPermissions  ") || !strings.Contains(l, "  claude-sonnet-5-5  ") {
 					t.Errorf("at %d a row is cut where it must not be: %q", width, l)
 				}
-				if width >= 100 && !strings.Contains(l, "messages,events") {
-					t.Errorf("at %d the subscription is cut: %q", width, l)
+				if width >= 100 && !strings.Contains(l, "2 items") {
+					t.Errorf("at %d the delivery list is cut: %q", width, l)
 				}
 			}
 		}
-		if header != "FOLDER            PERMISSION MODE    SANDBOX  MODEL              SUBSCRIBE        MESSAGING  INBOUND" &&
-			!strings.HasPrefix(header, "FOLDER            PERMISSION MODE    SANDBOX  MODEL              SUBSCRIBE") {
+		if header != "FOLDER            PERMISSION MODE    SANDBOX  MODEL              DELIVER  MESSAGING  INBOUND" &&
+			!strings.HasPrefix(header, "FOLDER            PERMISSION MODE    SANDBOX  MODEL              DELIVER") {
 			t.Errorf("at %d the header is %q", width, header)
 		}
-		for _, h := range []string{"FOLDER", "PERMISSION MODE", "SANDBOX", "MODEL", "SUBSCRIBE", "MESSAGING", "INBOUND"} {
+		for _, h := range []string{"FOLDER", "PERMISSION MODE", "SANDBOX", "MODEL", "DELIVER", "MESSAGING", "INBOUND"} {
 			if !strings.Contains(header, h) {
 				t.Errorf("at %d the header lacks %s: %q", width, h, header)
 			}

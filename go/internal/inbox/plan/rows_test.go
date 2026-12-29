@@ -260,6 +260,21 @@ func TestHowTheTurnOfAMessageEnds(t *testing.T) {
 	}
 }
 
+// That a session of another account ended by the time alone says nothing of its turn while
+// that account is not in use.
+func TestAMessageStaysWithASessionOfAnotherAccount(t *testing.T) {
+	in := world(table{"way": "automatic"})
+	m := msg("m", "git/3", clock("06:00"))
+	m.Read = true
+	in.Messages = []Message{m}
+	in.Rows = []Row{{Message: "m", Session: "git/3", Kind: KindDelivery, Stage: Given, At: clock("06:01")}}
+	s := at(&in, "git/3")
+	s.Account, s.Open, s.Stopped, s.Ended = "B", false, clock("06:02"), true
+	want(t, "its account is not in use", changes(New(in).Plan()), "")
+	in.Account = "B"
+	want(t, "it is again", changes(New(in).Plan()), "broken_off git/3 m")
+}
+
 func TestATextThatIsNotReportedMayHaveBeenReceived(t *testing.T) {
 	in := world(table{"way": "automatic"})
 	in.Messages = []Message{msg("m", "git/3", noon)}
