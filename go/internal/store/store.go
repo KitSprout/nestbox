@@ -56,6 +56,12 @@ type Options struct {
 	// opens the database before nestbox ever ran there, and a person may
 	// have written host.toml first (to set the host's name).
 	SettingsMayPrecede bool
+	// OwnTables: a test that is about the migrations has them make the tables of
+	// a new database in a test binary too, where a copy of one made before else
+	// takes their place. One that opens the same new database from two sides at
+	// once needs it too, since the copy replaces the file. Built programs always
+	// run them.
+	OwnTables bool
 }
 
 // Module is one module's migrations, as its declarations list them.

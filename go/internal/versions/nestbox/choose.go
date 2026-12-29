@@ -4,7 +4,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/events"
 	"nestbox/internal/releases"
-	"nestbox/internal/versions/choice"
+	"nestbox/internal/releases/choice"
 )
 
 // oldestPart is the lowest version among the parts of nestbox that run: the

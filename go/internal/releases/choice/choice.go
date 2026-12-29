@@ -9,22 +9,28 @@ import (
 	"slices"
 
 	"nestbox/internal/api"
-	"nestbox/internal/core/installed"
 	"nestbox/internal/releases"
-	"nestbox/internal/versions/items"
 )
 
 // In is what the choice goes by.
 type In struct {
 	Src     *releases.Source
-	Exts    installed.Files // the installed extensions
 	Running string
 	Oldest  string // the lowest version of a running part; "" when none is known
 	// Skip are the versions set aside, refused or bad. A refused one is passed over
 	// only while the site has for it what it was refused with.
 	Skip map[string]Aside
-	Want string // the one version looked for; "" for the highest
+	// Extensions says whether an extension is installed; it is asked for a conversion
+	// alone.
+	Extensions func() bool
+	Want       string // the one version looked for; "" for the highest
 }
+
+// The states of a version that is set aside.
+const (
+	Refused = "refused" // its content failed the verification
+	Bad     = "bad"     // it did not run here
+)
 
 // Aside is a version set aside: its state, the reason, and for a refused one the mark
 // of what the site had for it.
@@ -107,7 +113,7 @@ func Find(ctx context.Context, in In) (Out, error) {
 			break
 		}
 		aside := in.Skip[r.Version]
-		if aside.State == items.Refused && in.AsRefused(ctx, r, aside) {
+		if aside.State == Refused && in.AsRefused(ctx, r, aside) {
 			return Out{Version: r.Version, Outcome: api.OutcomeRefused, Reason: aside.Reason, Waiting: waits}, nil
 		}
 		c, err := read(ctx, r)
@@ -119,7 +125,7 @@ func Find(ctx context.Context, in In) (Out, error) {
 		if in.converts(c) {
 			switch {
 			case waits != nil || badWaits != "": // only the highest counts
-			case aside.State == items.Bad:
+			case aside.State == Bad:
 				badWaits = r.Version
 			default:
 				if waits, err = byWay(ctx, in, read, list, c); err != nil {
@@ -128,7 +134,7 @@ func Find(ctx context.Context, in In) (Out, error) {
 			}
 			continue
 		}
-		if aside.State == items.Bad {
+		if aside.State == Bad {
 			return Out{Version: r.Version, Outcome: api.OutcomeBad, Waiting: waits}, nil
 		}
 		return Out{Version: r.Version, Take: &c, Waiting: waits}, nil
@@ -168,7 +174,7 @@ func (in In) reader() func(context.Context, releases.Release) (releases.Contents
 // as it stands, the data goes by way of the highest release that does.
 func byWay(ctx context.Context, in In, read func(context.Context, releases.Release) (releases.Contents, error),
 	list []releases.Release, target releases.Contents) (*Conversion, error) {
-	w := &Conversion{Target: target, Extensions: len(in.Exts.Found()) > 0}
+	w := &Conversion{Target: target, Extensions: in.Extensions()}
 	data := in.Running // the data is as this version writes it
 	for releases.ValidVersion(data) && releases.Compare(data, target.Info.ConvertsFrom) < 0 {
 		next := ""

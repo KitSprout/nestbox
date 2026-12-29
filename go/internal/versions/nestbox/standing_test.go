@@ -10,9 +10,9 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/releases"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
-	"nestbox/internal/versions/choice"
 	"nestbox/internal/versions/items"
 )
 
