@@ -222,7 +222,7 @@ func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 	}
 	if at.same && !older && st.over == nil {
 		if !answers || !otherVersion(v.Host.Version, st.cfg.Version) {
-			return false, st.rerun(ctx, loaded, err)
+			return st.rerun(ctx, loaded, err)
 		}
 		from = v.Host.Version // it runs, whatever the link names
 	}
@@ -328,25 +328,36 @@ func (st *state) cancel(j *switchlog.Journal) {
 }
 
 // rerun is an install of the version that is in place. asked is why the
-// running warden did not say its version, nil when it did.
-func (st *state) rerun(ctx context.Context, loaded bool, asked error) error {
+// running warden did not say its version, nil when it did. ended says that install ends
+// here: a package's own supervisor starts the keeper, which goes on with the switch.
+func (st *state) rerun(ctx context.Context, loaded bool, asked error) (ended bool, err error) {
 	if loaded && asked != nil {
 		st.cfg.Log.WarnErr("install.running", asked, "the running nestbox version could not be read")
 		st.unread = asked
 	}
+	st.platformStarts = !loaded && st.cfg.Platform.Supervised() && st.registered()
 	if st.pending == "" {
-		return nil
+		return false, nil
+	}
+	if st.platformStarts {
+		j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
+		if err != nil {
+			return false, err
+		}
+		st.report.From = j.From
+		st.leftToPlatform(j)
+		return true, nil
 	}
 	st.ran, st.switched, st.wereOnline = true, true, []string{entryShort}
 	if !loaded {
-		return nil // the step of the system service starts the keeper, which goes on
+		return false, nil // the step of the system service starts the keeper, which goes on
 	}
 	id := st.pending
 	st.pending = ""
 	if err := st.cfg.Platform.Restart(context.WithoutCancel(ctx)); err != nil {
-		return err
+		return false, err
 	}
-	return st.follow(ctx, id)
+	return false, st.follow(ctx, id)
 }
 
 // versionOf is the version whose placed program link names, "" for another
@@ -1147,7 +1158,7 @@ func (st *state) switchLog() string {
 func (st *state) startNew(ctx context.Context, j *switchlog.Journal) (ended bool, err error) {
 	switch {
 	case !st.wasUp && st.cfg.Platform.Supervised():
-		st.result(j, "nestbox %s is placed; the switch goes on when nestbox starts.", j.To)
+		st.leftToPlatform(j)
 		return true, nil
 	case !st.wasUp && !st.registered():
 		st.pending = j.ID
@@ -1170,6 +1181,11 @@ func (st *state) registered() bool {
 // restarts with the switch.
 func (st *state) handedOn(j *switchlog.Journal) {
 	st.result(j, "nestbox %s is in place. The services restart now; 'nestbox version' shows the result.", j.To)
+}
+
+// leftToPlatform is the result where a package's own supervisor starts nestbox.
+func (st *state) leftToPlatform(j *switchlog.Journal) {
+	st.result(j, "nestbox %s is placed; the switch goes on when nestbox starts.", j.To)
 }
 
 // result prints the last line of an install that ends when it hands the switch

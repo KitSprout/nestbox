@@ -391,3 +391,35 @@ func TestAFailedInstallNamesACommandThatIsFound(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Where a package's own supervisor starts nestbox, an install of the version in place
+// starts nothing and begins no login. It puts back the file that the supervisor's script
+// reads, and records nothing anew.
+func TestAnInstallOfTheVersionInPlaceInAPackageLeavesTheStartToThePlatform(t *testing.T) {
+	t.Parallel()
+	m := newHost(t, layout.Linux)
+	m.warden.version = "1.0.0"
+	m.mustRun()
+	m.loggedOutNow()
+	m.claude.session, m.sh.loaded, m.cfg.Platform = nil, false, supervised{m.cfg.Platform}
+	file := m.cfg.Platform.Files((&state{cfg: m.cfg}).systemServiceSpec())[0]
+	was, err := os.ReadFile(file.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.write(file.Path, "changed by hand")
+	m.sh.calls = nil
+	r, err := m.installs()
+	m.wantEnd(r, err, ended{outcome.AlreadyInstalled, 0, "nestbox is already installed; the platform starts it.", ""})
+	if now, _ := os.ReadFile(file.Path); string(now) != string(was) {
+		t.Errorf("the file that nestbox is started by is\n%s\nwant\n%s", now, was)
+	}
+	for _, verb := range []string{"start", "restart", "stop", "enable", "daemon-reload"} {
+		if m.sh.count("systemctl --user "+verb) != 0 {
+			t.Errorf("install told the supervisor something itself: %v", m.sh.calls)
+		}
+	}
+	if m.sh.loaded {
+		t.Error("install started nestbox")
+	}
+}

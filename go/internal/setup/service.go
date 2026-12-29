@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/outcome"
@@ -91,7 +93,7 @@ func sameApartFromPath(a, b sysservice.Spec) bool {
 func systemServiceInPlace(ctx context.Context, st *state) (bool, error) {
 	running, err := st.cfg.Platform.Running(ctx)
 	st.wasRunning = err == nil && running
-	if !st.wasRunning {
+	if !st.wasRunning && !st.platformStarts {
 		return false, nil
 	}
 	// An install that recorded no Spec runs the step again to record it.
@@ -124,10 +126,16 @@ func runSystemService(ctx context.Context, st *state) error {
 	}
 	running, err := p.Running(ctx)
 	st.wasRunning = err == nil && running
-	if err := p.Install(ctx, spec); err != nil {
+	if st.platformStarts {
+		for _, f := range p.Files(spec) { // what the supervisor's script starts nestbox by
+			if err := fsx.WriteFile(f.Path, f.Content, cmp.Or(f.Mode, 0o644)); err != nil {
+				return err
+			}
+		}
+	} else if err := p.Install(ctx, spec); err != nil {
 		return err
 	}
-	if !st.wasRunning {
+	if !st.wasRunning && !st.platformStarts {
 		// The entry is waited for, on a rerun too: only then nestbox runs again.
 		st.restarted, st.ran = true, true
 	}

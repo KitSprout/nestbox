@@ -37,6 +37,9 @@ func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
 		}
 	}()
 	switch {
+	case st.platformStarts:
+		st.end(outcome.AlreadyInstalled, "nestbox is already installed; the platform starts it.")
+		return nil
 	case st.late != nil:
 		return st.late
 	case st.noLogin != "":
