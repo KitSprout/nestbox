@@ -3,6 +3,7 @@ package keeper
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -375,6 +376,43 @@ func TestAProgramInheritsNoOtherPipe(t *testing.T) {
 		}
 		return strings.Contains(string(out.Stdout), "done")
 	})
+}
+
+// Nor does one that starts while the connection to a warden is made inherit an end of it.
+func TestAProgramInheritsNoEndOfAWardensConnection(t *testing.T) {
+	t.Parallel()
+	stop, made := make(chan struct{}), make(chan int)
+	for range 4 {
+		go func() {
+			n := 0
+			defer func() { made <- n }()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if a, b, err := socketPair(); err == nil {
+					a.Close()
+					b.Close()
+					n++
+				}
+			}
+		}()
+	}
+	for range 40 {
+		out, err := exec.Command("/bin/sh", "-c", `for i in 3 4 5 6 7 8 9; do if ( : >&$i ) 2>/dev/null; then echo "open $i"; fi; done`).CombinedOutput()
+		if err != nil || len(out) != 0 {
+			t.Errorf("%v %s", err, out)
+			break
+		}
+	}
+	close(stop)
+	for range 4 {
+		if n := <-made; n == 0 {
+			t.Error("no connection was made meanwhile")
+		}
+	}
 }
 
 // No pipe is left open: after runs that ended, one that something else still
