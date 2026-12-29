@@ -7,7 +7,7 @@ import (
 )
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{nil, {"nope"}, {"build", "extra"}, {"fixed", "extra"}, {"auto", "a", "b"}, {"tests", "--linux"}, {"all", "--frobnicate"}} {
+	for _, args := range [][]string{nil, {"nope"}, {"build", "extra"}, {"fixed", "extra"}, {"goargs"}, {"goargs", "nope"}, {"goargs", "race", "extra"}, {"auto", "a", "b"}, {"tests", "--linux"}, {"all", "--frobnicate"}} {
 		var out, errOut bytes.Buffer
 		if code := run(args, &out, &errOut); code != 2 {
 			t.Errorf("run(%q) = %d, want 2", args, code)
