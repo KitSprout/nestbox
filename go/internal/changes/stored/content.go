@@ -116,7 +116,8 @@ type Part struct {
 	// own it is a text as its file writes it, "" for nothing, of Claude Code's the value,
 	// null for nothing. The change is refused when the place holds something else.
 	Old json.RawMessage `json:"old,omitempty" set:"command"`
-	// Any is set for the revert of a Claude Code setting; Set, for a revert, is what the
+	// Any is set for the revert of a Claude Code setting, and for one whose write an earlier
+	// try began; Set, for a revert, is what the
 	// change undone set.
 	Any bool            `json:"any,omitempty" set:"nestbox"`
 	Set json.RawMessage `json:"set,omitempty" set:"nestbox"`

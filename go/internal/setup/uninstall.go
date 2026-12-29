@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/fsx"
+	"nestbox/internal/releases"
 	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/oldrecords"
 	"nestbox/internal/setup/purging"
@@ -290,10 +292,10 @@ func (st *state) handPlugin() ccsettings.HandPlugin {
 // come between them: half of it would stay in the user's settings.
 func (st *state) removeHandPlugin(ctx context.Context) error {
 	if ok, err := claudeInPlace(ctx, st); err != nil || !ok {
-		if err == nil {
-			err = errors.New("nestbox has no Claude Code of its own yet")
+		// Updates have taken the place of the one that install recorded.
+		if st.claudeExe = st.newestClaude(); st.claudeExe == "" {
+			return cmp.Or(err, errors.New("no Claude Code of nestbox's own is there"))
 		}
-		return err
 	}
 	c, err := st.cfg.Claude(st.claudeExe, st.cfg.claudeEnv())
 	if err != nil {
@@ -303,6 +305,23 @@ func (st *state) removeHandPlugin(ctx context.Context) error {
 	_, err = ccsettings.HandPluginChange{UserSettings: lay.UserSettings(), Market: lay.PluginMarket(), Run: c.Plugin}.
 		Apply(context.WithoutCancel(ctx), ccsettings.HandPlugin{})
 	return err
+}
+
+// newestClaude is the executable of the newest Claude Code that nestbox has placed; "" for
+// none.
+func (st *state) newestClaude() string {
+	lay := st.cfg.Layout
+	entries, _ := os.ReadDir(lay.ClaudeVersions())
+	newest := ""
+	for _, e := range entries {
+		if v := e.Name(); releases.ValidVersion(v) && fileExists(lay.ClaudeExe(v)) && (newest == "" || releases.Compare(v, newest) > 0) {
+			newest = v
+		}
+	}
+	if newest == "" {
+		return ""
+	}
+	return lay.ClaudeExe(newest)
 }
 
 // uninstall carries out the plan that was confirmed. hand: the plugin goes from sessions

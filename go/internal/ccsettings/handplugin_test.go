@@ -32,6 +32,7 @@ var handStates = map[string]string{
 	"known":                `{` + knownThere + `}`,
 	"installed and off":    `{` + knownThere + `, "enabledPlugins": {"nestbox@nestbox-local": false}}`,
 	"on":                   `{` + knownThere + `, "enabledPlugins": {"nestbox@nestbox-local": true, "other@market": false}}`,
+	"named from nowhere":   `{"enabledPlugins": {"nestbox@nestbox-local": true}}`,
 	"on, with more to it": `{"extraKnownMarketplaces": {"nestbox-local": {"source": {"source": "directory", "path": "/other"}, "autoUpdate": true}},
 		"enabledPlugins": {"nestbox@nestbox-local": true}}`,
 }

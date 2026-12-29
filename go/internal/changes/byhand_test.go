@@ -452,3 +452,47 @@ func TestThePluginSettingIsAskedForInTheEntry(t *testing.T) {
 		t.Errorf("a field of nestbox's own: %+v", r)
 	}
 }
+
+// Turning it off goes on from the failed command too, though the value reads off once the
+// first is through: nothing of it stays in the user's settings.
+func TestAPluginTurnedOffInPartIsTurnedOffWhole(t *testing.T) {
+	t.Parallel()
+	const on = `{"extraKnownMarketplaces": {` + market + `}, "enabledPlugins": {` + plugID + `: true}}`
+	for kind, content := range map[string]string{
+		changes.KindSetting: `{"key":"plugin.by_hand","value":"off"}`,
+		changes.KindMany:    `{"changes":[{"key":"plugin.by_hand","value":"off"},{"key":"usage.interval","value":"20m"}]}`,
+	} {
+		w := newWorld(t, "")
+		writeFile(t, w.Layout.UserSettings(), on)
+		before := w.userSettings()
+		w.plugin.failing("marketplace")
+		p := w.proposed(w.Call(coretest.Terminal(), true, kind, raw(content)))
+		if st := w.carriedOut(p); st.State != "applying" || w.handState().On() || !w.handState().Market.Present {
+			t.Errorf("%s: %+v", kind, st)
+		}
+		w.plugin.failing()
+		w.Restart()
+		w.Advance(time.Hour)
+		if w.state(p.ID) != "applied" || w.handState().Any() || keyInterval.Get(w.o.c.Settings()) == 20*time.Minute != (kind == changes.KindMany) {
+			t.Errorf("%s: %+v %+v", kind, w.stored(p.ID), w.handState())
+		}
+		if d := w.stored(p.ID).Details; kind == changes.KindMany && (strings.Count(d, `"key":"plugin.by_hand"`) != 1 || !strings.Contains(d, `"old":"on","new":"off"`)) {
+			t.Errorf("recorded %s", d)
+		}
+		if st := w.undone(p.ID); st.State != "applied" || !reflect.DeepEqual(w.userSettings(), before) {
+			t.Errorf("%s, undone: %+v\n%v", kind, st, w.userSettings())
+		}
+	}
+}
+
+// A key that the user keeps nestbox from writing after the change was asked for is not
+// written by it.
+func TestAPluginChangeThatWaitsIsHeldAgainstTheBlacklistAsItIsThen(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	p := w.setByHand("on")
+	w.carriedOut(w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, raw(`{"key":"blacklist.settings","add":["enabledPlugins"]}`))))
+	if st := w.carriedOut(p); st.State != "failed" || !strings.Contains(st.Reason, "blacklist.settings") || len(w.plugin.taken()) != 0 {
+		t.Errorf("%+v", st)
+	}
+}

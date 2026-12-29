@@ -566,7 +566,7 @@ func (m *Module) applyMany(a *change.Applying) {
 	again := a.Progress() != "" || was.Hand != nil && was.Hand.Begun
 	if again { // the values shown were there when it began
 		for i, c := range args.Changes {
-			args.Changes[i].Old, args.Changes[i].Any = nil, c.Path != ""
+			args.Changes[i].Old, args.Changes[i].Any = nil, c.Path != "" || c.Key == values.KeyByHand && was.Hand != nil && was.Hand.Begun
 		}
 	}
 	p, err := m.many(args)
@@ -674,9 +674,9 @@ func (m *Module) found(r confirm.Record, d stored.ManyDetails, again bool) store
 		}
 	}
 	if h := was.Hand; h != nil && h.Begun {
-		if d.Hand == nil {
-			keep("", values.KeyByHand)
-		}
+		// Its row is that of the first try, which found what was there.
+		d.Rows = slices.DeleteFunc(d.Rows, func(r stored.Row) bool { return r.Folder == "" && r.Key == values.KeyByHand })
+		keep("", values.KeyByHand)
 		d.Hand = h
 	}
 	for _, s := range was.Restarts {

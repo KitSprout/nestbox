@@ -146,3 +146,29 @@ func TestAnUninstallBesideUserSettingsThatCannotBeReadNamesTheCommand(t *testing
 		}
 	}
 }
+
+// Updates of Claude Code take the one that install recorded off the disk: the plugin is
+// taken out with the newest that is there.
+func TestAnUninstallAfterUpdatesOfClaudeCodeTakesThePluginOut(t *testing.T) {
+	t.Parallel()
+	m := withPlugin(t)
+	entries, err := os.ReadDir(m.lay.ClaudeVersions())
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("%v %v", entries, err)
+	}
+	for _, e := range entries {
+		if err := os.RemoveAll(filepath.Join(m.lay.ClaudeVersions(), e.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, v := range []string{"9.9.8", "9.10.1"} {
+		if err := os.MkdirAll(filepath.Dir(m.lay.ClaudeExe(v)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		m.write(m.lay.ClaudeExe(v), "claude")
+	}
+	out, err := m.uninstall(UninstallOptions{}, "y", "y")
+	if err != nil || m.handState().Any() || m.claude.exe != m.lay.ClaudeExe("9.10.1") {
+		t.Errorf("%v, with %s\n%s", err, m.claude.exe, out)
+	}
+}

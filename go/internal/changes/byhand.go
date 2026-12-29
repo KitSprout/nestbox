@@ -206,6 +206,9 @@ func (m *Module) applyByHand(a *change.Applying, sc stored.Setting) {
 	_ = json.Unmarshal([]byte(a.Change.Details), &d)
 	w, _, err := m.byHand(sc, false)
 	if d.Hand == nil || !d.Hand.Begun {
+		if err == nil {
+			err = m.possible(w) // the blacklist and the version can be others since
+		}
 		if err != nil {
 			a.Refuse(err)
 			return
@@ -258,6 +261,9 @@ func (m *Module) byHandPart(p *many, e *stored.Part, sc stored.Setting) (does bo
 		return false, err
 	}
 	old, now := byHandText(w.now), byHandText(w.want)
+	if e.Any { // its commands have begun: what is left of them is done, whatever the value says already
+		does = true
+	}
 	if !does {
 		p.note("Left out, as nothing changes: " + values.KeyByHand)
 		return false, nil

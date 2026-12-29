@@ -107,14 +107,15 @@ func (s HandPlugin) next(want HandPlugin, market string) []string {
 		return []string{"uninstall", HandPluginID}
 	case want.Market.Present && !s.Market.Present:
 		return []string{"marketplace", "add", want.folder(market)}
+	case s.Market.Present && !want.Market.Present:
+		return []string{"marketplace", "remove", HandMarket}
+	case !want.Market.Present: // no command adds the plugin alone (Restore)
 	case want.Plugin.Present && !s.Plugin.Present:
 		return []string{"install", HandPluginID}
 	case want.Enabled() && !s.Enabled():
 		return []string{"enable", HandPluginID}
 	case want.Plugin.Present && !want.Enabled() && s.Enabled():
 		return []string{"disable", HandPluginID}
-	case s.Market.Present && !want.Market.Present:
-		return []string{"marketplace", "remove", HandMarket}
 	}
 	return nil
 }
@@ -145,6 +146,9 @@ func (s HandPlugin) Commands(want HandPlugin, market string) [][]string {
 			s.Plugin = on("false")
 		default:
 			s.Market = Value{Present: args[1] == "add"}
+			if !s.Market.Present {
+				s.Plugin = Value{} // it goes with its marketplace
+			}
 		}
 	}
 	return out
@@ -192,8 +196,8 @@ func (h HandPluginChange) Apply(ctx context.Context, want HandPlugin) (ran []str
 }
 
 // Restore writes what the commands leave otherwise than it was in the state was: a
-// marketplace that had more in it than they write, and a key that is empty now and was
-// not there.
+// marketplace that had more in it than they write, a plugin that was named without one,
+// and a key that is empty now and was not there.
 func (was HandPlugin) Restore(ctx context.Context, clk clock.Clock, log *logx.Logger, userSettings string) error {
 	for _, key := range []struct {
 		path  Path
@@ -214,7 +218,7 @@ func (was HandPlugin) Restore(ctx context.Context, clk clock.Clock, log *logx.Lo
 		}
 		ch := Change{Path: key.path, Op: OpSet, Value: key.value.Raw}
 		switch {
-		case key.value.Present && now.Present && !now.Equal(key.value):
+		case key.value.Present && !now.Equal(key.value):
 		case !key.held && holder.Equal(Value{Present: true, Raw: json.RawMessage("{}")}):
 			ch = Change{Path: key.path[:1], Op: OpRemove}
 		default:
