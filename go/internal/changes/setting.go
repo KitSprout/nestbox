@@ -600,7 +600,7 @@ func (m *Module) undoEdit(sc stored.Setting, t target, text string) func([]byte)
 
 // revertSetting is the change that puts back the value before. Of items it takes back
 // these alone, since the list can have others since; dropped ones come back to their
-// places where the list is as it was left.
+// places.
 func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
 	var sc stored.Setting
 	if err := json.Unmarshal([]byte(r.Content), &sc); err != nil {
@@ -639,7 +639,7 @@ func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
 			whole = stored.PutBack(sc.Key, sc.Folder, own)
 		}
 		if ok {
-			whole.Undoes = &stored.Undoes{Left: r.New, Add: back.Add, Drop: back.Drop}
+			whole.Undoes = &stored.Undoes{Left: r.New, Add: back.Add, Drop: back.Drop, Stood: back.Stood}
 		}
 		return json.Marshal(whole)
 	}
@@ -667,6 +667,9 @@ func undone(k decl.Key, sc stored.Setting, old, now string) (stored.Setting, boo
 	back := stored.Setting{Key: sc.Key, Folder: sc.Folder, Add: items(values.Missing(was, is)), Drop: items(values.Missing(is, was))}
 	if (len(back.Add) == 0) == (len(back.Drop) == 0) { // as where an item stands there twice
 		back.Add, back.Drop = sc.Drop, sc.Add
+	}
+	if len(back.Add) > 0 {
+		back.Stood = &old
 	}
 	return back, true
 }

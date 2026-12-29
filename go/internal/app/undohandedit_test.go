@@ -23,7 +23,7 @@ func TestAnUndoingLeavesAnEditByHandOfTheSameList(t *testing.T) {
 		want     string
 	}{
 		"a dropped item": {before: []typedSetting{{command: flags + "--add --a --add --b", answer: "y\n"}}, change: flags + "--drop --a",
-			from: `["--b"]`, to: `["--b", "--mine"]`, want: `flags = ["--b", "--mine", "--a"]`},
+			from: `["--b"]`, to: `["--b", "--mine"]`, want: `flags = ["--a", "--b", "--mine"]`},
 		"a folder's list that followed the host's": {before: []typedSetting{{command: "settings set defaults.deliver --add '" + ofDocs + "'"}},
 			change: "settings set folder.deliver --add '" + replies + "' --folder journal", folder: true,
 			from: ofDocs + ", " + replies, to: ofDocs + ", " + replies + ", " + others, want: "deliver = [" + ofDocs + ", " + others + "]"},
@@ -31,7 +31,7 @@ func TestAnUndoingLeavesAnEditByHandOfTheSameList(t *testing.T) {
 			from: `["--a"]`, to: `["--a", "--mine"]`, want: `flags = ["--mine"]`},
 		"items dropped among several settings": {before: []typedSetting{{command: flags + "--add --a --add --b", answer: "y\n"}},
 			several: `{"changes":[{"key":"blacklist.flags","drop":["--a"]},{"key":"usage.interval","value":"20m"}]}`,
-			from:    `["--b"]`, to: `["--b", "--mine"]`, want: `flags = ["--b", "--mine", "--a"]`},
+			from:    `["--b"]`, to: `["--b", "--mine"]`, want: `flags = ["--a", "--b", "--mine"]`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newMenuHost(t)
@@ -111,4 +111,36 @@ func TestUndoingAnUndoingLeavesWhatCameInSince(t *testing.T) {
 	if s := m.file(t, m.Layout.HostSettings()); !strings.Contains(s, `exclude = ["A", "B"]`) {
 		t.Errorf("the item that came in since is gone:\n%s", s)
 	}
+}
+
+// An item that comes back takes the place it had, since the first item of a delivery list
+// that takes a message decides: before the one that followed it, else behind the one that
+// stood before it, else at the end.
+func TestAnItemThatComesBackTakesThePlaceItHad(t *testing.T) {
+	const exclude = "settings set env.exclude "
+	for name, c := range map[string]struct {
+		was, drop, since, want string
+	}{
+		"before the one that followed it":        {`["A", "B", "C"]`, "--drop B", "--add D", `["A", "B", "C", "D"]`},
+		"the first one":                          {`["A", "B"]`, "--drop A", "--add D", `["A", "B", "D"]`},
+		"behind the one that stood before it":    {`["A", "B", "C"]`, "--drop B", "--drop C", `["A", "B"]`},
+		"behind that, before what came since":    {`["A", "B"]`, "--drop B", "--add D", `["A", "B", "D"]`},
+		"neither is there":                       {`["A", "B", "C"]`, "--drop B", `'["D"]'`, `["D", "B"]`},
+		"two that stood beside one another":      {`["A", "B", "C", "D"]`, "--drop C --drop B", "--add E", `["A", "B", "C", "D", "E"]`},
+		"two apart":                              {`["A", "B", "C", "D"]`, "--drop A --drop D", "--add E", `["A", "B", "C", "D", "E"]`},
+		"two at the end, before what came since": {`["A", "B", "C"]`, "--drop B --drop C", "--add E", `["A", "B", "C", "E"]`},
+	} {
+		m := newMenuHost(t)
+		m.all(t, []typedSetting{{command: exclude + "'" + c.was + "'"}, {command: exclude + c.drop}})
+		drop := m.records(t)[0].ID
+		m.all(t, []typedSetting{{command: exclude + c.since}, {command: "changes revert " + drop}})
+		if s := m.file(t, m.Layout.HostSettings()); !strings.Contains(s, "exclude = "+c.want+"\n") {
+			t.Errorf("%s: want %s in\n%s", name, c.want, s)
+		}
+	}
+	m := newMenuHost(t)
+	m.all(t, []typedSetting{{command: "settings set defaults.deliver --add '" + ofDocs + "' --add '" + replies + "'"}, {command: "settings set defaults.deliver --drop '" + ofDocs + "'"}})
+	drop := m.records(t)[0].ID
+	m.all(t, []typedSetting{{command: "settings set defaults.deliver --add '" + others + "'"},
+		{command: "changes revert " + drop, last: "defaults.deliver is [" + ofDocs + ", " + replies + ", " + others + "]."}})
 }

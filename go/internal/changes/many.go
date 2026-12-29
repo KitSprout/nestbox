@@ -777,9 +777,9 @@ func (m *Module) itemsBack(did stored.Many, k stored.KeyChange) (stored.Part, bo
 			back.Add, back.Drop = sc.Drop, sc.Add
 		}
 		if placed.Own(m.c.Settings(), t.folder) == k.New {
-			return stored.Part{Undoes: &stored.Undoes{Left: k.New, Add: back.Add, Drop: back.Drop}}, false
+			return stored.Part{Undoes: &stored.Undoes{Left: k.New, Add: back.Add, Drop: back.Drop, Stood: back.Stood}}, false
 		}
-		return stored.Part{Key: p.Key, Folder: p.Folder, Add: back.Add, Drop: back.Drop}, true
+		return stored.Part{Key: p.Key, Folder: p.Folder, Add: back.Add, Drop: back.Drop, Stood: back.Stood}, true
 	}
 	return stored.Part{}, false
 }
