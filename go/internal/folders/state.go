@@ -96,36 +96,11 @@ func (m *Module) expiryOrigin(r change.PlanRequest, e entry, action string) (boo
 	return true, m.expirySetBy(e.Short), nil
 }
 
-// asStatement keeps a sentence that is itself the question when it is all a
-// terminal is told; followed by more lines, it becomes a statement and the
-// question comes on a line of its own.
-func asStatement(question string, lines []string) string {
-	if len(lines) == 0 {
-		return question
-	}
-	return strings.TrimSuffix(question, "?") + "."
-}
-
-// withAffected is a question followed, in the same sentence, by what else
-// the change affects ("Disable docs now, even in the middle of a turn; 1
-// session ends (studio/docs/1)."), which makes it a statement the
-// question then follows; with nothing affected it stays the question.
-func withAffected(question string, affected []string) string {
-	if len(affected) == 0 {
-		return question
-	}
-	parts := make([]string, len(affected))
-	for i, a := range affected {
-		parts[i] = strings.TrimSuffix(a, ".")
-	}
-	return strings.TrimSuffix(question, "?") + "; " + strings.Join(parts, "; ") + "."
-}
-
-// alsoLines are what else a change affects, one line each, for a terminal.
+// alsoLines are what else a change affects, a row each.
 func alsoLines(affected []string) []string {
 	var out []string
 	for _, a := range affected {
-		out = append(out, "Also: "+strings.TrimSuffix(a, ".")+".")
+		out = append(out, "Also: "+strings.TrimSuffix(a, "."))
 	}
 	return out
 }
@@ -179,30 +154,24 @@ func (m *Module) planState(r change.PlanRequest) (change.Plan, error) {
 		Old: map[bool]string{true: stateEnabled, false: stateDisabled}[e.Enabled], New: sc.State}
 	details := stateDetails{}
 	if sc.State == stateDisabled {
-		p.Change = "disable"
-		p.Timing = "when the folder is idle (a turn in progress finishes first)"
+		p.What = "disable"
 		p.Sentence = fmt.Sprintf("Disable %s (its service stops when it is idle)?", e.Short)
 		if sc.Now {
-			p.Timing = "now, even in the middle of a turn"
 			p.Sentence = fmt.Sprintf("Disable %s now, even in the middle of a turn?", e.Short)
 		}
-		p.Affected = m.c.Impact(e.Short, core.ImpactDisable)
-		p.Sentence = withAffected(p.Sentence, p.Affected)
+		p.Lines = alsoLines(m.c.Impact(e.Short, core.ImpactDisable))
 		if from, setBy, err := m.expiryOrigin(r, e, actionDisable); err != nil {
 			return change.Plan{}, err
 		} else if from {
 			p.NeedsConfirm, p.Source, details = false, "expiry set by change "+setBy, stateDetails{Expiry: true}
 		}
 	} else {
-		p.Change = "enable"
-		p.Timing = "now"
+		p.What = "enable"
 		p.Sentence = fmt.Sprintf("Enable %s and start its service now?", e.Short)
-		p.Notes = m.c.Impact(e.Short, core.ImpactEnable)
+		p.Lines = alsoLines(m.c.Impact(e.Short, core.ImpactEnable))
 		if e.Expires != nil && !e.Expires.At.After(m.c.Now()) {
-			p.Notes = append(p.Notes, "The expiry that has passed is cleared.")
+			p.Lines = append(p.Lines, "Expiry: the one that has passed is cleared")
 		}
-		p.Lines = p.Notes
-		p.Sentence = asStatement(p.Sentence, p.Lines)
 	}
 	p.Details = details
 	return p, nil

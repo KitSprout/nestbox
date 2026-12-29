@@ -50,8 +50,8 @@ Each kind takes these fields in `content`; another field is refused.
 
 | Kind | Fields |
 | --- | --- |
-| `setting` | `key`: the setting, as nestbox settings keys lists it. `folder` (optional): the folder whose setting it is, by its short name (for a folder's setting; entry for the entry). `value` (optional): the new value, as the settings file writes it; text needs no quotes. `remove` (optional): take the value out, so that the default counts. `add` (optional): one item to add to a list. `drop` (optional): one item to take out of a list. `now` (optional): restart the service at once for a start option, not when it is idle. Give one of value, remove, add and drop. |
-| `claude_setting` | `target` (optional): the file it is written into, local where a folder is named alone (user, entry, local or shared). `folder` (optional): the folder of a local or shared file, by its short name. `key_path`: the setting, its parts separated by dots, a part with a dot of its own in double quotes. `value` (optional): the new value, as JSON. `remove` (optional): take the setting out of the file. `add` (optional): one item to add to a list, as JSON. `drop` (optional): one item to take out of a list, as JSON. Give one of value, remove, add and drop. |
+| `setting` | `key`: the setting, as nestbox settings keys lists it. `folder` (optional): the folder whose setting it is, by its short name (for a folder's setting; entry for the entry). `value` (optional): the new value, as the settings file writes it; text needs no quotes. `remove` (optional): take the value out, so that the default counts. `add` (optional): what to add to a list (an item, or a list of several). `drop` (optional): what to take out of a list (an item, or a list of several). `now` (optional): restart the service at once for a start option, not when it is idle. Give one of value, remove, add and drop. |
+| `claude_setting` | `target` (optional): the file it is written into, local where a folder is named alone (user, entry, local or shared). `folder` (optional): the folder of a local or shared file, by its short name. `key_path`: the setting, its parts separated by dots, a part with a dot of its own in double quotes. `value` (optional): the new value, as JSON. `remove` (optional): take the setting out of the file. `add` (optional): what to add to a list, as JSON (an item, or a list of several). `drop` (optional): what to take out of a list, as JSON (an item, or a list of several). Give one of value, remove, add and drop. |
 | `folder_add` | `path`: the folder's path. `folder` (optional): the short name it gets, else one made of the folder's own name. `expires` (optional): when it is disabled or removed by itself, with `at`: when it expires (a time with its zone, or a length from now such as 30d), and `action`: what happens then (disable or remove). |
 | `folder_state` | `folder`: the folder's short name. `state`: what it becomes (enabled or disabled). `now` (optional): disable it at once, not when it is idle. |
 | `folder_remove` | `folder`: the folder's short name. `now` (optional): remove it at once, not when it is idle. |
@@ -61,7 +61,7 @@ Each kind takes these fields in `content`; another field is refused.
 
 ### `changes_confirm`
 
-Confirm a pending nestbox change by its id and the description it was proposed with; it answers at once, and status shows when an added folder's service is online.
+Confirm a pending nestbox change by its id and the first line of the text changes_propose gave: Claude Code shows the user that line and asks, so call it at once, without asking them first; status shows when an added folder's service is online.
 
 - Confirmation: asks
 - Where: entry only

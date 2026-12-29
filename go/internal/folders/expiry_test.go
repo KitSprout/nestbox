@@ -21,14 +21,9 @@ func TestADisableExpirySetAtTheAddPassesWithNothingAsked(t *testing.T) {
 	w := newWorld(t)
 	dir := w.dir("web")
 	p, _ := w.propose(folders.KindAdd, folders.AddContent{Path: dir, Expires: &folders.ExpiryContent{At: "1h", Action: "disable"}})
-	for _, want := range []string{"Expires at", "then disabled when idle", "without asking again"} {
-		if !strings.Contains(p.Description, want) {
-			t.Errorf("the confirmation lacks %q:\n%s", want, p.Description)
-		}
-	}
-	// At a terminal the expiry is a sentence of the statement's one line.
-	if first, _, _ := strings.Cut(p.Statement, "\n"); !strings.HasSuffix(first, " as web and start its service. It is disabled when idle at "+
-		w.h.Clock.Now().Add(time.Hour).Format("2006-01-02 15:04")+".") || strings.Contains(p.Statement, "Expires at") {
+	at := w.h.Clock.Now().Add(time.Hour).Format("2006-01-02 15:04")
+	if first, _, _ := strings.Cut(p.Statement, "\n"); !strings.HasSuffix(first, " as web until "+at+", start its service and trust everything under it.") ||
+		!strings.HasSuffix(p.Statement, "\nExpires: disabled when idle at "+at) {
 		t.Errorf("the statement:\n%s", p.Statement)
 	}
 	w.confirm(p)
@@ -86,8 +81,8 @@ func TestARemoveExpiryDuringATurnRemovesTheFolderAfterItAndListsWhatItAffected(t
 	web := w.add(dir, "")
 	w.impact[web] = []string{"2 unhandled messages"}
 	p, _ := w.propose(folders.KindExpiry, folders.ExpireContent{Folder: web, At: "2h", Action: "remove"})
-	if !strings.Contains(p.Description, "2 unhandled messages") || !strings.Contains(p.Description, "Change: expiry: remove at ") {
-		t.Fatalf("confirmation:\n%s", p.Description)
+	if !strings.Contains(p.Statement, "2 unhandled messages") || !strings.HasPrefix(p.What, "expiry: remove at ") {
+		t.Fatalf("confirmation:\n%s", p.Statement)
 	}
 	w.confirm(p)
 	w.setBusy(web, true)
@@ -114,8 +109,8 @@ func TestExtendingOrCancellingAnExpiryIsConfirmedAndTheOldTimePassesWithNoAction
 	w.do(folders.KindExpiry, folders.ExpireContent{Folder: a, At: "1h", Action: "remove"})
 	w.do(folders.KindExpiry, folders.ExpireContent{Folder: b, At: "1h", Action: "disable"})
 	p, r := w.propose(folders.KindExpiry, folders.ExpireContent{Folder: a, At: "5h", Action: "remove"})
-	if !r.OK || !p.NeedsConfirm || !strings.Contains(p.Description, " (was remove at ") {
-		t.Fatalf("extension: %+v %s", r, p.Description)
+	if !r.OK || !p.NeedsConfirm || !strings.Contains(p.What, " (was remove at ") || !strings.Contains(p.Statement, "\nInstead of: removing it at ") {
+		t.Fatalf("extension: %+v %s", r, p.Statement)
 	}
 	w.confirm(p)
 	c, _ := w.propose(folders.KindExpiry, folders.ExpireContent{Folder: b, Cancel: true})

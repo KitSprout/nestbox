@@ -234,8 +234,8 @@ func TestAPastChangeOfAKeyWithAnotherNameCanBeReverted(t *testing.T) {
 			if !r.OK || json.Unmarshal(r.Data, &p) != nil {
 				t.Fatalf("%+v", r.Error)
 			}
-			if !strings.Contains(p.Description, "entry.service.extra_flags") {
-				t.Errorf("the revert says %q", p.Description)
+			if !strings.Contains(p.Statement, "entry.service.extra_flags") {
+				t.Errorf("the revert says %q", p.Statement)
 			}
 			confirmChange(t, w, p.ID)
 			if got, want := filesOf(t, lay)[hostInData], strings.Replace(before, "service."+flagsLine, c.want, 1); got != want {
@@ -302,8 +302,8 @@ func TestUndoingAnEditOfANameThatHadNoEffectLeavesTheValueInForce(t *testing.T) 
 				if !r.OK || json.Unmarshal(r.Data, &p) != nil {
 					t.Fatalf("%+v", r.Error)
 				}
-				if strings.Contains(p.Description, "extra_flags") {
-					t.Errorf("the revert says %q", p.Description)
+				if strings.Contains(p.Statement, "extra_flags") {
+					t.Errorf("the revert says %q", p.Statement)
 				}
 				id = p.ID
 			}
@@ -391,9 +391,13 @@ func TestTheKeysInEveryStoredChangeAreNamedAsNow(t *testing.T) {
 		c.lock, c.content = `[{"file":"/x","key":"entry.extra_flags"}]`, `{"target":"user","key_path":"entry.extra_flags","value":"+3:30"}`
 	})
 	change("e", func(c *storedChange) { c.lock = `[{"file":"x"}]` })
-	for id, content := range map[string]string{"m": `{"target":"shared","folder":"web","key_path":"env","add":[1]}`, "n": `{"target":"entry","key_path":"env","drop":"a"}`,
+	for id, content := range map[string]string{"m": `{"target":"shared","folder":"web","key_path":"env","add":[[1]]}`, "n": `{"target":"entry","key_path":"env","drop":"a"}`,
 		"o": `{"target":"entry","key_path":"env","remove":true}`} {
-		change(id, func(c *storedChange) { c.lock, c.content = `[{"file":"/x","key":"env"}]`, content })
+		change(id, func(c *storedChange) {
+			// One item is what the change is about, not the list.
+			item := map[string]string{"m": `,"item":"[1]"`, "n": `,"item":"\"a\""`}[id]
+			c.lock, c.content = `[{"file":"/x","key":"env"`+item+`}]`, content
+		})
 	}
 	change("p", func(c *storedChange) {
 		c.lock, c.content = `[{"file":"host.toml","key":"usage.interval"}]`, `{"key":"usage.interval","remove":true}`

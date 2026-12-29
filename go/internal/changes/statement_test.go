@@ -3,19 +3,19 @@ package changes_test
 import (
 	"encoding/json"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"nestbox/internal/changes"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
 )
 
-// A setting is stated to a terminal in one sentence; a Claude Code setting
-// keeps its file once and its changed lines, without the headers of a
+// A setting is stated in one sentence; a Claude Code setting in a summary and rows
+// of words. Its changed lines are kept beside the text, without the headers of a
 // unified difference.
-func TestASettingIsStatedShortAndAClaudeCodeSettingKeepsItsChangedLines(t *testing.T) {
+func TestASettingIsStatedShortAndAClaudeCodeSettingKeepsItsChangedLinesBesideIt(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "blacklist.flags", Value: `["--beta"]`}))
@@ -24,20 +24,15 @@ func TestASettingIsStatedShortAndAClaudeCodeSettingKeepsItsChangedLines(t *testi
 	}
 	p = w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, changes.ClaudeContent{Target: "user",
 		Path: "cleanupPeriodDays", Value: json.RawMessage(`30`)}))
-	want := "Set cleanupPeriodDays to 30 in " + w.Layout.UserSettings() + " (a new file); applies to new sessions, maybe sooner."
-	lines := strings.Split(p.Statement, "\n")
-	if !strings.HasPrefix(lines[0], want) || strings.Join(lines[1:], "\n") != "+{\n+  \"cleanupPeriodDays\": 30\n+}" {
-		t.Errorf("Claude Code setting:\n%s", p.Statement)
-	}
-	for _, header := range []string{"--- ", "+++ ", "@@ "} {
-		if strings.Contains(p.Statement, header) || strings.Contains(p.Description, header) {
-			t.Errorf("a diff header %q:\n%s\n%s", header, p.Statement, p.Description)
-		}
+	want := "Set cleanupPeriodDays to 30 in every folder.\n\nFile: " + w.Layout.UserSettings() + " (new)\n" +
+		"cleanupPeriodDays: 30 (not set now)\nApplies to new sessions, maybe sooner."
+	if p.Statement != want || p.Diff != "+{\n+  \"cleanupPeriodDays\": 30\n+}\n" {
+		t.Errorf("Claude Code setting:\n%s\nits lines\n%s", p.Statement, p.Diff)
 	}
 }
 
-// A Claude Code setting at the terminal says in its sentence that the file is
-// the folder's shared one, and its result says what the file holds now.
+// A Claude Code setting says in its summary what it does and where, in a row that
+// the file is the folder's shared one, and its result says what the file holds now.
 func TestAClaudeCodeSettingsResultSaysWhatTheFileHoldsNow(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
@@ -47,22 +42,22 @@ func TestAClaudeCodeSettingsResultSaysWhatTheFileHoldsNow(t *testing.T) {
 		statement string
 		outcome   string
 	}{
-		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "permissions.allow", Add: json.RawMessage(`"Bash(ls)"`)},
-			`Add "Bash(ls)" to permissions.allow in ` + file + ` (a new file, the folder's shared file, which may be in its repository); applies at once, also in running sessions.`,
+		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "permissions.allow", Add: decl.Items{json.RawMessage(`"Bash(ls)"`)}},
+			"Allow 1 command without asking in the folder web: ls.\n\nFile: " + file + " (new; shared, may be in its repository)\nAdd to permissions.allow: Bash(ls)\nApplies at once, also in running sessions.",
 			`permissions.allow has "Bash(ls)" in ` + file + `.`},
-		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "permissions.allow", Drop: json.RawMessage(`"Bash(ls)"`)},
-			`Drop "Bash(ls)" from permissions.allow in ` + file + ` (the folder's shared file, which may be in its repository); applies at once, also in running sessions.`,
+		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "permissions.allow", Drop: decl.Items{json.RawMessage(`"Bash(ls)"`)}},
+			"Take 1 command off the allow list in the folder web: ls.\n\nFile: " + file + " (shared, may be in its repository)\nDrop from permissions.allow: Bash(ls)\nApplies at once, also in running sessions.",
 			`permissions.allow no longer has "Bash(ls)" in ` + file + `.`},
 		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "outputStyle", Value: json.RawMessage(`"concise"`)},
-			`Set outputStyle to "concise" in ` + file + ` (the folder's shared file, which may be in its repository); applies to new sessions, maybe sooner.`,
+			"Set outputStyle to concise in the folder web.\n\nFile: " + file + " (shared, may be in its repository)\noutputStyle: concise (not set now)\nApplies to new sessions, maybe sooner.",
 			`outputStyle is "concise" in ` + file + `.`},
 		{changes.ClaudeContent{Folder: "web", Target: "shared", Path: "outputStyle", Remove: true},
-			`Remove outputStyle from ` + file + ` (the folder's shared file, which may be in its repository); applies to new sessions, maybe sooner.`,
+			"Remove outputStyle in the folder web.\n\nFile: " + file + " (shared, may be in its repository)\noutputStyle: removed (now concise)\nApplies to new sessions, maybe sooner.",
 			`outputStyle is removed from ` + file + `.`},
 	} {
 		p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, c.args))
-		if first := strings.SplitN(p.Statement, "\n", 2)[0]; first != c.statement {
-			t.Errorf("statement\n%s\nwant\n%s", first, c.statement)
+		if p.Statement != c.statement {
+			t.Errorf("statement\n%s\nwant\n%s", p.Statement, c.statement)
 		}
 		w.confirmByCode(p)
 		w.Settle()

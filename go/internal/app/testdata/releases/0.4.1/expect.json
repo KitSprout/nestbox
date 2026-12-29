@@ -71,7 +71,9 @@
       "becomes": {
         "content": "'{\"file\":\"folders.toml\",\"content\":\"schema = 2\\n# folders.toml: the folders nestbox keeps served, one [[folder]] entry each. A key left out takes its default; nestbox settings keys lists them.\\n\\n[[folder]]\\nshort = \\\"notes\\\"\\npath = \\\"/Users/you/notes\\\"\\n\\n[[folder]]\\nshort = \\\"web\\\"\\npath = \\\"/Users/you/web\\\"\\nsubscribe = [\\\"direct\\\", { do = \\\"deliver\\\", when = \\\"turn\\\" }]\\n\\n[[folder]]\\nshort = \\\"docs\\\"\\npath = \\\"/Users/you/docs\\\"\\n\\n[[folder]]\\nshort = \\\"api\\\"\\npath = \\\"/Users/you/api\\\"\\nsubscribe = [\\\"messages\\\", { kind = \\\"reply\\\" }, { do = \\\"notice\\\", from = \\\"web\\\", when = \\\"start\\\" }]\\n\\n[[folder]]\\nshort = \\\"mobile\\\"\\npath = \\\"/Users/you/mobile\\\"\\n\\n[[folder]]\\nshort = \\\"infra\\\"\\npath = \\\"/Users/you/infra\\\"\\n\\n[[folder]]\\nshort = \\\"data\\\"\\ncapacity = 3\\npath = \\\"/Users/you/data\\\"\\n\\n[[folder]]\\nshort = \\\"ops\\\"\\npath = \\\"/Users/you/ops\\\"\\n\\n[[folder]]\\nshort = \\\"blog\\\"\\npath = \\\"/Users/you/blog\\\"\\n\\n[[folder]]\\nshort = \\\"lab\\\"\\npath = \\\"/Users/you/lab\\\"\\nstate = \\\"disabled\\\"\\n\",\"hash\":\"cd4e790aa719aa3b\"}'",
         "lock": "'[{\"file\":\"folders.toml\"}]'",
-        "folder": "''"
+        "folder": "''",
+        "what": "'folders.toml: folder data: capacity: (absent) -\u003e 3'",
+        "statement_hash": "'1fc4871a21bbf0ff6cd8135aee3c4cb7ab8bddef8999786f899655c507bba687'"
       },
       "also": [
         {
@@ -106,9 +108,15 @@
           "becomes": {
             "content": "'{\"key\":\"entry.service.extra_flags\",\"value\":\"[\\\"--verbose\\\"]\"}'",
             "lock": "'[{\"file\":\"host.toml\",\"key\":\"entry.service.extra_flags\"}]'",
-            "folder": "'entry'"
+            "folder": "'entry'",
+            "what": "'entry.extra_flags: add --verbose'",
+            "statement_hash": "'4c96bf05afcf174fdf964fcddb2c878239d487b1a136c20124b3bda55ad67776'"
           },
-          "where_after": "id = 'chg-94C3'"
+          "where_after": "id = 'chg-94C3'",
+          "gone": [
+            "description",
+            "description_hash"
+          ]
         },
         {
           "where": "lock = 'setting:host.toml::backup.schedule'",
@@ -143,10 +151,39 @@
             "content": "'{\"key\":\"backup.schedule\",\"value\":\"\\\"03:30\\\"\"}'",
             "new_value": "'\"03:30\"'",
             "lock": "'[{\"file\":\"host.toml\",\"key\":\"backup.schedule\"}]'",
-            "folder": "''"
+            "folder": "''",
+            "what": "'backup.schedule: 03:30 -\u003e +3:30'",
+            "statement_hash": "'44339fd30424d0d698f711f0f52013e155067a59d498629265fb3ea93a4feeae'"
           },
-          "where_after": "id = 'chg-EVQP'"
+          "where_after": "id = 'chg-EVQP'",
+          "gone": [
+            "description",
+            "description_hash"
+          ]
+        },
+        {
+          "where": "id = 'chg-DN4G'",
+          "row": {
+            "description": "'Change chg-DN4G\nTarget: the host\nChange: defaults.capacity: - -\u003e 3\nSource: studio/entry/2\nTakes effect: at the service''s next restart, which nestbox arranges when the folder is idle\nRead other sessions'' messages in the turn that asked: no\n'",
+            "description_hash": "'3590530df696351f8f20944c088e85096f745df5b8d3afdf974f3ad224581417'",
+            "statement": "'Set defaults.capacity from unset to 3 for the host at the service''s next restart, which nestbox arranges when the folder is idle.'",
+            "state": "'pending'",
+            "source": "'studio/entry/2'"
+          },
+          "becomes": {
+            "what": "'defaults.capacity: - -\u003e 3'",
+            "statement": "'Change chg-DN4G\nTarget: the host\nChange: defaults.capacity: - -\u003e 3\nSource: studio/entry/2\nTakes effect: at the service''s next restart, which nestbox arranges when the folder is idle\nRead other sessions'' messages in the turn that asked: no'",
+            "statement_hash": "'abe316eb7e1dd05eaa02abc2c01b0d22c1213b685c7507e441393f5cd2f556cd'"
+          },
+          "gone": [
+            "description",
+            "description_hash"
+          ]
         }
+      ],
+      "gone": [
+        "description",
+        "description_hash"
       ]
     },
     "changes_applies": {
@@ -903,7 +940,8 @@
       "content": {
         "key": "entry.service.extra_flags",
         "value": "[\"--verbose\"]"
-      }
+      },
+      "what": "entry.extra_flags: add --verbose"
     },
     "chg-XTDG": {
       "kind": "folder_add",
@@ -922,7 +960,8 @@
         "folder": "notes",
         "path": "/Users/you/notes",
         "trust_key": "/Users/you/notes"
-      }
+      },
+      "what": "add ~/notes"
     },
     "chg-G9FJ": {
       "kind": "folder_add",
@@ -941,7 +980,8 @@
         "folder": "web",
         "path": "/Users/you/web",
         "trust_key": "/Users/you/web"
-      }
+      },
+      "what": "add ~/web"
     },
     "chg-HGHP": {
       "kind": "folder_add",
@@ -960,7 +1000,8 @@
         "folder": "docs",
         "path": "/Users/you/docs",
         "trust_key": "/Users/you/docs"
-      }
+      },
+      "what": "add ~/docs"
     },
     "chg-CXRN": {
       "kind": "folder_add",
@@ -979,7 +1020,8 @@
         "folder": "api",
         "path": "/Users/you/api",
         "trust_key": "/Users/you/api"
-      }
+      },
+      "what": "add ~/api"
     },
     "chg-F66C": {
       "kind": "folder_add",
@@ -998,7 +1040,8 @@
         "folder": "mobile",
         "path": "/Users/you/mobile",
         "trust_key": "/Users/you/mobile"
-      }
+      },
+      "what": "add ~/mobile"
     },
     "chg-V9AE": {
       "kind": "folder_add",
@@ -1017,7 +1060,8 @@
         "folder": "infra",
         "path": "/Users/you/infra",
         "trust_key": "/Users/you/infra"
-      }
+      },
+      "what": "add ~/infra"
     },
     "chg-YV7M": {
       "kind": "folder_add",
@@ -1036,7 +1080,8 @@
         "folder": "data",
         "path": "/Users/you/data",
         "trust_key": "/Users/you/data"
-      }
+      },
+      "what": "add ~/data"
     },
     "chg-64MJ": {
       "kind": "folder_add",
@@ -1055,7 +1100,8 @@
         "folder": "ops",
         "path": "/Users/you/ops",
         "trust_key": "/Users/you/ops"
-      }
+      },
+      "what": "add ~/ops"
     },
     "chg-4R3Q": {
       "kind": "folder_add",
@@ -1074,7 +1120,8 @@
         "folder": "blog",
         "path": "/Users/you/blog",
         "trust_key": "/Users/you/blog"
-      }
+      },
+      "what": "add ~/blog"
     },
     "chg-7YY3": {
       "kind": "folder_add",
@@ -1093,7 +1140,8 @@
         "folder": "lab",
         "path": "/Users/you/lab",
         "trust_key": "/Users/you/lab"
-      }
+      },
+      "what": "add ~/lab"
     },
     "chg-QRA9": {
       "kind": "setting",
@@ -1107,7 +1155,8 @@
       "content": {
         "key": "defaults.subscribe",
         "value": "[\"direct\", \"messages\", \"events\", {kind = \"message\", from = \"docs\", label = \"build\"}]"
-      }
+      },
+      "what": "defaults.subscribe: [] -\u003e [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }]"
     },
     "chg-9DNW": {
       "kind": "setting",
@@ -1121,7 +1170,8 @@
       "content": {
         "key": "entry.subscribe",
         "value": "[\"messages\", {from = \"notes\", at = \"18:00\"}, {when = \"start\"}, {do = \"notice\"}, {kind = \"event\", code = \"disk_low\", when = \"start\"}]"
-      }
+      },
+      "what": "entry.subscribe: [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }] -\u003e [\"messages\", { at = \"18:00\", from = \"notes\" }, { when = \"start\" }, { do = \"notice\" }, { code = \"disk_low\", kind = \"event\", when = \"start\" }]"
     },
     "chg-EVWE": {
       "kind": "setting",
@@ -1137,7 +1187,8 @@
         "key": "folder.subscribe",
         "folder": "web",
         "value": "[\"direct\", {when = \"turn\", do = \"deliver\"}]"
-      }
+      },
+      "what": "folder.subscribe: [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }] -\u003e [\"direct\", { do = \"deliver\", when = \"turn\" }]"
     },
     "chg-XGQJ": {
       "kind": "setting",
@@ -1153,7 +1204,8 @@
         "key": "folder.subscribe",
         "folder": "api",
         "value": "[\"messages\", {kind = \"reply\"}, {from = \"web\", when = \"start\", do = \"notice\"}]"
-      }
+      },
+      "what": "folder.subscribe: [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }] -\u003e [\"messages\", { kind = \"reply\" }, { do = \"notice\", from = \"web\", when = \"start\" }]"
     },
     "chg-VA43": {
       "kind": "setting",
@@ -1167,7 +1219,8 @@
       "content": {
         "key": "inbox.waiting_notice_after",
         "value": "12h"
-      }
+      },
+      "what": "inbox.waiting_notice_after: off -\u003e 12h"
     },
     "chg-C3XC": {
       "kind": "setting",
@@ -1181,7 +1234,8 @@
       "content": {
         "key": "inbox.claim_warn_after",
         "value": "6h"
-      }
+      },
+      "what": "inbox.claim_warn_after: 1d -\u003e 6h"
     },
     "chg-CCMW": {
       "kind": "setting",
@@ -1195,7 +1249,8 @@
       "content": {
         "key": "log.debug",
         "value": "[\"claudever\", \"selfupdate\", \"folder:web\"]"
-      }
+      },
+      "what": "log.debug: add claudever, selfupdate, folder:web"
     },
     "chg-UUWY": {
       "kind": "claude_setting",
@@ -1210,7 +1265,8 @@
         "target": "user",
         "key_path": "cleanupPeriodDays",
         "value": 60
-      }
+      },
+      "what": "set cleanupPeriodDays to 60"
     },
     "chg-9DW7": {
       "kind": "folder_state",
@@ -1230,7 +1286,8 @@
         "folder": "lab",
         "state": "disabled",
         "now": true
-      }
+      },
+      "what": "disable"
     },
     "chg-MJPY": {
       "kind": "setting",
@@ -1244,7 +1301,8 @@
       "content": {
         "key": "backup.destination",
         "value": "\"/Users/you/backups\""
-      }
+      },
+      "what": "backup.destination: - -\u003e ~/backups"
     },
     "chg-EVQP": {
       "kind": "setting",
@@ -1258,7 +1316,8 @@
       "content": {
         "key": "backup.schedule",
         "value": "\"03:30\""
-      }
+      },
+      "what": "backup.schedule: 03:30 -\u003e +3:30"
     },
     "chg-DN4G": {
       "kind": "setting",
@@ -1272,7 +1331,9 @@
       "content": {
         "key": "defaults.capacity",
         "value": "3"
-      }
+      },
+      "what": "defaults.capacity: - -\u003e 3",
+      "shown": true
     },
     "chg-9AFF": {
       "kind": "claude_setting",
@@ -1287,7 +1348,9 @@
         "target": "user",
         "key_path": "theme",
         "value": "dark"
-      }
+      },
+      "what": "set theme to \"dark\"",
+      "shown": true
     },
     "chg-TT3N": {
       "kind": "settings",
@@ -1315,7 +1378,9 @@
             "old": null
           }
         ]
-      }
+      },
+      "what": "2 settings: defaults.messaging.scope: host -\u003e folder, now; entry: includeCoAuthoredBy: - -\u003e false, now",
+      "shown": true
     },
     "chg-EX9H": {
       "kind": "folder_add",
@@ -1334,7 +1399,9 @@
         "folder": "extra",
         "path": "/Users/you/extra",
         "trust_key": "/Users/you/extra"
-      }
+      },
+      "what": "add ~/extra",
+      "shown": true
     },
     "chg-3APT": {
       "kind": "folder_state",
@@ -1353,7 +1420,9 @@
       "content": {
         "folder": "blog",
         "state": "disabled"
-      }
+      },
+      "what": "disable",
+      "shown": true
     },
     "chg-UVXQ": {
       "kind": "folder_remove",
@@ -1366,7 +1435,9 @@
       ],
       "content": {
         "folder": "mobile"
-      }
+      },
+      "what": "remove ~/mobile",
+      "shown": true
     },
     "chg-D63W": {
       "kind": "folder_expiry",
@@ -1386,7 +1457,9 @@
         "folder": "api",
         "action": "disable",
         "at": "30d"
-      }
+      },
+      "what": "expiry: disable at 2027-01-26 16:00",
+      "shown": true
     },
     "chg-X7UT": {
       "kind": "inbox_delete",
@@ -1398,7 +1471,9 @@
       ],
       "content": {
         "id": "msg-01MAW3NGQDSQ3C1W70VHTM4ZNR"
-      }
+      },
+      "what": "delete msg-01MAW3NGQDSQ3C1W70VHTM4ZNR",
+      "shown": true
     },
     "chg-XGTN": {
       "kind": "blocked_delete",
@@ -1410,7 +1485,9 @@
       ],
       "content": {
         "id": "blk-562dc64b"
-      }
+      },
+      "what": "delete the content of blk-562dc64b (20 B)",
+      "shown": true
     },
     "chg-63VM": {
       "kind": "direct_edit",
@@ -1419,7 +1496,8 @@
         {
           "file": "host.toml"
         }
-      ]
+      ],
+      "what": "no setting changes (comments or layout only)"
     },
     "chg-XYMG": {
       "kind": "direct_edit",
@@ -1428,7 +1506,8 @@
         {
           "file": "folders.toml"
         }
-      ]
+      ],
+      "what": "folders.toml: folder ops: capacity: (absent) -\u003e 2"
     },
     "chg-9CYD": {
       "kind": "direct_edit",
@@ -1437,7 +1516,8 @@
         {
           "file": "folders.toml"
         }
-      ]
+      ],
+      "what": "folders.toml: folder data: capacity: (absent) -\u003e 3"
     },
     "chg-NFKE": {
       "kind": "setting",
@@ -1453,7 +1533,8 @@
         "key": "folder.service.extra_flags",
         "folder": "web",
         "value": "[\"--verbose\"]"
-      }
+      },
+      "what": "folder.service.extra_flags: add --verbose"
     }
   },
   "files": {

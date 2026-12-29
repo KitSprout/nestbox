@@ -332,7 +332,7 @@ func TestEveryEndOfAChangeIsAnObjectWithJSON(t *testing.T) {
 			}
 			continue
 		}
-		if res.code != 0 || got.Error != nil || got.State != c.state || !strings.HasPrefix(got.ID, "chg-") || got.Message == "" || got.Schema != 1 || got.Host == "" {
+		if res.code != 0 || got.Error != nil || got.State != c.state || !strings.HasPrefix(got.ID, "chg-") || got.Message == "" || got.Schema != 2 || got.Host == "" {
 			t.Errorf("%s: exit %d, %s", name, res.code, res.out)
 		}
 	}
@@ -345,7 +345,7 @@ func TestEveryEndOfAChangeIsAnObjectWithJSON(t *testing.T) {
 	}
 	res = w.run(true, nil, "changes", "reject", id, "--json")
 	got = end{}
-	if err := json.Unmarshal([]byte(res.out), &got); err != nil || res.code != 0 || got.Message == "" || got.Host == "" || got.Schema != 1 {
+	if err := json.Unmarshal([]byte(res.out), &got); err != nil || res.code != 0 || got.Message == "" || got.Host == "" || got.Schema != 2 {
 		t.Errorf("rejected: exit %d, %v: %q", res.code, err, res.out)
 	}
 }

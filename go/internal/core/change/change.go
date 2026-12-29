@@ -1,7 +1,7 @@
 // Package change is the core's service for nestbox changes through the
 // user: a change kind's module computes what a change does and carries it
-// out; the service keeps the pending change, its confirmation by the entry's
-// description or the terminal's code, its record, its expiry, superseding,
+// out; the service keeps the pending change, the one text that a yes
+// is asked for, in the entry and at a terminal, its record, its expiry, superseding,
 // one apply at a time for each file and the retries from the failed step. It runs
 // in the warden's loop and reaches the rest of the warden through Warden.
 package change
@@ -93,6 +93,9 @@ type Kind struct {
 	// Revert gives the content of the change that undoes r; nil: the kind
 	// cannot be reverted.
 	Revert func(r confirm.Record) (json.RawMessage, error)
+	// Stored, when set, brings a change that waits, as an earlier build stored it, to
+	// the form of today.
+	Stored func(r *confirm.Record)
 	// Ended, when set, learns that a pending change ended without being
 	// applied (rejected, expired or superseded): an add releases the short
 	// name it reserved, a direct edit restores the file.
@@ -117,18 +120,21 @@ type PlanRequest struct {
 
 // Plan is what a change does, as its kind computed it.
 type Plan struct {
-	Target   string   // what it changes, in words: "folder web", "the user settings"
-	Change   string   // what changes, in words
-	Timing   string   // when it takes effect
-	Affected []string // what else it affects
-	Notes    []string // further lines of the description
-	// Sentence is what a terminal is asked about: the target, the change
-	// and when, in one sentence ("Enable docs: its service starts again
-	// now."); "" makes one of Target, Change and Timing.
+	Target string // what it changes, in words: "folder web", "the user settings"
+	What   string // the change in one line, as a list shows it: "model: opus -> sonnet"
+	// Sentence is the summary of what the user is asked, in a session and at a
+	// terminal alike: one sentence that is true alone and short enough to be read
+	// whole on a phone ("Enable docs and start its service now?"). What the change
+	// deletes, which folder it trusts and which others it reaches is in it. "" makes
+	// one of Target, What and Timing.
 	Sentence string
-	// Lines are what a terminal also states before the question: how far
-	// an add's trust reaches, a Claude Code setting's changed lines.
+	Timing   string
+	// Lines are the rows below it, each in words, mostly "<name>: <what>": the file
+	// and what it is, the values, when it takes effect, what else the change reaches.
 	Lines []string
+	// Diff is what changes in the files, line by line; it is not in the text, and
+	// shown with the change.
+	Diff string
 	// Targets are what the change writes, every part of it: a newer pending
 	// change with one of them supersedes this one, and changes of one file apply
 	// one after the other. None is the target in words.
@@ -145,15 +151,6 @@ type Plan struct {
 	Source       string // replaces the source the core derives from the caller
 }
 
-// When ends a statement's sentence with when a change takes effect: "now"
-// for at once, else "; it takes effect <when>".
-func When(timing string) string {
-	if timing == "" || timing == "now" {
-		return " now"
-	}
-	return "; it takes effect " + timing
-}
-
 // Proposal is a change submitted to the core.
 type Proposal struct {
 	Kind     string
@@ -168,27 +165,19 @@ type Proposal struct {
 	PartOf string
 }
 
-// Proposed is the core's answer to a proposal.
+// Proposed is the core's answer to a proposal: the change as it is recorded, and
+// what the command that asked does next.
 type Proposed struct {
-	ID          string `json:"id"`
-	State       string `json:"state"`
-	Description string `json:"description"`
-	// Statement is the short text a terminal asks about, without the id;
-	// Ask says the command asks the yes/no question at its real terminal.
-	Statement string `json:"statement,omitempty"`
-	Ask       bool   `json:"ask,omitempty"`
-	// Yes says that the command, given --yes, confirms without asking.
-	Yes           bool      `json:"yes,omitempty"`
-	Expires       time.Time `json:"expires_at,omitzero"`
-	NeedsConfirm  bool      `json:"needs_confirmation"`
-	AppliedAtOnce bool      `json:"applied_at_once"`
+	RecordReply
+	// Ask says that the command asks the yes/no question at its real terminal;
+	// Yes that, given --yes, it confirms without asking.
+	Ask           bool `json:"ask,omitempty"`
+	Yes           bool `json:"yes,omitempty"`
+	NeedsConfirm  bool `json:"needs_confirmation"`
+	AppliedAtOnce bool `json:"applied_at_once"`
 	// Outcome is, for a change applied at once, what is true now of its
 	// target (StateReply.Outcome).
 	Outcome string `json:"outcome,omitempty"`
-	// Source and Created say who asked and when, for a pending change shown
-	// to be confirmed.
-	Source  string    `json:"source,omitempty"`
-	Created time.Time `json:"created_at,omitzero"`
 }
 
 // refused is an error a kind returns from Plan for the content.
@@ -225,6 +214,28 @@ func (a *Applying) Step(progress string) {
 		return
 	}
 	a.rec.Progress = progress
+	a.s.save(a.rec)
+}
+
+// Restate replaces the text that the record keeps of the change, for one whose text
+// holds what is gone once it is applied.
+func (a *Applying) Restate(statement string) {
+	a.rec.Statement, a.rec.StatementHash = statement, confirm.Hash(statement)
+}
+
+// Wrote records what the change found and wrote where it is applied to a value as it
+// is then, not as it was when it was asked for: the values before and after, and the
+// kind's details, nil to keep them.
+func (a *Applying) Wrote(old, new string, details any) {
+	if a.ended {
+		return
+	}
+	a.rec.Old, a.rec.New = old, new
+	if details != nil {
+		if b, err := json.Marshal(details); err == nil {
+			a.rec.Details = string(b)
+		}
+	}
 	a.s.save(a.rec)
 }
 
@@ -283,12 +294,11 @@ type (
 	IDArgs struct {
 		ID string `json:"id"`
 	}
+	// StateReply is a change once it was answered or looked at: the change as it is
+	// recorded, and what is to be told of it.
 	StateReply struct {
-		ID       string    `json:"id"`
-		State    string    `json:"state"`
-		Reason   string    `json:"reason,omitempty"`
-		Expires  time.Time `json:"expires_at,omitzero"`
-		Failures int       `json:"failures,omitempty"`
+		RecordReply
+		Failures int `json:"failures,omitempty"`
 		// Stopped says a stalled change was ended by a rejection; Steps are
 		// the steps it had made, which stay.
 		Stopped bool   `json:"stopped,omitempty"`
@@ -296,16 +306,18 @@ type (
 		// Outcome is what is true now of an applied change's target, as
 		// its kind says it; "" when the kind says nothing.
 		Outcome string `json:"outcome,omitempty"`
+		// Stuck says that it waits for a change that only the user can end: nothing
+		// happens however long one looks.
+		Stuck bool `json:"stuck,omitempty"`
 	}
+	// RecordReply is a change as every answer gives it.
 	RecordReply struct {
-		ID          string `json:"id" doc:"the change, as nestbox changes show takes it"`
-		Kind        string `json:"kind" doc:"what sort of change it is, such as setting or folder_add"`
-		Target      string `json:"target" doc:"what it changes: a setting, a folder or a file"`
-		State       string `json:"state" doc:"pending, applying, applied, failed, rejected, expired or superseded"`
-		Reason      string `json:"reason,omitempty" doc:"why it failed or ended"`
-		Description string `json:"description" as:"statement" doc:"the whole text a confirmation shows"`
-		// What is the change in one line, the first of the description's
-		// Change, so a list says what each change does.
+		ID     string `json:"id" doc:"the change, as nestbox changes show takes it"`
+		Kind   string `json:"kind" doc:"what sort of change it is, such as setting or folder_add"`
+		Target string `json:"target" doc:"what it changes: a setting, a folder or a file"`
+		State  string `json:"state" doc:"pending, applying, applied, failed, rejected, expired or superseded"`
+		Reason string `json:"reason,omitempty" doc:"why it failed or ended, or is not applied yet"`
+		// What is the change in one line, so a list says what each change does.
 		What string `json:"what" doc:"the change in one line"`
 		// Folder is the folder the change is for, "" for the host or for several.
 		Folder      string `json:"folder,omitempty" doc:"the folder it is for, entry for the entry; null for the host, or for several"`
@@ -320,15 +332,26 @@ type (
 		Created            time.Time `json:"created_at" doc:"when it was asked for"`
 		Decided            time.Time `json:"decided_at,omitzero" doc:"when it was confirmed or rejected"`
 		Applied            time.Time `json:"applied_at,omitzero" doc:"when it was applied"`
-		Old                string    `json:"old,omitempty" doc:"the value before"`
-		New                string    `json:"new,omitempty" doc:"the value after"`
-		RevertOf           string    `json:"revert_of,omitempty" doc:"the change this one undoes"`
+		// Expires is when a pending change expires; absent for one that
+		// never does (a direct edit) and once it is no longer pending.
+		Expires   time.Time `json:"expires_at,omitzero" doc:"when it expires unanswered, while it is pending"`
+		Statement string    `json:"statement" doc:"the whole text that a yes is asked for"`
+		Old       string    `json:"old,omitempty" doc:"the value before"`
+		New       string    `json:"new,omitempty" doc:"the value after"`
+		RevertOf  string    `json:"revert_of,omitempty" doc:"the change this one undoes"`
 		// RevertedBy is the applied change that undid this one; its own
 		// state stays as recorded.
 		RevertedBy string `json:"reverted_by,omitempty" doc:"the change that undid this one"`
-		// Expires is when a pending change expires; absent for one that
-		// never does (a direct edit) and once it is no longer pending.
-		Expires time.Time `json:"expires_at,omitzero" doc:"when it expires unanswered, while it is pending"`
+		// WaitsFor is the change of the same file that has to be applied or ended
+		// before this one, which was confirmed, is written.
+		WaitsFor string `json:"waits_for,omitempty" doc:"the change that has to be applied or ended before this one is"`
+		Output   string `json:"output,omitempty" doc:"the file that holds the output of an extension's preparation"`
+		Diff     string `json:"diff,omitempty" doc:"the lines that change in Claude Code's files"`
+	}
+	// Changed is the JSON of a command that makes or answers a change.
+	Changed struct {
+		Message string `json:"message" doc:"what is true now, in one line"`
+		RecordReply
 	}
 	ListArgs struct {
 		All bool `json:"all,omitempty"`
@@ -373,6 +396,11 @@ func (s *Service) Register(module string, k Kind) {
 	}
 	k.module = module
 	s.kinds[k.Name] = k
+	for _, r := range s.active {
+		if k.Stored != nil && r.Kind == k.Name {
+			k.Stored(r)
+		}
+	}
 }
 
 // Load takes up the pending and applying changes a previous warden left:
@@ -569,10 +597,7 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 		id = confirm.NewID(func(c string) bool { return confirm.Taken(tx.Tx, c) })
 		return nil
 	})
-	source := plan.Source
-	if source == "" {
-		source = s.sourceOf(p.Caller)
-	}
+	source := cmp.Or(plan.Source, s.sourceOf(p.Caller))
 	if p.RevertOf != "" {
 		source += ", reverting " + p.RevertOf
 	}
@@ -585,30 +610,20 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 		replaced = confirm.Replaced(s.pending(), r)
 	}
 	for _, old := range replaced {
-		text := confirm.ReplacesText(r, old)
-		if len(plan.Lines) == 0 { // the sentence is no longer the question
-			plan.Sentence = asStatement(plan.Sentence)
-		}
-		plan.Notes, plan.Lines = append(slices.Clip(plan.Notes), text), append(slices.Clip(plan.Lines), text)
+		plan.Lines = append(slices.Clip(plan.Lines), confirm.ReplacesText(r, old))
 	}
-	fromSession := p.Caller.Class == decl.ToolProcess
-	parts := confirm.Parts{Target: plan.Target, Change: plan.Change, Source: source,
-		Timing: plan.Timing, Affected: plan.Affected, Notes: plan.Notes, FromSession: fromSession,
-		ReadOthers: fromSession && s.h.ReadOthers(p.Caller.Session), Sentence: plan.Sentence, Lines: plan.Lines,
-		Terminal: plan.Source == "" && p.Caller.Class == decl.Terminal, RevertOf: p.RevertOf}
-	desc := confirm.Describe(id, parts)
-	parts.Source = strings.TrimSuffix(parts.Source, ", reverting "+p.RevertOf)
-	statement := confirm.Statement(parts)
+	statement := confirm.Statement(confirm.Parts{Target: plan.Target, What: plan.What, Timing: plan.Timing, Sentence: plan.Sentence,
+		Lines: plan.Lines, ReadOthers: p.Caller.Class == decl.ToolProcess && s.h.ReadOthers(p.Caller.Session), RevertOf: p.RevertOf})
 	details := "{}"
 	if plan.Details != nil {
 		if b, err := json.Marshal(plan.Details); err == nil {
 			details = string(b)
 		}
 	}
-	r.Content, r.Description, r.DescriptionHash, r.Statement = s.canonical(p, plan), desc, confirm.Hash(desc), statement
+	r.Content, r.What, r.Statement, r.StatementHash = s.canonical(p, plan), plan.What, statement, confirm.Hash(statement)
 	r.Source, r.AskedBy, r.NeedsConfirm, r.Created = source, p.Caller.String(), plan.NeedsConfirm, now
-	r.Old, r.New, r.Details, r.RevertOf = plan.Old, plan.New, details, p.RevertOf
-	out := Proposed{ID: id, Description: desc, Statement: statement, NeedsConfirm: plan.NeedsConfirm, Yes: plan.Yes}
+	r.Old, r.New, r.Details, r.RevertOf, r.Diff = plan.Old, plan.New, details, p.RevertOf, plan.Diff
+	out := Proposed{NeedsConfirm: plan.NeedsConfirm, Yes: plan.Yes}
 	if plan.NeedsConfirm {
 		r.State = confirm.Pending
 		if !plan.NoExpiry {
@@ -621,7 +636,7 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 		}
 		s.save(r)
 		s.armExpiry(r)
-		out.State, out.Expires = string(r.State), r.Expires
+		out.RecordReply = s.row(r)
 		s.h.Log().Info("core.change", "a change waits for confirmation", "id", id, "kind", p.Kind, "target", plan.Target)
 		return out, nil
 	}
@@ -633,16 +648,8 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 	s.h.Log().Info("core.change", "a change is applied at once", "id", id, "kind", p.Kind, "target", plan.Target)
 	s.next()
 	cur, _ := s.get(id)
-	out.State, out.AppliedAtOnce, out.Outcome = string(cur.State), true, s.outcome(cur)
+	out.RecordReply, out.AppliedAtOnce, out.Outcome = s.row(cur), true, s.outcome(cur)
 	return out, nil
-}
-
-// asStatement is a sentence that asked by itself, followed by more lines now.
-func asStatement(question string) string {
-	if s, asks := strings.CutSuffix(question, "?"); asks {
-		return s + "."
-	}
-	return question
 }
 
 // pending are the changes that wait for a yes.
@@ -714,10 +721,10 @@ func (s *Service) next() {
 	}
 }
 
-// due is the first applying change that can start now. One that failed is set to
-// its next try.
-func (s *Service) due() (confirm.Record, Kind, bool) {
-	var queue []confirm.Record
+// queued are the applying changes in the order in which they are applied, and by id
+// the first change that holds each back: one before it that is about the same thing,
+// or that writes the same file.
+func (s *Service) queued() (queue []confirm.Record, held map[string]string) {
 	for _, r := range s.active {
 		if r.State == confirm.Applying {
 			queue = append(queue, *r)
@@ -730,26 +737,37 @@ func (s *Service) due() (confirm.Record, Kind, bool) {
 		}
 		return a.ID < b.ID // the parts of one change, in no order
 	})
-	now := s.h.Now()
+	held = map[string]string{}
 	// The changes that wait for a folder or a service, themselves or behind one that
 	// does: they keep nobody from their files, which nothing is written into.
 	waiting := map[string]bool{}
 	for _, r := range queue {
-		held := false
 		for _, o := range queue {
 			if !s.before(o, r) {
 				continue
 			}
-			if o.SharesTarget(r) {
-				held, waiting[r.ID] = true, waiting[r.ID] || waiting[o.ID]
-			} else if !waiting[o.ID] && o.SharesFile(r) {
-				held = true
+			target := o.SharesTarget(r)
+			if target {
+				waiting[r.ID] = waiting[r.ID] || waiting[o.ID]
+			}
+			if held[r.ID] == "" && (target || !waiting[o.ID] && o.SharesFile(r)) {
+				held[r.ID] = o.ID
 			}
 		}
 		if s.running[r.ID] == restsNow {
 			waiting[r.ID] = true
 		}
-		if held || s.taken[r.ID] || s.running[r.ID] != 0 {
+	}
+	return queue, held
+}
+
+// due is the first applying change that can start now. One that failed is set to
+// its next try.
+func (s *Service) due() (confirm.Record, Kind, bool) {
+	queue, held := s.queued()
+	now := s.h.Now()
+	for _, r := range queue {
+		if held[r.ID] != "" || s.taken[r.ID] || s.running[r.ID] != 0 {
 			continue
 		}
 		k, ok := s.kinds[r.Kind]
@@ -769,6 +787,54 @@ func (s *Service) due() (confirm.Record, Kind, bool) {
 		return r, k, true
 	}
 	return confirm.Record{}, Kind{}, false
+}
+
+// waitsFor is the change that a confirmed one waits for; false when it waits for none.
+func (s *Service) waitsFor(r confirm.Record) (confirm.Record, bool) {
+	if r.State != confirm.Applying || s.running[r.ID] != 0 {
+		return confirm.Record{}, false
+	}
+	_, held := s.queued()
+	o, ok := s.active[held[r.ID]]
+	if !ok {
+		return confirm.Record{}, false
+	}
+	return *o, true
+}
+
+// stalled says that a change goes on failing: only its rejection ends it for sure.
+func stalled(r confirm.Record) bool {
+	return r.State == confirm.Applying && confirm.Stalled(r.Failures)
+}
+
+// waitText says of a change that it waits for o, how that one stands and what the
+// user can do about it.
+func (s *Service) waitText(o confirm.Record) string {
+	text := "waits for " + o.ID
+	why := fmt.Sprintf("'nestbox changes show %s' says why", o.ID)
+	if next, held := s.waitsFor(o); held {
+		return text + ", which " + s.waitText(next)
+	}
+	if k := s.kinds[o.Kind]; k.Waiting != nil && s.running[o.ID] == restsNow {
+		if t := k.Waiting(o); t != "" {
+			return text + ": " + strings.TrimSuffix(t, ".")
+		}
+	}
+	if o.Failures > 0 && s.running[o.ID] != restsNow {
+		text += ", which failed to apply " + timesText(o.Failures)
+		if stalled(o) {
+			return fmt.Sprintf("%s; %s, and 'nestbox changes reject %s' ends it", text, why, o.ID)
+		}
+		return text + " and is tried again; " + why
+	}
+	return text + ", which is being applied"
+}
+
+func timesText(n int) string {
+	if n == 1 {
+		return "once"
+	}
+	return strconv.Itoa(n) + " times"
 }
 
 // before says whether r is to wait for o where they are about the same thing or
@@ -796,10 +862,9 @@ func (s *Service) dropRetry(id string) {
 
 func (s *Service) applied(r confirm.Record) {
 	delete(s.running, r.ID)
-	stalled := confirm.Stalled(r.Failures)
-	r.State, r.AppliedAt, r.NextTry = confirm.Applied, s.h.Now(), time.Time{}
+	r.State, r.Reason, r.AppliedAt, r.NextTry = confirm.Applied, "", s.h.Now(), time.Time{}
 	s.save(r)
-	if stalled {
+	if confirm.Stalled(r.Failures) {
 		s.h.Resolve(CodeApplyStalled, "", r.ID)
 	}
 	s.h.Log().Info("core.change", "a change was applied", "id", r.ID, "kind", r.Kind)
@@ -808,7 +873,7 @@ func (s *Service) applied(r confirm.Record) {
 
 func (s *Service) failed(r confirm.Record, err error) {
 	delete(s.running, r.ID)
-	r.Failures++
+	r.Failures, r.Reason = r.Failures+1, err.Error()
 	r.NextTry = s.h.Now().Add(confirm.RetryAfter(r.Failures))
 	s.save(r)
 	s.h.Log().WarnErr("core.change", logx.Code(err, "apply_failed"), "a change failed to apply; it is retried",
@@ -885,9 +950,9 @@ func (s *Service) lookup(id string) (confirm.Record, error) {
 	return r, err
 }
 
-// Confirm confirms a pending change: with its description through the
-// entry's changes_confirm (viaTool), or with the code shown to a real
-// terminal (tty). Any other caller is refused.
+// Confirm confirms a pending change: with its statement, which Claude Code's
+// question showed, through the entry's changes_confirm (viaTool), or after the yes
+// at a real terminal (tty). Any other caller is refused.
 func (s *Service) Confirm(by Caller, viaTool, tty bool, a ConfirmArgs) (StateReply, error) {
 	r, err := s.get(a.ID)
 	if err != nil {
@@ -897,7 +962,7 @@ func (s *Service) Confirm(by Caller, viaTool, tty bool, a ConfirmArgs) (StateRep
 	now := s.h.Now()
 	switch {
 	case viaTool:
-		if e := confirm.CheckDescription(r, a.Description, now); e != nil {
+		if e := confirm.CheckStatement(r, a.Description, now); e != nil {
 			return StateReply{}, refusalError(e)
 		}
 	case tty:
@@ -926,11 +991,15 @@ func (s *Service) Reject(by Caller, id string) (StateReply, error) {
 	if err != nil {
 		return StateReply{}, err
 	}
-	if r.State == confirm.Applying && confirm.Stalled(r.Failures) && s.running[r.ID] == 0 {
-		return stateOf(s.stop(r, by)), nil
+	if stalled(r) && s.running[r.ID] == 0 {
+		return s.stateOf(s.stop(r, by)), nil
 	}
 	if r.State != confirm.Pending {
-		return stateOf(r), nil
+		out := s.stateOf(r)
+		if o, waits := s.waitsFor(r); waits {
+			out.Outcome = r.ID + " was not rejected, since it is confirmed; it " + s.waitText(o) + "."
+		}
+		return out, nil
 	}
 	r.State, r.Decided, r.ConfirmedBy = confirm.Rejected, s.h.Now(), by.String()
 	s.end(r)
@@ -964,7 +1033,7 @@ func (s *Service) Withdraw(id, reason string) {
 }
 
 // Display shows a pending change to a terminal that asks the yes/no
-// question about it: its statement, and its description.
+// question about it.
 func (s *Service) Display(id string) (Proposed, error) {
 	r, err := s.lookup(id)
 	if err != nil {
@@ -973,8 +1042,7 @@ func (s *Service) Display(id string) (Proposed, error) {
 	if e := confirm.CheckTerminal(r, s.h.Now()); e != nil {
 		return Proposed{}, refusalError(e)
 	}
-	return Proposed{ID: r.ID, State: string(r.State), Description: r.Description, Statement: r.Statement,
-		Ask: true, Expires: utc(r.Expires), NeedsConfirm: true, Source: r.Source, Created: utc(r.Created)}, nil
+	return Proposed{RecordReply: s.row(r), Ask: true, NeedsConfirm: true}, nil
 }
 
 // Revert proposes the change that undoes an applied one.
@@ -996,10 +1064,13 @@ func (s *Service) Revert(by Caller, tty bool, id string) (Proposed, error) {
 }
 
 // outcome is what the kind of an applied change says is true now, or of
-// one still being applied what it waits for; of a rejected one, what was
-// left unchanged.
+// one still being applied what it waits for, another change before all else; of a
+// rejected one, what was left unchanged.
 func (s *Service) outcome(r confirm.Record) string {
 	k, ok := s.kinds[r.Kind]
+	if o, waits := s.waitsFor(r); waits {
+		return r.ID + " " + s.waitText(o) + "."
+	}
 	switch {
 	case ok && k.Outcome != nil && r.State == confirm.Applied:
 		return k.Outcome(r)
@@ -1012,10 +1083,10 @@ func (s *Service) outcome(r confirm.Record) string {
 }
 
 // rejectedOutcome says what a rejected change left as it was: the setting
-// key or file its description names ("Rejected; blacklist.flags is
+// key or file its line names ("Rejected; blacklist.flags is
 // unchanged."), else its folder.
 func rejectedOutcome(r confirm.Record) string {
-	if subject, _, ok := strings.Cut(confirm.What(r.Description), ": "); ok && strings.ContainsAny(subject, "./") {
+	if subject, _, ok := strings.Cut(r.What, ": "); ok && strings.ContainsAny(subject, "./") {
 		return "Rejected; " + subject + " is unchanged."
 	}
 	if f := folderIn(r); f != "" {
@@ -1026,18 +1097,23 @@ func rejectedOutcome(r confirm.Record) string {
 
 // reply is a change's state with its outcome.
 func (s *Service) reply(r confirm.Record) StateReply {
-	out := stateOf(r)
+	out := s.stateOf(r)
 	out.Outcome = s.outcome(r)
 	return out
 }
 
-func stateOf(r confirm.Record) StateReply {
-	out := StateReply{ID: r.ID, State: string(r.State), Reason: r.Reason, Failures: r.Failures}
+func (s *Service) stateOf(r confirm.Record) StateReply {
+	out := StateReply{RecordReply: s.row(r), Failures: r.Failures}
 	if r.State == confirm.Rejected && r.Reason == reasonStoppedApply {
-		out.Reason, out.Stopped, out.Steps = "", true, r.Progress
+		out.Stopped, out.Steps = true, r.Progress
 	}
-	if r.State == confirm.Pending {
-		out.Expires = r.Expires
+	for o, waits := s.waitsFor(r); waits; o, waits = s.waitsFor(o) {
+		out.Stuck = stalled(o)
+	}
+	if r.State == confirm.Applied {
+		if recs, err := s.Records(); err == nil {
+			out.RevertedBy = revertedBy(recs)[r.ID]
+		}
 	}
 	return out
 }
@@ -1066,6 +1142,16 @@ func AnswerRecord(reply json.RawMessage, _ bool) (any, error) {
 	var r RecordReply
 	err := json.Unmarshal(reply, &r)
 	return r.named(), err
+}
+
+// AnswerChanged makes of the reply to a command that made or answered a change, with
+// the line that the command prints as its message, what its JSON gives: the change as
+// nestbox changes show gives it.
+func AnswerChanged(reply json.RawMessage, _ bool) (any, error) {
+	var c Changed
+	err := json.Unmarshal(reply, &c)
+	c.RecordReply = c.named()
+	return c, err
 }
 
 func (r RecordReply) named() RecordReply {
@@ -1109,9 +1195,20 @@ func recordOf(r confirm.Record) RecordReply {
 	if r.State == confirm.Pending {
 		expires = utc(r.Expires)
 	}
-	return RecordReply{Expires: expires, ID: r.ID, Kind: r.Kind, Target: r.Target, State: string(r.State), Reason: r.Reason,
-		Description: r.Description, What: confirm.What(r.Description), Folder: r.Folder, Source: r.Source, AskedBy: r.AskedBy, ConfirmedBy: r.ConfirmedBy,
-		Created: utc(r.Created), Decided: utc(r.Decided), Applied: utc(r.AppliedAt), Old: r.Old, New: r.New, RevertOf: r.RevertOf}
+	return RecordReply{ID: r.ID, Kind: r.Kind, Target: r.Target, State: string(r.State), Reason: r.Reason, What: r.What, Folder: r.Folder,
+		Source: r.Source, AskedBy: r.AskedBy, ConfirmedBy: r.ConfirmedBy, Created: utc(r.Created), Decided: utc(r.Decided), Applied: utc(r.AppliedAt),
+		Expires: expires, Statement: r.Statement, Old: r.Old, New: r.New, RevertOf: r.RevertOf, Diff: r.Diff}
+}
+
+// row is a change as it is recorded, with the addresses of the sessions in it and
+// the change that it waits for.
+func (s *Service) row(r confirm.Record) RecordReply {
+	out := recordOf(r)
+	out.AskedByAddress, out.ConfirmedByAddress = s.addressOf(r.AskedBy), s.addressOf(r.ConfirmedBy)
+	if o, ok := s.waitsFor(r); ok {
+		out.WaitsFor, out.Reason = o.ID, s.waitText(o)
+	}
+	return out
 }
 
 // addressOf is the address of the session a recorded caller names; "" for any
@@ -1149,9 +1246,8 @@ func (s *Service) List(all bool) (ListReply, error) {
 		if !all && (r.State != confirm.Pending || !r.NeedsConfirm) {
 			continue
 		}
-		rr := recordOf(r)
+		rr := s.row(r)
 		rr.RevertedBy = undone[r.ID]
-		rr.AskedByAddress, rr.ConfirmedByAddress = s.addressOf(r.AskedBy), s.addressOf(r.ConfirmedBy)
 		out.Changes = append(out.Changes, rr)
 	}
 	return out, nil
@@ -1176,8 +1272,7 @@ func (s *Service) Show(id string) (RecordReply, error) {
 	if err != nil {
 		return RecordReply{}, err
 	}
-	rr := recordOf(r)
-	rr.AskedByAddress, rr.ConfirmedByAddress = s.addressOf(r.AskedBy), s.addressOf(r.ConfirmedBy)
+	rr := s.row(r)
 	if recs, err := s.Records(); err == nil {
 		rr.RevertedBy = revertedBy(recs)[r.ID]
 	}

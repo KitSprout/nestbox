@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"nestbox/internal/settings"
 	"nestbox/internal/textfmt"
@@ -24,7 +26,7 @@ var spanText = regexp.MustCompile(`^[0-9]+[hms]$`)
 // as its items in brackets ("[messages]", "[]"); "unset" for an empty text.
 func Person(toml string) string {
 	toml = strings.TrimSpace(toml)
-	if items, ok := listItems(toml); ok {
+	if items, ok := Items(toml); ok {
 		return "[" + strings.Join(items, ", ") + "]"
 	}
 	s, err := strconv.Unquote(toml)
@@ -54,8 +56,8 @@ func Home(s string) string {
 	return textfmt.HomePath(s, home)
 }
 
-// listItems reads a list of texts as the settings files write it.
-func listItems(toml string) ([]string, bool) {
+// Items reads a list of texts as the settings files write it.
+func Items(toml string) ([]string, bool) {
 	if !strings.HasPrefix(toml, "[") {
 		return nil, false
 	}
@@ -78,14 +80,14 @@ func listItems(toml string) ([]string, bool) {
 // Change says what a setting's change does: "host -> folder", or
 // for a list the items it adds and drops, "add --beta".
 func Change(old, now string) string {
-	a, okA := listItems(old)
-	b, okB := listItems(now)
+	a, okA := Items(old)
+	b, okB := Items(now)
 	if okA && okB {
 		var parts []string
-		if added := missing(b, a); len(added) > 0 {
+		if added := Missing(b, a); len(added) > 0 {
 			parts = append(parts, "add "+strings.Join(added, ", "))
 		}
-		if dropped := missing(a, b); len(dropped) > 0 {
+		if dropped := Missing(a, b); len(dropped) > 0 {
 			parts = append(parts, "drop "+strings.Join(dropped, ", "))
 		}
 		if len(parts) > 0 {
@@ -104,8 +106,8 @@ func Listed(toml string) string {
 	return "-"
 }
 
-// missing are the items of a that b lacks.
-func missing(a, b []string) []string {
+// Missing are the items of a that b lacks.
+func Missing(a, b []string) []string {
 	var out []string
 	for _, x := range a {
 		found := false
@@ -115,6 +117,66 @@ func missing(a, b []string) []string {
 		if !found {
 			out = append(out, x)
 		}
+	}
+	return out
+}
+
+// shownMax is how many characters of a value a sentence holds; a longer one stands
+// in a row of its own.
+const shownMax = 60
+
+// Shown is a Claude Code value in a text that is read line by line: a text without
+// its quotes where that is clear, else as JSON writes it, on one line.
+func Shown(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return Plain(compactJSON(raw))
+	}
+	return ShownText(s)
+}
+
+// ShownText is a text as Shown gives it: quoted where it reads as another kind of
+// value, or as more than one.
+func ShownText(s string) string {
+	if s == "" || json.Valid([]byte(s)) || strings.TrimSpace(s) != s || strings.Contains(s, ", ") {
+		return strconv.Quote(s)
+	}
+	return Plain(s)
+}
+
+// Plain is s, quoted where it holds what does not show, such as a line break.
+func Plain(s string) string {
+	if strings.ContainsFunc(s, func(r rune) bool { return !strconv.IsPrint(r) }) {
+		return strconv.Quote(s)
+	}
+	return s
+}
+
+// Short is a value for a sentence; false when it is too long for one, and then its
+// length is said.
+func Short(s string) (string, bool) {
+	if n := utf8.RuneCountInString(s); n > shownMax {
+		return fmt.Sprintf("a value of %d characters", n), false
+	}
+	return s, true
+}
+
+// Names lists items in a sentence: the whole ones that fit, at least one, and how
+// many more there are.
+func Names(items []string) string { return NamesOf(nil, items) }
+
+// NamesOf is Names with items that stand first and are never counted away.
+func NamesOf(first, rest []string) string {
+	items := append(slices.Clone(first), rest...)
+	out, long := "", 0
+	for i, it := range items {
+		if long += utf8.RuneCountInString(it) + 2; i > 0 && i >= len(first) && long > shownMax {
+			return fmt.Sprintf("%s and %d more", out, len(items)-i)
+		}
+		if i > 0 {
+			out += ", "
+		}
+		out += it
 	}
 	return out
 }

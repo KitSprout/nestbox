@@ -985,7 +985,7 @@ $ nestbox settings set usage.session_reads_per_hour 6
 
 ## Claude Code
 
-nestbox leaves these in Claude Code's own files, where they also count for the sessions you start by hand. `nestbox settings claude-set` writes one after showing you the lines that change; editing the file by hand does the same. `--user` writes your user settings, `--folder` a folder's local ones. Claude Code's documentation has all of them: https://code.claude.com/docs/en/settings-reference.
+nestbox leaves these in Claude Code's own files, where they also count for the sessions you start by hand. `nestbox settings claude-set` writes one after showing you the file and what changes in it; editing the file by hand does the same. `--user` writes your user settings, `--folder` a folder's local ones. Claude Code's documentation has all of them: https://code.claude.com/docs/en/settings-reference.
 
 ### `model`
 

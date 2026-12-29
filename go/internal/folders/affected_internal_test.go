@@ -1,21 +1,16 @@
 package folders
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-// What else a change affects joins its question's sentence, which then is a
-// statement the question follows; with nothing affected it stays the
-// question.
-func TestWhatAChangeAffectsJoinsItsSentence(t *testing.T) {
-	if got := withAffected("Disable docs now, even in the middle of a turn?", []string{"1 session ends (studio/docs/1)"}); got !=
-		"Disable docs now, even in the middle of a turn; 1 session ends (studio/docs/1)." {
-		t.Errorf("with one affected: %q", got)
-	}
-	if got := withAffected("Disable docs (its service stops when it is idle)?", nil); got != "Disable docs (its service stops when it is idle)?" {
-		t.Errorf("with none: %q", got)
+// What else a change affects stands in a row each, below its sentence.
+func TestWhatAChangeAffectsStandsInRows(t *testing.T) {
+	if got := alsoLines([]string{"1 session ends (studio/docs/1)", "2 messages wait."}); !slices.Equal(got, []string{"Also: 1 session ends (studio/docs/1)", "Also: 2 messages wait"}) {
+		t.Errorf("%q", got)
 	}
 }
 

@@ -45,7 +45,7 @@ func (u *updates) Call(req api.Request) (api.Response, error) {
 	return u.warden.Call(req)
 }
 
-const nowAnswer = `{"parts":[{"module":"claudever","text":"Claude Code is being checked on the latest channel.","key":"claude","state":{"checking":true}},` +
+const nowAnswer = `{"parts":[{"module":"claudever","text":"Claude Code is being checked for a new version.","key":"claude","state":{"checking":true}},` +
 	`{"module":"selfupdate","text":"nestbox is being checked for a new version.","key":"nestbox","state":{"checking":true,"started":true}}]}`
 
 // is a step that gives a state; seq and the empty lists are filled in.
@@ -110,7 +110,7 @@ const (
 	alone     = "The update is cancelled; nestbox was not changed.\n"
 	cancelled = "The update is cancelled; nestbox was not changed. A new Claude Code is still taken.\n"
 
-	said     = "Claude Code is being checked on the latest channel; nestbox is being checked for a new version.\n"
+	said     = "Claude Code is being checked for a new version; nestbox is being checked for a new version.\n"
 	onItsWay = "nestbox updates to 0.5.0 now and goes on without this command. Run 'nestbox version' to see which version runs."
 )
 

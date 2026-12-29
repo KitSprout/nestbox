@@ -47,7 +47,7 @@ func newLeaves() *leaves {
 				if err := json.Unmarshal(r.Content, &l); err != nil {
 					return change.Plan{}, err
 				}
-				p := change.Plan{Target: "leaves", Change: strings.Join(l.Writes, ", "), Timing: "now", NeedsConfirm: r.Caller.Class != 0,
+				p := change.Plan{Target: "leaves", What: strings.Join(l.Writes, ", "), Timing: "now", NeedsConfirm: r.Caller.Class != 0,
 					Sentence: "Change " + strings.Join(l.Writes, ", ") + "?"}
 				for _, w := range l.Writes {
 					file, key, _ := strings.Cut(w, " ")
@@ -128,14 +128,14 @@ func TestANewerChangeReplacesTheOnesThatShareATargetAndItsTextSaysWhich(t *testi
 	}
 	h.Clock.Advance(time.Second)
 	both := propose(t, h, writes("a x", "b z"))
-	if want := "Change a x, b z.\nThis replaces " + one.ID + "."; both.Statement != want || !strings.Contains(both.Description, "\nThis replaces "+one.ID+".\n") {
-		t.Errorf("statement %q, want %q; description\n%s", both.Statement, want, both.Description)
+	if want := "Change a x, b z.\n\nReplaces: " + one.ID; both.Statement != want {
+		t.Errorf("statement %q, want %q", both.Statement, want)
 	}
 	if a, b := stateOfChange(t, h, one.ID), stateOfChange(t, h, other.ID); a != "superseded" || b != "pending" {
 		t.Errorf("of the same place %s, of the same file %s", a, b)
 	}
 	last := propose(t, h, writes("a x", "a y"))
-	if want := "Change a x, a y.\nThis replaces " + other.ID + ".\nThis replaces " + both.ID + ", which also changes z in b."; last.Statement != want {
+	if want := "Change a x, a y.\n\nReplaces: " + other.ID + "\nReplaces: " + both.ID + ", which also changes z in b"; last.Statement != want {
 		t.Errorf("statement %q, want %q", last.Statement, want)
 	}
 	// One that is refused, or applied, replaces nothing; nor is one replaced once
@@ -166,6 +166,37 @@ func TestAChangeOfTheSameFileWaitsForAStalledOneAndGoesOnOnceThatIsEnded(t *test
 	for _, id := range []string{stalled, waits, two, behind} {
 		if s := stateOfChange(t, h, id); s != "applying" {
 			t.Errorf("%s is %s", id, s)
+		}
+	}
+	// Each says which one it waits for and what the user can do about that: in the
+	// reply to whoever confirms it, in the record and in the text of a tool.
+	for id, want := range map[string]string{
+		stalled: "",
+		waits:   stalled + ", which failed to apply 7 times; 'nestbox changes show " + stalled + "' says why, and 'nestbox changes reject " + stalled + "' ends it",
+		two:     stalled + ", which failed to apply 7 times; 'nestbox changes show " + stalled + "' says why, and 'nestbox changes reject " + stalled + "' ends it",
+		behind:  two + ", which waits for " + stalled + ", which failed to apply 7 times; 'nestbox changes show " + stalled + "' says why, and 'nestbox changes reject " + stalled + "' ends it",
+	} {
+		var st change.StateReply
+		h.Decode(h.Call(coretest.Terminal(), true, coredecl.OpStatus, change.IDArgs{ID: id}), &st)
+		var rec change.RecordReply
+		h.Decode(h.Call(coretest.Terminal(), true, coredecl.OpShow, change.IDArgs{ID: id}), &rec)
+		if want == "" {
+			if st.WaitsFor != "" || rec.WaitsFor != "" || rec.Reason != "the file cannot be written" || st.Stuck {
+				t.Errorf("the stalled one: %+v", rec)
+			}
+			continue
+		}
+		if st.Outcome != id+" waits for "+want+"." || rec.Reason != "waits for "+want || !strings.HasPrefix(want, rec.WaitsFor+", ") || st.WaitsFor != rec.WaitsFor {
+			t.Errorf("%s says %q, its record %q for %q", id, st.Outcome, rec.Reason, rec.WaitsFor)
+		}
+		if !st.Stuck {
+			t.Errorf("%s does not say that only the user ends what it waits for", id)
+		}
+		// A rejection does not end it, and says so.
+		var text string
+		h.Decode(h.Tool("entry", "cse_1", coredecl.ToolReject, change.IDArgs{ID: id}), &text)
+		if want := id + " was not rejected, since it is confirmed; it waits for " + want + "."; strings.TrimSpace(text) != want {
+			t.Errorf("rejected: %q, want %q", text, want)
 		}
 	}
 	var st change.StateReply
@@ -250,7 +281,7 @@ func TestTheNextWardenAppliesWhatWasConfirmedInItsOrder(t *testing.T) {
 		t.Errorf("%s, %s, %s", a, b, c)
 	}
 	// What it writes was kept with it: a newer one replaces it still.
-	if p := propose(t, h, writes("a z")); !strings.Contains(p.Statement, "This replaces "+open.ID+".") {
+	if p := propose(t, h, writes("a z")); !strings.Contains(p.Statement, "\nReplaces: "+open.ID) {
 		t.Errorf("%q", p.Statement)
 	}
 }
@@ -290,5 +321,21 @@ func TestAFieldIsRefusedFromWhomItIsNotFor(t *testing.T) {
 		if (c.says == "") != c.r.OK || !c.r.OK && (c.r.Error.Exit != api.ExitUsage || !strings.Contains(c.r.Error.Message, c.says)) {
 			t.Errorf("%s: %+v", name, c.r)
 		}
+	}
+}
+
+// A change that failed once and waits for its folder since is not being tried again.
+func TestWhatWaitsForAChangeThatRestsSaysNothingOfItsFormerFailure(t *testing.T) {
+	m := newLeaves()
+	m.broken["a"] = true
+	h := coretest.New(t, coretest.Options{NoKeeper: true}, m)
+	first := confirmed(t, h, leaf{Writes: []string{"a x"}, Rest: true})
+	m.broken["a"] = false
+	h.Advance(31 * time.Second)
+	second := confirmed(t, h, writes("a x"))
+	var st change.StateReply
+	h.Decode(h.Call(coretest.Terminal(), true, coredecl.OpStatus, change.IDArgs{ID: second}), &st)
+	if st.WaitsFor != first || st.Reason != "waits for "+first+", which is being applied" || st.Stuck {
+		t.Errorf("%+v", st)
 	}
 }

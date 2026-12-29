@@ -12,11 +12,11 @@ import (
 	"nestbox/internal/coretest"
 )
 
-func TestASettingFromASessionIsStatedWithItsOldAndNewValueTargetAndTiming(t *testing.T) {
+func TestASettingFromASessionIsStatedAsAtATerminal(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	p := w.proposed(w.propose(w.entry(), changes.KindSetting, map[string]string{"key": "update.claude", "value": "off"}))
-	if p.Statement != "Set update.claude from auto to off for the host now." {
+	if p.Statement != "Set update.claude to off now (currently auto)?" {
 		t.Errorf("statement %q", p.Statement)
 	}
 	rec := w.record(p.ID)

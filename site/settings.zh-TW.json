@@ -1192,8 +1192,8 @@
     "to": "讓一個對話每小時最多讀取六次。"
   },
   "Claude Code/about": {
-    "en": "nestbox leaves these in Claude Code's own files, where they also count for the sessions you start by hand. `nestbox settings claude-set` writes one after showing you the lines that change; editing the file by hand does the same. `--user` writes your user settings, `--folder` a folder's local ones.",
-    "to": "Nestbox 把這些設定留在 Claude Code 自己的檔案裡，你自己啟動的對話也會套用。`nestbox settings claude-set` 會先顯示要改的內容再寫入，和手動編輯檔案的結果相同。`--user` 寫入你的使用者設定，`--folder` 寫入資料夾的本機設定。"
+    "en": "nestbox leaves these in Claude Code's own files, where they also count for the sessions you start by hand. `nestbox settings claude-set` writes one after showing you the file and what changes in it; editing the file by hand does the same. `--user` writes your user settings, `--folder` a folder's local ones.",
+    "to": "Nestbox 把這些設定留在 Claude Code 自己的檔案裡，你自己啟動的對話也會套用。`nestbox settings claude-set` 會先顯示檔案與要改的內容再寫入，和手動編輯檔案的結果相同。`--user` 寫入你的使用者設定，`--folder` 寫入資料夾的本機設定。"
   },
   "model/doc": {
     "en": "The model new sessions start with: a short name such as `sonnet` or a full model name. You can still switch in a session.",
