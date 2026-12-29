@@ -162,7 +162,7 @@ destination = "`+d+`"
 	h.Decode(r, &p)
 	home := func(p string) string { return textfmt.HomePath(p, h.Layout.Home) }
 	if p.State != "pending" || !p.NeedsConfirm || p.What != "restore session box/web/1 (1 file) to its original place" ||
-		p.Statement != "Restore session box/web/1 (1 file) from "+home(d)+" to "+home(tr)+" (no file there now)?" {
+		p.Statement != "Restore session box/web/1 (1 file) to its original place.\n\nFrom: "+home(d)+"\nFile: "+home(tr)+" (no file there now)" {
 		t.Fatalf("proposal: %+v", p)
 	}
 	if _, err := os.Stat(tr); err == nil {

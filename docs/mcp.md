@@ -61,7 +61,7 @@ Each kind takes these fields in `content`; another field is refused.
 
 ### `changes_confirm`
 
-Confirm a pending nestbox change by its id and the text changes_propose gave: Claude Code shows the user that text and asks, so call it at once, without asking them first; status shows when an added folder's service is online.
+Confirm a pending nestbox change by its id and the first line of the text changes_propose gave: Claude Code shows the user that line and asks, so call it at once, without asking them first; status shows when an added folder's service is online.
 
 - Confirmation: asks
 - Where: entry only

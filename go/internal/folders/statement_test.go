@@ -31,8 +31,8 @@ func TestEachFolderChangeIsStatedShortAndSaysWhatIsTrueOnceApplied(t *testing.T)
 	if !r.OK {
 		t.Fatal(r.Error)
 	}
-	want := "Add " + web + " as web and start its service.\nThis trusts the folder and everything under it, except git repositories nested in it. " +
-		"Sessions there can read, edit and run files; its hooks, MCP servers, permission rules and helper commands apply without asking."
+	want := "Add " + web + " as web, start its service and trust everything under it.\n\nTrust: the folder and everything under it, except git repositories nested in it. " +
+		"Sessions there can read, edit and run files; its hooks, MCP servers, permission rules and helper commands apply without asking"
 	if p.Statement != want {
 		t.Errorf("add:\n%s\nwant\n%s", p.Statement, want)
 	}
@@ -86,7 +86,7 @@ func TestEachFolderChangeIsStatedShortAndSaysWhatIsTrueOnceApplied(t *testing.T)
 	}
 
 	p, _ = w.propose(folders.KindRemove, folders.RemoveContent{Folder: "web"})
-	if p.Statement != "Remove web from the list when it is idle. Nothing on disk is deleted; its trust is taken back." {
+	if p.Statement != "Remove web from the list when it is idle; nothing on disk is deleted.\n\nTrust: taken back" {
 		t.Errorf("remove:\n%s", p.Statement)
 	}
 	w.confirm(p)
@@ -177,7 +177,7 @@ func TestANewerChangeOfAFolderReplacesTheOneThatWaitsAndSaysSo(t *testing.T) {
 	other, _ := w.propose(folders.KindRemove, folders.RemoveContent{Folder: b})
 	first, _ := w.propose(folders.KindExpiry, folders.ExpireContent{Folder: a, At: "1h", Action: "remove"})
 	second, _ := w.propose(folders.KindState, folders.StateContent{Folder: a, State: "disabled"})
-	if want := "Disable a (its service stops when it is idle).\nThis replaces " + first.ID + ", which also changes folder.expires of a."; second.Statement != want {
+	if want := "Disable a (its service stops when it is idle).\n\nReplaces: " + first.ID + ", which also changes folder.expires of a"; second.Statement != want {
 		t.Errorf("%q, want %q", second.Statement, want)
 	}
 	if x, y := w.state(first.ID), w.state(other.ID); x != "superseded" || y != "pending" {

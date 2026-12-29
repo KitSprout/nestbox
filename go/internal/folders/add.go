@@ -164,20 +164,22 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 		return change.Plan{}, refusal
 	}
 	shown := m.homeShort(real)
-	sentence := fmt.Sprintf("Add %s as %s and start its service.", shown, d.Short)
+	trusts, trust := m.trustText(d, key, real)
+	lines := []string{trust}
+	until := ""
 	if x := d.Expires; x != nil {
-		sentence += fmt.Sprintf(" It is %s when idle at %s", map[string]string{actionDisable: "disabled", actionRemove: "removed"}[x.Action],
-			whenText(x.At))
+		until = " until " + whenText(x.At)
+		expires := "Expires: " + map[string]string{actionDisable: "disabled", actionRemove: "removed"}[x.Action] + " when idle at " + whenText(x.At)
 		if x.Action == actionRemove {
-			sentence += "; nothing on disk is deleted"
+			expires += "; nothing on disk is deleted"
 		}
-		sentence += "."
+		lines = append(lines, expires)
 	}
 	p := change.Plan{
 		Target:       "folder " + d.Short,
 		What:         "add " + shown,
-		Sentence:     sentence,
-		Lines:        m.addLines(d, key, real),
+		Sentence:     fmt.Sprintf("Add %s as %s%s, start its service%s.", shown, d.Short, until, trusts),
+		Lines:        lines,
 		Targets:      addTargets(real),
 		Folder:       d.Short,
 		NeedsConfirm: true,
@@ -247,26 +249,32 @@ func (m *Module) resumePlan(e entry) change.Plan {
 	}
 }
 
-// addLines are the lines that an add states below its sentence: how far the trust reaches and what it means, as Claude Code's own
-// question says it, and a warning where the home directory is covered.
-func (m *Module) addLines(d addDetails, key, real string) []string {
-	what := "the folder and everything under it"
+// trustText says how far the trust of an added folder reaches: at the end of the
+// sentence, and in a row with what it means, as Claude Code's own question says it.
+// Where the home directory is covered both say so.
+func (m *Module) trustText(d addDetails, key, real string) (sentence, row string) {
+	short, what := "everything under it", "the folder and everything under it"
 	if key != real {
 		what = "the whole git repository at " + m.homeShort(key)
+		short = what
 	}
-	trust := "This trusts " + what + ", except git repositories nested in it."
-	if was, err := m.global().trusted(key); err == nil && was {
-		trust = "Claude Code already trusts " + what + ", except git repositories nested in it."
-	}
-	notes := []string{trust + " Sessions there can read, edit and run files; its hooks, MCP servers, permission rules and " +
-		"helper commands apply without asking."}
 	switch {
 	case real == m.home():
-		notes = append(notes, "Warning: this is the home directory; everything under it, nestbox's own data included, is inside this folder's working folder.")
+		short += ", which is your home directory,"
 	case d.CoversHome:
-		notes = append(notes, "Warning: the home directory is part of what is trusted.")
+		short += ", your home directory among it,"
 	}
-	return notes
+	short = strings.TrimSuffix(short, ",")
+	sentence, row = " and trust "+short, "Trust: "
+	if was, err := m.global().trusted(key); err == nil && was {
+		sentence, row = "; Claude Code already trusts "+short, "Trust: there already, of "
+	}
+	row += what + ", except git repositories nested in it. Sessions there can read, edit and run files; its hooks, MCP servers, " +
+		"permission rules and helper commands apply without asking"
+	if real == m.home() {
+		row += ". Nestbox's own data is among it"
+	}
+	return sentence, row
 }
 
 // homeShort writes a path under the home folder with ~.

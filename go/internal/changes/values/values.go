@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"nestbox/internal/settings"
 	"nestbox/internal/textfmt"
@@ -115,6 +116,62 @@ func missing(a, b []string) []string {
 		if !found {
 			out = append(out, x)
 		}
+	}
+	return out
+}
+
+// shownMax is how many characters of a value a sentence holds; a longer one stands
+// in a row of its own.
+const shownMax = 60
+
+// Shown is a Claude Code value in a text that is read line by line: a text without
+// its quotes where that is clear, else as JSON writes it, on one line.
+func Shown(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return Plain(compactJSON(raw))
+	}
+	return ShownText(s)
+}
+
+// ShownText is a text as Shown gives it: quoted where it reads as another kind of
+// value, or as more than one.
+func ShownText(s string) string {
+	if s == "" || json.Valid([]byte(s)) || strings.TrimSpace(s) != s || strings.Contains(s, ", ") {
+		return strconv.Quote(s)
+	}
+	return Plain(s)
+}
+
+// Plain is s, quoted where it holds what does not show, such as a line break.
+func Plain(s string) string {
+	if strings.ContainsFunc(s, func(r rune) bool { return !strconv.IsPrint(r) }) {
+		return strconv.Quote(s)
+	}
+	return s
+}
+
+// Short is a value for a sentence; false when it is too long for one, and then its
+// length is said.
+func Short(s string) (string, bool) {
+	if n := utf8.RuneCountInString(s); n > shownMax {
+		return fmt.Sprintf("a value of %d characters", n), false
+	}
+	return s, true
+}
+
+// Names lists items in a sentence: the whole ones that fit, at least one, and how
+// many more there are.
+func Names(items []string) string {
+	out, long := "", 0
+	for i, it := range items {
+		if long += utf8.RuneCountInString(it) + 2; i > 0 && long > shownMax {
+			return fmt.Sprintf("%s and %d more", out, len(items)-i)
+		}
+		if i > 0 {
+			out += ", "
+		}
+		out += it
 	}
 	return out
 }

@@ -135,7 +135,7 @@ func TestTheTextSaysThatTheTurnReadOtherSessions(t *testing.T) {
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k, sessions)
 	sessions.c.Publish(facts.SetReadOthers("cse_2", true))
 	p := mustProposed(t, h, h.Tool("entry", "cse_2", coredecl.ToolPropose, proposeArgs("web", "plan")))
-	if !strings.Contains(p.Statement, "\nThe session that asked read other sessions' messages in the same turn.") {
+	if !strings.Contains(p.Statement, ". The session that asked read other sessions' messages in the same turn.") {
 		t.Fatalf("description:\n%s", p.Statement)
 	}
 }
@@ -670,12 +670,12 @@ func TestTheDescriptionTakenFromTheTextOfAProposalConfirmsIt(t *testing.T) {
 	if id == nil || !strings.Contains(text, "changes_confirm with id "+id[1]) {
 		t.Fatalf("the answer:\n%s", text)
 	}
-	begins := regexp.MustCompile(`the text above from "([^"]+)" on`).FindStringSubmatch(text)
-	if begins == nil || !strings.Contains(text, "Do not ask the user first: Claude Code shows them the text and asks") {
+	begins := regexp.MustCompile(`description, the line that begins "([^"]+)", alone and word for word`).FindStringSubmatch(text)
+	if begins == nil || !strings.Contains(text, "Do not ask the user first: Claude Code shows them that line and asks") {
 		t.Fatalf("the answer:\n%s", text)
 	}
 	_, after, _ := strings.Cut(text, begins[1])
-	desc, _, _ := strings.Cut(after, "\n\nNow use")
+	desc, _, _ := strings.Cut(after, "\n")
 	r := h.Tool("entry", "cse_1", coredecl.ToolConfirm, map[string]string{"id": id[1], "description": begins[1] + desc})
 	if !r.OK {
 		t.Fatalf("refused: %+v\n%s", r.Error, text)

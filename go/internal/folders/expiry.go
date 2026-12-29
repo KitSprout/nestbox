@@ -85,14 +85,15 @@ func (m *Module) planExpiry(r change.PlanRequest) (change.Plan, error) {
 	if x.Action == actionRemove {
 		p.Sentence = fmt.Sprintf("Remove %s from the list when idle at %s", e.Short, whenText(x.At))
 	}
-	if e.Expires != nil {
-		p.Sentence += fmt.Sprintf(", instead of %s at %s", map[string]string{actionDisable: "disabling it",
-			actionRemove: "removing it"}[e.Expires.Action], whenText(e.Expires.At))
-	}
 	if x.Action == actionRemove {
 		p.Sentence += " (nothing on disk is deleted)"
 	}
-	p.Sentence = withAffected(p.Sentence+"?", affected)
+	p.Sentence += "?"
+	if e.Expires != nil {
+		p.Lines = append(p.Lines, fmt.Sprintf("Instead of: %s at %s", map[string]string{actionDisable: "disabling it",
+			actionRemove: "removing it"}[e.Expires.Action], whenText(e.Expires.At)))
+	}
+	p.Lines = append(p.Lines, alsoLines(affected)...)
 	p.Details = expiryDetails{Expires: x}
 	return p, nil
 }

@@ -12,7 +12,7 @@ var ErrNotFound = errors.New("no change with that id")
 
 const columns = `id, kind, target, lock, content, what, statement, statement_hash, source, asked_by, needs_confirm,
 	state, reason, created_at, expires_at, decided_at, applied_at, confirmed_by, progress, failures, next_try_at,
-	old_value, new_value, details, revert_of, folder`
+	old_value, new_value, details, revert_of, folder, diff`
 
 func ms(t time.Time) int64 {
 	if t.IsZero() {
@@ -46,7 +46,7 @@ func Save(tx *sql.Tx, r Record) error {
 		r.ID, r.Kind, r.Target, targetsJSON(r.Targets), r.Content, r.What, r.Statement, r.StatementHash, r.Source, r.AskedBy,
 		r.NeedsConfirm, string(r.State), r.Reason, ms(r.Created), ms(r.Expires), ms(r.Decided), ms(r.AppliedAt),
 		r.ConfirmedBy, r.Progress, r.Failures, ms(r.NextTry), r.Old, r.New, r.Details,
-		r.RevertOf, r.Folder)
+		r.RevertOf, r.Folder, r.Diff)
 	return err
 }
 
@@ -58,7 +58,7 @@ func scan(s scanner) (Record, error) {
 	var created, expires, decided, applied, next int64
 	err := s.Scan(&r.ID, &r.Kind, &r.Target, &targets, &r.Content, &r.What, &r.Statement, &r.StatementHash, &r.Source,
 		&r.AskedBy, &r.NeedsConfirm, &state, &r.Reason, &created, &expires, &decided, &applied, &r.ConfirmedBy,
-		&r.Progress, &r.Failures, &next, &r.Old, &r.New, &r.Details, &r.RevertOf, &r.Folder)
+		&r.Progress, &r.Failures, &next, &r.Old, &r.New, &r.Details, &r.RevertOf, &r.Folder, &r.Diff)
 	r.State, r.Targets = State(state), targetsOf(targets)
 	r.Created, r.Expires, r.Decided, r.AppliedAt, r.NextTry = fromMS(created), fromMS(expires), fromMS(decided),
 		fromMS(applied), fromMS(next)

@@ -79,7 +79,7 @@ func TestAStartOptionFromTheEntryAppliesOnlyOnceConfirmedAndRestartsWhenIdle(t *
 	if !p.NeedsConfirm || p.State != "pending" {
 		t.Fatalf("not pending: %+v", p)
 	}
-	for _, want := range []string{"folder web", "folder.permission_mode", "next restart", "created afterwards"} {
+	for _, want := range []string{"for web", "folder.permission_mode", "next restart", "created afterwards"} {
 		if !strings.Contains(p.Statement, want) {
 			t.Fatalf("the description lacks %q:\n%s", want, p.Statement)
 		}

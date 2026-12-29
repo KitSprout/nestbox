@@ -67,15 +67,16 @@ func RenderProposed(reply json.RawMessage, out decl.Out) error {
 	out.Fields([][2]string{{"ID", p.ID}, {"State", p.State}, {"Expires", expires}})
 	out.Blank()
 	out.Verbatim(p.Statement)
-	out.Do(decl.Hint{Text: "Now run {do} and description, the text above from " + firstWords(p.Statement) + " on, word for word. " +
-		"Do not ask the user first: Claude Code shows them the text and asks, and nothing changes before the yes.",
+	summary, _ := confirm.Split(p.Statement)
+	out.Do(decl.Hint{Text: "Now run {do} and description, the line that begins " + firstWords(summary) + ", alone and word for word. " +
+		"Do not ask the user first: Claude Code shows them that line and asks, and nothing changes before the yes.",
 		Command: "changes confirm", Args: []decl.HintArg{{Name: "id", Value: p.ID}}})
 	return nil
 }
 
-// firstWords quotes how a statement begins.
-func firstWords(statement string) string {
-	words := strings.Fields(statement)
+// firstWords quotes how a line begins.
+func firstWords(line string) string {
+	words := strings.Fields(line)
 	begins := strings.Join(words[:min(3, len(words))], " ")
 	if strings.Contains(begins, `"`) && !strings.Contains(begins, "'") {
 		return "'" + begins + "'"

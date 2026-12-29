@@ -30,7 +30,7 @@ func TestWhatAProgramWithoutATerminalMayDoAndAnAddWithoutTheQuestion(t *testing.
 		t.Fatalf("added without a terminal: %+v", r)
 	}
 	out := m.confirmAtTerminal("add", dir, "--yes")
-	if strings.Contains(out, "Continue?") || !strings.Contains(out, "This trusts the folder") || !strings.Contains(out, "web is online") {
+	if strings.Contains(out, "Continue?") || !strings.Contains(out, "start its service and trust everything under it") || !strings.Contains(out, "web is online") {
 		t.Fatalf("add --yes prints\n%s", out)
 	}
 	m.waitFolderOnline("web")

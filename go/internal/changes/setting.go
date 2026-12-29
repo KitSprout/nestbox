@@ -203,9 +203,9 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		targetText = "the entry"
 	}
 	timing := effectText(t.key.Effect(), sc.Now)
+	sentence, lines := m.settingText(t, old, now, timing, append(modeNotes(t, now), startNotes(t, old, now)...))
 	return change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
-		Sentence: settingSentence(t, targetText, old, now, timing, r.Caller.Class == decl.Terminal),
-		Lines:    append(modeNotes(t, now), startNotes(t, old, now)...), NeedsConfirm: t.key.Confirm() == decl.Confirmed,
+		Sentence: sentence, Lines: lines, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
 		Targets: []confirm.Target{t.written()}, Folder: t.of(), Content: sc, Old: old, New: now}, nil
 }
 
@@ -237,10 +237,9 @@ func modeNotes(t target, now string) []string {
 	if !strings.HasSuffix(t.key.Name(), "permission_mode") {
 		return nil
 	}
-	out := []string{"It reaches sessions created afterwards; the app's own mode is not changed."}
+	out := []string{"Reaches: sessions created afterwards; the app's own mode is not changed"}
 	if now == `"dontAsk"` && t.service == core.EntryFolder {
-		out = append(out, "In dontAsk mode the entry cannot use changes_confirm; changes are confirmed "+
-			"only at a terminal.")
+		out = append(out, "Changes after it: confirmed only at a terminal, since the entry cannot use changes_confirm in dontAsk mode")
 	}
 	return out
 }
@@ -264,24 +263,46 @@ func startNotes(t target, old, now string) []string {
 	case t.service == core.EntryFolder:
 		what = "the entry"
 	}
-	return []string{fmt.Sprintf("Once applied, %s is offline for about five minutes and then another computer in the "+
-		"Claude app, without the sessions it has now%s.", what, unless)}
+	return []string{fmt.Sprintf("Once applied: %s is offline for about five minutes and then another computer in the "+
+		"Claude app, without the sessions it has now%s", what, unless)}
 }
 
-// settingSentence is what a terminal is asked about a setting: at the
-// terminal that typed it, a question of one line ("Set backup.destination
-// to ~/backups (was unset), at once?"); for a change asked elsewhere, the
-// statement with its target ("Set defaults.messaging.scope from host to
-// folder, for the host, at once.").
-func settingSentence(t target, targetText, old, now, timing string, terminal bool) string {
-	if terminal {
-		where := ""
-		if t.folder != "" {
-			where = " for " + t.folder
-		}
-		return fmt.Sprintf("Set %s to %s%s %s (currently %s)?", t.key.Name(), values.Person(now), where, timing, values.Person(old))
+// settingText is what is asked about a setting: a question of one line where that
+// says all of it ("Set backup.destination to ~/backups now (currently unset)?"),
+// else a summary with rows, notes among them.
+func (m *Module) settingText(t target, old, now, timing string, notes []string) (sentence string, lines []string) {
+	where, reach := "", ""
+	switch {
+	case t.folder != "":
+		where = " for " + t.folder
+	case t.file == settings.HostFile && t.service == "" && m.inherited(t.key):
+		reach = " for every folder without its own"
 	}
-	return fmt.Sprintf("Set %s from %s to %s for %s %s.", t.key.Name(), values.Person(old), values.Person(now), targetText, timing)
+	was, is := values.Plain(values.Person(old)), values.Plain(values.Person(now))
+	value, short := values.Short(is)
+	_, shortBefore := values.Short(was)
+	one := fmt.Sprintf("Set %s to %s%s now%s (currently %s)?", t.key.Name(), is, where, reach, was)
+	if short && shortBefore && timing == "now" && len(notes) == 0 && fits(one) {
+		return one, nil
+	}
+	if !short {
+		lines = append(lines, "New value: "+is)
+	}
+	lines = append(append(lines, "Value now: "+was), notes...)
+	return fmt.Sprintf("Set %s to %s%s.", t.key.Name(), value, where+reach), append(lines, "Applies "+timing+".")
+}
+
+// inherited says whether folders or the entry have a key of their own that stands
+// over the host's key k.
+func (m *Module) inherited(k decl.Key) bool {
+	for _, d := range m.c.Declarations() {
+		for _, x := range d.Keys() {
+			if p, ok := x.(settings.Placed); ok && p.Parent() == k.Name() {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // settingOutcome is what is true of a setting once its change is applied:

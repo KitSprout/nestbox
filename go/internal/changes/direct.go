@@ -266,7 +266,7 @@ func (m *Module) planDirect(r change.PlanRequest) (change.Plan, error) {
 			problemsText(rep.Problems)))
 	}
 	diff := reg.Diff(m.c.Settings(), set)
-	var lines []string
+	var lines, rows []string
 	list, refusal := m.listChanges(f, m.c.Settings(), set)
 	if refusal != "" {
 		// A short name or path of a listed folder cannot change; nothing
@@ -278,10 +278,13 @@ func (m *Module) planDirect(r change.PlanRequest) (change.Plan, error) {
 			continue
 		}
 		lines = append(lines, ch.String())
+		rows = append(rows, editRow(ch.Folder, ch.Path, ch.Old, ch.New))
 	}
+	settingRows := len(rows)
 	for _, a := range list.Adds {
 		lines = append(lines, fmt.Sprintf("add folder %s at %s (by nestbox's add: path checks, trust, start)", a.Short, a.Path))
 	}
+	rows = append(rows, listRows(list)...)
 	var affected []string
 	for _, rm := range list.Removes {
 		lines = append(lines, fmt.Sprintf("remove folder %s (by nestbox's removal: service stopped, trust taken back where nestbox wrote it)", rm.Short))
@@ -295,13 +298,62 @@ func (m *Module) planDirect(r change.PlanRequest) (change.Plan, error) {
 	p := change.Plan{Target: "nestbox's " + f.Name(), What: summary, Targets: []confirm.Target{{File: f.Name()}}, // the whole file: another edit of it alone is about the same
 
 		NeedsConfirm: needs, NoExpiry: true, Source: "a direct edit",
-		Sentence: "Keep your edit of nestbox's " + f.Name() + ": " + summary + change.When(timingOf(diff)) + ".",
-		Lines:    alsoLines(affected), Old: firstOld(diff), New: firstNew(diff),
+		Sentence: "Keep your edit of nestbox's " + f.Name() + ", which " + editText(settingRows, list) + ".",
+		Lines:    append(append(rows, alsoLines(affected)...), "Applies "+timingOf(diff)+"."), Old: firstOld(diff), New: firstNew(diff),
 		Details: directDetails{Changes: diffDetails(diff), Keys: keysOf(diff), List: list}}
 	if needs {
-		p.Lines = append(p.Lines, "Rejecting it restores the file; the edit is saved in "+m.c.Layout().Rejected()+".")
+		p.Lines = append(p.Lines, "Rejecting it: restores the file; the edit is saved in "+values.Home(m.c.Layout().Rejected()))
 	}
 	return p, nil
+}
+
+// editText says in a sentence what an edit does, or its undoing: n settings, and
+// the folders that come onto the list, which nestbox then trusts, and leave it.
+func editText(n int, list listChanges) string {
+	names := func(refs []folderRef) string {
+		out := make([]string, len(refs))
+		for i, r := range refs {
+			out[i] = r.Short
+		}
+		return values.Plural(len(refs), "folder ", "folders ") + values.Names(out)
+	}
+	var parts []string
+	if n > 0 {
+		parts = append(parts, "changes "+counts(n))
+	}
+	if len(list.Adds) > 0 {
+		parts = append(parts, "adds and trusts the "+names(list.Adds))
+	}
+	if len(list.Removes) > 0 {
+		parts = append(parts, "removes the "+names(list.Removes))
+	}
+	if len(parts) == 0 {
+		return "changes no setting, only comments or layout"
+	}
+	return strings.Join(parts, ", ")
+}
+
+// editRow is one setting of an edit: its values as the file writes them.
+func editRow(folder, path, old, now string) string {
+	value := func(text string) string {
+		if text == "" {
+			return "not set"
+		}
+		return values.Plain(values.Person(text))
+	}
+	return settingOf(path, folder) + ": from " + value(old) + " to " + value(now)
+}
+
+// listRows are the folders that come onto the list and leave it.
+func listRows(list listChanges) []string {
+	var out []string
+	for _, a := range list.Adds {
+		out = append(out, fmt.Sprintf("Add folder %s: at %s, by nestbox's add (path checks, trust, start)", a.Short, values.Home(a.Path)))
+	}
+	for _, r := range list.Removes {
+		out = append(out, fmt.Sprintf("Remove folder %s: by nestbox's removal (service stopped, trust taken back where nestbox wrote it)", r.Short))
+	}
+	return out
 }
 
 // sameEdit reports whether disk differs from the confirmed copy of f by the
@@ -509,7 +561,8 @@ func (m *Module) planRevertDirect(of string, f settings.File, dc directContent) 
 	}
 	cur := m.c.Settings()
 	diff := reg.Diff(cur, set)
-	var lines []string
+	var lines, rows []string
+	changed := 0 // the settings that somebody has changed since
 	for _, k := range rv.Keys {
 		var now *settings.Change
 		for i := range diff {
@@ -524,13 +577,18 @@ func (m *Module) planRevertDirect(of string, f settings.File, dc directContent) 
 		switch {
 		case now == nil:
 			lines = append(lines, fmt.Sprintf("%s%s is %s already", where, k.Path, absentText(k.Old)))
+			rows = append(rows, settingOf(k.Path, k.Folder)+": as before already")
 		case now.Old != k.New:
 			lines = append(lines, fmt.Sprintf("%s%s: %s (changed since; the edit set %s) -> %s", where, k.Path,
 				absentText(now.Old), absentText(k.New), absentText(k.Old)))
+			changed++
+			rows = append(rows, editRow(k.Folder, k.Path, now.Old, k.Old)+" (changed since; the edit set it to "+values.Plain(values.Person(k.New))+")")
 		default:
 			lines = append(lines, now.String())
+			rows = append(rows, editRow(now.Folder, now.Path, now.Old, now.New))
 		}
 	}
+	rows = append(rows, listRows(rv.List)...)
 	var affected []string
 	for _, a := range rv.List.Adds {
 		lines = append(lines, fmt.Sprintf("add folder %s at %s again (by nestbox's add: path checks, trust, start)", a.Short, a.Path))
@@ -543,10 +601,14 @@ func (m *Module) planRevertDirect(of string, f settings.File, dc directContent) 
 	if summary == "" {
 		summary = "no setting changes"
 	}
+	sentence := "Take back the edit of nestbox's " + f.Name() + ", which " + editText(len(diff), rv.List)
+	if changed > 0 {
+		sentence += "; " + values.Counted(changed, [2]string{"setting was", "settings were"}) + " changed again since"
+	}
 	needs := settings.NeedsConfirmation(diff) || len(rv.List.Adds)+len(rv.List.Removes) > 0
 	return change.Plan{Target: "nestbox's " + f.Name(), What: summary, Targets: revertTargets(of, f, rv),
-		Sentence:     "Put back nestbox's " + f.Name() + ": " + summary + change.When(timingOf(diff)) + ".",
-		Lines:        alsoLines(affected),
+		Sentence:     sentence + ".",
+		Lines:        append(append(rows, alsoLines(affected)...), "Applies "+timingOf(diff)+"."),
 		NeedsConfirm: needs, Old: firstOld(diff), New: firstNew(diff),
 		Details: directDetails{Changes: diffDetails(diff), Keys: keysOf(diff), List: rv.List}}, nil
 }
@@ -574,7 +636,7 @@ func revertTargets(of string, f settings.File, rv *revertContent) []confirm.Targ
 func alsoLines(affected []string) []string {
 	var out []string
 	for _, a := range affected {
-		out = append(out, "Also: "+strings.TrimSuffix(a, ".")+".")
+		out = append(out, "Also: "+strings.TrimSuffix(a, "."))
 	}
 	return out
 }

@@ -19,13 +19,14 @@
       "decided_at": null,
       "applied_at": null,
       "expires_at": "2027-01-01T09:00:00Z",
-      "statement": "Set defaults.messaging.scope from host to folder for the host now.",
+      "statement": "Set defaults.messaging.scope to folder now for every folder without its own (currently host)?",
       "old": null,
       "new": null,
       "revert_of": null,
       "reverted_by": null,
       "waits_for": null,
-      "output": null
+      "output": null,
+      "diff": null
     },
     {
       "id": "chg-9ABC",
@@ -47,7 +48,8 @@
       "revert_of": "chg-8AAA",
       "reverted_by": null,
       "waits_for": null,
-      "output": null
+      "output": null,
+      "diff": null
     },
     {
       "id": "chg-8AAA",
@@ -63,13 +65,14 @@
       "decided_at": "2026-12-31T07:01:00Z",
       "applied_at": "2026-12-31T07:01:01Z",
       "expires_at": null,
-      "statement": "Set folder.start.mode from auto to plan for folder web now.",
+      "statement": "Set folder.start.mode to plan for web now (currently auto)?",
       "old": null,
       "new": null,
       "revert_of": null,
       "reverted_by": "chg-9ABC",
       "waits_for": null,
-      "output": null
+      "output": null,
+      "diff": null
     },
     {
       "id": "chg-6DEF",
@@ -85,13 +88,14 @@
       "decided_at": null,
       "applied_at": null,
       "expires_at": null,
-      "statement": "Keep your edit of nestbox's host.toml: usage.interval: 1h -\u003e 30m now.",
+      "statement": "Keep your edit of nestbox's host.toml, which changes 1 setting.\n\nusage.interval: from 1h to 30m\nApplies now.",
       "old": null,
       "new": null,
       "revert_of": null,
       "reverted_by": null,
       "waits_for": null,
-      "output": null
+      "output": null,
+      "diff": null
     },
     {
       "id": "chg-5GHJ",
@@ -107,13 +111,14 @@
       "decided_at": null,
       "applied_at": null,
       "expires_at": null,
-      "statement": "Set folder.start.mode from auto to plan for folder web now, undoing chg-4KLM.",
+      "statement": "Set folder.start.mode to plan for web now (currently auto), undoing chg-4KLM?",
       "old": null,
       "new": null,
       "revert_of": null,
       "reverted_by": null,
       "waits_for": null,
-      "output": null
+      "output": null,
+      "diff": null
     }
   ]
 }

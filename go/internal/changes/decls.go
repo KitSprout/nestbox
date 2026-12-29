@@ -158,7 +158,7 @@ var commands = []decl.Command{
 			{Line: `nestbox settings claude-set 'enabledPlugins."helper@my.market"' false --folder notes`, Doc: "Turn a plugin off in one folder."},
 			{Line: "nestbox settings claude-set model --remove --folder notes", Doc: "Remove a key from a folder's file, so that the value from another level (shared or user settings) applies."},
 		},
-		Details: "It shows the file and the lines that change, and asks before it writes. Name one place (`--user`, " +
+		Details: "It shows the file and what changes in it, and asks before it writes. Name one place (`--user`, " +
 			"`--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`).\n\n" +
 			"In the key path, a name with a dot in it is in double quotes. A key that is there already is found without them too.\n\n" +
 			"The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered " +

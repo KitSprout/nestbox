@@ -15,11 +15,12 @@
   "decided_at": "2026-12-31T07:01:00Z",
   "applied_at": "2026-12-31T07:01:01Z",
   "expires_at": null,
-  "statement": "Set folder.start.mode from auto to plan for folder web now.",
+  "statement": "Set folder.start.mode to plan for web now (currently auto)?",
   "old": null,
   "new": null,
   "revert_of": null,
   "reverted_by": "chg-9ABC",
   "waits_for": null,
-  "output": null
+  "output": null,
+  "diff": null
 }

@@ -119,14 +119,19 @@ type PlanRequest struct {
 type Plan struct {
 	Target string // what it changes, in words: "folder web", "the user settings"
 	What   string // the change in one line, as a list shows it: "model: opus -> sonnet"
-	// Sentence is what the user is asked, in a session and at a terminal alike: the
-	// target, the change and when, in one sentence ("Enable docs and start its
-	// service now?"); "" makes one of Target, What and Timing.
+	// Sentence is the summary of what the user is asked, in a session and at a
+	// terminal alike: one sentence that is true alone and short enough to be read
+	// whole on a phone ("Enable docs and start its service now?"). What the change
+	// deletes, which folder it trusts and which others it reaches is in it. "" makes
+	// one of Target, What and Timing.
 	Sentence string
 	Timing   string
-	// Lines are what is stated below the sentence: how far an add's trust reaches, a
-	// Claude Code setting's changed lines, what else the change ends.
+	// Lines are the rows below it, each in words, mostly "<name>: <what>": the file
+	// and what it is, the values, when it takes effect, what else the change reaches.
 	Lines []string
+	// Diff is what changes in the files, line by line; it is not in the text, and
+	// shown with the change.
+	Diff string
 	// Targets are what the change writes, every part of it: a newer pending
 	// change with one of them supersedes this one, and changes of one file apply
 	// one after the other. None is the target in words.
@@ -141,15 +146,6 @@ type Plan struct {
 	Old, New     string // for a setting applied at once
 	Details      any    // recorded as JSON with the change
 	Source       string // replaces the source the core derives from the caller
-}
-
-// When ends a statement's sentence with when a change takes effect: "now"
-// for at once, else "; it takes effect <when>".
-func When(timing string) string {
-	if timing == "" || timing == "now" {
-		return " now"
-	}
-	return "; it takes effect " + timing
 }
 
 // Proposal is a change submitted to the core.
@@ -331,6 +327,7 @@ type (
 		// before this one, which was confirmed, is written.
 		WaitsFor string `json:"waits_for,omitempty" doc:"the change that has to be applied or ended before this one is"`
 		Output   string `json:"output,omitempty" doc:"the file that holds the output of an extension's preparation"`
+		Diff     string `json:"diff,omitempty" doc:"the lines that change in Claude Code's files"`
 	}
 	// Changed is the JSON of a command that makes or answers a change.
 	Changed struct {
@@ -601,7 +598,7 @@ func (s *Service) propose(p Proposal) (Proposed, error) {
 	}
 	r.Content, r.What, r.Statement, r.StatementHash = s.canonical(p, plan), plan.What, statement, confirm.Hash(statement)
 	r.Source, r.AskedBy, r.NeedsConfirm, r.Created = source, p.Caller.String(), plan.NeedsConfirm, now
-	r.Old, r.New, r.Details, r.RevertOf = plan.Old, plan.New, details, p.RevertOf
+	r.Old, r.New, r.Details, r.RevertOf, r.Diff = plan.Old, plan.New, details, p.RevertOf, plan.Diff
 	out := Proposed{NeedsConfirm: plan.NeedsConfirm, Yes: plan.Yes}
 	if plan.NeedsConfirm {
 		r.State = confirm.Pending
@@ -1176,7 +1173,7 @@ func recordOf(r confirm.Record) RecordReply {
 	}
 	return RecordReply{ID: r.ID, Kind: r.Kind, Target: r.Target, State: string(r.State), Reason: r.Reason, What: r.What, Folder: r.Folder,
 		Source: r.Source, AskedBy: r.AskedBy, ConfirmedBy: r.ConfirmedBy, Created: utc(r.Created), Decided: utc(r.Decided), Applied: utc(r.AppliedAt),
-		Expires: expires, Statement: r.Statement, Old: r.Old, New: r.New, RevertOf: r.RevertOf}
+		Expires: expires, Statement: r.Statement, Old: r.Old, New: r.New, RevertOf: r.RevertOf, Diff: r.Diff}
 }
 
 // row is a change as it is recorded, with the addresses of the sessions in it and

@@ -97,6 +97,7 @@ type record struct {
 	RevertOf    string    `json:"revert_of"`
 	RevertedBy  string    `json:"reverted_by"`
 	Output      string    `json:"output"`
+	Diff        string    `json:"diff"`
 	Expires     time.Time `json:"expires_at"`
 }
 
@@ -110,7 +111,7 @@ var builtin = map[string]func(data json.RawMessage, out decl.Out, zone *time.Loc
 
 // renderRecord is nestbox changes show: one change as Label: value lines,
 // the labels the list's columns, and after an empty line the text that a yes is
-// asked for.
+// asked for and the lines that change in a file.
 func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error {
 	var c record
 	if err := json.Unmarshal(data, &c); err != nil {
@@ -149,6 +150,10 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 	if c.Statement != "" {
 		out.Blank()
 		out.Verbatim(c.Statement)
+	}
+	if c.Diff != "" {
+		out.Blank()
+		out.Verbatim(c.Diff)
 	}
 	return nil
 }

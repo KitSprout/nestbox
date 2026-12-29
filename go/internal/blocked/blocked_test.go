@@ -276,7 +276,7 @@ func TestADeleteWaitsForConfirmation(t *testing.T) {
 	if !strings.HasPrefix(p.What, "delete the content of "+ref.ID+" (") {
 		t.Errorf("in one line: %q", p.What)
 	}
-	if !regexp.MustCompile(`^Delete the kept content \(\d+ B\) of ` + ref.ID + `, a message box/web/1 to \S+ refused \(\w+\) at \d{4}-\d\d-\d\d \d\d:\d\d\?$`).MatchString(p.Statement) {
+	if !regexp.MustCompile(`^Delete the kept content \(\d+ B\) of ` + ref.ID + ` for good\.\n\nItem: message from box/web/1 to \S+, refused at \d{4}-\d\d-\d\d \d\d:\d\d \(\w+\)$`).MatchString(p.Statement) {
 		t.Errorf("the statement: %q", p.Statement)
 	}
 	if !exists(fileOf(h, ref.ID)) || list(t, h, blocked.ListArgs{}).Total != 1 {

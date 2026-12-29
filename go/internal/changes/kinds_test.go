@@ -158,18 +158,18 @@ func TestSettingsReplaceEachOtherOnlyWhereTheyShareOne(t *testing.T) {
 	if a, b, c := w.state(one.ID), w.state(two.ID), w.state(three.ID); a != "superseded" || b != "pending" || c != "pending" {
 		t.Errorf("%s, %s, %s", a, b, c)
 	}
-	if !strings.HasSuffix(two.Statement, "\nThis replaces "+one.ID+".") || strings.Contains(three.Statement, "replaces") {
+	if !strings.HasSuffix(two.Statement, "\nReplaces: "+one.ID) || strings.Contains(three.Statement, "Replaces") {
 		t.Errorf("%q\n%q", two.Statement, three.Statement)
 	}
 	four := w.byCommand(changes.KindSetting, scope)
-	if want := "\nThis replaces " + two.ID + ", which also changes usage.interval."; !strings.HasSuffix(four.Statement, want) || w.state(two.ID) != "superseded" || w.state(three.ID) != "pending" {
+	if want := "\nReplaces: " + two.ID + ", which also changes usage.interval"; !strings.HasSuffix(four.Statement, want) || w.state(two.ID) != "superseded" || w.state(three.ID) != "pending" {
 		t.Errorf("%q, want it to end in %q; %s, %s", four.Statement, want, w.state(two.ID), w.state(three.ID))
 	}
 	// Two settings of one file of Claude Code's are two things, one is one.
 	model := w.byCommand(changes.KindClaudeSetting, changes.ClaudeContent{Target: "local", Folder: "web", Path: "model", Value: raw(`"opus"`)})
 	style := w.byCommand(changes.KindClaudeSetting, changes.ClaudeContent{Target: "local", Folder: "web", Path: "outputStyle", Value: raw(`"concise"`)})
 	both := w.byCommand(changes.KindMany, changes.ManyContent{Changes: []changes.Part{{Folder: "web", Path: "model", Value: raw(`"haiku"`)}}})
-	if a, b := w.state(model.ID), w.state(style.ID); a != "superseded" || b != "pending" || !strings.Contains(both.Statement, "This replaces "+model.ID+".") {
+	if a, b := w.state(model.ID), w.state(style.ID); a != "superseded" || b != "pending" || !strings.Contains(both.Statement, "\nReplaces: "+model.ID) {
 		t.Errorf("%s, %s; %q", a, b, both.Statement)
 	}
 }
@@ -183,11 +183,11 @@ func TestAHandEditThatWaitsAndOtherChangesLeaveEachOtherAlone(t *testing.T) {
 	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[defaults]\nmessaging.scope = \"folder\"\n[blacklist]\nflags = [\"--a\"]\n")
 	w.Advance(6 * time.Second)
 	edit, ok := w.pendingEdit()
-	if !ok || strings.Contains(edit.Statement, "replaces") || w.state(set.ID) != "pending" {
+	if !ok || strings.Contains(edit.Statement, "Replaces") || w.state(set.ID) != "pending" {
 		t.Fatalf("%+v; the setting is %s", edit, w.state(set.ID))
 	}
 	again := w.byCommand(changes.KindSetting, setArgs{Key: "blacklist.flags", Value: `["--b"]`})
-	if w.state(edit.ID) != "pending" || strings.Contains(again.Statement, "replaces") {
+	if w.state(edit.ID) != "pending" || strings.Contains(again.Statement, "Replaces") {
 		t.Fatalf("the edit is %s; %q", w.state(edit.ID), again.Statement)
 	}
 	// One of its settings is changed at a terminal and applied: the rest of the edit
@@ -200,7 +200,7 @@ func TestAHandEditThatWaitsAndOtherChangesLeaveEachOtherAlone(t *testing.T) {
 	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[defaults]\nmessaging.scope = \"folder\"\n[blacklist]\nflags = [\"--c\"]\n")
 	w.Advance(6 * time.Second)
 	newer, _ := w.pendingEdit()
-	if newer.ID == edit.ID || w.state(edit.ID) != "superseded" || w.state(again.ID) != "pending" || !strings.Contains(newer.Statement, "This replaces "+edit.ID+".") {
+	if newer.ID == edit.ID || w.state(edit.ID) != "superseded" || w.state(again.ID) != "pending" || !strings.Contains(newer.Statement, "\nReplaces: "+edit.ID) {
 		t.Errorf("%s then %s; %s", w.state(edit.ID), newer.Statement, w.state(again.ID))
 	}
 }
@@ -346,7 +346,7 @@ func TestAHandEditMadeWhileNoWardenRunsReplacesTheOneThatWaits(t *testing.T) {
 	writeFile(t, w.Layout.HostSettings(), "schema = 2\n[blacklist]\nflags = [\"--b\"]\n")
 	w.Restart()
 	newer, ok := w.pendingEdit()
-	if !ok || newer.ID == old.ID || w.state(old.ID) != "superseded" || !strings.Contains(newer.Statement, "This replaces "+old.ID+".") {
+	if !ok || newer.ID == old.ID || w.state(old.ID) != "superseded" || !strings.Contains(newer.Statement, "\nReplaces: "+old.ID) {
 		t.Errorf("the older is %s, the newer %+v", w.state(old.ID), newer)
 	}
 	// One that needs no yes is in force after the start.

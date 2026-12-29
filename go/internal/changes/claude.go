@@ -99,7 +99,7 @@ func (cc ClaudeContent) of() string {
 // file finds the settings file of a target: the user settings, the entry
 // folder's .claude/settings.json, or a listed folder's local file (where
 // Claude Code reads it: the repository root, the main checkout) or shared
-// file.
+// file; and the other listed folders that read the same one.
 func (m *Module) file(cc ClaudeContent) (ccsettings.File, []string, error) {
 	switch cc.Target {
 	case "user":
@@ -132,16 +132,17 @@ func (m *Module) file(cc ClaudeContent) (ccsettings.File, []string, error) {
 		return f, nil, nil
 	}
 	var paths []string
+	names := map[string]string{}
 	for _, s := range m.c.Settings().Folders() {
 		if p, ok := values.FolderPath(m.c, s); ok {
-			paths = append(paths, p)
+			paths, names[filepath.Clean(p)] = append(paths, p), s
 		}
 	}
 	sharing, _ := m.loc.SharingLocal(f.Path, paths)
 	var others []string
 	for _, p := range sharing {
-		if filepath.Clean(p) != filepath.Clean(path) {
-			others = append(others, p)
+		if p = filepath.Clean(p); p != filepath.Clean(path) {
+			others = append(others, names[p])
 		}
 	}
 	return f, others, nil
@@ -221,39 +222,12 @@ func (m *Module) planClaude(r change.PlanRequest) (change.Plan, error) {
 	if err != nil {
 		return change.Plan{}, err
 	}
-	lines := diffLines(w.Diff)
-	if len(others) > 0 {
-		lines = append(lines, "Shared with other listed folders: "+strings.Join(others, ", ")+".")
-	}
-	if w.NoEffect != "" {
-		lines = append(lines, w.NoEffect)
-	}
+	sandbox := ""
 	if view.HeadingOf(w.Path.String()) == view.HeadingSandbox {
-		if line, ok := m.sandboxNow(cc); ok {
-			lines = append(lines, "Now: "+line)
-		}
+		sandbox, _ = m.sandboxNow(cc)
 	}
-	timing := claudeTiming(w.Path, w.Op)
-	what := writeText(w.Path.String(), w.Op, w.Value)
-	in := " in " + values.Home(w.File.Path)
-	if w.Op == ccsettings.OpRemove {
-		in = " from " + values.Home(w.File.Path)
-	}
-	// What the file is, when the reader needs to know: a new one, or a
-	// listed folder's shared file, which may be in its repository (the
-	// entry's is in the working folder nestbox made, never in one).
-	var about []string
-	if w.Creates {
-		about = append(about, "a new file")
-	}
-	if cc.Target == "shared" {
-		about = append(about, "the folder's shared file, which may be in its repository")
-	}
-	if len(about) > 0 {
-		in += " (" + strings.Join(about, ", ") + ")"
-	}
-	return change.Plan{Target: w.File.Path, What: what,
-		Sentence: confirm.Capital(what) + in + "; applies " + timing + ".", Lines: lines,
+	return change.Plan{Target: w.File.Path, What: writeText(w.Path.String(), w.Op, w.Value),
+		Sentence: claudeSummary(w, cc.in(others)), Lines: writeRows(cc, w, others, sandbox), Diff: w.Diff,
 		NeedsConfirm: true, Targets: []confirm.Target{claudeTarget(w)}, Folder: cc.of(), Content: cc, Details: w.Record()}, nil
 }
 
@@ -287,17 +261,36 @@ func (m *Module) planClaudeRevert(cc ClaudeContent) (change.Plan, error) {
 		}
 		return change.Plan{}, change.Refuse("settings_file_invalid", err.Error())
 	}
-	timing := claudeTiming(rec.Path, rev.Write.Op)
-	what := "write back the value of " + rec.Path.String() + " before nestbox's write"
-	p := change.Plan{Target: rec.File, What: what,
-		Sentence: confirm.Capital(what) + " in " + values.Home(rec.File) + "; applies " + timing + ".", Lines: diffLines(rev.Write.Diff),
+	if cc.Target == "" { // the change it undoes is no longer recorded
+		cc.Target = map[bool]string{true: "user"}[f.Scope == ccsettings.User]
+	}
+	key := rec.Path.String()
+	var others []string
+	if cc.Target != "" {
+		if at, more, err := m.file(cc); err == nil && filepath.Clean(at.Path) == filepath.Clean(rec.File) {
+			others = more
+		}
+	}
+	in := "in " + values.Home(rec.File)
+	if cc.Target != "" {
+		in = cc.in(others)
+	}
+	what := "write back the value of " + key + " before nestbox's write"
+	p := change.Plan{Target: rec.File, What: what, Diff: rev.Write.Diff,
+		Sentence: revertSummary(key, in, rec.Before, rev.Changed), Lines: writeRows(cc, rev.Write, others, ""),
 		NeedsConfirm: true, Targets: []confirm.Target{claudeTarget(rev.Write)}, Folder: cc.of(), Details: rev.Write.Record()}
 	if rev.Changed {
-		p.Lines = append(p.Lines, fmt.Sprintf("Changed since nestbox wrote it: now %s, before %s. "+
-			"Confirming writes back the recorded value; rejecting keeps the present one.",
-			valueWords(rev.Present), valueWords(rec.Before)))
+		p.Lines = append(p.Lines, fmt.Sprintf("Changed since nestbox wrote it: now %s; a yes puts back what it was before that write, %s",
+			valueText(rev.Present), valueText(rec.Before)))
 	}
 	return p, nil
+}
+
+// hasParts says whether a value is a list or a group.
+func hasParts(v ccsettings.Value) bool {
+	_, list := itemsIn(v)
+	_, group := membersOf(v)
+	return list || group
 }
 
 // writeText says a Claude Code setting write in words: "set model to
@@ -314,19 +307,20 @@ func writeText(path string, op ccsettings.Op, value json.RawMessage) string {
 	return fmt.Sprintf("set %s to %s", path, value)
 }
 
-// diffLines are a write's changed lines, one each.
-func diffLines(diff string) []string {
-	if diff = strings.TrimRight(diff, "\n"); diff == "" {
-		return nil
+// revertSummary says that the value before a write is put back; changed, that
+// somebody has written another one since. Of a list or a group it does not name what
+// is in it: the rows say what changes, and the rest may be a secret.
+func revertSummary(key, in string, before ccsettings.Value, changed bool) string {
+	text := "Put " + key + " back as it was before " + in
+	if !before.Present {
+		text = "Remove " + key + " again " + in
+	} else if v, short := values.Short(values.Shown(before.Raw)); short && !hasParts(before) {
+		text = "Put " + key + " back to " + v + " " + in
 	}
-	return strings.Split(diff, "\n")
-}
-
-func valueWords(v ccsettings.Value) string {
-	if !v.Present {
-		return "(absent)"
+	if changed {
+		text += ", though it was changed since"
 	}
-	return string(v.Raw)
+	return text + "."
 }
 
 // claudeTiming says when a Claude Code setting takes effect, as the words

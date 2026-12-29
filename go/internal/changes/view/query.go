@@ -162,17 +162,20 @@ func SandboxOf(e ccsettings.Effective) SandboxShown {
 	return SandboxShown{InEffect: st.InEffect, Source: st.Source, CanBypass: st.CanBypass, Unknown: st.Unknown}
 }
 
+// SandboxLabel begins what SandboxLine says.
+const SandboxLabel = "Sandbox: "
+
 // SandboxLine says in words what the sandbox in effect is.
 func SandboxLine(s SandboxShown) string {
 	switch {
 	case s.Unknown:
-		return "Sandbox: unknown (managed settings cannot be read)."
+		return SandboxLabel + "unknown (managed settings cannot be read)."
 	case s.InEffect:
-		return "Sandbox: on, from " + s.Source + "."
+		return SandboxLabel + "on, from " + s.Source + "."
 	case s.CanBypass:
-		return "Sandbox: off, and no rule denies the command tool: commands can edit nestbox's files."
+		return SandboxLabel + "off, and no rule denies the command tool: commands can edit nestbox's files."
 	}
-	return "Sandbox: off; a rule denies the command tool."
+	return SandboxLabel + "off; a rule denies the command tool."
 }
 
 func levelState(s ccsettings.LevelState) string {

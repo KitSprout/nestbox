@@ -28,7 +28,7 @@ func TestAddingAFolderNeedsOneConfirmationAndDoesNothingBefore(t *testing.T) {
 	if _, ok := w.keeperSpec("web"); ok {
 		t.Fatal("the keeper was told of the folder before the confirmation")
 	}
-	for _, want := range []string{"Add " + web + " as web and start its service.\n", "This trusts the folder and everything under it, except git repositories nested in it."} {
+	for _, want := range []string{"Add " + web + " as web, start its service and trust everything under it.\n\n", "\nTrust: the folder and everything under it, except git repositories nested in it."} {
 		if !strings.Contains(p.Statement, want) {
 			t.Errorf("the confirmation lacks %q:\n%s", want, p.Statement)
 		}
@@ -172,7 +172,7 @@ func TestAProposedAddTakesANameAndRefusesAFieldItDoesNotHave(t *testing.T) {
 	r := propose(folders.KindAdd, `{"path":"`+web+`","folder":"site"}`)
 	var p change.Proposed
 	w.h.Decode(r, &p)
-	if p.Folder != "site" || !strings.HasPrefix(p.Statement, "Add "+web+" as site and start its service.\n") {
+	if p.Folder != "site" || !strings.HasPrefix(p.Statement, "Add "+web+" as site, start its service and trust everything under it.\n") {
 		t.Errorf("proposal %+v", p)
 	}
 	for _, c := range []string{`{"path":"` + web + `","name":"site"}`, `{"path":"` + web + `","yes":true}`, `{"path":"` + web + `","expires":{"at":"1d","then":"remove"}}`,

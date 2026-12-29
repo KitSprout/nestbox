@@ -96,26 +96,11 @@ func (m *Module) expiryOrigin(r change.PlanRequest, e entry, action string) (boo
 	return true, m.expirySetBy(e.Short), nil
 }
 
-// withAffected is a question followed, in the same sentence, by what else
-// the change affects ("Disable docs now, even in the middle of a turn; 1
-// session ends (studio/docs/1)."), which makes it a statement the
-// question then follows; with nothing affected it stays the question.
-func withAffected(question string, affected []string) string {
-	if len(affected) == 0 {
-		return question
-	}
-	parts := make([]string, len(affected))
-	for i, a := range affected {
-		parts[i] = strings.TrimSuffix(a, ".")
-	}
-	return strings.TrimSuffix(question, "?") + "; " + strings.Join(parts, "; ") + "."
-}
-
-// alsoLines are what else a change affects, one line each, for a terminal.
+// alsoLines are what else a change affects, a row each.
 func alsoLines(affected []string) []string {
 	var out []string
 	for _, a := range affected {
-		out = append(out, "Also: "+strings.TrimSuffix(a, ".")+".")
+		out = append(out, "Also: "+strings.TrimSuffix(a, "."))
 	}
 	return out
 }
@@ -174,7 +159,7 @@ func (m *Module) planState(r change.PlanRequest) (change.Plan, error) {
 		if sc.Now {
 			p.Sentence = fmt.Sprintf("Disable %s now, even in the middle of a turn?", e.Short)
 		}
-		p.Sentence = withAffected(p.Sentence, m.c.Impact(e.Short, core.ImpactDisable))
+		p.Lines = alsoLines(m.c.Impact(e.Short, core.ImpactDisable))
 		if from, setBy, err := m.expiryOrigin(r, e, actionDisable); err != nil {
 			return change.Plan{}, err
 		} else if from {
@@ -183,9 +168,9 @@ func (m *Module) planState(r change.PlanRequest) (change.Plan, error) {
 	} else {
 		p.What = "enable"
 		p.Sentence = fmt.Sprintf("Enable %s and start its service now?", e.Short)
-		p.Lines = m.c.Impact(e.Short, core.ImpactEnable)
+		p.Lines = alsoLines(m.c.Impact(e.Short, core.ImpactEnable))
 		if e.Expires != nil && !e.Expires.At.After(m.c.Now()) {
-			p.Lines = append(p.Lines, "The expiry that has passed is cleared.")
+			p.Lines = append(p.Lines, "Expiry: the one that has passed is cleared")
 		}
 	}
 	p.Details = details

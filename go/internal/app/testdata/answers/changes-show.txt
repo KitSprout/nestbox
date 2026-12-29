@@ -9,4 +9,4 @@ Decided:       2026-12-31 07:01
 Applied:       2026-12-31 07:01
 Reverted by:   chg-9ABC
 
-Set folder.start.mode from auto to plan for folder web now.
+Set folder.start.mode to plan for web now (currently auto)?

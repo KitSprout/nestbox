@@ -128,14 +128,14 @@ func TestANewerChangeReplacesTheOnesThatShareATargetAndItsTextSaysWhich(t *testi
 	}
 	h.Clock.Advance(time.Second)
 	both := propose(t, h, writes("a x", "b z"))
-	if want := "Change a x, b z.\nThis replaces " + one.ID + "."; both.Statement != want {
+	if want := "Change a x, b z.\n\nReplaces: " + one.ID; both.Statement != want {
 		t.Errorf("statement %q, want %q", both.Statement, want)
 	}
 	if a, b := stateOfChange(t, h, one.ID), stateOfChange(t, h, other.ID); a != "superseded" || b != "pending" {
 		t.Errorf("of the same place %s, of the same file %s", a, b)
 	}
 	last := propose(t, h, writes("a x", "a y"))
-	if want := "Change a x, a y.\nThis replaces " + other.ID + ".\nThis replaces " + both.ID + ", which also changes z in b."; last.Statement != want {
+	if want := "Change a x, a y.\n\nReplaces: " + other.ID + "\nReplaces: " + both.ID + ", which also changes z in b"; last.Statement != want {
 		t.Errorf("statement %q, want %q", last.Statement, want)
 	}
 	// One that is refused, or applied, replaces nothing; nor is one replaced once
@@ -281,7 +281,7 @@ func TestTheNextWardenAppliesWhatWasConfirmedInItsOrder(t *testing.T) {
 		t.Errorf("%s, %s, %s", a, b, c)
 	}
 	// What it writes was kept with it: a newer one replaces it still.
-	if p := propose(t, h, writes("a z")); !strings.Contains(p.Statement, "This replaces "+open.ID+".") {
+	if p := propose(t, h, writes("a z")); !strings.Contains(p.Statement, "\nReplaces: "+open.ID) {
 		t.Errorf("%q", p.Statement)
 	}
 }

@@ -268,7 +268,7 @@ func TestAShownChangeIsItsListsColumnsAsAlignedLinesAndTheTextAYesIsAskedFor(t *
 	t.Parallel()
 	got := showText(t, `{"id":"chg-7K3M","state":"pending","expires_at":"2026-12-17T12:59:00Z","created_at":"2026-12-16T12:59:00Z",`+
 		`"what":"defaults.messaging.scope: host -> folder","source":"studio/entry/1","asked_by":"tool of session pid:1 in entry",`+
-		`"statement":"Set defaults.messaging.scope from host to folder for the host now.\nThis replaces chg-9ABC."}`)
+		`"statement":"Set defaults.messaging.scope to folder now.\n\nReplaces: chg-9ABC","diff":"-a\n+b\n"}`)
 	want := "ID:           chg-7K3M\n" +
 		"State:        pending\n" +
 		"Expires:      2026-12-17 12:59\n" +
@@ -277,8 +277,8 @@ func TestAShownChangeIsItsListsColumnsAsAlignedLinesAndTheTextAYesIsAskedFor(t *
 		"From:         studio/entry/1\n" +
 		"Created:      2026-12-16 12:59\n" +
 		"\n" +
-		"Set defaults.messaging.scope from host to folder for the host now.\n" +
-		"This replaces chg-9ABC.\n"
+		"Set defaults.messaging.scope to folder now.\n\n" +
+		"Replaces: chg-9ABC\n\n-a\n+b\n"
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}

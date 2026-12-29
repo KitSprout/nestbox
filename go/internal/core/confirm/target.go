@@ -82,10 +82,10 @@ func Replaced(pending []Record, r Record) []Record {
 	return out
 }
 
-// ReplacesText says that a new change r takes the place of o, and what o was
-// going to change beside it, which then does not happen.
+// ReplacesText is the row which says that a new change r takes the place of o, and
+// what o was going to change beside it, which then does not happen.
 func ReplacesText(r, o Record) string {
-	text := "This replaces " + o.ID
+	text := "Replaces: " + o.ID
 	var also []string
 	for _, t := range o.Targets {
 		if name := t.String(); !slices.Contains(r.Targets, t) && !slices.Contains(also, name) {
@@ -95,5 +95,5 @@ func ReplacesText(r, o Record) string {
 	if len(also) > 0 {
 		text += ", which also changes " + strings.Join(also, ", ")
 	}
-	return text + "."
+	return text
 }

@@ -307,44 +307,44 @@ func (m *Module) planRestore(r change.PlanRequest) (change.Plan, error) {
 	if len(rc.Items) == 1 {
 		files = "file"
 	}
-	var lines []string
-	if replaced > 0 && len(rc.Items) > 1 {
-		lines = append(lines, fmt.Sprintf("%d of them replace a file there, which is renamed %s<time> first.", replaced, preRestore))
+	home := func(p string) string { return textfmt.HomePath(p, m.c.Layout().Home) }
+	lines := []string{"From: " + home(rc.Destination)}
+	if len(rc.Items) == 1 {
+		lines = append(lines, "File: "+targetText(rc.Items[0], home))
+	}
+	if replaced > 0 {
+		lines = append(lines, "Replaced: each file there is kept, with "+preRestore+"<time> added to its name")
 	}
 	for _, s := range rc.Skipped {
-		lines = append(lines, "Left out, in progress: "+s+".")
+		lines = append(lines, "Left out, in progress: "+s)
 	}
 	for _, u := range rc.Unreadable {
-		lines = append(lines, "Not considered, its manifest cannot be read: run "+u+".")
+		lines = append(lines, "Not considered, its manifest cannot be read: run "+u)
 	}
 	for _, f := range rc.Missing {
-		lines = append(lines, "Not restored, no intact copy in the backups: "+f+".")
+		lines = append(lines, "Not restored, no intact copy in the backups: "+f)
 	}
-	home := func(p string) string { return textfmt.HomePath(p, m.c.Layout().Home) }
 	to := "its original place"
 	if rc.Request.To != "" {
 		to = home(rc.Request.To)
 	}
+	sentence := fmt.Sprintf("Restore %s (%d %s) to %s", rc.What, len(rc.Items), files, to)
+	if replaced > 0 {
+		sentence += fmt.Sprintf(" and replace %d %s there", replaced, map[bool]string{true: "file", false: "files"}[replaced == 1])
+	}
 	return change.Plan{Target: rc.What, What: fmt.Sprintf("restore %s (%d %s) to %s", rc.What, len(rc.Items), files, to),
-		Sentence: fmt.Sprintf("Restore %s (%d %s) from %s to %s?", rc.What, len(rc.Items), files,
-			home(rc.Destination), targetText(rc.Items, to, home)),
-		Lines:   lines,
+		Sentence: sentence + ".", Lines: lines,
 		Targets: []confirm.Target{{File: "backup.restore"}}, Folder: rc.Request.Folder, NeedsConfirm: true}, nil
 }
 
-// targetText is where a restore writes: the file of a restore of one file
-// and what is there now (none, a file it replaces, or one that matches the
-// backup already); for more files, the place, as they are counted.
-func targetText(items []item, place string, home func(string) string) string {
-	if len(items) != 1 {
-		return place
-	}
-	it := items[0]
+// targetText is the file that a restore of one file writes, and what is there now:
+// none, a file it replaces, or one that matches the backup already.
+func targetText(it item, home func(string) string) string {
 	switch {
 	case it.Same:
 		return home(it.Target) + " (the same as the backup; left as it is)"
 	case it.Exists:
-		return home(it.Target) + " (the file there is kept with " + preRestore + "<time> added to its name)"
+		return home(it.Target) + " (one is there now)"
 	}
 	return home(it.Target) + " (no file there now)"
 }

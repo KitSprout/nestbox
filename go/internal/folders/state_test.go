@@ -108,7 +108,7 @@ func TestRemovingAFolderIsOneActionThatKeepsRecordsAndSettings(t *testing.T) {
 	w.writeGlobal(strings.Replace(w.readGlobal(), "}", `, "other": 1}`, 1))
 
 	p, _ := w.propose(folders.KindRemove, folders.RemoveContent{Folder: web})
-	for _, want := range []string{"3 unhandled messages", "1 rule", "its trust is taken back"} {
+	for _, want := range []string{"3 unhandled messages", "1 rule", "Trust: taken back"} {
 		if !strings.Contains(p.Statement, want) {
 			t.Errorf("the confirmation lacks %q:\n%s", want, p.Statement)
 		}
@@ -287,7 +287,7 @@ func TestTheHomeDirectoryIsListedLikeAnyFolderItsTrustIsRevokedOnlyWhereNestboxW
 	w := newWorld(t)
 	home := w.h.Layout.Home
 	p, r := w.propose(folders.KindAdd, folders.AddContent{Path: home})
-	if !r.OK || !strings.Contains(p.Statement, "Warning: this is the home directory") {
+	if !r.OK || !strings.Contains(p.Statement, " and trust everything under it, which is your home directory.\n") {
 		t.Fatalf("home: %+v\n%s", r, p.Statement)
 	}
 	w.confirm(p)

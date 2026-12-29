@@ -108,6 +108,17 @@ type SaveRow struct {
 	When   string `json:"when" doc:"when it takes effect"`
 }
 
+// text is the row in the text that is asked about.
+func (r SaveRow) text() string {
+	word := func(v string) string {
+		if v == "-" {
+			return "unset"
+		}
+		return values.Plain(v)
+	}
+	return fmt.Sprintf("%s: from %s to %s, %s", settingOf(r.Key, r.Folder), word(r.Old), word(r.New), r.When)
+}
+
 func (r SaveRow) String() string {
 	of := ""
 	if r.Folder != "" {
@@ -138,6 +149,7 @@ type many struct {
 	edits  map[settings.File][]func([]byte) ([]byte, error)
 	writes []ccsettings.Write
 	notes  []string
+	also   []string // the folders that read a file it writes without being named, or every folder
 	// targets are what it writes, and content the change with every list as it is
 	// to be, so that what is applied later is what was shown.
 	targets []confirm.Target
@@ -354,16 +366,22 @@ func (m *Module) claudeEdit(p *many, e Part, cc ClaudeContent, next *settings.Se
 	if same >= 0 {
 		return nil // its file is named already
 	}
-	note := "Writes " + values.Home(w.File.Path) + ", which sessions you start by hand read too"
-	for i, o := range others {
-		if i == 0 {
-			note += "; it is also the file of "
-		} else {
-			note += ", "
-		}
-		note += values.Home(o)
+	note := fileRow(w, cc.Target == "shared") + ", which sessions you start by hand read too"
+	if len(others) > 0 {
+		note += "; it is also the file of " + strings.Join(others, ", ")
 	}
-	p.note(note + ".")
+	if cc.Target == "user" {
+		others = []string{"every folder"}
+	}
+	for _, o := range others {
+		if !slices.Contains(p.also, o) {
+			p.also = append(p.also, o)
+		}
+	}
+	p.note(note)
+	if w.NoEffect != "" {
+		p.note("No effect: " + w.NoEffect)
+	}
 	return nil
 }
 
@@ -489,6 +507,29 @@ func (m *Module) reachedBy(k decl.Key, cur, next *settings.Set) (out []string, a
 // counts is "1 setting", "3 settings".
 func counts(n int) string { return values.Counted(n, [2]string{"setting", "settings"}) }
 
+// summary says in one sentence which settings change, with their values where those
+// fit, and whom else they reach.
+func (p *many) summary() string {
+	begins := "Change " + counts(len(p.Rows))
+	if len(p.also) > 0 {
+		begins += ", also for " + values.Names(p.also)
+	}
+	short, names := []string{}, []string{}
+	for _, r := range p.Rows {
+		name := settingOf(r.Key, r.Folder)
+		names = append(names, name)
+		if to := strings.TrimSuffix(r.New, " (default)"); to == "-" {
+			short = append(short, name+" to unset")
+		} else {
+			short = append(short, name+" to "+values.Plain(to))
+		}
+	}
+	if whole := begins + ": " + strings.Join(short, ", ") + "."; fits(whole) {
+		return whole
+	}
+	return begins + ": " + values.Names(names) + "."
+}
+
 // planMany plans a change of several settings. It always asks: what it
 // changes is shown once, for all of it.
 func (m *Module) planMany(r change.PlanRequest) (change.Plan, error) {
@@ -503,17 +544,21 @@ func (m *Module) planMany(r change.PlanRequest) (change.Plan, error) {
 	if len(p.Rows) == 0 {
 		return change.Plan{}, usage("Nothing would change; every setting has the value given already.")
 	}
-	lines := make([]string, len(p.Rows))
+	what, lines := make([]string, len(p.Rows)), make([]string, len(p.Rows))
 	folders := []string{}
 	for i, row := range p.Rows {
-		lines[i] = row.String()
+		what[i], lines[i] = row.String(), row.text()
 		if !slices.Contains(folders, row.Folder) {
 			folders = append(folders, row.Folder)
 		}
 	}
 	n := counts(len(lines))
-	out := change.Plan{Target: n, What: n + ": " + strings.Join(lines, "; "),
-		Sentence: "Change " + n + ".", Lines: append(lines, p.notes...), Targets: p.targets, Content: p.content, NeedsConfirm: true, Details: p.manyDetails}
+	var diffs []string
+	for _, w := range p.writes {
+		diffs = append(diffs, values.Home(w.File.Path)+":\n"+w.Diff)
+	}
+	out := change.Plan{Target: n, What: n + ": " + strings.Join(what, "; "), Diff: strings.Join(diffs, ""),
+		Sentence: p.summary(), Lines: append(lines, p.notes...), Targets: p.targets, Content: p.content, NeedsConfirm: true, Details: p.manyDetails}
 	if len(folders) == 1 {
 		out.Folder = folders[0]
 		out.Target = map[string]string{"": "the host", core.EntryFolder: "the entry"}[folders[0]]
@@ -544,10 +589,10 @@ func (m *Module) save(call *core.Call) {
 	out := SaveReply{Proposed: p}
 	if does, err := m.many(a); err == nil {
 		out.Rows, out.Notes = does.Rows, does.notes
-		// Below the rows the menu says all that the change's text says, such as which
-		// change it replaces.
-		if lines := strings.Split(p.Statement, "\n"); len(lines) > len(does.Rows) {
-			out.Notes = lines[1+len(does.Rows):]
+		// Below the settings the menu says all that the change's text says, such as
+		// which change it replaces.
+		if _, rows := confirm.Split(p.Statement); len(rows) > len(does.Rows) {
+			out.Notes = rows[len(does.Rows):]
 		}
 	}
 	call.Reply(out)

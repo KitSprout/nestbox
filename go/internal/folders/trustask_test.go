@@ -28,7 +28,7 @@ func TestTheTrustGoesWhereClaudeCodeSays(t *testing.T) {
 	docs := w.dir("web", "docs") // no .git anywhere: nestbox's own rule would name docs
 	said.Root = filepath.Dir(docs)
 	p, r := w.propose(folders.KindAdd, folders.AddContent{Path: docs})
-	if !r.OK || !strings.Contains(p.Statement, "This trusts the whole git repository at "+said.Root+", except") {
+	if !r.OK || !strings.Contains(p.Statement, " and trust the whole git repository at "+said.Root+".\n\nTrust: the whole git repository at "+said.Root+", except") {
 		t.Fatalf("%+v\n%s", r.Error, p.Statement)
 	}
 	if len(asked) != 1 || asked[0] != "/c/claude "+docs {
@@ -45,7 +45,7 @@ func TestWhatClaudeCodeTrustsAlreadyIsStatedSo(t *testing.T) {
 	web := w.dir("web")
 	w.writeGlobal(`{"projects":{"` + web + `":{"hasTrustDialogAccepted":true}}}`)
 	p, _ := w.propose(folders.KindAdd, folders.AddContent{Path: web})
-	if !strings.Contains(p.Statement, "Claude Code already trusts the folder and everything under it, except") {
+	if !strings.Contains(p.Statement, "; Claude Code already trusts everything under it.\n\nTrust: there already, of the folder and everything under it, except") {
 		t.Fatalf("%s", p.Statement)
 	}
 	// What the file says when the add is applied counts, not what it said then.

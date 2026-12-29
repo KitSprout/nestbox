@@ -6,17 +6,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core/change"
+	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 )
 
 // A change has one text, whoever asks for it: the answer to the session that
 // proposes it holds the text that a terminal states, word for word, and that text is
-// what Claude Code's question shows and what the session confirms with. It holds no
-// label and no id of the change itself.
+// summary, its first line, is what the session confirms with. It holds no id of the
+// change itself and no line in the manner of a difference, which an app folds.
 func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 	t.Parallel()
 	lay := atHome(t)
@@ -57,11 +59,19 @@ func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 		if rec := recordOf(t, w, p.ID); rec.Statement != text || rec.What == "" || strings.Contains(rec.What, "\n") {
 			t.Errorf("%s: the record has %q and\n%s", name, rec.What, rec.Statement)
 		}
-		for _, label := range []string{p.ID, "Target: ", "Change: ", "Source: ", "Takes effect: ", "in the turn that asked: "} {
-			if strings.Contains(text, label) {
-				t.Errorf("%s: %q in\n%s", name, label, text)
+		if strings.Contains(text, p.ID) {
+			t.Errorf("%s: its id in\n%s", name, text)
+		}
+		summary, rows := confirm.Split(text)
+		if n := utf8.RuneCountInString(summary); n > 130 || strings.Contains(summary, "\n") {
+			t.Errorf("%s: a summary of %d characters: %s", name, n, summary)
+		}
+		for i, l := range rows {
+			if l == "" || strings.ContainsAny(l[:1], " +-") || strings.ContainsAny(l, "{}") || !strings.Contains(l, ": ") && !strings.HasPrefix(l, "Applies ") {
+				t.Errorf("%s: row %d is %q", name, i, l)
 			}
 		}
+		t.Logf("%s\n%s", name, text)
 	}
 	for _, c := range []struct{ kind, content string }{
 		{"setting", `{"key":"backup.destination","value":"/srv/backups"}`},
@@ -82,13 +92,15 @@ func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 			t.Errorf("%s: %+v", name, r.Error)
 			continue
 		}
-		parts := strings.SplitN(answer, "\n\n", 3) // its id and state, the text, what to do with it
-		if len(parts) != 3 || !strings.HasPrefix(parts[2], "Now use changes_confirm with id chg-") {
+		// Its id and state, the text, what to do with it.
+		head, rest, _ := strings.Cut(answer, "\n\n")
+		text, then, ok := strings.Cut(rest, "\n\nNow use changes_confirm with id chg-")
+		if summary, _ := confirm.Split(text); !ok || !strings.Contains(then, "the line that begins ") || !strings.HasPrefix(summary, begun(then)) {
 			t.Errorf("%s: the answer is\n%s", name, answer)
 			continue
 		}
-		id, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(parts[0], "ID:")), "\n")
-		check(name, parts[1], change.Proposed{RecordReply: change.RecordReply{ID: id}})
+		id, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(head, "ID:")), "\n")
+		check(name, text, change.Proposed{RecordReply: change.RecordReply{ID: id}})
 		asked(t, w, coredecl.OpReject, change.IDArgs{ID: id})
 		quiet(t, w)
 
@@ -97,8 +109,20 @@ func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 		if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: own.ID, Description: own.Statement + " And more."}); r.OK || r.Error.Code != "description_mismatch" {
 			t.Errorf("%s: confirmed with another text: %+v", name, r.Error)
 		}
-		if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: own.ID, Description: own.Statement}); !r.OK {
+		if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: own.ID, Description: summaryOf(own)}); !r.OK {
 			t.Errorf("%s: %+v", name, r.Error)
 		}
 	}
+}
+
+func summaryOf(p change.Proposed) string {
+	s, _ := confirm.Split(p.Statement)
+	return s
+}
+
+// begun is how the line begins that the answer to a proposal names.
+func begun(then string) string {
+	_, after, _ := strings.Cut(then, "the line that begins ")
+	line, _, _ := strings.Cut(after, ", alone")
+	return strings.Trim(line, `"'`)
 }

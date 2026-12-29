@@ -212,10 +212,10 @@ var tools = []decl.Tool{
 	{Name: ToolPropose, Op: OpPropose, Render: change.RenderProposed, Alone: "each kind of change has a command of its own", Confirm: decl.Propose, EntryOnly: true, Group: "changes",
 		Description: "Propose a nestbox change, or apply one that needs no confirmation.", Proposes: true},
 	{Name: ToolConfirm, Op: OpConfirm, Command: "changes confirm", Confirm: decl.Asks, EntryOnly: true, Group: "changes",
-		Description: "Confirm a pending nestbox change by its id and the text changes_propose gave: Claude Code shows the user that text and asks, " +
+		Description: "Confirm a pending nestbox change by its id and the first line of the text changes_propose gave: Claude Code shows the user that line and asks, " +
 			"so call it at once, without asking them first; status shows when an added folder's service is online.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
-			`"description":{"type":"string","description":"The text of the change as changes_propose gave it, word for word: what the user is asked."}},"required":["id","description"]}`)},
+			`"description":{"type":"string","description":"The first line of the text that changes_propose gave, alone and word for word: what the user is asked."}},"required":["id","description"]}`)},
 	{Name: ToolReject, Op: OpReject, Command: "changes reject", Confirm: decl.NoConfirm, EntryOnly: true, Group: "changes",
 		Description: "Withdraw or reject a pending nestbox change by its id.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
@@ -227,7 +227,7 @@ var tools = []decl.Tool{
 
 var commands = []decl.Command{
 	{Name: "changes", JSON: change.ListReply{}, Schema: 3, TextOfReply: true, Answer: change.AnswerList,
-		Verbose: []string{"rows.statement", "rows.old", "rows.new", "rows.revert_of", "rows.reverted_by", "rows.waits_for", "rows.output"}, Brief: "list changes waiting for your answer",
+		Verbose: []string{"rows.statement", "rows.old", "rows.new", "rows.revert_of", "rows.reverted_by", "rows.waits_for", "rows.output", "rows.diff"}, Brief: "list changes waiting for your answer",
 		Examples: []decl.Example{
 			{Line: "nestbox changes", Doc: "List what waits for your answer.", Output: "changes"},
 			{Line: "nestbox changes --all --limit 100", Doc: "List the last 100 changes in every state."},
@@ -448,6 +448,9 @@ UPDATE changes SET folder = CASE
 	{Version: 7, MinReader: 2, SQL: `
 ALTER TABLE changes RENAME COLUMN description TO what;
 ALTER TABLE changes RENAME COLUMN description_hash TO statement_hash;`},
+	// The lines that a change alters in the files, which its text held before; a
+	// change of before has them there.
+	{Version: 8, SQL: `ALTER TABLE changes ADD COLUMN diff TEXT NOT NULL DEFAULT '';`},
 }
 
 // limits are the stated limits of confirmation.

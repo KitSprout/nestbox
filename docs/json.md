@@ -96,6 +96,7 @@ Restore a session, or with --folder a folder, from the backups after confirmatio
 | `reverted_by` | text or null | by default | the change that undid this one |
 | `waits_for` | text or null | by default | the change that has to be applied or ended before this one is |
 | `output` | text or null | by default | the file that holds the output of an extension's preparation |
+| `diff` | text or null | by default | the lines that change in Claude Code's files |
 
 ## `nestbox blocked --json`
 
@@ -175,6 +176,7 @@ List the changes waiting for your answer.
 | `rows[].reverted_by` | text or null | `--verbose` | the change that undid this one |
 | `rows[].waits_for` | text or null | `--verbose` | the change that has to be applied or ended before this one is |
 | `rows[].output` | text or null | `--verbose` | the file that holds the output of an extension's preparation |
+| `rows[].diff` | text or null | `--verbose` | the lines that change in Claude Code's files |
 
 ## `nestbox changes show --json`
 
@@ -205,6 +207,7 @@ Show one recorded change and its state.
 | `reverted_by` | text or null | by default | the change that undid this one |
 | `waits_for` | text or null | by default | the change that has to be applied or ended before this one is |
 | `output` | text or null | by default | the file that holds the output of an extension's preparation |
+| `diff` | text or null | by default | the lines that change in Claude Code's files |
 
 ## `nestbox changes confirm --json`
 

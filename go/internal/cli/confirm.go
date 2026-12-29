@@ -19,18 +19,27 @@ import (
 // unless the answer is yes.
 func created(r *console.Run, p proposed) int {
 	if !p.Ask {
-		r.Prose().Line(0, 2, strings.TrimRight(p.Statement, "\n"))
+		state(r, strings.Split(strings.TrimRight(p.Statement, "\n"), "\n"))
 		line := "To confirm it, run: nestbox changes confirm " + p.ID
 		r.Say("%s", line)
 		return endedAs(r, p.raw, line)
 	}
 	if p.Yes {
-		for _, l := range strings.Split(strings.TrimRight(p.Statement, "\n"), "\n") {
-			r.Prose().Line(0, 2, l)
-		}
+		state(r, strings.Split(strings.TrimRight(p.Statement, "\n"), "\n"))
 		return sendConfirm(r, p)
 	}
 	return ask(r, p, true)
+}
+
+// state prints the lines of a statement, its empty line too.
+func state(r *console.Run, lines []string) {
+	for _, l := range lines {
+		if l == "" {
+			r.Prose().Blank()
+			continue
+		}
+		r.Prose().Line(0, 2, l)
+	}
 }
 
 // appliedAtOnce tells a change that needed no confirmation in one line:
@@ -128,11 +137,12 @@ func ask(r *console.Run, p proposed, own bool) int {
 		// A statement that is itself a question of one line is asked as it is.
 		r.Prose().Question(lines[0])
 	} else {
-		// A statement of several lines (a diff, a note), or one that is not
-		// a question, is read first; the question is a line of its own.
-		for _, l := range lines {
-			r.Prose().Line(0, 2, l)
+		// A statement of several lines, or one that is not a question, is read
+		// first; the question is a line of its own.
+		if s, asks := strings.CutSuffix(lines[0], "?"); asks {
+			lines[0] = s + "."
 		}
+		state(r, lines)
 		r.Prose().Question(textfmt.Continue)
 	}
 	line, ok := r.ReadLine()

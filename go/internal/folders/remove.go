@@ -41,8 +41,8 @@ const (
 	stepRevoked = "revoked"
 )
 
-// trustShort is what becomes of a removed folder's trust, in the clause of
-// the statement: taken back when nestbox wrote it for this folder alone.
+// trustShort is what becomes of a removed folder's trust, for the row of the
+// statement: taken back when nestbox wrote it for this folder alone.
 func (m *Module) trustShort(short string) string {
 	var row trustRow
 	var have bool
@@ -55,11 +55,11 @@ func (m *Module) trustShort(short string) string {
 	case !have:
 		return "nestbox recorded no trust for it"
 	case len(remove(row.Folders, short)) > 0:
-		return "its trust stays, as another listed folder uses it"
+		return "stays, as another listed folder uses it"
 	case row.Predates:
-		return "its trust stays, as it was there before"
+		return "stays, as it was there before"
 	}
-	return "its trust is taken back"
+	return "taken back"
 }
 
 // planRemove lists what a removal affects and what becomes of the trust.
@@ -75,12 +75,11 @@ func (m *Module) planRemove(r change.PlanRequest) (change.Plan, error) {
 	affected := m.c.Impact(e.Short, core.ImpactRemove)
 	p := change.Plan{Target: "folder " + e.Short, Targets: folderTargets(e.Short), Folder: e.Short, NeedsConfirm: true,
 		What:     "remove " + m.homeShort(e.Path),
-		Sentence: fmt.Sprintf("Remove %s from the list when it is idle. Nothing on disk is deleted; %s.", e.Short, m.trustShort(e.Short)),
-		Lines:    alsoLines(affected),
+		Sentence: fmt.Sprintf("Remove %s from the list when it is idle; nothing on disk is deleted.", e.Short),
+		Lines:    append([]string{"Trust: " + m.trustShort(e.Short)}, alsoLines(affected)...),
 		Details:  removeDetails{Path: e.Path}}
 	if rc.Now {
-		p.Sentence = fmt.Sprintf("Remove %s from the list now, even in the middle of a turn. Nothing on disk is deleted; %s.",
-			e.Short, m.trustShort(e.Short))
+		p.Sentence = fmt.Sprintf("Remove %s from the list now, even in the middle of a turn; nothing on disk is deleted.", e.Short)
 	}
 	from, setBy, err := m.expiryOrigin(r, e, actionRemove)
 	if err != nil {

@@ -1020,7 +1020,7 @@
     "to": "寫入一項 Claude Code 設定：寫入使用者設定、入口資料夾的檔案，或某個資料夾的本機檔案（加上 --shared 則是共用檔案）。值與項目使用 JSON；其他文字視為字串。"
   },
   "settings claude-set/details/1": {
-    "en": "It shows the file and the lines that change, and asks before it writes. Name one place (`--user`, `--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`).",
+    "en": "It shows the file and what changes in it, and asks before it writes. Name one place (`--user`, `--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`).",
     "to": "它會顯示檔案與會變動的內容，詢問後才寫入。請指定一個位置（`--user`、`--entry` 或 `--folder`）和一個動作（一個值、`--remove`、`--add` 或 `--drop`）。"
   },
   "settings claude-set/details/2": {
