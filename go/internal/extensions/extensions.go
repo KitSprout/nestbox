@@ -191,7 +191,10 @@ func (m *Module) Start(c core.Core) error {
 		call.Later()
 		b.Fresh(a.Extension, func() {
 			folder, _ := call.Place()
-			r := extension.CallerReply{Folder: folder}
+			if call.Caller.Hand {
+				c.Notify(core.NotifyHandPlaced, call.Caller)
+			}
+			r := extension.CallerReply{Folder: folder, Dir: call.Caller.Dir}
 			if x := b.of(a.Extension); x != nil {
 				r.Allowed = x.Record.Allowed[a.Command].In(folder)
 			}

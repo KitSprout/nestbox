@@ -85,7 +85,7 @@ func TestUninstallAsksWhetherSessionsOpenedByHandStopLoadingThePlugin(t *testing
 		m.claude.plugins = nil
 		answer := map[bool]string{false: "n", true: "y"}[yes]
 		out, err := m.uninstall(UninstallOptions{}, "y", answer)
-		if err != nil || !strings.Contains(out, "its tools and hooks then fail in every such session") {
+		if err != nil || !strings.Contains(out, "its tools then fail in every such session") {
 			t.Fatalf("%v: %v\n%s", yes, err, out)
 		}
 		if s, _ := ccsettings.ReadHandPlugin(m.lay.UserSettings()); s.On == yes || (len(m.claude.plugins) == 1) != yes {

@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/proc"
+	"nestbox/internal/store"
 )
 
 func TestAHookSignalReachesItsSubscribersWithTheHooksOwnEvent(t *testing.T) {
@@ -53,53 +54,116 @@ func TestASignalOfASessionOpenedByHandReachesOnlyItsOwnSubscribers(t *testing.T)
 }
 
 // The tool process of a session opened by hand in a listed folder calls as
-// that folder's session; outside every listed folder it reads and queries
-// only, and anything else is refused as out of scope with what to do.
-func TestAToolCallOfASessionOpenedByHandIsPlacedByItsFolder(t *testing.T) {
-	var seen []core.Caller
+// that folder's session; outside every listed folder it queries only, and
+// anything else is refused as out of scope with what to do. Its folder is the
+// one its process runs in at each call.
+func TestAToolCallOfASessionOpenedByHandIsPlacedByTheFolderItsProcessRunsIn(t *testing.T) {
+	root := t.TempDir()
+	web := filepath.Join(root, "web")
+	for _, d := range []string{filepath.Join(web, "sub"), filepath.Join(web, "deep", "docs", "x"), filepath.Join(root, "website")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(web, link); err != nil {
+		t.Fatal(err)
+	}
+	var seen core.Caller
+	listed := web
 	m := &testModule{name: "sessions",
 		declare: func(d *decl.Decl) {
 			d.Op(decl.Op{Name: "status_look", Kind: decl.Query, Args: struct{}{}, Reply: struct{}{}, Doc: "Look."})
 			d.Tool(decl.Tool{Name: "status_look", Op: "status_look", Alone: "it is a test", Group: "status", Description: "Look.", Schema: json.RawMessage(`{"type":"object"}`)})
 		},
 		start: func(c core.Core) error {
-			c.Contribute(core.HandPlacer(func(session string) (string, string, bool) {
-				switch session {
-				case "pid:62":
-					return "web", "local-1", false
-				case "cse_7":
-					return "", "", true
+			c.Contribute(core.HandReader(func(session string) (string, bool) {
+				if session == "pid:62" {
+					return "local-1", false
 				}
-				return "", "", false
+				return session, session == "cse_7"
 			}))
-			c.Handle("status_look", func(call *core.Call) { seen = append(seen, call.Caller); call.Reply(struct{}{}) })
+			c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
+				return core.FolderRecords{Known: []core.KnownFolder{{Short: "web", Path: listed}, {Short: "docs", Path: filepath.Join(web, "deep", "docs")},
+					{Short: "gone", Path: root}, {Short: core.EntryFolder, Path: filepath.Join(root, "entry")}}}, nil
+			}))
+			c.Handle("status_look", func(call *core.Call) { seen = call.Caller; call.Reply(struct{}{}) })
 			return nil
 		}}
-	h := coretest.New(t, coretest.Options{NoKeeper: true}, m)
-	tool := func(session, name string) api.Response {
-		c := coretest.HandHookOf(session, "")
-		return h.Call(c, false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: name, Args: json.RawMessage(`{}`)})
+	h := coretest.New(t, coretest.Options{NoKeeper: true, Folders: []string{"web", "docs", core.EntryFolder}}, m)
+	tool := func(session, dir, name string) api.Response {
+		return h.Call(coretest.HandToolOf(session, dir), false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: name, Args: json.RawMessage(`{}`)})
 	}
-	if r := tool("pid:62", "status_look"); !r.OK || seen[0].Class != decl.ToolProcess || seen[0].Folder != "web" || seen[0].Session != "local-1" {
-		t.Fatalf("in a listed folder: %+v %+v", r, seen)
+	place := func(dir, want string) {
+		t.Helper()
+		class, session := decl.ToolProcess, "local-1"
+		if want == "" {
+			class, session = decl.Other, "pid:62"
+		}
+		if r := tool("pid:62", dir, "status_look"); !r.OK || seen.Class != class || seen.Folder != want || seen.Session != session {
+			t.Errorf("in %s: %+v, class %s, folder %q, session %q", dir, r.Error, seen.Class, seen.Folder, seen.Session)
+		}
+		if r := tool("pid:62", dir, coredecl.ToolCheckUpdate); r.OK != (want != "") {
+			t.Errorf("an action in %s: %+v", dir, r)
+		}
 	}
-	if r := tool("pid:63", "status_look"); !r.OK || seen[1].Class != decl.Other || seen[1].Folder != "" {
-		t.Fatalf("a query outside: %+v %+v", r, seen)
-	}
-	r := tool("pid:63", coredecl.ToolCheckUpdate)
-	if r.OK || r.Error.Code != core.CodeScope || r.Error.Exit != api.ExitNotAllowed || !strings.Contains(r.Error.Error(), "nestbox add") {
+	place(web, "web")
+	place(filepath.Join(web, "sub"), "web")
+	place(filepath.Join(link, "sub"), "web")
+	place(filepath.Join(web, "deep", "docs", "x"), "docs") // the deepest one
+	place(filepath.Join(web, "deep"), "web")
+	place(filepath.Join(root, "website"), "") // no more than the same beginning
+	place(root, "")                           // a folder no longer listed
+	place("", "")
+	listed = link // on the list by a link to it
+	place(filepath.Join(web, "sub"), "web")
+
+	r := tool("pid:63", root, coredecl.ToolCheckUpdate)
+	if r.OK || r.Error.Code != core.CodeScope || r.Error.Exit != api.ExitNotAllowed ||
+		r.Error.Error() != "This session was opened outside the folders nestbox lists, so it can only ask, not act. Open it in a listed folder, or list this folder with 'nestbox add <path>'." {
 		t.Fatalf("an action outside: %+v", r)
 	}
+	if r := tool("pid:63", "", coredecl.ToolCheckUpdate); r.OK || r.Error.Code != core.CodeScope ||
+		r.Error.Error() != "nestbox could not read which folder this session runs in, so it can only ask, not act. Try again, or open the session again in a listed folder." {
+		t.Fatalf("an action in a folder that cannot be read: %+v", r)
+	}
 	// A service's session whose service is gone is told what it was told before.
-	if r := tool("cse_7", coredecl.ToolCheckUpdate); r.OK || r.Error.Code != api.CodeNotAllowed {
+	if r := tool("cse_7", web, coredecl.ToolCheckUpdate); r.OK || r.Error.Code != api.CodeNotAllowed {
 		t.Fatalf("a service's session: %+v", r)
 	}
 	if ev := h.EventsOf("change_refused"); len(ev) != 0 {
 		t.Fatalf("an action is no change: %+v", ev)
 	}
+	// In no folder does it propose a change, the entry's included.
+	place(filepath.Join(root, "entry"), core.EntryFolder)
+	for _, dir := range []string{web, filepath.Join(root, "entry"), root} {
+		if r := tool("pid:63", dir, coredecl.ToolPropose); r.OK || r.Error.Exit != api.ExitNotAllowed {
+			t.Errorf("a change in %s: %+v", dir, r)
+		}
+	}
 	// Its other plugin requests stay refused.
 	if r := h.Call(coretest.HandHookOf("pid:62", "Stop"), false, coredecl.OpUpdateNw, nil); r.OK {
 		t.Fatalf("an action of its own: %+v", r)
+	}
+}
+
+func TestASessionOpenedByHandBeforeAnUpdateIsToldToOpenAgain(t *testing.T) {
+	h := coretest.New(t, coretest.Options{NoKeeper: true})
+	req, _ := api.NewRequest(coredecl.OpToolCall, "", coredecl.ToolCallArgs{Name: coredecl.ToolCheckUpdate})
+	req.PV = 1
+	for _, c := range []struct {
+		caller core.Caller
+		want   string
+	}{
+		{coretest.HandToolOf("pid:62", "/srv/web"), "This session was opened with an earlier version of nestbox, whose tools are no longer served. Open the session again to use nestbox in it."},
+		{coretest.ToolOf("web", "c"), "The plugin's protocol 1 is no longer served; signals and tools pause until the session starts again (a service's session at the service's next restart)."},
+	} {
+		var got api.Response
+		h.W.Request(c.caller, req, func(r api.Response) { got = r })
+		h.Settle()
+		if got.OK || got.Error.Code != api.CodePluginProtocol || got.Error.Error() != c.want {
+			t.Errorf("%s: %+v", c.caller, got.Error)
+		}
 	}
 }
 

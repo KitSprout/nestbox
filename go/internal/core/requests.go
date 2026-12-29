@@ -51,7 +51,6 @@ type Call struct {
 	args       json.RawMessage
 	text       *tooltext.Text // a tool's answer is the text of its command
 	log        *logx.Logger
-	hand       string // the session opened by hand as the socket found it, before it is placed
 	reply      func(api.Response)
 	start      time.Time
 	w          *Warden
@@ -102,10 +101,9 @@ func (c *Call) Hold() { c.later, c.held = true, true }
 // now; the folder is "" outside the listed ones.
 func (c *Call) Place() (folder string, p decl.Place) {
 	folder = c.Caller.Folder
-	if c.Caller.Hand {
-		var service bool
-		if folder, _, service = c.w.handPlace(c.hand); service {
-			folder = ""
+	if c.Caller.Hand && folder == "" {
+		if _, service := c.w.handSession(c.Caller.Session); !service {
+			folder = FolderAt(c.w.handleFor(ModuleName), c.Caller.Dir)
 		}
 	}
 	return folder, decl.Place{Listed: folder != "", Entry: folder == EntryFolder, Hand: c.Caller.Hand}
@@ -271,9 +269,6 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 	}
 	call := &Call{Op: req.Op, Caller: caller, CID: cid, TTY: req.TTY && caller.Class == decl.Terminal,
 		args: req.Args, log: w.log.WithCID(cid), reply: reply, start: w.clk.Now(), w: w}
-	if caller.Hand {
-		call.hand = caller.Session
-	}
 	if caller.Folder != "" {
 		call.log = call.log.WithFolder(caller.Folder)
 	}
@@ -291,7 +286,7 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 		return
 	}
 	op, ok := w.ops[req.Op]
-	if e := api.CheckPluginAgainst(w.plugin, req.PV); !ok && req.PV != 0 && e != nil {
+	if e := w.checkPlugin(caller, req.PV); !ok && req.PV != 0 && e != nil {
 		// A plugin of an older protocol asks for an operation by its former name.
 		call.Fail(e)
 		return
@@ -329,7 +324,7 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 		}
 	}
 	if op.Kind == decl.HookRequest || op.Kind == decl.ToolCall {
-		e := api.CheckPluginAgainst(w.plugin, req.PV)
+		e := w.checkPlugin(caller, req.PV)
 		if caller.Folder != "" {
 			// A request of an older protocol the warden no longer serves
 			// marks the folder as needing a restart; one that is served
@@ -342,6 +337,16 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 		}
 	}
 	w.run(call, op)
+}
+
+// checkPlugin refuses a plugin request of a protocol that is not served.
+func (w *Warden) checkPlugin(c Caller, pv int) *api.Error {
+	e := api.CheckPluginAgainst(w.plugin, pv)
+	if e != nil && c.Hand && pv >= 1 && pv < w.plugin { // no service's restart renews it
+		e.Message = "This session was opened with an earlier version of nestbox, whose tools are no longer served."
+		e.Where = "Open the session again to use nestbox in it."
+	}
+	return e
 }
 
 // run calls the operation's handler.
@@ -495,39 +500,43 @@ func (w *Warden) toolCall(call *Call) {
 // session or changes settings; outside every listed folder it may ask only.
 // Anything else is refused as out of scope. False: refused.
 func (w *Warden) placeHand(call *Call, t decl.Tool, op decl.Op) bool {
-	folder, id, service := w.handPlace(call.Caller.Session)
+	id, service := w.handSession(call.Caller.Session)
 	if service { // a service's session left without its service: as before
 		w.refuse(call, op, "caller", w.callerError(w.ops[coredecl.OpToolCall]))
 		return false
 	}
-	if folder != "" {
+	w.notify(NotifyHandPlaced, call.Caller)
+	folder, p := call.Place()
+	if p.Listed {
 		call.Caller.Class, call.Caller.Folder, call.Caller.Session = decl.ToolProcess, folder, id
 		call.log = call.log.WithFolder(folder)
 	}
-	switch _, p := call.Place(); {
+	e := &api.Error{Code: CodeScope, Exit: api.ExitNotAllowed,
+		Message: "This session was opened outside the folders nestbox lists, so it can only ask, not act.",
+		Where:   "Open it in a listed folder, or list this folder with 'nestbox add <path>'."}
+	switch {
 	case p.Offers(t, op.Kind):
 		return true
 	case (t.EntryOnly || op.Kind == decl.Change) && p.Listed && !p.Entry:
 		return true // refused as in any session of the folder, below
 	case p.Listed:
-		w.refuse(call, op, "scope", &api.Error{Code: CodeScope, Exit: api.ExitNotAllowed,
-			Message: "This session was opened by hand, and that needs a session of nestbox's service.",
-			Where:   "Do it in a session of the folder in the Claude app, or run nestbox in a terminal on the host."})
-		return false
+		e.Message = "This session was opened by hand, and that needs a session of nestbox's service."
+		e.Where = "Do it in a session of the folder in the Claude app, or run nestbox in a terminal on the host."
+	case call.Caller.Dir == "":
+		e.Message = "nestbox could not read which folder this session runs in, so it can only ask, not act."
+		e.Where = "Try again, or open the session again in a listed folder."
 	}
-	w.refuse(call, op, "scope", &api.Error{Code: CodeScope, Exit: api.ExitNotAllowed,
-		Message: "This session was opened outside the folders nestbox lists, so it can only ask, not act.",
-		Where:   "Open it in a listed folder, or list this folder with 'nestbox add <path>'."})
+	w.refuse(call, op, "scope", e)
 	return false
 }
 
-// handPlace is where a session opened by hand is: its folder, "" outside the
-// listed ones, its id, and whether it is a service's session after all.
-func (w *Warden) handPlace(session string) (folder, id string, service bool) {
-	if w.handPlacer == nil {
-		return "", "", false
+// handSession is the id a session opened by hand is recorded under, its own
+// where there is no record, and whether it is a service's session after all.
+func (w *Warden) handSession(session string) (id string, service bool) {
+	if w.handReader == nil {
+		return session, false
 	}
-	return w.handPlacer(session)
+	return w.handReader(session)
 }
 
 // CodeScope is the code of a call refused for where its session is: one

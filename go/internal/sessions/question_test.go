@@ -1,14 +1,11 @@
 package sessions_test
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/question"
-	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 )
@@ -223,11 +220,7 @@ func TestNestboxsOwnLineIsNoPromptThatTheSilenceCountsFrom(t *testing.T) {
 func TestAWordInASessionOpenedByHandCountsForItsFolder(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.352", nil)
-	if r := w.Call(coretest.HandHookOf("pid:777", "UserPromptSubmit"), false, coredecl.OpSignal,
-		coredecl.SignalArgs{Event: "UserPromptSubmit", Payload: json.RawMessage(`{"cwd":"/srv/web","session_id":"hand-1","prompt":"hello"}`)}); !r.OK {
-		t.Fatal(r.Error)
-	}
-	w.Settle()
+	handSignals(t, w)("UserPromptSubmit", map[string]string{"cwd": "/srv/web", "session_id": "hand-1", "prompt": "hello"})
 	if tk := w.talk("hand-1"); !tk.Said.Equal(w.Clock.Now()) || tk.Open {
 		t.Fatalf("%+v", tk)
 	}
