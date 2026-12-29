@@ -37,7 +37,7 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 	}
 	next.Unask(c.Unasked)
 	y := x.With(x.Manifest, next)
-	if why := ch.Missing(y); why != "" && r.RevertOf == "" {
+	if why := ch.Missing(x.With(x.Manifest, ch.Kept(now.Record)), y); why != "" && r.RevertOf == "" {
 		return change.Plan{}, refuse("%s", why)
 	}
 	for _, k := range c.Secrets {
@@ -46,11 +46,11 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 		}
 	}
 	text := manifestOf(x)
-	d := details{From: now.Revision, Manifest: digest(text), Before: kept(open(now.Record, x.Manifest)), After: kept(open(next, x.Manifest)), Secrets: c.Secrets, Rows: rowsOf(x, y)}
-	if len(d.Rows)+len(c.Secrets)+len(c.Unasked) == 0 && c.From == 0 && text == now.Manifest {
+	d := details{From: now.Revision, Manifest: digest(text), Before: kept(open(now.Record, x.Manifest)), After: kept(open(next, x.Manifest)), Secrets: c.Secrets, Rows: rowsOf(x, y), Edited: text != now.Manifest}
+	if len(d.Rows)+len(c.Secrets)+len(c.Unasked) == 0 && c.From == 0 && !d.Edited {
 		return change.Plan{}, refuse("nothing would change; everything is chosen for %s so already", x.Name)
 	}
-	notes := m.since(r.RevertOf, x, d.Rows)
+	notes := append(dropped(now.Record, x.Manifest), m.since(r.RevertOf, x, d.Rows)...)
 	lines := make([]string, 0, len(d.Rows)+3)
 	for _, w := range d.Rows {
 		lines = append(lines, w.text())
@@ -59,12 +59,15 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 		s, _ := x.Manifest.Setting(k)
 		lines = append(lines, s.Ask+": a new value, not shown")
 	}
-	lines = append(append(lines, grants(x, y)...), notes...)
+	if d.Edited {
+		lines = append(lines, "Taken up: its manifest, which was edited since it was last agreed to")
+	}
+	lines = append(append(lines, m.grants(now, x, y)...), notes...)
 	applies := "Applies at once"
 	if m.book.ServiceRuns(x.Name) && !next.ServiceOff {
 		applies += "; its background service is started again"
 	}
-	p := change.Plan{Target: "extension " + x.Name, What: what(x, d), Sentence: sentence(x, d), Lines: append(lines, applies+"."),
+	p := change.Plan{Target: "extension " + x.Name, What: what(x, d), Sentence: sentence(x, y, d), Lines: append(lines, applies+"."),
 		Targets: target(x.Name), Content: c, NeedsConfirm: true, Details: d}
 	if len(d.Rows) == 1 && len(c.Secrets) == 0 {
 		p.Old, p.New = d.Rows[0].Old, d.Rows[0].New
@@ -99,19 +102,103 @@ func rowsOf(x, y *extension.Installed) []row {
 	return append(others, settings...)
 }
 
-// grants are the permissions that y needs and x did not have: its service and its
-// report, where they are turned on.
-func grants(x, y *extension.Installed) []string {
+// dropped are the choices of r that the manifest no longer asks for, which go.
+func dropped(r extension.Record, m *manifest.Manifest) []string {
 	var out []string
-	runs := func(x *extension.Installed) bool {
-		return x.Manifest.Service != nil && !x.ServiceHeld() && !x.Record.ServiceOff
+	left := extension.Carry(r, m)
+	for _, key := range slices.Sorted(maps.Keys(r.Settings)) {
+		if _, ok := left.Settings[key]; !ok {
+			out = append(out, fmt.Sprintf("Dropped: the setting %q, which it no longer has", key))
+		}
 	}
-	if runs(y) && !runs(x) {
-		out = append(out, "Permission: "+manifest.ServiceCapability.Permission[0])
+	for _, name := range slices.Sorted(maps.Keys(r.Allowed)) {
+		if _, ok := left.Allowed[name]; !ok {
+			out = append(out, fmt.Sprintf("Dropped: what was chosen for the action %q, which it no longer has", name))
+		}
 	}
-	on := func(x *extension.Installed) bool { return x.Record.Report != nil && x.Record.Report.On }
-	if on(y) && !on(x) {
-		out = append(out, "Permission: "+extension.ReportText(*y.Record.Report))
+	if r.Report != nil && left.Report == nil {
+		out = append(out, "Dropped: what was chosen for its report, which it no longer asks for")
+	}
+	if r.Messages != nil && left.Messages == nil {
+		out = append(out, "Dropped: what was chosen for its messages, which it no longer has")
+	}
+	return out
+}
+
+// grants are the permissions that y needs and nobody agreed to so far: its service and
+// its report, where they are turned on, and what its folder gained since its manifest
+// was last taken up.
+func (m *Module) grants(now extension.Row, x, y *extension.Installed) []string {
+	var out []string
+	add := func(line string) {
+		if line = "Permission: " + line; !slices.Contains(out, line) {
+			out = append(out, line)
+		}
+	}
+	service := manifest.ServiceCapability.Permission[0]
+	if serves(y) && !serves(x) {
+		add(service)
+	}
+	if reports(y) && !reports(x) {
+		add(extension.ReportText(*y.Record.Report))
+	}
+	var before []string
+	was, err := manifest.Parse([]byte(now.Manifest), m.c.Version())
+	if err == nil {
+		before = extension.Permissions(was)
+	} else if s := now.Messages; s != nil && x.Manifest.Messages != nil {
+		before = extension.Permissions(&manifest.Manifest{Messages: &manifest.Messages{Send: x.Manifest.Messages.Send, Subscribe: s.Subscribe}, Inbox: s.Inbox})
+	}
+	for _, l := range extension.Permissions(x.Manifest) {
+		// Of the service and the report the choice above says it.
+		if l != service && (x.Manifest.Report == nil || l != extension.ReportText(x.Manifest.Report.Proposed())) && !slices.Contains(before, l) {
+			add(l)
+		}
+	}
+	return out
+}
+
+func serves(x *extension.Installed) bool {
+	return x.Manifest.Service != nil && !x.ServiceHeld() && !x.Record.ServiceOff
+}
+
+func reports(x *extension.Installed) bool { return x.Record.Report != nil && x.Record.Report.On }
+
+// widened says in a few words each what y may do that x may not, for a summary that
+// cannot name every choice.
+func widened(x, y *extension.Installed) []string {
+	var out []string
+	more := func(a, b extension.Allowed) bool {
+		return b.All && !a.All || !a.All && slices.ContainsFunc(b.Folders, func(f string) bool { return !slices.Contains(a.Folders, f) })
+	}
+	var acts []string
+	for _, a := range x.Manifest.Actions() {
+		if more(x.Record.Allowed[a.Name], y.Record.Allowed[a.Name]) {
+			acts = append(acts, a.Brief)
+		}
+	}
+	switch len(acts) {
+	case 0:
+	case 1:
+		out = append(out, "Claude can "+acts[0]+" in more places")
+	default:
+		out = append(out, fmt.Sprintf("Claude can run %d actions in more places", len(acts)))
+	}
+	if reports(y) && !reports(x) {
+		out = append(out, "it gets the report of this host")
+	}
+	if serves(y) && !serves(x) {
+		out = append(out, "its background service runs")
+	}
+	a, b := x.Record.Sending(), y.Record.Sending()
+	if more(extension.Allowed{Folders: a.Folders}, extension.Allowed{Folders: b.Folders}) {
+		out = append(out, "it may send to more folders")
+	}
+	if a.Handling != b.Handling && b.Handling != extension.HandlingData {
+		out = append(out, "Claude acts on its messages")
+	}
+	if more(a.From, b.From) {
+		out = append(out, "more sessions may write to it")
 	}
 	return out
 }
@@ -133,6 +220,9 @@ func (m *Module) since(of string, x *extension.Installed, rows []row) []string {
 				out = append(out, fmt.Sprintf("Changed since: %s, which %s set to %s", left[0], of, left[1]))
 			}
 		}
+	}
+	if d.Edited {
+		out = append(out, "Not undone: what was taken up of its manifest")
 	}
 	for _, k := range d.Secrets {
 		out = append(out, fmt.Sprintf("Not undone: the secret setting %q, whose former value is not kept", k))
@@ -157,35 +247,32 @@ func what(x *extension.Installed, d details) string {
 // sentenceMax is how long a summary may be to be read whole on a phone.
 const sentenceMax = 120
 
-func sentence(x *extension.Installed, d details) string {
-	var whole, labels []string
+// sentence is the summary: each choice with its values where that is short enough, else
+// how many there are and what the extension may do then that it may not now.
+func sentence(x, y *extension.Installed, d details) string {
+	var whole []string
 	for _, w := range d.Rows {
-		whole, labels = append(whole, fmt.Sprintf("%s, from %s to %s", w.Label, w.Old, w.New)), append(labels, w.Label)
+		whole = append(whole, fmt.Sprintf("%s, from %s to %s", w.Label, w.Old, w.New))
 	}
 	for _, k := range d.Secrets {
 		s, _ := x.Manifest.Setting(k)
-		whole, labels = append(whole, s.Ask+", a new value"), append(labels, s.Ask)
+		whole = append(whole, s.Ask+", a new value")
+	}
+	edited := ""
+	if d.Edited {
+		edited = " Its edited manifest is taken up."
 	}
 	if len(whole) == 0 {
-		return "Take " + x.Name + " up again as it is now, with its choices unchanged."
+		return "Take " + x.Name + " up again as it is now, with its choices unchanged." + edited
 	}
 	if s := "Change " + x.Name + ": " + strings.Join(whole, "; ") + "."; utf8.RuneCountInString(s) <= sentenceMax {
-		return s
+		return s + edited
 	}
-	head := fmt.Sprintf("Change %d choices of %s: ", len(labels), x.Name)
-	if len(labels) == 1 {
-		head = "Change a choice of " + x.Name + ": "
+	choices := "a choice"
+	if len(whole) > 1 {
+		choices = fmt.Sprintf("%d choices", len(whole))
 	}
-	for n := len(labels); n > 0; n-- {
-		s := head + strings.Join(labels[:n], ", ")
-		if n < len(labels) {
-			s += fmt.Sprintf(" and %d more", len(labels)-n)
-		}
-		if utf8.RuneCountInString(s) < sentenceMax {
-			return s + "."
-		}
-	}
-	return strings.TrimSuffix(head, ": ") + "."
+	return strings.Join(append([]string{"Change " + choices + " of " + x.Name}, widened(x, y)...), "; ") + "." + edited
 }
 
 // The markers of how far the apply of a change has come.
@@ -205,10 +292,17 @@ func (m *Module) stands(name string, d details) error {
 	return nil
 }
 
-// unchanged says why the row of the extension is not that of the revision from; nil when
+func partly(name string) error {
+	return fmt.Errorf("%s was changed meanwhile, so of this change only the secret settings are in force; ask for the rest again", name)
+}
+
+// unchanged says why the row of the extension is not the one the change was stated from; nil when
 // it is.
-func (m *Module) unchanged(name string, from int64) error {
-	if _, r, ok := m.book.Now(name); !ok || r.Revision != from {
+func (m *Module) unchanged(name string, d details) error {
+	if _, r, ok := m.book.Now(name); !ok || r.Revision != d.From {
+		if len(d.Secrets) > 0 {
+			return partly(name)
+		}
 		return meanwhile(name)
 	}
 	return nil
@@ -221,15 +315,22 @@ func (m *Module) applySet(a *change.Applying) {
 	m.free(a, name, func() {
 		x, now, ok := m.book.Now(name)
 		if ok && x.Manifest != nil && a.Progress() != "" && now.Revision == d.From+1 && string(kept(open(now.Record, x.Manifest))) == string(kept(chosen(d.After))) {
-			a.Done() // it was written, and that not recorded
-			m.book.Changed(name)
+			m.book.Changed(name) // it was written, and that not recorded
+			a.Done()
 			return
 		}
-		why := m.stands(name, d)
-		if a.Progress() != "" && ok && now.Revision == d.From { // a manifest that was edited since its secrets were put in force
-			why = nil
+		why, begun, text := m.stands(name, d), a.Progress() != "", ""
+		if ok {
+			text = manifestOf(x)
 		}
-		if k := extension.NotGiven(lay, name, id, d.Secrets); why == nil && a.Progress() == "" && k != "" {
+		if begun && len(d.Secrets) > 0 && ok && now.Revision == d.From && why != nil {
+			// Its manifest was edited after the secrets were put in force: the choices
+			// that go with them are written, and the edit is taken up by no one.
+			why, text = nil, ""
+		} else if begun && why != nil && len(d.Secrets) > 0 {
+			why = partly(name)
+		}
+		if k := extension.NotGiven(lay, name, id, d.Secrets); why == nil && !begun && k != "" {
 			why = fmt.Errorf("the value typed for the secret setting %q is not there, so nothing was changed; run 'nestbox extensions set %s' again", k, name)
 		}
 		next := now.Record
@@ -241,12 +342,11 @@ func (m *Module) applySet(a *change.Applying) {
 			return
 		}
 		a.Step(stepSecrets)
-		text := manifestOf(x)
 		if next.Messages != nil && now.Messages != nil {
 			next.Messages.Credential = now.Messages.Credential
 		}
 		m.files(name, func() error {
-			if err := extension.PutInForce(lay, name, id); err != nil {
+			if err := extension.PutInForce(lay, name, id, d.Secrets); err != nil {
 				return err
 			}
 			if s := next.Messages; s != nil && !s.Holds(extension.Credential(lay, name)) {
@@ -257,7 +357,7 @@ func (m *Module) applySet(a *change.Applying) {
 			return nil
 		}, func(err error) {
 			if err == nil {
-				if err = m.unchanged(name, d.From); err != nil {
+				if err = m.unchanged(name, d); err != nil {
 					m.refuse(a, name, err)
 					return
 				}
@@ -267,8 +367,8 @@ func (m *Module) applySet(a *change.Applying) {
 				a.Fail(err)
 				return
 			}
-			a.Done()
 			m.book.Changed(name)
+			a.Done()
 		})
 	})
 }

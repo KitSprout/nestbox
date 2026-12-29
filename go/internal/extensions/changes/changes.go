@@ -69,7 +69,7 @@ func Declare(d *decl.Decl) {
 func Start(c core.Core, b Book) {
 	m := &Module{c, b}
 	c.Changes().Register(change.Kind{Name: extension.KindSet, Plan: m.planSet, Apply: m.applySet, Revert: m.revertSet, Ended: m.ended, Outcome: m.setOutcome})
-	c.Changes().Register(change.Kind{Name: extension.KindRemove, Plan: m.planRemove, Apply: m.applyRemove, Instead: m.addAgain,
+	c.Changes().Register(change.Kind{Name: extension.KindRemove, Plan: m.planRemove, Apply: m.applyRemove, Instead: m.addAgain, Ended: m.removalEnded,
 		Outcome: m.removed, Waiting: m.removing})
 	c.Handle(extension.OpSecrets, m.secretsOp)
 	m.sweep()
@@ -89,6 +89,8 @@ type details struct {
 	Rows   []row           `json:"rows,omitempty"`
 	// Secrets are the secret settings that get another value, by their keys.
 	Secrets []string `json:"secrets,omitempty"`
+	// Edited says that the manifest is another than the one last agreed to.
+	Edited bool `json:"edited,omitempty"`
 	// Data is where the data of a removed extension is kept, "" without any, and Source
 	// what adds it again.
 	Data   string `json:"data,omitempty"`
@@ -263,6 +265,14 @@ func (m *Module) secretsOp(call *core.Call) {
 		if !slices.Contains(d.Secrets, key) {
 			call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: a.ID + " waits for no secret setting of that name."})
 			return
+		}
+	}
+	if x, _, ok := m.book.Now(c.Extension); ok && x.Manifest != nil {
+		for key, v := range a.Values {
+			if s, _ := x.Manifest.Setting(key); v == "" || s.Check(v) != nil {
+				call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: fmt.Sprintf("The setting %q does not take the value given.", key)})
+				return
+			}
 		}
 	}
 	call.Later()

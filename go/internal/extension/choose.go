@@ -66,7 +66,7 @@ type Chooser struct {
 // Choose is rec with what is wanted; the error says, for whoever asked, what of it
 // cannot be. A folder that is no longer listed goes from what was chosen before.
 func (c Chooser) Choose(rec Record, w Wanted) (Record, error) {
-	rec = c.listed(rec)
+	rec = c.Kept(rec)
 	for _, step := range []func(*Record, Wanted) error{c.settings, c.sessions, c.messages, c.service, c.report} {
 		if err := step(&rec, w); err != nil {
 			return rec, err
@@ -76,21 +76,29 @@ func (c Chooser) Choose(rec Record, w Wanted) (Record, error) {
 }
 
 // Missing says what still needs a value that has no default: a setting that is no
-// secret, or the folders that the extension sends to; "" for nothing.
-func (c Chooser) Missing(x *Installed) string {
+// secret, or the folders that the extension sends to; "" for nothing. What was missing
+// in before already, nil for nothing, is not named.
+func (c Chooser) Missing(before, x *Installed) string {
 	for _, s := range c.M.Settings {
-		if _, ok := x.Value(s); !ok && !s.Optional && !s.Secret {
+		had := true
+		if before != nil {
+			_, had = before.Value(s)
+		}
+		if _, ok := x.Value(s); !ok && had && !s.Optional && !s.Secret {
 			return fmt.Sprintf("%s needs a value for the setting %q (%s)", c.Name, s.Key, s.Ask)
 		}
 	}
-	if m := c.M.Messages; m != nil && m.Send != "" && len(x.Record.Sending().Folders) == 0 {
+	if m := c.M.Messages; m != nil && m.Send != "" && len(x.Record.Sending().Folders) == 0 && (before == nil || len(before.Record.Sending().Folders) > 0) {
 		return c.Name + " needs a folder that it may send messages to, in messages.folders"
 	}
 	return ""
 }
 
-// listed is rec with a copy of its choices, without the folders that are gone.
-func (c Chooser) listed(rec Record) Record {
+// Kept is rec with a copy of its choices, without the folders that are no longer listed
+// and without what the manifest no longer asks for: that is asked about anew where it
+// comes back.
+func (c Chooser) Kept(rec Record) Record {
+	rec = Carry(rec, c.M)
 	keep := func(folders []string) []string {
 		return slices.DeleteFunc(slices.Clone(folders), func(f string) bool { return !slices.Contains(c.Folders, f) })
 	}

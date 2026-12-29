@@ -452,3 +452,30 @@ func TestAnExtensionInPlaceThatOnlyAnswersFromNowOnMayNoLongerSendByItself(t *te
 		t.Errorf("a subscription was changed: %v", w.saved)
 	}
 }
+
+// A removal that is refused leaves the folders' subscriptions as they are.
+func TestARefusedRemovalTouchesNoSubscription(t *testing.T) {
+	env := demo(t, nil)
+	w := &messagesWarden{into: []string{"web"}}
+	env.Client = listing{t: t, lay: env.Layout, next: w}
+	writeExtension(t, env.Layout.Home, "nightly", sendingManifest, nil)
+	hash, err := extension.IssueCredential(env.Layout, "nightly")
+	if err == nil {
+		err = coretest.SaveExtension(env.Layout, "nightly", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(env.Layout.Home, "nightly")},
+			Messages: &extension.Sending{Credential: hash, Folders: []string{"web"}}})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := extension.TryLockExtension(env.Layout, "nightly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "nightly"); code != 1 || !strings.Contains(errOut, "is being prepared") || len(w.saved) != 0 {
+		t.Errorf("%d %q, saved %q", code, errOut, w.saved)
+	}
+	release()
+	if code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "nightly"); code != 0 || len(w.saved) != 1 {
+		t.Errorf("%d %q, saved %q", code, errOut, w.saved)
+	}
+}

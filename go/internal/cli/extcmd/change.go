@@ -47,7 +47,8 @@ const (
 // change has the change of the kind with the content made, which the user said yes to:
 // it gives how the change stands, with the line that says what is true now, or why
 // nothing was changed. beside, when
-// set, gives the change what it does not hold itself.
+// set, is done once nestbox has taken the change and before it is confirmed, such as
+// giving it what it does not hold itself.
 func change(r *console.Run, kind string, content any, beside func(id string) *api.Error) (standing, *api.Error) {
 	b, err := json.Marshal(content)
 	if err != nil {

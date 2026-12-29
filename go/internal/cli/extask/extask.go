@@ -10,7 +10,6 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/menu"
-	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
@@ -663,19 +662,6 @@ func gained(old *extension.Sending, m *manifest.Manifest) (s extension.Sending, 
 	return s, gains || m.Messages.Send != "" && len(old.Folders) == 0
 }
 
-// takesText says what an extension gets from the inbox.
-func takesText(takes []manifest.Take) string {
-	var parts []string
-	for _, k := range [][2]string{{manifest.TakesMessage, "the messages sessions send to it"},
-		{manifest.TakesReply, "the replies to its own messages"}, {manifest.TakesStatus, "how its own messages ended"},
-		{manifest.TakesState, "the state changes of the messages it brought in"}, {manifest.TakesEvent, "events of nestbox"}} {
-		if manifest.Takes(takes, k[0]) {
-			parts = append(parts, k[1])
-		}
-	}
-	return manifest.AndList(parts)
-}
-
 // Describe shows what an extension is before anything is asked: name, as
 // it is added under name, from src, written for a person as from; prep is
 // the entry of its environment tried first, nil when none; data is where its
@@ -730,7 +716,7 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *manifest.Man
 		o.Entries(2, rows)
 	}
 	o.Blank()
-	lines := Permissions(m)
+	lines := extension.Permissions(m)
 	if len(m.Skipped) > 0 {
 		o.Line(0, 13, "Passed over: "+manifest.SkippedText(m.Skipped))
 	}
@@ -742,47 +728,4 @@ func Describe(o *textfmt.Out, name string, src extension.Source, m *manifest.Man
 	for _, l := range lines {
 		o.Line(2, 4, l)
 	}
-}
-
-// Permissions are the lines the user agrees to by adding an extension, those of
-// each capability that its manifest has.
-func Permissions(m *manifest.Manifest) []string {
-	var out []string
-	// say adds a line of a capability, word filled in; none without a word.
-	say := func(c decl.ExtensionCapability, i int, of, word string) {
-		if word != "" {
-			out = append(out, strings.ReplaceAll(c.Permission[i], "{"+of+"}", word))
-		}
-	}
-	if m.Messages != nil {
-		say(manifest.MessagesCapability, 0, "send", m.Messages.Send)
-		say(manifest.MessagesCapability, 1, "takes", takesText(m.Messages.Subscribe))
-	}
-	if m.Inbox != nil {
-		if len(m.Inbox.Schemes) == 0 {
-			out = append(out, manifest.InboxText)
-		} else {
-			say(manifest.InboxCapability, 0, "names", targetsText(m.Inbox.Schemes))
-		}
-		say(manifest.InboxCapability, 1, "sender", strings.Join(m.Inbox.Sender, ", "))
-	}
-	if m.Fetch != nil {
-		say(manifest.FetchCapability, 0, "every", textfmt.Span(m.Fetch.Timing.Every))
-	}
-	if m.Report != nil {
-		out = append(out, extension.ReportText(m.Report.Proposed()))
-	}
-	if m.Service != nil {
-		out = append(out, ServiceText)
-	}
-	return out
-}
-
-// targetsText names what the targets of schemes are.
-func targetsText(schemes []manifest.Scheme) string {
-	var out []string
-	for _, s := range schemes {
-		out = append(out, s.Names[1])
-	}
-	return manifest.AndList(out)
 }

@@ -132,7 +132,7 @@ func TestAnExtensionIsSetInTheEntryAfterAYes(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	want := `Change 11 choices of chat: Claude can put a line, Claude can drop a line, Sends messages to and 8 more.
+	want := `Change 11 choices of chat; Claude can drop a line in more places; it may send to more folders; Claude acts on its messages.
 
 Claude can put a line: from yes to only in web
 Claude can drop a line: from only in web to yes
@@ -391,6 +391,11 @@ func TestASecretGoesBesideItsChangeAndIsInNothingElse(t *testing.T) {
 	if _, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"settings":{"token":"`+typed+`"}}}`); e == nil || strings.Contains(e.Message, typed) {
 		t.Errorf("a secret from a session: %+v", e)
 	}
+	{
+		if r := w.Call(coretest.Terminal(), true, extension.OpSecrets, extension.SecretsArgs{ID: ask().ID, Values: map[string]string{"token": ""}}); r.OK {
+			t.Error("an empty secret is taken")
+		}
+	}
 	was := w.row("chat").Record
 	open := was
 	open.Settings = map[string]string{"port": "80", "token": "was-open-4712"}
@@ -572,11 +577,11 @@ func TestAnExtensionIsRemovedInTheEntryAfterAYes(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	want := `Remove chat and keep its data in ~/d/nestbox/extensions/chat/data.
+	want := `Remove chat and keep its data in ~/d/nestbox/extensions/chat/data; its secrets and the copy of its data from before its last update are deleted.
 
 Deleted: its commands, its settings, what Claude may run, its secrets, the copy of its data from before its last update
 Stopped: its background service
-Messages: what was not handed to it yet ends as failed; what it sent stays in the inbox
+Messages: messages and replies not handed to it yet end as failed, and what else waits for it is deleted; what it sent stays in the inbox
 Not touched: the folder it runs in, ~/chat
 Applies at once.`
 	if p.Statement != want {
@@ -673,6 +678,7 @@ func cutAfter(t *testing.T, through int) (w *world, goesOn func()) {
 		return 0
 	}})
 	return w, func() {
+		w.stopped = w.Keeper.PIDOf(ipc.Extension("chat")) == 0
 		through = 1000
 		w.Restart()
 	}
@@ -683,12 +689,12 @@ func TestASetThatIsCutOffIsDoneByTheNextStart(t *testing.T) {
 	for name, done := range map[string]func(w *world, id string){
 		"before the secret": func(*world, string) {},
 		"after the secret": func(w *world, id string) {
-			if err := extension.PutInForce(w.Layout, "chat", id); err != nil {
+			if err := extension.PutInForce(w.Layout, "chat", id, []string{"token"}); err != nil {
 				w.t.Fatal(err)
 			}
 		},
 		"after the row, before that was recorded": func(w *world, id string) {
-			if err := extension.PutInForce(w.Layout, "chat", id); err != nil {
+			if err := extension.PutInForce(w.Layout, "chat", id, []string{"token"}); err != nil {
 				w.t.Fatal(err)
 			}
 			r := w.row("chat").Record
@@ -718,5 +724,155 @@ func TestASetThatIsCutOffIsDoneByTheNextStart(t *testing.T) {
 				t.Errorf("%+v, %q, %+v", s, w.secret("token"), w.row("chat"))
 			}
 		})
+	}
+}
+
+// edit writes the manifest of chat anew, with old replaced by new.
+func (w *world) edit(old, new string) {
+	w.t.Helper()
+	path := filepath.Join(w.Layout.Home, "chat", manifest.File)
+	b, err := os.ReadFile(path)
+	if err == nil && !strings.Contains(string(b), old) {
+		w.t.Fatalf("no %s in %s", old, b)
+	}
+	if err == nil {
+		err = os.WriteFile(path, []byte(strings.Replace(string(b), old, new, 1)), 0o600)
+	}
+	if err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+const takesMessages = `{"kind": "message", "run": ["sh"]}`
+
+// What the folder gained is taken up by a set, which says so with what it may do then.
+func TestASetSaysWhatItTakesUpOfAnEditedManifest(t *testing.T) {
+	w := newChanging(t, coretest.Options{})
+	w.edit(takesMessages, takesMessages+`, {"kind": "reply", "run": ["sh"]}`)
+	p, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !strings.HasPrefix(p.Statement, "Change chat: Port, from 80 to 81. Its edited manifest is taken up.\n") ||
+		!strings.Contains(p.Statement, "\nTaken up: its manifest, which was edited since it was last agreed to\n") ||
+		!strings.Contains(p.Statement, "\nPermission: Gets from the inbox, by running its program: the messages sessions send to it and the replies to its own messages\n") ||
+		strings.Contains(p.Statement, "Gets a report") {
+		t.Errorf("the statement:\n%s", p.Statement)
+	}
+	w.Confirm("e", p.ID)
+	if !manifest.Takes(w.row("chat").Messages.Subscribe, manifest.TakesReply) {
+		t.Fatalf("%+v", w.row("chat").Messages)
+	}
+	if back, e := w.revert(p.ID); e != nil || !strings.Contains(back.Statement, "\nNot undone: what was taken up of its manifest\n") {
+		t.Errorf("%+v\n%s", e, back.Statement)
+	}
+}
+
+// Edited while the change is under way, the folder is not taken up by it.
+func TestAnEditDuringAChangeIsTakenUpByNobody(t *testing.T) {
+	for name, secrets := range map[string][]string{"with a secret": {"token"}, "without": nil} {
+		w, goesOn := cutAfter(t, 1)
+		was := w.row("chat")
+		p, e := w.atTerminal(extension.KindSet, extension.SetContent{Extension: "chat", Secrets: secrets,
+			Choices: extension.Wanted{Settings: map[string]json.RawMessage{"port": json.RawMessage("81")}}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if secrets != nil {
+			if r := w.Call(coretest.Terminal(), true, extension.OpSecrets, extension.SecretsArgs{ID: p.ID, Values: map[string]string{"token": "new"}}); !r.OK {
+				t.Fatal(r.Error)
+			}
+		}
+		w.yes(p.ID)
+		w.edit(takesMessages, takesMessages+`, {"kind": "reply", "run": ["sh"]}`)
+		goesOn()
+		s, r := w.state(p.ID), w.row("chat")
+		if r.Manifest != was.Manifest {
+			t.Errorf("%s: the edit was taken up", name)
+		}
+		if secrets != nil && (s.State != "applied" || r.Settings["port"] != "81") || secrets == nil && (s.State != "failed" || r.Settings["port"] != "80") {
+			t.Errorf("%s: %+v, port %s", name, s, r.Settings["port"])
+		}
+	}
+}
+
+// The summary is true alone: what is allowed anew is in it however much changes.
+func TestTheSummaryNamesWhatIsAllowed(t *testing.T) {
+	w := newChanging(t, coretest.Options{Before: func(lay layout.Layout) {
+		r := chat()
+		r.Allowed, r.Report, r.ServiceOff = nil, &manifest.ReportChoice{Every: time.Hour}, true
+		put(t, lay, "chat", chooses, r)
+	}})
+	p, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"sessions":{"put":{"all":true},"drop":{"all":true}},"report":{"on":true},"service":{"on":true}}}`)
+	const want = "Change 4 choices of chat; Claude can run 2 actions in more places; it gets the report of this host; its background service runs.\n"
+	if e != nil || !strings.HasPrefix(p.Statement, want) {
+		t.Errorf("%+v\n%s", e, p.Statement)
+	}
+}
+
+func TestWhatIsNotAskedForAnyMoreIsDroppedAndNothingMissingHoldsUpAnother(t *testing.T) {
+	w := newChanging(t, coretest.Options{})
+	w.edit(`{"name": "put", "kind": "action"`, `{"name": "put", "kind": "query"`)
+	w.edit(`"report": {"every": "6h", "run": ["sh"]}, `, "")
+	p, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
+	if e != nil || !strings.Contains(p.Statement, "\nDropped: what was chosen for the action \"put\", which it no longer has\n") ||
+		!strings.Contains(p.Statement, "\nDropped: what was chosen for its report, which it no longer asks for\n") {
+		t.Fatalf("%+v\n%s", e, p.Statement)
+	}
+	w.Confirm("e", p.ID)
+	if r := w.row("chat"); r.Report != nil || r.Allowed["put"].All || !r.Allowed["drop"].In("web") {
+		t.Errorf("%+v", r.Record)
+	}
+	// The one folder that it sends to is gone: that holds up no narrowing.
+	w.RemoveFolder("web")
+	w.Settle()
+	if _, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"service":{"on":false}}}`); e != nil {
+		t.Error(e)
+	}
+	if _, e := w.propose(extension.KindSet, `{"extension":"chat","choices":{"settings":{"port":null}}}`); e == nil {
+		t.Error("a value that it needs is taken out")
+	}
+}
+
+// Its service is started anew by a set, and stopped before a removal takes anything.
+func TestTheServiceFollowsAChange(t *testing.T) {
+	w := newChanging(t, coretest.Options{})
+	pid := w.Keeper.PIDOf(ipc.Extension("chat"))
+	p, _ := w.propose(extension.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
+	w.Confirm("e", p.ID)
+	if now := w.Keeper.PIDOf(ipc.Extension("chat")); pid == 0 || now == 0 || now == pid {
+		t.Errorf("after a set it runs as %d, before as %d", now, pid)
+	}
+	w, goesOn := cutAfter(t, 0)
+	p, _ = w.propose(extension.KindRemove, `{"extension":"chat"}`)
+	w.Confirm("e", p.ID)
+	goesOn()
+	if !w.stopped {
+		t.Error("its row was to go while the service ran")
+	}
+	w.gone(p.ID)
+}
+
+// A removal whose files are left meets the extension added again: it leaves that alone.
+func TestARemovalLeavesAnExtensionAloneThatWasAddedAgain(t *testing.T) {
+	w, goesOn := cutAfter(t, 1)
+	p, _ := w.propose(extension.KindRemove, `{"extension":"chat"}`)
+	w.Confirm("e", p.ID)
+	save(t, w.Layout, "chat", chat())
+	goesOn()
+	if s := w.state(p.ID); s.State != "applied" || w.row("chat").Revision == 0 || w.secret("token") == "" {
+		t.Errorf("%+v, its secret %q", s, w.secret("token"))
+	}
+}
+
+// What a change left that no warden ended is deleted at the next start.
+func TestSecretsOfNoChangeAreDeleted(t *testing.T) {
+	w := newChanging(t, coretest.Options{Before: func(lay layout.Layout) {
+		if err := extension.KeepWaiting(lay, "chat", "chg-ZZZZ", map[string]string{"token": "x"}); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	if len(w.waiting()) != 0 || w.secret("token") != "former-secret" {
+		t.Errorf("waiting %v, in force %q", w.waiting(), w.secret("token"))
 	}
 }

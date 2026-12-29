@@ -28,7 +28,7 @@ func TestAddingSaysAndAsksWhatTheCapabilitiesDeclare(t *testing.T) {
 		"Gets a report every 1h and sends it where it likes: ",
 		"A background service runs all the time and starts with nestbox.",
 	}
-	if got := Permissions(m); !slices.EqualFunc(got, want, strings.HasPrefix) {
+	if got := extension.Permissions(m); !slices.EqualFunc(got, want, strings.HasPrefix) {
 		t.Errorf("permissions:\n%s", strings.Join(got, "\n"))
 	}
 	k := Asker{Home: "/home/u", Dir: "/home/u"}
@@ -82,7 +82,7 @@ func TestThePermissionsOfInterface2(t *testing.T) {
 	want := []string{"Gets from the inbox, by running its program: events of nestbox",
 		"Carries messages between the sessions here and people and teams; Claude can write to them where its row allows.",
 		"Runs by itself every 5m to look for messages."}
-	if got := Permissions(m); !slices.Equal(got, want) {
+	if got := extension.Permissions(m); !slices.Equal(got, want) {
 		t.Errorf("permissions:\n%s", strings.Join(got, "\n"))
 	}
 }

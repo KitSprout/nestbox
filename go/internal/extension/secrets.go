@@ -46,23 +46,17 @@ func NotGiven(lay layout.Layout, name, change string, keys []string) string {
 	return ""
 }
 
-// PutInForce puts the secrets that wait for the change in the place of those of before.
-// Done again after it was cut off it does the rest.
-func PutInForce(lay layout.Layout, name, change string) error {
+// PutInForce puts the secrets of keys that wait for the change in the place of those of
+// before. Done again after it was cut off it does the rest.
+func PutInForce(lay layout.Layout, name, change string, keys []string) error {
 	from := waitingSecrets(lay, name, change)
-	entries, err := os.ReadDir(from)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if err := os.Rename(filepath.Join(from, e.Name()), filepath.Join(lay.ExtensionSecrets(name), e.Name())); err != nil {
-			return fmt.Errorf("the secret setting %q cannot be written: %w", e.Name(), bare(err))
+	for _, k := range keys {
+		err := os.Rename(filepath.Join(from, k), filepath.Join(lay.ExtensionSecrets(name), k))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("the secret setting %q cannot be written: %w", k, bare(err))
 		}
 	}
-	return os.Remove(from)
+	return DropWaiting(lay, name, change)
 }
 
 // DropWaiting deletes the secrets that wait for the change, with the folder of the

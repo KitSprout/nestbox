@@ -427,6 +427,9 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 	if e != nil {
 		return r.PrintError(e)
 	}
+	if made.State != "applied" { // nestbox goes on with it by itself
+		return finish(r, x.Name, "", made.said, made.reply)
+	}
 	if a.Sending != nil && m.Messages.Send != "" { // else nobody was asked where its messages come in
 		if e := deliverAs(r, x.Name, a); e != nil {
 			return r.PrintError(failure("%s was changed, but the folders' subscriptions were not: %s; run 'nestbox extensions set %s' again",
@@ -496,17 +499,21 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
+	var before func(string) *api.Error
 	if x.Record.Messages != nil {
-		// The folders' subscriptions that name it go first: nestbox writes them.
 		if _, e := messagesReady(r, x.Name, "removed"); e != nil {
 			return r.PrintError(e)
 		}
-		if e := deliver(r, x.Name, nil, "", "", false); e != nil {
-			return r.PrintError(failure("%s was not removed: the folders' subscriptions that name it were not changed: %s",
-				x.Name, strings.TrimSuffix(e.Error(), ".")))
+		// The folders' subscriptions that name it go once it is sure that it can be
+		// removed, and before it is.
+		before = func(string) *api.Error {
+			if e := deliver(r, x.Name, nil, "", "", false); e != nil {
+				return failure("%s was not removed: the folders' subscriptions that name it were not changed: %s", x.Name, strings.TrimSuffix(e.Error(), "."))
+			}
+			return nil
 		}
 	}
-	made, e := change(r, extension.KindRemove, extension.RemoveContent{Extension: x.Name, From: x.Revision}, nil)
+	made, e := change(r, extension.KindRemove, extension.RemoveContent{Extension: x.Name, From: x.Revision}, before)
 	if e != nil {
 		return r.PrintError(e)
 	}

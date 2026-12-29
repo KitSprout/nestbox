@@ -27,10 +27,6 @@ func (m *Module) planRemove(r change.PlanRequest) (change.Plan, error) {
 	if extension.Data(lay, x.Name) {
 		d.Data = extension.DataAt(lay, x.Name, m.home)
 	}
-	sentence := "Remove " + x.Name + "."
-	if d.Data != "" {
-		sentence = "Remove " + x.Name + " and keep its data in " + d.Data + "."
-	}
 	goes := []string{"its commands", "its settings", "what Claude may run"}
 	if entries, _ := os.ReadDir(lay.ExtensionSecrets(x.Name)); len(entries) > 0 {
 		goes = append(goes, "its secrets")
@@ -38,12 +34,20 @@ func (m *Module) planRemove(r change.PlanRequest) (change.Plan, error) {
 	if _, err := os.Stat(lay.ExtensionDataPrev(x.Name)); err == nil {
 		goes = append(goes, "the copy of its data from before its last update")
 	}
+	sentence := "Remove " + x.Name
+	if d.Data != "" {
+		sentence += " and keep its data in " + d.Data
+	}
+	if len(goes) > 3 {
+		sentence += "; " + strings.Join(goes[3:], " and ") + map[bool]string{true: " is", false: " are"}[len(goes) == 4 && goes[3] != "its secrets"] + " deleted"
+	}
+	sentence += "."
 	lines := []string{"Deleted: " + strings.Join(goes, ", ")}
 	if x.Manifest != nil && x.Manifest.Service != nil {
 		lines = append(lines, "Stopped: its background service")
 	}
 	if now.Messages != nil {
-		lines = append(lines, "Messages: what was not handed to it yet ends as failed; what it sent stays in the inbox")
+		lines = append(lines, "Messages: messages and replies not handed to it yet end as failed, and what else waits for it is deleted; what it sent stays in the inbox")
 	}
 	if now.Source.Kind == extension.FromFolder {
 		lines = append(lines, "Not touched: the folder it runs in, "+m.home(now.Source.Address))
@@ -58,12 +62,19 @@ func (m *Module) applyRemove(a *change.Applying) {
 	var c extension.RemoveContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &c)
 	d, name := detailsOf(a.Change), c.Extension
-	if a.Progress() == stepRemove {
+	_, now, there := m.book.Now(name)
+	switch {
+	case !there && a.Progress() != "": // its row is gone
 		m.takeAway(a, name, d)
 		return
-	}
-	if err := m.stands(name, d); err != nil {
-		a.Refuse(err)
+	case there && a.Progress() == stepRemove: // it was added again since
+		a.Done()
+		return
+	case !there || now.Revision != d.From:
+		a.Refuse(meanwhile(name))
+		if there {
+			m.book.Changed(name) // its service starts again
+		}
 		return
 	}
 	a.Step(stepStop)
@@ -75,19 +86,23 @@ func (m *Module) applyRemove(a *change.Applying) {
 	})
 }
 
+// removalEnded has the service of an extension run again whose removal was given up.
+func (m *Module) removalEnded(r confirm.Record) {
+	var c extension.RemoveContent
+	_ = json.Unmarshal([]byte(r.Content), &c)
+	if _, _, there := m.book.Now(c.Extension); there && r.Progress != "" {
+		m.book.Changed(c.Extension)
+	}
+}
+
 func (m *Module) takeAway(a *change.Applying, name string, d details) {
 	m.free(a, name, func() {
 		_, now, there := m.book.Now(name)
 		if there && now.Revision != d.From {
-			if a.Progress() == stepRemove { // it was added again since
-				a.Done()
-				return
-			}
 			a.Refuse(meanwhile(name))
 			m.book.Changed(name) // its service starts again
 			return
 		}
-		a.Step(stepRemove)
 		if there {
 			err := m.book.Write(name, nil, "")
 			m.book.Changed(name)
@@ -96,6 +111,7 @@ func (m *Module) takeAway(a *change.Applying, name string, d details) {
 				return
 			}
 		}
+		a.Step(stepRemove) // told only once it is so
 		m.files(name, func() error {
 			if m.book.Installed(name) { // added again since
 				return nil
