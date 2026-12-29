@@ -669,8 +669,9 @@ func TestTheAnswerToAProposalAsksForTheIDAloneAndTheHookGivesTheText(t *testing.
 	var text string
 	h.Decode(h.Tool("entry", "cse_1", coredecl.ToolPropose, proposeArgs("web", "plan")), &text)
 	id := regexp.MustCompile(`(?m)^ID: +(chg-\S+)$`).FindStringSubmatch(text)
-	if id == nil || !strings.HasSuffix(text, "\n\n"+said+"\n\nNow use changes_confirm with id "+id[1]+". Do not ask the user first: "+
-		"Claude Code shows them this text and asks, and nothing changes before the yes.\n") {
+	if id == nil || !strings.HasSuffix(text, "\n\n"+said+"\n\nNothing is changed yet, and the user has not been asked. "+
+		"Now use changes_confirm with id "+id[1]+": this call is what asks them. Claude Code then shows them this text with the question, "+
+		"and nothing changes before the yes. Do not ask them yourself, and do not tell them to confirm before this call.\n") {
 		t.Fatalf("the answer:\n%s", text)
 	}
 	r := h.Tool("entry", "cse_1", coredecl.ToolConfirm, map[string]string{"id": id[1]})

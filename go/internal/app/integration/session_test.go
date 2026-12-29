@@ -261,7 +261,7 @@ type proposal struct{ ID, Summary, Details string }
 func readProposal(text string) proposal {
 	head, rest, _ := strings.Cut(text, "\n\n")
 	id := regexp.MustCompile(`(?m)^ID: +(chg-\S+)$`).FindStringSubmatch(head)
-	statement, _, ok := strings.Cut(rest, "\n\nNow use changes_confirm with id ")
+	statement, _, ok := strings.Cut(rest, "\n\nNothing is changed yet, and the user has not been asked. Now use changes_confirm with id ")
 	if id == nil || !ok {
 		return proposal{}
 	}

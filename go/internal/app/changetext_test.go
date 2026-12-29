@@ -103,8 +103,8 @@ func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 		}
 		// Its id and state, the text, what to do with it.
 		head, rest, _ := strings.Cut(answer, "\n\n")
-		text, then, ok := strings.Cut(rest, "\n\nNow use changes_confirm with id chg-")
-		if !ok || !strings.Contains(then, ". Do not ask the user first: Claude Code shows them this text and asks,") {
+		text, then, ok := strings.Cut(rest, "\n\nNothing is changed yet, and the user has not been asked. Now use changes_confirm with id chg-")
+		if !ok || !strings.Contains(then, ": this call is what asks them. Claude Code then shows them this text with the question,") {
 			t.Errorf("%s: the answer is\n%s", name, answer)
 			continue
 		}

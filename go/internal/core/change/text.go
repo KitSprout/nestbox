@@ -71,7 +71,9 @@ func RenderProposed(reply json.RawMessage, out decl.Out) error {
 			"Tell the user to run 'nestbox changes confirm "+p.ID+"' in a terminal on the host, which shows this text and asks.")
 		return nil
 	}
-	out.Do(decl.Hint{Text: "Now run {do}. Do not ask the user first: Claude Code shows them this text and asks, and nothing changes before the yes.",
+	out.Do(decl.Hint{Text: "Nothing is changed yet, and the user has not been asked. " +
+		"Now run {do}: this call is what asks them. Claude Code then shows them this text with the question, " +
+		"and nothing changes before the yes. Do not ask them yourself, and do not tell them to confirm before this call.",
 		Command: "changes confirm", Args: []decl.HintArg{{Name: "id", Value: p.ID}}})
 	return nil
 }
