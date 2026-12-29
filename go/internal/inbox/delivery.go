@@ -431,7 +431,7 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 			}
 		}
 		if t := m.talks[s.ID]; t != nil {
-			p.Turn, p.Spoke, p.Looked = t.turn, t.spoke, t.notices.Looked
+			p.Turn, p.Spoke, p.Looked, p.LookedAtEvents = t.turn, t.spoke, t.notices.Looked, t.notices.LookedAtEvents
 		}
 		if wanted[address] {
 			t := talks[s.ID]

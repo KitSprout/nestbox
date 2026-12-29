@@ -194,6 +194,18 @@ func TestTheNoticeOfTheInboxAndThatOfEventsAreEachTheirOwn(t *testing.T) {
 	if got := w.turnShows("notes", "a"); got != "Nestbox inbox: 1 unclaimed\nweb/1: one\n"+event {
 		t.Errorf("both: %q", got)
 	}
+	// Each is left out where its own list was looked at.
+	w.speaks("notes", "a")
+	w.c.Notify(core.NotifyEventsListed, "a")
+	w.h.Settle()
+	if got := w.stops("notes", "a"); got != "Nestbox inbox: 1 unclaimed\nweb/1: one" {
+		t.Errorf("the events were listed: %q", got)
+	}
+	w.speaks("notes", "a")
+	_, _ = w.tool("notes", "a", inbox.OpList, inbox.ListArgs{})
+	if got := w.stops("notes", "a"); got != event {
+		t.Errorf("the inbox was listed: %q", got)
+	}
 	w.c.Resolve(codeAction, "web", "")
 	w.h.Settle()
 	if got := w.turnShows("notes", "a"); got != "Nestbox inbox: 1 unclaimed\nweb/1: one" {
@@ -228,7 +240,7 @@ func TestWhatWasToldIsNotToldAgainBeforeItsTime(t *testing.T) {
 		}
 	}
 	two := w.mustSend("s", "box/notes", "two")
-	if got := w.turnShows("notes", "a"); got != "Nestbox inbox: 1 unclaimed\nweb/1: two" {
+	if got := w.turnShows("notes", "a"); got != "Nestbox inbox: 2 unclaimed\nweb/1: two\nweb/1: one" {
 		t.Errorf("a new one: %q", got)
 	}
 	// Marked read and unread again it waits anew.
@@ -236,7 +248,7 @@ func TestWhatWasToldIsNotToldAgainBeforeItsTime(t *testing.T) {
 	for _, state := range []string{"read", "unread"} {
 		w.h.Call(coretest.Terminal(), false, inbox.OpMark, inbox.MarkArgs{ID: two, State: state})
 	}
-	if got := w.turnShows("notes", "a"); got != "Nestbox inbox: 1 unclaimed\nweb/1: two" {
+	if got := w.turnShows("notes", "a"); got != "Nestbox inbox: 2 unclaimed\nweb/1: two\nweb/1: one" {
 		t.Errorf("one that waits anew: %q", got)
 	}
 	w.settings(w.h.Layout.HostSettings, noticeOn("repeat = \"2h\"\n"))
@@ -274,7 +286,7 @@ func TestAFormBelowTheAnswerStandsBelowTheFirstTextOfTheTurnAlone(t *testing.T) 
 	}
 	w.stops("notes", "a")
 	w.speaks("notes", "a")
-	if got := w.shows("notes", "a", below); got != "| Nestbox inbox | 1 unclaimed |\n| --- | --- |\n| web/1 | new |" {
+	if got := w.shows("notes", "a", below); got != "| Nestbox inbox | 2 unclaimed |\n| --- | --- |\n| web/1 | new |\n| web/1 | a \\| b c |" {
 		t.Errorf("the new one: %q", got)
 	}
 }

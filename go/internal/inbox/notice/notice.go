@@ -74,9 +74,10 @@ var (
 		settings.Doc("Another form of the notice for the first time a session shows a message; unset: as inbox.notice.format."),
 		settings.Example("table", "Show a new message in a table, and later ones as inbox.notice.format says."))
 	keyInboxRepeat = settings.String(inboxGroup+".repeat", always, decl.Host, settings.Confirm(decl.AtOnce), settings.Takes("`always`, `once` or a length of time"), settings.Valid(checkRepeat),
-		settings.Doc("When a session shows an unclaimed message again that it has shown: always, at each turn; after a length of time; or once, never again."),
-		settings.Example("once", "Be shown each message once in each session."),
-		settings.Example("4h", "Be shown a message again after four hours."))
+		settings.Doc("When a session shows the notice again while nothing is new: always, at each turn; after a length of time; or once, not at all."),
+		settings.Details("A message that is new to the session brings the whole notice back, with those that it has shown before."),
+		settings.Example("once", "Be shown the notice again only when there is something new."),
+		settings.Example("4h", "Be shown it again after four hours, or when there is something new."))
 	keyInboxFrom = settings.Texts(inboxGroup+".from", nil, decl.Host, settings.Confirm(decl.AtOnce), settings.DefaultText("unset"),
 		settings.Takes("a sender"+takesOne), settings.Valid(checkTexts),
 		settings.Doc("Only messages of these senders are told of; unset: of all."),
@@ -89,7 +90,8 @@ var (
 		settings.Example(`'["entry", "notes"]'`, "Show it in the entry and in one folder alone."))
 	keyEventsWay = settings.Texts(eventsGroup+".way", []string{off}, decl.Host, settings.Confirm(decl.AtOnce), settings.OneOf(off, items.NextTurn), settings.Valid(checkWay),
 		settings.Doc("Whether nestbox tells you of open events that need you: with your next turn in any session, or not at all."),
-		settings.Details("As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage."),
+		settings.Details("As `inbox.notice.way`, for the events that `nestbox events` lists as open. Claude is not given it and it spends no usage. It is left "+
+			"out in a turn in which the session listed the events."),
 		settings.Example("next_turn", "Be shown in your turns what needs you."))
 	keyEventsFormat = settings.String(eventsGroup+".format", formatDefault, decl.Host, settings.Confirm(decl.AtOnce), settings.Takes(formTakes), settings.Valid(checkForm),
 		settings.Doc("How the notice of events looks, as inbox.notice.format."),
@@ -99,8 +101,8 @@ var (
 		settings.Doc("Another form of the notice for the first time a session shows an event; unset: as events.notice.format."),
 		settings.Example("table", "Show a new event in a table, and later ones as events.notice.format says."))
 	keyEventsRepeat = settings.String(eventsGroup+".repeat", always, decl.Host, settings.Confirm(decl.AtOnce), settings.Takes("`always`, `once` or a length of time"), settings.Valid(checkRepeat),
-		settings.Doc("When a session shows an open event again that it has shown, as inbox.notice.repeat."),
-		settings.Example("once", "Be shown each event once in each session."))
+		settings.Doc("When a session shows the notice of events again while nothing is new, as inbox.notice.repeat."),
+		settings.Example("once", "Be shown the notice again only when there is a new event."))
 	keyEventsCodes = settings.Texts(eventsGroup+".codes", nil, decl.Host, settings.Confirm(decl.AtOnce), settings.DefaultText("unset"),
 		settings.Takes("an event's code"+takesOne), settings.Valid(checkTexts),
 		settings.Doc("Only events of these codes are told of; unset: of all that need you."),

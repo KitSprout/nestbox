@@ -45,6 +45,8 @@ func Hears(event string) bool {
 type Turn struct {
 	User   bool // the user began it
 	Looked bool // the session listed or read the inbox in it
+	// LookedAtEvents says that it listed the events.
+	LookedAtEvents bool
 	// Over says that the session started anew since, so that the turn has ended though no
 	// hook told it.
 	Over bool

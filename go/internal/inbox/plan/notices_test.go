@@ -49,15 +49,17 @@ func TestTheNoticeOfUnclaimedMessagesAtTheUsersTurn(t *testing.T) {
 	in.Notices.Inbox.Repeat = Repeat{Once: true}
 	want(t, "once", shows(in, "git/1"), "")
 	in.Messages = append(in.Messages, msg("m4", "", noon))
-	want(t, "a new one", shows(in, "git/1"), "m4 first")
+	want(t, "a new one", shows(in, "git/1"), "m4 m3 m2 m1 first")
 	in.Notices.Inbox.Repeat = Repeat{Every: 2 * time.Hour}
-	want(t, "every two hours", shows(in, "git/1"), "m4 first")
+	in.Messages = in.Messages[:3]
+	want(t, "before two hours", shows(in, "git/1"), "")
 	in.Now = clock("13:00")
-	want(t, "two hours later", shows(in, "git/1"), "m4 m3 m2 m1 first")
+	want(t, "two hours later", shows(in, "git/1"), "m3 m2 m1")
+	in.Messages = append(in.Messages, msg("m4", "", noon))
 
 	in.Notices.Inbox.Repeat = Repeat{Once: true}
 	in.Messages[0].Arrived = clock("12:30") // marked unread again
-	want(t, "one that waits anew", shows(in, "git/1"), "m1 m4 first")
+	want(t, "one that waits anew", shows(in, "git/1"), "m1 m4 m3 m2 first")
 
 	in.Notices.Inbox = Notice{Turn: true, Folders: []string{"docs", "entry"}}
 	want(t, "not in this folder", shows(in, "git/1"), "")
@@ -187,6 +189,14 @@ func TestTheNoticeOfEvents(t *testing.T) {
 		t.Errorf("%v", got())
 	}
 	want(t, "the inbox's is off", shows(in, "docs/1"), "")
+	s := at(&in, "docs/1")
+	if s.Looked = true; len(got()) != 2 {
+		t.Error("a look at the inbox keeps the notice of events back")
+	}
+	if s.LookedAtEvents = true; len(got()) != 0 {
+		t.Error("told in a turn in which the events were listed")
+	}
+	s.LookedAtEvents = false
 	in.Notices.Events.Codes = items.Field[string]{Given: true, Values: []string{"disk_low"}}
 	if !slices.Equal(got(), []string{"evt-2"}) {
 		t.Errorf("%v", got())

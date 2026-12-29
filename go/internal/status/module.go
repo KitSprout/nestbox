@@ -324,6 +324,9 @@ func listEvents(c core.Core, call *core.Call) {
 	_ = c.Tx(func(tx *store.Tx) error { withAddresses(items, records.SessionAddresses(c, tx)); return nil })
 
 	call.Reply(EventsReply{Events: items})
+	if session := call.Caller.Within(); session != "" {
+		c.Notify(core.NotifyEventsListed, session)
+	}
 }
 
 // markedBy is who an acknowledgement is recorded for: the terminal, or the

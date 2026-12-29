@@ -11,7 +11,6 @@ import (
 	"slices"
 
 	"nestbox/internal/core"
-	"nestbox/internal/decl"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
@@ -23,12 +22,16 @@ import (
 // looks notes that a session, by its tool or by a command that it runs, was given a list
 // of the inbox or a message.
 func (m *Module) looks(call *core.Call) {
-	session := call.Caller.RunSession
-	if call.Caller.Class == decl.ToolProcess && !call.Caller.Hand {
-		session = call.Caller.Session
-	}
-	if t := m.talks[session]; t != nil {
+	if t := m.talks[call.Caller.Within()]; t != nil {
 		t.notices.Looked = true
+	}
+}
+
+// onEventsListed notes the same of the events.
+func (m *Module) onEventsListed(session any) {
+	id, _ := session.(string)
+	if t := m.talks[id]; t != nil {
+		t.notices.LookedAtEvents = true
 	}
 }
 

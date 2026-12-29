@@ -102,29 +102,29 @@ func (p *Planner) tells(n Notice) bool {
 }
 
 // ForNotice is what the notice shows at the end of a turn that the user began in
-// the session; nothing of it where it is not to be shown there.
+// the session, everything that it tells of as soon as one thing is due; nothing of it where it is not to be shown there.
 func (p *Planner) ForNotice(name, session string) Telling {
 	q := *p // a look at a session notes no time to look again
 	n, s := q.notice(name), q.sessions[session]
 	instead := (n.Automatic || n.Scheduled) && !q.tells(n)
-	if s == nil || !n.Turn && !instead || s.Looked || q.other(s.Account) || q.in.Folders[s.Folder].OtherAccount ||
+	looked := s != nil && (name == NoticeInbox && s.Looked || name == NoticeEvents && s.LookedAtEvents)
+	if s == nil || !n.Turn && !instead || looked || q.other(s.Account) || q.in.Folders[s.Folder].OtherAccount ||
 		len(n.Folders) > 0 && !slices.Contains(n.Folders, s.Folder) {
 		return Telling{}
 	}
 	out := Telling{NeedsSession: instead, SendersOnly: q.in.Folders[s.Folder].SenderOnly}
 	told := q.told()
+	due := false
 	for _, t := range q.things(name) {
 		at, again := told.of(t, items.NextTurn, session)
-		if again && (n.Repeat.Once || n.Repeat.Every > 0 && at.Add(n.Repeat.Every).After(q.in.Now)) {
-			continue
-		}
-		out.What = append(out.What, t.id)
+		due = due || !again || !n.Repeat.Once && (n.Repeat.Every <= 0 || !at.Add(n.Repeat.Every).After(q.in.Now))
 		out.First = out.First || !again
+		out.What = append(out.What, t.id)
 	}
-	if len(out.What) == 0 {
+	if !due {
 		return Telling{}
 	}
-	return out
+	return out // whole: what is new, or due again, brings the others back
 }
 
 // notices plans the notices that take a turn of their own.
