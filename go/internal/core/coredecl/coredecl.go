@@ -278,8 +278,8 @@ var commands = []decl.Command{
 		Examples: []decl.Example{
 			{Line: "nestbox changes revert chg-7K3M", Doc: "Put back what an applied change replaced."},
 		},
-		Details: "Settings, Claude Code settings, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or " +
-			"removing a folder, a restore and a deletion cannot: add or remove the folder again instead.\n\n" +
+		Details: "Settings, Claude Code settings, what was chosen for an extension, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or " +
+			"removing a folder, removing an extension, a restore and a deletion cannot: add or remove it again instead.\n\n" +
 			"Undoing is a change of its own: it asks first where the original did, and is recorded with the id of " +
 			"the change it undoes. In an entry session Claude can propose it too, and it always asks you.",
 		Synopsis: "nestbox changes revert <id>", Kind: decl.CommandChange, Op: OpRevert,

@@ -1,12 +1,16 @@
 package integration
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/manifest/envelope"
 )
 
 // The example extension posts the report to its own receiver: at once when it
@@ -96,5 +100,58 @@ func TestTheExampleOfTheReportPostsItToItsReceiver(t *testing.T) {
 		t.Fatalf("saved again with the receiver there: exit %d, %d posted\n%s", code, posted(), out)
 	}
 	m.termAnswer = ""
+	reportOfInterface2(t, m)
 	m.stopSystemService()
+}
+
+// reportOfInterface2 adds an extension of interface 2: its program is given the envelope,
+// asks for its configuration by nestbox api, and says by a request what became of the report.
+func reportOfInterface2(t *testing.T, m *host) {
+	t.Helper()
+	dir, there := filepath.Join(m.home, "mail"), filepath.Join(m.home, "there")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"nestbox-extension.json": strings.Replace(extdir.Head("mail", "1.0.0", "mail the report"), extdir.Interface, `"interface": 2`, 1) +
+			`, "settings": [{"key": "to", "ask": "To whom", "default": "amy"}], "report": {"every": "1h", "run": ["./take.sh"]}}`,
+		"take.sh": fmt.Sprintf("#!/bin/sh\ncat > report.json\n'%[1]s' api config --json > config.json || exit 1\n[ -e '%[2]s' ] && exit 0\n"+
+			"id=$(sed 's/.*\"id\":\"\\(rep-[0-9a-f]*\\)\".*/\\1/' report.json)\n"+
+			"exec '%[1]s' api ack --id \"$id\" --outcome later --reason 'the server is away'\n", m.p.exe, there),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.termAnswer = "\r"
+	out, code := m.onTerminal("extensions", "add", dir)
+	if code != 0 || !strings.Contains(out, "Its first report was not taken: the server is away; ") {
+		t.Fatalf("add: exit %d\n%s\n%s", code, out, m.logLines("extensions.request"))
+	}
+	read := func(name string) envelope.Envelope {
+		t.Helper()
+		b, err := os.ReadFile(m.data("extensions", "mail", "data", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, refused := envelope.Decode(b)
+		if refused != nil {
+			t.Fatalf("%s: %s\n%s", name, refused.Message, b)
+		}
+		return e
+	}
+	if e := read("report.json"); e.Type != "report" || e.Body.(*envelope.Report).Host.Nestbox == "" {
+		t.Errorf("the report: %+v", e)
+	}
+	of, err := read("config.json").Body.(*envelope.Answer).To("config")
+	if err != nil || string(of.(*envelope.Config).Choices.Settings["to"]) != `"amy"` {
+		t.Errorf("the configuration: %+v, %v", of, err)
+	}
+	if err := os.WriteFile(there, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := m.onTerminal("report", "send", "mail"); code != 0 || !strings.Contains(out, "The report was taken.") {
+		t.Errorf("sent again: exit %d\n%s", code, out)
+	}
+	m.termAnswer = ""
 }

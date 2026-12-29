@@ -54,6 +54,8 @@ type ServiceKind struct{ Name, Doc string }
 
 type ChangeKind struct{ Name, Doc, Reserved string }
 
+type VersionKind struct{ Name, Doc, Program, Back string }
+
 type DeliveryWay struct{ Name, Doc, Label, Statement string }
 
 type Capability struct{ Name, Doc string }
@@ -93,6 +95,7 @@ func (d *Decl) HookEvent(h ...HookEvent) {}
 
 func (d *Decl) ServiceKind(k ...ServiceKind) {}
 func (d *Decl) ChangeKind(k ...ChangeKind)   {}
+func (d *Decl) VersionKind(k ...VersionKind) {}
 func (d *Decl) DeliveryWay(w ...DeliveryWay) {}
 func (d *Decl) Capability(c ...Capability)   {}
 func (d *Decl) Pattern(p ...Pattern)         {}
@@ -477,6 +480,8 @@ func Declare(d *decl.Decl) {
 		decl.ChangeKind{Name: "leaf_dry"}, decl.ChangeKind{Name: "run", Doc: "Runs.", Reserved: "no"}, decl.ChangeKind{Name: "leaf_later", Doc: "Later.", Reserved: "no"})
 	d.Op(decl.Op{Name: "leaf_add", Kind: decl.Change})
 	d.Command(decl.Command{Name: "leaf cut", Op: "leaf_cut"})
+	d.VersionKind(decl.VersionKind{Name: "tool", Doc: "A site's.", Program: "Tool", Back: "The one before."},
+		decl.VersionKind{Name: "tool", Doc: "Again.", Program: "Tool", Back: "The one before."}, decl.VersionKind{Name: "Part"})
 	d.DeliveryWay(ways...)
 	d.ExtensionCapability(decl.ExtensionCapability{Name: "page", Doc: "A page."}, decl.ExtensionCapability{Name: "page", Doc: "Again."},
 		decl.ExtensionCapability{Name: "fetch"})
@@ -495,6 +500,8 @@ var ways = []decl.DeliveryWay{
 }
 
 var wayLost = decl.DeliveryWay{Name: "way_lost", Doc: "Never given.", Label: "Lost", Statement: "They stay."}
+
+var versionLost = decl.VersionKind{Name: "version_lost", Doc: "Never given.", Program: "Lost", Back: "Nothing."}
 
 var changeLost = decl.ChangeKind{Name: "change_lost", Doc: "Never given."}
 
@@ -698,6 +705,12 @@ func emitOwn(s *Store) { s.Emit(codeOwn, "x") }
 		{"online.go", `kind of change "change_lost" is never registered`},
 		{"online.go", `operation "change_lost" is never given to its declaration with Decl.Op`},
 		{"online.go", `operation "change_lost" has no handler`},
+		{"online.go", `kind of version "tool" is declared again`},
+		{"online.go", `kind of version "Part" is not a lowercase name`},
+		{"online.go", `kind of version "Part" has no Doc`},
+		{"online.go", `kind of version "Part" has no Program`},
+		{"online.go", `kind of version "Part" has no Back`},
+		{"online.go", `kind of version "version_lost" is never given to its declaration with Decl.VersionKind`},
 		{"online.go", `delivery way "at_once" is declared again`},
 		{"online.go", `delivery way "Next turn" is not a lowercase name`},
 		{"online.go", `delivery way "mute" has no Doc`},

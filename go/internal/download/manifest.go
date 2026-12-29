@@ -15,6 +15,8 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	pgperrors "github.com/ProtonMail/go-crypto/openpgp/errors"
+
+	"nestbox/internal/logx"
 )
 
 // Binary is one platform's executable in a manifest.
@@ -32,6 +34,7 @@ type Manifest struct {
 	BuildDate string
 	Platforms map[string]Binary // by platform name, e.g. "darwin-arm64"
 	Raw       []byte            // manifest.json exactly as signed
+	Mark      string            // tells what the site had for the version: Source.Mark
 	verified  bool
 }
 
@@ -43,25 +46,68 @@ var acceptedHashes = []crypto.Hash{crypto.SHA256, crypto.SHA384, crypto.SHA512}
 // that the signature was made by the pinned primary key over exactly these
 // bytes, and that the manifest is for the version asked for (a correctly
 // signed manifest of another release is refused). Signature problems wrap
-// ErrSignature.
+// ErrSignature. The manifest given with an error has its Mark alone.
 func (s *Source) Manifest(ctx context.Context, version string) (Manifest, error) {
+	body, sig, err := s.signed(ctx, version)
+	if err != nil {
+		return Manifest{}, err
+	}
+	m, err := s.read(version, body, sig)
+	if err != nil {
+		m = Manifest{}
+	}
+	m.Mark = markOf(body, sig)
+	return m, err
+}
+
+// Mark tells one state of what the site has for a version from another, without
+// judging it: the SHA-256 of its manifest and signature. It is "" where one of them
+// is larger than it may be, and as Manifest gives it with a version refused.
+func (s *Source) Mark(ctx context.Context, version string) (string, error) {
+	body, sig, err := s.signed(ctx, version)
+	switch {
+	case KindOf(err) == Content:
+		return "", nil
+	case err != nil:
+		return "", err
+	}
+	return markOf(body, sig), nil
+}
+
+func markOf(body, sig []byte) string {
+	one, both := sha256.Sum256(body), sha256.New()
+	both.Write(one[:]) // of a fixed length, so that no byte can pass from one file to the other
+	both.Write(sig)
+	return hex.EncodeToString(both.Sum(nil))
+}
+
+// signed fetches a version's manifest and its signature. One that is not there is no
+// fault of the release: a channel can name a version before its files are served.
+func (s *Source) signed(ctx context.Context, version string) (body, sig []byte, err error) {
 	if !ValidVersion(version) {
-		return Manifest{}, fmt.Errorf("%q is not a version", version)
+		return nil, nil, fmt.Errorf("%q is not a version", version)
 	}
 	base := s.base + "/" + version
-	body, err := s.client.Small(ctx, base+"/manifest.json", nil, manifestCap)
-	if err != nil {
-		return Manifest{}, fmt.Errorf("manifest of %s: %w", version, err)
+	if body, err = s.client.Small(ctx, base+"/manifest.json", nil, manifestCap); err != nil {
+		return nil, nil, fmt.Errorf("manifest of %s: %w", version, err)
 	}
-	sig, err := s.client.Small(ctx, base+"/manifest.json.sig", nil, signatureCap)
-	if err != nil {
-		if faultOf(err) == FaultMissing {
-			return Manifest{}, fmt.Errorf("%w: no signature published for %s (%v)", ErrSignature, version, err)
-		}
-		return Manifest{}, fmt.Errorf("signature of %s: %w", version, err)
+	if sig, err = s.client.Small(ctx, base+"/manifest.json.sig", nil, signatureCap); err != nil {
+		return nil, nil, fmt.Errorf("signature of %s: %w", version, err)
 	}
+	return body, sig, nil
+}
+
+// read is a manifest whose signature verifies.
+func (s *Source) read(version string, body, sig []byte) (Manifest, error) {
 	if err := s.verifySignature(body, sig); err != nil {
-		return Manifest{}, fmt.Errorf("%w: manifest of %s: %v", ErrSignature, version, err)
+		if errors.Is(err, errClock) {
+			return Manifest{}, failed(FaultLocal, fmt.Errorf("manifest of %s: %w", version, err))
+		}
+		code := RefusedBadSignature
+		if errors.Is(err, errOtherKey) {
+			code = RefusedUnsigned
+		}
+		return Manifest{}, logx.Code(fmt.Errorf("%w: manifest of %s: %v", ErrSignature, version, err), code)
 	}
 	var doc struct {
 		Version   string `json:"version"`
@@ -90,6 +136,12 @@ func (s *Source) Manifest(ctx context.Context, version string) (Manifest, error)
 	return m, nil
 }
 
+var (
+	errOtherKey = errors.New("not signed by the pinned release key")
+	// errClock is a signature or key that is not valid at this host's time.
+	errClock = errors.New("not valid at this host's time (dated in the future, or expired): check its clock")
+)
+
 // verifySignature checks a detached signature, binary or armored, over data.
 func (s *Source) verifySignature(data, sig []byte) error {
 	e, err := s.pinnedEntity()
@@ -110,9 +162,9 @@ func (s *Source) verifySignature(data, sig []byte) error {
 	signed, signer, err := openpgp.VerifyDetachedSignatureAndHash(primaryOnly{e}, bytes.NewReader(data), sigReader, acceptedHashes, nil)
 	switch {
 	case errors.Is(err, pgperrors.ErrUnknownIssuer):
-		return errors.New("not signed by the pinned release key")
-	case errors.Is(err, pgperrors.ErrSignatureExpired):
-		return fmt.Errorf("%w (dated in the future or expired: check this host's clock)", err)
+		return errOtherKey
+	case errors.Is(err, pgperrors.ErrSignatureExpired), errors.Is(err, pgperrors.ErrKeyExpired):
+		return fmt.Errorf("%w: %w", errClock, err)
 	case err != nil:
 		return err
 	}
@@ -137,7 +189,7 @@ func (s *Source) entry(m Manifest) (Binary, error) {
 	}
 	b, ok := m.Platforms[s.platform]
 	if !ok {
-		return Binary{}, release(fmt.Errorf("the manifest of %s has no executable for platform %q", m.Version, s.platform))
+		return Binary{}, logx.Code(release(fmt.Errorf("the manifest of %s has no executable for platform %q", m.Version, s.platform)), RefusedMissingAssets)
 	}
 	if err := b.check(); err != nil {
 		return Binary{}, release(fmt.Errorf("the manifest of %s, platform %s: %w", m.Version, s.platform, err))

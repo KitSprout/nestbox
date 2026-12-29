@@ -370,6 +370,8 @@ func TestAWaitingRestoreIsOfItsKindAfterTheConversion(t *testing.T) {
 // A conversion of what 0.4.1 left that is cut wherever it is, run again gives every
 // change and every settings file as one that was not cut; and the way back gives what
 // was there.
+//
+//gate:slow it converts the data of a whole release several times
 func TestAConversionThatWasCutAndRunAgainGivesTheSameChangesAndSettings(t *testing.T) {
 	t.Parallel()
 	once := releaseLocation(t, "0.4.1")

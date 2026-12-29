@@ -138,6 +138,10 @@ func TestACopyOfEitherFormNamesItsClaudeCode(t *testing.T) {
 	if v := named(save(t, s)); v != "2.1.331" {
 		t.Errorf("of this version's: %q", v)
 	}
+	execRaw(t, lay, `UPDATE extensions_installed SET version = '7.7.7' WHERE name = 'mail'`)
+	if l, err := switchlog.ReadList(lay.BackupSet(save(t, s).Set)); err != nil || l.Versions.Extensions["mail"] != "7.7.7" {
+		t.Errorf("of the extensions: %+v, %v", l, err)
+	}
 }
 
 func TestAHostWithLittleDataIsSavedAndConverted(t *testing.T) {

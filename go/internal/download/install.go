@@ -282,6 +282,9 @@ func (s *Source) download(ctx context.Context, m Manifest, b Binary, path string
 	if KindOf(err) == Content && !errors.Is(err, ErrIntegrity) {
 		err = fmt.Errorf("%w: %w", ErrIntegrity, err)
 	}
+	if errors.Is(err, ErrIntegrity) {
+		err = logx.Code(err, RefusedHashMismatch)
+	}
 	if err != nil {
 		s.log.WarnErr("claude.download", logx.Code(err, "download_"+string(KindOf(err))), "download failed", "version", m.Version)
 	}

@@ -43,7 +43,7 @@ func (st *state) setUpEntry(ctx context.Context, c entryplace.Choice) error {
 	if err != nil {
 		return err
 	}
-	if err := st.rec.put(ctx, entryplace.RowEntryDir, string(b)); err != nil {
+	if err := st.rec.Put(ctx, entryplace.RowEntryDir, string(b)); err != nil {
 		return err
 	}
 	if err := fsx.EnsureDir(p.Path); err != nil {
@@ -60,8 +60,8 @@ func (st *state) askClaudeMD(ctx context.Context, dir string) (string, error) {
 	answer := ""
 	if st.cfg.Terminal {
 		fmt.Fprintf(st.out, "Overwrite %s with nestbox's entry text? [y/N] ", st.tilde(f))
-		line, err := st.lines.line(ctx)
-		st.endLine()
+		line, err := st.lines.Line(ctx)
+		st.lines.End(st.out)
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
@@ -84,7 +84,7 @@ func (st *state) askClaudeMD(ctx context.Context, dir string) (string, error) {
 // none is recorded, with whether it is known that nestbox made the folder or
 // not: without a record it did if the folder is empty or holds its own text.
 func (st *state) entryPlaceOf(ctx context.Context) (p entryplace.Place, known bool, err error) {
-	v, ok, err := st.rec.get(ctx, entryplace.RowEntryDir)
+	v, ok, err := st.rec.Get(ctx, entryplace.RowEntryDir)
 	if err != nil {
 		return p, false, err
 	}

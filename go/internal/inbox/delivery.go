@@ -259,7 +259,7 @@ func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*vi
 	v := &view{messages: map[string]record{}, ids: map[string]string{}}
 	retry, lost := m.host.Waits()
 	v.in = plan.Input{Now: now, Zone: time.Local, Account: m.c.Facts().Account(),
-		Waits:   plan.Waits{Ack: asking.DeliveryAckWait, Retry: retry, Lost: lost, PassOver: asking.PassOver, Resume: coredecl.ResumeWindow},
+		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Retry: retry, Lost: lost, PassOver: asking.PassOver, Resume: coredecl.ResumeWindow},
 		Folders: map[string]plan.Folder{}, WaitingAfter: keyUnreadWarn.Get(m.c.Settings()),
 		Handing: plan.Handing{Running: m.hand.Running(), Parallel: handover.Parallel}}
 	addresses := map[string]string{}
@@ -518,7 +518,7 @@ func (m *Module) plan(open map[string]claudetext.OpenSession) plan.Plan {
 // writes the lines that are due by then.
 func (m *Module) readRecords() {
 	m.reading = true
-	core.Go(m.c, "inbox.sessions", asking.DeliveryAckWait, m.host.Open,
+	core.Go(m.c, "inbox.sessions", coredecl.DeliveryAckWait, m.host.Open,
 		func(_ context.Context, read func() map[string]claudetext.OpenSession) (map[string]claudetext.OpenSession, error) {
 			return read(), nil
 		},
@@ -578,7 +578,7 @@ func (m *Module) writeLine(l plan.Line) {
 	if l.Kind == plan.KindQuestion {
 		text = question.Line(len(l.What), asking.ID(at))
 	}
-	core.Go(m.c, "inbox.line", asking.DeliveryAckWait, l.Socket, func(ctx context.Context, socket string) (struct{}, error) {
+	core.Go(m.c, "inbox.line", coredecl.DeliveryAckWait, l.Socket, func(ctx context.Context, socket string) (struct{}, error) {
 		return struct{}{}, m.host.Write(ctx, socket, text)
 	}, func(_ struct{}, err error) {
 		if err == nil {

@@ -17,6 +17,10 @@ var (
 	// help or no login status that can be read. A help or a status without what
 	// nestbox needs is none: what a version lacks is found by Find.
 	ErrUnverified = errors.New("Claude Code failed verification")
+	// ErrOtherVersion means that the executable ran and named another version than
+	// the one it was published as, which is a fault of the release. Any other
+	// failed step may be this host's.
+	ErrOtherVersion = errors.New("the executable names another version")
 	// ErrBelowMinimum means the version is below claudecli.MinVersion.
 	ErrBelowMinimum = errors.New("Claude Code version is below the minimum")
 )
@@ -37,7 +41,8 @@ var ServiceOptions = []string{"--name", "--remote-control-session-name-prefix", 
 // service or spending usage: `--version` reports want and want is at least
 // claudecli.MinVersion; `remote-control --help` prints a help; `auth status
 // --json` prints a status (a logged-out one passes: install verifies before its
-// login step). A failed step is ErrUnverified; a run past its limit is
+// login step). A failed step is ErrUnverified, another version ErrOtherVersion as
+// well; a run past its limit is
 // claudecli.ErrNoAnswer only, which is no verdict on the executable. log may be
 // nil.
 func Verify(ctx context.Context, p Program, want claudecli.Version, log *logx.Logger) error {
@@ -52,7 +57,7 @@ func Verify(ctx context.Context, p Program, want claudecli.Version, log *logx.Lo
 		return fail(err)
 	}
 	if v != want {
-		return fail(fmt.Errorf("the executable for %s reports version %s", want, v))
+		return fail(fmt.Errorf("%w: %s, not %s", ErrOtherVersion, v, want))
 	}
 	if v.Less(claudecli.MinVersion) {
 		return fail(fmt.Errorf("%w: %s is below %s", ErrBelowMinimum, v, claudecli.MinVersion))

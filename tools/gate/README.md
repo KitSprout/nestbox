@@ -111,6 +111,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     name and is registered with the core (`Changes().Register` with a `change.Kind` that names it), and what is registered
     is declared; only `run` and `schedule` may be marked reserved, and are neither;
   - kinds of service (`decl.ServiceKind` values): a lowercase name and a non-empty `Doc`;
+  - kinds of version (`decl.VersionKind` values): a lowercase name, a non-empty `Doc`, a `Program` and a `Back`;
   - delivery ways (`decl.DeliveryWay` values): a lowercase name, a non-empty `Doc`, a `Label` and a `Statement`;
   - what an extension can ask for (`decl.ExtensionCapability` values): a lowercase name and a non-empty `Doc`;
   - the contract with extensions (`decl.ProtocolType`, `decl.ItemKind` and `decl.ProtocolError` values): a lowercase
@@ -186,6 +187,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `HandReader` | reader | the recorded id of a session opened by hand |
   | `TalkReader` | reader | a folder's sessions as conversations with the user |
   | `FolderReader` | reader | the folders' short names and paths, and the names the host has had |
+  | `SessionBook` | reader | the name of the next session of a folder, and the record of one that nestbox opened |
+  | `SessionOpener` | reader | a session of a folder, opened in Claude Code's background |
   | `OnlineReader` | reader | the folders that were online when an earlier warden recorded them |
   | `AccountReader` | reader | the accounts the login was read as |
   | `LoginReader` | reader | the login, read again before a query that goes by the account in use |
@@ -239,7 +242,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | Package under `go/internal/` | Uses | Why itself |
   | --- | --- | --- |
   | `app` | `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which looks for an extension with the name of a command, both with no warden there |
-  | `cli/extcmd` | `Layout.ExtensionVersion`, `extension.Credential`, `extension.Data`, `extension.DataAt`, `extension.Get`, `extension.IssueCredential`, `extension.Lock`, `extension.Look`, `extension.Remove`, `extension.SaveSecrets`, `extension.Steps`, `extension.TryLockExtension`, `manifest.Check`, `manifest.CheckPrepared` | adding, setting, updating and removing place the code, move the data and write the secrets by the command line; `extensions check` reads a folder that is not installed |
+  | `cli/apicmd` | `extension.Credential` | `nestbox api` proves with the extension's credential whose request it is |
+  | `cli/extcmd` | `Layout.ExtensionVersion`, `extension.Credential`, `extension.CredentialHash`, `extension.Data`, `extension.DataAt`, `extension.Get`, `extension.IssueCredential`, `extension.Look`, `extension.Steps`, `manifest.Check`, `manifest.CheckPrepared` | adding and updating place the code, move the data and write the secrets by the command line; `extensions check` reads a folder that is not installed |
   | `inbox/convert` | `record.json` | the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there |
   | `setup/purging` | `Layout.ExtensionSecrets`, `Layout.Extensions` | an uninstall that deletes the data |
   <!-- end extension readers table -->
@@ -296,7 +300,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     package whose tests use `coretest`, and any package whose tests import `fakeclaude`, and `fakeclaude` itself (they start the stand-in
     Claude Code as a process, and the time that takes follows the machine's load more than the tests' own work);
     every other package keeps the unit budget;
-  - `app`, which puts all modules together and converts the stored data of each release many times, has 15 s (90 s with
+  - `app`, which puts all modules together and converts the stored data of each release many times, has 20 s (120 s with
     race);
   - one top-level test 1 s without race, unless its doc comment has a line `//gate:slow <reason>`;
   - all selected tests together 90 s without race;

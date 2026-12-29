@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/apicmd"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/clock"
@@ -29,9 +30,7 @@ const (
 
 const (
 	// apiSendWait is how long nestbox api send waits for a warden that is away.
-	//
-	//nestbox:fixed api_send_wait
-	apiSendWait = 60 * time.Second
+	apiSendWait = apicmd.Wait
 	// apiSendRetry is how often it tries meanwhile.
 	apiSendRetry = 2 * time.Second
 )
@@ -108,10 +107,9 @@ func deliver(r *console.Run, name string, folders []string, way, every string, k
 
 // sendingOf is what the menu's answers make of an extension's messages: the
 // credential it has is kept, one without gets a new one.
-func sendingOf(r *console.Run, name string, a extask.Answers, old *extension.Sending) (extension.Sending, error) {
+func sendingOf(r *console.Run, name string, a extask.Answers) (extension.Sending, error) {
 	s := *a.Sending
-	if old != nil && old.Credential != "" && old.Holds(extension.Credential(r.Env.Layout, name)) {
-		s.Credential = old.Credential
+	if s.Credential = extension.CredentialHash(r.Env.Layout, name); s.Credential != "" {
 		return s, nil
 	}
 	var err error
@@ -195,11 +193,11 @@ func deliverAs(r *console.Run, name string, a extask.Answers) *api.Error {
 // setUpMessages writes what was chosen for the messages of an extension just
 // placed, and the folders' delivery lists; "" when all of it was done, else
 // what was not.
-func setUpMessages(r *console.Run, name string, m *manifest.Manifest, a extask.Answers, old *extension.Sending) string {
+func setUpMessages(r *console.Run, name string, m *manifest.Manifest, a extask.Answers) string {
 	if a.Sending == nil {
 		return ""
 	}
-	s, err := sendingOf(r, name, a, old)
+	s, err := sendingOf(r, name, a)
 	if err == nil {
 		err = steps(r).SetSending(name, &s)
 	}

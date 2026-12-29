@@ -122,15 +122,18 @@ func (it listItem) table(asks bool) map[string]any {
 	return t
 }
 
-// ofEvents says whether an item of the first form was for events, and for which: nil
-// for every one.
+// ofEvents says whether an item of the first form brought in events, and which: nil
+// for every one. One that names no kind did, beside the messages.
 func ofEvents(item any) (codes []string, is bool) {
 	t, ok := given(item).(map[string]any)
 	if !ok {
 		return nil, item == "events"
 	}
-	codes = textsOf(t["code"])
-	return codes, codes != nil || slices.Contains(textsOf(t["kind"]), "event")
+	if t["from"] != nil || t["label"] != nil { // an event has neither
+		return nil, false
+	}
+	kinds := textsOf(t["kind"])
+	return textsOf(t["code"]), kinds == nil || slices.Contains(kinds, "event")
 }
 
 // given is an item without its empty lists, which narrowed nothing.

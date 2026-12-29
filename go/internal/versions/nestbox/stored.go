@@ -3,10 +3,11 @@ package nestbox
 import (
 	"maps"
 	"reflect"
+	"time"
 
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/releases"
 	"nestbox/internal/store"
-	"nestbox/internal/versions/choice"
 	"nestbox/internal/versions/items"
 )
 
@@ -21,7 +22,7 @@ func (m *Part) load() error {
 			return err
 		}
 		m.st = state{LastCheck: c.LastCheck, LastSuccess: c.LastSuccess, FailingSince: c.FailingSince,
-			Outcome: items.Former(items.Nestbox, c.Outcome, c.Reason), Found: c.Found, WardenVersion: c.InUse, UpdatedAt: c.InUseSince,
+			Outcome: c.Outcome, Reason: c.Reason, Found: c.Found, WardenVersion: c.InUse, UpdatedAt: c.InUseSince,
 			KeeperWaitSince: c.WaitingSince, PreviousBin: c.Previous, LastSwitch: c.LastSwitch}
 		if w := c.Waits; w != nil {
 			m.st.Waiting, m.st.WaitingMinimum, m.st.WaitingFirst = w.Version, w.Minimum, w.First
@@ -81,10 +82,9 @@ func (m *Part) saveState() {
 func (m *Part) writeState(tx *store.Tx) error {
 	s := m.st
 	c := items.Checks{InUse: s.WardenVersion, InUseSince: s.UpdatedAt, Previous: s.PreviousBin, LastCheck: s.LastCheck, LastSuccess: s.LastSuccess,
-		FailingSince: s.FailingSince, Found: s.Found, WaitingSince: s.KeeperWaitSince, LastSwitch: s.LastSwitch}
-	c.Outcome, c.Reason = items.Outcome(items.Nestbox, s.Outcome)
+		FailingSince: s.FailingSince, Outcome: s.Outcome, Reason: s.Reason, Found: s.Found, WaitingSince: s.KeeperWaitSince, LastSwitch: s.LastSwitch}
 	if s.Waiting != "" {
-		c.Waits = &items.Waiting{Version: s.Waiting, Minimum: s.WaitingMinimum, First: s.WaitingFirst, Reason: choice.ReasonConversion}
+		c.Waits = &items.Waiting{Version: s.Waiting, Minimum: s.WaitingMinimum, First: s.WaitingFirst, Reason: coredecl.ReasonConversion}
 	}
 	if err := m.rows.PutChecks(tx, c); err != nil {
 		return err
@@ -156,6 +156,18 @@ func (m *Part) setVersion(name, st, reason, sha string) {
 		v.SHA, v.PlacedAt = sha, m.c.Now()
 	}
 	m.saveVersion(name)
+}
+
+// setRefused records a release that was refused, with the mark of what the site had for
+// it.
+func (m *Part) setRefused(ref *releases.RefusedError) {
+	v := m.vers[ref.Version]
+	if v == nil {
+		v = &items.Item{}
+		m.vers[ref.Version] = v
+	}
+	v.SHA, v.PlacedAt = ref.Mark, time.Time{}
+	m.setVersion(ref.Version, items.Refused, ref.Reason, "")
 }
 
 // placed records that the version is here and nothing stands against it; sha is

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/textfmt"
 )
@@ -190,8 +191,8 @@ func (t *texter) fields(prefix string, m map[string]any, first, skip []string, s
 			lines = append(lines, line{k, value + read})
 			continue
 		}
-		if k == "nestbox_update" && str(obj(v)["last_outcome"]) == noKeyOutcome {
-			lines = append(lines, line{k, noKeyWords + read})
+		if k == "nestbox_update" && str(obj(v)["last_reason"]) == coredecl.ReasonNoKey {
+			lines = append(lines, line{k, "off: " + strings.TrimPrefix(str(obj(v)["last_text"]), "not checked: ") + read})
 			continue
 		}
 		if on, ok := switchOf(k, v); ok && !on {
@@ -346,13 +347,6 @@ func sessionText(v any, zone *time.Location) string {
 	return s
 }
 
-// A build without a release key does not check for nestbox's updates; its
-// nestbox_update line says so instead of a mode.
-const (
-	noKeyOutcome = "no_key"
-	noKeyWords   = "off: this build has no release key, so no update checks"
-)
-
 // switches are the fields that hold a feature's on/off switch, with how to
 // read it: a boolean field itself, or the member of an object that says it
 // is on, or a mode or destination that turns it off.
@@ -448,10 +442,6 @@ func orElse(s, other string) string {
 	return s
 }
 
-// outcomeWords are the outcomes of an update check as words.
-var outcomeWords = map[string]string{"new_version": "found a new version", "up_to_date": "found no new version",
-	"failed": "failed", "none": "found no new version"}
-
 func (t *texter) objectWords(k string, m map[string]any) string {
 	get := func(name string) string {
 		if v, ok := m[name]; ok && !normal(v) {
@@ -507,17 +497,11 @@ func (t *texter) objectWords(k string, m map[string]any) string {
 		if c := get("channel"); c != "" {
 			s += ", channel " + c
 		}
+		if u := str(m["last_text"]); u != "" {
+			s += "; " + u
+		}
 		if at := get("last_check_at"); at != "" {
 			s += "; last check " + at
-			if o := outcomeWords[str(m["last_outcome"])]; o != "" {
-				s += " " + o
-			}
-		}
-		if w := get("waiting"); w != "" {
-			s += "; waiting: " + w
-			if r := get("rollout"); r != "" {
-				s += " (" + r + ")"
-			}
 		}
 		if m["check_warning"] == true {
 			s += "; checks failing"

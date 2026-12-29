@@ -330,7 +330,7 @@ func (m *Module) clear(folder string, bySelfTest bool, how string) {
 // session of the service sends one that started after the log line.
 func (m *Module) onSignal(s core.Signal) {
 	h := &m.health
-	if s.Folder == "" {
+	if s.Folder == "" || s.Background { // which tells nothing of the service's hooks
 		return
 	}
 	if _, ok := h.ran[s.Session]; !ok && s.Session != "" {

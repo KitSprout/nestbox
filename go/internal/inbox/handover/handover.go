@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest/ack"
 	"nestbox/internal/store"
 )
 
@@ -39,15 +40,8 @@ type Progress struct {
 // after is the progress of an item whose try ended Later or in a Fault, and
 // whether it is given up.
 func after(p Progress, o extension.Outcome, now time.Time) (Progress, bool) {
-	p.Tries++
-	p.Last, p.Result = now, o.Reason
-	if o.End == extension.Fault {
-		p.Faults++
-		p.Next = now.Add(extension.WaitAfter(1))
-		return p, p.Faults > 1
-	}
-	p.Next = now.Add(extension.WaitAfter(p.Tries))
-	return p, false
+	t, over := ack.Tries{Count: p.Tries, Failed: p.Faults}.Item(o.Said(), now)
+	return Progress{Tries: t.Count, Faults: t.Failed, Last: now, Next: t.Next, Result: t.Reason}, over
 }
 
 // Side is what the inbox gives: its messages for extensions.
@@ -160,7 +154,7 @@ func (s *Service) finish(t Task, o extension.Outcome) {
 		log.WarnErr("inbox.handover", logx.Code(err, "db_write"), "the end of a handover could not be recorded", "id", t.ID)
 		// Without its record the item would be tried again at once.
 		s.running[t.Extension] = t.ID
-		s.c.At(now.Add(extension.WaitAfter(1)), core.Act, "handover.unrecorded", func() {
+		s.c.At(now.Add(ack.Wait(1)), core.Act, "handover.unrecorded", func() {
 			delete(s.running, t.Extension)
 			s.side.Look()
 		})

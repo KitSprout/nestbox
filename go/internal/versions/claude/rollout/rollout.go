@@ -7,7 +7,8 @@
 // a person can fix, whose hooks stay silent or that runs limited holds the
 // version instead. Each is judged by a run that began after its switch, never
 // by the one that the switch replaces; a switch that no new run follows is taken
-// back and ordered again. The package only decides: Step takes the stored state and
+// back and ordered again. A service is back once a run of the previous version
+// has taken the place of the one that failed. The package only decides: Step takes the stored state and
 // what the module observed and returns the new state and the effects the
 // module carries out.
 package rollout
@@ -70,6 +71,9 @@ type State struct {
 	Arrived bool `json:"arrived,omitempty"`
 	// Switched are the folders whose services run Version.
 	Switched []string `json:"switched,omitempty"`
+	// Returning are the folders whose return was carried out once, and that have
+	// no new run yet.
+	Returning []Returning `json:"returning,omitempty"`
 	// Delayed are the folders told that their switch waits.
 	Delayed []string `json:"delayed,omitempty"`
 	// Again are the folders whose switch brought no new run and was taken back,
@@ -87,6 +91,16 @@ type State struct {
 	Now bool `json:"now,omitempty"`
 	// By is who asked for this version; nil for one that came by itself.
 	By *switchlog.Asker `json:"by,omitempty"`
+}
+
+// Returning is a folder on its way back to the previous version.
+type Returning struct {
+	Folder string `json:"folder"`
+	// At is when its return was carried out, zero while it is ordered again and
+	// waits for idle.
+	At time.Time `json:"at,omitzero"`
+	// Replaced is the run that the return replaces.
+	Replaced Run `json:"replaced,omitzero"`
 }
 
 // New begins moving the services from previous onto version.
@@ -192,11 +206,7 @@ func Step(s State, o Obs) (State, []Effect) {
 	s = clone(s)
 	var effs []Effect
 	if s.Stage == Back {
-		s.Switched = listedOnly(s.Switched, o)
-		if len(s.Switched) == 0 {
-			return State{}, []Effect{{Kind: Finished, Version: s.Version}}
-		}
-		return s, nil
+		return back(s, o)
 	}
 	if s.Moving != "" {
 		f, listed := o.folder(s.Moving)
@@ -412,10 +422,58 @@ func fail(s State, state, reason string, o Obs) (State, bool, []Effect) {
 func returns(s State, o Obs) []Effect {
 	var effs []Effect
 	for _, name := range s.Switched {
-		f, _ := o.folder(name)
-		effs = append(effs, Effect{Kind: Return, Folder: name, Version: s.Previous, Now: !f.Running})
+		effs = append(effs, returnOf(s, name, o))
 	}
 	return effs
+}
+
+func returnOf(s State, folder string, o Obs) Effect {
+	f, _ := o.folder(folder)
+	return Effect{Kind: Return, Folder: folder, Version: s.Previous, Now: !f.Running}
+}
+
+// back follows the folders on their way back; it is over once each has a run of the
+// previous version. One whose return no new run followed in time, as when no launch
+// spec could be built, is ordered back again: its service still runs, or would start
+// with, the version that failed.
+func back(s State, o Obs) (State, []Effect) {
+	s.Switched, s.Returning = listedOnly(s.Switched, o), returningOnly(s.Returning, o)
+	var effs []Effect
+	left := s.Returning[:0]
+	for _, r := range s.Returning {
+		f, _ := o.folder(r.Folder)
+		switch {
+		case returned(s, r, f):
+			continue
+		case r.At.IsZero() || o.Now.Before(r.At.Add(o.OnlineWait)):
+		case f.Version != s.Version:
+			r.At = o.Now // the service before is still ending, or the new one starts
+		default:
+			r.At = time.Time{}
+			effs = append(effs, returnOf(s, r.Folder, o))
+		}
+		left = append(left, r)
+	}
+	s.Returning = left
+	if len(s.Switched)+len(s.Returning) == 0 {
+		return State{}, []Effect{{Kind: Finished, Version: s.Version}}
+	}
+	return s, effs
+}
+
+// returned reports whether a folder is back: another run than the one replaced came
+// with a spec of another version than the one that failed, whether it runs or has
+// ended. One that is held and does not run takes the version in use at its next
+// start.
+func returned(s State, r Returning, f Folder) bool {
+	if f.Held && !f.Running {
+		return true
+	}
+	run := f.Process
+	if !f.Running {
+		run = f.Run
+	}
+	return f.Version != s.Version && run != (Run{}) && !run.Same(r.Replaced)
 }
 
 // pickAfter picks among the folders whose switch was not taken back before those
@@ -486,17 +544,28 @@ func Applied(s State, kind, folder string, replaced Run, now time.Time) (State, 
 		}
 		return s, true
 	case ReturnApplied:
-		if !slices.Contains(s.Switched, folder) {
+		again := slices.IndexFunc(s.Returning, func(r Returning) bool { return r.Folder == folder && r.At.IsZero() })
+		if again < 0 && !slices.Contains(s.Switched, folder) {
 			return s, false
 		}
-		s.Switched = without(s.Switched, folder)
+		s = Returned(s, folder)
+		s.Returning = append(s.Returning, Returning{Folder: folder, At: now, Replaced: replaced})
 		return s, true
 	}
 	return s, false
 }
 
+// Returned takes a folder out of a way back, as one whose service does not start with
+// the previous version either.
+func Returned(s State, folder string) State {
+	s = clone(s)
+	s.Switched = without(s.Switched, folder)
+	s.Returning = slices.DeleteFunc(s.Returning, func(r Returning) bool { return r.Folder == folder })
+	return s
+}
+
 // Due is when the rollout is to be looked at again with no other change:
-// the end of the judged switch's wait, or when a busy folder's switch has
+// the end of the wait of the judged switch or of a return, or when a busy folder's switch has
 // waited too long. Zero when nothing is due.
 func Due(s State, o Obs) time.Time {
 	var due time.Time
@@ -505,7 +574,15 @@ func Due(s State, o Obs) time.Time {
 			due = t
 		}
 	}
-	if s.Over() || s.Stage == Back {
+	if s.Over() {
+		return due
+	}
+	if s.Stage == Back {
+		for _, r := range s.Returning {
+			if !r.At.IsZero() {
+				at(r.At.Add(o.OnlineWait))
+			}
+		}
 		return due
 	}
 	if s.Moving != "" && !s.At.IsZero() {
@@ -521,7 +598,8 @@ func Due(s State, o Obs) time.Time {
 // run, so no trial is left half-judged: a switch carried out is judged
 // again from now, one only ordered is dropped and the trial starts fresh, a
 // recorded switch the service does not show is taken back, and a rollback
-// orders its returns again.
+// orders its returns again, but for one carried out, whose new run is waited for
+// from now.
 func Resume(s State, o Obs) (State, []Effect) {
 	if s.Over() {
 		return s, nil
@@ -529,8 +607,16 @@ func Resume(s State, o Obs) (State, []Effect) {
 	s = clone(s)
 	var effs []Effect
 	if s.Stage == Back {
-		s.Switched = listedOnly(s.Switched, o)
-		return s, returns(s, o)
+		s.Switched, s.Returning = listedOnly(s.Switched, o), returningOnly(s.Returning, o)
+		effs = returns(s, o)
+		for i, r := range s.Returning {
+			if r.At.IsZero() {
+				effs = append(effs, returnOf(s, r.Folder, o))
+			} else {
+				s.Returning[i].At = o.Now
+			}
+		}
+		return s, effs
 	}
 	for _, name := range slices.Clone(s.Switched) {
 		if f, ok := o.folder(name); ok && f.Version != s.Version {
@@ -564,8 +650,16 @@ func listedOnly(switched []string, o Obs) []string {
 	})
 }
 
+func returningOnly(returning []Returning, o Obs) []Returning {
+	return slices.DeleteFunc(returning, func(r Returning) bool {
+		_, ok := o.folder(r.Folder)
+		return !ok
+	})
+}
+
 func clone(s State) State {
 	s.Switched, s.Delayed, s.Again = slices.Clone(s.Switched), slices.Clone(s.Delayed), slices.Clone(s.Again)
+	s.Returning = slices.Clone(s.Returning)
 	return s
 }
 

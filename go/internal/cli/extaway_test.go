@@ -27,7 +27,7 @@ func TestWithoutTheWardenAnExtensionsCommandsSayWhyAndTheHelpGoesOn(t *testing.T
 	env := demo(t, nil)
 	without := func(err error) console.Env {
 		e := env
-		e.Client = listing{lay: env.Layout, list: err}
+		e.Client = listing{t: t, lay: env.Layout, list: err}
 		return e
 	}
 	for name, c := range map[string]struct {
@@ -72,7 +72,7 @@ func TestWithoutTheWardenAnExtensionsCommandsSayWhyAndTheHelpGoesOn(t *testing.T
 // Where nestbox is not installed there is no extension: a word is as unknown as before.
 func TestWithoutNestboxAWordIsUnknownAndTheHelpNamesNoExtension(t *testing.T) {
 	env := demo(t, nil)
-	env.Client = listing{lay: env.Layout, list: wardenDown(console.CodeNotInstalled)}
+	env.Client = listing{t: t, lay: env.Layout, list: wardenDown(console.CodeNotInstalled)}
 	if code, _, errOut := runDemo(env, "nope"); code != api.ExitUsage || !strings.Contains(errOut, `unknown command "nope"`) {
 		t.Errorf("exit %d %s", code, errOut)
 	}
@@ -85,7 +85,7 @@ func TestWithoutNestboxAWordIsUnknownAndTheHelpNamesNoExtension(t *testing.T) {
 func TestDuringASwitchAnExtensionsCommandNamesIt(t *testing.T) {
 	env := demo(t, nil)
 	coretest.PlantJournal(t, env.Layout, &switchlog.Journal{From: "0.3.0", To: "0.4.0"})
-	env.Client = listing{lay: env.Layout, list: wardenDown("")}
+	env.Client = listing{t: t, lay: env.Layout, list: wardenDown("")}
 	if code, _, errOut := runDemo(env, "demo", "list"); code != api.ExitWardenDown || !strings.Contains(errOut, "0.4.0") {
 		t.Errorf("exit %d %s", code, errOut)
 	}
