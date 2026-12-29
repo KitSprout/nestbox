@@ -414,7 +414,7 @@ func TestEveryDeclaredCommandFormIsRunAndItsOutputKeepsTheRulesOfAllOutputs(t *t
 	began := realClock.Now()
 	s := stageCapture(t)
 	staged := realClock.Now()
-	cap := newCapture(t, s.m)
+	cap := newCapture(t, s.m, s.offset)
 	defer func() {
 		t.Logf("staged in %.1fs, %d command lines run in %.1fs", staged.Sub(began).Seconds(), cap.lines,
 			realClock.Now().Sub(staged).Seconds())
@@ -551,6 +551,8 @@ func setupTestExists(t *testing.T, name string) bool {
 // was staged on it.
 type capStage struct {
 	m *host
+	// offset is that of its zone.
+	offset string
 
 	webDir, docsDir, notesDir string
 	restoreDir, transcript    string
@@ -610,8 +612,9 @@ func stageCapture(t *testing.T) *capStage {
 			t.Fatal(err)
 		}
 	}
-	m, records, session := sessionHostWith(t, plant, noNewClaude(t)...)
-	m.cmdEnv = []string{stagedZone}
+	zone, offset := stagedZone(realClock.Now())
+	m, records, session := sessionHostWith(t, plant, noNewClaude(t, zone)...)
+	m.cmdEnv = []string{"TZ=" + zone}
 	m.waitEntryOnline("online", isOnline)
 	// The first update check is done before any form runs, so every view
 	// shows its outcome.
@@ -622,7 +625,7 @@ func stageCapture(t *testing.T) *capStage {
 	}) {
 		t.Fatalf("the first update check of Claude Code did not end\n%s", m.systemServiceOutput())
 	}
-	s := &capStage{m: m}
+	s := &capStage{m: m, offset: offset}
 	m.termDelay = "0.1"
 	// A window of 120 columns, as a person's terminal often is.
 	m.termEnv = []string{"COLUMNS=120"}
@@ -838,14 +841,13 @@ func (s *capStage) settleRemovals(removed ...string) {
 	}
 }
 
-// noNewClaude is quietClaudeSite and the zone of the host the expected
-// files are written in.
-func noNewClaude(t *testing.T) []string {
+// noNewClaude is quietClaudeSite and the staged host's zone.
+func noNewClaude(t *testing.T, zone string) []string {
 	t.Helper()
 	if _, err := download.Platform(); err != nil {
 		t.Skipf("no Claude Code release for this platform: %v", err)
 	}
-	return append([]string{stagedZone}, quietClaudeSite(t, activeClaude)...)
+	return append([]string{"TZ=" + zone}, quietClaudeSite(t, activeClaude)...)
 }
 
 // quietClaudeSite is the environment of a stand-in Claude Code release site
@@ -876,6 +878,36 @@ func quietClaudeSite(t *testing.T, inUse string) []string {
 		"NESTBOX_TEST_CLAUDE_FINGERPRINT=" + fakerelease.Fingerprint(site.Key)}
 }
 
-// stagedZone is the zone of the host the expected files are written in,
-// given to the system service and to every command.
-const stagedZone = "TZ=Asia/Taipei"
+// The staged host's zone, given to the system service and to every command. The expected
+// files are written in viewZone; the other one lies twelve hours away.
+const (
+	viewZone   = "Asia/Taipei"
+	viewOffset = "+08:00"
+	farZone    = "Etc/GMT+4"
+	farOffset  = "-04:00"
+)
+
+// stagedZone is the one of the two zones in which it is day at now, and its offset: what
+// is done by the hour, the daily backup and the change of the day, then lies hours away
+// from the run.
+func stagedZone(now time.Time) (zone, offset string) {
+	if h := now.UTC().Add(8 * time.Hour).Hour(); h < 6 || h >= 18 {
+		return farZone, farOffset
+	}
+	return viewZone, viewOffset
+}
+
+func TestTheStagedHostRunsByDay(t *testing.T) {
+	at := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	for end := at.Add(24 * time.Hour); at.Before(end); at = at.Add(time.Minute) {
+		zone, offset := stagedZone(at)
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		local := at.In(loc)
+		if h := local.Hour(); h < 6 || h >= 18 || local.Format("-07:00") != offset {
+			t.Fatalf("at %s: %s, offset %s", at.Format(time.RFC3339), local, offset)
+		}
+	}
+}
