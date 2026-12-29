@@ -1,5 +1,5 @@
 $ nestbox inbox
-ID                              STATE      NEXT                    FROM              TO              RECEIVED          SESSION       TEXT
+ID                              STATE      NEXT                    FROM              TO              RECEIVED          SESSION         TEXT
 msg-01M8RDA4M0YAVJ14MAWCZS6W01  unread     next turn               studio/docs/1     studio/git/3    2026-12-28 17:00  studio/git/3
   The page on folders is ready for a look.
 msg-01M8RDA4M0YAVJ14MAWCZS6W02  unread     now                     extension:ci      studio/git/3    2026-12-28 17:00  studio/git/3
@@ -14,7 +14,7 @@ msg-01M8RDA4M0YAVJ14MAWCZS6W06  unread     when open               studio/docs/1
   Which branch is the release on?
 msg-01M8RDA4M0YAVJ14MAWCZS6W07  unread     other account           extension:ci      studio/web/1    2026-12-28 17:00  studio/web/1
   Build 215 is green.
-msg-01M8RDA4M0YAVJ14MAWCZS6W08  unread     needs restart           extension:ci      studio/notes    2026-12-28 17:00  -
+msg-01M8RDA4M0YAVJ14MAWCZS6W08  unread     needs restart           extension:ci      studio/notes/1  2026-12-28 17:00  studio/notes/1
   Build 216 is green.
 msg-01M8RDA4M0YAVJ14MAWCZS6W09  unread     manual                  studio/web/1      studio/git/1    2026-12-28 17:00  studio/git/1
   No hurry with this one.

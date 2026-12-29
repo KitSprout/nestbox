@@ -364,8 +364,8 @@
     "to": "讓對話只能寄給自己的資料夾與入口。"
   },
   "defaults.messaging.scope_pairs/doc": {
-    "en": "The host default of folder.messaging.scope_pairs.",
-    "to": "folder.messaging.scope_pairs 的主機預設值。"
+    "en": "The host default of folder.messaging.scope_pairs and entry.messaging.scope_pairs.",
+    "to": "folder.messaging.scope_pairs 與 entry.messaging.scope_pairs 的主機預設值。"
   },
   "defaults.messaging.scope_pairs/details/1": {
     "en": "Each item is a table with `to`, the folder that may be written to, and `from`, the folder that may write. Without `from` it holds for every folder. The pairs count only where the scope is `folder`.",

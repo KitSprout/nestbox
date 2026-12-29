@@ -40,7 +40,7 @@ func TestTheInboxsScreensPrintTheirExpectedTexts(t *testing.T) {
 		row(5, "unread", "your_answer", "", "studio/git/1", "person:kim", "studio/git", "And the one of the menu?"),
 		row(6, "unread", "when_open", "", "studio/web/2", "studio/docs/1", "studio/web/2", "Which branch is the release on?"),
 		row(7, "unread", "other_account", "", "studio/web/1", "extension:ci", "studio/web/1", "Build 215 is green."),
-		row(8, "unread", "needs_restart", "", "", "extension:ci", "studio/notes", "Build 216 is green."),
+		row(8, "unread", "needs_restart", "", "studio/notes/1", "extension:ci", "studio/notes/1", "Build 216 is green."),
 		row(9, "unread", "manual", "", "studio/git/1", "studio/web/1", "studio/git/1", "No hurry with this one."),
 		row(10, "unread", "retry 2026-12-29T09:05:00Z", "", "", "studio/git/1", "extension:ci", "Run the tests again."),
 		row(11, "unclaimed", "next_turn", "waiting", "studio/web/1", "studio/git/1", "studio/web/1", "This one waits since yesterday."),

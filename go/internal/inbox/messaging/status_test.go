@@ -2,6 +2,7 @@ package messaging
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,6 +28,9 @@ func TestAnEntryOfTheSentStatusHasEveryFieldOfItsForm(t *testing.T) {
 		`"state":"unread","reason":null,"unclaimed":null,"next":{"what":"next_turn"},"session":null,"replies":[],`: func(e *Entry) {
 			e.Next = &extension.Next{What: extension.NextTurn}
 		},
+		`"state":"unread","reason":null,"unclaimed":null,"next":{"what":"automatic"},"session":"box/web/1","replies":[],`: func(e *Entry) {
+			e.Next, e.For, e.Addresses = &extension.Next{What: extension.NextNow}, "s", map[string]string{"s": "box/web/1"}
+		},
 		`"state":"unclaimed","reason":null,"unclaimed":{"reason":"needs_session"},"next":null,"session":null,"replies":[],`: func(e *Entry) {
 			e.State, e.Unclaimed = "unclaimed", &Unclaimed{Reason: "needs_session"}
 		},
@@ -43,5 +47,14 @@ func TestAnEntryOfTheSentStatusHasEveryFieldOfItsForm(t *testing.T) {
 		if got := row(change); got != head+want+tail {
 			t.Errorf("got\n%s\nwant\n%s", got, head+want+tail)
 		}
+	}
+}
+
+func TestRefusalsThatAreLeftOutAreCounted(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
+	got := statusText(StatusReply{Refused: []Refused{{At: at, To: "box/web", Reason: "scope"}}, refused: 6})
+	if !strings.HasSuffix(got, ": scope\n... 5 more refused (a higher limit shows them)\n") {
+		t.Errorf("%q", got)
 	}
 }

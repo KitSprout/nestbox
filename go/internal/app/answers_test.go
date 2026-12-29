@@ -193,7 +193,7 @@ func TestTheStatusNamesAsNotReadOnlyWhatItHolds(t *testing.T) {
 		"keeper.state":           `{"schema":3,"host":"studio","keeper":{"state":"unknown","not_read":["state"]},"not_read":[]}`,
 		"summary":                `{"schema":3,"host":"studio","summary":"online","not_read":[]}`,
 		"folders.folder":         `{"schema":3,"host":"studio","not_read":[],"folders":[{"folder":"unknown","not_read":[]}]}`,
-		"inbox.unclaimed,limits": `{"schema":3,"host":"studio","inbox":null,"not_read":["inbox"],"limits":[{"name":"no_active_notification","text":"nestbox has no channel of its own."}]}`,
+		"inbox.unclaimed,limits": `{"schema":3,"host":"studio","inbox":{"unclaimed":null,"not_read":["unclaimed"]},"not_read":[],"limits":[{"name":"no_active_notification","text":"nestbox has no channel of its own."}]}`,
 	} {
 		if got := strings.TrimSpace(string(answerOf(t, reply, "status", "--json", "--fields", fields))); got != want {
 			t.Errorf("--fields %s:\n%s\nwant\n%s", fields, got, want)

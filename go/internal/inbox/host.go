@@ -131,6 +131,9 @@ func entryOf(c core.Core, tx *store.Tx, r record, v *view, decided map[string]pl
 	e := messaging.Entry{ID: r.ID, Kind: r.Kind, State: r.Shown(), From: form.FromText(r.Message), To: form.ToText(r.Message),
 		CreatedAt: r.CreatedAt, TargetType: r.Target.Type, TargetFolder: r.Target.Folder, TargetSession: target, Excerpt: form.FirstWords(r.Body, inboxTextChars), ChangedAt: r.StateChangedAt, Next: nextOf(d, ok),
 		Session: r.Session, Unclaimed: r.Unclaimed, TargetRemoved: r.TargetRemoved, Remote: r.Remote}
+	if row := rowOf(r); r.State == StateUnread {
+		e.For = row.Session
+	}
 	for _, l := range r.Looked {
 		e.Looked = append(e.Looked, l.Session)
 	}

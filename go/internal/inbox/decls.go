@@ -156,7 +156,7 @@ var (
 		settings.Example("folder", "Let sessions write only to their own folder and the entry."))
 	keyDefaultPairs = settings.Items("defaults.messaging.scope_pairs", []any{}, decl.Host,
 		settings.Confirm(decl.Confirmed), settings.Valid(checkPairs), settings.DefaultText("[]"),
-		settings.Doc("The host default of folder.messaging.scope_pairs."),
+		settings.Doc("The host default of folder.messaging.scope_pairs and entry.messaging.scope_pairs."),
 		settings.Details("Each item is a table with `to`, the folder that may be written to, and `from`, the folder that may "+
 			"write. Without `from` it holds for every folder. The pairs count only where the scope is `folder`."),
 		settings.Example(`'[{from = "web", to = "docs"}]'`, "Let web's sessions also write to docs."))
@@ -408,8 +408,8 @@ func (*Module) Declare(d *decl.Decl) {
 			Details: "A session can write to a folder or to another session on the same host. The message waits here, on " +
 				"disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and " +
 				"`answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no " +
-				"session is certain for it, its session is archived, you put it off at the question, its turn ended early, or its session did not " +
-				"say that it got it; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is " +
+				"session is certain for it, its session is archived, you put it off at the question, its turn ended early, its session did not " +
+				"say that it got it, or no new session could be opened; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is " +
 				"for. TEXT holds its first words; `nestbox inbox read` shows " +
 				"all of it.\n\n" +
 				"NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): " +

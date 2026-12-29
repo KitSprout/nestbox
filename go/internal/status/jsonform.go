@@ -18,7 +18,7 @@ type jsonForm struct {
 	ClaudeCode     claudeForm      `json:"claude_code" doc:"the Claude Code in use"`
 	Keeper         keeperForm      `json:"keeper" doc:"the process that keeps the services running"`
 	Logins         []loginForm     `json:"logins" doc:"the logins in use, as in nestbox login"`
-	Inbox          *inboxForm      `json:"inbox" doc:"the messages that wait in the inbox; null when the nestbox that runs does not give it"`
+	Inbox          inboxForm       `json:"inbox" doc:"the messages that wait in the inbox"`
 	LateReports    *int            `json:"late_reports" doc:"how many extensions did not get their report in time"`
 	LateExtensions []string        `json:"late_report_extensions" doc:"their names"`
 	Extensions     *extensionsForm `json:"extensions" doc:"the installed extensions; null when the nestbox that runs does not give it"`
@@ -64,13 +64,13 @@ type loginForm struct {
 }
 
 type inboxForm struct {
-	Unclaimed  int            `json:"unclaimed" doc:"how many messages nobody has, as nestbox inbox --unclaimed lists them"`
-	Failed     int            `json:"failed" doc:"how many could not be delivered"`
-	Unread     int            `json:"unread" doc:"how many are unread, the unclaimed ones included"`
-	ByReason   map[string]int `json:"unclaimed_by_reason" doc:"how many are unclaimed for each reason, as in nestbox inbox"`
-	PerTarget  map[string]int `json:"unread_per_target" doc:"how many of the unread are for each address"`
-	NoSession  int            `json:"items_without_session" doc:"how many items of the delivery lists bring messages in and name no session, so that what is sent to a folder alone waits"`
-	New        newForm        `json:"new_sessions" doc:"the sessions opened for messages"`
+	Unclaimed  *int           `json:"unclaimed" doc:"how many messages nobody has, as nestbox inbox --unclaimed lists them"`
+	Failed     *int           `json:"failed" doc:"how many could not be delivered"`
+	Unread     *int           `json:"unread" doc:"how many are unread, the unclaimed ones included"`
+	ByReason   map[string]int `json:"unclaimed_by_reason" is:"object of number or null" doc:"how many are unclaimed for each reason, as in nestbox inbox"`
+	PerTarget  map[string]int `json:"unread_per_target" is:"object of number or null" doc:"how many of the unread are for each address"`
+	NoSession  *int           `json:"items_without_session" doc:"how many items of the delivery lists name a session that is archived or gone, and bring nothing in until they name another"`
+	New        *newForm       `json:"new_sessions" doc:"the sessions opened for messages"`
 	SenderOnly *bool          `json:"entry_sender_only" doc:"whether the entry is given only the number of messages and their senders"`
 	Blocked    *blockedForm   `json:"blocked" doc:"the kept content of refused messages, as nestbox blocked lists it"`
 	NotRead    []string       `json:"not_read" doc:"the names of the fields of this object that could not be read"`
@@ -233,22 +233,31 @@ func answer(reply json.RawMessage, _ bool) (any, error) {
 	return out, nil
 }
 
-// ofInbox are the fields of the document that the form has within inbox.
+// inboxFields are what the inbox gives, ofInbox the fields of the document that the form
+// has beside those.
+var inboxFields = []string{"unclaimed", "failed", "unread", "unclaimed_by_reason", "unread_per_target", "items_without_session", "new_sessions"}
+
 var ofInbox = []string{"entry_sender_only", "blocked"}
 
-// inInbox puts them there, with those that could not be read.
+// inInbox puts them there, and names in it what could not be read, all of its own
+// where the inbox could not be read or the nestbox that runs does not give it.
 func inInbox(out map[string]any, notRead []string) []string {
-	if inbox := obj(out["inbox"]); inbox != nil {
-		unread := []string{}
-		for _, name := range ofInbox {
-			inbox[name] = out[name]
-			if slices.Contains(notRead, name) {
-				unread = append(unread, name)
-			}
+	inbox, unread := obj(out["inbox"]), []string{}
+	if inbox == nil {
+		inbox = map[string]any{}
+		for _, name := range inboxFields {
+			inbox[name] = nil
+			unread = append(unread, name)
 		}
-		inbox["not_read"] = unread
 	}
-	return slices.DeleteFunc(notRead, func(name string) bool { return slices.Contains(ofInbox, name) })
+	for _, name := range ofInbox {
+		inbox[name] = out[name]
+		if _, given := out[name]; !given || slices.Contains(notRead, name) {
+			unread = append(unread, name)
+		}
+	}
+	inbox["not_read"], out["inbox"] = unread, inbox
+	return slices.DeleteFunc(notRead, func(name string) bool { return name == "inbox" || slices.Contains(ofInbox, name) })
 }
 
 // known is a section of the document with null for each value that could not

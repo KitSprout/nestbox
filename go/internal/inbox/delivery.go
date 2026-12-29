@@ -702,10 +702,24 @@ func (v *view) shown(r record, d plan.Decision) record {
 	if r.State == StateUnread && d.Next != nil && d.Session != "" {
 		r.Target.Session = v.id(d.Session)
 	}
-	if r.State == StateUnread && r.Unclaimed == nil && d.Unclaimed != "" {
+	if r.State != StateUnread || d.Next == nil && d.Unclaimed == "" {
+		return r
+	}
+	// What the plan finds goes before what was stored, as a session that was archived since.
+	switch {
+	case d.Unclaimed == "":
+		r.Unclaimed = nil
+	case r.Unclaimed == nil || r.Unclaimed.Reason != string(d.Unclaimed):
 		u := form.Unclaimed{Reason: string(d.Unclaimed), Since: r.UnreadSince}
-		if d.Unclaimed == plan.Waiting {
+		switch d.Unclaimed {
+		case plan.Waiting:
 			u.Since = u.Since.Add(v.in.WaitingAfter)
+		case plan.SessionGone:
+			for _, s := range v.in.Sessions {
+				if s.Address == d.Session && s.Stopped.After(u.Since) {
+					u.Since = s.Stopped
+				}
+			}
 		}
 		if d.Session != "" {
 			u.Session = v.id(d.Session)
@@ -728,17 +742,17 @@ var whys = map[plan.Why]string{
 
 // why says more of a message's step than the word for it does; "" for nothing.
 func (v *view) why(d plan.Decision, ok bool) string {
-	if !ok || d.Next == nil {
+	switch {
+	case !ok || d.Next == nil && d.Unclaimed != plan.NeedsSession:
 		return ""
-	}
-	if d.Next.Why != plan.WhyHeld {
+	case d.Next != nil && d.Next.Why != plan.WhyHeld:
 		return whys[d.Next.Why]
 	}
 	list, there := v.in.Lists[d.List]
 	if !there {
 		list = v.in.Default
 	}
-	if d.Item < 0 || d.Item >= len(list.Items) {
+	if d.Item < 0 || d.Item >= len(list.Items) || list.Items[d.Item].Held == "" {
 		return ""
 	}
 	of := "of defaults.deliver"
@@ -746,6 +760,16 @@ func (v *view) why(d plan.Decision, ok bool) string {
 		of = "of the delivery list of " + d.List
 	}
 	return fmt.Sprintf("item %d %s keeps it: %s", d.Item+1, of, list.Items[d.Item].Held)
+}
+
+// givenTo is the session that is just being given the message; "" for none.
+func (v *view) givenTo(id string) string {
+	for _, r := range v.rows {
+		if r.Message == id && r.Kind == plan.KindDelivery && r.Stage == string(plan.Handed) {
+			return r.Receiver
+		}
+	}
+	return ""
 }
 
 // belongs says whether the message is the session's: the one that is certain for it,
@@ -779,7 +803,8 @@ func (v *view) answerTo(r record) *extension.Next {
 		name, _ := extension.Named(r.Target.Address)
 		x.From = items.Sender{Extension: name}
 	case TargetPerson:
-		x.From = items.Sender{Extension: r.Via, Target: r.Target.Address}
+		person, _, _ := strings.Cut(r.Target.Address, "/") // the answer names the person alone
+		x.From = items.Sender{Extension: r.Via, Target: person}
 	default:
 		x.From = items.Sender{Folder: r.Target.Folder}
 	}

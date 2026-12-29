@@ -35,7 +35,7 @@ func inboxWords(m map[string]any) string {
 		out = append(out, fmt.Sprintf("%d %s for a new session", n, plural(n, "message waits", "messages wait")))
 	}
 	if n := count(m["items_without_session"]); n > 0 {
-		out = append(out, fmt.Sprintf("%d delivery %s no session", n, plural(n, "item names", "items name")))
+		out = append(out, fmt.Sprintf("%d delivery %s another session", n, plural(n, "item needs", "items need")))
 	}
 	return strings.Join(out, "; ")
 }

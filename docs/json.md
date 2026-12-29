@@ -1070,14 +1070,14 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `logins[].source` | text | `--verbose` | what told it |
 | `logins[].read_at` | time or null | `--verbose` | when it was read |
 | `logins[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `inbox` | object or null | by default | the messages that wait in the inbox; null when the nestbox that runs does not give it |
-| `inbox.unclaimed` | number | by default | how many messages nobody has, as nestbox inbox --unclaimed lists them |
-| `inbox.failed` | number | by default | how many could not be delivered |
-| `inbox.unread` | number | `--verbose` | how many are unread, the unclaimed ones included |
-| `inbox.unclaimed_by_reason` | object of number | `--verbose` | how many are unclaimed for each reason, as in nestbox inbox |
-| `inbox.unread_per_target` | object of number | `--verbose` | how many of the unread are for each address |
-| `inbox.items_without_session` | number | `--verbose` | how many items of the delivery lists bring messages in and name no session, so that what is sent to a folder alone waits |
-| `inbox.new_sessions` | object | `--verbose` | the sessions opened for messages |
+| `inbox` | object | by default | the messages that wait in the inbox |
+| `inbox.unclaimed` | number or null | by default | how many messages nobody has, as nestbox inbox --unclaimed lists them |
+| `inbox.failed` | number or null | by default | how many could not be delivered |
+| `inbox.unread` | number or null | `--verbose` | how many are unread, the unclaimed ones included |
+| `inbox.unclaimed_by_reason` | object of number or null | `--verbose` | how many are unclaimed for each reason, as in nestbox inbox |
+| `inbox.unread_per_target` | object of number or null | `--verbose` | how many of the unread are for each address |
+| `inbox.items_without_session` | number or null | `--verbose` | how many items of the delivery lists name a session that is archived or gone, and bring nothing in until they name another |
+| `inbox.new_sessions` | object or null | `--verbose` | the sessions opened for messages |
 | `inbox.new_sessions.working` | number | `--verbose` | how many are in the turn of their messages |
 | `inbox.new_sessions.waiting` | number | `--verbose` | how many messages wait until one is opened for them |
 | `inbox.entry_sender_only` | true or false or null | `--verbose` | whether the entry is given only the number of messages and their senders |

@@ -37,7 +37,27 @@
       "not_read": []
     }
   ],
-  "inbox": null,
+  "inbox": {
+    "unclaimed": null,
+    "failed": null,
+    "unread": null,
+    "unclaimed_by_reason": null,
+    "unread_per_target": null,
+    "items_without_session": null,
+    "new_sessions": null,
+    "entry_sender_only": false,
+    "blocked": null,
+    "not_read": [
+      "unclaimed",
+      "failed",
+      "unread",
+      "unclaimed_by_reason",
+      "unread_per_target",
+      "items_without_session",
+      "new_sessions",
+      "blocked"
+    ]
+  },
   "late_reports": 0,
   "late_report_extensions": [],
   "extensions": {
@@ -61,7 +81,6 @@
   "pending_changes": null,
   "not_read": [
     "claude_logs_outside",
-    "inbox",
     "pending_changes",
     "events"
   ],

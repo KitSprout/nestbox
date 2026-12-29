@@ -156,7 +156,7 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 		}
 		row.Next = nextOf(d, ok)
 		rows = append(rows, row)
-		if session != "" && r.State == StateUnread && !isItem(r.Target) && !v.belongs(r, d, session) {
+		if session != "" && r.State == StateUnread && !isItem(r.Target) && !v.belongs(r, d, session) && v.givenTo(r.ID) == "" {
 			others = true
 			if by := lookedBefore(row, session); by != "" {
 				looked = append(looked, row.ID+" by "+by)
@@ -282,18 +282,19 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 		return
 	}
 	var next *extension.Next
-	why := ""
+	why, given := "", ""
 	_ = m.c.Tx(func(tx *store.Tx) error {
 		decided, v, err := m.decisions(tx)
 		if err == nil {
 			d, ok := decided[r.ID]
 			r, next, why = v.shown(r, d), nextOf(d, ok), v.why(d, ok)
+			given = v.givenTo(r.ID)
 		}
 		return err
 	})
-	row := m.withReplies(m.named(rowOf(r)))
+	row := m.withReplies(m.named(listRow(r)))
 	row.Next, row.Why = next, why
-	if session != "" && r.State == StateUnread && !isItem(r.Target) { // else it has the message now
+	if session != "" && r.State == StateUnread && !isItem(r.Target) && given == "" { // else it has the message now
 		var looked []string
 		if by := lookedBefore(row, session); by != "" {
 			looked = []string{by}

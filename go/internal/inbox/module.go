@@ -361,5 +361,5 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 	}
 	working, waiting := v.NewSessions()
 	b.Host("inbox", map[string]any{"unclaimed": unclaimed, "failed": failed, "unread": unread, "unclaimed_by_reason": reasons,
-		"unread_per_target": targets, "items_without_session": v.in.ItemsWithoutSession(), "new_sessions": map[string]any{"working": working, "waiting": waiting}}, "the inbox")
+		"unread_per_target": targets, "items_without_session": v.ItemsWithoutSession(), "new_sessions": map[string]any{"working": working, "waiting": waiting}}, "the inbox")
 }

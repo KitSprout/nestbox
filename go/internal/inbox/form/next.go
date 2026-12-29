@@ -84,7 +84,7 @@ func Below(rows []map[string]json.RawMessage) []string {
 				folders[folderOf(r)] = true
 			}
 			if u != nil && u.Reason == reasonWaiting && r.Next.Action != extension.NextManual {
-				found[reasonWaiting], long = true, u.Since.Sub(r.ChangedAt)
+				found[reasonWaiting], long = true, max(long, u.Since.Sub(r.ChangedAt))
 			}
 		}
 	}

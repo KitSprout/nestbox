@@ -1,6 +1,7 @@
 package messaging
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -84,7 +85,7 @@ type Unclaimed struct {
 // Text says it in words, session naming the session it is about.
 func (u Unclaimed) Text(session string) string {
 	how := unclaimed[u.Reason]
-	if u.Session == "" {
+	if u.Session == "" || session == "" {
 		return how
 	}
 	return how + " (" + session + ")"
@@ -109,7 +110,9 @@ type Entry struct {
 	TargetType, TargetFolder, TargetSession string
 	// Session is the session that has the message, Looked those that looked at it,
 	// Unclaimed why no session gets it by itself any more.
-	Session       string
+	Session string
+	// For is the session that it waits for while nobody has it, or that it was with.
+	For           string
 	Looked        []string
 	Unclaimed     *Unclaimed
 	Replies       []string
@@ -157,6 +160,7 @@ type StatusReply struct {
 	Truncated bool      `json:"truncated"`
 	Rows      []SentRow `json:"rows"`
 	Refused   []Refused `json:"refused"`
+	refused   int       // of all of them
 	entries   []Entry
 }
 
@@ -209,8 +213,8 @@ func (e Entry) row() SentRow {
 	if e.Unclaimed != nil {
 		r.Unclaimed = &SentUnclaimed{e.Unclaimed.Reason}
 	}
-	if e.Session != "" {
-		r.Session = text(e.sessionAddress(e.Session))
+	if of := cmp.Or(e.Session, e.For); of != "" {
+		r.Session = text(e.sessionAddress(of))
 	}
 	for _, id := range e.Replies {
 		r.Replies = append(r.Replies, SentReply{id})
@@ -401,6 +405,9 @@ func deliveryNote(n *extension.Next) string { return " (" + n.Says(time.Local) +
 
 // answerNote says whether an answer comes into the session that sent.
 func answerNote(n *extension.Next, hand bool) string {
+	if n != nil && hand {
+		return " An answer goes to this folder and not into this session: " + n.Says(time.Local) + "."
+	}
 	if n != nil {
 		at := ""
 		if n.At != nil {
@@ -543,14 +550,14 @@ func (s *Service) status(call *core.Call, a StatusArgs, from Sender) {
 			call.FailErr(err)
 			return
 		}
-		reply.Refused = s.refusals(from, since, limit)
+		reply.Refused, reply.refused = s.refusals(from, since, limit)
 	}
 	if call.Tool != "" {
 		call.Reply(statusText(reply))
 		return
 	}
 	reply.Schema, reply.Host = 1, s.c.Host()
-	reply.Rows, reply.Truncated = []SentRow{}, reply.Total > len(reply.entries)
+	reply.Rows, reply.Truncated = []SentRow{}, reply.Total > len(reply.entries) || reply.refused > len(reply.Refused)
 	for _, e := range reply.entries {
 		reply.Rows = append(reply.Rows, e.row())
 	}
@@ -562,23 +569,21 @@ func (s *Service) status(call *core.Call, a StatusArgs, from Sender) {
 
 // refusals are the messages of the sender the inbox refused since a time,
 // read from the events that record them.
-func (s *Service) refusals(from Sender, since time.Time, limit int) []Refused {
+func (s *Service) refusals(from Sender, since time.Time, limit int) (out []Refused, total int) {
 	evs, err := s.c.Events().List(context.Background(), true)
 	if err != nil {
-		return nil
+		return nil, 0
 	}
-	var out []Refused
 	for _, e := range slices.Backward(evs) {
 		who := e.Fields["sender"]
 		if e.Code != rejectedCode || who != from.Address && who != from.ID || e.Started.Before(since) {
 			continue
 		}
-		out = append(out, Refused{At: e.Started, To: e.Fields["target"], Reason: e.Fields["reason"]})
-		if len(out) == limit {
-			break
+		if total++; len(out) < limit {
+			out = append(out, Refused{At: e.Started, To: e.Fields["target"], Reason: e.Fields["reason"]})
 		}
 	}
-	return out
+	return out, total
 }
 
 // statusWords is how many characters of a message the sender's view shows.
@@ -598,10 +603,13 @@ func statusText(r StatusReply) string {
 		fmt.Fprintf(&b, "%s to %s at %s %q: %s\n", e.ID, e.To, e.CreatedAt.Local().Format("2006-01-02 15:04"), string(words), stateText(e))
 	}
 	if more := r.Total - len(r.entries); more > 0 {
-		fmt.Fprintf(&b, "... %d more (limit)\n", more)
+		fmt.Fprintf(&b, "... %d more (a higher limit shows them)\n", more)
 	}
 	for _, x := range r.Refused {
 		fmt.Fprintf(&b, "refused, to %s at %s: %s\n", orNone(x.To), x.At.Local().Format("2006-01-02 15:04"), x.Reason)
+	}
+	if more := r.refused - len(r.Refused); more > 0 {
+		fmt.Fprintf(&b, "... %d more refused (a higher limit shows them)\n", more)
 	}
 	return b.String()
 }

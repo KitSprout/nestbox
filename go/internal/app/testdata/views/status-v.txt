@@ -12,7 +12,7 @@ Host, read <time>
   claude_missing:    a way to agree to Remote Control beforehand; a service asks once, and you answer it in a terminal
   claude_update:     auto, channel latest; last check <time> found no new version
   entry_sender_only: off
-  inbox:             3 unread (studio/web/1 3); 1 delivery item names no session
+  inbox:             3 unread (studio/web/1 3)
   link:              missing: ~/.local/bin/nestbox
   logins:            valid, expiry unknown
   nestbox_update:    off: this build has no release key, so no update checks

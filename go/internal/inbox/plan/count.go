@@ -1,7 +1,5 @@
 package plan
 
-import "nestbox/internal/inbox/items"
-
 // NewSessions is how many new sessions are in the turn of their messages, and how many
 // messages wait until one is opened for them.
 func (p *Planner) NewSessions() (working, waiting int) {
@@ -16,19 +14,19 @@ func (p *Planner) NewSessions() (working, waiting int) {
 	return p.working, waiting
 }
 
-// ItemsWithoutSession is how many items of the delivery lists bring messages in and
-// name no session: what is sent to a folder alone waits all the same.
-func (in Input) ItemsWithoutSession() int {
+// ItemsWithoutSession is how many items of the delivery lists name a session that is
+// archived, gone or never was: they bring nothing in until they name another.
+func (p *Planner) ItemsWithoutSession() int {
 	n := 0
 	count := func(l List) {
 		for _, it := range l.Items {
-			if it.Way != items.Manual && !it.Session.Named() {
+			if it.Session.Address != "" && p.gone(it.Session.Address) {
 				n++
 			}
 		}
 	}
-	count(in.Default)
-	for _, l := range in.Lists {
+	count(p.in.Default)
+	for _, l := range p.in.Lists {
 		count(l)
 	}
 	return n

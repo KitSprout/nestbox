@@ -9,7 +9,7 @@ Host, read 2026-12-31 09:30
   claude_missing:      the lines of a session's debug log about the hooks; a hook of nestbox's that fails in a session is noticed only by its self-test
   claude_update:       auto; waiting: 2.1.353 (canary)
   entry_sender_only:   off
-  inbox:               3 unread (studio/docs/1 1, studio/web 2), 2 unclaimed (needs session 1, put off 1); 1 failed; 1 delivery item names no session
+  inbox:               3 unread (studio/docs/1 1, studio/web 2), 2 unclaimed (needs session 1, put off 1); 1 failed; 1 delivery item needs another session
   late_reports:        count 1, extensions post
   logins:              valid, expiry unknown
 

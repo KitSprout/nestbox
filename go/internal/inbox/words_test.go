@@ -8,10 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
+	"nestbox/internal/extension"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/store"
 )
 
 // listed is what nestbox inbox prints: the JSON of the list with everything, and the
@@ -262,7 +265,7 @@ func TestTheStatusCountsWhatTheListShows(t *testing.T) {
 	w.mustSend("s", "notes/1", "x")
 	w.mustSend("s", "notes", "y")
 	in := w.host("inbox").(map[string]any)
-	if in["unread"] != 2 || in["unclaimed"] != 1 || in["failed"] != 0 || in["items_without_session"] != 1 ||
+	if in["unread"] != 2 || in["unclaimed"] != 1 || in["failed"] != 0 || in["items_without_session"] != 0 ||
 		asJSON(in["unread_per_target"]) != `{"box/notes":1,"box/notes/1":1}` || asJSON(in["unclaimed_by_reason"]) != `{"needs_session":1}` ||
 		asJSON(in["new_sessions"]) != `{"waiting":0,"working":0}` {
 		t.Errorf("%s", asJSON(in))
@@ -286,5 +289,111 @@ func TestAnItemThatIsKeptBackSaysWhyWhereTheMessageIsRead(t *testing.T) {
 	}
 	if r := w.read(plain); r.Next == nil || r.Next.What != "next_turn" || r.Why != "" {
 		t.Errorf("%+v: %q", r.Next, r.Why)
+	}
+}
+
+// A session that was archived goes before what was stored of its message, and since
+// then nobody has it.
+func TestAMessagePutOffWhoseSessionIsArchivedSaysThatItIsGone(t *testing.T) {
+	t.Parallel()
+	w := talking(t, `{way = "ask_first"}`)
+	id := w.mustSend("s", "notes/1", "x")
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`UPDATE inbox_history SET unclaimed = 'put_off', unclaimed_session = 'a', unclaimed_since = ? WHERE msg_id = ?`,
+			w.h.Clock.Now().UnixMilli(), id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if w.why(id) != "put_off" {
+		t.Fatalf("before: %s", w.why(id))
+	}
+	w.h.Advance(5 * time.Hour)
+	w.end("a")
+	r := w.read(id)
+	if r.Unclaimed == nil || r.Unclaimed.Reason != "session_gone" || r.Unclaimed.Session != "a" || !r.Unclaimed.Since.Equal(w.h.Clock.Now()) {
+		t.Errorf("%+v", r.Unclaimed)
+	}
+	if in := asJSON(w.host("inbox").(map[string]any)["unclaimed_by_reason"]); in != `{"session_gone":1}` {
+		t.Errorf("the status: %s", in)
+	}
+}
+
+func TestAnItemWhoseSessionIsNotThereSaysSoWithItsMessageAndInTheStatus(t *testing.T) {
+	t.Parallel()
+	w := talking(t, nextTurn)
+	without := func() any { return w.host("inbox").(map[string]any)["items_without_session"] }
+	if without() != 0 {
+		t.Errorf("an item for each message's own session is counted: %v", without())
+	}
+	w.settings(w.h.Layout.FolderSettings, notes(`{way = "automatic", session = "notes/99"}`))
+	id := w.mustSend("s", "notes", "x")
+	if r := w.read(id); r.Next != nil || !strings.Contains(r.Why, "item 1 of the delivery list of notes") || !strings.Contains(r.Why, "notes/99") {
+		t.Errorf("%+v: %q", r.Next, r.Why)
+	}
+	if without() != 1 {
+		t.Errorf("one that never was: %v", without())
+	}
+	w.settings(w.h.Layout.FolderSettings, notes(`{way = "automatic", session = "notes/2"}`))
+	if without() != 0 {
+		t.Errorf("one that is there: %v", without())
+	}
+	w.end("b")
+	if without() != 1 {
+		t.Errorf("an archived one: %v", without())
+	}
+}
+
+// What a hook has just been handed nobody else can claim, so it is not offered.
+func TestAMessageThatIsBeingGivenIsNotOfferedToAnother(t *testing.T) {
+	t.Parallel()
+	w := talking(t, nextTurn)
+	id := w.mustSend("s", "notes/1", "x")
+	if text := w.text("notes", "a", "UserPromptSubmit"); !strings.Contains(text, id) {
+		t.Fatalf("not given: %q", text)
+	}
+	list, _ := w.tool("notes", "b", inbox.ToolList, inbox.ListArgs{})
+	read, _ := w.tool("notes", "b", inbox.OpRead, inbox.IDArgs{ID: id})
+	lacks(t, list, "Offer the user")
+	lacks(t, read, "Offer the user")
+	contains(t, list, id)
+}
+
+func TestASessionOpenedByHandIsNotToldThatAnAnswerComesInThere(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{folders: toFirst})
+	w.open("a", "notes", "1")
+	w.open("b", "web", "1")
+	raw, _ := json.Marshal(messaging.SendArgs{To: "web", Text: "x"})
+	r := w.h.Call(coretest.HandToolOf("pid:7", "/x/notes"), false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: "inbox_send", Args: raw})
+	var text string
+	w.h.Decode(r, &text)
+	contains(t, text, "An answer goes to this folder and not into this session: it comes in at the user's next turn in its session.")
+	lacks(t, text, "comes in here")
+}
+
+func TestAnAnswerOfAPersonAddressedWithTheirFolderIsForetoldAsItComes(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{keep: true, folders: notes(`{from = "person:amy", way = "next_turn"}`)})
+	w.open("a", "notes", "1")
+	cred := w.inboxExt("relay", true, 0)
+	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
+		t.Fatal(e)
+	}
+	for _, to := range []string{"person:amy", "person:amy/relay"} {
+		text, err := w.send2("notes", "a", to, "x")
+		if err != nil || !strings.Contains(text, "An answer comes in here at the user's next turn.") {
+			t.Errorf("%s: %q %v", to, text, err)
+		}
+	}
+}
+
+func TestWhatHasWaitedForLongIsToldToItsSenderWithoutAnEmptyName(t *testing.T) {
+	t.Parallel()
+	w := talking(t, nextTurn)
+	id := w.mustSend("s", "notes/1", "x")
+	w.h.Advance(25 * time.Hour)
+	if got := w.sent("web", "s", id); !strings.HasSuffix(got, ": unread, unclaimed: waiting for long; it comes in at the user's next turn in its session\n") {
+		t.Errorf("%q", got)
 	}
 }

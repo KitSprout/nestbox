@@ -140,6 +140,9 @@ func (t *Text) Of(data any) (string, error) {
 	}
 	textfmt.ListText{Out: out, Zone: time.Local, Now: t.w.Now(), Home: t.w.Home, Full: t.verbose}.Show(c.List, obj, rows, t.filtered)
 	if more := total - len(rows); more > 0 {
+		if c.List.Below != nil {
+			out.Blank()
+		}
 		out.Line(0, 0, fmt.Sprintf("... %d more (limit takes up to %d)", more, coredecl.ListMaxRows))
 	}
 	below()
