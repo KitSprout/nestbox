@@ -92,11 +92,11 @@ Free disk on the data location's partition is below limits.disk_free_pct; nestbo
 
 ### `extension_name_clash`
 
-A new nestbox version has a top-level word that an installed extension is named. An update that keeps the services running does not switch to it, so that a script's 'nestbox \<name> ...' never runs another command. Where the platform updates nestbox, and after an update that needs all services stopped, nestbox's own command wins; that update names the extension, which then rests. It closes once no extension has such a name, or when a later check no longer finds such a version to take.
+The nestbox in use has a top-level word that an installed extension is named, as after an update that the user asked for: nestbox's own command has the word, and the extension rests with its settings and its data. It closes once no installed extension has such a name.
 
-- Message: `nestbox <version> has a command of its own named <extension>, which an installed extension is named: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.`
-- In status: `<version> waits for <extension>`
-- Module: versions
+- Message: `nestbox has a command of its own named <extension>, which an installed extension is named, so nothing of that extension runs: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.`
+- In status: `nestbox has a command named <extension>`
+- Module: extensions
 
 ### `folder_down`
 
@@ -215,13 +215,14 @@ A nestbox version the host relies on is damaged and could not be repaired yet; n
 
 ### `nestbox_update_waiting`
 
-A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. Where neither the new version nor a release between converts this host's data, the event names the version to install first. It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the older part of nestbox that made the stop necessary has restarted onto the version in use: the next check then takes the new version with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits.
+A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. Where neither the new version nor a release between converts this host's data, the event names the version to install first. It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the older part of nestbox that made the stop necessary has restarted onto the version in use: the next check then takes the new version with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits. A version that has a command named as an installed extension waits too, so that a script's 'nestbox \<name> ...' never runs another command; that notice closes once no such extension is installed, or when a later check finds no such name.
 
 - Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update.`
 - Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update. Extensions that do not run on it rest until they are updated; the command lists them.`
 - Message: `nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first.`
 - Message: `nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first. Extensions that do not run on it rest until they are updated; install names them.`
-- In status: `<version> needs 'nestbox update run'`
+- Message: `nestbox <version> is available and has a command of its own named <extension>, which an installed extension is named: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.`
+- In status: `<version> <waits>`
 - Module: versions
 
 ### `rules_disabled`

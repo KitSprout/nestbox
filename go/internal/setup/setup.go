@@ -247,6 +247,9 @@ type state struct {
 	during, recordsGone bool
 	saidWait            bool      // the wait for a switch was said
 	untaken             time.Time // when a switch that nobody drove was seen first
+	// over is the switch that waits for idle folders and whose place this install's
+	// takes; nil for none.
+	over *waiting
 	// binChanged: this run placed the first version beside a system service
 	// that ran, so a running keeper must restart to run it.
 	binChanged bool

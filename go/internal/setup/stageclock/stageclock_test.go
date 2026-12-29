@@ -14,12 +14,13 @@ func TestAStageHasItsLimit(t *testing.T) {
 		j    switchlog.Journal
 		want time.Duration
 	}{
-		"any":                       {switchlog.Journal{Stage: switchlog.StageBackup}, 20 * time.Minute},
-		"a conversion":              {switchlog.Journal{Stage: switchlog.StageConvert}, 20 * time.Minute},
-		"by way of two releases":    {switchlog.Journal{Stage: switchlog.StageConvert, ByWay: []string{"1", "2"}}, 50 * time.Minute},
-		"the backup before that":    {switchlog.Journal{Stage: switchlog.StageBackup, ByWay: []string{"1", "2"}}, 20 * time.Minute},
-		"a warden on trial":         {switchlog.Journal{Stage: switchlog.StageWarden, Trial: &switchlog.Trial{Seconds: 3600}}, 80 * time.Minute},
-		"the start after the trial": {switchlog.Journal{Stage: switchlog.StageStart, Trial: &switchlog.Trial{Seconds: 3600}}, 20 * time.Minute},
+		"any":                              {switchlog.Journal{Stage: switchlog.StageBackup}, 20 * time.Minute},
+		"a conversion":                     {switchlog.Journal{Stage: switchlog.StageConvert}, 20 * time.Minute},
+		"by way of two releases":           {switchlog.Journal{Stage: switchlog.StageConvert, ByWay: []string{"1", "2"}}, 50 * time.Minute},
+		"the backup before that":           {switchlog.Journal{Stage: switchlog.StageBackup, ByWay: []string{"1", "2"}}, 20 * time.Minute},
+		"a warden on trial":                {switchlog.Journal{Stage: switchlog.StageWarden, Trial: &switchlog.Trial{Seconds: 3600}}, 80 * time.Minute},
+		"the keeper of an update on trial": {switchlog.Journal{Stage: switchlog.StageStart, Caller: switchlog.CallerAutomatic, Trial: &switchlog.Trial{Seconds: 3600}}, 80 * time.Minute},
+		"the start after the trial":        {switchlog.Journal{Stage: switchlog.StageStart, Trial: &switchlog.Trial{Seconds: 3600}}, 20 * time.Minute},
 	} {
 		var clk Clock
 		if _, over := clk.Over(&c.j, now); over {
