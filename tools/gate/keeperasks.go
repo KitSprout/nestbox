@@ -44,7 +44,8 @@ var defaultKeeperAsks = []keeperAsk{
 // toKeeper are the types of the messages that ask the keeper for something, by their
 // constants in ipc.
 var toKeeper = set("TypeSetState", "TypeStart", "TypeStop", "TypeRestart", "TypeGetOutput", "TypeHealth", "TypeLogDebug",
-	"TypeUpgradeWarden", "TypeUpgradeKeeper", "TypeWardenEnding", "TypeSwitch", "TypeSwitchCanary", "TypeChannelIn")
+	"TypeUpgradeWarden", "TypeUpgradeKeeper", "TypeWardenEnding", "TypeSwitch", "TypeSwitchCanary", "TypeSwitchProceed",
+	"TypeChannelIn")
 
 // fromKeeper are those of the messages that ask it for nothing: its own, and the hello
 // that both sides say. A type of ipc that is in neither list fails, so that a new one is

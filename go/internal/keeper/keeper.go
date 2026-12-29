@@ -138,7 +138,7 @@ type keeper struct {
 	shuttingDown bool
 	up           upgrade                    // a warden upgrade in progress (upgrade.go)
 	own          *statefile.KnownGoodWarden // the keeper's own executable as a warden, resolved once (ownWarden)
-	healthFrom   time.Time                  // a new keeper on trial: its first health answered (keepertrial.go)
+	healthFrom   time.Time                  // a new keeper on trial, by either way: its first health answered (keepertrial.go, switchrolling.go)
 	replace      *keeperReplace             // an accepted upgrade_keeper, for the loop (keepertrial.go)
 	// healthAnswered is set once a health request has been answered; the
 	// keeper trial's watchdog reads it from its own goroutine (keepertrial.go).
@@ -694,6 +694,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 		// Marked before the reply goes: the watchdog may run as soon as the
 		// warden has the reply.
 		k.healthAnswered.Store(true)
+		k.keepsAnswering()
 		k.write(ipc.Message{Type: ipc.TypeHealthReply, ID: m.ID, CID: m.CID, Version: k.cfg.Version, Services: services,
 			KnownGoodWarden: k.knownGoodVersion(), KeeperTrial: k.keeperTrialInfo(), WardenTrialEnds: k.wardenTrialEnds()})
 	case ipc.TypeLogDebug:
@@ -711,6 +712,8 @@ func (k *keeper) onWardenMessage(b []byte) {
 		k.onSwitch(m, ack)
 	case ipc.TypeSwitchCanary:
 		k.onSwitchCanary(m, ack)
+	case ipc.TypeSwitchProceed:
+		k.onSwitchProceed(m, ack)
 	case ipc.TypeWardenEnding:
 		k.up.askedEnd = true
 		ack(nil)

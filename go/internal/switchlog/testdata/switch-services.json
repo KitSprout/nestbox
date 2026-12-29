@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "sw-20270302T141007Z-0.5.1",
+  "caller": "automatic",
+  "kind": "rolling",
+  "from": "0.5.0",
+  "to": "0.5.1",
+  "stage": "services",
+  "since": {
+    "services": "2027-03-02T14:13:19Z",
+    "warden": "2027-03-02T14:10:07Z"
+  },
+  "on_failure": "return",
+  "trial": {
+    "seconds": 120
+  },
+  "canary": {
+    "folder": "web",
+    "ok": true
+  },
+  "waiting_for": {
+    "what": "idle"
+  },
+  "driver": {
+    "pid": 812,
+    "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2291"
+  }
+}
