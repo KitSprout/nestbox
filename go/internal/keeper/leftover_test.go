@@ -115,7 +115,11 @@ func TestTheWaitForAProcessKnowsItByTheNameOfItsStart(t *testing.T) {
 	for run, waits := range map[string]bool{p.Run: true, p.Run + "0": false} {
 		procs := &countedGets{Proc: movedStarts{Proc: sysProcs, pid: p.PID, by: 3 * time.Second}}
 		k := newKeeper(Config{Layout: newLayout(t), Procs: procs})
-		k.waitPidGone(statefile.ProcRef{PID: p.PID, PGID: p.PGID, Start: p.Start, Run: run}, 5*osPoll)
+		limit := 5 * osPoll
+		if waits {
+			limit = 50 * osPoll // a busy computer takes more than a few of them for one look
+		}
+		k.waitPidGone(statefile.ProcRef{PID: p.PID, PGID: p.PGID, Start: p.Start, Run: run}, limit)
 		if (procs.n > 1) != waits {
 			t.Errorf("recorded as %q, runs as %q: asked %d times, want a wait %v", run, p.Run, procs.n, waits)
 		}

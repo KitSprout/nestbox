@@ -120,7 +120,12 @@ func driverPipe(stdin *os.File) (*os.File, error) {
 	if err != nil || fi.Mode()&(fs.ModeNamedPipe|fs.ModeSocket) == 0 {
 		return nil, errors.New(switchUsage)
 	}
+	syscall.ForkLock.RLock() // no program that is started meanwhile inherits it
 	fd, err := syscall.Dup(int(stdin.Fd()))
+	if err == nil {
+		syscall.CloseOnExec(fd)
+	}
+	syscall.ForkLock.RUnlock()
 	if err != nil {
 		return nil, err
 	}
