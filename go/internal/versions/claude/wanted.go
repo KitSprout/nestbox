@@ -109,17 +109,27 @@ func (m *Part) wantedLook() {
 func (m *Part) whileTrying() {
 	why := m.failedNow()
 	if why == "" {
-		why = m.cannotTry()
-	}
-	if why == "" && rollout.Stuck(m.ro, m.observe()) {
-		why = m.ro.Version + " cannot be tried now, since " + strings.Join(m.ro.Again, ", ") + " could not be restarted"
-	}
-	if why == "" && m.outageLasts() {
-		why = m.ro.Version + " cannot be tried now, since nothing can be reached from this host"
+		why = m.Stuck()
 	}
 	if why != "" {
 		m.tellWanted(why)
 	}
+}
+
+// Stuck says why the version being tried gets no verdict for now, which may take days; ""
+// where none is tried or nothing stands against it.
+func (m *Part) Stuck() string {
+	switch {
+	case m.ro.Over() || m.ro.Stage == rollout.Back:
+		return ""
+	case m.cannotTry() != "":
+		return m.cannotTry()
+	case rollout.Stuck(m.ro, m.observe()):
+		return m.ro.Version + " cannot be tried now, since " + strings.Join(m.ro.Again, ", ") + " could not be restarted"
+	case m.outageLasts():
+		return m.ro.Version + " cannot be tried now, since nothing can be reached from this host"
+	}
+	return ""
 }
 
 // failedNow says that the version being tried has failed; "" while it has not.

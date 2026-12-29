@@ -425,7 +425,7 @@ func TestCtrlCDuringTheSwitchEndsTheCommandAlone(t *testing.T) {
 		sigs := make(chan os.Signal, 1)
 		u := &updates{warden: w, now: nowAnswer, versions: []api.VersionForm{versionsAt("0.4.1", "2.1.358", nil)}, steps: []func() (api.Response, error){is(`{"seq":3,"state":"going","to":"0.5.0","switch":"sw-2","begun":true}`), func() (api.Response, error) {
 			writes(t, map[int]*switchlog.Journal{1: switchAt(switchlog.KindRolling, rolling[:4]...)})(w.h.Layout, 1)
-			time.AfterFunc(0, func() { sigs <- sig })
+			sigs <- sig
 			return is(started)()
 		}}}
 		clk, stop := clocktest.PumpedWith(1)
@@ -613,5 +613,55 @@ func TestUpdateRunJoinsAnUpdateByItself(t *testing.T) {
 	res, _ = runOf{before: earlier, steps: []func() (api.Response, error){is(going), is(going), gone, gone, is(`{"seq":3,"state":"ended","to":"0.5.0","outcome":"failed","code":"no_space","error":"It is full."}`)}}.run(t)
 	if res.err != "error: it is full\n" {
 		t.Errorf("beside the journal of an earlier try: %+v", res)
+	}
+}
+
+// A switch of Claude Code that was asked for is followed by its journal too, but not for as
+// long as no folder can try the version.
+func TestUpdateRunFollowsClaudeCodeToItsEnd(t *testing.T) {
+	const from, to = "2.1.358", "2.1.400"
+	of := func(id, outcome, code, detail string, through ...string) *switchlog.Journal {
+		j := &switchlog.Journal{ID: id, Caller: switchlog.CallerUpdate, Kind: switchlog.KindClaude, Claude: &switchlog.Claude{From: from, To: to}, OnFailure: switchlog.OnFailureReturn}
+		for _, s := range through {
+			j.Begin(s, time.Unix(1_800_000_000, 0))
+		}
+		if outcome != "" {
+			withEnd(j, outcome, code, detail)
+		}
+		return j
+	}
+	byItself := of("sw-c", "", "", "", "canary")
+	byItself.Caller = switchlog.CallerAutomatic
+	const tried, others = "Trying Claude Code 2.1.400 in one folder first...\n", "Restarting the other services on Claude Code 2.1.400...\n"
+	for name, c := range map[string]struct {
+		journal *switchlog.Journal
+		stuck   string
+		out     string // after nestbox's own result
+		err     string
+		outcome string
+	}{
+		"done":       {of("sw-c", "done", "", "", "canary", "rollout"), "", tried + others + "Claude Code is updated from 2.1.358 to 2.1.400.\n", "", "done"},
+		"went back":  {of("sw-c", "returned", "start_failed", "", "canary", "rollback"), "", tried + "Taking Claude Code 2.1.400 back...\n", "claude Code was not updated to 2.1.400 (rollback): start failed. 2.1.358 runs again", "returned"},
+		"held":       {of("sw-c", "", "", "", "canary"), to + " cannot be tried now, since web is held (login_invalid)", tried, "claude Code: 2.1.400 cannot be tried now, since web is held (login_invalid); it goes on by itself once it can", "switching"},
+		"for ever":   {of("sw-c", "", "", "", "canary"), "", tried, "claude Code 2.1.400: canary has taken 20m by now; 'nestbox version' shows how it stands", "switching"},
+		"by itself":  {byItself, "", upToDate, "", "up_to_date"},
+		"one before": {of("sw-0", "done", "", "", "canary"), "", upToDate, "", "up_to_date"},
+	} {
+		o := runOf{alone: true, steps: []func() (api.Response, error){is(`{"seq":2,"state":"none","claude_stuck":"` + c.stuck + `"}`)}, before: func(l layout.Layout) {
+			writes(t, map[int]*switchlog.Journal{1: of("sw-0", "done", "", "", "canary")})(l, 1)
+		}, journal: writes(t, map[int]*switchlog.Journal{1: c.journal})}
+		res, _ := o.run(t)
+		want, code := "", 0
+		if c.err != "" {
+			want, code = "error: "+c.err+"\n", 1
+		}
+		if res.code != code || !strings.EqualFold(res.err, want) || res.out != said+"nestbox 0.4.1 is up to date.\n"+c.out {
+			t.Errorf("%s: %+v", name, res)
+		}
+		o.args = []string{"--json"}
+		res, _ = o.run(t)
+		if u := answerOf(t, res); res.code != code || u.Outcome != "up_to_date" || u.ClaudeCode.Outcome != c.outcome || u.ClaudeCode.From != from {
+			t.Errorf("%s, as JSON: %+v", name, u)
+		}
 	}
 }

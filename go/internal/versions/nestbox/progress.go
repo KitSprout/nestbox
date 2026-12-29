@@ -56,6 +56,8 @@ type Progress struct {
 	Stage   string `json:"stage"` // of the switch, in which it failed; "" before the first
 	// ClaudeChecking: Claude Code is still being checked, or a version of it fetched.
 	ClaudeChecking bool `json:"claude_checking"`
+	// ClaudeStuck is why the version of it that is being tried gets no verdict for now.
+	ClaudeStuck string `json:"claude_stuck"`
 }
 
 // CancelReply says whether the update was cancelled; false when a service

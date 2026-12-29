@@ -62,6 +62,7 @@ type updateProgress struct {
 	Error          string                `json:"error"`
 	Stage          string                `json:"stage"`
 	ClaudeChecking bool                  `json:"claude_checking"`
+	ClaudeStuck    string                `json:"claude_stuck"`
 }
 
 // How the update ended, beside the outcomes of a switch.
@@ -661,6 +662,9 @@ func (f *updateFollower) claude() (failure string) {
 			return ""
 		}
 	}
+	if failure, followed := f.claudeSwitch(); followed {
+		return failure
+	}
 	now, ok := f.versions()
 	k := now.ClaudeCode
 	if !ok || k == nil || k.Version == "" {
@@ -703,6 +707,92 @@ func (f *updateFollower) answer(exit int) int {
 		return shown
 	}
 	return exit
+}
+
+// claudeBegins are the lines with which a stage of a switch of Claude Code begins, in their
+// order.
+var claudeBegins = []struct{ stage, text string }{
+	{"canary", "Trying Claude Code %s in one folder first..."},
+	{"rollout", "Restarting the other services on Claude Code %s..."},
+	{"rollback", "Taking Claude Code %s back..."},
+}
+
+// claudeSwitch follows the switch of Claude Code that was asked for, by its journal, until
+// it has ended or the version cannot be tried for now; it then goes on by itself. followed is
+// false where the journal has none.
+func (f *updateFollower) claudeSwitch() (failure string, followed bool) {
+	j := f.journal()
+	if j == nil || j.Kind != switchlog.KindClaude || j.Caller != switchlog.CallerUpdate || j.Claude == nil || j.Result != nil && j.ID == f.before {
+		return "", false
+	}
+	id, c, clk := j.ID, &f.result.ClaudeCode, f.r.Env.Clock
+	c.From, c.To, c.Outcome = j.Claude.From, j.Claude.To, api.OutcomeSwitching
+	seen, answered := clk.Now(), clk.Now()
+	var stage stages.Clock
+	for {
+		now := clk.Now()
+		if j = f.journal(); j == nil || j.ID != id || j.Claude == nil {
+			if now.Sub(seen) >= f.scaled(followAgain) { // one of nestbox has taken its place
+				return "", true
+			}
+		} else {
+			seen = now
+			for _, b := range claudeBegins {
+				if _, begun := j.Since[b.stage]; begun {
+					f.tell(fmt.Sprintf(b.text, j.Claude.To))
+				}
+			}
+			if j.Result != nil {
+				return f.claudeEnded(j), true
+			}
+			if limit, over := stage.Over(j, now); over {
+				return fmt.Sprintf("Claude Code %s: %s has taken %s by now; 'nestbox version' shows how it stands.", j.Claude.To, j.Stage, textfmt.Span(limit)), true
+			}
+			var p updateProgress
+			if resp, err := f.call(opUpdateFollow, map[string]int{"after": -1}); err != nil {
+				if now.Sub(answered) >= f.scaled(followAway) {
+					return "Claude Code " + j.Claude.To + ": nestbox does not answer; 'nestbox version' shows how it stands.", true
+				}
+			} else if answered = now; resp.OK && resp.DecodeData(&p) == nil && p.ClaudeStuck != "" {
+				return "Claude Code: " + strings.TrimSuffix(p.ClaudeStuck, ".") + ". It goes on by itself once it can.", true
+			}
+		}
+		poll := clk.NewTimer(f.scaled(followPoll))
+		select {
+		case <-poll.C():
+		case <-f.r.Sig:
+			poll.Stop()
+			f.tell("The update of Claude Code goes on without this command.")
+			return "", true
+		}
+	}
+}
+
+// claudeEnded says how the switch of Claude Code went, and gives a failure back.
+func (f *updateFollower) claudeEnded(j *switchlog.Journal) (failure string) {
+	r, v := j.Result, j.Claude
+	f.result.ClaudeCode.Outcome = r.Outcome
+	if r.Outcome == switchlog.OutcomeDone {
+		text := fmt.Sprintf("Claude Code is updated from %s to %s.", v.From, v.To)
+		f.result.Message = strings.TrimSpace(f.result.Message + " " + text)
+		f.tell(text)
+		return ""
+	}
+	why := strings.TrimRight(r.Detail, ". \n")
+	if why == "" {
+		why = strings.ReplaceAll(r.Code, "_", " ")
+	}
+	text := fmt.Sprintf("Claude Code was not updated to %s (%s)", v.To, r.Stage)
+	if why != "" {
+		text += ": " + why
+	}
+	if v.From == "" {
+		return text + "."
+	}
+	if r.Outcome == switchlog.OutcomeReturned {
+		return text + ". " + v.From + " runs again."
+	}
+	return text + ". " + v.From + " runs on."
 }
 
 func orCode(code string) string {

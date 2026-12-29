@@ -140,12 +140,15 @@ func TestAVersionNoFolderCanTryIsToldAsThat(t *testing.T) {
 	e = newEnv(t, setup{world: func(w *world) { w.update = "claude = \"off\"\n" }})
 	e.publish(newV)
 	got = e.ask(newV)
+	if why := e.m.Stuck(); why != "" {
+		t.Errorf("before anything is held: %q", why)
+	}
 	for _, f := range []string{"a", "b", core.EntryFolder} {
 		e.w.c.Services().Hold(ipc.Folder(f), "login_invalid")
 	}
 	e.Settle()
 	e.Advance(2 * api.OnlineWait)
-	if len(*got) != 2 || !strings.Contains((*got)[1], "held (login_invalid)") {
+	if len(*got) != 2 || !strings.Contains((*got)[1], "held (login_invalid)") || !strings.Contains(e.m.Stuck(), "held (login_invalid)") {
 		t.Errorf("held while it is tried: %q", *got)
 	}
 }

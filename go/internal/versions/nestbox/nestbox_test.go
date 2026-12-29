@@ -74,6 +74,8 @@ func (w *world) WantNone() { w.wanted = nil }
 
 func (w *world) Checking() bool { return w.checking }
 
+func (w *world) Stuck() string { return "" }
+
 // alone is the module of the versions with this part of it only.
 type alone struct {
 	*Part

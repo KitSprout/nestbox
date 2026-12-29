@@ -131,7 +131,7 @@ func (m *Part) progress() Progress {
 	case m.st.Standing && m.st.Opts.Now: // it goes on at the keeper's hello
 		p = Progress{State: runChecking, Begun: true, To: m.st.Forced}
 	}
-	p.ClaudeChecking = m.claude.Checking()
+	p.ClaudeChecking, p.ClaudeStuck = m.claude.Checking(), m.claude.Stuck()
 	p.Lines = append([]string{}, p.Lines...)
 	p.Extensions = append([]switchlog.Extension{}, p.Extensions...)
 	p.Interrupts = append([]string{}, p.Interrupts...)
