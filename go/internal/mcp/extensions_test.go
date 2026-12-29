@@ -302,7 +302,9 @@ func TestAnExtensionsProgramRunsInTheFolderASessionOpenedByHandIsInNow(t *testin
 		t.Fatal(err)
 	}
 	dir := now
-	fakeWarden(t, lay, func(api.Request) (api.Response, bool) { return ok(t, extension.CallerReply{Folder: "web", Dir: dir}), true })
+	fakeWarden(t, lay, func(api.Request) (api.Response, bool) {
+		return ok(t, extension.CallerReply{Folder: "web", Dir: dir}), true
+	})
 	k := startTalk(t, lay, clock.Real())
 	if text, isError := k.call("ext_demo_where", `{}`); isError || !strings.Contains(text, `"text":"`+now+`\n"`) {
 		t.Errorf("by hand: %s, want %s", text, now)
