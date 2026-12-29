@@ -2,6 +2,9 @@ package sessions_test
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -132,5 +135,30 @@ func TestAServicesSessionLeftWithoutItsServiceIsNoneOpenedByHand(t *testing.T) {
 	w.claudeAt(701, w.Clock.Now().Add(time.Hour))
 	if id, r := w.whoamiByHand("pid:701", "/srv/web"); !r.OK || plain(id.Folder) != "web" {
 		t.Errorf("another process: %+v %+v", id, r.Error)
+	}
+}
+
+// A session opened with nestbox claude tells nothing by hooks: its row has the context and
+// the model of its transcript as they are at each look, and no activity.
+func TestTheListReadsTheContextOfASessionOpenedByHandAnewEachTime(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.356", nil)
+	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1"})
+	w.claudeAt(900, coretest.Start)
+	dir := filepath.Join(w.Layout.ConfigDir, "projects", "-srv-web")
+	path := filepath.Join(dir, "local-1.jsonl")
+	if l := w.list(true); len(l) != 1 || l[0].Context != nil || l[0].Model != "" {
+		t.Fatalf("before a transcript is there: %+v", l)
+	}
+	if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(path, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	for turn, tokens := range []int64{1200, 5000} {
+		appendLines(t, path, replyLine("claude-opus-5", w.Clock.Now(), 200, 0, tokens-200, ""))
+		l := w.list(true)
+		if len(l) != 1 || l[0].Model != "claude-opus-5" || l[0].Context == nil || l[0].Context.UsedTokens != tokens || l[0].Activity != "" || l[0].Folder != "web" {
+			t.Errorf("after turn %d: %+v", turn+1, l)
+		}
+		w.Advance(time.Minute)
 	}
 }

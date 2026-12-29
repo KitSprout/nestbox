@@ -2,8 +2,6 @@ package status
 
 import (
 	"fmt"
-	"os"
-	"slices"
 	"strconv"
 	"time"
 
@@ -11,7 +9,6 @@ import (
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
-	"nestbox/internal/textfmt"
 )
 
 // rowsField is the member of a host's field that has the rows of services
@@ -90,60 +87,41 @@ func orNil(s string) any {
 }
 
 // serviceTables writes a block for each field of the host that has a row of a
-// service.
-func (t *texter) serviceTables(host map[string]any) {
-	for _, field := range shownInBlocks(host) {
-		rows := rowsOf(host[field])
-		table := make([][]string, 0, len(rows))
-		for _, x := range rows {
+// service; one without any is a value at its normal state, counted like the others.
+func (t *texter) serviceTables() {
+	for _, field := range orderedKeys(t.doc.Host, nil) {
+		in := obj(t.doc.Host[field])
+		path := field + "." + rowsField
+		rows, given := in[rowsField]
+		switch {
+		case !given:
+			continue
+		case unread(in, rowsField):
+			t.out.Blank()
+			t.out.Line(0, 2, "Services of "+field+": "+t.silent(path))
+			continue
+		case len(list(rows)) == 0:
+			t.left++
+			continue
+		}
+		table := make([][]string, 0, len(list(rows)))
+		note, oldest := "", time.Time{}
+		for _, x := range list(rows) {
 			r := obj(x)
-			log := str(r["log"])
-			if home, err := os.UserHomeDir(); err == nil {
-				log = textfmt.HomePath(log, home)
+			own := path + "." + str(r["name"]) + "."
+			for _, k := range []string{"memory_mb", "logs_mb"} {
+				if n, at := t.readNote(own+k), t.doc.Sources[own+k].ReadAt; n != "" && (note == "" || at.Before(oldest)) {
+					note, oldest = n, at
+				}
 			}
 			table = append(table, []string{str(r["name"]), str(r["state"]), strconv.Itoa(count(r["restarts"])),
-				megabytes(r, "memory_mb"), megabytes(r, "logs_mb"), log})
+				megabytes(r, "memory_mb"), megabytes(r, "logs_mb"), homePath(str(r["log"]))})
 		}
 		t.out.Blank()
-		t.out.Heading("Services of " + field + t.rowsRead(field, rows))
+		t.out.Heading("Services of " + field + note)
 		t.out.GridKeys([]string{"NAME", "STATE", "RESTARTS", "MEMORY", "LOGS", "LOG"}, table, 0, 5)
 	}
 }
-
-// rowsRead is ", read <time>" for rows of which a figure was read well before the
-// status was made, by the oldest.
-func (t *texter) rowsRead(field string, rows []any) string {
-	note, oldest := "", time.Time{}
-	for _, x := range rows {
-		prefix := "host." + field + "." + rowsField + "." + str(obj(x)["name"])
-		for _, k := range []string{"memory_mb", "logs_mb"} {
-			at := t.doc.Sources[prefix+"."+k].ReadAt
-			if n := t.readNote(prefix, k, t.doc.Host["observed_at"]); n != "" && (note == "" || at.Before(oldest)) {
-				note, oldest = n, at
-			}
-		}
-	}
-	return note
-}
-
-// serviceFields are the fields of the host that have the rows of services.
-func serviceFields(host map[string]any) []string {
-	var out []string
-	for _, k := range orderedKeys(host, nil) {
-		if _, ok := obj(jsonShape(host[k]))[rowsField].([]any); ok {
-			out = append(out, k)
-		}
-	}
-	return out
-}
-
-// shownInBlocks are those of them that have a row, each shown in a block of its own;
-// one without any is a value at its normal state, counted like the others.
-func shownInBlocks(host map[string]any) []string {
-	return slices.DeleteFunc(serviceFields(host), func(field string) bool { return len(rowsOf(host[field])) == 0 })
-}
-
-func rowsOf(v any) []any { return list(obj(jsonShape(v))[rowsField]) }
 
 func megabytes(row map[string]any, field string) string {
 	switch {

@@ -35,7 +35,7 @@ func TestTheSystemServiceStartsTheWardenAndStatusAnswersInTextJSONAndTheStatusFi
 		strings.Contains(text.stdout+text.stderr, "more:") {
 		t.Errorf("status in text:\n%s", text)
 	}
-	if full := m.command("status", "-v"); full.code != 0 || !strings.Contains(full.stdout, "keeper") {
+	if full := m.command("status", "-v"); full.code != 0 || !strings.Contains(full.stdout, "Keeper") {
 		t.Errorf("the full status in text:\n%s", full)
 	}
 

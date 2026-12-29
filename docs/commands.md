@@ -1144,7 +1144,7 @@ $ nestbox sessions --folder notes --since 7d
 $ nestbox sessions --all --title release
 ```
 
-### `nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>]`
+### `nestbox sessions history [<address-or-id>] [--folder <name>] [--since <time>] [--until <time>] [-v]`
 
 List the sessions history, newest first; 50 rows unless --limit says otherwise. A row is written when a session's turns, context, state, title or model changed since its last row; CACHE is the time its prompt cache had left at the row's time.
 
@@ -1154,13 +1154,14 @@ nestbox looks at the active sessions every `sessions.history_interval`; what cha
 
 Kind: query.
 
-A list with the columns READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE; `-q` prints only the addresses, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns READ AT, ADDRESS, TITLE, STATE, MODEL, CONTEXT, CACHE, and with `-v` TURNS, FOLDER, ID; `-q` prints only the addresses, one per line. It keeps growing, so it shows 50 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
 | `--folder <name>` | only this folder's sessions |
 | `--since <time>` | only rows from this time or this long ago |
 | `--until <time>` | only rows up to this time or this long ago |
+| `-v, --verbose` | add the columns TURNS, FOLDER and ID; with --json every field |
 
 ```console
 # See how the sessions changed over time.

@@ -66,9 +66,8 @@ type StatusArgs struct {
 type StatusReply struct {
 	Doc
 	Text string `json:"text,omitempty"`
-	// One says that the status is of one folder that was named: its text leaves out the
-	// changes that wait.
-	One bool `json:"one,omitempty"`
+	// One is the folder that was named, "" for the status of the host.
+	One string `json:"one,omitempty"`
 	// View is the default text as its parts, for a terminal to lay out.
 	View *DefaultView `json:"view,omitempty"`
 }
@@ -315,7 +314,7 @@ func answerStatus(c core.Core, call *core.Call, a StatusArgs) {
 			Message: api.NoFolder(folder)})
 		return
 	}
-	r := StatusReply{Doc: onlyFolder(doc, folder), One: folder != ""}
+	r := StatusReply{Doc: onlyFolder(doc, folder), One: folder}
 	if !a.Verbose {
 		v := BuildDefault(doc, time.Local, folder)
 		r.Text, r.View = v.Text(), &v
