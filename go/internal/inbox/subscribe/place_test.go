@@ -60,10 +60,11 @@ func TestAnItemStandsBeforeTheFirstThatWouldTakeItsMessages(t *testing.T) {
 		{nil, []string{kim2}, []string{kim2}},
 		{[]string{docs, wide}, []string{kim2}, []string{docs, kim2, wide}},
 		{[]string{docs, bird}, []string{kim2}, []string{docs, kim2, bird}},
-		{[]string{other, docs}, []string{kim2}, []string{other, docs, kim2}},                                     // the mail brings in nothing of kim's
-		{[]string{docs1, kim3}, []string{kim2}, []string{docs1, kim2}},                                           // in the place of its twin
-		{[]string{wide, kim3}, []string{kim2}, []string{kim2, wide}},                                             // the twin never decided
-		{[]string{docs1, wide}, []string{"from=docs way=manual"}, []string{"from=docs way=manual", docs1, wide}}, // a folder's sessions among it
+		{[]string{other, docs}, []string{kim2}, []string{other, docs, kim2}}, // the mail brings in nothing of kim's
+		{[]string{docs, other}, []string{"from=person:zoe way=automatic session=git/2"}, []string{docs, "from=person:zoe way=automatic session=git/2", other}}, // nobody knows who brings zoe's
+		{[]string{docs1, kim3}, []string{kim2}, []string{docs1, kim2}},                                                                                         // in the place of its twin
+		{[]string{wide, kim3}, []string{kim2}, []string{kim2, wide}},                                                                                           // the twin never decided
+		{[]string{docs1, wide}, []string{"from=docs way=manual"}, []string{"from=docs way=manual", docs1, wide}},                                               // a folder's sessions among it
 		{[]string{docs}, []string{docs1}, []string{docs1, docs}},
 		{[]string{web, wide}, []string{"from=docs/2 way=manual session=git/2"}, []string{web, "from=docs/2 way=manual session=git/2", wide}}, // web's own are none of git's
 		{[]string{wide}, []string{kim2, bird}, []string{kim2, bird, wide}},                                                                   // several as they are given
@@ -156,5 +157,18 @@ func TestPlacingAndItsUndoingOverManyLists(t *testing.T) {
 	each(nil, 3)
 	if n < 1000 {
 		t.Errorf("only %d lists", n)
+	}
+}
+
+// Taking out an item is refused where another one still brings the messages in by itself,
+// and not where it keeps them.
+func TestWhatIsTakenOutMayBeKeptByAnotherItem(t *testing.T) {
+	t.Parallel()
+	for way, refused := range map[string]bool{"manual": false, "automatic": true} {
+		s := Stand{Session: "git/2", Folder: "git", Host: listOf(kim2, "way="+way+" session=git/2")}
+		edits, err := s.Unsubscribe(listOf("from=person:kim"), host)
+		if (err != nil) != refused || !refused && (len(edits) != 1 || len(edits[0].Place.Out) != 1) {
+			t.Errorf("%s: %v %v", way, edits, err)
+		}
 	}
 }

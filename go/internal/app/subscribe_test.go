@@ -608,7 +608,7 @@ func TestAYesCountsForTheListsAsTheyStandThen(t *testing.T) {
 		putFile(t, file, strings.Replace(string(b), edit, by, 1))
 		a.mustYes("git/2", id)
 		b, _ = os.ReadFile(file)
-		if (recordShown(a, id).State == "applied") != applied || !strings.Contains(string(b), by) || strings.Contains(string(b), "git/2") != applied {
+		if state := recordShown(a, id).State; state != map[bool]string{true: "applied", false: "failed"}[applied] || !strings.Contains(string(b), by) || strings.Contains(string(b), "git/2") != applied {
 			t.Errorf("a hand edit of %q: %s\n%s", edit, recordShown(a, id).State, b)
 		}
 	}
@@ -858,6 +858,23 @@ func TestRevertsOfAFoldersListKeepWhatOthersPutIn(t *testing.T) {
 	a.mustYes("git/2", id)
 	a.revert(id)
 	a.want("undone", host, "-")
+	// What comes back is not asked whether its session is there still.
+	a.revert(func() string {
+		out, _ := a.subscribe("git/3", inbox.OpSubscribe, `{"from":"person:lee","way":"next_turn"}`)
+		a.mustYes("git/3", out)
+		out, _ = a.subscribe("git/3", inbox.OpUnsubscribe, "")
+		a.mustYes("git/3", out)
+		a.sessions[2].Gone, a.sessions[2].Active = true, false
+		return out
+	}())
+	if h, _ := a.lists(); !strings.Contains(h, "git/3") {
+		t.Errorf("an archived session's item did not come back: %s", h)
+	}
+	a = asksWith(t, host, "")
+	a.pigeon(extension.HandlingData, "")
+	id, _ = a.subscribe("git/2", inbox.OpSubscribe, `{"from":"person:kim","way":"next_turn"}`)
+	a.mustYes("git/2", id)
+	a.revert(id)
 	var recs change.ListReply
 	a.h.Decode(a.h.Call(coretest.Terminal(), true, coredecl.OpList, change.ListArgs{All: true}), &recs)
 	lee, _ := a.subscribe("git/4", inbox.OpSubscribe, `{"from":"person:lee","way":"next_turn"}`)
