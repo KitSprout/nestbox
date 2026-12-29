@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -453,5 +454,182 @@ func TestARefusalIsWrittenOnlyAfterTheRequestWasRead(t *testing.T) {
 	s.serveConn(c, func(Caller, api.Request, func(api.Response)) { t.Fatal("another user's request was handled") })
 	if !c.written || c.writeFirst {
 		t.Fatalf("written %v, before the request was read %v", c.written, c.writeFirst)
+	}
+}
+
+// placed is what Identify makes of the tool process 65, whose session 62 was
+// opened by hand, with the processes m and the reading of folders cwd.
+func placed(t *testing.T, m map[int]proc.Info, cwd func(pid int) (string, error)) Caller {
+	t.Helper()
+	return Identify(table(m), 65, 501, data, held, keeper, nil, cwd)
+}
+
+// table is a process table that is not the system's.
+type table map[int]proc.Info
+
+func (p table) Get(pid int) (proc.Info, error) {
+	if i, ok := p[pid]; ok {
+		return i, nil
+	}
+	return proc.Info{}, proc.ErrNotFound
+}
+func (table) List() ([]proc.Info, error)          { return nil, nil }
+func (table) Signal(int, syscall.Signal) error    { return nil }
+func (table) KillGroup(int, syscall.Signal) error { return nil }
+
+func TestAToolProcessOfASessionOpenedByHandBringsTheFolderItsSessionRunsInAtEachRequest(t *testing.T) {
+	m, dir := procs(501), t.TempDir()
+	asked := 0
+	cwd := func(pid int) (string, error) {
+		if asked++; pid != 62 {
+			t.Errorf("the folder of %d was read", pid)
+		}
+		return dir, nil
+	}
+	for range 2 { // it moves between two requests
+		if c := placed(t, m, cwd); c.Dir != dir || !c.Hand || c.Session != "pid:62" || c.Why != whyNoService {
+			t.Fatalf("%+v, want it in %s", c, dir)
+		}
+		dir = t.TempDir()
+	}
+	if asked != 2 {
+		t.Errorf("the folder was read %d times", asked)
+	}
+	// Of a hook, a service's tool process and a command it is not asked.
+	for _, pid := range []int{64, 22, 32, 66, 42} {
+		if c := Identify(table(m), pid, 501, data, held, keeper, nil, cwd); c.Dir != "" {
+			t.Errorf("pid %d: %+v", pid, c)
+		}
+	}
+	// Nor while the services are not known: it may be one's.
+	if c := Identify(table(m), 65, 501, data, held, keeper, func() bool { return false }, cwd); c.Dir != "" || c.Why != WhyServicesUnknown {
+		t.Errorf("%+v", c)
+	}
+	if asked != 2 {
+		t.Errorf("a folder nobody needs was read")
+	}
+}
+
+// Under a supervisor or a terminal multiplexer the nearest Claude Code is the
+// session; one that a service's session started is a session of its own.
+func TestTheFolderOfASessionOpenedByHandIsThatOfTheNearestClaudeCode(t *testing.T) {
+	m, dir := procs(501), t.TempDir()
+	m[67] = proc.Info{PID: 67, PPID: 60, UID: 501, Exe: "/c/claude", Args: []string{"claude", "supervisor"}}
+	s := m[62]
+	for name, parent := range map[string]int{"a multiplexer": 60, "a supervisor": 67, "a shell of a service's session": 25} {
+		s.PPID = parent
+		m[62] = s
+		c := placed(t, m, func(pid int) (string, error) {
+			if pid != 62 {
+				t.Errorf("under %s: the folder of %d was read", name, pid)
+			}
+			return dir, nil
+		})
+		if !c.Hand || c.Dir != dir || c.Session != "pid:62" || c.Class != decl.Other {
+			t.Errorf("under %s: %+v", name, c)
+		}
+	}
+}
+
+func TestAFolderThatCannotBeReadIsNone(t *testing.T) {
+	dir := t.TempDir()
+	in := func(int) (string, error) { return dir, nil }
+	other := func(change func(*proc.Info)) func(map[int]proc.Info) func(int) (string, error) {
+		return func(m map[int]proc.Info) func(int) (string, error) {
+			return func(int) (string, error) { // the process ends and its id is given again meanwhile
+				i := m[62]
+				change(&i)
+				m[62] = i
+				return dir, nil
+			}
+		}
+	}
+	for name, c := range map[string]struct {
+		cwd func(map[int]proc.Info) func(int) (string, error)
+		why string
+	}{
+		"not readable": {func(map[int]proc.Info) func(int) (string, error) {
+			return func(int) (string, error) { return "", errors.New("permission denied") }
+		}, "permission denied"},
+		"deleted": {func(map[int]proc.Info) func(int) (string, error) {
+			return func(int) (string, error) { return filepath.Join(dir, "gone"), nil }
+		}, "no longer there"},
+		"another start":     {other(func(i *proc.Info) { i.Start, i.Run = i.Start.Add(time.Hour), "" }), "has ended"},
+		"another run":       {other(func(i *proc.Info) { i.Run = "boot:2" }), "has ended"},
+		"ended, not reaped": {other(func(i *proc.Info) { i.Ended = true }), "has ended"},
+		"gone when it is in": {func(m map[int]proc.Info) func(int) (string, error) {
+			return func(int) (string, error) { delete(m, 62); return dir, nil }
+		}, "has ended"},
+	} {
+		m := procs(501)
+		s := m[62]
+		s.Start, s.Run = t0, "boot:1"
+		m[62] = s
+		got := placed(t, m, c.cwd(m))
+		if got.Dir != "" || !got.Hand || !strings.Contains(got.Why, c.why) {
+			t.Errorf("%s: folder %q, why %q", name, got.Dir, got.Why)
+		}
+	}
+	if c := placed(t, procs(501), in); c.Dir != dir {
+		t.Errorf("readable: %+v", c)
+	}
+}
+
+// A process of the system, as /proc and lsof give its folder.
+func TestTheFolderOfARealProcessIsFollowed(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, moved := filepath.Join(root, "a b"), filepath.Join(root, "c")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/sh", "-c", "read x")
+	cmd.Dir = link
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Wait()
+	defer in.Close()
+	sys := proc.System()
+	i, err := sys.Get(cmd.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := folderOf(sys, i, proc.Cwd); got != dir || err != nil {
+		t.Errorf("opened by a link: %q %v, want %q", got, err, dir)
+	}
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := folderOf(sys, i, proc.Cwd); got != moved || err != nil {
+		t.Errorf("after a move: %q %v, want %q", got, err, moved)
+	}
+	if err := os.Remove(moved); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := folderOf(sys, i, proc.Cwd); err == nil {
+		t.Errorf("after it was deleted: %q", got)
+	}
+}
+
+// Linux says so of an executable whose version was swept since: a session that
+// the user opened long ago is known all the same.
+func TestAToolProcessOfAVersionDeletedSinceIsKnown(t *testing.T) {
+	m := procs(501)
+	p := m[65]
+	p.Exe += " (deleted)"
+	m[65] = p
+	if c := Classify(chain(m, 65), 501, data, held, keeper); !c.Hand || c.Session != "pid:62" {
+		t.Fatalf("%+v", c)
 	}
 }

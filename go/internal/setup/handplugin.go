@@ -54,8 +54,8 @@ func HandPlugin(ctx context.Context, cfg Config, on bool) error {
 	}
 	st := &state{cfg: cfg, rec: records{db: db, clk: cfg.Clock}, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err}
 	if on {
-		fmt.Fprintln(st.out, "Sessions you open yourself, with claude, will load nestbox's plugin: its tools and hooks. Outside "+
-			"the folders nestbox lists they can read and query only.")
+		fmt.Fprintln(st.out, "Sessions you open yourself, with claude, will load nestbox's plugin: its tools. Outside "+
+			"the folders nestbox lists they can query only.")
 	} else {
 		fmt.Fprintln(st.out, "Sessions you open yourself will no longer load nestbox's plugin.")
 	}

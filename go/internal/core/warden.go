@@ -181,7 +181,7 @@ type Warden struct {
 	lineTaker          func(folder, mode string) bool
 	modeReader         func(folder string) string
 	capabilityReader   func(version, name string) (claudecheck.Finding, bool)
-	handPlacer         func(session string) (folder, id string, service bool)
+	handReader         func(session string) (id string, service bool)
 
 	kinds  decl.ServiceKinds
 	holds  map[ipc.Service]map[holdKey]time.Time

@@ -1,13 +1,15 @@
 package inbox_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/core"
-
+	"nestbox/internal/core/coredecl"
+	"nestbox/internal/coretest"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/messaging"
 )
@@ -422,5 +424,48 @@ func TestNestboxsMessagingToolsAreItsOwnAndNoneStandsForClaudeCodesMessaging(t *
 				t.Fatalf("an event for Claude Code's own messaging: %s", c.Name())
 			}
 		}
+	}
+}
+
+// What a session opened by hand writes comes from its folder, which has no
+// session's name for it, and an answer goes to the folder.
+func TestAMessageOfASessionOpenedByHandComesFromItsFolderAndTheAnswerGoesThere(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{folders: twoSubscribed})
+	w.open("b", "web", "1")
+	hand := func(session, name string, args any) string {
+		t.Helper()
+		raw, _ := json.Marshal(args)
+		r := w.h.Call(coretest.HandToolOf(session, "/x/notes"), false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: name, Args: raw})
+		if !r.OK {
+			t.Fatalf("%s: %+v", name, r.Error)
+		}
+		var s string
+		w.h.Decode(r, &s)
+		return s
+	}
+	id := idOf(t, hand("pid:777", "inbox_send", messaging.SendArgs{To: "web", Text: "please run the build"}))
+	contains(t, w.turn("web", "b"), "[nestbox message "+id+" from box/notes · type: request from a peer session]")
+	w.ack("web", "b")
+	text, e := w.tool("web", "b", "inbox_reply", messaging.ReplyArgs{ID: id, Text: "built"})
+	if e != nil || !strings.Contains(text, "sent to box/notes, in reply to "+id) {
+		t.Fatalf("the answer: %q %v", text, e)
+	}
+	rid := idOf(t, text)
+	if r := w.read(rid); r.Target.Type != "folder" || r.Target.Address != "box/notes" {
+		t.Fatalf("the answer goes to %+v", r.Target)
+	}
+	// Any session opened by hand in the folder, a later one too, has both.
+	if got := hand("pid:778", "inbox_sent_status", messaging.StatusArgs{}); !strings.Contains(got, id) || !strings.Contains(got, "reply "+rid) {
+		t.Errorf("what was sent:\n%s", got)
+	}
+	if got := hand("pid:778", "inbox_read", inbox.IDArgs{ID: rid}); !strings.Contains(got, "built") {
+		t.Errorf("the answer read:\n%s", got)
+	}
+	if r := w.read(rid); !slices.Equal(r.ReadBy, []string{"box/notes"}) || r.State != "done" {
+		t.Errorf("read by %v, %s", r.ReadBy, r.State)
+	}
+	if out := w.h.Call(coretest.Terminal(), false, inbox.OpRead, inbox.IDArgs{ID: rid}); strings.Contains(string(out.Data), "pid:") {
+		t.Errorf("a process id is told: %s", out.Data)
 	}
 }

@@ -8,9 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
@@ -302,7 +300,7 @@ func TestASessionLooksUpItsIdentityAndListsTheActiveSessions(t *testing.T) {
 	w.Signal("web", "cse_b", "SessionStart", nil)
 	w.Signal("web", "cse_b", "SessionEnd", map[string]string{"reason": "other"})
 	who := w.whoami("cse_a")
-	if who.ID != "cse_a" || who.Address == nil || *who.Address != "box/web/1" || who.Title == nil || *who.Title != "web/1" || who.Host != "box" || who.Folder != "web" {
+	if plain(who.ID) != "cse_a" || who.Address == nil || *who.Address != "box/web/1" || who.Title == nil || *who.Title != "web/1" || who.Host != "box" || plain(who.Folder) != "web" {
 		t.Errorf("whoami: %+v", who)
 	}
 	all := w.toolText("cse_a", sessions.ToolList)
@@ -391,15 +389,7 @@ func TestARemovalSaysItsSessionsStayInTheClaudeApp(t *testing.T) {
 func TestASessionOpenedByHandInAListedFolderIsListedWithoutAddressAndNeverBusy(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.356", nil)
-	hand := func(event string, payload map[string]string) {
-		t.Helper()
-		raw, _ := json.Marshal(payload)
-		if r := w.Call(coretest.HandHookOf("pid:777", event), false, coredecl.OpSignal,
-			coredecl.SignalArgs{Payload: raw}); !r.OK {
-			t.Fatalf("%s: %+v", event, r.Error)
-		}
-		w.Settle()
-	}
+	hand := handSignals(t, w)
 	hand("SessionStart", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-1"})
 	hand("UserPromptSubmit", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-1", "prompt": "hi"})
 	hand("SessionStart", map[string]string{"cwd": "/elsewhere", "session_id": "local-2"})
@@ -706,43 +696,5 @@ func TestASessionEndSpooledUnderAServiceGoneAtTheNextStartEndsTheSessionItNames(
 	}
 	if f := spoolFiles(t, w.Layout); len(f) != 0 {
 		t.Fatalf("spool files left: %v", f)
-	}
-}
-
-// The tool process of a session opened by hand in a listed folder is placed
-// there, as the session its hooks recorded; outside one it has no identity.
-func TestAToolCallOfASessionOpenedByHandIsPlacedAsTheSessionItsHooksRecorded(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, "2.1.356", nil)
-	w.proc.Add(proc.Info{PID: 777, PPID: 1, Start: coretest.Start, Exe: "/usr/local/bin/claude", Args: []string{"claude"}})
-	handSignals(t, w)("SessionStart", map[string]string{"cwd": "/srv/web/sub", "session_id": "local-1"})
-	whoami := func(session string) api.Response {
-		return w.Call(coretest.HandHookOf(session, ""), false, coredecl.OpToolCall,
-			coredecl.ToolCallArgs{Name: sessions.ToolWhoami, Args: json.RawMessage(`{}`)})
-	}
-	r := whoami("pid:777")
-	var id sessions.Identity
-	w.Decode(r, &id)
-	if id.Folder != "web" || id.ID != "local-1" {
-		t.Fatalf("placed: %+v", id)
-	}
-	if r := whoami("pid:778"); r.OK {
-		t.Fatalf("outside every listed folder: %+v", r)
-	}
-	// One opened in the entry's folder is the entry's: what it proposes still waits for confirmation.
-	w.proc.Add(proc.Info{PID: 779, PPID: 1, Start: coretest.Start, Exe: "/usr/local/bin/claude", Args: []string{"claude"}})
-	raw, _ := json.Marshal(map[string]string{"cwd": "/srv/entry", "session_id": "local-e"})
-	w.Call(coretest.HandHookOf("pid:779", "SessionStart"), false, coredecl.OpSignal, coredecl.SignalArgs{Payload: raw})
-	w.Settle()
-	var e sessions.Identity
-	w.Decode(whoami("pid:779"), &e)
-	if e.Folder != "entry" || e.ID != "local-e" {
-		t.Fatalf("in the entry's folder: %+v", e)
-	}
-	// A service's session left without its service is told what it was told before.
-	w.Signal("web", "cse_s", "SessionStart", map[string]string{"session_id": "local-s"})
-	w.Settle()
-	if r := whoami("cse_s"); r.OK || !strings.Contains(r.Error.Error(), "Only the hook program and the tool process") {
-		t.Fatalf("a service's session: %+v", r)
 	}
 }

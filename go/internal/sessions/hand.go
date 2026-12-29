@@ -6,6 +6,7 @@ import (
 	"nestbox/internal/sessions/activity"
 	"strconv"
 	"strings"
+	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/logx"
@@ -13,18 +14,18 @@ import (
 	"nestbox/internal/store"
 )
 
-// kindHand is a session the user opened by hand in a listed folder,
-// under no service nestbox started. It is listed with its id, has no
-// address, and never makes its folder busy.
+// kindHand is a session that nestbox claude opened in a listed folder, or one
+// opened by hand while the plugin of such sessions still had hooks; any other
+// one is not recorded. It is listed with its id, has no address, and never
+// makes its folder busy.
 const kindHand = "by_hand"
 
-// onHandSignal records a session opened by hand from its hook signals:
-// the folder is the listed folder its working directory is in; a
-// session outside every listed folder is not recorded. Its id is the
-// local session id when the signal carries one, else the process's.
+// onHandSignal keeps the record of a session opened by hand up to date from its
+// hook signals. Only one that was opened with the hooks of an earlier version
+// sends any, until it is closed; no session is recorded for a signal. Its id is
+// the local session id when the signal carries one, else the process's.
 func (m *Module) onHandSignal(s core.Signal) {
 	var in struct {
-		Cwd       any `json:"cwd"`
 		SessionID any `json:"session_id"`
 		Reason    any `json:"reason"`
 	}
@@ -32,10 +33,6 @@ func (m *Module) onHandSignal(s core.Signal) {
 		_ = json.Unmarshal(s.Payload, &in)
 	}
 	str := func(v any) string { t, _ := v.(string); return t }
-	folder := core.FolderAt(m.c, str(in.Cwd))
-	if folder == "" {
-		return
-	}
 	id := str(in.SessionID)
 	if id == "" {
 		id = s.Session
@@ -44,22 +41,13 @@ func (m *Module) onHandSignal(s core.Signal) {
 		return
 	}
 	now := m.c.Now()
-	hand, active, placed := handProcess{}, false, false
+	hand, active, kept := handProcess{}, false, false
 	err := m.c.Tx(func(tx *store.Tx) error {
 		cv, err := loadSession(tx, id)
-		if err != nil {
+		if err != nil || cv == nil || cv.kind != kindHand {
 			return err
 		}
-		if cv == nil {
-			cv = &session{id: id, folder: folder, kind: kindHand, state: stateActive, created: now,
-				tr: activity.Track{Activity: activity.Idle}}
-			m.c.Log().Info("sessions.register", "a session opened by hand registered", "session", id,
-				"folder", folder)
-		}
-		if cv.kind != kindHand {
-			return nil
-		}
-		before, process := cv.state, cv.tr.HandPID
+		kept = true
 		reason := str(in.Reason)
 		sig := activity.ReadSignal(s.Event, s.At, s.Payload)
 		at := activity.SignalTime(sig, now)
@@ -92,17 +80,13 @@ func (m *Module) onHandSignal(s core.Signal) {
 			}
 		}
 		hand, active = handProcess{cv.tr.HandPID, cv.tr.HandRun}, cv.state == stateActive
-		placed = cv.state != before || cv.tr.HandPID != process || cv.created.Equal(now)
 		return saveSession(tx, cv, now)
 	})
-	if err == nil {
+	if err == nil && kept {
 		if active && hand.pid != 0 {
 			m.handPIDs[id] = hand
 		} else {
 			delete(m.handPIDs, id)
-		}
-		if placed {
-			m.c.Notify(core.NotifyHandPlaced, nil)
 		}
 	}
 	if err != nil {
@@ -167,29 +151,41 @@ func (m *Module) endDeadHand() {
 	}
 }
 
-// placeHand is the listed folder of a session opened by hand that is still
-// running, and its id in the records, from the session a tool process names:
-// its process ("pid:<n>") or the id on Claude Code's command line. "" when
-// the session is not recorded, which it is only in a listed folder; service
-// when the record is a service's session (one left without its service).
-func (m *Module) placeHand(named string) (folder, id string, service bool) {
-	id = named
-	if pid, err := strconv.Atoi(strings.TrimPrefix(named, "pid:")); err == nil && strings.HasPrefix(named, "pid:") {
-		for hid, h := range m.handPIDs {
-			if h.pid == pid {
-				id = hid
-			}
+// handSession is the id that a session opened by hand is recorded under, from
+// the session its tool process names: its process ("pid:<n>") or the id on
+// Claude Code's command line. It is the one given where there is no record;
+// service when the record is a service's session (one left without its service).
+func (m *Module) handSession(named string) (id string, service bool) {
+	cv := m.handRecord(named)
+	switch {
+	case cv == nil:
+		return named, false
+	case cv.kind != kindHand:
+		return "", true
+	}
+	return cv.id, false
+}
+
+// handRecord is the record of the session that handSession is asked for, nil
+// where there is none: that of an earlier process with the same id is not its.
+func (m *Module) handRecord(named string) (cv *session) {
+	of, pid := named, 0
+	if n, ok := strings.CutPrefix(named, "pid:"); ok {
+		pid, _ = strconv.Atoi(n)
+	}
+	for id, h := range m.handPIDs {
+		if h.pid == pid && !h.gone(m.proc) {
+			of = id
 		}
 	}
-	var cv *session
-	if err := m.c.Tx(func(tx *store.Tx) (err error) { cv, err = loadSession(tx, id); return }); err != nil || cv == nil {
-		return "", "", false
+	_ = m.c.Tx(func(tx *store.Tx) (err error) { cv, err = loadSession(tx, of); return })
+	if cv == nil || cv.kind == kindHand && cv.state != stateActive {
+		return nil
 	}
-	if cv.kind != kindHand {
-		return "", "", true
+	if pid != 0 && cv.tr.HandRun == "" { // told apart by the start alone
+		if i, err := m.proc.Get(pid); err == nil && i.Start.After(cv.created.Add(time.Second)) {
+			return nil
+		}
 	}
-	if cv.state != stateActive {
-		return "", "", false
-	}
-	return cv.folder, cv.id, false
+	return cv
 }

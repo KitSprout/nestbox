@@ -33,7 +33,7 @@ func TestPluginShowsWhatClaudeCodesUserSettingsSay(t *testing.T) {
 		t.Fatalf("turned off there: %q", out)
 	}
 	write(`{"extraKnownMarketplaces": {"nestbox-local": {}}, "enabledPlugins": {"nestbox@nestbox-local": true}}`)
-	if _, out, _ := runDemo(env, "plugin"); out != "Sessions you open yourself: full (nestbox's tools and hooks)\n" {
+	if _, out, _ := runDemo(env, "plugin"); out != "Sessions you open yourself: full (nestbox's tools)\n" {
 		t.Fatalf("on: %q", out)
 	}
 	var f PluginForm
