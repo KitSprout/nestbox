@@ -341,7 +341,7 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	}
 	env := buildServiceEnv(m.inherited(s, role))
 	file := buildServiceFile(fileInput{lay: m.c.Layout(), tools: m.tools, block: env.Block,
-		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(folder, d.Cwd)})
+		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(s, folder, d.Cwd)})
 	if d.Comparing {
 		// Only the content counts.
 	} else if err := m.place(folder, d, file); err != nil {

@@ -36,6 +36,9 @@ func (declaredOnly) Start(core.Core) error { return nil }
 func newReach(t *testing.T, s *starts, host, folderKeys string, folders ...string) *starts {
 	t.Helper()
 	s.t, s.env, s.claude = t, []string{"PATH=/bin", "HOME=/home/you", "GH_TOKEN=x"}, "/c/claude"
+	if s.none {
+		s.claude = ""
+	}
 	own := []core.Module{s, launch.New(launch.WithLoginShell(func(context.Context, string) ([]string, error) { s.reads++; return s.env, nil })),
 		online.New(online.WithProbe(func(context.Context, string) error { return nil })), extensions.New(),
 		changes.New(changes.WithManagedDir(filepath.Join(t.TempDir(), "none")))}
@@ -233,7 +236,7 @@ func TestAnEditThatPutsTheSettingsInForceRestartsWhatStartsOtherwise(t *testing.
 	if len(recs) != 1 {
 		t.Fatalf("changes %+v", recs)
 	}
-	if said := "\nApplies by restarting entry when it is idle if that changes how it starts, which cannot be told now (no settings are in force): defaults.capacity\n"; !strings.Contains(recs[0].Statement, said) {
+	if said := "\nApplies by restarting entry when it is idle if that changes how it starts, which cannot be told now (no settings are in force).\n"; !strings.Contains(recs[0].Statement, said) {
 		t.Errorf("the text lacks %q:\n%s", said, recs[0].Statement)
 	}
 	if r := s.Call(coretest.Terminal(), true, coredecl.OpConfirm, change.ConfirmArgs{ID: recs[0].ID}); !r.OK {
@@ -335,6 +338,80 @@ func TestAServiceThatOnlyItsStartNamesFallsBack(t *testing.T) {
 	s.Decode(r, &st)
 	if st.State != "applied" || st.Reason != change.ReasonFellBack || !strings.Contains(st.Outcome, "those of before are back") {
 		t.Errorf("the change says %+v", st)
+	}
+}
+
+// A hand edit that disables a folder and sets a start option of it restarts nothing,
+// and says so.
+func TestAnEditThatDisablesAFolderTooDoesNotRestartIt(t *testing.T) {
+	s := newReach(t, &starts{}, "", "", "web")
+	text, _ := os.ReadFile(s.Layout.FolderSettings())
+	writeText(t, s.Layout.FolderSettings(), string(text)+"capacity = 7\nstate = \"disabled\"\n")
+	s.Advance(time.Minute)
+	recs, _ := s.c.Changes().Records()
+	if len(recs) != 1 || !strings.Contains(recs[0].Statement, "Applies at the next start of web: capacity of web") {
+		t.Errorf("changes %+v", recs)
+	}
+}
+
+// Two settings that do something only together are both put back, and with --now the
+// text says so; many at once are told apart in few rounds.
+func TestSettingsThatWorkTogetherGoBackTogether(t *testing.T) {
+	s := newReach(t, &starts{}, "", "spawn = \"session\"\n", "web")
+	s.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), false))
+	s.Settle()
+	if got := when(s.asked(changes.KindSetting, map[string]any{"key": "folder.capacity", "folder": "web", "value": "7", "now": true})); got != "now: web restarts at once" {
+		t.Errorf("with now: %q", got)
+	}
+	s.yes(s.asked(changes.KindMany, map[string]any{"changes": []map[string]any{{"key": "folder.spawn", "folder": "web", "value": "worktree"},
+		{"key": "folder.create_session", "folder": "web", "value": "true"}, {"key": "folder.peer_messages", "folder": "web", "value": "data"}}}))
+	s.Advance(4 * time.Minute)
+	text, _ := os.ReadFile(s.Layout.FolderSettings())
+	if !strings.Contains(string(text), `spawn = "session"`) || strings.Contains(string(text), "create_session") || !strings.Contains(string(text), `peer_messages = "data"`) {
+		t.Errorf("after the fall-back:\n%s", text)
+	}
+}
+
+// A change that put a value back is not said to have gone with the ones it undid.
+func TestAnUndoingThatStaysIsNotSaidToHaveGone(t *testing.T) {
+	s := newReach(t, &starts{}, "", "", "web")
+	s.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
+	set := func(key, value string) change.Proposed {
+		p := s.asked(changes.KindSetting, map[string]any{"key": key, "folder": "web", "value": value})
+		s.yes(p)
+		return p
+	}
+	capacity, spawn := set("folder.capacity", "7"), set("folder.spawn", "worktree")
+	back := s.asked("change_revert", change.IDArgs{ID: capacity.ID})
+	s.yes(back)
+	s.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), false))
+	s.Advance(4 * time.Minute)
+	recs, _ := s.c.Changes().Records()
+	for _, r := range recs {
+		if fell := r.Reason == change.ReasonFellBack; fell != (r.ID == spawn.ID) {
+			t.Errorf("%s (%s) has the reason %q", r.ID, r.What, r.Reason)
+		}
+	}
+}
+
+// The mode a service starts in is the change's: undoing one that waits finds the
+// service as it runs, though its file lets lines in by that mode.
+func TestAModeUndoneBeforeTheRestartRestartsNothing(t *testing.T) {
+	s := newReach(t, &starts{}, "[inbox]\nwaiting_notice_after = \"2h\"\n", "", "web")
+	s.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
+	s.Settle()
+	p := s.asked(changes.KindSetting, map[string]any{"key": "folder.permission_mode", "folder": "web", "value": "bypassPermissions"})
+	s.yes(p)
+	if got := when(s.asked("change_revert", change.IDArgs{ID: p.ID})); got != "now; no service restarts for it" {
+		t.Errorf("undoing it applies %q", got)
+	}
+}
+
+// A service that never started has nothing to restart.
+func TestAServiceThatHasNotStartedIsNotSaidToRestart(t *testing.T) {
+	s := newReach(t, &starts{none: true}, "", "", "web")
+	if got := when(s.asked(changes.KindSetting, map[string]any{"key": "folder.capacity", "folder": "web", "value": "7"})); got != "at the next start of web" {
+		t.Errorf("it applies %q", got)
 	}
 }
 

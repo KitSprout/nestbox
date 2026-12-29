@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/changes/stored"
 	"nestbox/internal/changes/values"
+	"nestbox/internal/core"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/launchspec"
 	"nestbox/internal/core/whenidle"
@@ -27,26 +28,31 @@ type reach struct {
 	by  map[string][]settings.Change // by the folder of the service, or the entry
 	// runs are the services that run with what the change asks for already.
 	runs []ipc.Service
+	// moved are the folders that the change adds or removes.
+	moved map[string]bool
 }
 
 // reach compares the settings without a change with those with it.
 func (m *Module) reach(without, with *settings.Set) reach {
+	r := reach{by: map[string][]settings.Change{}, moved: map[string]bool{}}
 	var counts []settings.Change
 	for _, c := range m.c.SettingsFiles().Registry().Diff(without, with) {
 		switch {
 		case c.Folder != "" && !(without.HasFolder(c.Folder) && with.HasFolder(c.Folder)):
-			// The folder is added or removed, and so is its service.
+			r.moved[c.Folder] = true // added or removed, and so is its service
 		case c.Key != nil && c.Key.Effect() == decl.AtNextStart:
-			if back, ok := m.put(with, c, c.Old); ok {
+			if back, ok := m.put(with, []settings.Change{c}, func(c settings.Change) string { return c.Old }); ok {
 				with = back
 			}
 		default:
 			counts = append(counts, c)
 		}
 	}
-	services := m.c.Services()
-	r := reach{by: map[string][]settings.Change{}}
-	for _, x := range services.Reach(without, with)[0] {
+	state, _ := values.KeyNamed(m.c, "folder.state")
+	for _, x := range m.c.Services().Reach(without, with)[0] {
+		if f := x.Service.Name; state != nil && with.HasFolder(f) && values.Text(state, with, f) == `"disabled"` {
+			x.Enabled, x.Restarts = false, false // by this change, if not before
+		}
 		if x.Runs {
 			r.runs = append(r.runs, x.Service)
 		} else {
@@ -56,50 +62,85 @@ func (m *Module) reach(without, with *settings.Set) reach {
 	if len(r.all) == 0 {
 		return r
 	}
-	// A setting has a part in it when it alone does it, or when the change without it
-	// does something else; one that cannot be taken apart counts.
-	part := func(c settings.Change, has func(service string) bool) {
-		for _, x := range r.all {
-			if has(x.Service.Name) {
-				r.by[x.Service.Name] = append(r.by[x.Service.Name], c)
-			}
-		}
-	}
-	if len(counts) == 1 {
-		part(counts[0], func(string) bool { return true })
-		return r
-	}
-	var alone, others []*settings.Set
-	apart := make([]bool, len(counts))
-	for i, c := range counts {
-		a, okA := m.put(without, c, c.New)
-		o, okO := m.put(with, c, c.Old)
-		alone, others, apart[i] = append(alone, a), append(others, o), okA && okO
-	}
-	one, rest := services.Reach(without, alone...), services.Reach(with, others...)
-	for i, c := range counts {
-		part(c, func(service string) bool {
-			is := func(x launchspec.Reached) bool { return x.Service.Name == service }
-			return !apart[i] || slices.ContainsFunc(one[i], is) || slices.ContainsFunc(rest[i], is)
-		})
-	}
+	r.whose(m, without, with, counts)
 	return r
 }
 
-// put is set with one setting at another value; set itself and false where that does
-// not read.
-func (m *Module) put(set *settings.Set, c settings.Change, text string) (*settings.Set, bool) {
+// whose notes which of the settings have a part in what each service starts with: one
+// that alone does it, or without which the change does something else; one that cannot
+// be taken apart counts. A setting of a folder, or of the entry, has a part in its own
+// service alone, so those of all folders are looked at beside each other, the first of
+// each, then the second: the work does not grow with the folders times the settings.
+func (r reach) whose(m *Module, without, with *settings.Set, counts []settings.Change) {
+	part := func(c settings.Change, service string) { r.by[service] = append(r.by[service], c) }
+	of := func(c settings.Change) string {
+		if c.Key != nil && c.Key.Scope() == decl.Entry {
+			return core.EntryFolder
+		}
+		return c.Folder
+	}
+	if len(counts) == 1 {
+		for _, x := range r.all {
+			part(counts[0], x.Service.Name)
+		}
+		return
+	}
+	var rounds [][]settings.Change
+	host, turn := 0, map[string]int{}
+	for _, c := range counts {
+		if of(c) == "" {
+			rounds = slices.Insert(rounds, host, []settings.Change{c})
+			host++
+		}
+	}
+	for _, c := range counts {
+		if service := of(c); service != "" {
+			at := host + turn[service]
+			turn[service]++
+			if at == len(rounds) {
+				rounds = append(rounds, nil)
+			}
+			rounds[at] = append(rounds[at], c)
+		}
+	}
+	var alone, others []*settings.Set
+	apart := make([]bool, len(rounds))
+	for i, cs := range rounds {
+		a, okA := m.put(without, cs, func(c settings.Change) string { return c.New })
+		o, okO := m.put(with, cs, func(c settings.Change) string { return c.Old })
+		alone, others, apart[i] = append(alone, a), append(others, o), okA && okO
+	}
+	services := m.c.Services()
+	one, rest := services.Reach(without, alone...), services.Reach(with, others...)
+	for i, cs := range rounds {
+		for _, c := range cs {
+			for _, x := range r.all {
+				is := func(y launchspec.Reached) bool { return y.Service == x.Service }
+				if service := of(c); (service == "" || service == x.Service.Name) &&
+					(!apart[i] || slices.ContainsFunc(one[i], is) || slices.ContainsFunc(rest[i], is)) {
+					part(c, x.Service.Name)
+				}
+			}
+		}
+	}
+}
+
+// put is set with the settings of the changes at another value, each at the one that to
+// gives; set itself and false where that does not read.
+func (m *Module) put(set *settings.Set, cs []settings.Change, to func(settings.Change) string) (*settings.Set, bool) {
 	raw := map[settings.File][]byte{}
 	for _, f := range []settings.File{settings.HostFile, settings.FoldersFile, settings.RulesFile} {
 		if raw[f] = set.Raw(f); raw[f] == nil {
 			raw[f] = settings.NewFile(f)
 		}
 	}
-	out, err := settings.SetText(raw[c.File], c.File, c.Folder, c.Path, text)
-	if err != nil {
-		return set, false
+	for _, c := range cs {
+		out, err := settings.SetText(raw[c.File], c.File, c.Folder, c.Path, to(c))
+		if err != nil {
+			return set, false
+		}
+		raw[c.File] = out
 	}
-	raw[c.File] = out
 	if next, _ := m.copies.Read(raw); next != nil {
 		return next, true
 	}
@@ -181,7 +222,11 @@ func (r reach) timing(e decl.Effect, now bool) string {
 		out = append(out, idle(names))
 	}
 	if names, why := r.unsure(); len(names) > 0 {
-		out = append(out, idle(names)+" if that changes how "+values.Plural(len(names), "it starts", "they start")+", which cannot be told now ("+why+")")
+		how := idle(names)
+		if now {
+			how = "by restarting " + list(names) + " at once"
+		}
+		out = append(out, how+" if that changes how "+values.Plural(len(names), "it starts", "they start")+", which cannot be told now ("+why+")")
 	}
 	if names := r.later(); len(names) > 0 {
 		out = append(out, "at the next start of "+list(names))
@@ -221,7 +266,7 @@ func (r reach) timings(diff []settings.Change) []string {
 	var order []string
 	of := map[string][]string{}
 	for _, c := range diff {
-		if c.Folder != "" && (c.Path == "short" || c.Path == "path") {
+		if r.moved[c.Folder] || c.Folder != "" && (c.Path == "short" || c.Path == "path") {
 			continue // they come and go with the folder
 		}
 		effect := decl.Now
@@ -263,12 +308,10 @@ func (m *Module) effects(before *settings.Set, known bool, changeID string, now 
 		}
 	}
 	for _, x := range r.all {
-		if !x.Enabled {
-			continue // it takes them when it is enabled
-		}
+		// A disabled folder takes them when it is enabled, and is watched from then on.
 		previous := map[string]string{}
 		for _, c := range r.by[x.Service.Name] {
-			if c.Key != nil {
+			if c.Key != nil && known { // else the values before are none that worked
 				previous[c.Key.Name()] = c.Old
 			}
 		}
@@ -320,6 +363,9 @@ func (m *Module) setBy(folder string, previous map[string]string) []string {
 			own := ""
 			if placed, is := k.(settings.Placed); is {
 				own = placed.Own(set, kc.Folder)
+			}
+			if previous[kc.Name] == own {
+				continue // it does not go
 			}
 			if (kc.New == own || kc.New == values.Text(k, set, kc.Folder)) && !slices.Contains(out, r.ID) {
 				out = append(out, r.ID)

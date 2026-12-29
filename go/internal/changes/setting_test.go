@@ -536,6 +536,32 @@ func TestAStartOptionChangedBeforeTheOneBeforeCameOnlineFallsBackWithIt(t *testi
 	w.putBack("capacity", "permission_mode")
 }
 
+// Start options are not judged while their folder is disabled, whether it was before the
+// change or is since. Once it is enabled they are, by a full wait.
+func TestStartOptionsAreNotJudgedWhileTheirFolderIsDisabled(t *testing.T) {
+	for _, before := range []bool{true, false} {
+		w := newWorldWith(t, "", &others{spec: true})
+		w.Settle()
+		if before {
+			w.SetEnabled("web", false)
+		}
+		w.setInEntry(false, [2]string{"folder.capacity", "8"})
+		w.Advance(time.Minute)
+		w.SetEnabled("web", false)
+		has := func() bool { return strings.Contains(readFile(t, w.Layout.FolderSettings()), "capacity = 8") }
+		if w.Advance(10 * time.Minute); !has() {
+			t.Errorf("disabled before the change %v: the option went while the folder was disabled", before)
+		}
+		w.SetEnabled("web", true)
+		if w.Advance(3 * time.Minute); !has() {
+			t.Errorf("disabled before the change %v: the option was judged before a full wait", before)
+		}
+		if w.Advance(4 * time.Minute); has() {
+			t.Errorf("disabled before the change %v: the option stays, though the folder did not come online with it", before)
+		}
+	}
+}
+
 // While Claude Code still holds the folder as served, no start option can
 // bring it online: neither the failed starts nor the time count.
 func TestStartOptionsDoNotFallBackWhileClaudeCodeStillHoldsTheFolder(t *testing.T) {

@@ -36,6 +36,7 @@ type starts struct {
 	shell  time.Duration // how long the login shell takes
 	// unknown: what the Claude Code version can do is being found out.
 	unknown bool
+	none    bool // no Claude Code is there
 }
 
 func (s *starts) Name() string       { return "starts" }

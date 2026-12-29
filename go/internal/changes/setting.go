@@ -562,7 +562,10 @@ type apply struct {
 	// the end of the run the new options replaced is not a failed try, and
 	// one failed run counts once (its exit, not the backoff that follows).
 	started bool
-	timer   *core.Timer
+	// off: the folder was disabled when the wait was over last, so that nothing could
+	// come online; the wait runs in full once more after that.
+	off   bool
+	timer *core.Timer
 }
 
 // onApplied runs when the folder is idle and its new spec is about to go
@@ -592,7 +595,10 @@ func (m *Module) watch(folder string, ap apply) {
 				m.endWatch(folder, cur)
 				return
 			}
-			if m.alreadyServed(folder) || cur.Change == "" && m.unreachable(folder) {
+			enabled, _ := m.c.Facts().Enabled(folder)
+			off := cur.off
+			cur.off = !enabled
+			if off || !enabled || m.alreadyServed(folder) || cur.Change == "" && m.unreachable(folder) {
 				cur.Restarted = m.c.Now() // the wait runs again in full once the folder is let go
 				m.saveApply(folder, cur)
 				m.watch(folder, cur)

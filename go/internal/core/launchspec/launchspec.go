@@ -41,7 +41,8 @@ type Draft struct {
 	Settings *settings.Set
 	// Comparing says that the spec is built only to be held against another
 	// (Reached). A part then writes nothing, starts nothing and has nothing read
-	// again, and gives all that it can: what is not known counts as the same on both
+	// again, but for what a Claude Code version can do, which any question about it
+	// may have found out; it gives all that it can: what is not known counts as the same on both
 	// sides, unless it depends on the settings, and then the part says so (WaitFor).
 	Comparing bool
 	// Missing says in words what cannot be given yet, "" when nothing is, and
