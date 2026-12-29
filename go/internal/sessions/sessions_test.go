@@ -689,6 +689,30 @@ func writeSpoolUnder(t *testing.T, lay layout.Layout, id, event string, at time.
 	}
 }
 
+// The end of a Claude Code that a hook of a session started, spooled at a full stop, is
+// not that session's end.
+func TestTheSpooledEndOfAClaudeCodeBelowASessionEndsNoSession(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	w.Signal("web", "cse_a", "SessionStart", map[string]string{"source": "startup"})
+	at := w.c.Now().Add(time.Second).Format(time.RFC3339Nano)
+	b := `{"v":1,"id":"e1","event":"SessionEnd","t":"` + at + `","payload":{"reason":"other"},"ancestors":[{"pid":702,"ppid":701,"claude":true},` +
+		`{"pid":701,"ppid":499,"backend_id":"cse_a","claude":true},{"pid":499,"ppid":1,"claude":true}]}`
+	if err := os.MkdirAll(w.Layout.Spool(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w.Layout.Spool(), "e1.json"), []byte(b), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.Advance(time.Minute)
+	if left := spoolFiles(t, w.Layout); len(left) != 0 {
+		t.Errorf("spool %v", left)
+	}
+	if _, ok := w.c.Facts().Session("cse_a"); !ok {
+		t.Error("the session was ended")
+	}
+}
+
 // At a full stop the keeper ends the warden before the services, so each
 // session's SessionEnd is spooled under a service that is gone at the
 // next start. It is placed on the session nestbox knows by its id, which
