@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/question"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -529,6 +530,35 @@ func TestATurnThatAnotherSessionsMessageStartsHasReadItsText(t *testing.T) {
 	w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "thanks"})
 	if w.c.Facts().ReadOthers("cse_a") {
 		t.Fatal("the user's prompt did not end the mark")
+	}
+}
+
+// What nestbox itself brings into a turn marks it as what the session reads does, until the
+// user speaks again.
+func TestATurnThatNestboxBringsOthersMessagesIntoIsMarkedUntilTheUserSpeaks(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.359", nil)
+	for _, prompt := range []string{"hello", question.DeliveryLine(1, "d1")} {
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": prompt})
+		if w.c.Facts().ReadOthers("cse_a") {
+			t.Fatalf("%q marks the turn by itself", prompt)
+		}
+		w.c.Notify(core.NotifyOthersGiven, "cse_a")
+		w.Settle()
+		w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "Read"})
+		if !w.c.Facts().ReadOthers("cse_a") {
+			t.Fatalf("%q: the turn is not marked", prompt)
+		}
+		w.Signal("web", "cse_a", "Stop", nil)
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "thanks"})
+		if w.c.Facts().ReadOthers("cse_a") {
+			t.Fatal("the user's prompt did not end the mark")
+		}
+	}
+	w.c.Notify(core.NotifyOthersGiven, "cse_gone")
+	w.Settle()
+	if w.c.Facts().ReadOthers("cse_gone") {
+		t.Error("a session that is not there is marked")
 	}
 }
 

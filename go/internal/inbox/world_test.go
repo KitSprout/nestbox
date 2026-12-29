@@ -73,6 +73,8 @@ type world struct {
 	// last tried; seen what the inbox told of them, by the folder.
 	lacks map[string]time.Time
 	seen  []string
+	// others are the sessions told to have been given what others wrote.
+	others []string
 	// closed are the sessions' modes and folders that take no line; limit is what the
 	// usage readings tell of.
 	closed map[string]bool
@@ -146,6 +148,7 @@ func (w *world) Start(c core.Core) error {
 		s := d.(core.CapabilitySeen)
 		w.seen = append(w.seen, fmt.Sprintf("%s %s %v", s.Capability, s.Folder, s.There))
 	}))
+	c.On(core.OnNotify(core.NotifyOthersGiven, core.Observe, func(d any) { w.others = append(w.others, d.(string)) }))
 	c.Contribute(core.LineTaker(func(folder string, own int, mode string) bool {
 		if own > 0 { // which has a settings file of its own
 			return !w.closed[fmt.Sprintf("%s/%d", folder, own)]
