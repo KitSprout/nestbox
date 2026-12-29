@@ -167,7 +167,7 @@ func TestARefusedRevertSaysWhichItIsAndWhatToDo(t *testing.T) {
 		return mustProposed(t, h, h.Call(coretest.Terminal(), true, coredecl.OpPropose, change.ProposeArgs{Kind: "start_mode", Content: atOnce(folder, mode)}))
 	}
 	pending := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, proposeArgs("web", "plan")))
-	refused(pending.ID, "ID still waits for a yes and has changed nothing; ", "a terminal>'nestbox changes reject ID' ends it.", "a session>changes_reject with this id ends it.")
+	refused(pending.ID, "ID still waits for a yes and is not in force; ", "a terminal>'nestbox changes reject ID' ends it.", "a session>changes_reject with this id ends it.")
 	h.Tool("entry", "cse_1", coredecl.ToolReject, change.IDArgs{ID: pending.ID})
 	refused(pending.ID, "ID was rejected and changed nothing, so there is nothing to undo.")
 
@@ -189,7 +189,7 @@ func TestARefusedRevertSaysWhichItIsAndWhatToDo(t *testing.T) {
 
 	k.fail = 9
 	stuck := at("api", "plan")
-	refused(stuck.ID, "ID is still being applied; undo it once it is applied. 'nestbox changes show ID' tells its state.")
+	refused(stuck.ID, "ID is confirmed and still being applied; undo it once it is applied. 'nestbox changes show ID' tells its state.")
 	for range 3 {
 		h.Advance(4 * time.Minute)
 	}

@@ -142,7 +142,7 @@ func (m *Module) planClaude(r change.PlanRequest) (change.Plan, error) {
 		return change.Plan{}, stored.Usage("The content of a Claude Code setting change does not read: " + err.Error())
 	}
 	if cc.Revert != nil {
-		return m.planClaudeRevert(cc)
+		return m.planClaudeRevert(r.RevertOf, cc)
 	}
 	cc = cc.Normal()
 	if err := cc.Check(r.Caller.Class == decl.Terminal); err != nil {
@@ -200,7 +200,7 @@ func storedClaude(r *confirm.Record) {
 // planClaudeRevert plans writing back the recorded value before. Where the
 // value was changed since, both are shown: confirming writes back the
 // recorded one, rejecting keeps the present one.
-func (m *Module) planClaudeRevert(cc stored.Claude) (change.Plan, error) {
+func (m *Module) planClaudeRevert(undoes string, cc stored.Claude) (change.Plan, error) {
 	rec := *cc.Revert
 	f := ccsettings.File{Path: rec.File, Scope: ccsettings.Local}
 	switch filepath.Clean(rec.File) {
@@ -224,11 +224,8 @@ func (m *Module) planClaudeRevert(cc stored.Claude) (change.Plan, error) {
 		rev, err = ccsettings.Revert(content, rec)
 	}
 	if err != nil {
-		if text := wording.NoItem(cc); text != "" && errors.Is(err, ccsettings.ErrNoChange) {
-			return change.Plan{}, stored.Usage(text + "; there is nothing to undo.")
-		}
 		if errors.Is(err, ccsettings.ErrNoChange) {
-			return change.Plan{}, stored.Usage(fmt.Sprintf("%s in %s has the value before already.", rec.Path, rec.File))
+			return change.Plan{}, stored.Usage(fmt.Sprintf("What %s changed of %s in %s is as it was before already; there is nothing to undo.", undoes, rec.Path, values.Home(rec.File)))
 		}
 		return change.Plan{}, change.Refuse("settings_file_invalid", err.Error())
 	}
@@ -302,7 +299,7 @@ func (m *Module) applyClaude(a *change.Applying) {
 		// written over.
 		byItems := append(slices.Clip(cc.Add), cc.Drop...)
 		if present, err := content.Get(rec.Path); len(byItems) == 0 && err == nil && !present.Equal(d.Before) && !present.Equal(d.Written) {
-			a.Refuse(meanwhile(rec.Path.String(), cc.Of(), wording.Cell(present)))
+			a.Refuse(meanwhile(rec.Path.String(), cc.Of(), wording.CellNow(present)))
 			return
 		}
 		if len(byItems) > 0 { // these alone, in the list as it is now

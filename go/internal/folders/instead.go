@@ -3,10 +3,12 @@ package folders
 import (
 	"encoding/json"
 	"fmt"
-	"strconv"
+	"os"
 	"strings"
+	"unicode"
 
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/textfmt"
 )
 
 // addInstead says what to do about an add, which no revert undoes.
@@ -29,17 +31,22 @@ func (m *Module) removeInstead(r confirm.Record) string {
 	if json.Unmarshal([]byte(r.Details), &d) != nil || d.Path == "" {
 		return ""
 	}
-	path := m.homeShort(d.Path)
-	if strings.ContainsAny(path, " '\"$()&;") {
-		path = strconv.Quote(d.Path)
+	run := "'nestbox add " + m.homeShort(d.Path) + "'"
+	if strings.ContainsFunc(m.homeShort(d.Path), func(c rune) bool {
+		return !unicode.IsLetter(c) && !unicode.IsDigit(c) && !strings.ContainsRune("/~._-+,:@", c)
+	}) {
+		run = "nestbox add " + textfmt.ShellQuoted(d.Path)
 	}
 	if r.State == confirm.Applying {
-		return fmt.Sprintf("Once the folder is off the list, run 'nestbox add %s' to add it as a new one.", path)
+		return fmt.Sprintf("Once the folder is off the list, run %s to add it as a new one.", run)
 	}
 	for _, e := range m.list() {
 		if sameFolder(e.Path, d.Path) {
 			return fmt.Sprintf("%s is on the list again, as %s.", m.homeShort(d.Path), e.Short)
 		}
 	}
-	return fmt.Sprintf("Run 'nestbox add %s' to add it as a new folder.", path)
+	if _, err := os.Stat(d.Path); err != nil {
+		return fmt.Sprintf("Its folder %s is no longer there.", m.homeShort(d.Path))
+	}
+	return fmt.Sprintf("Run %s to add it as a new folder.", run)
 }

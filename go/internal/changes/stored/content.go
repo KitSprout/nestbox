@@ -93,7 +93,7 @@ func AsJSON(v any) string {
 // Many is the content of several settings changed as one change: nestbox's
 // own and Claude Code's of the entry and of folders.
 type Many struct {
-	Changes []Part `json:"changes" doc:"the settings: each with the fields of setting, or with those of claude_setting"`
+	Changes []Part `json:"changes" doc:"the settings: each with the fields of setting but now, or with those of claude_setting"`
 }
 
 // Part is one setting among them, with the fields of its kind: Key names one of

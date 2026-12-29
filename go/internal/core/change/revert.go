@@ -85,11 +85,24 @@ func (s *Service) notRevertible(r confirm.Record, by Caller) string {
 	}
 	switch k, known := s.kinds[r.Kind]; {
 	case r.State == confirm.Pending:
-		return fmt.Sprintf("%s still waits for a yes and has changed nothing; %s ends it.", r.ID, reject)
+		text := fmt.Sprintf("%s still waits for a yes and is not in force; %s ends it.", r.ID, reject)
+		if k.Revert != nil && k.Instead != nil {
+			text += " " + k.Instead(r)
+		}
+		return text
 	case r.State == confirm.Applying && stalled(r):
 		return fmt.Sprintf("%s is not applied yet: it failed %s; %s ends it.", r.ID, timesText(r.Failures), reject)
 	case r.State == confirm.Applying && (!known || k.Revert != nil): // of the others, what to do instead
-		return fmt.Sprintf("%s is still being applied; undo it once it is applied. 'nestbox changes show %s' tells its state.", r.ID, r.ID)
+		text := r.ID + " is confirmed and still being applied; undo it once it is applied."
+		if o, waits := s.waitsFor(r); waits {
+			return text + " It " + s.waitText(o) + "."
+		}
+		if k.Waiting != nil {
+			if why := k.Waiting(r); why != "" {
+				return strings.TrimSuffix(text, ".") + ": " + why
+			}
+		}
+		return text + " 'nestbox changes show " + r.ID + "' tells its state."
 	case r.Reason == reasonStoppedApply || r.State == confirm.Failed && r.Progress != "":
 		return fmt.Sprintf("%s was ended before it was applied whole, and nestbox does not undo a part; steps already made: %s. Change back what is not wanted.",
 			r.ID, cmp.Or(r.Progress, "none"))

@@ -527,6 +527,16 @@ func Items(add bool, did []string) string {
 	return "drop " + strings.Join(did, ", ")
 }
 
+// CellNow is Cell for a value that nobody was shown: "" for a list or a group, since
+// what somebody else put into it may be a secret.
+func CellNow(v ccsettings.Value) string {
+	if hasParts(v) {
+		return ""
+	}
+	return Cell(v)
+}
+
+// Cell is a value in one word or as JSON, "-" for none.
 func Cell(v ccsettings.Value) string {
 	if !v.Present {
 		return "-"

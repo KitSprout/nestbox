@@ -100,7 +100,8 @@ type Kind struct {
 	Revert func(r confirm.Record) (json.RawMessage, error)
 	// Instead, when set, says of a change that cannot be reverted what to do, in a
 	// sentence ("Run 'nestbox remove docs' to take docs off the list."); else it is
-	// what the kind's declaration says.
+	// what the kind's declaration says. Of a kind that can be, it says what comes of
+	// rejecting a change that still waits.
 	Instead func(r confirm.Record) string
 	// Stored, when set, brings a change that waits, as an earlier build stored it, to
 	// the form of today.

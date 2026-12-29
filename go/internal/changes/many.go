@@ -262,7 +262,7 @@ func (m *Module) claudeEdit(p *many, e *stored.Part, cc stored.Claude, next *set
 		was := now.Equal(valueOf(e.Old)) || string(e.Old) == "null" && !now.Present
 		wanted := (len(e.Value) > 0 || e.Remove) && now.Equal(valueOf(e.Value)) // one that an earlier try wrote
 		if !was && !wanted {
-			return false, meanwhile(e.Path, folder, wording.Cell(now))
+			return false, meanwhile(e.Path, folder, wording.CellNow(now))
 		}
 	}
 	if len(cc.Add)+len(cc.Drop) == 0 { // items go into the list as it is then
@@ -381,7 +381,11 @@ func (m *Module) claudeOwn(cc stored.Claude) (ccsettings.Value, error) {
 func changedSince(set string) string { return " (changed since; it was set to " + set + ")" }
 
 // meanwhile refuses a change made from a value that is no longer there.
+// now is "" where what is there is not to be told.
 func meanwhile(key, folder, now string) error {
+	if now == "" {
+		return change.Refuse("changed_since", stored.SettingOf(key, folder)+" was changed meanwhile; nothing was changed.")
+	}
 	return change.Refuse("changed_since", fmt.Sprintf("%s was changed meanwhile and is %s now; nothing was changed.", stored.SettingOf(key, folder), now))
 }
 
@@ -497,9 +501,15 @@ func (m *Module) planMany(r change.PlanRequest) (change.Plan, error) {
 	if err := json.Unmarshal(r.Content, &a); err != nil {
 		return change.Plan{}, stored.Usage("The content of a change of several settings does not read: " + err.Error())
 	}
+	if len(a.Changes) == 0 {
+		return change.Plan{}, stored.Usage("A change of several settings needs them in changes.")
+	}
 	p, err := m.many(a)
 	if err != nil {
 		return change.Plan{}, err
+	}
+	if len(p.Rows) == 0 && r.RevertOf != "" {
+		return change.Plan{}, stored.Usage("Everything that " + r.RevertOf + " changed is as it was before already; there is nothing to undo.")
 	}
 	if len(p.Rows) == 0 {
 		return change.Plan{}, stored.Usage("Nothing would change; every setting has the value given already.")

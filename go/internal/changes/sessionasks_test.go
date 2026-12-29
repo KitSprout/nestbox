@@ -248,3 +248,61 @@ func TestAClaudeCodeSettingIsUndoneInTheEntry(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 }
+
+// A value that somebody else put into a group meanwhile is not told: it may be a secret.
+func TestAGroupChangedMeanwhileIsNotShown(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	p := w.proposed(w.propose(w.entry(), changes.KindMany, raw(`{"changes":[{"folder":"web","key_path":"env","value":{"A":"x"}}]}`)))
+	writeFile(t, localOf(w.web), `{"env":{"TOKEN":"sk-secret"}}`)
+	w.confirmInEntry(p)
+	w.Settle()
+	if st := w.stored(p.ID); st.State != "failed" || st.Reason != "env of web was changed meanwhile; nothing was changed." {
+		t.Errorf("%s: %s", st.State, st.Reason)
+	}
+}
+
+// Undoing the removal of a folder's own value does not say that it was changed since
+// when only the host default was.
+func TestAnInheritedValueIsNotTakenForAChangeSince(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "[defaults.messaging]\nscope = \"folder\"\n")
+	do := func(content string) change.Proposed {
+		return w.carried(w.proposed(w.propose(w.entry(), changes.KindSetting, raw(content))))
+	}
+	const own = `{"key":"folder.messaging.scope","folder":"web",`
+	do(own + `"value":"host"}`)
+	out := do(own + `"remove":true}`)
+	do(`{"key":"defaults.messaging.scope","value":"host"}`)
+	do(`{"key":"defaults.messaging.scope","value":"folder"}`)
+	do(`{"key":"defaults.messaging.scope","remove":true}`)
+	if r := w.propose(w.entry(), change.KindRevert, change.RevertContent{ID: out.ID}); !r.OK || strings.Contains(string(r.Data), "since") {
+		t.Errorf("%+v", r)
+	}
+	do(own + `"value":"folder"}`)
+	if back := w.undoInEntry(out.ID); !strings.Contains(back.Statement, "\nChanged since: "+out.ID+" took it out\n") {
+		t.Errorf("%s", back.Statement)
+	}
+}
+
+// Several settings that are as before already, or none at all, are refused in words of
+// their own; rejecting a hand edit that waits says what becomes of the file.
+func TestARefusalOfSeveralSettingsSaysWhy(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "")
+	p := w.carried(w.proposed(w.propose(w.entry(), changes.KindMany, raw(`{"changes":[{"folder":"web","key_path":"model","value":"opus"}]}`))))
+	writeFile(t, localOf(w.web), `{}`)
+	refused := func(kind string, content any, want string) {
+		t.Helper()
+		if r := w.propose(w.entry(), kind, content); r.OK || !strings.Contains(r.Error.Message, want) {
+			t.Errorf("%+v, want %s", r, want)
+		}
+	}
+	refused(change.KindRevert, change.RevertContent{ID: p.ID}, "Everything that "+p.ID+" changed is as it was before already; there is nothing to undo.")
+	refused(changes.KindMany, raw(`{"changes":[]}`), "needs them in changes")
+	writeFile(t, w.Layout.FolderSettings(), w.folder+"capacity = 3\n")
+	w.Advance(6 * time.Second)
+	var l change.ListReply
+	w.Decode(w.Call(coretest.Other(), false, coredecl.OpList, nil), &l)
+	refused(change.KindRevert, change.RevertContent{ID: l.Changes[0].ID}, "ends it. That puts the file back as it was confirmed.")
+}

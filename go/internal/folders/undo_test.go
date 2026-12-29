@@ -39,7 +39,12 @@ func TestAnAddAndARemovalNameTheCommandThatUndoesThem(t *testing.T) {
 	w.do(folders.KindAdd, folders.AddContent{Path: dir, Folder: "site"})
 	is(removal.ID, dir+" is on the list again, as site.")
 	w.do(folders.KindAdd, folders.AddContent{Path: spaced, Folder: "notes"})
-	is(w.do(folders.KindRemove, folders.RemoveContent{Folder: "notes"}).ID, "Run 'nestbox add \""+spaced+"\"' to add it as a new folder.")
+	notes := w.do(folders.KindRemove, folders.RemoveContent{Folder: "notes"}).ID
+	is(notes, "Run nestbox add '"+spaced+"' to add it as a new folder.")
+	if err := os.Remove(spaced); err != nil {
+		t.Fatal(err)
+	}
+	is(notes, "Its folder "+spaced+" is no longer there.")
 
 	// While it is still being done, the same.
 	w.setBusy("site", true)
@@ -79,5 +84,26 @@ func TestAChangeOfTheListIsRefusedWhileItsFileDoesNotRead(t *testing.T) {
 	}
 	if short := w.add(other, ""); short != "other" {
 		t.Errorf("once it is put right: %q", short)
+	}
+}
+
+// The undoing of an expiry that another change replaced says so, and what the first had
+// set; one that waits for its folder says what it waits for.
+func TestUndoingAnExpiryChangedSinceSaysSo(t *testing.T) {
+	w := newWorld(t)
+	web := w.add(w.dir("web"), "")
+	first := w.do(folders.KindExpiry, folders.ExpireContent{Folder: web, At: "30d", Action: "disable"})
+	second := w.do(folders.KindExpiry, folders.ExpireContent{Folder: web, At: "60d", Action: "remove"})
+	back, _ := w.propose(coredecl.OpRevert, change.IDArgs{ID: first.ID})
+	if !strings.Contains(back.Statement, ", though it was changed since, undoing "+first.ID+".\n") || !strings.Contains(back.Statement, "\nChanged since: "+first.ID+" set it to disable at ") {
+		t.Errorf("%s", back.Statement)
+	}
+	if back, _ = w.propose(coredecl.OpRevert, change.IDArgs{ID: second.ID}); strings.Contains(back.Statement, "since") {
+		t.Errorf("%s", back.Statement)
+	}
+	w.setBusy(web, true)
+	off := w.do(folders.KindState, folders.StateContent{Folder: web, State: "disabled"})
+	if _, r := w.propose(coredecl.OpRevert, change.IDArgs{ID: off.ID}); r.OK || r.Error.Message != off.ID+" is confirmed and still being applied; undo it once it is applied: web will be disabled when it is idle." {
+		t.Errorf("%+v", r.Error)
 	}
 }

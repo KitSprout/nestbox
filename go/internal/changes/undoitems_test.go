@@ -91,7 +91,7 @@ func TestUndoingItemsOfAClaudeCodeListLeavesTheOthers(t *testing.T) {
 	// All of it is gone already: nothing to undo.
 	last := set(allowIn + `"add":["Edit"]}`)
 	set(allowIn + `"drop":["Edit"]}`)
-	if r := w.propose(w.entry(), change.KindRevert, change.RevertContent{ID: last.ID}); r.OK || !strings.Contains(r.Error.Message, "does not have Edit; there is nothing to undo.") {
+	if r := w.propose(w.entry(), change.KindRevert, change.RevertContent{ID: last.ID}); r.OK || !strings.Contains(r.Error.Message, "is as it was before already; there is nothing to undo.") {
 		t.Errorf("%+v", r)
 	}
 }

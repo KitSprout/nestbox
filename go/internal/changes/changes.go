@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
+	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
@@ -107,7 +108,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Changes().Register(change.Kind{Name: KindMany, Answers: true, Plan: m.planMany, Apply: m.applyMany, Revert: m.revertMany,
 		Outcome: m.manyOutcome, Waiting: manyWaiting, Stored: storedMany})
 	c.Changes().Register(change.Kind{Name: KindDirectEdit, Plan: m.planDirect, Apply: m.applyDirect,
-		Revert: m.revertDirect, Ended: m.endedDirect})
+		Revert: m.revertDirect, Ended: m.endedDirect, Instead: func(confirm.Record) string { return "That puts the file back as it was confirmed." }})
 	c.On(core.OnIdle(stored.CallbackApplied, m.onApplied))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.copies.Sweep))
 	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Judge, m.onOnline))

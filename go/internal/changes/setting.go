@@ -115,6 +115,9 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	}
 	cur := m.c.Settings()
 	text, done, err := sc.TextOf(t.key, values.Text(t.key, cur, t.folder))
+	if errors.Is(err, settings.ErrNoItem) && r.RevertOf != "" {
+		return change.Plan{}, stored.Usage(fmt.Sprintf("What %s changed in %s is as it was before already; there is nothing to undo.", r.RevertOf, t.key.Name()))
+	}
 	if err != nil {
 		return change.Plan{}, stored.Usage(err.Error())
 	}
@@ -157,7 +160,7 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	}
 	timing := effectText(t.key.Effect(), sc.Now)
 	notes := append(modeNotes(t, now), startNotes(t, old, now)...)
-	since := m.setSince(r.RevertOf, old)
+	since := m.setSince(r.RevertOf, t, old)
 	sentence, lines := m.settingText(t, old, now, timing, since, notes)
 	targets := []confirm.Target{t.written()}
 	if sc.ByItems() {
@@ -171,13 +174,24 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 
 // setSince says of a revert that somebody changed the value after the change it undoes,
 // and what that one had set; "" where the value is still that one's, and for no revert.
-func (m *Module) setSince(undoes, now string) string {
+func (m *Module) setSince(undoes string, t target, now string) string {
 	if undoes == "" {
 		return ""
 	}
 	recs, _ := m.c.Changes().Records()
 	i := slices.IndexFunc(recs, func(r confirm.Record) bool { return r.ID == undoes })
-	if i < 0 || recs[i].New == now {
+	if i < 0 {
+		return ""
+	}
+	var did stored.Setting
+	_ = json.Unmarshal([]byte(recs[i].Content), &did)
+	if placed, ok := t.key.(settings.Placed); ok && did.Remove { // what counts for it may have changed, it is out still
+		if placed.Own(m.c.Settings(), t.folder) == "" {
+			return ""
+		}
+		return undoes + " took it out"
+	}
+	if recs[i].New == now {
 		return ""
 	}
 	return undoes + " set it to " + values.Plain(values.Person(recs[i].New))
