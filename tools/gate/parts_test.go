@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -52,20 +53,21 @@ func TestAPackageThatHangsIsEndedAtTheLimitAndNamed(t *testing.T) {
 // they belong to.
 func TestATestsTimeTakesInItsCasesSideBySide(t *testing.T) {
 	t.Parallel()
-	e := fixture(t, clockPackage(`func TestCases(t *testing.T) {
+	const slow = testBudget + 0.3 // seconds
+	e := fixture(t, clockPackage(fmt.Sprintf(`func TestCases(t *testing.T) {
 	t.Cleanup(func() { time.Sleep(300 * time.Millisecond) })
-	for name, takes := range map[string]time.Duration{"quick": 0, "a/slow one": 1300 * time.Millisecond, "quick too": 0} {
+	for name, takes := range map[string]time.Duration{"quick": 0, "a/slow one": %d * time.Millisecond, "quick too": 0} {
 		t.Run(name, func(t *testing.T) { t.Parallel(); time.Sleep(takes) })
 	}
 }
-`))
+`, int(slow*1000))))
 	e.noRace, e.strict, e.free = true, true, plenty
 	var r report
 	stepTests(e, &r, nil)
-	wantFailure(t, &r, "nestbox/internal/clock TestCases took ", "a single test may take 1s")
+	wantFailure(t, &r, "nestbox/internal/clock TestCases took ", "a single test may take")
 	run, _ := goTest(e, &report{}, []string{"./..."}, false)
-	if p := run.pkgs["nestbox/internal/clock"]; p.tests["TestCases"].elapsed < 1.55 || p.tests["TestCases"].elapsed > p.elapsed+0.1 {
-		t.Errorf("the test took %.2fs of the package's %.2fs, want 1.6s: its slow case and its clean-up, once", p.tests["TestCases"].elapsed, p.elapsed)
+	if p := run.pkgs["nestbox/internal/clock"]; p.tests["TestCases"].elapsed < slow+0.25 || p.tests["TestCases"].elapsed > p.elapsed+0.1 {
+		t.Errorf("the test took %.2fs of the package's %.2fs, want %.1fs: its slow case and its clean-up, once", p.tests["TestCases"].elapsed, p.elapsed, slow+0.3)
 	}
 	if r.times != len(r.failures) {
 		t.Errorf("%d of the failures %q are time", r.times, r.failures)
@@ -106,15 +108,15 @@ func TestATimeOfCasesIsAddedOnce(t *testing.T) {
 
 func TestAMarkThatIsNotNeededIsNamed(t *testing.T) {
 	t.Parallel()
-	e := fixture(t, clockPackage(`//gate:slow once waited for a disk
+	e := fixture(t, clockPackage(fmt.Sprintf(`//gate:slow once waited for a disk
 func TestQuickNow(t *testing.T) {}
 
 //gate:slow waits for a process
-func TestStillSlow(t *testing.T) { time.Sleep(400 * time.Millisecond) }
+func TestStillSlow(t *testing.T) { time.Sleep(%d * time.Millisecond) }
 
 //gate:slow not on this system
 func TestElsewhere(t *testing.T) { t.Skip() }
-`))
+`, int(needsMark*testBudget*1000)+100)))
 	e.noRace, e.free = true, plenty
 	var r report
 	stepTests(e, &r, nil)
