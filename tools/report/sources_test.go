@@ -44,6 +44,7 @@ func TestEverySourceIsReadAndTheOnesMissingAreNamed(t *testing.T) {
 	write(t, filepath.Join(data, "logs", "hooks", "hooks-20261221.jsonl"), `{"t":"2026-12-21T03:00:00Z","event":"Stop","outcome":"sent"}
 {"t":"2026-12-21T06:00:00Z","event":"Stop","outcome":"sent"}
 {"t":"2026-12-21T06:00:01Z","event":"SelfTest","outcome":"sent"}
+{"t":"2026-12-21T06:00:02Z","event":"ChangesConfirm","outcome":"error","code":"no_answer"}
 {"t":"2026-12-21T06:00:02Z","event":"SessionEnd","outcome":"spooled","code":"warden_down"}
 {"t":"2026-12-21T06:00:02Z","event":"Stop","outcome":"spooled","code":"no_answer"}
 {"t":"2026-12-21T06:00:03Z","event":"Stop","outcome":"refused","code":"not_allowed"}

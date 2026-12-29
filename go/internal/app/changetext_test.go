@@ -19,6 +19,8 @@ import (
 // proposes it holds the text that a terminal states, word for word, and that text is
 // summary, its first line, is what the session confirms with. It holds no id of the
 // change itself and no line in the manner of a difference, which an app folds.
+//
+//gate:slow asks for eleven changes of nine kinds and confirms each, over a whole warden
 func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 	t.Parallel()
 	lay := atHome(t)
@@ -101,8 +103,8 @@ func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 		}
 		// Its id and state, the text, what to do with it.
 		head, rest, _ := strings.Cut(answer, "\n\n")
-		text, then, ok := strings.Cut(rest, "\n\nNow use changes_confirm with id chg-")
-		if summary, _ := confirm.Split(text); !ok || !strings.Contains(then, "the line that begins ") || !strings.HasPrefix(summary, begun(then)) {
+		text, then, ok := strings.Cut(rest, "\n\nNothing is changed yet, and the user has not been asked. Now use changes_confirm with id chg-")
+		if !ok || !strings.Contains(then, ": this call is what asks them. Claude Code then shows them this text with the question,") {
 			t.Errorf("%s: the answer is\n%s", name, answer)
 			continue
 		}
@@ -113,23 +115,19 @@ func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 
 		own := terminal(c.kind, json.RawMessage(c.content))
 		check(name+", by command", own.Statement, own)
-		if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: own.ID, Description: own.Statement + " And more."}); r.OK || r.Error.Code != "description_mismatch" {
+		q := questionOf(t, w, own.ID)
+		summary, rows := confirm.Split(own.Statement)
+		if s, asks := strings.CutSuffix(summary, "?"); asks {
+			summary = s + "." // Claude Code asks
+		}
+		if q.Summary != summary || q.Details != strings.Join(rows, "\n") {
+			t.Errorf("%s: the question shows %+v", name, q)
+		}
+		if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: own.ID, Summary: q.Summary, Details: q.Details + " And more."}); r.OK || r.Error.Code != "description_mismatch" {
 			t.Errorf("%s: confirmed with another text: %+v", name, r.Error)
 		}
-		if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: own.ID, Description: summaryOf(own)}); !r.OK {
+		if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: own.ID, Summary: q.Summary, Details: q.Details}); !r.OK {
 			t.Errorf("%s: %+v", name, r.Error)
 		}
 	}
-}
-
-func summaryOf(p change.Proposed) string {
-	s, _ := confirm.Split(p.Statement)
-	return s
-}
-
-// begun is how the line begins that the answer to a proposal names.
-func begun(then string) string {
-	_, after, _ := strings.Cut(then, "the line that begins ")
-	line, _, _ := strings.Cut(after, ", alone")
-	return strings.Trim(line, `"'`)
 }

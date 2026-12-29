@@ -89,6 +89,7 @@ const (
 	OpUpdateNw = "update_run"
 	OpToolCall = "tool_call"
 	OpSignal   = "hook_signal"
+	OpQuestion = "hook_confirm"
 )
 
 // Tool names of the core.
@@ -179,7 +180,7 @@ var ops = []decl.Op{
 	{Name: OpPropose, Kind: decl.Change, Args: change.ProposeArgs{}, Reply: change.Proposed{},
 		Doc: "Propose a nestbox change, of any kind that a session can ask for."},
 	{Name: OpConfirm, Kind: decl.Change, Args: change.ConfirmArgs{}, Reply: change.StateReply{},
-		Doc: "Confirm a pending change: from the entry with its statement, which Claude Code's question showed, from a terminal after the yes."},
+		Doc: "Confirm a pending change: from the entry with its text, which Claude Code's question showed, from a terminal after the yes."},
 	{Name: OpReject, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.StateReply{},
 		Doc: "Withdraw or reject a pending change."},
 	{Name: OpDisplay, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.Proposed{},
@@ -198,6 +199,8 @@ var ops = []decl.Op{
 		Doc: "Carry out one call of a session tool."},
 	{Name: OpSignal, Kind: decl.HookRequest, Args: SignalArgs{}, Reply: struct{}{},
 		Doc: "Take one hook signal; it is acknowledged when it is queued."},
+	{Name: OpQuestion, Kind: decl.HookRequest, Args: change.IDArgs{}, Reply: change.QuestionReply{},
+		Doc: "Give the text of a pending change for the question that Claude Code asks before changes_confirm runs."},
 }
 
 // changeKinds are the revert of any change, and the kinds of what nestbox does not
@@ -214,10 +217,11 @@ var tools = []decl.Tool{
 		Description: "Propose a nestbox change, which waits until the user says yes to changes_confirm: settings asked for together are one change of the kind settings, " +
 			"with one question, and undoing a change is one of the kind change_revert.", Proposes: true},
 	{Name: ToolConfirm, Op: OpConfirm, Command: "changes confirm", Confirm: decl.Asks, EntryOnly: true, Group: "changes",
-		Description: "Confirm a pending nestbox change by its id and the first line of the text changes_propose gave: Claude Code shows the user that line and asks, " +
+		Description: "Confirm a pending nestbox change by its id: Claude Code shows the user the change and asks, " +
 			"so call it at once, without asking them first; status shows when an added folder's service is online.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
-			`"description":{"type":"string","description":"The first line of the text that changes_propose gave, alone and word for word: what the user is asked."}},"required":["id","description"]}`)},
+			`"change":{"type":"string","description":"Leave it out: nestbox puts in the change's text."},` +
+			`"details":{"type":"string","description":"As change."}},"required":["id"]}`)},
 	{Name: ToolReject, Op: OpReject, Command: "changes reject", Confirm: decl.NoConfirm, EntryOnly: true, Group: "changes",
 		Description: "Withdraw or reject a pending nestbox change by its id.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
