@@ -268,12 +268,11 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 	if c.Kind == decl.CommandChange || op.Name != c.Op && op.Kind == decl.Change {
 		var pr proposed
 		if json.Unmarshal(resp.Data, &pr) == nil && pr.ID != "" {
-			switch {
-			case pr.NeedsConfirm:
+			pr.raw = resp.Data
+			if pr.NeedsConfirm {
 				return created(r, pr)
-			default:
-				return appliedAtOnce(r, pr, resp.Data)
 			}
+			return appliedAtOnce(r, pr)
 		}
 	}
 	return show(r, c, op, resp.Data)
@@ -337,12 +336,12 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 		if op.Name == opUpdateNow {
 			data = api.UpdateFields(data)
 		}
-		if c.JSON == nil && op.Kind != decl.Query && c.Render != nil {
-			// What was done has no form of its own: the line a person reads, beside
-			// the members of the reply.
+		if (c.JSON == nil || op.Kind == decl.Change) && op.Kind != decl.Query && c.Render != nil {
+			// What was done is told by the line a person reads, beside the change or,
+			// where the command has no form of its own, the members of the reply.
 			var b bytes.Buffer
 			if err := c.Render(data, textfmt.New(&b, textfmt.Plain, 0)); err == nil {
-				return r.EmitResult(strings.TrimSpace(b.String()), data)
+				return changed(r, strings.TrimSpace(b.String()), data)
 			}
 		}
 		return r.Answer(c, data)

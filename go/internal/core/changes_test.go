@@ -54,7 +54,7 @@ func newModeKind() *modeKind {
 				if mc.Mode == "unknown_name" {
 					return change.Plan{}, change.Refuse("not_found", "There is no such folder.")
 				}
-				return change.Plan{Target: "folder " + mc.Folder, Folder: mc.Folder, Change: "start mode " + mc.Mode,
+				return change.Plan{Target: "folder " + mc.Folder, Folder: mc.Folder, What: "start mode " + mc.Mode,
 					Timing: "at the service's next restart, when it is idle", Targets: []confirm.Target{{File: "folders.toml:" + mc.Folder}},
 					NeedsConfirm: !mc.AtOnce, Old: k.modes[mc.Folder], New: mc.Mode}, nil
 			},
@@ -104,15 +104,12 @@ func mustProposed(t *testing.T, h *coretest.Harness, r api.Response) change.Prop
 	return p
 }
 
-func TestAChangeFromTheEntryAppliesOnlyOnceConfirmedWithItsDescription(t *testing.T) {
+func TestAChangeFromTheEntryAppliesOnlyOnceConfirmedWithItsText(t *testing.T) {
 	k := newModeKind()
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k)
 	p := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, proposeArgs("web", "plan")))
-	for _, want := range []string{"Target: folder web", "Change: start mode plan", "Source: the entry's session",
-		"Takes effect: at the service's next restart", "Read other sessions' messages in the turn that asked: no"} {
-		if !strings.Contains(p.Description, want) {
-			t.Errorf("description lacks %q:\n%s", want, p.Description)
-		}
+	if want := "Start mode plan for folder web at the service's next restart, when it is idle."; p.Statement != want {
+		t.Errorf("the text is %q, want %q", p.Statement, want)
 	}
 	if p.State != "pending" || p.Ask || !p.Expires.Equal(coretest.Start.Add(24*time.Hour)) ||
 		!strings.HasPrefix(p.ID, "chg-") || len(p.ID) != 8 {
@@ -126,20 +123,20 @@ func TestAChangeFromTheEntryAppliesOnlyOnceConfirmedWithItsDescription(t *testin
 		t.Fatalf("a wrong description: %+v", r)
 	}
 	var st change.StateReply
-	h.Decode(h.Tool("entry", "cse_1", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Description}), &st)
+	h.Decode(h.Tool("entry", "cse_1", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Statement}), &st)
 	if st.State != "applied" || k.modes["web"] != "plan" {
 		t.Fatalf("state %+v, mode %q", st, k.modes["web"])
 	}
 }
 
-func TestTheDescriptionSaysWhetherTheTurnReadOtherSessions(t *testing.T) {
+func TestTheTextSaysThatTheTurnReadOtherSessions(t *testing.T) {
 	k := newModeKind()
 	sessions := &testModule{name: "sessions"}
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k, sessions)
 	sessions.c.Publish(facts.SetReadOthers("cse_2", true))
 	p := mustProposed(t, h, h.Tool("entry", "cse_2", coredecl.ToolPropose, proposeArgs("web", "plan")))
-	if !strings.Contains(p.Description, "Read other sessions' messages in the turn that asked: yes") {
-		t.Fatalf("description:\n%s", p.Description)
+	if !strings.Contains(p.Statement, ". The session that asked read other sessions' messages in the same turn.") {
+		t.Fatalf("description:\n%s", p.Statement)
 	}
 }
 
@@ -152,7 +149,7 @@ func TestChangeToolsAreRefusedOutsideTheEntryAndTheRefusalIsRecorded(t *testing.
 		t.Fatalf("answer %+v", r)
 	}
 	p := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, proposeArgs("web", "plan")))
-	r = h.Tool("web", "cse_3", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Description})
+	r = h.Tool("web", "cse_3", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Statement})
 	if r.OK {
 		t.Fatal("a folder's session confirmed a change")
 	}
@@ -169,7 +166,7 @@ func TestNoOtherCallerCanConfirmAChange(t *testing.T) {
 	k := newModeKind()
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k)
 	p := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, proposeArgs("web", "plan")))
-	args := change.ConfirmArgs{ID: p.ID, Description: p.Description}
+	args := change.ConfirmArgs{ID: p.ID, Description: p.Statement}
 	cases := []struct {
 		name   string
 		caller core.Caller
@@ -220,7 +217,7 @@ func TestATerminalConfirmsWithAYesToItsShortStatement(t *testing.T) {
 	}
 	h.Call(coretest.Terminal(), true, coredecl.OpStatus, change.IDArgs{ID: p.ID})
 	d := mustProposed(t, h, h.Call(coretest.Terminal(), true, coredecl.OpDisplay, change.IDArgs{ID: p.ID}))
-	if !d.Ask || d.Statement != p.Statement || d.Description != p.Description {
+	if !d.Ask || d.Statement != p.Statement {
 		t.Fatalf("display %+v", d)
 	}
 	var st change.StateReply
@@ -269,8 +266,13 @@ func TestAChangeNeedingNoConfirmationIsAppliedAtOnceRecordedAndRevertible(t *tes
 		t.Fatalf("history %+v", list.Changes)
 	}
 	rv := mustProposed(t, h, h.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
-	if !rv.AppliedAtOnce || k.modes["web"] != "default" || !strings.Contains(rv.Description, "reverting "+p.ID) {
+	if !rv.AppliedAtOnce || k.modes["web"] != "default" || !strings.Contains(rv.Statement, ", undoing "+p.ID) {
 		t.Fatalf("revert %+v", rv)
+	}
+	var st change.StateReply
+	h.Decode(h.Call(coretest.Terminal(), true, coredecl.OpReject, change.IDArgs{ID: p.ID}), &st)
+	if st.State != "applied" || st.RevertedBy != rv.ID {
+		t.Errorf("an answer about the reverted change: %+v", st)
 	}
 }
 
@@ -284,7 +286,7 @@ func TestANewerPendingChangeSupersedesTheOlder(t *testing.T) {
 	if st.State != "superseded" || st.Reason != "replaced by "+second.ID {
 		t.Fatalf("state %+v", st)
 	}
-	r := h.Tool("entry", "cse_1", coredecl.ToolConfirm, change.ConfirmArgs{ID: first.ID, Description: first.Description})
+	r := h.Tool("entry", "cse_1", coredecl.ToolConfirm, change.ConfirmArgs{ID: first.ID, Description: first.Statement})
 	if r.OK || r.Error.Code != "change_superseded" {
 		t.Fatalf("confirming the old one: %+v", r)
 	}
@@ -325,7 +327,7 @@ func TestAConfirmedChangeThatFailsIsRetriedFromTheFailedStepAndStallsOnTheThirdF
 	p := mustProposed(t, h, h.Call(coretest.Terminal(), true, coredecl.OpPropose, proposeArgs("web", "plan")))
 	var st change.StateReply
 	h.Decode(h.Call(coretest.Terminal(), true, coredecl.OpConfirm, change.ConfirmArgs{ID: p.ID}), &st)
-	if st.State != "applying" || st.Failures != 1 {
+	if st.State != "applying" || st.Failures != 1 || st.Reason == "" {
 		t.Fatalf("after the first try %+v", st)
 	}
 	h.Advance(30 * time.Second) // second try
@@ -339,8 +341,9 @@ func TestAConfirmedChangeThatFailsIsRetriedFromTheFailedStepAndStallsOnTheThirdF
 		t.Fatalf("%d applies", k.applies)
 	}
 	h.Advance(4 * time.Minute)
+	st = change.StateReply{}
 	h.Decode(h.Call(coretest.Other(), false, coredecl.OpStatus, change.IDArgs{ID: p.ID}), &st)
-	if st.State != "applied" || k.modes["web"] != "plan" {
+	if st.State != "applied" || k.modes["web"] != "plan" || st.Reason != "" {
 		t.Fatalf("finally %+v", st)
 	}
 	for i, s := range k.steps[1:] {
@@ -419,7 +422,7 @@ func TestChangeQueriesRunAnywhere(t *testing.T) {
 	for _, c := range []core.Caller{coretest.Other(), coretest.Terminal()} {
 		var rec change.RecordReply
 		h.Decode(h.Call(c, false, coredecl.OpShow, change.IDArgs{ID: p.ID}), &rec)
-		if rec.ID != p.ID || rec.State != "pending" || rec.Description != p.Description {
+		if rec.ID != p.ID || rec.State != "pending" || rec.Statement != p.Statement {
 			t.Fatalf("show %+v", rec)
 		}
 	}
@@ -491,7 +494,7 @@ func TestAnApplyThatEndsLaterKeepsTheNextOfItsLockWaiting(t *testing.T) {
 	m.start = func(c core.Core) error {
 		c.Changes().Register(change.Kind{Name: "slow",
 			Plan: func(r change.PlanRequest) (change.Plan, error) {
-				return change.Plan{Target: "folder web", Change: string(r.Content), Targets: []confirm.Target{{File: "folders.toml:web"}}}, nil
+				return change.Plan{Target: "folder web", What: string(r.Content), Targets: []confirm.Target{{File: "folders.toml:web"}}}, nil
 			},
 			Apply: func(a *change.Applying) {
 				running++
@@ -627,7 +630,7 @@ func TestAChangeConfirmedByASessionNamesItsAddressBesideTheRecordedCaller(t *tes
 	}}
 	h := coretest.New(t, coretest.Options{NoKeeper: true}, k, sessions)
 	p := mustProposed(t, h, h.Tool("entry", "cse_1", coredecl.ToolPropose, proposeArgs("web", "plan")))
-	h.Tool("entry", "cse_1", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Description})
+	h.Tool("entry", "cse_1", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Statement})
 	var rec change.RecordReply
 	h.Decode(h.Call(coretest.Other(), false, coredecl.OpShow, change.IDArgs{ID: p.ID}), &rec)
 	if !strings.Contains(rec.ConfirmedBy, "cse_1") || rec.ConfirmedByAddress != "box/entry/1" || rec.AskedByAddress != "box/entry/1" {
@@ -667,9 +670,13 @@ func TestTheDescriptionTakenFromTheTextOfAProposalConfirmsIt(t *testing.T) {
 	if id == nil || !strings.Contains(text, "changes_confirm with id "+id[1]) {
 		t.Fatalf("the answer:\n%s", text)
 	}
-	_, after, _ := strings.Cut(text, "Change "+id[1])
-	desc, _, _ := strings.Cut(after, "\n\nTo confirm it")
-	r := h.Tool("entry", "cse_1", coredecl.ToolConfirm, map[string]string{"id": id[1], "description": "Change " + id[1] + desc})
+	begins := regexp.MustCompile(`description, the line that begins "([^"]+)", alone and word for word`).FindStringSubmatch(text)
+	if begins == nil || !strings.Contains(text, "Do not ask the user first: Claude Code shows them that line and asks") {
+		t.Fatalf("the answer:\n%s", text)
+	}
+	_, after, _ := strings.Cut(text, begins[1])
+	desc, _, _ := strings.Cut(after, "\n")
+	r := h.Tool("entry", "cse_1", coredecl.ToolConfirm, map[string]string{"id": id[1], "description": begins[1] + desc})
 	if !r.OK {
 		t.Fatalf("refused: %+v\n%s", r.Error, text)
 	}

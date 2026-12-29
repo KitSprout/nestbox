@@ -109,7 +109,7 @@ func TestStateLinesNameEveryRecordedState(t *testing.T) {
 		"chg-1: applied.":                                            {ID: "chg-1", State: "applied"},
 		"chg-1: failed: the file is locked":                          {ID: "chg-1", State: "failed", Reason: "the file is locked"},
 		"chg-1: confirmed, applying. It failed once and is retried.": {ID: "chg-1", State: "applying", Failures: 1},
-		"chg-1: confirmed, applying. It failed 3 times and is retried.: it is slow": {ID: "chg-1", State: "applying",
+		"chg-1: confirmed, applying. It failed 3 times and is retried. Reason: it is slow.": {ID: "chg-1", State: "applying",
 			Failures: 3, Reason: "it\nis slow"},
 		"chg-1: a_new_state": {ID: "chg-1", State: "a_new_state"},
 		"chg-1: pending, does not expire. To confirm: nestbox changes confirm chg-1; to reject: nestbox changes reject chg-1.": {ID: "chg-1", State: "pending"},
@@ -173,7 +173,7 @@ func TestAChangeThatNeedsNoConfirmationIsAppliedAtOnce(t *testing.T) {
 	// One line: what is true now; no source or id.
 	contains(t, "output", res.out, "The change is applied.")
 	lacks(t, "output", res.out, "chg-")
-	lacks(t, "output", res.out, "Type ", "Target: ", "Source: ")
+	lacks(t, "output", res.out, "Type ")
 	if n := strings.Count(strings.TrimSpace(res.out), "\n"); n != 0 {
 		t.Errorf("%d lines:\n%s", n+1, res.out)
 	}
@@ -181,11 +181,8 @@ func TestAChangeThatNeedsNoConfirmationIsAppliedAtOnce(t *testing.T) {
 		t.Error("the value was not applied")
 	}
 	res = w.run(true, nil, "sample", "set", "web", "three", "--now", "--json")
-	var p struct {
-		State         string `json:"state"`
-		AppliedAtOnce bool   `json:"applied_at_once"`
-	}
-	if err := json.Unmarshal([]byte(res.out), &p); err != nil || p.State != "applied" || !p.AppliedAtOnce {
+	var p struct{ State, What, Old, New, Message string }
+	if err := json.Unmarshal([]byte(res.out), &p); err != nil || p.State != "applied" || p.What != "value three" || p.Old != "two" || p.New != "three" || p.Message != "The change is applied." {
 		t.Errorf("--json: %q %v", res.out, err)
 	}
 }
@@ -244,62 +241,56 @@ func showText(t *testing.T, js string) string {
 
 func TestAShownRejectedChangeIsNotSaidToBeConfirmedAndATerminalReadsTerminal(t *testing.T) {
 	t.Parallel()
-	got := showText(t, `{"id":"chg-1","description":"Change chg-1\nChange: a: 1 -> 2","state":"rejected","confirmed_by":"terminal (pid 7)"}`)
+	got := showText(t, `{"id":"chg-1","what":"a: 1 -> 2","statement":"Set a from 1 to 2 now.","state":"rejected","confirmed_by":"terminal (pid 7)"}`)
 	if strings.Contains(got, "Confirmed by") {
 		t.Errorf("rejected: %q", got)
 	}
 	hasField(t, got, "Rejected by", "terminal")
-	got = showText(t, `{"id":"chg-1","description":"Change chg-1","state":"applied","confirmed_by":"terminal (pid 7)"}`)
+	got = showText(t, `{"id":"chg-1","statement":"Set a.","state":"applied","confirmed_by":"terminal (pid 7)"}`)
 	hasField(t, got, "Confirmed by", "terminal")
 }
 
 func TestAShownChangeNamesTheSessionThatDecidedByItsAddress(t *testing.T) {
 	t.Parallel()
-	got := showText(t, `{"id":"chg-1","description":"Change chg-1","state":"applied",`+
+	got := showText(t, `{"id":"chg-1","statement":"Set a.","state":"applied",`+
 		`"confirmed_by":"tool of session cse_0198J in entry","confirmed_by_address":"box/entry/1"}`)
 	hasField(t, got, "Confirmed by", "box/entry/1")
 	// Without a known address the session is named by its id.
-	got = showText(t, `{"id":"chg-1","description":"Change chg-1","state":"applied",`+
+	got = showText(t, `{"id":"chg-1","statement":"Set a.","state":"applied",`+
 		`"confirmed_by":"tool of session cse_0198J in entry"}`)
 	hasField(t, got, "Confirmed by", "session cse_0198J")
 	// An older record without a source names who asked the same way.
-	got = showText(t, `{"id":"chg-1","description":"Change chg-1","state":"pending","asked_by":"tool of session cse_0198J in web"}`)
+	got = showText(t, `{"id":"chg-1","statement":"Set a.","state":"pending","asked_by":"tool of session cse_0198J in web"}`)
 	hasField(t, got, "From", "session cse_0198J")
 }
 
-func TestAShownChangeIsItsListsColumnsAndWhatItsConfirmationSaysAsAlignedLines(t *testing.T) {
+func TestAShownChangeIsItsListsColumnsAsAlignedLinesAndTheTextAYesIsAskedFor(t *testing.T) {
 	t.Parallel()
 	got := showText(t, `{"id":"chg-7K3M","state":"pending","expires_at":"2026-12-17T12:59:00Z","created_at":"2026-12-16T12:59:00Z",`+
 		`"what":"defaults.messaging.scope: host -> folder","source":"studio/entry/1","asked_by":"tool of session pid:1 in entry",`+
-		`"description":"Change chg-7K3M\nTarget: the host\nChange: defaults.messaging.scope: host -> folder\nSource: studio/entry/1\n`+
-		`Takes effect: now\nRead other sessions' messages in the turn that asked: no\n"}`)
-	want := "ID:                   chg-7K3M\n" +
-		"State:                pending\n" +
-		"Expires:              2026-12-17 12:59\n" +
-		"Folder:               -\n" +
-		"Description:          defaults.messaging.scope: host -> folder\n" +
-		"Takes effect:         now\n" +
-		"From:                 studio/entry/1\n" +
-		"Created:              2026-12-16 12:59\n" +
-		"Other messages read:  no\n"
+		`"statement":"Set defaults.messaging.scope to folder now.\n\nReplaces: chg-9ABC","diff":"-a\n+b\n"}`)
+	want := "ID:           chg-7K3M\n" +
+		"State:        pending\n" +
+		"Expires:      2026-12-17 12:59\n" +
+		"Folder:       -\n" +
+		"Description:  defaults.messaging.scope: host -> folder\n" +
+		"From:         studio/entry/1\n" +
+		"Created:      2026-12-16 12:59\n" +
+		"\n" +
+		"Set defaults.messaging.scope to folder now.\n\n" +
+		"Replaces: chg-9ABC\n\n-a\n+b\n"
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
 
-func TestAShownChangeKeepsTheValuesItsDescriptionDoesNotSay(t *testing.T) {
+// A confirmed change that waits for another says which and what to do about it.
+func TestAShownChangeSaysWhatItWaitsFor(t *testing.T) {
 	t.Parallel()
-	got := showText(t, `{"id":"chg-1","description":"Change chg-1\nSource: session x\nChange: a: 1 -> 2","state":"pending",`+
-		`"asked_by":"tool of x","old":"1","new":"2"}`)
-	for _, s := range []string{"Old value", "New value"} {
-		if strings.Contains(got, s) {
-			t.Errorf("%s is repeated: %q", s, got)
-		}
-	}
-	got = showText(t, `{"id":"chg-1","description":"Change chg-1","state":"failed","reason":"disk full","folder":"web","old":"1","new":"2"}`)
-	for label, v := range map[string]string{"Reason": "disk full", "Folder": "web", "Old value": "1", "New value": "2"} {
-		hasField(t, got, label, v)
-	}
+	got := showText(t, `{"id":"chg-1","state":"applying","what":"a: 1 -> 2","waits_for":"chg-2","folder":"web",`+
+		`"reason":"waits for chg-2, which failed to apply 3 times; 'nestbox changes reject chg-2' ends it"}`)
+	hasField(t, got, "State", "applying")
+	hasField(t, got, "Reason", "waits for chg-2, which failed to apply 3 times; 'nestbox changes reject chg-2' ends it")
 }
 
 func TestTheUpdateJSONGivesEachModulesFieldsNotItsSentences(t *testing.T) {

@@ -163,34 +163,22 @@ func (m *Module) planAdd(r change.PlanRequest) (change.Plan, error) {
 	if refusal != nil {
 		return change.Plan{}, refusal
 	}
-	// The command waits for the service; a session's tools answer at once.
-	timing := fmt.Sprintf("now; waits up to %s for the service to come online", shortDuration(keyAddWait.Get(m.c.Settings())))
-	if r.Caller.Class == decl.ToolProcess {
-		timing = "now; changes_confirm does not wait for the service to come online, 'nestbox status' shows when it is"
-	}
-	notes := m.addNotes(d, key, real)
 	shown := m.homeShort(real)
-	sentence := fmt.Sprintf("Add %s as %s and start its service.", shown, d.Short)
-	lines := notes
+	trusts, trust := m.trustText(d, key, real)
+	lines := []string{trust}
+	until := ""
 	if x := d.Expires; x != nil {
-		// The expiry is said in the statement's own line; its note is
-		// for the description.
-		lines = lines[:len(lines)-1]
-		sentence += fmt.Sprintf(" It is %s when idle at %s", map[string]string{actionDisable: "disabled", actionRemove: "removed"}[x.Action],
-			whenText(x.At))
+		until = " until " + whenText(x.At)
+		expires := "Expires: " + map[string]string{actionDisable: "disabled", actionRemove: "removed"}[x.Action] + " when idle at " + whenText(x.At)
 		if x.Action == actionRemove {
-			sentence += "; nothing on disk is deleted"
+			expires += "; nothing on disk is deleted"
 		}
-		sentence += "."
+		lines = append(lines, expires)
 	}
 	p := change.Plan{
-		Target:   "folder " + d.Short,
-		Change:   "add " + shown,
-		Timing:   timing,
-		Affected: nil,
-		Notes:    notes,
-		Sentence: sentence,
-		// What else the add does, before the question.
+		Target:       "folder " + d.Short,
+		What:         "add " + shown,
+		Sentence:     fmt.Sprintf("Add %s as %s%s, start its service%s.", shown, d.Short, until, trusts),
 		Lines:        lines,
 		Targets:      addTargets(real),
 		Folder:       d.Short,
@@ -253,52 +241,44 @@ func (m *Module) resumePlan(e entry) change.Plan {
 	key, _ := m.trustKeyOf(e.Short, resolveLoose(e.Path))
 	return change.Plan{
 		Target:   "folder " + e.Short,
-		Change:   fmt.Sprintf("finish adding %s from the first step not done", e.Path),
+		What:     fmt.Sprintf("finish adding %s from the first step not done", e.Path),
 		Sentence: fmt.Sprintf("Finish adding %s as %s from the first step not done, now.", e.Path, e.Short),
-		Timing:   "now", Targets: addTargets(resolveLoose(e.Path)), Folder: e.Short, NeedsConfirm: false,
+		Targets:  addTargets(resolveLoose(e.Path)), Folder: e.Short, NeedsConfirm: false,
 		Details: addDetails{Short: e.Short, Path: e.Path, TrustKey: key, CoversHome: coversHome(key, m.home()),
 			Expires: e.Expires, Resume: true},
 	}
 }
 
-// addNotes are the lines the add confirmation states beside the target and
-// the change: how far the trust reaches and what it means, as Claude Code's own
-// question says it, and a warning where the home directory is covered.
-func (m *Module) addNotes(d addDetails, key, real string) []string {
-	what := "the folder and everything under it"
+// trustText says how far the trust of an added folder reaches: at the end of the
+// sentence, and in a row with what it means, as Claude Code's own question says it.
+// Where the home directory is covered both say so.
+func (m *Module) trustText(d addDetails, key, real string) (sentence, row string) {
+	short, what := "everything under it", "the folder and everything under it"
 	if key != real {
 		what = "the whole git repository at " + m.homeShort(key)
+		short = what
 	}
-	trust := "This trusts " + what + ", except git repositories nested in it."
-	if was, err := m.global().trusted(key); err == nil && was {
-		trust = "Claude Code already trusts " + what + ", except git repositories nested in it."
-	}
-	notes := []string{trust + " Sessions there can read, edit and run files; its hooks, MCP servers, permission rules and " +
-		"helper commands apply without asking."}
 	switch {
 	case real == m.home():
-		notes = append(notes, "Warning: this is the home directory; everything under it, nestbox's own data included, is inside this folder's working folder.")
+		short += ", which is your home directory,"
 	case d.CoversHome:
-		notes = append(notes, "Warning: the home directory is part of what is trusted.")
+		short += ", your home directory among it,"
 	}
-	if d.Expires != nil {
-		notes = append(notes, expiryNote(*d.Expires, nil))
+	short = strings.TrimSuffix(short, ",")
+	sentence, row = " and trust "+short, "Trust: "
+	if was, err := m.global().trusted(key); err == nil && was {
+		sentence, row = "; Claude Code already trusts "+short, "Trust: there already, of "
 	}
-	return notes
+	row += what + ", except git repositories nested in it. Sessions there can read, edit and run files; its hooks, MCP servers, " +
+		"permission rules and helper commands apply without asking"
+	if real == m.home() {
+		row += ". Nestbox's own data is among it"
+	}
+	return sentence, row
 }
 
 // homeShort writes a path under the home folder with ~.
 func (m *Module) homeShort(p string) string { return textfmt.HomePath(p, m.home()) }
-
-// expiryNote says what an expiry does.
-func expiryNote(x expiry, affected []string) string {
-	s := fmt.Sprintf("Expires at %s: then %s when idle, without asking again; nothing on disk is deleted.",
-		whenText(x.At), map[string]string{actionDisable: "disabled", actionRemove: "removed"}[x.Action])
-	if len(affected) > 0 {
-		s += " Affected now: " + joinItems(affected) + "."
-	}
-	return s
-}
 
 // endedAdd gives back the short name a pending add reserved.
 func (m *Module) endedAdd(r confirm.Record) {

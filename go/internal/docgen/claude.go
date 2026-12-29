@@ -13,7 +13,7 @@ type claudeSetting struct {
 }
 
 const claudeAbout = "nestbox leaves these in Claude Code's own files, where they also count for the sessions you start by " +
-	"hand. `nestbox settings claude-set` writes one after showing you the lines that change; editing the file by hand does " +
+	"hand. `nestbox settings claude-set` writes one after showing you the file and what changes in it; editing the file by hand does " +
 	"the same. `--user` writes your user settings, `--folder` a folder's local ones."
 
 // claudeDocs is where Claude Code describes every setting of its own.

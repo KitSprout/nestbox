@@ -38,3 +38,16 @@ func TestUpdateIsATableOfTheProgramsWithTheSentenceOfAPartWithoutARow(t *testing
 		t.Errorf("%v:\n%s\nwant\n%s", err, out.String(), want)
 	}
 }
+
+func TestTheStateLineOfAConfirmedChangeSaysWhyItIsNotAppliedYet(t *testing.T) {
+	t.Parallel()
+	for want, s := range map[string]stateReply{
+		"chg-1: confirmed, applying.": {ID: "chg-1", State: "applying"},
+		"chg-1: confirmed, applying. It failed once and is retried. Reason: the file cannot be written.": {ID: "chg-1", State: "applying", Failures: 1, Reason: "the file cannot be written"},
+		"chg-1: confirmed; it waits for chg-2, which is being applied.":                                  {ID: "chg-1", State: "applying", WaitsFor: "chg-2", Reason: "waits for chg-2, which is being applied"},
+	} {
+		if got := stateLine(s, time.UTC); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}

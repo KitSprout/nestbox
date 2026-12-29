@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"nestbox/internal/core/change"
 	"nestbox/internal/core/question"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -462,7 +463,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Details:  "A message that has expired cannot be marked, only deleted.",
 			Synopsis: "nestbox inbox mark <id> <state>", Kind: decl.CommandAction, Op: OpMark, Group: "inbox", Render: renderMark,
 			Help: "Mark a message done, skipped or unread."},
-		decl.Command{Name: "inbox delete", Brief: "delete a message",
+		decl.Command{Name: "inbox delete", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "delete a message",
 			Examples: []decl.Example{
 				{Line: "nestbox inbox delete msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y", Doc: "Delete a message for good."},
 			},

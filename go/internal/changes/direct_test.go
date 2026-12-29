@@ -35,7 +35,7 @@ func TestAHandEditNeedingConfirmationIsHeldPendingAndNotApplied(t *testing.T) {
 	writeFile(t, w.Layout.FolderSettings(), edited)
 	w.Advance(6 * time.Second)
 	rec, ok := w.pendingEdit()
-	if !ok || rec.Source != "a direct edit" || !strings.Contains(rec.Description, "permission_mode") {
+	if !ok || rec.Source != "a direct edit" || !strings.Contains(rec.Statement, "permission_mode") {
 		t.Fatalf("no pending direct edit: %+v", rec)
 	}
 	if keyMode.For(w.o.c.Settings(), "web").Set {
@@ -300,7 +300,7 @@ func TestAHandAddedFolderEntryIsPendingAndOnConfirmationGoesThroughTheFoldersAdd
 	writeFile(t, w.Layout.FolderSettings(), w.folder+"\n[[folder]]\nshort = \"api\"\npath = \"/srv/api\"\n")
 	w.Advance(6 * time.Second)
 	rec, ok := w.pendingEdit()
-	if !ok || !strings.Contains(rec.Description, "add folder api at /srv/api") {
+	if !ok || !strings.Contains(rec.Statement, "which adds and trusts /srv/api as api.\n\nAdd folder api: at /srv/api") {
 		t.Fatalf("not pending: %+v", rec)
 	}
 	if w.o.c.Settings().HasFolder("api") {
@@ -323,7 +323,7 @@ func TestAHandRemovedFolderEntryIsPendingAndOnConfirmationGoesThroughTheFoldersR
 	writeFile(t, w.Layout.FolderSettings(), "schema = 2\n")
 	w.Advance(6 * time.Second)
 	rec, ok := w.pendingEdit()
-	if !ok || !strings.Contains(rec.Description, "remove folder web") {
+	if !ok || !strings.Contains(rec.Statement, "which removes the folder web.\n\nRemove folder web: ") {
 		t.Fatalf("not pending: %+v", rec)
 	}
 	w.Call(coretest.Terminal(), true, coredecl.OpReject, change.IDArgs{ID: rec.ID})

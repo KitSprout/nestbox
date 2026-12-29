@@ -1020,8 +1020,8 @@
     "to": "寫入一項 Claude Code 設定：寫入使用者設定、入口資料夾的檔案，或某個資料夾的本機檔案（加上 --shared 則是共用檔案）。值與項目使用 JSON；其他文字視為字串。"
   },
   "settings claude-set/details/1": {
-    "en": "It shows the file and the lines that change, and asks before it writes. Name one place (`--user`, `--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`).",
-    "to": "它會顯示檔案與會變動的內容，詢問後才寫入。請指定一個位置（`--user`、`--entry` 或 `--folder`）和一個動作（一個值、`--remove`、`--add` 或 `--drop`）。"
+    "en": "It shows the file and what changes in it, and asks before it writes. Name one place (`--user`, `--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`). `--add` and `--drop` can be given several times; an item that is there already, or is not there, is left out and named.",
+    "to": "它會顯示檔案與會變動的內容，詢問後才寫入。請指定一個位置（`--user`、`--entry` 或 `--folder`）和一個動作（一個值、`--remove`、`--add` 或 `--drop`）。`--add` 與 `--drop` 可以給多次；已經在清單裡的項目，或清單裡沒有的項目，會略過並說明。"
   },
   "settings claude-set/details/2": {
     "en": "In the key path, a name with a dot in it is in double quotes. A key that is there already is found without them too.",
@@ -1052,12 +1052,12 @@
     "to": "移除這項設定"
   },
   "settings claude-set/options/--add <item>": {
-    "en": "add an item to a list",
-    "to": "在清單中加入一個項目"
+    "en": "add an item to a list; can be given several times",
+    "to": "在清單中加入一個項目；可以給多次"
   },
   "settings claude-set/options/--drop <item>": {
-    "en": "remove an item from a list",
-    "to": "從清單中移除一個項目"
+    "en": "remove an item from a list; can be given several times",
+    "to": "從清單中移除一個項目；可以給多次"
   },
   "settings claude-set/examples/1": {
     "en": "Set the model in your user settings.",
@@ -1068,10 +1068,14 @@
     "to": "在一個資料夾裡允許一個指令。"
   },
   "settings claude-set/examples/3": {
+    "en": "Allow several commands as one change.",
+    "to": "以一項變更允許多個指令。"
+  },
+  "settings claude-set/examples/4": {
     "en": "Turn a plugin off in one folder.",
     "to": "在一個資料夾裡關閉一個外掛。"
   },
-  "settings claude-set/examples/4": {
+  "settings claude-set/examples/5": {
     "en": "Remove a key from a folder's file, so that the value from another level (shared or user settings) applies.",
     "to": "從資料夾的檔案移除一項設定，改為採用其他層級的值（共用設定或使用者設定）。"
   },

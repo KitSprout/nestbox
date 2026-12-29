@@ -55,16 +55,15 @@ const (
 type proposed struct {
 	ID           string    `json:"id"`
 	State        string    `json:"state"`
-	Description  string    `json:"description"`
 	Statement    string    `json:"statement"`
 	Ask          bool      `json:"ask"`
 	Yes          bool      `json:"yes"`
 	Expires      time.Time `json:"expires_at"`
 	NeedsConfirm bool      `json:"needs_confirmation"`
-	AtOnce       bool      `json:"applied_at_once"`
 	Outcome      string    `json:"outcome"`
 	Source       string    `json:"source"`
 	Created      time.Time `json:"created_at"`
+	raw          json.RawMessage
 }
 
 // stateReply is a change's recorded state.
@@ -75,8 +74,9 @@ type stateReply struct {
 	Expires  time.Time `json:"expires_at"`
 	Failures int       `json:"failures"`
 	Stopped  bool      `json:"stopped"`
-	Steps    string    `json:"steps"`
 	Outcome  string    `json:"outcome"`
+	Stuck    bool      `json:"stuck"`
+	WaitsFor string    `json:"waits_for"`
 }
 
 // record is one recorded change.
@@ -88,16 +88,16 @@ type record struct {
 	What        string    `json:"what"`
 	State       string    `json:"state"`
 	Reason      string    `json:"reason"`
-	Description string    `json:"statement"`
+	Statement   string    `json:"statement"`
 	AskedBy     string    `json:"asked_by"`
 	ConfirmedBy string    `json:"confirmed_by"`
 	Created     time.Time `json:"created_at"`
 	Decided     time.Time `json:"decided_at"`
 	Applied     time.Time `json:"applied_at"`
-	Old         string    `json:"old"`
-	New         string    `json:"new"`
 	RevertOf    string    `json:"revert_of"`
 	RevertedBy  string    `json:"reverted_by"`
+	Output      string    `json:"output"`
+	Diff        string    `json:"diff"`
 	Expires     time.Time `json:"expires_at"`
 }
 
@@ -110,23 +110,12 @@ var builtin = map[string]func(data json.RawMessage, out decl.Out, zone *time.Loc
 }
 
 // renderRecord is nestbox changes show: one change as Label: value lines,
-// the labels the list's columns and what the change's confirmation states
-// (when it takes effect, whether other sessions' messages were read);
-// a line of the description that is none of these follows after an empty
-// line.
+// the labels the list's columns, and after an empty line the text that a yes is
+// asked for and the lines that change in a file.
 func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error {
 	var c record
 	if err := json.Unmarshal(data, &c); err != nil {
 		return err
-	}
-	parts := describedParts(c.Description)
-	what := c.What
-	if what == "" {
-		what = parts.change
-	}
-	from := parts.source
-	if from == "" {
-		from = callerName(c.AskedBy)
 	}
 	rows := [][2]string{{"ID", c.ID}, {"State", c.State}}
 	if c.State == "pending" {
@@ -139,16 +128,14 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 	if c.Reason != "" {
 		rows = append(rows, [2]string{"Reason", oneLine(c.Reason)})
 	}
-	rows = append(rows, [2]string{"Folder", c.Folder}, [2]string{"Description", what})
+	rows = append(rows, [2]string{"Folder", c.Folder}, [2]string{"Description", c.What})
 	optional := func(label, v string) {
 		if v != "" {
 			rows = append(rows, [2]string{label, v})
 		}
 	}
-	optional("Takes effect", parts.timing)
-	optional("From", from)
+	optional("From", callerName(c.AskedBy))
 	optional("Created", textfmt.Time(c.Created, zone))
-	optional("Other messages read", parts.otherRead)
 	decider := "Confirmed by"
 	if c.State == "rejected" {
 		decider = "Rejected by"
@@ -156,17 +143,17 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 	optional(decider, callerName(c.ConfirmedBy))
 	optional("Decided", textfmt.Time(c.Decided, zone))
 	optional("Applied", textfmt.Time(c.Applied, zone))
-	if parts.change == "" {
-		// Only a description that does not say the change gives its values.
-		optional("Old value", c.Old)
-		optional("New value", c.New)
-	}
 	optional("Reverts", c.RevertOf)
 	optional("Reverted by", c.RevertedBy)
+	optional("Output", c.Output)
 	out.Fields(rows)
-	if len(parts.notes) > 0 {
+	if c.Statement != "" {
 		out.Blank()
-		out.Verbatim(strings.Join(parts.notes, "\n"))
+		out.Verbatim(c.Statement)
+	}
+	if c.Diff != "" {
+		out.Blank()
+		out.Verbatim(c.Diff)
 	}
 	return nil
 }
@@ -186,39 +173,6 @@ func callerName(by string) string {
 		return "session " + by // the id of one whose address is not known
 	}
 	return by
-}
-
-// described are the parts of a change's description, which states the
-// change in lines "Label: value" and may hold other lines (a diff, a note).
-type described struct {
-	change, target, source, timing, otherRead string
-	notes                                     []string
-}
-
-// otherReadLabel starts the description's line that says whether the turn
-// that asked read other sessions' messages.
-const otherReadLabel = "Read other sessions' messages in the turn that asked: "
-
-func describedParts(desc string) described {
-	var d described
-	for _, l := range strings.Split(strings.TrimRight(desc, "\n"), "\n") {
-		switch {
-		case strings.HasPrefix(l, "Change: "):
-			d.change = strings.TrimPrefix(l, "Change: ")
-		case strings.HasPrefix(l, "Target: "):
-			d.target = strings.TrimPrefix(l, "Target: ")
-		case strings.HasPrefix(l, "Source: "):
-			d.source = strings.TrimPrefix(l, "Source: ")
-		case strings.HasPrefix(l, "Takes effect: "):
-			d.timing = strings.TrimPrefix(l, "Takes effect: ")
-		case strings.HasPrefix(l, otherReadLabel):
-			d.otherRead = strings.TrimPrefix(l, otherReadLabel)
-		case strings.HasPrefix(l, "Change ") || l == "":
-		default:
-			d.notes = append(d.notes, l)
-		}
-	}
-	return d
 }
 
 func renderState(data json.RawMessage, out decl.Out, zone *time.Location) error {
@@ -294,7 +248,14 @@ func stateLine(s stateReply, zone *time.Location) string {
 		return fmt.Sprintf("%s: pending, %s. To confirm: nestbox changes confirm %s; to reject: nestbox changes reject %s.",
 			s.ID, due, s.ID, s.ID)
 	case "applying":
-		return s.ID + ": confirmed, applying." + retries(s.Failures) + reason
+		if s.WaitsFor != "" {
+			return s.ID + ": confirmed; it " + oneLine(s.Reason) + "."
+		}
+		line := s.ID + ": confirmed, applying." + retries(s.Failures)
+		if s.Reason != "" {
+			line += " Reason: " + strings.TrimSuffix(oneLine(s.Reason), ".") + "."
+		}
+		return line
 	case "applied":
 		return s.ID + ": applied."
 	case "failed":

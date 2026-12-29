@@ -165,7 +165,7 @@ Kind: confirm.
 ```console
 # Read a pending change and apply it by answering y.
 $ nestbox changes confirm chg-7K3M
-Set defaults.messaging.scope from host to folder for the host now.
+Set defaults.messaging.scope to folder now for every folder without its own (currently host).
 Asked by studio/entry/1 at 2026-12-16 20:57; expires 2026-12-17 20:57.
 Continue? [y/N] y
 defaults.messaging.scope is folder.
@@ -589,10 +589,11 @@ Kind: change.
 ```console
 # List a folder under its own name.
 $ nestbox add ~/git/journal
-Add ~/git/journal as journal and start its service.
-This trusts the folder and everything under it, except git repositories nested in it. Sessions there
-  can read, edit and run files; its hooks, MCP servers, permission rules and helper commands apply
-  without asking.
+Add ~/git/journal as journal, start its service and trust everything under it.
+
+Trust: the folder and everything under it, except git repositories nested in it. Sessions there can
+  read, edit and run files; its hooks, MCP servers, permission rules and helper commands apply
+  without asking
 Continue? [y/N] y
 journal is online in the Claude app: Code, Devices, this computer, journal.
 
@@ -657,7 +658,9 @@ Kind: change.
 ```console
 # Take a folder off the list once it is idle.
 $ nestbox remove journal
-Remove journal from the list when it is idle. Nothing on disk is deleted; its trust is taken back.
+Remove journal from the list when it is idle; nothing on disk is deleted.
+
+Trust: taken back
 Continue? [y/N] y
 journal is removed.
 
@@ -1229,7 +1232,7 @@ $ nestbox settings set usage.interval ""
 
 Write one Claude Code setting: into the user settings, the entry folder's file, or a folder's local file (its shared file with --shared). Values and items are JSON; other text is a string.
 
-It shows the file and the lines that change, and asks before it writes. Name one place (`--user`, `--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`).
+It shows the file and what changes in it, and asks before it writes. Name one place (`--user`, `--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`). `--add` and `--drop` can be given several times; an item that is there already, or is not there, is left out and named.
 
 In the key path, a name with a dot in it is in double quotes. A key that is there already is found without them too.
 
@@ -1244,8 +1247,8 @@ Kind: change.
 | `--folder <name>` | a listed folder's local file |
 | `--shared` | the folder's shared file instead |
 | `--remove` | remove the key |
-| `--add <item>` | add an item to a list |
-| `--drop <item>` | remove an item from a list |
+| `--add <item>` | add an item to a list; can be given several times |
+| `--drop <item>` | remove an item from a list; can be given several times |
 
 ```console
 # Set the model in your user settings.
@@ -1253,6 +1256,9 @@ $ nestbox settings claude-set model sonnet --user
 
 # Allow one command in one folder.
 $ nestbox settings claude-set permissions.allow --add "Bash(git status)" --folder notes
+
+# Allow several commands as one change.
+$ nestbox settings claude-set permissions.allow --add "Bash(ls:*)" --add "Bash(cat:*)" --folder notes
 
 # Turn a plugin off in one folder.
 $ nestbox settings claude-set 'enabledPlugins."helper@my.market"' false --folder notes

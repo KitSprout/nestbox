@@ -23,18 +23,23 @@ func CommandNamed(decls []*Decl, name string) (c Command, ok bool) {
 }
 
 // PublicForms are the commands whose answer the warden makes, by the operation
-// that each asks for: those with a form that is laid out.
+// that each asks for: those with a form that is laid out. The answer of a command
+// that makes or answers a change is not among them: it is told only once the change
+// was answered, by the command, in the same form.
 func PublicForms(decls []*Decl) map[string]Command {
 	out := map[string]Command{}
 	for _, d := range decls {
 		for _, c := range d.commands {
-			if c.Op != "" && c.JSON != nil && c.Shaped() {
+			if c.Op != "" && c.JSON != nil && c.Shaped() && !c.OfChange() {
 				out[c.Op] = c
 			}
 		}
 	}
 	return out
 }
+
+// OfChange says whether the command makes a change or answers one.
+func (c Command) OfChange() bool { return c.Kind == CommandChange || c.Kind == CommandConfirm }
 
 // Public makes the command's public answer of a reply: at most limit rows of a
 // list (0 for all), told in total and truncated, and the fields of its form

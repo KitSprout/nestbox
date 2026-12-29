@@ -7,7 +7,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | Operation | Kind | Module | Does |
 | --- | --- | --- | --- |
 | `changes_propose` | change | core | Propose a nestbox change, or apply one that needs no confirmation. |
-| `changes_confirm` | change | core | Confirm a pending change: with its description from the entry, with the code from a terminal. |
+| `changes_confirm` | change | core | Confirm a pending change: from the entry with its statement, which Claude Code's question showed, from a terminal after the yes. |
 | `changes_reject` | change | core | Withdraw or reject a pending change. |
 | `changes_revert` | change | core | Undo a recorded change, by proposing the previous version. |
 | `changes_statement` | change | core | Show a pending change to a terminal that asks the yes/no question about it. |

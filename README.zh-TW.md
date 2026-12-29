@@ -95,10 +95,11 @@ curl -fsSL https://kitsprout.github.io/nestbox/install.sh | sh
 
    ```console
    $ nestbox add ~/git/journal
-   Add ~/git/journal as journal and start its service.
-   This trusts the folder and everything under it, except git repositories nested in it. Sessions there
-     can read, edit and run files; its hooks, MCP servers, permission rules and helper commands apply
-     without asking.
+   Add ~/git/journal as journal, start its service and trust everything under it.
+
+   Trust: the folder and everything under it, except git repositories nested in it. Sessions there can
+     read, edit and run files; its hooks, MCP servers, permission rules and helper commands apply
+     without asking
    Continue? [y/N] y
    journal is online in the Claude app: Code, Devices, this computer, journal.
    ```

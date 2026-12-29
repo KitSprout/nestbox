@@ -90,7 +90,7 @@ func unaskedProblems(r Result) []string {
 	if r.Answered > 0 || strings.Contains(text, "[y/N]") {
 		out = append(out, "add --yes asked a question")
 	}
-	for _, want := range []string{" as " + expireName + " and start its service. It is removed when idle at ", "This trusts the folder and everything under it"} {
+	for _, want := range []string{" as " + expireName + " until ", ", start its service and trust everything under it.", "Expires: removed when idle at "} {
 		if !strings.Contains(text, want) {
 			out = append(out, fmt.Sprintf("add --yes does not print %q", want))
 		}

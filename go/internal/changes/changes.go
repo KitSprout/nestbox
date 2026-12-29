@@ -96,12 +96,12 @@ func (m *Module) Start(c core.Core) error {
 		// stay as they were, at a start the defaults. The compare reports it.
 		c.Log().Warn("changes", "confirmed_unreadable", "the confirmed settings do not read", "err", err)
 	}
-	c.Changes().Register(change.Kind{Name: KindSetting, Plan: m.planSetting, Apply: m.applySetting, Revert: revertSetting,
+	c.Changes().Register(change.Kind{Name: KindSetting, Plan: m.planSetting, Apply: m.applySetting, Revert: m.revertSetting,
 		Outcome: m.settingOutcome})
 	c.Changes().Register(change.Kind{Name: KindClaudeSetting, Plan: m.planClaude, Apply: m.applyClaude,
-		Revert: revertClaude, Outcome: claudeOutcome})
+		Revert: revertClaude, Outcome: claudeOutcome, Stored: storedClaude})
 	c.Changes().Register(change.Kind{Name: KindMany, Answers: true, Plan: m.planMany, Apply: m.applyMany, Revert: m.revertMany,
-		Outcome: m.manyOutcome, Waiting: manyWaiting})
+		Outcome: m.manyOutcome, Waiting: manyWaiting, Stored: storedMany})
 	c.Changes().Register(change.Kind{Name: KindDirectEdit, Plan: m.planDirect, Apply: m.applyDirect,
 		Revert: m.revertDirect, Ended: m.endedDirect})
 	c.On(core.OnIdle(callbackApplied, m.onApplied))

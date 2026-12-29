@@ -268,15 +268,15 @@ func TestADeleteWaitsForConfirmation(t *testing.T) {
 	}
 	var p change.Proposed
 	h.Decode(resp, &p)
-	if p.State != "pending" || !p.NeedsConfirm || !contains(p.Description, ref.ID) || !contains(p.Statement, "box/web/1") || strings.Contains(p.Description, secretText) {
+	if p.State != "pending" || !p.NeedsConfirm || !contains(p.Statement, ref.ID) || !contains(p.Statement, "box/web/1") || strings.Contains(p.Statement, secretText) {
 		t.Fatalf("proposal: %+v", p)
 	}
-	// The description is short; the statement is the one question, with the
-	// time in the host's one form of every text.
-	if !strings.Contains(p.Description, "Change: delete the content of "+ref.ID+" (") || !strings.Contains(p.Description, "Takes effect: now\n") {
-		t.Errorf("the description:\n%s", p.Description)
+	// The statement is one question, with the time in the host's one form of every
+	// text.
+	if !strings.HasPrefix(p.What, "delete the content of "+ref.ID+" (") {
+		t.Errorf("in one line: %q", p.What)
 	}
-	if !regexp.MustCompile(`^Delete the kept content \(\d+ B\) of ` + ref.ID + `, a message box/web/1 to \S+ refused \(\w+\) at \d{4}-\d\d-\d\d \d\d:\d\d\?$`).MatchString(p.Statement) {
+	if !regexp.MustCompile(`^Delete the kept content \(\d+ B\) of ` + ref.ID + ` for good\.\n\nItem: message from box/web/1 to \S+, refused at \d{4}-\d\d-\d\d \d\d:\d\d \(\w+\)$`).MatchString(p.Statement) {
 		t.Errorf("the statement: %q", p.Statement)
 	}
 	if !exists(fileOf(h, ref.ID)) || list(t, h, blocked.ListArgs{}).Total != 1 {

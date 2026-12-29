@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/schedule"
@@ -158,7 +159,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Synopsis: "nestbox backup run", Kind: decl.CommandAction, Op: OpBackupNow,
 			Group: "backup", Render: renderRun,
 			Help: "Run a backup now, without confirmation; nestbox backup shows its result."},
-		decl.Command{Name: "backup restore", Brief: "restore a backup",
+		decl.Command{Name: "backup restore", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "restore a backup",
 			Examples: []decl.Example{
 				{Line: "nestbox backup restore studio/notes/3", Doc: "Put one session's transcript back in its original place."},
 				{Line: "nestbox backup restore --folder notes --to ~/restored", Doc: "Write a folder's sessions and memory under another path and leave the originals alone."},

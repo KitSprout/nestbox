@@ -15,6 +15,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"nestbox/internal/core/confirm"
 	"nestbox/internal/layout"
 	"nestbox/internal/switchlog"
 )
@@ -72,6 +73,10 @@ type changeExpect struct {
 	Targets any    `json:"targets"`
 	Content any    `json:"content,omitempty"`
 	Details any    `json:"details,omitempty"`
+	What    string `json:"what"`
+	// Shown says that it waits for the yes to the text that a session was given
+	// (description), which stays its one text; else that of a terminal (statement) does.
+	Shown bool `json:"shown,omitempty"`
 }
 
 type fileExpect struct {
@@ -295,13 +300,15 @@ func rowsOf(t *testing.T, db *sql.DB, q string, cols []string) []map[string]stri
 	return out
 }
 
-// storedChanges are the rows of the changes by their ids; folder is a column of
-// the converted table alone.
+// storedChanges are the rows of the changes by their ids, with the texts that the
+// table has before and after the conversion.
 func storedChanges(t *testing.T, db *sql.DB, converted bool) map[string]map[string]string {
 	t.Helper()
-	cols := []string{"id", "kind", "lock", "content", "details", "old_value", "new_value", "description", "statement", "state", "revert_of"}
+	cols := []string{"id", "kind", "lock", "content", "details", "old_value", "new_value", "statement", "state", "revert_of"}
 	if converted {
-		cols = append(cols, "folder")
+		cols = append(cols, "folder", "what", "statement_hash")
+	} else {
+		cols = append(cols, "description")
 	}
 	out := map[string]map[string]string{}
 	for _, row := range rowsOf(t, db, `SELECT `+strings.Join(cols, ", ")+` FROM changes`, cols) {
@@ -310,7 +317,7 @@ func storedChanges(t *testing.T, db *sql.DB, converted bool) map[string]map[stri
 	return out
 }
 
-// checkChanges holds every change to what was written down of it. What it was
+// checkChanges holds every change to what was written down of it. The text it was
 // shown with, its state and the change it undoes stay; so do its details where
 // nothing is written down of them, but for the settings of another name in them.
 func checkChanges(t *testing.T, want map[string]changeExpect, before, after map[string]map[string]string) {
@@ -348,7 +355,14 @@ func checkChanges(t *testing.T, want map[string]changeExpect, before, after map[
 				t.Errorf("the %s of %s %s is\n%v\nwant\n%v", column, now["kind"], id, got, x)
 			}
 		}
-		for _, column := range []string{"description", "statement", "state", "revert_of"} {
+		text := was["statement"]
+		if x.Shown {
+			text = strings.TrimSuffix(was["description"], "\n")
+		}
+		if now["what"] != x.What || now["statement"] != text || now["statement_hash"] != confirm.Hash(text) {
+			t.Errorf("%s is %q with the text\n%s\nwant %q and\n%s", id, now["what"], now["statement"], x.What, text)
+		}
+		for _, column := range []string{"state", "revert_of"} {
 			if now[column] != was[column] {
 				t.Errorf("the %s of %s is %q, was %q", column, id, now[column], was[column])
 			}

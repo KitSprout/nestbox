@@ -50,7 +50,11 @@ CREATE TABLE launch_files_was (folder TEXT PRIMARY KEY, content BLOB NOT NULL);
 INSERT INTO launch_files_was SELECT service_name, content FROM launch_files;
 DROP TABLE launch_files;
 ALTER TABLE launch_files_was RENAME TO launch_files;
+ALTER TABLE changes DROP COLUMN diff;
 ALTER TABLE changes DROP COLUMN folder;
+ALTER TABLE changes RENAME COLUMN what TO description;
+ALTER TABLE changes RENAME COLUMN statement_hash TO description_hash;
+UPDATE changes SET description = 'Change ' || id || char(10) || 'Change: ' || description || char(10);
 ALTER TABLE events ADD COLUMN shown INTEGER NOT NULL DEFAULT 0;
 UPDATE events SET state = 'resolved' WHERE state IN ('closed', 'record');
 UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 WHEN 'events' THEN 4 ELSE version END;
@@ -153,6 +157,14 @@ func copyRows(db *store.DB, path string) error {
 				}
 				continue
 			}
+			// A change had a text in lines with labels beside its statement.
+			if table == "changes" && slices.Contains(has, "what") {
+				if err := copyTable(tx, from, table, shared(to, append(has, "description", "description_hash")), map[string]string{
+					"description": "'Change ' || id || char(10) || 'Change: ' || what || char(10)", "description_hash": "statement_hash"}); err != nil {
+					return fmt.Errorf("%s: %w", table, err)
+				}
+				continue
+			}
 			if err := copyTable(tx, from, table, shared(to, has), nil); err != nil {
 				return fmt.Errorf("%s: %w", table, err)
 			}
@@ -170,7 +182,7 @@ func shared(to, has []string) []string {
 	return slices.DeleteFunc(slices.Clone(to), func(c string) bool { return !slices.Contains(has, c) })
 }
 
-// copyTable copies the rows of table; now is what a column is called there.
+// copyTable copies the rows of table; now is what a column is called there, or made of.
 func copyTable(tx *store.Tx, from *sql.DB, table string, cols []string, now map[string]string) error {
 	there := slices.Clone(cols)
 	for i, c := range cols {

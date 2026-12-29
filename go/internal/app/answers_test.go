@@ -1,10 +1,12 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -78,7 +80,7 @@ func TestEveryQuerysAnswerIsLaidOutFromAReplyAsItsExpectedFilesSay(t *testing.T)
 	seen := map[string]bool{}
 	for _, d := range Declarations() {
 		for _, c := range d.Commands() {
-			if c.JSON == nil || !c.Shaped() || local[c.Name] {
+			if c.JSON == nil || !c.Shaped() || local[c.Name] || c.OfChange() {
 				continue
 			}
 			base := strings.ReplaceAll(c.Name, " ", "-")
@@ -99,6 +101,46 @@ func TestEveryQuerysAnswerIsLaidOutFromAReplyAsItsExpectedFilesSay(t *testing.T)
 		if name := strings.TrimSuffix(filepath.Base(f), ".reply.json"); !seen[name] {
 			t.Errorf("%s belongs to no query", f)
 		}
+	}
+}
+
+// Whoever makes a change or answers one is told the change as nestbox changes show
+// gives it, with the line that a person reads: one form, whether the change waits,
+// stands or was turned down.
+func TestEveryCommandOfAChangeAnswersWithTheChangeAsItIsShown(t *testing.T) {
+	reply, err := os.ReadFile(filepath.Join(answersDir, "changes-show.reply.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(answer []byte) map[string]any {
+		var m map[string]any
+		if err := json.Unmarshal(answer, &m); err != nil {
+			t.Fatalf("%v: %s", err, answer)
+		}
+		return m
+	}
+	want := read(answerOf(t, reply, "changes", "show", "chg-8AAA", "--json"))
+	want["schema"], want["message"] = 2.0, "Done."
+	given := bytes.Replace(reply, []byte("{"), []byte(`{"message": "Done.", "needs_confirmation": true, "ask": true, `), 1)
+	n := 0
+	for _, d := range Declarations() {
+		for _, c := range d.Commands() {
+			if !c.OfChange() || c.Op == "" {
+				continue
+			}
+			n++
+			answer, err := c.Public(given, "studio", decl.Pick{}, 0)
+			if err != nil {
+				t.Errorf("nestbox %s: %v", c.Name, err)
+				continue
+			}
+			if got := read(answer); !reflect.DeepEqual(got, want) {
+				t.Errorf("nestbox %s answers\n%v\nwant\n%v", c.Name, got, want)
+			}
+		}
+	}
+	if n < 13 {
+		t.Errorf("%d commands", n)
 	}
 }
 

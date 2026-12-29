@@ -101,15 +101,19 @@ func quiet(t *testing.T, w *core.Warden) {
 	t.Fatal("the loop did not become quiet")
 }
 
-// confirmedAsShown gives a change that is confirmed as it was shown, by a session of the entry
-// with its description, once it ended.
-func confirmedAsShown(t *testing.T, w *core.Warden, id string) change.RecordReply {
+// confirmedAsShown gives a change that is confirmed as it was shown, by a session of
+// the entry with text, once it ended. A terminal states that text too.
+func confirmedAsShown(t *testing.T, w *core.Warden, id, text string) change.RecordReply {
 	t.Helper()
 	shown := recordOf(t, w, id)
 	if shown.State != "pending" {
 		t.Fatalf("%s is %s: %s", id, shown.State, shown.Reason)
 	}
-	r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: id, Description: shown.Description})
+	var stated change.Proposed
+	if r := asked(t, w, coredecl.OpDisplay, change.IDArgs{ID: id}); !r.OK || json.Unmarshal(r.Data, &stated) != nil || stated.Statement != strings.TrimSpace(text) {
+		t.Errorf("a terminal states\n%s\nwant\n%s", stated.Statement, text)
+	}
+	r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: id, Description: text})
 	if !r.OK {
 		t.Fatalf("%s: %+v", id, r.Error)
 	}
@@ -143,10 +147,21 @@ func TestEveryKindOfWaitingChangeDoesAfterTheConversionWhatItSaid(t *testing.T) 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			lay := atHome(t)
+			was := storedChanges(t, openRaw(t, lay.DB()), false)[c.id]
 			convertData(t, newSwitching(lay))
 			w := startCoreAt(t, lay, soonAfter)
 			quiet(t, w)
-			rec := confirmedAsShown(t, w, c.id)
+			// What the version before had given the session is what is confirmed. A hand
+			// edit was given to none: it is shown anew, with the terminal's text, and the
+			// other text of before is refused.
+			text := was["description"]
+			if was["kind"] == "direct_edit" {
+				if r := askedByEntry(t, w, coredecl.ToolConfirm, change.ConfirmArgs{ID: c.id, Description: text}); r.OK || r.Error.Code != "description_mismatch" {
+					t.Errorf("confirmed with a text that nothing shows: %+v", r.Error)
+				}
+				text = was["statement"]
+			}
+			rec := confirmedAsShown(t, w, c.id, text)
 			if rec.State != "applied" && !(rec.State == "applying" && rec.Kind == "folder_add") { // its service never comes online here
 				t.Fatalf("%s: %s", rec.State, rec.Reason)
 			}
@@ -172,7 +187,7 @@ func TestEveryKindOfWaitingChangeDoesAfterTheConversionWhatItSaid(t *testing.T) 
 				t.Fatalf("%+v", r.Error)
 			}
 			if p.NeedsConfirm {
-				confirmedAsShown(t, w, p.ID)
+				confirmedAsShown(t, w, p.ID, p.Statement)
 			}
 			holds("undone", c.undone)
 		})
@@ -264,7 +279,7 @@ func TestAWaitingRevertAndWhatWasConfirmedDoAfterTheConversionWhatTheySaid(t *te
 			quiet(t, w)
 			rec := recordOf(t, w, "chg-LAST")
 			if last.state == "pending" {
-				rec = confirmedAsShown(t, w, "chg-LAST")
+				rec = confirmedAsShown(t, w, "chg-LAST", "As asked?")
 			}
 			if rec.State != "applied" && last.new != "enabled" { // no service comes online here
 				t.Fatalf("%s: %s", rec.State, rec.Reason)
@@ -293,7 +308,7 @@ func TestAWaitingRestoreIsOfItsKindAfterTheConversion(t *testing.T) {
 	}
 	w := startCoreAt(t, lay, soonAfter)
 	quiet(t, w)
-	if rec := confirmedAsShown(t, w, "chg-BACK"); rec.State != "failed" || !strings.Contains(rec.Reason, "backups") && !strings.Contains(rec.Reason, "session") {
+	if rec := confirmedAsShown(t, w, "chg-BACK", "As asked?"); rec.State != "failed" || !strings.Contains(rec.Reason, "backups") && !strings.Contains(rec.Reason, "session") {
 		t.Errorf("%s: %s", rec.State, rec.Reason)
 	}
 }
@@ -326,5 +341,31 @@ func TestAConversionThatWasCutAndRunAgainGivesTheSameChanges(t *testing.T) {
 				t.Errorf("put back:\n%v", got)
 			}
 		})
+	}
+}
+
+// Every change that the version before recorded reads in the list as before; the one
+// text of each is the one it was asked about with.
+func TestTheListOfTheChangesOfBeforeReadsAsBefore(t *testing.T) {
+	t.Parallel()
+	lay := atHome(t)
+	before := storedChanges(t, openRaw(t, lay.DB()), false)
+	convertData(t, newSwitching(lay))
+	w := startCoreAt(t, lay, soonAfter)
+	quiet(t, w)
+	var l change.ListReply
+	if err := json.Unmarshal(asked(t, w, coredecl.OpList, change.ListArgs{All: true}).Data, &l); err != nil || len(l.Changes) != len(before) {
+		t.Fatalf("%d changes, want %d: %v", len(l.Changes), len(before), err)
+	}
+	for _, r := range l.Changes {
+		was := before[r.ID]
+		_, what, _ := strings.Cut(was["description"], "\nChange: ")
+		what, _, _ = strings.Cut(what, "\n")
+		if r.What == "" || r.What != strings.TrimSuffix(what, ":") || r.State != was["state"] {
+			t.Errorf("%s: %s, %q; was %s, %q", r.ID, r.State, r.What, was["state"], what)
+		}
+		if r.Statement == "" || r.Statement != was["statement"] && (r.State != "pending" || r.Statement+"\n" != was["description"]) {
+			t.Errorf("%s has the text\n%s", r.ID, r.Statement)
+		}
 	}
 }
