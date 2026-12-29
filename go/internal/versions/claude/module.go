@@ -644,15 +644,20 @@ func heldElsewhere(holds []core.Hold) bool {
 	return false
 }
 
+// wakeSwitch has the switch of nestbox look at its first service again.
+func (m *Part) wakeSwitch() {
+	if m.judged != nil {
+		m.c.At(m.c.Now(), core.Act, "claude.lent", m.judged)
+	}
+}
+
 // advance steps the rollout with what is observed now.
 func (m *Part) advance() {
 	m.holdBelowMinimum()
 	defer m.holdBelowMinimum()
 	defer m.tellJudged()
 	if m.ro.Lent || m.ro.Failed != "" { // the switch of nestbox judges it, by what is new
-		if m.judged != nil {
-			m.c.At(m.c.Now(), core.Act, "claude.lent", m.judged)
-		}
+		m.wakeSwitch()
 		return
 	}
 	if j := m.c.Facts().Switching(); j != nil && (j.Stage != switchlog.StageServices || j.Caller != switchlog.CallerAutomatic) {
@@ -668,6 +673,9 @@ func (m *Part) advance() {
 		if m.timer != nil {
 			m.timer.Stop()
 			m.timer = nil
+		}
+		if !m.WayBack() { // it looks at the hooks of the first service
+			m.wakeSwitch()
 		}
 		return
 	}

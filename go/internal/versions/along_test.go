@@ -39,13 +39,14 @@ const (
 // pair is a host whose services come online unless works says that the two versions do not.
 type pair struct {
 	*coretest.Harness
-	c      core.Core
-	works  func(folder, nestbox, claude string) bool
-	busy   map[string]bool
-	starts map[string][]string // of each folder, the versions of each run
-	runs   map[string]facts.Run
-	site   *fakerelease.ClaudeSite
-	own    *fakerelease.NestboxSite
+	c       core.Core
+	works   func(folder, nestbox, claude string) bool
+	busy    map[string]bool
+	offline bool                // no service was online when the update began
+	starts  map[string][]string // of each folder, the versions of each run
+	runs    map[string]facts.Run
+	site    *fakerelease.ClaudeSite
+	own     *fakerelease.NestboxSite
 }
 
 func (*pair) Name() string       { return "pair" }
@@ -56,7 +57,12 @@ func (p *pair) Start(c core.Core) error {
 	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) {
 		d.Env = append(d.Env, "CLAUDE_CODE_PLUGIN_DIRS="+c.Layout().NestboxPlugin(c.Version()))
 	}))
-	c.Contribute(core.OnlineReader(func() []string { return folders }))
+	c.Contribute(core.OnlineReader(func() []string {
+		if p.offline {
+			return nil
+		}
+		return folders
+	}))
 	for _, f := range folders {
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), p.busy[f]))
 	}
@@ -1075,7 +1081,7 @@ func TestWithNoWayBackTheHooksAreSeenBeforeTheOthersStart(t *testing.T) {
 			p.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "online", Limited: true, Run: p.runs["a"]}))
 		}, false},
 	} {
-		p, j := convertsPast(t, name)
+		p, j := convertsPast(t, name, nil)
 		if got := p.canary(j); got != nil {
 			t.Fatalf("%s: told the keeper %+v before anything was seen", name, got)
 		}
@@ -1103,7 +1109,7 @@ func TestWithNoWayBackTheHooksAreSeenBeforeTheOthersStart(t *testing.T) {
 
 // convertsPast is an update asked for that converts the data, whose first service has come online on
 // both, with a Claude Code before that the new nestbox cannot run.
-func convertsPast(t *testing.T, name string, also ...core.Module) (*pair, *switchlog.Journal) {
+func convertsPast(t *testing.T, name string, before func(*pair), also ...core.Module) (*pair, *switchlog.Journal) {
 	t.Helper()
 	p := newPair(t, also...)
 	raise := p.tooOld(t, func(i releases.Info) {
@@ -1116,6 +1122,9 @@ func convertsPast(t *testing.T, name string, also ...core.Module) (*pair, *switc
 		t.Fatalf("%s: handed over %+v", name, j)
 	}
 	raise()
+	if before != nil {
+		before(p)
+	}
 	p.stage(j, switchlog.StageStart)
 	return p, j
 }
@@ -1124,7 +1133,7 @@ func convertsPast(t *testing.T, name string, also ...core.Module) (*pair, *switc
 // new Claude Code as the others do, and what that one lacks is shown.
 func TestWithNoWayBackALaterFailureKeepsTheVersion(t *testing.T) {
 	lacks := &lacking{}
-	p, j := convertsPast(t, "", lacks)
+	p, j := convertsPast(t, "", nil, lacks)
 	p.works = func(folder, _, _ string) bool { return folder != "b" }
 	p.Advance(api.OnlineWait)
 	if got := p.canary(j); got == nil || !got.OK {
@@ -1142,7 +1151,7 @@ func TestWithNoWayBackALaterFailureKeepsTheVersion(t *testing.T) {
 	if n := len(p.EventsOf("version_rolled_back")); n != 0 {
 		t.Errorf("told %d times that it went back", n)
 	}
-	if !slices.Contains(lacks.seen, core.CapabilitySeen{Version: nowC, Capability: "service_plugin", Folder: "c"}) {
+	if !slices.Contains(lacks.seen, core.CapabilitySeen{Version: nowC, Capability: "service_plugin", Folder: "c", NoLonger: true}) {
 		t.Errorf("what it lacks: %+v", lacks.seen)
 	}
 }
@@ -1159,4 +1168,117 @@ func (l *lacking) Start(c core.Core) error {
 		}
 	}))
 	return nil
+}
+
+// Whatever the first service came to that says nothing against the versions, no service is
+// left on a Claude Code that nestbox cannot run: they all start on the new one and stay there.
+func TestWithNoWayBackNoServiceIsLeftWithoutAClaudeCode(t *testing.T) {
+	was := claudecli.MinVersion
+	for name, c := range map[string]func(p *pair){
+		"a login that is over": func(p *pair) {
+			p.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "needs_action", Reason: "login_invalid", Run: p.runs["a"]}))
+		},
+		"still served elsewhere": func(p *pair) {
+			p.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "down", Reason: facts.ReasonAlreadyServed, Run: p.runs["a"]}))
+		},
+		"no network": func(p *pair) { p.c.Publish(facts.SetNetwork(false)) },
+	} {
+		p, j := convertsPast(t, name, func(p *pair) { p.works = func(string, string, string) bool { return false } })
+		c(p)
+		p.Settle()
+		if got := p.canary(j); got == nil || !got.OK {
+			t.Fatalf("%s: told the keeper %+v", name, got)
+		}
+		p.staysOn(name, j)
+		claudecli.MinVersion = was
+	}
+
+	// None was online before.
+	p, j := convertsPast(t, "none online", func(p *pair) { p.offline = true })
+	if got := p.canary(j); got == nil || !got.OK || got.Folder != "" {
+		t.Fatalf("none online: told the keeper %+v", got)
+	}
+	p.staysOn("none online", j)
+}
+
+// staysOn ends the update j, has no session's hooks run then, and wants every service on both.
+func (p *pair) staysOn(name string, j *switchlog.Journal) {
+	p.T.Helper()
+	p.ends(j, switchlog.OutcomeDone, "")
+	p.works = func(string, string, string) bool { return true }
+	for _, f := range all {
+		p.c.Notify(core.NotifySessionProcesses, core.SessionProcesses{Folder: f, Running: []string{"s"}, Unsignalled: []string{"s"}})
+	}
+	p.Advance(20 * time.Minute)
+	if s := p.state(nowC); s == "held" || s == "bad" {
+		p.T.Errorf("%s: the version is %s", name, s)
+	}
+	for _, f := range all {
+		if h := p.W.Holds(ipc.Folder(f)); len(h) != 0 {
+			p.T.Errorf("%s: %s is held: %+v", name, f, h)
+		}
+		if n, v := p.on(f); n+" "+v != both {
+			p.T.Errorf("%s: %s is on %s %s", name, f, n, v)
+		}
+	}
+}
+
+// A service that comes online late has its time for the hooks from then on.
+func TestWithNoWayBackALateFirstServiceStillShowsItsHooks(t *testing.T) {
+	p, j := convertsPast(t, "", func(p *pair) { p.works = func(string, string, string) bool { return false } })
+	p.Advance(api.OnlineWait - 20*time.Second)
+	p.works = func(string, string, string) bool { return true }
+	p.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "online", Run: p.runs["a"]}))
+	p.Settle()
+	p.Advance(time.Minute)
+	if got := p.canary(j); got != nil {
+		t.Fatalf("told the keeper %+v before anything was seen", got)
+	}
+	p.c.Notify(core.NotifySessionProcesses, core.SessionProcesses{Folder: "a", Running: []string{"s"}, Unsignalled: []string{"s"}})
+	p.Settle()
+	if got := p.canary(j); got == nil || got.OK || ok(got.ClaudeOK) != "fails" {
+		t.Errorf("told the keeper %+v", got)
+	}
+}
+
+// The Claude Code that had passed with the nestbox before is judged with the new one too, by
+// the first service's hooks.
+func TestWithNoWayBackAVersionThatPassedBeforeIsJudgedToo(t *testing.T) {
+	was := claudecli.MinVersion
+	for _, hooks := range []bool{true, false} {
+		p := newPair(t)
+		p.own.Withdraw(nowN)
+		p.setBusy("b", true)
+		p.Advance(25 * time.Hour)
+		p.Signal("a", "c1", decl.HookSessionStart, nil)
+		p.Settle()
+		if p.wantRuns("before", map[string][]string{"b": {before}, "c": {before, wasN + " " + nowC}}); p.state(nowC) != "trial" {
+			t.Fatalf("the version is %s", p.state(nowC))
+		}
+		raise := p.tooOld(t, func(i releases.Info) {
+			i.MinimumCompatible = nowN
+			p.publishes(i)
+		})
+		p.asked("")
+		j := p.given()
+		raise()
+		p.stage(j, switchlog.StageStart)
+		if got := p.canary(j); got != nil {
+			t.Fatalf("hooks %v: told the keeper %+v before anything was seen", hooks, got)
+		}
+		if hooks {
+			p.c.Notify(core.NotifyHooksRan, core.HooksRan{Folder: "a"})
+		} else {
+			p.c.Notify(core.NotifySessionProcesses, core.SessionProcesses{Folder: "a", Running: []string{"s"}, Unsignalled: []string{"s"}})
+		}
+		p.Settle()
+		p.Advance(5 * time.Second)
+		if got := p.canary(j); got == nil || got.OK != hooks || got.ClaudeOK == nil || *got.ClaudeOK != hooks {
+			t.Fatalf("hooks %v: told the keeper %+v", hooks, got)
+		}
+		if hooks {
+			p.staysOn("passed before", j)
+		}
+		claudecli.MinVersion = was
+	}
 }

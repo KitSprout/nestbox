@@ -226,7 +226,9 @@ func (m *Part) withoutHooks(folder string) {
 	of := m.c.Facts().ClaudeVersion(ipc.Folder(folder))
 	inUse := of == m.active && belowMinimum(m.previous) || !m.ro.Over() && of == m.ro.Version && m.ro.Stage == rollout.Rolling && belowMinimum(m.ro.Previous)
 	if inUse {
-		core.SeeCapability(m.c, core.CapabilitySeen{Version: of, Capability: "service_plugin", Folder: folder})
+		// That its hooks ran counts no more where it was seen before this warden, as with
+		// another nestbox's plugin.
+		core.SeeCapability(m.c, core.CapabilitySeen{Version: of, Capability: "service_plugin", Folder: folder, NoLonger: len(m.hookAt) == 0})
 	}
 }
 
