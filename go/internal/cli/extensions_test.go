@@ -357,7 +357,7 @@ func TestAChangeAtATerminalSaysThatItTakesThePlaceOfASessions(t *testing.T) {
 	if code, out, errOut := inMenu(env, up+up+enter, "extensions", "set", "demo"); code != 0 || strings.Contains(out, "takes the place") {
 		t.Fatalf("set: %d %s%s", code, out, errOut)
 	}
-	x := changers[env.Layout.Data]
+	x := changer(env.Layout)
 	propose := func() (id string) {
 		t.Helper()
 		resp := x.Tool("entry", "e", "changes_propose", map[string]any{"kind": extension.KindRemove, "content": map[string]string{"extension": "demo"}})
@@ -510,7 +510,7 @@ func TestARemovalWhoseFilesCannotBeDeletedSaysSoAndIsDoneLater(t *testing.T) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	changers[env.Layout.Data].Advance(time.Minute)
+	changer(env.Layout).Advance(time.Minute)
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("its files stay: %v", err)
 	}
