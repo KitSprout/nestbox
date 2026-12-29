@@ -252,7 +252,9 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	}
 	c.Contribute(core.SpecPart(m.spec))
 	c.Contribute(core.StatusPart(m.status))
-	c.Contribute(core.RestartsAfterJobs()) // for the other part too
+	// For the other part too. A service on a version that failed goes back at once: its end
+	// cuts none of those jobs short.
+	c.Contribute(core.RestartsAfterJobs(idleReturn))
 	c.On(core.OnNotify(jobs.Notify, core.Act, func(of any) {
 		if of != items.Module { // it waits for no switch of nestbox's
 			m.advance()
