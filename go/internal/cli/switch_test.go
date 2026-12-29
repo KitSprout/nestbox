@@ -178,6 +178,36 @@ func TestVersionShowsASwitchAndHowTheLastOneEndedWithoutAWarden(t *testing.T) {
 	}
 }
 
+// Without a warden the record gives the switch alone: what else the object of nestbox holds
+// is named as not read, and nothing of it says that there is none.
+func TestVersionWithoutAWardenNamesWhatIsNotRead(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		end  func(*switchlog.Journal)
+		last bool // the last switch is known
+	}{"under way": {nil, false}, "ended": {func(j *switchlog.Journal) { j.End(switchlog.OutcomeDone, "", "", switchedAt) }, true}} {
+		js := versionOn(t, downClient{}, hostSwitching(t, switchlog.StageConvert, c.end), "--json")
+		var got struct {
+			Nestbox map[string]json.RawMessage `json:"nestbox"`
+			NotRead []string                   `json:"not_read"`
+		}
+		if err := json.Unmarshal([]byte(js), &got); err != nil {
+			t.Fatal(err)
+		}
+		var unread []string
+		_ = json.Unmarshal(got.Nestbox["not_read"], &unread)
+		for field, v := range got.Nestbox {
+			known := field == "not_read" || field == "switch" || field == "last_switch" && c.last
+			if slices.Contains(unread, field) == known || !known && string(v) != "null" {
+				t.Errorf("%s: %s is %s; not read: %q", name, field, v, unread)
+			}
+		}
+		if !slices.Equal(got.NotRead, []string{"claude_code"}) || len(got.Nestbox) < 12 {
+			t.Errorf("%s: %s", name, js)
+		}
+	}
+}
+
 // versionOn runs version 0.4.1 on the host lay, whose warden answers what client
 // does.
 func versionOn(t *testing.T, client console.Client, lay layout.Layout, args ...string) string {

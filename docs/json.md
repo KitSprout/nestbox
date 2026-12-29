@@ -1323,8 +1323,9 @@ Show the versions of nestbox and Claude Code: the one in use, a newer one that i
 | `nestbox.last_switch.code` | text or null | `--verbose` | why it failed, as a code; null when it did not |
 | `nestbox.last_switch.detail` | text or null | `--verbose` | why, in words; null when nothing more is known |
 | `nestbox.last_switch.notes` | list of text | by default | what a conversion of the stored data could not keep as it was |
+| `nestbox.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `nestbox.updated_by` | text or null | by default | who installs its updates: nestbox or platform |
-| `nestbox.folders_on_other_version` | list | by default | the folders whose service still runs another nestbox version |
+| `nestbox.folders_on_other_version` | list or null | by default | the folders whose service still runs another nestbox version |
 | `nestbox.folders_on_other_version[].folder` | text | by default | the folder's short name |
 | `nestbox.folders_on_other_version[].version` | text | by default | the version its service runs |
 | `nestbox.folders_on_other_version[].hold` | text or null | by default | why its service is not restarted, as a code; null when nothing holds it |
@@ -1358,6 +1359,7 @@ Show the versions of nestbox and Claude Code: the one in use, a newer one that i
 | `claude_code.last_switch.code` | text or null | `--verbose` | why it failed, as a code; null when it did not |
 | `claude_code.last_switch.detail` | text or null | `--verbose` | why, in words; null when nothing more is known |
 | `claude_code.last_switch.notes` | list of text | by default | what a conversion of the stored data could not keep as it was |
+| `claude_code.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `claude_code.channel` | text or null | by default | the release channel followed |
 | `claude_code.missing` | list | `--verbose` | what the version in use lacks of what nestbox uses |
 | `claude_code.missing[].capability` | text | `--verbose` | its name |

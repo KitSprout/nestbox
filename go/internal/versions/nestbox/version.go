@@ -17,7 +17,7 @@ import (
 func (m *Part) Versions() *api.NestboxVersions {
 	s := m.standing()
 	v := &api.NestboxVersions{Version: m.c.Version(), UpdatedBy: "nestbox", FoldersOnOtherVersion: []api.OtherVersion{}}
-	v.KindVersions = api.KindVersions{Switch: m.switchForm(), Outcome: s.Outcome, Reason: s.Reason, Detail: s.Detail, Mode: m.mode(),
+	v.KindVersions = api.KindVersions{Switch: m.switchForm(), Outcome: s.Outcome, Reason: s.Reason, Detail: s.Detail, Mode: m.mode(), NotRead: []string{},
 		LastCheckAt: stamp(m.st.LastCheck), CheckFailedSince: stamp(m.st.FailingSince), LastSwitch: m.st.LastSwitch.Form()}
 	if v.Switch != nil { // it says these itself
 		v.Outcome, v.Reason, v.Detail = api.OutcomeSwitching, "", ""
@@ -28,8 +28,9 @@ func (m *Part) Versions() *api.NestboxVersions {
 	if releases.ValidVersion(s.Version) && releases.Compare(s.Version, m.c.Version()) > 0 {
 		v.Available = s.Version
 	}
-	// The record says more of the last switch than what is kept beside the versions.
-	if j := m.c.Facts().Switch(); j != nil && j.Kind != switchlog.KindClaude && j.Result != nil {
+	// The record of a switch says more of it than what is kept beside the versions; an update
+	// that came after it has none.
+	if j := m.c.Facts().Switch(); j != nil && j.Kind != switchlog.KindClaude && j.Result != nil && !m.st.LastSwitch.After(j) {
 		v.LastSwitch = j.EndedForm(m.c.Layout())
 	}
 	for _, folder := range m.behind() {
@@ -65,6 +66,13 @@ func (m *Part) switchForm() *api.SwitchUnderWay {
 		return u
 	}
 	u.Since = stamp(m.st.KeeperWaitSince)
+	if m.c.Facts().RestartBlocked() {
+		u.WaitingFor = m.jobUnderWay()
+		return u
+	}
+	if m.immediate() || m.c.Servers().KeeperIdle() {
+		return u
+	}
 	u.WaitingFor = switchlog.WaitIdle
 	for _, folder := range m.c.Facts().Folders() {
 		if m.c.Facts().Busy(ipc.Folder(folder)) {
@@ -101,6 +109,8 @@ func (m *Part) looked(out checkOut, err error) {
 			m.st.FailingSince = m.st.LastCheck
 		}
 		m.c.Log().WarnErr("nestbox.look", err, "the nestbox releases could not be read")
+	case out.Take != nil && m.st.Outcome == api.OutcomeWaiting && m.st.Reason == api.ReasonExtension && m.st.Found == out.Take.Version:
+		// What its commands are named is known since a check fetched it.
 	case out.Take != nil:
 		m.st.Outcome, m.st.Reason, m.st.Found = api.OutcomeNewVersion, "", out.Take.Version
 	case out.Waiting != nil:

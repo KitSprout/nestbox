@@ -11,7 +11,7 @@ import (
 func (m *Part) Versions() *api.ClaudeVersions {
 	s, state := m.standing(), m.usable()
 	v := &api.ClaudeVersions{Version: m.active, State: state, Channel: m.channelShown()}
-	v.KindVersions = api.KindVersions{Outcome: s.Outcome, Reason: s.Reason, Detail: s.Detail, Mode: keyMode.Get(m.c.Settings()),
+	v.KindVersions = api.KindVersions{Outcome: s.Outcome, Reason: s.Reason, Detail: s.Detail, Mode: keyMode.Get(m.c.Settings()), NotRead: []string{},
 		LastCheckAt: items.Stamp(m.chk.lastAt), CheckFailedSince: items.Stamp(m.chk.failingSince), LastSwitch: m.last.Form()}
 	if lower(m.active, s.Version) {
 		v.Available = s.Version
@@ -30,7 +30,7 @@ func (m *Part) switchForm() *api.SwitchUnderWay {
 		u.Since = items.Stamp(m.ro.StartedAt)
 	}
 	o := m.observe()
-	if !m.ro.At.IsZero() {
+	if m.ro.Stage == rollout.Canary && !m.ro.At.IsZero() { // the end of a later folder's wait is not that of the switch
 		u.EndsAt = items.Stamp(m.ro.At.Add(o.OnlineWait))
 		return u
 	}
@@ -94,9 +94,10 @@ func (m *Part) lookDone(r release, err error) {
 	}
 	if m.chk.timer == nil {
 		m.scheduleCheck()
-		return
+	} else {
+		m.judgeChecks()
 	}
-	m.judgeChecks()
+	m.wantedLook() // of one that asked for a version meanwhile
 }
 
 // foundOnly is the outcome for the version that the channel names, of which nothing is

@@ -17,7 +17,7 @@ type NestboxVersions struct {
 	Version string `json:"version" doc:"the version that runs" is:"text or null"`
 	KindVersions
 	UpdatedBy             string         `json:"updated_by" doc:"who installs its updates: nestbox or platform" is:"text or null"`
-	FoldersOnOtherVersion []OtherVersion `json:"folders_on_other_version" doc:"the folders whose service still runs another nestbox version"`
+	FoldersOnOtherVersion []OtherVersion `json:"folders_on_other_version" doc:"the folders whose service still runs another nestbox version" is:"list or null"`
 }
 
 // ClaudeVersions says how those of Claude Code stand.
@@ -40,6 +40,7 @@ type KindVersions struct {
 	LastCheckAt      string          `json:"last_check_at" doc:"when it last checked for a new version; null before the first time" is:"time or empty"`
 	CheckFailedSince string          `json:"check_failed_since" doc:"since when every check has failed; null when the last one succeeded" is:"time or empty"`
 	LastSwitch       *LastSwitch     `json:"last_switch" doc:"the last switch to another version, once it had ended; null when none is known"`
+	NotRead          []string        `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 }
 
 // SwitchUnderWay is a switch to another version.

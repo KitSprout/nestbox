@@ -93,6 +93,7 @@ func (m *Part) record(r ipc.Record) {
 		if releases.ValidVersion(r.Version) {
 			m.setVersion(r.Version, items.Bad, r.Detail, "")
 		}
+		m.rolledBack(r)
 		if r.Version == m.st.Forced {
 			m.endOpts()
 		}
@@ -105,6 +106,34 @@ func (m *Part) record(r ipc.Record) {
 		m.c.Emit(codeFileRefused, events.Occurrence{Key: r.Version,
 			Fields: map[string]string{"version": r.Version, "check": check, "detail": r.Detail}})
 	}
+}
+
+// rolledBack notes the end of an update whose version failed its trial: as the warden, so
+// that the one before runs again, or as the keeper, beside which the new warden stays.
+func (m *Part) rolledBack(r ipc.Record) {
+	s := &items.Switch{To: r.Version, Outcome: switchlog.OutcomeReturned, Stage: switchlog.StageWarden, Detail: r.Detail, At: r.At}
+	if from, _ := os.Readlink(m.c.Layout().Bin()); from != "" {
+		s.From = versionOf(from)
+	}
+	if r.Version == m.c.Version() {
+		s.Outcome, s.Stage = switchlog.OutcomeFailed, switchlog.StageKeeper
+	} else {
+		s.From = m.c.Version()
+	}
+	m.updateEnded(s)
+	m.saveState()
+}
+
+// updateEnded keeps s, an update that no journal has, as the last switch, with who asked for
+// it.
+func (m *Part) updateEnded(s *items.Switch) {
+	if m.st.LastSwitch != nil {
+		s.ID = m.st.LastSwitch.ID
+	}
+	if m.st.Forced == s.To {
+		s.By = m.st.By
+	}
+	m.st.LastSwitch = s
 }
 
 // moveBin points bin/nestbox, which the system service manager starts, at the new
@@ -129,6 +158,7 @@ func (m *Part) moveBin(v string) {
 	}
 	m.st.PreviousBin = versionOf(old)
 	m.st.KeeperWaitSince = time.Time{}
+	m.updateEnded(&items.Switch{From: m.st.PreviousBin, To: v, Outcome: switchlog.OutcomeDone, At: clock.Calendar(m.c.Now())})
 	m.saveState()
 	m.c.Resolve(codeKeeperDelayed, "", "")
 	m.c.Log().Info("nestbox.bin", "bin/nestbox points at the new keeper", "version", v, "previous", m.st.PreviousBin)
