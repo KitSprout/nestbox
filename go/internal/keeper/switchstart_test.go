@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
+	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 )
@@ -527,6 +528,15 @@ func TestAnAttemptIsCountedOnce(t *testing.T) {
 	wantData(t, l, dataBefore)
 }
 
+// wasCutOff are n attempts, each cut off, of which the last is not noted yet.
+func wasCutOff(n int) *switchlog.Trial {
+	t := &switchlog.Trial{Attempts: n}
+	for range n - 1 {
+		t.Failures = append(t.Failures, switchlog.Failure{Stage: switchlog.StageStart, Code: switchlog.CodeCutOff, Detail: "x"})
+	}
+	return t
+}
+
 // An install whose start was cut off again and again: after the limit that is
 // its result, and the keeper goes on as after any start.
 func TestAnInstallCutOffInItsStartAgainAndAgain(t *testing.T) {
@@ -536,7 +546,7 @@ func TestAnInstallCutOffInItsStartAgainAndAgain(t *testing.T) {
 	journal := func(n int) {
 		writeJournal(t, l, aSwitch(func(j *switchlog.Journal) {
 			byInstall(j)
-			j.Stage, j.Driver, j.Trial = switchlog.StageStart, goneDriver(), &switchlog.Trial{Attempts: n}
+			j.Stage, j.Driver, j.Trial = switchlog.StageStart, goneDriver(), wasCutOff(n)
 		}))
 	}
 	journal(trialFailLimit - 1)
@@ -608,6 +618,27 @@ func TestANewKeeperThatAnswersNoHealthInItsStartCheck(t *testing.T) {
 	case <-within(patience):
 		t.Fatal("the keeper did not exit")
 	}
+	// That is no cut: the version failed, and is not tried once more.
+	if f := readJournal(t, l).Trial.Failures; len(f) != 1 || f[0].Code != switchlog.CodeStartFailed || !strings.Contains(f[0].Detail, "no health within 5m") {
+		t.Errorf("the failures: %+v", f)
+	}
+}
+
+// A failure is known to the keeper that starts next, whatever comes between: the host goes
+// down while the services end for the way back.
+func TestAFailureIsWrittenDownAtOnce(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{switchlog.StageWarden, switchlog.StageStart} {
+		l := switchHost(t)
+		k, _, _ := driving(t, l, harnessVersion, aSwitch(func(j *switchlog.Journal) {
+			j.Kind, j.Stage, j.Trial = switchlog.KindRolling, stage, &switchlog.Trial{Attempts: 1}
+		}))
+		k.wardenExit = make(chan error) // one runs, so nothing follows before it has ended
+		k.switchFailed(logx.Code(errors.New("x"), switchlog.CodeStartFailed))
+		if j := readJournal(t, l); j.Result != nil || len(j.Trial.Failures) != 1 || j.Trial.Failures[0].Code != switchlog.CodeStartFailed {
+			t.Errorf("%s: %+v, %+v", stage, j, j.Trial)
+		}
+	}
 }
 
 // What a keeper of the version before does with a switch it finds at its start.
@@ -636,6 +667,9 @@ func TestAKeeperOfTheVersionBeforeFindsASwitch(t *testing.T) {
 				j.Trial.Failures = append(j.Trial.Failures, switchlog.Failure{Stage: switchlog.StageKeeper, Code: switchlog.CodeStartFailed, Detail: "exec format error"})
 			}
 		}
+	}
+	cuts := func(n int, next func(*switchlog.Journal)) func(*switchlog.Journal) {
+		return func(j *switchlog.Journal) { next(j); j.Trial = wasCutOff(n) }
 	}
 	none := func(*testing.T, layout.Layout) {}
 	for name, tc := range map[string]struct {
@@ -669,24 +703,24 @@ func TestAKeeperOfTheVersionBeforeFindsASwitch(t *testing.T) {
 		"handed on at a stage of a later version": {journal: at("polish", nobody), ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff, disk: converted},
 		"of a later kind": {journal: func(j *switchlog.Journal) { at(switchlog.StageKeeper, goneDriver)(j); j.Kind = "sideways" }, ended: switchlog.OutcomeReturned,
 			code: switchlog.CodeCutOff, disk: converted},
-		"without a conversion, on trial as the warden": {journal: rolling(attempts(1, 0, at(switchlog.StageWarden, goneDriver))), disk: none,
+		"without a conversion, cut off for the last time on trial as the warden": {journal: rolling(cuts(2, at(switchlog.StageWarden, goneDriver))), disk: none,
 			ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff},
-		"of an automatic update, in the last start of the warden": {journal: automatic(attempts(trialFailLimit, trialFailLimit-1, at(switchlog.StageWarden, goneDriver))),
+		"of an automatic update, after the last start of the warden": {journal: automatic(attempts(trialFailLimit, trialFailLimit, at(switchlog.StageWarden, goneDriver))),
 			disk: none, ended: switchlog.OutcomeReturned, code: switchlog.CodeStartFailed, bad: true},
 		"without a conversion, while the services restart": {journal: rolling(at(switchlog.StageServices, goneDriver)), handsOn: true, disk: none},
 		"handed on, and its conversion fails": {journal: at(switchlog.StageBackup, nobody), ended: switchlog.OutcomeReturned, code: switchlog.CodeConvertFailed,
 			disk: func(t *testing.T, l layout.Layout) { tellStandIn(t, l, switchTo, "convert fail x") }, bad: true},
 		"without a conversion, while the services stopped": {journal: rolling(at(switchlog.StageKeeper, goneDriver)), handsOn: true, disk: none},
-		"without a conversion, in its start": {journal: rolling(attempts(1, 0, at(switchlog.StageStart, goneDriver))), disk: none,
-			ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff},
-		"without a conversion, before its start": {journal: rolling(attempts(1, 0, at(switchlog.StageKeeper, goneDriver))), disk: none,
+		"without a conversion, in its start":               {journal: rolling(cuts(1, at(switchlog.StageStart, goneDriver))), handsOn: true, disk: none},
+		"without a conversion, before its start":           {journal: rolling(cuts(1, at(switchlog.StageKeeper, goneDriver))), handsOn: true, disk: none},
+		"without a conversion, in its start for the last time": {journal: rolling(cuts(2, at(switchlog.StageStart, goneDriver))), disk: none,
 			ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff},
 		"without a conversion, not handed over": {journal: rolling(attempts(1, 1, at(switchlog.StageKeeper, goneDriver))), disk: none,
 			ended: switchlog.OutcomeReturned, code: switchlog.CodeStartFailed, bad: true},
 		"of an automatic update, in its first start": {journal: automatic(attempts(1, 0, at(switchlog.StageStart, goneDriver))), handsOn: true, disk: none},
-		"of an automatic update, in its last start": {journal: automatic(attempts(trialFailLimit, 0, at(switchlog.StageStart, goneDriver))), disk: none,
+		"of an automatic update, in its last start": {journal: automatic(cuts(trialFailLimit, at(switchlog.StageStart, goneDriver))), disk: none,
 			ended: switchlog.OutcomeReturned, code: switchlog.CodeCutOff},
-		"of an automatic update, after its last start": {journal: automatic(attempts(trialFailLimit, trialFailLimit-1, at(switchlog.StageStart, goneDriver))), disk: none,
+		"of an automatic update, after its last start": {journal: automatic(attempts(trialFailLimit, trialFailLimit, at(switchlog.StageStart, goneDriver))), disk: none,
 			ended: switchlog.OutcomeReturned, code: switchlog.CodeStartFailed, bad: true},
 		"of an install, before its start": {journal: rolling(func(j *switchlog.Journal) { byInstall(j); attempts(1, 0, at(switchlog.StageKeeper, goneDriver))(j) }),
 			handsOn: true, disk: none},
