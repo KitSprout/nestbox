@@ -41,3 +41,7 @@ func Dir(t *testing.T, file, environment string) string {
 	}
 	return dir
 }
+
+// GitAtRest is for the environment of a test's git: it starts nothing in the background,
+// which would go on in a repository that the test copies or takes away.
+var GitAtRest = []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=maintenance.auto", "GIT_CONFIG_VALUE_0=false", "GIT_CONFIG_KEY_1=gc.auto", "GIT_CONFIG_VALUE_1=0"}
