@@ -81,8 +81,10 @@ type Module struct {
 	host asking.Host
 
 	// hand gives the messages for extensions to their programs, with runner.
-	hand   *handover.Service
-	runner handover.Runner
+	hand *handover.Service
+	// talking are the extensions that are there and have messages.
+	talking map[string]bool
+	runner  handover.Runner
 
 	drop string // the test build's folder of messages to write
 }
@@ -127,6 +129,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpUnsubscribe, func(call *core.Call) { m.subscribeOp(call, false) })
 	c.Handle(OpDelivered, m.delivered)
 	c.Handle(notice.Op, m.noticeOp)
+	c.Handle(lists.OpPage, m.lists.Page)
 	c.Handle(OpAPISend, m.apiSend)
 	m.called = map[string][]string{}
 	c.On(core.OnNotify(installed.NotifyCalled, core.Act, m.onExtensionCalled))

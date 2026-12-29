@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
@@ -214,19 +216,26 @@ func TestTheMenuOfAnUpdateHasWhatIsNewAlone(t *testing.T) {
 	}
 }
 
-// An extension that sends messages has them come in as chosen: Scheduled alone has a
-// timing, which starts at every 30 minutes; what costs a turn says so, and where a
-// folder's mode stops it.
-func TestMessageDeliveryAndItsTimingAreChosen(t *testing.T) {
+// An extension that sends messages has them come in as chosen: each row only with the ways
+// that take it, and what nestbox says of the choice below the rows.
+func TestHowTheMessagesComeInIsChosen(t *testing.T) {
 	m, err := manifest.Parse([]byte(extdir.Head("chat", "1.0.0", "b")+`,
 		"messages": {"send": "what others write"}}`), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := func(keys string) (Answers, bool, string, string) {
+	var asked [][]string
+	run := func(now extension.DeliveryShown, keys string) (Answers, bool, string, string) {
 		var drawn strings.Builder
-		k := Asker{Home: "/home/u", Dir: "/home/u", Folders: []string{"entry", "web", "docs"}, Halts: []string{"web"},
-			Refuses: []string{"docs"}, Keys: strings.NewReader(keys), Screen: textfmt.NewScreen(&drawn, 200)}
+		asked = nil
+		k := Asker{Home: "/home/u", Dir: "/home/u", Folders: []string{"entry", "web", "docs"}, Keys: strings.NewReader(keys), Screen: textfmt.NewScreen(&drawn, 200)}
+		k.Deliver = func(folders []string, shown *extension.DeliveryShown, do *decl.ListDo) (extension.DeliveryReply, error) {
+			asked = append(asked, folders)
+			d, err := coretest.Delivery(*shown, do, "web/1")
+			d.Says = []string{"Each turn uses usage."}
+			return d, err
+		}
+		k.Now, _ = coretest.Delivery(now, nil, "web/1")
 		a, ok := k.Menu("chat", m, nil)
 		frames := strings.Split(drawn.String(), "\r\x1b[J")
 		plain := func(s string) string {
@@ -234,57 +243,31 @@ func TestMessageDeliveryAndItsTimingAreChosen(t *testing.T) {
 		}
 		return a, ok, plain(frames[len(frames)-2]), plain(drawn.String())
 	}
+	none := extension.DeliveryShown{}
 	folders := up + up + up + enter + down + " " + enter // web
 	scheduled := down + enter + down + down + down + enter
-	a, ok, last, all := run(folders + scheduled + down + enter + down + enter + down + down + enter)
-	if !ok || a.Delivery != "scheduled" || a.Every != "1h" || !strings.Contains(last, "Message delivery   scheduled\n  Delivery timing    every hour\n") {
-		t.Fatalf("scheduled: %v %+v\n%s", ok, a, last)
+	a, ok, last, all := run(none, folders+scheduled+down+enter+down+enter+down+enter+down+enter+down+down+enter)
+	if want := (extension.DeliveryWay{Way: "scheduled", Timing: map[string]any{"every": "1h"}, Session: "web/1"}); !ok || !reflect.DeepEqual(a.Delivery.Shown.DeliveryWay, want) ||
+		!strings.Contains(last, "Message delivery   Scheduled\n  Delivery timing    Every hour\n  Session            web/1\n") {
+		t.Fatalf("scheduled: %v %+v\n%s", ok, a.Delivery.Shown, last)
 	}
-	for _, said := range []string{"Every 30 minutes", "Each delivery spends one turn of usage.",
-		"The sessions of web start in default mode, where a turn of its own stops at the first permission question."} {
-		if !strings.Contains(strings.Join(strings.Fields(all), " "), said) {
-			t.Errorf("not said: %q", said)
-		}
+	if !reflect.DeepEqual(a.Delivery.Shown.Picked, []string{"way", "timing", "session"}) || len(asked) != 4 || !reflect.DeepEqual(asked[0], []string{"web"}) {
+		t.Errorf("picked %v, asked of %v", a.Delivery.Shown.Picked, asked)
 	}
-	if strings.Contains(all, "of docs") {
-		t.Error("a folder it does not send to was named")
+	if !strings.Contains(all, "each turn uses usage and reads the session's whole context") || !strings.Contains(all, "\n  Each turn uses usage.\n") {
+		t.Errorf("not said what it costs:\n%s", all)
 	}
-	a, _, last, _ = run(folders + scheduled + enter + down + enter + down + down + enter)
-	if a.Delivery != "ask_first" || a.Every != "" || strings.Contains(last, "Delivery timing") {
+	a, _, last, _ = run(none, folders+scheduled+enter+down+enter+down+down+down+enter)
+	if a.Delivery.Shown.Way != "ask_first" || a.Delivery.Shown.Timing != nil || strings.Contains(last, "Delivery timing") {
 		t.Fatalf("ask first: %+v\n%s", a, last)
 	}
-	a, _, last, _ = run(folders + down + enter + down + enter + down + down + enter)
-	if a.Delivery != "next_turn" || !a.Rechosen || strings.Contains(last, "Delivery timing") {
-		t.Fatalf("next turn: %+v\n%s", a, last)
+	// What differs is shown and is no choice.
+	differ := extension.DeliveryShown{Differs: []string{"way"}}
+	a, _, last, all = run(differ, folders+down+down+down+enter)
+	if len(a.Delivery.Shown.Picked) != 0 || !strings.Contains(last, "Message delivery   differs by folder") || strings.Contains(all, "❯ differs by folder") {
+		t.Errorf("left alone: %+v\n%s", a.Delivery.Shown, all)
 	}
-	// Sent to docs, whose sessions start in dontAsk, the choice says so.
-	_, _, _, all = run(up + up + up + enter + down + down + " " + enter + down + enter + esc + esc)
-	if !strings.Contains(strings.Join(strings.Fields(all), " "), "The sessions of docs start in dontAsk mode, which denies the question, "+
-		"so with Ask first they come in when you next speak there.") {
-		t.Error("the dontAsk folder is not named")
-	}
-}
-
-// An installed extension's menu starts with how its messages come in now.
-func TestTheMenuStartsWithHowTheMessagesComeInNow(t *testing.T) {
-	k := Asker{Ways: map[string]extension.DeliveryWay{"entry": {Way: "scheduled", Every: "1h"}, "web": {Way: "ask_first"}, "docs": {Way: "manual"}}}
-	if d, e := k.Present([]string{"web"}); d != "ask_first" || e != "" {
-		t.Errorf("into web, whatever the entry has: %q %q", d, e)
-	}
-	if d, _ := k.Present([]string{"docs"}); d != Manual {
-		t.Errorf("not into docs: %q", d)
-	}
-	k.Ways["notes"] = extension.DeliveryWay{Way: "scheduled", Every: "30m"}
-	k.Ways["api"] = extension.DeliveryWay{Way: "scheduled", Every: "1h"}
-	for _, folders := range [][]string{{"docs", "entry"}, {"entry", "docs"}, {"entry", "notes"}, {"web", "none"}} {
-		if d, e := k.Present(folders); d != Differs || e != "" {
-			t.Errorf("not the same in %v: %q %q", folders, d, e)
-		}
-	}
-	if d, e := k.Present([]string{"entry", "api"}); d != "scheduled" || e != "1h" {
-		t.Errorf("the same in both: %q %q", d, e)
-	}
-	if d, _ := k.Present(nil); d != Manual {
-		t.Errorf("without a folder: %q", d)
+	if a, _, _, _ = run(differ, folders+down+enter+down+enter+down+down+down+enter); a.Delivery.Shown.Way != "next_turn" || len(a.Delivery.Shown.Differs) != 0 {
+		t.Errorf("picked for all: %+v", a.Delivery.Shown)
 	}
 }

@@ -180,14 +180,17 @@ func TestWhatAModuleCannotReadIsNamedByTheStatus(t *testing.T) {
 			t.Errorf("%s is %v, not read %v", f, of[f], of["not_read"])
 		}
 	}
-	// One record that cannot be read could be of an extension whose report is late.
+	// One record that cannot be read makes nothing unknown of the others.
 	s = newStatusHost(t)
 	if err := coretest.ChangeExtension(s.Layout, "bare", func(r *extension.Row) { r.Unread = "its record x cannot be read" }); err != nil {
 		t.Fatal(err)
 	}
 	s.whole()
-	if of := s.whole()["extensions"].(map[string]any); of["late_reports"] != nil || asText(of["not_read"]) != `["late_reports"]` {
-		t.Errorf("one record unread: %v", of)
+	if of := s.whole()["extensions"].(map[string]any); asText(of) != `{"late_reports":[],"not_read":[],"problem":["bare"],"services":[]}` {
+		t.Errorf("one record unread: %s", asText(of))
+	}
+	if text := string(s.asks(status.StatusArgs{}).Data); strings.Contains(text, "extensions unknown") || !strings.Contains(text, "extension problem: bare") {
+		t.Errorf("one record unread, the short text: %s", text)
 	}
 }
 
