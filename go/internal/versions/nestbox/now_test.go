@@ -374,9 +374,10 @@ func TestAJobThatHasEndedIsNotWaitedForAnyMore(t *testing.T) {
 	if s := e.m.Versions().Switch; s == nil || s.WaitingFor != jobs.Backup {
 		t.Fatalf("shown %+v", s)
 	}
+	e.w.fetching = true
 	e.job(jobs.Backup, false)
-	if s := e.m.Versions().Switch; e.w.wanted == nil || s == nil || s.Stage != "check" || s.WaitingFor != "" {
-		t.Errorf("while Claude Code is updated first: %+v", s)
+	if s := e.m.Versions().Switch; s == nil || s.Stage != "check" || s.WaitingFor != "" {
+		t.Errorf("while Claude Code is fetched: %+v", s)
 	}
 }
 
@@ -395,5 +396,22 @@ func TestAnUpdateAskedForWaitsForTheClaudeCodeThatComesAlong(t *testing.T) {
 	e.Settle()
 	if g := e.Keeper.Given; len(g) != 1 || g[0].Claude == nil || g[0].Claude.To != "2.1.351" {
 		t.Errorf("handed over %+v", g)
+	}
+}
+
+// Where the Claude Code before is below the lowest one there is no second try: the update
+// goes back, and nothing is said against the new one.
+func TestThereIsNoSecondTryWithAClaudeCodeThatIsTooOld(t *testing.T) {
+	t.Parallel()
+	for _, old := range []bool{false, true} {
+		e := updated(t, setup{folders: []string{"web"}, journal: askedAt(switchlog.StageWarden, ""), were: []string{"web"}})
+		e.w.comes, e.w.old = "2.1.401", old
+		e.online("web", "starting", "")
+		e.SwitchGoesTo(askedAt(switchlog.StageServices, ""))
+		e.Advance(specLook)
+		e.Advance(api.OnlineWait + time.Second)
+		if got := e.judged(); (len(got) == 1 && !got[0].OK) != old || e.w.verdict != "taken back" {
+			t.Errorf("too old %v: told the keeper %+v, the Claude Code %q", old, got, e.w.verdict)
+		}
 	}
 }

@@ -3,6 +3,7 @@ package claude
 import (
 	"slices"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/events"
@@ -101,6 +102,17 @@ func (m *Part) Passed(folder string) {
 	m.Wake()
 }
 
+// Online says that the folder's service is online on both in the stage in which every
+// service starts: the others start on the version too, and the rollout judges each of them,
+// and the folder by its sessions' hooks, once the update has ended.
+func (m *Part) Online(folder string) {
+	m.ro.Lent, m.ro.All = false, true
+	m.saveState()
+	m.c.Log().Info("claude.rollout", "every service starts on the version with a new nestbox", "first", folder, "version", m.ro.Version)
+	m.c.Services().InvalidateSpecs()
+	m.holdBelowMinimum()
+}
+
 // SetAside ends the trial with the version set aside, as bad or held for the reason; no
 // other service was switched to it.
 func (m *Part) SetAside(folder, state, reason string) {
@@ -159,15 +171,45 @@ func (m *Part) resumeAlong() {
 		return
 	}
 	j := m.c.Facts().Switch()
-	mine := j != nil && j.Kind == switchlog.KindRolling && j.Caller != switchlog.CallerInstall && j.To == m.c.Version() &&
+	mine := j != nil && j.Kind != switchlog.KindClaude && j.Caller != switchlog.CallerInstall && j.To == m.c.Version() &&
 		(j.Result == nil || j.Result.Outcome == switchlog.OutcomeDone)
 	switch {
 	case mine && j.Result == nil && j.Stage == switchlog.StageStart && m.ro.Stage == rollout.Rolling:
 		m.ro.All = true
-	case m.ro.All && !mine, m.ro.Lent && !(mine && j.Result == nil && j.Stage == switchlog.StageServices):
+	case m.ro.All && !mine, m.ro.Lent && !(mine && j.Result == nil && (j.Stage == switchlog.StageServices || j.Stage == switchlog.StageStart)):
 		m.ro = rollout.Anew(m.ro, m.c.Now())
 	default:
 		return
 	}
 	m.saveState()
+}
+
+// Interrupted are the folders in whose turn the version under way was switched to.
+func (m *Part) Interrupted() []string {
+	if m.ro.Over() {
+		return nil
+	}
+	return m.cut
+}
+
+// WhyNot is why no version of at least minimum is being taken into use, once one was
+// asked for.
+func (m *Part) WhyNot(minimum string) string {
+	found := m.chk.found
+	v := m.vers[found]
+	switch {
+	case !m.ro.Over() && m.ro.Stage == rollout.Back:
+		return m.ro.Version + " did not work here"
+	case m.chk.outcome == api.OutcomeCheckFailed && !m.chk.notFetched:
+		return "a newer version could not be looked up"
+	case lower(found, minimum):
+		return "the newest on the channel " + m.channelShown() + " is " + found
+	case v != nil && v.State == items.Held && v.Reason == reasonCapability:
+		return found + " is not used: " + m.lacks(found)
+	case v != nil && v.State == items.Refused:
+		return m.setAside(found, v).Text()
+	case v != nil && (v.State == items.Bad || v.State == items.Held):
+		return found + " did not work here"
+	}
+	return found + " could not be taken"
 }

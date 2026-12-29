@@ -9,9 +9,10 @@ import (
 	"nestbox/internal/versions/items"
 )
 
-// A new Claude Code that comes with an update that converts nothing. The update waits for
-// one that is still being fetched where the user asked for both; its journal names the
-// version. In the stage `services` one service tries both (chooseBrought). Where it does
+// A new Claude Code that comes with an update. The update waits for one that is still being
+// fetched where the user asked for both; its journal names the version. One service tries
+// both: in the stage `services` (chooseBrought), or, in an update that has none, in the
+// stage `start`, where the others start on both once it is online. Where it does
 // not come online it is started once more with the Claude Code before: online then, the
 // new one is set aside and the update goes on without it; else the fault is nestbox's.
 // What says nothing against a version of nestbox ends the trial of both, and the new
@@ -20,23 +21,8 @@ import (
 // coming says whether an update of nestbox is on its way that a new Claude Code can come
 // with, so that no service is switched to that by itself.
 func (m *Part) coming() bool {
-	if r := m.run; r != nil {
-		switch {
-		case r.claudeAsked:
-			return false // it comes first
-		case r.p.State == runChecking, r.p.State == runGoing && r.kind == switchlog.KindRolling:
-			return true
-		}
-	}
-	return m.checking || m.up != nil && m.up.j.Kind == switchlog.KindRolling || m.bringsFirst() != nil
-}
-
-// comesAlong is the Claude Code for the journal of an update of the kind; nil for none.
-func (m *Part) comesAlong(kind string) *switchlog.Claude {
-	if kind != switchlog.KindRolling {
-		return nil
-	}
-	return m.claude.Comes()
+	r := m.run
+	return r != nil && (r.p.State == runChecking || r.p.State == runGoing) || m.checking || m.up != nil || m.bringsFirst() != nil
 }
 
 // judgeClaude goes on with a first service that is judged for a new Claude Code too, by
@@ -53,6 +39,8 @@ func (m *Part) judgeClaude(s *judged, p ipc.ServiceProc, done, ok bool, reason s
 			m.claude.SetAside(s.folder, items.Bad, s.failed)
 			s.claudeOK = &no
 		}
+	case online && m.inStart() != nil:
+		m.claude.Online(s.folder)
 	case online:
 		shows, known := m.claude.Shown(s.folder)
 		if !known && m.c.Now().Before(s.by) {

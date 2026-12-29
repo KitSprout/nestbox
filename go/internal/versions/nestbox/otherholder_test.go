@@ -47,14 +47,6 @@ func TestOnlyTurnsUnderTheKeepersServersAreInterrupted(t *testing.T) {
 	if p := e.progress(); !slices.Equal(p.Interrupts, []string{"a"}) {
 		t.Errorf("interrupted: %+v", p)
 	}
-	// Another Claude Code first restarts every service, whoever holds it.
-	e = convertEnv(t, setup{folders: []string{"a", "b"}, other: []string{"b"}}, needsClaude("1.1.0"))
-	e.busy(true, "a", "b")
-	e.updateRun(coredecl.UpdateArgs{})
-	e.w.wanted.Begin()
-	if p := e.progress(); !slices.Equal(p.Interrupts, []string{"a", "b"}) {
-		t.Errorf("interrupted by another Claude Code: %+v", p)
-	}
 }
 
 func TestTheKeeperIsReplacedOnceItsOwnFoldersAreIdle(t *testing.T) {

@@ -184,12 +184,6 @@ func WithSetSize(f func(layout.Layout) (int64, error)) Option {
 // ClaudeVersions is the part that keeps the versions of Claude Code, as far as an
 // update of nestbox needs it.
 type ClaudeVersions interface {
-	// Want has a version of at least minimum taken into use at once. begin is
-	// called before the first service stops for it, done with "" once it is there,
-	// or with why there is none.
-	Want(minimum string, by *switchlog.Asker, begin func(), done func(why string))
-	// WantNone takes that back.
-	WantNone()
 	// Beside gives it what says whether an update of nestbox is on its way that a
 	// version could come with; Wake has it look at that again. Fetching says that one that
 	// the user asked for is not there yet, Comes which one is being taken into use.
@@ -206,6 +200,10 @@ type ClaudeVersions interface {
 	Lent() string
 	Shown(folder string) (reason string, known bool)
 	Passed(folder string)
+	// Online is said in the stage in which every service starts: the others start with it.
+	Online(folder string)
+	// WhyNot is why none of at least minimum is being taken into use.
+	WhyNot(minimum string) string
 	SetAside(folder, state, reason string)
 	TakeBack() bool
 	// Takes says that the folder's service will be restarted for one.

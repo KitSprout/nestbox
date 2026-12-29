@@ -13,7 +13,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
-	"nestbox/internal/core/jobs"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/placing"
@@ -65,7 +64,6 @@ type run struct {
 	w            *choice.Conversion
 	kind         string // of its switch
 	ready        bool   // everything is fetched and judged
-	claudeAsked  bool   // the Claude Code it needs was asked for
 	handing      bool   // the last look before the switch is under way, or the keeper has the switch
 	siteTries    int    // how often the site was read in vain after a restart
 	ended        time.Time
@@ -175,10 +173,6 @@ func (m *Part) tell(line string) {
 func (m *Part) end(outcome, code, text string) {
 	r := m.run
 	r.cancel()
-	if r.claudeAsked {
-		r.claudeAsked = false
-		m.claude.WantNone()
-	}
 	r.p.State, r.p.Outcome, r.p.Code, r.p.Error = runEnded, outcome, code, text
 	r.ended = m.c.Now()
 	if outcome != outcomeStarted {
@@ -405,20 +399,15 @@ func (m *Part) prepareFailed(err error) {
 // what it waits for calls it again.
 func (m *Part) goOn() {
 	r := m.run
-	if !m.going() || !r.ready || r.claudeAsked || r.handing || m.c.Facts().Keeper().State != facts.KeeperRunning {
+	if !m.going() || !r.ready || r.handing || m.c.Facts().Keeper().State != facts.KeeperRunning {
 		return
 	}
-	low, used := r.w.Target.Info.ClaudeMinimum, m.c.Facts().ClaudeInUse()
-	needs := low != "" && releases.ValidVersion(used) && releases.Compare(used, low) < 0
-	if job := m.jobBefore(); job != "" && !(needs && job == jobs.Switch) { // else the one that is judged may be what it needs
+	if job := m.jobBefore(); job != "" {
 		m.tell("Waiting for " + api.JobEnd(job) + ".")
 		if w := m.up; w != nil && (w.j.WaitingFor == nil || w.j.WaitingFor.What != job) {
 			m.waitsFor(job)
 		}
 		return
-	}
-	if r.kind == switchlog.KindRolling && !needs && m.claude.Fetching() {
-		return // it comes along, and says when it is there or cannot come
 	}
 	if m.up != nil && m.up.j.WaitingFor != nil { // the job has ended
 		if err := m.rewrite(func(j *switchlog.Journal) { j.WaitingFor = nil }); err != nil {
@@ -426,34 +415,24 @@ func (m *Part) goOn() {
 			return
 		}
 	}
+	if m.claude.Fetching() {
+		return // it comes along, and says when it is there or cannot come
+	}
 	if m.otherSwitch() {
 		return
 	}
-	if needs {
-		m.tell(fmt.Sprintf("Updating Claude Code first: nestbox %s needs %s or newer.", r.p.To, low))
-		r.claudeAsked = true
-		m.claude.Want(low, &r.by, func() {
-			if m.run == r && r.p.State == runGoing {
-				m.beginStops(true)
-			}
-		}, func(why string) { m.claudeCame(r, low, why) })
-		return
+	if low, used := r.w.Target.Info.ClaudeMinimum, m.c.Facts().ClaudeInUse(); below(used, low) {
+		if c := m.claude.Comes(); c == nil || below(c.To, low) {
+			m.fail(codeClaudeMinimum, "nestbox %s needs Claude Code %s or newer: %s.", r.p.To, low, m.claude.WhyNot(low))
+			return
+		}
 	}
 	m.lastLook()
 }
 
-// claudeCame goes on once a new enough Claude Code is in use, or ends the
-// update when there is none.
-func (m *Part) claudeCame(r *run, low, why string) {
-	if m.run != r || r.p.State != runGoing {
-		return
-	}
-	r.claudeAsked = false
-	if why != "" {
-		m.fail(codeClaudeMinimum, "nestbox %s needs Claude Code %s or newer: %s.", r.p.To, low, why)
-		return
-	}
-	m.goOn()
+// below says whether a Claude Code version is known to be below the lowest one.
+func below(version, lowest string) bool {
+	return lowest != "" && releases.ValidVersion(version) && releases.Compare(version, lowest) < 0
 }
 
 // otherSwitch ends the run when a switch of nestbox is under way already, or
@@ -481,15 +460,14 @@ func (m *Part) otherSwitch() bool {
 }
 
 // beginStops comes before the first step that stops a service: from here on
-// the update cannot be cancelled. The folders in which a turn runs are named: all of
-// them where Claude Code is switched first, which restarts every service, else those that
-// the switch of nestbox reaches.
-func (m *Part) beginStops(all bool) {
+// the update cannot be cancelled. The folders in which a turn runs and that
+// the switch reaches are named.
+func (m *Part) beginStops() {
 	p := &m.run.p
 	if p.Begun {
 		return
 	}
-	p.Begun, p.Interrupts = true, m.working(all)
+	p.Begun, p.Interrupts = true, m.working(false)
 	for _, folder := range m.claude.Interrupted() {
 		if !slices.Contains(p.Interrupts, folder) {
 			p.Interrupts = append(p.Interrupts, folder)
@@ -549,14 +527,13 @@ func (m *Part) handOver() {
 	if m.otherSwitch() {
 		return
 	}
-	m.beginStops(false)
+	m.beginStops()
 	r.handing = true
 	m.dropStanding()
 	ready := func(j *switchlog.Journal) {
 		now := m.c.Now()
-		j.Driver, j.Extensions = nil, r.p.Extensions
+		j.Driver, j.Extensions, j.Claude = nil, r.p.Extensions, m.claude.Comes()
 		if r.kind == switchlog.KindRolling {
-			j.Claude = m.comesAlong(r.kind)
 			j.Begin(switchlog.StageWarden, now)
 			return
 		}

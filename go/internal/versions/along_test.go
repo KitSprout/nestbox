@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/releases"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -167,7 +168,9 @@ func (p *pair) asked(folder string) {
 func (p *pair) given() *switchlog.Journal {
 	p.T.Helper()
 	if len(p.Keeper.Given) == 0 {
-		p.T.Fatal("the keeper was handed nothing")
+		var at nestbox.Progress
+		p.Decode(p.Call(coretest.Terminal(), true, nestbox.OpUpdateFollow, nestbox.FollowArgs{After: -1}), &at)
+		p.T.Fatalf("the keeper was handed nothing: %+v", at)
 	}
 	return p.Keeper.Given[len(p.Keeper.Given)-1].Clone()
 }
@@ -530,4 +533,99 @@ func TestByItselfTheUpdateGoesOnWithoutAClaudeCodeThatFails(t *testing.T) {
 	}
 	p.Advance(time.Minute)
 	p.wantRuns("at the end", map[string][]string{"a": {before, ownNew}, "b": {before, both, ownNew}, "c": {before, ownNew}, "entry": {before, ownNew}})
+}
+
+// converts has the site's new nestbox be one that every host converts its data to.
+func (p *pair) converts() {
+	p.own.Withdraw(nowN)
+	p.own.PublishInfo(releases.Info{Version: nowN, MinimumCompatible: nowN, ConvertsFrom: wasN, Reads: map[string]int{"database": 1}},
+		[]byte("#!/bin/sh\necho '{\"version\":\""+nowN+"\",\"words\":[]}'\n"))
+}
+
+// With a conversion there is no stage before `start` in which one service could try both:
+// one starts first there, and once it is online the others start on both too. Its sessions'
+// hooks are judged after the end.
+func TestAnUpdateThatConvertsTakesBothVersionsWithOneRestart(t *testing.T) {
+	t.Parallel()
+	for _, hooks := range []bool{true, false} {
+		p := newPair(t)
+		p.converts()
+		p.asked("a")
+		j := p.given()
+		if j.Kind != switchlog.KindConversion || j.Claude == nil || j.Claude.To != nowC {
+			t.Fatalf("handed over %+v", j)
+		}
+		p.wantRuns("before", map[string][]string{"a": {before}, "b": {before}, "c": {before}})
+		works := p.works
+		p.works = func(string, string, string) bool { return false }
+		p.stage(j, switchlog.StageStart)
+		p.wantRuns("the first one", map[string][]string{"a": {before}, "b": {before, both}, "c": {before}, "entry": {before}})
+		p.works = works
+		p.c.Publish(facts.SetOnline(ipc.Folder("b"), facts.Verdict{State: "online", Run: p.runs["b"]}))
+		p.Settle()
+		if c := p.canary(j); c == nil || !c.OK || c.Folder != "b" {
+			t.Fatalf("told the keeper %+v", c)
+		}
+		p.wantRuns("the others", map[string][]string{"a": {before}, "c": {before, both}, "entry": {before, both}})
+		p.ends(j, switchlog.OutcomeDone, "")
+		p.wantRuns("the one that asked", map[string][]string{"a": {before, both}})
+		if p.c.Facts().ClaudeInUse() == nowC {
+			t.Error("in use before a session has shown its hooks")
+		}
+		if hooks {
+			p.Signal("b", "c1", decl.HookSessionStart, nil)
+			p.Settle()
+			p.Advance(time.Minute)
+			if v := p.c.Facts().ClaudeInUse(); v != nowC {
+				t.Errorf("%s in use", v)
+			}
+			p.wantRuns("at the end", map[string][]string{"a": {before, both}, "b": {before, both}, "c": {before, both}, "entry": {before, both}})
+			continue
+		}
+		p.c.Notify(core.NotifySessionProcesses, core.SessionProcesses{Folder: "b", Running: []string{"s"}, Unsignalled: []string{"s"}})
+		p.Settle()
+		p.Advance(time.Minute)
+		if s := p.state(nowC); s != "held" {
+			t.Errorf("without a hook the version is %s", s)
+		}
+		p.wantRuns("back on the Claude Code before", map[string][]string{"a": {before, both, ownNew}, "b": {before, both, ownNew}, "c": {before, both, ownNew}, "entry": {before, both, ownNew}})
+	}
+}
+
+// In `start` too the first service is started once more with the Claude Code before, also
+// where the warden is replaced meanwhile.
+func TestAnUpdateThatConvertsGoesOnWithoutAClaudeCodeThatFails(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		works    func(folder, n, v string) bool
+		passes   bool
+		state    string
+		restarts bool
+	}{
+		"the Claude Code fails":                 {func(_, _, v string) bool { return v == wasC }, true, "bad", false},
+		"the Claude Code fails, warden anew":    {func(_, _, v string) bool { return v == wasC }, true, "bad", true},
+		"nestbox fails, and the update returns": {func(_, n, _ string) bool { return n == wasN }, false, "verified", false},
+	} {
+		p := newPair(t)
+		p.converts()
+		p.asked("")
+		p.works = c.works
+		j := p.given()
+		p.stage(j, switchlog.StageStart)
+		if c.restarts {
+			p.Restart()
+			p.Keeper.Hello()
+			p.Settle()
+		}
+		p.Advance(2*api.OnlineWait + 10*time.Second)
+		if got := p.canary(j); got == nil || got.OK != c.passes || p.state(nowC) != c.state {
+			t.Fatalf("%s: told the keeper %+v, the version is %s, ran %q", name, got, p.state(nowC), p.starts)
+		}
+		p.wantRuns(name, map[string][]string{"a": {before, both, ownNew}})
+		if c.passes {
+			p.ends(j, switchlog.OutcomeDone, "")
+			p.Advance(time.Hour)
+			p.wantRuns(name, map[string][]string{"a": {before, both, ownNew}, "b": {before, ownNew}, "c": {before, ownNew}, "entry": {before, ownNew}})
+		}
+	}
 }

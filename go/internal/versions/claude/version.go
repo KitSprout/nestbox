@@ -102,7 +102,6 @@ func (m *Part) lookDone(r release, err error) {
 	} else {
 		m.judgeChecks()
 	}
-	m.wantedLook() // of one that asked for a version meanwhile
 }
 
 // foundOnly is the outcome for the version that the channel names, of which nothing is

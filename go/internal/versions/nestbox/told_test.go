@@ -180,12 +180,12 @@ func TestASwitchToThisVersionIsShownAndOpensNothing(t *testing.T) {
 func TestTheTryThatFailedIsShownInTheUpdateList(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{}, needsClaude("1.1.0"))
+	e.w.fetching = true
 	e.updateNow()
 	if s := e.switchText(); s != "switching to 1.1.0: check" {
 		t.Errorf("under way: shown as %q", s)
 	}
-	e.w.wanted.Done("there is none")
-	e.Settle()
+	e.claudeIs("", "there is none")
 	if s := e.switchText(); s != "1.1.0 needs 'nestbox update run'; the last try failed: nestbox 1.1.0 needs Claude Code 2.1.400 or newer: there is none" {
 		t.Errorf("shown as %q", s)
 	}
@@ -197,8 +197,9 @@ func TestTheUpdateListSaysTheLastThingThatHappened(t *testing.T) {
 	t.Parallel()
 	e := convertEnv(t, setup{update: hourly}, needsClaude("1.1.0"))
 	try := func() {
+		e.w.fetching = true
 		e.updateNow()
-		e.w.wanted.Done("there is none")
+		e.claudeIs("", "there is none")
 	}
 	switched := func(id string, change func(*switchlog.Journal)) func() {
 		return func() { e.ended(id, change); e.w.c.Services().ReadSwitch() }
@@ -220,6 +221,7 @@ func TestTheUpdateListSaysTheLastThingThatHappened(t *testing.T) {
 		}), "; switched from 0.9.0 on 2026-12-01"},
 		{"a try since that", try, tried},
 		{"a switch of an install that returned while an update waited", func() {
+			e.w.fetching = true
 			e.updateNow()
 			e.Advance(time.Minute)
 			switched("sw-returned", func(j *switchlog.Journal) {
@@ -229,7 +231,7 @@ func TestTheUpdateListSaysTheLastThingThatHappened(t *testing.T) {
 			e.Advance(2 * time.Second)
 			e.Restart()
 		}, "; the switch to 1.1.0 failed (convert: a table is damaged)"},
-		{"an update dropped since", func() { e.updateNow(); e.Restart() }, "; the update to 1.1.0 was dropped: nestbox restarted before it began"},
+		{"an update dropped since", func() { e.w.fetching = true; e.updateNow(); e.Restart() }, "; the update to 1.1.0 was dropped: nestbox restarted before it began"},
 	} {
 		e.Advance(2 * time.Second)
 		c.do()

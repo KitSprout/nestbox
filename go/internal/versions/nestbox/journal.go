@@ -269,7 +269,7 @@ func (m *Part) hand() {
 	v := m.up.j.To
 	err := m.rewrite(func(j *switchlog.Journal) {
 		j.Begin(switchlog.StageWarden, m.c.Now())
-		j.Driver, j.Claude = nil, m.comesAlong(j.Kind)
+		j.Driver, j.Claude = nil, m.claude.Comes()
 		if d := keyTrial.Get(m.c.Settings()); d > 0 {
 			j.Trial = &switchlog.Trial{Seconds: int(d / time.Second)}
 		}

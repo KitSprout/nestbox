@@ -172,8 +172,12 @@ func (m *Part) chooseFirst() {
 		m.lookAtFirst()
 		return
 	}
-	m.c.Log().Info("nestbox.first", "one service starts first on the new version", "folder", folder, "were_online", len(from))
-	m.first = &firstService{of: []*judged{{folder: folder, by: by}}}
+	if l := m.claude.Lent(); l != "" { // a warden before this one had it started
+		folder = l
+	}
+	lent := m.claude.Lend(folder) || m.claude.Lent() == folder
+	m.c.Log().Info("nestbox.first", "one service starts first on the new version", "folder", folder, "were_online", len(from), "claude", lent)
+	m.first = &firstService{of: []*judged{{folder: folder, by: by, claude: lent}}}
 	m.c.Services().StartFirst(ipc.Folder(folder))
 	m.lookAtFirst()
 }

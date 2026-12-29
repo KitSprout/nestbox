@@ -182,10 +182,6 @@ type Part struct {
 	// runs in a row.
 	runLog     map[string]runLogState
 	silentRuns map[string]int
-	// wanted is who waits for a version of a minimum; inTheWay, that a rollout
-	// of an earlier one was under way when the channel was checked for it.
-	wanted   *wants
-	inTheWay bool
 	// rec is the record in the journal of the rollout under way, or of the last one, as it
 	// is to be, and recIn that it stood in the journal; nil for none. judged is told when no service is being judged any
 	// more, judgedTold what it was told of last.
@@ -595,7 +591,7 @@ func (m *Part) observe() rollout.Obs {
 	// Nor is one switched once an update of nestbox was written down for the keeper,
 	// which has not taken it yet. One that an install left there may never be taken.
 	handed := f.Switching() == nil && f.Switch().Begun() && f.Switch().Caller != switchlog.CallerInstall
-	later := len(core.Jobs(m.c)) > 0 || handed || m.isComing()
+	later := len(core.Jobs(m.c)) > 0 || handed || m.isComing() || m.Fetching()
 	o := rollout.Obs{Later: later, Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings()),
 		Immediate: (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && !later}
 	for _, name := range f.Folders() {
@@ -671,8 +667,6 @@ func (m *Part) advance() {
 		m.beginRecord()
 		m.saveState()
 	}
-	defer m.wantedLook()
-	m.hurryWanted()
 	if !m.ro.Over() {
 		m.holdLacking()
 	}
@@ -754,7 +748,6 @@ func (m *Part) effect(e rollout.Effect) {
 	c := m.c
 	switch e.Kind {
 	case rollout.Switch:
-		m.beginWanted()
 		if e.Now && c.Facts().Busy(ipc.Folder(e.Folder)) {
 			m.cut = append(m.cut, e.Folder)
 		}

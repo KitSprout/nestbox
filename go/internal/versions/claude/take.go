@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/core/records"
 	"nestbox/internal/download"
 	"nestbox/internal/events"
@@ -39,17 +40,12 @@ func (m *Part) update(r *core.UpdateRequest) {
 			m.saveVersion(name)
 		}
 	}
-	switch {
-	case m.ro.Over():
-		m.takeNow = true
-		if m.takeBy == nil {
-			m.takeBy = &by
-		}
-	default: // it is what is asked for
+	m.takeNow = true
+	if m.takeBy == nil {
+		m.takeBy = &by
+	}
+	if !m.ro.Over() { // it is what is asked for, unless the check finds a newer one
 		m.ro.Now = true
-		if m.wanted != nil {
-			m.wanted.hurry = false // it stays so, whatever becomes of that
-		}
 		if m.ro.By == nil && m.ro.Stage != rollout.Back {
 			m.ro.By = &by
 		}
@@ -200,7 +196,8 @@ func (m *Part) take(name, minimum string, requested bool) (outcome, reason strin
 		}
 		return v.State, v.Reason
 	}
-	if !m.ro.Over() || m.taking.Load() {
+	replaces := requested && !m.taking.Load() && m.replaceable(name)
+	if !m.ro.Over() && !replaces || m.taking.Load() {
 		if v == nil {
 			m.dropUnfetched(items.Available)
 			m.setVersion(name, items.Available, "")
@@ -240,6 +237,31 @@ func (m *Part) take(name, minimum string, requested bool) (outcome, reason strin
 		m.fetched(name, r, err)
 	})
 	return api.OutcomeNewVersion, ""
+}
+
+// replaceable says whether the version may take the place of the one that is being taken
+// into use: a newer one, while no service is judged or on its way back.
+func (m *Part) replaceable(name string) bool {
+	return !m.ro.Over() && m.ro.Stage != rollout.Back && !m.ro.AnyJudged() && lower(m.ro.Version, name)
+}
+
+// replaced drops the rollout under way for a newer version that the user asked for. A
+// service that runs its version stays on it until it is restarted.
+func (m *Part) replaced() {
+	old := m.ro
+	s, effs := rollout.Pause(old)
+	m.write(func(*store.Tx) error {
+		for _, e := range effs {
+			m.effect(e)
+		}
+		m.setVersion(s.Version, items.Verified, "")
+		return nil
+	})
+	m.ro = rollout.State{}
+	for _, f := range old.Delayed {
+		m.tellDelay(f)
+	}
+	m.c.Log().Info("claude.rollout", "a newer version takes the place of the one that was being taken into use", "version", old.Version)
 }
 
 // leftOut says that a version set aside is not to be tried again now.
@@ -385,7 +407,6 @@ func (m *Part) fetched(name string, r fetched, err error) {
 	m.tellVersions()
 	m.saveState()
 	m.scheduleCheck()
-	m.wantedLook()
 	m.tellJudged()
 }
 
@@ -449,12 +470,19 @@ func (m *Part) taken(data any) {
 			"version", name, "lacks", claudecheck.Lacks(lacking))
 		m.saveState()
 		m.tellVersions()
-		m.wantedLook()
 		m.tellJudged()
 		return
 	}
 	m.setVersion(name, items.Verified, "")
 	m.tellVersions()
+	if !m.ro.Over() {
+		if !m.replaceable(name) { // it has gone on meanwhile, and ends first
+			m.saveState()
+			m.advance()
+			return
+		}
+		m.replaced()
+	}
 	m.ro, m.resumed, m.cut = rollout.New(name, m.active, m.c.Now()), true, nil
 	m.ro.Now, m.ro.By = want.Now, want.By
 	m.rec, m.recTried = nil, false // once it is not to come with a new nestbox
@@ -462,3 +490,14 @@ func (m *Part) taken(data any) {
 	m.c.Log().Info("claude.rollout", "rollout begins", "version", name, "from", m.active)
 	m.advance()
 }
+
+// lower says whether version is known to be below minimum.
+func lower(version, minimum string) bool {
+	v, err := claudecli.ParseVersion(version)
+	low, lowErr := claudecli.ParseVersion(minimum)
+	return err == nil && lowErr == nil && v.Less(low)
+}
+
+// publishInUse tells the other modules which version a service is started
+// with now.
+func (m *Part) publishInUse() { m.c.Publish(facts.SetClaudeInUse(m.active)) }

@@ -368,25 +368,6 @@ func TestTheEndOfTheJudgingIsTold(t *testing.T) {
 	}
 }
 
-// Who wants a version whose first folder was switched before is told at once that it has
-// begun, and which turns that has interrupted.
-func TestTheOneWhoWantsAVersionLearnsWhatItHasInterruptedAlready(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, four())
-	e.publish(newV)
-	e.w.setBusy("a", true)
-	e.updateNow()
-	if got := e.m.Interrupted(); !slices.Equal(got, []string{"a"}) {
-		t.Errorf("interrupted %q", got)
-	}
-	begun := false
-	e.m.Want(newV, nil, func() { begun = true }, func(string) {})
-	e.Settle()
-	if !begun {
-		t.Error("not told that it has begun")
-	}
-}
-
 // The record is written later where it could not be at first, and an update of nestbox that
 // was cut off before it had changed anything does not keep it out; the end of one stays for
 // a minute.
@@ -480,18 +461,83 @@ func TestTheLogAndTheRecordOfEachEnd(t *testing.T) {
 	}
 }
 
-// What the user asked for goes on at once, though what hurried the rollout before ends.
-func TestAnUpdateAskedForStaysAtOnceWhenAWantEnds(t *testing.T) {
+// A newer version that the user asks for takes the place of one that still waits for idle
+// folders; not of one that is judged.
+func TestAnUpdateAskedForTakesTheNewestOverTheOneThatWaits(t *testing.T) {
 	t.Parallel()
+	const nextV = "2.1.352"
+	for _, judged := range []bool{false, true} {
+		e := newEnv(t, four())
+		e.w.setBusy("b", true)
+		e.publish(newV)
+		e.w.bad[newV] = "starting"
+		e.byItself()
+		if !judged {
+			delete(e.w.bad, newV)
+			e.online("a")
+			e.Signal("a", "c1", "SessionStart", nil)
+			e.Settle()
+		}
+		if e.m.ro.Version != newV || e.m.ro.AnyJudged() != judged || e.runsNew("b") {
+			t.Fatalf("judged %v: before: %+v", judged, e.m.ro)
+		}
+		e.publish(nextV)
+		e.updateNow()
+		if (e.versionState(nextV) == items.Trial || e.versionState(nextV) == items.InUse) == judged {
+			t.Fatalf("judged %v: the rollout %+v", judged, e.m.ro)
+		}
+		if judged {
+			continue
+		}
+		if s := e.versionState(newV); s != items.Verified {
+			t.Errorf("the one before is %s", s)
+		}
+		e.Advance(4 * api.OnlineWait)
+		for _, f := range []string{"a", "b", "c", core.EntryFolder} {
+			if e.exeOf(f) != e.Layout.ClaudeExe(nextV) {
+				t.Errorf("%s runs %s", f, e.exeOf(f))
+			}
+		}
+	}
+}
+
+// Why none that is new enough comes, as the update that needs one is told.
+func TestWhyNoClaudeCodeComes(t *testing.T) {
+	t.Parallel()
+	why := func(e *env, minimum string) string {
+		e.T.Helper()
+		if c := e.m.Comes(); c != nil && !lower(c.To, minimum) {
+			e.T.Fatalf("%s comes", c.To)
+		}
+		return e.m.WhyNot(minimum)
+	}
 	e := newEnv(t, four())
-	e.publish(newV)
-	e.w.jobs.Set("backup", true)
-	e.byItself()
-	e.wanted(newV)
+	e.publish(oldV)
 	e.updateNow()
-	e.m.WantNone()
-	e.Settle()
-	if !e.m.ro.Now || e.m.ro.By == nil {
-		t.Errorf("%+v", e.m.ro)
+	if got := why(e, "2.1.400"); got != "the newest on the channel latest is "+oldV {
+		t.Errorf("none newer: %q", got)
+	}
+	e.site.Set("/latest", nil)
+	e.updateNow()
+	if got := why(e, "2.1.400"); got != "a newer version could not be looked up" {
+		t.Errorf("not looked up: %q", got)
+	}
+	e = newEnv(t, four())
+	e.site.SetChannel("latest", newV)
+	e.updateNow()
+	if got := why(e, newV); got != newV+" could not be taken" {
+		t.Errorf("not fetched: %q", got)
+	}
+	e = newEnv(t, four())
+	e.publish(newV)
+	e.w.bad[newV] = "down"
+	e.updateNow()
+	e.Advance(2 * api.OnlineWait)
+	if got := why(e, newV); got != newV+" did not work here" {
+		t.Errorf("failed: %q", got)
+	}
+	h, _ := held(t, "")
+	if got := why(h, newV); got != newV+" is not used: "+lacksGone {
+		t.Errorf("held: %q", got)
 	}
 }

@@ -497,18 +497,6 @@ func (r Run) Same(x Run) bool {
 	return r == x || r.PID != 0 && r.PID == x.PID && proc.Info{Start: r.Start, Run: r.Name}.Is(x.Start, x.Name)
 }
 
-// Stuck reports whether nothing is left to switch but folders whose switch brought
-// no new run: none has one yet, and that may last.
-func Stuck(s State, o Obs) bool {
-	if s.Over() || s.Stage == Back || len(s.Again) == 0 {
-		return false
-	}
-	return !slices.ContainsFunc(o.Folders, func(f Folder) bool {
-		switched := slices.Contains(s.Switched, f.Name) && !s.Ordered(f.Name)
-		return !switched && !f.Held && !slices.Contains(s.Again, f.Name)
-	})
-}
-
 // arrived notes that the folder's switch brought a new run.
 func arrived(s State, folder string) (State, []Effect) {
 	if !slices.Contains(s.Again, folder) {
@@ -561,15 +549,6 @@ func verdict(s State, f Folder, o Obs, waited bool) (State, bool, []Effect) {
 		return fail(s, items.Bad, ReasonNotOnline, o)
 	}
 	return s, false, nil
-}
-
-// Outage reports whether the switched folder being judged gets no verdict
-// because the host's network is down.
-func Outage(s State, o Obs) bool {
-	return slices.ContainsFunc(o.Folders, func(f Folder) bool {
-		_, judged := s.Judged(f.Name)
-		return judged && outage(s, f, o)
-	})
 }
 
 // Judging reports whether a switched service is being judged that is to have its verdict
@@ -832,11 +811,21 @@ func Resume(s State, o Obs) (State, []Effect) {
 	}
 	if s.All {
 		s.All, s.Switched, s.Together = false, nil, nil
+		first := s.Moving // of the stage Canary: online, and still to be judged by its hooks
 		s.unmove()
 		for _, f := range o.Folders {
-			if !f.Held && f.Version == s.Version {
-				s.Switched, s.Together = append(s.Switched, f.Name), append(s.Together, Moved{Folder: f.Name, At: o.Now})
+			switch {
+			case f.Held || f.Version != s.Version:
+				continue
+			case s.Stage == Canary && f.Name == first:
+				s.Moving, s.At = first, o.Now
+			default:
+				s.Together = append(s.Together, Moved{Folder: f.Name, At: o.Now})
 			}
+			s.Switched = append(s.Switched, f.Name)
+		}
+		if s.Stage == Canary && s.Moving == "" { // it is gone: another one is tried
+			s = Anew(s, o.Now)
 		}
 		return s, nil
 	}
