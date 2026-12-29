@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/items"
 )
 
@@ -172,14 +173,10 @@ func TestATrialIsAJobThatTheOthersWaitFor(t *testing.T) {
 			t.Errorf("%s: %v, want %v", when, got, want)
 		}
 	}
-	told := 0
 	e.busy(true, "a")
 	e.health("1.0.0", "1.0.0", nil)
 	runs("the warden is on trial", true)
-	if e.w.jobsTold == told {
-		t.Error("the others were not told of its beginning")
-	}
-	told = e.w.jobsTold
+	told := e.w.jobsTold
 	e.health("1.0.0", "1.1.0", nil)
 	runs("the keeper waits for a folder at work", false)
 	if e.w.jobsTold == told {
@@ -230,5 +227,39 @@ func TestTheRestartsForTheNewPluginWaitForAJob(t *testing.T) {
 	e.job(jobs.UsageRead, false)
 	if len(e.w.restarts) != 2 {
 		t.Errorf("after it: %q", e.w.restarts)
+	}
+}
+
+// Before the keeper has said what runs, this warden may be on trial, so a job waits. A trial
+// that is stable replaces nothing, also where bin/nestbox cannot be moved, and a switch that
+// waits for idle folders lets one run.
+func TestWhenASwitchIsAJobForTheOthers(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{silent: true})
+	if !core.JobRuns(e.w.c, jobs.Switch) {
+		t.Error("a job would begin before the keeper has said what runs")
+	}
+	told := e.w.jobsTold
+	e.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHello, Version: "1.0.0", KnownGoodWarden: "1.0.0"})
+	e.Settle()
+	if core.JobRuns(e.w.c, jobs.Switch) || e.w.jobsTold == told {
+		t.Errorf("after the hello: told %d times", e.w.jobsTold-told)
+	}
+	s := newEnv(t, setup{version: "1.1.0"})
+	s.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1, Stable: true})
+	if core.JobRuns(s.w.c, jobs.Switch) {
+		t.Error("a stable trial is still waited for")
+	}
+	w := newEnv(t, setup{})
+	j := journalAt(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageServices)
+	w.SwitchGoesTo(j)
+	if !core.JobRuns(w.w.c, jobs.Switch) {
+		t.Error("a switch under way is no job")
+	}
+	told = w.w.jobsTold
+	j.WaitingFor = &switchlog.Waiting{What: switchlog.WaitIdle, Folders: []string{"a"}}
+	w.SwitchGoesTo(j)
+	if core.JobRuns(w.w.c, jobs.Switch) || w.w.jobsTold == told {
+		t.Error("one that waits for idle folders holds the others back, or they are not told")
 	}
 }

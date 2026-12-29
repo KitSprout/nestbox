@@ -6,6 +6,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
@@ -69,7 +70,10 @@ func (m *Part) jobs() []jobs.Job {
 	case f.JobsWait():
 		j := f.Switching()
 		return []jobs.Job{{Name: jobs.Switch, Since: j.Since[j.Stage].Time}}
-	case f.Switching() == nil && m.onTrial():
+	case f.Switching() != nil:
+	case f.Keeper().State == facts.KeeperUnknown: // it has not said yet whether this warden is on trial
+		return []jobs.Job{{Name: jobs.Switch, Since: m.started}}
+	case m.onTrial() && !(f.Keeper().Trial != nil && f.Keeper().Trial.Stable): // a stable one replaces nothing any more
 		return []jobs.Job{{Name: jobs.Switch, Since: m.st.UpdatedAt}}
 	}
 	return nil

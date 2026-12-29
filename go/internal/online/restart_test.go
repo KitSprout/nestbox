@@ -290,7 +290,15 @@ func TestRestartAllSaysThatItEndsALoginRenewalOrBackupUnderWay(t *testing.T) {
 	}
 	g := newFixture(t, nil)
 	g.online("a")
-	g.w.jobs.Set("backup", true)
+	g.w.jobs.Set("usage_read", true)
+	g.h.Settle()
+	g.h.Decode(g.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{All: true}), &r)
+	if r.EndsJob {
+		t.Error("a usage reading is said to end as well")
+	}
+	g = newFixture(t, nil)
+	g.online("a")
+	g.w.jobs.Set("login_renewal", true)
 	g.h.Settle()
 	g.h.Decode(g.h.Call(coretest.Terminal(), true, OpRestart, RestartArgs{All: true}), &r)
 	if !strings.Contains(r.Text(), "login renewal") || !strings.Contains(r.Text(), "backup") {

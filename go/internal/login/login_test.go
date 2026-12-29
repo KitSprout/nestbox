@@ -800,3 +800,15 @@ func TestTheAccountsTheLoginWasReadAsAreKnownToOtherModules(t *testing.T) {
 		t.Fatalf("%+v, want %+v", got, want)
 	}
 }
+
+func TestARenewalIsAJobWhoseBeginningAndEndAreTold(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	var told []bool
+	f.w.c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { told = append(told, core.JobRuns(f.w.c, jobs.LoginRenewal)) }))
+	f.h.Tool("a", "session-1", login.OpRenewStart, map[string]any{})
+	f.h.Advance(15 * time.Minute)
+	if !slices.Equal(told, []bool{true, false}) {
+		t.Errorf("told %v", told)
+	}
+}

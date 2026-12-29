@@ -118,7 +118,8 @@ func (m *Module) Start(c core.Core) error {
 		// A version before stored no target. This one was set by the last run.
 		m.setTarget(t, last.At)
 	}
-	m.arm()
+	// Once every module has started: one of them says whether a switch is under way.
+	c.At(c.Now(), core.Act, "backup.start", m.arm)
 	return nil
 }
 

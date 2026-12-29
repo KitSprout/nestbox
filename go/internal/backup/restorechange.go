@@ -428,7 +428,7 @@ func (m *Module) applyRestore(a *change.Applying) {
 		return
 	}
 	if core.JobRuns(m.c, jobs.Switch) { // the end of this warden would cut it off
-		a.Fail(errors.New("it waits for the switch of nestbox's version under way"))
+		a.Later("it waits for the switch of nestbox's version under way")
 		return
 	}
 	by := change.Caller{}

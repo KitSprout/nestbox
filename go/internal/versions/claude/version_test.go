@@ -131,3 +131,19 @@ func TestASwitchWaitsForTheOthersJobsAndSaysForWhich(t *testing.T) {
 		t.Errorf("after it a runs %s, %+v", e.exeOf("a"), s)
 	}
 }
+
+// The folder is picked when the job has ended, among those that are idle then.
+func TestAFolderThatIsBusyAfterTheJobIsNotWaitedForAlone(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.w.jobs.Set("login_renewal", true)
+	e.publish(newV)
+	e.updateNow()
+	e.Settle()
+	e.w.setBusy("a", true)
+	e.w.jobs.Set("login_renewal", false)
+	e.Settle()
+	if e.exeOf("b") != e.Layout.ClaudeExe(newV) || e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+		t.Errorf("a runs %s, b %s; rollout %+v", e.exeOf("a"), e.exeOf("b"), e.m.ro)
+	}
+}

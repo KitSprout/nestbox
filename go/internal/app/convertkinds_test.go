@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/switchlog"
 )
@@ -354,6 +355,9 @@ func TestAWaitingRestoreIsOfItsKindAfterTheConversion(t *testing.T) {
 				t.Errorf("the details %s\nwant %s", row["details"], jsonText(t, found))
 			}
 			w := startCoreAt(t, lay, soonAfter)
+			quiet(t, w)
+			// A restore waits until the keeper has said that no new version is on trial.
+			w.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHello, Version: "0.5.0", KnownGoodWarden: "0.5.0"})
 			quiet(t, w)
 			rec := confirmedAsShown(t, w, "chg-BACK", "As asked?")
 			b, _ := os.ReadFile(place)

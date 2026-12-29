@@ -572,9 +572,9 @@ func damageSign(p ipc.ServiceProc) bool {
 
 // observe is what the rollout needs of the enabled folders.
 func (m *Part) observe() rollout.Obs {
-	f := m.c.Facts()
-	o := rollout.Obs{Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings()),
-		Immediate: (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && len(core.Jobs(m.c)) == 0}
+	f, later := m.c.Facts(), len(core.Jobs(m.c)) > 0
+	o := rollout.Obs{Later: later, Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings()),
+		Immediate: (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && !later}
 	for _, name := range f.Folders() {
 		if en, _ := f.Enabled(name); !en {
 			continue

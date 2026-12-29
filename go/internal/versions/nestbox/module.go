@@ -398,6 +398,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	c.On(core.OnFact(facts.FactKeeper, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Act, func(facts.Change) { m.advance() }))
 	c.Contribute(core.JobsUnderWay(m.jobs))
+	m.jobTold = len(m.jobs()) > 0 // whoever asks from now on finds it
 	c.On(core.OnNotify(jobs.Notify, core.Act, func(of any) {
 		if of != items.Module { // its own switch is not news to it
 			m.advance()
