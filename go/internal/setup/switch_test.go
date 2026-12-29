@@ -214,6 +214,8 @@ func TestASwitchThatTheKeeperRefusesEndsAsFailedAndChangesNothing(t *testing.T) 
 // The warden does not answer, or does not know the request: install stops the
 // system service, saves and converts by the new version's program, moves the
 // link and starts the system service, whose keeper goes on.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestInstallDrivesTheSwitchThatNoKeeperTakes(t *testing.T) {
 	t.Parallel()
 	for name, prepare := range map[string]func(m *host){
@@ -282,6 +284,8 @@ func (w cutWarden) Call(ctx context.Context, req api.Request) (api.Response, err
 
 // A failure before the version is in place puts the stored data back, writes
 // the result and starts the version before, which finds a switch that ended.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestAFailureBeforeTheNewVersionIsInPlacePutsEverythingBack(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ does, stage, says, code string }{
