@@ -68,19 +68,17 @@ Each kind takes these fields in `content`; another field is refused.
 
 ### `changes_confirm`
 
-Confirm a pending nestbox change by its id: Claude Code shows the user the change and asks, so call it at once, without asking them first; status shows when an added folder's service is online.
+Confirm a pending nestbox change by its id: Claude Code shows the user the change and asks, so call it at once, without asking them first; outside the entry it takes only what this session asked for with inbox_subscribe or inbox_unsubscribe; status shows when an added folder's service is online.
 
 - Confirmation: asks
-- Where: entry only
 - Operation: `changes_confirm`
 - Parameters: `id` (required), `change`, `details`
 
 ### `changes_reject`
 
-Withdraw or reject a pending nestbox change by its id.
+Withdraw or reject a pending nestbox change by its id, outside the entry only one that this session asked for.
 
 - Confirmation: none
-- Where: entry only
 - Operation: `changes_reject`
 - Parameters: `id` (required)
 
@@ -164,17 +162,17 @@ Hand an inbox message over to another folder or session.
 
 ### `inbox_subscribe`
 
-Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user.
+Have messages come into this session from now on, those that wait too, when the user asks for that: it changes nothing until the user says yes to changes_confirm.
 
-- Confirmation: none
+- Confirmation: propose
 - Operation: `inbox_subscribe`
-- Parameters: `items`
+- Parameters: `items` (required)
 
 ### `inbox_unsubscribe`
 
-Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user.
+Have messages no longer come into this session by themselves, all of them or those named: it changes nothing until the user says yes to changes_confirm.
 
-- Confirmation: none
+- Confirmation: propose
 - Operation: `inbox_unsubscribe`
 - Parameters: `items`
 

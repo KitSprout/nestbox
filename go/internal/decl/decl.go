@@ -203,6 +203,9 @@ type Tool struct {
 	Schema    json.RawMessage
 	Confirm   ToolConfirm
 	EntryOnly bool // listed only in the entry's sessions
+	// OwnOnly marks a tool that answers a change: in the entry any, in another folder's
+	// session what that session asked for itself.
+	OwnOnly bool
 	// ServiceOnly says it needs a session of a service: what it does stays with the
 	// session, and nestbox brings nothing into one opened by hand.
 	ServiceOnly bool
@@ -830,8 +833,8 @@ func (c *checker) tool(t Tool) {
 	if !declared {
 		c.bad("tool %q: operation %q is not declared", t.Name, t.Op)
 	}
-	if kind == Change && !t.EntryOnly {
-		c.bad("tool %q: a tool of the change operation %q must be entry-only", t.Name, t.Op)
+	if kind == Change && t.EntryOnly == t.OwnOnly {
+		c.bad("tool %q: a tool of the change operation %q must be entry-only, or answer only what its session asked for", t.Name, t.Op)
 	}
 	if !oneSentence(t.Description) {
 		c.bad("tool %q: the description must be one sentence starting with a capital letter", t.Name)

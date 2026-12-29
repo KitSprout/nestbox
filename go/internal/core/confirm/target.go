@@ -24,6 +24,9 @@ type Target struct {
 	// Item is the one item of the list there that is added or taken out, as JSON; ""
 	// for the value as a whole.
 	Item string `json:"item,omitempty"`
+	// By is the session that asked, where what one session asks for of the thing never
+	// takes the place of what another one, or anybody else, asked for.
+	By string `json:"by,omitempty"`
 }
 
 // shares says whether two targets are about the same thing: one value, or one inside
@@ -32,7 +35,7 @@ func (t Target) shares(o Target) bool { return t.covers(o) || o.covers(t) }
 
 // covers says whether o is t or a part of it.
 func (t Target) covers(o Target) bool {
-	if t.File != o.File || t.Folder != o.Folder {
+	if t.File != o.File || t.Folder != o.Folder || t.By != o.By {
 		return false
 	}
 	return t.Key == o.Key && (t.Item == "" || t.Item == o.Item) || t.Item == "" && inside(o.Key, t.Key)

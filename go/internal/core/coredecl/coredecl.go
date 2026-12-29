@@ -188,7 +188,7 @@ var ops = []decl.Op{
 	{Name: OpPropose, Kind: decl.Change, Args: change.ProposeArgs{}, Reply: change.Proposed{},
 		Doc: "Propose a nestbox change, of any kind that a session can ask for."},
 	{Name: OpConfirm, Kind: decl.Change, Args: change.ConfirmArgs{}, Reply: change.StateReply{},
-		Doc: "Confirm a pending change: from the entry with its text, which Claude Code's question showed, from a terminal after the yes."},
+		Doc: "Confirm a pending change: from the session that asked for it, or one of the entry, with its text, which Claude Code's question showed, from a terminal after the yes."},
 	{Name: OpReject, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.StateReply{},
 		Doc: "Withdraw or reject a pending change."},
 	{Name: OpDisplay, Kind: decl.Change, Args: change.IDArgs{}, Reply: change.Proposed{},
@@ -224,14 +224,15 @@ var tools = []decl.Tool{
 	{Name: ToolPropose, Op: OpPropose, Render: change.RenderProposed, Alone: "each kind of change has a command of its own", Confirm: decl.Propose, EntryOnly: true, Group: "changes",
 		Description: "Propose a nestbox change, which waits until the user says yes to changes_confirm: settings asked for together are one change of the kind settings, " +
 			"with one question, and undoing a change is one of the kind change_revert.", Proposes: true},
-	{Name: ToolConfirm, Op: OpConfirm, Command: "changes confirm", Confirm: decl.Asks, EntryOnly: true, Group: "changes",
+	{Name: ToolConfirm, Op: OpConfirm, Command: "changes confirm", Confirm: decl.Asks, OwnOnly: true, Group: "changes",
 		Description: "Confirm a pending nestbox change by its id: Claude Code shows the user the change and asks, " +
-			"so call it at once, without asking them first; status shows when an added folder's service is online.",
+			"so call it at once, without asking them first; outside the entry it takes only what this session asked for with inbox_subscribe or " +
+			"inbox_unsubscribe; status shows when an added folder's service is online.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},` +
 			`"change":{"type":"string","description":"Leave it out: nestbox puts in the change's text."},` +
 			`"details":{"type":"string","description":"As change."}},"required":["id"]}`)},
-	{Name: ToolReject, Op: OpReject, Command: "changes reject", Confirm: decl.NoConfirm, EntryOnly: true, Group: "changes",
-		Description: "Withdraw or reject a pending nestbox change by its id.",
+	{Name: ToolReject, Op: OpReject, Command: "changes reject", Confirm: decl.NoConfirm, OwnOnly: true, Group: "changes",
+		Description: "Withdraw or reject a pending nestbox change by its id, outside the entry only one that this session asked for.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
 	{Name: ToolCheckUpdate, Op: OpUpdateNw, Command: "update run", Confirm: decl.NoConfirm, Group: "update",
 		Description: "Check for and start updates of Claude Code and nestbox now; a new nestbox is switched to at once, which restarts every " +
@@ -468,6 +469,9 @@ ALTER TABLE changes RENAME COLUMN description_hash TO statement_hash;`},
 	// The lines that a change alters in the files, which its text held before; a
 	// change of before has them there.
 	{Version: 8, SQL: `ALTER TABLE changes ADD COLUMN diff TEXT NOT NULL DEFAULT '';`},
+	// The session that asked for a change, which may confirm it in a folder too; no
+	// folder's session asked for one before.
+	{Version: 9, SQL: `ALTER TABLE changes ADD COLUMN asked_session TEXT NOT NULL DEFAULT '';`},
 }
 
 // limits are the stated limits of confirmation.
@@ -478,7 +482,7 @@ var limits = []decl.Limit{
 			"change, and status shows the bypass mark."},
 	{Name: "dontask_entry_confirms_by_terminal",
 		Text: "An entry started in dontAsk mode cannot use changes_confirm, which Claude Code denies in that " +
-			"mode; such an entry's changes are confirmed only at a terminal."},
+			"mode; such an entry's changes are confirmed only at a terminal, and so is which messages come into a folder's session in that mode, asked for there."},
 }
 
 // Declare adds the core's operations, tools, commands, tables, migrations,
