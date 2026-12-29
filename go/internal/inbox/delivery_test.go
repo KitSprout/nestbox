@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 )
 
 func TestTheOtherModulesAreToldWhatIsSetToComeIntoAFolder(t *testing.T) {
@@ -13,14 +14,14 @@ func TestTheOtherModulesAreToldWhatIsSetToComeIntoAFolder(t *testing.T) {
 		folders: "[[folder]]\nshort = \"notes\"\npath = \"/srv/notes\"\n[[folder]]\nshort = \"web\"\npath = \"/srv/web\"\ndeliver = []\n" +
 			"[[folder]]\nshort = \"docs\"\npath = \"/srv/docs\"\ndeliver = [{way = \"next_turn\"}, {from = \"web\", way = \"automatic\"}]\n"})
 	turn := map[string]any{"way": "next_turn"}
-	for folder, want := range map[string]core.Delivery{
+	for folder, want := range map[string]records.Delivery{
 		"notes":          {Items: []any{turn}}, // the host's
 		"web":            {Items: []any{}},     // one of its own that is empty
 		"docs":           {Items: []any{turn, map[string]any{"from": "web", "way": "automatic"}}, Turns: true},
 		core.EntryFolder: {Items: []any{map[string]any{"kind": "message", "way": "ask_first"}}, Turns: true},
 		"ghost":          {Items: []any{turn}},
 	} {
-		if got := core.DeliveryOf(w.c, folder); !reflect.DeepEqual(got, want) {
+		if got := records.DeliveryOf(w.c, folder); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, want %+v", folder, got, want)
 		}
 	}

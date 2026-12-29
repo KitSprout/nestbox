@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
@@ -19,8 +20,8 @@ func TestNestboxClaudeIsToldTheListedFolderAndTheVersionInUse(t *testing.T) {
 	e := newEnv(t, setup{world: func(w *world) { w.cwd = true }})
 	// c is listed and has no launch spec yet.
 	e.SetEnabled("c", true)
-	e.w.c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
-		return core.FolderRecords{Known: []core.KnownFolder{{Short: "c", Path: "/srv/c"}, {Short: "old", Path: "/srv/old"}}}, nil
+	e.w.c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
+		return records.FolderRecords{Known: []records.KnownFolder{{Short: "c", Path: "/srv/c"}, {Short: "old", Path: "/srv/old"}}}, nil
 	}))
 	for dir, want := range map[string]string{"/srv/a": "a", "/srv/a/x/y": "a", "/srv/b/": "b", "/srv/ax": "", "/srv/c/x": "c", "/srv/old": "", "/": "", "": ""} {
 		var r HereReply
@@ -56,8 +57,8 @@ func TestTheSweepKeepsTheVersionASessionOpenedByHandRuns(t *testing.T) {
 		plant(t, l, unused, content(unused))
 	}})
 	runs := used
-	e.w.c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
-		return []core.SessionRecord{{ID: "x", Kind: "manual", Claude: runs}}, nil
+	e.w.c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
+		return []records.SessionRecord{{ID: "x", Kind: "manual", Claude: runs}}, nil
 	}))
 	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
 	e.Settle()
@@ -80,7 +81,7 @@ func TestTheSweepDeletesNothingWhenTheSessionsCannotBeRead(t *testing.T) {
 	const unused = "2.1.348"
 	e := newEnv(t, setup{before: func(l layout.Layout) { plant(t, l, unused, content(unused)) }})
 	fail := true
-	e.w.c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
+	e.w.c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
 		if fail {
 			return nil, errors.New("unreadable")
 		}

@@ -8,99 +8,80 @@
     {
       "id": "msg-4",
       "kind": "message",
-      "created_at": "2026-12-31T09:30:00Z",
-      "reply_to": null,
-      "labels": [],
-      "expires_at": null,
       "state": "read",
-      "state_changed_at": "2026-12-31T09:30:01Z",
-      "session": null,
       "unclaimed": null,
+      "session": null,
       "looked": [],
-      "remote": {
-        "state": "delivered",
-        "at": "2026-12-31T09:31:00Z",
-        "note": "on her phone"
-      },
       "from": "studio/web/1",
       "from_title": null,
       "to": "person:amy/docs",
-      "text": "Lunch?",
+      "excerpt": "Lunch?",
+      "created_at": "2026-12-31T09:30:00Z",
       "next": null,
-      "text_truncated": false
+      "reply_to": null,
+      "remote": {
+        "state": "delivered",
+        "note": "on her phone"
+      }
     },
     {
       "id": "msg-3",
       "kind": "message",
-      "created_at": "2026-12-31T09:20:00Z",
-      "reply_to": null,
-      "labels": [],
-      "expires_at": null,
       "state": "unclaimed",
-      "state_changed_at": "2026-12-31T09:20:00Z",
-      "session": "studio/docs/1",
       "unclaimed": {
         "reason": "put_off",
         "session": "studio/docs/1"
       },
+      "session": "studio/docs/1",
       "looked": [],
-      "remote": null,
       "from": "person:amy",
       "from_title": "Amy (via relay, laptop)",
       "to": "studio/docs",
-      "text": "The report is ready.",
+      "excerpt": "The report is ready.",
+      "created_at": "2026-12-31T09:20:00Z",
       "next": null,
-      "text_truncated": false
+      "reply_to": null,
+      "remote": null
     },
     {
       "id": "msg-2",
       "kind": "reply",
-      "created_at": "2026-12-31T09:10:00Z",
-      "reply_to": "msg-1",
-      "labels": [],
-      "expires_at": null,
       "state": "unread",
-      "state_changed_at": "2026-12-31T09:10:00Z",
-      "session": null,
       "unclaimed": null,
+      "session": null,
       "looked": [],
-      "remote": null,
       "from": "extension:notes",
       "from_title": null,
       "to": "studio/web/1",
-      "text": "Done.",
+      "excerpt": "Done.",
+      "created_at": "2026-12-31T09:10:00Z",
       "next": {
         "action": "scheduled",
         "at": "2026-12-31T12:00:00Z"
       },
-      "text_truncated": false
+      "reply_to": "msg-1",
+      "remote": null
     },
     {
       "id": "msg-1",
       "kind": "message",
-      "created_at": "2026-12-31T09:00:00Z",
-      "reply_to": null,
-      "labels": [
-        "ci"
-      ],
-      "expires_at": "2027-01-01T09:00:00Z",
       "state": "answered",
-      "state_changed_at": "2026-12-31T09:02:00Z",
-      "session": "studio/web/1",
       "unclaimed": null,
+      "session": "studio/web/1",
       "looked": [
         {
           "session": "cse_gone",
           "at": "2026-12-31T09:01:00Z"
         }
       ],
-      "remote": null,
       "from": "studio/entry/1",
       "from_title": "setup",
       "to": "studio/web",
-      "text": "Build it again. All of it, please....",
+      "excerpt": "Build it again. All of it, please....",
+      "created_at": "2026-12-31T09:00:00Z",
       "next": null,
-      "text_truncated": true
+      "reply_to": null,
+      "remote": null
     }
   ]
 }

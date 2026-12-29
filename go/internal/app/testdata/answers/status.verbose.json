@@ -46,11 +46,35 @@
       "not_read": []
     }
   ],
-  "unread_messages": {
-    "count": 2,
-    "per_target": {
+  "inbox": {
+    "unclaimed": 2,
+    "failed": 1,
+    "unread": 3,
+    "unclaimed_by_reason": {
+      "needs_session": 1,
+      "put_off": 1
+    },
+    "unread_per_target": {
+      "studio/docs/1": 1,
       "studio/web": 2
-    }
+    },
+    "items_without_session": 1,
+    "new_sessions": {
+      "working": 0,
+      "waiting": 0
+    },
+    "entry_sender_only": false,
+    "blocked": {
+      "count": 1,
+      "bytes": 192,
+      "oldest_at": "2026-12-30T08:00:00Z",
+      "caps": {
+        "max_entry_kb": 64,
+        "total_mb": 100,
+        "retention": "720h"
+      }
+    },
+    "not_read": []
   },
   "late_reports": 1,
   "late_report_extensions": [
@@ -210,6 +234,16 @@
       "source": "status",
       "read_at": "2026-12-31T09:30:00Z"
     }
+  },
+  "blocked": {
+    "bytes": 192,
+    "caps": {
+      "max_entry_kb": 64,
+      "retention": "720h",
+      "total_mb": 100
+    },
+    "count": 1,
+    "oldest_at": "2026-12-30T08:00:00Z"
   },
   "claude_logs_outside": null,
   "claude_update": {

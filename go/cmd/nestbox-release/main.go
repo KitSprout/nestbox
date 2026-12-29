@@ -7,7 +7,7 @@
 //	nestbox-release sign --version X.Y.Z --sums FILE --out FILE
 //	nestbox-release verify --version X.Y.Z --sums FILE --sig FILE [--key BASE64]
 //	nestbox-release info --version X.Y.Z --out FILE
-//	nestbox-release check-info --version X.Y.Z --dir FOLDER
+//	nestbox-release check-info --version X.Y.Z --dir FOLDER [--earlier FOLDER]
 //
 // Exit status: 0 done, 1 failed, 2 usage error.
 package main
@@ -23,6 +23,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -46,7 +47,7 @@ const usage = `usage:
   nestbox-release sign --version X.Y.Z --sums FILE --out FILE
   nestbox-release verify --version X.Y.Z --sums FILE --sig FILE [--key BASE64]
   nestbox-release info --version X.Y.Z --out FILE
-  nestbox-release check-info --version X.Y.Z --dir FOLDER
+  nestbox-release check-info --version X.Y.Z --dir FOLDER [--earlier FOLDER]
 `
 
 // run is main without the process: getenv and keys are injected so tests
@@ -66,7 +67,7 @@ func run(args []string, getenv func(string) string, keys func() ([]ed25519.Publi
 	case "info":
 		return info(args[1:], stderr)
 	case "check-info":
-		return checkInfo(args[1:], getenv, stderr)
+		return checkInfo(args[1:], stderr)
 	}
 	fmt.Fprint(stderr, usage)
 	return 2
@@ -225,21 +226,14 @@ func info(args []string, stderr io.Writer) int {
 	return 0
 }
 
-// formerNamesEnv set to 1 has check-info accept the executables' former names
-// and say so; only the tests of the release scripts set it.
-const formerNamesEnv = "NESTBOX_RELEASE_FORMER_NAMES"
-
-func checkInfo(args []string, getenv func(string) string, stderr io.Writer) int {
-	v, ok := parseFlags("check-info", args, stderr, []string{"version", "dir"}, nil)
+func checkInfo(args []string, stderr io.Writer) int {
+	v, ok := parseFlags("check-info", args, stderr, []string{"version", "dir"}, []string{"earlier"})
 	if !ok {
 		return 2
 	}
 	err := checkFolder(v["dir"], v["version"])
-	if err == nil {
-		if err = checkNames(v["version"]); err != nil && getenv(formerNamesEnv) == "1" {
-			fmt.Fprintf(stderr, "nestbox-release check-info: accepted only because %s=1, which no release may set: %v\n", formerNamesEnv, err)
-			err = nil
-		}
+	if err == nil && v["earlier"] != "" {
+		err = checkEarlier(v["earlier"], v["version"])
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "nestbox-release check-info: %v\n", err)
@@ -250,8 +244,8 @@ func checkInfo(args []string, getenv func(string) string, stderr io.Writer) int 
 
 // checkFolder checks the release.json in the release folder dir: it is of
 // version and reaches back no further than that, it names exactly the
-// executables that are there, each for the platform it was built for, and it
-// is what this program declares.
+// executables that are there, none by a former name and each for the platform
+// it was built for, and it is what this program declares.
 func checkFolder(dir, version string) error {
 	got, err := os.ReadFile(filepath.Join(dir, releases.InfoAsset))
 	if err != nil {
@@ -265,6 +259,9 @@ func checkFolder(dir, version string) error {
 		if releases.Compare(v, version) > 0 {
 			return fmt.Errorf("%s gives %s as %s, above %s itself", releases.InfoAsset, name, v, version)
 		}
+	}
+	if err := checkNames(in); err != nil {
+		return err
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -314,13 +311,55 @@ func checkFolder(dir, version string) error {
 // releases before 0.5.0 gave them. Nestbox 0.4.0 reads no release.json and
 // finds its executable by that name alone, so it would take a release that
 // does not convert its data; by another name it takes none.
-func checkNames(version string) error {
-	for p, f := range releases.Declared(version, "").Files {
-		if f == releases.FormerAsset(p) {
-			return fmt.Errorf("the executables have the names of the releases before 0.5.0 (%s), by which nestbox 0.4.0 would take "+
-				"a release that does not convert its data; the names nestbox_%s_<os>_<arch> are missing, in what the program declares, "+
-				"the release scripts and install.sh", f, version)
+func checkNames(in releases.Info) error {
+	for _, f := range in.Files {
+		for _, p := range releases.Platforms {
+			if f == releases.FormerAsset(p) {
+				return fmt.Errorf("%s names %s, a name of the releases before 0.5.0, by which nestbox 0.4.0 would take a release "+
+					"that does not convert its data; an executable is named %s", releases.InfoAsset, f, releases.AssetName(in.Version, "<os>-<arch>"))
+			}
 		}
+	}
+	return nil
+}
+
+// checkEarlier holds version against the earlier releases whose release.json
+// is in the folder dir, each as <version>.json. A host comes from any of them
+// from minimum_compatible on with its services running, and goes back to it on
+// the data as it is then: none of them may read a lower form of a stored format
+// than version does.
+func checkEarlier(dir, version string) error {
+	now := releases.Declared(version, "")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	last, why := "", "" // the highest one that reads a lower form
+	for _, e := range entries {
+		v, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return err
+		}
+		was, err := releases.ParseInfo(b, v)
+		if err != nil {
+			return fmt.Errorf("of the earlier release %s: %w", v, err)
+		}
+		if releases.Compare(v, version) >= 0 || releases.Compare(v, now.MinimumCompatible) < 0 {
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(now.Reads)) {
+			if form, used := was.Reads[name]; used && form < now.Reads[name] && releases.Compare(v, last) > 0 {
+				last, why = v, fmt.Sprintf("%s reads the form %d of %s and %s only %d", version, now.Reads[name], name, v, form)
+			}
+		}
+	}
+	if last != "" {
+		return fmt.Errorf("%s, so a host cannot go back to %s with its data as it is: minimum_compatible is %s and has to be above %s",
+			why, last, now.MinimumCompatible, last)
 	}
 	return nil
 }

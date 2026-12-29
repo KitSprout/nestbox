@@ -20,16 +20,12 @@ var KindOfService = decl.ServiceKind{Name: ipc.KindExtension, Doc: "An extension
 
 // Operations of an extension's background service.
 const (
-	// OpServiceStop stops an extension's background service and answers once
-	// it has ended, before its data is copied or swapped.
-	OpServiceStop = "extension_service_stop"
 	// OpServiceLines answers the last lines a background service printed.
 	OpServiceLines = "extension_service_lines"
 )
 
 // ServiceStopWait bounds how long a stop before an update waits for the
-// service to end: its grace, then a little for the keeper to say so. A
-// command waits for the answer longer than this.
+// service to end: its grace, then a little for the keeper to say so.
 const ServiceStopWait = ipc.StopGrace + 10*time.Second
 
 // ServiceArgs name the extension.

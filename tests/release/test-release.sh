@@ -216,9 +216,9 @@ echo "== release-build.sh and check-release.sh (one cross-build)"
 out="$tmp/out-1.2.3"
 expect_fail "release-build.sh: no argument" "usage" $rb
 expect_fail "release-build.sh: v1.2.3" "X.Y.Z" $rb v1.2.3 "$out"
-# The check refuses the executables' former names; everything else is tried
-# with them all the same.
-export NESTBOX_RELEASE_FORMER_NAMES=1
+# A release from before minimum_compatible, whose source is not looked at: this
+# one has none.
+git tag v0.4.9 "$(git commit-tree -m "no source" "$(git mktree </dev/null)")"
 expect_ok "release-build.sh 1.2.3" $rb 1.2.3 "$out"
 [ "$(wc -l <"$out/SHA256SUMS" | tr -d ' ')" = 5 ] && ok "SHA256SUMS has five lines" || bad "SHA256SUMS: $(cat "$out/SHA256SUMS")"
 [ "$(awk 'END { print $2 }' "$out/SHA256SUMS")" = release.json ] && ok "release.json's line follows the executables'" || bad "SHA256SUMS: $(cat "$out/SHA256SUMS")"
@@ -231,9 +231,75 @@ mkdir "$tmp/nohash"
 printf '#!/bin/sh\nexit 1\n' >"$tmp/nohash/sha256sum"
 cp "$tmp/nohash/sha256sum" "$tmp/nohash/shasum"
 chmod 755 "$tmp/nohash/sha256sum" "$tmp/nohash/shasum"
-expect_fail "release-build.sh: a hash command that fails" "SHA-256 of nestbox-darwin-amd64 could not be computed" \
+expect_fail "release-build.sh: a hash command that fails" "SHA-256 of nestbox_1.2.3_darwin_amd64 could not be computed" \
 	env PATH="$tmp/nohash:$PATH" $rb 1.2.3 "$tmp/out-nohash"
 rm -rf "$tmp/out-nohash"
+
+# What the releases before make of these files: 0.4.1 takes the executable's name
+# from release.json; 0.4.0 looks for the former name alone and takes none.
+was() { # <version> <the body of a test, with site, src and ctx>
+	mkdir "$tmp/was-$1"
+	git -C "$src" archive "v$1" go 2>"$tmp/err" | tar -xf - -C "$tmp/was-$1"
+	[ ! -s "$tmp/err" ] || { echo "no tag v$1 in $src; get it with 'git fetch --tags'"; return 1; }
+	cat >"$tmp/was-$1/go/internal/releases/this_test.go" <<EOF
+package releases_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"nestbox/internal/fakerelease"
+	"nestbox/internal/releases"
+)
+
+var _ = errors.As
+
+func TestThisRelease(t *testing.T) {
+	assets := map[string][]byte{}
+	files, _ := filepath.Glob(filepath.Join("$out", "*"))
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assets[filepath.Base(f)] = b
+	}
+	site := fakerelease.NewNestbox(t)
+	assets["SHA256SUMS.sig"] = []byte(releases.SigLine(site.Priv, "1.2.3", assets["SHA256SUMS"]) + "\n")
+	site.PublishAssets("1.2.3", assets)
+	src, ctx := source(t, site), context.Background()
+$2
+}
+EOF
+	(cd "$tmp/was-$1/go" && go test -count=1 -run '^TestThisRelease$' ./internal/releases)
+}
+expect_ok "0.4.1 finds, verifies and fetches the executable by release.json" was 0.4.1 '
+	list, err := src.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := src.Read(ctx, list[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "nestbox")
+	if _, err := src.Fetch(ctx, c, dest); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(dest); err != nil || string(b) != string(assets[c.File]) || c.File == fakerelease.Asset() {
+		t.Error(c.File, err)
+	}'
+expect_ok "0.4.0 does not take the release" was 0.4.0 '
+	var refused *releases.RefusedError
+	if r, err := src.Latest(ctx); !errors.As(err, &refused) || refused.Reason != releases.RefusedMissingAssets {
+		t.Error(r, err)
+	}
+	if site.Hits("1.2.3", fakerelease.Asset()) != 0 {
+		t.Error("an executable was asked for")
+	}'
 
 chk="sh scripts/check-release.sh"
 head=$(git rev-parse HEAD)
@@ -256,25 +322,27 @@ printf '{"schema":1,"id":"sw-1","caller":"update","kind":"conversion","from":"1.
 printf '{"v":1,"t":"2027-03-02T14:10:30.000Z","lvl":"info","comp":"switch","op":"switch.convert","msg":"not kept as it was","cid":"sw-1","what":"config/rules.toml","text":"config/rules.toml could not be read and stays as it is.","tell":true}\n' \
 	>"$switches/done/nestbox/logs/switch.jsonl"
 expect_ok "nestbox version prints more than a line on that host" sh -c \
-	"test \"\$(NESTBOX_DATA_HOME='$switches/done' '$out'/nestbox-$(uname -s | tr 'A-Z' 'a-z')-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') version | wc -l)\" -eq 2"
+	"test \"\$(NESTBOX_DATA_HOME='$switches/done' '$out'/nestbox_1.2.3_$(uname -s | tr 'A-Z' 'a-z')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') version | wc -l)\" -gt 1"
 for h in driven undriven returned done; do
 	expect_ok "check-release.sh accepts the build beside a switch that is $h" env NESTBOX_DATA_HOME="$switches/$h" $chk "$out" 1.2.3 "$head"
 done
-expect_fail "check-release.sh: the executables' former names" "the names nestbox_1.2.3_<os>_<arch> are missing" \
-	env -u NESTBOX_RELEASE_FORMER_NAMES $chk "$out" 1.2.3 "$head"
-expect_fail "check-release.sh: another version" "prints" $chk "$out" 1.2.4 "$head"
+expect_fail "check-release.sh: another version" "nestbox_1.2.4_linux_amd64 is missing" $chk "$out" 1.2.4 "$head"
+mkdir "$tmp/o2"
+for f in "$out"/nestbox_*; do cp -p "$f" "$tmp/o2/nestbox_1.2.4_${f##*/nestbox_1.2.3_}"; done
+expect_fail "check-release.sh: an executable of another version" "prints" $chk "$tmp/o2" 1.2.4 "$head"
+rm -rf "$tmp/o2"
 expect_fail "check-release.sh: another commit" "commit" $chk "$out" 1.2.3 0000000000000000000000000000000000000000
 cp -R "$out" "$tmp/o2"
-rm "$tmp/o2/nestbox-darwin-amd64"
+rm "$tmp/o2/nestbox_1.2.3_darwin_amd64"
 expect_fail "check-release.sh: a missing binary" "missing" $chk "$tmp/o2" 1.2.3 "$head"
 rm -rf "$tmp/o2"
 cp -R "$out" "$tmp/o2"
-chmod 644 "$tmp/o2/nestbox-linux-arm64"
+chmod 644 "$tmp/o2/nestbox_1.2.3_linux_arm64"
 expect_fail "check-release.sh: a wrong mode" "0755" $chk "$tmp/o2" 1.2.3 "$head"
-chmod 755 "$tmp/o2/nestbox-linux-arm64"
+chmod 755 "$tmp/o2/nestbox_1.2.3_linux_arm64"
 # The tests' own build in place of this host's executable.
 case $(uname -m) in x86_64 | amd64) harch=amd64 ;; *) harch=arm64 ;; esac
-hbin="$tmp/o2/nestbox-$(uname -s | tr 'A-Z' 'a-z')-$harch"
+hbin="$tmp/o2/nestbox_1.2.3_$(uname -s | tr 'A-Z' 'a-z')_$harch"
 (cd go && go build -buildvcs=true -ldflags "-X nestbox/internal/app.version=1.2.3 -X nestbox/internal/app.testBuild=1" -o "$hbin" .)
 chmod 755 "$hbin" # whatever the umask
 expect_fail "check-release.sh: the tests' own build" "test switch" $chk "$tmp/o2" 1.2.3 "$head"
@@ -286,14 +354,39 @@ sed 's/"version": "1.2.3"/"version": "1.2.4"/' "$out/release.json" >"$tmp/o2/rel
 expect_fail "check-release.sh: release.json of another version" "is of version" $chk "$tmp/o2" 1.2.3 "$head"
 sed 's/"database": 2/"database": 1/' "$out/release.json" >"$tmp/o2/release.json"
 expect_fail "check-release.sh: release.json the program does not declare" "not what the program at this commit declares" $chk "$tmp/o2" 1.2.3 "$head"
+sed 's/nestbox_1\.2\.3_\([a-z]*\)_/nestbox-\1-/' "$out/release.json" >"$tmp/o2/release.json"
+expect_fail "check-release.sh: the executables' former names" "a name of the releases before 0.5.0" $chk "$tmp/o2" 1.2.3 "$head"
 cp "$out/release.json" "$tmp/o2/release.json"
-cp "$tmp/o2/nestbox-linux-amd64" "$tmp/o2/nestbox-linux-riscv64"
+cp "$tmp/o2/nestbox_1.2.3_linux_amd64" "$tmp/o2/nestbox_1.2.3_linux_riscv64"
 expect_fail "check-release.sh: an executable release.json does not name" "does not name" $chk "$tmp/o2" 1.2.3 "$head"
 rm -rf "$tmp/o2" && cp -Rp "$out" "$tmp/o2"
-mv "$tmp/o2/nestbox-darwin-arm64" "$tmp/o2/swap" && mv "$tmp/o2/nestbox-darwin-amd64" "$tmp/o2/nestbox-darwin-arm64" &&
-	mv "$tmp/o2/swap" "$tmp/o2/nestbox-darwin-amd64"
+mv "$tmp/o2/nestbox_1.2.3_darwin_arm64" "$tmp/o2/swap" && mv "$tmp/o2/nestbox_1.2.3_darwin_amd64" "$tmp/o2/nestbox_1.2.3_darwin_arm64" &&
+	mv "$tmp/o2/swap" "$tmp/o2/nestbox_1.2.3_darwin_amd64"
 expect_fail "check-release.sh: two executables under each other's names" "it was built for" $chk "$tmp/o2" 1.2.3 "$head"
 rm -rf "$tmp/o2"
+# Earlier releases, by their tags: one that reads the same forms, and one that
+# reads a lower form, before and after the version from which services run on.
+lower=$(sed 's/"database": *[0-9]*/"database": 1/' go/internal/releases/info.go)
+printf '%s\n' "$lower" >go/internal/releases/info.go
+git commit -q -am "a release that reads less"
+git tag v1.3.0
+git tag v1.2.1-rc.1
+git tag less
+git reset -q --hard "$head"
+git tag v1.2.2
+expect_ok "check-release.sh: earlier releases that read what this one does" $chk "$out" 1.2.3 "$head"
+for v in 1.2.1 0.5.0; do
+	git tag "v$v" less
+	expect_fail "check-release.sh: $v, which reads a lower form" "has to be above $v" $chk "$out" 1.2.3 "$head"
+	git tag -d "v$v" >/dev/null
+done
+mkdir "$tmp/noawk"
+printf '#!/bin/sh\ncase "$*" in *number*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v awk)" >"$tmp/noawk/awk"
+chmod 755 "$tmp/noawk/awk"
+expect_fail "check-release.sh: earlier releases that cannot be told" "cannot be told" env PATH="$tmp/noawk:$PATH" $chk "$out" 1.2.3 "$head"
+git tag -d v0.4.9 v1.2.1-rc.1 v1.2.2 v1.3.0 less >/dev/null
+expect_fail "check-release.sh: a clone without tags" "no release tags" $chk "$out" 1.2.3 "$head"
+git tag v0.4.9 "$head"
 echo '// changed after the build' >>go/main.go
 git commit -q -am "a later commit"
 expect_fail "check-release.sh: executables of an earlier commit" "not from this source" $chk "$out" 1.2.3 "$(git rev-parse HEAD)"
@@ -303,6 +396,12 @@ git checkout -q -- go/main.go
 
 echo "== release-publish.sh (gh stubbed)"
 printf 'ed25519 0123456789abcdef AAAA\n' >"$out/SHA256SUMS.sig"
+# as <version> is a folder with these files under the names of that version.
+as() {
+	mkdir -p "$tmp/as-$1"
+	for f in "$out"/*; do cp -p "$f" "$tmp/as-$1/$(echo "${f##*/}" | sed "s/^nestbox_1\.2\.3_/nestbox_$1_/")"; done
+	echo "$tmp/as-$1"
+}
 export GH_REPO=test/nestbox
 c1=1111111111111111111111111111111111111111
 c2=2222222222222222222222222222222222222222
@@ -327,7 +426,7 @@ echo "old notes" >"$GH_STUB/rel/v1.3.0/notes"
 echo old >"$GH_STUB/rel/v1.3.0/assets/SHA256SUMS"
 echo stray >"$GH_STUB/rel/v1.3.0/assets/stray.txt"
 : >"$GH_STUB/log"
-expect_ok "publish 1.3.0: reuses the draft" $rp 1.3.0 "$c2" "$out" "$notes"
+expect_ok "publish 1.3.0: reuses the draft" $rp 1.3.0 "$c2" "$(as 1.3.0)" "$notes"
 grep -q 'release create' "$GH_STUB/log" && bad "a second release was created" || ok "no new release created"
 [ "$(cat "$GH_STUB/rel/v1.3.0/target")" = "$c2" ] && ok "the draft's target changed" || bad "target $(cat "$GH_STUB/rel/v1.3.0/target")"
 [ "$(cat "$GH_STUB/rel/v1.3.0/title")" = "Nestbox v1.3.0" ] && ok "the draft's title set" || bad "title $(cat "$GH_STUB/rel/v1.3.0/title")"
@@ -336,20 +435,20 @@ cmp -s "$GH_STUB/rel/v1.3.0/notes" "$notes" && ok "the draft's notes replaced by
 cmp -s "$GH_STUB/rel/v1.3.0/assets/SHA256SUMS" "$out/SHA256SUMS" && ok "assets replaced" || bad "SHA256SUMS not replaced"
 [ "$(cat "$GH_STUB/tags/v1.3.0")" = "$c2" ] && ok "the reused draft's tag names the new commit" || bad "tag $(cat "$GH_STUB/tags/v1.3.0")"
 
-expect_ok "publish 1.3.1 with a notes file" $rp 1.3.1 "$c2" "$out" "$notes"
+expect_ok "publish 1.3.1 with a notes file" $rp 1.3.1 "$c2" "$(as 1.3.1)" "$notes"
 cmp -s "$GH_STUB/rel/v1.3.1/notes" "$notes" && ok "a new release with the file's notes" || bad "notes $(cat "$GH_STUB/rel/v1.3.1/notes")"
-expect_fail "publish: a notes file that does not exist" "cannot read" $rp 1.3.2 "$c2" "$out" "$tmp/none.md"
-expect_fail "publish: the template as it is" "not filled in" $rp 1.3.2 "$c2" "$out" "$src/.github/release-notes-template.md"
+expect_fail "publish: a notes file that does not exist" "cannot read" $rp 1.3.2 "$c2" "$(as 1.3.2)" "$tmp/none.md"
+expect_fail "publish: the template as it is" "not filled in" $rp 1.3.2 "$c2" "$(as 1.3.2)" "$src/.github/release-notes-template.md"
 
 # The published tag names another commit: a loud failure.
 export GH_STUB_TAG_SHA=3333333333333333333333333333333333333333
-expect_fail "publish 1.4.0: the tag names another commit" "does not point at" $rp 1.4.0 "$c2" "$out"
+expect_fail "publish 1.4.0: the tag names another commit" "does not point at" $rp 1.4.0 "$c2" "$(as 1.4.0)"
 unset GH_STUB_TAG_SHA
 export RELEASE_TAG_WAIT=0
 echo 3 >"$GH_STUB/tag-fails"
-expect_ok "publish 1.4.1: the tag is read again when a read fails" $rp 1.4.1 "$c2" "$out"
+expect_ok "publish 1.4.1: the tag is read again when a read fails" $rp 1.4.1 "$c2" "$(as 1.4.1)"
 echo 99 >"$GH_STUB/tag-fails"
-expect_fail "publish 1.4.2: the tag cannot be read" "is published" $rp 1.4.2 "$c2" "$out"
+expect_fail "publish 1.4.2: the tag cannot be read" "is published" $rp 1.4.2 "$c2" "$(as 1.4.2)"
 rm "$GH_STUB/tag-fails"
 expect_fail "publish: a short commit" "full" $rp 1.5.0 1234567 "$out"
 mkdir "$tmp/empty"

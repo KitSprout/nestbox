@@ -20,11 +20,11 @@ func sayReport(r *console.Run, c manifest.ReportChoice) {
 	r.Prose().Line(2, 4, extension.ReportText(c))
 }
 
-// finish ends a command that changed an extension with the line said; reply is the
-// change as the warden answered last about it, nil for none.
+// finish ends a command that changed an extension with how its change stands.
 // With first, "first report" or "report", it then waits for how the try that
 // follows the change ends; an interrupt ends the waiting alone.
-func finish(r *console.Run, name, first, said string, reply json.RawMessage) int {
+func finish(r *console.Run, name, first string, s standing) int {
+	said := s.said
 	if first != "" {
 		if !r.JSON {
 			r.Say("%s", said)
@@ -33,15 +33,15 @@ func finish(r *console.Run, name, first, said string, reply json.RawMessage) int
 			}
 			said = ""
 		}
-		said = strings.TrimSpace(said + " " + tried(r, name, first))
+		said = strings.TrimSpace(said + " " + tried(r, name, first, s.left))
 	}
-	if r.JSON && reply != nil {
-		return r.Changed(said, reply)
+	if r.JSON && s.reply != nil {
+		return r.Changed(said, s.reply)
 	}
 	return r.Result("%s", said)
 }
 
-func tried(r *console.Run, name, first string) string {
+func tried(r *console.Run, name, first string, left bool) string {
 	type answer struct {
 		t extension.ReportTried
 		e *api.Error
@@ -53,9 +53,13 @@ func tried(r *console.Run, name, first string) string {
 		a.e = ask(r, extension.OpReportTried, extension.ReportTriedArgs{Extension: name}, &a.t)
 		got <- a
 	}()
+	const notWaited = "Not waited for; 'nestbox extensions' shows whether its report was taken."
+	if left {
+		return notWaited
+	}
 	select {
 	case <-r.Sig:
-		return "Not waited for; 'nestbox extensions' shows whether its report was taken."
+		return notWaited
 	case a := <-got:
 		switch {
 		case a.e != nil:

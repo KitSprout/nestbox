@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,7 +29,7 @@ func withPlugin(t *testing.T) *host {
 
 func (m *host) handState() ccsettings.HandPlugin {
 	m.t.Helper()
-	s, err := ccsettings.ReadHandPlugin(m.lay.UserSettings())
+	s, err := ccsettings.ReadHandPlugin(m.lay.UserSettings(), m.lay.PluginMarket())
 	if err != nil {
 		m.t.Fatal(err)
 	}
@@ -184,4 +185,67 @@ func TestAnUninstallAfterUpdatesOfClaudeCodeTakesThePluginOut(t *testing.T) {
 	if err != nil || m.handState().Any() || m.claude.exe != m.lay.ClaudeExe("9.10.1") {
 		t.Errorf("%v, with %s\n%s", err, m.claude.exe, out)
 	}
+}
+
+// A marketplace that leads to another nestbox is that one's, its plugin too: an uninstall
+// asks nothing about it and leaves both as they are, a purge as well, and says so.
+//
+//gate:slow installs in every case, each recording its steps
+func TestAnUninstallLeavesThePluginOfAnotherInstall(t *testing.T) {
+	t.Parallel()
+	for name, plugins := range map[string]map[string]any{"on": {"nestbox@nestbox-local": true}, "off": {"nestbox@nestbox-local": false}, "the marketplace alone": {}} {
+		for _, purge := range []bool{false, true} {
+			m := withPlugin(t)
+			theirs := filepath.Join(m.home, "trial", "nestbox", "plugin-market")
+			writeJSON(t, m.lay.UserSettings(), map[string]any{"enabledPlugins": plugins,
+				"extraKnownMarketplaces": map[string]any{"nestbox-local": map[string]any{"source": map[string]any{"source": "directory", "path": theirs}}}})
+			was := readText(t, m.lay.UserSettings())
+			out, err := m.uninstall(UninstallOptions{Purge: purge}, "y")
+			if err != nil || strings.Contains(out, askedByHand) || strings.Contains(out, "sessions opened by hand") || strings.Contains(out, "removes nestbox's marketplace") {
+				t.Errorf("%s, purge %v: %v\n%s", name, purge, err, out)
+			}
+			if want := "Claude Code settings.\nKept: the marketplace nestbox-local in Claude Code's settings leads to another nestbox (~/trial/nestbox/plugin-market).\nContinue? [y/N] "; !strings.Contains(out, want) {
+				t.Errorf("%s, purge %v: it is not said:\n%s", name, purge, out)
+			}
+			if len(m.claude.plugins) != 0 || readText(t, m.lay.UserSettings()) != was {
+				t.Errorf("%s, purge %v: ran %q, the settings are\n%s", name, purge, m.claude.plugins, readText(t, m.lay.UserSettings()))
+			}
+		}
+	}
+}
+
+// Another install that turns its plugin on while the question stands keeps it.
+//
+//gate:slow installs twice, each recording its steps
+func TestAPluginThatBecomesAnotherInstallsMeanwhileStays(t *testing.T) {
+	t.Parallel()
+	for _, purge := range []bool{false, true} {
+		m := withPlugin(t)
+		theirs := map[string]any{"enabledPlugins": map[string]any{"nestbox@nestbox-local": true},
+			"extraKnownMarketplaces": map[string]any{"nestbox-local": map[string]any{"source": map[string]any{"source": "directory", "path": "/other/plugin-market"}}}}
+		cfg := m.cfg
+		cfg.Terminal, cfg.In = true, &answersThen{lines: []string{"y\n", "y\n"}, last: func() { writeJSON(t, m.lay.UserSettings(), theirs) }}
+		if err := Uninstall(context.Background(), cfg, UninstallOptions{Purge: purge}); err != nil {
+			t.Errorf("purge %v: %v", purge, err)
+		}
+		if s := m.handState(); s.Other != "/other/plugin-market" || !s.Enabled() || len(m.claude.plugins) != 0 {
+			t.Errorf("purge %v: ran %q, left %+v", purge, m.claude.plugins, s)
+		}
+	}
+}
+
+// answersThen gives a line at each read, and does last before each of them.
+type answersThen struct {
+	lines []string
+	last  func()
+}
+
+func (a *answersThen) Read(b []byte) (int, error) {
+	if len(a.lines) == 0 {
+		return 0, io.EOF
+	}
+	a.last()
+	n := copy(b, a.lines[0])
+	a.lines = a.lines[1:]
+	return n, nil
 }

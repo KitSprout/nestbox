@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/ipc"
 	"nestbox/internal/sessions/scan"
 )
@@ -23,7 +24,7 @@ func (m *Module) unseen(services map[int]string) map[string][]string {
 	for _, folder := range services {
 		version := m.c.Facts().ClaudeVersion(ipc.Folder(folder))
 		for _, name := range []string{scan.CapEndLines, scan.CapRecord, scan.CapTranscript} {
-			if f, _ := core.Capability(m.c, version, name); version != "" && f.Result != claudecheck.Yes {
+			if f, _ := records.Capability(m.c, version, name); version != "" && f.Result != claudecheck.Yes {
 				out[folder] = append(out[folder], name)
 			}
 		}

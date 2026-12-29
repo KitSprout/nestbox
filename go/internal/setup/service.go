@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/entryplace"
+	"nestbox/internal/setup/outcome"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
@@ -187,6 +189,64 @@ func (st *state) restartApart(ctx context.Context) error {
 		return fmt.Errorf("the system service's restart could not be asked for: %w", err)
 	}
 	return nil
+}
+
+// mayInstall looks at how nestbox is run on this host, before anything is written, and
+// ends the install where that cannot go well. Data in a later form is told first:
+// another version is needed for it, however nestbox is run.
+func (st *state) mayInstall(ctx context.Context) error {
+	stop := st.unknownRun()
+	if stop == nil {
+		stop = st.managerAway(ctx)
+	}
+	if stop == nil {
+		return nil
+	}
+	st.report.From = st.standing().version
+	if st.cfg.Forms != nil {
+		if forms, err := st.cfg.Forms(ctx); err == nil && forms.State == DataTooNew {
+			return st.dataTooNew(forms)
+		}
+	}
+	return stop
+}
+
+// unknownRun is the stop where a later nestbox runs here in a way of its own, which
+// this one would replace without knowing it. Records that cannot be read are for the
+// check of the stored data to tell.
+func (st *state) unknownRun() error {
+	text, recorded, err := entryplace.Row(st.cfg.Layout, st.cfg.Reader, sysservice.SpecRow)
+	if err != nil || !recorded {
+		return nil
+	}
+	found, known := sysservice.KnownSpec(text)
+	if known {
+		return nil
+	}
+	return &outcome.Stop{Code: codeUnknownRun, Detail: "the record of the system service: " + found,
+		Text: fmt.Sprintf("nestbox runs here in a way that %s does not know (%s); nothing was changed. "+
+			"Go back to the system service with the nestbox that is installed, or run 'nestbox uninstall', which keeps your data, and install then.",
+			st.cfg.Version, found)}
+}
+
+// managerAway is the stop where systemd does not answer the user. In a session of a
+// service the keeper that runs takes the switch, which needs no systemd.
+func (st *state) managerAway(ctx context.Context) error {
+	if st.cfg.insideService() {
+		return nil
+	}
+	err := st.cfg.Platform.Reachable(ctx)
+	if err == nil || ctx.Err() != nil {
+		return nil
+	}
+	who := ""
+	if st.cfg.User != "" {
+		who = " as " + st.cfg.User
+	}
+	reason := strings.TrimRight(err.Error(), ". \n")
+	return &outcome.Stop{Code: codeNoManager, Detail: reason,
+		Text: fmt.Sprintf("nestbox runs as a service of your account's systemd, which cannot be reached here (%s); nothing was changed. "+
+			"A shell after su or sudo has no login session of its own: log in to this host%s and run nestbox install again.", reason, who)}
 }
 
 // What to do when the system service of this install's name is another

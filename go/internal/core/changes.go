@@ -6,6 +6,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
@@ -85,10 +86,10 @@ func (h changeWarden) ReadOthers(session string) bool { return h.w.facts.ReadOth
 func (h changeWarden) Unreadable(file string) string  { return h.w.files.Unreadable(file) }
 func (h changeWarden) Address(session string) string  { return h.session(session).Address }
 func (h changeWarden) Mode(c change.Caller) string {
-	if mode := h.session(c.Session).Mode; mode != "" || h.w.modeReader == nil {
+	if mode := h.session(c.Session).Mode; mode != "" || h.w.readers.Mode == nil {
 		return mode
 	}
-	return h.w.modeReader(c.Folder)
+	return h.w.readers.Mode(c.Folder)
 }
 
 func (h changeWarden) HooksRun(c change.Caller) bool {
@@ -96,10 +97,10 @@ func (h changeWarden) HooksRun(c change.Caller) bool {
 }
 
 // session is a session as it is recorded, by either of its ids.
-func (h changeWarden) session(id string) (out SessionRecord) {
-	if id != "" && h.w.sessionReader != nil {
+func (h changeWarden) session(id string) (out records.SessionRecord) {
+	if id != "" && h.w.readers.Session != nil {
 		_ = h.w.tx(func(tx *store.Tx) error {
-			recs, err := h.w.sessionReader(tx)
+			recs, err := h.w.readers.Session(tx)
 			for _, r := range recs {
 				if r.ID == id || r.LocalID == id {
 					out = r
@@ -141,7 +142,12 @@ func (w *Warden) registerChanges(h *handle) {
 	h.Handle(coredecl.OpQuestion, byID(func(c *Call, id string) (any, error) { return s.Question(c.Caller, id) }))
 	h.Handle(coredecl.OpDisplay, byID(func(_ *Call, id string) (any, error) { return s.Display(id) }))
 	h.Handle(coredecl.OpShow, byID(func(_ *Call, id string) (any, error) { return s.Show(id) }))
-	h.Handle(coredecl.OpStatus, byID(func(_ *Call, id string) (any, error) { return s.Status(id) }))
+	h.Handle(coredecl.OpStatus, func(c *Call) {
+		var a change.StatusArgs
+		if c.decode(&a) {
+			c.result(s.Status(a))
+		}
+	})
 	h.Handle(coredecl.OpList, func(c *Call) {
 		var a change.ListArgs
 		if c.decode(&a) {

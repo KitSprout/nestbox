@@ -267,17 +267,6 @@ func (m *Module) marked(r record) {
 	m.settleFailure(name)
 }
 
-// changedOp is told by a command that it changed an extension.
-func (m *Module) changedOp(call *core.Call) {
-	var a extension.ChangedArgs
-	if err := call.Args(&a); err != nil {
-		call.FailErr(err)
-		return
-	}
-	core.Extensions(m.c).Changed(a.Extension)
-	call.Reply(struct{}{})
-}
-
 // extensionChanged tries at once what waits for the extension name, which was added,
 // set, updated or removed, and takes back what it takes no more.
 func (m *Module) extensionChanged(name string) {
@@ -337,7 +326,6 @@ func (m *Module) startHandover(c core.Core) {
 		m.runner = handover.Programs(core.Extensions(c).Hand, c.Log())
 	}
 	m.hand = handover.New(c, itemSide{m}, m.runner)
-	c.Handle(extension.OpChanged, m.changedOp)
 	c.On(core.OnNotify(installed.NotifyChanged, core.Act, func(v any) {
 		name, _ := v.(string)
 		m.extensionChanged(name)

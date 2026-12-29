@@ -91,30 +91,6 @@ func TestDataFoldersLeftByAChangeThatWasCutOffAreSettled(t *testing.T) {
 	}
 }
 
-// Going back never begins by deleting what a --back that was cut off set aside.
-func TestGoingBackKeepsWhatACutOffOneLeft(t *testing.T) {
-	lay, now := folders(t, "data.swap", "data.prev")
-	if _, err := Back(lay, "notes", Record{Version: "2", Previous: "1"}, saves(lay, "notes")); err != nil || now() != "data=data.prev data.prev=data.swap" {
-		t.Errorf("%v: %s", err, now())
-	}
-	lay, now = folders(t, "data", "data.swap", "data.prev")
-	if _, err := Back(lay, "notes", Record{Version: "2", Previous: "1"}, saves(lay, "notes")); err == nil || !strings.Contains(err.Error(), "data.swap") || !strings.Contains(now(), "data.swap=data.swap") {
-		t.Errorf("%v: %s", err, now())
-	}
-}
-
-// A step refuses folders that are not in order: the warden settles them.
-func TestNoStepWorksOnFoldersThatAreNotInOrder(t *testing.T) {
-	lay, now := folders(t, "data", "data.prev.new", "data.prev.old")
-	change(lay, "notes", func(r *Row) { r.Version, r.Previous, r.Unsettled = "2", "1", LeftBefore })
-	was := now()
-	r, _ := rowsOf(lay).Row("notes")
-	s := Steps{Lay: lay, Rows: rowsOf(lay), Clock: clock.Real(), Host: manifest.ThisHost("1.0.0"), Out: &strings.Builder{}}
-	if err := s.Update("notes", r.Record, &manifest.Manifest{}, r.Revision, nil); err == nil || !strings.Contains(err.Error(), "not in order") || now() != was {
-		t.Errorf("%v: %s", err, now())
-	}
-}
-
 // A removal keeps the data wherever a change that was cut off left it, and says where.
 func TestARemovalKeepsDataThatWasSetAside(t *testing.T) {
 	as := func(p string) string { return filepath.Base(p) }

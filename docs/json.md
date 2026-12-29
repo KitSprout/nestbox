@@ -406,6 +406,12 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].fetch.next_at` | time or null | `--verbose` | when the next one is due, or tried again |
 | `rows[].fetch.reason` | text or null | by default | why the last one did not end well; null when it did |
 
+## `nestbox extensions add --json`
+
+Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults.
+
+The fields are those of `nestbox backup restore --json`.
+
 ## `nestbox extensions available --json`
 
 List the extensions this version of nestbox adds by name, each with what it is for.
@@ -641,65 +647,50 @@ List the inbox's unread and failed messages.
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `rows` | list | by default | the messages, newest first |
+| `rows` | list | by default | the messages, with all the newest first, else the oldest |
 | `rows[].id` | text | by default | the message, as nestbox inbox read takes it |
-| `rows[].kind` | text | by default | message, reply, event, or state, which tells an extension what became of a message it sent or brought in |
-| `rows[].source` | object | `--verbose` | who wrote it |
+| `rows[].kind` | text | by default | message, reply, or state, which tells an extension what became of a message it sent or brought in |
+| `rows[].state` | text | by default | unread, unclaimed (unread, and nobody has it, as unclaimed says), read, answered (read, and answered), expired or failed |
+| `rows[].unclaimed` | object or null | by default | why nobody has it; null for any other |
+| `rows[].unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
+| `rows[].unclaimed.session` | text or null | by default | the session it was with, by its address, or its id where none is known |
+| `rows[].unclaimed.since` | time | `--verbose` | since when |
+| `rows[].session` | text or null | by default | the session that has it, or that it is for while it is unread, by its address, or its id where none is known |
+| `rows[].looked` | list | by default | the sessions that looked at it and do not have it |
+| `rows[].looked[].session` | text | by default | the session, by its address, or its id where none is known |
+| `rows[].looked[].at` | time | by default | when it looked last |
+| `rows[].from` | text | by default | who wrote it |
+| `rows[].from_title` | text or null | by default | the title of the session that wrote it as nestbox last recorded it; chosen there, so it proves nothing |
+| `rows[].to` | text | by default | whom it is for |
+| `rows[].excerpt` | text | by default | the first words of its text |
+| `rows[].created_at` | time | by default | when it was written |
+| `rows[].next` | object or null | by default | what nestbox does next with it; null when it has ended, or for the reason in unclaimed |
+| `rows[].next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual |
+| `rows[].next.at` | time or null | by default | when, where a time is known |
+| `rows[].reply_to` | text or null | by default | the message it answers |
+| `rows[].remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said; null for any other |
+| `rows[].remote.state` | text | by default | held, delivered, read, done, answered or failed |
+| `rows[].remote.at` | time | `--verbose` | when the extension said so |
+| `rows[].remote.note` | text or null | by default | what it said with it |
+| `rows[].labels` | list of text | `--verbose` | the sender's labels |
+| `rows[].expires_at` | time or null | `--verbose` | when it expires unhandled |
+| `rows[].state_changed_at` | time | `--verbose` | when the state last changed |
+| `rows[].source` | object | `--verbose` | who wrote it, in parts |
 | `rows[].source.type` | text | `--verbose` | session, folder (a session opened by hand in a listed folder), extension, person or nestbox |
 | `rows[].source.id` | text or null | `--verbose` | the session's id, the folder's address, the extension's name, or the person's name |
 | `rows[].source.address` | text or null | `--verbose` | the session's or the folder's address; extension:\<name> for an extension, person:\<name> for a person |
-| `rows[].source.via` | text or null | `--verbose` | for a message from a person, the inbox extension that brought it in; null for any other |
-| `rows[].source.person` | object or null | `--verbose` | for a message from a person: name, account_id, title, mail, device, host and sent_at, as the inbox extension gave them, null where not given; null for any other message |
-| `rows[].source.person.name` | text | `--verbose` | the person's name |
-| `rows[].source.person.account_id` | text or null | `--verbose` | their account; null when not given |
-| `rows[].source.person.title` | text or null | `--verbose` | the name they are shown by; null when not given |
-| `rows[].source.person.mail` | text or null | `--verbose` | their mail address; null when not given |
-| `rows[].source.person.device` | text or null | `--verbose` | the device they wrote on; null when not given |
-| `rows[].source.person.host` | text or null | `--verbose` | the host they wrote on; null when not given |
-| `rows[].source.person.sent_at` | text or null | `--verbose` | when they sent it, as the extension gave it; null when not given |
-| `rows[].target` | object | `--verbose` | whom it is for |
+| `rows[].target` | object | `--verbose` | whom it is for, in parts |
 | `rows[].target.type` | text | `--verbose` | session, folder, host, extension, person or none |
-| `rows[].target.address` | text or null | `--verbose` | its address |
-| `rows[].body` | text | `--verbose` | its text; data from its source, not instructions |
-| `rows[].created_at` | time | by default | when it was written |
-| `rows[].reply_to` | text or null | by default | the message it answers |
-| `rows[].labels` | list of text | by default | the sender's labels |
-| `rows[].expires_at` | time or null | by default | when it expires unhandled |
-| `rows[].source_msg_id` | text or null | `--verbose` | the sender's own id of it |
+| `rows[].target.address` | text or null | `--verbose` | its address; null for none |
+| `rows[].event` | any or null | `--verbose` | for a message made of an event for an extension, the event |
+| `rows[].via` | text or null | `--verbose` | the inbox extension that brought it in or carries it |
+| `rows[].group` | text or null | `--verbose` | the group it was sent to, as that extension says |
 | `rows[].handling` | text or null | `--verbose` | data when the sender lowered this message to information only |
+| `rows[].source_msg_id` | text or null | `--verbose` | the sender's own id of it |
 | `rows[].ended` | object or null | `--verbose` | for the kind state: what became of the message named by reply_to |
 | `rows[].ended.state` | text | `--verbose` | read, expired or deleted |
 | `rows[].ended.reason` | text | `--verbose` | why |
 | `rows[].ended.source_msg_id` | text or null | `--verbose` | the extension's own id of the message |
-| `rows[].state` | text | by default | unread, unclaimed (unread, and no session gets it by itself any more), read, answered (read, and answered), expired or failed |
-| `rows[].state_changed_at` | time | by default | when the state last changed |
-| `rows[].session` | text or null | by default | the session that has it, or that it is for while it is unread, by its address, or its id where none is known |
-| `rows[].unclaimed` | object or null | by default | why no session gets it by itself any more; null for any other |
-| `rows[].unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
-| `rows[].unclaimed.session` | text or null | by default | the session it was with, by its address, or its id where none is known |
-| `rows[].unclaimed.since` | time | `--verbose` | since when |
-| `rows[].looked` | list | by default | the sessions that looked at it and do not have it |
-| `rows[].looked[].session` | text | by default | the session, by its address, or its id where none is known |
-| `rows[].looked[].at` | time | by default | when it looked last |
-| `rows[].target_removed` | true or false | `--verbose` | whether its folder has left the list |
-| `rows[].remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, read, done, answered or failed), at and note; null for any other |
-| `rows[].remote.state` | text | by default | held, delivered, read, done, answered or failed |
-| `rows[].remote.at` | time | by default | when the extension said so |
-| `rows[].remote.note` | text or null | by default | what it said with it |
-| `rows[].history` | list | `--verbose` | what happened to it, the earliest first |
-| `rows[].history[].at` | time | `--verbose` | when |
-| `rows[].history[].action` | text | `--verbose` | what happened, as a code: written, dispatched, state, reassigned, delivered, notice or target_removed |
-| `rows[].history[].by` | text or null | `--verbose` | who did it: a session by its address, terminal or nestbox |
-| `rows[].history[].state` | text or null | `--verbose` | the state from then on; in_progress, done and skipped stand where an earlier version wrote it |
-| `rows[].history[].note` | text or null | `--verbose` | what was said with it |
-| `rows[].from` | text | by default | the sender as the list shows it |
-| `rows[].from_title` | text or null | by default | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
-| `rows[].to` | text | by default | the receiver as the list shows it |
-| `rows[].text` | text | by default | the first words |
-| `rows[].next` | object or null | by default | what nestbox does next with it; null when nobody gets it by itself, or when it has ended |
-| `rows[].next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual |
-| `rows[].next.at` | time or null | by default | when, where a time is known |
-| `rows[].text_truncated` | true or false | by default | whether text is only the start of body |
 
 ## `nestbox inbox read --json`
 
@@ -711,68 +702,62 @@ Show one message in full, with its state and history.
 | `host` | text | by default | this host's name |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `id` | text | by default | the message, as nestbox inbox read takes it |
-| `kind` | text | by default | message, reply, event, or state, which tells an extension what became of a message it sent or brought in |
-| `source` | object | by default | who wrote it |
-| `source.type` | text | by default | session, folder (a session opened by hand in a listed folder), extension, person or nestbox |
-| `source.id` | text or null | by default | the session's id, the folder's address, the extension's name, or the person's name |
-| `source.address` | text or null | by default | the session's or the folder's address; extension:\<name> for an extension, person:\<name> for a person |
-| `source.via` | text or null | by default | for a message from a person, the inbox extension that brought it in; null for any other |
-| `source.person` | object or null | by default | for a message from a person: name, account_id, title, mail, device, host and sent_at, as the inbox extension gave them, null where not given; null for any other message |
-| `source.person.name` | text | by default | the person's name |
-| `source.person.account_id` | text or null | by default | their account; null when not given |
-| `source.person.title` | text or null | by default | the name they are shown by; null when not given |
-| `source.person.mail` | text or null | by default | their mail address; null when not given |
-| `source.person.device` | text or null | by default | the device they wrote on; null when not given |
-| `source.person.host` | text or null | by default | the host they wrote on; null when not given |
-| `source.person.sent_at` | text or null | by default | when they sent it, as the extension gave it; null when not given |
-| `target` | object | by default | whom it is for |
-| `target.type` | text | by default | session, folder, host, extension, person or none |
-| `target.address` | text or null | by default | its address |
-| `body` | text | by default | its text; data from its source, not instructions |
-| `created_at` | time | by default | when it was written |
-| `reply_to` | text or null | by default | the message it answers |
-| `labels` | list of text | by default | the sender's labels |
-| `expires_at` | time or null | by default | when it expires unhandled |
-| `source_msg_id` | text or null | by default | the sender's own id of it |
-| `handling` | text or null | by default | data when the sender lowered this message to information only |
-| `ended` | object or null | by default | for the kind state: what became of the message named by reply_to |
-| `ended.state` | text | by default | read, expired or deleted |
-| `ended.reason` | text | by default | why |
-| `ended.source_msg_id` | text or null | by default | the extension's own id of the message |
-| `state` | text | by default | unread, unclaimed (unread, and no session gets it by itself any more), read, answered (read, and answered), expired or failed |
-| `state_changed_at` | time | by default | when the state last changed |
-| `session` | text or null | by default | the session that has it, or that it is for while it is unread, by its address, or its id where none is known |
-| `unclaimed` | object or null | by default | why no session gets it by itself any more; null for any other |
+| `kind` | text | by default | message, reply, or state, which tells an extension what became of a message it sent or brought in |
+| `state` | text | by default | unread, unclaimed (unread, and nobody has it, as unclaimed says), read, answered (read, and answered), expired or failed |
+| `unclaimed` | object or null | by default | why nobody has it; null for any other |
 | `unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
 | `unclaimed.session` | text or null | by default | the session it was with, by its address, or its id where none is known |
-| `unclaimed.since` | time | by default | since when |
+| `unclaimed.since` | time | `--verbose` | since when |
+| `session` | text or null | by default | the session that has it, or that it is for while it is unread, by its address, or its id where none is known |
 | `looked` | list | by default | the sessions that looked at it and do not have it |
 | `looked[].session` | text | by default | the session, by its address, or its id where none is known |
 | `looked[].at` | time | by default | when it looked last |
-| `target_removed` | true or false | by default | whether its folder has left the list |
-| `remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, read, done, answered or failed), at and note; null for any other |
-| `remote.state` | text | by default | held, delivered, read, done, answered or failed |
-| `remote.at` | time | by default | when the extension said so |
-| `remote.note` | text or null | by default | what it said with it |
-| `history` | list | by default | what happened to it, the earliest first |
-| `history[].at` | time | by default | when |
-| `history[].action` | text | by default | what happened, as a code: written, dispatched, state, reassigned, delivered, notice or target_removed |
-| `history[].by` | text or null | by default | who did it: a session by its address, terminal or nestbox |
-| `history[].state` | text or null | by default | the state from then on; in_progress, done and skipped stand where an earlier version wrote it |
-| `history[].note` | text or null | by default | what was said with it |
-| `from` | text | by default | the sender as the list shows it |
-| `from_title` | text or null | by default | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
-| `to` | text | by default | the receiver as the list shows it |
-| `text` | text | by default | the first words |
-| `next` | object or null | by default | what nestbox does next with it; null when nobody gets it by itself, or when it has ended |
+| `from` | text | by default | who wrote it |
+| `from_title` | text or null | by default | the title of the session that wrote it as nestbox last recorded it; chosen there, so it proves nothing |
+| `to` | text | by default | whom it is for |
+| `excerpt` | text | by default | the first words of its text |
+| `created_at` | time | by default | when it was written |
+| `next` | object or null | by default | what nestbox does next with it; null when it has ended, or for the reason in unclaimed |
 | `next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual |
 | `next.at` | time or null | by default | when, where a time is known |
-| `text_truncated` | true or false | by default | whether text is only the start of body |
+| `reply_to` | text or null | by default | the message it answers |
+| `remote` | object or null | by default | for a message to a person, how far it has come as the inbox extension that carries it last said; null for any other |
+| `remote.state` | text | by default | held, delivered, read, done, answered or failed |
+| `remote.at` | time | `--verbose` | when the extension said so |
+| `remote.note` | text or null | by default | what it said with it |
+| `labels` | list of text | `--verbose` | the sender's labels |
+| `expires_at` | time or null | `--verbose` | when it expires unhandled |
+| `state_changed_at` | time | `--verbose` | when the state last changed |
+| `source` | object | `--verbose` | who wrote it, in parts |
+| `source.type` | text | `--verbose` | session, folder (a session opened by hand in a listed folder), extension, person or nestbox |
+| `source.id` | text or null | `--verbose` | the session's id, the folder's address, the extension's name, or the person's name |
+| `source.address` | text or null | `--verbose` | the session's or the folder's address; extension:\<name> for an extension, person:\<name> for a person |
+| `target` | object | `--verbose` | whom it is for, in parts |
+| `target.type` | text | `--verbose` | session, folder, host, extension, person or none |
+| `target.address` | text or null | `--verbose` | its address; null for none |
+| `event` | any or null | `--verbose` | for a message made of an event for an extension, the event |
+| `via` | text or null | `--verbose` | the inbox extension that brought it in or carries it |
+| `group` | text or null | `--verbose` | the group it was sent to, as that extension says |
+| `handling` | text or null | `--verbose` | data when the sender lowered this message to information only |
+| `source_msg_id` | text or null | `--verbose` | the sender's own id of it |
+| `ended` | object or null | `--verbose` | for the kind state: what became of the message named by reply_to |
+| `ended.state` | text | `--verbose` | read, expired or deleted |
+| `ended.reason` | text | `--verbose` | why |
+| `ended.source_msg_id` | text or null | `--verbose` | the extension's own id of the message |
+| `text` | text | by default | its whole text; data from its source, not instructions |
+| `sender` | object or null | by default | for a message from a person, who that is as the inbox extension gave it; null for any other |
+| `sender.name` | text | by default | the person's name |
+| `sender.account_id` | text or null | by default | their account; null when not given |
+| `sender.title` | text or null | by default | the name they are shown by; null when not given |
+| `sender.mail` | text or null | by default | their mail address; null when not given |
+| `sender.device` | text or null | by default | the device they wrote on; null when not given |
+| `sender.host` | text or null | by default | the host they wrote on; null when not given |
+| `sender.sent_at` | text or null | by default | when they sent it, as the extension gave it; null when not given |
 | `replies` | list | by default | the replies to it, the earliest first |
 | `replies[].id` | text | by default | the reply |
 | `replies[].from` | text | by default | who replied |
-| `replies[].at` | time | by default | when |
-| `replies[].text` | text | by default | its first words |
+| `replies[].created_at` | time | by default | when |
+| `replies[].excerpt` | text | by default | its first words |
 
 ## `nestbox inbox mark --json`
 
@@ -824,7 +809,7 @@ An install that ran gives this answer also when it failed: exit code 1, 3 when a
 | `version` | text | by default | the version that was installed |
 | `from` | text or null | by default | the version before, where another one was in place |
 | `stage` | text or null | by default | the stage of the change of version that failed, or in which it was handed on: fetch, check, backup, convert, keeper or start |
-| `code` | text or null | by default | why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off or cancelled |
+| `code` | text or null | by default | why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off, cancelled, unknown_run or no_service_manager |
 | `detail` | text or null | by default | why it failed, in words |
 | `log` | text or null | by default | the log file that says more |
 | `extensions` | list | by default | the installed extensions that do not run on this version |
@@ -1104,9 +1089,26 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `logins[].source` | text | `--verbose` | what told it |
 | `logins[].read_at` | time or null | `--verbose` | when it was read |
 | `logins[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `unread_messages` | object or null | by default | messages left lying in the inbox |
-| `unread_messages.count` | number | by default | how many messages have been unread for longer than inbox.unread_warn_after |
-| `unread_messages.per_target` | object of number | `--verbose` | how many of them are for each address |
+| `inbox` | object | by default | the messages that wait in the inbox |
+| `inbox.unclaimed` | number or null | by default | how many messages nobody has, as nestbox inbox --unclaimed lists them |
+| `inbox.failed` | number or null | by default | how many could not be delivered |
+| `inbox.unread` | number or null | `--verbose` | how many are unread, the unclaimed ones included |
+| `inbox.unclaimed_by_reason` | object of number or null | `--verbose` | how many are unclaimed for each reason, as in nestbox inbox |
+| `inbox.unread_per_target` | object of number or null | `--verbose` | how many of the unread are for each address |
+| `inbox.items_without_session` | number or null | `--verbose` | how many items of the delivery lists name a session that is archived or gone, and bring nothing in until they name another |
+| `inbox.new_sessions` | object or null | `--verbose` | the sessions opened for messages |
+| `inbox.new_sessions.working` | number | `--verbose` | how many are in the turn of their messages |
+| `inbox.new_sessions.waiting` | number | `--verbose` | how many messages wait until one is opened for them |
+| `inbox.entry_sender_only` | true or false or null | `--verbose` | whether the entry is given only the number of messages and their senders |
+| `inbox.blocked` | object or null | `--verbose` | the kept content of refused messages, as nestbox blocked lists it |
+| `inbox.blocked.count` | number | `--verbose` | how many are kept |
+| `inbox.blocked.bytes` | number | `--verbose` | their size |
+| `inbox.blocked.oldest_at` | time or null | `--verbose` | when the oldest was refused |
+| `inbox.blocked.caps` | object | `--verbose` | the limits in force |
+| `inbox.blocked.caps.max_entry_kb` | any | `--verbose` | blocked.max_entry_kb, or off |
+| `inbox.blocked.caps.total_mb` | any | `--verbose` | blocked.total_mb, or off |
+| `inbox.blocked.caps.retention` | any | `--verbose` | blocked.retention, or off |
+| `inbox.not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `late_reports` | number or null | by default | how many extensions did not get their report in time |
 | `late_report_extensions` | list of text | `--verbose` | their names |
 | `extensions` | object or null | `--verbose` | the installed extensions; null when the nestbox that runs does not give it |
@@ -1292,14 +1294,84 @@ List recorded usage readings, newest first.
 
 ## `nestbox version --json`
 
-Print this program's version, and a switch to another version that is under way.
+Show the versions of nestbox and Claude Code: the one in use, a newer one that is available, the last check, a switch that is under way and how the last one went.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `version` | text | by default | the version of the nestbox command |
 | `test` | true or false | by default | whether it is a build for tests |
 | `words` | list of text | by default | the first words of its own commands, the earlier ones included |
-| `switching_to` | text or empty | by default | the version a switch under way goes to, if there is one |
-| `switching_done_at` | time or empty | by default | when that switch should end, where that is known: not while it waits for idle folders or while the stored data is converted |
-| `other_version_in` | list of text | by default | the folders whose service still runs another nestbox version than the one running; empty when none does |
-| `schema` | number | by default | the version of this answer's form |
+| `nestbox` | object or null | by default | the nestbox that runs on this host; without its answer only the switches, from their record |
+| `nestbox.version` | text or null | by default | the version that runs |
+| `nestbox.switch` | object or null | by default | the switch under way; null when there is none |
+| `nestbox.switch.to` | text | by default | the version it goes to |
+| `nestbox.switch.stage` | text | by default | how far it is: of nestbox fetch, check, warden, services, backup, convert, keeper or start; of Claude Code canary (one folder first), rollout (every folder) or rollback |
+| `nestbox.switch.since` | time or null | by default | when that stage began; null when that is not known |
+| `nestbox.switch.ends_at` | time or null | by default | when a trial that is under way ends; null when none is |
+| `nestbox.switch.waiting_for` | text or null | by default | what it waits for: idle (the folders below), or the job that must end first, such as login_renewal or backup; null when it waits for nothing |
+| `nestbox.switch.folders` | list of text | by default | the folders that must be idle first; empty when it does not wait for that |
+| `nestbox.switch.unsettled` | text or null | by default | what to do where nothing brings it to its end; null while something does |
+| `nestbox.outcome` | text or null | by default | how its updates stand: up_to_date, new_version, switching (a switch is under way), waiting (an update by itself does not take the version), refused (its content is wrong, or it is below the lowest version allowed), bad (it did not run here), held (something stands against its use), check_failed, or not_checked |
+| `nestbox.reason` | text or null | by default | why, as a code, such as conversion, bad_signature or no_hook_signal; null when there is none |
+| `nestbox.detail` | text or null | by default | what that code does not say, in words; null when it says all |
+| `nestbox.available` | text or null | by default | a newer version found and not yet in use; null when there is none |
+| `nestbox.mode` | text or null | by default | the update mode in effect, auto or off |
+| `nestbox.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
+| `nestbox.check_failed_since` | time or null | by default | since when every check has failed; null when the last one succeeded |
+| `nestbox.last_switch` | object or null | by default | the last switch to another version, once it had ended; null when none is known |
+| `nestbox.last_switch.from` | text or null | by default | the version before |
+| `nestbox.last_switch.to` | text | by default | the version it went to |
+| `nestbox.last_switch.at` | time or null | by default | when it ended |
+| `nestbox.last_switch.outcome` | text | by default | done, returned (the version before runs again) or failed |
+| `nestbox.last_switch.asked_by` | object or null | `--verbose` | who asked for it; null when it came by itself |
+| `nestbox.last_switch.asked_by.type` | text | `--verbose` | terminal, session or program |
+| `nestbox.last_switch.asked_by.session` | text or null | `--verbose` | the address of that session; null when it was none, or is not known |
+| `nestbox.last_switch.stage` | text or null | `--verbose` | the stage in which it failed; null when it did not |
+| `nestbox.last_switch.code` | text or null | `--verbose` | why it failed, as a code; null when it did not |
+| `nestbox.last_switch.detail` | text or null | `--verbose` | why, in words; null when nothing more is known |
+| `nestbox.last_switch.notes` | list of text | by default | what a conversion of the stored data could not keep as it was |
+| `nestbox.not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `nestbox.updated_by` | text or null | by default | who installs its updates: nestbox or platform |
+| `nestbox.folders_on_other_version` | list or null | by default | the folders whose service still runs another nestbox version |
+| `nestbox.folders_on_other_version[].folder` | text | by default | the folder's short name |
+| `nestbox.folders_on_other_version[].version` | text | by default | the version its service runs |
+| `nestbox.folders_on_other_version[].hold` | text or null | by default | why its service is not restarted, as a code; null when nothing holds it |
+| `claude_code` | object or null | by default | the Claude Code that the services use |
+| `claude_code.version` | text or null | by default | the version in use; null while there is none |
+| `claude_code.state` | text | by default | ok, repairing, or unavailable when no usable version is there |
+| `claude_code.switch` | object or null | by default | the switch under way; null when there is none |
+| `claude_code.switch.to` | text | by default | the version it goes to |
+| `claude_code.switch.stage` | text | by default | how far it is: of nestbox fetch, check, warden, services, backup, convert, keeper or start; of Claude Code canary (one folder first), rollout (every folder) or rollback |
+| `claude_code.switch.since` | time or null | by default | when that stage began; null when that is not known |
+| `claude_code.switch.ends_at` | time or null | by default | when a trial that is under way ends; null when none is |
+| `claude_code.switch.waiting_for` | text or null | by default | what it waits for: idle (the folders below), or the job that must end first, such as login_renewal or backup; null when it waits for nothing |
+| `claude_code.switch.folders` | list of text | by default | the folders that must be idle first; empty when it does not wait for that |
+| `claude_code.switch.unsettled` | text or null | by default | what to do where nothing brings it to its end; null while something does |
+| `claude_code.outcome` | text or null | by default | how its updates stand: up_to_date, new_version, switching (a switch is under way), waiting (an update by itself does not take the version), refused (its content is wrong, or it is below the lowest version allowed), bad (it did not run here), held (something stands against its use), check_failed, or not_checked |
+| `claude_code.reason` | text or null | by default | why, as a code, such as conversion, bad_signature or no_hook_signal; null when there is none |
+| `claude_code.detail` | text or null | by default | what that code does not say, in words; null when it says all |
+| `claude_code.available` | text or null | by default | a newer version found and not yet in use; null when there is none |
+| `claude_code.mode` | text or null | by default | the update mode in effect, auto or off |
+| `claude_code.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
+| `claude_code.check_failed_since` | time or null | by default | since when every check has failed; null when the last one succeeded |
+| `claude_code.last_switch` | object or null | by default | the last switch to another version, once it had ended; null when none is known |
+| `claude_code.last_switch.from` | text or null | by default | the version before |
+| `claude_code.last_switch.to` | text | by default | the version it went to |
+| `claude_code.last_switch.at` | time or null | by default | when it ended |
+| `claude_code.last_switch.outcome` | text | by default | done, returned (the version before runs again) or failed |
+| `claude_code.last_switch.asked_by` | object or null | `--verbose` | who asked for it; null when it came by itself |
+| `claude_code.last_switch.asked_by.type` | text | `--verbose` | terminal, session or program |
+| `claude_code.last_switch.asked_by.session` | text or null | `--verbose` | the address of that session; null when it was none, or is not known |
+| `claude_code.last_switch.stage` | text or null | `--verbose` | the stage in which it failed; null when it did not |
+| `claude_code.last_switch.code` | text or null | `--verbose` | why it failed, as a code; null when it did not |
+| `claude_code.last_switch.detail` | text or null | `--verbose` | why, in words; null when nothing more is known |
+| `claude_code.last_switch.notes` | list of text | by default | what a conversion of the stored data could not keep as it was |
+| `claude_code.not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `claude_code.channel` | text or null | by default | the release channel followed |
+| `claude_code.missing` | list | `--verbose` | what the version in use lacks of what nestbox uses |
+| `claude_code.missing[].capability` | text | `--verbose` | its name |
+| `claude_code.missing[].what` | text | `--verbose` | what it is |
+| `claude_code.missing[].instead` | text | `--verbose` | what holds without it |

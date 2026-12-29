@@ -35,8 +35,8 @@ func (m *Part) newWarden() {
 		m.c.Log().Info("nestbox.warden", "a new nestbox version runs as the warden", "from", was, "to", v)
 	}
 	m.st.WardenVersion = v
-	if m.st.Outcome == coredecl.OutcomeWaiting && m.lastFound().Outcome == coredecl.OutcomeUpToDate {
-		m.st.Outcome, m.st.Reason = coredecl.OutcomeUpToDate, "" // it waited for what runs now
+	if m.st.Outcome == api.OutcomeWaiting && m.lastFound().Outcome == api.OutcomeUpToDate {
+		m.st.Outcome, m.st.Reason = api.OutcomeUpToDate, "" // it waited for what runs now
 	}
 	// The releases refused before are forgotten: another version of nestbox
 	// refused them, which may not read them as this one does. Both are stored
@@ -93,6 +93,7 @@ func (m *Part) record(r ipc.Record) {
 		if releases.ValidVersion(r.Version) {
 			m.setVersion(r.Version, items.Bad, r.Detail, "")
 		}
+		m.rolledBack(r)
 		if r.Version == m.st.Forced {
 			m.endOpts()
 		}
@@ -105,6 +106,34 @@ func (m *Part) record(r ipc.Record) {
 		m.c.Emit(codeFileRefused, events.Occurrence{Key: r.Version,
 			Fields: map[string]string{"version": r.Version, "check": check, "detail": r.Detail}})
 	}
+}
+
+// rolledBack notes the end of an update whose version failed its trial: as the warden, so
+// that the one before runs again, or as the keeper, beside which the new warden stays.
+func (m *Part) rolledBack(r ipc.Record) {
+	s := &items.Switch{To: r.Version, Outcome: switchlog.OutcomeReturned, Stage: switchlog.StageWarden, Detail: r.Detail, At: r.At}
+	if from, _ := os.Readlink(m.c.Layout().Bin()); from != "" {
+		s.From = versionOf(from)
+	}
+	if r.Version == m.c.Version() {
+		s.Outcome, s.Stage = switchlog.OutcomeFailed, switchlog.StageKeeper
+	} else {
+		s.From = m.c.Version()
+	}
+	m.updateEnded(s)
+	m.saveState()
+}
+
+// updateEnded keeps s, an update that no journal has, as the last switch, with who asked for
+// it.
+func (m *Part) updateEnded(s *items.Switch) {
+	if m.st.LastSwitch != nil {
+		s.ID = m.st.LastSwitch.ID
+	}
+	if m.st.Forced == s.To {
+		s.By = m.st.By
+	}
+	m.st.LastSwitch = s
 }
 
 // moveBin points bin/nestbox, which the system service manager starts, at the new
@@ -129,6 +158,7 @@ func (m *Part) moveBin(v string) {
 	}
 	m.st.PreviousBin = versionOf(old)
 	m.st.KeeperWaitSince = time.Time{}
+	m.updateEnded(&items.Switch{From: m.st.PreviousBin, To: v, Outcome: switchlog.OutcomeDone, At: clock.Calendar(m.c.Now())})
 	m.saveState()
 	m.c.Resolve(codeKeeperDelayed, "", "")
 	m.c.Log().Info("nestbox.bin", "bin/nestbox points at the new keeper", "version", v, "previous", m.st.PreviousBin)
@@ -446,11 +476,15 @@ func (m *Part) switching() (to string, done time.Time) {
 }
 
 // switchStanding is how the switch that switching gives stands: the program that is
-// tried, the warden and after it the keeper, and when that should end.
-func (m *Part) switchStanding(to string, done time.Time) coredecl.Standing {
-	s := coredecl.Standing{Outcome: coredecl.OutcomeSwitching, Version: to, Stage: switchlog.StageKeeper, Detail: "waiting for idle folders"}
-	if m.c.Facts().Keeper().KnownGoodWarden != to {
+// tried, the warden and after it the keeper, or between them the services that still run the
+// plugin of the version before, and when that should end.
+func (m *Part) switchStanding(to string, done time.Time) api.Standing {
+	s := api.Standing{Outcome: api.OutcomeSwitching, Version: to, Stage: switchlog.StageKeeper, Detail: "waiting for idle folders"}
+	switch k := m.c.Facts().Keeper(); {
+	case k.KnownGoodWarden != to:
 		s.Stage = switchlog.StageWarden
+	case k.Version != to && len(m.behind()) > 0:
+		s.Stage = switchlog.StageServices
 	}
 	if !done.IsZero() {
 		s.Detail = "done about " + done.Local().Format("15:04")
