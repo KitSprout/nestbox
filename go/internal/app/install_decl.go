@@ -53,7 +53,7 @@ func (installModule) Declare(d *decl.Decl) {
 			"whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox " +
 			"uninstall and a new install. Steps already done are skipped, so it can be run again. " +
 			"Optional afterwards: nestbox autostart on (start at boot on macOS), " +
-			"nestbox settings claude-set autoUpdatesChannel stable --user (Claude Code's stable channel) and " +
+			"nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and " +
 			"nestbox plugin full (nestbox's tools in Claude Code sessions you open yourself)."})
 	d.Command(decl.Command{Name: "autostart on", Brief: "start nestbox at boot",
 		Examples: []decl.Example{

@@ -16,6 +16,8 @@ type Removed struct {
 	// Flag, when set, makes the old form the words plus this option
 	// (update --now); the command named by Words alone still exists.
 	Flag string
+	// Anywhere says that the option makes it the old form after the arguments too.
+	Anywhere bool
 	// Arg, when set, makes the old form the command with a positional
 	// argument, which the command no longer takes (logs <name>).
 	Arg bool
@@ -31,7 +33,11 @@ var removedForms = []Removed{
 	{Words: []string{"settings", "show"}, Now: "nestbox settings [--folder <name>]"},
 	{Words: []string{"settings"}, Flag: "keys", Now: "nestbox settings keys"},
 	{Words: []string{"set"}, Now: "nestbox settings set <key> <value>"},
-	{Words: []string{"claude-set"}, Now: "nestbox settings claude-set <target> <key path> <operation>"},
+	{Words: []string{"claude-set"}, Now: claudeSet},
+	{Words: []string{"settings", "claude-set"}, Now: claudeSet},
+	{Words: []string{"settings", "set"}, Flag: "user", Anywhere: true, Now: "nestbox settings set --claude user <key path> <operation>"},
+	{Words: []string{"settings", "set"}, Flag: "entry", Anywhere: true, Now: "nestbox settings set --claude entry <key path> <operation>"},
+	{Words: []string{"settings", "set"}, Flag: "shared", Anywhere: true, Now: "nestbox settings set --claude shared --folder <name> <key path> <operation>"},
 	{Words: []string{"update"}, Flag: "now", Now: "nestbox update run"},
 	{Words: []string{"update"}, Flag: "mode", Now: "nestbox settings set update.claude auto|off"},
 	{Words: []string{"backup"}, Flag: "now", Now: "nestbox backup run"},
@@ -40,6 +46,9 @@ var removedForms = []Removed{
 	{Words: []string{"context"}, Now: "nestbox sessions <address-or-id>"},
 	{Words: []string{"logs"}, Arg: true, Now: "nestbox logs --folder <name>"},
 }
+
+// claudeSet is how one setting of Claude Code's is written.
+const claudeSet = "nestbox settings set --claude user|entry|local|shared [--folder <name>] <key path> <operation>"
 
 // RemovedForms gives the table, for a test that every new form exists.
 func RemovedForms() []Removed { return append([]Removed(nil), removedForms...) }
@@ -59,10 +68,13 @@ func movedTo(args []string) (Removed, bool) {
 		if f.Flag == "" {
 			return f, true
 		}
-		if words != len(f.Words) {
+		if words != len(f.Words) && !f.Anywhere {
 			continue // update run --now is not the old form
 		}
-		for _, a := range args[words:] {
+		for _, a := range args[len(f.Words):] {
+			if a == "--" {
+				break
+			}
 			if a == "--"+f.Flag || strings.HasPrefix(a, "--"+f.Flag+"=") {
 				return f, true
 			}

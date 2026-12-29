@@ -14,7 +14,6 @@ Commands:
   changes confirm <id>  confirm a pending change
   changes reject <id>  reject a pending change, or end a stalled one
   changes revert <id>  undo a recorded change
-  settings claude-set <key path> [<value>]  write one Claude Code setting
   settings keys  list every settings key
   update  show versions, channel and update state
   update run  check and update Claude Code and nestbox now

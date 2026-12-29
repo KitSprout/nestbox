@@ -592,9 +592,14 @@ func changeKinds(decls []*decl.Decl) [][]string {
 		var by []string
 		for _, d := range decls {
 			for _, c := range d.Commands() {
-				if c.Op == k.Name {
-					by = append(by, mono("nestbox "+c.Name))
+				if !c.Asks(k.Name) {
+					continue
 				}
+				form := "nestbox " + c.Name
+				if i := slices.IndexFunc(c.Flags, func(f decl.Flag) bool { return f.Op == k.Name }); i >= 0 {
+					form += " --" + c.Flags[i].Name
+				}
+				by = append(by, mono(form))
 			}
 		}
 		if k.Also != "" {

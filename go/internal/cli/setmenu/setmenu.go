@@ -73,8 +73,11 @@ func inJSON(text string) json.RawMessage {
 	return b
 }
 
-// Plan is a change of the edits, proposed and not yet confirmed.
+// Plan is a change of the edits, proposed and not yet confirmed, or applied already
+// where none of them asks for a confirmation.
 type Plan struct {
+	Applied bool `json:"-"`
+
 	ID    string   `json:"id"`
 	Rows  []Row    `json:"rows"`
 	Notes []string `json:"notes"`
@@ -602,7 +605,8 @@ func (p *page) only(it *item, why, command string) {
 }
 
 // save proposes what was changed and shows what it does; done when the user
-// saves it or discards it all, else the menu goes on, with why it was refused.
+// saves it or discards it all, or when it needed no yes and is applied already; else the
+// menu goes on, with why it was refused.
 func (p *page) save() (plan *Plan, done bool, note string) {
 	var e Edits
 	items, wide := p.changed(), 0
@@ -629,6 +633,9 @@ func (p *page) save() (plan *Plan, done bool, note string) {
 	made, err := p.host.Propose(e)
 	if err != nil {
 		return nil, false, err.Error()
+	}
+	if made.Applied {
+		return &made, true, ""
 	}
 	when := func(it *item) string {
 		for _, r := range made.Rows {

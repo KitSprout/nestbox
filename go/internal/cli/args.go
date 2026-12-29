@@ -126,6 +126,12 @@ func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any,
 	if chosen != "" {
 		op = r.Table.Ops[c.Op+"_"+console.JSONName(chosen)]
 	}
+	about := "" // the option that makes the command one about something else
+	for _, f := range c.Flags {
+		if _, given := p.Flags[f.Name]; given && f.Op != "" {
+			op, c.ArgFields, about = r.Table.Ops[f.Op], f.ArgFields, f.Name
+		}
+	}
 	have := fieldsOf(op.Args)
 	vals := map[string]any{}
 	for name, v := range c.Gives {
@@ -161,6 +167,9 @@ func request(r *console.Run, c console.Command, p console.Parsed) (decl.Op, any,
 		if !ok {
 			if name == chosen {
 				continue
+			}
+			if about != "" {
+				return op, nil, fmt.Errorf("option --%s does not go with --%s", name, about)
 			}
 			return op, nil, fmt.Errorf("this nestbox does not serve option --%s", name)
 		}
@@ -383,6 +392,19 @@ func Check(decls []*decl.Decl) []error {
 			continue
 		}
 		have := fieldsOf(op.Args)
+		for _, f := range c.Flags {
+			if f.Op == "" {
+				continue
+			}
+			other := fieldsOf(t.Ops[f.Op].Args)
+			for _, p := range c.Pos {
+				if _, ok := other[posField(console.Command{Command: decl.Command{ArgFields: f.ArgFields}}, p.Name)]; !ok {
+					errs = append(errs, fmt.Errorf("command %q: with --%s argument <%s> is not a member of the arguments of %s", c.Name, f.Name, p.Name, f.Op))
+				}
+			}
+			maps.Copy(other, have)
+			have = other
+		}
 		for _, p := range c.Pos {
 			if _, ok := have[posField(c, p.Name)]; !ok {
 				errs = append(errs, fmt.Errorf("command %q: argument <%s> is not a member of the arguments of %s",

@@ -96,8 +96,8 @@ What nestbox changes for good is a change of one of these kinds, whoever asks fo
 | --- | --- | --- | --- | --- |
 | `change_revert` | Undoes a recorded change, as a change of the same kind that names the one it undoes. | `nestbox changes revert`, a session of the entry | as the change it undoes, and whenever a session asks | by a revert of its own |
 | `setting` | Changes one nestbox setting or start option. | `nestbox settings set`, a session of the entry | where the setting asks for it, and whenever a session asks | the value before |
-| `claude_setting` | Writes one Claude Code setting into the file it belongs in. | `nestbox settings claude-set`, a session of the entry | always | the value before |
-| `settings` | Changes several settings, nestbox's own and Claude Code's, as one change. | the settings menu, the `nestbox extensions` commands for an extension's messages, a session of the entry | always | all of them together |
+| `claude_setting` | Writes one Claude Code setting into the file it belongs in. | `nestbox settings set --claude`, a session of the entry | always | the value before |
+| `settings` | Changes several settings, nestbox's own and Claude Code's, as one change. | the settings menu, the `nestbox extensions` commands for an extension's messages, a session of the entry | where one of the settings asks for it, and whenever a session asks | all of them together |
 | `direct_edit` | Takes up what was changed by hand in one of nestbox's settings files. | a hand edit of one of nestbox's settings files | where one of the settings it changes asks for it | the values before |
 | `folder_add` | Adds a folder to the list and starts its service. | `nestbox add`, a session of the entry | always | no; `nestbox remove <name>` takes it off the list again |
 | `folder_state` | Enables a folder, whose service then starts, or disables it, whose service stops and stays stopped. | `nestbox disable`, `nestbox enable`, a session of the entry | always | the state before |

@@ -93,6 +93,10 @@ func (m *Module) planWrite(cc stored.Claude, after *settings.Set) (ccsettings.Wr
 	content, readErr := ccsettings.Read(f)
 	if readErr == nil {
 		p = content.Find(p)
+		if quoted, ok := content.WantsQuotes(p); ok && !cc.Remove {
+			return ccsettings.Write{}, nil, stored.Usage(fmt.Sprintf("%s holds no objects, so a name with a dot in it is written in double quotes: %s. Nothing was changed.",
+				p[0], quoted))
+		}
 	}
 	_, blocked := ccsettings.Blocked(p, keyBlacklistSettings.Get(m.c.Settings()))
 	if e, stays := ccsettings.Blocked(p, keyBlacklistSettings.Get(after)); blocked && stays {

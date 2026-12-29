@@ -225,6 +225,11 @@ type Flag struct {
 	// Gives is, for a switch that stands for a value of a member, that value:
 	// --user gives target the value user.
 	Gives string
+	// Op is, for an option that makes the command one about something else, the
+	// operation it then asks for; ArgFields names the members of that one which its
+	// positional arguments fill, as the command's own ArgFields does.
+	Op        string
+	ArgFields map[string]string
 }
 
 // Column is one column of a list: its heading, the member of a row it shows

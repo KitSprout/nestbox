@@ -25,10 +25,12 @@ const (
 // one change of what was changed in it, whose list in the menu is the question
 // the confirmation answers.
 func settingsMenu(r *console.Run, c console.Command, p console.Parsed) int {
-	_, now := p.Flags["now"]
+	for _, f := range c.Flags {
+		if _, given := p.Flags[f.Name]; given && f.Name != "folder" {
+			return r.Usage(&c, "option --%s goes with a key", f.Name)
+		}
+	}
 	switch {
-	case now:
-		return r.Usage(&c, "option --now goes with a key")
 	case r.JSON || !r.Env.Terminal:
 		return r.Usage(&c, "missing <%s>", c.Pos[0].Name)
 	}
@@ -66,6 +68,8 @@ func settingsMenu(r *console.Run, c console.Command, p console.Parsed) int {
 	plan := setmenu.Run(menu.New(r.Keys(), screen), d, folder, h)
 	restore()
 	switch {
+	case plan != nil && plan.Applied:
+		return appliedAtOnce(r, h.made)
 	case plan != nil:
 		return sendConfirm(r, h.made)
 	case h.made.ID != "": // it could not be taken back in the menu
@@ -110,6 +114,7 @@ func (h *menuHost) Propose(e setmenu.Edits) (setmenu.Plan, error) {
 		return plan, errors.New("the warden's answer could not be read")
 	}
 	h.made.raw = resp.Data
+	plan.Applied = !h.made.NeedsConfirm
 	return plan, nil
 }
 
