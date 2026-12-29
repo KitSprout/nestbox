@@ -329,6 +329,7 @@ func TestASessionOpenedByHandIsKnownWhenAnotherAccountIsInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := filepath.Join(dir, "local-h.jsonl")
+	w.withHooks("local-h", "web") // recorded while its plugin had hooks
 	if r := w.Call(coretest.HandHookOf("pid:777", "SessionStart"), false, coredecl.OpSignal, coredecl.SignalArgs{Event: "SessionStart",
 		Payload: json.RawMessage(`{"transcript_path":"` + tr + `","session_id":"local-h","cwd":"/srv/web"}`)}); !r.OK {
 		t.Fatal(r.Error)
