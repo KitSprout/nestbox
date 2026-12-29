@@ -38,8 +38,7 @@ func TestTheStateFileIsAsOtherVersionsReadIt(t *testing.T) {
 				spec(ipc.Folder("entry"), "16b5af4412d8bd499ce65a15cb8f442a158bd9a8561dd8966e434b9e32940e68", "/home/you/.local/share/nestbox/versions/claude/2.1.340/claude", "/home/you/nestbox-entry", "remote-control"),
 				spec(ipc.Folder("web"), "127de200308378084eecdd08c587ed45b610fb648be36d519ffd598867771182", "/home/you/.local/share/nestbox/versions/claude/2.1.340/claude", "/home/you/web", "remote-control"),
 				spec(ipc.Extension("notes"), "284bddf8980101157a0aaae3d4a1f73be4ee49faefe1c7b2616fe797197341d9", "/home/you/notes/run", "/home/you/notes")},
-				Disabled: []ipc.Service{ipc.Folder("api")}, Holds: []ipc.Hold{{Service: ipc.Folder("docs"), Module: "online", Reason: "login_invalid"}}},
-			WardenVersions: &statefile.WardenVersions{KnownGood: &statefile.KnownGoodWarden{Exe: "/home/you/.local/share/nestbox/versions/nestbox/0.5.0/nestbox", Version: "0.5.0", Keeper: "0.5.0"}}}
+				Disabled: []ipc.Service{ipc.Folder("api")}, Holds: []ipc.Hold{{Service: ipc.Folder("docs"), Module: "online", Reason: "login_invalid"}}}}
 		path := filepath.Join(t.TempDir(), "keeper.json")
 		if err := statefile.Save(path, st); err != nil {
 			t.Fatal(err)
@@ -149,7 +148,7 @@ func TestAKeeperEndedByItsWatchEndsItsServices(t *testing.T) {
 	h.setState("s", []ipc.LaunchSpec{shSpec("a", sleepy)}, nil)
 	service = h.waitState("a", ipc.StateRunning)
 	h.waitWaiters(2, "the canary and the watch")
-	h.clk.Advance(keeperTrialHealthWithin)
+	h.clk.Advance(newKeeperHealthWithin)
 	select {
 	case <-exits:
 	case <-within(patience):

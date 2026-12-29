@@ -368,7 +368,7 @@ func TestTheFirstStartAfterTheConversionBeginsNoUpdateOfItsOwn(t *testing.T) {
 			h.Settle()
 			asked := func() int { return sites.Hits("/latest") + own.Hits("0.5.1", "SHA256SUMS") }
 			h.Advance(day - 2*time.Hour)
-			if n := asked(); n != 0 || runs() != usedV || len(h.Keeper.Sent(ipc.TypeUpgradeWarden))+len(h.Keeper.Sent(ipc.TypeUpgradeKeeper))+len(h.Keeper.Sent(ipc.TypeSwitch)) != 0 {
+			if n := asked(); n != 0 || runs() != usedV || len(h.Keeper.Sent(ipc.TypeSwitch)) != 0 {
 				t.Fatalf("before a check was due: %d questions to the sites, the services run %s", n, runs())
 			}
 			h.Advance(time.Hour + time.Minute)

@@ -150,12 +150,5 @@
       "run": "1803996611.104233",
       "pgid": 822
     }
-  ],
-  "warden_versions": {
-    "known_good": {
-      "exe": "/home/you/.local/share/nestbox/versions/nestbox/0.5.0/nestbox",
-      "version": "0.5.0",
-      "keeper": "0.5.0"
-    }
-  }
+  ]
 }

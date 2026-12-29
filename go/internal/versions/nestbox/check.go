@@ -171,7 +171,7 @@ func (m *Part) checkIn(requested bool) checkIn {
 // fetches writes that the update to v begins with its download. While another switch
 // is under way it is fetched all the same, and waits for its turn.
 func (m *Part) fetches(v string, requested bool) error {
-	if m.c.Facts().Switching() != nil || m.onTrial() || m.keeperOlder() {
+	if m.c.Facts().Switching() != nil {
 		return nil
 	}
 	var by *switchlog.Asker
@@ -303,13 +303,6 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 		m.placed(out.Version, out.SHA)
 		m.next = out.Version
 		defer m.takeNext() // once all that the check found is noted
-	case requested && out.Outcome == api.OutcomeUpToDate && out.Version == m.c.Version() &&
-		m.vers[out.Version] != nil && m.vers[out.Version].State == items.Bad:
-		// The running warden's own version failed as the keeper: update now
-		// tries the keeper once more.
-		m.placed(out.Version, "")
-		m.keeperAsked, m.keeperRetry = false, true
-		defer m.advance()
 	}
 	if requested && out.Waiting != nil {
 		m.convert(out.Waiting)

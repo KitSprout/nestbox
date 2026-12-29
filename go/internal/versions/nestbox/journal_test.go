@@ -263,9 +263,6 @@ func TestTheServicesComeOverBeforeTheKeepersChange(t *testing.T) {
 	e.busy(true, "a")
 	e.busy(false, "a")
 	e.wantProceeds("later", 1)
-	if n := len(e.upgrades(ipc.TypeUpgradeKeeper)); n != 0 {
-		t.Errorf("the keeper was asked in the old way %d times", n)
-	}
 }
 
 // A service that is on its way to the new version is waited for, and none that is held or
@@ -306,6 +303,16 @@ func TestTheKeepersChangeWaitsUntilARestartedServiceIsOnline(t *testing.T) {
 		}
 		e.wantProceeds("after it", 1)
 	}
+}
+
+func TestWithRestartNowTheKeepersChangeWaitsForNoFolder(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{journal: atServices()})
+	e.busy(true, "a", core.EntryFolder)
+	e.wantProceeds("while they are at work", 0)
+	e.w.set("restart = \"now\"")
+	e.Settle()
+	e.wantProceeds("with restart now", 1)
 }
 
 func TestTheKeepersChangeWaitsForAJob(t *testing.T) {
@@ -419,7 +426,7 @@ func TestANewReleaseDuringASwitchWaitsForItsEnd(t *testing.T) {
 	j.Begin(switchlog.StageDone, e.Clock.Now())
 	j.End(switchlog.OutcomeDone, "", "", e.Clock.Now())
 	e.SwitchGoesTo(j)
-	e.health("1.1.0", "1.1.0", nil)
+	e.health("1.1.0", "1.1.0")
 	if got := e.tried(); !slices.Equal(got, []string{"1.2.0"}) {
 		t.Errorf("after it: %v", got)
 	}
@@ -623,24 +630,8 @@ func TestAnUpdateThatWaitsStaysBackWhileOneThatConvertsIsPrepared(t *testing.T) 
 	e.wantProceeds("while the other is on its way", 0)
 }
 
-// The keeper of an earlier version is still to become this one: a later release waits.
-func TestALaterReleaseWaitsUntilTheKeeperIsOfThisVersion(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", update: hourly})
-	e.binAt("1.0.0")
-	e.busy(true, "a")
-	e.health("1.0.0", "1.1.0", nil)
-	e.site.Publish("1.2.0", script("1.2.0"))
-	e.Advance(3 * time.Hour)
-	if v := e.m.vers["1.2.0"]; v == nil || len(e.tried()) != 0 || e.journal() != nil {
-		t.Fatalf("%+v, handed over %v, journal %+v", v, e.tried(), e.journal())
-	}
-	e.health("1.1.0", "1.1.0", nil)
-	e.wantUpgrades("once it is", 1)
-}
-
-// With the updates off no folder is what the rest of an update waits for.
-func TestAnUpdateThatIsHeldByOffModeNamesNoFolders(t *testing.T) {
+// With the updates off no folder is what the rest of an update waits for, but the user.
+func TestAnUpdateThatOffModePausesSaysHowItIsFinished(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{journal: atServices()})
 	e.busy(true, "a")
@@ -653,9 +644,14 @@ func TestAnUpdateThatIsHeldByOffModeNamesNoFolders(t *testing.T) {
 	if n := e.open("keeper_update_delayed"); n != 0 {
 		t.Errorf("turned off: %d open", n)
 	}
-	e.busy(false, "a")
-	if got := e.switchText(); got != "switching to 1.1.0: services" {
-		t.Errorf("shown as %q", got)
+	for _, busy := range []bool{true, false} {
+		e.busy(busy, "a")
+		if got := e.switchText(); got != "switching to 1.1.0: services, paused while update.nestbox is off: run 'nestbox update run' to finish it" {
+			t.Errorf("shown as %q", got)
+		}
+		if s := e.m.Versions().Switch; s.WaitingFor != "" || len(s.Folders) != 0 || s.Unsettled != pausedOff {
+			t.Errorf("in nestbox version: %+v", s)
+		}
 	}
 	e.w.set("nestbox = \"auto\"")
 	e.Settle()
@@ -736,16 +732,4 @@ func TestAnUpdateHandedOverIsAJobAndTakesNoOthersJournal(t *testing.T) {
 	if !core.JobRuns(s.w.c, jobs.Switch) {
 		t.Error("a job would begin before the keeper has answered")
 	}
-}
-
-func TestALaterReleaseWaitsForTheEndOfAKeepersTrial(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", update: hourly})
-	e.binAt("1.0.0")
-	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1})
-	e.site.Publish("1.2.0", script("1.2.0"))
-	e.Advance(2 * time.Hour)
-	e.wantUpgrades("during the trial", 0)
-	e.health("1.1.0", "1.1.0", nil)
-	e.wantUpgrades("after it", 1)
 }
