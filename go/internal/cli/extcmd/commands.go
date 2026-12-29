@@ -131,6 +131,9 @@ func add(r *console.Run, x *extension.Listed) {
 			r.Table.Cmds = append(r.Table.Cmds, commandOf(x, c))
 		}
 	}
+	if x.Page != nil {
+		r.Table.Cmds = append(r.Table.Cmds, commandOf(x, opensPage))
+	}
 }
 
 // helpWait is how long the help waits for the list of the extensions: what else it

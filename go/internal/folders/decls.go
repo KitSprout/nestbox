@@ -298,6 +298,10 @@ var limits = []decl.Limit{
 			"is inside its working folder, with a sandbox in effect commands can still write the whole home " +
 			"directory, and its sessions can read the login file and nestbox's stored sensitive content " +
 			"with commands. It is refused where it is the file system root or cannot be listed."},
+	{Name: "folders_protected_by_macos", Environments: []string{"macos"},
+		Text: "A service's sessions cannot read a folder that macOS protects, such as ~/Documents, unless macOS allows " +
+			"their program to: a command there ends with \"Operation not permitted\", and macOS asks nothing. A listed " +
+			"folder in such a place comes online all the same; whether its sessions can read its files was not tried."},
 	{Name: "folders_trust_above_home",
 		Text: "When the home directory, or a folder above it, is the root of the git repository that holds a listed " +
 			"folder, adding that folder may record trust on or above the home directory, which Claude Code then " +

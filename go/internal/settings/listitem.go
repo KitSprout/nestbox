@@ -20,6 +20,26 @@ func ItemText(k decl.Key, typed string) string {
 	return typed
 }
 
+// ItemTexts are the items of text, a value of k's list as TOML text, each as ItemText
+// gives it; false where it does not read as a list.
+func ItemTexts(k decl.Key, text string) ([]string, bool) {
+	s, ok := k.(setting)
+	raw, err := parseValue(text)
+	list, isList := raw.([]any)
+	if !ok || err != nil || !isList {
+		return nil, false
+	}
+	out := make([]string, len(list))
+	for i, it := range list {
+		alone, err := s.canonical([]any{it})
+		if err != nil {
+			return nil, false
+		}
+		out[i] = strings.TrimSuffix(strings.TrimPrefix(alone, "["), "]")
+	}
+	return out, true
+}
+
 // ErrNoItem: every item is in the list already, or none is.
 var ErrNoItem = errors.New("nothing to add or drop")
 

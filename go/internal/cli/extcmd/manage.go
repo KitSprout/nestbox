@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/extension"
+	"nestbox/internal/ipc"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
@@ -19,7 +20,7 @@ func List(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unknown command %q", c.Name+" "+p.Args[0])
 	}
-	resp, err := r.Call(extension.OpList, extension.ListArgs{})
+	resp, err := r.Call(extension.OpList, extension.ListArgs{Look: true})
 	if err != nil {
 		return r.CallFailed(err)
 	}
@@ -54,13 +55,27 @@ func services(r *console.Run, l extension.Listing) {
 			o.Blank()
 			o.Line(0, 0, e.Name+" goes without "+why)
 		}
+		if h := e.Health; h != nil {
+			o.Blank()
+			said := e.Name + " is being checked"
+			if h.At != nil {
+				said = fmt.Sprintf("%s said at %s: %s", e.Name, textfmt.Time(*h.At, nil), h.State)
+				if h.Message != "" {
+					said += ", " + h.Message
+				}
+			}
+			o.Line(0, 0, said)
+		}
 		s := e.Service
 		if s == nil {
 			continue
 		}
 		o.Blank()
 		switch {
-		case s.State == extension.ServiceRunning && s.Since != nil:
+		case s.State == ipc.StateHeld && s.Reason == extension.HoldNotAllowed:
+			o.Heading(fmt.Sprintf("%s: its background service is held until you allow it; run 'nestbox extensions update %s', which asks", e.Name, e.Name))
+			continue
+		case s.State == ipc.StateRunning && s.Since != nil:
 			o.Heading(fmt.Sprintf("%s: its background service runs since %s", e.Name, textfmt.Time(*s.Since, nil)))
 		case s.LastEnd != nil:
 			how := "by a signal"
@@ -167,19 +182,28 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 	was := extension.Told(r.Env.Layout.Home, r.Env.Version, name, extension.Row{Record: extension.Defaults(m, r.Env.Layout.Home, dir)}, l.New, nil)
 	to, typed, secrets := chosenIn(was.Record, m, a)
 	content := extension.AddContent{Source: l.Source.Address, Name: name, Choices: extension.Between(was, to), Look: l.Look, Secrets: secrets}
+	var in lists
+	sends := a.Sending != nil && m.Messages.Send != ""
+	if sends {
+		if in, e = listsFor(r, name, nil, a, "added"); e != nil {
+			return r.PrintError(e)
+		}
+	}
 	made = true
 	s, e := change(r, extension.KindAdd, content, give(r, typed))
 	if e != nil {
 		return r.PrintError(e)
 	}
 	if s.State != "applied" {
+		s.also(in.waiting())
 		return finish(r, name, "", s)
 	}
-	if a.Sending != nil && m.Messages.Send != "" {
-		if e := deliverAs(r, name, a); e != nil {
-			return r.PrintError(failure("%s was added, but the folders' delivery lists were not changed (%s); run 'nestbox extensions set %s'",
-				name, strings.TrimSuffix(e.Error(), "."), name))
+	if sends {
+		said, e := in.write(r)
+		if e != nil {
+			return r.PrintError(failure("%s was added. %s", name, strings.TrimSuffix(e.Error(), ".")))
 		}
+		s.also(said)
 	}
 	first := ""
 	if a.Report != nil && a.Report.On {
@@ -233,7 +257,7 @@ func (l looked) installed(r *console.Run) *extension.Installed {
 // settings that were typed, by their keys.
 func chosenIn(rec extension.Record, m *manifest.Manifest, a extask.Answers) (to extension.Record, typed map[string]string, keys []string) {
 	to, typed = rec, map[string]string{}
-	to.Settings, to.Allowed, to.Report = a.Settings, a.Allowed, chosen(a)
+	to.Settings, to.Allowed, to.Report, to.HealthEvery = a.Settings, a.Allowed, chosen(a), a.HealthEvery
 	if a.ServiceOff != nil {
 		to.ServiceOff, to.ServiceAsked = *a.ServiceOff, true
 	}
@@ -370,7 +394,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, "The current folder cannot be read", err)
 	}
 	m := x.Manifest
-	if len(m.Settings) == 0 && m.Messages == nil && m.Report == nil && m.Service == nil && !slices.ContainsFunc(m.Commands, func(c manifest.Command) bool { return c.Kind == manifest.Action && c.Disabled == "" }) {
+	if len(m.Settings) == 0 && m.Messages == nil && m.Report == nil && m.Service == nil && m.Health == nil && !slices.ContainsFunc(m.Commands, func(c manifest.Command) bool { return c.Kind == manifest.Action && c.Disabled == "" }) {
 		return r.Result("%s has nothing to set.", x.Name)
 	}
 	asks := asker(r, dir)
@@ -405,6 +429,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		x.Record.Messages.Folders = slices.DeleteFunc(slices.Clone(x.Record.Messages.Folders), gone)
 		x.Record.Messages.From.Folders = slices.DeleteFunc(slices.Clone(x.Record.Messages.From.Folders), gone)
 	}
+	had := slices.Clone(x.Record.Sending().Folders)
 	a, ok, shown := menu(r, asks, x.Name, m, x)
 	switch {
 	case !shown:
@@ -413,18 +438,27 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s", r.Cancelled())
 		return api.ExitOK
 	}
+	var in lists
+	sends := a.Sending != nil && m.Messages.Send != "" // else nobody was asked where its messages come in
+	if sends {
+		if in, e = listsFor(r, x.Name, had, a, "changed"); e != nil {
+			return r.PrintError(e)
+		}
+	}
 	first, made, e := set(r, x, m, a)
 	if e != nil {
 		return r.PrintError(e)
 	}
 	if made.State != "applied" { // nestbox goes on with it by itself
+		made.also(in.waiting())
 		return finish(r, x.Name, "", made)
 	}
-	if a.Sending != nil && m.Messages.Send != "" { // else nobody was asked where its messages come in
-		if e := deliverAs(r, x.Name, a); e != nil {
-			return r.PrintError(failure("%s was changed, but the folders' delivery lists were not: %s; run 'nestbox extensions set %s' again",
-				x.Name, strings.TrimSuffix(e.Error(), "."), x.Name))
+	if sends {
+		said, e := in.write(r)
+		if e != nil {
+			return r.PrintError(failure("%s was changed. %s", x.Name, strings.TrimSuffix(e.Error(), ".")))
 		}
+		made.also(said)
 	}
 	return finish(r, x.Name, first, made)
 }
@@ -482,7 +516,7 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 			if _, e := messagesReady(r, x.Name, "removed"); e != nil {
 				return e
 			}
-			if e := deliver(r, x.Name, nil, "", "", false); e != nil {
+			if _, e := deliver(r, extension.DeliveryArgs{Extension: x.Name}); e != nil {
 				return failure("%s was not removed: the items of the delivery lists that name it were not changed: %s", x.Name, strings.TrimSuffix(e.Error(), "."))
 			}
 			return nil

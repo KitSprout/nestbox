@@ -21,7 +21,7 @@ func TestASpooledSignalIsPlacedByItsAncestorsAndItsIDCheckedAgainstLiveSignals(t
 	}}
 	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, m)
 	start := coretest.Start.Add(-time.Hour)
-	h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 500, Start: start})
+	h.Keeper.Report(ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 500, Start: start, Run: "boot-b:100"})
 	h.Settle()
 	at := coretest.Start.Add(-time.Minute)
 	sp := socket.Spooled{Event: "Stop", ID: "s1", At: at, Payload: json.RawMessage(`{}`),
@@ -42,6 +42,18 @@ func TestASpooledSignalIsPlacedByItsAncestorsAndItsIDCheckedAgainstLiveSignals(t
 	if r := c.ReplaySignal(sp); r != core.ReplayUnplaced {
 		t.Fatalf("another process: %v", r)
 	}
+	// Its start has a name, the same whatever the clock was set to since; without
+	// one in the spool the times are compared, as above.
+	sp.ID, sp.Ancestors[2].Run = "s2b", "boot-b:101"
+	sp.Ancestors[2].Start = start
+	if r := c.ReplaySignal(sp); r != core.ReplayUnplaced {
+		t.Fatalf("another start at the same time: %v", r)
+	}
+	sp.Ancestors[2].Run, sp.Ancestors[2].Start = "boot-b:100", start.Add(27*time.Hour)
+	if r := c.ReplaySignal(sp); r != core.ReplayPlaced {
+		t.Fatalf("the same start, read after the clock was set: %v", r)
+	}
+	got = got[:1]
 	// No session above a held service, and no backend id: the pid names it.
 	sp.ID = "s3"
 	sp.Ancestors = []socket.SpooledAncestor{{PID: 600, PPID: 500}, {PID: 500, Start: start}}

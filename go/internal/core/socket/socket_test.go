@@ -78,7 +78,7 @@ func chain(m map[int]proc.Info, pid int) []proc.Info {
 	return out
 }
 
-func held(pid int, start time.Time) (string, bool) {
+func held(pid int, start time.Time, run string) (string, bool) {
 	switch pid {
 	case 20:
 		return "entry", true
@@ -346,11 +346,11 @@ func TestEachRequestIsIdentifiedAgainstTheServicesKnownThen(t *testing.T) {
 	path := filepath.Join(dir, "w.sock")
 	var known atomic.Bool
 	s, err := Listen(path, Options{Proc: fakeProc(procs(501)), UID: 501, Data: data,
-		Held: func(pid int, start time.Time) (string, bool) {
+		Held: func(pid int, start time.Time, run string) (string, bool) {
 			if !known.Load() {
 				return "", false
 			}
-			return held(pid, start)
+			return held(pid, start, run)
 		},
 		Ready: known.Load,
 		Peer:  func(net.Conn) (int, int, error) { return 32, 501, nil }})

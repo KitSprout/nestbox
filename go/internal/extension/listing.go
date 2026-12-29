@@ -15,6 +15,8 @@ const OpList = "extensions_list"
 // ListArgs are its arguments.
 type ListArgs struct {
 	Extension string `json:"extension,omitempty" doc:"only the extension of this name; every one when left out"`
+	// Look says that somebody looks at how they stand.
+	Look bool `json:"look,omitempty" doc:"runs the health checks first that run when an extension is looked at, and waits for them a while"`
 }
 
 // Listing is the answer of nestbox extensions --json: what another program
@@ -39,7 +41,7 @@ type Listed struct {
 	Choices  *Choices        `json:"choices" doc:"what the user chose for it, a setting's default where nothing was given; a part that its manifest does not ask for is null; null when its manifest cannot be read"`
 	Commands []ListedCommand `json:"commands" doc:"its commands"`
 	Service  *ListedService  `json:"service" doc:"its background service; null when it has none"`
-	Health   *ListedHealth   `json:"health" doc:"what it last said of how it stands; null when it has no such check"`
+	Health   *ListedHealth   `json:"health" doc:"what it last said of how it stands, by its health check or on the channel of its background service; null when it does neither, or said nothing yet"`
 	Page     *ListedPage     `json:"page" doc:"its page; null when it has none"`
 	Messages *ListedMessages `json:"messages" doc:"what it does with messages; null when it has none"`
 	Inbox    *ListedInbox    `json:"inbox" doc:"for an inbox extension, which carries messages to targets elsewhere, such as people; null for any other"`
@@ -103,14 +105,14 @@ type ReportEvery struct {
 
 // ListedHealth is how an extension says that it stands.
 type ListedHealth struct {
-	State   string    `json:"state" doc:"ok, or problem"`
-	Message string    `json:"message" doc:"what it says of it, in one line" is:"text or null"`
-	At      time.Time `json:"at" doc:"when it said so"`
+	State   string     `json:"state" doc:"ok; problem; or checking, while its check runs and it said nothing before"`
+	Message string     `json:"message" doc:"what it says of it, in one line; null while it said nothing" is:"text or null"`
+	At      *time.Time `json:"at" doc:"when it said so; null while it said nothing"`
 }
 
 // ListedPage is an extension's page.
 type ListedPage struct {
-	URL string `json:"url" doc:"its address"`
+	URL string `json:"url" doc:"its address, which nestbox <name> open opens; null while there is none, such as before its background service said it" is:"text or null"`
 }
 
 // ListedMessages is what an extension sends.
@@ -173,6 +175,7 @@ func (x *Installed) listed(h manifest.Host) Listed {
 	e.Skipped = append(e.Skipped, m.Skipped...)
 	e.Version, e.Description, e.Docs = m.Version, m.Brief, x.Docs()
 	e.Choices, e.Report, e.Service = x.Choices(), x.listedReport(), x.listedService()
+	e.Health, e.Page = x.listedHealth(), x.listedPage()
 	if m.Messages != nil {
 		e.Messages = &ListedMessages{Send: m.Messages.Send}
 	}
@@ -227,7 +230,7 @@ func (x *Installed) Choices() *Choices {
 		c.Service = &ServiceChoice{On: !x.Record.ServiceOff}
 	}
 	if m.Health != nil {
-		c.Health = &EveryChoice{Every: "look"} // nobody can choose another yet
+		c.Health = &EveryChoice{Every: HealthEveryText(x.Record.HealthEvery)}
 	}
 	if r := x.Record.Report; m.Report != nil && r != nil {
 		c.Report = &ReportEvery{On: r.On, Every: r.EveryText()}

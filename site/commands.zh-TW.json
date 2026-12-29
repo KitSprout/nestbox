@@ -1264,12 +1264,16 @@
     "to": "列出已安裝的擴充功能：自成一體、為 Nestbox 增加指令的程式，用 nestbox <name> <command> 執行。nestbox help <name> 顯示其中一個的指令。"
   },
   "extensions/details/1": {
-    "en": "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when a command is turned off because it needs a newer nestbox, when a message or a report was not taken, or when its background service ended 3 times in a row within 10 minutes of its start, which holds up nothing else; the reason says which.",
-    "to": "擴充功能的所有指令都不能執行時（它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值）、某個指令因為需要較新的 Nestbox 而關閉時、有訊息或報告沒能交給它時，或它的背景服務連續 3 次在啟動後 10 分鐘內結束時，狀態是 `problem`；後兩種不影響其他部分。原因欄會說明是哪一種。"
+    "en": "The state is `problem` when none of its commands can run (its folder or a program it needs is missing, its manifest cannot be read, a setting has no value), when its background service ended 3 times in a row within 10 minutes of its start or does not answer nestbox, when the extension itself says that it does not work, when a message or a report was not taken, or when a command is turned off because it needs a newer nestbox. All but the first hold up nothing else. The reason is the first of these that holds.",
+    "to": "擴充功能的所有指令都不能執行時（它的資料夾或需要的程式不見了、說明檔讀不了、某個設定沒有值）、它的背景服務連續 3 次在啟動後 10 分鐘內結束或不回應 Nestbox 時、擴充功能自己回報不能運作時、有訊息或報告沒能交給它時，或某個指令因為需要較新的 Nestbox 而關閉時，狀態是 `problem`。除了第一種，其他都不影響其餘部分。原因欄顯示其中最先成立的一項。"
   },
   "extensions/details/2": {
-    "en": "The service column is `running`, `starting`, `restarting` (between a run that ended and the next), `off` (turned off in `nestbox extensions set`), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.",
-    "to": "SERVICE 欄是 `running`、`starting`、`restarting`（上一次執行結束、下一次還沒開始）、`off`（在 `nestbox extensions set` 關閉），沒有背景服務的擴充功能則是 `-`。背景服務隨 Nestbox 啟動，每次結束後都會再啟動。"
+    "en": "The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), `stopped`, `off` (you turned it off or refused it), `held` (the folder it runs in gained it, and `nestbox extensions update` asks you about it), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.",
+    "to": "SERVICE 欄是 `running`、`starting`、`exited` 或 `backoff`（自己結束了，會再啟動）、`stopped`、`off`（你關閉或拒絕了它）、`held`（它所在的資料夾後來才有背景服務，`nestbox extensions update` 會問你），沒有背景服務的擴充功能則是 `-`。背景服務隨 Nestbox 啟動，每次結束後都會再啟動。"
+  },
+  "extensions/details/3": {
+    "en": "An extension with a health check is asked first how it stands, at most once a minute, unless you chose an interval for that. This waits at most 5 seconds, then the last answer is shown.",
+    "to": "有健康檢查的擴充功能會先被詢問目前的狀況，最多每分鐘一次；你為它選了間隔時則不會。這最多等 5 秒，之後顯示上一次的回答。"
   },
   "extensions/list": {
     "en": "A list with the columns NAME, VERSION, STATE, SERVICE, REASON, DESCRIPTION; `-q` prints only the names, one per line.",
@@ -1280,12 +1284,12 @@
     "to": "列出已安裝的擴充功能，以及各自能不能使用。"
   },
   "extensions/options/-v": {
-    "en": "add each background service's last lines, or how it last ended",
-    "to": "加上每個背景服務最後幾行輸出，或它上次如何結束"
+    "en": "add what each extension said of how it stands, and each background service's last lines, or how it last ended",
+    "to": "加上每個擴充功能回報的狀況，以及每個背景服務最後幾行輸出，或它上次如何結束"
   },
   "extensions/examples/2": {
-    "en": "Add, for each background service, since when it runs and its last lines, or how it last ended.",
-    "to": "另外列出每個背景服務從何時開始執行和最後幾行輸出，或它上次如何結束。"
+    "en": "Add what each extension said of how it stands, and for each background service since when it runs and its last lines, or how it last ended.",
+    "to": "另外列出每個擴充功能回報的狀況，以及每個背景服務從何時開始執行和最後幾行輸出，或它上次如何結束。"
   },
   "extensions add/help": {
     "en": "Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from a folder runs there, so a change takes effect at once; one added from an address is fetched with git at its highest version tag (v1.2.0); a name alone is one that nestbox extensions available lists.",
@@ -1356,8 +1360,8 @@
     "to": "顯示擴充功能的設定與 Claude 可以執行哪些動作的選單，附上目前的值；在「Save」那一列按 Enter 就保存修改。在這裡改了資料夾，舊資料夾裡已有的檔案不會搬過去。這個指令要在你自己的終端機執行。"
   },
   "extensions set/details/1": {
-    "en": "For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs.",
-    "to": "有背景服務的擴充功能，選單裡有 `Runs its background service` 這一列：選 `no` 會停止服務，並且在重新啟動與更新後都保持停止，直到改回 `yes`。保存選單時，正在執行的服務會重新啟動。"
+    "en": "For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs, but for one that takes the change while it runs.",
+    "to": "有背景服務的擴充功能，選單裡有 `Runs its background service` 這一列：選 `no` 會停止服務，並且在重新啟動與更新後都保持停止，直到改回 `yes`。保存選單時，正在執行的服務會重新啟動，能在執行中接收變更的服務則不會。"
   },
   "extensions set/details/2": {
     "en": "What is saved is one change, listed by `nestbox changes --all`; `nestbox changes revert` puts the choices before back, but for a secret setting, of which no former value is kept. In an entry session Claude can propose such a change too, and asks you; a secret setting is given here alone.",
@@ -1568,8 +1572,8 @@
     "to": "列出這台主機的資料夾，以及每個收件夾擴充功能能送達的人。"
   },
   "extensions/options/-v, --verbose": {
-    "en": "add each background service's last lines, or how it last ended",
-    "to": "加上每個背景服務最後的幾行紀錄，或它上次怎麼結束"
+    "en": "add what each extension said of how it stands, and each background service's last lines, or how it last ended",
+    "to": "加上每個擴充功能回報的狀況，以及每個背景服務最後幾行輸出，或它上次如何結束"
   },
   "inbox/options/--unclaimed": {
     "en": "only messages that nobody has",

@@ -296,10 +296,10 @@ func TestAnUpdateInAWholeRun(t *testing.T) {
 		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}
 	order := []string{"nestbox 0.4.0 version --json", "nestbox 0.5.0 version --json", "nestbox install --entry", "nestbox add " + l.p.Work,
-		"nestbox extensions add", "nestbox api send --from livecheck --id notice-1", "nestbox inbox --all --json", "launchctl bootout",
+		"nestbox extensions add", "nestbox api send --from livecheck --to work --id notice-1", "nestbox inbox --all --json", "launchctl bootout",
 		"nestbox 0.5.0 version --json", "launchctl bootstrap", "nestbox folders --json", "nestbox settings set update.nestbox auto",
 		"nestbox 0.4.0 version --json", "nestbox 0.5.0 version --json", "nestbox status --verbose --json", "nestbox inbox --all --json",
-		"nestbox extensions --json", "nestbox help all", "nestbox add " + l.p.Expire, "nestbox api send --from livecheck --id notice-1",
+		"nestbox extensions --json", "nestbox help all", "nestbox add " + l.p.Expire, "nestbox api send --from livecheck --to work --id notice-1",
 		"nestbox extensions remove", "nestbox restart work", "nestbox install", "nestbox uninstall --purge"}
 	if at := inOrder(w.calls, order); at != "" {
 		t.Fatalf("out of order at %q:\n%s", at, strings.Join(w.calls, "\n"))

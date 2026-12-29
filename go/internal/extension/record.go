@@ -65,6 +65,8 @@ type Record struct {
 	// Report is what the user chose for the report of the host; nil when the
 	// user was not asked.
 	Report *manifest.ReportChoice `json:"report,omitempty"`
+	// HealthEvery is how often its health check runs by itself, 0 for when it is looked at.
+	HealthEvery time.Duration `json:"health_every,omitempty"`
 	// ServiceOff says the user turned its background service off.
 	ServiceOff bool `json:"service_off,omitempty"`
 	// ServiceAsked says the user was asked about its background service, at
@@ -95,6 +97,8 @@ type Row struct {
 	Unsettled string `json:"unsettled,omitempty"`
 	// Moving notes a move of its data while it lasts (BeginMove).
 	Moving string `json:"moving,omitempty"`
+	// Says is what it last said of itself.
+	Says Says `json:"says,omitzero"`
 	// Manifest is its manifest as it was last taken up, by an add, a set or an update.
 	Manifest string `json:"-"`
 }
@@ -104,6 +108,8 @@ type Row struct {
 type Stand struct {
 	Service ServiceNote
 	Report  ReportNote
+	Health  HealthNote
+	Page    string // where its service says that its page is; "" while it has not said it
 }
 
 // Installed is one installed extension.
@@ -280,33 +286,25 @@ func (x *Installed) Unusable() string {
 	return x.Problem
 }
 
-// State is ok, or problem with its reason: one that keeps every command from
-// running, a program that is missing, commands that are turned off, or an
-// item of the inbox or a report it did not take, or a background service
-// that keeps ending, which hold up nothing else.
+// State is ok, or problem with the first reason that holds, by how much each holds up:
+// everything the extension does; what goes through its background service; nothing, as
+// what its health check says and an item or a report that it did not take; and a command
+// of which the program is missing or that is turned off, that command.
 func (x *Installed) State(h manifest.Host) (state, reason string) {
 	if why := x.Unusable(); why != "" {
 		return "problem", why
 	}
 	r := manifest.CheckPrepared(x.Dir, h, x.Record.Environment)
-	for _, why := range append(r.Problems, r.Warnings...) {
-		return "problem", why
+	why := slices.Clone(r.Problems[:len(r.Problems)-r.Missing])
+	why = append(why, x.keepsEnding(), x.mute(), x.unwell())
+	if x.Failure != "" {
+		why = append(why, "a message could not be handed to it: "+x.Failure)
 	}
-	var why []string
-	if s := x.Failure; s != "" {
-		why = append(why, "a message could not be handed to it: "+s)
-	}
-	if s := x.NotTaken(); s != "" {
-		why = append(why, s)
-	}
-	if s := x.keepsEnding(); s != "" {
-		why = append(why, s)
-	}
-	if x.ServiceHeld() {
-		why = append(why, x.heldText())
-	}
-	if len(why) > 0 {
-		return "problem", strings.Join(why, "; ")
+	why = append(append(append(why, x.NotTaken()), r.Problems[len(r.Problems)-r.Missing:]...), r.Warnings...)
+	for _, s := range why {
+		if s != "" {
+			return "problem", s
+		}
 	}
 	return "ok", ""
 }

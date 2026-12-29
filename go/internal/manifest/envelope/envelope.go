@@ -167,6 +167,15 @@ func Decode(line []byte) (Envelope, *Error) {
 	return decodeAny(line)
 }
 
+// DecodeSaid is Decode for a line that an extension's program wrote on its channel.
+func DecodeSaid(line []byte) (Envelope, *Error) {
+	e, refused := Decode(line)
+	if refused == nil && typeOf(e.Type).From == decl.ByNestbox {
+		refused = Refuse(BadArguments, "an envelope of the type %s is nestbox's to write", e.Type)
+	}
+	return e, refused
+}
+
 // DecodeOwn is Decode for an envelope that nestbox wrote, which can be of any length.
 func DecodeOwn(line []byte) (Envelope, *Error) { return decodeAny(bytes.TrimSpace(line)) }
 
@@ -302,10 +311,7 @@ func (r *Reader) Next() (e Envelope, refused *Error, err error) {
 		case long:
 			return Envelope{}, Refuse(BadArguments, "the line is longer than %d bytes", ChannelLineMax), nil
 		default:
-			e, refused := Decode(line)
-			if refused == nil && typeOf(e.Type).From == decl.ByNestbox {
-				refused = Refuse(BadArguments, "an envelope of the type %s is nestbox's to write", e.Type)
-			}
+			e, refused := DecodeSaid(line)
 			return e, refused, nil
 		}
 	}
