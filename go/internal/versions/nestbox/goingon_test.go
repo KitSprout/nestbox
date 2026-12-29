@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,13 +29,6 @@ func (e *env) post(op string, args any) {
 	}
 	req.TTY = true
 	e.W.Request(coretest.Terminal(), req, func(api.Response) {})
-}
-
-// restarted is the host once a new warden runs, as after the first service was
-// switched to a newer Claude Code: that one is in use by now.
-func (e *env) restarted() {
-	e.w.claude = "2.1.401"
-	e.Restart()
 }
 
 func TestACommandThatJoinsACheckIsNeverLeftWaiting(t *testing.T) {
@@ -104,12 +96,12 @@ func TestAnUpdateCanBeCancelledWhileItsClaudeCodeIsFetched(t *testing.T) {
 	e := convertEnv(t, setup{}, needsClaude("1.1.0"))
 	e.w.fetching = true
 	e.updateNow()
-	if !e.cancel() || e.standing() != nothingStands || e.w.coming() {
-		t.Fatalf("%+v, standing %q", e.progress(), e.standing())
+	if !e.cancel() || e.w.coming() {
+		t.Fatalf("%+v", e.progress())
 	}
 	e.claudeIs("2.1.401", "") // too late: nothing of it counts any more
-	if p := e.progress(); p.Outcome != outcomeCancelled || e.journal().Begun() || e.standing() != nothingStands {
-		t.Errorf("%+v, standing %q", p, e.standing())
+	if p := e.progress(); p.Outcome != outcomeCancelled || e.journal().Begun() {
+		t.Errorf("%+v", p)
 	}
 }
 
@@ -118,120 +110,12 @@ func TestARequestThatOnlyWaitedIsDroppedAtARestartAndTold(t *testing.T) {
 	e := convertEnv(t, setup{update: hourly}, toOne())
 	e.w.jobs.Set("backup", true)
 	e.updateNow()
-	if e.standing() == nothingStands {
-		t.Fatal("nothing stands")
-	}
 	e.Restart()
-	if p := e.progress(); p.State != "" || e.standing() != nothingStands || e.journal() != nil {
-		t.Fatalf("%+v, standing %q", p, e.standing())
+	if p := e.progress(); p.State != "" || e.journal() != nil {
+		t.Fatalf("%+v", p)
 	}
 	if s := e.switchText(); s != "1.1.0 needs 'nestbox update'; the update to 1.1.0 was dropped: nestbox restarted before it began" {
 		t.Errorf("shown as %q", s)
-	}
-}
-
-func TestAnUpdateGoesOnToTheVersionItWasGivenFor(t *testing.T) {
-	t.Parallel()
-	e := begunEnv(t)
-	e.site.PublishInfo(info("1.2.0", "1.2.0", "1.0.0"), target("1.2.0"))
-	e.restarted()
-	if j := e.journal(); j == nil || j.To != "1.1.0" {
-		t.Errorf("journal %+v, %+v", j, e.progress())
-	}
-
-	gone := begunEnv(t)
-	gone.site.Withdraw("1.1.0")
-	gone.site.PublishInfo(info("1.2.0", "1.2.0", "1.0.0"), target("1.2.0"))
-	gone.restarted()
-	if p := gone.progress(); gone.journal() != nil || p.Outcome != outcomeFailed || p.Code != "no_such_version" ||
-		p.Error != "nestbox 1.1.0 is no longer published." || gone.standing() != nothingStands {
-		t.Errorf("%+v, standing %q", p, gone.standing())
-	}
-}
-
-func TestAnUpdateTakenUpAgainTriesTheSiteAFewTimes(t *testing.T) {
-	t.Parallel()
-	for name, back := range map[string]bool{"the network comes back": true, "it does not": false} {
-		e := begunEnv(t)
-		src := e.m.src
-		e.m.site.APIBase, e.m.site.DownloadBase = "http://127.0.0.1:1", "http://127.0.0.1:1"
-		e.restarted()
-		if p := e.progress(); p.State != runChecking || !p.Begun || p.To != "1.1.0" {
-			t.Fatalf("%s: %+v", name, p)
-		}
-		if back {
-			e.m.src = src
-		}
-		e.Advance(resumeTries * resumeAgain)
-		p := e.progress()
-		if back && (p.Outcome != outcomeStarted || e.journal() == nil) || !back && (p.Outcome != outcomeFailed || p.Code != codeCheckFailure || e.standing() != nothingStands) {
-			t.Errorf("%s: %+v, standing %q", name, p, e.standing())
-		}
-	}
-}
-
-// The automatic check comes due while an update is taken up again: it neither
-// ends that nor takes a lower release meanwhile.
-func TestAnAutomaticCheckLeavesAnUpdateTakenUpAgainAlone(t *testing.T) {
-	t.Parallel()
-	e := convertEnv(t, setup{update: hourly}, needsClaude("1.1.0"), info("1.0.1", "1.0.0", "1.0.0"))
-	took := len(e.tried())
-	e.w.fetching = true
-	e.updateNow()
-	e.begins()
-	e.Advance(time.Hour - 45*time.Second) // due between the second and the third try
-	src := e.m.src
-	e.m.site.APIBase, e.m.site.DownloadBase = "http://127.0.0.1:1", "http://127.0.0.1:1"
-	e.restarted()
-	e.Advance(2*resumeAgain + time.Second)
-	if p := e.progress(); p.State != runChecking || p.To != "1.1.0" || e.standing() == nothingStands {
-		t.Fatalf("once the check was due: %+v, standing %q", p, e.standing())
-	}
-	e.m.src = src
-	e.Advance(2 * resumeAgain)
-	if p := e.progress(); p.Outcome != outcomeStarted || e.journal() == nil || len(e.tried()) != took {
-		t.Errorf("%+v, tried %v", p, e.tried())
-	}
-}
-
-// Update run joins an update that is being taken up again. What it asked for
-// does not wait for a later check when that one fails.
-func TestAnUpdateRunThatJoinsOneTakenUpAgainEndsWithIt(t *testing.T) {
-	t.Parallel()
-	e := convertEnv(t, setup{update: hourly}, needsClaude("1.1.0"))
-	e.w.fetching = true
-	e.updateNow()
-	e.begins()
-	src := e.m.src
-	e.m.site.APIBase, e.m.site.DownloadBase = "http://127.0.0.1:1", "http://127.0.0.1:1"
-	e.restarted()
-	e.updateNow()
-	e.Advance(resumeTries * resumeAgain)
-	if p := e.progress(); p.Outcome != outcomeFailed || p.Code != codeCheckFailure || e.m.asked {
-		t.Fatalf("%+v, asked %+v", p, e.m.asked)
-	}
-	e.m.src = src
-	e.site.PublishInfo(info("1.0.1", "1.0.0", "1.0.0"), target("1.0.1"))
-	e.Advance(time.Hour)
-	if !slices.Equal(e.tried(), []string{"1.0.1"}) || e.m.askedFor("1.0.1") {
-		t.Errorf("the next check: tried %v, at once: %v", e.tried(), e.m.askedFor("1.0.1"))
-	}
-}
-
-// Whatever ends an update while the site is read for it: the next one is not
-// left to a read that no longer counts.
-func TestAnUpdateRunAfterOneTakenUpAgainHasEndedIsCheckedForAnew(t *testing.T) {
-	t.Parallel()
-	e := begunEnv(t)
-	r := e.m.newRun(switchlog.Asker{Type: switchlog.AskedByTerminal})
-	r.resumed, r.own, r.p.Begun, r.p.To = true, true, true, "1.1.0"
-	e.m.findAgain(r)
-	e.m.abandonCheck()
-	e.m.fail(switchlog.CodeStartFailed, "ended meanwhile")
-	e.post(asked.OpUpdate, struct{}{}) // before the read is back
-	e.Settle()
-	if p := e.progress(); p.State == runChecking {
-		t.Errorf("%+v", p)
 	}
 }
 
@@ -288,16 +172,6 @@ func TestARefusedSwitchWhoseEndCannotBeWrittenLeavesNoJournal(t *testing.T) {
 	gone("sent by the next warden", unsent)
 }
 
-// The state is told from the first moment, before the keeper's hello.
-func TestAnUpdateThatGoesOnIsKnownBeforeTheKeepersHello(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{silent: true})
-	e.m.stand("1.1.0", switchlog.Asker{Type: switchlog.AskedByTerminal}, true)
-	if p := e.progress(); p.State != runChecking || !p.Begun || p.To != "1.1.0" || e.cancel() {
-		t.Errorf("%+v", p)
-	}
-}
-
 // The keeper of this version waits for idle folders: nestbox update hurries it, but
 // not before the check has said that no conversion takes its place.
 func TestNothingThatStopsServicesGoesOutWhileTheCheckRuns(t *testing.T) {
@@ -348,6 +222,26 @@ func TestTheClaudeCodeToBeFetchedIsCountedToo(t *testing.T) {
 	}
 }
 
+// On a real host the warden before was another process: its journal is there, and says who asked.
+func TestAnUpdateOfAWardenThatIsGoneIsToldAsDropped(t *testing.T) {
+	t.Parallel()
+	for caller, want := range map[string]string{
+		switchlog.CallerUpdate:    "; the update to 1.1.0 was dropped: nestbox restarted before it began",
+		switchlog.CallerAutomatic: "",
+	} {
+		e := convertEnv(t, setup{update: hourly}, toOne())
+		j := journalAt(switchlog.KindConversion, caller, switchlog.StageFetch)
+		j.Driver = &switchlog.Driver{PID: 1 << 30}
+		coretest.PlantJournal(t, e.Layout, j)
+		for _, want := range []string{want, ""} { // once
+			e.Restart()
+			if s := e.switchText(); s != "1.1.0 needs 'nestbox update'"+want {
+				t.Errorf("%s: shown as %q, want %q", caller, s, want)
+			}
+		}
+	}
+}
+
 func TestAnotherSwitchIsSeenBeforeAnythingStops(t *testing.T) {
 	t.Parallel()
 	other := &switchlog.Journal{ID: "sw-other", Caller: switchlog.CallerInstall, Kind: switchlog.KindConversion, From: "1.0.0", To: "1.0.5", Stage: switchlog.StageConvert}
@@ -372,15 +266,15 @@ func TestAConversionThatEndsLeavesThisVersionsOwnUpdateAsItWas(t *testing.T) {
 		e.m.st.Forced, e.m.st.AtOnce = "1.0.0", true
 		e.w.jobs.Set("backup", true)
 		e.updateNow()
-		if e.m.st.Forced != "1.1.0" {
-			t.Fatalf("standing %q", e.standing())
+		if !e.m.going() {
+			t.Fatalf("%+v", e.progress())
 		}
 		return e
 	}
 	left := func(name string, e *env) {
 		t.Helper()
-		if s := e.m.st; s.Forced != "1.0.0" || !s.AtOnce || s.Standing {
-			t.Errorf("%s: %q at once: %v, standing %v", name, s.Forced, s.AtOnce, s.Standing)
+		if s := e.m.st; s.Forced != "1.0.0" || !s.AtOnce {
+			t.Errorf("%s: %q at once: %v", name, s.Forced, s.AtOnce)
 		}
 	}
 	e := begin()

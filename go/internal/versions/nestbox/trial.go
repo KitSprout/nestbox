@@ -72,7 +72,6 @@ func (m *Part) keeperMessage(msg ipc.Message) {
 		}
 	case ipc.TypeHello, ipc.TypeHealthReply:
 		m.sendUnsent()
-		m.resume()
 		m.heldCheck()
 		m.goOn()
 		m.tellJobs()
@@ -248,7 +247,7 @@ func (m *Part) behindOn(folder string) string {
 // endOpts drops what update now asked for: that update is complete or rolled
 // back.
 func (m *Part) endOpts() {
-	if m.st.Forced != "" && !m.st.Standing {
+	if m.st.Forced != "" {
 		m.st.Forced, m.st.AtOnce, m.st.By = "", false, nil
 		m.saveState()
 	}
@@ -313,10 +312,10 @@ func (m *Part) endingVersion(folder string) (v string, known bool) {
 }
 
 // immediate says services restart without waiting for idle: update.restart is
-// now, or update now asked for the running version, and no job that a restart would cut
-// short is under way.
+// now, or update now asked for the running version and none to a newer one is being
+// prepared, and no job that a restart would cut short is under way.
 func (m *Part) immediate() bool {
-	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || m.askedFor(m.c.Version())) &&
+	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || m.askedFor(m.c.Version()) && !m.going()) &&
 		m.jobBefore() == ""
 }
 
@@ -338,13 +337,13 @@ func (m *Part) hurryWaiting() {
 // askAtOnce records that the update to version v was asked for, and so is made at once; by
 // is who asked, the first one where it was asked for more than once.
 func (m *Part) askAtOnce(v string, by *switchlog.Asker) {
-	if m.st.Forced != v || m.st.Standing {
+	if m.st.Forced != v {
 		m.st.By = nil
 	}
 	if m.st.By == nil {
 		m.st.By = by
 	}
-	m.st.Forced, m.st.AtOnce, m.st.Standing, m.st.Before = v, true, false, nil
+	m.st.Forced, m.st.AtOnce = v, true
 }
 
 // askedRun is who asked for the update that is followed; nil when none is.

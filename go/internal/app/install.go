@@ -19,7 +19,6 @@ import (
 	"nestbox/internal/cli"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
-	"nestbox/internal/download"
 	"nestbox/internal/folders"
 	"nestbox/internal/launch"
 	"nestbox/internal/plugin"
@@ -249,7 +248,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 	if err != nil {
 		return setup.Config{}, err
 	}
-	dist, err := download.Official(lay, clk, nil)
+	dist, err := installClaudeSite(os.Getenv, isTestBuild(), lay, clk)
 	if err != nil {
 		return setup.Config{}, err
 	}

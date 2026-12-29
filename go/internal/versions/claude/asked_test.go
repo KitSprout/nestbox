@@ -9,8 +9,8 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/switchlog"
-	"nestbox/internal/versions/claude/rollout"
 	"nestbox/internal/versions/asked"
+	"nestbox/internal/versions/claude/rollout"
 	"nestbox/internal/versions/items"
 )
 
@@ -250,6 +250,7 @@ func TestAFailureThatWasToldStaysToldWhileServicesGoBack(t *testing.T) {
 	if last, _ := e.m.Ended(); last != nil {
 		t.Errorf("told once more: %+v", last)
 	}
+	e.Advance(time.Minute)
 	r.StartedAt = e.m.c.Now()
 	e.Advance(time.Minute)
 	e.m.setLast(r)

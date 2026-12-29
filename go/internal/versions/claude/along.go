@@ -1,11 +1,14 @@
 package claude
 
 import (
+	"context"
+	"os"
 	"slices"
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -226,6 +229,48 @@ func (m *Part) resumeAlong() {
 		return
 	}
 	m.saveState()
+}
+
+// takeInstalled takes the version that an install brought along with this nestbox into use,
+// at the warden's start, since the one in use is below the lowest that this nestbox runs.
+// No service can run on that one: there is nothing to go back to, so none tries the
+// version first, and every service starts on it.
+func (m *Part) takeInstalled() {
+	j := m.c.Facts().Switch()
+	if j == nil || j.Caller != switchlog.CallerInstall || j.To != m.c.Version() || j.Claude == nil ||
+		!belowMinimum(m.active) || belowMinimum(j.Claude.To) {
+		return
+	}
+	version, exe := j.Claude.To, m.c.Layout().ClaudeExe(j.Claude.To)
+	if fi, err := os.Stat(exe); err != nil || !fi.Mode().IsRegular() {
+		m.c.Log().Warn("claude.install", "version_gone", "the version that install brought along is not there; the next check fetches one", "version", version)
+		return
+	}
+	from := m.active
+	m.write(func(*store.Tx) error {
+		if !m.ro.Over() && m.ro.Version != version {
+			m.setVersion(m.ro.Version, items.Verified, "")
+		}
+		m.ro, m.resumed = rollout.State{}, true
+		m.last = &items.Switch{From: from, To: version, Outcome: switchlog.OutcomeDone, At: m.c.Now(), By: j.AskedBy}
+		if v := m.vers[version]; v != nil {
+			v.Asked, v.SHA = nil, "" // of one that was refused it is no sum
+		}
+		m.activate(version)
+		m.vers[version].VerifiedAt = m.c.Now()
+		m.saveVersion(version)
+		return nil
+	})
+	m.c.Log().Info("claude.install", "the version that install brought along is in use", "version", version, "from", from)
+	core.Go(m.c, "claude.install", 0, exe, func(_ context.Context, exe string) (string, error) {
+		sum, _, err := download.FileSHA256(exe)
+		return sum, err
+	}, func(sum string, err error) {
+		if v := m.vers[version]; err == nil && v != nil {
+			v.SHA = sum // by which damage is known later
+			m.saveVersion(version)
+		}
+	})
 }
 
 // TakeNewer has the channel looked at again where the last check found a newer version than

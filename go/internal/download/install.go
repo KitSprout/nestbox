@@ -81,6 +81,9 @@ func (s *Source) Install(ctx context.Context, m Manifest) (Installed, error) {
 	return s.InstallThen(ctx, m, nil)
 }
 
+// Size is how many bytes the executable of m for this platform holds, 0 for none.
+func (s *Source) Size(m Manifest) int64 { return m.Platforms[s.platform].Size }
+
 // InstallThen is Install that also runs then, when not nil, on the version
 // in place before it lets go of the install lock: whoever deletes from the
 // versions folder works under that lock, so nothing deletes the version
@@ -91,7 +94,7 @@ func (s *Source) InstallThen(ctx context.Context, m Manifest, then func(Installe
 	if err != nil {
 		return Installed{}, err
 	}
-	unlock, err := s.lockWithin(ctx)
+	unlock, err := s.LockWithin(ctx)
 	if err != nil {
 		return Installed{}, err
 	}
@@ -169,10 +172,10 @@ func (s *Source) lock() (func(), error) {
 	return lockVersions(s.layout)
 }
 
-// lockWithin is lock tried again for up to the lock wait, on the real clock:
+// LockWithin is lock tried again for up to the lock wait, on the real clock:
 // what it waits for is another goroutine or process. Whoever deletes takes
 // the lock without waiting, so it gives way to a download.
-func (s *Source) lockWithin(ctx context.Context) (func(), error) {
+func (s *Source) LockWithin(ctx context.Context) (func(), error) {
 	rc := clock.Real()
 	deadline := rc.Now().Add(s.lockWait)
 	for {
