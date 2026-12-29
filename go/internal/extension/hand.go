@@ -32,6 +32,8 @@ type Handing struct {
 	Form  func(number int) ([]byte, error)
 	// Item are the variables that tell of an item (Run.Item).
 	Item map[string]string
+	// Words are the first words of nestbox's own commands: one that has such a name rests.
+	Words []string
 	// Log gets what is wrong and is no part of the outcome; it may be nil.
 	Log *logx.Logger
 }
@@ -66,7 +68,7 @@ func OutcomeOf(said ack.Said) Outcome {
 // program run with environ, and says how that ended.
 func (h Handing) Do(ctx context.Context, lay layout.Layout, row func(name string) (Row, bool), version string, clk clock.Clock, environ []string) Outcome {
 	host := manifest.ThisHost(version)
-	host.LookPath = manifest.LookPathIn(environ)
+	host.LookPath, host.Words = manifest.LookPathIn(environ), h.Words
 	r, there := row(h.Extension)
 	if !there {
 		return Outcome{Later, "it is not installed"}

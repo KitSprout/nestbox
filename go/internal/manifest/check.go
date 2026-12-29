@@ -23,7 +23,14 @@ type Host struct {
 	// MaxBodyKB is the host's messaging.max_body_kb, above which an inbox
 	// extension's own limit may not be; 0: no limit, or not known.
 	MaxBodyKB int
+	// Words are the first words of nestbox's own commands, which no extension's name
+	// may be; nil where that is not looked at.
+	Words []string
 }
+
+// NameTaken is why an extension that has the name of a command of nestbox's own cannot
+// be used.
+const NameTaken = "nestbox has a command of this name"
 
 // ThisHost is the host of this process.
 func ThisHost(version string) Host {

@@ -39,6 +39,7 @@ func (*Module) Name() string { return Name }
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("extensions", "Extensions: programs of their own that add commands to nestbox.")
 	d.ServiceKind(extension.KindOfService)
+	d.Code(codeNameClash)
 	tables.Declare(d)
 	requests.Declare(d)
 	changes.Declare(d)
@@ -212,6 +213,7 @@ func (m *Module) Start(c core.Core) error {
 	b.settle()
 	b.proveAll()
 	newToolLists(c, b)
+	newNames(c, b)
 	answers := requests.Start(c, asking{b})
 	b.health = newHealth(c, b)
 	b.channels = channel.New(c, connected{b, answers})

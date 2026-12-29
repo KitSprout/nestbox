@@ -92,6 +92,8 @@ type services struct {
 	channels *channel.Channels
 	// looking is the look that is due (lookSoon).
 	looking *core.Timer
+	// resting is the next one at those whose services rest (watch).
+	resting *core.Timer
 	// waits are who waits for an extension that may not be run now (whenOpen).
 	waits map[string][]*waiter
 }
@@ -134,6 +136,32 @@ func (s *services) look() {
 	s.want = want
 	s.hold(holds)
 	s.c.Services().InvalidateSpecs()
+	s.watch()
+}
+
+// restLook is how often the folders are read again of extensions whose services rest for
+// what stands in their manifests: their author corrects it, and tells nobody.
+const restLook = 30 * time.Second
+
+// watch has them read again.
+func (s *services) watch() {
+	resting := slices.DeleteFunc(sortedKeys(s.want), func(name string) bool {
+		x := s.book.of(name)
+		return s.want[name].held != holdNotRun || x == nil || x.Record.Source.Kind != extension.FromFolder
+	})
+	if s.resting != nil || len(resting) == 0 {
+		return
+	}
+	s.resting = s.c.At(s.c.Now().Add(restLook), core.Act, "extensions.rest_look", func() {
+		s.resting = nil
+		s.book.readNow()
+		for _, name := range resting {
+			if x := s.book.of(name); x != nil && !x.Rests {
+				s.book.Changed(name)
+			}
+		}
+		s.watch()
+	})
 }
 
 // lookSoon reads the extensions again and looks at them after the current message.

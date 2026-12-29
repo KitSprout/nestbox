@@ -311,8 +311,13 @@ func TestEveryProblemIsToldAtOnce(t *testing.T) {
 		!strings.Contains(me.Problems[1], "report has no run") || !strings.Contains(me.Problems[2], "fetch needs messages.send") {
 		t.Errorf("%v", err)
 	}
-	if _, err = Parse([]byte(extdir.Head("notes", "1.0.0", "b")+`, "zebra": 1}`), "0.5.0"); !errors.As(err, &me) || me.Rests {
+	if _, err = Parse([]byte(extdir.Head("notes", "1.0.0", "b")+`, "docs": 1}`), "0.5.0"); !errors.As(err, &me) || me.Rests {
 		t.Errorf("interface 1: %+v", me)
+	}
+	for _, more := range []string{`, "zebra": 1`, `, "needs": {"nestbox": "0.6.0"}`} {
+		if _, err = Parse([]byte(extdir.Head("notes", "1.0.0", "b")+more+`}`), "0.5.0"); !errors.As(err, &me) || !me.Rests {
+			t.Errorf("interface 1 for a newer nestbox%s: %+v", more, me)
+		}
 	}
 	if _, err = Parse([]byte(`{"interface": 7}`), "0.5.0"); !errors.As(err, &me) || !me.Rests {
 		t.Errorf("one that is not served: %+v", me)

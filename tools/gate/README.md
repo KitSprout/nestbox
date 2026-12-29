@@ -7,12 +7,17 @@ code is 0 only when every step passed. It is a Go program in its own module; run
 cd tools/gate
 go run . all             # every step on the whole tree
 go run . all --linux     # the same, then every step again in a golang:1.27.5 container
+go run . all --no-race   # every step without the tests with race, which GitHub Actions runs for each pull request
 go run . auto [<base>]   # every step, with only the tests the change since the merge base with <base> (default main, else origin/main) selects
 go run . <step>          # one step on the whole tree: build, imports, time, definitions, logging, text, tests
 go run . fixed           # no check: prints the program's fixed values, one a line
+go run . goargs <run>    # no check: prints the arguments of go test for a run, race or integration; GitHub Actions uses them
 ```
 
-Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
+Exit codes: 0 every step passed; 1 a step failed; 2 usage or setup error; 3 nothing failed but time budgets; 4 only the
+tests failed, and the host was short of free disk (under 2 GB) or memory (under 1 GB) while they ran. For 3, 4 and
+`--no-race` the last line says so too. `go run` itself ends with 1 whatever the program's code is, so a script that asks
+for the code builds the gate first: `go build -o ../../build/gate/gate . && ../../build/gate/gate all`.
 
 ## Steps
 
@@ -316,11 +321,29 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   - a package's time runs from the first event its test binary produces to the package's result, so neither building
     the binary nor the system's start of it (on macOS a first-launch check that grows with the machine's load) counts
     against it; when the events carry no timestamps, it is the time `go test` reports;
-  - a top-level test's time is the time the test binary reports for it;
+  - a top-level test's time is the time the test binary reports for it, and with it, where its cases run side by side,
+    the time from the begin of the first to the end of the last, which that report leaves out. Cases wait for a turn beside those of other tests, and that counts too;
   - the total is the packages' times added up, so compiling and linking do not count, and packages that ran in
     parallel count in full;
   - the race run sets `GORACE=atexit_sleep_ms=0`, so the race runtime's one-second sleep before a test binary exits is
     not counted (a race found during a test fails that test before then).
+
+  The race run leaves two packages unwatched, `modernc.org/sqlite/lib` and `modernc.org/libc` (`goargs.go`): SQLite and
+  its C library, translated from C, which take most of its time. The driver above them stays watched, so a buffer that
+  the program changes while a query reads it is found; a test of the gate plants such a race. What is lost is a race
+  whose other side lies inside those two, and Go's pointer checks in them. The detector does not see their locks either, so a report whose stack ends in
+  the driver is run again without the two flags before anybody looks for the fault:
+  `cd go && go test -race -count=1 <package>`.
+
+  The integration layer runs 12 scenarios side by side whatever the number of processors, since they mostly wait for
+  processes.
+
+  A test marked slow that took less than a third of the time every test may take is named in a warning: its mark can go.
+
+  A package's test binary may run 180 s, with race 600 s, before `go test` ends it and shows every goroutine; that is for
+  a test that hangs, and no budget.
+
+  The random comparison in `sessions/tokens` runs 10 of its 40 seeds; before a release `NESTBOX_ALL_SEEDS=1` runs all.
 
   The output also shows the wall time of each run, building included.
 
@@ -338,25 +361,30 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   failed test, or at `go test`'s time limit, is shown with the first lines of its panic, which name the tests that ran
   then; all it wrote, every goroutine among it, is kept in `build/gate/<package>-<run>.txt`.
 
+  While the tests run, the host's free disk (where the repository, the temporary folder and Go's build cache lie) and
+  memory are looked at every two seconds. When only tests failed and the least that was seen is below the limits above,
+  the last line says what was short, and the run says nothing about the change: make room and run it again.
+
   In the Linux container the budgets are reported, not enforced.
 
 ## Selection (`gate auto`)
 
 The changed files are those that differ from the merge base with `<base>`, committed or not, and untracked files.
 
-- `go/go.mod` or `go/go.sum` changed: every package, with race.
+- `go/go.mod` or `go/go.sum` changed: every package, with race, and the gate's own tests, since the race run names packages
+  of a dependency.
 - Only test files changed: their packages, with race. A file under a package's `testdata` counts as a test file of
   that package; any other file under `go/` (an embedded file, say) counts as a file of the package of the nearest
   folder above it.
 - Otherwise: the changed packages and every package whose code or tests depend on them; race on the changed packages,
   and on the core's packages when the core or a foundation package changed.
-- The gate's own files changed: the gate's own tests.
+- The gate's own files changed, or `.github/workflows/ci.yml`, which its tests read: the gate's own tests.
 
 The build, imports, time, definitions, logging and text steps always cover the whole tree; they take seconds.
 
 ## The Linux run
 
-`--linux` runs `go run . all --no-budgets` in the `golang:1.27.5` container (git, perl and a C compiler for race are in
+`--linux` runs `go run . all --no-budgets` (with `--no-race` when that was given) in the `golang:1.27.5` container (git, perl and a C compiler for race are in
 the image) over the repository mounted read-only (from a git worktree, the main checkout's git folder is mounted
 read-only as well, at its own path, so git works inside); the volumes `nestbox-gate-gomod` and `nestbox-gate-gocache` keep the
 module and build caches between runs. Docker must be running.
