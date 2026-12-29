@@ -21,6 +21,10 @@ func TestTheUserIsAskedInAnIdleSessionAndTheAnswerBringsTheMessageIn(t *testing.
 	m, records, session := sessionHostShaped(t, func(c *fakeclaude.Session) { c.IDs, c.Hooks, c.Turns, c.Lines = true, true, true, true },
 		nil, "NESTBOX_TEST_INBOX_DROP="+drop, "NESTBOX_TEST_QUESTION_AFTER=2s")
 	m.waitEntryOnline("online", isOnline)
+	// The service can be online before its session has said that it began.
+	if !within(onlinePatience, func() bool { return strings.Contains(m.command("sessions", "--json").stdout, `entry/1"`) }) {
+		t.Fatalf("the entry has no session: %s", m.command("sessions", "--json"))
+	}
 	m.confirmAtTerminal("settings", "set", "entry.deliver", `[{way = "ask_first", session = "entry/1"}]`)
 	srv := m.services(records)
 	dir := filepath.Join(session, strconv.Itoa(srv[len(srv)-1].PID))
