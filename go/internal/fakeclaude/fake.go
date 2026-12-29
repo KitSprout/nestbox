@@ -58,6 +58,8 @@ func CheckOutput(args ...string) []byte {
 		return []byte(claudeHelpText)
 	case "daemon --help":
 		return []byte(fill("daemon_help") + "\n")
+	case "plugin --help":
+		return []byte(fill("plugin_help") + "\n")
 	case "workspace-trust --json --trust-only":
 		return []byte(fill("trust_answer", "dir", "/srv/web"))
 	case "auth status --text":
@@ -121,6 +123,8 @@ type Control struct {
 	// and changes nothing; PluginError is then its line on standard error.
 	PluginExit  int    `json:"plugin_exit,omitempty"`
 	PluginError string `json:"plugin_error,omitempty"`
+	// Plugins has the plugin commands change the user settings, as Plugin does.
+	Plugins bool `json:"plugins,omitempty"`
 	// Hang names the commands that never answer: "version", "help",
 	// "auth", "login", "usage". The fake waits until it is killed.
 	Hang []string `json:"hang,omitempty"`
@@ -305,11 +309,20 @@ func Main() {
 	case args[0] == "workspace-trust" && c.Trust != "":
 		begin(c, "workspace-trust", args, "")
 		fmt.Println(c.Trust)
+	case args[0] == "plugin" && has(args, "--help"):
+		begin(c, "plugin-help", args, "")
+		fmt.Println(fill("plugin_help"))
 	case args[0] == "plugin":
 		begin(c, "plugin", args, "")
 		if c.PluginExit != 0 {
 			fmt.Fprintln(os.Stderr, c.PluginError)
 			os.Exit(c.PluginExit)
+		}
+		if c.Plugins {
+			if err := Plugin(filepath.Join(configDir(), "settings.json"), args[1:]...); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
 		}
 	case args[0] == "remote-control":
 		begin(c, "service", args, "")

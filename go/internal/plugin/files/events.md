@@ -281,7 +281,7 @@ A usage read ran a model turn or cost something, so reading stopped; it resumes 
 
 ### `version_switch_delayed`
 
-A folder has been busy so long that its switch to a new Claude Code version or to the new nestbox plugin still waits; it closes once switched. nestbox restart \<name> alone waits for the folder to be idle again, so use --now when the work can stop.
+A folder has been busy so long that its switch to a new Claude Code version or to the plugin of a new nestbox version still waits; it closes once switched. nestbox restart \<name> alone waits for the folder to be idle again, so use --now when the work can stop.
 
 - Message: `Busy, so its switch to Claude Code <version> waits: if its work can stop, run 'nestbox restart <folder> --now' to switch now.`
 - Message: `Busy, so its restart onto the new nestbox version waits: if its work can stop, run 'nestbox restart <folder> --now' to switch now.`

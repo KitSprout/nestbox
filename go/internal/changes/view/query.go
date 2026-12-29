@@ -226,7 +226,7 @@ func (rd *Reader) overview() (Shown, error) {
 			if k.Reserved() != "" || k.Scope() != decl.Host {
 				continue
 			}
-			v := nestboxValue(k, set, "")
+			v := rd.nestboxValue(k, set, "")
 			v.Note = rd.noteOf(k.Name())
 			out.Nestbox = append(out.Nestbox, v)
 		}
@@ -237,12 +237,24 @@ func (rd *Reader) overview() (Shown, error) {
 		return out, err
 	}
 	out.Folders = rows
+	if _, err := ccsettings.ReadHandPlugin(rd.c.Layout().UserSettings()); err != nil {
+		out.Warnings = append(out.Warnings, values.Home(rd.c.Layout().UserSettings())+" cannot be read, so whether "+values.KeyByHand+" is on is not known")
+	}
 	return out, nil
 }
 
 // nestboxValue is a key's value, for a folder key that of the folder short.
-func nestboxValue(k decl.Key, set *settings.Set, short string) NestboxValue {
+func (rd *Reader) nestboxValue(k decl.Key, set *settings.Set, short string) NestboxValue {
 	v := NestboxValue{Key: k.Name(), Value: values.Text(k, set, short), Scope: k.Scope().String()}
+	if k.Name() == values.KeyByHand { // its value is Claude Code's
+		switch h, err := ccsettings.ReadHandPlugin(rd.c.Layout().UserSettings()); {
+		case err != nil:
+			v.Value, v.Set, v.Level = settings.Quoted(unknownWord), true, ccsettings.User.String()
+		case h.Plugin.Present:
+			v.Value, v.Set, v.Level = settings.Quoted(values.ByHand(h)), true, ccsettings.User.String()
+		}
+		return v
+	}
 	if at := writtenAt(k, set, short); at != nil {
 		v.Set, v.Level = true, at[0]
 	}
@@ -284,7 +296,7 @@ func (rd *Reader) shown(short string, effective bool) (Shown, error) {
 			default:
 				continue
 			}
-			out.Nestbox = append(out.Nestbox, nestboxValue(k, set, in))
+			out.Nestbox = append(out.Nestbox, rd.nestboxValue(k, set, in))
 		}
 	}
 	slices.SortFunc(out.Nestbox, func(x, y NestboxValue) int { return strings.Compare(x.Key, y.Key) })

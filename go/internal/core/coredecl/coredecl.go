@@ -315,7 +315,7 @@ var commands = []decl.Command{
 			"on trial, and first takes a newer Claude Code into use where the version needs one, at once and also without `--now`. An " +
 			"update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a " +
 			"new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under " +
-			"way, `install` is refused with exit code 1, and `autostart on`, `autostart off`, `plugin full`, `plugin off` and the " +
+			"way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the " +
 			"commands that change extensions with exit code 4; `uninstall` waits for its end.\n\n" +
 			"As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the " +
 			"folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure, or `cancelled`.",

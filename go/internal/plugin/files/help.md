@@ -2,7 +2,7 @@
 
 nestbox keeps a Claude Code Remote Control service running for each folder on this host, and starts the
 sessions opened from the phone or the web in that folder. This session runs in one of those services, or was
-opened by hand with `nestbox plugin full` on: then it has the tools alone. In a listed folder it acts as that folder,
+opened by hand while the setting `plugin.by_hand` is on: then it has the tools alone. In a listed folder it acts as that folder,
 though it changes no settings; outside the listed folders it can only query, and every other tool is refused.
 
 ## What can be done from this session

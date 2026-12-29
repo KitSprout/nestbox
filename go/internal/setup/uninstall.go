@@ -62,9 +62,8 @@ type uninstallPlan struct {
 	actions    []uninstallAction
 	// what is what the two sentences say apart from the number of services.
 	what string
-	// hand are the commands with which a purge turns nestbox's plugin off in
-	// sessions opened by hand.
-	hand [][]string
+	// hand says that a purge takes nestbox's plugin out of sessions opened by hand.
+	hand bool
 	// places are those that links of the data location lead to, which a purge
 	// leaves as they are; stays says so, a line for each.
 	places []purging.Place
@@ -98,7 +97,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 	if err := notAnotherInstalls(ctx, cfg, toActOnThis); err != nil {
 		return err
 	}
-	var hand [][]string
+	hand := false
 	var purgeSince time.Time
 	for confirmed, gaveUp := "", false; ; {
 		// The records are closed while a question stands and while a switch is
@@ -269,54 +268,63 @@ func (st *state) confirm(ctx context.Context, question string) (yes bool, err er
 	return err == nil && (answer == "y" || answer == "yes"), nil
 }
 
-// askHandPlugin asks whether sessions opened by hand stop loading nestbox's
-// plugin, where they do load it: the user's Claude Code settings are theirs and
-// are not changed silently. It returns the commands that do it, none on a no.
-func (st *state) askHandPlugin(ctx context.Context) ([][]string, error) {
-	off := st.handPluginOff()
-	if off == nil {
-		return nil, nil
+// askHandPlugin asks whether nestbox's plugin goes from sessions opened by hand, where
+// they have it: the user's Claude Code settings are theirs and are not changed silently.
+func (st *state) askHandPlugin(ctx context.Context) (yes bool, err error) {
+	if !st.handPlugin().On() {
+		return false, nil
 	}
-	yes, err := st.confirm(ctx, fmt.Sprintf("Sessions you open yourself load nestbox's plugin; its tools then fail in every such session. "+
-		"Turn that off too (claude plugin marketplace remove %s)? [y/N] ", ccsettings.HandMarket))
-	if err != nil || !yes {
-		return nil, err
-	}
-	return off, nil
+	return st.confirm(ctx, "Without nestbox its tools answer with an error in sessions opened by hand, until it is installed again.\n"+
+		"Also remove nestbox's tools from sessions opened by hand? [y/N] ")
 }
 
-// handPluginOff are the commands that turn nestbox's plugin off in the sessions
-// that the user opens, none where it is off.
-func (st *state) handPluginOff() [][]string {
+// handPlugin is what the user settings say of nestbox's plugin in the sessions that the
+// user opens; nothing where they cannot be read, which handUnread says.
+func (st *state) handPlugin() ccsettings.HandPlugin {
+	hand, err := ccsettings.ReadHandPlugin(st.cfg.Layout.UserSettings())
+	st.handUnread = err
+	return hand
+}
+
+// removeHandPlugin takes the plugin out by Claude Code's own commands. Ctrl+C does not
+// come between them: half of it would stay in the user's settings.
+func (st *state) removeHandPlugin(ctx context.Context) error {
+	if ok, err := claudeInPlace(ctx, st); err != nil || !ok {
+		if err == nil {
+			err = errors.New("nestbox has no Claude Code of its own yet")
+		}
+		return err
+	}
+	c, err := st.cfg.Claude(st.claudeExe, st.cfg.claudeEnv())
+	if err != nil {
+		return err
+	}
 	lay := st.cfg.Layout
-	hand, err := ccsettings.ReadHandPlugin(lay.UserSettings())
-	if st.handUnread = err; err != nil || !hand.Registered && !hand.On {
-		return nil
-	}
-	return handPluginCommands(lay.PluginMarket(), false, hand)
+	_, err = ccsettings.HandPluginChange{UserSettings: lay.UserSettings(), Market: lay.PluginMarket(), Run: c.Plugin}.
+		Apply(context.WithoutCancel(ctx), ccsettings.HandPlugin{})
+	return err
 }
 
-// uninstall carries out the plan that was confirmed. hand are the commands that
-// take the plugin out of sessions opened by hand; they run before anything of
-// nestbox goes.
-func (st *state) uninstall(ctx context.Context, plan uninstallPlan, hand [][]string) error {
+// uninstall carries out the plan that was confirmed. hand: the plugin goes from sessions
+// opened by hand, before anything of nestbox does.
+func (st *state) uninstall(ctx context.Context, plan uninstallPlan, hand bool) error {
 	if st.recordsGone {
 		fmt.Fprintf(st.warn, "warning: the records of what install wrote cannot be read, so these may remain in %s: the Remote Control consent and the entry folder's trust\n",
 			st.tilde(st.cfg.Layout.GlobalConfig()))
 	}
-	if st.handUnread != nil && st.removal.Purge {
-		fmt.Fprintf(st.warn, "warning: %v, so nestbox's plugin may stay on in the sessions you open yourself; run 'claude plugin marketplace remove %s' to turn it off\n",
+	if st.handUnread != nil {
+		fmt.Fprintf(st.warn, "warning: %v, so nestbox's tools may stay in sessions opened by hand; run 'claude plugin marketplace remove %s' to remove them\n",
 			st.handUnread, ccsettings.HandMarket)
 	}
 	var failed []string
-	if len(hand) > 0 {
+	if hand {
 		done, err := st.openConfirmed(plan)
 		if err != nil {
 			return err
 		}
-		if err := st.runHandPlugin(ctx, hand); err != nil {
-			fmt.Fprintf(st.warn, "warning: turn off nestbox's plugin in sessions opened by hand: %v\n", err)
-			failed = append(failed, "turn off nestbox's plugin in sessions opened by hand")
+		if err := st.removeHandPlugin(ctx); err != nil {
+			fmt.Fprintf(st.warn, "warning: remove nestbox's tools from sessions opened by hand: %v\n", err)
+			failed = append(failed, "remove nestbox's tools from sessions opened by hand")
 		}
 		done()
 	}
@@ -467,8 +475,8 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 	plan := uninstallPlan{kept: "Kept: your data (" + st.tilde(lay.Data) + "), " + keptRest}
 	deletes := ""
 	if opt.Purge {
-		// What the plugin runs goes too: it is turned off without a question.
-		plan.hand = st.handPluginOff()
+		// What the plugin runs goes too: it is taken out without a question.
+		plan.hand = st.handPlugin().Any()
 		data := st.tilde(lay.Data)
 		plan.places = purging.Places(lay)
 		plan.stays = purging.Says(plan.places, lay.Home)
@@ -551,8 +559,8 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		}
 		services = max(services, folders)
 	}
-	plan.does = uninstallSentence(services, removes, bootOff, plan.hand != nil, deletes)
-	plan.what = uninstallSentence(0, removes, bootOff, plan.hand != nil, deletes) + plan.kept + plan.stays
+	plan.does = uninstallSentence(services, removes, bootOff, plan.hand, deletes)
+	plan.what = uninstallSentence(0, removes, bootOff, plan.hand, deletes) + plan.kept + plan.stays
 	plan.actions = acts
 	return plan, nil
 }
@@ -585,7 +593,7 @@ func uninstallSentence(services int, removes []string, bootOff, handOff bool, de
 		parts = append(parts, "turns off start at boot (asks for the administrator password)")
 	}
 	if handOff {
-		parts = append(parts, "turns nestbox's plugin off in the sessions you open yourself")
+		parts = append(parts, "removes nestbox's tools from sessions opened by hand")
 	}
 	head := "Uninstall nestbox: "
 	if deletes != "" {

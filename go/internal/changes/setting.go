@@ -115,6 +115,9 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 	if err := sc.Check(terminal); err != nil {
 		return change.Plan{}, err
 	}
+	if t.key.Name() == values.KeyByHand {
+		return m.planByHand(r, sc)
+	}
 	cur := m.c.Settings()
 	text, done, err := sc.TextOf(t.key, values.Text(t.key, cur, t.folder))
 	if errors.Is(err, settings.ErrNoItem) && r.RevertOf != "" {
@@ -481,6 +484,10 @@ func (m *Module) applySetting(a *change.Applying) {
 		a.Refuse(err)
 		return
 	}
+	if t.key.Name() == values.KeyByHand {
+		m.applyByHand(a, sc)
+		return
+	}
 	before := m.c.Settings()
 	text := ""
 	switch {
@@ -571,6 +578,9 @@ func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
 	known := r.Details != "" && strings.Contains(r.Details, `"own"`) && json.Unmarshal([]byte(r.Details), &d) == nil
 	if known {
 		own = d.Own
+	}
+	if d.Hand != nil {
+		return json.Marshal(revertByHand(*d.Hand))
 	}
 	if sc.ByItems() && byItem(r) {
 		if r.Old == r.New {

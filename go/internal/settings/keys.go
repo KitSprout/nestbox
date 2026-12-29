@@ -112,6 +112,17 @@ func Effect(e decl.Effect) Option { return func(b *base) { b.effect = e } }
 // Reserved marks a key that is declared and has no effect, with the reason.
 func Reserved(why string) Option { return func(b *base) { b.reserved = why } }
 
+// KeptElsewhere marks a key whose value has a place of its own, in none of nestbox's
+// files: a file that holds it is refused, naming the command that sets it. What reads
+// its value here gets the default; the module that knows the place gives it.
+func KeptElsewhere() Option { return func(b *base) { b.elsewhere = true } }
+
+// Elsewhere says that a key's value is kept in none of nestbox's files.
+func Elsewhere(k decl.Key) bool {
+	s, ok := k.(setting)
+	return ok && s.keptElsewhere()
+}
+
 // Required marks a key every entry must set (a folder's short name, path).
 func Required() Option { return func(b *base) { b.required = true } }
 
@@ -205,6 +216,7 @@ type base struct {
 	confirm                      decl.Confirm
 	effect                       decl.Effect
 	offAllowed, required         bool
+	elsewhere                    bool
 	inner                        reflect.Type // the type the checks see
 	checks                       []func(any) error
 }
@@ -465,11 +477,13 @@ type setting interface {
 	decl.Key
 	path() string
 	isRequired() bool
+	keptElsewhere() bool
 	// canonical checks a raw value and gives its TOML text.
 	canonical(raw any) (string, error)
 }
 
-func (b *base) isRequired() bool { return b.required }
+func (b *base) isRequired() bool    { return b.required }
+func (b *base) keptElsewhere() bool { return b.elsewhere }
 
 func (k *Key[T]) canonical(raw any) (string, error) {
 	v, err := k.decode(raw)

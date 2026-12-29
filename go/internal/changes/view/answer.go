@@ -22,7 +22,7 @@ type Answered struct {
 type Setting struct {
 	Key   string          `json:"key" doc:"the key"`
 	Value json.RawMessage `json:"value" doc:"its value in effect, the default when no file sets it; null when it has none" is:"any or null"`
-	Level string          `json:"level" doc:"where the value is from: default, host, folder, entry or rules"`
+	Level string          `json:"level" doc:"where the value is from: default, host, folder, entry or rules; user for plugin.by_hand, which Claude Code's user settings hold"`
 }
 
 // NoEffect is a setting whose value does not take effect.

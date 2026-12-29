@@ -267,7 +267,6 @@ func capTable() []capForm {
 			failing([]int{1}, "extensions", "check", "."), failing([]int{1}, "extensions", "check", ".", "--json"),
 			failing([]int{2}, "extensions", "check")})},
 		{name: "version", runs: join(both("version"))},
-		{name: "plugin", runs: join(both("plugin"))},
 		{name: "backup", runs: levels("backup")},
 
 		// Forms that change the host, in an order that keeps each one's
@@ -302,6 +301,9 @@ func capTable() []capForm {
 			term("settings", "set", "--claude", "shared", "--folder", "web", "permissions.allow", "--drop", `"Bash(ls)"`),
 			term("settings", "set", "--claude", "entry", "outputStyle", `"concise"`),
 			term("settings", "set", "--claude", "user", "cleanupPeriodDays", "--remove", "--json"),
+			term("settings", "set", "plugin.by_hand", "on"),
+			termExit([]int{exitUsage}, "settings", "set", "plugin.by_hand", "on"),
+			term("settings", "set", "plugin.by_hand", "off", "--json"),
 			failing([]int{exitNotHere}, "settings", "set", "--claude", "user", "model", `"opus"`)}},
 		{name: "changes confirm", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"changes", "confirm", s.chgConfirm} }, onTerm),
@@ -360,8 +362,6 @@ func capTable() []capForm {
 		{name: "install", setup: setupTest},
 		{name: "autostart on", setup: setupTest},
 		{name: "autostart off", setup: setupTest},
-		{name: "plugin full", setup: setupTest},
-		{name: "plugin off", setup: setupTest},
 		{name: "uninstall", setup: setupTest},
 	}
 }

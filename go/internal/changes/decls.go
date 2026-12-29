@@ -228,7 +228,7 @@ var limits = []decl.Limit{
 // Declare lists the module's declarations.
 func (m *Module) Declare(d *decl.Decl) {
 	d.Noun("settings", "nestbox settings, start options and Claude Code settings.")
-	d.Key(keyBlacklistSettings)
+	d.Key(keyBlacklistSettings, keyByHand)
 	d.Code(codeRolledBack, codeConfigInvalid)
 	d.Op(ops...)
 	d.ChangeKind(changeKinds...)

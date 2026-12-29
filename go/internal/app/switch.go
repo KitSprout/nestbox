@@ -320,6 +320,7 @@ func (s *switching) convert(ctx context.Context, j *switchlog.Journal) error {
 	if err := s.point("recording"); err != nil {
 		return err
 	}
+	c.lines = append(c.lines, handNote(s.lay, j.From)...)
 	if err := switchlog.WriteRecord(s.lay, s.clk, j.ID, s.version, c.lines); err != nil {
 		return fmt.Errorf("recording what was converted: %w", err)
 	}

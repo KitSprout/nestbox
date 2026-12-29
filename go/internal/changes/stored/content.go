@@ -120,6 +120,8 @@ type Part struct {
 	// change undone set.
 	Any bool            `json:"any,omitempty" set:"nestbox"`
 	Set json.RawMessage `json:"set,omitempty" set:"nestbox"`
+	// Back is as that of Setting.
+	Back *ccsettings.HandPlugin `json:"back,omitempty" set:"nestbox"`
 }
 
 // TextIn is the text that a JSON value holds, or the value as it is written where
@@ -140,7 +142,7 @@ func InJSON(text string) json.RawMessage {
 
 // Setting is the part as a change of one nestbox setting.
 func (p Part) Setting() Setting {
-	return Setting{Key: p.Key, Folder: p.Folder, Value: TextIn(p.Value), Remove: p.Remove, Add: p.Add, Drop: p.Drop}
+	return Setting{Key: p.Key, Folder: p.Folder, Value: TextIn(p.Value), Remove: p.Remove, Add: p.Add, Drop: p.Drop, Back: p.Back}
 }
 
 // Claude is the part as a change of one Claude Code setting. Among several the
@@ -175,6 +177,9 @@ type Setting struct {
 	Add    decl.Items `json:"add,omitempty" doc:"what to add to a list" is:"an item, or a list of several"`
 	Drop   decl.Items `json:"drop,omitempty" doc:"what to take out of a list" is:"an item, or a list of several"`
 	Now    bool       `json:"now,omitempty" doc:"restart the service at once for a start option, not when it is idle"`
+	// Back is set for the revert of a change of plugin.by_hand: what Claude Code's user
+	// settings held.
+	Back *ccsettings.HandPlugin `json:"back,omitempty" set:"nestbox"`
 }
 
 // PutBack is the change of a setting to the TOML text it had, "" for none.

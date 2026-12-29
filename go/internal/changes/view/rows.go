@@ -34,7 +34,7 @@ const unknownWord = "unknown"
 // values; other host keys follow only when set to another value than
 // their default.
 var hostKeys = []string{"host_name", "update.claude", "update.nestbox", "backup.destination", "usage.record",
-	"protect.files"}
+	"protect.files", values.KeyByHand}
 
 // FolderRow is one folder of the overview: the values in effect for a new
 // session of its service, read at the request. An empty text is a value

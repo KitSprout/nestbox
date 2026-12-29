@@ -5,6 +5,7 @@ update.nestbox      = auto
 backup.destination  = -
 usage.record        = true
 protect.files       = true
+plugin.by_hand      = off
 
 FOLDER   PERMISSION MODE  SANDBOX  MODEL   SUBSCRIBE  MESSAGING  INBOUND
 entry    default          off      opus    -          host       -
