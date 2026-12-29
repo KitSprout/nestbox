@@ -16,6 +16,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
+	"nestbox/internal/core/records"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/handover"
@@ -33,16 +34,12 @@ import (
 //nestbox:fixed outgoing_expiry
 const outgoingExpiry = 7 * 24 * time.Hour
 
-// namesOf are the names a from can give a source by.
-func namesOf(s Source) []string {
-	return slices.DeleteFunc([]string{s.Folder, s.Address, s.ID}, func(n string) bool { return n == "" })
-}
-
-// forExtension checks a message for the extension name: whether it takes it.
+// forExtension checks a message for the extension name on a host with the names hosts:
+// whether it takes it.
 // A reply to a message of its own is always let through, and kept as read
 // where it takes none.
-func forExtension(tx *store.Tx, d *Draft, name string, s extension.Sending) (taken bool, refusal *Refusal) {
-	_, matches := manifest.TakeFor(s.Subscribe, d.Kind, namesOf(d.Source), d.Labels)
+func forExtension(tx *store.Tx, hosts []string, d *Draft, name string, s extension.Sending) (taken bool, refusal *Refusal) {
+	_, matches := manifest.TakeFor(s.Subscribe, d.Kind, parties.NamesOf(hosts, d.Source), d.Labels)
 	if d.Kind == KindReply {
 		if orig, err := stored.Get(tx, d.ReplyTo); err == nil && orig.Source.Type == SourceExtension && orig.Source.ID == name {
 			return matches, nil
@@ -148,7 +145,7 @@ func receiver(r stored.Record) (string, bool) {
 	return "", false
 }
 
-func (itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
+func (s itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 	r, err := stored.Get(tx, id)
 	if errors.Is(err, stored.ErrNoMessage) || err == nil && r.HasEnded() {
 		return handover.Task{}, false, nil
@@ -157,7 +154,7 @@ func (itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 		return handover.Task{}, false, err
 	}
 	name, _ := receiver(r)
-	t := handover.Task{ID: r.ID, Extension: name, Kind: r.Kind, Senders: namesOf(r.Source), Labels: r.Labels,
+	t := handover.Task{ID: r.ID, Extension: name, Kind: r.Kind, Senders: parties.NamesOf(records.Hosts(s.m.c, tx), r.Source), Labels: r.Labels,
 		Form: handover.Form{Schema: handover.FormSchema, ID: r.ID, Kind: r.Kind, At: r.CreatedAt.UTC(), Text: r.Body, ReplyTo: r.ReplyTo}}
 	switch r.Kind {
 	case KindState:

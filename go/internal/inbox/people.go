@@ -191,11 +191,11 @@ func (m *Module) otherHostRefusal(to string) *Refusal {
 
 // mayWritePerson says why the draft's sender may not write to a person
 // through the extension x; nil when it may.
-func mayWritePerson(d *Draft, x extension.InboxExtension) *Refusal {
+func mayWritePerson(hosts []string, d *Draft, x extension.InboxExtension) *Refusal {
 	if d.Kind == KindReply && d.ReplyTo != "" {
 		return nil
 	}
-	if why := extapi.MayWrite(x, d.To, parties.BySession(d.Source), d.Source.Folder, namesOf(d.Source), d.Labels); why != "" {
+	if why := extapi.MayWrite(x, d.To, parties.BySession(d.Source), d.Source.Folder, parties.NamesOf(hosts, d.Source), d.Labels); why != "" {
 		return &Refusal{Reason: ReasonNotAllowed, Message: why}
 	}
 	return nil

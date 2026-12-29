@@ -108,6 +108,33 @@ func WithoutHost(address string) string {
 	return address
 }
 
+// NamesOf are the names that a from can give a source by: its id, and its folder and its
+// address, those of this host with any of the host's names in front or without.
+func NamesOf(hosts []string, s form.Source) []string {
+	var out []string
+	add := func(name string) {
+		if name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	add(s.Folder)
+	add(s.Address)
+	add(s.ID)
+	if BySession(s) && s.Folder != "" {
+		short := []string{s.Folder}
+		if host, rest, ok := strings.Cut(s.Address, "/"); ok && slices.Contains(hosts, host) {
+			add(rest)
+			short = append(short, rest)
+		}
+		for _, host := range hosts {
+			for _, name := range short {
+				add(host + "/" + name)
+			}
+		}
+	}
+	return out
+}
+
 // Known is what an item can name on this host.
 func Known(c core.Core, w World) items.Known {
 	k := items.Known{Hosts: w.Hosts, Folders: w.Folders, New: true}
@@ -148,7 +175,7 @@ type Resolved struct {
 
 // Resolve reads a target as it was given: empty for none; a folder's short
 // name or <host>/<name>; the host's name; a session's id or
-// address. An address of another host is kept as given; one of this
+// address, that of this host's with the host or without. An address of another host is kept as given; one of this
 // host that names nothing is unknown.
 func Resolve(c core.Core, w World, to string) (Resolved, bool) {
 	to = strings.TrimSpace(to)
@@ -171,18 +198,13 @@ func Resolve(c core.Core, w World, to string) (Resolved, bool) {
 			return Resolved{Target: form.Target{Type: TargetHost, Address: w.Hosts[0], Folder: core.EntryFolder}}, true
 		}
 	case 2:
-		if !w.isHost(parts[0]) && w.isFolder(parts[0]) {
-			// <folder>/<n>: a session of this host, written without the host.
-			to = w.Hosts[0] + "/" + to
-			break
-		}
-		if !w.isHost(parts[0]) {
+		switch {
+		case w.isHost(parts[0]) && w.isFolder(parts[1]):
+			return Resolved{Target: form.Target{Type: TargetFolder, Address: w.Hosts[0] + "/" + parts[1], Folder: parts[1]}}, true
+		case !w.isHost(parts[0]) && !w.isFolder(parts[0]):
 			return Resolved{Target: form.Target{Type: TargetFolder, Address: to}, OtherHost: true}, true
 		}
-		if w.isFolder(parts[1]) {
-			return Resolved{Target: form.Target{Type: TargetFolder, Address: w.Hosts[0] + "/" + parts[1], Folder: parts[1]}}, true
-		}
-		return Resolved{}, false
+		// <folder>/<n>: a session of this host, written without the host.
 	case 3:
 		if !w.isHost(parts[0]) {
 			return Resolved{Target: form.Target{Type: TargetSession, Address: to}, OtherHost: true}, true
@@ -206,7 +228,7 @@ func Dispatch(c core.Core, w World, src form.Source, labels []string) (folder, w
 	list, err := rules.Parse(keyDispatch.Get(set))
 	if err == nil {
 		for i, r := range list {
-			if r.Matches(src.Folder, src.Address, src.Type == SourceNestbox, labels) && w.isFolder(r.To) {
+			if r.Matches(NamesOf(w.Hosts, src), src.Type == SourceNestbox, labels) && w.isFolder(r.To) {
 				return r.To, "rule " + itoa(i+1)
 			}
 		}

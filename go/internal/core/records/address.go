@@ -41,7 +41,7 @@ func Addresses(hosts []string, name string) []string {
 		out = append(out, host+"/"+parts[0]+"/"+parts[1])
 	}
 	if !slices.Contains(out, name) {
-		out = append(out, name) // the address of a folder whose name is a number has this form too
+		out = append(out, name) // other addresses can have this form: a folder whose name is a number, a person's target
 	}
 	return out
 }

@@ -34,7 +34,8 @@ func renamed(t *testing.T) *world {
 	return w
 }
 
-// ofRenamed are the names of the sessions of renamed, by whom they name; "" is nobody.
+// ofRenamed are names to ask with, by the id of the session that each one means; under ""
+// those that mean none.
 var ofRenamed = map[string][]string{
 	"cse_a": {"web/1", "box/web/1", "attic/web/1", "cse_a"},
 	"cse_b": {"web/2", "box/web/2", "attic/web/2", "cse_b"},
