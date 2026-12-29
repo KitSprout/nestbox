@@ -204,6 +204,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `CapabilityReader` | reader | what is known of a capability of a Claude Code version |
   | `SettingCheck` | setting part | why a value that somebody sets cannot be taken |
   | `DeliveryReader` | reader | what is set to come into a folder's sessions |
+  | `UsageLimitReader` | reader | the usage limit of the account that the readings tell of |
   | `TurnTeller` | reader | whether the user may be shown something at the end of a turn in a folder |
   | `ExtensionReader` | reader | the installed extensions, and the hand-over of an item or a report to one's program |
   | `JobsUnderWay` | jobs under way | which jobs of a module are under way that may not be cut short |

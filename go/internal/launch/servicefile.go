@@ -27,7 +27,7 @@ type fileInput struct {
 	block   map[string]string // nestbox's variables, for the env block
 	protect bool              // protect.files
 	bypass  bool              // the start mode is bypassPermissions
-	accept  bool              // lines from outside are let in, for nestbox's question
+	accept  bool              // lines from outside are let in, for those of nestbox's
 	below   string            // nestbox's executable, where something is shown below an answer; "" for nothing
 }
 
@@ -35,8 +35,8 @@ type fileInput struct {
 // and hooks on and the plugin of sessions opened by hand off (above the
 // folder's and the user's files, so they cannot change either), an allow rule for each of nestbox's tools that needs no
 // confirmation, nestbox's variables, the file protections while on, and the
-// skip of the warning prompt while the start mode is bypassPermissions, there
-// also the setting that lets nestbox's question in while it is wanted. The one hook
+// skip of the warning prompt while the start mode is bypassPermissions, and the
+// setting that lets nestbox's own line in while an item writes one. The one hook
 // it registers itself is that for each text of Claude's, only while a notice
 // stands below an answer: every other is the plugin's. The
 // keys are sorted, so the same inputs give the same bytes.

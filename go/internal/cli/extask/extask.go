@@ -550,7 +550,7 @@ func (n *asked) messages(name, row string) {
 	case comesIn:
 		about := "Manual: they wait in the inbox until they are asked for. The other ways bring in what the extension sends to a " +
 			"session; a message for a folder alone waits until an item of folder.deliver names a session. Next turn: when you next speak " +
-			"there. Automatic: as they arrive, in a turn of their own. Scheduled: together at set times, in a turn of their own. Ask " +
+			"there. Automatic: as they arrive; a session at work takes them at its next step. Scheduled: the same, together at set times. Ask " +
 			"first: the session asks you whether to bring them in."
 		about += n.modes()
 		cur := max(slices.Index(deliveries, n.a.Delivery), 0)

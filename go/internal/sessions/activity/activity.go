@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"nestbox/internal/core/question"
+	"nestbox/internal/core/turns"
 )
 
 // What a session does.
@@ -99,6 +100,8 @@ type Track struct {
 	// LineAt.
 	HeardAt time.Time `json:",omitzero"`
 	LineAt  time.Time `json:",omitzero"`
+	// Ran are its newest turns, whoever began them, with how each ended.
+	Ran turns.List `json:",omitempty"`
 	// Named is what became of the titles that hooks' answers gave.
 	Named Named `json:",omitzero"`
 	// Mode is the permission mode the newest hook that names one gave.
@@ -291,6 +294,18 @@ func Apply(s Track, sig HookSignal, now time.Time) Track {
 			s.LineAt = at
 		}
 		s.PromptAt = at
+	}
+	when := at
+	if sig.Event == "Interrupt" && s.LineAt.Equal(s.PromptAt) {
+		when = turns.Interrupts(at, s.LineAt)
+	}
+	s.Ran = s.Ran.Hook(sig.Event, when, sig.Error, sig.AgentID == "", s.PromptAt)
+	switch {
+	case sig.Event == "SessionEnd" && sig.Reason != "clear" && sig.Reason != "resume",
+		sig.Event == "SessionStart" && sig.Source != "compact": // where the end of its process was not heard
+		s.Ran = s.Ran.Leaves(at, s.Activity == Waiting)
+	case sig.Event == "Notification" && sig.NotificationType == "idle_prompt" && s.Activity != Waiting:
+		s.Ran = s.Ran.Ends(at, turns.Recorded, "", time.Time{})
 	}
 	if sig.Mode != "" {
 		s.Mode = sig.Mode
@@ -557,15 +572,32 @@ func Expire(s Track, at time.Time) Track {
 	}
 	s.set(Idle, at)
 	s.prune()
+	s.Ran = s.Ran.Ends(at, turns.Silent, "", time.Time{})
 	return s
+}
+
+// Unfinished ends a turn in which the session's process ended and that the session, which
+// runs again, has not gone on with for the turn timeout; one that waits for the user, whose
+// box stood over the stop, has not ended however long. next is when that is due.
+func Unfinished(s Track, now time.Time, turnTimeout time.Duration) (_ Track, next time.Time, ended bool) {
+	last := s.Ran.Newest()
+	if turnTimeout <= 0 || !last.Runs() || last.Left.IsZero() || last.Waited {
+		return s, time.Time{}, false
+	}
+	if next = last.Left.Add(turnTimeout); next.After(now) {
+		return s, next, false
+	}
+	s.Ran = s.Ran.Ends(now, turns.Silent, "", time.Time{})
+	return s, time.Time{}, true
 }
 
 // EndTurn ends a turn or a wait whose end the transcript copy recorded
 // (a result record; an interrupted turn or wait fires no hook at all): idle, or background while work runs. Other activities stay.
 func EndTurn(s Track, at time.Time) Track {
-	if s.Activity == Working || s.Activity == Waiting {
+	if s.Activity == Working {
 		s.set(Idle, at)
 		s.settle(at)
+		s.Ran = s.Ran.Ends(at, turns.Recorded, "", time.Time{})
 	}
 	return s
 }
@@ -574,6 +606,7 @@ func EndTurn(s Track, at time.Time) Track {
 // work gone with it.
 func Gone(s Track, at time.Time) Track {
 	s.Tasks = nil
+	s.Ran = s.Ran.Leaves(at, s.Activity == Waiting)
 	s.set(Idle, at)
 	return s
 }

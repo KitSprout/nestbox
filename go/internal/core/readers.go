@@ -44,6 +44,12 @@ func TalkReader(fn func(tx *store.Tx, folder string) ([]records.Talk, error)) Pa
 	return Part{func(h *handle) { h.w.readers.Talk = fn }}
 }
 
+// UsageLimitReader contributes the usage limit that the readings of the account in use
+// tell of.
+func UsageLimitReader(fn func(tx *store.Tx) records.UsageLimit) Part {
+	return Part{func(h *handle) { h.w.readers.UsageLimit = fn }}
+}
+
 // LineTaker contributes whether a session of a folder in the permission mode
 // takes a line from outside.
 func LineTaker(fn func(folder, mode string) bool) Part {

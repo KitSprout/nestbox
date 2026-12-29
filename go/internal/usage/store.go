@@ -62,6 +62,7 @@ type historyQuery struct {
 	Kind         string
 	Others       []string // the accounts, as they are stored, whose readings are left out
 	Trigger      string
+	OK           bool // only those that gave figures
 	Limit        int
 }
 
@@ -81,6 +82,9 @@ func (q historyQuery) where(others bool) (string, []any) {
 	if q.Trigger != "" {
 		where = append(where, "r.trigger_kind = ?")
 		args = append(args, q.Trigger)
+	}
+	if q.OK {
+		where = append(where, "r.ok = 1")
 	}
 	if q.Kind != "" {
 		where = append(where, "EXISTS (SELECT 1 FROM usage_quotas k WHERE k.read_id = r.id AND k.kind = ?)")

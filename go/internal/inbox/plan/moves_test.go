@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/core/turns"
 	"nestbox/internal/inbox/items"
 	. "nestbox/internal/inbox/plan"
 	"nestbox/internal/schedule"
@@ -109,11 +110,11 @@ func TestTheEndOfALaterTurnIsNotTheFirstOnes(t *testing.T) {
 	in.Messages = []Message{msg("m", "git/3", noon)}
 	in.Messages[0].Read = true
 	in.Rows = []Row{deliveryRow("m", "git/3", Given, clock("11:00"))}
-	at(&in, "git/3").Turn = Turn{Began: clock("11:10"), Ended: clock("11:12"), End: EndInterrupt}
+	at(&in, "git/3").Turn = Turn{Began: clock("11:10"), Ended: clock("11:12"), End: turns.Interrupted}
 	want(t, "the message", changes(New(in).Plan()), "settled git/3 m")
 
 	in = asking(1)
-	at(&in, "git/3").Turn = Turn{Began: clock("11:40"), Ended: clock("11:50"), End: EndUsual}
+	at(&in, "git/3").Turn = Turn{Began: clock("11:40"), Ended: clock("11:50"), End: turns.Usual}
 	at(&in, "git/3").Status = StatusBusy
 	for _, stage := range []Stage{Handed, Shown} {
 		in.Rows = question(stage, clock("11:30"), "git/3", "m1")
@@ -215,6 +216,7 @@ func TestWhenToLookAgain(t *testing.T) {
 		{"while a line is on its way", func(in *Input, _ *Session) { in.Rows = []Row{deliveryRow("m", "git/3", Sent, noon)} }, noon.Add(30 * time.Second)},
 		{"while a line waits for a turn", func(in *Input, s *Session) {
 			in.Rows, s.Turn = []Row{deliveryRow("m", "git/3", Sent, noon)}, Turn{Began: clock("11:50")}
+			s.Status = StatusBusy
 		}, clock("12:01")},
 		{"while a report is waited for", func(in *Input, _ *Session) { in.Rows = []Row{deliveryRow("m", "git/3", Handed, noon)} }, noon.Add(30 * time.Second)},
 		{"while a stopped session can be resumed", func(in *Input, s *Session) {

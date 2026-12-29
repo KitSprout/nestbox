@@ -46,12 +46,15 @@ var (
 			"a list; what is left out matches all. An item with `session` is for that session's messages and for those of no "+
 			"certain session.\n\n"+
 			"`way` is `manual` (they wait until they are asked for, the default), `next_turn` (when you next speak there), "+
-			"`automatic` (as they arrive, in a turn of their own once the session is idle), `scheduled` (all together at the "+
+			"`automatic` (as they arrive: a session that is idle begins a turn with them, one at work takes them at its next "+
+			"step and goes on with its work), `scheduled` (all together at the "+
 			"time of `timing`, `{at = \"18:00\"}`, with `days` where wanted, or `{every = \"30m\"}`) or `ask_first` (the session "+
 			"asks you as soon as it is idle). `automatic` and `scheduled` act without you, and each turn spends usage and reads "+
-			"the session's whole context. `content = \"one_line\"` gives one line with the number and the senders.\n\n"+
-			"Where permission questions are skipped, turns that nestbox begins need Claude Code's setting `crossSessionInbound` "+
-			"at `accept`, which nestbox sets for such a service from its next start while such an item is there."),
+			"the session's whole context; while a usage limit is met they wait for its reset. `content = \"one_line\"` gives one line with the number and the senders.\n\n"+
+			"Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting "+
+			"`crossSessionInbound` at `accept`. nestbox sets it for a service, from its next start on, while an item with "+
+			"`automatic`, `scheduled` or `ask_first` counts there and you have not set it yourself. Messages that other "+
+			"sessions send with Claude Code's own tools then come into a session that skips these questions too."),
 		settings.Example(`'[{way = "next_turn"}]'`, "Bring each message into the session it was sent to when you next speak there."),
 		settings.Example(`--add '{from = "docs", way = "automatic", session = "notes/3"}'`, "Bring a folder's messages into one session as they arrive."),
 		settings.Example(`--add '{from = "extension:backup", way = "scheduled", timing = {at = "18:00"}, session = "notes/3"}'`, "Gather an extension's messages until six in the evening."))
@@ -101,13 +104,17 @@ func Effective(set *settings.Set, folder string) []any {
 	return list
 }
 
-// Turns says that an item of the list has nestbox begin turns by itself.
-func Turns(set *settings.Set, folder string) bool {
-	l := items.Read(folder, Effective(set, folder), nil)
-	return slices.ContainsFunc(l.Items, func(it items.Item) bool {
-		way, _ := items.WayOf(it.Way)
-		return way.Turn
-	})
+// Turns says that an item has nestbox begin turns by itself in a session of the folder:
+// one of the list that counts for it, or one of the host's list that names a session there.
+// hosts are the names that this host has and had.
+func Turns(set *settings.Set, folder string, hosts []string) bool {
+	there := func(raw []any, all bool) bool {
+		return slices.ContainsFunc(items.Read(folder, raw, hosts).Items, func(it items.Item) bool {
+			way, _ := items.WayOf(it.Way)
+			return way.Turn && (it.Session.Folder == folder || all && it.Session.Folder == "")
+		})
+	}
+	return there(Effective(set, folder), true) || there(KeyDefaults.Get(set), false)
 }
 
 // Text is an item in one form, by which it is known as the same.
