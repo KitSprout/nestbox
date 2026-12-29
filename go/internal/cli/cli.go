@@ -85,6 +85,9 @@ func dispatchWith(r *console.Run, args, shared []string) int {
 			if group := r.Table.Under(args[:words]); len(group) > 0 {
 				return groupUsage(r, args[:words], group)
 			}
+			if len(r.Table.Under(args[:1])) > 0 { // a word of nestbox's own is no extension's
+				return r.Usage(nil, "unknown command %q", strings.Join(args[:words], " "))
+			}
 			switch x, e := extcmd.Find(r, args[0]); {
 			case e != nil:
 				return r.PrintError(extcmd.Unknown(args[0], e))

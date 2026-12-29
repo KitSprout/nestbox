@@ -41,7 +41,7 @@ func help(r *console.Run, args []string) int {
 		allList(r)
 		return api.ExitOK
 	}
-	if _, _, own := r.Table.Find(asked); !own && len(r.Table.Under(asked)) == 0 {
+	if _, _, own := r.Table.Find(asked); !own && len(r.Table.Under(asked[:1])) == 0 {
 		switch x, e := extcmd.Find(r, asked[0]); {
 		case e != nil:
 			return r.PrintError(extcmd.Unknown(asked[0], e))
