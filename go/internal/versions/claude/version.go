@@ -135,9 +135,11 @@ func (m *Part) Ended() (*items.Switch, func()) {
 		return nil, nil
 	}
 	return last, func() {
-		told := *last
-		told.Told = true
-		m.last = &told
-		m.saveState()
+		if m.last.Same(last) {
+			told := *m.last
+			told.Told = true
+			m.last = &told
+			m.saveState()
+		}
 	}
 }

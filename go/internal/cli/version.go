@@ -25,9 +25,7 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.CallFailed(err)
 	}
 	if !answered {
-		if v, answered = afterConversion(r, func() (api.VersionForm, bool) { v, ok, _ := versions(r, false); return v, ok }); answered {
-			err = nil
-		}
+		v, answered = afterConversion(r, func() (api.VersionForm, bool) { v, ok, _ := versions(r, false); return v, ok })
 	}
 	v.Version, v.Test, v.Words = r.Env.Version, r.Env.TestBuild, r.OwnWords
 	path := r.Env.Layout.SwitchJournal()

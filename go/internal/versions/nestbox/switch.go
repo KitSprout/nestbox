@@ -263,18 +263,21 @@ func (m *Part) Ended() (*items.Switch, func()) {
 		return nil, nil
 	}
 	return last, func() {
-		told := *last
-		told.Told = true
-		m.st.LastSwitch = &told
-		m.saveState()
+		if now := m.st.LastSwitch; now.Same(last) {
+			told := *now
+			told.Told = true
+			m.st.LastSwitch = &told
+			m.saveState()
+		}
 	}
 }
 
 // Unbegun is the update asked for last where it failed before its switch began, in the same
-// form.
+// form; not where another switch was under way, which ends by itself. A restart of nestbox
+// forgets it.
 func (m *Part) Unbegun() (*items.Switch, func()) {
 	r := m.run
-	if r == nil || r.told || r.p.State != runEnded || r.p.Outcome != outcomeFailed || r.p.To == "" ||
+	if r == nil || r.told || r.p.State != runEnded || r.p.Outcome != outcomeFailed || r.p.To == "" || r.p.Code == switchlog.CodeRunning ||
 		m.st.LastSwitch != nil && m.st.LastSwitch.ID == r.p.Switch { // which that tells
 		return nil, nil
 	}

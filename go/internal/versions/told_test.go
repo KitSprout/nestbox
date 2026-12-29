@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/coretest"
 	"nestbox/internal/download"
+	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/claude"
 	"nestbox/internal/versions/items"
@@ -33,9 +35,15 @@ func newTeller(t *testing.T) *teller {
 
 func (h *teller) text(event, folder, session, local string) string {
 	h.T.Helper()
-	text := h.x.c.Text(hooktext.Request{Event: event, Folder: folder, Session: session, LocalSession: local}).Context
+	text := h.lost(event, folder, session, local)
+	h.x.c.Notify(core.NotifyTextArrived, "t-1")
 	h.Settle()
 	return text
+}
+
+// lost is a text that does not arrive.
+func (h *teller) lost(event, folder, session, local string) string {
+	return h.x.c.Text(hooktext.Request{Event: event, Folder: folder, Session: session, LocalSession: local, ID: "t-1"}).Context
 }
 
 func (h *teller) ended(id, outcome, stage, code, detail string, change func(*switchlog.Journal)) {
@@ -48,6 +56,15 @@ func (h *teller) ended(id, outcome, stage, code, detail string, change func(*swi
 	j.End(outcome, code, detail, h.Clock.Now())
 	h.SwitchGoesTo(j)
 	h.Settle()
+}
+
+// plant writes the row of Claude Code's switches, and has nestbox start on it.
+func (h *teller) plant(c items.Checks) {
+	h.T.Helper()
+	if err := h.x.c.Tx(func(tx *store.Tx) error { return items.Of(items.Claude, h.x.c.Log()).PutChecks(tx, c) }); err != nil {
+		h.T.Fatal(err)
+	}
+	h.Restart()
 }
 
 const relayed = " Relay this to the user in one line at the start of your first reply."
@@ -102,6 +119,11 @@ func TestTheResultIsToldOnceAndToThatSessionAlone(t *testing.T) {
 		}
 	}
 	h.Restart()
+	if got := h.lost("SessionStart", "web", "cse_1", "local-1"); got != done {
+		t.Errorf("a text that is lost: %q", got)
+	}
+	h.x.c.Notify(core.NotifyTextArrived, "t-2") // of another request
+	h.Settle()
 	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != done {
 		t.Errorf("the next turn after a restart: %q", got)
 	}
@@ -164,5 +186,34 @@ func TestTheLineOfASwitchOfClaudeCode(t *testing.T) {
 		if got := resultLine(s, "Claude Code", "Claude Code ", "not online", "2.1.1"); got != want {
 			t.Errorf("%q", got)
 		}
+	}
+}
+
+// A session is known by its address too, which it keeps where its ids change.
+func TestTheSessionThatAskedIsKnownByItsAddress(t *testing.T) {
+	t.Parallel()
+	h := newTeller(t)
+	h.x.c.Publish(facts.SetSession("cse_7", &facts.Session{ID: "cse_7", Folder: "web", Address: "studio/web/3"}))
+	h.ended("sw-1", switchlog.OutcomeDone, switchlog.StageDone, "", "", func(j *switchlog.Journal) { j.AskedBy.Address = "studio/web/3" })
+	if got := h.text("SessionStart", "web", "cse_7", "local-7"); !strings.HasPrefix(got, "nestbox was updated") {
+		t.Errorf("%q", got)
+	}
+}
+
+// The row of a switch of Claude Code that ended before is told like one of nestbox: to who
+// asked alone, once, with the version that runs.
+func TestTheEndOfAClaudeCodeSwitchIsToldToWhoAskedAlone(t *testing.T) {
+	t.Parallel()
+	h := newTeller(t)
+	h.plant(items.Checks{InUse: "2.1.1", LastSwitch: &items.Switch{ID: "sw-c", From: "2.1.1", To: "2.1.2", Outcome: switchlog.OutcomeReturned, Code: "not_online",
+		At: h.Clock.Now(), By: &switchlog.Asker{Type: switchlog.AskedBySession, Folder: "web", Session: "local-1"}}})
+	if got := h.text("SessionStart", "web", "cse_2", "local-2"); got != "" {
+		t.Errorf("another session: %q", got)
+	}
+	if got := h.text("SessionStart", "web", "cse_1", "local-1"); got != "The update to Claude Code 2.1.2 failed: not online. Claude Code 2.1.1 runs again."+relayed {
+		t.Errorf("%q", got)
+	}
+	if got := h.text("SessionStart", "web", "cse_1", "local-1"); got != "" {
+		t.Errorf("once more: %q", got)
 	}
 }

@@ -59,10 +59,8 @@ func (m *Module) resultPart(c core.Core, r hooktext.Request) hooktext.Piece {
 			text += fmt.Sprintf("\n- and %d more, which the tool version_show has", more)
 		}
 	}
-	return hooktext.Piece{Context: text, Fill: func(int) string { // asked once, as the text is given
-		for _, told := range tell {
-			told()
-		}
+	return hooktext.Piece{Context: text, Fill: func(int) string { // asked once, as the text is given: told is what arrives
+		m.given = map[string][]func(){r.ID: tell}
 		return ""
 	}}
 }

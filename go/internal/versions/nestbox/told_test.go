@@ -307,4 +307,34 @@ func TestARequestThatFailedBeforeItsSwitchIsKeptForWhoAsked(t *testing.T) {
 	if s, _ := e.m.Unbegun(); s != nil {
 		t.Errorf("told: %+v", s)
 	}
+	e.w.fetching = true
+	e.updateNow()
+	if !e.cancel() {
+		t.Fatal("not cancelled")
+	}
+	if s, _ := e.m.Unbegun(); s != nil {
+		t.Errorf("cancelled by the user: %+v", s)
+	}
+}
+
+// Once a switch of Claude Code has taken the place of its record, the notes of a conversion
+// are found by what is kept: of one that is done or stays, not of one that went back.
+func TestTheNotesStayAfterASwitchOfClaudeCode(t *testing.T) {
+	t.Parallel()
+	for outcome, want := range map[string]int{switchlog.OutcomeDone: 1, switchlog.OutcomeFailed: 1, switchlog.OutcomeReturned: 0} {
+		e := newEnv(t, setup{})
+		if err := switchlog.WriteRecord(e.Layout, e.Clock, "sw-0", "1.0.0", []switchlog.Line{{What: "x", Entry: "y", Text: "Gone.", Tell: true}}); err != nil {
+			t.Fatal(err)
+		}
+		j := journalAt(switchlog.KindConversion, switchlog.CallerInstall, switchlog.StageStart)
+		j.ID, j.From, j.To = "sw-0", "0.9.0", "1.0.0"
+		j.End(outcome, "", "", e.Clock.Now())
+		e.SwitchGoesTo(j)
+		c := &switchlog.Journal{ID: "sw-c", Caller: switchlog.CallerUpdate, Kind: switchlog.KindClaude, Claude: &switchlog.Claude{From: "2.1.1", To: "2.1.2"}}
+		c.Begin("canary", e.Clock.Now())
+		e.SwitchGoesTo(c)
+		if l := e.m.Versions().LastSwitch; l == nil || l.To != "1.0.0" || len(l.Notes) != want {
+			t.Errorf("%s: %+v", outcome, l)
+		}
+	}
 }

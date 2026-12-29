@@ -32,18 +32,22 @@ func TestAnUpdateAskedForReachesBothPrograms(t *testing.T) {
 	}
 	h.Settle()
 
-	var r asked.Reply
-	h.Decode(h.Call(coretest.Terminal(), true, asked.OpUpdate, nil), &r)
 	const first = "Claude Code is already being checked; nestbox is being checked for a new version."
-	if r.Text != first || !r.Nestbox.Checking {
-		t.Errorf("a terminal: %+v", r)
-	}
-	h.Settle()
 	a := h.Tool("web", "cse_1", asked.ToolUpdate, struct{}{})
 	const then = first + " nestbox 0.5.0 is in use. If there is a newer version, every service restarts at once, that of this folder last, " +
 		"and the turns that run in docs are interrupted. This session is told how a switch ended at its next start or turn; the tool version_show shows how the versions stand."
 	if !a.OK || !strings.Contains(string(a.Data), then) {
 		t.Errorf("a session: %s, %+v", a.Data, a.Error)
+	}
+	b := h.Tool("web", "cse_2", asked.ToolUpdate, struct{}{}) // the first one is told the result
+	if !b.OK || strings.Contains(string(b.Data), "This session is told") || !strings.Contains(string(b.Data), "The tool version_show shows how the versions stand.") {
+		t.Errorf("another session that asks too: %s, %+v", b.Data, b.Error)
+	}
+	h.Settle()
+	var r asked.Reply
+	h.Decode(h.Call(coretest.Terminal(), true, asked.OpUpdate, nil), &r)
+	if r.Text != first || !r.Nestbox.Checking {
+		t.Errorf("a terminal: %+v", r)
 	}
 }
 

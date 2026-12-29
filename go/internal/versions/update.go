@@ -73,14 +73,15 @@ func (m *Module) update(c core.Core, call *core.Call) {
 		waits = "Claude Code " + k.Switch.To
 	}
 	if call.Caller.Class == decl.ToolProcess && (r.ClaudeCode.Checking || r.Nestbox.Checking) {
-		r.Text += " " + m.followsText(by.Folder, waits)
+		r.Text += " " + m.followsText(by.Folder, waits, r.ClaudeCode.Checking == r.ClaudeCode.Mine && r.Nestbox.Checking == r.Nestbox.Mine)
 	}
 	call.Reply(r)
 }
 
 // followsText says to a session of folder what comes of its request, which it does not
-// follow itself; waits is the update that had not reached every service.
-func (m *Module) followsText(folder, waits string) string {
+// follow itself; waits is the update that had not reached every service, told that this
+// session is the one that gets the result.
+func (m *Module) followsText(folder, waits string, told bool) string {
 	text := "nestbox " + m.nestbox.Versions().Version + " is in use"
 	if v := m.claude.Versions().Version; v != "" {
 		text += ", with Claude Code " + v
@@ -94,5 +95,8 @@ func (m *Module) followsText(folder, waits string) string {
 	if at := slices.DeleteFunc(m.nestbox.Working(), func(f string) bool { return f == folder }); len(at) > 0 {
 		text += ", and the turns that run in " + strings.Join(at, ", ") + " are interrupted"
 	}
-	return text + ". This session is told how a switch ended at its next start or turn; the tool version_show shows how the versions stand."
+	if told {
+		return text + ". This session is told how a switch ended at its next start or turn; the tool version_show shows how the versions stand."
+	}
+	return text + ". The tool version_show shows how the versions stand."
 }

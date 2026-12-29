@@ -42,8 +42,9 @@ func (m *Part) Update(by switchlog.Asker) asked.Program {
 		m.saveState()
 		m.Wake() // once the part of nestbox has the request too
 	}
+	mine := asked.Same(m.takeBy, &by) && (m.ro.Over() || asked.Same(m.ro.By, &by))
 	if !m.check(true) {
-		return asked.Program{Text: "Claude Code is already being checked.", Checking: true}
+		return asked.Program{Text: "Claude Code is already being checked.", Checking: true, Mine: mine}
 	}
 	text := "Claude Code is being checked for a new version." // the check reads the channel first, so it is not named here
 	if v := m.vers[m.chk.found]; v.SetAside() && lower(m.active, m.chk.found) {
@@ -54,7 +55,7 @@ func (m *Part) Update(by switchlog.Asker) asked.Program {
 			text += " " + s.Again()
 		}
 	}
-	return asked.Program{Text: text, Checking: true}
+	return asked.Program{Text: text, Checking: true, Mine: mine}
 }
 
 // join adds an update that asks for a version to those that asked for it before:

@@ -312,6 +312,7 @@ func (m *Module) delivered(call *core.Call) {
 		m.noticed(call, a.ID)
 		return
 	}
+	m.c.Notify(core.NotifyTextArrived, a.ID)
 	at, known := m.talkOf(session).texts[a.ID]
 	known = known && a.ID != ""
 	err := m.c.Tx(func(tx *store.Tx) error {

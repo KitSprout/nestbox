@@ -723,7 +723,7 @@ func (m *Part) carryOut(s rollout.State, effs []rollout.Effect) {
 	case s.Done && !before.Done:
 		m.ended(s) // told before the folder that asked is restarted
 	case s.Stage == rollout.Back && before.Done && before.Stage != rollout.Back:
-		m.last = switchOf(s, m.c.Now()) // it failed there after all
+		m.setLast(s) // it failed there after all
 	}
 	m.record()
 	if len(effs) == 0 && sameState(before, s) {
@@ -743,7 +743,15 @@ func (m *Part) ended(r rollout.State) {
 	if m.ro.Over() && r.Done && r.Stage != rollout.Back {
 		return // told before that folder
 	}
+	m.setLast(r)
+}
+
+// setLast has the last switch be the end of the rollout r. One that ended so already, while
+// services were still to go back, stays told.
+func (m *Part) setLast(r rollout.State) {
+	before := m.last
 	m.last = switchOf(r, m.c.Now())
+	m.last.Told = before.Same(m.last) && before.Told && !r.StartedAt.IsZero() && !before.At.Before(r.StartedAt)
 }
 
 // switchOf is the end of the rollout r at now.

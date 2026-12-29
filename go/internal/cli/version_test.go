@@ -62,6 +62,9 @@ func TestVersionShowsHowTheVersionsStand(t *testing.T) {
 		"updates are off for both": {standing(func(v *api.VersionForm) {
 			v.Nestbox.Mode, v.Nestbox.Outcome, v.Nestbox.Available, v.ClaudeCode.Mode = "off", api.OutcomeNewVersion, "0.2.3", "off"
 		}), "0.2.2", "nestbox 0.2.2\n  new version 0.2.3; updates off" + checked + "Claude Code 2.1.350, channel latest\n  up to date; updates off" + checked},
+		"updates are off, and none was looked for": {standing(func(v *api.VersionForm) {
+			v.Nestbox.Mode, v.Nestbox.Outcome, v.ClaudeCode.Mode, v.ClaudeCode.Outcome, v.ClaudeCode.Reason = "off", api.OutcomeNotChecked, "off", api.OutcomeNotChecked, api.ReasonNoKey
+		}), "0.2.2", "nestbox 0.2.2\n  not checked; updates off" + checked + "Claude Code 2.1.350, channel latest\n  not checked: this build has no release key" + checked},
 		"on trial, with updates off": {standing(func(v *api.VersionForm) {
 			v.Nestbox.Mode, v.Nestbox.Outcome, v.Nestbox.Switch = "off", api.OutcomeSwitching, &api.SwitchUnderWay{To: "0.2.3", Stage: "keeper"}
 		}), "0.2.2", "nestbox 0.2.2 (switching to 0.2.3: keeper)\n  switching to 0.2.3: keeper" + checked + claude},
