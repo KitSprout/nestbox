@@ -668,6 +668,7 @@ func TestAStartAddsNothingToDataOfAnEarlierForm(t *testing.T) {
 	if err := w.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	quiet(t, w)
 	w.Close()
 	after := filesOf(t, lay)
 	for p := range before {
@@ -708,6 +709,7 @@ func TestTheFirstStartAfterAReleaseEndsWhatWaitedForThisVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.RunPending()
+	quiet(t, w)
 	w.Close()
 	db := openRaw(t, lay.DB())
 	if got := queryAll(t, db, waits); !slices.Equal(got, []string{"closed"}) {

@@ -150,7 +150,7 @@ func TestPackageClass(t *testing.T) {
 		m + "/internal/cli":      "unit",
 		m + "/internal/core":     "component",
 		m + "/internal/folders":  "component",
-		m + "/internal/app":      "component",
+		m + "/internal/app":      "program",
 		m + "/internal/settings": "unit",
 		m + "/internal/keeper":   "component",
 	} {

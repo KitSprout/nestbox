@@ -495,11 +495,21 @@ func startCoreAt(t *testing.T, lay layout.Layout, at time.Time) *core.Warden {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { w.Close() })
+	closeAtEnd(t, w)
 	if err := w.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	return w
+}
+
+// closeAtEnd closes w with the test, once its workers have ended: they write
+// files, and the test's folder is cleared away after it.
+func closeAtEnd(t *testing.T, w *core.Warden) {
+	t.Helper()
+	t.Cleanup(func() {
+		quiet(t, w)
+		w.Close()
+	})
 }
 
 func TestSettingsOfAnEarlierFormWithoutADatabaseWaitForInstall(t *testing.T) {
@@ -537,32 +547,35 @@ func TestSettingsOfAnEarlierFormWithoutADatabaseWaitForInstall(t *testing.T) {
 func TestSettingsWrittenByHandBeforeTheFirstInstallApply(t *testing.T) {
 	t.Parallel()
 	for _, first := range []string{"schema = 1\n", "", "schema = 2\n"} {
-		lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
-		putFile(t, lay.HostSettings(), first+"# mine\nhost_name = \"studio\"\n")
-		for _, f := range hostForms(lay) {
-			if f.Present {
-				t.Errorf("%q: counts as data of before: %+v", first, f)
+		t.Run(first, func(t *testing.T) {
+			t.Parallel()
+			lay := layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")}
+			putFile(t, lay.HostSettings(), first+"# mine\nhost_name = \"studio\"\n")
+			for _, f := range hostForms(lay) {
+				if f.Present {
+					t.Errorf("%q: counts as data of before: %+v", first, f)
+				}
 			}
-		}
-		db, err := store.Open(lay, store.Options{Reader: readerVersion, Version: "0.5.0", Clock: clocktest.New(switchTime), SettingsMayPrecede: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		db.Close()
-		putFile(t, lay.Bin(), "placed")
-		if h := hostForms(lay); h.NeedConversion() {
-			t.Errorf("%q: a rerun of install converts: %+v", first, h)
-		}
-		w := startCore(t, lay)
-		if got := queryAll(t, openRaw(t, lay.DB()), `SELECT name FROM folders_host_names WHERE current = 1`); !slices.Equal(got, []string{"studio"}) {
-			t.Errorf("%q: the host is named %q", first, got)
-		}
-		if evs, err := w.Events().List(ctx, true); err != nil || slices.ContainsFunc(evs, func(e events.Event) bool { return e.Code == "config_invalid" }) {
-			t.Errorf("%q: events %+v %v", first, evs, err)
-		}
-		if got := filesOf(t, lay)["config/host.toml"]; !strings.HasSuffix(got, "# mine\nhost_name = \"studio\"\n") || strings.Contains(got, "schema = 1") {
-			t.Errorf("%q: host.toml is %q", first, got)
-		}
+			db, err := store.Open(lay, store.Options{Reader: readerVersion, Version: "0.5.0", Clock: clocktest.New(switchTime), SettingsMayPrecede: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Close()
+			putFile(t, lay.Bin(), "placed")
+			if h := hostForms(lay); h.NeedConversion() {
+				t.Errorf("%q: a rerun of install converts: %+v", first, h)
+			}
+			w := startCore(t, lay)
+			if got := queryAll(t, openRaw(t, lay.DB()), `SELECT name FROM folders_host_names WHERE current = 1`); !slices.Equal(got, []string{"studio"}) {
+				t.Errorf("%q: the host is named %q", first, got)
+			}
+			if evs, err := w.Events().List(ctx, true); err != nil || slices.ContainsFunc(evs, func(e events.Event) bool { return e.Code == "config_invalid" }) {
+				t.Errorf("%q: events %+v %v", first, evs, err)
+			}
+			if got := filesOf(t, lay)["config/host.toml"]; !strings.HasSuffix(got, "# mine\nhost_name = \"studio\"\n") || strings.Contains(got, "schema = 1") {
+				t.Errorf("%q: host.toml is %q", first, got)
+			}
+		})
 	}
 }
 

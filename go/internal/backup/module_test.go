@@ -250,3 +250,21 @@ func TestTheKeptAgeIsWrittenInTheFormTheSettingsUse(t *testing.T) {
 		t.Fatalf("keep_age %q, want 2160h", s.KeepAge)
 	}
 }
+
+// Without a destination nothing is planned: the answer says so with null, and holds
+// by default no more than what one looks at.
+func TestTheAnswerOfABackupThatIsOffSaysNoneOfWhatThereIsNot(t *testing.T) {
+	w, h := newWorld(t)
+	w.settings(h, "[backup]\nschedule = \"03:30\"\n", "")
+	for _, x := range []struct {
+		verbose bool
+		want    string
+	}{
+		{false, `{"schema":3,"host":"box","not_read":[],"destination":null,"running":false,"next_at":null,"last":null}`},
+		{true, `{"schema":3,"host":"box","not_read":[],"destination":null,"schedule":"03:30","keep_count":14,"keep_age":"2160h","running":false,"next_at":null,"last":null}`},
+	} {
+		if got := string(h.Public(backup.OpBackup, nil, x.verbose)); got != x.want {
+			t.Errorf("verbose %v:\n got  %s\n want %s", x.verbose, got, x.want)
+		}
+	}
+}

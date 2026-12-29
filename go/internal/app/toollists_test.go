@@ -11,6 +11,7 @@ import (
 // The tool of a list whose operation cuts its own rows gives as many as the
 // command does, and says how many are left.
 func TestTheToolsOfTheRecordsAreCutWhereTheCommandsAre(t *testing.T) {
+	t.Parallel()
 	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, offlineModules()...)
 	db := openRaw(t, h.Layout.DB())
 	at := h.Clock.Now().UnixMilli()

@@ -650,12 +650,20 @@ func (m *Module) onService(ch facts.Change) {
 	m.applies[folder] = ap
 	m.saveApply(folder, ap)
 	if ap.Tries >= fallbackTries {
-		why := fmt.Sprintf("the service stopped %d times", ap.Tries)
-		if sp.ExitCode != nil {
-			why += fmt.Sprintf(", last exit status %d", *sp.ExitCode)
-		}
-		m.fallBack(folder, why)
+		m.fallBack(folder, stoppedText(ap.Tries, sp))
 	}
+}
+
+// stoppedText says that a service stopped tries times, and how the last time.
+func stoppedText(tries int, last ipc.ServiceProc) string {
+	why := fmt.Sprintf("the service stopped %d times", tries)
+	switch {
+	case last.EndReason() == ipc.ReasonStartRefused:
+		return why + ", the last time its program could not be started"
+	case last.ExitCode != nil:
+		return why + fmt.Sprintf(", last exit status %d", *last.ExitCode)
+	}
+	return why
 }
 
 // watchLacking watches a service that failed to start as if its start options had
