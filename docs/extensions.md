@@ -160,7 +160,7 @@ A command without `output` prints as it likes; with `--json` the output of a que
 
 ## Messages
 
-An extension can send messages to the sessions of Nestbox's services and take messages from them. Both go through the inbox, so nothing is lost while the other side is away, and `nestbox inbox` shows what waits.
+An extension can send messages to the sessions of Nestbox's services and take messages from them. Both go through the inbox, so nothing is lost while the other side is away, and `nestbox inbox` shows what waits. **The manifest of an extension with `messages` has `"interface": 1` so far**: with 2 this version refuses it ([Interface 2](#interface-2)).
 
 ```json
 "messages": {
@@ -245,7 +245,7 @@ At the end of its time the program and all it started get SIGTERM, and SIGKILL a
 
 An inbox extension carries the inbox's messages to people elsewhere and brings theirs back, through a service of its own. Sessions do all their message work with the inbox's tools: they write to `person:<name>` with `inbox_send`, list whom they can write to with `inbox_targets`, read and answer a person's message as any other. The extension only relays. Without one installed none of this runs and `person:` is named nowhere. [`examples/extensions/relay`](../examples/extensions/relay) is one, with a shared folder standing in for the server.
 
-Its manifest has `inbox` beside `messages`, whose `subscribe` holds an entry of `kind` `message` (what is sent through it) and one of `kind` `reply` (a session's answer to a person); `state` is optional:
+Its manifest has `"interface": 1`, as for every extension with messages, and `inbox` beside `messages`, whose `subscribe` holds an entry of `kind` `message` (what is sent through it) and one of `kind` `reply` (a session's answer to a person); `state` is optional:
 
 ```json
 "messages": {
