@@ -22,9 +22,9 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/fsx"
-	"nestbox/internal/keeper"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
-	"nestbox/internal/setup"
+	setuprecords "nestbox/internal/setup/records"
 	"nestbox/internal/setup/socket"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -95,7 +95,7 @@ func olderOf(t *testing.T, before string, plant func(o *older), folders ...strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Migrate(setup.Module()); err != nil {
+	if err := db.Migrate(setuprecords.Module()); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Tx(context.Background(), func(tx *store.Tx) error {
@@ -255,13 +255,13 @@ func (o *older) plantFormOne() {
 		}
 	}
 	formone.Rewrite(o.t, lay, realClock, app.Declarations())
-	st, err := keeper.ReadState(lay)
+	st, err := statefile.Read(lay)
 	if err != nil {
 		o.t.Fatal(err)
 	}
 	// That version names the entry and the folders by one text and has no other
 	// service.
-	specs, off, holds, services := []map[string]any{}, []string{}, []map[string]string{}, map[string]keeper.ProcRef{}
+	specs, off, holds, services := []map[string]any{}, []string{}, []map[string]string{}, map[string]statefile.ProcRef{}
 	for _, sp := range st.Desired.Specs {
 		if short, ok := sp.Folder(); ok {
 			b, err := json.Marshal(sp)

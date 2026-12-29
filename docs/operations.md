@@ -62,25 +62,29 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `blocked_list` | query | blocked | List kept blocked items, newest first, without their content. |
 | `blocked_read` | read | blocked | Read one kept blocked item; from a terminal with a real terminal, or by a tool Claude Code asks the user about. |
 | `inbox_delete` | change | inbox | Deletes a message from the inbox. |
-| `inbox_list` | query | inbox | List the inbox's unread and failed messages and the open action events, or with all the ended messages too; a session's tool call sees its own folder's unless it names another, and gets text. |
+| `inbox_list` | query | inbox | List the inbox's unread and failed messages, or with all the ended messages too; a session's tool call sees its own folder's and those of no folder unless it names another, and gets text. |
 | `inbox_read` | query | inbox | Give one message in full; a session that reads one for it has it from then on, any other is noted as having looked, a terminal changes nothing. |
 | `inbox_mark` | action | inbox | Mark a message read or unread. |
 | `inbox_claim` | action | inbox | Take a message into the calling session, which has it from then on, whichever session it was for; it is unread again if the session is archived before that turn ended. |
 | `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope; it becomes unread there. |
-| `inbox_subscribe` | action | inbox | Add items to the calling session's own subscription; they outlast a restart of its service and end when the session is archived or can no longer be resumed. |
-| `inbox_unsubscribe` | action | inbox | Remove items of the calling session's own subscription, or all of them. |
+| `inbox_subscribe` | action | inbox | Refused: which messages come into a session is set in the settings. |
+| `inbox_unsubscribe` | action | inbox | Refused: which messages come into a session is set in the settings. |
 | `hook_delivered` | hook | inbox | The hook program's report that the turn's text reached Claude Code: the messages it carried are read. |
-| `inbox_send` | action | inbox | Send a message to a folder, a session, an extension, a person through an inbox extension or the host, or one to each of several; the answer gives its id and whether the receiver subscribes. |
+| `inbox_send` | action | inbox | Send a message to a folder, a session, an extension, a person through an inbox extension or the host, or one to each of several; the answer gives its id and what nestbox does next with it. |
 | `inbox_reply` | action | inbox | Reply to a message this session was sent, has or looked at; the reply goes to the sender's inbox, linked to it. |
 | `inbox_sent_status` | query | inbox | Give the state of the messages this session sent. |
-| `api_send` | query | inbox | Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, an open session that called one of its tools, or the session whose message it answers. |
-| `extension_delivery` | query | inbox | Say which folders' subscriptions bring an extension's messages into conversations, and which settings would make that as asked. |
+| `api_send` | query | inbox | Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, an open session that called one of its tools, the session whose message it answers, or no folder. |
+| `extension_delivery` | query | inbox | Say how an extension's messages come into each folder's sessions, and which settings would make that as asked. |
 | `api_people` | query | inbox | Take an inbox extension's whole list of the people it carries messages to, in place of its earlier one. |
 | `api_progress` | query | inbox | Keep how far a message an inbox extension carries to a person has come. |
 | `extension_changed` | query | inbox | Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back. |
 | `inbox_targets` | query | inbox | List whom a session can write to: this host's folders, then each inbox extension's people. |
 | `extension_row` | action | extensions | Give the command that changes an extension what is kept of it: where it is from, its versions and what was chosen. |
 | `extension_write` | action | extensions | Write what the command that adds, sets, updates or removes an extension made of that, unless something else changed it meanwhile. |
+| `api_request` | query | extensions | Answer one request of an installed extension, proven by its credential: an envelope of the contract, which is answered by one, a refusal too. |
+| `extension_set` | change | extensions | Changes the settings of an extension and what Claude may run of it. |
+| `extension_remove` | change | extensions | Removes an extension and keeps its data. |
+| `extension_secrets` | action | extensions | Give a change of an extension that waits for its yes the secret settings typed for it; they are kept apart from the change. |
 | `extension_run` | tool | extensions | Give the tool process, or the command line, the run of an extension's command, which it then starts: refused where the caller may not run it, or the extension cannot be used. |
 | `extensions_list` | query | extensions | List the installed extensions as they are kept and as their folders say now, with what the user chose for each and how each stands. |
 | `tools_list` | tool | extensions | Give the tool process the list of tools its session is offered; with the mark of the list it has, once the list is another. |
@@ -109,6 +113,8 @@ What nestbox changes for good is a change of one of these kinds, whoever asks fo
 | `backup_restore` | Restores a session or a folder from the backups, to its place or under another path. | `nestbox backup restore`, a session of the entry | always | no; a file that was replaced is kept beside the restored one |
 | `blocked_delete` | Deletes the kept content of one blocked item. | `nestbox blocked delete`, a session of the entry | always | no; the content is gone |
 | `inbox_delete` | Deletes a message from the inbox. | `nestbox inbox delete`, a session of the entry | always | no; the message is gone |
+| `extension_set` | Changes the settings of an extension and what Claude may run of it. | `nestbox extensions set`, a session of the entry | always | the choices before; of a secret setting nestbox keeps no former value |
+| `extension_remove` | Removes an extension and keeps its data. | `nestbox extensions remove`, a session of the entry | always | no; `nestbox extensions add` adds it again, and it takes up its data |
 
 
 ## Kinds of version

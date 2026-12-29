@@ -92,7 +92,7 @@ func (m *host) changing(ctx context.Context) (*state, bool, error) {
 	m.out.Reset()
 	m.warn.Reset()
 	st := &state{cfg: m.cfg, out: m.out, warn: m.warn, report: outcome.Report{Version: m.cfg.Version}}
-	defer st.dropOwn()
+	defer st.program().DropOwn()
 	ended, err := st.changeVersion(ctx)
 	return st, ended, err
 }

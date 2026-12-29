@@ -89,6 +89,8 @@ type Known struct {
 	// Sessions are the addresses, without the host, of the sessions an item may
 	// name, and Away those of an account that is not in use.
 	Sessions, Away []string
+	// New says that nestbox can open a new session for messages.
+	New bool
 }
 
 // Check says why an item cannot be put into the list of the folder, or with
@@ -96,6 +98,9 @@ type Known struct {
 // is new or changed: one that stands is read by Read, whatever is in it.
 func Check(folder string, item any, k Known) error {
 	it, err := read(item, k.Hosts)
+	if it.Session.New && !k.New {
+		return it.Session.check(folder, k)
+	}
 	if err != nil {
 		return err
 	}
@@ -103,19 +108,27 @@ func Check(folder string, item any, k Known) error {
 }
 
 func (s Session) check(folder string, k Known) error {
+	of := func(folder string) string {
+		if l := sessionsOf(folder, k); l != "" {
+			return "it is one of " + l
+		}
+		return folder + " has none yet"
+	}
 	switch {
+	case s.New && !k.New:
+		return noSession(strings.TrimPrefix(s.Folder+"/"+sessionNew, "/"))
 	case !s.Named() || s.New && s.Folder == "":
 		return nil
 	case !slices.Contains(k.Folders, s.Folder):
 		return fmt.Errorf("session names the folder %q, which is not listed", s.Folder)
 	case folder != "" && s.Folder != folder:
-		return fmt.Errorf("session names one of %s, and in the list of %s it is one of %s", s.Folder, folder, sessionsOf(folder, k))
+		return fmt.Errorf("session names one of %s; the list of %s takes its own alone: %s", s.Folder, folder, of(folder))
 	case s.New || slices.Contains(k.Sessions, s.Address):
 		return nil
 	case slices.Contains(k.Away, s.Address):
 		return fmt.Errorf("the session %s belongs to another account, which is not in use", s.Address)
 	}
-	return fmt.Errorf("there is no session %s; it is one of %s", s.Address, sessionsOf(s.Folder, k))
+	return fmt.Errorf("there is no session %s; %s", s.Address, of(s.Folder))
 }
 
 // sessionsOf names what an item can name in the folder.
@@ -126,7 +139,14 @@ func sessionsOf(folder string, k Known) string {
 			out = append(out, a)
 		}
 	}
-	return strings.Join(append(out, folder+"/"+sessionNew), ", ")
+	if k.New {
+		out = append(out, folder+"/"+sessionNew)
+	}
+	return strings.Join(out, ", ")
+}
+
+func noSession(written string) error {
+	return fmt.Errorf("session %q is no session: it is an address such as git/3", written)
 }
 
 // folderOf is the folder of a session's address without the host.
@@ -312,7 +332,7 @@ func (r *reader) session(t map[string]any) {
 		r.it.Session = Session{Address: address, Folder: folderOf(address)}
 	default:
 		r.it.Session = Session{Wrong: true}
-		r.hold(fmt.Errorf("session %s is no session: it is an address such as git/3, <folder>/new or new", strconv.Quote(fmt.Sprint(v))))
+		r.hold(noSession(fmt.Sprint(v)))
 	}
 }
 
@@ -350,13 +370,7 @@ func (r *reader) way(t map[string]any) {
 		}
 	}
 	if r.it.Session.New && way.New == "" {
-		var with []string
-		for _, w := range Ways {
-			if w.New != "" {
-				with = append(with, w.Name)
-			}
-		}
-		r.hold(fmt.Errorf("a new session goes with way %s, not with %s", strings.Join(with, " or "), way.Name))
+		r.hold(noSession(strings.TrimPrefix(r.it.Session.Folder+"/new", "/")))
 	}
 	if v, given := t[fieldContent]; given {
 		switch v {

@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/shortcut"
 )
 
 func TestTheShortcutLinksToTheExecutableLinkAndSaysHowToRunItWhenItsFolderIsOffPath(t *testing.T) {
@@ -65,7 +66,7 @@ func pathHint(t *testing.T, shell, found string, err error) (hint, asked string)
 		if name != "nestbox" || !slices.Contains(env, "PATH=/usr/bin:/bin") {
 			t.Errorf("asked for %q with %v", name, env)
 		}
-		if dl, ok := ctx.Deadline(); !ok || dl.Sub(m.clk.Now()) != terminalLookTimeout {
+		if dl, ok := ctx.Deadline(); !ok || dl.Sub(m.clk.Now()) != shortcut.LookTimeout {
 			t.Errorf("the shell's time limit is %v, %v", dl.Sub(m.clk.Now()), ok)
 		}
 		return strings.ReplaceAll(found, "<link>", m.lay.Shortcut()), err

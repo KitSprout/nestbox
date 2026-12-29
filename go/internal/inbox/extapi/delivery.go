@@ -5,30 +5,20 @@ import (
 	"slices"
 
 	"nestbox/internal/core"
-	"nestbox/internal/events"
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/inbox/items"
+	"nestbox/internal/inbox/lists"
 	"nestbox/internal/manifest"
 )
 
-// wordMessages is the short subscription word for every message sent to a
-// folder, as the inbox takes it.
-const wordMessages = "messages"
-
-// deliveryItem is the subscription item that brings an extension's messages
-// into a folder's conversations as when and every say: at their next turn
-// when is "" or turn.
-func deliveryItem(name, when, every string) map[string]any {
-	item := map[string]any{"from": extension.Address(name)}
-	if when != "" && when != events.WhenTurn {
-		item["when"] = when
-	}
-	if every != "" {
-		item["every"] = every
-	}
-	return item
+// deliveryItem is the item that has an extension's messages come in as way and every
+// say.
+func deliveryItem(name string, way extension.DeliveryWay) map[string]any {
+	return withWay(map[string]any{}, extension.Address(name), way)
 }
 
-// namesOnly says whether a subscription item's from names address, and gives
+// namesOnly says whether an item's from names address, and gives
 // the item without it: nil when it named nothing else.
 func namesOnly(item any, address string) (names bool, without any) {
 	t, ok := item.(map[string]any)
@@ -37,7 +27,10 @@ func namesOnly(item any, address string) (names bool, without any) {
 	}
 	switch from := t["from"].(type) {
 	case string:
-		return from == address, nil
+		if from != address {
+			return false, item
+		}
+		return true, nil
 	case []any:
 		rest := slices.DeleteFunc(slices.Clone(from), func(v any) bool { return v == address })
 		switch len(rest) {
@@ -53,7 +46,7 @@ func namesOnly(item any, address string) (names bool, without any) {
 	return false, item
 }
 
-// deliveryOp answers where an extension's messages come in and which
+// deliveryOp answers how an extension's messages come in and which
 // settings make that as asked; it changes nothing.
 func (s *service) deliveryOp(call *core.Call) {
 	var a extension.DeliveryArgs
@@ -65,20 +58,24 @@ func (s *service) deliveryOp(call *core.Call) {
 		badArgs(call, "%q is not an extension's name.", a.Extension)
 		return
 	}
-	if !wantable(a.When, a.Every) {
-		badArgs(call, "when %q with every %q is not a way for messages to come in.", a.When, a.Every)
+	want := extension.DeliveryWay{Way: a.Way, Every: a.Every}
+	if want.Way == "" {
+		want.Way = items.Manual
+	}
+	if items.Check("", deliveryItem(a.Extension, want), items.Known{}) != nil {
+		badArgs(call, "The way %q with every %q is not one for messages to come in.", a.Way, a.Every)
 		return
 	}
 	set := s.c.Settings()
-	want := extension.DeliveryWay{When: a.When, Every: a.Every}
-	if want.When == "" {
-		want.When = events.WhenTurn
+	reply := extension.DeliveryReply{Edits: []extension.DeliveryEdit{}, Ways: map[string]extension.DeliveryWay{}, Halts: []string{}, Refuses: []string{}}
+	host, _ := lists.Own(set, "")
+	if len(a.Folders) == 0 { // it sends nowhere any more
+		if next, changed := placed("", host, a.Extension, false, want, false); changed {
+			reply.Edits = append(reply.Edits, extension.DeliveryEdit{Key: lists.KeyDefaults.Name(), Value: lists.KeyDefaults.Text(next)})
+		}
 	}
-	item := deliveryItem(a.Extension, want.When, want.Every)
-	reply := extension.DeliveryReply{Into: []string{}, Covered: []string{}, Edits: []extension.DeliveryEdit{}, Ways: map[string]extension.DeliveryWay{},
-		Halts: []string{}, Refuses: []string{}}
 	for _, f := range append([]string{core.EntryFolder}, set.Folders()...) {
-		if f == core.EntryFolder && len(reply.Into)+len(reply.Covered)+len(reply.Edits) > 0 {
+		if _, twice := reply.Ways[f]; twice {
 			continue // the entry listed among the folders
 		}
 		switch core.StartMode(s.c, f) {
@@ -87,54 +84,79 @@ func (s *service) deliveryOp(call *core.Call) {
 		case modeDenies:
 			reply.Refuses = append(reply.Refuses, f)
 		}
-		items, _, err := events.EffectiveSubscriptions(set, f, core.EntryFolder)
-		if err != nil {
+		now := lists.Effective(set, f)
+		reply.Ways[f] = wayIn(f, now, a.Extension)
+		if _, own := lists.Own(set, f); !own && !slices.Contains(a.Folders, f) {
+			continue // it follows the host's list, and goes on doing so
+		}
+		next, changed := placed(f, now, a.Extension, slices.Contains(a.Folders, f), want, a.Keep)
+		if !changed {
 			continue
 		}
-		// The extension's items are found by their from, whatever else the
-		// user gave them. One that brings the messages in another way than
-		// asked takes the way asked, its other fields kept; the extension is
-		// taken out of one that names others too, and comes back in a copy.
-		has, fits := false, true
-		var next, moved []any
-		for _, it := range items {
-			names, rest := namesOnly(it, extension.Address(a.Extension))
-			if names {
-				when, every := timing(it)
-				if !has {
-					reply.Ways[f] = extension.DeliveryWay{When: when, Every: every}
-				}
-				has = true
-				fits = fits && (a.Keep || when == want.When && every == want.Every)
-				moved = append(moved, withWay(it, extension.Address(a.Extension), want))
-			}
-			if !names || rest != nil {
-				next = append(next, rest)
-			}
-		}
-		if has {
-			reply.Into = append(reply.Into, f)
-		}
-		if slices.ContainsFunc(items, func(it any) bool { return it == wordMessages }) {
-			reply.Covered = append(reply.Covered, f)
-		}
-		wanted := slices.Contains(a.Folders, f)
-		if wanted == has && (!wanted || fits) {
-			continue
-		}
-		switch {
-		case wanted && has:
-			next = append(next, moved...)
-		case wanted:
-			next = append(next, item)
-		}
-		e := extension.DeliveryEdit{Key: events.KeyFolder.Name(), Folder: f, Value: events.KeyDefaults.Text(next)}
+		e := extension.DeliveryEdit{Key: lists.KeyFolder.Name(), Folder: f, Value: lists.KeyDefaults.Text(next)}
 		if f == core.EntryFolder {
-			e.Key, e.Folder = events.KeyEntry.Name(), ""
+			e.Key, e.Folder = lists.KeyEntry.Name(), ""
 		}
 		reply.Edits = append(reply.Edits, e)
 	}
 	call.Reply(reply)
+}
+
+// deciding is the index of the item that decides for the extension's messages in the
+// folder; -1 for none. Its replies are left aside: it answers what a session sent it.
+func deciding(folder string, list []any, name string) int {
+	return items.Read(folder, list, nil).Decides(items.Message{From: items.Sender{Extension: name}, Folder: folder})
+}
+
+// wayIn is how the extension's messages come into the folder now.
+func wayIn(folder string, list []any, name string) extension.DeliveryWay {
+	i := deciding(folder, list, name)
+	if i < 0 {
+		return extension.DeliveryWay{Way: items.Manual}
+	}
+	it := items.Read(folder, list, nil).Items[i]
+	way := extension.DeliveryWay{Way: it.Way}
+	if it.Way == items.Scheduled {
+		t, _ := list[i].(map[string]any)
+		timing, _ := t["timing"].(map[string]any)
+		way.Every, _ = timing["every"].(string)
+	}
+	return way
+}
+
+// placed is the list with the extension's messages coming in as wanted, and whether it
+// is another one. Each item for the extension alone is changed where it stands, its
+// other fields kept; the extension is taken out of an item that names others too, which
+// one of its own goes before. Where these leave some of its messages out, a new item goes
+// before the first that would take them, since the first decides, into the session of
+// that one. In a folder that it does not send to, and for manual where no other item
+// would bring its messages in, it has none.
+func placed(folder string, now []any, name string, sends bool, want extension.DeliveryWay, keep bool) (next []any, changed bool) {
+	address := extension.Address(name)
+	has := slices.ContainsFunc(now, func(it any) bool { names, _ := namesOnly(it, address); return names })
+	if sends && (keep && has || wayIn(folder, now, name) == want) {
+		return now, false
+	}
+	next = []any{}
+	for _, it := range now {
+		names, rest := namesOnly(it, address)
+		if names && sends && want.Way != items.Manual {
+			next = append(next, withWay(it, address, want))
+		}
+		if rest != nil {
+			next = append(next, rest)
+		}
+	}
+	if sends && wayIn(folder, next, name) != want {
+		at, item := deciding(folder, next, name), deliveryItem(name, want)
+		if at < 0 {
+			at = len(next)
+		} else if t, _ := next[at].(map[string]any); t["session"] != nil && want.Way != items.Manual {
+			item["session"] = t["session"]
+		}
+		next = slices.Insert(next, at, any(item))
+	}
+	return next, !slices.EqualFunc(now, next, func(a, b any) bool { return lists.Text(a) == lists.Text(b) })
 }
 
 // The permission modes in which a turn of a session's own stops at a
@@ -144,50 +166,22 @@ const (
 	modeDenies = "dontAsk"
 )
 
-// wantable says whether when and every, as the delivery question takes
-// them, ask for a way messages come in.
-func wantable(when, every string) bool {
-	switch when {
-	case "", events.WhenTurn:
-		return every == ""
-	case events.WhenAuto, events.WhenAsk:
-		return every == "" || events.ValidEvery(every)
-	}
-	return false
-}
-
-// withWay is a copy of the subscription table item, from only address, that
-// brings what it matches in as way says; its other fields are kept, but for
-// the word that has it give a notice alone.
+// withWay is a copy of the item, from only address, that brings what it matches in as
+// way says; its other fields are kept where the way takes them.
 func withWay(item any, address string, way extension.DeliveryWay) map[string]any {
 	t := maps.Clone(item.(map[string]any))
-	t["from"] = address
-	delete(t, "when")
-	delete(t, "every")
-	if t["do"] == events.DoNotice {
-		delete(t, "do")
-	}
-	if way.When != events.WhenTurn {
-		t["when"] = way.When
-	}
+	t["from"], t["way"] = address, way.Way
+	delete(t, "timing")
 	if way.Every != "" {
-		t["every"] = way.Every
+		t["timing"] = map[string]any{"every": way.Every}
+	}
+	if w, _ := items.WayOf(way.Way); !takes(w, "content") {
+		delete(t, "content")
 	}
 	return t
 }
 
-// timing is the when of a subscription item, turn when it has none, and its
-// every, as written; notice, whatever its when, for an item that gives only
-// a notice line, which brings no message in.
-func timing(item any) (when, every string) {
-	t, _ := item.(map[string]any)
-	if t["do"] == events.DoNotice {
-		return events.DoNotice, ""
-	}
-	when, _ = t["when"].(string)
-	every, _ = t["every"].(string)
-	if when == "" {
-		when = events.WhenTurn
-	}
-	return when, every
+func takes(w decl.DeliveryWay, field string) bool {
+	_, ok := w.Takes(field)
+	return ok
 }

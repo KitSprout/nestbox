@@ -79,7 +79,7 @@
         "target": "'nestbox''s folders.toml'"
       },
       "becomes": {
-        "content": "'{\"file\":\"folders.toml\",\"content\":\"schema = 2\\n# folders.toml: the folders nestbox keeps served, one [[folder]] entry each. A key left out takes its default; nestbox settings keys lists them.\\n\\n[[folder]]\\nshort = \\\"notes\\\"\\npath = \\\"/Users/you/notes\\\"\\n\\n[[folder]]\\nshort = \\\"web\\\"\\npath = \\\"/Users/you/web\\\"\\nsubscribe = [\\\"direct\\\", { do = \\\"deliver\\\", when = \\\"turn\\\" }]\\n\\n[[folder]]\\nshort = \\\"docs\\\"\\npath = \\\"/Users/you/docs\\\"\\n\\n[[folder]]\\nshort = \\\"api\\\"\\npath = \\\"/Users/you/api\\\"\\nsubscribe = [\\\"messages\\\", { kind = \\\"reply\\\" }, { do = \\\"notice\\\", from = \\\"web\\\", when = \\\"start\\\" }]\\n\\n[[folder]]\\nshort = \\\"mobile\\\"\\npath = \\\"/Users/you/mobile\\\"\\n\\n[[folder]]\\nshort = \\\"infra\\\"\\npath = \\\"/Users/you/infra\\\"\\n\\n[[folder]]\\nshort = \\\"data\\\"\\ncapacity = 3\\npath = \\\"/Users/you/data\\\"\\n\\n[[folder]]\\nshort = \\\"ops\\\"\\npath = \\\"/Users/you/ops\\\"\\n\\n[[folder]]\\nshort = \\\"blog\\\"\\npath = \\\"/Users/you/blog\\\"\\n\\n[[folder]]\\nshort = \\\"lab\\\"\\npath = \\\"/Users/you/lab\\\"\\nstate = \\\"disabled\\\"\\n\",\"hash\":\"cd4e790aa719aa3b\"}'",
+        "content": "'{\"file\":\"folders.toml\",\"content\":\"schema = 2\\n# folders.toml: the folders nestbox keeps served, one [[folder]] entry each. A key left out takes its default; nestbox settings keys lists them.\\n\\n[[folder]]\\nshort = \\\"notes\\\"\\npath = \\\"/Users/you/notes\\\"\\n\\n[[folder]]\\nshort = \\\"web\\\"\\npath = \\\"/Users/you/web\\\"\\ndeliver = [{ from = \\\"docs\\\", kind = \\\"message\\\", session = \\\"web/1\\\", way = \\\"ask_first\\\" }, { way = \\\"ask_first\\\" }]\\n\\n[[folder]]\\nshort = \\\"docs\\\"\\npath = \\\"/Users/you/docs\\\"\\n\\n[[folder]]\\nshort = \\\"api\\\"\\npath = \\\"/Users/you/api\\\"\\ndeliver = [{ session = \\\"api/1\\\", way = \\\"ask_first\\\" }, { kind = \\\"reply\\\", way = \\\"ask_first\\\" }, { way = \\\"ask_first\\\" }]\\n\\n[[folder]]\\nshort = \\\"mobile\\\"\\npath = \\\"/Users/you/mobile\\\"\\n\\n[[folder]]\\nshort = \\\"infra\\\"\\npath = \\\"/Users/you/infra\\\"\\n\\n[[folder]]\\nshort = \\\"data\\\"\\ncapacity = 3\\npath = \\\"/Users/you/data\\\"\\n\\n[[folder]]\\nshort = \\\"ops\\\"\\npath = \\\"/Users/you/ops\\\"\\n\\n[[folder]]\\nshort = \\\"blog\\\"\\npath = \\\"/Users/you/blog\\\"\\n\\n[[folder]]\\nshort = \\\"lab\\\"\\npath = \\\"/Users/you/lab\\\"\\nstate = \\\"disabled\\\"\\n\",\"hash\":\"eec97e69f9cb863d\"}'",
         "lock": "'[{\"file\":\"folders.toml\"}]'",
         "folder": "''",
         "what": "'folders.toml: folder data: capacity: (absent) -\u003e 3'",
@@ -215,7 +215,7 @@
         "file": "'host.toml'"
       },
       "becomes": {
-        "content": "'schema = 2\n# host.toml: this host''s nestbox settings and the host entry''s start options. A key left out takes its default; nestbox settings keys lists them.\n\n# my host\n[entry]\nservice.extra_flags = [\"--verbose\"]\nsubscribe = [\"messages\", { at = \"18:00\", from = \"notes\" }, { when = \"start\" }, { do = \"notice\" }, { code = \"disk_low\", kind = \"event\", when = \"start\" }]\n\n[defaults]\nsubscribe = [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }]\n\n[inbox]\nwaiting_notice_after = \"12h\" # twice a day\nclaim_warn_after = \"6h\"\n\n[log]\ndebug = [\"versions\", \"folder:web\"]\n\n[backup]\ndestination = \"/Users/you/backups\"\nschedule = \"03:30\"\n'"
+        "content": "'schema = 2\n# host.toml: this host''s nestbox settings and the host entry''s start options. A key left out takes its default; nestbox settings keys lists them.\n\n# my host\n[entry]\nservice.extra_flags = [\"--verbose\"]\ndeliver = [{ from = \"notes\", way = \"ask_first\" }, { way = \"ask_first\" }]\n\n[defaults]\ndeliver = [{ from = \"docs\", kind = \"message\", label = \"build\", way = \"ask_first\" }, { way = \"ask_first\" }]\n\n[inbox]\n# waiting_notice_after = \"12h\" # twice a day\n# claim_warn_after = \"6h\"\n\n[log]\ndebug = [\"versions\", \"folder:web\"]\n\n[backup]\ndestination = \"/Users/you/backups\"\nschedule = \"03:30\"\n'"
       }
     },
     "claudever_state": {
@@ -753,8 +753,9 @@
       }
     },
     "inbox_subscriptions": {
+      "removed": true,
       "before": 10,
-      "after": 10,
+      "after": 0,
       "where": "session = (SELECT id FROM sessions WHERE address = 'studio/web/1') AND pos = 1",
       "row": {
         "item": "'{\"from\":\"docs\",\"kind\":\"message\"}'",
@@ -1601,12 +1602,12 @@
       "targets": [
         {
           "file": "host.toml",
-          "key": "defaults.subscribe"
+          "key": "defaults.deliver"
         }
       ],
       "content": {
-        "key": "defaults.subscribe",
-        "value": "[\"direct\", \"messages\", \"events\", {kind = \"message\", from = \"docs\", label = \"build\"}]"
+        "key": "defaults.deliver",
+        "value": "[{ from = \"docs\", kind = \"message\", label = \"build\", way = \"ask_first\" }, { way = \"ask_first\" }]"
       },
       "what": "defaults.subscribe: [] -\u003e [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }]"
     },
@@ -1616,12 +1617,12 @@
       "targets": [
         {
           "file": "host.toml",
-          "key": "entry.subscribe"
+          "key": "entry.deliver"
         }
       ],
       "content": {
-        "key": "entry.subscribe",
-        "value": "[\"messages\", {from = \"notes\", at = \"18:00\"}, {when = \"start\"}, {do = \"notice\"}, {kind = \"event\", code = \"disk_low\", when = \"start\"}]"
+        "key": "entry.deliver",
+        "value": "[{ from = \"notes\", way = \"ask_first\" }, { way = \"ask_first\" }]"
       },
       "what": "entry.subscribe: [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }] -\u003e [\"messages\", { at = \"18:00\", from = \"notes\" }, { when = \"start\" }, { do = \"notice\" }, { code = \"disk_low\", kind = \"event\", when = \"start\" }]"
     },
@@ -1632,13 +1633,13 @@
         {
           "file": "folders.toml",
           "folder": "web",
-          "key": "subscribe"
+          "key": "deliver"
         }
       ],
       "content": {
-        "key": "folder.subscribe",
+        "key": "folder.deliver",
         "folder": "web",
-        "value": "[\"direct\", {when = \"turn\", do = \"deliver\"}]"
+        "value": "[{ way = \"ask_first\" }]"
       },
       "what": "folder.subscribe: [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }] -\u003e [\"direct\", { do = \"deliver\", when = \"turn\" }]"
     },
@@ -1649,13 +1650,13 @@
         {
           "file": "folders.toml",
           "folder": "api",
-          "key": "subscribe"
+          "key": "deliver"
         }
       ],
       "content": {
-        "key": "folder.subscribe",
+        "key": "folder.deliver",
         "folder": "api",
-        "value": "[\"messages\", {kind = \"reply\"}, {from = \"web\", when = \"start\", do = \"notice\"}]"
+        "value": "[{ kind = \"reply\", way = \"ask_first\" }, { way = \"ask_first\" }]"
       },
       "what": "folder.subscribe: [\"direct\", \"messages\", \"events\", { from = \"docs\", kind = \"message\", label = \"build\" }] -\u003e [\"messages\", { kind = \"reply\" }, { do = \"notice\", from = \"web\", when = \"start\" }]"
     },
@@ -2005,11 +2006,15 @@
               ]
             },
             "short": "web",
-            "subscribe": [
-              "direct",
+            "deliver": [
               {
-                "do": "deliver",
-                "when": "turn"
+                "from": "docs",
+                "kind": "message",
+                "session": "web/1",
+                "way": "ask_first"
+              },
+              {
+                "way": "ask_first"
               }
             ]
           },
@@ -2020,15 +2025,17 @@
           {
             "path": "/Users/you/api",
             "short": "api",
-            "subscribe": [
-              "messages",
+            "deliver": [
               {
-                "kind": "reply"
+                "session": "api/1",
+                "way": "ask_first"
               },
               {
-                "do": "notice",
-                "from": "web",
-                "when": "start"
+                "kind": "reply",
+                "way": "ask_first"
+              },
+              {
+                "way": "ask_first"
               }
             ]
           },
@@ -2069,14 +2076,15 @@
           "schedule": "03:30"
         },
         "defaults": {
-          "subscribe": [
-            "direct",
-            "messages",
-            "events",
+          "deliver": [
             {
               "from": "docs",
               "kind": "message",
-              "label": "build"
+              "label": "build",
+              "way": "ask_first"
+            },
+            {
+              "way": "ask_first"
             }
           ]
         },
@@ -2086,36 +2094,43 @@
               "--verbose"
             ]
           },
-          "subscribe": [
-            "messages",
+          "deliver": [
             {
-              "at": "18:00",
-              "from": "notes"
+              "from": "notes",
+              "way": "ask_first"
             },
             {
-              "when": "start"
-            },
-            {
-              "do": "notice"
-            },
-            {
-              "code": "disk_low",
-              "kind": "event",
-              "when": "start"
+              "way": "ask_first"
             }
           ]
         },
-        "inbox": {
-          "claim_warn_after": "6h",
-          "waiting_notice_after": "12h"
-        },
+        "inbox": {},
         "log": {
           "debug": [
             "versions",
             "folder:web"
           ]
         },
-        "schema": 2
+        "schema": 2,
+        "events": {
+          "notice": {
+            "way": "next_turn",
+            "repeat": "once",
+            "folders": [
+              "entry",
+              "notes",
+              "web",
+              "docs",
+              "api",
+              "mobile",
+              "infra",
+              "data",
+              "ops",
+              "blog",
+              "lab"
+            ]
+          }
+        }
       }
     },
     "config/rules.toml": {
@@ -2138,11 +2153,15 @@
               ]
             },
             "short": "web",
-            "subscribe": [
-              "direct",
+            "deliver": [
               {
-                "do": "deliver",
-                "when": "turn"
+                "from": "docs",
+                "kind": "message",
+                "session": "web/1",
+                "way": "ask_first"
+              },
+              {
+                "way": "ask_first"
               }
             ]
           },
@@ -2153,15 +2172,17 @@
           {
             "path": "/Users/you/api",
             "short": "api",
-            "subscribe": [
-              "messages",
+            "deliver": [
               {
-                "kind": "reply"
+                "session": "api/1",
+                "way": "ask_first"
               },
               {
-                "do": "notice",
-                "from": "web",
-                "when": "start"
+                "kind": "reply",
+                "way": "ask_first"
+              },
+              {
+                "way": "ask_first"
               }
             ]
           },
@@ -2201,14 +2222,15 @@
           "schedule": "03:30"
         },
         "defaults": {
-          "subscribe": [
-            "direct",
-            "messages",
-            "events",
+          "deliver": [
             {
               "from": "docs",
               "kind": "message",
-              "label": "build"
+              "label": "build",
+              "way": "ask_first"
+            },
+            {
+              "way": "ask_first"
             }
           ]
         },
@@ -2218,36 +2240,43 @@
               "--verbose"
             ]
           },
-          "subscribe": [
-            "messages",
+          "deliver": [
             {
-              "at": "18:00",
-              "from": "notes"
+              "from": "notes",
+              "way": "ask_first"
             },
             {
-              "when": "start"
-            },
-            {
-              "do": "notice"
-            },
-            {
-              "code": "disk_low",
-              "kind": "event",
-              "when": "start"
+              "way": "ask_first"
             }
           ]
         },
-        "inbox": {
-          "claim_warn_after": "6h",
-          "waiting_notice_after": "12h"
-        },
+        "inbox": {},
         "log": {
           "debug": [
             "versions",
             "folder:web"
           ]
         },
-        "schema": 2
+        "schema": 2,
+        "events": {
+          "notice": {
+            "way": "next_turn",
+            "repeat": "once",
+            "folders": [
+              "entry",
+              "notes",
+              "web",
+              "docs",
+              "api",
+              "mobile",
+              "infra",
+              "data",
+              "ops",
+              "blog",
+              "lab"
+            ]
+          }
+        }
       }
     },
     "state/confirmed/rules.toml": {

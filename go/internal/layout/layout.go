@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -319,6 +320,17 @@ func (l Layout) ServiceSettingsNext(kind, name string) string {
 }
 func (l Layout) ServiceSettingsPrev(kind, name string) string {
 	return filepath.Join(l.ServiceFiles(kind, name), "settings.prev.json")
+}
+
+// SessionsOpening is the folder of what claude --bg prints for each session that
+// nestbox opens; SessionOutput is one of its files, and SessionDebugLog the debug log
+// of such a session, in the folder of its folder's logs.
+func (l Layout) SessionsOpening() string { return l.data("run", "opening") }
+func (l Layout) SessionOutput(short string, seq int) string {
+	return l.data("run", "opening", short+"-"+strconv.Itoa(seq)+".txt")
+}
+func (l Layout) SessionDebugLog(kind, name string, seq int) string {
+	return filepath.Join(l.ServiceLogs(kind, name), "session-"+strconv.Itoa(seq)+".log")
 }
 
 // OlderServiceFiles is where the versions before 0.5.0 keep those files, each

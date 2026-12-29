@@ -225,7 +225,7 @@ func TestAnInstallOfTheVersionInPlaceWithAnotherFileIsASwitch(t *testing.T) {
 	if n := m.sh.count("systemctl --user restart"); n != 0 {
 		t.Errorf("install restarted the system service beside the keeper: %v", m.sh.calls)
 	}
-	if len((&state{cfg: m.cfg}).keptOf("1.0.0")) > 0 {
+	if len((&state{cfg: m.cfg}).program().KeptOf("1.0.0")) > 0 {
 		t.Error("the program before is still kept")
 	}
 	contains(t, m.warn.String(), "Changing to nestbox 1.0.0; all services restart...")

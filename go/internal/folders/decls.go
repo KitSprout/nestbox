@@ -195,7 +195,7 @@ var changeKinds = []decl.ChangeKind{
 }
 
 var commands = []decl.Command{
-	{Name: "folders", JSON: ListReply{}, Schema: 3, Brief: "list folders with path, state, expiry and subscriptions",
+	{Name: "folders", JSON: ListReply{}, Schema: 3, Brief: "list folders with path, state, expiry and delivery list",
 		Examples: []decl.Example{
 			{Line: "nestbox folders", Doc: "List every folder with its path, state and expiry."},
 			{Line: "nestbox folders -q", Doc: "Print only the names, for a script."},
@@ -203,11 +203,11 @@ var commands = []decl.Command{
 		Details:  "This is the list as you set it up; whether a folder's service is online is in `nestbox status`.",
 		Synopsis: "nestbox folders",
 		Kind:     decl.CommandQuery, Op: OpList, Group: "folders",
-		Help: "List the host entry and each listed folder with its path, whether it is enabled, its expiry and its subscriptions.",
+		Help: "List the host entry and each listed folder with its path, whether it is enabled, its expiry and its delivery list.",
 		List: &decl.List{Rows: "folders", Key: "folder", Empty: "No folders.",
 			Columns: []decl.Column{{Head: "FOLDER", Field: "folder"}, {Head: "PATH", Field: "path", Path: true},
 				{Head: "STATE", Field: "enabled", Words: map[string]string{"true": "enabled", "false": "disabled"}}, {Head: "EXPIRES", Field: "expires.at", Time: true},
-				{Head: "ON EXPIRY", Field: "expires.action"}, {Head: "SUBSCRIBE", Field: "subscribe", WordList: true}}}},
+				{Head: "ON EXPIRY", Field: "expires.action"}, {Head: "DELIVER", Field: "deliver", WordList: true}}}},
 	{Name: "add", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "list a folder and start its service", Cancelled: "Not added.",
 		Examples: []decl.Example{
 			{Line: "nestbox add ~/git/journal", Doc: "List a folder under its own name.", Output: "add"},

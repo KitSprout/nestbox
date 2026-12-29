@@ -103,7 +103,9 @@ var readers = map[string]func(string) any{
 		class, _ := jsonOf(s)["error"].(string)
 		return LoginFailed(class)
 	},
-	"open_session_record": func(s string) any { o, _ := ParseOpenSession([]byte(s)); return o },
+	"open_session_record":        func(s string) any { o, _ := ParseOpenSession([]byte(s)); return o },
+	"opened_job":                 func(s string) any { return OpenedJob(s, "") },
+	"session_archived_elsewhere": func(s string) any { return ArchivedElsewhere(s) },
 	"prompt_line": func(s string) any {
 		b, err := PromptLine("hello")
 		return err == nil && reflect.DeepEqual(jsonOf(s), jsonOf(string(b)))
@@ -295,9 +297,11 @@ func TestEveryPatternReadsItsSamples(t *testing.T) {
 
 		"open_session_record": {with: []string{"pid", "12", "session", "local-a", "status", "idle", "socket", "/run/12.sock"},
 			want: OpenSession{ID: "local-a", Status: SessionIdle, Socket: "/run/12.sock"}},
-		"open_session_record/background": {with: []string{"pid", "12", "session", "local-a", "job", "local", "status", "busy",
-			"socket", "/run/12.sock", "bridge", "cse_a"}, want: OpenSession{ID: "local-a", Status: "busy", Socket: "/run/12.sock"}},
-		"prompt_line": {want: true},
+		"open_session_record/background": {with: []string{"pid", "12", "session", "local-a", "job", "local", "name", "web/1", "status", "busy",
+			"socket", "/run/12.sock", "bridge", "session_a"}, want: OpenSession{ID: "local-a", Status: "busy", Socket: "/run/12.sock", Job: "local", Bridge: "session_a"}},
+		"opened_job":                 {with: []string{"job", "0a1b2c3d"}, want: "0a1b2c3d"},
+		"session_archived_elsewhere": {want: true},
+		"prompt_line":                {want: true},
 		"transcript_record/session_owner": {with: []string{"account", "a1", "organization", "o1", "session", "local-a"},
 			want: recordLine{Count: SessionOwner{Session: "local-a", Organization: "o1"}}},
 		"transcript_record/custom_title": {with: []string{"title", "web/1", "session", "local-a"},

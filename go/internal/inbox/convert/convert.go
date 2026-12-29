@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"nestbox/internal/decl"
-	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/tables"
@@ -39,7 +38,7 @@ func Messages(retention *settings.Key[time.Duration]) decl.Converter {
 	return decl.Converter{Format: store.FormatName, From: formerForm,
 		Converts: []string{"inbox_messages.kind", "inbox_messages.event", "inbox_messages.ended",
 			"inbox_messages.target_type", "inbox_messages.target_address", "inbox_messages.target_session",
-			"inbox_history.state", "inbox_history.claimed_by", "inbox_history.claimed_at", "inbox_history.read_by", "inbox_progress"},
+			"inbox_history.state", "inbox_history.claimed_by", "inbox_history.claimed_at", "inbox_history.read_by", "inbox_progress", OwnTable},
 		Run: func(c decl.Conversion) error {
 			x := &run{c: c, tx: c.Tx(), now: c.Now()}
 			for _, step := range []func() error{x.readSessions, x.messages, x.toHand, x.history} {
@@ -327,7 +326,7 @@ func (x *run) tellKept(retention *settings.Key[time.Duration]) error {
 		return err
 	}
 	keep := retention.Get(set)
-	x.c.Changed("inbox_history", "", keptText(x.kept, asking.Span(keep), retention.Name(), x.now.Add(keep)), true)
+	x.c.Changed("inbox_history", "", keptText(x.kept, spanText(keep), retention.Name(), x.now.Add(keep)), true)
 	return nil
 }
 
@@ -368,4 +367,16 @@ func (x *run) settings(key decl.Key) (*settings.Set, error) {
 	}
 	set, _ := reg.Parse(nil) // what does not read has the defaults
 	return set, nil
+}
+
+// spanText writes a retention in days, or in hours where it is shorter than two.
+func spanText(d time.Duration) string {
+	n, unit := int(d.Hours()), "hour"
+	if n >= 48 {
+		n, unit = n/24, "day"
+	}
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s", n, unit)
 }

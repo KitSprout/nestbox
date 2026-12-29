@@ -278,6 +278,8 @@ var (
 var migrations = []decl.Migration{
 	{Version: 1, SQL: "CREATE TABLE folders_names (short TEXT PRIMARY KEY)"},
 	{Version: 2, SQL: "CREATE TABLE folders_names_next (short TEXT); DROP TABLE folders_names; ALTER TABLE folders_names_next RENAME TO folders_names"},
+	{Version: 3, SQL: "CREATE TABLE folders_passing (short TEXT)"},
+	{Version: 4, SQL: "DROP TABLE folders_passing"},
 }
 
 func Declare(d *decl.Decl) {
@@ -452,10 +454,12 @@ var migrations = []decl.Migration{
 	{Version: 3, SQL: "CREATE TEMP TABLE online_temp (x TEXT); CREATE VIRTUAL TABLE IF NOT EXISTS online_fts USING fts5(x);" +
 		" ALTER TABLE online_runtime RENAME TO online_renamed; CREATE TABLE main.online_schema (x TEXT)"},
 	{Version: 4, SQL: "CREATE TABLE online_again (x TEXT); ALTER TABLE online_again RENAME TO online_renamed; CREATE TABLE online_again (x TEXT)"},
+	{Version: 5, SQL: "CREATE TABLE online_dropped (x TEXT)"},
+	{Version: 6, SQL: "DROP TABLE IF EXISTS online_dropped"},
 }
 
 func Declare(d *decl.Decl) {
-	d.Table("online_runtime", "online_ghost", "folders_names", "Bad-Table")
+	d.Table("online_runtime", "online_ghost", "online_dropped", "folders_names", "Bad-Table")
 	d.Migration(migrations...)
 	d.Key(keyAgain, keyUnread, keyBadName, keyNoDoc, keyReserved, keyTestOnly, keyLinux, keyDynamic)
 	d.Code(codeSilent, codeShared, codeKind, codeFake)
@@ -658,6 +662,7 @@ func emitOwn(s *Store) { s.Emit(codeOwn, "x") }
 		{"online.go", `command "Restart Now" is not lowercase words`},
 		{"online.go", `command "probe" calls operation "missing_op"`},
 		{"online.go", `table "online_ghost" is declared, and no migration`},
+		{"online.go", `table "online_dropped" is declared, and no migration`},
 		{"online.go", `creates table "online_extra"`, "does not declare it"},
 		{`table "folders_names" is created by the migrations of more than one package`},
 		{"online.go", `table "folders_names" is declared again`},

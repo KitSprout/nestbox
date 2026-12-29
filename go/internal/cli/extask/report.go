@@ -4,21 +4,12 @@ import (
 	"strings"
 
 	"nestbox/internal/cli/menu"
+	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
 
 var getsReport = manifest.ReportCapability.Row("report").Label
-
-// ReportText says what an extension that is given the report of the host
-// gets, all of it: what the user agrees to.
-func ReportText(c manifest.ReportChoice) string {
-	often := "every " + textfmt.Span(c.Every)
-	if c.Live {
-		often = "with each reading of the usage (`usage.interval`), at least every " + textfmt.Span(manifest.LiveAtLeast) + ","
-	}
-	return strings.ReplaceAll(manifest.ReportCapability.Permission[0], "{every}", often)
-}
 
 // reportRow is the row of what was chosen for the report; none when the
 // extension asks for none.
@@ -26,14 +17,7 @@ func reportRow(m *manifest.Manifest, a Answers) [][2]string {
 	if m.Report == nil || a.Report == nil {
 		return nil
 	}
-	v := "no"
-	switch {
-	case a.Report.On && a.Report.Live:
-		v = "live, with each usage reading"
-	case a.Report.On:
-		v = "every " + textfmt.Span(a.Report.Every)
-	}
-	return [][2]string{{getsReport, v}}
+	return [][2]string{{getsReport, extension.ReportShown(*a.Report)}}
 }
 
 // report chooses whether the extension gets the report, and how often.

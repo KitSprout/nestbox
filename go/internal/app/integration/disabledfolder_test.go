@@ -8,7 +8,8 @@ import (
 )
 
 // A message sent to a folder while it is disabled is accepted and waits; after
-// the folder is enabled, its next session's turn brings the message in.
+// the folder is enabled and an item names its next session, that one's turn brings the
+// message in.
 func TestAMessageSentToADisabledFolderWaitsAndShowsAfterItIsEnabled(t *testing.T) {
 	scenario(t)
 	m, records, session := sessionHost(t)
@@ -16,7 +17,6 @@ func TestAMessageSentToADisabledFolderWaitsAndShowsAfterItIsEnabled(t *testing.T
 	_, services := folderServices(t, m, records, "web", "docs")
 	hookAs(t, session, services["web"], "SessionStart", "s-web")
 
-	m.confirmAtTerminal("settings", "set", "folder.subscribe", `["messages"]`, "--folder", "docs")
 	m.confirmAtTerminal("disable", "docs", "--now")
 	if !within(onlinePatience, func() bool {
 		for _, r := range m.services(records) {
@@ -50,6 +50,7 @@ func TestAMessageSentToADisabledFolderWaitsAndShowsAfterItIsEnabled(t *testing.T
 	}
 	m.waitFolderOnline("docs")
 	hookAs(t, session, docs, "SessionStart", "s-docs")
+	m.confirmAtTerminal("settings", "set", "folder.deliver", `[{way = "next_turn", session = "docs/1"}]`, "--folder", "docs")
 	out := hookAs(t, session, docs, "UserPromptSubmit", "s-docs")
 	for _, want := range []string{"[nestbox message " + id, "written while docs was off"} {
 		if !strings.Contains(out, want) {

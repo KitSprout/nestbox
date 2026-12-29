@@ -27,7 +27,6 @@ func TestEveryMessageOfAReleaseHasItsStateOfNow(t *testing.T) {
 	kept := `SELECT msg_id || state_changed_at || unread_since || notices || target_removed || steps FROM inbox_history ORDER BY rowid`
 	texts := `SELECT id || schema || body || created_at || reply_to || labels || coalesce(expires_at, '') || source_msg_id || source_folder || target_folder FROM inbox_messages ORDER BY rowid`
 	history, messages := queryAll(t, db, kept), queryAll(t, db, texts)
-	own := queryAll(t, db, `SELECT session || pos || item FROM inbox_subscriptions ORDER BY session, pos`)
 
 	convertData(t, newSwitching(lay))
 
@@ -58,9 +57,7 @@ func TestEveryMessageOfAReleaseHasItsStateOfNow(t *testing.T) {
 	if got := queryAll(t, db, texts); !slices.Equal(got, messages) {
 		t.Errorf("the messages were\n%s\nand are\n%s", strings.Join(messages, "\n"), strings.Join(got, "\n"))
 	}
-	if got := queryAll(t, db, `SELECT session || pos || item FROM inbox_subscriptions ORDER BY session, pos`); !slices.Equal(got, own) {
-		t.Errorf("the sessions' own items: %q, were %q", got, own)
-	}
+
 	for q, want := range map[string][]string{
 		`SELECT kind || ' ' || count(*) FROM inbox_messages GROUP BY kind ORDER BY kind`:                          {"event 1", "message 13", "reply 1", "state 1"},
 		`SELECT ended FROM inbox_messages WHERE ended != ''`:                                                      {`{"state":"read","reason":"it was handled without a reply"}`},

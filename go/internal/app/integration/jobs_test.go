@@ -68,7 +68,7 @@ func TestTheExampleOfTheMessagesRunsAScriptAndAnswersTheSession(t *testing.T) {
 		t.Errorf("the script ran %q %v", b, err)
 	}
 
-	if r := m.command("api", "send", "--from", "jobs", "--text", "Backup failed: the disk is full"); r.code != 0 {
+	if r := m.command("api", "send", "--from", "jobs", "--to", "web/1", "--text", "Backup failed: the disk is full"); r.code != 0 {
 		t.Fatalf("api send: %s", r)
 	}
 	if in := hookAs(t, session, pids["web"], "UserPromptSubmit", "local-web"); !strings.Contains(in, "Backup failed: the disk is full") {

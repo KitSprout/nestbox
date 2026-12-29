@@ -21,7 +21,7 @@ import (
 	"nestbox/internal/extensions/tables"
 	"nestbox/internal/folders"
 	"nestbox/internal/inbox"
-	"nestbox/internal/keeper"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/launch"
 	"nestbox/internal/layout"
 	"nestbox/internal/login"
@@ -52,7 +52,7 @@ func Declarations() []*decl.Decl { return programDecls() }
 func modules() []core.Module {
 	return []core.Module{
 		status.New(),
-		changes.New(changes.WithNeeds(launch.Needs, launch.Without)), // before folders: the confirmed copies are in force when it reads the list
+		changes.New(changes.WithNeeds(launch.Needs, launch.Without), changes.WithFormer(formerHost)), // before folders: the confirmed copies are in force when it reads the list
 		folders.New(),
 		bootfile.New(),
 		sessions.New(),
@@ -167,7 +167,7 @@ func folderNames(lay layout.Layout) []string {
 // the keeper's launch specs and the confirmed settings, whose defaults count
 // when they cannot be read.
 func offline(lay layout.Layout) (cli.Offline, error) {
-	specs, err := keeper.ReadSpecs(lay)
+	specs, err := statefile.ReadSpecs(lay)
 	if err != nil {
 		return cli.Offline{}, err
 	}

@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/layout"
 	"nestbox/internal/setup/entryplace"
+	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
 )
 
@@ -317,7 +318,7 @@ func (m *host) dropRows(names ...string) {
 	m.t.Helper()
 	db := m.openDB()
 	defer db.Close()
-	if err := (records{db: db, clk: m.clk}).deleteRows(context.Background(), names...); err != nil {
+	if err := (records.Table{DB: db, Clk: m.clk}).Delete(context.Background(), names...); err != nil {
 		m.t.Fatal(err)
 	}
 }
