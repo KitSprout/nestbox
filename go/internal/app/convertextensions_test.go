@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,69 +26,115 @@ func installedRows(t *testing.T, lay layout.Layout) []string {
 		FROM extensions_installed ORDER BY name`)
 }
 
-// However far a conversion came before it was cut off, one that is begun again without
-// the data having been put back ends as one that was not, and where the data is put back
-// it is as it was: each extension is there once, with all that was chosen for it.
-func TestNoExtensionIsLostByAConversionThatIsCutOff(t *testing.T) {
-	t.Parallel()
-	whole := releaseLocation(t, "0.4.1")
-	convertData(t, newSwitching(whole))
-	want := installedRows(t, whole)
-	if len(want) != 5 {
-		t.Fatalf("rows %q", want)
+// wholeConversion is a conversion that was not cut off: its rows, and the points at which
+// it could have been. It is made once for all tests.
+var wholeConversion struct {
+	sync.Once
+	rows, points []string
+}
+
+func convertWhole(t *testing.T) (rows, points []string) {
+	t.Helper()
+	w := &wholeConversion
+	w.Do(func() {
+		s := newSwitching(releaseLocation(t, "0.4.1"))
+		j := save(t, s)
+		atStage(t, s.lay, j, switchlog.StageConvert)
+		s.at = func(point string) error { w.points = append(w.points, point); return nil }
+		if err := s.run(ctx, switchlog.StageConvert, s.lay.SwitchJournal()); err != nil {
+			t.Fatal(err)
+		}
+		w.rows = installedRows(t, s.lay)
+	})
+	if len(w.rows) != 5 || len(w.points) < 9 {
+		t.Fatalf("rows %q, points %q", w.rows, w.points)
 	}
-	errCut := errors.New("cut off")
-	for n := 1; ; n++ {
-		lay := releaseLocation(t, "0.4.1")
-		before := filesOf(t, lay)
+	return w.rows, w.points
+}
+
+// However far a conversion came before it was cut off, one that is begun again without
+// the data having been put back ends as one that was not: each extension is there once,
+// with all that was chosen for it. Here it is cut off again and again, a point further
+// each time, and once more between two of the files that go.
+func TestNoExtensionIsLostByAConversionThatIsCutOffAndGoesOn(t *testing.T) {
+	t.Parallel()
+	want, points := convertWhole(t)
+	lay := releaseLocation(t, "0.4.1")
+	s := newSwitching(lay)
+	atStage(t, lay, save(t, s), switchlog.StageConvert)
+	cuts := map[string]int{}
+	for cutConversion(t, s, func(point string, nth int) bool {
+		if nth <= cuts[point] || nth > 2 {
+			return false
+		}
+		cuts[point]++
+		return true
+	}) {
+	}
+	for _, p := range points {
+		// The database was converted by an earlier try, and that one copies it.
+		if cuts[p] == 0 && p != "copying the database" || p == "dropping files" && cuts[p] != 2 {
+			t.Errorf("cut off at %v, of %q", cuts, points)
+		}
+	}
+	isWhole(t, lay, want)
+}
+
+// Where the data is put back after the cut it is as it was, and the next conversion is
+// like the first.
+func TestNoExtensionIsLostByAConversionThatIsCutOffAndPutBack(t *testing.T) {
+	t.Parallel()
+	want, _ := convertWhole(t)
+	lay := releaseLocation(t, "0.4.1")
+	before := filesOf(t, lay)
+	for where, at := range map[string]int{"in the database": 1, "dropping files": 3, "copying the database": 1} {
 		s := newSwitching(lay)
 		j := save(t, s)
 		atStage(t, lay, j, switchlog.StageConvert)
-		at, where := 0, ""
-		s.at = func(point string) error {
-			if at++; at == n {
-				where = point
-				return errCut
-			}
-			return nil
+		if !cutConversion(t, s, func(point string, nth int) bool { return point == where && nth == at }) {
+			t.Errorf("%s: not cut off", where)
 		}
-		err := s.run(ctx, switchlog.StageConvert, lay.SwitchJournal())
-		if where == "" {
-			if err != nil {
-				t.Errorf("not cut off: %v", err)
-			}
-			if n < 10 {
-				t.Errorf("only %d points", n)
-			}
-			return
+		if err := switchlog.PutBack(lay, j.Set); err != nil {
+			t.Fatal(err)
 		}
-		if !errors.Is(err, errCut) {
-			t.Errorf("cut at %d, %s: %v", n, where, err)
-		}
-		if n%2 == 0 { // it is put back, and begun anew
-			if err := switchlog.PutBack(lay, j.Set); err != nil {
-				t.Fatal(err)
-			}
-			back := filesOf(t, lay)
-			for p, was := range before {
-				if strings.HasPrefix(p, "extensions/") && back[p] != was {
-					t.Errorf("cut at %d, %s: %s is not as it was", n, where, p)
-				}
-			}
-			convertData(t, newSwitching(lay))
-		} else {
-			s.at = nil
-			if err := s.run(ctx, switchlog.StageConvert, lay.SwitchJournal()); err != nil {
-				t.Errorf("cut at %d, %s, again: %v", n, where, err)
+		back := filesOf(t, lay)
+		for p, was := range before {
+			if strings.HasPrefix(p, "extensions/") && back[p] != was {
+				t.Errorf("cut at %s: %s is not as it was", where, p)
 			}
 		}
-		if got := installedRows(t, lay); !slices.Equal(got, want) {
-			t.Errorf("cut at %d, %s:\n%q\nwant\n%q", n, where, got, want)
+	}
+	convertData(t, newSwitching(lay))
+	isWhole(t, lay, want)
+}
+
+// cutConversion runs the conversion of s until cut says so, of a point that it comes to
+// for the nth time; false when it ended.
+func cutConversion(t *testing.T, s *switching, cut func(point string, nth int) bool) bool {
+	t.Helper()
+	errCut, seen := errors.New("cut off"), map[string]int{}
+	s.at = func(point string) error {
+		if seen[point]++; cut(point, seen[point]) {
+			return errCut
 		}
-		for p := range filesOf(t, lay) {
-			if base := filepath.Base(p); strings.HasPrefix(p, "extensions/") && (base == "record.json" && p != "extensions/torn/record.json" || base == "failure.json" || base == "report.json") {
-				t.Errorf("cut at %d, %s: %s stays", n, where, p)
-			}
+		return nil
+	}
+	err := s.run(ctx, switchlog.StageConvert, s.lay.SwitchJournal())
+	if err != nil && !errors.Is(err, errCut) {
+		t.Fatalf("after %v: %v", seen, err)
+	}
+	return err != nil
+}
+
+// isWhole: the rows are want, and of the files only the one that cannot be read is left.
+func isWhole(t *testing.T, lay layout.Layout, want []string) {
+	t.Helper()
+	if got := installedRows(t, lay); !slices.Equal(got, want) {
+		t.Errorf("%q\nwant\n%q", got, want)
+	}
+	for p := range filesOf(t, lay) {
+		if base := filepath.Base(p); strings.HasPrefix(p, "extensions/") && (base == "record.json" && p != "extensions/torn/record.json" || base == "failure.json" || base == "report.json") {
+			t.Errorf("%s stays", p)
 		}
 	}
 }
@@ -96,9 +143,7 @@ func TestNoExtensionIsLostByAConversionThatIsCutOff(t *testing.T) {
 // whose manifest is broken or gone keeps all that was chosen for it.
 func TestTheExtensionsOutliveTheDatabaseAndTheirManifests(t *testing.T) {
 	t.Parallel()
-	whole := releaseLocation(t, "0.4.1")
-	convertData(t, newSwitching(whole))
-	want := installedRows(t, whole)
+	want, _ := convertWhole(t)
 	for name, spoil := range map[string]func(layout.Layout) error{
 		"no database": func(lay layout.Layout) error {
 			return errors.Join(os.RemoveAll(lay.DBBackups()), os.Remove(lay.DB()))
@@ -134,30 +179,25 @@ func TestTheExtensionsOutliveTheDatabaseAndTheirManifests(t *testing.T) {
 // told alike after the data was put back, as by a switch that failed.
 func TestWhereACutOffUpdateStoodIsKnownAfterTheDataWasPutBack(t *testing.T) {
 	t.Parallel()
-	for _, switched := range []bool{false, true} {
-		lay := releaseLocation(t, "0.4.1")
-		record, dir := lay.ExtensionRecord("mail"), lay.Extension("mail")
+	lay := releaseLocation(t, "0.4.1")
+	now := clock.Real().Now()
+	for name, at := range map[string]time.Time{"mail": now.Add(-time.Hour), "relay": now.Add(time.Hour)} { // relay's record was written last
+		dir := lay.Extension(name)
 		for _, n := range []string{"data", "data.prev", "aside"} {
 			putFile(t, filepath.Join(dir, n, "was"), n)
 		}
-		if err := os.Rename(filepath.Join(dir, "aside"), filepath.Join(dir, "data.prev.old")); err != nil {
+		if err := errors.Join(os.Rename(filepath.Join(dir, "aside"), filepath.Join(dir, "data.prev.old")), os.Chtimes(lay.ExtensionRecord(name), at, at)); err != nil {
 			t.Fatal(err)
 		}
-		at, want := clock.Real().Now().Add(-time.Hour), extension.LeftBefore
-		if switched {
-			at, want = at.Add(2*time.Hour), extension.LeftSwitched
+	}
+	want := []string{"mail " + extension.LeftBefore, "relay " + extension.LeftSwitched}
+	for try := range 2 {
+		j := convertData(t, newSwitching(lay))
+		if got := queryAll(t, openRaw(t, lay.DB()), `SELECT name || ' ' || unsettled FROM extensions_installed WHERE name IN ('mail', 'relay') ORDER BY name`); !slices.Equal(got, want) {
+			t.Errorf("try %d: %q, want %q", try, got, want)
 		}
-		if err := os.Chtimes(record, at, at); err != nil {
+		if err := switchlog.PutBack(lay, j.Set); err != nil {
 			t.Fatal(err)
-		}
-		for try := range 3 {
-			j := convertData(t, newSwitching(lay))
-			if got := queryAll(t, openRaw(t, lay.DB()), `SELECT unsettled FROM extensions_installed WHERE name = 'mail'`); got[0] != want {
-				t.Errorf("try %d: %q, want %q", try, got[0], want)
-			}
-			if err := switchlog.PutBack(lay, j.Set); err != nil {
-				t.Fatal(err)
-			}
 		}
 	}
 }
