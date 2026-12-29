@@ -297,3 +297,13 @@ List recorded usage readings, newest first, optionally by since, until, kind and
 - Confirmation: none
 - Operation: `usage_history`
 - Parameters: `since`, `until`, `kind`, `limit`, `verbose`
+
+## version
+
+### `version_show`
+
+Show the versions of nestbox and Claude Code: in use, available, the last check, a switch under way and the last one; with check new ones are looked for first, and none is fetched.
+
+- Confirmation: none
+- Operation: `version_show`
+- Parameters: `check`

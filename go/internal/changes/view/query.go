@@ -11,7 +11,6 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
@@ -300,7 +299,7 @@ func (rd *Reader) noteOf(key string) string {
 		return ""
 	}
 	v, ok := rd.c.Status().Host["nestbox_update"].Value.(map[string]any)
-	if ok && v["last_reason"] == coredecl.ReasonNoKey {
+	if ok && v["last_reason"] == api.ReasonNoKey {
 		return "not in effect: this build has no release key"
 	}
 	return ""

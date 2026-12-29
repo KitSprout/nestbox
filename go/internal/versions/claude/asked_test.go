@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
@@ -86,7 +87,7 @@ func TestAVersionFoundDuringARolloutWaitsAsAvailable(t *testing.T) {
 		t.Fatalf("%s is %s, %s is %s", nextV, e.versionState(nextV), lastV, e.versionState(lastV))
 	}
 	e.Restart()
-	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeSwitching || e.m.chk.outcome != coredecl.OutcomeNewVersion || e.m.chk.found != lastV {
+	if u := e.claudeUpdate(); u["last_outcome"] != api.OutcomeSwitching || e.m.chk.outcome != api.OutcomeNewVersion || e.m.chk.found != lastV {
 		t.Errorf("after a restart: %+v, found %q", u, e.m.chk.found)
 	}
 	for _, v := range e.versionsTold() {
@@ -181,7 +182,7 @@ func TestTheRowOfAFetchThatNobodyGoesOnWithGoes(t *testing.T) {
 	}
 	e.site.SetChannel("latest", oldV)
 	e.updateNow()
-	if s := e.versionState(newV); s != "none" || e.claudeUpdate()["last_outcome"] != coredecl.OutcomeUpToDate {
+	if s := e.versionState(newV); s != "none" || e.claudeUpdate()["last_outcome"] != api.OutcomeUpToDate {
 		t.Errorf("after one that found nothing newer: %s, %+v", s, e.claudeUpdate())
 	}
 }
@@ -193,7 +194,7 @@ func TestThatAVersionCouldNotBeFetchedIsKept(t *testing.T) {
 	e.site.SetChannel("latest", newV) // and nothing else of it is there
 	e.updateNow()
 	e.Restart()
-	if s := e.m.stateWords(); s != "last check failed" || e.versionState(newV) != "none" || e.claudeUpdate()["last_reason"] != coredecl.ReasonFetchFailed {
+	if s := e.m.stateWords(); s != "last check failed" || e.versionState(newV) != "none" || e.claudeUpdate()["last_reason"] != api.ReasonFetchFailed {
 		t.Errorf("%q, the version is %s, %+v", s, e.versionState(newV), e.claudeUpdate())
 	}
 	e.publish(newV)

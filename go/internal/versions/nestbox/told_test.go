@@ -1,7 +1,7 @@
 package nestbox
 
 import (
-	"nestbox/internal/core/coredecl"
+	"nestbox/internal/api"
 	"strings"
 	"testing"
 	"time"
@@ -23,8 +23,8 @@ func beforeSwitch(t *testing.T) *env {
 
 // waitsForOne has 1.1.0 wait as a check has found it.
 func (e *env) waitsForOne() {
-	e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), coredecl.OutcomeWaiting, "1.1.0"
-	e.m.conversionFound(&choice.Conversion{Target: contentsOf(toOne())})
+	e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), api.OutcomeWaiting, "1.1.0"
+	e.m.conversionFound(&choice.Conversion{Target: contentsOf(toOne())}, false)
 	e.Settle()
 }
 

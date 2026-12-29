@@ -4,51 +4,19 @@ import (
 	"errors"
 	"testing"
 
+	"nestbox/internal/api"
 	"nestbox/internal/logx"
 )
-
-// Each outcome has one text, whoever shows it.
-func TestEachOutcomeHasOneText(t *testing.T) {
-	t.Parallel()
-	for want, s := range map[string]Standing{
-		"up to date":                          {Outcome: OutcomeUpToDate},
-		"new version 1.1.0":                   {Outcome: OutcomeNewVersion, Version: "1.1.0"},
-		"switching to 1.1.0: warden":          {Outcome: OutcomeSwitching, Version: "1.1.0", Stage: "warden"},
-		"switching to 1.1.0: keeper, waiting": {Outcome: OutcomeSwitching, Version: "1.1.0", Stage: "keeper", Detail: "waiting"},
-		"switching to 1.1.0":                  {Outcome: OutcomeSwitching, Version: "1.1.0"},
-		"1.1.0 needs 'nestbox update run'":    {Outcome: OutcomeWaiting, Version: "1.1.0", Reason: ReasonConversion},
-		"1.1.0 needs nestbox 1.0.5 first":     {Outcome: OutcomeWaiting, Version: "1.1.0", Reason: ReasonConversion, Detail: "nestbox 1.0.5 first"},
-		"1.1.0 waits: an extension has the name of one of its commands": {Outcome: OutcomeWaiting, Version: "1.1.0", Reason: ReasonExtension},
-		"2.1.350 refused: below the minimum version in Claude Code's settings": {Outcome: OutcomeRefused, Version: "2.1.350",
-			Reason: ReasonBelowMinimum},
-		"1.1.0 refused":                              {Outcome: OutcomeRefused, Version: "1.1.0"}, // as 0.4.1 kept it, without its reason
-		"1.1.0 refused: some new code":               {Outcome: OutcomeRefused, Version: "1.1.0", Reason: "some_new_code"},
-		"1.1.0 did not run here":                     {Outcome: OutcomeBad, Version: "1.1.0", Reason: "not_online"},
-		"2.1.351 held: its status cannot be read":    {Outcome: OutcomeHeld, Version: "2.1.351", Reason: "limited"},
-		"2.1.351 held: it lacks --gone":              {Outcome: OutcomeHeld, Version: "2.1.351", Reason: "capability", Detail: "it lacks --gone"},
-		"last check failed":                          {Outcome: OutcomeCheckFailed, Reason: ReasonFetchFailed},
-		"last check failed: the disk is full":        {Outcome: OutcomeCheckFailed, Reason: ReasonNoSpace},
-		"not checked":                                {Outcome: OutcomeNotChecked},
-		"not checked: this build has no release key": {Outcome: OutcomeNotChecked, Reason: ReasonNoKey},
-	} {
-		if got := s.Text(); got != want {
-			t.Errorf("%+v: %q, want %q", s, got, want)
-		}
-	}
-	if got := (Standing{Outcome: "a later word"}).Text(); got != "not checked" {
-		t.Errorf("a word that is not known: %q", got)
-	}
-}
 
 func TestAFailedCheckHasACodeOfItsOwnOrTheCommonOne(t *testing.T) {
 	t.Parallel()
 	err := errors.New("x")
-	for want, err := range map[string]error{ReasonCheckFailed: err, ReasonFetchFailed: logx.Code(err, "fetch_failed"), ReasonNoSpace: logx.Code(err, "no_space")} {
+	for want, err := range map[string]error{api.ReasonCheckFailed: err, api.ReasonFetchFailed: logx.Code(err, "fetch_failed"), api.ReasonNoSpace: logx.Code(err, "no_space")} {
 		if got := CheckFailure(err); got != want {
 			t.Errorf("%v: %q, want %q", err, got, want)
 		}
 	}
-	if got := CheckFailure(logx.Code(err, "kill_failed")); got != ReasonCheckFailed {
+	if got := CheckFailure(logx.Code(err, "kill_failed")); got != api.ReasonCheckFailed {
 		t.Errorf("a code of another kind: %q", got)
 	}
 }

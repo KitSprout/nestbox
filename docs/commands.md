@@ -1381,19 +1381,30 @@ $ nestbox usage history --kind weekly_all --limit 100
 
 ## version
 
-This program's version.
+The versions of nestbox and Claude Code.
 
-### `nestbox version [--json]`
+### `nestbox version [--check] [--json]`
 
-Print this program's version, and a switch to another version that is under way; as text also one that was the last and failed, with --json also whether this is the tests' own build.
+Show the versions of nestbox and Claude Code: the one in use, a newer one that is available, the last check, a switch that is under way and how the last one went.
+
+The first line is the version of the command itself. While nestbox does not run it is all there is, with the switch that the host's record names.
+
+With `--check` both programs are looked for on their release sites first, also with `update.claude` and `update.nestbox` set to off. It counts as a check, a failed one too; nothing is downloaded, and `nestbox update run` updates.
 
 Kind: query.
 
+| Option | Does |
+| --- | --- |
+| `--check` | look for new versions of both programs first; nothing is fetched or changed |
+
 ```console
-# Print the version, as a bug report asks for it.
+# See the versions, as a bug report asks for them.
 $ nestbox version
 
-# Print it for a script.
+# Look for new versions first.
+$ nestbox version --check
+
+# Print them for a script.
 $ nestbox version --json
 ```
 

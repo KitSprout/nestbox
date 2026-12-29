@@ -1284,14 +1284,82 @@ List recorded usage readings, newest first.
 
 ## `nestbox version --json`
 
-Print this program's version, and a switch to another version that is under way.
+Show the versions of nestbox and Claude Code: the one in use, a newer one that is available, the last check, a switch that is under way and how the last one went.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `version` | text | by default | the version of the nestbox command |
 | `test` | true or false | by default | whether it is a build for tests |
 | `words` | list of text | by default | the first words of its own commands, the earlier ones included |
-| `switching_to` | text or empty | by default | the version a switch under way goes to, if there is one |
-| `switching_done_at` | time or empty | by default | when that switch should end, where that is known: not while it waits for idle folders or while the stored data is converted |
-| `other_version_in` | list of text | by default | the folders whose service still runs another nestbox version than the one running; empty when none does |
-| `schema` | number | by default | the version of this answer's form |
+| `nestbox` | object or null | by default | the nestbox that runs on this host; without its answer only the switches, from their record |
+| `nestbox.version` | text or null | by default | the version that runs |
+| `nestbox.switch` | object or null | by default | the switch under way; null when there is none |
+| `nestbox.switch.to` | text | by default | the version it goes to |
+| `nestbox.switch.stage` | text | by default | how far it is: of nestbox fetch, check, warden, services, backup, convert, keeper or start; of Claude Code canary (one folder first), rollout (every folder) or rollback |
+| `nestbox.switch.since` | time or null | by default | when that stage began; null when that is not known |
+| `nestbox.switch.ends_at` | time or null | by default | when a trial that is under way ends; null when none is |
+| `nestbox.switch.waiting_for` | text or null | by default | what it waits for: idle (the folders below), or the job that must end first, such as login_renewal or backup; null when it waits for nothing |
+| `nestbox.switch.folders` | list of text | by default | the folders that must be idle first; empty when it does not wait for that |
+| `nestbox.switch.unsettled` | text or null | by default | what to do where nothing brings it to its end; null while something does |
+| `nestbox.outcome` | text or null | by default | how its updates stand: up_to_date, new_version, switching (a switch is under way), waiting (an update by itself does not take the version), refused (its content is wrong, or it is below the lowest version allowed), bad (it did not run here), held (something stands against its use), check_failed, or not_checked |
+| `nestbox.reason` | text or null | by default | why, as a code, such as conversion, bad_signature or no_hook_signal; null when there is none |
+| `nestbox.detail` | text or null | by default | what that code does not say, in words; null when it says all |
+| `nestbox.available` | text or null | by default | a newer version found and not yet in use; null when there is none |
+| `nestbox.mode` | text or null | by default | the update mode in effect, auto or off |
+| `nestbox.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
+| `nestbox.check_failed_since` | time or null | by default | since when every check has failed; null when the last one succeeded |
+| `nestbox.last_switch` | object or null | by default | the last switch to another version, once it had ended; null when none is known |
+| `nestbox.last_switch.from` | text or null | by default | the version before |
+| `nestbox.last_switch.to` | text | by default | the version it went to |
+| `nestbox.last_switch.at` | time or null | by default | when it ended |
+| `nestbox.last_switch.outcome` | text | by default | done, returned (the version before runs again) or failed |
+| `nestbox.last_switch.asked_by` | object or null | `--verbose` | who asked for it; null when it came by itself |
+| `nestbox.last_switch.asked_by.type` | text | `--verbose` | terminal, session or program |
+| `nestbox.last_switch.asked_by.session` | text or null | `--verbose` | the address of that session; null when it was none, or is not known |
+| `nestbox.last_switch.stage` | text or null | `--verbose` | the stage in which it failed; null when it did not |
+| `nestbox.last_switch.code` | text or null | `--verbose` | why it failed, as a code; null when it did not |
+| `nestbox.last_switch.detail` | text or null | `--verbose` | why, in words; null when nothing more is known |
+| `nestbox.last_switch.notes` | list of text | by default | what a conversion of the stored data could not keep as it was |
+| `nestbox.updated_by` | text or null | by default | who installs its updates: nestbox or platform |
+| `nestbox.folders_on_other_version` | list | by default | the folders whose service still runs another nestbox version |
+| `nestbox.folders_on_other_version[].folder` | text | by default | the folder's short name |
+| `nestbox.folders_on_other_version[].version` | text | by default | the version its service runs |
+| `nestbox.folders_on_other_version[].hold` | text or null | by default | why its service is not restarted, as a code; null when nothing holds it |
+| `claude_code` | object or null | by default | the Claude Code that the services use |
+| `claude_code.version` | text or null | by default | the version in use; null while there is none |
+| `claude_code.state` | text | by default | ok, repairing, or unavailable when no usable version is there |
+| `claude_code.switch` | object or null | by default | the switch under way; null when there is none |
+| `claude_code.switch.to` | text | by default | the version it goes to |
+| `claude_code.switch.stage` | text | by default | how far it is: of nestbox fetch, check, warden, services, backup, convert, keeper or start; of Claude Code canary (one folder first), rollout (every folder) or rollback |
+| `claude_code.switch.since` | time or null | by default | when that stage began; null when that is not known |
+| `claude_code.switch.ends_at` | time or null | by default | when a trial that is under way ends; null when none is |
+| `claude_code.switch.waiting_for` | text or null | by default | what it waits for: idle (the folders below), or the job that must end first, such as login_renewal or backup; null when it waits for nothing |
+| `claude_code.switch.folders` | list of text | by default | the folders that must be idle first; empty when it does not wait for that |
+| `claude_code.switch.unsettled` | text or null | by default | what to do where nothing brings it to its end; null while something does |
+| `claude_code.outcome` | text or null | by default | how its updates stand: up_to_date, new_version, switching (a switch is under way), waiting (an update by itself does not take the version), refused (its content is wrong, or it is below the lowest version allowed), bad (it did not run here), held (something stands against its use), check_failed, or not_checked |
+| `claude_code.reason` | text or null | by default | why, as a code, such as conversion, bad_signature or no_hook_signal; null when there is none |
+| `claude_code.detail` | text or null | by default | what that code does not say, in words; null when it says all |
+| `claude_code.available` | text or null | by default | a newer version found and not yet in use; null when there is none |
+| `claude_code.mode` | text or null | by default | the update mode in effect, auto or off |
+| `claude_code.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
+| `claude_code.check_failed_since` | time or null | by default | since when every check has failed; null when the last one succeeded |
+| `claude_code.last_switch` | object or null | by default | the last switch to another version, once it had ended; null when none is known |
+| `claude_code.last_switch.from` | text or null | by default | the version before |
+| `claude_code.last_switch.to` | text | by default | the version it went to |
+| `claude_code.last_switch.at` | time or null | by default | when it ended |
+| `claude_code.last_switch.outcome` | text | by default | done, returned (the version before runs again) or failed |
+| `claude_code.last_switch.asked_by` | object or null | `--verbose` | who asked for it; null when it came by itself |
+| `claude_code.last_switch.asked_by.type` | text | `--verbose` | terminal, session or program |
+| `claude_code.last_switch.asked_by.session` | text or null | `--verbose` | the address of that session; null when it was none, or is not known |
+| `claude_code.last_switch.stage` | text or null | `--verbose` | the stage in which it failed; null when it did not |
+| `claude_code.last_switch.code` | text or null | `--verbose` | why it failed, as a code; null when it did not |
+| `claude_code.last_switch.detail` | text or null | `--verbose` | why, in words; null when nothing more is known |
+| `claude_code.last_switch.notes` | list of text | by default | what a conversion of the stored data could not keep as it was |
+| `claude_code.channel` | text or null | by default | the release channel followed |
+| `claude_code.missing` | list | `--verbose` | what the version in use lacks of what nestbox uses |
+| `claude_code.missing[].capability` | text | `--verbose` | its name |
+| `claude_code.missing[].what` | text | `--verbose` | what it is |
+| `claude_code.missing[].instead` | text | `--verbose` | what holds without it |

@@ -19,16 +19,6 @@ func (installModule) Name() string { return setup.Name }
 func (installModule) Declare(d *decl.Decl) {
 	d.Noun("install", "Setting up and removing nestbox on this host.")
 	setup.Declare(d)
-	d.Noun("version", "This program's version.")
-	d.Command(decl.Command{Name: "version", JSON: cli.VersionForm{}, Brief: "show nestbox's version",
-		Examples: []decl.Example{
-			{Line: "nestbox version", Doc: "Print the version, as a bug report asks for it."},
-			{Line: "nestbox version --json", Doc: "Print it for a script."},
-		},
-		Synopsis: "nestbox version [--json]",
-		Kind:     decl.CommandQuery, Group: "version",
-		Help: "Print this program's version, and a switch to another version that is under way; as text also one " +
-			"that was the last and failed, with --json also whether this is the tests' own build."})
 	d.Command(decl.Command{Name: "install", JSON: cli.InstallForm{},
 		JSONNote: "An install that ran gives this answer also when it failed: exit code 1, 3 when a first install found no login and " +
 			"ran without a terminal, or 4 when the version is in place and nestbox does not answer. An object with `error` stands for an install that did not begin: a command line that is not " +

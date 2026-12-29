@@ -35,8 +35,8 @@ func (m *Part) newWarden() {
 		m.c.Log().Info("nestbox.warden", "a new nestbox version runs as the warden", "from", was, "to", v)
 	}
 	m.st.WardenVersion = v
-	if m.st.Outcome == coredecl.OutcomeWaiting && m.lastFound().Outcome == coredecl.OutcomeUpToDate {
-		m.st.Outcome, m.st.Reason = coredecl.OutcomeUpToDate, "" // it waited for what runs now
+	if m.st.Outcome == api.OutcomeWaiting && m.lastFound().Outcome == api.OutcomeUpToDate {
+		m.st.Outcome, m.st.Reason = api.OutcomeUpToDate, "" // it waited for what runs now
 	}
 	// The releases refused before are forgotten: another version of nestbox
 	// refused them, which may not read them as this one does. Both are stored
@@ -447,8 +447,8 @@ func (m *Part) switching() (to string, done time.Time) {
 
 // switchStanding is how the switch that switching gives stands: the program that is
 // tried, the warden and after it the keeper, and when that should end.
-func (m *Part) switchStanding(to string, done time.Time) coredecl.Standing {
-	s := coredecl.Standing{Outcome: coredecl.OutcomeSwitching, Version: to, Stage: switchlog.StageKeeper, Detail: "waiting for idle folders"}
+func (m *Part) switchStanding(to string, done time.Time) api.Standing {
+	s := api.Standing{Outcome: api.OutcomeSwitching, Version: to, Stage: switchlog.StageKeeper, Detail: "waiting for idle folders"}
 	if m.c.Facts().Keeper().KnownGoodWarden != to {
 		s.Stage = switchlog.StageWarden
 	}

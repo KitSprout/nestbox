@@ -266,7 +266,7 @@ func capTable() []capForm {
 		{name: "extensions check", runs: join(both("extensions", "check", exampleDir()), []capRun{
 			failing([]int{1}, "extensions", "check", "."), failing([]int{1}, "extensions", "check", ".", "--json"),
 			failing([]int{2}, "extensions", "check")})},
-		{name: "version", runs: join(both("version"))},
+		{name: "version", runs: append(levels("version"), plain("version", "--check"))},
 		{name: "backup", runs: levels("backup")},
 
 		// Forms that change the host, in an order that keeps each one's

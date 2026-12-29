@@ -13,7 +13,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `changes_list` | query | core | List the changes waiting for the user, or with all every recorded change, newest first. |
 | `changes_show` | query | core | Show one recorded change. |
 | `changes_status` | query | core | Read a change's state, as recorded, without asking again. |
-| `version_show` | query | core | Show the versions, the channel and the update state of Claude Code and nestbox. |
+| `update_show` | query | core | Show the update state of Claude Code and nestbox as nestbox update prints it. |
 | `update_run` | action | core | Check for and start updates of Claude Code and nestbox now. |
 | `tool_call` | tool | core | Carry out one call of a session tool. |
 | `hook_signal` | hook | core | Take one hook signal; it is acknowledged when it is queued. |
@@ -37,6 +37,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `sessions_history` | query | sessions | List the sessions history, newest first: a row per session and look whose turns, context, state, title or model changed, by session, folder and time range. |
 | `whoami` | query | sessions | Give the calling session its id, address, title, host, folder, model, start, context use, transcript path and the host's date, time and time zone. |
 | `sessions_open` | action | sessions | List the session the calling nestbox claude is about to open, known by its process until that ends. |
+| `version_show` | query | versions | Show how the versions of nestbox and Claude Code stand; with check once new ones were looked for, of which none is fetched. |
 | `claude_here` | query | versions | Say which listed folder holds a place and which Claude Code nestbox claude opens there. |
 | `switch_begin` | action | versions | Hand the switch of nestbox's version that 'nestbox install' has prepared to the keeper; only install asks for it. While a job runs that may not be cut short nothing is done, and the answer names it (waiting_for). |
 | `update_follow` | action | versions | Say where the update asked for last stands, once there is something new or after a wait. |

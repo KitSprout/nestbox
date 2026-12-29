@@ -85,7 +85,7 @@ const (
 	OpList     = "changes_list"
 	OpShow     = "changes_show"
 	OpStatus   = "changes_status"
-	OpUpdate   = "version_show"
+	OpUpdate   = "update_show"
 	OpUpdateNw = "update_run"
 	OpToolCall = "tool_call"
 	OpSignal   = "hook_signal"
@@ -192,7 +192,7 @@ var ops = []decl.Op{
 	{Name: OpStatus, Kind: decl.Query, Args: change.IDArgs{}, Reply: change.StateReply{},
 		Doc: "Read a change's state, as recorded, without asking again."},
 	{Name: OpUpdate, Kind: decl.Query, Args: struct{}{}, Reply: UpdateReply{},
-		Doc: "Show the versions, the channel and the update state of Claude Code and nestbox."},
+		Doc: "Show the update state of Claude Code and nestbox as nestbox update prints it."},
 	{Name: OpUpdateNw, Kind: decl.Action, Unattended: true, Args: UpdateArgs{}, Reply: UpdateReply{},
 		Doc: "Check for and start updates of Claude Code and nestbox now."},
 	{Name: OpToolCall, Kind: decl.ToolCall, Args: ToolCallArgs{}, Reply: json.RawMessage{},

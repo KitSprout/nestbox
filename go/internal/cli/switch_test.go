@@ -107,7 +107,7 @@ func TestNoCommandStoresAnythingWhileTheJournalCannotBeRead(t *testing.T) {
 	}
 	var out bytes.Buffer
 	Run(console.Env{Decls: versionDecls(), Client: downClient{}, Stdout: &out, Stderr: &bytes.Buffer{}, Zone: time.UTC, Layout: lay, Version: "0.5.0"}, []string{"version"})
-	if !strings.HasPrefix(out.String(), "nestbox 0.5.0 ("+why) {
+	if !strings.HasPrefix(out.String(), "nestbox 0.5.0\n") || !strings.Contains(out.String(), "could not be read: "+why) {
 		t.Errorf("version: %q", out.String())
 	}
 }
@@ -164,17 +164,16 @@ func TestVersionShowsASwitchAndHowTheLastOneEndedWithoutAWarden(t *testing.T) {
 		lay := hostSwitching(t, c.stage, c.end)
 		var out, errb bytes.Buffer
 		code := Run(console.Env{Decls: versionDecls(), Client: downClient{}, Stdout: &out, Stderr: &errb, Zone: time.UTC, Layout: lay, Version: c.own}, []string{"version"})
-		if code != 0 || out.String() != c.want || errb.Len() != 0 {
+		if code != 0 || firstLine(out.String()) != c.want || errb.Len() != 0 {
 			t.Errorf("%s: exit %d, %q, %q; want %q", name, code, out.String(), errb.String(), c.want)
 		}
 	}
 	var out bytes.Buffer
-	d := decl.New("app")
-	d.Command(decl.Command{Name: "version", Synopsis: "nestbox version [--json]", Kind: decl.CommandQuery, JSON: VersionForm{}})
-	Run(console.Env{Decls: []*decl.Decl{d}, Client: downClient{}, Stdout: &out, Stderr: &bytes.Buffer{}, Version: "0.4.1",
+	Run(console.Env{Decls: versionDecls(), Client: downClient{}, Stdout: &out, Stderr: &bytes.Buffer{}, Version: "0.4.1",
 		Layout: hostSwitching(t, switchlog.StageConvert, nil)}, []string{"version", "--json"})
-	var got VersionForm
-	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Version != "0.4.1" || got.SwitchingTo != "0.5.0" || got.SwitchingDoneAt != "" || got.OtherVersionIn == nil {
+	var got api.VersionForm
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Version != "0.4.1" || got.Nestbox == nil || got.Nestbox.Switch == nil || got.Nestbox.Switch.To != "0.5.0" ||
+		got.Nestbox.Switch.Stage != switchlog.StageConvert || got.ClaudeCode != nil || !strings.Contains(out.String(), `"claude_code"`) {
 		t.Errorf("--json: %s, %v", out.String(), err)
 	}
 }
@@ -183,10 +182,8 @@ func TestVersionShowsASwitchAndHowTheLastOneEndedWithoutAWarden(t *testing.T) {
 // does.
 func versionOn(t *testing.T, client console.Client, lay layout.Layout, args ...string) string {
 	t.Helper()
-	d := decl.New("app")
-	d.Command(decl.Command{Name: "version", Synopsis: "nestbox version [--json]", Kind: decl.CommandQuery, JSON: VersionForm{}})
 	var out, errb bytes.Buffer
-	if code := Run(console.Env{Decls: []*decl.Decl{d}, Client: client, Stdout: &out, Stderr: &errb, Zone: time.UTC, Layout: lay, Version: "0.4.1"},
+	if code := Run(console.Env{Decls: versionDecls(), Client: client, Stdout: &out, Stderr: &errb, Zone: time.UTC, Layout: lay, Version: "0.4.1"},
 		append([]string{"version"}, args...)); code != 0 || errb.Len() != 0 {
 		t.Errorf("exit %d, %q", code, errb.String())
 	}
@@ -204,7 +201,7 @@ func TestVersionTellsOfASwitchByItsJournalThenByTheWarden(t *testing.T) {
 	ofClaude := func(j *switchlog.Journal) { j.Kind = switchlog.KindClaude }
 	const (
 		none   = "nestbox 0.4.1"
-		asked  = "nestbox 0.4.1 (0.4.2 switching, waiting for idle folders)"
+		asked  = "nestbox 0.4.1 (switching to 0.4.2: keeper, waiting for idle folders)"
 		failed = "nestbox 0.4.1 (the switch to 0.5.0 failed: convert"
 	)
 	for name, c := range map[string]struct {
@@ -233,22 +230,33 @@ func TestVersionTellsOfASwitchByItsJournalThenByTheWarden(t *testing.T) {
 		if c.beside == "" {
 			c.beside = c.alone
 		}
-		for who, w := range map[string]struct{ warden, want string }{
+		names := func(v *api.VersionForm) {
+			v.Nestbox.Switch = &api.SwitchUnderWay{To: "0.4.2", Stage: "keeper", WaitingFor: "idle"}
+		}
+		for who, w := range map[string]struct {
+			warden versionClient
+			want   string
+		}{
 			"no warden":          {"", c.alone},
-			"it names no switch": {`{"switching_to":"","switching_done_at":""}`, c.alone},
-			"it names one":       {`{"switching_to":"0.4.2","switching_done_at":""}`, c.beside},
+			"it names no switch": {standing(func(*api.VersionForm) {}), c.alone},
+			"it names one":       {standing(names), c.beside},
 		} {
-			out := versionOn(t, updateClient(w.warden), lay)
-			if out != w.want+"\n" {
+			out := versionOn(t, w.warden, lay)
+			if firstLine(out) != w.want+"\n" {
 				t.Errorf("%s, %s: %q, want %q", name, who, out, w.want)
 			}
 			if f := strings.Fields(out); len(f) < 2 || f[0] != "nestbox" || f[1] != "0.4.1" {
 				t.Errorf("%s, %s: the version is not read from %q", name, who, out)
 			}
 			to := map[string]string{asked: "0.4.2", "nestbox 0.4.1 (switching to 0.5.0: convert)": "0.5.0"}[w.want]
-			var got VersionForm
-			if js := versionOn(t, updateClient(w.warden), lay, "--json"); json.Unmarshal([]byte(js), &got) != nil || got.SwitchingTo != to || got.SwitchingDoneAt != "" ||
-				!strings.HasPrefix(js, `{"version":"0.4.1","test":false,`) {
+			var got api.VersionForm
+			names := ""
+			js := versionOn(t, w.warden, lay, "--json")
+			err := json.Unmarshal([]byte(js), &got)
+			if got.Nestbox != nil && got.Nestbox.Switch != nil {
+				names = got.Nestbox.Switch.To
+			}
+			if err != nil || names != to || got.Version != "0.4.1" {
 				t.Errorf("%s, %s, as JSON: %s, want the switch to %q", name, who, js, to)
 			}
 		}
@@ -271,10 +279,10 @@ func TestVersionTellsWhatAConversionCouldNotKeep(t *testing.T) {
 		return out.String()
 	}
 	done := func(j *switchlog.Journal) { j.End(switchlog.OutcomeDone, "", "", switchedAt) }
-	if got := version("0.5.0", done); got != "nestbox 0.5.0\n  "+kept+"\n" {
+	if got := version("0.5.0", done); !strings.HasPrefix(got, "nestbox 0.5.0\n  last switch: 0.4.1 to 0.5.0, 2027-03-02 14:10") || !strings.Contains(got, "\n    "+kept+"\n") || strings.Contains(got, "Not for") || strings.Contains(got, "earlier") {
 		t.Errorf("%q", got)
 	}
-	if got := version("0.5.1", done); got != "nestbox 0.5.1\n" {
+	if got := version("0.5.1", done); !strings.HasPrefix(got, "nestbox 0.5.1\n") || !strings.Contains(got, kept) { // until the next switch, whoever asks
 		t.Errorf("a later version: %q", got)
 	}
 	if got := version("0.4.1", func(j *switchlog.Journal) {
@@ -410,4 +418,9 @@ func TestACommandSaysWhatToDoWhereNothingDrivesTheSwitch(t *testing.T) {
 			t.Errorf("%s: %+v", name, res)
 		}
 	}
+}
+
+func firstLine(out string) string {
+	line, _, _ := strings.Cut(out, "\n")
+	return line + "\n"
 }

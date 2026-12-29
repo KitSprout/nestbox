@@ -57,13 +57,10 @@ case $(printf '%s\n' "$printed" | sed -n 1p) in
 "nestbox $version" | "nestbox $version "*) ;;
 *) fail "the host executable prints \"$printed\", not nestbox $version" ;;
 esac
-js=$("$hostbin" version --json) || fail "$hostbin version --json failed"
-# The object starts with these two fields; fields added after them are not
-# judged here.
-case $js in
-"{\"version\":\"$version\",\"test\":false}" | "{\"version\":\"$version\",\"test\":false,"*) ;;
-*) fail "the host executable reports $js: the test switch is on or the version differs" ;;
-esac
+# These two fields by their names, wherever they stand.
+js=$("$hostbin" version --json --fields version,test) || fail "$hostbin version --json failed"
+case $js in *"\"version\":\"$version\""*) ;; *) fail "the host executable reports $js: the version differs" ;; esac
+case $js in *"\"test\":false"*) ;; *) fail "the host executable reports $js: the test switch is on" ;; esac
 
 folder=$(cd "$dir" && pwd)
 (cd "$root/go" && go run ./cmd/nestbox-release check-info --version "$version" --dir "$folder") || fail "release.json is refused"

@@ -82,7 +82,7 @@ func TestAHostGoesToAVersionThatConvertsItsDataInOneOutage(t *testing.T) {
 	if r := o.command("status"); r.code != 4 || !strings.Contains(r.stderr, "nestbox is updating to "+newVersion+" (backup)") {
 		t.Errorf("status meanwhile: %s", r)
 	}
-	if r := o.command("version"); r.code != 0 || r.stdout != "nestbox "+oldVersion+" (switching to "+newVersion+": backup)\n" {
+	if r := o.command("version"); r.code != 0 || !strings.HasPrefix(r.stdout, "nestbox "+oldVersion+" (switching to "+newVersion+": backup)\n") || !strings.Contains(r.stdout, "nestbox did not answer") {
 		t.Errorf("version meanwhile: %s", r)
 	}
 	// A session that begins now is told by its hook, whose signal waits.
