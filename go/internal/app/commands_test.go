@@ -16,9 +16,9 @@ import (
 	"nestbox/internal/blocked"
 	"nestbox/internal/changes"
 	"nestbox/internal/cli"
-	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/refusal"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/folders"
@@ -60,11 +60,14 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 		{"settings set update.claude off", changes.KindSetting, map[string]any{"key": "update.claude", "value": "off"}},
 		{"settings set start.mode plan --folder web --now", changes.KindSetting,
 			map[string]any{"key": "start.mode", "value": "plan", "folder": "web", "now": true}},
-		{"settings claude-set permissions.deny Bash --folder web --shared", changes.KindClaudeSetting,
+		{"settings set usage.interval --remove", changes.KindSetting, map[string]any{"key": "usage.interval", "remove": true}},
+		{"settings set env.exclude --add FOO --add BAR", changes.KindSetting, map[string]any{"key": "env.exclude", "add": []any{"FOO", "BAR"}}},
+		{"settings set --drop FOO env.exclude", changes.KindSetting, map[string]any{"key": "env.exclude", "drop": []any{"FOO"}}},
+		{"settings set --claude shared permissions.deny Bash --folder web", changes.KindClaudeSetting,
 			map[string]any{"key_path": "permissions.deny", "value": "Bash", "folder": "web", "target": "shared"}},
-		{"settings claude-set permissions.allow --add Bash(ls:*) --add 12 --folder web", changes.KindClaudeSetting,
-			map[string]any{"key_path": "permissions.allow", "add": []any{"Bash(ls:*)", 12.0}, "folder": "web"}},
-		{"settings claude-set model --remove --user", changes.KindClaudeSetting, map[string]any{"key_path": "model", "remove": true, "target": "user"}},
+		{"settings set --claude local permissions.allow --add Bash(ls:*) --add 12 --folder web", changes.KindClaudeSetting,
+			map[string]any{"key_path": "permissions.allow", "add": []any{"Bash(ls:*)", 12.0}, "folder": "web", "target": "local"}},
+		{"settings set --claude=user model --remove", changes.KindClaudeSetting, map[string]any{"key_path": "model", "remove": true, "target": "user"}},
 		{"add /x --name web --expires 30d --expire-action disable --yes", folders.KindAdd,
 			map[string]any{"path": "/x", "folder": "web", "expires": map[string]any{"at": "30d", "action": "disable"}, "yes": true}},
 		{"enable web", folders.KindState, map[string]any{"folder": "web", "state": "enabled"}},
@@ -112,10 +115,11 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 	}
 }
 
-// Two switches that stand for the same thing contradict each other, and nothing is sent.
-func TestTwoPlacesForOneSettingAreRefused(t *testing.T) {
-	code, out, errOut, reqs := runProgram(t, "settings", "claude-set", "model", "opus", "--user", "--entry")
-	if code != api.ExitUsage || out != "" || len(reqs) != 0 || !strings.Contains(errOut, "options --entry and --user cannot be used together") {
+// What one sort of setting does not have is refused with the option that says which sort
+// it is, and nothing is sent.
+func TestAnOptionOfNestboxsOwnSettingsDoesNotGoWithClaudeCodes(t *testing.T) {
+	code, out, errOut, reqs := runProgram(t, "settings", "set", "--claude", "user", "model", "opus", "--now")
+	if code != api.ExitUsage || out != "" || len(reqs) != 0 || !strings.Contains(errOut, "option --now does not go with --claude") {
 		t.Errorf("exit %d, %q %q, %d requests", code, out, errOut, len(reqs))
 	}
 }
@@ -169,7 +173,7 @@ func TestEveryRemovedFormIsAnsweredAndItsNewFormIsDeclared(t *testing.T) {
 		}
 	}
 	for _, args := range []string{"changes list", "changes status chg-1", "settings show", "settings --keys",
-		"set a.b c", "claude-set a b", "update --now", "update --mode off", "backup --now", "restore x", "login status"} {
+		"set a.b c", "claude-set a b", "settings claude-set a b --user", "settings set a b --user", "settings set --entry a b", "settings set a b --folder web --shared", "update --now", "update --mode off", "backup --now", "restore x", "login status"} {
 		code, out, errOut, reqs := runProgram(t, strings.Fields(args)...)
 		if code != api.ExitUsage || out != "" || len(reqs) != 0 || strings.Count(errOut, "\n") != 2 || !strings.Contains(errOut, "\nUsage: nestbox ") {
 			t.Errorf("%s: exit %d, out %q, err %q, %d requests", args, code, out, errOut, len(reqs))
@@ -328,7 +332,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 		"login renew": tool("login_renew"), "restart": tool("folder_restart"), "update run": tool("update_run"),
 		"changes confirm": entry("changes_confirm"), "changes reject": entry("changes_reject"),
 		"add": propose, "enable": propose, "disable": propose, "remove": propose, "expire": propose,
-		"settings set": propose, "settings claude-set": propose, "inbox delete": propose, "blocked delete": propose,
+		"settings set": propose, "inbox delete": propose, "blocked delete": propose,
 		"changes revert": propose, "backup restore": ".", "report send": ".",
 	}
 	decls := programDecls()
@@ -349,7 +353,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 				t.Errorf("nestbox %s is refused in a session and has no row here", c.Name)
 				continue
 			}
-			if got := core.Refusal(decls, op); got != here+w {
+			if got := refusal.Text(decls, op); got != here+w {
 				t.Errorf("nestbox %s: %q, want %q", c.Name, got, here+w)
 			}
 			delete(want, c.Name)
@@ -360,7 +364,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 	}
 	// nestbox changes confirm asks for the change's display first and is
 	// refused there.
-	if got := core.Refusal(decls, ops[coredecl.OpDisplay]); got != here+entry("changes_confirm") {
+	if got := refusal.Text(decls, ops[coredecl.OpDisplay]); got != here+entry("changes_confirm") {
 		t.Errorf("the display before a confirmation: %q", got)
 	}
 }

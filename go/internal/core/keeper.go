@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/events"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
+	"nestbox/internal/settings"
 )
 
 const (
@@ -359,19 +360,32 @@ func (w *Warden) keeperSpecs(specs []ipc.LaunchSpec) {
 // buildSpec builds the launch spec of a service from the contributors, or says what
 // it waits for.
 func (w *Warden) buildSpec(of ipc.Service) *SpecDraft {
-	d := &SpecDraft{LaunchSpec: ipc.LaunchSpec{Service: of}}
+	d := w.draftOf(of, w.set)
+	if w.unread {
+		d.WaitFor(launchspec.WaitsForSettings, noSettings)
+		return d
+	}
+	d.Sending = d.Running == nil || w.keeper.swap[of] || !w.serviceRuns(of)
+	return w.fill(d)
+}
+
+// noSettings is what every launch spec waits for while no settings are in force.
+const noSettings = "no settings are in force"
+
+// draftOf begins the launch spec of a service that is built from the settings.
+func (w *Warden) draftOf(of ipc.Service, from *settings.Set) *SpecDraft {
+	d := &SpecDraft{LaunchSpec: ipc.LaunchSpec{Service: of}, Settings: from}
 	if r, held := w.facts.Spec(of); held {
 		d.Running = &r
-	}
-	if w.unread {
-		d.WaitFor(launchspec.WaitsForSettings, "no settings are in force")
-		return d
 	}
 	if env, ok := w.facts.Environ(); ok {
 		d.Env = slices.Clone(env)
 	}
-	d.Sending = d.Running == nil || w.keeper.swap[of] || !w.serviceRuns(of)
-	w.specs.Build(d, w.kinds[of.Kind], func(part func()) { w.handle("core.spec", of.Name, part) })
+	return d
+}
+
+func (w *Warden) fill(d *SpecDraft) *SpecDraft {
+	w.specs.Build(d, w.kinds[d.Kind], func(part func()) { w.handle("core.spec", d.Name, part) })
 	return d
 }
 

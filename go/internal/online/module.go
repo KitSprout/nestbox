@@ -137,16 +137,18 @@ type folderState struct {
 	// folder_down event quotes and points to.
 	lastOutput   string
 	outputLogged bool
-	lastEnd      string        // how the last run that ended ended ("exit 1")
-	reported     bool          // this warden has had a report of the folder's service
-	recorded     bool          // a verdict was recorded since the start
-	restored     facts.Verdict // the verdict an earlier warden recorded, until this warden judges
-	restoredPID  int           // the run that verdict was judged for
-	loginAsked   int           // the pid whose login error was sent on to the login's module
-	logTold      int           // the pid whose empty debug log was reported
-	logRead      int           // the pid whose readable debug log was reported
-	staleRun     int           // the run whose stale heartbeats stretch is followed
-	staleSince   time.Time     // when that stretch began; zero when the heartbeats are fresh
+	lastEnd      string               // how the last run that ended ended ("exit 1")
+	reported     bool                 // this warden has had a report of the folder's service
+	recorded     bool                 // a verdict was recorded since the start
+	restored     facts.Verdict        // the verdict an earlier warden recorded, until this warden judges
+	restoredPID  int                  // the run that verdict was judged for
+	sessions     map[string]time.Time // the logs of the sessions whose processes run, with when each was first seen
+	takenUp      int                  // the run that was there before this warden and whose start is not known
+	loginAsked   int                  // the pid whose login error was sent on to the login's module
+	logTold      int                  // the pid whose empty debug log was reported
+	logRead      int                  // the pid whose readable debug log was reported
+	staleRun     int                  // the run whose stale heartbeats stretch is followed
+	staleSince   time.Time            // when that stretch began; zero when the heartbeats are fresh
 	// lacks is since when the run lackRun shows nothing of a capability that it
 	// should show by now (see).
 	lackRun int
@@ -243,6 +245,7 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnService(facts.FactService, decl.JudgedOnline, core.Observe, m.onService))
 	c.On(core.OnService(facts.FactWaitsFor, decl.JudgedOnline, core.Observe, func(ch facts.Change) { m.judgeWaiting(ch.Service.Name) }))
 	c.On(core.OnFact(facts.FactEnabled, core.Judge, m.onEnabled))
+	c.On(core.OnNotify(core.NotifySessionProcesses, core.Observe, m.sessionsRun))
 	c.On(core.OnFact(facts.FactSwitch, core.Observe, func(facts.Change) {
 		for folder, s := range m.f {
 			if s.unsaved {
@@ -332,7 +335,7 @@ func (m *Module) onService(ch facts.Change) {
 		// an earlier build names no run and is taken up as before.
 		s.pid, s.started = p.PID, p.Start
 		if s.started.IsZero() {
-			s.started = m.c.Now()
+			s.started, s.takenUp = m.c.Now(), p.PID
 		}
 		s.verdict = s.restored
 		s.cutFrom = s.restoredCut

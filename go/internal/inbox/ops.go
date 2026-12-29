@@ -34,12 +34,16 @@ func notFound(call *core.Call, id string) {
 }
 
 // fromSession is the session of a tool's call; "" for a terminal
-// or another caller.
-func fromSession(call *core.Call) string {
-	if call.Caller.Class == decl.ToolProcess {
-		return call.Caller.Session
+// or another caller. One opened by hand has no address, so its folder's stands
+// for it: what it writes comes from the folder, and an answer goes there.
+func (m *Module) fromSession(call *core.Call) string {
+	switch {
+	case call.Caller.Class != decl.ToolProcess:
+		return ""
+	case call.Caller.Hand:
+		return m.c.Host() + "/" + call.Caller.Folder
 	}
-	return ""
+	return call.Caller.Session
 }
 
 var allStates = []string{StateUnread, StateRead, StateInProgress, StateDone, StateSkipped, StateExpired, StateFailed}
@@ -74,7 +78,7 @@ func (m *Module) listOp(call *core.Call) {
 		return
 	}
 	folder := a.Folder
-	if folder == "" && fromSession(call) != "" {
+	if folder == "" && m.fromSession(call) != "" {
 		folder = call.Caller.Folder
 	}
 	if folder == "*" {
@@ -235,7 +239,7 @@ func (m *Module) readOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	session := fromSession(call)
+	session := m.fromSession(call)
 	folder := call.Caller.Folder
 	r, ok := m.update(call, a.ID, func(r *record) *api.Error {
 		switch {
@@ -281,9 +285,10 @@ func (m *Module) named(row Row) Row {
 }
 
 // forSession says whether the message is for the session: it is
-// the target, or of the target folder.
+// the target, or of the target folder. A target without an address is a session
+// opened by hand, which an earlier version kept: its folder stands for it.
 func forSession(r record, session, folder string) bool {
-	if r.Target.Type == TargetSession {
+	if r.Target.Type == TargetSession && r.Target.Address != "" {
 		return r.Target.Session == session
 	}
 	return r.Target.Folder != "" && r.Target.Folder == folder
@@ -305,7 +310,7 @@ func (m *Module) markOp(call *core.Call) {
 		badArgs(call, "A message is marked done, skipped or unread, not %q.", a.State)
 		return
 	}
-	by := byOf(call)
+	by := m.byOf(call)
 	r, ok := m.update(call, a.ID, func(r *record) *api.Error {
 		if r.State == StateExpired {
 			return refusedErr("Message %s expired; it can only be deleted.", r.ID)
@@ -330,8 +335,8 @@ func (m *Module) markOp(call *core.Call) {
 }
 
 // byOf names who acted: a session, or the terminal.
-func byOf(call *core.Call) string {
-	if c := fromSession(call); c != "" {
+func (m *Module) byOf(call *core.Call) string {
+	if c := m.fromSession(call); c != "" {
 		return c
 	}
 	return "terminal"
@@ -344,7 +349,7 @@ func (m *Module) claimOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	session := fromSession(call)
+	session := m.fromSession(call)
 	if session == "" {
 		call.Fail(refusedErr("A message is claimed by a session, with the tool inbox_claim."))
 		return
@@ -382,8 +387,8 @@ func (m *Module) reassignOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	reply, err := m.Reassign(a.ID, a.To, Source{Type: SourceSession, ID: fromSession(call), Folder: call.Caller.Folder},
-		fromSession(call) == "")
+	reply, err := m.Reassign(a.ID, a.To, Source{Type: SourceSession, ID: m.fromSession(call), Folder: call.Caller.Folder},
+		m.fromSession(call) == "")
 	if err != nil {
 		if rf, ok := err.(*Refusal); ok {
 			call.Fail(rf.APIError())
@@ -485,7 +490,7 @@ func (m *Module) ownOp(call *core.Call, add bool) {
 		call.FailErr(err)
 		return
 	}
-	session := fromSession(call)
+	session := m.fromSession(call)
 	if session == "" {
 		call.Fail(refusedErr("A session subscribes for itself, with the tool inbox_subscribe."))
 		return

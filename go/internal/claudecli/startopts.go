@@ -24,7 +24,7 @@ const (
 var ownFlags = map[string]string{
 	"--name":                               "the folder's short name and host_name",
 	"--remote-control-session-name-prefix": "the folder's short name and host_name",
-	"--settings":                           "settings claude-set for a Claude Code setting, or protect.files",
+	"--settings":                           "settings set --claude for a Claude Code setting, or protect.files",
 	"--debug-file":                         "log.debug",
 	"--permission-mode":                    "%s.permission_mode",
 	"--dangerously-skip-permissions":       "%s.permission_mode set to bypassPermissions",

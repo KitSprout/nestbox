@@ -83,7 +83,7 @@ func TestATitleChangeKeepsTheSessionsAddressAndIDEverywhere(t *testing.T) {
 	if after.Title == nil || *after.Title == "web/1" || !strings.HasPrefix(*after.Title, "web/1 Fix") {
 		t.Fatalf("the title did not change: %+v", after)
 	}
-	if after.ID != "cse_a" || *after.Address != "box/web/1" {
+	if plain(after.ID) != "cse_a" || *after.Address != "box/web/1" {
 		t.Fatalf("the title change moved the identity: %+v", after)
 	}
 	// The list, the status and a later session use the same address.

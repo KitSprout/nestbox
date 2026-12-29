@@ -125,6 +125,22 @@ func (c Content) Find(p Path) Path {
 	return best
 }
 
+// flat are the keys of Claude Code's that hold members by name, none of them an object.
+var flat = []string{"enabledPlugins", "env", "skillOverrides"}
+
+// WantsQuotes says that p, as Find gives it, goes into a member of a key that holds no
+// objects, where the file has nothing at p: it was written without quotes round a name
+// that has a dot in it. quoted is what was meant.
+func (c Content) WantsQuotes(p Path) (quoted Path, wants bool) {
+	if len(p) < 3 || !slices.Contains(flat, p[0]) {
+		return nil, false
+	}
+	if v, err := c.Get(p); err != nil || v.Present {
+		return nil, false
+	}
+	return Path{p[0], strings.Join(p[1:], ".")}, true
+}
+
 func (p Path) check() error {
 	if len(p) == 0 {
 		return logx.Code(ErrBadPath, codeBadPath)

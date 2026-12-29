@@ -57,7 +57,7 @@ func TestAChangeHasOneContentWhoeverAsksForIt(t *testing.T) {
 	}{
 		"a value": {changes.KindSetting, setArgs{Key: "folder.capacity", Folder: "web", Value: "4", Now: true}, `{"now":true,"value":"4","folder":"web","key":"folder.capacity"}`,
 			`{"key":"folder.capacity","folder":"web","value":"4","now":true}`},
-		"a value taken out": {changes.KindSetting, setArgs{Key: "defaults.messaging.scope"}, `{"remove":true,"key":"defaults.messaging.scope"}`,
+		"a value taken out": {changes.KindSetting, map[string]any{"key": "defaults.messaging.scope", "remove": true}, `{"remove":true,"key":"defaults.messaging.scope"}`,
 			`{"key":"defaults.messaging.scope","remove":true}`},
 		"an item": {changes.KindSetting, map[string]string{"key": "blacklist.flags", "add": "--b"}, `{"add":"--b","key":"blacklist.flags"}`,
 			`{"key":"blacklist.flags","add":"--b"}`},
@@ -82,7 +82,7 @@ func TestAChangeHasOneContentWhoeverAsksForIt(t *testing.T) {
 	}
 }
 
-// So are several settings: a value of "" takes one out, a folder named alone means its
+// So are several settings: a folder named alone means its
 // local file, and each has what its place held, given or not.
 func TestSeveralSettingsHaveOneContentWhoeverAsksForThem(t *testing.T) {
 	t.Parallel()
@@ -90,7 +90,7 @@ func TestSeveralSettingsHaveOneContentWhoeverAsksForThem(t *testing.T) {
 	const want = `{"changes":[{"key":"update.claude","remove":true,"old":"\"off\""},{"target":"local","folder":"web","key_path":"model","value":"opus","old":null},{"target":"entry","key_path":"model","value":"opus","old":null}]}`
 	for _, given := range []string{want,
 		`{"changes":[{"key":"update.claude","remove":true},{"target":"local","folder":"web","key_path":"model","value":"opus"},{"target":"entry","key_path":"model","value":"opus"}]}`,
-		`{"changes":[{"value":"","key":"update.claude"},{"key_path":"model","folder":"web","value":"opus"},{"value":"opus","key_path":"model","folder":"entry"}]}`} {
+		`{"changes":[{"remove":true,"key":"update.claude"},{"key_path":"model","folder":"web","value":"opus"},{"value":"opus","key_path":"model","folder":"entry"}]}`} {
 		p := w.byCommand(changes.KindMany, raw(given))
 		if got := w.stored(p.ID).Content; got != want {
 			t.Errorf("stored\n%s\nwant\n%s", got, want)
@@ -148,7 +148,7 @@ func TestSettingsReplaceEachOtherOnlyWhereTheyShareOne(t *testing.T) {
 	w := newWorld(t, "")
 	scope := setArgs{Key: "defaults.messaging.scope", Value: "folder"}
 	many := func(keys ...string) stored.Many {
-		values := map[string]string{"defaults.messaging.scope": `"folder"`, "usage.interval": `"20m"`, "update.claude": `"off"`}
+		values := map[string]string{"defaults.messaging.scope": `"folder"`, "usage.interval": `"20m"`, "blacklist.flags": `"[\"--a\"]"`}
 		var out stored.Many
 		for _, k := range keys {
 			out.Changes = append(out.Changes, stored.Part{Key: k, Value: raw(values[k])})
@@ -157,7 +157,7 @@ func TestSettingsReplaceEachOtherOnlyWhereTheyShareOne(t *testing.T) {
 	}
 	one := w.byCommand(changes.KindSetting, scope)
 	two := w.byCommand(changes.KindMany, many("defaults.messaging.scope", "usage.interval"))
-	three := w.byCommand(changes.KindMany, many("update.claude"))
+	three := w.byCommand(changes.KindMany, many("blacklist.flags"))
 	if a, b, c := w.state(one.ID), w.state(two.ID), w.state(three.ID); a != "superseded" || b != "pending" || c != "pending" {
 		t.Errorf("%s, %s, %s", a, b, c)
 	}
@@ -226,10 +226,10 @@ func TestAnItemIsAddedToAListAndDroppedFromIt(t *testing.T) {
 		t.Errorf("dropped: %s", flags())
 	}
 	for says, content := range map[string]any{
-		"does not have --a":                       item("drop", "--a"),
-		"usage.interval is no list":               map[string]any{"key": "usage.interval", "add": "1"},
-		"one of value, remove, add and drop":      map[string]any{"key": "blacklist.flags"},
-		"one of value, remove, add and drop for ": map[string]any{"key": "blacklist.flags", "add": "--x", "remove": true},
+		"does not have --a":                          item("drop", "--a"),
+		"usage.interval is no list":                  map[string]any{"key": "usage.interval", "add": "1"},
+		"exactly one operation":                      map[string]any{"key": "blacklist.flags"},
+		"exactly one operation for blacklist.flags:": map[string]any{"key": "blacklist.flags", "add": "--x", "remove": true},
 	} {
 		if r := w.Call(coretest.Terminal(), true, changes.KindSetting, content); r.OK || r.Error.Exit != api.ExitUsage || !strings.Contains(r.Error.Message, says) {
 			t.Errorf("%v: %+v", content, r.Error)

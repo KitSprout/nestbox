@@ -68,7 +68,8 @@ func sample() []*decl.Decl {
 		Help: "List the things.", List: &decl.List{Rows: "things", Limit: 30, Key: "id",
 			Columns: []decl.Column{{Head: "NAME", Field: "name"}, {Head: "ID", Field: "id"}}}})
 	a.Limit(decl.Limit{Name: "no_boot", Text: "Starts only at login.", Environments: []string{"macos", "linux"}},
-		decl.Limit{Name: "root_only", Text: "Holds as root.", AsRoot: true})
+		decl.Limit{Name: "root_only", Text: "Holds as root.", AsRoot: true},
+		decl.Limit{Name: "now_and_then", Text: "Holds at times.", AtTimes: true})
 	b := decl.New("beta")
 	b.Code(code{"shared_code", "Shared.", decl.RecordEvent, true})
 	b.Noun("beta", "Beta things.")
@@ -135,7 +136,8 @@ func TestEventsToolsCommandsOperationsAndLimits(t *testing.T) {
 		"commands.md": {"## things", "A list with the columns NAME, ID; `-q` prints only the ids, one per line. It keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise", "`nestbox thing [--json]`", "query", "Show the thing.", "`--json`"},
 		"operations.md": {"| `thing` | query | alpha | Reads a thing. |", "| `thing_set` | change | alpha | Sets a thing. |", "| `a` | change | alpha | Sets a. |",
 			"| `a` | Sets a. | a session of the entry | always | a |\n| `b` | Sets b. | nobody | always | no; c |\n"},
-		"limits.md": {"| `no_boot` | macos, linux | Starts only at login. |", "| `root_only` | only while running as root | Holds as root. |"},
+		"limits.md": {"| `no_boot` | macos, linux | Starts only at login. |", "| `root_only` | only while running as root | Holds as root. |",
+			"| `now_and_then` | everywhere, while the status lists it | Holds at times. |"},
 	} {
 		for _, w := range wants {
 			if !strings.Contains(files[file], w) {

@@ -151,43 +151,56 @@ type hookEntry struct {
 	Hooks   []hookCommand `json:"hooks"`
 }
 
-// files is every file of the plugin, relative to its folder, with the content
-// the executable exe of nestbox version gives it. The content depends on
-// those two alone.
+// hooksPath is the plugin's file of hook entries, relative to its folder.
+const hooksPath = "hooks/hooks.json"
+
+// files is every file of the services' plugin, relative to its folder, with the
+// content the executable exe of nestbox version gives it. The content depends
+// on those two alone.
 func files(exe, version string) (map[string][]byte, error) {
-	if !filepath.IsAbs(exe) {
-		return nil, fmt.Errorf("plugin: the executable %q is not an absolute path", exe)
-	}
-	if version == "" {
-		return nil, errors.New("plugin: no version given")
+	out, err := toolFiles(exe, version, "nestbox's hooks and tool server; loaded only by services nestbox starts")
+	if err != nil {
+		return nil, err
 	}
 	hooks := map[string][]hookEntry{}
 	for _, g := range hookGroups {
 		hooks[g.Event] = append(hooks[g.Event], hookEntry{Matcher: g.Matcher, Hooks: []hookCommand{{
 			Type: "command", Command: Shell, Args: HookArgs(exe, cmp.Or(g.Run, g.Event)), Timeout: g.Seconds, Async: g.Async}}})
 	}
+	return out, putJSON(out, hooksPath, map[string]any{"hooks": hooks})
+}
+
+// toolFiles is files without the hook entries: what the plugin of sessions
+// opened by hand holds, described as description.
+func toolFiles(exe, version, description string) (map[string][]byte, error) {
+	if !filepath.IsAbs(exe) {
+		return nil, fmt.Errorf("plugin: the executable %q is not an absolute path", exe)
+	}
+	if version == "" {
+		return nil, errors.New("plugin: no version given")
+	}
 	type server struct {
 		Command string   `json:"command"`
 		Args    []string `json:"args"`
 	}
-	docs := map[string]any{
-		".claude-plugin/plugin.json": map[string]string{"name": pluginName, "version": version,
-			"description": "nestbox's hooks and tool server; loaded only by services nestbox starts"},
-		"hooks/hooks.json": map[string]any{"hooks": hooks},
-		".mcp.json":        map[string]any{"mcpServers": map[string]server{serverName: {Command: exe, Args: []string{"mcp"}}}},
+	out := map[string][]byte{
+		"skills/help/SKILL.md":  []byte("---\nname: help\ndescription: " + helpDescription + "\n---\n\n" + helpBody),
+		"skills/help/events.md": helpEvents,
+		"skills/help/limits.md": helpLimits,
 	}
-	out := map[string][]byte{}
-	for rel, doc := range docs {
-		b, err := indentJSON(doc)
-		if err != nil {
-			return nil, fmt.Errorf("plugin: %s: %w", rel, err)
-		}
-		out[rel] = b
+	return out, errors.Join(
+		putJSON(out, ".claude-plugin/plugin.json", map[string]string{"name": pluginName, "version": version, "description": description}),
+		putJSON(out, ".mcp.json", map[string]any{"mcpServers": map[string]server{serverName: {Command: exe, Args: []string{"mcp"}}}}))
+}
+
+// putJSON adds the file rel with doc as its content.
+func putJSON(out map[string][]byte, rel string, doc any) error {
+	b, err := indentJSON(doc)
+	if err != nil {
+		return fmt.Errorf("plugin: %s: %w", rel, err)
 	}
-	out["skills/help/SKILL.md"] = []byte("---\nname: help\ndescription: " + helpDescription + "\n---\n\n" + helpBody)
-	out["skills/help/events.md"] = helpEvents
-	out["skills/help/limits.md"] = helpLimits
-	return out, nil
+	out[rel] = b
+	return nil
 }
 
 // indentJSON writes v as indented JSON with a final newline, leaving <, > and
@@ -211,6 +224,10 @@ func Write(dir, exe, version string) error {
 	if err != nil {
 		return err
 	}
+	return writeFiles(dir, want)
+}
+
+func writeFiles(dir string, want map[string][]byte) error {
 	for rel, content := range want {
 		p := filepath.Join(dir, rel)
 		if have, ok, err := fsx.ReadIfExists(p); err == nil && ok && bytes.Equal(have, content) {

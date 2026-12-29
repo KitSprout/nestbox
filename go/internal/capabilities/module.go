@@ -3,7 +3,9 @@
 // texts of Claude Code that nestbox goes by, takes what the verification of a new
 // version found out, and finds out the rest, as it does when the warden starts for
 // a version that was there before and after a repair of one. What was found out
-// stands; what gave no answer is looked at again. Other
+// stands; what gave no answer is looked at again. It keeps too when each text of the
+// logs and the output last came under each version, and lists in the status one that
+// no longer does (texts.go). Other
 // modules ask it (core.Capability), and it tells the user once when a version lacks
 // what the services need. It decides nothing: whether a version is used is the
 // matter of the module that owns the versions, and no service is held or
@@ -24,6 +26,7 @@ import (
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/services"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -53,6 +56,13 @@ ALTER TABLE versions_capabilities ADD COLUMN told TEXT NOT NULL DEFAULT '';`}, {
 CREATE TABLE capabilities_had (
 	capability TEXT PRIMARY KEY,
 	version TEXT NOT NULL
+);`}, {Version: 4, SQL: `
+CREATE TABLE capabilities_texts (
+	version TEXT NOT NULL,
+	text TEXT NOT NULL,
+	matched INTEGER NOT NULL DEFAULT 0,
+	ran INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (version, text)
 );`}}
 
 // The wordings of claude_capability_lost for the version in use, and for a new one
@@ -138,10 +148,14 @@ type Module struct {
 	// short, while the commands of another version can take long.
 	there           map[string]bool
 	looked          map[string]time.Time
-	texts, commands lane
+	files, commands lane
 	// repaired counts the repairs of each version, so that a look begun before
 	// one does not count.
 	repaired map[string]int
+	// texts is when each text was last seen under each version, by both, and written
+	// when that was last written.
+	texts   map[string]map[string]*textSeen
+	written time.Time
 }
 
 // lane is the versions still to be looked at in one way, one after the other.
@@ -166,11 +180,12 @@ func (*Module) Name() string { return Name }
 
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
-	d.Table("versions_capabilities", "capabilities_had")
+	d.Table("versions_capabilities", "capabilities_had", "capabilities_texts")
 	d.Migration(migrations...)
 	d.Capability(claudecheck.Capabilities...)
 	d.Pattern(claudetext.Patterns...)
 	d.Code(codeLost)
+	d.Limit(limitSilent)
 }
 
 // Start loads what is recorded and listens for the versions.
@@ -178,13 +193,20 @@ func (m *Module) Start(c core.Core) error {
 	m.c, m.kept, m.there, m.looked = c, map[string]map[string]claudecheck.Finding{}, map[string]bool{}, map[string]time.Time{}
 	m.told, m.had = map[string]map[string][]string{}, map[string]string{}
 	m.tried = map[[2]string]time.Time{}
-	m.texts, m.commands, m.repaired = lane{}, lane{}, map[string]int{}
+	m.files, m.commands, m.repaired = lane{}, lane{}, map[string]int{}
+	m.texts, m.written = map[string]map[string]*textSeen{}, time.Time{}
 	if err := m.load(); err != nil {
 		return err
 	}
 	c.Contribute(core.CapabilityReader(m.capability))
 	c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {
 		b.Host("claude_missing", m.lacks(c.Facts().ClaudeInUse()), sourceStatus)
+		m.listSilent(b)
+	}))
+	c.On(core.OnNotify(services.NotifyTexts, core.Observe, func(data any) {
+		if t, ok := data.(services.Texts); ok {
+			m.sawTexts(t)
+		}
 	}))
 	c.On(core.OnNotify(core.NotifyCapabilitySeen, core.Observe, func(data any) {
 		if s, ok := data.(core.CapabilitySeen); ok {
@@ -283,7 +305,10 @@ func (m *Module) load() error {
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		return m.loadHad(tx)
+		if err := m.loadHad(tx); err != nil {
+			return err
+		}
+		return m.loadTexts(tx)
 	})
 }
 
@@ -539,6 +564,7 @@ func (m *Module) versions(list []core.ClaudeVersion) {
 		}
 	}
 	maps.DeleteFunc(m.looked, func(v string, _ time.Time) bool { return !m.there[v] })
+	m.forgetTexts()
 }
 
 // look has a version looked at that has something not found out yet.
@@ -547,7 +573,7 @@ func (m *Module) look(version string) {
 		return
 	}
 	m.looked[version] = m.c.Now()
-	for _, l := range []*lane{&m.texts, &m.commands} {
+	for _, l := range []*lane{&m.files, &m.commands} {
 		l.queue = append(l.queue, version)
 		m.next(l)
 	}
@@ -574,11 +600,11 @@ func (m *Module) next(l *lane) {
 		return
 	}
 	version, name := l.queue[0], "commands"
-	if l == &m.texts {
+	if l == &m.files {
 		name = "texts"
 	}
 	l.queue = l.queue[1:]
-	of := slices.DeleteFunc(m.missing(version), func(c decl.Capability) bool { return (c.Found == decl.FoundByText) != (l == &m.texts) })
+	of := slices.DeleteFunc(m.missing(version), func(c decl.Capability) bool { return (c.Found == decl.FoundByText) != (l == &m.files) })
 	if len(of) == 0 {
 		m.next(l)
 		return

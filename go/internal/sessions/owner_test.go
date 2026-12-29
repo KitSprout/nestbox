@@ -11,7 +11,6 @@ import (
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/sessions"
@@ -87,11 +86,9 @@ func TestASessionOpenedByHandHasItsAccountToo(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.350", nil)
 	tr := w.transcript("local-h", ownerLine("local-h", "acme"), userLine)
+	hand := handSignals(t, w)
 	for _, ev := range []string{"SessionStart", "SessionEnd"} {
-		if r := w.Call(coretest.HandHookOf("pid:777", ev), false, coredecl.OpSignal, coredecl.SignalArgs{Event: ev,
-			Payload: json.RawMessage(`{"transcript_path":"` + tr + `","session_id":"local-h","cwd":"/srv/web"}`)}); !r.OK {
-			t.Fatal(r.Error)
-		}
+		hand(ev, map[string]string{"transcript_path": tr, "session_id": "local-h", "cwd": "/srv/web"})
 		w.wantOwner(ev, "local-h", "acme")
 	}
 }

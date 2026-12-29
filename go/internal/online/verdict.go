@@ -3,6 +3,7 @@ package online
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,14 +17,17 @@ import (
 )
 
 // judgeRunning judges a running service from its output, whole when all of it is
-// kept, and its debug logs.
-func (m *Module) judgeRunning(folder string, output []byte, whole bool, dbg debugSignals) {
+// kept, and its debug logs, whose texts are t.
+func (m *Module) judgeRunning(folder string, output []byte, whole bool, dbg debugSignals, t *texts) {
 	s := m.state(folder)
 	line, has := claudetext.LastStatusLine(output)
+	lines := claudetext.StatusLines(output)
 	in := inputs{Now: m.c.Now(), Started: s.started, Probe: m.probeState, Line: line, HasLine: has,
-		Connected: claudetext.ConnectedOnce(output), Debug: dbg, Wait: m.scaled(api.OnlineWait)}
+		Connected: slices.ContainsFunc(lines, func(l claudetext.StatusLine) bool { return l.Kind == claudetext.KindConnected }),
+		Debug:     dbg, Wait: m.scaled(api.OnlineWait)}
 	j := judge(in)
 	m.see(folder, s, in, whole)
+	m.tellTexts(folder, in, j, lines, whole, t)
 	switch {
 	case !j.Registered && claudetext.ServedLine(output) != "":
 		m.noteRefused(s)
@@ -119,7 +123,7 @@ func (m *Module) ended(folder string, pid int, since time.Time, p ipc.ServicePro
 		// refused, which ends it) is read from the run's own lines.
 		in := debugInput{Logs: m.debugLogs(folder), Since: since, Now: m.c.Now()}
 		core.Go(m.c, "online.debug_log", 0, in, func(_ context.Context, in debugInput) (debugSignals, error) {
-			return readDebug(in.Logs, in.Since, in.Now), nil
+			return readDebug(in.Logs, in.Since, in.Now, nil), nil
 		}, func(dbg debugSignals, _ error) {
 			if dbg.Reason != "" {
 				m.cause(folder, pid, dbg.Reason)

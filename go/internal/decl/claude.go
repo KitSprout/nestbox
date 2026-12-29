@@ -77,6 +77,12 @@ type Pattern struct {
 	// Documented says that a public page of Claude Code gives the form.
 	Documented bool
 	Without    string // what holds where it is not there, in one sentence
+	// Comes says when services write it, for one whose absence tells something.
+	Comes Comes
+	// Lost and Instead are what the status says of one with a Comes that no longer
+	// comes, as parts of a sentence: "Claude Code <version> has not written <Lost>
+	// for a day; <Instead>."
+	Lost, Instead string
 	// Texts are what tells it, wherever they stand in a longer text, and Words
 	// what tells it as a whole: the name of a field, a value. Both stand in the
 	// package claudetext alone, or in In; the development checks refuse another
@@ -84,6 +90,19 @@ type Pattern struct {
 	Texts, Words []string
 	In           string // the package that holds it, where that is not claudetext
 }
+
+// Comes says when the services of a Claude Code version write a text of it.
+type Comes int
+
+const (
+	// ByOccasion: only when something happens, such as an error or a question. That
+	// it does not come says nothing.
+	ByOccasion Comes = iota
+	// AtStart: each run of a service, as it begins.
+	AtStart
+	// WhileOpen: a session, as it begins or again and again.
+	WhileOpen
+)
 
 var (
 	versionForm = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
@@ -113,7 +132,7 @@ func (c *checker) capability(x Capability) {
 		bad("a settings key goes with one required while a setting needs it, and with no other")
 	}
 	if told := x.Lost != "" && x.Instead != ""; told != (x.Need == Optional) || !told && x.Lost+x.Instead != "" ||
-		strings.HasSuffix(x.Lost, ".") || strings.HasSuffix(x.Instead, ".") {
+		ends(x.Lost, x.Instead) {
 		bad("what the user is told where it is missing goes with an optional one, as parts of a sentence, and with no other")
 	}
 	if (x.Varies || x.ByFolders) && x.Found != FoundByUse || x.ByFolders && !x.Varies {
@@ -126,12 +145,20 @@ func (c *checker) capability(x Capability) {
 	}
 }
 
+// ends says that a part of a sentence has its full stop already.
+func ends(parts ...string) bool {
+	return slices.ContainsFunc(parts, func(p string) bool { return strings.HasSuffix(p, ".") })
+}
+
 func (c *checker) pattern(p Pattern) {
 	if !oneSentence(p.Doc) || !oneSentence(p.Without) {
 		c.bad("pattern %q: what it is and what holds without it must be one sentence each, starting with a capital letter", p.Name)
 	}
 	if !seenForm.MatchString(p.Seen) {
 		c.bad("pattern %q: the version or the day it was last seen is missing", p.Name)
+	}
+	if told := p.Lost != "" && p.Instead != ""; told != (p.Comes != ByOccasion) || !told && p.Lost+p.Instead != "" || ends(p.Lost, p.Instead) {
+		c.bad("pattern %q: what the status says of it when it no longer comes goes with one that comes by itself, as parts of a sentence, and with no other", p.Name)
 	}
 	if slices.Contains(p.Texts, "") || slices.Contains(p.Words, "") {
 		c.bad("pattern %q: an empty text", p.Name)

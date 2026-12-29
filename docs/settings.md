@@ -176,7 +176,7 @@ What nestbox must never write or pass on, whoever asks for it.
 
 ### `blacklist.settings`
 
-Write a key as `nestbox settings claude-set` takes it, such as `permissions.defaultMode`; it also covers the keys under it. A change of such a key is refused, whoever asks for it.
+Write a key as `nestbox settings set --claude` takes it, such as `permissions.defaultMode`; it also covers the keys under it. A change of such a key is refused, whoever asks for it.
 
 ```console
 # Keep nestbox from ever writing the default permission mode.
@@ -185,7 +185,7 @@ $ nestbox settings set blacklist.settings '["permissions.defaultMode"]'
 
 ### `blacklist.flags`
 
-An option named here is refused in `folder.service.extra_flags` and `entry.service.extra_flags`, and left out at each service's next start; no restart is arranged. The change is refused while one of those two keys uses the option.
+An option named here is refused in `folder.service.extra_flags` and `entry.service.extra_flags`. One that a hand edit put there all the same is left out of the service's start, and a change of this list that has the service start otherwise restarts it when it is idle. The change is refused while one of those two keys uses the option.
 
 ```console
 # Never pass this option to a service.
@@ -985,14 +985,14 @@ $ nestbox settings set usage.session_reads_per_hour 6
 
 ## Claude Code
 
-nestbox leaves these in Claude Code's own files, where they also count for the sessions you start by hand. `nestbox settings claude-set` writes one after showing you the file and what changes in it; editing the file by hand does the same. `--user` writes your user settings, `--folder` a folder's local ones. Claude Code's documentation has all of them: https://code.claude.com/docs/en/settings-reference.
+nestbox leaves these in Claude Code's own files, where they also count for the sessions you start by hand. `nestbox settings set --claude` writes one after showing you the file and what changes in it; editing the file by hand does the same. `user` names your user settings, `local` with `--folder` a folder's local ones. Claude Code's documentation has all of them: https://code.claude.com/docs/en/settings-reference.
 
 ### `model`
 
 The model new sessions start with: a short name such as `sonnet` or a full model name. You can still switch in a session.
 
 ```console
-$ nestbox settings claude-set model sonnet --user
+$ nestbox settings set --claude user model sonnet
 ```
 
 ### `effortLevel`
@@ -1000,7 +1000,7 @@ $ nestbox settings claude-set model sonnet --user
 How much the model thinks in new sessions, such as `low` or `high`. In your user settings, newer models ignore it. In the same file, a level saved for one model comes before it.
 
 ```console
-$ nestbox settings claude-set effortLevel high --folder notes
+$ nestbox settings set --claude local --folder notes effortLevel high
 ```
 
 ### `permissions.defaultMode`
@@ -1008,7 +1008,7 @@ $ nestbox settings claude-set effortLevel high --folder notes
 The permission mode new sessions start in. Claude Code takes `auto` and `bypassPermissions` not from a folder's files; set them in your user settings. For one folder's service, `folder.permission_mode` comes before it.
 
 ```console
-$ nestbox settings claude-set permissions.defaultMode acceptEdits --folder notes
+$ nestbox settings set --claude local --folder notes permissions.defaultMode acceptEdits
 ```
 
 ### `permissions.allow`
@@ -1016,7 +1016,7 @@ $ nestbox settings claude-set permissions.defaultMode acceptEdits --folder notes
 The tool uses that run without asking. A change applies at once, also in running sessions.
 
 ```console
-$ nestbox settings claude-set permissions.allow --add "Bash(git status)" --folder notes
+$ nestbox settings set --claude local --folder notes permissions.allow --add "Bash(git status)"
 ```
 
 ### `permissions.deny`
@@ -1024,7 +1024,7 @@ $ nestbox settings claude-set permissions.allow --add "Bash(git status)" --folde
 The tool uses that are blocked, whatever else allows them. A change applies at once, also in running sessions.
 
 ```console
-$ nestbox settings claude-set permissions.deny --add "Read(./.env)" --folder notes
+$ nestbox settings set --claude local --folder notes permissions.deny --add "Read(./.env)"
 ```
 
 ### `sandbox.enabled`
@@ -1032,7 +1032,7 @@ $ nestbox settings claude-set permissions.deny --add "Read(./.env)" --folder not
 Runs Bash commands in a sandbox. Linux needs `bubblewrap` and `socat` for it; without them, commands run outside a sandbox. Without a sandbox, a session's commands can change every file your account can, nestbox's own included.
 
 ```console
-$ nestbox settings claude-set sandbox.enabled true --folder notes
+$ nestbox settings set --claude local --folder notes sandbox.enabled true
 ```
 
 ### `autoUpdatesChannel`
@@ -1040,7 +1040,7 @@ $ nestbox settings claude-set sandbox.enabled true --folder notes
 Which releases of Claude Code nestbox takes: `latest`, or `stable`, which is usually about a week older. nestbox reads it from your user settings.
 
 ```console
-$ nestbox settings claude-set autoUpdatesChannel stable --user
+$ nestbox settings set --claude user autoUpdatesChannel stable
 ```
 
 ### `minimumVersion`
@@ -1048,7 +1048,7 @@ $ nestbox settings claude-set autoUpdatesChannel stable --user
 The lowest version of Claude Code nestbox switches to. nestbox reads it from your user settings.
 
 ```console
-$ nestbox settings claude-set minimumVersion 2.1.345 --user
+$ nestbox settings set --claude user minimumVersion 2.1.345
 ```
 
 ### `disableRemoteControl`
@@ -1056,6 +1056,6 @@ $ nestbox settings claude-set minimumVersion 2.1.345 --user
 While this is `true`, no folder it covers can come online, and the event `folder_needs_action` names the file. The example removes it from your user settings.
 
 ```console
-$ nestbox settings claude-set disableRemoteControl --remove --user
+$ nestbox settings set --claude user disableRemoteControl --remove
 ```
 

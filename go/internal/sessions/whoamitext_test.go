@@ -24,8 +24,8 @@ func TestTheTextOfWhoamiTellsNoneFromNotRead(t *testing.T) {
 		}
 		return out.String()
 	}
-	at, percent, model, address := time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local), float64(51), "claude-opus-4-6", "box/web/1"
-	r := Identity{Host: "box", ID: "cse_a", Folder: "web", Address: &address, Model: &model, StartedAt: &at,
+	at, percent, model, address, id, folder := time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local), float64(51), "claude-opus-4-6", "box/web/1", "cse_a", "web"
+	r := Identity{Host: "box", ID: &id, Folder: &folder, Address: &address, Model: &model, StartedAt: &at,
 		Context: &IdentityContext{UsedTokens: 102000, Percent: &percent}, Now: "2026-12-01T10:00:00+08:00", TimeZone: "Asia/Taipei"}
 	want := "Address:     box/web/1\nID:          cse_a\nTitle:       -\nHost:        box\nFolder:      web\nModel:       claude-opus-4-6\n" +
 		"Started:     2026-12-01 09:00\nContext:     102k (51%)\nTranscript:  -\nHost time:   Tuesday 2026-12-01 10:00:00 +08:00 Asia/Taipei\n"

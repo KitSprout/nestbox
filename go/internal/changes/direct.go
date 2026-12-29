@@ -264,7 +264,7 @@ func (m *Module) planDirect(r change.PlanRequest) (change.Plan, error) {
 
 		NeedsConfirm: needs, NoExpiry: true, Source: "a direct edit",
 		Sentence: "Keep your edit of nestbox's " + f.Name() + ", which " + editText(settingRows, list) + ".",
-		Lines:    append(append(rows, alsoLines(affected)...), "Applies "+timingOf(diff)+"."), Old: firstOld(diff), New: firstNew(diff),
+		Lines:    append(append(rows, alsoLines(affected)...), m.reach(m.c.Settings(), set).timings(diff)...), Old: firstOld(diff), New: firstNew(diff),
 		Details: stored.DirectDetails{Changes: diffDetails(diff), Keys: keysOf(diff), List: list}}
 	if needs {
 		p.Lines = append(p.Lines, "Rejecting it: restores the file; the edit is saved in "+values.Home(m.c.Layout().Rejected()))
@@ -365,7 +365,7 @@ func (m *Module) applyDirect(a *change.Applying) {
 	var dc stored.Direct
 	_ = json.Unmarshal([]byte(a.Change.Content), &dc)
 	f, _ := confirmed.FileNamed(dc.File)
-	before := m.c.Settings()
+	before, known := m.c.Settings(), m.c.SettingsFiles().InForce()
 	m.copies.ChangeID = a.Change.ID
 	defer func() { m.copies.ChangeID = "" }()
 	if dc.Revert != nil {
@@ -418,7 +418,7 @@ func (m *Module) applyDirect(a *change.Applying) {
 		}
 	}
 	m.c.Resolve(events.CodeUnconfirmedChangeDetected, "", "direct_edit:"+f.Name())
-	m.effects(m.c.SettingsFiles().Registry().Diff(before, m.c.Settings()), a.Change.ID, false)
+	m.effects(before, known, a.Change.ID, false)
 	a.Done()
 }
 
@@ -570,7 +570,7 @@ func (m *Module) planRevertDirect(of string, f settings.File, dc stored.Direct) 
 	needs := settings.NeedsConfirmation(diff) || len(rv.List.Adds)+len(rv.List.Removes) > 0
 	return change.Plan{Target: "nestbox's " + f.Name(), What: summary, Targets: stored.RevertTargets(of, f, rv),
 		Sentence:     sentence + ".",
-		Lines:        append(append(rows, alsoLines(affected)...), "Applies "+timingOf(diff)+"."),
+		Lines:        append(append(rows, alsoLines(affected)...), m.reach(cur, set).timings(diff)...),
 		NeedsConfirm: needs, Old: firstOld(diff), New: firstNew(diff),
 		Details: stored.DirectDetails{Changes: diffDetails(diff), Keys: keysOf(diff), List: rv.List}}, nil
 }

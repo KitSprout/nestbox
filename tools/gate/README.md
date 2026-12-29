@@ -183,7 +183,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `ImpactPart` | impact part | what disabling or removing a folder interrupts |
   | `SettingPart` | setting part | what a changed setting means now |
   | `SessionReader` | reader | the recorded sessions |
-  | `HandPlacer` | reader | the folder and the id of a session opened by hand |
+  | `HandReader` | reader | the recorded id of a session opened by hand |
   | `TalkReader` | reader | a folder's sessions as conversations with the user |
   | `FolderReader` | reader | the folders' short names and paths, and the names the host has had |
   | `OnlineReader` | reader | the folders that were online when an earlier warden recorded them |
@@ -295,7 +295,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     package whose tests use `coretest`, and any package whose tests import `fakeclaude`, and `fakeclaude` itself (they start the stand-in
     Claude Code as a process, and the time that takes follows the machine's load more than the tests' own work);
     every other package keeps the unit budget;
-  - `app`, which puts all modules together and converts the stored data of each release many times, has 10 s (60 s with
+  - `app`, which puts all modules together and converts the stored data of each release many times, has 15 s (90 s with
     race);
   - one top-level test 1 s without race, unless its doc comment has a line `//gate:slow <reason>`;
   - all selected tests together 90 s without race;

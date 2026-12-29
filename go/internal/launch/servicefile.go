@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"nestbox/internal/ccsettings"
 	"nestbox/internal/decl"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
@@ -27,8 +28,8 @@ type fileInput struct {
 }
 
 // buildServiceFile is the service settings file's content: nestbox's plugin
-// and hooks on (above the folder's and the user's files, so they cannot turn
-// either off), an allow rule for each of nestbox's tools that needs no
+// and hooks on and the plugin of sessions opened by hand off (above the
+// folder's and the user's files, so they cannot change either), an allow rule for each of nestbox's tools that needs no
 // confirmation, nestbox's variables, the file protections while on, and the
 // skip of the warning prompt while the start mode is bypassPermissions, there
 // also the setting that lets nestbox's question in while it is wanted. The
@@ -36,7 +37,7 @@ type fileInput struct {
 func buildServiceFile(in fileInput) []byte {
 	doc := map[string]any{
 		"disableAllHooks": false,
-		"enabledPlugins":  map[string]any{pluginID: true},
+		"enabledPlugins":  map[string]any{pluginID: true, ccsettings.HandPluginID: false},
 	}
 	perms := map[string]any{"allow": allowRules(in.tools)}
 	if in.protect {

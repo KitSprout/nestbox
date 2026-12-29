@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -51,8 +52,13 @@ type Caller struct {
 	// service the keeper holds and no process the keeper started. Its class
 	// stays other; Session (and a hook's Event) are set. Only a hook's
 	// signals are taken, by their own subscribers, and a tool process's
-	// calls as the warden places the session.
+	// calls as the warden places the session, by Dir.
 	Hand bool
+	// Dir is the folder that the Claude Code process of a session opened by
+	// hand runs in as its tool process asks: Claude Code takes the process
+	// along when the session changes its folder. "" when it could not be read;
+	// Why says the reason then.
+	Dir string
 	// RunFolder and RunSession name, for a command that a session of a service
 	// runs, that service's folder and the session. They say who asks and give
 	// the command no right: its class stays other.
@@ -96,9 +102,15 @@ type Held func(pid int, start time.Time) (folder string, ok bool)
 // Every process a hook or a tool process is recognised by runs as uid, so a
 // process of another user can never pose as one.
 func Classify(chain []proc.Info, uid int, data string, held Held, holder func(pid int) bool) Caller {
-	c := Caller{Class: decl.Other}
+	c, _ := classify(chain, uid, data, held, holder)
+	return c
+}
+
+// classify is Classify, with the Claude Code process of a session opened by hand.
+func classify(chain []proc.Info, uid int, data string, held Held, holder func(pid int) bool) (c Caller, by proc.Info) {
+	c = Caller{Class: decl.Other}
 	if len(chain) == 0 {
-		return c
+		return c, by
 	}
 	self := chain[0]
 	c.PID, c.UID = self.PID, self.UID
@@ -108,10 +120,10 @@ func Classify(chain []proc.Info, uid int, data string, held Held, holder func(pi
 			limit = 3 // the hook: the plugin's shell may stand between
 			c.Event = event
 		}
-		folder, session, why := underService(chain, uid, limit, held, holder)
+		folder, session, by, why := underService(chain, uid, limit, held, holder)
 		if why == whyNoService && session != "" {
 			c.Session, c.Hand, c.Why = session, true, why
-			return c
+			return c, by
 		}
 		if why == "" {
 			c.Folder, c.Session = folder, session
@@ -119,23 +131,23 @@ func Classify(chain []proc.Info, uid int, data string, held Held, holder func(pi
 			if role == "hook" {
 				c.Class = decl.Hook
 			}
-			return c
+			return c, by
 		}
 		c.Why = why
 		c.Event = ""
 	}
 	for _, a := range chain[1:] {
 		if proc.MayBeClaude(a, uid) {
-			if f, session, why := underService(chain, uid, len(chain), held, holder); why == "" {
+			if f, session, _, why := underService(chain, uid, len(chain), held, holder); why == "" {
 				c.RunFolder, c.RunSession = f, session
 			}
-			return c
+			return c, by
 		}
 	}
 	if c.Why == "" {
 		c.Class = decl.Terminal
 	}
-	return c
+	return c, by
 }
 
 // nestboxRole returns "hook" with its event, or "mcp", when the process runs
@@ -145,7 +157,9 @@ func nestboxRole(p proc.Info, data string) (role, event string) {
 		return "", ""
 	}
 	versions := filepath.Join(data, "versions", "nestbox") + string(filepath.Separator)
-	exe := p.Exe
+	// Linux marks a file deleted since: a session can outlive the version that
+	// it was opened with.
+	exe := strings.TrimSuffix(p.Exe, " (deleted)")
 	if r, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = r
 	}
@@ -167,19 +181,19 @@ func nestboxRole(p proc.Info, data string) (role, event string) {
 // underService finds, within limit levels above the caller, a Claude Code
 // session whose parent is a held service, every process on the way
 // running as uid and each the parent of the one before it. When it finds a
-// session but no held service above it, it returns the session
+// session but no held service above it, it returns the session and its process
 // with whyNoService: one opened by hand; or with WhyServicesUnknown when the
 // session's parent is a child of the process that starts the services (holder)
 // that is not held yet.
-func underService(chain []proc.Info, uid, limit int, held Held, holder func(pid int) bool) (folder, session, why string) {
+func underService(chain []proc.Info, uid, limit int, held Held, holder func(pid int) bool) (folder, session string, by proc.Info, why string) {
 	hand := ""
 	for i := 1; i < len(chain) && i <= limit; i++ {
 		p := chain[i]
 		if p.UID != uid {
-			return "", "", "an ancestor runs as another user"
+			return "", "", by, "an ancestor runs as another user"
 		}
 		if chain[i-1].PPID != p.PID {
-			return "", "", "an ancestor is not the parent of the process below it"
+			return "", "", by, "an ancestor is not the parent of the process below it"
 		}
 		if !proc.IsClaude(p) {
 			continue
@@ -189,7 +203,7 @@ func underService(chain []proc.Info, uid, limit int, held Held, holder func(pid 
 			id = "pid:" + strconv.Itoa(p.PID)
 		}
 		if hand == "" {
-			hand = id
+			hand, by = id, p
 		}
 		if i+1 >= len(chain) {
 			continue
@@ -200,14 +214,14 @@ func underService(chain []proc.Info, uid, limit int, held Held, holder func(pid 
 		}
 		if held != nil {
 			if f, ok := held(srv.PID, srv.Start); ok {
-				return f, id, ""
+				return f, id, p, ""
 			}
 		}
 		if holder != nil && holder(srv.PPID) {
-			return "", id, WhyServicesUnknown
+			return "", id, p, WhyServicesUnknown
 		}
 	}
-	return "", hand, whyNoService
+	return "", hand, by, whyNoService
 }
 
 // whyNoService: a would-be hook or tool process with no service the warden
@@ -224,19 +238,40 @@ const WhyServicesUnknown = "the warden does not know the keeper's services yet"
 // (holder as for Classify).
 // ready, when not nil, says whether the warden knows the keeper's services; a
 // would-be hook or tool process found under none while it does not gets
-// WhyServicesUnknown.
-func Identify(p proc.Proc, pid, uid int, data string, held Held, holder func(pid int) bool, ready func() bool) Caller {
+// WhyServicesUnknown. cwd reads the folder a process runs in.
+func Identify(p proc.Proc, pid, uid int, data string, held Held, holder func(pid int) bool, ready func() bool, cwd func(pid int) (string, error)) Caller {
 	self, err := p.Get(pid)
 	if err != nil {
 		return Caller{Class: decl.Other, PID: pid, UID: uid, Why: "its process could not be read"}
 	}
 	anc, err := proc.Ancestors(p, pid)
-	c := Classify(append([]proc.Info{self}, anc...), uid, data, held, holder)
+	c, by := classify(append([]proc.Info{self}, anc...), uid, data, held, holder)
 	c.Partial = err != nil
 	if c.Why == whyNoService && ready != nil && !ready() {
 		c.Why = WhyServicesUnknown
 	}
+	if c.Hand && c.Event == "" && c.Why == whyNoService {
+		if c.Dir, err = folderOf(p, by, cwd); err != nil {
+			c.Dir, c.Why = "", "the folder its session runs in could not be read: "+err.Error()
+		}
+	}
 	return c
+}
+
+// folderOf is the folder the process i runs in. One that is deleted counts as
+// not read, and so does that of a process that has i's id since.
+func folderOf(p proc.Proc, i proc.Info, cwd func(pid int) (string, error)) (string, error) {
+	dir, err := cwd(i.PID)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return "", errors.New("it is no longer there")
+	}
+	if now, err := p.Get(i.PID); err != nil || now.Ended || !now.Is(i.Start, i.Run) {
+		return "", errors.New("the session has ended")
+	}
+	return dir, nil
 }
 
 // Handler takes one request; it calls reply exactly once, maybe later and
@@ -265,6 +300,9 @@ type Options struct {
 	// Peer identifies the process at the other end of a connection; nil
 	// uses the operating system (tests give their own).
 	Peer func(c net.Conn) (pid, uid int, err error)
+	// Cwd reads the folder a process runs in, on the connection's goroutine;
+	// nil uses the operating system.
+	Cwd func(pid int) (string, error)
 	// Public gives an answer the form its request asks for, on the connection's
 	// goroutine; nil: it is written as given.
 	Public func(api.Request, api.Response) api.Response
@@ -292,6 +330,9 @@ type Server struct {
 func Listen(path string, o Options) (*Server, error) {
 	if o.Peer == nil {
 		o.Peer = peerCred
+	}
+	if o.Cwd == nil {
+		o.Cwd = proc.Cwd
 	}
 	if o.Clock == nil {
 		o.Clock = clock.Real()
@@ -440,7 +481,7 @@ func (s *Server) serveConn(conn net.Conn, h Handler) {
 			}
 			return
 		}
-		caller := Identify(s.o.Proc, pid, uid, s.o.Data, s.o.Held, s.o.Holder, s.o.Ready)
+		caller := Identify(s.o.Proc, pid, uid, s.o.Data, s.o.Held, s.o.Holder, s.o.Ready, s.o.Cwd)
 		done := make(chan api.Response, 1)
 		h(caller, req, func(r api.Response) { s.given(1); done <- r })
 		select {

@@ -190,7 +190,7 @@ func runPlugin(r *console.Run, c console.Command, p console.Parsed) int {
 	line := "Sessions you open yourself: " + s.Value()
 	switch {
 	case s.On:
-		line += " (nestbox's tools and hooks)"
+		line += " (nestbox's tools)"
 	case s.Registered:
 		line += " (Claude Code knows nestbox's marketplace, but the plugin is not enabled)"
 	}
