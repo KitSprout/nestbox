@@ -381,7 +381,8 @@ func TestAChangeAtATerminalSaysThatItTakesThePlaceOfASessions(t *testing.T) {
 // installDecl declares install and version as their modules do.
 func installDecl() *decl.Decl {
 	d := decl.New("setup")
-	d.Command(decl.Command{Name: "install", Synopsis: "nestbox install", Kind: decl.CommandChange})
+	d.Command(decl.Command{Name: "install", Synopsis: "nestbox install", Kind: decl.CommandChange,
+		Flags: []decl.Flag{{Name: "version", Value: "X.Y.Z", Doc: "a release"}}})
 	d.Command(decl.Command{Name: "version", Synopsis: "nestbox version", Kind: decl.CommandQuery})
 	return d
 }

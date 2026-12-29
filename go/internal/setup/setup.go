@@ -35,7 +35,9 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/placing"
 	"nestbox/internal/proc"
+	"nestbox/internal/releases"
 	"nestbox/internal/setup/ctrlc"
 	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/outcome"
@@ -167,9 +169,18 @@ type Config struct {
 	// FreeSpace is the free space of the disk that holds path; nil: the
 	// system's answer.
 	FreeSpace func(path string) (int64, error)
-	// CheckExtensions names the installed extensions that this version cannot
+	// CheckExtensions names the installed extensions that the program exe cannot
 	// run; nil: none is named.
-	CheckExtensions func(ctx context.Context) ([]switchlog.Extension, error)
+	CheckExtensions func(ctx context.Context, exe string) ([]placing.Resting, error)
+
+	// Target is the version given by --version, "" for the running program. Releases
+	// is the site it is fetched from, an error with a code where none can be used;
+	// FormsFor is Forms for a program that reads up to the forms in reads; ReadExe
+	// has a fetched program say what it is, nil: placing.ReadExe.
+	Target   string
+	Releases func() (*releases.Source, error)
+	FormsFor func(ctx context.Context, reads map[string]int) (DataForms, error)
+	ReadExe  func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error)
 
 	// KeeperProcs reads which processes the keeper's state names; nil: none.
 	KeeperProcs func() stopping.KeeperProcs
@@ -247,6 +258,8 @@ type state struct {
 	during, recordsGone bool
 	saidWait            bool      // the wait for a switch was said
 	untaken             time.Time // when a switch that nobody drove was seen first
+	// target is the release that this install fetched; nil for the running program.
+	target *published
 	// over is the switch that waits for idle folders and whose place this install's
 	// takes; nil for none.
 	over *waiting
@@ -378,6 +391,9 @@ func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
 	ctx, st.all = keys.Context(ctx)
 	defer st.all.End()
 	err := st.byName(st.install(ctx))
+	if own := (*outcome.Own)(nil); errors.As(err, &own) {
+		return st.report, own
+	}
 	if err != nil {
 		if st.failed(err); st.report.Log != "" {
 			st.showLog(st.report.Log)
@@ -416,6 +432,12 @@ func (st *state) install(ctx context.Context) (err error) {
 			st.cfg.Log = logx.New(sink, st.cfg.Clock, nil, "setup")
 		}
 	}
+	if err := st.aim(ctx); err != nil {
+		if ctx.Err() != nil {
+			return interrupted(steps()[0])
+		}
+		return err
+	}
 	cfg := st.cfg
 	cfg.Log.Info("install.start", "install started", "version", cfg.Version, "data", lay.Data)
 	ended, err := st.changeVersion(ctx)
@@ -428,6 +450,9 @@ func (st *state) install(ctx context.Context) (err error) {
 	}
 	if err != nil || ended {
 		return err
+	}
+	if st.target != nil {
+		return st.conclude(ctx, false) // the steps are for the program itself
 	}
 	if later || st.switched {
 		// A database that was lost has its records back only now.

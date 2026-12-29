@@ -23,6 +23,7 @@ import (
 	"nestbox/internal/launch"
 	"nestbox/internal/plugin"
 	"nestbox/internal/proc"
+	"nestbox/internal/releases"
 	"nestbox/internal/setup"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/socket"
@@ -121,6 +122,9 @@ func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.S
 	switch name {
 	case "install":
 		report, err := setup.Run(ctx, cfg)
+		if own := (*outcome.Own)(nil); errors.As(err, &own) {
+			return api.ExitError, becomes(own.Exe, installArgs(opts)...)
+		}
 		if opts.Install != nil {
 			*opts.Install = installForm(report)
 		}
@@ -257,6 +261,8 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 		Needs:  launch.Needs(set),
 		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(), OwnText: folders.IsEntryText,
 		TerminalLookPath: proc.TerminalLookPath, Forms: installForms(lay), SetSize: installSetSize(lay),
+		Target: opts.Version, Releases: func() (*releases.Source, error) { return installSite(os.Getenv, isTestBuild(), clk) },
+		FormsFor: installFormsFor(lay), CheckExtensions: checkExtensions(lay, clk),
 		KeeperProcs:  func() stopping.KeeperProcs { return keeperProcs(lay) },
 		StopSessions: stopSessions(lay, clk),
 	}, nil

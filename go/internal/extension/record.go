@@ -16,6 +16,7 @@ import (
 
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/placing"
 )
 
 // Kinds of a source.
@@ -203,6 +204,18 @@ func Look(lay layout.Layout, h manifest.Host, name string, r Row) *Installed {
 		x.Problem = unsettledText(lay, name)
 	}
 	return x
+}
+
+// Found is the extension as another nestbox is asked whether it runs there.
+func (x *Installed) Found() placing.Installed {
+	e := placing.Installed{Name: x.Name, Version: x.Record.Version, Dir: x.Dir, Problem: x.Problem}
+	if x.Record.Source.Kind == FromFolder {
+		e.InPlace = x.Record.Source.Address
+		if x.Manifest != nil {
+			e.Version = x.Manifest.Version
+		}
+	}
+	return e
 }
 
 // look reads the manifest and finds what keeps the extension from running.

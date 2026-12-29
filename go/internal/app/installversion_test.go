@@ -1,0 +1,147 @@
+package app
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"nestbox/internal/api"
+	"nestbox/internal/cli"
+	"nestbox/internal/clock"
+	"nestbox/internal/fakerelease"
+	"nestbox/internal/layout"
+	"nestbox/internal/logx"
+	"nestbox/internal/setup"
+)
+
+// Without a stand-in the tests' own build has no key, so that it can install nothing
+// from the official site; a release does not look at the stand-in's variables.
+func TestInstallFetchesFromTheSiteOfItsBuild(t *testing.T) {
+	t.Parallel()
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := fakerelease.NewNestbox(t)
+	site.Publish("1.1.0", []byte("a program"))
+	named := func(key string) func(string) string {
+		return func(name string) string {
+			return map[string]string{releaseSiteEnv: site.URL, releaseRepoEnv: fakerelease.NestboxRepo, releaseKeyEnv: key}[name]
+		}
+	}
+	clk := clock.Real()
+	src, err := installSite(named(site.KeyBase64()), true, clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, err := src.List(ctx); err != nil || len(list) != 1 || list[0].Version != "1.1.0" {
+		t.Errorf("the stand-in lists %v, %v", list, err)
+	} else if _, err := src.Read(ctx, list[0]); err != nil {
+		t.Errorf("its release is refused: %v", err)
+	}
+	// The stand-in's release under another key is refused.
+	if src, err = installSite(named(base64.StdEncoding.EncodeToString(pub)), true, clk); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := src.List(ctx); err != nil {
+		t.Fatal(err)
+	} else if _, err := src.Read(ctx, list[0]); err == nil {
+		t.Error("a release signed by another key is taken")
+	}
+	for _, env := range []func(string) string{func(string) string { return "" }, named("no key")} {
+		if _, err := installSite(env, true, clk); logx.CodeOf(err) != api.ReasonNoKey {
+			t.Errorf("without a stand-in: %v", err)
+		}
+	}
+	if src, err := installSite(named(site.KeyBase64()), false, clk); err != nil && logx.CodeOf(err) != api.ReasonNoKey {
+		t.Errorf("a release: %v", err)
+	} else if err == nil && src == nil {
+		t.Error("a release has no site")
+	}
+}
+
+// What a published program reads is held against the data that is there.
+func TestInstallJudgesTheFormsForAPublishedProgram(t *testing.T) {
+	t.Parallel()
+	lay := form1Location(t)
+	linkTo(t, lay, "0.4.1")
+	for name, c := range map[string]struct {
+		reads map[string]int
+		want  setup.DataState
+		forms int
+	}{
+		"the same":              {map[string]int{"database": 1, "settings": 1}, setup.DataFits, 0},
+		"later ones":            {map[string]int{"database": 2, "settings": 2}, setup.DataOlder, 2},
+		"before the database's": {map[string]int{"database": 0, "settings": 1}, setup.DataTooNew, 1},
+		"some of each":          {map[string]int{"database": 0, "settings": 2}, setup.DataTooNew, 1},
+		"none that is there":    {map[string]int{"other": 1}, setup.DataFits, 0},
+	} {
+		got, err := installFormsFor(lay)(context.Background(), c.reads)
+		if err != nil || got.State != c.want || len(got.Forms) != c.forms || (got.By == "0.4.1") != (c.want == setup.DataTooNew) {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+	if got, err := installFormsFor(layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")})(context.Background(), map[string]int{"database": 2}); err != nil || got.State != setup.DataFits {
+		t.Errorf("no data: %+v, %v", got, err)
+	}
+}
+
+// The program that is brought is asked about each installed extension, those of an earlier
+// version's records too, by the folder of its code; without one nothing is started.
+func TestInstallHasTheProgramCheckEveryExtension(t *testing.T) {
+	t.Parallel()
+	lay := releaseLocation(t, "0.4.1")
+	asked := filepath.Join(t.TempDir(), "asked")
+	exe := filepath.Join(t.TempDir(), "nestbox")
+	putFile(t, exe, `#!/bin/sh
+case "$1" in
+version) echo '{"version": "1.1.0", "words": ["relay"]}' ;;
+extensions) echo "$3" >>'`+asked+`'
+  case "$3" in
+  */mail/*) echo '{"ok": false, "problems": ["it needs nestbox 9"]}'; exit 1 ;;
+  *) echo '{"ok": true}' ;;
+  esac ;;
+esac
+`)
+	if err := os.Chmod(exe, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rest, err := checkExtensions(lay, clock.Real())(ctx, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range rest {
+		got[r.Name] = r.Line("1.1.0")
+	}
+	b, _ := os.ReadFile(asked)
+	if !strings.Contains(got["mail"], "it needs nestbox 9") || !strings.Contains(got["relay"], "--as") || !strings.Contains(string(b), lay.Extension("mail")) {
+		t.Errorf("rests: %q; asked was\n%s", got, b)
+	}
+	if installed := installedExtensions(lay); len(installed) < 3 || installed["torn"].Unread == "" || installed["mail"].Source.Address == "" {
+		t.Errorf("installed: %+v", installed)
+	}
+	none := layout.Layout{Home: t.TempDir(), Data: filepath.Join(t.TempDir(), "nestbox")}
+	if rest, err := checkExtensions(none, clock.Real())(ctx, "/no/such/program"); err != nil || len(rest) != 0 {
+		t.Errorf("without extensions: %v, %v", rest, err)
+	}
+}
+
+// The program that goes on is given what this one was asked, but for the version: it is it.
+func TestAnotherProgramsInstallIsGivenTheSameOptions(t *testing.T) {
+	t.Parallel()
+	if got := installArgs(cli.SetupOptions{Entry: "/work/entry", JSON: true, Version: "1.1.0"}); !slices.Equal(got, []string{"install", "--entry", "/work/entry", "--json"}) {
+		t.Errorf("%q", got)
+	}
+	if got := installArgs(cli.SetupOptions{Version: "1.1.0"}); !slices.Equal(got, []string{"install"}) {
+		t.Errorf("%q", got)
+	}
+	if err := becomes(filepath.Join(t.TempDir(), "gone"), "install"); err == nil || !strings.Contains(err.Error(), "could not be started") {
+		t.Errorf("a program that is not there: %v", err)
+	}
+}

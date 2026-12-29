@@ -54,6 +54,12 @@ type SwitchError struct {
 	Err  error
 }
 
+// Own is an install that goes on by the install of another program, which takes the
+// place of this process.
+type Own struct{ Exe string }
+
+func (e *Own) Error() string { return "the install goes on with " + e.Exe }
+
 // Stop is an install that ends before it writes anything, since this host is not one
 // it can install on as it stands.
 type Stop struct {

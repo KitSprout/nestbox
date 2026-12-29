@@ -195,7 +195,10 @@ func (st *state) restartApart(ctx context.Context) error {
 // ends the install where that cannot go well. Data in a later form is told first:
 // another version is needed for it, however nestbox is run.
 func (st *state) mayInstall(ctx context.Context) error {
-	stop := st.unknownRun()
+	stop := st.platformUpdates()
+	if stop == nil {
+		stop = st.unknownRun()
+	}
 	if stop == nil {
 		stop = st.managerAway(ctx)
 	}

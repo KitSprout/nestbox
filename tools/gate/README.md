@@ -74,7 +74,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `internal/keeper/supervisor.go` | the services, which run on for days and which the keeper watches itself |
   | `internal/keeper/keeper.go` | the warden, which runs beside the keeper |
   | `internal/keeper/switch.go` | the keeper's next version, which takes its place in the same process |
-  | `internal/app/cli.go` | Claude Code for `nestbox claude`, which takes the command's place in the same process |
+  | `internal/app/cli.go` | Claude Code for `nestbox claude`, and the program of another version whose install goes on for this one; each takes the command's place in the same process |
   | `internal/claudecli/login.go` | `claude auth login`, a dialogue on a terminal of its own |
   | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller |
   <!-- end starts table -->
@@ -249,7 +249,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   <!-- extension readers table -->
   | Package under `go/internal/` | Uses | Why itself |
   | --- | --- | --- |
-  | `app` | `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which looks for an extension with the name of a command, both with no warden there |
+  | `app` | `Layout.ExtensionRecord`, `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `extension.Look`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which has the version it brings check every extension, both with no warden there |
   | `cli/apicmd` | `extension.Credential` | `nestbox api` proves with the extension's credential whose request it is |
   | `cli/extcmd` | `extension.Credential`, `manifest.Check` | `nestbox api send` signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed |
   | `inbox/convert` | `record.json` | the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there |

@@ -7,11 +7,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 
 	"nestbox/internal/coretest/formone"
+	"nestbox/internal/fakerelease"
+	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 )
 
@@ -286,5 +289,40 @@ func TestAnInstallThatDoesNotStartStaysAndTheHostCanGoBackAndForthAgain(t *testi
 	o.sys.up()
 	o.wantResult(j.ID, switchlog.OutcomeDone, "done", "")
 	o.onlineOn(newVersion)
+	o.sys.down()
+}
+
+// nestbox install --version, of a program that is another version: it fetches the release
+// and has the host switch to it. Once that is in place, its own install goes on in the
+// place of the command.
+func TestInstallBringsAPublishedVersionToARunningHost(t *testing.T) {
+	scenario(t)
+	o := newOlder(t, "web")
+	b, err := os.ReadFile(versioned[newVersion])
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := fakerelease.NewNestbox(t)
+	site.PublishInfo(releases.Info{Version: newVersion, MinimumCompatible: oldVersion, ConvertsFrom: oldVersion,
+		Reads: map[string]int{"database": 2, "settings": 2}}, b)
+	c := o.version(oldVersion)
+	c.cmdEnv = append(slices.Clone(c.cmdEnv), "NESTBOX_TEST_RELEASE_SITE="+site.URL, "NESTBOX_TEST_RELEASE_REPO="+fakerelease.NestboxRepo,
+		"NESTBOX_TEST_RELEASE_KEY="+site.KeyBase64())
+	c.termTime = 2 * patience
+	brings := func() result {
+		out, code := c.onTerminal("install", "--version", newVersion)
+		return result{stdout: unwrapped(stripEscapes(out)), code: code}
+	}
+	says(t, "install --version", brings(), 0, "Downloading nestbox "+newVersion, saysChecking, saysPlacing, saysInstalled)
+	j := o.journal()
+	o.wantResult(j.ID, switchlog.OutcomeDone, "done", "")
+	if j.Caller != "install" || j.From != oldVersion || j.To != newVersion {
+		t.Errorf("the journal: %+v", j)
+	}
+	o.startedOnceOn(newVersion)
+	says(t, "once more", brings(), 0, "nestbox is already installed. The entry is online.")
+	if n := site.Hits(newVersion, fakerelease.Named(newVersion)); n != 1 {
+		t.Errorf("it was fetched %d times", n)
+	}
 	o.sys.down()
 }

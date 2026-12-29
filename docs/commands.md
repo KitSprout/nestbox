@@ -941,7 +941,7 @@ $ nestbox inbox targets
 
 Setting up and removing nestbox on this host.
 
-### `nestbox install [--entry <path>]`
+### `nestbox install [--entry <path>] [--version <X.Y.Z>]`
 
 Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and nestbox settings set plugin.by_hand on (nestbox's tools in Claude Code sessions you open yourself).
 
@@ -954,6 +954,7 @@ Kind: install.
 | Option | Does |
 | --- | --- |
 | `--entry <path>` | the absolute path of the entry's working folder, instead of nestbox-entry beside the data location; given only at install |
+| `--version <X.Y.Z>` | fetch this release from GitHub, verify it and install it, instead of the program that runs |
 
 ```console
 # Set up nestbox on this host.
@@ -970,6 +971,9 @@ Kept your CLAUDE.md; the entry runs without nestbox's text.
 Downloading Claude Code 2.1.345...
 nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, nestbox-entry.
 Next: nestbox add <path>
+
+# Install the release 0.5.1.
+$ nestbox install --version 0.5.1
 ```
 
 ### `nestbox autostart on`
