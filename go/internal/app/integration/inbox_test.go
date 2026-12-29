@@ -93,12 +93,11 @@ func (m *host) inboxState(id string) string {
 	return row.State
 }
 
-// A message to the entry is brought in at a turn's start only once the entry
-// subscribes; brought in, it is read. What a session has stays its own while
-// the session can be resumed, and what it subscribed to itself is there when
-// it is resumed. A refusal is recorded with its reason. The
+// A message to the entry is brought in at a turn's start only once an item of the
+// entry's list names the session; brought in, it is read. What a session has stays its
+// own while the session can be resumed. A session asks for no messages of its own. A refusal is recorded with its reason. The
 // messages and their states survive a restart.
-func TestTheInboxDeliversAtATurnByASubscriptionAndKeepsItsMessages(t *testing.T) {
+func TestTheInboxDeliversAtATurnByTheListAndKeepsItsMessages(t *testing.T) {
 	scenario(t)
 	m, drop, session, pid := inboxHost(t)
 	hookRun(t, session, pid, "SessionStart")
@@ -108,10 +107,10 @@ func TestTheInboxDeliversAtATurnByASubscriptionAndKeepsItsMessages(t *testing.T)
 		t.Fatalf("answer: %v", first)
 	}
 	if out := hookRun(t, session, pid, "UserPromptSubmit"); strings.Contains(out, "first words") {
-		t.Fatalf("brought in without a subscription: %s", out)
+		t.Fatalf("brought in without an item: %s", out)
 	}
 
-	m.confirmAtTerminal("settings", "set", "entry.subscribe", `["messages"]`)
+	m.confirmAtTerminal("settings", "set", "entry.deliver", `[{way = "next_turn", session = "entry/1"}]`)
 	second := dropMessage(t, drop, map[string]any{"nestbox": true, "to": "entry", "body": "second words"})
 	if second["delivery"] != "subscribed" {
 		t.Fatalf("answer: %v", second)
@@ -146,21 +145,13 @@ func TestTheInboxDeliversAtATurnByASubscriptionAndKeepsItsMessages(t *testing.T)
 		t.Fatal("not claimed")
 	}
 
-	subscribe := func(item string) string {
-		t.Helper()
-		text, isErr := toolText(t, ask(t, session, pid, "subscribe-"+item, call(1, "inbox_subscribe", map[string]any{"items": []string{item}}))[1])
-		if isErr {
-			t.Fatalf("subscribe: %s", text)
-		}
-		return text
+	if text, isErr := toolText(t, ask(t, session, pid, "subscribe", call(1, "inbox_subscribe", map[string]any{"items": []string{"direct"}}))[1]); !isErr ||
+		!strings.Contains(text, "folder.deliver") {
+		t.Fatalf("a session asks for messages of its own: %s", text)
 	}
-	subscribe("direct")
 	// A restart of its service ends a session and resumes it: what it has stays its own.
 	hookRun(t, session, pid, "SessionEnd")
 	hookRun(t, session, pid, "SessionStart")
-	if text := subscribe("events"); !strings.Contains(text, `["direct","events"]`) {
-		t.Fatalf("a resumed session's own subscription: %s", text)
-	}
 	m.stopSystemService()
 	m.startSystemService()
 	m.waitEntryOnline("online", isOnline)

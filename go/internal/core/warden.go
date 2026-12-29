@@ -167,6 +167,7 @@ type Warden struct {
 	hello          helloState
 	impactParts    []ImpactContributor
 	settingParts   []func(key, folder string) string
+	settingChecks  []func(key, folder, was, now string) error
 	keepSink       KeepSink
 	sessionReader  func(tx *store.Tx) ([]SessionRecord, error)
 	folderReader   func(tx *store.Tx) (FolderRecords, error)
@@ -179,12 +180,12 @@ type Warden struct {
 	reportAccounts func() reportdoc.Accounts
 	tokenCounter   func(from, to time.Time) reportdoc.Count
 
-	subscriptionReader func(tx *store.Tx, session string) ([]any, error)
-	talkReader         func(tx *store.Tx, folder string) ([]Talk, error)
-	lineTaker          func(folder, mode string) bool
-	modeReader         func(folder string) string
-	capabilityReader   func(version, name string) (claudecheck.Finding, bool)
-	handReader         func(session string) (id string, service bool)
+	deliveryReader   func(folder string) Delivery
+	talkReader       func(tx *store.Tx, folder string) ([]Talk, error)
+	lineTaker        func(folder, mode string) bool
+	modeReader       func(folder string) string
+	capabilityReader func(version, name string) (claudecheck.Finding, bool)
+	handReader       func(session string) (id string, service bool)
 
 	kinds  decl.ServiceKinds
 	holds  map[ipc.Service]map[holdKey]time.Time

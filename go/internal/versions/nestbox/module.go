@@ -39,6 +39,8 @@ const (
 	// checkWait is how long a check that falls due while one runs waits
 	// before it looks again.
 	checkWait = time.Minute
+	// sweepWait is how long the placing of a version waits for a sweep to end.
+	sweepWait = 10 * time.Second
 	// repairRetryAfter is the retry of a repair whose download did not match.
 	//
 	//nestbox:fixed repair_retry_after
@@ -152,17 +154,6 @@ const (
 	formCutOff  = "cut_off"
 	formDisk    = "disk"    // full, or it took no write
 	formRefused = "refused" // nothing had stopped
-)
-
-// Outcomes of a check, as status shows them, beside those of choice; items has
-// the words that are stored.
-const (
-	outcomeNew     = "new"     // a newer version was placed and its trial asked
-	outcomeFailed  = "failed"  // the site could not be read
-	outcomeClash   = "clash"   // the newest release has a command named as an installed extension
-	outcomeWaiting = "waiting" // the newest release needs a conversion, and none was placed
-	// outcomeNoKey: the build has no release key, so it does not check.
-	outcomeNoKey = "no_key"
 )
 
 // Option tunes the part.
@@ -285,7 +276,9 @@ type runningService struct {
 // runs and what was asked for.
 type state struct {
 	LastCheck, LastSuccess, FailingSince time.Time
-	Outcome                              string
+	// Outcome is what the last check came to, a word of coredecl's, and Reason the
+	// code that goes with it.
+	Outcome, Reason string
 	// Found is the version the last check that reached the site read.
 	Found string
 	// Waiting is the version nestbox_update_waiting is open for.
@@ -399,7 +392,6 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	c.On(core.OnUpdate(m.update))
 	c.On(core.OnKeeper(m.keeperMessage))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.modeChanged(); m.scheduleCheck() }))
-	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.sweep() }))
 	c.On(core.OnService(facts.FactBusy, decl.RunsClaudeCode, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnService(facts.FactService, decl.RunsClaudeCode, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnFact(facts.FactKeeper, core.Act, func(facts.Change) { m.advance() }))
@@ -474,15 +466,12 @@ func (m *Part) status(b *statusdoc.Builder) {
 
 // updateState is host.nestbox_update.
 // A build without a release key does not check, whatever the mode says, so
-// its mode is off and its outcome no_key.
+// its mode is off.
 func (m *Part) updateState() map[string]any {
-	mode, outcome := m.mode(), m.lastOutcome()
-	if m.noChecks() == noChecksKey {
-		outcome = outcomeNoKey
-	}
+	s := m.standing()
 	to, done := m.switching()
-	return map[string]any{"mode": mode, "last_check_at": stamp(m.st.LastCheck),
-		"last_outcome": outcome, "last_success_at": stamp(m.st.LastSuccess), "check_warning": m.checkWarning(),
+	return map[string]any{"mode": m.mode(), "last_check_at": stamp(m.st.LastCheck),
+		"last_outcome": s.Outcome, "last_reason": s.Reason, "last_found": s.Version, "last_text": s.Text(), "last_success_at": stamp(m.st.LastSuccess), "check_warning": m.checkWarning(),
 		"switching_to": to, "switching_done_at": stamp(done), "other_version_in": m.behind()}
 }
 
@@ -513,7 +502,7 @@ func (m *Part) update(r *core.UpdateRequest) {
 		if m.noChecks() == noChecksKey {
 			last = time.Time{}
 		}
-		r.AnswerRow(items.Module, "nestbox", text, state, coredecl.UpdateRow{Program: "nestbox", Version: m.c.Version(),
+		r.AnswerRow(items.Module, "nestbox", text, state, coredecl.UpdateRow{Program: items.OfNestbox.Program, Version: m.c.Version(),
 			Mode: m.mode(), LastCheck: last, State: m.stateWords()})
 		return
 	}
@@ -546,6 +535,9 @@ func (m *Part) update(r *core.UpdateRequest) {
 	}
 	m.run.own = true
 	text, state := "nestbox is being checked for a new version.", map[string]any{"checking": true, "started": true}
+	if s := m.lastFound(); m.vers[s.Version].SetAside() {
+		text += " " + s.Again()
+	}
 	if at := m.working(true); r.Caller.Class == decl.ToolProcess && m.waiting() != "" && len(at) > 0 {
 		// The conversion that the last check found stops every service.
 		text += " " + interruptsLine(at)
@@ -554,14 +546,11 @@ func (m *Part) update(r *core.UpdateRequest) {
 	r.AnswerState(items.Module, "nestbox", text, state)
 }
 
-// noKeyWords say that a build without a release key does not check.
-const noKeyWords = "no checks: this build has no release key"
-
 // Why this nestbox does not check for its updates: the platform installs
 // them, or the build has no release key; "" when it checks.
 const (
-	noChecksPlatform = "platform_updates"
-	noChecksKey      = "no_release_key"
+	noChecksPlatform = coredecl.ReasonPlatform
+	noChecksKey      = coredecl.ReasonNoKey
 )
 
 func (m *Part) noChecks() string {
@@ -574,100 +563,79 @@ func (m *Part) noChecks() string {
 	return ""
 }
 
-// stateWords is how nestbox's updates stand in a few words: why there are
-// no checks, else the last check's outcome.
-func (m *Part) stateWords() string {
-	switch m.noChecks() {
-	case noChecksPlatform:
-		return "updates come from the platform"
-	case noChecksKey:
-		return noKeyWords
+// standing is how nestbox's updates stand by now: why there are no checks, else the
+// switch under way, else what the last check found.
+func (m *Part) standing() coredecl.Standing {
+	if why := m.noChecks(); why != "" {
+		return coredecl.Standing{Outcome: coredecl.OutcomeNotChecked, Reason: why}
 	}
 	if j := m.c.Facts().Switching(); j != nil {
-		return "switching to " + j.To + ": " + j.Stage
+		return coredecl.Standing{Outcome: coredecl.OutcomeSwitching, Version: j.To, Stage: j.Stage}
 	}
 	if m.going() {
-		return "switching to " + m.run.p.To + ": " + m.run.stage()
+		return coredecl.Standing{Outcome: coredecl.OutcomeSwitching, Version: m.run.p.To, Stage: m.run.stage()}
 	}
 	if to, done := m.switching(); to != "" {
-		return switchWords(done)
+		return m.switchStanding(to, done)
 	}
-	if folders := m.behind(); len(folders) > 0 {
+	return m.lastFound()
+}
+
+// lastFound is what the last check found, as it stands by now: the version may since have
+// become the running one, or failed its trial, which leaves the one that waits for the
+// user, if one does. A check of an earlier nestbox kept no version: it found the one
+// that runs now.
+func (m *Part) lastFound() coredecl.Standing {
+	s := coredecl.Standing{Outcome: m.st.Outcome, Reason: m.st.Reason, Version: m.st.Found}
+	switch {
+	case m.st.LastCheck.IsZero() || s.Outcome == "" || s.Outcome == coredecl.OutcomeNotChecked:
+		return coredecl.Standing{Outcome: coredecl.OutcomeNotChecked}
+	case s.Outcome == coredecl.OutcomeCheckFailed:
+		return coredecl.Standing{Outcome: s.Outcome, Reason: s.Reason}
+	}
+	runs := s.Version == "" || releases.Compare(s.Version, m.c.Version()) <= 0
+	v := m.vers[s.Version]
+	bad := v != nil && v.State == items.Bad
+	clash := s.Outcome == coredecl.OutcomeWaiting && s.Reason == coredecl.ReasonExtension
+	switch w := m.waiting(); {
+	case !runs && !bad && (clash || s.Outcome == coredecl.OutcomeNewVersion):
+		return s
+	case !runs && s.Outcome == coredecl.OutcomeRefused:
+		return s
+	case w != "":
+		s = coredecl.Standing{Outcome: coredecl.OutcomeWaiting, Reason: coredecl.ReasonConversion, Version: w}
+		if m.st.WaitingFirst != "" {
+			s.Detail = "nestbox " + m.st.WaitingFirst + " first"
+		}
+		return s
+	case runs:
+		return coredecl.Standing{Outcome: coredecl.OutcomeUpToDate}
+	case bad || s.Outcome == coredecl.OutcomeBad:
+		return coredecl.Standing{Outcome: coredecl.OutcomeBad, Version: s.Version}
+	case s.Outcome == coredecl.OutcomeWaiting: // no part that runs is below its minimum any more
+		return coredecl.Standing{Outcome: coredecl.OutcomeNewVersion, Version: s.Version}
+	}
+	return coredecl.Standing{Outcome: coredecl.OutcomeUpToDate}
+}
+
+// stateWords is how nestbox's updates stand, for the update table: the text of the
+// standing, but for the folders whose service still runs another version, which are
+// named once no switch is under way; and how the last update that did not take ended.
+func (m *Part) stateWords() string {
+	s := m.standing()
+	switch folders := m.behind(); {
+	case m.noChecks() != "" || s.Outcome == coredecl.OutcomeSwitching:
+		return s.Text()
+	case len(folders) > 0:
 		return api.OtherVersionWords(folders)
 	}
-	if m.st.LastCheck.IsZero() {
-		return "not checked yet" + m.lastTry()
-	}
-	outcome := m.outcomeNow()
-	words, ok := outcomeWords[outcome]
-	switch {
-	case outcome == outcomeWaiting && m.waiting() == "":
-		words = "new version found" // no part that runs is below its minimum any more
-	case outcome == outcomeWaiting && m.st.WaitingFirst != "":
-		words = m.waiting() + " needs nestbox " + m.st.WaitingFirst + " first"
-	case outcome == outcomeWaiting:
-		words = m.waiting() + " needs 'nestbox update run'"
-	case !ok:
-		words = outcome
-	}
-	return words + m.lastTry()
+	return s.Text() + m.lastTry()
 }
 
-// lastOutcome is what the last check found, as a code. One that found a version
-// waiting stands as outcomeNow judges it: that version may run by now.
-func (m *Part) lastOutcome() string {
-	if m.st.Outcome == outcomeWaiting {
-		return m.outcomeNow()
-	}
-	return m.st.Outcome
-}
-
-// outcomeNow is the last check's outcome as it stands by now: the version it
-// found may since have become the running one, or failed its trial, which
-// leaves the one that waits for the user, if one does. A check of an earlier
-// nestbox kept no version: it found the one that runs now.
-func (m *Part) outcomeNow() string {
-	if m.st.Outcome != outcomeNew && m.st.Outcome != outcomeWaiting {
-		return m.st.Outcome
-	}
-	found := m.st.Found
-	if found == "" {
-		found = m.c.Version()
-	}
-	runs := releases.Compare(found, m.c.Version()) <= 0
-	v := m.vers[found]
-	bad := v != nil && v.State == items.Bad
-	switch {
-	case m.st.Outcome == outcomeNew && !runs && !bad:
-		return outcomeNew
-	case m.waiting() != "" || m.st.Outcome == outcomeWaiting && !runs && !bad:
-		return outcomeWaiting
-	case bad && !runs:
-		return choice.OutcomeBad
-	}
-	return choice.OutcomeCurrent
-}
-
-// outcomeWords write a check's outcome in words; the JSON keeps the codes.
-var outcomeWords = map[string]string{choice.OutcomeCurrent: "up to date", outcomeNew: "new version placed",
-	choice.OutcomeRefused: "newest release refused", outcomeFailed: "check failed", choice.OutcomeBad: "newest release failed its trial",
-	outcomeClash: "newest release waits: an extension has the name of one of its commands"}
-
-// checkText says how the checks stand, in words: why there are none, or
-// the last one.
+// checkText says how the checks stand, in words.
 func (m *Part) checkText() string {
-	switch m.noChecks() {
-	case noChecksPlatform:
-		return "updates come from the platform"
-	case noChecksKey:
-		return noKeyWords
+	if m.noChecks() != "" || m.st.LastCheck.IsZero() {
+		return m.standing().Text()
 	}
-	if m.st.LastCheck.IsZero() {
-		return "not checked yet"
-	}
-	s := "last check " + m.st.LastCheck.Local().Format("2006-01-02 15:04")
-	if o := m.lastOutcome(); o != "" {
-		s += " (" + o + ")"
-	}
-	return s
+	return "last check " + m.st.LastCheck.Local().Format("2006-01-02 15:04") + " (" + m.standing().Text() + ")"
 }

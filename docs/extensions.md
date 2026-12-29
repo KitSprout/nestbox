@@ -91,7 +91,7 @@ Each `{name, kind, brief, help?, args?, flags?, examples?, output?, run, timeout
 
 A script of the user's, cron included, can run a query only: outside a session an action and a change need a terminal and are refused with 3 without one. A script tells Nestbox something with [`nestbox api send`](#sending).
 
-At install the user chooses, for each action, whether Claude may run it: in every session, only in some folders' sessions, or not at all; `nestbox extensions set <name>` changes it later. A session you open by hand counts as one of the listed folder it runs in; outside the listed folders it runs queries only. An action that an extension run in place gains later starts as not allowed.
+At install the user chooses, for each action, whether Claude may run it: in every session, only in some folders' sessions, or not at all; `nestbox extensions set <name>` changes it later, and so can a session of the entry after your yes. A session you open by hand counts as one of the listed folder it runs in; outside the listed folders it runs queries only. An action that an extension run in place gains later starts as not allowed.
 
 ## Running
 
@@ -179,11 +179,11 @@ An extension can send messages to the sessions of Nestbox's services and take me
 One of the two is enough. `add`, `set`, `update` and `remove` of an extension with `messages` need Nestbox running; without it they change nothing and say so. In the menu the user chooses, the first three only where the manifest has `send`:
 
 - which folders it sends to; there is no default, so one has to be ticked. The entry is one of them;
-- how its messages come into the conversations there (`Message delivery`): `Manual`, the default, where they wait until they are asked for; `Next turn`, which adds the extension to those folders' subscriptions; or `Automatic` and `Ask first`, which add it with `when` `auto` or `ask`, so that an idle conversation there gets them in a turn of its own, or asks first (see `folder.subscribe`). A folder that takes the host's default subscription gets a copy of it first. For those two, `Delivery timing` is `Immediately` or every 15 minutes, 30 minutes or hour; `Automatic` starts at every 30 minutes, `Ask first` at immediately. Each delivery spends one turn of usage, and the menu says where a folder's permission mode stops such a turn at a permission question (`default`) or denies the question (`dontAsk`);
+- how its messages come into the sessions there (`Message delivery`): `Manual`, the default, where they wait until they are asked for; `Next turn`, when the user next speaks there; `Automatic`, as they arrive, in a turn of their own once the session is idle; `Scheduled`, together at every 15 minutes, 30 minutes or hour (`Delivery timing`), in a turn of their own; or `Ask first`, where the session asks the user whether to bring them in. The answer is an item for the extension in those folders' delivery lists (`folder.deliver`); a folder that takes the host's list gets a copy of it first. It holds for what the extension sends to a session. What it sends to a folder alone waits in the inbox until an item names a session of that folder with `session`, and what it sends without `--to` until an item of `defaults.deliver` does. Each turn that a message starts spends usage, and the menu says where a folder's permission mode stops such a turn at a permission question (`default`) or denies the question (`dontAsk`);
 - how Claude takes them: as information only, the default; with words the user writes, such as "find out why and tell me"; or as requests to act on. This counts for the messages it sends with `--to` or without a receiver; a reply to a session's message, sent with `--reply-to`, always comes in as information, so that words such as "run build" do not run it again at each result. One message can be lowered to information only with `--handling data`, as an answer to someone else that should not be taken as a request; never raised above the user's choice;
 - which folders' sessions may send it messages: all, unless changed.
 
-So give an extension that answers messages a `send` too. Without one nobody is asked where its messages come in, and an answer waits in the inbox unless the user subscribes that folder to it or to all messages.
+So give an extension that answers messages a `send` too. Without one nobody is asked where its messages come in, and an answer waits in the inbox unless an item of that folder's delivery list is for it or for every message.
 
 ### Sending
 
@@ -192,11 +192,11 @@ $ nestbox api send --from jobs --text "The backup failed: the disk is full"
 $ nestbox api send --from jobs --to website --id backup-2026-12-24 --expires 2d --text - < summary.txt
 ```
 
-It needs no terminal and no secret of yours: Nestbox keeps the extension's credential, so a script, cron or the extension's program can run it as the user. `--from` can be left out in a program Nestbox runs for the extension, and `--to` where one folder was chosen. `--to` also takes the address or id of a session in a chosen folder. [`nestbox api send`](commands.md#extensions) lists every option.
+It needs no terminal and no secret of yours: Nestbox keeps the extension's credential, so a script, cron or the extension's program can run it as the user. `--from` can be left out in a program Nestbox runs for the extension, and without `--to` the message belongs to no folder. `--to` takes a chosen folder, or the address or id of a session in a chosen folder. [`nestbox api send`](commands.md#extensions) lists every option.
 
-- **When it is read.** By itself a message starts no turn, unless the folder's subscription to it is `Automatic` or `Ask first`. Where the folder subscribes to it, it comes in when the user next speaks in a conversation there; with `inbox.waiting_notice_after` set, an open conversation also asks the user about it once they have been silent for that long. Where no open conversation there subscribes to it, it waits until it is asked for, or until one that does is open again. The command's answer says which it is.
-- **How much.** Up to 1,500 characters of a message come into a conversation, and Claude can read the rest; put what matters first. A message holds 64 KB unless `messaging.max_body_kb` is changed; for more, name a file.
-- **Exit codes.** 0: it was taken. 2: something is missing or wrong, such as the text, or `--to` where several folders were chosen. 3: it was refused, for example because the folder was not chosen; sending it again changes nothing. 7: try later, since Nestbox did not answer for a minute, the extension sent too many in a minute, or the inbox is full. Nothing is kept for later, so a message that matters is sent again by your script.
+- **When it is read.** The delivery list of the message's folder says it: at once, at a set time, at the user's next turn in the session, or after a question to the user. Where no item is for the message, or none names a session for one that has none, it waits in the inbox until a session is asked to read it. The command's answer says which it is.
+- **How much.** Of several messages that come in together each gives up to 1,500 characters, one alone up to about 9,000, and Claude can read the rest; put what matters first. A message holds 64 KB unless `messaging.max_body_kb` is changed; for more, name a file.
+- **Exit codes.** 0: it was taken. 2: something is missing or wrong, such as the text. 3: it was refused, for example because the folder was not chosen; sending it again changes nothing. 7: try later, since Nestbox did not answer for a minute, the extension sent too many in a minute, or the inbox is full. Nothing is kept for later, so a message that matters is sent again by your script.
 - `--id` is an id of your own: a message with the same one is taken once, so sending it again is safe.
 - `--expires` ends a message that is out of date by then, such as a backup that went well. Without it a message waits until it is read.
 
@@ -229,7 +229,7 @@ The program gets the item as one JSON object on standard input, and its main fie
 | `state` | `NESTBOX_EXT_ITEM_STATE` | for a `status`: `done` or `expired`, with `reason` beside it |
 | `at`, `to`, `labels`, `reply_to`, `source_msg_id` | | when it was written, whom it is for, its labels, the message a reply or a status is about, and the id you gave that message with `--id` |
 
-Fields are only added. The environment is that of your login shell, with its PATH, and `NESTBOX_EXT_CALLER` is `nestbox`. The program answers with `nestbox api send --reply-to "$NESTBOX_EXT_ITEM_ID" --text ...`; it names `nestbox` in `needs.programs`, so that a missing one is shown. The answer goes to the session that asked and comes in there when any message of the extension does, where its folder subscribes, and always as information. When that session has ended, the answer waits in the inbox.
+Fields are only added. The environment is that of your login shell, with its PATH, and `NESTBOX_EXT_CALLER` is `nestbox`. The program answers with `nestbox api send --reply-to "$NESTBOX_EXT_ITEM_ID" --text ...`; it names `nestbox` in `needs.programs`, so that a missing one is shown. The answer goes to the session that asked and comes in there as the folder's delivery list says, and always as information. When that session has ended, the answer waits in the inbox.
 
 - **0**: it was taken, and is `read`.
 - **6 or 7**: not now. It is run again after 1, 5, 15 and 60 minutes, then every hour; what came after it waits, so the order stays.
@@ -427,8 +427,8 @@ In the menu the user chooses:
 | Row | For | Choices | Without a change |
 | --- | --- | --- | --- |
 | `Sends messages to` | `messages`, with `send` | folders, the entry one of them | none: one has to be ticked |
-| `Message delivery` | `messages`, with `send` | `Manual`, `Next turn`, `Automatic`, `Ask first` | `Manual` |
-| `Delivery timing` | `messages`, with `Automatic` and `Ask first` | `Immediately`, or every 15 minutes, 30 minutes or hour | every 30 minutes with `Automatic`, immediately with `Ask first` |
+| `Message delivery` | `messages`, with `send` | `Manual`, `Next turn`, `Automatic`, `Scheduled`, `Ask first` | `Manual` |
+| `Delivery timing` | `messages`, with `Scheduled` | every 15 minutes, 30 minutes or hour | every 30 minutes |
 | `Its messages are` | `messages`, with `send` | information only, handled as the user writes there, or requests | information only |
 | `Claude can send it messages` | `messages`, with an entry of `kind` `message` | every folder, some folders, or no | every folder |
 | `Gets these events` | `messages`, with an entry of `kind` `event` | each code of the manifest, on or off | all on |

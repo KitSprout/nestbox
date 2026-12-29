@@ -51,10 +51,13 @@ var (
 		settings.Confirm(decl.AtOnce), settings.Doc("the Claude Code update mode"))
 	keyScope = settings.String("defaults.messaging.scope", "host", decl.Host, settings.OneOf("host", "folder"),
 		settings.Confirm(decl.Confirmed), settings.Doc("the host default of the messaging scope"))
-	keyFolderScope = settings.Inherit("folder.messaging.scope", decl.Folder, keyScope, settings.Doc("the messaging scope"))
-	keyFolderPeer  = settings.String("folder.peer_messages", "request", decl.Folder, settings.Doc("peer messages"))
-	keyEntryPeer   = settings.String("entry.peer_messages", "request", decl.Entry, settings.Doc("the entry's peer messages"))
-	keyNestboxUpd  = settings.String("update.nestbox", "auto", decl.Host, settings.OneOf("auto", "off"),
+	keyFolderScope   = settings.Inherit("folder.messaging.scope", decl.Folder, keyScope, settings.Doc("the messaging scope"))
+	keyFolderPeer    = settings.String("folder.peer_messages", "request", decl.Folder, settings.Doc("peer messages"))
+	keyEntryPeer     = settings.String("entry.peer_messages", "request", decl.Entry, settings.Doc("the entry's peer messages"))
+	keyDeliver       = settings.Items("defaults.deliver", []any{}, decl.Host, settings.Confirm(decl.AtOnce), settings.DefaultText("[]"), settings.Doc("the host's list"))
+	keyEntryDeliver  = settings.Inherit("entry.deliver", decl.Entry, keyDeliver, settings.Doc("the entry's list"))
+	keyFolderDeliver = settings.Inherit("folder.deliver", decl.Folder, keyDeliver, settings.Doc("a folder's list"))
+	keyNestboxUpd    = settings.String("update.nestbox", "auto", decl.Host, settings.OneOf("auto", "off"),
 		settings.Confirm(decl.AtOnce), settings.Doc("nestbox's own update mode"))
 )
 
@@ -119,7 +122,7 @@ type others struct {
 func (o *others) Name() string { return "others" }
 func (o *others) Declare(d *decl.Decl) {
 	d.Key(keyPath, keyShort, keyMode, keyCapacity, keyAllSpawn, keySpawn, keyEntrySp, keyCreate, keyFlags, keyEntryMode, keyBlackFl, keyInterval, keyRetention, keyUpdate, keyScope,
-		keyFolderScope, keyFolderPeer, keyEntryPeer)
+		keyFolderScope, keyFolderPeer, keyEntryPeer, keyDeliver, keyEntryDeliver, keyFolderDeliver)
 	if o.noKey {
 		d.Key(keyNestboxUpd)
 	}
@@ -143,7 +146,7 @@ func (o *others) Start(c core.Core) error {
 	c.On(core.OnIdle("noop", func(ipc.Service, json.RawMessage) {}))
 	if o.noKey {
 		c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {
-			b.Host("nestbox_update", map[string]any{"mode": "off", "last_outcome": "no_key"}, "nestbox updates")
+			b.Host("nestbox_update", map[string]any{"mode": "off", "last_outcome": "not_checked", "last_reason": "no_release_key"}, "nestbox updates")
 		}))
 	}
 	if o.restarts != nil {

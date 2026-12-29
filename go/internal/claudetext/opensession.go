@@ -10,6 +10,9 @@ import (
 // SessionIdle is the status of a session that waits for the next prompt.
 const SessionIdle = "idle"
 
+// SessionBusy is the status of a session at work.
+const SessionBusy = "busy"
+
 // OpenSession is a session that runs, by the record Claude Code keeps of it.
 type OpenSession struct {
 	ID     string `json:"sessionId"` // the id its hooks give

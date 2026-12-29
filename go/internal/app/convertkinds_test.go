@@ -368,17 +368,20 @@ func TestAWaitingRestoreIsOfItsKindAfterTheConversion(t *testing.T) {
 }
 
 // A conversion of what 0.4.1 left that is cut wherever it is, run again gives every
-// change as one that was not cut; and the way back gives what was there.
-func TestAConversionThatWasCutAndRunAgainGivesTheSameChanges(t *testing.T) {
+// change and every settings file as one that was not cut; and the way back gives what
+// was there.
+//
+//gate:slow it converts the data of a whole release several times
+func TestAConversionThatWasCutAndRunAgainGivesTheSameChangesAndSettings(t *testing.T) {
 	t.Parallel()
 	once := releaseLocation(t, "0.4.1")
 	convertData(t, newSwitching(once))
-	want := storedChanges(t, openRaw(t, once.DB()), true)
-	for _, point := range []string{"converting database", "in the database", "copying the database", "recording"} {
+	want, wantFiles := storedChanges(t, openRaw(t, once.DB()), true), settingsFilesOf(t, once)
+	for _, point := range []string{"converting settings", "converting database", "in the database", "copying the database", "recording"} {
 		t.Run(point, func(t *testing.T) {
 			t.Parallel()
 			lay := releaseLocation(t, "0.4.1")
-			was := storedChanges(t, openRaw(t, lay.DB()), false)
+			was, wasFiles := storedChanges(t, openRaw(t, lay.DB()), false), settingsFilesOf(t, lay)
 			j := save(t, newSwitching(lay))
 			atStage(t, lay, j, switchlog.StageConvert)
 			cutAt(t, lay, "convert", point)
@@ -388,14 +391,30 @@ func TestAConversionThatWasCutAndRunAgainGivesTheSameChanges(t *testing.T) {
 			if got := storedChanges(t, openRaw(t, lay.DB()), true); !reflect.DeepEqual(got, want) {
 				t.Errorf("%d changes, want %d:\n%v", len(got), len(want), got)
 			}
+			if got := settingsFilesOf(t, lay); !maps.Equal(got, wantFiles) {
+				t.Errorf("the settings are\n%v\nwant\n%v", got, wantFiles)
+			}
 			if err := switchlog.PutBack(lay, j.Set); err != nil {
 				t.Fatal(err)
 			}
 			if got := storedChanges(t, openRaw(t, lay.DB()), false); !reflect.DeepEqual(got, was) {
 				t.Errorf("put back:\n%v", got)
 			}
+			if got := settingsFilesOf(t, lay); !maps.Equal(got, wasFiles) {
+				t.Errorf("put back:\n%v", got)
+			}
 		})
 	}
+}
+
+// settingsFilesOf are the settings files and their confirmed copies, by their paths.
+func settingsFilesOf(t *testing.T, lay layout.Layout) map[string]string {
+	t.Helper()
+	files := filesOf(t, lay)
+	maps.DeleteFunc(files, func(p, _ string) bool {
+		return !strings.HasPrefix(p, "config/") && !strings.HasPrefix(p, "state/confirmed/") || strings.HasPrefix(p, "config/rejected/")
+	})
+	return files
 }
 
 // Every change that the version before recorded reads in the list as before; the one

@@ -188,7 +188,7 @@ $ nestbox changes reject chg-7K3M
 
 Undo a recorded change by restoring the previous version.
 
-Settings, Claude Code settings, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder, a restore and a deletion cannot: add or remove the folder again instead.
+Settings, Claude Code settings, what was chosen for an extension, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder, removing an extension, a restore and a deletion cannot: add or remove it again instead.
 
 Undoing is a change of its own: it asks first where the original did, and is recorded with the id of the change it undoes. In an entry session Claude can propose it too, and it always asks you.
 
@@ -318,11 +318,11 @@ Extensions: programs of their own that add commands to nestbox.
 
 Send a message into the inbox as an installed extension whose manifest has messages. It is run by the extension's program or a script of yours, as your user, and needs no terminal.
 
-The message goes to a folder you chose for the extension when you added it, or to a session of one; `--to` may be left out when you chose one folder. Where the folder subscribes to the extension, it comes into a conversation at your next turn there; otherwise it waits in the inbox. `--from` may be left out in a program nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON object with the same members is read from it.
+The message goes to a folder you chose for the extension when you added it, or to a session of one; without `--to` it belongs to no folder, and `defaults.deliver` is looked at for it. A delivery item of the user's says whether, when and into which session it comes; otherwise it waits in the inbox. `--from` may be left out in a program nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON object with the same members is read from it.
 
 The exit code is 0 when the message was taken, 3 when it was refused, and 7 when it can be sent again later: nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.
 
-An inbox extension, one whose manifest has inbox, writes a message from a person elsewhere with `--person`, a JSON object with the person's name and, where known, account_id, title, mail, device, host and sent_at; `--to` names the folder the person chose, and without it the inbox's rules choose one. With `--reply-to` it is that person's answer to a message sent to them from this host. Any other extension is refused with `--person`.
+An inbox extension, one whose manifest has inbox, writes a message from a person elsewhere with `--person`, a JSON object with the person's name and, where known, account_id, title, mail, device, host and sent_at; `--to` names the folder the person chose; without it the message belongs to none. With `--reply-to` it is that person's answer to a message sent to them from this host. Any other extension is refused with `--person`.
 
 Kind: query.
 
@@ -330,16 +330,16 @@ Kind: query.
 | --- | --- |
 | `--text <text>` | the message's text; - reads it from standard input |
 | `--from <extension>` | the extension that sends, by the name it is installed under |
-| `--to <target>` | a folder chosen for the extension, or a session of one |
+| `--to <target>` | a folder chosen for the extension, or a session of one; without it the message belongs to no folder |
 | `--reply-to <id>` | the message this answers, sent to the extension by a session |
 | `--id <own-id>` | the extension's own id of the message; one id is taken once |
-| `--label <label>` | a label, for subscriptions and rules; it may be given more than once |
+| `--label <label>` | a label, for delivery items; it may be given more than once |
 | `--expires <time>` | when it expires unhandled: a time, or a duration from now |
 | `--handling <data>` | this message is information only, whatever you chose for the extension's messages |
 | `--person <json>` | an inbox extension's only: the person elsewhere who wrote it, as JSON with name required |
 
 ```console
-# Send a message to the folder chosen for the extension nightly.
+# Send a message that belongs to no folder.
 $ nestbox api send --from nightly --text "Backup failed: the disk is full"
 
 # Send to the folder notes, once for this id, valid for two days.
@@ -473,6 +473,8 @@ Show the menu of an extension's settings and of what Claude may run, with their 
 
 For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs.
 
+What is saved is one change, listed by `nestbox changes --all`; `nestbox changes revert` puts the choices before back, but for a secret setting, of which no former value is kept. In an entry session Claude can propose such a change too, and asks you; a secret setting is given here alone.
+
 Kind: change.
 
 ```console
@@ -483,6 +485,8 @@ $ nestbox extensions set notes
 ### `nestbox extensions remove <name>`
 
 Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name, but not the copy of it from before its last update; a folder it runs in is not touched. Its background service is stopped.
+
+The removal is listed by `nestbox changes --all`. In an entry session Claude can propose one too, and asks you.
 
 Kind: change.
 
@@ -551,13 +555,13 @@ The listed folders: add, remove, enable, disable, restart and expire them, and t
 
 ### `nestbox folders`
 
-List the host entry and each listed folder with its path, whether it is enabled, its expiry and its subscriptions.
+List the host entry and each listed folder with its path, whether it is enabled, its expiry and its delivery list.
 
 This is the list as you set it up; whether a folder's service is online is in `nestbox status`.
 
 Kind: query.
 
-A list with the columns FOLDER, PATH, STATE, EXPIRES, ON EXPIRY, SUBSCRIBE; `-q` prints only the folders, one per line.
+A list with the columns FOLDER, PATH, STATE, EXPIRES, ON EXPIRY, DELIVER; `-q` prints only the folders, one per line.
 
 ```console
 # List every folder with its path, state and expiry.
@@ -774,11 +778,11 @@ The host's inbox: messages for its folders and sessions.
 
 ### `nestbox inbox [--folder <name>] [--state <state>] [--from <sender>] [--all] [--since <time>] [--until <time>]`
 
-List the inbox's unread and failed messages and the open action events; --all adds the ended messages, newest first.
+List the inbox's unread and failed messages; --all adds the ended ones, newest first.
 
-A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself any more: you put it off at the question, or the turn in which a session had it was broken off. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.
+A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself, for one of these reasons: no session is certain for it, its session is archived, you put it off at the question, its turn ended early, or its session did not say that it got it; or one that has waited for longer than `inbox.unread_warn_after`. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.
 
-NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. A message that a subscription with `when` `auto` brings in by itself shows `next turn` as well; past the limit of 20 such turns in a folder in an hour a line under the list says so. It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is open again. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
+NEXT says what nestbox does next with a message that waits, by the delivery list of its folder (`folder.deliver`): `next turn`, it comes in when you next speak in its session; `now`, as soon as its session can take it; `at` with a time, then; `ask`, you are asked about it once its session is idle; `your answer`, it waits for your answer there; `when open`, its session is not open; `other account` and `needs restart`, its session or its folder runs under another account; `manual`, it comes in only when you ask for it; `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. It is empty for a message that nobody gets by itself. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
 
 Read, expired and failed messages are deleted after `inbox.finished_retention`.
 
@@ -796,13 +800,13 @@ A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT; `-q`
 | `--until <time>` | only messages received up to this time or this long ago |
 
 ```console
-# List the messages that wait or failed, and the open events.
+# List the messages that wait or failed.
 $ nestbox inbox
 
 # List what a folder has not read yet.
 $ nestbox inbox --folder notes --state unread
 
-# List at most 100 entries, ended messages and closed events included.
+# List at most 100 messages, ended ones included.
 $ nestbox inbox --all --limit 100
 ```
 
@@ -1120,11 +1124,11 @@ protect.files       = true
 plugin.by_hand      = off
 autostart           = on (nestbox autostart on|off)
 
-FOLDER   PERMISSION MODE  SANDBOX  MODEL   SUBSCRIBE  MESSAGING  INBOUND
-entry    default          off      opus    -          host       -
-journal  acceptEdits      off      sonnet  messages   folder     -
+FOLDER   PERMISSION MODE  SANDBOX  MODEL   DELIVER  MESSAGING  INBOUND
+entry    default          off      opus    -        host       -
+journal  acceptEdits      off      sonnet  1 item   folder     -
 
-56 other keys are at their default; run 'nestbox settings -v' to list them.
+53 other keys are at their default; run 'nestbox settings -v' to list them.
 Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.
 
 # See one folder's settings and where each value comes from.
@@ -1144,7 +1148,7 @@ extraKnownMarketplaces   1 marketplace  user
 hooks                    1 hook         user
 modelSettings            1 key          user
 crossSessionInbound      -              -
-folder.subscribe         messages       folder
+folder.deliver           1 item         folder
 folder.messaging.scope   folder         folder
 folder.peer_messages     request        -
 
@@ -1202,8 +1206,8 @@ backup.schedule is 03:00.
 # Change a start option of one folder and restart its service now.
 $ nestbox settings set folder.capacity 4 --folder notes --now
 
-# Bring the messages sent to a folder into its sessions.
-$ nestbox settings set folder.subscribe --add messages --folder notes
+# Bring the messages sent to a session of a folder into it when you next speak there.
+$ nestbox settings set folder.deliver --add '{way = "next_turn"}' --folder notes
 
 # Put a setting back to its default.
 $ nestbox settings set usage.interval --remove

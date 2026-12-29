@@ -1,7 +1,7 @@
 {
   "schema": 3,
   "host": "studio",
-  "total": 5,
+  "total": 4,
   "truncated": false,
   "not_read": [],
   "rows": [
@@ -44,8 +44,6 @@
       "to": "person:amy/docs",
       "text": "Lunch?",
       "next": null,
-      "held": null,
-      "held_until": null,
       "text_truncated": false
     },
     {
@@ -95,47 +93,6 @@
       "to": "studio/docs",
       "text": "The report is ready.",
       "next": null,
-      "held": null,
-      "held_until": null,
-      "text_truncated": false
-    },
-    {
-      "id": "evt-9",
-      "kind": "event",
-      "source": {
-        "type": "nestbox",
-        "id": null,
-        "address": null,
-        "via": null,
-        "person": null
-      },
-      "target": {
-        "type": "host",
-        "address": "studio"
-      },
-      "body": "Free disk 9%: free some space.",
-      "created_at": "2026-12-31T08:00:00Z",
-      "reply_to": null,
-      "labels": [],
-      "expires_at": null,
-      "source_msg_id": null,
-      "handling": null,
-      "ended": null,
-      "state": "closed",
-      "state_changed_at": "2026-12-31T08:30:00Z",
-      "session": null,
-      "unclaimed": null,
-      "looked": [],
-      "target_removed": false,
-      "remote": null,
-      "history": [],
-      "from": "nestbox",
-      "from_title": null,
-      "to": "studio",
-      "text": "disk_low: Free disk 9%: free some space.",
-      "next": null,
-      "held": null,
-      "held_until": null,
       "text_truncated": false
     },
     {
@@ -173,11 +130,9 @@
       "to": "studio/web/1",
       "text": "Done.",
       "next": {
-        "action": "after",
+        "action": "scheduled",
         "at": "2026-12-31T12:00:00Z"
       },
-      "held": null,
-      "held_until": null,
       "text_truncated": false
     },
     {
@@ -237,8 +192,6 @@
       "to": "studio/web",
       "text": "Build it again. All of it, please....",
       "next": null,
-      "held": null,
-      "held_until": null,
       "text_truncated": true
     }
   ]

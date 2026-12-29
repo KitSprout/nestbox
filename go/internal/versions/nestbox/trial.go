@@ -18,7 +18,6 @@ import (
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
-	"nestbox/internal/versions/choice"
 	"nestbox/internal/versions/items"
 )
 
@@ -36,8 +35,8 @@ func (m *Part) newWarden() {
 		m.c.Log().Info("nestbox.warden", "a new nestbox version runs as the warden", "from", was, "to", v)
 	}
 	m.st.WardenVersion = v
-	if m.st.Outcome == outcomeWaiting && m.outcomeNow() == choice.OutcomeCurrent {
-		m.st.Outcome = choice.OutcomeCurrent // it waited for what runs now
+	if m.st.Outcome == coredecl.OutcomeWaiting && m.lastFound().Outcome == coredecl.OutcomeUpToDate {
+		m.st.Outcome, m.st.Reason = coredecl.OutcomeUpToDate, "" // it waited for what runs now
 	}
 	// The releases refused before are forgotten: another version of nestbox
 	// refused them, which may not read them as this one does. Both are stored
@@ -446,12 +445,17 @@ func (m *Part) switching() (to string, done time.Time) {
 	return v, time.Time{}
 }
 
-// switchWords say a switch under way, for the update table.
-func switchWords(done time.Time) string {
-	if done.IsZero() {
-		return "switching, waiting for idle folders"
+// switchStanding is how the switch that switching gives stands: the program that is
+// tried, the warden and after it the keeper, and when that should end.
+func (m *Part) switchStanding(to string, done time.Time) coredecl.Standing {
+	s := coredecl.Standing{Outcome: coredecl.OutcomeSwitching, Version: to, Stage: switchlog.StageKeeper, Detail: "waiting for idle folders"}
+	if m.c.Facts().Keeper().KnownGoodWarden != to {
+		s.Stage = switchlog.StageWarden
 	}
-	return "switching, done about " + done.Local().Format("15:04")
+	if !done.IsZero() {
+		s.Detail = "done about " + done.Local().Format("15:04")
+	}
+	return s
 }
 
 // restartInTurn restarts the services still on the previous plugin at once,

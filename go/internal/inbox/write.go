@@ -152,11 +152,7 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 			}
 			if r == nil { // a duplicate
 				id, _, err := tables.BySourceMsg(tx, d.Source.Type, d.Source.ID, d.Via, d.SourceMsgID)
-				out[i] = WriteReply{ID: id, Duplicate: true, Delivery: DeliveryWaits}
-				if rec, gerr := get(tx, id); gerr == nil {
-					out[i].Next = m.nextOf(tx, rec)
-					out[i].Delivery = deliveryOf(out[i].Next)
-				}
+				out[i] = WriteReply{ID: id, Duplicate: true}
 				if err != nil {
 					return err
 				}
@@ -168,15 +164,16 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 			if err := m.answered(tx, *r, now); err != nil {
 				return err
 			}
-			out[i] = WriteReply{ID: r.ID, NotSupported: notSupported(r.Steps), Next: m.nextOf(tx, *r)}
-			out[i].Delivery = deliveryOf(out[i].Next)
-			if isItem(r.Target) {
-				tx.AfterCommit(m.hand.Look)
-			} else {
-				tx.AfterCommit(m.ask.Look)
-			}
+			out[i] = WriteReply{ID: r.ID, NotSupported: notSupported(r.Steps)}
 		}
-		return nil
+		decided, _, err := m.decisions(tx)
+		for i, o := range out {
+			d, ok := decided[o.ID]
+			out[i] = answerOf(o.ID, d, ok)
+			out[i].Duplicate, out[i].NotSupported = o.Duplicate, o.NotSupported
+		}
+		tx.AfterCommit(m.look)
+		return err
 	})
 	if refusal != nil {
 		if refusal.Reason == ReasonCapacity {
@@ -196,7 +193,6 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 	}
 	for i, o := range out {
 		if !o.Duplicate {
-			m.armExpiry()
 			m.closeFullIfRoom() // the write may have cleared ended messages
 			m.c.Log().Info("inbox.write", "a message was written", "id", o.ID, "kind", ds[i].Kind, "delivery", o.Delivery)
 		}
@@ -283,13 +279,13 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 		r.Via, r.ExpiresAt = via.Name, lastDay(r.ExpiresAt, now)
 		r.Remote = &Remote{State: RemoteHeld, At: now.UTC()}
 	}
-	if ext && (t.otherHost || t.Type == TargetNone && !fromPerson || isItem(t.Target) || d.MayReach == nil || !d.MayReach(t.Target)) {
+	if ext && (t.otherHost || isItem(t.Target) || t.Type != TargetNone && (d.MayReach == nil || !d.MayReach(t.Target))) {
 		return nil, &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Extension %s may not send to %s; run 'nestbox "+
 			"extensions set %s' in a terminal to choose the folders it sends to.", sender, orNone(d.To), sender)}, nil
 	}
 	r.State, r.StateChangedAt, r.UnreadSince = StateUnread, now, now
 	r.step(Step{At: now, What: stepWritten, By: form.FromText(r.Message), State: StateUnread})
-	if t.Type == TargetNone {
+	if t.Type == TargetNone && !ext { // what an extension leaves without a folder belongs to none
 		folder, why := m.dispatch(w, d.Source, d.Labels)
 		r.Target.Folder = folder
 		r.step(Step{At: now, What: stepDispatched, Note: folder + " (" + why + ")"})
@@ -385,7 +381,7 @@ func (m *Module) answered(tx *store.Tx, reply record, now time.Time) error {
 	}
 	orig.Answered = true
 	if orig.Session == reply.Source.ID { // an answer settles it, however the turn ends
-		if err := tables.Settle(tx, orig.Session, now, orig.ID); err != nil {
+		if err := tables.SettleMessage(tx, orig.ID); err != nil {
 			return err
 		}
 	}

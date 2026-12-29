@@ -61,7 +61,7 @@ func TestWhatTheVersionBeforeLeftOfAWaitingReleaseIsClosed(t *testing.T) {
 		if err := e.m.load(); err != nil {
 			t.Fatal(err)
 		}
-		if s := e.m.st; s.Waiting != "" || s.Standing || s.Forced != c.forced || s.Opts != c.opts || s.Outcome != choice.OutcomeCurrent {
+		if s := e.m.st; s.Waiting != "" || s.Standing || s.Forced != c.forced || s.Opts != c.opts || s.Outcome != coredecl.OutcomeUpToDate {
 			t.Errorf("%s: the state is %+v", c.name, s)
 		}
 		if was, now := e.m.vers["1.0.0"], e.m.vers["1.1.0"]; was.State != items.Verified || now.State != items.InUse {

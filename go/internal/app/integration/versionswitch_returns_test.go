@@ -239,7 +239,7 @@ func TestTheVersionBeforeTellsWhyASwitchDidNotSucceed(t *testing.T) {
 		if r := o.command("version"); !strings.Contains(r.stdout, fmt.Sprintf("(the switch to %s failed: %s, %s)", newVersion, stage, code)) {
 			t.Errorf("%s: version says %s", what, r)
 		}
-		if s := o.inboxState(waiting); s != "unread" {
+		if s := o.inboxState(waiting); s != "unclaimed" {
 			t.Errorf("%s: the message that waited is %s", what, s)
 		}
 	}

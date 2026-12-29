@@ -111,26 +111,26 @@ func TestASwitchIsShownWithItsEndUntilBinMoves(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{version: "1.1.0"})
 	e.binAt("1.0.0")
-	at := func(d time.Duration) string {
-		return "switching, done about " + e.Clock.Now().Add(d).Local().Format("15:04")
+	at := func(stage string, d time.Duration) string {
+		return "switching to 1.1.0: " + stage + ", done about " + e.Clock.Now().Add(d).Local().Format("15:04")
 	}
 	e.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHealthReply, Version: "1.0.0", KnownGoodWarden: "1.0.0",
 		WardenTrialEnds: e.Clock.Now().Add(4 * time.Minute)})
 	e.Settle()
-	if got := e.switchText(); got != at(6*time.Minute) {
-		t.Errorf("the warden's trial: %q, want %q", got, at(6*time.Minute))
+	if got := e.switchText(); got != at("warden", 6*time.Minute) {
+		t.Errorf("the warden's trial: %q, want %q", got, at("warden", 6*time.Minute))
 	}
 	if u := e.nestboxUpdate(); u["switching_to"] != "1.1.0" || u["switching_done_at"] == "" {
 		t.Errorf("fields %v", u)
 	}
 	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
 	e.health("1.0.0", "1.1.0", nil)
-	if got := e.switchText(); got != "switching, waiting for idle folders" {
+	if got := e.switchText(); got != "switching to 1.1.0: keeper, waiting for idle folders" {
 		t.Errorf("waiting for idle: %q", got)
 	}
 	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1, Ends: e.Clock.Now().Add(7 * time.Minute)})
-	if got := e.switchText(); got != at(7*time.Minute) {
-		t.Errorf("the keeper's trial: %q, want %q", got, at(7*time.Minute))
+	if got := e.switchText(); got != at("keeper", 7*time.Minute) {
+		t.Errorf("the keeper's trial: %q, want %q", got, at("keeper", 7*time.Minute))
 	}
 	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1, Stable: true})
 	if got := e.switchText(); strings.Contains(got, "switching") {
@@ -215,16 +215,16 @@ func TestUpdateRunsOptionsEndOnlyOnceEveryServiceRunsTheNewVersion(t *testing.T)
 // says that it was placed.
 func TestAfterASwitchTheUpdateListSaysUpToDate(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ running, found, state, want string }{
-		{"1.1.0", "1.1.0", items.Verified, "up to date"},
-		{"1.1.0", "", "", "up to date"}, // recorded by the nestbox before this one
-		{"1.1.0", "1.2.0", items.Verified, "new version placed"},
-		{"1.1.0", "1.2.0", items.Bad, "newest release failed its trial"},
-		{"1.3.0", "1.2.0", items.Bad, "up to date"}, // a newer one was installed since
-		{"dev", "1.2.0", items.Verified, "new version placed"},
+	for _, c := range []struct{ running, found, state, want, code string }{
+		{"1.1.0", "1.1.0", items.Verified, "up to date", coredecl.OutcomeUpToDate},
+		{"1.1.0", "", "", "up to date", coredecl.OutcomeUpToDate}, // recorded by the nestbox before this one
+		{"1.1.0", "1.2.0", items.Verified, "new version 1.2.0", coredecl.OutcomeNewVersion},
+		{"1.1.0", "1.2.0", items.Bad, "1.2.0 did not run here", coredecl.OutcomeBad},
+		{"1.3.0", "1.2.0", items.Bad, "up to date", coredecl.OutcomeUpToDate}, // a newer one was installed since
+		{"dev", "1.2.0", items.Verified, "new version 1.2.0", coredecl.OutcomeNewVersion},
 	} {
 		e := newEnv(t, setup{version: c.running})
-		e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), outcomeNew, c.found
+		e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), coredecl.OutcomeNewVersion, c.found
 		e.m.setVersion("9.9.9", items.Bad, "warden", "") // an older finding, withdrawn since
 		if c.found != "" {
 			e.m.setVersion(c.found, c.state, "", "aa")
@@ -232,8 +232,8 @@ func TestAfterASwitchTheUpdateListSaysUpToDate(t *testing.T) {
 		if got := e.switchText(); got != c.want {
 			t.Errorf("%+v: %q", c, got)
 		}
-		if u := e.nestboxUpdate(); u["last_outcome"] != outcomeNew {
-			t.Errorf("the JSON keeps what the check found: %v", u["last_outcome"])
+		if u := e.nestboxUpdate(); u["last_outcome"] != c.code || c.code == coredecl.OutcomeUpToDate && u["last_found"] != "" {
+			t.Errorf("%+v: as JSON %v, about %q", c, u["last_outcome"], u["last_found"])
 		}
 	}
 }
@@ -340,7 +340,7 @@ func TestWithAKeeperOlderThanTheTrialsTimeBothTrialsCountAsTenMinutes(t *testing
 	e.w.set("trial = \"1m\"")
 	e.m.st.UpdatedAt = e.Clock.Now()
 	e.health("1.0.0", "1.0.0", nil)
-	want := "switching, done about " + e.Clock.Now().Add(20*time.Minute).Local().Format("15:04")
+	want := "switching to 1.1.0: warden, done about " + e.Clock.Now().Add(20*time.Minute).Local().Format("15:04")
 	if got := e.switchText(); got != want {
 		t.Errorf("%q, want %q", got, want)
 	}

@@ -28,39 +28,12 @@ func (w *world) serviceFile(folder string) string {
 
 const bypassWeb = "[[folder]]\nshort = \"web\"\npath = \"/w\"\npermission_mode = \"bypassPermissions\"\n[[folder]]\nshort = \"docs\"\npath = \"/d\"\n"
 
-func TestWherePermissionQuestionsAreSkippedTheLineIsLetInFromTheNextStart(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, "web", "docs")
-	w.writeSettings("", bypassWeb)
-	w.restartNow("web")
-	if strings.Contains(w.serviceFile("web"), "crossSessionInbound") {
-		t.Fatal("let in with the question off")
-	}
-	w.writeSettings("inbox.waiting_notice_after = \"12h\"\n", bypassWeb)
-	if core.TakesLine(w.c, "web", "bypassPermissions") || !core.TakesLine(w.c, "docs", "default") || core.TakesLine(w.c, "docs", "bypassPermissions") {
-		t.Fatal("a line is taken only where permission questions are asked, before the next start")
-	}
-	if got := w.c.SettingSays("inbox.waiting_notice_after", ""); got != "Where permission questions are skipped it asks only from the service's next start: web." {
-		t.Fatalf("the answer: %q", got)
-	}
-	w.restartNow("web")
-	if !strings.Contains(w.serviceFile("web"), `"crossSessionInbound": "accept"`) || !core.TakesLine(w.c, "web", "bypassPermissions") {
-		t.Fatalf("not let in after the start:\n%s", w.serviceFile("web"))
-	}
-	w.restartNow("docs")
-	if strings.Contains(w.serviceFile("docs"), "crossSessionInbound") {
-		t.Fatal("let in where it is not needed")
-	}
-	if got := w.c.SettingSays("inbox.waiting_notice_after", ""); got != "" {
-		t.Fatalf("the answer after the start: %q", got)
-	}
-}
-
 func TestTheUsersOwnValueForLinesFromOutsideStands(t *testing.T) {
 	t.Parallel()
 	for value, takes := range map[string]bool{"accept": true, "hold": false, "refuse": false} {
 		w := newWorldWith(t, []string{"web", "docs"}, func(w *world) { w.userSettings(`{"crossSessionInbound": "` + value + `"}`) })
-		w.writeSettings("inbox.waiting_notice_after = \"12h\"\n", bypassWeb)
+		w.turns = map[string]bool{"web": true, "docs": true}
+		w.writeSettings("", bypassWeb)
 		w.restartNow("web")
 		if strings.Contains(w.serviceFile("web"), "crossSessionInbound") {
 			t.Errorf("%s: nestbox wrote a value over the user's", value)
@@ -91,8 +64,9 @@ func TestAFoldersStricterValueKeepsTheLineOut(t *testing.T) {
 func TestAModeSetInClaudeCodesOwnSettingsCountsForTheLine(t *testing.T) {
 	t.Parallel()
 	w := newWorldWith(t, []string{"web"}, func(w *world) { w.userSettings(`{"permissions": {"defaultMode": "bypassPermissions"}}`) })
-	w.writeSettings("inbox.waiting_notice_after = \"12h\"\n", "[[folder]]\nshort = \"web\"\npath = \"/w\"\n")
-	if got := w.c.SettingSays("inbox.waiting_notice_after", ""); !strings.Contains(got, "web") || core.TakesLine(w.c, "web", "") {
+	w.turns = map[string]bool{"web": true}
+	w.writeSettings("", "[[folder]]\nshort = \"web\"\npath = \"/w\"\n")
+	if got := w.c.SettingSays("defaults.deliver", ""); !strings.Contains(got, "web") || core.TakesLine(w.c, "web", "") {
 		t.Fatalf("before the next start: %q", got)
 	}
 	w.restartNow("web")
@@ -100,35 +74,41 @@ func TestAModeSetInClaudeCodesOwnSettingsCountsForTheLine(t *testing.T) {
 		t.Fatalf("after it:\n%s", w.serviceFile("web"))
 	}
 	w = newWorldWith(t, []string{"web"}, func(w *world) { w.userSettings(`{"permissions": {"defaultMode": "dontAsk"}}`) })
-	if core.TakesLine(w.c, "web", "") || !core.TakesLine(w.c, "web", "default") {
-		t.Fatal("a session that starts in dontAsk is asked, or one switched from it is not")
+	if !core.TakesLine(w.c, "web", "") || !core.TakesLine(w.c, "web", "default") {
+		t.Fatal("a session in dontAsk, which denies a question alone, takes no line")
 	}
 }
 
-func TestASubscriptionThatBringsMessagesInByItselfLetsTheLineInFromTheNextStart(t *testing.T) {
+func TestWhereNestboxBeginsTurnsByItselfTheLineIsLetInFromTheNextStart(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct{ host, folders, key string }{
-		"the host default": {"defaults.subscribe = [{when = \"auto\"}]\n", bypassWeb, "defaults.subscribe"},
-		"the folder's own": {"", "[[folder]]\nshort = \"web\"\npath = \"/w\"\npermission_mode = \"bypassPermissions\"\nsubscribe = [{when = \"ask\"}]\n" +
-			"[[folder]]\nshort = \"docs\"\npath = \"/d\"\n", "folder.subscribe"},
-	} {
-		w := newWorld(t, "web", "docs")
-		w.writeSettings("defaults.subscribe = [\"messages\"]\n", bypassWeb)
-		w.restartNow("web")
-		if strings.Contains(w.serviceFile("web"), "crossSessionInbound") {
-			t.Fatalf("%s: let in for a subscription at the next turn", name)
+	w := newWorld(t, "web", "docs")
+	w.writeSettings("", bypassWeb)
+	w.restartNow("web")
+	if strings.Contains(w.serviceFile("web"), "crossSessionInbound") {
+		t.Fatal("let in where nestbox begins no turn")
+	}
+	w.turns = map[string]bool{"web": true, "docs": true}
+	for _, key := range []string{"defaults.deliver", "folder.deliver", "entry.deliver"} {
+		if got := w.c.SettingSays(key, "web"); got != "Permission questions are skipped in web, so until its service starts again nestbox begins no turn there and messages come in when you next speak there." {
+			t.Fatalf("%s: the answer %q", key, got)
 		}
-		w.writeSettings(c.host, c.folders)
-		if got := w.c.SettingSays(c.key, "web"); got != "Where permission questions are skipped messages come in by themselves or are asked about only from the service's next start: web." {
-			t.Fatalf("%s: the answer %q", name, got)
-		}
-		w.restartNow("web")
-		if !strings.Contains(w.serviceFile("web"), `"crossSessionInbound": "accept"`) || !core.TakesLine(w.c, "web", "bypassPermissions") {
-			t.Fatalf("%s: not let in after the start:\n%s", name, w.serviceFile("web"))
-		}
-		if got := w.c.SettingSays(c.key, "web"); got != "" {
-			t.Fatalf("%s: the answer after the start: %q", name, got)
-		}
+	}
+	if core.TakesLine(w.c, "web", "bypassPermissions") || !core.TakesLine(w.c, "docs", "default") || core.TakesLine(w.c, "docs", "bypassPermissions") {
+		t.Fatal("a line is taken only where permission questions are asked, before the next start")
+	}
+	if got := w.c.SettingSays("skillOverrides.deliver", ""); got != "" {
+		t.Fatalf("a setting of Claude Code's own: the answer %q", got)
+	}
+	w.restartNow("web")
+	if !strings.Contains(w.serviceFile("web"), `"crossSessionInbound": "accept"`) || !core.TakesLine(w.c, "web", "bypassPermissions") {
+		t.Fatalf("not let in after the start:\n%s", w.serviceFile("web"))
+	}
+	if got := w.c.SettingSays("folder.deliver", "web"); got != "" {
+		t.Fatalf("the answer after the start: %q", got)
+	}
+	w.restartNow("docs")
+	if strings.Contains(w.serviceFile("docs"), "crossSessionInbound") {
+		t.Fatal("let in where it is not needed")
 	}
 }
 

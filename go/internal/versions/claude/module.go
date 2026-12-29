@@ -97,7 +97,7 @@ var (
 		events.Says("", "No successful Claude Code update check since {since:time}.", "Check the connection to downloads.claude.ai."),
 		events.Says(formBadRelease, "Claude Code {version} was not used because its release content is wrong.",
 			"Acknowledge this; nestbox keeps checking for a newer one."),
-		events.Doc("A Claude Code release could not be used (its signature, size or SHA-256 is wrong), or no update check has succeeded for a long time; nestbox keeps checking. The first kind closes when acknowledged, the second with a successful check."))
+		events.Doc("A Claude Code release could not be used (its signature, size or SHA-256 is wrong, or its program names another version), or no update check has succeeded for a long time; nestbox keeps checking. The first kind is told once for a release and closes when acknowledged, or once that release has been put right; the second closes with a successful check."))
 	codeUnavailable = events.Define("claude_unavailable", events.Action, events.Brief("no usable Claude Code"),
 		events.Says(formBelowMinimum, "Claude Code {version} is below the minimum {minimum}, so no service starts.",
 			"Run 'nestbox update run' to take a newer version."),
@@ -158,17 +158,21 @@ type Part struct {
 	last                      *items.Switch // how the last rollout ended
 	resumed                   bool
 	taking                    atomic.Bool      // a check or a download is in progress; the sweep's worker reads it
+	fetching                  string           // the version whose files are being fetched and tried
 	took                      *fetched         // a version just verified, until its rollout begins
 	takeNow                   bool             // update now said not to wait for idle, for the version being taken
 	takeBy                    *switchlog.Asker // who asked for it; nil when nobody did
 	sweepListed               func()           // a test's hook: the sweep's worker has listed the folder
 	timer                     *core.Timer
 	delayTimer                *core.Timer
+	startedWith               map[string]int    // folder -> the process whose version is known, by the spec that it was seen to run
 	told                      map[string]string // folder -> what its delay event names; "" none
 	hookAt                    map[string]time.Time
 
 	rep repairs
 	chk checks
+	// wasOff says that the update mode was off when it was last looked at.
+	wasOff bool
 	// silent is, per folder, when the last look at its session
 	// processes found one that never sent a hook signal (zero for none).
 	silent map[string]time.Time
@@ -190,7 +194,7 @@ type runLogState struct {
 
 // New returns the part.
 func New(opts ...Option) *Part {
-	m := &Part{vers: map[string]*items.Item{}, hookAt: map[string]time.Time{}, silent: map[string]time.Time{}, runLog: map[string]runLogState{}, silentRuns: map[string]int{}, told: map[string]string{}}
+	m := &Part{vers: map[string]*items.Item{}, hookAt: map[string]time.Time{}, silent: map[string]time.Time{}, runLog: map[string]runLogState{}, silentRuns: map[string]int{}, told: map[string]string{}, startedWith: map[string]int{}}
 	m.needs = func(*settings.Set) []claudecheck.Need { return claudecheck.Always() }
 	m.newDist = func(c core.Core) (download.Dist, error) {
 		return download.Official(c.Layout(), c.Clock(), c.Log())
@@ -231,12 +235,14 @@ var limits = []decl.Limit{
 // Start loads what rows keep of Claude Code and registers what the part does.
 func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	m.c, m.rows = c, rows
-	m.took, m.takeNow, m.takeBy = nil, false, nil
+	m.took, m.takeNow, m.takeBy, m.fetching = nil, false, nil, ""
 	m.rep.init()
+	clear(m.startedWith)
 	if err := m.load(); err != nil {
 		return err
 	}
 	m.publishInUse()
+	m.wasOff = m.off()
 	m.resumed = m.ro.Over()
 	if d, err := m.newDist(c); err != nil {
 		c.Log().WarnErr("claude.start", err, "the release site cannot be reached; no download until restart")
@@ -258,7 +264,6 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	c.On(core.OnNotify(core.NotifySettings, core.Act, m.settingsChanged))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.takeNeeded() }))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.tellDelays() }))
-	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	c.On(core.OnNotify(core.NotifyClaudeChecked, core.Act, m.taken))
 	// A waiting plugin restart has no notice of its own; the hourly sweep
 	// and every busy or service change look at the waits.
@@ -288,7 +293,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 		}))
 	}
 	for _, v := range m.vers {
-		if v.State == items.Downloading && v.Asked != nil {
+		if v.Asked != nil {
 			// The warden before was replaced, as by nestbox's own update, while
 			// it took the version that somebody asked for.
 			c.At(c.Now(), core.Act, "claude.asked", func() { m.check(true) })
@@ -415,7 +420,7 @@ func (m *Part) setVersion(name, state, reason string) {
 		m.vers[name] = v
 	}
 	v.State, v.Reason, v.HeldBy = state, reason, ""
-	if state == items.Held {
+	if state == items.Held || state == items.Refused {
 		v.HeldBy = m.c.Version()
 	}
 	m.saveVersion(name)
@@ -502,8 +507,11 @@ func (m *Part) service(ch facts.Change) {
 	}
 	switch {
 	case p.State == ipc.StateRunning:
-		sp, _ := m.c.Servers().SpecOf(ch.Service)
-		m.c.Publish(facts.SetClaudeVersion(ch.Service, m.c.Layout().ClaudeVersionOf(sp.Exe)))
+		if name := ch.Service.Name; p.SpecID == "" || p.SpecID == m.c.Servers().SpecID(name) { // else it still ends, on the spec before
+			sp, _ := m.c.Servers().SpecOf(ch.Service)
+			m.startedWith[name] = p.PID
+			m.c.Publish(facts.SetClaudeVersion(ch.Service, m.c.Layout().ClaudeVersionOf(sp.Exe)))
+		}
 		if was, _ := ch.Old.(ipc.ServiceProc); facts.RunOf(was) != facts.RunOf(p) {
 			m.newRun(ch.Service.Name, p)
 		}
@@ -743,10 +751,7 @@ func (m *Part) activate(v string) {
 
 // applied records a switch or return carried out once its folder was idle.
 func (m *Part) applied(kind, folder string) {
-	var replaced rollout.Run
-	if kind == rollout.SwitchApplied {
-		replaced = m.replacedRun(folder)
-	}
+	replaced := m.replacedRun(folder, kind == rollout.ReturnApplied)
 	s, ok := rollout.Applied(m.ro, kind, folder, replaced, m.c.Now())
 	if !ok {
 		m.c.Log().Info("claude.rollout", "a switch no longer wanted was left out", "folder", folder, "kind", kind)
@@ -756,27 +761,29 @@ func (m *Part) applied(kind, folder string) {
 	m.saveState()
 	if kind == rollout.SwitchApplied {
 		m.tellDelay(folder)
-		m.lookWhenDue() // no change of the service follows where no spec can be built
 	}
+	m.lookWhenDue() // no change of the service follows where no spec can be built
 	m.c.Log().Info("claude.rollout", "service switched", "folder", folder, "kind", kind,
 		"version", m.versionFor(folder), "replaces", replaced.PID)
 	if kind == rollout.ReturnApplied && belowMinimum(m.versionFor(folder)) {
 		// The version before is not started, so no change of the service
 		// follows that would end the rollout and hold the folder.
+		m.ro = rollout.Returned(m.ro, folder)
+		m.saveState()
 		m.advance()
 	}
 }
 
-// replacedRun is the folder's run that a switch now replaces: the running one, else
-// the last that ended; zero for one that runs the rollout's version already, as
-// when a switch taken back came through after all.
-func (m *Part) replacedRun(folder string) rollout.Run {
+// replacedRun is the folder's run that a switch, or a return (back), now replaces: the
+// running one, else the last that ended; zero for one that runs the version it is
+// to have already, as when a switch taken back came through after all.
+func (m *Part) replacedRun(folder string, back bool) rollout.Run {
 	of := ipc.Folder(folder)
 	p, _ := m.c.Servers().State(folder)
 	switch {
 	case p.State != ipc.StateRunning:
 		return rollout.Run(m.c.Facts().Online(of).Run)
-	case m.c.Facts().ClaudeVersion(of) == m.ro.Version:
+	case (m.c.Facts().ClaudeVersion(of) == m.ro.Version) != back:
 		return rollout.Run{}
 	}
 	return rollout.Run(facts.RunOf(p))

@@ -106,7 +106,7 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 	}
 	tagged(t, repo, "1.1.0", map[string]string{manifest.File: fetchedManifest("1.1.0", "", "")})
 	asked, plain := 0, env
-	env.Client = listing{lay: env.Layout, stop: func(string) *api.Error {
+	env.Client = listing{t: t, lay: env.Layout, stop: func(string) *api.Error {
 		asked++
 		return &api.Error{Code: "x", Exit: api.ExitError, Message: "It is busy."}
 	}}
@@ -115,7 +115,7 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 		t.Errorf("a stop that failed: %d, asked %d times, %q", code, asked, errOut)
 	}
 	env = plain
-	env.Client = listing{lay: env.Layout, stop: func(string) *api.Error { return &api.Error{Code: "x", Exit: api.ExitWardenDown, Message: "Away."} }}
+	env.Client = listing{t: t, lay: env.Layout, stop: func(string) *api.Error { return &api.Error{Code: "x", Exit: api.ExitWardenDown, Message: "Away."} }}
 	if code, out, _ := manage(env, nil, "extensions", "update", "fetched"); code != 0 ||
 		out != "fetched was updated from version 1.0.0 to 1.1.0; 'nestbox extensions update fetched --back' goes back.\n" {
 		t.Errorf("update: %d %q", code, out)
@@ -299,7 +299,7 @@ func TestAWriteWhoseAnswerWasLostIsNotTakenBack(t *testing.T) {
 	env.Environ = func() []string { return testGitEnv(home) }
 	env.Clock = hasty{clock.Real()}
 	lost := 0
-	env.Client = listing{lay: env.Layout, lost: &lost}
+	env.Client = listing{t: t, lay: env.Layout, lost: &lost}
 	repo := filepath.Join(home, "repo")
 	script := "#!/bin/sh\ncat \"$NESTBOX_EXT_DATA/is\"\n"
 	tagged(t, repo, "1.0.0", map[string]string{manifest.File: fetchedManifest("1.0.0", "", ""), "go": script})
@@ -336,7 +336,9 @@ func TestAWriteWhoseAnswerWasLostIsNotTakenBack(t *testing.T) {
 	is("1.1.0", "two")
 	do("fetched went back", "update", "fetched", "--back")
 	is("1.0.0", "one")
-	do("fetched was removed", "remove", "fetched")
+	if code, out, errOut := manage(env, []string{"y"}, "extensions", "remove", "fetched"); code != 0 || !strings.Contains(out, "fetched was removed") {
+		t.Fatalf("remove: %d %q %q", code, out, errOut)
+	}
 	if names := coretest.ExtensionNames(env.Layout); !slices.Equal(names, []string{"demo"}) {
 		t.Errorf("installed: %q", names)
 	}
