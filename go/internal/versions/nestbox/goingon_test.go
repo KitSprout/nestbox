@@ -94,7 +94,7 @@ func TestAnUpdateRunAfterACancelledOneIsCheckedForAnew(t *testing.T) {
 	e.post(OpUpdateCancel, struct{}{})
 	e.post(coredecl.OpUpdateNw, struct{}{}) // before the first one's check is back
 	e.Settle()
-	if p := e.progress(); p.State != runNone || e.m.vers["1.1.0"] == nil {
+	if p := e.progress(); p.Outcome != outcomeStarted || e.m.vers["1.1.0"] == nil {
 		t.Errorf("%+v", p)
 	}
 }
@@ -115,7 +115,7 @@ func TestClaudeCodeCanBeCancelledUntilItsFirstServiceIsSwitched(t *testing.T) {
 	was.Begin() // too late: nothing of it counts any more
 	was.Done("")
 	e.Settle()
-	if p := e.progress(); p.Outcome != outcomeCancelled || e.journal() != nil || e.standing() != nothingStands {
+	if p := e.progress(); p.Outcome != outcomeCancelled || e.journal().Begun() || e.standing() != nothingStands {
 		t.Errorf("%+v, standing %q", p, e.standing())
 	}
 }
@@ -323,7 +323,7 @@ func TestNothingThatStopsServicesGoesOutWhileTheCheckRuns(t *testing.T) {
 		t.Fatalf("%+v, the keepers were to change %d times", p, len(e.proceeds()))
 	}
 	e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
-	if p := e.progress(); p.State != runNone || len(e.proceeds()) != 1 {
+	if p := e.progress(); p.Outcome != outcomeStarted || p.To != "1.1.0" || len(e.proceeds()) != 1 {
 		t.Errorf("%+v, the keepers were to change %d times", p, len(e.proceeds()))
 	}
 

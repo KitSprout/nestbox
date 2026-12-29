@@ -32,13 +32,13 @@ func (s Changes) Register(k change.Kind) {
 		panic("change kind " + k.Name + ": its declaration and its code differ on whether it can be undone")
 	}
 	w.changes.Register(s.h.module, k)
-	if _, asked := w.ops[k.Name]; !asked || k.Answers {
+	if !w.router.Declared(k.Name) || k.Answers {
 		return
 	}
 	s.h.serve(k.Name, func(c *Call) {
 		c.Later()
-		w.changes.ProposeThen(change.Proposal{Kind: k.Name, Content: c.args, Caller: c.Caller, TTY: c.TTY},
-			func(p change.Proposed, err error) { c.result(p, err) })
+		w.changes.ProposeThen(change.Proposal{Kind: k.Name, Content: c.Content(), Caller: c.Caller, TTY: c.TTY},
+			func(p change.Proposed, err error) { c.Result(p, err) })
 	})
 }
 
@@ -118,23 +118,23 @@ func (w *Warden) registerChanges(h *handle) {
 	h.Changes().Register(change.Kind{Name: change.KindRevert, Revert: change.OfNoRecord})
 	h.Handle(coredecl.OpPropose, func(c *Call) {
 		var a change.ProposeArgs
-		if c.decode(&a) {
+		if c.Decode(&a) {
 			c.Later()
 			s.ProposeThen(change.Proposal{Kind: a.Kind, Content: a.Content, Caller: c.Caller, TTY: c.TTY, Named: true},
-				func(p change.Proposed, err error) { c.result(p, err) })
+				func(p change.Proposed, err error) { c.Result(p, err) })
 		}
 	})
 	h.Handle(coredecl.OpConfirm, func(c *Call) {
 		var a change.ConfirmArgs
-		if c.decode(&a) {
-			c.result(s.Confirm(c.Caller, c.Tool == coredecl.ToolConfirm, c.TTY, a))
+		if c.Decode(&a) {
+			c.Result(s.Confirm(c.Caller, c.Tool == coredecl.ToolConfirm, c.TTY, a))
 		}
 	})
 	byID := func(f func(c *Call, id string) (any, error)) Handler {
 		return func(c *Call) {
 			var a change.IDArgs
-			if c.decode(&a) {
-				c.result(f(c, a.ID))
+			if c.Decode(&a) {
+				c.Result(f(c, a.ID))
 			}
 		}
 	}
@@ -144,14 +144,14 @@ func (w *Warden) registerChanges(h *handle) {
 	h.Handle(coredecl.OpShow, byID(func(_ *Call, id string) (any, error) { return s.Show(id) }))
 	h.Handle(coredecl.OpStatus, func(c *Call) {
 		var a change.StatusArgs
-		if c.decode(&a) {
-			c.result(s.Status(a))
+		if c.Decode(&a) {
+			c.Result(s.Status(a))
 		}
 	})
 	h.Handle(coredecl.OpList, func(c *Call) {
 		var a change.ListArgs
-		if c.decode(&a) {
-			c.result(s.List(a.All))
+		if c.Decode(&a) {
+			c.Result(s.List(a.All))
 		}
 	})
 }

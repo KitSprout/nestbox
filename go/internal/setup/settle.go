@@ -94,7 +94,7 @@ func (e *switchRuns) Error() string {
 // goes by when it starts, so that what follows finds the stored data whole and
 // of one version. One that another process drives is refused with a
 // *switchRuns, but for an install one that only waits for idle folders, whose place it
-// takes (over). One that nobody drives is left for settleWait to the keeper of a
+// takes (over), and one of the warden's that has changed nothing yet. One that nobody drives is left for settleWait to the keeper of a
 // system service that runs; then that is stopped, and this process is the driver.
 // rerun says that this program is the version in place, whose install has nothing
 // else to do: a switch that nobody took, or that converts nothing, is then given
@@ -148,6 +148,9 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 		}
 	}
 	if st.driven(j) {
+		if givesWay(j) {
+			return nil, nil
+		}
 		if st.removal == nil && j.WaitsIdle() {
 			st.over = &waiting{j: j}
 			return nil, nil
@@ -217,6 +220,13 @@ func (st *state) settle(ctx context.Context, rerun bool) (goOn *switchlog.Journa
 	j.End(switchlog.OutcomeReturned, switchlog.CodeCutOff, "", st.cfg.Clock.Now())
 	st.putBefore(j.To)
 	return nil, st.record(j)
+}
+
+// givesWay says whether the switch j is one of the warden's that has changed nothing yet:
+// it fetches an update, or waits with it for the end of a job. It ends once the journal is
+// another's.
+func givesWay(j *switchlog.Journal) bool {
+	return j.Caller != switchlog.CallerInstall && !j.Changed()
 }
 
 // settleStopped stops the system service, whose keeper does not take the switch

@@ -324,11 +324,11 @@ func (f *updateFollower) journal() *switchlog.Journal {
 }
 
 // takenOver says whether the journal has the switch of this update: one to
-// its version that is under way, or that was not there before. One left at its
-// check before is neither.
+// its version that has gone further than its check and is under way, or was not there
+// before.
 func (f *updateFollower) takenOver() bool {
 	j := f.journal()
-	return j != nil && f.p.To != "" && j.To == f.p.To && (j.Stands() || j.ID != f.before)
+	return j != nil && j.Changed() && f.p.To != "" && j.To == f.p.To && (j.Stands() || j.ID != f.before)
 }
 
 func (f *updateFollower) scaled(d time.Duration) time.Duration {

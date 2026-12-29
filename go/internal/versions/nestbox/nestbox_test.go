@@ -306,8 +306,8 @@ func TestTheOffModeChecksNothingAndUpdateNowStillUpdates(t *testing.T) {
 		t.Fatal("off mode checked")
 	}
 	e.updateNow()
-	if len(e.tried()) != 1 || e.m.st.Forced != "1.1.0" || e.m.st.By == nil || e.m.st.By.Type != switchlog.AskedByTerminal {
-		t.Fatalf("update now: %d upgrades, forced %q", len(e.tried()), e.m.st.Forced)
+	if up := e.handed(); len(up) != 1 || up[0].AskedBy == nil || up[0].AskedBy.Type != switchlog.AskedByTerminal {
+		t.Fatalf("update now: %+v", up)
 	}
 	if e.nestboxUpdate()["mode"] != "off" {
 		t.Fatal("the mode changed")
@@ -895,11 +895,7 @@ func TestADamagedEventOfAVersionNoLongerReliedOnCloses(t *testing.T) {
 
 func TestASlowFirstRunOfANewReleaseIsRetriedNotRefused(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{version: "1.0.0", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
-	// newEnv's first check already ran with the stand-in reader; start over
-	// with a reader that times out once.
-	e.m.vers = map[string]*items.Item{}
-	os.RemoveAll(e.Layout.NestboxDir("1.1.0"))
+	e := newEnv(t, setup{version: "1.0.0", update: "nestbox = \"off\"\n", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
 	slow := true
 	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error) {
 		if slow {
@@ -913,8 +909,8 @@ func TestASlowFirstRunOfANewReleaseIsRetriedNotRefused(t *testing.T) {
 		t.Fatal("a slow first run refused the release")
 	}
 	e.updateNow()
-	if _, err := os.Stat(e.Layout.NestboxExe("1.1.0")); err != nil {
-		t.Fatal("the retry did not place the release")
+	if len(e.tried()) != 1 {
+		t.Fatalf("the second time: %+v", e.progress())
 	}
 }
 
@@ -976,7 +972,7 @@ func TestAWardenTrialTheKeeperRefusedIsAskedAgainAfterTheRetryInterval(t *testin
 	e := newEnv(t, setup{before: func(s *fakerelease.NestboxSite) { s.Publish("1.0.0", script("1.0.0")) }})
 	e.Keeper.Refuse = &ipc.Message{Code: switchlog.CodeNotRecorded, Error: "the keeper is stopping"}
 	e.site.Publish("1.1.0", script("1.1.0"))
-	e.updateNow()
+	e.checkNow()
 	if n := len(e.tried()); n != 1 {
 		t.Fatalf("first ask: %d", n)
 	}
@@ -994,7 +990,7 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 		t.Fatal(err)
 	}
 	e.site.Publish("1.1.0", script("1.1.0"))
-	e.updateNow()
+	e.checkNow()
 	e.Settle()
 	if len(e.tried()) != 0 || e.open("nestbox_update_waiting") != 1 || e.nestboxUpdate()["last_outcome"] != api.OutcomeWaiting {
 		t.Fatalf("with a clash: %d upgrades, %d open, %+v", len(e.tried()), e.open("nestbox_update_waiting"), e.nestboxUpdate())
@@ -1006,7 +1002,7 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 	if e.Settle(); e.open("nestbox_update_waiting") != 0 {
 		t.Fatal("the notice stays without the extension")
 	}
-	e.updateNow()
+	e.checkNow()
 	e.Settle()
 	if len(e.tried()) != 1 || e.open("nestbox_update_waiting") != 0 {
 		t.Fatalf("after the removal: %d upgrades, %d open", len(e.tried()), e.open("nestbox_update_waiting"))
@@ -1021,7 +1017,7 @@ func TestTheNoticeOfAVersionThatWaitsForAnExtensionsName(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.site.Publish("1.1.0", script("1.1.0"))
-	e.updateNow()
+	e.checkNow()
 	e.Settle()
 	open := slices.DeleteFunc(e.Events(false), func(ev events.Event) bool { return ev.Code != "nestbox_update_waiting" })
 	if len(open) != 1 || open[0].Brief != "1.1.0 waits for notes" || open[0].Text() != "nestbox 1.1.0 is available and has a command of its own named notes, which an installed extension is named: "+
@@ -1045,16 +1041,16 @@ func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.site.Publish("1.1.0", script("1.1.0"))
-	e.updateRun(coredecl.UpdateArgs{NoTrial: true})
+	e.checkNow()
 	e.Settle()
-	if e.open("nestbox_update_waiting") != 1 || e.m.optsFor("1.1.0").NoTrial {
-		t.Fatalf("with a clash: %d open, %+v", e.open("nestbox_update_waiting"), e.m.optsFor("1.1.0"))
+	if e.open("nestbox_update_waiting") != 1 {
+		t.Fatalf("with a clash: %d open", e.open("nestbox_update_waiting"))
 	}
 	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error) {
 		says, err := fakeReadExe(ctx, clk, exe)
 		return placing.Says{Version: says.Version}, err
 	}
-	e.updateNow()
+	e.checkNow()
 	e.Settle()
 	if len(e.tried()) != 1 || e.open("nestbox_update_waiting") != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeSwitching {
 		t.Fatalf("without its commands: %d upgrades, %d open, %+v", len(e.tried()), e.open("nestbox_update_waiting"), e.nestboxUpdate())
