@@ -156,6 +156,9 @@ func (m *Part) switchEnded(j *switchlog.Journal) {
 		if moved || !noted {
 			m.st.LastSwitch = last
 			m.saveState()
+			if j.To == v {
+				m.ranThrough()
+			}
 			m.noteLeft(j)
 		}
 		if moved {
@@ -168,7 +171,7 @@ func (m *Part) switchEnded(j *switchlog.Journal) {
 	}
 	install := j.Caller == switchlog.CallerInstall
 	returned := r.Outcome == switchlog.OutcomeReturned
-	if j.Caller == switchlog.CallerAutomatic && !returned {
+	if j.Caller == switchlog.CallerAutomatic && !returned && r.Code != switchlog.CodeCancelled {
 		m.automaticRefused(j, last)
 		return
 	}

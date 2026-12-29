@@ -2,7 +2,9 @@ package nestbox
 
 import (
 	"context"
+	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -191,7 +193,7 @@ func TestAnUpdateThatDidNotReachTheKeeperIsHandedOverAgain(t *testing.T) {
 				}
 				continue
 			}
-			if j := e.journal(); len(e.handed()) != 1 || j.Result == nil || j.Result.Code != switchlog.CodeCancelled {
+			if j := e.journal(); len(e.handed()) != 1 || j.Result == nil || j.Result.Code != switchlog.CodeCancelled || len(e.rolledBackEvents()) != 0 {
 				t.Errorf("turned off, restarted %v: handed over %d times, %+v", restart, len(e.handed()), j)
 			}
 		}
@@ -557,4 +559,190 @@ func TestACheckLeavesAnUpdateThatWasHandedOver(t *testing.T) {
 	if j := e.journal(); j == nil || j.ID != given[0].ID || j.Stage != switchlog.StageWarden {
 		t.Errorf("the journal is %+v", j)
 	}
+}
+
+// A journal that could not be put back would keep every other switch out: it is tried
+// again until it is, by this warden.
+func TestAJournalThatCouldNotBePutBackIsPutBackLater(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{update: hourly})
+	state := filepath.Dir(e.Layout.SwitchJournal())
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(state, 0o700) })
+	read := e.m.readExe
+	e.m.readExe = func(context.Context, clock.Clock, string) (placing.Says, error) {
+		if err := os.Chmod(state, 0o500); err != nil {
+			t.Error(err)
+		}
+		return placing.Says{}, errors.New("the disk is full")
+	}
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.Advance(time.Hour)
+	if j := e.journal(); j == nil || j.Stage != switchlog.StageFetch {
+		t.Fatalf("the journal is %+v", j)
+	}
+	e.m.readExe = read
+	if err := os.Chmod(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.Advance(putBackAgain)
+	if j := e.journal(); j != nil {
+		t.Fatalf("a minute later the journal is %+v", j)
+	}
+	e.updateNow()
+	e.wantUpgrades("asked for", 1)
+}
+
+// An update that converts, which the user asked for, is not ended by one that waited for
+// idle folders, nor does it make that one cut a turn.
+func TestAnUpdateThatWaitsStaysBackWhileOneThatConvertsIsPrepared(t *testing.T) {
+	t.Parallel()
+	waits := atServices()
+	waits.From, waits.To = "0.9.0", "1.0.0"
+	e := convertEnv(t, setup{journal: waits}, toOne()) // its updates are off
+	e.busy(true, "a", core.EntryFolder)
+	e.job(jobs.Backup, true)
+	e.w.set("nestbox = \"auto\"")
+	e.Settle()
+	e.updateRun(coredecl.UpdateArgs{})
+	if !e.m.going() {
+		t.Fatalf("not prepared: %+v", e.progress())
+	}
+	e.m.stand("1.1.0", switchlog.Asker{Type: switchlog.AskedByTerminal}, true)
+	e.w.jobs.Set(jobs.Backup, false)
+	if e.m.immediate() {
+		t.Error("the update that waits would cut a turn")
+	}
+	e.m.advance()
+	e.busy(false, "a", core.EntryFolder)
+	e.wantProceeds("while the other is on its way", 0)
+}
+
+// The keeper of an earlier version is still to become this one: a later release waits.
+func TestALaterReleaseWaitsUntilTheKeeperIsOfThisVersion(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{version: "1.1.0", update: hourly})
+	e.binAt("1.0.0")
+	e.busy(true, "a")
+	e.health("1.0.0", "1.1.0", nil)
+	e.site.Publish("1.2.0", script("1.2.0"))
+	e.Advance(3 * time.Hour)
+	if v := e.m.vers["1.2.0"]; v == nil || len(e.tried()) != 0 || e.journal() != nil {
+		t.Fatalf("%+v, handed over %v, journal %+v", v, e.tried(), e.journal())
+	}
+	e.health("1.1.0", "1.1.0", nil)
+	e.wantUpgrades("once it is", 1)
+}
+
+// With the updates off no folder is what the rest of an update waits for.
+func TestAnUpdateThatIsHeldByOffModeNamesNoFolders(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{journal: atServices()})
+	e.busy(true, "a")
+	e.Advance(8 * 24 * time.Hour)
+	if n := e.open("keeper_update_delayed"); n != 1 {
+		t.Fatalf("after a week: %d open", n)
+	}
+	e.w.set("nestbox = \"off\"")
+	e.Settle()
+	if n := e.open("keeper_update_delayed"); n != 0 {
+		t.Errorf("turned off: %d open", n)
+	}
+	e.busy(false, "a")
+	if got := e.switchText(); got != "switching to 1.1.0: services" {
+		t.Errorf("shown as %q", got)
+	}
+	e.w.set("nestbox = \"auto\"")
+	e.Settle()
+	e.Advance(time.Minute)
+	e.wantProceeds("turned on again", 1)
+}
+
+func TestOnlyFoldersThatTheKeeperServesAreNamed(t *testing.T) {
+	t.Parallel()
+	e := updated(t, setup{journal: atServices(), folders: []string{"a", "b", "c"}, off: []string{"b"}, other: []string{"c"}})
+	e.busy(true, "a", "b", "c")
+	if s := e.m.Versions().Switch; s == nil || !slices.Equal(s.Folders, []string{"a"}) {
+		t.Errorf("shown %+v", s)
+	}
+}
+
+// An install that succeeded has the version that runs in use, whatever was kept of it, and
+// no other.
+func TestAfterAnInstallTheRunningVersionAloneIsInUse(t *testing.T) {
+	t.Parallel()
+	for _, was := range []string{"", items.Held, items.Bad, items.InUse, items.Verified} {
+		e := newEnv(t, setup{version: "1.1.0", update: "nestbox = \"off\"\n"})
+		e.m.setVersion("1.0.0", items.InUse, "", "aa")
+		delete(e.m.vers, "1.1.0")
+		if was != "" {
+			e.m.setVersion("1.1.0", was, "why", "bb")
+		}
+		j := journalAt(switchlog.KindRolling, switchlog.CallerInstall, switchlog.StageDone)
+		j.End(switchlog.OutcomeDone, "", "", coretest.Start)
+		e.SwitchGoesTo(j)
+		if err := e.m.load(); err != nil {
+			t.Fatal(err)
+		}
+		if a, b := e.m.vers["1.0.0"], e.m.vers["1.1.0"]; a.State != items.Verified || b == nil || b.State != items.InUse || b.Reason != "" {
+			t.Errorf("from %q: %+v, %+v", was, a, b)
+		}
+	}
+}
+
+// The new version's first start during a switch leaves the one before in use.
+func TestAVersionThatStartsOnTrialIsNotInUseYet(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{version: "1.1.0", journal: atServices(), update: "nestbox = \"off\"\n"})
+	e.m.setVersion("1.0.0", items.InUse, "", "aa")
+	e.m.setVersion("1.1.0", items.Verified, "", "bb")
+	e.m.st.WardenVersion = "1.0.0"
+	e.m.saveState()
+	e.Restart()
+	if a, b := e.m.vers["1.0.0"].State, e.m.vers["1.1.0"].State; a != items.InUse || b != items.Trial {
+		t.Errorf("1.0.0 %s, 1.1.0 %s", a, b)
+	}
+}
+
+// From the hand-over to the keeper's answer no other job begins, and once another switch
+// has the journal nothing is written over it.
+func TestAnUpdateHandedOverIsAJobAndTakesNoOthersJournal(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{update: hourly})
+	e.job(jobs.Backup, true)
+	e.site.Publish("1.1.0", script("1.1.0"))
+	e.Advance(time.Hour)
+	other := journalAt(switchlog.KindConversion, switchlog.CallerInstall, switchlog.StageBackup)
+	other.ID = "sw-other"
+	coretest.PlantJournal(t, e.Layout, other)
+	e.job(jobs.Backup, false)
+	if j := e.journal(); j.ID != other.ID || len(e.tried()) != 0 {
+		t.Fatalf("the journal is %+v, handed over %v", j, e.tried())
+	}
+
+	s := newEnv(t, setup{update: hourly})
+	s.Keeper.Silent = true
+	s.site.Publish("1.1.0", script("1.1.0"))
+	s.updateNow()
+	s.wantUpgrades("asked for", 1)
+	if by := s.handed()[0].AskedBy; by == nil || by.Type != switchlog.AskedByTerminal {
+		t.Errorf("asked by %+v", by)
+	}
+	if !core.JobRuns(s.w.c, jobs.Switch) {
+		t.Error("a job would begin before the keeper has answered")
+	}
+}
+
+func TestALaterReleaseWaitsForTheEndOfAKeepersTrial(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{version: "1.1.0", update: hourly})
+	e.binAt("1.0.0")
+	e.health("1.1.0", "1.1.0", &ipc.KeeperTrial{Version: "1.1.0", Attempts: 1})
+	e.site.Publish("1.2.0", script("1.2.0"))
+	e.Advance(2 * time.Hour)
+	e.wantUpgrades("during the trial", 0)
+	e.health("1.1.0", "1.1.0", nil)
+	e.wantUpgrades("after it", 1)
 }

@@ -73,9 +73,12 @@ func (m *Part) bringsForm(j *switchlog.Journal) *api.SwitchUnderWay {
 		u.WaitingFor = ""
 	default:
 		for _, folder := range m.c.Facts().Folders() {
-			if m.c.Facts().Busy(ipc.Folder(folder)) {
+			if en, _ := m.c.Facts().Enabled(folder); en && m.c.Servers().OfKeeper(folder) && m.c.Facts().Busy(ipc.Folder(folder)) {
 				u.Folders = append(u.Folders, folder)
 			}
+		}
+		if len(u.Folders) == 0 && !m.mayProceed() {
+			u.WaitingFor = "" // updates are off: no folder holds it back
 		}
 	}
 	return u

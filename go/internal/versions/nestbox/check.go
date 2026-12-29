@@ -170,7 +170,7 @@ func (m *Part) checkIn(requested bool) checkIn {
 // fetches writes that the update to v begins with its download. While another switch
 // is under way it is fetched all the same, and waits for its turn.
 func (m *Part) fetches(v string, requested bool) error {
-	if m.c.Facts().Switching() != nil || m.onTrial() {
+	if m.c.Facts().Switching() != nil || m.onTrial() || m.keeperOlder() {
 		return nil
 	}
 	var by *switchlog.Asker

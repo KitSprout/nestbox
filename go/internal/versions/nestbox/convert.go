@@ -191,6 +191,7 @@ func (m *Part) end(outcome, code, text string) {
 		m.c.Log().Info("nestbox.convert", "an update that needs a conversion ended", "version", r.p.To, "outcome", outcome)
 	}
 	m.changed()
+	m.lookAgain(0) // an update that waits for idle folders goes on
 }
 
 func (m *Part) fail(code, format string, a ...any) {
@@ -417,6 +418,8 @@ func (m *Part) claudeCame(r *run, low, why string) {
 // otherSwitch ends the run when a switch of nestbox is under way already, or
 // when that cannot be told for now: its journal is not written over.
 func (m *Part) otherSwitch() bool {
+	m.leave() // an update of this warden's gives way
+	m.putBack()
 	path := m.c.Layout().SwitchJournal()
 	if _, err := switchlog.Read(path); switchlog.ForNow(err) {
 		m.fail(switchlog.CodeNotRecorded, "nestbox %s was not switched to: %s.", m.run.p.To, oneLine(err.Error()))

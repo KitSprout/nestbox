@@ -222,7 +222,9 @@ func (m *Part) advance() {
 		return
 	}
 	if j != nil {
-		m.proceed(j)
+		if !m.converting() { // one that converts takes its place
+			m.proceed(j)
+		}
 		return
 	}
 	// A conversion that stands, or that the keeper is asked for, brings its
@@ -384,7 +386,7 @@ func (m *Part) endingVersion(folder string) (v string, known bool) {
 // now, or update now said so for the running version, or for a later one that waits
 // for this update's end, and no job that a restart would cut short is under way.
 func (m *Part) immediate() bool {
-	now := m.optsFor(m.c.Version()).Now || m.brings() != nil && m.forced() && m.st.Opts.Now
+	now := m.optsFor(m.c.Version()).Now || m.brings() != nil && m.forced() && m.st.Opts.Now && !m.st.Standing
 	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || now) &&
 		m.jobBefore() == ""
 }

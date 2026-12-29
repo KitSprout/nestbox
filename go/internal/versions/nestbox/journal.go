@@ -41,6 +41,10 @@ type update struct {
 // errOther: another switch stands in the journal, which is not written over.
 var errOther = errors.New("another switch is under way")
 
+// errNotPutBack: the journal of an update that ended still stands in the place of the
+// last switch's.
+var errNotPutBack = errors.New("the journal of the last switch could not be put back yet")
+
 // begin writes that the update to v begins at stage, unless it is under way; by is who
 // asked for it, nil for one that comes by itself.
 func (m *Part) begin(v, stage string, by *switchlog.Asker) error {
@@ -51,6 +55,9 @@ func (m *Part) begin(v, stage string, by *switchlog.Asker) error {
 		return m.stage(stage)
 	}
 	m.leave()
+	if m.toPutBack != nil {
+		return logx.Code(errNotPutBack, switchlog.CodeNotRecorded)
+	}
 	path := m.c.Layout().SwitchJournal()
 	before, err := switchlog.Read(path)
 	switch {
@@ -111,7 +118,10 @@ func (m *Part) stage(stage string) error {
 // rewrite writes the update's journal with change made to it; errOther where
 // another switch has taken its place.
 func (m *Part) rewrite(change func(*switchlog.Journal)) error {
-	if !m.stillMine(m.up.j) {
+	switch now, err := switchlog.Read(m.c.Layout().SwitchJournal()); {
+	case switchlog.ForNow(err):
+		return logx.Code(err, switchlog.CodeNotRecorded)
+	case err != nil || now == nil || now.ID != m.up.j.ID:
 		m.up = nil
 		return errOther
 	}
@@ -134,26 +144,48 @@ func (m *Part) stillMine(j *switchlog.Journal) bool {
 // leave ends the update before it was handed over: the journal says again what it
 // said before.
 func (m *Part) leave() {
-	up := m.up
-	if up == nil || up.sent {
+	if m.up == nil || m.up.sent {
 		return
 	}
-	m.up = nil
-	if !m.stillMine(up.j) {
+	m.toPutBack, m.up = m.up, nil
+	m.putBack()
+}
+
+// putBack puts the journal back that stood before the update which has ended. Until
+// that is done the journal names a switch that this warden drives, which would keep every
+// other one out, so it is tried again until it is.
+func (m *Part) putBack() {
+	up := m.toPutBack
+	if up == nil {
 		return
 	}
 	path := m.c.Layout().SwitchJournal()
-	var err error
-	if up.before != nil {
+	now, err := switchlog.Read(path)
+	switch {
+	case switchlog.ForNow(err):
+	case err != nil || now == nil || now.ID != up.j.ID: // another has taken its place
+		m.toPutBack = nil
+		return
+	case up.before != nil:
 		err = switchlog.Write(path, up.before)
-	} else {
+	default:
 		err = os.Remove(path)
 	}
-	if err != nil { // its driver is this warden, so it counts for nothing once that ends
-		m.c.Log().WarnErr("nestbox.upgrade", logx.Code(err, switchlog.CodeNotRecorded), "the journal of the last switch could not be put back")
+	if err != nil {
+		m.c.Log().WarnErr("nestbox.upgrade", logx.Code(err, switchlog.CodeNotRecorded), "the journal of the last switch could not be put back; it is tried again")
+		m.c.At(m.c.Now().Add(putBackAgain), core.Act, "nestbox.putback", func() {
+			if m.toPutBack == up {
+				m.putBack()
+			}
+		})
+		return
 	}
+	m.toPutBack = nil
 	m.c.Services().ReadSwitch()
 }
+
+// putBackAgain is how long after a journal could not be put back that is tried again.
+const putBackAgain = time.Minute
 
 // mayTake says whether the update to v goes on by itself: in auto mode, or where
 // update now asked for it.
@@ -171,7 +203,7 @@ func (m *Part) takeNext() {
 		m.leave()
 		return
 	}
-	if m.c.Facts().Switching() != nil || m.onTrial() || m.going() {
+	if m.c.Facts().Switching() != nil || m.onTrial() || m.keeperOlder() || m.converting() {
 		m.leave()
 		return
 	}
@@ -195,6 +227,23 @@ func (m *Part) takeNext() {
 	m.hand()
 }
 
+// keeperOlder says whether the keeper is of an earlier version than this warden and is
+// still to become this one: a next version waits for that. One whose own trial failed
+// stays as it is, and nothing waits for it.
+func (m *Part) keeperOlder() bool {
+	v, k := m.c.Version(), m.c.Facts().Keeper().Version
+	if x := m.vers[v]; x != nil && x.State == items.Bad {
+		return false
+	}
+	return releases.ValidVersion(v) && releases.ValidVersion(k) && releases.Compare(k, v) < 0
+}
+
+// converting says whether an update that converts, which the user asked for, is on its way
+// to its switch: no other one goes on beside it.
+func (m *Part) converting() bool {
+	return m.st.Standing || m.unsentOut || m.going() || m.run != nil && m.run.handing
+}
+
 // hand writes the stage that the keeper begins with, without a driver, and sends the
 // keeper to it. From there on the journal is the keeper's.
 func (m *Part) hand() {
@@ -207,7 +256,6 @@ func (m *Part) hand() {
 		}
 	})
 	if err != nil {
-		m.leave()
 		m.notHanded(err)
 		return
 	}
@@ -247,6 +295,7 @@ func (m *Part) answered(j *switchlog.Journal, a ipc.Message) {
 // notHanded ends an update that could not be written down; it is tried again as
 // after a failed check.
 func (m *Part) notHanded(err error) {
+	m.leave()
 	m.c.Log().WarnErr("nestbox.upgrade", logx.Code(err, switchlog.CodeNotRecorded), "the update could not be written down; it is tried again later", "version", m.next)
 	m.next, m.trialRefused = "", true
 	m.scheduleCheck()
@@ -378,6 +427,34 @@ func (m *Part) noteTrial() {
 	})
 	if err != nil {
 		m.c.Log().WarnErr("nestbox.save", err, "which version is on trial could not be stored")
+	}
+}
+
+// ranThrough has the running version, to which a switch has succeeded, be the one in use
+// and no other, whatever stood against it before.
+func (m *Part) ranThrough() {
+	own := m.c.Version()
+	if m.vers[own] == nil {
+		m.vers[own] = &items.Item{}
+	}
+	err := m.c.Tx(func(tx *store.Tx) error {
+		for name, v := range m.vers {
+			switch {
+			case name == own:
+				v.State, v.Reason = items.InUse, ""
+			case v.State == items.InUse:
+				v.State = items.Verified
+			default:
+				continue
+			}
+			if err := m.rows.Put(tx, name, v); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		m.c.Log().WarnErr("nestbox.save", err, "which version is in use could not be stored")
 	}
 }
 

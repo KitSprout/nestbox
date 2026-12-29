@@ -231,6 +231,9 @@ type Part struct {
 	next      string
 	up        *update
 	proceeded string
+	// toPutBack is an update that has ended, while the journal from before it could not
+	// be put back.
+	toPutBack *update
 	// readExe runs an executable to read what it says of itself; tests
 	// replace it.
 	readExe func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error)
@@ -365,7 +368,7 @@ func (m *Part) source(cfg releases.Config) (*releases.Source, error) {
 func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error {
 	m.c, m.rows, m.claude, m.started = c, rows, claude, c.Now()
 	m.first, m.jobTold = nil, false
-	m.next, m.up, m.proceeded = "", nil, ""
+	m.next, m.up, m.proceeded, m.toPutBack = "", nil, "", nil
 	m.run, m.followers, m.taking, m.dropped, m.unsent, m.unsentOut, m.trialEndAsked = nil, nil, nil, "", 0, false, false
 	if err := m.load(); err != nil {
 		return err
