@@ -116,7 +116,21 @@ func (st *state) standing() standing {
 // was killed had stopped the system service: where this one does not get to
 // starting it, the version in place is started again.
 func (st *state) changeVersion(ctx context.Context) (ended bool, err error) {
-	ended, err = st.toThisVersion(ctx)
+	for range movedTries {
+		st.over, st.byItself = nil, false
+		st.goingOn.Store(false)
+		if ended, err = st.toThisVersion(ctx); !errors.Is(err, errMoved) {
+			break
+		}
+		if st.handOver.Pressed() {
+			err = st.cancelled(switchlog.StageCheck)
+			break
+		}
+		st.handOver.End()
+	}
+	if errors.Is(err, errMoved) {
+		err = st.refusal(switchlog.StageCheck, switchlog.CodeRunning, err)
+	}
 	if err == nil || !st.leftDown || !st.registered() || st.runs() {
 		return ended, err
 	}
@@ -190,7 +204,7 @@ func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 		}
 		answers = err == nil
 	}
-	if at.same && !older {
+	if at.same && !older && st.over == nil {
 		if !answers || !otherVersion(v.Host.Version, st.cfg.Version) {
 			return false, st.rerun(ctx, loaded, err)
 		}
@@ -267,17 +281,29 @@ func (st *state) dataOlder(ctx context.Context) bool {
 // service restarts, which ends this process too. Where the restart is not taken
 // nobody would take the switch either: it ends.
 func (st *state) leaveToRestart(ctx context.Context, j *switchlog.Journal) error {
+	if st.over != nil {
+		if err := st.putOver(ctx, j); err != nil {
+			st.putBefore(j.To)
+			return st.movedOr(err, st.refusal(j.Stage, switchlog.CodeNotRecorded, err))
+		}
+	}
 	if err := st.restartApart(ctx); err != nil {
 		st.cancel(j)
 		return st.refusal(j.Stage, switchlog.CodeCancelled, err)
 	}
+	_ = os.Remove(st.aside()) // the keeper that starts goes by the journal alone
 	st.handedOn(j)
 	return nil
 }
 
 // cancel ends the switch j, of which nothing but placing the program was done
-// and which nobody has taken.
+// and which nobody has taken. One that waited before it goes on waiting.
 func (st *state) cancel(j *switchlog.Journal) {
+	if st.over != nil {
+		st.giveBack(j)
+		st.putBefore(j.To)
+		return
+	}
 	j.End(switchlog.OutcomeFailed, switchlog.CodeCancelled, "", st.cfg.Clock.Now())
 	if err := st.record(j); err != nil {
 		st.cfg.Log.WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "the end of the switch could not be written into the journal")
@@ -365,7 +391,8 @@ func (st *state) runs() bool {
 
 // begin checks the host, places the program and writes the journal of the
 // switch with the first stage that changes something, with this process as its
-// driver when own says so. replaces is the switch under way whose place it takes.
+// driver when own says so. replaces is the switch under way whose place it takes. Beside
+// a switch that waits for idle folders the journal is written later (waiting.go).
 func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*switchlog.Journal, error) {
 	st.say(switchlog.StageCheck, st.cfg.Version)
 	kind, err := st.checkHost(ctx)
@@ -392,6 +419,10 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 	// Another install may have begun one meanwhile: of two the lock lets the
 	// first write its journal, and the second finds it here.
 	switch now, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); {
+	case st.over != nil:
+		if err := st.stillWaits(); err != nil {
+			return nil, err
+		}
 	case switchlog.ForNow(err):
 		return nil, st.refusal(switchlog.StageCheck, switchlog.CodeNotRecorded, err)
 	case err == nil && now.UnderWay() && now.ID != replaces:
@@ -423,7 +454,7 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 		j.Set = switchlog.NewSet(now, old)
 	}
 	j.Begin(stage, now)
-	if own {
+	if own && st.over == nil {
 		self := switchlog.Self(st.procs())
 		j.Driver = &self
 	}
@@ -431,6 +462,9 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 	if st.all.Pressed() {
 		st.putBefore(j.To)
 		return nil, st.cancelled(switchlog.StageFetch)
+	}
+	if st.over != nil {
+		return j, nil // its journal is written when the other gives way (waiting.go)
 	}
 	if err := st.record(j); err != nil {
 		st.putBefore(j.To)
@@ -592,7 +626,7 @@ func (st *state) claudeSize() int64 {
 // offer asks the warden to hand the switch to the keeper. It is false without
 // an error where the warden or the keeper does not know the request or did not
 // answer it, and no keeper took the switch. A refusal is written into the
-// journal as its result. While the warden runs a job that may not be cut
+// journal as its result, but beside a switch that waits (waiting.go). While the warden runs a job that may not be cut
 // short, nothing is handed on: the switch goes back to its check, which waits
 // for the job's end, and is offered again.
 func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, err error) {
@@ -603,7 +637,16 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 	req.TTY = st.cfg.Terminal
 	began := st.cfg.Clock.Now()
 	stage, waits := j.Stage, ""
-	for {
+	for asked := 1; ; asked++ {
+		if st.over != nil {
+			if err := st.putOver(ctx, j); err != nil {
+				st.putBefore(j.To)
+				if ctx.Err() != nil {
+					return false, ctx.Err()
+				}
+				return false, st.movedOr(err, st.refusal(j.Stage, switchlog.CodeNotRecorded, err))
+			}
+		}
 		resp, err := st.cfg.Warden.Call(ctx, req)
 		switch {
 		case ctx.Err() != nil:
@@ -613,9 +656,15 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 			// The keeper ends the warden as the first thing it does, which may
 			// cut its answer off.
 			st.cfg.Log.WarnErr("switch.begin", logx.Code(err, "no_answer"), "the warden did not answer the request to begin the switch")
-			taken, err := st.taken(ctx, j)
+			took := st.taken
+			if st.over != nil {
+				took = st.tookOver
+			}
+			taken, err := took(ctx, j)
 			if ctx.Err() != nil {
 				st.cancelUntaken(j)
+			} else if errors.Is(err, errMoved) {
+				st.putBefore(j.To)
 			}
 			return taken, err
 		case resp.OK && resp.WaitingFor != "":
@@ -624,11 +673,15 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 			}
 			continue
 		case resp.OK:
+			_ = os.Remove(st.aside())
 			return true, nil
 		}
 		refused := resp.Error
 		if refused == nil {
 			refused = &api.Error{Message: "the warden refused the switch without a reason"}
+		}
+		if st.over != nil {
+			st.giveBack(j)
 		}
 		if refused.Code == api.CodeUnknownOp {
 			return false, nil
@@ -643,6 +696,19 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 			}
 			continue
 		}
+		if st.over != nil {
+			// The refusal is told, and the journal stays that of the switch that waits.
+			// Its keeper refuses one as well when it wrote that journal in the moment
+			// it was asked.
+			var err error
+			if refused.Code == switchlog.CodeRunning {
+				if err = st.stillWaits(); err == nil && asked < movedTries {
+					continue
+				}
+			}
+			st.putBefore(j.To)
+			return false, st.movedOr(err, st.refusal(j.Stage, refused.Code, refused))
+		}
 		j.End(switchlog.OutcomeFailed, refused.Code, refused.Message, st.cfg.Clock.Now())
 		if err := st.record(j); err != nil {
 			st.cfg.Log.WarnErr("switch.journal", logx.Code(err, switchlog.CodeNotRecorded), "the refusal could not be written into the journal")
@@ -656,6 +722,10 @@ func (st *state) offer(ctx context.Context, j *switchlog.Journal) (taken bool, e
 // that was interrupted while it asked.
 func (st *state) cancelUntaken(j *switchlog.Journal) {
 	now, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
+	if st.over != nil && (err != nil || now == nil || now.ID != j.ID) {
+		st.putBefore(j.To)
+		return
+	}
 	if err == nil && now != nil && now.ID == j.ID && now.Result == nil && now.Driver == nil && now.Stage == j.Stage {
 		st.cancel(j)
 	}
@@ -663,13 +733,19 @@ func (st *state) cancelUntaken(j *switchlog.Journal) {
 
 // waitFor puts the switch j, which was to begin with stage, back into its
 // check for a moment, since job runs and may not be cut short, and says so
-// once. While it stands there nothing takes it up, whatever starts or ends.
+// once. While it stands there nothing takes it up, whatever starts or ends. Beside a
+// switch that waits for idle folders the journal is that one's meanwhile.
 func (st *state) waitFor(ctx context.Context, j *switchlog.Journal, stage, job string, said *string) error {
+	record := st.record
+	if st.over != nil {
+		st.giveBack(j)
+		record = func(*switchlog.Journal) error { return nil }
+	}
 	self := switchlog.Self(st.procs())
 	delete(j.Since, stage)
 	j.Begin(switchlog.StageCheck, st.cfg.Clock.Now())
 	j.Driver, j.WaitingFor = &self, &switchlog.Waiting{What: job}
-	if err := st.record(j); err != nil {
+	if err := record(j); err != nil {
 		return st.unrecorded(j, err)
 	}
 	if w := outcome.WaitWords(j); w != *said {
@@ -686,7 +762,7 @@ func (st *state) waitFor(ctx context.Context, j *switchlog.Journal, stage, job s
 	}
 	j.Begin(stage, st.cfg.Clock.Now())
 	j.Driver = nil
-	if err := st.record(j); err != nil {
+	if err := record(j); err != nil {
 		return st.unrecorded(j, err)
 	}
 	return nil
@@ -748,16 +824,25 @@ func sameState(a, b *switchlog.Journal) bool {
 func (st *state) drive(ctx context.Context, j *switchlog.Journal) error {
 	st.byItself = true
 	st.say(j.Stage, j.To)
-	if j.Driver == nil {
+	record := func() error {
+		if j.Driver != nil {
+			return nil
+		}
 		self := switchlog.Self(st.procs())
 		j.Driver = &self
 		if err := st.record(j); err != nil {
-			return st.goBack(ctx, j, switchlog.CodeNotRecorded, fmt.Errorf("the journal of the switch could not be written: %w", err))
+			return fmt.Errorf("the journal of the switch could not be written: %w", err)
+		}
+		return nil
+	}
+	if st.over == nil {
+		if err := record(); err != nil {
+			return st.goBack(ctx, j, switchlog.CodeNotRecorded, err)
 		}
 	}
 	release, err := st.program().LockVersions(ctx)
 	if err != nil {
-		return st.goBack(ctx, j, "", err)
+		return st.stays(ctx, j, "", err, func() error { return st.goBack(ctx, j, "", err) })
 	}
 	// A warden of a version that does not read the journal may have swept the
 	// program away.
@@ -767,9 +852,22 @@ func (st *state) drive(ctx context.Context, j *switchlog.Journal) error {
 	if err == nil {
 		_, err = st.stopService(ctx)
 	}
+	if err == nil && st.over != nil {
+		// Its keeper has ended: it can no longer write the journal.
+		if merr := st.madeWay(); merr != nil {
+			release()
+			st.putBefore(j.To)
+			return merr
+		}
+		if rerr := record(); rerr != nil {
+			release()
+			return st.stays(ctx, j, switchlog.CodeNotRecorded, rerr, nil)
+		}
+	}
 	release()
 	if err != nil {
-		return st.goBack(ctx, j, "", fmt.Errorf("stopping nestbox: %w", err))
+		err = fmt.Errorf("stopping nestbox: %w", err)
+		return st.stays(ctx, j, "", err, func() error { return st.goBack(ctx, j, "", err) })
 	}
 	if j.Stage == switchlog.StageBackup {
 		if err := st.runChild(ctx, j, switchlog.SaveData); err != nil {

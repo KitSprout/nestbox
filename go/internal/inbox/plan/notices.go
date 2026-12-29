@@ -34,8 +34,7 @@ type Telling struct {
 type thing struct {
 	id string
 	at time.Time
-	// since is when it came to be so, where that is known: what was told before
-	// is told as new.
+	// since is when it came to be so: what was told before is told as new.
 	since time.Time
 }
 
@@ -63,8 +62,8 @@ func (p *Planner) things(name string) []thing {
 		for _, m := range p.msgs {
 			why := p.decisions[m.ID].Unclaimed
 			if m.Extension == "" && why != "" && from.Matches(m.Message) {
-				t := thing{id: m.ID, at: m.Arrived}
-				if why == m.Unclaimed.Reason {
+				t := thing{id: m.ID, at: m.Arrived, since: m.Arrived} // it arrives anew when it is marked unread
+				if why == m.Unclaimed.Reason && m.Unclaimed.Since.After(t.since) {
 					t.since = m.Unclaimed.Since
 				}
 				out = append(out, t)
@@ -103,29 +102,29 @@ func (p *Planner) tells(n Notice) bool {
 }
 
 // ForNotice is what the notice shows at the end of a turn that the user began in
-// the session; nothing of it where it is not to be shown there.
+// the session, everything that it tells of as soon as one thing is due; nothing of it where it is not to be shown there.
 func (p *Planner) ForNotice(name, session string) Telling {
 	q := *p // a look at a session notes no time to look again
 	n, s := q.notice(name), q.sessions[session]
 	instead := (n.Automatic || n.Scheduled) && !q.tells(n)
-	if s == nil || !n.Turn && !instead || s.Looked || q.other(s.Account) || q.in.Folders[s.Folder].OtherAccount ||
+	looked := s != nil && (name == NoticeInbox && s.Looked || name == NoticeEvents && s.LookedAtEvents)
+	if s == nil || !n.Turn && !instead || looked || q.other(s.Account) || q.in.Folders[s.Folder].OtherAccount ||
 		len(n.Folders) > 0 && !slices.Contains(n.Folders, s.Folder) {
 		return Telling{}
 	}
 	out := Telling{NeedsSession: instead, SendersOnly: q.in.Folders[s.Folder].SenderOnly}
 	told := q.told()
+	due := false
 	for _, t := range q.things(name) {
 		at, again := told.of(t, items.NextTurn, session)
-		if again && (n.Repeat.Once || n.Repeat.Every > 0 && at.Add(n.Repeat.Every).After(q.in.Now)) {
-			continue
-		}
-		out.What = append(out.What, t.id)
+		due = due || !again || !n.Repeat.Once && (n.Repeat.Every <= 0 || !at.Add(n.Repeat.Every).After(q.in.Now))
 		out.First = out.First || !again
+		out.What = append(out.What, t.id)
 	}
-	if len(out.What) == 0 {
+	if !due {
 		return Telling{}
 	}
-	return out
+	return out // whole: what is new, or due again, brings the others back
 }
 
 // notices plans the notices that take a turn of their own.

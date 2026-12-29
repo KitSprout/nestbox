@@ -2,7 +2,8 @@
 // "nestbox hook <event>". It reads the hook's input from standard input,
 // sends it as a signal to the warden over the local socket, brings back the
 // text where the event has one (a start, a turn, an answered question), puts the text of a
-// change into the question of its confirmation, and appends one
+// change into the question of its confirmation, has the user shown what a notice of
+// nestbox's tells at the end of a turn or below an answer, and appends one
 // trace line (a passed self-test leaves none). When the warden cannot be reached, is starting, or answers too
 // late, the signal is spooled to run/spool/ for the warden to read later.
 // It never decides or blocks anything: it exits 0, or 1 when it failed, and
@@ -57,6 +58,9 @@ const (
 	// OpDelivered reports, on the same connection, that the text was written
 	// for Claude Code: what the text carried counts as delivered only then.
 	OpDelivered = "hook_delivered"
+	// OpNotice gives what the user, and not the model, is shown at the end of a turn or
+	// below an answer.
+	OpNotice = "hook_notice"
 )
 
 // SelfTestEvent is the event the warden runs the hook program with to check
@@ -104,11 +108,21 @@ type Options struct {
 // Deadline is the program's own deadline for event, below Claude Code's
 // limit for that event.
 func Deadline(event string) time.Duration {
-	if event == "SessionStart" {
+	switch event {
+	case "SessionStart":
 		return api.HookTimeoutSessionStart - ownDeadlineMargin
+	case displayEvent:
+		return api.DisplayHookWait - displayMargin
 	}
 	return api.HookTimeout - ownDeadlineMargin
 }
+
+// displayEvent is the event of a text of Claude's that is about to be shown, and
+// displayMargin what is kept of its shorter limit for the program's own start and end.
+const (
+	displayEvent  = "MessageDisplay"
+	displayMargin = 250 * time.Millisecond
+)
 
 // callBudget is the time the warden is given to answer within deadline d.
 func callBudget(d time.Duration) time.Duration { return d - spoolReserve }
@@ -181,8 +195,11 @@ func Run(parent context.Context, event string, o Options) (code int) {
 	}
 	in := parseInput(input)
 	tr.Session = in.localSession
-	if event == ConfirmEvent {
+	switch event {
+	case ConfirmEvent:
 		return putQuestion(ctx, d, o, in, &tr)
+	case displayEvent:
+		return showBelow(ctx, o, in, &tr)
 	}
 	args := signalArgs{Event: event, ID: tr.CID, Payload: in.payload}
 	tr.Code = in.code
@@ -210,7 +227,16 @@ func Run(parent context.Context, event string, o Options) (code int) {
 	}
 
 	var text textReply
+	shown := false
 	if tr.Outcome == logx.Sent {
+		var said struct{ Tells bool }
+		if event == "Stop" && resp.DecodeData(&said) == nil && said.Tells {
+			if t := w.notice(callCtx, event, tr.CID); t != "" {
+				shown = writeJSON(o.Stdout, struct {
+					Message string `json:"systemMessage"`
+				}{cutRunes(t, api.TurnTextMax)}) == nil
+			}
+		}
 		if op := textOp(event); op != "" {
 			text = w.text(callCtx, op, tr.CID, textArgs{Event: event, ID: tr.CID, LocalSession: in.localSession})
 		}
@@ -227,7 +253,7 @@ func Run(parent context.Context, event string, o Options) (code int) {
 		tr.Code = codeDeadline
 		return 1
 	}
-	if writeOutput(o.Stdout, event, text) && text.Context != "" {
+	if shown || writeOutput(o.Stdout, event, text) && text.Context != "" {
 		// Best effort: without the report the warden counts the text as not
 		// delivered and brings it again later.
 		_, _ = w.call(callCtx, OpDelivered, tr.CID, textArgs{Event: event, ID: tr.CID, LocalSession: in.localSession})
@@ -439,12 +465,15 @@ func writeOutput(w io.Writer, event string, t textReply) bool {
 	out := struct {
 		Specific specific `json:"hookSpecificOutput"`
 	}{specific{Name: event, Context: cutRunes(t.Context, api.TurnTextMax), Title: t.Title}}
-	b, err := json.Marshal(out)
-	if err != nil {
-		return false
+	return writeJSON(w, out) == nil
+}
+
+func writeJSON(w io.Writer, v any) error {
+	b, err := json.Marshal(v)
+	if err == nil {
+		_, err = w.Write(append(b, '\n'))
 	}
-	_, err = w.Write(append(b, '\n'))
-	return err == nil
+	return err
 }
 
 func cutRunes(s string, n int) string {

@@ -33,6 +33,7 @@ const (
 	TypeWardenEnding   = "warden_ending"   // warden to keeper: the warden asked itself to end; the keeper starts it again and does not count it as a failed start
 	TypeSwitch         = "switch"          // warden to keeper: carry out the switch of versions that the journal describes
 	TypeSwitchCanary   = "switch_canary"   // warden to keeper: how the first service on the new version did
+	TypeSwitchProceed  = "switch_proceed"  // warden to keeper: every service runs the new version and none is at work; the keepers change now
 	TypeChannelIn      = "channel_in"      // warden to keeper: a line for the standard input of a service with a channel
 	TypeChannelOut     = "channel_out"     // keeper to warden: a line of its standard output
 	TypeSwitchState    = "switch_state"    // keeper to warden: the switch under way, at each change, and at its end its result
@@ -46,7 +47,7 @@ const (
 var knownTypes = map[string]bool{
 	TypeHello: true, TypeSetState: true, TypeStart: true, TypeStop: true, TypeRestart: true, TypeGetOutput: true,
 	TypeHealth: true, TypeLogDebug: true, TypeUpgradeWarden: true, TypeUpgradeKeeper: true, TypeServiceState: true,
-	TypeSwitch: true, TypeSwitchCanary: true, TypeSwitchState: true, TypeWardenEnding: true, TypeHealthReply: true, TypePendingRecords: true, TypeAck: true, TypeOutput: true,
+	TypeSwitch: true, TypeSwitchCanary: true, TypeSwitchProceed: true, TypeSwitchState: true, TypeWardenEnding: true, TypeHealthReply: true, TypePendingRecords: true, TypeAck: true, TypeOutput: true,
 	TypeChannelIn: true, TypeChannelOut: true,
 }
 
@@ -165,10 +166,12 @@ type Message struct {
 	// pending_records.
 	Records []Record `json:"records,omitempty"`
 
-	// switch: the absolute path of the journal; switch_canary; switch_state.
-	Journal string        `json:"journal,omitempty"`
-	Canary  *SwitchCanary `json:"canary,omitempty"`
-	Switch  *SwitchState  `json:"switch,omitempty"`
+	// switch: the absolute path of the journal; switch_canary; switch_state;
+	// switch_proceed: the journal's id.
+	Journal  string        `json:"journal,omitempty"`
+	Canary   *SwitchCanary `json:"canary,omitempty"`
+	Switch   *SwitchState  `json:"switch,omitempty"`
+	SwitchID string        `json:"switch_id,omitempty"`
 
 	// ack. Code is the reason a program decides by, one that is declared
 	// (Refusal, or a code of a refused switch); Error says it to a person.

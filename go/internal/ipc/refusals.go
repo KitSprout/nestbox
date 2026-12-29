@@ -10,6 +10,7 @@ const (
 	CodeUnproven        = "unproven"           // the warden is on trial and has not said its hello
 	CodeBadSelector     = "bad_selector"       // log_debug: not a debug selector
 	CodeNoCanaryAwaited = "no_canary_awaited"  // switch_canary: no switch waits for how a first service did
+	CodeNoProceed       = "no_proceed_awaited" // switch_proceed: no such switch is in its stage `services`
 	CodeShuttingDown    = "shutting_down"      // the keeper is ending
 	CodeTrialRunning    = "trial_running"      // a new warden is on trial
 	CodeKeeperOnTrial   = "keeper_on_trial"    // the keeper is itself on trial
@@ -36,7 +37,7 @@ const (
 )
 
 var refusals = map[string]bool{
-	CodeUnknownService: true, CodeUnknownMessage: true, CodeUnproven: true, CodeBadSelector: true, CodeNoCanaryAwaited: true,
+	CodeUnknownService: true, CodeUnknownMessage: true, CodeUnproven: true, CodeBadSelector: true, CodeNoCanaryAwaited: true, CodeNoProceed: true,
 	CodeShuttingDown: true, CodeTrialRunning: true, CodeKeeperOnTrial: true, CodeSameVersion: true, CodeBadVersion: true,
 	CodeStateNotSaved: true, CodeNotVersionPath: true, CodeOutsideVersion: true, CodeMissing: true, CodeNotRegular: true,
 	CodeNotExecutable: true, CodeWritable: true, CodeNotOwner: true, CodeNoKeeper: true, CodeNotSent: true,

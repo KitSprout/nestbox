@@ -36,4 +36,11 @@ func TestTheSendToolNamesTheExtensionsThatTakeMessages(t *testing.T) {
 		!strings.Contains(got, "inbox_targets") || strings.Contains(got, "extension:relay") {
 		t.Errorf("people: %q", got)
 	}
+	link := x("link", all, manifest.TakesMessage)
+	link.Manifest.Inbox = &manifest.Inbox{Schemes: []manifest.Scheme{{Scheme: "ticket", Names: []string{"ticket", "tickets"}}, {Scheme: "host", Names: []string{"host", "hosts"}, Folders: true}}}
+	link.Record.Messages.Inbox = link.Manifest.Inbox
+	if got := receivers([]*Installed{link}, "web"); got != " Through the inbox extension link, as to: host:<name> or host:<name>/<folder>; inbox_targets lists them."+
+		" Through the inbox extension link, as to: ticket:<name>; inbox_targets lists them." {
+		t.Errorf("other schemes: %q", got)
+	}
 }

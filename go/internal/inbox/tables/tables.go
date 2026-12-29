@@ -4,6 +4,7 @@
 package tables
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"nestbox/internal/decl"
+	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/store"
 )
@@ -299,6 +301,45 @@ func Told(tx *store.Tx, what string) (map[string]time.Time, error) {
 		out[receiver] = FromMS(at)
 	}
 	return out, rows.Err()
+}
+
+// SetNoticed records that the session was shown messages or events by the notice.
+func SetNoticed(tx *store.Tx, session string, at time.Time, what ...string) error {
+	for _, w := range what {
+		if _, err := tx.Exec(`INSERT INTO inbox_told (what, way, receiver, at, times) VALUES (?, ?, ?, ?, 1)
+			ON CONFLICT (what, way, receiver) DO UPDATE SET at = excluded.at, times = times + 1`, w, items.NextTurn, session, MS(at)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Noticed is what the sessions were shown by the notices, by the sessions' ids.
+func Noticed(tx *store.Tx) ([]plan.Told, error) {
+	rows, err := tx.Query(`SELECT what, way, receiver, at FROM inbox_told WHERE way != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []plan.Told
+	for rows.Next() {
+		var t plan.Told
+		var at int64
+		if err := rows.Scan(&t.What, &t.Way, &t.Session, &at); err != nil {
+			return nil, err
+		}
+		t.At = FromMS(at)
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// ForgetNoticed deletes what was shown of messages that are gone and of events that are
+// not among the open ones.
+func ForgetNoticed(tx *store.Tx, open []string) error {
+	_, err := tx.Exec(`DELETE FROM inbox_told WHERE way != '' AND what NOT IN (SELECT id FROM inbox_messages)
+		AND what NOT IN (SELECT value FROM json_each(?))`, cmp.Or(JSONText(open), "[]"))
+	return err
 }
 
 // ItemKey names an item of a delivery list: the folder whose list it is, "" for the

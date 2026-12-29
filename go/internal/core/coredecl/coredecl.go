@@ -134,6 +134,12 @@ type SignalArgs struct {
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
+// SignalReply acknowledges a hook signal. Tells says, at the end of a turn, that
+// there may be something to show the user, which the hook then asks for.
+type SignalReply struct {
+	Tells bool `json:"tells,omitempty"`
+}
+
 // ToolCallArgs are the arguments of a tool call.
 type ToolCallArgs struct {
 	Name string          `json:"name"`
@@ -197,7 +203,7 @@ var ops = []decl.Op{
 		Doc: "Check for and start updates of Claude Code and nestbox now."},
 	{Name: OpToolCall, Kind: decl.ToolCall, Args: ToolCallArgs{}, Reply: json.RawMessage{},
 		Doc: "Carry out one call of a session tool."},
-	{Name: OpSignal, Kind: decl.HookRequest, Args: SignalArgs{}, Reply: struct{}{},
+	{Name: OpSignal, Kind: decl.HookRequest, Args: SignalArgs{}, Reply: SignalReply{},
 		Doc: "Take one hook signal; it is acknowledged when it is queued."},
 	{Name: OpQuestion, Kind: decl.HookRequest, Args: change.IDArgs{}, Reply: change.QuestionReply{},
 		Doc: "Give the text of a pending change for the question that Claude Code asks before changes_confirm runs."},

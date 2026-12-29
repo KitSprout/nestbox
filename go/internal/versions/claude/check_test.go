@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -406,7 +407,7 @@ func TestTheSweepLeavesAPartialFolderAnotherInstallIsDownloadingInto(t *testing.
 		t.Fatalf("the sweep removed the folder another install was downloading into: %v", err)
 	}
 	release()
-	if err := <-done; err != nil {
+	if err := clocktest.Receive(t, "the end of the other install", done); err != nil {
 		t.Fatalf("the other install: %v", err)
 	}
 	// With no install under way, a partial folder an install left behind

@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/lists"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/settings"
@@ -352,6 +353,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Key(keyCapacity, keyFinishedRetention, keyUnreadWarn, keyRate, keyMaxBody, keySenderOnly,
 		keyDefaultScope, keyDefaultPairs, keyFolderScope, keyFolderPairs, keyEntryScope, keyEntryPairs, keyUntargeted, keyDispatch)
 	d.Key(lists.Keys()...)
+	notice.Declare(d)
 	d.Code(codeFull, codeRejected, codeRulesDisabled)
 	d.ChangeKind(changeKinds...)
 	d.Op(
@@ -370,12 +372,12 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Op{Name: OpUnsubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: struct{}{},
 			Doc: "Refused: which messages come into a session is set in the settings."},
 		decl.Op{Name: OpDelivered, Kind: decl.HookRequest, Args: DeliveredArgs{}, Reply: struct{}{},
-			Doc: "The hook program's report that the turn's text reached Claude Code: the messages it carried are read."},
+			Doc: "The hook program's report that the text it was given reached Claude Code: the messages it carried are read, or what a notice told of was told."},
 	)
 	listSchema := schemaOf(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name, or * for every folder; default: this session's folder."},` +
 		`"state":{"type":"string","description":"unread, unclaimed, read, answered, expired or failed, as the list shows it."},` +
 		`"unclaimed":{"type":"boolean","description":"Only the messages that nobody has: no session is certain for them, or theirs did not get them."},` +
-		`"from":{"type":"string","description":"Only the messages of one sender: a session's address, a folder, extension:<name> or person:<name>."},` +
+		`"from":{"type":"string","description":"Only the messages of one sender: a session's address, a folder, extension:<name>, or the address that a list shows."},` +
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
 		`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most messages to list; without it all lists 30, and the unread ones are all listed."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)

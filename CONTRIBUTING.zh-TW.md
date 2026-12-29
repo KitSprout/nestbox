@@ -21,6 +21,7 @@
     cd go && go build -o ../build/nestbox .     # 程式本身
     cd tools/gate && go run . auto              # 每項檢查，只跑這次變更選出的測試
     cd tools/gate && go run . all               # 每項檢查與每個測試，包含整合層
+    cd tools/gate && go run . all --no-race     # 同上，但不跑 race 那一輪（GitHub Actions 會跑）
     cd tools/gate && go run . all --linux       # 在 Linux 容器裡再跑一次
 
 gate 是變更的判準：每個步驟都通過才以 0 結束。它的步驟（macOS 與 Linux 的建置與 vet、匯入分層、時鐘套件以外不呼叫真實時間、
@@ -48,7 +49,8 @@ pull request 前跑一次 `gate all`；變更碰到只在 Linux 的程式碼、�
 每個合併進 `main` 或 `feat/<版本>` 分支的 pull request，與每次推送到 `main`：在 Linux 上跑 gate 的 `build`、`imports`、`time`、`definitions`、
 `logging`、`text` 步驟、gate、`tools/perf/` 與 `tools/report/` 自己的測試、網站建置的測試；在 Linux 上跑開啟 race 的單元測試、整合層、livecheck 自己的測試，以及 extension 範例的測試，合併進 `main` 的 pull request 與推送到 `main` 時也在 macOS 上跑；發行與安裝腳本的測試在 Linux 上跑；改動的檔案若全是根目錄文件（README、CONTRIBUTING、SECURITY、LICENSE）、`brand/` 或 `site/` 底下的檔案、
 或 pull request 範本，這幾項測試就略過。
-gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機設定的；Linux 容器那一輪留給 gate。GitHub 沒有機器可用而未啟動的 macOS 工作會自動重跑，連同第一次最多三次。`govulncheck` 每週檢查一次程式的
+gate `tests` 步驟的時間預算在那裡不判定，因為它是依開發機設定的；Linux 容器那一輪留給 gate。
+race 那一輪和整合層的 `go test` 引數都向 gate 取得（在 `tools/gate`：`go run . goargs race`、`go run . goargs integration`）。GitHub 沒有機器可用而未啟動的 macOS 工作會自動重跑，連同第一次最多三次。`govulncheck` 每週檢查一次程式的
 模組。
 
 ## 變更要一起更新什麼

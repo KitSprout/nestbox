@@ -117,16 +117,24 @@ func (m *Module) handBack(tx *store.Tx, r record, state string) error {
 	return nil
 }
 
-// dropPeople takes away the people of the extensions that are no longer
-// installed inbox extensions.
+// dropPeople takes away the targets of the extensions that are no longer installed inbox
+// extensions, or whose manifest has their scheme no more. Where that cannot be said now,
+// they stay.
 func (m *Module) dropPeople(tx *store.Tx) error {
 	all, err := core.Extensions(m.c).Targets(tx)
 	if err != nil {
 		return err
 	}
-	for name := range all {
-		if !m.inboxNamed(name) {
-			if err := core.Extensions(m.c).SetTargets(tx, name, manifest.KindPerson, nil); err != nil {
+	for name, targets := range all {
+		if m.inboxNamed(name) {
+			continue
+		}
+		schemes, known := core.Extensions(m.c).Schemes(name)
+		for _, t := range targets {
+			if !known || slices.ContainsFunc(schemes, func(s manifest.Scheme) bool { return s.Scheme == t.Scheme }) {
+				continue
+			}
+			if err := core.Extensions(m.c).SetTargets(tx, name, t.Scheme, nil); err != nil {
 				return err
 			}
 		}
@@ -134,20 +142,16 @@ func (m *Module) dropPeople(tx *store.Tx) error {
 	return nil
 }
 
-// person is a target that names a person, as a write finds it.
+// person is a target that an extension registered, as a write finds it.
 type person struct {
 	target resolved
 	via    extension.InboxExtension
 }
 
-// resolvePerson reads a target of the form person:<name>[/<folder>], and an
-// x/y whose x is no host this host knows while an inbox extension is
-// installed. handled is false for any other target, which goes on as before.
+// resolvePerson reads a target of the form <scheme>:<name>[@<extension>][/<folder>];
+// what it finds of a scheme that no installed extension declares is a refusal. handled is
+// false for any other target, an extension among them, which goes on as before.
 func (m *Module) resolvePerson(tx *store.Tx, w world, d *Draft) (p person, handled bool, why *Refusal) {
-	name, folder, isPerson := manifest.PersonOf(d.To)
-	if !isPerson {
-		return person{}, false, nil
-	}
 	if d.ReplyTo != "" && d.Kind == KindReply {
 		// A reply goes back through the extension that brought the message in.
 		if orig, err := get(tx, d.ReplyTo); err == nil && orig.Source.Type == SourcePerson {
@@ -160,23 +164,27 @@ func (m *Module) resolvePerson(tx *store.Tx, w world, d *Draft) (p person, handl
 				"extension %s, which was removed, so the reply cannot be carried back; nothing was sent.", orig.ID, orig.Via)}
 		}
 	}
-	x, reason, says := extapi.Find(tx, core.Extensions(m.c), name, d.To)
+	at, ok := manifest.TargetOf(d.To)
+	if _, ext := extension.Named(strings.TrimSpace(d.To)); !ok || ext {
+		return person{}, false, nil
+	}
+	if t, found := m.resolve(w, d.To); found && !t.otherHost { // a session's id can have a colon, as pid:629
+		return person{}, false, nil
+	}
+	x, address, reason, says := extapi.Find(tx, core.Extensions(m.c), at, d.To)
 	if says != "" {
 		return person{}, true, &Refusal{Reason: reason, Message: says}
 	}
-	return person{target: resolved{Target: Target{Type: TargetPerson, Address: manifest.PersonAddress(name, folder)}}, via: x}, true, nil
+	return person{target: resolved{Target: Target{Type: TargetPerson, Address: address}}, via: x}, true, nil
 }
 
 // otherHostRefusal is the refusal of an x/y whose x is no host this host
 // knows, while an inbox extension is installed: it may be meant for a person.
 func (m *Module) otherHostRefusal(to string) *Refusal {
-	to = strings.TrimSpace(to)
-	if strings.Count(to, "/") != 1 || len(m.inboxes()) == 0 {
-		return nil
+	if says := extapi.Elsewhere(m.inboxes(), strings.TrimSpace(to)); says != "" {
+		return &Refusal{Reason: ReasonTargetUnknown, Message: says}
 	}
-	host, _, _ := strings.Cut(to, "/")
-	return &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("This host knows no host %s; to write to a person "+
-		"through an inbox extension, write person:%s. Nothing was sent.", host, to)}
+	return nil
 }
 
 // mayWritePerson says why the draft's sender may not write to a person
@@ -185,7 +193,7 @@ func mayWritePerson(d *Draft, x extension.InboxExtension) *Refusal {
 	if d.Kind == KindReply && d.ReplyTo != "" {
 		return nil
 	}
-	if why := extapi.MayWrite(x, bySession(d.Source), d.Source.Folder, namesOf(d.Source), d.Labels); why != "" {
+	if why := extapi.MayWrite(x, d.To, bySession(d.Source), d.Source.Folder, namesOf(d.Source), d.Labels); why != "" {
 		return &Refusal{Reason: ReasonNotAllowed, Message: why}
 	}
 	return nil

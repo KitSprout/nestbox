@@ -45,7 +45,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `folder_restart` | action | online | Restart a folder's service once the folder is idle, or at once; recorded with the time and who asked. With all, the warden restarts first, which stops no service, then every enabled folder's service. A session's tool call gets the answer as text. |
 | `folders_history` | query | online | List the daily record per folder, newest first: restarts, those not planned, time not online, time not observed and Claude Code versions. |
 | `folders_states` | query | online | List when each folder's state changed, newest first: the state, its reason, from when and until when; a time nobody watched is listed as unobserved. |
-| `hook_session_start` | hook | plugin | Give the text a new session starts with: its address, the open events and what else is due. |
+| `hook_session_start` | hook | plugin | Give the text a new session starts with: its address and what else is due. |
 | `hook_turn` | hook | plugin | Give the text a turn starts with: the messages that arrived for the session. |
 | `hook_answer` | hook | plugin | Give the text that follows the answer to a question: the messages that wait, where the answer to nestbox's own question brings them in. |
 | `login_show` | query | login | Give the state of each login nestbox's services use, with its account and the window in which it ends. |
@@ -62,6 +62,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `blocked_delete` | change | blocked | Deletes the kept content of one blocked item. |
 | `blocked_list` | query | blocked | List kept blocked items, newest first, without their content. |
 | `blocked_read` | read | blocked | Read one kept blocked item; from a terminal with a real terminal, or by a tool Claude Code asks the user about. |
+| `hook_notice` | hook | inbox | Give what the user is shown at the end of a turn that they began, or below its first answer: the notices of unclaimed messages and of open events. Claude is not given it. |
 | `inbox_delete` | change | inbox | Deletes a message from the inbox. |
 | `inbox_list` | query | inbox | List the inbox's unread and failed messages, or with all the ended messages too; a session's tool call sees its own folder's and those of no folder unless it names another, and gets text. |
 | `inbox_read` | query | inbox | Give one message in full; the session it belongs to has it from then on, any other is noted as having looked, a terminal changes nothing. |
@@ -70,7 +71,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `inbox_reassign` | action | inbox | Hand a message over to another folder or session, within the sending scope; it becomes unread there. |
 | `inbox_subscribe` | action | inbox | Refused: which messages come into a session is set in the settings. |
 | `inbox_unsubscribe` | action | inbox | Refused: which messages come into a session is set in the settings. |
-| `hook_delivered` | hook | inbox | The hook program's report that the turn's text reached Claude Code: the messages it carried are read. |
+| `hook_delivered` | hook | inbox | The hook program's report that the text it was given reached Claude Code: the messages it carried are read, or what a notice told of was told. |
 | `inbox_send` | action | inbox | Send a message to a folder, a session, an extension, a person through an inbox extension or the host, or one to each of several; the answer gives its id and what nestbox does next with it. |
 | `inbox_reply` | action | inbox | Reply to a message this session was sent, has or looked at; the reply goes to the sender's inbox, linked to it. |
 | `inbox_sent_status` | query | inbox | Give the state of the messages this session sent. |
@@ -78,7 +79,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `extension_delivery` | query | inbox | Say how an extension's messages come into each folder's sessions, and which settings would make that as asked. |
 | `api_people` | query | inbox | Take an inbox extension's whole list of the people it carries messages to, in place of its earlier one. |
 | `api_progress` | query | inbox | Keep how far a message an inbox extension carries to a person has come. |
-| `inbox_targets` | query | inbox | List whom a session can write to: this host's folders, then each inbox extension's people. |
+| `inbox_targets` | query | inbox | List whom a session can write to: this host's folders, then the targets that extensions registered. |
 | `api_request` | query | extensions | Answer one request of an installed extension, proven by its credential: an envelope of the contract, which is answered by one, a refusal too. |
 | `extension_set` | change | extensions | Changes the settings of an extension and what Claude may run of it. |
 | `extension_remove` | change | extensions | Removes an extension and keeps its data. |

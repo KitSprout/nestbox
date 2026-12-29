@@ -37,4 +37,10 @@ const (
 	//
 	//nestbox:fixed hook_timeout_session_start
 	HookTimeoutSessionStart = 10 * time.Second
+	// DisplayHookWait is how long the hook of a text that Claude Code is about to
+	// show takes at most, which is that limit for its entry too: nothing is shown
+	// of the text before.
+	//
+	//nestbox:fixed display_hook_wait
+	DisplayHookWait = time.Second
 )

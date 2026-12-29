@@ -150,6 +150,8 @@ func confirmedAsShown(t *testing.T, w *core.Warden, id, text string) change.Reco
 
 // Each change that waited for its yes when 0.4.1 was left, one of every kind that
 // can wait, does after the conversion what its text said; and so does undoing it.
+//
+//gate:slow its cases each convert the data of a release
 func TestEveryKindOfWaitingChangeDoesAfterTheConversionWhatItSaid(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -223,6 +225,8 @@ func TestEveryKindOfWaitingChangeDoesAfterTheConversionWhatItSaid(t *testing.T) 
 
 // What else can wait, each row as 0.4.1 writes it: a revert of every kind that has
 // one, a revert of a revert, what was confirmed and not applied yet, and a restore.
+//
+//gate:slow its cases each convert the data of a release
 func TestAWaitingRevertAndWhatWasConfirmedDoAfterTheConversionWhatTheySaid(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {

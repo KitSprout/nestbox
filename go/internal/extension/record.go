@@ -127,9 +127,13 @@ type Installed struct {
 	Problem, Fix string
 	// Rests says that nothing of it may be run, also not what is kept of it from
 	// before: its manifest is of another number than interface 1 and cannot be
-	// used, or asks for something that this nestbox does not run yet.
+	// used, or asks for something that this nestbox does not run, or its name is a
+	// command of nestbox's own.
 	Rests bool
-	lay   layout.Layout
+	// Asks is its manifest while it rests for what this nestbox does not run yet: what its
+	// program asks of nestbox is answered by it.
+	Asks *manifest.Manifest
+	lay  layout.Layout
 	// secrets, when not nil, are the secret settings that have a value: for one that
 	// is not looked at on the disk.
 	secrets map[string]bool
@@ -192,6 +196,9 @@ func Look(lay layout.Layout, h manifest.Host, name string, r Row) *Installed {
 		x.Dir = lay.ExtensionVersion(name, r.Version)
 	}
 	x.look(h)
+	if slices.Contains(h.Words, name) {
+		x.Rests, x.Problem, x.Fix = true, manifest.NameTaken, fmt.Sprintf("run 'nestbox extensions remove %s', then add it again with --as <another name>", name)
+	}
 	if r.Unsettled != "" && x.Problem == "" {
 		x.Problem = unsettledText(lay, name)
 	}
@@ -207,7 +214,9 @@ func (x *Installed) look(h manifest.Host) {
 	m, err := manifest.Load(x.Dir, h)
 	if err != nil {
 		var me *manifest.ManifestError
-		x.Problem, x.Rests = err.Error(), errors.As(err, &me) && me.Rests
+		if x.Problem = err.Error(); errors.As(err, &me) {
+			x.Rests, x.Asks = me.Rests, me.Whole
+		}
 		return
 	}
 	x.Manifest = m

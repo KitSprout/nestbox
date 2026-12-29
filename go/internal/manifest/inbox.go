@@ -63,6 +63,7 @@ func (p *parser) inbox(raw json.RawMessage, m *Manifest) *Inbox {
 	}
 	for _, k := range in.Kinds {
 		if k != KindPerson {
+			p.newer++
 			p.bad("inbox.kinds: %s", notKnown(fmt.Sprintf("the kind %q", k)))
 		}
 	}
@@ -79,6 +80,7 @@ func (p *parser) inbox(raw json.RawMessage, m *Manifest) *Inbox {
 		case f == "name":
 			p.bad("inbox.sender: name is always given and is not listed; the fields that may be are %s", strings.Join(SenderFields, ", "))
 		case !slices.Contains(SenderFields, f):
+			p.newer++
 			p.bad("inbox.sender: %s; the fields are %s", notKnown(fmt.Sprintf("the field %q", f)), strings.Join(SenderFields, ", "))
 		}
 	}
@@ -116,14 +118,4 @@ func PersonAddress(name, folder string) string {
 		return PersonPrefix + name
 	}
 	return PersonPrefix + name + "/" + folder
-}
-
-// PersonOf reads person:<name>[/<folder>]; ok is false for any other form.
-func PersonOf(address string) (name, folder string, ok bool) {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(address), PersonPrefix)
-	if !ok {
-		return "", "", false
-	}
-	name, folder, _ = strings.Cut(rest, "/")
-	return name, folder, true
 }
