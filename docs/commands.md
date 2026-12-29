@@ -464,7 +464,7 @@ The state is `problem` when none of its commands can run (its folder or a progra
 
 The service column is `running`, `starting`, `exited` or `backoff` (it ended by itself and is started again), `stopped`, `off` (you turned it off or refused it), `held` (the folder it runs in gained it, and `nestbox extensions update` asks you about it), or `-` for an extension without a background service. A background service starts with nestbox and is started again whenever it ends.
 
-An extension with a health check is asked first how it stands, at most once a minute, unless you chose an interval for that. This waits at most 30 seconds, then the last answer is shown.
+An extension with a health check is asked first how it stands, at most once a minute, unless you chose an interval for that. This waits at most 5 seconds, then the last answer is shown.
 
 Kind: query.
 
