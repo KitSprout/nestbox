@@ -155,12 +155,12 @@ func (f *turnFake) give(n int) {
 		f.w.mu.Lock()
 		for i := range f.w.ext.msgs {
 			if m := &f.w.ext.msgs[i]; m.Text == noticeText {
-				m.State, m.Next = "done", nil
+				m.State, m.Next = "read", nil
 				m.History = append(m.History, historyStep{At: now, What: "delivered", By: "nb-live/work/1"})
 			}
 		}
 		f.w.mu.Unlock()
-		f.msgs[0].State, f.msgs[0].ReadBy = "read", []string{"nb-live/work/1"}
+		f.msgs[0].State, f.msgs[0].Session = "answered", "nb-live/work/1"
 		f.msgs = append(f.msgs, messageRow{ID: "msg-01JF60AAAA", Kind: "reply", State: "unread",
 			From: f.l.cfg.HostName + "/" + workName + "/1", To: entry, Text: pongText, ReplyTo: f.msgs[0].ID, CreatedAt: now})
 	case 5:
@@ -174,7 +174,7 @@ func (f *turnFake) give(n int) {
 			return
 		}
 		m := &f.msgs[len(f.msgs)-1]
-		m.State, m.ReadBy = "read", []string{"nb-live/mail/1"}
+		m.State, m.Session = "read", "nb-live/mail/1"
 		m.History = append(m.History, historyStep{At: now, What: "delivered", By: "nb-live/mail/1"})
 		dir := filepath.Join(f.l.p.ProjectsDir, projectDirName(realPath(f.l.p.Mail)))
 		_ = os.MkdirAll(dir, 0o700)
@@ -187,6 +187,7 @@ func (f *turnFake) give(n int) {
 		id := e.write(messageRow{Kind: "message", State: "unread", From: work, To: extAddress, Text: jobText, CreatedAt: now})
 		f.w.hand(e.find(id), "", "")
 		if !e.silent {
+			e.find(id).State = "answered"
 			e.write(messageRow{Kind: "reply", State: "unread", From: extAddress, To: work, Text: donePrefix + jobText, ReplyTo: id,
 				CreatedAt: now, Next: &nextStep{What: "next_turn"}})
 		}
@@ -305,7 +306,7 @@ func (f *turnFake) answer(line string) (Result, bool) {
 			f.w.mu.Unlock()
 			return ok(js(map[string]any{"schema": 3, "rows": append([]messageRow{}, out...), "total": len(out)}))
 		}
-		s := "ID  STATE  FROM  TO  RECEIVED  CLAIMED BY  TEXT\n"
+		s := "ID  STATE  FROM  TO  RECEIVED  SESSION  TEXT\n"
 		for _, m := range out {
 			s += m.ID + "  " + m.State + "  " + m.From + "  " + m.To + "  -  -  " + m.Text + "\n"
 		}
@@ -323,7 +324,7 @@ func TestTheTurnStepsRunBetweenAddAndDisable(t *testing.T) {
 	}
 	order := []string{"nestbox add", "nestbox sessions --folder entry --verbose --json", "nestbox logs --comp core --folder entry --since 2m --json",
 		"nestbox sessions nb-live/entry/1 --verbose --json",
-		"nestbox changes confirm k3m9", "nestbox settings set blacklist.settings []", "nestbox inbox --folder work --verbose --json",
+		"nestbox changes confirm k3m9", "nestbox settings set blacklist.settings []", "nestbox inbox --folder work --all --verbose --json",
 		"nestbox sessions --folder work --verbose --json", "nestbox inbox --all --verbose --json", "nestbox disable work"}
 	i := 0
 	for _, c := range w.calls {

@@ -774,29 +774,29 @@ The host's inbox: messages for its folders and sessions.
 
 ### `nestbox inbox [--folder <name>] [--state <state>] [--from <sender>] [--all] [--since <time>] [--until <time>]`
 
-List the inbox's unhandled messages and the open action events; --all adds the ended messages, newest first.
+List the inbox's unread and failed messages and the open action events; --all adds the ended messages, newest first.
 
-A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows all of it.
+A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself any more: you put it off at the question, or the turn in which a session had it was broken off. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.
 
 NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. A message that a subscription with `when` `auto` brings in by itself shows `next turn` as well; past the limit of 20 such turns in a folder in an hour a line under the list says so. It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is open again. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
 
-Ended messages are deleted after `inbox.finished_retention`.
+Read, expired and failed messages are deleted after `inbox.finished_retention`.
 
 Kind: query.
 
-A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
 | `--folder <name>` | only messages for this folder and its sessions |
-| `--state <state>` | only messages in this state: unread, read, in_progress, done, skipped, expired or failed |
+| `--state <state>` | only messages in this state: unread, read, expired or failed |
 | `--from <sender>` | only messages of this sender: a session's address, a folder, extension:\<name> or person:\<name> |
-| `--all` | include handled, skipped and expired messages |
+| `--all` | include read and expired messages |
 | `--since <time>` | only messages received from this time or this long ago |
 | `--until <time>` | only messages received up to this time or this long ago |
 
 ```console
-# List the messages still to be handled, and the open events.
+# List the messages that wait or failed, and the open events.
 $ nestbox inbox
 
 # List what a folder has not read yet.
@@ -819,7 +819,7 @@ $ nestbox inbox read msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y
 
 ### `nestbox inbox mark <id> <state>`
 
-Mark a message done, skipped or unread.
+Mark a message read or unread.
 
 A message that has expired cannot be marked, only deleted.
 
@@ -827,9 +827,9 @@ Kind: action.
 
 ```console
 # Close a message you have dealt with yourself.
-$ nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y done
+$ nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y read
 
-# Put a message back to be handled again.
+# Have a message wait again, as if it had just arrived.
 $ nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y unread
 ```
 

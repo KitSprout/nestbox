@@ -239,7 +239,7 @@ func TestEveryActionWithoutAFormHasALine(t *testing.T) {
 // needed are arguments for those the command cannot do without.
 func needed(c decl.Command) (args []string) {
 	for _, p := range strings.Fields(c.Synopsis) {
-		if v := map[string]string{"<id>": "evt-1", "<name>": "web", "<state>": "done"}[p]; v != "" {
+		if v := map[string]string{"<id>": "evt-1", "<name>": "web", "<state>": "read"}[p]; v != "" {
 			args = append(args, v)
 		}
 	}

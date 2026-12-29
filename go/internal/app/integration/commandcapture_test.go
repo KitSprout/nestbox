@@ -280,9 +280,9 @@ func capTable() []capForm {
 			termExit([]int{exitError}, "events", "ack", "evt-999"),
 			termExit([]int{exitError}, "events", "ack", "evt-999", "--json")}},
 		{name: "inbox mark", runs: []capRun{
-			lazy(func(s *capStage) []string { return []string{"inbox", "mark", s.msgMark, "done"} }),
+			lazy(func(s *capStage) []string { return []string{"inbox", "mark", s.msgMark, "read"} }),
 			lazy(func(s *capStage) []string { return []string{"inbox", "mark", s.msgMark, "unread", "--json"} }),
-			failing([]int{exitError}, "inbox", "mark", "msg-nosuch", "done")}},
+			failing([]int{exitError}, "inbox", "mark", "msg-nosuch", "read")}},
 		{name: "blocked read", runs: []capRun{
 			lazy(func(s *capStage) []string { return []string{"blocked", "read", s.blk} }, onTerm),
 			lazy(func(s *capStage) []string { return []string{"blocked", "read", s.blk, "--json"} }, onTerm),

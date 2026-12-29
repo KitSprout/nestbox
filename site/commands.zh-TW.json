@@ -560,36 +560,36 @@
     "to": "主機的收件夾：給資料夾與對話的訊息。"
   },
   "inbox/help": {
-    "en": "List the inbox's unhandled messages and the open action events; --all adds the ended messages, newest first.",
-    "to": "列出收件夾裡未處理的訊息與未關閉的待處理事件；加上 --all 也列出已結束的訊息，最新的在前。"
+    "en": "List the inbox's unread and failed messages and the open action events; --all adds the ended messages, newest first.",
+    "to": "列出收件夾裡未讀與失敗的訊息，以及未關閉的待處理事件；加上 --all 也列出已結束的訊息，最新的在前。"
   },
   "inbox/details/1": {
-    "en": "A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows all of it.",
-    "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話處理它，或由你標記。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
+    "en": "A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself any more: you put it off at the question, or the turn in which a session had it was broken off. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.",
+    "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話收下它，或由你標記。STATE 是 `unread`（未讀）；有對話收下後是 `read`（已讀），有人回覆後是 `answered`（已回覆）；`unclaimed` 是不會再自行送進任何對話的未讀訊息：你在詢問時選擇延後，或收下它的對話那一回合中途中斷。SESSION 是收下它的對話，或它要送去的對話。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
   },
   "inbox/details/2": {
     "en": "NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. A message that a subscription with `when` `auto` brings in by itself shows `next turn` as well; past the limit of 20 such turns in a folder in an hour a line under the list says so. It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is open again. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.",
     "to": "NEXT 說明 Nestbox 接下來怎麼處理等待中的訊息：`next turn` 是有訂閱，你下次在那裡說話時送進對話；`new session` 是送進下一個新對話；`after` 加上時間，是訂閱要等到那個時間才送；`expires` 是在那之前就會過期；`queued` 與 `retry` 加上時間，是交給擴充功能的程式處理。`when` 為 `auto` 的訂閱會自行送進的訊息，同樣顯示 `next turn`；資料夾在一小時內已達 20 個這種回合的上限時，清單下方會有一行說明。空白表示訊息會等到有人查詢，或等到有訂閱的對話重新開啟。擴充功能沒能接收的訊息是 `failed`，會留在清單上，直到你標記它；標記成 `unread` 會再試一次。"
   },
   "inbox/details/3": {
-    "en": "Ended messages are deleted after `inbox.finished_retention`.",
-    "to": "已結束的訊息超過 `inbox.finished_retention` 後刪除。"
+    "en": "Read, expired and failed messages are deleted after `inbox.finished_retention`.",
+    "to": "已讀、過期與失敗的訊息超過 `inbox.finished_retention` 後刪除。"
   },
   "inbox/list": {
-    "en": "A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
-    "to": "清單的欄位是 ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+    "en": "A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
   },
   "inbox/options/--folder <name>": {
     "en": "only messages for this folder and its sessions",
     "to": "只列出給這個資料夾與其中對話的訊息"
   },
   "inbox/options/--state <state>": {
-    "en": "only messages in this state: unread, read, in_progress, done, skipped, expired or failed",
-    "to": "只列出這個狀態的訊息：unread（未讀）、read（已讀）、in_progress（處理中）、done（完成）、skipped（略過）、expired（過期）或 failed（失敗）"
+    "en": "only messages in this state: unread, read, expired or failed",
+    "to": "只列出這個狀態的訊息：unread（未讀）、read（已讀）、expired（過期）或 failed（失敗）"
   },
   "inbox/options/--all": {
-    "en": "include handled, skipped and expired messages",
-    "to": "也列出已處理、略過與過期的訊息"
+    "en": "include read and expired messages",
+    "to": "也列出已讀與過期的訊息"
   },
   "inbox/options/--since <time>": {
     "en": "only messages received from this time or this long ago",
@@ -600,8 +600,8 @@
     "to": "只列出這個時間以前，或這段時間以前收到的訊息"
   },
   "inbox/examples/1": {
-    "en": "List the messages still to be handled, and the open events.",
-    "to": "列出還要處理的訊息與未關閉的事件。"
+    "en": "List the messages that wait or failed, and the open events.",
+    "to": "列出等待中或失敗的訊息，以及未關閉的事件。"
   },
   "inbox/examples/2": {
     "en": "List what a folder has not read yet.",
@@ -620,8 +620,8 @@
     "to": "閱讀一則訊息的全文。"
   },
   "inbox mark/help": {
-    "en": "Mark a message done, skipped or unread.",
-    "to": "把訊息標記為 done（完成）、skipped（略過）或 unread（未讀）。"
+    "en": "Mark a message read or unread.",
+    "to": "把訊息標記為 read（已讀）或 unread（未讀）。"
   },
   "inbox mark/details/1": {
     "en": "A message that has expired cannot be marked, only deleted.",
@@ -629,11 +629,11 @@
   },
   "inbox mark/examples/1": {
     "en": "Close a message you have dealt with yourself.",
-    "to": "把你自己處理好的訊息標記為完成。"
+    "to": "把你自己處理好的訊息標記為已讀。"
   },
   "inbox mark/examples/2": {
-    "en": "Put a message back to be handled again.",
-    "to": "把訊息放回去，重新處理。"
+    "en": "Have a message wait again, as if it had just arrived.",
+    "to": "讓訊息重新等待，如同剛送達。"
   },
   "inbox delete/help": {
     "en": "Delete a message from the inbox after confirmation.",

@@ -2,7 +2,7 @@
   "schema": 2,
   "host": "studio",
   "not_read": [],
-  "message": "msg-1 is done.",
+  "message": "msg-1 is read.",
   "id": "msg-1",
-  "state": "done"
+  "state": "read"
 }

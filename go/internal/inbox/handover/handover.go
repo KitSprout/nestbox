@@ -22,8 +22,8 @@ type Side interface {
 	Items(tx *store.Tx) ([]Item, error)
 	// Task is an item as it is handed over; false when it has ended.
 	Task(tx *store.Tx, id string) (Task, bool, error)
-	// HandedOver, GivenUp and Declined end an item: done, failed with the
-	// reason, or skipped with it. One that ended or was handed over to somebody
+	// HandedOver, GivenUp and Declined end an item: read, or failed with the
+	// reason. One that ended or was handed over to somebody
 	// else meanwhile stays as it is.
 	HandedOver(tx *store.Tx, t Task) error
 	GivenUp(tx *store.Tx, t Task, reason string) error

@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 	"time"
 )
@@ -125,25 +124,25 @@ func oneUnread(d inboxDoc, text, from, folder string) (messageRow, []string) {
 
 // readEarly says whether a message was already read by a session: the turn
 // that reads it was given before the check of the turn that wrote it.
-func readEarly(m messageRow) bool { return m.State == "read" && len(m.ReadBy) > 0 }
+func readEarly(m messageRow) bool { return m.State != "unread" && m.Session != "" }
 
 // sayReadEarly notes in the capture a message the next turn already read.
 func (l *live) sayReadEarly(m messageRow) {
 	if readEarly(m) {
-		l.printf("the message %s is already read, by %s: the next turn was given before this check\n", m.ID, strings.Join(m.ReadBy, ", "))
+		l.printf("the message %s is already read, by %s: the next turn was given before this check\n", m.ID, m.Session)
 	}
 }
 
 // --- turn 5
 
 func (l *live) turnSendMail() []string {
-	row, p := l.waitTurn(5, workName, l.workSession, l.messageFound([]string{"inbox", "--folder", mailName, "--verbose", "--json"},
+	row, p := l.waitTurn(5, workName, l.workSession, l.messageFound([]string{"inbox", "--folder", mailName, "--all", "--verbose", "--json"},
 		func(m messageRow) bool { return m.Text == mailText && m.From == l.workSession }, mailText+" from "+orNone(l.workSession)))
 	if p != nil {
 		return p
 	}
 	from := str(row.Address)
-	r, out := l.call(false, "inbox", "--folder", mailName, "--verbose", "--json")
+	r, out := l.call(false, "inbox", "--folder", mailName, "--all", "--verbose", "--json")
 	if !ended(r) {
 		return out
 	}
@@ -157,9 +156,9 @@ func (l *live) turnSendMail() []string {
 	}
 	l.mailID = m.ID
 	l.sayReadEarly(m)
-	r, p = l.call(false, "inbox", "--folder", mailName)
+	r, p = l.call(false, "inbox", "--folder", mailName, "--all")
 	if out = append(out, p...); ended(r) && !strings.Contains(stripEscapes(r.Stdout), m.ID) {
-		out = append(out, "inbox --folder "+mailName+" does not list "+m.ID)
+		out = append(out, "inbox --folder "+mailName+" --all does not list "+m.ID)
 	}
 	return out
 }
@@ -189,8 +188,8 @@ func deliveredTo(d inboxDoc, id, session string, since time.Time) []string {
 	if m.State != "read" {
 		out = append(out, fmt.Sprintf("the message %s is %s, not read", m.ID, m.State))
 	}
-	if !slices.Contains(m.ReadBy, session) {
-		out = append(out, fmt.Sprintf("the message %s was read by %s, not the session %s", m.ID, orNone(strings.Join(m.ReadBy, ", ")), session))
+	if m.Session != session {
+		out = append(out, fmt.Sprintf("the message %s was read by %s, not the session %s", m.ID, orNone(m.Session), session))
 	}
 	written := writtenAt(*m)
 	if written.After(since) {

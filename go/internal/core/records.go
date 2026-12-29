@@ -23,7 +23,6 @@ import (
 // SessionRecord is one session as the module that keeps the sessions records it.
 type SessionRecord struct {
 	ID, LocalID, Address, Folder, Title, Kind string
-	Account                                   string // whose it is, for Facts.OfAccountInUse; "" when not known
 	// State is the session's state as shown to people; Active says
 	// whether it is still running in its folder's service.
 	State      string
@@ -40,6 +39,9 @@ type SessionRecord struct {
 	// come back: it was archived, or its folder was removed.
 	Ended time.Time
 	Gone  bool
+	// Organization is the account it was begun under, as the hash of its
+	// organisation, for Facts.OfAccountInUse; "" while it is not known.
+	Organization string
 }
 
 // AccountRead is an account the login was read as, by the hashes of its

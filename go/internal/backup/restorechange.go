@@ -103,7 +103,7 @@ func heldText(held []string, rows []sessionRow, shown func(account string) bool)
 		name, account := id, ""
 		for _, r := range rows {
 			if r.LocalID == id || r.ID == id {
-				name, account = label(r), r.Account
+				name, account = label(r), r.Organization
 				break
 			}
 		}

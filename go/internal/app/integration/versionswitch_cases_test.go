@@ -150,7 +150,7 @@ func TestAHostGoesToAVersionThatConvertsItsDataInOneOutage(t *testing.T) {
 	if out, code := o.onTerminal("extensions", "set", "ci"); code != 0 {
 		t.Fatalf("set: exit %d\n%s", code, out)
 	}
-	if !within(commandTime, func() bool { return o.inboxState(item) == "done" }) {
+	if !within(commandTime, func() bool { return o.inboxState(item) == "answered" }) {
 		t.Errorf("the message to the extension is %s\n%s", o.inboxState(item), o.logLines("inbox.handover"))
 	}
 	if n := len(o.recordedEvents("nestbox_rolled_back")) + len(o.recordedEvents("state_restored")); n != 0 {

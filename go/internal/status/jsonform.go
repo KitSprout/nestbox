@@ -18,7 +18,7 @@ type jsonForm struct {
 	Keeper         keeperForm      `json:"keeper" doc:"the process that keeps the services running"`
 	Logins         []loginForm     `json:"logins" doc:"the logins in use, as in nestbox login"`
 	Unread         *unreadForm     `json:"unread_messages" doc:"messages left lying in the inbox"`
-	LongClaimed    *int            `json:"long_claimed_messages" doc:"how many messages have been claimed for longer than inbox.claim_warn_after"`
+	LongClaimed    *int            `json:"long_claimed_messages" doc:"how many messages a session has had for longer than inbox.claim_warn_after, in a turn that has not ended"`
 	LateReports    *int            `json:"late_reports" doc:"how many extensions did not get their report in time"`
 	LateExtensions []string        `json:"late_report_extensions" doc:"their names"`
 	Extensions     *extensionsForm `json:"extensions" doc:"the installed extensions; null when the nestbox that runs does not give it"`

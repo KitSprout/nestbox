@@ -48,16 +48,38 @@ func (r *record) step(s Step) {
 	r.Steps = append(r.Steps, s)
 }
 
-// setState changes the state, timed and recorded with who did it.
+// setState changes the state, timed and recorded with who did it. An unread
+// message waits as if it had just arrived; one in any other state has ended.
 func (r *record) setState(state, by string, at time.Time, note string) {
-	if state == StateUnread && r.State != StateUnread {
-		r.UnreadSince = at
+	if state == StateUnread {
+		r.UnreadSince, r.EndedAt = at, time.Time{}
+		r.Session, r.Answered, r.Notices = "", false, nil
+	} else {
+		r.EndedAt = at
 	}
-	r.State, r.StateChangedAt = state, at
-	if state != StateInProgress {
-		r.ClaimedBy, r.ClaimedAt = "", time.Time{}
-	}
+	r.State, r.StateChangedAt, r.Unclaimed = state, at, nil
 	r.step(Step{At: at, What: stepState, By: by, State: state, Note: note})
+}
+
+// given marks a message read by the session, which has it from now on.
+func (r *record) given(session string, at time.Time, note string) {
+	r.setState(StateRead, session, at, note)
+	r.Session = session
+	r.Looked = slices.DeleteFunc(r.Looked, func(l form.Look) bool { return l.Session == session })
+}
+
+// brokenOff has the message wait again, unclaimed: the turn in which its session
+// was given it did not end as usual.
+func (r *record) brokenOff(at time.Time, note string) {
+	session, since := r.Session, r.UnreadSince
+	r.setState(StateUnread, "nestbox", at, note)
+	r.UnreadSince = since
+	r.Unclaimed = &form.Unclaimed{Reason: messaging.BrokenOff, Session: session, Since: at}
+}
+
+// lookedAt records that a session that does not have the message looked at it.
+func (r *record) lookedAt(session string, at time.Time) {
+	r.Looked = append(slices.DeleteFunc(r.Looked, func(l form.Look) bool { return l.Session == session }), form.Look{Session: session, At: at.UTC()})
 }
 
 // arrived is when the message reached its receiver: its receipt, or the last
@@ -71,7 +93,7 @@ func (r *record) arrived() time.Time {
 	return r.CreatedAt
 }
 
-func (r *record) ended() bool { return !slices.Contains(unhandled, r.State) }
+func (r *record) ended() bool { return r.State != StateUnread }
 
 func rowOf(r record) Row {
 	// Every JSON form writes its times in UTC; steps stored before that
@@ -82,6 +104,13 @@ func rowOf(r record) Row {
 		steps[i] = s
 	}
 	r.Steps = steps
+	r.State = r.Shown()
+	switch { // the one it was with, else the one it is for
+	case r.Unclaimed != nil:
+		r.Session = r.Unclaimed.Session
+	case r.State == StateUnread:
+		r.Session = r.Target.Session
+	}
 	return Row{Message: r.Message, Status: r.Status, From: form.FromText(r.Message), To: form.ToText(r.Message),
 		Text: form.OneLine(r.Body)}
 }
@@ -101,7 +130,7 @@ func listRow(r record) Row {
 // session's as a peer request unless the receiver's peer_messages says data.
 func (m *Module) handling(msg Message, folder string) (how, task string) {
 	switch msg.Source.Type {
-	case SourceSession:
+	case SourceSession, SourceFolder:
 		if messaging.DataFor(m.c.Settings(), folder) {
 			return extension.HandlingData, ""
 		}
@@ -123,13 +152,6 @@ func (m *Module) handling(msg Message, folder string) (how, task string) {
 		}
 	}
 	return extension.HandlingData, ""
-}
-
-// closesWhenHad says whether the message is done once a session of folder
-// it is for has it whole: a reply, and a message that is data.
-func (m *Module) closesWhenHad(msg Message, folder string) bool {
-	how, _ := m.handling(msg, folder)
-	return msg.Kind == KindReply || how == extension.HandlingData
 }
 
 // present is how a message is brought into a session of folder in

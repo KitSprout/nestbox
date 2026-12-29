@@ -493,6 +493,11 @@
         }
       ]
     },
+    "extension_people": {
+      "added": true,
+      "before": 0,
+      "after": 0
+    },
     "folders_host_names": {
       "before": 1,
       "after": 1,
@@ -561,7 +566,27 @@
         "steps": "'[{\"at\":\"2026-12-27T15:59:55.349963Z\",\"what\":\"written\",\"by\":\"studio/web/1\",\"state\":\"unread\"}]'",
         "target_removed": "0",
         "unread_since": "1798387195349"
-      }
+      },
+      "becomes": {
+        "answered": "0",
+        "ended_at": "0",
+        "looked": "''",
+        "remote": "''",
+        "session": "''",
+        "unclaimed": "''",
+        "unclaimed_session": "''",
+        "unclaimed_since": "0"
+      },
+      "gone": [
+        "claimed_at",
+        "claimed_by",
+        "read_by"
+      ]
+    },
+    "inbox_items": {
+      "added": true,
+      "before": 0,
+      "after": 0
     },
     "inbox_messages": {
       "before": 16,
@@ -587,6 +612,13 @@
         "target_folder": "''",
         "target_session": "''",
         "target_type": "'extension'"
+      },
+      "becomes": {
+        "group_name": "''",
+        "handling": "''",
+        "organization": "''",
+        "sender": "''",
+        "via": "''"
       }
     },
     "inbox_progress": {
@@ -602,6 +634,10 @@
         "receiver": "'extension:relay'",
         "result": "'not now'",
         "tries": "1"
+      },
+      "becomes": {
+        "one_line": "0",
+        "opened": "0"
       }
     },
     "inbox_subscriptions": {
@@ -613,6 +649,11 @@
         "pos": "1",
         "session": "'cse_fake36469_1798387144842183000'"
       }
+    },
+    "inbox_told": {
+      "added": true,
+      "before": 0,
+      "after": 0
     },
     "launch_files": {
       "before": 11,

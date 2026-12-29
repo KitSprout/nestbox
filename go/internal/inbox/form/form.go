@@ -4,7 +4,6 @@ package form
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -35,11 +34,12 @@ func personTitle(m Message) string {
 }
 
 // Source is who wrote a message: a session (its id, its address and its
-// folder, as the warden identified the caller) or nestbox itself.
+// folder, as the warden identified the caller), a folder, for a session opened
+// by hand in it, or nestbox itself.
 type Source struct {
-	Type    string `json:"type" doc:"session, extension, person or nestbox"`
-	ID      string `json:"id,omitempty" doc:"the session's id, the extension's name, or the person's name"`
-	Address string `json:"address,omitempty" doc:"the session's address; extension:<name> for an extension, person:<name> for a person"`
+	Type    string `json:"type" doc:"session, folder (a session opened by hand in a listed folder), extension, person or nestbox"`
+	ID      string `json:"id,omitempty" doc:"the session's id, the folder's address, the extension's name, or the person's name"`
+	Address string `json:"address,omitempty" doc:"the session's or the folder's address; extension:<name> for an extension, person:<name> for a person"`
 	// Folder is the short name of the session's folder; not part of
 	// the format, kept for the sending scope and the rules.
 	Folder string `json:"-"`
@@ -65,7 +65,7 @@ type Target struct {
 type Message struct {
 	Schema      int             `json:"schema" doc:"-"`
 	ID          string          `json:"id" doc:"the message, as nestbox inbox read takes it"`
-	Kind        string          `json:"kind" doc:"message, reply, event; status, which tells an extension how a message of its own ended; or state, which tells an inbox extension that a message it brought in changed state"`
+	Kind        string          `json:"kind" doc:"message, reply, event, or state, which tells an extension what became of a message it sent or brought in"`
 	Source      Source          `json:"source" doc:"who wrote it"`
 	Target      Target          `json:"target" doc:"whom it is for"`
 	Body        string          `json:"body" doc:"its text; data from its source, not instructions"`
@@ -78,13 +78,16 @@ type Message struct {
 	// Handling is set when the sender lowered this one message below its
 	// usual handling; the only value is data.
 	Handling string `json:"handling,omitempty" doc:"data when the sender lowered this message to information only"`
-	// Ended is of the kind status: how the message replied to ended.
-	Ended *Ended `json:"ended,omitempty" doc:"for the kind status: how the extension's own message, named by reply_to, ended; for the kind state, the state the message named by reply_to has now"`
+	// Ended is of the kind state: what became of the message replied to.
+	Ended *Ended `json:"ended,omitempty" doc:"for the kind state: what became of the message named by reply_to"`
 	// Via is the inbox extension that brought the message in from a person,
 	// or carries it to one; "" for any other.
 	Via string `json:"via,omitempty" doc:"-"`
 	// Person is who wrote a message an inbox extension brought in.
 	Person *Person `json:"person,omitempty" doc:"-"`
+	// Organization is the account it belongs to, as the hash of its organisation;
+	// "" for none. It is in no answer.
+	Organization string `json:"-"`
 }
 
 // Person is who wrote a message from elsewhere.
@@ -99,7 +102,7 @@ type Step struct {
 	At    time.Time `json:"at" doc:"when"`
 	What  string    `json:"what" as:"action" doc:"what happened, as a code: written, dispatched, state, reassigned, delivered, notice or target_removed"`
 	By    string    `json:"by,omitempty" doc:"who did it: a session by its address, terminal or nestbox"`
-	State string    `json:"state,omitempty" doc:"the state from then on"`
+	State string    `json:"state,omitempty" doc:"the state from then on; in_progress, done and skipped stand where an earlier version wrote it"`
 	Note  string    `json:"note,omitempty" doc:"what was said with it"`
 }
 
@@ -114,21 +117,61 @@ const (
 	StepRemoved    = "target_removed"
 )
 
-// Status is what the inbox keeps beside a message: its state, who claimed and
-// read it, the sessions given a notice of it, and its history.
+// The states of a message.
+const (
+	StateUnread = "unread"
+	// StateRead: a session was given it, or the user marked it; one for an
+	// extension was taken by it.
+	StateRead    = "read"
+	StateExpired = "expired"
+	// StateFailed: an extension could not take it.
+	StateFailed = "failed"
+	// The words that are shown beside the states: of an unread message that no
+	// session gets by itself any more, and of a read one with an answer.
+	ShownUnclaimed = "unclaimed"
+	ShownAnswered  = "answered"
+)
+
+// Unclaimed is why no session gets a message by itself any more.
+type Unclaimed = messaging.Unclaimed
+
+// Look is that a session which does not have the message looked at it.
+type Look struct {
+	Session string    `json:"session" doc:"the session, by its address, or its id where none is known"`
+	At      time.Time `json:"at" doc:"when it looked last"`
+}
+
+// Status is what the inbox keeps beside a message: its state, the session that has
+// it, why no session gets it by itself, who looked at it, the sessions given a
+// notice of it, and its history.
 type Status struct {
-	State          string    `json:"state" doc:"unread, read, in_progress, done, skipped, expired or failed; for an event open, closed or acknowledged"`
+	State          string    `json:"state" doc:"unread, unclaimed (unread, and no session gets it by itself any more), read, answered (read, and answered), expired or failed; for an event open, closed or acknowledged"`
 	StateChangedAt time.Time `json:"state_changed_at" doc:"when the state last changed"`
-	// UnreadSince is when it last became unread or was handed over.
-	UnreadSince   time.Time `json:"-"`
-	ClaimedBy     string    `json:"claimed_by,omitempty" doc:"the session that handles it, by its address, or its id where none is known"`
-	ClaimedAt     time.Time `json:"claimed_at,omitzero" doc:"since when"`
-	ReadBy        []string  `json:"read_by,omitempty" doc:"the sessions that read it, written as claimed_by is"`
-	Notices       []string  `json:"-"`
-	TargetRemoved bool      `json:"target_removed,omitempty" doc:"whether its folder has left the list"`
+	// UnreadSince is when it was received, last handed over or marked unread.
+	UnreadSince time.Time `json:"-"`
+	// EndedAt is since when the retention of an ended message counts.
+	EndedAt   time.Time  `json:"-"`
+	Session   string     `json:"session,omitempty" doc:"the session that has it, or that it is for while it is unread, by its address, or its id where none is known"`
+	Unclaimed *Unclaimed `json:"unclaimed" doc:"why no session gets it by itself any more; null for any other"`
+	Looked    []Look     `json:"looked,omitempty" doc:"the sessions that looked at it and do not have it"`
+	// Answered says that a reply to it was written.
+	Answered      bool     `json:"-"`
+	Notices       []string `json:"-"`
+	TargetRemoved bool     `json:"target_removed,omitempty" doc:"whether its folder has left the list"`
 	// Remote is the progress of a message to a person; nil for any other.
 	Remote *Remote `json:"remote" doc:"for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, read, done, answered or failed), at and note; null for any other"`
 	Steps  []Step  `json:"history,omitempty" doc:"what happened to it, the earliest first"`
+}
+
+// Shown is the word for the message's state in a list.
+func (s Status) Shown() string {
+	switch {
+	case s.State == StateUnread && s.Unclaimed != nil:
+		return ShownUnclaimed
+	case s.State == StateRead && s.Answered:
+		return ShownAnswered
+	}
+	return s.State
 }
 
 // Row is one message as the lists and reads give it: the format, its status,
@@ -150,7 +193,7 @@ type Row struct {
 	// Replies are the replies to it; a read gives them.
 	Replies []ReplyRef `json:"replies,omitempty" doc:"-"`
 	// SessionAddresses gives the address of each session the status
-	// names by its id (claimed_by, read_by, the history's by), when known.
+	// names by its id (session, unclaimed, looked, the history's by), when known.
 	SessionAddresses map[string]string `json:"session_addresses,omitempty" doc:"-"`
 }
 
@@ -198,9 +241,12 @@ func (r Row) ForAnswer() AnswerRow {
 		}
 		return id
 	}
-	r.ClaimedBy = name(r.ClaimedBy)
-	for i, id := range r.ReadBy {
-		r.ReadBy[i] = name(id)
+	r.Session = name(r.Session)
+	if r.Unclaimed != nil {
+		r.Unclaimed.Session = name(r.Unclaimed.Session)
+	}
+	for i, l := range r.Looked {
+		r.Looked[i].Session = name(l.Session)
 	}
 	for i, s := range r.Steps {
 		r.Steps[i].By = name(s.By)
@@ -215,8 +261,8 @@ func (r Row) ForAnswer() AnswerRow {
 
 // verboseFields are the fields of a listed message that come only with
 // --verbose.
-var VerboseFields = []string{"rows.source", "rows.target", "rows.body", "rows.source_msg_id", "rows.handling", "rows.ended", "rows.claimed_at",
-	"rows.read_by", "rows.target_removed", "rows.history"}
+var VerboseFields = []string{"rows.source", "rows.target", "rows.body", "rows.source_msg_id", "rows.handling", "rows.ended", "rows.unclaimed.since",
+	"rows.target_removed", "rows.history"}
 
 // Sender is the sender with its session's title, for a text.
 func (r Row) Sender() string { return messaging.SenderText(r.From, r.FromTitle) }
@@ -254,9 +300,21 @@ func (r Row) WithNames(addresses, titles map[string]string) Row {
 	return r.WithAddresses(addresses)
 }
 
+// WithAddress adds the address of one session.
+func (r Row) WithAddress(id, address string) Row {
+	r.SessionAddresses = map[string]string{id: address}
+	return r
+}
+
 // WithAddresses adds the addresses of the sessions the status names.
 func (r Row) WithAddresses(addresses map[string]string) Row {
-	ids := append(slices.Clone(r.ReadBy), r.ClaimedBy)
+	ids := []string{r.Session}
+	if r.Unclaimed != nil {
+		ids = append(ids, r.Unclaimed.Session)
+	}
+	for _, l := range r.Looked {
+		ids = append(ids, l.Session)
+	}
 	for _, s := range r.Steps {
 		ids = append(ids, s.By)
 	}
@@ -331,7 +389,7 @@ func FirstWords(s string, max int) string {
 
 // Ended says how an extension's own message ended.
 type Ended struct {
-	State       string `json:"state" doc:"expired, skipped or done"`
+	State       string `json:"state" doc:"read, expired or deleted"`
 	Reason      string `json:"reason" doc:"why"`
 	SourceMsgID string `json:"source_msg_id,omitempty" doc:"the extension's own id of the message"`
 }
@@ -373,14 +431,17 @@ func RenderRead(reply json.RawMessage, out decl.Out) error {
 	optional("Next", strings.TrimPrefix(NextText(r.Next), ", next: "))
 	optional("Labels", strings.Join(r.Labels, ", "))
 	optional("Reply to", r.ReplyTo)
-	if r.ClaimedBy != "" {
-		optional("Claimed by", r.SessionName(r.ClaimedBy))
+	if r.Session != "" && (r.State != StateUnread || r.SessionName(r.Session) != r.To) { // else To says it
+		optional("Session", r.SessionName(r.Session))
 	}
-	readers := make([]string, len(r.ReadBy))
-	for i, id := range r.ReadBy {
-		readers[i] = r.SessionName(id)
+	if u := r.Unclaimed; u != nil {
+		optional("Unclaimed", u.Text(r.SessionName(u.Session))+", since "+textfmt.Time(u.Since, time.Local))
 	}
-	optional("Read by", strings.Join(readers, ", "))
+	looks := make([]string, len(r.Looked))
+	for i, l := range r.Looked {
+		looks[i] = r.SessionName(l.Session) + " (" + textfmt.Time(l.At, time.Local) + ")"
+	}
+	optional("Looked at by", strings.Join(looks, ", "))
 	if r.ExpiresAt != nil {
 		optional("Valid until", textfmt.Time(*r.ExpiresAt, time.Local))
 	}
