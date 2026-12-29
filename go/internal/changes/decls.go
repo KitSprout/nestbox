@@ -113,7 +113,7 @@ var tools = []decl.Tool{
 	{Name: ToolShow, Op: OpShow, Command: "settings", Confirm: decl.NoConfirm, Group: "settings",
 		Description: "Show nestbox settings, start options and Claude Code settings by file, or the settings in effect.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string","description":"The folder to show, entry for the entry; without it the host's settings and a row for each folder, or with effective the entry's."},` +
-			`"effective":{"type":"boolean","description":"The settings in effect, combined."}}}`)},
+			`"effective":{"type":"boolean","description":"The settings in effect, combined."},"verbose":{"type":"boolean","description":"List every key, those at their default too."}}}`)},
 }
 
 var commands = []decl.Command{
@@ -121,19 +121,21 @@ var commands = []decl.Command{
 		Examples: []decl.Example{
 			{Line: "nestbox settings", Doc: "See the host's settings and what is in effect in each folder.", Output: "settings"},
 			{Line: "nestbox settings --folder journal", Doc: "See one folder's settings and where each value comes from.", Output: "settings-folder"},
+			{Line: "nestbox settings -v", Doc: "List every setting of the host with its default."},
 			{Line: "nestbox settings --folder journal --effective", Doc: "List every key and rule in effect with the file it is in."},
 		},
 		Details: "LEVEL names the place of a value: `user`, `shared` (the folder's `.claude/settings.json`), `local` (its " +
 			"`.claude/settings.local.json`), `service` (the file nestbox gives the service), `managed`, or `folder` " +
 			"for nestbox's own setting of the folder. `-` is the default.",
-		Synopsis: "nestbox settings [--folder <name>] [--effective]", Kind: decl.CommandQuery,
+		Synopsis: "nestbox settings [--folder <name>] [--effective] [-v]", Kind: decl.CommandQuery,
 		Op: OpShow, Group: "settings", Render: view.Render,
 		Help: "Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, " +
 			"sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, " +
-			"--effective every key and rule in effect with its file.",
+			"--effective every key and rule in effect with its file, -v every key, those at their default too.",
 		Flags: []decl.Flag{{Name: "folder", Value: "name",
 			Doc: "the folder to show (entry for the entry); every folder when left out"},
-			{Name: "effective", Doc: "the settings in effect, combined"}}},
+			{Name: "effective", Doc: "the settings in effect, combined"},
+			{Name: "v", Short: true, Field: "verbose", Doc: "every key, those at their default too; with --json every field"}}},
 	{Name: "settings set", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "change settings, in a menu or by key", NoFields: true, Cancelled: "Not set.",
 		Examples: []decl.Example{
 			{Line: "nestbox settings set", Doc: "See and change every setting in a menu."},

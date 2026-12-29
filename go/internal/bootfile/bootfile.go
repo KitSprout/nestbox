@@ -177,6 +177,7 @@ func (m *Module) Start(c core.Core) error {
 		}
 	}
 	c.Contribute(core.StatusPart(m.statusPart))
+	c.Contribute(core.BootReader(m.starts))
 	m.tick()
 	return nil
 }
@@ -388,11 +389,48 @@ func (m *Module) startsAt(results []fileResult) (when, todo string) {
 		if r.Outcome == outcomeOtherInstall {
 			return "", ""
 		}
-		if r.Boot && r.State == sysservice.Match {
+		if r.Boot && (r.State == sysservice.Match || r.State == sysservice.Outdated) { // the one before starts nestbox too
 			return "boot", ""
 		}
 	}
 	return "none", "nestbox autostart on"
+}
+
+// lookTimeout bounds the look at the system service that a query waits for.
+const lookTimeout = 5 * time.Second
+
+// starts looks now whether nestbox starts with the host, putting nothing back: "on",
+// "off", or "unknown" where that cannot be told, as beside another install's system
+// service.
+func (m *Module) starts(answer func(string)) {
+	if m.chk == nil {
+		answer("unknown")
+		return
+	}
+	if _, own := m.chk.StartsAtBoot(); !own {
+		answer("on")
+		return
+	}
+	spec, rec, ok := m.recorded()
+	if !ok {
+		answer("unknown")
+		return
+	}
+	core.Go(m.c, "boot_file_look", lookTimeout, struct{}{}, func(ctx context.Context, _ struct{}) (string, error) {
+		other, err := m.chk.OtherInstall(ctx)
+		if err != nil || other != nil {
+			return "", err
+		}
+		findings, err := m.chk.Check(spec, rec)
+		var results []fileResult
+		for _, f := range findings {
+			results = append(results, fileResult{Boot: !f.File.Restorable, State: f.State})
+		}
+		when, _ := m.startsAt(results)
+		return when, err
+	}, func(when string, err error) {
+		answer(map[bool]string{true: "unknown", false: map[string]string{"boot": "on", "none": "off"}[when]}[err != nil || when == ""])
+	})
 }
 
 // Wordings of a file that could not be put back: install puts back the

@@ -20,27 +20,39 @@ func isOwnAllow(x ShownSetting) bool {
 	return strings.HasPrefix(text, toolPrefix)
 }
 
-// renderOverview prints the settings with no folder named: the host's
-// keys (the fixed ones, then any other not at its default), then a row of
-// values in effect per folder, then where to look further.
-func renderOverview(s *Shown, out decl.Out) {
+// printWarnings prints the conditions that a screen states first, and after those of
+// rules that name no tool how they are corrected.
+func printWarnings(s *Shown, out decl.Out) {
 	for _, w := range s.Warnings {
 		out.Notice("warning: " + w)
 	}
+	if slices.ContainsFunc(s.Warnings, func(w string) bool { return strings.Contains(w, noSuchTool) }) {
+		out.Notice(howToCorrect)
+	}
+}
+
+// renderOverview prints the settings with no folder named: the host's
+// keys (those it always shows, then any other not at its default, or every one with
+// its default where the full text is asked for), then a row of values in effect per
+// folder, then where to look further.
+func renderOverview(s *Shown, out decl.Out) {
+	printWarnings(s, out)
 	var rows [][2]string
-	byKey := map[string]NestboxValue{}
+	left := 0
 	for _, v := range s.Nestbox {
-		byKey[v.Key] = v
-	}
-	for _, k := range hostKeys {
-		if v, ok := byKey[k]; ok {
-			rows = append(rows, [2]string{k, "= " + noted(v)})
+		if shown := v.Set || v.Key == KeyAutostart || slices.Contains(hostKeys, v.Key); !shown && !s.Verbose {
+			left++
+			continue
 		}
-	}
-	for _, v := range s.Nestbox {
-		if v.Set && !slices.Contains(hostKeys, v.Key) {
-			rows = append(rows, [2]string{v.Key, "= " + noted(v)})
+		text := noted(v)
+		switch {
+		case !s.Verbose || v.Default == "":
+		case v.Set:
+			text += " (default " + values.Listed(v.Default) + ")"
+		default:
+			text += " (default)"
 		}
+		rows = append(rows, [2]string{v.Key, "= " + text})
 	}
 	out.Entries(0, rows)
 	out.Blank()
@@ -53,6 +65,10 @@ func renderOverview(s *Shown, out decl.Out) {
 	// the subscription gives way first in a narrow window.
 	out.GridText([]string{"FOLDER", "PERMISSION MODE", "SANDBOX", "MODEL", "SUBSCRIBE", "MESSAGING", "INBOUND"},
 		cells, []int{0, 1, 3}, []int{4})
+	if left > 0 {
+		out.Do(decl.Hint{Text: strconv.Itoa(left) + " other " + values.Plural(left, "key is at its default", "keys are at their default") + "; run {do} to list " +
+			values.Plural(left, "it", "them") + ".", Command: "settings", Args: []decl.HintArg{{Name: "verbose", Flag: true}}})
+	}
 	out.Do(decl.Hint{Text: "Run {do} for one folder, 'nestbox settings keys' for every key.", Command: "settings",
 		Args: []decl.HintArg{{Name: "folder", Value: "<name>", Flag: true}}})
 }
@@ -60,6 +76,9 @@ func renderOverview(s *Shown, out decl.Out) {
 // noted is a value as the overview lists it, with the note of a value that
 // does not take effect.
 func noted(v NestboxValue) string {
+	if v.Command != "" {
+		return values.Listed(v.Value) + " (" + v.Command + ")"
+	}
 	if v.Note != "" {
 		return values.Listed(v.Value) + " (" + v.Note + ")"
 	}
@@ -70,9 +89,7 @@ func noted(v NestboxValue) string {
 // (name, path, Claude Code version), a row per key with its value in effect
 // and level, the lines that apply only now, and where to look further.
 func renderFolder(s *Shown, out decl.Out) {
-	for _, w := range s.Warnings {
-		out.Notice("warning: " + w)
-	}
+	printWarnings(s, out)
 	head := []string{s.Folder}
 	if s.Path != "" {
 		head = append(head, values.Home(s.Path))
@@ -93,7 +110,7 @@ func renderFolder(s *Shown, out decl.Out) {
 	// The key is typed back whole; a long value gives way first.
 	out.GridText([]string{"KEY", "VALUE", "LEVEL"}, cells, []int{0}, []int{1})
 	var lines []string
-	if r := s.Running; r != nil && r.UntilRestart != nil {
+	if r := s.Running; r != nil && r.PendingRestart && r.NewOptions && r.UntilRestart != nil {
 		now := "none"
 		if len(*r.UntilRestart) > 0 {
 			now = strings.Join(*r.UntilRestart, " ")

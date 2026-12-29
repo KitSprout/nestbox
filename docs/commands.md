@@ -1090,9 +1090,9 @@ $ nestbox sessions history studio/web/3 --since 1d
 
 nestbox settings, start options and Claude Code settings.
 
-### `nestbox settings [--folder <name>] [--effective]`
+### `nestbox settings [--folder <name>] [--effective] [-v]`
 
-Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, --effective every key and rule in effect with its file.
+Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, --effective every key and rule in effect with its file, -v every key, those at their default too.
 
 LEVEL names the place of a value: `user`, `shared` (the folder's `.claude/settings.json`), `local` (its `.claude/settings.local.json`), `service` (the file nestbox gives the service), `managed`, or `folder` for nestbox's own setting of the folder. `-` is the default.
 
@@ -1102,6 +1102,7 @@ Kind: query.
 | --- | --- |
 | `--folder <name>` | the folder to show (entry for the entry); every folder when left out |
 | `--effective` | the settings in effect, combined |
+| `-v, --verbose` | every key, those at their default too; with --json every field |
 
 ```console
 # See the host's settings and what is in effect in each folder.
@@ -1113,11 +1114,13 @@ backup.destination  = -
 usage.record        = true
 protect.files       = true
 plugin.by_hand      = off
+autostart           = on (nestbox autostart)
 
 FOLDER   PERMISSION MODE  SANDBOX  MODEL   SUBSCRIBE  MESSAGING  INBOUND
 entry    default          off      opus    -          host       -
 journal  acceptEdits      off      sonnet  messages   folder     -
 
+56 other keys are at their default; run 'nestbox settings -v' to list them.
 Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.
 
 # See one folder's settings and where each value comes from.
@@ -1143,6 +1146,9 @@ folder.peer_messages     request        -
 
 8 other keys; run 'nestbox settings --folder journal --effective' to list every key and rule with
   its file.
+
+# List every setting of the host with its default.
+$ nestbox settings -v
 
 # List every key and rule in effect with the file it is in.
 $ nestbox settings --folder journal --effective

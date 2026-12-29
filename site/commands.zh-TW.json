@@ -908,8 +908,8 @@
     "to": "Nestbox 設定、啟動選項與 Claude Code 設定。"
   },
   "settings/help": {
-    "en": "Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, --effective every key and rule in effect with its file.",
-    "to": "顯示主機的 Nestbox 設定，以及每個資料夾實際生效的權限模式、沙箱、模型與訊息設定；--folder 顯示一個資料夾的設定與每個值來自哪一層，--effective 顯示所有生效的設定與規則，以及所在的檔案。"
+    "en": "Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, --effective every key and rule in effect with its file, -v every key, those at their default too.",
+    "to": "顯示主機的 Nestbox 設定，以及每個資料夾實際生效的權限模式、沙箱、模型與訊息設定；--folder 顯示一個資料夾的設定與每個值來自哪一層，--effective 顯示所有生效的設定與規則，以及所在的檔案；-v 會列出每個設定鍵，包括維持預設值的。"
   },
   "settings/details/1": {
     "en": "LEVEL names the place of a value: `user`, `shared` (the folder's `.claude/settings.json`), `local` (its `.claude/settings.local.json`), `service` (the file nestbox gives the service), `managed`, or `folder` for nestbox's own setting of the folder. `-` is the default.",
@@ -923,6 +923,10 @@
     "en": "the settings in effect, combined",
     "to": "合併後實際生效的設定"
   },
+  "settings/options/-v, --verbose": {
+    "en": "every key, those at their default too; with --json every field",
+    "to": "每個設定鍵，包括維持預設值的；搭配 --json 時給出每個欄位"
+  },
   "settings/examples/1": {
     "en": "See the host's settings and what is in effect in each folder.",
     "to": "查看主機的設定，以及每個資料夾實際生效的設定。"
@@ -932,6 +936,10 @@
     "to": "查看一個資料夾的設定，以及每個值的來源。"
   },
   "settings/examples/3": {
+    "en": "List every setting of the host with its default.",
+    "to": "列出主機的每個設定與其預設值。"
+  },
+  "settings/examples/4": {
     "en": "List every key and rule in effect with the file it is in.",
     "to": "列出所有生效的設定與規則，以及所在的檔案。"
   },

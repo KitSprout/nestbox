@@ -149,8 +149,8 @@ func TestUnreadableManagedSettingsShowTheManagedLevelUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(laid)
-	for _, want := range []string{`"mode":null`, `"in_effect":null`, `"can_bypass_confirmation":null`, `"not_read":["in_effect","can_bypass_confirmation"]`,
-		`"not_read":["mode","mode_source","mode_file","managed_level"]`} {
+	for _, want := range []string{`"mode":null`, `"in_effect":null`, `"not_read":["in_effect"]`, `/managed-settings.d"]`,
+		`"not_read":["mode","mode_source","mode_file"]`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("the answer lacks %s:\n%s", want, b)
 		}
@@ -382,10 +382,11 @@ func TestWithNoFolderNamedTheCommandShowsTheHostsKeysAndEachFoldersValuesInEffec
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.json"), `{"sandbox":{"enabled":true},"model":"opus"}`)
 	s := w.show(coretest.Terminal(), view.ShowArgs{})
 	text := renderSettings(t, s)
-	want := "update.claude  = auto\nplugin.by_hand  = off\nusage.interval  = 2d\n\n" +
+	want := "update.claude  = auto\nplugin.by_hand  = off\nautostart  = unknown (nestbox autostart)\nusage.interval  = 2d\n\n" +
 		"FOLDER  PERMISSION MODE  SANDBOX  MODEL  SUBSCRIBE  MESSAGING  INBOUND\n" +
 		"entry  default  off  claude-sonnet-5-5  -  host  hold\n" +
 		"web  default  on  opus  -  host  hold\n\n" +
+		"11 other keys are at their default; run 'nestbox settings -v' to list them.\n" +
 		"Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.\n"
 	if text != want {
 		t.Errorf("the text is\n%s\nwant\n%s", text, want)
@@ -467,6 +468,7 @@ func TestTheFolderScreenShowsKeysOfTheKnownKindsAndCountsTheOthersInItsHint(t *t
 // beforeHint is a screen without its last line, which names the command or the
 // tool to go on with.
 func beforeHint(s string) string {
+	s, _, _ = strings.Cut(s, " other keys are at their default;")
 	s, _, _ = strings.Cut(s, "\n\nRun ")
 	s, _, _ = strings.Cut(s, "\n\nUse ")
 	return s

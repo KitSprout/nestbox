@@ -556,3 +556,36 @@ func eventCode(t *testing.T) *events.Code {
 	t.Fatal("no event")
 	return nil
 }
+
+// Whether nestbox starts with the host is looked at when it is asked: what was turned on
+// or off since the last check counts, and nothing is put back for it.
+func TestTheStartAtBootIsReadWhenItIsAsked(t *testing.T) {
+	agent := sysservice.File{Path: unit, Content: []byte("u"), Restorable: true}
+	daemon := sysservice.File{Path: "/d/nestbox.boot.plist", Content: []byte("d")}
+	for name, c := range map[string]struct {
+		record bool
+		set    func(*fakeChecker)
+		want   string
+	}{
+		"with the system service":        {true, func(*fakeChecker) {}, "on"},
+		"an administrator has to act":    {true, func(f *fakeChecker) { f.todo = "sudo loginctl enable-linger u" }, "off"},
+		"its own service is there":       {true, func(f *fakeChecker) { f.boot = true }, "on"},
+		"of an earlier version":          {true, func(f *fakeChecker) { f.boot, f.states[daemon.Path] = true, sysservice.Outdated }, "on"},
+		"its own service is gone":        {true, func(f *fakeChecker) { f.boot, f.states[daemon.Path] = true, sysservice.Missing }, "off"},
+		"the name is another install's":  {true, func(f *fakeChecker) { f.other = &sysservice.OtherInstall{Name: "nestbox.service"} }, "unknown"},
+		"install recorded nothing of it": {false, func(*fakeChecker) {}, "unknown"},
+	} {
+		r := newRig(t, c.record, agent, daemon)
+		r.h.Settle()
+		r.chk.mu.Lock()
+		c.set(r.chk)
+		r.chk.restored = nil
+		r.chk.mu.Unlock()
+		got, n := "", 0
+		core.WithBoot(r.in.c, func(s string) { got = s; n++ })
+		r.h.Settle()
+		if got != c.want || n != 1 || len(r.chk.restored) != 0 || len(r.open()) != 0 {
+			t.Errorf("%s: %q, %d answers, put back %q", name, got, n, r.chk.restored)
+		}
+	}
+}

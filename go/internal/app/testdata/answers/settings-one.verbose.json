@@ -42,6 +42,9 @@
   ],
   "no_effect": [],
   "folders": [],
+  "warnings": [
+    "web restarts when idle"
+  ],
   "claude_code": {
     "claude_version": "2.1.352",
     "path": "/Users/you/git/web",
@@ -113,9 +116,6 @@
       }
     ],
     "other_keys": 2,
-    "warnings": [
-      "web restarts when idle"
-    ],
     "denied_tools": [],
     "notes": [],
     "restart": {
@@ -147,7 +147,6 @@
       "mode_source": null,
       "mode_file": null,
       "ignored_mode": null,
-      "managed_level": "unknown",
       "unread_files": [],
       "sandbox": {
         "in_effect": null,
@@ -158,11 +157,11 @@
           "can_bypass_confirmation"
         ]
       },
+      "checked_with": "2.1.355",
       "not_read": [
         "mode",
         "mode_source",
-        "mode_file",
-        "managed_level"
+        "mode_file"
       ]
     },
     "files": [
