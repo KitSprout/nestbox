@@ -59,8 +59,7 @@ func (m *Module) listOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	call.Later()
-	core.WithLogin(m.c, func() { m.list(call, a) })
+	core.WithLogin(m.c, call, func() { m.list(call, a) })
 }
 
 func (m *Module) list(call *core.Call, a ListArgs) {
@@ -271,8 +270,7 @@ func (m *Module) readOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	call.Later()
-	core.WithLogin(m.c, func() { m.readKnown(call, a) })
+	core.WithLogin(m.c, call, func() { m.readKnown(call, a) })
 }
 
 // readKnown reads the message once the account in use is known.
@@ -349,8 +347,7 @@ func (m *Module) markOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	call.Later()
-	core.WithLogin(m.c, func() { m.mark(call, a) })
+	core.WithLogin(m.c, call, func() { m.mark(call, a) })
 }
 
 func (m *Module) mark(call *core.Call, a MarkArgs) {
@@ -402,8 +399,7 @@ func (m *Module) claimOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	call.Later()
-	core.WithLogin(m.c, func() { m.claim(call, a) })
+	core.WithLogin(m.c, call, func() { m.claim(call, a) })
 }
 
 func (m *Module) claim(call *core.Call, a IDArgs) {
@@ -443,8 +439,7 @@ func (m *Module) reassignOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	call.Later()
-	core.WithLogin(m.c, func() { m.reassign(call, a) })
+	core.WithLogin(m.c, call, func() { m.reassign(call, a) })
 }
 
 func (m *Module) reassign(call *core.Call, a ReassignArgs) {
