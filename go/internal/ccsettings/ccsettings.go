@@ -570,6 +570,32 @@ func Revert(c Content, r Record) (Reversal, error) {
 	return Reversal{Write: w, Changed: !present.Equal(r.Written), Present: present}, nil
 }
 
+// Did are those of the items given to a write that it did add to the list, or take
+// out of it: the others were there before it already, or were not.
+func (r Record) Did(add bool, given []json.RawMessage) []json.RawMessage {
+	with, without := r.Before, r.Written
+	if add {
+		with, without = without, with
+	}
+	return slices.DeleteFunc(slices.Clone(given), func(it json.RawMessage) bool { return !containsItem(with, it) || containsItem(without, it) })
+}
+
+// RevertItems plans taking back what a recorded write did to a list, and nothing else:
+// the items it added are dropped, or add is set and those it dropped come back. Where
+// the list is as the write left it, the value before is written back, so that each item
+// has its place again and a list that was not there goes.
+func RevertItems(c Content, r Record, add bool, items []json.RawMessage) (Write, error) {
+	op := map[bool]Op{true: OpAddItem, false: OpRemoveItem}[add]
+	rev, err := Revert(c, r)
+	if err != nil && !errors.Is(err, ErrNoChange) {
+		return Write{}, err
+	}
+	if err != nil || rev.Changed {
+		return Plan(c, Change{Path: r.Path, Op: op, Items: items})
+	}
+	return rev.Write, nil
+}
+
 // Blocked returns the entry of a blacklist of key paths that covers p: the
 // entry itself, a key above it, or a key below it (writing a key would
 // replace what is below it). Quotes round a name count for nothing here.

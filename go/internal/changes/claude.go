@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/changes/stored"
 	"nestbox/internal/changes/values"
@@ -213,8 +215,18 @@ func (m *Module) planClaudeRevert(cc stored.Claude) (change.Plan, error) {
 	if err != nil {
 		return change.Plan{}, change.Refuse("settings_file_unwritable", fmt.Sprintf("%s cannot be read: %v", f.Path, err))
 	}
-	rev, err := ccsettings.Revert(content, rec)
+	var rev ccsettings.Reversal
+	add := len(cc.Add) > 0
+	items := append(slices.Clip(cc.Add), cc.Drop...)
+	if len(items) > 0 {
+		rev.Write, err = ccsettings.RevertItems(content, rec, add, items)
+	} else {
+		rev, err = ccsettings.Revert(content, rec)
+	}
 	if err != nil {
+		if text := wording.NoItem(cc); text != "" && errors.Is(err, ccsettings.ErrNoChange) {
+			return change.Plan{}, stored.Usage(text + "; there is nothing to undo.")
+		}
 		if errors.Is(err, ccsettings.ErrNoChange) {
 			return change.Plan{}, stored.Usage(fmt.Sprintf("%s in %s has the value before already.", rec.Path, rec.File))
 		}
@@ -230,6 +242,10 @@ func (m *Module) planClaudeRevert(cc stored.Claude) (change.Plan, error) {
 			others = more
 		}
 	}
+	if by := map[bool]ccsettings.Op{true: ccsettings.OpAddItem, false: ccsettings.OpRemoveItem}[add]; len(items) > 0 && rev.Write.Op != by {
+		// The value before is written back whole, which is said by the items all the same.
+		rev.Write.Op, rev.Write.Value, rev.Write.Items = by, nil, items
+	}
 	in := "in " + values.Home(rec.File)
 	if cc.Target != "" {
 		in = wording.In(cc, others)
@@ -238,6 +254,15 @@ func (m *Module) planClaudeRevert(cc stored.Claude) (change.Plan, error) {
 	p := change.Plan{Target: rec.File, What: what, Diff: rev.Write.Diff,
 		Sentence: wording.RevertSummary(key, in, rec.Before, rev.Changed), Lines: wording.Rows(cc, rev.Write, others, ""),
 		NeedsConfirm: true, Targets: claudeTargets(rev.Write), Folder: cc.Of(), Details: rev.Write.Record()}
+	if len(items) > 0 {
+		cc.Add, cc.Drop = nil, nil // what it leaves out now it does not do later either
+		if rev.Write.Op == ccsettings.OpAddItem {
+			cc.Add = rev.Write.Items
+		} else {
+			cc.Drop = rev.Write.Items
+		}
+		p.What, p.Sentence, p.Content = wording.What(rev.Write), wording.Summary(rev.Write, in), cc
+	}
 	if rev.Changed {
 		p.Lines = append(p.Lines, fmt.Sprintf("Changed since nestbox wrote it: now %s; a yes puts back what it was before that write, %s",
 			wording.ValueText(rev.Present), wording.ValueText(rec.Before)))
@@ -275,11 +300,17 @@ func (m *Module) applyClaude(a *change.Applying) {
 		}
 		// What was shown is the way from the value there was: another one since is not
 		// written over.
-		if present, err := content.Get(rec.Path); err == nil && !present.Equal(d.Before) && !present.Equal(d.Written) {
+		byItems := append(slices.Clip(cc.Add), cc.Drop...)
+		if present, err := content.Get(rec.Path); len(byItems) == 0 && err == nil && !present.Equal(d.Before) && !present.Equal(d.Written) {
 			a.Refuse(meanwhile(rec.Path.String(), cc.Of(), wording.Cell(present)))
 			return
 		}
-		if w, err = ccsettings.Plan(content, ch); err != nil {
+		if len(byItems) > 0 { // these alone, in the list as it is now
+			w, err = ccsettings.RevertItems(content, rec, len(cc.Add) > 0, byItems)
+		} else {
+			w, err = ccsettings.Plan(content, ch)
+		}
+		if err != nil {
 			if errors.Is(err, ccsettings.ErrNoChange) {
 				a.Done()
 				return
@@ -317,7 +348,8 @@ func (m *Module) applyClaude(a *change.Applying) {
 }
 
 // revertClaude is the change that undoes a recorded write: the record of
-// what was written, as the apply kept it.
+// what was written, as the apply kept it, and of a write of items those that it added
+// or dropped, the other way round.
 func revertClaude(r confirm.Record) (json.RawMessage, error) {
 	var rec ccsettings.Record
 	if err := json.Unmarshal([]byte(r.Progress), &rec); err != nil || rec.File == "" {
@@ -327,7 +359,11 @@ func revertClaude(r confirm.Record) (json.RawMessage, error) {
 	}
 	var cc stored.Claude
 	_ = json.Unmarshal([]byte(r.Content), &cc)
-	return json.Marshal(stored.Claude{Target: cc.Target, Folder: cc.Folder, Path: cc.Path, Revert: &rec})
+	back := stored.Claude{Target: cc.Target, Folder: cc.Folder, Path: cc.Path, Revert: &rec, Add: rec.Did(false, cc.Drop), Drop: rec.Did(true, cc.Add)}
+	if len(cc.Add)+len(cc.Drop) > 0 && len(back.Add)+len(back.Drop) == 0 {
+		return nil, &api.Error{Code: "not_revertible", Exit: api.ExitError, Message: fmt.Sprintf("Change %s changed nothing, so there is nothing to undo.", r.ID)}
+	}
+	return json.Marshal(back)
 }
 
 // sandboxNow is the sandbox in effect for the folder a write targets (the

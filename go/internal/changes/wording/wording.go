@@ -120,14 +120,14 @@ func Outcome(r confirm.Record) string {
 	}
 	key, file := rec.Path.String(), values.Home(rec.File)
 	switch {
-	case cc.Revert != nil && !rec.Written.Present, cc.Revert == nil && cc.Remove:
-		return fmt.Sprintf("%s is removed from %s.", key, file)
-	case cc.Revert != nil:
-		return fmt.Sprintf("%s is %s in %s.", key, rec.Written.Raw, file)
 	case len(cc.Add) > 0:
 		return fmt.Sprintf("%s has %s in %s.", key, asWritten(cc.Add), file)
 	case len(cc.Drop) > 0:
 		return fmt.Sprintf("%s no longer has %s in %s.", key, asWritten(cc.Drop), file)
+	case cc.Revert != nil && !rec.Written.Present, cc.Revert == nil && cc.Remove:
+		return fmt.Sprintf("%s is removed from %s.", key, file)
+	case cc.Revert != nil:
+		return fmt.Sprintf("%s is %s in %s.", key, rec.Written.Raw, file)
 	}
 	return fmt.Sprintf("%s is %s in %s.", key, cc.Value, file)
 }

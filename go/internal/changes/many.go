@@ -749,6 +749,27 @@ func (m *Module) itemsBack(did stored.Many, k stored.KeyChange) (stored.Part, bo
 	return stored.Part{}, false
 }
 
+// claudeItemsBack is itemsBack for a list of Claude Code's.
+func (m *Module) claudeItemsBack(did stored.Many, c stored.ClaudeWrite) (stored.Part, bool) {
+	for _, p := range did.Changes {
+		cc := p.Claude()
+		if p.Path == "" || len(cc.Add)+len(cc.Drop) == 0 || cc.Of() != c.Folder {
+			continue
+		}
+		f, _, err := m.file(cc)
+		path, errPath := ccsettings.ParsePath(cc.Path)
+		if err != nil || errPath != nil || f.Path != c.Record.File || path.String() != c.Record.Path.String() {
+			continue
+		}
+		if now, err := m.claudeOwn(cc); err != nil || now.Equal(c.Record.Written) {
+			return stored.Part{}, false
+		}
+		back := stored.Part{Target: cc.Target, Folder: cc.Folder, Path: cc.Path, Add: c.Record.Did(false, cc.Drop), Drop: c.Record.Did(true, cc.Add)}
+		return back, len(back.Add)+len(back.Drop) > 0
+	}
+	return stored.Part{}, false
+}
+
 // revertMany is the change that puts back every value a change of several
 // settings changed; a folder no longer listed is left out.
 func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
@@ -769,7 +790,9 @@ func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
 		}
 	}
 	for _, c := range d.Claude {
-		if listed(c.Folder) {
+		if back, ok := m.claudeItemsBack(did, c); ok && listed(c.Folder) {
+			a.Changes = append(a.Changes, back)
+		} else if listed(c.Folder) {
 			a.Changes = append(a.Changes, stored.Part{Target: c.Target, Folder: c.Folder, Path: c.Record.Path.String(), Value: c.Record.Before.Raw,
 				Remove: !c.Record.Before.Present, Any: true, Set: c.Record.Written.Raw})
 		}

@@ -136,11 +136,11 @@ func TestSeveralSettingsThatAreSoAlreadyChangeNothing(t *testing.T) {
 func TestAnUndoingDoesNotTakeAwayWhatCameAfterItWasShown(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	p := w.byCommand(changes.KindClaudeSetting, raw(`{"folder":"web","key_path":"permissions.deny","add":"Read"}`))
+	p := w.byCommand(changes.KindClaudeSetting, raw(`{"folder":"web","key_path":"model","value":"opus"}`))
 	w.confirmByCode(p)
 	w.Settle()
 	back := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
-	const now = `{"permissions":{"deny":["Read","Bash(rm:*)"]}}`
+	const now = `{"model":"haiku"}`
 	w.holdLocal(now)
 	w.confirmByCode(back)
 	w.Settle()
