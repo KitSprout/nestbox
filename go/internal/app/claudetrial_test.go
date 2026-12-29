@@ -25,7 +25,7 @@ import (
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
-	"nestbox/internal/versions/claudever"
+	"nestbox/internal/versions/claude"
 )
 
 // trialHost is a host whose services run a Claude Code of the data location: what
@@ -69,12 +69,12 @@ type trialOf struct {
 func newTrial(t *testing.T) *trialOf {
 	t.Helper()
 	h, site := &trialHost{}, fakerelease.NewClaude(t)
-	versions := claudever.New(
-		claudever.WithNeeds(func(*settings.Set) []claudecheck.Need { return claudecheck.Always() }),
-		claudever.WithDist(func(c core.Core) (download.Dist, error) {
+	versions := claude.New(
+		claude.WithNeeds(func(*settings.Set) []claudecheck.Need { return claudecheck.Always() }),
+		claude.WithDist(func(c core.Core) (download.Dist, error) {
 			return download.New(site.Config(t, c.Layout(), platform, c.Clock(), c.Log()))
 		}),
-		claudever.WithClaude(func(_ core.Core, exe string) (claudecli.Claude, error) {
+		claude.WithClaude(func(_ core.Core, exe string) (claudecli.Claude, error) {
 			return coretest.NewFakeClaude(filepath.Base(filepath.Dir(exe))), nil
 		}))
 	e := &trialOf{Harness: coretest.New(t, coretest.Options{Folders: []string{"docs", "web"}, Before: func(l layout.Layout) {
