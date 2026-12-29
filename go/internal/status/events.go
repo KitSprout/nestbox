@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"nestbox/internal/decl"
 	"nestbox/internal/events"
 )
 
@@ -28,7 +27,7 @@ type EventItem struct {
 	// one line.
 	Brief    string     `json:"brief"`
 	Text     string     `json:"text"`
-	State    string     `json:"state"` // open, resolved or acknowledged; empty for a record
+	State    string     `json:"state"` // open, closed, acknowledged or record
 	Started  time.Time  `json:"started_at"`
 	Updated  time.Time  `json:"updated_at"`
 	Ended    *time.Time `json:"ended_at"`
@@ -169,18 +168,11 @@ func belowEvents(rows []map[string]json.RawMessage) []string {
 	return out
 }
 
-// forAnswer gives each event the one word of its state and who marked it as an
-// address or a word, as the JSON has them.
+// forAnswer gives each event a word for its state, also where none was stored,
+// and who marked it as an address or a word, as the JSON has them.
 func forAnswer(items []EventItem) {
 	for i, e := range items {
-		switch {
-		case e.State == string(events.Resolved):
-			e.State = "closed"
-		case e.State == "" && e.Kind == decl.RecordEvent.String():
-			e.State = "record"
-		case e.State == "":
-			e.State = StateUnknown
-		}
+		e.State = cmp.Or(e.State, StateUnknown)
 		if id := markedSession(e.MarkedBy); id != "" {
 			e.MarkedBy = cmp.Or(e.MarkedByAddress, id)
 		}
