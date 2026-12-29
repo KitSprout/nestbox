@@ -476,9 +476,8 @@ func stepIntegration(e *env, r *report, budget func(string)) *testRun {
 		return nil
 	}
 	t0 := time.Now()
-	timeout := fmt.Sprintf("-timeout=%gs", 2*integrationBudget)
-	run, ok := goTestWith(e, r, []string{"test", "-count=1", "-json", timeout, integrationPkg},
-		[]string{integrationSwitch}, "in the integration layer")
+	args := append([]string{"test", "-count=1", "-json", fmt.Sprintf("-timeout=%gs", 2*integrationBudget)}, integrationArgs()...)
+	run, ok := goTestWith(e, r, append(args, integrationPkg), []string{integrationSwitch}, "in the integration layer")
 	if !ok {
 		return run
 	}
@@ -506,7 +505,7 @@ func goTest(e *env, r *report, pkgs []string, race bool) (*testRun, bool) {
 	var extraEnv []string
 	label := "without race"
 	if race {
-		args = append(args, "-race")
+		args = append(args, raceArgs()...)
 		extraEnv = raceEnv(os.Getenv("GORACE"))
 		label = "with race"
 	}
