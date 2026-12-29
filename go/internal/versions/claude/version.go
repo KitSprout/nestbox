@@ -35,7 +35,7 @@ func (m *Part) switchForm() *api.SwitchUnderWay {
 		u.EndsAt = items.Stamp(m.ro.At.Add(o.OnlineWait))
 		return u
 	}
-	if o.Immediate {
+	if o.Immediate || m.ro.Stage == rollout.Back && m.ro.Now {
 		return u
 	}
 	if others := core.Jobs(m.c); len(others) > 0 && m.ro.Stage != rollout.Back && !m.ro.AnyJudged() {

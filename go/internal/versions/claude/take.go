@@ -45,7 +45,7 @@ func (m *Part) update(r *core.UpdateRequest) {
 		m.takeBy = &by
 	}
 	if !m.ro.Over() { // it is what is asked for, unless the check finds a newer one
-		m.ro.Now = true
+		m.ro.Now = m.ro.Now || m.ro.Stage != rollout.Back // one by itself goes back as it began
 		if m.ro.By == nil && m.ro.Stage != rollout.Back {
 			m.ro.By = &by
 		}

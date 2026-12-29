@@ -607,9 +607,12 @@ func returns(s State, o Obs) []Effect {
 	return effs
 }
 
+// returnOf orders a folder's way back: at once where its service does not run, and where the
+// user asked for the version, whatever its sessions do; but a held service that runs would
+// not start again.
 func returnOf(s State, folder string, o Obs) Effect {
 	f, _ := o.folder(folder)
-	return Effect{Kind: Return, Folder: folder, Version: s.Previous, Now: !f.Running}
+	return Effect{Kind: Return, Folder: folder, Version: s.Previous, Now: !f.Running || s.Now && !f.Held}
 }
 
 // back follows the folders on their way back; it is over once each has a run of the

@@ -431,7 +431,7 @@ func TestARollbackUnderWayEndsAfterAWardenRestart(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) { w.bad[newV] = "down" }})
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	e.w.setBusy("a", true) // the canary's return waits for idle
 	e.Advance(api.OnlineWait)
 	if e.exeOf("a") != e.Layout.ClaudeExe(newV) || e.versionState(newV) != "bad" {
@@ -653,7 +653,7 @@ func TestAFolderRemovedWhileItsReturnWaitsEndsTheRollbackAlsoAfterAWardenRestart
 	for _, restart := range []bool{false, true} {
 		e := newEnv(t, setup{world: func(w *world) { w.bad[newV] = "down"; w.list = []string{} }})
 		e.publish(newV)
-		e.updateNow()
+		e.byItself()
 		e.w.setBusy("a", true) // the canary's return waits for idle
 		e.Advance(api.OnlineWait)
 		if e.m.ro.Stage != "rollback" {
