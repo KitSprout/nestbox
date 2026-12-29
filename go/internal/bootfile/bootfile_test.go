@@ -63,6 +63,8 @@ type fakeChecker struct {
 	failWith error
 	checks   int
 	other    *sysservice.OtherInstall // the system service of this name is another install's
+	disabled bool                     // the system service manager does not start it
+	enabled  error                    // it cannot say
 	boot     bool                     // a separate boot system service exists (macOS)
 	todo     string                   // what starts nestbox with the host, when it does not
 }
@@ -76,6 +78,8 @@ func (f *fakeChecker) Withdraw(context.Context, sysservice.Spec, sysservice.Reco
 func (f *fakeChecker) BootTodo() string { return f.todo }
 
 func (f *fakeChecker) HasBootService() bool { return f.boot }
+
+func (f *fakeChecker) Enabled(context.Context) (bool, error) { return !f.disabled, f.enabled }
 
 func (f *fakeChecker) Definition() (string, string) { return "nestbox.service", unit }
 
@@ -569,6 +573,9 @@ func TestTheStartAtBootIsReadWhenItIsAsked(t *testing.T) {
 	}{
 		"with the system service":        {true, func(*fakeChecker) {}, "on"},
 		"an administrator has to act":    {true, func(f *fakeChecker) { f.todo = "sudo loginctl enable-linger u" }, "off"},
+		"its file is gone":               {true, func(f *fakeChecker) { f.states[unit] = sysservice.Missing }, "off"},
+		"it is disabled":                 {true, func(f *fakeChecker) { f.disabled = true }, "off"},
+		"nobody can say":                 {true, func(f *fakeChecker) { f.enabled = errors.New("no bus") }, "unknown"},
 		"its own service is there":       {true, func(f *fakeChecker) { f.boot = true }, "on"},
 		"of an earlier version":          {true, func(f *fakeChecker) { f.boot, f.states[daemon.Path] = true, sysservice.Outdated }, "on"},
 		"its own service is gone":        {true, func(f *fakeChecker) { f.boot, f.states[daemon.Path] = true, sysservice.Missing }, "off"},

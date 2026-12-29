@@ -363,7 +363,7 @@ func (rd *Reader) shown(short string, a ShowArgs) (Shown, error) {
 		}
 	}
 	out.Warnings = append(screenWarnings(short, view, out.Running), rd.rulesWithoutTool(read)...)
-	out.DeniedTools = deniedTools(view.Rules.Deny)
+	out.DeniedTools = rd.deniedTools(view.Rules.Deny)
 	return out, nil
 }
 
@@ -434,14 +434,7 @@ func effectiveOf(e ccsettings.Effective) *Effective {
 // the entry in dontAsk, an unreadable managed level.
 func (rd *Reader) notes(short string, e ccsettings.Effective) []string {
 	var out []string
-	var off []string
-	for _, r := range e.Rules.Deny {
-		if r.Text == toolPrefix || r.Text == toolPrefix+"__*" {
-			off = append(off, "every nestbox tool")
-		} else if t, ok := strings.CutPrefix(r.Text, toolPrefix+"__"); ok {
-			off = append(off, t)
-		}
-	}
+	off := rd.deniedTools(e.Rules.Deny)
 	if len(off) > 0 {
 		out = append(out, "A deny rule turns off these nestbox tools here: "+strings.Join(off, ", ")+".")
 	}
@@ -479,6 +472,7 @@ func Render(reply json.RawMessage, out decl.Out) error {
 // comes from so that a path is written once, then the mode, the sandbox and
 // the managed level.
 func renderEffective(s *Shown, out decl.Out) error {
+	printWarnings(s, out)
 	e := s.Effective
 	from := map[string]string{ccsettings.ModeFromStart: "the folder's start mode",
 		ccsettings.ModeFromSettings: "settings", ccsettings.ModeFromClaudeCode: "Claude Code's default"}[e.ModeSource]

@@ -970,7 +970,7 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `claude_code` | object or null | by default | for one folder, its Claude Code settings |
 | `claude_code.claude_version` | text or null | by default | the Claude Code version the folder's service runs; null when not known |
 | `claude_code.path` | text | by default | the folder's path |
-| `claude_code.rows` | list | by default | its main keys, nestbox's own for the folder included |
+| `claude_code.rows` | list | by default | its main keys, nestbox's own for the folder included; with --verbose every one of these |
 | `claude_code.rows[].key` | text | by default | the key |
 | `claude_code.rows[].value` | any or null | by default | its value in effect; when no level sets it, what Claude Code then does, such as default or false; null for a list or an object, and when there is none |
 | `claude_code.rows[].count` | number or null | by default | how many a list or an object holds; null for another value |

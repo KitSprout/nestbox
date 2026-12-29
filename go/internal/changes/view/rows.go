@@ -586,14 +586,17 @@ func screenWarnings(short string, e ccsettings.Effective, r *Running) []string {
 	return out
 }
 
-// deniedTools are the nestbox tools a deny rule in effect turns off;
-// "every nestbox tool" for a rule on the whole tool server.
-func deniedTools(deny []ccsettings.Rule) []string {
+// deniedTools are the nestbox tools a deny rule in effect turns off, each once;
+// "every nestbox tool" for a rule on the whole tool server. A rule that names no tool
+// turns off none.
+func (rd *Reader) deniedTools(deny []ccsettings.Rule) []string {
 	var off []string
+	tools := rd.tools()
 	for _, r := range deny {
 		if r.Text == toolPrefix || r.Text == toolPrefix+"__*" {
 			return []string{"every nestbox tool"}
-		} else if t, ok := strings.CutPrefix(r.Text, toolPrefix+"__"); ok {
+		}
+		if t, ok := strings.CutPrefix(r.Text, toolPrefix+"__"); ok && namesATool(t, tools) && !slices.Contains(off, t) {
 			off = append(off, t)
 		}
 	}
@@ -613,7 +616,6 @@ func (rd *Reader) running(short string) *Running {
 			r.PendingRestart, r.NewOptions = true, true
 		}
 	}
-	applying := false
 	for _, w := range rd.c.Services().Waits(ipc.Folder(short)) {
 		what := string(w.Kind)
 		if w.Reason != "" && w.Reason != what {
@@ -622,15 +624,14 @@ func (rd *Reader) running(short string) *Running {
 		r.Waiting = append(r.Waiting, fmt.Sprintf("%s since %s", what, w.Since.Local().Format(timeLayout)))
 		switch w.Kind {
 		case whenidle.Apply:
-			r.PendingRestart, r.NewOptions, applying = true, true, true
+			r.PendingRestart, r.NewOptions = true, true
 		case whenidle.Restart:
 			r.PendingRestart = true
 		}
 	}
-	// While a change waits to be applied the keeper still holds the
-	// running service's spec: its start options are those the service runs
-	// with until the restart.
-	if applying && held && !ahead {
+	// Unless the keeper holds a newer one, the spec it has is the running service's, while a
+	// change waits to be applied too: its start options are those of now.
+	if held && !ahead {
 		now := ownOptionsLeftOut(spec.Args)
 		r.UntilRestart = &now
 	}

@@ -546,3 +546,25 @@ func TestACommandThatLeavesItsOutputOpenSucceeds(t *testing.T) {
 		t.Errorf("what it left running was ended: %v", err)
 	}
 }
+
+// Whether systemd starts the unit is its own to say: a unit turned off is no, and an
+// answer that is none is an error.
+func TestSystemdSaysWhetherItStartsTheUnit(t *testing.T) {
+	const ask = "systemctl --user is-enabled nestbox.service"
+	for out, c := range map[string]struct {
+		code  int
+		on    bool
+		fails bool
+	}{
+		"enabled\n": {0, true, false}, "disabled\n": {1, false, false}, "masked\n": {1, false, false},
+		"Failed to connect to bus: No medium found\n": {1, false, true},
+	} {
+		m, run, _, _, _ := newMgr(t, layout.Linux)
+		if run.out[ask], run.reply[ask] = out, nil; c.code != 0 {
+			run.reply[ask] = &ExitError{Code: c.code}
+		}
+		if on, err := m.Enabled(context.Background()); on != c.on || (err != nil) != c.fails {
+			t.Errorf("%q: %v %v", out, on, err)
+		}
+	}
+}

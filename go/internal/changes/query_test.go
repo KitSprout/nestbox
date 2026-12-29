@@ -189,9 +189,9 @@ func TestASessionAsksForItsOwnFoldersSettingsAndDeniedNestboxToolsAreNamed(t *te
 		t.Errorf("the screen does not say so:\n%s", text)
 	}
 	writeFile(t, filepath.Join(w.web, ".claude", "settings.local.json"),
-		`{"permissions":{"deny":["mcp__plugin_nestbox_nestbox__status_show","mcp__plugin_nestbox_nestbox__usage_show"]}}`)
+		`{"permissions":{"deny":["mcp__plugin_nestbox_nestbox__settings_show","mcp__plugin_nestbox_nestbox__changes_propose"]}}`)
 	if text := renderSettings(t, w.show(coretest.Other(), view.ShowArgs{Folder: "web"})); !strings.Contains(text,
-		"\nA deny rule turns off these nestbox tools: status_show, usage_show.\n") {
+		"\nA deny rule turns off these nestbox tools: settings_show, changes_propose.\n") {
 		t.Errorf("the screen does not name them:\n%s", text)
 	}
 }

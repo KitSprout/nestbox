@@ -8,3 +8,5 @@ From /Users/you/.claude/settings.json:
 
 Sandbox: unknown (managed settings cannot be read).
 Combined by the rules of Claude Code 2.1.355.
+--- standard error
+warning: web restarts when idle

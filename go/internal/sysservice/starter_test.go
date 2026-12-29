@@ -72,6 +72,12 @@ func TestWhereAnotherStartsNestboxNoFileIsWrittenAndNoCommandRun(t *testing.T) {
 				}
 				return nil
 			},
+			"Enabled": func() error {
+				if on, err := m.Enabled(ctx); !on || err != nil {
+					t.Errorf("%v: enabled: %v, %v", env, on, err)
+				}
+				return nil
+			},
 			"Files": func() error {
 				if f := m.Files(spec); len(f) != 0 {
 					t.Errorf("%v: files %+v", env, f)

@@ -76,6 +76,9 @@ type Checker interface {
 	// BootTodo is the command that makes the system service start with the
 	// host where it has no separate boot system service, "" when it does.
 	BootTodo() string
+	// Enabled asks whether the system service manager starts nestbox by the definition
+	// that it has.
+	Enabled(ctx context.Context) (bool, error)
 	// StartsAtBoot is what starts nestbox with the host, own where that is
 	// nestbox's own system service, by the files the check is of.
 	StartsAtBoot() (by string, own bool)
@@ -422,12 +425,23 @@ func (m *Module) starts(answer func(string)) {
 			return "", err
 		}
 		findings, err := m.chk.Check(spec, rec)
+		if err != nil {
+			return "", err
+		}
+		if on, err := m.chk.Enabled(ctx); err != nil {
+			return "", err
+		} else if !on {
+			return "none", nil
+		}
 		var results []fileResult
 		for _, f := range findings {
+			if f.File.Restorable && f.State == sysservice.Missing && !m.chk.HasBootService() {
+				return "none", nil // on macOS the other file alone counts
+			}
 			results = append(results, fileResult{Boot: !f.File.Restorable, State: f.State})
 		}
 		when, _ := m.startsAt(results)
-		return when, err
+		return when, nil
 	}, func(when string, err error) {
 		answer(map[bool]string{true: "unknown", false: map[string]string{"boot": "on", "none": "off"}[when]}[err != nil || when == ""])
 	})

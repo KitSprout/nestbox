@@ -378,6 +378,17 @@ func (m *Manager) RestartApart(ctx context.Context) error { return m.b.restartAp
 // on macOS, the boot system service's definition.
 func (m *Manager) Files(spec Spec) []File { return m.b.files(spec) }
 
+// Enabled asks the system service manager whether it starts nestbox by the definition it
+// has. One where that cannot be turned off beside the definition says yes.
+func (m *Manager) Enabled(ctx context.Context) (bool, error) {
+	if b, ok := m.b.(interface {
+		enabled(context.Context) (bool, error)
+	}); ok {
+		return b.enabled(ctx)
+	}
+	return true, nil
+}
+
 // BootTodo is the command a person has to run for the system service to start
 // with the host and outlive their login, "" when nothing is left to do or the
 // boot system service is for it (HasBootService).

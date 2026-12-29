@@ -9,7 +9,10 @@ import (
 
 	"nestbox/internal/changes"
 	"nestbox/internal/changes/view"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
+	"nestbox/internal/ipc"
 )
 
 func toolRule(name string) string { return "mcp__plugin_nestbox_nestbox__" + name }
@@ -27,7 +30,7 @@ func TestARuleThatNamesNoToolIsSaid(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	shared := filepath.Join(w.web, ".claude", "settings.json")
-	user := permissions("deny", toolRule("*"), toolRule("ext_notes_add"), toolRule("settings_show"), "Bash(rm *)")
+	user := permissions("deny", toolRule("*"), toolRule("ext_notes_add"), toolRule("settings_show")+"(x)", toolRule("settings_show"), "Bash(rm *)")
 	local := permissions("deny", toolRule("show_settings"), toolRule("gone"))
 	both := permissions("ask", toolRule("propose_change"), toolRule("changes_propose"))
 	writeFile(t, w.Layout.UserSettings(), user)
@@ -44,6 +47,15 @@ func TestARuleThatNamesNoToolIsSaid(t *testing.T) {
 			t.Errorf("the text begins otherwise:\n%s", text)
 		}
 	}
+	s := w.show(coretest.Other(), view.ShowArgs{Folder: "web", Effective: true})
+	if text := renderSettings(t, s); !strings.Contains(text, "warning: "+want[0]+"\n") || strings.Contains(text, "turns off these nestbox tools here: show_settings") {
+		t.Errorf("in effect:\n%s", text)
+	}
+	writeFile(t, w.Layout.UserSettings(), "{}")
+	if s := w.show(coretest.Other(), view.ShowArgs{Folder: "web"}); len(s.DeniedTools) != 0 {
+		t.Errorf("turned off by rules without a tool: %q", s.DeniedTools)
+	}
+	writeFile(t, w.Layout.UserSettings(), user)
 	if s := w.show(coretest.Other(), view.ShowArgs{Folder: "entry"}); len(s.Warnings) != 0 {
 		t.Errorf("a folder that does not read them: %q", s.Warnings)
 	}
@@ -137,5 +149,19 @@ func TestSettingsAtTheirDefaultAreCountedAndListedInFull(t *testing.T) {
 	}
 	if got := keys(true); !slices.Contains(got, "limits.log_retention") {
 		t.Errorf("whole %q", got)
+	}
+}
+
+// While a restart waits, the start options in use until then are given wherever they are
+// known: also for one that takes no new ones.
+func TestTheStartOptionsUntilARestartAreGivenForARestartAlone(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	w.o.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("web"), true))
+	w.Settle()
+	w.o.c.Services().WhenIdle(ipc.Folder("web"), whenidle.Action{Kind: whenidle.Restart, Name: "noop", Reason: "asked"})
+	r := w.show(coretest.Other(), view.ShowArgs{Folder: "web"}).Running
+	if r == nil || !r.PendingRestart || r.NewOptions || r.UntilRestart == nil || !slices.Contains(*r.UntilRestart, "--capacity") {
+		t.Errorf("%+v", r)
 	}
 }

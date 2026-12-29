@@ -49,7 +49,7 @@ type FolderValues struct {
 type ClaudeCode struct {
 	Version     string         `json:"claude_version" doc:"the Claude Code version the folder's service runs; null when not known" is:"text or null"`
 	Path        string         `json:"path" doc:"the folder's path"`
-	Rows        []MainKey      `json:"rows" doc:"its main keys, nestbox's own for the folder included"`
+	Rows        []MainKey      `json:"rows" doc:"its main keys, nestbox's own for the folder included; with --verbose every one of these"`
 	OtherKeys   int            `json:"other_keys" doc:"how many further keys some level sets"`
 	DeniedTools []string       `json:"denied_tools" doc:"the nestbox tools a deny rule turns off there"`
 	Notes       []string       `json:"notes" doc:"remarks for a person"`
