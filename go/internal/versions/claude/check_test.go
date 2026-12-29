@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/download"
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
@@ -664,5 +665,29 @@ func TestTheFormOfASwitchOfClaudeCodeUnderWayAndAfter(t *testing.T) {
 	if l := v.LastSwitch; v.Outcome != "bad" || v.Available != newV || v.Switch != nil || l == nil || l.From != oldV || l.To != newV || l.Outcome != "returned" || l.Code != "not_online" ||
 		l.AskedBy == nil || l.AskedBy.Type != "terminal" || l.At == "" {
 		t.Errorf("after it: %+v, %+v", v, v.LastSwitch)
+	}
+}
+
+// What a session showed of its hooks holds for its run, also where the wait begins again
+// meanwhile since the network was away.
+func TestHooksThatDoNotRunAreNotForgottenWhenTheNetworkComesBack(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.publish(newV)
+	e.updateNow()
+	for _, f := range []string{"a", "b", core.EntryFolder} {
+		e.w.says(f, facts.Verdict{State: "down", Reason: "unreachable"})
+	}
+	e.Settle()
+	e.w.c.Notify(core.NotifySessionProcesses, core.SessionProcesses{Folder: "a", Running: []string{"c1"}, Unsignalled: []string{"c1"}})
+	e.Advance(time.Minute)
+	e.w.setBusy("b", true) // another look at the rollout
+	e.Settle()
+	for _, f := range []string{"a", "b", core.EntryFolder} {
+		e.w.says(f, facts.Verdict{State: "online"})
+	}
+	e.Settle()
+	if e.versionState(newV) != "held" {
+		t.Errorf("the version is %s; rollout %+v", e.versionState(newV), e.m.ro)
 	}
 }

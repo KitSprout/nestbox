@@ -26,7 +26,7 @@ func (m *Module) scanProcesses() {
 	}
 	in := scan.In{Proc: m.proc, Lay: m.c.Layout(), Services: map[int]string{}, Began: map[int]time.Time{}, Registered: map[string]bool{},
 		CtxJobs: map[string]scan.CtxJob{}, ConfigDir: m.c.Layout().ConfigDir, Seen: map[string]scan.Known{}, Logs: map[string]*files.ServiceLog{}, Copies: m.copies, Now: m.c.Now,
-		Ending: map[string]scan.Known{}, Quiet: map[string]scan.QuietJob{}}
+		Ending: map[string]scan.Known{}, Quiet: map[string]scan.QuietJob{}, Read: m.quiet}
 	for id, cv := range m.ending {
 		in.Ending[id] = scan.Known{Folder: cv.folder, Start: cv.endedAt}
 	}
@@ -123,8 +123,14 @@ func (m *Module) takeScan(services map[int]string, out scan.Out) {
 			}
 			continue
 		}
-		if k.Worked && m.hooksMissing(cv, k, now) {
-			n.Unsignalled = append(n.Unsignalled, k.ID)
+		if k.Worked && now.Sub(k.Start) >= unregisteredProcessAge && scan.QuietSince(k.Start, cv.tr.LastSignalAt) {
+			// No signal says when its turn ends either.
+			if !(k.CopyKnown && k.CopyEnded) {
+				m.unregistered[k.Folder] = true
+			}
+			if m.spoolSince(k.Start.Add(unregisteredProcessAge)) {
+				n.Unsignalled = append(n.Unsignalled, k.ID)
+			}
 		}
 		m.seen[k.ID] = scan.Known{Folder: k.Folder, Transcript: k.Transcript, Start: k.Start}
 		cv.copyAt, cv.copyKnown, cv.copyEnded = k.ReadAt, k.CopyKnown, k.CopyEnded
@@ -191,11 +197,15 @@ func (m *Module) takeScan(services map[int]string, out scan.Out) {
 	m.checkedNow()
 }
 
-// hooksMissing says whether a registered session that has worked a turn in its process k
-// shows that its hooks do not run: no signal came since the process began, some time ago.
-// Until the spool is read one may lie there.
-func (m *Module) hooksMissing(cv *session, k scan.Child, now time.Time) bool {
-	return m.spoolRead && now.Sub(k.Start) >= unregisteredProcessAge && scan.QuietSince(k.Start, cv.tr.LastSignalAt)
+// spoolSince says whether the spool was read at that time or later, so that no signal of
+// before lies in it unseen; else it is read now, and the next look at the processes finds it
+// so.
+func (m *Module) spoolSince(at time.Time) bool {
+	if m.spoolAt.Before(at) {
+		m.readSpool()
+		return false
+	}
+	return true
 }
 
 // interrupted reports whether a session is in a turn or a wait with no

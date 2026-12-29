@@ -596,7 +596,7 @@ func (m *Part) observe() rollout.Obs {
 			Online: v.State, Reason: v.Reason, Limited: v.State == "online" && v.Limited,
 			Held: len(m.heldForRollout(name)) > 0, HeldElsewhere: heldElsewhere(m.heldForRollout(name)),
 			Hook:       !m.ro.At.IsZero() && !m.hookAt[name].Before(m.ro.At),
-			HookSilent: !m.ro.At.IsZero() && !m.silent[name].IsZero() && !m.silent[name].Before(m.ro.At),
+			HookSilent: !m.ro.At.IsZero() && !m.silent[name].IsZero(),
 		})
 	}
 	return o

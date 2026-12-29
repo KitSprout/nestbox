@@ -370,15 +370,53 @@ func TestATurnWithoutASignalInANewProcessIsTold(t *testing.T) {
 		w.AdvanceTo(restarted)
 		w.proc.Remove(700)
 		w.sessionProc(701, "cse_a", restarted)
+		w.Advance(6 * time.Second) // the transcript is looked at before the turn too
 		c.do(w, reply)
-		w.Advance(9 * time.Second)
+		w.Advance(7 * time.Second)
 		told := func() bool { return len(wa.got) > 0 && len(wa.got[len(wa.got)-1].Unsignalled) > 0 }
 		if told() {
-			t.Errorf("%s: told of a process of nine seconds", name)
+			t.Errorf("%s: told of a process of 13 seconds", name)
 		}
 		w.Advance(20 * time.Second)
 		if told() != c.want {
 			t.Errorf("%s: %+v", name, wa.got)
+		}
+		if c.want != w.W.Facts().Busy(ipc.Folder("web")) {
+			t.Errorf("%s: busy %v", name, w.W.Facts().Busy(ipc.Folder("web")))
+		}
+		if c.want { // no signal says that the turn has ended, but its copy does
+			w.writeCopy("cse_a", recUser, recResult)
+			if w.Advance(10 * time.Second); w.W.Facts().Busy(ipc.Folder("web")) {
+				t.Errorf("%s: still busy after the turn", name)
+			}
+		}
+	}
+}
+
+// Signals of the new process that lie in the spool are read before anything is told.
+func TestSignalsInTheSpoolSayThatTheHooksRun(t *testing.T) {
+	t.Parallel()
+	p, wa := coretest.NewFakeProc(), &watcher{}
+	h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, wa, sessions.New(sessions.WithProc(p)))
+	w := &world{Harness: h, t: t, proc: p}
+	w.serviceUp()
+	tr := filepath.Join(h.Layout.Home, "t.jsonl")
+	if err := os.WriteFile(tr, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.sessionProc(700, "cse_a", coretest.Start)
+	w.Signal("web", "cse_a", "SessionStart", map[string]string{"source": "startup", "transcript_path": tr})
+	restarted := coretest.Start.Add(61 * time.Second) // right after a read of the spool
+	w.AdvanceTo(restarted)
+	w.proc.Remove(700)
+	w.sessionProc(701, "cse_a", restarted)
+	writeSpool(t, h.Layout, "s1", "UserPromptSubmit", restarted.Add(2*time.Second), "cse_a", map[string]any{"prompt": "hello"})
+	appendLines(t, tr, `{"type":"assistant","timestamp":"`+restarted.Add(5*time.Second).UTC().Format(time.RFC3339Nano)+
+		`","message":{"model":"large","usage":{"input_tokens":1,"output_tokens":2}}}`)
+	w.Advance(40 * time.Second)
+	for _, n := range wa.got {
+		if len(n.Unsignalled) > 0 {
+			t.Errorf("told %+v", n)
 		}
 	}
 }
