@@ -94,7 +94,7 @@ func (s *Source) InstallThen(ctx context.Context, m Manifest, then func(Installe
 	if err != nil {
 		return Installed{}, err
 	}
-	unlock, err := s.LockWithin(ctx)
+	unlock, err := s.lockWithin(ctx)
 	if err != nil {
 		return Installed{}, err
 	}
@@ -172,10 +172,10 @@ func (s *Source) lock() (func(), error) {
 	return lockVersions(s.layout)
 }
 
-// LockWithin is lock tried again for up to the lock wait, on the real clock:
+// lockWithin is lock tried again for up to the lock wait, on the real clock:
 // what it waits for is another goroutine or process. Whoever deletes takes
 // the lock without waiting, so it gives way to a download.
-func (s *Source) LockWithin(ctx context.Context) (func(), error) {
+func (s *Source) lockWithin(ctx context.Context) (func(), error) {
 	rc := clock.Real()
 	deadline := rc.Now().Add(s.lockWait)
 	for {

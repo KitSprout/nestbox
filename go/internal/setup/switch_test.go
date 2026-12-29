@@ -501,7 +501,7 @@ func TestACheckThatFailsChangesNothing(t *testing.T) {
 			"nestbox 1.1.0 needs 500 MB free to install, and 350 MB are free"},
 		{DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{"database", 3, 2}}}, 0, 0, codeDataTooNew,
 			"the stored data was written by nestbox 1.2.0 in a later form than nestbox 1.1.0 reads (database 3, it reads 2). " +
-				"Run 'nestbox install --version 1.2.0' to bring the version that wrote it. Or move ~/.local/share/nestbox/state/nestbox.db away: nestbox then goes on " +
+				"Run 'nestbox update' to bring the newest nestbox, or 'nestbox install --version 1.2.0' to bring the version that wrote it. Or move ~/.local/share/nestbox/state/nestbox.db away: nestbox then goes on " +
 				"with its newest copy of the database that it can read, or with an empty one."},
 		{DataForms{State: DataTooOld, By: "0.9.0"}, 0, 0, codeDataTooOld,
 			"the stored data is in an earlier form than nestbox 1.1.0 converts; install nestbox 0.9.0 first"},

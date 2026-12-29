@@ -1,0 +1,115 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
+	"nestbox/internal/clock"
+	"nestbox/internal/core/refusal"
+	"nestbox/internal/switchlog"
+)
+
+// refuses is a warden that answers every request with code.
+type refuses struct {
+	*warden
+	code string
+}
+
+func (u *refuses) Call(api.Request) (api.Response, error) {
+	e := &api.Error{Code: u.code, Exit: api.ExitError, Message: "It manages nothing.", Where: "The ways out."}
+	if u.code == console.CodeWardenDown {
+		return api.Response{}, &api.Error{Code: u.code, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+	}
+	return api.Response{V: 1, Error: e}, nil
+}
+
+func given(s string) *string { return &s }
+
+// Where the warden manages nothing over data of a later version, or does not run, the
+// command has the newest release installed and gives the answer of an update.
+func TestAnUpdateBesideAWardenThatManagesNothingIsAnInstall(t *testing.T) {
+	t.Parallel()
+	updated := console.InstallForm{Outcome: "installed", Message: "nestbox is updated from 0.4.1 to 0.5.0.", Version: "0.5.0", From: given("0.4.1"),
+		Extensions: []console.InstallExtension{{Name: "notes", Version: "1.2.0", Reason: "p"}}}
+	none := console.InstallForm{Outcome: "failed", Message: "There is no newer nestbox.", Version: "0.4.1", From: given("0.4.1"), Stage: given("check"),
+		Code: given("data_too_new"), Detail: given("why")}
+	handed := updated
+	handed.Stage = given("start")
+	for name, c := range map[string]struct {
+		code    string
+		form    console.InstallForm
+		exit    int
+		err     error
+		session bool
+		end     string // the outcome of the switch by its journal
+		asks    bool
+		says    string // on standard error
+		want    api.UpdateResult
+	}{
+		"updated": {code: refusal.CodeNewer, form: updated, asks: true, end: switchlog.OutcomeDone, want: api.UpdateResult{Outcome: "done", From: "0.4.1", To: "0.5.0",
+			Message: updated.Message, ClaudeCode: api.ClaudeResult{From: "2.1.330", To: "2.1.360", Outcome: "done"}, Extensions: []api.ResultExtension{{Name: "notes", Version: "1.2.0", Reason: "p"}}}},
+		"no warden runs": {code: console.CodeWardenDown, form: updated, asks: true, want: api.UpdateResult{Outcome: "done", From: "0.4.1", To: "0.5.0", Message: updated.Message,
+			Extensions: []api.ResultExtension{{Name: "notes", Version: "1.2.0", Reason: "p"}}}},
+		"it goes on alone": {code: refusal.CodeNewer, form: handed, asks: true, want: api.UpdateResult{Outcome: "started", From: "0.4.1", To: "0.5.0", Message: updated.Message, Stage: "start",
+			Extensions: []api.ResultExtension{{Name: "notes", Version: "1.2.0", Reason: "p"}}}},
+		"it went back": {code: refusal.CodeNewer, form: console.InstallForm{Outcome: "failed", Message: "It failed.", Version: "0.5.0", From: given("0.4.1"), Stage: given("convert"), Code: given("convert_failed")},
+			exit: api.ExitError, err: errors.New("It failed."), asks: true, end: switchlog.OutcomeReturned, says: "It failed.",
+			want: api.UpdateResult{Outcome: "returned", From: "0.4.1", To: "0.5.0", Message: "It failed.", Stage: "convert", Code: "convert_failed"}},
+		"none is newer": {code: refusal.CodeNewer, form: none, exit: api.ExitError, err: errors.New("There is no newer nestbox."), asks: true, says: "There is no newer nestbox.",
+			want: api.UpdateResult{Outcome: "failed", From: "0.4.1", Message: none.Message, Stage: "check", Code: "data_too_new", Detail: "why"}},
+		"the data is read":    {code: console.CodeWardenDown, exit: api.ExitWardenDown, asks: true, says: "The nestbox warden is not running."},
+		"another refusal":     {code: "not_allowed", form: updated, exit: api.ExitError, says: "It manages nothing."},
+		"a session's command": {code: refusal.CodeNewer, form: updated, session: true, exit: api.ExitError, says: "It manages nothing."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWarden(t)
+			for _, args := range [][]string{{"update"}, {"update", "--json"}} {
+				_ = os.Remove(w.h.Layout.SwitchJournal())
+				asked := 0
+				var out, errOut safeBuffer
+				env := console.Env{Decls: w.h.W.Declarations(), Client: &refuses{w, c.code}, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Terminal: true,
+					Zone: time.UTC, Clock: clock.Real(), Layout: w.h.Layout, FromClaude: func() bool { return c.session },
+					Signals: func() (<-chan os.Signal, func()) { return nil, func() {} },
+					Setup: func(name string, o console.SetupOptions) (int, string, error) {
+						if asked++; name != "install" || !o.Update || o.JSON != (len(args) == 2) || o.Install == nil {
+							t.Errorf("asked was %s with %+v", name, o)
+						}
+						*o.Install = c.form
+						if c.end != "" {
+							j := switchAt(switchlog.KindRolling)
+							j.Claude = &switchlog.Claude{From: "2.1.330", To: "2.1.360"}
+							if err := switchlog.Write(w.h.Layout.SwitchJournal(), withEnd(j, c.end, "", "")); err != nil {
+								t.Error(err)
+							}
+						}
+						return c.exit, "", c.err
+					}}
+				if code := Run(env, args); code != c.exit || (asked == 1) != c.asks || !strings.Contains(strings.ToLower(errOut.String()+out.String()), strings.ToLower(strings.TrimSuffix(c.says, "."))) {
+					t.Errorf("%q: exit %d, asked %d times, it says %s", args, code, asked, errOut.String())
+				}
+				if len(args) == 1 || c.want.Outcome == "" {
+					continue
+				}
+				var got api.UpdateResult
+				if err := json.Unmarshal([]byte(out.String()), &got); err != nil {
+					t.Fatalf("%v: %s", err, out.String())
+				}
+				ext := slices.Equal(got.Extensions, c.want.Extensions)
+				got.Extensions, got.Notes, c.want.Extensions = nil, nil, nil
+				a, _ := json.Marshal(got)
+				b, _ := json.Marshal(c.want)
+				if !ext || string(a) != string(b) {
+					t.Errorf("the answer is\n%s\nwant\n%s", a, b)
+				}
+			}
+		})
+	}
+}

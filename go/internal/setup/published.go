@@ -45,9 +45,10 @@ type published struct {
 	from  string        // the version in place that it was chosen for
 }
 
-// platformUpdates is the stop where the platform brings nestbox's versions.
+// platformUpdates is the stop where the platform brings nestbox's versions. An update is
+// told what the data needs in its place (mayInstall).
 func (st *state) platformUpdates() error {
-	if st.cfg.Target == "" || !st.cfg.Platform.Supervised() {
+	if st.cfg.Target == "" && !st.cfg.Update || !st.cfg.Platform.Supervised() {
 		return nil
 	}
 	return &outcome.Stop{Code: codePlatform, Detail: "the platform updates nestbox on this host",
@@ -57,6 +58,11 @@ func (st *state) platformUpdates() error {
 // aim makes the release that was asked for the target of this install and fetches it.
 // *outcome.Own says that the install of another program goes on from here.
 func (st *state) aim(ctx context.Context) error {
+	if st.cfg.Update && st.cfg.Target == "" {
+		if err := st.aimNewest(ctx); err != nil {
+			return st.orCancelled(ctx, err)
+		}
+	}
 	want := st.cfg.Target
 	if want == "" || want == st.program0 {
 		return nil // the running program is that version
@@ -111,7 +117,7 @@ func (st *state) aim(ctx context.Context) error {
 	exe := st.cfg.Layout.NestboxExe(want)
 	// Without a system service that program switches the host itself, but it does not know
 	// by way of which releases, and an earlier one not how the data goes back.
-	if at.link == "" || !st.registered() && len(set.byWay) == 0 && !back {
+	if at.link == "" || !st.registered() && len(set.byWay) == 0 && !back && !st.cfg.Update {
 		return &outcome.Own{Exe: exe}
 	}
 	st.target = set
@@ -132,8 +138,8 @@ func (st *state) aimed() error {
 // goesOver is the end of this process after its switch: the program that is in place now
 // does the other steps of an install.
 func (st *state) goesOver(ctx context.Context) error {
-	if v := st.cfg.Version; releases.Compare(v, afterSince) < 0 && st.pending == "" {
-		return st.conclude(ctx, false) // it could not say what this one did
+	if v := st.cfg.Version; (releases.Compare(v, afterSince) < 0 || st.cfg.Update) && st.pending == "" {
+		return st.conclude(ctx, false) // it could not say what this one did, or has nothing to do
 	}
 	own := &outcome.Own{Exe: st.cfg.Self}
 	if j, err := switchlog.Read(st.cfg.Layout.SwitchJournal()); err == nil && j != nil {

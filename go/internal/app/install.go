@@ -128,6 +128,9 @@ func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.S
 		if own := (*outcome.Own)(nil); errors.As(err, &own) {
 			return api.ExitError, goOnWith(own, opts)
 		}
+		if errors.Is(err, outcome.ErrNoNewerData) {
+			return api.ExitOK, nil
+		}
 		if opts.Install != nil {
 			*opts.Install = installForm(report)
 		}
@@ -268,7 +271,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 		Needs:  launch.Needs(set),
 		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(), OwnText: folders.IsEntryText,
 		TerminalLookPath: proc.TerminalLookPath, Forms: installForms(lay), SetSize: installSetSize(lay),
-		After: after, Target: opts.Version, Releases: func() (*releases.Source, error) { return installSite(os.Getenv, isTestBuild(), clk) },
+		After: after, Target: opts.Version, Update: opts.Update, Releases: func() (*releases.Source, error) { return installSite(os.Getenv, isTestBuild(), clk) },
 		FormsFor: installFormsFor(lay), CheckExtensions: checkExtensions(lay, clk),
 		Back: installBack(lay), Declares: func() releases.Info { return releases.Declared(version, claudecli.MinVersion.String()) },
 		KeeperProcs:  func() stopping.KeeperProcs { return keeperProcs(lay) },

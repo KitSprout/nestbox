@@ -2,6 +2,7 @@
 package outcome
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -86,6 +87,10 @@ type Unconfirmed struct {
 func (e *Unconfirmed) Error() string {
 	return fmt.Sprintf("going back from nestbox %s to %s needs your yes: run this in a terminal. nestbox %s stays in place", e.From, e.To, e.From)
 }
+
+// ErrNoNewerData: an update that install was to do goes the usual way, since this version
+// reads the data that is there.
+var ErrNoNewerData = errors.New("the stored data is not of a later form")
 
 // Stop is an install that ends before it writes anything, since this host is not one
 // it can install on as it stands.

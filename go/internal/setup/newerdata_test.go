@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/logx"
+	"nestbox/internal/releases"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -17,6 +19,15 @@ import (
 // does not read; the program that is asked is that one.
 func newer(t *testing.T) *publishedHost {
 	t.Helper()
+	p := newerAlone(t)
+	p.publishes("1.2.0", "1.1.0", 2) // it does not convert the data of 1.0.0
+	p.publishes("1.3.0", "1.2.0", 2)
+	return p
+}
+
+// newerAlone is newer without a release on the site.
+func newerAlone(t *testing.T) *publishedHost {
+	t.Helper()
 	p := withSite(t)
 	p.converted()
 	p.cfg.Forms = func(context.Context) (DataForms, error) {
@@ -25,8 +36,6 @@ func newer(t *testing.T) *publishedHost {
 		}
 		return DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{Name: "database", Have: 2, Reads: 1}}}, nil
 	}
-	p.publishes("1.2.0", "1.1.0", 2) // it does not convert the data of 1.0.0
-	p.publishes("1.3.0", "1.2.0", 2)
 	return p
 }
 
@@ -56,7 +65,7 @@ func TestTheVersionThatWroteTheDataTakesItOver(t *testing.T) {
 func TestAnInstallThatDoesNotReadTheDataNamesTheWaysOut(t *testing.T) {
 	t.Parallel()
 	const (
-		first = "Run '~/.local/share/nestbox/bin/nestbox install --version 1.2.0' to bring the version that wrote it"
+		first = "Run '~/.local/share/nestbox/bin/nestbox update' to bring the newest nestbox, or '~/.local/share/nestbox/bin/nestbox install --version 1.2.0' to bring the version that wrote it"
 		back  = "; '~/.local/share/nestbox/bin/nestbox install --version 1.1.0' after that goes back to this one, with the data as it was saved before the update"
 		moves = ". Or move ~/.local/share/nestbox/state/nestbox.db away"
 	)
@@ -95,7 +104,7 @@ func TestAnUninstallOverDataOfALaterVersionNamesTheWaysOut(t *testing.T) {
 	}
 	db.Close()
 	_, err := m.uninstall(UninstallOptions{}, "y")
-	if err == nil || !strings.Contains(err.Error(), "Run 'nestbox install --version 1.2.0' to bring the version that wrote it. Or move ") || !m.sh.loaded || !fileExists(m.lay.Bin()) {
+	if err == nil || !strings.Contains(err.Error(), "Run 'nestbox update' to bring the newest nestbox, or 'nestbox install --version 1.2.0' to bring the version that wrote it. Or move ") || !m.sh.loaded || !fileExists(m.lay.Bin()) {
 		t.Errorf("%v", err)
 	}
 }
@@ -178,5 +187,84 @@ func TestADamagedProgramInPlaceIsMendedOverNewerData(t *testing.T) {
 	_, err := p.installs("1.0.0")
 	if !errors.As(err, new(*outcome.Own)) || readText(t, exe) != string(p.releasedProgram("1.0.0")) {
 		t.Errorf("%v", err)
+	}
+}
+
+// updates is `nestbox update` on the host, as the command has it done.
+func (p *publishedHost) updates() (outcome.Report, error) {
+	p.t.Helper()
+	p.cfg.Update = true
+	return p.installs("")
+}
+
+// An update over data that the version in place does not read installs the newest release
+// and is then over: what is told is an update, and nothing of an install follows.
+func TestAnUpdateOverDataOfALaterVersionInstallsTheNewestRelease(t *testing.T) {
+	t.Parallel()
+	for name, answers := range map[string]bool{"by the keeper": true, "without an answer": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newer(t)
+			if !answers {
+				p.cfg.Warden = &unanswering{p.warden, "1.0.0"}
+			}
+			r, err := p.updates()
+			if err != nil || linked(p.host) != "1.3.0" || r.Outcome != outcome.Installed || r.From != "1.0.0" || r.Version != "1.3.0" {
+				t.Fatalf("%v, the link names %s, the report is %+v\n%s", err, linked(p.host), r, p.warn)
+			}
+			if out := p.out.String(); out != "nestbox is updated from 1.0.0 to 1.3.0. "+saysEntryOnline+"\n" {
+				t.Errorf("it says %q", out)
+			}
+			p.wantData(dataConverted)
+		})
+	}
+}
+
+// Without a newer release that reads the data the update says so with the ways that are
+// left, and itself is none of them.
+func TestAnUpdateThatFindsNoReleaseForTheDataChangesNothing(t *testing.T) {
+	t.Parallel()
+	const left = "Run '~/.local/share/nestbox/bin/nestbox install --version 1.2.0' to bring the version that wrote it"
+	for name, c := range map[string]struct {
+		change      func(*publishedHost)
+		code, error string
+	}{
+		"none is newer": {func(*publishedHost) {}, codeDataTooNew, "There is no newer nestbox, and the stored data was written by nestbox 1.2.0 in a later form than nestbox 1.0.0 reads (database 2, it reads 1). " + left},
+		"it does not read it": {func(p *publishedHost) {
+			p.publishes("1.1.0", "1.0.0", 1)
+			p.cfg.FormsFor = func(context.Context, map[string]int) (DataForms, error) {
+				return DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{Name: "the database", Have: 2, Reads: 1}}}, nil
+			}
+		}, codeDataTooNew, left},
+		"no release can be used": {func(p *publishedHost) {
+			p.cfg.Releases = func() (*releases.Source, error) { return nil, logx.Code(errors.New("no key"), "no_release_key") }
+		}, "no_release_key", "nestbox was not updated: no key"},
+		"the platform updates it": {func(p *publishedHost) { p.cfg.Platform = supervised{p.svc} }, codeDataTooNew, "Update the app to nestbox 1.2.0, which wrote it, or later."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newerAlone(t)
+			c.change(p)
+			before := p.versionsThere()
+			r, err := p.updates()
+			if err == nil || r.Outcome != outcome.Failed || r.Code != c.code || !strings.Contains(err.Error(), c.error) || strings.Contains(err.Error(), "nestbox update' to") {
+				t.Errorf("%v; the report is %+v", err, r)
+			}
+			if linked(p.host) != "1.0.0" || p.journal() != nil || !slices.Equal(p.versionsThere(), before) {
+				t.Error("something was changed")
+			}
+		})
+	}
+}
+
+// Data that this version reads is for the running nestbox to update: install does nothing.
+func TestAnUpdateOverDataThatIsReadIsNotTheInstalls(t *testing.T) {
+	t.Parallel()
+	p := withSite(t)
+	p.publishes("1.1.0", "1.0.0", 1)
+	p.cfg.Forms = func(context.Context) (DataForms, error) { return DataForms{}, nil }
+	r, err := p.updates()
+	if !errors.Is(err, outcome.ErrNoNewerData) || r.Outcome != "" || linked(p.host) != "1.0.0" || p.out.Len()+p.warn.Len() != 0 {
+		t.Errorf("%v, the report is %+v, it says %s%s", err, r, p.out, p.warn)
 	}
 }

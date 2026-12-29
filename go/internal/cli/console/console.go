@@ -114,10 +114,13 @@ type SetupOptions struct {
 	Entry string // install --entry <path>; "" when not given
 	// Version is that of install --version <X.Y.Z>; "" for the running program.
 	Version string
+	// Update has install bring the newest release for nestbox update, where the stored data
+	// is of a later version than the program; else it does nothing and leaves Install as it is.
+	Update bool
 	// JSON says the run is --json: the steps write their own lines to
 	// standard error and give back their result line instead of printing it.
 	JSON bool
-	// Install, with JSON, is filled with the answer of an install, whether it
+	// Install, with JSON or Update, is filled with the answer of an install, whether it
 	// succeeded or not; one that never came to run leaves it as it is.
 	Install *InstallForm
 }

@@ -181,7 +181,7 @@ func (st *state) goesTo() releases.Info {
 // version does not read. alone: only the form of the database stands against it, so that
 // it can be moved away.
 func (st *state) waysOut(by string, alone bool) string {
-	n := goback.Newer{By: by, Running: st.cfg.Version, Platform: st.cfg.Platform.Supervised()}
+	n := goback.Newer{By: by, Running: st.cfg.Version, Newest: !st.cfg.Update, Platform: st.cfg.Platform.Supervised()}
 	if in, err := st.quietBack(); err == nil {
 		in.From, in.To = by, st.goesTo()
 		way, err := goback.Find(in)
