@@ -114,11 +114,11 @@ func (m *Module) Start(c core.Core) error {
 		c.Log().Warn("changes", "confirmed_unreadable", "the confirmed settings do not read", "err", err)
 	}
 	c.Changes().Register(change.Kind{Name: KindSetting, Plan: m.planSetting, Apply: m.applySetting, Revert: m.revertSetting,
-		Outcome: m.settingOutcome})
+		Outcome: m.settingOutcome, More: m.listsMore})
 	c.Changes().Register(change.Kind{Name: KindClaudeSetting, Plan: m.planClaude, Apply: m.applyClaude,
 		Revert: revertClaude, Outcome: wording.Outcome, Stored: storedClaude})
 	c.Changes().Register(change.Kind{Name: KindMany, Answers: true, Plan: m.planMany, Apply: m.applyMany, Revert: m.revertMany,
-		Outcome: m.manyOutcome, Waiting: manyWaiting, Stored: storedMany})
+		Outcome: m.manyOutcome, Waiting: manyWaiting, More: m.listsMore, Stored: storedMany})
 	c.Changes().Register(change.Kind{Name: KindDirectEdit, Plan: m.planDirect, Apply: m.applyDirect,
 		Revert: m.revertDirect, Ended: m.endedDirect, Instead: func(confirm.Record) string { return "That puts the file back as it was confirmed." }})
 	c.On(core.OnIdle(stored.CallbackApplied, m.onApplied))

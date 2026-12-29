@@ -61,17 +61,6 @@ func (r *Record) LookedAt(session string, at time.Time) {
 	r.Looked = append(slices.DeleteFunc(r.Looked, func(l form.Look) bool { return l.Session == session }), form.Look{Session: session, At: at.UTC()})
 }
 
-// Arrived is when the message reached its receiver: its receipt, or the last
-// time it was handed over. A claim that returned moves nothing.
-func (r *Record) Arrived() time.Time {
-	for _, s := range slices.Backward(r.Steps) {
-		if s.What == form.StepReassigned {
-			return s.At
-		}
-	}
-	return r.CreatedAt
-}
-
 func (r *Record) HasEnded() bool { return r.State != form.StateUnread }
 
 func RowOf(r Record) form.Row {
