@@ -57,8 +57,8 @@ func TestDeclarationsHoldTheCoreAndEveryModule(t *testing.T) {
 		tools[tl.Name] = tl
 	}
 	for _, n := range []string{coredecl.ToolPropose, coredecl.ToolConfirm, coredecl.ToolReject} {
-		if !tools[n].EntryOnly {
-			t.Errorf("%s is not entry only", n)
+		if tools[n].EntryOnly != (n == coredecl.ToolPropose) || tools[n].OwnOnly == tools[n].EntryOnly {
+			t.Errorf("%s: %+v", n, tools[n])
 		}
 	}
 	if tools[coredecl.ToolConfirm].Confirm != decl.Asks || tools[coredecl.ToolPropose].Confirm != decl.Propose {

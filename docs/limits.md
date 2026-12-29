@@ -7,7 +7,7 @@ Rules that cannot be met in some environments or with some Claude Code versions,
 | Limit | Where | Text |
 | --- | --- | --- |
 | `commands_bypass_confirmation` | everywhere | Without a sandbox in effect, or where nestbox runs as root (as with its Home Assistant and Unraid service backends), a session's commands can edit nestbox's files or pose as another caller; such an edit is held as a pending change, and status shows the bypass mark. |
-| `dontask_entry_confirms_by_terminal` | everywhere | An entry started in dontAsk mode cannot use changes_confirm, which Claude Code denies in that mode; such an entry's changes are confirmed only at a terminal. |
+| `dontask_entry_confirms_by_terminal` | everywhere | An entry started in dontAsk mode cannot use changes_confirm, which Claude Code denies in that mode; such an entry's changes are confirmed only at a terminal, and so is which messages come into a folder's session in that mode, asked for there. |
 | `no_active_notification` | everywhere | nestbox has no channel of its own, such as push or mail, that notifies you; you learn by status, events, the inbox and new sessions, and a session may still notify through Claude Code's own push. |
 | `changes_messaging_deny_rule` | everywhere | A deny rule for Claude Code's messaging tool has no recipient, so it also stops messages to the session's own subagents. |
 | `changes_ask_in_dontask` | everywhere | In dontAsk mode a call an ask rule covers is refused. |

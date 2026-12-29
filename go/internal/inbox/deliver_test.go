@@ -360,22 +360,6 @@ func TestATurnTheUserDidNotStartBringsNothingInAndTheUsersNextOneDoes(t *testing
 	}
 }
 
-func TestNoSessionAsksForMessagesOfItsOwnAnyMore(t *testing.T) {
-	t.Parallel()
-	w := talking(t)
-	for _, op := range []string{inbox.OpSubscribe, inbox.OpUnsubscribe} {
-		_, e := w.tool("notes", "a", op, inbox.SubscribeArgs{Items: []any{"direct"}})
-		if e == nil || !strings.HasPrefix(e.Message, "Which messages come into a session is set in the settings: the list folder.deliver") ||
-			!strings.HasSuffix(e.Message, "Nothing was changed.") || strings.Contains(e.Message, "new") {
-			t.Errorf("%s: %+v", op, e)
-		}
-	}
-	id := w.mustSend("s", "a", "x")
-	if got := w.turn("notes", "a"); got != "" || w.next(id) != "manual" {
-		t.Errorf("%q", got)
-	}
-}
-
 func TestTheHooksReportComesFromTheHookProgramOnly(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, opt{})

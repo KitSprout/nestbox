@@ -16,8 +16,8 @@
     "to": "現在檢查並開始更新 Claude Code 與 Nestbox；資料夾依 update.restart 的設定切換版本，但需要停止所有服務的 Nestbox 版本會立刻切換，並中斷所有回合；結果稍後出現在狀態與事件。"
   },
   "changes_confirm/doc": {
-    "en": "Confirm a pending nestbox change by its id: Claude Code shows the user the change and asks, so call it at once, without asking them first; status shows when an added folder's service is online.",
-    "to": "用 id 確認一項等候中的變更：Claude Code 會把變更的內容顯示給使用者並詢問，所以直接呼叫，不要先另外問；加入的資料夾服務何時上線看 status。"
+    "en": "Confirm a pending nestbox change by its id: Claude Code shows the user the change and asks, so call it at once, without asking them first; outside the entry it takes only what this session asked for with inbox_subscribe or inbox_unsubscribe; status shows when an added folder's service is online.",
+    "to": "用 id 確認一項等候中的變更：Claude Code 會把變更的內容顯示給使用者並詢問，所以直接呼叫，不要先另外問；在入口以外，只能確認這個對話自己用 inbox_subscribe 或 inbox_unsubscribe 提出的變更；加入的資料夾服務何時上線看 status。"
   },
   "events_ack/doc": {
     "en": "Mark an open event handled by its id; it closes and your session is recorded as who marked it.",
@@ -64,12 +64,12 @@
     "to": "顯示這個對話送出的訊息狀態：未讀、由誰讀取、以哪則回覆答覆、失敗或被拒絕。"
   },
   "inbox_subscribe/doc": {
-    "en": "Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user.",
-    "to": "無法使用：哪些訊息送進對話，由設定裡的清單 folder.deliver 決定，在入口或由你自己更改。"
+    "en": "Have messages come into this session from now on, those that wait too, when the user asks for that: it changes nothing until the user says yes to changes_confirm.",
+    "to": "使用者要求時，讓訊息從現在起送進這個對話，等候中的也包括在內；使用者在 changes_confirm 的詢問中同意後才會變更。"
   },
   "inbox_unsubscribe/doc": {
-    "en": "Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user.",
-    "to": "無法使用：哪些訊息送進對話，由設定裡的清單 folder.deliver 決定，在入口或由你自己更改。"
+    "en": "Have messages no longer come into this session by themselves, all of them or those named: it changes nothing until the user says yes to changes_confirm.",
+    "to": "讓訊息不再自動送進這個對話，可以是全部或指定的訊息；使用者在 changes_confirm 的詢問中同意後才會變更。"
   },
   "sessions_list/doc": {
     "en": "List the active sessions of this host with address, title, state, activity and context use, one of them, or with a search filter earlier ones too.",
@@ -140,8 +140,8 @@
     "to": "`changes`：各項設定，每一項用 setting 的欄位（now 除外），或用 claude_setting 的欄位：`key`（可省略）：Nestbox 的設定；`target`（可省略）：Claude Code 設定寫入哪個檔案（user、entry、local 或 shared）；`folder`（可省略）：這是哪個資料夾的設定；`key_path`（可省略）：Claude Code 的設定；`value`（可省略）：新的值，Nestbox 的設定填文字，Claude Code 的設定填 JSON；`remove`（可省略）：拿掉這個值；`add`（可省略）：要加入清單的項目（一項，或以清單給多項）；`drop`（可省略）：要從清單中拿掉的項目（一項，或以清單給多項）。一起要求的全部放在同一項變更，只問一次；每一項給 key 或 key_path，再給 value、remove、add、drop 其中一個。"
   },
   "changes_reject/doc": {
-    "en": "Withdraw or reject a pending nestbox change by its id.",
-    "to": "用 id 撤回或拒絕一項等候中的變更。"
+    "en": "Withdraw or reject a pending nestbox change by its id, outside the entry only one that this session asked for.",
+    "to": "用 id 撤回或拒絕一項等候中的變更；在入口以外，只能處理這個對話自己提出的變更。"
   },
   "login_renew_code/doc": {
     "en": "Finish renewing the host's Claude login with the code the login page showed.",
