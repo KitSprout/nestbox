@@ -247,6 +247,7 @@ func TestARestoreOfManyFilesNamesTenAndTheChangeNamesAll(t *testing.T) {
 			"at a terminal": func(r *restoring) api.Response { return r.atTerminal(backup.RestoreContent{Folder: "web"}) },
 		} {
 			t.Run(fmt.Sprintf("%d %s", n, name), func(t *testing.T) {
+				t.Parallel()
 				r := newRestoring(t, n)
 				all := slices.Sorted(slices.Values(r.transcripts))
 				for _, tr := range all {
