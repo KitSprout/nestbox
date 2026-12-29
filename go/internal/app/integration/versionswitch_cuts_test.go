@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -52,6 +53,22 @@ func (o *older) waitWardenHeld() {
 	}
 }
 
+const warden, services, backup, convert, keeper, start = switchlog.StageWarden, switchlog.StageServices,
+	switchlog.StageBackup, switchlog.StageConvert, switchlog.StageKeeper, switchlog.StageStart
+
+// cutCase is a switch that is cut off, and how it ends.
+type cutCase struct {
+	name   string
+	change func(*switchlog.Journal)
+	stage  string // in which it is cut off
+	cuts   int
+	kill   bool // of the keeper alone
+	// The stage of an end that is not done, and its code. The version before then runs,
+	// but where the install stays.
+	ends, code string
+	stays      bool
+}
+
 // The power goes, or the keeper alone is killed, in each stage of an update that converts
 // nothing, of one that converts and of an install, where nothing else has a scenario of it.
 // After the next start one version runs whole, on its data, and nestbox version says how the
@@ -77,30 +94,20 @@ func TestAfterACutInAnyStageOneVersionRunsWhole(t *testing.T) {
 			j.Caller, j.OnFailure = switchlog.CallerInstall, switchlog.OnFailureReport
 		}
 	}
-	const warden, services, backup, convert, keeper, start = switchlog.StageWarden, switchlog.StageServices,
-		switchlog.StageBackup, switchlog.StageConvert, switchlog.StageKeeper, switchlog.StageStart
-	for _, c := range []struct {
-		name   string
-		change func(*switchlog.Journal)
-		stage  string // in which it is cut off
-		cuts   int
-		kill   bool // of the keeper alone
-		// The stage of an end that is not done, and its code. The version before then runs,
-		// but where the install stays.
-		ends, code string
-		stays      bool
-	}{
+	for _, c := range []cutCase{
 		{name: "an update, as its warden starts", change: rolling(warden), stage: warden, cuts: 1},
 		{name: "an update, its keeper killed as the warden starts", change: rolling(warden), stage: warden, cuts: 1, kill: true},
 		{name: "an update, again and again as its warden starts", change: rolling(warden), stage: warden, cuts: 2, ends: warden, code: "cut_off"},
 		{name: "an update by itself that waits for a turn", change: byItself, stage: services, cuts: 1},
 		{name: "an update by itself that waits for a turn, its keeper killed", change: byItself, stage: services, cuts: 1, kill: true},
-		{name: "an update between the versions", change: rolling(warden), stage: keeper, cuts: 1},
+		{name: "an update between the versions", change: rolling(keeper), stage: keeper, cuts: 1},
+		{name: "an update between the versions, its keeper killed", change: rolling(keeper), stage: keeper, cuts: 1, kill: true},
 		{name: "an update, as the new version starts", change: rolling(warden), stage: start, cuts: 1},
 		{name: "an update, again and again as the new version starts", change: rolling(warden), stage: start, cuts: 2, ends: start, code: "cut_off"},
 		{name: "an update that converts, between the versions", stage: keeper, cuts: 1, ends: keeper, code: "cut_off"},
 		{name: "an install that converts, while the data is copied", change: install(nil), stage: backup, cuts: 1, ends: backup, code: "cut_off"},
 		{name: "an install that converts, while the data is converted", change: install(nil), stage: convert, cuts: 1, ends: convert, code: "cut_off"},
+		{name: "an install that converts, between the versions", change: install(nil), stage: keeper, cuts: 1, ends: keeper, code: "cut_off"},
 		{name: "an install that converts, as the new version starts", change: install(nil), stage: start, cuts: 1},
 		{name: "an install that converts, again and again as the new version starts", change: install(nil), stage: start, cuts: 3, ends: start, code: "start_failed", stays: true},
 		{name: "an install that converts nothing, between the versions", change: install(rolling(keeper)), stage: keeper, cuts: 1},
@@ -108,98 +115,154 @@ func TestAfterACutInAnyStageOneVersionRunsWhole(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			o := newOlder(t, "web")
-			waiting := o.leavesAMessage()
-			goOn := func() {}
-			switch c.stage {
-			case warden:
-				goOn = o.heldWarden()
-			case services:
-				o.beginTurn("web")
-			case backup:
-				o.steerSwitch("backup/copying the files hold")
-			case convert:
-				o.steerSwitch("convert/recording hold")
-			case keeper: // which lasts as long as a service takes to stop
-				if err := syscall.Kill(o.pids["web"], syscall.SIGSTOP); err != nil {
-					t.Fatal(err)
+			// The start of a new version lasts as long as its warden takes to say its hello,
+			// so a test that is held up can come too late for the cut: then once more.
+			for range 3 {
+				if o := newOlder(t, "web"); cutOff(o, c) {
+					return
 				}
 			}
-			j := o.prepare(c.change)
-			o.handOver()
-			for n := range c.cuts {
-				switch c.stage {
-				case warden:
-					o.waitWardenHeld()
-				case backup, convert:
-					o.waitHeld()
-				case start:
-					o.waitAttempt(j.ID, start, n+1)
-				default:
-					o.waitStage(j.ID, c.stage)
-				}
-				if n == 0 && c.stage != keeper && c.stage != start {
-					o.sameServices("until the cut")
-				}
-				o.sys.kill(syscall.SIGKILL) // the first to go, since it alone can end the switch
-				if !c.kill {
-					o.sys.powerLoss()
-				}
-				o.sys.up()
-			}
-			if c.ends == "" {
-				goOn()
-			}
-			o.steerSwitch("")
-			v, line := newVersion, "last switch: "+oldVersion+" to "+newVersion
-			switch {
-			case c.ends == "":
-				o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
-			case c.stays:
-				o.wantResult(j.ID, switchlog.OutcomeFailed, c.ends, c.code)
-				line = fmt.Sprintf("(the switch to %s failed: %s, %s)", newVersion, c.ends, c.code)
-			default:
-				o.wantResult(j.ID, switchlog.OutcomeReturned, c.ends, c.code)
-				v, line = oldVersion, fmt.Sprintf("(the switch to %s failed: %s, %s)", newVersion, c.ends, c.code)
-			}
-			o.onlineOn(v)
-			if s := o.command("version"); !strings.Contains(unwrapped(s.stdout), line) {
-				t.Errorf("version says %s, want %q", s, line)
-			}
-			if s := o.inboxState(waiting); s != "unclaimed" {
-				t.Errorf("the message that waited is %s", s)
-			}
-			if n := o.command("version", "--verbose", "--json"); strings.Contains(n.stdout, `"bad"`) {
-				t.Errorf("a cut speaks against the version: %s", n)
-			}
-			o.sys.down()
+			t.Fatal("three times the switch had ended before it was cut off")
 		})
 	}
 }
 
+// cutOff carries out one of cutCases; false where the switch had ended before its cut.
+func cutOff(o *older, c cutCase) bool {
+	t := o.t
+	waiting := o.leavesAMessage("entry")
+	goOn := func() {}
+	switch c.stage {
+	case warden:
+		goOn = o.heldWarden()
+	case services:
+		o.beginTurn("web")
+	case backup:
+		o.steerSwitch("backup/copying the files hold")
+	case convert:
+		o.steerSwitch("convert/recording hold")
+	case keeper: // which lasts as long as a service takes to stop
+		if err := syscall.Kill(o.pids["web"], syscall.SIGSTOP); err != nil {
+			t.Fatal(err)
+		}
+	}
+	j := o.prepare(c.change)
+	o.handOver()
+	for n := range c.cuts {
+		switch c.stage {
+		case warden:
+			o.waitWardenHeld()
+		case backup, convert:
+			o.waitHeld()
+		case start:
+			if !o.waitAttempt(j.ID, start, n+1) {
+				o.sys.down()
+				return false
+			}
+		default:
+			o.waitStage(j.ID, c.stage)
+		}
+		switch {
+		case c.stage == services: // the idle one comes over, the one at work stays
+			if !eventually(func() bool { return pluginOf(o.running()["entry"]) == newVersion }) {
+				t.Fatalf("the entry does not come over\n%s", o.logLines("nestbox.", "core.wait"))
+			}
+			if !alive(o.pids["web"]) {
+				t.Error("the turn was cut before the power was")
+			}
+		case n == 0 && c.stage != keeper && c.stage != start:
+			o.sameServices("until the cut")
+		}
+		o.sys.kill(syscall.SIGKILL) // the first to go, since it alone can end the switch
+		if !c.kill {
+			o.sys.powerLoss()
+		}
+		switch now := o.journal(); {
+		case now.Result != nil && c.stage == start:
+			o.sys.up()
+			o.sys.down()
+			return false
+		case now.Result != nil || now.Stage != c.stage:
+			t.Fatalf("cut off elsewhere than in %s: %+v", c.stage, now)
+		}
+		o.sys.up()
+	}
+	if c.ends == "" {
+		goOn()
+	}
+	o.steerSwitch("")
+	v, line := newVersion, "last switch: "+oldVersion+" to "+newVersion
+	switch {
+	case c.ends == "":
+		o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
+	case c.stays:
+		o.wantResult(j.ID, switchlog.OutcomeFailed, c.ends, c.code)
+		line = fmt.Sprintf("(the switch to %s failed: %s, %s)", newVersion, c.ends, c.code)
+	default:
+		o.wantResult(j.ID, switchlog.OutcomeReturned, c.ends, c.code)
+		v, line = oldVersion, fmt.Sprintf("(the switch to %s failed: %s, %s)", newVersion, c.ends, c.code)
+	}
+	o.onlineOn(v)
+	if s := o.command("version"); !strings.Contains(unwrapped(s.stdout), line) {
+		t.Errorf("version says %s, want %q", s, line)
+	}
+	if s := o.inboxState(waiting); s != "unclaimed" {
+		t.Errorf("the message that waited is %s", s)
+	}
+	// What a conversion had begun is taken back whole: the copy was moved into its place.
+	if sets, _ := filepath.Glob(o.data("state", "backups", "set-*")); v == oldVersion && len(sets) != 0 {
+		t.Errorf("the copy was not put back: %q", sets)
+	}
+	o.sys.down()
+	o.noneIsBad()
+	return true
+}
+
+// noneIsBad fails where a version of nestbox is listed as one that does not run. Nothing
+// runs on the host.
+func (o *older) noneIsBad() {
+	o.t.Helper()
+	db, err := sql.Open("sqlite", "file:"+o.p.layout(o.home).DB())
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	defer db.Close()
+	var listed, bad int
+	if err := db.QueryRow(`SELECT count(*), count(CASE state WHEN 'bad' THEN 1 END) FROM versions_items WHERE kind = 'nestbox'`).Scan(&listed, &bad); err != nil {
+		o.t.Fatal(err)
+	}
+	if listed == 0 || bad != 0 {
+		o.t.Errorf("of %d versions %d are listed as bad", listed, bad)
+	}
+}
+
 // waitAttempt looks closely until the switch is at the stage for the nth time: an install
-// is there for the time that a warden takes to say its hello.
-func (o *older) waitAttempt(id, stage string, n int) {
+// is there for the time that a warden takes to say its hello. It is false where the switch
+// has ended before.
+func (o *older) waitAttempt(id, stage string, n int) bool {
 	o.t.Helper()
 	deadline := realClock.Now().Add(patience)
 	for {
 		j := o.journal()
 		if j != nil && j.ID == id && j.Stage == stage && j.Result == nil && j.Trial != nil && j.Trial.Attempts == n {
-			return
+			return true
 		}
-		if j != nil && j.ID == id && j.Result != nil || realClock.Now().After(deadline) {
+		if j != nil && j.ID == id && j.Result != nil {
+			return false
+		}
+		if realClock.Now().After(deadline) {
 			o.t.Fatalf("no attempt %d was seen at %s: %+v\n%s", n, stage, j, o.logLines("switch.", "keeper."))
 		}
 		_ = clock.Sleep(o.t.Context(), realClock, 2*time.Millisecond)
 	}
 }
 
-// leavesAMessage has a session of web send one to that folder which waits there, and gives
+// leavesAMessage has a session of web send one to the folder to, where it waits, and gives
 // its id.
-func (o *older) leavesAMessage() string {
+func (o *older) leavesAMessage(to string) string {
 	o.t.Helper()
 	hookAs(o.t, o.session, o.pids["web"], "SessionStart", "s-web")
-	text, _ := toolText(o.t, ask(o.t, o.session, o.pids["web"], "send", call(1, "inbox_send", map[string]any{"to": "entry", "text": "look at the logs"}))[1])
+	text, _ := toolText(o.t, ask(o.t, o.session, o.pids["web"], "send", call(1, "inbox_send", map[string]any{"to": to, "text": "look at the logs"}))[1])
 	id := reMsg.FindString(text)
 	if id == "" {
 		o.t.Fatalf("send: %s", text)
@@ -243,15 +306,28 @@ func TestAWayBackToACopyIsFinishedWhereverItIsCutOff(t *testing.T) {
 	}
 	copyAll(lay.Data, after)
 
-	// blocked has the i-th file find something in its place that it cannot take, and gives
-	// what clears that.
+	// The files in their order, and one that was not there when the copy was made, which goes
+	// once all of them are back.
+	var places []string
+	for _, f := range list.Files {
+		places = append(places, f.Path)
+	}
+	if len(list.Absent) == 0 {
+		t.Fatal("the copy names nothing that goes")
+	}
+	if os.Geteuid() != 0 { // whom no mode keeps from removing it
+		places = append(places, list.Absent[0])
+	}
+	// blocked has the i-th place hold something that cannot make way, and gives what clears
+	// that.
 	blocked := func(i int) (clear func()) {
-		at := switchlog.Place(lay, list.Files[i].Path)
-		if err := errors.Join(os.RemoveAll(at), os.MkdirAll(filepath.Join(at, "in it"), 0o700)); err != nil {
+		at := switchlog.Place(lay, places[i])
+		// Not even a removal of all that is there gets through a folder that may not be written.
+		if err := errors.Join(os.RemoveAll(at), os.MkdirAll(filepath.Join(at, "in it"), 0o700), os.Chmod(at, 0o500)); err != nil {
 			t.Fatal(err)
 		}
 		return func() {
-			if err := os.RemoveAll(at); err != nil {
+			if err := errors.Join(os.Chmod(at, 0o700), os.RemoveAll(at)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -274,7 +350,7 @@ func TestAWayBackToACopyIsFinishedWhereverItIsCutOff(t *testing.T) {
 			t.Errorf("a warden runs on half of the data: %d", pid)
 		}
 	}
-	for i, f := range list.Files {
+	for i, at := range places {
 		copyAll(after, lay.Data)
 		clear := blocked(i)
 		back := &switchlog.Journal{ID: switchlog.NewID(realClock.Now(), oldVersion), Caller: switchlog.CallerInstall, Kind: switchlog.KindRestore,
@@ -283,16 +359,15 @@ func TestAWayBackToACopyIsFinishedWhereverItIsCutOff(t *testing.T) {
 		o.writeJournal(back)
 		o.sys.up()
 		halfBack(i)
-		switch i % 3 {
-		case 0:
+		if i%2 == 0 {
 			o.sys.powerLoss()
-		case 1:
+		} else {
 			o.sys.kill(syscall.SIGKILL)
-		} // else the same keeper tries it again
+		}
 		clear()
 		o.sys.up()
 		o.wantResult(back.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
-		o.asBefore("cut off before "+f.Path, want)
+		o.asBefore("cut off before "+at, want)
 		o.sys.down()
 	}
 

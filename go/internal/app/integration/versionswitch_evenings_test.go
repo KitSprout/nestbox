@@ -65,10 +65,11 @@ func TestAnUpdateThatWaitsIsMadeAtTheFirstStartInTheMorning(t *testing.T) {
 			t.Fatalf("after evening %d the journal is %+v", evening+1, now)
 		}
 	}
-	if s := o.command("version", "--verbose", "--json"); strings.Contains(s.stdout, `"bad"`) || len(o.recordedEvents("nestbox_rolled_back")) != 0 {
-		t.Errorf("something speaks against the version: %s", s)
+	if ev := o.recordedEvents("nestbox_rolled_back"); len(ev) != 0 {
+		t.Errorf("something speaks against the version: %v", ev)
 	}
 	o.sys.down()
+	o.noneIsBad()
 }
 
 // The download of an update is cut off by the power, or by the end of the keeper alone. The
@@ -85,6 +86,7 @@ func TestAnUpdateCutOffWhileItIsFetchedIsDroppedAndAskedForAgain(t *testing.T) {
 			o := newOlder(t, "web")
 			site := o.anUpdateIsOut()
 			goOn := site.Hold(newVersion, fakerelease.Named(newVersion))
+			t.Cleanup(goOn) // before the site is closed, which waits for its requests
 			ended := make(chan result, 1)
 			typed := o.version(oldVersion) // of a file that the cut does not end, so that its last words are seen
 			typed.termTime = patience
