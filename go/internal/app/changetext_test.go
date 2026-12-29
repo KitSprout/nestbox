@@ -19,6 +19,8 @@ import (
 // proposes it holds the text that a terminal states, word for word, and that text is
 // summary, its first line, is what the session confirms with. It holds no id of the
 // change itself and no line in the manner of a difference, which an app folds.
+//
+//gate:slow asks for eleven changes of nine kinds and confirms each, over a whole warden
 func TestAChangeHasOneTextForASessionAndATerminal(t *testing.T) {
 	t.Parallel()
 	lay := atHome(t)
