@@ -162,3 +162,21 @@ func TestOnAPlatformThatUpdatesNestboxTheUpdateIsTheWayOut(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// The program of the version in place is mended over data that it does not read too: its
+// warden keeps the services up.
+func TestADamagedProgramInPlaceIsMendedOverNewerData(t *testing.T) {
+	t.Parallel()
+	p := newer(t)
+	p.publishes("1.0.0", "1.0.0", 1)
+	p.cfg.Version = "1.2.0" // the program that is asked is another one
+	p.cfg.FormsFor = func(context.Context, map[string]int) (DataForms, error) {
+		return DataForms{State: DataTooNew, By: "1.2.0"}, nil
+	}
+	exe := p.lay.NestboxExe("1.0.0")
+	p.write(exe, "half a pro")
+	_, err := p.installs("1.0.0")
+	if !errors.As(err, new(*outcome.Own)) || readText(t, exe) != string(p.releasedProgram("1.0.0")) {
+		t.Errorf("%v", err)
+	}
+}

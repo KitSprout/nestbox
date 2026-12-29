@@ -165,6 +165,7 @@ func TestAWardenOnFilesItCannotUseWholeKeepsEveryFoldersServiceAndSaysWhy(t *tes
 	if err := os.Truncate(lay.DB(), 0); err != nil {
 		t.Fatal(err)
 	}
+	m.killWarden()
 	if !eventually(func() bool { return len(m.recordedEvents("state_restored")) == 1 }) {
 		t.Fatalf("no state_restored\n%s", m.systemServiceOutput())
 	}

@@ -93,6 +93,13 @@ func TestInstallJudgesTheFormsForAPublishedProgram(t *testing.T) {
 			t.Errorf("%s: %+v, %v", name, got, err)
 		}
 	}
+	// The settings do not say who wrote them, and the version in place did not.
+	for _, f := range []string{lay.HostSettings(), filepath.Join(lay.Confirmed(), "host.toml")} {
+		putFile(t, f, "schema = 9\n")
+	}
+	if got, err := installFormsFor(lay)(context.Background(), map[string]int{"database": 1, "settings": 2}); err != nil || got.State != setup.DataTooNew || got.By != "" {
+		t.Errorf("settings of a later form: %+v, %v", got, err)
+	}
 	if got, err := installFormsFor(layout.Layout{Data: filepath.Join(t.TempDir(), "nestbox")})(context.Background(), map[string]int{"database": 2}); err != nil || got.State != setup.DataFits {
 		t.Errorf("no data: %+v, %v", got, err)
 	}

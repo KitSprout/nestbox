@@ -341,7 +341,7 @@ func (w *Warden) Start(ctx context.Context) error {
 	case errors.As(err, &older):
 		w.older = older
 		if older.Copies != "" {
-			w.copiesAgain()
+			w.endsOnce("copies_unread", func() bool { return store.CopiesUnread(w.o.Layout) == nil })
 		}
 		w.log.Warn("core.start", older.Code(), "the stored data is not converted, nor begun anew, at a start; managing nothing",
 			"written_by", older.WrittenBy, "form", older.Form, "reader", older.Reader)
@@ -356,7 +356,10 @@ func (w *Warden) Start(ctx context.Context) error {
 		if w.o.WaysOut != nil { // it looks at the disk, and the keeper has its hello by now
 			w.waysOut = w.o.WaysOut(newer)
 		}
-		w.movedAway()
+		w.endsOnce("database_moved", func() bool {
+			_, err := os.Stat(w.o.Layout.DB())
+			return errors.Is(err, fs.ErrNotExist)
+		})
 		w.unreadableIsNoStart(refusal.CodeNewer)
 		return nil
 	case err != nil:
@@ -523,33 +526,15 @@ func (w *Warden) Newer() *store.NewerError { return w.newer }
 // earlier form, or lost.
 func (w *Warden) dbRefused() bool { return w.newer != nil || w.older != nil }
 
-// copiesAgain ends a warden without its database once the copies can be read: the
-// next one takes the newest.
-func (w *Warden) copiesAgain() {
-	w.at(w.clk.Now().Add(w.scaled(healthInterval)), Observe, "copies_unread", func() {
-		w.work("copies_unread", 0, func(context.Context) (any, error) { return nil, store.CopiesUnread(w.o.Layout) },
-			func(_ any, err error) {
-				if err == nil {
-					w.exit()
-				} else {
-					w.copiesAgain()
-				}
-			})
-	})
-}
-
-// movedAway ends a warden over a database that a later version wrote once the user has
-// moved that away: the next one goes on without it.
-func (w *Warden) movedAway() {
-	w.at(w.clk.Now().Add(w.scaled(healthInterval)), Observe, "database_moved", func() {
-		w.work("database_moved", 0, func(context.Context) (any, error) {
-			_, err := os.Stat(w.o.Layout.DB())
-			return errors.Is(err, fs.ErrNotExist), nil
-		}, func(gone any, _ error) {
-			if gone == true {
+// endsOnce ends a warden without its database once done says that the next one can go on:
+// the copies can be read, or the user has moved a database away that a later version wrote.
+func (w *Warden) endsOnce(name string, done func() bool) {
+	w.at(w.clk.Now().Add(w.scaled(healthInterval)), Observe, name, func() {
+		w.work(name, 0, func(context.Context) (any, error) { return done(), nil }, func(can any, _ error) {
+			if can == true {
 				w.exit()
 			} else {
-				w.movedAway()
+				w.endsOnce(name, done)
 			}
 		})
 	})
