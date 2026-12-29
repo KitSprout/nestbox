@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/fsx"
@@ -113,9 +114,15 @@ func TestAHostGoesToAVersionThatConvertsItsDataInOneOutage(t *testing.T) {
 	o.wantResult(j.ID, switchlog.OutcomeDone, switchlog.StageDone, "")
 	o.startedOnceOn(newVersion)
 
-	if r := o.command("version"); r.code != 0 || !strings.HasPrefix(r.stdout, "nestbox "+newVersion+"\n") ||
-		!strings.Contains(strings.Join(strings.Fields(r.stdout), " "), "the deny rule "+former+"_show was added beside "+former) {
-		t.Errorf("version after: %s", r)
+	// The keeper ends the switch without waiting for the warden, which tells of the rules
+	// a moment later: until then the answer lacks the line.
+	var after result
+	if !within(10*time.Second, func() bool {
+		after = o.command("version")
+		return after.code == 0 && strings.HasPrefix(after.stdout, "nestbox "+newVersion+"\n") &&
+			strings.Contains(strings.Join(strings.Fields(after.stdout), " "), "the deny rule "+former+"_show was added beside "+former)
+	}) {
+		t.Errorf("version after: %s", after)
 	}
 	if b, _ := os.ReadFile(rules); !strings.Contains(string(b), `"`+former+`"`) || !strings.Contains(string(b), `"`+former+`_show"`) {
 		t.Errorf("the rules after:\n%s", b)
