@@ -740,10 +740,7 @@ func (m *Part) activate(v string) {
 
 // applied records a switch or return carried out once its folder was idle.
 func (m *Part) applied(kind, folder string) {
-	var replaced rollout.Run
-	if kind == rollout.SwitchApplied {
-		replaced = m.replacedRun(folder)
-	}
+	replaced := m.replacedRun(folder, kind == rollout.ReturnApplied)
 	s, ok := rollout.Applied(m.ro, kind, folder, replaced, m.c.Now())
 	if !ok {
 		m.c.Log().Info("claude.rollout", "a switch no longer wanted was left out", "folder", folder, "kind", kind)
@@ -753,27 +750,29 @@ func (m *Part) applied(kind, folder string) {
 	m.saveState()
 	if kind == rollout.SwitchApplied {
 		m.tellDelay(folder)
-		m.lookWhenDue() // no change of the service follows where no spec can be built
 	}
+	m.lookWhenDue() // no change of the service follows where no spec can be built
 	m.c.Log().Info("claude.rollout", "service switched", "folder", folder, "kind", kind,
 		"version", m.versionFor(folder), "replaces", replaced.PID)
 	if kind == rollout.ReturnApplied && belowMinimum(m.versionFor(folder)) {
 		// The version before is not started, so no change of the service
 		// follows that would end the rollout and hold the folder.
+		m.ro = rollout.Returned(m.ro, folder)
+		m.saveState()
 		m.advance()
 	}
 }
 
-// replacedRun is the folder's run that a switch now replaces: the running one, else
-// the last that ended; zero for one that runs the rollout's version already, as
-// when a switch taken back came through after all.
-func (m *Part) replacedRun(folder string) rollout.Run {
+// replacedRun is the folder's run that a switch, or a return (back), now replaces: the
+// running one, else the last that ended; zero for one that runs the version it is
+// to have already, as when a switch taken back came through after all.
+func (m *Part) replacedRun(folder string, back bool) rollout.Run {
 	of := ipc.Folder(folder)
 	p, _ := m.c.Servers().State(folder)
 	switch {
 	case p.State != ipc.StateRunning:
 		return rollout.Run(m.c.Facts().Online(of).Run)
-	case m.c.Facts().ClaudeVersion(of) == m.ro.Version:
+	case (m.c.Facts().ClaudeVersion(of) == m.ro.Version) != back:
 		return rollout.Run{}
 	}
 	return rollout.Run(facts.RunOf(p))
