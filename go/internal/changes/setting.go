@@ -552,6 +552,8 @@ func (m *Module) applySetting(a *change.Applying) {
 	write := t.edit(text)
 	if sc.ByItems() && byItem(a.Change) {
 		write = m.itemsEdit(sc, t, text)
+	} else if sc.Undoes != nil {
+		write = m.undoEdit(sc, t, text)
 	}
 	_, err = m.c.SettingsFiles().Edit(t.file, write)
 	m.copies.ChangeID = ""
@@ -583,6 +585,19 @@ func (m *Module) itemsEdit(sc stored.Setting, t target, text string) func([]byte
 	}
 }
 
+// undoEdit puts text back where the list that a text has is as the change undone left it,
+// and takes its items alone back in any other.
+func (m *Module) undoEdit(sc stored.Setting, t target, text string) func([]byte) ([]byte, error) {
+	did, items := sc.AsItems()
+	return func(src []byte) ([]byte, error) {
+		set, _ := m.copies.Read(m.copies.With(t.file, src))
+		if !items || set == nil || t.folder != "" && !set.HasFolder(t.folder) || values.Text(t.key, set, t.folder) == sc.Undoes.Left {
+			return t.edit(text)(src)
+		}
+		return m.itemsEdit(did, t, text)(src)
+	}
+}
+
 // revertSetting is the change that puts back the value before. Of items it takes back
 // these alone, since the list can have others since; dropped ones come back to their
 // places where the list is as it was left.
@@ -600,32 +615,46 @@ func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
 	if d.Hand != nil {
 		return json.Marshal(revertByHand(*d.Hand))
 	}
-	if sc.ByItems() && byItem(r) {
+	if did, items := sc.AsItems(); items && (byItem(r) || sc.Undoes != nil) {
+		sc = did
 		if r.Old == r.New {
 			return nil, &api.Error{Code: "not_revertible", Exit: api.ExitError, Message: fmt.Sprintf("Change %s changed nothing, so there is nothing to undo.", r.ID)}
 		}
 		now := r.New
-		if t, err := m.resolve(sc); err == nil {
+		t, err := m.resolve(sc)
+		if err == nil {
 			now = values.Text(t.key, m.c.Settings(), t.folder)
 		}
-		if d.Leaves != "" && now == r.New { // the list was made by it, and goes with it
-			return json.Marshal(stored.PutBack(sc.Key, sc.Folder, ""))
-		}
-		if back, ok := undone(sc, r.Old, r.New); ok && (len(sc.Add) > 0 || now != r.New) {
+		back, ok := undone(t.key, sc, r.Old, r.New)
+		var whole stored.Setting
+		switch {
+		case d.Leaves != "" && now == r.New: // the list was made by it, and goes with it
+			whole = stored.PutBack(sc.Key, sc.Folder, "")
+		case ok && (len(sc.Add) > 0 || now != r.New):
 			if known && own == "" && len(sc.Add) > 0 {
 				back.Unset = &r.Old
 			}
 			return json.Marshal(back)
+		default:
+			whole = stored.PutBack(sc.Key, sc.Folder, own)
 		}
+		if ok {
+			whole.Undoes = &stored.Undoes{Left: r.New, Add: back.Add, Drop: back.Drop}
+		}
+		return json.Marshal(whole)
 	}
 	return json.Marshal(stored.PutBack(sc.Key, sc.Folder, own))
 }
 
-// undone is the content that takes back what a change of items did to a list, which
+// undone is the content that takes back what a change of items did to a list of k, which
 // was old before it and now after it; false where the lists do not read.
-func undone(sc stored.Setting, old, now string) (stored.Setting, bool) {
+func undone(k decl.Key, sc stored.Setting, old, now string) (stored.Setting, bool) {
 	was, ok := values.Items(old)
 	is, okNow := values.Items(now)
+	if !ok || !okNow { // a list of tables, which is no JSON
+		was, ok = settings.ItemTexts(k, old)
+		is, okNow = settings.ItemTexts(k, now)
+	}
 	if !ok || !okNow {
 		return stored.Setting{}, false
 	}
@@ -636,7 +665,10 @@ func undone(sc stored.Setting, old, now string) (stored.Setting, bool) {
 		return out
 	}
 	back := stored.Setting{Key: sc.Key, Folder: sc.Folder, Add: items(values.Missing(was, is)), Drop: items(values.Missing(is, was))}
-	return back, (len(back.Add) == 0) != (len(back.Drop) == 0)
+	if (len(back.Add) == 0) == (len(back.Drop) == 0) { // as where an item stands there twice
+		back.Add, back.Drop = sc.Drop, sc.Add
+	}
+	return back, true
 }
 
 // apply is a start-option change whose service is watched after its restart.
