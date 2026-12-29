@@ -243,11 +243,15 @@ const (
 // DeliveryArgs name an extension and, to ask what would change, the folders that it
 // sends to, and how its messages are to come into their sessions there: Way as an item
 // of folder.deliver has it, "" is manual, and Every, with scheduled, how long they gather.
-// Keep leaves the items a folder has for the extension as they are; a folder without
-// one gets that of Way and Every.
+// Had are the folders that it sent to so far, none at an add: only the lists of these and
+// of Folders are changed. Without it (null) it goes from every list that Folders do not
+// name. Keep, where the way was not chosen anew, leaves the lists of the folders in Had
+// as they are, one without an item for it too; a folder that is new gets the item of
+// Way and Every, unless it has one for the extension already.
 type DeliveryArgs struct {
 	Extension string   `json:"extension"`
 	Folders   []string `json:"folders,omitempty"`
+	Had       []string `json:"had"`
 	Way       string   `json:"way,omitempty"`
 	Every     string   `json:"every,omitempty"`
 	Keep      bool     `json:"keep,omitempty"`

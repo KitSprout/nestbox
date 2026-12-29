@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecheck"
+	"nestbox/internal/core/turns"
 	"nestbox/internal/store"
 )
 
@@ -23,6 +24,7 @@ type Readers struct {
 	Online     func() []string
 	Delivery   func(folder string) Delivery
 	Talk       func(tx *store.Tx, folder string) ([]Talk, error)
+	UsageLimit func(tx *store.Tx) UsageLimit
 	Line       func(folder, mode string) bool
 	Mode       func(folder string) string
 	Capability func(version, name string) (claudecheck.Finding, bool)
@@ -60,6 +62,8 @@ type SessionRecord struct {
 	// Organization is the account it was begun under, as the hash of its
 	// organisation, for Facts.OfAccountInUse; "" while it is not known.
 	Organization string
+	// Turns are its newest turns, with how each ended.
+	Turns turns.List
 }
 
 // AccountRead is an account the login was read as, by the hashes of its
@@ -113,8 +117,25 @@ type Talk struct {
 	// it runs, and Archived that it cannot be resumed.
 	Signalled, Ended time.Time
 	Archived         bool
-	Tokens           int64  // in use at its last reply; 0 before one
-	Mode             string // its permission mode, "" when no hook gave it
+	Tokens           int64      // in use at its last reply; 0 before one
+	Mode             string     // its permission mode, "" when no hook gave it
+	Turns            turns.List // its newest turns, as in SessionRecord
+}
+
+// UsageLimit is a usage limit of the account that is met: since when that is known, and
+// until when it holds, zero where that is not known.
+type UsageLimit struct {
+	Met          bool
+	Since, Reset time.Time
+}
+
+// UsageLimitOf is the usage limit of the account in use as the readings have it; not met
+// where no module reads the usage.
+func UsageLimitOf(c Core, tx *store.Tx) UsageLimit {
+	if r := c.Records().UsageLimit; r != nil {
+		return r(tx)
+	}
+	return UsageLimit{}
 }
 
 // WithLogin has answer answer the call once the login was read just now or waited for enough.

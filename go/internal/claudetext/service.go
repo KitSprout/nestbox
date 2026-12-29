@@ -46,12 +46,24 @@ const optionRefused = "error: unknown option"
 // OptionRefused tells whether a command failed for that.
 func OptionRefused(stderr []byte) bool { return strings.Contains(string(stderr), optionRefused) }
 
+// RefusedOption is the line that says so, "" without one. What else the command printed can
+// hold words of its arguments.
+func RefusedOption(said []byte) string {
+	for line := range strings.Lines(string(said)) {
+		if strings.HasPrefix(line, optionRefused) {
+			return FirstLine([]byte(line))
+		}
+	}
+	return ""
+}
+
 // The classes of a failed turn, in the input of the StopFailure hook, that say
-// the login is the cause.
+// the login is the cause, or a usage limit.
 const (
 	failedLogin        = "authentication_failed"
 	failedOrganization = "oauth_org_not_allowed"
 	failedAccount      = "account_on_hold"
+	failedLimit        = "rate_limit"
 )
 
 // LoginFailed tells whether a turn that failed with that class failed for the
@@ -59,6 +71,9 @@ const (
 func LoginFailed(class string) bool {
 	return class == failedLogin || class == failedOrganization || class == failedAccount
 }
+
+// LimitMet tells whether a turn that failed with that class met a usage limit.
+func LimitMet(class string) bool { return class == failedLimit }
 
 // Exit codes of a service (Claude Code 2.1.325 on).
 const (

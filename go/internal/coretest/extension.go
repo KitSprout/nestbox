@@ -23,6 +23,9 @@ type extensionModule struct {
 	spec *ipc.LaunchSpec
 }
 
+// Extensions is that module itself, for a test of another feature that goes with it.
+func Extensions() core.Module { return extensions.New() }
+
 func (x *extensionModule) Name() string { return extensionName }
 
 func (x *extensionModule) Declare(d *decl.Decl) {

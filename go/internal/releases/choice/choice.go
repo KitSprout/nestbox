@@ -23,7 +23,9 @@ type In struct {
 	// Extensions says whether an extension is installed; it is asked for a conversion
 	// alone.
 	Extensions func() bool
-	Want       string // the one version looked for; "" for the highest
+	// Want is the one version looked for, whatever the ones below it are; "" for the
+	// highest.
+	Want string
 }
 
 // The states of a version that is set aside.
@@ -109,6 +111,9 @@ func Find(ctx context.Context, in In) (Out, error) {
 	var waits *Conversion
 	badWaits := ""
 	for _, r := range list {
+		if in.Want != "" && r.Version != in.Want {
+			break
+		}
 		if releases.ValidVersion(in.Running) && releases.Compare(r.Version, in.Running) <= 0 {
 			break
 		}

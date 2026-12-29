@@ -51,6 +51,9 @@ func TestOneStartIsOneRunInEveryForm(t *testing.T) {
 	if q := (ipc.ServiceProc{PID: 7, Start: read}); RunOf(p) != RunOf(q) || RunOf(p) == (Run{}) {
 		t.Errorf("%+v and %+v", RunOf(p), RunOf(q))
 	}
+	if q := (ipc.ServiceProc{PID: 7, Start: at, Run: "boot-b:100"}); RunOf(q).Name != q.Run || RunOf(p) == RunOf(q) {
+		t.Errorf("%+v", RunOf(q))
+	}
 	if RunOf(ipc.ServiceProc{Start: at}) != (Run{}) {
 		t.Error("a state without a process names a run")
 	}

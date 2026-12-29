@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -72,6 +73,75 @@ func TestOneCommandChangesNestboxsSettingsAndClaudeCodes(t *testing.T) {
 	if s := m.states(t); s != "applied applied applied applied" {
 		t.Errorf("changes: %s", s)
 	}
+}
+
+// Of several items one that does nothing is left out and named, in nestbox's lists as
+// in Claude Code's.
+func TestAnItemThatDoesNothingIsNamedInAListOfNestboxs(t *testing.T) {
+	m := newMenuHost(t)
+	m.all(t, []typedSetting{
+		{command: "settings set env.exclude --add FOO --add BAR", last: "env.exclude is [FOO, BAR]."},
+		{command: "settings set env.exclude --add FOO --add BAZ --add BAR", last: "env.exclude is [FOO, BAR, BAZ]. There already, left out: FOO, BAR."},
+		{command: "settings set env.exclude --drop BAZ --drop QUX", last: "env.exclude is [FOO, BAR]. Not there, left out: QUX."},
+		// One that is asked about names them in the question, and not again.
+		{command: "settings set blacklist.flags --add --a", answer: "y\n", says: []string{"blacklist.flags is [--a]."}},
+		{command: "settings set blacklist.flags --add --a --add --b", answer: "y\n",
+			says: []string{"\nThere already, left out: --a\n", "blacklist.flags is [--a, --b].\n"}},
+	})
+}
+
+// Undoing a change of items gives a list that was not set back as it was: the key goes
+// out of the file. One that was set, though with nothing in it, stays.
+func TestUndoingItemsOfAListThatWasNotSetTakesTheKeyOut(t *testing.T) {
+	m := newMenuHost(t)
+	undo := func(last string) {
+		t.Helper()
+		m.all(t, []typedSetting{{command: "changes revert " + m.records(t)[0].ID, last: last}})
+	}
+	m.all(t, []typedSetting{{command: "settings set env.exclude --add FOO", last: "env.exclude is [FOO]."}})
+	undo("env.exclude is [].")
+	if s := m.file(t, m.Layout.HostSettings()); strings.Contains(s, "exclude") {
+		t.Errorf("the key is there still:\n%s", s)
+	}
+	m.all(t, []typedSetting{
+		{command: "settings set env.exclude --add FOO"},
+		{command: "settings set env.exclude --drop FOO", last: "env.exclude is []."},
+		{command: "settings set env.exclude --add FOO", last: "env.exclude is [FOO]."},
+	})
+	undo("env.exclude is [].")
+	if s := m.file(t, m.Layout.HostSettings()); !strings.Contains(s, "exclude = []") {
+		t.Errorf("the list that was set is not there:\n%s", s)
+	}
+	// An edit by hand that nestbox has not taken up yet stays as well.
+	edit := func(from, to string) {
+		t.Helper()
+		s := m.file(t, m.Layout.HostSettings())
+		if !strings.Contains(s, from) {
+			t.Fatalf("no %s in\n%s", from, s)
+		}
+		if err := os.WriteFile(m.Layout.HostSettings(), []byte(strings.Replace(s, from, to, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.all(t, []typedSetting{{command: "settings set blacklist.flags --add --a", answer: "y\n"}})
+	edit(`["--a"]`, `["--a", "--mine"]`)
+	m.all(t, []typedSetting{{command: "changes revert " + m.records(t)[0].ID, answer: "y\n", says: []string{"Drop --a from blacklist.flags now"}}})
+	if s := m.file(t, m.Layout.HostSettings()); !strings.Contains(s, `flags = ["--mine"]`) {
+		t.Errorf("the edit by hand is gone:\n%s", s)
+	}
+	// Undoing the undoing brings the item back, and undoing that takes the key out again.
+	m.all(t, []typedSetting{{command: "settings set env.exclude --remove"}, {command: "settings set env.exclude --add FOO"}})
+	undo("env.exclude is [].")
+	undo("env.exclude is [FOO].")
+	undo("env.exclude is [].")
+	if s := m.file(t, m.Layout.HostSettings()); strings.Contains(s, "exclude") {
+		t.Errorf("the key is there still:\n%s", s)
+	}
+	// What came into the list since stays, and so does the key.
+	m.all(t, []typedSetting{{command: "settings set env.exclude --add FOO"}})
+	first := m.records(t)[0].ID
+	m.all(t, []typedSetting{{command: "settings set env.exclude --add BAR"},
+		{command: "changes revert " + first, last: "env.exclude is [BAR]."}})
 }
 
 // An empty value is a value: a text takes it, and any other setting names the

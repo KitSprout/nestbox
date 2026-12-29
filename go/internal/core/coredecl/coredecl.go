@@ -127,10 +127,12 @@ var FormerTools = map[string]string{
 }
 
 // SignalArgs are the arguments of a hook signal. ID is the hook's own id
-// for it, which a spooled copy of the same signal carries too.
+// for it, which a spooled copy of the same signal carries too, and T when the hook
+// began, which an earlier plugin does not say.
 type SignalArgs struct {
 	Event   string          `json:"event"`
 	ID      string          `json:"id,omitempty"`
+	T       time.Time       `json:"t,omitzero"`
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
@@ -311,7 +313,7 @@ var commands = []decl.Command{
 			"in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a " +
 			"time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds " +
 			"waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is " +
-			"tried on one folder first all the same. While a login is renewed, a backup made or the usage read, the update moves no service.\n\n" +
+			"tried on one folder first all the same. While a login is renewed, a backup made or the usage read, the update moves no service but one that goes back from a version that failed.\n\n" +
 			"A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by " +
 			"itself, only by this command and the tool update_run. The command fetches and checks the version while everything runs, " +
 			"names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch " +

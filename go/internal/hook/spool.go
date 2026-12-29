@@ -46,6 +46,7 @@ type SpoolProc struct {
 	PID       int       `json:"pid"`
 	PPID      int       `json:"ppid"`
 	Start     time.Time `json:"start"`
+	Run       string    `json:"run,omitempty"`        // the name of the start (proc.Info.Run)
 	BackendID string    `json:"backend_id,omitempty"` // a session's backend id, from its command line
 }
 
@@ -59,7 +60,7 @@ func ancestors(p proc.Proc, pid int) []SpoolProc {
 		if i == spoolAncestors {
 			break
 		}
-		out = append(out, SpoolProc{PID: a.PID, PPID: a.PPID, Start: a.Start, BackendID: proc.BackendID(a.Args)})
+		out = append(out, SpoolProc{PID: a.PID, PPID: a.PPID, Start: a.Start, Run: a.Run, BackendID: proc.BackendID(a.Args)})
 	}
 	return out
 }

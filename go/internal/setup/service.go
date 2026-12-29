@@ -195,7 +195,10 @@ func (st *state) restartApart(ctx context.Context) error {
 // ends the install where that cannot go well. Data in a later form is told first:
 // another version is needed for it, however nestbox is run.
 func (st *state) mayInstall(ctx context.Context) error {
-	stop := st.unknownRun()
+	stop := st.platformUpdates()
+	if stop == nil {
+		stop = st.unknownRun()
+	}
 	if stop == nil {
 		stop = st.managerAway(ctx)
 	}
@@ -203,7 +206,7 @@ func (st *state) mayInstall(ctx context.Context) error {
 		return nil
 	}
 	st.report.From = st.standing().version
-	if st.cfg.Forms != nil {
+	if st.cfg.Forms != nil && st.cfg.Target == "" { // else another program than this one is to read it
 		if forms, err := st.cfg.Forms(ctx); err == nil && forms.State == DataTooNew {
 			return st.dataTooNew(forms)
 		}

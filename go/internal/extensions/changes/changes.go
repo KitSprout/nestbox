@@ -50,6 +50,12 @@ type Book interface {
 	// StopService has nothing of the extension run from now on until it is Changed,
 	// stops its background service and calls done once that has ended.
 	StopService(name string, done func(error))
+	// Renewed says that the code of the extension is taken up anew, so that its background
+	// service starts again once it is Changed, also one that is told of its choices.
+	Renewed(name string)
+	// SecretsGiven says that secret settings of the extension have new values, which its
+	// configuration does not show.
+	SecretsGiven(name string)
 	// Quiet calls done once no command of the extension runs any more.
 	Quiet(name string, done func(error))
 	// Swept calls done once no version of the extension is being deleted that nothing

@@ -151,7 +151,7 @@ func (in Install) StillRunning(ctx context.Context, ps KeeperProcs) ([]string, e
 		if !ok || p.Ended {
 			continue
 		}
-		if r := ps.Services[svc]; p.PID != p.PGID && !p.Start.IsZero() && p.Start.Before(r.Start) && !proc.SameStart(p.Start, r.Start) {
+		if r := ps.Services[svc]; p.PID != p.PGID && p.Before(r.Start, r.Run) {
 			continue // from before the service, so of another group of this number
 		}
 		pids[svc] = append(pids[svc], p.PID)

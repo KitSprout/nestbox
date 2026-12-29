@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -101,6 +102,7 @@ func TestTheExampleOfTheReportPostsItToItsReceiver(t *testing.T) {
 	}
 	m.termAnswer = ""
 	reportOfInterface2(t, m)
+	channelOfInterface2(t, m)
 	m.stopSystemService()
 }
 
@@ -154,4 +156,86 @@ func reportOfInterface2(t *testing.T, m *host) {
 		t.Errorf("sent again: exit %d\n%s", code, out)
 	}
 	m.termAnswer = ""
+}
+
+// channelOfInterface2 adds an extension whose service has a channel: its program opens it,
+// takes the report there, says how it stands and where its page is, is told of a change
+// without being started again, and is the same after the background process was killed.
+func channelOfInterface2(t *testing.T, m *host) {
+	t.Helper()
+	dir := filepath.Join(m.home, "line")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"nestbox-extension.json": strings.Replace(extdir.Head("line", "1.0.0", "keep a line open"), extdir.Interface, `"interface": 2`, 1) +
+			`, "settings": [{"key": "loud", "ask": "Be loud", "type": "switch"}], "report": {"every": "1h"}, "service": {"run": ["./serve.sh"], "channel": "stdio"}, "page": {}}`,
+		"serve.sh": `#!/bin/sh
+trap '' INT
+echo $$ >> pids
+echo "a stray print"
+while IFS= read -r l; do
+	printf '%s\n' "$l" >> heard
+	id=$(printf '%s' "$l" | sed 's/^{"protocol":2,"type":"[a-z_]*","id":"\([^"]*\)".*/\1/')
+	case "$l" in
+	'{"protocol":2,"type":"hello"'*)
+		printf '{"protocol":2,"type":"hello","id":"%s"}\n' "$id"
+		echo '{"protocol":2,"type":"health","id":"h","state":"ok","message":"connected"}'
+		echo '{"protocol":2,"type":"page","id":"p","url":"http://127.0.0.1:8420/"}' ;;
+	*'"what":"stopping"'*) exit 0 ;;
+	'{"protocol":2,"type":"report"'*) printf '{"protocol":2,"type":"ack","id":"%s","outcome":"done"}\n' "$id" ;;
+	esac
+done
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name string) string {
+		b, _ := os.ReadFile(m.data("extensions", "line", "data", name))
+		return string(b)
+	}
+	heard := func(what string, times int) {
+		t.Helper()
+		if !within(commandTime, func() bool { return strings.Count(read("heard"), what) >= times }) {
+			t.Fatalf("it did not hear %s %d times:\n%s\n%s", what, times, read("heard"), m.logLines("extensions."))
+		}
+	}
+	m.termAnswer = "\r"
+	if out, code := m.onTerminal("extensions", "add", dir); code != 0 || !strings.Contains(out, "Its first report was taken.") {
+		t.Fatalf("add: exit %d\n%s", code, out)
+	}
+	heard(`"type":"report"`, 1)
+	if !within(commandTime, func() bool { return strings.Contains(m.command("extensions", "-v").stdout, ": ok, connected\n") }) {
+		t.Fatalf("it does not say how it stands:\n%s", m.command("extensions", "-v").stdout)
+	}
+	if runtime.GOOS != "linux" || os.Getenv("DISPLAY")+os.Getenv("WAYLAND_DISPLAY") != "" {
+		t.Log("open is not tried: a browser would open")
+	} else if out, code := m.onTerminal("line", "open"); code != 0 || !strings.Contains(out, "http://127.0.0.1:8420/") {
+		t.Errorf("open: exit %d\n%s", code, out)
+	}
+	m.termAnswer = "\r" + menuDown + menuDown + menuDown + "\r"
+	if out, code := m.onTerminal("extensions", "set", "line"); code != 0 {
+		t.Fatalf("set: exit %d\n%s", code, out)
+	}
+	m.termAnswer = ""
+	heard(`"what":"config_changed"`, 1)
+	hellos := strings.Count(read("heard"), `"type":"hello"`)
+	m.killWarden()
+	heard(`"type":"hello"`, hellos+1)
+	if n := strings.Count(read("pids"), "\n"); n != 1 || !strings.Contains(read("heard"), `"loud":true`) {
+		t.Errorf("it was started %d times:\n%s", n, read("heard"))
+	}
+	m.termAnswer = "y\r"
+	if !within(commandTime, func() bool { return m.command("extensions").code == 0 }) {
+		t.Fatal("the background process did not start again")
+	}
+	if out, code := m.onTerminal("extensions", "remove", "line"); code != 0 {
+		t.Fatalf("remove: exit %d\n%s", code, out)
+	}
+	m.termAnswer = ""
+	if got, n := read("heard"), strings.Count(read("pids"), "\n"); !strings.HasSuffix(got, "\"what\":\"stopping\"}\n") || n != 1 {
+		t.Errorf("it was started %d times and heard:\n%s", n, got)
+	}
 }

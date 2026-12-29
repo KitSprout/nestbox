@@ -47,9 +47,6 @@ type Turn struct {
 	Looked bool // the session listed or read the inbox in it
 	// LookedAtEvents says that it listed the events.
 	LookedAtEvents bool
-	// Over says that the session started anew since, so that the turn has ended though no
-	// hook told it.
-	Over bool
 	// answered: a text of Claude's was shown in it.
 	answered bool
 	// done are the notices that were shown in it, and texts what each text of the

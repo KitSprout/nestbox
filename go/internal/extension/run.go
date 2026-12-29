@@ -124,6 +124,9 @@ func (r Run) Args() []string {
 // envPrefix starts every variable a program gets from nestbox.
 const envPrefix = "NESTBOX_EXT_"
 
+// DirVariable names the folder of the extension's code.
+const DirVariable = envPrefix + "DIR"
+
 // Variables are what nestbox tells the program, beside the environment it runs in.
 func (r Run) Variables() map[string]string {
 	out := map[string]string{}

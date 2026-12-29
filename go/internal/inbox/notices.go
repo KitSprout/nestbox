@@ -6,11 +6,14 @@ package inbox
 // is the plan's, how it looks and when it is shown in a turn the package notice's.
 
 import (
-	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
+	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
+	"nestbox/internal/decl"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
@@ -35,12 +38,26 @@ func (m *Module) onEventsListed(session any) {
 	}
 }
 
-// onStart notes that the session starts anew: a turn that its service's end cut off has no end.
-func (m *Module) onStart(s core.Signal) {
-	var in struct{ Source string }
-	_ = json.Unmarshal(s.Payload, &in)
-	if t := m.talks[s.Session]; t != nil && in.Source != "compact" { // which comes within a turn
-		t.notices.Over = true
+// follow takes up the notices of the session's newest turn, where another began: as the
+// sessions' records have it, which hold the present signal. The user began it where it
+// began with their prompt.
+func (m *Module) follow(session, folder string) {
+	t := m.talkOf(session)
+	t.late = false
+	var began time.Time
+	if err := m.c.Tx(func(tx *store.Tx) error {
+		list, err := records.Talks(m.c, tx, folder)
+		for _, x := range list {
+			if x.ID == session {
+				began = x.Turns.Newest().Began
+			}
+		}
+		return err
+	}); err != nil && !errors.Is(err, records.ErrNoReader) {
+		m.c.Log().WarnErr("inbox.notice", logx.Code(err, "db_read"), "the turn of a session could not be read")
+	}
+	if !began.Equal(t.began) {
+		t.began, t.notices = began, notice.Turn{User: !t.away && began.Equal(ms(t.at))}
 	}
 }
 
@@ -71,6 +88,12 @@ func (m *Module) noticeOp(call *core.Call) {
 	session := call.Caller.Session
 	t := m.talks[session]
 	if t != nil {
+		if t.late && a.Event != decl.HookStop {
+			m.follow(session, call.Caller.Folder)
+		}
+		if t.late { // the end that was heard late is this one
+			defer m.follow(session, call.Caller.Folder)
+		}
 		due = t.notices.Due(m.c, a.Event, call.Caller.Background)
 	}
 	if len(due) == 0 {
