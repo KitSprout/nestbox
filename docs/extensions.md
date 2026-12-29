@@ -360,7 +360,7 @@ $ nestbox extensions available       # the names, each with what it is for
 $ nestbox extensions add weather     # a name from the list
 ```
 
-The list is [`go/internal/extension/available.json`](../go/internal/extension/available.json). It is kept by hand and only points, with no version and no code: a name is fetched from its repository at its highest tag like any address. To have an extension listed, open a pull request that adds its entry, in the order of the names:
+The list is [`go/internal/extform/available.json`](../go/internal/extform/available.json). It is kept by hand and only points, with no version and no code: a name is fetched from its repository at its highest tag like any address. To have an extension listed, open a pull request that adds its entry, in the order of the names:
 
 ```json
 {

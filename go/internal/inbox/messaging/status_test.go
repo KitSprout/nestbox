@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 )
 
 func TestAnEntryOfTheSentStatusHasEveryFieldOfItsForm(t *testing.T) {
@@ -26,10 +26,10 @@ func TestAnEntryOfTheSentStatusHasEveryFieldOfItsForm(t *testing.T) {
 	const tail = `"remote":null,"state_changed_at":"2026-12-29T09:00:00Z"}`
 	for want, change := range map[string]func(*Entry){
 		`"state":"unread","reason":null,"unclaimed":null,"next":{"what":"next_turn"},"session":null,"replies":[],`: func(e *Entry) {
-			e.Next = &extension.Next{What: extension.NextTurn}
+			e.Next = &extform.Next{What: extform.NextTurn}
 		},
 		`"state":"unread","reason":null,"unclaimed":null,"next":{"what":"automatic"},"session":"box/web/1","replies":[],`: func(e *Entry) {
-			e.Next, e.For, e.Addresses = &extension.Next{What: extension.NextNow}, "s", map[string]string{"s": "box/web/1"}
+			e.Next, e.For, e.Addresses = &extform.Next{What: extform.NextNow}, "s", map[string]string{"s": "box/web/1"}
 		},
 		`"state":"unclaimed","reason":null,"unclaimed":{"reason":"needs_session"},"next":null,"session":null,"replies":[],`: func(e *Entry) {
 			e.State, e.Unclaimed = "unclaimed", &Unclaimed{Reason: "needs_session"}

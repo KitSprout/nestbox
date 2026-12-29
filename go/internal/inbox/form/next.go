@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/textfmt"
 )
 
@@ -30,18 +30,18 @@ var reasons = map[string]said{
 
 // steps are those that need words. The others are plain from the column.
 var steps = map[string]said{
-	extension.NextOtherAccount: {"other account", "its session belongs to another account.", "It comes in once that account is in use."},
-	extension.NextNeedsRestart: {"needs restart", "its folder runs under another account.", ""},
-	extension.NextYourAnswer:   {"your answer", "its session waits for an answer from you.", "Then it comes in."},
-	extension.NextWhenOpen:     {"when open", "its session is not open.", "It comes in once it is."},
-	extension.NextManual:       {"manual", "comes in only when you ask for it.", ""},
+	extform.NextOtherAccount: {"other account", "its session belongs to another account.", "It comes in once that account is in use."},
+	extform.NextNeedsRestart: {"needs restart", "its folder runs under another account.", ""},
+	extform.NextYourAnswer:   {"your answer", "its session waits for an answer from you.", "Then it comes in."},
+	extform.NextWhenOpen:     {"when open", "its session is not open.", "It comes in once it is."},
+	extform.NextManual:       {"manual", "comes in only when you ask for it.", ""},
 }
 
 const reasonWaiting = "waiting"
 
 // NextWords are the words of the column NEXT, for a step and for a reason there is none.
 func NextWords() map[string]string {
-	out := map[string]string{extension.NextTurn: "next turn", extension.NextNow: "now", extension.NextAt: "at", extension.NextSession: "new session"}
+	out := map[string]string{extform.NextTurn: "next turn", extform.NextNow: "now", extform.NextAt: "at", extform.NextSession: "new session"}
 	for _, words := range []map[string]said{reasons, steps} {
 		for name, s := range words {
 			out[name] = s.word
@@ -80,10 +80,10 @@ func Below(rows []map[string]json.RawMessage) []string {
 			found[u.Reason] = true
 		case r.Next != nil:
 			found[r.Next.Action] = true
-			if r.Next.Action == extension.NextNeedsRestart {
+			if r.Next.Action == extform.NextNeedsRestart {
 				folders[folderOf(r)] = true
 			}
-			if u != nil && u.Reason == reasonWaiting && r.Next.Action != extension.NextManual {
+			if u != nil && u.Reason == reasonWaiting && r.Next.Action != extform.NextManual {
 				found[reasonWaiting], long = true, max(long, u.Since.Sub(r.ChangedAt))
 			}
 		}
@@ -93,13 +93,13 @@ func Below(rows []map[string]json.RawMessage) []string {
 		of    map[string]said
 		order []string
 	}{{reasons, []string{"needs_session", "session_gone", "put_off", "open_failed", "broken_off", "maybe_received"}},
-		{steps, []string{extension.NextOtherAccount, extension.NextNeedsRestart, extension.NextYourAnswer, extension.NextWhenOpen, extension.NextManual}}} {
+		{steps, []string{extform.NextOtherAccount, extform.NextNeedsRestart, extform.NextYourAnswer, extform.NextWhenOpen, extform.NextManual}}} {
 		for _, name := range words.order {
 			if !found[name] {
 				continue
 			}
 			line := words.of[name].line()
-			if name == extension.NextNeedsRestart {
+			if name == extform.NextNeedsRestart {
 				of := "--all"
 				if names := slices.Collect(maps.Keys(folders)); len(names) == 1 && names[0] != "" {
 					of = names[0]

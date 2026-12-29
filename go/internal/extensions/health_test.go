@@ -11,13 +11,14 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extensions/programs"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 )
 
 // checked is an extension of interface 2 with a health check, whose script says what the
 // file said has and counts its runs; it waits while the file hold is there.
-func (w *world) checked(rec extension.Record) {
+func (w *world) checked(rec extform.Record) {
 	w.t.Helper()
 	w.path = "/usr/bin:/bin"
 	w.environ()
@@ -36,7 +37,7 @@ while [ -e "$NESTBOX_EXT_DIR/hold" ]; do sleep 0.02; done
 			w.t.Fatal(err)
 		}
 	}
-	rec.Source = extension.Source{Kind: extension.FromFolder, Address: dir}
+	rec.Source = extform.Source{Kind: extform.FromFolder, Address: dir}
 	if err := coretest.SaveExtension(w.Layout, "pinger", rec); err != nil {
 		w.t.Fatal(err)
 	}
@@ -57,10 +58,10 @@ func (w *world) runs() int {
 	return strings.Count(string(b), "run\n")
 }
 
-func (w *world) looked() extension.Listed {
+func (w *world) looked() extform.Listed {
 	w.t.Helper()
-	var l extension.Listing
-	w.Decode(w.Call(coretest.Terminal(), true, extension.OpList, extension.ListArgs{Extension: "pinger", Look: true}), &l)
+	var l extform.Listing
+	w.Decode(w.Call(coretest.Terminal(), true, extform.OpList, extform.ListArgs{Extension: "pinger", Look: true}), &l)
 	if len(l.Rows) != 1 {
 		w.t.Fatalf("pinger is not listed: %+v", l)
 	}
@@ -71,7 +72,7 @@ const good = `echo '{"state": "ok", "message": "connected"}'`
 
 func TestAHealthCheckRunsWhenItIsLookedAtAndNotOtherwise(t *testing.T) {
 	w := newWorld(t)
-	w.checked(extension.Record{})
+	w.checked(extform.Record{})
 	w.will(good)
 	w.Advance(time.Hour)
 	if e := w.listed(); w.runs() != 0 || e.Health != nil || e.Choices.Health.Every != "look" {
@@ -110,7 +111,7 @@ func TestWhatAHealthCheckDoesInPlaceOfAnAnswer(t *testing.T) {
 		`printf '{"state": "problem", "message": "a\\u001b[31mb\\nc"}'`: "a [31mb",
 		`echo '{"state": "problem", "message": ""}'`:                    "it says that it does not work",
 	} {
-		w.checked(extension.Record{})
+		w.checked(extform.Record{})
 		w.will(script)
 		if e := w.looked(); e.State != "problem" || e.Reason != want {
 			t.Errorf("%s: %s %q, want %q", script, e.State, e.Reason, want)
@@ -120,7 +121,7 @@ func TestWhatAHealthCheckDoesInPlaceOfAnAnswer(t *testing.T) {
 
 func TestAHealthCheckRunsAtItsIntervalCountedFromItsLastAnswer(t *testing.T) {
 	w := newWorld(t)
-	w.checked(extension.Record{HealthEvery: 10 * time.Minute})
+	w.checked(extform.Record{HealthEvery: 10 * time.Minute})
 	if e := w.listed(); w.runs() != 1 || e.State != "problem" {
 		t.Fatalf("at its start it ran %d times: %s", w.runs(), e.State)
 	}
@@ -143,34 +144,34 @@ func TestAHealthCheckRunsAtItsIntervalCountedFromItsLastAnswer(t *testing.T) {
 	if w.runs() != 5 {
 		t.Errorf("after half an hour more: %d runs", w.runs())
 	}
-	w.checked(extension.Record{HealthEvery: 10 * time.Minute}) // a change of it
+	w.checked(extform.Record{HealthEvery: 10 * time.Minute}) // a change of it
 	if w.runs() != 6 {
 		t.Errorf("after a change: %d runs", w.runs())
 	}
 }
 
 // asks has somebody look, and gives what was answered once it is.
-func (w *world) asks() func() *extension.Listed {
+func (w *world) asks() func() *extform.Listed {
 	w.t.Helper()
-	req, err := api.NewRequest(extension.OpList, "", extension.ListArgs{Extension: "pinger", Look: true})
+	req, err := api.NewRequest(extform.OpList, "", extform.ListArgs{Extension: "pinger", Look: true})
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	var got *extension.Listed
+	var got *extform.Listed
 	w.W.Request(coretest.Terminal(), req, func(r api.Response) {
-		var l extension.Listing
+		var l extform.Listing
 		w.Decode(r, &l)
 		got = &l.Rows[0]
 	})
 	w.Settle()
-	return func() *extension.Listed { return got }
+	return func() *extform.Listed { return got }
 }
 
 const checking = "extensions.extensions.health" // the worker
 
 func TestALookWaitsForACheckForSomeSecondsAlone(t *testing.T) {
 	w := newWorld(t)
-	w.checked(extension.Record{})
+	w.checked(extform.Record{})
 	w.will(good)
 	w.takes = map[string]time.Duration{checking: 8 * time.Second}
 	first := w.asks()
@@ -208,11 +209,11 @@ func TestALookWaitsForACheckForSomeSecondsAlone(t *testing.T) {
 // What a check says of the extension as it was before a change says nothing of it now.
 func TestACheckThatRanDuringAChangeIsRunAnewForWhoWaits(t *testing.T) {
 	w := newWorld(t)
-	w.checked(extension.Record{})
+	w.checked(extform.Record{})
 	w.will(`echo "{\"state\": \"problem\", \"message\": \"$NESTBOX_EXT_SET_SERVER\"}"`)
 	w.takes = map[string]time.Duration{checking: 2 * time.Second}
 	asked := w.asks()
-	w.checked(extension.Record{Settings: map[string]string{"server": "two"}})
+	w.checked(extform.Record{Settings: map[string]string{"server": "two"}})
 	w.will(good)
 	w.Advance(2 * time.Second)
 	if e := asked(); e != nil {
@@ -227,7 +228,7 @@ func TestACheckThatRanDuringAChangeIsRunAnewForWhoWaits(t *testing.T) {
 // A check that hangs is ended at its time, and by an update, which does not wait for it.
 func TestACheckThatHangsIsEnded(t *testing.T) {
 	w := newWorld(t)
-	w.checked(extension.Record{})
+	w.checked(extform.Record{})
 	w.will(good)
 	lay, x := w.Layout, w.of()
 	for name, end := range map[string]func(stop func()){"no answer": func(func()) {}, "": func(stop func()) { stop() }} {
@@ -248,7 +249,7 @@ func TestACheckThatHangsIsEnded(t *testing.T) {
 			}
 			end(stop)
 		}()
-		said, ok := extension.Check(ctx, lay, x, clock.Real(), []string{"PATH=/usr/bin:/bin"})
+		said, ok := programs.Check(ctx, lay, x, clock.Real(), []string{"PATH=/usr/bin:/bin"})
 		stop()
 		if ok != (name != "") || said.Message != name || ok && said.State != "problem" {
 			t.Errorf("%q: %+v, %v", name, said, ok)
@@ -257,7 +258,7 @@ func TestACheckThatHangsIsEnded(t *testing.T) {
 }
 
 // of is the extension as its files are.
-func (w *world) of() *extension.Installed {
+func (w *world) of() *extform.Installed {
 	w.t.Helper()
 	x, err := coretest.OpenExtension(w.Layout, manifest.ThisHost("1.0.0"), "pinger")
 	if err != nil {
@@ -268,14 +269,14 @@ func (w *world) of() *extension.Installed {
 
 func TestWhenACheckRunsIsChosenAndPutBack(t *testing.T) {
 	w := newWorld(t)
-	w.checked(extension.Record{Allowed: map[string]extension.Allowed{}, Settings: map[string]string{}})
+	w.checked(extform.Record{Allowed: map[string]extform.Allowed{}, Settings: map[string]string{}})
 	w.will(good)
 	for _, every := range []string{"30s", "often", ""} {
-		if _, e := w.propose(extension.KindSet, `{"extension":"pinger","choices":{"health":{"every":"`+every+`"}}}`); e == nil {
+		if _, e := w.propose(extform.KindSet, `{"extension":"pinger","choices":{"health":{"every":"`+every+`"}}}`); e == nil {
 			t.Errorf("%q is taken", every)
 		}
 	}
-	p, e := w.propose(extension.KindSet, `{"extension":"pinger","choices":{"health":{"every":"10m"}}}`)
+	p, e := w.propose(extform.KindSet, `{"extension":"pinger","choices":{"health":{"every":"10m"}}}`)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -299,7 +300,7 @@ func TestWhenACheckRunsIsChosenAndPutBack(t *testing.T) {
 // A check that cannot run is tried again after a minute, not at once and not never.
 func TestACheckAtAnIntervalThatCannotRunIsTriedAgain(t *testing.T) {
 	w := newWorld(t)
-	w.checked(extension.Record{HealthEvery: 10 * time.Minute})
+	w.checked(extform.Record{HealthEvery: 10 * time.Minute})
 	w.will(good)
 	file := w.file(manifest.File)
 	whole, _ := os.ReadFile(file)
@@ -329,11 +330,11 @@ func TestACheckAtAnIntervalThatCannotRunIsTriedAgain(t *testing.T) {
 // After the clock was put back the last answer is of a time to come: it is not taken as new.
 func TestAnAnswerOfATimeToComeIsNoNewOne(t *testing.T) {
 	w := newWorld(t)
-	w.checked(extension.Record{})
+	w.checked(extform.Record{})
 	w.will(good)
 	w.looked()
 	later := w.Clock.Now().Add(24 * time.Hour)
-	if err := coretest.ChangeExtension(w.Layout, "pinger", func(r *extension.Row) { r.Says.Health.At = later }); err != nil {
+	if err := coretest.ChangeExtension(w.Layout, "pinger", func(r *extform.Row) { r.Says.Health.At = later }); err != nil {
 		t.Fatal(err)
 	}
 	w.changed()

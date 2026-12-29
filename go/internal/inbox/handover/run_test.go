@@ -11,7 +11,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
@@ -33,11 +33,11 @@ func taker(t *testing.T, body string) (layout.Layout, Runner, []string) {
 			t.Fatal(err)
 		}
 	}
-	if err := coretest.SaveExtension(lay, "ci", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir},
-		Messages: &extension.Sending{Credential: "x"}}); err != nil {
+	if err := coretest.SaveExtension(lay, "ci", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: dir},
+		Messages: &extform.Sending{Credential: "x"}}); err != nil {
 		t.Fatal(err)
 	}
-	return lay, Programs(func(ctx context.Context, h extension.Handing, environ []string) extension.Outcome {
+	return lay, Programs(func(ctx context.Context, h extform.Handing, environ []string) extform.Outcome {
 		return coretest.HandTo(ctx, lay, h, "0.4.0", clock.Real(), environ)
 	}, nil), []string{"PATH=/usr/bin:/bin", "NESTBOX_EXT_NAME=other"}
 }
@@ -60,7 +60,7 @@ func TestAnItemWaitsForAnExtensionOfAnInterfaceNotRunYet(t *testing.T) {
 		if err := os.WriteFile(file, []byte(strings.Replace(string(b), extdir.Interface, number, 1)), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if o := run(context.Background(), reply(), env); o.End != extension.Later || o.Reason != why {
+		if o := run(context.Background(), reply(), env); o.End != extform.Later || o.Reason != why {
 			t.Errorf("%s: %+v", number, o)
 		}
 	}
@@ -80,7 +80,7 @@ func TestAProgramGetsTheItemOnStandardInputAndInVariablesInItsDataFolder(t *test
 	lay, run, env := taker(t, `cat > item.json
 printf '%s|%s|%s|%s|%s|%s' "$NESTBOX_EXT_NAME" "$NESTBOX_EXT_CALLER" "$NESTBOX_EXT_ITEM_ID" "$NESTBOX_EXT_ITEM_KIND" "$NESTBOX_EXT_ITEM_FROM" "$NESTBOX_EXT_ITEM_TEXT" > vars
 echo "$1" > arg`)
-	if o := run(context.Background(), reply(), env); o.End != extension.Done {
+	if o := run(context.Background(), reply(), env); o.End != extform.Done {
 		t.Fatalf("outcome: %+v", o)
 	}
 	read := func(name string) string {
@@ -101,10 +101,10 @@ echo "$1" > arg`)
 	// A program without a path is found in the environment's PATH, and the entry's words are given.
 	task := reply()
 	task.Kind, task.Labels = manifest.TakesMessage, []string{"deploy"}
-	if o := run(context.Background(), task, env); o.End != extension.Done || read("arg") != "deploy\n" {
+	if o := run(context.Background(), task, env); o.End != extform.Done || read("arg") != "deploy\n" {
 		t.Fatalf("the other entry: %+v", o)
 	}
-	if o := run(context.Background(), task, []string{"PATH=/nowhere"}); o.End != extension.Later {
+	if o := run(context.Background(), task, []string{"PATH=/nowhere"}); o.End != extform.Later {
 		t.Fatalf("no program in PATH: %+v", o)
 	}
 }
@@ -113,13 +113,13 @@ echo "$1" > arg`)
 func TestTheEndOfAProgramSaysWhetherItsItemIsTriedAgain(t *testing.T) {
 	for name, c := range map[string]struct {
 		body   string
-		end    extension.End
+		end    extform.End
 		reason string
 	}{
-		"offline":    {"echo 'error: no route' >&2; exit 6", extension.Later, "no route"},
-		"later":      {"exit 7", extension.Later, "it asked to be tried again"},
-		"failed":     {"echo broken >&2; echo more >&2; exit 1", extension.Fault, "broken"},
-		"other code": {"exit 42", extension.Fault, "its program failed and gave no reason"},
+		"offline":    {"echo 'error: no route' >&2; exit 6", extform.Later, "no route"},
+		"later":      {"exit 7", extform.Later, "it asked to be tried again"},
+		"failed":     {"echo broken >&2; echo more >&2; exit 1", extform.Fault, "broken"},
+		"other code": {"exit 42", extform.Fault, "its program failed and gave no reason"},
 	} {
 		_, run, env := taker(t, c.body)
 		if o := run(context.Background(), reply(), env); o.End != c.end || o.Reason != c.reason {
@@ -136,14 +136,14 @@ func TestAnItemWaitsWhileItsExtensionCannotRunAndIsDeclinedOnceItTakesNoSuchThin
 	if err != nil {
 		t.Fatal(err)
 	}
-	try := func() extension.Outcome { return run(context.Background(), reply(), env) }
+	try := func() extform.Outcome { return run(context.Background(), reply(), env) }
 	if err := os.Rename(filepath.Join(dir, "take.sh"), filepath.Join(dir, "away")); err != nil {
 		t.Fatal(err)
 	}
-	if o := try(); o.End != extension.Later || o.Reason != "take.sh is missing" {
+	if o := try(); o.End != extform.Later || o.Reason != "take.sh is missing" {
 		t.Errorf("the program missing: %+v", o)
 	}
-	for text, want := range map[string]extension.End{"{": extension.Later, strings.Replace(string(good), `"reply"`, `"status"`, 1): extension.Refused} {
+	for text, want := range map[string]extform.End{"{": extform.Later, strings.Replace(string(good), `"reply"`, `"status"`, 1): extform.Refused} {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}

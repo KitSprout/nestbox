@@ -7,7 +7,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/manifest"
 )
 
@@ -75,7 +75,7 @@ func Update(r *console.Run, c console.Command, p console.Parsed) int {
 // update updates one extension, or takes it back, and says what
 // it did.
 func update(r *console.Run, name string, back bool) (standing, *api.Error) {
-	l, e := look(r, extension.LookArgs{Extension: name, Update: !back, Back: back})
+	l, e := look(r, extform.LookArgs{Extension: name, Update: !back, Back: back})
 	if e != nil {
 		return standing{}, notMade(noneOf(e, name), "nothing was changed")
 	}
@@ -101,9 +101,9 @@ func update(r *console.Run, name string, back bool) (standing, *api.Error) {
 		}
 	}
 	was, _ := manifest.Parse([]byte(l.Agreed), r.Env.Version)
-	g := extension.Gain(x, was, m)
+	g := extform.Gain(x, was, m)
 	y := x.With(m, g.Record)
-	c := extension.UpdateContent{Extension: name, Back: back, Look: l.Look}
+	c := extform.UpdateContent{Extension: name, Back: back, Look: l.Look}
 	var typed map[string]string
 	var a extask.Answers
 	if len(g.Labels)+len(g.Permissions) > 0 {
@@ -113,9 +113,9 @@ func update(r *console.Run, name string, back bool) (standing, *api.Error) {
 		} else if !ok {
 			return standing{said: r.Cancelled()}, nil
 		}
-		var to extension.Record
+		var to extform.Record
 		to, typed, c.Secrets = chosenIn(g.Record, m, a)
-		c.Choices = extension.Between(y, to)
+		c.Choices = extform.Between(y, to)
 	}
 	var to lists
 	sends := a.Sending != nil && m.Messages != nil && m.Messages.Send != "" // only what was asked
@@ -125,7 +125,7 @@ func update(r *console.Run, name string, back bool) (standing, *api.Error) {
 		}
 	}
 	made = true
-	s, e := change(r, extension.KindUpdate, c, give(r, typed))
+	s, e := change(r, extform.KindUpdate, c, give(r, typed))
 	if e != nil {
 		return standing{}, e
 	}
@@ -146,7 +146,7 @@ func update(r *console.Run, name string, back bool) (standing, *api.Error) {
 // askNew asks for what the manifest m brings anew, in the menu, which shows that alone;
 // y is the extension as it would be, in is where its messages come in now. false:
 // cancelled.
-func askNew(r *console.Run, y *extension.Installed, m *manifest.Manifest, g extension.Gained, version string, in extask.Asker) (extask.Answers, bool, *api.Error) {
+func askNew(r *console.Run, y *extform.Installed, m *manifest.Manifest, g extform.Gained, version string, in extask.Asker) (extask.Answers, bool, *api.Error) {
 	var a extask.Answers
 	dir, err := r.Env.Getwd()
 	if err != nil {
@@ -177,7 +177,7 @@ func askNew(r *console.Run, y *extension.Installed, m *manifest.Manifest, g exte
 
 // lacks is the question of the first choice of y that has no value and needs one; "" for
 // none.
-func lacks(y *extension.Installed, m *manifest.Manifest) string {
+func lacks(y *extform.Installed, m *manifest.Manifest) string {
 	for _, s := range m.Settings {
 		if _, ok := y.Value(s); !ok && !s.Optional {
 			return s.Ask

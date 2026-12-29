@@ -8,7 +8,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/messaging"
@@ -24,7 +24,7 @@ func (w *world) takes(name string, kinds []string, from ...string) string {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	s := extension.Sending{Credential: hash, Folders: []string{"notes", "web"}, From: extension.Allowed{All: len(from) == 0, Folders: from}}
+	s := extform.Sending{Credential: hash, Folders: []string{"notes", "web"}, From: extform.Allowed{All: len(from) == 0, Folders: from}}
 	for _, k := range kinds {
 		kind, label, _ := strings.Cut(k, ":")
 		t := manifest.Take{Kind: kind, Run: []string{"./take.sh"}}
@@ -33,12 +33,12 @@ func (w *world) takes(name string, kinds []string, from ...string) string {
 		}
 		s.Subscribe = append(s.Subscribe, t)
 	}
-	if err := coretest.SaveExtension(lay, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/" + name}, Messages: &s}); err != nil {
+	if err := coretest.SaveExtension(lay, name, extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: "/x/" + name}, Messages: &s}); err != nil {
 		w.t.Fatal(err)
 	}
 	core.Extensions(w.c).Changed(name)
 	w.h.Settle()
-	return extension.Credential(lay, name)
+	return extform.Credential(lay, name)
 }
 
 func (w *world) changed(name string) {
@@ -138,11 +138,11 @@ func TestAnItemTheOutsideCannotTakeIsTriedAgainAndThoseBehindItWaitInOrder(t *te
 	w.takes("ci", []string{"message"})
 	w.takes("other", []string{"message"})
 	offline := true
-	w.ends = func(tk handover.Task) extension.Outcome {
+	w.ends = func(tk handover.Task) extform.Outcome {
 		if offline && tk.Extension == "ci" {
-			return extension.Outcome{End: extension.Later, Reason: "offline"}
+			return extform.Outcome{End: extform.Later, Reason: "offline"}
 		}
-		return extension.Outcome{End: extension.Done}
+		return extform.Outcome{End: extform.Done}
 	}
 	first := w.mustSend("a", "extension:ci", "one")
 	second := w.mustSend("a", "extension:ci", "two")
@@ -173,11 +173,11 @@ func TestAnItemThatFailsTwiceIsFailedCountedAndShownUntilItIsMarked(t *testing.T
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
 	broken := true
-	w.ends = func(tk handover.Task) extension.Outcome {
+	w.ends = func(tk handover.Task) extform.Outcome {
 		if broken && tk.Form.Text == "one" {
-			return extension.Outcome{End: extension.Fault, Reason: "no token"}
+			return extform.Outcome{End: extform.Fault, Reason: "no token"}
 		}
-		return extension.Outcome{End: extension.Done}
+		return extform.Outcome{End: extform.Done}
 	}
 	id := w.mustSend("a", "extension:ci", "one")
 	if w.state(id) != "unread" {
@@ -267,7 +267,7 @@ func TestAnItemExpiresIsNotClaimedAndIsTakenBackWithItsExtension(t *testing.T) {
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
-	w.ends = func(handover.Task) extension.Outcome { return extension.Outcome{Reason: "offline"} }
+	w.ends = func(handover.Task) extform.Outcome { return extform.Outcome{Reason: "offline"} }
 	id := w.mustSend("a", "extension:ci", "one")
 	if _, e := w.tool("notes", "a", inbox.OpClaim, inbox.IDArgs{ID: id}); e == nil || !strings.Contains(e.Message, "no session claims it") {
 		t.Fatalf("a claim: %v", e)
@@ -301,9 +301,9 @@ func TestTheListSaysWhatHappensNextWithAMessage(t *testing.T) {
 	for id, want := range map[string]string{
 		w.mustSend("a", "notes", "x"):                    "",
 		w.mustSend("a", "notes", "x", label("turn")):     "",
-		w.mustSend("b", "notes", "x", label("one")):      extension.NextNow,
-		w.mustSend("b", "notes/1", "x", label("manual")): extension.NextManual,
-		w.mustSend("a", "web/1", "x"):                    extension.NextTurn,
+		w.mustSend("b", "notes", "x", label("one")):      extform.NextNow,
+		w.mustSend("b", "notes/1", "x", label("manual")): extform.NextManual,
+		w.mustSend("a", "web/1", "x"):                    extform.NextTurn,
 	} {
 		if got := w.next(id); got != want {
 			t.Errorf("next %q, want %q", got, want)
@@ -330,13 +330,13 @@ func TestAFailedItemMarkedUnreadLateHasAnotherWeek(t *testing.T) {
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
-	end := extension.Outcome{End: extension.Fault, Reason: "no token"}
-	w.ends = func(handover.Task) extension.Outcome { return end }
+	end := extform.Outcome{End: extform.Fault, Reason: "no token"}
+	w.ends = func(handover.Task) extform.Outcome { return end }
 	id := w.mustSend("a", "extension:ci", "one")
 	w.h.Advance(time.Minute)
 	w.h.Clock.Advance(8 * 24 * time.Hour)
 	w.h.Settle()
-	end = extension.Outcome{Reason: "offline"}
+	end = extform.Outcome{Reason: "offline"}
 	w.mark(id, "unread")
 	w.mustSend("a", "extension:ci", "two")
 	if s := w.state(id); s != "unread" || w.next(id) != "retry 1m0s" {
@@ -354,11 +354,11 @@ func TestThoseBehindAnItemThatIsGoneAreNextAtOnce(t *testing.T) {
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
-	w.ends = func(tk handover.Task) extension.Outcome {
+	w.ends = func(tk handover.Task) extform.Outcome {
 		if strings.HasPrefix(tk.Form.Text, "stuck") {
-			return extension.Outcome{Reason: "offline"}
+			return extform.Outcome{Reason: "offline"}
 		}
-		return extension.Outcome{End: extension.Done}
+		return extform.Outcome{End: extform.Done}
 	}
 	for name, gone := range map[string]func(id string){
 		"expired": func(string) { w.h.Advance(30 * time.Second) },
@@ -387,12 +387,12 @@ func TestAnItemHandedOverToAFolderWhileItsProgramRunsStaysTheFolders(t *testing.
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
-	for _, end := range []extension.End{extension.Done, extension.Refused} {
-		w.ends = func(tk handover.Task) extension.Outcome {
+	for _, end := range []extform.End{extform.Done, extform.Refused} {
+		w.ends = func(tk handover.Task) extform.Outcome {
 			if _, err := w.m.Reassign(tk.ID, "web", inbox.Source{}, true); err != nil {
 				t.Fatal(err)
 			}
-			return extension.Outcome{End: end}
+			return extform.Outcome{End: end}
 		}
 		id := w.mustSend("a", "extension:ci", "one")
 		if r := w.read(id); r.State != "unclaimed" || r.To != "box/web" {
@@ -406,7 +406,7 @@ func TestAnItemPastItsValidityIsNotHandedOverAfterASleep(t *testing.T) {
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
-	w.ends = func(handover.Task) extension.Outcome { return extension.Outcome{Reason: "offline"} }
+	w.ends = func(handover.Task) extform.Outcome { return extform.Outcome{Reason: "offline"} }
 	id := w.mustSend("a", "extension:ci", "one", func(d *inbox.Draft) { d.ExpiresAt = w.h.Clock.Now().Add(5 * time.Minute) })
 	w.handed = nil
 	w.h.Clock.Advance(8 * time.Hour)
@@ -442,8 +442,8 @@ func TestTheProblemOfAnExtensionGoesWithItsLastFailedItemAndAnUnreadableRecordTa
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
-	w.ends = func(handover.Task) extension.Outcome {
-		return extension.Outcome{End: extension.Fault, Reason: "no token"}
+	w.ends = func(handover.Task) extform.Outcome {
+		return extform.Outcome{End: extform.Fault, Reason: "no token"}
 	}
 	failed := func() bool { return len(core.Extensions(w.c).Failing()) > 0 }
 	id := w.mustSend("a", "extension:ci", "one")
@@ -456,9 +456,9 @@ func TestTheProblemOfAnExtensionGoesWithItsLastFailedItemAndAnUnreadableRecordTa
 	if failed() || len(ids(w.list(inbox.ListArgs{All: true}))) != 0 {
 		t.Fatalf("after the sweep: problem %v, %s", failed(), id)
 	}
-	w.ends = func(handover.Task) extension.Outcome { return extension.Outcome{Reason: "offline"} }
+	w.ends = func(handover.Task) extform.Outcome { return extform.Outcome{Reason: "offline"} }
 	id = w.mustSend("a", "extension:ci", "two")
-	if err := coretest.ChangeExtension(w.c.Layout(), "ci", func(r *extension.Row) { r.Unread = "its record cannot be read" }); err != nil {
+	if err := coretest.ChangeExtension(w.c.Layout(), "ci", func(r *extform.Row) { r.Unread = "its record cannot be read" }); err != nil {
 		t.Fatal(err)
 	}
 	w.changed("ci")
@@ -474,8 +474,8 @@ func TestAMessageHandedOverFromAnExtensionToAFolderNoLongerEndsWithTheExtensions
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
 	w.takes("ci", []string{"message"})
-	w.ends = func(handover.Task) extension.Outcome {
-		return extension.Outcome{End: extension.Fault, Reason: "no token"}
+	w.ends = func(handover.Task) extform.Outcome {
+		return extform.Outcome{End: extform.Fault, Reason: "no token"}
 	}
 	id := w.mustSend("a", "extension:ci", "one")
 	own := w.mustSend("a", "extension:ci", "two", func(d *inbox.Draft) { d.ExpiresAt = w.h.Clock.Now().Add(9 * time.Hour) })
@@ -498,15 +498,15 @@ func TestAnExtensionThatTakesNoMessagesAnyMoreHasNoProblemWithThem(t *testing.T)
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.takes("ci", []string{"message"})
-	w.ends = func(handover.Task) extension.Outcome {
-		return extension.Outcome{End: extension.Fault, Reason: "no token"}
+	w.ends = func(handover.Task) extform.Outcome {
+		return extform.Outcome{End: extform.Fault, Reason: "no token"}
 	}
 	w.mustSend("a", "extension:ci", "one")
 	w.h.Advance(time.Minute)
 	if r, _ := coretest.ExtensionRow(w.c.Layout(), "ci"); r.Failure == "" {
 		t.Fatal("no failure to take back")
 	}
-	if err := coretest.SaveExtension(w.c.Layout(), "ci", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/ci"}}); err != nil {
+	if err := coretest.SaveExtension(w.c.Layout(), "ci", extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: "/x/ci"}}); err != nil {
 		t.Fatal(err)
 	}
 	w.changed("ci")

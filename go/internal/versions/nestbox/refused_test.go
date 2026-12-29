@@ -9,7 +9,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -150,7 +150,7 @@ func TestUpdateRunSaysWhyAReleaseWasSetAside(t *testing.T) {
 func TestAReleaseThatWaitsSaysForWhat(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{update: hourly})
-	if err := e.install("notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extform.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	publish(e.site, info("1.1.0", "1.0.0", "1.0.0")) // it has a command of that name

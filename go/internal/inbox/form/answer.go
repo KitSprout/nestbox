@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 )
 
 // AnswerRow is a message as the JSON of the list gives it: each session by its
@@ -21,7 +21,7 @@ type AnswerRow struct {
 	To        string           `json:"to" doc:"whom it is for"`
 	Excerpt   string           `json:"excerpt" doc:"the first words of its text"`
 	CreatedAt time.Time        `json:"created_at" doc:"when it was written"`
-	Next      *extension.Next  `json:"next" doc:"what nestbox does next with it; null when it has ended, or for the reason in unclaimed"`
+	Next      *extform.Next    `json:"next" doc:"what nestbox does next with it; null when it has ended, or for the reason in unclaimed"`
 	ReplyTo   *string          `json:"reply_to" doc:"the message it answers"`
 	Remote    *Remote          `json:"remote" doc:"for a message to a person, how far it has come as the inbox extension that carries it last said; null for any other"`
 	Labels    []string         `json:"labels" doc:"the sender's labels"`

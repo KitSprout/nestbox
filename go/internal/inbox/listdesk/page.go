@@ -16,7 +16,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox/able"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/items"
@@ -134,7 +134,7 @@ func sentence(err error) string {
 }
 
 // EditsSay is what the lists do once they are changed so, in sentences.
-func (d *Desk) EditsSay(edits []extension.DeliveryEdit) (out []string) {
+func (d *Desk) EditsSay(edits []extform.DeliveryEdit) (out []string) {
 	if len(edits) == 0 {
 		return nil
 	}

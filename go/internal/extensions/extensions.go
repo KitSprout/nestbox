@@ -2,7 +2,8 @@
 // of their own that add commands. It declares the commands that manage them,
 // which the command line runs itself, says what is installed, and gives whoever
 // starts a command of an extension its run, or the reason why there is none. What an
-// extension is and how it runs is in the foundation package extension.
+// extension is to all others is in the foundation package extform, and its program's run
+// in extrun.
 package extensions
 
 import (
@@ -11,11 +12,12 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
 	"nestbox/internal/extensions/changes"
 	"nestbox/internal/extensions/channel"
 	"nestbox/internal/extensions/requests"
 	"nestbox/internal/extensions/tables"
+	"nestbox/internal/extform"
+	"nestbox/internal/extrun"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/envelope"
@@ -38,7 +40,7 @@ func (*Module) Name() string { return Name }
 
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("extensions", "Extensions: programs of their own that add commands to nestbox.")
-	d.ServiceKind(extension.KindOfService)
+	d.ServiceKind(KindOfService)
 	d.Code(codeNameClash)
 	tables.Declare(d)
 	requests.Declare(d)
@@ -52,15 +54,15 @@ func (*Module) Declare(d *decl.Decl) {
 	d.ItemKind(envelope.KindMessage, envelope.KindReply, envelope.KindState, envelope.KindEvent)
 	d.ProtocolError(envelope.ErrBadArguments, envelope.ErrUnknownOperation, envelope.ErrNotAllowed, envelope.ErrNotFound, envelope.ErrTargetUnknown,
 		envelope.ErrTargetAmbiguous, envelope.ErrTooLarge, envelope.ErrTooMany, envelope.ErrFull, envelope.ErrInternal)
-	d.Op(decl.Op{Name: extension.OpRun, Kind: decl.ToolCall, AnyCommand: true, Args: extension.RunArgs{}, Reply: extension.RunReply{},
+	d.Op(decl.Op{Name: extrun.OpRun, Kind: decl.ToolCall, AnyCommand: true, Args: extrun.RunArgs{}, Reply: extrun.RunReply{},
 		Doc: "Give the tool process, or the command line, the run of an extension's command, which it then starts: refused where the caller may not run it, or the extension cannot be used."},
-		decl.Op{Name: extension.OpList, Kind: decl.Query, Args: extension.ListArgs{}, Reply: extension.Listing{},
+		decl.Op{Name: extform.OpList, Kind: decl.Query, Args: extform.ListArgs{}, Reply: extform.Listing{},
 			Doc: "List the installed extensions as they are kept and as their folders say now, with what the user chose for each and how each stands."},
-		decl.Op{Name: extension.OpToolsList, Kind: decl.ToolCall, Args: extension.ToolsListArgs{}, Reply: extension.ToolsListReply{},
+		decl.Op{Name: extform.OpToolsList, Kind: decl.ToolCall, Args: extform.ToolsListArgs{}, Reply: extform.ToolsListReply{},
 			Doc: "Give the tool process the list of tools its session is offered; with the mark of the list it has, once the list is another."},
-		decl.Op{Name: extension.OpRunEnded, Kind: decl.ToolCall, Args: extension.RunEndedArgs{}, Reply: struct{}{},
+		decl.Op{Name: extrun.OpRunEnded, Kind: decl.ToolCall, Args: extrun.RunEndedArgs{}, Reply: struct{}{},
 			Doc: "Take note that a run which the tool process started is over; an update of the extension waits for it."},
-		decl.Op{Name: extension.OpServiceLines, Kind: decl.Query, Args: extension.ServiceArgs{}, Reply: extension.ServiceLines{},
+		decl.Op{Name: extform.OpServiceLines, Kind: decl.Query, Args: extform.ServiceArgs{}, Reply: extform.ServiceLines{},
 			Doc: "Answer the last lines an extension's background service printed: those of the run under way, or of the last one that ended by itself."})
 	d.Command(decl.Command{Name: "extensions", Brief: "list the installed extensions",
 		Examples: []decl.Example{
@@ -69,7 +71,7 @@ func (*Module) Declare(d *decl.Decl) {
 		},
 		Synopsis: "nestbox extensions [-v]",
 		Flags:    []decl.Flag{{Name: "v", Short: true, Doc: "add what each extension said of how it stands, and each background service's last lines, or how it last ended"}},
-		Kind:     decl.CommandQuery, Op: extension.OpList, Group: "extensions", JSON: extension.Listing{}, Schema: 3,
+		Kind:     decl.CommandQuery, Op: extform.OpList, Group: "extensions", JSON: extform.Listing{}, Schema: 3,
 		Verbose: []string{"rows.previous_version", "rows.docs", "rows.skipped", "rows.inbox", "rows.commands.help", "rows.commands.examples", "rows.report.next_at", "rows.fetch.next_at",
 			"rows.service.reason", "rows.service.since", "rows.service.restarts", "rows.service.last_end", "rows.service.memory_mb", "rows.service.logs_mb", "rows.service.log"},
 		JSONNote: "The commands are given with their arguments, options and columns, so that another program can offer " +
@@ -99,7 +101,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: "nestbox extensions add https://github.com/someone/nestbox-weather", Doc: "Add the latest version of an extension from its repository."},
 		},
 		Synopsis: "nestbox extensions add <source> [--as <name>]",
-		Kind:     decl.CommandChange, Op: extension.KindAdd, Group: "extensions", NoFields: true,
+		Kind:     decl.CommandChange, Op: extform.KindAdd, Group: "extensions", NoFields: true,
 		Flags: []decl.Flag{{Name: "as", Value: "name", Doc: "the name its commands start with, instead of its own"}},
 		Help: "Add an extension: show what it is, what it runs and what it needs, then a menu of its settings and of what " +
 			"Claude may run, with their defaults; Enter on its Add row adds it as shown. Nothing is written before. One added from " +
@@ -117,7 +119,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: "nestbox extensions available", Doc: "List the extensions that nestbox extensions add takes by name."},
 		},
 		Synopsis: "nestbox extensions available",
-		Kind:     decl.CommandQuery, Group: "extensions", JSON: extension.Available{}, Schema: 3,
+		Kind:     decl.CommandQuery, Group: "extensions", JSON: extform.Available{}, Schema: 3,
 		Help: "List the extensions this version of nestbox adds by name, each with what it is for. The list only points to " +
 			"each one's own repository; any other extension is added by its address or its folder.",
 		List: &decl.List{Rows: "extensions", Empty: "No extensions listed.", Columns: []decl.Column{
@@ -129,7 +131,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: "nestbox extensions update notes --back", Doc: "Take notes back to its version before the last update."},
 		},
 		Synopsis: "nestbox extensions update [<name>] [--back]",
-		Kind:     decl.CommandChange, Op: extension.KindUpdate, Group: "extensions", NoFields: true,
+		Kind:     decl.CommandChange, Op: extform.KindUpdate, Group: "extensions", NoFields: true,
 		Flags: []decl.Flag{{Name: "back", Doc: "with an extension's name: go back to the version before the last update, with its data as it was then"}},
 		Help: "Fetch the highest version tag of an extension added from an address and switch to it when it passes the " +
 			"check; settings and what Claude may run carry over, and the menu asks only for what is new. " +
@@ -145,7 +147,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: "nestbox extensions set notes", Doc: "Change the settings of notes in a menu."},
 		},
 		Synopsis: "nestbox extensions set <name>",
-		Kind:     decl.CommandChange, Op: extension.KindSet, Group: "extensions", NoFields: true,
+		Kind:     decl.CommandChange, Op: extform.KindSet, Group: "extensions", NoFields: true,
 		Help: "Show the menu of an extension's settings and of what Claude may run, with their present values; Enter on its " +
 			"Save row keeps the changes. A folder changed there does not move the files already in the old one. It needs a " +
 			"terminal of your own.",
@@ -159,7 +161,7 @@ func (*Module) Declare(d *decl.Decl) {
 			{Line: "nestbox extensions remove notes", Doc: "Remove notes."},
 		},
 		Synopsis: "nestbox extensions remove <name>",
-		Kind:     decl.CommandChange, Op: extension.KindRemove, Group: "extensions", NoFields: true,
+		Kind:     decl.CommandChange, Op: extform.KindRemove, Group: "extensions", NoFields: true,
 		Help: "Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox " +
 			"keeps for it stays and is used again when it is added under the same name, but not the copy of it from before " +
 			"its last update; a folder it runs in is not touched. Its background service is stopped.",
@@ -188,20 +190,20 @@ func (m *Module) Answer(c core.Core) {
 // runs their background services under the keeper.
 func (m *Module) Start(c core.Core) error {
 	b := m.book
-	c.Handle(extension.OpList, func(call *core.Call) {
-		var a extension.ListArgs
+	c.Handle(extform.OpList, func(call *core.Call) {
+		var a extform.ListArgs
 		if err := call.Args(&a); err != nil {
 			call.FailErr(err)
 			return
 		}
 		call.Later()
 		list := func() {
-			b.Listed(a.Extension, func(rows []extension.Listed, err error) {
+			b.Listed(a.Extension, func(rows []extform.Listed, err error) {
 				if err != nil {
 					call.FailErr(logx.Code(fmt.Errorf("the installed extensions could not be read: %w", err), "file_read"))
 					return
 				}
-				call.Reply(extension.Listing{Rows: append([]extension.Listed{}, rows...)})
+				call.Reply(extform.Listing{Rows: append([]extform.Listed{}, rows...)})
 			})
 		}
 		if !a.Look {

@@ -18,8 +18,9 @@ import (
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
-	"nestbox/internal/extension"
 	"nestbox/internal/extensions"
+	"nestbox/internal/extensions/disk"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/lists"
@@ -297,12 +298,12 @@ func TestASessionOfAnItemIsPickedOrRefused(t *testing.T) {
 func (p *menuPlace) carries(t *testing.T, name string) {
 	t.Helper()
 	lay := p.Layout
-	hash, err := extension.IssueCredential(lay, name)
+	hash, err := disk.IssueCredential(lay, name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := extension.Sending{Credential: hash, Folders: []string{"git", "docs"}, Handling: extension.HandlingData}
-	if err := coretest.SaveExtension(lay, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/" + name}, Messages: &s}); err != nil {
+	s := extform.Sending{Credential: hash, Folders: []string{"git", "docs"}, Handling: extform.HandlingData}
+	if err := coretest.SaveExtension(lay, name, extform.Record{Source: extform.Source{Kind: extform.FromFolder, Address: "/x/" + name}, Messages: &s}); err != nil {
 		t.Fatal(err)
 	}
 	core.Extensions(p.c).Changed(name)
@@ -335,7 +336,7 @@ func TestTheSessionThatTellsIsPickedFromTheOpenOnes(t *testing.T) {
 func (p *menuPlace) sends(t *testing.T, name, to string, n int) {
 	t.Helper()
 	for i := range n {
-		if r := p.Call(coretest.Other(), false, inbox.OpAPISend, inbox.APISendArgs{From: name, Credential: extension.Credential(p.Layout, name), To: to, Text: fmt.Sprint("hello ", i)}); !r.OK {
+		if r := p.Call(coretest.Other(), false, inbox.OpAPISend, inbox.APISendArgs{From: name, Credential: extform.Credential(p.Layout, name), To: to, Text: fmt.Sprint("hello ", i)}); !r.OK {
 			t.Fatalf("%+v", r.Error)
 		}
 	}

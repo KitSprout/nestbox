@@ -26,7 +26,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
+	"nestbox/internal/extform"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/handover"
@@ -47,7 +47,7 @@ type world struct {
 	kept     []core.Refused
 	keep     bool
 	// ends answers each item handed to an extension; handed are those given.
-	ends   func(handover.Task) extension.Outcome
+	ends   func(handover.Task) extform.Outcome
 	run    handover.Runner // runs the programs themselves, when set
 	handed []handover.Task
 	// talks are the sessions as conversations, by id; status is what Claude
@@ -240,7 +240,7 @@ func newWorld(t *testing.T, o opt) *world {
 		}
 		w.lines = append(w.lines, socket+" "+text)
 		return nil
-	}}), inbox.WithRunner(func(ctx context.Context, t handover.Task, environ []string) extension.Outcome {
+	}}), inbox.WithRunner(func(ctx context.Context, t handover.Task, environ []string) extform.Outcome {
 		if len(environ) == 0 {
 			w.t.Error("an item was handed over without an environment")
 		}
@@ -251,7 +251,7 @@ func newWorld(t *testing.T, o opt) *world {
 		if w.ends != nil {
 			return w.ends(t)
 		}
-		return extension.Outcome{End: extension.Done}
+		return extform.Outcome{End: extform.Done}
 	}))
 	folders := o.folders
 	if folders == "" {

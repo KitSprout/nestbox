@@ -351,3 +351,57 @@ func TestANoticeThatWasToldComesAgainDayByDay(t *testing.T) {
 		}
 	}
 }
+
+// The session that tells does something with the message in the notice's own turn, though it
+// is told not to: that begins no further turn for an hour. A message that is really new is
+// told of at once all the same.
+func TestTheNoticesSessionBeginsNoTurnOfItsOwn(t *testing.T) {
+	t.Parallel()
+	const twice = "[inbox.notice]\nway = [\"automatic\", \"scheduled\"]\ntiming = {every = \"30m\"}\nrepeat = \"always\"\nshow_in = \"entry/1\"\n"
+	mark := func(w *world, id string) (string, any) { return inbox.OpMark, inbox.MarkArgs{ID: id, State: "unread"} }
+	for name, c := range map[string]struct {
+		host  string
+		does  []func(w *world, id string) (string, any)
+		turns int // in the three hours after the first
+	}{
+		"marks it": {toldInEntry, []func(*world, string) (string, any){mark}, 3},
+		"takes and marks it": {toldInEntry, []func(*world, string) (string, any){
+			func(_ *world, id string) (string, any) { return inbox.OpClaim, inbox.IDArgs{ID: id} }, mark}, 3},
+		"hands it on": {toldInEntry, []func(*world, string) (string, any){
+			func(_ *world, id string) (string, any) {
+				return inbox.OpReassign, inbox.ReassignArgs{ID: id, To: "web"}
+			}}, 3},
+		"does nothing":           {toldInEntry, nil, 0},
+		"marks it, at times too": {twice, []func(*world, string) (string, any){mark}, 9},
+	} {
+		w := telling(t, c.host)
+		id := w.mustSend("w1", "box/notes", "one")
+		var at []time.Time
+		end := w.h.Clock.Now().Add(3*time.Hour + time.Minute)
+		for w.h.Clock.Now().Before(end) && len(at) < 30 {
+			if len(w.lines) == 0 {
+				w.h.Advance(5 * time.Second)
+				continue
+			}
+			w.lineTaken("entry", "e")
+			w.lines, at = nil, append(at, w.h.Clock.Now())
+			w.h.Advance(2 * time.Second)
+			for _, do := range c.does {
+				op, args := do(w, id)
+				if _, err := w.tool("entry", "e", op, args); err != nil {
+					t.Fatalf("%s: %+v", name, err)
+				}
+			}
+			w.h.Advance(3 * time.Second)
+			w.turnEnds("entry", "e")
+		}
+		if n := len(at) - 1; n > c.turns || n < c.turns/2 {
+			t.Errorf("%s: %d turns after the first, at %v", name, n, at)
+		}
+		if c.host == toldInEntry {
+			w.lines = nil
+			w.mustSend("w1", "box/notes", "another")
+			w.wantNotice(1, name+", then a new one")
+		}
+	}
+}
