@@ -39,8 +39,9 @@ type world struct {
 	stopped bool
 	mod     *extensions.Module
 	// takes is how long workers take, by their names.
-	takes map[string]time.Duration
-	read  int // how many lines for its program were looked at
+	takes   map[string]time.Duration
+	read    int  // how many lines for its program were looked at
+	through *int // the changes are cut off once so many of their workers are through; nil: never
 }
 
 func (w *world) Name() string         { return "world" }
@@ -134,6 +135,7 @@ func (w *world) lines() []string {
 }
 
 func TestABackgroundServiceRunsUnderTheKeeperApartFromTheFolders(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	specs, disabled, _ := w.Keeper.State()
@@ -181,6 +183,7 @@ func TestABackgroundServiceRunsUnderTheKeeperApartFromTheFolders(t *testing.T) {
 }
 
 func TestABackgroundServiceThatKeepsEndingIsAProblemUntilARunLasts(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	for i := range listing.ServiceEnds {
@@ -215,6 +218,7 @@ func TestABackgroundServiceThatKeepsEndingIsAProblemUntilARunLasts(t *testing.T)
 }
 
 func TestABackgroundServiceTurnedOffStaysStoppedUntilTurnedOn(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true, ServiceOff: true})
 	if _, disabled, holds := w.Keeper.State(); len(disabled) > 0 || !slices.Equal(holds, heldAs("off")) {
@@ -257,6 +261,7 @@ func (w *world) away(rec extform.Record) {
 // Turned off, or on again, while no warden runs: the next one holds the service
 // and stops it, or lets it go.
 func TestAServiceTurnedOffWhileTheWardenWasAwayIsHeldAndStopped(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	w.away(extform.Record{ServiceAsked: true, ServiceOff: true})
@@ -272,6 +277,7 @@ func TestAServiceTurnedOffWhileTheWardenWasAwayIsHeldAndStopped(t *testing.T) {
 // The warden can end between the hold and the stop: the service runs on, held,
 // and is stopped once the next warden hears of it.
 func TestAHeldServiceThatRunsIsStopped(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true, ServiceOff: true})
 	sent := len(w.Keeper.Sent(ipc.TypeStop))
@@ -286,6 +292,7 @@ func TestAHeldServiceThatRunsIsStopped(t *testing.T) {
 // A service turned off is stopped and nothing else, however long it takes to end:
 // a restart asked for meanwhile would start it again.
 func TestAServiceTurnedOffIsNotAskedToRestartWhileItStops(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	w.Keeper.Lingers = true
@@ -303,6 +310,7 @@ func TestAServiceTurnedOffIsNotAskedToRestartWhileItStops(t *testing.T) {
 
 // A stop that the keeper did not take is sent again.
 func TestARefusedStopOfAHeldServiceIsSentAgain(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	w.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeStop: {Code: "busy", Error: "not now"}}
@@ -321,6 +329,7 @@ func TestARefusedStopOfAHeldServiceIsSentAgain(t *testing.T) {
 // not run yet: the service that runs is stopped and stays so until the manifest is one
 // that it runs whole.
 func TestAServiceOfAnExtensionThatIsNotRunYetIsStoppedAndHeld(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	if w.Keeper.PIDOf(service) == 0 {
@@ -374,6 +383,7 @@ func TestAServiceOfAnExtensionThatIsNotRunYetIsStoppedAndHeld(t *testing.T) {
 // What the extension's folder holds is not known while its manifest does not
 // read: a service held stays held. With the extension the hold goes.
 func TestAHoldOnAServiceEndsByTheUsersChoiceOrWithTheExtension(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{})
 	if _, _, holds := w.Keeper.State(); !slices.Equal(holds, heldAs("not_allowed")) {
@@ -421,6 +431,7 @@ func TestAHoldOnAServiceEndsByTheUsersChoiceOrWithTheExtension(t *testing.T) {
 }
 
 func TestSavingRestartsTheServiceAndRemovalStopsIt(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	pid := w.Keeper.PIDOf(service)
@@ -438,6 +449,7 @@ func TestSavingRestartsTheServiceAndRemovalStopsIt(t *testing.T) {
 }
 
 func TestAnUpdateStopsTheServiceUntilItsEnd(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	if r := w.rests("pinger"); !r || w.Keeper.PIDOf(service) != 0 {
@@ -457,6 +469,7 @@ func TestAnUpdateStopsTheServiceUntilItsEnd(t *testing.T) {
 }
 
 func TestTheLastLinesOfARunningService(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	w.Keeper.OutputOf(service, "one\ntwo\nthree\nfour\nfive\nsix\n", "")
@@ -468,6 +481,7 @@ func TestTheLastLinesOfARunningService(t *testing.T) {
 }
 
 func TestAChangeOfTheFoldersEnvironmentRestartsNoService(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	pid := w.Keeper.PIDOf(service)
@@ -497,6 +511,7 @@ func TestAChangeOfTheFoldersEnvironmentRestartsNoService(t *testing.T) {
 }
 
 func TestAChangeMadeWhileTheWardenWasAwayIsTakenAtItsStart(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	pid := w.Keeper.PIDOf(service)
@@ -513,6 +528,7 @@ func TestAChangeMadeWhileTheWardenWasAwayIsTakenAtItsStart(t *testing.T) {
 }
 
 func TestAServiceStoppedForAnUpdateStartsAgainWithTheNextWarden(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	w.rests("pinger")
@@ -528,6 +544,7 @@ func TestAServiceStoppedForAnUpdateStartsAgainWithTheNextWarden(t *testing.T) {
 }
 
 func TestAServiceItsFolderGainedRunsOnlyOnceAllowed(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	// Added from its folder without a service, by this version or an earlier
 	// one that knew none; the folder gained it since.
@@ -550,6 +567,7 @@ func TestAServiceItsFolderGainedRunsOnlyOnceAllowed(t *testing.T) {
 }
 
 func TestAServiceThatCannotBeStartedSaysSoNotWhatAnEarlierRunPrinted(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	// A run that printed and ended, then starts the system refused: no run
@@ -581,6 +599,7 @@ func TestAServiceThatCannotBeStartedSaysSoNotWhatAnEarlierRunPrinted(t *testing.
 }
 
 func TestAChangedExtensionClearsTheProblemOfItsServiceAtOnce(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	for range listing.ServiceEnds {
@@ -600,6 +619,7 @@ func TestAChangedExtensionClearsTheProblemOfItsServiceAtOnce(t *testing.T) {
 // An extension with a listed folder's name: turned off, stopped for an update or
 // ended by itself, its service is dealt with and the folder's left alone.
 func TestAnExtensionWithAFoldersNameLeavesTheFolderAlone(t *testing.T) {
+	t.Parallel()
 	w := &world{t: t, plugin: "1.0.0", claude: "/opt/claude"}
 	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web", name}}, w, extensions.New())
 	w.Settle()
@@ -628,6 +648,7 @@ func TestAnExtensionWithAFoldersNameLeavesTheFolderAlone(t *testing.T) {
 // Its program is not there yet: the service says that it waits for the extension,
 // and starts once the program is, though nobody tells.
 func TestAServiceWhoseProgramIsNotFoundStartsOnceItIs(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.path = filepath.Join(w.Layout.Home, "tools")
 	w.environ()
@@ -650,6 +671,7 @@ func TestAServiceWhoseProgramIsNotFoundStartsOnceItIs(t *testing.T) {
 // What a running service is to be next cannot be built: it runs on with what it
 // has, and is replaced once it can be.
 func TestARunningServiceRunsOnWhileItsChangeCannotBeTaken(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	pid := w.Keeper.PIDOf(service)
@@ -670,6 +692,7 @@ func TestARunningServiceRunsOnWhileItsChangeCannotBeTaken(t *testing.T) {
 // A record that changed without a change of the spec is noted as taken: the
 // environment that changes later is no reason to replace the service.
 func TestARecordChangedInWhatItsServiceDoesNotSeeLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	pid := w.Keeper.PIDOf(service)
@@ -693,6 +716,7 @@ func TestARecordChangedInWhatItsServiceDoesNotSeeLeavesNothingBehind(t *testing.
 // After the host or the keeper started again nothing of the service runs that
 // could be disturbed: it starts with the environment of now.
 func TestAKeeperThatJustStartedStartsAServiceWithTheEnvironmentOfNow(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	w.plugin = "2.0.0"
@@ -708,6 +732,7 @@ func TestAKeeperThatJustStartedStartsAServiceWithTheEnvironmentOfNow(t *testing.
 // The folder gained a service while its manifest did not read: read again for the
 // launch spec, the service is held first, as the user has not allowed it.
 func TestAServiceGainedWhileTheManifestDidNotReadIsNotRunUnasked(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	file := filepath.Join(w.Layout.Home, "pinger", manifest.File)
@@ -743,6 +768,7 @@ func TestAServiceGainedWhileTheManifestDidNotReadIsNotRunUnasked(t *testing.T) {
 // Stopped for an update, or turned on again with other settings, while its program
 // is not found: it says so and is not started as it was before.
 func TestAStoppedServiceIsNotStartedAsItWasWhileItsChangeCannotBeTaken(t *testing.T) {
+	t.Parallel()
 	for name, stop := range map[string]func(w *world){
 		"an update": func(w *world) {
 			w.rests("pinger")
@@ -780,6 +806,7 @@ func (w *world) recorded(when string, restarts, short int) {
 // Each way in which the user has the service start begins its record anew, and no
 // other start does.
 func TestTheUsersChangeOfAnExtensionBeginsItsServicesRecordAnew(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	w.recorded("added", 0, 0)
@@ -825,6 +852,7 @@ func TestTheUsersChangeOfAnExtensionBeginsItsServicesRecordAnew(t *testing.T) {
 }
 
 func TestAnExtensionAddedAgainHasARecordOfItsOwn(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.add(extform.Record{ServiceAsked: true})
 	w.Keeper.ExitOf(service, 1)
@@ -847,6 +875,7 @@ func TestAnExtensionAddedAgainHasARecordOfItsOwn(t *testing.T) {
 // Nothing of an extension is known whose record does not read, a background service
 // neither, unless something else tells of one: what runs goes on.
 func TestAnExtensionWhoseRecordDoesNotReadHasAServiceOnlyWhereSomethingTellsOfOne(t *testing.T) {
+	t.Parallel()
 	cut := func(w *world, name string) {
 		t.Helper()
 		if err := coretest.ChangeExtension(w.Layout, name, func(r *extform.Row) { *r = extform.Row{Unread: "its record x cannot be read"} }); err != nil {
@@ -886,6 +915,7 @@ func TestAnExtensionWhoseRecordDoesNotReadHasAServiceOnlyWhereSomethingTellsOfOn
 // The same of one whose manifest does not read: it is given no service that nothing tells
 // of, and one that it had, or that its manifest asks for in vain, stays.
 func TestAnExtensionWhoseManifestDoesNotReadHasAServiceOnlyWhereSomethingTellsOfOne(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	lists := func(name string) bool { return slices.Contains(w.c.Services().All(), ipc.Extension(name)) }
 	dir := t.TempDir()

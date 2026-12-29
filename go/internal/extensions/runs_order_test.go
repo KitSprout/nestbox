@@ -13,6 +13,7 @@ import (
 // What a worker read may be old by the time its answer goes out: a tick taken away, the
 // extension removed, or an update that began meanwhile refuse the run all the same.
 func TestARunReadBeforeAChangeIsRefusedAfterIt(t *testing.T) {
+	t.Parallel()
 	x := func(a extform.Allowed) *extform.Installed {
 		return &extform.Installed{Name: "notes", Manifest: &manifest.Manifest{Commands: []manifest.Command{{Name: "add", Kind: manifest.Action}}},
 			Record: extform.Record{Allowed: map[string]extform.Allowed{"add": a}}}

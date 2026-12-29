@@ -107,8 +107,8 @@ func TestNoLineIsLostOrDoubledBetweenWardens(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
 	p.c.Tell(p.r.svc, 7)
-	const lines = 60000
-	text := func(i int) string { return fmt.Sprintf("%d %s", i, strings.Repeat("x", i%200)) }
+	const lines = 15000
+	text := func(i int) string { return fmt.Sprintf("%d %s", i, strings.Repeat("x", i%200*8)) }
 	go func() {
 		var b strings.Builder
 		for i := range lines {
@@ -124,7 +124,7 @@ func TestNoLineIsLostOrDoubledBetweenWardens(t *testing.T) {
 		l, there := p.connect(t)
 		p.c.Greet(l)
 		p.c.OpenLines(l)
-		quota := 9000 + warden*37
+		quota := 2250 + warden*37
 		for n := 0; next < lines; n++ {
 			if n == quota { // it goes, and has what was written to it
 				go p.c.Cut(l)
@@ -532,7 +532,7 @@ func TestALineTellsThatItsProgramWasHeldBack(t *testing.T) {
 	p := newPair(t)
 	p.c.Tell(p.r.svc, 7)
 	go func() {
-		_, _ = io.WriteString(p.write, strings.Repeat("connection closed\n", 2*ExtChannelBuffer/ExtLineCost)+"end\n")
+		_, _ = io.WriteString(p.write, strings.Repeat(strings.Repeat("y", 4<<10)+"\n", 2*ExtChannelBuffer/(4<<10))+"end\n")
 	}()
 	eventually(t, "the limit", func() bool { return p.kept() >= ExtChannelBuffer })
 	pause(20 * time.Millisecond)

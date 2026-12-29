@@ -116,38 +116,41 @@ func TestAfterAFailedOpeningAnotherWayBringsTheMessageInOnce(t *testing.T) {
 func TestTurnsForNothingEndByThemselves(t *testing.T) {
 	t.Parallel()
 	for way, restart := range map[string]bool{"ask_first": false, "automatic": true} {
-		name := fmt.Sprintf("%s, starts in between: %v", way, restart)
-		w := lineWorld(t, listWith(`way = "`+way+`"`))
-		id := w.mustSend("w1", "notes", "the build is red")
-		fault := func() {
-			if err := w.c.Tx(func(tx *store.Tx) error {
-				for _, kind := range []plan.Kind{plan.KindQuestion, plan.KindDelivery} {
-					if err := tables.DropRows(tx, kind, "n1"); err != nil {
-						return err
+		t.Run(way, func(t *testing.T) {
+			t.Parallel()
+			name := fmt.Sprintf("%s, starts in between: %v", way, restart)
+			w := lineWorld(t, listWith(`way = "`+way+`"`))
+			id := w.mustSend("w1", "notes", "the build is red")
+			fault := func() {
+				if err := w.c.Tx(func(tx *store.Tx) error {
+					for _, kind := range []plan.Kind{plan.KindQuestion, plan.KindDelivery} {
+						if err := tables.DropRows(tx, kind, "n1"); err != nil {
+							return err
+						}
 					}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
 				}
-				return nil
-			}); err != nil {
-				t.Fatal(err)
 			}
-		}
-		does := fault
-		if restart {
-			does = func() { fault(); w.restart() }
-		}
-		hour := w.works(time.Hour, "", does)
-		day := w.works(35*time.Hour, "", does)
-		later := w.works(30*time.Hour, "", does)
-		if hour < 2 || hour > 4 || hour+day != 7 || later != 0 {
-			t.Errorf("%s: %d turns in the first hour, %d in the day after, %d then", name, hour, day, later)
-		}
-		w.want(name, id, "waiting")
-		if got := w.read(id); got.Next == nil || got.Next.What != "next_turn" || !strings.Contains(got.Why, "then no more by itself") {
-			t.Errorf("%s: %+v %q", name, got.Next, got.Why)
-		}
-		if text := w.prompt("notes", "n1", "hello"); !strings.Contains(text, "the build is red") {
-			t.Errorf("%s: the user's turn: %q", name, text)
-		}
+			does := fault
+			if restart {
+				does = func() { fault(); w.restart() }
+			}
+			hour := w.works(time.Hour, "", does)
+			day := w.works(35*time.Hour, "", does)
+			later := w.works(30*time.Hour, "", does)
+			if hour < 2 || hour > 4 || hour+day != 7 || later != 0 {
+				t.Errorf("%s: %d turns in the first hour, %d in the day after, %d then", name, hour, day, later)
+			}
+			w.want(name, id, "waiting")
+			if got := w.read(id); got.Next == nil || got.Next.What != "next_turn" || !strings.Contains(got.Why, "then no more by itself") {
+				t.Errorf("%s: %+v %q", name, got.Next, got.Why)
+			}
+			if text := w.prompt("notes", "n1", "hello"); !strings.Contains(text, "the build is red") {
+				t.Errorf("%s: the user's turn: %q", name, text)
+			}
+		})
 	}
 }
 
@@ -248,31 +251,34 @@ func (w *world) workingOn(long time.Duration, does func()) (turns int) {
 func TestAQuestionThatIsLostEachTimeIsNotAskedForEver(t *testing.T) {
 	t.Parallel()
 	for _, shown := range []bool{false, true} {
-		w := lineWorld(t, listWith(`way = "ask_first"`))
-		w.mustSend("w1", "notes", "x")
-		var at []time.Duration
-		began := w.h.Clock.Now()
-		for end := began.Add(5 * 24 * time.Hour); w.h.Clock.Now().Before(end); {
-			if len(w.lines) == 0 {
-				if next, ok := w.h.Clock.Next(); ok && next.Before(end) {
-					w.h.AdvanceTo(next)
-				} else {
-					w.h.AdvanceTo(end)
+		t.Run(fmt.Sprintf("shown %v", shown), func(t *testing.T) {
+			t.Parallel()
+			w := lineWorld(t, listWith(`way = "ask_first"`))
+			w.mustSend("w1", "notes", "x")
+			var at []time.Duration
+			began := w.h.Clock.Now()
+			for end := began.Add(5 * 24 * time.Hour); w.h.Clock.Now().Before(end); {
+				if len(w.lines) == 0 {
+					if next, ok := w.h.Clock.Next(); ok && next.Before(end) {
+						w.h.AdvanceTo(next)
+					} else {
+						w.h.AdvanceTo(end)
+					}
+					continue
 				}
-				continue
+				at = append(at, w.h.Clock.Now().Sub(began).Round(time.Minute))
+				w.lineTaken("notes", "n1")
+				w.lines = nil
+				if shown {
+					w.box("notes", "n1")
+				}
+				w.h.Advance(time.Second)
+				w.fails("notes", "n1", "server_error")
 			}
-			at = append(at, w.h.Clock.Now().Sub(began).Round(time.Minute))
-			w.lineTaken("notes", "n1")
-			w.lines = nil
-			if shown {
-				w.box("notes", "n1")
+			if len(at) < 3 || len(at) > 7 || at[1] < time.Hour {
+				t.Errorf("shown %v: asked at %v", shown, at)
 			}
-			w.h.Advance(time.Second)
-			w.fails("notes", "n1", "server_error")
-		}
-		if len(at) < 3 || len(at) > 7 || at[1] < time.Hour {
-			t.Errorf("shown %v: asked at %v", shown, at)
-		}
+		})
 	}
 }
 

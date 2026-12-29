@@ -52,6 +52,7 @@ func (w *world) run(c core.Caller, tty bool, a extrun.RunArgs) (extrun.RunReply,
 
 // Who may run which command, by a tool and by a command, however it is asked.
 func TestTheWardenSaysWhoMayRunAnExtensionsCommand(t *testing.T) {
+	t.Parallel()
 	const allowed, notAllowed, scope, gone = "", api.CodeNotAllowed, core.CodeScope, api.CodeNotFound
 	everywhere, inWeb := extform.Allowed{All: true}, extform.Allowed{Folders: []string{"web"}}
 	for _, c := range []struct {
@@ -108,6 +109,7 @@ func TestTheWardenSaysWhoMayRunAnExtensionsCommand(t *testing.T) {
 // program runs where the session is now, and the refusal says when that is not known. A
 // command has a folder of its own.
 func TestTheProgramOfASessionOpenedByHandRunsWhereTheSessionIs(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.addActs(extform.Allowed{All: true})
 	for _, c := range []struct {
@@ -137,6 +139,7 @@ func TestTheProgramOfASessionOpenedByHandRunsWhereTheSessionIs(t *testing.T) {
 // While the warden does not know the services yet it says so, for an action of a
 // session alone: a query asks for no folder.
 func TestAnActionWaitsUntilTheServicesAreKnown(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.addActs(extform.Allowed{All: true})
 	c := handCommand("")
@@ -152,6 +155,7 @@ func TestAnActionWaitsUntilTheServicesAreKnown(t *testing.T) {
 // The answer is the whole run, so that who starts it reads nothing of the extension; a
 // secret is in it by its file alone, and nothing of what was given is logged.
 func TestTheAnswerIsTheWholeRun(t *testing.T) {
+	t.Parallel()
 	called := []string{}
 	b := &beside{}
 	w := coretest.New(t, coretest.Options{Folders: []string{"web"}}, extensions.New(), b)
@@ -222,6 +226,7 @@ func TestTheAnswerIsTheWholeRun(t *testing.T) {
 
 // What a program needs is looked for in the PATH of who starts it.
 func TestARunLooksForItsNeedsInTheCallersPath(t *testing.T) {
+	t.Parallel()
 	w := coretest.New(t, coretest.Options{}, extensions.New())
 	put(t, w.Layout, "notes", extdir.Head("notes", "1.0.0", "b")+`, "needs": {"programs": ["only-here"]}`+query+`]}`, extform.Record{})
 	bin := t.TempDir()
@@ -242,6 +247,7 @@ func TestARunLooksForItsNeedsInTheCallersPath(t *testing.T) {
 // From the moment the extension's data is to be moved until it is through a command
 // waits for that, some seconds at most; also with a warden that was started meanwhile.
 func TestACommandWaitsWhileTheExtensionsDataIsMoved(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.addActs(extform.Allowed{All: true})
 	args := extrun.RunArgs{Extension: "acts", Command: "look"}
@@ -300,6 +306,7 @@ func TestACommandWaitsWhileTheExtensionsDataIsMoved(t *testing.T) {
 
 // A run that began is known until its process ends, or until the tool process says so.
 func TestWhatRunsOfAnExtensionIsKnown(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.addActs(extform.Allowed{All: true})
 	tool := coretest.ToolOf("web", "s")
@@ -360,6 +367,7 @@ func TestWhatRunsOfAnExtensionIsKnown(t *testing.T) {
 
 // What is no UTF-8 reaches the program as it was given.
 func TestARunKeepsTheBytesItWasGiven(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	put(t, w.Layout, "notes", extdir.Head("notes", "1.0.0", "b")+`, "commands": [{"name": "show", "kind": "query", "brief": "s", "run": ["sh"], "args": [{"name": "file", "type": "path", "brief": "f"}]}]}`, extform.Record{})
 	a := extrun.RunArgs{Extension: "notes", Command: "show"}.Given(nil, []string{"caf\xe9.txt"}).From("/w\xe9", nil, w.Clock.Now(), nil)

@@ -19,8 +19,8 @@ import (
 // Fetching a version starts git a dozen times, itself and what it runs, and most of
 // these tests ask what the module does with a version that was fetched. They have a
 // git that is this test binary: one start for each time nestbox calls it, and no
-// program that is new to the computer. The tests that add and update an extension
-// whole have the real one, as those of the package disk do.
+// program that is new to the computer. The test that adds an extension whole has the
+// real one, as those of the package disk do, which fetch newer versions with it too.
 
 // TestMain runs the tests, or is their git.
 func TestMain(m *testing.M) {
