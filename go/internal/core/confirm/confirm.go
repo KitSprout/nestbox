@@ -263,8 +263,8 @@ func CheckStatement(r Record, summary, details string, now time.Time) *Refusal {
 	}
 	if s, d := Question(r); summary != s || details != d || Hash(r.Statement) != r.StatementHash {
 		return refusal("description_mismatch", "Nothing was changed: the question did not show the user the text of change %s, "+
-			"so the yes does not count. Tell the user to run 'nestbox changes confirm %s' in a terminal on the host, which "+
-			"shows the text and asks.", r.ID, r.ID)
+			"so the yes does not count. Use changes_confirm with this id once more; if the text is missing again, tell the user "+
+			"to run 'nestbox changes confirm %s' in a terminal on the host, which shows the text and asks.", r.ID, r.ID)
 	}
 	return nil
 }

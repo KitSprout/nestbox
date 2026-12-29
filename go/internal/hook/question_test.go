@@ -52,6 +52,19 @@ func TestTheQuestionOfAConfirmationHasTheChangesTextWhateverTheSessionGave(t *te
 	}
 }
 
+// A change that its summary says whole has no details, and no empty field for them.
+func TestTheQuestionOfAChangeWithoutRowsHasNoDetails(t *testing.T) {
+	lay := coretest.TempLayout(t)
+	fakeWarden(t, lay, func(api.Request) (api.Response, bool) {
+		r, _ := api.Reply(map[string]string{"summary": "Set usage.interval to 25m now (currently 10m)?", "details": ""})
+		return r, true
+	})
+	r := runHook(t, lay, clocktest.New(t0), ConfirmEvent, confirmInput)
+	if !strings.Contains(r.stdout, `"updatedInput":{"id":"chg-7K3M","summary":"Set usage.interval to 25m now (currently 10m)?"}`) {
+		t.Fatalf("stdout %q", r.stdout)
+	}
+}
+
 type withoutText struct {
 	input, code string
 	answer      func(api.Request) (api.Response, bool)

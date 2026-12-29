@@ -395,7 +395,7 @@ func putQuestion(ctx context.Context, d time.Duration, o Options, in input, tr *
 	var text struct {
 		ID      string `json:"id"`
 		Summary string `json:"summary"`
-		Details string `json:"details"`
+		Details string `json:"details,omitempty"`
 	}
 	switch {
 	case code != "":
