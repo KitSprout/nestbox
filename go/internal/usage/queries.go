@@ -7,6 +7,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -58,7 +59,7 @@ func (m *Module) historyOp(call *core.Call) {
 		badArgs(call, "limit: must be 0 or more")
 		return
 	}
-	core.WithLogin(m.c, call, func() { m.answerHistory(call, q) })
+	records.WithLogin(m.c, call, func() { m.answerHistory(call, q) })
 }
 
 // answerHistory answers with the readings that q selects of the account in use now.

@@ -2,22 +2,23 @@ package extensions
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
 	servicelog "nestbox/internal/core/services"
 	"nestbox/internal/extension"
+	"nestbox/internal/extensions/changes"
 	"nestbox/internal/extensions/tables"
-	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/ack"
 	"nestbox/internal/store"
 )
 
@@ -29,6 +30,7 @@ type files struct {
 	clk     clock.Clock
 	// rows are the rows as they are now, also for a worker that looks later.
 	rows *atomic.Pointer[map[string]extension.Row]
+	use  *use
 }
 
 func (f files) row(name string) (extension.Row, bool) {
@@ -61,6 +63,11 @@ func (f files) read(name string, env []string) []*extension.Installed {
 }
 
 func (f files) Hand(ctx context.Context, h extension.Handing, environ []string) extension.Outcome {
+	mine := &run{what: "what nestbox hands to it"}
+	if !f.use.begin(h.Extension, mine) {
+		return extension.Outcome{End: extension.Later, Reason: "it is being updated"}
+	}
+	defer f.use.end(h.Extension, func(r *run) bool { return r == mine })
 	return h.Do(ctx, f.lay, f.row, f.version, f.clk, environ)
 }
 
@@ -101,13 +108,17 @@ type book struct {
 	// the host is with one.
 	takes  func(name string) (memoryMB, logsMB int64)
 	report func(name string) extension.ReportNote
+	// acks are those that take what an extension says of what it was handed.
+	acks []func(name, id string, said ack.Said) bool
+	// progress keeps how far a message has come that an extension carries.
+	progress func(tx *store.Tx, name, id, state, note string) (bool, error)
 }
 
 // Reader reads the installed extensions and gives the answers about them.
 func Reader(c core.Core) installed.Extensions { return newBook(c) }
 
 func newBook(c core.Core) *book {
-	b := &book{files: files{c.Layout(), c.Version(), c.Clock(), &atomic.Pointer[map[string]extension.Row]{}}, c: c, one: map[string]int{}}
+	b := &book{files: files{c.Layout(), c.Version(), c.Clock(), &atomic.Pointer[map[string]extension.Row]{}, newUse()}, c: c, one: map[string]int{}}
 	b.rows.Store(&map[string]extension.Row{})
 	b.readNow()
 	return b
@@ -315,6 +326,27 @@ func (b *book) ServicesTake(of func(name string) (memoryMB, logsMB int64)) { b.t
 
 func (b *book) ReportsStand(of func(name string) extension.ReportNote) { b.report = of }
 
+func (b *book) AcknowledgedBy(take func(name, id string, said ack.Said) bool) {
+	b.acks = append(b.acks, take)
+}
+
+func (b *book) ProgressedBy(take func(tx *store.Tx, name, id, state, note string) (bool, error)) {
+	b.progress = take
+}
+
+func (b *book) Progressed(tx *store.Tx, name, id, state, note string) (handed bool, err error) {
+	if b.progress == nil {
+		return false, nil
+	}
+	return b.progress(tx, name, id, state, note)
+}
+
+// Acknowledged gives what the extension name says of the id to who handed it over; false
+// where nobody did.
+func (b *book) Acknowledged(name, id string, said ack.Said) bool {
+	return slices.ContainsFunc(b.acks, func(take func(name, id string, said ack.Said) bool) bool { return take(name, id, said) })
+}
+
 // linesMax bounds what is read of the end of a service's log for its last lines.
 const linesMax = 16 << 10
 
@@ -389,12 +421,36 @@ func (b *book) Versions() []installed.Versions {
 	rows := *b.rows.Load()
 	for _, name := range slices.Sorted(maps.Keys(rows)) {
 		r := rows[name]
-		out = append(out, installed.Versions{Name: name, InUse: r.Version, Previous: r.Previous, Unread: r.Unread != "", Folder: b.lay.ExtensionVersion(name, ""), Lock: func() (func(), bool, error) {
-			release, err := fsx.TryLock(b.lay.ExtensionLock(name))
-			return release, errors.Is(err, fsx.ErrLocked), err
-		}})
+		out = append(out, installed.Versions{Name: name, InUse: r.Version, Previous: r.Previous, Unread: r.Unread != "", Folder: b.lay.ExtensionVersion(name, ""),
+			Lock: func() (func(), bool, error) { return b.sweeps(name) }})
 	}
 	return out
+}
+
+// sweeps lets the versions of the extension name be deleted until release; busy while a
+// change of it is being applied, which places a version before the row names it, also
+// between two tries.
+func (b *book) sweeps(name string) (release func(), busy bool, err error) {
+	all, err := b.c.Changes().Records()
+	if err != nil {
+		return nil, false, err
+	}
+	if changes.Applying(all, name) || !b.use.sweep(name) {
+		return nil, true, nil
+	}
+	return func() { b.use.swept(name) }, false, nil
+}
+
+// sweptAgain is how often it is looked whether a sweep of versions is through.
+const sweptAgain = 100 * time.Millisecond
+
+// Swept calls then once no version of the extension name is being deleted.
+func (b *book) Swept(name string, then func()) {
+	if !b.use.sweeping(name) {
+		then()
+		return
+	}
+	b.c.At(b.c.Now().Add(sweptAgain), core.Act, "extensions.swept", func() { b.Swept(name, then) })
 }
 
 func (b *book) Gone(name string) bool {
@@ -403,6 +459,21 @@ func (b *book) Gone(name string) bool {
 	}
 	x := b.of(name)
 	return x == nil || !x.Unread && x.Record.Messages == nil
+}
+
+func (b *book) Schemes(name string) (schemes []manifest.Scheme, known bool) {
+	x := b.of(name)
+	if x == nil || x.Unread {
+		return nil, x == nil && b.whole > 0
+	}
+	m := x.Manifest
+	if m == nil {
+		m = x.Asks
+	}
+	if m == nil || slices.Contains(m.Skipped, manifest.InboxCapability.Name) {
+		return nil, false
+	}
+	return m.Inbox.AllSchemes(), true
 }
 
 func (b *book) Reporters() (on map[string]manifest.ReportChoice, unread []string) {

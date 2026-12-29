@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/turns"
 	"nestbox/internal/coretest"
 	"nestbox/internal/inbox"
@@ -304,7 +305,7 @@ func TestNoLineIsWrittenWhereItWouldNotBeTaken(t *testing.T) {
 	for name, set := range map[string]func(*world){
 		"the folder's settings hold it": func(w *world) { w.closed["notes"] = true },
 		"the session was switched to a mode without": func(w *world) {
-			w.talks["n1"] = core.Talk{Mode: "bypassPermissions"}
+			w.talks["n1"] = records.Talk{Mode: "bypassPermissions"}
 			w.closed["bypassPermissions"] = true
 		},
 		"Claude Code's record cannot be read": func(w *world) { w.lacks["session_record"] = time.Time{} },
@@ -351,7 +352,7 @@ func TestNothingBeginsATurnWhileTheUsageLimitIsMet(t *testing.T) {
 	for _, settings := range []string{automatic, asksFirst} {
 		w := lineWorld(t, settings)
 		now := w.h.Clock.Now()
-		w.limit = core.UsageLimit{Met: true, Since: now.Add(-time.Minute), Reset: now.Add(3 * time.Hour)}
+		w.limit = records.UsageLimit{Met: true, Since: now.Add(-time.Minute), Reset: now.Add(3 * time.Hour)}
 		id := w.mustSend("w1", "n1", "x")
 		w.h.Advance(3*time.Hour - time.Minute)
 		w.wantLines(0, "before the reset")
@@ -395,7 +396,7 @@ func TestATurnThatFailsAtTheUsageLimitHoldsTheNextOneBack(t *testing.T) {
 			w.h.Advance(2 * time.Minute)
 			w.wantLines(3, how+", an hour later")
 		case "a reading":
-			w.limit = core.UsageLimit{Met: true, Since: now, Reset: now.Add(3 * time.Hour)}
+			w.limit = records.UsageLimit{Met: true, Since: now, Reset: now.Add(3 * time.Hour)}
 			w.c.Notify(core.NotifyUsageLimit, nil)
 			w.h.Advance(2*time.Hour + 59*time.Minute)
 			w.wantLines(1, how+", before the reset")
@@ -504,7 +505,7 @@ func TestTheUsageLimitByTurnsAlone(t *testing.T) {
 	w := lineWorld(t, automatic)
 	now := w.h.Clock.Now()
 	w.fails("notes", "n1", "rate_limit")
-	w.limit = core.UsageLimit{Met: true, Since: now.Add(-time.Hour), Reset: now.Add(3 * time.Hour)}
+	w.limit = records.UsageLimit{Met: true, Since: now.Add(-time.Hour), Reset: now.Add(3 * time.Hour)}
 	w.h.Advance(time.Minute)
 	id := w.mustSend("n1", "w1", "x")
 	if got := w.next(id); got != "scheduled 2h59m0s" {
@@ -515,7 +516,7 @@ func TestTheUsageLimitByTurnsAlone(t *testing.T) {
 	w.ack("web", "w1")
 	w.h.Advance(time.Second)
 	w.untold("w1", "recorded")
-	w.limit = core.UsageLimit{}
+	w.limit = records.UsageLimit{}
 	w.mustSend("n1", "w1", "y")
 	w.wantLines(1, "after a turn that ended well by its transcript")
 }
@@ -523,11 +524,30 @@ func TestTheUsageLimitByTurnsAlone(t *testing.T) {
 func TestANewReadingIsActedOnAtOnce(t *testing.T) {
 	t.Parallel()
 	w := lineWorld(t, automatic)
-	w.limit = core.UsageLimit{Met: true, Since: w.h.Clock.Now(), Reset: w.h.Clock.Now().Add(9 * time.Hour)}
+	w.limit = records.UsageLimit{Met: true, Since: w.h.Clock.Now(), Reset: w.h.Clock.Now().Add(9 * time.Hour)}
 	w.mustSend("w1", "n1", "x")
 	w.wantLines(0, "at the limit")
-	w.limit = core.UsageLimit{}
+	w.limit = records.UsageLimit{}
 	w.c.Notify(core.NotifyUsageLimit, nil)
 	w.h.Settle()
 	w.wantLines(1, "once it is over")
+}
+
+// A message read alone says why it waits.
+func TestAMessageReadAloneSaysWhyItIsNotBroughtInYet(t *testing.T) {
+	t.Parallel()
+	for want, set := range map[string]func(*world){
+		"the account's usage limit is reached": func(w *world) {
+			w.limit = records.UsageLimit{Met: true, Since: w.h.Clock.Now(), Reset: w.h.Clock.Now().Add(time.Hour)}
+		},
+		"its version of Claude Code takes no turn that nestbox begins": func(w *world) { w.lacks["session_line"] = w.h.Clock.Now() },
+		"Claude Code's record of its sessions could not be read":       func(w *world) { w.lacks["session_record"] = w.h.Clock.Now() },
+	} {
+		w := lineWorld(t, automatic)
+		set(w)
+		id := w.mustSend("w1", "n1", "x")
+		if got := w.read(id).Why; got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
 }

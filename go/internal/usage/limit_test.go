@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/store"
 )
@@ -15,8 +16,8 @@ import (
 // limitNow is the usage limit that others are told, by its hours after the start.
 func (w *world) limitNow() string {
 	w.t.Helper()
-	var l core.UsageLimit
-	if err := w.c.Tx(func(tx *store.Tx) error { l = core.UsageLimitOf(w.c, tx); return nil }); err != nil {
+	var l records.UsageLimit
+	if err := w.c.Tx(func(tx *store.Tx) error { l = records.UsageLimitOf(w.c, tx); return nil }); err != nil {
 		w.t.Fatal(err)
 	}
 	if !l.Met {

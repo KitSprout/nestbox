@@ -13,11 +13,11 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/apicmd"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/clock"
 	"nestbox/internal/extension"
-	"nestbox/internal/manifest"
 )
 
 // The operations of a change of several settings, which writes the folders'
@@ -29,9 +29,7 @@ const (
 
 const (
 	// apiSendWait is how long nestbox api send waits for a warden that is away.
-	//
-	//nestbox:fixed api_send_wait
-	apiSendWait = 60 * time.Second
+	apiSendWait = apicmd.Wait
 	// apiSendRetry is how often it tries meanwhile.
 	apiSendRetry = 2 * time.Second
 )
@@ -106,77 +104,6 @@ func deliver(r *console.Run, name string, folders []string, way, every string, k
 	}{made.ID}, nil)
 }
 
-// sendingOf is what the menu's answers make of an extension's messages: the
-// credential it has is kept, one without gets a new one.
-func sendingOf(r *console.Run, name string, a extask.Answers, old *extension.Sending) (extension.Sending, error) {
-	s := *a.Sending
-	if old != nil && old.Credential != "" && old.Holds(extension.Credential(r.Env.Layout, name)) {
-		s.Credential = old.Credential
-		return s, nil
-	}
-	var err error
-	s.Credential, err = extension.IssueCredential(r.Env.Layout, name)
-	return s, err
-}
-
-// rows asks the warden for what is kept of the extensions, and has it written.
-type rows struct{ r *console.Run }
-
-func (w rows) Row(name string) (extension.Row, error) {
-	reply, e := w.row(name)
-	switch {
-	case e == nil:
-		return reply.Row, nil
-	case e.Code == api.CodeNotFound:
-		return extension.Row{}, extension.ErrNotInstalled
-	}
-	return extension.Row{}, e
-}
-
-func (w rows) row(name string) (reply extension.RowReply, e *api.Error) {
-	e = ask(w.r, extension.OpRow, extension.RowArgs{Extension: name}, &reply)
-	return reply, e
-}
-
-// writeWait is how long a write is asked for again whose answer did not arrive, and
-// writeRetry how often: whether it was written has to be known before anything that goes
-// with it is taken back.
-const (
-	writeWait  = 2 * time.Minute
-	writeRetry = time.Second
-)
-
-func (w rows) Write(name string, from int64, rec *extension.Record) error {
-	args := extension.WriteArgs{Extension: name, From: from, Record: rec}
-	e := ask(w.r, extension.OpWrite, args, nil)
-	for until := w.r.Env.Clock.Now().Add(writeWait); e != nil && (e.Exit == api.ExitWardenDown || e.Code == api.CodeStarting) && w.r.Env.Clock.Now().Before(until); {
-		_ = clock.Sleep(context.Background(), w.r.Env.Clock, writeRetry)
-		e = ask(w.r, extension.OpWrite, args, nil)
-	}
-	switch {
-	case e == nil:
-		return nil
-	case e.Code == extension.CodeChanged:
-		return extension.ErrChanged
-	}
-	return e
-}
-
-// tellWarden tells the warden that the extension changed, so that what waits
-// for it is tried at once, or taken back. A warden that does not answer looks
-// at its next start.
-func tellWarden(r *console.Run, name string) *api.Error {
-	return ask(r, extension.OpChanged, extension.ChangedArgs{Extension: name}, nil)
-}
-
-// told tells the warden that the extension changed and, for one with a
-// background service, says so when the warden did not hear it.
-func told(r *console.Run, name string, service bool) {
-	if e := tellWarden(r, name); e != nil && service {
-		r.Note("The background service of %s follows this change once nestbox runs (%s).", name, strings.TrimSuffix(e.Message, "."))
-	}
-}
-
 // deliverAs has the messages of the extension name come in as the answers
 // say. Unless the way was chosen again in
 // the menu, the items the folders have are kept as they are, and a folder
@@ -190,30 +117,6 @@ func deliverAs(r *console.Run, name string, a extask.Answers) *api.Error {
 		every = "30m"
 	}
 	return deliver(r, name, a.Sending.Folders, way, every, !a.Rechosen)
-}
-
-// setUpMessages writes what was chosen for the messages of an extension just
-// placed, and the folders' delivery lists; "" when all of it was done, else
-// what was not.
-func setUpMessages(r *console.Run, name string, m *manifest.Manifest, a extask.Answers, old *extension.Sending) string {
-	if a.Sending == nil {
-		return ""
-	}
-	s, err := sendingOf(r, name, a, old)
-	if err == nil {
-		err = steps(r).SetSending(name, &s)
-	}
-	if err != nil {
-		return fmt.Sprintf("its messages were not set up (%v); run 'nestbox extensions set %s'", err, name)
-	}
-	if m.Messages.Send == "" { // nobody was asked where its messages come in
-		return ""
-	}
-	if e := deliverAs(r, name, a); e != nil {
-		return fmt.Sprintf("the folders' delivery lists were not changed (%s); run 'nestbox extensions set %s'",
-			strings.TrimSuffix(e.Error(), "."), name)
-	}
-	return ""
 }
 
 // apiInput is the JSON object nestbox api send reads without --text.

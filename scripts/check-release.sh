@@ -12,12 +12,12 @@
 # the platform it was built for, and is what the program at <commit> declares.
 # The names nestbox-<os>-<arch> are refused, since nestbox 0.4.0 would take
 # such a release, which does not convert its data (nestbox-release check-info).
+# The earlier releases from minimum_compatible on, by their tags, must read
+# every stored format in the form that X.Y.Z does.
 # Exit 0 accepts; anything else refuses with a message on stderr.
 set -eu
 case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
 root=$(cd "$here/.." && pwd)
-
-names="nestbox-linux-amd64 nestbox-linux-arm64 nestbox-darwin-arm64 nestbox-darwin-amd64"
 
 fail() {
 	echo "check-release.sh: $*" >&2
@@ -29,6 +29,7 @@ dir=$1
 version=$2
 commit=$3
 printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || fail "the version \"$version\" is not a bare X.Y.Z"
+names="nestbox_${version}_linux_amd64 nestbox_${version}_linux_arm64 nestbox_${version}_darwin_arm64 nestbox_${version}_darwin_amd64"
 [ "$(git -C "$root" rev-parse HEAD)" = "$commit" ] || fail "HEAD is not the commit $commit"
 
 for n in $names; do
@@ -48,7 +49,7 @@ x86_64 | amd64) arch=amd64 ;;
 arm64 | aarch64) arch=arm64 ;;
 *) fail "no release executable for this host's architecture" ;;
 esac
-hostbin=$dir/nestbox-$os-$arch
+hostbin=$dir/nestbox_${version}_${os}_$arch
 [ -x "$hostbin" ] || fail "no release executable for $os/$arch"
 printed=$("$hostbin" version) || fail "$hostbin version failed"
 # After the version it may say how a switch of an installed nestbox stands, and
@@ -57,15 +58,30 @@ case $(printf '%s\n' "$printed" | sed -n 1p) in
 "nestbox $version" | "nestbox $version "*) ;;
 *) fail "the host executable prints \"$printed\", not nestbox $version" ;;
 esac
-js=$("$hostbin" version --json) || fail "$hostbin version --json failed"
-# The object starts with these two fields; fields added after them are not
-# judged here.
-case $js in
-"{\"version\":\"$version\",\"test\":false}" | "{\"version\":\"$version\",\"test\":false,"*) ;;
-*) fail "the host executable reports $js: the test switch is on or the version differs" ;;
-esac
+# These two fields by their names, wherever they stand.
+js=$("$hostbin" version --json --fields version,test) || fail "$hostbin version --json failed"
+case $js in *"\"version\":\"$version\""*) ;; *) fail "the host executable reports $js: the version differs" ;; esac
+case $js in *"\"test\":false"*) ;; *) fail "the host executable reports $js: the test switch is on" ;; esac
 
 folder=$(cd "$dir" && pwd)
-(cd "$root/go" && go run ./cmd/nestbox-release check-info --version "$version" --dir "$folder") || fail "release.json is refused"
+earlier=$(mktemp -d)
+trap 'rm -rf "$earlier"' EXIT
+minimum=$(sed -n 's/^ *"minimum_compatible": "\([0-9.]*\)".*/\1/p' "$folder/release.json") || fail "release.json is not there"
+[ -n "$minimum" ] || fail "release.json has no minimum_compatible"
+# What the program of each earlier release declares, from that one on.
+git -C "$root" tag --list 'v*' >"$earlier/tags" || fail "the tags cannot be read"
+[ -s "$earlier/tags" ] || fail "this clone has no release tags, so the earlier releases cannot be looked at (git fetch --tags)"
+sed -n 's/^v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' "$earlier/tags" >"$earlier/versions" || fail "the tags cannot be read"
+awk -F. -v min="$minimum" -v max="$version" '
+	function number(v, p) { split(v, p, "."); return (p[1] * 1000000 + p[2]) * 1000000 + p[3] }
+	number($0) >= number(min) && number($0) < number(max)' "$earlier/versions" >"$earlier/those" || fail "the earlier releases cannot be told"
+for v in $(cat "$earlier/those"); do
+	mkdir "$earlier/src"
+	git -C "$root" archive -o "$earlier/src.tar" "v$v" go || fail "the source of $v cannot be read"
+	tar -xf "$earlier/src.tar" -C "$earlier/src" || fail "the source of $v cannot be read"
+	(cd "$earlier/src/go" && go run ./cmd/nestbox-release info --version "$v" --out "$earlier/$v.json") || fail "what $v declares cannot be read"
+	rm -rf "$earlier/src"
+done
+(cd "$root/go" && go run ./cmd/nestbox-release check-info --version "$version" --dir "$folder" --earlier "$earlier") || fail "release.json is refused"
 
 echo "check-release.sh: $dir is a good build of $version from $commit" >&2

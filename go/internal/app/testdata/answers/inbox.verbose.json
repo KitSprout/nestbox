@@ -8,191 +8,156 @@
     {
       "id": "msg-4",
       "kind": "message",
-      "source": {
-        "type": "session",
-        "id": "cse_2",
-        "address": "studio/web/1",
-        "via": null,
-        "person": null
-      },
-      "target": {
-        "type": "person",
-        "address": "person:amy/docs"
-      },
-      "body": "Lunch?",
-      "created_at": "2026-12-31T09:30:00Z",
-      "reply_to": null,
-      "labels": [],
-      "expires_at": null,
-      "source_msg_id": null,
-      "handling": null,
-      "ended": null,
       "state": "read",
-      "state_changed_at": "2026-12-31T09:30:01Z",
-      "session": null,
       "unclaimed": null,
+      "session": null,
       "looked": [],
-      "target_removed": false,
+      "from": "studio/web/1",
+      "from_title": null,
+      "to": "person:amy/docs",
+      "excerpt": "Lunch?",
+      "created_at": "2026-12-31T09:30:00Z",
+      "next": null,
+      "reply_to": null,
       "remote": {
         "state": "delivered",
         "at": "2026-12-31T09:31:00Z",
         "note": "on her phone"
       },
-      "history": [],
-      "from": "studio/web/1",
-      "from_title": null,
-      "to": "person:amy/docs",
-      "text": "Lunch?",
-      "next": null,
-      "text_truncated": false
+      "labels": [],
+      "expires_at": null,
+      "state_changed_at": "2026-12-31T09:30:01Z",
+      "source": {
+        "type": "session",
+        "id": "cse_2",
+        "address": "studio/web/1"
+      },
+      "target": {
+        "type": "person",
+        "address": "person:amy/docs"
+      },
+      "event": null,
+      "via": "relay",
+      "group": null,
+      "handling": null,
+      "source_msg_id": null,
+      "ended": null
     },
     {
       "id": "msg-3",
       "kind": "message",
-      "source": {
-        "type": "person",
-        "id": "amy",
-        "address": "person:amy",
-        "via": "relay",
-        "person": {
-          "name": "amy",
-          "account_id": null,
-          "title": "Amy",
-          "mail": null,
-          "device": "laptop",
-          "host": null,
-          "sent_at": null
-        }
-      },
-      "target": {
-        "type": "folder",
-        "address": "studio/docs"
-      },
-      "body": "The report is ready.",
-      "created_at": "2026-12-31T09:20:00Z",
-      "reply_to": null,
-      "labels": [],
-      "expires_at": null,
-      "source_msg_id": "srv-9",
-      "handling": null,
-      "ended": null,
       "state": "unclaimed",
-      "state_changed_at": "2026-12-31T09:20:00Z",
-      "session": "studio/docs/1",
       "unclaimed": {
         "reason": "put_off",
         "session": "studio/docs/1",
         "since": "2026-12-31T09:25:00Z"
       },
+      "session": "studio/docs/1",
       "looked": [],
-      "target_removed": false,
-      "remote": null,
-      "history": [],
       "from": "person:amy",
       "from_title": "Amy (via relay, laptop)",
       "to": "studio/docs",
-      "text": "The report is ready.",
+      "excerpt": "The report is ready.",
+      "created_at": "2026-12-31T09:20:00Z",
       "next": null,
-      "text_truncated": false
+      "reply_to": null,
+      "remote": null,
+      "labels": [],
+      "expires_at": null,
+      "state_changed_at": "2026-12-31T09:20:00Z",
+      "source": {
+        "type": "person",
+        "id": "amy",
+        "address": "person:amy"
+      },
+      "target": {
+        "type": "folder",
+        "address": "studio/docs"
+      },
+      "event": null,
+      "via": "relay",
+      "group": null,
+      "handling": null,
+      "source_msg_id": "srv-9",
+      "ended": null
     },
     {
       "id": "msg-2",
       "kind": "reply",
+      "state": "unread",
+      "unclaimed": null,
+      "session": null,
+      "looked": [],
+      "from": "extension:notes",
+      "from_title": null,
+      "to": "studio/web/1",
+      "excerpt": "Done.",
+      "created_at": "2026-12-31T09:10:00Z",
+      "next": {
+        "action": "scheduled",
+        "at": "2026-12-31T12:00:00Z"
+      },
+      "reply_to": "msg-1",
+      "remote": null,
+      "labels": [],
+      "expires_at": null,
+      "state_changed_at": "2026-12-31T09:10:00Z",
       "source": {
         "type": "extension",
         "id": "notes",
-        "address": "extension:notes",
-        "via": null,
-        "person": null
+        "address": "extension:notes"
       },
       "target": {
         "type": "session",
         "address": "studio/web/1"
       },
-      "body": "Done.",
-      "created_at": "2026-12-31T09:10:00Z",
-      "reply_to": "msg-1",
-      "labels": [],
-      "expires_at": null,
-      "source_msg_id": null,
+      "event": null,
+      "via": null,
+      "group": null,
       "handling": null,
-      "ended": null,
-      "state": "unread",
-      "state_changed_at": "2026-12-31T09:10:00Z",
-      "session": null,
-      "unclaimed": null,
-      "looked": [],
-      "target_removed": false,
-      "remote": null,
-      "history": [],
-      "from": "extension:notes",
-      "from_title": null,
-      "to": "studio/web/1",
-      "text": "Done.",
-      "next": {
-        "action": "scheduled",
-        "at": "2026-12-31T12:00:00Z"
-      },
-      "text_truncated": false
+      "source_msg_id": null,
+      "ended": null
     },
     {
       "id": "msg-1",
       "kind": "message",
-      "source": {
-        "type": "session",
-        "id": "cse_1",
-        "address": "studio/entry/1",
-        "via": null,
-        "person": null
-      },
-      "target": {
-        "type": "folder",
-        "address": "studio/web"
-      },
-      "body": "Build it again.\nAll of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. All of it, please. ",
-      "created_at": "2026-12-31T09:00:00Z",
-      "reply_to": null,
-      "labels": [
-        "ci"
-      ],
-      "expires_at": "2027-01-01T09:00:00Z",
-      "source_msg_id": "own-1",
-      "handling": "data",
-      "ended": null,
       "state": "answered",
-      "state_changed_at": "2026-12-31T09:02:00Z",
-      "session": "studio/web/1",
       "unclaimed": null,
+      "session": "studio/web/1",
       "looked": [
         {
           "session": "cse_gone",
           "at": "2026-12-31T09:01:00Z"
         }
       ],
-      "target_removed": false,
-      "remote": null,
-      "history": [
-        {
-          "at": "2026-12-31T09:00:00Z",
-          "action": "written",
-          "by": "studio/entry/1",
-          "state": null,
-          "note": null
-        },
-        {
-          "at": "2026-12-31T09:02:00Z",
-          "action": "state",
-          "by": "studio/web/1",
-          "state": "read",
-          "note": "answered with msg-2"
-        }
-      ],
       "from": "studio/entry/1",
       "from_title": "setup",
       "to": "studio/web",
-      "text": "Build it again. All of it, please....",
+      "excerpt": "Build it again. All of it, please....",
+      "created_at": "2026-12-31T09:00:00Z",
       "next": null,
-      "text_truncated": true
+      "reply_to": null,
+      "remote": null,
+      "labels": [
+        "ci"
+      ],
+      "expires_at": "2027-01-01T09:00:00Z",
+      "state_changed_at": "2026-12-31T09:02:00Z",
+      "source": {
+        "type": "session",
+        "id": "cse_1",
+        "address": "studio/entry/1"
+      },
+      "target": {
+        "type": "folder",
+        "address": "studio/web"
+      },
+      "event": null,
+      "via": null,
+      "group": null,
+      "handling": "data",
+      "source_msg_id": "own-1",
+      "ended": null
     }
   ]
 }

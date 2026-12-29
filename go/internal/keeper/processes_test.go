@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 )
@@ -21,9 +22,9 @@ func TestTheStateFileIsAsOtherVersionsReadIt(t *testing.T) {
 		"keeper.json":       func(sec, _ string) string { return sec + ".104233" },
 		"keeper-linux.json": func(_, n string) string { return "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:" + n },
 	} {
-		at := func(pid, pgid int, second int, ticks string) ProcRef {
+		at := func(pid, pgid int, second int, ticks string) statefile.ProcRef {
 			start := time.Date(2027, 3, 2, 14, 10, second, 0, time.UTC)
-			return ProcRef{PID: pid, PGID: pgid, Start: start, Run: run(itoa(int(start.Unix())), ticks)}
+			return statefile.ProcRef{PID: pid, PGID: pgid, Start: start, Run: run(itoa(int(start.Unix())), ticks)}
 		}
 		// The ids are any texts: what is written here is the form.
 		spec := func(svc ipc.Service, id, exe, dir string, args ...string) ipc.LaunchSpec {
@@ -31,16 +32,16 @@ func TestTheStateFileIsAsOtherVersionsReadIt(t *testing.T) {
 				Restart: ipc.DefaultRestart(), StopGrace: ipc.Duration(ipc.StopGrace), SpecID: id}
 		}
 		warden := at(813, 812, 7, "2291")
-		st := State{Warden: &warden, Services: map[ipc.Service]ProcRef{
+		st := statefile.State{Warden: &warden, Services: map[ipc.Service]statefile.ProcRef{
 			ipc.Folder("entry"): at(821, 821, 9, "2513"), ipc.Folder("web"): at(822, 822, 11, "2714"), ipc.Extension("notes"): at(823, 823, 13, "2915")},
-			Desired: Desired{Specs: []ipc.LaunchSpec{
+			Desired: statefile.Desired{Specs: []ipc.LaunchSpec{
 				spec(ipc.Folder("entry"), "16b5af4412d8bd499ce65a15cb8f442a158bd9a8561dd8966e434b9e32940e68", "/home/you/.local/share/nestbox/versions/claude/2.1.340/claude", "/home/you/nestbox-entry", "remote-control"),
 				spec(ipc.Folder("web"), "127de200308378084eecdd08c587ed45b610fb648be36d519ffd598867771182", "/home/you/.local/share/nestbox/versions/claude/2.1.340/claude", "/home/you/web", "remote-control"),
 				spec(ipc.Extension("notes"), "284bddf8980101157a0aaae3d4a1f73be4ee49faefe1c7b2616fe797197341d9", "/home/you/notes/run", "/home/you/notes")},
 				Disabled: []ipc.Service{ipc.Folder("api")}, Holds: []ipc.Hold{{Service: ipc.Folder("docs"), Module: "online", Reason: "login_invalid"}}},
-			WardenVersions: &WardenVersions{KnownGood: &KnownGoodWarden{Exe: "/home/you/.local/share/nestbox/versions/nestbox/0.5.0/nestbox", Version: "0.5.0", Keeper: "0.5.0"}}}
+			WardenVersions: &statefile.WardenVersions{KnownGood: &statefile.KnownGoodWarden{Exe: "/home/you/.local/share/nestbox/versions/nestbox/0.5.0/nestbox", Version: "0.5.0", Keeper: "0.5.0"}}}
 		path := filepath.Join(t.TempDir(), "keeper.json")
-		if err := saveState(path, st); err != nil {
+		if err := statefile.Save(path, st); err != nil {
 			t.Fatal(err)
 		}
 		got, _ := os.ReadFile(path)
@@ -54,8 +55,8 @@ func TestTheStateFileIsAsOtherVersionsReadIt(t *testing.T) {
 		if err != nil || string(got) != string(want) {
 			t.Errorf("%s: %v; the file is written as\n%s", name, err, got)
 		}
-		ps := readProcesses(sample)
-		if len(ps) != 4 || ps[0] != (process{PID: 813, Run: warden.Run, PGID: 812}) {
+		ps := statefile.ReadProcesses(sample)
+		if len(ps) != 4 || ps[0] != (statefile.Process{PID: 813, Run: warden.Run, PGID: 812}) {
 			t.Errorf("%s names the processes %+v", name, ps)
 		}
 	}
@@ -113,7 +114,7 @@ func TestTheListOfProcessesFollowsThem(t *testing.T) {
 	h.hello()
 	a := h.startAll("1", shSpec("a", sleepy))[0]
 	names := func(pid int) bool {
-		for _, p := range readProcesses(l.KeeperFile()) {
+		for _, p := range statefile.ReadProcesses(l.KeeperFile()) {
 			if p.PID == pid && p.Run != "" && p.PGID > 0 { // in a container the group can be 1
 				return true
 			}
@@ -125,7 +126,7 @@ func TestTheListOfProcessesFollowsThem(t *testing.T) {
 	h.waitState("a", ipc.StateStopped)
 	eventually(t, "the service out of the list", func() bool { return !names(a.PID) })
 	h.stop()
-	if ps := readProcesses(l.KeeperFile()); len(ps) != 0 {
+	if ps := statefile.ReadProcesses(l.KeeperFile()); len(ps) != 0 {
 		t.Errorf("after the keeper's stop the list names %+v", ps)
 	}
 }

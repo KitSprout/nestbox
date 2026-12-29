@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/apicmd"
 	"nestbox/internal/cli/claudecmd"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extcmd"
@@ -82,6 +83,9 @@ func dispatchWith(r *console.Run, args, shared []string) int {
 		case words > 0:
 			// A command line that names no command still answers in the form asked for.
 			r.JSON = slices.Contains(args, "--json") || slices.Contains(shared, "--json")
+			if words > 1 && apicmd.Group(args[0]) {
+				return apicmd.Unknown(r, args[1])
+			}
 			if group := r.Table.Under(args[:words]); len(group) > 0 {
 				return groupUsage(r, args[:words], group)
 			}
@@ -174,6 +178,9 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		// The error is the JSON error object when --json is among the words,
 		// also when the parse stopped before it.
 		r.JSON = r.JSON || slices.Contains(rest, "--json")
+		if apicmd.Is(c) && !(c.Name == "api progress" && slices.ContainsFunc(rest, former)) {
+			return apicmd.Wrong(r, c, err)
+		}
 		return r.Usage(&c, "%v", err)
 	}
 	if p.Help {
@@ -310,6 +317,28 @@ func stores(c decl.Command) bool {
 	return c.Op == "" && (c.Kind == decl.CommandAction || c.Kind == decl.CommandChange || c.Kind == decl.CommandInstall)
 }
 
+// former says whether a word is an option of nestbox api progress for interface 1.
+func former(word string) bool {
+	name, _, _ := strings.Cut(word, "=")
+	return name == "--id" || name == "--from"
+}
+
+// apiProgress is of the contract, but for an extension of interface 1, which names the
+// message by --id and itself by --from.
+func apiProgress(r *console.Run, c console.Command, p console.Parsed) int {
+	_, id := p.Flags["id"]
+	_, from := p.Flags["from"]
+	_, message := p.Flags["message-id"]
+	_, name := p.Flags["extension"]
+	if (id || from) && (message || name) {
+		return r.Usage(&c, "--id and --from are of interface 1, --message-id and --extension of interface 2; they do not go together")
+	}
+	if id || from {
+		return extcmd.APIProgress(r, c, p)
+	}
+	return apicmd.Run(r, c, p)
+}
+
 // locals are the commands the command line runs itself, reading the data
 // location without the warden.
 var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
@@ -331,7 +360,10 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"extensions check":     extcmd.Check,
 	"api send":             extcmd.APISend,
 	"api people":           extcmd.APIPeople,
-	"api progress":         extcmd.APIProgress,
+	"api progress":         apiProgress,
+	"api targets":          apicmd.Run,
+	"api config":           apicmd.Run,
+	"api ack":              apicmd.Run,
 	"report":               extcmd.Report,
 	"report send":          extcmd.ReportSend,
 }
@@ -351,7 +383,7 @@ func show(r *console.Run, c console.Command, op decl.Op, data json.RawMessage) i
 			// where the command has no form of its own, the members of the reply.
 			var b bytes.Buffer
 			if err := c.Render(data, textfmt.New(&b, textfmt.Plain, 0)); err == nil {
-				return changed(r, strings.TrimSpace(b.String()), data)
+				return r.Changed(strings.TrimSpace(b.String()), data)
 			}
 		}
 		return r.Answer(c, data)

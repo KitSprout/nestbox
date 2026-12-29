@@ -2,6 +2,7 @@ package claude
 
 import (
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
 )
@@ -51,7 +52,7 @@ func (m *Part) here(call *core.Call) {
 	r := HereReply{Version: m.active, RemoteControl: keyRemoteControl.Get(m.c.Settings())}
 	if m.active != "" {
 		r.Exe = lay.ClaudeExe(m.active)
-		if f, known := core.Capability(m.c, m.active, "command_names"); known {
+		if f, known := records.Capability(m.c, m.active, "command_names"); known {
 			r.Commands = f.Detail
 		}
 	}

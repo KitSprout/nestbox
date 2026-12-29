@@ -2,7 +2,6 @@ package extensions
 
 import (
 	"testing"
-	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/extension"
@@ -18,32 +17,19 @@ func TestARunReadBeforeAChangeIsRefusedAfterIt(t *testing.T) {
 	}
 	args, web := extension.RunArgs{Extension: "notes", Command: "add"}, extension.RunCaller{Session: true, Tool: true, Folder: "web"}
 	for name, c := range map[string]struct {
-		now      []*extension.Installed
-		changing bool // since the request came
-		known    bool // since before it
-		o        ordered
-		code     string
+		now  []*extension.Installed
+		o    ordered
+		code string
 	}{
-		"nothing changed":           {[]*extension.Installed{x(extension.Allowed{All: true})}, false, false, ordered{there: true}, ""},
-		"the tick is gone":          {[]*extension.Installed{x(extension.Allowed{Folders: []string{"docs"}})}, false, false, ordered{there: true}, api.CodeNotAllowed},
-		"the extension is gone":     {nil, false, false, ordered{there: true}, api.CodeNotFound},
-		"an update began":           {[]*extension.Installed{x(extension.Allowed{All: true})}, true, false, ordered{there: true}, extension.CodeChanging},
-		"files were being moved":    {[]*extension.Installed{x(extension.Allowed{All: true})}, false, false, ordered{there: true, moving: true}, extension.CodeChanging},
-		"an earlier one cut off":    {[]*extension.Installed{x(extension.Allowed{All: true})}, false, true, ordered{there: true}, ""},
-		"it was gone when read":     {[]*extension.Installed{x(extension.Allowed{All: true})}, false, false, ordered{}, api.CodeNotFound},
-		"refused when it was asked": {[]*extension.Installed{x(extension.Allowed{All: true})}, false, false, ordered{there: true, refused: &api.Error{Code: "x"}}, "x"},
+		"nothing changed":           {[]*extension.Installed{x(extension.Allowed{All: true})}, ordered{there: true}, ""},
+		"the tick is gone":          {[]*extension.Installed{x(extension.Allowed{Folders: []string{"docs"}})}, ordered{there: true}, api.CodeNotAllowed},
+		"the extension is gone":     {nil, ordered{there: true}, api.CodeNotFound},
+		"it was gone when read":     {[]*extension.Installed{x(extension.Allowed{All: true})}, ordered{}, api.CodeNotFound},
+		"refused when it was asked": {[]*extension.Installed{x(extension.Allowed{All: true})}, ordered{there: true, refused: &api.Error{Code: "x"}}, "x"},
 	} {
-		r := &runs{book: &book{list: c.now}, services: &services{changing: map[string]time.Time{}}}
-		var soon time.Time
-		if c.known {
-			soon = time.Unix(1, 0)
-			r.services.changing["notes"] = soon
-		}
-		if c.changing {
-			r.services.changing["notes"] = time.Unix(2, 0)
-		}
+		r := &runs{book: &book{list: c.now}}
 		code := ""
-		if e := r.verdict(args, web, c.o, soon); e != nil {
+		if e := r.verdict(args, web, c.o); e != nil {
 			code = e.Code
 		}
 		if code != c.code {

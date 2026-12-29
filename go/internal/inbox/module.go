@@ -24,6 +24,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/installed"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -132,8 +133,8 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.ImpactPart(m.impact))
 	c.Contribute(core.SettingPart(m.settingSays))
 	c.Contribute(core.SettingCheck(m.settingRefused))
-	c.Contribute(core.DeliveryReader(func(folder string) core.Delivery {
-		return core.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder, m.hosts())}
+	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
+		return records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder, m.hosts())}
 	}))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))
@@ -322,34 +323,46 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 	return out
 }
 
-// statusPart gives the host fields of the inbox: the messages that no session gets by
-// itself or that wait for too long, those an extension could not take, and whether the
-// entry sees senders only.
+// statusPart gives the host fields of the inbox: how many messages nobody has and how
+// many failed, by the same reading as the list, with what the full status adds, and
+// whether the entry sees senders only.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	b.Host("entry_sender_only", keySenderOnly.Get(m.c.Settings()), "host.toml")
 	var list []record
-	var decided map[string]plan.Decision
+	var v *view
 	if err := m.c.Tx(func(tx *store.Tx) (err error) {
 		w, args := tables.InStates(StateFailed, StateUnread)
 		if list, err = query(tx, w, args...); err != nil {
 			return err
 		}
 		list = m.ofAccount(list)
-		decided, _, err = m.decisions(tx)
-		return err
+		var decided map[string]plan.Decision
+		if decided, v, err = m.decisions(tx); err != nil {
+			return err
+		}
+		for i, r := range list {
+			list[i] = v.shown(r, decided[r.ID])
+		}
+		return nil
 	}); err != nil {
-		b.UnknownHost("unread_messages", "the inbox")
+		b.UnknownHost("inbox", "the inbox")
 		return
 	}
-	unread := 0
-	per := map[string]any{}
+	unread, unclaimed, failed := 0, 0, 0
+	reasons, targets := map[string]int{}, map[string]int{}
 	for _, r := range list {
-		if r.State == StateFailed || r.Unclaimed != nil || decided[r.ID].Unclaimed != "" || isItem(r.Target) && b.Now().Sub(r.UnreadSince) >= keyUnreadWarn.Get(m.c.Settings()) {
-			unread++
-			t := form.ToText(r.Message)
-			n, _ := per[t].(int)
-			per[t] = n + 1
+		if r.State == StateFailed {
+			failed++
+			continue
+		}
+		unread++
+		targets[form.ToText(r.Message)]++
+		if r.Unclaimed != nil {
+			unclaimed++
+			reasons[r.Unclaimed.Reason]++
 		}
 	}
-	b.Host("unread_messages", map[string]any{"count": unread, "per_target": per}, "the inbox")
+	working, waiting := v.NewSessions()
+	b.Host("inbox", map[string]any{"unclaimed": unclaimed, "failed": failed, "unread": unread, "unclaimed_by_reason": reasons,
+		"unread_per_target": targets, "items_without_session": v.ItemsWithoutSession(), "new_sessions": map[string]any{"working": working, "waiting": waiting}}, "the inbox")
 }

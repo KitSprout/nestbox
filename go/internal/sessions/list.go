@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
@@ -29,7 +30,7 @@ func (m *Module) activity(cv *session) string {
 	switch {
 	case cv.state != stateActive || cv.kind == kindHand:
 		return ""
-	case m.serviceDown(cv.folder) || !m.spoolRead || !m.checked || cv.tr.Activity == "":
+	case cv.kind != kindBackground && m.serviceDown(cv.folder) || !m.spoolRead || !m.checked || cv.tr.Activity == "":
 		return activity.Unknown
 	}
 	return cv.tr.Activity
@@ -166,7 +167,7 @@ func (m *Module) candOf(cv *session) cand {
 		turns := cv.tr.Turns
 		e.Turns = &turns
 	}
-	c := cand{e: e, title: cv.title, last: lastOf(cv), live: live != nil, follow: live != nil && cv.kind == kindService && cv.transcript != "",
+	c := cand{e: e, title: cv.title, last: lastOf(cv), live: live != nil, follow: live != nil && cv.kind != kindHand && cv.transcript != "",
 		unshown: !m.shown(cv)}
 	if r := cv.tr.Context; r != nil {
 		cp := *r
@@ -274,7 +275,7 @@ func (m *Module) list(call *core.Call) {
 		badArgs(call, "%v", err)
 		return
 	}
-	core.WithLogin(m.c, call, func() { m.answerList(call, q) })
+	records.WithLogin(m.c, call, func() { m.answerList(call, q) })
 }
 
 // answerList answers a list or a search by the account in use now.
@@ -329,7 +330,7 @@ func (m *Module) answerList(call *core.Call, q query) {
 // an earlier program, or never). Read once, it is not read again for this.
 func (m *Module) noCacheRead(c cand) bool {
 	cv := m.sessions[c.e.ID]
-	return cv != nil && cv.state == stateActive && cv.kind == kindService && !cv.ctxRead &&
+	return cv != nil && cv.state == stateActive && cv.kind != kindHand && !cv.ctxRead &&
 		!inTurn(cv.tr, m.c.Now()) && (c.rec == nil || c.rec.TTL == 0)
 }
 
@@ -447,7 +448,7 @@ func (m *Module) whoami(call *core.Call) {
 	in := whoamiIn{id: id, configDir: m.c.Layout().ConfigDir}
 	if cv != nil {
 		in.transcript, in.localID = cv.transcript, cv.localID
-		in.follow = cv.kind == kindService && cv.state == stateActive
+		in.follow = cv.kind != kindHand && cv.state == stateActive
 	}
 	call.Later()
 	core.Go(m.c, "sessions.whoami", whoamiTimeout, in, readWhoami, func(out whoamiOut, err error) {
@@ -562,7 +563,7 @@ func (m *Module) status(b *statusdoc.Builder) {
 		// The status counts the sessions that do something; its folder says why there is
 		// none while the service is not running.
 		does := m.activity(cv)
-		if m.serviceDown(cv.folder) {
+		if cv.kind != kindBackground && m.serviceDown(cv.folder) {
 			does = ""
 		}
 		per[cv.folder] = append(per[cv.folder], statusEntryOf(cv, does))
@@ -579,19 +580,29 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 		return nil
 	}
 	var named []string // the addresses, and without one those that are not shown
-	unshown := 0
+	unshown, own := 0, 0
 	for _, cv := range m.sessions {
 		switch {
 		case cv.folder != folder:
+		case cv.kind == kindBackground: // a disabled folder's go on
+			own++
 		case m.shown(cv):
 			named = append(named, cv.address)
 		default:
 			unshown++
 		}
 	}
+	var out []string
+	switch {
+	case own == 0 || kind != core.ImpactRemove:
+	case own == 1:
+		out = []string{"1 session that nestbox opened ends and is archived"}
+	default:
+		out = []string{fmt.Sprintf("%d sessions that nestbox opened end and are archived", own)}
+	}
 	all := len(named) + unshown
 	if all == 0 {
-		return nil
+		return out
 	}
 	slices.Sort(named)
 	if unshown > 0 {
@@ -604,11 +615,11 @@ func (m *Module) impact(folder string, kind core.ImpactKind) []string {
 		if kind == core.ImpactRemove {
 			s += "; it stays in the Claude app, where it can be archived by hand"
 		}
-		return []string{s}
+		return append([]string{s}, out...)
 	}
 	s := fmt.Sprintf("%d sessions end (%s)", all, strings.Join(named, ", "))
 	if kind == core.ImpactRemove {
 		s += "; they stay in the Claude app, where they can be archived by hand"
 	}
-	return []string{s}
+	return append([]string{s}, out...)
 }

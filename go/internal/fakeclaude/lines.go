@@ -2,6 +2,7 @@ package fakeclaude
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"net"
 	"os"
@@ -72,7 +73,7 @@ func (cv *session) changeRecord(change func()) {
 	b := []byte(fill("open_session_record", "pid", strconv.Itoa(os.Getpid()), "session", cv.localID(),
 		"status", cv.state, "socket", inString(cv.socket)))
 	if cv.job != "" {
-		b = []byte(fill("open_session_record/background", "pid", strconv.Itoa(os.Getpid()), "session", cv.localID(), "job", cv.job,
+		b = []byte(fill("open_session_record/background", "pid", strconv.Itoa(os.Getpid()), "session", cv.localID(), "job", cv.job, "name", inString(cmp.Or(cv.title, cv.job)),
 			"status", cv.state, "socket", inString(cv.socket), "bridge", inString(cv.bridge)))
 	}
 	p := recordPath()

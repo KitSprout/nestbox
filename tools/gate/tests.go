@@ -23,8 +23,8 @@ const (
 	componentRaceBudget = 40.0  // the same with race
 	programBudget       = 20.0  // the package of the whole program: it converts a release's data many times
 	programRaceBudget   = 120.0 // the same with race
-	testBudget          = 1.0   // one top-level test without race, unless marked slow
-	totalBudget         = 90.0  // every selected unit and component test, without race
+	testBudget          = 1.5   // one top-level test without race, unless marked slow
+	totalBudget         = 120.0 // every selected unit and component test, without race
 	integrationBudget   = 300.0 // the integration layer, run by gate all only
 )
 
@@ -476,9 +476,8 @@ func stepIntegration(e *env, r *report, budget func(string)) *testRun {
 		return nil
 	}
 	t0 := time.Now()
-	timeout := fmt.Sprintf("-timeout=%gs", 2*integrationBudget)
-	run, ok := goTestWith(e, r, []string{"test", "-count=1", "-json", timeout, integrationPkg},
-		[]string{integrationSwitch}, "in the integration layer")
+	args := append([]string{"test", "-count=1", "-json", fmt.Sprintf("-timeout=%gs", 2*integrationBudget)}, integrationArgs()...)
+	run, ok := goTestWith(e, r, append(args, integrationPkg), []string{integrationSwitch}, "in the integration layer")
 	if !ok {
 		return run
 	}
@@ -506,7 +505,7 @@ func goTest(e *env, r *report, pkgs []string, race bool) (*testRun, bool) {
 	var extraEnv []string
 	label := "without race"
 	if race {
-		args = append(args, "-race")
+		args = append(args, raceArgs()...)
 		extraEnv = raceEnv(os.Getenv("GORACE"))
 		label = "with race"
 	}

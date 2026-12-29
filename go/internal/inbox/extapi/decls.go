@@ -29,8 +29,6 @@ func Declare(d *decl.Decl) {
 			Doc: "Take an inbox extension's whole list of the people it carries messages to, in place of its earlier one."},
 		decl.Op{Name: extension.OpAPIProgress, Kind: decl.Query, Args: extension.ProgressArgs{}, Reply: extension.ProgressReply{},
 			Doc: "Keep how far a message an inbox extension carries to a person has come."},
-		decl.Op{Name: extension.OpChanged, Kind: decl.Query, Args: extension.ChangedArgs{}, Reply: struct{}{},
-			Doc: "Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back."},
 	)
 	d.Command(decl.Command{Name: "api send", Brief: "send a message from an extension", JSON: extension.APISendReply{},
 		Examples: []decl.Example{
@@ -75,35 +73,42 @@ func Declare(d *decl.Decl) {
 			"The exit code is 0 when the list was taken, 2 when one entry is wrong (the list is refused whole, naming it), " +
 			"3 when the extension is no inbox extension, and 7 when it can be sent again later.",
 		Flags: []decl.Flag{{Name: "from", Value: "extension", Doc: "the inbox extension, by the name it is installed under"}}})
-	d.Command(decl.Command{Name: "api progress", Brief: "say how far a message to a person has come", JSON: extension.ProgressReply{},
+	d.Command(decl.Command{Name: "api progress", Brief: "say how far a message to a target has come", JSON: extension.ProgressReply{},
+		JSONNote: "This is the answer to an extension of interface 1. With `--message-id`, or an object on standard input, it is the envelope `answer` of the contract.",
 		Examples: []decl.Example{
-			{Line: "nestbox api progress --from relay --id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --state delivered", Doc: "Say that a message the extension relay carries has reached the person."},
+			{Line: "nestbox api progress --extension relay --message-id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --state delivered", Doc: "Say that a message the extension relay carries has reached the person."},
 		},
-		Synopsis: "nestbox api progress [--from <extension>] --id <id> --state <state> [--note <text>]",
+		Synopsis: "nestbox api progress --message-id <id> --state <state> [--note <text>] [--extension <name>] [--id <id>] [--from <extension>]",
 		Kind:     decl.CommandQuery, Group: "extensions",
-		Help: "Say how far a message an inbox extension carries to a person has come: held, delivered, read, done, answered " +
-			"or failed, in any order, the last kept. Run by the extension's program.",
-		Details: "The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never " +
+		Help: "Say how far a message has come that an inbox extension carries to a person or another target of its own: held, delivered, " +
+			"read, answered or failed, in any order, the last kept. Run by the extension's program.",
+		Details: "An extension of interface 2 gives `--message-id`, and `--extension` unless nestbox runs it; without options one JSON object " +
+			"with message_id, state and note is read from standard input, and the answer is that of the other requests, with --json the " +
+			"envelope `answer`. It has the state unclaimed too. One of interface 1 gives `--id` and `--from`, and has the state done.\n\n" +
+			"The sending session sees it with the tool inbox_sent_status, and `nestbox inbox read` and the JSON of `nestbox inbox` give it as remote; it is never " +
 			"brought into a conversation. `--note` is one line, cut at 300 characters.\n\n" +
 			"The exit code is 0 when it was kept, 2 for a usage error or a state outside the list, 3 when the message was " +
 			"not handed to this extension, and 7 when it can be sent again later.",
 		Flags: []decl.Flag{
-			{Name: "id", Value: "id", Doc: "the message, as nestbox handed it to the extension"},
-			{Name: "state", Value: "state", Doc: "held, delivered, read, done, answered or failed"},
+			{Name: "message-id", Value: "id", Doc: "the message, by the id of its item"},
+			{Name: "id", Value: "id", Doc: "the same for an extension of interface 1"},
+			{Name: "state", Value: "state", Doc: "held, delivered, unclaimed, read, answered or failed; for interface 1 done, and not unclaimed"},
 			{Name: "note", Value: "text", Doc: "one line said with it"},
-			{Name: "from", Value: "extension", Doc: "the inbox extension, by the name it is installed under"}}})
+			{Name: "extension", Value: "name", Doc: "the inbox extension, by the name it is installed under"},
+			{Name: "from", Value: "extension", Doc: "the same for an extension of interface 1"}}})
 	d.Op(decl.Op{Name: OpTargets, Kind: decl.Query, Args: TargetsArgs{}, Reply: TargetsReply{},
-		Doc: "List whom a session can write to: this host's folders, then each inbox extension's people."})
+		Doc: "List whom a session can write to: this host's folders, then the targets that extensions registered."})
 	d.Tool(decl.Tool{Name: OpTargets, Op: OpTargets, Command: "inbox targets", Confirm: decl.NoConfirm, Group: "inbox", Schema: schemaOf(`{"type":"object","properties":{}}`),
-		Description: "List whom this session can write to with inbox_send: this host's folders and the people each inbox extension reaches."})
+		Description: "List whom this session can write to with inbox_send: this host's folders and the targets that extensions registered."})
 	d.Command(decl.Command{Name: "inbox targets", JSON: TargetsReply{}, Schema: 3, Brief: "list whom a session can write to",
 		Examples: []decl.Example{
-			{Line: "nestbox inbox targets", Doc: "List this host's folders and the people each inbox extension reaches."},
+			{Line: "nestbox inbox targets", Doc: "List this host's folders and the targets that extensions registered."},
 		},
-		Details: "An inbox extension carries messages to people elsewhere: a session writes to `person:<name>`, or " +
-			"`person:<name>/<folder>` for one of their folders. Without one installed only the folders are listed.",
+		Details: "An inbox extension carries messages to targets of its own, such as people elsewhere: a session writes to the address in " +
+			"TARGET. A name that two extensions registered is written with the one that is meant, `person:<name>@<extension>`. Without " +
+			"one installed only the folders are listed.",
 		Synopsis: "nestbox inbox targets", Kind: decl.CommandQuery, Op: OpTargets, Group: "inbox",
-		Help: "List whom a session can write to: this host's folders, then each inbox extension's people.",
+		Help: "List whom a session can write to: this host's folders, then the targets that extensions registered.",
 		List: &decl.List{Rows: "rows", Empty: "No targets.", Columns: []decl.Column{{Head: "TARGET", Field: "target"},
-			{Head: "KIND", Field: "kind"}, {Head: "VIA", Field: "via"}, {Head: "TITLE", Field: "title", Text: true}}}})
+			{Head: "VIA", Field: "via"}, {Head: "TITLE", Field: "title", Text: true}}}})
 }

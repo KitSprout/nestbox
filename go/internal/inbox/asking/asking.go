@@ -23,12 +23,6 @@ const (
 	//
 	//nestbox:fixed question_retry
 	Retry = time.Minute
-	// DeliveryAckWait is how long what nestbox brings to a session waits for
-	// the hook that reports it: a text without it may have been received, and a
-	// line without its hook was not taken.
-	//
-	//nestbox:fixed delivery_ack_wait
-	DeliveryAckWait = 30 * time.Second
 	// LostRetry is how long after a question that was lost it is asked again, at the
 	// soonest.
 	//

@@ -16,11 +16,13 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/launch"
+	"nestbox/internal/layout"
 	"nestbox/internal/store"
 )
 
@@ -37,6 +39,11 @@ type world struct {
 	keeps   claudecheck.Result // whether the Claude Code in use keeps an environment; "" while it is not known
 	options []string           // the start options that its help lists
 
+	before func(layout.Layout) // makes the data location ready
+	start  func(core.Core)     // at each start of the warden
+	opts   []launch.Option     // further options of the module
+	from   time.Time           // the clock at the beginning, zero for the harness's own
+
 	mu       sync.Mutex
 	login    []string
 	loginErr error
@@ -45,7 +52,7 @@ type world struct {
 	// turns are the folders in which nestbox begins turns by itself, as the inbox says.
 	turns map[string]bool
 	// sessions are those that are recorded.
-	sessions []core.SessionRecord
+	sessions []records.SessionRecord
 }
 
 // claudeV is the Claude Code version of every service.
@@ -70,8 +77,11 @@ func (s standIn) Start(c core.Core) error {
 		}
 		return claudecheck.Finding{Capability: name, Result: s.w.keeps}, s.w.keeps != ""
 	}))
-	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) { return s.w.sessions, nil }))
-	c.Contribute(core.DeliveryReader(func(folder string) core.Delivery { return core.Delivery{Turns: s.w.turns[folder]} }))
+	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) { return s.w.sessions, nil }))
+	if s.w.start != nil {
+		s.w.start(c)
+	}
+	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery { return records.Delivery{Turns: s.w.turns[folder]} }))
 	for _, f := range c.Facts().Folders() {
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), s.w.busy[f]))
 	}
@@ -106,7 +116,7 @@ func newWorldWith(t *testing.T, folders []string, before func(*world)) *world {
 	if before != nil {
 		before(w)
 	}
-	mod := launch.New(
+	mod := launch.New(append([]launch.Option{
 		launch.WithLoginShell(func(ctx context.Context, shell string) ([]string, error) {
 			w.mu.Lock()
 			defer w.mu.Unlock()
@@ -114,8 +124,8 @@ func newWorldWith(t *testing.T, folders []string, before func(*world)) *world {
 			return w.login, w.loginErr
 		}),
 		launch.WithBaseEnv(func() []string { return []string{"PATH=/service/bin", "SHELL=/bin/zsh", "SERVICE=1"} }),
-		launch.WithLocator(w.locator))
-	w.h = coretest.New(t, coretest.Options{Folders: folders}, standIn{w}, mod)
+		launch.WithLocator(w.locator)}, w.opts...)...)
+	w.h = coretest.New(t, coretest.Options{Folders: folders, Before: w.before, Start: w.from}, standIn{w}, mod)
 	return w
 }
 

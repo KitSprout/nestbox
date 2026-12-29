@@ -70,7 +70,7 @@ func TestAModuleAsksAboutTheExtensionsByWhatWasReadLast(t *testing.T) {
 			t.Errorf("%s: reports %+v, not read %v", when, got, unread)
 		}
 		for name, want := range map[string][2]bool{ // sends, gone
-			"relay": {true, false}, "mute": {false, false}, "plain": {false, true}, "torn": {false, false}, "removed": {false, true}, "../x": {false, true}} {
+			"relay": {true, false}, "mute": {true, false}, "plain": {false, true}, "torn": {false, false}, "removed": {false, true}, "../x": {false, true}} {
 			if _, sends := a.x.Sending(name); sends != want[0] || a.x.Gone(name) != want[1] {
 				t.Errorf("%s: %s sends %v, is gone %v; want %v", when, name, sends, a.x.Gone(name), want)
 			}

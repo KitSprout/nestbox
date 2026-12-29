@@ -16,6 +16,7 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
@@ -64,7 +65,7 @@ func (m *Module) startMode(folder string) string {
 // The mode is not asked: a session can be switched to one that skips permission
 // questions at any time, and in the others the value changes nothing.
 func (m *Module) letsIn(folder, dir string) bool {
-	if !core.DeliveryOf(m.c, folder).Turns {
+	if !records.DeliveryOf(m.c, folder).Turns {
 		return false
 	}
 	set, ok := m.settingsOf(folder, dir)
@@ -181,7 +182,7 @@ func (m *Module) stillLetsIn(folder string) bool {
 // mode without permission questions.
 func (m *Module) skipping(folder string) (out []string) {
 	err := m.c.Tx(func(tx *store.Tx) error {
-		all, err := core.Sessions(m.c, tx)
+		all, err := records.Sessions(m.c, tx)
 		for _, s := range all {
 			if s.Folder == folder && s.Active && s.Mode == bypassMode && s.Address != "" {
 				out = append(out, strings.TrimPrefix(s.Address, m.c.Host()+"/"))
@@ -189,7 +190,7 @@ func (m *Module) skipping(folder string) (out []string) {
 		}
 		return err
 	})
-	if err != nil && !errors.Is(err, core.ErrNoReader) {
+	if err != nil && !errors.Is(err, records.ErrNoReader) {
 		m.c.Log().WarnErr("launch.inbound", logx.Code(err, "db_read"), "the sessions' permission modes could not be read")
 	}
 	return out

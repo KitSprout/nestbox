@@ -58,7 +58,8 @@ On every pull request into `main` or a `feat/<version>` branch and every push to
 live check's own tests and the example extensions' tests on Linux, and on macOS too for a pull request into `main` and a push to `main`, unless every changed file is a root document (README, CONTRIBUTING,
 SECURITY, LICENSE), under `brand/` or `site/`, or the pull request template; and, on Linux under the same condition, the release and install
 scripts' tests. The time budgets of the gate's `tests` step are not judged there, since
-they are set for a development machine, and the Linux container run is left to the gate. A macOS job for which GitHub
+they are set for a development machine, and the Linux container run is left to the gate. The arguments of the race run
+and of the integration layer come from the gate (in `tools/gate`: `go run . goargs race`, `go run . goargs integration`). A macOS job for which GitHub
 had no machine is run again by itself, up to three attempts in all. `govulncheck` checks the
 program's module every week.
 

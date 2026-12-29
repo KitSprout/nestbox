@@ -22,6 +22,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
@@ -499,7 +500,7 @@ func (h *harness) stop() {
 // killLeftoversOf ends whatever the state file says still runs, by the
 // keeper's own leftover rule.
 func killLeftoversOf(l layout.Layout) {
-	if st, err := loadState(l.KeeperFile()); err == nil {
+	if st, err := statefile.Load(l.KeeperFile()); err == nil {
 		k := newKeeper(Config{Layout: l})
 		k.st = st
 		k.killLeftovers()
@@ -844,33 +845,33 @@ func resolved(t *testing.T, path string) string {
 // ownExe is the harness keeper's own executable, resolved.
 func ownExe(t *testing.T) string { t.Helper(); return resolved(t, selfLink(t)) }
 
-func readState(t *testing.T, l layout.Layout) State {
+func readState(t *testing.T, l layout.Layout) statefile.State {
 	t.Helper()
-	st, err := loadState(l.KeeperFile())
+	st, err := statefile.Load(l.KeeperFile())
 	if err != nil {
 		t.Fatal(err)
 	}
 	return st
 }
 
-func writeState(t *testing.T, l layout.Layout, st State) {
+func writeState(t *testing.T, l layout.Layout, st statefile.State) {
 	t.Helper()
-	putJSON(t, l.KeeperFile(), toFile(st))
+	putJSON(t, l.KeeperFile(), statefile.ToFile(st))
 }
 
 // waitStateFile waits until the keeper's state file satisfies ok.
-func waitStateFile(t *testing.T, l layout.Layout, what string, ok func(State) bool) State {
+func waitStateFile(t *testing.T, l layout.Layout, what string, ok func(statefile.State) bool) statefile.State {
 	t.Helper()
-	var st State
+	var st statefile.State
 	for deadline := realClock.Now().Add(patience); realClock.Now().Before(deadline); sleepOS(realClock, 5*time.Millisecond) {
-		if s, err := loadState(l.KeeperFile()); err == nil {
+		if s, err := statefile.Load(l.KeeperFile()); err == nil {
 			st = s
 			if ok(st) {
 				return st
 			}
 		}
 	}
-	b, _ := json.MarshalIndent(toFile(st), "", "  ")
+	b, _ := json.MarshalIndent(statefile.ToFile(st), "", "  ")
 	t.Fatalf("state file never had %s:\n%s", what, b)
 	return st
 }

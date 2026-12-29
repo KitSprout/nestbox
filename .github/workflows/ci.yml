@@ -173,7 +173,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # With the tags: the files of a release are given to earlier releases too.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-go@v7
         with:
@@ -214,13 +217,16 @@ jobs:
           cache-dependency-path: go/go.sum
 
       # GORACE as the gate sets it: no one-second sleep before each test
-      # binary exits.
+      # binary exits. The gate says which packages the race detector leaves
+      # out, and below how many scenarios run side by side.
       - name: Unit tests with race
         if: matrix.suite != 'integration'
         working-directory: go
         env:
           GORACE: atexit_sleep_ms=0
-        run: go test -race -count=1 -timeout 20m ./...
+        run: |
+          args=$(cd ../tools/gate && go run . goargs race)
+          go test $args -count=1 -timeout 20m ./...
 
       # Against a stand-in of the program and launchd; its terminal tests run
       # on macOS only and skip elsewhere.
@@ -251,4 +257,6 @@ jobs:
         working-directory: go
         env:
           NESTBOX_INTEGRATION: "1"
-        run: go test -count=1 -timeout 20m ./internal/app/integration/
+        run: |
+          args=$(cd ../tools/gate && go run . goargs integration)
+          go test $args -count=1 -timeout 20m ./internal/app/integration/

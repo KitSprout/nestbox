@@ -30,6 +30,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -474,14 +475,14 @@ func readAs(tx *store.Tx, condition string) (a account, err error) {
 }
 
 // accountsRead are the accounts the login was read as.
-func accountsRead(tx *store.Tx) (out []core.AccountRead, err error) {
+func accountsRead(tx *store.Tx) (out []records.AccountRead, err error) {
 	rows, err := tx.Query(`SELECT DISTINCT email_hash, org_hash FROM login_reads WHERE email_hash != '' ORDER BY 1, 2`)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
-		var a core.AccountRead
+		var a records.AccountRead
 		if err := rows.Scan(&a.EmailHash, &a.OrgHash); err != nil {
 			return nil, err
 		}

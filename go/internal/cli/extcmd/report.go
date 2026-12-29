@@ -16,29 +16,32 @@ import (
 func chosen(a extask.Answers) *manifest.ReportChoice { return a.Report }
 
 // sayReport shows what goes out with a report that a menu can turn on.
-func sayReport(r *console.Run, c manifest.ReportChoice) { r.Prose().Line(2, 4, extask.ReportText(c)) }
-
-// finish ends a command that wrote an extension's record with the line said.
-// With first, "first report" or "report", it then waits for how the try that
-// follows the change ends; an interrupt ends the waiting alone.
-func finish(r *console.Run, name, first, said string) int {
-	if first == "" {
-		return r.Result("%s", said)
-	}
-	if !r.JSON {
-		r.Say("%s", said)
-		if r.ErrOut.Styled() {
-			r.Note("Giving %s its %s... (Ctrl+C ends the waiting only)", name, first)
-		}
-	}
-	how := tried(r, name, first)
-	if r.JSON {
-		how = said + " " + how
-	}
-	return r.Result("%s", how)
+func sayReport(r *console.Run, c manifest.ReportChoice) {
+	r.Prose().Line(2, 4, extension.ReportText(c))
 }
 
-func tried(r *console.Run, name, first string) string {
+// finish ends a command that changed an extension with how its change stands.
+// With first, "first report" or "report", it then waits for how the try that
+// follows the change ends; an interrupt ends the waiting alone.
+func finish(r *console.Run, name, first string, s standing) int {
+	said := s.said
+	if first != "" {
+		if !r.JSON {
+			r.Say("%s", said)
+			if r.ErrOut.Styled() {
+				r.Note("Giving %s its %s... (Ctrl+C ends the waiting only)", name, first)
+			}
+			said = ""
+		}
+		said = strings.TrimSpace(said + " " + tried(r, name, first, s.left))
+	}
+	if r.JSON && s.reply != nil {
+		return r.Changed(said, s.reply)
+	}
+	return r.Result("%s", said)
+}
+
+func tried(r *console.Run, name, first string, left bool) string {
 	type answer struct {
 		t extension.ReportTried
 		e *api.Error
@@ -50,9 +53,13 @@ func tried(r *console.Run, name, first string) string {
 		a.e = ask(r, extension.OpReportTried, extension.ReportTriedArgs{Extension: name}, &a.t)
 		got <- a
 	}()
+	const notWaited = "Not waited for; 'nestbox extensions' shows whether its report was taken."
+	if left {
+		return notWaited
+	}
 	select {
 	case <-r.Sig:
-		return "Not waited for; 'nestbox extensions' shows whether its report was taken."
+		return notWaited
 	case a := <-got:
 		switch {
 		case a.e != nil:

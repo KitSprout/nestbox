@@ -6,7 +6,7 @@
 // stands; what gave no answer is looked at again. It keeps too when each text of the
 // logs and the output last came under each version, and lists in the status one that
 // no longer does (texts.go). Other
-// modules ask it (core.Capability), and it tells the user once when a version lacks
+// modules ask it (records.Capability), and it tells the user once when a version lacks
 // what the services need. It decides nothing: whether a version is used is the
 // matter of the module that owns the versions, and no service is held or
 // restarted for what stands here.
@@ -239,7 +239,7 @@ func (m *Module) Start(c core.Core) error {
 	return nil
 }
 
-// capability answers core.Capability. A version that is asked for and was not
+// capability answers records.Capability. A version that is asked for and was not
 // looked at is looked at now, and one that gave no answer once more after a
 // while.
 func (m *Module) capability(version, name string) (claudecheck.Finding, bool) {

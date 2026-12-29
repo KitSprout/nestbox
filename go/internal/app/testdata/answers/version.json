@@ -1,0 +1,94 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "not_read": [],
+  "version": "1.0.0",
+  "test": false,
+  "words": [
+    "changes",
+    "update",
+    "status",
+    "events",
+    "settings",
+    "folders",
+    "add",
+    "disable",
+    "enable",
+    "remove",
+    "expire",
+    "sessions",
+    "version",
+    "claude",
+    "restart",
+    "login",
+    "usage",
+    "time",
+    "logs",
+    "diag",
+    "backup",
+    "blocked",
+    "inbox",
+    "api",
+    "extensions",
+    "report",
+    "install",
+    "autostart",
+    "uninstall",
+    "set",
+    "claude-set",
+    "restore",
+    "context"
+  ],
+  "nestbox": {
+    "version": "1.0.0",
+    "switch": null,
+    "outcome": "waiting",
+    "reason": "conversion",
+    "detail": null,
+    "available": "1.1.0",
+    "mode": "auto",
+    "last_check_at": "2026-12-31T09:00:00Z",
+    "check_failed_since": null,
+    "last_switch": {
+      "from": "0.9.0",
+      "to": "1.0.0",
+      "at": "2026-12-30T08:00:00Z",
+      "outcome": "done",
+      "notes": [
+        "The time of a scheduled delivery is gone."
+      ]
+    },
+    "not_read": [],
+    "updated_by": "nestbox",
+    "folders_on_other_version": [
+      {
+        "folder": "web",
+        "version": "0.9.0",
+        "hold": "login_invalid"
+      }
+    ]
+  },
+  "claude_code": {
+    "version": "2.1.352",
+    "state": "ok",
+    "switch": {
+      "to": "2.1.353",
+      "stage": "canary",
+      "since": "2026-12-31T09:00:00Z",
+      "ends_at": "2026-12-31T09:33:00Z",
+      "waiting_for": null,
+      "folders": [],
+      "unsettled": null
+    },
+    "outcome": "switching",
+    "reason": null,
+    "detail": null,
+    "available": "2.1.353",
+    "mode": "auto",
+    "last_check_at": "2026-12-31T09:00:00Z",
+    "check_failed_since": null,
+    "last_switch": null,
+    "not_read": [],
+    "channel": "latest"
+  }
+}

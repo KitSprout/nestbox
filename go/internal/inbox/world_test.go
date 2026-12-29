@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/turns"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -41,7 +42,7 @@ type world struct {
 	c        core.Core
 	h        *coretest.Harness
 	m        *inbox.Module
-	sessions []core.SessionRecord
+	sessions []records.SessionRecord
 	kept     []core.Refused
 	keep     bool
 	// ends answers each item handed to an extension; handed are those given.
@@ -50,7 +51,7 @@ type world struct {
 	handed []handover.Task
 	// talks are the sessions as conversations, by id; status is what Claude
 	// Code's own records say of them, and lines what was written to them.
-	talks  map[string]core.Talk
+	talks  map[string]records.Talk
 	status map[string]string
 	lines  []string
 	deaf   bool // no line can be written
@@ -73,7 +74,7 @@ type world struct {
 	// closed are the sessions' modes and folders that take no line; limit is what the
 	// usage readings tell of.
 	closed map[string]bool
-	limit  core.UsageLimit
+	limit  records.UsageLimit
 }
 
 func (w *world) Name() string { return "world" }
@@ -87,10 +88,10 @@ func (w *world) Start(c core.Core) error {
 	if _, err := c.SettingsFiles().Reload(); err != nil { // as the folders' module does before the inbox starts
 		return err
 	}
-	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
+	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
 		return slices.Clone(w.sessions), nil
 	}))
-	c.Contribute(core.TalkReader(func(_ *store.Tx, folder string) (out []core.Talk, _ error) {
+	c.Contribute(core.TalkReader(func(_ *store.Tx, folder string) (out []records.Talk, _ error) {
 		for _, s := range w.sessions {
 			if s.Folder == folder {
 				tk := w.talks[s.ID]
@@ -101,8 +102,8 @@ func (w *world) Start(c core.Core) error {
 		}
 		return out, nil
 	}))
-	c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
-		return core.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil
+	c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
+		return records.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil
 	}))
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe, d.Cwd = "/c/claude", "/x/"+folder }))
 	for _, ev := range []string{"UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "PreToolUse", "PostToolUse", "SessionEnd"} {
@@ -124,7 +125,7 @@ func (w *world) Start(c core.Core) error {
 		w.seen = append(w.seen, fmt.Sprintf("%s %s %v", s.Capability, s.Folder, s.There))
 	}))
 	c.Contribute(core.LineTaker(func(folder, mode string) bool { return !w.closed[folder] && !w.closed[mode] }))
-	c.Contribute(core.UsageLimitReader(func(*store.Tx) core.UsageLimit { return w.limit }))
+	c.Contribute(core.UsageLimitReader(func(*store.Tx) records.UsageLimit { return w.limit }))
 	c.Publish(facts.SetEnviron([]string{"PATH=/usr/bin:/bin"}))
 	c.Contribute(core.TextPart(func(hooktext.Request) hooktext.Piece { return hooktext.Piece{Context: w.beside} }))
 	if w.modes != nil {
@@ -183,7 +184,7 @@ type opt struct {
 // and web listed and the settings given.
 func newWorld(t *testing.T, o opt) *world {
 	t.Helper()
-	w := &world{t: t, keep: o.keep, modes: o.modes, talks: map[string]core.Talk{}, prompts: map[string]time.Time{}, lineAt: map[string]time.Time{}, lacks: map[string]time.Time{}, closed: map[string]bool{}, status: map[string]string{}}
+	w := &world{t: t, keep: o.keep, modes: o.modes, talks: map[string]records.Talk{}, prompts: map[string]time.Time{}, lineAt: map[string]time.Time{}, lacks: map[string]time.Time{}, closed: map[string]bool{}, status: map[string]string{}}
 	m := inbox.New(inbox.WithHost(asking.Host{Open: func() map[string]claudetext.OpenSession {
 		out := map[string]claudetext.OpenSession{}
 		for id, st := range w.status {
@@ -249,7 +250,7 @@ func (w *world) settings(path func() string, body string) {
 // open records a running session and publishes it, as sessions does.
 func (w *world) open(id, folder string, seq string) {
 	addr := "box/" + folder + "/" + seq
-	w.sessions = append(w.sessions, core.SessionRecord{ID: id, LocalID: id, Address: addr, Folder: folder, State: "active", Active: true})
+	w.sessions = append(w.sessions, records.SessionRecord{ID: id, LocalID: id, Address: addr, Folder: folder, State: "active", Active: true})
 	w.c.Publish(facts.SetSession(id, &facts.Session{ID: id, Folder: folder, Address: addr}))
 	w.h.Settle()
 }
@@ -393,6 +394,10 @@ func (w *world) tool(folder, session, name string, args any) (string, *api.Error
 func (w *world) host(field string) any {
 	return w.c.Status().Host[field].Value
 }
+
+// unclaimed and failed are the counts of the status.
+func (w *world) unclaimed() any { return w.host("inbox").(map[string]any)["unclaimed"] }
+func (w *world) failed() any    { return w.host("inbox").(map[string]any)["failed"] }
 
 func (w *world) rejected() []events.Event { return w.h.EventsOf("message_rejected") }
 

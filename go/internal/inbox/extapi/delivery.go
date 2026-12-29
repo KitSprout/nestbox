@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/items"
@@ -78,7 +79,7 @@ func (s *service) deliveryOp(call *core.Call) {
 		if _, twice := reply.Ways[f]; twice {
 			continue // the entry listed among the folders
 		}
-		switch core.StartMode(s.c, f) {
+		switch records.StartMode(s.c, f) {
 		case modeAsks:
 			reply.Halts = append(reply.Halts, f)
 		case modeDenies:

@@ -33,8 +33,10 @@ const (
 var defaultExtReaders = []extReader{
 	{"app", []string{"Layout.Extensions", "Layout.ExtensionsLock", "extension.FormerNames", "extension.LockExtension", "record.json"},
 		"a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which looks for an extension with the name of a command, both with no warden there"},
-	{"cli/extcmd", []string{"Layout.ExtensionVersion", "extension.Credential", "extension.Data", "extension.DataAt", "extension.Get", "extension.IssueCredential", "extension.Lock", "extension.Look", "extension.Remove", "extension.SaveSecrets", "extension.Steps", "extension.TryLockExtension", "manifest.Check", "manifest.CheckPrepared"},
-		"adding, setting, updating and removing place the code, move the data and write the secrets by the command line; `extensions check` reads a folder that is not installed"},
+	{"cli/apicmd", []string{"extension.Credential"},
+		"`nestbox api` proves with the extension's credential whose request it is"},
+	{"cli/extcmd", []string{"extension.Credential", "manifest.Check"},
+		"`nestbox api send` signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed"},
 	{"inbox/convert", []string{"record.json"},
 		"the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there"},
 	{"setup/purging", []string{"Layout.ExtensionSecrets", "Layout.Extensions"},
@@ -42,7 +44,7 @@ var defaultExtReaders = []extReader{
 }
 
 // The packages that the files belong to.
-var ownsExtensions = set("extensions", "extensions/tables", "extension", "manifest", "layout")
+var ownsExtensions = set("extensions", "extensions/changes", "extensions/tables", "extension", "manifest", "layout")
 
 // fileNames are the files of an extension's record and manifest: a text that ends in
 // one names such a file.

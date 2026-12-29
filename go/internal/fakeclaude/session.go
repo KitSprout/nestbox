@@ -328,7 +328,7 @@ func (cv *session) look() {
 	cv.looking.Lock()
 	defer cv.looking.Unlock()
 	if cv.detached {
-		if clock.Real().Now().Sub(cv.begun) > orphanLimit {
+		if clock.Real().Now().Sub(cv.begun) > orphanLimit || os.Getppid() != cv.parent {
 			os.Exit(0)
 		}
 		if _, err := os.Stat(filepath.Join(cv.dir, "stop")); err == nil {

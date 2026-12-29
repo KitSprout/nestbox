@@ -3,7 +3,6 @@ package reports
 import (
 	"time"
 
-	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/settings"
@@ -67,7 +66,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Noun("report", "The report of this host, which an extension can be given.")
 	d.Key(keyTokens)
 	d.Op(
-		decl.Op{Name: extension.OpReport, Kind: decl.Query, Args: extension.ReportArgs{}, Reply: reportdoc.Report{},
+		decl.Op{Name: extension.OpReport, Kind: decl.Query, Args: extension.ReportArgs{}, Reply: Shown{},
 			Doc: "Make the report of this host from a time on, as an extension is given it."},
 		decl.Op{Name: extension.OpReportSend, Kind: decl.Action, Args: extension.ReportSendArgs{}, Reply: extension.ReportTried{},
 			Doc: "Give an extension whose report is on the report of a period once, and answer how that ended; its interval goes on as it was."},
@@ -76,9 +75,9 @@ func (*Module) Declare(d *decl.Decl) {
 	)
 	sinceFlag := decl.Flag{Name: "since", Value: "time", Doc: "from this time or this long ago on; a day without it"}
 	d.Command(
-		decl.Command{Name: "report", Brief: "show the report of this host", JSON: reportdoc.Report{},
-			JSONNote: "This is what an extension with a report is given on standard input. Its form may still change in this version of " +
-				"nestbox; `schema` then goes up. What a report has under a key replaces all that was kept of the same host under that key.",
+		decl.Command{Name: "report", Brief: "show the report of this host", JSON: Shown{},
+			JSONNote: "An extension of interface 2 is given the same fields, in an envelope. `schema` is the number of that contract, within which " +
+				"fields are only added; `every` is null here. What a report has under a key replaces all that was kept of the same host under that key.",
 			Examples: []decl.Example{
 				{Line: "nestbox report", Doc: "See what an extension with a report would be given now."},
 				{Line: "nestbox report --since 7d --json", Doc: "Write the report of the last seven days as JSON."},

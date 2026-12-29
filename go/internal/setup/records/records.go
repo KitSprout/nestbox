@@ -1,4 +1,6 @@
-package setup
+// Package records holds what install recorded: the setup_steps table, its
+// declarations and the reading and writing of its rows.
+package records
 
 import (
 	"context"
@@ -41,27 +43,19 @@ func Declare(d *decl.Decl) {
 // Module is the migrations as the store runs them.
 func Module() store.Module { return store.Module{Name: Name, Migrations: migrations} }
 
-// Row name forms. The rows of the start-at-boot files and of the system service Spec
-// are named by the system service package, which the warden's check also reads. A
-// later part of install adds its own beside these.
-const (
-	// rowAnswer is the prefix of the rows that hold a question's answer.
-	rowAnswer = "answer:"
-)
-
-// records is the setup_steps table of an open database; without one nothing is
+// Table is the setup_steps table of an open database; without one nothing is
 // recorded.
-type records struct {
-	db  *store.DB
-	clk clock.Clock
+type Table struct {
+	DB  *store.DB
+	Clk clock.Clock
 }
 
-// get reads a row; ok is false when there is none.
-func (r records) get(ctx context.Context, name string) (value string, ok bool, err error) {
-	if r.db == nil {
+// Get reads a row; ok is false when there is none.
+func (r Table) Get(ctx context.Context, name string) (value string, ok bool, err error) {
+	if r.DB == nil {
 		return "", false, nil
 	}
-	err = r.db.Tx(ctx, func(tx *store.Tx) error {
+	err = r.DB.Tx(ctx, func(tx *store.Tx) error {
 		e := tx.QueryRow(`SELECT value FROM setup_steps WHERE name = ?`, name).Scan(&value)
 		if errors.Is(e, sql.ErrNoRows) {
 			return nil
@@ -72,23 +66,23 @@ func (r records) get(ctx context.Context, name string) (value string, ok bool, e
 	return value, ok, err
 }
 
-// put writes a row, replacing one of the same name.
-func (r records) put(ctx context.Context, name, value string) error {
-	return r.db.Tx(ctx, func(tx *store.Tx) error {
+// Put writes a row, replacing one of the same name.
+func (r Table) Put(ctx context.Context, name, value string) error {
+	return r.DB.Tx(ctx, func(tx *store.Tx) error {
 		_, err := tx.Exec(`INSERT INTO setup_steps (name, value, at) VALUES (?, ?, ?)
 			ON CONFLICT(name) DO UPDATE SET value = excluded.value, at = excluded.at`,
-			name, value, r.clk.Now().Unix())
+			name, value, r.Clk.Now().Unix())
 		return err
 	})
 }
 
-// list reads the rows whose names start with prefix, name to value.
-func (r records) list(ctx context.Context, prefix string) (map[string]string, error) {
+// List reads the rows whose names start with prefix, name to value.
+func (r Table) List(ctx context.Context, prefix string) (map[string]string, error) {
 	out := map[string]string{}
-	if r.db == nil {
+	if r.DB == nil {
 		return out, nil
 	}
-	err := r.db.Tx(ctx, func(tx *store.Tx) error {
+	err := r.DB.Tx(ctx, func(tx *store.Tx) error {
 		rows, err := tx.Query(`SELECT name, value FROM setup_steps WHERE substr(name, 1, ?) = ?`, len(prefix), prefix)
 		if err != nil {
 			return err
@@ -106,12 +100,12 @@ func (r records) list(ctx context.Context, prefix string) (map[string]string, er
 	return out, err
 }
 
-// deleteRows removes the row of each name; a name with no row is fine.
-func (r records) deleteRows(ctx context.Context, names ...string) error {
-	if r.db == nil {
+// Delete removes the row of each name; a name with no row is fine.
+func (r Table) Delete(ctx context.Context, names ...string) error {
+	if r.DB == nil {
 		return nil
 	}
-	return r.db.Tx(ctx, func(tx *store.Tx) error {
+	return r.DB.Tx(ctx, func(tx *store.Tx) error {
 		for _, n := range names {
 			if _, err := tx.Exec(`DELETE FROM setup_steps WHERE name = ?`, n); err != nil {
 				return err
@@ -119,4 +113,24 @@ func (r records) deleteRows(ctx context.Context, names ...string) error {
 		}
 		return nil
 	})
+}
+
+// ClaudeInUse is the version of Claude Code that the warden recorded as the one in use,
+// in a table of its own; "" for none.
+func (r Table) ClaudeInUse(ctx context.Context) (version string, err error) {
+	if r.DB == nil {
+		return "", nil
+	}
+	err = r.DB.Tx(ctx, func(tx *store.Tx) error {
+		var n int
+		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'versions_checks'`).Scan(&n); err != nil || n == 0 {
+			return err
+		}
+		err := tx.QueryRow(`SELECT in_use FROM versions_checks WHERE kind = 'claude'`).Scan(&version)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	return version, err
 }

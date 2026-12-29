@@ -89,7 +89,7 @@ $ nestbox settings set login.remind_days '[14, 7, 1]'
 
 Such a session has nestbox's tools and nothing else of it: no message comes in by itself, and `nestbox sessions` lists it only when `nestbox claude` opened it. In a listed folder, or below one, it acts as that folder, by the folder it is in at the time, but it changes no settings, the entry's folder included; what it sends comes from the folder, and an answer goes there. Outside the folders nestbox lists it can query only: anything else, sending a message among it, is refused, saying to open it in a listed folder or to list the folder.
 
-The value is kept in your Claude Code user settings, not in nestbox's files, and read from there: turned off in Claude Code's `/plugin`, it is off. nestbox changes it by Claude Code's own `claude plugin` commands, which the confirmation lists. Claude Code loads the files of the nestbox version in use, also after an update. The sessions of nestbox's services always have a plugin of their own.
+The value is kept in your Claude Code user settings, not in nestbox's files, and read from there: turned off in Claude Code's `/plugin`, it is off. nestbox changes it by Claude Code's own `claude plugin` commands, which the confirmation lists. Two installs of nestbox under one Claude Code configuration share these settings: while they lead to the other one, the value is off here, and turning it on replaces the other's. Claude Code loads the files of the nestbox version in use, also after an update. The sessions of nestbox's services always have a plugin of their own.
 
 ```console
 # Give the sessions you open with claude nestbox's tools.
@@ -246,8 +246,8 @@ The values a folder and the entry have when they set none of their own.
 | --- | --- | --- | --- | --- | --- |
 | `defaults.capacity` | `unset` | a whole number, at least 1 | host | Cr | The host default of --capacity, the most sessions a service runs at once; unset: Claude Code's own. |
 | `defaults.spawn` | `unset` | `same-dir`, `worktree` or `session` | host | Cr | The host default of --spawn: same-dir, worktree or session; unset: Claude Code's own. |
-| `defaults.messaging.scope` | `"host"` | `host` or `folder` | host | C | The host default of folder.messaging.scope; the entry's sessions send under it. |
-| `defaults.messaging.scope_pairs` | `[]` | a list of words or tables | host | C | The host default of folder.messaging.scope_pairs. |
+| `defaults.messaging.scope` | `"host"` | `host` or `folder` | host | C | The host default of folder.messaging.scope and entry.messaging.scope. |
+| `defaults.messaging.scope_pairs` | `[]` | a list of words or tables | host | C | The host default of folder.messaging.scope_pairs and entry.messaging.scope_pairs. |
 | `defaults.deliver` | `[]` | a list of tables with from, to, kind, label, way, content, timing and session | host | A | The host default of folder.deliver, and the list for messages that belong to no folder. Empty: nothing comes in by itself. |
 
 ### `defaults.capacity`
@@ -270,7 +270,7 @@ $ nestbox settings set defaults.spawn worktree
 
 ### `defaults.messaging.scope`
 
-It counts for every folder without a value of its own, and for the entry. `folder.messaging.scope` says what each value allows.
+It counts for every folder, and for the entry, without a value of its own. `folder.messaging.scope` says what each value allows.
 
 ```console
 # Let sessions write only to their own folder and the entry.
@@ -311,6 +311,8 @@ The entry's own values: the session from which you set up folders in the Claude 
 | `entry.service.extra_flags` | `[]` | a list of texts | entry | Cr | The entry's other start options, as folder.service.extra_flags. |
 | `entry.backup.exclude` | `false` | `true` or `false` | entry | A | As folder.backup.exclude, for the entry. |
 | `entry.sender_only` | `false` | `true` or `false` | entry | A | On: what comes into the entry by itself is given as senders and counts; content only when asked. |
+| `entry.messaging.scope` | `[defaults]` | `host` or `folder` | entry | C | Where the entry's sessions may send: host, anywhere on this host; folder, only to the entry itself and its scope pairs. |
+| `entry.messaging.scope_pairs` | `[defaults]` | a list of words or tables | entry | C | The folders that an entry restricted to itself may also send to, as {from, to} pairs. |
 | `entry.deliver` | `[defaults]` | a list of tables with from, to, kind, label, way, content, timing and session | entry | A | The entry's delivery list, as folder.deliver. |
 | `entry.peer_messages` | `"request"` | `request` or `data` | entry | A | As folder.peer_messages, for the messages the entry receives. |
 
@@ -375,6 +377,24 @@ The entry can change the setup, so this keeps the text of other sessions out of 
 ```console
 # Show the entry who wrote, not what.
 $ nestbox settings set entry.sender_only true
+```
+
+### `entry.messaging.scope`
+
+What folders may send to the entry does not depend on it.
+
+```console
+# Let the entry's sessions write only to the folders you name in the pairs.
+$ nestbox settings set entry.messaging.scope folder
+```
+
+### `entry.messaging.scope_pairs`
+
+Each item is a table with `to`, the folder that the entry may also write to. The pairs count only where `entry.messaging.scope` is `folder`.
+
+```console
+# Let a restricted entry also write to docs.
+$ nestbox settings set entry.messaging.scope_pairs '[{to = "docs"}]'
 ```
 
 ### `entry.deliver`

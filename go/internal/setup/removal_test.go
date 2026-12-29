@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
 	"nestbox/internal/setup/purging"
+	"nestbox/internal/setup/records"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -542,7 +543,7 @@ func (m *host) record(name, value string) {
 		m.t.Fatal(err)
 	}
 	defer db.Close()
-	if err := (records{db: db, clk: m.clk}).put(context.Background(), name, value); err != nil {
+	if err := (records.Table{DB: db, Clk: m.clk}).Put(context.Background(), name, value); err != nil {
 		m.t.Fatal(err)
 	}
 }
@@ -775,12 +776,13 @@ func TestAPurgeThatFailsIsFinishedByTheNextOne(t *testing.T) {
 		m.cfg.EntryText = []byte("what the entry is\n")
 		m.cfg.Entry = filepath.Join(m.home, "mine")
 		m.mustRun()
-		theirs, stuck := filepath.Join(m.lay.DefaultEntry(), "notes.md"), filepath.Join(m.home, "mine", "in")
+		theirs, stuck := filepath.Join(m.lay.DefaultEntry(), "notes.md"), filepath.Join(m.home, "mine", ".claude")
 		mode := fs.FileMode(0o500)
 		if m.cfg.contents = contents; name != "the entry" {
 			mode = 0o700
 		}
-		if err := errors.Join(os.MkdirAll(m.lay.DefaultEntry(), 0o700), os.MkdirAll(stuck, 0o700), os.WriteFile(filepath.Join(stuck, "f"), nil, 0o600),
+		if err := errors.Join(os.MkdirAll(m.lay.DefaultEntry(), 0o700), os.MkdirAll(stuck, 0o700), os.WriteFile(filepath.Join(stuck, "settings.json"), nil, 0o600),
+			os.WriteFile(filepath.Join(m.home, "mine", "CLAUDE.md"), m.cfg.EntryText, 0o600),
 			os.WriteFile(theirs, nil, 0o600), os.Chmod(stuck, mode)); err != nil {
 			t.Fatal(err)
 		}

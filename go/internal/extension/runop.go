@@ -17,6 +17,16 @@ import (
 // warden alone knows who asks, what the user lets it run, and what is installed.
 const OpRun = "extension_run"
 
+// OpRunEnded is what the tool process says once a run is over: its own process goes on,
+// so nothing else tells of it.
+const OpRunEnded = "extension_run_ended"
+
+// RunEndedArgs name the run.
+type RunEndedArgs struct {
+	Extension string `json:"extension" doc:"the extension"`
+	Run       string `json:"run" doc:"the run, by the request that asked for it"`
+}
+
 // Reason codes of a run that is refused, beside the socket's own.
 const (
 	CodeFailed   = "extension_failed"   // it, or what it needs, failed

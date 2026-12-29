@@ -14,9 +14,12 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/fsx"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/answers"
 	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/oldrecords"
+	"nestbox/internal/setup/prompt"
 	"nestbox/internal/setup/purging"
+	"nestbox/internal/setup/records"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -93,7 +96,7 @@ func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
 	if !cfg.Terminal {
 		return noTerminal("nestbox uninstall runs in a terminal: it asks you to confirm")
 	}
-	st := &state{cfg: cfg, rec: records{clk: cfg.Clock}, lines: newLineReader(cfg.In), out: cfg.Out, warn: cfg.Err, removal: &opt}
+	st := &state{cfg: cfg, rec: records.Table{Clk: cfg.Clock}, lines: prompt.New(cfg.In), out: cfg.Out, warn: cfg.Err, removal: &opt}
 	if st.notInstalled() {
 		return nil
 	}
@@ -211,8 +214,8 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 			set = j.Set
 		}
 		db, end := oldrecords.Open(cfg.Layout, cfg.Reader, set)
-		st.rec.db, st.recordsGone = db, db == nil
-		return func() { end(); st.rec.db = nil }, nil
+		st.rec.DB, st.recordsGone = db, db == nil
+		return func() { end(); st.rec.DB = nil }, nil
 	}
 	db, err := store.Open(cfg.Layout, store.Options{Reader: cfg.Reader, Version: cfg.Version, Clock: cfg.Clock, Log: cfg.Log, AcceptOlder: true})
 	if v := st.standing().version; errors.As(err, new(*store.NewerError)) && v != "" && v != cfg.Version {
@@ -221,12 +224,12 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening the records failed: %w", err)
 	}
-	if err := db.Migrate(Module()); err != nil {
+	if err := db.Migrate(records.Module()); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("preparing the records failed: %w", err)
 	}
-	st.rec.db, st.recordsGone = db, false
-	return func() { db.Close(); st.rec.db = nil }, nil
+	st.rec.DB, st.recordsGone = db, false
+	return func() { db.Close(); st.rec.DB = nil }, nil
 }
 
 // command is the command as it is typed again: by its whole path once the link is
@@ -259,8 +262,8 @@ func (st *state) toFinish(after string) string {
 // confirm asks question; anything but yes is a no.
 func (st *state) confirm(ctx context.Context, question string) (yes bool, err error) {
 	fmt.Fprint(st.out, question)
-	line, err := st.lines.line(ctx)
-	st.endLine()
+	line, err := st.lines.Line(ctx)
+	st.lines.End(st.out)
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
@@ -281,14 +284,19 @@ func (st *state) askHandPlugin(ctx context.Context) (yes bool, err error) {
 // handPlugin is what the user settings say of nestbox's plugin in the sessions that the
 // user opens; nothing where they cannot be read, which handUnread says.
 func (st *state) handPlugin() ccsettings.HandPlugin {
-	hand, err := ccsettings.ReadHandPlugin(st.cfg.Layout.UserSettings())
+	hand, err := ccsettings.ReadHandPlugin(st.cfg.Layout.UserSettings(), st.cfg.Layout.PluginMarket())
 	st.handUnread = err
 	return hand
 }
 
 // removeHandPlugin takes the plugin out by Claude Code's own commands. Ctrl+C does not
 // come between them: half of it would stay in the user's settings.
+// What leads to another install by now is that one's and stays.
 func (st *state) removeHandPlugin(ctx context.Context) error {
+	hand := st.handPlugin()
+	if !hand.Any() {
+		return st.handUnread
+	}
 	if ok, err := claudeInPlace(ctx, st); err != nil || !ok {
 		// Updates have taken the place of the one that install recorded.
 		if st.claudeExe = st.newestClaude(); st.claudeExe == "" {
@@ -301,7 +309,7 @@ func (st *state) removeHandPlugin(ctx context.Context) error {
 	}
 	lay := st.cfg.Layout
 	_, err = ccsettings.HandPluginChange{UserSettings: lay.UserSettings(), Market: lay.PluginMarket(), Run: c.Plugin}.
-		Apply(context.WithoutCancel(ctx), ccsettings.HandPlugin{})
+		Apply(context.WithoutCancel(ctx), hand.Turned(false))
 	return err
 }
 
@@ -464,15 +472,23 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			})
 		}
 	}
+	if cfg.StopSessions != nil { // no service is above them, and they need the executable and the records
+		afterStop("end the sessions that nestbox opened", func(ctx context.Context) error {
+			if st.rec.DB == nil {
+				return nil
+			}
+			return cfg.StopSessions(ctx, st.rec.DB, st.newestClaude(), cfg.claudeEnv())
+		})
+	}
 	for _, t := range []struct{ row, text, what string }{
-		{writtenConsent, "take back the Remote Control consent that install wrote", "the Remote Control consent"},
-		{writtenEntryTrst, "take back the entry folder's trust that install wrote", "the entry folder's trust"},
+		{answers.WrittenConsent, "take back the Remote Control consent that install wrote", "the Remote Control consent"},
+		{answers.WrittenEntryTrust, "take back the entry folder's trust that install wrote", "the entry folder's trust"},
 	} {
-		w, ok, err := st.readWritten(ctx, t.row)
+		w, ok, err := st.advance().Read(ctx, t.row)
 		if err != nil {
 			return uninstallPlan{}, err
 		}
-		if !ok || !w.takenBack() {
+		if !ok || !w.TakenBack() {
 			continue
 		}
 		row, what := t.row, t.what
@@ -480,7 +496,7 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		// step fails. A running Claude Code writes its global file whole,
 		// so it is taken back once the services have ended.
 		afterStop(t.text, func(ctx context.Context) error {
-			_, err := st.takeBack(ctx, row, what)
+			_, err := st.advance().TakeBack(ctx, row, what)
 			return err
 		})
 	}
@@ -500,28 +516,24 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		plan.places = purging.Places(lay)
 		plan.stays = purging.Says(plan.places, lay.Home)
 		created := "not created by nestbox"
-		if entry.Created && !entry.Whole(lay, cfg.ownText) {
-			// Nobody made sure that what else is in it is not the user's.
-			created, entry = "it holds more than nestbox's own files", entry.Shared(cfg.ownText)
-		}
-		var why string
-		if entry, why = purging.Entry(plan.places, entry, cfg.ownText, lay.Home); why != "" {
+		entry, why := purging.Entry(plan.places, entry, cfg.ownText, lay.Home)
+		switch {
+		case why != "":
 			created = why
+		case entry.Created && !entry.Whole(lay, cfg.ownText):
+			// Nobody made sure that what else is in it is not the user's.
+			created, entry = entry.NotWhole(), entry.Shared(cfg.ownText)
+		case !entry.Created && !entryplace.OwnText(entry.Path, cfg.ownText):
+			entry.ClaudeMD = entryplace.ClaudeMDKept // what is there is not nestbox's text
 		}
 		plan.kept = "Kept: " + keptRest
 		deletes = data + " and the entry folder " + st.tilde(entry.Path)
 		text := "delete the entry's working folder " + entry.Path
 		if !entry.Created {
-			var own []string
-			for _, f := range entryplace.OwnFiles(entry) {
-				if fileThere(filepath.Join(entry.Path, f)) {
-					own = append(own, f)
-				}
-			}
 			text = "remove what nestbox put in the entry's working folder " + entry.Path
 			deletes = data
-			if len(own) > 0 {
-				deletes += " and what nestbox put in " + st.tilde(entry.Path) + " (" + strings.Join(own, ", ") + ")"
+			if entry.ClaudeMD != entryplace.ClaudeMDKept && fileThere(filepath.Join(entry.Path, entryplace.ClaudeMDFile)) {
+				deletes += " and what nestbox put in " + st.tilde(entry.Path) + " (" + entryplace.ClaudeMDFile + ")"
 			}
 			plan.kept = "Kept: the entry folder " + st.tilde(entry.Path) + " (" + created + "), " + keptRest
 		}
@@ -531,15 +543,15 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 			if fileThere(entry.Path) {
 				plan.kept = "Kept: the entry folder " + st.tilde(entry.Path) + " (nothing says that nestbox created it), " + keptRest
 			}
-			entry.ClaudeMD, entry.HadSettings = entryplace.ClaudeMDKept, true
+			entry.ClaudeMD = entryplace.ClaudeMDKept
 		}
 		// The records go last: until then a purge that failed or was cut off
 		// finds them when it is run again.
-		last(text, func(context.Context) error { return entryplace.Purge(entry) })
+		last(text, func(ctx context.Context) error { return st.purgeEntry(ctx, entry) })
 		text = "delete the data location " + lay.Data + " (the records, settings, inbox and extensions go)"
 		last(text, func(context.Context) error {
-			if st.rec.db != nil {
-				st.rec.db.Close()
+			if st.rec.DB != nil {
+				st.rec.DB.Close()
 			}
 			return cfg.contents(lay)
 		})
@@ -560,16 +572,23 @@ func (st *state) uninstallActions(ctx context.Context, opt UninstallOptions) (un
 		afterStop("keep the data location "+lay.Data+" (records, settings, inbox), your folders' trust, the Claude Code settings "+
 			"written through nestbox and the login", func(ctx context.Context) error {
 			names := []string{stepSystemService, stepEntry, stepAnswers, stepShortcut, sysservice.SpecRow, rowAutostart, legacyBootAnswer, rowSetupComplete,
-				writtenConsent, writtenEntryTrst, entryplace.RowEntryDir}
+				answers.WrittenConsent, answers.WrittenEntryTrust, entryplace.RowEntryDir}
 			for row := range mustList(ctx, st.rec, sysservice.BootFilePrefix) {
 				names = append(names, sysservice.BootFileRow(row))
 			}
-			return st.rec.deleteRows(ctx, names...)
+			if err := st.leaveEntry(ctx, entry); err != nil {
+				return err
+			}
+			return st.rec.Delete(ctx, names...)
 		})
 		link()
 	}
-	if h := st.handPlugin(); !opt.Purge && h.Market.Present && !h.Plugin.Present { // it leads nowhere without nestbox
+	h := st.handPlugin()
+	if !opt.Purge && h.Any() && !h.Plugin.Present { // it leads nowhere without nestbox
 		plan.hand = "removes nestbox's marketplace from your Claude Code settings"
+	}
+	if h.Other != "" {
+		plan.kept += fmt.Sprintf("\nKept: the marketplace %s in Claude Code's settings leads to another nestbox (%s).", ccsettings.HandMarket, st.tilde(h.Other))
 	}
 	services := len(cfg.Listed) + 1
 	if st.during {
@@ -628,7 +647,7 @@ func uninstallSentence(services int, removes []string, bootOff bool, hand, delet
 	return head + strings.Join(parts[:len(parts)-1], ", ") + ", and " + parts[len(parts)-1] + "."
 }
 
-func mustList(ctx context.Context, r records, prefix string) map[string]string {
-	m, _ := r.list(ctx, prefix)
+func mustList(ctx context.Context, r records.Table, prefix string) map[string]string {
+	m, _ := r.List(ctx, prefix)
 	return m
 }

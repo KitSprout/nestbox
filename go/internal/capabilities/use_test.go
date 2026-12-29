@@ -7,6 +7,7 @@ import (
 
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/store"
 )
 
@@ -80,7 +81,7 @@ func TestOneUseADayTriesALineAgain(t *testing.T) {
 	e.checked(oldV)
 	e.use(oldV)
 	try := func() bool {
-		f, _ := core.Capability(e.w.c, oldV, "session_line")
+		f, _ := records.Capability(e.w.c, oldV, "session_line")
 		return f.Try != nil && f.Try()
 	}
 	if try() {
@@ -91,7 +92,7 @@ func TestOneUseADayTriesALineAgain(t *testing.T) {
 	if try() {
 		t.Error("tried at once")
 	}
-	if f, _ := core.Capability(e.w.c, oldV, "session_line"); !f.Tried.Equal(e.w.c.Now()) {
+	if f, _ := records.Capability(e.w.c, oldV, "session_line"); !f.Tried.Equal(e.w.c.Now()) {
 		t.Errorf("found missing now, told as tried at %s", f.Tried)
 	}
 	e.Advance(linePassOver - time.Second)

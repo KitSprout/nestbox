@@ -33,7 +33,8 @@ type sweepIn struct {
 	TotalBytes int64
 	TotalPct   int
 	Retention  time.Duration
-	// Held are the debug logs of the services that run or may run: each stays open
+	// Held are the debug logs of the services that run or may run and of the sessions
+	// that nestbox opened: each stays open
 	// however long it was quiet.
 	Held map[string]bool
 	// KeeperPID is the keeper's process, 0 without one.
@@ -90,6 +91,10 @@ func (m *Module) sweep() {
 		case ok && sp.State == ipc.StateRunning:
 			in.Held[m.c.Services().DebugLog(f)] = true
 		}
+	}
+	for _, s := range core.Opened(m.c).All() {
+		kind, name := ipc.Folder(s.Folder).Parts()
+		in.Held[in.Layout.SessionDebugLog(kind, name, s.Seq)] = true
 	}
 	m.pruneRecords(in.Retention)
 	m.sweeping = true

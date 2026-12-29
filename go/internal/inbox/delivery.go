@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/question"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/turns"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
@@ -269,7 +271,7 @@ func (m *Module) read(tx *store.Tx, open map[string]claudetext.OpenSession) (*vi
 	v := &view{messages: map[string]record{}, ids: map[string]string{}}
 	retry, lost := m.host.Waits()
 	v.in = plan.Input{Now: now, Zone: time.Local, Account: m.c.Facts().Account(),
-		Waits:   plan.Waits{Ack: asking.DeliveryAckWait, Retry: retry, Lost: lost, PassOver: asking.PassOver, Resume: coredecl.ResumeWindow},
+		Waits:   plan.Waits{Ack: coredecl.DeliveryAckWait, Retry: retry, Lost: lost, PassOver: asking.PassOver, Resume: coredecl.ResumeWindow},
 		Folders: map[string]plan.Folder{}, WaitingAfter: keyUnreadWarn.Get(m.c.Settings()),
 		Handing: plan.Handing{Running: m.hand.Running(), Parallel: handover.Parallel}}
 	addresses := map[string]string{}
@@ -400,13 +402,13 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 	for _, s := range w.sessions {
 		folders[s.Folder] = folders[s.Folder] || wanted[withoutHost(s.Address)]
 	}
-	talks := map[string]core.Talk{}
+	talks := map[string]records.Talk{}
 	for f, is := range folders {
 		if !is {
 			continue
 		}
-		list, err := core.Talks(m.c, tx, f)
-		if err != nil && !errors.Is(err, core.ErrNoReader) {
+		list, err := records.Talks(m.c, tx, f)
+		if err != nil && !errors.Is(err, records.ErrNoReader) {
 			return err
 		}
 		for _, t := range list {
@@ -415,7 +417,7 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 	}
 	takes := map[[2]string]bool{} // read from files, once for a plan
 	var met map[string]plan.Limit
-	v.in.Limit, met = limitsMet(core.UsageLimitOf(m.c, tx), w.sessions, m.c.Facts().OfAccountInUse)
+	v.in.Limit, met = limitsMet(records.UsageLimitOf(m.c, tx), w.sessions, m.c.Facts().OfAccountInUse)
 	v.in.Versions = map[string]plan.Version{}
 	for _, s := range w.sessions {
 		address := withoutHost(s.Address)
@@ -447,11 +449,11 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w world, open map[string]cl
 			}
 			mode := t.Mode
 			if mode == "" {
-				mode = core.StartMode(m.c, s.Folder)
+				mode = records.StartMode(m.c, s.Folder)
 			}
 			k := [2]string{s.Folder, mode}
 			if _, known := takes[k]; !known {
-				takes[k] = core.TakesLine(m.c, s.Folder, mode)
+				takes[k] = records.TakesLine(m.c, s.Folder, mode)
 			}
 			p.Takes, p.DontAsk = takes[k], mode == modeDontAsk
 			if s.Active {
@@ -534,7 +536,7 @@ func (m *Module) plan(open map[string]claudetext.OpenSession) plan.Plan {
 // writes the lines that are due by then.
 func (m *Module) readRecords() {
 	m.reading = true
-	core.Go(m.c, "inbox.sessions", asking.DeliveryAckWait, m.host.Open,
+	core.Go(m.c, "inbox.sessions", coredecl.DeliveryAckWait, m.host.Open,
 		func(_ context.Context, read func() map[string]claudetext.OpenSession) (map[string]claudetext.OpenSession, error) {
 			return read(), nil
 		},
@@ -551,7 +553,7 @@ func (m *Module) readRecords() {
 				m.reading = false
 				return
 			}
-			core.AfterLogin(m.c, func() {
+			records.AfterLogin(m.c, func() {
 				m.reading = false
 				for _, l := range m.plan(open).Lines {
 					m.writeLine(l)
@@ -598,7 +600,7 @@ func (m *Module) writeLine(l plan.Line) {
 	if l.Kind == plan.KindQuestion {
 		text = question.Line(len(l.What), asking.ID(at))
 	}
-	core.Go(m.c, "inbox.line", asking.DeliveryAckWait, l.Socket, func(ctx context.Context, socket string) (struct{}, error) {
+	core.Go(m.c, "inbox.line", coredecl.DeliveryAckWait, l.Socket, func(ctx context.Context, socket string) (struct{}, error) {
 		return struct{}{}, m.host.Write(ctx, socket, text, l.Kind == plan.KindDelivery)
 	}, func(_ struct{}, err error) {
 		if err == nil {
@@ -731,14 +733,117 @@ func (v *view) shown(r record, d plan.Decision) record {
 	if r.State == StateUnread && d.Next != nil && d.Session != "" {
 		r.Target.Session = v.id(d.Session)
 	}
-	if r.State == StateUnread && r.Unclaimed == nil && d.Unclaimed != "" {
+	if r.State != StateUnread || d.Next == nil && d.Unclaimed == "" {
+		return r
+	}
+	// What the plan finds goes before what was stored, as a session that was archived since.
+	switch {
+	case d.Unclaimed == "":
+		r.Unclaimed = nil
+	case r.Unclaimed == nil || r.Unclaimed.Reason != string(d.Unclaimed):
 		u := form.Unclaimed{Reason: string(d.Unclaimed), Since: r.UnreadSince}
+		switch d.Unclaimed {
+		case plan.Waiting:
+			u.Since = u.Since.Add(v.in.WaitingAfter)
+		case plan.SessionGone:
+			for _, s := range v.in.Sessions {
+				if s.Address == d.Session && s.Stopped.After(u.Since) {
+					u.Since = s.Stopped
+				}
+			}
+		}
 		if d.Session != "" {
 			u.Session = v.id(d.Session)
 		}
 		r.Unclaimed = &u
 	}
 	return r
+}
+
+// whys are the reasons beside a step, in words.
+var whys = map[plan.Why]string{
+	plan.WhyLine:    "its session takes no turn that nestbox begins, by its permission mode, by Claude Code's settings or until its service starts again",
+	plan.WhyPassed:  "its session did not take nestbox's last line, or showed no question",
+	plan.WhyVersion: "its version of Claude Code takes no turn that nestbox begins",
+	plan.WhyRecord:  "Claude Code's record of its sessions could not be read",
+	plan.WhyDenied:  "its session is in the mode dontAsk, which denies the question",
+	plan.WhyLimit:   "the account's usage limit is reached",
+	plan.WhyTold:    "its session was told of it in one line",
+}
+
+// why says more of a message's step than the word for it does; "" for nothing.
+func (v *view) why(d plan.Decision, ok bool) string {
+	switch {
+	case !ok || d.Next == nil && d.Unclaimed != plan.NeedsSession:
+		return ""
+	case d.Next != nil && d.Next.Why != plan.WhyHeld:
+		return whys[d.Next.Why]
+	}
+	list, there := v.in.Lists[d.List]
+	if !there {
+		list = v.in.Default
+	}
+	if d.Item < 0 || d.Item >= len(list.Items) || list.Items[d.Item].Held == "" {
+		return ""
+	}
+	of := "of defaults.deliver"
+	if d.List != "" {
+		of = "of the delivery list of " + d.List
+	}
+	return fmt.Sprintf("item %d %s keeps it: %s", d.Item+1, of, list.Items[d.Item].Held)
+}
+
+// givenTo is the session that is just being given the message; "" for none.
+func (v *view) givenTo(id string) string {
+	for _, r := range v.rows {
+		if r.Message == id && r.Kind == plan.KindDelivery && r.Stage == string(plan.Handed) {
+			return r.Receiver
+		}
+	}
+	return ""
+}
+
+// belongs says whether the message is the session's: the one that is certain for it,
+// or that it was with.
+func (v *view) belongs(r record, d plan.Decision, session string) bool {
+	switch {
+	case session == "":
+		return false
+	case r.State != StateUnread:
+		return r.Session == session
+	case r.Unclaimed != nil:
+		return r.Unclaimed.Session == session
+	case r.Target.Type == TargetSession:
+		return r.Target.Session == session
+	}
+	return d.Session != "" && v.id(d.Session) == session
+}
+
+// answerTo is the step of an answer to the message, from the one that it is for to the
+// one that wrote it; nil where it would wait until somebody takes it.
+func (v *view) answerTo(r record) *extension.Next {
+	x := plan.Message{ID: "answer", Account: r.Organization}
+	x.Reply, x.Folder = true, r.Source.Folder
+	if r.Source.Type == SourceSession {
+		x.Session = withoutHost(r.Source.Address)
+	}
+	switch r.Target.Type {
+	case TargetSession:
+		x.From = items.Sender{Folder: r.Target.Folder, Session: withoutHost(r.Target.Address)}
+	case TargetExtension:
+		name, _ := extension.Named(r.Target.Address)
+		x.From = items.Sender{Extension: name}
+	case TargetPerson:
+		person, _, _ := strings.Cut(r.Target.Address, "/") // the answer names the person alone
+		x.From = items.Sender{Extension: r.Via, Target: person}
+	default:
+		x.From = items.Sender{Folder: r.Target.Folder}
+	}
+	d := v.Next(x)
+	if n := nextOf(d, true); n != nil && n.What != extension.NextManual {
+		return n
+	}
+	return nil
 }
 
 // answerOf is what a write is answered with.
@@ -793,7 +898,7 @@ func (m *Module) settingRefused(key, folder, was, now string) error {
 	var k items.Known
 	if err := m.c.Tx(func(tx *store.Tx) error {
 		w, err := m.lookWorld(tx)
-		w.sessions = slices.DeleteFunc(w.sessions, func(s core.SessionRecord) bool { return s.Gone })
+		w.sessions = slices.DeleteFunc(w.sessions, func(s records.SessionRecord) bool { return s.Gone })
 		k = m.known(w)
 		return err
 	}); err != nil {
@@ -835,9 +940,9 @@ func (m *Module) settingSays(key, folder string) string {
 		modes := map[string]string{}
 		for _, it := range c.Now.Items {
 			if f := it.Session.Folder; it.Session.Address != "" {
-				modes[it.Session.Address] = core.StartMode(m.c, f)
-				list, err := core.Talks(m.c, tx, f)
-				if err != nil && !errors.Is(err, core.ErrNoReader) {
+				modes[it.Session.Address] = records.StartMode(m.c, f)
+				list, err := records.Talks(m.c, tx, f)
+				if err != nil && !errors.Is(err, records.ErrNoReader) {
 					return err
 				}
 				for _, t := range list {

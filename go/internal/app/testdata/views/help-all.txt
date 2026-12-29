@@ -47,12 +47,15 @@ Commands:
   report send <extension>  give an extension a report again
   api send  send a message from an extension
   api people  register the people an inbox extension reaches
-  api progress --id <id> --state <state>  say how far a message to a person has come
+  api progress --message-id <id> --state <state>  say how far a message to a target has come
+  api config  show an extension's program what you chose for it
+  api targets --scheme <scheme> --targets <json>  register whom an inbox extension reaches
+  api ack --id <id> --outcome <done|later|failed>  say what became of what an extension was handed
   install  set up nestbox on this host
   uninstall  remove nestbox from this host
   autostart on  start nestbox at boot
   autostart off  stop starting nestbox at boot
-  version  show nestbox's version
+  version  show the versions of nestbox and Claude Code
 
 Run 'nestbox help' for the everyday commands.
 Run 'nestbox help <command>' for more about a command.

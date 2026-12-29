@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"nestbox/internal/setup"
+	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
 )
 
@@ -23,7 +23,7 @@ func plantEntryPlace(t *testing.T, m *host, dir string) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.Migrate(setup.Module()); err != nil {
+	if err := db.Migrate(records.Module()); err != nil {
 		t.Fatal(err)
 	}
 	err = db.Tx(context.Background(), func(tx *store.Tx) error {

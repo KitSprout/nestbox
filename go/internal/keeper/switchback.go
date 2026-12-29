@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/switchlog"
@@ -39,6 +40,9 @@ func (k *keeper) switchFailed(err error) {
 	code, detail := logx.CodeOf(err), oneLine(err.Error())
 	s.log.WarnErr("switch.fail", err, "A stage of the switch failed.", "stage", s.j.Stage)
 	switch s.j.Stage {
+	case switchlog.StageWarden, switchlog.StageServices:
+		k.rollingFailed(code, detail)
+		return
 	case switchlog.StageBackup, switchlog.StageConvert:
 		if s.j.Kind == switchlog.KindRestore && s.j.Stage == switchlog.StageConvert {
 			// The data is that of the other version already: there is no way but on.
@@ -148,6 +152,7 @@ func (k *keeper) endSwitch(outcome, code, detail string) {
 	j := s.j.Clone()
 	j.End(outcome, code, detail, k.clk.Now())
 	s.log.Info("switch.end", "The switch ended.", "outcome", outcome, "stage", j.Stage, "why", code, "detail", detail)
+	k.noteSwitch(switchlog.NoteEnd(k.cfg.Layout, k.clk, j))
 	if outcome == switchlog.OutcomeReturned && j.Result.AgainstVersion() && j.Caller != switchlog.CallerInstall {
 		if v := k.versions(); !slices.Contains(v.Bad, j.To) {
 			v.Bad = append(v.Bad, j.To)
@@ -283,11 +288,12 @@ func (k *keeper) settleDone() error {
 	s.j = j
 	k.stopTrialWatchdog()
 	s.log.Info("switch.end", "The switch ended.", "outcome", j.Result.Outcome)
+	k.noteSwitch(switchlog.NoteEnd(k.cfg.Layout, k.clk, j))
 	if j.Kind != switchlog.KindConversion || j.Set == "" {
 		return nil
 	}
 	err := switchlog.DropSets(k.cfg.Layout, j.Set)
-	if !wroteOlderFile(j.From) {
+	if !statefile.WroteOlder(j.From) {
 		if rerr := os.Remove(k.cfg.Layout.KeeperState()); !errors.Is(rerr, fs.ErrNotExist) {
 			err = errors.Join(err, rerr)
 		}

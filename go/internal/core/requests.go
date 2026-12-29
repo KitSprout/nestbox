@@ -198,9 +198,12 @@ type Signal struct {
 	ID      string // the hook's own id for the signal, the same in the spool; "" when it sent none
 	Folder  string
 	Session string
-	CID     string
-	At      time.Time
-	Payload json.RawMessage
+	// Background: the session is one that nestbox opened in Claude Code's
+	// background, so the signal tells nothing of the folder's service.
+	Background bool
+	CID        string
+	At         time.Time
+	Payload    json.RawMessage
 }
 
 // UpdateRequest is the update request that spans modules: each subscriber
@@ -327,7 +330,7 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 	}
 	if caller.Class == decl.Hook || caller.Class == decl.ToolProcess || caller.Hand {
 		e := w.checkPlugin(caller, req.PV)
-		if caller.Folder != "" {
+		if caller.Folder != "" && !caller.Background {
 			// A request of an older protocol the warden no longer serves
 			// marks the folder as needing a restart; one that is served
 			// clears the mark.
@@ -344,7 +347,7 @@ func (w *Warden) dispatch(caller Caller, req api.Request, reply func(api.Respons
 // checkPlugin refuses a plugin request of a protocol that is not served.
 func (w *Warden) checkPlugin(c Caller, pv int) *api.Error {
 	e := api.CheckPluginAgainst(w.plugin, pv)
-	if e != nil && c.Hand && pv >= 1 && pv < w.plugin { // no service's restart renews it
+	if e != nil && (c.Hand || c.Background) && pv >= 1 && pv < w.plugin { // no service's restart renews it
 		e.Message = "This session was opened with an earlier version of nestbox, whose tools are no longer served."
 		e.Where = "Open the session again to use nestbox in it."
 	}
@@ -485,13 +488,14 @@ func (w *Warden) toolCall(call *Call) {
 	}
 	if t.Render != nil {
 		call.text = w.toolTexts().Rendered(t.Name, t.Render)
+		call.text.After = t.After
 	} else if c, ok := decl.CommandNamed(w.decls, t.Command); ok {
 		text, args, err := w.toolTexts().AsCommand(c, a.Args)
 		if err != nil {
 			call.FailErr(logx.Code(err, api.CodeBadArgs))
 			return
 		}
-		text.Before = t.Before
+		text.Before, text.After = t.Before, t.After
 		call.text, call.args = text, args
 	}
 	w.run(call, op)
@@ -535,10 +539,10 @@ func (w *Warden) placeHand(call *Call, t decl.Tool, op decl.Op) bool {
 // handSession is the id a session opened by hand is recorded under, its own
 // where there is no record, and whether it is a service's session after all.
 func (w *Warden) handSession(session string) (id string, service bool) {
-	if w.handReader == nil {
+	if w.readers.Hand == nil {
 		return session, false
 	}
-	return w.handReader(session)
+	return w.readers.Hand(session)
 }
 
 // CodeScope is the code of a call refused for where its session is: one
@@ -563,7 +567,7 @@ func (w *Warden) signal(call *Call) {
 			"id", a.ID)
 		return
 	}
-	s := Signal{Event: ev, ID: a.ID, Folder: call.Caller.Folder, Session: call.Caller.Session, CID: call.CID,
+	s := Signal{Event: ev, ID: a.ID, Folder: call.Caller.Folder, Session: call.Caller.Session, Background: call.Caller.Background, CID: call.CID,
 		At: w.clk.Now(), Payload: a.Payload}
 	if waited := s.At.Sub(a.T); waited > 0 && waited <= api.HookTimeoutSessionStart { // no hook runs for longer: another time is not to be trusted
 		s.At = a.T
@@ -610,7 +614,7 @@ func (w *Warden) serveSocket() error {
 	}
 	srv, err := socket.Listen(w.o.Layout.Socket(), socket.Options{Proc: w.o.Proc, UID: w.o.UID,
 		Data: w.o.Layout.Data, Log: w.log, Clock: w.clk, Ready: func() bool { return w.o.KeeperLink == nil || w.servicesKnown.Load() },
-		Held: w.heldFolder, Public: w.Public, Holder: w.servers.Parent})
+		Held: w.heldFolder, Public: w.Public, Holder: w.servers.Parent, Opened: w.opened})
 	if err != nil {
 		return err
 	}

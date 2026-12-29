@@ -61,6 +61,10 @@ Each kind takes these fields in `content`; another field is refused.
 | `backup_restore` | `session` (optional): the session, by its address or its id. `folder` (optional): the folder whose sessions and memory are restored, by its short name (entry for the entry). `to` (optional): the path it is restored under, not its own place (an absolute path; without it each file goes back to its own place). Give one of session and folder. |
 | `blocked_delete` | `id`: the item, as nestbox blocked lists it. |
 | `inbox_delete` | `id`: the message, as nestbox inbox lists it. |
+| `extension_set` | `extension`: the extension (its installed name). `choices`: the choices that change, as nestbox extensions --json gives them, with `settings` (optional): by the key of each setting, its value; null takes it out, so that its default counts (an object by key; a secret setting is given at a terminal only), and `sessions` (optional): by the name of each action, which folders' sessions Claude may run it in (an object by action, each {all, folders}; neither is nowhere), and `messages` (optional): what is done with its messages, with `folders` (optional): the folders it may send to (short names, entry for the entry), and `handling` (optional): how a session takes what it sends (data, task or request), and `task` (optional): the user's words on what to do with each message (with the handling task), and `senders` (optional): which folders' sessions may send it messages, with `all`: whether the sessions of every folder may, and `folders`: the folders whose sessions may, when not all, and `service` (optional): whether its background service runs, with `on`: whether it runs, and `report` (optional): whether it is given the report of this host, and how often, with `on` (optional): whether it is given the report, and `every` (optional): how often (live, or an interval such as 1h). |
+| `extension_remove` | `extension`: the extension; its data is kept (its installed name). |
+| `extension_add` | `source`: what is added (a folder's path, a repository's address, or a name of nestbox extensions available). `name` (optional): the name its commands start with, instead of its own. `choices` (optional): what is chosen for it; what is left out takes its default, with `settings` (optional): by the key of each setting, its value; null takes it out, so that its default counts (an object by key; a secret setting is given at a terminal only), and `sessions` (optional): by the name of each action, which folders' sessions Claude may run it in (an object by action, each {all, folders}; neither is nowhere), and `messages` (optional): what is done with its messages, with `folders` (optional): the folders it may send to (short names, entry for the entry), and `handling` (optional): how a session takes what it sends (data, task or request), and `task` (optional): the user's words on what to do with each message (with the handling task), and `senders` (optional): which folders' sessions may send it messages, with `all`: whether the sessions of every folder may, and `folders`: the folders whose sessions may, when not all, and `service` (optional): whether its background service runs, with `on`: whether it runs, and `report` (optional): whether it is given the report of this host, and how often, with `on` (optional): whether it is given the report, and `every` (optional): how often (live, or an interval such as 1h). |
+| `extension_update` | `extension`: the extension (its installed name). `back` (optional): go back to the version before the last update, with its data as it was then (true). `choices` (optional): what is chosen of what the version brings anew; what is left out takes its default, with `settings` (optional): by the key of each setting, its value; null takes it out, so that its default counts (an object by key; a secret setting is given at a terminal only), and `sessions` (optional): by the name of each action, which folders' sessions Claude may run it in (an object by action, each {all, folders}; neither is nowhere), and `messages` (optional): what is done with its messages, with `folders` (optional): the folders it may send to (short names, entry for the entry), and `handling` (optional): how a session takes what it sends (data, task or request), and `task` (optional): the user's words on what to do with each message (with the handling task), and `senders` (optional): which folders' sessions may send it messages, with `all`: whether the sessions of every folder may, and `folders`: the folders whose sessions may, when not all, and `service` (optional): whether its background service runs, with `on`: whether it runs, and `report` (optional): whether it is given the report of this host, and how often, with `on` (optional): whether it is given the report, and `every` (optional): how often (live, or an interval such as 1h). |
 
 ### `changes_confirm`
 
@@ -124,11 +128,11 @@ List the inbox's unread and failed messages for this folder and for none, or ano
 
 - Confirmation: none
 - Operation: `inbox_list`
-- Parameters: `folder`, `state`, `from`, `all`, `since`, `until`, `limit`
+- Parameters: `folder`, `state`, `unclaimed`, `from`, `all`, `since`, `until`, `limit`
 
 ### `inbox_read`
 
-Read one inbox message in full by its id; one for this session or its folder becomes read by it, of any other the look is noted.
+Read one inbox message in full by its id; one that belongs to this session becomes read, any other is only looked at.
 
 - Confirmation: none
 - Operation: `inbox_read`
@@ -200,7 +204,7 @@ Show the state of the messages this session sent: unread, read by whom, answered
 
 ### `inbox_targets`
 
-List whom this session can write to with inbox_send: this host's folders and the people each inbox extension reaches.
+List whom this session can write to with inbox_send: this host's folders and the targets that extensions registered.
 
 - Confirmation: none
 - Operation: `inbox_targets`
@@ -297,3 +301,13 @@ List recorded usage readings, newest first, optionally by since, until, kind and
 - Confirmation: none
 - Operation: `usage_history`
 - Parameters: `since`, `until`, `kind`, `limit`, `verbose`
+
+## version
+
+### `version_show`
+
+Show the versions of nestbox and Claude Code: in use, available, the last check, a switch under way and the last one; with check new ones are looked for first, and none is fetched.
+
+- Confirmation: none
+- Operation: `version_show`
+- Parameters: `check`

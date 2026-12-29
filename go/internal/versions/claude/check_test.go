@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
+	"nestbox/internal/versions/items"
 )
 
 // userSettings writes Claude Code's user settings file.
@@ -71,7 +72,7 @@ func TestTheAutoModeChecksEveryIntervalWithoutBeingAsked(t *testing.T) {
 		t.Fatalf("a %q after the periodic check", e.exeOf("a"))
 	}
 	u := e.claudeUpdate()
-	if u["mode"] != "auto" || u["channel"] != "latest" || u["last_outcome"] != coredecl.OutcomeSwitching || u["last_check_at"] == "" {
+	if u["mode"] != "auto" || u["channel"] != "latest" || u["last_outcome"] != api.OutcomeSwitching || u["last_check_at"] == "" {
 		t.Fatalf("claude_update %+v", u)
 	}
 }
@@ -119,7 +120,7 @@ func TestTheChannelFollowsAutoUpdatesChannelAndNothingBelowTheFloorIsTaken(t *te
 	userSettings(t, e.Layout, `{"autoUpdatesChannel": "stable", "minimumVersion": "2.1.353"}`)
 	latest := e.site.Hits("/latest")
 	e.updateNow()
-	if e.claudeUpdate()["channel"] != "stable" || e.claudeUpdate()["last_outcome"] != coredecl.OutcomeRefused {
+	if e.claudeUpdate()["channel"] != "stable" || e.claudeUpdate()["last_outcome"] != api.OutcomeRefused {
 		t.Fatalf("claude_update %+v", e.claudeUpdate())
 	}
 	if e.site.Hits("/2.1.352/manifest.json") != 0 || e.site.Hits("/latest") != latest {
@@ -152,7 +153,7 @@ func TestFailingChecksPastTheLimitOpenOneEventThatASuccessCloses(t *testing.T) {
 		}
 		return n
 	}
-	if open() != 1 || e.claudeUpdate()["check_warning"] != true || e.claudeUpdate()["last_outcome"] != coredecl.OutcomeCheckFailed {
+	if open() != 1 || e.claudeUpdate()["check_warning"] != true || e.claudeUpdate()["last_outcome"] != api.OutcomeCheckFailed {
 		t.Fatalf("open %d claude_update %+v", open(), e.claudeUpdate())
 	}
 	e.site.SetChannel("latest", oldV)
@@ -340,7 +341,7 @@ func TestAnUnreadableUserSettingsFileFallsBackToLatestAndTheCheckGoesOn(t *testi
 	e.publish(newV)
 	userSettings(t, e.Layout, `{"autoUpdatesChannel": "stable",`)
 	e.updateNow()
-	if e.claudeUpdate()["last_outcome"] == coredecl.OutcomeCheckFailed || e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+	if e.claudeUpdate()["last_outcome"] == api.OutcomeCheckFailed || e.exeOf("a") != e.Layout.ClaudeExe(newV) {
 		t.Fatalf("claude_update %+v, a %q", e.claudeUpdate(), e.exeOf("a"))
 	}
 }
@@ -495,7 +496,7 @@ func TestAHostThatSleepsChecksByTheCalendar(t *testing.T) {
 	e.publish(newV)
 	e.Clock.Sleep(time.Hour)
 	e.Advance(time.Minute)
-	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeSwitching {
+	if u := e.claudeUpdate(); u["last_outcome"] != api.OutcomeSwitching {
 		t.Fatalf("a minute after a sleep of the check interval: %+v", u)
 	}
 }
@@ -520,12 +521,12 @@ func TestACheckThatFallsDueInASleepWhileAnotherRunsWaitsForIt(t *testing.T) {
 	e.m.taking.Store(true) // a download of update now, as the lid is closed
 	e.Clock.Sleep(3 * time.Hour)
 	e.Advance(5 * time.Minute) // a loop kept busy fails the harness
-	if u := e.claudeUpdate(); u["last_outcome"] == coredecl.OutcomeSwitching {
+	if u := e.claudeUpdate(); u["last_outcome"] == api.OutcomeSwitching {
 		t.Fatalf("a check ran beside another: %+v", u)
 	}
 	e.m.taking.Store(false)
 	e.Advance(time.Minute)
-	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeSwitching {
+	if u := e.claudeUpdate(); u["last_outcome"] != api.OutcomeSwitching {
 		t.Fatalf("a minute after the other ended: %+v", u)
 	}
 }
@@ -536,12 +537,12 @@ func TestACheckThatFailedIsTriedAgainAfterAnHour(t *testing.T) {
 	// The host wakes and its network is not back yet: the site is not reached.
 	e.Clock.Sleep(24 * time.Hour)
 	e.Advance(time.Minute)
-	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeCheckFailed {
+	if u := e.claudeUpdate(); u["last_outcome"] != api.OutcomeCheckFailed {
 		t.Fatalf("the check after the sleep: %+v", u)
 	}
 	e.publish(newV)
 	e.Advance(time.Hour)
-	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeSwitching {
+	if u := e.claudeUpdate(); u["last_outcome"] != api.OutcomeSwitching {
 		t.Fatalf("an hour after a check that failed: %+v", u)
 	}
 }
@@ -594,5 +595,74 @@ func TestNothingIsSweptWhileAServiceOfAnUnknownVersionStillEnds(t *testing.T) {
 	e.Settle()
 	if there() {
 		t.Error("not swept once every version is known")
+	}
+}
+
+// A look finds and records what a check does, in either mode, and fetches nothing; what it
+// found is taken by the next periodic check at the time that had, not sooner.
+func TestALookFetchesNothingAndRecordsWhatACheckDoes(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"auto", "off"} {
+		e := newEnv(t, setup{world: func(w *world) { w.update = fast + "claude = \"" + mode + "\"\n" }})
+		look := func() *api.ClaudeVersions {
+			t.Helper()
+			done := false
+			e.m.Look(func() { done = true })
+			e.Settle()
+			if !done {
+				t.Fatal("not told of the end")
+			}
+			return e.m.Versions()
+		}
+		e.publish(oldV)
+		if v := look(); v.Outcome != "up_to_date" || v.Available != "" || v.LastCheckAt == "" || v.CheckFailedSince != "" || v.Mode != mode || v.Version != oldV || v.State != "ok" {
+			t.Errorf("%s: %+v", mode, v)
+		}
+		e.publish(newV)
+		e.Advance(30 * time.Minute)
+		if v := look(); v.Outcome != "new_version" || v.Available != newV || v.Switch != nil {
+			t.Errorf("%s: %+v", mode, v)
+		}
+		if n := e.site.Hits(manifestPath) + e.site.Hits(exePath); n != 0 || e.versionState(newV) != items.Available {
+			t.Errorf("%s: %d files were asked for, the version is %s", mode, n, e.versionState(newV))
+		}
+		e.site.Set("/latest", nil)
+		if v := look(); v.Outcome != "check_failed" || v.Reason != "fetch_failed" || v.CheckFailedSince == "" {
+			t.Errorf("%s: %+v", mode, v)
+		}
+		e.publish(newV)
+		e.Advance(30 * time.Minute)
+		if took := !e.m.ro.Over(); took != (mode == "auto") {
+			t.Errorf("%s: an hour after the first check: %+v", mode, e.m.ro)
+		}
+	}
+}
+
+// What nestbox version says of a rollout: the stage, when its trial ends, and the folders
+// that must be idle first; once it failed, how it went and who asked.
+func TestTheFormOfASwitchOfClaudeCodeUnderWayAndAfter(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{world: func(w *world) { w.busy["a"], w.busy["b"], w.bad[newV] = true, true, "down" }})
+	e.w.setBusy(core.EntryFolder, true)
+	e.publish(newV)
+	e.updateNow()
+	v := e.m.Versions()
+	if s := v.Switch; v.Outcome != "switching" || s == nil || s.To != newV || s.Stage != "canary" || s.WaitingFor != "idle" || len(s.Folders) != 3 || s.Since == "" || s.EndsAt != "" {
+		t.Fatalf("while it waits: %+v, %+v", v, v.Switch)
+	}
+	e.w.setBusy("a", false)
+	e.Settle()
+	if s := e.m.Versions().Switch; s == nil || s.EndsAt == "" || s.WaitingFor != "" {
+		t.Fatalf("on trial: %+v", s)
+	}
+	e.Advance(2 * api.OnlineWait)
+	for _, f := range []string{"a", "b"} {
+		e.w.setBusy(f, false)
+	}
+	e.Advance(2 * api.OnlineWait)
+	v = e.m.Versions()
+	if l := v.LastSwitch; v.Outcome != "bad" || v.Available != newV || v.Switch != nil || l == nil || l.From != oldV || l.To != newV || l.Outcome != "returned" || l.Code != "not_online" ||
+		l.AskedBy == nil || l.AskedBy.Type != "terminal" || l.At == "" {
+		t.Errorf("after it: %+v, %+v", v, v.LastSwitch)
 	}
 }

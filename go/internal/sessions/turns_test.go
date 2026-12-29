@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/question"
+	"nestbox/internal/core/records"
 	"nestbox/internal/ipc"
 	"nestbox/internal/store"
 )
@@ -17,7 +18,7 @@ func (w *world) ends(session string) string {
 	w.t.Helper()
 	var out []string
 	err := w.c.Tx(func(tx *store.Tx) error {
-		all, err := core.Sessions(w.c, tx)
+		all, err := records.Sessions(w.c, tx)
 		for _, s := range all {
 			if s.ID == session {
 				for _, t := range s.Turns {

@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
@@ -173,7 +174,7 @@ func (m *Module) begin(call *core.Call) {
 	name := by
 	if session != "" {
 		_ = m.c.Tx(func(tx *store.Tx) error {
-			name = core.SessionName(core.SessionAddresses(m.c, tx), session, call.Caller.Folder)
+			name = records.SessionName(records.SessionAddresses(m.c, tx), session, call.Caller.Folder)
 			return nil
 		})
 	}

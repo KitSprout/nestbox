@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
 )
@@ -234,7 +235,11 @@ func TestASwitchIsRefused(t *testing.T) {
 		"a start":             {func(j *switchlog.Journal) { j.Stage = switchlog.StageStart }, switchlog.CodeNotRecorded},
 		"at a later stage":    {func(j *switchlog.Journal) { j.Stage = "polish" }, switchlog.CodeNotRecorded},
 		"of a later kind":     {func(j *switchlog.Journal) { j.Kind = "sideways" }, switchlog.CodeNotRecorded},
-		"without a set":       {func(j *switchlog.Journal) { j.Set = "" }, switchlog.CodeNotRecorded},
+		"an install's new warden": {func(j *switchlog.Journal) {
+			byInstall(j)
+			j.Kind, j.Stage = switchlog.KindRolling, switchlog.StageWarden
+		}, switchlog.CodeNotRecorded},
+		"without a set": {func(j *switchlog.Journal) { j.Set = "" }, switchlog.CodeNotRecorded},
 		"a set that is not there, to be put back": {func(j *switchlog.Journal) { j.Kind = switchlog.KindRestore },
 			switchlog.CodeNotRecorded},
 		"no such version":                  {func(j *switchlog.Journal) { j.To = "0.7.0" }, switchlog.CodeFileRefused},
@@ -351,7 +356,7 @@ func TestTheEndOfAServiceIsKeptForTheNextWarden(t *testing.T) {
 		if err := putFile(end, ""); err != nil {
 			t.Fatal(err)
 		}
-		waitStateFile(t, l, "the end of the service", func(st State) bool {
+		waitStateFile(t, l, "the end of the service", func(st statefile.State) bool {
 			return len(st.PendingRecords) == 1 && st.PendingRecords[0].Detail == "a exit 3"
 		})
 		h.clk.Advance(ipc.StopGrace) // the warden is killed

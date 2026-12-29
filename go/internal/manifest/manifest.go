@@ -228,6 +228,17 @@ func (m *Manifest) Command(name string) (Command, bool) {
 	return Command{}, false
 }
 
+// Actions are the commands that Claude may be let run.
+func (m *Manifest) Actions() []Command {
+	var out []Command
+	for _, c := range m.Commands {
+		if c.Kind == Action && c.Disabled == "" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // Setting finds a setting by its key.
 func (m *Manifest) Setting(key string) (Setting, bool) {
 	for _, s := range m.Settings {
@@ -245,6 +256,9 @@ type ManifestError struct {
 	// that nothing of the extension may be run, also not what was kept of it
 	// from before it had that number.
 	Rests bool
+	// Whole is the manifest where nothing is wrong with it but that it asks for something
+	// that this nestbox does not run yet; nil otherwise.
+	Whole *Manifest
 }
 
 func (e *ManifestError) Error() string { return strings.Join(e.Problems, "; ") }

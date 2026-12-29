@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/proc"
 	"nestbox/internal/releases"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/program"
 	"nestbox/internal/setup/stageclock"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
@@ -82,6 +83,8 @@ const (
 // Codes of a refused check, beside those of the journal.
 const (
 	codeDataTooNew = "data_too_new"
+	codeUnknownRun = "unknown_run"
+	codeNoManager  = "no_service_manager"
 	codeDataTooOld = "data_too_old"
 )
 
@@ -104,7 +107,7 @@ func (st *state) standing() standing {
 	}
 	s := standing{link: link, version: st.versionOf(link)}
 	if s.version == st.cfg.Version {
-		s.same, _ = sameContent(st.cfg.Self, link)
+		s.same, _ = program.SameContent(st.cfg.Self, link)
 	}
 	return s
 }
@@ -375,7 +378,7 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 	// A running warden's sweep deletes the versions that nothing names, and
 	// works under this lock: it never comes between the program and the
 	// journal that names it.
-	release, err := st.lockVersions(ctx)
+	release, err := st.program().LockVersions(ctx)
 	if st.all.Pressed() {
 		if err == nil {
 			release()
@@ -400,7 +403,7 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 	st.say(switchlog.StageFetch, st.cfg.Version)
 	now := st.cfg.Clock.Now()
 	id := switchlog.NewID(now, st.cfg.Version)
-	if err := errors.Join(st.keepBefore(id), st.place()); err != nil {
+	if err := errors.Join(st.program().KeepBefore(id), st.program().Place()); err != nil {
 		st.putBefore(st.cfg.Version)
 		code := ""
 		if errors.Is(err, syscall.ENOSPC) {
@@ -493,12 +496,7 @@ func (st *state) checkHost(ctx context.Context) (kind string, err error) {
 	kind = switchlog.KindRolling
 	switch forms.State {
 	case DataTooNew:
-		who := "a later nestbox"
-		if forms.By != "" {
-			who = "nestbox " + forms.By
-		}
-		return "", st.refusal(switchlog.StageCheck, codeDataTooNew, fmt.Errorf("the stored data was written by %s in a later form than nestbox %s reads%s",
-			who, st.cfg.Version, formsWords(forms.Forms)))
+		return "", st.dataTooNew(forms)
 	case DataTooOld:
 		if forms.Why != "" {
 			return "", st.refusal(switchlog.StageCheck, codeDataTooOld, errors.New(forms.Why))
@@ -524,6 +522,16 @@ func (st *state) checkHost(ctx context.Context) (kind string, err error) {
 		}
 	}
 	return kind, nil
+}
+
+// dataTooNew refuses data that was written in a later form than this version reads.
+func (st *state) dataTooNew(forms DataForms) error {
+	who := "a later nestbox"
+	if forms.By != "" {
+		who = "nestbox " + forms.By
+	}
+	return st.refusal(switchlog.StageCheck, codeDataTooNew, fmt.Errorf("the stored data was written by %s in a later form than nestbox %s reads%s",
+		who, st.cfg.Version, formsWords(forms.Forms)))
 }
 
 // formsWords names the forms that do not fit: " (database 3, it reads 2)".
@@ -747,14 +755,14 @@ func (st *state) drive(ctx context.Context, j *switchlog.Journal) error {
 			return st.goBack(ctx, j, switchlog.CodeNotRecorded, fmt.Errorf("the journal of the switch could not be written: %w", err))
 		}
 	}
-	release, err := st.lockVersions(ctx)
+	release, err := st.program().LockVersions(ctx)
 	if err != nil {
 		return st.goBack(ctx, j, "", err)
 	}
 	// A warden of a version that does not read the journal may have swept the
 	// program away.
 	if !fileExists(st.cfg.Layout.NestboxExe(j.To)) && j.To == st.cfg.Version {
-		err = st.place()
+		err = st.program().Place()
 	}
 	if err == nil {
 		_, err = st.stopService(ctx)
@@ -777,11 +785,11 @@ func (st *state) drive(ctx context.Context, j *switchlog.Journal) error {
 			return st.goBack(ctx, j, switchlog.CodeNotRecorded, err)
 		}
 	}
-	if err := st.moveLinks(j.To); err != nil {
+	if err := st.program().MoveLinks(j.To); err != nil {
 		return st.goBack(ctx, j, "", err)
 	}
 	// The version is in place: from here on nothing is put back.
-	st.dropBefore(j.To)
+	st.program().DropBefore(j.To)
 	j.Driver = nil
 	if err := st.record(j); err != nil {
 		// A keeper waits for a driver that still runs, so this process ends.
@@ -1078,7 +1086,7 @@ func (st *state) names(j *switchlog.Journal) bool {
 func (st *state) ended(j *switchlog.Journal) error {
 	r := j.Result
 	if r.Outcome == switchlog.OutcomeDone {
-		st.dropBefore(j.To)
+		st.program().DropBefore(j.To)
 		return nil
 	}
 	reason := r.Detail
@@ -1088,7 +1096,7 @@ func (st *state) ended(j *switchlog.Journal) error {
 	e := &outcome.SwitchError{From: j.From, To: j.To, Stage: r.Stage, Code: r.Code, Reason: reason, Log: st.switchLog()}
 	if r.Outcome == switchlog.OutcomeFailed && st.names(j) {
 		e.InPlace = true
-		st.dropBefore(j.To)
+		st.program().DropBefore(j.To)
 		return e
 	}
 	e.Runs = st.runs()

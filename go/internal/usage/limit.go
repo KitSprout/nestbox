@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/logx"
 	"nestbox/internal/store"
 )
@@ -21,8 +22,8 @@ const used = 100
 // up. One of a model alone keeps no session from working with another. Where several are,
 // the account can go on once all of them are reset, which is not known where one does not
 // say when.
-func metBy(r reading) core.UsageLimit {
-	var l core.UsageLimit
+func metBy(r reading) records.UsageLimit {
+	var l records.UsageLimit
 	open := false
 	for _, q := range r.Quotas {
 		if q.Scope != "" || q.Percent == nil || *q.Percent < used {
@@ -51,7 +52,7 @@ func (m *Module) noteLimit(r reading) {
 		return
 	}
 	if m.limits == nil {
-		m.limits = map[string]core.UsageLimit{}
+		m.limits = map[string]records.UsageLimit{}
 	}
 	account := strings.ToLower(r.Account)
 	was, l := m.limits[account], metBy(r)
@@ -84,16 +85,16 @@ func (m *Module) loadLimits(tx *store.Tx) error {
 }
 
 // limit is the reader of the limit of the account in use.
-func (m *Module) limit(tx *store.Tx) core.UsageLimit {
+func (m *Module) limit(tx *store.Tx) records.UsageLimit {
 	if len(m.limits) == 0 {
-		return core.UsageLimit{}
+		return records.UsageLimit{}
 	}
 	shown, err := m.ofAccountInUse(tx)
 	if err != nil {
 		m.c.Log().WarnErr("usage.account", logx.Code(err, "db_read"), "whose a usage limit is could not be told")
-		return core.UsageLimit{}
+		return records.UsageLimit{}
 	}
-	var out core.UsageLimit
+	var out records.UsageLimit
 	for account, l := range m.limits {
 		if l.Met && shown(account) && (l.Reset.IsZero() || l.Reset.After(m.c.Now())) && l.Since.After(out.Since) {
 			out = l

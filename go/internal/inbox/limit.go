@@ -6,6 +6,7 @@ import (
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/turns"
 	"nestbox/internal/inbox/plan"
 )
@@ -18,7 +19,7 @@ import (
 // is over with the first turn, begun since, that ends well: the figures can be used up and
 // the work go on all the same. A session's own holds beside that, since a limit can be
 // that of the model it works with.
-func limitsMet(read core.UsageLimit, sessions []core.SessionRecord, inUse func(organization string) bool) (account plan.Limit, own map[string]plan.Limit) {
+func limitsMet(read records.UsageLimit, sessions []records.SessionRecord, inUse func(organization string) bool) (account plan.Limit, own map[string]plan.Limit) {
 	var well time.Time // when the last turn that ended well began
 	met := plan.Limit{}
 	own = map[string]plan.Limit{}
@@ -67,7 +68,7 @@ const (
 
 // able is what is known of a version's capability, as a plan takes it.
 func able(c core.Core, version, capability string) plan.Ability {
-	f, _ := core.Capability(c, version, capability)
+	f, _ := records.Capability(c, version, capability)
 	return plan.Ability{No: f.Result == claudecheck.No, Tried: f.Tried}
 }
 
@@ -79,7 +80,7 @@ func try(c core.Core, version string, kind plan.Kind) bool {
 		names = append(names, capQuestion)
 	}
 	for _, name := range names {
-		if f, _ := core.Capability(c, version, name); f.Result == claudecheck.No && f.Try != nil && !f.Try() {
+		if f, _ := records.Capability(c, version, name); f.Result == claudecheck.No && f.Try != nil && !f.Try() {
 			return false
 		}
 	}

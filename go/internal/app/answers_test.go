@@ -33,7 +33,7 @@ func (c cannedReply) Call(api.Request) (api.Response, error) {
 func answerOf(t *testing.T, reply []byte, args ...string) []byte {
 	t.Helper()
 	var out, errOut strings.Builder
-	code := cli.Run(cli.Env{Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut,
+	code := cli.Run(cli.Env{Version: "1.0.0", Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut,
 		Clock: clock.Real(), Host: func() string { return "studio" }}, args)
 	if code != 0 {
 		t.Fatalf("nestbox %s: exit %d\n%s%s", strings.Join(args, " "), code, out.String(), errOut.String())
@@ -129,6 +129,12 @@ func TestEveryCommandOfAChangeAnswersWithTheChangeAsItIsShown(t *testing.T) {
 			if !c.OfChange() || c.Op == "" {
 				continue
 			}
+			if c.Name == "extensions update" { // as many changes as there is something new for, or none
+				if c.JSON != nil {
+					t.Error("nestbox extensions update: one form for several changes")
+				}
+				continue
+			}
 			n++
 			answer, err := c.Public(given, "studio", decl.Pick{}, 0)
 			if err != nil {
@@ -188,12 +194,12 @@ func TestTheStatusNamesAsNotReadOnlyWhatItHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for fields, want := range map[string]string{
-		"events,summary":               `{"schema":3,"host":"studio","summary":"online","not_read":["events"],"events":null}`,
-		"not_read":                     `{"schema":3,"host":"studio","not_read":[]}`,
-		"keeper.state":                 `{"schema":3,"host":"studio","keeper":{"state":"unknown","not_read":["state"]},"not_read":[]}`,
-		"summary":                      `{"schema":3,"host":"studio","summary":"online","not_read":[]}`,
-		"folders.folder":               `{"schema":3,"host":"studio","not_read":[],"folders":[{"folder":"unknown","not_read":[]}]}`,
-		"unread_messages.count,limits": `{"schema":3,"host":"studio","unread_messages":null,"not_read":["unread_messages"],"limits":[{"name":"no_active_notification","text":"nestbox has no channel of its own."}]}`,
+		"events,summary":         `{"schema":3,"host":"studio","summary":"online","not_read":["events"],"events":null}`,
+		"not_read":               `{"schema":3,"host":"studio","not_read":[]}`,
+		"keeper.state":           `{"schema":3,"host":"studio","keeper":{"state":"unknown","not_read":["state"]},"not_read":[]}`,
+		"summary":                `{"schema":3,"host":"studio","summary":"online","not_read":[]}`,
+		"folders.folder":         `{"schema":3,"host":"studio","not_read":[],"folders":[{"folder":"unknown","not_read":[]}]}`,
+		"inbox.unclaimed,limits": `{"schema":3,"host":"studio","inbox":{"unclaimed":null,"not_read":["unclaimed"]},"not_read":[],"limits":[{"name":"no_active_notification","text":"nestbox has no channel of its own."}]}`,
 	} {
 		if got := strings.TrimSpace(string(answerOf(t, reply, "status", "--json", "--fields", fields))); got != want {
 			t.Errorf("--fields %s:\n%s\nwant\n%s", fields, got, want)
@@ -292,7 +298,7 @@ func checkText(t *testing.T, c decl.Command, file string, reply []byte) {
 	time.Local = time.UTC
 	defer func() { time.Local = local }()
 	var out, errOut strings.Builder
-	code := cli.Run(cli.Env{Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out,
+	code := cli.Run(cli.Env{Version: "1.0.0", Decls: Declarations(), Client: coretest.Wire(Declarations(), cannedReply(reply)), Stdin: strings.NewReader(""), Stdout: &out,
 		Stderr: &errOut, Clock: clocktest.New(coretest.Start), Terminal: true, Zone: time.UTC, Host: func() string { return "studio" }}, args)
 	got := out.String()
 	if errOut.Len() > 0 {

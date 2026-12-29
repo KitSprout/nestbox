@@ -84,7 +84,7 @@ func (k *keeper) settleSwitch() {
 	// The attempt under way is this one where the process was handed on; else
 	// it has ended.
 	goesOn := mine && holder == switchlog.Own && openAttempt(j)
-	if handedOver && !goesOn && openAttempt(j) {
+	if (handedOver || j.Stage == switchlog.StageWarden) && !goesOn && openAttempt(j) {
 		k.noteFailure(switchlog.CodeCutOff, "the new version ended or was cut off before it had started")
 	}
 	switch {
@@ -174,8 +174,9 @@ func (k *keeper) settleFoundDone() {
 }
 
 // goOn carries a switch on from its stage at a keeper's start, where no service
-// and no warden runs: from `keeper` on, and in the stages of a rolling update,
-// that is to hand the process on at once.
+// and no warden runs: from `services` on, that is to hand the process on at
+// once. Services that run all the same, since the journal could not be read
+// until now, are waited for as before the cut.
 func (k *keeper) goOn(holder switchlog.Holder) {
 	s := k.sw.now
 	restore := s.j.Kind == switchlog.KindRestore
@@ -188,7 +189,15 @@ func (k *keeper) goOn(holder switchlog.Holder) {
 			k.returnHere(notStarted(s.j))
 			return
 		}
-		stage = switchlog.StageKeeper
+		switch {
+		case stage == switchlog.StageWarden:
+			k.armWardenWait()
+		case len(k.sups) > 0 && (stage == switchlog.StageServices || stage == switchlog.StageKeeper && s.j.Caller == switchlog.CallerAutomatic):
+			k.toServices()
+			return
+		default:
+			stage = switchlog.StageKeeper
+		}
 	default: // of a later version, which alone knows how to go on
 		k.cutOff()
 		return
@@ -268,6 +277,11 @@ func (k *keeper) startNewWarden() {
 		k.startFailed(fmt.Errorf("the warden could not be started: %w", err))
 		return
 	}
+	k.awaitHello()
+}
+
+// awaitHello bounds the wait for the hello of the new version's warden.
+func (k *keeper) awaitHello() {
 	d := scaled(wardenHelloTimeout, k.cfg.TimerScale)
 	k.sw.wait.set(k.clk, d, func() { k.startFailed(fmt.Errorf("the warden said no hello within %s", wardenHelloTimeout)) })
 }
@@ -282,6 +296,8 @@ func (k *keeper) startWardenEnded(err error) {
 	case s.hello && k.up.askedEnd:
 		s.log.Info("warden.asked_end", "The warden ended by its own request; it starts again at once.")
 		k.startNewWarden()
+	case s.hello && s.passed:
+		k.startFailed(endedInTrial(s.j, err))
 	case s.hello:
 		k.startFailed(fmt.Errorf("the warden ended before the first service was online: %s", exitErrText(err)))
 	default:
@@ -293,21 +309,23 @@ func (k *keeper) startWardenEnded(err error) {
 // its hello: what it asks for is refused until then.
 func (k *keeper) switchUnproven() bool {
 	s := k.sw.now
-	return s != nil && s.j.Stage == switchlog.StageStart && !s.hello
+	return s != nil && !s.hello && (s.j.Stage == switchlog.StageStart || s.j.Stage == switchlog.StageWarden && s.fresh)
 }
 
-// switchHello says whether a hello counts: during the start check only one of
-// the new version's warden does.
+// switchHello says whether a hello counts: during the start check, and in the
+// stage `warden`, only one of the new version's warden does, and not once that
+// is being ended.
 func (k *keeper) switchHello(m ipc.Message) bool {
-	if !k.switchUnproven() || m.Program == "warden" && m.Version == k.sw.now.j.To {
+	if !k.switchUnproven() || k.sw.now.next == nil && m.Program == "warden" && m.Version == k.sw.now.j.To {
 		return true
 	}
 	k.sw.now.log.Warn("switch.hello", "hello_not_counted", "A hello during the start check is not counted.", "program", m.Program, "hello_version", m.Version)
 	return false
 }
 
-// greeted follows a hello that counts: the warden is told of the switch, and in
-// the start check its second step has passed, for an install the last.
+// greeted follows a hello that counts: the warden is told of the switch, and the
+// new version's has proved itself in the stage `warden`; in the start check its
+// second step has passed, for an install the last.
 func (k *keeper) greeted() {
 	k.helloSeen = true
 	if !k.switchUnproven() {
@@ -318,28 +336,41 @@ func (k *keeper) greeted() {
 	s.hello = true
 	k.sw.wait.clear()
 	s.log.Info("switch.hello", "The new version's warden said its hello.")
+	if s.j.Stage == switchlog.StageWarden {
+		k.newWardenGreeted()
+		return
+	}
 	if s.j.Caller == switchlog.CallerInstall {
 		k.finishSwitch()
 		return
 	}
 	k.tellSwitch()
+	if s.passed {
+		k.awaitHealth()
+		return
+	}
 	k.sw.wait.set(k.clk, scaled(switchCanaryWithin, k.cfg.TimerScale), func() {
 		k.startFailed(fmt.Errorf("the warden did not say within %s how the first service did", switchCanaryWithin))
 	})
 }
 
-// onSwitchCanary handles `switch_canary`, the last step of the start check: how
-// the first service on the new version did, as the warden judged it.
+// onSwitchCanary handles `switch_canary`: how the first service on the new
+// version did, as the warden judged it. It is the last step of the start check;
+// in the stage `services` the switch goes on by switch_proceed alone.
 func (k *keeper) onSwitchCanary(m ipc.Message, ack func(error)) {
 	s := k.sw.now
-	if s == nil || s.j.Stage != switchlog.StageStart || !s.hello || m.Canary == nil {
+	inServices := k.inServices()
+	if s == nil || m.Canary == nil || !inServices && (s.j.Stage != switchlog.StageStart || !s.hello || s.passed) {
 		ack(logx.Code(errors.New("no switch of versions waits for how a first service did"), ipc.CodeNoCanaryAwaited))
 		return
 	}
-	ack(nil)
 	c := m.Canary
 	k.sw.wait.clear()
 	s.j.Canary = &switchlog.Canary{Folder: c.Folder, OK: c.OK, ClaudeOK: c.ClaudeOK, Reason: c.Reason}
+	if inServices {
+		k.noteJournal("How the first service did could not be written into the journal yet.")
+	}
+	ack(nil)
 	s.log.Info("switch.canary", "The warden judged the first service on the new version.", "service", c.Folder, "ok", c.OK, "reason", c.Reason)
 	if !c.OK {
 		detail := "the first service did not come online"
@@ -352,7 +383,11 @@ func (k *keeper) onSwitchCanary(m ipc.Message, ack func(error)) {
 		k.startFailed(errors.New(detail))
 		return
 	}
-	k.finishSwitch()
+	if inServices {
+		k.tellSwitch()
+		return
+	}
+	k.startPassed()
 }
 
 // startAgain makes the next attempt of an automatic update whose start failed:

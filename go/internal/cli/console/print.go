@@ -30,6 +30,17 @@ func (r *Run) Prose() *textfmt.Out {
 // Say prints a line of the command's own words.
 func (r *Run) Say(format string, a ...any) { r.Prose().Line(0, 0, fmt.Sprintf(format, a...)) }
 
+// State prints the statement of a change, its empty lines too.
+func (r *Run) State(statement string) {
+	for _, l := range strings.Split(strings.TrimRight(statement, "\n"), "\n") {
+		if l == "" {
+			r.Prose().Blank()
+			continue
+		}
+		r.Prose().Line(0, 2, l)
+	}
+}
+
 // Usage reports a command line that cannot be run as written: its error
 // line says what is wrong, and its one Usage: line, the form of the command
 // (or of every command when none was found), is what to do.
@@ -225,4 +236,18 @@ func (r *Run) EmitJSON(v any) int {
 	}
 	fmt.Fprintf(r.Env.Stdout, "%s\n", b)
 	return api.ExitOK
+}
+
+// Changed prints the JSON of a command that made or answered a change: the change as
+// the warden's last reply about it has it, in the form of nestbox changes show, with
+// the line that a person reads.
+func (r *Run) Changed(line string, reply json.RawMessage) int {
+	if r.Cmd.JSON == nil {
+		return r.EmitResult(line, reply)
+	}
+	m := map[string]json.RawMessage{}
+	_ = json.Unmarshal(reply, &m)
+	m["message"], _ = json.Marshal(line)
+	b, _ := json.Marshal(m)
+	return r.Answer(r.Cmd, b)
 }

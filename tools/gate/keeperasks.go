@@ -44,7 +44,8 @@ var defaultKeeperAsks = []keeperAsk{
 // toKeeper are the types of the messages that ask the keeper for something, by their
 // constants in ipc.
 var toKeeper = set("TypeSetState", "TypeStart", "TypeStop", "TypeRestart", "TypeGetOutput", "TypeHealth", "TypeLogDebug",
-	"TypeUpgradeWarden", "TypeUpgradeKeeper", "TypeWardenEnding", "TypeSwitch", "TypeSwitchCanary", "TypeChannelIn")
+	"TypeUpgradeWarden", "TypeUpgradeKeeper", "TypeWardenEnding", "TypeSwitch", "TypeSwitchCanary", "TypeSwitchProceed",
+	"TypeChannelIn")
 
 // fromKeeper are those of the messages that ask it for nothing: its own, and the hello
 // that both sides say. A type of ipc that is in neither list fails, so that a new one is
@@ -76,13 +77,13 @@ var keeperWays = map[string]string{
 	"core/serverholder.Servers.SpecOf":  "service facts",
 	"layout.Layout.KeeperFile":          "its file",
 	"layout.Layout.KeeperState":         "its file",
-	"keeper.ReadState":                  "its file",
-	"keeper.ReadStateOf":                "its file",
-	"keeper.ReadSpecs":                  "its file",
+	"keeper/statefile.Read":             "its file",
+	"keeper/statefile.ReadOf":           "its file",
+	"keeper/statefile.ReadSpecs":        "its file",
 }
 
 // The packages that are no askers: the keeper, and those that these ways are of.
-var notAsked = set("keeper", "ipc", "core/facts")
+var notAsked = set("keeper", "keeper/statefile", "ipc", "core/facts")
 
 // asksOf notes in found what the package asks of the keeper, each with the place where
 // it first does, and returns the messages whose type cannot be read.

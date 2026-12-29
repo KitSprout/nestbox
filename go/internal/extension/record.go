@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
@@ -82,6 +81,9 @@ type Row struct {
 	// spec which the keeper has of its background service was built from.
 	Revision  int64 `json:"revision"`
 	BuiltFrom int64 `json:"built_from,omitempty"`
+	// Credential is the hash of the credential by which the extension proves who it is,
+	// whatever it asks for; "" while it has none (Known).
+	Credential string `json:"-"`
 	// Failure is why the last item was not taken; "" when it was.
 	Failure string `json:"failure,omitempty"`
 	// Unread is why the record that an earlier version kept of it could not be read:
@@ -90,6 +92,8 @@ type Row struct {
 	// Unsettled is where the folders of its data were left by a change that was cut off
 	// under an earlier version, until that is settled (Settling).
 	Unsettled string `json:"unsettled,omitempty"`
+	// Moving notes a move of its data while it lasts (BeginMove).
+	Moving string `json:"moving,omitempty"`
 	// Manifest is its manifest as it was last taken up, by an add, a set or an update.
 	Manifest string `json:"-"`
 }
@@ -125,7 +129,13 @@ type Installed struct {
 	// before: its manifest is of another number than interface 1 and cannot be
 	// used, or asks for something that this nestbox does not run yet.
 	Rests bool
-	lay   layout.Layout
+	// Asks is its manifest while it rests for what this nestbox does not run yet: what its
+	// program asks of nestbox is answered by it.
+	Asks *manifest.Manifest
+	lay  layout.Layout
+	// secrets, when not nil, are the secret settings that have a value: for one that
+	// is not looked at on the disk.
+	secrets map[string]bool
 }
 
 // Docs is where the extension's documentation is: an address, or the full
@@ -140,8 +150,38 @@ func (x *Installed) Docs() string {
 	return x.Manifest.Docs
 }
 
+// Told is an extension that the warden tells of, for whoever shows its menu: with the
+// row r, the text of its manifest, "" for none, and the secret settings that have a
+// value. No file of it is looked at.
+func Told(home, version, name string, r Row, text string, secrets []string) *Installed {
+	x := &Installed{Name: name, Record: r.Record, Revision: r.Revision, Failure: r.Failure, lay: layout.Layout{Home: home}, secrets: map[string]bool{}}
+	for _, k := range secrets {
+		x.secrets[k] = true
+	}
+	if m, err := manifest.Parse([]byte(text), version); err == nil && text != "" {
+		x.Manifest = m
+	}
+	return x
+}
+
+// HeldSecrets are the secret settings of the extension that have a value, by their keys.
+func (x *Installed) HeldSecrets() []string {
+	var out []string
+	if x.Manifest != nil {
+		for _, s := range x.Manifest.Settings {
+			if _, ok := x.Value(s); ok && s.Secret {
+				out = append(out, s.Key)
+			}
+		}
+	}
+	return out
+}
+
 // ErrNotInstalled says no extension has the name.
 var ErrNotInstalled = errors.New("no extension has this name")
+
+// ErrChanged says the extension was changed by another command meanwhile.
+var ErrChanged = errors.New("it was changed by another command meanwhile; try again")
 
 // Look is the extension name of the row r, with its manifest and code as they are now.
 // One that is broken has its Problem.
@@ -170,7 +210,9 @@ func (x *Installed) look(h manifest.Host) {
 	m, err := manifest.Load(x.Dir, h)
 	if err != nil {
 		var me *manifest.ManifestError
-		x.Problem, x.Rests = err.Error(), errors.As(err, &me) && me.Rests
+		if x.Problem = err.Error(); errors.As(err, &me) {
+			x.Rests, x.Asks = me.Rests, me.Whole
+		}
 		return
 	}
 	x.Manifest = m
@@ -257,6 +299,9 @@ func (x *Installed) State(h manifest.Host) (state, reason string) {
 // takes counts as none. A secret's is the path of the file that holds it,
 // false while the file is missing or empty.
 func (x *Installed) Value(s manifest.Setting) (string, bool) {
+	if s.Secret && x.secrets != nil {
+		return KeptSecret, x.secrets[s.Key]
+	}
 	if s.Secret {
 		path := x.SecretFile(s.Key)
 		info, err := os.Stat(path)
@@ -290,32 +335,3 @@ func (x *Installed) SecretFile(key string) string {
 // KeptSecret stands, among the values given, for a secret that keeps the
 // value it has.
 const KeptSecret = "\x00kept"
-
-// SaveSecrets writes the secrets among settings, the values given by key,
-// each to a file of its own that only the user can read, and gives the
-// other values. A secret not given, or given as KeptSecret, is not touched.
-func SaveSecrets(lay layout.Layout, name string, m *manifest.Manifest, settings map[string]string) (map[string]string, error) {
-	out := map[string]string{}
-	for k, v := range settings {
-		out[k] = v
-	}
-	dir := lay.ExtensionSecrets(name)
-	for _, s := range m.Settings {
-		if !s.Secret {
-			continue
-		}
-		v, given := out[s.Key]
-		delete(out, s.Key)
-		path := filepath.Join(dir, s.Key)
-		if !given || v == KeptSecret {
-			continue
-		}
-		if err := fsx.EnsureDir(dir); err != nil {
-			return nil, err
-		}
-		if err := fsx.WriteFile(path, []byte(v), layout.FileMode); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
-}
