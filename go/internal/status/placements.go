@@ -32,10 +32,10 @@ var placements = map[string]map[string]Placement{
 
 		"observed_at": PlaceFullOnly, "not_read": PlaceFullOnly, "limits": PlaceFullOnly, "keeper.since": PlaceFullOnly,
 		"nestbox.switch": PlaceFullOnly, "nestbox.outcome": PlaceFullOnly, "nestbox.reason": PlaceFullOnly, "nestbox.detail": PlaceFullOnly,
-		"nestbox.available": PlaceFullOnly, "nestbox.mode": PlaceFullOnly, "nestbox.last_check_at": PlaceFullOnly, "nestbox.check_failed_since": PlaceFullOnly,
+		"nestbox.available": PlaceFullOnly, "nestbox.mode": PlaceFullOnly, "nestbox.last_check_at": PlaceFullOnly, "nestbox.last_try": PlaceFullOnly, "nestbox.check_failed_since": PlaceFullOnly,
 		"nestbox.last_switch": PlaceFullOnly, "nestbox.updated_by": PlaceFullOnly, "nestbox.folders_on_other_version": PlaceFullOnly,
 		"claude_code.outcome": PlaceFullOnly, "claude_code.reason": PlaceFullOnly, "claude_code.detail": PlaceFullOnly, "claude_code.available": PlaceFullOnly,
-		"claude_code.mode": PlaceFullOnly, "claude_code.last_check_at": PlaceFullOnly, "claude_code.check_failed_since": PlaceFullOnly,
+		"claude_code.mode": PlaceFullOnly, "claude_code.last_check_at": PlaceFullOnly, "claude_code.last_try": PlaceFullOnly, "claude_code.check_failed_since": PlaceFullOnly,
 		"claude_code.last_switch": PlaceFullOnly, "claude_code.channel": PlaceFullOnly, "claude_code.missing": PlaceFullOnly,
 		"inbox.unread": PlaceFullOnly, "inbox.unclaimed_by_reason": PlaceFullOnly, "inbox.unread_per_target": PlaceFullOnly, "inbox.items_without_session": PlaceFullOnly,
 		"inbox.new_sessions": PlaceFullOnly, "inbox.entry_sender_only": PlaceFullOnly, "inbox.blocked": PlaceFullOnly,

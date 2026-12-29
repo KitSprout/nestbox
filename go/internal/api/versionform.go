@@ -40,6 +40,7 @@ type KindVersions struct {
 	LastCheckAt      string          `json:"last_check_at" doc:"when it last checked for a new version; null before the first time" is:"time or empty"`
 	CheckFailedSince string          `json:"check_failed_since" doc:"since when every check has failed; null when the last one succeeded" is:"time or empty"`
 	LastSwitch       *LastSwitch     `json:"last_switch" doc:"the last switch to another version, once it had ended; null when none is known"`
+	LastTry          string          `json:"last_try" doc:"how an update that was asked for ended before its switch began; null when none did since the last switch" is:"text or null"`
 	NotRead          []string        `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 }
 
@@ -89,10 +90,7 @@ type Missing struct {
 	Instead    string `json:"instead" doc:"what holds without it"`
 }
 
-// Standing is how the versions stand, for their text.
-func (k *KindVersions) Standing() Standing { return k.StandingOf("") }
-
-// StandingOf is Standing where inUse is the version in use, which what
+// StandingOf is how the versions stand, for their text. inUse is the version in use, which what
 // stands against a version is about where none is available.
 func (k *KindVersions) StandingOf(inUse string) Standing {
 	s := Standing{Outcome: k.Outcome, Reason: k.Reason, Detail: k.Detail, Version: k.Available}
@@ -105,7 +103,7 @@ func (k *KindVersions) StandingOf(inUse string) Standing {
 	return s
 }
 
-// UpdateResult is the answer of nestbox update run --json: how the update it asked for
+// UpdateResult is the answer of nestbox update --json: how the update it asked for
 // ended.
 type UpdateResult struct {
 	Message    string            `json:"message" doc:"the result as a person reads it"`

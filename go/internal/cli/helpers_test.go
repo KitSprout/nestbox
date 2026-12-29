@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -81,7 +82,7 @@ type warden struct {
 func newWarden(t *testing.T) *warden {
 	t.Helper()
 	s := coretest.NewSample()
-	h := coretest.New(t, coretest.Options{}, s)
+	h := coretest.New(t, coretest.Options{}, s, updating)
 	w := &warden{t: t, h: h, sample: s, lose: map[string]int{}, skip: map[string]int{}}
 	w.caller = func(tty bool, op string, args any) api.Response { return h.Call(coretest.Terminal(), tty, op, args) }
 	return w
@@ -197,3 +198,19 @@ func (w *warden) stateOf(id string) string {
 	w.h.Decode(w.h.Call(coretest.Terminal(), false, "changes_status", map[string]string{"id": id}), &s)
 	return s.State
 }
+
+// updating is the command update as the program declares it, with nothing behind it.
+var updating = coretest.Declaring{Module: "updating", Answers: map[string]any{"update_run": map[string]string{"text": "Nothing to check."}}, Decls: func(d *decl.Decl) {
+	d.Op(decl.Op{Name: "update_run", Kind: decl.Action, Unattended: true, Args: struct{}{}, Reply: struct{}{}, Doc: "Update."})
+	d.Noun("update", "Updating.")
+	d.Command(decl.Command{Name: "update", JSON: api.UpdateResult{}, Schema: 4, TextOfReply: true, NoFields: true, Brief: "update", Help: "Update.",
+		Synopsis: "nestbox update", Kind: decl.CommandAction, Op: "update_run", Group: "update", Examples: []decl.Example{{Line: "nestbox update", Doc: "Update."}},
+		Render: func(reply json.RawMessage, out decl.Out) error {
+			var r struct {
+				Text string `json:"text"`
+			}
+			err := json.Unmarshal(reply, &r)
+			out.Line(0, 2, r.Text)
+			return err
+		}})
+}}

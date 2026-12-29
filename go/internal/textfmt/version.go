@@ -81,6 +81,9 @@ func kindText(inUse string, k api.KindVersions, out decl.Out, zone *time.Locatio
 		if k.CheckFailedSince != "" {
 			text += "; no check has succeeded since " + timeText(k.CheckFailedSince, zone)
 		}
+		if k.LastTry != "" {
+			text += "; " + k.LastTry
+		}
 		out.Line(2, 4, text)
 	}
 	l := k.LastSwitch

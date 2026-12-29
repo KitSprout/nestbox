@@ -81,7 +81,7 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 	web.PID, docs.PID = os.Getpid(), os.Getppid() // processes that are there
 	timed := 0
 	first := read("the first", ask(web, ""))
-	if n := listedNames(first); slices.Contains(n, "changes_propose") || !slices.Contains(n, "update_run") {
+	if n := listedNames(first); slices.Contains(n, "changes_propose") || !slices.Contains(n, "changes_reject") {
 		t.Errorf("a folder's list: %v", listedNames(first))
 	}
 	inWeb, inDocs := ask(web, first.Mark), ask(docs, read("docs", ask(docs, "")).Mark)
@@ -145,7 +145,7 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 	hand.Dir = "/x/web/sub"
 	call()
 	inside := read("placed", held)
-	if n := listedNames(inside); !slices.Contains(n, "ext_acts_do") || !slices.Contains(n, "update_run") {
+	if n := listedNames(inside); !slices.Contains(n, "ext_acts_do") {
 		t.Errorf("placed in web: %v", n)
 	}
 	held = ask(hand, inside.Mark)
@@ -161,7 +161,7 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 	// A call of nestbox's own tool tells as an extension's does.
 	held = ask(hand, inside.Mark)
 	hand.Dir = "/elsewhere"
-	w.Call(hand, false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: coredecl.ToolCheckUpdate})
+	w.Call(hand, false, coredecl.OpToolCall, coredecl.ToolCallArgs{Name: coredecl.ToolReject})
 	if r := read("gone elsewhere", held); r.Mark != outside.Mark {
 		t.Errorf("gone elsewhere: %v", listedNames(r))
 	}

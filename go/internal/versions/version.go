@@ -48,7 +48,7 @@ func declareVersion(d *decl.Decl) {
 		Details: "The first line is the version of the command itself. While nestbox does not run it is all there is, with the switch that " +
 			"the host's record names.\n\n" +
 			"With `--check` both programs are looked for on their release sites first, also with `update.claude` and `update.nestbox` set to off. " +
-			"It counts as a check, a failed one too; nothing is downloaded, and `nestbox update run` updates."})
+			"It counts as a check, a failed one too; nothing is downloaded, and `nestbox update` updates."})
 }
 
 // version answers the query.

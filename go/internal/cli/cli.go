@@ -339,7 +339,7 @@ func apiProgress(r *console.Run, c console.Command, p console.Parsed) int {
 // location without the warden.
 var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"version":       runVersion,
-	"update run":    updateRun,
+	"update":        updateRun,
 	"install":       runSetup,
 	"uninstall":     runSetup,
 	"autostart on":  runSetup,

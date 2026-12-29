@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"nestbox/internal/api"
 	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
@@ -25,7 +24,7 @@ var KeyChangeExpiry = settings.Duration("changes.expiry", "24h", decl.Host,
 // (decl.Op.Unattended) without a terminal.
 var KeyUnattended = settings.Bool("actions.unattended", false, decl.Host, settings.Confirm(decl.Confirmed),
 	settings.Doc("On: programs on this host may restart a folder, install updates and run a backup without a terminal."),
-	settings.Details("For a scheduled job or a home automation: `nestbox restart` with one folder, `nestbox update run` and "+
+	settings.Details("For a scheduled job or a home automation: `nestbox restart` with one folder, `nestbox update` and "+
 		"`nestbox backup run`, and nothing else. A command that a session runs stays refused, but one it leaves running in "+
 		"the background, whose parent has ended, counts as a program of the host."),
 	settings.Example("true", "Let a scheduled job restart a folder."))
@@ -36,7 +35,7 @@ var (
 	KeyCheckInterval = settings.Duration("update.check_interval", "24h", decl.Host,
 		settings.Confirm(decl.AtOnce), settings.Min(time.Minute),
 		settings.Doc("Time between update checks, of Claude Code and of nestbox."),
-		settings.Details("`nestbox update run` checks at once, whatever the interval."),
+		settings.Details("`nestbox update` checks at once, whatever the interval."),
 		settings.Example("6h", "Check four times a day."))
 	KeyCheckFailedAfter = settings.Duration("update.check_failed_after", "168h", decl.Host,
 		settings.Confirm(decl.AtOnce), settings.Min(time.Minute),
@@ -96,8 +95,6 @@ const (
 	OpList     = "changes_list"
 	OpShow     = "changes_show"
 	OpStatus   = "changes_status"
-	OpUpdate   = "update_show"
-	OpUpdateNw = "update_run"
 	OpToolCall = "tool_call"
 	OpSignal   = "hook_signal"
 	OpQuestion = "hook_confirm"
@@ -105,10 +102,9 @@ const (
 
 // Tool names of the core.
 const (
-	ToolPropose     = "changes_propose"
-	ToolConfirm     = "changes_confirm"
-	ToolReject      = "changes_reject"
-	ToolCheckUpdate = "update_run"
+	ToolPropose = "changes_propose"
+	ToolConfirm = "changes_confirm"
+	ToolReject  = "changes_reject"
 )
 
 // ToolsNamedSince is the first version whose tools have the names of their
@@ -119,7 +115,7 @@ const ToolsNamedSince = "0.5.0"
 // permission rule of the user's can still hold it.
 var FormerTools = map[string]string{
 	"backup_now":        "backup_run",
-	"check_update":      ToolCheckUpdate,
+	"check_update":      "update_run",
 	"propose_change":    ToolPropose,
 	"confirm_change":    ToolConfirm,
 	"reject_change":     ToolReject,
@@ -159,42 +155,6 @@ type ToolCallArgs struct {
 	Args json.RawMessage `json:"args,omitempty"`
 }
 
-// UpdatePart is one module's answer to an update request.
-type UpdatePart struct {
-	Module string `json:"module"`
-	Text   string `json:"text"`
-	// Key and State, when the module has them, are the part's stable
-	// fields: the name it goes by in the JSON form and what it holds.
-	Key   string `json:"key,omitempty"`
-	State any    `json:"state,omitempty"`
-	// Row, when the module has one, is the part as a row of the update
-	// table; the JSON form of the command gives State instead.
-	Row *UpdateRow `json:"row,omitempty"`
-}
-
-// UpdateRow is one program in the update table.
-type UpdateRow struct {
-	Program   string    `json:"program"`
-	Version   string    `json:"version"`
-	Channel   string    `json:"channel,omitempty"`
-	Mode      string    `json:"mode"`
-	LastCheck time.Time `json:"last_check,omitzero"`
-	// State is how its updates stand, a few words.
-	State string `json:"state"`
-}
-
-// UpdateArgs are the options of update_run, for the updates it starts or
-// finds waiting.
-type UpdateArgs struct {
-	Now     bool `json:"now,omitempty"`      // without effect: an update asked for does not wait for idle
-	NoTrial bool `json:"no_trial,omitempty"` // as update.trial 0
-}
-
-// UpdateReply is the answer of version_show and update_run.
-type UpdateReply struct {
-	Parts []UpdatePart `json:"parts"`
-}
-
 var ops = []decl.Op{
 	{Name: OpPropose, Kind: decl.Change, Args: change.ProposeArgs{}, Reply: change.Proposed{},
 		Doc: "Propose a nestbox change, of any kind that a session can ask for."},
@@ -210,10 +170,6 @@ var ops = []decl.Op{
 		Doc: "Show one recorded change."},
 	{Name: OpStatus, Kind: decl.Query, Args: change.StatusArgs{}, Reply: change.StateReply{},
 		Doc: "Read a change's state, as recorded, without asking again."},
-	{Name: OpUpdate, Kind: decl.Query, Args: struct{}{}, Reply: UpdateReply{},
-		Doc: "Show the update state of Claude Code and nestbox as nestbox update prints it."},
-	{Name: OpUpdateNw, Kind: decl.Action, Unattended: true, Args: UpdateArgs{}, Reply: UpdateReply{},
-		Doc: "Check for and start updates of Claude Code and nestbox now."},
 	{Name: OpToolCall, Kind: decl.ToolCall, Args: ToolCallArgs{}, Reply: json.RawMessage{},
 		Doc: "Carry out one call of a session tool."},
 	{Name: OpSignal, Kind: decl.HookRequest, Args: SignalArgs{}, Reply: SignalReply{},
@@ -245,10 +201,6 @@ var tools = []decl.Tool{
 	{Name: ToolReject, Op: OpReject, Command: "changes reject", Confirm: decl.NoConfirm, OwnOnly: true, Group: "changes",
 		Description: "Withdraw or reject a pending nestbox change by its id, outside the entry only one that this session asked for.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
-	{Name: ToolCheckUpdate, Op: OpUpdateNw, Command: "update run", Confirm: decl.NoConfirm, Group: "update",
-		Description: "Check for and start updates of Claude Code and nestbox now; a new version of either is switched to at once, which restarts every " +
-			"service, the asking folder's last, and interrupts turns in progress; results come later in status and events.",
-		Schema: json.RawMessage(`{"type":"object","properties":{}}`)},
 }
 
 var commands = []decl.Command{
@@ -304,45 +256,6 @@ var commands = []decl.Command{
 			"the change it undoes. In an entry session Claude can propose it too, and it always asks you.",
 		Synopsis: "nestbox changes revert <id>", Kind: decl.CommandChange, Op: OpRevert,
 		Group: "changes", Help: "Undo a recorded change by restoring the previous version.", Render: renderJSON},
-	{Name: "update", JSON: UpdateForm{}, Schema: 3, Answer: answerUpdate, TextOfReply: true, Brief: "show versions, channel and update state",
-		Examples: []decl.Example{
-			{Line: "nestbox update", Doc: "See which versions run and when they were last checked."},
-		},
-		Details: "With `update.claude` and `update.nestbox` on auto, a new version is checked for every " +
-			"`update.check_interval`, verified, and taken by itself; a version that fails is rolled back. A nestbox " +
-			"that needs all services stopped is taken only by `nestbox update run` and the tool update_run. Set to off, a program " +
-			"changes only on `nestbox update run` or the tool update_run. The channel, latest or stable, is Claude Code's own setting `autoUpdatesChannel`.\n\n" +
-			"After an update of nestbox every service comes onto the new version by itself once it is idle; " +
-			"until then the folders it still waits for are named here and in `nestbox version`.",
-		Synopsis: "nestbox update", Kind: decl.CommandQuery, Op: OpUpdate, Group: "update",
-		Render: renderJSON, Help: "Show the versions, the channel and the update state of Claude Code and nestbox."},
-	{Name: "update run", JSON: api.UpdateResult{}, Schema: 2, TextOfReply: true, NoFields: true,
-		JSONNote: "It is given once the update has ended, or the command before it, also where the exit code is not 0. An object with `error` stands for a request that nestbox did not take.",
-		Brief:    "check and update Claude Code and nestbox now",
-		Examples: []decl.Example{
-			{Line: "nestbox update run", Doc: "Check both programs now instead of waiting for the next check."},
-		},
-		Details: "The command follows the update to its end: it says each stage of a new nestbox, and of a new Claude Code that " +
-			"comes alone, as it begins and then the result, or that there is no newer one, and how Claude Code stands. Its exit code is 0 " +
-			"when the update is done or nothing was new, and 1 when it failed, went back, was cancelled or a check failed; a release " +
-			"that was refused and a switch that failed are recorded as events too. A new version of either is switched to at once: " +
-			"one folder tries it first, then every service restarts together, that of the folder that asked last, and turns in " +
-			"progress are interrupted. An update that waits for idle folders is finished at once. While a login is renewed, a " +
-			"backup made or the usage read, the update moves no service but one that goes back from a version that failed.\n\n" +
-			"A new nestbox is fetched and checked while everything runs, and the extensions that cannot run on it and the " +
-			"folders at work are named. Until the switch begins Ctrl+C cancels the update, with exit code 1, and a restart of " +
-			"nestbox ends it; after that Ctrl+C ends the command alone. A version that needs all services stopped, as `nestbox " +
-			"update` then says, is never taken by itself, only by this command and the tool update_run. When the switch does not " +
-			"work, the earlier version runs again on its data as it was.\n\n" +
-			"Before the switch the command waits for a login renewal, a backup or a usage reading, and until a new " +
-			"Claude Code is there too, which comes with the same switch. While the switch is under way, " +
-			"`install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions " +
-			"with exit code 4; `uninstall` waits for its end.",
-		Flags: []decl.Flag{{Name: "now", Doc: "without effect: an update asked for waits for no folder"},
-			{Name: "no-trial", Doc: "without effect: an update asked for waits for no trial"}},
-		Synopsis: "nestbox update run [--now] [--no-trial]", Kind: decl.CommandAction, Op: OpUpdateNw, Group: "update",
-		Render: renderUpdateRun, Help: "Check for updates of Claude Code and nestbox and install them now. The Claude Code " +
-			"update mode is the setting update.claude (nestbox settings set update.claude auto|off)."},
 }
 
 // migrations create the core's tables: the recorded changes, the holds and
@@ -496,7 +409,6 @@ var limits = []decl.Limit{
 // keys and limits to d; the core adds its event codes.
 func Declare(d *decl.Decl) {
 	d.Noun("changes", "Changes to settings and folders, and their confirmation.")
-	d.Noun("update", "Versions of Claude Code and nestbox, and updating them.")
 	d.Op(ops...)
 	d.ChangeKind(changeKinds...)
 	d.Tool(tools...)

@@ -60,7 +60,7 @@ func (m *Part) claudeThere() bool {
 // hurried says whether the update that this warden brings the services over for is one by
 // itself that the user has asked to finish at once: every service restarts with the keepers
 // then, and none before but the first.
-func (m *Part) hurried() bool { return m.brings() != nil && m.optsFor(m.c.Version()).Now }
+func (m *Part) hurried() bool { return m.brings() != nil && m.askedFor(m.c.Version()) }
 
 // atOnce says whether the first service is restarted whatever its sessions do.
 func (m *Part) atOnce() bool {

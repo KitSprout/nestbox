@@ -197,10 +197,10 @@ type statusEntry struct {
 
 // verboseFields are the fields that come only with --verbose.
 var verboseFields = []string{
-	"nestbox.outcome", "nestbox.reason", "nestbox.detail", "nestbox.available", "nestbox.mode", "nestbox.last_check_at", "nestbox.check_failed_since",
+	"nestbox.outcome", "nestbox.reason", "nestbox.detail", "nestbox.available", "nestbox.mode", "nestbox.last_check_at", "nestbox.check_failed_since", "nestbox.last_try",
 	"nestbox.last_switch", "nestbox.updated_by", "nestbox.folders_on_other_version",
 	"claude_code.outcome", "claude_code.reason", "claude_code.detail", "claude_code.available", "claude_code.mode", "claude_code.last_check_at",
-	"claude_code.check_failed_since", "claude_code.last_switch", "claude_code.channel", "claude_code.missing",
+	"claude_code.check_failed_since", "claude_code.last_try", "claude_code.last_switch", "claude_code.channel", "claude_code.missing",
 	"keeper.since", "logins.login", "logins.account", "logins.account_changed",
 	"inbox.unread", "inbox.unclaimed_by_reason", "inbox.unread_per_target", "inbox.items_without_session", "inbox.new_sessions", "inbox.entry_sender_only", "inbox.blocked",
 	"extensions.services", "folders.sessions.id", "folders.sessions.title",

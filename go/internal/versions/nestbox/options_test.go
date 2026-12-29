@@ -1,18 +1,22 @@
 package nestbox
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
-	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
+	"nestbox/internal/textfmt"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/items"
 )
 
@@ -25,14 +29,6 @@ func (e *env) binAt(v string) {
 	if err := os.Symlink(e.Layout.NestboxExe(v), e.Layout.Bin()); err != nil {
 		e.T.Fatal(err)
 	}
-}
-
-func (e *env) updateRun(a coredecl.UpdateArgs) {
-	e.T.Helper()
-	if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, a); !r.OK {
-		e.T.Fatalf("update run: %+v", r.Error)
-	}
-	e.Settle()
 }
 
 func TestTheTrialsTimeIsGivenToTheKeeperWithEachTrial(t *testing.T) {
@@ -57,31 +53,53 @@ func TestUpdateRunNowReachesAnUpdateThatAlreadyWaits(t *testing.T) {
 	e.site.Publish("1.1.0", script("1.1.0"))
 	e.busy(true, "a")
 	e.wantProceeds("while a folder is at work", 0)
-	e.updateRun(coredecl.UpdateArgs{Now: true})
+	e.updateNow()
 	e.wantProceeds("asked for at once", 1)
 }
 
-func (e *env) switchText() string {
-	var u coredecl.UpdateReply
-	e.Decode(e.Call(coretest.Terminal(), false, coredecl.OpUpdate, nil), &u)
-	for _, p := range u.Parts {
-		if p.Row != nil {
-			return p.Row.State
+// switchText is how nestbox's updates stand, as nestbox version says it below the version,
+// without the check.
+func (e *env) switchText() string { return e.shownAs()[0] }
+
+// lastSwitch is the line of nestbox version about the last switch, "" for none.
+func (e *env) lastSwitch() string {
+	for _, l := range e.shownAs() {
+		if strings.HasPrefix(l, "last switch: ") {
+			return l
 		}
 	}
 	return ""
 }
 
+// shownAs are the lines below the version.
+func (e *env) shownAs() []string {
+	b, err := json.Marshal(api.VersionForm{Version: e.m.c.Version(), Nestbox: e.m.Versions()})
+	var out bytes.Buffer
+	if err == nil {
+		err = textfmt.Version(b, textfmt.New(&out, textfmt.Plain, 0), time.Local)
+	}
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	var lines []string
+	for _, l := range strings.Split(strings.TrimSpace(out.String()), "\n")[1:] {
+		lines = append(lines, reLastCheck.ReplaceAllString(strings.TrimSpace(l), ""))
+	}
+	return lines
+}
+
+var reLastCheck = regexp.MustCompile(`; (last check|no check has succeeded since) [-0-9]+ [0-9:]+`)
+
 // With bin/nestbox at the new version, a service that still runs the one
-// before is named in the update list, its JSON and the status.
+// before is named by nestbox version, its JSON and the status.
 func TestAServiceStillOnTheEarlierVersionIsNamedUntilItRunsTheNewOne(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{})
 	e.binAt("1.1.0")
 	e.busy(true, "a", core.EntryFolder)
 	e.health("1.1.0", "1.1.0")
-	if got, want := e.switchText(), "another version still runs in a, entry"; got != want {
-		t.Errorf("%q, want %q", got, want)
+	if got := e.shownAs(); !slices.Contains(got, "The service of a still runs 1.0.0.") || !slices.Contains(got, "The service of entry still runs 1.0.0.") {
+		t.Errorf("shown as %q", got)
 	}
 	if u := e.nestboxUpdate(); !slices.Equal(u["other_version_in"].([]string), []string{"a", core.EntryFolder}) {
 		t.Errorf("fields %v", u)
@@ -90,7 +108,7 @@ func TestAServiceStillOnTheEarlierVersionIsNamedUntilItRunsTheNewOne(t *testing.
 		t.Errorf("a's field %v", v)
 	}
 	e.busy(false, "a", core.EntryFolder)
-	if got := e.switchText(); strings.Contains(got, "another version") {
+	if got := strings.Join(e.shownAs(), " "); strings.Contains(got, "still runs") {
 		t.Errorf("once they run it: %q", got)
 	}
 	if u := e.nestboxUpdate(); len(u["other_version_in"].([]string)) != 0 {
@@ -101,14 +119,14 @@ func TestAServiceStillOnTheEarlierVersionIsNamedUntilItRunsTheNewOne(t *testing.
 	}
 }
 
-// The options of update run hold until every service runs the new version,
+// The options of nestbox update hold until every service runs the new version,
 // one that is ending for it or has not started yet included.
 func TestUpdateRunsOptionsEndOnlyOnceEveryServiceRunsTheNewVersion(t *testing.T) {
 	t.Parallel()
 	inUpdate := func() *env {
 		e := updated(t, setup{})
 		e.binAt("1.1.0")
-		e.m.st.Forced, e.m.st.Opts = "1.1.0", coredecl.UpdateArgs{Now: true, NoTrial: true}
+		e.m.st.Forced, e.m.st.AtOnce = "1.1.0", true
 		return e
 	}
 
@@ -119,12 +137,12 @@ func TestUpdateRunsOptionsEndOnlyOnceEveryServiceRunsTheNewVersion(t *testing.T)
 	if specs, _, _ := e.Keeper.State(); specs[ipc.Folder("a")].SpecID == e.Keeper.Services()[0].SpecID {
 		t.Fatal("the keeper does not hold a's new spec")
 	}
-	if !e.m.st.Opts.Now {
+	if !e.m.st.AtOnce {
 		t.Error("the options are gone while a service on the earlier version ends")
 	}
 	e.Keeper.EndStopped()
 	e.Settle()
-	if e.m.st.Opts.Now {
+	if e.m.st.AtOnce {
 		t.Error("the options stay with every service on the new version")
 	}
 
@@ -134,14 +152,14 @@ func TestUpdateRunsOptionsEndOnlyOnceEveryServiceRunsTheNewVersion(t *testing.T)
 	waiting.State, waiting.PID = ipc.StateBackoff, 0
 	e.Keeper.Report(waiting)
 	e.health("1.1.0", "1.1.0")
-	if !e.m.st.Opts.Now {
+	if !e.m.st.AtOnce {
 		t.Error("the options are gone while a service is to start on the earlier version")
 	}
 	clear(e.w.missing)
 	e.w.c.Services().InvalidateSpecs()
 	e.Settle()
-	if e.m.st.Opts.Now || e.runs("a") != "1.1.0" {
-		t.Errorf("a runs %q, options %+v", e.runs("a"), e.m.st.Opts)
+	if e.m.st.AtOnce || e.runs("a") != "1.1.0" {
+		t.Errorf("a runs %q, at once: %v", e.runs("a"), e.m.st.AtOnce)
 	}
 }
 
@@ -202,10 +220,10 @@ func TestWhatUpdateRunAskedForEndsOnceItIsComplete(t *testing.T) {
 	t.Parallel()
 	n := newEnv(t, setup{version: "1.1.0"})
 	n.binAt("1.1.0")
-	n.m.st.Forced, n.m.st.Opts = "1.1.0", coredecl.UpdateArgs{Now: true, NoTrial: true}
+	n.m.st.Forced, n.m.st.AtOnce = "1.1.0", true
 	n.health("1.1.0", "1.1.0")
-	if o := n.m.st.Opts; o != (coredecl.UpdateArgs{}) {
-		t.Fatalf("once complete: %+v", o)
+	if n.m.st.AtOnce || n.m.st.Forced != "" {
+		t.Fatalf("once complete: %+v", n.m.st)
 	}
 }
 
@@ -216,14 +234,14 @@ func TestUpdateRunsOptionsReachAWaitingUpdateWhateverTheCheckFinds(t *testing.T)
 	for name, site := range map[string]func(e *env){
 		"no release":        func(e *env) {},
 		"an older release":  func(e *env) { e.site.Publish("1.0.0", script("1.0.0")) },
-		"a check under way": func(e *env) { e.post(coredecl.OpUpdateNw, struct{}{}) },
+		"a check under way": func(e *env) { e.post(asked.OpUpdate, struct{}{}) },
 	} {
 		e := updated(t, setup{journal: atServices()})
 		site(e)
 		e.busy(true, "a")
-		e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
+		e.updateNow()
 		e.wantProceeds(name, 1)
-		if o := e.m.optsFor("1.1.0"); !o.Now {
+		if !e.m.askedFor("1.1.0") {
 			t.Errorf("%s: forgotten before the update was complete", name)
 		}
 	}

@@ -134,7 +134,7 @@ func (m *Part) advance() {
 	}
 	m.judgeWaiting()
 	m.goOn()
-	if j != nil && m.optsFor(v).Now && !m.converting() {
+	if j != nil && m.askedFor(v) && !m.converting() {
 		m.proceed(j) // at once: the keepers' change restarts every service together
 		return
 	}
@@ -249,7 +249,7 @@ func (m *Part) behindOn(folder string) string {
 // back.
 func (m *Part) endOpts() {
 	if m.st.Forced != "" && !m.st.Standing {
-		m.st.Forced, m.st.Opts, m.st.By = "", coredecl.UpdateArgs{}, nil
+		m.st.Forced, m.st.AtOnce, m.st.By = "", false, nil
 		m.saveState()
 	}
 }
@@ -316,17 +316,8 @@ func (m *Part) endingVersion(folder string) (v string, known bool) {
 // now, or update now asked for the running version, and no job that a restart would cut
 // short is under way.
 func (m *Part) immediate() bool {
-	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || m.optsFor(m.c.Version()).Now) &&
+	return (coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow || m.askedFor(m.c.Version())) &&
 		m.jobBefore() == ""
-}
-
-// askUpdate keeps update now's options for the check that answers it, one
-// already under way included.
-func (m *Part) askUpdate(a coredecl.UpdateArgs) {
-	if m.asked == nil {
-		m.asked = &coredecl.UpdateArgs{}
-	}
-	m.asked.Now, m.asked.NoTrial = m.asked.Now || a.Now, m.asked.NoTrial || a.NoTrial
 }
 
 // hurryWaiting has the update that the running version is still in made at once, in off
@@ -339,23 +330,21 @@ func (m *Part) hurryWaiting() {
 	if x := m.vers[v]; x != nil && x.State == items.Bad {
 		return // tried again only by a check that says so
 	}
-	m.giveOpts(v, coredecl.UpdateArgs{Now: true}, m.askedRun())
+	m.askAtOnce(v, m.askedRun())
 	m.saveState()
 	m.advance()
 }
 
-// giveOpts records that update now asked for version v with options a, which
-// add to those given for it before; by is who asked, the first one where it was
-// asked for more than once.
-func (m *Part) giveOpts(v string, a coredecl.UpdateArgs, by *switchlog.Asker) {
+// askAtOnce records that the update to version v was asked for, and so is made at once; by
+// is who asked, the first one where it was asked for more than once.
+func (m *Part) askAtOnce(v string, by *switchlog.Asker) {
 	if m.st.Forced != v || m.st.Standing {
-		m.st.Opts, m.st.By = coredecl.UpdateArgs{}, nil
+		m.st.By = nil
 	}
 	if m.st.By == nil {
 		m.st.By = by
 	}
-	m.st.Forced, m.st.Standing, m.st.Before = v, false, nil
-	m.st.Opts.Now, m.st.Opts.NoTrial = m.st.Opts.Now || a.Now, m.st.Opts.NoTrial || a.NoTrial
+	m.st.Forced, m.st.AtOnce, m.st.Standing, m.st.Before = v, true, false, nil
 }
 
 // askedRun is who asked for the update that is followed; nil when none is.
@@ -367,14 +356,8 @@ func (m *Part) askedRun() *switchlog.Asker {
 	return &by
 }
 
-// optsFor are the options update now gave for version v; none for another
-// version, so they end with the update they were given for.
-func (m *Part) optsFor(v string) coredecl.UpdateArgs {
-	if m.st.Forced != v {
-		return coredecl.UpdateArgs{}
-	}
-	return m.st.Opts
-}
+// askedFor says whether the update to version v was asked for, which waits for no idle folder.
+func (m *Part) askedFor(v string) bool { return m.st.Forced == v && m.st.AtOnce }
 
 // restartInTurn restarts the services still on the previous plugin at once,
 // one at a time: the entry last, a held folder once its hold has ended and it

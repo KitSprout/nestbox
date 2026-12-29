@@ -14,7 +14,7 @@ type Removed struct {
 	// Words are the command words the old form starts with.
 	Words []string
 	// Flag, when set, makes the old form the words plus this option
-	// (update --now); the command named by Words alone still exists.
+	// (backup --now); the command named by Words alone still exists.
 	Flag string
 	// Anywhere says that the option makes it the old form after the arguments too.
 	Anywhere bool
@@ -41,7 +41,8 @@ var removedForms = []Removed{
 	{Words: []string{"settings", "set"}, Flag: "user", Anywhere: true, Valued: setValued, Now: "nestbox settings set --claude user <key path> <operation>"},
 	{Words: []string{"settings", "set"}, Flag: "entry", Anywhere: true, Valued: setValued, Now: "nestbox settings set --claude entry <key path> <operation>"},
 	{Words: []string{"settings", "set"}, Flag: "shared", Anywhere: true, Valued: setValued, Now: "nestbox settings set --claude shared --folder <name> <key path> <operation>"},
-	{Words: []string{"update"}, Flag: "now", Now: "nestbox update run"},
+	{Words: []string{"update", "run"}, Now: "nestbox update"},
+	{Words: []string{"update"}, Flag: "now", Now: "nestbox update"},
 	{Words: []string{"update"}, Flag: "mode", Now: "nestbox settings set update.claude auto|off"},
 	{Words: []string{"backup"}, Flag: "now", Now: "nestbox backup run"},
 	{Words: []string{"restore"}, Now: "nestbox backup restore <address-or-id> | --folder <name> [--to <path>]"},
@@ -74,7 +75,7 @@ func movedTo(args []string) (Removed, bool) {
 			return f, true
 		}
 		if words != len(f.Words) && !f.Anywhere {
-			continue // update run --now is not the old form
+			continue // the option of another command
 		}
 		rest := args[len(f.Words):]
 		for i, a := range rest {

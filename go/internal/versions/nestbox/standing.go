@@ -1,7 +1,6 @@
 package nestbox
 
 import (
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 )
@@ -10,7 +9,7 @@ import (
 // comes back when an update that stops all services ends without its switch.
 type before struct {
 	Forced string
-	Opts   coredecl.UpdateArgs
+	AtOnce bool
 	By     *switchlog.Asker
 }
 
@@ -23,10 +22,10 @@ func (m *Part) stand(v string, asked switchlog.Asker, begun bool) {
 	if !m.st.Standing {
 		m.st.Before = nil
 		if m.st.Forced != "" {
-			m.st.Before = &before{m.st.Forced, m.st.Opts, m.st.By}
+			m.st.Before = &before{m.st.Forced, m.st.AtOnce, m.st.By}
 		}
 	}
-	m.st.Forced, m.st.Opts, m.st.By, m.st.Standing = v, coredecl.UpdateArgs{Now: begun}, &asked, true
+	m.st.Forced, m.st.AtOnce, m.st.By, m.st.Standing = v, begun, &asked, true
 	m.saveState()
 }
 
@@ -40,7 +39,7 @@ func (m *Part) dropStanding() {
 	if was == nil {
 		was = &before{}
 	}
-	m.st.Forced, m.st.Opts, m.st.By, m.st.Standing, m.st.Before = was.Forced, was.Opts, was.By, false, nil
+	m.st.Forced, m.st.AtOnce, m.st.By, m.st.Standing, m.st.Before = was.Forced, was.AtOnce, was.By, false, nil
 	m.saveState()
 }
 
@@ -49,7 +48,7 @@ func (m *Part) dropStanding() {
 // one to a version that runs by now, as after an install that came before it.
 func (m *Part) dropUnbegun() {
 	v := m.st.Forced
-	if !m.st.Standing || m.st.Opts.Now && releases.Compare(v, m.c.Version()) > 0 {
+	if !m.st.Standing || m.st.AtOnce && releases.Compare(v, m.c.Version()) > 0 {
 		return
 	}
 	m.dropStanding()

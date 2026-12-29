@@ -85,7 +85,7 @@ var (
 	codeRolledBack = events.Define("version_rolled_back", events.Record, events.PerFolder(), events.Brief("rolled back from {version}"),
 		events.Says("", "Claude Code {version} failed ({reason}); the services went back to {to}.", ""),
 		events.Says(formNoReturn, "Claude Code {version} failed ({reason}), and {to}, used before, is below the minimum, so no service starts.", ""),
-		events.Doc("A switch to a new Claude Code version failed and the services went back to the version before; the failed version is not tried again by itself, but nestbox update run tries it once more."))
+		events.Doc("A switch to a new Claude Code version failed and the services went back to the version before; the failed version is not tried again by itself, but nestbox update tries it once more."))
 	codeSwitchDelayed = events.Define("version_switch_delayed", events.Action, events.PerFolder(), events.Brief("switch waiting"),
 		events.Says(waitsClaude, "Busy, so its switch to Claude Code {version} waits.", "If its work can stop, run 'nestbox restart {folder} --now' to switch now."),
 		events.Says(waitsPlugin, "Busy, so its restart onto the new nestbox version waits.",
@@ -101,10 +101,10 @@ var (
 		events.Doc("A Claude Code release could not be used (its signature, size or SHA-256 is wrong, or its program names another version), or no update check has succeeded for a long time; nestbox keeps checking. The first kind is told once for a release and closes when acknowledged, or once that release has been put right; the second closes with a successful check."))
 	codeUnavailable = events.Define("claude_unavailable", events.Action, events.Brief("no usable Claude Code"),
 		events.Says(formBelowMinimum, "Claude Code {version} is below the minimum {minimum}, so no service starts.",
-			"Run 'nestbox update run' to take a newer version."),
+			"Run 'nestbox update' to take a newer version."),
 		events.Says(formUnrepaired, "Claude Code {version} cannot run and its repair is retried.",
-			"Run 'nestbox update run' to take a newer version, or wait."),
-		events.Doc("No usable Claude Code executable, or the one in use is below the minimum version, so the services on it do not start. A damaged or missing one is repaired by nestbox, which keeps trying; one below the minimum is not repaired and needs a newer version, which the next update check installs when updates are automatic and nestbox update run installs at once. It closes when a usable executable is in place."))
+			"Run 'nestbox update' to take a newer version, or wait."),
+		events.Doc("No usable Claude Code executable, or the one in use is below the minimum version, so the services on it do not start. A damaged or missing one is repaired by nestbox, which keeps trying; one below the minimum is not repaired and needs a newer version, which the next update check installs when updates are automatic and nestbox update installs at once. It closes when a usable executable is in place."))
 	codeRepaired = events.Define("claude_repaired", events.Record, events.Brief("{version} repaired"),
 		events.Says("", "Claude Code {version} was repaired ({how}).", ""),
 		events.Says(formMoved, "Claude Code {version} could not be repaired; the services move to {to}, each once idle.", ""),
@@ -272,7 +272,6 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 		}
 	}))
 	c.Handle(OpHere, m.here)
-	c.On(core.OnUpdate(m.update))
 	c.On(core.OnIdle(idleSwitch, func(of ipc.Service, _ json.RawMessage) { m.applied(rollout.SwitchApplied, of.Name) }))
 	c.On(core.OnIdle(idleReturn, func(of ipc.Service, _ json.RawMessage) { m.applied(rollout.ReturnApplied, of.Name) }))
 	c.On(core.OnIdle(idleMove, func(ipc.Service, json.RawMessage) {})) // the spec part gives the new version

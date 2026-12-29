@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/socket"
 	"nestbox/internal/core/tooltext"
 	"nestbox/internal/decl"
@@ -198,55 +197,4 @@ type Signal struct {
 	CID        string
 	At         time.Time
 	Payload    json.RawMessage
-}
-
-// UpdateRequest is the update request that spans modules: each subscriber
-// says what it reports (r.Now false) or what it started (r.Now true), once,
-// maybe later.
-type UpdateRequest struct {
-	Now bool
-	// Caller is who asks, Unattended that it is a program without a terminal
-	// (Call.Unattended).
-	Caller     socket.Caller
-	Unattended bool
-	// Args are the options of update now.
-	Args    coredecl.UpdateArgs
-	pending int
-	parts   []coredecl.UpdatePart
-	done    func([]coredecl.UpdatePart)
-}
-
-// NewUpdate is a request to the subscribers, as many as asked says; done gets their
-// parts once each gave its own.
-func NewUpdate(r UpdateRequest, asked int, done func([]coredecl.UpdatePart)) *UpdateRequest {
-	r.pending, r.done = asked, done
-	return &r
-}
-
-// Answer gives the module's part; the request is answered when every
-// subscriber has given its part.
-func (r *UpdateRequest) Answer(module, text string) {
-	r.answer(coredecl.UpdatePart{Module: module, Text: text})
-}
-
-// AnswerState is Answer with the part's fields, which the JSON form gives
-// under key instead of the text.
-func (r *UpdateRequest) AnswerState(module, key, text string, state any) {
-	r.answer(coredecl.UpdatePart{Module: module, Text: text, Key: key, State: state})
-}
-
-// AnswerRow is AnswerState with the part's row of the update table.
-func (r *UpdateRequest) AnswerRow(module, key, text string, state any, row coredecl.UpdateRow) {
-	r.answer(coredecl.UpdatePart{Module: module, Text: text, Key: key, State: state, Row: &row})
-}
-
-func (r *UpdateRequest) answer(p coredecl.UpdatePart) {
-	if r.pending == 0 {
-		return
-	}
-	r.parts = append(r.parts, p)
-	r.pending--
-	if r.pending == 0 {
-		r.done(r.parts)
-	}
 }

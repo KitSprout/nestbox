@@ -89,7 +89,7 @@ type Core interface {
 	// Handle registers the handler of a declared operation.
 	Handle(op string, h Handler)
 	// On registers a subscription: OnSignal, OnFact, OnService, OnNotify, OnKeeper,
-	// OnUpdate or OnIdle. Notify sends a notification by name, handled
+	// OnIdle. Notify sends a notification by name, handled
 	// after the current message.
 	On(s Subscription)
 	Notify(name string, data any)

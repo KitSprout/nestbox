@@ -76,8 +76,8 @@ func (u *updates) shown() api.VersionForm {
 	return v
 }
 
-const nowAnswer = `{"parts":[{"module":"claudever","text":"Claude Code is being checked for a new version.","key":"claude","state":{"checking":true}},` +
-	`{"module":"selfupdate","text":"nestbox is being checked for a new version.","key":"nestbox","state":{"checking":true,"started":true}}]}`
+const nowAnswer = `{"text":"Claude Code is being checked for a new version; nestbox is being checked for a new version.",` +
+	`"claude_code":{"checking":true},"nestbox":{"checking":true}}`
 
 // is a step that gives a state.
 func is(state string) func() (api.Response, error) {
@@ -150,12 +150,12 @@ func (o runOf) run(t *testing.T) (result, *updates) {
 	var out, errOut safeBuffer
 	env := console.Env{Decls: w.h.W.Declarations(), Client: u, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Terminal: true,
 		Zone: time.UTC, Clock: clk, Layout: w.h.Layout, Signals: func() (<-chan os.Signal, func()) { return sigs, func() {} }}
-	code := Run(env, append([]string{"update", "run"}, o.args...))
+	code := Run(env, append([]string{"update"}, o.args...))
 	return result{code, out.String(), errOut.String()}, u
 }
 
 // claudeNot is nowAnswer where Claude Code's check was not started.
-var claudeNot = strings.Replace(nowAnswer, `"state":{"checking":true}`, `"state":{"checking":false}`, 1)
+var claudeNot = strings.Replace(nowAnswer, `"claude_code":{"checking":true}`, `"claude_code":{"checking":false}`, 1)
 
 const (
 	alone     = "The update is cancelled; nestbox was not changed.\n"
@@ -236,7 +236,7 @@ func TestUpdateRunFollowsAnUpdateToItsEnd(t *testing.T) {
 	u := answerOf(t, res)
 	if res.code != 0 || u.Outcome != "done" || u.From != "0.4.1" || u.To != "0.5.0" || u.Message != "nestbox is updated from 0.4.1 to 0.5.0." || u.Code != "" || u.Stage != "" ||
 		!reflect.DeepEqual(u.Extensions, []api.ResultExtension{{Name: "notes", Version: "1.2.0", Reason: "p; q"}}) || u.Notes == nil ||
-		u.ClaudeCode != (api.ClaudeResult{From: "2.1.358", Outcome: "up_to_date"}) || !strings.Contains(res.out, `"schema": 2`) || !strings.Contains(res.err, "Waiting for the backup") {
+		u.ClaudeCode != (api.ClaudeResult{From: "2.1.358", Outcome: "up_to_date"}) || !strings.Contains(res.out, `"schema": 4`) || !strings.Contains(res.err, "Waiting for the backup") {
 		t.Errorf("as JSON: %+v\n%+v", u, res)
 	}
 }
@@ -321,7 +321,7 @@ func TestUpdateRunSaysThatThereIsNothingNewer(t *testing.T) {
 		t.Errorf("as JSON: %+v", u)
 	}
 
-	o = runOf{steps: []func() (api.Response, error){is(`{}`)}, now: `{"parts":[{"module":"selfupdate","text":"nestbox is not checked (this build has no release key).","key":"nestbox","state":{"checking":false,"reason":"no_release_key"}}]}`,
+	o = runOf{steps: []func() (api.Response, error){is(`{}`)}, now: `{"text":"nestbox is not checked (this build has no release key).","nestbox":{"checking":false,"reason":"no_release_key"}}`,
 		versions: []api.VersionForm{versionsAt("0.4.1", "", func(v *api.VersionForm) {
 			v.Nestbox.Outcome, v.Nestbox.Reason = api.OutcomeNotChecked, api.ReasonNoKey
 		})}}
@@ -448,7 +448,7 @@ func TestCtrlCDuringTheSwitchEndsTheCommandAlone(t *testing.T) {
 		clk, stop := clocktest.PumpedOf(1)
 		var out, errOut safeBuffer
 		code := Run(console.Env{Decls: w.h.W.Declarations(), Client: u, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Terminal: true,
-			Zone: time.UTC, Clock: clk, Layout: w.h.Layout, Signals: func() (<-chan os.Signal, func()) { return sigs, func() {} }}, []string{"update", "run"})
+			Zone: time.UTC, Clock: clk, Layout: w.h.Layout, Signals: func() (<-chan os.Signal, func()) { return sigs, func() {} }}, []string{"update"})
 		stop()
 		if code != 0 || !strings.HasSuffix(out.String(), want) || u.cancels != 0 {
 			t.Errorf("%v: exit %d, %q, %q", sig, code, out.String(), errOut.String())
@@ -459,7 +459,7 @@ func TestCtrlCDuringTheSwitchEndsTheCommandAlone(t *testing.T) {
 // A request that had only waited, or whose check had not ended, ends with the
 // warden.
 func TestAnUpdateThatEndedWithTheWardenIsToldAsThat(t *testing.T) {
-	const want = "error: nestbox restarted before the update began; run 'nestbox update run' to ask for it again\n"
+	const want = "error: nestbox restarted before the update began; run 'nestbox update' to ask for it again\n"
 	for name, first := range map[string]string{"checking": checking, "waiting": going} {
 		res, _ := runOf{steps: []func() (api.Response, error){is(first), gone, is(`{"seq":0,"state":""}`)}}.run(t)
 		if res.code != 1 || res.err != want {
@@ -565,7 +565,7 @@ func (u *updates) begin(t *testing.T, args ...string) (clk *clocktest.Fake, says
 	ended := make(chan int, 1)
 	go func() {
 		ended <- Run(console.Env{Decls: u.h.W.Declarations(), Client: u, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Terminal: true,
-			Zone: time.UTC, Clock: clk, Layout: u.h.Layout, Signals: func() (<-chan os.Signal, func()) { return nil, func() {} }}, append([]string{"update", "run"}, args...))
+			Zone: time.UTC, Clock: clk, Layout: u.h.Layout, Signals: func() (<-chan os.Signal, func()) { return nil, func() {} }}, append([]string{"update"}, args...))
 	}()
 	says = func(line string) {
 		for !strings.Contains(out.String(), line) {

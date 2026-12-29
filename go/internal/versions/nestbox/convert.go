@@ -129,7 +129,7 @@ func (m *Part) progress() Progress {
 	switch {
 	case m.run != nil:
 		p = m.run.p
-	case m.st.Standing && m.st.Opts.Now: // it goes on at the keeper's hello
+	case m.st.Standing && m.st.AtOnce: // it goes on at the keeper's hello
 		p = Progress{State: runChecking, Begun: true, To: m.st.Forced}
 	}
 	p.ClaudeChecking, p.ClaudeStuck = m.claude.Checking(), m.claude.Stuck()
@@ -214,7 +214,7 @@ func (m *Part) resume() {
 		by = *m.st.By
 	}
 	r := m.newRun(by)
-	r.resumed, r.own, r.p.Begun, r.p.To = true, true, m.st.Opts.Now, m.st.Forced
+	r.resumed, r.own, r.p.Begun, r.p.To = true, true, m.st.AtOnce, m.st.Forced
 	m.c.Log().Info("nestbox.convert", "an update begun before the warden's restart goes on", "version", m.st.Forced)
 	m.findAgain(r)
 }
@@ -256,10 +256,10 @@ func (m *Part) findAgain(r *run) {
 }
 
 // failAgain ends an update that could not be taken up again, and with it an
-// update run that has joined it: no check follows that would take its options.
+// nestbox update that has joined it: no check follows that would take its options.
 func (m *Part) failAgain(code, format string, a ...any) {
 	m.fail(code, format, a...)
-	m.asked = nil
+	m.asked = false
 }
 
 // handed ends the run whose update j the keeper goes on with: what follows is in its
@@ -304,7 +304,7 @@ func (m *Part) nameInterrupts() {
 	}
 }
 
-// convert begins the update that the check of an update run found, by a switch of
+// convert begins the update that the check of nestbox update found, by a switch of
 // kind.
 func (m *Part) convert(w *choice.Conversion, kind string) {
 	r := m.run
@@ -477,6 +477,9 @@ func (m *Part) beginStops(all bool) {
 func interruptsLine(folders []string) string {
 	return "Working now and interrupted by the update: " + strings.Join(folders, ", ") + "."
 }
+
+// Working are the folders in whose service a turn runs.
+func (m *Part) Working() []string { return m.working(true) }
 
 // working are the folders in whose service a turn runs; without all only those whose
 // server the keeper holds, which is what a switch of nestbox ends.
@@ -684,7 +687,7 @@ func (m *Part) abandonCheck() {
 	if r == nil {
 		return
 	}
-	m.asked = nil
+	m.asked = false
 	switch {
 	case !r.own:
 	case m.checking:

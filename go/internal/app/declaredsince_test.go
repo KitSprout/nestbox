@@ -119,7 +119,7 @@ func formDeclared(t *testing.T, c decl.Command) declaredAnswer {
 
 // askedAcross are the operations that a program of any release before asks this one
 // for: its hooks, in a session that was open during the update, and its own
-// "nestbox update run", which follows the update to its end.
+// "nestbox update", which follows the update to its end.
 var askedAcross = []string{coredecl.OpSignal, "update_follow", "update_cancel"}
 
 // undone says, by what it is about, what of a release's declarations is gone or means
@@ -485,7 +485,7 @@ func TestWhatIsGoneSinceAReleaseIsNamed(t *testing.T) {
 		"a format gone":                                  {what: "format spool", says: "it has none", change: func(was, now declared) { delete(now.Formats, "spool") }},
 		"an operation gone":                              {what: "operation status_show", says: "programs of 0.5.0 still ask for it", change: func(was, now declared) { delete(now.Operations, "status_show") }},
 		"one gone that nothing of that release asks for": {version: "0.4.1", change: func(was, now declared) { delete(now.Operations, "status_show") }},
-		"one gone that its update run follows":           {version: "0.4.1", what: "operation update_follow", says: "programs of 0.4.1 still ask for it", change: func(was, now declared) { delete(now.Operations, "update_follow") }},
+		"one gone that its nestbox update follows":       {version: "0.4.1", what: "operation update_follow", says: "programs of 0.4.1 still ask for it", change: func(was, now declared) { delete(now.Operations, "update_follow") }},
 		"an event of another kind":                       {what: "event disk_low", says: "of the kind action and is of record", change: func(was, now declared) { now.Events["disk_low"] = "record" }},
 		"a tool gone":                                    {what: "tool whoami", says: "no tool has the name whoami", change: func(was, now declared) { now.Tools[slices.Index(now.Tools, "whoami")] = "session_whoami" }},
 	} {

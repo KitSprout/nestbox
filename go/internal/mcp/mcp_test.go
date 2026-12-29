@@ -387,7 +387,7 @@ func TestACallToTheRealWardenFromOutsideAServiceIsRefusedWithItsReason(t *testin
 			call = m
 		}
 	}
-	if !contains(names, "changes_propose") || !contains(names, "update_run") {
+	if !contains(names, "changes_propose") || !contains(names, "changes_reject") {
 		t.Errorf("the core's tools are not listed: %v", names)
 	}
 	res := call["result"].(map[string]any)

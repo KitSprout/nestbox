@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strings"
@@ -19,7 +18,7 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-// The operations by which update run stays with the update it asked for.
+// The operations by which nestbox update stays with the update it asked for.
 const (
 	opUpdateFollow = "update_follow"
 	opUpdateCancel = "update_cancel"
@@ -112,9 +111,7 @@ func updateRun(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	f.data = resp.Data
 	var said bytes.Buffer
-	line := textfmt.New(&said, textfmt.Plain, 0)
-	line.SetHints(textfmt.New(io.Discard, textfmt.Plain, 0)) // where the result shows: the command says it
-	if err := c.Render(resp.Data, line); err != nil {
+	if err := c.Render(resp.Data, textfmt.New(&said, textfmt.Plain, 0)); err != nil {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The reply could not be read: " + err.Error() + "."})
 	}
 	f.first = strings.TrimSpace(said.String())
@@ -280,7 +277,7 @@ func (f *updateFollower) see(resp api.Response) (code int, over bool) {
 			return f.failed("", codeRestarted, "The update ended while nestbox restarted; 'nestbox version' shows how it stands."), true
 		case p.State == "" && (was.State != "" || f.checks("nestbox")):
 			f.p.To = was.To
-			return f.failed("", codeRestarted, "nestbox restarted before the update began; run 'nestbox update run' to ask for it again."), true
+			return f.failed("", codeRestarted, "nestbox restarted before the update began; run 'nestbox update' to ask for it again."), true
 		}
 		return f.nothingNew(), true
 	}
@@ -437,13 +434,13 @@ func standsText(program, version string, k api.KindVersions) string {
 }
 
 // checks says whether the warden answered that the program of the part key,
-// nestbox or claude, is being checked.
+// nestbox or claude_code, is being checked.
 func (f *updateFollower) checks(key string) bool {
 	parts := map[string]json.RawMessage{}
 	var part struct {
 		Checking bool `json:"checking"`
 	}
-	return json.Unmarshal(api.UpdateFields(f.data), &parts) == nil && json.Unmarshal(parts[key], &part) == nil && part.Checking
+	return json.Unmarshal(f.data, &parts) == nil && json.Unmarshal(parts[key], &part) == nil && part.Checking
 }
 
 // interrupted ends the update on Ctrl+C while no service was stopped for it,
@@ -525,7 +522,7 @@ func (f *updateFollower) waits(since time.Time) {
 
 func (f *updateFollower) cancelled() int {
 	said := "The update is cancelled; nestbox was not changed."
-	if f.checks("claude") { // which goes on by itself
+	if f.checks("claude_code") { // which goes on by itself
 		said += " A new Claude Code is still taken."
 	}
 	f.result.Outcome = switchlog.OutcomeFailed
@@ -637,7 +634,7 @@ func (f *updateFollower) says(code, message string, exit int) {
 // stand, and gives that back instead where the check failed.
 func (f *updateFollower) claude() (failure string) {
 	c := &f.result.ClaudeCode
-	if !f.checks("claude") {
+	if !f.checks("claude_code") {
 		return ""
 	}
 	began := f.r.Env.Clock.Now()

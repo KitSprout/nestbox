@@ -2,7 +2,7 @@ studio  online  nestbox 1.0.0  Claude Code 2.1.352 -> 2.1.353 (canary 0/3)  logi
 
 Host, read 2026-12-31 09:30
   Keeper:                running since 2026-12-31 08:00
-  Nestbox updates:       auto; 1.1.0 needs 'nestbox update run'; last check 2026-12-31 09:00
+  Nestbox updates:       auto; 1.1.0 needs 'nestbox update'; last check 2026-12-31 09:00
   Last nestbox switch:   0.9.0 to 1.0.0, 2026-12-30 08:00, asked for in entry/1; nestbox version has 1 note on it
   Claude Code updates:   auto, channel latest; last check 2026-12-31 09:00
   Claude Code switch:    switching to 2.1.353: canary, done about 09:33

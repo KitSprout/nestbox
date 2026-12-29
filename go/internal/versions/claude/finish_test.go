@@ -114,8 +114,8 @@ func TestAVersionBelowTheMinimumGivesNoServiceAnExecutableAndRecordsOneEvent(t *
 	}
 	evs := e.EventsOf("claude_unavailable")
 	if len(evs) != 1 || evs[0].State != "open" || !strings.Contains(evs[0].What, "2.1.338") ||
-		!strings.Contains(evs[0].What, "2.1.339") || evs[0].ToDo != "Run 'nestbox update run' to take a newer version." {
-		t.Fatalf("events %+v (install changes nothing here; update run takes a newer version)", evs)
+		!strings.Contains(evs[0].What, "2.1.339") || evs[0].ToDo != "Run 'nestbox update' to take a newer version." {
+		t.Fatalf("events %+v (install changes nothing here; nestbox update takes a newer version)", evs)
 	}
 	if cc, _ := e.w.c.Status().Host["claude_code"].Value.(*api.ClaudeVersions); cc == nil || cc.State != "unavailable" {
 		t.Fatalf("status %+v", cc)
@@ -319,9 +319,6 @@ func TestBelowTheMinimumTheWardenChecksAtItsStartAndThenEveryHour(t *testing.T) 
 	want("after a failed check", 3)
 	if got := e.m.stateWords(); got != "2.1.338 refused: below 2.1.339, the lowest version that nestbox runs" {
 		t.Errorf("the update list says %q", got)
-	}
-	if got := e.m.summary(); !strings.HasSuffix(got, " (2.1.338 refused: below 2.1.339, the lowest version that nestbox runs).") {
-		t.Errorf("the summary says %q", got)
 	}
 	e.publish(newV)
 	e.Advance(time.Hour)

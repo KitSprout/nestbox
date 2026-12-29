@@ -215,7 +215,7 @@ func TestNestboxClaudeSaysWhyThereIsNoClaudeCode(t *testing.T) {
 	t.Parallel()
 	for _, exe := range []string{"", filepath.Join(t.TempDir(), "gone")} {
 		o := &opening{here: answer("web", exe)}
-		if code, _, errb := o.run("/srv/web", "claude"); code != api.ExitNoClaude || !strings.Contains(errb, "nestbox update run") {
+		if code, _, errb := o.run("/srv/web", "claude"); code != api.ExitNoClaude || !strings.Contains(errb, "nestbox update") {
 			t.Fatalf("%q: exit %d, %q", exe, code, errb)
 		}
 		o = &opening{off: console.Offline{Specs: []ipc.LaunchSpec{{Service: ipc.Folder("entry"), Cwd: "/srv/web", Exe: exe}}}}

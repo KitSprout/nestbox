@@ -6,7 +6,6 @@
   "test": false,
   "words": [
     "changes",
-    "update",
     "status",
     "events",
     "settings",
@@ -18,6 +17,7 @@
     "expire",
     "sessions",
     "version",
+    "update",
     "claude",
     "restart",
     "login",
@@ -65,6 +65,7 @@
         "The time of a scheduled delivery is gone."
       ]
     },
+    "last_try": null,
     "not_read": [],
     "updated_by": "nestbox",
     "folders_on_other_version": [
@@ -95,6 +96,7 @@
     "last_check_at": "2026-12-31T09:00:00Z",
     "check_failed_since": null,
     "last_switch": null,
+    "last_try": null,
     "not_read": [],
     "channel": "latest",
     "missing": [

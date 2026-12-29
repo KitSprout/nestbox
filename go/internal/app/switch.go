@@ -49,7 +49,7 @@ type switching struct {
 const extensionsLockTry = 2 * time.Second
 
 const switchUsage = "nestbox runs 'nestbox switch' itself while a host goes from one version to another; " +
-	"'nestbox update run' or 'nestbox install' begins that"
+	"'nestbox update' or 'nestbox install' begins that"
 
 // Switch is the role "nestbox switch backup|convert --journal <path>": it saves
 // the stored data, or converts it to this version's forms, for the switch that
