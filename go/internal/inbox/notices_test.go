@@ -563,3 +563,18 @@ func TestAnEndHeardLateThatShowsNothingLeavesNothingToTheNextTurn(t *testing.T) 
 		}
 	}
 }
+
+// Other modules ask who began the turn that a session is in.
+func TestATurnIsTheUsersWhereItBeganWithTheirPrompt(t *testing.T) {
+	t.Parallel()
+	w := talking(t, nextTurn)
+	if core.UserBegan(w.c, "a") {
+		t.Error("before any prompt")
+	}
+	for prompt, want := range map[string]bool{"hi": true, question.DeliveryLine(1, "k1"): false} {
+		w.h.Signal("notes", "a", decl.HookUserPromptSubmit, map[string]string{"prompt": prompt})
+		if core.UserBegan(w.c, "a") != want {
+			t.Errorf("%q: %v", prompt, !want)
+		}
+	}
+}

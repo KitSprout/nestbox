@@ -2,26 +2,28 @@ package versions
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/decl"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/items"
 )
 
-// relay asks the session to pass the result on, since the app does not show what a hook
-// gives the model.
-const relay = "Relay this to the user in one line at the start of your first reply."
+// shownBefore stands before the lines in the text for Claude, which does not pass them on:
+// the user has them.
+const shownBefore = "nestbox has shown the user this: "
 
 // notesTold is how many of a conversion's notes come with the result.
 const notesTold = 5
 
 // resultPart is the result of the switches that the session of the request asked for, once
-// each, in the next text of its start or of a turn, whichever comes first.
+// each: nestbox shows it to the user in the next turn that they begin there.
 func (m *Module) resultPart(c core.Core, r hooktext.Request) hooktext.Piece {
-	if r.Event != "SessionStart" && r.Event != "UserPromptSubmit" {
+	if r.Event != decl.HookUserPromptSubmit || !r.User {
 		return hooktext.Piece{}
 	}
 	address := ""
@@ -49,17 +51,17 @@ func (m *Module) resultPart(c core.Core, r hooktext.Request) hooktext.Piece {
 	if len(lines) == 0 {
 		return hooktext.Piece{}
 	}
-	text := strings.Join(lines, " ") + " " + relay
+	shown := slices.Clone(lines)
 	if len(notes) > 0 {
-		text += "\nTell the user this too, which the update could not keep as it was:"
+		shown = append(shown, "The update could not keep this as it was:")
 		for _, n := range notes[:min(len(notes), notesTold)] {
-			text += "\n- " + n
+			shown = append(shown, "- "+n)
 		}
 		if more := len(notes) - notesTold; more > 0 {
-			text += fmt.Sprintf("\n- and %d more, which the tool version_show has", more)
+			shown = append(shown, fmt.Sprintf("- and %d more, which 'nestbox version' shows", more))
 		}
 	}
-	return hooktext.Piece{Context: text, Fill: func(int) string { // asked once, as the text is given: told is what arrives
+	return hooktext.Piece{Context: shownBefore + strings.Join(lines, " "), Shown: strings.Join(shown, "\n"), Fill: func(int) string { // asked once, as the text is given: told is what arrives
 		m.given = map[string][]func(){r.ID: tell}
 		return ""
 	}}

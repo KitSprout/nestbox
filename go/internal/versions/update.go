@@ -17,7 +17,7 @@ func declareUpdate(d *decl.Decl) {
 	d.Tool(decl.Tool{Name: asked.ToolUpdate, Op: asked.OpUpdate, Command: "update", Confirm: decl.NoConfirm, Group: "update",
 		Description: "Update nestbox and Claude Code to their latest versions now, which restarts every service at once, this folder's last, and " +
 			"interrupts running turns in all folders, so only when the user asks for the update; when status_show has other folders working, " +
-			"say which first and call it once the user still wants it; it answers at once, and the result of a switch comes to this session at its next start or turn.",
+			"say which first and call it once the user still wants it; it answers at once, and the user is shown the result of a switch in the next turn that they begin in this session.",
 		Schema: json.RawMessage(`{"type":"object","properties":{}}`)})
 	d.Noun("update", "Updating Claude Code and nestbox.")
 	d.Command(decl.Command{Name: "update", JSON: api.UpdateResult{}, Schema: 4, TextOfReply: true, NoFields: true,
@@ -96,7 +96,7 @@ func (m *Module) followsText(folder, waits string, told bool) string {
 		text += ", and the turns that run in " + strings.Join(at, ", ") + " are interrupted"
 	}
 	if told {
-		return text + ". This session is told how a switch ended at its next start or turn; the tool version_show shows how the versions stand."
+		return text + ". The user is shown how a switch ended in the next turn that they begin here; the tool version_show shows how the versions stand."
 	}
 	return text + ". The tool version_show shows how the versions stand."
 }

@@ -22,9 +22,10 @@ func (m *Module) answer(call *core.Call, event string) {
 		call.FailErr(err)
 		return
 	}
-	req := hooktext.Request{Event: event, Folder: call.Caller.Folder, Session: call.Caller.Session, LocalSession: a.LocalSession, ID: a.ID}
+	req := hooktext.Request{Event: event, Folder: call.Caller.Folder, Session: call.Caller.Session, LocalSession: a.LocalSession, ID: a.ID,
+		User: event == eventTurnStart && core.UserBegan(m.c, call.Caller.Session)}
 	reply := func(p hooktext.Piece) {
-		call.Reply(TextReply{Context: cut(p.Context, api.TurnTextMax), Title: p.Title})
+		call.Reply(TextReply{Context: cut(p.Context, api.TurnTextMax), Title: p.Title, Shown: cut(p.Shown, api.TurnTextMax)})
 	}
 	piece := m.c.Text(req)
 	if !piece.Login {

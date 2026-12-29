@@ -570,20 +570,26 @@ type panicWriter struct{}
 func (panicWriter) Write([]byte) (int, error) { panic("boom") }
 
 func TestAfterWritingATurnsTextTheHookReportsItDeliveredAndWithoutTextItDoesNot(t *testing.T) {
-	for _, c := range []struct{ text, want string }{
-		{"1 new message", OpSignal + "," + OpTurnText + "," + OpDelivered},
-		{"", OpSignal + "," + OpTurnText},
+	for _, c := range []struct{ text, shown, out, want string }{
+		{"1 new message", "", `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"1 new message"}}`, OpSignal + "," + OpTurnText + "," + OpDelivered},
+		{"for Claude", "for the user\nand more", `{"systemMessage":"for the user\nand more","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"for Claude"}}`,
+			OpSignal + "," + OpTurnText + "," + OpDelivered},
+		{"", "for the user", `{"systemMessage":"for the user","hookSpecificOutput":{"hookEventName":"UserPromptSubmit"}}`, OpSignal + "," + OpTurnText + "," + OpDelivered},
+		{"", "", "", OpSignal + "," + OpTurnText},
 	} {
 		lay := coretest.TempLayout(t)
 		text := c.text
 		reqs := fakeWarden(t, lay, func(req api.Request) (api.Response, bool) {
 			if req.Op == OpTurnText {
-				r, _ := api.Reply(textReply{Context: text})
+				r, _ := api.Reply(textReply{Context: text, Shown: c.shown})
 				return r, true
 			}
 			return api.Response{V: 1, OK: true}, true
 		})
 		r := runHook(t, lay, clocktest.New(t0), "UserPromptSubmit", `{"session_id":"s","prompt":"hi"}`)
+		if strings.TrimSpace(r.stdout) != c.out {
+			t.Errorf("text %q, shown %q: written %s", c.text, c.shown, r.stdout)
+		}
 		var got []string
 		for len(reqs) > 0 {
 			got = append(got, (<-reqs).Op)

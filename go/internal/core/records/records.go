@@ -28,6 +28,7 @@ type Readers struct {
 	Line       func(folder string, own int, mode string) bool
 	LineLater  func(folder string) bool
 	Mode       func(folder string) string
+	UserBegan  func(session string) bool
 	Capability func(version, name string) (claudecheck.Finding, bool)
 	Hand       func(session string) (id string, service bool)
 	First      func(folder string) (session string)

@@ -57,6 +57,7 @@ var defaultContributors = []contributor{
 	{"FirstChooser", "reader", "which session of a folder is to be open first after its service starts"},
 	{"FirstNamer", "reader", "which sessions Claude Code was told to take up first, and by when each is open"},
 	{"TurnTeller", "reader", "whether the user may be shown something at the end of a turn in a folder"},
+	{"PromptReader", "reader", "whether the turn that a session is in began with the user's own prompt"},
 	{"ExtensionReader", "reader", "the installed extensions, and the hand-over of an item or a report to one's program"},
 	{"JobsUnderWay", "jobs under way", "which jobs of a module are under way that may not be cut short"},
 	{"RestartsAfterJobs", "jobs under way", "that a module's restarts for an idle service wait for the others' jobs"},

@@ -145,6 +145,10 @@ func (m *Module) Start(c core.Core) error {
 		c.On(core.OnSignal(ev, core.Act, m.onTurnEnd))
 	}
 	c.Contribute(core.TextPart(m.textPart))
+	c.Contribute(core.PromptReader(func(session string) bool {
+		t := m.talks[session]
+		return t != nil && !t.away && !t.at.IsZero()
+	}))
 	c.Contribute(core.StatusPart(m.statusPart))
 	c.Contribute(core.ImpactPart(m.impact))
 	c.Contribute(core.SettingPart(m.lists.Says))
