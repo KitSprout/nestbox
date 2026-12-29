@@ -164,6 +164,7 @@ type Planner struct {
 	decisions map[string]Decision
 	bySession map[string][]string // the messages that a turn of the session can bring in, by arrival
 	free      int                 // how many new sessions may open
+	working   int                 // the new sessions in the turn of their messages
 	behind    []string            // the new sessions, where all of them wait for the user
 	plan      Plan
 }

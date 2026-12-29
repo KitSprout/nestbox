@@ -128,11 +128,11 @@ List the inbox's unread and failed messages for this folder and for none, or ano
 
 - Confirmation: none
 - Operation: `inbox_list`
-- Parameters: `folder`, `state`, `from`, `all`, `since`, `until`, `limit`
+- Parameters: `folder`, `state`, `unclaimed`, `from`, `all`, `since`, `until`, `limit`
 
 ### `inbox_read`
 
-Read one inbox message in full by its id; one for this session or its folder becomes read by it, of any other the look is noted.
+Read one inbox message in full by its id; one that belongs to this session becomes read, any other is only looked at.
 
 - Confirmation: none
 - Operation: `inbox_read`

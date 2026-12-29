@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/core/records"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/store"
 )
@@ -46,7 +47,7 @@ func (h inboxSide) Send(o messaging.Out) (messaging.Sent, error) {
 		write = h.m.WriteReply
 	}
 	r, err := write(d)
-	return messaging.Sent{ID: r.ID, Delivery: r.Delivery, Next: r.Next, NotSupported: r.NotSupported}, err
+	return messaging.Sent{ID: r.ID, Delivery: r.Delivery, Next: r.Next, ReplyNext: r.ReplyNext, NotSupported: r.NotSupported}, err
 }
 
 // SendAll writes one message to each target, or none.
@@ -62,7 +63,7 @@ func (h inboxSide) SendAll(outs []messaging.Out) ([]messaging.Sent, error) {
 	}
 	out := make([]messaging.Sent, len(rs))
 	for i, r := range rs {
-		out[i] = messaging.Sent{ID: r.ID, Delivery: r.Delivery, Next: r.Next, NotSupported: r.NotSupported}
+		out[i] = messaging.Sent{ID: r.ID, Delivery: r.Delivery, Next: r.Next, ReplyNext: r.ReplyNext, NotSupported: r.NotSupported}
 	}
 	return out, nil
 }
@@ -72,7 +73,11 @@ func (h inboxSide) Lookup(id string) (messaging.Entry, error) {
 	err := h.m.c.Tx(func(tx *store.Tx) error {
 		r, err := h.m.getShown(tx, id)
 		if err == nil {
-			e, err = entryOf(h.m.c, tx, r)
+			var decided map[string]plan.Decision
+			var v *view
+			if decided, v, err = h.m.decisions(tx); err == nil {
+				e, err = entryOf(h.m.c, tx, r, v, decided)
+			}
 		}
 		return err
 	})
@@ -85,18 +90,23 @@ func (h inboxSide) Lookup(id string) (messaging.Entry, error) {
 	return e, err
 }
 
-func (h inboxSide) SentBy(session string, since time.Time, limit int) ([]messaging.Entry, error) {
-	var out []messaging.Entry
+func (h inboxSide) SentBy(session string, since time.Time, limit int) (out []messaging.Entry, total int, _ error) {
 	err := h.m.c.Tx(func(tx *store.Tx) error {
 		rs, err := query(tx, "m.source_type IN (?, ?) AND m.created_at >= ? AND m.source_id = ?", SourceSession, SourceFolder, tables.MS(since), session)
 		if err != nil {
 			return err
 		}
-		for _, r := range slices.Backward(h.m.ofAccount(rs)) {
+		decided, v, err := h.m.decisions(tx)
+		if err != nil {
+			return err
+		}
+		rs = h.m.ofAccount(rs)
+		total = len(rs)
+		for _, r := range slices.Backward(rs) {
 			if len(out) == limit {
 				return nil
 			}
-			e, err := entryOf(h.m.c, tx, r)
+			e, err := entryOf(h.m.c, tx, r, v, decided)
 			if err != nil {
 				return err
 			}
@@ -104,7 +114,7 @@ func (h inboxSide) SentBy(session string, since time.Time, limit int) ([]messagi
 		}
 		return nil
 	})
-	return out, err
+	return out, total, err
 }
 
 // notSupported says whether a message is for another host, which its history has:
@@ -115,10 +125,16 @@ func notSupported(steps []Step) bool {
 
 // entryOf is a record as the messaging tools read it, with the replies
 // linked to it.
-func entryOf(c core.Core, tx *store.Tx, r record) (messaging.Entry, error) {
-	e := messaging.Entry{ID: r.ID, Kind: r.Kind, State: r.State, From: form.FromText(r.Message), To: form.ToText(r.Message),
-		CreatedAt: r.CreatedAt, TargetType: r.Target.Type, TargetFolder: r.Target.Folder, TargetSession: r.Target.Session,
-		Session: r.Session, Unclaimed: r.Unclaimed, Answered: r.Answered, TargetRemoved: r.TargetRemoved, Remote: r.Remote}
+func entryOf(c core.Core, tx *store.Tx, r record, v *view, decided map[string]plan.Decision) (messaging.Entry, error) {
+	d, ok := decided[r.ID]
+	target := r.Target.Session
+	r = v.shown(r, d)
+	e := messaging.Entry{ID: r.ID, Kind: r.Kind, State: r.Shown(), From: form.FromText(r.Message), To: form.ToText(r.Message),
+		CreatedAt: r.CreatedAt, TargetType: r.Target.Type, TargetFolder: r.Target.Folder, TargetSession: target, Excerpt: form.FirstWords(r.Body, inboxTextChars), ChangedAt: r.StateChangedAt, Next: nextOf(d, ok),
+		Session: r.Session, Unclaimed: r.Unclaimed, TargetRemoved: r.TargetRemoved, Remote: r.Remote}
+	if row := rowOf(r); r.State == StateUnread {
+		e.For = row.Session
+	}
 	for _, l := range r.Looked {
 		e.Looked = append(e.Looked, l.Session)
 	}

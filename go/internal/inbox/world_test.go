@@ -330,6 +330,10 @@ func (w *world) host(field string) any {
 	return w.c.Status().Host[field].Value
 }
 
+// unclaimed and failed are the counts of the status.
+func (w *world) unclaimed() any { return w.host("inbox").(map[string]any)["unclaimed"] }
+func (w *world) failed() any    { return w.host("inbox").(map[string]any)["failed"] }
+
 func (w *world) rejected() []events.Event { return w.h.EventsOf("message_rejected") }
 
 func ids(l inbox.ListReply) []string {

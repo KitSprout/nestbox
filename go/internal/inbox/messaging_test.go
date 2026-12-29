@@ -460,8 +460,8 @@ func TestAMessageOfASessionOpenedByHandComesFromItsFolderAndTheAnswerGoesThere(t
 	if got := hand("pid:778", "inbox_read", inbox.IDArgs{ID: rid}); !strings.Contains(got, "built") {
 		t.Errorf("the answer read:\n%s", got)
 	}
-	if r := w.read(rid); r.Session != "box/notes" || r.State != "read" {
-		t.Errorf("read by %s, %s", r.Session, r.State)
+	if r := w.read(rid); r.State != "unclaimed" || len(r.Looked) != 1 || r.Looked[0].Session != "box/notes" {
+		t.Errorf("after the look: %s, %+v", r.State, r.Looked)
 	}
 	if out := w.h.Call(coretest.Terminal(), false, inbox.OpRead, inbox.IDArgs{ID: rid}); strings.Contains(string(out.Data), "pid:") {
 		t.Errorf("a process id is told: %s", out.Data)

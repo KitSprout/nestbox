@@ -54,7 +54,8 @@ func TestWhereAnotherStartsNestboxNoFileIsWrittenAndNoCommandRun(t *testing.T) {
 		files := own.Files(spec)
 		by := &standIn{}
 		cfg := own.cfg
-		cfg.Starter = by
+		cfg.Starter, cfg.SystemdDir = by, t.TempDir()
+		run.reply["systemctl --user show -p Version"] = &ExitError{Code: 1}
 		m, err := New(cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -66,6 +67,7 @@ func TestWhereAnotherStartsNestboxNoFileIsWrittenAndNoCommandRun(t *testing.T) {
 			"Stop":         func() error { return m.Stop(ctx) },
 			"Restart":      func() error { return m.Restart(ctx) },
 			"RestartApart": func() error { return m.RestartApart(ctx) },
+			"Reachable":    func() error { return m.Reachable(ctx) }, // its own manager is not asked
 			"Running": func() error {
 				if on, err := m.Running(ctx); !on || err != nil {
 					t.Errorf("%v: running: %v, %v", env, on, err)
