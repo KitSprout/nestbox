@@ -192,7 +192,7 @@ func (k *keeper) goOn(holder switchlog.Holder) {
 		switch {
 		case stage == switchlog.StageWarden:
 			k.armWardenWait()
-		case stage == switchlog.StageServices && len(k.sups) > 0:
+		case len(k.sups) > 0 && (stage == switchlog.StageServices || stage == switchlog.StageKeeper && s.j.Caller == switchlog.CallerAutomatic):
 			k.toServices()
 			return
 		default:

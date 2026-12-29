@@ -505,24 +505,7 @@ func (k *keeper) loop(ctx context.Context) error {
 			k.wardenGone = nil
 			k.cutWarden()
 		case err := <-k.wardenExit:
-			k.wardenExit = nil
-			// A message the warden sent just before it ended is read first.
-			for drained := false; !drained; {
-				select {
-				case b := <-k.wardenMsgs:
-					k.onWardenMessage(b)
-				default:
-					drained = true
-				}
-			}
-			k.cutWarden()
-			k.wardenGone, k.wardenMsgs = nil, nil
-			k.log.Info("warden.exit", "The warden exited.", "exit", exitErrText(err))
-			k.st.Warden = nil
-			k.save()
-			if !k.switchWardenExited(err) {
-				k.onWardenExited(err)
-			}
+			k.wardenEnded(err)
 		case <-wardenTimerC:
 			k.wardenTimer = nil
 			k.startWarden()
@@ -538,6 +521,28 @@ func (k *keeper) loop(ctx context.Context) error {
 				k.applyDesired(k.fallback)
 			}
 		}
+	}
+}
+
+// wardenEnded follows the end of the warden's process. A message it sent just
+// before is read first, and until then the warden counts as there: what such a
+// message begins waits for its end and starts no second one beside it.
+func (k *keeper) wardenEnded(err error) {
+	for drained := false; !drained; {
+		select {
+		case b := <-k.wardenMsgs:
+			k.onWardenMessage(b)
+		default:
+			drained = true
+		}
+	}
+	k.cutWarden()
+	k.wardenExit, k.wardenGone, k.wardenMsgs = nil, nil, nil
+	k.log.Info("warden.exit", "The warden exited.", "exit", exitErrText(err))
+	k.st.Warden = nil
+	k.save()
+	if !k.switchWardenExited(err) {
+		k.onWardenExited(err)
 	}
 }
 
@@ -612,6 +617,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 		// An unproven warden cannot stop, restart or re-spec a service.
 		log.Warn("warden.trial", ipc.CodeUnproven, "A message from the warden on trial is refused: no hello yet.", "type", m.Type)
 		if m.Type == ipc.TypeSwitch { // a refused switch always has one of the journal's codes
+			k.keepJournal()
 			ack(logx.Code(errUnproven, switchlog.CodeRunning))
 			return
 		}
@@ -624,6 +630,10 @@ func (k *keeper) onWardenMessage(b []byte) {
 			return
 		}
 		log.Info("warden.hello", "The warden said hello.", "program", m.Program, "version", m.Version)
+		if k.conn == nil { // it has gone since: what is noted stays for the next one
+			k.greeted()
+			return
+		}
 		staying := k.up.grace == nil // it is not being ended
 		if staying {
 			k.lines.Greet(k.conn)

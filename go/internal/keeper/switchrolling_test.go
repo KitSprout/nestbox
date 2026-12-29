@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
+	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
 	"nestbox/internal/switchlog"
 )
@@ -348,7 +349,7 @@ func TestANewWardenThatFails(t *testing.T) {
 }
 
 // A warden that ends within its trial has failed, one that asked for its end has
-// not; and one that says its hello too late is ended all the same.
+// not.
 func TestTheTrialOfANewWarden(t *testing.T) {
 	t.Parallel()
 	l := switchHost(t)
@@ -586,6 +587,7 @@ func TestAStopWhileAnUpdateIsUnderWay(t *testing.T) {
 		}
 		r.clk.Advance(trialOfUpdate)
 		r.waitSwitchState(switchlog.StageServices, false)
+		r.waitRecord("service.start", nil) // they do not wait for a warden that asks for nothing
 	})
 	t.Run("the services", func(t *testing.T) {
 		t.Parallel()
@@ -622,9 +624,15 @@ func TestServicesThatRunAreWaitedForWhenTheJournalCanBeRead(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("the superuser reads everything")
 	}
+	for _, stage := range []string{switchlog.StageServices, switchlog.StageKeeper} {
+		t.Run(stage, func(t *testing.T) { t.Parallel(); servicesAreWaitedFor(t, stage) })
+	}
+}
+
+func servicesAreWaitedFor(t *testing.T, stage string) {
 	l := switchHost(t)
 	writeState(t, l, statefile.State{Desired: statefile.Desired{Specs: []ipc.LaunchSpec{shSpec("a", sleepy)}}})
-	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { byItself(j); j.Stage, j.Driver = switchlog.StageServices, goneDriver() }))
+	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { byItself(j); j.Stage, j.Driver, j.Trial.Attempts = stage, goneDriver(), 1 }))
 	if err := os.Chmod(l.SwitchJournal(), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -649,7 +657,9 @@ func TestServicesThatRunAreWaitedForWhenTheJournalCanBeRead(t *testing.T) {
 	if a := h.request(ipc.Message{Type: ipc.TypeSwitchProceed, ID: "go", SwitchID: j.ID}); !a.OK {
 		t.Error(a.Error)
 	}
-	h.waitExec(execs, l.NestboxExe(switchTo))
+	if c := h.waitExec(execs, l.NestboxExe(switchTo)); c.journal.Trial.Attempts != 2 {
+		t.Errorf("the attempts at the hand-over: %+v", c.journal.Trial)
+	}
 }
 
 // The second trial, that of the new version's keeper: what ends it, and what
@@ -696,6 +706,9 @@ func TestTheTrialOfANewKeeperInItsStart(t *testing.T) {
 		h, execs := start(t)
 		health(h)
 		canary(h)
+		if a := h.request(ipc.Message{Type: ipc.TypeSwitchCanary, ID: "c2", Canary: &ipc.SwitchCanary{}}); a.OK {
+			t.Error("a second word on the first service counts")
+		}
 		h.waitWaiters(3, "the health, its watch, the warden's desired state")
 		h.clk.Advance(trialOfUpdate + keeperTrialHealthWithin)
 		failed(t, h, execs, "the warden asked for no health within 5m of the end of the trial")
@@ -792,4 +805,144 @@ func TestAnUpdateWhoseKeeperIsKilledInEachStage(t *testing.T) {
 	if got, _ := os.Readlink(l.Bin()); got != l.NestboxExe(switchTo) || !svc.running() {
 		t.Errorf("bin/nestbox names %s, the keeper runs: %v", got, svc.running())
 	}
+}
+
+// What the warden said just before its process ended is read after that end. It
+// begins what it asks for, and no second warden beside the one that follows.
+func TestTheLastWordOfAWardenStartsNoSecondOne(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		stage string
+		said  ipc.Message
+		after string // the stage then
+	}{
+		"the first service failed": {switchlog.StageServices, ipc.Message{Type: ipc.TypeSwitchCanary, ID: "c", Canary: &ipc.SwitchCanary{Folder: "a"}}, switchlog.StageServices},
+		"its hello":                {switchlog.StageWarden, ipc.Message{Type: ipc.TypeHello, Program: "warden", Version: switchTo}, switchlog.StageServices},
+	} {
+		k, clk := quietKeeper(switchHost(t))
+		sink := &logtest.Sink{}
+		k.log = logx.New(sink, clk, nil, "keeper")
+		k.sw.now = k.newSwitching(aSwitch(func(j *switchlog.Journal) { askedFor(j); j.Stage, j.Trial = tc.stage, &switchlog.Trial{Attempts: 1} }))
+		k.sw.now.fresh, k.sw.now.hello = true, tc.stage == switchlog.StageServices
+		b, err := ipc.Encode(tc.said)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k.wardenMsgs, k.wardenExit = make(chan []byte, 1), make(chan error)
+		k.wardenMsgs <- b
+		k.wardenEnded(nil)
+		tried := 0
+		for _, r := range sink.Records() {
+			if r.Op == "warden.start" || r.Op == "switch.warden" || r.Op == "warden.file_refused" {
+				tried++
+			}
+		}
+		want := 0 // the way back starts one once the data is seen to
+		if tc.stage == switchlog.StageWarden {
+			want = 1
+		}
+		if s := k.sw.now; s == nil || s.j.Stage != tc.after || tried != want {
+			t.Errorf("%s: %d wardens were to start, want %d; the switch: %+v", name, tried, want, s)
+		}
+		k.stopSwitch()
+	}
+}
+
+// A warden whose connection is gone before its hello is read ends no keeper, and
+// what was noted for it stays for the next one.
+func TestAHelloWithoutItsConnection(t *testing.T) {
+	t.Parallel()
+	k, _ := quietKeeper(newLayout(t))
+	k.st.PendingRecords = []ipc.Record{{Kind: ipc.RecordRolledBack}}
+	b, err := ipc.Encode(ipc.Message{Type: ipc.TypeHello, Program: "warden", Version: harnessVersion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.onWardenMessage(b)
+	if len(k.st.PendingRecords) != 1 {
+		t.Error("what was noted is gone")
+	}
+}
+
+// A new warden is not started when its attempt cannot be written down.
+func TestAnAttemptThatCannotBeWrittenDownIsNotMade(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("the superuser writes everywhere")
+	}
+	l := switchHost(t)
+	r := startRolling(t, l, func(c *Config) { c.WardenEnv = append(c.WardenEnv, "NESTBOX_HELPER_IGNORE_TERM=1") })
+	r.mustSwitch(aSwitch(byItself))
+	r.waitWaiters(1, "the end of the old warden")
+	dir := filepath.Dir(l.SwitchJournal())
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	r.clk.Advance(ipc.StopGrace)
+	r.waitRecord("switch.end", nil)
+	_ = os.Chmod(dir, 0o700)
+	r.untilResult()
+	r.wantReturned(switchlog.StageWarden, switchlog.CodeNotRecorded, false)
+	if len(r.findRecords("switch.warden", nil)) != 0 {
+		t.Error("a new warden was started")
+	}
+}
+
+// A take-over that cannot be written down leaves the switch that waits, whose
+// journal is put back as soon as there is room.
+func TestATakeOverThatCannotBeWrittenDown(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("the superuser writes everywhere")
+	}
+	l := switchHost(t)
+	placeWarden(t, l, "0.6.0")
+	r := startRolling(t, l)
+	waits := r.toServices(byItself)
+	writeJournal(t, l, aSwitch(func(j *switchlog.Journal) { askedFor(j); j.ID, j.To = "sw-other", "0.6.0" }))
+	dir := filepath.Dir(l.SwitchJournal())
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	a := r.request(ipc.Message{Type: ipc.TypeSwitch, ID: "sw", Journal: l.SwitchJournal()})
+	_ = os.Chmod(dir, 0o700)
+	if a.OK || a.Code != switchlog.CodeNotRecorded {
+		t.Fatalf("the take-over: %+v", a)
+	}
+	r.waitWaiters(1, "the next try")
+	r.clk.Advance(r.retry(1))
+	eventually(t, "the journal put back", func() bool { return readJournal(t, l).ID == waits.ID })
+	if a := r.proceed(waits.ID); !a.OK {
+		t.Errorf("the switch that waited does not go on: %+v", a)
+	}
+	r.waitExec(r.execs, l.NestboxExe(switchTo))
+}
+
+// A new warden that says its hello once its time is over, and one that asks for
+// another switch before its hello, change nothing.
+func TestWhatANewWardenSaysTooLateOrTooEarly(t *testing.T) {
+	t.Parallel()
+	l := switchHost(t)
+	r := startRolling(t, l, func(c *Config) { c.WardenEnv = append(c.WardenEnv, "NESTBOX_HELPER_IGNORE_TERM=1") })
+	r.mustSwitch(aSwitch(byItself))
+	r.waitWaiters(1, "the end of the old warden")
+	r.clk.Advance(ipc.StopGrace)
+	r.attempt(1)
+	id := readJournal(t, l).ID
+	if a := r.sendSwitch(aSwitch(func(j *switchlog.Journal) { askedFor(j); j.ID = "sw-other" })); a.OK || a.Code != switchlog.CodeRunning {
+		t.Errorf("another switch before the hello: %+v", a)
+	}
+	if j := readJournal(t, l); j.ID != id {
+		t.Errorf("the journal is that of %s", j.ID)
+	}
+	r.clk.Advance(wardenHelloTimeout)
+	r.waitRecords("switch.fail", 1)
+	r.sayHello("warden", switchTo)
+	r.waitRecord("switch.hello", func(r record) bool { return r.Code == "hello_not_counted" })
+	r.waitWaiters(1, "the end of the new warden")
+	r.clk.Advance(ipc.StopGrace)
+	r.waitRecords("switch.retry", 1)
+	r.clk.Advance(r.retry(1))
+	r.attempt(2)
+	mustAlive(t, "in the second attempt", r.up...)
 }

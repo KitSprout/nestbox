@@ -114,11 +114,12 @@ func (k *keeper) noteJournal(failed string) {
 	}
 }
 
-// toServices begins the stage `services`. The attempts at the stage before are
-// over: those that are counted from here on are at the hand-over and the start.
+// toServices begins the stage `services`. After `warden` its attempts are over:
+// those that are counted from here on are at the hand-over and the start.
 func (k *keeper) toServices() {
+	tried := k.sw.now.j.Stage == switchlog.StageWarden
 	err := k.begin(switchlog.StageServices, func(j *switchlog.Journal) {
-		if t := j.Trial; t != nil {
+		if t := j.Trial; t != nil && tried {
 			t.Attempts, t.Failures, t.EndsAt = 0, nil, nil
 		}
 		if j.Caller == switchlog.CallerAutomatic {
@@ -273,8 +274,12 @@ func (k *keeper) awaitHealth() {
 // keepJournal puts the journal of the switch under way back, over which one that
 // is refused was written.
 func (k *keeper) keepJournal() {
-	if k.sw.now != nil {
-		k.noteJournal("The journal of the switch under way could not be put back.")
+	if k.sw.now == nil {
+		return
+	}
+	if err := k.writeJournal(); err != nil {
+		k.sw.now.log.WarnErr("switch.journal", err, "The journal of the switch under way could not be put back; it is tried again.")
+		k.sw.save.set(k.clk, k.retryDelay(1), k.keepJournal)
 	}
 }
 
