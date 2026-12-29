@@ -20,7 +20,7 @@ func (w *world) expiresAt(d time.Duration) string {
 func TestADisableExpirySetAtTheAddPassesWithNothingAsked(t *testing.T) {
 	w := newWorld(t)
 	dir := w.dir("web")
-	p, _ := w.propose(folders.OpAdd, folders.AddArgs{Path: dir, Expires: "1h", ExpireAction: "disable"})
+	p, _ := w.propose(folders.KindAdd, folders.AddContent{Path: dir, Expires: &folders.ExpiryContent{At: "1h", Action: "disable"}})
 	for _, want := range []string{"Expires at", "then disabled when idle", "without asking again"} {
 		if !strings.Contains(p.Description, want) {
 			t.Errorf("the confirmation lacks %q:\n%s", want, p.Description)
@@ -67,7 +67,7 @@ func TestADisableExpirySetAtTheAddPassesWithNothingAsked(t *testing.T) {
 		t.Fatalf("no recorded change from the expiry: %+v", list.Changes)
 	}
 	// Enabling a folder disabled by expiry clears the expiry.
-	w.do(folders.OpEnable, folders.ShortArgs{Short: web})
+	w.do(folders.KindState, folders.StateContent{Folder: web, State: "enabled"})
 	if strings.Contains(w.foldersToml(), "expires") || !w.running(web) {
 		t.Fatalf("after enabling: %s", w.foldersToml())
 	}
@@ -85,7 +85,7 @@ func TestARemoveExpiryDuringATurnRemovesTheFolderAfterItAndListsWhatItAffected(t
 	dir := w.dir("web")
 	web := w.add(dir, "")
 	w.impact[web] = []string{"2 unhandled messages"}
-	p, _ := w.propose(folders.OpExpire, folders.ExpireArgs{Short: web, At: "2h", Action: "remove"})
+	p, _ := w.propose(folders.KindExpiry, folders.ExpireContent{Folder: web, At: "2h", Action: "remove"})
 	if !strings.Contains(p.Description, "2 unhandled messages") || !strings.Contains(p.Description, "Change: expiry: remove at ") {
 		t.Fatalf("confirmation:\n%s", p.Description)
 	}
@@ -111,14 +111,14 @@ func TestARemoveExpiryDuringATurnRemovesTheFolderAfterItAndListsWhatItAffected(t
 func TestExtendingOrCancellingAnExpiryIsConfirmedAndTheOldTimePassesWithNoAction(t *testing.T) {
 	w := newWorld(t)
 	a, b := w.add(w.dir("a"), ""), w.add(w.dir("b"), "")
-	w.do(folders.OpExpire, folders.ExpireArgs{Short: a, At: "1h", Action: "remove"})
-	w.do(folders.OpExpire, folders.ExpireArgs{Short: b, At: "1h", Action: "disable"})
-	p, r := w.propose(folders.OpExpire, folders.ExpireArgs{Short: a, At: "5h", Action: "remove"})
+	w.do(folders.KindExpiry, folders.ExpireContent{Folder: a, At: "1h", Action: "remove"})
+	w.do(folders.KindExpiry, folders.ExpireContent{Folder: b, At: "1h", Action: "disable"})
+	p, r := w.propose(folders.KindExpiry, folders.ExpireContent{Folder: a, At: "5h", Action: "remove"})
 	if !r.OK || !p.NeedsConfirm || !strings.Contains(p.Description, " (was remove at ") {
 		t.Fatalf("extension: %+v %s", r, p.Description)
 	}
 	w.confirm(p)
-	c, _ := w.propose(folders.OpExpire, folders.ExpireArgs{Short: b, Cancel: true})
+	c, _ := w.propose(folders.KindExpiry, folders.ExpireContent{Folder: b, Cancel: true})
 	if !c.NeedsConfirm {
 		t.Fatal("a cancellation needs no confirmation")
 	}
@@ -136,8 +136,8 @@ func TestExtendingOrCancellingAnExpiryIsConfirmedAndTheOldTimePassesWithNoAction
 func TestRevertingAnExpiryChangeRestoresTheExpiryBefore(t *testing.T) {
 	w := newWorld(t)
 	web := w.add(w.dir("web"), "")
-	w.do(folders.OpExpire, folders.ExpireArgs{Short: web, At: w.expiresAt(2 * time.Hour), Action: "remove"})
-	c := w.do(folders.OpExpire, folders.ExpireArgs{Short: web, Cancel: true})
+	w.do(folders.KindExpiry, folders.ExpireContent{Folder: web, At: w.expiresAt(2 * time.Hour), Action: "remove"})
+	c := w.do(folders.KindExpiry, folders.ExpireContent{Folder: web, Cancel: true})
 	if strings.Contains(w.foldersToml(), "expires") {
 		t.Fatal("the expiry was not cancelled")
 	}
@@ -149,7 +149,7 @@ func TestRevertingAnExpiryChangeRestoresTheExpiryBefore(t *testing.T) {
 		t.Fatalf("the expiry was not restored: %s", w.foldersToml())
 	}
 	// And the setting of the expiry is reverted by cancelling it.
-	set := w.do(folders.OpExpire, folders.ExpireArgs{Short: web, At: w.expiresAt(9 * time.Hour), Action: "disable"})
+	set := w.do(folders.KindExpiry, folders.ExpireContent{Folder: web, At: w.expiresAt(9 * time.Hour), Action: "disable"})
 	var p2 change.Proposed
 	w.h.Decode(w.h.Call(coretestTerminal(), true, coredecl.OpRevert, change.IDArgs{ID: set.ID}), &p2)
 	w.confirm(p2)
@@ -162,11 +162,11 @@ func TestRevertingAnExpiryChangeRestoresTheExpiryBefore(t *testing.T) {
 func TestAnExpiryThatPassedWhileOffActsAtStartARemoveExpiryRemovesADisabledFolderAndADisableExpiryJustEnds(t *testing.T) {
 	w := newWorld(t)
 	a, b, c := w.add(w.dir("a"), ""), w.add(w.dir("b"), ""), w.add(w.dir("c"), "")
-	w.do(folders.OpExpire, folders.ExpireArgs{Short: a, At: "1h", Action: "remove"})
-	w.do(folders.OpExpire, folders.ExpireArgs{Short: b, At: "1h", Action: "disable"})
-	w.do(folders.OpExpire, folders.ExpireArgs{Short: c, At: "1h", Action: "remove"})
-	w.do(folders.OpDisable, folders.DisableArgs{Short: a, Now: true})
-	w.do(folders.OpDisable, folders.DisableArgs{Short: b, Now: true})
+	w.do(folders.KindExpiry, folders.ExpireContent{Folder: a, At: "1h", Action: "remove"})
+	w.do(folders.KindExpiry, folders.ExpireContent{Folder: b, At: "1h", Action: "disable"})
+	w.do(folders.KindExpiry, folders.ExpireContent{Folder: c, At: "1h", Action: "remove"})
+	w.do(folders.KindState, folders.StateContent{Folder: a, State: "disabled", Now: true})
+	w.do(folders.KindState, folders.StateContent{Folder: b, State: "disabled", Now: true})
 	// The warden is off while the time passes; c's expiry acts at the start.
 	w.h.W.Close()
 	w.h.Clock.Advance(3 * time.Hour)
@@ -181,7 +181,7 @@ func TestAnExpiryThatPassedWhileOffActsAtStartARemoveExpiryRemovesADisabledFolde
 	if n := len(w.h.EventsOf("folder_expired")); n != 2 {
 		t.Fatalf("%d expiry events, want 2 (a and c): %+v", n, w.h.Events(true))
 	}
-	_, r := w.propose(folders.OpAdd, folders.AddArgs{Path: w.dir("x"), Expires: "-1h", ExpireAction: "remove"})
+	_, r := w.propose(folders.KindAdd, folders.AddContent{Path: w.dir("x"), Expires: &folders.ExpiryContent{At: "-1h", Action: "remove"}})
 	if got := w.errCode(r); got != "expiry_not_future" && got != "bad_expiry" {
 		t.Fatalf("a past expiry was accepted: %s", got)
 	}
@@ -258,9 +258,9 @@ var _ = filepath.Join
 func TestAPassedExpiryThatCannotBeCarriedOutIsMarkedAndTriedAgainWhenTheCauseIsGone(t *testing.T) {
 	w := newWorld(t)
 	dir := w.dir("web")
-	p := w.do(folders.OpAdd, folders.AddArgs{Path: dir, Expires: "1h", ExpireAction: "disable"})
+	p := w.do(folders.KindAdd, folders.AddContent{Path: dir, Expires: &folders.ExpiryContent{At: "1h", Action: "disable"}})
 	web := w.shortOf(p.ID)
-	w.do(folders.OpDisable, folders.ShortArgs{Short: web})
+	w.do(folders.KindState, folders.StateContent{Folder: web, State: "disabled"})
 	good := w.foldersToml()
 	if !strings.Contains(good, "expires") {
 		t.Fatalf("the expiry is not in the list:\n%s", good)

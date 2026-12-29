@@ -50,6 +50,7 @@ CREATE TABLE launch_files_was (folder TEXT PRIMARY KEY, content BLOB NOT NULL);
 INSERT INTO launch_files_was SELECT service_name, content FROM launch_files;
 DROP TABLE launch_files;
 ALTER TABLE launch_files_was RENAME TO launch_files;
+ALTER TABLE changes DROP COLUMN folder;
 UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 ELSE version END;
 COMMIT;`
 

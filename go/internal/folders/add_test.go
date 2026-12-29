@@ -18,7 +18,7 @@ import (
 func TestAddingAFolderNeedsOneConfirmationAndDoesNothingBefore(t *testing.T) {
 	w := newWorld(t)
 	web := w.dir("web")
-	p, r := w.propose(folders.OpAdd, folders.AddArgs{Path: web})
+	p, r := w.propose(folders.KindAdd, folders.AddContent{Path: web})
 	if !r.OK || !p.NeedsConfirm || !p.Ask {
 		t.Fatalf("proposal %+v", r)
 	}
@@ -80,7 +80,7 @@ func TestTheEntryAddsAFolderWithItsChangeToolsAndTheDescription(t *testing.T) {
 func TestAnInterruptedAddWaitsHeldAndCompletesWhenAskedAgainOrAfterARestart(t *testing.T) {
 	w := newWorld(t)
 	web := w.dir("web")
-	p, _ := w.propose(folders.OpAdd, folders.AddArgs{Path: web})
+	p, _ := w.propose(folders.KindAdd, folders.AddContent{Path: web})
 	w.writeGlobal("not json") // the trust cannot be written
 	w.confirm(p)
 	if w.state(p.ID) != "applying" || !strings.Contains(w.foldersToml(), `short = "web"`) {
@@ -99,7 +99,7 @@ func TestAnInterruptedAddWaitsHeldAndCompletesWhenAskedAgainOrAfterARestart(t *t
 	// Asked again, it resumes at the step not done, with no new confirmation
 	// and no step repeated.
 	w.writeGlobal(`{"numStartups": 3}`)
-	again, r := w.propose(folders.OpAdd, folders.AddArgs{Path: web})
+	again, r := w.propose(folders.KindAdd, folders.AddContent{Path: web})
 	if !r.OK || again.NeedsConfirm {
 		t.Fatalf("asking again: %+v %+v", r, again)
 	}
@@ -118,7 +118,7 @@ func TestAnInterruptedAddWaitsHeldAndCompletesWhenAskedAgainOrAfterARestart(t *t
 	}
 	// A warden restarted in the middle of an add finishes it as well.
 	api := w.dir("api")
-	q, _ := w.propose(folders.OpAdd, folders.AddArgs{Path: api})
+	q, _ := w.propose(folders.KindAdd, folders.AddContent{Path: api})
 	w.writeGlobal("not json")
 	w.confirm(q)
 	w.writeGlobal("{}")
@@ -136,11 +136,11 @@ func TestAnUnfinishedAddIsResumedInAnotherSpelling(t *testing.T) {
 	w := newWorld(t)
 	web := w.dir("Web")
 	other := inOtherLetters(t, web)
-	p, _ := w.propose(folders.OpAdd, folders.AddArgs{Path: web})
+	p, _ := w.propose(folders.KindAdd, folders.AddContent{Path: web})
 	w.writeGlobal("not json") // the trust cannot be written
 	w.confirm(p)
 	w.writeGlobal("{}")
-	again, r := w.propose(folders.OpAdd, folders.AddArgs{Path: other})
+	again, r := w.propose(folders.KindAdd, folders.AddContent{Path: other})
 	if !r.OK || again.NeedsConfirm {
 		t.Fatalf("asking again: %+v %+v", r, again)
 	}
@@ -163,38 +163,34 @@ func inOtherLetters(t *testing.T, dir string) string {
 
 var _ = coretest.Start
 
-func TestAProposedAddTakesTheNameOfTheCommandAndRefusesAFieldItDoesNotHave(t *testing.T) {
+func TestAProposedAddTakesANameAndRefusesAFieldItDoesNotHave(t *testing.T) {
 	w := newWorld(t)
 	propose := func(kind, content string) api.Response {
 		return w.h.Tool("entry", "c1", coredecl.ToolPropose, change.ProposeArgs{Kind: kind, Content: json.RawMessage(content)})
 	}
 	web := w.dir("web")
-	r := propose(folders.KindAdd, `{"path":"`+web+`","name":"site"}`)
+	r := propose(folders.KindAdd, `{"path":"`+web+`","folder":"site"}`)
 	var p change.Proposed
 	w.h.Decode(r, &p)
 	if !strings.Contains(p.Description, "folder site") || strings.Contains(p.Description, "waits up to") ||
 		!strings.Contains(p.Description, "changes_confirm does not wait") {
 		t.Errorf("proposal %+v", p)
 	}
-	if r = propose(folders.KindAdd, `{"path":"`+web+`","name":"site","short":"web"}`); r.OK || r.Error.Code != "bad_content" {
-		t.Errorf("two names: %+v", r)
-	}
-	for _, c := range []string{`{"path":"` + web + `","short_name":"site"}`, `{"path":"` + web + `","expires":{"at":"1d","then":"remove"}}`,
+	for _, c := range []string{`{"path":"` + web + `","name":"site"}`, `{"path":"` + web + `","yes":true}`, `{"path":"` + web + `","expires":{"at":"1d","then":"remove"}}`,
 		`{"path":"` + web + `","Source":"direct_edit:chg-1"}`} {
 		r = propose(folders.KindAdd, c)
-		if r.OK || r.Error.Code != api.CodeBadArgs || !strings.Contains(r.Error.Message, "path, short, name, expires (at, action).") {
+		if r.OK || r.Error.Code != api.CodeBadArgs || !strings.Contains(r.Error.Message, "its fields are path, folder, expires (at, action).") {
 			t.Errorf("%s: %+v", c, r.Error)
 		}
 	}
-	if ev := w.h.EventsOf("change_refused"); len(ev) != 1 {
+	if ev := w.h.EventsOf("change_refused"); len(ev) != 0 {
 		t.Errorf("refusals recorded: %+v", ev)
 	}
 }
 
 func TestTheProposingToolNamesTheFieldsOfEachKindOfFolderChange(t *testing.T) {
 	w := newWorld(t)
-	coretest.CheckContentFields(t, w.h, folders.KindAdd, "short") // the other name of name
-	for _, kind := range []string{folders.KindState, folders.KindRemove, folders.KindExpiry} {
+	for _, kind := range []string{folders.KindAdd, folders.KindState, folders.KindRemove, folders.KindExpiry} {
 		coretest.CheckContentFields(t, w.h, kind)
 	}
 }

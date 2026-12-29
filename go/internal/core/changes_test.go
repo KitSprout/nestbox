@@ -54,8 +54,8 @@ func newModeKind() *modeKind {
 				if mc.Mode == "unknown_name" {
 					return change.Plan{}, change.Refuse("not_found", "There is no such folder.")
 				}
-				return change.Plan{Target: "folder " + mc.Folder, Change: "start mode " + mc.Mode,
-					Timing: "at the service's next restart, when it is idle", Lock: "folders.toml:" + mc.Folder,
+				return change.Plan{Target: "folder " + mc.Folder, Folder: mc.Folder, Change: "start mode " + mc.Mode,
+					Timing: "at the service's next restart, when it is idle", Targets: []confirm.Target{{File: "folders.toml:" + mc.Folder}},
 					NeedsConfirm: !mc.AtOnce, Old: k.modes[mc.Folder], New: mc.Mode}, nil
 			},
 			Apply: func(a *change.Applying) {
@@ -491,7 +491,7 @@ func TestAnApplyThatEndsLaterKeepsTheNextOfItsLockWaiting(t *testing.T) {
 	m.start = func(c core.Core) error {
 		c.Changes().Register(change.Kind{Name: "slow",
 			Plan: func(r change.PlanRequest) (change.Plan, error) {
-				return change.Plan{Target: "folder web", Change: string(r.Content), Lock: "folders.toml:web"}, nil
+				return change.Plan{Target: "folder web", Change: string(r.Content), Targets: []confirm.Target{{File: "folders.toml:web"}}}, nil
 			},
 			Apply: func(a *change.Applying) {
 				running++

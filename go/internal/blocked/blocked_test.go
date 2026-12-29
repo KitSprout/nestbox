@@ -255,7 +255,7 @@ func TestListFiltersByTimeAndCutsAtThirtyRows(t *testing.T) {
 func TestADeleteWaitsForConfirmation(t *testing.T) {
 	w, h := newWorld(t)
 	ref := w.refuse(h, secretText)
-	resp := h.Call(coretest.Terminal(), true, blocked.OpDelete, blocked.IDArgs{ID: ref.ID})
+	resp := h.Call(coretest.Terminal(), true, blocked.KindDelete, blocked.IDArgs{ID: ref.ID})
 	if !resp.OK {
 		t.Fatalf("delete: %+v", resp.Error)
 	}
@@ -300,7 +300,7 @@ func TestADeleteCanBeProposedByKindAndOfAnUnknownItemIsRefused(t *testing.T) {
 	if p.State != "pending" || !exists(fileOf(h, ref.ID)) {
 		t.Fatalf("proposal: %+v", p)
 	}
-	if r := h.Call(coretest.Terminal(), true, blocked.OpDelete, blocked.IDArgs{ID: "blk-nope"}); r.OK {
+	if r := h.Call(coretest.Terminal(), true, blocked.KindDelete, blocked.IDArgs{ID: "blk-nope"}); r.OK {
 		t.Fatal("a deletion of an unknown item was proposed")
 	}
 }

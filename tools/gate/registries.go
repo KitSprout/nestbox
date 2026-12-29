@@ -23,6 +23,7 @@ const (
 	kindFormat   = "format"
 	kindHook     = "hook event"
 	kindService  = "kind of service"
+	kindChange   = "kind of change"
 	kindWay      = "delivery way"
 	kindCapable  = "capability"
 	kindExtCap   = "extension capability"
@@ -80,6 +81,8 @@ func init() {
 		{kind: kindHook, many: "hook events", name: hookNamePattern, nameIs: "a name as Claude Code writes its hook events",
 			give: "HookEvent", value: "HookEvent", doc: true, use: names(kindHook, "OnSignal", "OnHandSignal"),
 			unused: "is never subscribed to with OnSignal or OnHandSignal outside the tests"},
+		{kind: kindChange, many: "kinds of change", name: wordNamePattern, nameIs: "a lowercase name", give: "ChangeKind", value: "ChangeKind", doc: true,
+			more: checkChange, use: registersChange, unused: "is never registered with Changes().Register outside the tests"},
 		{kind: kindService, many: "kinds of service", name: wordNamePattern, nameIs: "a lowercase name", give: "ServiceKind", value: "ServiceKind", doc: true},
 		{kind: kindWay, many: "delivery ways", name: wordNamePattern, nameIs: "a lowercase name", give: "DeliveryWay", value: "DeliveryWay", doc: true, more: checkWay},
 		{kind: kindCapable, many: "capabilities", name: wordNamePattern, nameIs: "a lowercase name", give: "Capability", value: "Capability", doc: true},
@@ -90,6 +93,38 @@ func init() {
 		{kind: kindPattern, many: "patterns", name: wordNamePattern, nameIs: "a lowercase name", give: "Pattern", value: "Pattern", doc: true,
 			more: readPattern}, // and judgePatterns
 		{kind: kindFixed, many: "fixed values", name: wordNamePattern, nameIs: "a lowercase name", doc: true}, // judgeFixed looks at the uses
+	}
+}
+
+// checkChange: a kind of change that is not there yet is marked so, and any other
+// brings the operation of its name, which its registration serves.
+func checkChange(s *defScan, v written) {
+	if v.fields["Reserved"] != nil {
+		v.of.reserved = true
+		return
+	}
+	s.add(&definition{registry: registryOf(kindOp), name: v.of.name, where: v.of.where, pkg: v.of.pkg, heldBy: v.of.heldBy, hasDoc: true})
+}
+
+// registersChange is the use of a kind of change and of its operation: the value a
+// module registers names it.
+func registersChange(s *defScan, c callIn) {
+	if c.fn.Name() != "Register" || c.fn.Pkg().Path() != s.paths.core || len(c.call.Args) != 1 {
+		return
+	}
+	lit, ok := ast.Unparen(c.call.Args[0]).(*ast.CompositeLit)
+	if !ok {
+		return
+	}
+	name, ok := constString(c.in.info, literalFields(c.in.info, lit)["Name"])
+	if !ok {
+		if !s.support(c.in.path) {
+			s.bad("%s: the name of the %s given to Register is not a constant, so it cannot be held against its declaration", c.where, kindChange)
+		}
+		return
+	}
+	for _, kind := range []string{kindChange, kindOp} {
+		s.nameUses = append(s.nameUses, nameUse{kind, name, c.where, s.support(c.in.path)})
 	}
 }
 

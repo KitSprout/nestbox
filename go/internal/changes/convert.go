@@ -7,8 +7,10 @@ import (
 	"slices"
 	"strings"
 
+	"nestbox/internal/ccsettings"
 	"nestbox/internal/changes/confirmed"
 	"nestbox/internal/core"
+	"nestbox/internal/core/confirm"
 	"nestbox/internal/decl"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
@@ -19,11 +21,12 @@ const formerForm = 1
 
 // convertChanges brings what the changes hold of settings to the next form: the
 // settings files' texts of the direct edits, one that still waits among them, and
-// of the confirmed copies of before; and the names and values of the keys in every
-// change, so that a waiting one applies and a past one can be reverted. What a
-// change was shown as stays. A change's target names no key.
+// of the confirmed copies of before; the names and values of the keys in every
+// change; and in every change, of whatever kind, the fields of its content and the
+// list of what it writes, so that a waiting one applies what it said and a past
+// one can be reverted. What a change was shown as stays.
 var convertChanges = decl.Converter{Format: store.FormatName, From: formerForm,
-	Converts: []string{"changes.lock", "changes.content", "changes.details", "changes.old_value", "changes.new_value",
+	Converts: []string{"changes.kind", "changes.lock", "changes.content", "changes.details", "changes.old_value", "changes.new_value",
 		"changes_snapshots.content", "changes_applies.previous", "waits.data"},
 	Run: func(c decl.Conversion) error {
 		for _, run := range []func(decl.Conversion) error{convertRecords, convertSnapshots, convertApplies} {
@@ -129,32 +132,168 @@ func previousNow(previous map[string]string) map[string]string {
 	return out
 }
 
-// recorded are the parts of a change's row that hold keys and their values.
-type recorded struct{ lock, content, details, old, new string }
+// recorded are the parts of a change's row that a conversion changes, with the
+// change it undoes. Until it is converted, lock is a word for what is written;
+// then it is the list of the change's targets.
+type recorded struct{ lock, content, details, old, new, revertOf string }
 
-// convertRecords names the keys anew in every change. A change of Claude Code's
-// settings, of the folders or of anything else holds none.
+// convertRecords brings every change to the fields of its kind and the keys in it
+// to their names of now. The changes of other modules' kinds are converted here
+// too, since they lie in one table.
 func convertRecords(c decl.Conversion) error {
-	keys, rows, err := textsOf(c, 6, `SELECT id, kind, lock, content, details, old_value, new_value FROM changes WHERE kind IN (?, ?, ?)`,
-		KindSetting, KindMany, KindDirectEdit)
+	keys, rows, err := textsOf(c, 7, `SELECT id, kind, lock, content, details, old_value, new_value, revert_of FROM changes`)
 	if err != nil {
 		return fmt.Errorf("changes: %w", err)
 	}
+	of := map[string]recorded{}
 	for i, r := range rows {
-		was := recorded{r[1], r[2], r[3], r[4], r[5]}
-		now, lost := map[string]func(recorded) (recorded, []string){KindSetting: settingNow, KindMany: manyNow, KindDirectEdit: directNow}[r[0]](was)
+		of[fmt.Sprint(keys[i])] = recorded{r[1], r[2], r[3], r[4], r[5], r[6]}
+	}
+	for i, r := range rows {
+		was := of[fmt.Sprint(keys[i])]
+		now, targets, lost := was, []confirm.Target(nil), []string(nil)
+		switch r[0] {
+		case KindSetting:
+			now, targets = settingNow(was)
+		case KindClaudeSetting:
+			now, targets = claudeNow(was, of)
+		case KindMany:
+			now, targets = manyNow(was)
+		case KindDirectEdit:
+			now, targets, lost = directNow(was)
+		case kindFolderAdd, kindFolderRemove, "folder_state", "folder_expiry":
+			now, targets = folderNow(r[0], was)
+		}
+		kind := r[0]
+		if kind == "restore" { // the kind has the name of its operation now
+			kind = "backup_restore"
+		}
+		if targets == nil {
+			targets = lockNow(was.lock)
+		}
+		now.lock = asJSON(targets)
 		for _, text := range lost {
 			c.Changed("changes.content", fmt.Sprint(keys[i]), text, false)
 		}
-		if now == was {
+		if now == was && kind == r[0] {
 			continue
 		}
-		if _, err := c.Tx().Exec(`UPDATE changes SET lock = ?, content = ?, details = ?, old_value = ?, new_value = ? WHERE id = ?`,
-			now.lock, now.content, now.details, now.old, now.new, keys[i]); err != nil {
+		if _, err := c.Tx().Exec(`UPDATE changes SET kind = ?, lock = ?, content = ?, details = ?, old_value = ?, new_value = ? WHERE id = ?`,
+			kind, now.lock, now.content, now.details, now.old, now.new, keys[i]); err != nil {
 			return fmt.Errorf("changes: %w", err)
 		}
 	}
 	return nil
+}
+
+// lockNow is what a change writes that the former form named by one word: a kept
+// item, a message, the files of a restore; else the word itself.
+func lockNow(lock string) []confirm.Target {
+	if id, ok := strings.CutPrefix(lock, "blocked.delete."); ok {
+		return []confirm.Target{{File: "blocked/" + id}}
+	}
+	if id, ok := strings.CutPrefix(lock, "inbox:"); ok {
+		return []confirm.Target{{File: "inbox/" + id}}
+	}
+	return []confirm.Target{{File: lock}}
+}
+
+// folderNow converts a change of the folder list: every name of the folder in its
+// content and details is folder now.
+func folderNow(kind string, r recorded) (recorded, []confirm.Target) {
+	var was struct {
+		Path, Short, Name, State, At, Action, Source string
+		Cancel, Now                                  bool
+		Expires                                      json.RawMessage
+	}
+	if json.Unmarshal([]byte(r.content), &was) != nil {
+		return r, nil
+	}
+	r.content = asJSON(struct { // in the order of each kind's own fields
+		Path    string          `json:"path,omitempty"`
+		Folder  string          `json:"folder,omitempty"`
+		State   string          `json:"state,omitempty"`
+		At      string          `json:"at,omitempty"`
+		Action  string          `json:"action,omitempty"`
+		Cancel  bool            `json:"cancel,omitempty"`
+		Now     bool            `json:"now,omitempty"`
+		Expires json.RawMessage `json:"expires,omitempty"`
+		Source  string          `json:"source,omitempty"`
+	}{was.Path, cmp.Or(was.Short, was.Name), was.State, was.At, was.Action, was.Cancel, was.Now, was.Expires, was.Source})
+	file := settings.FoldersFile.Name()
+	if kind == kindFolderAdd {
+		var d struct {
+			Short      string          `json:"short"`
+			Path       string          `json:"path"`
+			TrustKey   string          `json:"trust_key"`
+			CoversHome bool            `json:"covers_home"`
+			Expires    json.RawMessage `json:"expires"`
+			Resume     bool            `json:"resume"`
+		}
+		if json.Unmarshal([]byte(r.details), &d) == nil && d.Short != "" {
+			r.details = asJSON(struct {
+				Folder     string          `json:"folder"`
+				Path       string          `json:"path"`
+				TrustKey   string          `json:"trust_key"`
+				CoversHome bool            `json:"covers_home,omitempty"`
+				Expires    json.RawMessage `json:"expires,omitempty"`
+				Resume     bool            `json:"resume,omitempty"`
+			}{d.Short, d.Path, d.TrustKey, d.CoversHome, d.Expires, d.Resume})
+		}
+		if path, ok := strings.CutPrefix(r.lock, "folder-add:"); ok {
+			return r, []confirm.Target{{File: file, Key: path}}
+		}
+		return r, nil
+	}
+	out := []confirm.Target{{File: file, Folder: was.Short}}
+	if key := map[string]string{"folder_state": "state", "folder_expiry": "expires"}[kind]; key != "" {
+		out = append(out, confirm.Target{File: file, Folder: was.Short, Key: key})
+	}
+	return r, out
+}
+
+// claudeNow converts a change of a Claude Code setting: its operation is the field
+// that holds the value now. A revert, which held the write it undoes alone, says
+// of which file it is too, as the change that it undoes does.
+func claudeNow(r recorded, of map[string]recorded) (recorded, []confirm.Target) {
+	type former struct {
+		Target string             `json:"target"`
+		Folder string             `json:"folder"`
+		Path   string             `json:"key_path"`
+		Op     string             `json:"op"`
+		Value  json.RawMessage    `json:"value"`
+		Revert *ccsettings.Record `json:"revert"`
+	}
+	var was former
+	if json.Unmarshal([]byte(r.content), &was) != nil {
+		return r, nil
+	}
+	cc := ClaudeContent{Target: was.Target, Folder: was.Folder, Path: was.Path, Revert: was.Revert}
+	switch {
+	case was.Revert != nil:
+		for from, n := r, 0; from.revertOf != "" && cc.Target == "" && n < len(of); n++ {
+			from = of[from.revertOf]
+			var first former
+			_ = json.Unmarshal([]byte(from.content), &first)
+			cc.Target, cc.Folder, cc.Path = first.Target, first.Folder, first.Path
+		}
+	case was.Op == "remove":
+		cc.Remove = true
+	case was.Op == "add":
+		cc.Add = was.Value
+	case was.Op == "drop":
+		cc.Drop = was.Value
+	default:
+		cc.Value = was.Value
+	}
+	r.content = asJSON(cc)
+	var rec ccsettings.Record
+	_ = json.Unmarshal([]byte(r.details), &rec)
+	key := cc.Path
+	if len(rec.Path) > 0 {
+		key = rec.Path.String()
+	}
+	return r, []confirm.Target{{File: strings.TrimPrefix(r.lock, "claude:"), Key: key}}
 }
 
 // nameNow is the key that a change names as key for a folder: the name that the
@@ -170,29 +309,28 @@ func nameNow(key, folder string) (now, known string) {
 
 func written(known, text string) string { return settings.NowWritten(known, text, formerForm) }
 
-func settingNow(r recorded) (recorded, []string) {
-	var sc settingContent
-	if json.Unmarshal([]byte(r.content), &sc) != nil {
-		return r, nil // no version applies or reverts it
+func settingNow(r recorded) (recorded, []confirm.Target) {
+	var targets []confirm.Target
+	if parts := strings.SplitN(r.lock, ":", 4); len(parts) == 4 {
+		f, _ := confirmed.FileNamed(parts[1])
+		_, path := settings.PathOf(settings.NowNamed(settings.NameAt(f, parts[3]), formerForm))
+		targets = []confirm.Target{{File: parts[1], Folder: parts[2], Key: path}}
 	}
-	now, known := nameNow(sc.Key, sc.Folder)
-	value := written(known, sc.Value)
+	var was struct {
+		Key, Value, Folder string
+		Now, Unset         bool
+	}
+	if json.Unmarshal([]byte(r.content), &was) != nil {
+		return r, targets // no version applies or reverts it
+	}
+	now, known := nameNow(was.Key, was.Folder)
+	value := written(known, was.Value)
+	if was.Unset {
+		value = ""
+	}
 	r.old, r.new = written(known, r.old), written(known, r.new)
-	if now == sc.Key && value == sc.Value {
-		return r, nil
-	}
-	sc.Key, sc.Value = now, value
-	r.content = asJSON(sc)
-	f, path := settings.PathOf(known)
-	folder := ""
-	if f == settings.FoldersFile {
-		folder = sc.Folder
-	}
-	if r.lock == settingLock(f, folder, path) {
-		_, path = settings.PathOf(settings.NowNamed(known, formerForm))
-		r.lock = settingLock(f, folder, path)
-	}
-	return r, nil
+	r.content = asJSON(SettingContent{Key: now, Folder: was.Folder, Value: &value, Now: was.Now}.normal())
+	return r, targets
 }
 
 func asJSON(v any) string {
@@ -202,23 +340,42 @@ func asJSON(v any) string {
 
 // manyNow converts a change of several settings. What it lists for a reader names
 // the keys as they are named now too, since its result is told by it.
-func manyNow(r recorded) (recorded, []string) {
-	var a SaveArgs
-	if json.Unmarshal([]byte(r.content), &a) == nil && len(a.Keys) > 0 {
-		changed := false
-		for i, e := range a.Keys {
-			now, known := nameNow(e.Key, e.Folder)
-			n := KeyEdit{Key: now, Folder: e.Folder, Value: written(known, e.Value), Old: writtenAt(known, e.Old), Set: writtenAt(known, e.Set)}
-			changed = changed || asJSON(n) != asJSON(e)
-			a.Keys[i] = n
+func manyNow(r recorded) (recorded, []confirm.Target) {
+	var a struct {
+		Keys []struct {
+			Key, Folder, Value string
+			Old, Set           *string
 		}
-		if changed {
-			r.content = asJSON(a)
+		Claude []struct {
+			Folder          string
+			Path            string `json:"key_path"`
+			Value, Old, Set json.RawMessage
+			Any             bool
 		}
+	}
+	if json.Unmarshal([]byte(r.content), &a) == nil {
+		now := ManyContent{Changes: []Part{}}
+		for _, e := range a.Keys {
+			name, known := nameNow(e.Key, e.Folder)
+			p := Part{Key: name, Folder: e.Folder, Value: inJSON(written(known, e.Value)), Old: writtenAt(known, e.Old), Set: writtenAt(known, e.Set)}
+			if e.Value == "" {
+				p.Value, p.Remove = nil, true
+			}
+			now.Changes = append(now.Changes, p)
+		}
+		for _, e := range a.Claude {
+			cc := Part{Folder: e.Folder}.claude()
+			p := Part{Target: cc.Target, Folder: cc.Folder, Path: e.Path, Value: e.Value, Remove: len(e.Value) == 0, Old: e.Old, Any: e.Any, Set: e.Set}
+			if !e.Any && len(e.Old) == 0 { // the place was to hold nothing
+				p.Old = json.RawMessage("null")
+			}
+			now.Changes = append(now.Changes, p)
+		}
+		r.content = asJSON(now)
 	}
 	var d manyDetails
 	if json.Unmarshal([]byte(r.details), &d) != nil {
-		return r, nil
+		return r, []confirm.Target{}
 	}
 	was := asJSON(d)
 	if len(d.Keys) == 1 { // the values stand in the row where there is one
@@ -236,15 +393,22 @@ func manyNow(r recorded) (recorded, []string) {
 	if now := asJSON(d); now != was {
 		r.details = now
 	}
-	return r, nil
+	targets := []confirm.Target{}
+	for _, k := range d.Keys {
+		f, _ := settings.PathOf(k.Name)
+		targets = append(targets, confirm.Target{File: f.Name(), Folder: k.Folder, Key: k.Path})
+	}
+	for _, w := range d.Claude {
+		targets = append(targets, confirm.Target{File: w.Record.File, Key: w.Record.Path.String()})
+	}
+	return r, targets
 }
 
-func writtenAt(known string, text *string) *string {
+func writtenAt(known string, text *string) json.RawMessage {
 	if text == nil {
 		return nil
 	}
-	out := written(known, *text)
-	return &out
+	return inJSON(written(known, *text))
 }
 
 // cellNow is a value as a table shows it, with what is said of it in brackets.
@@ -272,10 +436,12 @@ func keyNow(k keyChange) keyChange {
 // that it changes or puts back. Those are what a comparison of the converted
 // texts gives, so an edit that waits is known again. It gives what of the edit
 // could not be kept as well.
-func directNow(r recorded) (recorded, []string) {
+func directNow(r recorded) (recorded, []confirm.Target, []string) {
 	var dc directContent
+	file, hand := strings.CutPrefix(r.lock, "direct_edit:")
+	targets := []confirm.Target{{File: file}}
 	if err := json.Unmarshal([]byte(r.content), &dc); err != nil {
-		return r, []string{stays(err)}
+		return r, targets, []string{stays(err)}
 	}
 	f, _ := confirmed.FileNamed(dc.File)
 	was := asJSON(dc)
@@ -294,9 +460,12 @@ func directNow(r recorded) (recorded, []string) {
 	if now := asJSON(dc); now != was {
 		r.content = now
 	}
+	if !hand && dc.Revert != nil {
+		targets = revertTargets(strings.TrimPrefix(r.lock, "direct_edit_revert:"), f, dc.Revert)
+	}
 	var d directDetails
 	if json.Unmarshal([]byte(r.details), &d) != nil || d.Keys == nil {
-		return r, append(lost, left...)
+		return r, targets, append(lost, left...)
 	}
 	if len(d.Keys) == 1 {
 		r.old, r.new = written(d.Keys[0].Name, r.old), written(d.Keys[0].Name, r.new)
@@ -309,14 +478,14 @@ func directNow(r recorded) (recorded, []string) {
 	}
 	lost = append(lost, left...)
 	if slices.Equal(keys, d.Keys) {
-		return r, lost
+		return r, targets, lost
 	}
 	d.Keys, d.Changes = keys, []string{}
 	for _, k := range keys {
 		d.Changes = append(d.Changes, settings.Change{File: f, Folder: k.Folder, Path: k.Path, Old: k.Old, New: k.New}.String())
 	}
 	r.details = asJSON(d)
-	return r, lost
+	return r, targets, lost
 }
 
 // keysNow are the keys of an edit of f as they are named and written now, in the

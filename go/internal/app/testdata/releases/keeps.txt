@@ -5,7 +5,7 @@
 # Tables, each with its columns.
 backup_runs: at, bytes, copied, destination, files, id, manifest_sha256, message, result, run_dir, trigger_kind
 blocked_entries: at, bytes, fact, file, id, kind, reason, sender, size, target, truncated
-changes: applied_at, asked_by, confirmed_by, created_at, decided_at, description, description_hash, expires_at, failures, id, kind, needs_confirm, next_try_at, progress, reason, revert_of, source, state, statement, target
+changes: applied_at, asked_by, confirmed_by, created_at, decided_at, description, description_hash, expires_at, failures, id, needs_confirm, next_try_at, progress, reason, revert_of, source, state, statement, target
 changes_applies: change_id, folder, restarted_at, tries
 changes_fallen: at, folder
 changes_snapshots: change_id, confirmed_at, file

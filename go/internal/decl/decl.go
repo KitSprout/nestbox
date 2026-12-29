@@ -205,17 +205,9 @@ type Tool struct {
 	ServiceOnly bool
 	Group       string // the commands' group it is listed under in the documents
 
-	// Kinds is, for a tool whose content parameter depends on its kind
-	// parameter, each kind with the fields of content it takes.
-	Kinds []ToolKind
-}
-
-// ToolKind is one value of a tool's kind parameter and, in words, the fields
-// the tool's content parameter then takes.
-type ToolKind struct {
-	Name   string
-	Fields string
-	Ops    []string // the operations of the commands that do the same
+	// Proposes says that the tool proposes a change of any kind a session may ask
+	// for: its schema and its place in the documents are made of the declared kinds.
+	Proposes bool
 }
 
 // Flag is one option of a command.
@@ -226,9 +218,13 @@ type Flag struct {
 	// Short says the option is written with one dash and its one-letter name
 	// (-v), not as --v. A query's -v is the short form of --verbose.
 	Short bool
-	// Field is the member of the operation's arguments the option fills; ""
-	// is the option's own name, its dashes read as underscores.
+	// Field is the member of the operation's arguments the option fills, one
+	// inside another after a dot; "" is the option's own name, its dashes read as
+	// underscores.
 	Field string
+	// Gives is, for a switch that stands for a value of a member, that value:
+	// --user gives target the value user.
+	Gives string
 }
 
 // Column is one column of a list: its heading, the member of a row it shows
@@ -425,6 +421,9 @@ type Command struct {
 	// ArgFields names, for a positional argument of the synopsis whose name
 	// is not the member it fills (<name> filling "folder"), that member.
 	ArgFields map[string]string
+	// Gives are members of the arguments that the command itself fills, as enable
+	// does the state.
+	Gives map[string]any
 	// Examples show the command in use; help prints their command lines.
 	Examples []Example
 	Render   func(reply json.RawMessage, out Out) error
@@ -567,6 +566,7 @@ type Decl struct {
 	formats    []Format
 	converters []Converter
 
+	changeKinds  []ChangeKind
 	serviceKinds []ServiceKind
 	deliveryWays []DeliveryWay
 	capabilities []Capability
@@ -592,6 +592,16 @@ func (d *Decl) Limit(l ...Limit)         { d.limits = append(d.limits, l...) }
 func (d *Decl) HookEvent(h ...HookEvent) { d.hooks = append(d.hooks, h...) }
 func (d *Decl) Format(f ...Format)       { d.formats = append(d.formats, f...) }
 func (d *Decl) Converter(c ...Converter) { d.converters = append(d.converters, c...) }
+
+// ChangeKind declares kinds of change, each with its operation where somebody can ask for it.
+func (d *Decl) ChangeKind(k ...ChangeKind) {
+	d.changeKinds = append(d.changeKinds, k...)
+	for _, x := range k {
+		if op, ok := x.op(); ok {
+			d.ops = append(d.ops, op)
+		}
+	}
+}
 
 func (d *Decl) ServiceKind(k ...ServiceKind) { d.serviceKinds = append(d.serviceKinds, k...) }
 func (d *Decl) DeliveryWay(w ...DeliveryWay) { d.deliveryWays = append(d.deliveryWays, w...) }
@@ -620,6 +630,7 @@ func (d *Decl) HookEvents() []HookEvent { return d.hooks }
 func (d *Decl) Formats() []Format       { return d.formats }
 func (d *Decl) Converters() []Converter { return d.converters }
 
+func (d *Decl) ChangeKinds() []ChangeKind                    { return d.changeKinds }
 func (d *Decl) ServiceKinds() []ServiceKind                  { return d.serviceKinds }
 func (d *Decl) DeliveryWays() []DeliveryWay                  { return d.deliveryWays }
 func (d *Decl) Capabilities() []Capability                   { return d.capabilities }
@@ -666,6 +677,7 @@ var registries = []registry{
 	members("limit", shape{}, (*Decl).Limits, func(l Limit) string { return l.Name }, nil),
 	members("hook event", hookName, (*Decl).HookEvents, func(h HookEvent) string { return h.Name }, (*checker).hookEvent),
 	members("format", shape{}, (*Decl).Formats, func(f Format) string { return f.Name }, nil), // and checkFormats
+	members("kind of change", wordName, (*Decl).ChangeKinds, func(k ChangeKind) string { return k.Name }, (*checker).changeKind),
 	members("kind of service", wordName, (*Decl).ServiceKinds, func(k ServiceKind) string { return k.Name }, (*checker).serviceKind),
 	members("delivery way", wordName, (*Decl).DeliveryWays, func(w DeliveryWay) string { return w.Name }, (*checker).deliveryWay),
 	members("capability", wordName, (*Decl).Capabilities, func(x Capability) string { return x.Name }, (*checker).capability),
@@ -724,7 +736,8 @@ func (c *checker) claim(what, name, module string) {
 // declared twice (in one module or across modules), a module declared twice,
 // a name of the wrong shape, a tool or command calling an undeclared
 // operation, a tool off the rule for its name (toolName), a tool description
-// that is not one sentence, a tool without a group, migration versions that do not rise 1, 2, 3 and so on, a hook event
+// that is not one sentence, a tool without a group, migration versions that do not rise 1, 2, 3 and so on, a kind of change
+// that does not say all of itself, a hook event
 // or kind of service whose description is not one sentence, a delivery way, capability or pattern
 // that does not say all of itself, and a long-kept format or a converter that checkFormats refuses.
 func Check(decls ...*Decl) []error {

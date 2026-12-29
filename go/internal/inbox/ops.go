@@ -573,25 +573,9 @@ func sameItem(a, b any) bool {
 	return string(x) == string(y)
 }
 
-// deleteOp proposes deleting a message: a confirmed change.
-func (m *Module) deleteOp(call *core.Call) {
-	var a IDArgs
-	if err := call.Args(&a); err != nil {
-		call.FailErr(err)
-		return
-	}
-	content, _ := json.Marshal(a)
-	p, err := m.c.Changes().Propose(change.Proposal{Kind: KindDelete, Content: content, Caller: call.Caller, TTY: call.TTY})
-	if err != nil {
-		call.FailErr(err)
-		return
-	}
-	call.Reply(p)
-}
-
 // planDelete describes deleting a message.
 func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
-	var a IDArgs
+	var a deleteContent
 	if err := json.Unmarshal(r.Content, &a); err != nil || a.ID == "" {
 		return change.Plan{}, change.Refuse("inbox_no_message", "Name the message to delete by its id.")
 	}
@@ -606,12 +590,12 @@ func (m *Module) planDelete(r change.PlanRequest) (change.Plan, error) {
 	return change.Plan{Target: "the inbox", Change: "delete " + rec.ID,
 		Sentence: fmt.Sprintf("Delete %s (%s, %s to %s: %q) now?", rec.ID, rec.State,
 			form.FromText(rec.Message), form.ToText(rec.Message), form.FirstWords(rec.Body, firstWordsMax)),
-		Timing: "now", NeedsConfirm: true, Lock: "inbox:" + rec.ID}, nil
+		Timing: "now", NeedsConfirm: true, Targets: []confirm.Target{{File: "inbox/" + rec.ID}}}, nil
 }
 
 // deletedOutcome is the result line of a confirmed deletion.
 func deletedOutcome(r confirm.Record) string {
-	var a IDArgs
+	var a deleteContent
 	if json.Unmarshal([]byte(r.Content), &a) != nil || a.ID == "" {
 		return ""
 	}
@@ -620,7 +604,7 @@ func deletedOutcome(r confirm.Record) string {
 
 // applyDelete deletes the message once confirmed.
 func (m *Module) applyDelete(a *change.Applying) {
-	var args IDArgs
+	var args deleteContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &args)
 	var r record
 	if err := m.c.Tx(func(tx *store.Tx) error {

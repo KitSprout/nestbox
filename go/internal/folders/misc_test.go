@@ -120,8 +120,8 @@ func TestTrustRefusedOnceIsWrittenAgainAndTwiceNeedsAPerson(t *testing.T) {
 		t.Fatalf("holds %v", holds)
 	}
 	// Disabling and enabling the folder tries its service again.
-	w.do(folders.OpDisable, folders.DisableArgs{Short: web, Now: true})
-	w.do(folders.OpEnable, folders.ShortArgs{Short: web})
+	w.do(folders.KindState, folders.StateContent{Folder: web, State: "disabled", Now: true})
+	w.do(folders.KindState, folders.StateContent{Folder: web, State: "enabled"})
 	if _, _, holds := w.h.Keeper.State(); len(holds) != 0 || !w.running(web) {
 		t.Fatalf("holds %v, running %v", holds, w.running(web))
 	}
@@ -192,7 +192,7 @@ func TestARestartAskedForOnAFolderHeldForARefusedTrustReleasesItForOneStartAndAR
 func TestAWardenRestartedInTheMiddleOfAnAddFinishesItWithoutRepeatingSteps(t *testing.T) {
 	w := newWorld(t)
 	dir := w.dir("web")
-	p, _ := w.propose(folders.OpAdd, folders.AddArgs{Path: dir})
+	p, _ := w.propose(folders.KindAdd, folders.AddContent{Path: dir})
 	w.writeGlobal("not json")
 	w.confirm(p)
 	if w.state(p.ID) != "applying" {

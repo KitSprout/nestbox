@@ -68,11 +68,12 @@ func (h *host) Propose(e Edits) (Plan, error) {
 		return Plan{}, errors.New(h.refuse)
 	}
 	p := Plan{ID: "chg-1", Notes: []string{"Writes ~/a/.claude/settings.json."}}
-	for _, k := range e.Keys {
-		p.Rows = append(p.Rows, Row{Folder: k.Folder, Key: k.Key, When: "now"})
-	}
-	for _, c := range e.Claude {
-		p.Rows = append(p.Rows, Row{Folder: c.Folder, Key: c.Path, When: "in new sessions"})
+	for _, c := range e.Changes {
+		row := Row{Folder: c.Folder, Key: c.Key, When: "now"}
+		if c.Path != "" {
+			row.Key, row.When = c.Path, "in new sessions"
+		}
+		p.Rows = append(p.Rows, row)
 	}
 	return p, nil
 }
@@ -172,8 +173,9 @@ func TestSeveralChangesAreSavedTogetherAfterTheyAreShown(t *testing.T) {
 	if p == nil || p.ID != "chg-1" || len(h.dropped) != 0 {
 		t.Fatalf("%+v\n%s", p, last)
 	}
-	want := Edits{Keys: []KeyEdit{{Key: "update.claude", Value: `"off"`}, {Key: "usage.record", Value: "false"}},
-		Claude: []ClaudeEdit{{Folder: "journal", Path: "model", Value: []byte(`"haiku"`)}, {Folder: "journal", Path: "sandbox.enabled", Value: []byte("true")}}}
+	nothing, none := []byte(`""`), []byte("null")
+	want := Edits{Changes: []Edit{{Key: "update.claude", Value: inJSON(`"off"`), Old: nothing}, {Key: "usage.record", Value: inJSON("false"), Old: nothing},
+		{Folder: "journal", Path: "model", Value: []byte(`"haiku"`), Old: none}, {Folder: "journal", Path: "sandbox.enabled", Value: []byte("true"), Old: none}}}
 	if len(h.asked) != 1 || !reflect.DeepEqual(h.asked[0], want) {
 		t.Errorf("asked %+v", h.asked)
 	}
@@ -288,7 +290,7 @@ func TestAChoiceBeginsWithWhatCountsWithoutIt(t *testing.T) {
 	// Picking the default's own value writes it.
 	h := &host{}
 	run(t, h, "", down+enter+down+enter+esc+enter)
-	if len(h.asked) != 1 || h.asked[0].Keys[0].Value != `"auto"` {
+	if len(h.asked) != 1 || string(h.asked[0].Changes[0].Value) != string(inJSON(`"auto"`)) {
 		t.Errorf("%+v", h.asked)
 	}
 }
@@ -301,7 +303,7 @@ func TestATypedValueIsCheckedAndEmptyTakesTheDefault(t *testing.T) {
 	}
 	h = &host{}
 	_, _, all = run(t, h, "journal", up+up+up+enter+back+enter+esc+enter)
-	if len(h.asked) != 1 || !reflect.DeepEqual(h.asked[0].Keys, []KeyEdit{{Key: "folder.capacity", Folder: "journal", Old: "4"}}) {
+	if len(h.asked) != 1 || !reflect.DeepEqual(h.asked[0].Changes, []Edit{{Key: "folder.capacity", Folder: "journal", Remove: true, Old: inJSON("4")}}) {
 		t.Errorf("%+v", h.asked)
 	}
 	if !strings.Contains(all, "4 → 8") || !strings.Contains(all, "(host default)") {
@@ -312,7 +314,7 @@ func TestATypedValueIsCheckedAndEmptyTakesTheDefault(t *testing.T) {
 func TestWordsAreTickedAndTheSameAsTheDefaultIsNoValue(t *testing.T) {
 	h := &host{}
 	run(t, h, "journal", down+down+down+enter+" "+enter+esc+enter)
-	if len(h.asked) != 1 || h.asked[0].Keys[0].Value != `["direct", "messages"]` {
+	if len(h.asked) != 1 || string(h.asked[0].Changes[0].Value) != string(inJSON(`["direct", "messages"]`)) {
 		t.Errorf("%+v", h.asked)
 	}
 	h = &host{}
@@ -322,7 +324,7 @@ func TestWordsAreTickedAndTheSameAsTheDefaultIsNoValue(t *testing.T) {
 	}
 	h = &host{}
 	run(t, h, "journal", down+down+down+enter+down+" "+enter+esc+enter)
-	if len(h.asked) != 1 || h.asked[0].Keys[0].Value != "[]" {
+	if len(h.asked) != 1 || string(h.asked[0].Changes[0].Value) != string(inJSON("[]")) {
 		t.Errorf("none ticked: %+v", h.asked)
 	}
 }
@@ -345,7 +347,7 @@ func TestATableIsShownWithTheCommandThatSetsIt(t *testing.T) {
 func TestAFolderOpenedAtOnceSavesFromItsOwnPage(t *testing.T) {
 	h := &host{}
 	p, _, all := run(t, h, "journal", down+down+enter+up+up+up+up+enter+enter)
-	if p == nil || len(h.asked) != 1 || h.asked[0].Claude[0].Path != "sandbox.enabled" {
+	if p == nil || len(h.asked) != 1 || h.asked[0].Changes[0].Path != "sandbox.enabled" {
 		t.Errorf("%+v %+v\n%s", p, h.asked, all)
 	}
 	if !strings.HasPrefix(strings.TrimLeft(all, "\r"), "Settings of journal\n\n❯ permission_mode") {
@@ -357,7 +359,7 @@ func TestAListLookedAtIsNoChange(t *testing.T) {
 	h := &host{}
 	// Direct is added; then the list is looked at again, and then put back.
 	run(t, h, "journal", down+down+down+enter+" "+enter+enter+enter+esc+"\x03")
-	if len(h.asked) != 1 || h.asked[0].Keys[0].Value != `["direct", "messages"]` {
+	if len(h.asked) != 1 || string(h.asked[0].Changes[0].Value) != string(inJSON(`["direct", "messages"]`)) {
 		t.Errorf("%+v", h.asked)
 	}
 	d := data()
@@ -381,7 +383,7 @@ func TestAFolderFollowsAHostDefaultChangedInTheSameMenu(t *testing.T) {
 	if !strings.Contains(all, "journal  subscribe  messages (host default) → messages  now") {
 		t.Errorf("the list does not say what changes:\n%s", all)
 	}
-	if len(h.asked) != 1 || len(h.asked[0].Keys) != 2 || h.asked[0].Keys[1].Value != `["messages"]` {
+	if len(h.asked) != 1 || len(h.asked[0].Changes) != 2 || string(h.asked[0].Changes[1].Value) != string(inJSON(`["messages"]`)) {
 		t.Errorf("%+v", h.asked)
 	}
 }

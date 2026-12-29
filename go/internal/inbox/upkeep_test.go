@@ -210,7 +210,7 @@ func TestADeletionWaitsForConfirmation(t *testing.T) {
 	w := newWorld(t, opt{})
 	w.open("s", "web", "1")
 	id := w.mustSend("s", "notes", "x")
-	r := w.h.Call(coretest.Terminal(), true, inbox.OpDelete, inbox.IDArgs{ID: id})
+	r := w.h.Call(coretest.Terminal(), true, inbox.KindDelete, inbox.IDArgs{ID: id})
 	var p change.Proposed
 	w.h.Decode(r, &p)
 	if !p.NeedsConfirm || !strings.Contains(p.Description, "Change: delete "+id+"\n") ||
