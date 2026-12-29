@@ -141,7 +141,7 @@ func TestDataOfALaterFormIsToldBeforeAWayOfRunning(t *testing.T) {
 			if err == nil || r.Code != codeDataTooNew || r.From != "1.0.0" {
 				t.Fatalf("it ended with %v, report %+v", err, r)
 			}
-			contains(t, err.Error(), "the stored data was written by nestbox 1.2.0 in a later form than nestbox 1.1.0 reads (settings 3, it reads 2). nestbox 1.0.0 ")
+			contains(t, err.Error(), "the stored data was written by nestbox 1.2.0 in a later form than nestbox 1.1.0 reads (settings 3, it reads 2). Run 'nestbox install --version 1.2.0' to bring the version that wrote it. nestbox 1.0.0 ")
 			m.sameFiles(before)
 		})
 	}
