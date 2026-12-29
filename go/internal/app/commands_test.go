@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/changes"
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
+	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -130,7 +131,8 @@ func TestTheHelpSaysOfEveryKindOfChangeWhetherItCanBeUndone(t *testing.T) {
 	cannot, _, _ = strings.Cut(cannot, "\n")
 	words := map[string]string{changes.KindSetting: "Settings", changes.KindClaudeSetting: "Claude Code settings", changes.KindMany: "Settings",
 		changes.KindDirectEdit: "Settings", folders.KindState: "enabling or disabling a folder", folders.KindExpiry: "expiries",
-		folders.KindAdd: "Adding", folders.KindRemove: "removing a folder", backup.KindRestore: "a restore", inbox.KindDelete: "a deletion", blocked.KindDelete: "a deletion"}
+		folders.KindAdd: "Adding", folders.KindRemove: "removing a folder", backup.KindRestore: "a restore", inbox.KindDelete: "a deletion", blocked.KindDelete: "a deletion",
+		change.KindRevert: "an earlier undoing"}
 	for _, k := range decl.ChangeKindsOf(programDecls()) {
 		said, there := words[k.Name], can
 		if k.Undone == "" {
@@ -327,7 +329,7 @@ func TestARefusedCommandNamesTheToolThatDoesTheSameInASession(t *testing.T) {
 		"changes confirm": entry("changes_confirm"), "changes reject": entry("changes_reject"),
 		"add": propose, "enable": propose, "disable": propose, "remove": propose, "expire": propose,
 		"settings set": propose, "settings claude-set": propose, "inbox delete": propose, "blocked delete": propose,
-		"changes revert": ".", "backup restore": ".", "report send": ".",
+		"changes revert": propose, "backup restore": ".", "report send": ".",
 	}
 	decls := programDecls()
 	ops := map[string]decl.Op{}

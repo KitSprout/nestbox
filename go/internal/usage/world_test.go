@@ -69,7 +69,10 @@ type world struct {
 	c     core.Core
 	exe   string
 	noExe bool
-	login *bool // when set, the login fact
+	// version, when set, has the launch spec name that version's executable of the
+	// data location in the place of exe.
+	version string
+	login   *bool // when set, the login fact
 	// hostText, when set, is written to host.toml at the first start, before
 	// the settings are read.
 	hostText string
@@ -85,6 +88,9 @@ func (w *world) Start(c core.Core) error {
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 		if !w.noExe {
 			d.Exe = w.exe
+			if w.version != "" {
+				d.Exe = c.Layout().ClaudeExe(w.version)
+			}
 			d.Env = append(d.Env, "CLAUDE_CODE_PLUGIN_DIRS=/plugins", "SERVICE=1")
 		}
 	}))
@@ -125,8 +131,14 @@ func newWorldWith(t *testing.T, hostText string) (*world, *coretest.Harness) {
 // newWorldOn is newWorldWith on a harness with the options o.
 func newWorldOn(t *testing.T, hostText string, o coretest.Options) (*world, *coretest.Harness) {
 	t.Helper()
+	return newWorldOf(t, "", hostText, o)
+}
+
+// newWorldOf is newWorldOn with the services on a version of the data location.
+func newWorldOf(t *testing.T, version, hostText string, o coretest.Options) (*world, *coretest.Harness) {
+	t.Helper()
 	o.Folders = []string{}
-	w := &world{t: t, exe: testExe, hostText: hostText}
+	w := &world{t: t, exe: testExe, version: version, hostText: hostText}
 	w.claude.FakeClaude = coretest.NewFakeClaude("2.1.350")
 	w.claude.FakeClaude.SetUsage(good(42))
 	w.claude.FakeClaude.SetAuth(claudecli.Auth{LoggedIn: true, Method: claudecli.MethodClaudeAI,

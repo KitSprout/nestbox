@@ -15,13 +15,15 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-// judgeRunning judges a running service from its output and debug logs.
-func (m *Module) judgeRunning(folder string, output []byte, dbg debugSignals) {
+// judgeRunning judges a running service from its output, whole when all of it is
+// kept, and its debug logs.
+func (m *Module) judgeRunning(folder string, output []byte, whole bool, dbg debugSignals) {
 	s := m.state(folder)
 	line, has := claudetext.LastStatusLine(output)
 	in := inputs{Now: m.c.Now(), Started: s.started, Probe: m.probeState, Line: line, HasLine: has,
 		Connected: claudetext.ConnectedOnce(output), Debug: dbg, Wait: m.scaled(api.OnlineWait)}
 	j := judge(in)
+	m.see(folder, s, in, whole)
 	switch {
 	case !j.Registered && claudetext.ServedLine(output) != "":
 		m.noteRefused(s)

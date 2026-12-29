@@ -2,6 +2,7 @@ package claudecli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,16 +18,21 @@ func TestWhereAFoldersTrustIsRecordedIsAskedOfClaudeCode(t *testing.T) {
 		printed string
 		want    claudetext.Trust
 		fails   bool
+		gone    bool // the answer shows that the version no longer has the question
 	}{
-		"in a repository":      {`{"trusted":false,"directory":"/s/web/docs","root":"/s/web","may_renew_sign_in":true}`, claudetext.Trust{Root: "/s/web"}, false},
-		"outside a repository": {`{"trusted":true,"directory":"/s/plain"}`, claudetext.Trust{Trusted: true, Root: "/s/plain"}, false},
-		"another form":         {`{"state":"trusted"}`, claudetext.Trust{}, true},
-		"no JSON":              {"Trusted.", claudetext.Trust{}, true},
-		"no such command":      {"", claudetext.Trust{}, true},
+		"in a repository":      {`{"trusted":false,"directory":"/s/web/docs","root":"/s/web","may_renew_sign_in":true}`, claudetext.Trust{Root: "/s/web"}, false, false},
+		"outside a repository": {`{"trusted":true,"directory":"/s/plain"}`, claudetext.Trust{Trusted: true, Root: "/s/plain"}, false, false},
+		"another form":         {`{"state":"trusted"}`, claudetext.Trust{}, true, true},
+		"no JSON":              {"Trusted.", claudetext.Trust{}, true, false},
+		"a refused option":     {"refused", claudetext.Trust{}, true, true},
+		"another error":        {"", claudetext.Trust{}, true, false},
 	} {
-		got, err := newTestCLI(t, fakeControl{Trust: c.printed}).WorkspaceTrust(context.Background(), t.TempDir())
+		got, err := newTestCLI(t, fakeControl{Trust: c.printed, TrustRefused: c.printed == "refused"}).WorkspaceTrust(context.Background(), t.TempDir())
 		if got != c.want || (err != nil) != c.fails {
 			t.Errorf("%s: %+v %v, want %+v", name, got, err, c.want)
+		}
+		if errors.Is(err, ErrNoTrustQuery) != c.gone {
+			t.Errorf("%s: %v, and the question is gone: %v", name, err, c.gone)
 		}
 	}
 }

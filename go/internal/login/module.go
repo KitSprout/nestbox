@@ -220,7 +220,24 @@ func (m *Module) read() {
 	m.runBegan = began
 	in := readIn{claude: claude, creds: credentialsPath(m.c.Layout()), secrets: m.c.Layout().Secrets(), settle: m.settle,
 		before: m.auth, text: m.textAt.IsZero() || !began.Before(m.textAt.Add(textInterval))}
-	core.Go(m.c, "login.read", readTimeout, in, doRead, func(out readOut, err error) { m.readDone(began, out, err) })
+	core.Go(m.c, "login.read", readTimeout, in, doRead, func(out readOut, err error) {
+		if err == nil {
+			m.seen(m.c.Layout().ClaudeVersionOf(exe), out.auth)
+		}
+		m.readDone(began, out, err)
+	})
+}
+
+// seen tells what an answer showed of the version that gave it.
+func (m *Module) seen(version string, a claudecli.Auth) {
+	for _, x := range []struct {
+		capability string
+		has        claudetext.Has
+	}{{"login_end", a.HasEnds}, {"login_end_early", a.HasEarly}, {"account_identity", a.HasAccount}} {
+		if x.has != claudetext.HasUntold {
+			core.SeeCapability(m.c, core.CapabilitySeen{Version: version, Capability: x.capability, There: x.has == claudetext.HasIt})
+		}
+	}
 }
 
 // doRead is the read worker: claude auth status, the text where it is due, and

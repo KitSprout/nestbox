@@ -1052,6 +1052,10 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `claude_code.version` | text or null | by default | its version; null when there is none |
 | `claude_code.pending_version` | text or null | by default | the version being brought in; null when there is none |
 | `claude_code.rollout` | text or null | by default | how far that is: canary (one folder first), rollout (every folder) or rollback; null when there is none |
+| `claude_code.missing` | list or null | `--verbose` | what this version lacks of the things that nestbox uses; null when the nestbox that runs does not give it |
+| `claude_code.missing[].capability` | text | `--verbose` | its name, such as login_end |
+| `claude_code.missing[].what` | text | `--verbose` | what is missed, in words |
+| `claude_code.missing[].instead` | text | `--verbose` | what holds without it |
 | `keeper` | object | by default | the process that keeps the services running |
 | `keeper.state` | text | by default | running when it answers |
 | `keeper.since` | time or null | by default | since when; null until it has answered |

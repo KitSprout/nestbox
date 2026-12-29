@@ -31,6 +31,7 @@ type SessionRecord struct {
 	// runs, as long as its process does, whatever its state; "" for every
 	// other one, whose service names its version.
 	Claude  string
+	Mode    string // the permission mode that its hooks told last; "" when none did
 	Created time.Time
 	Updated time.Time
 	// Ended is when it ended, zero while it runs; Gone says that it does not

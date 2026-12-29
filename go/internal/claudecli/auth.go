@@ -28,6 +28,9 @@ type Auth struct {
 	// (trimmed, lower case) and of the organisation id; "" when not given.
 	EmailHash, OrgHash string
 	Owner              Owner
+	// HasEnds, HasEarly and HasAccount say what this answer had of what nestbox
+	// reads of a claude.ai login. HasEarly is of the text, untold until that is read.
+	HasEnds, HasEarly, HasAccount claudetext.Has
 }
 
 // Owner is whose a login is, as Claude Code gives it, each "" when it does
@@ -46,7 +49,7 @@ func authOf(out []byte) (Auth, error) {
 		return Auth{}, err
 	}
 	a := Auth{LoggedIn: l.LoggedIn, Method: l.Method, Later: l.Ends, OrgHash: HashID(l.OrgID),
-		EmailHash: hash(strings.ToLower(strings.TrimSpace(l.Email)))}
+		EmailHash: hash(strings.ToLower(strings.TrimSpace(l.Email))), HasEnds: l.HasEnds, HasAccount: l.HasAccount}
 	a.Owner = Owner{Email: logx.Secret(strings.TrimSpace(l.Email)), Organization: strings.TrimSpace(l.OrgName)}
 	return a, nil
 }
@@ -118,6 +121,9 @@ func (c *CLI) LoginWindow(ctx context.Context, a Auth) (Auth, error) {
 		if a.Earlier != nil && a.Earlier.After(*a.Later) {
 			a.Earlier = nil
 		}
+	}
+	if text.code == 0 && a.Valid() {
+		a.HasEarly = claudetext.HasEarlyEnd(text.stdout, jsonLater != nil, time.Local)
 	}
 	line, there := claudetext.LoginWindowLine(text.stdout)
 	switch {

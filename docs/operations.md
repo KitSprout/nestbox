@@ -6,10 +6,9 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 
 | Operation | Kind | Module | Does |
 | --- | --- | --- | --- |
-| `changes_propose` | change | core | Propose a nestbox change, or apply one that needs no confirmation. |
+| `changes_propose` | change | core | Propose a nestbox change, of any kind that a session can ask for. |
 | `changes_confirm` | change | core | Confirm a pending change: from the entry with its statement, which Claude Code's question showed, from a terminal after the yes. |
 | `changes_reject` | change | core | Withdraw or reject a pending change. |
-| `changes_revert` | change | core | Undo a recorded change, by proposing the previous version. |
 | `changes_statement` | change | core | Show a pending change to a terminal that asks the yes/no question about it. |
 | `changes_list` | query | core | List the changes waiting for the user, or with all every recorded change, newest first. |
 | `changes_show` | query | core | Show one recorded change. |
@@ -18,6 +17,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `update_run` | action | core | Check for and start updates of Claude Code and nestbox now. |
 | `tool_call` | tool | core | Carry out one call of a session tool. |
 | `hook_signal` | hook | core | Take one hook signal; it is acknowledged when it is queued. |
+| `change_revert` | change | core | Undoes a recorded change, as a change of the same kind that names the one it undoes. |
 | `status_show` | query | status | Make the status: the host, each folder, the open events, each value with its source and time. Without verbose the reply also carries the default text, a short form of the same data; a session's tool call gets that text, or with verbose the full text. |
 | `events_list` | query | status | List the open events, or with all every event. A session's tool call gets them as text. |
 | `events_ack` | action | status | Acknowledge an open event; who acknowledged it is recorded. |
@@ -92,9 +92,10 @@ What nestbox changes for good is a change of one of these kinds, whoever asks fo
 
 | Kind | Does | Asked for by | Confirmed | Undone by a revert |
 | --- | --- | --- | --- | --- |
-| `setting` | Changes one nestbox setting or start option. | `nestbox settings set`, a session of the entry | where the setting asks for it | the value before |
+| `change_revert` | Undoes a recorded change, as a change of the same kind that names the one it undoes. | `nestbox changes revert`, a session of the entry | as the change it undoes, and whenever a session asks | by a revert of its own |
+| `setting` | Changes one nestbox setting or start option. | `nestbox settings set`, a session of the entry | where the setting asks for it, and whenever a session asks | the value before |
 | `claude_setting` | Writes one Claude Code setting into the file it belongs in. | `nestbox settings claude-set`, a session of the entry | always | the value before |
-| `settings` | Changes several settings, nestbox's own and Claude Code's, as one change. | the settings menu, the `nestbox extensions` commands for an extension's messages | always | all of them together |
+| `settings` | Changes several settings, nestbox's own and Claude Code's, as one change. | the settings menu, the `nestbox extensions` commands for an extension's messages, a session of the entry | always | all of them together |
 | `direct_edit` | Takes up what was changed by hand in one of nestbox's settings files. | a hand edit of one of nestbox's settings files | where one of the settings it changes asks for it | the values before |
 | `folder_add` | Adds a folder to the list and starts its service. | `nestbox add`, a session of the entry | always | no; `nestbox remove <name>` takes it off the list again |
 | `folder_state` | Enables a folder, whose service then starts, or disables it, whose service stops and stays stopped. | `nestbox disable`, `nestbox enable`, a session of the entry | always | the state before |

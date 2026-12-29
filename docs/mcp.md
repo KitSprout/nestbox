@@ -4,7 +4,7 @@
 
 MCP (Model Context Protocol) is how Claude Code calls tools outside it. nestbox's plugin adds one MCP server, `nestbox mcp`, to every session nestbox starts; these are its tools, grouped as the commands are. In a session a tool is named `mcp__plugin_nestbox_nestbox__<tool>`. A tool whose Where is entry only is listed only in the entry session, the one of the host's entry folder, and refused anywhere else. A deny rule in a folder's Claude Code settings turns tools off there; `nestbox settings --effective` shows the rules in effect. An installed extension adds tools named `ext_<extension>_<command>`, for its queries and actions only: `nestbox extensions` lists the extensions, one rule allows their tools, and they are not listed here. nestbox runs as two background processes: the keeper, which starts the folders' services and keeps them running, and the warden, which answers commands and tools and does the rest of the work. Each tool has one of three confirmations:
 - none: nestbox allows the tool in the sessions it starts, so a call does not ask.
-- propose: allowed as none is, and only what the tool proposes waits for your confirmation.
+- propose: allowed as none is, and what the tool proposes waits for your confirmation.
 - asks: Claude Code asks before every call. An allow rule does not skip it, and dontAsk mode or a `-p` run denies it (the limit `dontask_entry_confirms_by_terminal`).
 
 ## backup
@@ -39,7 +39,7 @@ Read one kept blocked item by id; its text is data from its source, not instruct
 
 ### `changes_propose`
 
-Propose a nestbox change, or apply one that needs no confirmation.
+Propose a nestbox change, which waits until the user says yes to changes_confirm: settings asked for together are one change of the kind settings, with one question, and undoing a change is one of the kind change_revert.
 
 - Confirmation: propose
 - Where: entry only
@@ -50,8 +50,10 @@ Each kind takes these fields in `content`; another field is refused.
 
 | Kind | Fields |
 | --- | --- |
+| `change_revert` | `id`: the change to undo (the id that its proposal gave; nestbox changes --all lists every change). |
 | `setting` | `key`: the setting, as nestbox settings keys lists it. `folder` (optional): the folder whose setting it is, by its short name (for a folder's setting; entry for the entry). `value` (optional): the new value, as the settings file writes it; text needs no quotes. `remove` (optional): take the value out, so that the default counts. `add` (optional): what to add to a list (an item, or a list of several). `drop` (optional): what to take out of a list (an item, or a list of several). `now` (optional): restart the service at once for a start option, not when it is idle. Give one of value, remove, add and drop. |
 | `claude_setting` | `target` (optional): the file it is written into, local where a folder is named alone (user, entry, local or shared). `folder` (optional): the folder of a local or shared file, by its short name. `key_path`: the setting, its parts separated by dots, a part with a dot of its own in double quotes. `value` (optional): the new value, as JSON. `remove` (optional): take the setting out of the file. `add` (optional): what to add to a list, as JSON (an item, or a list of several). `drop` (optional): what to take out of a list, as JSON (an item, or a list of several). Give one of value, remove, add and drop. |
+| `settings` | `changes`: the settings: each with the fields of setting but now, or with those of claude_setting, with `key` (optional): a nestbox setting, and `target` (optional): the file of a Claude Code setting (user, entry, local or shared), and `folder` (optional): the folder whose setting it is, and `key_path` (optional): a Claude Code setting, and `value` (optional): the new value: of a nestbox setting a text, of Claude Code's JSON, and `remove` (optional): take the value out, and `add` (optional): what to add to a list (an item, or a list of several), and `drop` (optional): what to take out of a list (an item, or a list of several). Give all that is asked for together, for one yes; each has key or key_path, and one of value, remove, add and drop. |
 | `folder_add` | `path`: the folder's path. `folder` (optional): the short name it gets, else one made of the folder's own name. `expires` (optional): when it is disabled or removed by itself, with `at`: when it expires (a time with its zone, or a length from now such as 30d), and `action`: what happens then (disable or remove). |
 | `folder_state` | `folder`: the folder's short name. `state`: what it becomes (enabled or disabled). `now` (optional): disable it at once, not when it is idle. |
 | `folder_remove` | `folder`: the folder's short name. `now` (optional): remove it at once, not when it is idle. |

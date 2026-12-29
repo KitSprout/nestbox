@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/stored"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
@@ -81,13 +82,14 @@ func TestAChangeHasOneContentWhoeverAsksForIt(t *testing.T) {
 	}
 }
 
-// So are several settings: a value of "" takes one out, and a folder named alone
-// means its local file.
+// So are several settings: a value of "" takes one out, a folder named alone means its
+// local file, and each has what its place held, given or not.
 func TestSeveralSettingsHaveOneContentWhoeverAsksForThem(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "[update]\nclaude = \"off\"\n")
-	const want = `{"changes":[{"key":"update.claude","remove":true},{"target":"local","folder":"web","key_path":"model","value":"opus"},{"target":"entry","key_path":"model","value":"opus"}]}`
+	const want = `{"changes":[{"key":"update.claude","remove":true,"old":"\"off\""},{"target":"local","folder":"web","key_path":"model","value":"opus","old":null},{"target":"entry","key_path":"model","value":"opus","old":null}]}`
 	for _, given := range []string{want,
+		`{"changes":[{"key":"update.claude","remove":true},{"target":"local","folder":"web","key_path":"model","value":"opus"},{"target":"entry","key_path":"model","value":"opus"}]}`,
 		`{"changes":[{"value":"","key":"update.claude"},{"key_path":"model","folder":"web","value":"opus"},{"value":"opus","key_path":"model","folder":"entry"}]}`} {
 		p := w.byCommand(changes.KindMany, raw(given))
 		if got := w.stored(p.ID).Content; got != want {
@@ -97,8 +99,8 @@ func TestSeveralSettingsHaveOneContentWhoeverAsksForThem(t *testing.T) {
 		w.Settle()
 		back := w.revert(p.ID)
 		w.Settle()
-		const undone = `{"changes":[{"key":"update.claude","value":"\"off\"","set":""},{"target":"local","folder":"web","key_path":"model","remove":true,"any":true,"set":"opus"},` +
-			`{"target":"entry","key_path":"model","remove":true,"any":true,"set":"opus"}]}`
+		const undone = `{"changes":[{"key":"update.claude","value":"\"off\"","old":"","set":""},{"target":"local","folder":"web","key_path":"model","remove":true,"old":"opus","any":true,"set":"opus"},` +
+			`{"target":"entry","key_path":"model","remove":true,"old":"opus","any":true,"set":"opus"}]}`
 		if got := w.stored(back.ID); got.Content != undone || got.State != confirm.Applied {
 			t.Errorf("the revert is %s and holds\n%s\nwant\n%s", got.State, got.Content, undone)
 		}
@@ -108,13 +110,13 @@ func TestSeveralSettingsHaveOneContentWhoeverAsksForThem(t *testing.T) {
 func TestAChangeKeepsTheFolderItIsFor(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	part := func(folder string) changes.Part {
-		return changes.Part{Folder: folder, Path: "model", Value: raw(`"opus"`)}
+	part := func(folder string) stored.Part {
+		return stored.Part{Folder: folder, Path: "model", Value: raw(`"opus"`)}
 	}
 	for want, content := range map[string]any{
-		"web":   changes.ManyContent{Changes: []changes.Part{part("web"), {Key: "folder.capacity", Folder: "web", Value: raw(`"3"`)}}},
-		"entry": changes.ManyContent{Changes: []changes.Part{part("entry")}},
-		"":      changes.ManyContent{Changes: []changes.Part{part("entry"), part("web")}},
+		"web":   stored.Many{Changes: []stored.Part{part("web"), {Key: "folder.capacity", Folder: "web", Value: raw(`"3"`)}}},
+		"entry": stored.Many{Changes: []stored.Part{part("entry")}},
+		"":      stored.Many{Changes: []stored.Part{part("entry"), part("web")}},
 	} {
 		p := w.byCommand(changes.KindMany, content)
 		if got := w.record(p.ID).Folder; got != want {
@@ -122,9 +124,9 @@ func TestAChangeKeepsTheFolderItIsFor(t *testing.T) {
 		}
 	}
 	for want, content := range map[string]any{
-		"web":   changes.ClaudeContent{Target: "shared", Folder: "web", Path: "model", Value: raw(`"opus"`)},
-		"entry": changes.ClaudeContent{Target: "entry", Path: "model", Value: raw(`"opus"`)},
-		"":      changes.ClaudeContent{Target: "user", Path: "model", Value: raw(`"opus"`)},
+		"web":   stored.Claude{Target: "shared", Folder: "web", Path: "model", Value: raw(`"opus"`)},
+		"entry": stored.Claude{Target: "entry", Path: "model", Value: raw(`"opus"`)},
+		"":      stored.Claude{Target: "user", Path: "model", Value: raw(`"opus"`)},
 	} {
 		p := w.byCommand(changes.KindClaudeSetting, content)
 		w.confirmByCode(p)
@@ -145,11 +147,11 @@ func TestSettingsReplaceEachOtherOnlyWhereTheyShareOne(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	scope := setArgs{Key: "defaults.messaging.scope", Value: "folder"}
-	many := func(keys ...string) changes.ManyContent {
+	many := func(keys ...string) stored.Many {
 		values := map[string]string{"defaults.messaging.scope": `"folder"`, "usage.interval": `"20m"`, "update.claude": `"off"`}
-		var out changes.ManyContent
+		var out stored.Many
 		for _, k := range keys {
-			out.Changes = append(out.Changes, changes.Part{Key: k, Value: raw(values[k])})
+			out.Changes = append(out.Changes, stored.Part{Key: k, Value: raw(values[k])})
 		}
 		return out
 	}
@@ -167,9 +169,9 @@ func TestSettingsReplaceEachOtherOnlyWhereTheyShareOne(t *testing.T) {
 		t.Errorf("%q, want it to end in %q; %s, %s", four.Statement, want, w.state(two.ID), w.state(three.ID))
 	}
 	// Two settings of one file of Claude Code's are two things, one is one.
-	model := w.byCommand(changes.KindClaudeSetting, changes.ClaudeContent{Target: "local", Folder: "web", Path: "model", Value: raw(`"opus"`)})
-	style := w.byCommand(changes.KindClaudeSetting, changes.ClaudeContent{Target: "local", Folder: "web", Path: "outputStyle", Value: raw(`"concise"`)})
-	both := w.byCommand(changes.KindMany, changes.ManyContent{Changes: []changes.Part{{Folder: "web", Path: "model", Value: raw(`"haiku"`)}}})
+	model := w.byCommand(changes.KindClaudeSetting, stored.Claude{Target: "local", Folder: "web", Path: "model", Value: raw(`"opus"`)})
+	style := w.byCommand(changes.KindClaudeSetting, stored.Claude{Target: "local", Folder: "web", Path: "outputStyle", Value: raw(`"concise"`)})
+	both := w.byCommand(changes.KindMany, stored.Many{Changes: []stored.Part{{Folder: "web", Path: "model", Value: raw(`"haiku"`)}}})
 	if a, b := w.state(model.ID), w.state(style.ID); a != "superseded" || b != "pending" || !strings.Contains(both.Statement, "\nReplaces: "+model.ID) {
 		t.Errorf("%s, %s; %q", a, b, both.Statement)
 	}
@@ -245,7 +247,7 @@ func TestAnItemIsAddedToAListAndDroppedFromIt(t *testing.T) {
 	}
 	w.confirmByCode(w.byCommand(changes.KindSetting, item("drop", "--x")))
 	// Among several an item is stored as an item too.
-	many := w.byCommand(changes.KindMany, changes.ManyContent{Changes: []changes.Part{{Key: "blacklist.flags", Add: decl.Items{raw(`"--z"`)}},
+	many := w.byCommand(changes.KindMany, stored.Many{Changes: []stored.Part{{Key: "blacklist.flags", Add: decl.Items{raw(`"--z"`)}},
 		{Folder: "web", Path: "permissions.deny", Add: decl.Items{raw(`"WebFetch"`)}}}})
 	want := `{"changes":[{"key":"blacklist.flags","add":"--z"},{"target":"local","folder":"web","key_path":"permissions.deny","add":"WebFetch"}]}`
 	if got := w.stored(many.ID).Content; got != want {
@@ -350,7 +352,7 @@ func TestSeveralSettingsReachTheUserSettingsAndTheSharedFile(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	writeFile(t, w.Layout.UserSettings(), `{"model": "sonnet"}`)
-	p := w.byCommand(changes.KindMany, changes.ManyContent{Changes: []changes.Part{{Target: "user", Path: "model", Remove: true},
+	p := w.byCommand(changes.KindMany, stored.Many{Changes: []stored.Part{{Target: "user", Path: "model", Remove: true},
 		{Target: "shared", Folder: "web", Path: "model", Value: raw(`"opus"`)}, {Target: "entry", Path: "model", Value: raw(`"haiku"`)}}})
 	if st := w.carriedOut(p); st.State != "applied" {
 		t.Fatalf("%+v", st)
@@ -384,7 +386,7 @@ func TestAHandEditBehindAStalledChangeIsTakenUpOnce(t *testing.T) {
 		f.Close()
 		t.Skip("this user writes into a folder that is read-only")
 	}
-	stalled := w.byCommand(changes.KindMany, changes.ManyContent{Changes: []changes.Part{{Key: "update.claude", Value: raw(`"off"`)},
+	stalled := w.byCommand(changes.KindMany, stored.Many{Changes: []stored.Part{{Key: "update.claude", Value: raw(`"off"`)},
 		{Folder: "web", Path: "model", Value: raw(`"opus"`)}}})
 	if st := w.carriedOut(stalled); st.State != "applying" {
 		t.Fatalf("%+v", st)

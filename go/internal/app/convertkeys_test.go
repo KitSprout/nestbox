@@ -12,6 +12,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/stored"
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
@@ -555,7 +556,7 @@ func TestAFormerNameOfAKeyIsAnsweredWithTheOneItHas(t *testing.T) {
 	}{
 		"set":                  {changes.KindSetting, setting{Key: "entry.extra_flags", Value: "[]"}, now},
 		"set, as a folder's":   {changes.KindSetting, setting{Key: "folder.extra_flags", Folder: core.EntryFolder, Value: "[]"}, now},
-		"several":              {changes.KindMany, changes.ManyContent{Changes: []changes.Part{{Key: "entry.extra_flags", Value: json.RawMessage(`"[]"`)}}}, now},
+		"several":              {changes.KindMany, stored.Many{Changes: []stored.Part{{Key: "entry.extra_flags", Value: json.RawMessage(`"[]"`)}}}, now},
 		"a proposal":           {coredecl.OpPropose, change.ProposeArgs{Kind: changes.KindSetting, Content: content(map[string]string{"key": "entry.extra_flags", "value": "[]"})}, now},
 		"a name of no version": {changes.KindSetting, setting{Key: "entry.flags", Value: "[]"}, "nestbox has no setting entry.flags; run 'nestbox settings keys' to list settings."},
 		"a folder's own":       {changes.KindSetting, setting{Key: "folder.extra_flags", Folder: "web", Value: "[]"}, "nestbox has no setting folder.extra_flags; run 'nestbox settings keys' to list settings."},

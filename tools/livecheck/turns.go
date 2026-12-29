@@ -21,10 +21,9 @@ import (
 	"time"
 )
 
-// The values the turns use. The change proposed is to blacklist.settings,
-// a host setting that needs the user's confirmation: usage.record is
-// applied at once with no confirmation, so a proposal of it never waits.
-// An item no Claude Code setting has changes nothing that runs.
+// The values the turns use. The change proposed is to blacklist.settings:
+// an item no Claude Code setting has changes nothing that runs. It waits for
+// a yes, as every change that a session proposes does.
 const (
 	probeKey  = "blacklist.settings"
 	probeItem = "livecheck.probe"

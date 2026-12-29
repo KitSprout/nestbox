@@ -70,6 +70,8 @@ type Module struct {
 	// registered sessions' processes as last seen.
 	logs map[string]*files.ServiceLog
 	seen map[string]scan.Known
+	// noRecord is since when Claude Code keeps no record of a session that runs.
+	noRecord map[string]time.Time
 	// arcChecked holds, for registered sessions never seen running,
 	// the newest signal at the last read of their files; copies what was
 	// read of the transcript copies; started is the module's start.
@@ -122,6 +124,7 @@ func (m *Module) Start(c core.Core) error {
 	m.unregistered = map[string]bool{}
 	m.running = map[string]bool{}
 	m.rescan, m.logs, m.seen, m.notices = false, map[string]*files.ServiceLog{}, map[string]scan.Known{}, map[string]ProcessesNotice{}
+	m.noRecord = map[string]time.Time{}
 	m.gone, m.held, m.deaths = map[string][]goneSession{}, map[string][]files.OpenLine{}, map[string][]time.Time{}
 	m.openedAt = map[string]time.Time{}
 	m.arcChecked, m.copies, m.started = map[string]time.Time{}, files.Copies{}, c.Now()

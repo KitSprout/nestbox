@@ -17,6 +17,8 @@ const debugTail = 1 << 20
 // debugSignals is what the debug logs say about a service's current run.
 type debugSignals struct {
 	Readable   bool   // the service's log has a stamped line of this run
+	Written    bool   // the service's log was written to since the run began, whatever stands in it
+	Told       bool   // a line of the run tells of its registration, its connection, or a session's
 	Registered bool   // the run registered with the backend
 	EnvID      string // the environment id it registered as
 	// LastFailure is the newest failure line, the service's or a counted
@@ -79,12 +81,13 @@ func scanServiceLog(b []byte, since time.Time, s *debugSignals) {
 		s.Readable = true
 		switch v := l.OfConnection().(type) {
 		case claudetext.Registered:
-			s.Registered, s.EnvID = true, v.Env
+			s.Told, s.Registered, s.EnvID = true, true, v.Env
 		case claudetext.HeartbeatFailed:
-			failed = l.At
+			s.Told, failed = true, l.At
 		case claudetext.LoginRefused:
 			s.Reason = reasonLoginInvalid
 		case claudetext.Watch:
+			s.Told = true
 			switch {
 			case v.Back():
 				s.CutSince, failed = time.Time{}, time.Time{}
@@ -114,7 +117,12 @@ func scanSessionLog(b []byte, since, now time.Time, s *debugSignals) {
 		if first.IsZero() {
 			first = l.At
 		}
-		switch l.InSession().(type) {
+		said := l.InSession()
+		switch said.(type) {
+		case claudetext.HeartbeatSent, claudetext.StreamConnected, claudetext.HeartbeatFailed, claudetext.StreamFailed:
+			s.Told = true
+		}
+		switch said.(type) {
 		case claudetext.HeartbeatSent:
 			beat, beatFailed = later(beat, l.At), time.Time{}
 		case claudetext.StreamConnected:
@@ -149,6 +157,9 @@ func readDebug(serviceLogs []string, since, now time.Time) debugSignals {
 
 func readDebugAt(serviceLog string, since, now time.Time, s *debugSignals) {
 	if b, err := readTail(serviceLog); err == nil {
+		if info, err := os.Stat(serviceLog); err == nil && len(b) > 0 && info.ModTime().After(since) {
+			s.Written = true
+		}
 		scanServiceLog(b, since, s)
 	}
 	dir := filepath.Dir(serviceLog)

@@ -188,9 +188,9 @@ $ nestbox changes reject chg-7K3M
 
 Undo a recorded change by restoring the previous version.
 
-Settings, Claude Code settings, expiries and enabling or disabling a folder can be undone. Adding or removing a folder, a restore and a deletion cannot: add or remove the folder again instead.
+Settings, Claude Code settings, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder, a restore and a deletion cannot: add or remove the folder again instead.
 
-Undoing is a change of its own: it asks first where the original did, and is recorded with the id of the change it undoes.
+Undoing is a change of its own: it asks first where the original did, and is recorded with the id of the change it undoes. In an entry session Claude can propose it too, and it always asks you.
 
 Kind: change.
 
