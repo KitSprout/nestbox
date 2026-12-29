@@ -328,3 +328,57 @@ func TestASessionArchivedFromTheAppIsArchivedThoughItsSessionEndCameFirst(t *tes
 		t.Fatalf("states %v: want cse_a archived, cse_b ended", got)
 	}
 }
+
+// A session known from before that works a turn in a new process without a signal shows that
+// its hooks do not run. A turn with its signal, one of the process before, a process that
+// is a few seconds old and a transcript that cannot be read say nothing.
+func TestATurnWithoutASignalInANewProcessIsTold(t *testing.T) {
+	t.Parallel()
+	restarted := coretest.Start.Add(time.Minute)
+	for name, c := range map[string]struct {
+		do   func(w *world, reply func(time.Duration))
+		want bool
+	}{
+		"a turn without a signal": {func(_ *world, reply func(time.Duration)) { reply(5 * time.Second) }, true},
+		"no turn":                 {func(*world, func(time.Duration)) {}, false},
+		"a turn before":           {func(_ *world, reply func(time.Duration)) { reply(-5 * time.Second) }, false},
+		"a turn with its signals": {func(w *world, reply func(time.Duration)) {
+			w.Signal("web", "cse_a", "SessionStart", map[string]string{"source": "resume"})
+			reply(5 * time.Second)
+		}, false},
+		"a transcript that cannot be read": {func(w *world, reply func(time.Duration)) {
+			reply(5 * time.Second)
+			if err := os.Remove(filepath.Join(w.Layout.Home, "t.jsonl")); err != nil {
+				t.Error(err)
+			}
+		}, false},
+	} {
+		p, wa := coretest.NewFakeProc(), &watcher{}
+		h := coretest.New(t, coretest.Options{Folders: []string{"web"}}, wa, sessions.New(sessions.WithProc(p)))
+		w := &world{Harness: h, t: t, proc: p}
+		w.serviceUp()
+		tr := filepath.Join(h.Layout.Home, "t.jsonl")
+		if err := os.WriteFile(tr, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		reply := func(after time.Duration) {
+			appendLines(t, tr, `{"type":"assistant","timestamp":"`+restarted.Add(after).UTC().Format(time.RFC3339Nano)+
+				`","message":{"model":"large","usage":{"input_tokens":1,"output_tokens":2}}}`)
+		}
+		w.sessionProc(700, "cse_a", coretest.Start)
+		w.Signal("web", "cse_a", "SessionStart", map[string]string{"source": "startup", "transcript_path": tr})
+		w.AdvanceTo(restarted)
+		w.proc.Remove(700)
+		w.sessionProc(701, "cse_a", restarted)
+		c.do(w, reply)
+		w.Advance(9 * time.Second)
+		told := func() bool { return len(wa.got) > 0 && len(wa.got[len(wa.got)-1].Unsignalled) > 0 }
+		if told() {
+			t.Errorf("%s: told of a process of nine seconds", name)
+		}
+		w.Advance(20 * time.Second)
+		if told() != c.want {
+			t.Errorf("%s: %+v", name, wa.got)
+		}
+	}
+}
