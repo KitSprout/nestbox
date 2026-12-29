@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/coretest"
 	"nestbox/internal/download"
@@ -73,4 +74,21 @@ func TestTheVersionsOfAnExtensionAreSweptToo(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("without it", "1.2.0", "1.3.0")
+}
+
+// The query answers with both programs, before and after a look for new versions, which
+// ends also where nothing can be reached.
+func TestTheVersionQueryAnswersForBothPrograms(t *testing.T) {
+	t.Parallel()
+	h := coretest.New(t, coretest.Options{Version: "0.5.0", Folders: []string{"web"}}, &idle{}, New(Options{
+		Claude:  []claude.Option{claude.WithDist(func(core.Core) (download.Dist, error) { return nil, os.ErrNotExist })},
+		Nestbox: []nestbox.Option{nestbox.WithoutKeys()}}))
+	for _, check := range []bool{false, true} {
+		var v api.VersionForm
+		h.Decode(h.Call(coretest.Terminal(), true, OpVersion, VersionArgs{Check: check}), &v)
+		if v.Version != "0.5.0" || v.Nestbox == nil || v.Nestbox.Reason != "no_release_key" || v.Nestbox.Mode != "off" || v.ClaudeCode == nil || v.ClaudeCode.State != "unavailable" ||
+			v.ClaudeCode.Missing == nil {
+			t.Errorf("check %v: %+v, %+v, %+v", check, v, v.Nestbox, v.ClaudeCode)
+		}
+	}
 }

@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"nestbox/internal/core/coredecl"
 	"os"
 	"slices"
 	"strings"
@@ -10,6 +9,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/services"
 	"nestbox/internal/core/whenidle"
@@ -203,7 +203,7 @@ func TestTheUpdateListSaysWhatBecameOfTheVersionFound(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
 	e.m.vers["9.9.9"] = &items.Item{State: items.Bad} // an older finding, withdrawn since
-	e.m.chk.lastAt, e.m.chk.outcome, e.m.chk.found = e.Clock.Now(), coredecl.OutcomeNewVersion, newV
+	e.m.chk.lastAt, e.m.chk.outcome, e.m.chk.found = e.Clock.Now(), api.OutcomeNewVersion, newV
 	for _, c := range []struct {
 		v    *items.Item
 		want string

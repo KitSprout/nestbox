@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
+	"nestbox/internal/core/records"
 	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
 )
@@ -52,7 +53,7 @@ func (m *Module) askTrust(real string, then func()) {
 		}
 	}
 	version := m.c.Layout().ClaudeVersionOf(exe)
-	if f, _ := core.Capability(m.c, version, trustQuery); f.Result == claudecheck.No {
+	if f, _ := records.Capability(m.c, version, trustQuery); f.Result == claudecheck.No {
 		m.c.Log().Info("folders.trust", "this Claude Code does not say where a folder's trust is recorded; its documented rule is followed",
 			"version", version)
 		then()

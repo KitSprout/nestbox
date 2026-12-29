@@ -19,16 +19,6 @@ func (installModule) Name() string { return records.Name }
 func (installModule) Declare(d *decl.Decl) {
 	d.Noun("install", "Setting up and removing nestbox on this host.")
 	records.Declare(d)
-	d.Noun("version", "This program's version.")
-	d.Command(decl.Command{Name: "version", JSON: cli.VersionForm{}, Brief: "show nestbox's version",
-		Examples: []decl.Example{
-			{Line: "nestbox version", Doc: "Print the version, as a bug report asks for it."},
-			{Line: "nestbox version --json", Doc: "Print it for a script."},
-		},
-		Synopsis: "nestbox version [--json]",
-		Kind:     decl.CommandQuery, Group: "version",
-		Help: "Print this program's version, and a switch to another version that is under way; as text also one " +
-			"that was the last and failed, with --json also whether this is the tests' own build."})
 	d.Command(decl.Command{Name: "install", JSON: cli.InstallForm{},
 		JSONNote: "An install that ran gives this answer also when it failed: exit code 1, 3 when a first install found no login and " +
 			"ran without a terminal, or 4 when the version is in place and nestbox does not answer. An object with `error` stands for an install that did not begin: a command line that is not " +
@@ -87,7 +77,7 @@ func (installModule) Declare(d *decl.Decl) {
 			"deletes only the link: what is at the place it leads to stays, nestbox's data too, and uninstall names that place.",
 		Synopsis: "nestbox uninstall [--purge]", Kind: decl.CommandInstall, Group: "install", NoFields: true,
 		Flags: []decl.Flag{{Name: "purge", Doc: "also delete the data location and the entry's working folder (a folder nestbox " +
-			"did not create stays, without what nestbox put in it)"}},
+			"did not create, or one given by --entry that holds something of yours, stays, without nestbox's CLAUDE.md)"}},
 		Help: "Remove nestbox from this host: stop every service, remove its system service and the link to the nestbox command, and " +
 			"take back the Remote Control consent and the entry folder's trust where nestbox wrote them; its records, settings, " +
 			"inbox and extensions stay, and --purge also deletes them (the data location) and the entry's working folder. It " +

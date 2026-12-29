@@ -43,6 +43,7 @@ func (*Module) Name() string { return Name }
 // Declare lists the declarations of both parts, and the tables of the rows.
 func (m *Module) Declare(d *decl.Decl) {
 	items.Declare(d)
+	declareVersion(d)
 	d.Converter(convertRows)
 	m.claude.Declare(d)
 	m.nestbox.Declare(d)
@@ -56,6 +57,7 @@ func (m *Module) Start(c core.Core) error {
 	if err := m.nestbox.Start(c, items.Of(items.Nestbox, c.Log()), m.claude); err != nil {
 		return err
 	}
+	c.Handle(OpVersion, func(call *core.Call) { m.version(c, call) })
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.sweep(c) }))
 	return nil
 }

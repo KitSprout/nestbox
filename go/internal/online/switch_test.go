@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/store"
@@ -44,7 +45,7 @@ func TestWhatWasOnlineWhenASwitchBeganStaysOnRecordUntilItHasEnded(t *testing.T)
 	coretest.PlantJournal(t, f.h.Layout, j)
 	f.h.RestartKeeper()
 	f.wantState("a", StateStarting, "")
-	if got := core.WereOnline(f.w.c); !slices.Equal(got, []string{"a"}) {
+	if got := records.WereOnline(f.w.c); !slices.Equal(got, []string{"a"}) {
 		t.Errorf("online when the switch began: %q", got)
 	}
 	if got := f.recorded("a"); got != StateOnline {

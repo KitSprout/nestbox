@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/ipc"
 )
 
@@ -39,7 +39,7 @@ func TestTheUsersOwnValueForLinesFromOutsideStands(t *testing.T) {
 			t.Errorf("%s: nestbox wrote a value over the user's", value)
 		}
 		for _, f := range []string{"web", "docs"} {
-			if got := core.TakesLine(w.c, f, "default"); got != takes {
+			if got := records.TakesLine(w.c, f, "default"); got != takes {
 				t.Errorf("%s: %s takes a line: %v", value, f, got)
 			}
 		}
@@ -56,7 +56,7 @@ func TestAFoldersStricterValueKeepsTheLineOut(t *testing.T) {
 	if err := os.WriteFile(p, []byte(`{"crossSessionInbound": "hold"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if core.TakesLine(w.c, "web", "default") {
+	if records.TakesLine(w.c, "web", "default") {
 		t.Fatal("taken though the folder holds it")
 	}
 }
@@ -66,15 +66,15 @@ func TestAModeSetInClaudeCodesOwnSettingsCountsForTheLine(t *testing.T) {
 	w := newWorldWith(t, []string{"web"}, func(w *world) { w.userSettings(`{"permissions": {"defaultMode": "bypassPermissions"}}`) })
 	w.turns = map[string]bool{"web": true}
 	w.writeSettings("", "[[folder]]\nshort = \"web\"\npath = \"/w\"\n")
-	if got := w.c.SettingSays("defaults.deliver", ""); !strings.Contains(got, "web") || core.TakesLine(w.c, "web", "") {
+	if got := w.c.SettingSays("defaults.deliver", ""); !strings.Contains(got, "web") || records.TakesLine(w.c, "web", "") {
 		t.Fatalf("before the next start: %q", got)
 	}
 	w.restartNow("web")
-	if !strings.Contains(w.serviceFile("web"), `"crossSessionInbound": "accept"`) || !core.TakesLine(w.c, "web", "") {
+	if !strings.Contains(w.serviceFile("web"), `"crossSessionInbound": "accept"`) || !records.TakesLine(w.c, "web", "") {
 		t.Fatalf("after it:\n%s", w.serviceFile("web"))
 	}
 	w = newWorldWith(t, []string{"web"}, func(w *world) { w.userSettings(`{"permissions": {"defaultMode": "dontAsk"}}`) })
-	if !core.TakesLine(w.c, "web", "") || !core.TakesLine(w.c, "web", "default") {
+	if !records.TakesLine(w.c, "web", "") || !records.TakesLine(w.c, "web", "default") {
 		t.Fatal("a session in dontAsk, which denies a question alone, takes no line")
 	}
 }
@@ -93,14 +93,14 @@ func TestWhereNestboxBeginsTurnsByItselfTheLineIsLetInFromTheNextStart(t *testin
 			t.Fatalf("%s: the answer %q", key, got)
 		}
 	}
-	if core.TakesLine(w.c, "web", "bypassPermissions") || !core.TakesLine(w.c, "docs", "default") || core.TakesLine(w.c, "docs", "bypassPermissions") {
+	if records.TakesLine(w.c, "web", "bypassPermissions") || !records.TakesLine(w.c, "docs", "default") || records.TakesLine(w.c, "docs", "bypassPermissions") {
 		t.Fatal("a line is taken only where permission questions are asked, before the next start")
 	}
 	if got := w.c.SettingSays("skillOverrides.deliver", ""); got != "" {
 		t.Fatalf("a setting of Claude Code's own: the answer %q", got)
 	}
 	w.restartNow("web")
-	if !strings.Contains(w.serviceFile("web"), `"crossSessionInbound": "accept"`) || !core.TakesLine(w.c, "web", "bypassPermissions") {
+	if !strings.Contains(w.serviceFile("web"), `"crossSessionInbound": "accept"`) || !records.TakesLine(w.c, "web", "bypassPermissions") {
 		t.Fatalf("not let in after the start:\n%s", w.serviceFile("web"))
 	}
 	if got := w.c.SettingSays("folder.deliver", "web"); got != "" {
@@ -116,7 +116,7 @@ func TestTheModeAFoldersSessionsStartInIsReadForOthers(t *testing.T) {
 	t.Parallel()
 	w := newWorldWith(t, []string{"web", "docs"}, func(w *world) { w.userSettings(`{"permissions": {"defaultMode": "dontAsk"}}`) })
 	w.writeSettings("", bypassWeb)
-	if web, docs := core.StartMode(w.c, "web"), core.StartMode(w.c, "docs"); web != "bypassPermissions" || docs != "dontAsk" {
+	if web, docs := records.StartMode(w.c, "web"), records.StartMode(w.c, "docs"); web != "bypassPermissions" || docs != "dontAsk" {
 		t.Fatalf("web %q, docs %q", web, docs)
 	}
 }

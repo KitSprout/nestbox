@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"nestbox/internal/layout"
 	"nestbox/internal/store"
@@ -21,6 +22,9 @@ type Question struct {
 	Listed []string // the paths of the listed folders
 	// Own says whether a CLAUDE.md is a text of nestbox's own.
 	Own func([]byte) bool
+	// LookAgain says that no system service of nestbox's is registered, as before a first
+	// install is through, so that a recorded folder can have become the user's.
+	LookAgain bool
 	// Steps are the records of the steps that make and use the entry's folder.
 	Steps []string
 }
@@ -80,6 +84,12 @@ func Choose(q Question) (Choice, error) {
 			return Choice{}, fmt.Errorf("the entry is already at %s; run 'nestbox uninstall', then 'nestbox install --entry %s', to move it",
 				rec.Path, textfmt.ShellPath(filepath.Clean(given)))
 		}
+		if q.LookAgain && rec.Created && (rec.Made || !SamePlace(rec.Path, lay.DefaultEntry())) && (isLink(rec.Path) || !OnlyOwn(rec.Path, q.Own)) {
+			// From now on it is taken as a folder that was there before.
+			c := taken(rec.Path)
+			c.Place.ClaudeMD = rec.ClaudeMD
+			return c, nil
+		}
 		return Choice{Place: rec}, nil
 	}
 	// The default place is nestbox's own where nothing is there but what an
@@ -89,26 +99,49 @@ func Choose(q Question) (Choice, error) {
 		given = lay.DefaultEntry()
 	}
 	given = filepath.Clean(given)
+	// Elsewhere only the record that an uninstall left tells that nestbox made it.
+	left, err := leftBehind(lay, q.Reader)
+	if err != nil {
+		return Choice{}, &Unread{err}
+	}
+	ours := left.Is(given)
 	if err := CheckPlace(given, lay, q.Listed); err != nil {
 		return Choice{}, err
 	}
-	c := Choice{Place: Place{Path: given}, Record: true}
-	entries, err := os.ReadDir(given)
-	switch {
-	case err == nil && isDefault && (OnlyOwn(given, q.Own) || OwnText(given, q.Own)):
-		c.Exists, c.Place.Created, c.Place.Made = true, true, OnlyOwn(given, q.Own)
-	case err == nil:
-		c.Exists = true
-		for _, e := range entries {
-			c.NonEmpty = c.NonEmpty || e.Name() != ClaudeMDFile
-		}
-	case errors.Is(err, fs.ErrNotExist):
-		c.Place.Created, c.Place.Made = true, true
-	default:
-		return Choice{}, fmt.Errorf("nestbox cannot create or write the entry's working folder %s (%v); give another place", given, err)
+	if ours { // the check made a file there: the next look must still know the folder
+		_ = os.Chtimes(given, time.Time{}, time.Unix(0, left.Changed))
 	}
-	c.Place.HadSettings = !c.Place.Created && fileThere(filepath.Join(given, SettingsFile))
-	return c, nil
+	_, err = os.ReadDir(given)
+	switch only := OnlyOwn(given, q.Own) && !isLink(given); {
+	case err == nil && (isDefault && !isLink(given) && (only || OwnText(given, q.Own)) || ours && only):
+		return Choice{Place: Place{Path: given, Created: true, Made: only && isDefault}, Record: true, Exists: true}, nil
+	case err == nil:
+		return taken(given), nil
+	case errors.Is(err, fs.ErrNotExist):
+		return Choice{Place: Place{Path: given, Created: true, Made: isDefault}, Record: true}, nil
+	}
+	return Choice{}, fmt.Errorf("nestbox cannot create or write the entry's working folder %s (%v); give another place", given, err)
+}
+
+// taken is the choice of a folder that is there and the user's.
+func taken(dir string) Choice {
+	c := Choice{Place: Place{Path: dir, HadSettings: fileThere(filepath.Join(dir, SettingsFile))}, Record: true, Exists: true}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		c.NonEmpty = c.NonEmpty || e.Name() != ClaudeMDFile
+	}
+	return c
+}
+
+// leftBehind is the folder that an uninstall recorded as nestbox's, the zero Left for
+// none.
+func leftBehind(lay layout.Layout, reader int) (Left, error) {
+	value, ok, err := Row(lay, reader, RowEntryMade)
+	if err != nil || !ok {
+		return Left{}, err
+	}
+	l, _ := LeftOf(value)
+	return l, nil
 }
 
 // foundAtDefault is the entry's place where nothing records it: the default. The

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
@@ -216,15 +217,15 @@ func TestUpdateRunsOptionsEndOnlyOnceEveryServiceRunsTheNewVersion(t *testing.T)
 func TestAfterASwitchTheUpdateListSaysUpToDate(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ running, found, state, want, code string }{
-		{"1.1.0", "1.1.0", items.Verified, "up to date", coredecl.OutcomeUpToDate},
-		{"1.1.0", "", "", "up to date", coredecl.OutcomeUpToDate}, // recorded by the nestbox before this one
-		{"1.1.0", "1.2.0", items.Verified, "new version 1.2.0", coredecl.OutcomeNewVersion},
-		{"1.1.0", "1.2.0", items.Bad, "1.2.0 did not run here", coredecl.OutcomeBad},
-		{"1.3.0", "1.2.0", items.Bad, "up to date", coredecl.OutcomeUpToDate}, // a newer one was installed since
-		{"dev", "1.2.0", items.Verified, "new version 1.2.0", coredecl.OutcomeNewVersion},
+		{"1.1.0", "1.1.0", items.Verified, "up to date", api.OutcomeUpToDate},
+		{"1.1.0", "", "", "up to date", api.OutcomeUpToDate}, // recorded by the nestbox before this one
+		{"1.1.0", "1.2.0", items.Verified, "new version 1.2.0", api.OutcomeNewVersion},
+		{"1.1.0", "1.2.0", items.Bad, "1.2.0 did not run here", api.OutcomeBad},
+		{"1.3.0", "1.2.0", items.Bad, "up to date", api.OutcomeUpToDate}, // a newer one was installed since
+		{"dev", "1.2.0", items.Verified, "new version 1.2.0", api.OutcomeNewVersion},
 	} {
 		e := newEnv(t, setup{version: c.running})
-		e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), coredecl.OutcomeNewVersion, c.found
+		e.m.st.LastCheck, e.m.st.Outcome, e.m.st.Found = e.Clock.Now(), api.OutcomeNewVersion, c.found
 		e.m.setVersion("9.9.9", items.Bad, "warden", "") // an older finding, withdrawn since
 		if c.found != "" {
 			e.m.setVersion(c.found, c.state, "", "aa")
@@ -232,7 +233,7 @@ func TestAfterASwitchTheUpdateListSaysUpToDate(t *testing.T) {
 		if got := e.switchText(); got != c.want {
 			t.Errorf("%+v: %q", c, got)
 		}
-		if u := e.nestboxUpdate(); u["last_outcome"] != c.code || c.code == coredecl.OutcomeUpToDate && u["last_found"] != "" {
+		if u := e.nestboxUpdate(); u["last_outcome"] != c.code || c.code == api.OutcomeUpToDate && u["last_found"] != "" {
 			t.Errorf("%+v: as JSON %v, about %q", c, u["last_outcome"], u["last_found"])
 		}
 	}

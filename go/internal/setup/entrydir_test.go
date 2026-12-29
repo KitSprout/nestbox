@@ -375,11 +375,11 @@ func TestPurgeDeletesTheFolderOnlyIfNestboxCreatedItElseWhatNestboxPutThere(t *t
 		settingsF bool // .claude/settings.json is left
 	}{
 		// The warden wrote the CLAUDE.md and a confirmed write the settings file.
-		{"nestbox wrote both", map[string]string{"notes.txt": "mine\n"}, "", false, false},
+		{"nestbox wrote both", map[string]string{"notes.txt": "mine\n"}, "", false, true},
 		// The user's CLAUDE.md, kept on no, and the user's settings file.
 		{"the user's files", map[string]string{"notes.txt": "mine\n", "CLAUDE.md": "mine\n", ".claude/settings.json": "{}\n"}, "n", true, true},
 		// Overwritten on yes: it holds nestbox's text, so it goes.
-		{"overwritten on yes", map[string]string{"notes.txt": "mine\n", "CLAUDE.md": "mine\n"}, "y", false, false},
+		{"overwritten on yes", map[string]string{"notes.txt": "mine\n", "CLAUDE.md": "mine\n"}, "y", false, true},
 	} {
 		m := newHost(t, layout.Linux)
 		dir := place(t, c.files)

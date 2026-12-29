@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/fsx"
@@ -243,7 +244,7 @@ func replyStatus(c core.Core, call *core.Call) {
 	}
 	// Which account is in use decides what it says, and the login can have changed since
 	// it was last read.
-	core.WithLogin(c, call, func() { answerStatus(c, call, a) })
+	records.WithLogin(c, call, func() { answerStatus(c, call, a) })
 }
 
 // answerStatus answers with the status as it is now.
@@ -320,7 +321,7 @@ func listEvents(c core.Core, call *core.Call) {
 	}
 	// Newest first, with or without the closed ones and the records.
 	items := itemsNewestFirst(evs)
-	_ = c.Tx(func(tx *store.Tx) error { withAddresses(items, core.SessionAddresses(c, tx)); return nil })
+	_ = c.Tx(func(tx *store.Tx) error { withAddresses(items, records.SessionAddresses(c, tx)); return nil })
 
 	call.Reply(EventsReply{Events: items})
 }

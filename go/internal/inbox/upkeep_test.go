@@ -37,12 +37,12 @@ func TestAMessageUnreadPastTheWarnTimeIsCountedByTargetWithoutSenderOrContentAnd
 	w.open("a", "notes", "1")
 	id := w.mustSend("s", "notes/1", "private words")
 	w.h.Advance(23 * time.Hour)
-	if n := w.host("unread_messages").(map[string]any)["count"]; n != 0 {
+	if n := w.unclaimed(); n != 0 {
 		t.Fatalf("counted early: %v", n)
 	}
 	w.h.Advance(2 * time.Hour)
-	u := w.host("unread_messages").(map[string]any)
-	if u["count"] != 1 || asJSON(u["per_target"]) != `{"box/notes/1":1}` {
+	u := w.host("inbox").(map[string]any)
+	if u["unclaimed"] != 1 || u["unread"] != 1 || asJSON(u["unclaimed_by_reason"]) != `{"waiting":1}` || asJSON(u["unread_per_target"]) != `{"box/notes/1":1}` {
 		t.Fatalf("unread: %v", u)
 	}
 	if s := asJSON(u); strings.Contains(s, "private") || strings.Contains(s, "web") {
@@ -52,7 +52,7 @@ func TestAMessageUnreadPastTheWarnTimeIsCountedByTargetWithoutSenderOrContentAnd
 		t.Fatal("the message changed or an event opened")
 	}
 	w.h.Call(coretest.Terminal(), false, inbox.OpMark, inbox.MarkArgs{ID: id, State: "read"})
-	if w.host("unread_messages").(map[string]any)["count"] != 0 {
+	if w.unclaimed() != 0 {
 		t.Fatal("a read message is still counted")
 	}
 }
@@ -139,7 +139,7 @@ func TestAHandOverIsRecordedRestartsTheUnreadTimeAndPassesTheScope(t *testing.T)
 	if r.To != "box/notes/1" || r.State != "unread" || !strings.Contains(asJSON(r.Steps), "reassigned") {
 		t.Fatalf("after the hand-over: %+v", r)
 	}
-	if w.host("unread_messages").(map[string]any)["count"] != 0 {
+	if w.unclaimed() != 0 {
 		t.Fatal("the hand-over did not restart the unread time")
 	}
 	if _, e := w.tool("notes", "n", inbox.OpReassign, inbox.ReassignArgs{ID: id, To: "web"}); e == nil || e.Code != "message_scope" {
@@ -207,8 +207,8 @@ func TestATerminalReadChangesNothingASessionsReadMarksItRead(t *testing.T) {
 	w := newWorld(t, opt{})
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
-	id := w.mustSend("s", "notes", "x")
-	if w.read(id).State != "unclaimed" {
+	id := w.mustSend("s", "notes/1", "x")
+	if w.read(id).State != "unread" {
 		t.Fatal("a terminal read changed the state")
 	}
 	w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
@@ -223,10 +223,10 @@ func TestASessionOutsideTheTargetThatReadsAMessageLeavesItUnreadForTheReceiver(t
 	w.open("a", "notes", "1")
 	w.open("s", "web", "1")
 	w.open("r", "web", "2")
-	id := w.mustSend("s", "web", "for web")
+	id := w.mustSend("s", "web/2", "for web")
 	w.tool("notes", "a", inbox.OpRead, inbox.IDArgs{ID: id})
 	row := w.read(id)
-	if row.State != "unclaimed" || row.Session != "" || len(row.Looked) != 1 || row.Looked[0].Session != "a" {
+	if row.State != "unread" || len(row.Looked) != 1 || row.Looked[0].Session != "a" {
 		t.Fatalf("after an outsider's read: %+v", row)
 	}
 	w.tool("web", "r", inbox.OpRead, inbox.IDArgs{ID: id})

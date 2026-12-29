@@ -1,6 +1,9 @@
 package core
 
-import "nestbox/internal/claudecheck"
+import (
+	"nestbox/internal/claudecheck"
+	"nestbox/internal/core/records"
+)
 
 // NotifyClaudeVersions is sent, with a list of ClaudeVersion, by the module that
 // owns the Claude Code versions: at its start, once there is a new one, and when
@@ -58,7 +61,7 @@ func SeeCapability(c Core, s CapabilitySeen) {
 	if s.There {
 		want = claudecheck.Yes
 	}
-	f, known := Capability(c, s.Version, s.Capability)
+	f, known := records.Capability(c, s.Version, s.Capability)
 	if d, _ := claudecheck.Of(s.Capability); known && f.Result == want && !d.ByFolders {
 		return
 	}

@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "id": "sw-20270302T141007Z-0.5.1",
+  "caller": "automatic",
+  "kind": "rolling",
+  "from": "0.5.0",
+  "to": "0.5.1",
+  "stage": "warden",
+  "since": {
+    "warden": "2027-03-02T14:10:07Z"
+  },
+  "on_failure": "return",
+  "trial": {
+    "seconds": 120,
+    "attempts": 2,
+    "failures": [
+      {
+        "stage": "warden",
+        "at": "2027-03-02T14:11:07Z",
+        "code": "start_failed",
+        "detail": "the warden said no hello within 1m0s"
+      }
+    ],
+    "ends_at": "2027-03-02T14:13:19Z"
+  },
+  "driver": {
+    "pid": 812,
+    "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2291"
+  }
+}

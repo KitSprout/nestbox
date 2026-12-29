@@ -37,3 +37,33 @@ func TestTheSpecRoundTripsThroughItsRow(t *testing.T) {
 		t.Error("a damaged row was accepted")
 	}
 }
+
+// Every version so far writes the record with the program, its environment and the
+// account; anything else is of a later one, and what it holds is named without the
+// environment, which can hold a secret.
+func TestARecordOfALaterVersionIsTold(t *testing.T) {
+	t.Parallel()
+	for text, found := range map[string]string{
+		`{"exe":"/x/nestbox"}`: "",
+		`{"exe":"/x/nestbox","env":{"PATH":"/bin"},"user":"tester"}`: "",
+		`{"run":"on-demand","env":{"KEY":"s3cret"}}`:                 `"on-demand"`,
+		`{"exe":"/x/nestbox","env":{"KEY":"s3cret"},"mode":[1]}`:     `"mode"`,
+		`{"env":{"KEY":"s3cret"}}`:                                   "it names no program",
+		`{"exe":"/x/nestbox","env":"KEY=s3cret"}`:                    "its parts cannot be read",
+		`null`:                                "it names no program",
+		``:                                    "its parts cannot be read",
+		`KEY=s3cret`:                          "its parts cannot be read",
+		`[{"KEY":"s3cret"}]`:                  "its parts cannot be read",
+		`{"env":{"KEY":"s3cr`:                 "its parts cannot be read",
+		`{"run":"KEY=s3cret"}`:                `"run"`,
+		`{"KEY=s3cret":1,"exe":"/x/nestbox"}`: "its parts cannot be read",
+	} {
+		if got, known := KnownSpec(text); got != found || known != (found == "") {
+			t.Errorf("%s: %s, %v; want %s", text, got, known, found)
+		}
+	}
+	text, err := EncodeSpec(Spec{Exe: "/x/nestbox", Env: map[string]string{"PATH": "/bin"}, User: "tester"})
+	if _, known := KnownSpec(text); err != nil || !known {
+		t.Errorf("what this version writes is not known: %s, %v", text, err)
+	}
+}

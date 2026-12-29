@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 )
@@ -53,7 +54,7 @@ func TestABuildWithNoReleaseKeyIsNotCheckedAndShowsNoModeAuto(t *testing.T) {
 	e := newEnv(t, setup{})
 	e.m.src = nil
 	st := e.m.updateState()
-	if st["last_outcome"] != coredecl.OutcomeNotChecked || st["last_reason"] != coredecl.ReasonNoKey || st["mode"] == "auto" {
+	if st["last_outcome"] != api.OutcomeNotChecked || st["last_reason"] != api.ReasonNoKey || st["mode"] == "auto" {
 		t.Errorf("host.nestbox_update: %v", st)
 	}
 	r := e.Call(coretest.Terminal(), false, coredecl.OpUpdate, nil)
@@ -79,7 +80,7 @@ func TestAModuleWithoutKeysDoesNotCheck(t *testing.T) {
 	if m.src != nil {
 		t.Fatal("a source was built without keys")
 	}
-	if st := m.updateState(); st["last_outcome"] != coredecl.OutcomeNotChecked || st["last_reason"] != coredecl.ReasonNoKey {
+	if st := m.updateState(); st["last_outcome"] != api.OutcomeNotChecked || st["last_reason"] != api.ReasonNoKey {
 		t.Errorf("host.nestbox_update: %v", st)
 	}
 }

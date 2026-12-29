@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/serverholder"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
@@ -473,7 +474,7 @@ func (m *Module) lacking(set *settings.Set, version string) []claudecheck.Need {
 		return nil
 	}
 	return claudecheck.Lacking(m.needs(set), func(name string) claudecheck.Finding {
-		f, _ := core.Capability(m.c, version, name)
+		f, _ := records.Capability(m.c, version, name)
 		return f
 	})
 }
@@ -481,7 +482,7 @@ func (m *Module) lacking(set *settings.Set, version string) []claudecheck.Need {
 // modes are the permission modes of the Claude Code version in use, none while
 // they are not known.
 func (m *Module) modes() []string {
-	f, _ := core.Capability(m.c, m.c.Facts().ClaudeInUse(), "permission_mode")
+	f, _ := records.Capability(m.c, m.c.Facts().ClaudeInUse(), "permission_mode")
 	return f.Detail
 }
 
