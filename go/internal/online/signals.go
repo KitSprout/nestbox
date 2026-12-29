@@ -81,7 +81,7 @@ func (m *Module) readOutput(folder string, ended int, since time.Time, p ipc.Ser
 			if s.pid != pid {
 				return
 			}
-			m.judgeRunning(folder, text, dbg)
+			m.judgeRunning(folder, text, wholeRun(out, pid), dbg)
 		})
 	})
 }

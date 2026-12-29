@@ -2,6 +2,7 @@ package claudecli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -18,6 +19,10 @@ const trustTimeout = 5 * time.Second
 // working folder.
 var TrustQuestion = []string{"workspace-trust", "--json", "--trust-only"}
 
+// ErrNoTrustQuery says that a version answered in a way that shows it no longer has
+// the question; any other error says nothing of the version.
+var ErrNoTrustQuery = errors.New("this Claude Code does not say where a folder's trust is recorded")
+
 // WorkspaceTrust asks Claude Code for its trust in dir. The command is not
 // documented and older versions do not have it: an error is no fault, the
 // caller then goes by the documented rule.
@@ -26,8 +31,15 @@ func (c *CLI) WorkspaceTrust(ctx context.Context, dir string) (claudetext.Trust,
 	if err != nil {
 		return claudetext.Trust{}, err
 	}
+	if res.code != 0 && claudetext.OptionRefused(res.stderr) {
+		return claudetext.Trust{}, fmt.Errorf("%w: %s", ErrNoTrustQuery, claudetext.FirstLine(res.stderr))
+	}
 	if res.code != 0 {
 		return claudetext.Trust{}, fmt.Errorf("workspace-trust exited %d: %s", res.code, claudetext.FirstLine(res.stderr))
 	}
-	return claudetext.ParseTrust(res.stdout)
+	t, err := claudetext.ParseTrust(res.stdout)
+	if errors.Is(err, claudetext.ErrTrustForm) {
+		err = fmt.Errorf("%w: %w", ErrNoTrustQuery, err)
+	}
+	return t, err
 }

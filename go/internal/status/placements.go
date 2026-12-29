@@ -20,7 +20,7 @@ const (
 var placements = map[string]map[string]Placement{
 	"host": {
 		"name": PlaceHostLine, "summary": PlaceHostLine, "nestbox_version": PlaceHostLine,
-		"claude_code": PlaceHostLine, "claude_update": PlaceHostLine, "logins": PlaceHostLine,
+		"claude_code": PlaceHostLine, "claude_update": PlaceHostLine, "claude_missing": PlaceFullOnly, "logins": PlaceHostLine,
 		"keeper":          PlaceHostLine,
 		"unread_messages": PlaceHostMark, "long_claimed_messages": PlaceHostMark, "late_reports": PlaceHostMark,
 		"schema": PlaceFullOnly, "observed_at": PlaceFullOnly, "entry_sender_only": PlaceFullOnly,

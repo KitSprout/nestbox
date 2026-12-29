@@ -20,6 +20,33 @@ type Login struct {
 	HasMethod             bool
 	Ends                  *time.Time // the later end of the window in which the login ends, in UTC; nil when not given
 	Email, OrgID, OrgName string     // "" when not given
+	// HasEnds and HasAccount say whether the answer has the field of the end, and
+	// those that name the account.
+	HasEnds, HasAccount Has
+}
+
+// Has says whether an answer of Claude Code has something that nestbox reads.
+type Has int
+
+const (
+	// HasUntold is no verdict: the answer is of a login that has no such thing, or
+	// gives the thing as empty.
+	HasUntold Has = iota
+	HasIt
+	HasNot
+)
+
+// has is whether an answer has the field: not where it is not there or cannot be
+// read, and no verdict where it is there and empty.
+func has(doc map[string]json.RawMessage, key string, read bool) Has {
+	raw, ok := doc[key]
+	switch v := string(bytes.TrimSpace(raw)); {
+	case read:
+		return HasIt
+	case ok && (v == "null" || v == `""`):
+		return HasUntold
+	}
+	return HasNot
 }
 
 // Format prints a login without the address and the names, whatever the verb.
@@ -57,6 +84,16 @@ func ParseLogin(out []byte) (Login, error) {
 	l.Email, _ = stringField(doc, "email")
 	l.OrgID, _ = stringField(doc, "orgId")
 	l.OrgName, _ = stringField(doc, "orgName")
+	if l.LoggedIn && l.Method == MethodClaudeAI {
+		l.HasEnds = has(doc, "loginExpiresAt", l.Ends != nil)
+		l.HasAccount = has(doc, "email", l.Email != "")
+		if org := has(doc, "orgId", l.OrgID != ""); l.HasAccount == HasIt && org != HasIt {
+			l.HasAccount = HasUntold // a login need not have an organisation
+			if l.OrgName != "" {
+				l.HasAccount = org
+			}
+		}
+	}
 	return l, nil
 }
 
@@ -97,6 +134,19 @@ const loginMethodLine = "Login method:"
 // IsLoginText tells whether an output is that of `claude auth status --text`, and
 // not an error in its place.
 func IsLoginText(text []byte) bool { return bytes.Contains(text, []byte(loginMethodLine)) }
+
+// HasEarlyEnd tells whether what `claude auth status --text` printed of a claude.ai
+// login gives the day from which it can end. Without it the text says so only of a
+// login whose end is known, as ends says.
+func HasEarlyEnd(text []byte, ends bool, loc *time.Location) Has {
+	switch early, _ := ParseLoginWindow(string(text), loc); {
+	case early != nil:
+		return HasIt
+	case !ends || !IsLoginText(text):
+		return HasUntold
+	}
+	return HasNot
+}
 
 // signInEnds begins the line about the login's end.
 const signInEnds = "Sign-in ends:"

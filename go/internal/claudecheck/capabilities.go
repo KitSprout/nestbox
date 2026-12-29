@@ -13,8 +13,9 @@ import (
 	"nestbox/internal/decl"
 )
 
-// Capabilities are what nestbox relies on in Claude Code and what its
-// executable alone tells. Find finds them out, each as finders says.
+// Capabilities are what nestbox relies on in Claude Code. What the executable alone
+// tells of them Find finds out, each as finders says; the module that sees one of
+// the others at work tells of it (core.SeeCapability).
 var Capabilities = []decl.Capability{
 	{Name: "start_options", Owner: "launch", Doc: "The options of claude remote-control that nestbox passes and those the settings add.",
 		Patterns: []string{"service_help"}, Documented: true, Found: decl.FoundByHelp, Need: decl.Required,
@@ -30,40 +31,92 @@ var Capabilities = []decl.Capability{
 		Without: "The version is not used."},
 	{Name: "login_end", Owner: "login", Doc: "The time by which the login ends.",
 		Patterns: []string{"login_status"}, Documented: true, Found: decl.FoundByAnswer, Need: decl.Optional,
-		Without: "The later end of the text form counts, and without that the end is unknown and nobody is reminded."},
+		Without: "The later end of the text form counts, and without that the end is unknown and nobody is reminded.",
+		Lost:    "the time by which your login ends",
+		Instead: "the day that Claude Code's text gives is used, and without that nobody reminds you; claude auth status shows the login"},
 	{Name: "login_end_early", Owner: "login", Doc: "The day from which the login can end.",
 		Patterns: []string{"login_window"}, Documented: true, Found: decl.FoundByAnswer, Need: decl.Optional,
-		Without: "The reminder counts from the later end."},
+		Without: "The reminder counts from the later end.",
+		Lost:    "the day from which your login can end",
+		Instead: "you are reminded by the later day, so the login can end before the reminder"},
 	{Name: "account_identity", Owner: "login", Doc: "The address and the organization of the login.",
 		Patterns: []string{"login_status"}, Found: decl.FoundByAnswer, Need: decl.Optional,
-		Without: "The account is unknown and a change of it goes unnoticed."},
+		Without: "The account is unknown and a change of it goes unnoticed.",
+		Lost:    "which account is logged in",
+		Instead: "nestbox does not notice a login to another account; claude auth status shows it"},
 	{Name: "account_stop", Owner: "login", Doc: "The line of a service that ends since the host's account changed.",
 		Patterns: []string{"needs_person"}, Documented: true, Found: decl.FoundByVersion, Since: "2.1.340", Need: decl.Optional,
-		Without: "The read of the login alone finds the change."},
+		Without: "The read of the login alone finds the change.",
+		Lost:    "the line that a service ends with when another account is logged in",
+		Instead: "nestbox finds the change when it next reads the login"},
 	{Name: "trust_query", Owner: "folders", Doc: "The place where the trust in a folder is recorded.",
 		Patterns: []string{"trust_answer"}, Found: decl.FoundByAnswer, Need: decl.Optional,
-		Without: "The documented rule decides."},
+		Without: "The documented rule decides.",
+		Lost:    "where the trust in a folder is recorded",
+		Instead: "nestbox goes by Claude Code's documented rule when you add a folder"},
 	{Name: "consent_key", Owner: "setup", Doc: "The consent to Remote Control, written before a service asks for it.",
 		Patterns: []string{"consent_key"}, Found: decl.FoundByText, Need: decl.Optional,
-		Without: "The service asks, and a person answers once."},
+		Without: "The service asks, and a person answers once.",
+		Lost:    "a way to agree to Remote Control beforehand",
+		Instead: "a service asks once, and you answer it in a terminal"},
 	{Name: "model_window", Owner: "sessions", Doc: "The size of the model's window in what the hooks are given.",
 		Patterns: []string{"model_windows"}, Documented: true, Found: decl.FoundByVersion, Since: "2.1.345", Need: decl.Optional,
-		Without: "The copied list gives the size."},
+		Without: "The copied list gives the size.",
+		Lost:    "the size of a session's context window",
+		Instead: "nestbox goes by its own list, which can lack a new model"},
 	{Name: "usage_options", Owner: "usage", Doc: "The options of claude that keep a read of the usage small.",
 		Patterns: []string{"service_help"}, Documented: true, Found: decl.FoundByHelp, Need: decl.Optional,
-		Without: "An option that is not there is left out."},
+		Without: "An option that is not there is left out.",
+		Lost:    "all the options that keep a read of the usage small",
+		Instead: "the usage is read without those that are missing"},
 	{Name: "command_names", Owner: "claudever", Doc: "The names of Claude Code's own commands, for which nestbox claude opens no session.",
 		Patterns: []string{"command_names"}, Found: decl.FoundByHelp, Need: decl.Optional,
-		Without: "The built-in list holds."},
+		Without: "The built-in list holds.",
+		Lost:    "a list of its commands",
+		Instead: "nestbox claude goes by its own list; for a command that is not in it, run claude itself"},
 	{Name: "own_service", Owner: "online", Doc: "Whether Claude Code can install a service of its own, which runs beside nestbox's.",
 		Patterns: []string{"daemon_help"}, Found: decl.FoundByHelp, Need: decl.Optional,
-		Without: "A service of Claude Code's own is told by its process alone."},
+		Without: "A service of Claude Code's own is told by its process alone.",
+		Lost:    "a way to tell whether it can run a service of its own",
+		Instead: "one is noticed only while it runs", Awaited: true},
+	{Name: "service_plugin", Owner: "plugin", Doc: "Nestbox's plugin, loaded into the sessions of a service from the folder that a variable names.",
+		Documented: true, Found: decl.FoundByTrial, Need: decl.Required,
+		Without: "The version is not used, as its first service shows."},
+	{Name: "status_lines", Owner: "online", Doc: "The lines in which a service says whether it is connected.",
+		Patterns: []string{"status_connected", "status_reconnecting", "status_reconnected", "status_gave_up"}, Found: decl.FoundByTrial, Need: decl.Optional,
+		Without: "The debug log alone tells whether a service is online.",
+		Lost:    "the lines in which a service says that it is connected",
+		Instead: "whether a folder is online is read from its debug log"},
+	{Name: "debug_log", Owner: "online", Doc: "The lines of the debug logs about the registration, the heartbeats and the connection.",
+		Patterns: []string{"debug_line", "bridge_registered", "bridge_watch", "session_heartbeat_sent", "stream_connected"}, Found: decl.FoundByTrial, Need: decl.Optional,
+		Without: "The status lines alone tell whether a service is online.",
+		Lost:    "the lines of its debug log about the connection",
+		Instead: "whether a folder is online is read from what its service prints; a session that has lost its own connection is not noticed"},
+	{Name: "hook_lines", Owner: "plugin", Doc: "The lines of a session's debug log about the hooks that ran.",
+		Patterns: []string{"hook_ended"}, Found: decl.FoundByTrial, Need: decl.Optional,
+		Without: "The hook program's own signals and its self-test tell whether it runs.",
+		Lost:    "the lines of a session's debug log about the hooks",
+		Instead: "a hook of nestbox's that fails in a session is noticed only by its self-test"},
+}
+
+// Of is the capability of that name; false for none.
+func Of(name string) (decl.Capability, bool) {
+	i := slices.IndexFunc(Capabilities, func(c decl.Capability) bool { return c.Name == name })
+	if i < 0 {
+		return decl.Capability{}, false
+	}
+	return Capabilities[i], true
 }
 
 // Needed are those of Capabilities without which a version cannot be used, or
 // not while a setting needs them.
 func Needed() []decl.Capability {
-	return slices.DeleteFunc(slices.Clone(Capabilities), func(c decl.Capability) bool { return c.Need == decl.Optional })
+	return slices.DeleteFunc(OfExecutable(), func(c decl.Capability) bool { return c.Need == decl.Optional })
+}
+
+// OfExecutable are those of Capabilities that the executable alone tells.
+func OfExecutable() []decl.Capability {
+	return slices.DeleteFunc(slices.Clone(Capabilities), func(c decl.Capability) bool { return !c.Found.OfExecutable() })
 }
 
 // Result is whether a version has a capability.
@@ -110,7 +163,7 @@ func (o *once) Short(ctx context.Context, args ...string) (claudecli.Printed, er
 	return r, err
 }
 
-// Find finds out which of these capabilities (Capabilities, or some of them) the
+// Find finds out which of these capabilities (OfExecutable, or some of them) the
 // executable exe of version v has, one finding for each, without opening a session or spending usage. It judges
 // nothing: what cannot be told is Unknown. Its one error is that ctx ended.
 func Find(ctx context.Context, p Program, exe string, v claudecli.Version, of []decl.Capability) ([]Finding, error) {
@@ -216,9 +269,9 @@ func (f *finder) byHelp(c decl.Capability) found {
 // answers are, for each capability that an answer tells, how it does.
 var answers = map[string]func(*finder) found{
 	"login_state":      (*finder).loginState,
-	"login_end":        ofAccount(func(_ *finder, l claudetext.Login) found { return found{Result: yesIf(l.Ends != nil)} }),
+	"login_end":        ofAccount(func(_ *finder, l claudetext.Login) found { return ofAnswer(l.HasEnds) }),
 	"login_end_early":  ofAccount((*finder).loginEndEarly),
-	"account_identity": ofAccount(func(_ *finder, l claudetext.Login) found { return found{Result: yesIf(l.Email != "" && l.OrgID != "")} }),
+	"account_identity": ofAccount(func(_ *finder, l claudetext.Login) found { return ofAnswer(l.HasAccount) }),
 	"trust_query":      (*finder).trustQuery,
 }
 
@@ -260,13 +313,20 @@ func ofAccount(find func(*finder, claudetext.Login) found) func(*finder) found {
 	}
 }
 
-func (f *finder) loginEndEarly(claudetext.Login) found {
+// ofAnswer is the result of an answer that came.
+func ofAnswer(h claudetext.Has) found {
+	if h == claudetext.HasUntold {
+		return found{Result: Unknown, answered: true}
+	}
+	return found{Result: yesIf(h == claudetext.HasIt)}
+}
+
+func (f *finder) loginEndEarly(l claudetext.Login) found {
 	res, err := f.p.Short(f.ctx, "auth", "status", "--text")
 	if err != nil || res.Code != 0 || !claudetext.IsLoginText(res.Stdout) {
 		return found{Result: Unknown}
 	}
-	early, _ := claudetext.ParseLoginWindow(string(res.Stdout), time.Local)
-	return found{Result: yesIf(early != nil)}
+	return ofAnswer(claudetext.HasEarlyEnd(res.Stdout, l.Ends != nil, time.Local))
 }
 
 // trustQuery asks in the executable's own folder: that an answer comes is all

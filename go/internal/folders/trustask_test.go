@@ -3,8 +3,12 @@ package folders_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"nestbox/internal/claudecheck"
+	"nestbox/internal/claudecli"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -172,5 +176,48 @@ func TestAnAddWithYesSaysSoAndIsRecordedAsConfirmedByIt(t *testing.T) {
 		if r := w.h.Call(c.by, c.tty, folders.KindAdd, folders.AddContent{Path: w.dir("other"), Yes: true}); r.OK {
 			t.Fatalf("added by %v, terminal %v", c.by.Class, c.tty)
 		}
+	}
+}
+
+// A version that lost the question is told of, and once that is known it is not
+// asked again: the folder goes by the documented rule. An error that says nothing of
+// the version tells nothing.
+func TestAVersionWithoutTheQuestionIsToldOfAndNotAskedAgain(t *testing.T) {
+	asked, fails := 0, errors.New("no answer in time")
+	w := newWorldOf(t, "2.1.360", func(context.Context, string, []string, string) (claudetext.Trust, error) {
+		asked++
+		return claudetext.Trust{}, fails
+	})
+	var seen []core.CapabilitySeen
+	gone := claudecheck.Unknown
+	w.c.On(core.OnNotify(core.NotifyCapabilitySeen, core.Report, func(data any) { seen = append(seen, data.(core.CapabilitySeen)) }))
+	w.c.Contribute(core.CapabilityReader(func(version, name string) (claudecheck.Finding, bool) {
+		return claudecheck.Finding{Capability: name, Result: gone}, true
+	}))
+	add := func(name string) {
+		t.Helper()
+		dir := w.dir(name)
+		p, r := w.propose(folders.KindAdd, folders.AddContent{Path: dir})
+		if !r.OK {
+			t.Fatalf("%+v", r.Error)
+		}
+		w.confirm(p)
+		if !trustedIn(w.readGlobal(), dir) {
+			t.Errorf("%s: written: %s", name, w.readGlobal())
+		}
+	}
+	add("one")
+	if asked != 1 || len(seen) != 0 {
+		t.Errorf("no answer: asked %d times, told %+v", asked, seen)
+	}
+	fails = fmt.Errorf("%w: error: unknown option", claudecli.ErrNoTrustQuery)
+	add("two")
+	if want := (core.CapabilitySeen{Version: "2.1.360", Capability: "trust_query"}); asked != 2 || !slices.Equal(seen, []core.CapabilitySeen{want}) {
+		t.Errorf("gone: asked %d times, told %+v", asked, seen)
+	}
+	gone = claudecheck.No
+	add("three")
+	if asked != 2 {
+		t.Errorf("asked %d times", asked)
 	}
 }

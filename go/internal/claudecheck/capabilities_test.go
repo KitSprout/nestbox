@@ -66,7 +66,7 @@ func program(t *testing.T, texts ...string) string {
 
 func find(t *testing.T, p Program, exe, version string) map[string]Finding {
 	t.Helper()
-	list, err := Find(context.Background(), p, exe, mustVersion(t, version), Capabilities)
+	list, err := Find(context.Background(), p, exe, mustVersion(t, version), OfExecutable())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,8 +74,8 @@ func find(t *testing.T, p Program, exe, version string) map[string]Finding {
 	for _, f := range list {
 		out[f.Capability] = f
 	}
-	if len(list) != len(Capabilities) || len(out) != len(list) {
-		t.Fatalf("%d findings for %d capabilities", len(list), len(Capabilities))
+	if len(list) != len(OfExecutable()) || len(out) != len(list) {
+		t.Fatalf("%d findings for %d capabilities", len(list), len(OfExecutable()))
 	}
 	return out
 }
@@ -90,7 +90,7 @@ func whole() *answering {
 func TestAGoodVersionHasEveryCapability(t *testing.T) {
 	p := whole()
 	got := find(t, p, program(t, claudetext.KeepEnvironment, claudetext.ConsentKey), "2.1.358")
-	for _, c := range Capabilities {
+	for _, c := range OfExecutable() {
 		want := Yes
 		if c.Name == notYet {
 			want = No
@@ -147,9 +147,14 @@ func TestWhatAVersionLacksIsFoundOutByEachWay(t *testing.T) {
 		{"nor the other", "2.1.358", nil, nil, []string{"keep_environment", "consent_key"}},
 		{"no loggedIn", "2.1.358", map[string]claudecli.Printed{askLogin: out(`{"authMethod": "claude.ai"}`)}, both, []string{"login_state"}},
 		{"no method", "2.1.358", map[string]claudecli.Printed{askLogin: out(`{"loggedIn": true}`)}, both, []string{"login_state"}},
-		{"no end", "2.1.358", map[string]claudecli.Printed{askLogin: out(`{"loggedIn": true, "authMethod": "claude.ai", "loginExpiresAt": null, "email": "a", "orgId": "b"}`)},
+		{"no end", "2.1.358", map[string]claudecli.Printed{askLogin: out(`{"loggedIn": true, "authMethod": "claude.ai", "email": "a", "orgId": "b"}`)},
 			both, []string{"login_end"}},
-		{"no organization", "2.1.358", map[string]claudecli.Printed{askLogin: out(strings.Replace(fullLogin, "orgId", "org", 1))}, both, []string{"account_identity"}},
+		{"an end in another form", "2.1.358", map[string]claudecli.Printed{askLogin: out(strings.Replace(fullLogin, "2026-12-30T10:00:00Z", "in two days", 1))}, both, []string{"login_end"}},
+		{"a login whose end is not known", "2.1.358", map[string]claudecli.Printed{askEnds: out("Login method: Claude Max account\n"),
+			askLogin: out(strings.Replace(fullLogin, `"2026-12-30T10:00:00Z"`, "null", 1))}, both, nil},
+		{"no address", "2.1.358", map[string]claudecli.Printed{askLogin: out(strings.Replace(fullLogin, "email", "mail", 1))}, both, []string{"account_identity"}},
+		{"a login without an organization", "2.1.358", map[string]claudecli.Printed{askLogin: out(strings.Replace(fullLogin, "orgId", "org", 1))}, both, nil},
+		{"an organization without its id", "2.1.358", map[string]claudecli.Printed{askLogin: out(strings.Replace(fullLogin, "orgId", "orgName", 1))}, both, []string{"account_identity"}},
 		{"no window", "2.1.358", map[string]claudecli.Printed{askEnds: out("Login method: Claude Max account\nSign-in ends: soon\n")}, both, []string{"login_end_early"}},
 		{"no question of trust", "2.1.358", map[string]claudecli.Printed{askTrust: refused}, both, []string{"trust_query"}},
 		{"another answer of trust", "2.1.358", map[string]claudecli.Printed{askTrust: out(`{"trust": true}`)}, both, []string{"trust_query"}},
@@ -160,7 +165,7 @@ func TestWhatAVersionLacksIsFoundOutByEachWay(t *testing.T) {
 		}
 		var lacks []string
 		got := find(t, p, program(t, c.texts...), c.version)
-		for _, d := range Capabilities {
+		for _, d := range OfExecutable() {
 			f := got[d.Name]
 			if f.Result == No && d.Name != notYet {
 				lacks = append(lacks, d.Name)
@@ -220,7 +225,7 @@ func TestNoAnswerIsNoVerdict(t *testing.T) {
 		}
 		var unknown []string
 		got := find(t, p, c.exe, "2.1.358")
-		for _, d := range Capabilities {
+		for _, d := range OfExecutable() {
 			f := got[d.Name]
 			if f.Result == No && d.Name != notYet {
 				t.Errorf("%s: %s is no", c.what, d.Name)
@@ -271,7 +276,7 @@ func TestAStatusWithoutAnAccountTellsNothingOfOne(t *testing.T) {
 func TestACancelledLookGivesAnError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Find(ctx, whole(), program(t), mustVersion(t, "2.1.358"), Capabilities); !errors.Is(err, context.Canceled) {
+	if _, err := Find(ctx, whole(), program(t), mustVersion(t, "2.1.358"), OfExecutable()); !errors.Is(err, context.Canceled) {
 		t.Errorf("error %v", err)
 	}
 }
@@ -300,7 +305,7 @@ func TestEveryCapabilityHasTheMeansToFindItOut(t *testing.T) {
 	if slices.ContainsFunc(Needed(), func(c decl.Capability) bool { return c.Name == "command_names" }) {
 		t.Error("a version is held for the names of its commands")
 	}
-	for _, c := range Capabilities {
+	for _, c := range OfExecutable() {
 		_, help := helps[c.Name]
 		_, answer := answers[c.Name]
 		_, text := texts[c.Name]
@@ -338,7 +343,7 @@ func TestARealClaudeCodeHasEveryCapability(t *testing.T) {
 			t.Error(err)
 		}
 		got := find(t, c, exe, v.String())
-		for _, d := range Capabilities {
+		for _, d := range OfExecutable() {
 			f := got[d.Name]
 			t.Logf("%s %s: %s, by %q, %d in its list", v, d.Name, f.Result, f.By, len(f.Detail))
 			switch d.Name {

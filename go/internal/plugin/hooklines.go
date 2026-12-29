@@ -19,6 +19,38 @@ type hookFailure struct {
 	Ending string    // how it ended ("finished with status 1 (27ms)", "timed out after 5000ms (5035ms)")
 }
 
+// hookLineMargin is how much earlier than the hook's signal its line may be stamped.
+const hookLineMargin = time.Second
+
+// showsHooks tells whether the debug log of a session whose hook ran at has the line
+// of a hook: untold where the log is not there, too long to be read whole, or has
+// nothing later than the hook.
+func showsHooks(path string, at time.Time) claudetext.Has {
+	st, err := os.Stat(path)
+	if err != nil || st.Size() > tailKept {
+		return claudetext.HasUntold
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return claudetext.HasUntold
+	}
+	later := false
+	for line := range strings.Lines(string(b)) {
+		l, ok := claudetext.ParseDebugLine(strings.TrimSuffix(line, "\n"))
+		if !ok || l.At.Before(at.Add(-hookLineMargin)) {
+			continue // an earlier run's too: a log goes on when its session is taken up again
+		}
+		if _, ok := l.HookEnd(pluginName); ok {
+			return claudetext.HasIt
+		}
+		later = later || l.At.After(at)
+	}
+	if later {
+		return claudetext.HasNot
+	}
+	return claudetext.HasUntold
+}
+
 // parseHooksLine reads one line of a debug log: ok when it is a failure of a
 // hook of nestbox's plugin, on one of the plugin's events.
 func parseHooksLine(line string) (hookFailure, bool) {
