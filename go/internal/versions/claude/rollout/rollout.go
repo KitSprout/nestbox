@@ -18,6 +18,8 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/proc"
+	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/items"
 )
 
 // Stage is where a rollout stands.
@@ -27,15 +29,6 @@ const (
 	Canary  Stage = "canary"   // the canary is picked, switched and judged
 	Rolling Stage = "rollout"  // the canary passed: the rest follow one at a time
 	Back    Stage = "rollback" // a switched service failed: every switched one goes back
-)
-
-// Version states the rollout sets.
-const (
-	StateVerified = "verified"
-	StateCanary   = "canary"
-	StateActive   = "active"
-	StateBad      = "bad"
-	StateHeld     = "held"
 )
 
 // Reasons for a bad or held version.
@@ -92,6 +85,8 @@ type State struct {
 	Forced bool `json:"forced,omitempty"`
 	// Now says the user asked for this version without waiting for idle.
 	Now bool `json:"now,omitempty"`
+	// By is who asked for this version; nil for one that came by itself.
+	By *switchlog.Asker `json:"by,omitempty"`
 }
 
 // New begins moving the services from previous onto version.
@@ -248,14 +243,14 @@ func Step(s State, o Obs) (State, []Effect) {
 		if s.Stage == Canary && held {
 			return s, effs // no canary can be tried until a hold ends
 		}
-		return State{}, append(effs, Effect{Kind: SetState, Version: s.Version, State: StateActive},
+		return State{}, append(effs, Effect{Kind: SetState, Version: s.Version, State: items.InUse},
 			Effect{Kind: Finished, Version: s.Version})
 	}
 	if next, ok := pickAfter(s, rest, o.Immediate); ok {
 		s.Moving, s.At, s.Forced = next, time.Time{}, o.Immediate
 		effs = append(effs, Effect{Kind: Switch, Folder: next, Version: s.Version, Now: o.Immediate})
 		if s.Stage == Canary {
-			effs = append(effs, Effect{Kind: SetState, Version: s.Version, State: StateCanary})
+			effs = append(effs, Effect{Kind: SetState, Version: s.Version, State: items.Trial})
 		}
 	}
 	if !o.Now.Before(s.Waiting.Add(o.DelayAfter)) {
@@ -357,9 +352,9 @@ func verdict(s State, f Folder, o Obs, waited bool) (State, bool, []Effect) {
 	online := f.Online == "online" && f.Running && f.Run == f.Process
 	switch {
 	case online && f.Limited:
-		return fail(s, StateHeld, ReasonLimited, o)
+		return fail(s, items.Held, ReasonLimited, o)
 	case online && s.Stage == Canary && f.HookSilent:
-		return fail(s, StateHeld, ReasonNoHookSignal, o)
+		return fail(s, items.Held, ReasonNoHookSignal, o)
 	case online && (s.Stage != Canary || f.Hook || waited):
 		// Passed; a canary with no session at all passes once the wait
 		// is over, as nothing then shows its hooks failing.
@@ -369,11 +364,11 @@ func verdict(s State, f Folder, o Obs, waited bool) (State, bool, []Effect) {
 		s.unmove()
 		return s, true, []Effect{{Kind: Passed, Folder: f.Name, Version: s.Version}}
 	case f.Online == "needs_action" && f.Reason != "":
-		return fail(s, StateHeld, f.Reason, o)
+		return fail(s, items.Held, f.Reason, o)
 	case waited && !f.Running:
-		return fail(s, StateBad, ReasonDidNotRun, o)
+		return fail(s, items.Bad, ReasonDidNotRun, o)
 	case waited:
-		return fail(s, StateBad, ReasonNotOnline, o)
+		return fail(s, items.Bad, ReasonNotOnline, o)
 	}
 	return s, false, nil
 }
@@ -549,7 +544,7 @@ func Resume(s State, o Obs) (State, []Effect) {
 		if s.At.IsZero() {
 			effs = append(effs, Effect{Kind: Cancel, Folder: s.Moving})
 			if s.Stage == Canary {
-				effs = append(effs, Effect{Kind: SetState, Version: s.Version, State: StateVerified})
+				effs = append(effs, Effect{Kind: SetState, Version: s.Version, State: items.Verified})
 			}
 			s.unmove()
 		} else {

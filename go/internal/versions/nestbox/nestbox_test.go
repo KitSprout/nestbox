@@ -32,23 +32,53 @@ import (
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
 	"nestbox/internal/versions/choice"
+	"nestbox/internal/versions/items"
 )
 
 // world stands in for the modules that own the busy fact and read the
 // settings files.
 type world struct {
 	c        core.Core
-	update   string             // lines of the host file's [update] table
-	restarts []string           // the restarts carried out: folder and reason
-	plugin   string             // the nestbox version whose plugin the launch specs name, if any
-	missing  map[string]string  // why a folder's launch spec cannot be built
-	busy     bool               // the folders are busy at the warden's start
-	were     []string           // the folders whose services were online when the switch began
-	sessions []string           // the folders with an open session
-	held     []string           // the folders held at the warden's start
-	gone     []string           // the folders whose path is not there
-	claude   string             // the Claude Code that services are started with
-	wanted   *core.ClaudeWanted // the Claude Code asked for last
+	update   string            // lines of the host file's [update] table
+	restarts []string          // the restarts carried out: folder and reason
+	plugin   string            // the nestbox version whose plugin the launch specs name, if any
+	missing  map[string]string // why a folder's launch spec cannot be built
+	busy     bool              // the folders are busy at the warden's start
+	were     []string          // the folders whose services were online when the switch began
+	sessions []string          // the folders with an open session
+	held     []string          // the folders held at the warden's start
+	gone     []string          // the folders whose path is not there
+	claude   string            // the Claude Code that services are started with
+	wanted   *wanted           // the Claude Code asked for last
+}
+
+// wanted is a request for a Claude Code.
+type wanted struct {
+	Minimum string
+	By      *switchlog.Asker
+	Begin   func()
+	Done    func(why string)
+}
+
+// Want and WantNone make the world the part that keeps Claude Code's versions.
+func (w *world) Want(minimum string, by *switchlog.Asker, begin func(), done func(why string)) {
+	w.wanted = &wanted{minimum, by, begin, done}
+}
+func (w *world) WantNone() { w.wanted = nil }
+
+// alone is the module of the versions with this part of it only.
+type alone struct {
+	*Part
+	claude ClaudeVersions
+}
+
+func (alone) Name() string { return items.Module }
+func (a alone) Declare(d *decl.Decl) {
+	items.Declare(d)
+	a.Part.Declare(d)
+}
+func (a alone) Start(c core.Core) error {
+	return a.Part.Start(c, items.Of(items.Nestbox, c.Log()), a.claude)
 }
 
 // haveClaude makes v the Claude Code that services are started with, and
@@ -90,12 +120,6 @@ func (w *world) Start(c core.Core) error {
 	}
 	c.Contribute(core.OnlineReader(func() []string { return w.were }))
 	w.wanted = nil
-	c.On(core.OnNotify(core.NotifyClaudeWanted, core.Act, func(d any) {
-		x := d.(core.ClaudeWanted)
-		if w.wanted = &x; x.Minimum == "" {
-			w.wanted = nil
-		}
-	}))
 	c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) {
 		return []core.SessionRecord{{ID: "cse_1", LocalID: "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10", Address: "box/a/2", Folder: "a"}}, nil
 	}))
@@ -120,7 +144,7 @@ func (w *world) set(lines string) {
 
 type env struct {
 	*coretest.Harness
-	m    *Module
+	m    *Part
 	w    *world
 	site *fakerelease.NestboxSite
 	disk *sysinfo.Fixed
@@ -195,7 +219,7 @@ func newEnv(t *testing.T, s setup) *env {
 			if s.journal != nil {
 				coretest.PlantJournal(t, lay, s.journal)
 			}
-		}}, w, m)
+		}}, w, alone{m, w})
 	if h.Keeper != nil {
 		h.Keeper.TrialEnds = func(k ipc.KeeperTrial) bool {
 			l, err := os.Readlink(h.Layout.Bin())
@@ -245,7 +269,7 @@ func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testi
 	if len(up) != 1 || up[0].Exe != exe || up[0].Version != "1.1.0" {
 		t.Fatalf("upgrade_warden %+v", up)
 	}
-	if v := e.m.vers["1.1.0"]; v == nil || v.SHA != shaOf(script("1.1.0")) || v.State != statePlaced {
+	if v := e.m.vers["1.1.0"]; v == nil || v.SHA != shaOf(script("1.1.0")) || v.State != items.Verified {
 		t.Fatalf("record %+v", v)
 	}
 	if u := e.nestboxUpdate(); u["mode"] != "auto" || u["last_outcome"] != outcomeNew || u["check_warning"] != false {
@@ -276,7 +300,7 @@ func TestTheOffModeChecksNothingAndUpdateNowStillUpdates(t *testing.T) {
 		t.Fatal("off mode checked")
 	}
 	e.updateNow()
-	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.m.st.Forced != "1.1.0" {
+	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.m.st.Forced != "1.1.0" || e.m.st.By == nil || e.m.st.By.Type != switchlog.AskedByTerminal {
 		t.Fatalf("update now: %d upgrades, forced %q", len(e.upgrades(ipc.TypeUpgradeWarden)), e.m.st.Forced)
 	}
 	if e.nestboxUpdate()["mode"] != "off" {
@@ -513,7 +537,7 @@ func TestAServiceThatStartedAfterTheUpdateOnTheEarlierPluginIsRestartedToo(t *te
 func TestAServiceOnTheRunningVersionsPluginIsNotRestartedForAnUpdate(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", update: "restart = \"now\"\n"})
-	e.m.st.UpdatedAt, e.m.st.PrevWarden = e.Clock.Now().Add(time.Hour), "1.0.0"
+	e.m.st.UpdatedAt = e.Clock.Now().Add(time.Hour)
 	e.health("1.0.0", "1.0.0", nil)
 	e.wantRestarts("nothing is behind")
 }
@@ -661,7 +685,6 @@ func TestWithRestartNowAHeldServiceIsRestartedOnceItsHoldEnds(t *testing.T) {
 func TestTheSweepKeepsTheEarlierVersionUntilTheServiceOnItHasEnded(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{update: "restart = \"now\"\n"})
-	e.m.st.PrevWarden = "1.0.5" // the services stayed busy through two updates
 	if err := os.MkdirAll(e.Layout.NestboxDir("1.0.0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -793,7 +816,7 @@ func TestTheSweepDeletesOnlyVersionsNothingNeeds(t *testing.T) {
 		}
 	}
 	e.m.st.PreviousBin = "0.9.0"
-	e.m.vers["1.2.0"] = &version{State: statePlaced}
+	e.m.vers["1.2.0"] = &items.Item{State: items.Verified}
 	e.Keeper.Version = "1.0.0"
 	e.Keeper.Hello()
 	e.Settle()
@@ -852,7 +875,6 @@ func TestTheSweepKeepsTheVersionWhosePluginARunningServiceUses(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	e.m.st.PrevWarden = "1.0.0"
 	e.Keeper.Version = "1.1.0"
 	e.Keeper.Hello()
 	e.Settle()
@@ -926,7 +948,7 @@ func TestASlowFirstRunOfANewReleaseIsRetriedNotRefused(t *testing.T) {
 	e := newEnv(t, setup{version: "1.0.0", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
 	// newEnv's first check already ran with the stand-in reader; start over
 	// with a reader that times out once.
-	e.m.vers = map[string]*version{}
+	e.m.vers = map[string]*items.Item{}
 	os.RemoveAll(e.Layout.NestboxDir("1.1.0"))
 	slow := true
 	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) {
@@ -937,7 +959,7 @@ func TestASlowFirstRunOfANewReleaseIsRetriedNotRefused(t *testing.T) {
 		return fakeReadExe(ctx, clk, exe)
 	}
 	e.updateNow()
-	if e.open("nestbox_update_refused") != 0 || e.m.vers["1.1.0"] != nil && e.m.vers["1.1.0"].State == choice.StateRefused {
+	if e.open("nestbox_update_refused") != 0 || e.m.vers["1.1.0"] != nil && e.m.vers["1.1.0"].State == items.Refused {
 		t.Fatal("a slow first run refused the release")
 	}
 	e.updateNow()

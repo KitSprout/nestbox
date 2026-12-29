@@ -19,7 +19,7 @@ import (
 func (e *env) wanted(minimum string) *[]string {
 	e.T.Helper()
 	told := &[]string{}
-	e.w.c.Notify(core.NotifyClaudeWanted, core.ClaudeWanted{Minimum: minimum, Done: func(why string) { *told = append(*told, why) }})
+	e.m.Want(minimum, nil, func() {}, func(why string) { *told = append(*told, why) })
 	e.Settle()
 	return told
 }
@@ -94,12 +94,12 @@ func TestAWantedVersionThatCannotBeTakenIsToldWithTheReason(t *testing.T) {
 func (e *env) ask(minimum string) *[]string {
 	e.T.Helper()
 	got := &[]string{}
-	e.w.c.Notify(core.NotifyClaudeWanted, core.ClaudeWanted{Minimum: minimum, Begin: func() {
+	e.m.Want(minimum, nil, func() {
 		if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 			e.T.Error("a service was switched before it was told")
 		}
 		*got = append(*got, "begin")
-	}, Done: func(why string) { *got = append(*got, "done "+why) }})
+	}, func(why string) { *got = append(*got, "done "+why) })
 	e.Settle()
 	return got
 }
@@ -277,7 +277,7 @@ func TestAVersionNoLongerWantedHurriesNothing(t *testing.T) {
 	}
 	e.w.c.Publish(facts.SetRestartBlock("backup", true)) // so that nothing is switched at once
 	got := e.ask(newV)
-	e.w.c.Notify(core.NotifyClaudeWanted, core.ClaudeWanted{})
+	e.m.WantNone()
 	e.Settle()
 	e.w.c.Publish(facts.SetRestartBlock("backup", false))
 	e.Settle()

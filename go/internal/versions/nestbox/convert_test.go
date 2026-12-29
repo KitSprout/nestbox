@@ -32,6 +32,7 @@ import (
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
 	"nestbox/internal/versions/choice"
+	"nestbox/internal/versions/items"
 )
 
 // target is a stand-in executable of version v that answers version --json
@@ -152,7 +153,12 @@ func (e *env) journal() *switchlog.Journal {
 
 // standing is what the database keeps of an update asked for.
 func (e *env) standing() string {
-	return strings.TrimSpace(e.m.st.Forced + " " + fmt.Sprint(e.m.st.Opts.Now) + " " + e.m.st.ForcedBy)
+	s, by := e.m.st, ""
+	if s.Standing {
+		b, _ := json.Marshal(s.By)
+		by = string(b)
+	}
+	return strings.TrimSpace(s.Forced + " " + fmt.Sprint(s.Opts.Now) + " " + by)
 }
 
 const nothingStands = "false"
@@ -353,7 +359,7 @@ func TestAClaudeCodeThatCannotBeHadEndsTheUpdate(t *testing.T) {
 	i := needsClaude("1.1.0")
 	e := convertEnv(t, setup{}, i)
 	e.updateRun(coredecl.UpdateArgs{})
-	if e.w.wanted == nil || e.w.wanted.Minimum != "2.1.400" {
+	if e.w.wanted == nil || e.w.wanted.Minimum != "2.1.400" || e.w.wanted.By == nil || e.w.wanted.By.Type != switchlog.AskedByTerminal {
 		t.Fatalf("wanted %+v", e.w.wanted)
 	}
 	e.w.wanted.Done("the newest on the channel stable is 2.1.350")
@@ -471,9 +477,9 @@ func TestADiskThatGetsFullDuringTheDownloadIsToldAsThat(t *testing.T) {
 	e := newEnv(t, setup{update: "nestbox = \"off\"\n", before: func(s *fakerelease.NestboxSite) { s.Publish("1.1.0", script("1.1.0")) }})
 	e.fullAt(1 << 39)
 	e.updateRun(coredecl.UpdateArgs{})
-	r := e.Logs.Find("selfupdate", "selfupdate.check", switchlog.CodeNoSpace, "")
+	r := e.Logs.Find(items.Module, "nestbox.check", switchlog.CodeNoSpace, "")
 	if len(r) != 1 || !strings.Contains(fmt.Sprintf("%+v", r[0]), "local") || e.nestboxUpdate()["last_outcome"] != outcomeFailed {
-		t.Errorf("logged %+v", e.Logs.Find("selfupdate", "", "", ""))
+		t.Errorf("logged %+v", e.Logs.Find(items.Module, "", "", ""))
 	}
 }
 
@@ -563,7 +569,7 @@ func TestAKeepersRefusalOfTheSwitchIsWrittenAndShown(t *testing.T) {
 		j.Result.Detail != "its file is writable by others" || j.Result.Stage != switchlog.StageBackup {
 		t.Fatalf("journal %+v", j)
 	}
-	if v := e.m.vers["1.1.0"]; v != nil && v.State == choice.StateBad || e.waits() != "1.1.0" {
+	if v := e.m.vers["1.1.0"]; v != nil && v.State == items.Bad || e.waits() != "1.1.0" {
 		t.Errorf("the version is %+v, waits %q", v, e.waits())
 	}
 }

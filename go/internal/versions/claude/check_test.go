@@ -177,7 +177,7 @@ func TestAHeldVersionIsRetriedOnlyAfterNestboxChanged(t *testing.T) {
 	}
 	// Recorded as held by an older nestbox: the periodic check retries it.
 	if err := e.w.c.Tx(func(tx *store.Tx) error {
-		_, err := tx.Exec(`UPDATE claudever_versions SET held_by = '0.9.0' WHERE version = ?`, newV)
+		_, err := tx.Exec(`UPDATE versions_items SET held_by = '0.9.0' WHERE version = ?`, newV)
 		return err
 	}); err != nil {
 		t.Fatal(err)

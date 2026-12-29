@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"nestbox/internal/claudecli"
+	"nestbox/internal/versions/items"
 )
 
 // Files is what a check found of one version's executable.
@@ -76,7 +77,7 @@ type Candidate struct {
 func Pick(cands []Candidate, broken string, off bool) (string, bool) {
 	var ran, fresh []string
 	for _, c := range cands {
-		if c.Version == broken || !c.Sound || c.State == "bad" {
+		if c.Version == broken || !c.Sound || c.State == items.Bad {
 			continue
 		}
 		if v, err := claudecli.ParseVersion(c.Version); err == nil && v.Less(claudecli.MinVersion) {
@@ -85,7 +86,7 @@ func Pick(cands []Candidate, broken string, off bool) (string, bool) {
 		switch {
 		case c.RanHere:
 			ran = append(ran, c.Version)
-		case c.State == "verified":
+		case c.State == items.Verified:
 			fresh = append(fresh, c.Version)
 		}
 	}

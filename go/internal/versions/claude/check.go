@@ -14,7 +14,7 @@ import (
 	"nestbox/internal/download"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
-	"nestbox/internal/store"
+	"nestbox/internal/versions/items"
 )
 
 // The update modes of Claude Code.
@@ -33,7 +33,8 @@ var (
 		settings.Example("off", "Update Claude Code only when you run nestbox update run."))
 )
 
-// The outcomes of a check, as status shows them.
+// The outcomes of a check, as status shows them; items has the words that are
+// stored.
 const (
 	outcomeUpToDate = "up_to_date"
 	outcomeNew      = "new_version"
@@ -55,13 +56,14 @@ type checks struct {
 	lastAt, lastSuccess, failingSince time.Time
 	outcome                           string
 	found                             string // the version the last check that reached the site read
+	notFetched                        bool   // that version could not be fetched
 	timer                             *core.Timer
 	warned                            bool
 	warnTimer                         *core.Timer
 	looked                            bool // this warden has checked
 }
 
-func (m *Module) off() bool { return keyMode.Get(m.c.Settings()) == modeOff }
+func (m *Part) off() bool { return keyMode.Get(m.c.Settings()) == modeOff }
 
 // The periodic check's own waits.
 const (
@@ -75,7 +77,7 @@ const (
 // While the version in use is below the minimum no service runs, so the warden
 // checks at its start and then every ReleaseCheckRetry until one is taken. In
 // off mode nothing is armed; a change of the mode or the interval arms it again.
-func (m *Module) scheduleCheck() {
+func (m *Part) scheduleCheck() {
 	if m.chk.timer != nil {
 		m.chk.timer.Stop()
 		m.chk.timer = nil
@@ -95,7 +97,7 @@ func (m *Module) scheduleCheck() {
 	if soon := m.c.Now().Add(checkWait); m.taking.Load() && at.Before(soon) {
 		at = soon
 	}
-	m.chk.timer = m.c.At(at, core.Act, "claudever.periodic", func() {
+	m.chk.timer = m.c.At(at, core.Act, "claude.periodic", func() {
 		m.chk.timer = nil
 		m.check(false)
 	})
@@ -137,7 +139,7 @@ func readUpdateSettings(path string) (channel, minimum string, err error) {
 
 // check reads the channel the user settings name and takes a newer version
 // it names. requested is update now, which runs in either mode.
-func (m *Module) check(requested bool) bool {
+func (m *Part) check(requested bool) bool {
 	if m.dist == nil || m.taking.Load() || m.active == "" {
 		if !requested {
 			m.scheduleCheck()
@@ -146,7 +148,7 @@ func (m *Module) check(requested bool) bool {
 	}
 	m.taking.Store(true)
 	dist, path := m.dist, m.c.Layout().UserSettings()
-	core.Go(m.c, "claudever.channel", 0, path, func(ctx context.Context, path string) (release, error) {
+	core.Go(m.c, "claude.channel", 0, path, func(ctx context.Context, path string) (release, error) {
 		ch, min, err := readUpdateSettings(path)
 		r := release{Channel: ch, Minimum: min}
 		if err != nil {
@@ -164,14 +166,14 @@ func (m *Module) check(requested bool) bool {
 }
 
 // checkDone records a check's outcome and takes the version it found.
-func (m *Module) checkDone(r release, err error, requested bool) {
+func (m *Part) checkDone(r release, err error, requested bool) {
 	now := clock.Calendar(m.c.Now()) // the intervals of the checks are days
 	m.chk.lastAt, m.chk.looked = now, true
 	if r.Unreadable != nil {
-		m.c.Log().WarnErr("claudever.check", r.Unreadable, "the user settings file could not be read; following latest with no minimum")
+		m.c.Log().WarnErr("claude.check", r.Unreadable, "the user settings file could not be read; following latest with no minimum")
 	}
 	if r.Channel != "" && r.Channel != m.channel {
-		m.c.Log().Info("claudever.check", "the channel followed changed", "from", m.channel, "to", r.Channel)
+		m.c.Log().Info("claude.check", "the channel followed changed", "from", m.channel, "to", r.Channel)
 		m.channel = r.Channel
 	}
 	if err != nil {
@@ -179,18 +181,21 @@ func (m *Module) checkDone(r release, err error, requested bool) {
 		if m.chk.failingSince.IsZero() {
 			m.chk.failingSince = now
 		}
-		m.c.Log().WarnErr("claudever.check", err, "the release channel could not be read; tried at the next check",
+		m.c.Log().WarnErr("claude.check", err, "the release channel could not be read; tried at the next check",
 			"channel", r.Channel)
 	} else {
 		m.chk.lastSuccess, m.chk.failingSince = now, time.Time{}
-		m.chk.found = r.Version
+		m.chk.found, m.chk.notFetched = r.Version, false
 		m.chk.outcome = m.take(r.Version, r.Minimum, requested)
 		// A check that reached the site says the network is back: a repair
 		// waiting for its next try runs now.
 		m.networkBack()
 	}
-	if !m.taking.Load() {
-		m.takeNow = false // nothing new is being taken
+	if !m.taking.Load() { // nothing new is being taken
+		m.takeNow, m.takeBy = false, nil
+		if err == nil {
+			m.dropUnfetched(items.Downloading)
+		}
 	}
 	m.saveState()
 	m.scheduleCheck()
@@ -199,7 +204,7 @@ func (m *Module) checkDone(r release, err error, requested bool) {
 
 // judgeChecks opens one claude_check_failed for the host when no check
 // succeeded for update.check_failed_after, and closes it after a success.
-func (m *Module) judgeChecks() {
+func (m *Part) judgeChecks() {
 	warn := m.checkWarning()
 	switch {
 	case warn && !m.chk.warned:
@@ -223,13 +228,13 @@ func (m *Module) judgeChecks() {
 		if since.IsZero() {
 			since = m.chk.failingSince
 		}
-		m.chk.warnTimer = m.c.At(since.Add(coredecl.KeyCheckFailedAfter.Get(m.c.Settings())), core.Act, "claudever.checkwarn", m.judgeChecks)
+		m.chk.warnTimer = m.c.At(since.Add(coredecl.KeyCheckFailedAfter.Get(m.c.Settings())), core.Act, "claude.checkwarn", m.judgeChecks)
 	}
 }
 
 // checkWarning reports whether checks have failed for check_failed_after.
 // In off mode no check runs, so none has failed.
-func (m *Module) checkWarning() bool {
+func (m *Part) checkWarning() bool {
 	if m.off() || m.chk.failingSince.IsZero() {
 		return false
 	}
@@ -258,9 +263,9 @@ func below(version, minimum string) bool {
 
 // settingsChanged follows a new reading of the settings: the mode and the
 // interval re-arm the check.
-func (m *Module) settingsChanged(any) { m.scheduleCheck() }
+func (m *Part) settingsChanged(any) { m.scheduleCheck() }
 
-func (m *Module) checkSummary() map[string]any {
+func (m *Part) checkSummary() map[string]any {
 	at := func(t time.Time) string {
 		if t.IsZero() {
 			return ""
@@ -272,28 +277,32 @@ func (m *Module) checkSummary() map[string]any {
 		"last_success_at": at(m.chk.lastSuccess), "check_warning": m.checkWarning()}
 }
 
-// loadChecks reads what the state row keeps of the checks.
-func (m *Module) loadChecks(tx *store.Tx) error {
-	var last, success, failing int64
-	err := tx.QueryRow(`SELECT last_check_at, last_outcome, last_success_at, failing_since, last_found FROM claudever_state
-		WHERE id = 1`).Scan(&last, &m.chk.outcome, &success, &failing, &m.chk.found)
-	if err != nil {
-		return nil // no row yet
+// loadChecks takes what is kept of the checks, checksKept gives it.
+func (m *Part) loadChecks(c items.Checks) {
+	m.chk.lastAt, m.chk.lastSuccess, m.chk.failingSince = c.LastCheck, c.LastSuccess, c.FailingSince
+	m.chk.found, m.chk.notFetched = c.Found, c.Reason == items.ReasonFetch
+	m.chk.outcome = items.Former(items.Claude, c.Outcome, c.Reason)
+	if v := m.vers[c.Found]; m.chk.outcome == outcomeNew && v != nil && v.State == items.Available {
+		m.chk.outcome = outcomeWaits
 	}
-	m.chk.lastAt, m.chk.lastSuccess, m.chk.failingSince = fromMillis(last), fromMillis(success), fromMillis(failing)
-	return nil
 }
 
-func fromMillis(ms int64) time.Time {
-	if ms == 0 {
-		return time.Time{}
+func (m *Part) checksKept() items.Checks {
+	c := items.Checks{LastCheck: m.chk.lastAt, LastSuccess: m.chk.lastSuccess, FailingSince: m.chk.failingSince, Found: m.chk.found}
+	c.Outcome, c.Reason = items.Outcome(items.Claude, m.chk.outcome)
+	if m.chk.notFetched {
+		c.Reason = items.ReasonFetch
 	}
-	return time.UnixMilli(ms).UTC()
+	return c
 }
 
-func millis(t time.Time) int64 {
-	if t.IsZero() {
-		return 0
+// dropUnfetched takes away the rows of the versions in that state, which have no
+// files here: found or being fetched, and passed over since.
+func (m *Part) dropUnfetched(state string) {
+	for name, v := range m.vers {
+		if v.State == state {
+			delete(m.vers, name)
+			m.saveVersion(name)
+		}
 	}
-	return t.UnixMilli()
 }

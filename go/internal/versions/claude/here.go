@@ -41,7 +41,7 @@ type HereReply struct {
 
 // here answers with the version in use, during a rollout too: the one being
 // tried has not proven itself yet.
-func (m *Module) here(call *core.Call) {
+func (m *Part) here(call *core.Call) {
 	var a HereArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)

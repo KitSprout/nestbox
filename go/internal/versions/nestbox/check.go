@@ -26,13 +26,14 @@ import (
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/choice"
+	"nestbox/internal/versions/items"
 )
 
 // scheduleCheck arms the periodic check: one update.check_interval after
 // the last one (at once when none ran), coredecl.ReleaseCheckRetry after a
 // failed one, and no sooner than checkWait while one runs. In off mode nothing
 // is armed.
-func (m *Module) scheduleCheck() {
+func (m *Part) scheduleCheck() {
 	if m.checkTimer != nil {
 		m.checkTimer.Stop()
 		m.checkTimer = nil
@@ -53,7 +54,7 @@ func (m *Module) scheduleCheck() {
 	if soon := m.c.Now().Add(checkWait); (m.checking || m.going() || m.resuming()) && at.Before(soon) {
 		at = soon
 	}
-	m.checkTimer = m.c.At(at, core.Act, "selfupdate.periodic", func() {
+	m.checkTimer = m.c.At(at, core.Act, "nestbox.periodic", func() {
 		m.checkTimer = nil
 		m.check(false)
 	})
@@ -85,7 +86,7 @@ func runCheck(ctx context.Context, in checkIn) (checkOut, error) {
 // keeper has said what runs, the check waits for it: which release can be
 // taken depends on the oldest part. None runs while a conversion is prepared,
 // or while one that had begun is taken up again.
-func (m *Module) check(requested bool) bool {
+func (m *Part) check(requested bool) bool {
 	if m.src == nil || m.checking || m.platform() || m.going() || m.resuming() {
 		if !requested {
 			m.scheduleCheck()
@@ -98,7 +99,7 @@ func (m *Module) check(requested bool) bool {
 	}
 	m.checking = true
 	in := m.checkIn(requested)
-	core.Go(m.c, "selfupdate.check", 0, in, runCheck, func(out checkOut, err error) {
+	core.Go(m.c, "nestbox.check", 0, in, runCheck, func(out checkOut, err error) {
 		if m.abandoned { // the user ended the update it was for
 			m.checking = false
 			m.afterAbandoned()
@@ -111,7 +112,7 @@ func (m *Module) check(requested bool) bool {
 
 // afterAbandoned goes on once a check has ended that counts for nothing: with
 // one for the update asked for since, or with the periodic ones.
-func (m *Module) afterAbandoned() {
+func (m *Part) afterAbandoned() {
 	m.abandoned = false
 	if r := m.checkingRun(); r != nil {
 		r.own = m.check(true)
@@ -122,13 +123,13 @@ func (m *Module) afterAbandoned() {
 
 // found goes on once a check knows which releases there are. Update now takes
 // the highest one by the update it needs, and no lower one beside it.
-func (m *Module) found(in checkIn, out checkOut, err error, requested bool) {
+func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 	if out.Waiting != nil && (requested || m.asked != nil) {
 		if out.Take != nil {
 			out.Take, out.Version = nil, ""
 		}
 		if err != nil {
-			m.c.Log().WarnErr("selfupdate.check", err, "a release below the one that update run takes could not be read", "taken", out.Waiting.Target.Version)
+			m.c.Log().WarnErr("nestbox.check", err, "a release below the one that update run takes could not be read", "taken", out.Waiting.Target.Version)
 			out.Version, err = "", nil
 		}
 	}
@@ -139,7 +140,7 @@ func (m *Module) found(in checkIn, out checkOut, err error, requested bool) {
 		return
 	}
 	m.taking = &out
-	core.Go(m.c, "selfupdate.take", 0, out, func(ctx context.Context, found checkOut) (checkOut, error) {
+	core.Go(m.c, "nestbox.take", 0, out, func(ctx context.Context, found checkOut) (checkOut, error) {
 		out, err := take(ctx, in, *found.Take)
 		out.Waiting = found.Waiting
 		return out, err
@@ -150,17 +151,17 @@ func (m *Module) found(in checkIn, out checkOut, err error, requested bool) {
 }
 
 // workIn is what a worker of a conversion needs of the host.
-func (m *Module) workIn() checkIn {
+func (m *Part) workIn() checkIn {
 	return checkIn{In: choice.In{Src: m.src, Exts: core.Extensions(m.c), Running: m.c.Version()}, lay: m.c.Layout(), clk: m.c.Clock(), readExe: m.readExe, checked: m.checked}
 }
 
 // checkIn is what a check's worker needs. Update now, requested, tries a
 // version that failed its trial once more and reads a refused release anew.
-func (m *Module) checkIn(requested bool) checkIn {
+func (m *Part) checkIn(requested bool) checkIn {
 	in := m.workIn()
 	in.Oldest, in.Skip = m.oldestPart(), map[string]string{}
 	for name, v := range m.vers {
-		if v.State != statePlaced && !requested {
+		if (v.State == items.Bad || v.State == items.Refused) && !requested {
 			in.Skip[name] = v.State
 		}
 	}
@@ -209,12 +210,12 @@ func readExe(ctx context.Context, clk clock.Clock, exe string) (exeSays, error) 
 
 // judgeClash opens extension_name_clash for version when names, installed
 // extensions, are named as its commands, and closes it when none are.
-func (m *Module) judgeClash(version string, names []string) {
+func (m *Part) judgeClash(version string, names []string) {
 	if len(names) == 0 {
 		m.c.Resolve(codeNameClash, "", m.c.Host())
 		return
 	}
-	m.c.Log().Warn("selfupdate.check", "extension_name_clash", "a new nestbox has a command named as an installed extension",
+	m.c.Log().Warn("nestbox.check", "extension_name_clash", "a new nestbox has a command named as an installed extension",
 		"version", version, "extension", strings.Join(names, ", "))
 	m.c.Emit(codeNameClash, events.Occurrence{Key: m.c.Host(),
 		Fields: map[string]string{"version": version, "extension": strings.Join(names, ", ")}})
@@ -299,11 +300,11 @@ func fileSHA(path string) (string, error) {
 }
 
 // checkDone records a check's outcome and acts on it.
-func (m *Module) checkDone(out checkOut, err error, requested bool) {
+func (m *Part) checkDone(out checkOut, err error, requested bool) {
 	if out.Outcome == outcomeNew && out.Waiting != nil && (requested || m.asked != nil) {
 		// Asked for while the lower release was fetched: update now takes
 		// the highest one instead.
-		m.setVersion(out.Version, statePlaced, "", out.SHA)
+		m.placed(out.Version, out.SHA)
 		out.Version, out.Outcome = "", ""
 	}
 	now := clock.Calendar(m.c.Now()) // the intervals of the checks are days
@@ -314,7 +315,7 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		if m.st.FailingSince.IsZero() {
 			m.st.FailingSince = now
 		}
-		m.c.Log().WarnErr("selfupdate.check", err, "the nestbox release check did not finish; tried again later",
+		m.c.Log().WarnErr("nestbox.check", err, "the nestbox release check did not finish; tried again later",
 			"kind", string(releases.KindOf(err)))
 	} else {
 		m.st.Outcome, m.st.LastSuccess, m.st.FailingSince = out.Outcome, now, time.Time{}
@@ -322,7 +323,7 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		if out.Waiting != nil && out.Outcome != outcomeNew {
 			m.st.Outcome, m.st.Found = outcomeWaiting, out.Waiting.Target.Version
 		}
-		m.c.Log().Info("selfupdate.check", "nestbox release check", "outcome", m.st.Outcome, "version", m.st.Found)
+		m.c.Log().Info("nestbox.check", "nestbox release check", "outcome", m.st.Outcome, "version", m.st.Found)
 	}
 	switch {
 	case out.Waiting != nil && m.off() && !requested && m.asked == nil: // turned off while it ran
@@ -342,7 +343,7 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		if err != nil {
 			asked = coredecl.UpdateArgs{} // no update started for them
 		}
-		m.giveOpts(out.Version, asked)
+		m.giveOpts(out.Version, asked, m.askedRun())
 	}
 	if err == nil && !m.platform() && !(requested && out.Waiting != nil) { // no lower release was looked at then
 		m.judgeClash(out.Version, out.Clashes)
@@ -355,16 +356,16 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 		m.refused(out.Refused)
 	case out.Outcome == outcomeClash:
 		// Kept placed, so that it is not fetched again, but not tried.
-		m.setVersion(out.Version, statePlaced, "", out.SHA)
+		m.placed(out.Version, out.SHA)
 	case out.Outcome == outcomeNew:
-		retry := requested && m.vers[out.Version] != nil && m.vers[out.Version].State == choice.StateBad
-		m.setVersion(out.Version, statePlaced, "", out.SHA)
+		retry := requested && m.vers[out.Version] != nil && m.vers[out.Version].State == items.Bad
+		m.placed(out.Version, out.SHA)
 		m.upgradeWarden(out.Version, retry)
 	case requested && out.Outcome == choice.OutcomeCurrent && out.Version == m.c.Version() &&
-		m.vers[out.Version] != nil && m.vers[out.Version].State == choice.StateBad:
+		m.vers[out.Version] != nil && m.vers[out.Version].State == items.Bad:
 		// The running warden's own version failed as the keeper: update now
 		// tries the keeper once more.
-		m.setVersion(out.Version, statePlaced, "", "")
+		m.placed(out.Version, "")
 		m.keeperAsked, m.keeperRetry = false, true
 		defer m.advance()
 	}
@@ -379,11 +380,11 @@ func (m *Module) checkDone(out checkOut, err error, requested bool) {
 }
 
 // refused records a release that failed verification, once for each reason.
-func (m *Module) refused(ref *releases.RefusedError) {
-	if v := m.vers[ref.Version]; v != nil && v.State == choice.StateRefused && v.Reason == ref.Reason {
+func (m *Part) refused(ref *releases.RefusedError) {
+	if v := m.vers[ref.Version]; v != nil && v.State == items.Refused && v.Reason == ref.Reason {
 		return
 	}
-	m.setVersion(ref.Version, choice.StateRefused, ref.Reason, "")
+	m.setVersion(ref.Version, items.Refused, ref.Reason, "")
 	m.c.Emit(codeRefused, events.Occurrence{Key: ref.Version,
 		Fields: map[string]string{"version": ref.Version, "reason": ref.Reason}})
 }
@@ -392,10 +393,10 @@ func (m *Module) refused(ref *releases.RefusedError) {
 // would end a login renewal or a backup under way with the warden that runs
 // it: the version waits for their end then, and advance asks. So it does
 // while a switch of versions is under way.
-func (m *Module) upgradeWarden(v string, retry bool) {
+func (m *Part) upgradeWarden(v string, retry bool) {
 	if m.c.Facts().RestartBlocked() || m.c.Facts().Switching() != nil {
 		if m.wardenWaits != v {
-			m.c.Log().Info("selfupdate.upgrade", "a new warden waits for the end of a login renewal, a backup or a switch of versions", "version", v)
+			m.c.Log().Info("nestbox.upgrade", "a new warden waits for the end of a login renewal, a backup or a switch of versions", "version", v)
 		}
 		// A retry stays one: the version counts as placed since it was asked for.
 		m.wardenRetry = retry || m.wardenRetry && m.wardenWaits == v
@@ -404,17 +405,17 @@ func (m *Module) upgradeWarden(v string, retry bool) {
 	}
 	m.wardenWaits = ""
 	exe := m.c.Layout().NestboxExe(v)
-	m.c.Log().Info("selfupdate.upgrade", "asking the keeper to trial a new warden", "version", v)
+	m.c.Log().Info("nestbox.upgrade", "asking the keeper to trial a new warden", "version", v)
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeUpgradeWarden, Exe: exe, Version: v, Retry: retry,
 		TrialTime: m.trialTime(v)}, func(r ipc.Message) {
 		if r.Refused() {
-			m.c.Log().Warn("selfupdate.upgrade", "warden_refused", "the keeper refused the warden trial",
+			m.c.Log().Warn("nestbox.upgrade", "warden_refused", "the keeper refused the warden trial",
 				"version", v, "code", r.Code, "error", r.Error)
 			// The placed version is offered again by the next check, which
 			// then comes sooner than the periodic one.
 			m.trialRefused = true
 			if r.Code == ipc.CodeBadVersion {
-				m.setVersion(v, choice.StateBad, r.Error, "") // update now tries it once more
+				m.setVersion(v, items.Bad, r.Error, "") // update now tries it once more
 			}
 			m.scheduleCheck()
 		}
@@ -423,7 +424,7 @@ func (m *Module) upgradeWarden(v string, retry bool) {
 
 // judgeChecks opens one nestbox_check_failed for the host when no check
 // succeeded for update.check_failed_after, and closes it after a success.
-func (m *Module) judgeChecks() {
+func (m *Part) judgeChecks() {
 	warn := m.checkWarning()
 	switch {
 	case warn && !m.warned:
@@ -440,11 +441,11 @@ func (m *Module) judgeChecks() {
 		m.warnTimer = nil
 	}
 	if !warn && !m.st.FailingSince.IsZero() && !m.off() {
-		m.warnTimer = m.c.At(m.failSince().Add(coredecl.KeyCheckFailedAfter.Get(m.c.Settings())), core.Act, "selfupdate.checkwarn", m.judgeChecks)
+		m.warnTimer = m.c.At(m.failSince().Add(coredecl.KeyCheckFailedAfter.Get(m.c.Settings())), core.Act, "nestbox.checkwarn", m.judgeChecks)
 	}
 }
 
-func (m *Module) failSince() time.Time {
+func (m *Part) failSince() time.Time {
 	if !m.st.LastSuccess.IsZero() {
 		return m.st.LastSuccess
 	}
@@ -453,7 +454,7 @@ func (m *Module) failSince() time.Time {
 
 // checkWarning says whether checks have failed for check_failed_after; in
 // off mode no check runs, so none has failed.
-func (m *Module) checkWarning() bool {
+func (m *Part) checkWarning() bool {
 	if m.off() || m.st.FailingSince.IsZero() {
 		return false
 	}

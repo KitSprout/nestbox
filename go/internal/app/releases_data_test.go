@@ -28,7 +28,7 @@ import (
 //	        chosen by a condition: its columns before as quote() shows them, and
 //	        the columns that hold something else after, with what they hold;
 //	        where a column went, the condition and the columns of after;
-//	        also has more such rows
+//	        also has more such rows; a table can be added or removed as a whole
 //	changes for each recorded change its kind, what it writes, its folder and
 //	        its content after, with its details where they change; the content of a
 //	        hand edit is its text in the new form
@@ -50,9 +50,10 @@ type expectation struct {
 }
 
 type tableExpect struct {
-	Added  bool `json:"added,omitempty"` // the conversion makes the table: there is none before
-	Before int  `json:"before"`
-	After  int  `json:"after"`
+	Added   bool `json:"added,omitempty"`   // the conversion makes the table: there is none before
+	Removed bool `json:"removed,omitempty"` // the conversion takes it away: there is none after
+	Before  int  `json:"before"`
+	After   int  `json:"after"`
 	rowExpect
 	Also []rowExpect `json:"also,omitempty"`
 }
@@ -224,7 +225,7 @@ func checkTables(t *testing.T, db *sql.DB, want expectation, after bool, when st
 	t.Helper()
 	for _, table := range slices.Sorted(maps.Keys(want.Tables)) {
 		x := want.Tables[table]
-		if x.Added && !after {
+		if x.Added && !after || x.Removed && after {
 			if n := queryAll(t, db, fmt.Sprintf(`SELECT count(*) FROM sqlite_master WHERE name = '%s'`, table)); n[0] != "0" {
 				t.Errorf("%s is there %s", table, when)
 			}
@@ -582,6 +583,13 @@ func TestWriteTheExpectationOfARelease(t *testing.T) {
 		x.Becomes = map[string]string{"service_kind": sqlQuote("folder"), "service_name": x.Row["folder"]}
 		x.WhereAfter = strings.Replace(x.Where, "folder =", "service_kind = 'folder' AND service_name =", 1)
 		x.Gone = []string{"folder"}
+		want.Tables[table] = x
+	}
+	want.Tables["holds"].Becomes["module"] = sqlQuote("versions")
+	// The tables of the versions go; those that take their place are written by hand.
+	for _, table := range []string{"claudever_state", "claudever_versions", "selfupdate_state", "selfupdate_versions"} {
+		x := want.Tables[table]
+		x.Removed, x.After = true, 0
 		want.Tables[table] = x
 	}
 	// The tables that the modules of this version bring up.

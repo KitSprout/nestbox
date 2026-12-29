@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/download"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/versions"
 	"nestbox/internal/versions/claude"
 	"nestbox/internal/versions/nestbox"
 )
@@ -137,10 +138,9 @@ func offlineModules() []core.Module {
 	mods := programModules()
 	for i, m := range mods {
 		switch m.(type) {
-		case *nestbox.Module:
-			mods[i] = nestbox.New(nestbox.WithoutKeys())
-		case *claude.Module:
-			mods[i] = claude.New(claude.WithDist(func(core.Core) (download.Dist, error) { return nil, errors.New("no release site in a test") }))
+		case *versions.Module:
+			mods[i] = versions.New(versions.Options{Nestbox: []nestbox.Option{nestbox.WithoutKeys()}, Claude: []claude.Option{
+				claude.WithDist(func(core.Core) (download.Dist, error) { return nil, errors.New("no release site in a test") })}})
 		}
 	}
 	return mods

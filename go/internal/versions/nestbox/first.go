@@ -32,7 +32,7 @@ type firstService struct {
 
 // inStart is the update whose new version is being started, nil when there is
 // none.
-func (m *Module) inStart() *switchlog.Journal {
+func (m *Part) inStart() *switchlog.Journal {
 	j := m.c.Facts().Switching()
 	if j == nil || j.Stage != switchlog.StageStart || j.Caller == switchlog.CallerInstall {
 		return nil
@@ -81,7 +81,7 @@ func pickFirst(from []candidate, asked string) string {
 // chooseFirst has one service start before the others, or says at once that
 // there is none to wait for. It runs once every module has started and before
 // the keeper is told which services to run.
-func (m *Module) chooseFirst() {
+func (m *Part) chooseFirst() {
 	j := m.inStart()
 	if j == nil {
 		return
@@ -105,7 +105,7 @@ func (m *Module) chooseFirst() {
 		m.firstDone("", true, "")
 		return
 	}
-	m.c.Log().Info("selfupdate.first", "one service starts first on the new version", "folder", folder, "were_online", len(from))
+	m.c.Log().Info("nestbox.first", "one service starts first on the new version", "folder", folder, "were_online", len(from))
 	m.first = &firstService{folder: folder, by: m.c.Now().Add(m.scaled(api.OnlineWait))}
 	m.c.Services().StartFirst(ipc.Folder(folder))
 	m.lookAtFirst()
@@ -144,7 +144,7 @@ func (l firstLook) judge() (done, ok bool, reason string) {
 }
 
 // lookAtFirst judges the first service by what is known now.
-func (m *Module) lookAtFirst() {
+func (m *Part) lookAtFirst() {
 	s := m.first
 	if s == nil {
 		return
@@ -175,10 +175,10 @@ func (m *Module) lookAtFirst() {
 	if s.timer != nil {
 		s.timer.Stop()
 	}
-	s.timer = m.c.At(s.by, core.Act, "selfupdate.first", m.lookAtFirst)
+	s.timer = m.c.At(s.by, core.Act, "nestbox.first", m.lookAtFirst)
 }
 
-func (m *Module) endFirst() {
+func (m *Part) endFirst() {
 	if m.first.timer != nil {
 		m.first.timer.Stop()
 	}
@@ -188,21 +188,21 @@ func (m *Module) endFirst() {
 // firstDone tells the keeper how the first service did, and lets the others
 // start when the version has passed; otherwise the keeper goes back. A Claude
 // Code version that comes with the switch would be judged here too (ClaudeOK).
-func (m *Module) firstDone(folder string, ok bool, reason string) {
-	m.c.Log().Info("selfupdate.first", "the first service on the new version is judged", "folder", folder, "ok", ok, "reason", reason)
+func (m *Part) firstDone(folder string, ok bool, reason string) {
+	m.c.Log().Info("nestbox.first", "the first service on the new version is judged", "folder", folder, "ok", ok, "reason", reason)
 	if ok {
 		m.c.Services().StartRest()
 	}
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeSwitchCanary, Canary: &ipc.SwitchCanary{Folder: folder, OK: ok, Reason: reason}},
 		func(r ipc.Message) {
 			if r.Refused() {
-				m.c.Log().Warn("selfupdate.first", "keeper_refused", "the keeper did not take how the first service did", "code", r.Code, "error", r.Error)
+				m.c.Log().Warn("nestbox.first", "keeper_refused", "the keeper did not take how the first service did", "code", r.Code, "error", r.Error)
 			}
 		})
 }
 
 // scaled is d at the module's timer scale (WithTimerScale).
-func (m *Module) scaled(d time.Duration) time.Duration {
+func (m *Part) scaled(d time.Duration) time.Duration {
 	if m.scale > 0 {
 		return time.Duration(float64(d) * m.scale)
 	}

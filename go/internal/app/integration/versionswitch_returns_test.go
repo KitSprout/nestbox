@@ -228,7 +228,7 @@ func TestTheVersionBeforeTellsWhyASwitchDidNotSucceed(t *testing.T) {
 		o.onlineOn(oldVersion)
 		var events []map[string]any
 		if !eventually(func() bool { events = o.recordedEvents("nestbox_rolled_back"); return len(events) == told }) {
-			t.Fatalf("%s: %d events, want %d: %v\n%s", what, len(events), told, events, o.logLines("selfupdate", "switch."))
+			t.Fatalf("%s: %d events, want %d: %v\n%s", what, len(events), told, events, o.logLines("nestbox.", "switch."))
 		}
 		said := unwrapped(o.command("events", "--all").stdout)
 		for _, w := range words {

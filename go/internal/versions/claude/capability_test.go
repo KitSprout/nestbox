@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
+	"nestbox/internal/versions/items"
 )
 
 // keeper stands in for the module that keeps what was found out of the versions,
@@ -125,7 +126,7 @@ func TestAHeldVersionIsTriedAgainOnceTheSettingsDoNotNeedIt(t *testing.T) {
 			e.updateNow()
 		}
 		e.Advance(2 * api.OnlineWait)
-		if s := e.versionState(newV); s != "active" || e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+		if s := e.versionState(newV); s != items.InUse || e.exeOf("a") != e.Layout.ClaudeExe(newV) {
 			t.Errorf("%q: the version is %s, a runs %s", update, s, e.exeOf("a"))
 		}
 	}
@@ -148,7 +149,7 @@ func TestTheOneThatWantsAVersionIsToldWhatItLacks(t *testing.T) {
 	t.Parallel()
 	e, _ := held(t, "")
 	var why string
-	e.w.c.Notify(core.NotifyClaudeWanted, core.ClaudeWanted{Minimum: newV, Done: func(s string) { why = s }})
+	e.m.Want(newV, nil, func() {}, func(s string) { why = s })
 	e.Settle()
 	if why != newV+" is not used: "+lacksGone {
 		t.Errorf("%q", why)

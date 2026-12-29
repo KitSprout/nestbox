@@ -34,7 +34,7 @@ var Migrations = map[string]int{"events": 3, "core": 3, "changes": 2, "folders":
 // then in the place of those that a conversion rebuilds, their rows included; what
 // the modules only added stays. It is for a host whose warden goes on answering,
 // which Rewrite needs ended.
-const Back = `BEGIN IMMEDIATE;
+var Back = `BEGIN IMMEDIATE;
 CREATE TABLE holds_was (folder TEXT NOT NULL, module TEXT NOT NULL, reason TEXT NOT NULL, since INTEGER NOT NULL,
 	PRIMARY KEY (folder, module, reason));
 INSERT INTO holds_was SELECT service_name, module, reason, since FROM holds;
@@ -63,7 +63,8 @@ UPDATE sessions_history SET activity = 'turn' WHERE activity = 'working';
 ALTER TABLE usage_reads DROP COLUMN login;
 ALTER TABLE usage_reads RENAME COLUMN account TO login;
 ALTER TABLE usage_reads ADD COLUMN cached_at INTEGER NOT NULL DEFAULT 0;
-UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 WHEN 'events' THEN 4 WHEN 'usage' THEN 2 WHEN 'sessions' THEN 5 ELSE version END;
+UPDATE schema SET min_reader = 1, version = CASE module WHEN 'core' THEN 3 WHEN 'launch' THEN 1 WHEN 'events' THEN 4 WHEN 'usage' THEN 2 WHEN 'sessions' THEN 5 WHEN 'versions' THEN 1 ELSE version END;
+` + versionsWereMade() + `
 COMMIT;`
 
 // Open makes the empty database of that release in lay, which has none, with
@@ -80,6 +81,7 @@ func Open(t testing.TB, lay layout.Layout, clk clock.Clock, decls []*decl.Decl) 
 			mods = append(mods, store.Module{Name: d.Module(), Migrations: d.Migrations()[:n]})
 		}
 	}
+	mods = append(mods, Gone()...)
 	if len(mods) != len(Migrations) {
 		t.Fatalf("%d modules with tables, of %d", len(mods), len(Migrations))
 	}
@@ -148,6 +150,9 @@ func copyRows(db *store.DB, path string) error {
 			return err
 		}
 		for _, table := range tables {
+			if slices.ContainsFunc(Gone(), func(m store.Module) bool { return strings.HasPrefix(table, m.Name+"_") }) {
+				continue // made of the tables of now, below
+			}
 			to, err := texts(tx.Tx, `SELECT name FROM pragma_table_info(?)`, table)
 			if err != nil {
 				return err
@@ -188,6 +193,9 @@ func copyRows(db *store.DB, path string) error {
 			if _, err := tx.Exec(words); err != nil {
 				return err
 			}
+		}
+		if err := copyVersions(tx, from); err != nil {
+			return err
 		}
 		_, err = tx.Exec(`UPDATE changes_snapshots SET content = replace(content, 'schema = 2', 'schema = 1')`)
 		return err

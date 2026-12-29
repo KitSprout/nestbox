@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,8 +15,9 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
+	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
-	"nestbox/internal/versions/choice"
+	"nestbox/internal/versions/items"
 )
 
 // journalAt is the journal of a switch from 1.0.0 to 1.1.0 at stage.
@@ -359,7 +361,7 @@ func TestASwitchThatFailedIsToldOnce(t *testing.T) {
 				}
 			}
 			check("at the start")
-			if v := e.m.vers["1.1.0"]; (v != nil && v.State == choice.StateBad) != c.bad {
+			if v := e.m.vers["1.1.0"]; (v != nil && v.State == items.Bad) != c.bad {
 				t.Errorf("record %+v, want bad %v", v, c.bad)
 			}
 			e.Keeper.TellSwitch(j) // the keeper says it once more
@@ -382,9 +384,9 @@ func TestAWardenThatStartsLaterDoesNotTellAFailureAgain(t *testing.T) {
 	j := journalAt(switchlog.KindConversion, switchlog.CallerUpdate, switchlog.StageStart)
 	j.End(switchlog.OutcomeReturned, switchlog.CodeStartFailed, "", coretest.Start)
 	e := newEnv(t, setup{version: "1.0.0", journal: j})
-	e.m.setVersion("1.1.0", statePlaced, "", "aa")
+	e.m.setVersion("1.1.0", items.Verified, "", "aa")
 	e.Restart()
-	if n := len(e.rolledBackEvents()); n != 1 || e.m.vers["1.1.0"].State != statePlaced {
+	if n := len(e.rolledBackEvents()); n != 1 || e.m.vers["1.1.0"].State != items.Verified {
 		t.Errorf("%d events, %+v", n, e.m.vers["1.1.0"])
 	}
 	j.ID = "sw-2"
@@ -397,7 +399,7 @@ func TestAWardenThatStartsLaterDoesNotTellAFailureAgain(t *testing.T) {
 func TestTheOptionsOfAnUpdateEndWithTheSwitchThatReturned(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{version: "1.0.0"})
-	e.m.giveOpts("1.1.0", coredecl.UpdateArgs{Now: true})
+	e.m.giveOpts("1.1.0", coredecl.UpdateArgs{Now: true}, nil)
 	j := journalAt(switchlog.KindConversion, switchlog.CallerUpdate, switchlog.StageStart)
 	j.End(switchlog.OutcomeReturned, switchlog.CodeStartFailed, "", coretest.Start)
 	e.SwitchGoesTo(j)
@@ -413,6 +415,70 @@ func TestAfterASwitchTheVersionBeforeIsThePreviousOne(t *testing.T) {
 	e := newEnv(t, setup{version: "1.1.0", journal: j})
 	if e.m.st.PreviousBin != "1.0.0" {
 		t.Errorf("previous %q", e.m.st.PreviousBin)
+	}
+}
+
+// How a switch ended is kept with who asked for it, also where there is nothing to
+// tell, and stays when its journal is gone.
+func TestTheLastSwitchIsKeptHoweverItEnded(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		caller, outcome, code string
+		told                  int
+	}{
+		"done":              {switchlog.CallerUpdate, switchlog.OutcomeDone, "", 0},
+		"returned":          {switchlog.CallerUpdate, switchlog.OutcomeReturned, switchlog.CodeStartFailed, 1},
+		"cancelled":         {switchlog.CallerUpdate, switchlog.OutcomeFailed, switchlog.CodeCancelled, 0},
+		"a refused install": {switchlog.CallerInstall, switchlog.OutcomeFailed, switchlog.CodeNoSpace, 0},
+	} {
+		j := journalAt(switchlog.KindConversion, c.caller, switchlog.StageStart)
+		j.AskedBy = &switchlog.Asker{Type: switchlog.AskedByTerminal}
+		j.End(c.outcome, c.code, "", coretest.Start)
+		e := newEnv(t, setup{version: "1.0.0", journal: j})
+		if err := os.Remove(e.Layout.SwitchJournal()); err != nil {
+			t.Fatal(err)
+		}
+		e.Restart()
+		l := e.m.st.LastSwitch
+		if l == nil || l.ID != j.ID || l.From != j.From || l.To != j.To || l.Outcome != c.outcome || l.Code != c.code || !l.At.Equal(coretest.Start) || l.By == nil || l.By.Type != switchlog.AskedByTerminal {
+			t.Errorf("%s: the last switch is %+v", name, l)
+		}
+		if n := len(e.rolledBackEvents()); n != c.told {
+			t.Errorf("%s: told %d times", name, n)
+		}
+	}
+}
+
+// The version that runs is the one in use, the one before a verified one again,
+// and one that failed here stays set aside though it runs.
+func TestTheRunningVersionIsTheOneInUse(t *testing.T) {
+	t.Parallel()
+	states := func(e *env) string {
+		e.T.Helper()
+		var out []string
+		for _, v := range []string{"1.0.0", "1.1.0"} {
+			if err := e.w.c.Tx(func(tx *store.Tx) error {
+				var s string
+				err := tx.QueryRow(`SELECT state FROM versions_items WHERE kind = 'nestbox' AND version = ?`, v).Scan(&s)
+				out = append(out, s)
+				return err
+			}); err != nil {
+				e.T.Fatal(err)
+			}
+		}
+		return strings.Join(out, " ")
+	}
+	for before, want := range map[string]string{items.Verified: "verified in_use", items.Available: "verified in_use", items.Bad: "verified bad"} {
+		e := newEnv(t, setup{version: "1.1.0", update: "nestbox = \"off\"\n"})
+		e.m.st.WardenVersion = "1.0.0"
+		e.m.st.Waiting = "1.1.0" // else a row of one that is only found would go
+		e.m.saveState()
+		e.m.setVersion("1.0.0", items.InUse, "", "aa")
+		e.m.setVersion("1.1.0", before, "", "bb")
+		e.Restart()
+		if got := states(e); got != want {
+			t.Errorf("with 1.1.0 %s before it ran: %s, want %s", before, got, want)
+		}
 	}
 }
 
@@ -468,7 +534,7 @@ func TestNoOtherUpdateBeginsDuringASwitch(t *testing.T) {
 	t.Parallel()
 	j := journalAt(switchlog.KindRolling, switchlog.CallerUpdate, switchlog.StageStart)
 	e := newEnv(t, setup{version: "1.1.0", journal: j, before: func(s *fakerelease.NestboxSite) { s.Publish("1.2.0", script("1.2.0")) }})
-	if v := e.m.vers["1.2.0"]; v == nil || v.State != statePlaced {
+	if v := e.m.vers["1.2.0"]; v == nil || v.State != items.Verified {
 		t.Fatalf("1.2.0 was not placed: %+v", v)
 	}
 	e.wantUpgrades("during the switch", 0)

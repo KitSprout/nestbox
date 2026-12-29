@@ -16,7 +16,7 @@ release's own commands, tools and hooks can bring about was brought about with t
 
 - the entry and ten folders (`notes`, `web`, `docs`, `api`, `mobile`, `infra`, `data`, `ops`, `blog`, `lab`), `lab` turned off
 - settings with every kind of subscription item, `inbox.waiting_notice_after`, `inbox.claim_warn_after`,
-  `entry.extra_flags`, `folder.service.extra_flags` of `web`, `log.debug` with `claudever`, a backup destination, a
+  `entry.extra_flags`, `folder.service.extra_flags` of `web`, `log.debug` with `claudever` and `selfupdate`, a backup destination, a
   backup time written as `+3:30`, which 0.4.1 takes, and a Claude Code setting, each confirmed at a terminal, so each is
   an applied change that can be reverted
 - hand edits of the settings files: comments added to `host.toml` (taken in at once); a comment and a `capacity` of `ops`

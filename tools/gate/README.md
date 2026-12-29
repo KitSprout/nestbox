@@ -38,7 +38,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | foundation 5 | `events`, `claudecheck`, `manifest` | foundation 1-4 | |
   | extension | `extension` | foundation 1-5 | until extensions run through the warden |
   | core | `core` | foundation; a sub-package of `core` never imports `core` itself | |
-  | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `versions`: until the two parts of the updates are one; `claude` and `nestbox` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
+  | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `claude` and `nestbox` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |
   | front ends | `cli`, `hook`, `mcp`, `setup` | foundation | |
   | keeper | `keeper` | foundation without `store` and `events` | |
   | wiring | `app` | everything above except test support; `main`, the module's root, imports `app` alone | |

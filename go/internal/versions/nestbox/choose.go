@@ -10,7 +10,7 @@ import (
 // keeper, this warden, and for each service the version whose plugin it runs
 // or is to start with. A part whose version is not known, or is not a
 // release's, is left out.
-func (m *Module) oldestPart() string {
+func (m *Part) oldestPart() string {
 	f := m.c.Facts()
 	parts := []string{m.c.Version(), f.Keeper().Version}
 	for _, folder := range f.Folders() {
@@ -28,7 +28,7 @@ func (m *Module) oldestPart() string {
 // conversionFound opens the notice of a release that waits for the user. An
 // update run goes on with it (convert); the notice then stays until the
 // version runs, whatever becomes of the update.
-func (m *Module) conversionFound(w *choice.Conversion) {
+func (m *Part) conversionFound(w *choice.Conversion) {
 	v := w.Target.Version
 	if m.st.Waiting != v {
 		m.endWaiting()
@@ -47,7 +47,7 @@ func (m *Module) conversionFound(w *choice.Conversion) {
 
 // waitingForm is the form of the notice for the version that waits, and its
 // fields.
-func (m *Module) waitingForm() (string, map[string]string) {
+func (m *Part) waitingForm() (string, map[string]string) {
 	fields := map[string]string{"version": m.st.Waiting, "reason": choice.ReasonConversion}
 	if m.st.WaitingFirst == "" {
 		return "", fields
@@ -57,7 +57,7 @@ func (m *Module) waitingForm() (string, map[string]string) {
 }
 
 // endWaiting closes the notice of the version that waits, if one does.
-func (m *Module) endWaiting() {
+func (m *Part) endWaiting() {
 	if m.st.Waiting == "" {
 		return
 	}
@@ -69,7 +69,7 @@ func (m *Module) endWaiting() {
 // modeChanged closes the notice when the update mode was turned off: no check
 // would ever close it then. The first check after it is turned on again opens
 // it anew where the version still waits.
-func (m *Module) modeChanged() {
+func (m *Part) modeChanged() {
 	was := m.wasOff
 	if m.wasOff = m.off(); m.wasOff && !was {
 		m.endWaiting()
@@ -78,7 +78,7 @@ func (m *Module) modeChanged() {
 
 // judgeWaiting closes the notice once no running part is below the version's
 // minimum any more; the next check then takes it with the services running.
-func (m *Module) judgeWaiting() {
+func (m *Part) judgeWaiting() {
 	if m.st.Waiting != "" && !choice.Below(m.oldestPart(), m.st.WaitingMinimum) {
 		m.endWaiting()
 	}
@@ -88,7 +88,7 @@ func waitingKey(v string) string { return v + " " + choice.ReasonConversion }
 
 // waiting is the version that waits for the user; "" when none does, or when
 // it or a newer one runs by now.
-func (m *Module) waiting() string {
+func (m *Part) waiting() string {
 	if m.st.Waiting == "" || releases.Compare(m.st.Waiting, m.c.Version()) <= 0 {
 		return ""
 	}
@@ -97,7 +97,7 @@ func (m *Module) waiting() string {
 
 // heldCheck carries out the check that waited for the keeper to say its
 // version and what its services run.
-func (m *Module) heldCheck() {
+func (m *Part) heldCheck() {
 	switch {
 	case !m.checkHeld:
 	case m.asked != nil:

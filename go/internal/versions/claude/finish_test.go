@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"nestbox/internal/core/facts"
 	"os"
 	"slices"
 	"strings"
@@ -10,10 +9,12 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/versions/items"
 )
 
 // freshV is a verified version that never ran on this host.
@@ -62,7 +63,7 @@ func TestOffModeRepairsOntoAVersionThatRanHereNeverANeverRunOne(t *testing.T) {
 			t.Fatalf("%s runs %q", f, e.exeOf(f))
 		}
 	}
-	if e.versionState(freshV) != "verified" {
+	if e.versionState(freshV) != items.Verified {
 		t.Fatalf("the never-run version is %q", e.versionState(freshV))
 	}
 }
@@ -80,7 +81,7 @@ func TestWithNothingUsableAutoModeUsesAVerifiedNeverRunVersionAndOffModeDoesNot(
 		breakOld(t, e.Layout)
 		e.Advance(executableCheckInterval)
 		if !off {
-			if e.exeOf("a") != e.Layout.ClaudeExe(freshV) || e.versionState(freshV) != "active" ||
+			if e.exeOf("a") != e.Layout.ClaudeExe(freshV) || e.versionState(freshV) != items.InUse ||
 				len(e.W.Holds(ipc.Folder("a"))) != 0 {
 				t.Fatalf("auto: a %q state %q holds %+v", e.exeOf("a"), e.versionState(freshV), e.W.Holds(ipc.Folder("a")))
 			}
@@ -94,8 +95,8 @@ func TestWithNothingUsableAutoModeUsesAVerifiedNeverRunVersionAndOffModeDoesNot(
 }
 
 func TestTheBriefOfflineSwitchIsADeclaredLimit(t *testing.T) {
-	d := decl.New(Name)
-	(&Module{}).Declare(d)
+	d := decl.New(items.Module)
+	(&Part{}).Declare(d)
 	if !slices.ContainsFunc(d.Limits(), func(l decl.Limit) bool { return l.Name == "folder_offline_while_switching" }) {
 		t.Fatalf("limits %+v", d.Limits())
 	}
@@ -146,7 +147,7 @@ func TestAVersionBelowTheMinimumHoldsEveryFolderAlsoOneAddedLater(t *testing.T) 
 	}})
 	held := func(f string) bool {
 		for _, h := range e.W.Holds(ipc.Folder(f)) {
-			if h.Module == Name && h.Reason == holdUnavailable {
+			if h.Module == items.Module && h.Reason == holdUnavailable {
 				return true
 			}
 		}
@@ -234,7 +235,7 @@ func TestANewerVersionThatFailsBringsNoServiceBackBelowTheMinimum(t *testing.T) 
 		t.Fatalf("states %s %s", e.versionState(newV), e.versionState("2.1.338"))
 	}
 	for _, f := range []string{core.EntryFolder, "a", "b"} {
-		held := slices.ContainsFunc(e.W.Holds(ipc.Folder(f)), func(h core.Hold) bool { return h.Module == Name && h.Reason == holdUnavailable })
+		held := slices.ContainsFunc(e.W.Holds(ipc.Folder(f)), func(h core.Hold) bool { return h.Module == items.Module && h.Reason == holdUnavailable })
 		if e.exeOf(f) == e.Layout.ClaudeExe("2.1.338") || !held {
 			t.Fatalf("%s has %q, holds %+v, rollout %+v", f, e.exeOf(f), e.W.Holds(ipc.Folder(f)), e.m.ro)
 		}
@@ -280,7 +281,7 @@ func TestTheHoldOfTheMinimumIsNoVerdictOnTheVersionThatEndsIt(t *testing.T) {
 			t.Errorf("%s has %q, holds %+v", f, e.exeOf(f), e.W.Holds(ipc.Folder(f)))
 		}
 	}
-	if s, n := e.versionState(newV), len(e.EventsOf("version_rolled_back")); s != "active" || n != 0 {
+	if s, n := e.versionState(newV), len(e.EventsOf("version_rolled_back")); s != items.InUse || n != 0 {
 		t.Errorf("the version is %q, %d rollbacks", s, n)
 	}
 }
@@ -326,7 +327,7 @@ func TestBelowTheMinimumTheWardenChecksAtItsStartAndThenEveryHour(t *testing.T) 
 	e.Advance(time.Hour)
 	want("after a check that found nothing newer", 4)
 	e.Advance(2 * api.OnlineWait)
-	if e.versionState(newV) != "active" || len(e.W.Holds(ipc.Folder("a"))) != 0 {
+	if e.versionState(newV) != items.InUse || len(e.W.Holds(ipc.Folder("a"))) != 0 {
 		t.Fatalf("the version is %q, a's holds %+v", e.versionState(newV), e.W.Holds(ipc.Folder("a")))
 	}
 	e.Advance(23 * time.Hour)

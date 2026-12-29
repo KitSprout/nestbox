@@ -11,7 +11,7 @@ import (
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
-	"nestbox/internal/versions/choice"
+	"nestbox/internal/versions/items"
 )
 
 // A switch of versions, driven by the keeper by its journal: the warden hands
@@ -44,7 +44,7 @@ var blockers = map[string]string{"login": jobLoginRenewal}
 
 // jobUnderWay names a job that the end of this warden would cut short, "" for
 // none. A switch that the journal names is the keeper's to refuse.
-func (m *Module) jobUnderWay() string {
+func (m *Part) jobUnderWay() string {
 	f := m.c.Facts()
 	for _, by := range f.RestartBlockers() {
 		if job := blockers[by]; job != "" {
@@ -75,7 +75,7 @@ func switchCode(r ipc.Message) string {
 
 // switchBegin hands the journal's switch to the keeper and answers what the
 // keeper answered. It judges nothing: install has checked the host.
-func (m *Module) switchBegin(call *core.Call) {
+func (m *Part) switchBegin(call *core.Call) {
 	var a SwitchArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
@@ -100,7 +100,7 @@ func (m *Module) switchBegin(call *core.Call) {
 
 // switchChanged follows the journal: the end of a switch is told once, and what
 // waited for it goes on.
-func (m *Module) switchChanged() {
+func (m *Part) switchChanged() {
 	m.lookAtFirst()
 	if m.inStart() == nil {
 		m.c.Services().StartRest() // whatever came of the first service
@@ -110,24 +110,40 @@ func (m *Module) switchChanged() {
 	}
 }
 
-func (m *Module) switchEnded(j *switchlog.Journal) {
-	r := j.Result
+// switchEnded takes note of how the switch j ended, once, and tells one that did
+// not succeed.
+func (m *Part) switchEnded(j *switchlog.Journal) {
+	r, before := j.Result, m.st.LastSwitch
+	noted := before != nil && before.ID == j.ID
+	last := &items.Switch{ID: j.ID, From: j.From, To: j.To, Outcome: r.Outcome, Stage: r.Stage, Code: r.Code, At: r.At.Time, By: j.AskedBy}
 	if r.Outcome == switchlog.OutcomeDone {
-		if v := m.c.Version(); j.To == v && j.From != v && j.From != "" && m.st.PreviousBin != j.From {
+		v := m.c.Version()
+		moved := j.To == v && j.From != v && j.From != "" && m.st.PreviousBin != j.From
+		if moved {
 			m.st.PreviousBin = j.From // the keeper moved the link
+		}
+		if moved || !noted {
+			m.st.LastSwitch = last
 			m.saveState()
+		}
+		if moved {
 			m.c.Notify(core.NotifySweep, nil)
 		}
+		return
+	}
+	if noted {
 		return
 	}
 	install := j.Caller == switchlog.CallerInstall
 	returned := r.Outcome == switchlog.OutcomeReturned
 	// An install that stays or was refused says so itself, and what the user
 	// ended is no failure.
-	if !returned && install || r.Code == switchlog.CodeCancelled || m.st.Told == j.ID {
+	if !returned && install || r.Code == switchlog.CodeCancelled {
+		m.st.LastSwitch = last
+		m.saveState()
 		return
 	}
-	m.c.Log().Info("selfupdate.switch", "a switch to another nestbox version did not succeed", "version", j.To, "outcome", r.Outcome,
+	m.c.Log().Info("nestbox.switch", "a switch to another nestbox version did not succeed", "version", j.To, "outcome", r.Outcome,
 		"stage", r.Stage, "why", r.Code, "detail", r.Detail)
 	form := formSwitch
 	switch {
@@ -143,12 +159,11 @@ func (m *Module) switchEnded(j *switchlog.Journal) {
 	if form == formRefused {
 		fields["from"], fields["detail"] = j.From, whyNot(r)
 	}
-	before := m.st.Told
 	err := m.c.Tx(func(*store.Tx) error {
-		m.st.Told = j.ID // in the event's transaction
+		m.st.LastSwitch = last // in the event's transaction
 		m.saveState()
 		if !install && r.AgainstVersion() && (returned || tried(r.Stage)) && releases.ValidVersion(j.To) && j.To != m.c.Version() {
-			m.setVersion(j.To, choice.StateBad, r.Code, "")
+			m.setVersion(j.To, items.Bad, r.Code, "")
 			if m.st.Waiting == j.To {
 				m.endWaiting() // update run still tries it once more
 			}
@@ -160,8 +175,8 @@ func (m *Module) switchEnded(j *switchlog.Journal) {
 		return nil
 	})
 	if err != nil {
-		m.st.Told = before
-		m.c.Log().WarnErr("selfupdate.switch", err, "the end of a switch could not be recorded; the next warden tells it")
+		m.st.LastSwitch = before
+		m.c.Log().WarnErr("nestbox.switch", err, "the end of a switch could not be recorded; the next warden tells it")
 	}
 }
 
@@ -205,7 +220,7 @@ func whyNot(r *switchlog.Result) string {
 
 // lastTry is what the update list adds: how an update ended that did not come to
 // its switch, or how the last switch did, whichever is newer; "" for nothing.
-func (m *Module) lastTry() string {
+func (m *Part) lastTry() string {
 	words, at := "", time.Time{}
 	if r := m.run; r != nil && r.p.State == runEnded && r.p.Outcome == outcomeFailed && r.p.To != "" {
 		words, at = "; the last try failed: "+trimStop(r.p.Error), r.ended
@@ -224,7 +239,7 @@ func (m *Module) lastTry() string {
 
 // lastSwitch says how the switch j ended, where that still says something of
 // the version that runs.
-func (m *Module) lastSwitch(j *switchlog.Journal) string {
+func (m *Part) lastSwitch(j *switchlog.Journal) string {
 	v := m.c.Version()
 	switch r := j.Result; {
 	case r.Outcome == switchlog.OutcomeDone && j.To == v && j.From != "":

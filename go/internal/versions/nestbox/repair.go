@@ -17,7 +17,7 @@ import (
 
 // relied are the versions the host relies on: the running warden's,
 // bin/nestbox's target and the known-good warden.
-func (m *Module) relied() []string {
+func (m *Part) relied() []string {
 	out := []string{m.c.Version()}
 	if t, err := os.Readlink(m.c.Layout().Bin()); err == nil {
 		out = append(out, versionOf(t))
@@ -52,7 +52,7 @@ type repairOut struct {
 // install placed as the same version: its SHA-256 is recorded instead.
 // Otherwise the same version is fetched again and used only if its SHA-256
 // matches.
-func (m *Module) repairCheck() {
+func (m *Part) repairCheck() {
 	if m.repairing {
 		return
 	}
@@ -65,7 +65,7 @@ func (m *Module) repairCheck() {
 		in.want[v] = sha
 	}
 	m.repairing = true
-	core.Go(m.c, "selfupdate.repair", 0, in, runRepair, func(out repairOut, err error) {
+	core.Go(m.c, "nestbox.repair", 0, in, runRepair, func(out repairOut, err error) {
 		m.repairing = false
 		m.repairDone(out)
 	})
@@ -139,12 +139,12 @@ func refetch(ctx context.Context, in repairIn, v, want string) error {
 	return os.Rename(tmp, in.lay.NestboxExe(v))
 }
 
-func (m *Module) repairDone(out repairOut) {
+func (m *Part) repairDone(out repairOut) {
 	for v, sum := range out.SHA {
-		m.setVersion(v, statePlaced, "", sum)
+		m.placed(v, sum)
 	}
 	for _, v := range out.Repaired {
-		m.c.Log().Info("selfupdate.repair", "a nestbox executable was repaired", "version", v)
+		m.c.Log().Info("nestbox.repair", "a nestbox executable was repaired", "version", v)
 	}
 	// Every open damage event of a version now sound, repaired or no longer
 	// relied on closes, whichever warden opened it.
@@ -154,18 +154,18 @@ func (m *Module) repairDone(out repairOut) {
 		}
 	}
 	for v, why := range out.Damaged {
-		m.c.Log().Warn("selfupdate.repair", "damaged", "a nestbox executable is damaged and not repaired", "version", v, "why", why)
+		m.c.Log().Warn("nestbox.repair", "damaged", "a nestbox executable is damaged and not repaired", "version", v, "why", why)
 		m.c.Emit(codeDamaged, events.Occurrence{Key: v, Fields: map[string]string{"version": v, "why": why}})
 	}
 	next := coredecl.RepairCheckInterval
 	if out.Mismatch {
 		next = repairRetryAfter
 	}
-	m.c.At(m.c.Now().Add(next), core.Act, "selfupdate.repair", m.repairCheck)
+	m.c.At(m.c.Now().Add(next), core.Act, "nestbox.repair", m.repairCheck)
 }
 
 // openDamaged lists the versions with an open nestbox_damaged event.
-func (m *Module) openDamaged() []string {
+func (m *Part) openDamaged() []string {
 	ev := m.c.Events()
 	if ev == nil {
 		return nil
@@ -177,7 +177,7 @@ func (m *Module) openDamaged() []string {
 		return err
 	})
 	if err != nil {
-		m.c.Log().WarnErr("selfupdate.repair", err, "the open events could not be read")
+		m.c.Log().WarnErr("nestbox.repair", err, "the open events could not be read")
 		return nil
 	}
 	var vs []string

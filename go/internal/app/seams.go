@@ -15,10 +15,11 @@ import (
 	"nestbox/internal/download"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/asking"
-	"nestbox/internal/launch"
 	"nestbox/internal/online"
 	"nestbox/internal/releases"
+	"nestbox/internal/versions"
 	"nestbox/internal/versions/claude"
+	"nestbox/internal/versions/items"
 	"nestbox/internal/versions/nestbox"
 )
 
@@ -94,7 +95,7 @@ func steeredPoints(getenv func(string) string, test bool, command string) func(p
 
 // wardenModules are the warden's modules, with the test build's stand-in
 // release sites when test is set and the variables name them; standIns names
-// the modules given one.
+// the modules given one, and of the versions the kinds.
 func wardenModules(getenv func(string) string, test bool) (mods []core.Module, standIns []string) {
 	mods = programModules()
 	if !test {
@@ -102,24 +103,10 @@ func wardenModules(getenv func(string) string, test bool) (mods []core.Module, s
 	}
 	for i, m := range mods {
 		switch m.(type) {
-		case *nestbox.Module:
-			var opts []nestbox.Option
-			if o, ok := nestboxSite(getenv); ok {
-				opts = append(opts, o)
-			}
-			sc := wardenScale(getenv, true)
-			if sc != 1 {
-				opts = append(opts, nestbox.WithTimerScale(sc))
-			}
-			if len(opts) > 0 {
-				standIns = append(standIns, nestbox.Name)
-			}
-			if _, ok := nestboxSite(getenv); !ok {
-				// no stand-in: the built-in keys are not used, so the
-				// tests never reach the official site
-				opts = append(opts, nestbox.WithoutKeys())
-			}
-			mods[i] = nestbox.New(append(opts, nestbox.WithSetSize(dataSetSize))...)
+		case *versions.Module:
+			o, given := versionsSeams(getenv)
+			mods[i] = versions.New(o)
+			standIns = append(standIns, given...)
 		case *bootfile.Module:
 			if root := getenv(unraidRootEnv); root != "" {
 				mods[i] = bootfile.New(bootfile.WithRoot(root))
@@ -136,24 +123,41 @@ func wardenModules(getenv func(string) string, test bool) (mods []core.Module, s
 				mods[i] = inbox.New(inbox.WithDrop(dir), inbox.WithHost(asking.Host{Quick: quick}))
 				standIns = append(standIns, inbox.Name)
 			}
-		case *claude.Module:
-			var opts []claude.Option
-			if o, ok := claudeSite(getenv); ok {
-				opts = append(opts, o)
-				standIns = append(standIns, claude.Name)
-			}
-			if sc := wardenScale(getenv, true); sc != 1 {
-				opts = append(opts, claude.WithTimerScale(sc))
-				if len(opts) == 1 {
-					standIns = append(standIns, claude.Name)
-				}
-			}
-			if len(opts) > 0 {
-				mods[i] = claude.New(append(opts, claude.WithNeeds(launch.Needs))...)
-			}
 		}
 	}
 	return mods, standIns
+}
+
+// versionsSeams are the options of the versions in the test build; given names the
+// kinds that have a stand-in.
+func versionsSeams(getenv func(string) string) (o versions.Options, given []string) {
+	o = versionsOptions()
+	scale := wardenScale(getenv, true)
+	own, ok := nestboxSite(getenv)
+	if ok {
+		o.Nestbox = append(o.Nestbox, own)
+	} else {
+		// no stand-in: the built-in keys are not used, so the tests never reach
+		// the official site
+		o.Nestbox = append(o.Nestbox, nestbox.WithoutKeys())
+	}
+	if scale != 1 {
+		o.Nestbox = append(o.Nestbox, nestbox.WithTimerScale(scale))
+	}
+	if ok || scale != 1 {
+		given = append(given, items.Nestbox)
+	}
+	site, ok := claudeSite(getenv)
+	if ok {
+		o.Claude = append(o.Claude, site)
+	}
+	if scale != 1 {
+		o.Claude = append(o.Claude, claude.WithTimerScale(scale))
+	}
+	if ok || scale != 1 {
+		given = append(given, items.Claude)
+	}
+	return o, given
 }
 
 func nestboxSite(getenv func(string) string) (nestbox.Option, bool) {

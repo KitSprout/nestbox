@@ -13,10 +13,8 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
-	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/releases"
-	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/choice"
 )
@@ -78,7 +76,7 @@ type follower struct {
 	timer *core.Timer
 }
 
-func (m *Module) newRun(by switchlog.Asker) *run {
+func (m *Part) newRun(by switchlog.Asker) *run {
 	m.dropped = ""
 	r := &run{by: by, p: Progress{State: runChecking}}
 	r.ctx, r.cancel = context.WithCancel(context.Background())
@@ -88,7 +86,7 @@ func (m *Module) newRun(by switchlog.Asker) *run {
 }
 
 // going says whether a conversion is being prepared.
-func (m *Module) going() bool { return m.run != nil && m.run.p.State == runGoing }
+func (m *Part) going() bool { return m.run != nil && m.run.p.State == runGoing }
 
 // stage names how far the preparation of a conversion is, as a switch's journal
 // names it.
@@ -101,53 +99,19 @@ func (r *run) stage() string {
 
 // resuming says whether an update that an earlier warden had begun is being
 // taken up again: the site is read for it alone, a few times.
-func (m *Module) resuming() bool { r := m.checkingRun(); return r != nil && r.resumed }
+func (m *Part) resuming() bool { r := m.checkingRun(); return r != nil && r.resumed }
 
 // checkingRun is the run that waits to learn which update there is; nil when
 // none does.
-func (m *Module) checkingRun() *run {
+func (m *Part) checkingRun() *run {
 	if m.run == nil || m.run.p.State != runChecking {
 		return nil
 	}
 	return m.run
 }
 
-// askedBy is who sends the request, as a switch's journal names them.
-func (m *Module) askedBy(r *core.UpdateRequest) switchlog.Asker {
-	c := r.Caller
-	switch {
-	case r.Unattended:
-		return switchlog.Asker{Type: switchlog.AskedByProgram}
-	case c.Class != decl.ToolProcess:
-		return switchlog.Asker{Type: switchlog.AskedByTerminal}
-	}
-	by := switchlog.Asker{Type: switchlog.AskedBySession, Folder: c.Folder, Session: c.Session}
-	if s, ok := m.c.Facts().Session(c.Session); ok {
-		by.Address = s.Address
-	}
-	err := m.c.Tx(func(tx *store.Tx) error {
-		all, err := core.Sessions(m.c, tx)
-		for _, s := range all {
-			if s.ID != c.Session {
-				continue
-			}
-			if s.LocalID != "" {
-				by.Session = s.LocalID
-			}
-			if by.Address == "" {
-				by.Address = s.Address
-			}
-		}
-		return err
-	})
-	if err != nil && !errors.Is(err, core.ErrNoReader) {
-		m.c.Log().WarnErr("selfupdate.asked", err, "the session that asked for an update could not be looked up")
-	}
-	return by
-}
-
 // changed counts a change of the run and answers who waits for one.
-func (m *Module) changed() {
+func (m *Part) changed() {
 	m.seq++
 	m.run.p.Seq = m.seq
 	waiting := m.followers
@@ -158,12 +122,12 @@ func (m *Module) changed() {
 	}
 }
 
-func (m *Module) progress() Progress {
+func (m *Part) progress() Progress {
 	var p Progress
 	switch {
 	case m.run != nil:
 		p = m.run.p
-	case m.st.ForcedBy != "" && m.st.Opts.Now: // it goes on at the keeper's hello
+	case m.st.Standing && m.st.Opts.Now: // it goes on at the keeper's hello
 		p = Progress{State: runChecking, Begun: true, To: m.st.Forced}
 	}
 	p.Lines = append([]string{}, p.Lines...)
@@ -174,7 +138,7 @@ func (m *Module) progress() Progress {
 
 // follow answers where the update stands once that is not what the caller
 // has seen, or after followWait.
-func (m *Module) follow(call *core.Call) {
+func (m *Part) follow(call *core.Call) {
 	var a FollowArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
@@ -186,7 +150,7 @@ func (m *Module) follow(call *core.Call) {
 	}
 	call.Later()
 	f := &follower{call: call, after: a.After}
-	f.timer = m.c.At(m.c.Now().Add(followWait), core.Act, "selfupdate.follow", func() {
+	f.timer = m.c.At(m.c.Now().Add(followWait), core.Act, "nestbox.follow", func() {
 		m.followers = slices.DeleteFunc(m.followers, func(x *follower) bool { return x == f })
 		call.Reply(m.progress())
 	})
@@ -195,7 +159,7 @@ func (m *Module) follow(call *core.Call) {
 
 // tell adds a line to what is told of the run; the line told last is not
 // told again.
-func (m *Module) tell(line string) {
+func (m *Part) tell(line string) {
 	p := &m.run.p
 	if n := len(p.Lines); n > 0 && p.Lines[n-1] == line {
 		return
@@ -205,12 +169,12 @@ func (m *Module) tell(line string) {
 }
 
 // end ends the run; code and text say why it failed.
-func (m *Module) end(outcome, code, text string) {
+func (m *Part) end(outcome, code, text string) {
 	r := m.run
 	r.cancel()
 	if r.claudeAsked {
 		r.claudeAsked = false
-		m.c.Notify(core.NotifyClaudeWanted, core.ClaudeWanted{})
+		m.claude.WantNone()
 	}
 	r.p.State, r.p.Outcome, r.p.Code, r.p.Error = runEnded, outcome, code, text
 	r.ended = m.c.Now()
@@ -219,38 +183,42 @@ func (m *Module) end(outcome, code, text string) {
 	}
 	m.dropStanding()
 	if outcome == outcomeFailed {
-		m.c.Log().Warn("selfupdate.convert", code, "an update that needs a conversion did not come to its switch", "version", r.p.To, "error", text)
+		m.c.Log().Warn("nestbox.convert", code, "an update that needs a conversion did not come to its switch", "version", r.p.To, "error", text)
 	} else {
-		m.c.Log().Info("selfupdate.convert", "an update that needs a conversion ended", "version", r.p.To, "outcome", outcome)
+		m.c.Log().Info("nestbox.convert", "an update that needs a conversion ended", "version", r.p.To, "outcome", outcome)
 	}
 	m.changed()
 }
 
-func (m *Module) fail(code, format string, a ...any) {
+func (m *Part) fail(code, format string, a ...any) {
 	m.end(outcomeFailed, code, fmt.Sprintf(format, a...))
 }
 
 // resume takes up, at the keeper's hello, the conversion for which an earlier
 // warden had begun to stop services, to the version it was given for. What
 // that warden found is found again.
-func (m *Module) resume() {
-	if m.st.ForcedBy == "" || m.run != nil || m.src == nil || m.platform() {
+func (m *Part) resume() {
+	if !m.st.Standing || m.run != nil || m.src == nil || m.platform() {
 		return
 	}
-	r := m.newRun(m.standing().asker())
+	by := switchlog.Asker{Type: switchlog.AskedByTerminal}
+	if m.st.By != nil {
+		by = *m.st.By
+	}
+	r := m.newRun(by)
 	r.resumed, r.own, r.p.Begun, r.p.To = true, true, m.st.Opts.Now, m.st.Forced
-	m.c.Log().Info("selfupdate.convert", "an update begun before the warden's restart goes on", "version", m.st.Forced)
+	m.c.Log().Info("nestbox.convert", "an update begun before the warden's restart goes on", "version", m.st.Forced)
 	m.findAgain(r)
 }
 
 // findAgain reads what the site says of the version that r was begun for, a
 // few times while the site is not reached.
-func (m *Module) findAgain(r *run) {
+func (m *Part) findAgain(r *run) {
 	if m.run != r || r.p.State != runChecking {
 		return
 	}
 	again := func() {
-		m.c.At(m.c.Now().Add(resumeAgain), core.Act, "selfupdate.resume", func() { m.findAgain(r) })
+		m.c.At(m.c.Now().Add(resumeAgain), core.Act, "nestbox.resume", func() { m.findAgain(r) })
 	}
 	if m.checking {
 		again()
@@ -259,7 +227,7 @@ func (m *Module) findAgain(r *run) {
 	m.checking = true
 	in := m.checkIn(true)
 	in.Want = r.p.To
-	core.Go(m.c, "selfupdate.resume", 0, in, runCheck, func(out checkOut, err error) {
+	core.Go(m.c, "nestbox.resume", 0, in, runCheck, func(out checkOut, err error) {
 		m.checking = false
 		switch {
 		case m.run != r || r.p.State != runChecking:
@@ -281,7 +249,7 @@ func (m *Module) findAgain(r *run) {
 
 // failAgain ends an update that could not be taken up again, and with it an
 // update run that has joined it: no check follows that would take its options.
-func (m *Module) failAgain(code, format string, a ...any) {
+func (m *Part) failAgain(code, format string, a ...any) {
 	m.fail(code, format, a...)
 	m.hurryAsked()
 	m.asked = nil
@@ -290,7 +258,7 @@ func (m *Module) failAgain(code, format string, a ...any) {
 // handed ends the run whose update now goes on without the command. The last
 // line and the end come in one answer, since the keeper ends this warden at
 // once.
-func (m *Module) handed(v string) {
+func (m *Part) handed(v string) {
 	m.run.p.Lines = append(m.run.p.Lines,
 		fmt.Sprintf("nestbox updates to %s now and goes on without this command. Run 'nestbox version' to see which version runs.", v))
 	m.end(outcomeStarted, "", "")
@@ -300,7 +268,7 @@ func (m *Module) handed(v string) {
 // before any executable is fetched. Without a conversion, the options of the
 // update run now also reach the update this version is still in; until here
 // nothing that stops a service went out for it.
-func (m *Module) kindKnown(out checkOut, err error) {
+func (m *Part) kindKnown(out checkOut, err error) {
 	r := m.checkingRun()
 	switch {
 	case r == nil:
@@ -320,21 +288,21 @@ func (m *Module) kindKnown(out checkOut, err error) {
 }
 
 // settleNone ends the run that turned out to need no conversion.
-func (m *Module) settleNone() {
+func (m *Part) settleNone() {
 	m.run.p.State = runNone
 	m.dropStanding()
 	m.changed()
 	m.hurryAsked()
 }
 
-func (m *Module) hurryAsked() {
+func (m *Part) hurryAsked() {
 	if m.asked != nil {
 		m.hurryWaiting(*m.asked)
 	}
 }
 
 // convert begins the conversion that the check of an update run found.
-func (m *Module) convert(w *choice.Conversion) {
+func (m *Part) convert(w *choice.Conversion) {
 	r := m.run
 	if r == nil || r.p.State != runChecking {
 		return // cancelled meanwhile
@@ -355,7 +323,7 @@ func (m *Module) convert(w *choice.Conversion) {
 		return
 	}
 	m.stand(v, r.by, r.p.Begun)
-	core.Go(m.c, "selfupdate.prepare", 0, m.prepareIn(r), prepare, func(rests []resting, err error) {
+	core.Go(m.c, "nestbox.prepare", 0, m.prepareIn(r), prepare, func(rests []resting, err error) {
 		if m.run != r || r.p.State != runGoing {
 			return // cancelled meanwhile
 		}
@@ -374,11 +342,11 @@ func (m *Module) convert(w *choice.Conversion) {
 	})
 }
 
-func (m *Module) prepareIn(r *run) prepareIn {
+func (m *Part) prepareIn(r *run) prepareIn {
 	return prepareIn{checkIn: m.workIn(), ctx: r.ctx, w: r.w, sys: m.sys, set: m.setSize, claude: m.c.Facts().ClaudeInUse()}
 }
 
-func (m *Module) prepareFailed(err error) {
+func (m *Part) prepareFailed(err error) {
 	var ref *releases.RefusedError
 	var space *noSpace
 	v := m.run.p.To
@@ -400,7 +368,7 @@ func (m *Module) prepareFailed(err error) {
 
 // goOn takes the prepared conversion as far as it can go now. Every change of
 // what it waits for calls it again.
-func (m *Module) goOn() {
+func (m *Part) goOn() {
 	r, k, v := m.run, m.c.Facts().Keeper(), m.c.Version()
 	if !m.going() || !r.ready || r.claudeAsked || r.handing || r.asksHealth || k.State != facts.KeeperRunning {
 		return
@@ -419,11 +387,11 @@ func (m *Module) goOn() {
 	if low != "" && releases.ValidVersion(used) && releases.Compare(used, low) < 0 {
 		m.tell(fmt.Sprintf("Updating Claude Code first: nestbox %s needs %s or newer.", r.p.To, low))
 		r.claudeAsked = true
-		m.c.Notify(core.NotifyClaudeWanted, core.ClaudeWanted{Minimum: low, Begin: func() {
+		m.claude.Want(low, &r.by, func() {
 			if m.run == r && r.p.State == runGoing {
 				m.beginStops(true)
 			}
-		}, Done: func(why string) { m.claudeCame(r, low, why) }})
+		}, func(why string) { m.claudeCame(r, low, why) })
 		return
 	}
 	m.lastLook()
@@ -431,7 +399,7 @@ func (m *Module) goOn() {
 
 // claudeCame goes on once a new enough Claude Code is in use, or ends the
 // update when there is none.
-func (m *Module) claudeCame(r *run, low, why string) {
+func (m *Part) claudeCame(r *run, low, why string) {
 	if m.run != r || r.p.State != runGoing {
 		return
 	}
@@ -445,7 +413,7 @@ func (m *Module) claudeCame(r *run, low, why string) {
 
 // otherSwitch ends the run when a switch of nestbox is under way already, or
 // when that cannot be told for now: its journal is not written over.
-func (m *Module) otherSwitch() bool {
+func (m *Part) otherSwitch() bool {
 	path := m.c.Layout().SwitchJournal()
 	if _, err := switchlog.Read(path); switchlog.ForNow(err) {
 		m.fail(switchlog.CodeNotRecorded, "nestbox %s was not switched to: %s.", m.run.p.To, oneLine(err.Error()))
@@ -467,7 +435,7 @@ func (m *Module) otherSwitch() bool {
 // the update cannot be cancelled. The folders in which a turn runs are named: all of
 // them where Claude Code is switched first, which restarts every service, else those that
 // the switch of nestbox reaches.
-func (m *Module) beginStops(all bool) {
+func (m *Part) beginStops(all bool) {
 	p := &m.run.p
 	if p.Begun {
 		return
@@ -485,7 +453,7 @@ func interruptsLine(folders []string) string {
 
 // working are the folders in whose service a turn runs; without all only those whose
 // server the keeper holds, which is what a switch of nestbox ends.
-func (m *Module) working(all bool) []string {
+func (m *Part) working(all bool) []string {
 	f := m.c.Facts()
 	var out []string
 	for _, folder := range f.Folders() {
@@ -499,10 +467,10 @@ func (m *Module) working(all bool) []string {
 
 // lastLook looks at the free disk once more, now that everything is fetched,
 // and then hands the switch over.
-func (m *Module) lastLook() {
+func (m *Part) lastLook() {
 	r := m.run
 	r.handing = true
-	core.Go(m.c, "selfupdate.space", 0, m.prepareIn(r), func(_ context.Context, in prepareIn) (struct{}, error) {
+	core.Go(m.c, "nestbox.space", 0, m.prepareIn(r), func(_ context.Context, in prepareIn) (struct{}, error) {
 		return struct{}{}, in.space(nil)
 	}, func(_ struct{}, err error) {
 		if m.run != r || r.p.State != runGoing {
@@ -522,7 +490,7 @@ func (m *Module) lastLook() {
 
 // handOver writes the journal of the switch, without a driver, and sends the
 // keeper to it.
-func (m *Module) handOver() {
+func (m *Part) handOver() {
 	r, path := m.run, m.c.Layout().SwitchJournal()
 	if m.otherSwitch() {
 		return
@@ -547,7 +515,7 @@ func (m *Module) handOver() {
 		return
 	}
 	m.c.Services().ReadSwitch()
-	m.c.Log().Info("selfupdate.convert", "the switch is handed to the keeper", "version", r.p.To, "switch", j.ID)
+	m.c.Log().Info("nestbox.convert", "the switch is handed to the keeper", "version", r.p.To, "switch", j.ID)
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeSwitch, CID: j.ID, Journal: path}, func(a ipc.Message) {
 		if !a.Refused() {
 			m.handed(r.p.To)
@@ -568,7 +536,7 @@ func (m *Module) handOver() {
 
 // setAsideUnread keeps a journal that says nothing readable, damaged or of a
 // later form, under another name.
-func (m *Module) setAsideUnread() error {
+func (m *Part) setAsideUnread() error {
 	lay := m.c.Layout()
 	_, err := switchlog.Read(lay.SwitchJournal())
 	if err == nil {
@@ -578,15 +546,15 @@ func (m *Module) setAsideUnread() error {
 	if aside != nil {
 		return aside
 	}
-	m.c.Log().WarnErr("selfupdate.convert", err, "the journal of the last switch cannot be read; it is moved aside", "kept", kept)
+	m.c.Log().WarnErr("nestbox.convert", err, "the journal of the last switch cannot be read; it is moved aside", "kept", kept)
 	return nil
 }
 
-func (m *Module) askHealth() { m.c.Services().Keeper(ipc.Message{Type: ipc.TypeHealth}, nil) }
+func (m *Part) askHealth() { m.c.Services().Keeper(ipc.Message{Type: ipc.TypeHealth}, nil) }
 
 // switchRefused writes the keeper's refusal into the journal, by which it is
 // told (switchEnded), and gives its code.
-func (m *Module) switchRefused(j *switchlog.Journal, a ipc.Message) string {
+func (m *Part) switchRefused(j *switchlog.Journal, a ipc.Message) string {
 	code := switchCode(a)
 	if code == "" {
 		code = codeKeeperRefused
@@ -596,9 +564,9 @@ func (m *Module) switchRefused(j *switchlog.Journal, a ipc.Message) string {
 	path := m.c.Layout().SwitchJournal()
 	if err := switchlog.Write(path, j); err != nil {
 		// Without its end the switch would be begun by a later warden or keeper.
-		m.c.Log().WarnErr("selfupdate.convert", err, "the keeper's refusal could not be written into the journal, which is removed")
+		m.c.Log().WarnErr("nestbox.convert", err, "the keeper's refusal could not be written into the journal, which is removed")
 		if err := os.Remove(path); err != nil {
-			m.c.Log().WarnErr("selfupdate.convert", err, "the journal of a refused switch could not be removed")
+			m.c.Log().WarnErr("nestbox.convert", err, "the journal of a refused switch could not be removed")
 		}
 		m.c.Services().ReadSwitch()
 		m.switchEnded(j)
@@ -610,7 +578,7 @@ func (m *Module) switchRefused(j *switchlog.Journal, a ipc.Message) string {
 
 // unsentSwitch is the switch of an update that an earlier warden wrote down and
 // did not send: at its first stage, and taken by nobody. nil when there is none.
-func (m *Module) unsentSwitch() *switchlog.Journal {
+func (m *Part) unsentSwitch() *switchlog.Journal {
 	j := m.c.Facts().Switch()
 	if !j.UnderWay() || m.c.Facts().Switching() != nil || j.Caller != switchlog.CallerUpdate || j.Kind != switchlog.KindConversion ||
 		j.Stage != switchlog.StageBackup || j.Driver != nil {
@@ -622,7 +590,7 @@ func (m *Module) unsentSwitch() *switchlog.Journal {
 // sendUnsent sends the keeper such a switch. While something stands before it,
 // or the keeper is still on trial, the keeper's next message brings it here
 // again.
-func (m *Module) sendUnsent() {
+func (m *Part) sendUnsent() {
 	if m.unsent == 0 || m.unsentOut || m.jobUnderWay() != "" {
 		return
 	}
@@ -632,7 +600,7 @@ func (m *Module) sendUnsent() {
 		return
 	}
 	m.unsent, m.unsentOut = m.unsent-1, true
-	m.c.Log().Info("selfupdate.convert", "a switch that no one drives is sent to the keeper", "version", j.To, "switch", j.ID)
+	m.c.Log().Info("nestbox.convert", "a switch that no one drives is sent to the keeper", "version", j.To, "switch", j.ID)
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeSwitch, CID: j.ID, Journal: m.c.Layout().SwitchJournal()}, func(a ipc.Message) {
 		m.unsentOut = false
 		if a.Code == switchlog.CodeRunning && m.unsent > 0 {
@@ -647,7 +615,7 @@ func (m *Module) sendUnsent() {
 
 // cancelRun ends the update that was asked for while nothing was stopped for
 // it.
-func (m *Module) cancelRun(call *core.Call) {
+func (m *Part) cancelRun(call *core.Call) {
 	r := m.run
 	if r == nil || r.p.Begun || r.p.State != runChecking && r.p.State != runGoing {
 		call.Reply(CancelReply{})
@@ -659,7 +627,7 @@ func (m *Module) cancelRun(call *core.Call) {
 }
 
 // abandonCheck has the check that only the run waits for count for nothing.
-func (m *Module) abandonCheck() {
+func (m *Part) abandonCheck() {
 	r := m.checkingRun()
 	if r == nil {
 		return

@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/ipc"
 	"nestbox/internal/versions/choice"
+	"nestbox/internal/versions/items"
 )
 
 func TestARetriedBadVersionThatFailsAgainIsListedBadAgainAndNotAskedForByItself(t *testing.T) {
@@ -37,8 +38,8 @@ func TestARetriedBadVersionThatFailsAgainIsListedBadAgainAndNotAskedForByItself(
 }
 
 func TestWhatTheReleaseSignatureReliesOnIsADeclaredLimit(t *testing.T) {
-	d := decl.New(Name)
-	(&Module{}).Declare(d)
+	d := decl.New(items.Module)
+	(&Part{}).Declare(d)
 	if !slices.ContainsFunc(d.Limits(), func(l decl.Limit) bool { return l.Name == "release_signature_relies_on_repository_host" }) {
 		t.Fatalf("limits %+v", d.Limits())
 	}

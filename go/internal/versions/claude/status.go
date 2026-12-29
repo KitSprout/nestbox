@@ -11,7 +11,7 @@ import (
 const sourceVersions = "Claude Code versions"
 
 // status gives the version fields of the host and of each folder.
-func (m *Module) status(b *statusdoc.Builder) {
+func (m *Part) status(b *statusdoc.Builder) {
 	state, reason := "ok", ""
 	switch {
 	case m.active == "" || belowMinimum(m.active):
@@ -37,7 +37,7 @@ func (m *Module) status(b *statusdoc.Builder) {
 
 // updateState is host.claude_update: the update mode and checks, the
 // version being rolled out and its stage (empty with none).
-func (m *Module) updateState() map[string]any {
+func (m *Part) updateState() map[string]any {
 	upd := m.checkSummary()
 	upd["waiting"], upd["rollout"] = "", ""
 	if !m.ro.Over() {

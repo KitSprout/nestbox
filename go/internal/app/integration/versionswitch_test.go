@@ -202,7 +202,7 @@ func (o *older) startedOnceOn(v string) {
 	}
 	for f := range o.pids {
 		if !slices.Equal(runs[f], []string{v}) {
-			o.t.Errorf("the service of %s was started with %q, want once with %s\n%s", f, runs[f], v, o.logLines("switch.", "keeper.", "service.start", "selfupdate"))
+			o.t.Errorf("the service of %s was started with %q, want once with %s\n%s", f, runs[f], v, o.logLines("switch.", "keeper.", "service.start", "nestbox."))
 		}
 	}
 	o.look()
@@ -232,7 +232,7 @@ func (o *older) onlineOn(v string) {
 		}
 		return true
 	}) {
-		o.t.Fatalf("not every service came online on %s: %s\n%s", v, why, o.logLines("switch.", "keeper.", "service.start", "selfupdate"))
+		o.t.Fatalf("not every service came online on %s: %s\n%s", v, why, o.logLines("switch.", "keeper.", "service.start", "nestbox."))
 	}
 }
 
@@ -447,7 +447,7 @@ func (o *older) waitResult(id string) switchlog.Result {
 	o.t.Helper()
 	var j *switchlog.Journal
 	if !eventually(func() bool { j = o.journal(); return j != nil && j.ID == id && j.Result != nil }) {
-		o.t.Fatalf("the switch %s did not end: %+v\n%s\n%s", id, j, o.logLines("switch.", "keeper.", "selfupdate"), o.systemServiceOutput())
+		o.t.Fatalf("the switch %s did not end: %+v\n%s\n%s", id, j, o.logLines("switch.", "keeper.", "nestbox."), o.systemServiceOutput())
 	}
 	return *j.Result
 }

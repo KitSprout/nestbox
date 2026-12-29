@@ -444,8 +444,8 @@ func TestAConversionThatEndsLeavesThisVersionsOwnUpdateAsItWas(t *testing.T) {
 	}
 	left := func(name string, e *env) {
 		t.Helper()
-		if s := e.m.st; s.Forced != "1.0.0" || s.Opts != (coredecl.UpdateArgs{NoTrial: true}) || s.ForcedBy != "" {
-			t.Errorf("%s: %q with %+v, by %q", name, s.Forced, s.Opts, s.ForcedBy)
+		if s := e.m.st; s.Forced != "1.0.0" || s.Opts != (coredecl.UpdateArgs{NoTrial: true}) || s.Standing {
+			t.Errorf("%s: %q with %+v, standing %v", name, s.Forced, s.Opts, s.Standing)
 		}
 	}
 	e := begin()
