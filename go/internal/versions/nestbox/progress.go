@@ -53,6 +53,7 @@ type Progress struct {
 	Outcome string `json:"outcome"`
 	Code    string `json:"code"`
 	Error   string `json:"error"`
+	Stage   string `json:"stage"` // of the switch, in which it failed; "" before the first
 	// ClaudeChecking: Claude Code is still being checked, or a version of it fetched.
 	ClaudeChecking bool `json:"claude_checking"`
 }

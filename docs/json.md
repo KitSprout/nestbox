@@ -1330,7 +1330,7 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 
 Check for updates of Claude Code and nestbox and install them now.
 
-It is given once the update has ended, or the command before it, also with exit code 1. An object with `error` stands for an update that nestbox did not begin.
+It is given once the update has ended, or the command before it, also where the exit code is not 0. An object with `error` stands for a request that nestbox did not take.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
@@ -1338,15 +1338,15 @@ It is given once the update has ended, or the command before it, also with exit 
 | `host` | text | by default | this host's name |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
 | `message` | text | by default | the result as a person reads it |
-| `outcome` | text | by default | done (the new version runs), up_to_date, returned (the version before runs again), failed (nothing was changed), started (the command ended before the update, which goes on), or not_checked |
+| `outcome` | text | by default | done (the new version runs), up_to_date, returned (the version before runs again), failed (nothing was changed), started (the command ended before the update, which goes on), unknown (the command could not follow it to its end), or not_checked |
 | `from` | text or null | by default | the nestbox that ran before |
 | `to` | text or null | by default | the nestbox it was updated to, or was to be; null when there was none |
-| `stage` | text or null | by default | the stage in which it failed, as nestbox version names it; null when it did not, or before the first one |
-| `code` | text or null | by default | why it failed, as one word, such as no_space, running, check_failed, bad_signature, start_failed or cancelled; null when it did not |
+| `stage` | text or null | by default | the stage in which it failed or was seen last, as nestbox version names it; null when it did not fail, or before the first one |
+| `code` | text or null | by default | why it failed, as one word, such as no_space, running, check_failed, bad_signature, start_failed, unknown_run or cancelled; null when it did not |
 | `detail` | text or null | by default | why it failed, in words |
 | `claude_code` | object | by default | how Claude Code stands by then, which is updated beside it and can go on after the command |
 | `claude_code.from` | text or null | by default | the version in use when the command began |
-| `claude_code.to` | text or null | by default | the version now in use, or on its way; null when it is the same one |
+| `claude_code.to` | text or null | by default | the version now in use, or the one a switch under way goes to; null when it is the same one |
 | `claude_code.outcome` | text or null | by default | done, or the outcome that nestbox version gives; null when it is not known |
 | `extensions` | list | by default | the installed extensions that do not run on the new nestbox |
 | `extensions[].name` | text | by default | its name |

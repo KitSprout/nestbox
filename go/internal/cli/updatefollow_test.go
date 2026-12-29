@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -203,13 +204,13 @@ func TestUpdateRunFollowsAnUpdateToItsEnd(t *testing.T) {
 	res, _ := o.run(t)
 	want := said + "Downloading nestbox 0.5.0...\nChecking this host for nestbox 0.5.0...\nWaiting for the backup to end.\n" +
 		"Working now and interrupted by the update: web.\nStarting the warden of nestbox 0.5.0...\nTrying nestbox 0.5.0 in one folder first...\n" +
-		"Changing to nestbox 0.5.0; all services restart...\nStarting nestbox 0.5.0...\n" + upToDate + "nestbox is updated from 0.4.1 to 0.5.0.\n"
+		"Changing to nestbox 0.5.0; all services restart...\nStarting nestbox 0.5.0...\nnestbox is updated from 0.4.1 to 0.5.0.\n" + upToDate
 	for _, l := range strings.SplitAfter(want, "\n") {
 		if strings.Count(res.out, l) != 1 && l != "" {
 			t.Errorf("%q is there %d times", l, strings.Count(res.out, l))
 		}
 	}
-	if res.code != 0 || !strings.HasSuffix(res.out, "nestbox is updated from 0.4.1 to 0.5.0.\n") || res.err != "" {
+	if res.code != 0 || !strings.HasSuffix(res.out, "nestbox is updated from 0.4.1 to 0.5.0.\n"+upToDate) || res.err != "" {
 		t.Errorf("%+v", res)
 	}
 
@@ -237,7 +238,7 @@ func TestUpdateRunEndsWithWhatAConversionCouldNotKeep(t *testing.T) {
 		},
 	}
 	res, _ := o.run(t)
-	if res.code != 0 || !strings.HasSuffix(res.out, "nestbox is updated from 0.4.1 to 0.5.0.\nA rule names a former tool.\n") ||
+	if res.code != 0 || !strings.HasSuffix(res.out, "nestbox is updated from 0.4.1 to 0.5.0.\nA rule names a former tool.\n"+upToDate) ||
 		!strings.Contains(res.out, "Copying the stored data before nestbox 0.5.0 converts it...\nConverting the stored data for nestbox 0.5.0...\n") {
 		t.Errorf("%+v", res)
 	}
@@ -294,7 +295,7 @@ func TestUpdateRunSaysThatThereIsNothingNewer(t *testing.T) {
 	none := `{"seq":2,"state":"none","claude_checking":%v}`
 	o := runOf{alone: true, steps: []func() (api.Response, error){is(checking), is(fmt.Sprintf(none, true)), is(fmt.Sprintf(none, true)), is(fmt.Sprintf(none, false))}}
 	res, u := o.run(t)
-	if res.code != 0 || res.out != said+upToDate+"nestbox 0.4.1 is up to date.\n" || res.err != "" || u.next != 4 {
+	if res.code != 0 || res.out != said+"nestbox 0.4.1 is up to date.\n"+upToDate || res.err != "" || u.next != 4 {
 		t.Errorf("%+v after %d requests", res, u.next)
 	}
 	o.args = []string{"--json"}
@@ -309,6 +310,11 @@ func TestUpdateRunSaysThatThereIsNothingNewer(t *testing.T) {
 		})}}
 	if res, _ = o.run(t); res.code != 0 || res.err != "" || res.out != "nestbox is not checked (this build has no release key).\n" {
 		t.Errorf("a build that does not check: %+v", res)
+	}
+	o.args = []string{"--json"}
+	res, _ = o.run(t)
+	if u := answerOf(t, res); res.code != 0 || u.Outcome != "not_checked" || u.Code != "" || u.Message != "nestbox is not checked (this build has no release key)." {
+		t.Errorf("a build that does not check, as JSON: %+v", u)
 	}
 }
 
@@ -328,7 +334,10 @@ func TestUpdateRunSaysHowClaudeCodeStands(t *testing.T) {
 			api.ClaudeResult{From: "2.1.358", Outcome: "check_failed"}, 1},
 		"refused": {func(v *api.VersionForm) {
 			v.ClaudeCode.Outcome, v.ClaudeCode.Reason, v.ClaudeCode.Available = api.OutcomeRefused, "bad_signature", "2.1.400"
-		}, "2.1.358", "Claude Code 2.1.358: 2.1.400 refused: its signature is wrong.", api.ClaudeResult{From: "2.1.358", To: "2.1.400", Outcome: "refused"}, 1},
+		}, "2.1.358", "Claude Code 2.1.358: 2.1.400 refused: its signature is wrong.", api.ClaudeResult{From: "2.1.358", Outcome: "refused"}, 1},
+		"below the user's own minimum": {func(v *api.VersionForm) {
+			v.ClaudeCode.Outcome, v.ClaudeCode.Reason, v.ClaudeCode.Available = api.OutcomeRefused, api.ReasonBelowMinimum, "2.1.400"
+		}, "2.1.358", "Claude Code 2.1.358: 2.1.400 refused: below the minimum version in Claude Code's settings.", api.ClaudeResult{From: "2.1.358", Outcome: "refused"}, 0},
 	} {
 		o := runOf{steps: []func() (api.Response, error){is(`{"seq":2,"state":"none"}`)}, versions: []api.VersionForm{versionsAt("0.4.1", "2.1.358", nil), versionsAt("0.4.1", c.now, c.change)}}
 		res, _ := o.run(t)
@@ -337,7 +346,7 @@ func TestUpdateRunSaysHowClaudeCodeStands(t *testing.T) {
 		}
 		o.args = []string{"--json"}
 		res, _ = o.run(t)
-		if u := answerOf(t, res); res.code != c.code || u.ClaudeCode != c.result || u.Outcome != "up_to_date" {
+		if u := answerOf(t, res); res.code != c.code || u.ClaudeCode != c.result || u.Outcome != "up_to_date" || u.Code != "" || !strings.HasPrefix(u.Message, "nestbox 0.4.1 is up to date.") || (c.code != 0) != strings.HasSuffix(u.Message, c.text) {
 			t.Errorf("%s, as JSON: %+v", name, u)
 		}
 	}
@@ -383,7 +392,7 @@ func TestCtrlCCancelsTheUpdateUntilTheSwitchBegins(t *testing.T) {
 		}
 		o.args = []string{"--json"}
 		res, _ = o.run(t)
-		if a := answerOf(t, res); res.code != 1 || a.Outcome != "failed" || a.Code != "cancelled" || a.To != "0.5.0" || a.Message != strings.TrimSpace(want) {
+		if a := answerOf(t, res); res.code != 1 || a.Outcome != "failed" || a.Code != "cancelled" || a.To != "0.5.0" || a.Message != strings.TrimSpace(want) || a.ClaudeCode.From != "2.1.358" {
 			t.Errorf("as JSON: %+v, %+v", a, res)
 		}
 	}
@@ -411,7 +420,7 @@ func TestCtrlCCancelsTheUpdateUntilTheSwitchBegins(t *testing.T) {
 
 // During the switch Ctrl+C ends the command alone.
 func TestCtrlCDuringTheSwitchEndsTheCommandAlone(t *testing.T) {
-	for sig, want := range map[os.Signal]string{os.Interrupt: goesOnBy, syscall.SIGHUP: ""} {
+	for sig, want := range map[os.Signal]string{os.Interrupt: goesOnBy, syscall.SIGHUP: goesOnBy} {
 		w := newWarden(t)
 		sigs := make(chan os.Signal, 1)
 		u := &updates{warden: w, now: nowAnswer, versions: []api.VersionForm{versionsAt("0.4.1", "2.1.358", nil)}, steps: []func() (api.Response, error){is(`{"seq":3,"state":"going","to":"0.5.0","switch":"sw-2","begun":true}`), func() (api.Response, error) {
@@ -424,7 +433,7 @@ func TestCtrlCDuringTheSwitchEndsTheCommandAlone(t *testing.T) {
 		code := Run(console.Env{Decls: w.h.W.Declarations(), Client: u, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Terminal: true,
 			Zone: time.UTC, Clock: clk, Layout: w.h.Layout, Signals: func() (<-chan os.Signal, func()) { return sigs, func() {} }}, []string{"update", "run"})
 		stop()
-		if code != 0 || !strings.HasSuffix(out.String(), want) || want == "" && strings.Contains(out.String(), "without this command") || u.cancels != 0 {
+		if code != 0 || !strings.HasSuffix(out.String(), want) || u.cancels != 0 {
 			t.Errorf("%v: exit %d, %q, %q", sig, code, out.String(), errOut.String())
 		}
 	}
@@ -457,7 +466,7 @@ func TestTheJournalSaysHowItEndedWhereTheWardenEndedFirst(t *testing.T) {
 	done := withEnd(switchAt(switchlog.KindConversion, "backup", "start"), switchlog.OutcomeDone, "", "")
 	for name, first := range map[string]string{"named": going, "not named": `{"seq":3,"state":"going","to":"0.5.0","begun":true}`} {
 		res, _ := runOf{alone: true, steps: []func() (api.Response, error){is(first), gone}, journal: writes(t, map[int]*switchlog.Journal{2: done})}.run(t)
-		if res.code != 0 || !strings.HasSuffix(res.out, "nestbox is updated from 0.4.1 to 0.5.0.\n") {
+		if res.code != 0 || !strings.Contains(res.out, "nestbox is updated from 0.4.1 to 0.5.0.\n") {
 			t.Errorf("%s: %+v", name, res)
 		}
 	}
@@ -492,5 +501,117 @@ func TestAnUpdateWhoseEndCannotBeTold(t *testing.T) {
 		if res.code != 1 || res.err != "error: "+c.want+"\n" {
 			t.Errorf("%s: %+v", name, res)
 		}
+	}
+	// As JSON such an end is not one where nothing was changed.
+	res, _ := runOf{alone: true, args: []string{"--json"}, steps: []func() (api.Response, error){is(started)}, journal: writes(t, map[int]*switchlog.Journal{1: undriven})}.run(t)
+	if u := answerOf(t, res); res.code != 1 || u.Outcome != "unknown" || u.Code != "unknown_run" || u.Stage != "warden" {
+		t.Errorf("as JSON: %+v", u)
+	}
+	// Nor where the warden is away for good before the switch.
+	res, _ = runOf{args: []string{"--json"}, steps: []func() (api.Response, error){is(going), gone}}.run(t)
+	if u := answerOf(t, res); res.code != api.ExitWardenDown || u.Outcome != "unknown" || u.To != "0.5.0" {
+		t.Errorf("with no warden, as JSON: %+v", u)
+	}
+}
+
+// The result of nestbox is said before Claude Code is waited for, which the command then
+// says; a warden that does not come back is not waited for as long.
+func TestTheResultComesBeforeTheWaitForClaudeCode(t *testing.T) {
+	const waits = "Waiting for the check of Claude Code, or the download of a new one.\n"
+	failed := is(`{"seq":2,"state":"ended","to":"0.5.0","outcome":"failed","code":"no_space","stage":"fetch","error":"It is full.","claude_checking":true}`)
+	steps := []func() (api.Response, error){failed}
+	for range 30 {
+		steps = append(steps, failed)
+	}
+	res, u := runOf{alone: true, steps: append(steps, is(`{"state":"none"}`)), args: []string{"--json"}}.run(t)
+	if at, after := strings.Index(res.err, "it is full"), strings.Index(res.err, waits); at < 0 || after < at || strings.Count(res.err, waits) != 1 || u.next < 30 {
+		t.Errorf("%+v after %d requests", res, u.next)
+	}
+	if a := answerOf(t, res); a.Stage != "fetch" || a.Code != "no_space" || a.Message != "It is full." {
+		t.Errorf("%+v", a)
+	}
+	_, u = runOf{alone: true, steps: []func() (api.Response, error){is(`{"seq":2,"state":"none"}`), gone}}.run(t)
+	if u.next > 2+2*int(cancelAway/followAgain) {
+		t.Errorf("a warden that is away was asked %d times", u.next)
+	}
+}
+
+// begin runs the command on a clock that only the test moves; says waits for a line of its
+// output, end for its end.
+func (u *updates) begin(t *testing.T, args ...string) (clk *clocktest.Fake, says func(string), end func() result) {
+	t.Helper()
+	clk = clocktest.New(time.Unix(1_800_000_000, 0))
+	u.now, u.versions = nowAnswer, []api.VersionForm{versionsAt("0.4.1", "2.1.358", nil)}
+	var out, errOut safeBuffer
+	ended := make(chan int, 1)
+	go func() {
+		ended <- Run(console.Env{Decls: u.h.W.Declarations(), Client: u, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Terminal: true,
+			Zone: time.UTC, Clock: clk, Layout: u.h.Layout, Signals: func() (<-chan os.Signal, func()) { return nil, func() {} }}, append([]string{"update", "run"}, args...))
+	}()
+	says = func(line string) {
+		for !strings.Contains(out.String(), line) {
+			runtime.Gosched()
+		}
+	}
+	return clk, says, func() result {
+		t.Helper()
+		code := clocktest.Receive(t, "the end", ended)
+		return result{code, out.String(), errOut.String()}
+	}
+}
+
+// What the warden said last before the keeper ended it is still told, and what the journal
+// has of the extensions counts.
+func TestTheLastWordsOfTheWardenAreTold(t *testing.T) {
+	done := withEnd(switchAt(switchlog.KindRolling, rolling...), switchlog.OutcomeDone, "", "")
+	done.Extensions = []switchlog.Extension{{Name: "notes", Version: "1.2.0", Problems: []string{"p"}}}
+	u := &updates{warden: newWarden(t)}
+	asked, release := make(chan struct{}), make(chan struct{})
+	u.steps = []func() (api.Response, error){is(going), func() (api.Response, error) {
+		writes(t, map[int]*switchlog.Journal{1: done})(u.h.Layout, 1)
+		close(asked)
+		<-release
+		return is(`{"seq":3,"state":"going","to":"0.5.0","switch":"sw-2","begun":true,"lines":["Working now and interrupted by the update: web."]}`)()
+	}, is(`{}`)}
+	clk, _, end := u.begin(t, "--json")
+	clocktest.Receive(t, "the request", asked)
+	clk.BlockUntil(1)
+	clk.Advance(followPoll) // the journal is seen
+	clk.BlockUntil(1)
+	close(release)
+	res := end()
+	if a := answerOf(t, res); a.Outcome != "done" || len(a.Extensions) != 1 || !strings.Contains(res.err, "interrupted by the update: web.") {
+		t.Errorf("%+v, %+v", a, res)
+	}
+}
+
+// Of an update by itself that had gone some way before it was asked for only what follows
+// is said, and that every service moves; the journal of an earlier try is not taken for it.
+func TestUpdateRunJoinsAnUpdateByItself(t *testing.T) {
+	by := switchAt(switchlog.KindRolling, rolling[:4]...)
+	by.Caller = switchlog.CallerAutomatic
+	u := &updates{warden: newWarden(t)}
+	u.steps = []func() (api.Response, error){func() (api.Response, error) {
+		writes(t, map[int]*switchlog.Journal{1: by})(u.h.Layout, 1)
+		return is(started)()
+	}, is(`{}`)}
+	clk, says, end := u.begin(t)
+	says("Restarting the services") // the switch is followed from here on
+	clk.BlockUntil(1)
+	writes(t, map[int]*switchlog.Journal{1: withEnd(switchAt(switchlog.KindRolling, rolling...), switchlog.OutcomeDone, "", "")})(u.h.Layout, 1)
+	clk.Advance(followPoll)
+	res := end()
+	if want := said + "Restarting the services on nestbox 0.5.0...\nChanging to nestbox 0.5.0; all services restart...\nStarting nestbox 0.5.0...\nnestbox is updated from 0.4.1 to 0.5.0.\n" + upToDate; res.out != want {
+		t.Errorf("said\n%s\nwant\n%s", res.out, want)
+	}
+
+	earlier := func(l layout.Layout) {
+		j := withEnd(switchAt(switchlog.KindRolling, rolling...), switchlog.OutcomeReturned, switchlog.CodeStartFailed, "")
+		j.ID = "sw-1"
+		writes(t, map[int]*switchlog.Journal{1: j})(l, 1)
+	}
+	res, _ = runOf{before: earlier, steps: []func() (api.Response, error){is(going), is(going), gone, gone, is(`{"seq":3,"state":"ended","to":"0.5.0","outcome":"failed","code":"no_space","error":"It is full."}`)}}.run(t)
+	if res.err != "error: it is full\n" {
+		t.Errorf("beside the journal of an earlier try: %+v", res)
 	}
 }

@@ -1400,7 +1400,7 @@ $ nestbox update
 
 Check for updates of Claude Code and nestbox and install them now. The Claude Code update mode is the setting update.claude (nestbox settings set update.claude auto|off).
 
-The command follows the update to its end: it says each stage of a new nestbox as it begins and then the result, or that there is no newer one, and how Claude Code stands. Its exit code is 0 when the update is done or nothing was new, and 1 when it failed, went back or a check failed; an event then says why. A new nestbox is switched to at once: one folder tries it first, then every service restarts together, that of the folder that asked last, and turns in progress are interrupted. An update that waits for idle folders is finished at once.
+The command follows the update to its end: it says each stage of a new nestbox as it begins and then the result, or that there is no newer one, and how Claude Code stands. Its exit code is 0 when the update is done or nothing was new, and 1 when it failed, went back, was cancelled or a check failed; a release that was refused and a switch that failed are recorded as events too. A new nestbox is switched to at once: one folder tries it first, then every service restarts together, that of the folder that asked last, and turns in progress are interrupted. An update that waits for idle folders is finished at once.
 
 A new Claude Code is tried on one folder first, and every other service moves to it once it is idle, or at once, one at a time, with `--now` or when `update.restart` is now; the command does not wait for that, and `nestbox version` shows it. While a login is renewed, a backup made or the usage read, the update moves no service but one that goes back from a version that failed.
 

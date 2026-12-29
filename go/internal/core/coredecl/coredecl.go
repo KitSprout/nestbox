@@ -307,7 +307,7 @@ var commands = []decl.Command{
 		Synopsis: "nestbox update", Kind: decl.CommandQuery, Op: OpUpdate, Group: "update",
 		Render: renderJSON, Help: "Show the versions, the channel and the update state of Claude Code and nestbox."},
 	{Name: "update run", JSON: api.UpdateResult{}, Schema: 2, TextOfReply: true, NoFields: true,
-		JSONNote: "It is given once the update has ended, or the command before it, also with exit code 1. An object with `error` stands for an update that nestbox did not begin.",
+		JSONNote: "It is given once the update has ended, or the command before it, also where the exit code is not 0. An object with `error` stands for a request that nestbox did not take.",
 		Brief:    "check and update Claude Code and nestbox now",
 		Examples: []decl.Example{
 			{Line: "nestbox update run", Doc: "Check both programs now instead of waiting for the next check."},
@@ -315,9 +315,10 @@ var commands = []decl.Command{
 		},
 		Details: "The command follows the update to its end: it says each stage of a new nestbox as it begins and then the result, or " +
 			"that there is no newer one, and how Claude Code stands. Its exit code is 0 when the update is done or nothing was " +
-			"new, and 1 when it failed, went back or a check failed; an event then says why. A new nestbox is switched to at " +
-			"once: one folder tries it first, then every service restarts together, that of the folder that asked last, and " +
-			"turns in progress are interrupted. An update that waits for idle folders is finished at once.\n\n" +
+			"new, and 1 when it failed, went back, was cancelled or a check failed; a release that was refused and a switch that " +
+			"failed are recorded as events too. A new nestbox is switched to at once: one folder tries it first, then every " +
+			"service restarts together, that of the folder that asked last, and turns in progress are interrupted. An update " +
+			"that waits for idle folders is finished at once.\n\n" +
 			"A new Claude Code is tried on one folder first, and every other service moves to it once it is idle, or at once, " +
 			"one at a time, with `--now` or when `update.restart` is now; the command does not wait for that, and `nestbox " +
 			"version` shows it. While a login is renewed, a backup made or the usage read, the update moves no service but one " +

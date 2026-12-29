@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -59,12 +60,14 @@ type updateProgress struct {
 	Outcome        string                `json:"outcome"`
 	Code           string                `json:"code"`
 	Error          string                `json:"error"`
+	Stage          string                `json:"stage"`
 	ClaudeChecking bool                  `json:"claude_checking"`
 }
 
 // How the update ended, beside the outcomes of a switch.
 const (
 	updateStarted = "started" // the command ended first
+	updateUnknown = "unknown" // what became of it cannot be told
 
 	codeNotCancelled = "not_cancelled" // no warden took the cancel
 	codeRestarted    = "restarted"     // the update ended with the warden
@@ -80,6 +83,9 @@ type updateFollower struct {
 	told   []string        // the lines printed; a warden started again tells some again
 	before string          // the id of the journal there was before
 	was    api.VersionForm // the versions before
+	first  string          // the line that says what is checked
+	seen   bool            // the journal of the switch was read
+	said   map[string]bool // the stages that were said, or were over before
 	result api.UpdateResult
 }
 
@@ -110,10 +116,14 @@ func updateRun(r *console.Run, c console.Command, p console.Parsed) int {
 	if err := c.Render(resp.Data, line); err != nil {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The reply could not be read: " + err.Error() + "."})
 	}
-	r.Say("%s", strings.TrimSpace(said.String()))
+	f.first = strings.TrimSpace(said.String())
+	r.Say("%s", f.first)
 	r.Hear()
 	if n := f.was.Nestbox; n != nil {
 		f.result.From = n.Version
+	}
+	if c := f.was.ClaudeCode; c != nil {
+		f.result.ClaudeCode.From = c.Version
 	}
 	return f.prepared()
 }
@@ -176,14 +186,18 @@ func (f *updateFollower) prepared() int {
 					since = now
 				}
 				if !f.takenOver() && now.Sub(since) >= f.scaled(followAway) {
-					return f.r.CallFailed(a.err)
+					return f.unanswered(a.err)
 				}
 				f.waits(since)
 				got = f.follows(-1, followAgain)
 			case !a.resp.OK && a.resp.Error != nil && a.resp.Error.Code == api.CodeUnknownOp:
-				return f.end(updateStarted, "", "The update goes on without this command.", api.ExitOK) // a warden that knows no following
+				return f.goesOn() // a warden that knows no following
 			case !a.resp.OK:
-				return f.r.Refused(a.resp)
+				var why error
+				if a.resp.Error != nil {
+					why = a.resp.Error
+				}
+				return f.unanswered(why)
 			default:
 				since = time.Time{}
 				if code, over := f.see(a.resp); over {
@@ -203,6 +217,20 @@ func (f *updateFollower) prepared() int {
 		}
 		f.stages(j)
 	}
+}
+
+// unanswered ends the command where the warden says no more of the update.
+func (f *updateFollower) unanswered(err error) int {
+	code, exit, why := api.CodeInternal, api.ExitError, "nestbox gave no answer"
+	if err != nil {
+		why = err.Error()
+	}
+	var e *api.Error
+	if errors.As(err, &e) && e != nil {
+		code, exit = e.Code, max(e.Exit, api.ExitError)
+	}
+	f.result.Outcome = updateUnknown
+	return f.finish(code, strings.TrimSuffix(why, ".")+".", exit)
 }
 
 // lastWords prints what the warden still says of the update that the keeper has by now.
@@ -268,7 +296,7 @@ func (f *updateFollower) see(resp api.Response) (code int, over bool) {
 	case switchlog.CodeCancelled:
 		return f.cancelled(), true
 	}
-	return f.failed("", p.Code, p.Error), true
+	return f.failed(p.Stage, p.Code, p.Error), true
 }
 
 // switched follows the switch by its journal alone until it has ended.
@@ -282,7 +310,7 @@ func (f *updateFollower) switched() int {
 		switch {
 		case err != nil || j == nil:
 			if now.Sub(seen) >= f.scaled(followAway) {
-				return f.failed("", codeUnknownEnd, "What became of the update cannot be read; 'nestbox version' shows which version runs.")
+				return f.lost("", "What became of the update cannot be read; 'nestbox version' shows which version runs.")
 			}
 		case j.ID != f.p.Switch:
 			return f.replaced(j)
@@ -298,19 +326,16 @@ func (f *updateFollower) switched() int {
 			}
 			switch {
 			case over:
-				return f.failed(j.Stage, codeUnknownEnd, fmt.Sprintf("The update does not end: %s has taken %s by now (%s). 'nestbox version' shows how it stands.", stages.Does(j.Stage), textfmt.Span(limit), j.Stage))
+				return f.lost(j.Stage, fmt.Sprintf("The update does not end: %s has taken %s by now (%s). 'nestbox version' shows how it stands.", stages.Does(j.Stage), textfmt.Span(limit), j.Stage))
 			case now.Sub(driven) >= f.scaled(followAway):
-				return f.failed(j.Stage, codeUnknownEnd, "The update to nestbox "+j.To+" stands still ("+j.Stage+")"+j.ToSettle()+".")
+				return f.lost(j.Stage, "The update to nestbox "+j.To+" stands still ("+j.Stage+")"+j.ToSettle()+".")
 			}
 		}
 		poll := env.Clock.NewTimer(f.scaled(followPoll))
 		select {
 		case <-poll.C():
-		case s := <-f.r.Sig:
+		case <-f.r.Sig:
 			poll.Stop()
-			if s == syscall.SIGHUP {
-				return api.ExitOK
-			}
 			return f.goesOn()
 		}
 	}
@@ -324,25 +349,32 @@ func (f *updateFollower) replaced(j *switchlog.Journal) int {
 	case a := <-f.follows(-1, 0):
 		var p updateProgress
 		if a.err == nil && a.resp.OK && a.resp.DecodeData(&p) == nil && p.State == "ended" && p.Outcome == switchlog.OutcomeFailed {
-			return f.failed("", p.Code, p.Error)
+			return f.failed(p.Stage, p.Code, p.Error)
 		}
-	case s := <-f.r.Sig:
-		if s == syscall.SIGHUP {
-			return api.ExitOK
-		}
+	case <-f.r.Sig:
+		return f.goesOn()
 	}
-	return f.failed("", codeUnknownEnd, "Another switch, to nestbox "+j.To+", took the place of the update; 'nestbox version' shows how it stands.")
+	return f.lost("", "Another switch, to nestbox "+j.To+", took the place of the update; 'nestbox version' shows how it stands.")
 }
 
 // stages says each stage of the switch that has begun, once, and the job it waits for.
 func (f *updateFollower) stages(j *switchlog.Journal) {
 	f.p.To = j.To
+	automatic := j.Caller == switchlog.CallerAutomatic
+	joined := !f.seen && automatic // one by itself, which had gone that far before it was asked for
+	f.seen = true
 	for _, s := range stages.InOrder {
-		if _, begun := j.Since[s]; !begun {
+		if _, begun := j.Since[s]; !begun || f.said[s] {
+			continue
+		}
+		if f.said == nil {
+			f.said = map[string]bool{}
+		}
+		if f.said[s] = true; joined && s != j.Stage {
 			continue
 		}
 		text := stages.UpdateBegins[s]
-		if text == "" {
+		if text == "" || automatic && s == switchlog.StageServices { // which brings all of them over
 			text = stages.Begins[s]
 		}
 		f.tell(fmt.Sprintf(text, j.To))
@@ -388,7 +420,8 @@ func (f *updateFollower) nothingNew() int {
 	case !answered || n == nil:
 		return f.end(api.OutcomeUpToDate, "", "There is no newer nestbox.", api.ExitOK)
 	case n.Outcome == api.OutcomeNotChecked: // the first line said why
-		return f.end(n.Outcome, n.Reason, "", api.ExitOK)
+		f.result.Message = f.first
+		return f.end(n.Outcome, "", "", api.ExitOK)
 	}
 	return f.end(api.OutcomeUpToDate, "", standsText("nestbox", n.Version, n.KindVersions), api.ExitOK)
 }
@@ -417,7 +450,7 @@ func (f *updateFollower) checks(key string) bool {
 // It is not over where the update turns out to have ended otherwise.
 func (f *updateFollower) interrupted(sig os.Signal) (code int, over bool) {
 	if sig == syscall.SIGHUP {
-		return api.ExitOK, true
+		return f.goesOn(), true
 	}
 	if !f.p.Begun {
 		cancelled, reached := f.cancel()
@@ -425,8 +458,8 @@ func (f *updateFollower) interrupted(sig os.Signal) (code int, over bool) {
 		case !reached && f.takenOver():
 			return f.goesOn(), true
 		case !reached:
-			f.result.Outcome = updateStarted
-			return f.finish("", codeNotCancelled, "The update could not be cancelled; it may go on.", api.ExitError), true
+			f.result.Outcome = updateUnknown
+			return f.finish(codeNotCancelled, "The update could not be cancelled; it may go on.", api.ExitError), true
 		case cancelled:
 			return f.cancelled(), true
 		}
@@ -495,11 +528,12 @@ func (f *updateFollower) cancelled() int {
 		said += " A new Claude Code is still taken."
 	}
 	f.result.Outcome = switchlog.OutcomeFailed
-	return f.finish("", switchlog.CodeCancelled, said, api.ExitError)
+	return f.finish(switchlog.CodeCancelled, said, api.ExitError)
 }
 
 func (f *updateFollower) goesOn() int {
-	return f.finish(updateStarted, "", "The update goes on without this command.", api.ExitOK)
+	f.result.Outcome = updateStarted
+	return f.finish("", "The update goes on without this command.", api.ExitOK)
 }
 
 // tell prints a line of the update once.
@@ -549,30 +583,59 @@ func (f *updateFollower) failed(stage, code, why string) int {
 	if f.result.Detail == "" {
 		f.result.Detail = strings.TrimSuffix(why, ".")
 	}
-	return f.end("", code, why, api.ExitError)
+	return f.end(f.result.Outcome, code, why, api.ExitError)
 }
 
-// end ends the command once it is known how Claude Code stands as well.
+// lost ends the command where it cannot be told what became of the update.
+func (f *updateFollower) lost(stage, why string) int {
+	f.result.Outcome = updateUnknown
+	return f.failed(stage, codeUnknownEnd, why)
+}
+
+// end says the result, then how Claude Code stands, and ends the command.
 func (f *updateFollower) end(outcome, code, message string, exit int) int {
-	failure := f.claude()
-	if failure != "" && exit == api.ExitOK { // that of nestbox comes first
-		if message != "" {
-			f.r.Say("%s", message)
-		}
-		message, exit = failure, api.ExitError
-	} else if failure != "" {
-		f.r.Say("%s", failure)
+	f.result.Outcome = outcome
+	f.says(code, message, exit)
+	for _, n := range f.result.Notes {
+		f.r.Say("%s", n)
 	}
-	return f.finish(outcome, code, message, exit)
+	if failure := f.claude(); failure != "" {
+		f.says("", failure, api.ExitError)
+		exit = api.ExitError
+	}
+	return f.answer(exit)
+}
+
+// finish says the result and ends the command, without a word of Claude Code.
+func (f *updateFollower) finish(code, message string, exit int) int {
+	f.says(code, message, exit)
+	return f.answer(exit)
+}
+
+// says prints a sentence of the result, that of a failure on standard error, and adds it to
+// the message; code is why nestbox was not updated.
+func (f *updateFollower) says(code, message string, exit int) {
+	if message == "" {
+		return
+	}
+	f.result.Message = strings.TrimSpace(f.result.Message + " " + message)
+	if code != "" {
+		f.result.Code = code
+	}
+	switch {
+	case exit == api.ExitOK || code == switchlog.CodeCancelled:
+		f.r.Say("%s", message)
+	case f.r.JSON:
+		f.r.Errf("%s", strings.TrimSuffix(message, "."))
+	default:
+		f.r.PrintError(&api.Error{Code: orCode(code), Message: message, Exit: exit})
+	}
 }
 
 // claude waits for the check of Claude Code that the command began, says how its versions
 // stand, and gives that back instead where the check failed.
 func (f *updateFollower) claude() (failure string) {
 	c := &f.result.ClaudeCode
-	if f.was.ClaudeCode != nil {
-		c.From = f.was.ClaudeCode.Version
-	}
 	if !f.checks("claude") {
 		return ""
 	}
@@ -584,6 +647,9 @@ func (f *updateFollower) claude() (failure string) {
 			answered = f.r.Env.Clock.Now()
 			if !resp.OK || resp.DecodeData(&p) != nil || !p.ClaudeChecking {
 				break
+			}
+			if answered.Sub(began) >= f.scaled(awayTold) {
+				f.tell("Waiting for the check of Claude Code, or the download of a new one.")
 			}
 		}
 		poll := f.r.Env.Clock.NewTimer(f.scaled(followAgain))
@@ -606,8 +672,6 @@ func (f *updateFollower) claude() (failure string) {
 		c.To = k.Switch.To
 	case c.From != "" && k.Version != c.From:
 		c.To, c.Outcome = k.Version, switchlog.OutcomeDone
-	default:
-		c.To = k.Available
 	}
 	text := standsText("Claude Code", k.Version, k.KindVersions)
 	if k.Outcome == api.OutcomeCheckFailed || k.Outcome == api.OutcomeRefused && k.Reason != api.ReasonBelowMinimum {
@@ -617,40 +681,18 @@ func (f *updateFollower) claude() (failure string) {
 	return ""
 }
 
-// finish prints the result: a line, that of a failure on standard error, or with --json
-// the one object.
-func (f *updateFollower) finish(outcome, code, message string, exit int) int {
+// answer gives, with --json, the one object.
+func (f *updateFollower) answer(exit int) int {
+	if !f.r.JSON {
+		return exit
+	}
 	u := &f.result
-	if outcome != "" {
-		u.Outcome = outcome
-	}
-	u.To, u.Code, u.Message = f.p.To, code, message
-	if u.Message == "" {
-		u.Message = strings.Join(f.told, " ")
-	}
-	u.Extensions = []api.ResultExtension{}
+	u.To, u.Extensions = f.p.To, []api.ResultExtension{}
 	for _, x := range f.p.Extensions {
 		u.Extensions = append(u.Extensions, api.ResultExtension{Name: x.Name, Version: x.Version, Reason: strings.Join(x.Problems, "; ")})
 	}
 	if u.Notes == nil {
 		u.Notes = []string{}
-	}
-	switch {
-	case message == "":
-	case exit != api.ExitOK && code != switchlog.CodeCancelled:
-		if !f.r.JSON {
-			f.r.PrintError(&api.Error{Code: orCode(code), Message: message, Exit: exit})
-		} else {
-			f.r.Errf("%s", strings.TrimSuffix(message, "."))
-		}
-	default:
-		f.r.Say("%s", message)
-	}
-	for _, n := range u.Notes {
-		f.r.Say("%s", n)
-	}
-	if !f.r.JSON {
-		return exit
 	}
 	b, err := json.Marshal(u)
 	if err != nil {

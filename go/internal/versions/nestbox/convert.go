@@ -174,6 +174,9 @@ func (m *Part) tell(line string) {
 func (m *Part) end(outcome, code, text string) {
 	r := m.run
 	r.cancel()
+	if outcome == outcomeFailed && r.p.State == runGoing {
+		r.p.Stage = r.stage()
+	}
 	if r.claudeAsked {
 		r.claudeAsked = false
 		m.claude.WantNone()

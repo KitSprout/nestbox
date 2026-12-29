@@ -106,11 +106,11 @@ func (k *KindVersions) StandingOf(inUse string) Standing {
 // ended.
 type UpdateResult struct {
 	Message    string            `json:"message" doc:"the result as a person reads it"`
-	Outcome    string            `json:"outcome" doc:"done (the new version runs), up_to_date, returned (the version before runs again), failed (nothing was changed), started (the command ended before the update, which goes on), or not_checked"`
+	Outcome    string            `json:"outcome" doc:"done (the new version runs), up_to_date, returned (the version before runs again), failed (nothing was changed), started (the command ended before the update, which goes on), unknown (the command could not follow it to its end), or not_checked"`
 	From       string            `json:"from" doc:"the nestbox that ran before" is:"text or null"`
 	To         string            `json:"to" doc:"the nestbox it was updated to, or was to be; null when there was none" is:"text or null"`
-	Stage      string            `json:"stage" doc:"the stage in which it failed, as nestbox version names it; null when it did not, or before the first one" is:"text or null"`
-	Code       string            `json:"code" doc:"why it failed, as one word, such as no_space, running, check_failed, bad_signature, start_failed or cancelled; null when it did not" is:"text or null"`
+	Stage      string            `json:"stage" doc:"the stage in which it failed or was seen last, as nestbox version names it; null when it did not fail, or before the first one" is:"text or null"`
+	Code       string            `json:"code" doc:"why it failed, as one word, such as no_space, running, check_failed, bad_signature, start_failed, unknown_run or cancelled; null when it did not" is:"text or null"`
 	Detail     string            `json:"detail" doc:"why it failed, in words" is:"text or null"`
 	ClaudeCode ClaudeResult      `json:"claude_code" doc:"how Claude Code stands by then, which is updated beside it and can go on after the command"`
 	Extensions []ResultExtension `json:"extensions" doc:"the installed extensions that do not run on the new nestbox"`
@@ -120,7 +120,7 @@ type UpdateResult struct {
 // ClaudeResult is Claude Code's part of an update asked for.
 type ClaudeResult struct {
 	From    string `json:"from" doc:"the version in use when the command began" is:"text or null"`
-	To      string `json:"to" doc:"the version now in use, or on its way; null when it is the same one" is:"text or null"`
+	To      string `json:"to" doc:"the version now in use, or the one a switch under way goes to; null when it is the same one" is:"text or null"`
 	Outcome string `json:"outcome" doc:"done, or the outcome that nestbox version gives; null when it is not known" is:"text or null"`
 }
 
