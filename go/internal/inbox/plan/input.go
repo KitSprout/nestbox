@@ -195,6 +195,9 @@ type Session struct {
 	Stopped         time.Time // when it stopped running, where it does not
 	Opened          bool      // nestbox opened it for messages
 	Waits           bool      // its hooks told that it waits for the user
+	// Blank says that nestbox opened it for messages of which it was given none, and that the
+	// user never wrote there.
+	Blank bool
 	// OfUser says that its newest turn is one that the user began.
 	OfUser bool
 	// Awaited says that its service was started with it, so that it opens by

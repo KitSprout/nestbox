@@ -192,7 +192,7 @@ func (p *Planner) anew(m Message, d Decision, it items.Item, since time.Time) De
 		d.Next = &Step{Action: At, At: at}
 		return d
 	}
-	d.due = true
+	d.due, d.oneLine = true, it.OneLine || p.in.Folders[d.folder].SenderOnly
 	// What had waited when the item was set goes into one session, as does what
 	// gathers until a time.
 	if it.Way == items.Scheduled || !m.Arrived.After(since) {
@@ -227,7 +227,36 @@ func (p *Planner) open() {
 			continue
 		}
 		at[d.batch] = len(all)
-		all = append(all, Opening{d.folder, []string{m.ID}})
+		all = append(all, Opening{d.folder, []string{m.ID}, d.oneLine})
 	}
 	p.plan.Openings = all[:min(len(all), p.free)]
+}
+
+// stops plans the end of the new sessions that were given nothing: each once its one turn
+// is over for long enough that every hook of it was heard, where nothing is on its way there
+// and Claude Code's own record has it idle.
+func (p *Planner) stops() {
+	busy := map[string]bool{}
+	for _, r := range p.in.Rows {
+		busy[r.Session] = true
+	}
+	for _, m := range p.msgs {
+		busy[m.Session] = true
+	}
+	for a, s := range p.sessions {
+		if !s.Blank || !s.Opened || !s.Open || busy[a] || p.line[a] || len(s.Before) > 0 || s.Turn.Began.IsZero() || s.Turn.Runs() {
+			continue
+		}
+		switch over := s.Turn.Ended.Add(p.in.Waits.Ack); {
+		case over.After(p.in.Now):
+			p.look(over)
+		case p.in.Records == RecordsUnread:
+			p.plan.NeedRecords = true
+		case p.in.Records == RecordsRead && p.status(s) == StatusIdle:
+			p.plan.Stops = append(p.plan.Stops, a)
+		default:
+			p.look(p.in.Now.Add(p.in.Waits.Retry))
+		}
+	}
+	slices.Sort(p.plan.Stops)
 }

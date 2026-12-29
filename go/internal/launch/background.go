@@ -100,6 +100,7 @@ func (m *Module) startSessions() {
 		m.dropFiles(rows)
 	}
 	m.c.Contribute(core.SessionOpener(m.openSession))
+	m.c.On(core.OnNotify(core.NotifySessionBlank, core.Act, m.stopByID))
 	m.readRequests()
 	if len(rows) > 0 {
 		m.bg.timer = m.c.At(m.c.Now(), core.Observe, "launch_sessions", m.lookAtSessions)
@@ -574,6 +575,20 @@ func (m *Module) forgetSession(s *ownSession, err error) {
 	core.Opened(m.c).Gone(s.Opened())
 	m.c.Notify(core.NotifySessionGone, opened.Ended{ID: s.Session, Address: s.Name.Address, Archived: s.Archived})
 	m.c.Log().Info("launch.session", "a session that nestbox opened has ended", "address", s.Name.Address, "session", s.Session, "archived", s.Archived)
+}
+
+// stopByID ends the session of that id, where it is one that nestbox opened.
+func (m *Module) stopByID(data any) {
+	id, _ := data.(string)
+	for _, s := range m.bg.own {
+		if s.Known() && s.Session == id {
+			was := s.Row
+			s.Stop = true // a warden after this one goes on with it
+			m.saveSession(s, was)
+			m.stopSession(s)
+			return
+		}
+	}
 }
 
 // stopSession ends the process of a session.

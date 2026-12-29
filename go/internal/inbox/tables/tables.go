@@ -296,6 +296,12 @@ func SetTold(tx *store.Tx, what, receiver string, at time.Time) error {
 	return err
 }
 
+// DropTold takes back that something was told to a receiver.
+func DropTold(tx *store.Tx, what, receiver string) error {
+	_, err := tx.Exec(`DELETE FROM inbox_told WHERE what = ? AND way = '' AND receiver = ?`, what, receiver)
+	return err
+}
+
 // Told is when something was told last, by its receiver.
 func Told(tx *store.Tx, what string) (map[string]time.Time, error) {
 	rows, err := tx.Query(`SELECT receiver, at FROM inbox_told WHERE what = ? AND way = ''`, what)
