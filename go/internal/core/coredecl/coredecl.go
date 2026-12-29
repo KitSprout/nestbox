@@ -233,7 +233,7 @@ var tools = []decl.Tool{
 
 var commands = []decl.Command{
 	{Name: "changes", JSON: change.ListReply{}, Schema: 3, TextOfReply: true, Answer: change.AnswerList,
-		Verbose: []string{"rows.statement", "rows.old", "rows.new", "rows.revert_of", "rows.reverted_by", "rows.waits_for", "rows.output", "rows.diff"}, Brief: "list changes waiting for your answer",
+		Verbose: []string{"rows.statement", "rows.old", "rows.new", "rows.revert_of", "rows.reverted_by", "rows.waits_for", "rows.output", "rows.diff", "rows.replaces"}, Brief: "list changes waiting for your answer",
 		Examples: []decl.Example{
 			{Line: "nestbox changes", Doc: "List what waits for your answer.", Output: "changes"},
 			{Line: "nestbox changes --all --limit 100", Doc: "List the last 100 changes in every state."},

@@ -292,6 +292,7 @@ The entry's own values: the session from which you set up folders in the Claude 
 | `entry.spawn` | `[defaults]` | `same-dir`, `worktree` or `session` | entry | Cr | The entry's --spawn. |
 | `entry.create_session` | `false` | `true` or `false` | entry | Cr | On: the entry's service opens a session of its own when it starts. Off: the entry starts with none. |
 | `entry.service.extra_flags` | `[]` | a list of texts | entry | Cr | The entry's other start options, as folder.service.extra_flags. |
+| `entry.backup.exclude` | `false` | `true` or `false` | entry | A | As folder.backup.exclude, for the entry. |
 | `entry.sender_only` | `false` | `true` or `false` | entry | A | On: what the entry's subscriptions bring in from other sessions is given as senders and counts; content only when asked. |
 | `entry.peer_messages` | `"request"` | `request` or `data` | entry | A | As folder.peer_messages, for the messages the entry receives. |
 
@@ -349,6 +350,13 @@ See `folder.service.extra_flags`.
 ```console
 # Start the entry's service with one more option.
 $ nestbox settings set entry.service.extra_flags '["--verbose"]'
+```
+
+### `entry.backup.exclude`
+
+```console
+# Leave the entry's sessions out of the backups.
+$ nestbox settings set entry.backup.exclude true
 ```
 
 ### `entry.sender_only`

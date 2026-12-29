@@ -8,8 +8,8 @@
     "to": "顯示備份狀態：目的地、排程、保留期間與上次執行。"
   },
   "backup/details/1": {
-    "en": "A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out.",
-    "to": "備份包含資料夾對話的逐字紀錄和 Claude Code 的記憶檔，不含你的專案檔案。`backup.destination` 指定資料夾後，每天在 `backup.schedule` 的時間執行；主機關機時錯過的會補做。`folder.backup.exclude` 可以把某個資料夾排除在外。"
+    "en": "A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out, `entry.backup.exclude` the entry.",
+    "to": "備份包含資料夾對話的逐字紀錄和 Claude Code 的記憶檔，不含你的專案檔案。`backup.destination` 指定資料夾後，每天在 `backup.schedule` 的時間執行；主機關機時錯過的會補做。`folder.backup.exclude` 可以把某個資料夾排除在外，`entry.backup.exclude` 則排除入口。"
   },
   "backup/details/2": {
     "en": "A run copies what changed and refers to earlier runs for the rest, so leave the run folders to nestbox: it deletes the old ones itself.",
@@ -32,8 +32,8 @@
     "to": "確認後從備份還原一個對話，或用 --folder 還原一個資料夾；擋在原位置的檔案會在檔名後面加上 .pre-restore-<time>，不會被覆寫。"
   },
   "backup restore/details/1": {
-    "en": "The newest intact copy of each file is used, and the question says how many files are written and how many of them replace one. A session in progress is not restored in place; use `--to` for it.",
-    "to": "每個檔案都使用最新的完整備份，確認時會說明要寫入幾個檔案、其中幾個會取代現有檔案。進行中的對話不會還原到原位置，請改用 `--to`。"
+    "en": "The newest intact copy of each file is used, and the question says how many files are written and names those that are replaced, ten of them at most. One that changes before the yes is not written over: nothing is restored then. A session in progress is not restored in place; use `--to` for it.",
+    "to": "每個檔案都使用最新的完整備份，確認時會說明要寫入幾個檔案，並列出會被取代的檔案，最多十個。確認之前又有變動的檔案不會被取代，那時整次還原都不會執行。進行中的對話不會還原到原位置，請改用 `--to`。"
   },
   "backup restore/details/2": {
     "en": "`nestbox changes revert` does not undo a restore; the renamed files are the way back.",

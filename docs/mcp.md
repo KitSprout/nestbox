@@ -58,6 +58,7 @@ Each kind takes these fields in `content`; another field is refused.
 | `folder_state` | `folder`: the folder's short name. `state`: what it becomes (enabled or disabled). `now` (optional): disable it at once, not when it is idle. |
 | `folder_remove` | `folder`: the folder's short name. `now` (optional): remove it at once, not when it is idle. |
 | `folder_expiry` | `folder`: the folder's short name. `at` (optional): when it expires (a time with its zone, or a length from now such as 30d). `action` (optional): what happens then (disable or remove). `cancel` (optional): take the expiry away. Give at with action, or cancel. |
+| `backup_restore` | `session` (optional): the session, by its address or its id. `folder` (optional): the folder whose sessions and memory are restored, by its short name (entry for the entry). `to` (optional): the path it is restored under, not its own place (an absolute path; without it each file goes back to its own place). Give one of session and folder. |
 | `blocked_delete` | `id`: the item, as nestbox blocked lists it. |
 | `inbox_delete` | `id`: the message, as nestbox inbox lists it. |
 

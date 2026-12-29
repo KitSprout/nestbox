@@ -367,6 +367,14 @@
     "en": "The entry's own values: the session from which you set up folders in the Claude app.",
     "to": "入口自己的值；入口是你在 Claude App 裡設定資料夾的對話。"
   },
+  "entry.backup.exclude/doc": {
+    "en": "As folder.backup.exclude, for the entry.",
+    "to": "與 folder.backup.exclude 相同，適用於入口。"
+  },
+  "entry.backup.exclude/examples/1": {
+    "en": "Leave the entry's sessions out of the backups.",
+    "to": "備份時排除入口的對話。"
+  },
   "entry.subscribe/doc": {
     "en": "The entry's subscriptions, as folder.subscribe.",
     "to": "入口的訂閱，寫法與 folder.subscribe 相同。"

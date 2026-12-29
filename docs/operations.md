@@ -106,7 +106,7 @@ What nestbox changes for good is a change of one of these kinds, whoever asks fo
 | `folder_state` | Enables a folder, whose service then starts, or disables it, whose service stops and stays stopped. | `nestbox disable`, `nestbox enable`, a session of the entry | always | the state before |
 | `folder_remove` | Takes a folder off the list; nothing on disk is deleted. | `nestbox remove`, a session of the entry | always | no; `nestbox add <path>` adds it as a new folder |
 | `folder_expiry` | Sets, changes or cancels a folder's expiry. | `nestbox expire`, a session of the entry | always | the expiry before |
-| `backup_restore` | Restores a session or a folder from the backups, to its place or under another path. | `nestbox backup restore` | always | no; a file that was replaced is kept beside the restored one |
+| `backup_restore` | Restores a session or a folder from the backups, to its place or under another path. | `nestbox backup restore`, a session of the entry | always | no; a file that was replaced is kept beside the restored one |
 | `blocked_delete` | Deletes the kept content of one blocked item. | `nestbox blocked delete`, a session of the entry | always | no; the content is gone |
 | `inbox_delete` | Deletes a message from the inbox. | `nestbox inbox delete`, a session of the entry | always | no; the message is gone |
 
