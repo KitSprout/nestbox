@@ -172,6 +172,33 @@ func TestACredentialThatIsGoneOrWrongIsMadeAnewAtTheStart(t *testing.T) {
 	}
 }
 
+// One of an earlier version that has messages, whose file is gone: its row and what it
+// sends by follow the new one. While a command is at work on it, it is left and tried again.
+func TestAnExtensionWithMessagesIsGivenACredentialOnceNoCommandIsAtWorkOnIt(t *testing.T) {
+	t.Parallel()
+	k := &taker{}
+	var release func()
+	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
+		place(t, lay, "chat", strings.Replace(two, "2", "1", 1)+`"chat", "messages": {"send": "s"}}`, extension.Record{Messages: &extension.Sending{Credential: "gone", Folders: []string{"web"}}})
+		var err error
+		if release, err = extension.TryLockExtension(lay, "chat"); err != nil {
+			t.Fatal(err)
+		}
+	}}, extensions.New(), k)
+	w.Settle()
+	if got := extension.Credential(w.Layout, "chat"); got != "" {
+		t.Errorf("made beside a command: %q", got)
+	}
+	release()
+	w.Advance(time.Minute)
+	cred := extension.Credential(w.Layout, "chat")
+	s, ok := core.Extensions(k.c).Sending("chat")
+	r, _ := coretest.ExtensionRow(w.Layout, "chat")
+	if !ok || !s.Holds(cred) || !r.Known(cred) || !r.Messages.Holds(cred) {
+		t.Errorf("%q: sends %v, the row %+v", cred, ok, r.Record.Messages)
+	}
+}
+
 // One that the command line adds has a credential before anything of it is run, whatever
 // it asks for, and one that a change gives none keeps its own.
 func TestAnAddedExtensionHasACredentialAndAChangeLeavesIt(t *testing.T) {
@@ -253,7 +280,7 @@ func TestAnAcknowledgementReachesWhoHandedItOverWithAReasonOfOneLine(t *testing.
 	t.Parallel()
 	w := newAsks(t)
 	cred := extension.Credential(w.Layout, "notes")
-	for _, more := range []string{`"outcome":"done"`, `"outcome":"later","reason":"no route\nmore","colour":"red"`, `"outcome":"failed"`} {
+	for _, more := range []string{`"outcome":"done"`, `"outcome":"later","reason":"no\u001broute\rmore","colour":"red"`, `"outcome":"failed"`} {
 		if _, a := w.ask("notes", cred, `{"protocol":2,"type":"ack","id":"rep-1",`+more+`}`); a.Error != nil {
 			t.Errorf("%s: %+v", more, a.Error)
 		}

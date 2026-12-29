@@ -183,6 +183,32 @@ func TestAWrongCommandLineIsRefusedAsBadArguments(t *testing.T) {
 	}
 }
 
+func TestARequestThatThisVersionDoesNotHaveIsAnUnknownOperation(t *testing.T) {
+	env, _ := requestEnv(t)
+	for _, args := range [][]string{{"poll"}, {"status-of", "--source-msg-id", "mail-1"}, {"dance", "--extension", "notes"}} {
+		if code, out, errOut := runDemo(env, append([]string{"api"}, args...)...); code != 2 || out != "" || !strings.Contains(errOut, `no request "`+args[0]+`"`) {
+			t.Errorf("%v: %d %q %q", args, code, out, errOut)
+		}
+		code, out, _ := runDemo(env, append(append([]string{"api"}, args...), "--json")...)
+		e, refused := envelope.Decode([]byte(out))
+		if refused != nil || code != 2 || e.Body.(*envelope.Answer).Error.Code != envelope.UnknownOperation || e.ID == "" {
+			t.Errorf("%v as JSON: %d %q", args, code, out)
+		}
+	}
+}
+
+func TestAnAnswerCanBeLongerThanALineOfTheExtensionAndTheOptionNamesWhose(t *testing.T) {
+	env, w := requestEnv(t)
+	long, _ := json.Marshal(strings.Repeat("a", envelope.ChannelLineMax))
+	w.answer = func(envelope.Envelope) *envelope.Answer {
+		return &envelope.Answer{Of: &envelope.Config{Name: "notes", Version: "1.0.0", Choices: envelope.Choices{Settings: map[string]json.RawMessage{"text": long}}}}
+	}
+	env.Environ = func() []string { return []string{"NESTBOX_EXT_NAME=mail"} }
+	if code, out, errOut := runDemo(env, "api", "config", "--extension", "notes", "--json"); code != 0 || len(out) < envelope.ChannelLineMax || w.asked[0].Extension != "notes" {
+		t.Errorf("%d, %d bytes, %q, asked as %s", code, len(out), errOut, w.asked[0].Extension)
+	}
+}
+
 func TestARequestWaitsAMinuteForNestboxAndAllItsTriesAreOne(t *testing.T) {
 	for name, c := range map[string]struct {
 		away   int

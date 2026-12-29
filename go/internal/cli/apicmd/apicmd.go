@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clock"
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest/envelope"
 )
@@ -91,6 +92,16 @@ func Wrong(r *console.Run, c console.Command, err error) int {
 	return refuse(r, c, envelope.Envelope{Type: typeOf(c), ID: newID()}, envelope.Refuse(envelope.BadArguments, "%v", err))
 }
 
+// Group says whether the first word of a command line is that of the requests.
+func Group(word string) bool { return word+" " == words }
+
+// Unknown refuses the request that word names, of which this version has no command.
+func Unknown(r *console.Run, word string) int {
+	why := envelope.Refuse(envelope.UnknownOperation, "this version of nestbox has no request %q", word)
+	e := envelope.Envelope{Type: envelope.CommandType(word), ID: newID()}
+	return refuse(r, console.Command{Command: decl.Command{Synopsis: "nestbox help api"}}, e, why)
+}
+
 func newID() string {
 	b := make([]byte, 12)
 	_, _ = rand.Read(b) // it never fails
@@ -150,7 +161,7 @@ func once(r *console.Run, a extension.RequestArgs) (answer *envelope.Answer, awa
 	if err := resp.DecodeData(&reply); err != nil {
 		return failed("the answer of nestbox cannot be read: %v", err), false
 	}
-	got, refused := envelope.Decode(reply.Answer)
+	got, refused := envelope.DecodeOwn(reply.Answer)
 	if of, ok := got.Body.(*envelope.Answer); ok && refused == nil {
 		return of, false
 	}

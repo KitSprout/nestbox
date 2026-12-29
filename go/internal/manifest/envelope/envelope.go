@@ -167,6 +167,9 @@ func Decode(line []byte) (Envelope, *Error) {
 	return decodeAny(line)
 }
 
+// DecodeOwn is Decode for an envelope that nestbox wrote, which can be of any length.
+func DecodeOwn(line []byte) (Envelope, *Error) { return decodeAny(bytes.TrimSpace(line)) }
+
 // decodeAny is Decode for an envelope of any length.
 func decodeAny(line []byte) (Envelope, *Error) {
 	var e Envelope

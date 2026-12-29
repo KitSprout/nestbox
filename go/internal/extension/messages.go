@@ -107,6 +107,15 @@ func IssueCredential(lay layout.Layout, name string) (string, error) {
 	return hashOf(c), nil
 }
 
+// CredentialHash is the form in which the record keeps the credential that the extension
+// name has; "" when it has none.
+func CredentialHash(lay layout.Layout, name string) string {
+	if c := Credential(lay, name); c != "" {
+		return hashOf(c)
+	}
+	return ""
+}
+
 // Credential reads the credential of the extension name; "" when it has
 // none.
 func Credential(lay layout.Layout, name string) string {

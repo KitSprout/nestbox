@@ -4,6 +4,9 @@
 package requests
 
 import (
+	"strings"
+	"unicode"
+
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
@@ -118,7 +121,16 @@ func (s *service) answer(a extension.RequestArgs, e envelope.Envelope, refused *
 // saidOf is what an acknowledgement says, with words of nestbox's own where it gives no
 // reason for something that was not taken.
 func saidOf(a *envelope.Ack) ack.Said {
-	said := ack.Said{Outcome: a.Outcome, Reason: ack.Reason(a.Reason)}
+	text := strings.Map(func(c rune) rune {
+		switch {
+		case c == '\r', c == '\n':
+			return '\n'
+		case unicode.IsControl(c):
+			return ' '
+		}
+		return c
+	}, a.Reason)
+	said := ack.Said{Outcome: a.Outcome, Reason: ack.Reason(text)}
 	if said.Reason == "" {
 		said.Reason = map[string]string{envelope.OutcomeLater: "it asked to be tried again", envelope.OutcomeFailed: "it failed and gave no reason"}[a.Outcome]
 	}

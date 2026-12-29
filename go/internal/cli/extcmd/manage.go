@@ -212,7 +212,7 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, name+" was not added", err)
 	}
 	record(r, "extension.add", "an extension was added", name, "source", src.Shown(), "version", m.Version)
-	left := setUpMessages(r, name, m, a, nil)
+	left := setUpMessages(r, name, m, a)
 	if m.Messages != nil || m.Report != nil || m.Service != nil {
 		told(r, name, m.Service != nil)
 	}
@@ -470,7 +470,7 @@ func set(r *console.Run, x *extension.Installed, m *manifest.Manifest, a extask.
 		rec.ServiceOff, rec.ServiceAsked = *a.ServiceOff, true
 	}
 	if a.Sending != nil {
-		s, err := sendingOf(r, x.Name, a, rec.Messages)
+		s, err := sendingOf(r, x.Name, a)
 		if err != nil {
 			return stop(failed(r, x.Name+" was not changed", err))
 		}

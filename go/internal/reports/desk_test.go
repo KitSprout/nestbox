@@ -143,6 +143,35 @@ func TestAReportAskedForIsAnsweredByItsWordAndMovesNothing(t *testing.T) {
 	}
 }
 
+// One asked for while the one by the interval is with the extension: each has its own end.
+func TestAReportAskedForBesideTheOneByTheIntervalLeavesThatUnderWay(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.choose("ship", true, time.Hour)
+	n := 0
+	given := w.enveloped(func(name, id string) {
+		if n++; n > 1 {
+			return
+		}
+		w.Call(coretest.Terminal(), true, extension.OpReportSend, extension.ReportSendArgs{Extension: name})
+		core.Extensions(w.c).Changed(name) // looks again, and must see the first still running
+		w.says(name, id, "later", "not yet")
+	})
+	w.Advance(time.Hour)
+	if len(*given) < 2 {
+		t.Fatalf("%d given", len(*given))
+	}
+	byInterval := 0
+	for _, e := range *given {
+		if r := e.Body.(*envelope.Report); r.Until.Sub(r.Since.Time) <= time.Hour {
+			byInterval++
+		}
+	}
+	if byInterval != 2 { // the one under way, and after the change the next try
+		t.Errorf("%d by the interval of %d", byInterval, len(*given))
+	}
+}
+
 // A change of the extension while it has a report: the next try does not wait.
 func TestAChangeWhileAProgramRunsHasTheNextTryAtOnceHoweverItWasSaid(t *testing.T) {
 	t.Parallel()
