@@ -38,7 +38,7 @@ func (m *Part) switchForm() *api.SwitchUnderWay {
 	if o.Immediate {
 		return u
 	}
-	if others := core.Jobs(m.c); len(others) > 0 && (m.ro.Moving == "" || m.ro.At.IsZero()) {
+	if others := core.Jobs(m.c); len(others) > 0 && m.ro.Stage != rollout.Back && (m.ro.Moving == "" || m.ro.At.IsZero()) {
 		u.WaitingFor = others[0].Name
 		return u
 	}

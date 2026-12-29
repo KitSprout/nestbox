@@ -166,5 +166,5 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 		call.FailErr(err)
 		return
 	}
-	call.Reply(APISendReply{ID: out.ID, Delivery: out.Delivery, Next: out.Next, Duplicate: out.Duplicate})
+	call.Reply(APISendReply{Schema: extension.APISendSchema, ID: out.ID, Delivery: out.Delivery, Next: out.Next, Duplicate: out.Duplicate})
 }
