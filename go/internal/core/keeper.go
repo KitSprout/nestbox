@@ -59,9 +59,10 @@ type keeperState struct {
 	// cannot be built yet, from the keeper's hello on.
 	specsBy time.Time
 	// first is the one service that may be started for now, none for every one
-	// (StartFirst); handing counts the switches of versions given to the
+	// (StartFirst), or with others the one that may not (StartAllBut); handing counts the switches of versions given to the
 	// keeper and not acknowledged yet.
 	first   ipc.Service
+	others  bool
 	handing int
 	// switchID is the switch of versions that the keeper told of last.
 	switchID string

@@ -131,10 +131,35 @@ func (k *keeper) toServices() {
 		return
 	}
 	k.sw.now.tries = 0
+	if k.sw.now.j.Caller != switchlog.CallerAutomatic {
+		k.awaitCanary()
+	}
 	k.usual = true           // a warden runs from here on, also where the update was found at the keeper's start
 	if k.wardenExit == nil { // found by a keeper whose services run already
 		k.startWarden()
 	}
+}
+
+// servicesWardenEnded is the end of the new version's warden in the stage `services`.
+// It starts again like any other, but one that has ended trialFailLimit times in a
+// row, none of them after the running time that counts as stable, does not run here. It
+// says whether that has ended the stage.
+func (k *keeper) servicesWardenEnded(err error) bool {
+	s := k.sw.now
+	switch {
+	case k.warden.askedEnd:
+		return false
+	case !k.wardenStart.IsZero() && k.clk.Now().Sub(k.wardenStart) >= time.Duration(ipc.DefaultRestart().StableAfter):
+		s.ended = 0
+	default:
+		s.ended++
+	}
+	if s.ended < trialFailLimit {
+		return false
+	}
+	k.stopGrace()
+	k.startFailed(fmt.Errorf("the warden ended %d times in a row while the services came over: %s", s.ended, exitErrText(err)))
+	return true
 }
 
 // startServicesWarden starts the new version's warden again in the stage

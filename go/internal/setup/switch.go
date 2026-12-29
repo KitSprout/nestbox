@@ -446,7 +446,7 @@ func (st *state) begin(ctx context.Context, from, replaces string, own bool) (*s
 		}
 	case switchlog.ForNow(err):
 		return nil, st.refusal(switchlog.StageCheck, switchlog.CodeNotRecorded, err)
-	case err == nil && now.UnderWay() && now.ID != replaces:
+	case err == nil && now.UnderWay() && now.ID != replaces && !givesWay(now):
 		return nil, st.refusal(switchlog.StageCheck, switchlog.CodeRunning, &switchRuns{now})
 	}
 	if err := switchlog.CheckLock(st.cfg.Layout); err != nil {

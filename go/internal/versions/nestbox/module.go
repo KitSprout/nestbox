@@ -228,6 +228,8 @@ type Part struct {
 	next      string
 	up        *update
 	proceeded string
+	// toldFirst is the switch of whose first service the keeper was told in `services`.
+	toldFirst string
 	// toPutBack is an update that has ended, while the journal from before it could not
 	// be put back.
 	toPutBack *update
@@ -339,8 +341,7 @@ var limits = []decl.Limit{
 			"install relies on where nestbox was obtained."},
 	{Name: "keeper_update_all_offline",
 		Text: "A new keeper takes every folder briefly offline together: it waits until every folder is idle, or " +
-			"goes at once when update.restart is now, when update run says --now, and when update run or the tool update_run " +
-			"switches to a version that needs all services stopped."},
+			"goes at once when update.restart is now and when update run or the tool update_run asked for the update."},
 	{Name: "platform_restarts_everything", Environments: []string{"ha-addon"},
 		Text: "In the Home Assistant add-on the platform installs nestbox's updates and decides when; each update " +
 			"restarts everything, so every folder goes briefly offline together."},
@@ -363,7 +364,7 @@ func (m *Part) source(cfg releases.Config) (*releases.Source, error) {
 func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error {
 	m.c, m.rows, m.claude, m.started = c, rows, claude, c.Now()
 	m.first, m.jobTold = nil, false
-	m.next, m.up, m.proceeded, m.toPutBack = "", nil, "", nil
+	m.next, m.up, m.proceeded, m.toldFirst, m.toPutBack = "", nil, "", "", nil
 	m.run, m.followers, m.taking, m.dropped, m.unsent, m.unsentOut = nil, nil, nil, "", 0, false
 	if err := m.load(); err != nil {
 		return err
@@ -422,6 +423,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	if m.unsentSwitch() != nil {
 		m.unsent = switchTries
 	}
+	m.dropOwn()
 	m.switchChanged()
 	m.noteTrial()
 	c.At(c.Now(), core.Act, "nestbox.first", m.chooseFirst)
@@ -525,9 +527,6 @@ func (m *Part) update(r *core.UpdateRequest) {
 	}
 	m.askUpdate(r.Args)
 	if !m.check(true) {
-		if m.taking != nil && m.taking.Waiting == nil && m.checkingRun() != nil {
-			m.settleNone() // which release there is, is known already
-		}
 		r.AnswerState(items.Module, "nestbox", "nestbox is already being checked.",
 			map[string]any{"checking": true, "started": false})
 		return
@@ -537,8 +536,9 @@ func (m *Part) update(r *core.UpdateRequest) {
 	if s := m.lastFound(); m.vers[s.Version].SetAside() {
 		text += " " + s.Again()
 	}
-	if at := m.working(true); r.Caller.Class == decl.ToolProcess && m.waiting() != "" && len(at) > 0 {
-		// The conversion that the last check found stops every service.
+	if s, at := m.lastFound(), m.working(m.waiting() != ""); r.Caller.Class == decl.ToolProcess && len(at) > 0 &&
+		(m.waiting() != "" || m.brings() != nil || s.Outcome == api.OutcomeNewVersion) {
+		// The update that the last check found stops every service.
 		text += " " + interruptsLine(at)
 		state["interrupts"] = at
 	}

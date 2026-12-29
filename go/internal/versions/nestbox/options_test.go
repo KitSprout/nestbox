@@ -1,7 +1,6 @@
 package nestbox
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,7 +12,6 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
-	"nestbox/internal/releases/choice"
 	"nestbox/internal/settings"
 	"nestbox/internal/versions/items"
 )
@@ -41,34 +39,15 @@ func TestTheTrialsTimeIsGivenToTheKeeperWithEachTrial(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
 	e.site.Publish("1.1.0", script("1.1.0"))
-	e.updateNow()
+	e.checkNow()
 	if up := e.handed(); len(up) != 1 || up[0].Trial == nil || up[0].Trial.Seconds != 120 {
 		t.Fatalf("handed over %+v", up)
 	}
 	n := newEnv(t, setup{})
 	n.site.Publish("1.1.0", script("1.1.0"))
-	n.updateRun(coredecl.UpdateArgs{NoTrial: true})
+	n.updateNow()
 	if up := n.handed(); len(up) != 1 || up[0].Trial != nil {
-		t.Fatalf("with no trial: %+v", up)
-	}
-}
-
-// The options stay for the version they were given for across the warden's
-// replacement, and the next version has none.
-func TestUpdateRunsOptionsHoldForItsVersionOnly(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{})
-	e.site.Publish("1.1.0", script("1.1.0"))
-	e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
-	e.m.st = state{}
-	if err := e.m.load(); err != nil {
-		t.Fatal(err)
-	}
-	if o := e.m.optsFor("1.1.0"); !o.Now || !o.NoTrial {
-		t.Fatalf("after a restart: %+v", o)
-	}
-	if o := e.m.optsFor("1.2.0"); o.Now || o.NoTrial {
-		t.Fatalf("another version: %+v", o)
+		t.Fatalf("asked for: %+v", up)
 	}
 }
 
@@ -219,34 +198,8 @@ func TestARollbackThatAnEarlierKeeperNotedIsTold(t *testing.T) {
 	}
 }
 
-func TestUpdateRunsOptionsEndWhenTheVersionIsRolledBack(t *testing.T) {
+func TestWhatUpdateRunAskedForEndsOnceItIsComplete(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{})
-	e.site.Publish("1.1.0", script("1.1.0"))
-	e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
-	e.returned()
-	e.updateNow()
-	up := e.handed()
-	if len(up) != 2 || up[1].Trial == nil || up[1].Trial.Seconds != 120 {
-		t.Fatalf("a plain update run after the rollback: %+v", up)
-	}
-	if o := e.m.optsFor("1.1.0"); o != (coredecl.UpdateArgs{}) {
-		t.Fatalf("options %+v", o)
-	}
-}
-
-func TestUpdateRunsOptionsEndWhenAnotherVersionIsTakenOrTheirsIsComplete(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{})
-	e.site.Publish("1.1.0", script("1.1.0"))
-	e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
-	e.returned()
-	e.site.Publish("1.2.0", script("1.2.0"))
-	e.updateNow()
-	if up := e.handed(); len(up) != 2 || up[1].To != "1.2.0" || up[1].Trial == nil || up[1].Trial.Seconds != 120 {
-		t.Fatalf("the next version: %+v", up)
-	}
-
 	n := newEnv(t, setup{version: "1.1.0"})
 	n.binAt("1.1.0")
 	n.m.st.Forced, n.m.st.Opts = "1.1.0", coredecl.UpdateArgs{Now: true, NoTrial: true}
@@ -274,25 +227,9 @@ func TestUpdateRunsOptionsReachAWaitingUpdateWhateverTheCheckFinds(t *testing.T)
 		e.busy(true, "a")
 		e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
 		e.wantProceeds(name, 1)
-		if o := e.m.optsFor("1.1.0"); !o.Now || !o.NoTrial {
-			t.Errorf("%s: the options went before the update was complete", name)
+		if o := e.m.optsFor("1.1.0"); !o.Now {
+			t.Errorf("%s: forgotten before the update was complete", name)
 		}
-	}
-}
-
-// A check that fails starts no update: a later one by itself has the trial
-// and waits for idle.
-func TestTheOptionsOfAFailedCheckDoNotReachALaterUpdate(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{})
-	asked := coredecl.UpdateArgs{Now: true, NoTrial: true}
-	e.m.asked = &asked
-	e.m.checkDone(checkOut{Out: choice.Out{Version: "1.1.0"}}, errors.New("the download broke off"), false)
-	if o := e.m.optsFor("1.1.0"); o.Now || o.NoTrial {
-		t.Fatalf("after the failed check: %+v", o)
-	}
-	if e.m.st.Forced != "1.1.0" {
-		t.Fatalf("the version asked for is %q", e.m.st.Forced)
 	}
 }
 

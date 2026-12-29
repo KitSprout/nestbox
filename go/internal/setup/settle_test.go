@@ -174,6 +174,35 @@ func TestAnInstallIsRefusedWhileAnotherSwitchRuns(t *testing.T) {
 	m.wantData(dataConverted)
 }
 
+// An update of the warden's that is still fetched, or waits in its check for a job, has
+// changed nothing: an install takes its place. One of another install does not give way.
+func TestAnInstallTakesThePlaceOfAnUpdateThatHasChangedNothing(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{switchlog.StageFetch, switchlog.StageCheck} {
+		for _, caller := range []string{switchlog.CallerAutomatic, switchlog.CallerUpdate, switchlog.CallerInstall} {
+			m := placed(t, layout.Linux)
+			j := &switchlog.Journal{ID: "sw-warden", Caller: caller, Kind: switchlog.KindRolling, From: "1.0.0", To: "1.0.5",
+				OnFailure: switchlog.OnFailureReturn, Driver: keeperDriver()}
+			j.Begin(stage, m.clk.Now())
+			if err := switchlog.Write(m.lay.SwitchJournal(), j); err != nil {
+				t.Fatal(err)
+			}
+			m.keeperWorks()
+			_, err := m.change()
+			got, _ := switchlog.Read(m.lay.SwitchJournal())
+			if caller == switchlog.CallerInstall {
+				if e := switchError(t, err); e.Code != switchlog.CodeRunning || got.ID != j.ID {
+					t.Errorf("beside another install at %s: %+v, the journal of %s", stage, e, got.ID)
+				}
+				continue
+			}
+			if err != nil || got == nil || got.ID == j.ID || got.Result == nil || got.Result.Outcome != switchlog.OutcomeDone {
+				t.Errorf("beside one %s at %s: %v, the journal %+v", caller, stage, err, got)
+			}
+		}
+	}
+}
+
 // A set that cannot be put back whole: no warden is started on the half of it,
 // and the journal has no result, so that a later start tries again.
 func TestDataThatCannotBePutBackWholeStartsNothingOfAVersionThatDoesNotReadTheJournal(t *testing.T) {

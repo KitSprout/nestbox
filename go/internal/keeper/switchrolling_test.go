@@ -1005,3 +1005,68 @@ func TestAnInstallOfThisVersionOverAnUpdateFoundAtTheStart(t *testing.T) {
 		})
 	}
 }
+
+// In the stage `services` a new warden that ends again and again, each time before its
+// stable running time, does not run here; one that ran for that long in between does.
+func TestANewWardenThatKeepsEndingWhileTheServicesComeOver(t *testing.T) {
+	t.Parallel()
+	for caller, change := range map[string]func(*switchlog.Journal){"by itself": byItself, "asked for": askedFor} {
+		t.Run(caller, func(t *testing.T) {
+			t.Parallel()
+			r := startRolling(t, switchHost(t))
+			r.toServices(change)
+			restarts := 0
+			end := func(n int) { // the nth restart in a row, after its delay
+				r.endWarden()
+				if d := r.retry(n); d > 0 {
+					restarts++
+					r.waitRecords("warden.restart", restarts)
+					r.clk.Advance(d)
+				}
+				r.keeperHello()
+				r.sayHello("warden", switchTo)
+				r.waitRecords("warden.hello", len(r.findRecords("warden.start", nil)))
+			}
+			end(0)
+			end(1)
+			if caller == "by itself" { // which waits for longer than that
+				r.clk.Advance(time.Duration(ipc.DefaultRestart().StableAfter))
+				end(0) // it ran long enough: counted from none again
+				end(1)
+				end(2)
+			}
+			if j := readJournal(t, r.layout); j.Result != nil {
+				t.Fatalf("given up too soon: %+v", j.Result)
+			}
+			r.endWarden()
+			j := r.wantReturned(switchlog.StageServices, switchlog.CodeStartFailed, true)
+			if !strings.HasPrefix(j.Result.Detail, "the warden ended 3 times in a row") {
+				t.Errorf("the end: %+v", j.Result)
+			}
+		})
+	}
+}
+
+// An update that the user asked for does not wait without end for the first service in
+// its stage `services`; one by itself waits for days.
+func TestAnUpdateWhoseFirstServiceIsNeverJudged(t *testing.T) {
+	t.Parallel()
+	r := startRolling(t, switchHost(t))
+	r.toServices(askedFor)
+	r.waitWaiters(1, "the word of the first service")
+	r.clk.Advance(switchCanaryWithin - time.Second)
+	if j := readJournal(t, r.layout); j.Result != nil {
+		t.Fatalf("given up too soon: %+v", j.Result)
+	}
+	r.clk.Advance(time.Second)
+	if j := r.wantReturned(switchlog.StageServices, switchlog.CodeStartFailed, true); !strings.Contains(j.Result.Detail, "did not say within 10m") {
+		t.Errorf("the end: %+v", j.Result)
+	}
+
+	s := startRolling(t, switchHost(t))
+	s.toServices(byItself)
+	s.clk.Advance(3 * 24 * time.Hour)
+	if j := readJournal(t, s.layout); j.Result != nil || j.Stage != switchlog.StageServices {
+		t.Fatalf("by itself: %+v", j)
+	}
+}

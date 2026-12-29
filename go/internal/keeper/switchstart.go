@@ -351,6 +351,11 @@ func (k *keeper) greeted() {
 		k.awaitHealth()
 		return
 	}
+	k.awaitCanary()
+}
+
+// awaitCanary bounds the wait for the word of how the first service did.
+func (k *keeper) awaitCanary() {
 	k.sw.wait.set(k.clk, scaled(switchCanaryWithin, k.cfg.TimerScale), func() {
 		k.startFailed(fmt.Errorf("the warden did not say within %s how the first service did", switchCanaryWithin))
 	})

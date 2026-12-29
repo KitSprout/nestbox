@@ -54,6 +54,15 @@ func (e *env) returned() {
 	e.Restart()
 }
 
+// checkNow has a check by itself run now.
+func (e *env) checkNow() {
+	e.T.Helper()
+	if !e.m.check(false) {
+		e.T.Fatal("no check began")
+	}
+	e.Settle()
+}
+
 // sweep has the versions that nothing needs deleted, gone among them; "" where
 // none is to go. A program that another test starts at this moment holds a copy
 // of the lock's file until it runs, and nothing is swept then: it is asked again.

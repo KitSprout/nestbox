@@ -36,6 +36,7 @@ type update struct {
 	// where there was none.
 	before *switchlog.Journal
 	sent   bool // the keeper was given it and has not answered yet
+	run    bool // the user asked for it (run)
 }
 
 // errOther: another switch stands in the journal, which is not written over.
@@ -45,9 +46,9 @@ var errOther = errors.New("another switch is under way")
 // last switch's.
 var errNotPutBack = errors.New("the journal of the last switch could not be put back yet")
 
-// begin writes that the update to v begins at stage, unless it is under way; by is who
-// asked for it, nil for one that comes by itself.
-func (m *Part) begin(v, stage string, by *switchlog.Asker) error {
+// begin writes that the update to v begins at stage, unless it is under way: of kind,
+// and by whom it was asked for, nil for one that comes by itself.
+func (m *Part) begin(v, stage, kind string, by *switchlog.Asker) error {
 	switch {
 	case m.up != nil && m.up.sent:
 		return errOther // the keeper has it, and only its answer is awaited
@@ -72,19 +73,43 @@ func (m *Part) begin(v, stage string, by *switchlog.Asker) error {
 	case before != nil && before.Result == nil && before.Kind != switchlog.KindClaude:
 		before = nil // cut off before it had changed anything: nothing to come back to
 	}
+	return m.write(m.newJournal(v, stage, kind, by), before)
+}
+
+// newJournal is that of an update to v by this warden, not yet written.
+func (m *Part) newJournal(v, stage, kind string, by *switchlog.Asker) *switchlog.Journal {
 	now := m.c.Now()
-	j := &switchlog.Journal{ID: switchlog.NewID(now, v), Caller: switchlog.CallerAutomatic, Kind: switchlog.KindRolling,
+	caller := switchlog.CallerAutomatic
+	if by != nil {
+		caller = switchlog.CallerUpdate
+	}
+	j := &switchlog.Journal{ID: switchlog.NewID(now, v), Caller: caller, Kind: kind,
 		From: m.c.Version(), To: v, OnFailure: switchlog.OnFailureReturn, AskedBy: by}
 	self := switchlog.Self(proc.System())
 	j.Driver = &self
 	j.Begin(stage, now)
-	if err := switchlog.Write(path, j); err != nil {
+	return j
+}
+
+// write has this warden drive the update j, in the place of before.
+func (m *Part) write(j, before *switchlog.Journal) error {
+	if err := switchlog.Write(m.c.Layout().SwitchJournal(), j); err != nil {
 		return logx.Code(err, switchlog.CodeNotRecorded)
 	}
-	m.up = &update{j: j, before: before}
+	m.up = &update{j: j, before: before, run: j.AskedBy != nil}
 	m.noteSwitch(switchlog.NoteStage(m.c.Layout(), m.c.Clock(), j))
 	m.c.Services().ReadSwitch()
 	return nil
+}
+
+// dropOwn takes away, at the warden's start, a journal that names this very process as
+// the driver of an update that had changed nothing: nobody goes on with it.
+func (m *Part) dropOwn() {
+	j := m.c.Facts().Switch()
+	if j.UnderWay() && !j.Changed() && j.DrivenBy(proc.System(), switchlog.Self(proc.System())) == switchlog.Own {
+		m.toPutBack = &update{j: j}
+		m.putBack()
+	}
 }
 
 // noteSwitch adds a line to the log of the switches, whose writer the driver is.
@@ -95,17 +120,9 @@ func (m *Part) noteSwitch(err error) {
 	}
 }
 
-// askerOf is who asked for the update to v, nil for one that comes by itself.
-func (m *Part) askerOf(v string) *switchlog.Asker {
-	if m.st.Forced == v && !m.st.Standing {
-		return m.st.By
-	}
-	return nil
-}
-
-// stage writes that the update goes on to stage.
+// stage writes that the update goes on to stage, where it has a journal by now.
 func (m *Part) stage(stage string) error {
-	if m.up.j.Stage == stage {
+	if m.up == nil || m.up.j.Stage == stage { // without one it waits for its hand-over (convert)
 		return nil
 	}
 	if err := m.rewrite(func(j *switchlog.Journal) { j.Begin(stage, m.c.Now()) }); err != nil {
@@ -187,10 +204,6 @@ func (m *Part) putBack() {
 // putBackAgain is how long after a journal could not be put back that is tried again.
 const putBackAgain = time.Minute
 
-// mayTake says whether the update to v goes on by itself: in auto mode, or where
-// update now asked for it.
-func (m *Part) mayTake(v string) bool { return !m.off() || m.st.Forced == v }
-
 // takeNext hands the placed version that waits for its turn to the keeper, once nothing
 // stands before it: another switch, a new version on trial, or a job that the
 // end of this warden would cut short. Every change of these calls it again.
@@ -199,15 +212,14 @@ func (m *Part) takeNext() {
 	if v == "" || m.up != nil && m.up.sent || m.c.Facts().Keeper().State != facts.KeeperRunning {
 		return
 	}
-	if !m.mayTake(v) {
+	if m.converting() {
+		return // the user's own comes first
+	}
+	if m.off() || m.c.Facts().Switching() != nil {
 		m.leave()
 		return
 	}
-	if m.c.Facts().Switching() != nil || m.converting() {
-		m.leave()
-		return
-	}
-	switch err := m.begin(v, switchlog.StageCheck, m.askerOf(v)); {
+	switch err := m.begin(v, switchlog.StageCheck, switchlog.KindRolling, nil); {
 	case errors.Is(err, errOther):
 		return // the next change, or the next check, looks again
 	case err != nil:
@@ -215,20 +227,38 @@ func (m *Part) takeNext() {
 		return
 	}
 	if job := m.jobBefore(); job != "" {
-		if w := m.up.j.WaitingFor; w != nil && w.What == job {
-			return
-		}
-		m.c.Log().Info("nestbox.upgrade", "a new version waits for the end of a job that may not be cut short", "version", v, "job", job)
-		if err := m.rewrite(func(j *switchlog.Journal) { j.WaitingFor = &switchlog.Waiting{What: job} }); err != nil {
-			m.c.Log().WarnErr("nestbox.upgrade", logx.Code(err, switchlog.CodeNotRecorded), "what the update waits for could not be written down")
+		if w := m.up.j.WaitingFor; w == nil || w.What != job {
+			m.waitsFor(job)
 		}
 		return
 	}
 	m.hand()
 }
 
-// converting says whether an update that converts, which the user asked for, is on its way
-// to its switch: no other one goes on beside it.
+// waitsFor writes down the job whose end the update waits for.
+func (m *Part) waitsFor(job string) {
+	m.c.Log().Info("nestbox.upgrade", "a new version waits for the end of a job that may not be cut short", "version", m.up.j.To, "job", job)
+	if err := m.rewrite(func(j *switchlog.Journal) { j.WaitingFor = &switchlog.Waiting{What: job} }); err != nil {
+		m.c.Log().WarnErr("nestbox.upgrade", logx.Code(err, switchlog.CodeNotRecorded), "what the update waits for could not be written down")
+	}
+}
+
+// cancelled writes that the user ended the update that this warden drives.
+func (m *Part) cancelled() {
+	if m.up == nil {
+		return
+	}
+	err := m.rewrite(func(j *switchlog.Journal) { j.End(switchlog.OutcomeFailed, switchlog.CodeCancelled, "", m.c.Now()) })
+	if err != nil {
+		m.leave()
+		return
+	}
+	m.noteSwitch(switchlog.NoteEnd(m.c.Layout(), m.c.Clock(), m.up.j))
+	m.up = nil
+}
+
+// converting says whether an update that the user asked for is on its way to its
+// switch: no other one goes on beside it.
 func (m *Part) converting() bool {
 	return m.st.Standing || m.unsentOut || m.going() || m.run != nil && m.run.handing
 }
@@ -239,8 +269,8 @@ func (m *Part) hand() {
 	v := m.up.j.To
 	err := m.rewrite(func(j *switchlog.Journal) {
 		j.Begin(switchlog.StageWarden, m.c.Now())
-		j.Driver, j.AskedBy = nil, m.askerOf(v)
-		if d := m.trialTime(v); d > 0 {
+		j.Driver = nil
+		if d := keyTrial.Get(m.c.Settings()); d > 0 {
 			j.Trial = &switchlog.Trial{Seconds: int(d / time.Second)}
 		}
 	})
@@ -312,9 +342,17 @@ func (m *Part) proceed(j *switchlog.Journal) {
 		m.keeperWaits(j.To, j.Since[j.Stage].Time)
 		return
 	}
+	m.goOnWith(j)
+}
+
+// goOnWith tells the keeper once that the stage `services` of j is over.
+func (m *Part) goOnWith(j *switchlog.Journal) {
+	if m.proceeded == j.ID || m.jobBefore() != "" {
+		return
+	}
 	m.proceeded = j.ID
 	m.tellJobs() // from now on this warden can end at any moment
-	m.c.Log().Info("nestbox.upgrade", "the folders are idle: the keeper goes on with the update", "version", j.To, "switch", j.ID)
+	m.c.Log().Info("nestbox.upgrade", "the services have come over: the keeper goes on with the update", "version", j.To, "switch", j.ID)
 	m.c.Services().Keeper(ipc.Message{Type: ipc.TypeSwitchProceed, CID: j.ID, SwitchID: j.ID}, func(a ipc.Message) {
 		if !a.Refused() {
 			return
