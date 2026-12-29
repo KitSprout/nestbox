@@ -62,16 +62,11 @@ func OutcomeOf(said ack.Said) Outcome {
 	return Outcome{End: map[string]End{envelope.OutcomeLater: Later, envelope.OutcomeDone: Done, envelope.OutcomeFailed: Fault}[said.Outcome], Reason: said.Reason}
 }
 
-// Do hands it over once to the extension as row finds it once nobody changes it, the
+// Do hands it over once to the extension as row finds it, the
 // program run with environ, and says how that ended.
 func (h Handing) Do(ctx context.Context, lay layout.Layout, row func(name string) (Row, bool), version string, clk clock.Clock, environ []string) Outcome {
 	host := manifest.ThisHost(version)
 	host.LookPath = manifest.LookPathIn(environ)
-	release, err := TryLockExtension(lay, h.Extension)
-	if err != nil {
-		return Outcome{Later, "it is being updated"}
-	}
-	release()
 	r, there := row(h.Extension)
 	if !there {
 		return Outcome{Later, "it is not installed"}
@@ -92,6 +87,7 @@ func (h Handing) Do(ctx context.Context, lay layout.Layout, row func(name string
 	}
 	input := h.Input
 	if h.Form != nil {
+		var err error
 		if input, err = h.Form(x.Manifest.Interface); err != nil {
 			return Outcome{Fault, err.Error()}
 		}

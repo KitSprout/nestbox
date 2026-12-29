@@ -549,8 +549,8 @@ func (m *Part) update(r *core.UpdateRequest) {
 // Why this nestbox does not check for its updates: the platform installs
 // them, or the build has no release key; "" when it checks.
 const (
-	noChecksPlatform = coredecl.ReasonPlatform
-	noChecksKey      = coredecl.ReasonNoKey
+	noChecksPlatform = api.ReasonPlatform
+	noChecksKey      = api.ReasonNoKey
 )
 
 func (m *Part) noChecks() string {
@@ -565,15 +565,15 @@ func (m *Part) noChecks() string {
 
 // standing is how nestbox's updates stand by now: why there are no checks, else the
 // switch under way, else what the last check found.
-func (m *Part) standing() coredecl.Standing {
+func (m *Part) standing() api.Standing {
 	if why := m.noChecks(); why != "" {
-		return coredecl.Standing{Outcome: coredecl.OutcomeNotChecked, Reason: why}
+		return api.Standing{Outcome: api.OutcomeNotChecked, Reason: why}
 	}
 	if j := m.c.Facts().Switching(); j != nil {
-		return coredecl.Standing{Outcome: coredecl.OutcomeSwitching, Version: j.To, Stage: j.Stage}
+		return api.Standing{Outcome: api.OutcomeSwitching, Version: j.To, Stage: j.Stage}
 	}
 	if m.going() {
-		return coredecl.Standing{Outcome: coredecl.OutcomeSwitching, Version: m.run.p.To, Stage: m.run.stage()}
+		return api.Standing{Outcome: api.OutcomeSwitching, Version: m.run.p.To, Stage: m.run.stage()}
 	}
 	if to, done := m.switching(); to != "" {
 		return m.switchStanding(to, done)
@@ -585,37 +585,37 @@ func (m *Part) standing() coredecl.Standing {
 // become the running one, or failed its trial, which leaves the one that waits for the
 // user, if one does. A check of an earlier nestbox kept no version: it found the one
 // that runs now.
-func (m *Part) lastFound() coredecl.Standing {
-	s := coredecl.Standing{Outcome: m.st.Outcome, Reason: m.st.Reason, Version: m.st.Found}
+func (m *Part) lastFound() api.Standing {
+	s := api.Standing{Outcome: m.st.Outcome, Reason: m.st.Reason, Version: m.st.Found}
 	switch {
-	case m.st.LastCheck.IsZero() || s.Outcome == "" || s.Outcome == coredecl.OutcomeNotChecked:
-		return coredecl.Standing{Outcome: coredecl.OutcomeNotChecked}
-	case s.Outcome == coredecl.OutcomeCheckFailed:
-		return coredecl.Standing{Outcome: s.Outcome, Reason: s.Reason}
+	case m.st.LastCheck.IsZero() || s.Outcome == "" || s.Outcome == api.OutcomeNotChecked:
+		return api.Standing{Outcome: api.OutcomeNotChecked}
+	case s.Outcome == api.OutcomeCheckFailed:
+		return api.Standing{Outcome: s.Outcome, Reason: s.Reason}
 	}
 	runs := s.Version == "" || releases.Compare(s.Version, m.c.Version()) <= 0
 	v := m.vers[s.Version]
 	bad := v != nil && v.State == items.Bad
-	clash := s.Outcome == coredecl.OutcomeWaiting && s.Reason == coredecl.ReasonExtension
+	clash := s.Outcome == api.OutcomeWaiting && s.Reason == api.ReasonExtension
 	switch w := m.waiting(); {
-	case !runs && !bad && (clash || s.Outcome == coredecl.OutcomeNewVersion):
+	case !runs && !bad && (clash || s.Outcome == api.OutcomeNewVersion):
 		return s
-	case !runs && s.Outcome == coredecl.OutcomeRefused:
+	case !runs && s.Outcome == api.OutcomeRefused:
 		return s
 	case w != "":
-		s = coredecl.Standing{Outcome: coredecl.OutcomeWaiting, Reason: coredecl.ReasonConversion, Version: w}
+		s = api.Standing{Outcome: api.OutcomeWaiting, Reason: api.ReasonConversion, Version: w}
 		if m.st.WaitingFirst != "" {
 			s.Detail = "nestbox " + m.st.WaitingFirst + " first"
 		}
 		return s
 	case runs:
-		return coredecl.Standing{Outcome: coredecl.OutcomeUpToDate}
-	case bad || s.Outcome == coredecl.OutcomeBad:
-		return coredecl.Standing{Outcome: coredecl.OutcomeBad, Version: s.Version}
-	case s.Outcome == coredecl.OutcomeWaiting: // no part that runs is below its minimum any more
-		return coredecl.Standing{Outcome: coredecl.OutcomeNewVersion, Version: s.Version}
+		return api.Standing{Outcome: api.OutcomeUpToDate}
+	case bad || s.Outcome == api.OutcomeBad:
+		return api.Standing{Outcome: api.OutcomeBad, Version: s.Version}
+	case s.Outcome == api.OutcomeWaiting: // no part that runs is below its minimum any more
+		return api.Standing{Outcome: api.OutcomeNewVersion, Version: s.Version}
 	}
-	return coredecl.Standing{Outcome: coredecl.OutcomeUpToDate}
+	return api.Standing{Outcome: api.OutcomeUpToDate}
 }
 
 // stateWords is how nestbox's updates stand, for the update table: the text of the
@@ -624,7 +624,7 @@ func (m *Part) lastFound() coredecl.Standing {
 func (m *Part) stateWords() string {
 	s := m.standing()
 	switch folders := m.behind(); {
-	case m.noChecks() != "" || s.Outcome == coredecl.OutcomeSwitching:
+	case m.noChecks() != "" || s.Outcome == api.OutcomeSwitching:
 		return s.Text()
 	case len(folders) > 0:
 		return api.OtherVersionWords(folders)

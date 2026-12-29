@@ -488,13 +488,14 @@ func (w *Warden) toolCall(call *Call) {
 	}
 	if t.Render != nil {
 		call.text = w.toolTexts().Rendered(t.Name, t.Render)
+		call.text.After = t.After
 	} else if c, ok := decl.CommandNamed(w.decls, t.Command); ok {
 		text, args, err := w.toolTexts().AsCommand(c, a.Args)
 		if err != nil {
 			call.FailErr(logx.Code(err, api.CodeBadArgs))
 			return
 		}
-		text.Before = t.Before
+		text.Before, text.After = t.Before, t.After
 		call.text, call.args = text, args
 	}
 	w.run(call, op)
@@ -538,10 +539,10 @@ func (w *Warden) placeHand(call *Call, t decl.Tool, op decl.Op) bool {
 // handSession is the id a session opened by hand is recorded under, its own
 // where there is no record, and whether it is a service's session after all.
 func (w *Warden) handSession(session string) (id string, service bool) {
-	if w.handReader == nil {
+	if w.readers.Hand == nil {
 		return session, false
 	}
-	return w.handReader(session)
+	return w.readers.Hand(session)
 }
 
 // CodeScope is the code of a call refused for where its session is: one

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
+	"nestbox/internal/keeper/versionfile"
 	"nestbox/internal/logx"
 )
 
@@ -51,7 +53,7 @@ const failKeeperEnded = "ended before stable"
 // everything and exec (replaceSelf): prev is the trial record as it was
 // before the request, put back if the keeper is asked to stop meanwhile.
 type keeperReplace struct {
-	prev *KeeperTrial
+	prev *statefile.KeeperTrial
 }
 
 // onKeeperTrial says whether this keeper is the new keeper of the trial in
@@ -64,7 +66,7 @@ func (k *keeper) onKeeperTrial() bool {
 }
 
 // errOnTrial is the refusal of an upgrade while this keeper is on trial.
-func errOnTrial(t *KeeperTrial) error {
+func errOnTrial(t *statefile.KeeperTrial) error {
 	state := "not yet stable"
 	if t.Stable {
 		state = "stable"
@@ -99,7 +101,7 @@ func (k *keeper) binIsOwn() bool {
 
 // isTrialExe says whether the trial's executable resolves to this keeper's
 // own executable.
-func (k *keeper) isTrialExe(t *KeeperTrial) bool {
+func (k *keeper) isTrialExe(t *statefile.KeeperTrial) bool {
 	r, err := filepath.EvalSymlinks(t.Exe)
 	return err == nil && r == k.ownWarden().Exe
 }
@@ -339,7 +341,7 @@ func (k *keeper) onUpgradeKeeper(m ipc.Message, ack func(error)) {
 		return
 	}
 	prev := k.st.KeeperTrial
-	t := &KeeperTrial{Version: m.Version, TrialTime: m.TrialTime}
+	t := &statefile.KeeperTrial{Version: m.Version, TrialTime: m.TrialTime}
 	goesOn := prev != nil && prev.Version == m.Version && !prev.Stable
 	if goesOn {
 		t.Attempts, t.Failures = prev.Attempts, slices.Clone(prev.Failures)
@@ -347,7 +349,7 @@ func (k *keeper) onUpgradeKeeper(m ipc.Message, ack func(error)) {
 	t.Exe, t.From, t.Start = m.Exe, k.cfg.Version, k.clk.Now()
 	t.Attempts++
 	k.st.KeeperTrial = t
-	if err := saveState(k.cfg.Layout.KeeperFile(), k.st); err != nil {
+	if err := statefile.Save(k.cfg.Layout.KeeperFile(), k.st); err != nil {
 		k.st.KeeperTrial = prev
 		err = logx.Code(fmt.Errorf("the trial record could not be saved: %w", err), ipc.CodeStateNotSaved)
 		log.WarnErr("keeper.upgrade", err, "The keeper upgrade is refused.")
@@ -379,7 +381,7 @@ func (k *keeper) checkKeeperUpgrade(exe, version string) error {
 	if t := k.trial(); t != nil {
 		return logx.Code(fmt.Errorf("a warden trial is running (%s, start %d of %d)", t.Version, t.Attempts, trialFailLimit), ipc.CodeTrialRunning)
 	}
-	if err := k.checkVersionPath(exe, version); err != nil {
+	if err := versionfile.CheckPath(k.cfg.Layout, exe, version); err != nil {
 		return err
 	}
 	if version == k.cfg.Version {
@@ -388,7 +390,7 @@ func (k *keeper) checkKeeperUpgrade(exe, version string) error {
 	if slices.Contains(k.bad(), version) {
 		return logx.Code(fmt.Errorf("version %s is on the keeper's bad list", version), ipc.CodeBadVersion)
 	}
-	_, err := k.checkVersionFile(exe, version)
+	_, err := versionfile.Check(k.cfg.Layout, exe, version)
 	return err
 }
 
@@ -413,7 +415,7 @@ func (k *keeper) replaceSelf(ctx context.Context) error {
 		k.log.Info("keeper.upgrade", "Asked to stop while upgrading the keeper: stopping, without starting the new keeper.")
 		return nil
 	}
-	_, err := k.checkVersionFile(t.Exe, t.Version)
+	_, err := versionfile.Check(k.cfg.Layout, t.Exe, t.Version)
 	if err == nil {
 		k.log.Info("keeper.exec", "Replacing this keeper with the new keeper on trial.", "from", k.cfg.Version, "pid", os.Getpid(), "version", t.Version, "exe", t.Exe)
 		if err = k.execKeeper(t.Exe); err == nil {

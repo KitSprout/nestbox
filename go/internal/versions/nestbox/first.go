@@ -7,6 +7,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/ipc"
 	"nestbox/internal/switchlog"
 )
@@ -88,7 +89,7 @@ func (m *Part) chooseFirst() {
 	}
 	f := m.c.Facts()
 	var from []candidate
-	for _, folder := range core.WereOnline(m.c) {
+	for _, folder := range records.WereOnline(m.c) {
 		// The switch does nothing to a server that the keeper does not hold, so
 		// one of these says nothing of the new version.
 		if en, _ := f.Enabled(folder); en && f.PathPresent(folder) && m.c.Servers().OfKeeper(folder) {

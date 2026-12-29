@@ -59,7 +59,7 @@ func TestBudgets(t *testing.T) {
 		"u/fast":   mk(1900, map[string]int{"TestA": 900}),
 		"u/slow":   mk(2100, nil),
 		"c/ok":     mk(9500, map[string]int{"TestMarked": 3000, "TestQuick": 200}),
-		"c/over":   mk(10500, map[string]int{"TestLong": 1200}),
+		"c/over":   mk(10500, map[string]int{"TestLong": 1700}),
 		"u/racing": mk(5900, nil),
 	}}
 	classes := map[string]string{"u/fast": "unit", "u/slow": "unit", "c/ok": "component", "c/over": "component", "u/racing": "unit"}
@@ -67,7 +67,7 @@ func TestBudgets(t *testing.T) {
 
 	got := strings.Join(budgetProblems(run, classes, slow, false), "\n")
 	for _, want := range []string{"u/slow took 2.1s; the unit budget is 2s", "c/over took 10.5s; the component budget is 10s",
-		"c/over TestLong took 1.2s", "u/racing took 5.9s"} {
+		"c/over TestLong took 1.7s", "u/racing took 5.9s"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
@@ -89,12 +89,12 @@ func TestBudgets(t *testing.T) {
 func TestTotalBudgetCountsOnlyTheTestsTime(t *testing.T) {
 	run := &testRun{pkgs: map[string]*pkgResult{}}
 	classes := map[string]string{}
-	for i := range 10 {
+	for i := range 13 {
 		path := fmt.Sprintf("c/p%d", i)
 		run.pkgs[path] = &pkgResult{elapsed: 9.5, tests: map[string]*testResult{}}
 		classes[path] = "component"
 	}
-	if got, want := strings.Join(budgetProblems(run, classes, nil, false), "\n"), "the tests took 95.0s together; the budget is 90s"; got != want {
+	if got, want := strings.Join(budgetProblems(run, classes, nil, false), "\n"), "the tests took 123.5s together; the budget is 120s"; got != want {
 		t.Errorf("problems %q, want %q", got, want)
 	}
 	if got := budgetProblems(run, classes, nil, true); len(got) != 0 {
@@ -102,7 +102,7 @@ func TestTotalBudgetCountsOnlyTheTestsTime(t *testing.T) {
 	}
 	delete(run.pkgs, "c/p0")
 	if got := budgetProblems(run, classes, nil, false); len(got) != 0 {
-		t.Errorf("85.5s together: %q, want nothing", got)
+		t.Errorf("114s together: %q, want nothing", got)
 	}
 }
 
@@ -193,7 +193,7 @@ func TestTestsStepOnAPlantedModule(t *testing.T) {
 		"go/internal/logx/x.go": "package logx\n",
 		// A test over the one-second limit for a single test.
 		"go/internal/logx/x_test.go": "package logx\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\n" +
-			"func TestSlow(t *testing.T) { time.Sleep(1200 * time.Millisecond) }\n",
+			"func TestSlow(t *testing.T) { time.Sleep(1700 * time.Millisecond) }\n",
 	}
 	e := fixture(t, files)
 	var r report

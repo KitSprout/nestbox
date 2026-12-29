@@ -186,9 +186,10 @@ func TestAPurgeBesideALinkedDatabaseThatFailsIsFinishedByTheNextOne(t *testing.T
 			m.cfg.EntryText = []byte("what the entry is\n")
 			m.cfg.Entry = filepath.Join(m.home, "mine")
 			m.mustRun()
-			theirs, stuck := filepath.Join(m.lay.DefaultEntry(), "notes.md"), filepath.Join(m.home, "mine", "in")
+			theirs, stuck := filepath.Join(m.lay.DefaultEntry(), "notes.md"), filepath.Join(m.home, "mine", ".claude")
 			m.put(theirs, "the user's")
-			m.put(filepath.Join(stuck, "f"), "")
+			m.put(filepath.Join(stuck, "settings.json"), "")
+			m.put(filepath.Join(m.home, "mine", "CLAUDE.md"), string(m.cfg.EntryText))
 			m.movedTo(at, "volume/"+filepath.Base(at))
 			was := tree(t, filepath.Join(m.home, "volume"))
 			if m.cfg.contents = contents; name == "the entry" {

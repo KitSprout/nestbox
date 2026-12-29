@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
@@ -187,24 +188,14 @@ func TestACredentialThatIsGoneOrWrongIsMadeAnewAtTheStart(t *testing.T) {
 }
 
 // One of an earlier version that has messages, whose file is gone: its row and what it
-// sends by follow the new one. While a command is at work on it, it is left and tried again.
-func TestAnExtensionWithMessagesIsGivenACredentialOnceNoCommandIsAtWorkOnIt(t *testing.T) {
+// sends by follow the new one.
+func TestAnExtensionWithMessagesWhoseCredentialIsGoneIsGivenAnother(t *testing.T) {
 	t.Parallel()
 	k := &taker{}
-	var release func()
 	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
 		place(t, lay, "chat", strings.Replace(two, "2", "1", 1)+`"chat", "messages": {"send": "s"}}`, extension.Record{Messages: &extension.Sending{Credential: "gone", Folders: []string{"web"}}})
-		var err error
-		if release, err = extension.TryLockExtension(lay, "chat"); err != nil {
-			t.Fatal(err)
-		}
 	}}, extensions.New(), k)
 	w.Settle()
-	if got := extension.Credential(w.Layout, "chat"); got != "" {
-		t.Errorf("made beside a command: %q", got)
-	}
-	release()
-	w.Advance(time.Minute)
 	cred := extension.Credential(w.Layout, "chat")
 	s, ok := core.Extensions(k.c).Sending("chat")
 	r, _ := coretest.ExtensionRow(w.Layout, "chat")
@@ -213,31 +204,38 @@ func TestAnExtensionWithMessagesIsGivenACredentialOnceNoCommandIsAtWorkOnIt(t *t
 	}
 }
 
-// One that the command line adds has a credential before anything of it is run, whatever
+// One that is added has a credential before anything of it is run, whatever
 // it asks for, and one that a change gives none keeps its own.
 func TestAnAddedExtensionHasACredentialAndAChangeLeavesIt(t *testing.T) {
 	t.Parallel()
 	w := newAsks(t)
-	write := func(from int64, r extension.Record) {
+	change := func(kind string, content any) {
 		t.Helper()
-		if resp := w.Call(coretest.Terminal(), true, extension.OpWrite, extension.WriteArgs{Extension: "later", From: from, Record: &r}); !resp.OK {
-			t.Fatalf("%+v", resp.Error)
+		resp := w.Call(coretest.Terminal(), true, kind, content)
+		var p struct{ ID string }
+		if !resp.OK || resp.DecodeData(&p) != nil {
+			t.Fatalf("%s: %+v", kind, resp.Error)
 		}
+		w.Call(coretest.Terminal(), true, coredecl.OpConfirm, map[string]string{"id": p.ID})
+		w.Settle()
 	}
 	dir := filepath.Join(w.Layout.Home, "later")
 	_ = os.MkdirAll(dir, 0o700)
 	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(two+`"later"`+withCommand+`]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rec := extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}}
-	write(0, rec)
+	var l extension.LookReply
+	w.Decode(w.Call(coretest.Terminal(), true, extension.OpLook, extension.LookArgs{Source: extension.Text(dir), Environ: []extension.Text{extension.Text("PATH=" + os.Getenv("PATH"))}}), &l)
+	change(extension.KindAdd, extension.AddContent{Source: dir, Name: "later", Look: l.Look})
 	first := extension.Credential(w.Layout, "later")
 	if _, a := w.ask("later", first, askConfig); first == "" || a.Error != nil {
 		t.Fatalf("%q, %+v", first, a.Error)
 	}
 	r, _ := coretest.ExtensionRow(w.Layout, "later")
-	rec.Settings = map[string]string{"a": "b"}
-	write(r.Revision, rec)
+	change(extension.KindSet, extension.SetContent{Extension: "later", From: r.Revision})
+	if now, _ := coretest.ExtensionRow(w.Layout, "later"); now.Revision != r.Revision+1 {
+		t.Fatalf("not changed: %+v", now)
+	}
 	if _, a := w.ask("later", first, askConfig); a.Error != nil || extension.Credential(w.Layout, "later") != first {
 		t.Errorf("after a change: %+v", a.Error)
 	}

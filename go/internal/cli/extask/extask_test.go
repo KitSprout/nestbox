@@ -182,22 +182,35 @@ func TestSetTurnsTheBackgroundServiceOffAndAddNamesIt(t *testing.T) {
 	}
 }
 
-func TestAnUpdateThatBringsABackgroundServiceAsks(t *testing.T) {
+// The menu of an update has the rows alone that it brings, with what adding gives.
+func TestTheMenuOfAnUpdateHasWhatIsNewAlone(t *testing.T) {
 	old := manifestOf(t, notesSettings)
 	m, err := manifest.Parse([]byte(extdir.Head("notes", "1.1.0", "keep notes")+`,
-		"settings": [`+notesSettings+`], "commands": [{"name": "add", "kind": "action", "brief": "add a note", "run": ["sh"]}],
+		"settings": [`+notesSettings+`, {"key": "token", "ask": "The token"}],
+		"commands": [{"name": "add", "kind": "action", "brief": "add a note", "run": ["sh"]}, {"name": "drop", "kind": "action", "brief": "drop a note", "run": ["sh"]}],
 		"service": {"run": ["sh"]}}`), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	x := &extension.Installed{Name: "notes", Manifest: old, Record: extension.Record{Settings: map[string]string{"dir": "/home/u/n"},
-		Allowed: map[string]extension.Allowed{"add": Everywhere}}}
-	if _, _, _, _, asks := Carry(x, m); !asks || !GainsService(x, m) {
-		t.Error("a service it did not have is not asked for")
+		Allowed: map[string]extension.Allowed{"add": {}}}}
+	g := extension.Gain(x, old, m)
+	if strings.Join(g.Labels, ", ") != "Claude can drop a note, Runs its background service, The token" || !g.Service {
+		t.Fatalf("%+v", g)
 	}
-	y := &extension.Installed{Name: "notes", Manifest: m, Record: x.Record}
-	if _, _, _, _, asks := Carry(y, m); asks || GainsService(y, m) {
-		t.Error("a service it had is asked for again")
+	var drawn strings.Builder
+	k := Asker{Home: "/home/u", Keys: strings.NewReader(enter + enter + "s3" + enter + down + down + enter + down + enter + down + enter), Screen: textfmt.NewScreen(&drawn, 80),
+		Service: true, Gains: true, New: g.Labels, Done: "Update notes"}
+	a, ok := k.Menu("notes", m, x.With(m, g.Record))
+	if !ok || a.Settings["token"] != "s3" || a.Settings["dir"] != "/home/u/n" || !a.Allowed["drop"].All || a.Allowed["add"].All || !*a.ServiceOff {
+		t.Errorf("%v %+v", ok, a)
+	}
+	if strings.Contains(drawn.String(), "Claude can add a note") || strings.Contains(drawn.String(), "Where to keep") {
+		t.Errorf("the menu shows more:\n%s", drawn.String())
+	}
+	y := x.With(m, g.Record)
+	if g := extension.Gain(y, m, m); g.Service || len(g.Labels) != 1 { // the token, which has no value
+		t.Errorf("asked again: %+v", g)
 	}
 }
 

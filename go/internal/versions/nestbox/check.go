@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -46,7 +47,7 @@ func (m *Part) scheduleCheck() {
 	at := m.c.Now()
 	if !m.st.LastCheck.IsZero() {
 		at = m.st.LastCheck.Add(coredecl.KeyCheckInterval.Get(m.c.Settings()))
-		if m.st.Outcome == coredecl.OutcomeCheckFailed || m.trialRefused {
+		if m.st.Outcome == api.OutcomeCheckFailed || m.trialRefused {
 			if retry := m.st.LastCheck.Add(coredecl.ReleaseCheckRetry); retry.Before(at) {
 				at = retry
 			}
@@ -178,9 +179,9 @@ func take(ctx context.Context, in checkIn, c releases.Contents) (checkOut, error
 		return checkOut{Out: out}, err
 	}
 	if names := in.Exts.Clashes(words); len(names) > 0 {
-		return checkOut{Out: choice.Out{Version: c.Version, Outcome: coredecl.OutcomeWaiting, Reason: coredecl.ReasonExtension}, SHA: sha, Clashes: names}, nil
+		return checkOut{Out: choice.Out{Version: c.Version, Outcome: api.OutcomeWaiting, Reason: api.ReasonExtension}, SHA: sha, Clashes: names}, nil
 	}
-	return checkOut{Out: choice.Out{Version: c.Version, Outcome: coredecl.OutcomeNewVersion}, SHA: sha}, nil
+	return checkOut{Out: choice.Out{Version: c.Version, Outcome: api.OutcomeNewVersion}, SHA: sha}, nil
 }
 
 // exeSays is what an executable says of itself: its version and the first
@@ -320,7 +321,7 @@ func fileSHA(path string) (string, error) {
 
 // checkDone records a check's outcome and acts on it.
 func (m *Part) checkDone(out checkOut, err error, requested bool) {
-	if out.Outcome == coredecl.OutcomeNewVersion && out.Waiting != nil && (requested || m.asked != nil) {
+	if out.Outcome == api.OutcomeNewVersion && out.Waiting != nil && (requested || m.asked != nil) {
 		// Asked for while the lower release was fetched: update now takes
 		// the highest one instead.
 		m.placed(out.Version, out.SHA)
@@ -330,7 +331,7 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 	m.st.LastCheck = now
 	m.trialRefused = false
 	if err != nil {
-		m.st.Outcome, m.st.Reason = coredecl.OutcomeCheckFailed, coredecl.CheckFailure(err)
+		m.st.Outcome, m.st.Reason = api.OutcomeCheckFailed, coredecl.CheckFailure(err)
 		if m.st.FailingSince.IsZero() {
 			m.st.FailingSince = now
 		}
@@ -339,16 +340,16 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 	} else {
 		m.st.Outcome, m.st.Reason, m.st.Found = out.Outcome, out.Reason, out.Version
 		m.st.LastSuccess, m.st.FailingSince = now, time.Time{}
-		if out.Waiting != nil && out.Outcome != coredecl.OutcomeNewVersion {
-			m.st.Outcome, m.st.Reason, m.st.Found = coredecl.OutcomeWaiting, coredecl.ReasonConversion, out.Waiting.Target.Version
+		if out.Waiting != nil && out.Outcome != api.OutcomeNewVersion {
+			m.st.Outcome, m.st.Reason, m.st.Found = api.OutcomeWaiting, api.ReasonConversion, out.Waiting.Target.Version
 		}
 		m.c.Log().Info("nestbox.check", "nestbox release check", "outcome", m.st.Outcome, "reason", m.st.Reason, "version", m.st.Found)
 	}
 	switch {
 	case out.Waiting != nil && m.off() && !requested && m.asked == nil: // turned off while it ran
 	case out.Waiting != nil:
-		m.conversionFound(out.Waiting)
-	case err == nil && !(out.Outcome == coredecl.OutcomeRefused && releases.Compare(out.Version, m.st.Waiting) > 0):
+		m.conversionFound(out.Waiting, false)
+	case err == nil && !(out.Outcome == api.OutcomeRefused && releases.Compare(out.Version, m.st.Waiting) > 0):
 		// A newer release that is refused does not take the place of the one
 		// that waits.
 		m.endWaiting()
@@ -357,8 +358,8 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 	if m.asked != nil {
 		asked, requested, m.asked = *m.asked, true, nil
 	}
-	if older := out.Outcome == coredecl.OutcomeUpToDate && out.Version != m.c.Version(); requested && out.Version != "" && out.Waiting == nil && !older &&
-		out.Outcome != coredecl.OutcomeRefused && out.Outcome != coredecl.OutcomeBad && out.Outcome != coredecl.OutcomeWaiting {
+	if older := out.Outcome == api.OutcomeUpToDate && out.Version != m.c.Version(); requested && out.Version != "" && out.Waiting == nil && !older &&
+		out.Outcome != api.OutcomeRefused && out.Outcome != api.OutcomeBad && out.Outcome != api.OutcomeWaiting {
 		if err != nil {
 			asked = coredecl.UpdateArgs{} // no update started for them
 		}
@@ -367,20 +368,20 @@ func (m *Part) checkDone(out checkOut, err error, requested bool) {
 	if err == nil && !m.platform() && !(requested && out.Waiting != nil) { // no lower release was looked at then
 		m.judgeClash(out.Version, out.Clashes)
 	}
-	if err == nil && out.Outcome != coredecl.OutcomeNewVersion {
+	if err == nil && out.Outcome != api.OutcomeNewVersion {
 		m.wardenWaits = "" // the version that waited is no longer the one to try
 	}
 	switch {
 	case out.Refused != nil:
 		m.refused(out.Refused)
-	case out.Outcome == coredecl.OutcomeWaiting:
+	case out.Outcome == api.OutcomeWaiting:
 		// Kept placed, so that it is not fetched again, but not tried.
 		m.placed(out.Version, out.SHA)
-	case out.Outcome == coredecl.OutcomeNewVersion:
+	case out.Outcome == api.OutcomeNewVersion:
 		retry := requested && m.vers[out.Version] != nil && m.vers[out.Version].State == items.Bad
 		m.placed(out.Version, out.SHA)
 		m.upgradeWarden(out.Version, retry)
-	case requested && out.Outcome == coredecl.OutcomeUpToDate && out.Version == m.c.Version() &&
+	case requested && out.Outcome == api.OutcomeUpToDate && out.Version == m.c.Version() &&
 		m.vers[out.Version] != nil && m.vers[out.Version].State == items.Bad:
 		// The running warden's own version failed as the keeper: update now
 		// tries the keeper once more.

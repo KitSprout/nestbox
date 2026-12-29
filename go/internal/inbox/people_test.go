@@ -134,9 +134,7 @@ func TestTheTargetsOfAnExtensionThatRestsStay(t *testing.T) {
 	}
 	changed := func() (n int) {
 		t.Helper()
-		if r := w.h.Call(coretest.Terminal(), true, extension.OpChanged, extension.ChangedArgs{Extension: "link"}); !r.OK {
-			t.Fatal(r.Error)
-		}
+		core.Extensions(w.c).Changed("link")
 		w.h.Settle()
 		if err := w.c.Tx(func(tx *store.Tx) error {
 			all, err := core.Extensions(w.c).Targets(tx)
@@ -416,8 +414,8 @@ func TestAPersonsMessageComesInAndTheAnswersAndStateChangesGoBackThroughItsExten
 	if l := w.list(inbox.ListArgs{From: "person:amy", Folder: "*"}); len(l.Messages) != 1 {
 		t.Fatalf("by sender: %+v", l.Messages)
 	}
-	// Reading it hands its new state back: it is read once a session has it.
-	if _, e := w.tool("notes", "a", "inbox_read", inbox.IDArgs{ID: got.ID}); e != nil {
+	// Taking it hands its new state back: it is read once a session has it.
+	if _, e := w.tool("notes", "a", "inbox_claim", inbox.IDArgs{ID: got.ID}); e != nil {
 		t.Fatal(e)
 	}
 	w.h.Settle()

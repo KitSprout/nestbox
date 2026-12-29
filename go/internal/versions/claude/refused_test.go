@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
@@ -109,9 +110,9 @@ func TestWhatEachFailureOfANewVersionBecomes(t *testing.T) {
 			if c.site != nil {
 				c.site(e)
 			}
-			state, outcome, text, reason := "none", coredecl.OutcomeCheckFailed, "last check failed", c.reason
+			state, outcome, text, reason := "none", api.OutcomeCheckFailed, "last check failed", c.reason
 			if c.code != "" {
-				state, outcome, text, reason = items.Refused, coredecl.OutcomeRefused, newV+" refused: "+c.words, c.code
+				state, outcome, text, reason = items.Refused, api.OutcomeRefused, newV+" refused: "+c.words, c.code
 			}
 			look := func(when string) {
 				t.Helper()
@@ -274,7 +275,7 @@ func TestARefusedVersionStaysSoWhileItsManifestCannotBeRead(t *testing.T) {
 	e.site.Set(manifestPath, nil)
 	e.m.check(false)
 	e.Settle()
-	if e.versionState(newV) != items.Refused || e.claudeUpdate()["last_outcome"] != coredecl.OutcomeRefused || e.site.Hits(exePath) != 2 {
+	if e.versionState(newV) != items.Refused || e.claudeUpdate()["last_outcome"] != api.OutcomeRefused || e.site.Hits(exePath) != 2 {
 		t.Errorf("%s, %+v", e.versionState(newV), e.claudeUpdate())
 	}
 }
@@ -301,7 +302,7 @@ func TestUpdateNowReadsARefusedVersionAgainAndSaysSo(t *testing.T) {
 		t.Fatalf("%q, fetched %d times, told %q, %s", got, e.site.Hits(exePath), e.refusals(), e.versionState(newV))
 	}
 	e.site.Set(exePath, nil)
-	if says(); e.versionState(newV) != items.Refused || e.claudeUpdate()["last_outcome"] != coredecl.OutcomeCheckFailed || e.m.vers[newV].Asked != nil {
+	if says(); e.versionState(newV) != items.Refused || e.claudeUpdate()["last_outcome"] != api.OutcomeCheckFailed || e.m.vers[newV].Asked != nil {
 		t.Fatalf("not fetched: %s, %+v", e.versionState(newV), e.claudeUpdate())
 	}
 	hits := e.site.Hits(exePath)
@@ -442,7 +443,7 @@ func TestInOffModeNothingIsCheckedButWhatUpdateNowFindsIsShown(t *testing.T) {
 	t.Parallel()
 	const off = fast + "claude = \"off\"\n"
 	e := newEnv(t, setup{world: func(w *world) { w.update = fast }})
-	if never := newEnv(t, setup{world: func(w *world) { w.update = off }}); never.m.stateWords() != "not checked" || never.claudeUpdate()["last_outcome"] != coredecl.OutcomeNotChecked {
+	if never := newEnv(t, setup{world: func(w *world) { w.update = off }}); never.m.stateWords() != "not checked" || never.claudeUpdate()["last_outcome"] != api.OutcomeNotChecked {
 		t.Errorf("never checked: %q, %+v", never.m.stateWords(), never.claudeUpdate())
 	}
 	e.publish(oldV)
@@ -452,18 +453,18 @@ func TestInOffModeNothingIsCheckedButWhatUpdateNowFindsIsShown(t *testing.T) {
 	}
 	e.w.update = off
 	e.setUpdate(off)
-	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeNotChecked || e.m.stateWords() != "not checked" {
+	if u := e.claudeUpdate(); u["last_outcome"] != api.OutcomeNotChecked || e.m.stateWords() != "not checked" {
 		t.Errorf("turned off: %+v, %q", u, e.m.stateWords())
 	}
 	e.Restart()
-	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeNotChecked {
+	if u := e.claudeUpdate(); u["last_outcome"] != api.OutcomeNotChecked {
 		t.Errorf("by the next warden: %+v", u)
 	}
 	e.publish(newV)
 	e.site.Set(exePath, []byte("something else"))
 	e.updateNow()
 	e.Restart()
-	if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeRefused {
+	if u := e.claudeUpdate(); u["last_outcome"] != api.OutcomeRefused {
 		t.Errorf("after update now: %+v", u)
 	}
 }
@@ -486,7 +487,7 @@ func TestFilesThatAreNotThePublishedOnesDoNotKeepAVersionOut(t *testing.T) {
 		}
 		e.m.check(false)
 		e.Settle()
-		if u := e.claudeUpdate(); u["last_outcome"] != coredecl.OutcomeCheckFailed {
+		if u := e.claudeUpdate(); u["last_outcome"] != api.OutcomeCheckFailed {
 			t.Fatalf("%s: %+v", name, u)
 		}
 		if works = true; !starts {
@@ -513,7 +514,7 @@ func TestUpdateNowDuringTheFetchOfAVersionSetAsideIsKeptWithIt(t *testing.T) {
 	e.publish(newV)
 	release := e.site.Hold(exePath)
 	defer release()
-	e.m.chk.found, e.m.chk.outcome = newV, coredecl.OutcomeHeld
+	e.m.chk.found, e.m.chk.outcome = newV, api.OutcomeHeld
 	e.m.fetching = newV
 	if got := e.m.stateWords(); got != "new version "+newV {
 		t.Errorf("while it is fetched: %q", got)
@@ -561,7 +562,7 @@ func TestARefusedVersionIsNotUsableAndItsCheckSucceeded(t *testing.T) {
 	}
 	hits := e.site.Hits(manifestPath)
 	e.m.ro = rollout.New("2.1.352", oldV, e.Clock.Now())
-	if o, _ := e.m.take(newV, "", false); o != coredecl.OutcomeRefused || e.m.taking.Load() || e.site.Hits(manifestPath) != hits {
+	if o, _ := e.m.take(newV, "", false); o != api.OutcomeRefused || e.m.taking.Load() || e.site.Hits(manifestPath) != hits {
 		t.Errorf("during a rollout: %q, looked at", o)
 	}
 }

@@ -119,7 +119,7 @@ func runEntry(ctx context.Context, st *state) error {
 			return ctx.Err()
 		}
 		if err == nil && state == stateOnline {
-			return st.rec.put(ctx, rowSetupComplete, st.cfg.Clock.Now().UTC().Format(time.RFC3339))
+			return st.rec.Put(ctx, rowSetupComplete, st.cfg.Clock.Now().UTC().Format(time.RFC3339))
 		}
 		switch {
 		case err == nil && state != "no warden":

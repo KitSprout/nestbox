@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
@@ -52,6 +53,7 @@ var (
 	keyScope = settings.String("defaults.messaging.scope", "host", decl.Host, settings.OneOf("host", "folder"),
 		settings.Confirm(decl.Confirmed), settings.Doc("the host default of the messaging scope"))
 	keyFolderScope   = settings.Inherit("folder.messaging.scope", decl.Folder, keyScope, settings.Doc("the messaging scope"))
+	keyEntryScope    = settings.Inherit("entry.messaging.scope", decl.Entry, keyScope, settings.Doc("the entry's messaging scope"))
 	keyFolderPeer    = settings.String("folder.peer_messages", "request", decl.Folder, settings.Doc("peer messages"))
 	keyEntryPeer     = settings.String("entry.peer_messages", "request", decl.Entry, settings.Doc("the entry's peer messages"))
 	keyDeliver       = settings.Items("defaults.deliver", []any{}, decl.Host, settings.Confirm(decl.AtOnce), settings.DefaultText("[]"), settings.Doc("the host's list"))
@@ -105,7 +107,7 @@ type others struct {
 	help string
 	// sessions, when set, are the recorded sessions, as the
 	// sessions module reads them.
-	sessions []core.SessionRecord
+	sessions []records.SessionRecord
 	// says, when set, is what the module says of a changed setting.
 	says func(key, folder string) string
 	// noKey: the status says this build has no release key, as the
@@ -122,7 +124,7 @@ type others struct {
 func (o *others) Name() string { return "others" }
 func (o *others) Declare(d *decl.Decl) {
 	d.Key(keyPath, keyShort, keyMode, keyCapacity, keyAllSpawn, keySpawn, keyEntrySp, keyCreate, keyFlags, keyEntryMode, keyBlackFl, keyInterval, keyRetention, keyUpdate, keyScope,
-		keyFolderScope, keyFolderPeer, keyEntryPeer, keyDeliver, keyEntryDeliver, keyFolderDeliver)
+		keyFolderScope, keyEntryScope, keyFolderPeer, keyEntryPeer, keyDeliver, keyEntryDeliver, keyFolderDeliver)
 	if o.noKey {
 		d.Key(keyNestboxUpd)
 	}
@@ -130,7 +132,7 @@ func (o *others) Declare(d *decl.Decl) {
 func (o *others) Start(c core.Core) error {
 	o.c = c
 	if o.sessions != nil {
-		c.Contribute(core.SessionReader(func(*store.Tx) ([]core.SessionRecord, error) { return o.sessions, nil }))
+		c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) { return o.sessions, nil }))
 	}
 	c.Contribute(core.SettingPart(func(key, folder string) string {
 		if o.says == nil {

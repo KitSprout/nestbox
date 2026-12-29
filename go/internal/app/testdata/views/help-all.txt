@@ -55,7 +55,7 @@ Commands:
   uninstall  remove nestbox from this host
   autostart on  start nestbox at boot
   autostart off  stop starting nestbox at boot
-  version  show nestbox's version
+  version  show the versions of nestbox and Claude Code
 
 Run 'nestbox help' for the everyday commands.
 Run 'nestbox help <command>' for more about a command.

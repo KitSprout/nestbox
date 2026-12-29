@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/download"
+	"nestbox/internal/logx"
 	"nestbox/internal/sysservice"
 )
 
@@ -53,17 +54,45 @@ func followedChannel(ctx context.Context, st *state) (string, error) {
 }
 
 // claudeInPlace skips the step when its record names a version whose
-// executable is on disk; the version is kept for the login step.
+// executable is on disk, or where later ones took the place of that, when the
+// one in use is there and works; the version is kept for the login step.
 func claudeInPlace(ctx context.Context, st *state) (bool, error) {
-	v, ok, err := st.rec.get(ctx, sysservice.ClaudeRow)
+	v, ok, err := st.rec.Get(ctx, sysservice.ClaudeRow)
 	if err != nil || !ok {
 		return false, err
 	}
 	var r claudeRecord
 	if json.Unmarshal([]byte(v), &r) != nil || r.Exe == "" || !fileExists(r.Exe) {
-		return false, nil
+		return st.claudeInUse(ctx)
 	}
 	st.claudeVer, st.claudeExe = r.Version, r.Exe
+	return true, nil
+}
+
+// claudeInUse takes the Claude Code that the services run, as the warden recorded it,
+// where it is there and has what the settings need of it.
+func (st *state) claudeInUse(ctx context.Context) (bool, error) {
+	version, err := st.rec.ClaudeInUse(ctx)
+	if err != nil || version == "" {
+		return false, err
+	}
+	want, err := claudecli.ParseVersion(version)
+	exe := st.cfg.Layout.ClaudeExe(version)
+	if err != nil || !fileExists(exe) {
+		return false, nil
+	}
+	c, err := st.cfg.Claude(exe, st.cfg.claudeEnv())
+	if err == nil {
+		err = claudecheck.Usable(ctx, c, exe, want, st.cfg.Needs)
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		st.cfg.Log.WarnErr("install.claude", logx.Code(err, "claude_not_usable"), "the Claude Code in use cannot be used by install, which fetches one", "version", version)
+		return false, nil
+	}
+	st.claudeVer, st.claudeExe = version, exe
 	return true, nil
 }
 
@@ -105,7 +134,7 @@ func runClaude(ctx context.Context, st *state) error {
 		}
 		r = claudeRecord{Version: want.String(), Exe: inst.Exe, SHA256: inst.SHA256, Channel: channel}
 		b, _ := json.Marshal(r)
-		return st.rec.put(ctx, sysservice.ClaudeRow, string(b))
+		return st.rec.Put(ctx, sysservice.ClaudeRow, string(b))
 	})
 	if err != nil && !placed {
 		return fmt.Errorf("downloading Claude Code %s: %w", version, err)
