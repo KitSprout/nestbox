@@ -35,6 +35,7 @@ func TestAFoldersSessionAsksForMessagesAndTheYesChangesItsList(t *testing.T) {
 	}
 	file := func() string { b, _ := os.ReadFile(m.data("config", "folders.toml")); return string(b) }
 
+	m.waitSession("web/1")
 	text, isErr := toolText(t, ask(t, session, pids["web"], "subscribe",
 		call(1, "inbox_subscribe", map[string]any{"items": []any{map[string]any{"from": "docs", "way": "next_turn"}}}))[1])
 	if isErr {
