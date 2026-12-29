@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 	"nestbox/internal/switchlog"
@@ -201,17 +202,6 @@ func unplace(lay layout.Layout, name, version string) error {
 	return err
 }
 
-// removeTree deletes path with all that it holds, folders that are only for
-// reading too. What stays is tried again by the next step.
-func removeTree(path string) {
-	if os.RemoveAll(path) == nil {
-		return
-	}
-	_ = filepath.WalkDir(path, func(at string, e os.DirEntry, _ error) error {
-		if e != nil && e.IsDir() {
-			_ = os.Chmod(at, 0o700)
-		}
-		return nil
-	})
-	_ = os.RemoveAll(path)
-}
+// removeTree deletes path with all that it holds. What stays is tried again by the next
+// step.
+func removeTree(path string) { _ = fsx.RemoveTree(path) }

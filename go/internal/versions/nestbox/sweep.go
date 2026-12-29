@@ -83,11 +83,17 @@ func (m *Part) grounds() kept.Grounds {
 	return g
 }
 
+// there says whether a version's files are on the disk.
+func (m *Part) there(version string) bool {
+	_, err := os.Stat(m.c.Layout().NestboxExe(version))
+	return err == nil
+}
+
 // swept takes away the rows of deleted versions; that of one set aside stays.
 func (m *Part) swept(gone []string) {
 	err := m.c.Tx(func(tx *store.Tx) error {
 		for _, name := range gone {
-			if v := m.vers[name]; v != nil && v.State == items.Verified && !m.checking {
+			if v := m.vers[name]; v != nil && v.State == items.Verified && !m.there(name) { // a check may have placed it again
 				if err := m.rows.Put(tx, name, nil); err != nil {
 					return err
 				}

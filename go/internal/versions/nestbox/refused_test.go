@@ -1,6 +1,7 @@
 package nestbox
 
 import (
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
 	"nestbox/internal/fakerelease"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
 	"nestbox/internal/versions/choice"
@@ -194,5 +196,42 @@ func TestWhereThePlatformUpdatesNothingIsChecked(t *testing.T) {
 	if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeNotChecked || u["last_reason"] != coredecl.ReasonPlatform ||
 		e.switchText() != "not checked: the platform installs the updates" {
 		t.Errorf("%+v, shown as %q", u, e.switchText())
+	}
+}
+
+// Nothing of nestbox is deleted while it is not known what runs: before the keeper has said
+// so, and while a service ends that was being replaced when this warden came. The row of a
+// version set aside outlasts its files.
+func TestTheSweepWaitsUntilWhatRunsIsKnownAndLeavesTheRowsOfVersionsSetAside(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{silent: true})
+	for _, v := range []string{"0.7.0", "0.8.0"} {
+		if err := os.MkdirAll(e.Layout.NestboxDir(v), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.m.setVersion("0.7.0", items.Bad, "warden", "aa")
+	e.m.setVersion("0.8.0", items.Verified, "", "bb")
+	there := func(v string) bool { _, err := os.Stat(e.Layout.NestboxDir(v)); return err == nil }
+	e.sweep("")
+	if !there("0.7.0") || !there("0.8.0") {
+		t.Fatal("swept before the keeper said what runs")
+	}
+	e.W.KeeperMessage(ipc.Message{V: ipc.ProtocolVersion, Type: ipc.TypeHello, Version: "1.0.0", KnownGoodWarden: "1.0.0"})
+	e.Settle()
+	e.sweep("0.8.0")
+	if there("0.7.0") || there("0.8.0") || e.m.vers["0.8.0"] != nil || e.m.vers["0.7.0"] == nil {
+		t.Errorf("after it: %v %v, rows %+v", there("0.7.0"), there("0.8.0"), e.m.vers)
+	}
+	k := updated(t, setup{update: "restart = \"now\"\n"})
+	k.Keeper.Lingers = true
+	k.busy(false, "a", "entry")
+	k.health("1.1.0", "1.1.0", nil)
+	if g := k.m.grounds(); g.Unknown != "" || !slices.Contains(g.Running, "1.0.0") {
+		t.Fatalf("while a service this warden knew ends: %+v", g)
+	}
+	clear(k.m.running)
+	if g := k.m.grounds(); g.Unknown == "" {
+		t.Errorf("while one ends that it did not know: %+v", g)
 	}
 }

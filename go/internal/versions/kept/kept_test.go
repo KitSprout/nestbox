@@ -221,23 +221,20 @@ func TestNothingIsDeletedWhileItIsNotKnownWhatStays(t *testing.T) {
 	}
 }
 
-// A kind that only a test declares is swept by the same rule, and what cannot be deleted
-// keeps neither itself for good nor the others.
+// A kind that only a test declares is swept by the same rule, folders that are only for
+// reading too.
 func TestAKindOnlyATestDeclaresIsSweptByTheSameRule(t *testing.T) {
 	t.Parallel()
 	p := newPlace(t, decl.VersionKind{Name: "tool", Program: "Tool", Doc: "Its versions.", Back: "the one before"}, "")
 	p.g = kept.Grounds{InUse: "1.6.0", Previous: "1.5.0"}
-	stuck := filepath.Join(p.shelf.Folder, "1.1.0")
-	if err := os.Chmod(stuck, 0o500); err != nil {
+	if err := os.Chmod(filepath.Join(p.shelf.Folder, "1.1.0"), 0o500); err != nil { // as a preparation can leave one
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(stuck, 0o700) })
-	if got := p.left(); !slices.Equal(got, []string{"1.1.0", "1.5.0", "1.6.0"}) || slices.Contains(p.gone, "1.1.0") {
+	if got := p.left(); !slices.Equal(got, []string{"1.5.0", "1.6.0"}) || !slices.Contains(p.gone, "1.1.0") {
 		t.Errorf("%v, told of %v", got, p.gone)
 	}
-	if err := os.Chmod(stuck, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	// With nothing to delete nobody finds the lock taken.
+	p.shelf.Lock = func() (func(), error) { t.Error("locked for nothing"); return func() {}, nil }
 	if got := p.left(); !slices.Equal(got, []string{"1.5.0", "1.6.0"}) {
 		t.Errorf("%v", got)
 	}

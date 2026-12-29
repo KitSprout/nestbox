@@ -504,11 +504,11 @@ func (m *Part) service(ch facts.Change) {
 	}
 	switch {
 	case p.State == ipc.StateRunning:
-		sp, _ := m.c.Servers().SpecOf(ch.Service)
-		if name := ch.Service.Name; p.SpecID == "" || p.SpecID == m.c.Servers().SpecID(name) {
+		if name := ch.Service.Name; p.SpecID == "" || p.SpecID == m.c.Servers().SpecID(name) { // else it still ends, on the spec before
+			sp, _ := m.c.Servers().SpecOf(ch.Service)
 			m.startedWith[name] = p.PID
+			m.c.Publish(facts.SetClaudeVersion(ch.Service, m.c.Layout().ClaudeVersionOf(sp.Exe)))
 		}
-		m.c.Publish(facts.SetClaudeVersion(ch.Service, m.c.Layout().ClaudeVersionOf(sp.Exe)))
 		if was, _ := ch.Old.(ipc.ServiceProc); facts.RunOf(was) != facts.RunOf(p) {
 			m.newRun(ch.Service.Name, p)
 		}

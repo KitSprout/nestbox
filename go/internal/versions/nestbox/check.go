@@ -233,7 +233,9 @@ func place(ctx context.Context, in checkIn, c releases.Contents) (sha string, wo
 			err = logx.Code(err, switchlog.CodeNoSpace)
 		}
 	}()
-	in.afterSweep(ctx)
+	if err := in.afterSweep(ctx); err != nil {
+		return "", nil, err
+	}
 	final, placed := in.lay.NestboxDir(c.Version), in.lay.NestboxExe(c.Version)
 	if sum, err := fileSHA(placed); err == nil && sum == c.SHA {
 		if says, err := runsAs(ctx, in, placed, c.Version); err == nil {
@@ -276,12 +278,18 @@ func place(ctx context.Context, in checkIn, c releases.Contents) (sha string, wo
 }
 
 // afterSweep waits until a sweep that had begun before the check has ended, which may be
-// deleting the version that is looked for here; none begins during the check. It goes on
-// where an install keeps the lock for long.
-func (in checkIn) afterSweep(ctx context.Context) {
-	if release, err := fsx.LockWithin(ctx, clock.Real(), in.lay.NestboxVersionsLock(), sweepWait); err == nil {
-		release()
+// deleting the version that is looked for here; none begins during the check. An install
+// that keeps the lock for longer places a version itself: the check is made again later.
+func (in checkIn) afterSweep(ctx context.Context) error {
+	if err := fsx.EnsureDir(in.lay.NestboxVersions()); err != nil {
+		return err
 	}
+	release, err := fsx.LockWithin(ctx, clock.Real(), in.lay.NestboxVersionsLock(), sweepWait)
+	if err != nil {
+		return fmt.Errorf("the versions of nestbox are being changed: %w", err)
+	}
+	release()
+	return nil
 }
 
 // errOtherVersion is a new executable that ran and did not name the version

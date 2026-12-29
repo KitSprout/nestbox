@@ -7,7 +7,7 @@ package kept
 import (
 	"context"
 	"errors"
-	"io/fs"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -15,6 +15,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
+	"nestbox/internal/fsx"
 	"nestbox/internal/switchlog"
 )
 
@@ -79,8 +80,8 @@ func Sweep(c core.Core, s Shelf) {
 	log := func(err error, msg string) {
 		c.Log().WarnErr("versions.sweep", err, msg, "kind", s.Kind.Name, "name", s.Name)
 	}
-	if _, err := os.Stat(s.Folder); errors.Is(err, fs.ErrNotExist) {
-		return
+	if keep, err := s.keep(c); err == nil && len(s.others(keep)) == 0 {
+		return // also without the folder; the lock would only stand in somebody's way
 	}
 	release, err := s.Lock()
 	if errors.Is(err, ErrBusy) {
@@ -91,23 +92,23 @@ func Sweep(c core.Core, s Shelf) {
 		log(err, "the versions could not be locked; nothing is deleted")
 		return
 	}
-	named, err := switchlog.KeptVersions(c.Layout())
-	if err = errors.Join(err, named.Unread); err != nil {
-		release()
-		log(err, "the versions that a switch or a backup set needs could not be read; nothing is deleted")
-		return
-	}
-	g, err := s.Grounds()
-	if err != nil || g.Unknown != "" {
-		release()
-		if err != nil {
-			log(err, "which versions are needed could not be read; nothing is deleted")
-			return
+	handed := false
+	defer func() {
+		if !handed {
+			release()
 		}
-		c.Log().Info("versions.sweep", "a version that runs is not known; nothing is deleted", "kind", s.Kind.Name, "name", s.Name, "of", g.Unknown)
+	}()
+	keep, err := s.keep(c)
+	var unknown notKnown
+	if errors.As(err, &unknown) {
+		c.Log().Info("versions.sweep", "a version that runs is not known; nothing is deleted", "kind", s.Kind.Name, "name", s.Name, "of", string(unknown))
 		return
 	}
-	keep := g.Keep(named.Of(s.Kind.Name, s.Name))
+	if err != nil {
+		log(err, "which versions are needed could not be read; nothing is deleted")
+		return
+	}
+	handed = true
 	core.Go(c, "versions.sweep", 0, keep, func(_ context.Context, keep map[string]bool) ([]string, error) {
 		defer release()
 		return s.clear(keep)
@@ -125,22 +126,47 @@ func Sweep(c core.Core, s Shelf) {
 	})
 }
 
+// notKnown is what runs a version that is not known.
+type notKnown string
+
+func (n notKnown) Error() string { return "the version of " + string(n) + " is not known" }
+
+// keep are the versions that stay, as it is now; an error where that is not known.
+func (s Shelf) keep(c core.Core) (map[string]bool, error) {
+	named, err := switchlog.KeptVersions(c.Layout())
+	if err = errors.Join(err, named.Unread); err != nil {
+		return nil, fmt.Errorf("the versions that a switch or a backup set needs: %w", err)
+	}
+	g, err := s.Grounds()
+	if err == nil && g.Unknown != "" {
+		err = notKnown(g.Unknown)
+	}
+	return g.Keep(named.Of(s.Kind.Name, s.Name)), err
+}
+
+// others are the versions there beside those of keep.
+func (s Shelf) others(keep map[string]bool) (out []string) {
+	entries, _ := os.ReadDir(s.Folder)
+	for _, e := range entries {
+		if e.IsDir() && s.IsVersion(e.Name()) && !keep[e.Name()] {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
 // clear deletes every version but those of keep. What cannot be deleted does not keep the
 // others.
 func (s Shelf) clear(keep map[string]bool) (gone []string, err error) {
-	entries, err := os.ReadDir(s.Folder)
-	if err != nil || s.Busy != nil && s.Busy() {
-		return nil, err
+	names := s.others(keep)
+	if s.Busy != nil && s.Busy() {
+		return nil, nil
 	}
-	for _, e := range entries {
-		name := e.Name()
-		if keep[name] || !e.IsDir() || !s.IsVersion(name) {
-			continue
-		}
+	for _, name := range names {
 		if s.Before != nil {
 			s.Before(name)
 		}
-		if rerr := os.RemoveAll(filepath.Join(s.Folder, name)); rerr != nil {
+		if rerr := fsx.RemoveTree(filepath.Join(s.Folder, name)); rerr != nil {
 			err = errors.Join(err, rerr)
 			continue
 		}
