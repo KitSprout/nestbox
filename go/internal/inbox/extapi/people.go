@@ -347,6 +347,30 @@ func Find(tx *store.Tx, known installed.Extensions, at manifest.TargetAddress, t
 	return x, at.String(), "", ""
 }
 
+// Carriers are the installed inbox extensions that bring in the messages of a target: those
+// that registered it, else those that have its scheme.
+func Carriers(tx *store.Tx, known installed.Extensions, target string) (registered []string, err error) {
+	at, ok := manifest.TargetOf(target)
+	if !ok {
+		return nil, nil
+	}
+	all, err := known.Targets(tx)
+	var declared []string
+	for _, e := range Inboxes(known) {
+		if _, has := e.Inbox.Scheme(at.Scheme); !has {
+			continue
+		}
+		declared = append(declared, e.Name)
+		if slices.ContainsFunc(all[e.Name], func(t extension.Target) bool { return t.Scheme == at.Scheme && t.Name == at.Name }) {
+			registered = append(registered, e.Name)
+		}
+	}
+	if len(registered) == 0 {
+		return declared, err
+	}
+	return registered, err
+}
+
 // Elsewhere is the refusal of an x/y whose x is no host this host knows, with the address
 // it may be meant for: of the first scheme whose targets have folders. "" where there is
 // none.

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"nestbox/internal/core/change"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/core/statusdoc"
@@ -78,7 +79,7 @@ func ImpactPart(fn ImpactContributor) Part {
 // it has nothing to say. Core.SettingSays asks every contributor once the
 // change is in effect.
 func SettingPart(fn func(key, folder string) string) Part {
-	return Part{func(h *handle) { h.w.settingParts = append(h.w.settingParts, fn) }}
+	return Part{func(h *handle) { h.w.settingParts = append(h.w.settingParts, settingPart{h.module, fn}) }}
 }
 
 // SettingCheck contributes why a value that somebody sets for a setting, now, cannot be
@@ -100,12 +101,43 @@ func SettingRefused(c Core, key, folder, was, now string) error {
 	return nil
 }
 
+// ListKeeper contributes what the module does whose settings are lists in which the order
+// counts, and ListsOf gives it; its Owns answers no where there is none.
+func ListKeeper(l change.Lists) Part {
+	return Part{func(h *handle) { h.w.lists, h.w.listsBy = l, h.module }}
+}
+
+func ListsOf(c Core) change.Lists {
+	if h, ok := c.(*handle); ok && h.w.lists.Owns != nil {
+		return h.w.lists
+	}
+	return change.Lists{Owns: func(string) bool { return false }}
+}
+
+// settingPart is a module's SettingPart.
+type settingPart struct {
+	module string
+	fn     func(key, folder string) string
+}
+
 // SettingSays joins what the modules say of a changed setting.
-func (h *handle) SettingSays(key, folder string) string {
+func (h *handle) SettingSays(key, folder string) string { return h.settingSays(key, folder, "") }
+
+// OthersSay is SettingSays without the module of ListKeeper, which said its own in
+// Lists.Done.
+func OthersSay(c Core, key, folder string) string {
+	h := c.(*handle)
+	return h.settingSays(key, folder, h.w.listsBy)
+}
+
+func (h *handle) settingSays(key, folder, but string) string {
 	var out []string
 	for _, p := range h.w.settingParts {
+		if p.module == but {
+			continue
+		}
 		h.w.handle("core.setting_says", key, func() {
-			if s := p(key, folder); s != "" {
+			if s := p.fn(key, folder); s != "" {
 				out = append(out, s)
 			}
 		})

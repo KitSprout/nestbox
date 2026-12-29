@@ -190,9 +190,21 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		sentence, lines = m.itemsText(t, len(sc.Add) > 0, done, timing, notes)
 		sc, targets = sc.Only(done.Items), t.writtenItems(done.Items)
 	}
-	return change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
+	details := found(t, cur, sc)
+	details.List = m.listChange(t, next)
+	plan := change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
 		Sentence: sentence, Lines: lines, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
-		Targets: targets, Folder: t.of(), Content: sc, Old: old, New: now, Details: found(t, cur, sc)}, nil
+		Targets: targets, Folder: t.of(), Content: sc, Old: old, New: now, Details: details}
+	if details.List != nil && inSession(r.Caller) {
+		ofSession(plan.Targets, []confirm.Target{t.written()}, r.Caller)
+		if asked := core.ListsOf(m.c).Asked([]change.ListChange{*details.List}); len(asked) > 0 {
+			plan.What, plan.Sentence, plan.Lines, plan.Short = asked[0], asked[0], asked[1:], true
+			if len(done.Left) > 0 {
+				plan.Lines = append(plan.Lines, leftOutText+strings.Join(done.Left, ", "))
+			}
+		}
+	}
+	return plan, nil
 }
 
 // found is what a change of the target finds in the settings.
@@ -400,6 +412,9 @@ func (m *Module) settingOutcome(r confirm.Record) string {
 	if json.Unmarshal([]byte(r.Content), &sc) != nil || sc.Key == "" {
 		return ""
 	}
+	if lists := listsIn(r); r.AskedSession != "" && len(lists) > 0 {
+		return m.listsOutcome(lists)
+	}
 	of := ""
 	if short, ok := strings.CutPrefix(r.Target, "folder "); ok {
 		of = " for " + short
@@ -516,7 +531,11 @@ func (m *Module) applySetting(a *change.Applying) {
 			a.Refuse(err)
 			return
 		}
-		a.Wrote(now, text, found(t, before, sc)) // another change may have made the list since
+		details := found(t, before, sc) // another change may have made the list since
+		if core.ListsOf(m.c).Owns(t.key.Name()) {
+			details.List = &change.ListChange{Key: t.key.Name(), Folder: t.of(), Was: now, Now: text, Leaves: details.Leaves != ""}
+		}
+		a.Wrote(now, text, details)
 	case sc.ByItems():
 		// The list that was shown is written, and only over the one it was made from.
 		text = a.Change.New

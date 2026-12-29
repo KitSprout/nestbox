@@ -481,8 +481,15 @@ func (w *Warden) toolCall(call *Call) {
 		return
 	}
 	// A change is asked for only from the entry, whatever the tool's
-	// declaration says: the rule belongs to change operations.
-	if (t.EntryOnly || op.Kind == decl.Change) && call.Caller.Folder != EntryFolder {
+	// declaration says: the rule belongs to change operations. What a session asked
+	// for itself it answers in any folder.
+	if t.OwnOnly {
+		var c change.IDArgs
+		if _ = json.Unmarshal(a.Args, &c); !w.changes.MayAnswer(call.Caller, c.ID) {
+			w.refuse(call, op, "not_own", change.NotYours())
+			return
+		}
+	} else if (t.EntryOnly || op.Kind == decl.Change) && call.Caller.Folder != EntryFolder {
 		w.refuse(call, op, "not_entry", change.NotFromHere())
 		return
 	}
@@ -523,7 +530,7 @@ func (w *Warden) placeHand(call *Call, t decl.Tool, op decl.Op) bool {
 	switch {
 	case p.Offers(t, op.Kind):
 		return true
-	case (t.EntryOnly || op.Kind == decl.Change) && p.Listed && !p.Entry:
+	case (t.EntryOnly || op.Kind == decl.Change) && !t.OwnOnly && p.Listed && !p.Entry:
 		return true // refused as in any session of the folder, below
 	case p.Listed:
 		e.Message = "This session was opened by hand, and that needs a session of nestbox's service."

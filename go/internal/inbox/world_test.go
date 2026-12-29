@@ -124,7 +124,8 @@ func (w *world) Start(c core.Core) error {
 		s := d.(core.CapabilitySeen)
 		w.seen = append(w.seen, fmt.Sprintf("%s %s %v", s.Capability, s.Folder, s.There))
 	}))
-	c.Contribute(core.LineTaker(func(folder, mode string) bool { return !w.closed[folder] && !w.closed[mode] }))
+	c.Contribute(core.LineTaker(func(folder, mode string) bool { return !w.closed[folder] && !w.closed[mode] },
+		func(folder string) bool { return !w.closed[folder] }))
 	c.Contribute(core.UsageLimitReader(func(*store.Tx) records.UsageLimit { return w.limit }))
 	c.Publish(facts.SetEnviron([]string{"PATH=/usr/bin:/bin"}))
 	c.Contribute(core.TextPart(func(hooktext.Request) hooktext.Piece { return hooktext.Piece{Context: w.beside} }))

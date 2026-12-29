@@ -168,9 +168,11 @@ type Warden struct {
 	gates          []helloGate
 	hello          helloState
 	impactParts    []ImpactContributor
-	settingParts   []func(key, folder string) string
+	settingParts   []settingPart
 	turnTeller     func(folder string, opened bool) bool
 	settingChecks  []func(key, folder, was, now string) error
+	lists          change.Lists
+	listsBy        string // the module that contributed it
 	keepSink       KeepSink
 	readers        records.Readers // of what one module keeps and others need
 	extensions     installed.Extensions

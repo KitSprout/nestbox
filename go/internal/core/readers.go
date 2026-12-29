@@ -51,9 +51,10 @@ func UsageLimitReader(fn func(tx *store.Tx) records.UsageLimit) Part {
 }
 
 // LineTaker contributes whether a session of a folder in the permission mode
-// takes a line from outside.
-func LineTaker(fn func(folder, mode string) bool) Part {
-	return Part{func(h *handle) { h.w.readers.Line = fn }}
+// takes a line from outside, and whether one in any mode does from the next start
+// of the folder's service on.
+func LineTaker(now func(folder, mode string) bool, later func(folder string) bool) Part {
+	return Part{func(h *handle) { h.w.readers.Line, h.w.readers.LineLater = now, later }}
 }
 
 // ModeReader contributes the permission mode a folder's sessions start in.

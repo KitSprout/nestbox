@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -103,10 +104,12 @@ func withItem(k decl.Key, now, typed string, add bool) (string, error) {
 }
 
 // itemOf reads an item of a list as a person types it: a text without quotes, or a
-// table; and gives the list of it alone as TOML text.
+// table, which a session writes as JSON; and gives the list of it alone as TOML text.
 func itemOf(s setting, typed string) (item any, alone string, err error) {
 	tries := []any{typed}
-	if raw, perr := parseValue(typed); perr == nil {
+	if table := map[string]any(nil); json.Unmarshal([]byte(typed), &table) == nil && table != nil {
+		tries = []any{table}
+	} else if raw, perr := parseValue(typed); perr == nil {
 		switch raw.(type) {
 		case string, map[string]any:
 			tries = []any{raw, typed}

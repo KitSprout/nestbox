@@ -16,9 +16,10 @@ though it changes no settings; outside the listed folders it can only query, and
   `sessions_list` lists the active sessions of the account in use; `address_or_id` shows one, with its context use read now, and
   `all`, `since`, `until`, `state` or `title` search the earlier ones too, ended or in removed folders.
 
-Which tools are offered depends on where you are. Every session of a service offers the same tools, except that the three
-that propose, confirm and reject changes (`changes_propose`, `changes_confirm`, `changes_reject`) are offered only in the
-entry session, the one of the host's entry folder. A session opened by hand has neither these three nor `inbox_claim`.
+Which tools are offered depends on where you are. Every session of a service offers the same tools, except that the one
+that proposes changes (`changes_propose`) is offered only in the entry session, the one of the host's entry folder. The two
+that confirm and reject a change (`changes_confirm`, `changes_reject`) take, in any other folder, only what the session itself
+asked for with `inbox_subscribe` or `inbox_unsubscribe`. A session opened by hand has none of these five, nor `inbox_claim`.
 A deny rule in a folder's Claude Code settings can turn some or all nestbox tools off in that folder; the settings query shows which.
 
 ## Where changes are made
@@ -41,7 +42,9 @@ another way.
 
 Messages wait in the inbox, where `inbox_list` shows them. One comes into a session by itself only where an item of the
 folder's `folder.deliver`, the entry's `entry.deliver` or the host's `defaults.deliver` says so: whose messages, into
-which session, and when. The user changes these lists where other settings are changed.
+which session, and when. When the user says in a session which messages are to come in there, or no longer, call
+`inbox_subscribe` or `inbox_unsubscribe` in it, in any folder, and then `changes_confirm` as the answer says: Claude Code asks
+the user, and nothing changes before the yes. The user changes the lists as a whole where other settings are changed.
 
 ## Events
 

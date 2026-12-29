@@ -102,6 +102,7 @@ type record struct {
 	Output      string    `json:"output"`
 	Diff        string    `json:"diff"`
 	Replaces    []string  `json:"replaces"`
+	More        string    `json:"more"`
 	Expires     time.Time `json:"expires_at"`
 }
 
@@ -163,9 +164,11 @@ func renderRecord(data json.RawMessage, out decl.Out, zone *time.Location) error
 			out.Verbatim("  " + homePath(p))
 		}
 	}
-	if c.Diff != "" {
-		out.Blank()
-		out.Verbatim(c.Diff)
+	for _, more := range []string{c.More, c.Diff} {
+		if more != "" {
+			out.Blank()
+			out.Verbatim(more)
+		}
 	}
 	return nil
 }

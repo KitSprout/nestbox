@@ -6,7 +6,6 @@ package lists
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -155,8 +154,8 @@ func (h Host) All() (own map[string]plan.List, host plan.List) {
 	return own, h.Read("")
 }
 
-// itemsOf reads a list as a change gives it, a TOML value.
-func itemsOf(text string) []any {
+// ItemsOf reads a list as a change gives it, a TOML value.
+func ItemsOf(text string) []any {
 	var out []any
 	_ = json.Unmarshal(settings.ValueJSON(text), &out)
 	return out
@@ -166,10 +165,10 @@ func itemsOf(text string) []any {
 // is new or changed. One that stands already stays, whatever is in it.
 func Refuse(folder, was, now string, k items.Known) error {
 	had := map[string]bool{}
-	for _, it := range itemsOf(was) {
+	for _, it := range ItemsOf(was) {
 		had[Text(it)] = true
 	}
-	for i, it := range itemsOf(now) {
+	for i, it := range ItemsOf(now) {
 		if had[Text(it)] {
 			continue
 		}
@@ -179,8 +178,3 @@ func Refuse(folder, was, now string, k items.Known) error {
 	}
 	return nil
 }
-
-// ErrAskSettings is what a session is told that asks for messages of its own.
-var ErrAskSettings = errors.New("which messages come into a session is set in the settings: the list folder.deliver of its folder, or " +
-	"defaults.deliver, with an item that names the session, such as {from = \"docs\", way = \"next_turn\", session = \"notes/3\"}; ask in the entry, or " +
-	"use 'nestbox settings set folder.deliver --add <item> --folder <name>'. Nothing was changed")
