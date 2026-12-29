@@ -49,7 +49,7 @@ func TestTheModuleDeclaresItsKeysCodesOperationsTablesAndStatedLimits(t *testing
 	if !slices.Equal(tables, []string{"folders_names", "folders_host_names", "folders_trust"}) {
 		t.Errorf("tables %v", tables)
 	}
-	for _, want := range []string{"folders_trust_asked_again", "folders_home_directory", "folders_home_trust_not_accepted"} {
+	for _, want := range []string{"folders_trust_asked_again", "folders_home_directory", "folders_protected_by_macos", "folders_home_trust_not_accepted"} {
 		if !slices.Contains(limits, want) {
 			t.Errorf("limit %s is not declared", want)
 		}
@@ -76,6 +76,7 @@ func TestTheStatedLimitsOfTrustAreDeclared(t *testing.T) {
 		"folders_trust_above_home":           "above the home directory",
 		"folders_prewritten_answers_refused": "answers once in a terminal",
 		"folders_home_directory":             "recorded trust stays",
+		"folders_protected_by_macos":         "Operation not permitted",
 		"folders_removed_sessions_stay":      "Claude Code has no command that archives a Remote Control session",
 	} {
 		if !strings.Contains(text[name], want) {

@@ -16,6 +16,8 @@ import (
 	"nestbox/internal/core/installed"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/extapi"
+	"nestbox/internal/inbox/parties"
+	"nestbox/internal/inbox/stored"
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
@@ -132,9 +134,9 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 	}
 	switch {
 	case a.ReplyTo != "" && a.Person != nil:
-		var orig record
-		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = get(tx, a.ReplyTo); return })
-		if err != nil || orig.Target.Type != TargetPerson || orig.Via != a.From || !bySession(orig.Source) {
+		var orig stored.Record
+		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = stored.Get(tx, a.ReplyTo); return })
+		if err != nil || orig.Target.Type != TargetPerson || orig.Via != a.From || !parties.BySession(orig.Source) {
 			r := &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s was not carried by extension %s, so a "+
 				"person's answer cannot reply to it.", a.ReplyTo, a.From)}
 			m.refuse(d, r, now)
@@ -145,9 +147,9 @@ func (m *Module) apiSendKnown(call *core.Call, a APISendArgs) {
 		d.MayReach = func(Target) bool { return true }
 	case a.Person != nil:
 	case a.ReplyTo != "":
-		var orig record
-		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = get(tx, a.ReplyTo); return })
-		if err != nil || orig.Target.Type != TargetExtension || orig.Target.Address != src.Address || !bySession(orig.Source) {
+		var orig stored.Record
+		err := m.c.Tx(func(tx *store.Tx) (err error) { orig, err = stored.Get(tx, a.ReplyTo); return })
+		if err != nil || orig.Target.Type != TargetExtension || orig.Target.Address != src.Address || !parties.BySession(orig.Source) {
 			r := &Refusal{Reason: ReasonNotAllowed, Message: fmt.Sprintf("Message %s was not sent to extension %s, so it "+
 				"cannot reply to it.", a.ReplyTo, a.From)}
 			m.refuse(d, r, now)

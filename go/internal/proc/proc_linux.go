@@ -7,25 +7,24 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"nestbox/internal/clock"
 )
 
 // clockTicks is USER_HZ, 100 on every mainstream Linux; sysconf is not
 // reachable without cgo.
 const clockTicks = 100
-
-var (
-	bootOnce sync.Once
-	bootTime time.Time
-)
 
 // bootID names the host's boot; "" when it cannot be read.
 var bootID = sync.OnceValue(func() string {
@@ -33,22 +32,61 @@ var bootID = sync.OnceValue(func() string {
 	return strings.TrimSpace(string(b))
 })
 
-func boot() time.Time {
-	bootOnce.Do(func() {
-		b, err := os.ReadFile("/proc/stat")
-		if err != nil {
-			return
-		}
-		sc := bufio.NewScanner(bytes.NewReader(b))
-		for sc.Scan() {
-			if f := strings.Fields(sc.Text()); len(f) == 2 && f[0] == "btime" {
-				if s, err := strconv.ParseInt(f[1], 10, 64); err == nil {
-					bootTime = time.Unix(s, 0)
-				}
-			}
-		}
-	})
-	return bootTime
+// starts are the start times of the processes this program has seen. Linux
+// tells a start by the time since the boot alone. What the host's clock said
+// then follows from what it says now, as long as nobody has set it in between:
+// so it is worked out when a process is first seen, and kept. One that was
+// first seen after the clock was set is off by as much.
+type starts struct {
+	mu   sync.Mutex
+	seen map[int]seenStart
+}
+
+type seenStart struct {
+	ticks int64
+	at    time.Time
+}
+
+var started = starts{seen: map[int]seenStart{}}
+
+// of is the start of the process pid, ticks after the boot. now reads the
+// host's clock and the time since the boot.
+func (s *starts) of(pid int, ticks int64, now func() (time.Time, time.Duration, error)) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if k, ok := s.seen[pid]; ok && k.ticks == ticks {
+		return k.at
+	}
+	t, up, err := now()
+	if err != nil {
+		return time.Time{}
+	}
+	at := t.Add(time.Duration(ticks)*(time.Second/clockTicks) - up)
+	s.seen[pid] = seenStart{ticks: ticks, at: at}
+	return at
+}
+
+// pids are the processes whose starts are kept.
+func (s *starts) pids() []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Collect(maps.Keys(s.seen))
+}
+
+func (s *starts) forget(pid int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.seen, pid)
+}
+
+// sinceBoot reads the host's clock and the time since its boot, of which the
+// system counts the starts: a sleep it knows of is in it.
+func sinceBoot() (time.Time, time.Duration, error) {
+	var up unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_BOOTTIME, &up); err != nil {
+		return time.Time{}, 0, err
+	}
+	return clock.Calendar(clock.Real().Now()), time.Duration(up.Nano()), nil
 }
 
 // stat parses /proc/<pid>/stat; the command name in parentheses may contain
@@ -75,12 +113,11 @@ func stat(pid int) (Info, error) {
 	ppid, _ := strconv.Atoi(f[1])
 	pgid, _ := strconv.Atoi(f[2])
 	ticks, _ := strconv.ParseInt(f[19], 10, 64)
-	start := boot().Add(time.Duration(ticks) * time.Second / clockTicks)
 	run := ""
 	if id := bootID(); id != "" {
 		run = id + ":" + f[19]
 	}
-	return Info{PID: pid, PPID: ppid, PGID: pgid, Start: start, Run: run, Ended: f[0] == "Z" || f[0] == "X", UID: uidOf(pid)}, nil
+	return Info{PID: pid, PPID: ppid, PGID: pgid, Start: started.of(pid, ticks, sinceBoot), Run: run, Ended: f[0] == "Z" || f[0] == "X", UID: uidOf(pid)}, nil
 }
 
 func uidOf(pid int) int {
@@ -126,11 +163,13 @@ func get(pid int) (Info, error) {
 }
 
 func list() ([]Info, error) {
+	known := started.pids() // before the look, which then finds each that runs
 	ents, err := os.ReadDir("/proc")
 	if err != nil {
 		return nil, err
 	}
 	var out []Info
+	there := map[int]bool{}
 	for _, e := range ents {
 		pid, err := strconv.Atoi(e.Name())
 		if err != nil {
@@ -138,6 +177,12 @@ func list() ([]Info, error) {
 		}
 		if i, err := stat(pid); err == nil {
 			out = append(out, i)
+			there[pid] = true
+		}
+	}
+	for _, pid := range known {
+		if !there[pid] {
+			started.forget(pid)
 		}
 	}
 	return out, nil

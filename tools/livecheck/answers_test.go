@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,24 +15,41 @@ import (
 // without a terminal may do.
 type answersFake struct {
 	unattended bool // the setting
-	restarts   int  // of the work folder
+	// restarts are when each new process of the work folder starts, lag after the
+	// order; until then the one before goes on, online. overlapped: one was ordered
+	// while another was to come.
+	restarts   []time.Time
+	lag        time.Duration
+	overlapped bool
 	// Faults to play: asksAnyway has add --yes ask, yesBy is who the change
 	// then says confirmed it, open lets a program restart without the setting,
 	// all lets it restart everything, idle has a restart restart nothing,
-	// stuck keeps the setting on, row and tokens stand in for those of the
-	// answers, noMemory leaves the memory folder out.
-	asksAnyway, open, all, idle, stuck, noMemory bool
-	yesBy, row, tokens                           string
+	// deaf has one ordered at a terminal do nothing, stuck keeps the setting on,
+	// row and tokens stand in for those of the answers, noMemory leaves the
+	// memory folder out.
+	asksAnyway, open, all, idle, deaf, stuck, noMemory bool
+	yesBy, row, tokens                                 string
 }
 
 // secretSetting is in the account's own settings file.
 const secretSetting = "hunter2"
 
-func (a *answersFake) lastRestart(short string) any {
-	if short != workName || a.restarts == 0 {
-		return nil
+// restart orders one.
+func (a *answersFake) restart(now time.Time) {
+	if n := len(a.restarts); n > 0 && now.Before(a.restarts[n-1]) {
+		a.overlapped = true
 	}
-	return map[string]any{"at": time.Unix(int64(1_800_000_000+a.restarts), 0).UTC(), "reason": "requested"}
+	a.restarts = append(a.restarts, now.Add(a.lag))
+}
+
+// lastRestart is told in whole seconds, as the status tells it.
+func (a *answersFake) lastRestart(short string, now time.Time) any {
+	for _, at := range slices.Backward(a.restarts) {
+		if short == workName && !at.After(now) {
+			return map[string]any{"at": at.UTC().Truncate(time.Second), "reason": "requested"}
+		}
+	}
+	return nil
 }
 
 // unattended is the setting's row in settings --json.
@@ -65,7 +83,7 @@ func (w *world) answer(line string, c Cmd) (Result, bool) {
 			return refuse("; run it in your own terminal on the host, or turn on " + unattendedKey + " to let programs on this host do it.")
 		}
 		if !a.idle {
-			a.restarts++
+			a.restart(w.l.clk.Now())
 		}
 		return ok("work is restarting.\n")
 	case line == "report --json":
@@ -147,6 +165,39 @@ func TestTheAnswersAndTheProgramsStepsInAWholeRun(t *testing.T) {
 				t.Errorf("the capture holds %q", private)
 			}
 		}
+	}
+}
+
+// A restart is over once the new process is online: while the one before still answers
+// nothing else is ordered, and two restarts within one second, which the status gives
+// one time, are not taken for one.
+func TestARestartIsWaitedForUntilTheNewProcessIsOnline(t *testing.T) {
+	for _, lag := range []time.Duration{0, 300 * time.Millisecond, 7 * time.Second} {
+		w, l := newWorld(t)
+		w.answers.lag = lag
+		if code := l.Run(context.Background()); code != 0 || w.answers.overlapped {
+			t.Errorf("a new process after %s: exit %d, ordered while one was to come %v; failed: %v", lag, code, w.answers.overlapped, l.failed)
+		}
+	}
+	w, l := newWorld(t)
+	w.answers.deaf = true
+	if code := l.Run(context.Background()); code != 1 || !strings.Contains(strings.Join(l.failed, "\n"), "restart: work is restarted not within") {
+		t.Errorf("a restart that does nothing: exit %d; failed: %v", code, l.failed)
+	}
+}
+
+// A restart is ordered only where the one before is known, and an interrupt ends its waits.
+func TestARestartIsNotOrderedOrWaitedForInVain(t *testing.T) {
+	w, l := newWorld(t) // nothing is installed: the status does not answer
+	if out := l.beforeRestart(); len(out) != 1 || !strings.Contains(out[0], "the last restart of work is known not within") {
+		t.Errorf("no status: %q", out)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	l.ctx = ctx
+	began := w.l.clk.Now()
+	if out := l.restarted(); len(out) != 1 || !strings.Contains(out[0], "interrupted") || w.l.clk.Now().Sub(began) > statusPoll {
+		t.Errorf("interrupted: %q after %s", out, w.l.clk.Now().Sub(began))
 	}
 }
 

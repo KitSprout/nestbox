@@ -1,4 +1,4 @@
-package inbox
+package stored
 
 import (
 	"database/sql"
@@ -10,8 +10,8 @@ import (
 	"nestbox/internal/store"
 )
 
-// insert stores a new message with its status.
-func insert(tx *store.Tx, r record) error {
+// Insert stores a new message with its status.
+func Insert(tx *store.Tx, r Record) error {
 	var exp any
 	if r.ExpiresAt != nil {
 		exp = tables.MS(*r.ExpiresAt)
@@ -39,12 +39,12 @@ func insert(tx *store.Tx, r record) error {
 	if err != nil {
 		return err
 	}
-	return storeStatus(tx, r)
+	return StoreStatus(tx, r)
 }
 
-// storeStatus writes a message's status, its target and its account (a hand-over
+// StoreStatus writes a message's status, its target and its account (a hand-over
 // changes them) and its end of validity (an item handed over anew gets another).
-func storeStatus(tx *store.Tx, r record) error {
+func StoreStatus(tx *store.Tx, r Record) error {
 	removed := 0
 	if r.TargetRemoved {
 		removed = 1
@@ -83,8 +83,8 @@ const selectRecord = `SELECT m.id, m.schema, m.kind, m.source_type, m.source_id,
 	h.target_removed, h.steps, h.remote
 	FROM inbox_messages m JOIN inbox_history h ON h.msg_id = m.id`
 
-func scanRecord(s interface{ Scan(...any) error }) (record, error) {
-	var r record
+func scanRecord(s interface{ Scan(...any) error }) (Record, error) {
+	var r Record
 	var created, changed, since, over, why int64
 	var u form.Unclaimed
 	var exp sql.NullInt64
@@ -120,20 +120,20 @@ func scanRecord(s interface{ Scan(...any) error }) (record, error) {
 	return r, nil
 }
 
-// errNoMessage: no message has the id.
-var errNoMessage = errors.New("no such message")
+// ErrNoMessage: no message has the id.
+var ErrNoMessage = errors.New("no such message")
 
-// get reads one message.
-func get(tx *store.Tx, id string) (record, error) {
+// Get reads one message.
+func Get(tx *store.Tx, id string) (Record, error) {
 	r, err := scanRecord(tx.QueryRow(selectRecord+` WHERE m.id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return r, errNoMessage
+		return r, ErrNoMessage
 	}
 	return r, err
 }
 
-// query reads the messages a where clause selects, oldest first.
-func query(tx *store.Tx, where string, args ...any) ([]record, error) {
+// Query reads the messages a where clause selects, oldest first.
+func Query(tx *store.Tx, where string, args ...any) ([]Record, error) {
 	q := selectRecord
 	if where != "" {
 		q += " WHERE " + where
@@ -143,7 +143,7 @@ func query(tx *store.Tx, where string, args ...any) ([]record, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []record
+	var out []Record
 	for rows.Next() {
 		r, err := scanRecord(rows)
 		if err != nil {
