@@ -325,6 +325,12 @@ func (m *Module) applyClaude(a *change.Applying) {
 			a.Refuse(err)
 			return
 		}
+		// The question named the value there was: another one since is not written over.
+		var d ccsettings.Record
+		if now := w.Record().Before; len(cc.Add)+len(cc.Drop) == 0 && json.Unmarshal([]byte(a.Change.Details), &d) == nil && d.File != "" && !now.Equal(d.Before) {
+			a.Refuse(meanwhile(d.Path.String(), cc.Of(), wording.CellNow(now)))
+			return
+		}
 	}
 	clk, log := m.c.Clock(), m.c.Log()
 	core.Go(m.c, "claude_setting_write", claudeWriteTimeout, w, func(ctx context.Context, w ccsettings.Write) (ccsettings.Record, error) {
