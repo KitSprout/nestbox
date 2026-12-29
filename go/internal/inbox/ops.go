@@ -49,6 +49,10 @@ func (m *Module) fromSession(call *core.Call) string {
 
 var allStates = []string{StateUnread, StateRead, StateExpired, StateFailed}
 
+// shownStates are the words of the column STATE, each with the state that it is of.
+var shownStates = map[string]string{StateUnread: StateUnread, form.ShownUnclaimed: StateUnread, StateRead: StateRead, form.ShownAnswered: StateRead,
+	StateExpired: StateExpired, StateFailed: StateFailed}
+
 // listOp lists messages. A session sees its own folder's messages and those of no folder
 // unless it names another folder or * for all; a terminal sees all. The messages of another
 // account than the one in use are left out, so the login is read first.
@@ -77,8 +81,15 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 			return
 		}
 	}
-	if a.State != "" && !slices.Contains(allStates, a.State) {
-		badArgs(call, "state %q is not one of %s.", a.State, strings.Join(allStates, ", "))
+	if a.Unclaimed && a.State == "" {
+		a.State = form.ShownUnclaimed
+	}
+	if shownStates[a.State] == "" && a.State != "" || a.Unclaimed && a.State != form.ShownUnclaimed {
+		if a.Unclaimed {
+			badArgs(call, "unclaimed and the state %s do not go together.", a.State)
+			return
+		}
+		badArgs(call, "state %q is not one of unread, unclaimed, read, answered, expired, failed.", a.State)
 		return
 	}
 	folder, own := a.Folder, false
@@ -97,7 +108,7 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 		var args []any
 		switch {
 		case a.State != "":
-			w, args = tables.InStates(a.State)
+			w, args = tables.InStates(shownStates[a.State])
 		case a.All:
 			w, args = tables.InStates(allStates...)
 		default:
@@ -137,16 +148,41 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 		return
 	}
 	rows := make([]Row, 0, len(list))
+	session, others, looked := m.fromSession(call), false, []string{}
 	for _, r := range list {
 		d, ok := decided[r.ID]
 		row := listRow(v.shown(r, d)).WithNames(addresses, titles)
+		if a.State != "" && row.State != a.State {
+			continue
+		}
 		row.Next = nextOf(d, ok)
 		rows = append(rows, row)
+		if session != "" && r.State == StateUnread && !isItem(r.Target) && !v.belongs(r, d, session) && v.givenTo(r.ID) == "" {
+			others = true
+			if by := lookedBefore(row, session); by != "" {
+				looked = append(looked, row.ID+" by "+by)
+			}
+		}
+	}
+	offer := ""
+	if others {
+		offer = form.Offer(call.Caller.Hand, looked)
 	}
 	if a.All {
 		slices.Reverse(rows)
 	}
-	call.Reply(ListReply{Messages: rows, Total: len(rows)})
+	call.Reply(ListReply{Messages: rows, Total: len(rows), Offer: offer})
+}
+
+// lookedBefore names the other sessions that looked at a message, and when.
+func lookedBefore(row Row, session string) string {
+	var out []string
+	for _, l := range row.Looked {
+		if l.Session != session {
+			out = append(out, row.SessionName(l.Session)+" ("+textfmt.Time(l.At, time.Local)+")")
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // ofAccount leaves out the messages of another account than the one in use.
@@ -212,8 +248,8 @@ func refusedErr(format string, a ...any) *api.Error {
 	return &api.Error{Code: "inbox_refused", Exit: api.ExitError, Message: fmt.Sprintf(format, a...)}
 }
 
-// readOp gives one message in full. The session it is for, or one of the folder
-// it is for, has it from then on; of any other the look is recorded.
+// readOp gives one message in full. The session it belongs to has it from then on; of
+// any other the look is recorded, one of the same folder included.
 func (m *Module) readOp(call *core.Call) {
 	var a IDArgs
 	if err := call.Args(&a); err != nil {
@@ -228,11 +264,15 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 	session, now := m.fromSession(call), m.c.Now()
 	r, ok := m.update(call, a.ID, func(tx *store.Tx, r *record) (*api.Error, error) {
 		held, err := heldBy(tx, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		decided, v, err := m.decisions(tx)
 		switch {
 		case err != nil:
 			return nil, err
 		case session == "" || r.State == StateRead && r.Session == session:
-		case r.State == StateUnread && (held == "" || held == session) && forSession(*r, session, call.Caller.Folder):
+		case r.State == StateUnread && (held == "" || held == session) && v.belongs(*r, decided[r.ID], session):
 			return nil, give(tx, r, session, now, "")
 		default:
 			r.lookedAt(session, now)
@@ -243,16 +283,25 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 		return
 	}
 	var next *extension.Next
+	why, given := "", ""
 	_ = m.c.Tx(func(tx *store.Tx) error {
 		decided, v, err := m.decisions(tx)
 		if err == nil {
 			d, ok := decided[r.ID]
-			r, next = v.shown(r, d), nextOf(d, ok)
+			r, next, why = v.shown(r, d), nextOf(d, ok), v.why(d, ok)
+			given = v.givenTo(r.ID)
 		}
 		return err
 	})
-	row := m.withReplies(m.named(rowOf(r)))
-	row.Next = next
+	row := m.withReplies(m.named(listRow(r)))
+	row.Next, row.Why = next, why
+	if session != "" && r.State == StateUnread && !isItem(r.Target) && given == "" { // else it has the message now
+		var looked []string
+		if by := lookedBefore(row, session); by != "" {
+			looked = []string{by}
+		}
+		row.Offer = form.Offer(call.Caller.Hand, looked)
+	}
 	m.answer(call, row)
 	m.look()
 }
@@ -276,15 +325,6 @@ func (m *Module) named(row Row) Row {
 	var addresses, titles map[string]string
 	_ = m.c.Tx(func(tx *store.Tx) error { addresses, titles = records.SessionNames(m.c, tx); return nil })
 	return row.WithNames(addresses, titles)
-}
-
-// forSession says whether the message is for the session: it is the target, or of
-// the target folder.
-func forSession(r record, session, folder string) bool {
-	if r.Target.Type == TargetSession {
-		return r.Target.Session == session
-	}
-	return r.Target.Folder != "" && r.Target.Folder == folder
 }
 
 // give marks a message read by the session, and keeps that until the turn in which
@@ -459,8 +499,7 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 			refusal = refuseOtherAccount(to)
 			return nil
 		case !anyCaller && !m.inScope(by.Folder, t.Folder):
-			refusal = &Refusal{Reason: ReasonScope, Message: fmt.Sprintf("Folder %s may hand messages over only to its own "+
-				"folder, the entry and its scope pairs (folder.messaging.scope).", by.Folder)}
+			refusal = &Refusal{Reason: ReasonScope, Message: scopeText(by.Folder, "hand messages over") + "."}
 			return nil
 		}
 		who := by.ID

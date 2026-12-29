@@ -12,12 +12,13 @@ Host, read <time>
   claude_missing:    a way to agree to Remote Control beforehand; a service asks once, and you answer it in a terminal
   claude_update:     auto, channel latest; up to date; last check <time>
   entry_sender_only: off
+  inbox:             3 unread (studio/web/1 3)
   link:              missing: ~/.local/bin/nestbox
   logins:            valid, expiry unknown
   nestbox_update:    off: this build has no release key
   start_at_boot:     not checked, system service <name>
   usage_recording:   on, every 10m, last reading <time>
-  4 values at their normal state are not shown.
+  3 values at their normal state are not shown.
 
 entry, read <time>
   sandbox:   off: commands can edit nestbox's files

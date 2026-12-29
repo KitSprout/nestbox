@@ -135,10 +135,10 @@ func TestTheEntrysScreenShowsTheEntrysOwnKeys(t *testing.T) {
 		"deliver = [{from = \"web\", way = \"next_turn\"}, {way = \"manual\"}]\n\n[defaults.messaging]\nscope = \"folder\"\n")
 	s := w.show(coretest.Other(), view.ShowArgs{Folder: core.EntryFolder})
 	wantRows(t, s, map[string]string{
-		"entry.permission_mode":    "dontAsk | entry",
-		"entry.deliver":            "2 items | entry",
-		"defaults.messaging.scope": "folder | host",
-		"entry.peer_messages":      "accept | entry",
+		"entry.permission_mode": "dontAsk | entry",
+		"entry.deliver":         "2 items | entry",
+		"entry.messaging.scope": "folder | host",
+		"entry.peer_messages":   "accept | entry",
 	})
 	for _, k := range []string{"permissions.defaultMode", "folder.deliver", "folder.messaging.scope"} {
 		if _, ok := rowsOf(s)[k]; ok {

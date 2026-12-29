@@ -114,3 +114,23 @@ func (r Table) Delete(ctx context.Context, names ...string) error {
 		return nil
 	})
 }
+
+// ClaudeInUse is the version of Claude Code that the warden recorded as the one in use,
+// in a table of its own; "" for none.
+func (r Table) ClaudeInUse(ctx context.Context) (version string, err error) {
+	if r.DB == nil {
+		return "", nil
+	}
+	err = r.DB.Tx(ctx, func(tx *store.Tx) error {
+		var n int
+		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'versions_checks'`).Scan(&n); err != nil || n == 0 {
+			return err
+		}
+		err := tx.QueryRow(`SELECT in_use FROM versions_checks WHERE kind = 'claude'`).Scan(&version)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	return version, err
+}
