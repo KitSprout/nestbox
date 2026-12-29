@@ -19,7 +19,7 @@ func (w *Warden) trackHeld(h *handle) {
 		m := map[int]heldService{}
 		for _, f := range w.facts.Folders() {
 			if s, ok := w.facts.Service(ipc.Folder(f)); ok && s.PID > 0 && s.State == ipc.StateRunning {
-				m[s.PID] = heldService{folder: f, start: s.Start}
+				m[s.PID] = heldService{folder: f, start: s.Start, run: s.Run}
 			}
 		}
 		w.held.Store(&m)
@@ -36,11 +36,13 @@ func (w *Warden) heldService(pid int) (heldService, bool) {
 	return s, ok
 }
 
-// heldFolder is the folder of the held service pid that started at start (a
-// zero start on either side is not compared); safe from any goroutine.
-func (w *Warden) heldFolder(pid int, start time.Time) (string, bool) {
+// heldFolder is the folder of the held service pid that started at start, a
+// start named run (what either side does not know is not compared); safe from
+// any goroutine.
+func (w *Warden) heldFolder(pid int, start time.Time, run string) (string, bool) {
 	s, ok := w.heldService(pid)
-	if !ok || !s.start.IsZero() && !start.IsZero() && !proc.SameStart(s.start, start) {
+	known := s.run != "" && run != "" || !s.start.IsZero() && !start.IsZero()
+	if !ok || known && !(proc.Info{Start: s.start, Run: s.run}).Is(start, run) {
 		return "", false
 	}
 	return s.folder, true

@@ -144,7 +144,7 @@ func spooledToCore(s scan.Spooled) socket.Spooled {
 	out := socket.Spooled{Event: s.Event, ID: s.ID, At: s.T, Payload: s.Payload}
 	for _, a := range s.Ancestors {
 		out.Ancestors = append(out.Ancestors, socket.SpooledAncestor{PID: a.PID, PPID: a.PPID, Start: a.Start,
-			BackendID: a.BackendID})
+			Run: a.Run, BackendID: a.BackendID})
 	}
 	return out
 }

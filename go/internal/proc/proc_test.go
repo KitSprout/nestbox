@@ -541,3 +541,28 @@ func TestAProcessThatEndedAndIsNotNotedSaysSo(t *testing.T) {
 	}
 	t.Error("the ended process is shown as running")
 }
+
+// Which of two processes started first is told by the time since the boot where both
+// names have it, else by the start times beyond their grain.
+func TestWhichProcessStartedFirst(t *testing.T) {
+	at := time.Date(2027, 3, 2, 14, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		i     Info
+		start time.Time
+		run   string
+		want  bool
+	}{
+		"earlier, the clock set on since": {Info{Start: at.Add(time.Hour), Run: "boot-b:90"}, at, "boot-b:100", true},
+		"later, the clock set back since": {Info{Start: at.Add(-time.Hour), Run: "boot-b:120"}, at, "boot-b:100", false},
+		"the same moment":                 {Info{Start: at, Run: "boot-b:100"}, at, "boot-b:100", false},
+		"another boot, by the time":       {Info{Start: at.Add(-time.Hour), Run: "boot-a:900"}, at, "boot-b:100", true},
+		"no name noted, by the time":      {Info{Start: at.Add(-time.Hour), Run: "boot-b:120"}, at, "", true},
+		"names that are times":            {Info{Start: at.Add(-time.Hour), Run: "1803996000.000000"}, at, "1803999600.000000", true},
+		"within the grain":                {Info{Start: at.Add(-time.Second / 2)}, at, "", false},
+		"no start read":                   {Info{}, at, "", false},
+	} {
+		if got := c.i.Before(c.start, c.run); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}

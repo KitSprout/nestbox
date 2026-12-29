@@ -621,4 +621,5 @@ func (w *Warden) serveSocket() error {
 type heldService struct {
 	folder string
 	start  time.Time
+	run    string
 }

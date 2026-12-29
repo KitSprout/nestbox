@@ -31,11 +31,11 @@ func samples() map[string]Message {
 	withChannel := spec(Extension("lamp"), "4c02", "/home/you/bin/lamp", "/home/you/lamp", false, "serve")
 	withChannel.Channel = ChannelStdio
 	code, trialTime, size, claudeOK := 1, Duration(10*time.Minute), int64(5<<20), true
-	running := ServiceProc{Service: Folder("notes"), State: StateRunning, PID: 822, PGID: 822, Start: at, Since: at, SpecID: "2a7c"}
+	running := ServiceProc{Service: Folder("notes"), State: StateRunning, PID: 822, PGID: 822, Start: at, Run: "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2714", Since: at, SpecID: "2a7c"}
 	exited := ServiceProc{Service: Extension("notes"), State: StateExited, ExitCode: &code, Restarts: 2, Since: at, SpecID: "3b91"}
 	stopped := ServiceProc{Service: Folder("entry"), State: StateStopped, Signal: "interrupt", Since: at, SpecID: "1f0e", Asked: true}
 	noted := exited
-	noted.PID, noted.PGID, noted.Start = 823, 823, at
+	noted.PID, noted.PGID, noted.Start, noted.Run = 823, 823, at, "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2915"
 	asked := ServiceProc{Service: Folder("entry"), State: StateExited, PID: 821, PGID: 821, Start: at, Signal: "interrupt", Since: at, SpecID: "1f0e", Asked: true}
 	trial := &KeeperTrial{Version: "0.5.1", Attempts: 2, Failures: 1, Stable: false, Ends: at}
 	return map[string]Message{

@@ -168,6 +168,9 @@ func TestOneProcessPerFolder(t *testing.T) {
 	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap '' INT; echo r >> "+ready+"; while kill -0 $PPID 2>/dev/null; do sleep 0.05; done")}, nil)
 	old := h.waitState("a", ipc.StateRunning)
 	waitLaunches(t, ready, 1)
+	if i, err := sysProcs.Get(old.PID); err != nil || i.Run == "" || old.Run != i.Run || !old.Start.Equal(i.Start) {
+		t.Fatalf("the service is told with the start %s %q; the system says %+v, %v", old.Start, old.Run, i, err)
+	}
 	h.send(ipc.Message{Type: ipc.TypeRestart, ID: "2", Service: ipc.Folder("a"), Mode: ipc.StopGraceful})
 	h.clk.BlockUntil(1) // the stop grace timer
 	pause(50 * time.Millisecond)

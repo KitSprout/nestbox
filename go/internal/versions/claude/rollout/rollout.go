@@ -51,6 +51,7 @@ const (
 type Run struct {
 	PID   int       `json:"pid,omitempty"`
 	Start time.Time `json:"start,omitzero"`
+	Name  string    `json:"name,omitempty"`
 }
 
 // State is a rollout in progress, stored by the module; the zero value is
@@ -311,10 +312,10 @@ func ofVersion(s State, f Folder) bool {
 	return f.Version == s.Version && f.Run != (Run{}) && !f.Run.Same(s.Replaced)
 }
 
-// Same reports whether two names are of one run. Two wardens can read the start of
-// one process a little apart, so that of a process is not compared to the instant.
+// Same reports whether two names are of one run: by the name of its start where
+// both have one, else by the start time, which two wardens can read a little apart.
 func (r Run) Same(x Run) bool {
-	return r == x || r.PID != 0 && r.PID == x.PID && proc.SameStart(r.Start, x.Start)
+	return r == x || r.PID != 0 && r.PID == x.PID && proc.Info{Start: r.Start, Run: r.Name}.Is(x.Start, x.Name)
 }
 
 // Stuck reports whether nothing is left to switch but folders whose switch brought
