@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -160,12 +161,27 @@ func (o *others) Start(c core.Core) error {
 	for _, f := range []string{core.EntryFolder, "web"} {
 		c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), false))
 	}
-	if o.spec {
-		c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
-			d.Exe, d.Cwd = "/c/claude", "/srv/"+folder
-			d.Args = []string{"remote-control", "--capacity", fmt.Sprint(keyCapacity.For(c.Settings(), folder).V)}
-		}))
-	}
+	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
+		if !o.spec && !d.Comparing {
+			return
+		}
+		d.Exe, d.Cwd = "/c/claude", "/srv/"+folder
+		s, mode, spawn := d.Settings, keyMode.For(d.Settings, folder), keySpawn.For(d.Settings, folder)
+		if folder == core.EntryFolder {
+			mode, spawn = keyEntryMode.Get(s), keyEntrySp.Get(s)
+		}
+		d.Args = []string{"remote-control"}
+		for name, value := range map[string]string{"--permission-mode": mode.V, "--spawn": spawn.V} {
+			if value != "" {
+				d.Args = append(d.Args, name, value)
+			}
+		}
+		slices.Sort(d.Args[1:]) // a map's order is none
+		if keyCreate.For(s, folder) {
+			d.Args = append(d.Args, "--create-session-in-dir")
+		}
+		d.Args = append(append(d.Args, "--capacity", fmt.Sprint(keyCapacity.For(s, folder).V)), keyFlags.For(s, folder)...)
+	}))
 	return nil
 }
 

@@ -42,6 +42,11 @@
       "before": 0,
       "after": 0
     },
+    "capabilities_texts": {
+      "added": true,
+      "before": 0,
+      "after": 0
+    },
     "changes": {
       "before": 35,
       "after": 35,

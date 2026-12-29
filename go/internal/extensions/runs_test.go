@@ -22,12 +22,13 @@ import (
 )
 
 // handTool is the tool process of a session opened by hand, handCommand a command that
-// one runs, and runIn a command that a session of folder's service runs.
-func handTool() core.Caller { return coretest.HandHookOf("pid:62", "") }
+// one runs, while the session is in dir, and runIn a command that a session of
+// folder's service runs.
+func handTool(dir string) core.Caller { return coretest.HandToolOf("pid:62", dir) }
 
-func handCommand() core.Caller {
+func handCommand(dir string) core.Caller {
 	c := coretest.Other()
-	c.RunHand = "pid:62"
+	c.RunHand, c.Dir = "pid:62", dir
 	return c
 }
 
@@ -56,27 +57,27 @@ func TestTheWardenSaysWhoMayRunAnExtensionsCommand(t *testing.T) {
 		name            string
 		caller          core.Caller
 		tty             bool
-		hand            string // where the session opened by hand is
 		tick            extension.Allowed
 		look, do, login string
 	}{
-		{"a person at a terminal", coretest.Terminal(), true, "", extension.Allowed{}, allowed, allowed, allowed},
-		{"a script", coretest.Terminal(), false, "", everywhere, allowed, notAllowed, notAllowed},
-		{"a tool in the folder ticked", coretest.ToolOf("web", "a"), false, "", inWeb, allowed, allowed, gone},
-		{"a tool in another", coretest.ToolOf("docs", "a"), false, "", inWeb, allowed, notAllowed, gone},
-		{"a tool where nothing is ticked", coretest.ToolOf("web", "a"), false, "", extension.Allowed{}, allowed, notAllowed, gone},
-		{"a command of a session in the folder ticked", runIn("web"), true, "", inWeb, allowed, allowed, notAllowed},
-		{"one of a session in another", runIn("docs"), true, "", inWeb, allowed, notAllowed, notAllowed},
-		{"one of the entry", runIn(core.EntryFolder), false, "", everywhere, allowed, allowed, notAllowed},
-		{"a command of a session nobody knows", coretest.Other(), true, "", everywhere, allowed, notAllowed, notAllowed},
-		{"a tool of one opened by hand in the folder", handTool(), false, "web", inWeb, allowed, allowed, gone},
-		{"its command", handCommand(), true, "web", inWeb, allowed, allowed, notAllowed},
-		{"the former tick of one opened by hand", handCommand(), false, "web", extension.Allowed{}, allowed, notAllowed, notAllowed},
-		{"a tool of one opened by hand elsewhere", handTool(), false, "", everywhere, allowed, scope, gone},
-		{"its command there", handCommand(), true, "", everywhere, allowed, scope, notAllowed},
+		{"a person at a terminal", coretest.Terminal(), true, extension.Allowed{}, allowed, allowed, allowed},
+		{"a script", coretest.Terminal(), false, everywhere, allowed, notAllowed, notAllowed},
+		{"a tool in the folder ticked", coretest.ToolOf("web", "a"), false, inWeb, allowed, allowed, gone},
+		{"a tool in another", coretest.ToolOf("docs", "a"), false, inWeb, allowed, notAllowed, gone},
+		{"a tool where nothing is ticked", coretest.ToolOf("web", "a"), false, extension.Allowed{}, allowed, notAllowed, gone},
+		{"a command of a session in the folder ticked", runIn("web"), true, inWeb, allowed, allowed, notAllowed},
+		{"one of a session in another", runIn("docs"), true, inWeb, allowed, notAllowed, notAllowed},
+		{"one of the entry", runIn(core.EntryFolder), false, everywhere, allowed, allowed, notAllowed},
+		{"a command of a session nobody knows", coretest.Other(), true, everywhere, allowed, notAllowed, notAllowed},
+		{"a tool of one opened by hand in the folder", handTool("/x/web/sub"), false, inWeb, allowed, allowed, gone},
+		{"its command", handCommand("/x/web/sub"), true, inWeb, allowed, allowed, notAllowed},
+		{"the former tick of one opened by hand", handCommand("/x/web"), false, extension.Allowed{}, allowed, notAllowed, notAllowed},
+		{"a tool of one opened by hand elsewhere", handTool("/x"), false, everywhere, allowed, scope, gone},
+		{"its command there", handCommand("/x"), true, everywhere, allowed, scope, notAllowed},
+		{"a tool of one whose folder could not be read", handTool(""), false, everywhere, allowed, scope, gone},
+		{"its command", handCommand(""), true, everywhere, allowed, scope, notAllowed},
 	} {
 		w := newWorld(t)
-		w.hand = c.hand
 		w.addActs(c.tick)
 		for command, want := range map[string]string{"look": c.look, "do": c.do, "log in": c.login} {
 			_, e := w.run(c.caller, c.tty, extension.RunArgs{Extension: "acts", Command: command, Dir: "/"})
@@ -102,12 +103,42 @@ func TestTheWardenSaysWhoMayRunAnExtensionsCommand(t *testing.T) {
 	}
 }
 
+// The tool process of a session opened by hand stays where the session was opened: its
+// program runs where the session is now, and the refusal says when that is not known. A
+// command has a folder of its own.
+func TestTheProgramOfASessionOpenedByHandRunsWhereTheSessionIs(t *testing.T) {
+	w := newWorld(t)
+	w.addActs(extension.Allowed{All: true})
+	for _, c := range []struct {
+		name   string
+		caller core.Caller
+		dir    extension.Text
+	}{
+		{"its tool", handTool("/x/web/sub"), "/x/web/sub"},
+		{"its tool, the folder not read", handTool(""), "/opened"},
+		{"its command", handCommand("/x/web/sub"), "/opened"},
+		{"a service's tool", coretest.ToolOf("web", "a"), "/opened"},
+	} {
+		r, e := w.run(c.caller, false, extension.RunArgs{Extension: "acts", Command: "look", Dir: "/opened"})
+		if e != nil || r.Dir != c.dir {
+			t.Errorf("%s: in %q, want %q (%+v)", c.name, r.Dir, c.dir, e)
+		}
+	}
+	for dir, want := range map[string]string{"": "could not read which folder", "/elsewhere": "opened outside the folders"} {
+		for _, c := range []core.Caller{handTool(dir), handCommand(dir)} {
+			if _, e := w.run(c, false, extension.RunArgs{Extension: "acts", Command: "do", Dir: "/"}); e == nil || !strings.Contains(e.Message, want) {
+				t.Errorf("in %q: %+v, want %q", dir, e, want)
+			}
+		}
+	}
+}
+
 // While the warden does not know the services yet it says so, for an action of a
 // session alone: a query asks for no folder.
 func TestAnActionWaitsUntilTheServicesAreKnown(t *testing.T) {
 	w := newWorld(t)
 	w.addActs(extension.Allowed{All: true})
-	c := handCommand()
+	c := handCommand("")
 	c.RunUnknown = true
 	if _, e := w.run(c, false, extension.RunArgs{Extension: "acts", Command: "do"}); e == nil || e.Code != api.CodeStarting {
 		t.Errorf("an action: %+v", e)

@@ -256,7 +256,11 @@ func TestARemovedFormAnswersAnErrorAndTheUsageLineOfTheNewFormAndSendsNothing(t 
 		"settings show web":                "nestbox settings [--folder <name>]",
 		"settings --keys":                  "nestbox settings keys",
 		"set backup.keep_count 3":          "nestbox settings set <key> <value>",
-		"claude-set permissions.deny x":    "nestbox settings claude-set",
+		"claude-set permissions.deny x":    "nestbox settings set --claude user|entry|local|shared [--folder <name>] <key path> <operation>",
+		"settings claude-set model sonnet": "nestbox settings set --claude user|entry|local|shared [--folder <name>] <key path> <operation>",
+		"settings set model sonnet --user": "nestbox settings set --claude user <key path> <operation>",
+		"settings set --entry model x":     "nestbox settings set --claude entry <key path> <operation>",
+		"settings set a --shared --json":   "nestbox settings set --claude shared --folder <name> <key path> <operation>",
 		"update --now":                     "nestbox update run",
 		"update --mode off":                "nestbox settings set update.claude auto|off",
 		"backup --now":                     "nestbox backup run",
@@ -288,7 +292,7 @@ func TestARemovedFormAnswersAnErrorAndTheUsageLineOfTheNewFormAndSendsNothing(t 
 		}
 	}
 	// The new forms are not caught by the table.
-	for _, args := range []string{"changes", "update run", "update", "backup run", "settings keys", "logs --folder web"} {
+	for _, args := range []string{"changes", "update run", "update", "backup run", "settings keys", "logs --folder web", "settings set --claude user model sonnet", "settings set a -- --user", "settings set a --add --shared"} {
 		if f, ok := movedTo(strings.Fields(args)); ok {
 			t.Errorf("%q is a current form but the table answers %+v", args, f)
 		}

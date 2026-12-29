@@ -243,8 +243,14 @@ func TestTheHostsOwnProcessesAreLookedAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = in.Close(); _ = cmd.Wait() }()
-	found, err := elsewhereInput{Runs: true, Now: clock.Real().Now().Add(time.Hour), After: ElsewhereAfter, Procs: New().procs,
-		Parent: func(int) bool { return false }, Cwd: map[string]string{"a": dir}}.look()
+	look := elsewhereInput{Runs: true, Now: clock.Real().Now().Add(time.Hour), After: ElsewhereAfter, Procs: New().procs,
+		Parent: func(int) bool { return false }, Cwd: map[string]string{"a": dir}}.look
+	// The command line of a program that has just begun cannot be read for a moment.
+	found, err := look()
+	for i := 0; i < 200 && err == nil && len(found) == 0; i++ {
+		_ = clock.Sleep(t.Context(), clock.Real(), 10*time.Millisecond)
+		found, err = look()
+	}
 	if err != nil || found["a"].PID != cmd.Process.Pid || found["a"].By != byHand {
 		t.Errorf("found %+v, %v, want process %d", found, err, cmd.Process.Pid)
 	}

@@ -32,6 +32,7 @@ var toolManifest = extdir.Head("demo", "1.0.0", "show things") + `, "commands": 
 	 "output": {"format": "tab", "columns": ["name", {"field": "size", "as": "bytes"}]}},
 	{"name": "issue add", "kind": "action", "brief": "add one", "help": "Adds it.", "run": ["./demo.sh", "add"],
 	 "args": [{"name": "n", "type": "number", "brief": "how many"}, {"name": "words", "brief": "text", "optional": true, "many": true}]},
+	{"name": "where", "kind": "query", "brief": "where", "run": ["./demo.sh", "where"]},
 	{"name": "hang", "kind": "query", "brief": "hang", "run": ["./demo.sh", "hang"]},
 	{"name": "log in", "kind": "change", "brief": "log in", "run": ["./demo.sh"]},
 	{"name": "watch", "kind": "query", "brief": "watch", "run": ["./demo.sh"], "stream": true}]}`
@@ -40,6 +41,7 @@ const toolScript = `#!/bin/sh
 case $1 in
 list) [ -z "$NESTBOX_EXT_ARG_ALL" ] || printf 'one\t12\n' ;;
 add) shift 2; echo "$NESTBOX_EXT_CALLER of $NESTBOX_EXT_FOLDER, $NESTBOX_EXT_SESSION: $*"; [ "$1" != 9 ] || { echo "error: nine is too many" >&2; exit 1; } ;;
+where) pwd -P ;;
 hang) echo $$ >"$NESTBOX_EXT_DATA/up"; exec sleep 60 ;;
 esac
 `
@@ -312,6 +314,30 @@ func TestAnActionRunsOnlyWhereTheUserLetIt(t *testing.T) {
 		if text, isError := k.call(tool, `{}`); !isError || !strings.Contains(text, "no tool") {
 			t.Errorf("%s as a tool: %s", tool, text)
 		}
+	}
+}
+
+// The tool process stays where a session was opened: the warden says where the session is.
+func TestAnExtensionsProgramRunsInTheFolderTheWardenNames(t *testing.T) {
+	lay := toolLayout(t)
+	addDemo(t, lay)
+	now, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := orders(t, lay, never)
+	fakeWarden(t, lay, func(req api.Request) (api.Response, bool) {
+		var a map[string]any
+		if err := req.DecodeArgs(&a); err != nil {
+			t.Error(err)
+		}
+		a["dir"] = now
+		req.Args, _ = json.Marshal(a)
+		return order(req)
+	})
+	k := startTalk(t, lay, clock.Real())
+	if text, isError := k.call("ext_demo_where", `{}`); isError || !strings.Contains(text, `"text":"`+now+`\n"`) {
+		t.Errorf("%s, want %s", text, now)
 	}
 }
 

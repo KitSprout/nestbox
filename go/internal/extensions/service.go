@@ -195,6 +195,10 @@ func (s *services) services() []ipc.Service {
 // what it waits for may be there by now.
 func (s *services) spec(of ipc.Service, d *core.SpecDraft) {
 	name := of.Name
+	if d.Comparing { // no setting of nestbox's restarts it, and an environment that one changed does neither
+		d.Keep = true
+		return
+	}
 	_, reported := s.c.Facts().Service(of)
 	row, installed := s.book.row(name)
 	if d.Running != nil && reported && !s.fresh[name] && row.BuiltFrom == s.want[name].revision {

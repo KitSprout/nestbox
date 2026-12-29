@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/claudecheck"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
@@ -33,6 +34,9 @@ type starts struct {
 	env    []string
 	reads  int
 	shell  time.Duration // how long the login shell takes
+	// unknown: what the Claude Code version can do is being found out.
+	unknown bool
+	none    bool // no Claude Code is there
 }
 
 func (s *starts) Name() string       { return "starts" }
@@ -42,7 +46,28 @@ func (s *starts) Start(c core.Core) error {
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 		d.Exe, d.Cwd = s.claude, "/p/"+folder
 	}))
+	c.Contribute(core.CapabilityReader(func(_, name string) (claudecheck.Finding, bool) {
+		return claudecheck.Finding{Capability: name, Result: claudecheck.Unknown}, !s.unknown
+	}))
 	return nil
+}
+
+// takes is how long the login shell takes.
+func (s *starts) takes(name string) time.Duration {
+	if strings.HasSuffix(name, "launch.login_shell") {
+		return s.shell
+	}
+	return 0
+}
+
+// pinger installs an extension with a service.
+func (s *starts) pinger(lay layout.Layout) {
+	dir := filepath.Join(lay.Home, "pinger")
+	writeText(s.t, filepath.Join(dir, manifest.File), extdir.Head("pinger", "1.0.0", "b")+`, "service": {"run": ["sh", "./run.sh"]}}`)
+	writeText(s.t, filepath.Join(dir, "run.sh"), "sleep 1000\n")
+	if err := coretest.SaveExtension(lay, "pinger", extension.Record{ServiceAsked: true, Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
+		s.t.Fatal(err)
+	}
 }
 
 func newStarts(t *testing.T, s *starts, folders ...string) *starts {
@@ -50,20 +75,7 @@ func newStarts(t *testing.T, s *starts, folders ...string) *starts {
 	s.t = t
 	s.env = append([]string{"PATH=/bin", "HOME=/home/you", "EDITOR=vi"}, s.env...)
 	s.Harness = coretest.New(t, coretest.Options{Folders: folders,
-		WorkerTakes: func(name string) time.Duration {
-			if strings.HasSuffix(name, "launch.login_shell") {
-				return s.shell
-			}
-			return 0
-		},
-		Before: func(lay layout.Layout) {
-			dir := filepath.Join(lay.Home, "pinger")
-			writeText(t, filepath.Join(dir, manifest.File), extdir.Head("pinger", "1.0.0", "b")+`, "service": {"run": ["sh", "./run.sh"]}}`)
-			writeText(t, filepath.Join(dir, "run.sh"), "sleep 1000\n")
-			if err := coretest.SaveExtension(lay, "pinger", extension.Record{ServiceAsked: true, Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
-				t.Fatal(err)
-			}
-		}}, s,
+		WorkerTakes: s.takes, Before: s.pinger}, s,
 		launch.New(launch.WithLoginShell(func(context.Context, string) ([]string, error) { s.reads++; return s.env, nil })),
 		online.New(online.WithProbe(func(context.Context, string) error { return nil })), extensions.New())
 	return s

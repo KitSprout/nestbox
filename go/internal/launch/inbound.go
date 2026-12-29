@@ -58,13 +58,15 @@ func (m *Module) startMode(folder string) string {
 }
 
 // letsIn reports whether the settings file of the folder's service is to let
-// the line in.
-func (m *Module) letsIn(folder, dir string) bool {
+// the line in, by the settings in force: a change of what messages bring in holds
+// at once, and is no reason to restart a service for what stands of it in the file. s
+// gives the mode that the service starts in.
+func (m *Module) letsIn(s *settings.Set, folder, dir string) bool {
 	if question.After.Get(m.c.Settings()).Off && !bySelf(m.c.Settings(), folder) {
 		return false
 	}
 	set, ok := m.settingsOf(folder, dir)
-	if !ok || set.ManagedErr != nil || m.modeOf(folder, set) != bypassMode {
+	if !ok || set.ManagedErr != nil || ccsettings.ReadEffective(set, optionsOf(s, folder).mode).Mode.Value != bypassMode {
 		return false
 	}
 	// A folder's own value counts beside this one when it is stricter, so only
@@ -131,7 +133,7 @@ func (m *Module) askingSays(key, _ string) string {
 	}
 	var wait []string
 	for _, f := range m.c.Facts().Folders() {
-		if m.letsIn(f, "") && !m.takesLine(f, "") {
+		if m.letsIn(m.c.Settings(), f, "") && !m.takesLine(f, "") {
 			wait = append(wait, f)
 		}
 	}
