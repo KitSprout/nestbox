@@ -54,23 +54,57 @@ type world struct {
 	held     []string          // the folders held at the warden's start
 	gone     []string          // the folders whose path is not there
 	claude   string            // the Claude Code that services are started with
-	wanted   *wanted           // the Claude Code asked for last
-	checking bool              // Claude Code is being checked
+	why      string            // why no Claude Code is new enough
+	judging  bool              // a service is being judged on another Claude Code
+	judged   func()            // called once none is any more
+	cut      []string          // the folders whose turn that Claude Code interrupted
+	// comes is a Claude Code that comes along, lent the folder that tries it, and verdict
+	// what was said of it last; shows and known are what the sessions there show, takes the
+	// folders that its rollout restarts. old says that the one before cannot run.
+	comes, lent, verdict, shows string
+	known, old, fetching        bool
+	takes                       []string
+	coming                      func() bool
+	// there says that the one that is fetched is there once the warden starts again.
+	there    bool
+	checking bool // Claude Code is being checked
 }
 
-// wanted is a request for a Claude Code.
-type wanted struct {
-	Minimum string
-	By      *switchlog.Asker
-	Begin   func()
-	Done    func(why string)
+// The world is the part that keeps Claude Code's versions.
+func (w *world) TakeNewer(*switchlog.Asker) bool { return false }
+func (w *world) WhyNot(string) string            { return w.why }
+func (w *world) Online(folder string)            { w.lent, w.verdict = "", "online in "+folder }
+func (w *world) Beside(coming func() bool)       { w.coming = coming }
+func (w *world) Wake()                           {}
+func (w *world) Fetching() bool                  { return w.fetching }
+func (w *world) Comes() *switchlog.Claude {
+	if w.comes == "" {
+		return nil
+	}
+	return &switchlog.Claude{From: "2.1.350", To: w.comes}
 }
+func (w *world) Tries() bool { return w.comes != "" && w.lent == "" && w.verdict == "" }
+func (w *world) Lend(folder string) bool {
+	if !w.Tries() {
+		return false
+	}
+	w.lent = folder
+	return true
+}
+func (w *world) Lent() string                { return w.lent }
+func (w *world) Shown(string) (string, bool) { return w.shows, w.known }
+func (w *world) Passed(folder string)        { w.lent, w.verdict = "", "passed in "+folder }
+func (w *world) SetAside(folder, state, reason string, _ bool) {
+	w.lent, w.verdict = "", state+" in "+folder+": "+reason
+}
+func (w *world) Again(string, string) bool      { return w.TakeBack() }
+func (w *world) Tried() (folder, reason string) { return "", "" }
+func (w *world) TakeBack() bool                 { w.lent, w.verdict = "", "taken back"; return !w.old }
+func (w *world) Takes(folder string) bool       { return slices.Contains(w.takes, folder) }
 
-// Want and WantNone make the world the part that keeps Claude Code's versions.
-func (w *world) Want(minimum string, by *switchlog.Asker, begin func(), done func(why string)) {
-	w.wanted = &wanted{minimum, by, begin, done}
-}
-func (w *world) WantNone() { w.wanted = nil }
+func (w *world) Interrupted() []string  { return w.cut }
+func (w *world) Judging() bool          { return w.judging }
+func (w *world) WhenJudged(then func()) { w.judged = then }
 
 func (w *world) Checking() bool { return w.checking }
 
@@ -97,21 +131,30 @@ func (a alone) Start(c core.Core) error {
 	return a.Part.Start(c, items.Of(items.Nestbox, c.Log()), a.claude)
 }
 
-// haveClaude makes v the Claude Code that services are started with, and
-// tells the one who asked for it.
-func (w *world) haveClaude(v string) {
-	w.claude = v
-	w.c.Publish(facts.SetClaudeInUse(v))
-	if d := w.wanted; d != nil {
-		w.wanted = nil
-		d.Done("")
-	}
+// claudeIs ends the fetch of the Claude Code that an update waits for: v comes along, or, with
+// "", none does for the reason why.
+func (e *env) claudeIs(v, why string) {
+	e.T.Helper()
+	e.w.fetching, e.w.comes, e.w.why = false, v, why
+	e.w.judged()
+	e.Settle()
+}
+
+// begins has the update begin to stop services, and its warden end before it hands over.
+func (e *env) begins() {
+	e.T.Helper()
+	e.m.beginStops(true)
+	e.Settle()
+	e.w.there = true
 }
 
 func (*world) Name() string       { return "world" }
 func (*world) Declare(*decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	if w.there {
+		w.there, w.fetching, w.comes = false, false, "2.1.401"
+	}
 	_ = w.jobs.Start(c)
 	c.On(core.OnNotify(jobs.Notify, core.Observe, func(any) { w.jobsTold++ }))
 	if w.plugin != "" {
@@ -137,7 +180,6 @@ func (w *world) Start(c core.Core) error {
 		c.Publish(facts.SetPathPresent(f, false))
 	}
 	c.Contribute(core.OnlineReader(func() []string { return w.were }))
-	w.wanted = nil
 	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) {
 		return []records.SessionRecord{{ID: "cse_1", LocalID: "6f0c1f0e-6f5b-4a57-9d0e-2f1f5d1c7a10", Address: "box/a/2", Folder: "a"}}, nil
 	}))

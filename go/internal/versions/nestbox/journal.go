@@ -272,7 +272,7 @@ func (m *Part) hand() {
 	v := m.up.j.To
 	err := m.rewrite(func(j *switchlog.Journal) {
 		j.Begin(switchlog.StageWarden, m.c.Now())
-		j.Driver = nil
+		j.Driver, j.Claude = nil, m.claude.Comes()
 		if d := keyTrial.Get(m.c.Settings()); d > 0 {
 			j.Trial = &switchlog.Trial{Seconds: int(d / time.Second)}
 		}
@@ -341,7 +341,7 @@ func (m *Part) proceed(j *switchlog.Journal) {
 	if m.proceeded == j.ID {
 		return
 	}
-	if m.jobBefore() != "" || !m.immediate() && (!m.c.Servers().KeeperIdle() || m.comingOver()) {
+	if m.first != nil || m.jobBefore() != "" || !m.immediate() && (!m.c.Servers().KeeperIdle() || m.comingOver()) {
 		m.keeperWaits(j.To, j.Since[j.Stage].Time)
 		return
 	}

@@ -184,12 +184,43 @@ func WithSetSize(f func(layout.Layout) (int64, error)) Option {
 // ClaudeVersions is the part that keeps the versions of Claude Code, as far as an
 // update of nestbox needs it.
 type ClaudeVersions interface {
-	// Want has a version of at least minimum taken into use at once. begin is
-	// called before the first service stops for it, done with "" once it is there,
-	// or with why there is none.
-	Want(minimum string, by *switchlog.Asker, begin func(), done func(why string))
-	// WantNone takes that back.
-	WantNone()
+	// Beside gives it what says whether an update of nestbox is on its way that a
+	// version could come with; Wake has it look at that again. Fetching says that one that
+	// the user asked for is not there yet, Comes which one is being taken into use.
+	Beside(coming func() bool)
+	Wake()
+	Fetching() bool
+	Comes() *switchlog.Claude
+	// Tries says that one waits for a first service. Lend has the folder's service start
+	// with it, Lent is that folder, and Shown what its sessions show of it. What came of
+	// it is said by Passed, SetAside, with back where the folder's service still runs it, or,
+	// without a verdict, TakeBack, which is false where the version before cannot run.
+	Tries() bool
+	Lend(folder string) bool
+	Lent() string
+	Shown(folder string) (reason string, known bool)
+	Passed(folder string)
+	// Online is said in the stage in which every service starts: the others start with it.
+	Online(folder string)
+	// TakeNewer has the newest version fetched where the last check found one that could
+	// not be taken then.
+	TakeNewer(by *switchlog.Asker) bool
+	// WhyNot is why none of at least minimum is being taken into use.
+	WhyNot(minimum string) string
+	SetAside(folder, state, reason string, back bool)
+	TakeBack() bool
+	// Again is TakeBack where the folder is started once more to tell whose fault it is
+	// that it did not come online, Tried that folder and the reason.
+	Again(folder, reason string) bool
+	Tried() (folder, reason string)
+	// Takes says that the folder's service will be restarted for one.
+	Takes(folder string) bool
+	// Interrupted are the folders in whose turn the version under way was switched to.
+	Interrupted() []string
+	// Judging says that a service was restarted on a new version and is to have its
+	// verdict soon; WhenJudged has a function called each time none is any more.
+	Judging() bool
+	WhenJudged(func())
 	// Checking says whether a check runs, or a version is being fetched.
 	Checking() bool
 	// Stuck says why the version being tried gets no verdict for now, "" for none.
@@ -399,6 +430,8 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Act, func(facts.Change) { m.advance() }))
 	c.Contribute(core.JobsUnderWay(m.jobs))
 	m.jobTold = len(m.jobs()) > 0 // whoever asks from now on finds it
+	claude.WhenJudged(func() { m.advance(); m.goOn() })
+	claude.Beside(m.coming)
 	c.On(core.OnNotify(jobs.Notify, core.Act, func(of any) {
 		if of != items.Module { // its own switch is not news to it
 			m.advance()

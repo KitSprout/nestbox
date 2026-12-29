@@ -58,7 +58,7 @@ func (w *Warden) readSwitch(told *ipc.SwitchState, id string) {
 	case told != nil && told.Result != nil && j.ID == id:
 		r := told.Result
 		j.Result = &switchlog.Result{Outcome: r.Outcome, Stage: r.Stage, Code: r.Code, Detail: r.Detail, At: switchlog.At(r.At)}
-	case held != nil && held.ID == j.ID:
+	case held != nil && held.ID == j.ID && j.Kind != switchlog.KindClaude: // whose end its writer can take back
 		j.Result = held.Result // told before
 	}
 	record := facts.SwitchRecord{Journal: j, Taken: j.Driver != nil || j.ID == w.keeper.switchID}

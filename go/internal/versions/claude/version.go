@@ -35,10 +35,10 @@ func (m *Part) switchForm() *api.SwitchUnderWay {
 		u.EndsAt = items.Stamp(m.ro.At.Add(o.OnlineWait))
 		return u
 	}
-	if o.Immediate {
+	if o.Immediate || m.ro.Stage == rollout.Back && m.ro.Now {
 		return u
 	}
-	if others := core.Jobs(m.c); len(others) > 0 && m.ro.Stage != rollout.Back && (m.ro.Moving == "" || m.ro.At.IsZero()) {
+	if others := core.Jobs(m.c); len(others) > 0 && m.ro.Stage != rollout.Back && !m.ro.AnyJudged() {
 		u.WaitingFor = others[0].Name
 		return u
 	}
@@ -105,7 +105,6 @@ func (m *Part) lookDone(r release, err error) {
 	} else {
 		m.judgeChecks()
 	}
-	m.wantedLook() // of one that asked for a version meanwhile
 }
 
 // foundOnly is the outcome for the version that the channel names, of which nothing is

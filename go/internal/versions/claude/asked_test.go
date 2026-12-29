@@ -27,10 +27,6 @@ func TestTheRolloutAndTheLastSwitchNameWhoAsked(t *testing.T) {
 		"by itself":      {func(e *env) { e.m.check(false); e.Settle() }, true, "", switchlog.OutcomeDone},
 		"and it fails":   {func(e *env) { e.updateNow() }, false, switchlog.AskedByTerminal, switchlog.OutcomeReturned},
 		"while it is on": {func(e *env) { e.m.check(false); e.Settle(); e.updateNow() }, true, switchlog.AskedByTerminal, switchlog.OutcomeDone},
-		"for its minimum": {func(e *env) {
-			e.m.Want(newV, &switchlog.Asker{Type: switchlog.AskedByProgram}, func() {}, func(string) {})
-			e.Settle()
-		}, true, switchlog.AskedByProgram, switchlog.OutcomeDone},
 	} {
 		e := newEnv(t, setup{world: func(w *world) {
 			w.busy["b"] = true

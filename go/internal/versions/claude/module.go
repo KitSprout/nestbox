@@ -161,7 +161,7 @@ type Part struct {
 	taking                    atomic.Bool      // a check or a download is in progress; the sweep's worker reads it
 	fetching                  string           // the version whose files are being fetched and tried
 	took                      *fetched         // a version just verified, until its rollout begins
-	takeNow                   bool             // update now said not to wait for idle, for the version being taken
+	takeNow                   bool             // the user asked for it, so it does not wait for idle, for the version being taken
 	takeBy                    *switchlog.Asker // who asked for it; nil when nobody did
 	sweepListed               func()           // a test's hook: the sweep's worker has listed the folder
 	timer                     *core.Timer
@@ -182,11 +182,17 @@ type Part struct {
 	// runs in a row.
 	runLog     map[string]runLogState
 	silentRuns map[string]int
-	// wanted is who waits for a version of a minimum; inTheWay, that a rollout
-	// of an earlier one was under way when the channel was checked for it.
-	wanted   *wants
-	outage   time.Time // since when the host's network is down while a version is tried; zero while it is not
-	inTheWay bool
+	outage     time.Time // since when the host's network is down while a version is tried; zero while it is not
+	// rec is the record in the journal of the rollout under way, or of the last one, as it
+	// is to be, and recIn that it stood in the journal; nil for none. judged is told when no service is being judged any
+	// more, judgedTold what it was told of last.
+	rec        *switchlog.Journal
+	recIn      bool
+	cut        []string // the folders in whose turn the rollout under way was switched
+	judged     func()
+	judgedTold bool
+	recTried   bool        // the record of the rollout was begun, or could not be
+	coming     func() bool // Beside
 }
 
 type runLogState struct {
@@ -225,7 +231,8 @@ func (*Part) Declare(d *decl.Decl) {
 var limits = []decl.Limit{
 	{Name: "folder_offline_while_switching",
 		Text: "Each folder's service restarts to switch Claude Code versions, so the folder is briefly offline " +
-			"while it switches; a host with a single folder is unreachable for that moment."},
+			"while it switches; a host with a single folder is unreachable for that moment. An update that you " +
+			"ask for restarts the others together once one folder has tried the version."},
 	{Name: "claude_nothing_usable",
 		Text: "When no Claude Code version can be used and the fallback version fails too, no service starts until " +
 			"a person acts; status shows each folder as needs_action (claude_unavailable)."},
@@ -245,7 +252,10 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	}
 	m.publishInUse()
 	m.wasOff = m.off()
-	m.resumed = m.ro.Over()
+	m.resumed, m.judgedTold = m.ro.Over(), false
+	m.recTried = true
+	m.resumeAlong()
+	m.resumeRecord()
 	if d, err := m.newDist(c); err != nil {
 		c.Log().WarnErr("claude.start", err, "the release site cannot be reached; no download until restart")
 	} else {
@@ -284,6 +294,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	for _, f := range []facts.ServiceFact{facts.FactOnline, facts.FactBusy} {
 		c.On(core.OnService(f, decl.RunsClaudeCode, core.Act, advance))
 	}
+	c.On(core.OnFact(facts.FactSwitch, core.Act, func(facts.Change) { m.recordBack() }))
 	for _, f := range []facts.Fact{facts.FactEnabled, facts.FactKeeper, facts.FactSwitch} {
 		c.On(core.OnFact(f, core.Act, advance))
 	}
@@ -494,7 +505,7 @@ func (m *Part) holdBelowMinimum() {
 // movingUp reports whether the folder's switch to a version not below the
 // minimum is ordered: its hold of the minimum ends so the switch can start it.
 func (m *Part) movingUp(folder string) bool {
-	return !m.ro.Over() && m.ro.Moving == folder && !belowMinimum(m.ro.Version)
+	return m.ro.Ordered(folder) && !belowMinimum(m.ro.Version)
 }
 
 // heldForRollout reports the folder's holds that keep it out of the rollout:
@@ -545,16 +556,18 @@ func (m *Part) newRun(folder string, p ipc.ServiceProc) {
 // judging reports whether the folder's service was switched and has no verdict of
 // the rollout yet.
 func (m *Part) judging(folder string) bool {
-	return !m.ro.Over() && m.ro.Moving == folder && !m.ro.At.IsZero()
+	_, judged := m.ro.Judged(folder)
+	return judged
 }
 
 // logVerdict logs what the online verdict says of the service being judged, and of
 // which run.
 func (m *Part) logVerdict(ch facts.Change) {
-	if v, ok := ch.New.(facts.Verdict); ok && m.judging(ch.Service.Name) {
+	of, judged := m.ro.Judged(ch.Service.Name)
+	if v, ok := ch.New.(facts.Verdict); ok && judged {
 		m.c.Log().Info("claude.rollout", "the online verdict on a switched service", "folder", ch.Service.Name,
 			"state", v.State, "reason", v.Reason, "limited", v.Limited, "pid", v.Run.PID,
-			"replaced", rollout.Run(v.Run).Same(m.ro.Replaced))
+			"replaced", rollout.Run(v.Run).Same(of.Replaced))
 	}
 }
 
@@ -575,9 +588,19 @@ func damageSign(p ipc.ServiceProc) bool {
 
 // observe is what the rollout needs of the enabled folders.
 func (m *Part) observe() rollout.Obs {
-	f, later := m.c.Facts(), len(core.Jobs(m.c)) > 0
-	o := rollout.Obs{Later: later, Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings()),
-		Immediate: (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && !later}
+	f, o := m.c.Facts(), m.observedOnly()
+	// Nor is one switched once an update of nestbox was written down for the keeper,
+	// which has not taken it yet. One that an install left there may never be taken.
+	handed := f.Switching() == nil && f.Switch().Begun() && f.Switch().Caller != switchlog.CallerInstall
+	o.Later = len(core.Jobs(m.c)) > 0 || handed || m.isComing() || m.Fetching()
+	o.Immediate = (m.ro.Now || coredecl.KeyRestart.Get(m.c.Settings()) == coredecl.RestartNow) && !o.Later
+	return o
+}
+
+// observedOnly is that without what says whether a service may be switched now.
+func (m *Part) observedOnly() rollout.Obs {
+	f := m.c.Facts()
+	o := rollout.Obs{Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings())}
 	for _, name := range f.Folders() {
 		if en, _ := f.Enabled(name); !en {
 			continue
@@ -596,7 +619,8 @@ func (m *Part) observe() rollout.Obs {
 			Running: p.State == ipc.StateRunning, Process: rollout.Run(facts.RunOf(p)), Version: m.c.Layout().ClaudeVersionOf(sp.Exe), Run: rollout.Run(v.Run),
 			Online: v.State, Reason: v.Reason, Limited: v.State == "online" && v.Limited,
 			Held: len(m.heldForRollout(name)) > 0, HeldElsewhere: heldElsewhere(m.heldForRollout(name)),
-			Hook:       !m.ro.At.IsZero() && !m.hookAt[name].Before(m.ro.At),
+			// Once its new run has come, every signal kept is of that (newRun).
+			Hook:       !m.ro.At.IsZero() && (!m.hookAt[name].Before(m.ro.At) || m.ro.Arrived && !m.hookAt[name].IsZero()),
 			HookSilent: !m.ro.At.IsZero() && !m.silent[name].IsZero(),
 		})
 	}
@@ -623,20 +647,35 @@ func heldElsewhere(holds []core.Hold) bool {
 func (m *Part) advance() {
 	m.holdBelowMinimum()
 	defer m.holdBelowMinimum()
-	if j := m.c.Facts().Switching(); j != nil && j.Stage != switchlog.StageServices {
+	defer m.tellJudged()
+	if m.ro.Lent || m.ro.Failed != "" { // the switch of nestbox judges it, by what is new
+		if m.judged != nil {
+			m.c.At(m.c.Now(), core.Act, "claude.lent", m.judged)
+		}
+		return
+	}
+	if j := m.c.Facts().Switching(); j != nil && (j.Stage != switchlog.StageServices || j.Caller != switchlog.CallerAutomatic) {
 		// Everything stops and starts for nestbox's own version, and which
 		// service starts is the switch's to say. The rollout is taken up
 		// afterwards as after a restart of the warden, its wait begun anew. While
-		// the services come over one by one, which can take days, it goes on.
+		// the services come over one by one, which can take days, it goes on; not
+		// in an update asked for, which tries nestbox in one of them for minutes.
 		m.resumed = false
+		if s, effs := rollout.Pause(m.ro); len(effs) > 0 && s.Stage != rollout.Back {
+			m.carryOut(s, effs)
+		}
 		if m.timer != nil {
 			m.timer.Stop()
 			m.timer = nil
 		}
 		return
 	}
-	defer m.wantedLook()
-	m.hurryWanted()
+	defer m.noteOutage()
+	if !m.recTried && !m.ro.Over() && !m.isComing() {
+		m.recTried = true
+		m.beginRecord()
+		m.saveState()
+	}
 	if !m.ro.Over() {
 		m.holdLacking()
 	}
@@ -670,9 +709,15 @@ func (m *Part) lookWhenDue() {
 func (m *Part) carryOut(s rollout.State, effs []rollout.Effect) {
 	before := m.ro
 	m.ro = s
-	if s.Over() && !before.Over() {
+	switch {
+	case s.Over() && !before.Over():
 		m.ended(before)
+	case s.Done && !before.Done:
+		m.ended(s) // told before the folder that asked is restarted
+	case s.Stage == rollout.Back && before.Done && before.Stage != rollout.Back:
+		m.last = switchOf(s, m.c.Now()) // it failed there after all
 	}
+	m.record()
 	if len(effs) == 0 && sameState(before, s) {
 		return
 	}
@@ -685,12 +730,21 @@ func (m *Part) carryOut(s rollout.State, effs []rollout.Effect) {
 	})
 }
 
-// ended keeps how a rollout that is over went.
+// ended keeps how a rollout went that is over, or has only the last folder left.
 func (m *Part) ended(r rollout.State) {
-	m.last = &items.Switch{From: r.Previous, To: r.Version, Outcome: switchlog.OutcomeDone, At: m.c.Now(), By: r.By}
-	if r.Stage == rollout.Back {
-		m.last.Outcome, m.last.Code = switchlog.OutcomeReturned, r.Reason
+	if m.ro.Over() && r.Done && r.Stage != rollout.Back {
+		return // told before that folder
 	}
+	m.last = switchOf(r, m.c.Now())
+}
+
+// switchOf is the end of the rollout r at now.
+func switchOf(r rollout.State, now time.Time) *items.Switch {
+	s := &items.Switch{ID: r.ID, From: r.Previous, To: r.Version, Outcome: switchlog.OutcomeDone, At: now, By: r.By}
+	if r.Stage == rollout.Back {
+		s.Outcome, s.Code = switchlog.OutcomeReturned, r.Reason
+	}
+	return s
 }
 
 func sameState(a, b rollout.State) bool {
@@ -703,7 +757,9 @@ func (m *Part) effect(e rollout.Effect) {
 	c := m.c
 	switch e.Kind {
 	case rollout.Switch:
-		m.beginWanted()
+		if e.Now && c.Facts().Busy(ipc.Folder(e.Folder)) {
+			m.cut = append(m.cut, e.Folder)
+		}
 		c.Services().WhenIdle(ipc.Folder(e.Folder), whenidle.Action{Kind: whenidle.Apply, Name: idleSwitch, Reason: reasonSwitch, Now: e.Now})
 	case rollout.Cancel:
 		c.Services().CancelWait(ipc.Folder(e.Folder), whenidle.Apply, idleSwitch)
@@ -770,6 +826,7 @@ func (m *Part) applied(kind, folder string) {
 	}
 	m.ro = s
 	m.saveState()
+	defer m.tellJudged()
 	if kind == rollout.SwitchApplied {
 		m.tellDelay(folder)
 	}

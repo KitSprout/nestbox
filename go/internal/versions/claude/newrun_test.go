@@ -22,7 +22,7 @@ func (e *env) runsNew(folder string) bool { return e.exeOf(folder) == e.Layout.C
 func (e *env) passFirst() {
 	e.T.Helper()
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	if e.m.ro.Moving != "a" || !e.runsNew("a") {
 		e.T.Fatalf("the first folder: %+v", e.m.ro)
 	}
@@ -202,7 +202,7 @@ func TestAWardenReplacedWhileAFolderIsSwitchedJudgesItsNewRun(t *testing.T) {
 				e.w.badIn[core.EntryFolder] = "down"
 			}
 			e.publish(newV)
-			e.updateNow()
+			e.byItself()
 			e.Keeper.Lingers = true
 			e.Signal("a", "c1", "SessionStart", nil)
 			second := e.m.ro.Moving
@@ -256,7 +256,7 @@ func TestARolloutThatNamesNoRunReplacedGoesOn(t *testing.T) {
 	for _, works := range []bool{true, false} {
 		e := newEnv(t, setup{})
 		e.publish(newV)
-		e.updateNow()
+		e.byItself()
 		e.w.bad[newV] = "starting" // so that b is not judged yet
 		e.Signal("a", "c1", "SessionStart", nil)
 		if e.m.ro.Moving != "b" {
@@ -377,30 +377,6 @@ func TestANewRunThatComesLateHasTheWholeWait(t *testing.T) {
 	e.Advance(time.Second)
 	if e.versionState(newV) != "bad" {
 		t.Fatalf("state %q", e.versionState(newV))
-	}
-}
-
-// A request for a version ends once only folders are left whose service cannot be
-// restarted, which may last; not while another can still be switched.
-func TestARequestDoesNotWaitForAFolderThatCannotBeRestarted(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{world: func(w *world) { w.update = "claude = \"off\"\n" }})
-	e.w.lacks["b"] = true
-	e.publish(newV)
-	told := e.wanted(newV)
-	e.Signal("a", "c1", "SessionStart", nil)
-	e.Advance(api.OnlineWait - time.Minute)
-	if len(*told) != 0 {
-		t.Fatalf("told %q before a switch was taken back", *told)
-	}
-	e.Advance(2 * api.OnlineWait)
-	if len(*told) != 1 || (*told)[0] != newV+" cannot be tried now, since b could not be restarted" || e.m.ro.Over() {
-		t.Fatalf("told %q, %+v", *told, e.m.ro)
-	}
-	delete(e.w.lacks, "b")
-	e.Advance(3 * api.OnlineWait)
-	if e.versionState(newV) != items.InUse || len(*told) != 1 {
-		t.Fatalf("state %q, told %q", e.versionState(newV), *told)
 	}
 }
 

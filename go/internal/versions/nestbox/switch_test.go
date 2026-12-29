@@ -121,6 +121,7 @@ func TestWhatTheFirstServiceSaysOfTheNewVersion(t *testing.T) {
 		"never registered":      {firstLook{verdict: facts.Verdict{State: "starting"}, network: true, running: true, waited: true}, true, false, "not_online_after_start"},
 		"never started":         {firstLook{network: true, waited: true}, true, false, "did_not_run"},
 		"a person is needed":    {firstLook{verdict: facts.Verdict{State: "needs_action", Reason: "login_invalid"}, network: true}, true, true, "login_invalid"},
+		"no usable Claude Code": {firstLook{verdict: facts.Verdict{State: "needs_action", Reason: "claude_unavailable"}, network: true}, true, true, "claude_unavailable"},
 		"served already":        {firstLook{verdict: facts.Verdict{State: "starting", Reason: "already_served"}, network: true}, true, true, "already_served"},
 		"no network":            {firstLook{verdict: facts.Verdict{State: "down", Reason: "unreachable"}}, true, true, "unreachable"},
 		"online, probe failing": {firstLook{verdict: facts.Verdict{State: "online"}}, true, true, ""},

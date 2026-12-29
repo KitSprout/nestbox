@@ -144,7 +144,7 @@ func (m *Part) advance() {
 	}
 	for _, folder := range f.Folders() {
 		// An update cuts no turn in a server that the keeper does not hold.
-		if !now || !m.c.Servers().OfKeeper(folder) {
+		if (!now || !m.c.Servers().OfKeeper(folder)) && !m.together(j, folder) {
 			if pid := m.staleService(folder); pid != 0 && m.ordered[folder] != pid && m.newSpecReady(folder) {
 				// Once per service process: the restart gives a new one.
 				m.order(folder, pid)
@@ -267,7 +267,7 @@ func (m *Part) lookAtServices() {
 		sp, _ := m.c.Servers().Spec(folder)
 		v := pluginVersion(m.c.Layout().NestboxVersions(), sp.Env)
 		m.running[folder] = runningService{pid: s.PID, version: v}
-		if v == m.c.Version() {
+		if v == m.c.Version() && !m.isFirst(folder) { // that one is restarted for another Claude Code
 			m.c.Services().CancelWait(ipc.Folder(folder), whenidle.Restart, "")
 		}
 	}
@@ -406,7 +406,7 @@ func (m *Part) restartInTurn() {
 	for _, entryPass := range []bool{false, true} {
 		for _, folder := range f.Folders() {
 			pid := m.staleService(folder)
-			if pid == 0 || !m.c.Servers().OfKeeper(folder) || m.orderedNow[folder] == pid || (folder == core.EntryFolder) != entryPass {
+			if pid == 0 || !m.c.Servers().OfKeeper(folder) || m.together(m.brings(), folder) || m.orderedNow[folder] == pid || (folder == core.EntryFolder) != entryPass {
 				continue
 			}
 			if len(m.c.Services().Holds(ipc.Folder(folder))) > 0 {

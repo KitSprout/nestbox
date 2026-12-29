@@ -84,7 +84,7 @@ func TestANewVersionRollsOutOneIdleFolderAtATime(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) { w.busy["b"] = true }})
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	// The canary is the idle ordinary folder; the busy one and the entry wait.
 	if e.exeOf("a") != e.Layout.ClaudeExe(newV) || e.exeOf("b") != e.Layout.ClaudeExe(oldV) ||
 		e.exeOf(core.EntryFolder) != e.Layout.ClaudeExe(oldV) {
@@ -359,7 +359,7 @@ func TestABusyFolderPastTheDelayGetsOneEventClosedOnceSwitched(t *testing.T) {
 	e := newEnv(t, setup{folders: []string{"a", "b"}, world: func(w *world) { w.busy["b"], w.delay = true, "10m" }})
 	e.w.setBusy(core.EntryFolder, true)
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Advance(10 * time.Minute)
 	if n := len(e.EventsOf("version_switch_delayed")); n != 2 {
@@ -431,7 +431,7 @@ func TestARollbackUnderWayEndsAfterAWardenRestart(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) { w.bad[newV] = "down" }})
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	e.w.setBusy("a", true) // the canary's return waits for idle
 	e.Advance(api.OnlineWait)
 	if e.exeOf("a") != e.Layout.ClaudeExe(newV) || e.versionState(newV) != "bad" {
@@ -653,7 +653,7 @@ func TestAFolderRemovedWhileItsReturnWaitsEndsTheRollbackAlsoAfterAWardenRestart
 	for _, restart := range []bool{false, true} {
 		e := newEnv(t, setup{world: func(w *world) { w.bad[newV] = "down"; w.list = []string{} }})
 		e.publish(newV)
-		e.updateNow()
+		e.byItself()
 		e.w.setBusy("a", true) // the canary's return waits for idle
 		e.Advance(api.OnlineWait)
 		if e.m.ro.Stage != "rollback" {
@@ -766,7 +766,7 @@ func TestAPluginRestartWaitingPastTheDelayGetsTheSameEventNamingWhatWaits(t *tes
 	}
 	e.w.setBusy(core.EntryFolder, true)
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	e.Signal("a", "c1", "SessionStart", nil)
 	e.Advance(10 * time.Minute)
 	if got := waits(); !slices.Contains(got, "b both") || len(got) != 2 {
@@ -842,7 +842,7 @@ func TestWithRestartIdleABusyFolderStillWaits(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{world: func(w *world) { w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = true, true, true }})
 	e.publish(newV)
-	e.updateNow()
+	e.byItself()
 	e.Settle()
 	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 		t.Fatalf("a %q", e.exeOf("a"))

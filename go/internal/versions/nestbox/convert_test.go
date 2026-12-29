@@ -113,16 +113,13 @@ func needsClaude(version string) releases.Info {
 }
 
 // begunEnv is a host on which an update to 1.1.0 has begun to stop services:
-// the first one is about to be switched to the Claude Code it needs.
+// its warden ends right before the hand-over.
 func begunEnv(t *testing.T, also ...releases.Info) *env {
 	t.Helper()
 	e := convertEnv(t, setup{}, needsClaude("1.1.0"), also...)
+	e.w.fetching = true
 	e.updateRun(coredecl.UpdateArgs{})
-	if e.w.wanted == nil {
-		t.Fatalf("no Claude Code is wanted: %+v", e.progress())
-	}
-	e.w.wanted.Begin()
-	e.Settle()
+	e.begins()
 	return e
 }
 
@@ -348,20 +345,14 @@ func TestTheFoldersAtWorkAreNamedBeforeTheFirstServiceStops(t *testing.T) {
 
 	i := needsClaude("1.1.0")
 	e = busyEnv(i)
+	e.w.fetching = true
 	e.updateRun(coredecl.UpdateArgs{})
-	want := []string{"Updating Claude Code first: nestbox 1.1.0 needs 2.1.400 or newer."}
-	if p := e.progress(); !slices.Equal(p.Lines, want) || p.Begun || p.State != runGoing || e.w.wanted == nil || e.journal().Begun() {
-		t.Fatalf("Claude Code is looked for: %+v", p)
+	if p := e.progress(); len(p.Lines) != 0 || p.Begun || p.State != runGoing || e.journal().Begun() || !e.w.coming() {
+		t.Fatalf("while Claude Code is fetched: %+v", p)
 	}
-	e.w.wanted.Begin() // it is there, and the first service is about to be switched
-	want = append(want, named)
-	if p := e.progress(); !slices.Equal(p.Lines, want) || !p.Begun || !slices.Equal(p.Interrupts, []string{"a", "c"}) {
-		t.Fatalf("Claude Code is switched to: %+v", p)
-	}
-	e.w.haveClaude("2.1.401")
-	e.Settle()
-	if p := e.progress(); len(p.Lines) != 2 || p.Outcome != outcomeStarted || e.journal() == nil {
-		t.Errorf("then the switch: %+v", p)
+	e.claudeIs("2.1.401", "")
+	if p, j := e.progress(), e.journal(); len(p.Lines) != 1 || p.Lines[0] != named || !p.Begun || p.Outcome != outcomeStarted || j.Claude == nil || j.Claude.To != "2.1.401" {
+		t.Errorf("then the switch: %+v, %+v", p, j)
 	}
 }
 
@@ -369,12 +360,9 @@ func TestAClaudeCodeThatCannotBeHadEndsTheUpdate(t *testing.T) {
 	t.Parallel()
 	i := needsClaude("1.1.0")
 	e := convertEnv(t, setup{}, i)
+	e.w.fetching = true
 	e.updateRun(coredecl.UpdateArgs{})
-	if e.w.wanted == nil || e.w.wanted.Minimum != "2.1.400" || e.w.wanted.By == nil || e.w.wanted.By.Type != switchlog.AskedByTerminal {
-		t.Fatalf("wanted %+v", e.w.wanted)
-	}
-	e.w.wanted.Done("the newest on the channel stable is 2.1.350")
-	e.Settle()
+	e.claudeIs("2.1.399", "the newest on the channel stable is 2.1.350") // one that comes, but is too old
 	p := e.progress()
 	if p.Outcome != outcomeFailed || p.Code != "claude_minimum" || p.Error != "nestbox 1.1.0 needs Claude Code 2.1.400 or newer: the newest on the channel stable is 2.1.350." {
 		t.Errorf("progress %+v", p)
@@ -885,11 +873,11 @@ func TestTheJournalNamesWhoAsked(t *testing.T) {
 	}
 
 	e := convertEnv(t, setup{}, needsClaude("1.1.0"))
+	e.w.fetching = true
 	if r := e.Tool("a", "cse_1", coredecl.ToolCheckUpdate, struct{}{}); !r.OK {
 		t.Fatalf("%+v", r.Error)
 	}
-	e.w.wanted.Begin()
-	e.Settle()
+	e.begins()
 	e.restarted()
 	check("a session", e, session)
 
