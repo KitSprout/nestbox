@@ -91,6 +91,8 @@ type Options struct {
 	KeeperPID int
 	// Holder holds the servers of its folders in the keeper's place.
 	Holder *FakeHolder
+	// At is the data location; nil is a fresh one.
+	At *layout.Layout
 	// Before runs on the data location before the warden starts: to plant
 	// a damaged database, say.
 	Before func(layout.Layout)
@@ -149,6 +151,9 @@ func TempLayout(t testing.TB) layout.Layout {
 
 // Harness is one warden under test.
 type Harness struct {
+	// CID names the requests of Call; "" has each named by itself.
+	CID string
+
 	T      testing.TB
 	list   *folderList
 	Clock  *clocktest.Fake
@@ -169,7 +174,12 @@ type Harness struct {
 // and settles it.
 func New(t testing.TB, o Options, mods ...core.Module) *Harness {
 	t.Helper()
-	lay := TempLayout(t)
+	var lay layout.Layout
+	if o.At != nil {
+		lay = *o.At
+	} else {
+		lay = TempLayout(t)
+	}
 	if o.Before != nil {
 		o.Before(lay)
 	}
@@ -297,7 +307,7 @@ func (h *Harness) AdvanceTo(end time.Time) {
 // Call sends a request as caller and settles; it returns the response.
 func (h *Harness) Call(c core.Caller, tty bool, op string, args any) api.Response {
 	h.T.Helper()
-	req, err := api.NewRequest(op, "", args)
+	req, err := api.NewRequest(op, h.CID, args)
 	if err != nil {
 		h.T.Fatal(err)
 	}

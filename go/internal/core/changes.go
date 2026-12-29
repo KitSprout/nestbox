@@ -141,7 +141,12 @@ func (w *Warden) registerChanges(h *handle) {
 	h.Handle(coredecl.OpQuestion, byID(func(c *Call, id string) (any, error) { return s.Question(c.Caller, id) }))
 	h.Handle(coredecl.OpDisplay, byID(func(_ *Call, id string) (any, error) { return s.Display(id) }))
 	h.Handle(coredecl.OpShow, byID(func(_ *Call, id string) (any, error) { return s.Show(id) }))
-	h.Handle(coredecl.OpStatus, byID(func(_ *Call, id string) (any, error) { return s.Status(id) }))
+	h.Handle(coredecl.OpStatus, func(c *Call) {
+		var a change.StatusArgs
+		if c.decode(&a) {
+			c.result(s.Status(a))
+		}
+	})
 	h.Handle(coredecl.OpList, func(c *Call) {
 		var a change.ListArgs
 		if c.decode(&a) {

@@ -49,7 +49,7 @@ func TestNoCommandWritesStoredDataDuringASwitch(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"extensions add", "extensions remove", "autostart on", "autostart off"} {
+	for _, want := range []string{"autostart on", "autostart off"} {
 		if !slices.Contains(refused, want) {
 			t.Errorf("%s was not tried; tried were %v", want, refused)
 		}

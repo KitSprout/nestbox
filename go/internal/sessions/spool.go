@@ -78,6 +78,8 @@ func (m *Module) takeSpool(files []scan.SpoolFile) {
 		case core.ReplayNotReady:
 			m.deleteFiles(done)
 			return
+		case core.ReplayLater:
+			continue
 		case core.ReplayPlaced:
 			counts["placed"]++
 		case core.ReplayRepeated:

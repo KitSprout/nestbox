@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -79,6 +80,9 @@ func (m *Part) grounds() kept.Grounds {
 			}
 			g.Running = append(g.Running, v)
 		}
+	}
+	for _, s := range core.Opened(m.c).All() {
+		g.Running = append(g.Running, s.Nestbox)
 	}
 	return g
 }

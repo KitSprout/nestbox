@@ -55,6 +55,7 @@ const (
 	ReplayPlaced   ReplayResult = iota + 1 // handed to the event's subscribers
 	ReplayRepeated                         // its id was already taken; dropped
 	ReplayUnplaced                         // no held service above its session; dropped
+	ReplayLater                            // it may be of a session that nestbox is opening; to be kept and tried later
 	ReplayNotReady                         // the keeper has not said which services it holds, or a new version has not passed; try later
 )
 
@@ -68,13 +69,20 @@ func (w *Warden) ReplaySignal(sp socket.Spooled) ReplayResult {
 		return ReplayNotReady
 	}
 	folder, session := socket.PlaceSpooled(sp.Ancestors, w.heldFolder)
+	own, background := socket.PlaceOpened(sp.Ancestors, w.opened)
+	if background {
+		folder, session = own.Folder, own.ID
+	}
 	if folder == "" {
+		if opening, _ := w.opened.Opening(""); opening {
+			return ReplayLater
+		}
 		return ReplayUnplaced
 	}
 	if !w.signalIDs.Take(sp.ID) {
 		return ReplayRepeated
 	}
-	s := Signal{Event: sp.Event, ID: sp.ID, Folder: folder, Session: session, At: sp.At, Payload: sp.Payload}
+	s := Signal{Event: sp.Event, ID: sp.ID, Folder: folder, Session: session, Background: background, At: sp.At, Payload: sp.Payload}
 	for _, sub := range w.signalSubs[sp.Event] {
 		w.handle("core.signal", sub.module, func() { sub.fn(s) })
 	}

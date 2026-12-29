@@ -373,10 +373,20 @@ func TestAnExtensionIsNotAddedOrRemovedOnceTheUpdateHasBegun(t *testing.T) {
 		coretest.PlantJournal(t, env.Layout, j)
 		return "y\n"
 	}
-	for _, args := range [][]string{{"extensions", "add", "./demo", "--as", "two"}, {"extensions", "remove", "demo"}} {
+	for _, c := range []struct {
+		args   []string
+		code   int
+		errOut string
+		out    string
+	}{
+		// Each is a change, which waits.
+		{[]string{"extensions", "add", "./demo", "--as", "two"}, 0, "", " is not applied yet: nestbox is updating to 0.5.0 (backup). nestbox tries again; run 'nestbox changes show chg-"},
+		{[]string{"extensions", "remove", "demo"}, 0, "", " is not applied yet: nestbox is updating to 0.5.0 (backup). nestbox tries again; run 'nestbox changes show chg-"},
+	} {
+		args := c.args
 		var out, errb safeBuffer
 		env.Terminal, env.Stdin, env.Stdout, env.Stderr = true, &typist{out: &out, err: &errb, lines: []func(string) string{begin}}, &out, &errb
-		if code := Run(env, args); code != api.ExitWardenDown || errb.String() != "error: nestbox is updating to 0.5.0 (backup)\n" {
+		if code := Run(env, args); code != c.code || errb.String() != c.errOut || !strings.Contains(out.String(), c.out) {
 			t.Errorf("%q: exit %d, %q\n%s", args, code, errb.String(), out.String())
 		}
 		if err := os.Remove(env.Layout.SwitchJournal()); err != nil {

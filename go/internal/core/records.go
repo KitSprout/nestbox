@@ -50,7 +50,10 @@ type AccountRead struct{ EmailHash, OrgHash string }
 
 // KnownFolder is a short name the folders module has given, listed or
 // retired, with its path.
-type KnownFolder struct{ Short, Path string }
+type KnownFolder struct {
+	Short, Path string
+	Retired     bool // the folder was removed; the name is never given again
+}
 
 // FolderRecords is what the folders module records beyond the settings:
 // every short name with its path, and every name the host has had,

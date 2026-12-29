@@ -112,6 +112,11 @@ var Capabilities = []decl.Capability{
 		Without: "The hooks tell the state, and no turn is started.",
 		Lost:    "the record of a session that runs",
 		Instead: "messages start no turn by themselves; they come in when you next write in the session"},
+	{Name: "background_session", Owner: "launch", Doc: "A session that a program opens in the background with Remote Control, and stops.",
+		Patterns: []string{"service_help", "opened_job"}, Found: decl.FoundByHelp, Need: decl.Optional,
+		Without: "Nestbox opens no session by itself.",
+		Lost:    "a way to open a session in the background",
+		Instead: "nestbox opens no session by itself"},
 	{Name: "transcript", Owner: "sessions", Doc: "The fields read of a session's transcript.",
 		Patterns: []string{"transcript_record"}, Found: decl.FoundByUse, Need: decl.Optional,
 		Without: "The context, the titles and the tokens are unknown.",
@@ -284,6 +289,9 @@ var helps = map[string]struct {
 	}},
 	"usage_options": {[]string{"--help"}, func(h claudetext.Help) (bool, []string) {
 		return len(h.Missing(usageOptions())) == 0, h.Options()
+	}},
+	"background_session": {[]string{"--help"}, func(h claudetext.Help) (bool, []string) {
+		return len(h.Missing(claudecli.BackgroundOptions)) == 0 && slices.Contains(h.Commands, claudecli.StopCommand), nil
 	}},
 	"command_names": {[]string{"--help"}, func(h claudetext.Help) (bool, []string) {
 		return len(h.Commands) > 0, h.Commands

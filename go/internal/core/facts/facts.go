@@ -558,6 +558,8 @@ type Session struct {
 	Folder  string
 	Address string // <host>/<name>/<seq>; "" for one opened by hand
 	Title   string
+	// Background: nestbox opened it, and it is none of the folder's service.
+	Background bool
 	// HookTitle is the title the answer to the hook now being handled
 	// gives Claude Code (session start, the first prompt); "" for none.
 	HookTitle string
@@ -581,6 +583,12 @@ func (f *Facts) Sessions(folder string) []string {
 		}
 	}
 	return out
+}
+
+// ServiceSessions is Sessions without those that go on whatever the folder's service
+// does.
+func (f *Facts) ServiceSessions(folder string) []string {
+	return slices.DeleteFunc(f.Sessions(folder), func(id string) bool { s, _ := f.Session(id); return s.Background })
 }
 
 // Services lists the services that have a value of the fact, in no order.

@@ -174,6 +174,10 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SessionReader(m.readRecords))
 	c.Contribute(core.TalkReader(readTalks))
 	c.Contribute(core.HandReader(m.handSession))
+	c.Contribute(core.SessionBook(book{m}))
+	c.On(core.OnNotify(core.NotifySessionOpened, core.Observe, func(any) { m.readSpool(); m.judge() }))
+	c.On(core.OnNotify(core.NotifySessionGone, core.Observe, m.onSessionGone))
+	c.At(c.Now(), core.Observe, "sessions_background", m.endUnknown)
 	c.Handle(OpList, m.list)
 	c.Handle(OpOpened, m.listOpened)
 	c.Handle(OpWhoami, m.whoami)
@@ -222,6 +226,9 @@ func (m *Module) onSignal(s core.Signal) {
 		cv, err := m.session(tx, s.Session, s.Folder, now)
 		if err != nil {
 			return err
+		}
+		if cv.kind == kindBackground && cv.state == stateFolderRemoved {
+			return nil // it is about to be stopped
 		}
 		users := hooktext.FromUserAfter(sig.Prompt, cv.tr.Box == activity.BoxAnswered || cv.tr.Box == activity.BoxShown)
 		cv.tr = activity.Apply(cv.tr, sig, now)
@@ -436,6 +443,9 @@ func (m *Module) session(tx *store.Tx, id, folder string, now time.Time) (*sessi
 func (m *Module) titles(cv *session, event string, sig activity.HookSignal, users bool) string {
 	short := cv.folder + "/" + strconv.Itoa(cv.seq)
 	switch {
+	case cv.kind == kindBackground: // it was given its title when it was opened
+		cv.titled = true
+		return ""
 	case cv.tr.Named.Back != "" && (event == "SessionStart" || event == "UserPromptSubmit"):
 		return cv.tr.Named.Back
 	case event == "SessionStart" && !cv.titled:
@@ -573,7 +583,7 @@ func (m *Module) publish(cv *session, hookTitle string) {
 		return
 	}
 	m.c.Publish(facts.SetSession(cv.id, &facts.Session{ID: cv.id, Folder: cv.folder, Address: cv.address,
-		Title: cv.title, HookTitle: hookTitle}))
+		Title: cv.title, HookTitle: hookTitle, Background: cv.kind == kindBackground}))
 }
 
 // sessionBusy reports whether a session is busy at now, and when that
@@ -645,7 +655,7 @@ func (m *Module) judge() {
 			m.save(cv)
 		}
 		b, at := m.sessionBusy(cv, now)
-		if b {
+		if b && cv.kind != kindBackground { // which no restart of the service touches
 			busy[cv.folder] = true
 			unshown[cv.folder] = unshown[cv.folder] || !m.shown(cv)
 		}
@@ -729,7 +739,7 @@ func (m *Module) onService(fc facts.Change) {
 	}
 	now, folder := m.c.Now(), fc.Service.Name
 	for _, cv := range m.sessions {
-		if cv.folder == folder && cv.tr.Activity != activity.Idle {
+		if cv.folder == folder && cv.kind != kindBackground && cv.tr.Activity != activity.Idle {
 			cv.tr = activity.Gone(cv.tr, now)
 			m.save(cv)
 		}
@@ -780,7 +790,7 @@ func (m *Module) endOfDisabled(folder string, now time.Time) {
 		return
 	}
 	for id, cv := range m.sessions {
-		if cv.folder != folder || cv.kind == kindHand {
+		if cv.folder != folder || cv.kind != kindService {
 			continue
 		}
 		cv.state, cv.endedAt = stateEnded, now

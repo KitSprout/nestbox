@@ -31,6 +31,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/channel"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -115,7 +116,7 @@ type keeper struct {
 	os     clock.Clock // the real clock, for waits on the operating system
 	procs  proc.Proc
 	log    *logx.Logger
-	st     State
+	st     statefile.State
 	sups   map[ipc.Service]*supervisor
 	held   map[ipc.Service]bool // services with at least one hold
 	procsS map[ipc.Service]ipc.ServiceProc
@@ -133,12 +134,12 @@ type keeper struct {
 	wardenTimer  clock.Timer
 	specsSeen    bool
 	wardenWait   clock.Timer
-	fallback     Desired // the desired state from the state file at start
+	fallback     statefile.Desired // the desired state from the state file at start
 	shuttingDown bool
-	up           upgrade          // a warden upgrade in progress (upgrade.go)
-	own          *KnownGoodWarden // the keeper's own executable as a warden, resolved once (ownWarden)
-	healthFrom   time.Time        // a new keeper on trial: its first health answered (keepertrial.go)
-	replace      *keeperReplace   // an accepted upgrade_keeper, for the loop (keepertrial.go)
+	up           upgrade                    // a warden upgrade in progress (upgrade.go)
+	own          *statefile.KnownGoodWarden // the keeper's own executable as a warden, resolved once (ownWarden)
+	healthFrom   time.Time                  // a new keeper on trial: its first health answered (keepertrial.go)
+	replace      *keeperReplace             // an accepted upgrade_keeper, for the loop (keepertrial.go)
 	// healthAnswered is set once a health request has been answered; the
 	// keeper trial's watchdog reads it from its own goroutine (keepertrial.go).
 	healthAnswered atomic.Bool
@@ -161,7 +162,7 @@ func newKeeper(cfg Config) *keeper {
 	return &keeper{
 		lines: channel.New(cfg.Log.WithComp("keeper"), clock.Real()),
 		cfg:   cfg, clk: cfg.Clock, os: clock.Real(), procs: cfg.Procs, log: cfg.Log.WithComp("keeper"),
-		st: emptyState(), sups: map[ipc.Service]*supervisor{}, held: map[ipc.Service]bool{},
+		st: statefile.Empty(), sups: map[ipc.Service]*supervisor{}, held: map[ipc.Service]bool{},
 		procsS: map[ipc.Service]ipc.ServiceProc{}, events: make(chan ipc.ServiceProc, 64),
 		sw: switches{jobs: make(chan func(), 1)},
 	}
@@ -261,7 +262,7 @@ func (k *keeper) lock(ctx context.Context) (func(), error) {
 }
 
 func (k *keeper) save() {
-	if err := saveState(k.cfg.Layout.KeeperFile(), k.st); err != nil {
+	if err := statefile.Save(k.cfg.Layout.KeeperFile(), k.st); err != nil {
 		k.log.WarnErr("keeper.state", logx.Code(err, "state_write_failed"), "Writing the state file failed.")
 	}
 }
@@ -271,13 +272,13 @@ func (k *keeper) save() {
 // is read, which every version keeps as it is, and a process is ended only when
 // it still has the start noted; an entry without one names none.
 func (k *keeper) endListed() {
-	for _, p := range readProcesses(k.cfg.Layout.KeeperFile()) {
-		k.endLeftover("listed", k.log, ProcRef{PID: p.PID, PGID: p.PGID, Run: p.Run})
+	for _, p := range statefile.ReadProcesses(k.cfg.Layout.KeeperFile()) {
+		k.endLeftover("listed", k.log, statefile.ProcRef{PID: p.PID, PGID: p.PGID, Run: p.Run})
 	}
 }
 
 // killLeftovers ends the processes recorded by the previous run, but only
-// those that still run by their pid and start (ProcRef.is); each with its process
+// those that still run by their pid and start (ProcRef.Is); each with its process
 // group when leftoverTarget allows it, else alone.
 func (k *keeper) killLeftovers() {
 	for svc, r := range k.st.Services {
@@ -288,12 +289,12 @@ func (k *keeper) killLeftovers() {
 	}
 }
 
-func (k *keeper) endLeftover(what string, log *logx.Logger, r ProcRef) {
+func (k *keeper) endLeftover(what string, log *logx.Logger, r statefile.ProcRef) {
 	if !leftoverCandidate(r) {
 		return
 	}
 	live, err := k.procs.Get(r.PID)
-	if err != nil || !r.is(live) {
+	if err != nil || !r.Is(live) {
 		return
 	}
 	target, group := leftoverTarget(r, live, syscall.Getpgrp())
@@ -313,14 +314,14 @@ func (k *keeper) endLeftover(what string, log *logx.Logger, r ProcRef) {
 // a pid of 1 or less, whatever the state file says; kill(0) would signal the
 // keeper's own group, kill(-1) every process of the user, and pid 1 is launchd
 // or init.
-func leftoverCandidate(r ProcRef) bool { return r.PID > 1 }
+func leftoverCandidate(r statefile.ProcRef) bool { return r.PID > 1 }
 
 // leftoverTarget says what to signal for a leftover whose pid and start time
 // match: its recorded process group only when that group is more than 1, the
 // live process is still in it, and it is not the keeper's own group (own);
 // otherwise only the pid. A group read from a state file that does not hold
 // for the live process may be another program's by now.
-func leftoverTarget(r ProcRef, live proc.Info, own int) (target int, group bool) {
+func leftoverTarget(r statefile.ProcRef, live proc.Info, own int) (target int, group bool) {
 	if r.PGID > 1 && live.PGID == r.PGID && r.PGID != own {
 		return r.PGID, true
 	}
@@ -329,9 +330,9 @@ func leftoverTarget(r ProcRef, live proc.Info, own int) (target int, group bool)
 
 // waitPidGone waits up to max, on the real clock, for the process r to be
 // gone.
-func (k *keeper) waitPidGone(r ProcRef, max time.Duration) {
+func (k *keeper) waitPidGone(r statefile.ProcRef, max time.Duration) {
 	for deadline := k.os.Now().Add(max); k.os.Now().Before(deadline); sleepOS(k.os, osPoll) {
-		if live, err := k.procs.Get(r.PID); err != nil || !r.is(live) {
+		if live, err := k.procs.Get(r.PID); err != nil || !r.Is(live) {
 			return
 		}
 	}
@@ -382,7 +383,7 @@ func (k *keeper) launchWarden(exe string) (int, error) {
 	k.up.askedEnd, k.helloSeen = false, false
 	k.wardenStart = k.clk.Now()
 	if info, err := k.procs.Get(pid); err == nil {
-		k.st.Warden = &ProcRef{PID: info.PID, PGID: info.PGID, Start: info.Start, Run: info.Run}
+		k.st.Warden = &statefile.ProcRef{PID: info.PID, PGID: info.PGID, Start: info.Start, Run: info.Run}
 		k.save()
 	}
 	msgs, gone, exit := make(chan []byte, 64), make(chan struct{}), make(chan error, 1)
@@ -545,7 +546,7 @@ func (k *keeper) onServiceState(ev ipc.ServiceProc) {
 	changed := false
 	ended := k.st.Services[ev.Service]
 	if ev.State == ipc.StateRunning && ev.PID > 0 {
-		k.st.Services[ev.Service] = ProcRef{PID: ev.PID, PGID: ev.PGID, Start: ev.Start, Run: ev.Run}
+		k.st.Services[ev.Service] = statefile.ProcRef{PID: ev.PID, PGID: ev.PGID, Start: ev.Start, Run: ev.Run}
 		changed = true
 	} else if _, ok := k.st.Services[ev.Service]; ok {
 		delete(k.st.Services, ev.Service)
@@ -644,7 +645,7 @@ func (k *keeper) onWardenMessage(b []byte) {
 			k.wardenWait.Stop()
 			k.wardenWait = nil
 		}
-		k.applyDesired(Desired{Specs: m.Specs, Disabled: m.Disabled, Holds: m.Holds})
+		k.applyDesired(statefile.Desired{Specs: m.Specs, Disabled: m.Disabled, Holds: m.Holds})
 		ack(nil)
 	case ipc.TypeStart, ipc.TypeStop, ipc.TypeRestart:
 		s := k.sups[m.Service]
@@ -738,7 +739,7 @@ func (k *keeper) onLogDebug(sel []ipc.DebugSelector, fileBytes *int64) error {
 // reported lists the services worth reporting: listed ones and any still
 // running.
 func (k *keeper) reported() []ipc.Service {
-	return slices.DeleteFunc(sortedServices(k.procsS), func(svc ipc.Service) bool {
+	return slices.DeleteFunc(statefile.SortedServices(k.procsS), func(svc ipc.Service) bool {
 		return !k.listed[svc] && k.procsS[svc].State != ipc.StateRunning
 	})
 }
@@ -747,7 +748,7 @@ func (k *keeper) reported() []ipc.Service {
 // services turned off and the holds. A service with at least one hold is not
 // started; a hold does not stop one that runs. Services seen for the first
 // time start keeperStartSpacing apart.
-func (k *keeper) applyDesired(d Desired) {
+func (k *keeper) applyDesired(d statefile.Desired) {
 	dis := map[ipc.Service]bool{}
 	for _, svc := range d.Disabled {
 		dis[svc] = true
@@ -807,7 +808,7 @@ func (k *keeper) applyDesired(d Desired) {
 	}
 	k.held = held
 	k.listed = want
-	k.st.Desired = Desired{Specs: slices.Clone(d.Specs), Disabled: slices.Clone(d.Disabled), Holds: slices.Clone(d.Holds)}
+	k.st.Desired = statefile.Desired{Specs: slices.Clone(d.Specs), Disabled: slices.Clone(d.Disabled), Holds: slices.Clone(d.Holds)}
 	k.save()
 }
 
@@ -827,7 +828,7 @@ func (k *keeper) shutdown() {
 
 // noProcesses notes that nothing of this keeper's runs.
 func (k *keeper) noProcesses() {
-	k.st.Services = map[ipc.Service]ProcRef{}
+	k.st.Services = map[ipc.Service]statefile.ProcRef{}
 	k.st.Warden = nil
 }
 
@@ -918,7 +919,7 @@ func (k *keeper) noteState(ev ipc.ServiceProc) {
 // programs of this one wrote and nobody has taken: it goes with this process.
 func (k *keeper) noteUnsent() {
 	lost := k.lines.Unsent()
-	for _, svc := range sortedServices(lost) {
+	for _, svc := range statefile.SortedServices(lost) {
 		n := lost[svc]
 		ofService(k.log, svc).Warn("channel.lost", "keeper_ends", "The keeper ends with lines of a service's channel that no warden took.", "lines", n)
 		detail := fmt.Sprintf("%d lines", n)

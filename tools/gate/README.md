@@ -187,6 +187,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `HandReader` | reader | the recorded id of a session opened by hand |
   | `TalkReader` | reader | a folder's sessions as conversations with the user |
   | `FolderReader` | reader | the folders' short names and paths, and the names the host has had |
+  | `SessionBook` | reader | the name of the next session of a folder, and the record of one that nestbox opened |
+  | `SessionOpener` | reader | a session of a folder, opened in Claude Code's background |
   | `OnlineReader` | reader | the folders that were online when an earlier warden recorded them |
   | `AccountReader` | reader | the accounts the login was read as |
   | `LoginReader` | reader | the login, read again before a query that goes by the account in use |
@@ -240,7 +242,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | Package under `go/internal/` | Uses | Why itself |
   | --- | --- | --- |
   | `app` | `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which looks for an extension with the name of a command, both with no warden there |
-  | `cli/extcmd` | `Layout.ExtensionVersion`, `extension.Credential`, `extension.Data`, `extension.DataAt`, `extension.Get`, `extension.IssueCredential`, `extension.Lock`, `extension.Look`, `extension.Remove`, `extension.SaveSecrets`, `extension.Steps`, `extension.TryLockExtension`, `manifest.Check`, `manifest.CheckPrepared` | adding, setting, updating and removing place the code, move the data and write the secrets by the command line; `extensions check` reads a folder that is not installed |
+  | `cli/apicmd` | `extension.Credential` | `nestbox api` proves with the extension's credential whose request it is |
+  | `cli/extcmd` | `extension.Credential`, `manifest.Check` | `nestbox api send` signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed |
   | `inbox/convert` | `record.json` | the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there |
   | `setup/purging` | `Layout.ExtensionSecrets`, `Layout.Extensions` | an uninstall that deletes the data |
   <!-- end extension readers table -->
@@ -300,7 +303,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   - `app`, which puts all modules together and converts the stored data of each release many times, has 20 s (120 s with
     race);
   - one top-level test 1 s without race, unless its doc comment has a line `//gate:slow <reason>`;
-  - all selected tests together 90 s without race;
+  - all selected tests together 120 s without race;
   - the integration layer (`go/internal/app/integration`) 300 s: its scenarios build the executables and run them
     as processes, so `gate all` alone runs it, once more after the other tests with `NESTBOX_INTEGRATION=1`, which
     its tests need to run at all (elsewhere they skip). Its time is the package's own time, as below, so the

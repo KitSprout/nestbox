@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -321,6 +322,17 @@ func (l Layout) ServiceSettingsPrev(kind, name string) string {
 	return filepath.Join(l.ServiceFiles(kind, name), "settings.prev.json")
 }
 
+// SessionsOpening is the folder of what claude --bg prints for each session that
+// nestbox opens; SessionOutput is one of its files, and SessionDebugLog the debug log
+// of such a session, in the folder of its folder's logs.
+func (l Layout) SessionsOpening() string { return l.data("run", "opening") }
+func (l Layout) SessionOutput(short string, seq int) string {
+	return l.data("run", "opening", short+"-"+strconv.Itoa(seq)+".txt")
+}
+func (l Layout) SessionDebugLog(kind, name string, seq int) string {
+	return filepath.Join(l.ServiceLogs(kind, name), "session-"+strconv.Itoa(seq)+".log")
+}
+
 // OlderServiceFiles is where the versions before 0.5.0 keep those files, each
 // folder's in one of its short name. A way back to such a version uses them.
 func (l Layout) OlderServiceFiles() string { return l.data("run", "nests") }
@@ -387,6 +399,9 @@ func (l Layout) WardenLog() string  { return l.data("logs", "warden.jsonl") }
 func (l Layout) KeeperLog() string  { return l.data("logs", "keeper.jsonl") }
 func (l Layout) InstallLog() string { return l.data("logs", "install.jsonl") }
 func (l Layout) HookLogs() string   { return l.data("logs", "hooks") }
+
+// SetupLog is what the preparation of an extension printed that ran for the change.
+func (l Layout) SetupLog(change string) string { return l.data("logs", "setup", change+".log") }
 
 // ServiceLogs is the folder of a service's logs, which is named by its kind and
 // its name: what its runs printed (ServiceLog) and, of one that runs Claude Code,

@@ -33,6 +33,9 @@ type world struct {
 	plugin string
 	path   string // PATH, where it is not /bin
 	claude string // the Claude Code of the folders' services; "" for none
+	// stopped says that chat's service did not run when the warden was cut off.
+	stopped bool
+	mod     *extensions.Module
 }
 
 func (w *world) Name() string         { return "world" }
@@ -63,7 +66,8 @@ func (w *world) environ() {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{t: t, plugin: "1.0.0", claude: "/opt/claude"}
-	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}}, w, extensions.New())
+	w.mod = extensions.New()
+	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}}, w, w.mod)
 	w.Settle()
 	return w
 }
@@ -93,6 +97,15 @@ func (w *world) add(rec extension.Record) {
 		w.t.Fatal(err)
 	}
 	w.changed()
+}
+
+// rests stops all that runs of the extension, as a change of its data does, and says
+// whether it was stopped.
+func (w *world) rests(name string) (stopped bool) {
+	w.t.Helper()
+	w.mod.StopService(name, func(err error) { stopped = err == nil })
+	w.Settle()
+	return stopped
 }
 
 func (w *world) changed() {
@@ -422,9 +435,8 @@ func TestSavingRestartsTheServiceAndRemovalStopsIt(t *testing.T) {
 func TestAnUpdateStopsTheServiceUntilItsEnd(t *testing.T) {
 	w := newWorld(t)
 	w.add(extension.Record{ServiceAsked: true})
-	r := w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: "pinger"})
-	if !r.OK || w.Keeper.PIDOf(service) != 0 {
-		t.Fatalf("the stop answered %+v; pid %d", r, w.Keeper.PIDOf(service))
+	if r := w.rests("pinger"); !r || w.Keeper.PIDOf(service) != 0 {
+		t.Fatalf("the stop was answered %v; pid %d", r, w.Keeper.PIDOf(service))
 	}
 	w.Settle()
 	if w.Keeper.PIDOf(service) != 0 {
@@ -434,8 +446,8 @@ func TestAnUpdateStopsTheServiceUntilItsEnd(t *testing.T) {
 	if w.Keeper.PIDOf(service) == 0 {
 		t.Fatal("the service did not start after the update")
 	}
-	if r := w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: "other"}); !r.OK {
-		t.Errorf("a stop of an extension without a service answered %+v", r)
+	if !w.rests("other") {
+		t.Error("a stop of an extension without a service was not answered")
 	}
 }
 
@@ -495,17 +507,18 @@ func TestAChangeMadeWhileTheWardenWasAwayIsTakenAtItsStart(t *testing.T) {
 	}
 }
 
-func TestAServiceStoppedForAnUpdateThatNeverEndsStartsAgain(t *testing.T) {
+func TestAServiceStoppedForAnUpdateStartsAgainWithTheNextWarden(t *testing.T) {
 	w := newWorld(t)
 	w.add(extension.Record{ServiceAsked: true})
-	w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: "pinger"})
-	w.Advance(9 * time.Minute)
+	w.rests("pinger")
+	w.Advance(time.Hour)
 	if w.Keeper.PIDOf(service) != 0 {
 		t.Fatal("it started during the update")
 	}
-	w.Advance(2 * time.Minute)
+	w.Restart() // which ended before the update moved anything
+	w.Settle()
 	if w.Keeper.PIDOf(service) == 0 {
-		t.Fatal("it stays stopped after an update that never ended")
+		t.Fatal("it stays stopped after an update that was cut off")
 	}
 }
 
@@ -727,7 +740,7 @@ func TestAServiceGainedWhileTheManifestDidNotReadIsNotRunUnasked(t *testing.T) {
 func TestAStoppedServiceIsNotStartedAsItWasWhileItsChangeCannotBeTaken(t *testing.T) {
 	for name, stop := range map[string]func(w *world){
 		"an update": func(w *world) {
-			w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: "pinger"})
+			w.rests("pinger")
 		},
 		"turned off": func(w *world) { w.add(extension.Record{ServiceAsked: true, ServiceOff: true}) },
 	} {
@@ -782,7 +795,7 @@ func TestTheUsersChangeOfAnExtensionBeginsItsServicesRecordAnew(t *testing.T) {
 	w.add(extension.Record{ServiceAsked: true})
 	w.recorded("turned off and on", 0, 0)
 	ends()
-	w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: name})
+	w.rests(name)
 	w.changed()
 	w.recorded("updated", 0, 0)
 	ends()
@@ -797,8 +810,9 @@ func TestTheUsersChangeOfAnExtensionBeginsItsServicesRecordAnew(t *testing.T) {
 	w.Restart()
 	w.Settle()
 	w.recorded("another warden", 2, 2)
-	w.Call(coretest.Terminal(), true, extension.OpServiceStop, extension.ServiceArgs{Extension: name})
-	w.Advance(11 * time.Minute)
+	w.rests(name)
+	w.Restart()
+	w.Settle()
 	w.recorded("an update that never ended: nestbox stopped it", 2, 2)
 	w.RestartKeeper()
 	w.Settle()

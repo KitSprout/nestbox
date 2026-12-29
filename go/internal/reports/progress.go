@@ -4,8 +4,8 @@ import (
 	"errors"
 	"time"
 
-	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/ack"
 	"nestbox/internal/store"
 )
 
@@ -31,7 +31,7 @@ func begin(from time.Time) progress {
 // then hours to come were given as if they had passed, so it begins a while
 // back again. What comes twice changes nothing for a receiver.
 func (p progress) righted(every time.Duration, now time.Time) progress {
-	if p.next.After(now.Add(extension.WaitAfter(p.tries))) { // a try that failed meanwhile
+	if p.next.After(now.Add(ack.Wait(p.tries))) { // a try that failed meanwhile
 		p.next = now
 	}
 	ahead := now.Add(clockSlack)
@@ -82,9 +82,9 @@ func (p progress) took(until, tokens time.Time, live bool, every time.Duration, 
 }
 
 // failed is the progress after a try that was not taken.
-func (p progress) failed(reason string, now time.Time) progress {
-	p.tries++
-	p.next, p.reason = now.Add(extension.WaitAfter(p.tries)), reason
+func (p progress) failed(said ack.Said, now time.Time) progress {
+	t := ack.Tries{Count: p.tries}.Report(said, now)
+	p.tries, p.next, p.reason = t.Count, t.Next, t.Reason
 	return p
 }
 

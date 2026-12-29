@@ -1,4 +1,4 @@
-package keeper
+package statefile
 
 import (
 	"time"
@@ -7,12 +7,12 @@ import (
 	"nestbox/internal/proc"
 )
 
-// StateSchema is the form of run/keeper.json. Within it keys are only added,
+// Schema is the form of run/keeper.json. Within it keys are only added,
 // never removed or changed, and a keeper ignores keys it does not know; a
 // changed form gets another file name, so that a version gone back to finds
 // its own file as it left it. The first form is run/keeper-state.json
 // (statefile.go).
-const StateSchema = 2
+const Schema = 2
 
 // ProcRef identifies a process the keeper started: the pid alone is not
 // enough, because the system reuses pids.
@@ -25,8 +25,8 @@ type ProcRef struct {
 	Run string `json:"run,omitempty"`
 }
 
-// is says whether live, which has the reference's pid, is the process meant.
-func (r ProcRef) is(live proc.Info) bool { return live.Is(r.Start, r.Run) }
+// Is says whether live, which has the reference's pid, is the process meant.
+func (r ProcRef) Is(live proc.Info) bool { return live.Is(r.Start, r.Run) }
 
 // Desired is the state the warden asks for in set_state: every launch spec,
 // the services turned off and the holds. The keeper keeps it in its state file,
@@ -105,4 +105,4 @@ type KeeperTrial struct {
 	TrialTime *ipc.Duration `json:"trial_time,omitempty"`
 }
 
-func emptyState() State { return State{Schema: StateSchema, Services: map[ipc.Service]ProcRef{}} }
+func Empty() State { return State{Schema: Schema, Services: map[ipc.Service]ProcRef{}} }

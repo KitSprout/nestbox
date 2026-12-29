@@ -20,7 +20,7 @@ import (
 // installed.
 const (
 	rowAutostart     = "autostart"
-	legacyBootAnswer = rowAnswer + "boot_service"
+	legacyBootAnswer = "answer:boot_service"
 	legacyAccepted   = "accepted"
 )
 
@@ -54,7 +54,7 @@ func (st *state) installSpec(ctx context.Context) (sysservice.Spec, error) {
 		return *st.spec, nil
 	}
 	spec := st.systemServiceSpec()
-	text, ok, err := st.rec.get(ctx, sysservice.SpecRow)
+	text, ok, err := st.rec.Get(ctx, sysservice.SpecRow)
 	if err != nil {
 		return sysservice.Spec{}, err
 	}
@@ -93,7 +93,7 @@ func systemServiceInPlace(ctx context.Context, st *state) (bool, error) {
 		return false, nil
 	}
 	// An install that recorded no Spec runs the step again to record it.
-	if _, recorded, err := st.rec.get(ctx, sysservice.SpecRow); err != nil || !recorded {
+	if _, recorded, err := st.rec.Get(ctx, sysservice.SpecRow); err != nil || !recorded {
 		return false, err
 	}
 	spec, err := st.installSpec(ctx)
@@ -136,14 +136,14 @@ func runSystemService(ctx context.Context, st *state) error {
 	if err != nil {
 		return err
 	}
-	if err := st.rec.put(ctx, sysservice.SpecRow, text); err != nil {
+	if err := st.rec.Put(ctx, sysservice.SpecRow, text); err != nil {
 		return err
 	}
 	for _, f := range p.Files(spec) {
 		if !f.Restorable && !fileExists(f.Path) {
 			continue // the boot system service is not on
 		}
-		if err := st.rec.put(ctx, sysservice.BootFileRow(f.Path), sysservice.Hash(f.Content)); err != nil {
+		if err := st.rec.Put(ctx, sysservice.BootFileRow(f.Path), sysservice.Hash(f.Content)); err != nil {
 			return err
 		}
 	}

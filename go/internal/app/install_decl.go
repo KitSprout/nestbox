@@ -4,7 +4,7 @@ import (
 	"nestbox/internal/cli"
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
-	"nestbox/internal/setup"
+	"nestbox/internal/setup/records"
 )
 
 // installModule declares what install owns for the rest of the program: its
@@ -14,11 +14,11 @@ import (
 // it. It registers nothing with the core.
 type installModule struct{}
 
-func (installModule) Name() string { return setup.Name }
+func (installModule) Name() string { return records.Name }
 
 func (installModule) Declare(d *decl.Decl) {
 	d.Noun("install", "Setting up and removing nestbox on this host.")
-	setup.Declare(d)
+	records.Declare(d)
 	d.Noun("version", "This program's version.")
 	d.Command(decl.Command{Name: "version", JSON: cli.VersionForm{}, Brief: "show nestbox's version",
 		Examples: []decl.Example{

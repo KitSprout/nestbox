@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
+	"nestbox/internal/keeper/versionfile"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
@@ -79,21 +81,21 @@ func (f fakeWarden) setMode(t *testing.T, m string) {
 
 func (f fakeWarden) starts(t *testing.T) int { t.Helper(); return len(readLaunches(t, f.launches)) }
 
-func knownGood(st State) KnownGoodWarden {
+func knownGood(st statefile.State) statefile.KnownGoodWarden {
 	if st.WardenVersions == nil || st.WardenVersions.KnownGood == nil {
-		return KnownGoodWarden{}
+		return statefile.KnownGoodWarden{}
 	}
 	return *st.WardenVersions.KnownGood
 }
 
-func trialOf(st State) *WardenTrial {
+func trialOf(st statefile.State) *statefile.WardenTrial {
 	if st.WardenVersions == nil {
 		return nil
 	}
 	return st.WardenVersions.Trial
 }
 
-func badOf(st State) []string {
+func badOf(st statefile.State) []string {
 	if st.WardenVersions == nil {
 		return nil
 	}
@@ -123,7 +125,7 @@ func upgradeHealthy(t *testing.T, h *harness, fw fakeWarden, ver string) {
 	h.sayHello("warden", ver)
 	h.waitTrialHello(ver, 1)
 	h.clk.Advance(stableAfter)
-	waitStateFile(t, h.layout, "the new warden known-good", func(st State) bool {
+	waitStateFile(t, h.layout, "the new warden known-good", func(st statefile.State) bool {
 		return knownGood(st).Version == ver && trialOf(st) == nil
 	})
 }
@@ -184,8 +186,8 @@ func TestUpgradeWardenHealthy(t *testing.T) {
 		t.Fatalf("promoted before 10 minutes from its start: trial %+v, known-good %+v", trialOf(st), knownGood(st))
 	}
 	h.clk.Advance(time.Millisecond)
-	st := waitStateFile(t, l, "the new warden known-good", func(st State) bool { return trialOf(st) == nil })
-	if got, want := knownGood(st), (KnownGoodWarden{Exe: resolved(t, fw.exe), Version: "0.2.0", Keeper: harnessVersion}); got != want {
+	st := waitStateFile(t, l, "the new warden known-good", func(st statefile.State) bool { return trialOf(st) == nil })
+	if got, want := knownGood(st), (statefile.KnownGoodWarden{Exe: resolved(t, fw.exe), Version: "0.2.0", Keeper: harnessVersion}); got != want {
 		t.Fatalf("known-good %+v, want %+v", got, want)
 	}
 	if len(badOf(st)) != 0 || len(st.PendingRecords) != 0 {
@@ -221,7 +223,7 @@ func TestHelloNamesKnownGoodWarden(t *testing.T) {
 	h.sayHello("warden", "0.2.0")
 	h.waitTrialHello("0.2.0", 1)
 	h.clk.Advance(stableAfter)
-	waitStateFile(t, l, "the new warden known-good", func(st State) bool { return knownGood(st).Version == "0.2.0" && trialOf(st) == nil })
+	waitStateFile(t, l, "the new warden known-good", func(st statefile.State) bool { return knownGood(st).Version == "0.2.0" && trialOf(st) == nil })
 	h.endWarden() // the restart rule starts the known-good warden again
 	waitLaunches(t, fw.launches, 2)
 	if m := h.keeperHello(); m.KnownGoodWarden != "0.2.0" {
@@ -283,7 +285,7 @@ func TestUpgradeWardenThreeStrikes(t *testing.T) {
 	if trialOf(st) != nil || !reflect.DeepEqual(badOf(st), []string{"0.2.0"}) {
 		t.Fatalf("trial %+v, bad %v; want no trial and bad [0.2.0]", trialOf(st), badOf(st))
 	}
-	if got, want := knownGood(st), (KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}); got != want {
+	if got, want := knownGood(st), (statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}); got != want {
 		t.Fatalf("known-good %+v, want %+v", got, want)
 	}
 	if len(st.PendingRecords) != 0 {
@@ -378,7 +380,7 @@ func TestTrialWaitsScaledKillAndExit(t *testing.T) {
 	h.clk.Advance(stableAfter/2 - time.Millisecond)
 	h.stillWaiting(1, "the scaled 10 minutes from the start, 1 ms early")
 	h.clk.Advance(time.Millisecond)
-	st := waitStateFile(t, l, "the new warden known-good", func(st State) bool { return knownGood(st).Version == "0.2.0" })
+	st := waitStateFile(t, l, "the new warden known-good", func(st statefile.State) bool { return knownGood(st).Version == "0.2.0" })
 	if trialOf(st) != nil || len(badOf(st)) != 0 || len(st.PendingRecords) != 0 {
 		t.Fatalf("after a good third start: trial %+v, bad %v, records %+v", trialOf(st), badOf(st), st.PendingRecords)
 	}
@@ -398,7 +400,7 @@ func TestKeeperRestartUsesKnownGood(t *testing.T) {
 	h.hello()
 	upgradeHealthy(t, h, fw, "0.2.0")
 	h.stop()
-	want := KnownGoodWarden{Exe: resolved(t, fw.exe), Version: "0.2.0", Keeper: harnessVersion}
+	want := statefile.KnownGoodWarden{Exe: resolved(t, fw.exe), Version: "0.2.0", Keeper: harnessVersion}
 
 	h2 := startHarness(t, l)
 	waitLaunches(t, fw.launches, 2)
@@ -425,15 +427,15 @@ func TestKeeperOfAnotherVersionStartsItsOwn(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	fw, fw2 := placeWarden(t, l, "0.2.0"), placeWarden(t, l, "0.2.1")
-	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
-		KnownGood: &KnownGoodWarden{Exe: resolved(t, fw.exe), Version: "0.2.0", Keeper: harnessVersion},
-		Trial:     &WardenTrial{Exe: resolved(t, fw2.exe), Version: "0.2.1", Attempts: 1},
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{}, WardenVersions: &statefile.WardenVersions{
+		KnownGood: &statefile.KnownGoodWarden{Exe: resolved(t, fw.exe), Version: "0.2.0", Keeper: harnessVersion},
+		Trial:     &statefile.WardenTrial{Exe: resolved(t, fw2.exe), Version: "0.2.1", Attempts: 1},
 		Bad:       []string{"0.3.0"},
 	}})
 	h := startHarnessWith(t, l, func(c *Config) { c.Version = "0.3.0" })
 	h.hello()
 	st := readState(t, l)
-	if got, want := knownGood(st), (KnownGoodWarden{Exe: ownExe(t), Version: "0.3.0", Keeper: "0.3.0"}); got != want {
+	if got, want := knownGood(st), (statefile.KnownGoodWarden{Exe: ownExe(t), Version: "0.3.0", Keeper: "0.3.0"}); got != want {
 		t.Fatalf("known-good %+v, want %+v", got, want)
 	}
 	if trialOf(st) != nil {
@@ -463,8 +465,8 @@ func TestKnownGoodUnusableStartsOwn(t *testing.T) {
 			t.Parallel()
 			l := newLayout(t)
 			fw := placeWarden(t, l, "0.2.0")
-			writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
-				KnownGood: &KnownGoodWarden{Exe: resolved(t, fw.exe), Version: "0.2.0", Keeper: harnessVersion},
+			writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{}, WardenVersions: &statefile.WardenVersions{
+				KnownGood: &statefile.KnownGoodWarden{Exe: resolved(t, fw.exe), Version: "0.2.0", Keeper: harnessVersion},
 			}})
 			fw.private(t)
 			if err := tc.spoil(fw.exe); err != nil {
@@ -472,7 +474,7 @@ func TestKnownGoodUnusableStartsOwn(t *testing.T) {
 			}
 			h := startHarness(t, l)
 			h.hello()
-			if got, want := knownGood(readState(t, l)), (KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}); got != want {
+			if got, want := knownGood(readState(t, l)), (statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}); got != want {
 				t.Fatalf("known-good %+v, want %+v", got, want)
 			}
 			if fw.starts(t) != 0 {
@@ -502,7 +504,7 @@ func TestStateFileGrowsOnly(t *testing.T) {
 	if err := os.WriteFile(l.KeeperFile(), []byte(newer), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st, err := loadState(l.KeeperFile())
+	st, err := statefile.Load(l.KeeperFile())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,9 +513,9 @@ func TestStateFileGrowsOnly(t *testing.T) {
 	}
 
 	p := filepath.Join(t.TempDir(), "keeper.json")
-	st.WardenVersions = &WardenVersions{KnownGood: &KnownGoodWarden{Exe: "/x/nestbox", Version: "0.2.0", Keeper: "0.2.0"}, Bad: []string{"0.1.9"}}
-	st.KeeperTrial = &KeeperTrial{Exe: "/x/versions/nestbox/0.3.0/nestbox", Version: "0.3.0", From: "0.2.0", Attempts: 1}
-	if err := saveState(p, st); err != nil {
+	st.WardenVersions = &statefile.WardenVersions{KnownGood: &statefile.KnownGoodWarden{Exe: "/x/nestbox", Version: "0.2.0", Keeper: "0.2.0"}, Bad: []string{"0.1.9"}}
+	st.KeeperTrial = &statefile.KeeperTrial{Exe: "/x/versions/nestbox/0.3.0/nestbox", Version: "0.3.0", From: "0.2.0", Attempts: 1}
+	if err := statefile.Save(p, st); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(p)
@@ -538,7 +540,7 @@ func TestStateFileGrowsOnly(t *testing.T) {
 	if m := h.waitMsg(ipc.TypePendingRecords); len(m.Records) != 1 || m.Records[0].Kind != ipc.RecordServiceExited {
 		t.Fatalf("the stored record: %+v", m.Records)
 	}
-	if got, want := knownGood(readState(t, l)), (KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}); got != want {
+	if got, want := knownGood(readState(t, l)), (statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}); got != want {
 		t.Fatalf("known-good %+v, want %+v", got, want)
 	}
 }
@@ -548,8 +550,8 @@ func TestStateFileGrowsOnly(t *testing.T) {
 func TestUpgradeWardenRefused(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
-	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
-		KnownGood: &KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion},
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{}, WardenVersions: &statefile.WardenVersions{
+		KnownGood: &statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion},
 		Bad:       []string{"0.0.9"},
 	}})
 	good := placeWarden(t, l, "0.2.0")
@@ -641,10 +643,10 @@ func TestUpgradeChecks(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	fw := placeWarden(t, l, "0.2.0")
-	if err := checkWardenFile(fw.exe, os.Getuid()); err != nil {
+	if err := versionfile.CheckFile(fw.exe, os.Getuid()); err != nil {
 		t.Fatalf("own file refused: %v", err)
 	}
-	if err := checkWardenFile(fw.exe, os.Getuid()+1); err == nil || !strings.Contains(err.Error(), "owned") {
+	if err := versionfile.CheckFile(fw.exe, os.Getuid()+1); err == nil || !strings.Contains(err.Error(), "owned") {
 		t.Fatalf("a file of another uid: %v, want an error naming the owner", err)
 	}
 
@@ -657,8 +659,8 @@ func TestUpgradeChecks(t *testing.T) {
 	if err := os.Symlink("nestbox-real", filepath.Join(dir, "nestbox")); err != nil {
 		t.Fatal(err)
 	}
-	k := &keeper{cfg: Config{Layout: l, Version: harnessVersion}, st: State{WardenVersions: &WardenVersions{
-		KnownGood: &KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}}}}
+	k := &keeper{cfg: Config{Layout: l, Version: harnessVersion}, st: statefile.State{WardenVersions: &statefile.WardenVersions{
+		KnownGood: &statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}}}}
 	got, err := k.checkUpgrade(filepath.Join(dir, "nestbox"), "0.2.1")
 	if err != nil || got != resolved(t, target) {
 		t.Fatalf("a symlink inside its folder: %q, %v; want %q", got, err, resolved(t, target))
@@ -667,7 +669,7 @@ func TestUpgradeChecks(t *testing.T) {
 		t.Fatalf("a good upgrade refused: %v", err)
 	}
 
-	k.st.WardenVersions.Trial = &WardenTrial{Exe: resolved(t, fw.exe), Version: "0.2.0", Attempts: 1}
+	k.st.WardenVersions.Trial = &statefile.WardenTrial{Exe: resolved(t, fw.exe), Version: "0.2.0", Attempts: 1}
 	if _, err := k.checkUpgrade(filepath.Join(dir, "nestbox"), "0.2.1"); err == nil || !strings.Contains(err.Error(), "trial") {
 		t.Fatalf("during a trial: %v, want a refusal naming the trial", err)
 	}
@@ -723,7 +725,7 @@ func TestTrialWardenUnprovenUntilHello(t *testing.T) {
 	}
 	refused("before any hello")
 	_ = os.WriteFile(flag, nil, 0o600)
-	waitStateFile(t, l, "b's end noted", func(st State) bool {
+	waitStateFile(t, l, "b's end noted", func(st statefile.State) bool {
 		return len(st.PendingRecords) == 1 && st.PendingRecords[0].Kind == ipc.RecordServiceExited && strings.HasPrefix(st.PendingRecords[0].Detail, "b ")
 	})
 	h.sayHello("warden", "0.1.9")
@@ -757,7 +759,7 @@ func TestTrialWardenUnprovenUntilHello(t *testing.T) {
 		t.Fatalf("records %+v, want none: the proven warden listens", recs)
 	}
 	h.clk.Advance(stableAfter)
-	waitStateFile(t, l, "the new warden known-good", func(st State) bool { return knownGood(st).Version == "0.2.0" && trialOf(st) == nil })
+	waitStateFile(t, l, "the new warden known-good", func(st statefile.State) bool { return knownGood(st).Version == "0.2.0" && trialOf(st) == nil })
 	mustAlive(t, "after the trial", a)
 }
 
@@ -803,7 +805,7 @@ func TestTrialContinuesAfterKeeperRestart(t *testing.T) {
 	h3.sayHello("warden", "0.2.0")
 	h3.waitTrialHello("0.2.0", 3)
 	h3.clk.Advance(stableAfter)
-	waitStateFile(t, l, "the new warden known-good", func(st State) bool { return knownGood(st).Version == "0.2.0" && trialOf(st) == nil })
+	waitStateFile(t, l, "the new warden known-good", func(st statefile.State) bool { return knownGood(st).Version == "0.2.0" && trialOf(st) == nil })
 }
 
 // A keeper that starts with a trial whose three starts are used rolls back at
@@ -813,9 +815,9 @@ func TestTrialOfThreeStartsRollsBackAtKeeperStart(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	fw := placeWarden(t, l, "0.2.0")
-	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
-		KnownGood: &KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion},
-		Trial:     &WardenTrial{Exe: resolved(t, fw.exe), Version: "0.2.0", Attempts: 3},
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{}, WardenVersions: &statefile.WardenVersions{
+		KnownGood: &statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion},
+		Trial:     &statefile.WardenTrial{Exe: resolved(t, fw.exe), Version: "0.2.0", Attempts: 3},
 	}})
 	h := startHarness(t, l)
 	h.hello()
@@ -865,7 +867,7 @@ func TestTrialStartThatCannotBeMadeCounts(t *testing.T) {
 	h.sayHello("warden", "0.2.0")
 	h.waitTrialHello("0.2.0", 2)
 	h.clk.Advance(stableAfter)
-	waitStateFile(t, l, "the new warden known-good", func(st State) bool { return knownGood(st).Version == "0.2.0" && trialOf(st) == nil })
+	waitStateFile(t, l, "the new warden known-good", func(st statefile.State) bool { return knownGood(st).Version == "0.2.0" && trialOf(st) == nil })
 	mustAlive(t, "after the trial", a)
 }
 
@@ -913,7 +915,7 @@ func TestKnownGoodUnusableAtARestartStartsOwn(t *testing.T) {
 			if got := ownStarts(); got != before+1 {
 				t.Fatalf("own executable started %d times since the file was spoiled, want 1; log:\n%s", got-before, h.logText())
 			}
-			if got, want := knownGood(readState(t, l)), (KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}); got != want {
+			if got, want := knownGood(readState(t, l)), (statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}); got != want {
 				t.Fatalf("known-good %+v, want %+v", got, want)
 			}
 			if len(h.findRecords("warden.file_refused", attrs("version", "0.2.0"))) != 1 {
@@ -933,8 +935,8 @@ func TestRollbackFallsBackToOwnWhenKnownGoodUnusable(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	prev := placeWarden(t, l, "0.1.9")
-	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
-		KnownGood: &KnownGoodWarden{Exe: resolved(t, prev.exe), Version: "0.1.9", Keeper: harnessVersion},
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{}, WardenVersions: &statefile.WardenVersions{
+		KnownGood: &statefile.KnownGoodWarden{Exe: resolved(t, prev.exe), Version: "0.1.9", Keeper: harnessVersion},
 	}})
 	next := placeWarden(t, l, "0.2.0")
 	next.replace(t, []byte("#!/nonexistent/sh\n")) // passes the checks, never starts
@@ -968,7 +970,7 @@ func TestRollbackFallsBackToOwnWhenKnownGoodUnusable(t *testing.T) {
 		t.Fatalf("records %+v, want the refused file and the rollback naming the keeper's own version as gone back to and why", m.Records)
 	}
 	st := readState(t, l)
-	if got, want := knownGood(st), (KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}); got != want {
+	if got, want := knownGood(st), (statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}); got != want {
 		t.Fatalf("known-good %+v, want %+v", got, want)
 	}
 	if prev.starts(t) != 1 {
@@ -1055,7 +1057,7 @@ func TestTrialHelloExitOnceThenStablePromoted(t *testing.T) {
 	h.waitTrialHello("0.2.0", 2)
 	h.healthKnownGood("h1", harnessVersion)
 	h.clk.Advance(stableAfter)
-	st := waitStateFile(t, l, "the new warden known-good", func(st State) bool { return knownGood(st).Version == "0.2.0" && trialOf(st) == nil })
+	st := waitStateFile(t, l, "the new warden known-good", func(st statefile.State) bool { return knownGood(st).Version == "0.2.0" && trialOf(st) == nil })
 	if len(badOf(st)) != 0 || len(st.PendingRecords) != 0 {
 		t.Fatalf("bad %v, records %+v after a good second start", badOf(st), st.PendingRecords)
 	}
@@ -1114,12 +1116,12 @@ func TestKnownGoodThatCannotRunStartsOwn(t *testing.T) {
 			}
 			exe := filepath.Join(dir, "nestbox")
 			writeExecutable(t, exe, []byte(tc.content), 0o700)
-			writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
-				KnownGood: &KnownGoodWarden{Exe: resolved(t, exe), Version: "0.2.0", Keeper: harnessVersion},
+			writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{}, WardenVersions: &statefile.WardenVersions{
+				KnownGood: &statefile.KnownGoodWarden{Exe: resolved(t, exe), Version: "0.2.0", Keeper: harnessVersion},
 			}})
 			h := startHarness(t, l)
 			h.hello()
-			if got, want := knownGood(readState(t, l)), (KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}); got != want {
+			if got, want := knownGood(readState(t, l)), (statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}); got != want {
 				t.Fatalf("known-good %+v, want %+v", got, want)
 			}
 			if len(h.findRecords("warden.start", func(r logx.Record) bool {
@@ -1187,10 +1189,10 @@ func TestWardenWaitFallbackDuringContinuedTrial(t *testing.T) {
 	l := newLayout(t)
 	fw := placeWarden(t, l, "0.2.0")
 	file := filepath.Join(l.Home, "launches-a")
-	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, Desired: Desired{Specs: []ipc.LaunchSpec{shSpec("a", launchLog(file, "a"))}},
-		WardenVersions: &WardenVersions{
-			KnownGood: &KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion},
-			Trial:     &WardenTrial{Exe: resolved(t, fw.exe), Version: "0.2.0", Attempts: 1},
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{}, Desired: statefile.Desired{Specs: []ipc.LaunchSpec{shSpec("a", launchLog(file, "a"))}},
+		WardenVersions: &statefile.WardenVersions{
+			KnownGood: &statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion},
+			Trial:     &statefile.WardenTrial{Exe: resolved(t, fw.exe), Version: "0.2.0", Attempts: 1},
 		}})
 	h := startHarness(t, l)
 	waitLaunches(t, fw.launches, 1)
@@ -1224,8 +1226,8 @@ func TestRollbackLogNamesTheWardenStarted(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	prev := placeWarden(t, l, "0.1.9")
-	writeState(t, l, State{Services: map[ipc.Service]ProcRef{}, WardenVersions: &WardenVersions{
-		KnownGood: &KnownGoodWarden{Exe: resolved(t, prev.exe), Version: "0.1.9", Keeper: harnessVersion},
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{}, WardenVersions: &statefile.WardenVersions{
+		KnownGood: &statefile.KnownGoodWarden{Exe: resolved(t, prev.exe), Version: "0.1.9", Keeper: harnessVersion},
 	}})
 	next := placeWarden(t, l, "0.2.0")
 	next.replace(t, []byte("#!/nonexistent/sh\n")) // passes the checks, never starts
@@ -1251,7 +1253,7 @@ func TestRollbackLogNamesTheWardenStarted(t *testing.T) {
 	if m := h.waitMsg(ipc.TypePendingRecords); len(m.Records) != 1 || !strings.HasPrefix(m.Records[0].Detail, "warden 0.2.0 -> "+harnessVersion+": ") {
 		t.Fatalf("records %+v", m.Records)
 	}
-	if got := knownGood(readState(t, l)); got != (KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}) {
+	if got := knownGood(readState(t, l)); got != (statefile.KnownGoodWarden{Exe: ownExe(t), Version: harnessVersion, Keeper: harnessVersion}) {
 		t.Fatalf("known-good %+v", got)
 	}
 	mustAlive(t, "after the rollback", a)
@@ -1301,7 +1303,7 @@ func TestATrialWardenFileSpoiledAfterTheUpgradeIsNotStarted(t *testing.T) {
 func TestARetryForgetsTheVersionOnTheBadList(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
-	k := &keeper{cfg: Config{Layout: l, Version: harnessVersion}, st: State{WardenVersions: &WardenVersions{
+	k := &keeper{cfg: Config{Layout: l, Version: harnessVersion}, st: statefile.State{WardenVersions: &statefile.WardenVersions{
 		Bad: []string{"0.2.0", "0.3.0"}}}}
 	k.forgetBad("0.9.9")
 	if got := k.bad(); len(got) != 2 {
@@ -1334,7 +1336,7 @@ func TestAWardenTrialOfNoTimeEndsAtTheHello(t *testing.T) {
 		t.Fatalf("known-good before its hello: %+v", st.WardenVersions)
 	}
 	h.sayHello("warden", "0.2.0")
-	waitStateFile(t, h.layout, "the new warden known-good", func(st State) bool {
+	waitStateFile(t, h.layout, "the new warden known-good", func(st statefile.State) bool {
 		return knownGood(st).Version == "0.2.0" && trialOf(st) == nil
 	})
 }
@@ -1357,7 +1359,7 @@ func TestAWardenTrialTellsWhenItEnds(t *testing.T) {
 		t.Fatalf("ends %s", r.WardenTrialEnds)
 	}
 	h.clk.Advance(2 * time.Minute)
-	waitStateFile(t, h.layout, "the new warden known-good", func(st State) bool { return knownGood(st).Version == "0.2.0" })
+	waitStateFile(t, h.layout, "the new warden known-good", func(st statefile.State) bool { return knownGood(st).Version == "0.2.0" })
 }
 
 // The trial's time is kept with the trial, so the next keeper goes on with it.
@@ -1383,5 +1385,5 @@ func TestATrialsTimeHoldsAcrossAKeeperRestart(t *testing.T) {
 	h2.sayHello("warden", "0.2.0")
 	h2.waitTrialHello("0.2.0", 2)
 	h2.clk.Advance(2 * time.Minute)
-	waitStateFile(t, l, "the new warden known-good", func(st State) bool { return knownGood(st).Version == "0.2.0" })
+	waitStateFile(t, l, "the new warden known-good", func(st statefile.State) bool { return knownGood(st).Version == "0.2.0" })
 }

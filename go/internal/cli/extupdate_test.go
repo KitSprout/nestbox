@@ -2,18 +2,14 @@ package cli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/clock"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/extension"
@@ -98,29 +94,15 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 		t.Errorf("up to date: %d %q", code, out)
 	}
 
-	// Nothing new to ask: no question. The data is copied first, once the warden runs no
-	// command of it any more; one that does not say so leaves the version in use, and one
-	// that is away runs none.
+	// Nothing new to ask: no question. The data is copied first.
 	if err := os.WriteFile(filepath.Join(env.Layout.ExtensionData("fetched"), "first"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	tagged(t, repo, "1.1.0", map[string]string{manifest.File: fetchedManifest("1.1.0", "", "")})
-	asked, plain := 0, env
-	env.Client = listing{lay: env.Layout, stop: func(string) *api.Error {
-		asked++
-		return &api.Error{Code: "x", Exit: api.ExitError, Message: "It is busy."}
-	}}
-	if code, _, errOut := manage(env, nil, "extensions", "update", "fetched"); code != 1 || asked != 1 ||
-		errOut != "error: fetched stays at version 1.0.0: its commands could not be stopped: It is busy\n" {
-		t.Errorf("a stop that failed: %d, asked %d times, %q", code, asked, errOut)
-	}
-	env = plain
-	env.Client = listing{lay: env.Layout, stop: func(string) *api.Error { return &api.Error{Code: "x", Exit: api.ExitWardenDown, Message: "Away."} }}
 	if code, out, _ := manage(env, nil, "extensions", "update", "fetched"); code != 0 ||
 		out != "fetched was updated from version 1.0.0 to 1.1.0; 'nestbox extensions update fetched --back' goes back.\n" {
 		t.Errorf("update: %d %q", code, out)
 	}
-	env = plain
 	if code, out, _ := runDemo(env, "fetched", "go"); code != 0 || out != "1.1.0\nfirst\n" {
 		t.Errorf("after the update: %d %q", code, out)
 	}
@@ -136,7 +118,7 @@ func TestAnExtensionIsAddedFromAnAddressUpdatedAndTakenBack(t *testing.T) {
 	if code, out, _ := inMenu(env, esc, "extensions", "update", "fetched"); code != 0 || !strings.HasSuffix(out, "Not updated.\n") {
 		t.Errorf("update cancelled: %d %q", code, out)
 	}
-	keys := enter + enter + "w" + enter + down + down + down + enter
+	keys := enter + enter + "w" + enter + down + down + enter
 	if code, out, _ := inMenu(env, keys, "extensions", "update", "fetched"); code != 0 || !strings.HasPrefix(out, "fetched 1.2.0 adds\n") ||
 		!strings.Contains(out, "Claude can drop:  yes\n") || !strings.HasSuffix(out, "fetched was updated from version 1.1.0 to 1.2.0; "+
 		"'nestbox extensions update fetched --back' goes back.\n") {
@@ -278,66 +260,5 @@ func TestAnExtensionIsAddedByItsNameOnTheList(t *testing.T) {
 	}
 	if x, err := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "fetched"); err != nil || x.Record.Source.Address != "file://"+repo {
 		t.Errorf("the record: %+v %v", x, err)
-	}
-}
-
-// hasty is the real clock, on which the second between two tries is over at once.
-type hasty struct{ clock.Clock }
-
-func (c hasty) NewTimer(d time.Duration) clock.Timer {
-	if d == time.Second {
-		d = 0
-	}
-	return c.Clock.NewTimer(d)
-}
-
-// A warden that writes what it is asked to and ends before it says so has written it: the
-// command asks again before it takes anything back, so the row and the files agree.
-func TestAWriteWhoseAnswerWasLostIsNotTakenBack(t *testing.T) {
-	env := demo(t, nil)
-	home := env.Layout.Home
-	env.Environ = func() []string { return testGitEnv(home) }
-	env.Clock = hasty{clock.Real()}
-	lost := 0
-	env.Client = listing{lay: env.Layout, lost: &lost}
-	repo := filepath.Join(home, "repo")
-	script := "#!/bin/sh\ncat \"$NESTBOX_EXT_DATA/is\"\n"
-	tagged(t, repo, "1.0.0", map[string]string{manifest.File: fetchedManifest("1.0.0", "", ""), "go": script})
-	do := func(want string, args ...string) {
-		t.Helper()
-		lost = 2
-		if code, out, errOut := manage(env, []string{"y"}, append([]string{"extensions"}, args...)...); code != 0 || !strings.Contains(out, want) || lost != 1 {
-			t.Fatalf("%q: %d %q %q, %d to lose", args, code, out, errOut, lost)
-		}
-		lost = 0
-	}
-	is := func(version, data string) {
-		t.Helper()
-		r, _ := coretest.ExtensionRow(env.Layout, "fetched")
-		if _, err := os.Stat(env.Layout.ExtensionVersion("fetched", version)); r.Version != version || err != nil {
-			t.Errorf("the row names %s: %v", r.Version, err)
-		}
-		if _, out, errOut := runDemo(env, "fetched", "go"); out != data {
-			t.Errorf("version %s has the data %q %q, want %q", version, out, errOut, data)
-		}
-	}
-	put := func(text string) {
-		t.Helper()
-		if err := errors.Join(os.MkdirAll(env.Layout.ExtensionData("fetched"), 0o700), os.WriteFile(filepath.Join(env.Layout.ExtensionData("fetched"), "is"), []byte(text), 0o600)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	do("fetched was added", "add", "file://"+repo)
-	put("one")
-	is("1.0.0", "one")
-	tagged(t, repo, "1.1.0", map[string]string{manifest.File: fetchedManifest("1.1.0", "", "")})
-	do("fetched was updated", "update", "fetched")
-	put("two")
-	is("1.1.0", "two")
-	do("fetched went back", "update", "fetched", "--back")
-	is("1.0.0", "one")
-	do("fetched was removed", "remove", "fetched")
-	if names := coretest.ExtensionNames(env.Layout); !slices.Equal(names, []string{"demo"}) {
-		t.Errorf("installed: %q", names)
 	}
 }

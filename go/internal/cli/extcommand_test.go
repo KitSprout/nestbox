@@ -44,13 +44,16 @@ esac
 func demo(t *testing.T, allowed map[string]extension.Allowed) console.Env {
 	t.Helper()
 	home := t.TempDir()
+	if allowed == nil { // asked about, and nowhere
+		allowed = map[string]extension.Allowed{"say": {}}
+	}
 	writeExtension(t, home, "demo", demoManifest, map[string]string{"demo.sh": demoScript})
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 	if err := coretest.SaveExtension(lay, "demo", extension.Record{Allowed: allowed,
 		Source: extension.Source{Kind: extension.FromFolder, Address: filepath.Join(home, "demo")}}); err != nil {
 		t.Fatal(err)
 	}
-	return console.Env{Decls: extensionDecls(), Client: listing{lay: lay}, Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600), Host: func() string { return "studio" },
+	return console.Env{Decls: extensionDecls(), Client: listing{t: t, lay: lay}, Version: "0.3.0", Terminal: true, Layout: lay, Zone: time.FixedZone("", 8*3600), Host: func() string { return "studio" },
 		Installed: func() map[string]string { return installedIn(lay) },
 		Getwd:     func() (string, error) { return home, nil }, Signals: func() (<-chan os.Signal, func()) { return make(chan os.Signal), func() {} }}
 }
@@ -130,7 +133,7 @@ func TestWhoMayRunAnExtensionsCommand(t *testing.T) {
 		{"a session's change", true, web, extension.Allowed{All: true}, "demo log in", "", noTerminal, 3},
 	} {
 		env := demo(t, map[string]extension.Allowed{"say": c.allowed, "log in": c.allowed})
-		env.Terminal, env.Client = c.terminal, listing{lay: env.Layout, who: c.who}
+		env.Terminal, env.Client = c.terminal, listing{t: t, lay: env.Layout, who: c.who}
 		if code, out, errOut := runDemo(env, strings.Fields(c.args)...); code != c.code || out != c.out || errOut != c.errOut {
 			t.Errorf("%s: exit %d %q %q, want %d %q %q", c.name, code, out, errOut, c.code, c.out, c.errOut)
 		}
@@ -151,7 +154,7 @@ func TestNothingIsRunWithoutTheWardensAnswer(t *testing.T) {
 			"error: 'nestbox demo say' is gone: the extension was changed meanwhile\n", 1},
 		"it is being changed": {extension.Changing(extension.RunCaller{}, "demo"), "error: demo is being changed; try again when that is done\n", 1},
 	} {
-		env.Client = listing{lay: env.Layout, run: c.err}
+		env.Client = listing{t: t, lay: env.Layout, run: c.err}
 		if code, out, errOut := runDemo(env, "demo", "say", "x"); code != c.code || out != "" || errOut != c.errOut {
 			t.Errorf("%s: exit %d %q %q", name, code, out, errOut)
 		}
@@ -162,7 +165,7 @@ func TestNothingIsRunWithoutTheWardensAnswer(t *testing.T) {
 // command was declared otherwise.
 func TestACommandIsShownAsTheAnswerDeclaresIt(t *testing.T) {
 	env := demo(t, nil)
-	env.Client = listing{lay: env.Layout, answers: func(r *extension.RunReply) { r.Output, r.RowsOf = nil, "" }}
+	env.Client = listing{t: t, lay: env.Layout, answers: func(r *extension.RunReply) { r.Output, r.RowsOf = nil, "" }}
 	if code, out, errOut := runDemo(env, "demo", "list", "--all"); code != 0 || !strings.HasPrefix(out, "one\t1536\t") {
 		t.Errorf("one that gives no rows any more: %d %q %q", code, out, errOut)
 	}

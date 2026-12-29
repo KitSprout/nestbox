@@ -180,8 +180,8 @@
     "to": "還原一筆已記錄的變更，恢復成變更前的內容。"
   },
   "changes revert/details/1": {
-    "en": "Settings, Claude Code settings, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder, a restore and a deletion cannot: add or remove the folder again instead.",
-    "to": "設定、Claude Code 設定、到期時間、資料夾的啟用與停用，以及先前的還原，都可以還原。加入或移除資料夾、從備份還原與刪除則不行；資料夾請重新加入或移除。"
+    "en": "Settings, Claude Code settings, what was chosen for an extension, an extension's update while the version before is kept, expiries, enabling or disabling a folder and an earlier undoing can be undone. Adding or removing a folder or an extension, a restore and a deletion cannot: add or remove it again instead.",
+    "to": "設定、Claude Code 設定、替擴充功能選的內容、擴充功能的更新（前一版還保留時）、到期時間、資料夾的啟用與停用，以及先前的還原，都可以還原。加入或移除資料夾或擴充功能、從備份還原與刪除則不行；請重新加入或移除。"
   },
   "changes revert/details/2": {
     "en": "Undoing is a change of its own: it asks first where the original did, and is recorded with the id of the change it undoes. In an entry session Claude can propose it too, and it always asks you.",
@@ -1263,6 +1263,10 @@
     "en": "An extension runs as your user and is not checked by nestbox beyond its manifest: add only what you trust. Claude can always run its queries, and its actions in every conversation unless you choose no, or only some folders, in the menu. It needs a terminal of your own; one that cannot show the menu asks one yes or no with the defaults.",
     "to": "擴充功能以你的使用者身分執行，Nestbox 只檢查它的說明檔，不檢查其他內容：只加入你信任的。Claude 隨時可以執行它的查詢；它的動作則在每個對話都能執行，除非你在選單裡選「否」或「只在某些資料夾」。這個指令要在你自己的終端機執行；無法顯示選單的終端機，會帶著預設值問一次 yes 或 no。"
   },
+  "extensions add/details/2": {
+    "en": "An extension that prepares an environment does so after your yes, and what that prints is shown as it comes; it is also in the file that `nestbox changes show` names. Ctrl+C ends the preparation and adds nothing; a terminal that is closed leaves it to nestbox. In an entry session Claude can propose an extension too, and asks you before anything of it is run.",
+    "to": "需要準備環境的擴充功能，在你同意後才準備，準備時印出的內容會即時顯示，也會寫進 `nestbox changes show` 列出的檔案。按 Ctrl+C 會結束準備，什麼都不加入；關掉終端機則由 Nestbox 繼續完成。在入口的對話裡，Claude 也可以提出加入擴充功能，並且在執行它的任何程式之前先問你。"
+  },
   "extensions add/options/--as <name>": {
     "en": "the name its commands start with, instead of its own",
     "to": "指令開頭用的名稱，取代它自己的名稱"
@@ -1292,12 +1296,16 @@
     "to": "列出 nestbox extensions add 可以依名稱加入的擴充功能。"
   },
   "extensions update/help": {
-    "en": "Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what the new version adds. The data is copied first, so --back returns the previous version with its data as it was; the newer version's data is then the copy, which the next update replaces. One added from a folder runs in place and is not updated. It needs a terminal of your own.",
-    "to": "抓取從網址加入的擴充功能的最高版本標籤，通過檢查後就切換過去；設定和 Claude 可以執行的動作都會沿用，選單只問新版本新增的部分。資料會先複製一份，所以 --back 可以回到上一版，資料也回到當時的樣子；新版本的資料則成為那份副本，下次更新時會被取代。從資料夾加入的直接在原處執行，不會更新。這個指令要在你自己的終端機執行。"
+    "en": "Fetch the highest version tag of an extension added from an address and switch to it when it passes the check; settings and what Claude may run carry over, and the menu asks only for what is new. The data is copied first, so --back returns the previous version with its data as it was; the newer version's data is then the copy, which the next update replaces. One added from a folder runs in place: what is new in its folder is asked about, and its environment is prepared again. It needs a terminal of your own.",
+    "to": "取得從位址加入的擴充功能最高的版本標籤，通過檢查就切換過去；設定和 Claude 可以執行的動作會沿用，選單只問新的部分。資料會先複製，所以 --back 會回到前一版和它當時的資料；較新版本的資料就成為那份副本，下次更新時會被取代。從資料夾加入的在原地執行：會詢問資料夾裡新增的部分，並重新準備它的環境。需要在你自己的終端機執行。"
   },
   "extensions update/details/1": {
-    "en": "An extension's background service is stopped before its data is copied or swapped, and started again after; when it cannot be stopped, the version in use stays.",
-    "to": "複製或交換資料前，會先停止擴充功能的背景服務，完成後再啟動；無法停止時，維持目前使用的版本。"
+    "en": "The background service is stopped before the data is copied or swapped, and started again after. A command of the extension waits for that some seconds at most; when the service, or a command that runs, does not end, the version in use stays.",
+    "to": "複製或交換資料之前會先停止背景服務，之後再啟動。這時執行擴充功能的指令最多會等幾秒；如果服務或正在執行的指令沒有結束，就維持使用中的版本。"
+  },
+  "extensions update/details/2": {
+    "en": "An update is a change, listed by `nestbox changes --all`, and `nestbox changes revert` takes it back while the version before is kept. In an entry session Claude can propose one too, and asks you.",
+    "to": "更新是一筆變更，列在 `nestbox changes --all`；前一版還保留時，`nestbox changes revert` 可以退回。在入口的對話裡，Claude 也可以提出更新，並且會先問你。"
   },
   "extensions update/options/--back": {
     "en": "with an extension's name: go back to the version before the last update, with its data as it was then",
@@ -1319,6 +1327,10 @@
     "en": "For an extension with a background service the menu has the row `Runs its background service`: `no` stops it and keeps it stopped, across restarts and updates, until `yes`. Saving the menu restarts a service that runs.",
     "to": "有背景服務的擴充功能，選單裡有 `Runs its background service` 這一列：選 `no` 會停止服務，並且在重新啟動與更新後都保持停止，直到改回 `yes`。保存選單時，正在執行的服務會重新啟動。"
   },
+  "extensions set/details/2": {
+    "en": "What is saved is one change, listed by `nestbox changes --all`; `nestbox changes revert` puts the choices before back, but for a secret setting, of which no former value is kept. In an entry session Claude can propose such a change too, and asks you; a secret setting is given here alone.",
+    "to": "每次保存是一筆變更，列在 `nestbox changes --all`；`nestbox changes revert` 會放回先前的選擇，但機密設定除外，因為不保留它先前的值。在入口的對話裡，Claude 也可以提出這種變更，並且會先問你；機密設定只能在這裡輸入。"
+  },
   "extensions set/examples/1": {
     "en": "Change the settings of notes in a menu.",
     "to": "用選單修改 notes 的設定。"
@@ -1326,6 +1338,10 @@
   "extensions remove/help": {
     "en": "Remove an extension after a yes or no: its commands, settings and what Claude may run go. The data nestbox keeps for it stays and is used again when it is added under the same name, but not the copy of it from before its last update; a folder it runs in is not touched. Its background service is stopped.",
     "to": "回答 yes 或 no 後移除擴充功能：它的指令、設定以及 Claude 可以執行的動作都會移除。Nestbox 替它保存的資料會留著，用同一個名稱再加入時會繼續使用，但上次更新前的那份資料副本不會留下；它所在的資料夾不會被動到。它的背景服務會停止。"
+  },
+  "extensions remove/details/1": {
+    "en": "The removal is listed by `nestbox changes --all`. In an entry session Claude can propose one too, and asks you.",
+    "to": "移除會列在 `nestbox changes --all`。在入口的對話裡，Claude 也可以提出移除，並且會先問你。"
   },
   "extensions remove/examples/1": {
     "en": "Remove notes.",
