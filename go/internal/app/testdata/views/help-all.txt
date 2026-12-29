@@ -15,8 +15,7 @@ Commands:
   changes reject <id>  reject a pending change, or end a stalled one
   changes revert <id>  undo a recorded change
   settings keys  list every settings key
-  update  show versions, channel and update state
-  update run  check and update Claude Code and nestbox now
+  update  update Claude Code and nestbox now
   login  show the login state
   login renew  renew the login in this terminal
   usage  show the account's usage

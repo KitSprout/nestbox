@@ -156,7 +156,7 @@ func TestTheCommandLineKnowsTheCoresCommandsAndHelpListsThem(t *testing.T) {
 	}
 	// A command's help lists the commands it heads; a word that heads
 	// several and is none itself lists them.
-	for noun, want := range map[string]string{"changes": "changes confirm <id>", "update": "update run", "events": "events ack <id>",
+	for noun, want := range map[string]string{"changes": "changes confirm <id>", "events": "events ack <id>",
 		"settings": "settings keys", "backup": "backup restore", "folders": "folders history", "diag": "diag bundle"} {
 		var o, e bytes.Buffer
 		if code := Main([]string{"help", noun}, &o, &e); code != 0 || !strings.Contains(o.String(), want) {

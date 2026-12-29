@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,6 +35,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysinfo"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/items"
 	"nestbox/internal/versions/kept"
 )
@@ -119,6 +121,9 @@ type alone struct {
 
 func (alone) Name() string { return items.Module }
 func (a alone) Declare(d *decl.Decl) {
+	d.Op(decl.Op{Name: asked.OpUpdate, Kind: decl.Action, Unattended: true, Args: struct{}{}, Reply: asked.Program{}, Doc: "Update."})
+	d.Tool(decl.Tool{Name: asked.ToolUpdate, Op: asked.OpUpdate, Alone: "the module has it", Confirm: decl.NoConfirm, Group: "update", Description: "Update.", Schema: json.RawMessage(`{"type":"object","properties":{}}`)})
+	d.Noun("update", "Updating.")
 	items.Declare(d)
 	a.Part.Declare(d)
 }
@@ -128,6 +133,10 @@ func (a alone) Start(c core.Core) error {
 			kept.Sweep(c, s)
 		}
 	}))
+	c.Handle(asked.OpUpdate, func(call *core.Call) {
+		p := a.Update(asked.By(c, call))
+		call.Reply(answered{p.Text, p.Checking, p.Reason})
+	})
 	c.Contribute(core.RestartsAfterJobs()) // as the other part does
 	return a.Part.Start(c, items.Of(items.Nestbox, c.Log()), a.claude)
 }
@@ -299,12 +308,18 @@ func (e *env) open(code string) int {
 }
 
 func (e *env) nestboxUpdate() map[string]any {
-	return e.m.updateState()
+	v := e.m.Versions()
+	st := map[string]any{"mode": v.Mode, "last_outcome": v.Outcome, "last_reason": v.Reason, "last_found": e.m.standing().Version, "last_check_at": v.LastCheckAt,
+		"check_warning": e.m.checkWarning(), "other_version_in": e.m.behind(), "switching_to": "", "switching_done_at": ""}
+	if v.Switch != nil {
+		st["switching_to"], st["switching_done_at"] = v.Switch.To, v.Switch.EndsAt
+	}
+	return st
 }
 
 func (e *env) updateNow() {
 	e.T.Helper()
-	r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, struct{}{})
+	r := e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{})
 	if !r.OK {
 		e.T.Fatalf("update now: %+v", r.Error)
 	}
@@ -894,7 +909,7 @@ func TestInTheHomeAssistantAddOnThePlatformUpdatesAndNestboxChecksNothing(t *tes
 	if _, err := os.Stat(e.Layout.NestboxExe("1.1.0")); err == nil {
 		t.Fatal("a version was placed inside the add-on")
 	}
-	r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, struct{}{})
+	r := e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{})
 	e.Settle()
 	if _, err := os.Stat(e.Layout.NestboxExe("1.1.0")); err == nil || !strings.Contains(string(r.Data), "platform") {
 		t.Fatalf("update now inside the add-on: %s", r.Data)
@@ -1009,7 +1024,7 @@ func TestWithoutABuiltInKeyUpdateNowSaysChecksAreOff(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
 	e.m.src = nil
-	r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, struct{}{})
+	r := e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{})
 	if !strings.Contains(string(r.Data), "no release key") {
 		t.Fatalf("answer %s", r.Data)
 	}
@@ -1103,4 +1118,11 @@ func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	if len(e.tried()) != 1 || e.open("nestbox_update_waiting") != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeSwitching {
 		t.Fatalf("without its commands: %d upgrades, %d open, %+v", len(e.tried()), e.open("nestbox_update_waiting"), e.nestboxUpdate())
 	}
+}
+
+// answered is what the update that was asked for answers.
+type answered struct {
+	Text     string `json:"text"`
+	Checking bool   `json:"checking"`
+	Reason   string `json:"reason"`
 }

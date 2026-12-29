@@ -545,7 +545,7 @@ func TestNothingUsableHoldsTheServicesAndARepairAfterAWardenRestartReleasesThem(
 	breakOld(t, e.Layout)
 	e.Advance(executableCheckInterval)
 	if evs := e.EventsOf("claude_unavailable"); len(e.W.Holds(ipc.Folder("a"))) != 1 || len(evs) != 1 ||
-		!strings.HasPrefix(evs[0].ToDo, "Run 'nestbox update run'") {
+		!strings.HasPrefix(evs[0].ToDo, "Run 'nestbox update'") {
 		t.Fatalf("holds %+v events %+v", e.W.Holds(ipc.Folder("a")), evs)
 	}
 	if cc, _ := e.w.c.Status().Host["claude_code"].Value.(*api.ClaudeVersions); cc == nil || cc.State != "unavailable" {

@@ -8,10 +8,10 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/items"
 )
 
@@ -99,10 +99,10 @@ func TestAVersionThatLacksWhatTheSettingsNeedIsHeld(t *testing.T) {
 	e.Settle()
 	e.m.check(false)
 	e.Settle()
-	var u coredecl.UpdateReply
-	e.Decode(e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, nil), &u)
-	if len(u.Parts) != 1 || !strings.Contains(u.Parts[0].Text, newV+" held: "+lacksGone+".") {
-		t.Errorf("update now says %+v", u.Parts)
+	var u answered
+	e.Decode(e.Call(coretest.Terminal(), true, asked.OpUpdate, nil), &u)
+	if !strings.Contains(u.Text, newV+" held: "+lacksGone+".") {
+		t.Errorf("update now says %+v", u)
 	}
 	e.Settle()
 	if e.versionState(newV) != "held" || e.hits() != 1 || pids(ipc.Folder(core.EntryFolder)) != before {

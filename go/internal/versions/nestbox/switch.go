@@ -172,7 +172,9 @@ func (m *Part) switchEnded(j *switchlog.Journal) {
 	case r.Outcome == switchlog.OutcomeFailed: // an update stays only where the keeper refused it
 		form = formRefused
 	case r.Code == switchlog.CodeCutOff:
-		form = formCutOff
+		if form = formCutOff; j.Cuts() > 1 {
+			form = formCutTwice
+		}
 	case r.Code == switchlog.CodeNoSpace || r.Code == switchlog.CodeNotRecorded:
 		form = formDisk
 	}
@@ -186,7 +188,7 @@ func (m *Part) switchEnded(j *switchlog.Journal) {
 		if !install && r.AgainstVersion() && (returned || tried(r.Stage)) && releases.ValidVersion(j.To) && j.To != m.c.Version() {
 			m.setVersion(j.To, items.Bad, r.Code, "")
 			if m.st.Waiting == j.To {
-				m.endWaiting() // update run still tries it once more
+				m.endWaiting() // nestbox update still tries it once more
 			}
 		}
 		if j.To == m.st.Forced {
@@ -268,50 +270,21 @@ func whyNot(r *switchlog.Result) string {
 	return r.Stage + ": " + oneLine(why)
 }
 
-// lastTry is what the update list adds: how an update ended that did not come to
-// its switch, or how the last switch did, whichever is newer; "" for nothing.
+// lastTry says how an update that was asked for ended without coming to its switch, "" where
+// none did, or one has come to it since.
 func (m *Part) lastTry() string {
 	words, at := "", time.Time{}
 	if r := m.run; r != nil && r.p.State == runEnded && r.p.Outcome == outcomeFailed && r.p.To != "" {
-		words, at = "; the last try failed: "+trimStop(r.p.Error), r.ended
+		words, at = "the last try failed: "+trimStop(r.p.Error), r.ended
 	} else if releases.Compare(m.dropped, m.c.Version()) > 0 {
-		words, at = "; the update to "+m.dropped+" was dropped: nestbox restarted before it began", m.droppedAt
+		words, at = "the update to "+m.dropped+" was dropped: nestbox restarted before it began", m.droppedAt
 	}
-	j := m.lastJournal()
-	if j == nil || j.Result == nil || words != "" && j.Result.At.Before(at.Truncate(time.Second)) {
-		return words
+	last := m.st.LastSwitch
+	if j := m.c.Facts().Switch(); j != nil && j.Kind != switchlog.KindClaude && j.Result != nil {
+		last = &items.Switch{At: j.Result.At.Time}
 	}
-	if s := m.lastSwitch(j); s != "" {
-		return s
+	if last != nil && !last.At.Before(at.Truncate(time.Second)) {
+		return ""
 	}
 	return words
-}
-
-// lastJournal is the last switch of nestbox: by its journal, or by what is kept beside the
-// versions once a switch of Claude Code has taken the place of that; nil for none.
-func (m *Part) lastJournal() *switchlog.Journal {
-	j, l := m.c.Facts().Switch(), m.st.LastSwitch
-	switch {
-	case j != nil && j.Kind != switchlog.KindClaude:
-		return j
-	case l == nil:
-		return nil
-	}
-	return &switchlog.Journal{ID: l.ID, From: l.From, To: l.To, AskedBy: l.By,
-		Result: &switchlog.Result{Outcome: l.Outcome, Stage: l.Stage, Code: l.Code, Detail: l.Detail, At: switchlog.At(l.At)}}
-}
-
-// lastSwitch says how the switch j ended, where that still says something of
-// the version that runs.
-func (m *Part) lastSwitch(j *switchlog.Journal) string {
-	v := m.c.Version()
-	switch r := j.Result; {
-	case r.Outcome == switchlog.OutcomeDone && j.To == v && j.From != "":
-		return "; switched from " + j.From + " on " + r.At.Local().Format("2006-01-02 15:04")
-	case r.Code == switchlog.CodeCancelled && releases.Compare(j.To, v) > 0:
-		return "; the switch to " + j.To + " was cancelled"
-	case r.Outcome != switchlog.OutcomeDone && releases.Compare(j.To, v) > 0:
-		return "; the switch to " + j.To + " failed (" + whyNot(r) + ")"
-	}
-	return ""
 }

@@ -65,10 +65,10 @@ A Claude Code release could not be used (its signature, size or SHA-256 is wrong
 
 ### `claude_unavailable`
 
-No usable Claude Code executable, or the one in use is below the minimum version, so the services on it do not start. A damaged or missing one is repaired by nestbox, which keeps trying; one below the minimum is not repaired and needs a newer version, which the next update check installs when updates are automatic and nestbox update run installs at once. It closes when a usable executable is in place.
+No usable Claude Code executable, or the one in use is below the minimum version, so the services on it do not start. A damaged or missing one is repaired by nestbox, which keeps trying; one below the minimum is not repaired and needs a newer version, which the next update check installs when updates are automatic and nestbox update installs at once. It closes when a usable executable is in place.
 
-- Message: `Claude Code <version> is below the minimum <minimum>, so no service starts: run 'nestbox update run' to take a newer version.`
-- Message: `Claude Code <version> cannot run and its repair is retried: run 'nestbox update run' to take a newer version, or wait.`
+- Message: `Claude Code <version> is below the minimum <minimum>, so no service starts: run 'nestbox update' to take a newer version.`
+- Message: `Claude Code <version> cannot run and its repair is retried: run 'nestbox update' to take a newer version, or wait.`
 - In status: `no usable Claude Code`
 - Module: versions
 
@@ -129,7 +129,7 @@ A folder's service needs a person: a cause nestbox cannot clear by itself (login
 - Message: `The service did not register; <variable>, set in <source>, is the likely cause: remove <variable> there, or add it to env.exclude if the login shell sets it, then run 'nestbox restart <folder>'.`
 - Message: `Claude Code refused the trust nestbox wrote for the folder: run 'claude' in the folder once to accept it, then 'nestbox restart <folder>'.`
 - Message: `Its expiry has passed, but it cannot be <action> (<error>): fix that, or run 'nestbox expire <folder> --cancel'.`
-- Message: `Claude Code <version> cannot run here and its repair is retried: run 'nestbox update run' to take a newer version, or wait.`
+- Message: `Claude Code <version> cannot run here and its repair is retried: run 'nestbox update' to take a newer version, or wait.`
 - In status: `<reason>`
 - Module: shared (events)
 
@@ -217,8 +217,8 @@ A nestbox version the host relies on is damaged and could not be repaired yet; n
 
 A new nestbox version can only be switched to with all services stopped, so nestbox does not switch to it by itself and fetches no executable of it; a version below it that needs no stop is still taken meanwhile. Where neither the new version nor a release between converts this host's data, the event names the version to install first. It closes once that version or a newer one runs, once it did not run here, when a later check no longer finds it, or once the older part of nestbox that made the stop necessary has restarted onto the version in use: the next check then takes the new version with the services running. It also closes when update.nestbox is turned off; once that is turned on again, the next check opens it anew if the version still waits. A version that has a command named as an installed extension waits too, so that a script's 'nestbox \<name> ...' never runs another command; that notice closes once no such extension is installed, or when a later check finds no such name.
 
-- Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update.`
-- Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update run' to update. Extensions that do not run on it rest until they are updated; the command lists them.`
+- Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update' to update.`
+- Message: `nestbox <version> is available and needs all services to stop briefly: run 'nestbox update' to update. Extensions that do not run on it rest until they are updated; the command lists them.`
 - Message: `nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first.`
 - Message: `nestbox <version> is available, needs all services to stop briefly and does not convert this host's data: download nestbox <first> from <address> and run its 'install' first. Extensions that do not run on it rest until they are updated; install names them.`
 - Message: `nestbox <version> is available and has a command of its own named <extension>, which an installed extension is named: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>.`
@@ -330,7 +330,7 @@ A request for a nestbox change was refused, for its caller or for its content; t
 
 ### `claude_capability_lost`
 
-A Claude Code version lacks something that nestbox uses. Where the services can do without it, the version is used and the event says what holds instead; nestbox status --verbose lists what the version in use lacks. Where the services need it, a new version is then not used, unless there is no other to go back to, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version; when updates are off, once you run nestbox update run. The version in use stays in use, and only a service whose setting needs what is lacking starts without it.
+A Claude Code version lacks something that nestbox uses. Where the services can do without it, the version is used and the event says what holds instead; nestbox status --verbose lists what the version in use lacks. Where the services need it, a new version is then not used, unless there is no other to go back to, and the services stay on the one they have; it is tried again once the settings no longer need what it lacks, or with another nestbox version; when updates are off, once you run nestbox update. The version in use stays in use, and only a service whose setting needs what is lacking starts without it.
 
 - Message: `Claude Code <version> is not used: it lacks <what>, which <setting> needs.`
 - Message: `Claude Code <version> stays in use, though it lacks <what>, which <setting> needs; <instead>.`
@@ -396,8 +396,9 @@ A new nestbox version failed its trial, or the switch to it failed, and the prev
 
 - Message: `nestbox <version> failed its trial (<detail>); the previous version runs again.`
 - Message: `The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again.`
-- Message: `The switch to nestbox <version> was cut off at its stage <stage>; the previous version runs again: run 'nestbox update run' to try again.`
-- Message: `The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again: check the disk's free space, then run 'nestbox update run' to try again.`
+- Message: `The switch to nestbox <version> was cut off at its stage <stage>; the previous version runs again: run 'nestbox update' to try again.`
+- Message: `The switch to nestbox <version> was cut off twice, by the end of the host or of nestbox; the previous version runs again: run 'nestbox update' to try it again.`
+- Message: `The switch to nestbox <version> failed at its stage <stage> (<code>); the previous version runs again: check the disk's free space, then run 'nestbox update' to try again.`
 - Message: `nestbox <version> was not switched to (<detail>); nestbox <from> goes on.`
 - Module: versions
 
@@ -428,7 +429,7 @@ A service did not come online with its new start options and the last ones that 
 
 ### `version_rolled_back`
 
-A switch to a new Claude Code version failed and the services went back to the version before; the failed version is not tried again by itself, but nestbox update run tries it once more.
+A switch to a new Claude Code version failed and the services went back to the version before; the failed version is not tried again by itself, but nestbox update tries it once more.
 
 - Message: `Claude Code <version> failed (<reason>); the services went back to <to>.`
 - Message: `Claude Code <version> failed (<reason>), and <to>, used before, is below the minimum, so no service starts.`

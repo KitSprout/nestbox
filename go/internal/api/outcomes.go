@@ -90,7 +90,7 @@ func (s Standing) Text() string {
 			return s.Version + " needs " + s.Detail
 		}
 		if why == "" {
-			return s.Version + " needs 'nestbox update run'"
+			return s.Version + " needs 'nestbox update'"
 		}
 		text = s.Version + " waits"
 	case OutcomeRefused:

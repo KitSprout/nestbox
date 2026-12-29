@@ -15,10 +15,9 @@ type (
 	// Hold is one reason that keeps a service from being started.
 	Hold = holds.Hold
 	// Call is one operation call as a Handler sees it.
-	Call          = requests.Call
-	Handler       = requests.Handler
-	Signal        = requests.Signal
-	UpdateRequest = requests.UpdateRequest
+	Call    = requests.Call
+	Handler = requests.Handler
+	Signal  = requests.Signal
 )
 
 // The phases (loop.Phase).

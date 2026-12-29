@@ -1,14 +1,10 @@
 package nestbox
 
 import (
-	"encoding/json"
 	"reflect"
-	"strings"
 	"testing"
 
 	"nestbox/internal/api"
-	"nestbox/internal/core/coredecl"
-	"nestbox/internal/coretest"
 	"nestbox/internal/releases"
 	"nestbox/internal/releases/choice"
 	"nestbox/internal/store"
@@ -24,12 +20,13 @@ func TestWhatTheVersionBeforeLeftOfAWaitingReleaseIsClosed(t *testing.T) {
 	for _, c := range []struct {
 		name, asked, before string
 		forced              string
-		opts                coredecl.UpdateArgs
+		atOnce              bool
 	}{
-		{"with what was asked before", conversion, `{"no_trial":true}`, "1.0.0", coredecl.UpdateArgs{NoTrial: true}},
-		{"nothing before", `{"conversion":true}`, "", "", coredecl.UpdateArgs{}},
-		{"not readable", `{"conversion":`, `{"by":5}`, "", coredecl.UpdateArgs{}},
-		{"none stands", `{"now":true}`, "", "1.1.0", coredecl.UpdateArgs{Now: true}},
+		{"with what was asked before", conversion, `{"now":true,"no_trial":true}`, "1.0.0", true},
+		{"with what was asked and could wait", conversion, `{"no_trial":true}`, "1.0.0", false},
+		{"nothing before", `{"conversion":true}`, "", "", false},
+		{"not readable", `{"conversion":`, `{"by":5}`, "", false},
+		{"none stands", `{"now":true}`, "", "1.1.0", true},
 	} {
 		e := newEnv(t, setup{version: "1.1.0", update: "nestbox = \"off\"\n"})
 		i := info("1.1.0", "1.1.0", "1.0.0")
@@ -54,15 +51,13 @@ func TestWhatTheVersionBeforeLeftOfAWaitingReleaseIsClosed(t *testing.T) {
 		if e.waits() != "" {
 			t.Errorf("%s: the notice stays open for %s", c.name, e.waits())
 		}
-		var u coredecl.UpdateReply
-		e.Decode(e.Call(coretest.Terminal(), false, coredecl.OpUpdate, nil), &u)
-		if b, _ := json.Marshal(u); strings.Contains(string(b), "waiting") || u.Parts[0].Row.State != "up to date" {
-			t.Errorf("%s: shown as %s", c.name, b)
+		if got := e.switchText(); got != "up to date" {
+			t.Errorf("%s: shown as %q", c.name, got)
 		}
 		if err := e.m.load(); err != nil {
 			t.Fatal(err)
 		}
-		if s := e.m.st; s.Waiting != "" || s.Standing || s.Forced != c.forced || s.Opts != c.opts || s.Outcome != api.OutcomeUpToDate {
+		if s := e.m.st; s.Waiting != "" || s.Standing || s.Forced != c.forced || s.AtOnce != c.atOnce || s.Outcome != api.OutcomeUpToDate {
 			t.Errorf("%s: the state is %+v", c.name, s)
 		}
 		if was, now := e.m.vers["1.0.0"], e.m.vers["1.1.0"]; was.State != items.Verified || now.State != items.InUse {
@@ -80,12 +75,12 @@ func TestWhatWasAskedForIsReadAsItWasKept(t *testing.T) {
 	e := newEnv(t, setup{update: "nestbox = \"off\"\n"})
 	for name, ask := range map[string]func(){
 		"nothing":                 func() {},
-		"a version":               func() { e.m.giveOpts("1.1.0", coredecl.UpdateArgs{Now: true}, &session) },
-		"a version, not by whom":  func() { e.m.giveOpts("1.1.0", coredecl.UpdateArgs{NoTrial: true}, nil) },
+		"a version":               func() { e.m.askAtOnce("1.1.0", &session) },
+		"a version, not by whom":  func() { e.m.askAtOnce("1.1.0", nil) },
 		"a conversion":            func() { e.m.stand("2.0.0", session, false) },
 		"a conversion that began": func() { e.m.stand("2.0.0", session, true) },
 		"both": func() {
-			e.m.giveOpts("1.0.0", coredecl.UpdateArgs{Now: true, NoTrial: true}, &terminal)
+			e.m.askAtOnce("1.0.0", &terminal)
 			e.m.stand("2.0.0", session, true)
 		},
 	} {
@@ -114,11 +109,11 @@ func TestWhoAskedBeforeComesBackAndEndsWithItsUpdate(t *testing.T) {
 	t.Parallel()
 	terminal, program := switchlog.Asker{Type: switchlog.AskedByTerminal}, switchlog.Asker{Type: switchlog.AskedByProgram}
 	e := newEnv(t, setup{update: "nestbox = \"off\"\n"})
-	e.m.giveOpts("1.0.0", coredecl.UpdateArgs{}, &terminal)
-	e.m.giveOpts("1.0.0", coredecl.UpdateArgs{Now: true}, &program)
+	e.m.askAtOnce("1.0.0", &terminal)
+	e.m.askAtOnce("1.0.0", &program)
 	e.m.stand("2.0.0", program, true)
 	e.m.dropStanding()
-	if s := e.m.st; s.Forced != "1.0.0" || !s.Opts.Now || s.By == nil || s.By.Type != switchlog.AskedByTerminal {
+	if s := e.m.st; s.Forced != "1.0.0" || !s.AtOnce || s.By == nil || s.By.Type != switchlog.AskedByTerminal {
 		t.Errorf("given back: %+v, by %+v", s, s.By)
 	}
 	e.m.endOpts()
@@ -126,5 +121,16 @@ func TestWhoAskedBeforeComesBackAndEndsWithItsUpdate(t *testing.T) {
 		if it.Asked != nil {
 			t.Errorf("%s is still asked for: %+v", v, it.Asked)
 		}
+	}
+}
+
+// Who had asked for an update that stood is not who asks for the next one.
+func TestTheNextRequestNamesWhoAskedForIt(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.m.stand("1.1.0", switchlog.Asker{Type: switchlog.AskedByTerminal}, true)
+	e.m.askAtOnce("1.1.0", &switchlog.Asker{Type: switchlog.AskedByProgram})
+	if s := e.m.st; s.By == nil || s.By.Type != switchlog.AskedByProgram || s.Standing || !s.AtOnce {
+		t.Errorf("%+v, by %+v", s, s.By)
 	}
 }

@@ -17,6 +17,7 @@ type NestboxVersions struct {
 	Version string `json:"version" doc:"the version that runs" is:"text or null"`
 	KindVersions
 	UpdatedBy             string         `json:"updated_by" doc:"who installs its updates: nestbox or platform" is:"text or null"`
+	LastTry               string         `json:"last_try" doc:"how an update that was asked for ended before its switch began; null when none did since the last switch" is:"text or null"`
 	FoldersOnOtherVersion []OtherVersion `json:"folders_on_other_version" doc:"the folders whose service still runs another nestbox version" is:"list or null"`
 }
 
@@ -89,10 +90,7 @@ type Missing struct {
 	Instead    string `json:"instead" doc:"what holds without it"`
 }
 
-// Standing is how the versions stand, for their text.
-func (k *KindVersions) Standing() Standing { return k.StandingOf("") }
-
-// StandingOf is Standing where inUse is the version in use, which what
+// StandingOf is how the versions stand, for their text. inUse is the version in use, which what
 // stands against a version is about where none is available.
 func (k *KindVersions) StandingOf(inUse string) Standing {
 	s := Standing{Outcome: k.Outcome, Reason: k.Reason, Detail: k.Detail, Version: k.Available}
@@ -105,7 +103,7 @@ func (k *KindVersions) StandingOf(inUse string) Standing {
 	return s
 }
 
-// UpdateResult is the answer of nestbox update run --json: how the update it asked for
+// UpdateResult is the answer of nestbox update --json: how the update it asked for
 // ended.
 type UpdateResult struct {
 	Message    string            `json:"message" doc:"the result as a person reads it"`

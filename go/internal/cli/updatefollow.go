@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strings"
@@ -19,7 +18,7 @@ import (
 	"nestbox/internal/textfmt"
 )
 
-// The operations by which update run stays with the update it asked for.
+// The operations by which nestbox update stays with the update it asked for.
 const (
 	opUpdateFollow = "update_follow"
 	opUpdateCancel = "update_cancel"
@@ -112,9 +111,7 @@ func updateRun(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	f.data = resp.Data
 	var said bytes.Buffer
-	line := textfmt.New(&said, textfmt.Plain, 0)
-	line.SetHints(textfmt.New(io.Discard, textfmt.Plain, 0)) // where the result shows: the command says it
-	if err := c.Render(resp.Data, line); err != nil {
+	if err := c.Render(resp.Data, textfmt.New(&said, textfmt.Plain, 0)); err != nil {
 		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The reply could not be read: " + err.Error() + "."})
 	}
 	f.first = strings.TrimSpace(said.String())
@@ -280,7 +277,7 @@ func (f *updateFollower) see(resp api.Response) (code int, over bool) {
 			return f.failed("", codeRestarted, "The update ended while nestbox restarted; 'nestbox version' shows how it stands."), true
 		case p.State == "" && (was.State != "" || f.checks("nestbox")):
 			f.p.To = was.To
-			return f.failed("", codeRestarted, "nestbox restarted before the update began; run 'nestbox update run' to ask for it again."), true
+			return f.failed("", codeRestarted, "nestbox restarted before the update began; run 'nestbox update' to ask for it again."), true
 		}
 		return f.nothingNew(), true
 	}
@@ -437,13 +434,13 @@ func standsText(program, version string, k api.KindVersions) string {
 }
 
 // checks says whether the warden answered that the program of the part key,
-// nestbox or claude, is being checked.
+// nestbox or claude_code, is being checked.
 func (f *updateFollower) checks(key string) bool {
 	parts := map[string]json.RawMessage{}
 	var part struct {
 		Checking bool `json:"checking"`
 	}
-	return json.Unmarshal(api.UpdateFields(f.data), &parts) == nil && json.Unmarshal(parts[key], &part) == nil && part.Checking
+	return json.Unmarshal(f.data, &parts) == nil && json.Unmarshal(parts[key], &part) == nil && part.Checking
 }
 
 // interrupted ends the update on Ctrl+C while no service was stopped for it,
@@ -525,7 +522,7 @@ func (f *updateFollower) waits(since time.Time) {
 
 func (f *updateFollower) cancelled() int {
 	said := "The update is cancelled; nestbox was not changed."
-	if f.checks("claude") { // which goes on by itself
+	if f.checks("claude_code") { // which goes on by itself
 		said += " A new Claude Code is still taken."
 	}
 	f.result.Outcome = switchlog.OutcomeFailed
@@ -637,7 +634,7 @@ func (f *updateFollower) says(code, message string, exit int) {
 // stand, and gives that back instead where the check failed.
 func (f *updateFollower) claude() (failure string) {
 	c := &f.result.ClaudeCode
-	if !f.checks("claude") {
+	if !f.checks("claude_code") {
 		return ""
 	}
 	began := f.r.Env.Clock.Now()
@@ -669,6 +666,9 @@ func (f *updateFollower) claude() (failure string) {
 	k := now.ClaudeCode
 	if !ok || k == nil || k.Version == "" {
 		return ""
+	}
+	if k.Switch != nil && k.Switch.WaitingFor != switchlog.WaitIdle {
+		return f.claudeComes(k.Switch.To)
 	}
 	c.Outcome = k.Outcome
 	switch {
@@ -768,31 +768,99 @@ func (f *updateFollower) claudeSwitch() (failure string, followed bool) {
 	}
 }
 
+// claudeComes follows a switch to the version to of Claude Code that has no journal of its
+// own, as one that came with nestbox and is judged in each folder after that has ended: by
+// what the warden says of the versions, until it shows none any more.
+func (f *updateFollower) claudeComes(to string) (failure string) {
+	c, clk := &f.result.ClaudeCode, f.r.Env.Clock
+	c.To, c.Outcome = to, api.OutcomeSwitching
+	began := clk.Now()
+	for answered := began; ; {
+		now := clk.Now()
+		v, ok := f.versions()
+		k := v.ClaudeCode
+		switch {
+		case !ok || k == nil:
+			if now.Sub(answered) >= f.scaled(followAway) {
+				return "Claude Code " + to + ": nestbox does not answer; 'nestbox version' shows how it stands."
+			}
+		case k.Switch == nil || k.Switch.To != to:
+			if l := k.LastSwitch; l != nil && l.To == to {
+				return f.claudeWent(l.From, to, l.Outcome, l.Stage, l.Code, l.Detail)
+			}
+			text := standsText("Claude Code", k.Version, k.KindVersions)
+			c.Outcome = k.Outcome
+			f.tell(text)
+			return ""
+		default:
+			answered = now
+			if why := f.claudeStuck(); why != "" {
+				return why
+			}
+			if now.Sub(began) >= f.scaled(awayTold) {
+				f.tell("Waiting until every service runs on Claude Code " + to + ".")
+			}
+		}
+		if now.Sub(began) >= stages.Limit {
+			return fmt.Sprintf("Claude Code %s: the switch to it has taken %s by now; 'nestbox version' shows how it stands.", to, textfmt.Span(stages.Limit))
+		}
+		poll := clk.NewTimer(f.scaled(followAgain))
+		select {
+		case <-poll.C():
+		case <-f.r.Sig:
+			poll.Stop()
+			f.tell("The update of Claude Code goes on without this command.")
+			return ""
+		}
+	}
+}
+
+// claudeStuck says why the version of Claude Code that is being tried gets no verdict for
+// now, "" for nothing.
+func (f *updateFollower) claudeStuck() string {
+	var p updateProgress
+	resp, err := f.call(opUpdateFollow, map[string]int{"after": -1})
+	if err != nil || !resp.OK || resp.DecodeData(&p) != nil || p.ClaudeStuck == "" {
+		return ""
+	}
+	return "Claude Code: " + strings.TrimSuffix(p.ClaudeStuck, ".") + ". It goes on by itself once it can."
+}
+
 // claudeEnded says how the switch of Claude Code went, and gives a failure back.
 func (f *updateFollower) claudeEnded(j *switchlog.Journal) (failure string) {
-	r, v := j.Result, j.Claude
-	f.result.ClaudeCode.Outcome = r.Outcome
-	if r.Outcome == switchlog.OutcomeDone {
-		text := fmt.Sprintf("Claude Code is updated from %s to %s.", v.From, v.To)
+	r := j.Result
+	return f.claudeWent(j.Claude.From, j.Claude.To, r.Outcome, r.Stage, r.Code, r.Detail)
+}
+
+func (f *updateFollower) claudeWent(from, to, outcome, stage, code, detail string) (failure string) {
+	f.result.ClaudeCode.To, f.result.ClaudeCode.Outcome = to, outcome
+	if outcome == switchlog.OutcomeDone {
+		text := fmt.Sprintf("Claude Code is updated from %s to %s.", from, to)
+		if from == "" {
+			text = fmt.Sprintf("Claude Code %s is in use.", to)
+		}
 		f.result.Message = strings.TrimSpace(f.result.Message + " " + text)
 		f.tell(text)
 		return ""
 	}
-	why := strings.TrimRight(r.Detail, ". \n")
+	why := strings.TrimRight(detail, ". \n")
 	if why == "" {
-		why = strings.ReplaceAll(r.Code, "_", " ")
+		why = strings.ReplaceAll(code, "_", " ")
 	}
-	text := fmt.Sprintf("Claude Code was not updated to %s (%s)", v.To, r.Stage)
+	text := "Claude Code was not updated to " + to
+	if stage != "" {
+		text += " (" + stage + ")"
+	}
 	if why != "" {
 		text += ": " + why
 	}
-	if v.From == "" {
+	switch {
+	case from == "":
 		return text + "."
+	case outcome == switchlog.OutcomeReturned:
+		return text + ". " + from + " runs again."
 	}
-	if r.Outcome == switchlog.OutcomeReturned {
-		return text + ". " + v.From + " runs again."
-	}
-	return text + ". " + v.From + " runs on."
+	return text + ". " + from + " runs on."
 }
 
 func orCode(code string) string {

@@ -36,7 +36,7 @@ var CodeFolderNeedsAction = Define("folder_needs_action", Action, Shared(), PerF
 	Says("expiry_blocked", "Its expiry has passed, but it cannot be {action} ({error}).",
 		"Fix that, or run 'nestbox expire {folder} --cancel'."),
 	Says("claude_unavailable", "Claude Code {version} cannot run here and its repair is retried.",
-		"Run 'nestbox update run' to take a newer version, or wait."),
+		"Run 'nestbox update' to take a newer version, or wait."),
 	Doc("A folder's service needs a person: a cause nestbox cannot clear by itself (login, Remote Control, trust, an expiry that cannot be carried out, an unusable Claude Code). The folder comes back online by itself once the cause is gone, except that a refused trust and a variable in the environment need nestbox restart <name>; an expiry that cannot be carried out is tried again every minute, so nothing more is needed after fixing its cause; the event's fields name the cause."))
 
 // CodeUnconfirmedChangeDetected is a change nobody confirmed: a direct edit

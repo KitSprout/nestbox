@@ -24,7 +24,7 @@ Nestbox keeps Claude Code Remote Control running for your folders on macOS and o
 ## Upgrading
 <!-- Always. "Nothing to do beyond the update." is valid. -->
 
-A host in the default update mode takes this release at its next daily check. To take it now, run `nestbox update run`.
+A host in the default update mode takes this release at its next daily check. To take it now, run `nestbox update`.
 
 ## Known limits
 <!-- What this release does not do or guarantee, said plainly; carried forward while still true; no plans. -->

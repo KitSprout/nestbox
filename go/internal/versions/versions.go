@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/core/installed"
 	"nestbox/internal/decl"
 	"nestbox/internal/releases"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/claude"
 	"nestbox/internal/versions/items"
 	"nestbox/internal/versions/kept"
@@ -43,6 +44,7 @@ func (*Module) Name() string { return Name }
 func (m *Module) Declare(d *decl.Decl) {
 	items.Declare(d)
 	declareVersion(d)
+	declareUpdate(d)
 	d.Converter(convertRows)
 	m.claude.Declare(d)
 	m.nestbox.Declare(d)
@@ -57,6 +59,7 @@ func (m *Module) Start(c core.Core) error {
 		return err
 	}
 	c.Handle(OpVersion, func(call *core.Call) { m.version(c, call) })
+	c.Handle(asked.OpUpdate, func(call *core.Call) { m.update(c, call) })
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.sweep(c) }))
 	return nil
 }

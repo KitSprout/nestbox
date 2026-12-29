@@ -13,10 +13,10 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/download"
 	"nestbox/internal/fakerelease"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/claude/rollout"
 	"nestbox/internal/versions/items"
 )
@@ -294,10 +294,10 @@ func TestUpdateNowReadsARefusedVersionAgainAndSaysSo(t *testing.T) {
 	e.updateNow()
 	says := func() string {
 		t.Helper()
-		var u coredecl.UpdateReply
-		e.Decode(e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, nil), &u)
+		var u answered
+		e.Decode(e.Call(coretest.Terminal(), true, asked.OpUpdate, nil), &u)
 		e.Settle()
-		return u.Parts[0].Text
+		return u.Text
 	}
 	const again = "Claude Code is being checked for a new version. " + newV +
 		" refused: a file is not the one that was signed; if it is still the newest, it is tried once more."
@@ -337,11 +337,11 @@ func TestUpdateNowSaysWhyAVersionWasSetAside(t *testing.T) {
 		if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 			t.Fatalf("%s: tried by itself", row)
 		}
-		var u coredecl.UpdateReply
-		e.Decode(e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, nil), &u)
+		var u answered
+		e.Decode(e.Call(coretest.Terminal(), true, asked.OpUpdate, nil), &u)
 		e.Settle()
-		if !strings.Contains(u.Parts[0].Text, newV+want) || e.exeOf("a") != e.Layout.ClaudeExe(newV) {
-			t.Errorf("%s: %q, a runs %s", row, u.Parts[0].Text, e.exeOf("a"))
+		if !strings.Contains(u.Text, newV+want) || e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+			t.Errorf("%s: %q, a runs %s", row, u.Text, e.exeOf("a"))
 		}
 	}
 }
@@ -523,7 +523,7 @@ func TestUpdateNowDuringTheFetchOfAVersionSetAsideIsKeptWithIt(t *testing.T) {
 		t.Errorf("while it is fetched: %q", got)
 	}
 	e.m.taking.Store(true)
-	if r := e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true}); !r.OK {
+	if r := e.Call(coretest.Terminal(), true, asked.OpUpdate, struct{}{}); !r.OK {
 		t.Fatalf("%+v", r.Error)
 	}
 	if a := e.m.vers[newV].Asked; a == nil || !a.Now || a.By == nil {
@@ -537,9 +537,9 @@ func TestUpdateNowDuringAWayBackPromisesNothing(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
 	e.failsInTheEntry(func() { e.w.setBusy("a", true) })
-	var u coredecl.UpdateReply
-	e.Decode(e.Call(coretest.Terminal(), true, coredecl.OpUpdateNw, nil), &u)
-	if got := u.Parts[0].Text; e.m.ro.Over() || got != "Claude Code is being checked for a new version. "+newV+" did not run here." {
+	var u answered
+	e.Decode(e.Call(coretest.Terminal(), true, asked.OpUpdate, nil), &u)
+	if got := u.Text; e.m.ro.Over() || got != "Claude Code is being checked for a new version. "+newV+" did not run here." {
 		t.Errorf("%q, %+v", got, e.m.ro)
 	}
 }

@@ -39,7 +39,7 @@ func Waits(j *switchlog.Journal) string {
 	return "Waiting for " + api.JobEnd(w.What) + "."
 }
 
-// UpdateBegins are the lines that differ where nestbox update run follows an update: it
+// UpdateBegins are the lines that differ where nestbox update follows an update: it
 // downloads the version, and one that keeps the services running tries it in one folder.
 var UpdateBegins = map[string]string{
 	switchlog.StageFetch:    "Downloading nestbox %s...",

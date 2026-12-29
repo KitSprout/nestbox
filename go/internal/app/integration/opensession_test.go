@@ -20,6 +20,9 @@ type openings struct {
 	asked    string // the folder of the requests
 	drop     string // that of the messages
 	sessions string // the stand-in's sessions in the background
+	// recordsLate has the sessions opened from now on write their record only after the
+	// hook of their start.
+	recordsLate func()
 }
 
 type openedSession struct {
@@ -43,6 +46,10 @@ func openingHost(t *testing.T) *openings {
 		c.Background = &fakeclaude.Session{Dir: o.sessions, Lines: true, Transcript: true, Hooks: true,
 			Command: []string{m.data("versions", "nestbox", "test", "nestbox"), "mcp"}, Env: m.p.env(m.home)}
 		fakeclaude.Write(t, path, c)
+		o.recordsLate = func() {
+			c.Background.LateRecord = true
+			fakeclaude.Write(t, path, c)
+		}
 	}, "NESTBOX_TEST_OPEN_SESSIONS="+o.asked, "NESTBOX_TEST_INBOX_DROP="+o.drop, "NESTBOX_TEST_QUESTION_AFTER=2s")
 	o.host, o.records = m, records
 	t.Cleanup(func() {
@@ -123,7 +130,8 @@ func runs(pid int) bool {
 
 // The program's own hooks and tools run in a session that nestbox opened, and are taken
 // for its folder's: its first hook comes before the session is known. It goes on over a
-// restart of the service and of the warden, and ends once it is archived in the app.
+// restart of the service and of the warden, and ends once it is archived in the app. So
+// it is for one whose record comes so late that its first hook is not waited for.
 func TestASessionThatNestboxOpenedHasItsFoldersHooksAndTools(t *testing.T) {
 	scenario(t)
 	o := openingHost(t)
@@ -153,7 +161,17 @@ func TestASessionThatNestboxOpenedHasItsFoldersHooksAndTools(t *testing.T) {
 		t.Fatal("its process ended with the service or the warden")
 	}
 
+	o.recordsLate()
 	other := o.open("two", "web")
+	if !within(onlinePatience, func() bool { e := o.listed(other.Address); return e.State == "active" && e.Activity == "idle" }) {
+		t.Errorf("the turn of the one with a late record did not end: %+v\n%s", o.listed(other.Address), o.systemServiceOutput())
+	}
+	if e := o.listed(other.Address); e.Kind != "background" {
+		t.Errorf("%+v", e)
+	}
+	if !within(commandTime, func() bool { return len(o.spooled()) == 0 }) {
+		t.Errorf("spooled: %v", o.spooled())
+	}
 	fakeclaude.Steer(t, filepath.Join(o.sessions, "bg", s.ID[:8]), "archive", "")
 	o.wantState(s, "archived")
 	if runs(s.PID) || !runs(other.PID) {

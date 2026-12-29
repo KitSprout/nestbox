@@ -3,13 +3,11 @@ package claude
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/records"
 	"nestbox/internal/download"
@@ -21,19 +19,10 @@ import (
 	"nestbox/internal/versions/items"
 )
 
-// update answers the update request: the state, or with r.Now a check of
-// the channel now, whose new version is downloaded, verified and rolled out;
-// update now runs in either mode.
-func (m *Part) update(r *core.UpdateRequest) {
-	if !r.Now {
-		state := m.updateState()
-		state["in_use"] = m.active
-		r.AnswerRow(items.Module, "claude", m.summary(), state, coredecl.UpdateRow{Program: items.OfClaude.Program, Version: m.active,
-			Channel: m.channelShown(), Mode: keyMode.Get(m.c.Settings()), LastCheck: m.chk.lastAt, State: m.stateWords()})
-		return
-	}
+// Update checks the channel now, for by, whose new version is downloaded, verified and
+// tried in either mode.
+func (m *Part) Update(by switchlog.Asker) asked.Program {
 	defer m.tellJudged()
-	by := asked.By(m.c, r)
 	for name, v := range m.vers {
 		if v.State == items.Downloading || v.Asked != nil || name == m.fetching {
 			v.Asked = join(v.Asked, true, &by)
@@ -54,9 +43,7 @@ func (m *Part) update(r *core.UpdateRequest) {
 		m.Wake() // once the part of nestbox has the request too
 	}
 	if !m.check(true) {
-		r.AnswerState(items.Module, "claude", "Claude Code is already being checked.",
-			map[string]any{"checking": true, "started": false})
-		return
+		return asked.Program{Text: "Claude Code is already being checked.", Checking: true}
 	}
 	text := "Claude Code is being checked for a new version." // the check reads the channel first, so it is not named here
 	if v := m.vers[m.chk.found]; v.SetAside() && lower(m.active, m.chk.found) {
@@ -67,8 +54,7 @@ func (m *Part) update(r *core.UpdateRequest) {
 			text += " " + s.Again()
 		}
 	}
-	r.AnswerState(items.Module, "claude", text,
-		map[string]any{"checking": true, "started": true})
+	return asked.Program{Text: text, Checking: true}
 }
 
 // join adds an update that asks for a version to those that asked for it before:
@@ -92,19 +78,6 @@ func (m *Part) channelShown() string {
 	}
 	return m.channel
 }
-
-// summary is the version state in one line: the version in use, the
-// channel followed, the update mode, the last check and how the updates stand.
-func (m *Part) summary() string {
-	s := fmt.Sprintf("Claude Code %s in use; channel %s, update mode %s, ", m.active, m.channelShown(), keyMode.Get(m.c.Settings()))
-	if m.chk.lastAt.IsZero() {
-		return s + m.stateWords() + "."
-	}
-	return s + "last check " + m.chk.lastAt.Local().Format(textTime) + " (" + m.stateWords() + ")."
-}
-
-// stateWords is how Claude Code's updates stand in a few words.
-func (m *Part) stateWords() string { return m.standing().Text() }
 
 // standing is how Claude Code's updates stand by now: a switch under way, else what
 // the last check found, and what has become of the version it found since.

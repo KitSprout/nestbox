@@ -13,7 +13,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
@@ -249,7 +248,7 @@ func TestTheServicesComeOverBeforeTheKeepersChange(t *testing.T) {
 	if s == nil || s.Stage != "services" || s.WaitingFor != "idle" || !slices.Equal(s.Folders, []string{"a"}) || s.Since == "" {
 		t.Errorf("shown %+v", s)
 	}
-	if got := e.switchText(); got != "switching to 1.1.0: services, waiting for idle folders" {
+	if got := e.switchText(); got != "switching to 1.1.0: services, waiting for idle folders: a" {
 		t.Errorf("shown as %q", got)
 	}
 	e.busy(false, "a")
@@ -337,12 +336,12 @@ func TestTheKeepersChangeWaitsForAJob(t *testing.T) {
 }
 
 // In off mode the services still come over, and the keepers change once the mode is auto
-// again or update run asks for it.
+// again or nestbox update asks for it.
 func TestInOffModeTheKeepersDoNotChangeByThemselves(t *testing.T) {
 	t.Parallel()
 	for name, on := range map[string]func(*env){
 		"auto again":   func(e *env) { e.w.set("nestbox = \"auto\""); e.Settle() },
-		"asked for it": func(e *env) { e.site.Publish("1.1.0", script("1.1.0")); e.updateRun(coredecl.UpdateArgs{}) },
+		"asked for it": func(e *env) { e.site.Publish("1.1.0", script("1.1.0")); e.updateNow() },
 	} {
 		e := updated(t, setup{journal: atServices(), update: "nestbox = \"off\"\n"})
 		e.busy(false, "a", core.EntryFolder)
@@ -465,7 +464,7 @@ func TestTheVersionOfASwitchIsOnTrialUntilItsEnd(t *testing.T) {
 }
 
 // An install of an older version leaves the newer one held: no update takes it by itself,
-// update run does, and a later release is taken again.
+// nestbox update does, and a later release is taken again.
 func TestAVersionThatAnInstallOfAnOlderOneLeftIsHeld(t *testing.T) {
 	t.Parallel()
 	j := journalAt(switchlog.KindRolling, switchlog.CallerInstall, switchlog.StageDone)
@@ -479,7 +478,7 @@ func TestAVersionThatAnInstallOfAnOlderOneLeftIsHeld(t *testing.T) {
 	if v := e.m.vers["1.1.0"]; v == nil || v.State != items.Held || v.Reason != "left_by_install" || len(e.tried()) != 0 {
 		t.Fatalf("%+v, handed over %v", v, e.tried())
 	}
-	if got := e.switchText(); got != "1.1.0 held: an older version was installed instead; switched from 1.1.0 on "+coretest.Start.Local().Format("2006-01-02 15:04") {
+	if got := e.switchText(); got != "1.1.0 held: an older version was installed instead" || !strings.HasPrefix(e.lastSwitch(), "last switch: 1.1.0 to 1.0.0, ") {
 		t.Errorf("shown as %q", got)
 	}
 	n := newEnv(t, setup{update: hourly, journal: j})
@@ -529,7 +528,7 @@ func TestAnUpdateThatConvertsTakesThePlaceOfOneThatWaits(t *testing.T) {
 	e := convertEnv(t, setup{journal: waits}, toOne())
 	e.busy(true, "a")
 	e.wantProceeds("while a is at work", 0)
-	e.updateRun(coredecl.UpdateArgs{})
+	e.updateNow()
 	e.Settle()
 	if n := len(e.Keeper.Given); n != 1 || e.Keeper.Given[0].Kind != switchlog.KindConversion || e.Keeper.Given[0].To != "1.1.0" {
 		t.Fatalf("handed over %+v, %+v", e.Keeper.Given, e.progress())
@@ -624,7 +623,7 @@ func TestAnUpdateThatWaitsStaysBackWhileOneThatConvertsIsPrepared(t *testing.T) 
 	e.job(jobs.Backup, true)
 	e.w.set("nestbox = \"auto\"")
 	e.Settle()
-	e.updateRun(coredecl.UpdateArgs{})
+	e.updateNow()
 	if !e.m.going() {
 		t.Fatalf("not prepared: %+v", e.progress())
 	}
@@ -654,7 +653,7 @@ func TestAnUpdateThatOffModePausesSaysHowItIsFinished(t *testing.T) {
 	}
 	for _, busy := range []bool{true, false} {
 		e.busy(busy, "a")
-		if got := e.switchText(); got != "switching to 1.1.0: services, paused while update.nestbox is off: run 'nestbox update run' to finish it" {
+		if got := e.switchText(); got != "switching to 1.1.0: services, paused while update.nestbox is off: run 'nestbox update' to finish it" {
 			t.Errorf("shown as %q", got)
 		}
 		if s := e.m.Versions().Switch; s.WaitingFor != "" || len(s.Folders) != 0 || s.Unsettled != pausedOff {

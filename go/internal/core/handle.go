@@ -89,7 +89,7 @@ func (h *handle) Notify(name string, data any) { h.w.notify(name, data) }
 func (h *handle) Exit() { h.w.exit() }
 
 // On registers a subscription made by OnSignal, OnFact, OnService, OnNotify,
-// OnKeeper, OnUpdate or OnIdle.
+// OnKeeper or OnIdle.
 func (h *handle) On(s Subscription) {
 	if s.add != nil {
 		s.add(h)
@@ -164,15 +164,6 @@ func OnNotify(name string, p Phase, fn func(data any)) Subscription {
 // what it needs: service states, pending records, trial states.
 func OnKeeper(fn func(ipc.Message)) Subscription {
 	return Subscription{func(h *handle) { h.w.keeperSubs = append(h.w.keeperSubs, fn) }}
-}
-
-// OnUpdate answers the update request that spans modules: the state query,
-// and "update now" when r.Now is set.
-func OnUpdate(fn func(r *UpdateRequest)) Subscription {
-	return Subscription{func(h *handle) {
-		h.w.seq++
-		h.w.updateSubs = append(h.w.updateSubs, subscriber[func(*UpdateRequest)]{Act, h.w.seq, h.module, fn})
-	}}
 }
 
 // OnIdle registers the named callback that the module's waiting actions of
