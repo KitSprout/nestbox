@@ -381,9 +381,10 @@ func Check(decls []*decl.Decl) []error {
 			if f.Op == "" {
 				continue
 			}
-			other := fieldsOf(t.Ops[f.Op].Args)
+			other, with := fieldsOf(t.Ops[f.Op].Args), c
+			with.ArgFields = f.ArgFields
 			for _, p := range c.Pos {
-				if _, ok := other[posField(console.Command{Command: decl.Command{ArgFields: f.ArgFields}}, p.Name)]; !ok {
+				if _, ok := other[posField(with, p.Name)]; !ok {
 					errs = append(errs, fmt.Errorf("command %q: with --%s argument <%s> is not a member of the arguments of %s", c.Name, f.Name, p.Name, f.Op))
 				}
 			}
