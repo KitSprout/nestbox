@@ -158,6 +158,8 @@ func TestAnInstallOverASettledSwitchNamesTheVersionItLeft(t *testing.T) {
 
 // Another build of the version in place that was placed and no more is no
 // install yet, wherever install was killed and whichever way it is run again.
+//
+//gate:slow it starts the program that install has just placed; macOS checks a new file at its first start
 func TestAnotherBuildThatWasOnlyPlacedIsInstalledByTheNextInstall(t *testing.T) {
 	t.Parallel()
 	const before = "nestbox program of 1.0.0"
