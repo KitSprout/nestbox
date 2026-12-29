@@ -140,9 +140,12 @@ func read(ctx context.Context, db *store.DB) (rows []Row, err error) {
 }
 
 // Running is how many of the sessions on record run, one that is being opened among them.
-func Running(ctx context.Context, db *store.DB, p proc.Proc) (n int, err error) {
+func Running(ctx context.Context, db *store.DB, p proc.Proc, now time.Time) (n int, err error) {
 	rows, err := read(ctx, db)
 	for _, r := range rows {
+		if !r.Known() && !now.Before(r.Began.Add(Wait)) {
+			continue // it did not open, as far as is known
+		}
 		if r.Known() {
 			if i, err := p.Get(r.PID); errors.Is(err, proc.ErrNotFound) || err == nil && (i.Ended || !i.Is(r.Start, r.Run)) {
 				continue
@@ -160,6 +163,8 @@ type All struct {
 	// Output is the file of what claude --bg printed for a session, and Settings the
 	// session's own settings file.
 	Output, Settings func(short string, seq int) string
+	// Files is the folder of all of these.
+	Files string
 	// Exe is the executable of a Claude Code version, "" where it is not there, and
 	// Newest that of the newest one that is.
 	Exe       func(version string) string
@@ -212,6 +217,9 @@ func StopAll(ctx context.Context, a All) error {
 		_ = os.Remove(a.Output(r.Folder, r.Name.Seq))
 		// A record that stays, of a database that is only read, is of a process that is gone.
 		_ = a.DB.Tx(ctx, func(tx *store.Tx) error { return Delete(tx, r.Name.Address) })
+	}
+	if len(errs) == 0 { // what a warden left that was killed while it wrote one
+		_ = os.RemoveAll(a.Files)
 	}
 	return errors.Join(errs...)
 }

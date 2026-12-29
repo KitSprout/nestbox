@@ -282,3 +282,32 @@ func TestASessionThatIsKnownOnlyAfterItsFoldersRemovalIsOneOfARemovedFolder(t *t
 		t.Errorf("%+v", e)
 	}
 }
+
+// While one is being opened, and until its first prompt, it is busy for a removal: it was
+// opened for a turn. One that does not come holds nothing up for long.
+func TestASessionThatIsBeingOpenedIsBusyForItsFoldersRemoval(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.358", nil)
+	want := func(when string, busy bool) {
+		t.Helper()
+		if got := w.c.Facts().BusyOpened("web"); got != busy {
+			t.Errorf("%s: %v", when, got)
+		}
+	}
+	begin := func(address string) {
+		core.Opened(w.c).Begin(address, "/web")
+		w.c.Notify(core.NotifySessionOpening, address)
+		w.Settle()
+	}
+	want("before", false)
+	begin("box/web/1")
+	want("being opened", true)
+	core.Opened(w.c).GiveUp("box/web/1")
+	w.c.Notify(core.NotifySessionGone, opened.Ended{Address: "box/web/1"})
+	w.Settle()
+	want("not opened", false)
+	w.opens(ownID, 900, "")
+	want("before its first prompt", true)
+	w.Advance(31 * time.Second)
+	want("without one", false)
+}

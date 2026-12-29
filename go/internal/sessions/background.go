@@ -69,7 +69,8 @@ func (b book) Record(tx *store.Tx, s opened.Session, n opened.Name, claude strin
 // onSessionGone ends a session whose process is gone.
 func (m *Module) onSessionGone(data any) {
 	e, _ := data.(opened.Ended)
-	if e.ID == "" {
+	if e.ID == "" { // it did not open
+		m.judge()
 		return
 	}
 	cv := m.sessions[e.ID]

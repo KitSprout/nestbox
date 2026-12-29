@@ -113,7 +113,7 @@ func (m *Module) Start(c core.Core) error {
 	m.sent, m.talks = map[string][]time.Time{}, map[string]*talk{}
 	m.host = m.host.Of(c.Layout().ConfigDir)
 	retry, _ := m.host.Waits()
-	m.from, m.again, m.reading, m.lists, m.before, m.opening = c.Now().Add(retry), time.Time{}, false, nil, nil, opening{}
+	m.from, m.again, m.reading, m.lists, m.before, m.opening = c.Now().Add(retry), time.Time{}, false, nil, nil, opening{again: map[string]time.Time{}}
 	c.Handle(OpList, m.listOp)
 	c.Handle(OpRead, m.readOp)
 	c.Handle(OpMark, m.markOp)

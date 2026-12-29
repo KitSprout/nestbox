@@ -27,12 +27,27 @@ type newSession struct {
 	folder, words, line string
 	name                opened.Name
 	done                func(opened.Session, error)
+	up, over            bool
+}
+
+// tells has the table of such sessions say how far one is.
+func (w *world) tells(s *newSession) {
+	of := opened.Session{ID: s.id(), Folder: s.folder, Address: s.name.Address, Seq: s.name.Seq, PID: 5000 + s.name.Seq}
+	switch t := core.Opened(w.c); {
+	case s.over:
+		t.GiveUp(s.name.Address)
+		t.Gone(of)
+	case s.up:
+		t.Known(of)
+	default:
+		t.Begin(s.name.Address, "/"+s.folder)
+	}
 }
 
 // opener stands in for the module that opens sessions.
 func (w *world) opener(r opened.Request, done func(opened.Session, error)) {
 	open := func() {
-		if w.cannot != nil {
+		if w.cannot != nil && (w.never == "" || w.never == r.Folder) {
 			done(opened.Session{}, w.cannot)
 			return
 		}
@@ -44,6 +59,7 @@ func (w *world) opener(r opened.Request, done func(opened.Session, error)) {
 			return
 		}
 		w.asks = append(w.asks, s)
+		w.tells(s)
 	}
 	if w.holds != nil {
 		w.holds(open)
@@ -57,6 +73,8 @@ func (s *newSession) id() string { return fmt.Sprint("o", s.name.Seq) }
 // comesUp has the session be there, before it has its first prompt.
 func (w *world) comesUp(s *newSession) {
 	w.t.Helper()
+	s.up, s.over = true, false
+	w.tells(s)
 	w.status[s.id()] = "busy"
 	w.talks[s.id()] = records.Talk{Signalled: w.h.Clock.Now()}
 	w.sessions = append(w.sessions, records.SessionRecord{ID: s.id(), LocalID: s.id(), Address: s.name.Address, Folder: s.folder, State: "active", Active: true,
@@ -75,12 +93,16 @@ func (w *world) begins(s *newSession) string {
 
 // notOpen is what the module that opens sessions says of one that did not come.
 func (w *world) notOpen(s *newSession) {
+	s.over = true
+	w.tells(s)
 	w.c.Notify(core.NotifySessionGone, opened.Ended{Address: s.name.Address})
 	w.h.Settle()
 }
 
 // gone ends the process of a session that nestbox opened.
 func (w *world) gone(s *newSession) {
+	s.over = true
+	w.tells(s)
 	w.runs(s.id(), false)
 	w.c.Notify(core.NotifySessionGone, opened.Ended{ID: s.id(), Address: s.name.Address})
 	w.h.Settle()
@@ -208,12 +230,15 @@ func TestASessionThatDoesNotOpenLeavesItsMessageForWhoeverAsks(t *testing.T) {
 		"while no warden ran": func(w *world) {
 			w.h.Clock.Advance(time.Minute)
 			w.restart()
+			w.h.Advance(time.Minute) // what its hooks told meanwhile is read by then
 		},
 	} {
 		w := lineWorld(t, intoNew)
 		id := w.mustSend("w1", "notes", "x")
 		w.wantAsked(1, name)
 		fails(w)
+		open(w).over = true
+		w.tells(open(w))
 		w.want(name, id, "open_failed")
 		other := w.mustSend("w1", "notes", "the next")
 		for range 60 { // after a start nothing is begun at once
@@ -247,8 +272,8 @@ func TestASessionThatComesTooLateIsGivenNothing(t *testing.T) {
 	w := lineWorld(t, intoNew)
 	id := w.mustSend("w1", "notes", "x")
 	w.notOpen(w.asks[0])
-	if text := w.begins(w.asks[0]); text != asking.NoDelivery {
-		t.Errorf("the text: %s", text)
+	if text := w.begins(w.asks[0]); text != asking.NoDelivery || len(w.seen) != 0 {
+		t.Errorf("the text: %s; seen of Claude Code: %q", text, w.seen)
 	}
 	w.want("after it", id, "open_failed")
 	w.wantAsked(1, "after it")
@@ -414,4 +439,163 @@ func TestAStartOfTheServiceTouchesNoNewSession(t *testing.T) {
 	w.h.Advance(10 * time.Minute)
 	w.wantLines(1, "after the service's start")
 	contains(t, w.lineTaken("notes", s.id()), "the red one")
+}
+
+// A session holds its place until the turn is over in which it was given its messages,
+// whatever becomes of these meanwhile.
+func TestANewSessionHoldsItsPlaceUntilItsTurnIsOver(t *testing.T) {
+	t.Parallel()
+	const oneLine = "defaults.deliver = [{way = \"automatic\", session = \"notes/new\", content = \"one_line\"}]\n"
+	for name, c := range map[string]struct {
+		list string
+		does func(w *world, id string)
+	}{
+		"answered": {intoNew, func(w *world, id string) {
+			if _, err := w.m.WriteReply(inbox.Draft{Source: w.source(w.asks[0].id()), To: "w1", Body: "it will be", ReplyTo: id}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"marked read":       {intoNew, func(w *world, id string) { w.mark(id, "read") }},
+		"told in one line":  {oneLine, func(*world, string) {}},
+		"the warden anew":   {oneLine, func(w *world, _ string) { w.restart() }},
+		"waits for an okay": {intoNew, func(w *world, _ string) { w.status[w.asks[0].id()] = "waiting" }},
+	} {
+		w := lineWorld(t, "inbox.new_sessions = 1\n"+c.list)
+		id := w.mustSend("w1", "notes", "x")
+		w.mustSend("w1", "notes", "y")
+		s := w.asks[0]
+		w.begins(s)
+		w.ack("notes", s.id())
+		c.does(w, id)
+		w.h.Advance(10 * time.Minute)
+		w.wantAsked(1, name+", in the turn")
+		w.turnEnds("notes", s.id())
+		w.h.Advance(time.Minute)
+		w.wantAsked(2, name+", after it")
+	}
+
+	// A turn that the user begins there is none of its messages'.
+	w := lineWorld(t, "inbox.new_sessions = 1\n"+intoNew)
+	w.mustSend("w1", "notes", "x")
+	s := w.asks[0]
+	w.begins(s)
+	w.ack("notes", s.id())
+	w.turnEnds("notes", s.id())
+	w.h.Advance(time.Second)
+	w.prompt("notes", s.id(), "and now something else")
+	w.mustSend("w1", "notes", "y")
+	w.wantAsked(2, "in a turn of the user's")
+}
+
+// While its session is being opened a message is in no other's way: marked read or unread
+// it brings no second session.
+func TestAMessageThatIsMarkedWhileItsSessionOpensBringsNoSecond(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, "inbox.new_sessions = 1\n"+intoNew)
+	w.mark(w.mustSend("w1", "notes", "x"), "read")
+	w.mustSend("w1", "notes", "y")
+	w.h.Advance(time.Second)
+	w.wantAsked(1, "marked read")
+
+	w = lineWorld(t, intoNew)
+	id := w.mustSend("w1", "notes", "x")
+	if _, err := w.tool("notes", "n1", inbox.OpClaim, inbox.IDArgs{ID: id}); err != nil {
+		t.Fatal(err)
+	}
+	if text := w.begins(w.asks[0]); text != asking.NoDelivery {
+		t.Errorf("claimed: %s", text)
+	}
+	if got := w.read(id); got.Session != "n1" || got.State != "read" {
+		t.Errorf("claimed: %s of %s", got.State, got.Session)
+	}
+
+	w = lineWorld(t, intoNew)
+	id = w.mustSend("w1", "notes", "x")
+	w.mark(id, "unread")
+	w.h.Advance(time.Second)
+	w.wantAsked(1, "marked unread")
+	contains(t, w.begins(w.asks[0]), "x")
+	w.ack("notes", w.asks[0].id())
+	w.want("given", id, "read")
+}
+
+// Its first prompt came in time, and was heard of only by the next warden.
+func TestAFirstPromptThatCameWithoutAWardenCounts(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, intoNew)
+	id := w.mustSend("w1", "notes", "the build is red")
+	s := w.asks[0]
+	w.comesUp(s)
+	at := w.h.Clock.Now().Add(2 * time.Second)
+	w.h.Clock.Advance(time.Minute)
+	w.restart()
+	w.h.Signal("notes", s.id(), "SessionStart", nil)
+	w.signalAt("notes", s.id(), "UserPromptSubmit", at)
+	w.signalAt("notes", s.id(), "Stop", at.Add(time.Second))
+	w.status[s.id()] = "idle"
+	w.h.Advance(61 * time.Second)
+	w.wantAsked(1, "after the start")
+	w.wantLines(1, "after the start")
+	contains(t, w.lineTaken("notes", s.id()), "the build is red")
+	w.ack("notes", s.id())
+	w.want("given", id, "read")
+}
+
+func TestAnItemOfNewSessionsAloneHasNoTurnBegunInAnother(t *testing.T) {
+	t.Parallel()
+	for set, newOnly := range map[string]bool{
+		intoNew: true,
+		intoNew + "inbox.notice.way = \"automatic\"\ninbox.notice.show_in = \"notes/1\"\n": false,
+	} {
+		w := lineWorld(t, set)
+		if d := records.DeliveryOf(w.c, "notes"); !d.Turns || d.NewOnly != newOnly {
+			t.Errorf("%s: %+v", set, d)
+		}
+	}
+}
+
+func TestAFolderWhereNoneOpensHoldsUpNoOther(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, "inbox.new_sessions = 1\ndefaults.deliver = [{way = \"automatic\", session = \"new\"}]\n")
+	w.cannot, w.never = logx.Code(errors.New("no"), "folder_not_listed"), "notes"
+	first := w.mustSend("n1", "notes", "x")
+	w.mustSend("n1", "web", "y")
+	w.h.Advance(time.Second)
+	w.wantAsked(1, "for web")
+	if w.asks[0].folder != "web" || w.why(first) != "" {
+		t.Errorf("opened in %s; the other is %s", w.asks[0].folder, w.why(first))
+	}
+}
+
+// It runs the version that opened it, whatever the service of its folder runs since.
+func TestANewSessionTakesItsLinesByItsOwnVersion(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, intoNew)
+	w.mustSend("w1", "notes", "x")
+	s := w.asks[0]
+	w.begins(s)
+	w.ack("notes", s.id())
+	w.turnEnds("notes", s.id())
+	asked := w.mustSend(s.id(), "w1", "which?")
+	w.c.Publish(facts.SetClaudeVersion(ipc.Folder("notes"), "2.1.400"))
+	w.spent = "2.1.400"
+	w.closed["notes"] = true // nor do its settings count
+	w.answers(asked, s, "red")
+	w.h.Advance(time.Minute)
+	w.wantLines(1, "its own version takes one")
+}
+
+// A Claude Code that opens no session in the background is offered none.
+func TestNewIsRefusedWhereClaudeCodeOpensNone(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, "")
+	w.lacks["background_session"] = time.Time{}
+	err := core.SettingRefused(w.c, "folder.deliver", "notes", "[]", `[{way = "automatic", session = "notes/new"}]`)
+	if err == nil || err.Error() != "item 1: the Claude Code in use opens no new session for messages" {
+		t.Errorf("%v", err)
+	}
+	w.lacks = map[string]time.Time{}
+	if err := core.SettingRefused(w.c, "inbox.notice.show_in", "", `""`, `"notes/99"`); err == nil || strings.Contains(err.Error(), "notes/new") {
+		t.Errorf("a notice in a new session: %v", err)
+	}
 }

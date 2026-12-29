@@ -265,6 +265,12 @@ func heldBy(tx *store.Tx, id string) (string, error) {
 	return "", err
 }
 
+// opensFor says whether a session is being opened for the message.
+func opensFor(tx *store.Tx, id string) (bool, error) {
+	rows, err := tables.Rows(tx)
+	return slices.ContainsFunc(rows, func(r tables.Row) bool { return r.Message == id && r.New && r.Stage == string(plan.Sent) }), err
+}
+
 // delivered is the hook's report that its text reached Claude Code: the session has
 // what it was given, until its turn ends.
 func (m *Module) delivered(call *core.Call) {

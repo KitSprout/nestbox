@@ -26,12 +26,13 @@ import (
 
 // opening is what is kept in memory of the sessions that are asked for.
 type opening struct {
-	asked bool      // one is, and not recorded yet: until then no other is
-	again time.Time // when that which could not be opened for now is tried again
+	asked bool // one is, and not recorded yet: until then no other is
+	// again is when one is tried again in a folder in which none could be opened for now.
+	again map[string]time.Time
 }
 
 // errNotDue calls an opening off: what it was for is no longer so.
-var errNotDue = errors.New("the messages do not wait for a new session any more")
+var errNotDue = logx.Code(errors.New("the messages do not wait for a new session any more"), opened.NotDue)
 
 // notNow are the reasons for which no session can be opened that pass by themselves: the
 // messages go on waiting.
@@ -91,11 +92,11 @@ func (m *Module) openFor(o plan.Opening) {
 		case errors.Is(err, errNotDue):
 		case slices.Contains(notNow, code):
 			retry, _ := m.host.Waits()
-			m.opening.again = m.c.Now().Add(retry)
+			m.opening.again[o.Folder] = m.c.Now().Add(retry)
 		default:
 			if e := m.c.Tx(func(tx *store.Tx) error { return m.notOpened(tx, o.Messages, ms(m.c.Now())) }); e != nil {
 				m.c.Log().WarnErr("inbox.open", logx.Code(e, "db_write"), "that no session could be opened for messages could not be recorded; it is tried again")
-				m.opening.again = m.c.Now().Add(asking.Retry)
+				m.opening.again[o.Folder] = m.c.Now().Add(asking.Retry)
 			}
 		}
 		m.askedFor()

@@ -260,8 +260,9 @@ func TestTheRestOfTheEnvironmentStandsInTheSessionsOwnSettingsFile(t *testing.T)
 	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	r.mu.Lock()
-	r.login = append(r.login, "LC_ALL=C.UTF-8", "PWD=/somewhere", "SHLVL=1", "TOKEN=a secret", "UNWANTED=x", "NESTBOX_ROLE=entry")
+	r.login = append(r.login, "LC_ALL=C.UTF-8", "PWD=/somewhere", "SHLVL=1", "TOKEN=a secret", "UNWANTED=x", "BY_SETTINGS=of the profile", "NESTBOX_ROLE=entry")
 	r.mu.Unlock()
+	r.userSettings(`{"env": {"BY_SETTINGS": "of the settings"}}`)
 	r.h.Restart()
 	r.writeSettings("[env]\nexclude = [\"UNWANTED\"]\n", "[[folder]]\nshort = \"alpha\"\npath = \"/p/alpha\"\n")
 	s := r.open("alpha", "")
@@ -301,7 +302,7 @@ func TestTheRestOfTheEnvironmentStandsInTheSessionsOwnSettingsFile(t *testing.T)
 		!doc.Plugins["nestbox@inline"] {
 		t.Errorf("its settings file: %s", b)
 	}
-	for _, name := range []string{"UNWANTED", "PWD", "SHLVL", "HOME", "PATH"} {
+	for _, name := range []string{"UNWANTED", "PWD", "SHLVL", "HOME", "PATH", "BY_SETTINGS"} {
 		if v, there := doc.Env[name]; there {
 			t.Errorf("its settings file has %s=%s", name, v)
 		}
@@ -312,6 +313,19 @@ func TestTheRestOfTheEnvironmentStandsInTheSessionsOwnSettingsFile(t *testing.T)
 	r.pass("it has ended", func() bool { return len(r.ended) == 1 })
 	if left, _ := os.ReadDir(lay.SessionsOpening()); len(left) != 0 {
 		t.Errorf("files left: %v", left)
+	}
+}
+
+// A settings file that cannot be written opens nothing and leaves nothing.
+func TestASessionWhoseSettingsFileCannotBeWrittenIsNotOpened(t *testing.T) {
+	t.Parallel()
+	r := newRoom(t, fakeclaude.Control{}, "alpha")
+	if err := os.MkdirAll(filepath.Join(r.h.Layout.SessionSettings("alpha", 1), "in the way"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := r.ask("alpha", "")
+	if !a.told || logx.CodeOf(a.err) != "open_failed" || len(r.calls("--bg")) != 0 || len(r.rows()) != 0 || len(r.ended) != 1 {
+		t.Errorf("%+v, rows %+v, told %+v", a, r.rows(), r.ended)
 	}
 }
 
@@ -479,8 +493,30 @@ func TestASessionArchivedInTheAppIsStopped(t *testing.T) {
 	if got := r.calls("stop"); len(got) != 1 || !slices.Equal(got[0], []string{"stop", s.ID[:8]}) {
 		t.Errorf("claude stop %q", got)
 	}
+	r.stopsWithLittle()
 	if alive(s.PID) || !alive(other.PID) {
 		t.Error("the archived one goes on, or the other one does not")
+	}
+}
+
+// stopsWithLittle checks that claude stop, which may start the supervisor, is given
+// nothing that a session of the user's must not have.
+func (r *room) stopsWithLittle() {
+	r.t.Helper()
+	n := 0
+	for _, c := range fakeclaude.Records(r.t, r.records) {
+		if len(c.Args) == 0 || c.Args[0] != "stop" {
+			continue
+		}
+		n++
+		for _, v := range c.Env {
+			if strings.HasPrefix(v, "NESTBOX_") || strings.HasPrefix(v, "FROM_PROFILE=") {
+				r.t.Errorf("claude stop is given %s", v)
+			}
+		}
+	}
+	if n == 0 {
+		r.t.Error("claude stop did not run")
 	}
 }
 
@@ -758,9 +794,11 @@ func TestEverySessionOnRecordIsStoppedWithoutAWarden(t *testing.T) {
 	}
 	defer db.Close()
 	lay := r.h.Layout
-	all := background.All{DB: db, Output: lay.SessionOutput, Settings: lay.SessionSettings, Exe: func(string) string { return "" }, Newest: lay.ClaudeExe(claudeV),
+	all := background.All{DB: db, Output: lay.SessionOutput, Settings: lay.SessionSettings, Files: lay.SessionsOpening(), Exe: func(string) string { return "" }, Newest: lay.ClaudeExe(claudeV),
 		Env: r.login, ConfigDir: lay.ConfigDir, Proc: proc.System(), UID: os.Getuid(), Clock: clock.Real()}
-	if err := background.StopAll(context.Background(), all); err != nil {
+	none := all
+	none.Files = "" // the files are of the sessions below
+	if err := background.StopAll(context.Background(), none); err != nil {
 		t.Fatalf("records of a version that opened none: %v", err)
 	}
 	d := decl.New("launch")
@@ -773,7 +811,7 @@ func TestEverySessionOnRecordIsStoppedWithoutAWarden(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := background.Running(context.Background(), db, proc.System()); n != 2 || err != nil { // of the third its process has ended
+	if n, err := background.Running(context.Background(), db, proc.System(), clock.Real().Now()); n != 2 || err != nil { // of the third its process has ended
 		t.Errorf("%d run, %v", n, err)
 	}
 	if err := background.StopAll(context.Background(), all); err != nil {
@@ -782,6 +820,7 @@ func TestEverySessionOnRecordIsStoppedWithoutAWarden(t *testing.T) {
 	if left, _ := os.ReadDir(lay.SessionsOpening()); len(left) != 0 {
 		t.Errorf("files left: %v", left)
 	}
+	r.stopsWithLittle()
 	if alive(known.PID) || alive(printed.PID) || !alive(taken.PID) || !alive(mine) {
 		t.Errorf("alive: %v %v, and of others %v %v", alive(known.PID), alive(printed.PID), alive(taken.PID), alive(mine))
 	}
@@ -935,7 +974,7 @@ func TestASessionThatIsBeingOpenedIsNotForgottenWithoutAWarden(t *testing.T) {
 		}
 	}
 	lay := r.h.Layout
-	all := background.All{DB: db, Output: lay.SessionOutput, Settings: lay.SessionSettings, Exe: func(string) string { return "" }, Newest: lay.ClaudeExe(claudeV),
+	all := background.All{DB: db, Output: lay.SessionOutput, Settings: lay.SessionSettings, Files: lay.SessionsOpening(), Exe: func(string) string { return "" }, Newest: lay.ClaudeExe(claudeV),
 		Env: r.login, ConfigDir: config, Proc: proc.System(), UID: os.Getuid(), Clock: clock.Real()}
 	began(time.Minute)
 	if err := background.StopAll(context.Background(), all); err == nil || !strings.Contains(err.Error(), "box/alpha/1") || !alive(s.PID) {

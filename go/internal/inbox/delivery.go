@@ -110,7 +110,7 @@ func (m *Module) onPrompt(s core.Signal) {
 	} else if id, own := question.Notice(prompt); own {
 		t.own, t.id = plan.KindNotice, id
 	}
-	if t.own != "" && !m.beganWith(s.Session, t.id) {
+	if t.own != "" && !m.isFirst(s.Session) {
 		m.sees(s.Session, s.Folder, able.Line, true)
 	}
 	if t.away = !hooktext.FromUserAfter(prompt, answered); !t.away {
@@ -122,12 +122,15 @@ func (m *Module) onPrompt(s core.Signal) {
 	m.follow(s.Session, s.Folder)
 }
 
-// beganWith says whether the line id is the one that opened the session, by the command
-// that did: it shows nothing of whether a session takes one.
-func (m *Module) beganWith(session, id string) (is bool) {
+// isFirst says whether the turn that begins is the first one of a session that nestbox
+// opened. Its line came with the command that opened it, and shows nothing of whether a
+// session takes one.
+func (m *Module) isFirst(session string) (is bool) {
 	_ = m.c.Tx(func(tx *store.Tx) error {
-		v, err := m.read(tx, nil)
-		is = err == nil && slices.ContainsFunc(v.rows, func(r tables.Row) bool { return r.Receiver == session && r.New && asking.ID(r.At) == id })
+		all, err := records.Sessions(m.c, tx)
+		is = slices.ContainsFunc(all, func(s records.SessionRecord) bool {
+			return s.ID == session && s.Kind == opened.Kind && len(s.Turns) <= 1
+		})
 		return err
 	})
 	return is
@@ -358,6 +361,10 @@ func (m *Module) readWith(tx *store.Tx, open map[string]claudetext.OpenSession, 
 	} else {
 		v.in.NewSessions = n.V
 	}
+	v.in.Heard = m.from
+	for _, a := range core.Opened(m.c).BeingOpened() {
+		v.in.Opening = append(v.in.Opening, parties.WithoutHost(a))
+	}
 	addresses, own := map[string]string{}, map[string]bool{}
 	for _, s := range w.Sessions {
 		if s.Address != "" {
@@ -406,7 +413,7 @@ func (m *Module) readWith(tx *store.Tx, open map[string]claudetext.OpenSession, 
 	suppose(&v.in)
 	for _, f := range w.Folders {
 		enabled, told := m.c.Facts().Enabled(f)
-		v.in.Folders[f] = plan.Folder{OtherAccount: m.c.Facts().OtherAccount(ipc.Folder(f)), Disabled: told && !enabled,
+		v.in.Folders[f] = plan.Folder{OtherAccount: m.c.Facts().OtherAccount(ipc.Folder(f)), Disabled: told && !enabled, NotBefore: m.opening.again[f],
 			SenderOnly: f == core.EntryFolder && keySenderOnly.Get(m.c.Settings())}
 	}
 	if v.notices, v.in.Notices, v.events, err = notice.Read(m.c, tx, w.Hosts, addressOf); err != nil {
@@ -483,7 +490,7 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 		return err
 	}
 	for _, s := range w.Sessions {
-		folders[s.Folder] = folders[s.Folder] || wanted[parties.WithoutHost(s.Address)]
+		folders[s.Folder] = folders[s.Folder] || wanted[parties.WithoutHost(s.Address)] || s.Kind == opened.Kind && s.Active
 	}
 	talks := map[string]records.Talk{}
 	for f, is := range folders {
@@ -532,7 +539,11 @@ func (m *Module) readSessions(tx *store.Tx, v *view, w parties.World, open map[s
 		if t := m.talks[s.ID]; t != nil {
 			p.Spoke, p.Looked, p.LookedAtEvents = t.spoke, t.notices.Looked, t.notices.LookedAtEvents
 		}
-		if wanted[address] {
+		if t := talks[s.ID]; p.Opened {
+			began := ms(p.Turn.Began)
+			p.OfUser = ms(t.Said).Equal(began) || ms(p.Spoke).Equal(began)
+		}
+		if wanted[address] || p.Opened && p.Open {
 			t := talks[s.ID]
 			p.Version, p.Signalled, p.Waits = m.versionOf(s), t.Signalled, t.Waits
 			v.in.Versions[p.Version] = plan.Version{Line: able.Of(m.c, p.Version, able.Line), Question: able.Of(m.c, p.Version, able.Question)}
@@ -627,7 +638,7 @@ func (m *Module) act(p plan.Plan) {
 	if p.NeedRecords && !m.reading && !m.again.After(now) {
 		m.readRecords()
 	}
-	if len(p.Openings) > 0 && !m.opening.asked && !m.opening.again.After(now) {
+	if len(p.Openings) > 0 && !m.opening.asked {
 		m.openNew()
 	}
 }
@@ -657,7 +668,7 @@ func (m *Module) plan(open map[string]claudetext.OpenSession) plan.Plan {
 		m.c.Log().WarnErr("inbox.plan", logx.Code(err, "db_write"), "what comes into the sessions could not be planned; it is tried again")
 		p, next = plan.Plan{}, now.Add(asking.Retry)
 	}
-	for _, t := range []time.Time{p.Look, m.again, m.from, m.opening.again} {
+	for _, t := range []time.Time{p.Look, m.again, m.from} {
 		if t.After(now) && (next.IsZero() || t.Before(next)) {
 			next = t
 		}
@@ -710,7 +721,7 @@ func (m *Module) writeLine(l plan.Line) {
 		}
 		for _, s := range v.Sessions {
 			if s.Address != "" && parties.WithoutHost(s.Address) == l.Session {
-				session, version = s.ID, m.c.Facts().ClaudeVersion(ipc.Folder(s.Folder))
+				session, version = s.ID, m.versionOf(s)
 			}
 		}
 		if l.Kind == plan.KindQuestion { // one that was lost is asked anew

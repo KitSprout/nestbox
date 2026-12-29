@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/ccsettings"
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/claudetext"
@@ -181,7 +183,11 @@ func (m *Module) openSession(r opened.Request, done func(opened.Session, error))
 	}
 	run, file, s, err := m.beginSession(r)
 	if err != nil {
-		m.c.Log().WarnErr("launch.session", logx.Code(err, codeOpenFailed), "a session could not be opened", "folder", r.Folder)
+		if code := logx.CodeOf(err); slices.Contains([]string{codeNotNow, codeNoClaude, codeDisabled, codeNotListed, opened.NotDue}, code) {
+			m.c.Log().Info("launch.session", "no session is opened for now", "folder", r.Folder, "reason", err.Error())
+		} else {
+			m.c.Log().WarnErr("launch.session", logx.Code(err, codeOpenFailed), "a session could not be opened", "folder", r.Folder)
+		}
 		done(opened.Session{}, err)
 		return
 	}
@@ -246,6 +252,7 @@ func (m *Module) beginSession(r opened.Request) (run claudecli.Background, file 
 	}
 	m.bg.own[s.Name.Address] = s
 	core.Opened(m.c).Begin(s.Name.Address, dir)
+	m.c.Notify(core.NotifySessionOpening, s.Name.Address)
 	of := ipc.Folder(r.Folder)
 	kind, name := of.Parts()
 	outside := m.outside()
@@ -319,10 +326,35 @@ func (m *Module) sessionFile(folder, dir string) (mode string, env []string, fil
 	}
 	senv, of := m.serviceFile(s, folder, dir, o)
 	env, rest := background.Environ(senv.Process)
+	// The file goes before the user's and the folder's own settings, which for a service go
+	// before what the login shell says.
+	for _, name := range m.setByUser(folder, dir) {
+		delete(rest, name)
+	}
 	if file, err = background.Settings(of, rest); err != nil {
 		return "", nil, nil, logx.Code(fmt.Errorf("the settings file could not be made: %w", err), codeOpenFailed)
 	}
 	return o.mode, env, file, nil
+}
+
+// setByUser are the variables that Claude Code's settings of the user and of the folder set.
+func (m *Module) setByUser(folder, dir string) (names []string) {
+	set, ok := m.settingsOf(folder, dir)
+	if !ok {
+		return nil
+	}
+	for _, f := range []ccsettings.File{set.User, set.Shared, set.Local} {
+		c, err := ccsettings.Read(f)
+		if err != nil {
+			continue
+		}
+		v, err := c.Get(ccsettings.Path{"env"})
+		var env map[string]json.RawMessage
+		if err == nil && v.Present && json.Unmarshal(v.Raw, &env) == nil {
+			names = append(names, slices.Collect(maps.Keys(env))...)
+		}
+	}
+	return names
 }
 
 // lookSoon arms the next look, sooner while a session is being opened; with no session

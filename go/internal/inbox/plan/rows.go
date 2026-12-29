@@ -173,6 +173,9 @@ func (p *Planner) judgeDelivery(r Row, lost map[string][]Row, taken map[string]b
 			case s != nil && s.Signalled.After(r.At):
 				ack = s.Signalled.Add(p.in.Waits.Ack)
 			}
+			if p.in.Heard.After(ack) && !(s != nil && p.gone(r.Session)) {
+				ack = p.in.Heard
+			}
 			if ack.After(p.in.Now) {
 				p.look(ack)
 				p.deliver[m.ID] = r

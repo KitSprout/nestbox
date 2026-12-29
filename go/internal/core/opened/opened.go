@@ -26,6 +26,9 @@ type Request struct {
 	Named func(tx *store.Tx, n Name, began time.Time) error
 }
 
+// NotDue is the code of the error by which who asked for a session calls its opening off.
+const NotDue = "not_due"
+
 // Kind is the word that the records of the sessions have for one that nestbox opened.
 const Kind = "background"
 
@@ -150,6 +153,19 @@ func (t *Table) Of(pid int, start time.Time, run string) (Session, bool) {
 		return Session{}, false
 	}
 	return s, true
+}
+
+// BeingOpened are the addresses of the sessions that are being opened, in no order.
+func (t *Table) BeingOpened() (out []string) {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for address := range t.opening {
+		out = append(out, address)
+	}
+	return out
 }
 
 // Opening reports whether a session is being opened, in the folder at dir where that

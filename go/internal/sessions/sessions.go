@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/hooktext"
 	"nestbox/internal/decl"
@@ -182,6 +183,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SessionBook(book{m}))
 	c.On(core.OnNotify(core.NotifySessionOpened, core.Observe, func(any) { m.readSpool(); m.judge() }))
 	c.On(core.OnNotify(core.NotifySessionGone, core.Observe, m.onSessionGone))
+	c.On(core.OnNotify(core.NotifySessionOpening, core.Observe, func(any) { m.judge() }))
 	c.At(c.Now(), core.Observe, "sessions_background", m.endUnknown)
 	c.Handle(OpList, m.list)
 	c.Handle(OpOpened, m.listOpened)
@@ -647,6 +649,11 @@ func (m *Module) judge() {
 	busy, unshown, opened := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	var next time.Time
 	timeout := keyTurnTimeout.Get(m.c.Settings())
+	for _, a := range core.Opened(m.c).BeingOpened() {
+		if parts := strings.Split(a, "/"); len(parts) == 3 {
+			opened[parts[1]] = true
+		}
+	}
 	for _, cv := range m.sessions {
 		// Until the spool is read a resume may wait there unseen.
 		if m.spoolRead {
@@ -677,7 +684,13 @@ func (m *Module) judge() {
 		b, at := m.sessionBusy(cv, now)
 		switch {
 		case cv.kind == kindBackground: // which no restart of the service touches
-			opened[cv.folder] = opened[cv.folder] || b || !m.spoolRead
+			first := cv.created.Add(coredecl.DeliveryAckWait) // it was opened for a turn, which begins until then
+			if fresh := cv.tr.Prompted().IsZero() && first.After(now); b || fresh {
+				opened[cv.folder] = true
+				if fresh && (next.IsZero() || first.Before(next)) {
+					next = first
+				}
+			}
 		case b:
 			busy[cv.folder] = true
 			unshown[cv.folder] = unshown[cv.folder] || !m.shown(cv)

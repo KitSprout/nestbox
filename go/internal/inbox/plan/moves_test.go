@@ -255,3 +255,35 @@ func TestWhenToLookAgain(t *testing.T) {
 		}
 	}
 }
+
+// Between the first prompt of a new session and the text that its hook asks for next no
+// second line goes there; and a session that shows itself late has its time for the prompt
+// from then on, or from when a new warden has read what was told meanwhile.
+func TestTheFirstMomentsOfANewSession(t *testing.T) {
+	in := world(table{"way": "automatic", "session": "git/new"})
+	set(&in, clock("10:00"))
+	in.Messages = []Message{msg("m", "", clock("11:00"))}
+	r := deliveryRow("m", "git/4", Sent, noon)
+	r.New = true
+	in.Rows = []Row{r}
+	s := session("git/4")
+	s.Opened, s.Signalled = true, noon.Add(20*time.Second)
+	in.Sessions = append(in.Sessions, s)
+
+	in.Now = noon.Add(49 * time.Second)
+	want(t, "it has shown itself", changes(New(in).Plan()), "")
+	in.Now = noon.Add(50 * time.Second)
+	want(t, "and takes no prompt", changes(New(in).Plan()), "open_failed git/4 m")
+	in.Heard = noon.Add(time.Minute)
+	want(t, "before all is heard", changes(New(in).Plan()), "")
+	at(&in, "git/4").Archived, at(&in, "git/4").Open = true, false
+	want(t, "archived all the same", changes(New(in).Plan()), "open_failed git/4 m")
+	at(&in, "git/4").Archived, at(&in, "git/4").Open, in.Heard = false, true, time.Time{}
+
+	at(&in, "git/4").Turn, at(&in, "git/4").Status = Turn{Began: noon.Add(25 * time.Second)}, StatusBusy
+	p := New(in)
+	want(t, "its prompt came", changes(p.Plan())+lines(p.Plan()), "")
+	want(t, "its hook asks", ids(p.ForLine("git/4")), "m")
+	in.Now = noon.Add(55 * time.Second)
+	want(t, "its hook never asked", lines(New(in).Plan()), "delivery git/4: m")
+}

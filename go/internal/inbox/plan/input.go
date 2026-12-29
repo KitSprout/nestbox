@@ -49,6 +49,12 @@ type Input struct {
 	// of versions: no notice begins a turn meanwhile.
 	Jobs bool
 
+	// Opening are the addresses of the new sessions that are being opened, whatever became of
+	// their messages.
+	Opening []string
+	// Heard is since when the hooks that ran while no warden did are read, as far as this
+	// one waited for them: before that no new session counts as one that did not open.
+	Heard time.Time
 	// NewSessions is how many new sessions work on their messages at a time.
 	NewSessions int
 	// WaitingAfter is how long a message waits for its session until it counts
@@ -169,6 +175,9 @@ type Folder struct {
 	// use.
 	OtherAccount bool
 	Disabled     bool // nothing starts a turn there
+	// NotBefore is when a new session can be tried there again, where the last one could not
+	// be opened for now.
+	NotBefore time.Time
 	// SenderOnly says that its sessions are given only number and senders.
 	SenderOnly bool
 }
@@ -186,6 +195,8 @@ type Session struct {
 	Stopped         time.Time // when it stopped running, where it does not
 	Opened          bool      // nestbox opened it for messages
 	Waits           bool      // its hooks told that it waits for the user
+	// OfUser says that its newest turn is one that the user began.
+	OfUser bool
 	// Awaited says that its service was started with it, so that it opens by
 	// itself; until AwaitedUntil, zero while that is not known yet.
 	Awaited bool
