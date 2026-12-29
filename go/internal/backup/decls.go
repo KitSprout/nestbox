@@ -14,12 +14,6 @@ import (
 // Name is the module's name; its tables are prefixed with it.
 const Name = "backup"
 
-// Fixed values.
-const (
-	// notSet is what status shows for a destination that is not set.
-	notSet = "not set"
-)
-
 // Settings keys.
 var (
 	keyDestination = settings.String("backup.destination", "", decl.Host,

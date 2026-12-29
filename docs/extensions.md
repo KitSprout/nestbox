@@ -25,12 +25,12 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
 
 ```json
 {
-  "interface": 1,
+  "interface": 2,
   "name": "notes",
   "version": "1.0.0",
   "brief": "keep short notes",
   "docs": "./docs/commands.md",
-  "needs": { "nestbox": "0.3.0", "platforms": ["linux", "macos"] },
+  "needs": { "nestbox": "0.5.0", "platforms": ["linux", "macos"] },
   "settings": [
     { "key": "dir", "ask": "Where to keep the notes", "type": "path", "default": "~/notes" }
   ],
@@ -48,7 +48,7 @@ An extension added from a folder runs in place: Nestbox reads its manifest at ev
 
 | Field | Meaning |
 | --- | --- |
-| `interface` | `1`, the form of this manifest |
+| `interface` | `2`, the number of the contract this manifest is written for. `1`, that of Nestbox before 0.5.0, is served too; `messages` and `inbox` run with `1` alone so far ([Interface 2](#interface-2)) |
 | `name` | the name its commands start with, unless the user installs it under another one (`--as`) |
 | `version` | its version, as `1.0.0` |
 | `brief` | what it is for, in one line |
@@ -160,7 +160,7 @@ A command without `output` prints as it likes; with `--json` the output of a que
 
 ## Messages
 
-An extension can send messages to the sessions of Nestbox's services and take messages from them. Both go through the inbox, so nothing is lost while the other side is away, and `nestbox inbox` shows what waits.
+An extension can send messages to the sessions of Nestbox's services and take messages from them. Both go through the inbox, so nothing is lost while the other side is away, and `nestbox inbox` shows what waits. **The manifest of an extension with `messages` has `"interface": 1` so far**: with 2 this version refuses it ([Interface 2](#interface-2)).
 
 ```json
 "messages": {
@@ -179,7 +179,7 @@ An extension can send messages to the sessions of Nestbox's services and take me
 One of the two is enough. `add`, `set`, `update` and `remove` of an extension with `messages` need Nestbox running; without it they change nothing and say so. In the menu the user chooses, the first three only where the manifest has `send`:
 
 - which folders it sends to; there is no default, so one has to be ticked. The entry is one of them;
-- how its messages come into the sessions there (`Message delivery`): `Manual`, the default, where they wait until they are asked for; `Next turn`, when the user next speaks there; `Automatic`, as they arrive, in a turn of their own once the session is idle; `Scheduled`, together at every 15 minutes, 30 minutes or hour (`Delivery timing`), in a turn of their own; or `Ask first`, where the session asks the user whether to bring them in. The answer is an item for the extension in those folders' delivery lists (`folder.deliver`); a folder that takes the host's list gets a copy of it first. It holds for what the extension sends to a session. What it sends to a folder alone waits in the inbox until an item names a session of that folder with `session`, and what it sends without `--to` until an item of `defaults.deliver` does. Each turn that a message starts spends usage, and the menu says where a folder's permission mode stops such a turn at a permission question (`default`) or denies the question (`dontAsk`);
+- how its messages come into the sessions there (`Message delivery`): `Manual`, the default, where they wait until they are asked for; `Next turn`, when the user next speaks there; `Automatic`, as they arrive: an idle session begins a turn with them, one at work takes them at its next step; `Scheduled`, together at every 15 minutes, 30 minutes or hour (`Delivery timing`), in a turn of their own; or `Ask first`, where the session asks the user whether to bring them in. The answer is an item for the extension in those folders' delivery lists (`folder.deliver`); a folder that takes the host's list gets a copy of it first. A way that is chosen is written to every folder; left alone, it changes no list of the folders the extension had already, `differs by folder` stands where they differ, and a folder that is ticked anew gets the way shown, `Manual` where they differ. The answer names each folder whose list was changed. It holds for what the extension sends to a session. What it sends to a folder alone waits in the inbox until an item names a session of that folder with `session`, and what it sends without `--to` until an item of `defaults.deliver` does. Each turn that a message starts spends usage, and the menu says where a folder's permission mode stops such a turn at a permission question (`default`) or denies the question (`dontAsk`);
 - how Claude takes them: as information only, the default; with words the user writes, such as "find out why and tell me"; or as requests to act on. This counts for the messages it sends with `--to` or without a receiver; a reply to a session's message, sent with `--reply-to`, always comes in as information, so that words such as "run build" do not run it again at each result. One message can be lowered to information only with `--handling data`, as an answer to someone else that should not be taken as a request; never raised above the user's choice;
 - which folders' sessions may send it messages: all, unless changed.
 
@@ -245,7 +245,7 @@ At the end of its time the program and all it started get SIGTERM, and SIGKILL a
 
 An inbox extension carries the inbox's messages to people elsewhere and brings theirs back, through a service of its own. Sessions do all their message work with the inbox's tools: they write to `person:<name>` with `inbox_send`, list whom they can write to with `inbox_targets`, read and answer a person's message as any other. The extension only relays. Without one installed none of this runs and `person:` is named nowhere. [`examples/extensions/relay`](../examples/extensions/relay) is one, with a shared folder standing in for the server.
 
-Its manifest has `inbox` beside `messages`, whose `subscribe` holds an entry of `kind` `message` (what is sent through it) and one of `kind` `reply` (a session's answer to a person); `state` is optional:
+Its manifest has `"interface": 1`, as for every extension with messages, and `inbox` beside `messages`, whose `subscribe` holds an entry of `kind` `message` (what is sent through it) and one of `kind` `reply` (a session's answer to a person); `state` is optional:
 
 ```json
 "messages": {
@@ -291,33 +291,37 @@ An extension can be given a report of the computer again and again, to send it w
 | Field | Meaning |
 | --- | --- |
 | `every` | what is proposed to the user, who can change it or turn the report off: `live`, with each reading of the usage, or a fixed interval of `5m` or longer, such as `1h` or `1d` |
-| `run` | the program and its first words, as for a command |
+| `run` | the program and its first words, as for a command; it can be left out where the service has a [channel](#what-crosses), which then takes the report |
 | `timeout` | optional: how long one run may take; two minutes without it |
 
 A **live** report comes as soon as Nestbox has read the usage, every ten minutes unless the user changed `usage.interval`, sooner when somebody asks for the usage but five minutes after the last one at the earliest, and after an hour without a reading. It has the tokens of the hour under way up to that moment; the next one has the same hour again with more, so a receiver that adds rows up counts it several times. One at an interval has only whole hours, each once.
 
 Before the extension is added, the user sees everything a report holds. Nestbox then runs the program with the report as one JSON object on standard input, in the extension's data folder and with the variables above. **Exit 0 only once the receiver has it**, over HTTP an answer of 2xx: a redirect has delivered nothing, and `curl --fail` lets it pass. After any other code, or when the time is over, Nestbox tries again after 1, 5, 15 and 60 minutes, then every hour, a live one also with each reading; nothing is queued, and the next report covers all since the last one taken. The reason you write to standard error shows in `nestbox extensions`. The program can run at the same time as a command of the extension.
 
-A report has `schema`, `kind` (`report`), `since` and `until`, `every`, `time_zone`, `host`, and four parts, each `{state, reason, rows}`:
+A report is an [envelope](#what-crosses) of the type `report`: beside `protocol`, `type` and `id` it has `since` and `until`, `every`, `time_zone`, `host`, and four parts, each `{state, reason, rows}`:
 
 | Part | Its rows | Key |
 | --- | --- | --- |
-| `logins` | whose each account is: e-mail address, organisation, plan | `login` |
-| `usage` | readings of the accounts' limits: the newest one before the period, each that differs from the one before it, and the newest | `login`, `read_at` |
+| `accounts` | whose each account is: e-mail address, organisation, plan | `account` |
+| `usage` | readings of the accounts' limits: the newest one before the period, each that differs from the one before it, and the newest | `account`, `read_at` |
 | `tokens` | the calls, the tokens and an estimate of their cost by hour, account and model | `hour`, all its rows together |
 | `folder_days` | each folder's restarts, time offline and time unobserved, by day | `folder`, `day` |
 
-[JSON](json.md#nestbox-report---json) lists the fields as an extension of interface 2 is given them. In interface 1 `accounts` is `logins`, an account's id stands in a field `login` (in `host.login` in `id`), a reading does not say its login apart, a reading of no account has `login` `null`, what is `null` there in `expires` is `unknown` here, and a `state` is `unavailable` here where it is `unknown` there, of a part and of a reading. `schema` and `kind` stand here in place of `protocol`, `type` and `id`. A reading of no account is left out in interface 2, since the account is its key; where no other is left, `usage` is `unknown` with the reason of the newest one. What a receiver has to know:
+[JSON](json.md#nestbox-report---json) lists the fields. A reading of no account is left out, since the account is its key; where no other is left, `usage` is `unknown` with the reason of the newest one.
+
+An extension of interface 1 is given another form: `accounts` is `logins`, an account's id stands in a field `login` (in `host.login` in `id`), a reading does not say its login apart, a reading of no account has `login` `null`, what is `null` in `expires` is `unknown`, and a `state` that is `unknown` is `unavailable`, of a part and of a reading. `schema` (`1`) and `kind` (`report`) stand in place of `protocol`, `type` and `id`.
+
+What a receiver has to know:
 
 - **One rule keeps it right: what a report has under a key replaces all you kept of the same `host.id` under that key.** The same report can come twice, when the computer stopped before it was noted as taken, a live report has the hour under way each time, and the user can have a period given again. An hour given again is counted from the transcripts that are still there, so a period older than about a month can come back smaller. `host.id` stays when the computer is renamed.
-- `state` is `ok`, `off` (the user turned that record off) or `unavailable` (it could not be read, `reason` says why). In the last two `rows` is empty, which does not mean that nothing was used. An hour of tokens that could not be read comes with a later report, so rows can be older than `since`.
+- `state` is `ok`, `off` (the user turned that record off) or `unknown` (it could not be read, `reason` says why). In the last two `rows` is empty, which does not mean that nothing was used. An hour of tokens that could not be read comes with a later report, so rows can be older than `since`.
 - An hour of tokens is whole once it has been over for ten minutes. The tokens are somewhat too low: what Claude Code asks beside a conversation, such as reading a page, stands in no transcript. Uncached `input` misses most. Compare computers and accounts by cost, over weeks.
 - `cost_usd` of a row of tokens is an estimate of what its calls would cost at the API's present prices, in US dollars. It is no bill, least of all for a subscription. The prices are those Claude Code keeps on that computer when the report is made, so an hour given again can come back with another cost. It is `null` when a price is not known: count such a row's tokens, and do not take its cost for nothing. A later report does not make it up; `nestbox report send <name>` gives a period again, at the prices known then. The surcharge for data kept in the US is not in it.
 - A `plan` is what Claude Code on that computer calls it, and two computers on one account can differ for a while after a change. Take the newest of each computer, and show both where they differ; `null` means that it did not say.
 - The first report covers seven days. On one busy computer that was 67 KB, and thirty days 311 KB.
 - Not in it: anything of a conversation, a folder's path, events.
 
-`nestbox report` shows what is in a report without sending anything, with `--json` in the form of interface 2. `nestbox report send <name> --since 7d` has Nestbox run the program once with that period, in the form of its interface.
+`nestbox report` shows what is in a report without sending anything, with `--json` in the form of interface 2 but for `schema` in place of `protocol`, `type` and `id`. So `nestbox report --json | NESTBOX_EXT_SET_URL=http://127.0.0.1:8765/report ./src/send.sh` tries the example by hand; the variable is its setting, which Nestbox gives it otherwise. `nestbox report send <name> --since 7d` has Nestbox run the program once with that period, in the form of its interface.
 
 ## Background service
 
@@ -331,9 +335,9 @@ A program that has to run all the time, such as one that keeps a connection open
 | --- | --- |
 | `run` | the program and its first words, as for a command |
 
-It starts with Nestbox and once the extension is added; no folder's service and no Claude Code is needed for it. The extension's data folder is its working folder, its environment is that of your login shell without the variables of `env.exclude` (one you add there reaches it once the extension is changed, or the computer starts again), it has the variables above with `NESTBOX_EXT_CALLER` set to `nestbox`, and the folder of the `nestbox` program comes first in PATH, so it can run [`nestbox api send`](#sending). Whatever its exit code, it is started again, at once and then after 10, 30, 60, 120 and 300 seconds, back to at once after 10 minutes of running; a program with nothing to do waits rather than ends. Saving `nestbox extensions set <name>` restarts it, an update stops it before its data is copied and starts the new version after (one that cannot be stopped keeps the version in use), and removing the extension or uninstalling Nestbox stops it. It runs on while Nestbox updates its background process, and stops for some seconds when Nestbox updates the process that runs the services. On macOS a connection to another computer of the local network may need the user's permission.
+It starts with Nestbox and once the extension is added; no folder's service and no Claude Code is needed for it. The extension's data folder is its working folder, its environment is that of your login shell without the variables of `env.exclude` (one you add there reaches it once the extension is changed, or the computer starts again), it has the variables above with `NESTBOX_EXT_CALLER` set to `nestbox`, and the folder of the `nestbox` program comes first in PATH, so it can run [`nestbox api send`](#sending). Whatever its exit code, it is started again, at once and then after 10, 30, 60, 120 and 300 seconds, back to at once after 10 minutes of running; a program with nothing to do waits rather than ends. Saving `nestbox extensions set <name>` restarts it, but for one with a [channel](#what-crosses), which is told of the change there; an update stops it before its data is copied and starts the new version after (one that cannot be stopped keeps the version in use), and removing the extension or uninstalling Nestbox stops it. It runs on while Nestbox updates its background process, and stops for some seconds when Nestbox updates the process that runs the services. On macOS a connection to another computer of the local network may need the user's permission.
 
-When it is added the user sees: `A background service runs all the time and starts with nestbox.` An update that brings one asks the same, and so do `nestbox extensions update <name>` and `nestbox extensions set <name>` for one that the folder of an extension added from a folder gains later; until the user allows it there, it does not run. `nestbox extensions` shows it in the column SERVICE: `running`, `starting` (with what it waits for in the column REASON: your login shell's environment, or the extension's preparation, as when its program is not found; Nestbox looks again every 30 seconds, and reads your login shell again for it after a while, at the latest every 5 minutes), `restarting` between a run that ended and the next, `off` when the user turned it off with `nestbox extensions set <name>`, which keeps it stopped until it is turned on again, or `held` while it waits to be allowed, with the state `problem` saying so. Write a line when its state changes, such as `connected to example.com`; `nestbox extensions -v` shows since when it runs and its last 5 lines (of standard error, or of standard output when it wrote nothing there), or, once it has ended, when and with which exit code and the last lines it printed, kept across a restart of the computer. After 3 ends in a row within 10 minutes of their start the extension's state is `problem`, with the last line as the reason (or that its program could not be started), until a run lasts 10 minutes or the extension is changed, as by `nestbox extensions set <name>` or an update. What each run that ended by itself printed is kept in `logs/services/extension/<name>/service.log` in Nestbox's data location, at most its last 256 KB of each output, and deleted with the other logs (`limits.log_retention`, `limits.log_total_mb`); so print no secret. `nestbox status -v` shows each background service with its state, how often it was started again, its memory and the size of its log. Changes in the folder of an extension added from a folder take effect at its next start, not at once.
+When it is added the user sees: `A background service runs all the time and starts with nestbox.` An update that brings one asks the same, and so do `nestbox extensions update <name>` and `nestbox extensions set <name>` for one that the folder of an extension added from a folder gains later; until the user allows it there, it does not run. `nestbox extensions` shows it in the column SERVICE: `running`, `starting` (with what it waits for in the column REASON: your login shell's environment, or the extension's preparation, as when its program is not found; Nestbox looks again every 30 seconds, and reads your login shell again for it after a while, at the latest every 5 minutes), `exited` once a run ended by itself and `backoff` while it waits for its next start, with how it ended in the column REASON, `stopped` while an update has it stopped, `off` when the user turned it off with `nestbox extensions set <name>` or refused it, which keeps it stopped until it is turned on again, or `held` while it waits to be allowed. Write a line when its state changes, such as `connected to example.com`; `nestbox extensions -v` shows since when it runs and its last 5 lines (of standard error, or of standard output when it wrote nothing there), or, once it has ended, when and with which exit code and the last lines it printed, kept across a restart of the computer. After 3 ends in a row within 10 minutes of their start the extension's state is `problem`, with the last line as the reason (or that its program could not be started), until a run lasts 10 minutes or the extension is changed, as by `nestbox extensions set <name>` or an update. What each run that ended by itself printed is kept in `logs/services/extension/<name>/service.log` in Nestbox's data location, at most its last 256 KB of each output, and deleted with the other logs (`limits.log_retention`, `limits.log_total_mb`); so print no secret. `nestbox status -v` shows each background service with its state, how often it was started again, its memory and the size of its log. Changes in the folder of an extension added from a folder take effect at its next start, not at once.
 
 ## Publishing
 
@@ -387,9 +391,9 @@ An extension's data folder is not in Nestbox's backups. `nestbox uninstall` keep
 
 ## Interface 2
 
-The number in `interface` is that of the whole contract: the manifest, and what Nestbox and the extension exchange. This version serves 1, which the sections above describe, and 2. Within a number the contract only grows, so an extension goes on working when Nestbox is updated.
+The number in `interface` is that of the whole contract: the manifest, and what Nestbox and the extension exchange. This version serves 1 and 2. The sections above hold for both, but for [Messages](#messages) and [Inbox extensions](#inbox-extensions), which are of 1. Within a number the contract only grows, so an extension goes on working when Nestbox is updated.
 
-Of an extension of interface 2 this version runs the commands, with their settings and their environment, and gives it the `report` where that has a `run`. One that asks for any other capability is refused by `nestbox extensions check` and `add` with a line that names it, unless the manifest has it in `optional`. One that runs in place and is changed so has the state `problem` with that line: none of its programs is started then, `nestbox api send` is refused, while `config`, `targets` and `progress` are answered (not the last two where `optional` has it pass over `inbox`), and what is sent to it waits in the inbox. A background service that is running from before is stopped with the next `nestbox extensions update <name>` or `set <name>`, or when Nestbox starts again. The same holds for a manifest of interface 2 that is wrong. Where `optional` has it pass over `messages`, `nestbox api send` is refused and what is sent to it waits in the same way.
+Of an extension of interface 2 this version runs the commands, with their settings and their environment, the `service`, with a channel or without, the `health` check and the `page`, and gives it the `report`. One that asks for `messages`, `inbox` or `fetch` is refused by `nestbox extensions check` and `add` with a line that names it, unless the manifest has it in `optional`. One that runs in place and is changed so has the state `problem` with that line: none of its programs is started then, `nestbox api send` is refused, while `config`, `targets` and `progress` are answered (not the last two where `optional` has it pass over `inbox`), and what is sent to it waits in the inbox. A background service that is running from before is stopped with the next `nestbox extensions update <name>` or `set <name>`, or when Nestbox starts again. The same holds for a manifest of interface 2 that is wrong. Where `optional` has it pass over `messages`, `nestbox api send` is refused and what is sent to it waits in the same way.
 
 ### What is different from interface 1
 
@@ -770,7 +774,7 @@ The codes an entry of the kind `event` can name; [events.md](events.md) says wha
 
 ### What crosses
 
-This part is the contract, so that an extension can be written against it. Of what crosses this version of Nestbox hands over the `report` to a program, and answers `nestbox api config`, `targets`, `progress` and `ack`; the rest is not there yet. `nestbox api send` takes the options of interface 1 still, `nestbox api progress` those too ([Messages](#messages)). The targets that an extension of interface 2 registers are kept, and sessions see them once this Nestbox runs its `inbox`.
+This part is the contract, so that an extension can be written against it. Of what crosses this version of Nestbox hands over the `report`, to a program or on the channel of a service, answers `config`, `targets`, `progress` and `ack`, and takes `health` and `page` on a channel; the rest is not there yet. `nestbox api send` takes the options of interface 1 still, `nestbox api progress` those too ([Messages](#messages)). The targets that an extension of interface 2 registers are kept, and sessions see them once this Nestbox runs its `inbox`.
 
 Everything that crosses between Nestbox and an extension of interface 2 is an envelope: one JSON object in UTF-8 with these three fields and those of its type beside them.
 
@@ -826,13 +830,15 @@ A form is the same whatever carries it. There are three ways:
 
 <!-- end: exit codes of a program -->
 
-**The channel of a service.** The service has `"channel": "stdio"`: Nestbox writes envelopes on its standard input and reads its own on standard output, one to a line; what it writes on standard error is its log. A line that the program writes has at most 1,048,576 bytes; one that it reads can be longer, as a report can be. Write each line out at once (flush it).
+**The channel of a service.** The service has `"channel": "stdio"`: Nestbox writes envelopes on its standard input and reads its own on standard output, one to a line; what it writes on standard error is its log. A line that the program writes has at most 1,048,576 bytes; one that it reads can be longer, up to 4 MiB, as a report can be. Write each line out at once (flush it).
 
-- Nestbox writes `hello` first, with `window`, how many items the program may have at once. The program answers with a `hello` of the same `id` within 30 seconds, and nothing else is exchanged before. Take a `hello` at any line: it comes again when Nestbox's background process has started anew, and the items that were not acknowledged come again after it.
+- Nestbox writes `hello` first, with `window`, how many items the program may have at once. The program answers with a `hello` of the same `id` within 30 seconds, and nothing else is exchanged before. Take a `hello` at any line: it comes again when Nestbox's background process has started anew, and the items that were not acknowledged come again after it. A program that does not answer in time makes the state of the extension `problem`, and is asked again with the same `id` after 1, 5, 15 and 60 minutes, then every hour; an answer that comes late opens the channel all the same.
+- After each `hello` write how the extension stands, as `health`, and, for a `page` without a `url`, where the page is, as `page`; write them again when they change. Neither is answered. What a run said counts while that runs: with the state `problem` in `health` the extension's state is `problem`, with the `message` as the reason, and nothing is held up by it.
 - Items can be acknowledged in any order. After a `later` nothing new comes until that item was taken.
 - Requests can be written at any time; an answer has the request's `id`, and answers need not come in order. Write a request again whose answer was lost, with the same `id`; a `source_msg_id` keeps a `send` from counting twice.
-- A changed choice of the user's comes as the `notice` `config_changed`; the program is not restarted for it.
-- The `notice` `stopping` says that the program is about to be stopped: finish what is under way and end.
+- A changed choice of the user's comes as the `notice` `config_changed`, and so do the targets once they are registered; the program is not restarted for it. The notice comes with the same configuration when the user gave a secret setting a new value: read its file again. The variables of the program can be older than the configuration, also after the program ended and was started again, so go by `hello` and this notice.
+- The `notice` `stopping` says that the program is about to be stopped: finish what is under way and end. It comes where Nestbox knows of the stop before, as for an update or a removal of the extension; the program is sent SIGINT in every case.
+- A `report` waits until the channel is open. While the user keeps the service off, the program that `run` in `report` names is given it, and without one it waits.
 - A line that is no envelope, such as a stray print, is answered with an `answer` without an `id`, or with it where it could be read, and goes to the service's log; the channel stays open. So print nothing else on standard output.
 - Read your input all the time: a program that does not read holds itself up.
 
@@ -850,6 +856,12 @@ Each extension has a credential of its own, which Nestbox makes when it is added
 | 3 | refused with any other error |
 
 <!-- end: exit codes of nestbox api -->
+
+### Health check and page
+
+An extension without a channel can say how it stands by a program, `health`. It prints one JSON object, such as `{"state": "problem", "message": "signed out"}`, and ends. The user chooses when it runs: when somebody looks, that is with `nestbox extensions`, `nestbox status` or the tool `status_show`, at most once a minute; or at an interval of at least a minute, also while nobody looks, which then shows the last answer. `nestbox extensions` waits at most 5 seconds for it and then shows the last answer, while the check goes on; `nestbox extensions -v` shows every answer with its time. One that does not answer within its `timeout` is ended, and the extension's state is `problem` with the reason `no answer`. A change of the extension has it run anew.
+
+`page` gives the extension the command `nestbox <name> open`, for a person at a terminal: it prints the address of the page and opens it in the browser. The address is the `url` of the manifest with the settings filled in, or without one what the service said last. It is `http://` or `https://`, without a name or a password in it. One that is not of this computer is printed and not opened.
 
 ### Items
 

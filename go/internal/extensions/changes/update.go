@@ -89,7 +89,7 @@ func (m *Module) statedUpdate(r change.PlanRequest, l *looked) (change.Plan, err
 		return change.Plan{}, refuse("%v", err)
 	}
 	was0, y := x.With(l.m, first), x.With(l.m, next)
-	before, after := was0.ChoiceRows(), y.ChoiceRows()
+	before, after := extension.ChoiceRows(was0), extension.ChoiceRows(y)
 	d := details{From: now.Revision, Manifest: digest(l.text), Look: l.token, Copy: l.copy, Version: l.version, Was: l.was, At: &l.source,
 		Before: kept(open(now.Record, l.m)), After: kept(open(next, l.m)), Secrets: c.Secrets, Edited: l.text != now.Manifest, What: l.what,
 		Setup: len(l.m.Environment) > 0 && l.what != goesBack}
@@ -360,6 +360,7 @@ func (m *Module) goOn(a *change.Applying, name string, d details) {
 				fail(err)
 				return
 			}
+			m.book.Renewed(name)
 			m.finish(a, name, d)
 		})
 	}

@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/extensions"
+	"nestbox/internal/inbox"
 	"nestbox/internal/ipc"
 	"nestbox/internal/launch"
 	"nestbox/internal/layout"
@@ -42,6 +43,7 @@ func newReach(t *testing.T, s *starts, host, folderKeys string, folders ...strin
 	own := []core.Module{s, launch.New(launch.WithLoginShell(func(context.Context, string) ([]string, error) { s.reads++; return s.env, nil })),
 		online.New(online.WithProbe(func(context.Context, string) error { return nil })), extensions.New(),
 		changes.New(changes.WithManagedDir(filepath.Join(t.TempDir(), "none")))}
+	own = append(own, s.more...)
 	mods := slices.Clone(own)
 	for _, m := range modules() {
 		if !slices.ContainsFunc(own, func(o core.Module) bool { return o.Name() == m.Name() }) {
@@ -88,7 +90,7 @@ func when(p change.Proposed) string {
 
 // another is a value that the key takes and does not have, "" where there is none.
 func (s *starts) another(k decl.Key) string {
-	try := []string{"true", "false", "auto", "off", "on", "next_turn", "count", "once", "idle", "now", "folder", "data", "plan", "worktree", "newname", "05:15", "7", "3m", "7h", "900h", "/backups"}
+	try := []string{"true", "false", "auto", "off", "on", "next_turn", "count", "once", `{at = "18:00"}`, "idle", "now", "folder", "data", "plan", "worktree", "newname", "05:15", "7", "3m", "7h", "900h", "/backups"}
 	if text := values.Text(k, s.c.Settings(), "web"); strings.HasPrefix(text, "[") {
 		try = []string{`["GH_TOKEN"]`, `["--verbose"]`, `[5]`, `["messages"]`, `[{from = "web", to = "docs"}]`, "[]"}
 	}
@@ -499,5 +501,38 @@ func TestLookingWhatAChangeReachesTouchesNothing(t *testing.T) {
 	s.asked(changes.KindMany, several("defaults.capacity", "7", "protect.files", "false"))
 	if now := files(); now != was || s.reads != reads || len(s.Keeper.Sent(ipc.TypeSetState)) != sent {
 		t.Errorf("it touched something; reads %d, were %d; files:\n%s\nwere:\n%s", s.reads, reads, now, was)
+	}
+}
+
+// What the ways of a notice need is looked at as it is after the change, whatever is in it,
+// and what they cost is said before the yes.
+func TestAWayOfANoticeStandsOnlyWithWhatItNeeds(t *testing.T) {
+	s := newReach(t, &starts{more: []core.Module{inbox.New()}}, "[inbox.notice]\nway = \"automatic\"\nshow_in = \"entry/1\"\n", "", "docs", "web")
+	set := func(key, value string) map[string]any {
+		return map[string]any{"key": "inbox.notice." + key, "value": value}
+	}
+	out := func(key string) map[string]any { return map[string]any{"key": "inbox.notice." + key, "remove": true} }
+	for name, c := range map[string]struct {
+		changes []map[string]any
+		says    string // "" where it can be made
+	}{
+		"both ways with a time":        {[]map[string]any{set("way", `["automatic", "scheduled"]`), set("timing", `{at = "18:00"}`)}, ""},
+		"off, and its session out":     {[]map[string]any{set("way", "off"), out("show_in")}, ""},
+		"without a time":               {[]map[string]any{set("way", "scheduled"), set("repeat", "once")}, "inbox.notice.way scheduled needs what is not set: inbox.notice.timing says when"},
+		"its session out":              {[]map[string]any{set("way", `["next_turn", "automatic"]`), out("show_in")}, "inbox.notice.show_in names the session"},
+		"its session out, by the time": {[]map[string]any{set("timing", `{at = "18:00"}`), out("show_in")}, "inbox.notice.show_in names the session"},
+	} {
+		raw, _ := json.Marshal(map[string]any{"changes": c.changes})
+		r := s.Tool("entry", "cse_e", coredecl.ToolPropose, change.ProposeArgs{Kind: changes.KindMany, Content: raw})
+		if r.OK != (c.says == "") || !r.OK && (!strings.Contains(r.Error.Message, c.says) || strings.Contains(r.Error.Message, "Inbox.")) {
+			t.Errorf("%s: %+v", name, r.Error)
+		}
+	}
+	if p := s.asked(changes.KindSetting, set("way", `["next_turn", "automatic"]`)); !strings.Contains(strings.Join(strings.Fields(p.Statement), " "), "each one spends usage and reads that session's whole context") {
+		t.Errorf("the question does not name the cost: %s", p.Statement)
+	}
+	raw, _ := json.Marshal(out("show_in"))
+	if r := s.Tool("entry", "cse_e", coredecl.ToolPropose, change.ProposeArgs{Kind: changes.KindSetting, Content: raw}); r.OK {
+		t.Error("its session is taken out by itself")
 	}
 }

@@ -545,7 +545,7 @@ func fromMillis(ms int64) *time.Time {
 	return &t
 }
 
-// entry is the login as status shows it.
+// entry is the login by itself, without whose it is.
 func (m *Module) entry() Entry {
 	e := Entry{State: m.state, Expires: Window{Earlier: windowText(m.auth.Earlier), Later: windowText(m.auth.Later)},
 		Source: "claude auth status", AccountChanged: m.changed}
@@ -557,7 +557,9 @@ func (m *Module) entry() Entry {
 }
 
 func (m *Module) statusPart(b *statusdoc.Builder) {
-	b.HostAt("logins", []Entry{m.entry()}, "claude auth status", m.observedAt)
+	in := m.shown()
+	b.HostAt("logins", []map[string]any{{"state": in.State, "expires": in.Expires, "login": in.Login, "account": in.Account,
+		"account_changed": in.AccountChanged}}, in.Source, m.observedAt)
 	for _, folder := range m.c.Facts().Folders() {
 		b.Folder(folder, "other_account", m.c.Facts().OtherAccount(ipc.Folder(folder)), Name)
 	}

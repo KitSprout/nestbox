@@ -1,5 +1,5 @@
 {
-  "interface": 1,
+  "interface": 2,
   "name": "sample",
   "version": "1.0.0",
   "brief": "keep dated entries",
@@ -9,7 +9,7 @@
     { "name": "pip", "needs": ["python3"], "setup": ["sh", "-c", "test -d .venv || python3 -m venv .venv; .venv/bin/python -m pip install --cache-dir \"$XDG_CACHE_HOME/pip\" -r requirements.txt"], "path": [".venv/bin"] }
   ],
   "needs": {
-    "nestbox": "0.3.0",
+    "nestbox": "0.5.0",
     "platforms": ["linux", "macos"]
   },
   "x-author": "Your Name <you@example.com>",

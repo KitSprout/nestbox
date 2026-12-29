@@ -58,7 +58,7 @@ func TestWhatIsLackingIsSaidOnce(t *testing.T) {
 func TestAnInstallTakesNoVersionThatLacksWhatIsNeeded(t *testing.T) {
 	t.Parallel()
 	v := mustVersion(t, "2.1.347")
-	exe := program(t, claudetext.KeepEnvironment, claudetext.ConsentKey)
+	exe := program(t, claudetext.KeepEnvironment, claudetext.ConsentKey, claudetext.HostPointer)
 	for name, c := range map[string]struct {
 		ctl   fakeControl
 		needs []Need

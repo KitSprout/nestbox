@@ -180,7 +180,7 @@ func (k *keeper) newWardenEnded(err error) {
 	s := k.sw.now
 	k.sw.wait.clear()
 	switch {
-	case s.hello && k.up.askedEnd:
+	case s.hello && k.warden.askedEnd:
 		s.log.Info("warden.asked_end", "The warden ended by its own request; it starts again at once.")
 		k.launchNewWarden()
 	case s.hello:
@@ -263,12 +263,12 @@ func (k *keeper) keepsAnswering() {
 
 // awaitHealth bounds the wait for the health request that ends the trial.
 func (k *keeper) awaitHealth() {
-	left := scaled(stabilityWait(k.sw.now.j)+keeperTrialHealthWithin, k.cfg.TimerScale)
+	left := scaled(stabilityWait(k.sw.now.j)+newKeeperHealthWithin, k.cfg.TimerScale)
 	if !k.healthFrom.IsZero() {
 		left -= k.clk.Now().Sub(k.healthFrom)
 	}
 	k.sw.wait.set(k.clk, max(left, 0), func() {
-		k.startFailed(fmt.Errorf("the warden asked for no health within %s of the end of the trial", spanText(keeperTrialHealthWithin)))
+		k.startFailed(fmt.Errorf("the warden asked for no health within %s of the end of the trial", spanText(newKeeperHealthWithin)))
 	})
 }
 

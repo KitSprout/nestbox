@@ -107,8 +107,8 @@ func (r *rolling) wantReturned(stage, code string, bad bool) *switchlog.Journal 
 	if resolved(r.t, r.layout.Bin()) != ownExe(r.t) || len(r.execs) != 0 {
 		r.t.Error("bin/nestbox or the keeper has changed")
 	}
-	if got := badOf(readState(r.t, r.layout)); slices.Contains(got, switchTo) != bad {
-		r.t.Errorf("listed bad: %v, want %v", got, bad)
+	if j.Result.AgainstVersion() != bad {
+		r.t.Errorf("it says that the version does not run here: %v, want %v", !bad, bad)
 	}
 	return j
 }
@@ -504,7 +504,7 @@ func TestAnotherSwitchTakesThePlaceOfOneThatWaits(t *testing.T) {
 		r := startRolling(t, l)
 		r.toServices(byItself)
 		r.mustSwitch(next(askedFor))
-		j := r.wantReturned(switchlog.StageWarden, switchlog.CodeStartFailed, false)
+		j := r.wantReturned(switchlog.StageWarden, switchlog.CodeStartFailed, true)
 		if j.To != newer || j.From != harnessVersion || fw.starts(t) != 1 {
 			t.Errorf("the switch that failed: %+v", j)
 		}
@@ -705,7 +705,7 @@ func TestTheTrialOfANewKeeperInItsStart(t *testing.T) {
 			t.Error("a second word on the first service counts")
 		}
 		h.waitWaiters(3, "the health, its watch, the warden's desired state")
-		h.clk.Advance(trialOfUpdate + keeperTrialHealthWithin)
+		h.clk.Advance(trialOfUpdate + newKeeperHealthWithin)
 		failed(t, h, execs, "the warden asked for no health within 5m of the end of the trial")
 	})
 	t.Run("the warden ends", func(t *testing.T) {

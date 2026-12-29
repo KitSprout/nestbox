@@ -28,7 +28,7 @@ func TestTheVersionsOfAnExtensionAreSweptToo(t *testing.T) {
 		Nestbox: []nestbox.Option{nestbox.WithoutKeys()}}))
 	folder := h.Layout.ExtensionVersion("notes", "")
 	fill := func() {
-		for _, v := range []string{"1.0.0", "1.1.0", "1.2.0", "1.3.0", ".before-1.3.0"} {
+		for _, v := range []string{"1.0.0", "1.1.0", "1.2.0", "1.3.0", ".before-1.3.0", "my-notes"} {
 			if err := os.MkdirAll(filepath.Join(folder, v), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -45,7 +45,7 @@ func TestTheVersionsOfAnExtensionAreSweptToo(t *testing.T) {
 	}
 	want := func(when string, versions ...string) {
 		t.Helper()
-		if got := left(); !slices.Equal(got, append([]string{".before-1.3.0"}, versions...)) {
+		if got := left(); !slices.Equal(got, append(append([]string{".before-1.3.0"}, versions...), "my-notes")) {
 			t.Errorf("%s: %v, want %v", when, got, versions)
 		}
 	}

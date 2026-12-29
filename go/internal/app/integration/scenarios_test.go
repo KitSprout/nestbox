@@ -48,7 +48,7 @@ func TestTheSystemServiceStartsTheWardenAndStatusAnswersInTextJSONAndTheStatusFi
 	if got, want := keys(file), keys(whole); !slices.Equal(got, want) {
 		t.Errorf("the status file has %q, the answer %q", got, want)
 	}
-	for _, k := range []string{"schema", "host", "nestbox_version", "zone"} {
+	for _, k := range []string{"schema", "host", "zone"} {
 		if file[k] != whole[k] || whole[k] == nil {
 			t.Errorf("%s: the status file says %v, the answer %v", k, file[k], whole[k])
 		}
@@ -147,8 +147,9 @@ func TestAHookEventWithNoWardenIsSpooledAndReachesTheWardenOnceItIsUp(t *testing
 	}
 }
 
-// The tool process lists nestbox's tools by the service's role, the change
-// tools only in the entry and the rest alike; started outside any
+// The tool process lists nestbox's tools by the service's role, the one that
+// proposes changes only in the entry and the rest alike, those that answer a
+// session's own change among them; started outside any
 // session of a service it relays a call and answers with the warden's
 // refusal and where it can be done; with no warden it answers why.
 func TestTheToolProcessListsToolsByRoleAndAnswersEveryCallWithAReason(t *testing.T) {
@@ -159,16 +160,18 @@ func TestTheToolProcessListsToolsByRoleAndAnswersEveryCallWithAReason(t *testing
 
 	entry := toolNames(t, m.toolSession("entry", list)[1])
 	folder := toolNames(t, m.toolSession("folder", list)[1])
-	change := []string{"changes_confirm", "changes_propose", "changes_reject"}
-	for _, n := range change {
-		if !slices.Contains(entry, n) || slices.Contains(folder, n) {
-			t.Errorf("%s: in the entry %v, in a folder %v; want the entry only", n, slices.Contains(entry, n),
-				slices.Contains(folder, n))
-		}
+	const propose = "changes_propose"
+	if !slices.Contains(entry, propose) || slices.Contains(folder, propose) {
+		t.Errorf("%s: in the entry %v, in a folder %v; want the entry only", propose, slices.Contains(entry, propose), slices.Contains(folder, propose))
 	}
-	rest := slices.DeleteFunc(slices.Clone(entry), func(n string) bool { return slices.Contains(change, n) })
-	if !slices.Equal(rest, folder) || !slices.Contains(folder, "status_show") {
-		t.Errorf("the entry's other tools %v, a folder's %v; want the same, status_show among them", rest, folder)
+	rest := slices.DeleteFunc(slices.Clone(entry), func(n string) bool { return n == propose })
+	if !slices.Equal(rest, folder) {
+		t.Errorf("the entry's other tools %v, a folder's %v; want the same", rest, folder)
+	}
+	for _, n := range []string{"status_show", "changes_confirm", "changes_reject"} {
+		if !slices.Contains(folder, n) {
+			t.Errorf("a folder has no %s: %v", n, folder)
+		}
 	}
 
 	// No data location yet: the call is answered, not failed.

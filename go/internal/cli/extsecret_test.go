@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,7 +92,32 @@ func TestASecretSettingIsNeverShownAndKeptApart(t *testing.T) {
 	}
 }
 
-func TestInstallStopsWhenAnExtensionHasTheNameOfOneOfItsCommands(t *testing.T) {
+func TestInstallTakesAVersion(t *testing.T) {
+	env := demo(t, nil)
+	env.Decls = append(env.Decls, installDecl())
+	var asked []string
+	env.Setup = func(_ string, o console.SetupOptions) (int, string, error) {
+		asked = append(asked, o.Version)
+		return 0, "done", nil
+	}
+	for _, args := range [][]string{{"install"}, {"install", "--version", "1.2.3"}} {
+		if code, _, errOut := runDemo(env, args...); code != 0 || errOut != "" {
+			t.Errorf("%q: %d %q", args, code, errOut)
+		}
+	}
+	for _, v := range []string{"", "1.2", "v1.2.3", "latest"} {
+		if code, _, errOut := runDemo(env, "install", "--version", v); code != 2 || !strings.Contains(errOut, "--version needs a version, such as 0.5.0") {
+			t.Errorf("%q: %d %q", v, code, errOut)
+		}
+	}
+	if !slices.Equal(asked, []string{"", "1.2.3"}) {
+		t.Errorf("asked was for %q", asked)
+	}
+}
+
+// An extension with the name of a command does not stop an install, which itself names
+// what will rest.
+func TestInstallGoesOnBesideAnExtensionWithTheNameOfACommand(t *testing.T) {
 	env := demo(t, nil)
 	env.Decls = append(env.Decls, installDecl())
 	ran := false
@@ -102,15 +128,7 @@ func TestInstallStopsWhenAnExtensionHasTheNameOfOneOfItsCommands(t *testing.T) {
 	if err := coretest.SaveExtension(env.Layout, "status", extension.Record{}); err != nil {
 		t.Fatal(err)
 	}
-	code, _, errOut := runDemo(env, "install")
-	if code != 1 || ran || errOut != "error: nestbox 0.3.0 has a command of its own named status, which an installed extension is named; "+
-		"run 'nestbox extensions remove status', then add it again with --as <name>, before installing it\n" {
+	if code, _, errOut := runDemo(env, "install"); code != 0 || !ran || errOut != "" {
 		t.Errorf("install: %d %v %q", code, ran, errOut)
-	}
-	if err := coretest.RemoveExtension(env.Layout, "status"); err != nil {
-		t.Fatal(err)
-	}
-	if code, _, _ := runDemo(env, "install"); code != 0 || !ran {
-		t.Errorf("install without a clash: %d %v", code, ran)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/purging"
 	"nestbox/internal/switchlog"
 )
@@ -201,7 +202,7 @@ func TestAPurgeBesideALinkedDatabaseThatFailsIsFinishedByTheNextOne(t *testing.T
 			if err == nil || !strings.HasSuffix(err.Error(), "; run 'nestbox uninstall --purge' to finish it") || strings.Contains(out, "is deleted.") {
 				t.Errorf("%s, %s: %v\n%s", at, name, err, out)
 			}
-			if !fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) || !fileThere(m.lay.Shortcut()) {
+			if !fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) || !entryplace.FileThere(m.lay.Shortcut()) {
 				t.Errorf("%s, %s: the records, the program or its link are out of reach", at, name)
 			}
 			_ = os.Chmod(stuck, 0o700)

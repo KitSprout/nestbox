@@ -32,12 +32,10 @@ type serviceForm struct {
 }
 
 type extensionsForm struct {
-	Services []serviceForm `json:"services" doc:"a row for each extension with a background service"`
-}
-
-// serviceList is the value of a host's field that has the rows of services.
-type serviceList struct {
-	Services []map[string]any `json:"services"`
+	Problem     []string      `json:"problem" doc:"the names of those that do not work as they should, as nestbox extensions says; null before they were looked at" is:"list of text or null"`
+	LateReports []string      `json:"late_reports" doc:"the names of those that did not get their report in time" is:"list of text or null"`
+	Services    []serviceForm `json:"services" doc:"a row for each extension with a background service" is:"list or null"`
+	NotRead     []string      `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 }
 
 // serviceRows puts a row for each service whose kind has a field of the host into
@@ -55,21 +53,22 @@ func serviceRows(c core.Core, host *section, given map[ipc.Service]statusdoc.Fie
 		if field == "" {
 			continue
 		}
-		row := &section{prefix: "host." + field + "." + rowsField + "." + of.Name, fields: map[string]any{}, doc: host.doc}
-		for name, v := range given[of] {
-			row.set(name, v.Value, v.Source, v.At)
-		}
+		row := host.doc.section(field + "." + rowsField + "." + of.Name + ".")
+		row.take(given[of])
 		serviceDefaults(c, row, of, now)
 		rows[field] = append(rows[field], row.fields)
 	}
 	for field, of := range rows {
-		host.put(field, serviceList{of}, sourceKeeper, now)
+		if v, given := obj(host.fields[field])[rowsField]; given && v == nil {
+			continue // its module says that they could not be read
+		}
+		host.set(field+"."+rowsField, statusdoc.Value{Value: of, Source: sourceKeeper, At: now})
 	}
 }
 
 // serviceDefaults fills the fields of a service's row that the core knows.
 func serviceDefaults(c core.Core, s *section, of ipc.Service, now time.Time) {
-	state, reason, since := serviceState(c, of)
+	state, reason, since := core.ServiceState(c, of)
 	s.put("name", of.Name, sourceKeeper, now)
 	s.put("state", state, sourceKeeper, now)
 	s.put("reason", orNil(reason), sourceKeeper, now)
@@ -90,35 +89,6 @@ func orNil(s string) any {
 	return s
 }
 
-// serviceState is how a service stands, in the words all kinds share, why, and since
-// when.
-func serviceState(c core.Core, of ipc.Service) (state, reason string, since time.Time) {
-	p, reported := c.Servers().StateOf(of)
-	holds := c.Services().Holds(of)
-	switch {
-	case reported && (p.State == ipc.StateRunning || p.State == ipc.StateStarting):
-		return p.State, "", p.Since
-	case !reported && c.Facts().Keeper().Version == "":
-		return StateUnknown, "", time.Time{} // the keeper has not said yet what runs
-	case len(holds) > 0:
-		for _, h := range holds {
-			if h.Reason == ipc.HoldOff {
-				return ipc.HoldOff, "", h.Since
-			}
-		}
-		return ipc.StateHeld, holds[0].Reason, holds[0].Since
-	case c.Facts().WaitsFor(of) != "":
-		return ipc.StateStarting, c.Facts().WaitsFor(of), time.Time{}
-	case !reported, p.State == ipc.StateHeld:
-		// Held by no hold of a module: its turn to start comes, as after an update,
-		// when one service starts first.
-		return ipc.StateStarting, "", time.Time{}
-	case p.State == ipc.StateExited || p.State == ipc.StateBackoff:
-		reason = p.EndReason()
-	}
-	return p.State, reason, p.Since
-}
-
 // serviceTables writes a block for each field of the host that has a row of a
 // service.
 func (t *texter) serviceTables(host map[string]any) {
@@ -132,7 +102,7 @@ func (t *texter) serviceTables(host map[string]any) {
 				log = textfmt.HomePath(log, home)
 			}
 			table = append(table, []string{str(r["name"]), str(r["state"]), strconv.Itoa(count(r["restarts"])),
-				megabytes(r["memory_mb"]), megabytes(r["logs_mb"]), log})
+				megabytes(r, "memory_mb"), megabytes(r, "logs_mb"), log})
 		}
 		t.out.Blank()
 		t.out.Heading("Services of " + field + t.rowsRead(field, rows))
@@ -175,9 +145,12 @@ func shownInBlocks(host map[string]any) []string {
 
 func rowsOf(v any) []any { return list(obj(jsonShape(v))[rowsField]) }
 
-func megabytes(v any) string {
-	if v == Unknown {
+func megabytes(row map[string]any, field string) string {
+	switch {
+	case unread(row, field):
 		return Unknown
+	case row[field] == nil:
+		return "-"
 	}
-	return fmt.Sprintf("%d MB", count(v))
+	return fmt.Sprintf("%d MB", count(row[field]))
 }

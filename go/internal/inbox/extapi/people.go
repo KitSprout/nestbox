@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/ack"
 	"nestbox/internal/store"
 )
 
@@ -153,7 +154,7 @@ func (s *service) progress(call *core.Call, a extension.ProgressArgs) {
 			"now: %s; nothing was changed.", a.From, why)})
 		return
 	}
-	note := extension.CutReason(strings.Join(strings.Fields(a.Note), " "))
+	note := ack.Cut(strings.Join(strings.Fields(a.Note), " "))
 	var out extension.ProgressReply
 	err := s.c.Tx(func(tx *store.Tx) error {
 		changed, handed, err := s.side.Progress(tx, a.ID, a.From, messaging.Remote{State: a.State, At: s.c.Now().UTC(), Note: note})
@@ -189,7 +190,7 @@ type TargetsReply struct {
 type TargetsCarrier struct {
 	Name    string `json:"name" doc:"the extension"`
 	State   string `json:"state" doc:"ok, or problem, as nestbox extensions shows it"`
-	Service string `json:"service" doc:"its background service: running, starting, restarting, off, or - without one"`
+	Service string `json:"service" doc:"the state of its background service, as nestbox extensions shows it, or - without one"`
 }
 
 // TargetRow is one target.
@@ -345,6 +346,30 @@ func Find(tx *store.Tx, known installed.Extensions, at manifest.TargetAddress, t
 	}
 	at.Name = name
 	return x, at.String(), "", ""
+}
+
+// Carriers are the installed inbox extensions that bring in the messages of a target: those
+// that registered it, else those that have its scheme.
+func Carriers(tx *store.Tx, known installed.Extensions, target string) (registered []string, err error) {
+	at, ok := manifest.TargetOf(target)
+	if !ok {
+		return nil, nil
+	}
+	all, err := known.Targets(tx)
+	var declared []string
+	for _, e := range Inboxes(known) {
+		if _, has := e.Inbox.Scheme(at.Scheme); !has {
+			continue
+		}
+		declared = append(declared, e.Name)
+		if slices.ContainsFunc(all[e.Name], func(t extension.Target) bool { return t.Scheme == at.Scheme && t.Name == at.Name }) {
+			registered = append(registered, e.Name)
+		}
+	}
+	if len(registered) == 0 {
+		return declared, err
+	}
+	return registered, err
 }
 
 // Elsewhere is the refusal of an x/y whose x is no host this host knows, with the address

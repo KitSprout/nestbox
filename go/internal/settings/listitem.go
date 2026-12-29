@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -18,6 +19,26 @@ func ItemText(k decl.Key, typed string) string {
 		}
 	}
 	return typed
+}
+
+// ItemTexts are the items of text, a value of k's list as TOML text, each as ItemText
+// gives it; false where it does not read as a list.
+func ItemTexts(k decl.Key, text string) ([]string, bool) {
+	s, ok := k.(setting)
+	raw, err := parseValue(text)
+	list, isList := raw.([]any)
+	if !ok || err != nil || !isList {
+		return nil, false
+	}
+	out := make([]string, len(list))
+	for i, it := range list {
+		alone, err := s.canonical([]any{it})
+		if err != nil {
+			return nil, false
+		}
+		out[i] = strings.TrimSuffix(strings.TrimPrefix(alone, "["), "]")
+	}
+	return out, true
 }
 
 // ErrNoItem: every item is in the list already, or none is.
@@ -53,6 +74,57 @@ func WithItems(k decl.Key, now string, typed []string, add bool) (text string, d
 		return "", nil, left, &noItem{text}
 	}
 	return now, did, left, nil
+}
+
+// WithItemsBack is WithItems for items that come back to a list, of which was is what it
+// held as they stood there. Those that stood beside one another come back together: before
+// the nearest of the items that followed them which is still there, else behind the nearest
+// of those before them, else at the end.
+func WithItemsBack(k decl.Key, now string, typed []string, was string) (text string, did, left []string, err error) {
+	text, did, left, err = WithItems(k, now, typed, true)
+	if err != nil {
+		return text, did, left, err
+	}
+	here, ok := ItemTexts(k, now)
+	stood, okWas := ItemTexts(k, was)
+	if !okWas || !ok && now != "" {
+		return text, did, left, nil
+	}
+	back := make([]string, len(did))
+	for i, d := range did {
+		back[i] = ItemText(k, d)
+	}
+	isThere := func(x string) bool { return slices.Contains(here, x) }
+	for i := 0; i < len(stood); {
+		n := i
+		for n < len(stood) && slices.Contains(back, stood[n]) {
+			n++
+		}
+		if n == i {
+			i++
+			continue
+		}
+		at := len(here)
+		if before := slices.IndexFunc(stood[n:], isThere); before >= 0 {
+			at = slices.Index(here, stood[n+before])
+		} else {
+			for _, x := range slices.Backward(stood[:i]) {
+				if isThere(x) {
+					at = slices.Index(here, x) + 1
+					break
+				}
+			}
+		}
+		here = slices.Insert(here, at, stood[i:n]...)
+		back = slices.DeleteFunc(back, func(b string) bool { return slices.Contains(stood[i:n], b) })
+		i = n
+	}
+	here = append(here, back...) // which did not stand there
+	placed, err := ParseText(k, "["+strings.Join(here, ", ")+"]")
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return placed, did, left, nil
 }
 
 // noItem is ErrNoItem in words.
@@ -103,10 +175,12 @@ func withItem(k decl.Key, now, typed string, add bool) (string, error) {
 }
 
 // itemOf reads an item of a list as a person types it: a text without quotes, or a
-// table; and gives the list of it alone as TOML text.
+// table, which a session writes as JSON; and gives the list of it alone as TOML text.
 func itemOf(s setting, typed string) (item any, alone string, err error) {
 	tries := []any{typed}
-	if raw, perr := parseValue(typed); perr == nil {
+	if table := map[string]any(nil); json.Unmarshal([]byte(typed), &table) == nil && table != nil {
+		tries = []any{table, typed}
+	} else if raw, perr := parseValue(typed); perr == nil {
 		switch raw.(type) {
 		case string, map[string]any:
 			tries = []any{raw, typed}

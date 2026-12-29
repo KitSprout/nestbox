@@ -227,7 +227,7 @@ func TestTheSweepWaitsUntilWhatRunsIsKnownAndLeavesTheRowsOfVersionsSetAside(t *
 	k := updated(t, setup{update: "restart = \"now\"\n"})
 	k.Keeper.Lingers = true
 	k.busy(false, "a", "entry")
-	k.health("1.1.0", "1.1.0", nil)
+	k.health("1.1.0", "1.1.0")
 	if g := k.m.grounds(); g.Unknown != "" || !slices.Contains(g.Running, "1.0.0") {
 		t.Fatalf("while a service this warden knew ends: %+v", g)
 	}

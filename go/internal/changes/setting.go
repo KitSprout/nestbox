@@ -1,6 +1,7 @@
 package changes
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/BurntSushi/toml"
 
 	"nestbox/internal/api"
 	"nestbox/internal/changes/stored"
@@ -21,11 +24,14 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/records"
 	"nestbox/internal/core/serverholder"
+	"nestbox/internal/core/settingsfile"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
+	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
+	"nestbox/internal/logx"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
@@ -151,6 +157,11 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		len(problems) > 0 && strings.HasPrefix(t.key.Name(), "blacklist.") {
 		return change.Plan{}, change.Refuse("blacklisted", strings.Join(problems, " "))
 	}
+	if r.RevertOf != "" && !sc.ByItems() && sc.Undoes == nil {
+		if err := m.editWaits(t, text); err != nil {
+			return change.Plan{}, err
+		}
+	}
 	old := values.Text(t.key, cur, t.folder)
 	now := values.Text(t.key, next, t.folder)
 	own := old // what is taken out can count for the same as what is there then
@@ -175,7 +186,11 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		targetText = "the entry"
 	}
 	timing := m.reach(cur, next).timing(t.key.Effect(), sc.Now)
-	notes := append(modeNotes(t, now), startNotes(t, old, now)...)
+	notes, err := core.SettingsNext(m.c, next, t.key.Name())
+	if err != nil && r.RevertOf == "" {
+		return change.Plan{}, stored.Usage(sentence(err))
+	}
+	notes = append(append(modeNotes(t, now), startNotes(t, old, now)...), notes...)
 	since := m.setSince(r.RevertOf, t, old)
 	sentence, lines := m.settingText(t, old, now, timing, since, notes)
 	if sc.Remove && r.RevertOf == "" {
@@ -190,14 +205,27 @@ func (m *Module) planSetting(r change.PlanRequest) (change.Plan, error) {
 		sentence, lines = m.itemsText(t, len(sc.Add) > 0, done, timing, notes)
 		sc, targets = sc.Only(done.Items), t.writtenItems(done.Items)
 	}
-	return change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
+	details := found(t, cur, sc, done.Left)
+	details.List = m.listChange(t, next)
+	plan := change.Plan{Target: targetText, What: t.key.Name() + ": " + values.Change(old, now),
 		Sentence: sentence, Lines: lines, NeedsConfirm: t.key.Confirm() == decl.Confirmed,
-		Targets: targets, Folder: t.of(), Content: sc, Old: old, New: now, Details: found(t, cur, sc)}, nil
+		Targets: targets, Folder: t.of(), Content: sc, Old: old, New: now, Details: details}
+	if details.List != nil && inSession(r.Caller) {
+		ofSession(plan.Targets, []confirm.Target{t.written()}, r.Caller)
+		if asked := core.ListsOf(m.c).Asked([]change.ListChange{*details.List}); len(asked) > 0 {
+			plan.What, plan.Sentence, plan.Lines, plan.Short = asked[0], asked[0], asked[1:], true
+			if len(done.Left) > 0 {
+				plan.Lines = append(plan.Lines, wording.LeftOut(len(sc.Add) > 0, done.Left))
+			}
+		}
+	}
+	return plan, nil
 }
 
-// found is what a change of the target finds in the settings.
-func found(t target, set *settings.Set, sc stored.Setting) stored.SettingDetails {
-	d := stored.SettingDetails{Own: values.Text(t.key, set, t.folder)}
+// found is what a change of the target finds in the settings; left are the items it
+// leaves out.
+func found(t target, set *settings.Set, sc stored.Setting, left []string) stored.SettingDetails {
+	d := stored.SettingDetails{Own: values.Text(t.key, set, t.folder), Left: left}
 	if placed, ok := t.key.(settings.Placed); ok {
 		d.Own = placed.Own(set, t.folder)
 	}
@@ -404,10 +432,17 @@ func (m *Module) settingOutcome(r confirm.Record) string {
 	if short, ok := strings.CutPrefix(r.Target, "folder "); ok {
 		of = " for " + short
 	}
+	var d stored.SettingDetails
+	_ = json.Unmarshal([]byte(r.Details), &d)
+	if d.Answer != "" {
+		return d.Answer
+	}
 	out := fmt.Sprintf("%s is %s%s.", sc.Key, values.Person(r.New), of)
+	if len(d.Left) > 0 && !r.NeedsConfirm { // else the text that was asked about says it
+		out += " " + wording.LeftOut(len(sc.Add) > 0, d.Left) + "."
+	}
 	if t, err := m.resolve(sc); err == nil { // the entry's key, where it was named as a folder
-		var d stored.SettingDetails
-		if _ = json.Unmarshal([]byte(r.Details), &d); d.Leaves != "" {
+		if d.Leaves != "" {
 			out += " " + m.leavesText(t, d.Leaves) + "."
 		}
 		if s := m.c.SettingSays(t.key.Name(), t.folder); s != "" {
@@ -516,7 +551,17 @@ func (m *Module) applySetting(a *change.Applying) {
 			a.Refuse(err)
 			return
 		}
-		a.Wrote(now, text, found(t, before, sc)) // another change may have made the list since
+		var was stored.SettingDetails
+		_ = json.Unmarshal([]byte(a.Change.Details), &was)
+		counts := text
+		if text == "" { // the key goes out
+			counts = *sc.Unset
+		}
+		details := found(t, before, sc, was.Left) // another change may have made the list since
+		if core.ListsOf(m.c).Owns(t.key.Name()) {
+			details.List = &change.ListChange{Key: t.key.Name(), Folder: t.of(), Was: now, Now: counts, Leaves: details.Leaves != "" && text != ""}
+		}
+		a.Wrote(now, counts, details)
 	case sc.ByItems():
 		// The list that was shown is written, and only over the one it was made from.
 		text = a.Change.New
@@ -536,11 +581,19 @@ func (m *Module) applySetting(a *change.Applying) {
 			a.Refuse(meanwhile(t.key.Name(), t.folder, values.Listed(now)))
 			return
 		}
+		if a.Change.RevertOf != "" && sc.Undoes == nil {
+			if err := m.editWaits(t, text); err != nil {
+				a.Refuse(err)
+				return
+			}
+		}
 	}
 	m.copies.ChangeID = a.Change.ID
 	write := t.edit(text)
 	if sc.ByItems() && byItem(a.Change) {
 		write = m.itemsEdit(sc, t, text)
+	} else if sc.Undoes != nil {
+		write = m.undoEdit(sc, t, text)
 	}
 	_, err = m.c.SettingsFiles().Edit(t.file, write)
 	m.copies.ChangeID = ""
@@ -549,6 +602,7 @@ func (m *Module) applySetting(a *change.Applying) {
 		return
 	}
 	m.effects(before, true, a.Change.ID, sc.Now)
+	m.answerLists(a)
 	a.Done()
 }
 
@@ -572,9 +626,93 @@ func (m *Module) itemsEdit(sc stored.Setting, t target, text string) func([]byte
 	}
 }
 
+// editWaits refuses an undoing that would write text over an edit by hand of the same
+// setting that is not taken up yet, and names that; nil where there is none, or where it
+// says the same.
+func (m *Module) editWaits(t target, text string) error {
+	by, waits := m.editByHand(t)
+	if !waits || by == text {
+		return nil
+	}
+	which := "nestbox changes lists it once it is taken up"
+	if edits, _ := m.waitingEdits(); edits[t.file] != nil {
+		which = "it waits as " + edits[t.file].ID + ", which nestbox changes shows"
+	}
+	return change.Refuse("changed_since", fmt.Sprintf("%s was edited by hand in %s, and that is not confirmed yet; %s. Nothing was changed.",
+		stored.SettingOf(t.key.Name(), t.folder), t.file.Name(), which))
+}
+
+// editByHand is what an edit by hand that is not taken up or not confirmed yet makes of the
+// setting in its own place; false without one.
+func (m *Module) editByHand(t target) (value string, waits bool) {
+	disk, there, err := fsx.ReadIfExists(settingsfile.Path(m.c.Layout(), t.file))
+	conf, has := m.copies.Confirmed(t.file)
+	if err != nil || !has || there && bytes.Equal(disk, conf) {
+		return "", false // what cannot be read cannot be written either, and that says so
+	}
+	if !there {
+		disk = settings.NewFile(t.file)
+	}
+	own := func(b []byte) (string, bool) {
+		set, _ := m.copies.Read(m.copies.With(t.file, b))
+		if set == nil || t.folder != "" && !set.HasFolder(t.folder) {
+			return "", false
+		}
+		if placed, ok := t.key.(settings.Placed); ok {
+			return placed.Own(set, t.folder), true
+		}
+		return values.Text(t.key, set, t.folder), true
+	}
+	by, reads := own(disk)
+	was, readsToo := own(conf)
+	if set, _ := m.copies.Read(m.copies.With(t.file, disk)); set == nil { // a value in it cannot be used, perhaps this one
+		by, reads = asWritten(disk, t)
+		was, readsToo = asWritten(conf, t)
+	}
+	return by, reads && readsToo && by != was
+}
+
+// asWritten is the setting as the text of its file has it, whether it can be used or not,
+// "" where it is not there; false for a text that is no TOML.
+func asWritten(text []byte, t target) (string, bool) {
+	var doc map[string]any
+	if _, err := toml.Decode(string(text), &doc); err != nil {
+		return "", false
+	}
+	var at any = doc
+	if t.folder != "" {
+		folders, _ := doc["folder"].([]map[string]any)
+		i := slices.IndexFunc(folders, func(f map[string]any) bool { return f["short"] == t.folder })
+		if i < 0 {
+			return "", false
+		}
+		at = folders[i]
+	}
+	for _, part := range strings.Split(t.path, ".") {
+		group, _ := at.(map[string]any)
+		if at = group[part]; at == nil {
+			return "", true
+		}
+	}
+	return stored.AsJSON(at), true
+}
+
+// undoEdit puts text back where the list that a text has is as the change undone left it,
+// and takes its items alone back in any other.
+func (m *Module) undoEdit(sc stored.Setting, t target, text string) func([]byte) ([]byte, error) {
+	did, items := sc.AsItems()
+	return func(src []byte) ([]byte, error) {
+		set, _ := m.copies.Read(m.copies.With(t.file, src))
+		if !items || set == nil || t.folder != "" && !set.HasFolder(t.folder) || values.Text(t.key, set, t.folder) == sc.Undoes.Left {
+			return t.edit(text)(src)
+		}
+		return m.itemsEdit(did, t, text)(src)
+	}
+}
+
 // revertSetting is the change that puts back the value before. Of items it takes back
 // these alone, since the list can have others since; dropped ones come back to their
-// places where the list is as it was left.
+// places.
 func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
 	var sc stored.Setting
 	if err := json.Unmarshal([]byte(r.Content), &sc); err != nil {
@@ -589,29 +727,46 @@ func (m *Module) revertSetting(r confirm.Record) (json.RawMessage, error) {
 	if d.Hand != nil {
 		return json.Marshal(revertByHand(*d.Hand))
 	}
-	if sc.ByItems() && byItem(r) {
+	if did, items := sc.AsItems(); items && (byItem(r) || sc.Undoes != nil) {
+		sc = did
 		if r.Old == r.New {
 			return nil, &api.Error{Code: "not_revertible", Exit: api.ExitError, Message: fmt.Sprintf("Change %s changed nothing, so there is nothing to undo.", r.ID)}
 		}
 		now := r.New
-		if t, err := m.resolve(sc); err == nil {
+		t, err := m.resolve(sc)
+		if err == nil {
 			now = values.Text(t.key, m.c.Settings(), t.folder)
 		}
-		if d.Leaves != "" && now == r.New { // the list was made by it, and goes with it
-			return json.Marshal(stored.PutBack(sc.Key, sc.Folder, ""))
-		}
-		if back, ok := undone(sc, r.Old, r.New); ok && (len(sc.Add) > 0 || now != r.New) {
+		back, ok := undone(t.key, sc, r.Old, r.New)
+		var whole stored.Setting
+		switch {
+		case d.Leaves != "" && now == r.New: // the list was made by it, and goes with it
+			whole = stored.PutBack(sc.Key, sc.Folder, "")
+		case ok && (len(sc.Add) > 0 || now != r.New):
+			if known && own == "" && len(sc.Add) > 0 {
+				back.Unset = &r.Old
+			}
 			return json.Marshal(back)
+		default:
+			whole = stored.PutBack(sc.Key, sc.Folder, own)
 		}
+		if ok {
+			whole.Undoes = &stored.Undoes{Left: r.New, Add: back.Add, Drop: back.Drop, Stood: back.Stood}
+		}
+		return json.Marshal(whole)
 	}
 	return json.Marshal(stored.PutBack(sc.Key, sc.Folder, own))
 }
 
-// undone is the content that takes back what a change of items did to a list, which
+// undone is the content that takes back what a change of items did to a list of k, which
 // was old before it and now after it; false where the lists do not read.
-func undone(sc stored.Setting, old, now string) (stored.Setting, bool) {
+func undone(k decl.Key, sc stored.Setting, old, now string) (stored.Setting, bool) {
 	was, ok := values.Items(old)
 	is, okNow := values.Items(now)
+	if !ok || !okNow { // a list of tables, which is no JSON
+		was, ok = settings.ItemTexts(k, old)
+		is, okNow = settings.ItemTexts(k, now)
+	}
 	if !ok || !okNow {
 		return stored.Setting{}, false
 	}
@@ -622,7 +777,13 @@ func undone(sc stored.Setting, old, now string) (stored.Setting, bool) {
 		return out
 	}
 	back := stored.Setting{Key: sc.Key, Folder: sc.Folder, Add: items(values.Missing(was, is)), Drop: items(values.Missing(is, was))}
-	return back, (len(back.Add) == 0) != (len(back.Drop) == 0)
+	if (len(back.Add) == 0) == (len(back.Drop) == 0) { // as where an item stands there twice
+		back.Add, back.Drop = sc.Drop, sc.Add
+	}
+	if len(back.Add) > 0 {
+		back.Stood = &old
+	}
+	return back, true
 }
 
 // apply is a start-option change whose service is watched after its restart.
@@ -828,7 +989,7 @@ func (m *Module) fallBack(folder, why string) {
 			m.c.Changes().FellBack(id)
 		}
 	}
-	var put []string
+	var put, edited []string // edited: the edits by hand that this writes over
 	for name, text := range ap.Previous {
 		k, ok := values.KeyNamed(m.c, name)
 		if !ok {
@@ -841,13 +1002,18 @@ func (m *Module) fallBack(folder, why string) {
 			}
 			t.folder, t.path = folder, strings.TrimPrefix(name, "folder.")
 		}
+		by, waits := m.editByHand(t)
 		if _, err := m.c.SettingsFiles().Edit(t.file, t.edit(text)); err != nil {
 			m.c.Log().Warn("changes", "fallback_failed", "start options could not fall back", "folder", folder, "key", name, "err", err)
 			continue
 		}
 		put = append(put, fmt.Sprintf("%s = %s", name, orDefault(text)))
+		if waits && by != text {
+			edited = append(edited, fmt.Sprintf("%s = %s", name, orDefault(by)))
+		}
 	}
 	slices.Sort(put)
+	slices.Sort(edited)
 	m.rolledBack[folder] = m.c.Now()
 	_ = m.c.Tx(func(tx *store.Tx) error {
 		_, err := tx.Exec(`INSERT INTO changes_fallen (folder, at) VALUES (?, ?)
@@ -873,6 +1039,12 @@ func (m *Module) fallBack(folder, why string) {
 		}
 		if ap.Change == "" {
 			form, fields["version"], fields["what"] = formLacks, version, strings.Join(lacks, ", ")
+		}
+		if len(edited) > 0 {
+			fields["edited"] = strings.Join(edited, ", ")
+			if form = formEdited; ap.Change == "" {
+				form = formLacksEdited
+			}
 		}
 		m.c.Emit(codeRolledBack, events.Occurrence{Folder: folder, Key: ap.Change, Form: form, Fields: fields})
 	}
@@ -934,7 +1106,7 @@ func (m *Module) saveApply(folder string, ap apply) {
 // loadRolledBack reads the folders whose start options are fallen back, so a
 // warden restart keeps the mark until new start options come online.
 func (m *Module) loadRolledBack() {
-	_ = m.c.Tx(func(tx *store.Tx) error {
+	err := m.c.Tx(func(tx *store.Tx) error {
 		q, err := tx.Query(`SELECT folder, at FROM changes_fallen`)
 		if err != nil {
 			return err
@@ -950,19 +1122,45 @@ func (m *Module) loadRolledBack() {
 		}
 		return q.Err()
 	})
+	if m.rolledBackUnread = err != nil; err != nil {
+		m.c.Log().WarnErr("changes.fallen", logx.Code(err, "db_read"), "which folders' start options fell back could not be read")
+	}
 }
 
-// status gives folder.settings_rolled_back for a folder whose start options
-// fell back; the mark stays until new start options come online.
+// status gives host.changes, and folder.settings_rolled_back for a folder whose start
+// options fell back; that mark stays until new start options come online.
 func (m *Module) status(b *statusdoc.Builder) {
+	const pending, source = "changes.pending", "the changes"
+	if n, err := m.waiting(); err != nil {
+		m.c.Log().WarnErr("changes.status", logx.Code(err, "db_read"), "the pending changes could not be read for the status")
+		b.UnreadHost(pending, source, b.Now())
+	} else {
+		b.Host(pending, n, source)
+	}
 	for _, f := range m.c.Facts().Folders() {
-		if _, ok := m.rolledBack[f]; !ok {
+		if _, ok := m.rolledBack[f]; !ok && m.rolledBackUnread {
+			b.UnreadFolder(f, "settings_rolled_back", "the start options' fall-back", b.Now())
+		} else if !ok {
 			b.Folder(f, "settings_rolled_back", false, "the start options' fall-back")
 		}
 	}
 	for f, at := range m.rolledBack {
 		b.FolderAt(f, "settings_rolled_back", true, "the start options' fall-back", at)
 	}
+}
+
+// waiting counts the changes that wait for the user's answer.
+func (m *Module) waiting() (n int, err error) {
+	var recs []confirm.Record
+	if err = m.c.Tx(func(tx *store.Tx) (err error) { recs, err = confirm.Active(tx.Tx); return }); err != nil {
+		return 0, err
+	}
+	for _, r := range recs {
+		if r.State == confirm.Pending && r.NeedsConfirm {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // lastLineMax bounds the line of a service's output an event quotes.
@@ -981,4 +1179,14 @@ func lastLine(output string) string {
 		}
 	}
 	return ""
+}
+
+// sentence is an error of a module's as a sentence; one that begins with a setting's name
+// keeps it as it is written.
+func sentence(err error) string {
+	t := err.Error()
+	if first, _, _ := strings.Cut(t, " "); !strings.Contains(first, ".") {
+		t = strings.ToUpper(t[:1]) + t[1:]
+	}
+	return t + "."
 }

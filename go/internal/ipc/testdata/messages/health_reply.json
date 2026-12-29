@@ -11,6 +11,7 @@
       "pid": 822,
       "pgid": 822,
       "start": "2027-03-02T14:10:07Z",
+      "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2714",
       "restarts": 0,
       "since": "2027-03-02T14:10:07Z",
       "spec_id": "2a7c"
@@ -25,13 +26,5 @@
       "spec_id": "3b91"
     }
   ],
-  "known_good_warden": "0.5.0",
-  "keeper_trial": {
-    "version": "0.5.1",
-    "attempts": 2,
-    "failures": 1,
-    "stable": false,
-    "ends": "2027-03-02T14:10:07Z"
-  },
-  "warden_trial_ends": "2027-03-02T14:10:07Z"
+  "known_good_warden": "0.5.0"
 }

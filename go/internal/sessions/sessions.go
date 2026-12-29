@@ -79,8 +79,12 @@ type Module struct {
 	// ending holds the sessions a SessionEnd ended whose process may
 	// still run: an archive from the app runs that hook before the process
 	// ends, so the archive line is read once the process is gone.
-	ending  map[string]*session
-	copies  files.Copies
+	ending map[string]*session
+	copies files.Copies
+	// spoolAt is when the last read of the spool that worked began; quiet what was read of
+	// the transcripts of sessions without a signal.
+	spoolAt time.Time
+	quiet   scan.QuietReads
 	started time.Time
 	// notices are the session processes last notified, by folder.
 	notices map[string]ProcessesNotice
@@ -128,6 +132,7 @@ func (m *Module) Start(c core.Core) error {
 	m.gone, m.held, m.deaths = map[string][]goneSession{}, map[string][]files.OpenLine{}, map[string][]time.Time{}
 	m.openedAt = map[string]time.Time{}
 	m.arcChecked, m.copies, m.started = map[string]time.Time{}, files.Copies{}, c.Now()
+	m.quiet, m.spoolAt = scan.QuietReads{}, time.Time{}
 	m.ending = map[string]*session{}
 	err := c.Tx(func(tx *store.Tx) error {
 		cs, err := loadSessions(tx, stateActive)
@@ -232,6 +237,7 @@ func (m *Module) onSignal(s core.Signal) {
 		}
 		users := hooktext.FromUserAfter(sig.Prompt, cv.tr.Box == activity.BoxAnswered || cv.tr.Box == activity.BoxShown)
 		cv.tr = activity.Apply(cv.tr, sig, now)
+		runEnded := cv.tr.RunEndedAt
 		signalledAfterRun(cv, activity.SignalTime(sig, now))
 		if sig.SessionID != "" {
 			cv.localID = sig.SessionID
@@ -243,6 +249,8 @@ func (m *Module) onSignal(s core.Signal) {
 		case s.Event == "SessionEnd" && sig.Reason != "clear" && sig.Reason != "resume":
 			cv.state = stateEnded
 			cv.endedAt = activity.SignalTime(sig, now)
+			cv.tr.AtStop = runEnded.IsZero() || endsWithRun(cv, runEnded)
+			m.stopFollows(cv.folder)
 			m.ending[cv.id] = cv
 		case cv.state != stateActive:
 			cv.state = stateActive // a resumed session
@@ -653,6 +661,18 @@ func (m *Module) judge() {
 		if m.spoolRead && activity.TimedOut(cv.tr, now, timeout) {
 			cv.tr = activity.Expire(cv.tr, now)
 			m.save(cv)
+			m.c.Notify(core.NotifyTurnEnded, cv.id)
+		}
+		if m.spoolRead {
+			tr, due, ended := activity.Unfinished(cv.tr, now, timeout)
+			if ended {
+				cv.tr = tr
+				m.save(cv)
+				m.c.Notify(core.NotifyTurnEnded, cv.id)
+			}
+			if !due.IsZero() && (next.IsZero() || due.Before(next)) {
+				next = due
+			}
 		}
 		b, at := m.sessionBusy(cv, now)
 		if b && cv.kind != kindBackground { // which no restart of the service touches
@@ -726,6 +746,9 @@ func (m *Module) save(cv *session) {
 // idle: their processes ended with it.
 func (m *Module) onService(fc facts.Change) {
 	m.serviceChanged(fc, m.c.Now())
+	if at := serviceEnds(fc, m.c.Now()); !at.IsZero() {
+		m.noteAtStop(fc.Service.Name, at)
+	}
 	s, ok := fc.New.(ipc.ServiceProc)
 	if ok && s.State == ipc.StateRunning {
 		// A hook of the new service's session that came before the
@@ -793,7 +816,7 @@ func (m *Module) endOfDisabled(folder string, now time.Time) {
 		if cv.folder != folder || cv.kind != kindService {
 			continue
 		}
-		cv.state, cv.endedAt = stateEnded, now
+		cv.state, cv.endedAt, cv.tr.AtStop = stateEnded, now, true
 		m.save(cv)
 		delete(m.sessions, id)
 		m.c.Publish(facts.SetSession(id, nil))

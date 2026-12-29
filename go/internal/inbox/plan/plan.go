@@ -102,6 +102,7 @@ const (
 	WasLost       Outcome = "lost"      // a question's box is gone unanswered; its rows stay, as Lost since then
 	Over          Outcome = "over"      // a question of which nothing waits any more
 	TimePassed    Outcome = "time_passed"
+	TimeWaits     Outcome = "time_waits" // a notice's time came, and its session is at work
 )
 
 // Change is something the plan found to have ended. Whoever acts on the plan
@@ -114,6 +115,10 @@ type Change struct {
 	// Messages are those it is about, and of TimePassed the notice's name.
 	Messages []string
 	At       time.Time // when it was so
+	// Ran, of NotTaken and NoBox, says that the session ran all the while in a mode that
+	// does what was asked: a stop of it, or of its service, loses a line that it had, and
+	// says nothing of its version.
+	Ran bool
 }
 
 // Line is a line to write to a session now.
@@ -267,7 +272,7 @@ func (p *Planner) look(t time.Time) {
 }
 
 func (p *Planner) change(o Outcome, k Kind, session string, at time.Time, messages ...string) {
-	p.plan.Changes = append(p.plan.Changes, Change{o, k, session, messages, at})
+	p.plan.Changes = append(p.plan.Changes, Change{Outcome: o, Kind: k, Session: session, Messages: messages, At: at})
 }
 
 func (p *Planner) message(id string) *Message {
@@ -459,7 +464,7 @@ func (p *Planner) into(m Message, d Decision, it items.Item, since time.Time) De
 		}
 		return d
 	}
-	switch limited, until := p.limited(); {
+	switch limited, until := p.limited(s.Limit); {
 	case !s.Open || p.in.Folders[s.Folder].Disabled:
 		d.Next = &Step{Action: WhenOpen}
 	case limited && !until.IsZero():
@@ -475,19 +480,22 @@ func (p *Planner) into(m Message, d Decision, it items.Item, since time.Time) De
 }
 
 // limited says that the usage limit holds everything that starts a turn, and
-// until when where that is known.
-func (p *Planner) limited() (bool, time.Time) {
-	l := p.in.Limit
-	switch {
-	case !l.Met:
-		return false, time.Time{}
-	case !l.Reset.IsZero():
-		p.look(l.Reset)
-		return l.Reset.After(p.in.Now), l.Reset
+// until when where that is known. own is what a session met by itself.
+func (p *Planner) limited(own Limit) (is bool, until time.Time) {
+	for _, l := range []Limit{p.in.Limit, own} {
+		end := l.Reset
+		if end.IsZero() {
+			end = l.Since.Add(p.in.Waits.Lost)
+		}
+		if !l.Met || !end.After(p.in.Now) {
+			continue
+		}
+		p.look(end)
+		if is = true; l.Reset.After(until) {
+			until = l.Reset
+		}
 	}
-	end := l.Since.Add(p.in.Waits.Lost)
-	p.look(end)
-	return end.After(p.in.Now), time.Time{}
+	return is, until
 }
 
 // ForTurn are the messages that a turn the user begins in the session brings in
@@ -504,10 +512,24 @@ func (p *Planner) ForLine(session string) []Bring {
 }
 
 // ForAnswer are those that the answer to bring them in gives: all that a turn of
-// the user's would, what the question named among them. The question's text
-// counts these.
-func (p *Planner) ForAnswer(session string) []Bring {
-	return p.bring(session, func(string, Decision) bool { return true })
+// the user's would, what the question named among them, whatever the list says of
+// that by now. The question's text counts these.
+func (p *Planner) ForAnswer(session string, named ...string) []Bring {
+	out := p.bring(session, func(string, Decision) bool { return true })
+	s := p.sessions[session]
+	if s == nil || p.other(s.Account) || p.in.Folders[s.Folder].OtherAccount {
+		return out
+	}
+	for _, m := range p.msgs {
+		_, under := p.deliver[m.ID]
+		if !slices.Contains(named, m.ID) || under || !p.waits(m) || m.Unclaimed.Reason != "" ||
+			slices.ContainsFunc(out, func(b Bring) bool { return b.Message == m.ID }) {
+			continue
+		}
+		out = append(out, Bring{m.ID, p.in.Folders[s.Folder].SenderOnly})
+	}
+	slices.SortStableFunc(out, func(a, b Bring) int { return p.at[a.Message] - p.at[b.Message] })
+	return out
 }
 
 // Bring is a message that comes in.

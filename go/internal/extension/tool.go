@@ -18,7 +18,7 @@ type Tool struct {
 
 // Tools are the extension's queries and actions as tools. A change is none:
 // it is the user's own at a terminal.
-func (x *Installed) Tools() []Tool {
+func Tools(x *Installed) []Tool {
 	if x.Manifest == nil {
 		return nil
 	}

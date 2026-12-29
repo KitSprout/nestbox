@@ -82,8 +82,8 @@ func (h *heard) add(m ipc.Message) {
 		for _, s := range m.Services {
 			services = append(services, s.Kind+" "+s.Name+":"+s.State)
 		}
-		line += fmt.Sprintf(" program=%s specs=%v services=%v known_good=%v trial=%v", m.Program, specs, services,
-			m.KnownGoodWarden != "", m.KeeperTrial != nil)
+		line += fmt.Sprintf(" program=%s specs=%v services=%v known_good=%v", m.Program, specs, services,
+			m.KnownGoodWarden != "")
 	case ipc.TypeOutput:
 		line += " service=" + m.Kind + " " + m.Name
 	case ipc.TypePendingRecords:

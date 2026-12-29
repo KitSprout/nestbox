@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecheck"
+	"nestbox/internal/core/turns"
 	"nestbox/internal/store"
 )
 
@@ -23,10 +24,14 @@ type Readers struct {
 	Online     func() []string
 	Delivery   func(folder string) Delivery
 	Talk       func(tx *store.Tx, folder string) ([]Talk, error)
+	UsageLimit func(tx *store.Tx) UsageLimit
 	Line       func(folder, mode string) bool
+	LineLater  func(folder string) bool
 	Mode       func(folder string) string
 	Capability func(version, name string) (claudecheck.Finding, bool)
 	Hand       func(session string) (id string, service bool)
+	First      func(folder string) (session string)
+	Named      func(folder string) Named
 }
 
 // Core is what a reading needs of the core, and Call a call that is answered later.
@@ -60,6 +65,11 @@ type SessionRecord struct {
 	// Organization is the account it was begun under, as the hash of its
 	// organisation, for Facts.OfAccountInUse; "" while it is not known.
 	Organization string
+	// Turns are its newest turns, with how each ended.
+	Turns turns.List
+	// OpenAtStop says that it was open until its service last stopped, or runs: the last
+	// stop under its own account, where another one was in use since.
+	OpenAtStop bool
 }
 
 // AccountRead is an account the login was read as, by the hashes of its
@@ -113,8 +123,47 @@ type Talk struct {
 	// it runs, and Archived that it cannot be resumed.
 	Signalled, Ended time.Time
 	Archived         bool
-	Tokens           int64  // in use at its last reply; 0 before one
-	Mode             string // its permission mode, "" when no hook gave it
+	Tokens           int64      // in use at its last reply; 0 before one
+	Mode             string     // its permission mode, "" when no hook gave it
+	Turns            turns.List // its newest turns, as in SessionRecord
+}
+
+// UsageLimit is a usage limit of the account that is met: since when that is known, and
+// until when it holds, zero where that is not known.
+type UsageLimit struct {
+	Met          bool
+	Since, Reset time.Time
+}
+
+// UsageLimitOf is the usage limit of the account in use as the readings have it; not met
+// where no module reads the usage.
+func UsageLimitOf(c Core, tx *store.Tx) UsageLimit {
+	if r := c.Records().UsageLimit; r != nil {
+		return r(tx)
+	}
+	return UsageLimit{}
+}
+
+// FirstSession is the id of the folder's session that is to be open first after its service
+// starts; "" for none.
+func FirstSession(c Core, folder string) string {
+	if r := c.Records().First; r != nil {
+		return r(folder)
+	}
+	return ""
+}
+
+// Named are the sessions that Claude Code was told to take up first at a start of a folder's
+// service and that are not open since, by when each is open; zero while the folder is not
+// online.
+type Named map[string]time.Time
+
+// NamedFirst are those sessions of the folder.
+func NamedFirst(c Core, folder string) Named {
+	if r := c.Records().Named; r != nil {
+		return r(folder)
+	}
+	return nil
 }
 
 // WithLogin has answer answer the call once the login was read just now or waited for enough.
@@ -204,6 +253,13 @@ func Talks(c Core, tx *store.Tx, folder string) ([]Talk, error) {
 func TakesLine(c Core, folder, mode string) bool {
 	r := c.Records()
 	return r.Line == nil || r.Line(folder, mode)
+}
+
+// TakesLineLater reports whether a session of the folder in any permission mode takes such a
+// line from the next start of its service on, once something there has nestbox write one.
+func TakesLineLater(c Core, folder string) bool {
+	r := c.Records()
+	return r.LineLater == nil || r.LineLater(folder)
 }
 
 // StartMode is the permission mode the folder's sessions start in; "" when

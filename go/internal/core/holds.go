@@ -110,6 +110,11 @@ func (s Services) Record(of ipc.Service) (services.Record, bool) { return s.h.w.
 // SetLogFileBytes sets the size at which a service's log is rotated; 0 turns that off.
 func (s Services) SetLogFileBytes(n int64) { s.h.w.serviceLogs.SetMaxBytes(n) }
 
+// Note writes lines about the run of a service that is under way into its log.
+func (s Services) Note(of ipc.Service, pid int, what string, lines []string) {
+	s.h.w.serviceLogs.Note(of, pid, what, lines)
+}
+
 // DebugLog is where the folder's service writes its debug log: the place its launch
 // spec gives it, which is another for one that an earlier version made.
 func (s Services) DebugLog(folder string) string {
@@ -376,7 +381,7 @@ func (w *Warden) serviceIdle(of ipc.Service) {
 	}
 	var run, keep []whenidle.Wait
 	for _, wt := range w.waits[of] {
-		if restarts(wt) && (later || w.jobs.Holds(wt.Module)) {
+		if restarts(wt) && (later || w.jobs.Holds(wt.Module, wt.Name)) {
 			keep = append(keep, wt)
 		} else {
 			run = append(run, wt)
@@ -543,6 +548,7 @@ func (w *Warden) restart(of ipc.Service, acts []whenidle.Action, now bool) {
 		w.notify(whenidle.NotifyRestart, n)
 	}
 	switch {
+	case running && (restart || swap) && w.stopFirst(of):
 	case swap:
 		w.swapSpec(of) // the keeper replaces the service with the new spec
 	case restart:

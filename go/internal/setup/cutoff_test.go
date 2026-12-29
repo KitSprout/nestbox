@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/placing"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/stopping"
 	"nestbox/internal/switchlog"
@@ -391,7 +392,7 @@ func TestOfTwoInstallsAtOnceTheSecondIsRefused(t *testing.T) {
 	other := &switchlog.Journal{ID: "sw-20261212T090000Z-1.2.0", Caller: switchlog.CallerInstall, Kind: switchlog.KindRolling, From: "1.0.0",
 		To: "1.2.0", Driver: d}
 	other.Begin(switchlog.StageKeeper, m.clk.Now())
-	m.cfg.CheckExtensions = func(context.Context) ([]switchlog.Extension, error) {
+	m.cfg.CheckExtensions = func(context.Context, string, map[string]string) ([]placing.Resting, error) {
 		return nil, switchlog.Write(m.lay.SwitchJournal(), other)
 	}
 	_, err := m.change()
@@ -413,7 +414,10 @@ func TestASystemServiceThatCameUpMeanwhileIsStoppedForTheSwitch(t *testing.T) {
 	m.converts(targetFails)
 	m.sh.loaded = false
 	m.cfg.StopWait = stopping.Poll
-	m.cfg.CheckExtensions = func(context.Context) ([]switchlog.Extension, error) { m.sh.loaded = true; return nil, nil }
+	m.cfg.CheckExtensions = func(context.Context, string, map[string]string) ([]placing.Resting, error) {
+		m.sh.loaded = true
+		return nil, nil
+	}
 	_, err := m.change()
 	if e := switchError(t, err); e.Stage != switchlog.StageConvert || !e.Runs {
 		t.Errorf("the error is %+v", e)

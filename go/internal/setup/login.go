@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"nestbox/internal/setup/firstlogin"
+	"nestbox/internal/setup/reach"
 )
 
 // runLogin reads the login, and makes one where there is none.
@@ -41,7 +42,7 @@ func (st *state) answers(ctx context.Context) (bool, error) {
 	if st.switched {
 		_, err = st.waitOnline(ctx, nil)
 	} else {
-		_, err = st.status(ctx)
+		_, err = reach.Status(ctx, st.cfg.Warden)
 	}
 	return err == nil, ctx.Err()
 }

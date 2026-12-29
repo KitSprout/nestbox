@@ -4,14 +4,17 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/inbox/form"
+	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
 )
 
@@ -47,15 +50,12 @@ type Turn struct {
 	Looked bool // the session listed or read the inbox in it
 	// LookedAtEvents says that it listed the events.
 	LookedAtEvents bool
-	// Over says that the session started anew since, so that the turn has ended though no
-	// hook told it.
-	Over bool
 	// answered: a text of Claude's was shown in it.
 	answered bool
 	// done are the notices that were shown in it, and texts what each text of the
 	// hook's told of.
 	done  []string
-	texts map[string][]string
+	texts map[string]Written
 }
 
 // Due are the notices that the event can show in the turn. It is asked at the end of a turn,
@@ -70,7 +70,7 @@ func (t *Turn) Due(c core.Core, event string, opened bool) []string {
 	t.answered = t.answered || below
 	return slices.DeleteFunc(slices.Clone(Names), func(name string) bool {
 		s := Of(c.Settings(), name, nil)
-		return slices.Contains(t.done, name) || !s.Shows(below) && !(opened && s.Turn)
+		return slices.Contains(t.done, name) || !s.Shows(below) && !(opened && s.Turn) && !(!below && (s.Automatic || s.Scheduled))
 	})
 }
 
@@ -84,16 +84,87 @@ type Source struct {
 	Opened   bool // the session is one that nestbox opened
 }
 
+func (s Source) rows(name string, what []string, sendersOnly bool) []Row {
+	var rows []Row
+	for _, x := range what {
+		if name == plan.NoticeEvents {
+			rows = append(rows, eventRow(s.Events[x]))
+		} else {
+			rows = append(rows, messageRow(s.Message(x), sendersOnly))
+		}
+	}
+	return rows
+}
+
+// TellOwn is the text of a turn of the notices' own, and records what it tells of: it is told
+// as it is given, since a turn that began twice would cost more than one that was lost.
+func (s Source) TellOwn(tx *store.Tx, own []plan.Own) (string, error) {
+	if len(own) == 0 {
+		return NothingToTell, nil
+	}
+	rows := map[string][]Row{}
+	for _, o := range own {
+		rows[o.Notice] = s.rows(o.Notice, o.What, true)
+		for _, way := range o.Ways {
+			if err := tables.SetNoticed(tx, way, "", o.At, o.What...); err != nil {
+				return "", err
+			}
+		}
+		if !o.For.IsZero() {
+			if err := SetTime(tx, plan.TimePassed, o.Notice, o.For); err != nil {
+				return "", err
+			}
+		}
+	}
+	return Tell(rows), nil
+}
+
+// What stands of a schedule beside what was told, as the table of it keeps it.
+const (
+	timeDone  = "done"
+	timeWaits = "waits"
+)
+
+func timesOf(name string) string { return "notice " + name }
+
+// SetTime records what became of a time of the notice's schedule.
+func SetTime(tx *store.Tx, how plan.Outcome, name string, at time.Time) error {
+	word := timeDone
+	if how == plan.TimeWaits {
+		word = timeWaits
+	}
+	return tables.SetTold(tx, timesOf(name), word, at)
+}
+
+// Timings are the timings that are set, as items of lists of their own: since when each
+// stands as it is counts for it.
+func Timings(set *settings.Set) []tables.ItemKey {
+	var out []tables.ItemKey
+	for _, name := range Names {
+		if s := Of(set, name, nil); s.Scheduled && !s.Untimed {
+			out = append(out, timingKey(name, s))
+		}
+	}
+	return out
+}
+
+func timingKey(name string, s Setting) tables.ItemKey {
+	return tables.ItemKey{List: timesOf(name), Item: items.When(s.Timing)}
+}
+
 // Text is what the event shows of the notices that are due, for the hook's request id.
 func (t *Turn) Text(event, id string, due []string, s Source) string {
 	below := event == decl.HookMessageDisplay
 	var out, what []string
+	var at time.Time
 	for _, name := range due {
 		tells := s.For(name)
 		format := s.Settings[name].Form(tells.First)
 		switch {
+		case below && !s.Settings[name].Turn:
+			continue
 		case below || !Below(format):
-		case s.Opened:
+		case s.Opened, !s.Settings[name].Turn: // of the latter no service has the hook
 			format = FoldedLine
 		default: // the first text is past, or the service has no hook for it yet
 			format = s.Settings[name].format
@@ -101,31 +172,41 @@ func (t *Turn) Text(event, id string, due []string, s Source) string {
 		if len(tells.What) == 0 || Below(format) != below {
 			continue
 		}
-		var rows []Row
-		for _, x := range tells.What {
-			if name == plan.NoticeEvents {
-				rows = append(rows, eventRow(s.Events[x]))
-			} else {
-				rows = append(rows, messageRow(s.Message(x), tells.SendersOnly))
-			}
+		rows := s.rows(name, tells.What, tells.SendersOnly)
+		text := Text(name, format, rows)
+		if tells.At.After(at) {
+			at = tells.At
 		}
-		out, what, t.done = append(out, Text(name, format, rows)), append(what, tells.What...), append(t.done, name)
+		if tells.NeedsSession || tells.NeedsTiming {
+			apart, plain := "\n", rowPlain
+			if below {
+				apart, plain = "\n\n", markdownPlain
+			}
+			text += apart + needs(groups[name], s.Settings[name].showIn, tells.NeedsSession, plain)
+		}
+		out, what, t.done = append(out, text), append(what, tells.What...), append(t.done, name)
 	}
 	if len(out) == 0 {
 		return ""
 	}
 	if t.texts == nil {
-		t.texts = map[string][]string{}
+		t.texts = map[string]Written{}
 	}
-	t.texts[id] = what
+	t.texts[id] = Written{what, at}
 	if below {
 		return strings.Join(out, "\n\n")
 	}
 	return strings.Join(out, "\n")
 }
 
-// Written is what the text for the request told of, which the hook has written.
-func (t *Turn) Written(id string) []string {
+// Written is what a text told of, and when that counts as told.
+type Written struct {
+	What []string
+	At   time.Time
+}
+
+// Reported is what the text for the request told of, which the hook has written.
+func (t *Turn) Reported(id string) Written {
 	what := t.texts[id]
 	delete(t.texts, id)
 	return what
@@ -169,9 +250,23 @@ func Read(c core.Core, tx *store.Tx, hosts []string, addressOf func(string) stri
 	for _, name := range Names {
 		set[name] = Of(c.Settings(), name, hosts)
 	}
-	in := plan.Notices{Inbox: set[plan.NoticeInbox].Notice, Events: set[plan.NoticeEvents].Notice}
-	if !in.Inbox.Turn && !in.Events.Turn {
+	if !set[plan.NoticeInbox].On() && !set[plan.NoticeEvents].On() {
 		return set, plan.Notices{}, nil, nil
+	}
+	since, err := tables.Items(tx)
+	for _, name := range Names {
+		s := set[name]
+		if err != nil || !s.Scheduled {
+			continue
+		}
+		var times map[string]time.Time
+		times, err = tables.Told(tx, timesOf(name))
+		s.Since, s.Done, s.Waits = since[timingKey(name, s)], times[timeDone], times[timeWaits]
+		set[name] = s
+	}
+	in := plan.Notices{Inbox: set[plan.NoticeInbox].Notice, Events: set[plan.NoticeEvents].Notice}
+	if err != nil {
+		return nil, in, nil, err
 	}
 	told, err := tables.Noticed(tx)
 	if err != nil {
@@ -181,7 +276,7 @@ func Read(c core.Core, tx *store.Tx, hosts []string, addressOf func(string) stri
 		t.Session = addressOf(t.Session)
 		in.Told = append(in.Told, t)
 	}
-	if !in.Events.Turn {
+	if !set[plan.NoticeEvents].On() {
 		return set, in, nil, nil
 	}
 	open, err := Open(c, tx)

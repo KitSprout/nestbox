@@ -37,7 +37,7 @@ var defaultStarts = []startFile{
 	{path: "internal/keeper/supervisor.go", what: "the services, which run on for days and which the keeper watches itself"},
 	{path: "internal/keeper/keeper.go", what: "the warden, which runs beside the keeper"},
 	{path: "internal/keeper/switch.go", what: "the keeper's next version, which takes its place in the same process"},
-	{path: "internal/app/cli.go", what: "Claude Code for `nestbox claude`, which takes the command's place in the same process"},
+	{path: "internal/app/cli.go", what: "Claude Code for `nestbox claude`, and the program of another version whose install goes on for this one; each takes the command's place in the same process"},
 	{path: "internal/claudecli/login.go", what: "`claude auth login`, a dialogue on a terminal of its own"},
 	{path: "internal/sysservice/service.go", what: "a system command at the user's terminal, and a restart that ends its caller"},
 }

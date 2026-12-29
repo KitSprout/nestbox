@@ -75,7 +75,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `internal/keeper/supervisor.go` | the services, which run on for days and which the keeper watches itself |
   | `internal/keeper/keeper.go` | the warden, which runs beside the keeper |
   | `internal/keeper/switch.go` | the keeper's next version, which takes its place in the same process |
-  | `internal/app/cli.go` | Claude Code for `nestbox claude`, which takes the command's place in the same process |
+  | `internal/app/cli.go` | Claude Code for `nestbox claude`, and the program of another version whose install goes on for this one; each takes the command's place in the same process |
   | `internal/claudecli/login.go` | `claude auth login`, a dialogue on a terminal of its own |
   | `internal/sysservice/service.go` | a system command at the user's terminal, and a restart that ends its caller |
   <!-- end starts table -->
@@ -203,7 +203,13 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `LineTaker` | reader | whether a session in a permission mode takes a line from outside |
   | `CapabilityReader` | reader | what is known of a capability of a Claude Code version |
   | `SettingCheck` | setting part | why a value that somebody sets cannot be taken |
+  | `ListKeeper` | setting part | where an item goes in a list whose order counts, and a change of it in words |
+  | `NextSettings` | setting part | why settings cannot stand together as a change leaves them, and what they cost |
   | `DeliveryReader` | reader | what is set to come into a folder's sessions |
+  | `UsageLimitReader` | reader | the usage limit of the account that the readings tell of |
+  | `BetweenRuns` | spec part | whether something is to be done for a folder between the end of its service and the next start, and what is done before a start |
+  | `FirstChooser` | reader | which session of a folder is to be open first after its service starts |
+  | `FirstNamer` | reader | which sessions Claude Code was told to take up first, and by when each is open |
   | `TurnTeller` | reader | whether the user may be shown something at the end of a turn in a folder |
   | `ExtensionReader` | reader | the installed extensions, and the hand-over of an item or a report to one's program |
   | `JobsUnderWay` | jobs under way | which jobs of a module are under way that may not be cut short |
@@ -229,10 +235,10 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `core` | first service, health, service facts, set_state, switch, switch_canary, warden_ending | the connection: the desired state, the health check, the end of the warden |
   | `core/serverholder` | get_output, restart, service facts, start, stop | the keeper as the holder of the folders' servers |
   | `extensions` | get_output, restart, service facts, start, stop | the services of extensions, which the keeper alone holds |
+  | `extensions/channel` | channel_in, its messages, service facts | the channels of the extensions' services, whose lines the keeper passes on |
   | `resources` | its messages, log_debug, service facts | the keeper's own log; the figures of every kind of service |
-  | `status` | service facts | the rows of the services that are no folder's |
   | `versions/claude` | service facts | the Claude Code of each kind of service that runs it |
-  | `versions/nestbox` | first service, health, its messages, switch, switch_canary, upgrade_keeper, upgrade_warden | a switch of versions and the trial of one |
+  | `versions/nestbox` | first service, its messages, switch, switch_canary, switch_proceed | a switch of versions |
   <!-- end keeper table -->
 
   Of the keeper it does not count what is said to everybody, whoever holds a service: a subscription to the facts about
@@ -250,7 +256,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   <!-- extension readers table -->
   | Package under `go/internal/` | Uses | Why itself |
   | --- | --- | --- |
-  | `app` | `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which looks for an extension with the name of a command, both with no warden there |
+  | `app` | `Layout.ExtensionRecord`, `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `extension.Look`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which has the version it brings check every extension, both with no warden there |
   | `cli/apicmd` | `extension.Credential` | `nestbox api` proves with the extension's credential whose request it is |
   | `cli/extcmd` | `extension.Credential`, `manifest.Check` | `nestbox api send` signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed |
   | `inbox/convert` | `record.json` | the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there |

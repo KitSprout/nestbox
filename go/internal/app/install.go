@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/claudecli"
@@ -23,6 +24,7 @@ import (
 	"nestbox/internal/launch"
 	"nestbox/internal/plugin"
 	"nestbox/internal/proc"
+	"nestbox/internal/releases"
 	"nestbox/internal/setup"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/socket"
@@ -71,6 +73,9 @@ func setupFor(stdin io.Reader, stdout, stderr io.Writer) func(string, cli.SetupO
 		defer stop()
 		code, err := runSetupStep(ctx, cfg, name, opts)
 		if held != nil {
+			if opts.Install != nil && opts.Install.Outcome == outcome.NeedsConfirmation && held.held {
+				fmt.Fprintln(errOut, held.last) // of the list, and no result
+			}
 			return code, held.last, err
 		}
 		return code, "", err
@@ -121,6 +126,9 @@ func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.S
 	switch name {
 	case "install":
 		report, err := setup.Run(ctx, cfg)
+		if own := (*outcome.Own)(nil); errors.As(err, &own) {
+			return api.ExitError, goOnWith(own, opts)
+		}
 		if opts.Install != nil {
 			*opts.Install = installForm(report)
 		}
@@ -157,6 +165,9 @@ func installForm(r outcome.Report) cli.InstallForm {
 	f := cli.InstallForm{Outcome: r.Outcome, Message: r.Message, Version: r.Version, From: text(r.From), Stage: text(r.Stage),
 		Code: text(r.Code), Detail: text(r.Detail), Log: text(r.Log), Entry: text(r.Entry),
 		Extensions: []console.InstallExtension{}, NotOnline: []console.InstallNotOnline{}}
+	if !r.CopyAt.IsZero() {
+		f.CopyAt = text(r.CopyAt.UTC().Format(time.RFC3339))
+	}
 	for _, e := range r.Extensions {
 		f.Extensions = append(f.Extensions, console.InstallExtension{Name: e.Name, Version: e.Version, Reason: strings.Join(e.Problems, "; ")})
 	}
@@ -246,6 +257,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 	if u, err := user.Current(); err == nil {
 		name = u.Username
 	}
+	after := takeAfter()
 	set := installSettings(lay)
 	addWait := folders.AddWait(set)
 	hostname, _ := os.Hostname()
@@ -257,6 +269,9 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 		Needs:  launch.Needs(set),
 		Entry:  opts.Entry, Listed: folders.ListedPaths(set), EntryText: folders.EntryText(), OwnText: folders.IsEntryText,
 		TerminalLookPath: proc.TerminalLookPath, Forms: installForms(lay), SetSize: installSetSize(lay),
+		After: after, Target: opts.Version, Releases: func() (*releases.Source, error) { return installSite(os.Getenv, isTestBuild(), clk) },
+		FormsFor: installFormsFor(lay), CheckExtensions: checkExtensions(lay, clk),
+		Back: installBack(lay), Declares: func() releases.Info { return releases.Declared(version, claudecli.MinVersion.String()) },
 		KeeperProcs:  func() stopping.KeeperProcs { return keeperProcs(lay) },
 		StopSessions: stopSessions(lay, clk),
 	}, nil

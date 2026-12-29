@@ -4,11 +4,12 @@ package launch
 // that asks the user about waiting messages. Claude Code lets a line from
 // outside into a session by itself, but not where permission questions are
 // skipped: there it takes it only with its setting crossSessionInbound at
-// accept, which nestbox's settings file gives such a service while an item of its
+// accept, which nestbox's settings file gives a service while an item of a
 // delivery list has nestbox begin turns there, and neither the user nor a managed file sets a value.
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -17,7 +18,8 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/records"
 	"nestbox/internal/ipc"
-	"nestbox/internal/settings"
+	"nestbox/internal/logx"
+	"nestbox/internal/store"
 )
 
 // Claude Code's setting, and the value that lets a line in.
@@ -59,14 +61,18 @@ func (m *Module) startMode(folder string) string {
 
 // letsIn reports whether the settings file of the folder's service is to let
 // the line in, by the settings in force: a change of what messages bring in holds
-// at once, and is no reason to restart a service for what stands of it in the file. s
-// gives the mode that the service starts in.
-func (m *Module) letsIn(s *settings.Set, folder, dir string) bool {
-	if !records.DeliveryOf(m.c, folder).Turns {
-		return false
-	}
+// at once, and is no reason to restart a service for what stands of it in the file.
+// The mode is not asked: a session can be switched to one that skips permission
+// questions at any time, and in the others the value changes nothing.
+func (m *Module) letsIn(folder, dir string) bool {
+	return records.DeliveryOf(m.c, folder).Turns && m.mayLetIn(folder, dir)
+}
+
+// mayLetIn reports whether nothing keeps the settings file of the folder's service from
+// letting the line in, which the user or a managed file can.
+func (m *Module) mayLetIn(folder, dir string) bool {
 	set, ok := m.settingsOf(folder, dir)
-	if !ok || set.ManagedErr != nil || ccsettings.ReadEffective(set, optionsOf(s, folder).mode).Mode.Value != bypassMode {
+	if !ok || set.ManagedErr != nil {
 		return false
 	}
 	// A folder's own value counts beside this one when it is stricter, so only
@@ -91,34 +97,108 @@ func (m *Module) takesLine(folder, mode string) bool {
 	if !ok {
 		return false
 	}
+	for _, f := range append(slices.Clone(set.Managed), set.User) {
+		// Nestbox's file may still have the value of the service's start.
+		if c, err := ccsettings.Read(f); err == nil {
+			if v, err := c.Get(ccsettings.Path{inboundKey}); err == nil && v.Present && !isAccept(v.Raw) {
+				return false
+			}
+		}
+	}
 	start := m.modeOf(folder, set)
 	if mode == "" {
 		mode = start
 	}
 	set.Service = ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())}
 	if v, ok := ccsettings.ReadEffective(set, start).Setting(inboundKey); ok {
-		var s string
-		return json.Unmarshal(v.Value, &s) == nil && s == inboundAccept
+		return isAccept(v.Value)
 	}
 	return start != bypassMode && mode != bypassMode
 }
 
-// inboundSays names, once a delivery list was changed, the folders where the line
-// waits for the service's next start.
+func isAccept(value json.RawMessage) bool {
+	var s string
+	return json.Unmarshal(value, &s) == nil && s == inboundAccept
+}
+
+// inboundSays names, once a delivery list or a notice was changed, the folders where the line
+// waits for the service's next start, or the sessions where only they skip permission
+// questions, and says what else comes in with it.
 func (m *Module) inboundSays(key, _ string) string {
-	if !slices.Contains(deliveryKeys, key) {
+	if !slices.Contains(deliveryKeys, key) && !turnsOfNotice(key) {
 		return ""
 	}
-	var wait []string
+	var wait, open, still []string
 	for _, f := range m.c.Facts().Folders() {
-		if m.letsIn(m.c.Settings(), f, "") && !m.takesLine(f, "") {
-			wait = append(wait, f)
+		if !m.letsIn(f, "") {
+			if m.stillLetsIn(f) {
+				still = append(still, f)
+			}
+			continue
+		}
+		if m.startMode(f) == bypassMode {
+			if open = append(open, f); !m.takesLine(f, "") {
+				wait = append(wait, f)
+			}
+			continue
+		}
+		for _, s := range m.skipping(f) {
+			if open = append(open, s); !m.takesLine(f, bypassMode) {
+				wait = append(wait, s)
+			}
 		}
 	}
-	if len(wait) == 0 {
-		return ""
-	}
 	slices.Sort(wait)
-	return fmt.Sprintf("Permission questions are skipped in %s, so until its service starts again nestbox begins no turn there and messages come in "+
-		"when you next speak there.", strings.Join(wait, ", "))
+	slices.Sort(open)
+	slices.Sort(still)
+	var out []string
+	instead, with := " and messages come in when you next speak there", "With such an item"
+	if turnsOfNotice(key) {
+		instead, with = "", "While nestbox begins turns there"
+	}
+	if len(wait) > 0 {
+		out = append(out, fmt.Sprintf("Permission questions are skipped in %s, so until its service starts again nestbox begins no turn there%s.",
+			strings.Join(wait, ", "), instead))
+	}
+	if len(open) > 0 {
+		out = append(out, fmt.Sprintf(with+", messages that other sessions send with Claude Code's own tools come into %s too.",
+			strings.Join(open, ", ")))
+	}
+	if len(still) > 0 {
+		out = append(out, fmt.Sprintf("Until its service starts again, sessions of %s that skip permission questions still take messages that other sessions send "+
+			"with Claude Code's own tools.", strings.Join(still, ", ")))
+	}
+	return strings.Join(out, " ")
+}
+
+// stillLetsIn reports whether the folder's service runs with the setting that nestbox gave
+// it for an item that is there no more, and nothing else keeps other sessions' messages out.
+func (m *Module) stillLetsIn(folder string) bool {
+	if st, ok := m.c.Servers().State(folder); !ok || st.State != ipc.StateRunning || !m.takesLine(folder, bypassMode) {
+		return false
+	}
+	c, err := ccsettings.Read(ccsettings.File{Scope: ccsettings.Service, Path: m.c.Layout().ServiceSettings(ipc.Folder(folder).Parts())})
+	if err != nil {
+		return false
+	}
+	v, err := c.Get(ccsettings.Path{inboundKey})
+	return err == nil && v.Present && isAccept(v.Raw)
+}
+
+// skipping are the addresses of the folder's open sessions that were switched to the
+// mode without permission questions.
+func (m *Module) skipping(folder string) (out []string) {
+	err := m.c.Tx(func(tx *store.Tx) error {
+		all, err := records.Sessions(m.c, tx)
+		for _, s := range all {
+			if s.Folder == folder && s.Active && s.Mode == bypassMode && s.Address != "" {
+				out = append(out, strings.TrimPrefix(s.Address, m.c.Host()+"/"))
+			}
+		}
+		return err
+	})
+	if err != nil && !errors.Is(err, records.ErrNoReader) {
+		m.c.Log().WarnErr("launch.inbound", logx.Code(err, "db_read"), "the sessions' permission modes could not be read")
+	}
+	return out
 }

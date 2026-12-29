@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/core/answer"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/refusal"
@@ -375,39 +376,14 @@ func (w *Warden) Public(req api.Request, r api.Response) (made api.Response) {
 	defer func() { // no answer's form may end the warden
 		if p := recover(); p != nil {
 			w.log.Error("core.answer", logx.Code(fmt.Errorf("panic: %v", p), "panic"), "making the public form of an answer failed", "op", req.Op)
-			made = refusedIn(r.Host, &api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The answer could not be written in its form."})
+			made = answer.Refused(r.Host, &api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The answer could not be written in its form."})
 		}
 	}()
-	made = PublicAnswer(w.forms, req, r)
+	made = answer.Public(w.forms, req, r)
 	if r.OK && !made.OK {
 		w.log.Warn("core.answer", made.Error.Code, "an answer could not be given its public form", "op", req.Op, "why", made.Error.Message)
 	}
 	return made
-}
-
-// PublicAnswer is the answer r to req as the warden writes it to the socket;
-// forms are decl.PublicForms of the program.
-func PublicAnswer(forms map[string]decl.Command, req api.Request, r api.Response) api.Response {
-	c, ok := forms[req.Op]
-	if req.Want == nil || !ok || !r.OK || r.WaitingFor != "" {
-		return r
-	}
-	pick, err := c.Pick(req.Want.Fields, req.Want.Verbose)
-	if err != nil {
-		return refusedIn(r.Host, &api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: err.Error()})
-	}
-	r.Public = true
-	if r.Data, err = c.Public(r.Data, r.Host, pick, req.Want.Limit); err != nil {
-		return refusedIn(r.Host, &api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: "The answer could not be written in its form: " + err.Error() + "."})
-	}
-	return r
-}
-
-// refusedIn is the answer with an error e of this host.
-func refusedIn(host string, e *api.Error) api.Response {
-	r := api.Fail(e)
-	r.Host = host
-	return r
 }
 
 // callerError says why the caller may not make the call and where it can.
@@ -481,8 +457,15 @@ func (w *Warden) toolCall(call *Call) {
 		return
 	}
 	// A change is asked for only from the entry, whatever the tool's
-	// declaration says: the rule belongs to change operations.
-	if (t.EntryOnly || op.Kind == decl.Change) && call.Caller.Folder != EntryFolder {
+	// declaration says: the rule belongs to change operations. What a session asked
+	// for itself it answers in any folder.
+	if t.OwnOnly {
+		var c change.IDArgs
+		if _ = json.Unmarshal(a.Args, &c); !w.changes.MayAnswer(call.Caller, c.ID) {
+			w.refuse(call, op, "not_own", change.NotYours())
+			return
+		}
+	} else if (t.EntryOnly || op.Kind == decl.Change) && call.Caller.Folder != EntryFolder {
 		w.refuse(call, op, "not_entry", change.NotFromHere())
 		return
 	}
@@ -523,7 +506,7 @@ func (w *Warden) placeHand(call *Call, t decl.Tool, op decl.Op) bool {
 	switch {
 	case p.Offers(t, op.Kind):
 		return true
-	case (t.EntryOnly || op.Kind == decl.Change) && p.Listed && !p.Entry:
+	case (t.EntryOnly || op.Kind == decl.Change) && !t.OwnOnly && p.Listed && !p.Entry:
 		return true // refused as in any session of the folder, below
 	case p.Listed:
 		e.Message = "This session was opened by hand, and that needs a session of nestbox's service."
@@ -569,6 +552,9 @@ func (w *Warden) signal(call *Call) {
 	}
 	s := Signal{Event: ev, ID: a.ID, Folder: call.Caller.Folder, Session: call.Caller.Session, Background: call.Caller.Background, CID: call.CID,
 		At: w.clk.Now(), Payload: a.Payload}
+	if waited := s.At.Sub(a.T); waited > 0 && waited <= api.HookTimeoutSessionStart { // no hook runs for longer: another time is not to be trusted
+		s.At = a.T
+	}
 	subs := w.signalSubs[ev]
 	if call.Caller.Hand {
 		subs = w.handSubs[ev]
@@ -625,4 +611,5 @@ func (w *Warden) serveSocket() error {
 type heldService struct {
 	folder string
 	start  time.Time
+	run    string
 }

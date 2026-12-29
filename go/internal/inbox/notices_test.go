@@ -514,3 +514,52 @@ func (w *world) told() (n int) {
 	}
 	return n
 }
+
+// The prompt of a waiting line is heard before the end of the user's turn: the notice still
+// stands at that end, and not at the end of nestbox's own turn.
+func TestTheNoticeStandsAtTheEndOfItsTurnThoughTheNextOneIsHeardFirst(t *testing.T) {
+	t.Parallel()
+	w := noticing(t, noticeOn(""), "one")
+	w.speaks("notes", "a")
+	w.h.Clock.Advance(time.Second)
+	ended := w.h.Clock.Now()
+	w.h.Clock.Advance(60 * time.Millisecond)
+	w.h.Signal("notes", "a", decl.HookUserPromptSubmit, map[string]string{"prompt": question.DeliveryLine(1, "k1")})
+	w.signalAt("notes", "a", decl.HookStop, ended)
+	if got := w.shows("notes", "a", decl.HookStop); got != "Nestbox inbox: 1 unclaimed\nweb/1: one" {
+		t.Errorf("at the end of the user's turn: %q", got)
+	}
+	if got := w.stops("notes", "a"); got != "" {
+		t.Errorf("at the end of nestbox's own: %q", got)
+	}
+	if got := w.turnShows("notes", "a"); got == "" {
+		t.Error("nothing at the end of the user's next one")
+	}
+}
+
+// The user's turn is interrupted, or fails, and that is heard after the prompt of the line that
+// waited: nestbox's own turn takes nothing over from it, nor the user's next one.
+func TestAnEndHeardLateThatShowsNothingLeavesNothingToTheNextTurn(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{decl.HookInterrupt, decl.HookStopFailure} {
+		w := noticing(t, noticeOn(""), "one")
+		w.speaks("notes", "a")
+		w.h.Clock.Advance(time.Second)
+		ended := w.h.Clock.Now()
+		w.h.Clock.Advance(60 * time.Millisecond)
+		w.h.Signal("notes", "a", decl.HookUserPromptSubmit, map[string]string{"prompt": question.DeliveryLine(1, "k1")})
+		w.signalAt("notes", "a", how, ended)
+		if got := w.stops("notes", "a"); got != "" {
+			t.Errorf("%s: at the end of nestbox's own turn: %q", how, got)
+		}
+		w.speaks("notes", "a")
+		w.h.Clock.Advance(time.Second)
+		ended = w.h.Clock.Now()
+		w.h.Clock.Advance(60 * time.Millisecond)
+		w.speaks("notes", "a")
+		w.signalAt("notes", "a", how, ended)
+		if got := w.stops("notes", "a"); got == "" {
+			t.Errorf("%s: nothing at the end of the user's next turn", how)
+		}
+	}
+}

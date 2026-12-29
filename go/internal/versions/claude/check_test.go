@@ -15,6 +15,8 @@ import (
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/coretest"
 	"nestbox/internal/download"
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
@@ -53,8 +55,7 @@ func (e *env) setUpdate(lines string) {
 }
 
 func (e *env) claudeUpdate() map[string]any {
-	u, _ := e.w.c.Status().Host["claude_update"].Value.(map[string]any)
-	return u
+	return e.m.updateState()
 }
 
 // fast is a short check interval and failure limit, so a test advances
@@ -290,6 +291,32 @@ func TestTheSweepDeletesNothingWhileTheJournalCannotBeRead(t *testing.T) {
 	}
 	if there() { // the lock of the versions was let go
 		t.Error("the next sweep deleted nothing")
+	}
+}
+
+// A folder whose name has not the form of a version is somebody else's.
+func TestTheSweepLeavesAFolderThatIsNoVersion(t *testing.T) {
+	t.Parallel()
+	var folder string
+	others := []string{"my-notes", "2.1", "2.1.348-old", "2.1.348 copy", "my-notes.partial"}
+	e := newEnv(t, setup{before: func(l layout.Layout) {
+		folder = l.ClaudeVersions()
+		plant(t, l, "2.1.348", content("2.1.348"))
+		for _, name := range others {
+			if err := os.MkdirAll(filepath.Join(folder, name), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}})
+	e.w.c.Notify(core.NotifySweep, core.Sweep{At: e.w.c.Now()})
+	e.Settle()
+	for _, name := range others {
+		if _, err := os.Stat(filepath.Join(folder, name)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(e.Layout.ClaudeExe("2.1.348")); err == nil {
+		t.Error("2.1.348 was not deleted")
 	}
 }
 
@@ -665,5 +692,56 @@ func TestTheFormOfASwitchOfClaudeCodeUnderWayAndAfter(t *testing.T) {
 	if l := v.LastSwitch; v.Outcome != "bad" || v.Available != newV || v.Switch != nil || l == nil || l.From != oldV || l.To != newV || l.Outcome != "returned" || l.Code != "not_online" ||
 		l.AskedBy == nil || l.AskedBy.Type != "terminal" || l.At == "" {
 		t.Errorf("after it: %+v, %+v", v, v.LastSwitch)
+	}
+}
+
+// While a new nestbox brings the services over, which can take days, a new Claude Code
+// still comes; in the stages that stop and start everything it waits.
+func TestANewClaudeCodeComesWhileNestboxBringsTheServicesOver(t *testing.T) {
+	t.Parallel()
+	at := func(stage string) *switchlog.Journal {
+		j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerAutomatic, Kind: switchlog.KindRolling, From: "0.9.0", To: "1.0.0", Driver: &switchlog.Driver{PID: 1}}
+		j.Begin(stage, coretest.Start)
+		return j
+	}
+	for stage, goesOn := range map[string]bool{switchlog.StageWarden: false, switchlog.StageServices: true, switchlog.StageKeeper: false} {
+		e := newEnv(t, setup{world: func(w *world) { w.update = fast }})
+		e.SwitchGoesTo(at(stage))
+		e.publish(newV)
+		e.Advance(time.Hour)
+		if came := e.exeOf("a") == e.Layout.ClaudeExe(newV); came != goesOn {
+			t.Errorf("%s: a runs %q", stage, e.exeOf("a"))
+		}
+		j := at(stage)
+		j.End(switchlog.OutcomeDone, "", "", e.Clock.Now())
+		e.SwitchGoesTo(j)
+		e.Advance(time.Minute)
+		if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+			t.Errorf("%s: after the switch a runs %q", stage, e.exeOf("a"))
+		}
+	}
+}
+
+// What a session showed of its hooks holds for its run, also where the wait begins again
+// meanwhile since the network was away.
+func TestHooksThatDoNotRunAreNotForgottenWhenTheNetworkComesBack(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{})
+	e.publish(newV)
+	e.updateNow()
+	for _, f := range []string{"a", "b", core.EntryFolder} {
+		e.w.says(f, facts.Verdict{State: "down", Reason: "unreachable"})
+	}
+	e.Settle()
+	e.w.c.Notify(core.NotifySessionProcesses, core.SessionProcesses{Folder: "a", Running: []string{"c1"}, Unsignalled: []string{"c1"}})
+	e.Advance(time.Minute)
+	e.w.setBusy("b", true) // another look at the rollout
+	e.Settle()
+	for _, f := range []string{"a", "b", core.EntryFolder} {
+		e.w.says(f, facts.Verdict{State: "online"})
+	}
+	e.Settle()
+	if e.versionState(newV) != "held" {
+		t.Errorf("the version is %s; rollout %+v", e.versionState(newV), e.m.ro)
 	}
 }

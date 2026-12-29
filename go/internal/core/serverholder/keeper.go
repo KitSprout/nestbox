@@ -15,9 +15,14 @@ type Keeper struct {
 	Send func(m ipc.Message, done func(ipc.Message))
 	// PID is the keeper's process, 0 when it is not known.
 	PID int
+	// Before is called before the keeper is asked to start a service; nil: nothing.
+	Before func(of ipc.Service)
 }
 
 func (k Keeper) Start(spec ipc.LaunchSpec) {
+	if k.Before != nil {
+		k.Before(spec.Service)
+	}
 	k.Send(ipc.Message{Type: ipc.TypeStart, Service: spec.Service}, nil)
 }
 

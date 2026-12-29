@@ -16,6 +16,7 @@ import (
 
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/placing"
 )
 
 // Kinds of a source.
@@ -64,6 +65,8 @@ type Record struct {
 	// Report is what the user chose for the report of the host; nil when the
 	// user was not asked.
 	Report *manifest.ReportChoice `json:"report,omitempty"`
+	// HealthEvery is how often its health check runs by itself, 0 for when it is looked at.
+	HealthEvery time.Duration `json:"health_every,omitempty"`
 	// ServiceOff says the user turned its background service off.
 	ServiceOff bool `json:"service_off,omitempty"`
 	// ServiceAsked says the user was asked about its background service, at
@@ -90,10 +93,12 @@ type Row struct {
 	// nothing else is known of it then.
 	Unread string `json:"unread,omitempty"`
 	// Unsettled is where the folders of its data were left by a change that was cut off
-	// under an earlier version, until that is settled (Settling).
+	// under an earlier version, until that is settled.
 	Unsettled string `json:"unsettled,omitempty"`
-	// Moving notes a move of its data while it lasts (BeginMove).
+	// Moving notes a move of its data while it lasts.
 	Moving string `json:"moving,omitempty"`
+	// Says is what it last said of itself.
+	Says Says `json:"says,omitzero"`
 	// Manifest is its manifest as it was last taken up, by an add, a set or an update.
 	Manifest string `json:"-"`
 }
@@ -103,6 +108,8 @@ type Row struct {
 type Stand struct {
 	Service ServiceNote
 	Report  ReportNote
+	Health  HealthNote
+	Page    string // where its service says that its page is; "" while it has not said it
 }
 
 // Installed is one installed extension.
@@ -139,9 +146,12 @@ type Installed struct {
 	secrets map[string]bool
 }
 
-// Docs is where the extension's documentation is: an address, or the full
+// Home is the user's home folder, from which its paths are shown.
+func (x *Installed) Home() string { return x.lay.Home }
+
+// docs is where the extension's documentation is: an address, or the full
 // path of a file in its folder; "" when it names none.
-func (x *Installed) Docs() string {
+func docs(x *Installed) string {
 	switch {
 	case x.Manifest == nil:
 		return ""
@@ -155,7 +165,8 @@ func (x *Installed) Docs() string {
 // row r, the text of its manifest, "" for none, and the secret settings that have a
 // value. No file of it is looked at.
 func Told(home, version, name string, r Row, text string, secrets []string) *Installed {
-	x := &Installed{Name: name, Record: r.Record, Revision: r.Revision, Failure: r.Failure, lay: layout.Layout{Home: home}, secrets: map[string]bool{}}
+	x := Of(layout.Layout{Home: home}, name, r)
+	x.secrets = map[string]bool{}
 	for _, k := range secrets {
 		x.secrets[k] = true
 	}
@@ -166,7 +177,7 @@ func Told(home, version, name string, r Row, text string, secrets []string) *Ins
 }
 
 // HeldSecrets are the secret settings of the extension that have a value, by their keys.
-func (x *Installed) HeldSecrets() []string {
+func HeldSecrets(x *Installed) []string {
 	var out []string
 	if x.Manifest != nil {
 		for _, s := range x.Manifest.Settings {
@@ -178,16 +189,15 @@ func (x *Installed) HeldSecrets() []string {
 	return out
 }
 
-// ErrNotInstalled says no extension has the name.
-var ErrNotInstalled = errors.New("no extension has this name")
-
-// ErrChanged says the extension was changed by another command meanwhile.
-var ErrChanged = errors.New("it was changed by another command meanwhile; try again")
+// Of is the extension name of the row r, before any file of it is looked at.
+func Of(lay layout.Layout, name string, r Row) *Installed {
+	return &Installed{Name: name, lay: lay, Record: r.Record, Revision: r.Revision, Failure: r.Failure}
+}
 
 // Look is the extension name of the row r, with its manifest and code as they are now.
 // One that is broken has its Problem.
 func Look(lay layout.Layout, h manifest.Host, name string, r Row) *Installed {
-	x := &Installed{Name: name, lay: lay, Record: r.Record, Revision: r.Revision, Failure: r.Failure}
+	x := Of(lay, name, r)
 	if x.Unread = r.Unread != ""; x.Unread {
 		x.Problem = r.Unread
 		return x
@@ -195,7 +205,7 @@ func Look(lay layout.Layout, h manifest.Host, name string, r Row) *Installed {
 	if x.Dir = r.Source.Address; r.Source.Kind != FromFolder {
 		x.Dir = lay.ExtensionVersion(name, r.Version)
 	}
-	x.look(h)
+	look(x, h)
 	if slices.Contains(h.Words, name) {
 		x.Rests, x.Problem, x.Fix = true, manifest.NameTaken, fmt.Sprintf("run 'nestbox extensions remove %s', then add it again with --as <another name>", name)
 	}
@@ -205,8 +215,20 @@ func Look(lay layout.Layout, h manifest.Host, name string, r Row) *Installed {
 	return x
 }
 
+// Found is the extension as another nestbox is asked whether it runs there.
+func (x *Installed) Found() placing.Installed {
+	e := placing.Installed{Name: x.Name, Version: x.Record.Version, Dir: x.Dir, Problem: x.Problem}
+	if x.Record.Source.Kind == FromFolder {
+		e.InPlace = x.Record.Source.Address
+		if x.Manifest != nil {
+			e.Version = x.Manifest.Version
+		}
+	}
+	return e
+}
+
 // look reads the manifest and finds what keeps the extension from running.
-func (x *Installed) look(h manifest.Host) {
+func look(x *Installed, h manifest.Host) {
 	if _, err := os.Stat(x.Dir); err != nil {
 		x.Problem = fmt.Sprintf("its folder %s is missing", x.Dir)
 		return
@@ -242,16 +264,16 @@ func (x *Installed) look(h manifest.Host) {
 // Silent says why the extension may not send nor say anything of messages now,
 // whatever is kept of it: it rests, or its messages are passed over. "" when it
 // may.
-func (x *Installed) Silent() string {
+func Silent(x *Installed) string {
 	if x.Rests {
 		return x.Problem
 	}
-	return x.passedOver(manifest.MessagesCapability.Name)
+	return PassedOver(x, manifest.MessagesCapability.Name)
 }
 
-// passedOver says that a capability it asks for was passed over; "" when it was
+// PassedOver says that a capability it asks for was passed over; "" when it was
 // not.
-func (x *Installed) passedOver(capability string) string {
+func PassedOver(x *Installed, capability string) string {
 	if x.Manifest == nil || !slices.Contains(x.Manifest.Skipped, capability) {
 		return ""
 	}
@@ -267,33 +289,25 @@ func (x *Installed) Unusable() string {
 	return x.Problem
 }
 
-// State is ok, or problem with its reason: one that keeps every command from
-// running, a program that is missing, commands that are turned off, or an
-// item of the inbox or a report it did not take, or a background service
-// that keeps ending, which hold up nothing else.
-func (x *Installed) State(h manifest.Host) (state, reason string) {
+// State is ok, or problem with the first reason that holds, by how much each holds up:
+// everything the extension does; what goes through its background service; nothing, as
+// what its health check says and an item or a report that it did not take; and a command
+// of which the program is missing or that is turned off, that command.
+func State(x *Installed, h manifest.Host) (state, reason string) {
 	if why := x.Unusable(); why != "" {
 		return "problem", why
 	}
 	r := manifest.CheckPrepared(x.Dir, h, x.Record.Environment)
-	for _, why := range append(r.Problems, r.Warnings...) {
-		return "problem", why
+	why := slices.Clone(r.Problems[:len(r.Problems)-r.Missing])
+	why = append(why, keepsEnding(x), mute(x), unwell(x))
+	if x.Failure != "" {
+		why = append(why, "a message could not be handed to it: "+x.Failure)
 	}
-	var why []string
-	if s := x.Failure; s != "" {
-		why = append(why, "a message could not be handed to it: "+s)
-	}
-	if s := x.NotTaken(); s != "" {
-		why = append(why, s)
-	}
-	if s := x.keepsEnding(); s != "" {
-		why = append(why, s)
-	}
-	if x.ServiceHeld() {
-		why = append(why, x.heldText())
-	}
-	if len(why) > 0 {
-		return "problem", strings.Join(why, "; ")
+	why = append(append(append(why, x.NotTaken()), r.Problems[len(r.Problems)-r.Missing:]...), r.Warnings...)
+	for _, s := range why {
+		if s != "" {
+			return "problem", s
+		}
 	}
 	return "ok", ""
 }

@@ -200,7 +200,7 @@ func (m *Module) Start(c core.Core) error {
 	}
 	c.Contribute(core.CapabilityReader(m.capability))
 	c.Contribute(core.StatusPart(func(b *statusdoc.Builder) {
-		b.Host("claude_missing", m.lacks(c.Facts().ClaudeInUse()), sourceStatus)
+		b.Host("claude_code.missing", m.lacks(c.Facts().ClaudeInUse()), sourceStatus)
 		m.listSilent(b)
 	}))
 	c.On(core.OnNotify(services.NotifyTexts, core.Observe, func(data any) {
@@ -249,7 +249,7 @@ func (m *Module) capability(version, name string) (claudecheck.Finding, bool) {
 	f, known := m.kept[version][name]
 	d, _ := claudecheck.Of(name)
 	if d.ByFolders && f.Result == claudecheck.No {
-		f.Try = func() bool { return m.try(version, name) }
+		f.Try, f.Tried = func() bool { return m.try(version, name) }, m.tried[[2]string{version, name}]
 	}
 	if !known && d.Name != "" && !d.Found.OfExecutable() {
 		return claudecheck.Finding{Capability: name, Result: claudecheck.Unknown}, true // until it is seen at work

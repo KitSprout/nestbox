@@ -6,7 +6,6 @@ package lists
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -46,12 +45,17 @@ var (
 			"a list; what is left out matches all. An item with `session` is for that session's messages and for those of no "+
 			"certain session.\n\n"+
 			"`way` is `manual` (they wait until they are asked for, the default), `next_turn` (when you next speak there), "+
-			"`automatic` (as they arrive, in a turn of their own once the session is idle), `scheduled` (all together at the "+
+			"`automatic` (as they arrive: a session that is idle begins a turn with them, one at work takes them at its next "+
+			"step and goes on with its work), `scheduled` (all together at the "+
 			"time of `timing`, `{at = \"18:00\"}`, with `days` where wanted, or `{every = \"30m\"}`) or `ask_first` (the session "+
 			"asks you as soon as it is idle). `automatic` and `scheduled` act without you, and each turn spends usage and reads "+
-			"the session's whole context. `content = \"one_line\"` gives one line with the number and the senders.\n\n"+
-			"Where permission questions are skipped, turns that nestbox begins need Claude Code's setting `crossSessionInbound` "+
-			"at `accept`, which nestbox sets for such a service from its next start while such an item is there."),
+			"the session's whole context; while a usage limit is met they wait for its reset. `content = \"one_line\"` gives one line with the number and the senders.\n\n"+
+			"After its service restarts, a session that messages for `automatic`, `scheduled` or `ask_first` wait for is open again without you, where Claude Code allows it: "+
+			"one for each folder, the one with the longest waiting message, else the first that an item names. The others are open again once you open them.\n\n"+
+			"Where permission questions are skipped, Claude Code lets nestbox begin a turn only with its setting "+
+			"`crossSessionInbound` at `accept`. nestbox sets it for a service, from its next start on, while an item with "+
+			"`automatic`, `scheduled` or `ask_first` counts there and you have not set it yourself. Messages that other "+
+			"sessions send with Claude Code's own tools then come into a session that skips these questions too."),
 		settings.Example(`'[{way = "next_turn"}]'`, "Bring each message into the session it was sent to when you next speak there."),
 		settings.Example(`--add '{from = "docs", way = "automatic", session = "notes/3"}'`, "Bring a folder's messages into one session as they arrive."),
 		settings.Example(`--add '{from = "extension:backup", way = "scheduled", timing = {at = "18:00"}, session = "notes/3"}'`, "Gather an extension's messages until six in the evening."))
@@ -101,13 +105,17 @@ func Effective(set *settings.Set, folder string) []any {
 	return list
 }
 
-// Turns says that an item of the list has nestbox begin turns by itself.
-func Turns(set *settings.Set, folder string) bool {
-	l := items.Read(folder, Effective(set, folder), nil)
-	return slices.ContainsFunc(l.Items, func(it items.Item) bool {
-		way, _ := items.WayOf(it.Way)
-		return way.Turn
-	})
+// Turns says that an item has nestbox begin turns by itself in a session of the folder:
+// one of the list that counts for it, or one of the host's list that names a session there.
+// hosts are the names that this host has and had.
+func Turns(set *settings.Set, folder string, hosts []string) bool {
+	there := func(raw []any, all bool) bool {
+		return slices.ContainsFunc(items.Read(folder, raw, hosts).Items, func(it items.Item) bool {
+			way, _ := items.WayOf(it.Way)
+			return way.Turn && (it.Session.Folder == folder || all && it.Session.Folder == "")
+		})
+	}
+	return there(Effective(set, folder), true) || there(KeyDefaults.Get(set), false)
 }
 
 // Text is an item in one form, by which it is known as the same.
@@ -148,8 +156,8 @@ func (h Host) All() (own map[string]plan.List, host plan.List) {
 	return own, h.Read("")
 }
 
-// itemsOf reads a list as a change gives it, a TOML value.
-func itemsOf(text string) []any {
+// ItemsOf reads a list as a change gives it, a TOML value.
+func ItemsOf(text string) []any {
 	var out []any
 	_ = json.Unmarshal(settings.ValueJSON(text), &out)
 	return out
@@ -159,10 +167,10 @@ func itemsOf(text string) []any {
 // is new or changed. One that stands already stays, whatever is in it.
 func Refuse(folder, was, now string, k items.Known) error {
 	had := map[string]bool{}
-	for _, it := range itemsOf(was) {
+	for _, it := range ItemsOf(was) {
 		had[Text(it)] = true
 	}
-	for i, it := range itemsOf(now) {
+	for i, it := range ItemsOf(now) {
 		if had[Text(it)] {
 			continue
 		}
@@ -172,8 +180,3 @@ func Refuse(folder, was, now string, k items.Known) error {
 	}
 	return nil
 }
-
-// ErrAskSettings is what a session is told that asks for messages of its own.
-var ErrAskSettings = errors.New("which messages come into a session is set in the settings: the list folder.deliver of its folder, or " +
-	"defaults.deliver, with an item that names the session, such as {from = \"docs\", way = \"next_turn\", session = \"notes/3\"}; ask in the entry, or " +
-	"use 'nestbox settings set folder.deliver --add <item> --folder <name>'. Nothing was changed")

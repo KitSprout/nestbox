@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/core"
@@ -14,6 +16,7 @@ import (
 	servicelog "nestbox/internal/core/services"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
+	"nestbox/internal/extensions/channel"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 )
@@ -38,9 +41,9 @@ type wanted struct {
 // first two, or the end of the service: the extension is removed or has none any
 // more. The third ends with a manifest that this nestbox runs whole.
 const (
-	holdOff        = ipc.HoldOff   // the user turned it off
-	holdNotAllowed = "not_allowed" // its folder gained it, and the user has not allowed it yet
-	holdNotRun     = "not_run"     // its manifest is one of which this nestbox runs nothing (Rests)
+	holdOff        = ipc.HoldOff              // the user turned it off
+	holdNotAllowed = extension.HoldNotAllowed // its folder gained it, and the user has not allowed it yet
+	holdNotRun     = "not_run"                // its manifest is one of which this nestbox runs nothing (Rests)
 )
 
 // heldFor is why the background service of x is not to run, and "" when it is.
@@ -81,6 +84,12 @@ type services struct {
 	// again are those of them that ran and are to be started anew also when the
 	// spec is the same.
 	again map[string]bool
+	// anew are those of which the code was taken up anew (Renewed), and kept the revision
+	// of the row for which a service with a channel goes on with the spec it runs by.
+	anew map[string]bool
+	kept map[string]int64
+	// channels are the channels of those that have one.
+	channels *channel.Channels
 	// looking is the look that is due (lookSoon).
 	looking *core.Timer
 	// resting is the next one at those whose services rest (watch).
@@ -89,9 +98,9 @@ type services struct {
 	waits map[string][]*waiter
 }
 
-func newServices(c core.Core, b *book) *services {
+func newServices(c core.Core, b *book, channels *channel.Channels) *services {
 	s := &services{c: c, book: b, want: map[string]wanted{}, stops: map[string][]*stop{}, fresh: map[string]bool{},
-		again: map[string]bool{}, waits: map[string][]*waiter{}}
+		again: map[string]bool{}, waits: map[string][]*waiter{}, anew: map[string]bool{}, kept: map[string]int64{}, channels: channels}
 	c.Contribute(core.ServicesBeside(s.services))
 	c.Contribute(core.SpecPartOf(decl.OfKind(ipc.KindExtension), s.spec))
 	c.Handle(extension.OpServiceLines, s.linesOp)
@@ -194,6 +203,7 @@ func (s *services) hold(holds []core.Hold) {
 // refuses: a run that goes on is not reported a second time.
 func (s *services) stop(name string) {
 	of := ipc.Extension(name)
+	s.channels.Stopping(name)
 	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: of, Mode: ipc.StopGraceful}, func(ack ipc.Message) {
 		if !ack.Refused() {
 			return
@@ -228,7 +238,11 @@ func (s *services) spec(of ipc.Service, d *core.SpecDraft) {
 	}
 	_, reported := s.c.Facts().Service(of)
 	row, installed := s.book.row(name)
-	if d.Running != nil && reported && !s.fresh[name] && row.BuiltFrom == s.want[name].revision {
+	if d.Running != nil && reported && !s.fresh[name] && (row.BuiltFrom == s.want[name].revision || s.goesOn(name) && s.kept[name] == row.Revision) {
+		d.Keep = true
+		return
+	}
+	if d.Running != nil && s.book.use.isClosed(name) { // another spec would start it in the middle of a change
 		d.Keep = true
 		return
 	}
@@ -250,10 +264,16 @@ func (s *services) spec(of ipc.Service, d *core.SpecDraft) {
 		// not read then and has gained a service: the hold comes first.
 		why = "it changed since it was looked at"
 		s.lookSoon()
-	} else if why = x.ServiceSpec(env, &d.LaunchSpec); why == "" {
+	} else if why = extension.ServiceSpec(s.c.Layout(), x, env, &d.LaunchSpec); why == "" {
 		if err := fsx.EnsureDir(s.c.Layout().ExtensionData(name)); err != nil {
 			why = err.Error()
 		}
+	}
+	if why == "" && !s.again[name] && s.goesOn(name) && d.Running != nil && sameProgram(*d.Running, d.LaunchSpec) {
+		// Its program is told what was chosen; it is started with it the next time.
+		delete(s.fresh, name)
+		s.kept[name], d.Keep = row.Revision, true
+		return
 	}
 	if why != "" {
 		// Where its manifest does not read, what the keeper holds is all there is.
@@ -264,6 +284,42 @@ func (s *services) spec(of ipc.Service, d *core.SpecDraft) {
 	d.Taken = func() { s.taken(d, row.Revision) }
 }
 
+// goesOn says whether the service of the extension name has a channel and runs, or the
+// keeper starts it at once.
+func (s *services) goesOn(name string) bool {
+	of := ipc.Extension(name)
+	sp, _ := s.c.Facts().Service(of)
+	spec, _ := s.c.Facts().Spec(of)
+	return spec.Channel != "" && (sp.State == ipc.StateRunning || sp.State == ipc.StateExited)
+}
+
+// sameProgram says whether two launch specs of an extension's service run the same: the
+// program and its arguments, of the same code. What was chosen for the extension is in
+// its variables alone, and a program without a path can lie elsewhere in another PATH.
+func sameProgram(a, b ipc.LaunchSpec) bool {
+	return a.Channel == b.Channel && a.Cwd == b.Cwd && slices.Equal(a.Args, b.Args) && codeOf(a) == codeOf(b) &&
+		(a.Exe == b.Exe || filepath.Base(a.Exe) == filepath.Base(b.Exe) && !within(a.Exe, codeOf(a)) && !within(b.Exe, codeOf(b)))
+}
+
+func codeOf(s ipc.LaunchSpec) string {
+	for _, kv := range s.Env {
+		if dir, ok := strings.CutPrefix(kv, extension.DirVariable+"="); ok {
+			return dir
+		}
+	}
+	return ""
+}
+
+func within(path, dir string) bool {
+	return dir != "" && strings.HasPrefix(path, dir+string(filepath.Separator))
+}
+
+// SecretsGiven has the program of the extension name told, though what it is told is the same.
+func (s *services) SecretsGiven(name string) { s.channels.Tell(name) }
+
+// Renewed has the service of the extension name start again with the next change of it.
+func (s *services) Renewed(name string) { s.anew[name] = true }
+
 // taken notes that the keeper gets the spec built for a background service from the
 // row of the revision. A service that is to start anew and has the same spec
 // is restarted: the desired state replaces only one whose spec differs.
@@ -272,6 +328,10 @@ func (s *services) taken(d *core.SpecDraft, revision int64) {
 	again := s.again[name]
 	delete(s.fresh, name)
 	delete(s.again, name)
+	delete(s.kept, name)
+	if again || d.Running != nil && d.Running.SpecID != d.SpecID {
+		s.channels.Stopping(name)
+	}
 	if w := s.want[name]; w.revision != revision {
 		w.revision = revision
 		s.want[name] = w
@@ -311,15 +371,19 @@ func (s *services) changed(name string) {
 	s.look()
 	now, has := s.want[name]
 	if !has {
-		delete(s.fresh, name)
-		delete(s.again, name)
+		for _, m := range []map[string]bool{s.fresh, s.again, s.anew} {
+			delete(m, name)
+		}
 		return
 	}
-	if now.held == "" {
+	told := s.goesOn(name) && !s.anew[name]
+	delete(s.anew, name)
+	if now.held == "" && !told {
 		s.c.Services().OnPurpose(ipc.Extension(name))
 	}
 	// Where it was held or is now, the desired state starts or stops it.
-	s.again[name] = had && before.held == "" && now.held == ""
+	s.again[name] = had && before.held == "" && now.held == "" && !told
+	s.channels.Stays(name)
 }
 
 // state follows the keeper's report of a background service.
@@ -328,6 +392,10 @@ func (s *services) state(ch facts.Change) {
 	name := ch.Service.Name
 	if !ok {
 		return
+	}
+	if _, kept := s.kept[name]; kept && sp.State != ipc.StateRunning && sp.State != ipc.StateExited {
+		delete(s.kept, name)
+		s.c.Services().InvalidateSpecs() // its next run begins with what was chosen meanwhile
 	}
 	switch sp.State {
 	case ipc.StateRunning:
@@ -369,6 +437,7 @@ func (s *services) StopService(name string, done func(error)) {
 	s.c.At(s.c.Now().Add(extension.ServiceStopWait), core.Act, "extensions.service_stop", func() {
 		s.answer(name, w, errors.New("its background service did not end"))
 	})
+	s.channels.Stopping(name)
 	s.c.Services().Keeper(ipc.Message{Type: ipc.TypeStop, Service: ipc.Extension(name), Mode: ipc.StopGraceful}, func(ack ipc.Message) {
 		if ack.Refused() { // the keeper has no such service
 			s.answer(name, w, nil)

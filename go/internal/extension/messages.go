@@ -72,21 +72,21 @@ func (r Record) Sending() Sending {
 
 // Sends is what the user chose for the extension's messages, by its record
 // alone; false when that cannot be read or it was given no credential.
-func (x *Installed) Sends() (Sending, bool) {
+func Sends(x *Installed) (Sending, bool) {
 	if x.Unread || x.Record.Messages == nil || x.Record.Messages.Credential == "" {
 		return Sending{}, false
 	}
 	return x.Record.Sending(), true
 }
 
-// credentialFile is the file that holds an extension's credential: a name no
+// CredentialFile is the file that holds an extension's credential: a name no
 // secret setting can have, since a setting's key starts with a letter.
-func credentialFile(lay layout.Layout, name string) string {
+func CredentialFile(lay layout.Layout, name string) string {
 	return filepath.Join(lay.ExtensionSecrets(name), ".credential")
 }
 
-// hashOf is the form a credential is kept in by the record.
-func hashOf(credential string) string {
+// HashOf is the form a credential is kept in by the record.
+func HashOf(credential string) string {
 	sum := sha256.Sum256([]byte(credential))
 	return hex.EncodeToString(sum[:])
 }
@@ -102,10 +102,10 @@ func IssueCredential(lay layout.Layout, name string) (string, error) {
 	if err := fsx.EnsureDir(lay.ExtensionSecrets(name)); err != nil {
 		return "", err
 	}
-	if err := fsx.WriteFile(credentialFile(lay, name), []byte(c+"\n"), layout.FileMode); err != nil {
+	if err := fsx.WriteFile(CredentialFile(lay, name), []byte(c+"\n"), layout.FileMode); err != nil {
 		return "", err
 	}
-	return hashOf(c), nil
+	return HashOf(c), nil
 }
 
 // Credential reads the credential of the extension name; "" when it has
@@ -114,7 +114,7 @@ func Credential(lay layout.Layout, name string) string {
 	if manifest.CheckName(name) != nil {
 		return ""
 	}
-	b, _, _ := fsx.ReadIfExists(credentialFile(lay, name))
+	b, _, _ := fsx.ReadIfExists(CredentialFile(lay, name))
 	return strings.TrimSpace(string(b))
 }
 
@@ -125,7 +125,7 @@ func (s Sending) Holds(credential string) bool { return holds(s.Credential, cred
 func (r Row) Known(credential string) bool { return holds(r.Credential, credential) }
 
 func holds(hash, credential string) bool {
-	return credential != "" && subtle.ConstantTimeCompare([]byte(hashOf(credential)), []byte(hash)) == 1
+	return credential != "" && subtle.ConstantTimeCompare([]byte(HashOf(credential)), []byte(hash)) == 1
 }
 
 // Operation names of the extensions' messages.
@@ -243,11 +243,15 @@ const (
 // DeliveryArgs name an extension and, to ask what would change, the folders that it
 // sends to, and how its messages are to come into their sessions there: Way as an item
 // of folder.deliver has it, "" is manual, and Every, with scheduled, how long they gather.
-// Keep leaves the items a folder has for the extension as they are; a folder without
-// one gets that of Way and Every.
+// Had are the folders that it sent to so far, none at an add: only the lists of these and
+// of Folders are changed. Without it (null) it goes from every list that Folders do not
+// name. Keep, where the way was not chosen anew, leaves the lists of the folders in Had
+// as they are, one without an item for it too; a folder that is new gets the item of
+// Way and Every, unless it has one for the extension already.
 type DeliveryArgs struct {
 	Extension string   `json:"extension"`
 	Folders   []string `json:"folders,omitempty"`
+	Had       []string `json:"had"`
 	Way       string   `json:"way,omitempty"`
 	Every     string   `json:"every,omitempty"`
 	Keep      bool     `json:"keep,omitempty"`

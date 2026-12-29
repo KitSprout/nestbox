@@ -377,7 +377,7 @@ func (m *Module) failed(call *core.Call, err error) {
 // shows is what a menu needs of an installed extension.
 func (m *Module) shows(out *extension.LookReply, x *extension.Installed, r extension.Row) {
 	r.Source.Address = r.Source.Shown()
-	out.Row, out.Agreed, out.Secrets = r, r.Manifest, x.HeldSecrets()
+	out.Row, out.Agreed, out.Secrets = r, r.Manifest, extension.HeldSecrets(x)
 	out.Problem, out.Fix, out.Rests, out.Source = x.Problem, x.Fix, x.Rests, r.Source
 	if x.Manifest != nil {
 		out.Manifest = manifestOf(x)

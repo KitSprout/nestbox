@@ -16,10 +16,19 @@ import (
 // noticeKeys is what the keys of the notices have in their names.
 const noticeKeys = ".notice."
 
+// turnsOfNotice says that the setting can have a notice begin turns, or end that.
+func turnsOfNotice(key string) bool {
+	return ofNotice(key) && (strings.HasSuffix(key, ".way") || strings.HasSuffix(key, ".show_in"))
+}
+
+func ofNotice(key string) bool {
+	return strings.HasPrefix(key, "inbox"+noticeKeys) || strings.HasPrefix(key, "events"+noticeKeys)
+}
+
 // belowSays names, once a notice was changed, the folders whose sessions show nothing
 // below an answer until their service starts again.
 func (m *Module) belowSays(key, _ string) string {
-	if !strings.HasPrefix(key, "inbox"+noticeKeys) && !strings.HasPrefix(key, "events"+noticeKeys) {
+	if !ofNotice(key) {
 		return ""
 	}
 	var wait []string

@@ -105,12 +105,16 @@ func (m *Module) timeOp(call *core.Call) {
 	call.Reply(rep)
 }
 
-// statusPart gives the host field the module owns.
+// statusPart gives host.usage.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	var last any
 	if !m.lastRecordAt.IsZero() {
 		last = m.lastRecordAt.UTC()
 	}
-	b.Host("usage_recording", map[string]any{"on": keyRecord.Get(m.c.Settings()),
-		"interval": textfmt.Duration(m.interval()), "last_record_at": last}, "usage settings and recorded readings")
+	unread := []string{}
+	if last == nil && m.unloaded {
+		unread = append(unread, "last_record_at")
+	}
+	b.Host("usage.recording", map[string]any{"on": keyRecord.Get(m.c.Settings()),
+		"interval": textfmt.Duration(m.interval()), "last_record_at": last, "not_read": unread}, "usage settings and recorded readings")
 }

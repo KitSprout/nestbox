@@ -8,8 +8,10 @@
 package plan
 
 import (
+	"slices"
 	"time"
 
+	"nestbox/internal/core/turns"
 	"nestbox/internal/inbox/items"
 	"nestbox/internal/schedule"
 )
@@ -42,6 +44,10 @@ type Input struct {
 	// Versions are the versions of Claude Code of which something is known; a
 	// session goes by the one it runs.
 	Versions map[string]Version
+
+	// Jobs says that nestbox does something that may not be cut short, such as a switch
+	// of versions: no notice begins a turn meanwhile.
+	Jobs bool
 
 	// NewSessions is how many new sessions work on their messages at a time.
 	NewSessions int
@@ -181,7 +187,9 @@ type Session struct {
 	Opened          bool      // nestbox opened it for messages
 	// Awaited says that its service was started with it, so that it opens by
 	// itself; until AwaitedUntil, zero while that is not known yet.
-	Awaited      bool
+	Awaited bool
+	// AtStop says that it was open until its service stopped, or that it is open.
+	AtStop       bool
 	AwaitedUntil time.Time
 
 	// Status and Socket are Claude Code's own record of an open session.
@@ -192,7 +200,9 @@ type Session struct {
 	Takes   bool
 	DontAsk bool // its mode denies a question
 
-	Turn Turn // its newest
+	// Turn is its newest turn, Before are those before it, the oldest first.
+	Turn   Turn
+	Before turns.List
 	// Spoke is the user's last prompt there. An answer to a box is none: what it
 	// was is stored with the question itself.
 	Spoke     time.Time
@@ -204,6 +214,18 @@ type Session struct {
 	Looked bool
 	// LookedAtEvents says that the events were listed there in this turn.
 	LookedAtEvents bool
+	// NoRecord says that its version of Claude Code keeps no record of it that can be read.
+	NoRecord bool
+	// Limit is a usage limit that its own newest turn met, whatever others do since.
+	Limit Limit
+}
+
+// turnAt is the turn in which the session was given something at the time; false where
+// none is known. An interrupt can come while the hook that gives the text still runs.
+func (p *Planner) turnAt(s *Session, at time.Time) (Turn, bool) {
+	all := append(slices.Clone(s.Before), s.Turn)
+	t, ok := all.At(at)
+	return t, ok || !t.Runs() && !t.Began.IsZero() && at.Sub(t.Ended) <= p.in.Waits.Ack
 }
 
 // Status is what a session does, by Claude Code's own record; "" where the
@@ -217,23 +239,12 @@ const (
 	StatusWait Status = "waiting" // for the user
 )
 
-// Turn is a session's turn. One whose end no hook told is ended by what the
-// session's transcript says, or by the time.
-type Turn struct {
-	Began, Ended time.Time // Ended is zero while it runs
-	End          End
-}
+// Turn is a session's turn. One whose end no hook told is ended by what the session's
+// transcript says, or by the time.
+type Turn = turns.Turn
 
-// End is how a turn ended.
-type End string
-
-// The ends.
-const (
-	EndUsual     End = "usual" // Stop, or the transcript's record of it
-	EndFailed    End = "failed"
-	EndInterrupt End = "interrupt"
-	EndTimeout   End = "timeout" // by the time alone
-)
+// The ends of a turn that say that it was not broken off.
+func well(e turns.End) bool { return e == turns.Usual || e == turns.Recorded }
 
 // Records says whether Claude Code's records of the open sessions are in the
 // input.
@@ -246,7 +257,7 @@ const (
 	RecordsUnreadable                // no line is written
 )
 
-// Limit is the account's usage limit.
+// Limit is a usage limit, of the account or of what a session runs with.
 type Limit struct {
 	Met   bool
 	Since time.Time
@@ -288,7 +299,12 @@ type Notice struct {
 	Repeat                     Repeat    // the zero value is each way's own
 	Since                      time.Time // since when it is set so
 	Done                       time.Time // the last time of Timing that is done with
+	Untimed                    bool      // Scheduled is set and Timing is not
+	Waits                      time.Time // the time of Timing that waits for its session to be idle
 }
+
+// On says that the notice is told in some way.
+func (n Notice) On() bool { return n.Turn || n.Automatic || n.Scheduled }
 
 // Repeat is when what was told is told again.
 type Repeat struct {

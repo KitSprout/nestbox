@@ -79,17 +79,30 @@ func TestAModeSetInClaudeCodesOwnSettingsCountsForTheLine(t *testing.T) {
 	}
 }
 
+const (
+	waitsForStart = "Permission questions are skipped in web, so until its service starts again nestbox begins no turn there and messages come in when you next speak there."
+	comesInToo    = "With such an item, messages that other sessions send with Claude Code's own tools come into web too."
+)
+
+// In every mode, since a session can be switched to another at any time; and gone with
+// the last item that has nestbox begin a turn there.
 func TestWhereNestboxBeginsTurnsByItselfTheLineIsLetInFromTheNextStart(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "web", "docs")
 	w.writeSettings("", bypassWeb)
-	w.restartNow("web")
-	if strings.Contains(w.serviceFile("web"), "crossSessionInbound") {
-		t.Fatal("let in where nestbox begins no turn")
+	letsIn := func(when string, want bool) {
+		t.Helper()
+		for _, f := range []string{"web", "docs"} {
+			w.restartNow(f)
+			if got := strings.Contains(w.serviceFile(f), `"crossSessionInbound": "accept"`); got != want {
+				t.Fatalf("%s: %s lets a line in: %v", when, f, got)
+			}
+		}
 	}
+	letsIn("where nestbox begins no turn", false)
 	w.turns = map[string]bool{"web": true, "docs": true}
 	for _, key := range []string{"defaults.deliver", "folder.deliver", "entry.deliver"} {
-		if got := w.c.SettingSays(key, "web"); got != "Permission questions are skipped in web, so until its service starts again nestbox begins no turn there and messages come in when you next speak there." {
+		if got := w.c.SettingSays(key, "web"); got != waitsForStart+" "+comesInToo {
 			t.Fatalf("%s: the answer %q", key, got)
 		}
 	}
@@ -99,16 +112,37 @@ func TestWhereNestboxBeginsTurnsByItselfTheLineIsLetInFromTheNextStart(t *testin
 	if got := w.c.SettingSays("skillOverrides.deliver", ""); got != "" {
 		t.Fatalf("a setting of Claude Code's own: the answer %q", got)
 	}
-	w.restartNow("web")
-	if !strings.Contains(w.serviceFile("web"), `"crossSessionInbound": "accept"`) || !records.TakesLine(w.c, "web", "bypassPermissions") {
-		t.Fatalf("not let in after the start:\n%s", w.serviceFile("web"))
+	letsIn("with such an item", true)
+	if !records.TakesLine(w.c, "web", "bypassPermissions") || !records.TakesLine(w.c, "docs", "bypassPermissions") {
+		t.Fatal("not taken after the start")
 	}
-	if got := w.c.SettingSays("folder.deliver", "web"); got != "" {
+	if got := w.c.SettingSays("folder.deliver", "web"); got != comesInToo {
 		t.Fatalf("the answer after the start: %q", got)
 	}
-	w.restartNow("docs")
-	if strings.Contains(w.serviceFile("docs"), "crossSessionInbound") {
-		t.Fatal("let in where it is not needed")
+	w.turns = map[string]bool{"docs": true}
+	if got := w.c.SettingSays("folder.deliver", "web"); got != "Until its service starts again, sessions of web that skip permission questions still take messages that other sessions send with Claude Code's own tools." {
+		t.Fatalf("the answer once the last one of web is gone: %q", got)
+	}
+	w.turns = nil
+	letsIn("once the last one is gone", false)
+	if got := w.c.SettingSays("folder.deliver", "web"); got != "" {
+		t.Fatalf("the answer without one: %q", got)
+	}
+}
+
+// One session of a folder that asks was switched to skip the questions: it is named.
+func TestASessionSwitchedToSkipPermissionQuestionsIsNamed(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "web", "docs")
+	w.turns = map[string]bool{"docs": true}
+	w.sessions = []records.SessionRecord{{ID: "a", Address: w.c.Host() + "/docs/1", Folder: "docs", Active: true, Mode: "bypassPermissions"},
+		{ID: "b", Address: w.c.Host() + "/docs/2", Folder: "docs", Active: true, Mode: "default"},
+		{ID: "c", Address: w.c.Host() + "/docs/3", Folder: "docs", Mode: "bypassPermissions"},
+		{ID: "d", Address: w.c.Host() + "/web/1", Folder: "web", Active: true, Mode: "bypassPermissions"}}
+	want := strings.ReplaceAll(waitsForStart+" "+comesInToo, "in web", "in docs/1")
+	want = strings.ReplaceAll(want, "into web", "into docs/1")
+	if got := w.c.SettingSays("folder.deliver", "docs"); got != want {
+		t.Fatalf("before the next start: %q", got)
 	}
 }
 
@@ -118,5 +152,55 @@ func TestTheModeAFoldersSessionsStartInIsReadForOthers(t *testing.T) {
 	w.writeSettings("", bypassWeb)
 	if web, docs := records.StartMode(w.c, "web"), records.StartMode(w.c, "docs"); web != "bypassPermissions" || docs != "dontAsk" {
 		t.Fatalf("web %q, docs %q", web, docs)
+	}
+}
+
+// The user's own value holds at once, though the service still runs with nestbox's.
+func TestAValueTheUserSetsWhileTheServiceRunsKeepsTheLineOut(t *testing.T) {
+	t.Parallel()
+	for value, takes := range map[string]bool{"accept": true, "hold": false, "refuse": false} {
+		for _, where := range []string{"user", "folder", "managed"} {
+			w := newWorld(t, "web")
+			w.turns = map[string]bool{"web": true}
+			w.restartNow("web")
+			if !records.TakesLine(w.c, "web", "default") {
+				t.Fatal("not taken before")
+			}
+			text := `{"crossSessionInbound": "` + value + `"}`
+			path := w.locator.UserSettings
+			switch where {
+			case "folder":
+				path = filepath.Join(w.project("web"), ".claude", "settings.json")
+			case "managed":
+				path = filepath.Join(w.locator.ManagedDir, "managed-settings.json")
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := records.TakesLine(w.c, "web", "default"); got != takes {
+				t.Errorf("%s, by the %s's file: takes a line %v", value, where, got)
+			}
+		}
+	}
+}
+
+// A notice that begins turns lets the line in as an item does, and its answer says so in its own words.
+func TestANoticeThatBeginsTurnsSaysWhatItLetsIn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "web", "docs")
+	w.writeSettings("", bypassWeb)
+	w.restartNow("web")
+	w.turns = map[string]bool{"web": true}
+	for key, want := range map[string]string{
+		"inbox.notice.way": "Permission questions are skipped in web, so until its service starts again nestbox begins no turn there. " +
+			"While nestbox begins turns there, messages that other sessions send with Claude Code's own tools come into web too.",
+		"inbox.notice.repeat": "",
+	} {
+		if got := w.c.SettingSays(key, ""); got != want {
+			t.Errorf("%s: %q", key, got)
+		}
 	}
 }

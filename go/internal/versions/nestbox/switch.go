@@ -2,6 +2,7 @@ package nestbox
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"nestbox/internal/api"
@@ -43,38 +44,18 @@ func (m *Part) jobBefore() string {
 	return ""
 }
 
-// onTrial says whether a new warden or keeper is on trial, or the keeper was asked for one:
-// its end replaces this warden.
-func (m *Part) onTrial() bool {
-	k := m.c.Facts().Keeper()
-	return k.KnownGoodWarden != "" && k.KnownGoodWarden != m.c.Version() || k.Trial != nil && k.Trial.Version == k.Version ||
-		m.keeperAsked && !m.keeperRefused
-}
-
-// jobUnderWay names a job that the end of this warden would cut short, "" for
-// none. A switch that the journal names is the keeper's to refuse.
-func (m *Part) jobUnderWay() string {
-	if job := m.jobBefore(); job != "" {
-		return job
-	}
-	if m.c.Facts().Switching() == nil && m.onTrial() {
-		return jobs.Switch
-	}
-	return ""
-}
-
 // jobs is the switch of nestbox under way that would cut another job short: not while it
 // waits for idle folders, which lets one run.
 func (m *Part) jobs() []jobs.Job {
 	switch f := m.c.Facts(); {
+	case m.handing():
+		return []jobs.Job{{Name: jobs.Switch, Since: m.underWay().Since[m.underWay().Stage].Time}}
 	case f.JobsWait():
 		j := f.Switching()
 		return []jobs.Job{{Name: jobs.Switch, Since: j.Since[j.Stage].Time}}
 	case f.Switching() != nil:
 	case f.Keeper().State == facts.KeeperUnknown: // it has not said yet whether this warden is on trial
 		return []jobs.Job{{Name: jobs.Switch, Since: m.started}}
-	case m.onTrial() && !(f.Keeper().Trial != nil && f.Keeper().Trial.Stable): // a stable one replaces nothing any more
-		return []jobs.Job{{Name: jobs.Switch, Since: m.st.UpdatedAt}}
 	}
 	return nil
 }
@@ -105,7 +86,7 @@ func (m *Part) switchBegin(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	if job := m.jobUnderWay(); job != "" {
+	if job := m.jobBefore(); job != "" {
 		call.Wait(job)
 		return
 	}
@@ -129,6 +110,10 @@ func (m *Part) switchChanged() {
 	if m.inStart() == nil {
 		m.c.Services().StartRest() // whatever came of the first service
 	}
+	if m.brings() == nil {
+		m.c.Resolve(codeKeeperDelayed, "", "")
+	}
+	m.noteTrial()
 	if j := m.c.Facts().Switch(); j != nil && j.Result != nil && j.Kind != switchlog.KindClaude {
 		m.switchEnded(j)
 	}
@@ -149,6 +134,10 @@ func (m *Part) switchEnded(j *switchlog.Journal) {
 		if moved || !noted {
 			m.st.LastSwitch = last
 			m.saveState()
+			if j.To == v {
+				m.ranThrough()
+			}
+			m.noteLeft(j)
 		}
 		if moved {
 			m.c.Notify(core.NotifySweep, nil)
@@ -160,6 +149,10 @@ func (m *Part) switchEnded(j *switchlog.Journal) {
 	}
 	install := j.Caller == switchlog.CallerInstall
 	returned := r.Outcome == switchlog.OutcomeReturned
+	if j.Caller == switchlog.CallerAutomatic && !returned && r.Code != switchlog.CodeCancelled {
+		m.automaticRefused(j, last)
+		return
+	}
 	// An install that stays or was refused says so itself, and what the user
 	// ended is no failure.
 	if !returned && install || r.Code == switchlog.CodeCancelled {
@@ -202,6 +195,35 @@ func (m *Part) switchEnded(j *switchlog.Journal) {
 		m.st.LastSwitch = before
 		m.c.Log().WarnErr("nestbox.switch", err, "the end of a switch could not be recorded; the next warden tells it")
 	}
+}
+
+// automaticRefused takes note of an update by itself that the keeper refused before
+// anything had stopped. It is tried again with each check, and told once for each
+// version and reason; a file that is not to be started has its own notice.
+func (m *Part) automaticRefused(j *switchlog.Journal, last *items.Switch) {
+	before := m.st.LastSwitch
+	m.st.LastSwitch = last
+	m.saveState()
+	if j.Result.Code == switchlog.CodeFileRefused {
+		m.c.Emit(codeFileRefused, events.Occurrence{Key: j.To,
+			Fields: map[string]string{"version": j.To, "check": fileCheck(j.Result.Detail), "detail": j.Result.Detail}})
+		return
+	}
+	if before != nil && before.To == last.To && before.Outcome == last.Outcome && before.Code == last.Code {
+		return
+	}
+	m.c.Emit(codeRolledBack, events.Occurrence{Key: j.ID, Form: formRefused,
+		Fields: map[string]string{"version": j.To, "from": j.From, "stage": j.Result.Stage, "code": j.Result.Code, "detail": whyNot(j.Result)}})
+}
+
+// fileCheck names the check that the file of a version failed, by the keeper's
+// refusal: "... is refused: <check>: <why>".
+func fileCheck(refusal string) string {
+	_, of, _ := strings.Cut(refusal, " is refused: ")
+	if check, _, ok := strings.Cut(of, ":"); ok && ipc.Refusal(check) {
+		return check
+	}
+	return switchlog.CodeFileRefused
 }
 
 // tried says whether a switch that failed in stage had run anything of the new

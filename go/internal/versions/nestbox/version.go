@@ -43,40 +43,45 @@ func (m *Part) Versions() *api.NestboxVersions {
 	return v
 }
 
-// switchForm is the switch under way: that of the record, one that is being prepared, or an
-// update whose new version is still to prove itself; nil for none.
+// switchForm is the switch under way: that of the record, or a conversion that is being
+// prepared; nil for none.
 func (m *Part) switchForm() *api.SwitchUnderWay {
-	if j := m.c.Facts().Switching(); j != nil {
+	if j := m.brings(); j != nil {
+		return m.bringsForm(j)
+	}
+	if j := m.underWay(); j != nil {
 		return j.Form()
 	}
 	if m.going() {
 		u := &api.SwitchUnderWay{To: m.run.p.To, Stage: m.run.stage(), Folders: []string{}}
 		if m.run.ready {
-			u.WaitingFor = m.jobUnderWay()
+			u.WaitingFor = m.jobBefore()
 		}
 		return u
 	}
-	to, done := m.switching()
-	if to == "" {
-		return nil
-	}
-	u := &api.SwitchUnderWay{To: to, Stage: m.switchStanding(to, done).Stage, Folders: []string{}}
-	if !done.IsZero() {
-		u.EndsAt = stamp(done)
-		return u
-	}
-	u.Since = stamp(m.st.KeeperWaitSince)
-	if m.jobBefore() != "" {
-		u.WaitingFor = m.jobUnderWay()
-		return u
-	}
-	if m.immediate() || m.c.Servers().KeeperIdle() {
-		return u
-	}
-	u.WaitingFor = switchlog.WaitIdle
-	for _, folder := range m.c.Facts().Folders() {
-		if m.c.Facts().Busy(ipc.Folder(folder)) {
-			u.Folders = append(u.Folders, folder)
+	return nil
+}
+
+// pausedOff is said of an update whose services have come over, or do so, while updates
+// are off: it ends once the user asks for one.
+const pausedOff = "paused while update.nestbox is off: run 'nestbox update run' to finish it"
+
+// bringsForm is the stage in which the services come over, with what this warden
+// knows of the wait and the journal does not: the job, or the folders at work.
+func (m *Part) bringsForm(j *switchlog.Journal) *api.SwitchUnderWay {
+	u := j.Form()
+	switch job := m.jobBefore(); {
+	case !m.mayProceed():
+		u.WaitingFor, u.Unsettled = "", pausedOff
+	case job != "":
+		u.WaitingFor = job
+	case m.immediate():
+		u.WaitingFor = ""
+	default:
+		for _, folder := range m.c.Facts().Folders() {
+			if en, _ := m.c.Facts().Enabled(folder); en && m.c.Servers().OfKeeper(folder) && m.c.Facts().Busy(ipc.Folder(folder)) {
+				u.Folders = append(u.Folders, folder)
+			}
 		}
 	}
 	return u
@@ -92,7 +97,7 @@ func (m *Part) Look(then func()) {
 	}
 	m.checking = true
 	core.Go(m.c, "nestbox.look", 0, m.checkIn(false), runCheck, func(out checkOut, err error) {
-		m.checking = false
+		m.checkEnded()
 		m.looked(out, err)
 		then()
 	})

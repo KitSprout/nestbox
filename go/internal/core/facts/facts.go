@@ -100,12 +100,14 @@ type Verdict struct {
 	Run Run
 }
 
-// Run names one run of a service: its process id and when it started. Two of
+// Run names one run of a service: its process id, when it started and the name
+// of that start (ipc.ServiceProc.Run), "" when there is none. Two of
 // RunOf's are compared with ==. A run whose process nobody saw, a start that the
 // operating system refused among them, has no process id and the time of its end.
 type Run struct {
 	PID   int
 	Start time.Time
+	Name  string
 }
 
 // RunOf is the run of the process that a service's state names; the zero value
@@ -114,7 +116,7 @@ func RunOf(p ipc.ServiceProc) Run {
 	if p.PID == 0 {
 		return Run{}
 	}
-	return Run{PID: p.PID, Start: runTime(p.Start)}
+	return Run{PID: p.PID, Start: runTime(p.Start), Name: p.Run}
 }
 
 // EndedAt is the run that ended at a time, of which nothing else is known.
@@ -135,8 +137,6 @@ type KeeperInfo struct {
 	Since           time.Time
 	Version         string
 	KnownGoodWarden string
-	Trial           *ipc.KeeperTrial
-	WardenTrialEnds time.Time // when the warden on trial becomes known-good; zero when not known
 }
 
 // Keeper states as the warden sees them.
@@ -235,7 +235,7 @@ func equalFact(a, b any) bool {
 	case KeeperInfo:
 		y, ok := b.(KeeperInfo)
 		return ok && x.State == y.State && x.Version == y.Version && x.KnownGoodWarden == y.KnownGoodWarden &&
-			x.Since.Equal(y.Since) && x.WardenTrialEnds.Equal(y.WardenTrialEnds) && x.Trial == nil && y.Trial == nil
+			x.Since.Equal(y.Since)
 	}
 	return a == b
 }
@@ -249,7 +249,7 @@ func sameProc(a, b ipc.ServiceProc) bool {
 		be = *b.ExitCode
 	}
 	return a.Service == b.Service && a.State == b.State && a.PID == b.PID && a.PGID == b.PGID &&
-		a.Start.Equal(b.Start) && ae == be && a.Signal == b.Signal && a.Restarts == b.Restarts &&
+		a.Start.Equal(b.Start) && a.Run == b.Run && ae == be && a.Signal == b.Signal && a.Restarts == b.Restarts &&
 		a.Since.Equal(b.Since) && a.SpecID == b.SpecID
 }
 

@@ -30,11 +30,11 @@ type Schedule struct {
 
 const (
 	day = 24 * time.Hour
-	// onTime is how late an occurrence still counts as on time where missed ones
+	// OnTime is how late an occurrence still counts as on time where missed ones
 	// are not caught up.
 	//
 	//nestbox:fixed schedule_on_time
-	onTime = 2 * time.Minute
+	OnTime = 2 * time.Minute
 	// corrected is how far ahead of now an occurrence done may lie and still be
 	// taken as done: a clock is corrected by so little without a day being done
 	// anew.
@@ -73,7 +73,7 @@ func (s Schedule) Due(since, done, now time.Time, zone *time.Location) (due, nex
 	case s.Every > 0:
 		due, next = every(s.Every, since, done, now)
 	}
-	if !s.CatchUp && now.Sub(due) > onTime {
+	if !s.CatchUp && now.Sub(due) > OnTime {
 		due = time.Time{}
 	}
 	return due, next

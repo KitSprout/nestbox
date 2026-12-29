@@ -94,7 +94,7 @@ func TestTheOlderStateIsTakenOverOnce(t *testing.T) {
 	}
 	k, _ := quietKeeper(l)
 	k.open(nil)
-	if st := readState(t, l); len(st.Desired.Specs) != 1 || len(st.PendingRecords) != 1 || st.WardenVersions != nil || st.KeeperTrial != nil {
+	if st := readState(t, l); len(st.Desired.Specs) != 1 || len(st.PendingRecords) != 1 {
 		t.Errorf("taken over: %+v", st)
 	}
 	k.applyDesired(statefile.Desired{})
@@ -189,8 +189,8 @@ func TestTheStateOfARealOlderKeeperIsTakenOver(t *testing.T) {
 				t.Errorf("%s: the process of %s is %+v, was %+v", try, short, now, r)
 			}
 		}
-		if !slices.Equal(got.Desired.Disabled, []ipc.Service{ipc.Folder(left.Desired.Disabled[0])}) || got.Warden == nil || got.WardenVersions != nil {
-			t.Errorf("%s: %+v, the warden %+v, the versions %+v", try, got.Desired.Disabled, got.Warden, got.WardenVersions)
+		if !slices.Equal(got.Desired.Disabled, []ipc.Service{ipc.Folder(left.Desired.Disabled[0])}) || got.Warden == nil {
+			t.Errorf("%s: %+v, the warden %+v", try, got.Desired.Disabled, got.Warden)
 		}
 		if own, err := statefile.Load(l.KeeperFile()); err != nil || !reflect.DeepEqual(statefile.ToFile(own), statefile.ToFile(got)) {
 			t.Errorf("%s: its own file holds %+v, %v", try, own, err)

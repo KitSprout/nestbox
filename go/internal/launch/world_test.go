@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/launch"
 	"nestbox/internal/layout"
+	"nestbox/internal/store"
 )
 
 // world is a warden with the launch module, a stand-in for the Claude Code
@@ -50,6 +52,12 @@ type world struct {
 	busy     map[string]bool
 	// turns are the folders in which nestbox begins turns by itself, as the inbox says.
 	turns map[string]bool
+	// chosen are the sessions that are to be open first, by their folder.
+	chosen map[string]string
+	// first is whether Claude Code can be told which session it takes up first.
+	first claudecheck.Result
+	// sessions are those that are recorded.
+	sessions []records.SessionRecord
 	// below are the folders in which a notice stands below an answer.
 	below map[string]bool
 }
@@ -68,6 +76,9 @@ func (s standIn) Start(c core.Core) error {
 		d.ClaudeVersion = claudeV
 	}))
 	c.Contribute(core.CapabilityReader(func(version, name string) (claudecheck.Finding, bool) {
+		if name == "first_session" {
+			return claudecheck.Finding{Capability: name, Result: s.w.first}, true
+		}
 		if version != claudeV {
 			s.w.t.Errorf("asked for %s of %q", name, version)
 		}
@@ -76,6 +87,7 @@ func (s standIn) Start(c core.Core) error {
 		}
 		return claudecheck.Finding{Capability: name, Result: s.w.keeps}, s.w.keeps != ""
 	}))
+	c.Contribute(core.SessionReader(func(*store.Tx) ([]records.SessionRecord, error) { return s.w.sessions, nil }))
 	if s.w.start != nil {
 		s.w.start(c)
 	}
@@ -124,6 +136,7 @@ func newWorldWith(t *testing.T, folders []string, before func(*world)) *world {
 			return w.login, w.loginErr
 		}),
 		launch.WithBaseEnv(func() []string { return []string{"PATH=/service/bin", "SHELL=/bin/zsh", "SERVICE=1"} }),
+		launch.WithUnit("0::/", func(string) (string, error) { return "", exec.ErrNotFound }), // wherever the tests run
 		launch.WithLocator(w.locator)}, w.opts...)...)
 	w.h = coretest.New(t, coretest.Options{Folders: folders, Before: w.before, Start: w.from}, standIn{w}, mod)
 	return w

@@ -66,7 +66,7 @@ type Git struct {
 	Clock clock.Clock
 }
 
-// FetchLimit is how long Get waits for git.
+// FetchLimit is how long a fetch waits for git.
 const FetchLimit = 10 * time.Minute
 
 // gitStopWait is how long after git's end its output may stay open; a variable

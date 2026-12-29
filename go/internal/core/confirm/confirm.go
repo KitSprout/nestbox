@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -86,6 +87,9 @@ type Record struct {
 	Old, New      string // for a setting applied at once: the old and the new value
 	Details       string // the kind's details as JSON: a Claude Code setting's file, key path, before and written
 	RevertOf      string
+	// AskedSession is the session that asked for it, by the id under which the warden
+	// knows its caller; "" for any other caller.
+	AskedSession string
 }
 
 // draw returns n characters drawn from the id alphabet.
@@ -129,13 +133,16 @@ type Parts struct {
 	// ReadOthers says that a session asked, and read other sessions' messages in the
 	// turn in which it did.
 	ReadOthers bool
+	// Short says that the text is a few sentences, each on its line and true alone: what
+	// ReadOthers says stands below them then, and not in the first.
+	Short bool
 	// RevertOf is the change a revert undoes.
 	RevertOf string
 }
 
 // readOthers ends the summary of a change that a session asked for which read other
 // sessions' messages in that turn. It stands there and not in a row, since the
-// summary is what a question shows for sure.
+// summary is what a question shows for sure; but for a text of short sentences.
 const readOthers = " The session that asked read other sessions' messages in the same turn."
 
 // Statement is what the user is asked to confirm, one text for a terminal and for
@@ -161,7 +168,10 @@ func Statement(p Parts) string {
 	if s, asks := strings.CutSuffix(sentence, "?"); asks && (len(p.Lines) > 0 || p.ReadOthers) {
 		sentence = s + "." // the question comes after the rest
 	}
-	if p.ReadOthers {
+	switch {
+	case p.ReadOthers && p.Short:
+		p.Lines = append(slices.Clip(p.Lines), readOthers)
+	case p.ReadOthers:
 		sentence += readOthers
 	}
 	text := oneLine(sentence)

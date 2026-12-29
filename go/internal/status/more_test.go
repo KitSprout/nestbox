@@ -111,7 +111,7 @@ func TestHostLimitsListTheLimitsThatHoldHere(t *testing.T) {
 	if !slices.Contains(names, "commands_bypass_confirmation") || !slices.IsSorted(names) {
 		t.Fatalf("limits %v", names)
 	}
-	text := status.Text(d, time.UTC, 0)
+	text := status.Text(d, time.UTC)
 	want := fmt.Sprintf("\n%d limits apply; run 'nestbox status --json --verbose' to list them.\n", len(names))
 	if !strings.Contains(text, want) || strings.Contains(text, "commands_bypass_confirmation") ||
 		strings.Contains(text, "Without a sandbox in effect") {
@@ -143,7 +143,7 @@ func TestTheFullTextLeavesOutValuesAtTheirNormalStateAndCountsThem(t *testing.T)
 	}}}
 	h, _ := start(t, coretest.Options{Folders: []string{"web"}}, f)
 	d := getStatus(t, h)
-	text := status.Text(d, time.UTC, 0)
+	text := status.Text(d, time.UTC)
 	// The sandbox is a switch: off is shown as the one word, never left out.
 	if !hasValue(text, "sandbox", "off") || strings.Contains(text, "[") || strings.Contains(text, "can_bypass_confirmation") {
 		t.Errorf("a value at its normal state is printed:\n%s", text)

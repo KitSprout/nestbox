@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 const unattendedKey = "actions.unattended"
@@ -59,19 +60,47 @@ func (l *live) setUnattended(value string) []string {
 // programRestarts: with the setting on the folder is restarted because it was
 // asked for, and comes online again.
 func (l *live) programRestarts() []string {
-	d, _, _ := l.status(l.context())
-	before, _ := d.lastRestart(workName)
+	if out := l.beforeRestart(); out != nil {
+		return out
+	}
 	r, out := l.call(false, "restart", workName, "--now")
 	if !ended(r) {
 		return out
 	}
+	return append(out, l.restarted()...)
+}
+
+// beforeRestart notes the work folder's last restart, before another is ordered. The
+// status gives it in whole seconds, so the next one waits until that second is over.
+func (l *live) beforeRestart() []string {
+	if out := l.pollFor("the last restart of "+workName+" is known", func() (bool, string) {
+		d, _, ok := l.status(l.context())
+		l.lastRestart, _ = d.lastRestart(workName)
+		return ok, "no answer"
+	}); out != nil {
+		return out
+	}
+	if at, err := time.Parse(time.RFC3339, l.lastRestart); err == nil {
+		if left := at.Add(time.Second).Sub(l.clk.Now()); left > 0 {
+			_ = l.clk.Sleep(l.context(), min(left, time.Second)) // an interrupt ends the next wait
+		}
+	}
+	return nil
+}
+
+// restarted waits until the work folder has a new process, asked for, and it is online:
+// until then the one before still answers, online.
+func (l *live) restarted() []string {
 	why := ""
-	out = append(out, l.pollFor(workName+" is restarted", func() (bool, string) {
+	out := l.pollFor(workName+" is restarted", func() (bool, string) {
 		d, _, _ := l.status(l.context())
 		at := ""
 		at, why = d.lastRestart(workName)
-		return at != "" && at != before, "last restart " + orNone(at)
-	})...)
+		return at != "" && at != l.lastRestart, "restart " + orNone(at)
+	})
+	if out != nil {
+		return out
+	}
 	if why != "requested" {
 		out = append(out, fmt.Sprintf("the last restart of %s is %s, not requested", workName, orNone(why)))
 	}

@@ -7,9 +7,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
@@ -78,8 +80,8 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "keep notes")+query+`]}`, extension.Record{})
 		put(t, lay, "broken", `{"interface": 1,`, extension.Record{})
 		put(t, lay, "bare", "", extension.Record{})
-		put(t, lay, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "service": {"run": ["sh"]}}`, extension.Record{})
-		put(t, lay, "passes", `{"interface": 2, "name": "passes", "version": "1.0.0", "brief": "b", "optional": ["service"], "service": {"run": ["sh"]}`+query+`]}`, extension.Record{})
+		put(t, lay, "newer", `{"interface": 2, "name": "newer", "version": "1.0.0", "brief": "b", "messages": {"send": "s"}}`, extension.Record{})
+		put(t, lay, "passes", `{"interface": 2, "name": "passes", "version": "1.0.0", "brief": "b", "optional": ["messages"], "messages": {"send": "s"}`+query+`]}`, extension.Record{})
 		if err := os.RemoveAll(put(t, lay, "moved", "", extension.Record{})); err != nil {
 			t.Fatal(err)
 		}
@@ -94,7 +96,7 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 	var names []string
 	for _, x := range rows {
 		names = append(names, x.Name)
-		want := map[string]string{"notes": "ok ", "passes": "ok ", "newer": "problem it asks for service, which this version of nestbox does not run yet", "bare": "problem there is no nestbox-extension.json in ",
+		want := map[string]string{"notes": "ok ", "passes": "ok ", "newer": "problem it asks for messages, which this version of nestbox does not run yet", "bare": "problem there is no nestbox-extension.json in ",
 			"broken": "problem nestbox-extension.json", "moved": "problem its folder ", "torn": "problem its record "}[x.Name]
 		if got := x.State + " " + x.Reason; want == "" || !strings.HasPrefix(got, want) {
 			t.Errorf("%s: %q, want %q", x.Name, got, want)
@@ -102,7 +104,7 @@ func TestTheListHasARowForEachExtension(t *testing.T) {
 		if whole := x.Name == "notes" || x.Name == "passes"; (x.Version != "") != whole || (x.Choices != nil) != whole || len(x.Commands) == 0 && whole {
 			t.Errorf("%s: %+v", x.Name, x)
 		}
-		if x.Name == "passes" && !slices.Equal(x.Skipped, []string{"service"}) {
+		if x.Name == "passes" && !slices.Equal(x.Skipped, []string{"messages"}) {
 			t.Errorf("passed over: %q", x.Skipped)
 		}
 	}
@@ -220,7 +222,7 @@ func TestTheListSaysWhatTheUserChoseAndHowEachPartStands(t *testing.T) {
 		}
 	}
 	s := pinger.Service
-	if s == nil || s.State != extension.ServiceRunning || s.Since == nil || s.MemoryMB == nil || *s.MemoryMB != 24 || s.LogsMB != nil || !slices.Equal(s.NotRead, []string{"logs_mb"}) ||
+	if s == nil || s.State != ipc.StateRunning || s.Since == nil || s.MemoryMB == nil || *s.MemoryMB != 24 || s.LogsMB != nil || !slices.Equal(s.NotRead, []string{"logs_mb"}) ||
 		s.Log != w.Layout.ServiceLog(ipc.Extension("pinger").Parts()) || s.Restarts != 0 {
 		t.Fatalf("its service: %s", asJSON(s))
 	}
@@ -267,4 +269,46 @@ func TestRowsThatCannotBeReadTakeNoExtensionAway(t *testing.T) {
 	if _, sends := a.x.Sending("relay"); !sends || !a.x.Gone("nope") {
 		t.Error("it is not known once the rows can be read")
 	}
+}
+
+// problems are the extensions that the status names, and whether they could be read.
+func problems(c core.Core) statusdoc.Value { return c.Status().Host["extensions.problem"] }
+
+// The status has what was found when somebody looked last, and none before.
+func TestTheStatusNamesTheExtensionsInProblem(t *testing.T) {
+	b := &beside{}
+	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
+		put(t, lay, "notes", extdir.Head("notes", "1.0.0", "keep notes")+query+`]}`, extension.Record{})
+		put(t, lay, "broken", `{"interface": 1,`, extension.Record{})
+		put(t, lay, "bare", "", extension.Record{})
+	}}, extensions.New(), b)
+	if v := problems(b.c); v.Value != nil || v.Unread {
+		t.Errorf("before anybody looked: %+v", v)
+	}
+	listOf(w, "broken") // of one alone nothing is said of the others
+	if v := problems(b.c); v.Value != nil {
+		t.Errorf("after a look at one: %+v", v)
+	}
+	listOf(w, "")
+	looked := w.Clock.Now()
+	w.Advance(10 * time.Second)
+	if v := problems(b.c); !slices.Equal(v.Value.([]string), []string{"bare", "broken"}) || v.Source == "" || !v.At.Equal(looked) {
+		t.Errorf("after a look: %+v", v)
+	}
+	table := func(from, to string) {
+		t.Helper()
+		if err := b.c.Tx(func(tx *store.Tx) error {
+			_, err := tx.Exec("ALTER TABLE " + from + " RENAME TO " + to)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	table("extensions_installed", "away")
+	core.Extensions(b.c).Listed("", func([]extension.Listed, error) {})
+	w.Settle()
+	if v := problems(b.c); v.Value != nil || !v.Unread {
+		t.Errorf("rows that cannot be read: %+v", v)
+	}
+	table("away", "extensions_installed")
 }

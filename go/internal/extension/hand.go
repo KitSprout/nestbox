@@ -30,7 +30,8 @@ type Handing struct {
 	// for the interface that the manifest is written for.
 	Input []byte
 	Form  func(number int) ([]byte, error)
-	// Item are the variables that tell of an item (Run.Item).
+	// Item are the variables that tell of an item, by their names after
+	// NESTBOX_EXT_ITEM_.
 	Item map[string]string
 	// Words are the first words of nestbox's own commands: one that has such a name rests.
 	Words []string
@@ -64,40 +65,43 @@ func OutcomeOf(said ack.Said) Outcome {
 	return Outcome{End: map[string]End{envelope.OutcomeLater: Later, envelope.OutcomeDone: Done, envelope.OutcomeFailed: Fault}[said.Outcome], Reason: said.Reason}
 }
 
-// Do hands it over once to the extension as row finds it, the
+// Hand hands h over once to the extension as row finds it, the
 // program run with environ, and says how that ended.
-func (h Handing) Do(ctx context.Context, lay layout.Layout, row func(name string) (Row, bool), version string, clk clock.Clock, environ []string) Outcome {
+func Hand(ctx context.Context, lay layout.Layout, h Handing, row func(name string) (Row, bool), version string, clk clock.Clock, environ []string) Outcome {
 	host := manifest.ThisHost(version)
 	host.LookPath, host.Words = manifest.LookPathIn(environ), h.Words
 	r, there := row(h.Extension)
 	if !there {
-		return Outcome{Later, "it is not installed"}
+		return Outcome{End: Later, Reason: "it is not installed"}
 	}
 	x := Look(lay, host, h.Extension, r)
 	if x.Problem != "" {
-		return Outcome{Later, x.Problem}
+		return Outcome{End: Later, Reason: x.Problem}
 	}
-	if why := x.passedOver(h.Needs); why != "" {
-		return Outcome{Later, why}
+	if why := PassedOver(x, h.Needs); why != "" {
+		return Outcome{End: Later, Reason: why}
 	}
 	run, limit, refused := h.Entry(x.Manifest)
 	if refused != "" {
-		return Outcome{Refused, refused}
+		return Outcome{End: Refused, Reason: refused}
+	}
+	if len(run) == 0 {
+		return Outcome{End: Later, Reason: "its background service, which takes it, is off"}
 	}
 	if missing := manifest.FilesOf(manifest.Command{Run: run}, x.Dir, host, x.Env.Dirs(x.Dir)); len(missing) > 0 {
-		return Outcome{Later, missing[0]}
+		return Outcome{End: Later, Reason: missing[0]}
 	}
 	input := h.Input
 	if h.Form != nil {
 		var err error
 		if input, err = h.Form(x.Manifest.Interface); err != nil {
-			return Outcome{Fault, err.Error()}
+			return Outcome{End: Fault, Reason: err.Error()}
 		}
 	}
 	if x.Manifest.Interface > 1 { // it can answer with nestbox api
 		environ = FirstInPath(environ, []string{filepath.Dir(lay.Bin())})
 	}
-	res, err := Run{Ext: x, Command: manifest.Command{Run: run}, Caller: ByNestbox, Dir: lay.ExtensionData(h.Extension), Environ: environ,
+	res, err := Run{Layout: lay, Ext: x, Command: manifest.Command{Run: run}, Caller: ByNestbox, Dir: lay.ExtensionData(h.Extension), Environ: environ,
 		Stdin: bytes.NewReader(input), Item: h.Item, Apart: true, Timeout: limit, Clock: clk, LookPath: host.LookPath}.Do(ctx)
 	if res.KillErr != nil {
 		h.Log.WarnErr("extension.run", logx.Code(res.KillErr, "kill_failed"), "what the extension's program had started could not be ended", "extension", h.Extension)
@@ -113,19 +117,19 @@ func outcome(res Result, err error, limit time.Duration) Outcome {
 	case errors.As(err, &over): // it ended with 0; what it prints is not used
 		return Outcome{End: Done}
 	case err != nil:
-		return Outcome{Later, err.Error()} // it did not start
+		return Outcome{End: Later, Reason: err.Error()} // it did not start
 	case res.TimedOut:
-		return Outcome{Fault, fmt.Sprintf("it did not end within %s", limit)}
+		return Outcome{End: Fault, Reason: fmt.Sprintf("it did not end within %s", limit)}
 	case res.Stopped:
-		return Outcome{Later, "it was stopped"}
+		return Outcome{End: Later, Reason: "it was stopped"}
 	case res.Code == 0:
 		return Outcome{End: Done}
 	case res.Code == ExitOffline:
-		return Outcome{Later, orElse(why, "it cannot reach the outside")}
+		return Outcome{End: Later, Reason: orElse(why, "it cannot reach the outside")}
 	case res.Code == ExitLater:
-		return Outcome{Later, orElse(why, "it asked to be tried again")}
+		return Outcome{End: Later, Reason: orElse(why, "it asked to be tried again")}
 	}
-	return Outcome{Fault, orElse(why, "its program failed and gave no reason")}
+	return Outcome{End: Fault, Reason: orElse(why, "its program failed and gave no reason")}
 }
 
 func orElse(s, other string) string {
@@ -134,6 +138,3 @@ func orElse(s, other string) string {
 	}
 	return s
 }
-
-// CutReason is a line as it is kept, ending in "..." where it was longer.
-func CutReason(line string) string { return ack.Cut(line) }

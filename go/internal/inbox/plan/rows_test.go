@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/core/turns"
 	. "nestbox/internal/inbox/plan"
 )
 
@@ -73,7 +74,7 @@ func TestWhatIsPutOffStaysSo(t *testing.T) {
 		return in
 	}
 	for what, set := range map[string]func(*Session){
-		"closed": func(s *Session) { s.Turn.Ended, s.Turn.End = clock("11:40"), EndInterrupt },
+		"closed": func(s *Session) { s.Turn.Ended, s.Turn.End = clock("11:40"), turns.Interrupted },
 		"words":  func(s *Session) { s.Spoke = clock("11:40") },
 	} {
 		in := base()
@@ -126,7 +127,7 @@ func TestAQuestionThatIsLostIsAskedAgainAfterAWhile(t *testing.T) {
 	want(t, "the user's turn meanwhile", ids(New(in).ForTurn("git/3")), "m1")
 	at(&in, "git/3").Turn = Turn{Began: clock("11:50")}
 	want(t, "a later turn says nothing of it", changes(New(in).Plan()), "")
-	at(&in, "git/3").Turn = Turn{Began: clock("11:50"), Ended: clock("11:55"), End: EndUsual}
+	at(&in, "git/3").Turn = Turn{Began: clock("11:50"), Ended: clock("11:55"), End: turns.Usual}
 	in.Now = clock("12:30")
 	want(t, "not yet", changes(New(in).Plan())+lines(New(in).Plan()), "")
 	in.Now = clock("12:31")
@@ -147,9 +148,9 @@ func TestAQuestionThatIsLostIsAskedAgainAfterAWhile(t *testing.T) {
 
 	in = shown()
 	in.Rows = question(Handed, clock("11:30"), "git/3", "m1")
-	at(&in, "git/3").Turn = Turn{Began: clock("11:29"), Ended: clock("11:31"), End: EndFailed}
+	at(&in, "git/3").Turn = Turn{Began: clock("11:29"), Ended: clock("11:31"), End: turns.Failed}
 	want(t, "its turn failed", lines(New(in).Plan())+changes(New(in).Plan()), "lost git/3 m1")
-	at(&in, "git/3").Turn.End = EndUsual
+	at(&in, "git/3").Turn.End = turns.Usual
 	p := New(in)
 	want(t, "a turn without a box", changes(p.Plan())+lines(p.Plan()), "no_box git/3 m1")
 	want(t, "the next turn", step(p.Plan().Decisions["m1"])+" "+ids(p.ForTurn("git/3")), "next_turn (line_lost) m1")
@@ -184,7 +185,7 @@ func TestALineThatIsNotTaken(t *testing.T) {
 	at(&in, "git/3").Turn, at(&in, "git/3").Status = Turn{Began: clock("11:50")}, StatusBusy
 	in.Now = noon.Add(2 * time.Hour)
 	want(t, "the turn runs on", changes(New(in).Plan()), "")
-	at(&in, "git/3").Turn.Ended = in.Now
+	at(&in, "git/3").Turn.Ended, at(&in, "git/3").Status = in.Now, StatusIdle
 	want(t, "it ended now", changes(New(in).Plan()), "")
 	in.Now = in.Now.Add(30 * time.Second)
 	want(t, "and no turn began", changes(New(in).Plan()), "not_taken git/3 m")
@@ -226,22 +227,22 @@ func TestHowTheTurnOfAMessageEnds(t *testing.T) {
 		set         func(*Input, *Session)
 	}{
 		{"it runs", "", func(*Input, *Session) {}},
-		{"it ended as usual", "settled git/3 m", func(_ *Input, s *Session) { s.Turn.Ended, s.Turn.End = clock("11:05"), EndUsual }},
+		{"it ended as usual", "settled git/3 m", func(_ *Input, s *Session) { s.Turn.Ended, s.Turn.End = clock("11:05"), turns.Usual }},
 		{"and the session is archived then", "settled git/3 m", func(_ *Input, s *Session) {
-			s.Turn.Ended, s.Turn.End, s.Open, s.Archived = clock("11:05"), EndUsual, false, true
+			s.Turn.Ended, s.Turn.End, s.Open, s.Archived = clock("11:05"), turns.Usual, false, true
 		}},
-		{"it was interrupted", "broken_off git/3 m", func(_ *Input, s *Session) { s.Turn.Ended, s.Turn.End = clock("11:05"), EndInterrupt }},
-		{"it failed", "broken_off git/3 m", func(_ *Input, s *Session) { s.Turn.Ended, s.Turn.End = clock("11:05"), EndFailed }},
-		{"it ended by the time alone", "broken_off git/3 m", func(_ *Input, s *Session) { s.Turn.Ended, s.Turn.End = clock("11:05"), EndTimeout }},
+		{"it was interrupted", "broken_off git/3 m", func(_ *Input, s *Session) { s.Turn.Ended, s.Turn.End = clock("11:05"), turns.Interrupted }},
+		{"it failed", "broken_off git/3 m", func(_ *Input, s *Session) { s.Turn.Ended, s.Turn.End = clock("11:05"), turns.Failed }},
+		{"it ended by the time alone", "broken_off git/3 m", func(_ *Input, s *Session) { s.Turn.Ended, s.Turn.End = clock("11:05"), turns.Silent }},
 		{"it was interrupted after an answer", "settled git/3 m", func(in *Input, s *Session) {
-			s.Turn.Ended, s.Turn.End, in.Messages[0].Answered = clock("11:05"), EndInterrupt, true
+			s.Turn.Ended, s.Turn.End, in.Messages[0].Answered = clock("11:05"), turns.Interrupted, true
 		}},
 		{"its session is archived", "broken_off git/3 m", func(_ *Input, s *Session) { s.Open, s.Archived = false, true }},
 		{"its session stopped", "", func(_ *Input, s *Session) { s.Open, s.Stopped = false, clock("11:05") }},
 		{"for longer than it is resumed", "broken_off git/3 m", func(in *Input, s *Session) { s.Open, s.Stopped, in.Now = false, clock("11:05"), clock("15:05") }},
 		{"one that nestbox opened stopped", "broken_off git/3 m", func(_ *Input, s *Session) { s.Open, s.Opened, s.Stopped = false, true, clock("11:05") }},
 		{"an earlier turn ended", "", func(_ *Input, s *Session) {
-			s.Turn = Turn{Began: clock("10:00"), Ended: clock("10:30"), End: EndInterrupt}
+			s.Turn = Turn{Began: clock("10:00"), Ended: clock("10:30"), End: turns.Interrupted}
 		}},
 	} {
 		in := world(table{"way": "automatic"})
@@ -313,7 +314,7 @@ func TestNewSessionsOpenAsFarAsTheirNumberGoes(t *testing.T) {
 	if d := decided(t, in, "m4", "new_session"); d.Next.Behind != nil {
 		t.Errorf("waits behind %v", d.Next.Behind)
 	}
-	at(&in, "git/5").Turn = Turn{Began: noon, Ended: noon, End: EndUsual}
+	at(&in, "git/5").Turn = Turn{Began: noon, Ended: noon, End: turns.Usual}
 	want(t, "one is done", openings(New(in).Plan()), "git: m4")
 
 	// A reply for one goes to it while it runs, and is unclaimed once it ended.
@@ -612,7 +613,7 @@ func (h *host) step() {
 		}
 	case 6, 7: // a turn ends
 		if running {
-			s.Turn.Ended, s.Turn.End, s.Status = h.in.Now, []End{EndUsual, EndUsual, EndFailed, EndInterrupt}[h.r.Intn(4)], StatusIdle
+			s.Turn.Ended, s.Turn.End, s.Status = h.in.Now, []turns.End{turns.Usual, turns.Usual, turns.Failed, turns.Interrupted}[h.r.Intn(4)], StatusIdle
 			h.note("a turn of %s ends: %s", s.Address, s.Turn.End)
 		}
 	case 8:

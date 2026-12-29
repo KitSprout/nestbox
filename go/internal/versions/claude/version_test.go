@@ -147,3 +147,35 @@ func TestAFolderThatIsBusyAfterTheJobIsNotWaitedForAlone(t *testing.T) {
 		t.Errorf("a runs %s, b %s; rollout %+v", e.exeOf("a"), e.exeOf("b"), e.m.ro)
 	}
 }
+
+// A service on a version that failed goes back during a job of another module too: its end
+// cuts none short. One at work is waited for, and the form names it and not the job.
+func TestTheWayBackWaitsForNoJob(t *testing.T) {
+	t.Parallel()
+	for _, busy := range []bool{false, true} {
+		e := newEnv(t, setup{world: func(w *world) { w.bad[newV] = "down" }})
+		e.publish(newV)
+		e.updateNow()
+		e.Settle()
+		if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+			t.Fatalf("a runs %s", e.exeOf("a"))
+		}
+		e.w.jobs.Set("login_renewal", true)
+		e.w.setBusy("a", busy)
+		e.Advance(2 * api.OnlineWait)
+		if back := e.exeOf("a") == e.Layout.ClaudeExe(oldV); back == busy || e.versionState(newV) != items.Bad {
+			t.Errorf("busy %v: back %v, the version is %s", busy, back, e.versionState(newV))
+		}
+		if !busy {
+			continue
+		}
+		if s := e.m.Versions().Switch; s == nil || s.Stage != "rollback" || s.WaitingFor != "idle" || !slices.Equal(s.Folders, []string{"a"}) {
+			t.Errorf("while a is at work: %+v", s)
+		}
+		e.w.setBusy("a", false)
+		e.Settle()
+		if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
+			t.Error("idle, it still waits for the job")
+		}
+	}
+}

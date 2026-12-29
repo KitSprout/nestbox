@@ -64,7 +64,7 @@ func (m *Module) planSet(r change.PlanRequest) (change.Plan, error) {
 	}
 	lines = append(append(lines, m.grants(now, x, y)...), notes...)
 	applies := "Applies at once"
-	if m.book.ServiceRuns(x.Name) && !next.ServiceOff {
+	if m.book.ServiceRuns(x.Name) && !next.ServiceOff && x.Manifest.Service != nil && x.Manifest.Service.Channel == "" {
 		applies += "; its background service is started again"
 	}
 	p := change.Plan{Target: "extension " + x.Name, What: what(x, d), Sentence: sentence(x, y, d), Lines: append(lines, applies+"."),
@@ -86,7 +86,7 @@ func open(r extension.Record, m *manifest.Manifest) extension.Record {
 // rowsOf are the choices in which y differs from x, what Claude may do and what runs by
 // itself before the settings: the summary names the first ones for sure.
 func rowsOf(x, y *extension.Installed) []row {
-	was, is := x.ChoiceRows(), y.ChoiceRows()
+	was, is := extension.ChoiceRows(x), extension.ChoiceRows(y)
 	var settings, others []row
 	for i := range is {
 		if was[i][1] == is[i][1] {
@@ -214,7 +214,7 @@ func (m *Module) since(of string, x *extension.Installed, rows []row) []string {
 	var out []string
 	rec := x.Record
 	if tables.FromChoices(d.After, &rec) == nil {
-		for _, left := range x.With(x.Manifest, rec).ChoiceRows() {
+		for _, left := range extension.ChoiceRows(x.With(x.Manifest, rec)) {
 			i := slices.IndexFunc(rows, func(w row) bool { return w.Label == left[0] })
 			if i >= 0 && rows[i].Old != left[1] {
 				out = append(out, fmt.Sprintf("Changed since: %s, which %s set to %s", left[0], of, left[1]))
@@ -347,6 +347,9 @@ func (m *Module) applySet(a *change.Applying) {
 				if err = m.unchanged(name, d); err != nil {
 					m.refuse(a, name, err)
 					return
+				}
+				if len(d.Secrets) > 0 {
+					m.book.SecretsGiven(name)
 				}
 				err = m.book.Write(name, &next, text)
 			}

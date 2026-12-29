@@ -1,6 +1,7 @@
 package inbox_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ import (
 func (w *world) install(name, handling, task string, folders ...string) string {
 	w.t.Helper()
 	lay := w.c.Layout()
-	hash, err := extension.IssueCredential(lay, name)
+	hash, err := coretest.IssueCredential(lay, name)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -379,6 +380,43 @@ func TestTheDeliveryQuestionSaysHowAnExtensionsMessagesComeInAndWhatWouldChangeT
 		bad.Extension = "ci"
 		if w.h.Call(coretest.Terminal(), false, inbox.OpDelivery, bad).OK {
 			t.Errorf("%+v was taken", bad)
+		}
+	}
+}
+
+// A row left alone writes nothing to the lists of the folders that the extension sent to:
+// one without an item for it, an empty one and one that follows the host's stay so. A
+// folder newly chosen gets the way shown, and no list is touched of one that is neither.
+func TestAWayThatNobodyChoseLeavesTheListsAsTheyAre(t *testing.T) {
+	t.Parallel()
+	const auto = `{from = "extension:ci", way = "automatic"}`
+	folder := func(name, list string) string {
+		if list == "-" {
+			return "[[folder]]\nshort = \"" + name + "\"\npath = \"/" + name + "\"\n"
+		}
+		return folderOf(name, list)
+	}
+	const edit = `{"key":"folder.deliver","folder":"%s","value":"[{ from = \"extension:ci\", way = \"%s\" }]"}`
+	both := []string{"notes", "web"}
+	for name, c := range map[string]struct {
+		host, web string // the lists; "-" for none of its own
+		a         inbox.DeliveryArgs
+		want      string
+	}{
+		"an empty list":                {web: ``, a: inbox.DeliveryArgs{Folders: both, Had: both, Way: "automatic", Keep: true}},
+		"no item for it":               {web: `{from = "notes", way = "next_turn"}`, a: inbox.DeliveryArgs{Folders: both, Had: both, Way: "manual", Keep: true}},
+		"it follows the host's":        {host: `{way = "next_turn"}`, web: "-", a: inbox.DeliveryArgs{Folders: both, Had: both, Way: "automatic", Keep: true}},
+		"newly chosen beside another":  {web: ``, a: inbox.DeliveryArgs{Folders: both, Had: []string{"notes"}, Way: "automatic", Keep: true}, want: fmt.Sprintf(edit, "web", "automatic")},
+		"newly chosen, shown manual":   {web: ``, a: inbox.DeliveryArgs{Folders: both, Had: []string{"notes"}, Way: "manual", Keep: true}},
+		"newly chosen, has an item":    {web: auto, a: inbox.DeliveryArgs{Folders: both, Had: []string{"notes"}, Way: "manual", Keep: true}},
+		"the first ones":               {web: ``, a: inbox.DeliveryArgs{Folders: []string{"web"}, Had: []string{}, Way: "automatic", Keep: true}, want: fmt.Sprintf(edit, "web", "automatic")},
+		"the row changed":              {web: ``, a: inbox.DeliveryArgs{Folders: both, Had: both, Way: "ask_first"}, want: fmt.Sprintf(edit, "notes", "ask_first") + "," + fmt.Sprintf(edit, "web", "ask_first")},
+		"no longer chosen":             {web: auto, a: inbox.DeliveryArgs{Folders: []string{"notes"}, Had: both, Way: "automatic", Keep: true}, want: `{"key":"folder.deliver","folder":"web","value":"[]"}`},
+		"an item in one it is not for": {web: auto, a: inbox.DeliveryArgs{Folders: []string{"notes"}, Had: []string{"notes"}, Way: "ask_first"}, want: fmt.Sprintf(edit, "notes", "ask_first")},
+	} {
+		w := newWorld(t, opt{settings: "defaults.deliver = [" + c.host + "]\n", folders: folder("notes", auto) + folder("web", c.web)})
+		if got := asJSON(w.deliveryOf(c.a).Edits); got != "["+c.want+"]" {
+			t.Errorf("%s: %s, want [%s]", name, got, c.want)
 		}
 	}
 }

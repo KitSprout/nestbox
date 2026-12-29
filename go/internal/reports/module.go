@@ -25,6 +25,7 @@ import (
 	"nestbox/internal/extension"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/envelope"
 	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 )
@@ -95,6 +96,7 @@ func (m *Module) Start(c core.Core) error {
 	core.Extensions(c).ReportsStand(m.stands)
 	core.Extensions(c).AcknowledgedBy(m.desk.acknowledged)
 	c.On(core.OnNotify(installed.NotifyChanged, core.Act, m.changed))
+	c.On(core.OnNotify(installed.NotifyOpened, core.Act, m.opened))
 	c.On(core.OnNotify(core.NotifyLoginRead, core.Act, m.loginRead))
 	c.On(core.OnNotify(core.NotifyUsageKept, core.Act, m.usageKept))
 	c.On(core.OnFact(facts.FactEnviron, core.Act, func(ch facts.Change) {
@@ -198,12 +200,23 @@ type job struct {
 	env  []string
 }
 
-// hand runs the extension's program with the report. ended gets how that ended, once: by
-// what the extension said while its program ran, or by the program's end; over is called
-// once the program has ended.
+// hand gives the extension the report over the channel of its background service, or runs
+// its program with it. ended gets how that ended, once: by what the extension said, or by
+// the program's end; over is called once nothing waits for its word any more.
 func (m *Module) hand(name string, r reportdoc.Report, env []string, ended func(extension.Outcome), over func()) {
 	id := newID()
 	m.desk.give(id, name, ended)
+	if core.Extensions(m.c).Carry(name, id, func(int) (envelope.Envelope, error) { return envelopeOf(r, id) }, func(of *manifest.Manifest) time.Duration {
+		if of.Report == nil { // it runs by the manifest before
+			return manifest.ItemTimeout
+		}
+		return of.Report.Limit()
+	}, func(o extension.Outcome) {
+		m.desk.end(id, o)
+		over()
+	}) {
+		return
+	}
 	run := m.run
 	core.Go(m.c, "reports.hand", 0, job{name, func(number int) ([]byte, error) { return formOf(r, id, number) }, env},
 		func(ctx context.Context, j job) (extension.Outcome, error) {
@@ -303,6 +316,14 @@ func (m *Module) changed(data any) {
 	m.look()
 }
 
+// opened tries at once what the extension did not take before its channel was open. One that
+// is with it now goes on.
+func (m *Module) opened(data any) {
+	if name, _ := data.(string); !m.running[name] {
+		m.changed(data)
+	}
+}
+
 // usageKept gives every live report: the usage was just read.
 func (m *Module) usageKept(any) {
 	on, _ := core.Extensions(m.c).Reporters()
@@ -316,16 +337,21 @@ func (m *Module) usageKept(any) {
 	}
 }
 
-// statusPart counts the reports that are overdue.
+// statusPart names the extensions whose report is overdue.
 func (m *Module) statusPart(b *statusdoc.Builder) {
-	on, _ := core.Extensions(m.c).Reporters()
+	const field, source = "extensions.late_reports", "the reports"
+	on, unread := core.Extensions(m.c).Reporters()
+	if len(unread) > 0 || !core.Extensions(m.c).Read() {
+		b.UnreadHost(field, source, b.Now())
+		return
+	}
 	late := []string{}
 	for _, name := range slices.Sorted(maps.Keys(on)) {
 		if p, ok := m.far[name]; ok && p.late(on[name].Interval(), m.now()) {
 			late = append(late, name)
 		}
 	}
-	b.Host("late_reports", map[string]any{"count": len(late), "extensions": late}, "the reports")
+	b.Host(field, late, source)
 }
 
 // since reads the beginning of a period somebody asks for.

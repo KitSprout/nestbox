@@ -2,7 +2,6 @@ package inbox
 
 import (
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"nestbox/internal/core/change"
@@ -16,7 +15,7 @@ import (
 	"nestbox/internal/inbox/lists"
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/notice"
-	"nestbox/internal/inbox/rules"
+	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/settings"
 )
@@ -34,11 +33,6 @@ const (
 	// firstWordsMax is the length of a message's first words in the
 	// statement of a deletion.
 	firstWordsMax = 60
-	// inboxTextChars is how much of a message's body a row of the inbox list
-	// carries; inbox read gives it whole.
-	//
-	//nestbox:fixed inbox_text_chars
-	inboxTextChars = 200
 	// schema is the message format's version.
 	schema = 1
 )
@@ -65,29 +59,18 @@ const (
 
 // The types of a source and of a target.
 const (
-	SourceSession = "session"
-	// SourceFolder is a session opened by hand in a listed folder: it has no
-	// address, so the folder is the sender and an answer goes there.
-	SourceFolder  = "folder"
-	SourceNestbox = "nestbox"
-	// SourceExtension is an installed extension that sends messages, proven
-	// by its credential; its id is its name.
-	SourceExtension = "extension"
-	// SourcePerson is a person elsewhere whose message an inbox extension
-	// brought in; its id is the person's name.
-	SourcePerson = "person"
-	// Reserved for messages from outside this host; refused until built.
-	SourceExternal = "external"
-
-	TargetSession = "session"
-	TargetFolder  = "folder"
-	TargetHost    = "host"
-	TargetNone    = "none"
-	// TargetExtension is an extension that takes messages.
-	TargetExtension = "extension"
-	// TargetPerson is a person elsewhere, reached through the inbox
-	// extension that registered the name.
-	TargetPerson = "person"
+	SourceSession   = parties.SourceSession
+	SourceFolder    = parties.SourceFolder
+	SourceNestbox   = parties.SourceNestbox
+	SourceExtension = parties.SourceExtension
+	SourcePerson    = parties.SourcePerson
+	SourceExternal  = parties.SourceExternal
+	TargetSession   = parties.TargetSession
+	TargetFolder    = parties.TargetFolder
+	TargetHost      = parties.TargetHost
+	TargetNone      = parties.TargetNone
+	TargetExtension = parties.TargetExtension
+	TargetPerson    = parties.TargetPerson
 )
 
 // The answers on delivery: the message comes into a session, or is told of there; or it
@@ -111,12 +94,6 @@ const (
 	// ReasonExtensionRemoved: a reply to a message of an inbox extension
 	// that was removed.
 	ReasonExtensionRemoved = "extension_removed"
-)
-
-// Scopes of sending.
-const (
-	scopeHost   = "host"
-	scopeFolder = "folder"
 )
 
 // Settings keys of the inbox and of sending.
@@ -149,80 +126,7 @@ var (
 		settings.Details("The entry can change the setup, so this keeps the text of other sessions out of it until it is "+
 			"asked for."),
 		settings.Example("true", "Show the entry who wrote, not what."))
-	keyDefaultScope = settings.String("defaults.messaging.scope", scopeHost, decl.Host,
-		settings.Confirm(decl.Confirmed), settings.OneOf(scopeHost, scopeFolder),
-		settings.Doc("The host default of folder.messaging.scope and entry.messaging.scope."),
-		settings.Details("It counts for every folder, and for the entry, without a value of its own. `folder.messaging.scope` "+
-			"says what each value allows."),
-		settings.Example("folder", "Let sessions write only to their own folder and the entry."))
-	keyDefaultPairs = settings.Items("defaults.messaging.scope_pairs", []any{}, decl.Host,
-		settings.Confirm(decl.Confirmed), settings.Valid(checkPairs), settings.DefaultText("[]"),
-		settings.Doc("The host default of folder.messaging.scope_pairs and entry.messaging.scope_pairs."),
-		settings.Details("Each item is a table with `to`, the folder that may be written to, and `from`, the folder that may "+
-			"write. Without `from` it holds for every folder. The pairs count only where the scope is `folder`."),
-		settings.Example(`'[{from = "web", to = "docs"}]'`, "Let web's sessions also write to docs."))
-	keyFolderScope = settings.Inherit("folder.messaging.scope", decl.Folder, keyDefaultScope,
-		settings.Doc("Where the folder's sessions may send: host, anywhere on this host; folder, only to "+
-			"their own folder, the entry and the scope pairs."),
-		settings.Details("A message outside the scope is refused and kept, so that you can read it with `nestbox blocked`."),
-		settings.Example("folder", "Let a folder's sessions write only to their own folder and the entry."))
-	keyFolderPairs = settings.Inherit("folder.messaging.scope_pairs", decl.Folder, keyDefaultPairs,
-		settings.Doc("Extra {from, to} pairs of folders a folder restricted to itself may send between."),
-		settings.Details("Each item is a table with `to`, the folder that may also be written to. The pairs count only where "+
-			"`folder.messaging.scope` is `folder`."),
-		settings.Example(`'[{to = "docs"}]'`, "Let a restricted folder also write to docs."))
-	keyEntryScope = settings.Inherit("entry.messaging.scope", decl.Entry, keyDefaultScope,
-		settings.Doc("Where the entry's sessions may send: host, anywhere on this host; folder, only to "+
-			"the entry itself and its scope pairs."),
-		settings.Details("What folders may send to the entry does not depend on it."),
-		settings.Example("folder", "Let the entry's sessions write only to the folders you name in the pairs."))
-	keyEntryPairs = settings.Inherit("entry.messaging.scope_pairs", decl.Entry, keyDefaultPairs,
-		settings.Doc("The folders that an entry restricted to itself may also send to, as {from, to} pairs."),
-		settings.Details("Each item is a table with `to`, the folder that the entry may also write to. The pairs count only where "+
-			"`entry.messaging.scope` is `folder`."),
-		settings.Example(`'[{to = "docs"}]'`, "Let a restricted entry also write to docs."))
-	keyUntargeted = settings.String("rules.default_handler.untargeted", "", decl.Rules,
-		settings.Confirm(decl.Confirmed),
-		settings.Doc("The folder that handles messages sent with no target; empty: the entry."),
-		settings.Takes("a folder's short name"),
-		settings.Details("A message without a target goes to the first rule of `rules.dispatch` that matches, then to this "+
-			"folder, then to the entry."),
-		settings.Example("notes", "Give such messages to notes."))
-	keyDispatch = settings.Items("rules.dispatch", []any{}, decl.Rules, settings.Confirm(decl.Confirmed),
-		settings.Valid(checkDispatch), settings.DefaultText("unset"),
-		settings.Doc("The [[dispatch]] rules: from, label and to; the first that matches an untargeted message names its folder."),
-		settings.Takes("a list of tables"),
-		settings.Details("Each rule is a table. `to` is the folder that gets the message. `from` (a folder, a session's "+
-			"address or `nestbox`) and `label` narrow it, each one text or a list; what is left out matches "+
-			"everything. A rule whose folder is not listed is skipped, and the event `rules_disabled` names it."),
-		settings.Example(`'[{label = "docs", to = "docs"}]'`, "Send messages labelled docs to the folder docs."))
 )
-
-// checkPairs checks a list of scope pairs: tables with a folder in to and
-// optionally one in from.
-func checkPairs(items []any) error {
-	for i, it := range items {
-		t, ok := it.(map[string]any)
-		if !ok {
-			return fmt.Errorf("item %d must be a table {from, to}", i+1)
-		}
-		if s, ok := t["to"].(string); !ok || s == "" {
-			return fmt.Errorf("item %d needs to, a folder's short name", i+1)
-		}
-		if v, ok := t["from"]; ok {
-			if _, ok := v.(string); !ok {
-				return fmt.Errorf("item %d: from must be a folder's short name", i+1)
-			}
-		}
-	}
-	return nil
-}
-
-// checkDispatch checks the dispatch rules.
-func checkDispatch(items []any) error {
-	_, err := rules.Parse(items)
-	return err
-}
 
 // Event codes of the inbox.
 var (
@@ -350,8 +254,8 @@ func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("inbox", "The host's inbox: messages for its folders and sessions.")
-	d.Key(keyCapacity, keyFinishedRetention, keyUnreadWarn, keyRate, keyMaxBody, keySenderOnly,
-		keyDefaultScope, keyDefaultPairs, keyFolderScope, keyFolderPairs, keyEntryScope, keyEntryPairs, keyUntargeted, keyDispatch)
+	d.Key(keyCapacity, keyFinishedRetention, keyUnreadWarn, keyRate, keyMaxBody, keySenderOnly)
+	d.Key(parties.Keys()...)
 	d.Key(lists.Keys()...)
 	notice.Declare(d)
 	d.Code(codeFull, codeRejected, codeRulesDisabled)
@@ -367,10 +271,10 @@ func (*Module) Declare(d *decl.Decl) {
 			Doc: "Take a message into the calling session, which has it from then on, whichever session it was for; it is unread again if the session is archived before that turn ended."},
 		decl.Op{Name: OpReassign, Kind: decl.Action, Args: ReassignArgs{}, Reply: WriteReply{},
 			Doc: "Hand a message over to another folder or session, within the sending scope; it becomes unread there."},
-		decl.Op{Name: OpSubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: struct{}{},
-			Doc: "Refused: which messages come into a session is set in the settings."},
-		decl.Op{Name: OpUnsubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: struct{}{},
-			Doc: "Refused: which messages come into a session is set in the settings."},
+		decl.Op{Name: OpSubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
+			Doc: "Ask for a change of the delivery lists that has messages come into the calling session; it waits for the user's yes."},
+		decl.Op{Name: OpUnsubscribe, Kind: decl.Action, Args: SubscribeArgs{}, Reply: SubscribeReply{},
+			Doc: "Ask for a change of the delivery lists that takes out the items which name the calling session, all or some; it waits for the user's yes."},
 		decl.Op{Name: OpDelivered, Kind: decl.HookRequest, Args: DeliveredArgs{}, Reply: struct{}{},
 			Doc: "The hook program's report that the text it was given reached Claude Code: the messages it carried are read, or what a notice told of was told."},
 	)
@@ -381,7 +285,14 @@ func (*Module) Declare(d *decl.Decl) {
 		`"all":{"type":"boolean","description":"Also the ended messages."},"since":{"type":"string"},"until":{"type":"string"},` +
 		`"limit":{"type":"integer","minimum":1,"maximum":500,"description":"The most messages to list; without it all lists 30, and the unread ones are all listed."}}}`)
 	idSchema := schemaOf(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)
-	itemsSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Items as the setting folder.deliver takes them.","items":{}}}}`)
+	const matches = `"from":{"description":"Whose messages: a folder, a session such as docs/2, extension:<name>, a target's address as inbox_targets gives it, or a list of these; left out: anyone's.","type":["string","array"],"items":{"type":"string"}},` +
+		`"to":{"description":"me, or group:<name>, where an extension names groups.","type":["string","array"],"items":{"type":"string"}},` +
+		`"kind":{"enum":["message","reply"],"description":"Left out: both."},"label":{"type":["string","array"],"items":{"type":"string"}}`
+	putSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","minItems":1,"description":"Each says which messages, and how they come into this session.","items":{"type":"object","properties":{` + matches +
+		`,"way":{"enum":["next_turn","automatic","scheduled","ask_first","manual"],"description":"next_turn: with the user's next message here; automatic: as they arrive, each time a turn that spends usage; scheduled: the same at the times of timing; ask_first: the user is asked here first; manual: they wait until they are asked for."},` +
+		`"content":{"enum":["full","one_line"],"description":"one_line: only how many there are and from whom."},` +
+		`"timing":{"type":"object","description":"With scheduled: {\"at\": \"18:00\"}, with days where wanted, or {\"every\": \"30m\"}."}},"required":["way"]}}},"required":["items"]}`)
+	outSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Which messages, such as {\"from\": \"docs\"}; left out: every item that names this session.","items":{"type":"object","properties":{` + matches + `}}}}}`)
 	d.Tool(
 		decl.Tool{Name: ToolList, Op: OpList, Command: "inbox", Confirm: decl.NoConfirm, Group: "inbox", Schema: listSchema, After: form.OfferOf,
 			Description: "List the inbox's unread and failed messages for this folder and for none, or another folder's, with their ids, senders and first words."},
@@ -395,10 +306,10 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Tool{Name: OpReassign, Op: OpReassign, Alone: "messages are handed over by the session that has them", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schemaOf(`{"type":"object","properties":{"id":{"type":"string"},"to":{"type":"string","description":"A folder's short name or a session's address or id."}},"required":["id","to"]}`),
 			Description: "Hand an inbox message over to another folder or session."},
-		decl.Tool{Name: OpSubscribe, Op: OpSubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
-			Description: "Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user."},
-		decl.Tool{Name: OpUnsubscribe, Op: OpUnsubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.NoConfirm, Group: "inbox", Schema: itemsSchema,
-			Description: "Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user."},
+		decl.Tool{Name: OpSubscribe, Op: OpSubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.Propose, Render: renderSubscribe, Group: "inbox", Schema: putSchema,
+			Description: "Have messages come into this session from now on, those that wait too, when the user asks for that: it changes nothing until the user says yes to changes_confirm."},
+		decl.Tool{Name: OpUnsubscribe, Op: OpUnsubscribe, ServiceOnly: true, Alone: "a session asks for its own messages", Confirm: decl.Propose, Render: renderSubscribe, Group: "inbox", Schema: outSchema,
+			Description: "Have messages no longer come into this session by themselves, all of them or those named: it changes nothing until the user says yes to changes_confirm."},
 	)
 	d.Command(
 		decl.Command{Name: "inbox", JSON: form.AnswerList{}, Schema: 3, Answer: form.Answer, Verbose: form.VerboseFields, Brief: "list waiting messages",

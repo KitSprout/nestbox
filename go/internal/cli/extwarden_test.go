@@ -16,15 +16,15 @@ import (
 	"nestbox/internal/manifest"
 )
 
-// listing is a warden that says of the extensions what their files say, as the real
+// extWarden is a warden that says of the extensions what their files say, as the real
 // one does; it passes on to next, when there is one, what that knows.
-type listing struct {
+type extWarden struct {
 	t    testing.TB
 	lay  layout.Layout
 	next console.Client
 	list error // when set, the list of the extensions fails with it
 	// who asks for a run; the zero value is whoever sits at the terminal.
-	who extension.RunCaller
+	who coretest.RunCaller
 	run error // when set, the request for a run fails with it
 	// answers changes the answer to one.
 	answers func(*extension.RunReply)
@@ -39,7 +39,7 @@ func stand(lay layout.Layout, name string, s extension.Stand) {
 	stands.Store(lay.Data+" "+name, s)
 }
 
-func (w listing) look(h manifest.Host, name string) (*extension.Installed, error) {
+func (w extWarden) look(h manifest.Host, name string) (*extension.Installed, error) {
 	x, err := coretest.OpenExtension(w.lay, h, name)
 	if err == nil {
 		if s, ok := stands.Load(w.lay.Data + " " + name); ok {
@@ -65,7 +65,7 @@ type away interface{ isAway() bool }
 func (w *messagesWarden) isAway() bool { return w.down }
 func (w *reportWarden) isAway() bool   { return w.down }
 
-func (w listing) Call(req api.Request) (api.Response, error) {
+func (w extWarden) Call(req api.Request) (api.Response, error) {
 	if n, ok := w.next.(away); ok && n.isAway() && coretest.OfExtension(req.Op) {
 		return api.Response{}, wardenDown("")
 	}
@@ -92,7 +92,7 @@ func (w listing) Call(req api.Request) (api.Response, error) {
 				list = append(list, x)
 			}
 		}
-		return api.Reply(extension.ListAll(list, h))
+		return api.Reply(coretest.ListExtensions(list, h))
 	case extension.OpRun:
 		if w.run != nil {
 			return api.Response{}, w.run
@@ -106,9 +106,9 @@ func (w listing) Call(req api.Request) (api.Response, error) {
 		h := manifest.ThisHost("0.3.0")
 		x, err := coretest.OpenExtension(w.lay, h, a.Extension)
 		if err != nil {
-			return api.Fail(extension.Gone(a.Extension, a.Command)), nil
+			return api.Fail(coretest.RunGone(a.Extension, a.Command)), nil
 		}
-		reply, refused := x.Order(a, who, h, time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC), nil)
+		reply, refused := coretest.OrderRun(w.lay, x, a, who, h, time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC))
 		if refused != nil {
 			return api.Fail(refused), nil
 		}

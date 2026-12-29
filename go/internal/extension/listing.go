@@ -15,6 +15,8 @@ const OpList = "extensions_list"
 // ListArgs are its arguments.
 type ListArgs struct {
 	Extension string `json:"extension,omitempty" doc:"only the extension of this name; every one when left out"`
+	// Look says that somebody looks at how they stand.
+	Look bool `json:"look,omitempty" doc:"runs the health checks first that run when an extension is looked at, and waits for them a while"`
 }
 
 // Listing is the answer of nestbox extensions --json: what another program
@@ -39,7 +41,7 @@ type Listed struct {
 	Choices  *Choices        `json:"choices" doc:"what the user chose for it, a setting's default where nothing was given; a part that its manifest does not ask for is null; null when its manifest cannot be read"`
 	Commands []ListedCommand `json:"commands" doc:"its commands"`
 	Service  *ListedService  `json:"service" doc:"its background service; null when it has none"`
-	Health   *ListedHealth   `json:"health" doc:"what it last said of how it stands; null when it has no such check"`
+	Health   *ListedHealth   `json:"health" doc:"what it last said of how it stands, by its health check or on the channel of its background service; null when it does neither, or said nothing yet"`
 	Page     *ListedPage     `json:"page" doc:"its page; null when it has none"`
 	Messages *ListedMessages `json:"messages" doc:"what it does with messages; null when it has none"`
 	Inbox    *ListedInbox    `json:"inbox" doc:"for an inbox extension, which carries messages to targets elsewhere, such as people; null for any other"`
@@ -103,14 +105,14 @@ type ReportEvery struct {
 
 // ListedHealth is how an extension says that it stands.
 type ListedHealth struct {
-	State   string    `json:"state" doc:"ok, or problem"`
-	Message string    `json:"message" doc:"what it says of it, in one line" is:"text or null"`
-	At      time.Time `json:"at" doc:"when it said so"`
+	State   string     `json:"state" doc:"ok; problem; or checking, while its check runs and it said nothing before"`
+	Message string     `json:"message" doc:"what it says of it, in one line; null while it said nothing" is:"text or null"`
+	At      *time.Time `json:"at" doc:"when it said so; null while it said nothing"`
 }
 
 // ListedPage is an extension's page.
 type ListedPage struct {
-	URL string `json:"url" doc:"its address"`
+	URL string `json:"url" doc:"its address, which nestbox <name> open opens; null while there is none, such as before its background service said it" is:"text or null"`
 }
 
 // ListedMessages is what an extension sends.
@@ -157,22 +159,23 @@ type ListedCommand struct {
 func ListAll(list []*Installed, h manifest.Host) Listing {
 	l := Listing{Rows: []Listed{}}
 	for _, x := range list {
-		l.Rows = append(l.Rows, x.listed(h))
+		l.Rows = append(l.Rows, listed(x, h))
 	}
 	return l
 }
 
-func (x *Installed) listed(h manifest.Host) Listed {
+func listed(x *Installed, h manifest.Host) Listed {
 	e := Listed{Name: x.Name, Source: x.Record.Source.Shown(), InPlace: x.Record.Source.Kind == FromFolder,
 		Previous: x.Record.Previous, Skipped: []string{}, Commands: []ListedCommand{}}
-	e.State, e.Reason = x.State(h)
+	e.State, e.Reason = State(x, h)
 	m := x.Manifest
 	if m == nil {
 		return e
 	}
 	e.Skipped = append(e.Skipped, m.Skipped...)
-	e.Version, e.Description, e.Docs = m.Version, m.Brief, x.Docs()
-	e.Choices, e.Report, e.Service = x.Choices(), x.listedReport(), x.listedService()
+	e.Version, e.Description, e.Docs = m.Version, m.Brief, docs(x)
+	e.Choices, e.Report, e.Service = ChoicesOf(x), listedReport(x), listedService(x)
+	e.Health, e.Page = listedHealth(x), listedPage(x)
 	if m.Messages != nil {
 		e.Messages = &ListedMessages{Send: m.Messages.Send}
 	}
@@ -197,14 +200,14 @@ func ListedOf(c manifest.Command) ListedCommand {
 		Args: c.Args, Flags: c.Flags, Output: c.Output, Examples: append([]string{}, c.Examples...)}
 }
 
-// Choices are what the user chose for the extension, whose manifest is read.
-func (x *Installed) Choices() *Choices {
+// ChoicesOf are what the user chose for the extension, whose manifest is read.
+func ChoicesOf(x *Installed) *Choices {
 	m, c := x.Manifest, &Choices{}
 	if len(m.Settings) > 0 {
 		c.Settings = map[string]any{}
 	}
 	for _, s := range m.Settings {
-		c.Settings[s.Key] = x.chosen(s)
+		c.Settings[s.Key] = chosen(x, s)
 	}
 	for _, a := range m.Commands {
 		if a.Kind != manifest.Action || a.Disabled != "" {
@@ -213,13 +216,13 @@ func (x *Installed) Choices() *Choices {
 		if c.Sessions == nil {
 			c.Sessions = map[string]Who{}
 		}
-		c.Sessions[a.Name] = x.Record.Allowed[a.Name].who()
+		c.Sessions[a.Name] = x.Record.Allowed[a.Name].Who()
 	}
 	if m.Messages != nil {
 		s := x.Record.Sending()
 		c.Messages = &MessageChoices{Folders: append([]string{}, s.Folders...), Handling: s.Handling, Task: s.Task}
 		if manifest.Takes(m.Messages.Subscribe, manifest.TakesMessage) {
-			from := s.From.who()
+			from := s.From.Who()
 			c.Messages.Senders = &from
 		}
 	}
@@ -227,7 +230,7 @@ func (x *Installed) Choices() *Choices {
 		c.Service = &ServiceChoice{On: !x.Record.ServiceOff}
 	}
 	if m.Health != nil {
-		c.Health = &EveryChoice{Every: "look"} // nobody can choose another yet
+		c.Health = &EveryChoice{Every: HealthEveryText(x.Record.HealthEvery)}
 	}
 	if r := x.Record.Report; m.Report != nil && r != nil {
 		c.Report = &ReportEvery{On: r.On, Every: r.EveryText()}
@@ -235,11 +238,12 @@ func (x *Installed) Choices() *Choices {
 	return c
 }
 
-func (a Allowed) who() Who { return Who{All: a.All, Folders: append([]string{}, a.Folders...)} }
+// Who is the same as the choices show it.
+func (a Allowed) Who() Who { return Who{All: a.All, Folders: append([]string{}, a.Folders...)} }
 
 // chosen is a setting's value in force as JSON has it, by the setting's type; nil
 // without one. A secret says only whether it has one.
-func (x *Installed) chosen(s manifest.Setting) any {
+func chosen(x *Installed, s manifest.Setting) any {
 	text, ok := x.Value(s)
 	switch {
 	case s.Secret:

@@ -394,11 +394,11 @@ func TestStatusShowsVersionsAndThePendingSwitch(t *testing.T) {
 	e.publish(newV)
 	e.updateNow()
 	doc := e.w.c.Status()
-	if doc.Folders["a"]["version"].Value != newV || doc.Folders["b"]["pending_version"].Value != newV {
+	if doc.Folders["a"]["claude_version"].Value != newV || doc.Folders["b"]["pending_version"].Value != newV {
 		t.Fatalf("folders %+v", doc.Folders)
 	}
-	cc, _ := doc.Host["claude_code"].Value.(map[string]string)
-	if cc["version"] != oldV || cc["state"] != "ok" {
+	cc, _ := doc.Host["claude_code"].Value.(*api.ClaudeVersions)
+	if cc == nil || cc.Version != oldV || cc.State != "ok" || cc.Switch == nil || cc.Switch.To != newV {
 		t.Fatalf("host %+v", doc.Host)
 	}
 }
@@ -548,7 +548,7 @@ func TestNothingUsableHoldsTheServicesAndARepairAfterAWardenRestartReleasesThem(
 		!strings.HasPrefix(evs[0].ToDo, "Run 'nestbox update run'") {
 		t.Fatalf("holds %+v events %+v", e.W.Holds(ipc.Folder("a")), evs)
 	}
-	if cc, _ := e.w.c.Status().Host["claude_code"].Value.(map[string]string); cc["state"] != "unavailable" {
+	if cc, _ := e.w.c.Status().Host["claude_code"].Value.(*api.ClaudeVersions); cc == nil || cc.State != "unavailable" {
 		t.Fatalf("status %+v", cc)
 	}
 	// Retried only every repair interval.

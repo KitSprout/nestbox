@@ -20,7 +20,7 @@ const ProtocolVersion = 2
 // answered by an ack with its id; get_output by an output with its id, or an
 // ack with an error for an unknown service.
 const (
-	TypeHello          = "hello"           // both ways: versions, protocol versions; the keeper adds its known-good warden, trial, the specs it holds and its services' states
+	TypeHello          = "hello"           // both ways: versions, protocol versions; the keeper adds its known-good warden, the specs it holds and its services' states
 	TypeSetState       = "set_state"       // warden to keeper: the desired state (launch specs, the services turned off, holds)
 	TypeStart          = "start"           // warden to keeper: start a service
 	TypeStop           = "stop"            // warden to keeper: stop it, graceful or now
@@ -28,8 +28,6 @@ const (
 	TypeGetOutput      = "get_output"      // warden to keeper: recent output
 	TypeHealth         = "health"          // warden to keeper: health check
 	TypeLogDebug       = "log_debug"       // warden to keeper: debug selectors in effect and when each ends
-	TypeUpgradeWarden  = "upgrade_warden"  // warden to keeper: trial a new warden
-	TypeUpgradeKeeper  = "upgrade_keeper"  // warden to keeper: trial a new keeper
 	TypeWardenEnding   = "warden_ending"   // warden to keeper: the warden asked itself to end; the keeper starts it again and does not count it as a failed start
 	TypeSwitch         = "switch"          // warden to keeper: carry out the switch of versions that the journal describes
 	TypeSwitchCanary   = "switch_canary"   // warden to keeper: how the first service on the new version did
@@ -46,7 +44,7 @@ const (
 
 var knownTypes = map[string]bool{
 	TypeHello: true, TypeSetState: true, TypeStart: true, TypeStop: true, TypeRestart: true, TypeGetOutput: true,
-	TypeHealth: true, TypeLogDebug: true, TypeUpgradeWarden: true, TypeUpgradeKeeper: true, TypeServiceState: true,
+	TypeHealth: true, TypeLogDebug: true, TypeServiceState: true,
 	TypeSwitch: true, TypeSwitchCanary: true, TypeSwitchProceed: true, TypeSwitchState: true, TypeWardenEnding: true, TypeHealthReply: true, TypePendingRecords: true, TypeAck: true, TypeOutput: true,
 	TypeChannelIn: true, TypeChannelOut: true,
 }
@@ -77,7 +75,7 @@ const ExitStartRefused = -1
 // Record kinds of pending_records.
 const (
 	RecordServiceExited     = "service_exited"      // a service ended while no warden was listening
-	RecordRolledBack        = "nestbox_rolled_back" // a new version failed its trial; Version names it, Detail the role
+	RecordRolledBack        = "nestbox_rolled_back" // a new version failed its trial, noted by a keeper of 0.4.1; Version names it, Detail the role
 	RecordWardenFileRefused = "warden_file_refused" // a warden file failed its file check; Detail says why
 	RecordChannelLost       = "channel_lost"        // lines of a service's channel that no warden took before the keeper ended; Detail says how many
 )
@@ -86,7 +84,8 @@ const (
 // one line for each message; its standard error stays its output.
 const ChannelStdio = "stdio"
 
-// ExtLineMax is the longest line on a channel, without its end.
+// ExtLineMax is the longest line that a program writes on its channel, without its end.
+// One for it can be longer: as long as what may wait for it.
 //
 //nestbox:fixed ext_line_max
 const ExtLineMax = 1 << 20
@@ -107,19 +106,10 @@ type Message struct {
 	CID  string `json:"cid,omitempty"` // the correlation id of the request that caused it
 
 	// hello: Program ("keeper" or "warden"), Version and the protocol
-	// Versions it speaks; health_reply: the keeper's Version; upgrade_*: the
-	// new Version and its Exe, always <data>/versions/nestbox/<v>/nestbox.
+	// Versions it speaks; health_reply: the keeper's Version.
 	Program  string `json:"program,omitempty"`
 	Version  string `json:"version,omitempty"`
 	Versions []int  `json:"versions,omitempty"`
-	Exe      string `json:"exe,omitempty"`
-	// Retry, on upgrade_warden and upgrade_keeper: the user asked for the version once more, so
-	// the keeper takes it off its bad list before the checks.
-	Retry bool `json:"retry,omitempty"`
-	// TrialTime, on upgrade_warden and upgrade_keeper: how long the new
-	// version must run well; zero turns that wait off. Absent (a warden older
-	// than the field) is the keeper's own ten minutes.
-	TrialTime *Duration `json:"trial_time,omitempty"`
 
 	// set_state: the whole desired state; the keeper's hello: the specs it
 	// holds.
@@ -157,11 +147,7 @@ type Message struct {
 	Proc     *ServiceProc  `json:"service,omitempty"`
 
 	// hello and health_reply from the keeper.
-	KnownGoodWarden string       `json:"known_good_warden,omitempty"`
-	KeeperTrial     *KeeperTrial `json:"keeper_trial,omitempty"`
-	// WardenTrialEnds is when the warden on trial becomes known-good if it
-	// runs on; zero with no trial, or from a keeper older than the field.
-	WardenTrialEnds time.Time `json:"warden_trial_ends,omitzero"`
+	KnownGoodWarden string `json:"known_good_warden,omitempty"`
 
 	// pending_records.
 	Records []Record `json:"records,omitempty"`
@@ -353,10 +339,14 @@ func (r RestartPolicy) DelayFor(n int) time.Duration {
 // ServiceProc is one service process as the keeper sees it.
 type ServiceProc struct {
 	Service
-	State    string    `json:"state"`
-	PID      int       `json:"pid,omitempty"`
-	PGID     int       `json:"pgid,omitempty"`
-	Start    time.Time `json:"start,omitzero"`
+	State string    `json:"state"`
+	PID   int       `json:"pid,omitempty"`
+	PGID  int       `json:"pgid,omitempty"`
+	Start time.Time `json:"start,omitzero"`
+	// Run names the start of the process (proc.Info.Run): with it Start is what
+	// the host's clock said then. An earlier keeper never gives it, and its Start
+	// can be off by as much as the clock was set.
+	Run      string    `json:"run,omitempty"`
 	ExitCode *int      `json:"exit_code,omitempty"`
 	Signal   string    `json:"signal,omitempty"`
 	Restarts int       `json:"restarts"`
@@ -400,19 +390,6 @@ type OutputRun struct {
 	Stdout int       `json:"stdout"`
 	Stderr int       `json:"stderr"`
 	Cut    bool      `json:"cut,omitempty"`
-}
-
-// KeeperTrial is a new keeper's trial as the keeper reports it: the version
-// on trial, how often it was started, how many of those ended before it was
-// stable, and whether the latest one is stable.
-type KeeperTrial struct {
-	Version  string `json:"version"`
-	Attempts int    `json:"attempts"`
-	Failures int    `json:"failures"`
-	Stable   bool   `json:"stable"`
-	// Ends is when the keeper on trial is healthy if it goes on answering;
-	// zero once it is, or from a keeper older than the field.
-	Ends time.Time `json:"ends,omitzero"`
 }
 
 // Record is something the keeper noted while the warden was away.

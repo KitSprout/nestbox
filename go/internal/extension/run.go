@@ -15,6 +15,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
+	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 	"nestbox/internal/proc"
 )
@@ -50,6 +51,7 @@ const (
 
 // Run is one run of an installed extension's command.
 type Run struct {
+	Layout  layout.Layout
 	Ext     *Installed
 	Command manifest.Command
 	Values  manifest.Values
@@ -60,21 +62,13 @@ type Run struct {
 	// Folder and Session are the calling session's folder and address, when
 	// they are known.
 	Folder, Session string
-	Dir             string   // the caller's working folder
-	Environ         []string // the caller's environment
-	// Stdin is the program's input; nil gives it none. Stdout nil keeps the
-	// output for the Result. Stderr gets its messages; nil keeps them too.
-	Stdin          io.Reader
-	Stdout, Stderr io.Writer
-	// Apart runs the program in a process group of its own, so that it is
-	// ended with all it started: for a query, and for a caller that is no
-	// terminal. At a terminal an action stays in the caller's group, where it
-	// can ask and hear Ctrl+C.
-	Apart bool
-	// Timeout ends the program; 0 never does.
-	Timeout time.Duration
-	Clock   clock.Clock
-	// LookPath finds a program without a path; nil: in this process's PATH.
+	Dir             string    // the caller's working folder
+	Environ         []string  // the caller's environment
+	Stdin           io.Reader // as the Program has it, like all below
+	Apart           bool
+	Timeout         time.Duration
+	Clock           clock.Clock
+
 	LookPath func(name string) (string, error)
 }
 
@@ -121,18 +115,21 @@ func (r Run) Args() []string {
 	return out
 }
 
-// envPrefix starts every variable a program gets from nestbox.
-const envPrefix = "NESTBOX_EXT_"
+// EnvPrefix starts every variable a program gets from nestbox.
+const EnvPrefix = "NESTBOX_EXT_"
+
+// DirVariable names the folder of the extension's code.
+const DirVariable = EnvPrefix + "DIR"
 
 // Variables are what nestbox tells the program, beside the environment it runs in.
 func (r Run) Variables() map[string]string {
 	out := map[string]string{}
 	set := func(name, value string) {
-		out[envPrefix+strings.ToUpper(strings.ReplaceAll(name, "-", "_"))] = value
+		out[EnvPrefix+strings.ToUpper(strings.ReplaceAll(name, "-", "_"))] = value
 	}
 	set("NAME", r.Ext.Name)
 	set("DIR", r.Ext.Dir)
-	set("DATA", r.Ext.lay.ExtensionData(r.Ext.Name))
+	set("DATA", r.Layout.ExtensionData(r.Ext.Name))
 	set("CALLER", r.Caller)
 	if r.Folder != "" {
 		set("FOLDER", r.Folder)
@@ -185,12 +182,12 @@ func FirstInPath(environ, dirs []string) []string {
 }
 
 // makeDirs makes the folders the program finds in its variables.
-func (x *Installed) makeDirs() error {
-	if err := fsx.EnsureDir(x.lay.ExtensionData(x.Name)); err != nil {
+func makeDirs(lay layout.Layout, x *Installed) error {
+	if err := fsx.EnsureDir(lay.ExtensionData(x.Name)); err != nil {
 		return err
 	}
 	if slices.ContainsFunc(x.Manifest.Settings, func(s manifest.Setting) bool { return s.Secret }) {
-		return fsx.EnsureDir(x.lay.ExtensionSecrets(x.Name))
+		return fsx.EnsureDir(lay.ExtensionSecrets(x.Name))
 	}
 	return nil
 }
@@ -198,13 +195,13 @@ func (x *Installed) makeDirs() error {
 // program is the run as it is started.
 func (r Run) program() Program {
 	return Program{Name: strings.TrimPrefix(r.Command.Run[0], "./"), Args: r.Args(), Variables: r.Variables(), Path: r.Ext.Env.Dirs(r.Ext.Dir), Dir: r.Dir, Environ: r.Environ,
-		Stdin: r.Stdin, Stdout: r.Stdout, Stderr: r.Stderr, Apart: r.Apart, Timeout: r.Timeout, Clock: r.Clock, LookPath: r.LookPath}
+		Stdin: r.Stdin, Apart: r.Apart, Timeout: r.Timeout, Clock: r.Clock, LookPath: r.LookPath}
 }
 
 // Do runs the program and waits for it. The error says why it did not start,
 // or that it printed more than nestbox keeps.
 func (r Run) Do(ctx context.Context) (Result, error) {
-	if err := r.Ext.makeDirs(); err != nil {
+	if err := makeDirs(r.Layout, r.Ext); err != nil {
 		return Result{Code: 1}, err
 	}
 	return r.program().Do(ctx)
@@ -220,19 +217,27 @@ type Program struct {
 	Dir       string   // the working folder
 	Environ   []string // the environment of who starts it
 
-	Stdin          io.Reader // as Run's, like all below
+	// Stdin is the program's input; nil gives it none. Stdout nil keeps the
+	// output for the Result. Stderr gets its messages; nil keeps them too.
+	Stdin          io.Reader
 	Stdout, Stderr io.Writer
-	Apart          bool
-	Timeout        time.Duration
-	Clock          clock.Clock
-	LookPath       func(name string) (string, error)
+	// Apart runs the program in a process group of its own, so that it is
+	// ended with all it started: for a query, and for a caller that is no
+	// terminal. At a terminal an action stays in the caller's group, where it
+	// can ask and hear Ctrl+C.
+	Apart bool
+	// Timeout ends the program; 0 never does.
+	Timeout time.Duration
+	Clock   clock.Clock
+	// LookPath finds a program without a path; nil: in this process's PATH.
+	LookPath func(name string) (string, error)
 }
 
 // Env is the program's environment.
 func (p Program) Env() []string {
 	var out []string
 	for _, kv := range p.Environ {
-		if !strings.HasPrefix(kv, envPrefix) {
+		if !strings.HasPrefix(kv, EnvPrefix) {
 			out = append(out, kv)
 		}
 	}
@@ -243,7 +248,8 @@ func (p Program) Env() []string {
 	return out
 }
 
-// Do runs the program and waits for it, as Run.Do.
+// Do runs the program and waits for it. The error says why it did not start,
+// or that it printed more than nestbox keeps.
 func (p Program) Do(ctx context.Context) (Result, error) {
 	path := p.Args[0]
 	if p.LookPath != nil && !strings.Contains(path, "/") {
@@ -265,7 +271,7 @@ func (p Program) Do(ctx context.Context) (Result, error) {
 		if errors.Is(err, ctx.Err()) { // stopped before it began
 			return Result{Code: 1, Stopped: true}, nil
 		}
-		return Result{Code: 1}, fmt.Errorf("%s could not be started: %w", p.Name, bare(err))
+		return Result{Code: 1}, fmt.Errorf("%s could not be started: %w", p.Name, Bare(err))
 	}
 	res := Result{Code: exitCode(e), Stdout: e.Stdout, Stderr: string(e.Stderr),
 		TimedOut: e.Why == proc.AtLimit, Stopped: e.Why == proc.AtDeadline || e.Why == proc.Cancelled, KillErr: e.KillErr}

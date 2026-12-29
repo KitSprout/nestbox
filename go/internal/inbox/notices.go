@@ -6,12 +6,15 @@ package inbox
 // is the plan's, how it looks and when it is shown in a turn the package notice's.
 
 import (
-	"encoding/json"
-	"maps"
+	"errors"
 	"slices"
+	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
+	"nestbox/internal/decl"
 	"nestbox/internal/inbox/form"
+	"nestbox/internal/inbox/items"
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/tables"
@@ -35,29 +38,41 @@ func (m *Module) onEventsListed(session any) {
 	}
 }
 
-// onStart notes that the session starts anew: a turn that its service's end cut off has no end.
-func (m *Module) onStart(s core.Signal) {
-	var in struct{ Source string }
-	_ = json.Unmarshal(s.Payload, &in)
-	if t := m.talks[s.Session]; t != nil && in.Source != "compact" { // which comes within a turn
-		t.notices.Over = true
+// follow takes up the notices of the session's newest turn, where another began: as the
+// sessions' records have it, which hold the present signal. The user began it where it
+// began with their prompt.
+func (m *Module) follow(session, folder string) {
+	t := m.talkOf(session)
+	t.late = false
+	var began time.Time
+	if err := m.c.Tx(func(tx *store.Tx) error {
+		list, err := records.Talks(m.c, tx, folder)
+		for _, x := range list {
+			if x.ID == session {
+				began = x.Turns.Newest().Began
+			}
+		}
+		return err
+	}); err != nil && !errors.Is(err, records.ErrNoReader) {
+		m.c.Log().WarnErr("inbox.notice", logx.Code(err, "db_read"), "the turn of a session could not be read")
+	}
+	if !began.Equal(t.began) {
+		t.began, t.notices = began, notice.Turn{User: !t.away && began.Equal(ms(t.at))}
 	}
 }
 
 // tells says that the turn, which the user began, can end with a notice, whichever account
 // is in use: that is what the login is read for.
 func (v *view) tells(session string, t *talk) bool {
-	if !t.notices.User || !v.in.Notices.Inbox.Turn && !v.in.Notices.Events.Turn {
+	if n := v.in.Notices; !t.notices.User || !n.Inbox.On() && !n.Events.On() {
 		return false
 	}
-	in := v.in
-	in.Account, in.Folders = "", maps.Clone(in.Folders)
-	for f, x := range in.Folders {
-		x.OtherAccount = false
-		in.Folders[f] = x
-	}
-	p := plan.New(in)
+	p := plan.WhicheverAccount(v.in)
 	return slices.ContainsFunc(notice.Names, func(name string) bool { return len(p.ForNotice(name, v.address(session)).What) > 0 })
+}
+
+func (v *view) source() notice.Source {
+	return notice.Source{Settings: v.notices, Events: v.events, Message: func(id string) form.Message { return v.messages[id].Message }}
 }
 
 // noticeOp gives the hook what the user is shown now.
@@ -71,6 +86,12 @@ func (m *Module) noticeOp(call *core.Call) {
 	session := call.Caller.Session
 	t := m.talks[session]
 	if t != nil {
+		if t.late && a.Event != decl.HookStop {
+			m.follow(session, call.Caller.Folder)
+		}
+		if t.late { // the end that was heard late is this one
+			defer m.follow(session, call.Caller.Folder)
+		}
 		due = t.notices.Due(m.c, a.Event, call.Caller.Background)
 	}
 	if len(due) == 0 {
@@ -82,9 +103,9 @@ func (m *Module) noticeOp(call *core.Call) {
 		v, err := m.read(tx, nil)
 		if err == nil {
 			address := v.address(session)
-			text = t.notices.Text(a.Event, a.ID, due, notice.Source{Settings: v.notices, Events: v.events, Opened: call.Caller.Background,
-				For:     func(name string) plan.Telling { return v.ForNotice(name, address) },
-				Message: func(id string) form.Message { return v.messages[id].Message }})
+			s := v.source()
+			s.For, s.Opened = func(name string) plan.Telling { return v.ForNotice(name, address) }, call.Caller.Background
+			text = t.notices.Text(a.Event, a.ID, due, s)
 		}
 		return err
 	})
@@ -99,8 +120,10 @@ func (m *Module) noticeOp(call *core.Call) {
 func (m *Module) noticed(call *core.Call, id string) {
 	session := call.Caller.Session
 	if t := m.talks[session]; t != nil {
-		what := t.notices.Written(id)
-		if err := m.c.Tx(func(tx *store.Tx) error { return tables.SetNoticed(tx, session, ms(m.c.Now()), what...) }); err != nil {
+		told := t.notices.Reported(id)
+		if err := m.c.Tx(func(tx *store.Tx) error {
+			return tables.SetNoticed(tx, items.NextTurn, session, told.At, told.What...)
+		}); err != nil {
 			m.c.Log().WarnErr("inbox.notice", logx.Code(err, "db_write"), "what the user was shown could not be recorded; it is shown again")
 		}
 	}

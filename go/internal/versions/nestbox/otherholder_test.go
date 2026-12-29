@@ -59,19 +59,11 @@ func TestOnlyTurnsUnderTheKeepersServersAreInterrupted(t *testing.T) {
 
 func TestTheKeeperIsReplacedOnceItsOwnFoldersAreIdle(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", plugin: "1.1.0", folders: []string{"a", "b"}, other: []string{"b"}})
-	e.binAt("1.0.0")
-	e.site.Publish("1.1.0", script("1.1.0"))
+	e := updated(t, setup{journal: atServices(), folders: []string{"a", "b"}, other: []string{"b"}})
 	e.busy(true, "a", "b")
-	e.health("1.0.0", "1.1.0", nil)
-	if len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
-		t.Fatal("asked while a is busy")
-	}
+	e.wantProceeds("while a is at work", 0)
 	e.busy(false, "a")
-	e.health("1.0.0", "1.1.0", nil)
-	if n := len(e.upgrades(ipc.TypeUpgradeKeeper)); n != 1 {
-		t.Errorf("asked %d times once a is idle", n)
-	}
+	e.wantProceeds("once a is idle", 1)
 }
 
 // b's server ran when this version's warden began, with the plugin of the one before.
@@ -82,7 +74,7 @@ func TestAnUpdateCutsNoTurnInAServerThatTheKeeperDoesNotHold(t *testing.T) {
 		e.other.Asked()
 		e.busy(false, core.EntryFolder, "a")
 		e.busy(true, "b")
-		e.health("1.0.0", "1.0.0", nil)
+		e.health("1.0.0", "1.0.0")
 		e.Advance(specWait)
 		if e.runs("a") != "1.1.0" {
 			t.Errorf("%s: a runs %q", mode, e.runs("a"))

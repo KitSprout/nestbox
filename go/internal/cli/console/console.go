@@ -98,6 +98,8 @@ type Env struct {
 	// Window gives the columns and rows of the window a menu is drawn in; nil:
 	// as wide as Out, and as high as the menu.
 	Window func() (columns, rows int)
+	// Browse opens an address in the user's browser; nil: there is none.
+	Browse func(url string) error
 	// OutDir is where diag bundle writes its archive; empty: the current
 	// folder.
 	OutDir string
@@ -110,6 +112,8 @@ type Env struct {
 type SetupOptions struct {
 	Purge bool   // uninstall --purge
 	Entry string // install --entry <path>; "" when not given
+	// Version is that of install --version <X.Y.Z>; "" for the running program.
+	Version string
 	// JSON says the run is --json: the steps write their own lines to
 	// standard error and give back their result line instead of printing it.
 	JSON bool
@@ -121,12 +125,12 @@ type SetupOptions struct {
 // InstallForm is the answer of nestbox install --json. It is given when the
 // install failed too.
 type InstallForm struct {
-	Outcome string  `json:"outcome" doc:"installed: this version is in place, or its switch is handed on to nestbox's own start; already_installed: nothing was to be done; needs_login: a first install ended without a login, so nestbox does not run yet; failed" is:"installed, already_installed, needs_login or failed"`
+	Outcome string  `json:"outcome" doc:"installed: this version is in place, or its switch is handed on to nestbox's own start; already_installed: nothing was to be done; needs_login: a first install ended without a login, so nestbox does not run yet; needs_confirmation: going back to an earlier version loses or changes what detail says, and nobody was there to say yes; failed" is:"installed, already_installed, needs_login, needs_confirmation or failed"`
 	Version string  `json:"version" doc:"the version that was installed"`
 	From    *string `json:"from" doc:"the version before, where another one was in place" is:"text or null"`
 	// Stage and what follows it say how a switch of versions failed.
 	Stage      *string            `json:"stage" doc:"the stage of the change of version that failed, or in which it was handed on: fetch, check, backup, convert, keeper or start" is:"text or null"`
-	Code       *string            `json:"code" doc:"why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off, cancelled, unknown_run or no_service_manager" is:"text or null"`
+	Code       *string            `json:"code" doc:"why it failed, as one word: no_space, data_too_new, data_too_old, switch_running, file_refused, not_recorded, convert_failed, start_failed, cut_off, cancelled, unknown_run or no_service_manager; of a release that --version names also platform (the platform updates nestbox), no_such_version, fetch_failed, no_release_key, or why it was refused: missing_assets, release_info, unsigned, bad_signature, hash_mismatch or unreadable" is:"text or null"`
 	Detail     *string            `json:"detail" doc:"why it failed, in words" is:"text or null"`
 	Log        *string            `json:"log" doc:"the log file that says more" is:"text or null"`
 	Extensions []InstallExtension `json:"extensions" doc:"the installed extensions that do not run on this version"`

@@ -121,7 +121,11 @@ func (w *world) extension(line string, c Cmd) (Result, bool) {
 		if held, again := e.own[id]; again && !e.twice {
 			return ok("Message " + held + " was taken; it comes in at your next turn there.\n")
 		}
-		m := e.write(messageRow{Kind: "message", State: "unread", From: extAddress, To: w.l.cfg.HostName + "/" + workName,
+		to := option(args, "--to") // without it the message is of no folder
+		if to != "" {
+			to = w.l.cfg.HostName + "/" + to
+		}
+		m := e.write(messageRow{Kind: "message", State: "unread", From: extAddress, To: to,
 			Text: option(args, "--text"), CreatedAt: w.l.clk.Now(), Next: &nextStep{What: "next_turn"}})
 		if e.own == nil {
 			e.own = map[string]string{}
@@ -170,7 +174,7 @@ func TestTheExtensionsStepsInAWholeRun(t *testing.T) {
 	if code := l.Run(context.Background()); code != 0 {
 		t.Fatalf("exit %d; failed: %v", code, l.failed)
 	}
-	send := "nestbox api send --from livecheck --id notice-1 --text live-check-notice"
+	send := "nestbox api send --from livecheck --to work --id notice-1 --text live-check-notice"
 	order := []string{"nestbox add " + l.p.Work, "nestbox extensions add " + l.p.Ext, "nestbox folders --json", send, "nestbox inbox --folder work --verbose --json",
 		send, "nestbox api send --from livecheck --to entry", "nestbox inbox mark msg-01EXT02 read", "nestbox extensions update livecheck",
 		"nestbox extensions remove livecheck", "nestbox disable work"}
