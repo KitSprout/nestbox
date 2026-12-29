@@ -38,13 +38,13 @@ var defaultKeeperAsks = []keeperAsk{
 	{"extensions/channel", []string{"channel_in", "its messages", "service facts"}, "the channels of the extensions' services, whose lines the keeper passes on"},
 	{"resources", []string{"its messages", "log_debug", "service facts"}, "the keeper's own log; the figures of every kind of service"},
 	{"versions/claude", []string{"service facts"}, "the Claude Code of each kind of service that runs it"},
-	{"versions/nestbox", []string{"first service", "health", "its messages", "switch", "switch_canary", "switch_proceed", "upgrade_keeper"}, "a switch of versions and the trial of one"},
+	{"versions/nestbox", []string{"first service", "its messages", "switch", "switch_canary", "switch_proceed"}, "a switch of versions"},
 }
 
 // toKeeper are the types of the messages that ask the keeper for something, by their
 // constants in ipc.
 var toKeeper = set("TypeSetState", "TypeStart", "TypeStop", "TypeRestart", "TypeGetOutput", "TypeHealth", "TypeLogDebug",
-	"TypeUpgradeWarden", "TypeUpgradeKeeper", "TypeWardenEnding", "TypeSwitch", "TypeSwitchCanary", "TypeSwitchProceed",
+	"TypeWardenEnding", "TypeSwitch", "TypeSwitchCanary", "TypeSwitchProceed",
 	"TypeChannelIn")
 
 // fromKeeper are those of the messages that ask it for nothing: its own, and the hello

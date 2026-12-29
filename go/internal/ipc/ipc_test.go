@@ -62,12 +62,11 @@ func TestMessageEnvelopeAndRoundTrip(t *testing.T) {
 		Env: []string{"A=1"}, TTY: true, Restart: DefaultRestart(), StopGrace: Duration(StopGrace)}
 	in := []Message{
 		{Type: TypeHello, ID: "1", Program: "keeper", Version: "1.2.0", Versions: []int{1},
-			KnownGoodWarden: "1.1.0", KeeperTrial: &KeeperTrial{Version: "1.2.0", Attempts: 1}},
+			KnownGoodWarden: "1.1.0"},
 		{Type: TypeSetState, ID: "2", CID: "01JCID", Specs: []LaunchSpec{spec.WithID()}, Disabled: []Service{Extension("old")},
 			Holds: []Hold{{Service: Folder("web"), Module: "login", Reason: "login_invalid"}}},
 		{Type: TypeStop, ID: "3", Service: Folder("web"), Mode: StopGraceful},
 		{Type: TypeLogDebug, ID: "4", Debug: []DebugSelector{{Selector: "folder:web", Until: at}}},
-		{Type: TypeUpgradeWarden, ID: "5", Version: "1.3.0", Exe: "/d/versions/nestbox/1.3.0/nestbox"},
 		{Type: TypeServiceState, Proc: &ServiceProc{Service: Folder("web"), State: StateExited, PID: 42, ExitCode: &exit}},
 		{Type: TypePendingRecords, Records: []Record{{At: at, Kind: RecordWardenFileRefused, Detail: "mode 0777"}}},
 		{Type: TypeAck, ID: "3", OK: true},

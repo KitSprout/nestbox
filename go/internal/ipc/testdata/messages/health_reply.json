@@ -26,13 +26,5 @@
       "spec_id": "3b91"
     }
   ],
-  "known_good_warden": "0.5.0",
-  "keeper_trial": {
-    "version": "0.5.1",
-    "attempts": 2,
-    "failures": 1,
-    "stable": false,
-    "ends": "2027-03-02T14:10:07Z"
-  },
-  "warden_trial_ends": "2027-03-02T14:10:07Z"
+  "known_good_warden": "0.5.0"
 }

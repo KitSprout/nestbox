@@ -6,6 +6,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/answer"
 	"nestbox/internal/decl"
 )
 
@@ -28,7 +29,7 @@ func (w wire) Call(req api.Request) (api.Response, error) {
 	if err != nil {
 		return resp, err
 	}
-	return core.PublicAnswer(w.forms, req, resp), nil
+	return answer.Public(w.forms, req, resp), nil
 }
 
 // Public asks an operation from a terminal for its public answer, as nestbox

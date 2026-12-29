@@ -39,48 +39,6 @@ func (e *env) restarted() {
 	e.Restart()
 }
 
-// The new keeper counts itself on trial until a health request after
-// bin/nestbox has moved, and takes no switch until then.
-func TestTheSwitchWaitsUntilTheNewKeeperIsNoLongerOnTrial(t *testing.T) {
-	t.Parallel()
-	e := convertEnv(t, setup{}, toOne())
-	e.binAt("0.9.0")
-	e.Keeper.Trial = &ipc.KeeperTrial{Version: "1.0.0", Attempts: 1}
-	e.Restart()
-	e.updateRun(coredecl.UpdateArgs{})
-	if p := e.progress(); p.State != runGoing || !slices.Equal(p.Lines, []string{"Waiting for the update on trial to end."}) || len(e.upgrades(ipc.TypeSwitch)) != 0 {
-		t.Fatalf("on trial: %+v", p)
-	}
-	e.Keeper.Trial = &ipc.KeeperTrial{Version: "1.0.0", Attempts: 1, Stable: true}
-	e.Advance(time.Minute) // the next health request
-	if p := e.progress(); p.Outcome != outcomeStarted || len(e.upgrades(ipc.TypeSwitch)) != 1 {
-		t.Errorf("%+v, %d switches", p, len(e.upgrades(ipc.TypeSwitch)))
-	}
-	if j := e.journal(); j == nil || j.Result != nil {
-		t.Errorf("journal %+v", j)
-	}
-}
-
-func TestAKeeperThatSaysItIsStillOnTrialIsAskedAgain(t *testing.T) {
-	t.Parallel()
-	e := convertEnv(t, setup{}, toOne())
-	e.Keeper.Trial = &ipc.KeeperTrial{Version: "1.0.0", Attempts: 1, Stable: true} // the warden has not heard of it
-	ends := false
-	e.Keeper.TrialEnds = func(ipc.KeeperTrial) bool { return ends }
-	e.updateRun(coredecl.UpdateArgs{})
-	if p := e.progress(); p.State != runGoing || e.standing() == nothingStands || len(e.EventsOf("nestbox_rolled_back")) != 0 {
-		t.Fatalf("%+v, standing %q", p, e.standing())
-	}
-	if j := e.journal(); j.UnderWay() {
-		t.Errorf("a switch that nobody took is left: %+v", j)
-	}
-	ends = true
-	e.Advance(time.Minute)
-	if p := e.progress(); p.Outcome != outcomeStarted || !e.journal().UnderWay() {
-		t.Errorf("%+v", p)
-	}
-}
-
 func TestACommandThatJoinsACheckIsNeverLeftWaiting(t *testing.T) {
 	t.Parallel()
 	auto := func(before func(*fakerelease.NestboxSite)) *env {
@@ -335,23 +293,6 @@ func TestARefusedSwitchWhoseEndCannotBeWrittenLeavesNoJournal(t *testing.T) {
 	gone("sent by the next warden", unsent)
 }
 
-// The keeper has the switch and has not answered yet: nothing else goes to it.
-func TestNoOtherUpdateOfTheKeeperIsAskedForOnceTheSwitchIsSent(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, setup{version: "1.1.0", update: "nestbox = \"off\"\n"})
-	e.binAt("1.0.0")
-	publish(e.site, info("1.2.0", "1.2.0", "1.0.0"))
-	e.busy(true, "a")
-	e.health("1.0.0", "1.1.0", nil)
-	e.m.st.Forced = "1.1.0" // asked for before
-	e.Keeper.Silent = true
-	e.updateRun(coredecl.UpdateArgs{})
-	e.busy(false, "a")
-	if s, k := len(e.upgrades(ipc.TypeSwitch)), len(e.upgrades(ipc.TypeUpgradeKeeper)); s != 1 || k != 0 {
-		t.Errorf("%d switches and %d new keepers asked for", s, k)
-	}
-}
-
 // The state is told from the first moment, before the keeper's hello.
 func TestAnUpdateThatGoesOnIsKnownBeforeTheKeepersHello(t *testing.T) {
 	t.Parallel()
@@ -367,11 +308,10 @@ func TestAnUpdateThatGoesOnIsKnownBeforeTheKeepersHello(t *testing.T) {
 func TestNothingThatStopsServicesGoesOutWhileTheCheckRuns(t *testing.T) {
 	t.Parallel()
 	waiting := func(infos ...releases.Info) *env {
-		e := newEnv(t, setup{version: "1.1.0", update: "nestbox = \"off\"\n"})
-		e.binAt("1.0.0")
+		e := newEnv(t, setup{version: "1.1.0", update: "nestbox = \"off\"\n", journal: atServices()})
 		publish(e.site, infos...)
 		e.busy(true, "a")
-		e.health("1.0.0", "1.1.0", nil)
+		e.health("1.0.0", "1.0.0")
 		return e
 	}
 	e := waiting()
@@ -379,19 +319,19 @@ func TestNothingThatStopsServicesGoesOutWhileTheCheckRuns(t *testing.T) {
 	e.post(coredecl.OpUpdateNw, coredecl.UpdateArgs{Now: true, NoTrial: true})
 	e.post(OpUpdateCancel, struct{}{})
 	e.Settle()
-	if p := e.progress(); p.Outcome != outcomeCancelled || len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
-		t.Fatalf("%+v, %d upgrades", p, len(e.upgrades(ipc.TypeUpgradeKeeper)))
+	if p := e.progress(); p.Outcome != outcomeCancelled || len(e.proceeds()) != 0 {
+		t.Fatalf("%+v, the keepers were to change %d times", p, len(e.proceeds()))
 	}
 	e.updateRun(coredecl.UpdateArgs{Now: true, NoTrial: true})
-	if p := e.progress(); p.State != runNone || len(e.upgrades(ipc.TypeUpgradeKeeper)) != 1 {
-		t.Errorf("%+v, %d upgrades", p, len(e.upgrades(ipc.TypeUpgradeKeeper)))
+	if p := e.progress(); p.State != runNone || len(e.proceeds()) != 1 {
+		t.Errorf("%+v, the keepers were to change %d times", p, len(e.proceeds()))
 	}
 
 	// A conversion replaces that keeper too, so it is not brought up first.
 	e = waiting(info("1.2.0", "1.2.0", "1.0.0"))
 	e.updateRun(coredecl.UpdateArgs{Now: true})
-	if p := e.progress(); p.Outcome != outcomeStarted || p.To != "1.2.0" || len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 {
-		t.Errorf("%+v, %d upgrades", p, len(e.upgrades(ipc.TypeUpgradeKeeper)))
+	if p := e.progress(); p.Outcome != outcomeStarted || p.To != "1.2.0" || len(e.proceeds()) != 0 {
+		t.Errorf("%+v, the keepers were to change %d times", p, len(e.proceeds()))
 	}
 }
 
@@ -424,7 +364,7 @@ func TestAnotherSwitchIsSeenBeforeAnythingStops(t *testing.T) {
 		coretest.PlantJournal(t, e.Layout, other)
 		e.w.jobs.Set("backup", false)
 		e.Settle()
-		if p := e.progress(); p.Code != switchlog.CodeRunning || p.Begun || len(e.upgrades(ipc.TypeUpgradeKeeper)) != 0 || e.w.wanted != nil {
+		if p := e.progress(); p.Code != switchlog.CodeRunning || p.Begun || e.w.wanted != nil {
 			t.Errorf("%s: %+v", name, p)
 		}
 	}
@@ -513,7 +453,6 @@ func TestASwitchThatIsYetToBeSentIsNotSaidToBeUndriven(t *testing.T) {
 		sent   int
 		want   string
 	}{
-		"it waits for the end of a trial": {switchlog.CallerUpdate, func(e *env) { e.Keeper.Trial = &ipc.KeeperTrial{Version: "1.0.0", Attempts: 1} }, 0, refusal + "."},
 		"the keeper has not answered yet": {switchlog.CallerUpdate, func(e *env) { e.Keeper.Silent = true }, 1, refusal + "."},
 		"an install's, which no warden sends": {switchlog.CallerInstall, func(*env) {}, 0,
 			refusal + ", and nothing drives it: run 'nestbox install' to settle it."},

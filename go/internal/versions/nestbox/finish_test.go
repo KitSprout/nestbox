@@ -6,10 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/core/facts"
 	"nestbox/internal/decl"
 	"nestbox/internal/fakerelease"
-	"nestbox/internal/ipc"
 	"nestbox/internal/versions/items"
 )
 
@@ -69,9 +67,8 @@ func TestANestboxCheckThatFallsDueInASleepWhileAnotherRunsWaitsForIt(t *testing.
 
 func TestAKeeperThatWaitsIsToldByTheCalendar(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, setup{laptop: true, version: "1.1.0"})
-	e.w.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder("a"), true))
-	e.health("1.0.0", "1.1.0", nil)
+	e := updated(t, setup{laptop: true, journal: atServices()})
+	e.busy(true, "a")
 	for range 7 { // a laptop awake eight hours a day
 		if e.open("keeper_update_delayed") != 0 {
 			t.Fatal("told before a week was over")
