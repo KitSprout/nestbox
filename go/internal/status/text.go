@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/textfmt"
 )
@@ -191,7 +191,7 @@ func (t *texter) fields(prefix string, m map[string]any, first, skip []string, s
 			lines = append(lines, line{k, value + read})
 			continue
 		}
-		if k == "nestbox_update" && str(obj(v)["last_reason"]) == coredecl.ReasonNoKey {
+		if k == "nestbox_update" && str(obj(v)["last_reason"]) == api.ReasonNoKey {
 			lines = append(lines, line{k, "off: " + strings.TrimPrefix(str(obj(v)["last_text"]), "not checked: ") + read})
 			continue
 		}

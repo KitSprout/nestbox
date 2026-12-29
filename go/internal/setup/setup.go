@@ -394,7 +394,7 @@ func (st *state) install(ctx context.Context) (err error) {
 	if err := notAnotherInstalls(ctx, st.cfg, toInstallApart); err != nil {
 		return err
 	}
-	entry, err := chooseEntry(st.cfg)
+	entry, err := st.chooseEntry()
 	var unread *entryplace.Unread
 	later := errors.As(err, &unread) // chosen once the version has changed
 	if err != nil && !later {
@@ -428,7 +428,7 @@ func (st *state) install(ctx context.Context) (err error) {
 	}
 	if later || st.switched {
 		// A database that was lost has its records back only now.
-		if entry, err = chooseEntry(cfg); err != nil {
+		if entry, err = st.chooseEntry(); err != nil {
 			return err
 		}
 	}

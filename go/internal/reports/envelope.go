@@ -75,6 +75,13 @@ func enveloped(r reportdoc.Report) (*envelope.Report, error) {
 		}
 		out.Usage.Rows = append(out.Usage.Rows, row)
 	}
+	if n := len(r.Usage.Rows); n > 0 && len(out.Usage.Rows) == 0 { // none does not mean that nothing was used
+		out.Usage.Part = envelope.Part{State: stateUnknown, Reason: r.Usage.Rows[n-1].Reason}
+		if out.Usage.Reason == nil {
+			none := "no_account"
+			out.Usage.Reason = &none
+		}
+	}
 	for _, t := range r.Tokens.Rows {
 		out.Tokens.Rows = append(out.Tokens.Rows, envelope.Hour{Hour: at(t.Hour), Account: t.Login, Model: t.Model, Calls: t.Calls, Input: t.Input, Output: t.Output,
 			CacheWrite5m: t.CacheWrite5m, CacheWrite1h: t.CacheWrite1h, CacheRead: t.CacheRead, CostUSD: t.CostUSD})

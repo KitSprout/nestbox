@@ -57,7 +57,7 @@ type Sent struct {
 // Remote is how far a message to a person has come, as the inbox extension
 // that carries it last said.
 type Remote struct {
-	State string    `json:"state" doc:"held, delivered, read, done, answered or failed"`
+	State string    `json:"state" doc:"held, delivered, unclaimed, read, done, answered or failed"`
 	At    time.Time `json:"at" doc:"when the extension said so"`
 	Note  string    `json:"note,omitempty" doc:"what it said with it"`
 }
@@ -302,8 +302,8 @@ func (s *Service) sendOp(call *core.Call) {
 
 // throughExtension says whether what a message is written to is an extension's.
 func throughExtension(to string) bool {
-	to = strings.TrimSpace(to)
-	return strings.HasPrefix(to, extension.AddressPrefix) || strings.HasPrefix(to, manifest.PersonPrefix)
+	_, ok := manifest.TargetOf(to) // extension:<name> has that form too
+	return ok
 }
 
 func (s *Service) send(call *core.Call, a SendArgs) {

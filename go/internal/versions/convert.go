@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"nestbox/internal/core/coredecl"
+	"nestbox/internal/api"
 	"nestbox/internal/decl"
 	"nestbox/internal/releases"
 	"nestbox/internal/store"
@@ -50,7 +50,7 @@ func convertClaude(c decl.Conversion) error {
 		st = states[0]
 		word, reason := outcomeOf(items.Claude, st.text("last_outcome"))
 		if st.text("last_outcome") == "new_version" && st.text("last_found") != st.text("active") && !hasVersion(rows, st.text("last_found")) {
-			reason = coredecl.ReasonFetchFailed // the row of one that could not be fetched was taken away
+			reason = api.ReasonFetchFailed // the row of one that could not be fetched was taken away
 		}
 		if err := put(c.Tx(), "versions_checks", former{"kind": items.Claude, "name": items.Claude, "channel": st["channel"], "in_use": st["active"],
 			"previous": st["previous"], "last_check_at": st["last_check_at"], "last_outcome": word, "last_reason": reason,
@@ -108,7 +108,7 @@ func convertNestbox(c decl.Conversion) error {
 		waits := ""
 		if w := strings.Fields(st.text("waiting")); len(w) > 0 {
 			w = append(w, "", "")
-			b, _ := json.Marshal(items.Waiting{Version: w[0], Minimum: w[1], First: w[2], Reason: coredecl.ReasonConversion})
+			b, _ := json.Marshal(items.Waiting{Version: w[0], Minimum: w[1], First: w[2], Reason: api.ReasonConversion})
 			waits = string(b)
 		}
 		// Nothing waits for idle folders after the switch, so waiting_since is empty.
@@ -150,15 +150,15 @@ func convertNestbox(c decl.Conversion) error {
 // outcomes are the outcomes of a check as the modules before stored them, each kind in
 // words of its own, and what they become. A word without a line here stays.
 var outcomes = []struct{ kind, former, word, reason string }{
-	{items.Claude, "new_version_waits", coredecl.OutcomeNewVersion, ""},
-	{items.Claude, "below_minimum", coredecl.OutcomeRefused, coredecl.ReasonBelowMinimum},
-	{items.Claude, "failed", coredecl.OutcomeCheckFailed, ""},
-	{items.Nestbox, "current", coredecl.OutcomeUpToDate, ""},
-	{items.Nestbox, "new", coredecl.OutcomeNewVersion, ""},
-	{items.Nestbox, "failed", coredecl.OutcomeCheckFailed, ""},
-	{items.Nestbox, "clash", coredecl.OutcomeWaiting, coredecl.ReasonExtension},
-	{items.Nestbox, "waiting", coredecl.OutcomeWaiting, coredecl.ReasonConversion},
-	{items.Nestbox, "no_key", coredecl.OutcomeNotChecked, ""},
+	{items.Claude, "new_version_waits", api.OutcomeNewVersion, ""},
+	{items.Claude, "below_minimum", api.OutcomeRefused, api.ReasonBelowMinimum},
+	{items.Claude, "failed", api.OutcomeCheckFailed, ""},
+	{items.Nestbox, "current", api.OutcomeUpToDate, ""},
+	{items.Nestbox, "new", api.OutcomeNewVersion, ""},
+	{items.Nestbox, "failed", api.OutcomeCheckFailed, ""},
+	{items.Nestbox, "clash", api.OutcomeWaiting, api.ReasonExtension},
+	{items.Nestbox, "waiting", api.OutcomeWaiting, api.ReasonConversion},
+	{items.Nestbox, "no_key", api.OutcomeNotChecked, ""},
 }
 
 func outcomeOf(kind, former string) (word, reason string) {

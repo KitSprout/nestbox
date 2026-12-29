@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
@@ -47,7 +48,7 @@ func TestARefusedReleaseIsTakenByItselfOnceItWasPutRight(t *testing.T) {
 			e := newEnv(t, setup{update: hourly, before: func(s *fakerelease.NestboxSite) { publish(s, one); c.wrong(s) }})
 			for range 3 {
 				u, ev := e.nestboxUpdate(), e.EventsOf("nestbox_update_refused")
-				if u["last_outcome"] != coredecl.OutcomeRefused || u["last_reason"] != c.reason || u["last_found"] != "1.1.0" || len(ev) != 1 {
+				if u["last_outcome"] != api.OutcomeRefused || u["last_reason"] != c.reason || u["last_found"] != "1.1.0" || len(ev) != 1 {
 					t.Fatalf("%+v, told %+v", u, ev)
 				}
 				if got := e.switchText(); got != "1.1.0 refused: "+c.text {
@@ -113,7 +114,7 @@ func TestAReleaseThatCouldNotBeFetchedOrRunIsNotRefused(t *testing.T) {
 		"its executable does not start": {func(s *fakerelease.NestboxSite) { s.PublishInfo(info("1.1.0", "1.0.0", "1.0.0"), []byte("no program")) }, "check_failed"},
 	} {
 		e := newEnv(t, setup{update: hourly, before: c.wrong})
-		if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeCheckFailed || u["last_reason"] != c.reason || e.m.vers["1.1.0"].SetAside() ||
+		if u := e.nestboxUpdate(); u["last_outcome"] != api.OutcomeCheckFailed || u["last_reason"] != c.reason || e.m.vers["1.1.0"].SetAside() ||
 			e.switchText() != "last check failed" {
 			t.Errorf("%s: %+v, %+v, %q", name, u, e.m.vers["1.1.0"], e.switchText())
 		}
@@ -121,7 +122,7 @@ func TestAReleaseThatCouldNotBeFetchedOrRunIsNotRefused(t *testing.T) {
 	e := newEnv(t, setup{update: hourly})
 	e.offline()
 	e.Advance(time.Hour)
-	if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeCheckFailed || u["last_reason"] != "fetch_failed" {
+	if u := e.nestboxUpdate(); u["last_outcome"] != api.OutcomeCheckFailed || u["last_reason"] != "fetch_failed" {
 		t.Errorf("without the network: %+v", u)
 	}
 }
@@ -154,13 +155,13 @@ func TestAReleaseThatWaitsSaysForWhat(t *testing.T) {
 	}
 	publish(e.site, info("1.1.0", "1.0.0", "1.0.0")) // it has a command of that name
 	e.Advance(time.Hour)
-	if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeWaiting || u["last_reason"] != coredecl.ReasonExtension ||
+	if u := e.nestboxUpdate(); u["last_outcome"] != api.OutcomeWaiting || u["last_reason"] != api.ReasonExtension ||
 		e.switchText() != "1.1.0 waits: an extension has the name of one of its commands" {
 		t.Errorf("%+v, shown as %q", u, e.switchText())
 	}
 	publish(e.site, info("1.2.0", "1.2.0", "1.0.0"))
 	e.Advance(time.Hour)
-	if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeWaiting || u["last_reason"] != coredecl.ReasonConversion || u["last_found"] != "1.2.0" ||
+	if u := e.nestboxUpdate(); u["last_outcome"] != api.OutcomeWaiting || u["last_reason"] != api.ReasonConversion || u["last_found"] != "1.2.0" ||
 		e.switchText() != "1.2.0 needs 'nestbox update run'" {
 		t.Errorf("%+v, shown as %q", u, e.switchText())
 	}
@@ -178,13 +179,13 @@ func TestInOffModeNothingIsCheckedButWhatUpdateRunFindsIsShown(t *testing.T) {
 	e.w.set(e.w.update)
 	e.Settle()
 	for range 2 {
-		if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeNotChecked || u["last_reason"] != "" || e.switchText() != "not checked" {
+		if u := e.nestboxUpdate(); u["last_outcome"] != api.OutcomeNotChecked || u["last_reason"] != "" || e.switchText() != "not checked" {
 			t.Errorf("%+v, shown as %q", u, e.switchText())
 		}
 		e.Restart()
 	}
 	e.updateNow()
-	if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeUpToDate {
+	if u := e.nestboxUpdate(); u["last_outcome"] != api.OutcomeUpToDate {
 		t.Errorf("after update run: %+v", u)
 	}
 }
@@ -193,7 +194,7 @@ func TestInOffModeNothingIsCheckedButWhatUpdateRunFindsIsShown(t *testing.T) {
 func TestWhereThePlatformUpdatesNothingIsChecked(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{env: layout.HAAddon})
-	if u := e.nestboxUpdate(); u["last_outcome"] != coredecl.OutcomeNotChecked || u["last_reason"] != coredecl.ReasonPlatform ||
+	if u := e.nestboxUpdate(); u["last_outcome"] != api.OutcomeNotChecked || u["last_reason"] != api.ReasonPlatform ||
 		e.switchText() != "not checked: the platform installs the updates" {
 		t.Errorf("%+v, shown as %q", u, e.switchText())
 	}
@@ -233,5 +234,51 @@ func TestTheSweepWaitsUntilWhatRunsIsKnownAndLeavesTheRowsOfVersionsSetAside(t *
 	clear(k.m.running)
 	if g := k.m.grounds(); g.Unknown == "" {
 		t.Errorf("while one ends that it did not know: %+v", g)
+	}
+}
+
+// A look at the releases fetches and begins nothing, in either mode, and says what a check
+// would.
+func TestALookBeginsNoUpdateOfNestbox(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"auto", "off"} {
+		e := newEnv(t, setup{update: hourly + "nestbox = \"" + mode + "\"\n"})
+		look := func() *api.NestboxVersions {
+			t.Helper()
+			done := false
+			e.m.Look(func() { done = true })
+			e.Settle()
+			if !done {
+				t.Fatal("not told of the end")
+			}
+			return e.m.Versions()
+		}
+		if v := look(); v.Outcome != "up_to_date" || v.Version != "1.0.0" || v.Mode != mode || v.UpdatedBy != "nestbox" || v.LastCheckAt == "" {
+			t.Errorf("%s: %+v", mode, v)
+		}
+		publish(e.site, info("1.1.0", "1.0.0", "1.0.0"))
+		if v := look(); v.Outcome != "new_version" || v.Available != "1.1.0" || v.Switch != nil {
+			t.Errorf("%s: %+v", mode, v)
+		}
+		publish(e.site, info("1.2.0", "1.2.0", "1.0.0"))
+		e.site.Withdraw("1.1.0")
+		if v := look(); v.Outcome != "waiting" || v.Reason != "conversion" || v.Available != "1.2.0" {
+			t.Errorf("%s: %+v", mode, v)
+		}
+		if got := e.waits(); (got == "1.2.0") != (mode == "auto") {
+			t.Errorf("%s: the notice is open for %q", mode, got)
+		}
+		for _, r := range []string{"1.1.0", "1.2.0"} {
+			if n := e.site.Hits(r, fakerelease.Named(r)); n != 0 || len(e.tried()) != 0 {
+				t.Errorf("%s: %s was fetched %d times, tried %v", mode, r, n, e.tried())
+			}
+		}
+		e.offline()
+		if v := look(); v.Outcome != "check_failed" || v.CheckFailedSince == "" {
+			t.Errorf("%s: %+v", mode, v)
+		}
+	}
+	if v := newEnv(t, setup{env: layout.HAAddon}).m.Versions(); v.UpdatedBy != "platform" || v.Outcome != "not_checked" || v.Reason != "platform_updates" {
+		t.Errorf("where the platform updates: %+v", v)
 	}
 }
