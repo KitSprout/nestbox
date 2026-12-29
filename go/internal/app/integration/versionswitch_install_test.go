@@ -192,6 +192,17 @@ func TestInstallFromASessionHandsTheSwitchOnAndNamesTheSession(t *testing.T) {
 		t.Errorf("the journal: %+v, asked by %+v, want the session %s", j, a, asker)
 	}
 	o.startedOnceOn(newVersion)
+
+	// Its session is told in the next text that its hooks bring, once.
+	o.look()
+	want := "nestbox was updated from " + oldVersion + " to " + newVersion + "."
+	if other := hookAs(t, o.session, o.pids["docs"], "SessionStart", "s-docs"); strings.Contains(other, want) {
+		t.Errorf("a session of another folder is told: %s", other)
+	}
+	texts := hookAs(t, o.session, o.pids["web"], "SessionStart", asker) + hookAs(t, o.session, o.pids["web"], "UserPromptSubmit", asker)
+	if strings.Count(texts, want) != 1 {
+		t.Errorf("the session that asked is told: %s", texts)
+	}
 	o.sys.down()
 }
 

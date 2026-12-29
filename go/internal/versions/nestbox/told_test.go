@@ -1,14 +1,15 @@
 package nestbox
 
 import (
-	"nestbox/internal/api"
 	"strings"
 	"testing"
 	"time"
 
+	"nestbox/internal/api"
 	"nestbox/internal/coretest"
 	"nestbox/internal/releases/choice"
 	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/asked"
 	"nestbox/internal/versions/items"
 )
 
@@ -279,5 +280,31 @@ func TestAFailedTryIsToldBesideClaudeCodeAndNotDuringASwitch(t *testing.T) {
 	n.m.src = nil
 	if v := n.m.Versions(); v.LastTry != "" {
 		t.Errorf("in a build that does not check: %q", v.LastTry)
+	}
+}
+
+// A session's request that failed before its switch began is kept for that session, until it
+// is told.
+func TestARequestThatFailedBeforeItsSwitchIsKeptForWhoAsked(t *testing.T) {
+	t.Parallel()
+	e := convertEnv(t, setup{}, needsClaude("1.1.0"))
+	if s, _ := e.m.Unbegun(); s != nil {
+		t.Errorf("before one was asked for: %+v", s)
+	}
+	e.w.fetching = true
+	if r := e.Tool("a", "cse_1", asked.ToolUpdate, struct{}{}); !r.OK {
+		t.Fatalf("%+v", r.Error)
+	}
+	if s, _ := e.m.Unbegun(); s != nil {
+		t.Errorf("under way: %+v", s)
+	}
+	e.claudeIs("", "there is none")
+	s, told := e.m.Unbegun()
+	if s == nil || s.To != "1.1.0" || s.Outcome != switchlog.OutcomeFailed || s.By.Folder != "a" || e.m.Why(s) != "nestbox 1.1.0 needs Claude Code 2.1.400 or newer: there is none" {
+		t.Fatalf("%+v", s)
+	}
+	told()
+	if s, _ := e.m.Unbegun(); s != nil {
+		t.Errorf("told: %+v", s)
 	}
 }

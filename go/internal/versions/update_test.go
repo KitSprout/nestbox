@@ -41,7 +41,7 @@ func TestAnUpdateAskedForReachesBothPrograms(t *testing.T) {
 	h.Settle()
 	a := h.Tool("web", "cse_1", asked.ToolUpdate, struct{}{})
 	const then = first + " nestbox 0.5.0 is in use. If there is a newer version, every service restarts at once, that of this folder last, " +
-		"and the turns that run in docs are interrupted. The tool version_show gives the result."
+		"and the turns that run in docs are interrupted. This session is told how a switch ended at its next start or turn; the tool version_show shows how the versions stand."
 	if !a.OK || !strings.Contains(string(a.Data), then) {
 		t.Errorf("a session: %s, %+v", a.Data, a.Error)
 	}
@@ -60,7 +60,7 @@ func TestASessionIsToldThatAnUpdateThatWaitsIsMade(t *testing.T) {
 	h.SwitchGoesTo(j)
 	a := h.Tool("web", "cse_1", asked.ToolUpdate, struct{}{})
 	const want = "The update to nestbox 0.5.0 is under way and waits for no idle folder any more: every service that it has not reached restarts at once, " +
-		"that of this folder last, also where there is no newer version. The tool version_show gives the result."
+		"that of this folder last, also where there is no newer version. This session is told how a switch ended at its next start or turn; the tool version_show shows how the versions stand."
 	if !a.OK || !strings.Contains(string(a.Data), want) || strings.Contains(string(a.Data), "If there is a newer version") {
 		t.Errorf("%s, %+v", a.Data, a.Error)
 	}

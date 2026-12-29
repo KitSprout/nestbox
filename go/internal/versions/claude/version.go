@@ -126,3 +126,18 @@ func (m *Part) foundOnly(name, minimum string) (outcome, reason string) {
 	}
 	return api.OutcomeNewVersion, ""
 }
+
+// Ended is the last switch of Claude Code while the session that asked for it is to be told
+// how it ended, and what notes that it was; nil for none.
+func (m *Part) Ended() (*items.Switch, func()) {
+	last := m.last
+	if last == nil || last.Told {
+		return nil, nil
+	}
+	return last, func() {
+		told := *last
+		told.Told = true
+		m.last = &told
+		m.saveState()
+	}
+}

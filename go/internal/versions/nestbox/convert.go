@@ -68,6 +68,7 @@ type run struct {
 	handing      bool   // the last look before the switch is under way, or the keeper has the switch
 	siteTries    int    // how often the site was read in vain after a restart
 	ended        time.Time
+	told         bool // the session that asked was told how it failed
 }
 
 // follower is a request that waits for something new.

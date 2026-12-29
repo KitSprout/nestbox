@@ -7,6 +7,7 @@ package versions
 
 import (
 	"nestbox/internal/core"
+	"nestbox/internal/core/hooktext"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/decl"
 	"nestbox/internal/releases"
@@ -60,6 +61,7 @@ func (m *Module) Start(c core.Core) error {
 	}
 	c.Handle(OpVersion, func(call *core.Call) { m.version(c, call) })
 	c.Handle(asked.OpUpdate, func(call *core.Call) { m.update(c, call) })
+	c.Contribute(core.TextPart(func(r hooktext.Request) hooktext.Piece { return m.resultPart(c, r) }))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.sweep(c) }))
 	return nil
 }

@@ -78,6 +78,9 @@ func kindText(inUse string, k api.KindVersions, out decl.Out, zone *time.Locatio
 		if k.Switch != nil {
 			text = SwitchText(k, zone)
 		}
+		if k.Mode == "off" && k.Switch == nil && k.Outcome != api.OutcomeNotChecked {
+			text += "; updates off"
+		}
 		if k.LastCheckAt != "" {
 			text += "; last check " + timeText(k.LastCheckAt, zone)
 		}

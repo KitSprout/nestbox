@@ -60,6 +60,16 @@ func TestTheRolloutAndTheLastSwitchNameWhoAsked(t *testing.T) {
 		if l := e.m.last; !e.m.ro.Over() || l == nil || l.From != oldV || l.To != newV || l.Outcome != c.outcome || who(l.By) != c.by || (l.Code != "") == c.works || l.At.IsZero() {
 			t.Errorf("%s: the last switch is %+v, asked for by %q", name, l, who(e.m.last.By))
 		}
+		last, told := e.m.Ended()
+		if last == nil || last.To != newV {
+			t.Fatalf("%s: to be told: %+v", name, last)
+		}
+		told()
+		e.Restart()
+		if last, _ := e.m.Ended(); last != nil || e.m.Versions().LastSwitch == nil {
+			t.Errorf("%s: once more after a restart: %+v", name, last)
+		}
+
 	}
 }
 
