@@ -45,7 +45,7 @@ func Changed(said, now []Place, home string) error {
 func Entry(places []Place, e entryplace.Place, own func([]byte) bool, home string) (left entryplace.Place, why string) {
 	for _, p := range places {
 		if lies(p.To, truePath(filepath.Dir(e.Path))) || lies(p.To, truePath(e.Path)) {
-			e.Created, e.ClaudeMD, e.HadSettings = false, entryplace.ClaudeMDKept, true
+			e.Created, e.ClaudeMD = false, entryplace.ClaudeMDKept
 			return e, "it lies in " + textfmt.HomePath(p.To, home) + ", which stays"
 		}
 	}
@@ -56,7 +56,6 @@ func Entry(places []Place, e entryplace.Place, own func([]byte) bool, home strin
 		if lies(p.To, truePath(filepath.Join(e.Path, entryplace.ClaudeMDFile))) {
 			e.ClaudeMD = entryplace.ClaudeMDKept
 		}
-		e.HadSettings = e.HadSettings || lies(p.To, truePath(filepath.Join(e.Path, entryplace.SettingsFile)))
 	}
 	return e, why
 }

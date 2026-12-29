@@ -33,8 +33,12 @@ var handStates = map[string]string{
 	"installed and off":    `{` + knownThere + `, "enabledPlugins": {"nestbox@nestbox-local": false}}`,
 	"on":                   `{` + knownThere + `, "enabledPlugins": {"nestbox@nestbox-local": true, "other@market": false}}`,
 	"named from nowhere":   `{"enabledPlugins": {"nestbox@nestbox-local": true}}`,
-	"on, with more to it": `{"extraKnownMarketplaces": {"nestbox-local": {"source": {"source": "directory", "path": "/other"}, "autoUpdate": true}},
+	"on, with more to it": `{"extraKnownMarketplaces": {"nestbox-local": {"source": {"source": "directory", "path": "/d/plugin-market"}, "autoUpdate": true}},
 		"enabledPlugins": {"nestbox@nestbox-local": true}}`,
+	"another install's":              `{"extraKnownMarketplaces": {"nestbox-local": {"source": {"source": "directory", "path": "/other/plugin-market"}, "autoUpdate": true}}, "enabledPlugins": {"nestbox@nestbox-local": true}}`,
+	"another install's, off":         `{"extraKnownMarketplaces": {"nestbox-local": {"source": {"source": "directory", "path": "/other/plugin-market"}}}, "enabledPlugins": {"nestbox@nestbox-local": false}}`,
+	"another install's marketplace":  `{"extraKnownMarketplaces": {"nestbox-local": {"source": {"source": "directory", "path": "/other/plugin-market"}}}}`,
+	"another install's, from GitHub": `{"extraKnownMarketplaces": {"nestbox-local": {"source": {"source": "github", "repo": "a/b"}}}, "enabledPlugins": {"nestbox@nestbox-local": true}}`,
 }
 
 func isOn(state string) bool { return strings.HasPrefix(state, "on") }
@@ -52,7 +56,7 @@ func handFile(t *testing.T, holds string) string {
 
 func handState(t *testing.T, at string) HandPlugin {
 	t.Helper()
-	s, err := ReadHandPlugin(at)
+	s, err := ReadHandPlugin(at, handMarket)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +101,9 @@ func TestThePluginIsTurnedOnAndOffAndPutBackFromEachState(t *testing.T) {
 				}
 				if s := handState(t, at); s.On() != on || !on && s.Any() {
 					t.Errorf("%s, on %v: %+v", name, on, s)
+				}
+				if !on && was.Other != "" && (len(said) != 0 || !reflect.DeepEqual(meansOf(t, at), before)) {
+					t.Errorf("%s: another install's plugin was touched by %q", name, said)
 				}
 				if got := len(told); got != len(said) {
 					t.Errorf("%s, on %v: %d commands are named, and %q run", name, on, got, said)
@@ -181,12 +188,43 @@ func TestUserSettingsThatDoNotReadSayNothingOfThePlugin(t *testing.T) {
 	t.Parallel()
 	for _, holds := range []string{`{not json`, `[]`} {
 		at := handFile(t, holds)
-		if _, err := ReadHandPlugin(at); err == nil || !strings.Contains(err.Error(), at) {
+		if _, err := ReadHandPlugin(at, handMarket); err == nil || !strings.Contains(err.Error(), at) {
 			t.Errorf("%s: %v", holds, err)
 		}
 		h := HandPluginChange{UserSettings: at, Run: func(context.Context, ...string) error { t.Error("a command ran"); return nil }}
 		if _, err := h.Apply(context.Background(), HandPlugin{}.Turned(true)); err == nil {
 			t.Errorf("%s: applied", holds)
+		}
+	}
+}
+
+// The marketplace is this install's by whichever way its folder is written, and another's
+// where it leads elsewhere, whether anything is there or not.
+func TestWhoseMarketplaceItIsIsToldByItsFolder(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	for _, dir := range []string{"one/nestbox/versions/1", "two/nestbox"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := filepath.Join(root, "one", "nestbox", "plugin-market")
+	for link, to := range map[string]string{own: filepath.Join(root, "one/nestbox/versions/1"), filepath.Join(root, "linked"): filepath.Join(root, "one")} {
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, ours := range map[string]bool{
+		own: true, own + "/": true,
+		filepath.Join(root, "linked/nestbox/plugin-market"): true,
+		filepath.Join(root, "one/nestbox/versions/1"):       true, // as the link leads
+		filepath.Join(root, "two/nestbox/plugin-market"):    false,
+		filepath.Join(root, "gone/nestbox/plugin-market"):   false,
+	} {
+		at := handFile(t, `{"extraKnownMarketplaces": {"nestbox-local": {"source": {"source": "directory", "path": "`+path+`"}}}, "enabledPlugins": {"nestbox@nestbox-local": true}}`)
+		s, err := ReadHandPlugin(at, own)
+		if want := map[bool]string{true: "", false: path}[ours]; err != nil || s.Other != want || s.On() != ours {
+			t.Errorf("%s: %+v, %v", path, s, err)
 		}
 	}
 }

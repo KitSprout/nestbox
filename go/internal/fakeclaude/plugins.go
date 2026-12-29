@@ -36,9 +36,7 @@ func Plugin(settings string, args ...string) error {
 		if name.Name == "" {
 			name.Name = "nestbox-local" // a test without the files
 		}
-		if markets[name.Name] != nil {
-			return nil // already on disk
-		}
+		// One of that name that is there is replaced; the plugins of it stay.
 		markets[name.Name] = map[string]any{"source": map[string]any{"source": "directory", "path": args[2]}}
 		keep("extraKnownMarketplaces", markets)
 	case len(args) == 3 && args[0] == "marketplace" && args[1] == "remove":
