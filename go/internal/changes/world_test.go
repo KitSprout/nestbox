@@ -52,6 +52,7 @@ var (
 	keyScope = settings.String("defaults.messaging.scope", "host", decl.Host, settings.OneOf("host", "folder"),
 		settings.Confirm(decl.Confirmed), settings.Doc("the host default of the messaging scope"))
 	keyFolderScope   = settings.Inherit("folder.messaging.scope", decl.Folder, keyScope, settings.Doc("the messaging scope"))
+	keyEntryScope    = settings.Inherit("entry.messaging.scope", decl.Entry, keyScope, settings.Doc("the entry's messaging scope"))
 	keyFolderPeer    = settings.String("folder.peer_messages", "request", decl.Folder, settings.Doc("peer messages"))
 	keyEntryPeer     = settings.String("entry.peer_messages", "request", decl.Entry, settings.Doc("the entry's peer messages"))
 	keyDeliver       = settings.Items("defaults.deliver", []any{}, decl.Host, settings.Confirm(decl.AtOnce), settings.DefaultText("[]"), settings.Doc("the host's list"))
@@ -122,7 +123,7 @@ type others struct {
 func (o *others) Name() string { return "others" }
 func (o *others) Declare(d *decl.Decl) {
 	d.Key(keyPath, keyShort, keyMode, keyCapacity, keyAllSpawn, keySpawn, keyEntrySp, keyCreate, keyFlags, keyEntryMode, keyBlackFl, keyInterval, keyRetention, keyUpdate, keyScope,
-		keyFolderScope, keyFolderPeer, keyEntryPeer, keyDeliver, keyEntryDeliver, keyFolderDeliver)
+		keyFolderScope, keyEntryScope, keyFolderPeer, keyEntryPeer, keyDeliver, keyEntryDeliver, keyFolderDeliver)
 	if o.noKey {
 		d.Key(keyNestboxUpd)
 	}

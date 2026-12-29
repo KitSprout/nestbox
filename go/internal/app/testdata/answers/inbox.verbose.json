@@ -34,7 +34,6 @@
       },
       "target": {
         "type": "person",
-        "id": null,
         "address": "person:amy/docs"
       },
       "event": null,
@@ -73,7 +72,6 @@
       },
       "target": {
         "type": "folder",
-        "id": null,
         "address": "studio/docs"
       },
       "event": null,
@@ -111,7 +109,6 @@
       },
       "target": {
         "type": "session",
-        "id": null,
         "address": "studio/web/1"
       },
       "event": null,
@@ -153,7 +150,6 @@
       },
       "target": {
         "type": "folder",
-        "id": null,
         "address": "studio/web"
       },
       "event": null,

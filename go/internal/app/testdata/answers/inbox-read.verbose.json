@@ -33,7 +33,6 @@
   },
   "target": {
     "type": "folder",
-    "id": null,
     "address": "studio/web"
   },
   "event": null,

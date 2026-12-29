@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// inboxWords is the inbox in the full text: "3 unread, 2 of them unclaimed (needs
-// session 1, put off 1); 1 failed; for studio/git 3".
+// inboxWords is the inbox in the full text: "3 unread (studio/git 3), 2 unclaimed (needs
+// session 1, put off 1); 1 failed".
 func inboxWords(m map[string]any) string {
 	each := func(name string) string {
 		var out []string
@@ -18,11 +18,11 @@ func inboxWords(m map[string]any) string {
 	}
 	var out []string
 	if n := count(m["unread"]); n > 0 {
-		s := fmt.Sprintf("%d unread", n)
+		s := fmt.Sprintf("%d unread (%s)", n, each("unread_per_target"))
 		if u := count(m["unclaimed"]); u > 0 {
 			s += fmt.Sprintf(", %d unclaimed (%s)", u, each("unclaimed_by_reason"))
 		}
-		out = append(out, s, "for "+each("unread_per_target"))
+		out = append(out, s)
 	}
 	if n := count(m["failed"]); n > 0 {
 		out = append(out, fmt.Sprintf("%d failed", n))

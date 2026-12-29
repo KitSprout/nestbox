@@ -657,13 +657,12 @@ List the inbox's unread and failed messages.
 | `rows[].expires_at` | time or null | `--verbose` | when it expires unhandled |
 | `rows[].state_changed_at` | time | `--verbose` | when the state last changed |
 | `rows[].source` | object | `--verbose` | who wrote it, in parts |
-| `rows[].source.type` | text | `--verbose` | session, folder, host, extension, person, nestbox, or none for a message that no folder was named for |
-| `rows[].source.id` | text or null | `--verbose` | the session's id, the folder's address, the extension's or the person's name, where there is one |
-| `rows[].source.address` | text or null | `--verbose` | its address; null where there is none |
+| `rows[].source.type` | text | `--verbose` | session, folder (a session opened by hand in a listed folder), extension, person or nestbox |
+| `rows[].source.id` | text or null | `--verbose` | the session's id, the folder's address, the extension's name, or the person's name |
+| `rows[].source.address` | text or null | `--verbose` | the session's or the folder's address; extension:\<name> for an extension, person:\<name> for a person |
 | `rows[].target` | object | `--verbose` | whom it is for, in parts |
-| `rows[].target.type` | text | `--verbose` | session, folder, host, extension, person, nestbox, or none for a message that no folder was named for |
-| `rows[].target.id` | text or null | `--verbose` | the session's id, the folder's address, the extension's or the person's name, where there is one |
-| `rows[].target.address` | text or null | `--verbose` | its address; null where there is none |
+| `rows[].target.type` | text | `--verbose` | session, folder, host, extension, person or none |
+| `rows[].target.address` | text or null | `--verbose` | its address; null for none |
 | `rows[].event` | any or null | `--verbose` | for a message made of an event for an extension, the event |
 | `rows[].via` | text or null | `--verbose` | the inbox extension that brought it in or carries it |
 | `rows[].group` | text or null | `--verbose` | the group it was sent to, as that extension says |
@@ -711,13 +710,12 @@ Show one message in full, with its state and history.
 | `expires_at` | time or null | `--verbose` | when it expires unhandled |
 | `state_changed_at` | time | `--verbose` | when the state last changed |
 | `source` | object | `--verbose` | who wrote it, in parts |
-| `source.type` | text | `--verbose` | session, folder, host, extension, person, nestbox, or none for a message that no folder was named for |
-| `source.id` | text or null | `--verbose` | the session's id, the folder's address, the extension's or the person's name, where there is one |
-| `source.address` | text or null | `--verbose` | its address; null where there is none |
+| `source.type` | text | `--verbose` | session, folder (a session opened by hand in a listed folder), extension, person or nestbox |
+| `source.id` | text or null | `--verbose` | the session's id, the folder's address, the extension's name, or the person's name |
+| `source.address` | text or null | `--verbose` | the session's or the folder's address; extension:\<name> for an extension, person:\<name> for a person |
 | `target` | object | `--verbose` | whom it is for, in parts |
-| `target.type` | text | `--verbose` | session, folder, host, extension, person, nestbox, or none for a message that no folder was named for |
-| `target.id` | text or null | `--verbose` | the session's id, the folder's address, the extension's or the person's name, where there is one |
-| `target.address` | text or null | `--verbose` | its address; null where there is none |
+| `target.type` | text | `--verbose` | session, folder, host, extension, person or none |
+| `target.address` | text or null | `--verbose` | its address; null for none |
 | `event` | any or null | `--verbose` | for a message made of an event for an extension, the event |
 | `via` | text or null | `--verbose` | the inbox extension that brought it in or carries it |
 | `group` | text or null | `--verbose` | the group it was sent to, as that extension says |

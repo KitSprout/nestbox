@@ -270,7 +270,7 @@ $ nestbox settings set defaults.spawn worktree
 
 ### `defaults.messaging.scope`
 
-It counts for every folder without a value of its own, and for the entry. `folder.messaging.scope` says what each value allows.
+It counts for every folder, and for the entry, without a value of its own. `folder.messaging.scope` says what each value allows.
 
 ```console
 # Let sessions write only to their own folder and the entry.

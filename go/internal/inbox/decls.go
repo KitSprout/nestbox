@@ -151,7 +151,7 @@ var (
 	keyDefaultScope = settings.String("defaults.messaging.scope", scopeHost, decl.Host,
 		settings.Confirm(decl.Confirmed), settings.OneOf(scopeHost, scopeFolder),
 		settings.Doc("The host default of folder.messaging.scope and entry.messaging.scope."),
-		settings.Details("It counts for every folder without a value of its own, and for the entry. `folder.messaging.scope` "+
+		settings.Details("It counts for every folder, and for the entry, without a value of its own. `folder.messaging.scope` "+
 			"says what each value allows."),
 		settings.Example("folder", "Let sessions write only to their own folder and the entry."))
 	keyDefaultPairs = settings.Items("defaults.messaging.scope_pairs", []any{}, decl.Host,

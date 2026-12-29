@@ -27,8 +27,8 @@ type AnswerRow struct {
 	Labels    []string         `json:"labels" doc:"the sender's labels"`
 	ExpiresAt *time.Time       `json:"expires_at" doc:"when it expires unhandled"`
 	ChangedAt time.Time        `json:"state_changed_at" doc:"when the state last changed"`
-	Source    AnswerEnd        `json:"source" doc:"who wrote it, in parts"`
-	Target    AnswerEnd        `json:"target" doc:"whom it is for, in parts"`
+	Source    AnswerSource     `json:"source" doc:"who wrote it, in parts"`
+	Target    AnswerTarget     `json:"target" doc:"whom it is for, in parts"`
 	Event     *json.RawMessage `json:"event" doc:"for a message made of an event for an extension, the event"`
 	Via       *string          `json:"via" doc:"the inbox extension that brought it in or carries it"`
 	Group     *string          `json:"group" doc:"the group it was sent to, as that extension says"`
@@ -37,11 +37,16 @@ type AnswerRow struct {
 	Ended     *Ended           `json:"ended" doc:"for the kind state: what became of the message named by reply_to"`
 }
 
-// AnswerEnd is a source or a target.
-type AnswerEnd struct {
-	Type    string  `json:"type" doc:"session, folder, host, extension, person, nestbox, or none for a message that no folder was named for"`
-	ID      *string `json:"id" doc:"the session's id, the folder's address, the extension's or the person's name, where there is one"`
-	Address *string `json:"address" doc:"its address; null where there is none"`
+// AnswerSource and AnswerTarget are who wrote a message and whom it is for.
+type AnswerSource struct {
+	Type    string  `json:"type" doc:"session, folder (a session opened by hand in a listed folder), extension, person or nestbox"`
+	ID      *string `json:"id" doc:"the session's id, the folder's address, the extension's name, or the person's name"`
+	Address *string `json:"address" doc:"the session's or the folder's address; extension:<name> for an extension, person:<name> for a person"`
+}
+
+type AnswerTarget struct {
+	Type    string  `json:"type" doc:"session, folder, host, extension, person or none"`
+	Address *string `json:"address" doc:"its address; null for none"`
 }
 
 // AnswerOne is a message read by its id.
@@ -127,8 +132,8 @@ func (r Row) ForAnswer() AnswerRow {
 	out := AnswerRow{ID: r.ID, Kind: r.Kind, State: r.State, Unclaimed: r.Unclaimed, Session: orNull(name(r.Session)), Looked: looked, From: r.From,
 		FromTitle: orNull(r.FromTitle), To: r.To, Excerpt: r.Text, CreatedAt: r.CreatedAt, Next: r.Next, ReplyTo: orNull(r.ReplyTo), Remote: r.Remote,
 		Labels: r.Labels, ExpiresAt: r.ExpiresAt, ChangedAt: r.StateChangedAt,
-		Source: AnswerEnd{Type: r.Source.Type, ID: orNull(r.Source.ID), Address: orNull(r.Source.Address)},
-		Target: AnswerEnd{Type: r.Target.Type, Address: orNull(r.Target.Address)},
+		Source: AnswerSource{Type: r.Source.Type, ID: orNull(r.Source.ID), Address: orNull(r.Source.Address)},
+		Target: AnswerTarget{Type: r.Target.Type, Address: orNull(r.Target.Address)},
 		Via:    orNull(r.Via), Group: orNull(r.Group), Handling: orNull(r.Handling), SourceMsg: orNull(r.SourceMsgID), Ended: r.Ended}
 	if len(r.Event) > 0 {
 		out.Event = &r.Event
