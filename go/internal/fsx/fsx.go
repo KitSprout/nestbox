@@ -69,6 +69,14 @@ var noFlush = testing.Testing()
 // in the tests that are about it.
 func Flushes() bool { return !noFlush }
 
+// Flush waits until the disk has what was written to f, in every built program (Flushes).
+func Flush(f interface{ Sync() error }) error {
+	if !Flushes() {
+		return nil
+	}
+	return f.Sync()
+}
+
 // WriteFile replaces path's content with data in one step and gives it mode.
 // Through a symbolic link the file it points to is replaced and the link
 // stays.
