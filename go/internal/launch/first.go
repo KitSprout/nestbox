@@ -32,8 +32,8 @@ type firstState struct {
 	// named are those not open since. One that did not open in time stays among them until
 	// the user opens it, so that it is not named at every start again.
 	named records.Named
-	// done: the file was looked at since the service last ran.
-	done bool
+	// looked is when the file was looked at for a start that is still to come.
+	looked time.Time
 }
 
 // startFirst registers what names the session.
@@ -117,10 +117,11 @@ func (m *Module) wantsFirst(folder string, spec ipc.LaunchSpec, version string) 
 
 // nameFirst names the session in the file of the folder's stopped service. It is called
 // as the service's spec goes to the keeper, which can be more than once before it runs:
-// Claude Code may have the file by then, so it is looked at once.
+// Claude Code may have the file by then, so it is looked at once for a start. A service
+// that did not start, as one whose folder is away or that waits for another, has it
+// written again before it does, since an old record counts for nothing.
 func (m *Module) nameFirst(folder string, spec ipc.LaunchSpec, version string) {
 	if enabled, _ := m.c.Facts().Enabled(folder); !enabled || len(m.c.Services().Holds(ipc.Folder(folder))) > 0 {
-		m.firstOf(folder).done = false // it is not started now: what was written may be old by then
 		return
 	}
 	switch p, told := m.c.Servers().State(folder); {
@@ -129,10 +130,10 @@ func (m *Module) nameFirst(folder string, spec ipc.LaunchSpec, version string) {
 		return // it runs, or the keeper starts it again by itself
 	}
 	st := m.firstOf(folder)
-	if st.done {
+	if since := m.c.Now().Sub(st.looked); since >= 0 && since < startsWithin {
 		return
 	}
-	st.done = true
+	st.looked = m.c.Now()
 	defer m.c.Notify(core.NotifyFirstNamed, folder)
 	session, path, wants := m.wantsFirst(folder, spec, version)
 	if path == "" || session == "" {
@@ -162,7 +163,7 @@ func (m *Module) firstRuns(ch facts.Change) {
 		return
 	}
 	if p, told := m.c.Servers().State(folder); told && p.State == ipc.StateRunning {
-		st.done = false // the next stop is another one
+		st.looked = time.Time{} // the next stop is another one
 	}
 	if v, is := ch.New.(facts.Verdict); !is || v.State != stateOnline {
 		return
@@ -181,6 +182,9 @@ func (m *Module) firstOpens(folder, session string) {
 		delete(st.named, session)
 	}
 }
+
+// startsWithin is more than a service takes to run once it was asked to.
+const startsWithin = time.Minute
 
 // stateOnline is the verdict of a folder that is online.
 const stateOnline = "online"
