@@ -285,6 +285,8 @@ type Obs struct {
 	// Immediate says services switch without waiting for idle, a busy one
 	// interrupted: one at a time, or together where the user asked for it (State.Now).
 	Immediate bool
+	// NoWayBack says that the version before cannot run any more.
+	NoWayBack bool
 	// Later says that no service is to be switched now: none is picked, so that the one
 	// that is idle afterwards is.
 	Later bool
@@ -312,6 +314,7 @@ const (
 	Undelayed                  // Folder's waiting switch is over
 	Finished                   // the rollout is over
 	Passed                     // Folder's service, on Version, passed
+	Stays                      // Folder's service, on Version, failed for Reason, and there is no way back
 	TakenBack                  // Folder's switch brought no new run: it waits again
 )
 
@@ -620,8 +623,15 @@ func outage(s State, f Folder, o Obs) bool {
 	return true
 }
 
-// fail sends every switched service back and marks the version.
+// fail sends every switched service back and marks the version. Once the first folder has
+// passed and the version before cannot run any more, there is nothing to go back to: the
+// version stays, and the folder with it.
 func fail(s State, state, reason string, o Obs) (State, bool, []Effect) {
+	if o.NoWayBack && s.Stage == Rolling {
+		folder := s.Moving
+		s.unmove()
+		return s, true, []Effect{{Kind: Stays, Folder: folder, Version: s.Version, Reason: reason}}
+	}
 	effs := []Effect{{Kind: SetState, Version: s.Version, State: state, Reason: reason},
 		{Kind: RolledBack, Folder: s.Moving, Version: s.Version, Reason: reason}}
 	if s.Stage == Canary {

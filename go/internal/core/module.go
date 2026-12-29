@@ -161,6 +161,9 @@ type Core interface {
 	// subscribers of its event, placed by its recorded ancestors and checked
 	// against the ids already taken, as a live signal would be.
 	ReplaySignal(s socket.Spooled) ReplayResult
+	// SpooledIn is the folder and the session that such a signal comes from, "" for none:
+	// it is taken by nobody.
+	SpooledIn(s socket.Spooled) (folder, session string)
 
 	// work is the worker service behind Go.
 	work(name string, timeout time.Duration, fn func(ctx context.Context) (any, error), done func(any, error))

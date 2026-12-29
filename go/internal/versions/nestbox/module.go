@@ -200,8 +200,11 @@ type ClaudeVersions interface {
 	Lent() string
 	Shown(folder string) (reason string, known bool)
 	Passed(folder string)
-	// Online is said in the stage in which every service starts: the others start with it.
-	Online(folder string)
+	// Online is said in the stage in which every service starts: the others start with it; passed says that its
+	// sessions' hooks were judged too.
+	Online(folder string, passed bool)
+	// WayBack says whether the services can go back to the version before.
+	WayBack() bool
 	// TakeNewer has the newest version fetched where the last check found one that could
 	// not be taken then.
 	TakeNewer(by *switchlog.Asker) bool

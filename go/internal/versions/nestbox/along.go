@@ -148,8 +148,8 @@ func (m *Part) judgeClaude(s *judged, p ipc.ServiceProc, done, ok bool, reason s
 		} else if s.failed != "" {
 			m.claude.TakeBack() // nothing is said against it
 		}
-	case online && m.inStart() != nil:
-		m.claude.Online(s.folder)
+	case online && m.inStart() != nil && m.claude.WayBack():
+		m.claude.Online(s.folder, false)
 	case online:
 		shows, known := m.claude.Shown(s.folder)
 		if !known && m.c.Now().Before(s.by) {
@@ -157,8 +157,16 @@ func (m *Part) judgeClaude(s *judged, p ipc.ServiceProc, done, ok bool, reason s
 		}
 		if s.claudeOK = &yes; shows != "" {
 			s.claudeOK = &no
+			if !m.claude.WayBack() { // no service could start again: the update goes back
+				m.claude.SetAside(s.folder, items.Held, shows, false)
+				return true, false, shows
+			}
 			// In an update asked for the keepers restart it next.
 			m.claude.SetAside(s.folder, items.Held, shows, !m.wasAsked())
+			break
+		}
+		if m.inStart() != nil {
+			m.claude.Online(s.folder, true)
 			break
 		}
 		m.claude.Passed(s.folder)

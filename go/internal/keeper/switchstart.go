@@ -396,6 +396,9 @@ func (k *keeper) onSwitchCanary(m ipc.Message, ack func(error)) {
 		detail := "the first service did not come online"
 		if c.Folder != "" {
 			detail = "the service of " + c.Folder + " did not come online"
+			if c.ClaudeOK != nil && !*c.ClaudeOK {
+				detail = "the service of " + c.Folder + " does not work with the new Claude Code"
+			}
 		}
 		if c.Reason != "" {
 			detail += ": " + c.Reason

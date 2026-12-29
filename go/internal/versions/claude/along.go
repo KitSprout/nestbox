@@ -108,10 +108,18 @@ func (m *Part) Passed(folder string) {
 	m.Wake()
 }
 
+// WayBack says whether the services can go back to the version before the one that is being
+// taken into use: not where that is below the lowest one.
+func (m *Part) WayBack() bool { return m.ro.Over() || !belowMinimum(m.ro.Previous) }
+
 // Online says that the folder's service is online on both in the stage in which every
 // service starts: the others start on the version too, and the rollout judges each of them,
-// and the folder by its sessions' hooks, once the update has ended.
-func (m *Part) Online(folder string) {
+// and the folder by its sessions' hooks, once the update has ended; with passed that was
+// done before.
+func (m *Part) Online(folder string, passed bool) {
+	if passed {
+		m.ro = rollout.PassedLent(m.ro, clock.Calendar(m.c.Now()))
+	}
 	m.ro.Lent, m.ro.All = false, true
 	m.saveState()
 	m.c.Log().Info("claude.rollout", "every service starts on the version with a new nestbox", "first", folder, "version", m.ro.Version)

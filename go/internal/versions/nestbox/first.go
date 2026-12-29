@@ -367,9 +367,10 @@ func (m *Part) lookAtFirst() {
 		return
 	}
 	if next.IsZero() {
-		folder := m.first.of[len(m.first.of)-1].folder
+		last := m.first.of[len(m.first.of)-1]
+		folder, claudeOK := last.folder, last.claudeOK
 		m.endFirst()
-		m.firstDone(folder, false, failed, nil)
+		m.firstDone(folder, false, failed, claudeOK)
 		return
 	}
 	if m.first.timer != nil {

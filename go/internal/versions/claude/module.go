@@ -289,6 +289,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows) error {
 	// and every busy or service change look at the waits.
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.tellDelays() }))
 	c.On(core.OnNotify(core.NotifySessionProcesses, core.Observe, m.processes))
+	c.On(core.OnNotify(core.NotifyHooksRan, core.Observe, m.hooksRan))
 	c.On(core.OnNotify(services.NotifyRunLog, core.Observe, m.runLogged))
 	advance := func(facts.Change) { m.advance() }
 	for _, f := range []facts.ServiceFact{facts.FactOnline, facts.FactBusy} {
@@ -600,7 +601,7 @@ func (m *Part) observe() rollout.Obs {
 // observedOnly is that without what says whether a service may be switched now.
 func (m *Part) observedOnly() rollout.Obs {
 	f := m.c.Facts()
-	o := rollout.Obs{Now: m.c.Now(), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings())}
+	o := rollout.Obs{Now: m.c.Now(), NoWayBack: belowMinimum(m.ro.Previous), OnlineWait: m.scaledOnlineWait(), DelayAfter: keySwitchDelayed.Get(m.c.Settings())}
 	for _, name := range f.Folders() {
 		if en, _ := f.Enabled(name); !en {
 			continue
@@ -788,6 +789,9 @@ func (m *Part) effect(e rollout.Effect) {
 		c.Services().InvalidateSpecs()
 	case rollout.Passed:
 		c.Log().Info("claude.rollout", "the switched service passed", "folder", e.Folder, "version", e.Version)
+	case rollout.Stays:
+		c.Log().Warn("claude.rollout", "no_way_back", "the switched service failed, and stays on the version, since the one before is below the minimum",
+			"folder", e.Folder, "version", e.Version, "reason", e.Reason)
 	case rollout.TakenBack:
 		c.Log().Info("claude.rollout", "a switch that brought no new run of the service was taken back; it is ordered again",
 			"folder", e.Folder, "version", e.Version)

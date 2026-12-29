@@ -2,8 +2,11 @@ package sessions
 
 import (
 	"context"
+	"maps"
 	"nestbox/internal/sessions/scan"
 	"os"
+	"slices"
+	"time"
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/socket"
@@ -27,8 +30,11 @@ func (m *Module) readSpool() {
 			m.spoolFailed()
 			return
 		}
-		m.spoolAt = began
-		m.takeSpool(files)
+		if m.takeSpool(files) {
+			m.spoolAt = began
+		} else {
+			m.lookAtSpool(files, began)
+		}
 	})
 }
 
@@ -46,8 +52,9 @@ func (m *Module) spoolFailed() {
 
 // takeSpool hands each spooled signal to the core and deletes what was
 // taken, dropped or too old. Until the keeper has said which services it
-// holds, nothing is placed and the spool is read again later.
-func (m *Module) takeSpool(files []scan.SpoolFile) {
+// holds, or while a new version has not passed, nothing is placed and the spool is read
+// again later: false then.
+func (m *Module) takeSpool(files []scan.SpoolFile) (taken bool) {
 	now := m.c.Now()
 	var done []string
 	counts := map[string]int{}
@@ -67,7 +74,7 @@ func (m *Module) takeSpool(files []scan.SpoolFile) {
 			if err := m.c.Tx(func(tx *store.Tx) (err error) { seen, err = signalSeen(tx, f.Signal.ID); return }); err != nil {
 				m.c.Log().WarnErr("sessions.spool", logx.Code(err, "spool_ids_unreadable"), "the taken ids could not be read")
 				m.spoolFailed()
-				return
+				return true
 			}
 		}
 		if seen {
@@ -78,7 +85,7 @@ func (m *Module) takeSpool(files []scan.SpoolFile) {
 		switch m.c.ReplaySignal(spooledToCore(f.Signal)) {
 		case core.ReplayNotReady:
 			m.deleteFiles(done)
-			return
+			return false
 		case core.ReplayLater:
 			continue
 		case core.ReplayPlaced:
@@ -106,6 +113,31 @@ func (m *Module) takeSpool(files []scan.SpoolFile) {
 	if !m.spoolRead {
 		m.spoolRead = true
 		m.judge()
+	}
+	return true
+}
+
+// lookAtSpool notes whose signals lie in the spool that cannot be taken yet, and tells the
+// folders whose hooks run by that. It is read again soon.
+func (m *Module) lookAtSpool(files []scan.SpoolFile, began time.Time) {
+	m.lookedAt, m.spooled = began, map[string]bool{}
+	folders := map[string]bool{}
+	for _, f := range files {
+		if f.Bad {
+			continue
+		}
+		if folder, session := m.c.SpooledIn(spooledToCore(f.Signal)); folder != "" {
+			folders[folder], m.spooled[session] = true, true
+		}
+	}
+	for _, folder := range slices.Sorted(maps.Keys(folders)) {
+		m.c.Notify(core.NotifyHooksRan, core.HooksRan{Folder: folder})
+	}
+	if m.lookAgain == nil {
+		m.lookAgain = m.c.At(m.c.Now().Add(processScanInterval), core.Observe, "sessions_spool", func() {
+			m.lookAgain = nil
+			m.readSpool()
+		})
 	}
 }
 

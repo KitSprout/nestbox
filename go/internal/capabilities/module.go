@@ -385,7 +385,7 @@ func (m *Module) tell(version string) {
 func (m *Module) tellOptional(version string) {
 	for _, c := range claudecheck.Capabilities {
 		f := m.kept[version][c.Name]
-		if c.Need != decl.Optional || f.By == "" || f.Result == claudecheck.Unknown {
+		if c.Lost == "" || f.By == "" || f.Result == claudecheck.Unknown {
 			continue
 		}
 		before, known := m.had[c.Name]
@@ -441,7 +441,7 @@ func (m *Module) lacks(version string) []missingRow {
 	}
 	for _, c := range claudecheck.Capabilities {
 		f := m.kept[version][c.Name]
-		if c.Need != decl.Optional || f.By == "" || f.Result != claudecheck.No || c.Awaited && !m.everHad(version, c.Name) {
+		if c.Lost == "" || f.By == "" || f.Result != claudecheck.No || c.Awaited && !m.everHad(version, c.Name) {
 			continue
 		}
 		out = append(out, missingRow{Capability: c.Name, What: c.Lost, Instead: c.Instead})

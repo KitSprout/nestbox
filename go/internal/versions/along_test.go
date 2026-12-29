@@ -1056,3 +1056,107 @@ func TestANewerClaudeCodeThatComesOutMeanwhile(t *testing.T) {
 		t.Errorf("told the keeper %+v; %s is %q, %s is %q", c, nowC, p.state(nowC), laterC, p.state(laterC))
 	}
 }
+
+// Where the Claude Code before is too old to go back to, an update that converts the data waits
+// for the hooks of the first service's sessions before the others start and nestbox has
+// passed: without them it goes back with its data, as no service could start again later.
+func TestWithNoWayBackTheHooksAreSeenBeforeTheOthersStart(t *testing.T) {
+	was := claudecli.MinVersion
+	for name, c := range map[string]struct {
+		shows func(p *pair)
+		works bool
+	}{
+		"hooks":                      {func(p *pair) { p.c.Notify(core.NotifyHooksRan, core.HooksRan{Folder: "a"}) }, true},
+		"no session within the time": {func(p *pair) { p.Advance(api.OnlineWait) }, true},
+		"no hooks": {func(p *pair) {
+			p.c.Notify(core.NotifySessionProcesses, core.SessionProcesses{Folder: "a", Running: []string{"s"}, Unsignalled: []string{"s"}})
+		}, false},
+		"limited": {func(p *pair) {
+			p.c.Publish(facts.SetOnline(ipc.Folder("a"), facts.Verdict{State: "online", Limited: true, Run: p.runs["a"]}))
+		}, false},
+	} {
+		p, j := convertsPast(t, name)
+		if got := p.canary(j); got != nil {
+			t.Fatalf("%s: told the keeper %+v before anything was seen", name, got)
+		}
+		p.wantRuns(name+", before", map[string][]string{"a": {before, both}, "b": {before}, "c": {before}, "entry": {before}})
+		c.shows(p)
+		p.Settle()
+		p.Advance(5 * time.Second)
+		got := p.canary(j)
+		if got == nil || got.OK != c.works || ok(got.ClaudeOK) != map[bool]string{true: "works", false: "fails"}[c.works] {
+			t.Fatalf("%s: told the keeper %+v", name, got)
+		}
+		if c.works {
+			p.ends(j, switchlog.OutcomeDone, "")
+			p.Advance(time.Minute)
+			p.wantRuns(name, map[string][]string{"a": {before, both}, "b": {before, both}, "c": {before, both}, "entry": {before, both}})
+			if v := p.c.Facts().ClaudeInUse(); v != nowC {
+				t.Errorf("%s: %s in use", name, v)
+			}
+		} else {
+			p.wantRuns(name, map[string][]string{"b": {before}, "c": {before}, "entry": {before}})
+		}
+		claudecli.MinVersion = was
+	}
+}
+
+// convertsPast is an update asked for that converts the data, whose first service has come online on
+// both, with a Claude Code before that the new nestbox cannot run.
+func convertsPast(t *testing.T, name string, also ...core.Module) (*pair, *switchlog.Journal) {
+	t.Helper()
+	p := newPair(t, also...)
+	raise := p.tooOld(t, func(i releases.Info) {
+		i.MinimumCompatible = nowN
+		p.publishes(i)
+	})
+	p.asked("")
+	j := p.given()
+	if j.Kind != switchlog.KindConversion {
+		t.Fatalf("%s: handed over %+v", name, j)
+	}
+	raise()
+	p.stage(j, switchlog.StageStart)
+	return p, j
+}
+
+// Once nestbox has passed, nothing goes back any more: a service that fails later stays on the
+// new Claude Code as the others do, and what that one lacks is shown.
+func TestWithNoWayBackALaterFailureKeepsTheVersion(t *testing.T) {
+	lacks := &lacking{}
+	p, j := convertsPast(t, "", lacks)
+	p.works = func(folder, _, _ string) bool { return folder != "b" }
+	p.Advance(api.OnlineWait)
+	if got := p.canary(j); got == nil || !got.OK {
+		t.Fatalf("told the keeper %+v", got)
+	}
+	p.ends(j, switchlog.OutcomeDone, "")
+	p.Advance(2 * api.OnlineWait)
+	p.c.Notify(core.NotifySessionProcesses, core.SessionProcesses{Folder: "c", Running: []string{"s"}, Unsignalled: []string{"s"}})
+	p.Settle()
+	p.Advance(time.Hour)
+	p.wantRuns("later", map[string][]string{"a": {before, both}, "b": {before, both}, "c": {before, both}, "entry": {before, both}})
+	if v := p.c.Facts().ClaudeInUse(); v != nowC || p.state(nowC) != "in_use" {
+		t.Errorf("%s in use, the new one is %s", v, p.state(nowC))
+	}
+	if n := len(p.EventsOf("version_rolled_back")); n != 0 {
+		t.Errorf("told %d times that it went back", n)
+	}
+	if !slices.Contains(lacks.seen, core.CapabilitySeen{Version: nowC, Capability: "service_plugin", Folder: "c"}) {
+		t.Errorf("what it lacks: %+v", lacks.seen)
+	}
+}
+
+// lacking keeps what was seen of the versions' capabilities.
+type lacking struct{ seen []core.CapabilitySeen }
+
+func (*lacking) Name() string       { return "lacking" }
+func (*lacking) Declare(*decl.Decl) {}
+func (l *lacking) Start(c core.Core) error {
+	c.On(core.OnNotify(core.NotifyCapabilitySeen, core.Observe, func(data any) {
+		if s, ok := data.(core.CapabilitySeen); ok {
+			l.seen = append(l.seen, s)
+		}
+	}))
+	return nil
+}
