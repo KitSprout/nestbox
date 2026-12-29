@@ -103,8 +103,8 @@ func TestTheNextInstallSettlesASwitchThatWasCutOffInAnyStage(t *testing.T) {
 			}
 			if c.goesOn {
 				// A rerun: the step of the system service starts the keeper.
-				if st.pending != "sw-20261212T080000Z-1.1.0" || m.journal().Driver != nil || m.journal().Result != nil {
-					t.Fatalf("pending %q, the journal %+v", st.pending, m.journal())
+				if st.Pending != "sw-20261212T080000Z-1.1.0" || m.journal().Driver != nil || m.journal().Result != nil {
+					t.Fatalf("pending %q, the journal %+v", st.Pending, m.journal())
 				}
 				_ = m.keeperTakes()
 				if err := afterSystemService(context.Background(), st); err != nil {
@@ -135,8 +135,8 @@ func TestARerunOfTheVersionBeforeGoesOnWithACutOffSwitchThatConvertsNothing(t *t
 	}
 	m.wantLink("1.1.0")
 	m.wantResult(switchlog.OutcomeDone, switchlog.StageDone, "")
-	if st.report.Version != "1.1.0" || m.out.String() != "nestbox 1.1.0 is installed.\n" {
-		t.Errorf("%+v\n%s", st.report, m.out)
+	if st.Report.Version != "1.1.0" || m.out.String() != "nestbox 1.1.0 is installed.\n" {
+		t.Errorf("%+v\n%s", st.Report, m.out)
 	}
 }
 
@@ -231,9 +231,9 @@ func TestAnInstallThatMeetsTheHandOverOfAnUpdateIsRefused(t *testing.T) {
 		n.Begin(switchlog.StageConvert, m.clk.Now())
 		m.putJournal(n)
 	}}
-	st := &state{cfg: m.cfg, out: m.out, warn: h, report: outcome.Report{Version: m.cfg.Version}}
-	defer st.program().DropOwn()
-	_, err := st.changeVersion(context.Background())
+	st := &state{Change: Change{Cfg: m.cfg, Out: m.out, Warn: h, Report: outcome.Report{Version: m.cfg.Version}}}
+	defer st.Program().DropOwn()
+	_, err := st.ChangeVersion(context.Background())
 	if e := switchError(t, err); h.do != nil || e.Code != switchlog.CodeRunning {
 		t.Fatalf("the hand-over came: %v; %+v", h.do == nil, e)
 	}
@@ -257,8 +257,8 @@ func TestDataThatCannotBePutBackWholeStartsNothingOfAVersionThatDoesNotReadTheJo
 			t.Fatal(err)
 		}
 		m.sh.loaded = false
-		st := &state{cfg: m.cfg, out: m.out, warn: m.warn, wasUp: true}
-		err := st.goBack(context.Background(), j, switchlog.CodeConvertFailed, errors.New("it failed"))
+		st := &state{Change: Change{Cfg: m.cfg, Out: m.out, Warn: m.warn, WasUp: true}}
+		err := st.GoBack(context.Background(), j, switchlog.CodeConvertFailed, errors.New("it failed"))
 		if e := switchError(t, err); !e.Half || e.InPlace {
 			t.Errorf("%s: the error is %+v", from, e)
 		}
@@ -286,9 +286,9 @@ func runInstallIfAsked() {
 	if err := json.Unmarshal([]byte(b), &k); err != nil {
 		panic(err)
 	}
-	st := &state{out: os.Stdout, warn: os.Stderr, cfg: Config{Layout: k.Layout, Self: k.Self, Version: "1.1.0", Clock: clock.Real(),
-		Platform: fakePlatform{&sysservice.Fake{}}, Forms: func(context.Context) (DataForms, error) { return DataForms{State: DataOlder}, nil }}}
-	_, err := st.changeVersion(context.Background())
+	st := &state{Change: Change{Out: os.Stdout, Warn: os.Stderr, Cfg: Config{Layout: k.Layout, Self: k.Self, Version: "1.1.0", Clock: clock.Real(),
+		Platform: fakePlatform{&sysservice.Fake{}}, Forms: func(context.Context) (DataForms, error) { return DataForms{State: DataOlder}, nil }}}}
+	_, err := st.ChangeVersion(context.Background())
 	panic(err)
 }
 

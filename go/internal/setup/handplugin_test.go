@@ -117,7 +117,7 @@ func TestAnUninstallCutOffTakesThePluginOutWhole(t *testing.T) {
 	m := withPlugin(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	m.claude.onPlugin = func(...string) { cancel() }
-	st := &state{cfg: m.cfg, rec: records.Table{Clk: m.cfg.Clock}, removal: &UninstallOptions{}}
+	st := &state{Change: Change{Cfg: m.cfg, Removal: &UninstallOptions{}}, rec: records.Table{Clk: m.cfg.Clock}}
 	done, err := st.openRecords(false)
 	if err != nil {
 		t.Fatal(err)

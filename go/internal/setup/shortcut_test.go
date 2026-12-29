@@ -187,7 +187,7 @@ func TestACommandToRunAgainIsShownAsItIsTyped(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.write(m.lay.Bin(), "nestbox")
-	st := &state{cfg: Config{Layout: m.lay}}
+	st := &state{Change: Change{Cfg: Config{Layout: m.lay}}}
 	if got, want := st.typed(), `~/Disk\ \(1\)/it\'s/nestbox/bin/nestbox`; got != want {
 		t.Errorf("shown as %s, want %s", got, want)
 	}

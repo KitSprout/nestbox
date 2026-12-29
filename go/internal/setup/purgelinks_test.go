@@ -193,7 +193,7 @@ func TestAPurgeBesideALinkedDatabaseThatFailsIsFinishedByTheNextOne(t *testing.T
 			m.put(filepath.Join(m.home, "mine", "CLAUDE.md"), string(m.cfg.EntryText))
 			m.movedTo(at, "volume/"+filepath.Base(at))
 			was := tree(t, filepath.Join(m.home, "volume"))
-			if m.cfg.contents = contents; name == "the entry" {
+			if m.cfg.Contents = contents; name == "the entry" {
 				if err := os.Chmod(stuck, 0o500); err != nil {
 					t.Fatal(err)
 				}
@@ -206,7 +206,7 @@ func TestAPurgeBesideALinkedDatabaseThatFailsIsFinishedByTheNextOne(t *testing.T
 				t.Errorf("%s, %s: the records, the program or its link are out of reach", at, name)
 			}
 			_ = os.Chmod(stuck, 0o700)
-			m.cfg.contents = nil
+			m.cfg.Contents = nil
 			if out, err = m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || !strings.Contains(out, "nestbox is deleted.\nStays: ") || strings.Contains(out, "warning:") {
 				t.Errorf("%s, %s, again: %v\n%s", at, name, err, out)
 			}

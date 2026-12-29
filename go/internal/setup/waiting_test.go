@@ -581,18 +581,18 @@ func TestCtrlCHoldsWhereTheInstallLooksAnew(t *testing.T) {
 	signals := make(chan os.Signal, 1)
 	keys, stop := ctrlc.Watch(signals)
 	defer stop()
-	st := &state{cfg: m.cfg, out: m.out, warn: &ctrlc.Writer{W: m.warn}, keys: keys, report: outcome.Report{Version: m.cfg.Version}}
+	st := &state{Change: Change{Cfg: m.cfg, Out: m.out, Warn: &ctrlc.Writer{W: m.warn}, Keys: keys, Report: outcome.Report{Version: m.cfg.Version}}}
 	w.before = func() {
 		w.before = nil
 		signals <- os.Interrupt
-		for !st.handOver.Pressed() {
+		for !st.HandOver.Pressed() {
 			_ = clock.Sleep(context.Background(), clock.Real(), time.Millisecond)
 		}
 		w.j.Begin(switchlog.StageKeeper, m.clk.Now())
 		w.j.End(switchlog.OutcomeDone, "", "", m.clk.Now())
 		m.point("1.0.5")
 	}
-	_, err := st.changeVersion(context.Background())
+	_, err := st.ChangeVersion(context.Background())
 	var e *outcome.SwitchError
 	if !errors.As(err, &e) || e.Code != switchlog.CodeCancelled || linked(m) != "1.0.5" {
 		t.Errorf("it ended with %v, the link names %s", err, linked(m))

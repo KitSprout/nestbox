@@ -354,12 +354,12 @@ func TestTheNextInstallPutsTheToolsBackOfASwitchThatDidNotComeAbout(t *testing.T
 	p := later(t, "0.5.0", "0.4.1")
 	p.byHand(p.lay.PluginMarket())
 	before := p.handState()
-	st := &state{cfg: p.cfg, warn: p.warn}
+	st := &state{Change: Change{Cfg: p.cfg, Warn: p.warn}}
 	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerInstall, Kind: switchlog.KindRolling, From: "0.5.0", To: "0.4.1", Driver: &switchlog.Driver{PID: 1 << 30}}
 	j.Begin(switchlog.StageKeeper, p.clk.Now())
 	p.putJournal(j)
-	st.hand().TakeOut(context.Background(), j.ID, j.To)
-	if st.hand().Settle(context.Background(), "0.5.0", false); p.handState().Any() {
+	st.Hand().TakeOut(context.Background(), j.ID, j.To)
+	if st.Hand().Settle(context.Background(), "0.5.0", false); p.handState().Any() {
 		t.Fatal("they are back while the switch is under way")
 	}
 	var err error

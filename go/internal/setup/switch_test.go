@@ -54,7 +54,7 @@ func placed(t *testing.T, env layout.Env) *host {
 	m.write(m.lay.NestboxExe("1.0.0"), "nestbox program of 1.0.0")
 	m.write(m.lay.HostSettings(), dataBefore)
 	m.point("1.0.0")
-	if err := m.svc.Install(context.Background(), (&state{cfg: m.cfg}).systemServiceSpec()); err != nil {
+	if err := m.svc.Install(context.Background(), (&state{Change: Change{Cfg: m.cfg}}).SystemServiceSpec()); err != nil {
 		t.Fatal(err)
 	}
 	m.sh.calls = nil
@@ -92,9 +92,9 @@ func (m *host) change() (ended bool, err error) {
 func (m *host) changing(ctx context.Context) (*state, bool, error) {
 	m.out.Reset()
 	m.warn.Reset()
-	st := &state{cfg: m.cfg, out: m.out, warn: m.warn, report: outcome.Report{Version: m.cfg.Version}}
-	defer st.program().DropOwn()
-	ended, err := st.changeVersion(ctx)
+	st := &state{Change: Change{Cfg: m.cfg, Out: m.out, Warn: m.warn, Report: outcome.Report{Version: m.cfg.Version}}}
+	defer st.Program().DropOwn()
+	ended, err := st.ChangeVersion(ctx)
 	return st, ended, err
 }
 
@@ -499,7 +499,7 @@ func TestACheckThatFailsChangesNothing(t *testing.T) {
 	}{
 		{DataForms{State: DataOlder}, 100 << 20, 350 << 20, switchlog.CodeNoSpace,
 			"nestbox 1.1.0 needs 500 MB free to install, and 350 MB are free"},
-		{DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{"database", 3, 2}}}, 0, 0, codeDataTooNew,
+		{DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{Name: "database", Have: 3, Reads: 2}}}, 0, 0, codeDataTooNew,
 			"the stored data was written by nestbox 1.2.0 in a later form than nestbox 1.1.0 reads (database 3, it reads 2). " +
 				"Run 'nestbox update' to bring the newest nestbox, or 'nestbox install --version 1.2.0' to bring the version that wrote it. Or move ~/.local/share/nestbox/state/nestbox.db away: nestbox then goes on " +
 				"with its newest copy of the database that it can read, or with an empty one."},
@@ -563,14 +563,14 @@ func TestAServiceThatDoesNotComeOnlineAfterTheSwitchIsNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(st.wereOnline, []string{"entry", "web", "docs"}) {
-		t.Fatalf("online before: %v", st.wereOnline)
+	if !slices.Equal(st.WereOnline, []string{"entry", "web", "docs"}) {
+		t.Fatalf("online before: %v", st.WereOnline)
 	}
 	for len(w.seen) > 0 {
 		<-w.seen
 	}
 	defer advanceWhileBlocked(m, w.seen, 10*reach.PollInterval)()
-	left, err := st.waitOnline(context.Background(), st.wereOnline)
+	left, err := st.waitOnline(context.Background(), st.WereOnline)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -603,9 +603,9 @@ func TestFollowingSaysWhatTheSwitchWaitsForAndEndsWhereAStageDoesNot(t *testing.
 	if err := switchlog.Write(m.lay.SwitchJournal(), j); err != nil {
 		t.Fatal(err)
 	}
-	st := &state{cfg: m.cfg, out: m.out, warn: m.warn}
+	st := &state{Change: Change{Cfg: m.cfg, Out: m.out, Warn: m.warn}}
 	ended := make(chan error, 1)
-	go func() { ended <- st.follow(context.Background(), "sw-1") }()
+	go func() { ended <- st.Follow(context.Background(), "sw-1") }()
 	for range 3 { // a wait is not counted against the stage
 		m.clk.BlockUntil(1)
 		m.clk.Advance(time.Hour)

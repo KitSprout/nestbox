@@ -179,7 +179,7 @@ func TestUninstallSaysSoWhenTheDataLocationIsBackAfterItsDelete(t *testing.T) {
 	m.mustRun()
 	// A process outside the install's records writes into the data
 	// location just after it was deleted.
-	m.cfg.afterPurge = func() { _ = os.MkdirAll(m.lay.ServiceLogs("entry", "entry"), 0o700) }
+	m.cfg.AfterPurge = func() { _ = os.MkdirAll(m.lay.ServiceLogs("entry", "entry"), 0o700) }
 	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
 	if err == nil || strings.Contains(out, "are deleted") {
 		t.Fatalf("err %v, out:\n%s", err, out)

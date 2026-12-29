@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"nestbox/internal/api"
+	"nestbox/internal/releases"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
@@ -21,24 +22,24 @@ var errNotDone = errors.New("the step is not done yet")
 // conclude says how an install stands whose steps have run. quiet: none of them
 // had anything to do or to say.
 func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
-	if st.unread != nil && st.noLogin == "" {
-		defer fmt.Fprintf(st.warn, "It is not known which nestbox version runs. If it is an earlier one, %s runs from the "+
-			"system service's next start, such as after a restart of this host.\n", st.cfg.Version)
+	if st.Unread != nil && st.noLogin == "" {
+		defer fmt.Fprintf(st.Warn, "It is not known which nestbox version runs. If it is an earlier one, %s runs from the "+
+			"system service's next start, such as after a restart of this host.\n", st.Cfg.Version)
 	}
 	defer func() {
 		if err != nil {
-			fmt.Fprint(st.warn, st.hint) // how the command is found, which the failure's text names
+			fmt.Fprint(st.Warn, st.hint) // how the command is found, which the failure's text names
 		}
 	}()
 	defer func() {
 		if st.restartLast {
-			if err = st.restartApart(ctx); err != nil {
+			if err = st.RestartApart(ctx); err != nil {
 				err = fmt.Errorf("the new nestbox program is in place but %w; it runs from the system service's next start", err)
 			}
 		}
 	}()
 	switch {
-	case st.platformStarts:
+	case st.PlatformStarts:
 		st.end(outcome.AlreadyInstalled, "nestbox is already installed; the platform starts it.")
 		return nil
 	case st.late != nil:
@@ -52,21 +53,21 @@ func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
 	case st.entryIs != "":
 		st.end(outcome.Installed, "nestbox is installed. The entry is not online: "+st.entryIs+".")
 		if st.entryAgain {
-			fmt.Fprintln(st.warn, "Not done yet: waiting for the entry to come online. 'nestbox install' goes on from there.")
+			fmt.Fprintln(st.Warn, "Not done yet: waiting for the entry to come online. 'nestbox install' goes on from there.")
 		} else if st.waitEnded {
 			st.waitedNoMore("the entry comes")
 		}
 		return nil
 	}
-	if st.switched {
-		left, err := st.waitOnline(ctx, st.wereOnline)
+	if st.Switched {
+		left, err := st.waitOnline(ctx, st.WereOnline)
 		switch {
 		case ctx.Err() != nil:
 			return interrupted(steps()[0])
 		case err != nil:
 			return st.silent(err)
 		case len(left) > 0:
-			st.report.NotOnline = left
+			st.Report.NotOnline = left
 			st.end(outcome.Installed, outcome.NotOnlineLine(left))
 			if st.waitEnded {
 				st.waitedNoMore("the services come")
@@ -74,22 +75,22 @@ func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
 			return nil
 		}
 	}
-	if st.unread != nil || st.switched && !slices.Contains(st.wereOnline, reach.EntryShort) {
+	if st.Unread != nil || st.Switched && !slices.Contains(st.WereOnline, reach.EntryShort) {
 		st.end(outcome.Installed, "nestbox is installed. "+st.entryLine(ctx))
 		st.wardenSilent()
 		return nil
 	}
 	// The entry starts with no session, so the app shows it only as a folder of
 	// this computer.
-	st.report.Entry = reach.StateOnline
+	st.Report.Entry = reach.StateOnline
 	st.end(outcome.Installed, "nestbox is installed. The entry is online in the Claude app: Code, Devices, this computer, "+
-		filepath.Base(st.cfg.Layout.Entry)+".")
+		filepath.Base(st.Cfg.Layout.Entry)+".")
 	if st.firstEntry {
 		runAs := st.runAs
 		if runAs == "" {
 			runAs = "nestbox"
 		}
-		fmt.Fprintf(st.warn, "Next: %s add <path>\n", runAs)
+		fmt.Fprintf(st.Warn, "Next: %s add <path>\n", runAs)
 	}
 	return nil
 }
@@ -97,21 +98,21 @@ func (st *state) conclude(ctx context.Context, quiet bool) (err error) {
 // end prints the result on standard output; progress and hint lines go to
 // standard error.
 func (st *state) end(how, line string) {
-	if st.cfg.Update {
+	if st.Cfg.Update {
 		from := ""
-		if st.report.From != "" {
-			from = " from " + st.report.From
+		if st.Report.From != "" {
+			from = " from " + st.Report.From
 		}
-		line = strings.Replace(line, "nestbox is installed.", "nestbox is updated"+from+" to "+st.report.Version+".", 1)
+		line = strings.Replace(line, "nestbox is installed.", "nestbox is updated"+from+" to "+st.Report.Version+".", 1)
 	}
-	st.report.Outcome, st.report.Message = how, line
-	fmt.Fprintln(st.out, line)
-	fmt.Fprint(st.warn, st.hint)
+	st.Report.Outcome, st.Report.Message = how, line
+	fmt.Fprintln(st.Out, line)
+	fmt.Fprint(st.Warn, st.hint)
 }
 
 // waitedNoMore says of who comes online that it does so without this command.
 func (st *state) waitedNoMore(comes string) {
-	fmt.Fprintf(st.warn, "The wait was ended; %s online without it. 'nestbox status' shows how it stands.\n", comes)
+	fmt.Fprintf(st.Warn, "The wait was ended; %s online without it. 'nestbox status' shows how it stands.\n", comes)
 }
 
 // withoutLogin is the end of an install of a nestbox that was in place, whose
@@ -119,8 +120,8 @@ func (st *state) waitedNoMore(comes string) {
 // it names the services that ran before and do not come online for it.
 func (st *state) withoutLogin(ctx context.Context) error {
 	var before []string
-	if st.switched {
-		before = st.wereOnline
+	if st.Switched {
+		before = st.WereOnline
 	}
 	left, err := st.waitOnline(ctx, before)
 	if ctx.Err() != nil {
@@ -128,14 +129,14 @@ func (st *state) withoutLogin(ctx context.Context) error {
 	} else if err != nil {
 		return st.silent(err)
 	}
-	if state, _, err := reach.EntryState(ctx, st.cfg.Warden); err == nil {
-		st.report.Entry = state
+	if state, _, err := reach.EntryState(ctx, st.Cfg.Warden); err == nil {
+		st.Report.Entry = state
 	}
 	how, line := outcome.AlreadyInstalled, "nestbox is already installed"
-	if st.ran || st.switched {
+	if st.Ran || st.Switched {
 		how, line = outcome.Installed, "nestbox is installed"
 	}
-	if st.report.NotOnline = left; len(left) > 0 {
+	if st.Report.NotOnline = left; len(left) > 0 {
 		line = strings.TrimSuffix(outcome.NotOnlineLine(left), ".")
 	}
 	st.end(how, line+". "+st.noLogin)
@@ -145,15 +146,15 @@ func (st *state) withoutLogin(ctx context.Context) error {
 // silent is the failure of a version that is in place and whose warden does not
 // answer.
 func (st *state) silent(err error) error {
-	return &outcome.SwitchError{From: st.report.From, To: st.cfg.Version, Stage: switchlog.StageStart, Code: switchlog.CodeStartFailed,
-		Reason: "the warden does not answer: " + err.Error(), InPlace: true, Log: st.cfg.Layout.KeeperLog(), Err: err}
+	return &outcome.SwitchError{From: st.Report.From, To: st.Cfg.Version, Stage: switchlog.StageStart, Code: switchlog.CodeStartFailed,
+		Reason: "the warden does not answer: " + err.Error(), InPlace: true, Log: st.Cfg.Layout.KeeperLog(), Err: err}
 }
 
 // wardenSilent gives the exit code of an install beside a warden that did not
 // answer.
 func (st *state) wardenSilent() {
-	if st.unread != nil {
-		st.report.Exit = api.ExitWardenDown
+	if st.Unread != nil {
+		st.Report.Exit = api.ExitWardenDown
 	}
 }
 
@@ -161,16 +162,16 @@ func (st *state) wardenSilent() {
 // state with its reason, or unknown when the warden does not answer.
 func (st *state) entryLine(ctx context.Context) string {
 	switch {
-	case st.cfg.Warden == nil:
+	case st.Cfg.Warden == nil:
 		return "The entry's state is unknown."
-	case errors.Is(st.unread, api.ErrNoWarden):
+	case errors.Is(st.Unread, api.ErrNoWarden):
 		return "The entry's state is unknown: the warden is not answering yet."
-	case st.unread != nil:
-		return "The entry's state is unknown: " + st.unread.Error() + "."
+	case st.Unread != nil:
+		return "The entry's state is unknown: " + st.Unread.Error() + "."
 	}
-	state, reason, err := reach.EntryState(ctx, st.cfg.Warden)
+	state, reason, err := reach.EntryState(ctx, st.Cfg.Warden)
 	if err == nil {
-		st.report.Entry = state
+		st.Report.Entry = state
 	}
 	switch {
 	case err != nil:
@@ -179,4 +180,17 @@ func (st *state) entryLine(ctx context.Context) string {
 		return fmt.Sprintf("The entry is %s (%s).", state, reach.ReasonWords(reason))
 	}
 	return "The entry is " + state + "."
+}
+
+// goesOver is the end of this process after its switch: the program that is in place now
+// does the other steps of an install.
+func (st *state) goesOver(ctx context.Context) error {
+	if v := st.Cfg.Version; (releases.Compare(v, afterSince) < 0 || st.Cfg.Update) && st.Pending == "" {
+		return st.conclude(ctx, false) // it could not say what this one did, or has nothing to do
+	}
+	own := &outcome.Own{Exe: st.Cfg.Self}
+	if j, err := switchlog.Read(st.Cfg.Layout.SwitchJournal()); err == nil && j != nil {
+		own.After = &outcome.After{Switch: j.ID, Online: st.WereOnline}
+	}
+	return own
 }

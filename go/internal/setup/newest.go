@@ -13,21 +13,21 @@ import (
 // codeNotSetUp: an update does not set nestbox up.
 const codeNotSetUp = "not_set_up"
 
-// newerData says whether the stored data was written by a later version, in a form that
+// NewerData says whether the stored data was written by a later version, in a form that
 // this one does not read, so that its warden can update nothing.
-func (st *state) newerData(ctx context.Context) bool {
-	if st.cfg.Forms == nil {
+func (st *Change) NewerData(ctx context.Context) bool {
+	if st.Cfg.Forms == nil {
 		return false
 	}
-	forms, err := st.cfg.Forms(ctx)
+	forms, err := st.Cfg.Forms(ctx)
 	return err == nil && forms.State == DataTooNew
 }
 
 // aimNewest makes the newest release the one that is installed.
-func (st *state) aimNewest(ctx context.Context) error {
-	in := st.standing().version
-	st.report.From, st.report.Version = in, in
-	src, err := st.cfg.Releases()
+func (st *Change) aimNewest(ctx context.Context) error {
+	in := st.Standing().Version
+	st.Report.From, st.Report.Version = in, in
+	src, err := st.Cfg.Releases()
 	if err != nil {
 		return &outcome.Stop{Code: logx.CodeOf(err), Detail: err.Error(), Text: "nestbox was not updated: " + err.Error()}
 	}
@@ -35,15 +35,15 @@ func (st *state) aimNewest(ctx context.Context) error {
 	if err != nil && !errors.Is(err, releases.ErrNoRelease) {
 		return &outcome.Stop{Code: codeFetchFailed, Detail: err.Error(), Text: fmt.Sprintf("nestbox was not updated: the releases could not be read: %v", err)}
 	}
-	if len(list) > 0 && (st.standing().link == "" || !st.registered()) {
+	if len(list) > 0 && (st.Standing().link == "" || !st.Registered()) {
 		text := fmt.Sprintf("nestbox is not set up as a service on this host; 'nestbox install --version %s' does that with the newest release.", list[0].Version)
 		return &outcome.Stop{Code: codeNotSetUp, Detail: text, Text: "nestbox was not updated: " + text}
 	}
 	if len(list) > 0 && (!releases.ValidVersion(in) || releases.Compare(list[0].Version, in) > 0) {
-		st.cfg.Target = list[0].Version
+		st.Cfg.Target = list[0].Version
 		return nil
 	}
-	forms, err := st.cfg.Forms(ctx)
+	forms, err := st.Cfg.Forms(ctx)
 	if err != nil {
 		return err
 	}

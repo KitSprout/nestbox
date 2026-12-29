@@ -67,7 +67,7 @@ func withSite(t *testing.T) *publishedHost {
 		case have < up:
 			return DataForms{State: DataOlder}, nil
 		case have > up:
-			return DataForms{State: DataTooNew, By: "1.0.0", Forms: []DataForm{{"settings", have, up}}}, nil
+			return DataForms{State: DataTooNew, By: "1.0.0", Forms: []DataForm{{Name: "settings", Have: have, Reads: up}}}, nil
 		}
 		return DataForms{}, nil
 	}

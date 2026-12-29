@@ -6,32 +6,10 @@ import (
 	"fmt"
 	"os"
 
-	"nestbox/internal/setup/program"
 	"nestbox/internal/switchlog"
 )
 
-// program is the running program as this run places it.
-func (st *state) program() *program.Program {
-	return &program.Program{Layout: st.cfg.Layout, Version: st.cfg.Version, Self: st.cfg.Self, Log: st.cfg.Log,
-		WritePlugin: st.cfg.WritePlugin, WriteMarket: st.cfg.WriteMarket}
-}
-
-// putBefore puts a program of version that was kept back in its place, from
-// where this process may run.
-func (st *state) putBefore(version string) {
-	p := st.program()
-	p.PutBefore(version)
-	st.cfg.Self = p.Self
-}
-
-// settlePrograms puts back or drops what earlier switches kept.
-func (st *state) settlePrograms() {
-	p := st.program()
-	p.Settle(st.names)
-	st.cfg.Self = p.Self
-}
-
-func copyInPlace(_ context.Context, st *state) (bool, error) { return st.program().InPlace(), nil }
+func copyInPlace(_ context.Context, st *state) (bool, error) { return st.Program().InPlace(), nil }
 
 // runCopy copies the running executable to versions/nestbox/<version>/ with its
 // SHA-256 beside it, by which the warden's check of the executables knows
@@ -42,14 +20,14 @@ func copyInPlace(_ context.Context, st *state) (bool, error) { return st.program
 // the version bin/nestbox names and works under the same lock, so it never
 // deletes the new version before the link names it.
 func runCopy(ctx context.Context, st *state) error {
-	lay := st.cfg.Layout
-	p := st.program()
+	lay := st.Cfg.Layout
+	p := st.Program()
 	release, err := p.LockVersions(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
-	src, err := os.ReadFile(st.cfg.Self)
+	src, err := os.ReadFile(st.Cfg.Self)
 	if err != nil {
 		return fmt.Errorf("reading the running nestbox program: %w", err)
 	}
@@ -64,6 +42,6 @@ func runCopy(ctx context.Context, st *state) error {
 	if err := p.Place(); err != nil {
 		return err
 	}
-	bin, _ := switchlog.MoveLinks(lay, st.cfg.Version) // the marketplace is written by a later step
+	bin, _ := switchlog.MoveLinks(lay, st.Cfg.Version) // the marketplace is written by a later step
 	return bin
 }

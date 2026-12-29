@@ -134,7 +134,7 @@ func TestDataOfALaterFormIsToldBeforeAWayOfRunning(t *testing.T) {
 			prepare(m)
 			m.cfg.Version = "1.1.0"
 			m.cfg.Forms = func(context.Context) (DataForms, error) {
-				return DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{"settings", 3, 2}}}, nil
+				return DataForms{State: DataTooNew, By: "1.2.0", Forms: []DataForm{{Name: "settings", Have: 3, Reads: 2}}}, nil
 			}
 			before := m.everyFile()
 			r, err := Run(context.Background(), m.cfg)

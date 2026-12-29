@@ -16,7 +16,7 @@ import (
 // where the records cannot be read, by its definition file.
 func (st *state) bootServiceOn(ctx context.Context) (bool, error) {
 	if st.recordsGone {
-		for _, f := range st.cfg.Platform.OwnFiles(st.systemServiceSpec()) {
+		for _, f := range st.Cfg.Platform.OwnFiles(st.SystemServiceSpec()) {
 			if !f.Restorable && fileExists(f.Path) {
 				return true, nil
 			}
@@ -35,7 +35,7 @@ func (st *state) bootServiceOn(ctx context.Context) (bool, error) {
 // Where start at boot comes with the system service it says so, or which command
 // is missing for it, and changes nothing. It runs only in a real terminal, on a host install has set up.
 func Autostart(ctx context.Context, cfg Config, on bool) error {
-	cfg.defaults()
+	cfg.Defaults()
 	by, own := cfg.Platform.StartsAtBoot()
 	if !own && on || !cfg.Platform.HasBootService() {
 		if todo := cfg.Platform.BootTodo(); todo != "" && on {
@@ -69,7 +69,7 @@ func Autostart(ctx context.Context, cfg Config, on bool) error {
 	if err := db.Migrate(records.Module()); err != nil {
 		return fmt.Errorf("preparing the records failed: %w", err)
 	}
-	st := &state{cfg: cfg, rec: records.Table{DB: db, Clk: cfg.Clock}, out: cfg.Out, warn: cfg.Err}
+	st := &state{Change: Change{Cfg: cfg, Out: cfg.Out, Warn: cfg.Err}, rec: records.Table{DB: db, Clk: cfg.Clock}}
 	spec, err := st.installSpec(ctx)
 	if err != nil {
 		return err

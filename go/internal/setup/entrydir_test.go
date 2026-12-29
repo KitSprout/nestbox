@@ -528,7 +528,7 @@ func (m *host) wantPurge(folder bool, stays ...string) {
 	if p := ".claude/settings.json"; !slices.Contains(stays, p) && fileExists(filepath.Join(m.lay.DefaultEntry(), p)) {
 		m.t.Errorf("%s stays", p)
 	}
-	if m.cfg.ownText([]byte(readIfThere(filepath.Join(m.lay.DefaultEntry(), "CLAUDE.md")))) {
+	if m.cfg.IsOwnText([]byte(readIfThere(filepath.Join(m.lay.DefaultEntry(), "CLAUDE.md")))) {
 		m.t.Error("nestbox's own text stays")
 	}
 }

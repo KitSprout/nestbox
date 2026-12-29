@@ -30,19 +30,19 @@ func belowClaude(version, lowest string) bool {
 	return err == nil && lowErr == nil && v.Less(low)
 }
 
-// bringClaude has a newer Claude Code there where the one in use is too old for the
+// BringClaude has a newer Claude Code there where the one in use is too old for the
 // version that is installed, and notes it for the journal. converts: the switch saves the
 // stored data too, for which the disk needs room besides.
-func (st *state) bringClaude(ctx context.Context, converts bool) error {
-	st.along = nil
-	low := st.goesTo().ClaudeMinimum
-	if st.cfg.Back == nil || low == "" || releases.Compare(st.cfg.Version, afterSince) < 0 { // whose warden would not take it
+func (st *Change) BringClaude(ctx context.Context, converts bool) error {
+	st.Along = nil
+	low := st.GoesTo().ClaudeMinimum
+	if st.Cfg.Back == nil || low == "" || releases.Compare(st.Cfg.Version, afterSince) < 0 { // whose warden would not take it
 		return nil
 	}
-	in, err := st.cfg.Back(ctx)
+	in, err := st.Cfg.Back(ctx)
 	used := in.InUse.ClaudeCode
 	if used == "" && err != nil {
-		st.cfg.Log.WarnErr("install.claude", logx.Code(err, "claude_unread"), "the Claude Code in use could not be read, so none is brought along")
+		st.Cfg.Log.WarnErr("install.claude", logx.Code(err, "claude_unread"), "the Claude Code in use could not be read, so none is brought along")
 	}
 	if !belowClaude(used, low) {
 		return nil
@@ -51,19 +51,19 @@ func (st *state) bringClaude(ctx context.Context, converts bool) error {
 		return st.refusal(switchlog.StageCheck, code, fmt.Errorf("it needs Claude Code %s or newer, and %s is in use: %w", low, used, err))
 	}
 	none := func(err error) error { return refused(codeClaudeMinimum, err) }
-	c, err := st.newestClaude(ctx)
+	c, err := st.NewestClaude(ctx)
 	if err != nil {
 		return none(err)
 	}
-	if belowClaude(c.version, low) {
-		return none(fmt.Errorf("the newest on the channel %s is %s", c.channel, c.version))
+	if belowClaude(c.Version, low) {
+		return none(fmt.Errorf("the newest on the channel %s is %s", c.channel, c.Version))
 	}
-	m, err := st.cfg.Dist.Manifest(ctx, c.version)
+	m, err := st.Cfg.Dist.Manifest(ctx, c.Version)
 	if err != nil {
-		return none(fmt.Errorf("the manifest of Claude Code %s: %w", c.version, err))
+		return none(fmt.Errorf("the manifest of Claude Code %s: %w", c.Version, err))
 	}
-	if !fileExists(st.cfg.Layout.ClaudeExe(c.version)) {
-		need := st.cfg.Dist.Size(m)
+	if !fileExists(st.Cfg.Layout.ClaudeExe(c.Version)) {
+		need := st.Cfg.Dist.Size(m)
 		if converts {
 			err = st.checkSpace(ctx, need)
 		} else {
@@ -73,7 +73,7 @@ func (st *state) bringClaude(ctx context.Context, converts bool) error {
 			return err
 		}
 	}
-	r, placed, err := st.placeClaude(ctx, c, m, nil)
+	r, placed, err := st.PlaceClaude(ctx, c, m, nil)
 	switch {
 	case placed && err != nil:
 		return none(err)
@@ -82,13 +82,13 @@ func (st *state) bringClaude(ctx context.Context, converts bool) error {
 	case err != nil:
 		return refused(codeFetchFailed, err)
 	}
-	st.along = &switchlog.Claude{From: used, To: r.Version}
+	st.Along = &switchlog.Claude{From: used, To: r.Version}
 	return nil
 }
 
 // holdClaude keeps every sweep of the Claude Code versions out while one comes along.
-func (st *state) holdClaude(ctx context.Context) error {
-	if st.along == nil || st.keepClaude != nil {
+func (st *Change) holdClaude(ctx context.Context) error {
+	if st.Along == nil || st.keepClaude != nil {
 		return nil
 	}
 	release, err := st.lockClaude(ctx)
@@ -98,7 +98,7 @@ func (st *state) holdClaude(ctx context.Context) error {
 	return err
 }
 
-func (st *state) freeClaude() {
+func (st *Change) FreeClaude() {
 	if st.keepClaude != nil {
 		st.keepClaude()
 		st.keepClaude = nil
@@ -113,12 +113,12 @@ const (
 
 // lockClaude takes the lock under which Claude Code versions are placed and swept. The
 // running warden holds it while it fetches one.
-func (st *state) lockClaude(ctx context.Context) (release func(), err error) {
+func (st *Change) lockClaude(ctx context.Context) (release func(), err error) {
 	told := false
-	release, err = download.LockWithin(ctx, st.cfg.Clock, st.cfg.Layout, claudeBusyLimit, followPoll, func(waited time.Duration) {
+	release, err = download.LockWithin(ctx, st.Cfg.Clock, st.Cfg.Layout, claudeBusyLimit, followPoll, func(waited time.Duration) {
 		if waited >= claudeBusyTold && !told {
 			told = true
-			fmt.Fprintln(st.warn, "Waiting for another download of Claude Code to end.")
+			fmt.Fprintln(st.Warn, "Waiting for another download of Claude Code to end.")
 		}
 	})
 	if errors.Is(err, download.ErrBusy) {

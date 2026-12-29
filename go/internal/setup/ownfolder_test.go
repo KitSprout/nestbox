@@ -455,7 +455,7 @@ func TestAGivenFolderAtWhatBecomesTheDefaultPlaceIsLookedInto(t *testing.T) {
 	m.write(filepath.Join(dir, "notes.txt"), "mine\n")
 	p, moved := m.entryRecord(), m.lay
 	moved.Data = filepath.Join(filepath.Dir(dir), "nestbox")
-	if moved.DefaultEntry() != dir || p.Whole(moved, m.cfg.ownText) {
+	if moved.DefaultEntry() != dir || p.Whole(moved, m.cfg.IsOwnText) {
 		t.Errorf("%+v counts as whole at %s", p, moved.DefaultEntry())
 	}
 }

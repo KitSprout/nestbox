@@ -179,22 +179,22 @@ func TestAClaudeCodeThatWasSweptIsFetchedAgain(t *testing.T) {
 	t.Parallel()
 	m := placed(t, layout.Linux)
 	m.usesClaude(usedClaude, "2.1.345")
-	st := &state{cfg: m.cfg, out: m.out, warn: m.warn, report: outcome.Report{Version: "1.1.0"}}
-	if err := st.bringClaude(context.Background(), false); err != nil {
+	st := &state{Change: Change{Cfg: m.cfg, Out: m.out, Warn: m.warn, Report: outcome.Report{Version: "1.1.0"}}}
+	if err := st.BringClaude(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.RemoveAll(filepath.Dir(m.lay.ClaudeExe(claudeVersion))); err != nil {
 		t.Fatal(err)
 	}
-	release, err := st.lockTarget(context.Background())
-	if err != nil || !fileExists(m.lay.ClaudeExe(claudeVersion)) || st.along == nil || st.along.To != claudeVersion {
-		t.Fatalf("%v, along comes %+v", err, st.along)
+	release, err := st.LockTarget(context.Background())
+	if err != nil || !fileExists(m.lay.ClaudeExe(claudeVersion)) || st.Along == nil || st.Along.To != claudeVersion {
+		t.Fatalf("%v, along comes %+v", err, st.Along)
 	}
 	release()
 	if _, err := download.Lock(m.lay); !errors.Is(err, download.ErrBusy) {
 		t.Errorf("a sweep of Claude Code could begin: %v", err)
 	}
-	st.freeClaude()
+	st.FreeClaude()
 	if n := m.site.Hits("/" + claudeVersion + "/linux-x64/claude"); n != 2 {
 		t.Errorf("it was fetched %d times", n)
 	}

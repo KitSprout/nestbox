@@ -54,7 +54,7 @@ func switching(t *testing.T, env layout.Env, stage string, driver *switchlog.Dri
 	return m
 }
 
-// goesTo writes the journal of a switch from 1.0.0 to 1.1.0 at stage.
+// GoesTo writes the journal of a switch from 1.0.0 to 1.1.0 at stage.
 func (m *host) goesTo(stage string, driver *switchlog.Driver) *switchlog.Journal {
 	m.t.Helper()
 	j := &switchlog.Journal{ID: "sw-20261212T080000Z-1.1.0", Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "1.0.0", To: "1.1.0",
@@ -435,7 +435,7 @@ func TestAPurgeWithoutRecordsDeletesOnlyWhatIsNestboxs(t *testing.T) {
 		m := switching(t, layout.MacOS, switchlog.StageConvert, nil)
 		m.converting(false)
 		boot := ""
-		for _, f := range m.svc.Files((&state{cfg: m.cfg}).systemServiceSpec()) {
+		for _, f := range m.svc.Files((&state{Change: Change{Cfg: m.cfg}}).SystemServiceSpec()) {
 			if !f.Restorable {
 				boot = f.Path
 			}
@@ -784,7 +784,7 @@ func TestAPurgeThatFailsIsFinishedByTheNextOne(t *testing.T) {
 		m.mustRun()
 		theirs, stuck := filepath.Join(m.lay.DefaultEntry(), "notes.md"), filepath.Join(m.home, "mine", ".claude")
 		mode := fs.FileMode(0o500)
-		if m.cfg.contents = contents; name != "the entry" {
+		if m.cfg.Contents = contents; name != "the entry" {
 			mode = 0o700
 		}
 		if err := errors.Join(os.MkdirAll(m.lay.DefaultEntry(), 0o700), os.MkdirAll(stuck, 0o700), os.WriteFile(filepath.Join(stuck, "settings.json"), nil, 0o600),
@@ -800,7 +800,7 @@ func TestAPurgeThatFailsIsFinishedByTheNextOne(t *testing.T) {
 			t.Errorf("%s: the link, the records or the program are gone", name)
 		}
 		_ = os.Chmod(stuck, 0o700)
-		m.cfg.contents = nil
+		m.cfg.Contents = nil
 		if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || fileExists(m.lay.Data) || fileExists(m.cfg.Entry) || !fileExists(theirs) {
 			t.Errorf("%s, again: %v, the entry is there: %v, the user's file: %v\n%s", name, err, fileExists(m.cfg.Entry), fileExists(theirs), out)
 		}
@@ -1030,13 +1030,13 @@ func TestASwitchThatIsGivenUpOnIsNamedWithItsReason(t *testing.T) {
 	procs.Add(proc.Info{PID: 812, UID: 1, Run: "a"})
 	m.cfg.Procs = procs
 	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerInstall, To: "1.1.0", Stage: switchlog.StageConvert, Driver: &switchlog.Driver{PID: 812, Run: "a"}}
-	st := &state{cfg: m.cfg, removal: &UninstallOptions{}}
-	if err := st.notSettled(j, "it failed"); err.Error() != "the switch was not settled (to 1.1.0, convert): it failed; see ~/.local/share/nestbox/logs/install.jsonl" {
+	st := &state{Change: Change{Cfg: m.cfg, Removal: &UninstallOptions{}}}
+	if err := st.NotSettled(j, "it failed"); err.Error() != "the switch was not settled (to 1.1.0, convert): it failed; see ~/.local/share/nestbox/logs/install.jsonl" {
 		t.Error(err)
 	}
 	j.Trial = &switchlog.Trial{Failures: []switchlog.Failure{{Code: "start_failed"}, {Code: "start_failed", Detail: "the disk is gone."}}}
-	st.removal.Purge = true
-	if err := st.notSettled(j, "it failed"); err.Error() != "the switch was not settled (to 1.1.0, convert): it failed (the disk is gone)" {
+	st.Removal.Purge = true
+	if err := st.NotSettled(j, "it failed"); err.Error() != "the switch was not settled (to 1.1.0, convert): it failed (the disk is gone)" {
 		t.Error(err)
 	}
 }

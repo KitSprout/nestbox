@@ -409,7 +409,7 @@ func inPackage(t *testing.T) (m *host, definition string) {
 	m.loggedOutNow()
 	m.claude.session, m.sh.loaded, m.sh.calls, m.cfg.Platform = nil, false, nil, supervised{m.cfg.Platform}
 	m.warden.states, m.warden.calls = []string{"no warden"}, 0
-	return m, m.cfg.Platform.Files((&state{cfg: m.cfg}).systemServiceSpec())[0].Path
+	return m, m.cfg.Platform.Files((&state{Change: Change{Cfg: m.cfg}}).SystemServiceSpec())[0].Path
 }
 
 // forget takes records of install away.

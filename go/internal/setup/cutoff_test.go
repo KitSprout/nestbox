@@ -115,8 +115,8 @@ func TestTheProgramBeforeDoesNotUndoASwitchThatHadSucceeded(t *testing.T) {
 		if !m.sh.loaded || runs && m.sh.count("systemctl --user stop") == 0 {
 			t.Errorf("the new version was not started: %v", m.sh.calls)
 		}
-		if st.report.Version != "1.1.0" || m.out.String() != "nestbox 1.1.0 is installed.\n" {
-			t.Errorf("%+v\n%s", st.report, m.out)
+		if st.Report.Version != "1.1.0" || m.out.String() != "nestbox 1.1.0 is installed.\n" {
+			t.Errorf("%+v\n%s", st.Report, m.out)
 		}
 		if fileExists(older) || !fileExists(m.lay.BackupSet(m.journal().Set)) {
 			t.Error("the older copy stays, or the newest went")
@@ -170,7 +170,7 @@ func TestAnotherBuildThatWasOnlyPlacedIsInstalledByTheNextInstall(t *testing.T) 
 		"while it waited": func(m *host) {
 			m.cfg.Warden = cutWarden{m.warden, func() {
 				j := m.journal()
-				self := switchlog.Self((&state{cfg: m.cfg}).procs())
+				self := switchlog.Self((&state{Change: Change{Cfg: m.cfg}}).Procs())
 				j.Begin(switchlog.StageCheck, m.clk.Now())
 				j.Driver, j.WaitingFor = &self, &switchlog.Waiting{What: "backup"}
 				if err := switchlog.Write(m.lay.SwitchJournal(), j); err != nil {
