@@ -21,6 +21,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 )
@@ -283,7 +284,7 @@ func (s *switching) convert(ctx context.Context, j *switchlog.Journal) error {
 	for _, p := range list.Absent {
 		c.saved[p] = true
 	}
-	if err := s.takeCopy(c); err != nil {
+	if err := s.takeCopy(ctx, c, j.From); err != nil {
 		return err
 	}
 	forms := formsIn(s.lay, s.decls)
@@ -327,23 +328,59 @@ func (s *switching) convert(ctx context.Context, j *switchlog.Journal) error {
 }
 
 // takeCopy puts the newest whole copy in place of a database that is missing or
-// damaged; what lay there is in the set. Without a copy a start does what it
-// does for such a database.
-func (s *switching) takeCopy(c *conversion) error {
+// damaged; what lay there is in the set. A copy of a later form than the settings
+// files is what a switch that went back left, and is passed over. Without a copy a
+// start does what it does for such a database; but where other files hold what is to
+// be a part of it, an empty one takes its place first, as the version from would have
+// made it.
+func (s *switching) takeCopy(ctx context.Context, c *conversion, from string) error {
 	if err := c.mayChange(databasePath); err != nil {
 		return err
 	}
-	t, err := store.TakeNewestCopy(s.lay)
-	if err != nil || t.Name == "" {
+	form, forms := store.Form, formsIn(s.lay, s.decls)
+	if f := forms[slices.IndexFunc(forms, hostFormNamed(settings.FormatName))]; f.NeedsConversion() {
+		form = f.Form
+	}
+	t, err := store.TakeNewestCopy(s.lay, form)
+	if err != nil || t.Name == "" && !t.Lost {
 		return err
 	}
 	how := "missing"
 	if t.Damaged {
 		how = "damaged"
 	}
-	c.Changed(databasePath, "", fmt.Sprintf("The database was %s. Its newest whole copy, %s of %s UTC, took its place; what was recorded "+
-		"after that is not in it.", how, t.Name, t.At.UTC().Format("2006-01-02 15:04")), true)
-	return s.point("the copy in place")
+	if !t.Lost {
+		c.Changed(databasePath, "", fmt.Sprintf("The database was %s. Its newest whole copy, %s of %s UTC, took its place; what was recorded "+
+			"after that is not in it.", how, t.Name, t.At.UTC().Format("2006-01-02 15:04")), true)
+		return s.point("the copy in place")
+	}
+	if there, err := s.carriesFiles(); err != nil || !there || form == store.Form {
+		return err
+	}
+	if err := store.MakeEmpty(ctx, s.lay, form, from, t.Damaged, s.modules()); err != nil {
+		return fmt.Errorf("making an empty database: %w", err)
+	}
+	c.Changed(databasePath, "", fmt.Sprintf("The database was %s and has no copy, so an empty one took its place. The settings, the folders and the "+
+		"installed extensions are kept; what was recorded beside them is gone.", how), true)
+	return s.point("the empty database in place")
+}
+
+// carriesFiles says whether there are files that a converter carries into the
+// database.
+func (s *switching) carriesFiles() (bool, error) {
+	for _, d := range s.decls {
+		for _, v := range d.Converters() {
+			for _, p := range v.Converts {
+				if v.Format != store.FormatName || !isPath(p) {
+					continue
+				}
+				if at, err := s.matching(p); err != nil || len(at) > 0 {
+					return len(at) > 0, err
+				}
+			}
+		}
+	}
+	return false, nil
 }
 
 // canConvert refuses forms this program cannot bring to its own.
@@ -367,14 +404,19 @@ func (s *switching) canConvert(forms decl.HostForms) error {
 	return nil
 }
 
-func (s *switching) convertDatabase(ctx context.Context, c *conversion) error {
+// modules are the modules with tables, in their order.
+func (s *switching) modules() []store.Module {
 	var mods []store.Module
 	for _, d := range s.decls {
 		if d.Module() != "store" && len(d.Migrations()) > 0 {
 			mods = append(mods, store.Module{Name: d.Module(), Migrations: d.Migrations()})
 		}
 	}
-	_, err := store.Convert(ctx, s.lay.DB(), store.Conversion{Reader: store.Form, Version: s.version, Modules: mods,
+	return mods
+}
+
+func (s *switching) convertDatabase(ctx context.Context, c *conversion) error {
+	_, err := store.Convert(ctx, s.lay.DB(), store.Conversion{Reader: store.Form, Version: s.version, Modules: s.modules(),
 		Step: func(tx *sql.Tx, from int) error {
 			c.tx = tx
 			defer func() { c.tx = nil }()

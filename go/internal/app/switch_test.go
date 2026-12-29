@@ -482,6 +482,65 @@ func TestADamagedDatabaseWithoutACopyStopsNoConversion(t *testing.T) {
 	}
 }
 
+// What other files hold is to become a part of the database: where it is lost without a
+// copy, an empty one of the former form takes its place first, and the start tells of
+// it. A copy that a try before left, in the form of now, is not taken for one.
+func TestALostDatabaseWithoutACopyStillTakesWhatOtherFilesHold(t *testing.T) {
+	t.Parallel()
+	for name, lose := range lostDatabases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := form1Location(t)
+			lose(t, lay)
+			before := filesOf(t, lay)
+			s := newSwitching(lay)
+			d := decl.New("probe")
+			d.Converter(decl.Converter{Format: store.FormatName, From: 1, Converts: []string{"extensions/*/record.json"}, Run: func(c decl.Conversion) error {
+				_, err := c.Tx().Exec(`INSERT INTO setup_steps (name, value, at) VALUES ('probe', 'carried', 1)`)
+				return err
+			}})
+			s.decls = append(s.decls, d)
+			var j *switchlog.Journal
+			for try := range 2 {
+				j = convertData(t, s)
+				if got := queryAll(t, openRaw(t, lay.DB()), `SELECT value FROM setup_steps WHERE name = 'probe'`); !slices.Equal(got, []string{"carried"}) {
+					t.Fatalf("try %d: carried %q", try, got)
+				}
+				if try > 0 {
+					break
+				}
+				if err := switchlog.PutBack(lay, j.Set); err != nil {
+					t.Fatal(err)
+				}
+				asBefore(t, lay, before, "put back")
+			}
+			lines, _ := switchlog.ReadRecord(lay, j.ID)
+			told := switchlog.Told(lines) // of both tries, which have one id here
+			if len(told) != 2 || told[1].What != databasePath || !strings.Contains(told[1].Text, "has no copy, so an empty one took its place") ||
+				strings.Contains(told[1].Text, "damaged") != (name == "no database at all" || name == "damaged inside") {
+				t.Errorf("told %+v", told)
+			}
+			for start := range 2 { // and only the first start tells of it
+				w := startCore(t, lay)
+				open, err := w.Events().List(ctx, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				n := 0
+				for _, e := range open {
+					if e.Code == "state_restored" {
+						n++
+					}
+				}
+				if n != 1 {
+					t.Errorf("start %d: %d events of it", start, n)
+				}
+				w.Close()
+			}
+		})
+	}
+}
+
 // startCore starts the warden's core with all the program's modules on lay.
 func startCore(t *testing.T, lay layout.Layout) *core.Warden {
 	t.Helper()

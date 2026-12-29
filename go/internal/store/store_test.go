@@ -644,7 +644,7 @@ func TestALostDatabaseWaitsForCopiesThatCannotBeRead(t *testing.T) {
 						t.Errorf("%+v: %v", o, err)
 					}
 				}
-				if _, err := store.TakeNewestCopy(e.lay); err == nil {
+				if _, err := store.TakeNewestCopy(e.lay, store.Form); err == nil {
 					t.Error("a conversion goes on without the copies")
 				}
 				if store.CopiesUnread(e.lay) == nil || store.NothingLeft(e.lay) {
