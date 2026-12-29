@@ -92,7 +92,7 @@ numbers, its stored formats, operations, events and tools. The test compares it 
 is gone or changed and carried over by nothing: a key without its line in `former.go`, a field that went while the number of its
 answer stayed, a format raised without a converter, a code whose events stay in the data, a tool without its line in
 `coredecl.FormerTools`. What went on purpose is a line of `changed.txt` with the reason. For a new release both are made in its
-own source, `changed.txt` with no line:
+own source, `changed.txt` without a line:
 
     cd go && RELEASES_WRITE_DECLARED=<version> go test -count=1 ./internal/app -run TestWriteWhatAReleaseDeclared
 

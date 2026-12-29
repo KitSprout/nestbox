@@ -41,6 +41,7 @@ type declared struct {
 
 type declaredKey struct {
 	Scope   string `json:"scope"`
+	Values  string `json:"values"` // what it takes, in words
 	Default string `json:"default"`
 	Off     bool   `json:"off,omitempty"`       // it takes "off"
 	Without bool   `json:"no_effect,omitempty"` // it is reserved, or its value lies in no settings file
@@ -60,7 +61,7 @@ func declares(t *testing.T, decls []*decl.Decl) declared {
 		Operations: map[string]string{}, Events: map[string]string{}}
 	for _, d := range decls {
 		for _, k := range d.Keys() {
-			out.Settings[k.Name()] = declaredKey{k.Scope().String(), k.Default(), k.OffAllowed(), k.Reserved() != "" || settings.Elsewhere(k)}
+			out.Settings[k.Name()] = declaredKey{k.Scope().String(), k.Values(), k.Default(), k.OffAllowed(), k.Reserved() != "" || settings.Elsewhere(k)}
 		}
 		for _, c := range d.Commands() {
 			if c.JSON != nil {
@@ -115,10 +116,17 @@ func formDeclared(t *testing.T, c decl.Command) declaredAnswer {
 	return a
 }
 
+// askedAcross are the operations that a program of any release before asks this one
+// for: its hooks, in a session that was open during the update, and its own
+// "nestbox update run", which follows the update to its end.
+var askedAcross = []string{coredecl.OpSignal, "update_follow", "update_cancel"}
+
 // undone says, by what it is about, what of a release's declarations is gone or means
 // something else in this program, and nothing carries it over: "setting log.debug".
 // version is the release's, decls this program's, now what they declare and reads the
-// forms its release.json says it reads.
+// forms its release.json says it reads. That a key or a tool is carried over to the right
+// one, and that a word in an answer still means what it did, no comparison of names can
+// tell.
 func undone(version string, was, now declared, decls []*decl.Decl, reads map[string]int) map[string]string {
 	out := map[string]string{}
 	bad := func(what, format string, a ...any) { out[what] = fmt.Sprintf(format, a...) }
@@ -152,6 +160,8 @@ func undone(version string, was, now declared, decls []*decl.Decl, reads map[str
 			bad(what, `%s does not take "off" any more`, key)
 		case is.Without && !k.Without:
 			bad(what, "%s has no effect any more where a settings file has it", key)
+		case key == name && is.Values != k.Values:
+			bad(what, "it took %s and takes %s", k.Values, is.Values)
 		case isValue(value):
 			if _, err := settings.ParseText(keys[key], value); err != nil {
 				bad(what, "its default of then, %s, is refused: %v", value, err)
@@ -200,13 +210,13 @@ func undone(version string, was, now declared, decls []*decl.Decl, reads map[str
 		}
 	}
 
-	// Another program asks for an operation only where the two meet: a release from
-	// which a host does not come with its services running meets this one nowhere.
-	if releases.Compare(version, releases.Declared(version, "").MinimumCompatible) >= 0 {
-		for name, kind := range was.Operations {
-			if is := now.Operations[name]; is != kind {
-				bad("operation "+name, "it was of the kind %q and is of %q, while sessions of %s go on", kind, is, version)
-			}
+	// The sessions of a release from which a host comes with its services running go on
+	// asking for its operations. Those of an earlier one are refused with the reason, but
+	// for what askedAcross names.
+	goesOn := releases.Compare(version, releases.Declared(version, "").MinimumCompatible) >= 0
+	for name, kind := range was.Operations {
+		if is := now.Operations[name]; is != kind && (goesOn || slices.Contains(askedAcross, name)) {
+			bad("operation "+name, "it was of the kind %q and is of %q, and programs of %s still ask for it", kind, is, version)
 		}
 	}
 	for code, kind := range was.Events {
@@ -239,17 +249,18 @@ func readAs(was, now string) bool {
 	return was == now || was == "any" || was == now+" or null" || was == now+", may be absent" || was == now+" or empty"
 }
 
-// leftCodes gives, for a database of a release that has an event of each code, those
+// leftCodes gives, for a database of a release that has an event of each code, which are
+// given with their kinds, those
 // codes that its events still have once this program works on it.
-func leftCodes(t *testing.T, version string, codes []string) []string {
+func leftCodes(t *testing.T, version string, codes map[string]string) []string {
 	t.Helper()
 	lay := releaseLocation(t, version)
-	insert := make([]string, len(codes))
-	for i, code := range codes {
-		insert[i] = fmt.Sprintf(`INSERT INTO events (code, kind, host, content_key, dedupe_key, state, what, todo, started_at, updated_at, ended_at)
-			VALUES ('%s', 'action', 'studio', 'of %[1]s', 'of %[1]s', 'resolved', '', '', 1, 1, 1)`, code)
+	fill := []string{`DELETE FROM events`}
+	for code, kind := range codes {
+		fill = append(fill, fmt.Sprintf(`INSERT INTO events (code, kind, host, content_key, dedupe_key, state, what, todo, started_at, updated_at, ended_at)
+			VALUES ('%s', '%s', 'studio', 'of %[1]s', 'of %[1]s', 'resolved', '', '', 1, 1, 1)`, code, kind))
 	}
-	execRaw(t, lay, append([]string{`DELETE FROM events`}, insert...)...)
+	execRaw(t, lay, fill...)
 	convertData(t, newSwitching(lay))
 	// A step that needs no other form is run by a warden's start.
 	db, err := store.Open(lay, store.Options{Reader: readerVersion, Version: "0.5.0", Clock: clocktest.New(switchTime)})
@@ -355,7 +366,9 @@ func TestWhatEachReleaseDeclaredIsThereOrCarriedOver(t *testing.T) {
 			// An event's code can get its new name wherever the data is brought up.
 			const never = "code_of_no_program"
 			gone := map[string]string{}
-			for _, code := range leftCodes(t, version, append(slices.Sorted(maps.Keys(was.Events)), never)) {
+			codes := maps.Clone(was.Events)
+			codes[never] = decl.ActionEvent.String()
+			for _, code := range leftCodes(t, version, codes) {
 				if _, there := now.Events[code]; !there {
 					gone["event "+code] = "no code has the name, and events of it stay in the data"
 				}
@@ -415,6 +428,9 @@ func TestWhatIsGoneSinceAReleaseIsNamed(t *testing.T) {
 		"a key without effect": {what: "setting backup.schedule", says: "no effect", change: func(was, now declared) {
 			key(now, "backup.schedule", func(k *declaredKey) { k.Without = true })
 		}},
+		"a value less that a key takes": {what: "setting update.claude", says: "and takes", change: func(was, now declared) {
+			key(now, "update.claude", func(k *declaredKey) { k.Values = "one of off" })
+		}},
 		"a value refused": {what: "setting backup.schedule", says: `"soon", is refused`, change: func(was, now declared) {
 			key(was, "backup.schedule", func(k *declaredKey) { k.Default = `"soon"` })
 		}},
@@ -454,8 +470,9 @@ func TestWhatIsGoneSinceAReleaseIsNamed(t *testing.T) {
 		"a format raised without a converter":            {what: "format spool", says: "no converter takes its form 1", change: func(was, now declared) { now.Formats["spool"] = 2 }},
 		"one raised that release.json lacks":             {what: "format spool", says: "release.json", more: spool, change: func(was, now declared) { now.Formats["spool"] = 2 }},
 		"a format gone":                                  {what: "format spool", says: "it has none", change: func(was, now declared) { delete(now.Formats, "spool") }},
-		"an operation gone":                              {what: "operation status_show", says: "sessions of 0.5.0 go on", change: func(was, now declared) { delete(now.Operations, "status_show") }},
+		"an operation gone":                              {what: "operation status_show", says: "programs of 0.5.0 still ask for it", change: func(was, now declared) { delete(now.Operations, "status_show") }},
 		"one gone that nothing of that release asks for": {version: "0.4.1", change: func(was, now declared) { delete(now.Operations, "status_show") }},
+		"one gone that its update run follows":           {version: "0.4.1", what: "operation update_follow", says: "programs of 0.4.1 still ask for it", change: func(was, now declared) { delete(now.Operations, "update_follow") }},
 		"an event of another kind":                       {what: "event disk_low", says: "of the kind action and is of record", change: func(was, now declared) { now.Events["disk_low"] = "record" }},
 		"a tool gone":                                    {what: "tool whoami", says: "no tool has the name whoami", change: func(was, now declared) { now.Tools[slices.Index(now.Tools, "whoami")] = "session_whoami" }},
 	} {
@@ -503,7 +520,8 @@ func TestTheLinesOfWhatChangedOnPurposeAreThoseThatAreNeeded(t *testing.T) {
 }
 
 // TestWriteWhatAReleaseDeclared writes declared.json for the release named in
-// RELEASES_WRITE_DECLARED from the program it is run in.
+// RELEASES_WRITE_DECLARED from the program it is run in, and a changed.txt without a
+// line where there is none.
 func TestWriteWhatAReleaseDeclared(t *testing.T) {
 	version := os.Getenv(writeDeclaredEnv)
 	if version == "" {
@@ -517,4 +535,9 @@ func TestWriteWhatAReleaseDeclared(t *testing.T) {
 		t.Fatal(err)
 	}
 	putFile(t, filepath.Join(releasesDir, version, "declared.json"), b.String())
+	changed := filepath.Join(releasesDir, version, "changed.txt")
+	if _, err := os.Stat(changed); err != nil {
+		putFile(t, changed, "# What "+version+" declared and a later version did away with on purpose, one line each: what it is, as the test of the\n"+
+			"# declarations names it, a colon, and why nothing carries it over.\n")
+	}
 }

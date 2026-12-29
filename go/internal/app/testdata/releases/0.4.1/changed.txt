@@ -1,4 +1,4 @@
 # What 0.4.1 declared and this version did away with on purpose, one line each: what it is, as the test of the
 # declarations names it, and why nothing carries it over. A renamed key or tool that is converted, a field of an answer
-# whose number rose, and an operation, which no program of 0.4.1 asks this version for, need no line.
+# whose number rose, and an operation that this version refuses to an open session of 0.4.1 with the reason, need no line.
 field version switching_to: the same values in more exact words; it was an empty text in 0.4.1 too while no switch was under way
