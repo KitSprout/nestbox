@@ -64,6 +64,9 @@ func (m *Part) usable() string {
 	return "ok"
 }
 
+// Checking says whether a check runs, or a version is being fetched.
+func (m *Part) Checking() bool { return m.taking.Load() }
+
 // Look reads which version the channel names, in either mode, and records it as a check
 // does; nothing is fetched, and then is called once it is known. While a check, a fetch or a
 // switch is under way that one says how things stand.

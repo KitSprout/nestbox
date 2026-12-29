@@ -190,6 +190,10 @@ type ClaudeVersions interface {
 	Want(minimum string, by *switchlog.Asker, begin func(), done func(why string))
 	// WantNone takes that back.
 	WantNone()
+	// Checking says whether a check runs, or a version is being fetched.
+	Checking() bool
+	// Stuck says why the version being tried gets no verdict for now, "" for none.
+	Stuck() string
 }
 
 // Part is nestbox's own updates.

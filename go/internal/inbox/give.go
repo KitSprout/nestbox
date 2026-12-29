@@ -233,6 +233,9 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 			return "", err
 		}
 	}
+	if took > 0 { // one line tells nothing of what they wrote
+		tx.AfterCommit(func() { m.c.Notify(core.NotifyOthersGiven, r.Session) })
+	}
 	return out, aside(full[:took], false)
 }
 

@@ -21,6 +21,9 @@ type Facts struct {
 	// that those of other sessions are information alone, for "" in every folder.
 	Handling  func(extension string) string
 	PeersData func(folder string) bool
+	// SendersOnly says that the folder's sessions are told only how many messages there are
+	// and from whom, whatever an item says.
+	SendersOnly func(folder string) bool
 	// Mode is a session's permission mode, Tokens what its context holds, 0 where that is
 	// not known, and Line whether it takes a line of nestbox's.
 	Mode   func(session string) string
@@ -321,11 +324,11 @@ func (f Facts) handled(it items.Item, folder string) (says string, acts bool) {
 		tells = "Claude tells you about them and does not act on them."
 		does  = "Claude acts on what they ask for."
 	)
-	if it.OneLine {
-		return "Claude is told only how many there are and from whom.", false
-	}
 	if it.Session.Folder != "" {
 		folder = it.Session.Folder
+	}
+	if it.OneLine || f.SendersOnly(folder) {
+		return "Claude is told only how many there are and from whom.", false
 	}
 	sessions, outside, anyone := it.Senders()
 	peers := sessions && !f.PeersData(folder)

@@ -32,6 +32,8 @@ func (m *Part) Versions() *api.NestboxVersions {
 	// that came after it has none.
 	if j := m.c.Facts().Switch(); j != nil && j.Kind != switchlog.KindClaude && j.Result != nil && !m.st.LastSwitch.After(j) {
 		v.LastSwitch = j.EndedForm(m.c.Layout())
+	} else if l := m.st.LastSwitch; l != nil && l.ID != "" && l.Outcome == switchlog.OutcomeDone {
+		v.LastSwitch.Notes = switchlog.Notes(m.c.Layout(), l.ID)
 	}
 	for _, folder := range m.behind() {
 		o := api.OtherVersion{Folder: folder, Version: m.behindOn(folder)}

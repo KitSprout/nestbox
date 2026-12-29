@@ -2,10 +2,12 @@ package setup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"os"
 
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/setup/servicespec"
 	"nestbox/internal/sysservice"
@@ -57,7 +59,7 @@ func (st *state) installSpec(ctx context.Context) (sysservice.Spec, error) {
 func systemServiceInPlace(ctx context.Context, st *state) (bool, error) {
 	running, err := st.cfg.Platform.Running(ctx)
 	st.wasRunning = err == nil && running
-	if !st.wasRunning {
+	if !st.wasRunning && !st.platformStarts {
 		return false, nil
 	}
 	// An install that recorded no Spec runs the step again to record it.
@@ -90,10 +92,14 @@ func runSystemService(ctx context.Context, st *state) error {
 	}
 	running, err := p.Running(ctx)
 	st.wasRunning = err == nil && running
-	if err := p.Install(ctx, spec); err != nil {
+	if st.platformStarts {
+		if err := st.placeDefinition(spec); err != nil {
+			return err
+		}
+	} else if err := p.Install(ctx, spec); err != nil {
 		return err
 	}
-	if !st.wasRunning {
+	if !st.wasRunning && !st.platformStarts {
 		// The entry is waited for, on a rerun too: only then nestbox runs again.
 		st.restarted, st.ran = true, true
 	}
@@ -112,6 +118,16 @@ func runSystemService(ctx context.Context, st *state) error {
 			continue // the boot system service is not on
 		}
 		if err := st.rec.Put(ctx, sysservice.BootFileRow(f.Path), sysservice.Hash(f.Content)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// placeDefinition writes what a package's supervisor starts nestbox by, and starts nothing.
+func (st *state) placeDefinition(spec sysservice.Spec) error {
+	for _, f := range st.cfg.Platform.Files(spec) {
+		if err := fsx.WriteFile(f.Path, f.Content, cmp.Or(f.Mode, 0o644)); err != nil {
 			return err
 		}
 	}

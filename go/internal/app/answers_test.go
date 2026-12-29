@@ -73,9 +73,9 @@ func asWritten(t *testing.T, answer []byte) string {
 // waits for a session that is not listed.
 var more = map[string][]string{"restart": {"restart-all", "restart-all-idle", "restart-all-unshown", "restart-unshown"}, "settings": {"settings-one"}, "status": {"status-unread"}}
 
-// local are the queries whose answer is not made of a reply; tests of the
+// local are the queries, and the update, whose answer is not made of a reply; tests of the
 // command line hold them to their form.
-var local = map[string]bool{"extensions available": true, "settings keys": true}
+var local = map[string]bool{"extensions available": true, "settings keys": true, "update run": true}
 
 func TestEveryQuerysAnswerIsLaidOutFromAReplyAsItsExpectedFilesSay(t *testing.T) {
 	seen := map[string]bool{}

@@ -10,6 +10,9 @@ type DeliveryWay struct {
 	Name  string // the word in the settings
 	Label string // the word in the menus
 	Doc   string // when a message comes in by it, in one sentence
+	// Asked is what it does, in a few words to the session that asks by its tool for its
+	// messages to come in by it.
+	Asked string
 	// Statement is the sentence that a change is confirmed with. {Who} and {who}
 	// are the messages in words, at a sentence's start or inside it, {session}
 	// is the session they come into and {when} the item's time.
@@ -50,6 +53,9 @@ func (c *checker) deliveryWay(w DeliveryWay) {
 	}
 	if w.Label == "" {
 		bad("no label for the menus")
+	}
+	if w.Asked == "" {
+		bad("not said to the session that asks for it what it does")
 	}
 	if !strings.HasSuffix(w.Statement, ".") || w.New != "" && !strings.HasSuffix(w.New, ".") {
 		bad("what a change is confirmed with must be a sentence")

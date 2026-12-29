@@ -20,7 +20,12 @@ const toldInEntry = "[inbox.notice]\nway = \"automatic\"\nshow_in = \"entry/1\"\
 // telling has the session e of the entry idle, and w1 of web, from which messages come.
 func telling(t *testing.T, host string) *world {
 	t.Helper()
-	w := newWorld(t, opt{settings: host})
+	return tellingOn(t, opt{settings: host})
+}
+
+func tellingOn(t *testing.T, o opt) *world {
+	t.Helper()
+	w := newWorld(t, o)
 	w.idle("e", "entry", "1", time.Hour)
 	w.idle("w1", "web", "1", 0)
 	w.h.Advance(2 * time.Minute)
@@ -247,10 +252,14 @@ func TestAnEventIsToldOfAsItOpens(t *testing.T) {
 // A clock that is set back has nothing told twice.
 func TestAClockThatIsSetBackBeginsNoSecondTurn(t *testing.T) {
 	t.Parallel()
-	w := telling(t, toldInEntry+"repeat = \"once\"\n")
+	w := tellingOn(t, opt{settings: toldInEntry + "repeat = \"once\"\n", hostClock: true})
 	w.status["e"] = "busy"
 	w.mustSend("w1", "box/notes", "one")
-	w.h.Clock.Advance(-10 * time.Minute)
+	before := w.h.Clock.Now()
+	w.h.Clock.SetBack(10 * time.Minute)
+	if at := w.h.Clock.Now(); !at.Round(0).Before(before.Round(0)) {
+		t.Fatalf("the clock was not set back: %s, then %s", before, at)
+	}
 	w.status["e"] = "idle"
 	for range 20 {
 		w.h.Advance(time.Minute)

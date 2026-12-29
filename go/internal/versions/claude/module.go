@@ -185,6 +185,7 @@ type Part struct {
 	// wanted is who waits for a version of a minimum; inTheWay, that a rollout
 	// of an earlier one was under way when the channel was checked for it.
 	wanted   *wants
+	outage   time.Time // since when the host's network is down while a version is tried; zero while it is not
 	inTheWay bool
 }
 

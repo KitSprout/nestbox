@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
 	"nestbox/internal/ipc"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/items"
 )
 
@@ -134,5 +135,26 @@ func TestASweepThatMeetsACheckRunsOnceItHasEnded(t *testing.T) {
 	e.Settle()
 	if ran != 1 {
 		t.Errorf("run %d times after the keeper's hello", ran)
+	}
+}
+
+// What a conversion could not keep is told by its own record until the next switch of
+// nestbox, also once the journal is that of a switch of Claude Code.
+func TestWhatAConversionCouldNotKeepIsToldByItsRecord(t *testing.T) {
+	t.Parallel()
+	j := journalAt(switchlog.KindConversion, switchlog.CallerUpdate, switchlog.StageStart)
+	j.End(switchlog.OutcomeDone, "", "", time.Unix(1_800_000_000, 0))
+	e := updated(t, setup{journal: j})
+	if err := switchlog.WriteRecord(e.m.c.Layout(), e.m.c.Clock(), j.ID, "1.1.0", []switchlog.Line{{What: "rules", Entry: "r", Text: "A rule names a former tool.", Tell: true}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, when := range []string{"by its own journal", "by Claude Code's"} {
+		if l := e.m.Versions().LastSwitch; l == nil || l.To != "1.1.0" || !slices.Equal(l.Notes, []string{"A rule names a former tool."}) {
+			t.Errorf("%s: %+v", when, l)
+		}
+		c := &switchlog.Journal{ID: "sw-c", Caller: switchlog.CallerAutomatic, Kind: switchlog.KindClaude, From: "2.1.1", To: "2.1.2"}
+		c.Begin(switchlog.StageServices, time.Unix(1_800_000_100, 0))
+		c.End(switchlog.OutcomeDone, "", "", time.Unix(1_800_000_200, 0))
+		e.SwitchGoesTo(c)
 	}
 }

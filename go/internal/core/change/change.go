@@ -59,8 +59,7 @@ type Warden interface {
 	Kind(name string) (decl.ChangeKind, bool)
 	// Expiry is how long a pending change waits for its confirmation now.
 	Expiry() time.Duration
-	// ReadOthers says whether the session read other sessions'
-	// text in its current turn.
+	// ReadOthers says whether the session has others' text in its current turn.
 	ReadOthers(session string) bool
 	// Address is a session's address, "" when it is not known.
 	Address(session string) string
