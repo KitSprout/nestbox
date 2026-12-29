@@ -266,3 +266,12 @@ func TestTheTerminalStillGetsTheDocumentAndTheEventList(t *testing.T) {
 	var r status.EventsReply
 	h.Decode(h.Call(coretest.Terminal(), false, status.OpEvents, status.EventsArgs{}), &r)
 }
+
+func TestAStatusThatCannotBeMadeIsAnsweredWithAnError(t *testing.T) {
+	broken := &feature{name: "broken"}
+	h, _ := start(t, coretest.Options{}, broken)
+	broken.c.Contribute(core.StatusPart(func(*statusdoc.Builder) { panic("broken") }))
+	if r := h.Call(coretest.Terminal(), true, status.OpStatus, nil); r.OK || r.Error == nil || r.Error.Code != "internal" {
+		t.Errorf("%+v", r)
+	}
+}

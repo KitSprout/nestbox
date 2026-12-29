@@ -8,6 +8,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/services"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -32,7 +33,7 @@ type world struct {
 	loginChecks   []core.LoginCheck
 	accountChecks []string // the folders whose start asked for a login read
 	restartHeld   []string // folders a restart was asked for while held
-	runLogs       []core.ServiceRunLog
+	runLogs       []services.RunLog
 }
 
 func (w *world) Name() string { return "world" }
@@ -76,8 +77,8 @@ func (w *world) Start(c core.Core) error {
 	c.On(core.OnNotify(core.NotifyRestartHeld, core.Act, func(data any) {
 		w.restartHeld = append(w.restartHeld, data.(string))
 	}))
-	c.On(core.OnNotify(core.NotifyServiceRunLog, core.Act, func(data any) {
-		w.runLogs = append(w.runLogs, data.(core.ServiceRunLog))
+	c.On(core.OnNotify(services.NotifyRunLog, core.Act, func(data any) {
+		w.runLogs = append(w.runLogs, data.(services.RunLog))
 	}))
 	c.On(core.OnNotify(core.NotifyTrustRefused, core.Act, func(data any) {
 		w.trustRefused = append(w.trustRefused, data.(string))
@@ -192,8 +193,8 @@ func (f *fixture) open(code, folder string) []events.Event {
 func minutes(n int) time.Duration { return time.Duration(n) * time.Minute }
 
 // runLogsOf lists the debug-log reports of one folder.
-func (w *world) runLogsOf(folder string) []core.ServiceRunLog {
-	var out []core.ServiceRunLog
+func (w *world) runLogsOf(folder string) []services.RunLog {
+	var out []services.RunLog
 	for _, r := range w.runLogs {
 		if r.Folder == folder {
 			out = append(out, r)

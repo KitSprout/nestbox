@@ -180,6 +180,16 @@ const (
 
 const typeOwner = "session-owner"
 
+// ParseOwner reads a line of a transcript; ok is false when it does not say whose a
+// session is.
+func ParseOwner(line []byte) (o SessionOwner, ok bool) {
+	if !bytes.Contains(line, []byte(typeOwner)) {
+		return SessionOwner{}, false
+	}
+	o, ok = ParseCountLine(line).(SessionOwner)
+	return o, ok
+}
+
 // ParseCountLine reads a line of a transcript: SessionOwner, OwnAnswer, Call or
 // UnknownAnswer; nil for any other line.
 func ParseCountLine(b []byte) any {

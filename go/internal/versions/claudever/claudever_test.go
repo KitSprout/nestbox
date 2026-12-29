@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/services"
 	"nestbox/internal/coretest"
 	"nestbox/internal/fakeclaude"
 	"nestbox/internal/ipc"
@@ -875,7 +876,7 @@ func TestThreeSilentRunsInARowOnAVersionHashItsExecutableAndRepairIt(t *testing.
 		t.Fatal(err)
 	}
 	silent := func(pid int) {
-		e.w.c.Notify(core.NotifyServiceRunLog, core.ServiceRunLog{Folder: "a", PID: pid, Silent: true})
+		e.w.c.Notify(services.NotifyRunLog, services.RunLog{Folder: "a", PID: pid, Silent: true})
 		e.Settle()
 	}
 	silent(7001)
@@ -902,7 +903,7 @@ func TestARunWithADebugLogBreaksTheRowOfSilentRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, silent := range []bool{true, true, false, true, true} {
-		e.w.c.Notify(core.NotifyServiceRunLog, core.ServiceRunLog{Folder: "a", PID: 7001 + i, Silent: silent})
+		e.w.c.Notify(services.NotifyRunLog, services.RunLog{Folder: "a", PID: 7001 + i, Silent: silent})
 		e.Settle()
 	}
 	if ev := e.EventsOf("claude_repaired"); len(ev) != 0 {

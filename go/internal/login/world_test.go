@@ -185,6 +185,7 @@ type world struct {
 	folders []string
 	under   map[string]string // the accounts that running services were started under
 	told    []core.LoginRead  // what each read of the login told
+	noExe   bool              // no launch spec names a Claude Code
 }
 
 func (w *world) Name() string         { return "world" }
@@ -202,7 +203,9 @@ func (w *world) Start(c core.Core) error {
 		return []core.SessionRecord{{ID: "session-1", Address: "box/a/1", Folder: "a"}}, nil
 	}))
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
-		d.Exe = testExe
+		if !w.noExe {
+			d.Exe = testExe
+		}
 		d.Env = append(d.Env, "CLAUDE_CONFIG_DIR=/cfg")
 	}))
 	_, _ = c.SettingsFiles().Reload()
@@ -253,12 +256,27 @@ func (f *fresh) Name() string            { return login.Name }
 func (f *fresh) Declare(d *decl.Decl)    { f.mk().Declare(d) }
 func (f *fresh) Start(c core.Core) error { f.m = f.mk(); return f.m.Start(c) }
 
+// listener is a module that starts after the login's and hears of its reads.
+type listener struct{ heard func() }
+
+func (*listener) Name() string       { return "listener" }
+func (*listener) Declare(*decl.Decl) {}
+func (l *listener) Start(c core.Core) error {
+	c.On(core.OnNotify(core.NotifyLoginRead, core.Observe, func(any) {
+		if l.heard != nil {
+			l.heard()
+		}
+	}))
+	return nil
+}
+
 type fixture struct {
 	t  *testing.T
 	h  *coretest.Harness
 	w  *world
 	cl *claude
 
+	after    listener
 	reminder string // who reminds of the login's end in nestbox's place
 }
 
@@ -269,14 +287,21 @@ var earlier = coretest.Start.Add(20 * 24 * time.Hour)
 // folders given, besides the entry.
 func newFixture(t *testing.T, folders ...string) *fixture {
 	t.Helper()
+	return newFixtureOn(t, coretest.Options{}, folders...)
+}
+
+// newFixtureOn is newFixture on a harness with the options o.
+func newFixtureOn(t *testing.T, o coretest.Options, folders ...string) *fixture {
+	t.Helper()
 	w := &world{folders: folders}
 	cl := &claude{FakeClaude: coretest.NewFakeClaude("2.1.350")}
 	f := &fixture{t: t, w: w, cl: cl}
-	h := coretest.New(t, coretest.Options{Before: func(l layout.Layout) {
+	o.Before = func(l layout.Layout) {
 		cl.creds = filepath.Join(l.ConfigDir, ".credentials.json")
 		f.writeLogin(credFile{LoggedIn: true, Method: claudecli.MethodClaudeAI, Earlier: rfc(earlier),
 			Later: rfc(earlier.Add(48 * time.Hour)), Email: "acct1", Token: "t1"})
-	}}, w, &fresh{cl: cl, by: &f.reminder})
+	}
+	h := coretest.New(t, o, w, &fresh{cl: cl, by: &f.reminder}, &f.after)
 	f.h = h
 	h.Settle()
 	return f

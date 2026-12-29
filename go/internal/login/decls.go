@@ -30,6 +30,15 @@ const (
 	//
 	//nestbox:fixed login_text_interval
 	textInterval = time.Hour
+	// freshFor: a read of the login younger than this is not asked for again by a
+	// query that goes by the account in use.
+	//
+	//nestbox:fixed login_fresh_for
+	freshFor = 10 * time.Second
+	// queryWait is how long such a query waits at most for the read.
+	//
+	//nestbox:fixed login_query_wait
+	queryWait = 2 * time.Second
 	// renewalCodeWait is how long a started renewal waits for its code.
 	//
 	//nestbox:fixed renewal_code_wait

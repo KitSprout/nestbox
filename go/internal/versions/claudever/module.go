@@ -24,6 +24,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/services"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
 	"nestbox/internal/download"
@@ -306,7 +307,7 @@ func (m *Module) Start(c core.Core) error {
 	// and every busy or service change look at the waits.
 	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) { m.tellDelays() }))
 	c.On(core.OnNotify(core.NotifySessionProcesses, core.Observe, m.processes))
-	c.On(core.OnNotify(core.NotifyServiceRunLog, core.Observe, m.runLogged))
+	c.On(core.OnNotify(services.NotifyRunLog, core.Observe, m.runLogged))
 	advance := func(facts.Change) { m.advance() }
 	for _, f := range []facts.ServiceFact{facts.FactOnline, facts.FactBusy} {
 		c.On(core.OnService(f, decl.RunsClaudeCode, core.Act, advance))
