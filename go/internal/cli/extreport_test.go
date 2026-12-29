@@ -32,6 +32,8 @@ func (w *reportWarden) Call(req api.Request) (api.Response, error) {
 		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
 	}
 	switch req.Op {
+	case extension.OpServiceStop:
+		return api.Reply(struct{}{})
 	case extension.OpChanged:
 		var a extension.ChangedArgs
 		_ = req.DecodeArgs(&a)

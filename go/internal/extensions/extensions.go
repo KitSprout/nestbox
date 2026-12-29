@@ -1,21 +1,19 @@
 // Package extensions is the feature module of nestbox's extensions: programs
 // of their own that add commands. It declares the commands that manage them,
-// which the command line runs itself without the warden, and tells the tool
-// process which folder's session calls. What an extension is and how it runs
-// is in the foundation package extension.
+// which the command line runs itself, says what is installed, and gives whoever
+// starts a command of an extension its run, or the reason why there is none. What an
+// extension is and how it runs is in the foundation package extension.
 package extensions
 
 import (
 	"fmt"
 
 	"nestbox/internal/core"
-	"nestbox/internal/core/installed"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/manifest/envelope"
-	"nestbox/internal/store"
 	"nestbox/internal/textfmt"
 )
 
@@ -42,14 +40,14 @@ func (*Module) Declare(d *decl.Decl) {
 	d.ItemKind(envelope.KindMessage, envelope.KindReply, envelope.KindState, envelope.KindEvent)
 	d.ProtocolError(envelope.ErrBadArguments, envelope.ErrUnknownOperation, envelope.ErrNotAllowed, envelope.ErrNotFound, envelope.ErrTargetUnknown,
 		envelope.ErrTargetAmbiguous, envelope.ErrTooLarge, envelope.ErrTooMany, envelope.ErrFull, envelope.ErrInternal)
-	d.Op(decl.Op{Name: extension.OpCaller, Kind: decl.ToolCall, Args: extension.CallerArgs{}, Reply: extension.CallerReply{},
-		Doc: "Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action."},
+	d.Op(decl.Op{Name: extension.OpRun, Kind: decl.ToolCall, AnyCommand: true, Args: extension.RunArgs{}, Reply: extension.RunReply{},
+		Doc: "Give the tool process, or the command line, the run of an extension's command, which it then starts: refused where the caller may not run it, or the extension cannot be used."},
 		decl.Op{Name: extension.OpList, Kind: decl.Query, Args: extension.ListArgs{}, Reply: extension.Listing{},
 			Doc: "List the installed extensions as their folders and records say now, with what the user chose for each and how each stands."},
 		decl.Op{Name: extension.OpToolsList, Kind: decl.ToolCall, Args: extension.ToolsListArgs{}, Reply: extension.ToolsListReply{},
 			Doc: "Give the tool process the list of tools its session is offered; with the mark of the list it has, once the list is another."},
 		decl.Op{Name: extension.OpServiceStop, Kind: decl.Action, Args: extension.ServiceArgs{}, Reply: struct{}{},
-			Doc: "Stop an extension's background service and answer once it has ended, before an update copies or swaps its data; the update's end starts it again."},
+			Doc: "Run none of an extension's commands and stop its background service, and answer once that has ended, before an update copies or swaps its data; the update's end starts it again."},
 		decl.Op{Name: extension.OpServiceLines, Kind: decl.Query, Args: extension.ServiceArgs{}, Reply: extension.ServiceLines{},
 			Doc: "Answer the last lines an extension's background service printed: those of the run under way, or of the last one that ended by itself."})
 	d.Command(decl.Command{Name: "extensions", Brief: "list the installed extensions",
@@ -161,8 +159,8 @@ func (m *Module) Answer(c core.Core) {
 	c.Contribute(core.ExtensionReader(m.book))
 }
 
-// Start serves the tool process's question who its session is, and runs the
-// extensions' background services under the keeper.
+// Start serves the questions about the extensions and the runs of their commands, and
+// runs their background services under the keeper.
 func (m *Module) Start(c core.Core) error {
 	b := m.book
 	c.Handle(extension.OpList, func(call *core.Call) {
@@ -180,30 +178,7 @@ func (m *Module) Start(c core.Core) error {
 			call.Reply(extension.Listing{Rows: append([]extension.Listed{}, rows...)})
 		})
 	})
-	newServices(c, b)
 	newToolLists(c, b)
-	c.Handle(extension.OpCaller, func(call *core.Call) {
-		var a extension.CallerArgs
-		if err := call.Args(&a); err != nil {
-			call.FailErr(err)
-			return
-		}
-		call.Later()
-		b.Fresh(a.Extension, func() {
-			folder, _ := call.Place()
-			r := extension.CallerReply{Folder: folder}
-			if x := b.of(a.Extension); x != nil {
-				r.Allowed = x.Record.Allowed[a.Command].In(folder)
-			}
-			_ = c.Tx(func(tx *store.Tx) error {
-				r.Session = core.SessionAddresses(c, tx)[call.Caller.Session]
-				return nil
-			})
-			if call.Caller.Session != "" {
-				c.Notify(installed.NotifyCalled, installed.Called{Extension: a.Extension, Session: call.Caller.Session})
-			}
-			call.Reply(r)
-		})
-	})
+	newRuns(c, b, newServices(c, b))
 	return nil
 }

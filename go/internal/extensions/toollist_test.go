@@ -33,7 +33,8 @@ func (w *world) addActs(allowed extension.Allowed) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(extdir.Head("acts", "1.0.0", "b")+`, "commands": [
 		{"name": "look", "kind": "query", "brief": "look", "run": ["sh", "-c", "true"]},
-		{"name": "do", "kind": "action", "brief": "do", "run": ["sh", "-c", "true"]}]}`), 0o600); err != nil {
+		{"name": "do", "kind": "action", "brief": "do", "run": ["sh", "-c", "true"]},
+		{"name": "log in", "kind": "change", "brief": "log in", "run": ["sh"]}]}`), 0o600); err != nil {
 		w.t.Fatal(err)
 	}
 	if err := extension.Save(w.Layout, "acts", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir},
@@ -125,7 +126,7 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 		t.Errorf("%d answers of docs are timed, want the one given at once", timed)
 	}
 	// Outside every listed folder there are queries alone.
-	hand := coretest.HandHookOf("pid:63", "")
+	hand := coretest.HandHookOf("pid:62", "")
 	hand.PID = os.Getpid()
 	if n := listedNames(read("by hand", ask(hand, ""))); slices.Contains(n, "ext_acts_do") || !slices.Contains(n, "ext_acts_look") {
 		t.Errorf("by hand: %v", n)

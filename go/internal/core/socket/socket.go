@@ -57,6 +57,11 @@ type Caller struct {
 	// runs, that service's folder and the session. They say who asks and give
 	// the command no right: its class stays other.
 	RunFolder, RunSession string
+	// RunHand names, for a command that a session opened by hand runs, that session
+	// as Session does for its tool process. RunUnknown says that the warden does not
+	// know yet whether a service is above it.
+	RunHand    string
+	RunUnknown bool
 }
 
 // String names the caller for logs and records.
@@ -126,8 +131,11 @@ func Classify(chain []proc.Info, uid int, data string, held Held, holder func(pi
 	}
 	for _, a := range chain[1:] {
 		if proc.MayBeClaude(a, uid) {
-			if f, session, why := underService(chain, uid, len(chain), held, holder); why == "" {
+			f, session, why := underService(chain, uid, len(chain), held, holder)
+			if why == "" {
 				c.RunFolder, c.RunSession = f, session
+			} else {
+				c.RunHand, c.RunUnknown = nearestSession(chain, uid), why == WhyServicesUnknown
 			}
 			return c
 		}
@@ -184,10 +192,7 @@ func underService(chain []proc.Info, uid, limit int, held Held, holder func(pid 
 		if !proc.IsClaude(p) {
 			continue
 		}
-		id := proc.BackendID(p.Args)
-		if id == "" {
-			id = "pid:" + strconv.Itoa(p.PID)
-		}
+		id := sessionID(p)
 		if hand == "" {
 			hand = id
 		}
@@ -208,6 +213,25 @@ func underService(chain []proc.Info, uid, limit int, held Held, holder func(pid 
 		}
 	}
 	return "", hand, whyNoService
+}
+
+// nearestSession is the first Claude Code session above a command, "" when not every
+// process up to it runs as uid.
+func nearestSession(chain []proc.Info, uid int) string {
+	for i := 1; i < len(chain) && chain[i].UID == uid && chain[i-1].PPID == chain[i].PID; i++ {
+		if proc.IsClaude(chain[i]) {
+			return sessionID(chain[i])
+		}
+	}
+	return ""
+}
+
+// sessionID is how the session of a Claude Code process is named.
+func sessionID(p proc.Info) string {
+	if id := proc.BackendID(p.Args); id != "" {
+		return id
+	}
+	return "pid:" + strconv.Itoa(p.PID)
 }
 
 // whyNoService: a would-be hook or tool process with no service the warden
@@ -236,6 +260,7 @@ func Identify(p proc.Proc, pid, uid int, data string, held Held, holder func(pid
 	if c.Why == whyNoService && ready != nil && !ready() {
 		c.Why = WhyServicesUnknown
 	}
+	c.RunUnknown = c.RunUnknown || c.RunHand != "" && ready != nil && !ready()
 	return c
 }
 

@@ -133,8 +133,51 @@ func TestACommandOfASessionNamesTheSessionAndIsNothingMore(t *testing.T) {
 		if got.RunFolder != want[0] || got.RunSession != want[1] {
 			t.Errorf("pid %d: %+v", pid, got)
 		}
+		if hand := map[int]string{66: "pid:62"}[pid]; got.RunHand != hand || got.RunUnknown {
+			t.Errorf("pid %d: the session opened by hand: %+v", pid, got)
+		}
 		if want[0] != "" && (got.Class != decl.Other || got.Folder != "" || got.Session != "" || got.Hand) {
 			t.Errorf("pid %d is taken for more than a command: %+v", pid, got)
+		}
+	}
+}
+
+// Below a service that the warden does not know yet, a command's session is not taken
+// for one opened by hand.
+func TestACommandBelowAServiceNotKnownYetSaysSo(t *testing.T) {
+	const uid = 501
+	m := procs(uid)
+	m[70] = proc.Info{PID: 70, PPID: 10, UID: uid, Exe: "/c/claude", Args: []string{"claude", "remote-control"}, Start: t0}
+	m[71] = proc.Info{PID: 71, PPID: 70, UID: uid, Exe: "/c/claude", Args: []string{"claude", "--session-id", "cse_02"}}
+	m[72] = proc.Info{PID: 72, PPID: 71, UID: uid, Exe: "/bin/zsh", Args: []string{"zsh"}}
+	m[73] = proc.Info{PID: 73, PPID: 72, UID: uid, Exe: "/usr/local/bin/nestbox", Args: []string{"nestbox", "notes", "add"}}
+	if got := Classify(chain(m, 73), uid, data, held, keeper); !got.RunUnknown || got.RunFolder != "" || got.Class != decl.Other {
+		t.Errorf("%+v", got)
+	}
+}
+
+// table is a process table of the processes m.
+type table map[int]proc.Info
+
+func (m table) Get(pid int) (proc.Info, error) {
+	if p, ok := m[pid]; ok {
+		return p, nil
+	}
+	return proc.Info{}, proc.ErrNotFound
+}
+func (table) List() ([]proc.Info, error)          { return nil, nil }
+func (table) Signal(int, syscall.Signal) error    { return nil }
+func (table) KillGroup(int, syscall.Signal) error { return nil }
+
+// Until the keeper said which services it holds, no command's session is taken for one
+// opened by hand either.
+func TestACommandBeforeTheServicesAreKnownSaysSo(t *testing.T) {
+	const uid = 501
+	m := procs(uid)
+	m[66] = proc.Info{PID: 66, PPID: 62, UID: uid, Exe: "/usr/local/bin/nestbox", Args: []string{"nestbox", "notes", "add"}}
+	for ready, want := range map[bool]bool{true: false, false: true} {
+		if got := Identify(table(m), 66, uid, data, nil, nil, func() bool { return ready }); got.RunHand != "pid:62" || got.RunUnknown != want {
+			t.Errorf("ready %v: %+v", ready, got)
 		}
 	}
 }

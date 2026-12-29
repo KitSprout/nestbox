@@ -3,6 +3,7 @@ package integration
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -97,6 +98,19 @@ func TestAnExtensionsActionRunsOnlyInTheFoldersTheUserNamed(t *testing.T) {
 	}
 	if r := m.command("notes", "list", "-q"); r.code != 0 || r.stdout != "venue\n" {
 		t.Errorf("a command of the extension: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	// A session that the user opened by hand, in no listed folder: its commands ask, and do not act.
+	inHand := func(line string) (string, int) {
+		cmd := exec.Command("/bin/sh", "-c", line+"; exit $?") // more than one command, so that the shell stays
+		cmd.Args[0], cmd.Env, cmd.Dir = "claude", append(m.p.env(m.home), "NB="+m.p.executable()), m.home
+		out, _ := cmd.CombinedOutput()
+		return string(out), cmd.ProcessState.ExitCode()
+	}
+	if out, code := inHand(`"$NB" notes list -q`); code != 0 || out != "venue\n" {
+		t.Errorf("a query of a session opened by hand: exit %d\n%s", code, out)
+	}
+	if out, code := inHand(`"$NB" notes add x --title y`); code != api.ExitNotAllowed || !strings.Contains(out, "opened outside the folders nestbox lists") {
+		t.Errorf("an action of a session opened by hand: exit %d\n%s", code, out)
 	}
 	m.stopSystemService()
 

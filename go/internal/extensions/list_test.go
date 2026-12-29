@@ -155,10 +155,8 @@ func TestAnExtensionChangedByHandIsSeenWithoutANotice(t *testing.T) {
 		t.Errorf("tools after it was ticked: %q", got)
 	}
 	save(t, w.Layout, "notes", extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}})
-	var who extension.CallerReply
-	w.Decode(w.Call(coretest.ToolOf("web", "a"), false, extension.OpCaller, extension.CallerArgs{Extension: "notes", Command: "add"}), &who)
-	if who.Allowed || who.Folder != "web" {
-		t.Errorf("a call after the tick was taken: %+v", who)
+	if r := w.Call(coretest.ToolOf("web", "a"), false, extension.OpRun, extension.RunArgs{Extension: "notes", Command: "add"}); r.OK || r.Error.Code != "not_allowed" {
+		t.Errorf("a call after the tick was taken: %+v", r)
 	}
 	if err := extension.Remove(w.Layout, "notes"); err != nil {
 		t.Fatal(err)

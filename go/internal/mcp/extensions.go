@@ -12,11 +12,9 @@ import (
 	"nestbox/internal/manifest"
 )
 
-// Reason codes of an extension's tool call, for the trace.
-const (
-	codeExtensionFailed = "extension_failed"
-	codeExtensionBroken = "extension_unusable"
-)
+// codeExtensionFailed is the reason code of an extension's program that failed, for
+// the trace.
+const codeExtensionFailed = extension.CodeFailed
 
 // begin gives an extension's call a context of its own, which ends when
 // Claude Code cancels the call or the session ends.
@@ -62,67 +60,37 @@ func (s *server) endAll() {
 	}
 }
 
-// commandOf is the installed extension and its command that a tool stands for, by
-// the tool's name: an extension's has no underscore.
-func (s *server) commandOf(tool string) (x *extension.Installed, command string, ok bool) {
-	name, _, _ := strings.Cut(strings.TrimPrefix(tool, manifest.ToolPrefix), "_")
-	x, err := extension.Open(s.env.Layout, manifest.ThisHost(s.env.Version), name)
-	if err != nil {
-		return nil, "", false
-	}
-	for _, t := range x.Tools() {
-		if t.Name == tool {
-			return x, t.Command, true
-		}
-	}
-	return nil, "", false
+// commandOf is the extension and its command that a tool stands for, by the tool's
+// name: an extension's has no underscore, and a command's words have none either.
+func commandOf(tool string) (name, command string) {
+	name, command, _ = strings.Cut(strings.TrimPrefix(tool, manifest.ToolPrefix), "_")
+	return name, strings.ReplaceAll(command, "_", " ")
 }
 
 // callExtension runs the extension's command a tool stands for and answers
-// as its --json does. The warden says whose session it is, and whether the user let
-// its folder run an action; while it does not answer nothing is run.
+// as its --json does. The warden says whether the session may run it and what is
+// run; while it does not answer nothing is.
 func (s *server) callExtension(ctx context.Context, cid, tool string, args json.RawMessage) result {
-	x, command, ok := s.commandOf(tool)
-	if !ok {
-		return failed(api.CodeNotFound, fmt.Sprintf("There is no tool %q: the extension it belonged to was removed or changed.", tool))
-	}
-	name := fmt.Sprintf("'nestbox %s %s'", x.Name, command)
-	if x.Problem != "" {
-		text := fmt.Sprintf("%s cannot be used: %s", x.Name, x.Problem)
-		if x.Fix != "" {
-			text += "; " + x.Fix + " in a terminal on the host"
-		}
-		return failed(codeExtensionBroken, text+".")
-	}
-	c, _ := x.Manifest.Command(command)
+	x, command := commandOf(tool)
+	name := fmt.Sprintf("'nestbox %s %s'", x, command)
 	dir, _ := os.Getwd()
-	flags, words, err := c.FromJSON(args)
-	var values manifest.Values
-	if err == nil {
-		at := manifest.Places{Dir: dir, Home: s.env.Layout.Home, Now: s.env.Clock.Now()}
-		if _, ok := flags["folder"]; ok && s.env.Folders != nil {
-			at.Folders = append([]string{}, s.env.Folders()...)
-		}
-		values, err = c.Bind(flags, words, at)
-	}
-	if err != nil {
-		return failed(api.CodeBadArgs, fmt.Sprintf("%s: %v.", name, err))
-	}
-
-	var who extension.CallerReply
-	if asked := s.relay.ask(ctx, extension.OpCaller, cid, extension.CallerArgs{Extension: x.Name, Command: c.Name}, &who); asked.isError {
+	environ := os.Environ()
+	var run extension.RunReply
+	asked := s.relay.ask(ctx, extension.OpRun, cid, extension.RunArgs{Extension: x, Command: command, Input: args}.From(dir, environ, s.env.Clock.Now(), nil), &run)
+	switch {
+	case asked.code == api.CodeNotFound:
+		return failed(api.CodeNotFound, fmt.Sprintf("There is no tool %q: the extension it belonged to was removed or changed.", tool))
+	case asked.isError:
 		return asked
 	}
-	if c.Kind != manifest.Query && !who.Allowed {
-		return failed(api.CodeNotAllowed, extension.NotAllowed(x.Name, c.Name)+".")
-	}
-	res, err := extension.Run{Ext: x, Command: c, Values: values, Caller: extension.BySession, Folder: who.Folder, Session: who.Session,
-		Dir: dir, Environ: os.Environ(), Apart: true, Timeout: c.Limit(), Clock: s.env.Clock}.Do(ctx)
+	do := run.Start(environ)
+	do.Apart, do.Clock = true, s.env.Clock
+	res, err := do.Do(ctx)
 	switch {
 	case err != nil:
 		return failed(codeExtensionFailed, fmt.Sprintf("%s failed: %v.", name, err))
 	case res.TimedOut:
-		return failed(codeExtensionFailed, fmt.Sprintf("%s did not end within %s and was stopped.", name, c.Limit()))
+		return failed(codeExtensionFailed, fmt.Sprintf("%s did not end within %s and was stopped.", name, do.Timeout))
 	case res.Stopped:
 		return failed(codeExtensionFailed, name+" was stopped.")
 	case res.Code != 0:
@@ -132,7 +100,7 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 		}
 		return failed(codeExtensionFailed, why)
 	}
-	answer, err := c.Answer(res.Stdout)
+	answer, err := manifest.Command{Output: run.Rows()}.Answer(res.Stdout)
 	if err != nil {
 		return failed(codeExtensionFailed, fmt.Sprintf("%s printed what its extension does not declare: %v.", name, err))
 	}

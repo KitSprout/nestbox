@@ -43,6 +43,32 @@ hang) echo $$ >"$NESTBOX_EXT_DATA/up"; exec sleep 60 ;;
 esac
 `
 
+// orders is a warden that gives the run of a demo command as the real one does, to a
+// session of web that the user lets run its actions while allowed says so.
+func orders(t *testing.T, lay layout.Layout, allowed func() bool) func(api.Request) (api.Response, bool) {
+	return func(req api.Request) (api.Response, bool) {
+		var a extension.RunArgs
+		if err := req.DecodeArgs(&a); err != nil || req.Op != extension.OpRun {
+			t.Errorf("asked for %s: %v", req.Op, err)
+		}
+		h := manifest.ThisHost("0.3.0")
+		x, err := extension.Open(lay, h, a.Extension)
+		if err != nil {
+			return api.Fail(extension.Gone(a.Extension, a.Command)), true
+		}
+		if x.Record.Allowed = nil; allowed() {
+			x.Record.Allowed = map[string]extension.Allowed{"issue add": {All: true}}
+		}
+		r, refused := x.Order(a, extension.RunCaller{Session: true, Tool: true, Folder: "web", Address: "studio/web/2"}, h, t0, nil)
+		if refused != nil {
+			return api.Fail(refused), true
+		}
+		return ok(t, r), true
+	}
+}
+
+func never() bool { return false }
+
 func addDemo(t *testing.T, lay layout.Layout) {
 	t.Helper()
 	dir := filepath.Join(lay.Home, "demo")
@@ -239,8 +265,9 @@ func listWarden(t *testing.T, lay layout.Layout, list func(mark string) extensio
 
 func TestAToolOfAnExtensionThatWasRemovedSaysSo(t *testing.T) {
 	lay := toolLayout(t)
+	fakeWarden(t, lay, orders(t, lay, never))
 	k := startTalk(t, lay, clocktest.New(t0))
-	if text, isError := k.call("ext_demo_list", `{}`); !isError || !strings.Contains(text, "was removed or changed") {
+	if text, isError := k.call("ext_demo_list", `{}`); !isError || !strings.Contains(text, `no tool "ext_demo_list": the extension it belonged to was removed or changed`) {
 		t.Errorf("a removed tool: %s", text)
 	}
 }
@@ -258,9 +285,7 @@ func TestAnActionRunsOnlyWhereTheUserLetIt(t *testing.T) {
 		}
 	}
 	allowed := false
-	got := fakeWarden(t, lay, func(api.Request) (api.Response, bool) {
-		return ok(t, extension.CallerReply{Allowed: allowed, Folder: "web", Session: "studio/web/2"}), true
-	})
+	got := fakeWarden(t, lay, orders(t, lay, func() bool { return allowed }))
 	if text, isError := k.call("ext_demo_issue_add", `{"n": 1}`); !isError ||
 		text != "'nestbox demo issue add' is not allowed for Claude here; run 'nestbox extensions set demo' in a terminal to allow it." {
 		t.Errorf("an action not allowed: %s", text)
@@ -273,7 +298,7 @@ func TestAnActionRunsOnlyWhereTheUserLetIt(t *testing.T) {
 		text != `{"schema":1,"text":"session of web, studio/web/2: 15 a b --x\n"}` {
 		t.Errorf("an action allowed: %s", text)
 	}
-	if reqs := got(); len(reqs) != 3 || reqs[0].Op != extension.OpCaller || string(reqs[0].Args) != `{"extension":"demo","command":"issue add"}` {
+	if reqs := got(); len(reqs) != 3 || !strings.HasPrefix(string(reqs[0].Args), `{"extension":"demo","command":"issue add","input":{"n":1},"dir":"/`) {
 		t.Errorf("the warden was asked %+v", reqs)
 	}
 	for args, want := range map[string]string{`{"n": 9}`: "nine is too many", `{}`: "missing <n>", `{"n": "x"}`: "not a number",
@@ -282,8 +307,10 @@ func TestAnActionRunsOnlyWhereTheUserLetIt(t *testing.T) {
 			t.Errorf("%s: %s", args, text)
 		}
 	}
-	if text, isError := k.call("ext_demo_log_in", `{}`); !isError || !strings.Contains(text, "no tool") {
-		t.Errorf("a change as a tool: %s", text)
+	for _, tool := range []string{"ext_demo_log_in", "ext_demo_watch", "ext_demo_nope", "ext_demo", "ext_"} { // a change, one that is turned off, and none
+		if text, isError := k.call(tool, `{}`); !isError || !strings.Contains(text, "no tool") {
+			t.Errorf("%s as a tool: %s", tool, text)
+		}
 	}
 }
 
@@ -292,7 +319,7 @@ func TestAnActionRunsOnlyWhereTheUserLetIt(t *testing.T) {
 func TestACancelledCallEndsItsProgram(t *testing.T) {
 	lay := toolLayout(t)
 	addDemo(t, lay)
-	fakeWarden(t, lay, func(api.Request) (api.Response, bool) { return ok(t, extension.CallerReply{Folder: "web"}), true })
+	fakeWarden(t, lay, orders(t, lay, never))
 	k := startTalk(t, lay, clock.Real())
 	k.say(callLine(5, "ext_demo_hang", `{}`))
 	up := filepath.Join(lay.ExtensionData("demo"), "up")
@@ -327,7 +354,7 @@ func TestACancelledCallEndsItsProgram(t *testing.T) {
 func TestAServerEndedByASignalEndsTheProgramsItRuns(t *testing.T) {
 	lay := toolLayout(t)
 	addDemo(t, lay)
-	fakeWarden(t, lay, func(api.Request) (api.Response, bool) { return ok(t, extension.CallerReply{Folder: "web"}), true })
+	fakeWarden(t, lay, orders(t, lay, never))
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	go io.Copy(io.Discard, outR)

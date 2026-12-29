@@ -38,7 +38,12 @@ func (w *world) Name() string         { return "world" }
 func (w *world) Declare(d *decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
-	c.Contribute(core.HandPlacer(func(session string) (string, string, bool) { return w.hand, session, false }))
+	c.Contribute(core.HandPlacer(func(session string) (string, string, bool) {
+		if session != "pid:62" { // the one session opened by hand
+			return "", session, false
+		}
+		return w.hand, session, false
+	}))
 	if w.plugin != "" {
 		w.environ()
 	}
