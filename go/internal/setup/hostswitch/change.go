@@ -1,4 +1,7 @@
-package setup
+// Package hostswitch changes the version of nestbox that is in place on a host, for an
+// install: it checks the host, fetches what is needed, hands the switch to the keeper or
+// drives it, follows it to its end, and settles one that was cut off.
+package hostswitch
 
 import (
 	"cmp"
@@ -16,6 +19,7 @@ import (
 	"nestbox/internal/claudecli"
 	"nestbox/internal/download"
 	"nestbox/internal/fsx"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/ctrlc"
 	"nestbox/internal/setup/handtools"
 	"nestbox/internal/setup/outcome"
@@ -29,7 +33,7 @@ import (
 
 // Change is what an install or an uninstall shares with the change of version within it.
 type Change struct {
-	Cfg   Config
+	Cfg   config.Config
 	Lines *prompt.Lines
 	Out   io.Writer
 	Warn  io.Writer
@@ -44,7 +48,7 @@ type Change struct {
 	goingOn       atomic.Bool
 
 	// removal are the options of an uninstall, nil for anything else.
-	Removal  *UninstallOptions
+	Removal  *config.UninstallOptions
 	saidWait bool      // the wait for a switch was said
 	untaken  time.Time // when a switch that nobody drove was seen first
 	// target is the release that this install fetched; nil for the running program,
@@ -57,7 +61,7 @@ type Change struct {
 	keepClaude func()
 	Program0   string
 	// Forms0 are the forms of the stored data for the running program.
-	Forms0 func(ctx context.Context) (DataForms, error)
+	Forms0 func(ctx context.Context) (config.DataForms, error)
 	// back is the way that this install goes back to an earlier version, nil for none;
 	// agreed is what the user said yes to for it.
 	back, agreed *goingBack
@@ -146,10 +150,10 @@ func (st *Change) RestartApart(ctx context.Context) error {
 	return nil
 }
 
-// claudeRecord is the value of the claude step's row: the version install
+// ClaudeRecord is the value of the claude step's row: the version install
 // verified and the executable's SHA-256 the signed manifest lists. Until the
 // version manager exists this is the one Claude Code version nestbox runs.
-type claudeRecord struct {
+type ClaudeRecord struct {
 	Version string `json:"version"`
 	Exe     string `json:"exe"`
 	SHA256  string `json:"sha256"`
@@ -209,13 +213,13 @@ func (st *Change) NewestClaude(ctx context.Context) (c channelClaude, err error)
 // PlaceClaude downloads the version by its signed manifest m and verifies the executable
 // in the background way. then, when not nil, runs before the install lock goes.
 // placed says that the executable came.
-func (st *Change) PlaceClaude(ctx context.Context, c channelClaude, m download.Manifest, then func(claudeRecord) error) (r claudeRecord, placed bool, err error) {
+func (st *Change) PlaceClaude(ctx context.Context, c channelClaude, m download.Manifest, then func(ClaudeRecord) error) (r ClaudeRecord, placed bool, err error) {
 	release, err := st.lockClaude(ctx) // which says what it waits for; the download takes it anew
 	if err != nil {
 		return r, false, fmt.Errorf("downloading Claude Code %s: %w", c.Version, err)
 	}
 	release()
-	if !fileExists(st.Cfg.Layout.ClaudeExe(c.Version)) {
+	if !FileExists(st.Cfg.Layout.ClaudeExe(c.Version)) {
 		fmt.Fprintf(st.Warn, "Downloading Claude Code %s...\n", c.Version)
 	}
 	_, err = st.Cfg.Dist.InstallThen(ctx, m, func(inst download.Installed) error {
@@ -227,7 +231,7 @@ func (st *Change) PlaceClaude(ctx context.Context, c channelClaude, m download.M
 		if err := claudecheck.Usable(ctx, cl, inst.Exe, c.want, st.Cfg.Needs); err != nil {
 			return err
 		}
-		r = claudeRecord{Version: c.want.String(), Exe: inst.Exe, SHA256: inst.SHA256, Channel: c.channel}
+		r = ClaudeRecord{Version: c.want.String(), Exe: inst.Exe, SHA256: inst.SHA256, Channel: c.channel}
 		if then == nil {
 			return nil
 		}
@@ -249,7 +253,7 @@ func (st *Change) Tilde(p string) string {
 	return p
 }
 
-func fileExists(path string) bool {
+func FileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
@@ -280,5 +284,5 @@ func (st *Change) HandPlugin() ccsettings.HandPlugin {
 	return hand
 }
 
-// stepCopy is the name of the first step, as recorded: an install got that far.
-const stepCopy = "copy"
+// StepCopy is the name of the first step, as recorded: an install got that far.
+const StepCopy = "copy"

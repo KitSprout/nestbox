@@ -1,4 +1,4 @@
-package setup
+package hostswitch
 
 import (
 	"cmp"
@@ -69,7 +69,7 @@ func (st *Change) putOver(ctx context.Context, j *switchlog.Journal) error {
 	if err := st.stillWaits(); err != nil {
 		return err
 	}
-	if !fileExists(st.Cfg.Layout.NestboxExe(j.To)) {
+	if !FileExists(st.Cfg.Layout.NestboxExe(j.To)) {
 		if err := st.Program().Place(); err != nil {
 			return err
 		}

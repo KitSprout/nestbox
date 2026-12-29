@@ -1,4 +1,4 @@
-package setup
+package hostswitch
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"nestbox/internal/placing"
 	"nestbox/internal/releases"
 	"nestbox/internal/releases/choice"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/switchlog"
 )
@@ -24,8 +25,8 @@ import (
 // program's own install, which takes the place of this process: all of it where nothing
 // was in place or that very version was, the other steps after a switch.
 
-// afterSince is the first version whose install takes up what the one before it did.
-const afterSince = "0.5.0"
+// AfterSince is the first version whose install takes up what the one before it did.
+const AfterSince = "0.5.0"
 
 // errAimed: the version in place is another one than the release was chosen for.
 var errAimed = errors.New("another version of nestbox was put in place meanwhile")
@@ -33,7 +34,7 @@ var errAimed = errors.New("another version of nestbox was put in place meanwhile
 // Codes of a release that cannot be installed, beside those by which a release is refused.
 const (
 	codePlatform    = "platform"
-	codeFetchFailed = "fetch_failed"
+	CodeFetchFailed = "fetch_failed"
 )
 
 // published is the release that this install brings, once it is chosen.
@@ -76,7 +77,7 @@ func (st *Change) Aim(ctx context.Context) error {
 	if inPlace != at.Version && releases.ValidVersion(want) && releases.Compare(want, inPlace) <= 0 {
 		inPlace = "" // the data is of that version already, or of a later one
 	}
-	if forms, err := st.forms0From(ctx); err == nil && forms.State == DataTooNew && forms.By == "" {
+	if forms, err := st.forms0From(ctx); err == nil && forms.State == config.DataTooNew && forms.By == "" {
 		inPlace = "" // nor is it known whose data it is
 	}
 	switch {
@@ -99,8 +100,8 @@ func (st *Change) Aim(ctx context.Context) error {
 		return st.orCancelled(ctx, err)
 	}
 	set.info = *set.fetch[len(set.fetch)-1].Info
-	st.Cfg.Forms = func(ctx context.Context) (DataForms, error) { return st.Cfg.FormsFor(ctx, set.info.Reads) }
-	if forms, err := st.Cfg.Forms(ctx); err == nil && !back && at.Version != want && !st.unsettled() && forms.State == DataTooNew {
+	st.Cfg.Forms = func(ctx context.Context) (config.DataForms, error) { return st.Cfg.FormsFor(ctx, set.info.Reads) }
+	if forms, err := st.Cfg.Forms(ctx); err == nil && !back && at.Version != want && !st.unsettled() && forms.State == config.DataTooNew {
 		st.Target = set // of which the ways out tell
 		return st.RefuseNewer(forms)
 	}
@@ -155,16 +156,16 @@ func (st *Change) After() {
 // data alone, but for a database that a later version wrote and that came under this one.
 func (st *Change) dataOf(ctx context.Context, inPlace string) string {
 	forms, err := st.forms0From(ctx)
-	if err == nil && forms.State == DataTooNew && otherVersion(forms.By, inPlace) && releases.Compare(forms.By, inPlace) > 0 {
+	if err == nil && forms.State == config.DataTooNew && otherVersion(forms.By, inPlace) && releases.Compare(forms.By, inPlace) > 0 {
 		return forms.By
 	}
 	return inPlace
 }
 
 // forms0From is the look of the running program at the data that no switch may put back.
-func (st *Change) forms0From(ctx context.Context) (DataForms, error) {
+func (st *Change) forms0From(ctx context.Context) (config.DataForms, error) {
 	if st.Forms0 == nil || st.unsettled() {
-		return DataForms{}, nil
+		return config.DataForms{}, nil
 	}
 	return st.Forms0(ctx)
 }
@@ -191,13 +192,13 @@ func (st *Change) find(ctx context.Context, t *published, inPlace string) error 
 	w := out.Waiting
 	switch {
 	case err != nil:
-		return st.refusal(switchlog.StageFetch, codeFetchFailed, fmt.Errorf("the releases could not be read: %w", err))
+		return st.refusal(switchlog.StageFetch, CodeFetchFailed, fmt.Errorf("the releases could not be read: %w", err))
 	case out.Gone, out.Refused != nil && out.Refused.Reason == releases.RefusedNoSuchVersion, w == nil && out.Refused == nil:
 		return st.noSuchVersion(ctx, t.host.Src)
 	case out.Refused != nil:
 		return st.refusal(switchlog.StageFetch, out.Refused.Reason, out.Refused)
 	case w.Code == choice.DataTooOld:
-		return st.refusal(switchlog.StageCheck, codeDataTooOld, fmt.Errorf("it does not convert the data of nestbox %s; install nestbox %s first: %s",
+		return st.refusal(switchlog.StageCheck, CodeDataTooOld, fmt.Errorf("it does not convert the data of nestbox %s; install nestbox %s first: %s",
 			inPlace, w.First, t.host.Src.Page(w.First)))
 	case w.Code != "":
 		return st.refusal(switchlog.StageCheck, w.Code, fmt.Errorf("the data goes to it by way of a release that was refused (%s); "+
@@ -237,7 +238,7 @@ func (st *Change) room(ctx context.Context, t *published) error {
 		}
 	}
 	forms, err := st.Cfg.Forms(ctx)
-	if err == nil && (forms.State == DataOlder || len(t.byWay) > 0) {
+	if err == nil && (forms.State == config.DataOlder || len(t.byWay) > 0) {
 		return st.checkSpace(ctx, need)
 	}
 	return st.freeFor(need)
@@ -279,7 +280,7 @@ func (st *Change) notFetched(c releases.Contents, err error) error {
 	case errors.Is(err, syscall.ENOSPC):
 		return st.refusal(switchlog.StageFetch, switchlog.CodeNoSpace, err)
 	}
-	return st.refusal(switchlog.StageFetch, codeFetchFailed, fmt.Errorf("nestbox %s could not be fetched: %w", c.Version, err))
+	return st.refusal(switchlog.StageFetch, CodeFetchFailed, fmt.Errorf("nestbox %s could not be fetched: %w", c.Version, err))
 }
 
 // mend fetches the program of the version in place anew, whose file is damaged or gone.
@@ -342,10 +343,10 @@ func (st *Change) LockTarget(ctx context.Context) (release func(), err error) {
 
 // allFetched says whether what this install has fetched for the switch is there.
 func (st *Change) allFetched() bool {
-	if st.Along != nil && !fileExists(st.Cfg.Layout.ClaudeExe(st.Along.To)) {
+	if st.Along != nil && !FileExists(st.Cfg.Layout.ClaudeExe(st.Along.To)) {
 		return false
 	}
-	return st.Target == nil || !slices.ContainsFunc(st.Target.fetch, func(c releases.Contents) bool { return !fileExists(st.Cfg.Layout.NestboxExe(c.Version)) })
+	return st.Target == nil || !slices.ContainsFunc(st.Target.fetch, func(c releases.Contents) bool { return !FileExists(st.Cfg.Layout.NestboxExe(c.Version)) })
 }
 
 // convertsBy are the versions whose programs convert the data for j, in order.

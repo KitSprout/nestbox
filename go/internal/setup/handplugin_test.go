@@ -12,6 +12,8 @@ import (
 
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/records"
 )
 
@@ -84,11 +86,11 @@ func TestUninstallAsksWhetherNestboxsToolsGoFromSessionsOpenedByHand(t *testing.
 			}
 			was := m.handState()
 			m.claude.onPlugin = func(...string) {
-				if !fileExists(m.lay.Bin()) || !m.sh.loaded {
+				if !hostswitch.FileExists(m.lay.Bin()) || !m.sh.loaded {
 					t.Error("nestbox was gone before the plugin")
 				}
 			}
-			out, err := m.uninstall(UninstallOptions{Purge: c.purge}, c.answers...)
+			out, err := m.uninstall(config.UninstallOptions{Purge: c.purge}, c.answers...)
 			if err != nil || strings.Contains(out, askedByHand) != c.asks {
 				t.Fatalf("%v\n%s", err, out)
 			}
@@ -117,7 +119,7 @@ func TestAnUninstallCutOffTakesThePluginOutWhole(t *testing.T) {
 	m := withPlugin(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	m.claude.onPlugin = func(...string) { cancel() }
-	st := &state{Change: Change{Cfg: m.cfg, Removal: &UninstallOptions{}}, rec: records.Table{Clk: m.cfg.Clock}}
+	st := &state{Change: hostswitch.Change{Cfg: m.cfg, Removal: &config.UninstallOptions{}}, rec: records.Table{Clk: m.cfg.Clock}}
 	done, err := st.openRecords(false)
 	if err != nil {
 		t.Fatal(err)
@@ -135,8 +137,8 @@ func TestAnUninstallThatCannotTakeThePluginOutNamesTheCommand(t *testing.T) {
 	for _, purge := range []bool{false, true} {
 		m := withPlugin(t)
 		m.claude.pluginErr = errors.New("refused")
-		out, err := m.uninstall(UninstallOptions{Purge: purge}, "y", "y")
-		if err == nil || !strings.HasSuffix(err.Error(), "; the rest was done; run 'claude plugin marketplace remove nestbox-local' to finish it") || purge && fileExists(m.lay.Data) || m.sh.loaded {
+		out, err := m.uninstall(config.UninstallOptions{Purge: purge}, "y", "y")
+		if err == nil || !strings.HasSuffix(err.Error(), "; the rest was done; run 'claude plugin marketplace remove nestbox-local' to finish it") || purge && hostswitch.FileExists(m.lay.Data) || m.sh.loaded {
 			t.Errorf("purge %v: %v\n%s", purge, err, out)
 		}
 	}
@@ -153,8 +155,8 @@ func TestAnUninstallBesideUserSettingsThatCannotBeReadNamesTheCommand(t *testing
 			t.Fatal(err)
 		}
 		m.write(m.lay.UserSettings(), "{not json")
-		out, err := m.uninstall(UninstallOptions{Purge: purge}, "y")
-		if err != nil || purge && fileExists(m.lay.Data) || !strings.Contains(out, "cannot be read") || strings.Contains(out, "Also remove") ||
+		out, err := m.uninstall(config.UninstallOptions{Purge: purge}, "y")
+		if err != nil || purge && hostswitch.FileExists(m.lay.Data) || !strings.Contains(out, "cannot be read") || strings.Contains(out, "Also remove") ||
 			!strings.Contains(out, "so nestbox's tools may stay in sessions opened by hand; run 'claude plugin marketplace remove nestbox-local' to remove them\n") {
 			t.Errorf("purge %v: %v\n%s", purge, err, out)
 		}
@@ -181,7 +183,7 @@ func TestAnUninstallAfterUpdatesOfClaudeCodeTakesThePluginOut(t *testing.T) {
 		}
 		m.write(m.lay.ClaudeExe(v), "claude")
 	}
-	out, err := m.uninstall(UninstallOptions{}, "y", "y")
+	out, err := m.uninstall(config.UninstallOptions{}, "y", "y")
 	if err != nil || m.handState().Any() || m.claude.exe != m.lay.ClaudeExe("9.10.1") {
 		t.Errorf("%v, with %s\n%s", err, m.claude.exe, out)
 	}
@@ -200,7 +202,7 @@ func TestAnUninstallLeavesThePluginOfAnotherInstall(t *testing.T) {
 			writeJSON(t, m.lay.UserSettings(), map[string]any{"enabledPlugins": plugins,
 				"extraKnownMarketplaces": map[string]any{"nestbox-local": map[string]any{"source": map[string]any{"source": "directory", "path": theirs}}}})
 			was := readText(t, m.lay.UserSettings())
-			out, err := m.uninstall(UninstallOptions{Purge: purge}, "y")
+			out, err := m.uninstall(config.UninstallOptions{Purge: purge}, "y")
 			if err != nil || strings.Contains(out, askedByHand) || strings.Contains(out, "sessions opened by hand") || strings.Contains(out, "removes nestbox's marketplace") {
 				t.Errorf("%s, purge %v: %v\n%s", name, purge, err, out)
 			}
@@ -225,7 +227,7 @@ func TestAPluginThatBecomesAnotherInstallsMeanwhileStays(t *testing.T) {
 			"extraKnownMarketplaces": map[string]any{"nestbox-local": map[string]any{"source": map[string]any{"source": "directory", "path": "/other/plugin-market"}}}}
 		cfg := m.cfg
 		cfg.Terminal, cfg.In = true, &answersThen{lines: []string{"y\n", "y\n"}, last: func() { writeJSON(t, m.lay.UserSettings(), theirs) }}
-		if err := Uninstall(context.Background(), cfg, UninstallOptions{Purge: purge}); err != nil {
+		if err := Uninstall(context.Background(), cfg, config.UninstallOptions{Purge: purge}); err != nil {
 			t.Errorf("purge %v: %v", purge, err)
 		}
 		if s := m.handState(); s.Other != "/other/plugin-market" || !s.Enabled() || len(m.claude.plugins) != 0 {

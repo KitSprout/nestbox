@@ -21,7 +21,7 @@ import (
 	"nestbox/internal/manifest"
 	"nestbox/internal/placing"
 	"nestbox/internal/releases"
-	"nestbox/internal/setup"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/goback"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/store"
@@ -70,15 +70,15 @@ func installClaudeSite(getenv func(string) string, test bool, lay layout.Layout,
 // installFormsFor looks at the forms of the data on this host for a program that reads
 // each up to the number in reads; a form that it does not name it does not use. What it
 // converts the data by, its release says.
-func installFormsFor(lay layout.Layout) func(context.Context, map[string]int) (setup.DataForms, error) {
-	return func(_ context.Context, reads map[string]int) (setup.DataForms, error) {
-		var newer, older []setup.DataForm
+func installFormsFor(lay layout.Layout) func(context.Context, map[string]int) (config.DataForms, error) {
+	return func(_ context.Context, reads map[string]int) (config.DataForms, error) {
+		var newer, older []config.DataForm
 		by := "" // the settings do not say who wrote them
 		for _, f := range hostForms(lay) {
 			up, uses := reads[f.Name]
-			switch d := (setup.DataForm{Name: f.Label, Have: f.Form, Reads: up}); {
+			switch d := (config.DataForm{Name: f.Label, Have: f.Form, Reads: up}); {
 			case f.Problem != "":
-				return setup.DataForms{}, errors.New(f.Label + ": " + f.Problem)
+				return config.DataForms{}, errors.New(f.Label + ": " + f.Problem)
 			case !f.Present || !uses:
 			case f.Form > up:
 				newer = append(newer, d)
@@ -89,11 +89,11 @@ func installFormsFor(lay layout.Layout) func(context.Context, map[string]int) (s
 		}
 		switch {
 		case len(newer) > 0:
-			return setup.DataForms{State: setup.DataTooNew, Forms: newer, By: by}, nil
+			return config.DataForms{State: config.DataTooNew, Forms: newer, By: by}, nil
 		case len(older) > 0:
-			return setup.DataForms{State: setup.DataOlder, Forms: older}, nil
+			return config.DataForms{State: config.DataOlder, Forms: older}, nil
 		}
-		return setup.DataForms{}, nil
+		return config.DataForms{}, nil
 	}
 }
 
@@ -133,7 +133,7 @@ func installBack(lay layout.Layout) func(context.Context) (goback.In, error) {
 		}
 		in.InUse.ClaudeCode, err = claudeInUse(ctx, lay)
 		if err = errors.Join(unread, err); err != nil {
-			err = &setup.ExtensionsUnread{Err: err} // the way back is there all the same
+			err = &config.ExtensionsUnread{Err: err} // the way back is there all the same
 		}
 		return in, err
 	}
@@ -152,7 +152,7 @@ func waysOut(lay layout.Layout, env layout.Env, n *store.NewerError, log *logx.L
 // the data that it reads.
 func keptCopy(lay layout.Layout, by string) (bool, error) {
 	in, err := installBack(lay)(context.Background())
-	if unread := (*setup.ExtensionsUnread)(nil); err != nil && !errors.As(err, &unread) {
+	if unread := (*config.ExtensionsUnread)(nil); err != nil && !errors.As(err, &unread) {
 		return false, err
 	}
 	in.From, in.To = by, releases.Declared(version, "")
@@ -187,7 +187,7 @@ func checkExtensions(lay layout.Layout, clk clock.Clock) func(context.Context, s
 	return func(ctx context.Context, exe string, versions map[string]string) ([]placing.Resting, error) {
 		rows, err := installedExtensions(lay, anyReader)
 		if err != nil {
-			return nil, &setup.ExtensionsUnread{Err: err}
+			return nil, &config.ExtensionsUnread{Err: err}
 		}
 		if len(rows) == 0 {
 			return nil, nil

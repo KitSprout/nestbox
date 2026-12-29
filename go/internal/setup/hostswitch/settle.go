@@ -1,4 +1,4 @@
-package setup
+package hostswitch
 
 import (
 	"context"
@@ -22,8 +22,8 @@ import (
 //nestbox:fixed switch_settle_wait
 const settleWait = 2 * time.Minute
 
-// unreadForNow refuses a command while the journal cannot be read.
-func unreadForNow(err error) error {
+// UnreadForNow refuses a command while the journal cannot be read.
+func UnreadForNow(err error) error {
 	return fmt.Errorf("nothing was changed: %w; make the file readable, then run the command again", err)
 }
 
@@ -104,7 +104,7 @@ func (st *Change) Settle(ctx context.Context, rerun bool) (goOn *switchlog.Journ
 	lay := st.Cfg.Layout
 	j, err := switchlog.Read(lay.SwitchJournal())
 	if switchlog.ForNow(err) {
-		return nil, unreadForNow(err)
+		return nil, UnreadForNow(err)
 	}
 	if err != nil {
 		// Damaged or of a later version: nothing can be settled by it. The
@@ -176,7 +176,7 @@ func (st *Change) Settle(ctx context.Context, rerun bool) (goOn *switchlog.Journ
 	// Nobody took it, or its driver ended before it had copied anything: the
 	// stored data was not touched.
 	handedOn := j.Driver == nil
-	untouched := j.Stage == switchlog.StageBackup && (handedOn || !fileExists(lay.BackupSet(j.Set)))
+	untouched := j.Stage == switchlog.StageBackup && (handedOn || !FileExists(lay.BackupSet(j.Set)))
 	// A keeper that starts meanwhile waits for this process.
 	self := switchlog.Self(st.Procs())
 	j.Driver = &self
@@ -214,7 +214,7 @@ func (st *Change) Settle(ctx context.Context, rerun bool) (goOn *switchlog.Journ
 		return nil, st.leaveToKeeper(j)
 	case j.Converts() && !untouched:
 		return nil, st.takeSwitchBack(ctx, j)
-	case rerun && j.Kind != switchlog.KindRestore && (handedOn || !j.Converts()) && fileExists(switchlog.Exe(lay, j.To)):
+	case rerun && j.Kind != switchlog.KindRestore && (handedOn || !j.Converts()) && FileExists(switchlog.Exe(lay, j.To)):
 		return j, nil
 	}
 	j.End(switchlog.OutcomeReturned, switchlog.CodeCutOff, "", st.Cfg.Clock.Now())
@@ -385,7 +385,7 @@ func (st *Change) SettleBeforeRemoval(ctx context.Context) (changed bool, err er
 		default:
 			now, _ := switchlog.Read(st.Cfg.Layout.SwitchJournal())
 			if install == nil || !st.driven(install) {
-				return changed || !sameState(now, j), nil
+				return changed || !SameState(now, j), nil
 			}
 			// It goes on with its other steps, and writes what they did.
 			if ended.IsZero() {

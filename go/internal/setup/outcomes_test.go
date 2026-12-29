@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/placing"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/setup/records"
@@ -156,7 +157,7 @@ func TestHowAFirstInstallEnds(t *testing.T) {
 			r, err := m.installs()
 			m.wantEnd(r, err, c.want)
 			rows := m.rows("")
-			if rows[stepCopy] != "done" || c.rows != "" && rows[c.rows] != "" || (rows[rowSetupComplete] != "") != (name == "complete") {
+			if rows[hostswitch.StepCopy] != "done" || c.rows != "" && rows[c.rows] != "" || (rows[rowSetupComplete] != "") != (name == "complete") {
 				t.Errorf("the records are %v", rows)
 			}
 			// The link is the last step; before it a failure names the program by its path.
@@ -319,7 +320,7 @@ func TestWhatCtrlCDoesToASwitch(t *testing.T) {
 		"as a warden is asked that does not know the request": {func(m *host, press func()) {
 			m.warden.begin = nil
 			m.cfg.Warden = atCall{m.warden, func(req api.Request) {
-				if req.Op == opSwitchBegin {
+				if req.Op == hostswitch.OpSwitchBegin {
 					press()
 				}
 			}}
@@ -375,7 +376,7 @@ type waitsFor struct {
 }
 
 func (w waitsFor) Call(ctx context.Context, req api.Request) (api.Response, error) {
-	if req.Op != opSwitchBegin {
+	if req.Op != hostswitch.OpSwitchBegin {
 		return w.Warden.Call(ctx, req)
 	}
 	w.press()
@@ -409,7 +410,7 @@ func inPackage(t *testing.T) (m *host, definition string) {
 	m.loggedOutNow()
 	m.claude.session, m.sh.loaded, m.sh.calls, m.cfg.Platform = nil, false, nil, supervised{m.cfg.Platform}
 	m.warden.states, m.warden.calls = []string{"no warden"}, 0
-	return m, m.cfg.Platform.Files((&state{Change: Change{Cfg: m.cfg}}).SystemServiceSpec())[0].Path
+	return m, m.cfg.Platform.Files((&state{Change: hostswitch.Change{Cfg: m.cfg}}).SystemServiceSpec())[0].Path
 }
 
 // forget takes records of install away.

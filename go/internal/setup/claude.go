@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/claudecheck"
 	"nestbox/internal/claudecli"
 	"nestbox/internal/logx"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/sysservice"
 )
 
@@ -19,8 +20,8 @@ func claudeInPlace(ctx context.Context, st *state) (bool, error) {
 	if err != nil || !ok {
 		return false, err
 	}
-	var r claudeRecord
-	if json.Unmarshal([]byte(v), &r) != nil || r.Exe == "" || !fileExists(r.Exe) || belowClaude(r.Version, st.GoesTo().ClaudeMinimum) {
+	var r hostswitch.ClaudeRecord
+	if json.Unmarshal([]byte(v), &r) != nil || r.Exe == "" || !hostswitch.FileExists(r.Exe) || hostswitch.BelowClaude(r.Version, st.GoesTo().ClaudeMinimum) {
 		return st.claudeInUse(ctx)
 	}
 	st.claudeVer, st.claudeExe = r.Version, r.Exe
@@ -36,7 +37,7 @@ func (st *state) claudeInUse(ctx context.Context) (bool, error) {
 	}
 	want, err := claudecli.ParseVersion(version)
 	exe := st.Cfg.Layout.ClaudeExe(version)
-	if err != nil || !fileExists(exe) {
+	if err != nil || !hostswitch.FileExists(exe) {
 		return false, nil
 	}
 	c, err := st.Cfg.Claude(exe, st.Cfg.ClaudeEnv())
@@ -69,7 +70,7 @@ func runClaude(ctx context.Context, st *state) error {
 	// The version is recorded before the install lock goes: a running warden's sweep
 	// works under it and keeps the version install recorded, so it never deletes this
 	// one in between.
-	r, _, err := st.PlaceClaude(ctx, c, m, func(r claudeRecord) error {
+	r, _, err := st.PlaceClaude(ctx, c, m, func(r hostswitch.ClaudeRecord) error {
 		b, _ := json.Marshal(r)
 		return st.rec.Put(ctx, sysservice.ClaudeRow, string(b))
 	})

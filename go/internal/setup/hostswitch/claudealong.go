@@ -1,4 +1,4 @@
-package setup
+package hostswitch
 
 import (
 	"context"
@@ -20,11 +20,11 @@ import (
 // takes it into use when it starts. Without one the install ends before anything has
 // changed.
 
-// codeClaudeMinimum: no Claude Code was found that is new enough.
-const codeClaudeMinimum = "claude_minimum"
+// CodeClaudeMinimum: no Claude Code was found that is new enough.
+const CodeClaudeMinimum = "claude_minimum"
 
-// belowClaude says whether a version of Claude Code is known to be below lowest.
-func belowClaude(version, lowest string) bool {
+// BelowClaude says whether a version of Claude Code is known to be below lowest.
+func BelowClaude(version, lowest string) bool {
 	v, err := claudecli.ParseVersion(version)
 	low, lowErr := claudecli.ParseVersion(lowest)
 	return err == nil && lowErr == nil && v.Less(low)
@@ -36,7 +36,7 @@ func belowClaude(version, lowest string) bool {
 func (st *Change) BringClaude(ctx context.Context, converts bool) error {
 	st.Along = nil
 	low := st.GoesTo().ClaudeMinimum
-	if st.Cfg.Back == nil || low == "" || releases.Compare(st.Cfg.Version, afterSince) < 0 { // whose warden would not take it
+	if st.Cfg.Back == nil || low == "" || releases.Compare(st.Cfg.Version, AfterSince) < 0 { // whose warden would not take it
 		return nil
 	}
 	in, err := st.Cfg.Back(ctx)
@@ -44,25 +44,25 @@ func (st *Change) BringClaude(ctx context.Context, converts bool) error {
 	if used == "" && err != nil {
 		st.Cfg.Log.WarnErr("install.claude", logx.Code(err, "claude_unread"), "the Claude Code in use could not be read, so none is brought along")
 	}
-	if !belowClaude(used, low) {
+	if !BelowClaude(used, low) {
 		return nil
 	}
 	refused := func(code string, err error) error {
 		return st.refusal(switchlog.StageCheck, code, fmt.Errorf("it needs Claude Code %s or newer, and %s is in use: %w", low, used, err))
 	}
-	none := func(err error) error { return refused(codeClaudeMinimum, err) }
+	none := func(err error) error { return refused(CodeClaudeMinimum, err) }
 	c, err := st.NewestClaude(ctx)
 	if err != nil {
 		return none(err)
 	}
-	if belowClaude(c.Version, low) {
+	if BelowClaude(c.Version, low) {
 		return none(fmt.Errorf("the newest on the channel %s is %s", c.channel, c.Version))
 	}
 	m, err := st.Cfg.Dist.Manifest(ctx, c.Version)
 	if err != nil {
 		return none(fmt.Errorf("the manifest of Claude Code %s: %w", c.Version, err))
 	}
-	if !fileExists(st.Cfg.Layout.ClaudeExe(c.Version)) {
+	if !FileExists(st.Cfg.Layout.ClaudeExe(c.Version)) {
 		need := st.Cfg.Dist.Size(m)
 		if converts {
 			err = st.checkSpace(ctx, need)
@@ -80,7 +80,7 @@ func (st *Change) BringClaude(ctx context.Context, converts bool) error {
 	case errors.Is(err, syscall.ENOSPC):
 		return refused(switchlog.CodeNoSpace, err)
 	case err != nil:
-		return refused(codeFetchFailed, err)
+		return refused(CodeFetchFailed, err)
 	}
 	st.Along = &switchlog.Claude{From: used, To: r.Version}
 	return nil
@@ -107,16 +107,16 @@ func (st *Change) FreeClaude() {
 
 // How long another download of Claude Code is waited for, and after which time that is said.
 const (
-	claudeBusyLimit = 30 * time.Second
-	claudeBusyTold  = 5 * time.Second
+	ClaudeBusyLimit = 30 * time.Second
+	ClaudeBusyTold  = 5 * time.Second
 )
 
 // lockClaude takes the lock under which Claude Code versions are placed and swept. The
 // running warden holds it while it fetches one.
 func (st *Change) lockClaude(ctx context.Context) (release func(), err error) {
 	told := false
-	release, err = download.LockWithin(ctx, st.Cfg.Clock, st.Cfg.Layout, claudeBusyLimit, followPoll, func(waited time.Duration) {
-		if waited >= claudeBusyTold && !told {
+	release, err = download.LockWithin(ctx, st.Cfg.Clock, st.Cfg.Layout, ClaudeBusyLimit, followPoll, func(waited time.Duration) {
+		if waited >= ClaudeBusyTold && !told {
 			told = true
 			fmt.Fprintln(st.Warn, "Waiting for another download of Claude Code to end.")
 		}

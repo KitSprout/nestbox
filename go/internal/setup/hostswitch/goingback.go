@@ -1,4 +1,4 @@
-package setup
+package hostswitch
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/placing"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/goback"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/switchlog"
@@ -44,7 +45,7 @@ func (st *Change) earlier(inPlace string) bool {
 func (st *Change) findEarlier(ctx context.Context, t *published, inPlace string) error {
 	list, err := t.host.Src.List(ctx)
 	if err != nil && !errors.Is(err, releases.ErrNoRelease) {
-		return st.refusal(switchlog.StageFetch, codeFetchFailed, fmt.Errorf("the releases could not be read: %w", err))
+		return st.refusal(switchlog.StageFetch, CodeFetchFailed, fmt.Errorf("the releases could not be read: %w", err))
 	}
 	for _, r := range list {
 		if r.Version != st.Cfg.Version || !r.Described() {
@@ -85,7 +86,7 @@ func (st *Change) wayBack(ctx context.Context, to releases.Info, inPlace string,
 	if st.Cfg.Back != nil {
 		var err error
 		in, err = st.Cfg.Back(ctx)
-		if unread := (*ExtensionsUnread)(nil); errors.As(err, &unread) {
+		if unread := (*config.ExtensionsUnread)(nil); errors.As(err, &unread) {
 			if !st.saidUnread {
 				fmt.Fprintf(st.Warn, "Which extensions and which Claude Code are in use now is not known: %v.\n", unread.Err)
 			}
@@ -203,7 +204,7 @@ func (st *Change) quietBack() (goback.In, error) {
 		return goback.In{}, nil
 	}
 	in, err := st.Cfg.Back(context.Background())
-	if errors.As(err, new(*ExtensionsUnread)) {
+	if errors.As(err, new(*config.ExtensionsUnread)) {
 		err = nil
 	}
 	return in, err
@@ -238,7 +239,7 @@ func (st *Change) checkExtensions(ctx context.Context, versions map[string]strin
 		return nil, nil
 	}
 	rests, err := st.Cfg.CheckExtensions(ctx, st.Cfg.Self, versions)
-	if unread := (*ExtensionsUnread)(nil); errors.As(err, &unread) {
+	if unread := (*config.ExtensionsUnread)(nil); errors.As(err, &unread) {
 		fmt.Fprintf(st.Warn, "Which installed extensions will rest on nestbox %s is not known: %v.\n", st.Cfg.Version, unread.Err)
 	} else if err != nil {
 		return nil, st.refusal(switchlog.StageCheck, "", fmt.Errorf("the installed extensions cannot be checked: %w", err))

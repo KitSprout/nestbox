@@ -25,8 +25,10 @@ import (
 
 	"nestbox/internal/fsx"
 	"nestbox/internal/logx"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/ctrlc"
 	"nestbox/internal/setup/entryplace"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/prompt"
 	"nestbox/internal/setup/records"
@@ -37,7 +39,7 @@ import (
 
 // state is what the steps share during one run.
 type state struct {
-	Change
+	hostswitch.Change
 	rec records.Table
 
 	// What is left once the steps have run: why there is no login on a host where
@@ -118,7 +120,7 @@ const (
 // the entry is slow.
 func steps() []step {
 	return []step{
-		{name: stepCopy, text: "placing the nestbox program", run: runCopy, skip: copyInPlace},
+		{name: hostswitch.StepCopy, text: "placing the nestbox program", run: runCopy, skip: copyInPlace},
 		{name: stepHost, text: "setting the host's name", run: runHostName},
 		{name: stepAnswers, text: "writing the Remote Control consent and the entry folder's trust", run: runAnswers},
 		{name: stepClaude, text: "downloading and verifying Claude Code", run: runClaude, skip: claudeInPlace},
@@ -135,10 +137,10 @@ func steps() []step {
 // ends it with an error that names the step and says to run install again; the
 // steps finished before are recorded and skipped then. The report is filled
 // whether it failed or not.
-func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
+func Run(ctx context.Context, cfg config.Config) (outcome.Report, error) {
 	cfg.Defaults()
 	cfg.Err = &ctrlc.Writer{W: cfg.Err}
-	st := &state{Change: Change{Cfg: cfg, Program0: cfg.Version, Forms0: cfg.Forms, Lines: prompt.New(cfg.In), Out: cfg.Out, Warn: cfg.Err}}
+	st := &state{Change: hostswitch.Change{Cfg: cfg, Program0: cfg.Version, Forms0: cfg.Forms, Lines: prompt.New(cfg.In), Out: cfg.Out, Warn: cfg.Err}}
 	st.Report = outcome.Report{Version: cfg.Version}
 	defer st.Program().DropOwn()
 	keys, stop := ctrlc.Watch(cfg.CtrlC)
@@ -201,7 +203,7 @@ func (st *state) install(ctx context.Context) (err error) {
 	cfg.Log.Info("install.start", "install started", "version", cfg.Version, "data", lay.Data)
 	ended, err := st.ChangeVersion(ctx)
 	st.HandOver.End()
-	if on := (*goesOn)(nil); errors.As(err, &on) {
+	if on := (*hostswitch.GoesOn)(nil); errors.As(err, &on) {
 		return st.Leave(on)
 	}
 	if sw := (*outcome.SwitchError)(nil); ctx.Err() != nil && (!errors.As(err, &sw) || !sw.InPlace && !sw.Half && !sw.Onwards && sw.Code != switchlog.CodeCancelled) {
@@ -250,7 +252,7 @@ func (st *state) install(ctx context.Context) (err error) {
 	st.Out, st.Warn = said, told
 	for _, s := range steps() {
 		if err := st.runStep(ctx, s); err != nil {
-			if on := (*goesOn)(nil); errors.As(err, &on) {
+			if on := (*hostswitch.GoesOn)(nil); errors.As(err, &on) {
 				return st.Leave(on)
 			}
 			cfg.Log.Error("install.step", err, "an install step failed", "step", s.name, "result", "failed")

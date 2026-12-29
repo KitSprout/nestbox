@@ -15,6 +15,8 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
@@ -231,7 +233,7 @@ func TestAnInstallThatMeetsTheHandOverOfAnUpdateIsRefused(t *testing.T) {
 		n.Begin(switchlog.StageConvert, m.clk.Now())
 		m.putJournal(n)
 	}}
-	st := &state{Change: Change{Cfg: m.cfg, Out: m.out, Warn: h, Report: outcome.Report{Version: m.cfg.Version}}}
+	st := &state{Change: hostswitch.Change{Cfg: m.cfg, Out: m.out, Warn: h, Report: outcome.Report{Version: m.cfg.Version}}}
 	defer st.Program().DropOwn()
 	_, err := st.ChangeVersion(context.Background())
 	if e := switchError(t, err); h.do != nil || e.Code != switchlog.CodeRunning {
@@ -257,7 +259,7 @@ func TestDataThatCannotBePutBackWholeStartsNothingOfAVersionThatDoesNotReadTheJo
 			t.Fatal(err)
 		}
 		m.sh.loaded = false
-		st := &state{Change: Change{Cfg: m.cfg, Out: m.out, Warn: m.warn, WasUp: true}}
+		st := &state{Change: hostswitch.Change{Cfg: m.cfg, Out: m.out, Warn: m.warn, WasUp: true}}
 		err := st.GoBack(context.Background(), j, switchlog.CodeConvertFailed, errors.New("it failed"))
 		if e := switchError(t, err); !e.Half || e.InPlace {
 			t.Errorf("%s: the error is %+v", from, e)
@@ -286,8 +288,8 @@ func runInstallIfAsked() {
 	if err := json.Unmarshal([]byte(b), &k); err != nil {
 		panic(err)
 	}
-	st := &state{Change: Change{Out: os.Stdout, Warn: os.Stderr, Cfg: Config{Layout: k.Layout, Self: k.Self, Version: "1.1.0", Clock: clock.Real(),
-		Platform: fakePlatform{&sysservice.Fake{}}, Forms: func(context.Context) (DataForms, error) { return DataForms{State: DataOlder}, nil }}}}
+	st := &state{Change: hostswitch.Change{Out: os.Stdout, Warn: os.Stderr, Cfg: config.Config{Layout: k.Layout, Self: k.Self, Version: "1.1.0", Clock: clock.Real(),
+		Platform: fakePlatform{&sysservice.Fake{}}, Forms: func(context.Context) (config.DataForms, error) { return config.DataForms{State: config.DataOlder}, nil }}}}
 	_, err := st.ChangeVersion(context.Background())
 	panic(err)
 }
@@ -382,7 +384,7 @@ func TestAJournalThatCannotBeReadIsMovedAside(t *testing.T) {
 		if b, err := os.ReadFile(m.lay.SwitchJournal() + ".unreadable"); string(b) != text {
 			t.Errorf("%s is kept as %q, %v", text, b, err)
 		}
-		if !fileExists(m.lay.BackupSet("set-20261212T080000Z-1.0.0")) {
+		if !hostswitch.FileExists(m.lay.BackupSet("set-20261212T080000Z-1.0.0")) {
 			t.Errorf("%s: the copy is gone", text)
 		}
 	}

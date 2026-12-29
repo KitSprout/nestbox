@@ -10,6 +10,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
@@ -185,7 +186,7 @@ func (st *state) entryLine(ctx context.Context) string {
 // goesOver is the end of this process after its switch: the program that is in place now
 // does the other steps of an install.
 func (st *state) goesOver(ctx context.Context) error {
-	if v := st.Cfg.Version; (releases.Compare(v, afterSince) < 0 || st.Cfg.Update) && st.Pending == "" {
+	if v := st.Cfg.Version; (releases.Compare(v, hostswitch.AfterSince) < 0 || st.Cfg.Update) && st.Pending == "" {
 		return st.conclude(ctx, false) // it could not say what this one did, or has nothing to do
 	}
 	own := &outcome.Own{Exe: st.Cfg.Self}

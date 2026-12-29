@@ -10,7 +10,9 @@ import (
 
 	"nestbox/internal/fsx"
 	"nestbox/internal/setup/answers"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/entryplace"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/oldrecords"
 	"nestbox/internal/setup/prompt"
 	"nestbox/internal/setup/purging"
@@ -44,14 +46,14 @@ func (e noTerminal) Unwrap() error { return ErrNoTerminal }
 //
 // A switch to another version is waited for or settled after the yes, since one
 // can begin while the question stands; until then the records are only read.
-// Where it cannot be settled nothing is removed (ErrNotSettled), but a purge
+// Where it cannot be settled nothing is removed (hostswitch.ErrNotSettled), but a purge
 // goes on.
-func Uninstall(ctx context.Context, cfg Config, opt UninstallOptions) error {
+func Uninstall(ctx context.Context, cfg config.Config, opt config.UninstallOptions) error {
 	cfg.Defaults()
 	if !cfg.Terminal {
 		return noTerminal("nestbox uninstall runs in a terminal: it asks you to confirm")
 	}
-	st := &state{Change: Change{Cfg: cfg, Lines: prompt.New(cfg.In), Out: cfg.Out, Warn: cfg.Err, Removal: &opt}, rec: records.Table{Clk: cfg.Clock}}
+	st := &state{Change: hostswitch.Change{Cfg: cfg, Lines: prompt.New(cfg.In), Out: cfg.Out, Warn: cfg.Err, Removal: &opt}, rec: records.Table{Clk: cfg.Clock}}
 	if st.notInstalled() {
 		return nil
 	}
@@ -160,7 +162,7 @@ func (st *state) openRecords(look bool) (done func(), err error) {
 	cfg := st.Cfg
 	j, err := switchlog.Read(cfg.Layout.SwitchJournal())
 	if switchlog.ForNow(err) && !st.Removal.Purge {
-		return nil, unreadForNow(err)
+		return nil, hostswitch.UnreadForNow(err)
 	}
 	st.during = err != nil && st.Removal.Purge || err == nil && j.Begun()
 	if st.during && (look || st.Removal.Purge) || store.NothingLeft(cfg.Layout) || st.Removal.Purge && (purging.Linked(cfg.Layout) || store.CopiesUnread(cfg.Layout) != nil) {
@@ -203,7 +205,7 @@ func (st *state) command() string {
 // is this install's, else by the path of the program that is placed.
 func (st *state) typed() string {
 	lay := st.Cfg.Layout
-	if fsx.ShortcutState(lay.Shortcut(), lay.Bin()) == fsx.ShortcutOurs || !fileExists(lay.Bin()) {
+	if fsx.ShortcutState(lay.Shortcut(), lay.Bin()) == fsx.ShortcutOurs || !hostswitch.FileExists(lay.Bin()) {
 		return "nestbox"
 	}
 	return textfmt.ShellPath(st.Tilde(lay.Bin()))
@@ -211,7 +213,7 @@ func (st *state) typed() string {
 
 // toFinish says how an uninstall that did not finish is finished.
 func (st *state) toFinish(after string) string {
-	if lay := st.Cfg.Layout; !fileExists(lay.Bin()) && !fileExists(lay.DB()) {
+	if lay := st.Cfg.Layout; !hostswitch.FileExists(lay.Bin()) && !hostswitch.FileExists(lay.DB()) {
 		return "delete " + st.Tilde(lay.Data) + " to finish it"
 	}
 	return "run '" + st.command() + "' to finish it" + after

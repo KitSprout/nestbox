@@ -1,4 +1,6 @@
-package setup
+// Package config is what an install and an uninstall are given: the host, the program that
+// runs, what it reads and how it asks.
+package config
 
 import (
 	"bytes"
@@ -220,15 +222,15 @@ func (c Config) IsOwnText(b []byte) bool {
 // services, as a command of a session: their environment names the role.
 func (c Config) InsideService() bool {
 	for _, e := range c.Environ {
-		if v, ok := strings.CutPrefix(e, serviceRoleEnv+"="); ok && v != "" {
+		if v, ok := strings.CutPrefix(e, ServiceRoleEnv+"="); ok && v != "" {
 			return true
 		}
 	}
 	return false
 }
 
-// serviceRoleEnv is set in the environment of every service nestbox starts.
-const serviceRoleEnv = "NESTBOX_ROLE"
+// ServiceRoleEnv is set in the environment of every service nestbox starts.
+const ServiceRoleEnv = "NESTBOX_ROLE"
 
 // ClaudeEnv is the environment Claude Code runs with during install: the
 // process environment with CLAUDE_CONFIG_DIR exactly as the layout says (set

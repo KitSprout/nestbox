@@ -7,6 +7,8 @@ import (
 	"os"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/servicespec"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
@@ -107,7 +109,7 @@ func runSystemService(ctx context.Context, st *state) error {
 		return err
 	}
 	for _, f := range p.Files(spec) {
-		if !f.Restorable && !fileExists(f.Path) {
+		if !f.Restorable && !hostswitch.FileExists(f.Path) {
 			continue // the boot system service is not on
 		}
 		if err := st.rec.Put(ctx, sysservice.BootFileRow(f.Path), sysservice.Hash(f.Content)); err != nil {
@@ -162,7 +164,7 @@ func (st *state) mayInstall(ctx context.Context) error {
 	}
 	st.Report.From = st.Standing().Version
 	if st.Cfg.Forms != nil && st.Cfg.Target == "" && !st.Cfg.Update { // else another program than this one is to read it
-		if forms, err := st.Cfg.Forms(ctx); err == nil && forms.State == DataTooNew {
+		if forms, err := st.Cfg.Forms(ctx); err == nil && forms.State == config.DataTooNew {
 			return st.RefuseNewer(forms)
 		}
 	}
@@ -180,7 +182,7 @@ const (
 // notAnotherInstalls refuses, before anything changes, when the system
 // service manager has the system service of this install's name loaded from
 // another install's definition file.
-func notAnotherInstalls(ctx context.Context, cfg Config, todo string) error {
+func notAnotherInstalls(ctx context.Context, cfg config.Config, todo string) error {
 	other, err := cfg.Platform.OtherInstall(ctx)
 	if err != nil {
 		return fmt.Errorf("asking the system service manager about the system service failed: %w", err)

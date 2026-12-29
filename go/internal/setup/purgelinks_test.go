@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/entryplace"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/purging"
 	"nestbox/internal/switchlog"
 )
@@ -131,7 +133,7 @@ func TestAPurgeLeavesThePlaceOfALinkWhole(t *testing.T) {
 			t.Fatalf("%q: nothing of nestbox's lies at the place", at)
 		}
 
-		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 		says := staysAt("~/"+c.to, filepath.Join(data, at))
 		asks := " and deletes " + data + " and the entry folder ~/.local/share/nestbox-entry.\nKept: the folders' trust, Claude Code settings.\n" + says + "Continue? [y/N] "
 		if err != nil || !strings.Contains(out, asks) || !strings.HasSuffix(out, "Continue? [y/N] nestbox is deleted.\n"+says) || strings.Contains(out, "warning:") {
@@ -139,7 +141,7 @@ func TestAPurgeLeavesThePlaceOfALinkWhole(t *testing.T) {
 		}
 		sameTree(t, volume, was)
 		m.wantGone(m.lay.Data, m.lay.Entry, m.lay.Shortcut())
-		if !fileExists(interpreter) {
+		if !hostswitch.FileExists(interpreter) {
 			t.Errorf("%q: the interpreter that an extension links to is gone", at)
 		}
 	}
@@ -160,7 +162,7 @@ func TestAPurgeNamesALinkedSettingsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	was := tree(t, m.home+"/photos")
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 	const says = "Stays: ~/dotfiles/host.toml; ~/.local/share/nestbox/config/host.toml is a link to it.\n"
 	if err != nil || !strings.Contains(out, "Claude Code settings.\n"+says+"Continue?") || !strings.HasSuffix(out, "Continue? [y/N] nestbox is deleted.\n"+says) {
 		t.Errorf("%v\n%s", err, out)
@@ -198,20 +200,20 @@ func TestAPurgeBesideALinkedDatabaseThatFailsIsFinishedByTheNextOne(t *testing.T
 					t.Fatal(err)
 				}
 			}
-			out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+			out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 			if err == nil || !strings.HasSuffix(err.Error(), "; run 'nestbox uninstall --purge' to finish it") || strings.Contains(out, "is deleted.") {
 				t.Errorf("%s, %s: %v\n%s", at, name, err, out)
 			}
-			if !fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) || !entryplace.FileThere(m.lay.Shortcut()) {
+			if !hostswitch.FileExists(m.lay.DB()) || !hostswitch.FileExists(m.lay.Bin()) || !entryplace.FileThere(m.lay.Shortcut()) {
 				t.Errorf("%s, %s: the records, the program or its link are out of reach", at, name)
 			}
 			_ = os.Chmod(stuck, 0o700)
 			m.cfg.Contents = nil
-			if out, err = m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || !strings.Contains(out, "nestbox is deleted.\nStays: ") || strings.Contains(out, "warning:") {
+			if out, err = m.uninstall(config.UninstallOptions{Purge: true}, "y"); err != nil || !strings.Contains(out, "nestbox is deleted.\nStays: ") || strings.Contains(out, "warning:") {
 				t.Errorf("%s, %s, again: %v\n%s", at, name, err, out)
 			}
 			m.wantGone(m.lay.Data, m.cfg.Entry)
-			if !fileExists(theirs) {
+			if !hostswitch.FileExists(theirs) {
 				t.Errorf("%s, %s: the user's folder is gone", at, name)
 			}
 			sameTree(t, filepath.Join(m.home, "volume"), was)
@@ -245,7 +247,7 @@ func TestAPurgeMakesNoDatabaseWhereALinkLeads(t *testing.T) {
 			t.Fatal(err)
 		}
 		was := tree(t, disk)
-		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 		says := staysAt("~/disk/volume/own.db", "~/.local/share/nestbox/state/nestbox.db")
 		if err != nil || !strings.Contains(out, says+"Continue?") || !strings.Contains(out, "nestbox is deleted.\n"+says) ||
 			!strings.Contains(out, "warning: the records of what install wrote cannot be read") {
@@ -296,14 +298,14 @@ func TestAPurgeEndsWhereALinkIsNotWhatItSaid(t *testing.T) {
 				was[p] = tree(t, p)
 			}
 		}
-		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 		if err == nil || err.Error() != "uninstall did not finish: "+c.says+", so nothing was deleted; run 'nestbox uninstall --purge' to finish it" || strings.Contains(out, "is deleted.") {
 			t.Errorf("%s: %v\n%s", name, err, out)
 		}
 		for _, p := range places {
 			sameTree(t, p, was[p])
 		}
-		if !fileExists(m.lay.Entry) {
+		if !hostswitch.FileExists(m.lay.Entry) {
 			t.Errorf("%s: the entry's folder is gone", name)
 		}
 	}
@@ -314,7 +316,7 @@ func TestAPurgeAsksAgainWhereALinkIsNew(t *testing.T) {
 	t.Parallel()
 	m := switching(t, layout.Linux, switchlog.StageConvert, keeperDriver())
 	was := map[string]string{}
-	out, _, err := m.waiting(UninstallOptions{Purge: true}, func(waited time.Duration) {
+	out, _, err := m.waiting(config.UninstallOptions{Purge: true}, func(waited time.Duration) {
 		if waited == time.Minute {
 			m.movedTo("extensions", "volume")
 			was = tree(t, filepath.Join(m.home, "volume"))
@@ -398,7 +400,7 @@ func TestAPurgeLeavesAPlaceInTheEntrysFolder(t *testing.T) {
 			}
 			delete(was, p)
 		}
-		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 		if err != nil || !strings.Contains(out, " and deletes ~/.local/share/nestbox"+c.deletes+".\nKept: the entry folder "+c.kept+", the folders' trust, Claude Code settings.\nStays: ") {
 			t.Errorf("%s: %v\n%s", name, err, out)
 		}
@@ -435,18 +437,18 @@ func TestAPurgeFindsALinkInAFolderWithoutRights(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
-		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 		if want := "~/" + strings.TrimPrefix(link, m.home+"/") + " leads to ~/" + c.to + " now, which was not so when you were asked, so nothing was deleted; run '"; err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v\n%s", name, err, out)
 		}
-		if !fileExists(m.lay.DB()) || !fileExists(m.lay.Bin()) || !fileExists(m.cfg.Entry) {
+		if !hostswitch.FileExists(m.lay.DB()) || !hostswitch.FileExists(m.lay.Bin()) || !hostswitch.FileExists(m.cfg.Entry) {
 			t.Errorf("%s: something was deleted", name)
 		}
-		if out, err = m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil || strings.Count(out, "Stays: nestbox's data at ~/"+c.to) != 2 {
+		if out, err = m.uninstall(config.UninstallOptions{Purge: true}, "y"); err != nil || strings.Count(out, "Stays: nestbox's data at ~/"+c.to) != 2 {
 			t.Errorf("%s, again: %v\n%s", name, err, out)
 		}
 		m.wantGone(m.lay.Data)
-		if !fileExists(filepath.Join(to, "kept")) {
+		if !hostswitch.FileExists(filepath.Join(to, "kept")) {
 			t.Errorf("%s: what the link leads to is gone", name)
 		}
 	}
@@ -467,12 +469,12 @@ func TestUninstallWhereTheFolderOfTheDailyCopiesIsAway(t *testing.T) {
 			if err := errors.Join(os.RemoveAll(copies), os.Symlink(filepath.Join(m.home, to), copies)); err != nil {
 				t.Fatal(err)
 			}
-			out, err := m.uninstall(UninstallOptions{Purge: purge}, "y")
+			out, err := m.uninstall(config.UninstallOptions{Purge: purge}, "y")
 			if err != nil || strings.Contains(out, "warning:") {
 				t.Errorf("purge %v, %s: %v\n%s", purge, to, err, out)
 			}
 			m.wantRemoved(true)
-			if fileExists(m.lay.Data) == purge || !fileExists(filepath.Join(m.home, "photo.jpg")) || fileExists(filepath.Join(m.home, "away")) {
+			if hostswitch.FileExists(m.lay.Data) == purge || !hostswitch.FileExists(filepath.Join(m.home, "photo.jpg")) || hostswitch.FileExists(filepath.Join(m.home, "away")) {
 				t.Errorf("purge %v, %s: the wrong things are left", purge, to)
 			}
 			if !purge {
@@ -502,7 +504,7 @@ func TestAPurgeLeavesTheModeOfALinkedFolder(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, answer := range []string{"n", "y"} {
-			if out, err := m.uninstall(UninstallOptions{Purge: true}, answer); err != nil {
+			if out, err := m.uninstall(config.UninstallOptions{Purge: true}, answer); err != nil {
 				t.Errorf("%s: %v\n%s", at, err, out)
 			}
 			if fi, err := os.Stat(volume); err != nil || fi.Mode().Perm() != 0o755 {

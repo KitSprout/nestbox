@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
@@ -17,7 +19,7 @@ import (
 func (st *state) bootServiceOn(ctx context.Context) (bool, error) {
 	if st.recordsGone {
 		for _, f := range st.Cfg.Platform.OwnFiles(st.SystemServiceSpec()) {
-			if !f.Restorable && fileExists(f.Path) {
+			if !f.Restorable && hostswitch.FileExists(f.Path) {
 				return true, nil
 			}
 		}
@@ -34,7 +36,7 @@ func (st *state) bootServiceOn(ctx context.Context) (bool, error) {
 // boot system service, which asks for the administrator password, and records it.
 // Where start at boot comes with the system service it says so, or which command
 // is missing for it, and changes nothing. It runs only in a real terminal, on a host install has set up.
-func Autostart(ctx context.Context, cfg Config, on bool) error {
+func Autostart(ctx context.Context, cfg config.Config, on bool) error {
 	cfg.Defaults()
 	by, own := cfg.Platform.StartsAtBoot()
 	if !own && on || !cfg.Platform.HasBootService() {
@@ -69,7 +71,7 @@ func Autostart(ctx context.Context, cfg Config, on bool) error {
 	if err := db.Migrate(records.Module()); err != nil {
 		return fmt.Errorf("preparing the records failed: %w", err)
 	}
-	st := &state{Change: Change{Cfg: cfg, Out: cfg.Out, Warn: cfg.Err}, rec: records.Table{DB: db, Clk: cfg.Clock}}
+	st := &state{Change: hostswitch.Change{Cfg: cfg, Out: cfg.Out, Warn: cfg.Err}, rec: records.Table{DB: db, Clk: cfg.Clock}}
 	spec, err := st.installSpec(ctx)
 	if err != nil {
 		return err
@@ -94,7 +96,7 @@ func Autostart(ctx context.Context, cfg Config, on bool) error {
 		return fmt.Errorf("installing the boot system service failed: %w", err)
 	}
 	for _, f := range cfg.Platform.Files(spec) {
-		if !f.Restorable && fileExists(f.Path) {
+		if !f.Restorable && hostswitch.FileExists(f.Path) {
 			if err := st.rec.Put(ctx, sysservice.BootFileRow(f.Path), sysservice.Hash(f.Content)); err != nil {
 				return err
 			}

@@ -10,7 +10,9 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/entryplace"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
 )
@@ -82,7 +84,7 @@ func TestTheDefaultPlaceIsRecordedAsCreatedByNestbox(t *testing.T) {
 	if got.Path != m.lay.DefaultEntry() || !got.Created || got.ClaudeMD != "" {
 		t.Fatalf("recorded %+v", got)
 	}
-	if !fileExists(m.lay.Entry) {
+	if !hostswitch.FileExists(m.lay.Entry) {
 		t.Fatal("the default entry folder was not made")
 	}
 }
@@ -98,8 +100,8 @@ func TestTheEntryGoesToTheGivenPlaceWhichIsRecordedAndTrusted(t *testing.T) {
 	if got.Path != dir || !got.Created {
 		t.Fatalf("recorded %+v, want %s created", got, dir)
 	}
-	if !fileExists(dir) || fileExists(m.lay.DefaultEntry()) {
-		t.Fatalf("the folder is not at the given place only: given %v, default %v", fileExists(dir), fileExists(m.lay.DefaultEntry()))
+	if !hostswitch.FileExists(dir) || hostswitch.FileExists(m.lay.DefaultEntry()) {
+		t.Fatalf("the folder is not at the given place only: given %v, default %v", hostswitch.FileExists(dir), hostswitch.FileExists(m.lay.DefaultEntry()))
 	}
 	real, _ := filepath.EvalSymlinks(dir)
 	if !m.trusted(real) || m.trusted(m.lay.DefaultEntry()) {
@@ -126,7 +128,7 @@ func TestANonEmptyFolderWithoutAClaudeMDIsAcceptedWithOneLineAndNoQuestion(t *te
 	if readText(t, filepath.Join(dir, "notes.txt")) != "mine\n" || readText(t, filepath.Join(dir, ".claude", "settings.json")) != "{\"model\":\"x\"}\n" {
 		t.Fatal("a file that was there changed")
 	}
-	if fileExists(filepath.Join(dir, "CLAUDE.md")) {
+	if hostswitch.FileExists(filepath.Join(dir, "CLAUDE.md")) {
 		t.Error("install wrote a CLAUDE.md itself; the warden writes it where none is")
 	}
 }
@@ -229,7 +231,7 @@ func TestPlacesInstallWouldBreakAreRefusedWithTheReasonBeforeAnyStep(t *testing.
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want a refusal with %q", c.name, err, c.want)
 		}
-		if fileExists(m.lay.Data) {
+		if hostswitch.FileExists(m.lay.Data) {
 			t.Fatalf("%s: a step ran before the refusal: the data location exists", c.name)
 		}
 	}
@@ -265,7 +267,7 @@ func TestARerunKeepsTheRecordedPlaceAndRefusesAnother(t *testing.T) {
 	// Without --entry: the recorded place stays, whatever the layout's default.
 	m.cfg.Entry = ""
 	m.mustRun()
-	if got := m.entryRecord(); got.Path != dir || fileExists(m.lay.DefaultEntry()) {
+	if got := m.entryRecord(); got.Path != dir || hostswitch.FileExists(m.lay.DefaultEntry()) {
 		t.Fatalf("a rerun without --entry moved the place: %+v", got)
 	}
 	// The same place again is fine.
@@ -331,7 +333,7 @@ func TestUninstallClearsThePlaceAndTakesBackTheTrustWrittenThere(t *testing.T) {
 	m.withEntry(dir)
 	m.mustRun()
 	real, _ := filepath.EvalSymlinks(dir)
-	if out, err := m.uninstall(UninstallOptions{}, "y"); err != nil {
+	if out, err := m.uninstall(config.UninstallOptions{}, "y"); err != nil {
 		t.Fatalf("uninstall: %v\n%s", err, out)
 	}
 	if m.trusted(real) {
@@ -340,7 +342,7 @@ func TestUninstallClearsThePlaceAndTakesBackTheTrustWrittenThere(t *testing.T) {
 	if _, ok, _ := entryplace.Recorded(m.lay, 1); ok {
 		t.Fatal("the place is still recorded after uninstall")
 	}
-	if !fileExists(dir) {
+	if !hostswitch.FileExists(dir) {
 		t.Error("uninstall without --purge removed the entry folder")
 	}
 	// The next install may give another place.
@@ -360,10 +362,10 @@ func TestPurgeDeletesTheFolderOnlyIfNestboxCreatedItElseWhatNestboxPutThere(t *t
 	created := filepath.Join(place(t, nil), "entry")
 	m.withEntry(created)
 	m.mustRun()
-	if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err != nil {
+	if out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y"); err != nil {
 		t.Fatalf("uninstall --purge: %v\n%s", err, out)
 	}
-	if fileExists(created) || fileExists(m.lay.Data) {
+	if hostswitch.FileExists(created) || hostswitch.FileExists(m.lay.Data) {
 		t.Fatal("the folder nestbox created or the data location is still there")
 	}
 
@@ -387,28 +389,28 @@ func TestPurgeDeletesTheFolderOnlyIfNestboxCreatedItElseWhatNestboxPutThere(t *t
 		m.answering(c.answer)
 		m.mustRun()
 		for name, content := range map[string]string{"CLAUDE.md": testEntryText, ".claude/settings.json": "{\"x\":1}\n"} {
-			if p := filepath.Join(dir, name); !fileExists(p) { // as the warden and a confirmed write would
+			if p := filepath.Join(dir, name); !hostswitch.FileExists(p) { // as the warden and a confirmed write would
 				os.MkdirAll(filepath.Dir(p), 0o700)
 				os.WriteFile(p, []byte(content), 0o600)
 			}
 		}
-		out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+		out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 		if err != nil {
 			t.Fatalf("%s: uninstall --purge: %v\n%s", c.name, err, out)
 		}
 		if !strings.Contains(out, "\nKept: the entry folder ") || !strings.Contains(out, " (not created by nestbox), the folders' trust, Claude Code settings.\n") {
 			t.Errorf("%s: the statement does not say the folder is kept:\n%s", c.name, out)
 		}
-		if !fileExists(filepath.Join(dir, "notes.txt")) || fileExists(m.lay.Data) {
+		if !hostswitch.FileExists(filepath.Join(dir, "notes.txt")) || hostswitch.FileExists(m.lay.Data) {
 			t.Errorf("%s: the user's file went or the data location stayed:\n%s", c.name, out)
 		}
-		if got := fileExists(filepath.Join(dir, "CLAUDE.md")); got != c.claudeMD {
+		if got := hostswitch.FileExists(filepath.Join(dir, "CLAUDE.md")); got != c.claudeMD {
 			t.Errorf("%s: CLAUDE.md left %v, want %v", c.name, got, c.claudeMD)
 		}
-		if got := fileExists(filepath.Join(dir, ".claude", "settings.json")); got != c.settingsF {
+		if got := hostswitch.FileExists(filepath.Join(dir, ".claude", "settings.json")); got != c.settingsF {
 			t.Errorf("%s: .claude/settings.json left %v, want %v", c.name, got, c.settingsF)
 		}
-		if !c.settingsF && fileExists(filepath.Join(dir, ".claude")) {
+		if !c.settingsF && hostswitch.FileExists(filepath.Join(dir, ".claude")) {
 			t.Errorf("%s: the emptied .claude folder is left", c.name)
 		}
 	}
@@ -442,7 +444,7 @@ func TestAnEntryOfALostDatabaseKeepsItsPlace(t *testing.T) {
 	if p, ok, err := entryplace.Recorded(m.lay, m.cfg.Reader); err != nil || !ok || p.Path != place {
 		t.Errorf("the entry is recorded at %+v, %v, %v", p, ok, err)
 	}
-	if fileExists(m.lay.DefaultEntry()) {
+	if hostswitch.FileExists(m.lay.DefaultEntry()) {
 		t.Error("an entry was made at the default place")
 	}
 }
@@ -507,7 +509,7 @@ func (m *host) fillEntry(files map[string]string) {
 
 // wardenWritesText puts nestbox's text into the entry where no CLAUDE.md is.
 func (m *host) wardenWritesText() {
-	if p := filepath.Join(m.lay.DefaultEntry(), "CLAUDE.md"); !fileExists(p) {
+	if p := filepath.Join(m.lay.DefaultEntry(), "CLAUDE.md"); !hostswitch.FileExists(p) {
 		m.write(p, testEntryText)
 	}
 }
@@ -516,16 +518,16 @@ func (m *host) wardenWritesText() {
 // and of what is in it what stays names, but no text of nestbox's own.
 func (m *host) wantPurge(folder bool, stays ...string) {
 	m.t.Helper()
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
-	if err != nil || fileExists(m.lay.Data) || fileExists(m.lay.DefaultEntry()) != folder || strings.Contains(out, "Kept: the entry folder") != folder {
-		m.t.Errorf("%v, the entry's folder is there: %v, want %v\n%s", err, fileExists(m.lay.DefaultEntry()), folder, out)
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
+	if err != nil || hostswitch.FileExists(m.lay.Data) || hostswitch.FileExists(m.lay.DefaultEntry()) != folder || strings.Contains(out, "Kept: the entry folder") != folder {
+		m.t.Errorf("%v, the entry's folder is there: %v, want %v\n%s", err, hostswitch.FileExists(m.lay.DefaultEntry()), folder, out)
 	}
 	for _, f := range stays {
-		if !fileExists(filepath.Join(m.lay.DefaultEntry(), f)) {
+		if !hostswitch.FileExists(filepath.Join(m.lay.DefaultEntry(), f)) {
 			m.t.Errorf("%s is gone", f)
 		}
 	}
-	if p := ".claude/settings.json"; !slices.Contains(stays, p) && fileExists(filepath.Join(m.lay.DefaultEntry(), p)) {
+	if p := ".claude/settings.json"; !slices.Contains(stays, p) && hostswitch.FileExists(filepath.Join(m.lay.DefaultEntry(), p)) {
 		m.t.Errorf("%s stays", p)
 	}
 	if m.cfg.IsOwnText([]byte(readIfThere(filepath.Join(m.lay.DefaultEntry(), "CLAUDE.md")))) {

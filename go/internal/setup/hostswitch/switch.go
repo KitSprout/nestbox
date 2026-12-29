@@ -1,4 +1,4 @@
-package setup
+package hostswitch
 
 import (
 	"cmp"
@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/program"
@@ -38,9 +39,9 @@ import (
 // journal.
 
 const (
-	// opSwitchBegin is the warden's operation that hands a prepared switch to
+	// OpSwitchBegin is the warden's operation that hands a prepared switch to
 	// the keeper.
-	opSwitchBegin = "switch_begin"
+	OpSwitchBegin = "switch_begin"
 	// journalSince is the first version whose keeper reads the journal when it
 	// starts.
 	journalSince = "0.4.1"
@@ -56,11 +57,11 @@ const (
 
 // Codes of a refused check, beside those of the journal.
 const (
-	codeDataTooNew = "data_too_new"
-	codeDataTooOld = "data_too_old"
+	CodeDataTooNew = "data_too_new"
+	CodeDataTooOld = "data_too_old"
 )
 
-// switchArgs are the arguments of opSwitchBegin.
+// switchArgs are the arguments of OpSwitchBegin.
 type switchArgs struct {
 	Journal string `json:"journal"`
 }
@@ -265,7 +266,7 @@ func (st *Change) dataOlder(ctx context.Context) bool {
 		return false
 	}
 	forms, err := st.Cfg.Forms(ctx)
-	return err == nil && forms.State == DataOlder
+	return err == nil && forms.State == config.DataOlder
 }
 
 // leaveToRestart leaves the switch j to the keeper that starts when the system
@@ -373,15 +374,15 @@ func (st *Change) beginHandOver(to string) {
 	})
 }
 
-// goesOn is a switch that goes on after the user has ended this command.
-type goesOn struct{ j *switchlog.Journal }
+// GoesOn is a switch that goes on after the user has ended this command.
+type GoesOn struct{ j *switchlog.Journal }
 
-func (e *goesOn) Error() string {
+func (e *GoesOn) Error() string {
 	return fmt.Sprintf("The switch to nestbox %s goes on; 'nestbox version' shows the result.", e.j.To)
 }
 
 // Leave ends the command beside a switch that goes on.
-func (st *Change) Leave(on *goesOn) error {
+func (st *Change) Leave(on *GoesOn) error {
 	st.result(on.j, "%s", on.Error())
 	return nil
 }
@@ -556,7 +557,7 @@ func (st *Change) checkHost(ctx context.Context) (kind string, err error) {
 	if inPlace := st.Standing().Version; st.earlier(inPlace) {
 		return st.checkBack(ctx, inPlace)
 	}
-	var forms DataForms
+	var forms config.DataForms
 	if st.Cfg.Forms != nil {
 		if forms, err = st.Cfg.Forms(ctx); err != nil {
 			return "", st.refusal(switchlog.StageCheck, "", fmt.Errorf("the forms of the stored data cannot be read: %w", err))
@@ -564,19 +565,19 @@ func (st *Change) checkHost(ctx context.Context) (kind string, err error) {
 	}
 	kind = switchlog.KindRolling
 	switch forms.State {
-	case DataTooNew:
+	case config.DataTooNew:
 		return "", st.RefuseNewer(forms)
-	case DataTooOld:
+	case config.DataTooOld:
 		if forms.Why != "" {
-			return "", st.refusal(switchlog.StageCheck, codeDataTooOld, errors.New(forms.Why))
+			return "", st.refusal(switchlog.StageCheck, CodeDataTooOld, errors.New(forms.Why))
 		}
 		first := ""
 		if forms.By != "" {
 			first = "; install nestbox " + forms.By + " first"
 		}
-		return "", st.refusal(switchlog.StageCheck, codeDataTooOld, fmt.Errorf("the stored data is in an earlier form than nestbox %s converts%s%s",
+		return "", st.refusal(switchlog.StageCheck, CodeDataTooOld, fmt.Errorf("the stored data is in an earlier form than nestbox %s converts%s%s",
 			st.Cfg.Version, formsWords(forms.Forms), first))
-	case DataOlder:
+	case config.DataOlder:
 		kind = switchlog.KindConversion
 	}
 	if st.Target != nil && len(st.Target.byWay) > 0 {
@@ -599,12 +600,12 @@ func (st *Change) checkHost(ctx context.Context) (kind string, err error) {
 }
 
 // RefuseNewer refuses data that was written in a later form than this version reads.
-func (st *Change) RefuseNewer(forms DataForms) error {
-	return st.refusal(switchlog.StageCheck, codeDataTooNew, errors.New(st.tooNewWords(forms)))
+func (st *Change) RefuseNewer(forms config.DataForms) error {
+	return st.refusal(switchlog.StageCheck, CodeDataTooNew, errors.New(st.tooNewWords(forms)))
 }
 
 // tooNewWords say who wrote the data that this version does not read, and the ways out.
-func (st *Change) tooNewWords(forms DataForms) string {
+func (st *Change) tooNewWords(forms config.DataForms) string {
 	who := "a later nestbox"
 	if forms.By != "" {
 		who = "nestbox " + forms.By
@@ -621,15 +622,15 @@ func (st *Change) ReadsData(ctx context.Context) error {
 		return nil
 	}
 	forms, err := st.Cfg.Forms(ctx)
-	if err != nil || forms.State != DataTooNew {
+	if err != nil || forms.State != config.DataTooNew {
 		return nil // what cannot be read is for the opening of the database to say
 	}
 	words := st.tooNewWords(forms)
-	return &outcome.Stop{Code: codeDataTooNew, Detail: words, Text: "nestbox cannot go on: " + words}
+	return &outcome.Stop{Code: CodeDataTooNew, Detail: words, Text: "nestbox cannot go on: " + words}
 }
 
 // formsWords names the forms that do not fit: " (database 3, it reads 2)".
-func formsWords(forms []DataForm) string {
+func formsWords(forms []config.DataForm) string {
 	if len(forms) == 0 {
 		return ""
 	}
@@ -699,7 +700,7 @@ func (st *Change) claudeSize() int64 {
 // short, nothing is handed on: the switch goes back to its check, which waits
 // for the job's end, and is offered again.
 func (st *Change) offer(ctx context.Context, j *switchlog.Journal) (taken bool, err error) {
-	req, err := api.NewRequest(opSwitchBegin, "install", switchArgs{Journal: st.Cfg.Layout.SwitchJournal()})
+	req, err := api.NewRequest(OpSwitchBegin, "install", switchArgs{Journal: st.Cfg.Layout.SwitchJournal()})
 	if err != nil {
 		return false, err
 	}
@@ -862,7 +863,7 @@ func (st *Change) untilTaken(ctx context.Context, j *switchlog.Journal, within t
 		if err != nil {
 			return nil, false, err
 		}
-		if !sameState(now, j) {
+		if !SameState(now, j) {
 			return now, true, nil
 		}
 		waited := st.Cfg.Clock.Now().Sub(began)
@@ -878,8 +879,8 @@ func (st *Change) untilTaken(ctx context.Context, j *switchlog.Journal, within t
 	}
 }
 
-// sameState says whether a and b are the same switch at the same point.
-func sameState(a, b *switchlog.Journal) bool {
+// SameState says whether a and b are the same switch at the same point.
+func SameState(a, b *switchlog.Journal) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
@@ -925,7 +926,7 @@ func (st *Change) drive(ctx context.Context, j *switchlog.Journal) error {
 	}
 	// A warden of a version that does not read the journal may have swept the
 	// program away.
-	if !fileExists(st.Cfg.Layout.NestboxExe(j.To)) && j.To == st.Cfg.Version {
+	if !FileExists(st.Cfg.Layout.NestboxExe(j.To)) && j.To == st.Cfg.Version {
 		err = st.Program().Place()
 	}
 	if err == nil {
@@ -1192,7 +1193,7 @@ func (st *Change) startNew(ctx context.Context, j *switchlog.Journal) (ended boo
 // Registered says whether the system service has its definition.
 func (st *Change) Registered() bool {
 	files := st.Cfg.Platform.Files(st.SystemServiceSpec())
-	return len(files) > 0 && fileExists(files[0].Path)
+	return len(files) > 0 && FileExists(files[0].Path)
 }
 
 // wasSetUp says whether an install before got as far as starting nestbox, by what it
@@ -1202,7 +1203,7 @@ func (st *Change) wasSetUp() bool {
 	if _, started, err := entryplace.Row(st.Cfg.Layout, st.Cfg.Reader, sysservice.SpecRow); err == nil && started {
 		return true
 	}
-	_, begun, err := entryplace.Row(st.Cfg.Layout, st.Cfg.Reader, stepCopy)
+	_, begun, err := entryplace.Row(st.Cfg.Layout, st.Cfg.Reader, StepCopy)
 	return (err != nil || !begun) && st.Registered()
 }
 
@@ -1226,7 +1227,7 @@ func (st *Change) result(j *switchlog.Journal, format string, a ...any) {
 }
 
 // Follow reads the journal until the switch id has ended and says each stage as
-// it begins and what it waits for. Ctrl+C ends the following alone (goesOn).
+// it begins and what it waits for. Ctrl+C ends the following alone (GoesOn).
 func (st *Change) Follow(ctx context.Context, id string) error {
 	kctx, key := st.Keys.Context(ctx)
 	defer key.End()
@@ -1267,7 +1268,7 @@ func (st *Change) Follow(ctx context.Context, id string) error {
 			on = j
 		}
 		if key.Pressed() || st.HandOver.Pressed() {
-			return &goesOn{on}
+			return &GoesOn{on}
 		}
 		if err := clock.Sleep(kctx, st.Cfg.Clock, followPoll); err != nil && !key.Pressed() {
 			return err

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/sysservice"
 )
 
@@ -61,7 +63,7 @@ func TestInstallLeavesASystemServiceOfAnotherInstallAlone(t *testing.T) {
 		if a := m.acted(0); len(a) != 0 {
 			t.Errorf("%v: acted on the other install: %v", c.env, a)
 		}
-		if fileExists(m.lay.Data) {
+		if hostswitch.FileExists(m.lay.Data) {
 			t.Errorf("%v: the data location was created", c.env)
 		}
 	}
@@ -87,14 +89,14 @@ func TestARerunUninstallAndAutostartLeaveASystemServiceOfAnotherInstallAlone(t *
 			t.Errorf("autostart %v: %v\n%s", on, err, out)
 		}
 	}
-	if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err == nil ||
+	if out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y"); err == nil ||
 		err.Error() != tail+"To act on this install, set its NESTBOX_DATA_HOME." || strings.Contains(out, "Continue?") {
 		t.Errorf("uninstall: %v\n%s", err, out)
 	}
 	if a := m.acted(from); len(a) != 0 {
 		t.Errorf("acted on the other install: %v", a)
 	}
-	if after, _ := os.ReadFile(agent); string(after) != string(before) || !fileExists(m.lay.Data) {
+	if after, _ := os.ReadFile(agent); string(after) != string(before) || !hostswitch.FileExists(m.lay.Data) {
 		t.Error("the install's own files changed")
 	}
 }
@@ -215,7 +217,7 @@ func TestTwoInstallsAtTwoDataLocationsEachStartRestartAndUninstallTheirOwn(t *te
 			}
 		}
 		from := len(sm.calls)
-		if out, err := b.uninstall(UninstallOptions{}, "y"); err != nil {
+		if out, err := b.uninstall(config.UninstallOptions{}, "y"); err != nil {
 			t.Fatalf("%v: uninstall: %v\n%s", env, err, out)
 		}
 		for _, c := range sm.calls[from:] {
@@ -226,7 +228,7 @@ func TestTwoInstallsAtTwoDataLocationsEachStartRestartAndUninstallTheirOwn(t *te
 		if _, ok := sm.loaded[filepath.Base(nameA)]; !ok {
 			t.Errorf("%v: the first install's system service is gone: %v", env, sm.loaded)
 		}
-		if len(sm.loaded) != 1 || !fileExists(fileA) || fileExists(fileB) {
+		if len(sm.loaded) != 1 || !hostswitch.FileExists(fileA) || hostswitch.FileExists(fileB) {
 			t.Errorf("%v: after uninstall loaded %v", env, sm.loaded)
 		}
 	}

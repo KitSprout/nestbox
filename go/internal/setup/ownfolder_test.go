@@ -11,7 +11,9 @@ import (
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/layout"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/entryplace"
+	"nestbox/internal/setup/hostswitch"
 )
 
 // contentOf is what a folder holds: each file with its text, each folder and link.
@@ -49,7 +51,7 @@ func (m *host) wardenWrites() {
 		m.t.Fatal(err)
 	}
 	for name, text := range map[string]string{"CLAUDE.md": testEntryText, ".claude/settings.json": "{\"model\":\"opus\"}\n"} {
-		if p := filepath.Join(dir, name); !fileExists(p) {
+		if p := filepath.Join(dir, name); !hostswitch.FileExists(p) {
 			m.write(p, text)
 		}
 	}
@@ -57,7 +59,7 @@ func (m *host) wardenWrites() {
 
 func (m *host) removes(purge bool) string {
 	m.t.Helper()
-	out, err := m.uninstall(UninstallOptions{Purge: purge}, "y", "y")
+	out, err := m.uninstall(config.UninstallOptions{Purge: purge}, "y", "y")
 	if err != nil {
 		m.t.Fatalf("uninstall, purge %v: %v\n%s", purge, err, out)
 	}
@@ -154,7 +156,7 @@ func TestAPurgeTakesNoFolderOfTheUsers(t *testing.T) {
 				do(c.again)
 			}
 			out := m.removes(true)
-			if !fileExists(dir) {
+			if !hostswitch.FileExists(dir) {
 				t.Fatalf("the folder is gone:\n%s", out)
 			}
 			got := contentOf(t, dir)
@@ -208,8 +210,8 @@ func TestAFolderThatNestboxMadeAtAGivenPlaceIsKnownAgain(t *testing.T) {
 					m.removes(false)
 				}
 				out := m.removes(true)
-				if fileExists(dir) || !fileExists(filepath.Dir(dir)) {
-					t.Errorf("the folder is there: %v, the one above it: %v\n%s", fileExists(dir), fileExists(filepath.Dir(dir)), out)
+				if hostswitch.FileExists(dir) || !hostswitch.FileExists(filepath.Dir(dir)) {
+					t.Errorf("the folder is there: %v, the one above it: %v\n%s", hostswitch.FileExists(dir), hostswitch.FileExists(filepath.Dir(dir)), out)
 				}
 				if !strings.Contains(out, " and the entry folder "+dir+".") {
 					t.Errorf("the statement does not name it:\n%s", out)
@@ -279,13 +281,13 @@ func TestAFolderThatAnotherInstallTookStays(t *testing.T) {
 		two.wardenWrites()
 		if !theirs {
 			two.removes(true)
-			if !fileExists(dir) {
+			if !hostswitch.FileExists(dir) {
 				t.Fatal("the other install deleted the folder")
 			}
 		}
 		was := contentOf(t, dir)
 		out := one.removes(true)
-		if !fileExists(dir) {
+		if !hostswitch.FileExists(dir) {
 			t.Errorf("the other uses it %v: %v is gone\n%s", theirs, was, out)
 		} else if got := contentOf(t, dir); !maps.Equal(got, was) {
 			t.Errorf("the other uses it %v: %v is left of %v\n%s", theirs, got, was, out)
@@ -363,14 +365,14 @@ func TestAFileThatComesWhileTheQuestionStandsIsNotDeleted(t *testing.T) {
 			stopped()
 		}
 	}
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
-	if err == nil || !strings.Contains(out, "it holds more than nestbox's own files now, which was not so when you were asked") || !fileExists(m.lay.DB()) {
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
+	if err == nil || !strings.Contains(out, "it holds more than nestbox's own files now, which was not so when you were asked") || !hostswitch.FileExists(m.lay.DB()) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	m.sh.onStop = stopped
 	m.removes(true)
-	if got := contentOf(t, dir)["notes.txt"]; got != "mine\n" || fileExists(m.lay.Data) {
-		t.Errorf("notes.txt is %q, the data location is there: %v", got, fileExists(m.lay.Data))
+	if got := contentOf(t, dir)["notes.txt"]; got != "mine\n" || hostswitch.FileExists(m.lay.Data) {
+		t.Errorf("notes.txt is %q, the data location is there: %v", got, hostswitch.FileExists(m.lay.Data))
 	}
 }
 
@@ -388,8 +390,8 @@ func TestAPurgeAfterAnUninstallTakesTheEntryUsedLast(t *testing.T) {
 	m.mustRun()
 	m.wardenWrites()
 	m.removes(false)
-	if out := m.removes(true); !fileExists(dir) || fileExists(m.lay.DefaultEntry()) || strings.Contains(out, dir) {
-		t.Errorf("the first is there: %v, the last: %v\n%s", fileExists(dir), fileExists(m.lay.DefaultEntry()), out)
+	if out := m.removes(true); !hostswitch.FileExists(dir) || hostswitch.FileExists(m.lay.DefaultEntry()) || strings.Contains(out, dir) {
+		t.Errorf("the first is there: %v, the last: %v\n%s", hostswitch.FileExists(dir), hostswitch.FileExists(m.lay.DefaultEntry()), out)
 	}
 }
 
@@ -413,12 +415,12 @@ func TestAPurgeOfALeftFolderThatFailsIsFinishedByTheNextOne(t *testing.T) {
 			if err := os.Chmod(at, 0o500); err != nil {
 				t.Fatal(err)
 			}
-			if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err == nil || !fileExists(m.lay.DB()) {
+			if out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y"); err == nil || !hostswitch.FileExists(m.lay.DB()) {
 				t.Errorf("%s: %v\n%s", stuck, err, out)
 			}
 			_ = os.Chmod(at, 0o700)
-			if out := m.removes(true); fileExists(dir) || !strings.Contains(out, " and the entry folder "+dir+".") {
-				t.Errorf("%s, again: the folder is there: %v\n%s", stuck, fileExists(dir), out)
+			if out := m.removes(true); hostswitch.FileExists(dir) || !strings.Contains(out, " and the entry folder "+dir+".") {
+				t.Errorf("%s, again: the folder is there: %v\n%s", stuck, hostswitch.FileExists(dir), out)
 			}
 		})
 	}
@@ -434,14 +436,14 @@ func TestATextThatIsChangedWhileTheQuestionStandsStays(t *testing.T) {
 	m.wardenWrites()
 	text := filepath.Join(dir, "CLAUDE.md")
 	m.sh.onStop = func() { m.write(text, "mine now\n") }
-	out, err := m.uninstall(UninstallOptions{Purge: true}, "y")
+	out, err := m.uninstall(config.UninstallOptions{Purge: true}, "y")
 	if err == nil || !strings.Contains(out, "CLAUDE.md is not nestbox's text now, as it was when you were asked") {
 		t.Errorf("%v\n%s", err, out)
 	}
 	m.sh.onStop = nil
 	m.removes(true)
-	if got := readText(t, text); got != "mine now\n" || fileExists(m.lay.Data) {
-		t.Errorf("it is %q, the data location is there: %v", got, fileExists(m.lay.Data))
+	if got := readText(t, text); got != "mine now\n" || hostswitch.FileExists(m.lay.Data) {
+		t.Errorf("it is %q, the data location is there: %v", got, hostswitch.FileExists(m.lay.Data))
 	}
 }
 

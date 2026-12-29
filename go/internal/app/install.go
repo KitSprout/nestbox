@@ -25,6 +25,8 @@ import (
 	"nestbox/internal/proc"
 	"nestbox/internal/releases"
 	"nestbox/internal/setup"
+	"nestbox/internal/setup/config"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/socket"
 	"nestbox/internal/setup/stopping"
@@ -83,7 +85,7 @@ func setupFor(stdin io.Reader, stdout, stderr io.Writer) func(string, cli.SetupO
 
 // stepSignals gives the context of a run of name, which the signals end. What
 // Ctrl+C ends of an install is install's to say: that goes to it by cfg.
-func stepSignals(name string, cfg *setup.Config) (ctx context.Context, stop func()) {
+func stepSignals(name string, cfg *config.Config) (ctx context.Context, stop func()) {
 	end := endSignals()
 	if name != "install" || signal.Ignored(syscall.SIGINT) {
 		return signal.NotifyContext(context.Background(), end...)
@@ -121,7 +123,7 @@ func setupStream(w io.Writer, str textfmt.Stream) io.Writer {
 }
 
 // runSetupStep runs install, autostart or uninstall.
-func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.SetupOptions) (int, error) {
+func runSetupStep(ctx context.Context, cfg config.Config, name string, opts cli.SetupOptions) (int, error) {
 	switch name {
 	case "install":
 		report, err := setup.Run(ctx, cfg)
@@ -139,7 +141,7 @@ func runSetupStep(ctx context.Context, cfg setup.Config, name string, opts cli.S
 		err := setup.Autostart(ctx, cfg, name == "autostart on")
 		return setupExit(err), err
 	}
-	err := setup.Uninstall(ctx, cfg, setup.UninstallOptions{Purge: opts.Purge})
+	err := setup.Uninstall(ctx, cfg, config.UninstallOptions{Purge: opts.Purge})
 	return setupExit(err), err
 }
 
@@ -150,7 +152,7 @@ func setupExit(err error) int {
 		return api.ExitOK
 	case errors.Is(err, setup.ErrNoTerminal):
 		return api.ExitNotAllowed
-	case errors.Is(err, setup.ErrNotSettled):
+	case errors.Is(err, hostswitch.ErrNotSettled):
 		return api.ExitWardenDown
 	}
 	return api.ExitError
@@ -230,18 +232,18 @@ func (l *lastLine) Write(p []byte) (int, error) {
 // Code's release site, the running executable, the place given for the
 // entry with the listed folders it is checked against, and the entry's own
 // text.
-func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOptions) (setup.Config, error) {
+func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOptions) (config.Config, error) {
 	env, err := sysservice.Environment()
 	if err != nil {
-		return setup.Config{}, err
+		return config.Config{}, err
 	}
 	lay, err := hostLayout()
 	if err != nil {
-		return setup.Config{}, fmt.Errorf("the data location cannot be worked out: %w", err)
+		return config.Config{}, fmt.Errorf("the data location cannot be worked out: %w", err)
 	}
 	self, err := os.Executable()
 	if err != nil {
-		return setup.Config{}, err
+		return config.Config{}, err
 	}
 	if resolved, err := filepath.EvalSymlinks(self); err == nil {
 		self = resolved
@@ -249,11 +251,11 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 	clk := clock.Real()
 	svc, err := sysservice.Here(lay, env)
 	if err != nil {
-		return setup.Config{}, err
+		return config.Config{}, err
 	}
 	dist, err := installClaudeSite(os.Getenv, isTestBuild(), lay, clk)
 	if err != nil {
-		return setup.Config{}, err
+		return config.Config{}, err
 	}
 	name := ""
 	if u, err := user.Current(); err == nil {
@@ -263,7 +265,7 @@ func installConfig(stdin io.Reader, stdout, stderr io.Writer, opts cli.SetupOpti
 	set := installSettings(lay)
 	addWait := folders.AddWait(set)
 	hostname, _ := os.Hostname()
-	return setup.Config{
+	return config.Config{
 		HostName: hostName(hostname), Terminal: realTerminal(stdin, stdout), Warden: socket.New(lay, clk), AddWait: addWait,
 		Layout: lay, In: stdin, Out: stdout, Err: stderr, Self: self, Version: version, Reader: readerVersion,
 		Environ: os.Environ(), User: name, Clock: clk, Platform: svc, Dist: dist, WritePlugin: plugin.Write, WriteMarket: plugin.WriteMarket,
