@@ -2,8 +2,6 @@ package changes
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +14,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/changes/confirmed"
+	"nestbox/internal/changes/stored"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
@@ -59,50 +58,16 @@ func (c *compares) compare() {
 	}
 }
 
-// directContent is the content of a direct edit change: the file and its
-// whole new content, and for a revert the content to put back.
-type directContent struct {
-	File    string `json:"file" set:"nestbox"`
-	Content string `json:"content" set:"nestbox"`
-	Hash    string `json:"hash" set:"nestbox"`
-	// Revert is set for the revert of a direct edit: the keys to put back
-	// and the folders to remove or add again. It undoes only what the edit
-	// changed; the rest of the file stays as it is.
-	Revert *revertContent `json:"revert,omitempty" set:"nestbox"`
-}
-
-// revertContent is what the revert of a direct edit puts back: each key the
-// edit changed with its value before (Old) and the value the edit set (New),
-// and the inverse of the edit's folder list changes.
-type revertContent struct {
-	Keys []keyChange `json:"keys"`
-	List listChanges `json:"list"`
-}
-
-// keyChange is one key a direct edit changed, as TOML text.
-type keyChange struct {
-	Folder string `json:"folder,omitempty"`
-	Path   string `json:"path"`
-	Name   string `json:"name,omitempty"` // the declared key's name; "" for a key this version does not know
-	Old    string `json:"old"`
-	New    string `json:"new"`
-}
-
-func keysOf(d []settings.Change) []keyChange {
-	out := []keyChange{}
+func keysOf(d []settings.Change) []stored.KeyChange {
+	out := []stored.KeyChange{}
 	for _, c := range d {
-		k := keyChange{Folder: c.Folder, Path: c.Path, Old: c.Old, New: c.New}
+		k := stored.KeyChange{Folder: c.Folder, Path: c.Path, Old: c.Old, New: c.New}
 		if c.Key != nil {
 			k.Name = c.Key.Name()
 		}
 		out = append(out, k)
 	}
 	return out
-}
-
-func hashOf(b []byte) string {
-	s := sha256.Sum256(b)
-	return hex.EncodeToString(s[:8])
 }
 
 func (c *compares) compareFile(f settings.File, pending *confirm.Record) {
@@ -138,9 +103,9 @@ func (c *compares) compareFile(f settings.File, pending *confirm.Record) {
 		return
 	}
 	c.tell(f, "", "", nil)
-	h := hashOf(disk)
+	h := stored.HashOf(disk)
 	if pending != nil {
-		var dc directContent
+		var dc stored.Direct
 		_ = json.Unmarshal([]byte(pending.Content), &dc)
 		if dc.Hash == h || c.m.sameEdit(f, disk, pending) {
 			// The same edit: a module's write since changed the file and
@@ -151,7 +116,7 @@ func (c *compares) compareFile(f settings.File, pending *confirm.Record) {
 	if c.refused[f] == h {
 		return
 	}
-	content, _ := json.Marshal(directContent{File: f.Name(), Content: string(disk), Hash: h})
+	content, _ := json.Marshal(stored.Direct{File: f.Name(), Content: string(disk), Hash: h})
 	p, err := c.m.c.Changes().Propose(change.Proposal{Kind: KindDirectEdit, Content: content})
 	var ae *api.Error
 	if errors.As(err, &ae) && ae.Exit == api.ExitError {
@@ -225,7 +190,7 @@ func (m *Module) waitingEdits() (map[settings.File]*confirm.Record, map[settings
 		if r.Kind != KindDirectEdit || r.State.Ended() || r.RevertOf != "" {
 			continue
 		}
-		var dc directContent
+		var dc stored.Direct
 		if json.Unmarshal([]byte(r.Content), &dc) != nil {
 			continue
 		}
@@ -247,13 +212,13 @@ func (m *Module) planDirect(r change.PlanRequest) (change.Plan, error) {
 		return change.Plan{}, change.Refuse("not_allowed",
 			"A direct edit is an edit of the file itself; propose the setting with the setting kind instead.")
 	}
-	var dc directContent
+	var dc stored.Direct
 	if err := json.Unmarshal(r.Content, &dc); err != nil {
-		return change.Plan{}, usage("The content of a direct edit does not read: " + err.Error())
+		return change.Plan{}, stored.Usage("The content of a direct edit does not read: " + err.Error())
 	}
 	f, ok := confirmed.FileNamed(dc.File)
 	if !ok {
-		return change.Plan{}, usage("nestbox has no settings file " + dc.File + ".")
+		return change.Plan{}, stored.Usage("nestbox has no settings file " + dc.File + ".")
 	}
 	if r.RevertOf != "" {
 		return m.planRevertDirect(r.RevertOf, f, dc)
@@ -300,7 +265,7 @@ func (m *Module) planDirect(r change.PlanRequest) (change.Plan, error) {
 		NeedsConfirm: needs, NoExpiry: true, Source: "a direct edit",
 		Sentence: "Keep your edit of nestbox's " + f.Name() + ", which " + editText(settingRows, list) + ".",
 		Lines:    append(append(rows, alsoLines(affected)...), "Applies "+timingOf(diff)+"."), Old: firstOld(diff), New: firstNew(diff),
-		Details: directDetails{Changes: diffDetails(diff), Keys: keysOf(diff), List: list}}
+		Details: stored.DirectDetails{Changes: diffDetails(diff), Keys: keysOf(diff), List: list}}
 	if needs {
 		p.Lines = append(p.Lines, "Rejecting it: restores the file; the edit is saved in "+values.Home(m.c.Layout().Rejected()))
 	}
@@ -310,7 +275,7 @@ func (m *Module) planDirect(r change.PlanRequest) (change.Plan, error) {
 // editText says in a sentence what an edit does, or its undoing: n settings, and
 // the folders that come onto the list, each with its path, since nestbox then trusts
 // it, and those that leave it.
-func editText(n int, list listChanges) string {
+func editText(n int, list stored.ListChanges) string {
 	var parts []string
 	if n > 0 {
 		parts = append(parts, "changes "+counts(n))
@@ -335,11 +300,11 @@ func editRow(folder, path, old, now string) string {
 		}
 		return values.Plain(values.Person(text))
 	}
-	return settingOf(path, folder) + ": from " + value(old) + " to " + value(now)
+	return stored.SettingOf(path, folder) + ": from " + value(old) + " to " + value(now)
 }
 
 // listRows are the folders that come onto the list and leave it.
-func listRows(list listChanges) []string {
+func listRows(list stored.ListChanges) []string {
 	var out []string
 	for _, a := range list.Adds {
 		out = append(out, fmt.Sprintf("Add folder %s: at %s, by nestbox's add (path checks, trust, start)", a.Short, values.Home(a.Path)))
@@ -353,7 +318,7 @@ func listRows(list listChanges) []string {
 // sameEdit reports whether disk differs from the confirmed copy of f by the
 // same keys and folders the recorded direct edit r does.
 func (m *Module) sameEdit(f settings.File, disk []byte, r *confirm.Record) bool {
-	var d directDetails
+	var d stored.DirectDetails
 	if json.Unmarshal([]byte(r.Details), &d) != nil || d.Keys == nil {
 		return false
 	}
@@ -367,7 +332,7 @@ func (m *Module) sameEdit(f settings.File, disk []byte, r *confirm.Record) bool 
 	if refusal != "" {
 		return false
 	}
-	a, _ := json.Marshal(directDetails{Changes: diffDetails(diff), Keys: keysOf(diff), List: list})
+	a, _ := json.Marshal(stored.DirectDetails{Changes: diffDetails(diff), Keys: keysOf(diff), List: list})
 	b, _ := json.Marshal(d)
 	return bytes.Equal(a, b)
 }
@@ -397,7 +362,7 @@ func diffDetails(d []settings.Change) []string {
 // applyDirect makes the edited content the confirmed one, and for a revert
 // writes it into the file as well.
 func (m *Module) applyDirect(a *change.Applying) {
-	var dc directContent
+	var dc stored.Direct
 	_ = json.Unmarshal([]byte(a.Change.Content), &dc)
 	f, _ := confirmed.FileNamed(dc.File)
 	before := m.c.Settings()
@@ -416,7 +381,7 @@ func (m *Module) applyDirect(a *change.Applying) {
 			return
 		}
 	} else {
-		var d directDetails
+		var d stored.DirectDetails
 		_ = json.Unmarshal([]byte(a.Change.Details), &d)
 		// The file as it is now is confirmed when it holds the same edit (a
 		// module's write since is in it); an edit changed again by hand is
@@ -461,19 +426,19 @@ func (m *Module) applyDirect(a *change.Applying) {
 // set back to its value before, and each folder it added or removed taken
 // out or put back by the folders module. It is not the whole earlier file.
 func (m *Module) revertDirect(r confirm.Record) (json.RawMessage, error) {
-	var dc directContent
+	var dc stored.Direct
 	if err := json.Unmarshal([]byte(r.Content), &dc); err != nil {
 		return nil, err
 	}
-	var d directDetails
+	var d stored.DirectDetails
 	_ = json.Unmarshal([]byte(r.Details), &d)
 	if d.Keys == nil {
 		return nil, &api.Error{Code: "not_revertible", Exit: api.ExitError,
 			Message: fmt.Sprintf("Change %s was recorded without its keys and cannot be reverted; edit %s by hand.", r.ID, dc.File)}
 	}
-	rv := &revertContent{Keys: []keyChange{}, List: listChanges{Adds: d.List.Removes, Removes: d.List.Adds}}
+	rv := &stored.Revert{Keys: []stored.KeyChange{}, List: stored.ListChanges{Adds: d.List.Removes, Removes: d.List.Adds}}
 	moved := map[string]bool{}
-	for _, a := range append(append([]folderRef{}, d.List.Adds...), d.List.Removes...) {
+	for _, a := range append(append([]stored.FolderRef{}, d.List.Adds...), d.List.Removes...) {
 		moved[a.Short] = true
 	}
 	if dc.Revert != nil {
@@ -482,7 +447,7 @@ func (m *Module) revertDirect(r confirm.Record) (json.RawMessage, error) {
 			k.Old, k.New = k.New, k.Old
 			rv.Keys = append(rv.Keys, k)
 		}
-		rv.List = listChanges{Adds: dc.Revert.List.Removes, Removes: dc.Revert.List.Adds}
+		rv.List = stored.ListChanges{Adds: dc.Revert.List.Removes, Removes: dc.Revert.List.Adds}
 	} else {
 		for _, k := range d.Keys {
 			if k.Folder != "" && moved[k.Folder] {
@@ -491,12 +456,12 @@ func (m *Module) revertDirect(r confirm.Record) (json.RawMessage, error) {
 			rv.Keys = append(rv.Keys, k)
 		}
 	}
-	return json.Marshal(directContent{File: dc.File, Revert: rv})
+	return json.Marshal(stored.Direct{File: dc.File, Revert: rv})
 }
 
 // putBack is the edit that sets each key to its value before; a folder key
 // of a folder no longer listed is left out.
-func putBack(f settings.File, keys []keyChange) func([]byte) ([]byte, error) {
+func putBack(f settings.File, keys []stored.KeyChange) func([]byte) ([]byte, error) {
 	return func(src []byte) ([]byte, error) {
 		out := src
 		for _, k := range keys {
@@ -533,10 +498,10 @@ func hasFolderEntry(src []byte, short string) bool {
 
 // planRevertDirect plans the revert of a direct edit against the file as it
 // is confirmed now. A key whose value changed since the edit shows both.
-func (m *Module) planRevertDirect(of string, f settings.File, dc directContent) (change.Plan, error) {
+func (m *Module) planRevertDirect(of string, f settings.File, dc stored.Direct) (change.Plan, error) {
 	rv := dc.Revert
 	if rv == nil {
-		return change.Plan{}, usage("The revert of a direct edit carries no keys.")
+		return change.Plan{}, stored.Usage("The revert of a direct edit carries no keys.")
 	}
 	base, ok := m.copies.Confirmed(f)
 	if !ok {
@@ -571,7 +536,7 @@ func (m *Module) planRevertDirect(of string, f settings.File, dc directContent) 
 		switch {
 		case now == nil:
 			lines = append(lines, fmt.Sprintf("%s%s is %s already", where, k.Path, absentText(k.Old)))
-			rows = append(rows, settingOf(k.Path, k.Folder)+": as before already")
+			rows = append(rows, stored.SettingOf(k.Path, k.Folder)+": as before already")
 		case now.Old != k.New:
 			lines = append(lines, fmt.Sprintf("%s%s: %s (changed since; the edit set %s) -> %s", where, k.Path,
 				absentText(now.Old), absentText(k.New), absentText(k.Old)))
@@ -600,30 +565,11 @@ func (m *Module) planRevertDirect(of string, f settings.File, dc directContent) 
 		sentence += "; " + values.Counted(changed, [2]string{"setting was", "settings were"}) + " changed again since"
 	}
 	needs := settings.NeedsConfirmation(diff) || len(rv.List.Adds)+len(rv.List.Removes) > 0
-	return change.Plan{Target: "nestbox's " + f.Name(), What: summary, Targets: revertTargets(of, f, rv),
+	return change.Plan{Target: "nestbox's " + f.Name(), What: summary, Targets: stored.RevertTargets(of, f, rv),
 		Sentence:     sentence + ".",
 		Lines:        append(append(rows, alsoLines(affected)...), "Applies "+timingOf(diff)+"."),
 		NeedsConfirm: needs, Old: firstOld(diff), New: firstNew(diff),
-		Details: directDetails{Changes: diffDetails(diff), Keys: keysOf(diff), List: rv.List}}, nil
-}
-
-// revertTargets are what the revert of a direct edit of f writes: each key it puts
-// back and each folder it takes out or adds again.
-func revertTargets(of string, f settings.File, rv *revertContent) []confirm.Target {
-	var out []confirm.Target
-	for _, k := range rv.Keys {
-		out = append(out, confirm.Target{File: f.Name(), Folder: k.Folder, Key: k.Path})
-	}
-	for _, r := range rv.List.Removes {
-		out = append(out, confirm.Target{File: f.Name(), Folder: r.Short})
-	}
-	for _, a := range rv.List.Adds {
-		out = append(out, confirm.Target{File: f.Name(), Key: a.Path})
-	}
-	if len(out) == 0 { // an edit of comments alone
-		out = []confirm.Target{{File: f.Name(), Key: "edit " + of}}
-	}
-	return out
+		Details: stored.DirectDetails{Changes: diffDetails(diff), Keys: keysOf(diff), List: rv.List}}, nil
 }
 
 // alsoLines are what else a change affects, one line each, for a terminal.
@@ -647,7 +593,7 @@ func absentText(s string) string {
 // content saved in config/rejected/. Superseded by a newer edit, or withdrawn
 // because the file was put back by hand: nothing to do.
 func (m *Module) endedDirect(r confirm.Record) {
-	var dc directContent
+	var dc stored.Direct
 	_ = json.Unmarshal([]byte(r.Content), &dc)
 	f, ok := confirmed.FileNamed(dc.File)
 	if !ok || dc.Revert != nil {
@@ -667,35 +613,11 @@ func (m *Module) endedDirect(r confirm.Record) {
 	}
 }
 
-// directDetails is recorded with a direct edit: its differences in words and
-// the folders it adds and removes.
-type directDetails struct {
-	Changes []string    `json:"changes"`
-	Keys    []keyChange `json:"keys"`
-	List    listChanges `json:"list"`
-}
-
-type folderRef struct {
-	Short string `json:"short"`
-	Path  string `json:"path"`
-}
-
-type listChanges struct {
-	Adds    []folderRef `json:"adds,omitempty"`
-	Removes []folderRef `json:"removes,omitempty"`
-}
-
-// The folders module's kinds that carry out an add and a removal.
-const (
-	kindFolderAdd    = "folder_add"
-	kindFolderRemove = "folder_remove"
-)
-
 // listChanges finds the folders an edit adds and removes; a refusal when it
 // changes the short name or the path of a listed folder (a rename reads as a
 // removal and an add at the same path). Only folders.toml lists folders.
-func (m *Module) listChanges(f settings.File, old, new *settings.Set) (listChanges, string) {
-	var out listChanges
+func (m *Module) listChanges(f settings.File, old, new *settings.Set) (stored.ListChanges, string) {
+	var out stored.ListChanges
 	if f != settings.FoldersFile {
 		return out, "" // the folders of an edit that puts another file right are listed already
 	}
@@ -708,14 +630,14 @@ func (m *Module) listChanges(f settings.File, old, new *settings.Set) (listChang
 	}
 	for _, s := range old.Folders() {
 		if !new.HasFolder(s) {
-			out.Removes = append(out.Removes, folderRef{s, pathOf(old, s)})
+			out.Removes = append(out.Removes, stored.FolderRef{Short: s, Path: pathOf(old, s)})
 		} else if a, b := pathOf(old, s), pathOf(new, s); a != b {
 			return out, fmt.Sprintf("A direct edit cannot change the path of folder %s (%s to %s).", s, a, b)
 		}
 	}
 	for _, s := range new.Folders() {
 		if !old.HasFolder(s) {
-			out.Adds = append(out.Adds, folderRef{s, pathOf(new, s)})
+			out.Adds = append(out.Adds, stored.FolderRef{Short: s, Path: pathOf(new, s)})
 		}
 	}
 	for _, rm := range out.Removes {
@@ -732,17 +654,17 @@ func (m *Module) listChanges(f settings.File, old, new *settings.Set) (listChang
 // direct edit, the folders module's removal of each folder the edit took
 // out and its add of each folder the edit put in; they need no second
 // confirmation and run their own recorded steps.
-func (m *Module) carryOutList(id string, l listChanges) error {
+func (m *Module) carryOutList(id string, l stored.ListChanges) error {
 	source := "direct_edit:" + id
 	for _, rm := range l.Removes {
 		b, _ := json.Marshal(map[string]string{"folder": rm.Short, "source": source})
-		if _, err := m.c.Changes().Propose(change.Proposal{Kind: kindFolderRemove, Content: b, PartOf: id}); err != nil {
+		if _, err := m.c.Changes().Propose(change.Proposal{Kind: stored.KindFolderRemove, Content: b, PartOf: id}); err != nil {
 			return fmt.Errorf("removing folder %s: %w", rm.Short, err)
 		}
 	}
 	for _, ad := range l.Adds {
 		b, _ := json.Marshal(map[string]string{"path": ad.Path, "folder": ad.Short, "source": source})
-		if _, err := m.c.Changes().Propose(change.Proposal{Kind: kindFolderAdd, Content: b, PartOf: id}); err != nil {
+		if _, err := m.c.Changes().Propose(change.Proposal{Kind: stored.KindFolderAdd, Content: b, PartOf: id}); err != nil {
 			return fmt.Errorf("adding folder %s: %w", ad.Short, err)
 		}
 	}

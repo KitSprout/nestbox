@@ -11,19 +11,20 @@ import (
 	"testing"
 
 	"nestbox/internal/changes"
+	"nestbox/internal/changes/stored"
 	"nestbox/internal/changes/view"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 )
 
-func claudeSet(a changes.ClaudeContent) changes.ClaudeContent { return a }
+func claudeSet(a stored.Claude) stored.Claude { return a }
 
 func TestAClaudeCodeSettingIsWrittenWithItsRecordAndReverted(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	writeFile(t, w.Layout.UserSettings(), "{\n  \"theme\": \"dark\"\n}\n")
-	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, claudeSet(changes.ClaudeContent{Target: "user",
+	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, claudeSet(stored.Claude{Target: "user",
 		Path: "permissions.defaultMode", Value: json.RawMessage(`"acceptEdits"`)})))
 	for _, want := range []string{w.Layout.UserSettings(), "acceptEdits", "new sessions"} {
 		if !strings.Contains(p.Statement, want) {
@@ -61,7 +62,7 @@ func TestAClaudeCodeKeyWithADotInItsNameIsChangedWhereItIs(t *testing.T) {
 	for _, key := range []string{`enabledPlugins."x@my.market"`, "enabledPlugins.x@my.market"} {
 		w := newWorld(t, "")
 		writeFile(t, w.Layout.UserSettings(), `{"enabledPlugins": {"x@my.market": true}}`)
-		p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, changes.ClaudeContent{Target: "user",
+		p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, stored.Claude{Target: "user",
 			Path: key, Value: json.RawMessage(`false`)}))
 		w.confirmByCode(p)
 		var doc map[string]map[string]any
@@ -82,7 +83,7 @@ func TestAClaudeCodeKeyWithADotInItsNameIsChangedWhereItIs(t *testing.T) {
 func TestAClaudeCodeSettingAlreadyInTheFileWhenAppliedIsApplied(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, changes.ClaudeContent{Target: "user",
+	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, stored.Claude{Target: "user",
 		Path: "model", Value: json.RawMessage(`"sonnet"`)}))
 	writeFile(t, w.Layout.UserSettings(), `{"model": "sonnet", "theme": "dark"}`)
 	w.confirmByCode(p)
@@ -97,7 +98,7 @@ func TestAClaudeCodeSettingAlreadyInTheFileWhenAppliedIsApplied(t *testing.T) {
 func TestARevertOfAValueChangedByHandShowsBothAndWritesOnlyOnceConfirmed(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, changes.ClaudeContent{Target: "user",
+	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, stored.Claude{Target: "user",
 		Path: "model", Value: json.RawMessage(`"sonnet"`)}))
 	w.confirmByCode(p)
 	writeFile(t, w.Layout.UserSettings(), `{"model": "haiku"}`)
@@ -176,7 +177,7 @@ func TestTwoFoldersOfOneRepositoryAreNamedAsSharingTheLocalFile(t *testing.T) {
 func TestTheEntrysClaudeCodeSettingsLiveInItsFolder(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
-	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, changes.ClaudeContent{Target: "entry",
+	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, stored.Claude{Target: "entry",
 		Path: "availableModels", Value: json.RawMessage(`["sonnet"]`)}))
 	w.confirmByCode(p)
 	if !strings.Contains(readFile(t, w.Layout.EntryProjectSettings()), "sonnet") {
@@ -191,7 +192,7 @@ func TestAClaudeCodeSettingsFileThatIsNotJSONIsRefused(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "")
 	writeFile(t, w.Layout.UserSettings(), "{ not json")
-	r := w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, changes.ClaudeContent{Target: "user", Path: "model",
+	r := w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, stored.Claude{Target: "user", Path: "model",
 		Value: json.RawMessage(`"x"`)})
 	if r.OK || r.Error.Exit != 1 || r.Error.Code != "settings_file_invalid" {
 		t.Fatalf("answer %+v", r)
