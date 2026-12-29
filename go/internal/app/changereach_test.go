@@ -518,13 +518,13 @@ func TestAWayOfANoticeStandsOnlyWithWhatItNeeds(t *testing.T) {
 	}{
 		"both ways with a time":        {[]map[string]any{set("way", `["automatic", "scheduled"]`), set("timing", `{at = "18:00"}`)}, ""},
 		"off, and its session out":     {[]map[string]any{set("way", "off"), out("show_in")}, ""},
-		"without a time":               {[]map[string]any{set("way", "scheduled"), set("repeat", "once")}, "inbox.notice.timing says when"},
+		"without a time":               {[]map[string]any{set("way", "scheduled"), set("repeat", "once")}, "inbox.notice.way scheduled needs what is not set: inbox.notice.timing says when"},
 		"its session out":              {[]map[string]any{set("way", `["next_turn", "automatic"]`), out("show_in")}, "inbox.notice.show_in names the session"},
 		"its session out, by the time": {[]map[string]any{set("timing", `{at = "18:00"}`), out("show_in")}, "inbox.notice.show_in names the session"},
 	} {
 		raw, _ := json.Marshal(map[string]any{"changes": c.changes})
 		r := s.Tool("entry", "cse_e", coredecl.ToolPropose, change.ProposeArgs{Kind: changes.KindMany, Content: raw})
-		if r.OK != (c.says == "") || !r.OK && !strings.Contains(r.Error.Message, c.says) {
+		if r.OK != (c.says == "") || !r.OK && (!strings.Contains(r.Error.Message, c.says) || strings.Contains(r.Error.Message, "Inbox.")) {
 			t.Errorf("%s: %+v", name, r.Error)
 		}
 	}

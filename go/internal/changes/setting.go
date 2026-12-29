@@ -1033,8 +1033,12 @@ func lastLine(output string) string {
 	return ""
 }
 
-// sentence is an error of a module's as a sentence.
+// sentence is an error of a module's as a sentence; one that begins with a setting's name
+// keeps it as it is written.
 func sentence(err error) string {
 	t := err.Error()
-	return strings.ToUpper(t[:1]) + t[1:] + "."
+	if first, _, _ := strings.Cut(t, " "); !strings.Contains(first, ".") {
+		t = strings.ToUpper(t[:1]) + t[1:]
+	}
+	return t + "."
 }
