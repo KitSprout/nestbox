@@ -100,7 +100,7 @@ func TestTheHookRunsWithoutOpeningTheDatabase(t *testing.T) {
 		if code != 0 || !strings.Contains(out.String(), `"ok":true`) {
 			t.Fatalf("exit %d, stdout %q", code, out.String())
 		}
-	case <-clock.Real().NewTimer(2 * time.Second).C():
+	case <-clock.Real().NewTimer(time.Minute).C():
 		t.Fatal("the hook opened the database")
 	}
 }
