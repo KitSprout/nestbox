@@ -67,6 +67,7 @@ type many struct {
 	// to be, so that what is applied later is what was shown.
 	targets []confirm.Target
 	content stored.Many
+	hand    *handWork // of plugin.by_hand; nil for none
 }
 
 func (p *many) edit(f settings.File) func([]byte) ([]byte, error) {
@@ -131,6 +132,16 @@ func (m *Module) many(a stored.Many) (*many, error) {
 		}
 		if err := once(t.key.Name(), folder); err != nil {
 			return nil, err
+		}
+		if t.key.Name() == values.KeyByHand {
+			does, err := m.byHandPart(p, &p.content.Changes[i], sc)
+			if err != nil {
+				return nil, err
+			}
+			if !does {
+				none = append(none, i)
+			}
+			continue
 		}
 		placed, ok := t.key.(settings.Placed)
 		if !ok {
@@ -511,6 +522,9 @@ func (m *Module) planMany(r change.PlanRequest) (change.Plan, error) {
 	if len(p.Rows) == 1 && len(p.Keys) == 1 {
 		out.Old, out.New = p.Keys[0].Old, p.Keys[0].New
 	}
+	if len(p.Rows) == 1 && p.Hand != nil {
+		out.Old, out.New = p.Hand.Old, p.Hand.New
+	}
 	return out, nil
 }
 
@@ -542,33 +556,55 @@ func (m *Module) save(call *core.Call) {
 }
 
 // applyMany writes Claude Code's files first, in a worker by the shared-file
-// rule, then nestbox's own, which hardly fail; a try after some were written
-// goes on with the rest.
+// rule, then has Claude Code's commands write what is theirs, then writes nestbox's
+// own, which hardly fail; a try after some were written goes on with the rest.
 func (m *Module) applyMany(a *change.Applying) {
 	var args stored.Many
 	_ = json.Unmarshal([]byte(a.Change.Content), &args)
-	if a.Progress() != "" { // the values shown were there when it began
+	var was stored.ManyDetails
+	_ = json.Unmarshal([]byte(a.Change.Details), &was)
+	again := a.Progress() != "" || was.Hand != nil && was.Hand.Begun
+	if again { // the values shown were there when it began
 		for i, c := range args.Changes {
-			args.Changes[i].Old, args.Changes[i].Any = nil, c.Path != ""
+			args.Changes[i].Old, args.Changes[i].Any = nil, c.Path != "" || c.Key == values.KeyByHand && was.Hand != nil && was.Hand.Begun
 		}
 	}
 	p, err := m.many(args)
 	if err != nil {
-		if a.Progress() != "" {
+		if again {
 			a.Fail(err)
 			return
 		}
 		a.Refuse(err)
 		return
 	}
-	d := m.found(a.Change, p.ManyDetails, a.Progress() != "")
+	d := m.found(a.Change, p.ManyDetails, again)
 	old, now := "", ""
 	if len(d.Rows) == 1 && len(d.Keys) == 1 {
 		old, now = d.Keys[0].Old, d.Keys[0].New
 	}
+	if len(d.Rows) == 1 && d.Hand != nil {
+		old, now = d.Hand.Old, d.Hand.New
+	}
+	// What was there before the commands is recorded with what they may have done.
+	begun := func() {
+		if p.hand != nil && !d.Hand.Begun {
+			hand := *d.Hand
+			hand.Begun, d.Hand = true, &hand
+			a.Wrote(old, now, d)
+		}
+	}
+	rest := func() {
+		if p.hand == nil {
+			m.applyKeys(a, p)
+			return
+		}
+		begun()
+		m.runByHand(a, *p.hand, func() { m.applyKeys(a, p) })
+	}
 	a.Wrote(old, now, d)
 	if len(p.writes) == 0 {
-		m.applyKeys(a, p)
+		rest()
 		return
 	}
 	clk, log := m.c.Clock(), m.c.Log()
@@ -582,12 +618,12 @@ func (m *Module) applyMany(a *change.Applying) {
 		}
 		return written, nil
 	}, func(written []string, err error) {
-		wrote(a, written)
+		did(a, "wrote", written)
 		if err != nil {
 			a.Fail(err)
 			return
 		}
-		m.applyKeys(a, p)
+		rest()
 	})
 }
 
@@ -637,6 +673,12 @@ func (m *Module) found(r confirm.Record, d stored.ManyDetails, again bool) store
 			keep(c.Folder, c.Record.Path.String())
 		}
 	}
+	if h := was.Hand; h != nil && h.Begun {
+		// Its row is that of the first try, which found what was there.
+		d.Rows = slices.DeleteFunc(d.Rows, func(r stored.Row) bool { return r.Folder == "" && r.Key == values.KeyByHand })
+		keep("", values.KeyByHand)
+		d.Hand = h
+	}
 	for _, s := range was.Restarts {
 		if again && !slices.Contains(d.Restarts, s) {
 			d.Restarts = append(d.Restarts, s)
@@ -669,12 +711,12 @@ func storedMany(r *confirm.Record) {
 	}
 }
 
-// wrote records what a try has written, for the ones after it.
-func wrote(a *change.Applying, what []string) {
+// did records what a try has written or run, for the ones after it.
+func did(a *change.Applying, verb string, what []string) {
 	if len(what) == 0 {
 		return
 	}
-	steps := "wrote " + strings.Join(what, ", ")
+	steps := verb + " " + strings.Join(what, ", ")
 	if before := a.Progress(); before != "" {
 		steps = before + "; " + steps
 	}
@@ -696,7 +738,7 @@ func (m *Module) applyKeys(a *change.Applying, p *many) {
 	}
 	m.copies.ChangeID = ""
 	if err != nil {
-		wrote(a, written)
+		did(a, "wrote", written)
 	}
 	m.effects(before, true, a.Change.ID, false)
 	if err != nil {
@@ -775,6 +817,10 @@ func (m *Module) revertMany(r confirm.Record) (json.RawMessage, error) {
 			}
 			a.Changes = append(a.Changes, back)
 		}
+	}
+	if d.Hand != nil {
+		back := revertByHand(*d.Hand)
+		a.Changes = append(a.Changes, stored.Part{Key: back.Key, Value: stored.InJSON(*back.Value), Back: back.Back, Set: stored.InJSON(d.Hand.New)})
 	}
 	for _, c := range d.Claude {
 		if back, ok := m.claudeItemsBack(did, c); ok && listed(c.Folder) {

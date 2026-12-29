@@ -3,7 +3,8 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"nestbox/internal/ccsettings"
+	"maps"
+	"slices"
 	"time"
 
 	"nestbox/internal/api"
@@ -164,40 +165,6 @@ func switching(r *console.Run) (sw api.SwitchForm, running string) {
 	return none, ""
 }
 
-// PluginForm is the answer of nestbox plugin --json.
-type PluginForm struct {
-	Value      string `json:"value" doc:"full: sessions you open yourself load nestbox's plugin; off: they do not"`
-	Registered bool   `json:"registered" doc:"whether Claude Code knows nestbox's local marketplace, from which the plugin is loaded"`
-	Schema     int    `json:"schema" doc:"the version of this answer's form"`
-	Host       string `json:"host" doc:"this host's name"`
-	// NotRead is always empty: settings that cannot be read are an error.
-	NotRead []string `json:"not_read" doc:"the names of the fields of this object that could not be read"`
-}
-
-// runPlugin says whether sessions opened by hand load nestbox's plugin, as
-// Claude Code's user settings say.
-func runPlugin(r *console.Run, c console.Command, p console.Parsed) int {
-	if len(p.Args) > 0 {
-		return r.Usage(&c, "unexpected argument %q", p.Args[0])
-	}
-	s, err := ccsettings.ReadHandPlugin(r.Env.Layout.UserSettings())
-	if err != nil {
-		return r.PrintError(&api.Error{Code: api.CodeInternal, Exit: api.ExitError, Message: err.Error() + "."})
-	}
-	if r.JSON {
-		return r.EmitJSON(PluginForm{Value: s.Value(), Registered: s.Registered, Schema: console.Schema, Host: r.HostName(), NotRead: []string{}})
-	}
-	line := "Sessions you open yourself: " + s.Value()
-	switch {
-	case s.On:
-		line += " (nestbox's tools)"
-	case s.Registered:
-		line += " (Claude Code knows nestbox's marketplace, but the plugin is not enabled)"
-	}
-	r.Out.Line(0, 0, line)
-	return api.ExitOK
-}
-
 // runSetup runs install or uninstall through the program's setup steps.
 func runSetup(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
@@ -218,7 +185,11 @@ func runSetup(r *console.Run, c console.Command, p console.Parsed) int {
 	if r.JSON && c.Name == "install" {
 		opts.Install = &console.InstallForm{}
 	}
-	if names := extension.Clashes(r.Env.Layout, r.OwnWords); c.Name == "install" && len(names) > 0 {
+	var names []string
+	if c.Name == "install" && r.Env.Installed != nil {
+		names = extension.Clashes(slices.Collect(maps.Keys(r.Env.Installed())), r.OwnWords)
+	}
+	if len(names) > 0 {
 		return r.PrintError(&api.Error{Code: "extension_name_clash", Exit: api.ExitError, Message: fmt.Sprintf("nestbox %s has a command "+
 			"of its own named %s, which an installed extension is named; run 'nestbox extensions remove %[2]s', then add it again with "+
 			"--as <name>, before installing it", r.Env.Version, names[0])})

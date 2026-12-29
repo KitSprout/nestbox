@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "host": "studio",
+  "not_read": [],
+  "message": "web restarts once it is idle. A session of another account, which is not listed, is busy in web; run 'nestbox restart web --now' not to wait for it.",
+  "folder": "web",
+  "all": false,
+  "folders": null,
+  "now": false,
+  "waiting": true,
+  "ends_job": false
+}

@@ -12,7 +12,7 @@ Backups of sessions and folders.
 
 Show the backup state: the destination, the schedule, the retention and the last run.
 
-A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out.
+A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out, `entry.backup.exclude` the entry.
 
 A run copies what changed and refers to earlier runs for the rest, so leave the run folders to nestbox: it deletes the old ones itself.
 
@@ -38,7 +38,7 @@ $ nestbox backup run
 
 Restore a session, or with --folder a folder, from the backups after confirmation; files in the way keep their content under their name with .pre-restore-\<time> added, never overwritten.
 
-The newest intact copy of each file is used, and the question says how many files are written and how many of them replace one. A session in progress is not restored in place; use `--to` for it.
+The newest intact copy of each file is used, and the question says how many files are written and names those that are replaced, ten of them at most. One that changes before the yes is not written over: nothing is restored then. A session in progress is not restored in place; use `--to` for it.
 
 `nestbox changes revert` does not undo a restore; the renamed files are the way back.
 
@@ -211,7 +211,7 @@ Every argument goes to Claude Code as you type it, `--json` and `--plain` too. O
 
 `claude.remote_control` turns Remote Control off for these sessions. It is also left out with `-p` and for Claude Code's own commands, such as `mcp` and `doctor`.
 
-`nestbox sessions` lists the session until you close it. It has nestbox's tools only after `nestbox plugin full`, and it does not keep the folder's service from restarting.
+`nestbox sessions` lists the session until you close it. It has nestbox's tools only while `plugin.by_hand` is on, and it does not keep the folder's service from restarting.
 
 When Claude Code closes it names the command that goes on with the conversation, `claude --resume <id>`. Where nestbox's Claude Code is the only one, type `nestbox claude --resume <id>`.
 
@@ -774,29 +774,29 @@ The host's inbox: messages for its folders and sessions.
 
 ### `nestbox inbox [--folder <name>] [--state <state>] [--from <sender>] [--all] [--since <time>] [--until <time>]`
 
-List the inbox's unhandled messages and the open action events; --all adds the ended messages, newest first.
+List the inbox's unread and failed messages and the open action events; --all adds the ended messages, newest first.
 
-A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows all of it.
+A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself any more: you put it off at the question, or the turn in which a session had it was broken off. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.
 
 NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. A message that a subscription with `when` `auto` brings in by itself shows `next turn` as well; past the limit of 20 such turns in a folder in an hour a line under the list says so. It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is open again. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.
 
-Ended messages are deleted after `inbox.finished_retention`.
+Read, expired and failed messages are deleted after `inbox.finished_retention`.
 
 Kind: query.
 
-A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
+A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.
 
 | Option | Does |
 | --- | --- |
 | `--folder <name>` | only messages for this folder and its sessions |
-| `--state <state>` | only messages in this state: unread, read, in_progress, done, skipped, expired or failed |
+| `--state <state>` | only messages in this state: unread, read, expired or failed |
 | `--from <sender>` | only messages of this sender: a session's address, a folder, extension:\<name> or person:\<name> |
-| `--all` | include handled, skipped and expired messages |
+| `--all` | include read and expired messages |
 | `--since <time>` | only messages received from this time or this long ago |
 | `--until <time>` | only messages received up to this time or this long ago |
 
 ```console
-# List the messages still to be handled, and the open events.
+# List the messages that wait or failed, and the open events.
 $ nestbox inbox
 
 # List what a folder has not read yet.
@@ -819,7 +819,7 @@ $ nestbox inbox read msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y
 
 ### `nestbox inbox mark <id> <state>`
 
-Mark a message done, skipped or unread.
+Mark a message read or unread.
 
 A message that has expired cannot be marked, only deleted.
 
@@ -827,9 +827,9 @@ Kind: action.
 
 ```console
 # Close a message you have dealt with yourself.
-$ nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y done
+$ nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y read
 
-# Put a message back to be handled again.
+# Have a message wait again, as if it had just arrived.
 $ nestbox inbox mark msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y unread
 ```
 
@@ -865,7 +865,7 @@ Setting up and removing nestbox on this host.
 
 ### `nestbox install [--entry <path>]`
 
-Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and nestbox plugin full (nestbox's tools in Claude Code sessions you open yourself).
+Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and nestbox settings set plugin.by_hand on (nestbox's tools in Claude Code sessions you open yourself).
 
 The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be changed. If the folder of the `nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, or which line to add to which startup file.
 
@@ -1015,45 +1015,6 @@ $ nestbox logs --folder notes --since "2026-12-12 14:00"
 $ nestbox logs --debug folder:notes --for 10m
 ```
 
-## plugin
-
-nestbox's plugin in the sessions you open yourself.
-
-### `nestbox plugin`
-
-Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools) or off, the default. The value is read from your Claude Code user settings, where nestbox plugin full and off change it. Sessions of nestbox's services always load a plugin of their own, with hooks.
-
-Kind: query.
-
-```console
-# See whether a claude you start yourself has nestbox's tools.
-$ nestbox plugin
-```
-
-### `nestbox plugin full`
-
-Load nestbox's plugin in the Claude Code sessions you open yourself, from their next start. It lists Claude Code's own commands it runs (claude plugin marketplace add, then claude plugin install), which write your Claude Code user settings, and asks yes or no (default no).
-
-Such a session has nestbox's tools and nothing else of it: no message comes in by itself, and `nestbox sessions` lists it only when `nestbox claude` opened it. In a listed folder, or below one, it acts as that folder, by the folder it is in at the time, but it changes no settings, the entry's folder included; what it sends comes from the folder, and an answer goes there. Outside the folders nestbox lists it can query only: anything else, sending a message among it, is refused, saying to open it in a listed folder or to list the folder. Claude Code loads the files of the nestbox version in use, also after an update.
-
-Kind: install.
-
-```console
-# Give a claude you start yourself nestbox's tools.
-$ nestbox plugin full
-```
-
-### `nestbox plugin off`
-
-Stop loading nestbox's plugin in the Claude Code sessions you open yourself, from their next start: it runs Claude Code's own claude plugin marketplace remove after asking yes or no (default no). nestbox uninstall asks the same, and with --purge turns it off without asking.
-
-Kind: install.
-
-```console
-# Leave nestbox out of the sessions you open yourself.
-$ nestbox plugin off
-```
-
 ## sessions
 
 Sessions of the services, current and earlier.
@@ -1061,6 +1022,8 @@ Sessions of the services, current and earlier.
 ### `nestbox sessions [<address-or-id>] [--folder <name>] [--all] [--since <time>] [--until <time>] [--title <words>] [--state <state>] [-v]`
 
 List the active sessions, or show one; a search filter (--all, --since, --until, --title, --state) searches every session, newest first. CACHE is the time left before the session's prompt cache runs out, estimated from its transcript.
+
+The sessions of the account in use are listed, and those of which nestbox does not know the account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.
 
 STATE says what an active session is doing: working, waiting (for your answer), background (its turn has ended and work it began goes on) or idle; it is unknown while the folder's service is not running, and - for a session opened by hand. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.
 
@@ -1099,6 +1062,8 @@ $ nestbox sessions --all --title release
 
 List the sessions history, newest first; 50 rows unless --limit says otherwise. A row is written when a session's turns, context, state, title or model changed since its last row; CACHE is the time its prompt cache had left at the row's time.
 
+The rows of sessions of another account than the one in use are left out, as in `nestbox sessions`; a line says how many.
+
 nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` turns the record off.
 
 Kind: query.
@@ -1129,9 +1094,9 @@ $ nestbox sessions history studio/web/3 --since 1d
 
 nestbox settings, start options and Claude Code settings.
 
-### `nestbox settings [--folder <name>] [--effective]`
+### `nestbox settings [--folder <name>] [--effective] [-v]`
 
-Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, --effective every key and rule in effect with its file.
+Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, --effective every key and rule in effect with its file, -v every key, those at their default too.
 
 LEVEL names the place of a value: `user`, `shared` (the folder's `.claude/settings.json`), `local` (its `.claude/settings.local.json`), `service` (the file nestbox gives the service), `managed`, or `folder` for nestbox's own setting of the folder. `-` is the default.
 
@@ -1141,6 +1106,7 @@ Kind: query.
 | --- | --- |
 | `--folder <name>` | the folder to show (entry for the entry); every folder when left out |
 | `--effective` | the settings in effect, combined |
+| `-v, --verbose` | every key, those at their default too; with --json every field |
 
 ```console
 # See the host's settings and what is in effect in each folder.
@@ -1151,11 +1117,14 @@ update.nestbox      = auto
 backup.destination  = -
 usage.record        = true
 protect.files       = true
+plugin.by_hand      = off
+autostart           = on (nestbox autostart on|off)
 
 FOLDER   PERMISSION MODE  SANDBOX  MODEL   SUBSCRIBE  MESSAGING  INBOUND
 entry    default          off      opus    -          host       -
 journal  acceptEdits      off      sonnet  messages   folder     -
 
+56 other keys are at their default; run 'nestbox settings -v' to list them.
 Run 'nestbox settings --folder <name>' for one folder, 'nestbox settings keys' for every key.
 
 # See one folder's settings and where each value comes from.
@@ -1181,6 +1150,9 @@ folder.peer_messages     request        -
 
 8 other keys; run 'nestbox settings --folder journal --effective' to list every key and rule with
   its file.
+
+# List every setting of the host with its default.
+$ nestbox settings -v
 
 # List every key and rule in effect with the file it is in.
 $ nestbox settings --folder journal --effective
@@ -1344,7 +1316,7 @@ The command returns once it is known which new nestbox there is; the result show
 
 A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by itself, only by this command and the tool update_run. The command fetches and checks the version while everything runs, names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch begins, which goes on without it. Ctrl+C cancels the update until the first service is stopped, and a restart of nestbox before that ends it. When the switch does not work, the earlier version runs again on its data as it was, and an event says why.
 
-Before it stops the services for such a version, the command waits for a login renewal, a backup, a usage reading or an update on trial, and first takes a newer Claude Code into use where the version needs one, at once and also without `--now`. An update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off`, `plugin full`, `plugin off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.
+Before it stops the services for such a version, the command waits for a login renewal, a backup, a usage reading or an update on trial, and first takes a newer Claude Code into use where the version needs one, at once and also without `--now`. An update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.
 
 As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure, or `cancelled`.
 
@@ -1380,9 +1352,11 @@ Kind: query.
 $ nestbox usage
 ```
 
-### `nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [--login <login>] [-v]`
+### `nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [-v]`
 
 List recorded usage readings, newest first; 50 unless --limit says otherwise.
+
+The readings of the account in use are listed, and those without an account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.
 
 While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the newest recorded interval reading did (the same reason and account) is kept once, until the outcome changes.
 
@@ -1395,7 +1369,6 @@ A list with the columns ID, READ AT, TRIGGER, STATE, FIGURES, and with `-v` LOGI
 | `--since <time>` | only readings from this time or this long ago |
 | `--until <time>` | only readings up to this time or this long ago |
 | `--kind <kind>` | only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped |
-| `--login <login>` | only this account, by the first digits of its id |
 | `-v, --verbose` | add the column LOGIN; with --json every field |
 
 ```console

@@ -64,7 +64,7 @@ func TestNoStepWritesARecordOnceASwitchSavesTheData(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Environment = nil
-	if err := Save(lay, "old", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0", Previous: "0.9.0"}); err != nil {
+	if err := save(lay, "old", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0", Previous: "0.9.0"}); err != nil {
 		t.Fatal(err)
 	}
 	fetched := func() *Fetched {
@@ -74,7 +74,7 @@ func TestNoStepWritesARecordOnceASwitchSavesTheData(t *testing.T) {
 		}
 		return &Fetched{Version: "1.1.0", Dir: dir}
 	}
-	s := Steps{Lay: lay, Clock: clock.Real(), Host: manifest.ThisHost("0.3.0"), Out: &strings.Builder{}}
+	s := Steps{Lay: lay, Rows: rowsOf(lay), Clock: clock.Real(), Host: manifest.ThisHost("0.3.0"), Out: &strings.Builder{}}
 	s.BeforeData = func(string) error { converting(t, lay); return nil }
 	under := func(what string, err error) {
 		t.Helper()
@@ -83,23 +83,23 @@ func TestNoStepWritesARecordOnceASwitchSavesTheData(t *testing.T) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	under("the switch begins before an update is done", s.Update("old", Record{Version: "1.0.0"}, m, "1.0.0", fetched()))
-	if b, _ := os.ReadFile(lay.ExtensionRecord("old")); recordVersion(b) != "1.0.0" {
+	under("the switch begins before an update is done", s.Update("old", Record{Version: "1.0.0"}, m, 1, fetched()))
+	if b := version(lay, "old"); b != "1.0.0" {
 		t.Errorf("record %s", b)
 	}
 	if _, err := os.Stat(lay.ExtensionVersion("old", "1.1.0")); !os.IsNotExist(err) {
 		t.Errorf("the new version was left: %v", err)
 	}
-	under("taking it back", s.Update("old", Record{}, m, "1.0.0", nil))
+	under("taking it back", s.Update("old", Record{}, m, 1, nil))
 	under("a lock", func() error { _, err := Lock(lay, clock.Real()); return err }())
-	under("what is chosen for messages", SaveSending(lay, clock.Real(), "old", Sending{}))
+	under("what is chosen for messages", s.SetSending("old", &Sending{}))
 
 	if err := os.Remove(lay.SwitchJournal()); err != nil {
 		t.Fatal(err)
 	}
 	free := func() error { return nil }
 	under("the switch begins while one is added", s.Install("new", Record{}, m, fetched(), func() error { converting(t, lay); return nil }))
-	if _, err := os.Stat(lay.ExtensionRecord("new")); !os.IsNotExist(err) {
+	if _, err := rowsOf(lay).Row("new"); err != ErrNotInstalled {
 		t.Errorf("a record was written: %v", err)
 	}
 	if _, err := os.Stat(lay.ExtensionVersion("new", "1.1.0")); !os.IsNotExist(err) {
@@ -115,7 +115,7 @@ func TestNoStepWritesARecordOnceASwitchSavesTheData(t *testing.T) {
 	// Nor does code stay whose record could not be written for another reason:
 	// here the journal cannot be read any more.
 	s.BeforeData = func(string) error { return os.Symlink(lay.SwitchJournal(), lay.SwitchJournal()) }
-	if err := s.Update("old", Record{Version: "1.0.0"}, m, "1.0.0", fetched()); err == nil {
+	if err := s.Update("old", Record{Version: "1.0.0"}, m, 1, fetched()); err == nil {
 		t.Error("an update was recorded without the lock")
 	}
 	if _, err := os.Stat(lay.ExtensionVersion("old", "1.1.0")); !os.IsNotExist(err) {
@@ -145,7 +145,7 @@ func TestAnUpdateThatEndsEarlyLeavesThePreviousVersion(t *testing.T) {
 			return os.WriteFile(lay.ExtensionData("notes"), nil, 0o600) // a file in the folder's place
 		}},
 		"another command changed it": {before: func(_ *testing.T, lay layout.Layout) error {
-			return Save(lay, "notes", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.1", Previous: "1.1.0"})
+			return save(lay, "notes", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.1", Previous: "1.1.0"})
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -160,7 +160,7 @@ func TestAnUpdateThatEndsEarlyLeavesThePreviousVersion(t *testing.T) {
 				m.Environment = nil
 			}
 			rec := Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.0.0", Previous: "1.1.0"}
-			if err := Save(lay, "notes", rec); err != nil {
+			if err := save(lay, "notes", rec); err != nil {
 				t.Fatal(err)
 			}
 			prepared := filepath.Join(lay.ExtensionVersion("notes", "1.1.0"), "prepared")
@@ -168,11 +168,11 @@ func TestAnUpdateThatEndsEarlyLeavesThePreviousVersion(t *testing.T) {
 			if err := errors.Join(os.MkdirAll(filepath.Dir(prepared), 0o700), os.WriteFile(prepared, []byte("before"), 0o600), os.MkdirAll(code, 0o700)); err != nil {
 				t.Fatal(err)
 			}
-			s := Steps{Lay: lay, Clock: clock.Real(), Host: manifest.ThisHost("0.3.0"), Out: &strings.Builder{}}
+			s := Steps{Lay: lay, Rows: rowsOf(lay), Clock: clock.Real(), Host: manifest.ThisHost("0.3.0"), Out: &strings.Builder{}}
 			if c.before != nil {
 				s.BeforeData = func(string) error { return c.before(t, lay) }
 			}
-			if err := s.Update("notes", rec, m, "1.0.0", &Fetched{Version: "1.1.0", Dir: code}); err == nil {
+			if err := s.Update("notes", rec, m, 1, &Fetched{Version: "1.1.0", Dir: code}); err == nil {
 				t.Fatal("the update was done")
 			}
 			if b, err := os.ReadFile(prepared); string(b) != "before" {
@@ -200,7 +200,7 @@ func TestAStepThatWasKilledIsSettledByTheNext(t *testing.T) {
 	} {
 		home := t.TempDir()
 		lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-		if err := Save(lay, "notes", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: c.current}); err != nil {
+		if err := save(lay, "notes", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: c.current}); err != nil {
 			t.Fatal(err)
 		}
 		at := lay.ExtensionVersion("notes", "1.1.0")
@@ -218,14 +218,14 @@ func TestAStepThatWasKilledIsSettledByTheNext(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := Settle(lay, "notes"); err != nil { // the step is still at work
+		if err := (Steps{Lay: lay, Rows: rowsOf(lay)}).Settle("notes"); err != nil { // the step is still at work
 			t.Fatal(err)
 		}
 		if _, err := os.Lstat(before(lay, "notes", "1.1.0")); err != nil {
 			t.Errorf("%s: settled beside a step: %v", name, err)
 		}
 		release()
-		if err := Settle(lay, "notes"); err != nil {
+		if err := (Steps{Lay: lay, Rows: rowsOf(lay)}).Settle("notes"); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 		if b, err := os.ReadFile(filepath.Join(at, "is")); string(b) != c.want {
@@ -246,10 +246,10 @@ func TestAVersionThatCannotBePutBackIsNamed(t *testing.T) {
 	home := t.TempDir()
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 	kept := before(lay, "notes", "1.1.0")
-	if err := errors.Join(Save(lay, "notes", Record{Version: "1.0.0"}), os.MkdirAll(kept, 0o700), os.Chmod(filepath.Dir(kept), 0o500)); err != nil {
+	if err := errors.Join(save(lay, "notes", Record{Version: "1.0.0"}), os.MkdirAll(kept, 0o700), os.Chmod(filepath.Dir(kept), 0o500)); err != nil {
 		t.Fatal(err)
 	}
-	err := Settle(lay, "notes")
+	err := (Steps{Lay: lay, Rows: rowsOf(lay)}).Settle("notes")
 	if cerr := os.Chmod(filepath.Dir(kept), 0o700); cerr != nil {
 		t.Fatal(cerr)
 	}
@@ -262,18 +262,16 @@ func TestAVersionThatCannotBePutBackIsNamed(t *testing.T) {
 // kept stays where it is, and the one in use where it is.
 func TestARecordThatCannotBeReadSettlesNothing(t *testing.T) {
 	t.Parallel()
-	for name, spoil := range map[string]func(record string) error{
-		"damaged":    func(p string) error { return os.WriteFile(p, []byte("{"), 0o600) },
-		"not a file": func(p string) error { return errors.Join(os.Remove(p), os.Mkdir(p, 0o700)) },
-	} {
+	for name, spoil := range map[string]func(*Row){"damaged": func(r *Row) { r.Unread = "damaged" }} {
 		home := t.TempDir()
 		lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 		kept, at := before(lay, "notes", "1.1.0"), lay.ExtensionVersion("notes", "1.1.0")
-		if err := errors.Join(Save(lay, "notes", Record{Version: "1.1.0"}), os.MkdirAll(kept, 0o700), os.MkdirAll(at, 0o700),
-			os.WriteFile(filepath.Join(at, "in use"), nil, 0o600), spoil(lay.ExtensionRecord("notes"))); err != nil {
+		if err := errors.Join(save(lay, "notes", Record{Version: "1.1.0"}), os.MkdirAll(kept, 0o700), os.MkdirAll(at, 0o700),
+			os.WriteFile(filepath.Join(at, "in use"), nil, 0o600)); err != nil {
 			t.Fatal(err)
 		}
-		if err := Settle(lay, "notes"); err == nil || !strings.Contains(err.Error(), "is kept in "+kept+", since its record cannot be read: ") {
+		change(lay, "notes", spoil)
+		if err := (Steps{Lay: lay, Rows: rowsOf(lay)}).Settle("notes"); err == nil || !strings.Contains(err.Error(), "is kept in "+kept+", since its record cannot be read: ") {
 			t.Errorf("%s: %v", name, err)
 		}
 		for _, p := range []string{kept, filepath.Join(at, "in use")} {

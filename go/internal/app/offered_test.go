@@ -26,3 +26,18 @@ func TestASessionOpenedByHandIsNotOfferedWhatNeedsAServicesSession(t *testing.T)
 		t.Errorf("not offered by hand: %v, want %v", less, want)
 	}
 }
+
+// Nothing can be sent outside the listed folders, so what became of the messages
+// that were sent is not asked there either; the other queries are.
+func TestWhatBecameOfSentMessagesIsNotOfferedOutsideTheListedFolders(t *testing.T) {
+	names := func(p decl.Place) (out []string) {
+		for _, l := range decl.ToolsAt(programDecls(), p) {
+			out = append(out, l.Name)
+		}
+		return out
+	}
+	outside, listed := names(decl.Place{Hand: true}), names(decl.Place{Listed: true, Hand: true})
+	if slices.Contains(outside, "inbox_sent_status") || !slices.Contains(outside, "inbox_list") || !slices.Contains(listed, "inbox_sent_status") {
+		t.Errorf("outside %v, in a listed folder %v", outside, listed)
+	}
+}

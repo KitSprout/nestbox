@@ -413,6 +413,29 @@ func TryLock(path string) (release func(), err error) {
 	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, nil
 }
 
+// Locked says whether somebody holds the lock on path, without making its file or
+// standing in the way of another who looks.
+func Locked(path string) (bool, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	for {
+		switch err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); {
+		case errors.Is(err, syscall.EINTR):
+		case errors.Is(err, syscall.EWOULDBLOCK):
+			return true, nil
+		default:
+			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+			return false, err
+		}
+	}
+}
+
 // LockWithin is TryLock tried again for up to d while the lock is held. A
 // lock whose holder was killed stays held a little longer while a process that
 // it forked has not yet started its program; waiting a little tells that apart

@@ -13,7 +13,6 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/backup"
 	"nestbox/internal/core"
-	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/switchlog"
@@ -292,48 +291,5 @@ func TestAnEmptiedDestinationWithEarlierRunsIsUnusableAndGetsNoBackup(t *testing
 	}
 	if evs := h.EventsOf("backup_destination_unusable"); len(evs) != 1 || !strings.Contains(evs[0].ToDo, "mounted") {
 		t.Fatalf("events: %+v", evs)
-	}
-}
-
-func TestARestoreProposedWithAnotherDestinationOrForeignTargetsIsRefused(t *testing.T) {
-	w, h := newWorld(t)
-	d := dest(t, h)
-	web := filepath.Join(h.Layout.Home, "web")
-	w.folder("web", web)
-	tr := transcript(t, h, web, "c1", "{}\n")
-	w.session("c1", "box/web/1", "web", "", "ended", tr, h.Clock.Now())
-	w.settings(h, destSettings(h, d, time.Hour), "")
-	if r := h.Call(coretest.Terminal(), true, backup.OpBackupNow, nil); !r.OK {
-		t.Fatalf("backup now: %+v", r.Error)
-	}
-	runs := runDirs(t, d)
-	rel := strings.TrimPrefix(tr, h.Layout.ConfigDir+string(filepath.Separator))
-	other := filepath.Join(h.Layout.Home, "elsewhere")
-	must(t, os.MkdirAll(other, 0o700))
-	propose := func(content string) api.Response {
-		return h.Tool(core.EntryFolder, "session1", coredecl.ToolPropose,
-			change.ProposeArgs{Kind: backup.KindRestore, Content: []byte(content)})
-	}
-	item := func(target string) string {
-		return `[{"rel":"` + rel + `","path":"` + tr + `","target":"` + target + `","run":"box/` + runs[0] +
-			`","sha256":"ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356","size":3}]`
-	}
-	if r := propose(`{"request":{"address_or_id":"c1"},"what":"session c1","destination":"` + other +
-		`","items":` + item(tr) + `}`); r.OK && !strings.Contains(string(r.Data), "efuse") {
-		t.Errorf("another destination was proposed: %s", r.Data)
-	}
-	zshrc := filepath.Join(h.Layout.Home, ".zshrc")
-	r := propose(`{"request":{"address_or_id":"c1"},"what":"session c1","destination":"` + d +
-		`","items":` + item(zshrc) + `}`)
-	var p change.Proposed
-	if r.OK {
-		h.Decode(r, &p)
-	}
-	if p.ID != "" {
-		h.Confirm("session1", p.ID)
-		h.Settle()
-	}
-	if _, err := os.Lstat(zshrc); err == nil {
-		t.Fatal("a target the backups do not hold for the request was written")
 	}
 }

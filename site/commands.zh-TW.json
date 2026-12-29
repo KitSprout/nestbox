@@ -8,8 +8,8 @@
     "to": "顯示備份狀態：目的地、排程、保留期間與上次執行。"
   },
   "backup/details/1": {
-    "en": "A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out.",
-    "to": "備份包含資料夾對話的逐字紀錄和 Claude Code 的記憶檔，不含你的專案檔案。`backup.destination` 指定資料夾後，每天在 `backup.schedule` 的時間執行；主機關機時錯過的會補做。`folder.backup.exclude` 可以把某個資料夾排除在外。"
+    "en": "A backup holds the transcripts of the folders' sessions and Claude Code's memory files, not the files of your projects. It runs daily at `backup.schedule` once `backup.destination` names a folder; a run missed while the host was off is made up for. `folder.backup.exclude` leaves a folder out, `entry.backup.exclude` the entry.",
+    "to": "備份包含資料夾對話的逐字紀錄和 Claude Code 的記憶檔，不含你的專案檔案。`backup.destination` 指定資料夾後，每天在 `backup.schedule` 的時間執行；主機關機時錯過的會補做。`folder.backup.exclude` 可以把某個資料夾排除在外，`entry.backup.exclude` 則排除入口。"
   },
   "backup/details/2": {
     "en": "A run copies what changed and refers to earlier runs for the rest, so leave the run folders to nestbox: it deletes the old ones itself.",
@@ -32,8 +32,8 @@
     "to": "確認後從備份還原一個對話，或用 --folder 還原一個資料夾；擋在原位置的檔案會在檔名後面加上 .pre-restore-<time>，不會被覆寫。"
   },
   "backup restore/details/1": {
-    "en": "The newest intact copy of each file is used, and the question says how many files are written and how many of them replace one. A session in progress is not restored in place; use `--to` for it.",
-    "to": "每個檔案都使用最新的完整備份，確認時會說明要寫入幾個檔案、其中幾個會取代現有檔案。進行中的對話不會還原到原位置，請改用 `--to`。"
+    "en": "The newest intact copy of each file is used, and the question says how many files are written and names those that are replaced, ten of them at most. One that changes before the yes is not written over: nothing is restored then. A session in progress is not restored in place; use `--to` for it.",
+    "to": "每個檔案都使用最新的完整備份，確認時會說明要寫入幾個檔案，並列出會被取代的檔案，最多十個。確認之前又有變動的檔案不會被取代，那時整次還原都不會執行。進行中的對話不會還原到原位置，請改用 `--to`。"
   },
   "backup restore/details/2": {
     "en": "`nestbox changes revert` does not undo a restore; the renamed files are the way back.",
@@ -208,8 +208,8 @@
     "to": "`claude.remote_control` 可以關閉這類對話的 Remote Control。使用 `-p`，或執行 Claude Code 自己的指令（例如 `mcp`、`doctor`）時，也不會開啟。"
   },
   "claude/details/3": {
-    "en": "`nestbox sessions` lists the session until you close it. It has nestbox's tools only after `nestbox plugin full`, and it does not keep the folder's service from restarting.",
-    "to": "在你關閉對話之前，`nestbox sessions` 會列出它。這個對話只有在 `nestbox plugin full` 之後才有 Nestbox 的工具，也不會讓資料夾的服務延後重新啟動。"
+    "en": "`nestbox sessions` lists the session until you close it. It has nestbox's tools only while `plugin.by_hand` is on, and it does not keep the folder's service from restarting.",
+    "to": "在你關閉對話之前，`nestbox sessions` 會列出它。這個對話只有在 `plugin.by_hand` 開啟時才有 Nestbox 的工具，也不會讓資料夾的服務延後重新啟動。"
   },
   "claude/details/4": {
     "en": "When Claude Code closes it names the command that goes on with the conversation, `claude --resume <id>`. Where nestbox's Claude Code is the only one, type `nestbox claude --resume <id>`.",
@@ -560,36 +560,36 @@
     "to": "主機的收件夾：給資料夾與對話的訊息。"
   },
   "inbox/help": {
-    "en": "List the inbox's unhandled messages and the open action events; --all adds the ended messages, newest first.",
-    "to": "列出收件夾裡未處理的訊息與未關閉的待處理事件；加上 --all 也列出已結束的訊息，最新的在前。"
+    "en": "List the inbox's unread and failed messages and the open action events; --all adds the ended messages, newest first.",
+    "to": "列出收件夾裡未讀與失敗的訊息，以及未關閉的待處理事件；加上 --all 也列出已結束的訊息，最新的在前。"
   },
   "inbox/details/1": {
-    "en": "A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session handles it or you mark it. TEXT holds its first words; `nestbox inbox read` shows all of it.",
-    "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話處理它，或由你標記。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
+    "en": "A session can write to a folder or to another session on the same host. The message waits here, on disk, until a session is given it or you mark it. STATE is `unread`, `read` once a session was given it, and `answered` once it was answered; `unclaimed` is an unread one that no session gets by itself any more: you put it off at the question, or the turn in which a session had it was broken off. SESSION is the one that has it or that it is for. TEXT holds its first words; `nestbox inbox read` shows all of it.",
+    "to": "對話可以寄訊息給同一台主機上的資料夾或其他對話。訊息存在磁碟上，在這裡等到有對話收下它，或由你標記。STATE 是 `unread`（未讀）；有對話收下後是 `read`（已讀），有人回覆後是 `answered`（已回覆）；`unclaimed` 是不會再自行送進任何對話的未讀訊息：你在詢問時選擇延後，或收下它的對話那一回合中途中斷。SESSION 是收下它的對話，或它要送去的對話。TEXT 是訊息的開頭；`nestbox inbox read` 顯示全文。"
   },
   "inbox/details/2": {
     "en": "NEXT says what nestbox does next with a message that waits: `next turn`, a subscription brings it into a conversation when you next speak there, and `new session`, into the next new one; `after` with a time, a subscription holds it back until then, and `expires`, its validity ends before that; `queued` and `retry` with a time, it is handed to an extension's program. A message that a subscription with `when` `auto` brings in by itself shows `next turn` as well; past the limit of 20 such turns in a folder in an hour a line under the list says so. It is empty where the message waits until it is asked for, or until a conversation that subscribes to it is open again. A message an extension could not take is `failed` and stays in the list until you mark it; marked `unread` it is tried again.",
     "to": "NEXT 說明 Nestbox 接下來怎麼處理等待中的訊息：`next turn` 是有訂閱，你下次在那裡說話時送進對話；`new session` 是送進下一個新對話；`after` 加上時間，是訂閱要等到那個時間才送；`expires` 是在那之前就會過期；`queued` 與 `retry` 加上時間，是交給擴充功能的程式處理。`when` 為 `auto` 的訂閱會自行送進的訊息，同樣顯示 `next turn`；資料夾在一小時內已達 20 個這種回合的上限時，清單下方會有一行說明。空白表示訊息會等到有人查詢，或等到有訂閱的對話重新開啟。擴充功能沒能接收的訊息是 `failed`，會留在清單上，直到你標記它；標記成 `unread` 會再試一次。"
   },
   "inbox/details/3": {
-    "en": "Ended messages are deleted after `inbox.finished_retention`.",
-    "to": "已結束的訊息超過 `inbox.finished_retention` 後刪除。"
+    "en": "Read, expired and failed messages are deleted after `inbox.finished_retention`.",
+    "to": "已讀、過期與失敗的訊息超過 `inbox.finished_retention` 後刪除。"
   },
   "inbox/list": {
-    "en": "A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
-    "to": "清單的欄位是 ID, STATE, NEXT, FROM, TO, RECEIVED, CLAIMED BY, TEXT；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
+    "en": "A list with the columns ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT; `-q` prints only the ids, one per line. With `--all` it keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise; JSON carries `truncated` and `total`.",
+    "to": "清單的欄位是 ID, STATE, NEXT, FROM, TO, RECEIVED, SESSION, TEXT；`-q` 只印出 id，一行一個。使用 `--all` 時，清單會越來越長，所以沒有指定 `--limit <n>` 或 `--limit 0` 時只顯示 30 列；JSON 附有 `truncated` 與 `total`。"
   },
   "inbox/options/--folder <name>": {
     "en": "only messages for this folder and its sessions",
     "to": "只列出給這個資料夾與其中對話的訊息"
   },
   "inbox/options/--state <state>": {
-    "en": "only messages in this state: unread, read, in_progress, done, skipped, expired or failed",
-    "to": "只列出這個狀態的訊息：unread（未讀）、read（已讀）、in_progress（處理中）、done（完成）、skipped（略過）、expired（過期）或 failed（失敗）"
+    "en": "only messages in this state: unread, read, expired or failed",
+    "to": "只列出這個狀態的訊息：unread（未讀）、read（已讀）、expired（過期）或 failed（失敗）"
   },
   "inbox/options/--all": {
-    "en": "include handled, skipped and expired messages",
-    "to": "也列出已處理、略過與過期的訊息"
+    "en": "include read and expired messages",
+    "to": "也列出已讀與過期的訊息"
   },
   "inbox/options/--since <time>": {
     "en": "only messages received from this time or this long ago",
@@ -600,8 +600,8 @@
     "to": "只列出這個時間以前，或這段時間以前收到的訊息"
   },
   "inbox/examples/1": {
-    "en": "List the messages still to be handled, and the open events.",
-    "to": "列出還要處理的訊息與未關閉的事件。"
+    "en": "List the messages that wait or failed, and the open events.",
+    "to": "列出等待中或失敗的訊息，以及未關閉的事件。"
   },
   "inbox/examples/2": {
     "en": "List what a folder has not read yet.",
@@ -620,8 +620,8 @@
     "to": "閱讀一則訊息的全文。"
   },
   "inbox mark/help": {
-    "en": "Mark a message done, skipped or unread.",
-    "to": "把訊息標記為 done（完成）、skipped（略過）或 unread（未讀）。"
+    "en": "Mark a message read or unread.",
+    "to": "把訊息標記為 read（已讀）或 unread（未讀）。"
   },
   "inbox mark/details/1": {
     "en": "A message that has expired cannot be marked, only deleted.",
@@ -629,11 +629,11 @@
   },
   "inbox mark/examples/1": {
     "en": "Close a message you have dealt with yourself.",
-    "to": "把你自己處理好的訊息標記為完成。"
+    "to": "把你自己處理好的訊息標記為已讀。"
   },
   "inbox mark/examples/2": {
-    "en": "Put a message back to be handled again.",
-    "to": "把訊息放回去，重新處理。"
+    "en": "Have a message wait again, as if it had just arrived.",
+    "to": "讓訊息重新等待，如同剛送達。"
   },
   "inbox delete/help": {
     "en": "Delete a message from the inbox after confirmation.",
@@ -648,8 +648,8 @@
     "to": "在這台主機安裝與移除 Nestbox。"
   },
   "install/help": {
-    "en": "Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and nestbox plugin full (nestbox's tools in Claude Code sessions you open yourself).",
-    "to": "在這台主機設定 Nestbox：放置程式、下載並驗證 Claude Code、檢查登入，並註冊系統服務。過程只會問登入，以及 --entry 指定的資料夾已經有 CLAUDE.md 時，要不要用入口自己的內容覆寫（預設不覆寫）。之後要更換入口的位置，只能先執行 nestbox uninstall 再重新安裝。已完成的步驟會略過，所以可以重複執行。安裝後可以選擇執行：`nestbox autostart on`（在 macOS 上開機啟動）、`nestbox settings set --claude user autoUpdatesChannel stable`（使用 Claude Code 的穩定通道）與 `nestbox plugin full`（讓你自己開啟的 Claude Code 對話有 Nestbox 的工具）。"
+    "en": "Set up nestbox on this host: place the program, download and verify Claude Code, check the login and register the system service. It asks nothing but the login, and, when the folder given by --entry already has a CLAUDE.md, whether to overwrite it with the entry's own text (default no). The entry's place changes only by nestbox uninstall and a new install. Steps already done are skipped, so it can be run again. Optional afterwards: nestbox autostart on (start at boot on macOS), nestbox settings set --claude user autoUpdatesChannel stable (Claude Code's stable channel) and nestbox settings set plugin.by_hand on (nestbox's tools in Claude Code sessions you open yourself).",
+    "to": "在這台主機設定 Nestbox：放置程式、下載並驗證 Claude Code、檢查登入，並註冊系統服務。過程只會問登入，以及 --entry 指定的資料夾已經有 CLAUDE.md 時，要不要用入口自己的內容覆寫（預設不覆寫）。之後要更換入口的位置，只能先執行 nestbox uninstall 再重新安裝。已完成的步驟會略過，所以可以重複執行。安裝後可以選擇執行：`nestbox autostart on`（在 macOS 上開機啟動）、`nestbox settings set --claude user autoUpdatesChannel stable`（使用 Claude Code 的穩定通道）與 `nestbox settings set plugin.by_hand on`（讓你自己開啟的 Claude Code 對話有 Nestbox 的工具）。"
   },
   "install/details/1": {
     "en": "The entry is nestbox's own folder: in its sessions in the Claude app you ask for folders and settings to be changed. If the folder of the `nestbox` command is not on your PATH, install says whether a new terminal (on Linux, a new log-in) finds it, or which line to add to which startup file.",
@@ -690,38 +690,6 @@
   "autostart off/examples/1": {
     "en": "Stop starting nestbox at boot.",
     "to": "取消 Nestbox 的開機啟動。"
-  },
-  "plugin/about": {
-    "en": "nestbox's plugin in the sessions you open yourself.",
-    "to": "Nestbox 的外掛程式在你自己開啟的對話中。"
-  },
-  "plugin/help": {
-    "en": "Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools) or off, the default. The value is read from your Claude Code user settings, where nestbox plugin full and off change it. Sessions of nestbox's services always load a plugin of their own, with hooks.",
-    "to": "顯示你自己開啟的 Claude Code 對話是否載入 Nestbox 的外掛程式：full（它的工具）或 off（預設）。這個值從你的 Claude Code 使用者設定讀取，nestbox plugin full 與 off 會變更它。Nestbox 服務的對話一律載入自己的外掛程式，其中包含 hook。"
-  },
-  "plugin/examples/1": {
-    "en": "See whether a claude you start yourself has nestbox's tools.",
-    "to": "查看你自己啟動的 claude 是否有 Nestbox 的工具。"
-  },
-  "plugin full/help": {
-    "en": "Load nestbox's plugin in the Claude Code sessions you open yourself, from their next start. It lists Claude Code's own commands it runs (claude plugin marketplace add, then claude plugin install), which write your Claude Code user settings, and asks yes or no (default no).",
-    "to": "讓你自己開啟的 Claude Code 對話載入 Nestbox 的外掛程式，從下次啟動起生效。它會列出要執行的 Claude Code 指令（claude plugin marketplace add，再 claude plugin install），這些指令會寫入你的 Claude Code 使用者設定，並詢問是或否（預設否）。"
-  },
-  "plugin full/details/1": {
-    "en": "Such a session has nestbox's tools and nothing else of it: no message comes in by itself, and `nestbox sessions` lists it only when `nestbox claude` opened it. In a listed folder, or below one, it acts as that folder, by the folder it is in at the time, but it changes no settings, the entry's folder included; what it sends comes from the folder, and an answer goes there. Outside the folders nestbox lists it can query only: anything else, sending a message among it, is refused, saying to open it in a listed folder or to list the folder. Claude Code loads the files of the nestbox version in use, also after an update.",
-    "to": "這種對話只有 Nestbox 的工具，沒有其他功能：訊息不會自動帶入，只有用 `nestbox claude` 開啟的對話才會列在 `nestbox sessions`。在列出的資料夾或其下層資料夾中，它以該資料夾的身分操作，依對話當時所在的資料夾判定；但它不能變更設定，在 entry 的資料夾中也一樣。它送出的訊息以該資料夾為寄件者，回覆也送到該資料夾。在 Nestbox 列出的資料夾以外，它只能查詢：其他任何操作（包括傳送訊息）都會被拒絕，並說明要在列出的資料夾中開啟，或把該資料夾加入清單。Claude Code 載入使用中 Nestbox 版本的檔案，更新後也一樣。"
-  },
-  "plugin full/examples/1": {
-    "en": "Give a claude you start yourself nestbox's tools.",
-    "to": "讓你自己啟動的 claude 有 Nestbox 的工具。"
-  },
-  "plugin off/help": {
-    "en": "Stop loading nestbox's plugin in the Claude Code sessions you open yourself, from their next start: it runs Claude Code's own claude plugin marketplace remove after asking yes or no (default no). nestbox uninstall asks the same, and with --purge turns it off without asking.",
-    "to": "讓你自己開啟的 Claude Code 對話不再載入 Nestbox 的外掛程式，從下次啟動起生效：詢問是或否（預設否）後，執行 Claude Code 自己的 claude plugin marketplace remove。nestbox uninstall 也會詢問同一件事，加上 --purge 則不詢問，直接關閉。"
-  },
-  "plugin off/examples/1": {
-    "en": "Leave nestbox out of the sessions you open yourself.",
-    "to": "讓你自己開啟的對話不載入 Nestbox。"
   },
   "uninstall/help": {
     "en": "Remove nestbox from this host: stop every service, remove its system service and the link to the nestbox command, and take back the Remote Control consent and the entry folder's trust where nestbox wrote them; its records, settings, inbox and extensions stay, and --purge also deletes them (the data location) and the entry's working folder. It lists what it will do and asks yes or no (default no); the login is not touched.",
@@ -852,6 +820,10 @@
     "to": "列出進行中的對話，或顯示其中一個；使用搜尋條件（--all、--since、--until、--title、--state）時會搜尋所有對話，最新的在前。CACHE 是對話的提示快取還剩多久，依逐字紀錄估算。"
   },
   "sessions/details/1": {
+    "en": "The sessions of the account in use are listed, and those of which nestbox does not know the account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.",
+    "to": "列出目前使用帳號的對話，以及 Nestbox 不知道屬於哪個帳號的對話。其他帳號的對話會保留，並有一行說明有幾個；換回那個帳號後就會再次列出。"
+  },
+  "sessions/details/2": {
     "en": "STATE says what an active session is doing: working, waiting (for your answer), background (its turn has ended and work it began goes on) or idle; it is unknown while the folder's service is not running, and - for a session opened by hand. CONTEXT is the tokens in use and, when the window is known, their share of it; it reads - until the first reply. CACHE reads cold once the prompt cache has run out.",
     "to": "STATE 說明進行中的對話在做什麼：working（工作中）、waiting（等你回應）、background（這輪已結束，它開始的工作還在進行）或 idle（閒置）；資料夾的服務沒有執行時則是 unknown（未知），手動開啟的對話則是 -。CONTEXT 是上下文已使用的 token 數，知道上下文視窗大小時，括號內附上所占比例；第一次回覆前顯示 -。提示快取過期後，CACHE 顯示 cold。"
   },
@@ -908,6 +880,10 @@
     "to": "列出對話的歷史，最新的在前；沒有指定 --limit 時列出 50 列。對話的回合數、上下文、狀態、標題或模型與上一列不同時，就寫入新的一列；CACHE 是那一列的時間點，提示快取還剩多久。"
   },
   "sessions history/details/1": {
+    "en": "The rows of sessions of another account than the one in use are left out, as in `nestbox sessions`; a line says how many.",
+    "to": "與 `nestbox sessions` 相同，不列出其他帳號的對話的紀錄，並有一行說明有幾列。"
+  },
+  "sessions history/details/2": {
     "en": "nestbox looks at the active sessions every `sessions.history_interval`; what changed and changed back between two looks is not seen. Rows are kept for `sessions.history_retention`, and `sessions.history` turns the record off.",
     "to": "Nestbox 每隔 `sessions.history_interval` 查看一次進行中的對話；兩次之間改變又變回來的不會記錄。紀錄保留 `sessions.history_retention` 這麼久；`sessions.history` 可以關閉紀錄。"
   },
@@ -940,8 +916,8 @@
     "to": "Nestbox 設定、啟動選項與 Claude Code 設定。"
   },
   "settings/help": {
-    "en": "Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, --effective every key and rule in effect with its file.",
-    "to": "顯示主機的 Nestbox 設定，以及每個資料夾實際生效的權限模式、沙箱、模型與訊息設定；--folder 顯示一個資料夾的設定與每個值來自哪一層，--effective 顯示所有生效的設定與規則，以及所在的檔案。"
+    "en": "Show the host's nestbox settings and, for each folder, the values in effect of its permission mode, sandbox, model and messages; --folder shows one folder's keys with the level each value comes from, --effective every key and rule in effect with its file, -v every key, those at their default too.",
+    "to": "顯示主機的 Nestbox 設定，以及每個資料夾實際生效的權限模式、沙箱、模型與訊息設定；--folder 顯示一個資料夾的設定與每個值來自哪一層，--effective 顯示所有生效的設定與規則，以及所在的檔案；-v 會列出每個設定鍵，包括維持預設值的。"
   },
   "settings/details/1": {
     "en": "LEVEL names the place of a value: `user`, `shared` (the folder's `.claude/settings.json`), `local` (its `.claude/settings.local.json`), `service` (the file nestbox gives the service), `managed`, or `folder` for nestbox's own setting of the folder. `-` is the default.",
@@ -955,6 +931,10 @@
     "en": "the settings in effect, combined",
     "to": "合併後實際生效的設定"
   },
+  "settings/options/-v, --verbose": {
+    "en": "every key, those at their default too; with --json every field",
+    "to": "每個設定鍵，包括維持預設值的；搭配 --json 時給出每個欄位"
+  },
   "settings/examples/1": {
     "en": "See the host's settings and what is in effect in each folder.",
     "to": "查看主機的設定，以及每個資料夾實際生效的設定。"
@@ -964,6 +944,10 @@
     "to": "查看一個資料夾的設定，以及每個值的來源。"
   },
   "settings/examples/3": {
+    "en": "List every setting of the host with its default.",
+    "to": "列出主機的每個設定與其預設值。"
+  },
+  "settings/examples/4": {
     "en": "List every key and rule in effect with the file it is in.",
     "to": "列出所有生效的設定與規則，以及所在的檔案。"
   },
@@ -1144,8 +1128,8 @@
     "to": "有些新版 Nestbox 必須停止所有服務才能切換過去，`nestbox update` 會寫出來；這種版本不會自動採用，只有這個指令與工具 update_run 會採用。指令會在一切照常執行時下載並檢查新版，列出無法在新版上執行的擴充功能，以及正在工作、回合會被中斷的資料夾；切換一開始，指令就結束，切換會自行繼續。在第一個服務停止之前，都可以按 Ctrl+C 取消更新；Nestbox 在那之前重新啟動，更新也會結束。切換沒有成功時，會恢復執行先前的版本，資料維持原樣，並由事件說明原因。"
   },
   "update run/details/3": {
-    "en": "Before it stops the services for such a version, the command waits for a login renewal, a backup, a usage reading or an update on trial, and first takes a newer Claude Code into use where the version needs one, at once and also without `--now`. An update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off`, `plugin full`, `plugin off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.",
-    "to": "為這種版本停止服務之前，指令會先等進行中的登入更新、備份、用量讀取，或試用中的更新結束；新版需要較新的 Claude Code 時，會先採用較新的版本，而且立刻進行，不加 `--now` 也一樣。如果更新在切換之前就失敗，指令與 `nestbox update` 會說明；版本或切換被拒絕，以及新的 Claude Code 無法正常運作時，也會記錄事件。這時結束代碼是 1，用 Ctrl+C 取消後也是 1。切換進行期間，`install` 會被拒絕，結束代碼是 1；`autostart on`、`autostart off`、`plugin full`、`plugin off` 以及會變更擴充功能的指令也會被拒絕，結束代碼是 4；`uninstall` 則會等切換結束。"
+    "en": "Before it stops the services for such a version, the command waits for a login renewal, a backup, a usage reading or an update on trial, and first takes a newer Claude Code into use where the version needs one, at once and also without `--now`. An update that fails before the switch is told by the command and by `nestbox update`; a release or a switch that was refused, and a new Claude Code that did not work, are recorded as events too. The exit code is 1 then, and after Ctrl+C has cancelled it. While the switch is under way, `install` is refused with exit code 1, and `autostart on`, `autostart off` and the commands that change extensions with exit code 4; `uninstall` waits for its end.",
+    "to": "為這種版本停止服務之前，指令會先等進行中的登入更新、備份、用量讀取，或試用中的更新結束；新版需要較新的 Claude Code 時，會先採用較新的版本，而且立刻進行，不加 `--now` 也一樣。如果更新在切換之前就失敗，指令與 `nestbox update` 會說明；版本或切換被拒絕，以及新的 Claude Code 無法正常運作時，也會記錄事件。這時結束代碼是 1，用 Ctrl+C 取消後也是 1。切換進行期間，`install` 會被拒絕，結束代碼是 1；`autostart on`、`autostart off` 以及會變更擴充功能的指令也會被拒絕，結束代碼是 4；`uninstall` 則會等切換結束。"
   },
   "update run/details/4": {
     "en": "As JSON the answer then also has, under `nestbox`, the version as `to`, the `extensions` that cannot run on it, the folders interrupted as `interrupts`, the `outcome` (started, cancelled or failed) and the `code` of a failure, or `cancelled`.",
@@ -1188,6 +1172,10 @@
     "to": "列出記錄下來的用量，最新的在前；沒有指定 --limit 時列出 50 筆。"
   },
   "usage history/details/1": {
+    "en": "The readings of the account in use are listed, and those without an account. Those of another account are kept; a line says how many there are, and they are listed again once their account is in use.",
+    "to": "列出目前使用帳號的紀錄，以及沒有帳號的紀錄。其他帳號的紀錄會保留，並有一行說明有幾筆；換回那個帳號後就會再次列出。"
+  },
+  "usage history/details/2": {
     "en": "While `usage.record` is true, as it is by default, a reading is kept every `usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the newest recorded interval reading did (the same reason and account) is kept once, until the outcome changes.",
     "to": "`usage.record` 為 true 時（預設如此），每隔 `usage.interval` 保留一筆，保留 `usage.retention` 這麼久。定時讀取的失敗若與最新一筆定時紀錄相同（原因與帳號都相同），只保留一次，直到結果改變。"
   },
@@ -1206,10 +1194,6 @@
   "usage history/options/--kind <kind>": {
     "en": "only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped",
     "to": "只列出含有這種額度的紀錄，名稱與 --json 相同：five_hour、session、weekly_all、weekly_scoped"
-  },
-  "usage history/options/--login <login>": {
-    "en": "only this account, by the first digits of its id",
-    "to": "只列出這個帳號，用它 id 的開頭幾碼指定"
   },
   "usage history/options/-v, --verbose": {
     "en": "add the column LOGIN; with --json every field",

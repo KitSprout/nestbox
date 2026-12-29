@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "source": {
+    "kind": "git",
+    "address": "https://git.example/nestbox-undone"
+  },
+  "version": "2.0.0",
+  "previous": "1.9.0",
+  "settings": {},
+  "allowed": {},
+  "added": "2026-12-27T15:20:00Z"
+}

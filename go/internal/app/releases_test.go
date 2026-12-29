@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -280,7 +281,11 @@ func openRaw(t *testing.T, path string) *sql.DB {
 func filesOf(t *testing.T, lay layout.Layout) map[string]string {
 	t.Helper()
 	out := map[string]string{}
+	run := filepath.Join(lay.Data, "run") + string(filepath.Separator)
 	err := filepath.WalkDir(lay.Data, func(at string, e fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && strings.HasPrefix(at, run) {
+			return nil // a warden that runs took it away meanwhile
+		}
 		if err != nil {
 			return err
 		}
@@ -300,6 +305,9 @@ func filesOf(t *testing.T, lay layout.Layout) map[string]string {
 			return err
 		}
 		b, err := os.ReadFile(at)
+		if errors.Is(err, fs.ErrNotExist) && strings.HasPrefix(at, run) {
+			return nil
+		}
 		out[rel] = string(b)
 		return err
 	})
@@ -520,15 +528,15 @@ func staleKeeps(t *testing.T, k keeps, decls []*decl.Decl, locations ...layout.L
 func TestEveryLineOfTheKeptFormsStillHolds(t *testing.T) {
 	t.Parallel()
 	k, lay := readKeeps(t), aheadLocation(t)
-	if got := staleKeeps(t, k, programDecls(), lay); len(got) > 0 {
+	if got := staleKeeps(t, k, programDecls(), lay, releaseLocation(t, "0.4.1")); len(got) > 0 {
 		t.Errorf("stale lines of keeps.txt:\n%s", strings.Join(got, "\n"))
 	}
 	k.columns["events.gone"] = true
 	k.files = append(k.files, "run/gone.json")
 	d := decl.New("later")
-	d.Converter(decl.Converter{Converts: []string{"inbox_progress", "changes.state", "extensions/*/report.json"}})
+	d.Converter(decl.Converter{Converts: []string{"inbox_subscriptions", "changes.state", "extensions/*/lock"}})
 	got := staleKeeps(t, k, append(programDecls(), d), lay)
-	for _, want := range []string{"events.gone", "run/gone.json", "inbox_progress.kind", "changes.state", "extensions/*/report.json"} {
+	for _, want := range []string{"events.gone", "run/gone.json", "inbox_subscriptions.item", "changes.state", "extensions/*/lock"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("%s is not found stale: %q", want, got)
 		}
@@ -748,7 +756,7 @@ func TestTheConversionLeavesNoFormerWordOfASession(t *testing.T) {
 
 // After the conversion an event is the one that was there: a matter that goes on
 // opens no second one, whether it is open or acknowledged, one that ended opens a
-// new one, and the copy of an event inside a message stays as it was written.
+// new one, and the copy of an event inside a message has the word of now too.
 func TestAnEventOfAReleaseIsNeitherOpenedAgainNorForgotten(t *testing.T) {
 	t.Parallel()
 	lay := releaseLocation(t, "0.4.1")
@@ -800,7 +808,7 @@ func TestAnEventOfAReleaseIsNeitherOpenedAgainNorForgotten(t *testing.T) {
 	if got := queryAll(t, openRaw(t, lay.DB()), q); !slices.Equal(got, []string{"11", "10"}) {
 		t.Errorf("handed out: an acknowledged event whose cause cleared, one whose cause lasts: %q", got)
 	}
-	if got := queryAll(t, openRaw(t, lay.DB()), `SELECT event FROM inbox_messages WHERE event != ''`); len(got) != 1 || !strings.Contains(got[0], `"state":"resolved"`) {
+	if got := queryAll(t, openRaw(t, lay.DB()), `SELECT event FROM inbox_messages WHERE event != ''`); len(got) != 1 || !strings.Contains(got[0], `"state":"closed"`) {
 		t.Errorf("the event inside a message: %q", got)
 	}
 }

@@ -1,11 +1,11 @@
-// Package extension keeps the record of the extensions that are installed,
-// fetches and prepares them, and runs a command the same way for every caller
-// (the command line and the tool process). What an extension says of itself is
-// read by package manifest. It asks nothing of the user and needs no warden.
+// Package extension is what an installed extension is, beside what the module
+// extensions keeps of each (Row): its manifest and code as they lie on the disk, how it
+// stands, and how a command of it runs the same way for every caller. It fetches and
+// prepares extensions for the command line. What an extension says of itself is read by
+// package manifest. It asks nothing of the user.
 package extension
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -37,8 +37,6 @@ type Allowed struct {
 	// the folders named.
 	All     bool     `json:"all,omitempty"`
 	Folders []string `json:"folders,omitempty"`
-	// ByHand lets sessions the user opens with claude run it by its command.
-	ByHand bool `json:"by_hand,omitempty"`
 }
 
 // In says whether a service session of folder may run the action.
@@ -46,9 +44,9 @@ func (a Allowed) In(folder string) bool {
 	return folder != "" && (a.All || slices.Contains(a.Folders, folder))
 }
 
-// Record is what nestbox keeps of an installed extension.
+// Record is what is chosen for an installed extension and which version runs: what a
+// change of it writes.
 type Record struct {
-	V       int    `json:"v"`
 	Source  Source `json:"source"`
 	Version string `json:"version,omitempty"` // the version that runs; "" for a folder's
 	// Previous is the version before the last update, which --back makes
@@ -76,12 +74,41 @@ type Record struct {
 	Added        time.Time `json:"added"`
 }
 
-const recordForm = 1
+// Row is all that nestbox keeps of an installed extension. Only the module extensions
+// writes it.
+type Row struct {
+	Record
+	// Revision rises with each change of the record; BuiltFrom is the one that the launch
+	// spec which the keeper has of its background service was built from.
+	Revision  int64 `json:"revision"`
+	BuiltFrom int64 `json:"built_from,omitempty"`
+	// Failure is why the last item was not taken; "" when it was.
+	Failure string `json:"failure,omitempty"`
+	// Unread is why the record that an earlier version kept of it could not be read:
+	// nothing else is known of it then.
+	Unread string `json:"unread,omitempty"`
+	// Unsettled is where the folders of its data were left by a change that was cut off
+	// under an earlier version, until that is settled (Settling).
+	Unsettled string `json:"unsettled,omitempty"`
+	// Manifest is its manifest as it was last taken up, by an add, a set or an update.
+	Manifest string `json:"-"`
+}
+
+// Stand is how the extension stands by what others know of it: the module extensions
+// fills it in where it is shown.
+type Stand struct {
+	Service ServiceNote
+	Report  ReportNote
+}
 
 // Installed is one installed extension.
 type Installed struct {
 	Name   string // as it is installed
 	Record Record
+	// Revision is that of the record, Failure as the row has it.
+	Revision int64
+	Failure  string
+	Stand    Stand
 	// Unread says that the record cannot be read; what Record holds then counts
 	// for nothing.
 	Unread   bool
@@ -116,30 +143,22 @@ func (x *Installed) Docs() string {
 // ErrNotInstalled says no extension has the name.
 var ErrNotInstalled = errors.New("no extension has this name")
 
-// Open reads the installed extension name. The error is ErrNotInstalled or
-// nil: one that is broken is returned with its Problem.
-func Open(lay layout.Layout, h manifest.Host, name string) (*Installed, error) {
-	if manifest.CheckName(name) != nil {
-		return nil, ErrNotInstalled
+// Look is the extension name of the row r, with its manifest and code as they are now.
+// One that is broken has its Problem.
+func Look(lay layout.Layout, h manifest.Host, name string, r Row) *Installed {
+	x := &Installed{Name: name, lay: lay, Record: r.Record, Revision: r.Revision, Failure: r.Failure}
+	if x.Unread = r.Unread != ""; x.Unread {
+		x.Problem = r.Unread
+		return x
 	}
-	b, ok, err := fsx.ReadIfExists(lay.ExtensionRecord(name))
-	if err == nil && !ok {
-		return nil, ErrNotInstalled
-	}
-	x := &Installed{Name: name, lay: lay}
-	if err == nil {
-		err = json.Unmarshal(b, &x.Record)
-	}
-	x.Unread = err != nil
-	if err != nil || x.Record.V > recordForm {
-		x.Problem = fmt.Sprintf("its record %s cannot be read", lay.ExtensionRecord(name))
-		return x, nil
-	}
-	if x.Dir = x.Record.Source.Address; x.Record.Source.Kind != FromFolder {
-		x.Dir = lay.ExtensionVersion(name, x.Record.Version)
+	if x.Dir = r.Source.Address; r.Source.Kind != FromFolder {
+		x.Dir = lay.ExtensionVersion(name, r.Version)
 	}
 	x.look(h)
-	return x, nil
+	if r.Unsettled != "" && x.Problem == "" {
+		x.Problem = unsettledText(lay, name)
+	}
+	return x
 }
 
 // look reads the manifest and finds what keeps the extension from running.
@@ -215,7 +234,7 @@ func (x *Installed) State(h manifest.Host) (state, reason string) {
 		return "problem", why
 	}
 	var why []string
-	if s := lastFailure(x.lay, x.Name); s != "" {
+	if s := x.Failure; s != "" {
 		why = append(why, "a message could not be handed to it: "+s)
 	}
 	if s := x.NotTaken(); s != "" {
@@ -253,45 +272,6 @@ func (x *Installed) Value(s manifest.Setting) (string, bool) {
 		return manifest.Off, true
 	}
 	return "", false
-}
-
-// Save writes the extension's record.
-func Save(lay layout.Layout, name string, r Record) error {
-	r.V = recordForm
-	b, err := json.MarshalIndent(r, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := fsx.EnsureDir(lay.Extension(name)); err != nil {
-		return err
-	}
-	return fsx.WriteFile(lay.ExtensionRecord(name), append(b, '\n'), layout.FileMode)
-}
-
-// List reads every installed extension, by name; none when their folder cannot be
-// listed.
-func List(lay layout.Layout, h manifest.Host) []*Installed {
-	out, _ := ReadAll(lay, h)
-	return out
-}
-
-// ReadAll is List that says when the extensions' folder is there and cannot be
-// listed.
-func ReadAll(lay layout.Layout, h manifest.Host) ([]*Installed, error) {
-	entries, err := os.ReadDir(lay.Extensions())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var out []*Installed
-	for _, e := range entries {
-		if x, err := Open(lay, h, e.Name()); err == nil {
-			out = append(out, x)
-		}
-	}
-	return out, nil
 }
 
 // With is the extension as it would be with the manifest m and the record
@@ -338,15 +318,4 @@ func SaveSecrets(lay layout.Layout, name string, m *manifest.Manifest, settings 
 		}
 	}
 	return out, nil
-}
-
-// SaveWith writes the extension's record with the manifest m, its secret
-// settings apart (SaveSecrets).
-func SaveWith(lay layout.Layout, name string, rec Record, m *manifest.Manifest) error {
-	settings, err := SaveSecrets(lay, name, m, rec.Settings)
-	if err != nil {
-		return err
-	}
-	rec.Settings = settings
-	return Save(lay, name, rec)
 }

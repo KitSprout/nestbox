@@ -471,7 +471,11 @@ func (p *page) change(it *item) {
 		p.only(it, "This one holds a table; set it with:", command)
 	case it.Form == string(settings.FormSwitch):
 		value, _ := it.now()
-		p.put(it, map[bool]string{true: "false", false: "true"}[value == "true"])
+		off, on := "false", "true"
+		if len(it.Choices) == 2 {
+			off, on = it.Choices[0], it.Choices[1]
+		}
+		p.put(it, map[bool]string{true: off, false: on}[value == on])
 	case it.Form == string(settings.FormChoice):
 		items := append([]string{it.use()}, it.Choices...)
 		cur := 0

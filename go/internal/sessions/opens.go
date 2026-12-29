@@ -4,6 +4,8 @@ package sessions
 // archiving, read from a session's own files.
 
 import (
+	"context"
+	"maps"
 	"nestbox/internal/claudetext"
 	"nestbox/internal/sessions/activity"
 	"nestbox/internal/sessions/files"
@@ -190,7 +192,7 @@ func (m *Module) openFailed(folder string, l files.OpenLine) {
 		return
 	}
 	idle := m.longestIdle(folder)
-	fields := map[string]string{"reason": l.Reason, "line": l.Detail, "idle": strings.Join(idle, ", "),
+	fields := map[string]string{"reason": l.Reason, "line": l.Detail, fieldIdle: strings.Join(idle, ", "),
 		"state": "cannot start a session", "log": l.DebugLog}
 	// The cause is the session's own last error, else the service's
 	// line.
@@ -206,10 +208,7 @@ func (m *Module) openFailed(folder string, l files.OpenLine) {
 	switch {
 	case l.Reason == files.ReasonFull:
 		fields["state"] = "service full"
-		form = files.ReasonFull
-		if len(idle) == 0 {
-			form = formFullNoneIdle
-		}
+		form = formFull(idle)
 	case claudetext.SaysUntrusted(cause):
 		form = formTrust
 	}
@@ -225,11 +224,43 @@ const (
 	formFullNoneIdle = "at_capacity_none_idle"
 )
 
-// longestIdle names the folder's idle sessions, longest idle first.
+// fieldIdle is the field of session_open_failed that names the longest-idle sessions.
+const fieldIdle = "idle"
+
+// formFull is the wording for a full service, whose text names the sessions that idle has.
+func formFull(idle []string) string {
+	if len(idle) == 0 {
+		return formFullNoneIdle
+	}
+	return files.ReasonFull
+}
+
+// renameIdle has the open events name the sessions that are shown now that another
+// account is in use, and none that is not.
+func (m *Module) renameIdle() {
+	open, err := m.c.Events().Open(context.Background())
+	if err != nil {
+		m.c.Log().WarnErr("sessions.open", logx.Code(err, "db_read"), "the open events could not be read for another account")
+		return
+	}
+	for _, e := range open {
+		if e.Code != codeOpenFailed.Name() || e.Fields["reason"] != files.ReasonFull {
+			continue
+		}
+		idle := m.longestIdle(e.Folder)
+		if names := strings.Join(idle, ", "); names != e.Fields[fieldIdle] {
+			fields := maps.Clone(e.Fields)
+			fields[fieldIdle] = names
+			m.c.Emit(codeOpenFailed, events.Occurrence{Folder: e.Folder, Key: e.Key, Form: formFull(idle), Fields: fields})
+		}
+	}
+}
+
+// longestIdle names the folder's idle sessions that are shown, longest idle first.
 func (m *Module) longestIdle(folder string) []string {
 	var cs []*session
 	for _, cv := range m.sessions {
-		if cv.folder == folder && cv.tr.Activity == activity.Idle {
+		if cv.folder == folder && cv.tr.Activity == activity.Idle && m.shown(cv) {
 			cs = append(cs, cv)
 		}
 	}

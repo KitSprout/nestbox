@@ -148,7 +148,17 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 			return r.Usage(&c, "option --as: %v", err)
 		}
 	}
-	if why := nameTaken(r, name); why != "" {
+	why, err := nameTaken(r, name)
+	if err != nil {
+		var e *api.Error
+		if errors.As(err, &e) {
+			told := *e
+			told.Message = strings.TrimSuffix(e.Message, ".") + "; nothing was added."
+			return r.PrintError(&told)
+		}
+		return failed(r, name+" was not added", err)
+	}
+	if why != "" {
 		return r.PrintError(&api.Error{Code: "name_taken", Exit: api.ExitError,
 			Message: why + "; run 'nestbox extensions add " + console.TypedPath(p.Args[0]) + " --as <name>' to give it another name"})
 	}
@@ -182,14 +192,15 @@ func Add(r *console.Run, c console.Command, p console.Parsed) int {
 		return api.ExitOK
 	}
 	now := r.Env.Clock.Now().UTC()
-	rec := extension.Record{Source: src, Settings: a.Settings, Allowed: a.Allowed, Report: chosen(a, nil, now), Added: now,
+	rec := extension.Record{Source: src, Settings: a.Settings, Allowed: a.Allowed, Report: chosen(a), Added: now,
 		ServiceAsked: m.Service != nil}
 	taken := ""
 	err = steps(r).Install(name, rec, m, f, func() error {
-		if taken = nameTaken(r, name); taken != "" { // added by another terminal meanwhile
+		var err error
+		if taken, err = nameTaken(r, name); taken != "" { // added by another terminal meanwhile
 			return errors.New(taken)
 		}
-		return nil
+		return err
 	})
 	var np *extension.NotPrepared
 	switch {
@@ -256,22 +267,38 @@ func notInstallable(r *console.Run, what string, rep manifest.Report) int {
 	return r.PrintError(unusable("%s cannot be installed: %s", what, strings.Join(rep.Problems, "; ")))
 }
 
-// nameTaken says why an extension cannot have the name; "" when it can.
-func nameTaken(r *console.Run, name string) string {
+// nameTaken says why an extension cannot have the name; "" when it can. The error is
+// that the warden cannot say.
+func nameTaken(r *console.Run, name string) (string, error) {
+	if why := ownWord(r, name); why != "" {
+		return why, nil
+	}
+	switch _, err := (rows{r}).Row(name); {
+	case err == nil:
+		return alreadyInstalled(name), nil
+	case !errors.Is(err, extension.ErrNotInstalled):
+		return "", err
+	}
+	return "", nil
+}
+
+// ownWord says that the name is a word of nestbox's own; "" when it is none.
+func ownWord(r *console.Run, name string) string {
 	if manifest.Reserved(name, r.OwnWords) {
 		return fmt.Sprintf("%q is a word of nestbox's own", name)
 	}
-	if _, err := extension.Open(r.Env.Layout, host(r), name); !errors.Is(err, extension.ErrNotInstalled) {
-		return fmt.Sprintf("an extension named %q is already installed", name)
-	}
 	return ""
+}
+
+func alreadyInstalled(name string) string {
+	return fmt.Sprintf("an extension named %q is already installed", name)
 }
 
 // describe shows what an extension is before anything is asked.
 func describe(r *console.Run, name string, src extension.Source, rep manifest.Report) {
 	data := ""
 	if extension.Data(r.Env.Layout, name) {
-		data = r.Home(r.Env.Layout.ExtensionData(name))
+		data = extension.DataAt(r.Env.Layout, name, r.Home)
 	}
 	x := &extension.Listed{Name: name}
 	extask.Describe(r.Prose(), name, src, rep.Manifest, rep.Environment, r.Home(src.Shown()), data,
@@ -315,11 +342,16 @@ func asker(r *console.Run, dir string) extask.Asker {
 
 // open opens the extension a command names, or says there is none.
 func open(r *console.Run, name string) (*extension.Installed, *api.Error) {
-	x, err := extension.Open(r.Env.Layout, host(r), name)
-	if err != nil {
+	row, e := rows{r}.row(name)
+	switch {
+	case e != nil && (e.Code == api.CodeNotFound || e.Code == console.CodeNotInstalled):
 		return nil, &api.Error{Code: api.CodeNotFound, Exit: api.ExitError,
 			Message: fmt.Sprintf("no extension named %q; run 'nestbox extensions' to list them", name)}
+	case e != nil:
+		return nil, e
 	}
+	x := extension.Look(r.Env.Layout, host(r), name, row.Row)
+	x.Stand.Report.Reason = row.ReportReason
 	return x, nil
 }
 
@@ -438,14 +470,14 @@ func set(r *console.Run, x *extension.Installed, m *manifest.Manifest, a extask.
 		rec.ServiceOff, rec.ServiceAsked = *a.ServiceOff, true
 	}
 	if a.Sending != nil {
-		s, err := sendingOf(r, x.Name, m, a, rec.Messages)
+		s, err := sendingOf(r, x.Name, a, rec.Messages)
 		if err != nil {
 			return stop(failed(r, x.Name+" was not changed", err))
 		}
 		rec.Messages = &s
 	}
 	old := rec.Report
-	rec.Report = chosen(a, old, r.Env.Clock.Now())
+	rec.Report = chosen(a)
 	switch {
 	case rec.Report == nil || !rec.Report.On:
 	case old == nil || !old.On:
@@ -453,7 +485,12 @@ func set(r *console.Run, x *extension.Installed, m *manifest.Manifest, a extask.
 	case now.NotTaken() != "":
 		first = "report"
 	}
-	if err := extension.SaveWith(r.Env.Layout, x.Name, rec, m); err != nil {
+	settings, err := extension.SaveSecrets(r.Env.Layout, x.Name, m, rec.Settings)
+	if err == nil {
+		rec.Settings = settings
+		err = rows{r}.Write(x.Name, now.Revision, &rec)
+	}
+	if err != nil {
 		return stop(failed(r, x.Name+" was not changed", err))
 	}
 	record(r, "extension.set", "an extension's settings were changed", x.Name)
@@ -474,7 +511,7 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 	}
 	kept := ""
 	if extension.Data(r.Env.Layout, x.Name) {
-		kept = "its data is kept in " + r.Home(r.Env.Layout.ExtensionData(x.Name))
+		kept = "its data is kept in " + extension.DataAt(r.Env.Layout, x.Name, r.Home)
 	}
 	ask := fmt.Sprintf("Remove %s?", x.Name)
 	if kept != "" {
@@ -490,6 +527,12 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.PrintError(failure("%v", err))
 	}
 	defer unlock()
+	switch now, err := (rows{r}).Row(x.Name); { // the question may have stood for long
+	case errors.Is(err, extension.ErrNotInstalled) || err == nil && now.Revision != x.Revision:
+		return failed(r, x.Name+" was not removed", extension.ErrChanged)
+	case err != nil:
+		return failed(r, x.Name+" was not removed", err)
+	}
 	if x.Record.Messages != nil {
 		// The folders' subscriptions that name it go first: nestbox writes them.
 		if _, e := messagesReady(r, x.Name, "removed"); e != nil {
@@ -500,11 +543,11 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 				x.Name, strings.TrimSuffix(e.Error(), ".")))
 		}
 	}
-	service := x.Manifest != nil && x.Manifest.Service != nil || extension.ReadServiceNote(r.Env.Layout, x.Name).State != ""
+	service := x.Manifest != nil && x.Manifest.Service != nil || x.Record.ServiceAsked
 	if service {
 		// Stopped before its files go; one that cannot be stopped now stops
 		// once nestbox runs, told below.
-		_ = stopService(r)(x.Name)
+		_ = stopService(r, "its background service")(x.Name)
 	}
 	release, err := extension.Lock(r.Env.Layout, r.Env.Clock)
 	if err != nil {
@@ -512,7 +555,11 @@ func Remove(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, x.Name+" was not removed", err)
 	}
 	defer release()
-	if err := extension.Remove(r.Env.Layout, x.Name); err != nil {
+	err = rows{r}.Write(x.Name, x.Revision, nil) // first, so that its commands are gone at once
+	if err == nil {
+		err = extension.Remove(r.Env.Layout, x.Name)
+	}
+	if err != nil {
 		told(r, x.Name, service) // what is left of it runs as it is, its service again at once
 		return failed(r, x.Name+" was not removed whole", err)
 	}

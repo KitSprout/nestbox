@@ -49,6 +49,7 @@ const (
 	askLogin   = "auth status --json"
 	askEnds    = "auth status --text"
 	askDaemon  = "daemon --help"
+	askPlugin  = "plugin --help"
 	askTrust   = "workspace-trust --json --trust-only"
 	fullLogin  = `{"loggedIn": true, "authMethod": "claude.ai", "loginExpiresAt": "2026-12-30T10:00:00Z", "email": "sam@example.com", "orgId": "org-1"}`
 	windowText = "Login method: Claude Max account\nSign-in ends: between 2026-12-28 and 2026-12-30 (2026-12-30T10:00:00.000Z)\n"
@@ -143,6 +144,7 @@ func TestWhatAVersionLacksIsFoundOutByEachWay(t *testing.T) {
 		{"no modes", "2.1.358", map[string]claudecli.Printed{askHelp: without(askHelp, "acceptEdits")}, both, []string{"permission_mode"}},
 		{"no option of a usage read", "2.1.358", map[string]claudecli.Printed{askClaude: without(askClaude, "--no-session-persistence")}, both, []string{"usage_options"}},
 		{"no command in the help", "2.1.358", map[string]claudecli.Printed{askClaude: without(askClaude, "Commands:")}, both, []string{"command_names"}},
+		{"no command of a plugin", "2.1.358", map[string]claudecli.Printed{askPlugin: without(askPlugin, "  uninstall|remove")}, both, []string{"plugin_by_hand"}},
 		{"no text", "2.1.358", nil, both[1:], []string{"keep_environment"}},
 		{"nor the other", "2.1.358", nil, nil, []string{"keep_environment", "consent_key"}},
 		{"no loggedIn", "2.1.358", map[string]claudecli.Printed{askLogin: out(`{"authMethod": "claude.ai"}`)}, both, []string{"login_state"}},
@@ -208,6 +210,8 @@ func TestNoAnswerIsNoVerdict(t *testing.T) {
 		{"an error for the login's text", "", map[string]claudecli.Printed{askEnds: broken}, exe, []string{"login_end_early"}},
 		{"the help of the daemon", askDaemon, nil, exe, []string{"own_service"}},
 		{"an error for the help of the daemon", "", map[string]claudecli.Printed{askDaemon: broken}, exe, []string{"own_service"}},
+		{"the help of the plugins", askPlugin, nil, exe, []string{"plugin_by_hand"}},
+		{"an error for the help of the plugins", "", map[string]claudecli.Printed{askPlugin: broken}, exe, []string{"plugin_by_hand"}},
 		{"the trust", askTrust, nil, exe, []string{"trust_query"}},
 		{"an error for the trust", "", map[string]claudecli.Printed{askTrust: broken}, exe, []string{"trust_query"}},
 		{"an error of the backend, for the trust", "", map[string]claudecli.Printed{askTrust: backend}, exe, []string{"trust_query"}},

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
@@ -32,8 +33,9 @@ const (
 )
 
 // notCopied are the names in an extension's folder that a set leaves out: the
-// code of its versions and its data, which no conversion touches, and its lock.
-var notCopied = map[string]bool{"versions": true, "data": true, "data.prev": true, "data.swap": true, "lock": true}
+// code of its versions and its data, which no conversion touches, with what a change of
+// it that was cut off left beside that, and its lock.
+var notCopied = map[string]bool{"versions": true, "data": true, "data.prev": true, "data.copy": true, "data.swap": true, "data.prev.new": true, "data.prev.old": true, "lock": true}
 
 // backup copies everything that a conversion can change into the set the
 // journal names, and writes the set's list last, which makes it complete. An
@@ -262,6 +264,10 @@ func (s *switching) save(l *switchlog.List, p string, content []byte) error {
 	}
 	if err := s.write(to, content, layout.FileMode); err != nil {
 		return fmt.Errorf("copying %s: %w", p, err)
+	}
+	// The time goes with the file when it is put back: it tells what was written first.
+	if err := os.Chtimes(to, time.Time{}, fi.ModTime()); err != nil {
+		return err
 	}
 	sum := sha256.Sum256(content)
 	l.Files = append(l.Files, switchlog.File{Path: p, Stored: stored, SHA256: hex.EncodeToString(sum[:]),

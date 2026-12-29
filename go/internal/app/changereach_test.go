@@ -117,6 +117,8 @@ func TestEverySettingRestartsWhatItsMarkSays(t *testing.T) {
 				switch k.Name() {
 				case "rules.schema", "folder.short", "folder.path", "folder.state", "folder.expires":
 					continue // no change of a setting
+				case "plugin.by_hand":
+					continue // Claude Code's commands write it, and no service starts by it
 				}
 				if k.Reserved() != "" {
 					continue

@@ -1083,7 +1083,7 @@ func TestUpdateNowRetriesAKeeperVersionThatFailedItsTrial(t *testing.T) {
 func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRenamed(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := extension.Save(e.Layout, "notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extension.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	e.site.Publish("1.1.0", script("1.1.0"))
@@ -1092,9 +1092,10 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 0 || e.open("extension_name_clash") != 1 || e.nestboxUpdate()["last_outcome"] != coredecl.OutcomeWaiting {
 		t.Fatalf("with a clash: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("extension_name_clash"), e.nestboxUpdate())
 	}
-	if err := extension.Remove(e.Layout, "notes"); err != nil {
+	if err := coretest.RemoveExtension(e.Layout, "notes"); err != nil {
 		t.Fatal(err)
 	}
+	core.Extensions(e.m.c).Changed("notes")
 	e.updateNow()
 	e.Settle()
 	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("extension_name_clash") != 0 {
@@ -1105,7 +1106,7 @@ func TestANewVersionWithACommandNamedAsAnExtensionWaitsUntilTheExtensionIsRename
 func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, setup{})
-	if err := extension.Save(e.Layout, "notes", extension.Record{}); err != nil {
+	if err := e.install("notes", extension.Record{}); err != nil {
 		t.Fatal(err)
 	}
 	e.site.Publish("1.1.0", script("1.1.0"))

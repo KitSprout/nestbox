@@ -107,6 +107,30 @@
     "en": "Be reminded two weeks, one week and one day before.",
     "to": "在到期前兩週、一週與一天提醒。"
   },
+  "plugin.by_hand/doc": {
+    "en": "Whether Claude Code sessions you open yourself have nestbox's tools.",
+    "to": "你自己開啟的 Claude Code 對話是否有 Nestbox 的工具。"
+  },
+  "plugin.by_hand/details/1": {
+    "en": "Such a session has nestbox's tools and nothing else of it: no message comes in by itself, and `nestbox sessions` lists it only when `nestbox claude` opened it. In a listed folder, or below one, it acts as that folder, by the folder it is in at the time, but it changes no settings, the entry's folder included; what it sends comes from the folder, and an answer goes there. Outside the folders nestbox lists it can query only: anything else, sending a message among it, is refused, saying to open it in a listed folder or to list the folder.",
+    "to": "這種對話只有 Nestbox 的工具，沒有其他功能：訊息不會自動帶入，只有用 `nestbox claude` 開啟的對話才會列在 `nestbox sessions`。在列出的資料夾或其下層資料夾中，它以該資料夾的身分操作，依對話當時所在的資料夾判定；但它不能變更設定，在 entry 的資料夾中也一樣。它送出的訊息以該資料夾為寄件者，回覆也送到該資料夾。在 Nestbox 列出的資料夾以外，它只能查詢：其他任何操作（包括傳送訊息）都會被拒絕，並說明要在列出的資料夾中開啟，或把該資料夾加入清單。"
+  },
+  "plugin.by_hand/details/2": {
+    "en": "The value is kept in your Claude Code user settings, not in nestbox's files, and read from there: turned off in Claude Code's `/plugin`, it is off. nestbox changes it by Claude Code's own `claude plugin` commands, which the confirmation lists. Claude Code loads the files of the nestbox version in use, also after an update. The sessions of nestbox's services always have a plugin of their own.",
+    "to": "這個值存放在你的 Claude Code 使用者設定，不在 Nestbox 的檔案中，並從那裡讀取：在 Claude Code 的 `/plugin` 關閉後，值就是關閉。Nestbox 用 Claude Code 自己的 `claude plugin` 指令變更它，確認時會列出這些指令。Claude Code 載入使用中 Nestbox 版本的檔案，更新後也一樣。Nestbox 服務的對話一律有自己的外掛程式。"
+  },
+  "values/`on` or `off`": {
+    "en": "`on` or `off`",
+    "to": "`on` 或 `off`"
+  },
+  "plugin.by_hand/examples/1": {
+    "en": "Give the sessions you open with claude nestbox's tools.",
+    "to": "讓你用 claude 開啟的對話有 Nestbox 的工具。"
+  },
+  "plugin.by_hand/examples/2": {
+    "en": "Leave nestbox out of the sessions you open yourself.",
+    "to": "讓你自己開啟的對話沒有 Nestbox。"
+  },
   "protect.files/doc": {
     "en": "On: every service's settings file keeps file tools from reading the login data and from changing files in the data location. Off: it carries no such rule.",
     "to": "開啟時，每個服務的設定檔都會阻止檔案工具讀取登入資料，也阻止它們更改資料位置裡的檔案。關閉時不加入這條規則。"
@@ -366,6 +390,14 @@
   "entry/about": {
     "en": "The entry's own values: the session from which you set up folders in the Claude app.",
     "to": "入口自己的值；入口是你在 Claude App 裡設定資料夾的對話。"
+  },
+  "entry.backup.exclude/doc": {
+    "en": "As folder.backup.exclude, for the entry.",
+    "to": "與 folder.backup.exclude 相同，適用於入口。"
+  },
+  "entry.backup.exclude/examples/1": {
+    "en": "Leave the entry's sessions out of the backups.",
+    "to": "備份時排除入口的對話。"
   },
   "entry.subscribe/doc": {
     "en": "The entry's subscriptions, as folder.subscribe.",
@@ -736,8 +768,8 @@
     "to": "讓收件夾可以容納兩倍的訊息。"
   },
   "inbox.finished_retention/doc": {
-    "en": "Handled, skipped, expired and failed messages are deleted after this.",
-    "to": "已處理、略過、過期與失敗的訊息超過這段時間後刪除。"
+    "en": "Read, expired and failed messages are deleted after this.",
+    "to": "已讀、過期與失敗的訊息超過這段時間後刪除。"
   },
   "values/a length of time, at least 1h": {
     "en": "a length of time, at least 1h",
@@ -748,16 +780,16 @@
     "to": "已結束的訊息在一週後刪除。"
   },
   "inbox.claim_warn_after/doc": {
-    "en": "A message claimed and unfinished this long is counted in status.",
-    "to": "訊息被認領後這麼久仍未完成，就計入狀態。"
+    "en": "A message that a session has had this long, in a turn that has not ended, is counted in status.",
+    "to": "對話收下訊息的那一回合這麼久仍未結束，就計入狀態。"
   },
   "inbox.claim_warn_after/details/1": {
-    "en": "A session claims a message to work on it, so the count shows work that was taken up and not finished. `nestbox status` shows it.",
-    "to": "對話會先認領訊息再處理，所以這個數字代表已經開始、但還沒完成的工作。`nestbox status` 會顯示它。"
+    "en": "The count shows work that was taken up and hangs, at a permission question for example. `nestbox status` shows it.",
+    "to": "這個數字代表已經開始、但停住的工作，例如停在權限詢問。`nestbox status` 會顯示它。"
   },
   "inbox.claim_warn_after/examples/1": {
-    "en": "Count a claimed message after six hours.",
-    "to": "訊息認領超過六小時就計入。"
+    "en": "Count such a message after six hours.",
+    "to": "超過六小時就計入。"
   },
   "inbox.unread_warn_after/doc": {
     "en": "A message unread this long is counted in status, without its sender or content.",

@@ -77,13 +77,12 @@ const (
 type NoArgs struct{}
 
 // HistoryArgs select recorded readings. Since and Until are times as
-// textfmt.ReadTime takes them; Kind is a quota kind, Login the
-// first digits of the account's hash; Limit is the number of records, from 1.
+// textfmt.ReadTime takes them; Kind is a quota kind; Limit is the number of
+// records, from 1.
 type HistoryArgs struct {
 	Since string `json:"since,omitempty"`
 	Until string `json:"until,omitempty"`
 	Kind  string `json:"kind,omitempty"`
-	Login string `json:"login,omitempty"`
 	Limit int    `json:"limit,omitempty"`
 }
 
@@ -163,7 +162,7 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Op{Name: OpUsage, Kind: decl.Query, Args: NoArgs{}, Reply: UsageReply{},
 			Doc: "Read the account's usage through Claude Code, or reuse a reading under thirty seconds old; spends no usage."},
 		decl.Op{Name: OpHistory, Kind: decl.Query, Args: HistoryArgs{}, Reply: HistoryReply{},
-			Doc: "List recorded usage readings, newest first, by time range, account and quota kind."},
+			Doc: "List recorded usage readings, newest first, by time range and quota kind."},
 		decl.Op{Name: OpTime, Kind: decl.Query, Args: NoArgs{}, Reply: TimeReply{},
 			Doc: "Give the host's current date, time and time zone."},
 	)
@@ -171,9 +170,9 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Tool{Name: OpUsage, Op: OpUsage, Command: "usage", Confirm: decl.NoConfirm, Group: "usage", Schema: schemaObject,
 			Description: "Show the account's usage: each quota's percent used and reset time, from Claude Code."},
 		decl.Tool{Name: OpHistory, Op: OpHistory, Command: "usage history", Confirm: decl.NoConfirm, Group: "usage",
-			Description: "List recorded usage readings, newest first, optionally by since, until, kind, login and limit.",
+			Description: "List recorded usage readings, newest first, optionally by since, until, kind and limit.",
 			Schema: json.RawMessage(`{"type":"object","properties":{"since":{"type":"string"},"until":{"type":"string"},` +
-				`"kind":{"type":"string"},"login":{"type":"string"},"limit":{"type":"integer"},` +
+				`"kind":{"type":"string"},"limit":{"type":"integer"},` +
 				`"verbose":{"type":"boolean","description":"Add the column LOGIN."}}}`)},
 	)
 	d.Command(
@@ -195,19 +194,20 @@ func (*Module) Declare(d *decl.Decl) {
 				{Line: "nestbox usage history --since 7d", Doc: "List the readings of the last seven days."},
 				{Line: "nestbox usage history --kind weekly_all --limit 100", Doc: "List the last 100 readings that have the weekly limit for all models."},
 			},
-			Details: "While `usage.record` is true, as it is by default, a reading is kept every " +
+			Details: "The readings of the account in use are listed, and those without an account. Those of another account are kept; a line " +
+				"says how many there are, and they are listed again once their account is in use.\n\n" +
+				"While `usage.record` is true, as it is by default, a reading is kept every " +
 				"`usage.interval`, for as long as `usage.retention` says. An interval reading that fails as the " +
 				"newest recorded interval reading did (the same reason and account) is kept once, until the outcome changes.",
-			Synopsis: "nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [--login <login>] [-v]",
+			Synopsis: "nestbox usage history [--since <time>] [--until <time>] [--kind <kind>] [-v]",
 			Kind:     decl.CommandQuery, Op: OpHistory, Group: "usage",
 			Help: "List recorded usage readings, newest first; " + coredecl.RowsText + " unless --limit says otherwise.",
 			Flags: []decl.Flag{
 				{Name: "since", Value: "time", Doc: "only readings from this time or this long ago"},
 				{Name: "until", Value: "time", Doc: "only readings up to this time or this long ago"},
 				{Name: "kind", Value: "kind", Doc: "only readings that have this quota kind, as --json names it: five_hour, session, weekly_all, weekly_scoped"},
-				{Name: "login", Value: "login", Doc: "only this account, by the first digits of its id"},
 				{Name: "v", Short: true, Doc: "add the column LOGIN; with --json every field"}},
-			List: &decl.List{Rows: "records", Key: "id", Limit: coredecl.ListRows, LimitArg: true, Empty: "No usage records.",
+			List: &decl.List{Rows: "records", Key: "id", Limit: coredecl.ListRows, LimitArg: true, Empty: "No usage records.", Unshown: "readings",
 				EmptyBecause: []decl.EmptyReason{{Member: "recording.on", Value: "false",
 					Line: "No usage records: recording is off; usage.record turns it on."}},
 				Columns: []decl.Column{{Head: "ID", Field: "id"}, {Head: "READ AT", Field: "read_at", Time: true},

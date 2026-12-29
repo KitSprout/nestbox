@@ -103,8 +103,11 @@ type RestartReply struct {
 	Short   string `json:"short"`
 	Now     bool   `json:"now"`
 	Waiting bool   `json:"waiting"` // the restart waits for the folder to be idle
-	All     bool   `json:"all,omitempty"`
-	Folders int    `json:"folders,omitempty"` // with All: the folders whose services restart
+	// Unshown are the folders, of those that wait, that a session keeps busy which
+	// no list shows, since it is of another account than the one in use.
+	Unshown []string `json:"unshown,omitempty"`
+	All     bool     `json:"all,omitempty"`
+	Folders int      `json:"folders,omitempty"` // with All: the folders whose services restart
 	// EndsJob is set with All when a login renewal waiting for its code or a
 	// running backup is under way: the warden's restart ends it.
 	EndsJob bool `json:"ends_job,omitempty"`
@@ -117,15 +120,28 @@ func (r RestartReply) Text() string {
 		if !r.Now {
 			text = fmt.Sprintf("%d %s will restart when idle.\n", r.Folders, plural(r.Folders, "folder", "folders"))
 		}
+		if len(r.Unshown) > 0 {
+			text += r.unshown("--all") + "\n"
+		}
 		if r.EndsJob {
 			text += "A login renewal waiting for its code or a running backup is under way; restarting nestbox's background process ends it.\n"
 		}
 		return text
 	}
 	if r.Waiting {
-		return fmt.Sprintf("%s restarts once it is idle.\n", r.Short)
+		text := fmt.Sprintf("%s restarts once it is idle.\n", r.Short)
+		if len(r.Unshown) > 0 {
+			text += r.unshown(r.Short) + "\n"
+		}
+		return text
 	}
 	return fmt.Sprintf("%s is restarting.\n", r.Short)
+}
+
+// unshown says what no list shows of a restart that waits, and the way round it.
+func (r RestartReply) unshown(which string) string {
+	return fmt.Sprintf("A session of another account, which is not listed, is busy in %s; run 'nestbox restart %s --now' not to wait for it.",
+		strings.Join(r.Unshown, ", "), which)
 }
 
 // restartForm is the answer of nestbox restart --json.

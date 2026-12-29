@@ -296,7 +296,7 @@ func (l *live) toldOfTheEnd() []string {
 	if id == "" {
 		return append(out, "the inbox of "+workName+" does not hold "+skippedText)
 	}
-	r, p = l.call(false, "inbox", "mark", id, "skipped")
+	r, p = l.call(false, "inbox", "mark", id, "read")
 	if out = append(out, p...); !ended(r) {
 		return out
 	}
@@ -350,8 +350,8 @@ func (l *live) toldOfTheEnd() []string {
 			now.Format(time.TimeOnly), retryAt.Local().Format(time.TimeOnly)))
 	}
 	l.printf("the program was given: %+v\n", it)
-	if it.ID != item || it.Kind != "status" || it.State != "skipped" || it.SourceMsgID != skippedID {
-		out = append(out, fmt.Sprintf("the program was given %+v; expected the status skipped of %s", it, skippedID))
+	if it.ID != item || it.Kind != "status" || it.State != "done" || it.SourceMsgID != skippedID {
+		out = append(out, fmt.Sprintf("the program was given %+v; expected the status done of %s", it, skippedID))
 	}
 	return append(out, l.ranByItself(it)...)
 }
@@ -381,7 +381,7 @@ func (l *live) turnAsksExtension() []string {
 				answer = m
 			}
 		}
-		return answer.ID != "" && asked.State == "done", fmt.Sprintf("the message %s is %s, its answer %s",
+		return answer.ID != "" && asked.State == "answered", fmt.Sprintf("the message %s is %s, its answer %s",
 			orNone(asked.ID), orNone(asked.State), orNone(answer.ID))
 	})
 	d, out := l.inboxOf("--all", "--verbose", "--json")
@@ -401,7 +401,7 @@ func (l *live) turnAsksExtension() []string {
 }
 
 // broughtIn: the extension's message came whole into the session at the start
-// of a turn, and is done, as information is.
+// of a turn, and is read.
 func broughtIn(d inboxDoc, session string) []string {
 	for _, m := range d.Messages {
 		if m.Text != noticeText {
@@ -409,8 +409,8 @@ func broughtIn(d inboxDoc, session string) []string {
 		}
 		for _, s := range m.History {
 			if s.What == "delivered" && s.By == session {
-				if m.State != "done" {
-					return []string{fmt.Sprintf("the message %s came in and is %s, not done", m.ID, m.State)}
+				if m.State != "read" {
+					return []string{fmt.Sprintf("the message %s came in and is %s, not read", m.ID, m.State)}
 				}
 				return nil
 			}

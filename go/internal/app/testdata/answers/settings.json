@@ -15,15 +15,6 @@
       "level": "default"
     },
     {
-      "key": "login.remind_days",
-      "value": [
-        14,
-        7,
-        1
-      ],
-      "level": "default"
-    },
-    {
       "key": "update.nestbox",
       "value": "auto",
       "level": "host"
@@ -39,9 +30,14 @@
       "level": "default"
     },
     {
-      "key": "defaults.start.mode",
-      "value": null,
-      "level": "default"
+      "key": "plugin.by_hand",
+      "value": "on",
+      "level": "user"
+    },
+    {
+      "key": "autostart",
+      "value": "off",
+      "level": null
     }
   ],
   "no_effect": [
@@ -79,6 +75,9 @@
         "inbound"
       ]
     }
+  ],
+  "warnings": [
+    "~/git/web/.claude/settings.json: the rule \"mcp__plugin_nestbox_nestbox__send\" names a nestbox tool that does not exist; its name now is inbox_send"
   ],
   "claude_code": null
 }

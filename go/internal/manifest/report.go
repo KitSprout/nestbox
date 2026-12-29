@@ -97,8 +97,6 @@ type ReportChoice struct {
 	On    bool          `json:"on"`
 	Live  bool          `json:"live,omitempty"` // with each reading of the usage
 	Every time.Duration `json:"every"`          // the interval, kept while it is live or off
-	// From is where what the extension is given begins.
-	From time.Time `json:"from,omitzero"`
 }
 
 // Proposed is the choice of an extension added without changing it.
@@ -122,14 +120,12 @@ func (c ReportChoice) EveryText() string {
 	return textfmt.Duration(c.Every)
 }
 
-// After is the choice as it is kept from now on, old being the one before,
-// nil when there was none.
-func (c ReportChoice) After(old *ReportChoice, now time.Time) ReportChoice {
-	switch {
-	case c.On && (old == nil || !old.On):
-		c.From = now.UTC().Add(-ReportFirstSpan)
-	case old != nil:
-		c.From = old.From
+// ReportAt is the choice of a report as it is kept: on or off, and every, live or an
+// interval.
+func ReportAt(on bool, every string) (ReportChoice, error) {
+	if every == live {
+		return ReportChoice{On: on, Live: true, Every: LiveAtLeast}, nil
 	}
-	return c
+	d, err := settings.ParseDuration(every)
+	return ReportChoice{On: on, Every: d}, err
 }

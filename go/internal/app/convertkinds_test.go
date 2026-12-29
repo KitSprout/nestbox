@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -318,28 +319,58 @@ func TestAWaitingRevertAndWhatWasConfirmedDoAfterTheConversionWhatTheySaid(t *te
 	}
 }
 
-// A restore that waits is of the kind that has the name of its operation now, and is
-// carried out by it: here the backups do not have the file any more.
+// A restore that waits is of the kind that has the name of its operation now, what was
+// asked for apart from the files that were found, and is carried out by it: where the
+// backups do not have the file any more nothing is changed, and where they do the file
+// that it named is replaced.
 func TestAWaitingRestoreIsOfItsKindAfterTheConversion(t *testing.T) {
 	t.Parallel()
-	lay := atHome(t)
-	content := strings.ReplaceAll(`{"request":{"address_or_id":"studio/web/1"},"what":"session studio/web/1","session":"c1","destination":"HOME/backups","items":[{"rel":"projects/web/c1.jsonl",`+
-		`"path":"HOME/.claude/projects/web/c1.jsonl","target":"HOME/.claude/projects/web/c1.jsonl","run":"box/20261201T090000Z","sha256":"be36","size":46,"mtime":"2026-12-28T16:21:33Z","exists":false}]}`, "HOME", lay.Home)
-	execRaw(t, lay, storedChange{id: "chg-BACK", kind: "restore", target: "session studio/web/1", lock: "backup.restore", content: content, state: "pending"}.insert())
-	convertData(t, newSwitching(lay))
-	row := storedChanges(t, openRaw(t, lay.DB()), true)["chg-BACK"]
-	if row["kind"] != "backup_restore" || row["lock"] != `[{"file":"backup.restore"}]` || row["content"] != content {
-		t.Errorf("%+v", row)
-	}
-	w := startCoreAt(t, lay, soonAfter)
-	quiet(t, w)
-	if rec := confirmedAsShown(t, w, "chg-BACK", "As asked?"); rec.State != "failed" || !strings.Contains(rec.Reason, "backups") && !strings.Contains(rec.Reason, "session") {
-		t.Errorf("%s: %s", rec.State, rec.Reason)
+	for name, held := range map[string]bool{"the backups hold it": true, "they do not": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lay := atHome(t)
+			const backedUp, run, rel = "{\"type\":\"user\"}\n", "studio/20261201T090000Z", "projects/web/c1.jsonl"
+			dest, place := filepath.Join(lay.Home, "backups"), filepath.Join(lay.ConfigDir, filepath.FromSlash(rel))
+			entry := map[string]any{"rel": rel, "path": place, "run": run, "sha256": confirm.Hash(backedUp), "size": len(backedUp), "mtime": "2026-12-01T08:00:00Z"}
+			putFile(t, place, "newer\n")
+			putFile(t, filepath.Join(dest, filepath.FromSlash(run), "manifest.json"), jsonText(t, map[string]any{"schema": 1, "host": "studio",
+				"at": "2026-12-01T09:00:00Z", "dir": run, "files": []any{entry}}))
+			if held {
+				putFile(t, filepath.Join(dest, filepath.FromSlash(run), filepath.FromSlash(rel)), backedUp)
+			}
+			item := maps.Clone(entry)
+			item["target"], item["exists"] = place, true
+			found := map[string]any{"what": "session c1", "destination": dest, "items": []any{item}}
+			content := maps.Clone(found)
+			content["request"] = map[string]any{"address_or_id": "c1"}
+			execRaw(t, lay, storedChange{id: "chg-BACK", kind: "restore", target: "session c1", lock: "backup.restore", content: jsonText(t, content), state: "pending"}.insert())
+			convertData(t, newSwitching(lay))
+			row := storedChanges(t, openRaw(t, lay.DB()), true)["chg-BACK"]
+			if row["kind"] != "backup_restore" || row["lock"] != `[{"file":"backup.restore"}]` || row["content"] != `{"session":"c1"}` {
+				t.Errorf("%+v", row)
+			}
+			var is, want any
+			if json.Unmarshal([]byte(row["details"]), &is) != nil || json.Unmarshal([]byte(jsonText(t, found)), &want) != nil || !reflect.DeepEqual(is, want) {
+				t.Errorf("the details %s\nwant %s", row["details"], jsonText(t, found))
+			}
+			w := startCoreAt(t, lay, soonAfter)
+			quiet(t, w)
+			rec := confirmedAsShown(t, w, "chg-BACK", "As asked?")
+			b, _ := os.ReadFile(place)
+			if held && (rec.State != "applied" || string(b) != backedUp) {
+				t.Errorf("%s: %s; the file holds %q", rec.State, rec.Reason, b)
+			}
+			if !held && (rec.State != "failed" || !strings.Contains(rec.Reason, "nothing was changed") || string(b) != "newer\n") {
+				t.Errorf("%s: %s; the file holds %q", rec.State, rec.Reason, b)
+			}
+		})
 	}
 }
 
 // A conversion of what 0.4.1 left that is cut wherever it is, run again gives every
 // change as one that was not cut; and the way back gives what was there.
+//
+//gate:slow it converts the data of a whole release several times
 func TestAConversionThatWasCutAndRunAgainGivesTheSameChanges(t *testing.T) {
 	t.Parallel()
 	once := releaseLocation(t, "0.4.1")

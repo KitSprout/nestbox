@@ -115,7 +115,7 @@ func Declare(d *decl.Decl) {
 		decl.Op{Name: OpSend, Kind: decl.Action, Args: SendArgs{}, Reply: Sent{},
 			Doc: "Send a message to a folder, a session, an extension, a person through an inbox extension or the host, or one to each of several; the answer gives its id and whether the receiver subscribes."},
 		decl.Op{Name: OpReply, Kind: decl.Action, Args: ReplyArgs{}, Reply: Sent{},
-			Doc: "Reply to a message this session was sent or handled; the reply goes to the sender's inbox, linked to it."},
+			Doc: "Reply to a message this session was sent, has or looked at; the reply goes to the sender's inbox, linked to it."},
 		decl.Op{Name: OpSentStatus, Kind: decl.Query, Args: StatusArgs{}, Reply: StatusReply{},
 			Doc: "Give the state of the messages this session sent."},
 	)
@@ -128,11 +128,11 @@ func Declare(d *decl.Decl) {
 			Description: "Send a message to another session, folder or extension on this host and learn whether the receiver subscribes."},
 		decl.Tool{Name: ToolReply, Op: OpReply, Alone: "messages are written by sessions", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schema(`{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string"}},"required":["id","text"]}`),
-			Description: "Reply to an inbox message this session was sent or handled; the reply reaches the sender's inbox."},
-		decl.Tool{Name: ToolSentStatus, Op: OpSentStatus, Alone: "it is about the messages of the session that asks", Confirm: decl.NoConfirm, Group: "inbox",
+			Description: "Reply to an inbox message this session was sent, has or looked at; the reply reaches the sender's inbox."},
+		decl.Tool{Name: ToolSentStatus, Op: OpSentStatus, ListedOnly: true, Alone: "it is about the messages of the session that asks", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema: schema(`{"type":"object","properties":{"id":{"type":"string","description":"One message of this session."},` +
 				`"since":{"type":"string","description":"A time or a duration back; default 24h."},"limit":{"type":"integer","description":"The most messages; default 20."}}}`),
-			Description: "Show the state of the messages this session sent: unread, read or claimed by whom, done with its reply, or refused."},
+			Description: "Show the state of the messages this session sent: unread, read by whom, answered with which reply, failed or refused."},
 	)
 }
 

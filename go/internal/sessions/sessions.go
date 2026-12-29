@@ -550,9 +550,10 @@ func firstWords(msg string, max int) string {
 }
 
 // readerTools are the tools whose answer carries other sessions' text:
-// nestbox's own by name, and Remote Control's reads of other sessions.
+// nestbox's own by name, and Remote Control's reads of other sessions. The status is
+// none: of a session it has at most the title of one that waits for the user.
 var readerTools = map[string]bool{"sessions_list": true, "sessions_history": true, "events_list": true,
-	"status_show": true, "inbox_list": true, "inbox_read": true, "inbox_claim": true, "blocked_read": true}
+	"inbox_list": true, "inbox_read": true, "inbox_claim": true, "blocked_read": true}
 
 // nestboxToolPrefix is the full name's prefix of nestbox's tools.
 const nestboxToolPrefix = "mcp__plugin_nestbox_nestbox__"
@@ -625,7 +626,7 @@ func (m *Module) sessionBusy(cv *session, now time.Time) (bool, time.Time) {
 // arms the next check.
 func (m *Module) judge() {
 	now := m.c.Now()
-	busy := map[string]bool{}
+	busy, unshown := map[string]bool{}, map[string]bool{}
 	var next time.Time
 	timeout := keyTurnTimeout.Get(m.c.Settings())
 	for _, cv := range m.sessions {
@@ -646,6 +647,7 @@ func (m *Module) judge() {
 		b, at := m.sessionBusy(cv, now)
 		if b {
 			busy[cv.folder] = true
+			unshown[cv.folder] = unshown[cv.folder] || !m.shown(cv)
 		}
 		// A time already past is not armed: it would fire again at once.
 		if at.After(now) && (next.IsZero() || at.Before(next)) {
@@ -658,6 +660,7 @@ func (m *Module) judge() {
 		// one that is there may be in a turn: the folder counts as busy.
 		blind := m.running[f] && !m.c.Facts().PluginHealthy(ipc.Folder(f))
 		m.c.Publish(facts.SetBusy(facts.BusySessions, ipc.Folder(f), !ready || busy[f] || m.unregistered[f] || blind))
+		m.c.Publish(facts.SetBusyUnshown(f, unshown[f]))
 	}
 	if m.recheck != nil {
 		m.recheck.Stop()

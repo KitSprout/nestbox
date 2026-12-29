@@ -26,7 +26,8 @@
       "reverted_by": null,
       "waits_for": null,
       "output": null,
-      "diff": null
+      "diff": null,
+      "replaces": null
     },
     {
       "id": "chg-9ABC",
@@ -49,7 +50,8 @@
       "reverted_by": null,
       "waits_for": null,
       "output": null,
-      "diff": null
+      "diff": null,
+      "replaces": null
     },
     {
       "id": "chg-8AAA",
@@ -72,7 +74,8 @@
       "reverted_by": "chg-9ABC",
       "waits_for": null,
       "output": null,
-      "diff": null
+      "diff": null,
+      "replaces": null
     },
     {
       "id": "chg-6DEF",
@@ -95,7 +98,8 @@
       "reverted_by": null,
       "waits_for": null,
       "output": null,
-      "diff": null
+      "diff": null,
+      "replaces": null
     },
     {
       "id": "chg-5GHJ",
@@ -118,7 +122,8 @@
       "reverted_by": null,
       "waits_for": null,
       "output": null,
-      "diff": null
+      "diff": null,
+      "replaces": null
     }
   ]
 }

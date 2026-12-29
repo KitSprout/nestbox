@@ -47,6 +47,9 @@ var removedForms = []Removed{
 	{Words: []string{"restore"}, Now: "nestbox backup restore <address-or-id> | --folder <name> [--to <path>]"},
 	{Words: []string{"login", "status"}, Now: "nestbox login"},
 	{Words: []string{"context"}, Now: "nestbox sessions <address-or-id>"},
+	{Words: []string{"plugin", "full"}, Now: "nestbox settings set plugin.by_hand on"},
+	{Words: []string{"plugin", "off"}, Now: "nestbox settings set plugin.by_hand off"},
+	{Words: []string{"plugin"}, Now: "nestbox settings set plugin.by_hand on|off"},
 	{Words: []string{"logs"}, Arg: true, Now: "nestbox logs --folder <name>"},
 }
 

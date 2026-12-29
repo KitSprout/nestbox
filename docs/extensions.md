@@ -91,7 +91,7 @@ Each `{name, kind, brief, help?, args?, flags?, examples?, output?, run, timeout
 
 A script of the user's, cron included, can run a query only: outside a session an action and a change need a terminal and are refused with 3 without one. A script tells Nestbox something with [`nestbox api send`](#sending).
 
-At install the user chooses, for each action, whether Claude may run it: in every session, only in some folders' sessions, or not at all; `nestbox extensions set <name>` changes it later. An action that an extension run in place gains later starts as not allowed.
+At install the user chooses, for each action, whether Claude may run it: in every session, only in some folders' sessions, or not at all; `nestbox extensions set <name>` changes it later. A session you open by hand counts as one of the listed folder it runs in; outside the listed folders it runs queries only. An action that an extension run in place gains later starts as not allowed.
 
 ## Running
 
@@ -198,7 +198,7 @@ It needs no terminal and no secret of yours: Nestbox keeps the extension's crede
 - **How much.** Up to 1,500 characters of a message come into a conversation, and Claude can read the rest; put what matters first. A message holds 64 KB unless `messaging.max_body_kb` is changed; for more, name a file.
 - **Exit codes.** 0: it was taken. 2: something is missing or wrong, such as the text, or `--to` where several folders were chosen. 3: it was refused, for example because the folder was not chosen; sending it again changes nothing. 7: try later, since Nestbox did not answer for a minute, the extension sent too many in a minute, or the inbox is full. Nothing is kept for later, so a message that matters is sent again by your script.
 - `--id` is an id of your own: a message with the same one is taken once, so sending it again is safe.
-- `--expires` ends a message that is out of date by then, such as a backup that went well. Without it a message waits until it is handled.
+- `--expires` ends a message that is out of date by then, such as a backup that went well. Without it a message waits until it is read.
 
 ### Taking messages
 
@@ -208,7 +208,7 @@ Each entry of `subscribe` is `{kind, run, from?, label?, timeout?}`. Nestbox run
 | --- | --- |
 | `message` | a message a session sent to it, with Nestbox's tool `inbox_send` and the address `extension:<name>`. The tool shows Claude the extension's `brief`, so say there what a message to it should hold |
 | `reply` | a session's reply to a message of its own |
-| `status` | how a message of its own ended: `skipped`, `expired`, or `done` without a reply |
+| `status` | what became of a message of its own: `expired`, or `done` once a session has read it without a reply until then |
 | `state` | for an [inbox extension](#inbox-extensions), a change of state of a message it brought in |
 
 `from` (a folder's short name or a session's address) and `label` narrow an entry, each a value or a list. A message no entry takes is refused when it is sent, and the sender is told what the extension takes; a reply or a status no entry takes is not handed over.
@@ -226,12 +226,12 @@ The program gets the item as one JSON object on standard input, and its main fie
 | `kind` | `NESTBOX_EXT_ITEM_KIND` | `message`, `reply` or `status` |
 | `text` | `NESTBOX_EXT_ITEM_TEXT` | the text; a very long one stands on standard input only |
 | `from` | `NESTBOX_EXT_ITEM_FROM` | who sent it |
-| `state` | `NESTBOX_EXT_ITEM_STATE` | for a `status`: `done`, `skipped` or `expired`, with `reason` beside it |
+| `state` | `NESTBOX_EXT_ITEM_STATE` | for a `status`: `done` or `expired`, with `reason` beside it |
 | `at`, `to`, `labels`, `reply_to`, `source_msg_id` | | when it was written, whom it is for, its labels, the message a reply or a status is about, and the id you gave that message with `--id` |
 
 Fields are only added. The environment is that of your login shell, with its PATH, and `NESTBOX_EXT_CALLER` is `nestbox`. The program answers with `nestbox api send --reply-to "$NESTBOX_EXT_ITEM_ID" --text ...`; it names `nestbox` in `needs.programs`, so that a missing one is shown. The answer goes to the session that asked and comes in there when any message of the extension does, where its folder subscribes, and always as information. When that session has ended, the answer waits in the inbox.
 
-- **0**: it was taken, and is done.
+- **0**: it was taken, and is `read`.
 - **6 or 7**: not now. It is run again after 1, 5, 15 and 60 minutes, then every hour; what came after it waits, so the order stays.
 - **Any other code, or its time is over** (two minutes without a `timeout`): it is run once more after a minute. When that fails too, the item is `failed`, and the next one follows. `nestbox extensions` shows the reason, which is the first line of standard error.
 - What was not taken within seven days expires.
@@ -270,7 +270,7 @@ Its manifest has `inbox` beside `messages`, whose `subscribe` holds an entry of 
 
 **A person's message** is written with `nestbox api send --person '{"name": "amy", "title": "Amy", "device": "laptop"}'`, or the field `person` of the JSON on standard input, `name` required and registered or not; `--id` takes the other side's id. `--to` names the folder the person chose; without it the inbox's rules choose one. Lists show it from `person:amy` with the title "Amy (via relay, laptop)"; how it comes in is what the user chose for the extension's messages. The person's answer to a message sent to them is written with `--reply-to <id>`, the id of that message on this host.
 
-**State changes.** With an entry of `kind` `state`, each change of a message it brought in, to `read`, `in_progress`, `done`, `skipped`, `expired` or `deleted`, is handed over as an item with `reply_to` the message, its `source_msg_id` and the new `state`. Such a message never gets a `status` item.
+**State changes.** With an entry of `kind` `state`, each change of a message it brought in, to `read`, `expired` or `deleted`, is handed over as an item with `reply_to` the message, its `source_msg_id` and the new `state`. Such a message never gets a `status` item.
 
 What it has to do:
 
@@ -278,7 +278,7 @@ What it has to do:
 - Lose no message: what the inbox refuses, such as a folder that is not there, is written again without `--to`, with a line saying so.
 - Relay and nothing more: delivery into sessions, names and states are the inbox's; commands of its own are for the terminal (`change`). Groups, members and accounts stay on its side.
 
-When it is removed its people go, its items not yet taken are skipped, the messages it brought in stay, and an answer to one of them is refused.
+When it is removed its people go, its items not yet taken are `failed`, the messages it brought in stay, and an answer to one of them is refused.
 
 ## The report of this computer
 
@@ -382,7 +382,7 @@ The [website](https://kitsprout.github.io/nestbox/extensions/) shows the list, a
 
 - `nestbox help` lists every extension in a section of its own; `nestbox help <name>` its commands and where its documentation is (`docs`), which is also shown before it is added.
 - `nestbox extensions` lists them with their state, and `nestbox extensions --json` gives everything, as [JSON](json.md#nestbox-extensions---json) describes.
-- Its commands, the list and the help's section need Nestbox to run: without it a command says so and ends with exit code 4, a tool answers so, and `nestbox help` has one line in place of the section.
+- Its commands, the list and the help's section need Nestbox to run: without it a command says so and ends with exit code 4, a tool answers so, and `nestbox help` has one line in place of the section. While an update moves the data of an extension, for a moment, none of its commands runs: they say that it is being changed and end with exit code 1.
 - In the services' Claude Code sessions each query and action is an MCP tool, `ext_<name>_<command>`; open sessions see a new extension without a restart.
 
 An extension's data folder is not in Nestbox's backups. `nestbox uninstall` keeps it; `--purge` deletes it with the rest of Nestbox's data.

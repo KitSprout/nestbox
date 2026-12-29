@@ -423,3 +423,23 @@ func TestASpaceBelongsToTheSearch(t *testing.T) {
 		t.Errorf("%s", last)
 	}
 }
+
+// A switch whose two values have words of their own turns over between these; turned
+// back it is no change.
+func TestASwitchOfTwoWordsTurnsOver(t *testing.T) {
+	d := data()
+	d.Settings = append([]Setting{{Key: "plugin.by_hand", Form: "switch", Choices: []string{"off", "on"}, Value: "off", From: "default", Under: "off", UnderFrom: "default"}}, d.Settings...)
+	h := &host{}
+	p, _, all := runOn(t, h, d, "", enter+esc+enter)
+	if p == nil || len(h.asked) != 1 || !reflect.DeepEqual(h.asked[0].Changes, []Edit{{Key: "plugin.by_hand", Value: inJSON(`"on"`), Old: []byte(`""`)}}) || !strings.Contains(all, "off → on") {
+		t.Errorf("%+v %+v\n%s", p, h.asked, all)
+	}
+	h = &host{}
+	if p, _, _ := runOn(t, h, d, "", enter+enter+esc); p != nil || len(h.asked) != 0 {
+		t.Errorf("turned back: %+v", h.asked)
+	}
+	d.Settings[0].Own, d.Settings[0].Value, d.Settings[0].From = `"on"`, "on", ""
+	if _, _, _ = runOn(t, h, d, "", enter+esc+enter); len(h.asked) != 1 || string(h.asked[0].Changes[0].Value) != string(inJSON(`"off"`)) {
+		t.Errorf("turned off: %+v", h.asked)
+	}
+}

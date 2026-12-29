@@ -151,6 +151,17 @@ type ManyDetails struct {
 	Claude   []ClaudeWrite `json:"claude,omitempty"`
 	Rows     []Row         `json:"rows"`
 	Restarts []string      `json:"restarts,omitempty"` // the services that restart for it
+	Hand     *HandDetails  `json:"hand,omitempty"`
+}
+
+// HandDetails is what a change of plugin.by_hand found in Claude Code's user settings.
+type HandDetails struct {
+	Before ccsettings.HandPlugin `json:"before"`
+	// Begun says that its commands may have run: Before is what was there before them.
+	Begun bool `json:"begun,omitempty"`
+	// Old and New are the values, as TOML text, of one among several.
+	Old string `json:"old,omitempty"`
+	New string `json:"new,omitempty"`
 }
 
 // ClaudeWrite is the record of one Claude Code setting written for a folder.
@@ -185,4 +196,6 @@ type SettingDetails struct {
 	// Leaves is the host's key whose list counted for the folder, or the entry, until the
 	// change gave it a list of its own.
 	Leaves string `json:"leaves,omitempty"`
+	// Hand is set for plugin.by_hand.
+	Hand *HandDetails `json:"hand,omitempty"`
 }

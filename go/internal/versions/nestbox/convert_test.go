@@ -172,11 +172,18 @@ func (e *env) installExtension(name, version string, n int) string {
 	if err := os.WriteFile(filepath.Join(dir, "extension.json"), []byte(m), 0o600); err != nil {
 		e.T.Fatal(err)
 	}
-	r := extension.Record{V: 1, Version: version, Source: extension.Source{Kind: extension.FromFolder, Address: dir}}
-	if err := extension.Save(e.Layout, name, r); err != nil {
+	r := extension.Record{Version: version, Source: extension.Source{Kind: extension.FromFolder, Address: dir}}
+	if err := e.install(name, r); err != nil {
 		e.T.Fatal(err)
 	}
 	return dir
+}
+
+// install writes the row of an extension, which the warden then reads.
+func (e *env) install(name string, r extension.Record) error {
+	err := coretest.SaveExtension(e.Layout, name, r)
+	core.Extensions(e.m.c).Changed(name)
+	return err
 }
 
 // fetched makes an installed extension one of a version fetched from a
@@ -188,8 +195,8 @@ func (e *env) fetched(name, version string, n int) {
 	if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o700), os.Rename(dir, at)); err != nil {
 		e.T.Fatal(err)
 	}
-	r := extension.Record{V: 1, Version: version, Source: extension.Source{Kind: extension.FromGit, Address: "https://git.example/" + name}}
-	if err := extension.Save(e.Layout, name, r); err != nil {
+	r := extension.Record{Version: version, Source: extension.Source{Kind: extension.FromGit, Address: "https://git.example/" + name}}
+	if err := e.install(name, r); err != nil {
 		e.T.Fatal(err)
 	}
 }
@@ -277,7 +284,7 @@ func TestEachRestingExtensionIsToldWithWhatHelpsIt(t *testing.T) {
 	mine := e.installExtension("mine", "0.3.0", 1)
 	home := filepath.Join(e.Layout.Home, "ext", "homely")
 	if err := errors.Join(os.MkdirAll(filepath.Dir(home), 0o700), os.Rename(e.installExtension("homely", "0.4.0", 1), home),
-		extension.Save(e.Layout, "homely", extension.Record{V: 1, Version: "0.4.0", Source: extension.Source{Kind: extension.FromFolder, Address: home}})); err != nil {
+		e.install("homely", extension.Record{Version: "0.4.0", Source: extension.Source{Kind: extension.FromFolder, Address: home}})); err != nil {
 		t.Fatal(err)
 	}
 	e.fetched("jobs", "2.0.0", 2)
