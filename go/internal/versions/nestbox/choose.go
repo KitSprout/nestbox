@@ -49,7 +49,7 @@ func (m *Part) conversionFound(w *choice.Conversion) {
 // waitingForm is the form of the notice for the version that waits, and its
 // fields.
 func (m *Part) waitingForm() (string, map[string]string) {
-	fields := map[string]string{"version": m.st.Waiting, "reason": coredecl.ReasonConversion}
+	fields := map[string]string{"version": m.st.Waiting, "reason": coredecl.ReasonConversion, "waits": "needs 'nestbox update run'"}
 	if m.st.WaitingFirst == "" {
 		return "", fields
 	}
@@ -74,6 +74,7 @@ func (m *Part) modeChanged() {
 	was := m.wasOff
 	if m.wasOff = m.off(); m.wasOff && !was {
 		m.endWaiting()
+		m.closeClash(func(events.Event) bool { return true })
 		// What the last check found is no longer followed; one that update run
 		// asks for says anew how things stand.
 		m.st.Outcome, m.st.Reason = coredecl.OutcomeNotChecked, ""

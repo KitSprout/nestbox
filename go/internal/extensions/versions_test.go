@@ -921,3 +921,144 @@ func TestAnUpdateAndTheSweepOfVersionsKeepOutOfEachOthersWay(t *testing.T) {
 		t.Errorf("%+v", w.state(id))
 	}
 }
+
+// An extension that this nestbox cannot run rests with all that it has, and runs again
+// once it can.
+func TestAnExtensionThatThisNestboxCannotRunRests(t *testing.T) {
+	r := newRepo(t)
+	r.tag("1.0.0", twoCommands)
+	w, _ := newVersions(t, 1<<30, installedOne(t, r))
+	w.put("one")
+	file := filepath.Join(w.Layout.ExtensionVersion("notes", "1.0.0"), manifest.File)
+	whole, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goes := func() *api.Error {
+		_, e := w.run(coretest.Terminal(), true, extension.RunArgs{Extension: "notes", Command: "go"})
+		return e
+	}
+	for what, c := range map[string][2]string{
+		"a newer nestbox": {`"brief"`, `"needs": {"nestbox": "9.0.0"}, "brief"`},
+		"a newer field":   {`"brief"`, `"zebra": 1, "brief"`},
+		"its interface":   {extdir.Interface, `"interface": 99`},
+	} {
+		if err := os.WriteFile(file, []byte(strings.Replace(string(whole), c[0], c[1], 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		core.Extensions(w.c).Changed("notes")
+		w.Settle()
+		if e := goes(); e == nil || w.Keeper.PIDOf(ipc.Extension("notes")) != 0 {
+			t.Errorf("%s: %+v, its service runs as %d", what, e, w.Keeper.PIDOf(ipc.Extension("notes")))
+		}
+		if row := w.row("notes"); !row.Allowed["add"].In("web") || fileIn(w.Layout.ExtensionData("notes"), "is") != "one" {
+			t.Errorf("%s: %+v", what, row.Record)
+		}
+		if err := os.WriteFile(file, whole, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		core.Extensions(w.c).Changed("notes")
+		w.Settle()
+		if e := goes(); e != nil || w.Keeper.PIDOf(ipc.Extension("notes")) == 0 {
+			t.Errorf("%s, no more: %+v", what, e)
+		}
+	}
+}
+
+// The author of one that runs in place saves it with a mistake, and corrects it: nobody is
+// told, and its service runs again.
+func TestAServiceThatRestedForAMistakeRunsAgainOnceItIsCorrected(t *testing.T) {
+	whole := extdir.Head("here", "1.0.0", "b") + `, "service": {"run": ["sh", "-c", "sleep 1000"]}}`
+	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) { put(t, lay, "here", whole, extension.Record{ServiceAsked: true}) })
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(w.Layout.Home, "here", manifest.File), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.Keeper.PIDOf(ipc.Extension("here")) == 0 {
+		t.Fatal("it does not run")
+	}
+	write(strings.Replace(whole, `"service"`, `"zebra": 1, "service"`, 1))
+	core.Extensions(w.c).Changed("here")
+	if w.Advance(2 * time.Minute); w.Keeper.PIDOf(ipc.Extension("here")) != 0 {
+		t.Fatal("it does not rest")
+	}
+	write(whole)
+	if w.Advance(time.Minute); w.Keeper.PIDOf(ipc.Extension("here")) == 0 {
+		t.Error("it rests on")
+	}
+}
+
+// One that has the name of a command of nestbox's own rests, which is told until it is
+// removed.
+func TestAnExtensionNamedAsACommandOfNestboxsRestsAndIsTold(t *testing.T) {
+	const word = "extensions"
+	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
+		put(t, lay, word, extdir.Head(word, "1.0.0", "b")+`, "commands": [`+strings.ReplaceAll(goes, "./go.sh", "sh")+`], "service": {"run": ["sh", "-c", "sleep 1000"]}}`, extension.Record{ServiceAsked: true})
+	})
+	open := func() (out []string) {
+		for _, e := range w.Events(false) {
+			if e.Code == "extension_name_clash" {
+				out = append(out, e.Text())
+			}
+		}
+		return out
+	}
+	const says = "nestbox has a command of its own named extensions, which an installed extension is named, so nothing of that extension runs: for each, run 'nestbox extensions remove <name>', then add it again with --as <another name>."
+	if got := open(); len(got) != 1 || got[0] != says {
+		t.Fatalf("%q", got)
+	}
+	_, e := w.run(coretest.Terminal(), true, extension.RunArgs{Extension: word, Command: "go"})
+	if e == nil || !strings.Contains(e.Message, "nestbox has a command of this name; run 'nestbox extensions remove extensions', then add it again with --as <another name>") || w.Keeper.PIDOf(ipc.Extension(word)) != 0 {
+		t.Errorf("%+v", e)
+	}
+	if got := core.Extensions(w.c).Hand(t.Context(), extension.Handing{Extension: word, Entry: func(*manifest.Manifest) ([]string, time.Duration, string) {
+		return []string{"true"}, time.Minute, ""
+	}}, gitEnv); got.End != extension.Later || got.Reason != manifest.NameTaken {
+		t.Errorf("handed to it: %+v", got)
+	}
+	if why := core.Extensions(w.c).Silent(word); why != manifest.NameTaken {
+		t.Errorf("it may send: %q", why)
+	}
+	if id := w.must(extension.KindSet, `{"extension":"`+word+`","choices":{"service":{"on":false}}}`); w.state(id).State != "applied" {
+		t.Errorf("set: %+v", w.state(id))
+	}
+	w.Restart()
+	w.Settle()
+	if got := open(); len(got) != 1 {
+		t.Errorf("after a restart: %q", got)
+	}
+	if id := w.must(extension.KindRemove, `{"extension":"`+word+`"}`); w.state(id).State != "applied" || len(open()) != 0 {
+		t.Errorf("removed: %+v, %q", w.state(id), open())
+	}
+	// One that a nestbox before told of a version that waited is closed at the start, and
+	// what rests now is told by one of its own.
+	extensions.TellFormer(w.c, word)
+	put(t, w.Layout, word, extdir.Head(word, "1.0.0", "b")+"}", extension.Record{})
+	w.Restart()
+	w.Settle()
+	if got, all := open(), w.EventsOf("extension_name_clash"); len(got) != 1 || got[0] != says || len(all) != 3 {
+		t.Errorf("with one of before: %q of %d", got, len(all))
+	}
+	if err := coretest.RemoveExtension(w.Layout, word); err != nil {
+		t.Fatal(err)
+	}
+	core.Extensions(w.c).Changed(word)
+	w.Settle()
+	// One of an extension that went meanwhile is closed.
+	put(t, w.Layout, word, "", extension.Record{})
+	core.Extensions(w.c).Changed(word)
+	w.Settle()
+	if len(open()) != 1 {
+		t.Fatal("not told again")
+	}
+	if err := coretest.RemoveExtension(w.Layout, word); err != nil {
+		t.Fatal(err)
+	}
+	w.Restart()
+	w.Settle()
+	if got := open(); len(got) != 0 {
+		t.Errorf("open at the start with no such extension: %q", got)
+	}
+}

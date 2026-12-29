@@ -252,9 +252,9 @@ func (m *Manifest) Setting(key string) (Setting, bool) {
 // ManifestError is every reason a manifest cannot be used.
 type ManifestError struct {
 	Problems []string
-	// Rests says that the manifest is of another number than interface 1, so
-	// that nothing of the extension may be run, also not what was kept of it
-	// from before it had that number.
+	// Rests says that the manifest is of another number than interface 1, or asks for
+	// a newer nestbox or for something that only one may know, so that nothing of the
+	// extension may be run, also not what was kept of it from before.
 	Rests bool
 }
 
@@ -302,7 +302,7 @@ func Parse(b []byte, version string) (*Manifest, error) {
 	p := &parser{}
 	m := p.manifest(b, version)
 	if len(p.problems) > 0 {
-		return nil, &ManifestError{Problems: p.problems, Rests: p.number != 0 && p.number != 1}
+		return nil, &ManifestError{Problems: p.problems, Rests: p.number != 0 && p.number != 1 || p.newer > 0 || p.tooOld}
 	}
 	return m, nil
 }
@@ -316,6 +316,8 @@ type parser struct {
 	number int
 	// can are the capabilities the extension can do without.
 	can []string
+	// tooOld says that this nestbox does not run the manifest as a whole.
+	tooOld bool
 }
 
 func (p *parser) bad(format string, a ...any) {
@@ -452,6 +454,7 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 	}
 	p.number = m.Interface
 	if !served(m.Interface) {
+		p.tooOld = true
 		p.bad("interface %d is not served by this version", m.Interface)
 		if needs := (&parser{}).needs(top["needs"]); !enough(version, needs.Nestbox) {
 			p.bad("needs nestbox %s or newer; this is %s", needs.Nestbox, version)
@@ -464,6 +467,7 @@ func (p *parser) manifest(b []byte, version string) *Manifest {
 	if m.Needs = p.needs(top["needs"]); len(p.problems) == 0 && !enough(version, m.Needs.Nestbox) {
 		// The other fields may be ones this version does not know: the newer
 		// nestbox comes first.
+		p.tooOld = true
 		p.bad("needs nestbox %s or newer; this is %s", m.Needs.Nestbox, version)
 		return nil
 	}

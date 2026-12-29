@@ -268,7 +268,7 @@ func TestAnExtensionNamedAsACommandOfTheTargetRests(t *testing.T) {
 	if j := e.journal(); j == nil || len(j.Extensions) != 1 || !slices.Equal(j.Extensions[0].Problems, []string{"nestbox has a command of this name"}) {
 		t.Fatalf("journal %+v", j)
 	}
-	if e.open("extension_name_clash") != 0 {
+	if e.open("nestbox_update_waiting") != 1 { // for the conversion alone
 		t.Error("the clash was told as one that stops the update")
 	}
 }
