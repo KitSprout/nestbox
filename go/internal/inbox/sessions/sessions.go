@@ -30,6 +30,10 @@ const (
 	ToldBox  = "box"  // it took the line and showed no question
 )
 
+// Blank is, as the same table keeps it, that a session was opened for messages and was
+// handed none so far; its receiver is the session's address without the host.
+const Blank = "blank"
+
 // Talk is what the hooks told of a session's turn: when the user last spoke there, and
 // whether the inbox or the events were listed in it.
 type Talk struct {
@@ -64,6 +68,10 @@ func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open map[s
 		return next, err
 	}
 	noBox, err := tables.Told(tx, ToldBox)
+	if err != nil {
+		return next, err
+	}
+	blank, err := tables.Told(tx, Blank)
 	if err != nil {
 		return next, err
 	}
@@ -117,6 +125,8 @@ func Read(c core.Core, tx *store.Tx, in *plan.Input, w parties.World, open map[s
 		said := talk(s.ID)
 		p.Spoke, p.Looked, p.LookedAtEvents = said.Spoke, said.Looked, said.LookedAtEvents
 		if t := talks[s.ID]; p.Opened {
+			_, none := blank[address]
+			p.Blank = none && t.ID != "" && t.Said.IsZero() && p.Spoke.IsZero()
 			began := ms(p.Turn.Began)
 			p.OfUser = ms(t.Said).Equal(began) || ms(p.Spoke).Equal(began)
 		}
