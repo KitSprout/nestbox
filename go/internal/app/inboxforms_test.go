@@ -81,8 +81,8 @@ func TestEveryMessageOfAReleaseHasItsStateOfNow(t *testing.T) {
 }
 
 // What the release's data does not hold: a claim whose session is at work, has ended
-// or is not known; questions that were answered; sessions opened by hand; two
-// sessions that looked at one message; and what does not read.
+// or is not known; questions that were answered; one written to a session that nestbox
+// claude opened; two sessions that looked at one message; and what does not read.
 func TestTheMessagesOfAReleaseThatNeedALook(t *testing.T) {
 	t.Parallel()
 	lay := releaseLocation(t, "0.4.1")
@@ -102,19 +102,18 @@ func TestTheMessagesOfAReleaseThatNeedALook(t *testing.T) {
 		{"busy", web1, `'in_progress', 200, 100, '` + busy + `', '["` + busy + `"]', 0, ''`},
 		{"over", web1, `'in_progress', 200, 100, '` + over + `', '', 0, ''`},
 		{"unknown", web1, `'in_progress', 200, 100, 'cse_gone', '', 0, ''`},
-		{"by hand", web1, `'in_progress', 200, 100, '` + hand + `', '', 0, ''`},
 		{"later", web1, `'unread', 100, 100, '', '', 0, ''`},
 		{"later, marked unread since", web1, `'unread', 900, 900, '', '', 0, ''`},
 		{"a box stands", web1, `'unread', 100, 100, '', '', 0, ''`},
 		{"brought in", web1, `'done', 700, 100, '', '["` + web + `"]', 0,
 			'[{"at":"1970-01-01T00:00:00.7Z","what":"delivered","by":"` + web + `"},{"what":"state","by":"` + web + `","state":"done","note":"had whole"}]'`},
 		{"did not fit", web1, `'unread', 100, 100, '', '', 0, ''`},
-		{"looked at", web1, `'read', 300, 100, '', '["` + idle + `","` + web + `","` + hand + `"]', 1,
+		{"looked at", web1, `'read', 300, 100, '', '["` + idle + `","` + web + `"]', 1,
 			'[{"what":"written","by":"x","state":"unread"},{"what":"state","by":"` + web + `","state":"read"}]'`},
 		{"read, marked unread, done", web1, `'done', 300, 250, '', '["` + web + `"]', 0,
 			'[{"what":"state","by":"` + web + `","state":"read"},{"what":"state","by":"terminal","state":"unread"},{"what":"state","by":"terminal","state":"done"}]'`},
+		{"skipped unread", web1, `'skipped', 300, 100, '', '', 0, '[{"what":"state","by":"` + web + `","state":"skipped"}]'`},
 		{"what does not read", web1, `'read', 300, 100, '', 'x', 0, 'y'`},
-		{"from by hand", `'session', '` + hand + `', '', 'infra', 'session', 'studio/web/1', 'web', '` + web + `'`, `'unread', 100, 100, '', '', 0, ''`},
 		{"to by hand", `'session', '` + web + `', 'studio/web/1', 'web', 'session', '', 'infra', '` + hand + `'`, `'unread', 100, 100, '', '', 0, ''`},
 		{"address not known then", `'session', '` + web + `', '', 'web', 'folder', 'studio/docs', 'docs', ''`, `'unread', 100, 100, '', '', 0, ''`},
 	} {
@@ -132,17 +131,16 @@ func TestTheMessagesOfAReleaseThatNeedALook(t *testing.T) {
 		"busy | unread |  | 0 | broken_off studio/web/2 1803996607000 |  | 0",
 		"over | unread |  | 0 | broken_off studio/docs/1 1803996607000 |  | 0",
 		"unknown | unread |  | 0 | broken_off cse_gone 1803996607000 |  | 0",
-		"by hand | unread |  | 0 | broken_off studio/infra 1803996607000 |  | 0",
 		"later | unread |  | 0 | put_off studio/api/1 500 |  | 0",
 		"later, marked unread since | unread |  | 0 |   0 |  | 0",
 		"a box stands | unread |  | 0 |   0 |  | 0",
 		"brought in | read | studio/web/1 | 700 |   0 |  | 0",
 		"did not fit | unread |  | 0 |   0 |  | 0",
 		"looked at | read | studio/web/1 | 1803996607000 |   0 | " +
-			`[{"session":"` + idle + `","at":"1970-01-01T00:00:00.3Z"},{"session":"studio/infra","at":"1970-01-01T00:00:00.3Z"}] | 0`,
+			`[{"session":"` + idle + `","at":"1970-01-01T00:00:00.3Z"}] | 0`,
 		"read, marked unread, done | read |  | 300 |   0 | " + `[{"session":"` + web + `","at":"1970-01-01T00:00:00.3Z"}] | 0`,
+		"skipped unread | read | studio/web/1 | 300 |   0 |  | 0",
 		"what does not read | read |  | 1803996607000 |   0 |  | 0",
-		"from by hand | unread |  | 0 |   0 |  | 0",
 		"to by hand | unread |  | 0 |   0 |  | 0",
 		"address not known then | unread |  | 0 |   0 |  | 0",
 	}
@@ -150,7 +148,6 @@ func TestTheMessagesOfAReleaseThatNeedALook(t *testing.T) {
 		t.Errorf("the states are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	for q, want := range map[string][]string{
-		`SELECT source_type || ' ' || source_id || ' ' || source_address FROM inbox_messages WHERE body = 'from by hand'`:                            {"folder studio/infra studio/infra"},
 		`SELECT target_type || ' ' || target_address || ' ' || target_folder || ' ' || target_session FROM inbox_messages WHERE body = 'to by hand'`: {"folder studio/infra infra "},
 		`SELECT source_type || ' ' || source_id FROM inbox_messages WHERE body = 'address not known then'`:                                           {"session " + web},
 		`SELECT target_removed FROM inbox_history WHERE msg_id = 'msg-looked at'`:                                                                    {"1"},
