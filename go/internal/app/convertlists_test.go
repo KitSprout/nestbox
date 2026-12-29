@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"slices"
@@ -38,33 +39,34 @@ func TestAConversionThatIsCutAtAnyWriteGoesOnAndTellsAllOnce(t *testing.T) {
 	if len(told) < 5 {
 		t.Fatalf("told %q", told)
 	}
-	for n := 1; ; n++ {
-		lay := releaseLocation(t, "0.4.1")
-		s := newSwitching(lay)
-		j := save(t, s)
-		atStage(t, lay, j, switchlog.StageConvert)
-		i, gone := 0, errors.New("the power goes")
-		s.write = func(path string, data []byte, mode fs.FileMode) error {
-			if i++; i >= n {
-				return gone
+	const writes = 10 // of an uncut conversion of this data
+	for n := 1; n <= writes; n++ {
+		t.Run(fmt.Sprintf("write %d", n), func(t *testing.T) {
+			t.Parallel()
+			lay := releaseLocation(t, "0.4.1")
+			s := newSwitching(lay)
+			j := save(t, s)
+			atStage(t, lay, j, switchlog.StageConvert)
+			i, gone := 0, errors.New("the power goes")
+			s.write = func(path string, data []byte, mode fs.FileMode) error {
+				if i++; i >= n {
+					return gone
+				}
+				return writeFast(path, data, mode)
 			}
-			return writeFast(path, data, mode)
-		}
-		if err := s.run(ctx, switchlog.StageConvert, lay.SwitchJournal()); err == nil {
-			if n < 8 {
-				t.Errorf("only %d writes", n)
+			if err := s.run(ctx, switchlog.StageConvert, lay.SwitchJournal()); err == nil {
+				t.Fatalf("only %d writes", n-1)
 			}
-			return
-		}
-		if err := newSwitching(lay).run(ctx, switchlog.StageConvert, lay.SwitchJournal()); err != nil {
-			t.Fatal(err)
-		}
-		if got := settingsFilesOf(t, lay); !maps.Equal(got, want) {
-			t.Errorf("cut at write %d the settings are\n%v\nwant\n%v", n, got, want)
-		}
-		if got := toldOf(t, lay, j); !slices.Equal(got, told) {
-			t.Errorf("cut at write %d the user is told\n%s\nwant\n%s", n, strings.Join(got, "\n"), strings.Join(told, "\n"))
-		}
+			if err := newSwitching(lay).run(ctx, switchlog.StageConvert, lay.SwitchJournal()); err != nil {
+				t.Fatal(err)
+			}
+			if got := settingsFilesOf(t, lay); !maps.Equal(got, want) {
+				t.Errorf("cut at write %d the settings are\n%v\nwant\n%v", n, got, want)
+			}
+			if got := toldOf(t, lay, j); !slices.Equal(got, told) {
+				t.Errorf("cut at write %d the user is told\n%s\nwant\n%s", n, strings.Join(got, "\n"), strings.Join(told, "\n"))
+			}
+		})
 	}
 }
 
@@ -79,21 +81,24 @@ func TestAListThatWasNotInForceGivesWayToTheCopy(t *testing.T) {
 		`[{from = "docs", at = "25:00"}]`:  "at ",
 		`["messages", {kind = "results"}]`: `kind "results" is not one of`,
 	} {
-		lay := releaseLocation(t, "0.4.1")
-		text := editHost(t, lay, `subscribe = ["direct", "messages", "events", { from = "docs", kind = "message", label = "build" }]`, "subscribe = "+list)
-		j := convertData(t, newSwitching(lay))
-		files := filesOf(t, lay)
-		if files[hostInData] != files["state/confirmed/host.toml"] {
-			t.Errorf("%s: host.toml is\n%s", list, files[hostInData])
-		}
-		if kept := "config/rejected/20270302T141007Z-0.4.1-unreadable-host.toml"; files[kept] != text {
-			t.Errorf("%s: kept aside is %q", list, files[kept])
-		}
-		if !slices.ContainsFunc(toldOf(t, lay, j), func(s string) bool {
-			return strings.Contains(s, "defaults.subscribe: item ") && strings.Contains(s, why)
-		}) {
-			t.Errorf("%s: told %q", list, toldOf(t, lay, j))
-		}
+		t.Run(list, func(t *testing.T) {
+			t.Parallel()
+			lay := releaseLocation(t, "0.4.1")
+			text := editHost(t, lay, `subscribe = ["direct", "messages", "events", { from = "docs", kind = "message", label = "build" }]`, "subscribe = "+list)
+			j := convertData(t, newSwitching(lay))
+			files := filesOf(t, lay)
+			if files[hostInData] != files["state/confirmed/host.toml"] {
+				t.Errorf("%s: host.toml is\n%s", list, files[hostInData])
+			}
+			if kept := "config/rejected/20270302T141007Z-0.4.1-unreadable-host.toml"; files[kept] != text {
+				t.Errorf("%s: kept aside is %q", list, files[kept])
+			}
+			if !slices.ContainsFunc(toldOf(t, lay, j), func(s string) bool {
+				return strings.Contains(s, "defaults.subscribe: item ") && strings.Contains(s, why)
+			}) {
+				t.Errorf("%s: told %q", list, toldOf(t, lay, j))
+			}
+		})
 	}
 }
 
