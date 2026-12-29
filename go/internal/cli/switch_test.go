@@ -379,8 +379,8 @@ func TestAnExtensionIsNotAddedOrRemovedOnceTheUpdateHasBegun(t *testing.T) {
 		errOut string
 		out    string
 	}{
-		{[]string{"extensions", "add", "./demo", "--as", "two"}, api.ExitWardenDown, "error: nestbox is updating to 0.5.0 (backup)\n", ""},
-		// A removal is a change, which waits.
+		// Each is a change, which waits.
+		{[]string{"extensions", "add", "./demo", "--as", "two"}, 0, "", " is not applied yet: nestbox is updating to 0.5.0 (backup). nestbox tries again; run 'nestbox changes show chg-"},
 		{[]string{"extensions", "remove", "demo"}, 0, "", " is not applied yet: nestbox is updating to 0.5.0 (backup). nestbox tries again; run 'nestbox changes show chg-"},
 	} {
 		args := c.args

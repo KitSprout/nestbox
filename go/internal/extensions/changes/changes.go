@@ -4,6 +4,7 @@
 package changes
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,6 +23,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions/tables"
+	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
@@ -32,11 +34,15 @@ type Book interface {
 	// Now is the extension name as it is kept and as its files are; false when none is
 	// installed.
 	Now(name string) (*extension.Installed, extension.Row, bool)
-	// Installed says whether the extension is, also in a worker.
-	Installed(name string) bool
 	// Write writes what is chosen for the extension, nil to take it away; text is the
 	// manifest that it takes up, "" to keep the one before.
 	Write(name string, r *extension.Record, text string) error
+	// Moving are the extensions with such a note.
+	Moving() []string
+	// Note notes a move of the extension's data, "" for none any more; Switch is Write
+	// with the note in one.
+	Note(name, moving string) error
+	Switch(name string, r *extension.Record, text, moving string) error
 	// Changed tells the other modules that the extension is another now.
 	Changed(name string)
 	// ServiceRuns says whether the background service of the extension runs.
@@ -44,12 +50,34 @@ type Book interface {
 	// StopService has nothing of the extension run from now on until it is Changed,
 	// stops its background service and calls done once that has ended.
 	StopService(name string, done func(error))
+	// Quiet calls done once no command of the extension runs any more.
+	Quiet(name string, done func(error))
+	// Swept calls done once no version of the extension is being deleted that nothing
+	// needs; none is from then on while a change of it is applied.
+	Swept(name string, done func())
+	// Environ is what a program runs with that nobody at a terminal asked for; false
+	// while that is not known.
+	Environ() ([]string, bool)
+	// ReportReason is why its last report was not taken; "" when it was.
+	ReportReason(name string) string
+	// MaxBodyKB is the largest message that this host takes, in kilobytes; 0 for no limit.
+	MaxBodyKB() int
 }
 
 // Module carries out the changes of extensions.
 type Module struct {
 	c    core.Core
 	book Book
+	// looks are what was fetched and checked for a menu or a proposal, by a token of
+	// its own; what a change needs of it beside its record is kept until the change ends.
+	looks map[string]*looked
+	last  int
+	// busy are the extensions that a change prepares or switches now, and stops ends the
+	// preparation of a change, by the change.
+	busy  map[string]bool
+	stops map[string]func()
+	// settling are who waits for the data of an extension to be in its place.
+	settling map[string][]func(error)
 }
 
 // Declare declares the kinds of change and what goes with them.
@@ -60,18 +88,36 @@ func Declare(d *decl.Decl) {
 			Undone: "the choices before; of a secret setting nestbox keeps no former value"},
 		decl.ChangeKind{Name: extension.KindRemove, Content: extension.RemoveContent{}, Session: true,
 			Doc:     "Removes an extension and keeps its data.",
-			Instead: "`nestbox extensions add` adds it again, and it takes up its data"})
+			Instead: "`nestbox extensions add` adds it again, and it takes up its data"},
+		decl.ChangeKind{Name: extension.KindAdd, Content: extension.AddContent{}, Session: true,
+			Doc:     "Adds an extension from a folder, an address or the list of extensions.",
+			Instead: "`nestbox extensions remove` removes it again"},
+		decl.ChangeKind{Name: extension.KindUpdate, Content: extension.UpdateContent{}, Session: true,
+			Doc:       "Updates an extension to its latest version, or takes it back to the version before.",
+			Confirmed: "always; at a terminal the command itself is the yes where nothing new is asked", Undone: "the version before with its data as it was, while it is kept"})
+	d.Op(decl.Op{Name: extension.OpLook, Kind: decl.Action, Args: extension.LookArgs{}, Reply: extension.LookReply{},
+		Doc: "Give the command that changes an extension what its menu shows: what is chosen now, and for an add or an update the version fetched and checked; nothing of it is run."},
+		decl.Op{Name: extension.OpLookEnd, Kind: decl.Action, Args: extension.LookEndArgs{}, Reply: struct{}{},
+			Doc: "Delete what was fetched for a menu that was left."})
 	d.Op(decl.Op{Name: extension.OpSecrets, Kind: decl.Action, Args: extension.SecretsArgs{}, Reply: struct{}{},
 		Doc: "Give a change of an extension that waits for its yes the secret settings typed for it; they are kept apart from the change."})
 }
 
 // Start registers the kinds.
 func Start(c core.Core, b Book) {
-	m := &Module{c, b}
+	m := &Module{c: c, book: b, looks: map[string]*looked{}, busy: map[string]bool{}, stops: map[string]func(){}, settling: map[string][]func(error){}}
 	c.Changes().Register(change.Kind{Name: extension.KindSet, Plan: m.planSet, Apply: m.applySet, Revert: m.revertSet, Ended: m.ended, Outcome: m.setOutcome})
 	c.Changes().Register(change.Kind{Name: extension.KindRemove, Plan: m.planRemove, Apply: m.applyRemove, Instead: m.addAgain, Ended: m.removalEnded,
 		Outcome: m.removed, Waiting: m.removing})
+	c.Changes().Register(change.Kind{Name: extension.KindAdd, Prepare: m.lookAdd, Plan: m.planAdd, Apply: m.applyAdd, Ended: m.addEnded, Stop: m.stop, Output: m.output,
+		Instead: func(r confirm.Record) string {
+			return fmt.Sprintf("Run 'nestbox extensions remove %s' to remove it.", nameIn(r))
+		}, Outcome: m.added, Waiting: m.preparing})
+	c.Changes().Register(change.Kind{Name: extension.KindUpdate, Prepare: m.lookUpdate, Plan: m.planUpdate, Apply: m.applyUpdate, Revert: m.revertUpdate, Ended: m.updateEnded,
+		Stop: m.stop, Output: m.output, Outcome: m.updated, Waiting: m.preparing})
 	c.Handle(extension.OpSecrets, m.secretsOp)
+	c.Handle(extension.OpLook, m.lookOp)
+	c.Handle(extension.OpLookEnd, m.lookEndOp)
 	m.sweep()
 }
 
@@ -95,6 +141,27 @@ type details struct {
 	// what adds it again.
 	Data   string `json:"data,omitempty"`
 	Source string `json:"source,omitempty"`
+
+	// Of an add and an update: Look is the token of what was looked at, Copy the folder
+	// that holds what was fetched, "" for one that runs in place.
+	Look string `json:"look,omitempty"`
+	Copy string `json:"copy,omitempty"`
+	// Version is the one that is to run, Was the one that ran, Older the one that is
+	// kept no longer.
+	Version string `json:"version,omitempty"`
+	Was     string `json:"was,omitempty"`
+	Older   string `json:"older,omitempty"`
+	// At is where the extension comes from. Environment is the entry of its environment
+	// that was prepared.
+	At          *extension.Source `json:"at,omitempty"`
+	Environment string            `json:"environment,omitempty"`
+	// Off is what does not work without the background service that was refused.
+	Off string `json:"off,omitempty"`
+	// Setup says that it is prepared, and What of an update which one it is.
+	Setup bool   `json:"setup,omitempty"`
+	What  string `json:"what,omitempty"`
+	// Why is why the version in use stays, once that is so.
+	Why string `json:"why,omitempty"`
 }
 
 // row is one choice that changes, as its menu names it.
@@ -135,8 +202,16 @@ func manifestOf(x *extension.Installed) string {
 	return string(b)
 }
 
+// prepares refuses a change of the extension name while another one prepares it.
+func (m *Module) prepares(name string) error {
+	if m.busy[name] {
+		return refuse("%s is being prepared; try again when it is done", name)
+	}
+	return nil
+}
+
 // installed is the extension name for a change that is asked for: one that is there and
-// that no other command changes. from is the revision that the menu was made from, 0
+// that no other change prepares. from is the revision that the menu was made from, 0
 // without one.
 func (m *Module) installed(name string, from int64) (*extension.Installed, extension.Row, error) {
 	x, r, ok := m.book.Now(name)
@@ -146,11 +221,9 @@ func (m *Module) installed(name string, from int64) (*extension.Installed, exten
 	if from != 0 && from != r.Revision {
 		return nil, r, refuse("%v", meanwhile(name))
 	}
-	release, err := extension.TryLockExtension(m.c.Layout(), name)
-	if err != nil {
-		return nil, r, refuse("%v", err)
+	if why := m.prepares(name); why != nil {
+		return nil, r, why
 	}
-	release()
 	return x, r, nil
 }
 
@@ -179,10 +252,10 @@ func (m *Module) recordOf(id string) (confirm.Record, bool) {
 	return all[i], true
 }
 
-// free calls then once no command is at work on the extension and no switch of versions
-// may put back what is stored. Else the change fails for now, and is tried again.
-func (m *Module) free(a *change.Applying, name string, then func()) {
-	m.files(name, func() error { return nil }, func(err error) {
+// free calls then unless a switch of versions may put back what is stored: then the
+// change fails for now, and is tried again.
+func (m *Module) free(a *change.Applying, then func()) {
+	m.files(func() error { return nil }, func(err error) {
 		if err != nil {
 			a.Fail(err)
 			return
@@ -191,20 +264,13 @@ func (m *Module) free(a *change.Applying, name string, then func()) {
 	})
 }
 
-// files does fn, which works on the files of the extension name, in a worker while no
-// command does, and calls then with what came of it.
-func (m *Module) files(name string, fn func() error, then func(error)) {
-	core.Go(m.c, "change_files", 0, name, func(_ context.Context, name string) (struct{}, error) {
-		own, err := extension.TryLockExtension(m.c.Layout(), name)
-		if err != nil {
-			return struct{}{}, logx.Code(err, "extension_busy")
+// files does fn, which works on the files of extensions, in a worker, and calls then
+// with what came of it.
+func (m *Module) files(fn func() error, then func(error)) {
+	core.Go(m.c, "change_files", 0, m.c.Layout(), func(_ context.Context, lay layout.Layout) (struct{}, error) {
+		if err := extension.Unswitched(lay); err != nil {
+			return struct{}{}, logx.Code(err, "updating")
 		}
-		defer own()
-		all, err := extension.Lock(m.c.Layout(), m.c.Clock())
-		if err != nil {
-			return struct{}{}, logx.Code(err, "extension_busy")
-		}
-		defer all()
 		if err := fn(); err != nil {
 			return struct{}{}, logx.Code(err, "file_write")
 		}
@@ -217,12 +283,35 @@ func (m *Module) refuse(a *change.Applying, name string, why error) {
 	a.Refuse(why)
 }
 
+// Applying says whether one of the records is an add or an update of the extension name
+// that is confirmed and not through.
+func Applying(all []confirm.Record, name string) bool {
+	return slices.ContainsFunc(all, func(r confirm.Record) bool {
+		return r.State == confirm.Applying && (r.Kind == extension.KindUpdate || r.Kind == extension.KindAdd) && nameIn(r) == name
+	})
+}
+
+// nameIn is the extension that a change is of.
+func nameIn(r confirm.Record) string {
+	var c struct{ Extension, Name string }
+	_ = json.Unmarshal([]byte(r.Content), &c)
+	return cmp.Or(c.Extension, c.Name)
+}
+
 // ended lets go of what waited for a change that is not made.
 func (m *Module) ended(r confirm.Record) {
-	if d := detailsOf(r); len(d.Secrets) > 0 {
-		var c extension.SetContent
-		_ = json.Unmarshal([]byte(r.Content), &c)
-		m.drop(c.Extension, r.ID)
+	d := detailsOf(r)
+	if len(d.Secrets) > 0 {
+		m.drop(nameIn(r), r.ID)
+	}
+	m.letGo(d)
+}
+
+// letGo deletes what was fetched for a change.
+func (m *Module) letGo(d details) {
+	delete(m.looks, d.Look)
+	if d.Copy != "" {
+		m.files(func() error { extension.DropCopy(d.Copy); return nil }, func(error) {})
 	}
 }
 
@@ -232,16 +321,35 @@ func (m *Module) drop(name, id string) {
 	}
 }
 
-// sweep deletes the secrets of changes that ended without this module: a warden that
-// was stopped as it recorded the end.
+// sweep deletes what waited for changes that have ended or were never made, when the
+// warden before was stopped: secrets, and what was fetched. A move of data that no
+// change goes on with is settled.
 func (m *Module) sweep() {
-	waiting := extension.WaitingSecrets(m.c.Layout())
-	if len(waiting) == 0 {
+	all, err := m.c.Changes().Records()
+	if err != nil {
 		return
 	}
-	for id, name := range waiting {
-		if r, ok := m.recordOf(id); !ok || r.State.Ended() {
+	waits, moves := map[string]confirm.Record{}, map[string]bool{}
+	copies := map[string]bool{}
+	for _, r := range all {
+		if !r.State.Ended() {
+			waits[r.ID], copies[detailsOf(r).Copy] = r, true
+			moves[nameIn(r)] = moves[nameIn(r)] || r.State == confirm.Applying && r.Kind == extension.KindUpdate
+		}
+	}
+	for id, name := range extension.WaitingSecrets(m.c.Layout()) {
+		if _, ok := waits[id]; !ok {
 			m.drop(name, id)
+		}
+	}
+	for _, path := range extension.Copies(m.c.Layout()) {
+		if !copies[path] {
+			m.files(func() error { extension.DropCopy(path); return nil }, func(error) {})
+		}
+	}
+	for _, name := range m.book.Moving() {
+		if !moves[name] {
+			m.settleOpen(name)
 		}
 	}
 }
@@ -255,9 +363,8 @@ func (m *Module) secretsOp(call *core.Call) {
 	}
 	r, ok := m.recordOf(a.ID)
 	d := detailsOf(r)
-	var c extension.SetContent
-	_ = json.Unmarshal([]byte(r.Content), &c)
-	if !ok || r.State != confirm.Pending || r.Kind != extension.KindSet {
+	name := nameIn(r)
+	if !ok || r.State != confirm.Pending || r.Kind != extension.KindSet && r.Kind != extension.KindAdd && r.Kind != extension.KindUpdate {
 		call.Fail(&api.Error{Code: api.CodeNotFound, Exit: api.ExitError, Message: "No change of an extension waits with that id."})
 		return
 	}
@@ -267,7 +374,7 @@ func (m *Module) secretsOp(call *core.Call) {
 			return
 		}
 	}
-	if x, _, ok := m.book.Now(c.Extension); ok && x.Manifest != nil {
+	if x, _, ok := m.book.Now(name); ok && x.Manifest != nil {
 		for key, v := range a.Values {
 			if s, _ := x.Manifest.Setting(key); v == "" || s.Check(v) != nil {
 				call.Fail(&api.Error{Code: api.CodeBadArgs, Exit: api.ExitUsage, Message: fmt.Sprintf("The setting %q does not take the value given.", key)})
@@ -277,10 +384,10 @@ func (m *Module) secretsOp(call *core.Call) {
 	}
 	call.Later()
 	core.Go(m.c, "change_secrets", 0, a, func(_ context.Context, a extension.SecretsArgs) (struct{}, error) {
-		return struct{}{}, extension.KeepWaiting(m.c.Layout(), c.Extension, a.ID, a.Values)
+		return struct{}{}, extension.KeepWaiting(m.c.Layout(), name, a.ID, a.Values)
 	}, func(_ struct{}, err error) {
 		if r, ok := m.recordOf(a.ID); !ok || r.State != confirm.Pending { // rejected or expired as they were written
-			m.drop(c.Extension, a.ID)
+			m.drop(name, a.ID)
 		}
 		if err != nil {
 			call.FailErr(logx.Code(errors.New("the secret settings could not be written"), "file_write"))

@@ -107,68 +107,8 @@ func TestEachEntryIsTriedInTurn(t *testing.T) {
 // Both of a setup's outputs arrive in the order written.
 func TestASetupsOutputsAreOne(t *testing.T) {
 	var out strings.Builder
-	why := setup(context.Background(), []string{"sh", "-c", "for i in 1 2 3; do echo o$i; echo e$i >&2; done; exit 3"}, t.TempDir(), os.Environ(), &out)
+	why := setup(context.Background(), []string{"sh", "-c", "for i in 1 2 3; do echo o$i; echo e$i >&2; done; exit 3"}, t.TempDir(), os.Environ(), manifest.ThisHost("0.3.0"), &out)
 	if out.String() != "o1\ne1\no2\ne2\no3\ne3\n" || why != "setup failed (exit 3)\n    e1\n    o2\n    e2\n    o3\n    e3" {
 		t.Errorf("both outputs: %q %q", out.String(), why)
-	}
-}
-
-// An update that waited for another one finds the version changed and
-// places nothing over the folder now in use.
-func TestAnUpdateOfAVersionChangedMeanwhilePlacesNothing(t *testing.T) {
-	home := t.TempDir()
-	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	if err := save(lay, "demo", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.1.0", Previous: "1.0.0"}); err != nil {
-		t.Fatal(err)
-	}
-	inUse := filepath.Join(lay.ExtensionVersion("demo", "1.1.0"), "in-use")
-	if err := os.MkdirAll(inUse, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	fetched := t.TempDir()
-	m, err := manifest.Parse([]byte(extdir.WithEnv(`[{"name": "plain"}]`)), "0.3.0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := Steps{Lay: lay, Rows: rowsOf(lay), Clock: clock.Real(), Host: manifest.ThisHost("0.3.0"), Out: &strings.Builder{}}
-	err = s.Update("demo", Record{Version: "1.0.0"}, m, 7, &Fetched{Version: "1.1.0", Dir: fetched})
-	if !errors.Is(err, ErrChanged) {
-		t.Errorf("update: %v", err)
-	}
-	if _, err := os.Stat(inUse); err != nil {
-		t.Errorf("the folder in use was replaced: %v", err)
-	}
-}
-
-// A background service that cannot be stopped keeps the version in use and
-// its data as they are.
-func TestAnUpdateWhoseServiceCannotBeStoppedChangesNothing(t *testing.T) {
-	home := t.TempDir()
-	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
-	if err := save(lay, "demo", Record{Source: Source{Kind: FromGit, Address: "a"}, Version: "1.1.0", Previous: "1.0.0"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(lay.ExtensionData("demo"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	m, err := manifest.Parse([]byte(extdir.WithEnv(`[{"name": "plain"}]`)), "0.3.0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stopped := ""
-	s := Steps{Lay: lay, Rows: rowsOf(lay), Clock: clock.Real(), Host: manifest.ThisHost("0.3.0"), Out: &strings.Builder{},
-		BeforeData: func(name string) error {
-			stopped = name
-			return errors.New("its background service could not be stopped")
-		}}
-	err = s.Update("demo", Record{Version: "1.0.0"}, m, 1, nil)
-	if err == nil || stopped != "demo" {
-		t.Fatalf("update: %v (stopped %q)", err, stopped)
-	}
-	if b := version(lay, "demo"); b != "1.1.0" {
-		t.Error("the version in use changed")
-	}
-	if _, err := os.Stat(lay.ExtensionDataPrev("demo")); !os.IsNotExist(err) {
-		t.Errorf("the data was swapped: %v", err)
 	}
 }

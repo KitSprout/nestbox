@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
 	"nestbox/internal/logtest"
 	"nestbox/internal/logx"
@@ -226,7 +227,7 @@ func TestKillsLeftoversOnlyWhenStartMatches(t *testing.T) {
 	l := newLayout(t)
 	info := detached(t)
 	// Same pid, different start time: a pid the system gave to another program.
-	writeState(t, l, State{Services: map[ipc.Service]ProcRef{ipc.Folder("a"): {PID: info.PID, PGID: info.PGID, Start: info.Start.Add(-time.Hour)}}})
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{ipc.Folder("a"): {PID: info.PID, PGID: info.PGID, Start: info.Start.Add(-time.Hour)}}})
 	h := startHarness(t, l)
 	h.hello() // the keeper ends leftovers before it starts the warden
 	if !proc.Alive(sysProcs, info.PID, info.Start) {
@@ -235,7 +236,7 @@ func TestKillsLeftoversOnlyWhenStartMatches(t *testing.T) {
 	h.stop()
 
 	// Matching start time: it is our leftover, killed with its group.
-	writeState(t, l, State{Services: map[ipc.Service]ProcRef{ipc.Folder("a"): {PID: info.PID, PGID: info.PGID, Start: info.Start}}})
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{ipc.Folder("a"): {PID: info.PID, PGID: info.PGID, Start: info.Start}}})
 	h2 := startHarness(t, l)
 	h2.hello()
 	if proc.Alive(sysProcs, info.PID, info.Start) {
@@ -253,7 +254,7 @@ func TestLeftoverGroupMustMatchLiveGroup(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
 	left, other := detached(t), detached(t)
-	writeState(t, l, State{Services: map[ipc.Service]ProcRef{ipc.Folder("a"): {PID: left.PID, PGID: other.PGID, Start: left.Start}}})
+	writeState(t, l, statefile.State{Services: map[ipc.Service]statefile.ProcRef{ipc.Folder("a"): {PID: left.PID, PGID: other.PGID, Start: left.Start}}})
 	h := startHarness(t, l)
 	h.hello() // the keeper ends leftovers before it starts the warden
 	eventually(t, "the leftover's end", func() bool { return !proc.Alive(sysProcs, left.PID, left.Start) })
@@ -279,7 +280,7 @@ func TestLeftoverTarget(t *testing.T) {
 		{"no group recorded", 0, 700, 700, false},
 		{"group 1", 1, 1, 700, false},
 	} {
-		pid, group := leftoverTarget(ProcRef{PID: 700, PGID: tc.rec}, proc.Info{PID: 700, PGID: tc.live}, own)
+		pid, group := leftoverTarget(statefile.ProcRef{PID: 700, PGID: tc.rec}, proc.Info{PID: 700, PGID: tc.live}, own)
 		if pid != tc.pid || group != tc.group {
 			t.Errorf("%s: (%d, %v), want (%d, %v)", tc.name, pid, group, tc.pid, tc.group)
 		}
@@ -291,11 +292,11 @@ func TestLeftoverTarget(t *testing.T) {
 // of the user, pid 1 launchd or init). Tested on the decision itself.
 func TestLeftoverCandidateNeverAPidOfOneOrLess(t *testing.T) {
 	for _, pid := range []int{-1, 0, 1} {
-		if leftoverCandidate(ProcRef{PID: pid, PGID: pid}) {
+		if leftoverCandidate(statefile.ProcRef{PID: pid, PGID: pid}) {
 			t.Errorf("pid %d counts as a leftover to end", pid)
 		}
 	}
-	if !leftoverCandidate(ProcRef{PID: os.Getpid()}) {
+	if !leftoverCandidate(statefile.ProcRef{PID: os.Getpid()}) {
 		t.Error("an ordinary pid does not count")
 	}
 }
@@ -921,7 +922,7 @@ func TestServiceEndWhileNoWardenIsRecorded(t *testing.T) {
 	h.setState("1", []ipc.LaunchSpec{shSpec("a", "trap 'exit 0' INT; while [ ! -f "+flag+" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; rm -f "+flag+"; exit 4")}, nil)
 	h.waitState("a", ipc.StateRunning)
 	h.stop()
-	writeState(t, l, func() State { st := readState(t, l); st.Services = nil; return st }())
+	writeState(t, l, func() statefile.State { st := readState(t, l); st.Services = nil; return st }())
 
 	h2 := startHarness(t, l)
 	h2.keeperHello()
@@ -937,7 +938,7 @@ func TestServiceEndWhileNoWardenIsRecorded(t *testing.T) {
 	eventually(t, "no warden", func() bool { return readState(t, l).Warden == nil })
 	ran := readState(t, l).Services[ipc.Folder("a")]
 	_ = os.WriteFile(flag, nil, 0o600)
-	waitStateFile(t, l, "a's end noted", func(st State) bool {
+	waitStateFile(t, l, "a's end noted", func(st statefile.State) bool {
 		return len(st.PendingRecords) == 1 && st.PendingRecords[0].Kind == ipc.RecordServiceExited && st.PendingRecords[0].Detail == "a exit 4"
 	})
 	h2.clk.Advance(10 * time.Second)
@@ -948,7 +949,7 @@ func TestServiceEndWhileNoWardenIsRecorded(t *testing.T) {
 		*p.ExitCode != 4 || p.Restarts != 0 || p.Since.IsZero() || m.Records[0].Earlier {
 		t.Fatalf("the record of the end %+v, its run %+v; it ran as %+v", m.Records[0], p, ran)
 	}
-	waitStateFile(t, l, "no records after their delivery", func(st State) bool { return len(st.PendingRecords) == 0 })
+	waitStateFile(t, l, "no records after their delivery", func(st statefile.State) bool { return len(st.PendingRecords) == 0 })
 }
 
 // The state file holds the desired state as the warden last sent it.
@@ -964,7 +965,7 @@ func TestDesiredStateStored(t *testing.T) {
 	}
 	st := readState(t, l)
 	got, _ := json.Marshal(st.Desired)
-	want, _ := json.Marshal(Desired{Specs: []ipc.LaunchSpec{a, b}, Disabled: []ipc.Service{ipc.Folder("a")}, Holds: []ipc.Hold{hold}})
+	want, _ := json.Marshal(statefile.Desired{Specs: []ipc.LaunchSpec{a, b}, Disabled: []ipc.Service{ipc.Folder("a")}, Holds: []ipc.Hold{hold}})
 	if string(got) != string(want) {
 		t.Fatalf("desired state stored\n%s\nwant\n%s", got, want)
 	}

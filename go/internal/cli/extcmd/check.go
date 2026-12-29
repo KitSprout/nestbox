@@ -83,5 +83,5 @@ func Check(r *console.Run, c console.Command, p console.Parsed) int {
 		r.Say("%s can be installed%s.", what, prepared)
 		return api.ExitOK
 	}
-	return notInstallable(r, what, rep)
+	return notInstallable(r, what, rep.Problems)
 }
