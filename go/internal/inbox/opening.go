@@ -151,19 +151,3 @@ func (m *Module) onSessionGone(data any) {
 	}
 	m.look()
 }
-
-// known puts the ids of the sessions that lines opened into the rows and the messages, once
-// they are known.
-func (v *view) known(tx *store.Tx, ids map[string]string) error {
-	for i, r := range v.rows {
-		id := ids[r.Receiver]
-		if !r.New || id == "" {
-			continue
-		}
-		if err := tables.SessionKnown(tx, r.Message, r.Receiver, id); err != nil {
-			return err
-		}
-		v.rows[i].Receiver = id
-	}
-	return nil
-}

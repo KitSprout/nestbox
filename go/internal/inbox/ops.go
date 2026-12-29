@@ -152,13 +152,13 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 	session, others, looked := m.fromSession(call), false, []string{}
 	for _, r := range list {
 		d, ok := decided[r.ID]
-		row := stored.ListRow(v.shown(r, d)).WithNames(addresses, titles)
+		row := stored.ListRow(v.Shown(r, d)).WithNames(addresses, titles)
 		if a.State != "" && row.State != a.State {
 			continue
 		}
-		row.Next = nextOf(d, ok)
+		row.Next = NextOf(d, ok)
 		rows = append(rows, row)
-		if session != "" && r.State == StateUnread && !isItem(r.Target) && !v.belongs(r, d, session) && v.givenTo(r.ID) == "" {
+		if session != "" && r.State == StateUnread && !isItem(r.Target) && !v.Belongs(r, d, session) && v.GivenTo(r.ID) == "" {
 			others = true
 			if by := lookedBefore(row, session); by != "" {
 				looked = append(looked, row.ID+" by "+by)
@@ -274,7 +274,7 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 		case err != nil:
 			return nil, err
 		case session == "" || r.State == StateRead && r.Session == session:
-		case r.State == StateUnread && (held == "" || held == session) && v.belongs(*r, decided[r.ID], session):
+		case r.State == StateUnread && (held == "" || held == session) && v.Belongs(*r, decided[r.ID], session):
 			return nil, give(tx, r, session, now, "")
 		default:
 			r.LookedAt(session, now)
@@ -291,8 +291,8 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 		decided, v, err := m.decisions(tx)
 		if err == nil {
 			d, ok := decided[r.ID]
-			r, next, why = v.shown(r, d), nextOf(d, ok), v.why(d, ok)
-			given = v.givenTo(r.ID)
+			r, next, why = v.Shown(r, d), NextOf(d, ok), v.Why(d, ok)
+			given = v.GivenTo(r.ID)
 		}
 		return err
 	})

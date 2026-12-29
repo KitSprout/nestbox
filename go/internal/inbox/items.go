@@ -136,18 +136,6 @@ func itemsWhere(states ...string) (string, []any) {
 // to the extension, or to a person it carries messages to.
 func isItem(t Target) bool { return t.Type == TargetExtension || t.Type == TargetPerson }
 
-// receiver is the extension a message is handed to; false for one that is
-// handed to none.
-func receiver(r stored.Record) (string, bool) {
-	switch r.Target.Type {
-	case TargetExtension:
-		return extension.Named(r.Target.Address)
-	case TargetPerson:
-		return r.Via, r.Via != ""
-	}
-	return "", false
-}
-
 func (itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 	r, err := stored.Get(tx, id)
 	if errors.Is(err, stored.ErrNoMessage) || err == nil && r.HasEnded() {
@@ -156,7 +144,7 @@ func (itemSide) Task(tx *store.Tx, id string) (handover.Task, bool, error) {
 	if err != nil {
 		return handover.Task{}, false, err
 	}
-	name, _ := receiver(r)
+	name, _ := Receiver(r)
 	t := handover.Task{ID: r.ID, Extension: name, Kind: r.Kind, Senders: namesOf(r.Source), Labels: r.Labels,
 		Form: handover.Form{Schema: handover.FormSchema, ID: r.ID, Kind: r.Kind, At: r.CreatedAt.UTC(), Text: r.Body, ReplyTo: r.ReplyTo}}
 	switch r.Kind {
@@ -189,7 +177,7 @@ func (s itemSide) end(tx *store.Tx, t handover.Task, state, note string) (bool, 
 		return false, nil
 	case err != nil:
 		return false, err
-	case func() bool { n, _ := receiver(r); return n != t.Extension }(),
+	case func() bool { n, _ := Receiver(r); return n != t.Extension }(),
 		r.HasEnded() && (r.State != StateExpired || state != StateRead):
 		return false, nil
 	}
@@ -259,7 +247,7 @@ func (m *Module) settleFailure(name string) {
 // extension's problem is gone.
 func (m *Module) marked(r stored.Record) {
 	defer m.look()
-	name, ok := receiver(r)
+	name, ok := Receiver(r)
 	if !ok {
 		return
 	}
@@ -294,7 +282,7 @@ func (m *Module) takeBack() {
 			return err
 		}
 		for _, r := range list {
-			name, _ := receiver(r)
+			name, _ := Receiver(r)
 			if !core.Extensions(m.c).Gone(name) && (r.Target.Type != TargetPerson || m.inboxNamed(name)) {
 				continue
 			}
