@@ -7,7 +7,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | Operation | Kind | Module | Does |
 | --- | --- | --- | --- |
 | `changes_propose` | change | core | Propose a nestbox change, of any kind that a session can ask for. |
-| `changes_confirm` | change | core | Confirm a pending change: from the entry with its statement, which Claude Code's question showed, from a terminal after the yes. |
+| `changes_confirm` | change | core | Confirm a pending change: from the entry with its text, which Claude Code's question showed, from a terminal after the yes. |
 | `changes_reject` | change | core | Withdraw or reject a pending change. |
 | `changes_statement` | change | core | Show a pending change to a terminal that asks the yes/no question about it. |
 | `changes_list` | query | core | List the changes waiting for the user, or with all every recorded change, newest first. |
@@ -17,6 +17,7 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `update_run` | action | core | Check for and start updates of Claude Code and nestbox now. |
 | `tool_call` | tool | core | Carry out one call of a session tool. |
 | `hook_signal` | hook | core | Take one hook signal; it is acknowledged when it is queued. |
+| `hook_confirm` | hook | core | Give the text of a pending change for the question that Claude Code asks before changes_confirm runs. |
 | `change_revert` | change | core | Undoes a recorded change, as a change of the same kind that names the one it undoes. |
 | `status_show` | query | status | Make the status: the host, each folder, the open events, each value with its source and time. Without verbose the reply also carries the default text, a short form of the same data; a session's tool call gets that text, or with verbose the full text. |
 | `events_list` | query | status | List the open events, or with all every event. A session's tool call gets them as text. |
@@ -78,9 +79,10 @@ Every operation the warden serves over its local socket. nestbox runs as two bac
 | `extension_changed` | query | inbox | Take note that an extension was added, set, updated or removed: what waits for it is tried at once, or taken back. |
 | `inbox_targets` | query | inbox | List whom a session can write to: this host's folders, then each inbox extension's people. |
 | `extension_run` | tool | extensions | Tell the tool process its session's folder and address, and whether the user lets the folder run an extension's action. |
+| `extensions_list` | query | extensions | List the installed extensions as their folders and records say now, with what the user chose for each and how each stands. |
 | `tools_list` | tool | extensions | Give the tool process the list of tools its session is offered; with the mark of the list it has, once the list is another. |
 | `extension_service_stop` | action | extensions | Stop an extension's background service and answer once it has ended, before an update copies or swaps its data; the update's end starts it again. |
-| `extension_service_lines` | query | extensions | Answer the last lines an extension's running background service printed. |
+| `extension_service_lines` | query | extensions | Answer the last lines an extension's background service printed: those of the run under way, or of the last one that ended by itself. |
 | `report_show` | query | reports | Make the report of this host from a time on, as an extension is given it. |
 | `report_send` | action | reports | Give an extension whose report is on the report of a period once, and answer how that ended; its interval goes on as it was. |
 | `report_tried` | query | reports | Answer how the last try to give an extension its report ended, once none is under way. |

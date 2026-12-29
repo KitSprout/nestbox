@@ -7,14 +7,15 @@
 package confirm
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"math/big"
-	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -173,11 +174,16 @@ func Statement(p Parts) string {
 	return text
 }
 
-// oneLine keeps a text on its line, so that no value in it can look like a row.
+// oneLine keeps a text on its line, so that no value in it can look like a row, and
+// puts "?" for a character that moves the cursor or turns the direction of what
+// follows: with one a path could read as another.
 func oneLine(s string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\r' || r == '\t' || r == '\u2028' || r == '\u2029' {
 			return ' '
+		}
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return '?'
 		}
 		return r
 	}, s))
@@ -235,52 +241,36 @@ func notPending(r Record) *Refusal {
 	return refusal("change_not_pending", "Change %s is not pending; it is %s.", r.ID, r.State)
 }
 
-// CheckStatement checks a confirmation from a session: the change is
-// pending and needs confirmation, and the text given, which the user was shown, is
-// the summary of its statement, word for word, with or without rows of it. A row
-// that is not one of the statement's is refused, one left out is not: the summary
-// is true alone. How the text is spaced and broken into lines is not compared,
-// since a text that is shown and typed again does not keep it.
-func CheckStatement(r Record, given string, now time.Time) *Refusal {
+// Question is the text of a change as Claude Code's question shows it: the summary
+// of its statement, always as a statement, since Claude Code asks the question itself,
+// and the rows below it, each on its line. A statement of an
+// earlier version has no summary: the change's one line stands for it then, and the
+// whole text that it was shown with is below.
+func Question(r Record) (summary, details string) {
+	summary, rows := Split(r.Statement)
+	if line, _, more := strings.Cut(summary, "\n"); more {
+		return cmp.Or(oneLine(r.What), oneLine(line)), strings.ToValidUTF8(r.Statement, "\uFFFD") // as the hook gives it back
+	}
+	if s, asks := strings.CutSuffix(summary, "?"); asks {
+		summary = s + "."
+	}
+	return summary, strings.Join(rows, "\n")
+}
+
+// CheckStatement checks a confirmation from a session: the change is pending and
+// needs confirmation, and the text that the question showed is the change's, word for
+// word. Nestbox's hook puts it into the question; where it did not, the user has seen
+// what the session wrote or nothing, and a yes to that confirms nothing.
+func CheckStatement(r Record, summary, details string, now time.Time) *Refusal {
 	if e := checkPending(r, now); e != nil {
 		return e
 	}
-	if summary, rows := Split(r.Statement); !says(given, summary, rows) || Hash(r.Statement) != r.StatementHash {
-		// Its line is told again to the session that has it already, not that of a
-		// change asked for elsewhere, which can hold what a session is not shown.
-		if strings.HasPrefix(r.AskedBy, "tool of session ") && (len(rows) > 0 || !strings.Contains(summary, "\n")) {
-			return refusal("description_mismatch", "The description is not the one of change %s, so nothing was changed; "+
-				"it is this line alone: %s", r.ID, summary)
-		}
-		if strings.HasPrefix(r.AskedBy, "tool of session ") {
-			return refusal("description_mismatch", "The description is not the one of change %s, so nothing was changed; "+
-				"the text of this one is of an earlier version and is given whole, with all its lines:\n%s", r.ID, summary)
-		}
-		return refusal("description_mismatch", "The description does not match change %s; show it again "+
-			"and confirm what it says.", r.ID)
+	if s, d := Question(r); summary != s || details != d || Hash(r.Statement) != r.StatementHash {
+		return refusal("description_mismatch", "Nothing was changed: the question did not show the user the text of change %s, "+
+			"so the yes does not count. Use changes_confirm with this id once more; if the text is missing again, tell the user "+
+			"to run 'nestbox changes confirm %s' in a terminal on the host, which shows the text and asks.", r.ID, r.ID)
 	}
 	return nil
-}
-
-// says reports whether given is the summary followed by nothing but whole rows, in
-// their order.
-func says(given, summary string, rows []string) bool {
-	rest, ok := cutWords(strings.Fields(given), summary)
-	for _, row := range rows {
-		if after, is := cutWords(rest, row); is {
-			rest = after
-		}
-	}
-	return ok && len(rest) == 0
-}
-
-// cutWords takes the words of text from the beginning of words.
-func cutWords(words []string, text string) ([]string, bool) {
-	first := strings.Fields(text)
-	if len(words) < len(first) || !slices.Equal(words[:len(first)], first) {
-		return words, false
-	}
-	return words[len(first):], true
 }
 
 func checkPending(r Record, now time.Time) *Refusal {

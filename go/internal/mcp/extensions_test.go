@@ -250,12 +250,12 @@ func TestAnActionRunsOnlyWhereTheUserLetIt(t *testing.T) {
 	addDemo(t, lay)
 	k := startTalk(t, lay, clock.Real())
 
-	// Without the warden a query runs and an action does not.
-	if text, isError := k.call("ext_demo_list", `{"all": true, "since": "3h"}`); isError || text != `{"rows":[{"name":"one","size":12}],"schema":1}` {
-		t.Errorf("a query: %s", text)
-	}
-	if text, isError := k.call("ext_demo_issue_add", `{"n": 1}`); !isError || !strings.Contains(text, "warden is not running") {
-		t.Errorf("an action without the warden: %s", text)
+	// Without the warden nothing runs.
+	const query = `{"all": true, "since": "3h"}`
+	for tool, args := range map[string]string{"ext_demo_list": query, "ext_demo_issue_add": `{"n": 1}`} {
+		if text, isError := k.call(tool, args); !isError || !strings.Contains(text, "warden is not running") {
+			t.Errorf("%s without the warden: %s", tool, text)
+		}
 	}
 	allowed := false
 	got := fakeWarden(t, lay, func(api.Request) (api.Response, bool) {
@@ -265,12 +265,15 @@ func TestAnActionRunsOnlyWhereTheUserLetIt(t *testing.T) {
 		text != "'nestbox demo issue add' is not allowed for Claude here; run 'nestbox extensions set demo' in a terminal to allow it." {
 		t.Errorf("an action not allowed: %s", text)
 	}
+	if text, isError := k.call("ext_demo_list", query); isError || text != `{"rows":[{"name":"one","size":12}],"schema":1}` {
+		t.Errorf("a query, which needs no leave: %s", text)
+	}
 	allowed = true
 	if text, isError := k.call("ext_demo_issue_add", `{"n": 15, "words": ["a b", "--x"]}`); isError ||
 		text != `{"schema":1,"text":"session of web, studio/web/2: 15 a b --x\n"}` {
 		t.Errorf("an action allowed: %s", text)
 	}
-	if reqs := got(); len(reqs) != 2 || reqs[0].Op != extension.OpCaller || string(reqs[0].Args) != `{"extension":"demo","command":"issue add"}` {
+	if reqs := got(); len(reqs) != 3 || reqs[0].Op != extension.OpCaller || string(reqs[0].Args) != `{"extension":"demo","command":"issue add"}` {
 		t.Errorf("the warden was asked %+v", reqs)
 	}
 	for args, want := range map[string]string{`{"n": 9}`: "nine is too many", `{}`: "missing <n>", `{"n": "x"}`: "not a number",
@@ -289,6 +292,7 @@ func TestAnActionRunsOnlyWhereTheUserLetIt(t *testing.T) {
 func TestACancelledCallEndsItsProgram(t *testing.T) {
 	lay := toolLayout(t)
 	addDemo(t, lay)
+	fakeWarden(t, lay, func(api.Request) (api.Response, bool) { return ok(t, extension.CallerReply{Folder: "web"}), true })
 	k := startTalk(t, lay, clock.Real())
 	k.say(callLine(5, "ext_demo_hang", `{}`))
 	up := filepath.Join(lay.ExtensionData("demo"), "up")
@@ -323,6 +327,7 @@ func TestACancelledCallEndsItsProgram(t *testing.T) {
 func TestAServerEndedByASignalEndsTheProgramsItRuns(t *testing.T) {
 	lay := toolLayout(t)
 	addDemo(t, lay)
+	fakeWarden(t, lay, func(api.Request) (api.Response, bool) { return ok(t, extension.CallerReply{Folder: "web"}), true })
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	go io.Copy(io.Discard, outR)

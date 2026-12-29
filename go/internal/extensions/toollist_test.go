@@ -86,7 +86,7 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 	silent("unchanged", inWeb)
 	install := func(allowed extension.Allowed) {
 		w.addActs(allowed)
-		w.c.Notify(core.NotifyExtensionChanged, "acts")
+		core.Extensions(w.c).Changed("acts")
 		w.Settle()
 	}
 	install(extension.Allowed{All: true})

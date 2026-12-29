@@ -257,7 +257,7 @@ func (m *Module) check(tx *store.Tx, w world, d *Draft, skipScope bool, now time
 	taken := false
 	if t.Type == TargetExtension {
 		name, _ := extension.Named(t.Address)
-		s, _ := extension.SendingOf(m.c.Layout(), name)
+		s, _ := core.Extensions(m.c).Sending(name)
 		if s.Inbox != nil && d.Kind == KindMessage {
 			return nil, &Refusal{Reason: ReasonTargetUnknown, Message: fmt.Sprintf("Extension %s carries messages to people: "+
 				"write to person:<name>, and call inbox_targets to see whom it reaches. Nothing was sent.", name)}, nil

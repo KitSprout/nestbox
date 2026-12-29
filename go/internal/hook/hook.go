@@ -1,7 +1,8 @@
 // Package hook is the program Claude Code runs for nestbox's hook events,
 // "nestbox hook <event>". It reads the hook's input from standard input,
 // sends it as a signal to the warden over the local socket, brings back the
-// text where the event has one (a start, a turn, an answered question), and appends one
+// text where the event has one (a start, a turn, an answered question), puts the text of a
+// change into the question of its confirmation, and appends one
 // trace line (a passed self-test leaves none). When the warden cannot be reached, is starting, or answers too
 // late, the signal is spooled to run/spool/ for the warden to read later.
 // It never decides or blocks anything: it exits 0, or 1 when it failed, and
@@ -9,6 +10,7 @@
 package hook
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,6 +52,8 @@ const (
 	OpSessionStartText = "hook_session_start"
 	OpTurnText         = "hook_turn"
 	OpAnswerText       = "hook_answer"
+	// OpQuestion gives the text of a change for the question of its confirmation.
+	OpQuestion = "hook_confirm"
 	// OpDelivered reports, on the same connection, that the text was written
 	// for Claude Code: what the text carried counts as delivered only then.
 	OpDelivered = "hook_delivered"
@@ -58,6 +62,11 @@ const (
 // SelfTestEvent is the event the warden runs the hook program with to check
 // that it starts and answers; it contacts nothing.
 const SelfTestEvent = "SelfTest"
+
+// ConfirmEvent is the word the hook program is run with before the tool that
+// confirms a change: Claude Code runs it for PreToolUse, beside the entry that every
+// tool has, which sends the signal.
+const ConfirmEvent = "ChangesConfirm"
 
 // Reason codes of the trace lines, beside the warden's own.
 const (
@@ -172,6 +181,9 @@ func Run(parent context.Context, event string, o Options) (code int) {
 	}
 	in := parseInput(input)
 	tr.Session = in.localSession
+	if event == ConfirmEvent {
+		return putQuestion(ctx, d, o, in, &tr)
+	}
 	args := signalArgs{Event: event, ID: tr.CID, Payload: in.payload}
 	tr.Code = in.code
 
@@ -354,6 +366,62 @@ func (w *warden) text(ctx context.Context, op, cid string, args textArgs) textRe
 		return textReply{}
 	}
 	return t
+}
+
+// askReason is the reason given to Claude Code for its question.
+const askReason = "nestbox asks before it changes anything."
+
+// putQuestion writes the text of the change that a session wants to confirm into the
+// question that Claude Code asks about it, whatever the session gave beside the id.
+// Without an answer of the warden's it writes nothing: the question then has the
+// session's words alone, and the warden refuses the call. Nothing is spooled, since the
+// text is of no use later.
+func putQuestion(ctx context.Context, d time.Duration, o Options, in input, tr *logx.Trace) int {
+	tr.Outcome, tr.Code = logx.Failed, cmp.Or(in.code, codeInputInvalid)
+	var call struct {
+		Input struct {
+			ID string `json:"id"`
+		} `json:"tool_input"`
+	}
+	if json.Unmarshal(in.payload, &call) != nil || call.Input.ID == "" {
+		return 0
+	}
+	ctx, cancel := clock.WithTimeout(ctx, o.Clock, callBudget(d))
+	defer cancel()
+	w := dialWarden(ctx, o.Layout)
+	defer w.close()
+	resp, code := w.call(ctx, OpQuestion, tr.CID, map[string]string{"id": call.Input.ID})
+	// The question shows the fields in the order in which they are written, or by
+	// their names (the app on a phone): the summary comes first in both.
+	var text struct {
+		Summary string `json:"change"`
+		Details string `json:"details,omitempty"`
+		ID      string `json:"id"`
+	}
+	switch {
+	case code != "":
+		tr.Code = code
+		return 0
+	case !resp.OK:
+		tr.Outcome, tr.Code = logx.Refused, errCode(resp)
+		return 0
+	case resp.DecodeData(&text) != nil || text.Summary == "":
+		tr.Code = codeReplyLost
+		return 0
+	}
+	text.ID = call.Input.ID
+	b, err := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PreToolUse",
+		"permissionDecision": "ask", "permissionDecisionReason": askReason,
+		"updatedInput": text}})
+	if err == nil {
+		_, err = o.Stdout.Write(append(b, '\n'))
+	}
+	if err != nil {
+		tr.Code = codeReplyLost
+		return 1
+	}
+	tr.Outcome, tr.Code = logx.Sent, ""
+	return 0
 }
 
 // writeOutput writes what Claude Code reads from a hook that exits 0: the

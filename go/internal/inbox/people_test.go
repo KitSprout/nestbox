@@ -1,6 +1,7 @@
 package inbox_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -59,7 +60,7 @@ func TestAnInboxExtensionOfAnInterfaceNotRunYetChangesNothing(t *testing.T) {
 	cred := w.inboxExt("relay", false, 0)
 	dir := t.TempDir()
 	rec := extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}}
-	s, _ := extension.SendingOf(w.c.Layout(), "relay")
+	s, _ := coretest.SendingOf(w.c.Layout(), "relay")
 	s.Folders = []string{"notes"}
 	rec.Messages = &s
 	if err := extension.Save(w.c.Layout(), "relay", rec); err != nil {
@@ -84,14 +85,20 @@ func TestAnInboxExtensionOfAnInterfaceNotRunYetChangesNothing(t *testing.T) {
 		`2, "optional": ["messages"], "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`: "it asks for messages, which this version of nestbox does not run",
 		`2, "zebra": 1`: `the field "zebra" is not known`,
 	} {
-		write(number)
-		_, sent := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, Text: "hello again"})
-		for what, e := range map[string]*api.Error{
-			"people":   w.people("relay", cred),
-			"progress": w.progress(extension.ProgressArgs{From: "relay", Credential: cred, ID: "msg-1", State: "read"}),
-			"send":     sent,
+		for what, ask := range map[string]func() *api.Error{
+			"people": func() *api.Error { return w.people("relay", cred) },
+			"progress": func() *api.Error {
+				return w.progress(extension.ProgressArgs{From: "relay", Credential: cred, ID: "msg-1", State: "read"})
+			},
+			"send": func() *api.Error {
+				_, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, Text: "hello again"})
+				return e
+			},
 		} {
-			if e == nil || e.Exit != api.ExitNotAllowed || !strings.Contains(e.Message, why) {
+			write("1")
+			w.targets() // it is known as one of interface 1 when it is changed by hand
+			write(number)
+			if e := ask(); e == nil || e.Exit != api.ExitNotAllowed || !strings.Contains(e.Message, why) {
 				t.Errorf("%s of interface %s: %v", what, number, e)
 			}
 		}
@@ -378,7 +385,7 @@ func TestAnInboxExtensionIsWrittenToAsPeopleOnlyAndItsRefusalsSayWhatToDo(t *tes
 	}
 	// An entry that takes only some labels says so.
 	lay := w.c.Layout()
-	s, _ := extension.SendingOf(lay, "relay")
+	s, _ := coretest.SendingOf(lay, "relay")
 	s.Subscribe[0].Label = []string{"urgent"}
 	if err := extension.SaveSending(lay, w.h.Clock, "relay", s); err != nil {
 		t.Fatal(err)
@@ -447,7 +454,9 @@ func TestTheExampleRelayKeepsWhatIsHandedToIt(t *testing.T) {
 	if err := extension.Save(lay, "relay", rec); err != nil {
 		t.Fatal(err)
 	}
-	w.run = handover.Programs(lay, "0.5.0", w.h.Clock, nil)
+	w.run = handover.Programs(func(ctx context.Context, h extension.Handing, environ []string) extension.Outcome {
+		return h.Do(ctx, lay, "0.5.0", w.h.Clock, environ)
+	}, nil)
 	if e := w.people("relay", cred, extension.Person{Name: "amy"}); e != nil {
 		t.Fatal(e)
 	}

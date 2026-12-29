@@ -21,13 +21,23 @@ func List(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unknown command %q", c.Name+" "+p.Args[0])
 	}
-	l := extension.ListAll(r.Env.Layout, host(r))
-	data, err := json.Marshal(l)
+	resp, err := r.Call(extension.OpList, extension.ListArgs{})
 	if err != nil {
-		return failed(r, "The extensions cannot be shown", err)
+		return r.CallFailed(err)
 	}
-	code := r.ShowList(c, data)
+	r.Notices(resp)
+	if !resp.OK {
+		if resp.Error != nil {
+			resp.Error = listRefused(resp.Error)
+		}
+		return r.Refused(resp)
+	}
+	code := r.ShowList(c, resp.Data)
 	if r.Verbose && code == api.ExitOK && !r.JSON && !r.Quiet {
+		var l extension.Listing
+		if err := json.Unmarshal(resp.Data, &l); err != nil {
+			return failed(r, "The extensions cannot be shown", err)
+		}
 		services(r, l)
 	}
 	return code
@@ -37,7 +47,7 @@ func List(r *console.Run, c console.Command, p console.Parsed) int {
 // when it runs and its last lines, or how its last run ended.
 func services(r *console.Run, l extension.Listing) {
 	o := r.Prose()
-	for _, e := range l.Extensions {
+	for _, e := range l.Rows {
 		if e.Inbox != nil && len(e.Inbox.Sender) > 0 {
 			o.Blank()
 			o.Line(0, 0, fmt.Sprintf("%s carries messages to people elsewhere and says of each sender: %s", e.Name, strings.Join(e.Inbox.Sender, ", ")))
@@ -51,14 +61,9 @@ func services(r *console.Run, l extension.Listing) {
 			continue
 		}
 		o.Blank()
-		var lines []string
 		switch {
 		case s.State == extension.ServiceRunning && s.Since != nil:
 			o.Heading(fmt.Sprintf("%s: its background service runs since %s", e.Name, textfmt.Time(*s.Since, nil)))
-			var got extension.ServiceLines
-			if ask(r, extension.OpServiceLines, extension.ServiceArgs{Extension: e.Name}, &got) == nil {
-				lines = got.Lines
-			}
 		case s.LastEnd != nil:
 			how := "by a signal"
 			switch c := s.LastEnd.ExitCode; {
@@ -68,7 +73,6 @@ func services(r *console.Run, l extension.Listing) {
 				how = fmt.Sprintf("with exit code %d", *c)
 			}
 			o.Heading(fmt.Sprintf("%s: its background service ended at %s %s", e.Name, textfmt.Time(s.LastEnd.At, nil), how))
-			lines = s.LastEnd.Lines
 		default:
 			state := s.State
 			if why := textfmt.StateReasons[s.Reason]; why != "" {
@@ -76,8 +80,11 @@ func services(r *console.Run, l extension.Listing) {
 			}
 			o.Heading(fmt.Sprintf("%s: its background service is %s", e.Name, state))
 		}
-		for _, line := range lines {
-			o.Line(2, 2, line)
+		var got extension.ServiceLines
+		if ask(r, extension.OpServiceLines, extension.ServiceArgs{Extension: e.Name}, &got) == nil {
+			for _, line := range got.Lines {
+				o.Line(2, 2, line)
+			}
 		}
 	}
 }
@@ -266,9 +273,9 @@ func describe(r *console.Run, name string, src extension.Source, rep manifest.Re
 	if extension.Data(r.Env.Layout, name) {
 		data = r.Home(r.Env.Layout.ExtensionData(name))
 	}
-	x := &extension.Installed{Name: name, Manifest: rep.Manifest}
+	x := &extension.Listed{Name: name}
 	extask.Describe(r.Prose(), name, src, rep.Manifest, rep.Environment, r.Home(src.Shown()), data,
-		func(c manifest.Command) string { return console.ShortForm(commandOf(x, c)) })
+		func(c manifest.Command) string { return console.ShortForm(commandOf(x, extension.ListedOf(c))) })
 }
 
 // menu shows the menu of an extension's settings and of what
@@ -334,7 +341,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		if x.Rests {
 			told(r, x.Name, false) // what of it still runs is stopped
 		}
-		return Problem(r, x)
+		return cannotBeUsed(r, x.Name, x.Unusable())
 	}
 	dir, err := r.Env.Getwd()
 	if err != nil {

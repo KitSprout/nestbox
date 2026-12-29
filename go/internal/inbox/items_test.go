@@ -37,6 +37,8 @@ func (w *world) takes(name string, kinds []string, from ...string) string {
 	if err := extension.Save(lay, name, extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: "/x/" + name}, Messages: &s}); err != nil {
 		w.t.Fatal(err)
 	}
+	core.Extensions(w.c).Changed(name)
+	w.h.Settle()
 	return extension.Credential(lay, name)
 }
 
@@ -437,7 +439,7 @@ func TestTheProblemOfAnExtensionGoesWithItsLastFailedItemAndAnUnreadableRecordTa
 	w.ends = func(handover.Task) extension.Outcome {
 		return extension.Outcome{End: extension.Fault, Reason: "no token"}
 	}
-	failed := func() bool { return len(extension.Failing(w.c.Layout())) > 0 }
+	failed := func() bool { return len(core.Extensions(w.c).Failing()) > 0 }
 	id := w.mustSend("a", "extension:ci", "one")
 	w.h.Advance(time.Minute)
 	if !failed() {
@@ -504,5 +506,27 @@ func TestAnExtensionThatTakesNoMessagesAnyMoreHasNoProblemWithThem(t *testing.T)
 	w.changed("ci")
 	if b, err := os.ReadFile(w.c.Layout().ExtensionFailure("ci")); err == nil {
 		t.Fatalf("the failure stays: %s", b)
+	}
+}
+
+// Nobody told of the removal: a session's message to the extension asks its files
+// first, so that nothing is written for one that is gone.
+func TestAMessageToAnExtensionRemovedByHandIsRefused(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	send := func() *api.Error {
+		_, e := w.tool("notes", "a", "inbox_send", map[string]any{"to": "extension:ci", "text": "one"})
+		return e
+	}
+	if e := send(); e != nil {
+		t.Fatalf("while it is there: %v", e)
+	}
+	if err := os.RemoveAll(w.c.Layout().Extension("ci")); err != nil {
+		t.Fatal(err)
+	}
+	if e := send(); e == nil || !strings.Contains(e.Message, "No installed extension ci takes messages") {
+		t.Fatalf("after its folder was deleted: %v", e)
 	}
 }

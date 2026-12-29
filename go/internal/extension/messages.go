@@ -72,19 +72,13 @@ func (r Record) Sending() Sending {
 	return s
 }
 
-// SendingOf is what the user chose for the messages of the installed
-// extension name, read from its record alone; false when none is installed
-// under the name or it was given no credential.
-func SendingOf(lay layout.Layout, name string) (Sending, bool) {
-	var r Record
-	if manifest.CheckName(name) != nil {
+// Sends is what the user chose for the extension's messages, by its record
+// alone; false when that cannot be read or it was given no credential.
+func (x *Installed) Sends() (Sending, bool) {
+	if x.Unread || x.Record.Messages == nil || x.Record.Messages.Credential == "" {
 		return Sending{}, false
 	}
-	b, ok, err := fsx.ReadIfExists(lay.ExtensionRecord(name))
-	if !ok || err != nil || json.Unmarshal(b, &r) != nil || r.Messages == nil || r.Messages.Credential == "" {
-		return Sending{}, false
-	}
-	return r.Sending(), true
+	return x.Record.Sending(), true
 }
 
 // credentialFile is the file that holds an extension's credential: a name no

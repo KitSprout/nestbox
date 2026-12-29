@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"nestbox/internal/claudecheck"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/decl"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
@@ -157,6 +158,18 @@ func WereOnline(c Core) []string {
 	}
 	return h.w.onlineReader()
 }
+
+// Answering is a module that others ask while they start: Answer contributes what
+// it answers before the first of them does.
+type Answering interface{ Answer(c Core) }
+
+// ExtensionReader contributes the answers about the installed extensions.
+func ExtensionReader(x installed.Extensions) Part {
+	return Part{func(h *handle) { h.w.extensions = x }}
+}
+
+// Extensions answers about the installed extensions.
+func Extensions(c Core) installed.Extensions { return c.(*handle).w.extensions }
 
 // ErrNoReader is the error of Sessions, Folders and Accounts when no module
 // contributed the reader.

@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/clocktest"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/events"
 	"nestbox/internal/extension"
 	"nestbox/internal/fakerelease"
@@ -312,7 +313,7 @@ func TestTheWayOfAConversionGoesByTheHighestReleasesThatConvert(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, err := runCheck(t.Context(), checkIn{src: src, lay: lay, running: "1.0.0", oldest: "1.0.0", clk: clk, readExe: fakeReadExe})
+			out, err := runCheck(t.Context(), checkIn{src: src, lay: lay, exts: noExtensions{}, running: "1.0.0", oldest: "1.0.0", clk: clk, readExe: fakeReadExe})
 			if err != nil || out.Waiting == nil {
 				t.Fatalf("%+v, %v", out, err)
 			}
@@ -492,3 +493,8 @@ func TestUpdateRunDoesNotNeedALowerReleaseToBeReadable(t *testing.T) {
 		t.Errorf("after a restart: %+v", p)
 	}
 }
+
+// noExtensions is a host without an extension.
+type noExtensions struct{ installed.Files }
+
+func (noExtensions) Found() []installed.Found { return nil }

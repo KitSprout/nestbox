@@ -339,6 +339,14 @@ func (m *Module) statusPart(b *statusdoc.Builder) {
 		"Claude Code's config folder", m.outside.At)
 }
 
+// extensionTakes is what the service of an extension takes, each -1 when it is not known.
+func (m *Module) extensionTakes(name string) (memoryMB, logsMB int64) {
+	if f, ok := m.figures[ipc.Extension(name)]; ok {
+		return f.MemoryMB, f.LogsMB
+	}
+	return -1, -1
+}
+
 // known is a figure as the status has it.
 func known(mb int64) any {
 	if mb < 0 {

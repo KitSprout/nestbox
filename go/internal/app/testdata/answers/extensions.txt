@@ -1,0 +1,4 @@
+NAME  VERSION  STATE  SERVICE  REASON  DESCRIPTION
+notes  1.2.0  ok  running  -  keep short notes
+relay  0.4.0  problem  held  a message could not be handed to it: no token  carry messages to people
+torn  -  problem  -  its folder /Users/you/torn is missing  -

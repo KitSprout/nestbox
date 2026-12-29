@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/core"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
@@ -113,7 +114,7 @@ func (m *Module) handling(msg Message, folder string) (how, task string) {
 		if msg.Source.Type == SourcePerson {
 			name = msg.Via // a person's message is handled as its extension's
 		}
-		s, _ := extension.SendingOf(m.c.Layout(), name)
+		s, _ := core.Extensions(m.c).Sending(name)
 		if s.Handling == extension.HandlingTask && strings.TrimSpace(s.Task) == "" {
 			return extension.HandlingData, ""
 		}

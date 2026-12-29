@@ -43,7 +43,7 @@ func TestWhatASessionAsksForAlwaysWaitsForAYes(t *testing.T) {
 	}
 	confirmed := func(p change.Proposed) {
 		t.Helper()
-		if r := h.Tool("entry", "cse_1", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Statement}); !r.OK {
+		if r := h.Confirm("cse_1", p.ID); !r.OK {
 			t.Fatalf("%+v", r.Error)
 		}
 	}

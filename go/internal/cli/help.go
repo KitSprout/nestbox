@@ -37,14 +37,17 @@ func help(r *console.Run, args []string) int {
 		return api.ExitOK
 	}
 	asked := args[:words]
-	if _, _, own := r.Table.Find(asked); !own && len(r.Table.Under(asked)) == 0 {
-		if x := extcmd.Find(r, asked[0]); x != nil && x.Manifest == nil {
-			return extcmd.Problem(r, x)
-		}
-	}
 	if len(asked) == 1 && asked[0] == "all" {
 		allList(r)
 		return api.ExitOK
+	}
+	if _, _, own := r.Table.Find(asked); !own && len(r.Table.Under(asked)) == 0 {
+		switch x, e := extcmd.Find(r, asked[0]); {
+		case e != nil:
+			return r.PrintError(extcmd.Unknown(asked[0], e))
+		case x != nil && x.Version == "":
+			return extcmd.Problem(r, x)
+		}
 	}
 	if c, rest, ok := r.Table.Find(asked); ok && len(rest) == 0 {
 		return commandHelp(r, c)
@@ -102,7 +105,11 @@ func everyday(r *console.Run) {
 		r.Out.Verbatim(l)
 	}
 	o := r.Out
-	if list := extcmd.All(r); len(list) > 0 {
+	list, known := extcmd.All(r)
+	if !known {
+		o.Blank()
+		o.Verbatim(extensionsLater)
+	} else if len(list) > 0 {
 		o.Blank()
 		o.Verbatim("Extensions:")
 		for _, row := range extensionRows(list) {
@@ -116,6 +123,10 @@ func everyday(r *console.Run) {
 	o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
 	o.Verbatim(onTheWeb)
 }
+
+// extensionsLater stands in the help for the extensions while the warden does not
+// say which there are.
+const extensionsLater = "Extensions: shown once nestbox runs."
 
 // otherWords are the first words of the commands help all lists, in its
 // order, without those the program's help shows already.
@@ -160,12 +171,16 @@ func allList(r *console.Run) {
 		rows = append(rows, [2]string{console.ShortForm(c), c.Brief})
 	}
 	o.Entries(2, rows)
-	for _, x := range extcmd.All(r) {
+	list, known := extcmd.All(r)
+	if !known {
 		o.Blank()
-		row := extensionRows([]*extension.Installed{x})[0]
+		o.Verbatim(extensionsLater)
+	}
+	for _, row := range extensionRows(list) {
+		o.Blank()
 		o.Heading("Extension " + row[0] + ": " + row[1])
-		if x.Manifest != nil {
-			o.Entries(2, commandRows(r.Table.Under([]string{x.Name}), ""))
+		if group := r.Table.Under([]string{row[0]}); len(group) > 0 {
+			o.Entries(2, commandRows(group, ""))
 		}
 	}
 	o.Blank()
@@ -198,8 +213,8 @@ func nounHelp(r *console.Run, name string, group []console.Command) {
 	o.Heading("Commands:")
 	o.Entries(2, commandRows(group, ""))
 	o.Blank()
-	if len(group) > 0 && group[0].Ext != nil && group[0].Ext.Docs() != "" {
-		o.Verbatim("Documentation: " + r.Home(group[0].Ext.Docs()))
+	if len(group) > 0 && group[0].Ext != nil && group[0].Ext.Docs != "" {
+		o.Verbatim("Documentation: " + r.Home(group[0].Ext.Docs))
 		o.Blank()
 	}
 	o.Line(0, 0, "Run 'nestbox help <command>' for more about a command.")
@@ -370,12 +385,12 @@ func takesFields(c decl.Command) bool {
 func takesVerbose(c decl.Command) bool { return c.JSON != nil && !c.JSONLines && takesFields(c) }
 
 // extensionRows are the lines of the help's list of extensions.
-func extensionRows(list []*extension.Installed) [][2]string {
+func extensionRows(list []extension.Listed) [][2]string {
 	var rows [][2]string
 	for _, x := range list {
 		brief := "problem; run 'nestbox extensions' to see it"
-		if x.Manifest != nil {
-			brief = x.Manifest.Brief
+		if x.Version != "" {
+			brief = x.Description
 		}
 		rows = append(rows, [2]string{x.Name, brief})
 	}

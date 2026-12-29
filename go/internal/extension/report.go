@@ -46,34 +46,6 @@ type ReportTried struct {
 	NextAt *time.Time `json:"next_at" doc:"when nestbox tries again or gives the next one"`
 }
 
-// Reporters are the installed extensions whose report is turned on, with
-// what was chosen, read from their records alone; unread are those whose
-// record cannot be read.
-func Reporters(lay layout.Layout) (on map[string]manifest.ReportChoice, unread []string) {
-	on = map[string]manifest.ReportChoice{}
-	entries, err := os.ReadDir(lay.Extensions())
-	if err != nil {
-		return on, nil
-	}
-	for _, e := range entries {
-		name := e.Name()
-		if manifest.CheckName(name) != nil {
-			continue
-		}
-		b, ok, err := fsx.ReadIfExists(lay.ExtensionRecord(name))
-		if err == nil && !ok {
-			continue // removed, its data kept
-		}
-		var r Record
-		if err != nil || json.Unmarshal(b, &r) != nil {
-			unread = append(unread, name)
-		} else if r.Report != nil && r.Report.On {
-			on[name] = *r.Report
-		}
-	}
-	return on, unread
-}
-
 // ReportNote is how far the report is with an extension, as the warden last
 // wrote it beside the extension's record.
 type ReportNote struct {
@@ -123,25 +95,11 @@ func (x *Installed) NotTaken() string {
 	return why
 }
 
-// ListedReport is the report of an extension that asks for it, in nestbox
-// extensions --json.
-type ListedReport struct {
-	On      bool       `json:"on" doc:"whether it is turned on"`
-	Every   string     `json:"every" doc:"live, with each reading of the usage, or the interval it is given at, such as 1h"`
-	TakenAt *time.Time `json:"taken_at" doc:"when the last one was taken"`
-	NextAt  *time.Time `json:"next_at" doc:"when the next one is due, or tried again"`
-	Reason  string     `json:"reason" doc:"why the last one was not taken; null when it was" is:"text or null"`
-}
-
 // listedReport is nil when the extension asks for no report.
-func (x *Installed) listedReport() *ListedReport {
+func (x *Installed) listedReport() *LastRun {
 	if x.Manifest.Report == nil {
 		return nil
 	}
-	l := &ListedReport{Every: x.Manifest.Report.Proposed().EveryText()}
-	if c := x.Record.Report; c != nil {
-		n := x.reportNote()
-		l.On, l.Every, l.TakenAt, l.NextAt, l.Reason = c.On, c.EveryText(), n.TakenAt, n.NextAt, n.Reason
-	}
-	return l
+	n := x.reportNote()
+	return &LastRun{LastAt: n.TakenAt, NextAt: n.NextAt, Reason: n.Reason}
 }

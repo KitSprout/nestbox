@@ -104,7 +104,11 @@ func TestEveryHookEntryRunsTheOneLineShellWithTheExecutableAndTheEvent(t *testin
 				t.Fatalf("%s: %d entries in a group", ev, len(g.Hooks))
 			}
 			h := g.Hooks[0]
-			args := []string{"-c", `"$0" hook "$1" || exit 1`, testExe, ev}
+			run := ev
+			if strings.HasSuffix(g.Matcher, "changes_confirm") {
+				run = "ChangesConfirm"
+			}
+			args := []string{"-c", `"$0" hook "$1" || exit 1`, testExe, run}
 			if h.Type != "command" || h.Command != "/bin/sh" || !slices.Equal(h.Args, args) {
 				t.Fatalf("%s: %+v", ev, h)
 			}
@@ -115,7 +119,7 @@ func TestEveryHookEntryRunsTheOneLineShellWithTheExecutableAndTheEvent(t *testin
 			if h.Timeout != limit {
 				t.Fatalf("%s: timeout %d", ev, h.Timeout)
 			}
-			if h.Async != (ev == "PreToolUse") {
+			if h.Async != (ev == "PreToolUse" && run == ev) {
 				t.Fatalf("%s: async %v", ev, h.Async)
 			}
 		}
@@ -142,8 +146,9 @@ func TestEveryHookEntryRunsTheOneLineShellWithTheExecutableAndTheEvent(t *testin
 	if n := len(f.Hooks["Notification"]); n != 2 {
 		t.Fatalf("%d notification groups", n)
 	}
-	if g := f.Hooks["PreToolUse"][0]; g.Matcher != "*" {
-		t.Fatalf("pre-tool matcher %q", g.Matcher)
+	// Claude Code waits before one tool alone: the entry of every tool runs beside it.
+	if g := f.Hooks["PreToolUse"]; len(g) != 2 || g[0].Matcher != "*" || g[1].Matcher != "mcp__plugin_nestbox_nestbox__changes_confirm" {
+		t.Fatalf("pre-tool groups %+v", g)
 	}
 }
 
@@ -217,7 +222,7 @@ func TestNoHookChecksOrRecordsClaudeCodesOwnMessagingTools(t *testing.T) {
 		if g.Event == "PostToolUse" && g.Matcher != "AskUserQuestion" || g.Event == "PermissionRequest" {
 			t.Fatalf("a hook on %s %s", g.Event, g.Matcher)
 		}
-		if g.Event == "PreToolUse" && (!g.Async || g.Matcher != "*") {
+		if g.Event == "PreToolUse" && g.Matcher != confirmTool && (!g.Async || g.Matcher != "*") {
 			t.Fatalf("the tool-use hook is not the plain asynchronous trace: %+v", g)
 		}
 		if strings.Contains(g.Matcher, "Message") {

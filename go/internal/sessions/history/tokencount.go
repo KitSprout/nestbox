@@ -27,7 +27,7 @@ var errNoCalls = errors.New("sessions had turns, and no transcript holds a call"
 
 // CountTokens is the count of the tokens used from the hour from up to to, in the transcripts of the config folder the services use,
 // with their cost at the prices Claude Code keeps now.
-func (h *History) CountTokens(from, to time.Time) core.Count {
+func (h *History) CountTokens(from, to time.Time) reportdoc.Count {
 	projects := filepath.Join(h.c.Layout().ConfigDir, "projects")
 	judged := to
 	if !to.Equal(to.Truncate(time.Hour)) {

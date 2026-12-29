@@ -330,7 +330,7 @@ func TestARestoreProposedWithAnotherDestinationOrForeignTargetsIsRefused(t *test
 		h.Decode(r, &p)
 	}
 	if p.ID != "" {
-		h.Tool(core.EntryFolder, "session1", coredecl.ToolConfirm, change.ConfirmArgs{ID: p.ID, Description: p.Statement})
+		h.Confirm("session1", p.ID)
 		h.Settle()
 	}
 	if _, err := os.Lstat(zshrc); err == nil {

@@ -381,7 +381,12 @@ func (cv *session) request(base string, input []byte) {
 		// Claude Code reads the answers of an MCP server as its client does
 		// and refuses the server whose answers are out of shape: nothing it
 		// answered reaches the session, which the answer file then says.
+		// What a question about the call would show is written to <name>.asked.
 		tools := func() {
+			input, asked := cv.writeInput(input)
+			if asked != nil {
+				cv.write(name+".asked", string(asked))
+			}
 			out, _ := cv.command(input, s.Command[1:]...)
 			if why := checkMCP(input, out); why != "" {
 				violation(cv.records, "MCP server refused: "+why)

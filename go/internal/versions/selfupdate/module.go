@@ -26,7 +26,6 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/download"
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
 	"nestbox/internal/settings"
@@ -465,14 +464,14 @@ func (m *Module) Start(c core.Core) error {
 	c.At(c.Now(), core.Act, "selfupdate.first", m.chooseFirst)
 	c.At(c.Now(), core.Act, "selfupdate.repair", m.repairCheck)
 	if m.platform() { // the platform switched already: its own command wins, and the user is told
-		in := checkIn{lay: c.Layout(), clk: c.Clock(), readExe: m.readExe}
+		in := checkIn{exts: core.Extensions(c), clk: c.Clock(), readExe: m.readExe}
 		core.Go(c, "selfupdate.names", 0, in, func(ctx context.Context, in checkIn) ([]string, error) {
 			exe, err := os.Executable()
 			if err != nil {
 				return nil, err
 			}
 			says, err := in.readExe(ctx, in.clk, exe)
-			return extension.Clashes(in.lay, says.Words), err
+			return in.exts.Clashes(says.Words), err
 		}, func(names []string, err error) {
 			if err != nil { // the event stays as it is
 				c.Log().WarnErr("selfupdate.names", err, "the names of nestbox's own commands could not be read")

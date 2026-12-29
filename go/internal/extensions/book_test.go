@@ -1,0 +1,108 @@
+package extensions_test
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"nestbox/internal/core"
+	"nestbox/internal/core/installed"
+	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
+	"nestbox/internal/extension"
+	"nestbox/internal/extensions"
+	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
+)
+
+// asker is a module that asks about the extensions, also while it starts.
+type asker struct {
+	x     installed.Extensions
+	first []string // the inbox extensions known at its start
+}
+
+func (*asker) Name() string { return "asker" }
+
+func (*asker) Declare(*decl.Decl) {}
+
+func (a *asker) Start(c core.Core) error {
+	a.x = core.Extensions(c)
+	for _, x := range a.x.Inboxes() {
+		a.first = append(a.first, x.Name)
+	}
+	return nil
+}
+
+func save(t *testing.T, lay layout.Layout, name string, r extension.Record) {
+	t.Helper()
+	if err := extension.Save(lay, name, r); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAModuleAsksAboutTheExtensionsByWhatWasReadLast(t *testing.T) {
+	on := manifest.ReportChoice{On: true, Every: time.Hour, From: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
+	carries := &extension.Sending{Credential: "x", Inbox: &manifest.Inbox{Kinds: []string{manifest.KindPerson}}}
+	a := &asker{}
+	w := coretest.New(t, coretest.Options{Before: func(lay layout.Layout) {
+		for name, r := range map[string]extension.Record{"ship": {Report: &on}, "quiet": {Report: &manifest.ReportChoice{Every: time.Hour}}, "plain": {},
+			"relay": {Messages: carries}, "mute": {Messages: &extension.Sending{}}} {
+			save(t, lay, name, r)
+		}
+		if err := os.MkdirAll(lay.Extension("torn"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(lay.ExtensionRecord("torn"), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(lay.Extension("removed"), "data"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}}, a, extensions.New())
+	if !slices.Equal(a.first, []string{"relay"}) {
+		t.Fatalf("at the start of a module before it: %q", a.first)
+	}
+	check := func(when string) {
+		t.Helper()
+		got, unread := a.x.Reporters()
+		if len(got) != 1 || !reflect.DeepEqual(got["ship"], on) || !slices.Equal(unread, []string{"torn"}) {
+			t.Errorf("%s: reports %+v, not read %v", when, got, unread)
+		}
+		for name, want := range map[string][2]bool{ // sends, gone
+			"relay": {true, false}, "mute": {false, false}, "plain": {false, true}, "torn": {false, false}, "removed": {false, true}, "../x": {false, true}} {
+			if _, sends := a.x.Sending(name); sends != want[0] || a.x.Gone(name) != want[1] {
+				t.Errorf("%s: %s sends %v, is gone %v; want %v", when, name, sends, a.x.Gone(name), want)
+			}
+		}
+	}
+	check("at first")
+	// No question goes to the files: they are as they were until they are read again.
+	if err := os.RemoveAll(w.Layout.Extensions()); err != nil {
+		t.Fatal(err)
+	}
+	check("the files gone")
+	then := false
+	a.x.Fresh("relay", func() {
+		then = true
+		if _, ok := a.x.Sending("relay"); ok {
+			t.Error("relay is still known")
+		}
+		if got, _ := a.x.Reporters(); len(got) != 1 {
+			t.Error("another was forgotten with it")
+		}
+	})
+	if then {
+		t.Error("the files were read in the loop")
+	}
+	w.Settle()
+	if !then {
+		t.Error("no answer")
+	}
+	a.x.Changed("ship")
+	if got, unread := a.x.Reporters(); len(got)+len(unread) != 0 {
+		t.Errorf("after a change: %v %v", got, unread)
+	}
+}
