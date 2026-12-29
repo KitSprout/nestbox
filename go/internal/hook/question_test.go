@@ -52,13 +52,23 @@ func TestTheQuestionOfAConfirmationHasTheChangesTextWhateverTheSessionGave(t *te
 	}
 }
 
+type withoutText struct {
+	input, code string
+	answer      func(api.Request) (api.Response, bool)
+}
+
+// outcome is refused for what the warden answered, else error.
+func (c withoutText) outcome() string {
+	if c.answer != nil && c.code != codeReplyLost {
+		return logx.Refused
+	}
+	return logx.Failed
+}
+
 // Without the change's text the hook says nothing, decides nothing and keeps nothing for
 // later: the warden refuses the call then.
 func TestWithoutTheWardensTextTheHookOfAConfirmationSaysNothing(t *testing.T) {
-	for name, c := range map[string]struct {
-		input, code string
-		answer      func(api.Request) (api.Response, bool)
-	}{
+	for name, c := range map[string]withoutText{
 		"no warden":                {confirmInput, codeNoWarden, nil},
 		"a change that is unknown": {confirmInput, api.CodeNotFound, failWith(api.CodeNotFound)},
 		"a warden without it":      {confirmInput, api.CodeUnknownOp, failWith(api.CodeUnknownOp)},
@@ -77,7 +87,7 @@ func TestWithoutTheWardensTextTheHookOfAConfirmationSaysNothing(t *testing.T) {
 			if r := runHook(t, lay, clocktest.New(t0), ConfirmEvent, c.input); r.code != 0 || r.stdout != "" {
 				t.Errorf("exit %d, stdout %q", r.code, r.stdout)
 			}
-			if tr := traces(t, lay, t0); len(tr) != 1 || tr[0]["outcome"] != logx.Failed || tr[0]["code"] != c.code {
+			if tr := traces(t, lay, t0); len(tr) != 1 || tr[0]["outcome"] != c.outcome() || tr[0]["code"] != c.code {
 				t.Errorf("trace %v", tr)
 			}
 			if sp := spooled(t, lay); len(sp) != 0 {

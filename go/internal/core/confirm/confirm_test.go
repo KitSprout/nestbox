@@ -49,6 +49,11 @@ func TestAConfirmationNeedsThePendingChangeAndItsTextWordForWord(t *testing.T) {
 	if e := CheckStatement(r, summary, details, t0.Add(24*time.Hour)); e == nil || e.Code != "change_expired" {
 		t.Fatalf("expired: %v", e)
 	}
+	r.StatementHash = Hash("another")
+	if e := CheckStatement(r, summary, details, t0); e == nil || e.Code != "description_mismatch" {
+		t.Fatalf("a record whose text was changed: %v", e)
+	}
+	r = pending()
 	r.NeedsConfirm = false
 	if e := CheckStatement(r, summary, details, t0); e == nil || e.Code != "no_confirmation_needed" {
 		t.Fatalf("no confirmation needed: %v", e)
@@ -79,6 +84,19 @@ func TestTheQuestionOfAChangeOfAnEarlierVersionHasItsOneLineAndTheWholeText(t *t
 		if c.details != "" && CheckStatement(r, c.summary, "", t0) == nil {
 			t.Errorf("%q: confirmed without the whole text", c.statement)
 		}
+	}
+}
+
+// No value of a text can hide or turn what stands beside it, and a text of an earlier
+// version is compared as it comes back through JSON.
+func TestATextHasNoCharacterThatChangesHowItReads(t *testing.T) {
+	got := Statement(Parts{Sentence: "Add ~/w\x1b[2K\u202efas\u2066.", Lines: []string{"File: a\vb\u0085c \u5b57\U0001f468\u200d\U0001f469"}})
+	if want := "Add ~/w?[2K?fas?.\n\nFile: a?b?c \u5b57\U0001f468\u200d\U0001f469"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	r := Record{ID: "chg-AAAA", State: Pending, NeedsConfirm: true, What: "add", Statement: "Change\nPath: \xff", StatementHash: Hash("Change\nPath: \xff")}
+	if e := CheckStatement(r, "add", "Change\nPath: \uFFFD", t0); e != nil {
+		t.Error(e)
 	}
 }
 

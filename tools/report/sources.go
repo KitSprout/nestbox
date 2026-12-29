@@ -327,7 +327,8 @@ func eachLine[T any](files []string, each func(T)) error {
 }
 
 // readHooks counts the hook runs since a time. The self-test, which checks
-// each minute that the hooks work, carries no signal.
+// each minute that the hooks work, and the hook that puts a change's text into the
+// question of its confirmation carry no signal.
 func readHooks(dir string, since time.Time) (*hookCounts, error) {
 	// The tool process's traces lie in the same folder.
 	files, _ := filepath.Glob(filepath.Join(dir, "hooks-*.jsonl"))
@@ -340,7 +341,7 @@ func readHooks(dir string, since time.Time) (*hookCounts, error) {
 		Event, Outcome, Code string
 	}
 	err := eachLine(files, func(l line) {
-		if l.T.Before(since) || l.Event == "SelfTest" {
+		if l.T.Before(since) || l.Event == "SelfTest" || l.Event == "ChangesConfirm" {
 			return
 		}
 		switch {

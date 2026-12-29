@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -173,11 +174,16 @@ func Statement(p Parts) string {
 	return text
 }
 
-// oneLine keeps a text on its line, so that no value in it can look like a row.
+// oneLine keeps a text on its line, so that no value in it can look like a row, and
+// puts "?" for a character that moves the cursor or turns the direction of what
+// follows: with one a path could read as another.
 func oneLine(s string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\r' || r == '\t' || r == '\u2028' || r == '\u2029' {
 			return ' '
+		}
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return '?'
 		}
 		return r
 	}, s))
@@ -242,7 +248,7 @@ func notPending(r Record) *Refusal {
 func Question(r Record) (summary, details string) {
 	summary, rows := Split(r.Statement)
 	if line, _, more := strings.Cut(summary, "\n"); more {
-		return cmp.Or(oneLine(r.What), oneLine(line)), r.Statement
+		return cmp.Or(oneLine(r.What), oneLine(line)), strings.ToValidUTF8(r.Statement, "\uFFFD") // as the hook gives it back
 	}
 	return summary, strings.Join(rows, "\n")
 }

@@ -402,7 +402,7 @@ func putQuestion(ctx context.Context, d time.Duration, o Options, in input, tr *
 		tr.Code = code
 		return 0
 	case !resp.OK:
-		tr.Code = errCode(resp)
+		tr.Outcome, tr.Code = logx.Refused, errCode(resp)
 		return 0
 	case resp.DecodeData(&text) != nil || text.Summary == "":
 		tr.Code = codeReplyLost

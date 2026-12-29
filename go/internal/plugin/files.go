@@ -77,7 +77,8 @@ var hookEvents = []decl.HookEvent{
 }
 
 // hookGroups are the always-on hook events. No group decides or blocks
-// anything; one writes the text of a question that Claude Code asks anyway. The self-test event is not among them: only the warden runs it.
+// anything; one writes the text of a question that Claude Code asks
+// anyway. The self-test event is not among them: only the warden runs it.
 var hookGroups = []hookGroup{
 	{Event: decl.HookSessionStart, Seconds: hookTimeoutSessionStartSeconds},
 	{Event: decl.HookUserPromptSubmit, Seconds: hookTimeoutSeconds},
