@@ -24,8 +24,8 @@ import (
 func extensionDecls() []*decl.Decl {
 	d := decl.New("extensions")
 	d.Command(decl.Command{Name: "extensions check", Synopsis: "nestbox extensions check <path>", Kind: decl.CommandQuery, NoFields: true})
-	d.Command(decl.Command{Name: "extensions", Synopsis: "nestbox extensions [-v]", Kind: decl.CommandQuery, JSON: extension.Listing{}, Schema: 2,
-		Verbose: []string{"rows.docs", "rows.commands.help"}, List: &decl.List{Rows: "extensions",
+	d.Command(decl.Command{Name: "extensions", Synopsis: "nestbox extensions [-v]", Kind: decl.CommandQuery, Op: extension.OpList, JSON: extension.Listing{}, Schema: 2,
+		Verbose: []string{"rows.docs", "rows.commands.help"}, List: &decl.List{Rows: "rows",
 			Empty: "No extensions installed.", Columns: []decl.Column{{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"},
 				{Head: "STATE", Field: "state"}, {Head: "SERVICE", Field: "service.state"}, {Head: "REASON", Field: "reason", Sentence: true},
 				{Head: "DESCRIPTION", Field: "description", Text: true}}},
@@ -47,8 +47,9 @@ func extensionDecls() []*decl.Decl {
 func runExtension(t *testing.T, home string, args ...string) (code int, out, errOut string) {
 	t.Helper()
 	var o, e strings.Builder
-	code = Run(console.Env{Decls: extensionDecls(), Stdout: &o, Stderr: &e, Version: "0.3.0",
-		Layout: layout.Layout{Home: home, Data: filepath.Join(home, "data")},
+	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
+	code = Run(console.Env{Decls: extensionDecls(), Client: listing{lay: lay}, Stdout: &o, Stderr: &e, Version: "0.3.0",
+		Layout: lay,
 		Getwd:  func() (string, error) { return home, nil }}, args)
 	return code, o.String(), e.String()
 }
@@ -317,7 +318,7 @@ func TestTwoOfOneExtensionAreApartAndRemovalKeepsTheData(t *testing.T) {
 	}
 	_, out, _ := runDemo(env, "extensions", "--json")
 	var l struct{ Rows []extension.Listed }
-	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Rows) != 2 || !l.Rows[1].Commands[2].Sessions.All || l.Rows[0].Commands[2].Sessions.All {
+	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Rows) != 2 || !l.Rows[1].Choices.Sessions["say"].All || l.Rows[0].Choices.Sessions["say"].All {
 		t.Errorf("as JSON: %v\n%s", err, out)
 	}
 
@@ -383,7 +384,7 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 	code := 1
 	at := time.Date(2026, 12, 20, 1, 2, 0, 0, time.UTC)
 	note := extension.ServiceNote{State: ipc.StateBackoff, Since: at, Ends: extension.ServiceEnds,
-		LastEnd: &extension.ServiceEnd{At: at, ExitCode: &code, Lines: []string{"connecting", "refused: bad token"}}}
+		LastEnd: &extension.ServiceEnd{RunEnd: extension.RunEnd{At: at, ExitCode: &code}, Lines: []string{"connecting", "refused: bad token"}}}
 	if err := extension.NoteService(lay, "pinger", note); err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +395,7 @@ func TestTheListShowsABackgroundServiceAndHowItLastEnded(t *testing.T) {
 	}
 	refused := ipc.ExitStartRefused
 	refusedNote := note
-	refusedNote.LastEnd = &extension.ServiceEnd{At: at, ExitCode: &refused}
+	refusedNote.LastEnd = &extension.ServiceEnd{RunEnd: extension.RunEnd{At: at, ExitCode: &refused}}
 	if err := extension.NoteService(lay, "pinger", refusedNote); err != nil {
 		t.Fatal(err)
 	}

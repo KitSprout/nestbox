@@ -1,0 +1,236 @@
+{
+  "rows": [
+    {
+      "name": "notes",
+      "version": "1.2.0",
+      "previous_version": "1.1.0",
+      "state": "ok",
+      "reason": "",
+      "description": "keep short notes",
+      "docs": "https://example.org/notes",
+      "source": "https://example.org/notes",
+      "in_place": false,
+      "skipped": [
+        "fetch"
+      ],
+      "choices": {
+        "settings": {
+          "dir": "/Users/you/notes",
+          "port": 8765,
+          "open": true,
+          "token": {
+            "set": true
+          },
+          "mode": null
+        },
+        "sessions": {
+          "add": {
+            "all": false,
+            "folders": [
+              "web"
+            ]
+          },
+          "drop": {
+            "all": false,
+            "folders": []
+          }
+        },
+        "messages": null,
+        "service": {
+          "on": true
+        },
+        "health": null,
+        "fetch": null,
+        "report": {
+          "on": true,
+          "every": "1h"
+        }
+      },
+      "commands": [
+        {
+          "name": "list",
+          "kind": "query",
+          "brief": "list the notes",
+          "help": "",
+          "disabled": "",
+          "args": [],
+          "flags": [
+            {
+              "name": "since",
+              "brief": "only those since then",
+              "type": "text"
+            }
+          ],
+          "output": {
+            "format": "tab",
+            "columns": [
+              {
+                "field": "name",
+                "head": "NAME",
+                "as": "text"
+              },
+              {
+                "field": "size",
+                "head": "SIZE",
+                "as": "bytes"
+              }
+            ]
+          },
+          "examples": [
+            "list --since 3d"
+          ]
+        },
+        {
+          "name": "add",
+          "kind": "action",
+          "brief": "add a note",
+          "help": "It is kept as a file.",
+          "disabled": "",
+          "args": [
+            {
+              "name": "text",
+              "brief": "what to keep",
+              "type": "text",
+              "optional": false,
+              "many": true
+            }
+          ],
+          "flags": [],
+          "output": null,
+          "examples": []
+        },
+        {
+          "name": "drop",
+          "kind": "action",
+          "brief": "drop a note",
+          "help": "",
+          "disabled": "",
+          "args": [
+            {
+              "name": "name",
+              "brief": "which",
+              "type": "text",
+              "optional": false,
+              "many": false
+            }
+          ],
+          "flags": [],
+          "output": null,
+          "examples": []
+        }
+      ],
+      "service": {
+        "state": "running",
+        "reason": "",
+        "since": "2026-12-01T09:00:00Z",
+        "restarts": 2,
+        "last_end": {
+          "at": "2026-12-01T08:59:58Z",
+          "exit_code": 1
+        },
+        "memory_mb": 24,
+        "logs_mb": null,
+        "log": "/Users/you/.local/share/nestbox/logs/services/extension/notes/service.log",
+        "not_read": [
+          "logs_mb"
+        ]
+      },
+      "health": null,
+      "page": null,
+      "messages": null,
+      "inbox": null,
+      "report": {
+        "last_at": "2026-12-01T09:00:00Z",
+        "next_at": "2026-12-01T10:00:00Z",
+        "reason": ""
+      },
+      "fetch": null
+    },
+    {
+      "name": "relay",
+      "version": "0.4.0",
+      "previous_version": "",
+      "state": "problem",
+      "reason": "a message could not be handed to it: no token",
+      "description": "carry messages to people",
+      "docs": "",
+      "source": "/Users/you/relay",
+      "in_place": true,
+      "skipped": [],
+      "choices": {
+        "settings": null,
+        "sessions": null,
+        "messages": {
+          "folders": [
+            "web",
+            "docs"
+          ],
+          "handling": "task",
+          "task": "find out why",
+          "senders": {
+            "all": true,
+            "folders": []
+          },
+          "events": null
+        },
+        "service": null,
+        "health": null,
+        "fetch": null,
+        "report": null
+      },
+      "commands": [],
+      "service": {
+        "state": "held",
+        "reason": "",
+        "since": null,
+        "restarts": 0,
+        "last_end": null,
+        "memory_mb": 0,
+        "logs_mb": 0,
+        "log": "/Users/you/.local/share/nestbox/logs/services/extension/relay/service.log",
+        "not_read": []
+      },
+      "health": null,
+      "page": null,
+      "messages": {
+        "send": "what people write"
+      },
+      "inbox": {
+        "schemes": [
+          {
+            "scheme": "person",
+            "targets": 3
+          }
+        ],
+        "max_text_kb": 16,
+        "sender": [
+          "title",
+          "mail"
+        ]
+      },
+      "report": null,
+      "fetch": null
+    },
+    {
+      "name": "torn",
+      "version": "",
+      "previous_version": "",
+      "state": "problem",
+      "reason": "its folder /Users/you/torn is missing",
+      "description": "",
+      "docs": "",
+      "source": "/Users/you/torn",
+      "in_place": true,
+      "skipped": [],
+      "choices": null,
+      "commands": [],
+      "service": null,
+      "health": null,
+      "page": null,
+      "messages": null,
+      "inbox": null,
+      "report": null,
+      "fetch": null
+    }
+  ]
+}

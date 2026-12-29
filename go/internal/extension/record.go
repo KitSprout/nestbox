@@ -80,8 +80,11 @@ const recordForm = 1
 
 // Installed is one installed extension.
 type Installed struct {
-	Name     string // as it is installed
-	Record   Record
+	Name   string // as it is installed
+	Record Record
+	// Unread says that the record cannot be read; what Record holds then counts
+	// for nothing.
+	Unread   bool
 	Dir      string             // where its manifest and code are
 	Manifest *manifest.Manifest // nil when it cannot be read
 	// Env is the entry of the manifest's environment its commands run with;
@@ -127,6 +130,7 @@ func Open(lay layout.Layout, h manifest.Host, name string) (*Installed, error) {
 	if err == nil {
 		err = json.Unmarshal(b, &x.Record)
 	}
+	x.Unread = err != nil
 	if err != nil || x.Record.V > recordForm {
 		x.Problem = fmt.Sprintf("its record %s cannot be read", lay.ExtensionRecord(name))
 		return x, nil
@@ -136,18 +140,6 @@ func Open(lay layout.Layout, h manifest.Host, name string) (*Installed, error) {
 	}
 	x.look(h)
 	return x, nil
-}
-
-// AllowedFor is what the user allowed for an installed extension's command,
-// read from its record alone.
-func AllowedFor(lay layout.Layout, name, command string) Allowed {
-	var r Record
-	if manifest.CheckName(name) == nil {
-		if b, ok, err := fsx.ReadIfExists(lay.ExtensionRecord(name)); ok && err == nil {
-			_ = json.Unmarshal(b, &r)
-		}
-	}
-	return r.Allowed[command]
 }
 
 // look reads the manifest and finds what keeps the extension from running.
@@ -182,15 +174,11 @@ func (x *Installed) look(h manifest.Host) {
 	}
 }
 
-// Silent says why the installed extension name may not send nor say anything of
-// messages now, read from its folder, whatever is kept of it: it rests, or its
-// messages are passed over. "" when it may.
-func Silent(lay layout.Layout, version, name string) string {
-	x, err := Open(lay, manifest.ThisHost(version), name)
-	switch {
-	case err != nil:
-		return ""
-	case x.Rests:
+// Silent says why the extension may not send nor say anything of messages now,
+// whatever is kept of it: it rests, or its messages are passed over. "" when it
+// may.
+func (x *Installed) Silent() string {
+	if x.Rests {
 		return x.Problem
 	}
 	return x.passedOver(manifest.MessagesCapability.Name)
@@ -205,16 +193,22 @@ func (x *Installed) passedOver(capability string) string {
 	return "it asks for " + manifest.SkippedText([]string{capability})
 }
 
+// Unusable is why none of its commands runs, with what to do about it; "" when they
+// do.
+func (x *Installed) Unusable() string {
+	if x.Problem != "" && x.Fix != "" {
+		return x.Problem + "; " + x.Fix
+	}
+	return x.Problem
+}
+
 // State is ok, or problem with its reason: one that keeps every command from
 // running, a program that is missing, commands that are turned off, or an
 // item of the inbox or a report it did not take, or a background service
 // that keeps ending, which hold up nothing else.
 func (x *Installed) State(h manifest.Host) (state, reason string) {
-	switch {
-	case x.Problem != "" && x.Fix != "":
-		return "problem", x.Problem + "; " + x.Fix
-	case x.Problem != "":
-		return "problem", x.Problem
+	if why := x.Unusable(); why != "" {
+		return "problem", why
 	}
 	r := manifest.CheckPrepared(x.Dir, h, x.Record.Environment)
 	for _, why := range append(r.Problems, r.Warnings...) {
@@ -274,11 +268,22 @@ func Save(lay layout.Layout, name string, r Record) error {
 	return fsx.WriteFile(lay.ExtensionRecord(name), append(b, '\n'), layout.FileMode)
 }
 
-// List reads every installed extension, by name.
+// List reads every installed extension, by name; none when their folder cannot be
+// listed.
 func List(lay layout.Layout, h manifest.Host) []*Installed {
+	out, _ := ReadAll(lay, h)
+	return out
+}
+
+// ReadAll is List that says when the extensions' folder is there and cannot be
+// listed.
+func ReadAll(lay layout.Layout, h manifest.Host) ([]*Installed, error) {
 	entries, err := os.ReadDir(lay.Extensions())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []*Installed
 	for _, e := range entries {
@@ -286,7 +291,7 @@ func List(lay layout.Layout, h manifest.Host) []*Installed {
 			out = append(out, x)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // With is the extension as it would be with the manifest m and the record

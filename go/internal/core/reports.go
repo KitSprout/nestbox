@@ -2,14 +2,10 @@ package core
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"nestbox/internal/core/reportdoc"
 )
-
-// Count counts the tokens of the hours of a period. It runs in a worker.
-type Count func(ctx context.Context) ([]reportdoc.Counted, error)
 
 // ReportPart contributes to the report of the host; ReportParts asks every
 // contributor.
@@ -32,7 +28,7 @@ func AccountsOfReport(c Core) reportdoc.Accounts {
 
 // TokenCounter contributes the count of the tokens used from an hour up to a
 // time. fn runs in the loop and gives the count to run in a worker.
-func TokenCounter(fn func(from, to time.Time) Count) Part {
+func TokenCounter(fn func(from, to time.Time) reportdoc.Count) Part {
 	return Part{func(h *handle) { h.w.tokenCounter = fn }}
 }
 
@@ -47,14 +43,11 @@ func ReportParts(c Core, p reportdoc.Period) *reportdoc.Parts {
 	return out
 }
 
-// ErrNoCounter is the error of a count when no module contributed one.
-var ErrNoCounter = errors.New("no module counts the tokens")
-
 // CountTokens is the count of the tokens used from the hour from up to to,
 // which may lie within an hour.
-func CountTokens(c Core, from, to time.Time) Count {
+func CountTokens(c Core, from, to time.Time) reportdoc.Count {
 	if h, ok := c.(*handle); ok && h.w.tokenCounter != nil {
 		return h.w.tokenCounter(from, to)
 	}
-	return func(context.Context) ([]reportdoc.Counted, error) { return nil, ErrNoCounter }
+	return func(context.Context) ([]reportdoc.Counted, error) { return nil, reportdoc.ErrNoCounter }
 }

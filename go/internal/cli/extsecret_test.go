@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -50,8 +51,8 @@ func TestASecretSettingIsNeverShownAndKeptApart(t *testing.T) {
 	listed := false
 	for _, x := range l.Rows {
 		listed = listed || x.Name == "keeps"
-		if x.Name == "keeps" && (x.Settings[1].Value != nil || x.Settings[1].Set == nil || !*x.Settings[1].Set || x.Settings[0].Set != nil) {
-			t.Errorf("the token as JSON: %+v %+v", x.Settings[1], x.Settings[0])
+		if x.Name == "keeps" && !reflect.DeepEqual(x.Choices.Settings, map[string]any{"user": "me", "token": map[string]any{"set": true}}) {
+			t.Errorf("the token as JSON: %+v %+v", x.Choices.Settings, x.State)
 		}
 	}
 	if !listed {

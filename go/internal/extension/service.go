@@ -29,8 +29,7 @@ const (
 	// OpServiceStop stops an extension's background service and answers once
 	// it has ended, before its data is copied or swapped.
 	OpServiceStop = "extension_service_stop"
-	// OpServiceLines answers the last lines a running background service
-	// printed.
+	// OpServiceLines answers the last lines a background service printed.
 	OpServiceLines = "extension_service_lines"
 )
 
@@ -44,7 +43,8 @@ type ServiceArgs struct {
 	Extension string `json:"extension"`
 }
 
-// ServiceLines are the last lines a running background service printed.
+// ServiceLines are the last lines a background service printed: the run under
+// way, or the last one that ended by itself.
 type ServiceLines struct {
 	Lines []string `json:"lines" doc:"its last lines, oldest first"`
 }
@@ -80,17 +80,22 @@ const (
 	ServiceLinesShown = 5
 )
 
-// ServiceEnd is how the last run of a background service that ended by
-// itself ended.
-type ServiceEnd struct {
+// RunEnd is when and how a run of a background service ended.
+type RunEnd struct {
 	At       time.Time `json:"at" doc:"when it ended"`
 	ExitCode *int      `json:"exit_code" doc:"its exit code, -1 when the system could not start its program; null when a signal ended it"`
-	Lines    []string  `json:"lines" doc:"the end of what it printed, at most 1,000 bytes"`
+}
+
+// ServiceEnd is how the last run of a background service that ended by
+// itself ended, with the end of what it printed, at most 1,000 bytes.
+type ServiceEnd struct {
+	RunEnd
+	Lines []string `json:"lines"`
 }
 
 // Refused says the operating system refused to start the program: the run
 // printed nothing, and the lines of an earlier run are not its.
-func (e *ServiceEnd) Refused() bool {
+func (e *RunEnd) Refused() bool {
 	return e.ExitCode != nil && *e.ExitCode == ipc.ExitStartRefused
 }
 
@@ -156,10 +161,15 @@ func ReadServiceNote(lay layout.Layout, name string) ServiceNote {
 // ListedService is an extension's background service in nestbox extensions
 // --json.
 type ListedService struct {
-	State   string      `json:"state" doc:"running; starting; restarting, between a run that ended and the next; off, turned off by hand; or held, gained by the folder it runs in and not yet allowed"`
-	Reason  string      `json:"reason" doc:"why it does not run: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; start_refused, the system could not start its program; null for none of these" is:"text or null"`
-	Since   *time.Time  `json:"since" doc:"since when it runs; null while it does not"`
-	LastEnd *ServiceEnd `json:"last_end" doc:"how its last run that ended by itself ended; null before any did"`
+	State    string     `json:"state" doc:"running; starting; restarting, between a run that ended and the next; off, turned off by hand; or held, gained by the folder it runs in and not yet allowed"`
+	Reason   string     `json:"reason" doc:"why it does not run: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; start_refused, the system could not start its program; null for none of these" is:"text or null"`
+	Since    *time.Time `json:"since" doc:"since when it runs; null while it does not"`
+	Restarts int        `json:"restarts" doc:"how often it was started again after it had ended by itself, since you last added, set or updated it"`
+	LastEnd  *RunEnd    `json:"last_end" doc:"how its last run that ended by itself ended; null before any did"`
+	MemoryMB *int64     `json:"memory_mb" doc:"the memory its processes use"`
+	LogsMB   *int64     `json:"logs_mb" doc:"the size of its log, without the data of the extension"`
+	Log      string     `json:"log" doc:"the file with what its runs printed that ended by themselves"`
+	NotRead  []string   `json:"not_read" doc:"the names of the fields of this object that could not be read"`
 }
 
 // listedService is nil when the extension has no background service.
@@ -168,7 +178,10 @@ func (x *Installed) listedService() *ListedService {
 		return nil
 	}
 	n := ReadServiceNote(x.lay, x.Name)
-	l := &ListedService{State: ServiceShown(n.State, x.Record.ServiceOff), LastEnd: n.LastEnd}
+	l := &ListedService{State: ServiceShown(n.State, x.Record.ServiceOff), NotRead: []string{}}
+	if n.LastEnd != nil {
+		l.LastEnd = &n.LastEnd.RunEnd
+	}
 	if x.ServiceHeld() {
 		l.State = ServiceHeld
 	}

@@ -18,8 +18,8 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/installed"
 	"nestbox/internal/events"
-	"nestbox/internal/extension"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
@@ -63,6 +63,7 @@ func (m *Module) scheduleCheck() {
 type checkIn struct {
 	src     *releases.Source
 	lay     layout.Layout
+	exts    installed.Files // the installed extensions
 	running string
 	oldest  string            // the lowest version of a running part; "" when none is known
 	skip    map[string]string // version -> its state, for refused and bad versions
@@ -157,7 +158,7 @@ func (m *Module) found(in checkIn, out checkOut, err error, requested bool) {
 
 // workIn is what a worker of a conversion needs of the host.
 func (m *Module) workIn() checkIn {
-	return checkIn{src: m.src, lay: m.c.Layout(), running: m.c.Version(), clk: m.c.Clock(), readExe: m.readExe, checked: m.checked}
+	return checkIn{src: m.src, lay: m.c.Layout(), exts: core.Extensions(m.c), running: m.c.Version(), clk: m.c.Clock(), readExe: m.readExe, checked: m.checked}
 }
 
 // checkIn is what a check's worker needs. Update now, requested, tries a
@@ -190,7 +191,7 @@ func take(ctx context.Context, in checkIn, c releases.Contents) (checkOut, error
 	if err != nil {
 		return refusedOr(c.Release, err)
 	}
-	if names := extension.Clashes(in.lay, words); len(names) > 0 {
+	if names := in.exts.Clashes(words); len(names) > 0 {
 		return checkOut{Version: c.Version, SHA: sha, Outcome: outcomeClash, Clashes: names}, nil
 	}
 	return checkOut{Version: c.Version, SHA: sha, Outcome: outcomeNew}, nil

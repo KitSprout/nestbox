@@ -15,10 +15,10 @@ import (
 	"slices"
 	"strings"
 
+	"nestbox/internal/core"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/extapi"
 	"nestbox/internal/inbox/form"
-	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
 	"nestbox/internal/store"
@@ -37,13 +37,13 @@ const StateDeleted = "deleted"
 var handedBack = []string{StateRead, StateInProgress, StateDone, StateSkipped, StateExpired, StateDeleted}
 
 // inboxNamed says whether name is an installed inbox extension.
-func inboxNamed(lay layout.Layout, name string) bool {
-	s, ok := extension.SendingOf(lay, name)
+func (m *Module) inboxNamed(name string) bool {
+	s, ok := core.Extensions(m.c).Sending(name)
 	return ok && s.Inbox != nil
 }
 
 // inboxes are the installed inbox extensions that carry messages to people.
-func (m *Module) inboxes() []extension.InboxExtension { return extapi.Inboxes(m.c.Layout()) }
+func (m *Module) inboxes() []extension.InboxExtension { return extapi.Inboxes(core.Extensions(m.c)) }
 
 // apiSide is the inbox as the api's package sees it.
 type apiSide struct{ m *Module }
@@ -96,7 +96,7 @@ func (m *Module) handBack(tx *store.Tx, r record, state string) error {
 	if r.Source.Type != SourcePerson || r.Via == "" || !slices.Contains(handedBack, state) {
 		return nil
 	}
-	s, ok := extension.SendingOf(m.c.Layout(), r.Via)
+	s, ok := core.Extensions(m.c).Sending(r.Via)
 	if !ok || s.Inbox == nil || !manifest.Takes(s.Subscribe, manifest.TakesState) {
 		return nil
 	}
@@ -126,7 +126,7 @@ func (m *Module) dropPeople(tx *store.Tx) error {
 		return err
 	}
 	for name := range all {
-		if !inboxNamed(m.c.Layout(), name) {
+		if !m.inboxNamed(name) {
 			if err := extapi.ReplacePeople(tx, name, nil); err != nil {
 				return err
 			}

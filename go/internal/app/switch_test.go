@@ -1103,6 +1103,7 @@ func TestAPipeIsLookedAtWithoutWaiting(t *testing.T) {
 }
 
 func TestTheRoleIsNoCommandOfTheHelp(t *testing.T) {
+	withoutNestbox(t)
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"help", "all"}, &out, &errOut); code != 0 || strings.Contains(out.String(), "\n  switch") {
 		t.Errorf("exit %d, %s", code, out.String())

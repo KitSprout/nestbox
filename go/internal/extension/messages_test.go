@@ -48,13 +48,18 @@ func TestACredentialIsKeptApartAndTheRecordHoldsOnlyItsHash(t *testing.T) {
 		(Sending{}).Holds("") {
 		t.Fatalf("credential %q, hash %q", cred, hash)
 	}
-	if _, ok := SendingOf(lay, "nightly"); ok {
-		t.Fatal("an extension without a record sends")
+	h := manifest.ThisHost("1.0.0")
+	if _, err := Open(lay, h, "nightly"); err != ErrNotInstalled {
+		t.Fatalf("an extension without a record: %v", err)
 	}
 	if err := Save(lay, "nightly", Record{Messages: &Sending{Credential: hash, Folders: []string{"web"}, Handling: "later"}}); err != nil {
 		t.Fatal(err)
 	}
-	if s, ok := SendingOf(lay, "nightly"); !ok || s.Handling != HandlingData || s.Folders[0] != "web" {
+	x, err := Open(lay, h, "nightly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := x.Sends(); !ok || s.Handling != HandlingData || s.Folders[0] != "web" {
 		t.Fatalf("the record's choice: %+v %v", s, ok)
 	}
 	// A record carried to a manifest without messages loses them.

@@ -382,6 +382,7 @@ The [website](https://kitsprout.github.io/nestbox/extensions/) shows the list, a
 
 - `nestbox help` lists every extension in a section of its own; `nestbox help <name>` its commands and where its documentation is (`docs`), which is also shown before it is added.
 - `nestbox extensions` lists them with their state, and `nestbox extensions --json` gives everything, as [JSON](json.md#nestbox-extensions---json) describes.
+- Its commands, the list and the help's section need Nestbox to run: without it a command says so and ends with exit code 4, a tool answers so, and `nestbox help` has one line in place of the section.
 - In the services' Claude Code sessions each query and action is an MCP tool, `ext_<name>_<command>`; open sessions see a new extension without a restart.
 
 An extension's data folder is not in Nestbox's backups. `nestbox uninstall` keeps it; `--purge` deletes it with the rest of Nestbox's data.

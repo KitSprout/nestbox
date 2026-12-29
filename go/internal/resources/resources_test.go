@@ -16,10 +16,13 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/coretest"
+	"nestbox/internal/coretest/extdir"
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/manifest"
 	"nestbox/internal/proc"
 	"nestbox/internal/resources"
 	"nestbox/internal/settings"
@@ -715,6 +718,16 @@ log_total_partition_pct = "off"`, before: func(lay layout.Layout) {
 // yet takes no memory.
 func TestTheLogOfAnExtensionsServiceIsMeasuredWithoutItsData(t *testing.T) {
 	r := newRig(t, rigOpts{before: func(lay layout.Layout) {
+		dir := filepath.Join(lay.Home, "notes")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(extdir.Head("notes", "1.0.0", "b")+`, "service": {"run": ["sh"]}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := extension.Save(lay, "notes", extension.Record{ServiceAsked: true, Source: extension.Source{Kind: extension.FromFolder, Address: dir}}); err != nil {
+			t.Fatal(err)
+		}
 		file(t, coretest.Start, lay.ServiceLog("extension", "notes"), 2*mb, 0)
 		file(t, coretest.Start, filepath.Join(lay.ExtensionData("notes"), "large"), 9*mb, 0)
 	}})
@@ -722,6 +735,17 @@ func TestTheLogOfAnExtensionsServiceIsMeasuredWithoutItsData(t *testing.T) {
 	r.h.Advance(time.Minute)
 	if f := r.status().Services[ipc.Extension("notes")]; f["logs_mb"].Value != int64(2) {
 		t.Errorf("its log has %v MB", f["logs_mb"].Value)
+	}
+	// The list of the extensions has the same figure.
+	var logs *int64
+	core.Extensions(r.p.c).Listed("notes", func(rows []extension.Listed, err error) {
+		if err == nil && len(rows) == 1 && rows[0].Service != nil {
+			logs = rows[0].Service.LogsMB
+		}
+	})
+	r.h.Settle()
+	if logs == nil || *logs != 2 {
+		t.Errorf("the list has %v", logs)
 	}
 }
 

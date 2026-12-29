@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/decl"
+	"nestbox/internal/extension"
 )
 
 // recorder is a client that answers every request with an empty object and
@@ -15,6 +16,9 @@ import (
 type recorder struct{ reqs []api.Request }
 
 func (r *recorder) Call(req api.Request) (api.Response, error) {
+	if req.Op == extension.OpList { // whether a word is an extension's; there is none
+		return api.Reply(extension.Listing{Rows: []extension.Listed{}})
+	}
 	r.reqs = append(r.reqs, req)
 	return api.Reply(map[string]any{})
 }

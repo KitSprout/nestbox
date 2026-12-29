@@ -8,9 +8,6 @@ package extension
 // runs.
 
 import (
-	"os"
-
-	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
 
@@ -20,22 +17,6 @@ type InboxExtension struct {
 	Inbox manifest.Inbox
 	// Sending is what the user chose for its messages.
 	Sending Sending
-}
-
-// InboxExtensions are the installed inbox extensions, by their records alone,
-// in the order of their names; none when no extension is installed.
-func InboxExtensions(lay layout.Layout) []InboxExtension {
-	entries, err := os.ReadDir(lay.Extensions())
-	if err != nil {
-		return nil
-	}
-	var out []InboxExtension
-	for _, e := range entries {
-		if s, ok := SendingOf(lay, e.Name()); ok && s.Inbox != nil {
-			out = append(out, InboxExtension{Name: e.Name(), Inbox: *s.Inbox, Sending: s})
-		}
-	}
-	return out
 }
 
 // Person is one person an inbox extension registered.

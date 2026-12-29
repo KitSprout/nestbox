@@ -62,7 +62,7 @@ func (w *world) Start(c core.Core) error {
 		out.Plans = map[string]string{"home": "Claude Ultra", "elsewhere": "Claude Pro"}
 		out.FolderDays = reportdoc.NotKept[reportdoc.FolderDay]()
 	}))
-	c.Contribute(core.TokenCounter(func(from, to time.Time) core.Count {
+	c.Contribute(core.TokenCounter(func(from, to time.Time) reportdoc.Count {
 		w.counts = append(w.counts, [2]time.Time{from, to})
 		return func(context.Context) ([]reportdoc.Counted, error) {
 			if w.rows != nil {
@@ -136,7 +136,7 @@ func (w *world) choose(name string, on bool, every time.Duration) {
 }
 
 func (w *world) changed(name string) {
-	w.c.Notify(core.NotifyExtensionChanged, name)
+	core.Extensions(w.c).Changed(name)
 	w.Settle()
 }
 
@@ -170,20 +170,20 @@ func (w *world) last(name string) reportdoc.Report {
 	return g[len(g)-1]
 }
 
-func (w *world) note(name string) extension.ListedReport {
+func (w *world) note(name string) extension.LastRun {
 	w.t.Helper()
-	for _, x := range extension.ListAll(w.Layout, manifest.ThisHost("0.4.0")).Extensions {
+	for _, x := range extension.ListAll(extension.List(w.Layout, manifest.ThisHost("0.4.0")), manifest.ThisHost("0.4.0")).Rows {
 		if x.Name == name {
 			return *x.Report
 		}
 	}
 	w.t.Fatalf("%s is not listed", name)
-	return extension.ListedReport{}
+	return extension.LastRun{}
 }
 
 func (w *world) state(name string) string {
 	w.t.Helper()
-	for _, x := range extension.ListAll(w.Layout, manifest.ThisHost("0.4.0")).Extensions {
+	for _, x := range extension.ListAll(extension.List(w.Layout, manifest.ThisHost("0.4.0")), manifest.ThisHost("0.4.0")).Rows {
 		if x.Name == name {
 			return x.State + " " + x.Reason
 		}
