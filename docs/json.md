@@ -654,7 +654,7 @@ List the inbox's unread and failed messages.
 | `rows[].kind` | text | by default | message, reply, or state, which tells an extension what became of a message it sent or brought in |
 | `rows[].state` | text | by default | unread, unclaimed (unread, and nobody has it, as unclaimed says), read, answered (read, and answered), expired or failed |
 | `rows[].unclaimed` | object or null | by default | why nobody has it; null for any other |
-| `rows[].unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
+| `rows[].unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; open_failed: no new session could be opened for it; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
 | `rows[].unclaimed.session` | text or null | by default | the session it was with, by its address, or its id where none is known |
 | `rows[].unclaimed.since` | time | `--verbose` | since when |
 | `rows[].session` | text or null | by default | the session that has it, or that it is for while it is unread, by its address, or its id where none is known |
@@ -707,7 +707,7 @@ Show one message in full, with its state and history.
 | `kind` | text | by default | message, reply, or state, which tells an extension what became of a message it sent or brought in |
 | `state` | text | by default | unread, unclaimed (unread, and nobody has it, as unclaimed says), read, answered (read, and answered), expired or failed |
 | `unclaimed` | object or null | by default | why nobody has it; null for any other |
-| `unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
+| `unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; open_failed: no new session could be opened for it; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
 | `unclaimed.session` | text or null | by default | the session it was with, by its address, or its id where none is known |
 | `unclaimed.since` | time | `--verbose` | since when |
 | `session` | text or null | by default | the session that has it, or that it is for while it is unread, by its address, or its id where none is known |

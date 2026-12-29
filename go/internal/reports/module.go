@@ -337,11 +337,12 @@ func (m *Module) usageKept(any) {
 	}
 }
 
-// statusPart names the extensions whose report is overdue.
+// statusPart names the extensions whose report is overdue. One whose record does not read
+// is none of them, as nothing is known of its reports; it is named as a problem.
 func (m *Module) statusPart(b *statusdoc.Builder) {
 	const field, source = "extensions.late_reports", "the reports"
-	on, unread := core.Extensions(m.c).Reporters()
-	if len(unread) > 0 || !core.Extensions(m.c).Read() {
+	on, _ := core.Extensions(m.c).Reporters()
+	if !core.Extensions(m.c).Read() {
 		b.UnreadHost(field, source, b.Now())
 		return
 	}

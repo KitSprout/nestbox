@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -299,46 +300,49 @@ func TestARecordedFolderIsLookedAtAgainBeforeNestboxRuns(t *testing.T) {
 	t.Parallel()
 	for _, given := range []bool{false, true} {
 		for _, stays := range []bool{false, true} {
-			m := newHost(t, layout.Linux)
-			dir := m.lay.DefaultEntry()
-			if given {
-				dir = filepath.Join(place(t, nil), "entry")
-				m.withEntry(dir)
-			}
-			m.loggedOutNow()
-			if err := m.run(); err == nil {
-				t.Fatal("install ended without a login")
-			}
-			if p := m.entryRecord(); !p.Created || p.Made == given {
-				t.Fatalf("recorded %+v", p)
-			}
-			m.write(filepath.Join(dir, "notes.txt"), "mine\n")
-			m.write(filepath.Join(dir, "CLAUDE.md"), "mine too\n")
-			m.claude.statuses, m.claude.asked = []claudecli.Auth{loggedIn}, 0
-			m.answering("n")
-			m.mustRun()
-			if out := m.out.String() + m.warn.String(); strings.Count(out, "is not empty.") != 1 || strings.Count(out, "[y/N]") != 1 {
-				t.Errorf("it says\n%s", out)
-			}
-			if p := m.entryRecord(); p.Created || p.Made || p.ClaudeMD != entryplace.ClaudeMDKept {
-				t.Errorf("recorded %+v", p)
-			}
-			if !stays {
-				_ = os.Remove(filepath.Join(dir, "notes.txt"))
-			}
-			m.mustRun() // nothing is asked again, and the system service is registered now
-			if strings.Contains(m.out.String()+m.warn.String(), "[y/N]") {
-				t.Error("asked again")
-			}
-			m.removes(true)
-			got := slices.Sorted(maps.Keys(contentOf(t, dir)))
-			want := []string{".", "CLAUDE.md"}
-			if stays {
-				want = append(want, "notes.txt")
-			}
-			if !slices.Equal(got, want) {
-				t.Errorf("given %v: left %v", given, got)
-			}
+			t.Run(fmt.Sprintf("given %v, stays %v", given, stays), func(t *testing.T) {
+				t.Parallel()
+				m := newHost(t, layout.Linux)
+				dir := m.lay.DefaultEntry()
+				if given {
+					dir = filepath.Join(place(t, nil), "entry")
+					m.withEntry(dir)
+				}
+				m.loggedOutNow()
+				if err := m.run(); err == nil {
+					t.Fatal("install ended without a login")
+				}
+				if p := m.entryRecord(); !p.Created || p.Made == given {
+					t.Fatalf("recorded %+v", p)
+				}
+				m.write(filepath.Join(dir, "notes.txt"), "mine\n")
+				m.write(filepath.Join(dir, "CLAUDE.md"), "mine too\n")
+				m.claude.statuses, m.claude.asked = []claudecli.Auth{loggedIn}, 0
+				m.answering("n")
+				m.mustRun()
+				if out := m.out.String() + m.warn.String(); strings.Count(out, "is not empty.") != 1 || strings.Count(out, "[y/N]") != 1 {
+					t.Errorf("it says\n%s", out)
+				}
+				if p := m.entryRecord(); p.Created || p.Made || p.ClaudeMD != entryplace.ClaudeMDKept {
+					t.Errorf("recorded %+v", p)
+				}
+				if !stays {
+					_ = os.Remove(filepath.Join(dir, "notes.txt"))
+				}
+				m.mustRun() // nothing is asked again, and the system service is registered now
+				if strings.Contains(m.out.String()+m.warn.String(), "[y/N]") {
+					t.Error("asked again")
+				}
+				m.removes(true)
+				got := slices.Sorted(maps.Keys(contentOf(t, dir)))
+				want := []string{".", "CLAUDE.md"}
+				if stays {
+					want = append(want, "notes.txt")
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("given %v: left %v", given, got)
+				}
+			})
 		}
 	}
 }
@@ -397,23 +401,26 @@ func TestAPurgeOfALeftFolderThatFailsIsFinishedByTheNextOne(t *testing.T) {
 		t.Skip("root deletes where the mode forbids it")
 	}
 	for _, stuck := range []string{"..", ".", ".claude"} {
-		m := newHost(t, layout.Linux)
-		dir := filepath.Join(place(t, nil), "entry")
-		m.withEntry(dir)
-		m.mustRun()
-		m.wardenWrites()
-		m.removes(false)
-		at := filepath.Join(dir, stuck)
-		if err := os.Chmod(at, 0o500); err != nil {
-			t.Fatal(err)
-		}
-		if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err == nil || !fileExists(m.lay.DB()) {
-			t.Errorf("%s: %v\n%s", stuck, err, out)
-		}
-		_ = os.Chmod(at, 0o700)
-		if out := m.removes(true); fileExists(dir) || !strings.Contains(out, " and the entry folder "+dir+".") {
-			t.Errorf("%s, again: the folder is there: %v\n%s", stuck, fileExists(dir), out)
-		}
+		t.Run(stuck, func(t *testing.T) {
+			t.Parallel()
+			m := newHost(t, layout.Linux)
+			dir := filepath.Join(place(t, nil), "entry")
+			m.withEntry(dir)
+			m.mustRun()
+			m.wardenWrites()
+			m.removes(false)
+			at := filepath.Join(dir, stuck)
+			if err := os.Chmod(at, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := m.uninstall(UninstallOptions{Purge: true}, "y"); err == nil || !fileExists(m.lay.DB()) {
+				t.Errorf("%s: %v\n%s", stuck, err, out)
+			}
+			_ = os.Chmod(at, 0o700)
+			if out := m.removes(true); fileExists(dir) || !strings.Contains(out, " and the entry folder "+dir+".") {
+				t.Errorf("%s, again: the folder is there: %v\n%s", stuck, fileExists(dir), out)
+			}
+		})
 	}
 }
 

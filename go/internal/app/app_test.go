@@ -467,7 +467,8 @@ func TestTheKeyListHoldsTheFormatVersionAndTheReservedKeys(t *testing.T) {
 	if !all["rules.schema"] || reserved["rules.schema"] {
 		t.Error("rules.schema is not in the key list as a built key")
 	}
-	for _, name := range []string{"folder.config_dir", "runs.timeout", "runs.max_cost_usd", "runs.per_folder", "rules.schedule"} {
+	for _, name := range []string{"folder.config_dir", "runs.timeout", "runs.max_cost_usd", "runs.per_folder", "rules.schedule",
+		"summaries.when", "summaries.max_cost_usd", "provider.start_at_boot"} {
 		if !reserved[name] {
 			t.Errorf("%s is not declared as reserved", name)
 		}

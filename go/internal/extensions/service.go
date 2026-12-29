@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/extensions/channel"
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
+	"nestbox/internal/manifest"
 )
 
 // runsWait is how long an update waits for the commands of the extension that run when
@@ -140,14 +141,15 @@ func (s *services) look() {
 }
 
 // restLook is how often the folders are read again of extensions whose services rest for
-// what stands in their manifests: their author corrects it, and tells nobody.
+// what stands in their manifests, or whose manifests do not read while nothing tells of a
+// service: their author corrects it, and tells nobody.
 const restLook = 30 * time.Second
 
 // watch has them read again.
 func (s *services) watch() {
 	resting := slices.DeleteFunc(sortedKeys(s.want), func(name string) bool {
 		x := s.book.of(name)
-		return s.want[name].held != holdNotRun || x == nil || x.Record.Source.Kind != extension.FromFolder
+		return x == nil || x.Unread || x.Record.Source.Kind != extension.FromFolder || s.want[name].held != holdNotRun && (x.Manifest != nil || s.tells(x))
 	})
 	if s.resting != nil || len(resting) == 0 {
 		return
@@ -156,7 +158,7 @@ func (s *services) watch() {
 		s.resting = nil
 		s.book.readNow()
 		for _, name := range resting {
-			if x := s.book.of(name); x != nil && !x.Rests {
+			if x := s.book.of(name); x != nil && !x.Rests && x.Manifest != nil {
 				s.book.Changed(name)
 			}
 		}
@@ -220,9 +222,31 @@ func (s *services) stop(name string) {
 func (s *services) services() []ipc.Service {
 	var out []ipc.Service
 	for _, name := range sortedKeys(s.want) {
-		out = append(out, ipc.Extension(name))
+		if x := s.book.of(name); x == nil || x.Manifest != nil || s.tells(x) {
+			out = append(out, ipc.Extension(name))
+		}
 	}
 	return out
+}
+
+// tells says whether anything tells of a background service of an extension whose record
+// or manifest does not read: its manifest, where that rests, or as it was last taken up,
+// a hold, the record of the service's runs, or the keeper. The hold on what nestbox runs
+// nothing of tells of none: it is there whether there is a service or not.
+func (s *services) tells(x *extension.Installed) bool {
+	of := ipc.Extension(x.Name)
+	row, _ := s.book.row(x.Name)
+	if x.Asks != nil && x.Asks.Service != nil {
+		return true
+	}
+	if m, err := manifest.Parse([]byte(row.Manifest), s.c.Version()); err == nil && m.Service != nil {
+		return true
+	}
+	_, ran := s.c.Services().Record(of)
+	_, held := s.c.Facts().Spec(of)
+	_, reported := s.c.Facts().Service(of)
+	return ran || held || reported ||
+		slices.ContainsFunc(s.c.Services().Holds(of), func(h core.Hold) bool { return h.Reason != holdNotRun })
 }
 
 // spec gives the launch spec of a background service: its program in its data

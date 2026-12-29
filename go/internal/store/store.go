@@ -373,6 +373,18 @@ func notFirstStart(lay layout.Layout, copiesOnly bool) bool {
 }
 
 func openWriter(path string) (*sql.DB, error) {
+	if fi, err := os.Stat(path); !fsx.Flushes() && (err != nil || fi.Size() == 0) {
+		// The change of a new file to its log waits for the disk whatever synchronous says:
+		// for less of it than from a journal beside the file. It has an opening of its own,
+		// since a connection that is made anew runs its pragmas on what is there by then.
+		s, err := openSQL(path, "_pragma=busy_timeout(5000)&_pragma=journal_mode(MEMORY)&_pragma=journal_mode(WAL)")
+		if err != nil {
+			return nil, err
+		}
+		if err := s.Close(); err != nil {
+			return nil, err
+		}
+	}
 	return openSQL(path, "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"+
 		"&_pragma=foreign_keys(1)&_pragma=synchronous("+Synchronous()+")")
 }

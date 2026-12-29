@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/releases"
+	"nestbox/internal/setup/entryplace"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/program"
 	"nestbox/internal/setup/reach"
@@ -24,6 +25,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/switchlog/stages"
+	"nestbox/internal/sysservice"
 	"nestbox/internal/textfmt"
 )
 
@@ -225,7 +227,7 @@ func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 	}
 	if at.same && !older && st.over == nil {
 		if !answers || !otherVersion(v.Version, st.cfg.Version) {
-			return false, st.rerun(ctx, loaded, err)
+			return st.rerun(ctx, loaded, err)
 		}
 		from = v.Version // it runs, whatever the link names
 	}
@@ -331,25 +333,42 @@ func (st *state) cancel(j *switchlog.Journal) {
 }
 
 // rerun is an install of the version that is in place. asked is why the
-// running warden did not say its version, nil when it did.
-func (st *state) rerun(ctx context.Context, loaded bool, asked error) error {
+// running warden did not say its version, nil when it did. ended says that install ends
+// here: a package's own supervisor starts the keeper, which goes on with the switch.
+func (st *state) rerun(ctx context.Context, loaded bool, asked error) (ended bool, err error) {
 	if loaded && asked != nil {
 		st.cfg.Log.WarnErr("install.running", asked, "the running nestbox version could not be read")
 		st.unread = asked
 	}
+	st.platformStarts = !loaded && st.cfg.Platform.Supervised() && st.wasSetUp()
 	if st.pending == "" {
-		return nil
+		return false, nil
+	}
+	if st.platformStarts {
+		j, err := switchlog.Read(st.cfg.Layout.SwitchJournal())
+		if err != nil {
+			return false, err
+		}
+		if !st.registered() {
+			if err := st.placeDefinition(st.systemServiceSpec()); err != nil {
+				return false, err
+			}
+		}
+		st.report.From = j.From
+		st.leftToPlatform(j)
+		st.report.Stage = switchlog.StageKeeper // also where a keeper had begun to start it
+		return true, nil
 	}
 	st.ran, st.switched, st.wereOnline = true, true, []string{reach.EntryShort}
 	if !loaded {
-		return nil // the step of the system service starts the keeper, which goes on
+		return false, nil // the step of the system service starts the keeper, which goes on
 	}
 	id := st.pending
 	st.pending = ""
 	if err := st.cfg.Platform.Restart(context.WithoutCancel(ctx)); err != nil {
-		return err
+		return false, err
 	}
-	return st.follow(ctx, id)
+	return false, st.follow(ctx, id)
 }
 
 // versionOf is the version whose placed program link names, "" for another
@@ -1191,7 +1210,7 @@ func (st *state) switchLog() string {
 func (st *state) startNew(ctx context.Context, j *switchlog.Journal) (ended bool, err error) {
 	switch {
 	case !st.wasUp && st.cfg.Platform.Supervised():
-		st.result(j, "nestbox %s is placed; the switch goes on when nestbox starts.", j.To)
+		st.leftToPlatform(j)
 		return true, nil
 	case !st.wasUp && !st.registered():
 		st.pending = j.ID
@@ -1210,10 +1229,26 @@ func (st *state) registered() bool {
 	return len(files) > 0 && fileExists(files[0].Path)
 }
 
+// wasSetUp says whether an install before got as far as starting nestbox, by what it
+// recorded then: the definition alone is there too where that start was refused. Where
+// all records are lost the definition says it.
+func (st *state) wasSetUp() bool {
+	if _, started, err := entryplace.Row(st.cfg.Layout, st.cfg.Reader, sysservice.SpecRow); err == nil && started {
+		return true
+	}
+	_, begun, err := entryplace.Row(st.cfg.Layout, st.cfg.Reader, stepCopy)
+	return (err != nil || !begun) && st.registered()
+}
+
 // handedOn is the result of an install in a session: the service it runs in
 // restarts with the switch.
 func (st *state) handedOn(j *switchlog.Journal) {
 	st.result(j, "nestbox %s is in place. The services restart now; 'nestbox version' shows the result.", j.To)
+}
+
+// leftToPlatform is the result where a package's own supervisor starts nestbox.
+func (st *state) leftToPlatform(j *switchlog.Journal) {
+	st.result(j, "nestbox %s is placed; the switch goes on when nestbox starts.", j.To)
 }
 
 // result prints the last line of an install that ends when it hands the switch
