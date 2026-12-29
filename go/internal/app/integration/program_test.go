@@ -2,6 +2,7 @@ package integration
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -276,6 +277,9 @@ type host struct {
 	// termDir is the folder a command on a terminal runs in; the home when
 	// empty.
 	termDir string
+	// runScript, when set, is what a package's supervisor runs to start the system
+	// service, in place of the program.
+	runScript string
 	// manager starts the system service again when it ends by itself; nil where
 	// the scenario starts and stops it alone.
 	manager *sysManager
@@ -407,7 +411,7 @@ func (m *host) startSystemService() {
 	site := m.siteEnv
 	var cmd *exec.Cmd
 	err = proc.RetryBusy(context.Background(), realClock, func() error {
-		cmd = exec.Command(m.p.executable(), m.p.systemServiceArgs()...)
+		cmd = exec.Command(cmp.Or(m.runScript, m.p.executable()), m.p.systemServiceArgs()...)
 		cmd.Env = append(append(m.p.env(m.home), site...), m.extraEnv...)
 		cmd.Dir = m.home
 		cmd.Stdout, cmd.Stderr = out, out
