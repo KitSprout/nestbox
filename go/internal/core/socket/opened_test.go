@@ -169,3 +169,26 @@ func TestAHookThatComesBeforeItsSessionIsKnownIsHeldUntilThen(t *testing.T) {
 		t.Errorf("a command: %+v", c)
 	}
 }
+
+// Between the reading of its processes and that of its folder a session can become known:
+// what was read before says nothing then, and its hook is not a stranger's.
+func TestAHookWhoseSessionBecomesKnownWhileItIsLookedUpIsItsFolders(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := background(procs(501), 501, 1)
+	tab := opened.NewTable()
+	tab.Begin("box/web/4", dir)
+	s, _ := waiting(t, m, tab, dir)
+	known := opened.Session{ID: "0a1b2c3d-1", Folder: "web", Address: "box/web/4", PID: 82, Start: t0, Run: m[82].Run}
+	s.o.Cwd = func(int) (string, error) {
+		if !tab.Has(known.ID) {
+			tab.Known(known)
+		}
+		return dir, nil
+	}
+	if c := s.identify(85, 501); c.Class != decl.Hook || c.Folder != "web" || !c.Background || c.Hand {
+		t.Errorf("%+v", c)
+	}
+}
