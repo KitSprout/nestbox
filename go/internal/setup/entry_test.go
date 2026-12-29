@@ -3,13 +3,13 @@ package setup
 import (
 	"context"
 	"errors"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/clocktest"
 	"nestbox/internal/layout"
 )
 
@@ -20,22 +20,26 @@ import (
 func advanceWhileBlocked(m *host, looked <-chan struct{}, step time.Duration) (stop func()) {
 	done := make(chan struct{})
 	finished := make(chan struct{})
+	over := func() bool {
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}
 	go func() {
 		defer close(finished)
 		for {
-			select {
-			case <-done:
+			clocktest.Until("install to ask the warden once more", func() bool { return over() || len(looked) > 0 })
+			if over() {
 				return
-			case <-looked:
 			}
+			<-looked
 			// the wait's own timeout is one timer on the clock, the sleep is the other
-			for m.clk.Waiters() < 2 {
-				select {
-				case <-done:
-					return
-				default:
-					runtime.Gosched()
-				}
+			clocktest.Until("install to sleep until its next look", func() bool { return over() || m.clk.Waiters() >= 2 })
+			if over() {
+				return
 			}
 			m.clk.Advance(step)
 		}
