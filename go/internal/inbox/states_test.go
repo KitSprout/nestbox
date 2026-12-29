@@ -654,7 +654,7 @@ func TestWhatARemovedExtensionWasToBeToldIsDeleted(t *testing.T) {
 	if l := ids(w.list(inbox.ListArgs{All: true})); len(l) != 2 {
 		t.Fatalf("before: %v", l)
 	}
-	if err := extension.Remove(w.c.Layout(), "ci"); err != nil {
+	if err := coretest.RemoveExtension(w.c.Layout(), "ci"); err != nil {
 		t.Fatal(err)
 	}
 	w.changed("ci")

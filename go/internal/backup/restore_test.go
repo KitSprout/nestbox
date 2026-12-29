@@ -48,7 +48,9 @@ func newRestoring(t *testing.T, n int, opts ...backup.Option) *restoring {
 		r.transcripts = append(r.transcripts, tr)
 		w.session(id, fmt.Sprintf("box/web/%d", i+1), "web", "", "ended", tr, h.Clock.Now())
 	}
-	r.memory = filepath.Join(h.Layout.ClaudeProjectDir(web), "memory", "MEMORY.md")
+	real, err := filepath.EvalSymlinks(web) // as Claude Code names the project of a memory; the temporary folder can be a link
+	must(t, err)
+	r.memory = filepath.Join(h.Layout.ClaudeProjectDir(real), "memory", "MEMORY.md")
 	write(t, r.memory, "old\n")
 	r.entry = transcript(t, h, h.Layout.Entry, "e1", "old\n")
 	w.session("e1", "box/entry/1", "entry", "", "ended", r.entry, h.Clock.Now())
