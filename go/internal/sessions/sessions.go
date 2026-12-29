@@ -241,6 +241,10 @@ func (m *Module) onSignal(s core.Signal) {
 			cv.state = stateActive // a resumed session
 			delete(m.ending, cv.id)
 		}
+		var read int64 // where the transcript ends that the title is read from
+		if s.Event == "SessionStart" || s.Event == "UserPromptSubmit" {
+			read = files.End(cv.transcript)
+		}
 		m.followTitle(cv, s.Event)
 		if titleEvents[s.Event] {
 			followOwner(cv)
@@ -248,7 +252,10 @@ func (m *Module) onSignal(s core.Signal) {
 		if s.Event == "Stop" || s.Event == "StopFailure" {
 			m.stopContext(cv)
 		}
-		hookTitle = m.titles(cv, s.Event, sig, users)
+		if hookTitle = m.titles(cv, s.Event, sig, users); hookTitle != "" {
+			n := &cv.tr.Named
+			n.Gave, n.In, n.From = hookTitle, cv.transcript, read
+		}
 		m.settle(cv)
 		switch s.Event {
 		case "UserPromptSubmit":
@@ -423,10 +430,14 @@ func (m *Module) session(tx *store.Tx, id, folder string, now time.Time) (*sessi
 
 // titles gives the title for the hook now handled: the short address at
 // session start, the short address and the first words of the message on the
-// user's first prompt; users tells whether the prompt is the user's.
+// user's first prompt; users tells whether the prompt is the user's. A title of the
+// user's that one of these was written over is given back at each of the two until it
+// stands.
 func (m *Module) titles(cv *session, event string, sig activity.HookSignal, users bool) string {
 	short := cv.folder + "/" + strconv.Itoa(cv.seq)
 	switch {
+	case cv.tr.Named.Back != "" && (event == "SessionStart" || event == "UserPromptSubmit"):
+		return cv.tr.Named.Back
 	case event == "SessionStart" && !cv.titled:
 		cv.title = short
 		return short
@@ -435,6 +446,7 @@ func (m *Module) titles(cv *session, event string, sig activity.HookSignal, user
 		if w := firstWords(sig.Prompt, titleFirstWords); w != "" {
 			short += " " + w
 		}
+		cv.tr.Named.Ours = short
 		cv.title = short
 		return short
 	}
@@ -457,33 +469,69 @@ func (m *Module) followTitle(cv *session, event string) {
 	if cv.transcript == "" || !titleEvents[event] {
 		return
 	}
-	t := files.LatestTitle(cv.transcript)
-	if t == "" || m.ownTitle(cv, t) {
+	m.settleTitle(cv)
+	m.keepTitle(cv, files.LatestTitle(cv.transcript))
+}
+
+// settleTitle finds out whether the title that a hook's answer gave last was written over
+// one that the user gave while the hook ran. That one is the session's title then, and
+// goes back into the session with the next hook that can name it.
+func (m *Module) settleTitle(cv *session) {
+	n := &cv.tr.Named
+	if n.Gave == "" {
 		return
 	}
+	own := func(t string) bool { return t == n.Ours || t == n.Over || m.startTitle(cv, t) }
+	users, over := files.GivenBefore(n.In, n.From, n.Gave, own)
+	switch {
+	case !over:
+	case users == "":
+		*n = activity.Named{Ours: n.Ours}
+	default:
+		cv.title, cv.titled = users, true
+		*n = activity.Named{Ours: n.Ours, Back: users, Over: n.Gave}
+	}
+}
+
+// keepTitle takes the newest title of a transcript unless it is nestbox's, and reports
+// whether it was taken.
+func (m *Module) keepTitle(cv *session, t string) bool {
+	n := &cv.tr.Named
+	if t != "" && t == n.Back && n.Gave == "" { // the user gave it again
+		n.Back, n.Over = "", ""
+	}
+	if t == "" || m.ownTitle(cv, t) {
+		return false
+	}
 	cv.title, cv.titled = t, true
+	n.Back, n.Over = "", ""
+	return true
 }
 
 // takeTitle takes a title read from a live session's transcript outside a
 // hook signal by the rule followTitle keeps, saves and publishes it, and
 // reports whether it was taken.
 func (m *Module) takeTitle(cv *session, t string) bool {
-	if t == "" || m.ownTitle(cv, t) {
+	if !m.keepTitle(cv, t) {
 		return false
 	}
-	cv.title, cv.titled = t, true
 	m.save(cv)
 	m.publish(cv, "")
 	return true
 }
 
-// ownTitle reports whether a transcript's title is the session's stored
-// one or one nestbox gave it: its start title, or the service's name or
-// name prefix, which a session the service creates may carry.
+// ownTitle reports whether a transcript's title is the session's stored one or one that
+// nestbox gave it.
 func (m *Module) ownTitle(cv *session, t string) bool {
+	n := cv.tr.Named
+	return t == cv.title || t == n.Ours || t == n.Gave || t == n.Over || m.startTitle(cv, t)
+}
+
+// startTitle reports whether a title is what the session starts with: its short address, or
+// the service's name or name prefix, which a session the service creates may carry.
+func (m *Module) startTitle(cv *session, t string) bool {
 	host := m.c.Host()
-	return t == cv.title || t == cv.folder+"/"+strconv.Itoa(cv.seq) || t == core.ServiceName(host, cv.folder) ||
-		strings.HasPrefix(t, host+"-"+cv.folder)
+	return t == cv.folder+"/"+strconv.Itoa(cv.seq) || t == core.ServiceName(host, cv.folder) || strings.HasPrefix(t, host+"-"+cv.folder)
 }
 
 // firstWords is the message's first words within max characters, cut at a

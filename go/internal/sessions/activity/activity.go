@@ -93,8 +93,27 @@ type Track struct {
 	// LineAt.
 	HeardAt time.Time `json:",omitzero"`
 	LineAt  time.Time `json:",omitzero"`
+	// Named is what became of the titles that hooks' answers gave.
+	Named Named `json:",omitzero"`
 	// Mode is the permission mode the newest hook that names one gave.
 	Mode string `json:",omitempty"`
+}
+
+// Named follows the titles that a hook's answer gave the session. Claude Code writes one
+// into the transcript when the hook has ended, so one that the user gave meanwhile stands
+// before it and is written over.
+type Named struct {
+	// Ours is the title that nestbox made for the first prompt.
+	Ours string `json:",omitempty"`
+	// Gave is the title that an answer gave last, until it was found in the transcript In;
+	// From is where that ended when the hook read it.
+	Gave string `json:",omitempty"`
+	In   string `json:",omitempty"`
+	From int64  `json:",omitempty"`
+	// Back is the user's title that was written over: every hook that can name the session
+	// gives it back until it stands again. Over is the title that stands over it.
+	Back string `json:",omitempty"`
+	Over string `json:",omitempty"`
 }
 
 // How far nestbox's own question is.

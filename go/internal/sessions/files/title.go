@@ -60,6 +60,56 @@ func LatestTitle(path string) string {
 	return tailTitle(f)
 }
 
+// End is where the transcript at path ends now; 0 when it cannot be read.
+func End(path string) int64 {
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return st.Size()
+}
+
+// GivenBefore looks in the transcript at path, from the offset on, for the first record of
+// the title gave, and tells the last title before it that a hook or the user gave and that
+// is not own. over says that the look is done: gave was found, or as much was written since
+// as a read of the head takes.
+func GivenBefore(path string, from int64, gave string, own func(string) bool) (title string, over bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	buf, err := io.ReadAll(io.NewSectionReader(f, from, titleRead))
+	if err != nil {
+		return "", false
+	}
+	full := len(buf) == titleRead
+	for len(buf) > 0 {
+		var line []byte
+		line, buf = cutLine(buf)
+		if len(line) > titleLineMax {
+			continue
+		}
+		t, ok := claudetext.ParseTitle(line)
+		switch {
+		case !ok || !t.Given:
+		case t.Text == gave:
+			return title, true
+		case !own(t.Text):
+			title = t.Text
+		}
+	}
+	return title, full
+}
+
+// cutLine is the first line of buf, and what follows it.
+func cutLine(buf []byte) (line, rest []byte) {
+	if i := bytes.IndexByte(buf, '\n'); i >= 0 {
+		return buf[:i], buf[i+1:]
+	}
+	return buf, nil
+}
+
 func tailTitle(f *os.File) string { return titleIn(tailOf(f)) }
 
 // tailOf is the whole lines among the last titleTail bytes of a file; nil when it cannot
@@ -92,12 +142,8 @@ func tailOf(f *os.File) []byte {
 func titleIn(buf []byte) string {
 	var custom, ai string
 	for len(buf) > 0 {
-		line := buf
-		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
-			line, buf = buf[:i], buf[i+1:]
-		} else {
-			buf = nil
-		}
+		var line []byte
+		line, buf = cutLine(buf)
 		if len(line) > titleLineMax {
 			continue
 		}
