@@ -483,6 +483,10 @@ func (p *parser) address(f map[string]json.RawMessage, m *Manifest) string {
 // PageAddress reads the address of a page as it is given to a browser: one of the web, with
 // no name and no password in it. Nothing else that a browser or the system opens is one.
 func PageAddress(s string) (*url.URL, error) {
+	const most = 2000
+	if len(s) > most {
+		return nil, fmt.Errorf("the address is longer than %d bytes", most)
+	}
 	u, err := url.Parse(s)
 	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
 		strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {

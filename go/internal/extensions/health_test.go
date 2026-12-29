@@ -295,3 +295,49 @@ func TestWhenACheckRunsIsChosenAndPutBack(t *testing.T) {
 		t.Errorf("put back: %+v", e.Choices.Health)
 	}
 }
+
+// A check that cannot run is tried again after a minute, not at once and not never.
+func TestACheckAtAnIntervalThatCannotRunIsTriedAgain(t *testing.T) {
+	w := newWorld(t)
+	w.checked(extension.Record{HealthEvery: 10 * time.Minute})
+	w.will(good)
+	file := w.file(manifest.File)
+	whole, _ := os.ReadFile(file)
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A program that the login shell's PATH lacks, and one that does not read.
+	for _, text := range []string{strings.Replace(string(whole), `"brief": "b",`, `"brief": "b", "needs": {"programs": ["no-such-program"]},`, 1), "{"} {
+		write(text)
+		w.changed()
+		n := w.runs()
+		w.Advance(time.Hour)
+		if w.runs() != n {
+			t.Fatalf("it ran with %s", text)
+		}
+		write(string(whole))
+		w.Advance(time.Minute + time.Second)
+		if e := w.listed(); w.runs() != n+1 || e.State != "ok" {
+			t.Errorf("repaired: %d runs more, %s %q", w.runs()-n, e.State, e.Reason)
+		}
+	}
+}
+
+// After the clock was put back the last answer is of a time to come: it is not taken as new.
+func TestAnAnswerOfATimeToComeIsNoNewOne(t *testing.T) {
+	w := newWorld(t)
+	w.checked(extension.Record{})
+	w.will(good)
+	w.looked()
+	later := w.Clock.Now().Add(24 * time.Hour)
+	if err := coretest.ChangeExtension(w.Layout, "pinger", func(r *extension.Row) { r.Says.Health.At = later }); err != nil {
+		t.Fatal(err)
+	}
+	w.changed()
+	if e := w.looked(); w.runs() != 2 || e.Health.At.After(w.Clock.Now()) {
+		t.Errorf("%d runs, said at %s", w.runs(), e.Health.At)
+	}
+}

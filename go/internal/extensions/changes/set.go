@@ -348,6 +348,9 @@ func (m *Module) applySet(a *change.Applying) {
 					m.refuse(a, name, err)
 					return
 				}
+				if len(d.Secrets) > 0 {
+					m.book.SecretsGiven(name)
+				}
 				err = m.book.Write(name, &next, text)
 			}
 			if err != nil {

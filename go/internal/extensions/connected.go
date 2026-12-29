@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions/requests"
@@ -39,26 +40,49 @@ func (x connected) Answer(name string, asked []envelope.Envelope, done func([]en
 	x.requests.Channel(name, asked, done)
 }
 
+// saysWrite is how long what a run says of itself is kept in memory before it is written, so
+// that one that says much writes little. Lost with the warden, it is said again.
+const saysWrite = time.Second
+
+// saidBy is what was said last by the extension name of the row r.
+func (b *book) saidBy(name string, r extension.Row) extension.Says {
+	if s, ok := b.said[name]; ok {
+		return s
+	}
+	return r.Says
+}
+
 func (x connected) Says(name string, pid int, change func(*extension.Says)) {
 	r, ok := x.row(name)
 	if !ok {
 		return
 	}
-	says := extension.Says{Run: pid}
-	if r.Says.Run == pid {
-		says = r.Says
+	record, _ := x.c.Services().Record(ipc.Extension(name))
+	last := x.saidBy(name, r)
+	says := extension.Says{Run: pid, Began: record.Started}
+	if last.Run == pid && last.Began.Equal(record.Started) {
+		says = last
 	}
-	if change(&says); same(says, r.Says) {
+	if change(&says); same(says, last) {
 		return
 	}
-	if err := x.keep(name, func(r *extension.Row) { r.Says = says }); err != nil {
-		x.c.Log().WarnErr("extensions.says", err, "what an extension says of itself could not be kept", "extension", name)
+	_, waits := x.said[name]
+	x.said[name] = says
+	if waits {
+		return
 	}
+	x.c.At(x.c.Now().Add(saysWrite), core.Act, "extensions.says", func() {
+		says := x.said[name]
+		delete(x.said, name)
+		if err := x.keep(name, func(r *extension.Row) { r.Says = says }); err != nil {
+			x.c.Log().WarnErr("extensions.says", err, "what an extension says of itself could not be kept", "extension", name)
+		}
+	})
 }
 
 // same says whether nothing differs but the time at which the same was said again.
 func same(a, b extension.Says) bool {
-	return a.Run == b.Run && a.Page == b.Page && (a.Health == nil) == (b.Health == nil) &&
+	return a.Run == b.Run && a.Began.Equal(b.Began) && a.Page == b.Page && (a.Health == nil) == (b.Health == nil) &&
 		(a.Health == nil || a.Health.State == b.Health.State && a.Health.Message == b.Health.Message)
 }
 

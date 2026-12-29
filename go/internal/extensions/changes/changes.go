@@ -53,6 +53,9 @@ type Book interface {
 	// Renewed says that the code of the extension is taken up anew, so that its background
 	// service starts again once it is Changed, also one that is told of its choices.
 	Renewed(name string)
+	// SecretsGiven says that secret settings of the extension have new values, which its
+	// configuration does not show.
+	SecretsGiven(name string)
 	// Quiet calls done once no command of the extension runs any more.
 	Quiet(name string, done func(error))
 	// Swept calls done once no version of the extension is being deleted that nothing

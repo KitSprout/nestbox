@@ -314,6 +314,9 @@ func within(path, dir string) bool {
 	return dir != "" && strings.HasPrefix(path, dir+string(filepath.Separator))
 }
 
+// SecretsGiven has the program of the extension name told, though what it is told is the same.
+func (s *services) SecretsGiven(name string) { s.channels.Tell(name) }
+
 // Renewed has the service of the extension name start again with the next change of it.
 func (s *services) Renewed(name string) { s.anew[name] = true }
 

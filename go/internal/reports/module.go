@@ -96,7 +96,7 @@ func (m *Module) Start(c core.Core) error {
 	core.Extensions(c).ReportsStand(m.stands)
 	core.Extensions(c).AcknowledgedBy(m.desk.acknowledged)
 	c.On(core.OnNotify(installed.NotifyChanged, core.Act, m.changed))
-	c.On(core.OnNotify(installed.NotifyOpened, core.Act, m.changed)) // what waited for the channel goes at once
+	c.On(core.OnNotify(installed.NotifyOpened, core.Act, m.opened))
 	c.On(core.OnNotify(core.NotifyLoginRead, core.Act, m.loginRead))
 	c.On(core.OnNotify(core.NotifyUsageKept, core.Act, m.usageKept))
 	c.On(core.OnFact(facts.FactEnviron, core.Act, func(ch facts.Change) {
@@ -314,6 +314,14 @@ func (m *Module) changed(data any) {
 		m.keep(name, p)
 	}
 	m.look()
+}
+
+// opened tries at once what the extension did not take before its channel was open. One that
+// is with it now goes on.
+func (m *Module) opened(data any) {
+	if name, _ := data.(string); !m.running[name] {
+		m.changed(data)
+	}
 }
 
 // usageKept gives every live report: the usage was just read.

@@ -167,3 +167,28 @@ func TestTheFirstReportWaitsForTheChannelToOpen(t *testing.T) {
 		t.Errorf("%d given, %s", n, w.state("ship"))
 	}
 }
+
+// One that was refused right after the opening waits as any other, and one that is due while
+// the service is being stopped is not given to it.
+func TestAReportNotTakenAtTheOpeningWaitsItsTime(t *testing.T) {
+	t.Parallel()
+	w := channelled(t, "", false)
+	hello := w.told("hello")[0].ID
+	line, _ := envelope.Encode(envelope.Envelope{Type: "hello", ID: hello, Body: &envelope.Hello{}})
+	w.Keeper.Wrote(ship, string(line))
+	w.Settle()
+	w.acks("later", "not yet")
+	if n := len(w.told("report")); n != 1 {
+		t.Fatalf("%d given at once", n)
+	}
+	w.Advance(time.Minute)
+	if n := len(w.told("report")); n != 2 {
+		t.Errorf("%d given after a minute", n)
+	}
+	w.Keeper.Lingers = true
+	w.Keeper.Report(ipc.ServiceProc{Service: ship, State: ipc.StateStopped, Asked: true})
+	w.Settle()
+	if why := w.state("ship"); !strings.Contains(why, "its background service was stopped") {
+		t.Errorf("stopped with a report: %s", why)
+	}
+}

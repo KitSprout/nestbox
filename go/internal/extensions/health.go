@@ -19,6 +19,8 @@ type health struct {
 	book  *book
 	runs  map[string]*check
 	timer map[string]*core.Timer // the next check by the interval
+	// tried is when a check was begun that gave no answer, since it could not run.
+	tried map[string]time.Time
 }
 
 // check is a health check that runs.
@@ -29,9 +31,10 @@ type check struct {
 }
 
 func newHealth(c core.Core, b *book) *health {
-	h := &health{c: c, book: b, runs: map[string]*check{}, timer: map[string]*core.Timer{}}
+	h := &health{c: c, book: b, runs: map[string]*check{}, timer: map[string]*core.Timer{}, tried: map[string]time.Time{}}
 	c.On(core.OnNotify(installed.NotifyChanged, core.Act, func(v any) {
 		name, _ := v.(string)
+		delete(h.tried, name)
 		h.plan(name)
 	}))
 	all := func() {
@@ -106,22 +109,33 @@ func (b *book) Looked() {
 }
 
 // plan has the check of the extension name run at its interval, counted from its last answer.
+// One that could not run is tried again after as long as a look waits between two: its
+// author may have corrected the manifest, and tells nobody.
 func (h *health) plan(name string) {
 	h.timer[name].Stop()
 	delete(h.timer, name)
 	x := h.book.of(name)
-	if x == nil || !x.HasCheck() || x.Record.HealthEvery == 0 || h.runs[name] != nil {
+	if x == nil || x.Record.HealthEvery == 0 || h.runs[name] != nil {
 		return // while one runs its end plans the next
 	}
 	wait := time.Duration(0)
 	if last := h.last(name); last != nil {
 		wait = max(x.Record.HealthEvery-h.age(last.At), 0)
 	}
+	if at, ok := h.tried[name]; ok {
+		wait = max(wait, extension.HealthRecheck-h.c.Now().Sub(at))
+	}
 	h.timer[name] = h.c.At(h.c.Now().Add(wait), core.Act, "extensions.health", func() {
 		delete(h.timer, name)
-		if x := h.book.of(name); x != nil && x.HasCheck() {
-			h.start(x)
-		}
+		h.book.Fresh(name, func() {
+			if x := h.book.of(name); x != nil && x.HasCheck() {
+				h.start(x)
+			}
+			if h.runs[name] == nil && h.timer[name] == nil {
+				h.tried[name] = h.c.Now()
+				h.plan(name)
+			}
+		})
 	})
 }
 
@@ -157,7 +171,10 @@ func (h *health) start(x *extension.Installed) {
 					return
 				}
 			}
-		case a.ok && err == nil:
+		case !a.ok || err != nil:
+			h.tried[name] = h.c.Now()
+		default:
+			delete(h.tried, name)
 			if err := h.book.keep(name, func(r *extension.Row) { r.Says = extension.Says{Health: &a.said, Revision: r.Revision} }); err != nil {
 				h.c.Log().WarnErr("extensions.health", err, "what the health check of an extension said could not be kept", "extension", name)
 			}

@@ -141,7 +141,7 @@ func TestALineThatIsNoEnvelopeIsAnsweredAndLoggedAndTheChannelStaysOpen(t *testi
 	}
 	w.Advance(time.Minute)
 	log, _ := os.ReadFile(w.Layout.ServiceLog(service.Parts()))
-	if !strings.Contains(string(log), "wrote on its channel what is no envelope:\nstarting ...\n{\"protocol\":2,\"type\":\"config\"\n[1]\nxxx") || strings.Contains(string(log), "dance") {
+	if !strings.Contains(string(log), "wrote on its channel what is no envelope:\n  starting ...\n  {\"protocol\":2,\"type\":\"config\"\n  [1]\n  xxx") || strings.Contains(string(log), "dance") {
 		t.Errorf("the service's log:\n%s", log)
 	}
 	// The lines of the last run that ended are that run's own.
@@ -431,5 +431,109 @@ func TestAServiceThatWasToldOfAChangeIsNotStartedWhileAnUpdateHasItStopped(t *te
 	w.changed()
 	if specs, _, _ := w.Keeper.State(); w.Keeper.PIDOf(service) == 0 || !slices.Contains(specs[service].Env, "NESTBOX_EXT_SET_SERVER=two") {
 		t.Errorf("after the update it runs as %d with %v", w.Keeper.PIDOf(service), specs[service].Env)
+	}
+}
+
+func TestAProgramIsToldOfASecretThatWasGivenAnew(t *testing.T) {
+	w := newWorld(t)
+	w.speaker(extension.Record{Allowed: map[string]extension.Allowed{}, Settings: map[string]string{}}, "")
+	w.opens()
+	w.heard()
+	for i, value := range []string{"first", "second"} {
+		p, e := w.atTerminal(extension.KindSet, extension.SetContent{Extension: "pinger", Secrets: []string{"token"}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if r := w.Call(coretest.Terminal(), true, extension.OpSecrets, extension.SecretsArgs{ID: p.ID, Values: map[string]string{"token": value}}); !r.OK {
+			t.Fatal(r.Error)
+		}
+		w.yes(p.ID)
+		got := w.heard()
+		if text, _ := json.Marshal(got); !slices.Equal(types(got), []string{"config_changed"}) || strings.Contains(string(text), value) {
+			t.Errorf("secret %d: told %s", i+1, text)
+		}
+	}
+}
+
+// Another run can have the process number of the one before, as after a restart of the computer.
+func TestWhatARunSaidIsNotTakenForTheWordOfOneWithTheSameNumber(t *testing.T) {
+	w := newWorld(t)
+	w.speaker(extension.Record{}, "")
+	w.opens()
+	w.wrote(says("health", "h", `,"state":"problem","message":"signed out"`))
+	w.Advance(time.Minute)
+	pid := w.Keeper.PIDOf(service)
+	if w.listed().Reason != "signed out" {
+		t.Fatal("not said")
+	}
+	code := 0
+	w.Keeper.Report(ipc.ServiceProc{Service: service, State: ipc.StateExited, ExitCode: &code, Restarts: 1})
+	w.Settle()
+	w.Advance(time.Second)
+	w.Keeper.Report(ipc.ServiceProc{Service: service, State: ipc.StateRunning, PID: pid, Restarts: 1, Start: w.Clock.Now()})
+	w.Settle()
+	if e := w.listed(); e.Health != nil || e.State != "ok" {
+		t.Errorf("the next run: %s %q", e.State, e.Reason)
+	}
+}
+
+func TestTheHelloThatAMistakeInTheManifestKeptBackComesOnceItIsRepaired(t *testing.T) {
+	w := newWorld(t)
+	w.speaker(extension.Record{}, "")
+	file := filepath.Join(w.Layout.Home, "pinger", manifest.File)
+	whole, _ := os.ReadFile(file)
+	if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.Restart()
+	w.Settle()
+	w.heard()
+	w.Advance(30 * time.Minute)
+	if got := w.heard(); len(got) != 0 {
+		t.Fatalf("told %v", types(got))
+	}
+	if err := os.WriteFile(file, whole, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.listed()
+	if got := types(w.heard()); !slices.Equal(got, []string{"hello"}) {
+		t.Errorf("repaired, it is told %v", got)
+	}
+}
+
+// What is refused is told once in the log, and a configuration that did not arrive comes
+// with the next change; one that changed before the hello was answered comes after it.
+func TestAConfigurationThatDidNotArriveIsToldLater(t *testing.T) {
+	w := newWorld(t)
+	w.speaker(extension.Record{}, "")
+	w.speaker(extension.Record{Settings: map[string]string{"server": "two"}}, "")
+	if got := types(w.heard()); !slices.Equal(got, []string{"hello"}) {
+		t.Fatalf("before the hello was answered: %v", got)
+	}
+	hello := w.Keeper.Sent(ipc.TypeChannelIn)[0]
+	var h struct{ ID string }
+	_ = json.Unmarshal([]byte(hello.Line), &h)
+	w.wrote(says("hello", h.ID, ""))
+	if got := types(w.heard()); !slices.Equal(got, []string{"config_changed"}) {
+		t.Fatalf("after it: %v", got)
+	}
+	w.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeChannelIn: {Code: ipc.CodeChannelFull, Error: "full"}}
+	w.speaker(extension.Record{Settings: map[string]string{"server": "three"}}, "")
+	for range 100 {
+		w.wrote("junk")
+	}
+	if n := len(w.Logs.Find("extensions", "extensions.channel", "line_refused", "")); n != 1 {
+		t.Errorf("%d warnings", n)
+	}
+	w.Keeper.Refusals = nil
+	w.heard()
+	w.changed()
+	if got := types(w.heard()); !slices.Equal(got, []string{"config_changed"}) {
+		t.Errorf("once it reads: %v", got)
+	}
+	w.Advance(time.Minute)
+	log, _ := os.ReadFile(w.Layout.ServiceLog(service.Parts()))
+	if n := strings.Count(string(log), "junk"); n != 50 || !strings.Contains(string(log), "more of it than is kept here") {
+		t.Errorf("%d stray lines are kept", n)
 	}
 }

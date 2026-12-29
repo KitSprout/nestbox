@@ -123,13 +123,15 @@ type book struct {
 	// nil until the module has started.
 	channels *channel.Channels
 	health   *health
+	// said is what runs said of themselves and is not written yet.
+	said map[string]extension.Says
 }
 
 // Reader reads the installed extensions and gives the answers about them.
 func Reader(c core.Core) installed.Extensions { return newBook(c) }
 
 func newBook(c core.Core) *book {
-	b := &book{files: files{c.Layout(), c.Version(), c.Clock(), &atomic.Pointer[map[string]extension.Row]{}, newUse(), ownWords(c)}, c: c, one: map[string]int{}}
+	b := &book{files: files{c.Layout(), c.Version(), c.Clock(), &atomic.Pointer[map[string]extension.Row]{}, newUse(), ownWords(c)}, c: c, one: map[string]int{}, said: map[string]extension.Says{}}
 	b.rows.Store(&map[string]extension.Row{})
 	b.readNow()
 	return b
@@ -285,7 +287,8 @@ func (b *book) stands() map[string]extension.Stand {
 		}
 		if x := b.of(name); x != nil {
 			r, _ := b.row(name)
-			says := x.CountsOf(r.Says, run)
+			record, _ := b.c.Services().Record(of)
+			says := x.CountsOf(b.saidBy(name, r), run, record.Started)
 			st.Page, st.Health.Last = says.Page, says.Health
 		}
 		st.Health.Checking = b.health != nil && b.health.checks(name)

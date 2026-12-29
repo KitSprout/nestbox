@@ -77,9 +77,11 @@ type line struct {
 	// older than the hello, and answer that of the warden before.
 	earlier bool
 	hello   string // the id of the hello
+	greeted bool   // that was written
 	open    bool
 	mute    bool // it did not answer in time
 	tries   int
+	refused bool // the last line was not taken
 	again   *core.Timer
 	told    []byte // the configuration that the program has
 	// stopping: it was told that it is about to be stopped.
@@ -214,7 +216,7 @@ func (x *Channels) greet(l *line) {
 		x.greetAt(l, x.c.Now().Add(ack.Wait(l.tries)))
 		return
 	}
-	l.told = known(cfg)
+	l.told, l.greeted = known(cfg), true
 	x.write(l, envelope.Envelope{Type: envelope.TypeHello.Name, ID: l.hello, Body: &envelope.Hello{Nestbox: x.c.Version(), Host: &envelope.Host{Name: x.c.Host()},
 		Window: window, Config: cfg}}, nil)
 	if !x.here(l) {
@@ -265,10 +267,11 @@ func (x *Channels) write(l *line, e envelope.Envelope, refused func(code string)
 		return
 	}
 	x.c.Services().Keeper(ipc.Message{Type: ipc.TypeChannelIn, Service: ipc.Extension(l.name), PID: l.pid, Line: string(text)}, func(a ipc.Message) {
-		if !a.Refused() {
+		first := !l.refused
+		if l.refused = a.Refused(); !l.refused {
 			return
 		}
-		if a.Code != ipc.CodeNoChannel { // else the run has ended, which the keeper tells too
+		if first && a.Code != ipc.CodeNoChannel { // else the run has ended, which the keeper tells too
 			x.c.Log().Warn("extensions.channel", "line_refused", "a background service did not get a line", "extension", l.name, "type", e.Type, "code", a.Code)
 		}
 		if refused != nil {
@@ -421,7 +424,7 @@ func (x *Channels) strays(name string, pid int, text string) {
 	if len(text) > strayCut {
 		text = strings.ToValidUTF8(text[:strayCut], "") + "..."
 	}
-	s.lines = append(s.lines, text)
+	s.lines = append(s.lines, "  "+text) // no line of it is taken for a heading of the log
 }
 
 func (x *Channels) writeStray(name string) {
@@ -441,6 +444,13 @@ func (x *Channels) writeStray(name string) {
 // Changed tells the program its configuration where that is another than it has.
 func (x *Channels) Changed(name string) {
 	l := x.of[name]
+	if l != nil && !l.greeted { // what kept the hello back may be repaired
+		if _, _, err := x.host.Config(name); err == nil {
+			l.again.Stop()
+			x.greet(l)
+		}
+		return
+	}
 	if l == nil || !l.open || l.stopping {
 		return
 	}
@@ -456,6 +466,14 @@ func (x *Channels) Changed(name string) {
 	x.write(l, envelope.Envelope{Type: envelope.TypeNotice.Name, ID: newID(), Body: &envelope.Notice{What: envelope.NoticeConfigChanged, Config: cfg}}, func(string) {
 		l.told = nil // it is told with the next change, or by the next hello
 	})
+}
+
+// Tell has the program told its configuration with the next change, also where that shows
+// none: a secret setting has a new value.
+func (x *Channels) Tell(name string) {
+	if l := x.of[name]; l != nil && l.greeted {
+		l.told = nil
+	}
 }
 
 // ChangedAll is Changed for every extension that has a channel open.

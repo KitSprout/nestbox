@@ -21,6 +21,8 @@ type Says struct {
 	// Run is the process of the service that said it, 0 for the health check. What a run
 	// said counts while that runs: the next one says it anew.
 	Run int `json:"run,omitempty"`
+	// Began is when that run began: another one can have the same process number.
+	Began time.Time `json:"began,omitzero"`
 	// Revision is that of the row for which the health check ran: what it said of the
 	// extension as it was before a change does not count after it.
 	Revision int64 `json:"revision,omitempty"`
@@ -53,9 +55,9 @@ func (x *Installed) channel() bool {
 }
 
 // CountsOf is what of says still counts, run being the process of the background
-// service, 0 where none runs.
-func (x *Installed) CountsOf(says Says, run int) Says {
-	if x.channel() != (says.Run != 0) || says.Run != 0 && says.Run != run || says.Run == 0 && says.Revision != x.Revision {
+// service, 0 where none runs, and began when that did.
+func (x *Installed) CountsOf(says Says, run int, began time.Time) Says {
+	if x.channel() != (says.Run != 0) || says.Run != 0 && (says.Run != run || !says.Began.Equal(began)) || says.Run == 0 && says.Revision != x.Revision {
 		return Says{}
 	}
 	return says
@@ -138,7 +140,7 @@ func OnThisHost(address string) bool {
 		return true
 	}
 	if ip, err := netip.ParseAddr(name); err == nil {
-		if ip = ip.Unmap().WithZone(""); ip.IsLoopback() {
+		if ip = ip.Unmap().WithZone(""); ip.IsLoopback() || ip.IsUnspecified() {
 			return true
 		}
 		own, _ := net.InterfaceAddrs()
