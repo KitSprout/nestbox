@@ -75,7 +75,7 @@ func (f files) Hand(ctx context.Context, h extension.Handing, environ []string) 
 	}
 	defer f.use.end(h.Extension, func(r *run) bool { return r == mine })
 	h.Words = f.words
-	return h.Do(ctx, f.lay, f.row, f.version, f.clk, environ)
+	return extension.Hand(ctx, f.lay, h, f.row, f.version, f.clk, environ)
 }
 
 func (f files) Clashes(words []string) []string {
@@ -281,7 +281,7 @@ func (b *book) stands() map[string]extension.Stand {
 		if x := b.of(name); x != nil {
 			r, _ := b.row(name)
 			record, _ := b.c.Services().Record(of)
-			says := x.CountsOf(b.saidBy(name, r), run, record.Started)
+			says := extension.CountsOf(x, b.saidBy(name, r), run, record.Started)
 			st.Page, st.Health.Last = says.Page, says.Health
 		}
 		st.Health.Checking = b.health != nil && b.health.checks(name)
@@ -402,7 +402,7 @@ func reading[T any](b *book, name string, env []string, stands map[string]extens
 	core.Go(b.c, "extensions.read", 0, asked{b.files, name, env}, func(_ context.Context, a asked) (read, error) {
 		found := a.read(a.name, a.env)
 		for _, x := range found {
-			if x.Stand = stands[x.Name]; x.KeepsEnding() {
+			if x.Stand = stands[x.Name]; extension.KeepsEnding(x) {
 				x.Stand.Service.Lines = extension.Lines(servicelog.LastRun(a.lay.ServiceLog(ipc.Extension(x.Name).Parts()), linesMax))
 			}
 		}
@@ -430,14 +430,14 @@ func (b *book) of(name string) *extension.Installed {
 
 func (b *book) Sending(name string) (extension.Sending, bool) {
 	if x := b.of(name); x != nil {
-		return x.Sends()
+		return extension.Sends(x)
 	}
 	return extension.Sending{}, false
 }
 
 func (b *book) Silent(name string) string {
 	if x := b.of(name); x != nil {
-		return x.Silent()
+		return extension.Silent(x)
 	}
 	return ""
 }
@@ -445,7 +445,7 @@ func (b *book) Silent(name string) string {
 func (b *book) Inboxes() []extension.InboxExtension {
 	var out []extension.InboxExtension
 	for _, x := range b.list {
-		if s, ok := x.Sends(); ok && s.Inbox != nil {
+		if s, ok := extension.Sends(x); ok && s.Inbox != nil {
 			out = append(out, extension.InboxExtension{Name: x.Name, Inbox: *s.Inbox, Sending: s})
 		}
 	}

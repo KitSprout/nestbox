@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/ack"
 	"nestbox/internal/store"
 )
 
@@ -153,7 +154,7 @@ func (s *service) progress(call *core.Call, a extension.ProgressArgs) {
 			"now: %s; nothing was changed.", a.From, why)})
 		return
 	}
-	note := extension.CutReason(strings.Join(strings.Fields(a.Note), " "))
+	note := ack.Cut(strings.Join(strings.Fields(a.Note), " "))
 	var out extension.ProgressReply
 	err := s.c.Tx(func(tx *store.Tx) error {
 		changed, handed, err := s.side.Progress(tx, a.ID, a.From, messaging.Remote{State: a.State, At: s.c.Now().UTC(), Note: note})

@@ -1,134 +1,28 @@
 package extension
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"nestbox/internal/clock"
 	"nestbox/internal/clocktest"
-	"nestbox/internal/coretest/extdir"
-	"nestbox/internal/manifest"
+	"nestbox/internal/coretest/progtest"
 	"nestbox/internal/proc"
 )
 
-// fifo is a named pipe a program tells the test something through: line gives
-// its next line, once there is one. It is open for both ways from the start, so
-// that neither end waits for the other to open it.
-func fifo(t *testing.T) (path string, line func() string) {
+// shell is a run of body with /bin/sh as an extension's program, apart, on a clock that stands still until the test moves it.
+func shell(t *testing.T, body string) (Program, *clocktest.Fake) {
 	t.Helper()
-	path = filepath.Join(t.TempDir(), "said")
-	if err := syscall.Mkfifo(path, 0o600); err != nil {
-		t.Skip(err)
-	}
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { f.Close() })
-	return path, reading(t, f)
-}
-
-// reading gives the lines of f one by one, each once it is there.
-func reading(t *testing.T, f *os.File) func() string {
-	r := bufio.NewReader(f)
-	return clocktest.Lines(t, "a line of the program", func() (string, error) {
-		s, err := r.ReadString('\n')
-		return strings.TrimSuffix(s, "\n"), err
-	})
-}
-
-// shell is a run of body with /bin/sh as the program of an extension's command,
-// apart, on a clock that stands still until the test moves it.
-func shell(t *testing.T, body string) (Run, *clocktest.Fake) {
-	t.Helper()
-	dir := t.TempDir()
-	m := extdir.Head("demo", "1.0.0", "b") + `, "commands": [
-		{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]}`
-	if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(m), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r := run(install(t, "demo", dir, nil), "go", manifest.Values{})
 	clk := clocktest.New(time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC))
-	r.Command.Run, r.Clock = []string{"/bin/sh", "-c", body}, clk
-	return r, clk
-}
-
-// said is a pipe a program tells the test something with: next gives its next
-// line, once there is one.
-func said(t *testing.T) (w *os.File, next func() string) {
-	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { r.Close(); w.Close() })
-	return w, reading(t, r)
-}
-
-// child reads the process id a program told; what has it is killed when the test
-// ends.
-func child(t *testing.T, line string) int {
-	t.Helper()
-	pid, err := strconv.Atoi(strings.TrimSpace(line))
-	if err != nil || pid <= 1 {
-		t.Fatalf("no process id: %q", line)
-	}
-	t.Cleanup(func() {
-		if runs(pid) {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-		}
-	})
-	return pid
-}
-
-func runs(pid int) bool {
-	i, err := proc.System().Get(pid)
-	return err == nil && !i.Ended
-}
-
-// gone waits until pid has ended.
-func gone(t *testing.T, what string, pid int) {
-	t.Helper()
-	for range 1000 {
-		if !runs(pid) {
-			return
-		}
-		_ = clock.Sleep(context.Background(), clock.Real(), 5*time.Millisecond)
-	}
-	t.Errorf("%s still runs", what)
-}
-
-// during gives what is a value for a test, which is not a parallel one.
-func during[T any](t *testing.T, what *T, value T) {
-	was := *what
-	t.Cleanup(func() { *what = was })
-	*what = value
-}
-
-// short is a wait that a test waits out.
-const short = 50 * time.Millisecond
-
-// interruptible lets the programs the test starts be interrupted also where the
-// tests themselves run with SIGINT ignored, as in the background of a script:
-// a shell that inherits that can neither be ended by it nor trap it.
-func interruptible(t *testing.T) {
-	c := make(chan os.Signal, 1)
-	signal.Notify(c, os.Interrupt)
-	t.Cleanup(func() { signal.Stop(c) })
+	return Program{Name: "sh", Args: []string{"/bin/sh", "-c", body}, Environ: os.Environ(), Apart: true, Clock: clk}, clk
 }
 
 type did struct {
@@ -136,7 +30,7 @@ type did struct {
 	err error
 }
 
-func doing(ctx context.Context, r Run) <-chan did {
+func doing(ctx context.Context, r Program) <-chan did {
 	got := make(chan did, 1)
 	go func() { res, err := r.Do(ctx); got <- did{res, err} }()
 	return got
@@ -147,7 +41,7 @@ func doing(ctx context.Context, r Run) <-chan did {
 // alone.
 func TestAProgramIsAskedToEndAndThenKilled(t *testing.T) {
 	t.Parallel()
-	interruptible(t)
+	progtest.Interruptible(t)
 	// It does not wait for the sleep: a shell can miss a signal that comes just
 	// before it waits, and would hear it only when that sleep is over.
 	const body = `trap 'echo TERM' TERM; trap 'echo INT' INT
@@ -157,7 +51,7 @@ sleep 300 2>/dev/null >&2 & echo $!; i=0; while [ $i -lt 1000 ]; do i=$((i+1)); 
 			t.Run(fmt.Sprintf("apart %v, limit %v", apart, limit), func(t *testing.T) {
 				t.Parallel()
 				r, clk := shell(t, body)
-				w, next := said(t)
+				w, next := progtest.Said(t)
 				r.Stdout, r.Apart = w, apart
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
@@ -166,7 +60,7 @@ sleep 300 2>/dev/null >&2 & echo $!; i=0; while [ $i -lt 1000 ]; do i=$((i+1)); 
 					r.Timeout, want = time.Minute, "TERM"
 				}
 				got := doing(ctx, r)
-				left := child(t, next())
+				left := progtest.Child(t, next())
 				if limit {
 					clk.BlockUntil(1)
 					clk.Advance(r.Timeout)
@@ -188,8 +82,8 @@ sleep 300 2>/dev/null >&2 & echo $!; i=0; while [ $i -lt 1000 ]; do i=$((i+1)); 
 					t.Errorf("%+v", d)
 				}
 				if apart {
-					gone(t, "what it started", left)
-				} else if !runs(left) {
+					progtest.Gone(t, "what it started", left)
+				} else if !progtest.Runs(left) {
 					t.Error("what it started was ended with it")
 				}
 			})
@@ -201,19 +95,19 @@ sleep 300 2>/dev/null >&2 & echo $!; i=0; while [ $i -lt 1000 ]; do i=$((i+1)); 
 // started and left ends with it; past its caller's time it was stopped.
 func TestAProgramThatEndsWhenAskedLeavesNothing(t *testing.T) {
 	t.Parallel()
-	interruptible(t)
+	progtest.Interruptible(t)
 	r, clk := shell(t, "sleep 300 >/dev/null 2>&1 & echo $!; wait")
-	w, next := said(t)
+	w, next := progtest.Said(t)
 	r.Stdout = w
 	ctx, cancel := clock.WithTimeout(context.Background(), clk, time.Minute)
 	defer cancel()
 	got := doing(ctx, r)
-	left := child(t, next())
+	left := progtest.Child(t, next())
 	clk.Advance(time.Minute)
 	if d := clocktest.Receive(t, "the end of the run", got); d.err != nil || !d.res.Stopped || d.res.TimedOut || d.res.Code != 1 {
 		t.Errorf("%+v", d)
 	}
-	gone(t, "what it started", left)
+	progtest.Gone(t, "what it started", left)
 }
 
 // A terminal is handed to the program itself, on all three streams.
@@ -235,8 +129,8 @@ func TestAProgramGetsTheTerminal(t *testing.T) {
 // A program that ends by itself has ended as it says, and what it left running
 // goes on, whether that holds its output or not.
 func TestWhatAProgramLeavesRunningGoesOn(t *testing.T) {
-	during(t, &pipeGrace, short)
-	together(t, func(t *testing.T, code int, body string) {
+	progtest.During(t, &pipeGrace, progtest.Short)
+	progtest.Together(t, func(t *testing.T, code int, body string) {
 		for _, apart := range []bool{true, false} {
 			r, _ := shell(t, body)
 			r.Apart = apart
@@ -244,23 +138,9 @@ func TestWhatAProgramLeavesRunningGoesOn(t *testing.T) {
 			if err != nil || res.Code != code || res.TimedOut || res.Stopped {
 				t.Errorf("apart %v: %+v %v, want %d", apart, res, err, code)
 			}
-			if left := child(t, string(res.Stdout)); !runs(left) {
+			if left := progtest.Child(t, string(res.Stdout)); !progtest.Runs(left) {
 				t.Errorf("apart %v: what it left running was ended", apart)
 			}
-		}
-	})
-}
-
-// together tries, side by side and before the test goes on, a script that leaves
-// a program running that holds its output and one that leaves one that does not.
-// Each prints that one's process id and ends with code.
-func together(t *testing.T, try func(t *testing.T, code int, body string)) {
-	t.Run("leaves", func(t *testing.T) {
-		for code, quiet := range map[int]string{0: "", 3: " >/dev/null 2>&1"} {
-			t.Run(fmt.Sprintf("exit %d", code), func(t *testing.T) {
-				t.Parallel()
-				try(t, code, fmt.Sprintf("sleep 300%s & echo $!; exit %d", quiet, code))
-			})
 		}
 	})
 }
@@ -287,7 +167,7 @@ func TestAProgramThatPrintsMoreThanIsKept(t *testing.T) {
 	if s := (&OutputError{}).Error(); s != "it printed more than 32 MB" {
 		t.Errorf("the reason: %q", s)
 	}
-	during(t, &outputMax, 1000)
+	progtest.During(t, &outputMax, 1000)
 	for body, want := range map[string]struct {
 		code, kept int
 		over       bool
@@ -306,16 +186,12 @@ func TestAProgramThatPrintsMoreThanIsKept(t *testing.T) {
 	}
 }
 
-type refusing struct{}
-
-func (refusing) Write([]byte) (int, error) { return 0, errors.New("full") }
-
 // Where its output cannot be passed on a program that ends well has failed.
 func TestAProgramWhoseOutputIsNotTakenFailed(t *testing.T) {
 	t.Parallel()
 	for body, code := range map[string]int{"echo x": 1, "echo x; exit 3": 3} {
 		r, _ := shell(t, body)
-		r.Stdout = refusing{}
+		r.Stdout = progtest.Refusing{}
 		if res, err := r.Do(context.Background()); err != nil || res.Code != code {
 			t.Errorf("%s: %+v %v, want %d", body, res, err, code)
 		}
@@ -358,11 +234,11 @@ func TestAProgramGetsWhatItIsGivenToRead(t *testing.T) {
 func TestAProgramThatDoesNotStart(t *testing.T) {
 	t.Parallel()
 	r, _ := shell(t, "")
-	r.Command.Run = []string{"/no/such/program"}
+	r.Name, r.Args = "/no/such/program", []string{"/no/such/program"}
 	if res, err := r.Do(context.Background()); err == nil || err.Error() != "/no/such/program could not be started: no such file or directory" || res.Code != 1 {
 		t.Errorf("a file that is not there: %+v %v", res, err)
 	}
-	r.Command.Run = []string{"no-such-program-here"}
+	r.Name, r.Args = "no-such-program-here", []string{"no-such-program-here"}
 	if _, err := r.Do(context.Background()); err == nil ||
 		err.Error() != `no-such-program-here could not be started: exec: "no-such-program-here": executable file not found in $PATH` {
 		t.Errorf("a name that is not in PATH: %v", err)
@@ -375,154 +251,13 @@ func TestAProgramThatDoesNotStart(t *testing.T) {
 	}
 }
 
-// gitShell runs body with /bin/sh in git's place.
-func gitShell(ctx context.Context, body string) (string, error) {
-	g := Git{Env: []string{"PATH=/usr/bin:/bin", "MARK=given"}, LookPath: func(string) (string, error) { return "/bin/sh", nil }}
-	return g.run(ctx, "-c", body)
-}
-
-func TestGitRunsWithoutATerminalAndSaysItsLastLine(t *testing.T) {
+func TestTheExitCodesOfAProgram(t *testing.T) {
 	t.Parallel()
-	if out, err := gitShell(context.Background(), "echo $MARK $GIT_TERMINAL_PROMPT; cat; echo note >&2"); err != nil || out != "given 0\n" {
-		t.Errorf("%q %v", out, err)
-	}
-	for body, want := range map[string]string{
-		"echo one >&2; echo two >&2; exit 3": "two",
-		"exit 3":                             "exit status 3",
-		"kill -9 $$":                         "signal: killed",
-		"echo terminal prompts disabled >&2; exit 1": "the repository does not exist, or reading it needs a login git does not have",
-	} {
-		if out, err := gitShell(context.Background(), body); err == nil || err.Error() != "git "+body+" failed: "+want || out != "" {
-			t.Errorf("%s: %q %v", body, out, err)
-		}
-	}
-}
-
-func TestAFetchThatIsStoppedEndsGitWithWhatItStarted(t *testing.T) {
-	t.Parallel()
-	path, line := fifo(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	got := make(chan error, 1)
-	go func() {
-		_, err := gitShell(ctx, "trap '' INT TERM; sleep 300 & echo $! > '"+path+"'; echo $$ > '"+path+"'; wait")
-		got <- err
-	}()
-	left, pid := child(t, line()), child(t, line())
-	if sid, err := unix.Getsid(pid); err != nil || sid != pid {
-		t.Errorf("git runs in session %d, %v; want one of its own, %d", sid, err, pid)
-	}
-	cancel()
-	if err := clocktest.Receive(t, "the end of the fetch", got); err == nil || err.Error() != "the fetch was stopped" {
-		t.Errorf("%v", err)
-	}
-	gone(t, "what git started", left)
-	if _, err := gitShell(ctx, "echo x"); err == nil || err.Error() != "the fetch was stopped" {
-		t.Errorf("stopped before it began: %v", err)
-	}
-}
-
-func TestWhatGitLeavesRunningGoesOn(t *testing.T) {
-	during(t, &gitStopWait, short)
-	out, err := gitShell(context.Background(), "sleep 300 >/dev/null 2>&1 & echo $!")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if left := child(t, out); !runs(left) {
-		t.Error("what git left running was ended")
-	}
-	// Its output held open, it is not known to be whole.
-	pid := filepath.Join(t.TempDir(), "pid")
-	_, err = gitShell(context.Background(), "sleep 300 & echo $! > '"+pid+"'")
-	if err == nil || !strings.HasSuffix(err.Error(), " failed: exec: WaitDelay expired before I/O complete") {
-		t.Errorf("its output held open: %v", err)
-	}
-	b, _ := os.ReadFile(pid)
-	if left := child(t, string(b)); !runs(left) {
-		t.Error("what holds git's output was ended")
-	}
-}
-
-func setupShell(ctx context.Context, body string, out io.Writer) string {
-	return setup(ctx, []string{"/bin/sh", "-c", body}, "", []string{"PATH=/usr/bin:/bin"}, manifest.ThisHost(""), out)
-}
-
-// A set-up that is ended is asked to end first, and then nothing of what it started
-// goes on.
-func TestASetupIsEndedWithWhatItStarted(t *testing.T) {
-	t.Parallel()
-	interruptible(t)
-	w, next := said(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	got := make(chan string, 1)
-	go func() {
-		got <- setupShell(ctx, `trap 'echo asked; exit 1' TERM; sleep 300 >/dev/null 2>&1 & echo $!; echo $$; ps -o pgid= -p $$
-i=0; while [ $i -lt 1000 ]; do i=$((i+1)); sleep 0.01; done`, w)
-	}()
-	left, pid, last := child(t, next()), child(t, next()), next()
-	if group := strings.TrimSpace(last); group != strconv.Itoa(pid) {
-		t.Errorf("group %s, want its own, %d", group, pid)
-	}
-	cancel()
-	if why := clocktest.Receive(t, "the end of the set-up", got); !strings.Contains(why, "asked") {
-		t.Errorf("%q", why)
-	}
-	gone(t, "the set-up", pid)
-	gone(t, "what it started", left)
-}
-
-func TestWhatASetupLeavesRunningGoesOn(t *testing.T) {
-	during(t, &setupStopWait, short)
-	together(t, func(t *testing.T, code int, body string) {
-		var out strings.Builder
-		why := setupShell(context.Background(), body, &out)
-		if (why == "") != (code == 0) || code != 0 && !strings.HasPrefix(why, "setup failed (exit 3)\n") {
-			t.Errorf("%q", why)
-		}
-		if left := child(t, out.String()); !runs(left) {
-			t.Error("what it left running was ended")
-		}
-	})
-}
-
-func TestASetupRunsInTheFolderItIsGiven(t *testing.T) {
-	t.Parallel()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out strings.Builder
-	if why := setup(context.Background(), []string{"/bin/sh", "-c", "pwd -P"}, dir, nil, manifest.ThisHost(""), &out); why != "" || out.String() != dir+"\n" {
-		t.Errorf("%q in %q, want %q", why, out.String(), dir)
-	}
-}
-
-func TestWhyASetupFailed(t *testing.T) {
-	t.Parallel()
-	var out strings.Builder
-	// Its last line alone is longer than what is kept.
-	why := setupShell(context.Background(), fmt.Sprintf("echo first; head -c %d /dev/zero | tr '\\0' x; echo y; exit 2", tailMax), &out)
-	if want := "setup failed (exit 2)\n    " + strings.Repeat("x", tailMax-2) + "y"; why != want || out.Len() != len("first\n")+tailMax+len("y\n") {
-		t.Errorf("a long line: %d bytes of %d, %.60q", len(why), out.Len(), why)
-	}
-	if why := setupShell(context.Background(), "echo bad; kill -9 $$", &out); why != "setup was ended by a signal\n    bad" {
-		t.Errorf("a signal: %q", why)
-	}
-	if why := setup(context.Background(), []string{"/no/such/program"}, "", nil, manifest.ThisHost(""), &out); why != "setup could not be started: /no/such/program: no such file or directory" {
-		t.Errorf("a file that is not there: %q", why)
-	}
-	if why := setup(context.Background(), []string{"no-such-program-here"}, "", nil, manifest.ThisHost(""), &out); why !=
-		`needs the program "no-such-program-here", which is not in PATH` {
-		t.Errorf("a name that is not in PATH: %q", why)
-	}
-	for body, want := range map[string]string{
-		"echo x":             "", // the file that holds it is full: no failure of the set-up
-		"echo x; exit 2":     "setup failed (exit 2)\n    x",
-		"echo x; kill -9 $$": "setup was ended by a signal\n    x",
-	} {
-		if why := setupShell(context.Background(), body, refusing{}); why != want {
-			t.Errorf("output that is not taken, %s: %q, want %q", body, why, want)
+	r, _ := shell(t, "")
+	for code, want := range map[string]int{"exit 0": 0, "exit 2": 2, "exit 3": 3, "exit 4": 1, "exit 5": 1, "exit 6": 6, "exit 7": 7, "exit 42": 1, "kill -9 $$": 1} {
+		r.Args = []string{"/bin/sh", "-c", code}
+		if res, err := r.Do(context.Background()); err != nil || res.Code != want {
+			t.Errorf("%s: %+v %v, want %d", code, res, err, want)
 		}
 	}
 }

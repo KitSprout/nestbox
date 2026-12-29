@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clocktest"
+	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest/envelope"
@@ -60,7 +61,7 @@ func requestEnv(t *testing.T) (console.Env, *requestWarden) {
 	env.Decls[0].Command(decl.Command{Name: "api progress", Synopsis: "nestbox api progress", Kind: decl.CommandQuery, JSON: extension.ProgressReply{},
 		Flags: append(flags(envelope.TypeProgress), decl.Flag{Name: "id", Value: "id"}, decl.Flag{Name: "from", Value: "extension"})})
 	for _, name := range []string{"notes", "mail"} {
-		if _, err := extension.IssueCredential(env.Layout, name); err != nil {
+		if _, err := coretest.IssueCredential(env.Layout, name); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
+	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
 )
 
@@ -49,16 +50,15 @@ func (x *Installed) ServiceHeld() bool {
 	return x.Record.Source.Kind == FromFolder && !x.Record.ServiceAsked && x.Manifest != nil && x.Manifest.Service != nil
 }
 
-const (
-	// ServiceEnds is how many ends in a row, with no run that reached the
-	// keeper's stable time, make the extension's state problem.
-	//
-	//nestbox:fixed ext_service_ends
-	ServiceEnds = 3
-	// ServiceLinesShown is how many of a running service's last lines
-	// nestbox extensions -v shows.
-	ServiceLinesShown = 5
-)
+// ServiceEnds is how many ends in a row, with no run that reached the
+// keeper's stable time, make the extension's state problem.
+//
+//nestbox:fixed ext_service_ends
+const ServiceEnds = 3
+
+// ServiceLinesShown is how many of a running service's last lines
+// nestbox extensions -v shows.
+const ServiceLinesShown = 5
 
 // RunEnd is when and how a run of a background service ended.
 type RunEnd struct {
@@ -83,7 +83,7 @@ type ServiceNote struct {
 	Ends    int
 	LastEnd *RunEnd
 	// Lines are the last lines of the last run that ended by itself, where they are
-	// asked for (KeepsEnding).
+	// asked for.
 	Lines []string
 	// Mute says that it has a channel and did not answer on it in time.
 	Mute bool
@@ -104,7 +104,7 @@ type ListedService struct {
 }
 
 // listedService is nil when the extension has no background service.
-func (x *Installed) listedService() *ListedService {
+func listedService(x *Installed) *ListedService {
 	if x.Manifest == nil || x.Manifest.Service == nil {
 		return nil
 	}
@@ -126,14 +126,14 @@ func (x *Installed) listedService() *ListedService {
 
 // KeepsEnding says whether the extension's background service is a problem: it ended
 // ServiceEnds times in a row before the keeper's stable time.
-func (x *Installed) KeepsEnding() bool {
+func KeepsEnding(x *Installed) bool {
 	return x.Manifest != nil && x.Manifest.Service != nil && !x.Record.ServiceOff && !x.ServiceHeld() &&
 		x.Stand.Service.Ends >= ServiceEnds && x.Stand.Service.LastEnd != nil
 }
 
 // keepsEnding says so with its last line; "" when it does not.
-func (x *Installed) keepsEnding() string {
-	if !x.KeepsEnding() {
+func keepsEnding(x *Installed) string {
+	if !KeepsEnding(x) {
 		return ""
 	}
 	n, last := x.Stand.Service, ""
@@ -167,15 +167,15 @@ func Lines(text string) []string {
 // in its data folder with environ, the environment that services inherit, with the
 // folder of the nestbox program first in PATH, as nestbox runs a program for an
 // item of the inbox. why says why there is none now.
-func (x *Installed) ServiceSpec(environ []string, spec *ipc.LaunchSpec) (why string) {
+func ServiceSpec(lay layout.Layout, x *Installed, environ []string, spec *ipc.LaunchSpec) (why string) {
 	switch {
 	case x.Manifest == nil || x.Manifest.Service == nil:
 		return cmp.Or(x.Problem, "it has no background service")
 	case x.Problem != "":
 		return x.Problem
 	}
-	environ = FirstInPath(environ, []string{filepath.Dir(x.lay.Bin())})
-	r := Run{Ext: x, Command: manifest.Command{Run: x.Manifest.Service.Run}, Caller: ByNestbox, Environ: environ}
+	environ = FirstInPath(environ, []string{filepath.Dir(lay.Bin())})
+	r := Run{Layout: lay, Ext: x, Command: manifest.Command{Run: x.Manifest.Service.Run}, Caller: ByNestbox, Environ: environ}
 	env := r.Env()
 	args := r.Args()
 	exe := args[0]
@@ -187,6 +187,6 @@ func (x *Installed) ServiceSpec(environ []string, spec *ipc.LaunchSpec) (why str
 		exe = p
 	}
 	spec.Channel = x.Manifest.Service.Channel
-	spec.Exe, spec.Args, spec.Cwd, spec.Env = exe, args[1:], x.lay.ExtensionData(x.Name), env
+	spec.Exe, spec.Args, spec.Cwd, spec.Env = exe, args[1:], lay.ExtensionData(x.Name), env
 	return ""
 }
