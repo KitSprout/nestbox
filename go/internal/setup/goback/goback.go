@@ -179,7 +179,11 @@ func (in In) unfit(l *switchlog.List) string {
 	if !lower || by == in.To.Version || releases.ValidVersion(by) && releases.Compare(by, in.To.MinimumCompatible) >= 0 {
 		return ""
 	}
-	return "in an earlier form, which would have to be converted"
+	const why = "in an earlier form, which would have to be converted"
+	if !releases.ValidVersion(by) {
+		return why
+	}
+	return why + " (install " + by + " first, then update)"
 }
 
 // goesTo has the data go back to the copy c.
@@ -286,10 +290,29 @@ func (w *Way) Question(a Asked) (q Question, ok bool) {
 			fmt.Fprintf(&b, "  %s: %s\n", strings.TrimSpace(x.Name+" "+x.Version), strings.Join(strings.Fields(strings.Join(x.Problems, "; ")), " "))
 		}
 	}
+	if len(w.Added) > 0 {
+		fmt.Fprintf(&b, "Installed since then and no longer there: %s.\n", named(w.Added, func(m Moved) string { return m.From }))
+	}
+	if len(w.Removed) > 0 {
+		whose := "its"
+		if len(w.Removed) > 1 {
+			whose = "their"
+		}
+		fmt.Fprintf(&b, "Removed since then and listed again, without %s files: %s.\n", whose, named(w.Removed, func(m Moved) string { return m.To }))
+	}
 	if noTools {
 		b.WriteString("Nestbox's tools go from sessions opened by hand; turn them on again after the next update.\n")
 	}
 	return Question{Says: b.String(), Asks: fmt.Sprintf("Go back to %s? [y/N] ", w.To), HandsOff: noTools}, w.Copy != nil || len(a.Resting) > 0 || noTools
+}
+
+// named lists extensions with a version of each.
+func named(those []Moved, version func(Moved) string) string {
+	out := make([]string, len(those))
+	for i, m := range those {
+		out[i] = m.Name + " " + version(m)
+	}
+	return strings.Join(out, ", ")
 }
 
 // leavesByHand says whether the earlier version has no setting for the tools in
