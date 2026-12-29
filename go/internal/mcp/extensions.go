@@ -18,23 +18,6 @@ const (
 	codeExtensionBroken = "extension_unusable"
 )
 
-// extensionTools are the tools of the installed extensions as they are now.
-// What a program needs of the host is not looked at: a tool whose extension
-// cannot run says why when it is called.
-func (s *server) extensionTools() []extension.Tool {
-	var out []extension.Tool
-	for _, x := range s.installed() {
-		out = append(out, x.Tools()...)
-	}
-	return out
-}
-
-func (s *server) installed() []*extension.Installed {
-	host := manifest.ThisHost(s.env.Version)
-	host.LookPath = func(name string) (string, error) { return name, nil }
-	return extension.List(s.env.Layout, host)
-}
-
 // begin gives an extension's call a context of its own, which ends when
 // Claude Code cancels the call or the session ends.
 func (s *server) begin(ctx context.Context, id json.RawMessage) (context.Context, func()) {
@@ -79,21 +62,31 @@ func (s *server) endAll() {
 	}
 }
 
-// callExtension runs the extension's command a tool stands for and answers
-// as its --json does. A query runs whatever the warden says; an action only
-// where the user let this session's folder run it.
-func (s *server) callExtension(ctx context.Context, cid, tool string, args json.RawMessage) result {
-	var found extension.Tool
-	for _, t := range s.extensionTools() {
+// commandOf is the installed extension and its command that a tool stands for, by
+// the tool's name: an extension's has no underscore.
+func (s *server) commandOf(tool string) (x *extension.Installed, command string, ok bool) {
+	name, _, _ := strings.Cut(strings.TrimPrefix(tool, manifest.ToolPrefix), "_")
+	x, err := extension.Open(s.env.Layout, manifest.ThisHost(s.env.Version), name)
+	if err != nil {
+		return nil, "", false
+	}
+	for _, t := range x.Tools() {
 		if t.Name == tool {
-			found = t
+			return x, t.Command, true
 		}
 	}
-	x, err := extension.Open(s.env.Layout, manifest.ThisHost(s.env.Version), found.Extension)
-	if found.Name == "" || err != nil {
+	return nil, "", false
+}
+
+// callExtension runs the extension's command a tool stands for and answers
+// as its --json does. The warden says whose session it is, and whether the user let
+// its folder run an action; while it does not answer nothing is run.
+func (s *server) callExtension(ctx context.Context, cid, tool string, args json.RawMessage) result {
+	x, command, ok := s.commandOf(tool)
+	if !ok {
 		return failed(api.CodeNotFound, fmt.Sprintf("There is no tool %q: the extension it belonged to was removed or changed.", tool))
 	}
-	name := fmt.Sprintf("'nestbox %s %s'", x.Name, found.Command)
+	name := fmt.Sprintf("'nestbox %s %s'", x.Name, command)
 	if x.Problem != "" {
 		text := fmt.Sprintf("%s cannot be used: %s", x.Name, x.Problem)
 		if x.Fix != "" {
@@ -101,7 +94,7 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 		}
 		return failed(codeExtensionBroken, text+".")
 	}
-	c, _ := x.Manifest.Command(found.Command)
+	c, _ := x.Manifest.Command(command)
 	dir, _ := os.Getwd()
 	flags, words, err := c.FromJSON(args)
 	var values manifest.Values
@@ -117,14 +110,11 @@ func (s *server) callExtension(ctx context.Context, cid, tool string, args json.
 	}
 
 	var who extension.CallerReply
-	asked := s.relay.ask(ctx, extension.OpCaller, cid, extension.CallerArgs{Extension: x.Name, Command: c.Name}, &who)
-	if c.Kind != manifest.Query {
-		if asked.isError {
-			return asked
-		}
-		if !who.Allowed {
-			return failed(api.CodeNotAllowed, extension.NotAllowed(x.Name, c.Name)+".")
-		}
+	if asked := s.relay.ask(ctx, extension.OpCaller, cid, extension.CallerArgs{Extension: x.Name, Command: c.Name}, &who); asked.isError {
+		return asked
+	}
+	if c.Kind != manifest.Query && !who.Allowed {
+		return failed(api.CodeNotAllowed, extension.NotAllowed(x.Name, c.Name)+".")
 	}
 	res, err := extension.Run{Ext: x, Command: c, Values: values, Caller: extension.BySession, Folder: who.Folder, Session: who.Session,
 		Dir: dir, Environ: os.Environ(), Apart: true, Timeout: c.Limit(), Clock: s.env.Clock}.Do(ctx)

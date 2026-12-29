@@ -43,6 +43,7 @@ func Start(c core.Core, side Side) {
 	c.Handle(extension.OpAPIProgress, s.progressOp)
 	c.Handle(extension.OpDelivery, s.deliveryOp)
 	c.Handle(OpTargets, s.targetsOp)
+	core.Extensions(c).CountTargets(s.count)
 }
 
 func badArgs(call *core.Call, format string, a ...any) {
@@ -99,6 +100,22 @@ func Registered(tx *store.Tx) (map[string][]extension.Person, error) {
 		out[ext] = append(out[ext], p)
 	}
 	return out, rows.Err()
+}
+
+// count is how many targets each extension registered, by their scheme.
+func (s *service) count() map[string]map[string]int {
+	out := map[string]map[string]int{}
+	err := s.c.Tx(func(tx *store.Tx) error {
+		all, err := Registered(tx)
+		for name, people := range all {
+			out[name] = map[string]int{manifest.KindPerson: len(people)}
+		}
+		return err
+	})
+	if err != nil {
+		s.c.Log().WarnErr("inbox.people", logx.Code(err, "db_read"), "the people could not be counted")
+	}
+	return out
 }
 
 // peopleOp takes an inbox extension's list of people.
@@ -244,7 +261,13 @@ type TargetRow struct {
 // targetsOp lists whom a session can write to.
 func (s *service) targetsOp(call *core.Call) {
 	call.Later()
-	core.Extensions(s.c).Listed("", func(rows []extension.Listed) { s.targets(call, rows) })
+	core.Extensions(s.c).Listed("", func(rows []extension.Listed, err error) {
+		if err != nil {
+			call.FailErr(logx.Code(err, "file_read"))
+			return
+		}
+		s.targets(call, rows)
+	})
 }
 
 func (s *service) targets(call *core.Call, listed []extension.Listed) {

@@ -8,6 +8,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
 	"nestbox/internal/extension"
+	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -34,15 +35,15 @@ func (f files) host(env []string) manifest.Host {
 }
 
 // read reads the extension name, every one for "".
-func (f files) read(name string, env []string) []*extension.Installed {
+func (f files) read(name string, env []string) ([]*extension.Installed, error) {
 	if name == "" {
-		return extension.List(f.lay, f.host(env))
+		return extension.ReadAll(f.lay, f.host(env))
 	}
 	x, err := extension.Open(f.lay, f.host(env), name)
 	if err != nil {
-		return nil
+		return nil, nil // it is not installed
 	}
-	return []*extension.Installed{x}
+	return []*extension.Installed{x}, nil
 }
 
 func (f files) Hand(ctx context.Context, h extension.Handing, environ []string) extension.Outcome {
@@ -53,7 +54,8 @@ func (f files) Clashes(words []string) []string { return extension.Clashes(f.lay
 
 func (f files) Found() []installed.Found {
 	var out []installed.Found
-	for _, x := range f.read("", nil) {
+	list, _ := f.read("", nil)
+	for _, x := range list {
 		e := installed.Found{Name: x.Name, Version: x.Record.Version, Dir: x.Dir, Problem: x.Problem}
 		if x.Record.Source.Kind == extension.FromFolder {
 			e.InPlace = x.Record.Source.Address
@@ -76,9 +78,14 @@ type book struct {
 	list []*extension.Installed // by their names
 	// reads counts the readings begun; whole is the one that list is of, and one
 	// the later ones of a single extension, by its name. What an earlier reading
-	// found never takes the place of a later one's.
+	// found never takes the place of a later one's. While whole is 0 their folder
+	// could not be listed yet, and nothing is known.
 	reads, whole int
 	one          map[string]int
+	// targets counts the targets registered, by the extension and the scheme, and
+	// takes says what the service of an extension takes.
+	targets func() map[string]map[string]int
+	takes   func(name string) (memoryMB, logsMB int64)
 }
 
 // Reader reads the installed extensions and gives the answers about them.
@@ -93,7 +100,17 @@ func newBook(c core.Core) *book {
 // readNow reads every extension at once, in the loop.
 func (b *book) readNow() {
 	b.reads++
-	b.take("", b.reads, b.read("", nil))
+	found, err := b.read("", nil)
+	if err != nil {
+		b.unread(err)
+		return
+	}
+	b.take("", b.reads, found)
+}
+
+// unread notes a reading that failed: what was known before stays.
+func (b *book) unread(err error) {
+	b.c.Log().WarnErr("extensions.read", logx.Code(err, "file_read"), "the installed extensions could not be read")
 }
 
 // take takes what the reading n found: of the extension name, of every one for "".
@@ -133,20 +150,77 @@ type asked struct {
 }
 
 func (b *book) Fresh(name string, then func()) {
-	reading(b, name, nil, func([]*extension.Installed, manifest.Host) struct{} { return struct{}{} }, func(struct{}) { then() })
+	reading(b, name, nil, func([]*extension.Installed, manifest.Host) struct{} { return struct{}{} }, func(struct{}, error) { then() })
 }
 
-func (b *book) Listed(name string, then func([]extension.Listed)) {
+// Listed adds to what the files say what the warden knows beside them.
+func (b *book) Listed(name string, then func([]extension.Listed, error)) {
 	env, _ := b.c.Facts().Environ()
 	reading(b, name, env, func(found []*extension.Installed, h manifest.Host) []extension.Listed {
-		return extension.ListAll(found, h).Extensions
-	}, then)
+		return extension.ListAll(found, h).Rows
+	}, func(rows []extension.Listed, err error) {
+		b.figures(rows)
+		b.registered(rows)
+		then(rows, err)
+	})
 }
+
+// figures adds how a background service did and what it takes.
+func (b *book) figures(rows []extension.Listed) {
+	for _, x := range rows {
+		s, of := x.Service, ipc.Extension(x.Name)
+		if s == nil {
+			continue
+		}
+		record, _ := b.c.Services().Record(of)
+		s.Restarts, s.Log = record.Restarts, b.lay.ServiceLog(of.Parts())
+		memory, logs := int64(-1), int64(-1)
+		if b.takes != nil {
+			memory, logs = b.takes(x.Name)
+		}
+		s.MemoryMB, s.LogsMB = known(memory), known(logs)
+		if s.MemoryMB == nil {
+			s.NotRead = append(s.NotRead, "memory_mb")
+		}
+		if s.LogsMB == nil {
+			s.NotRead = append(s.NotRead, "logs_mb")
+		}
+	}
+}
+
+// known is a figure; nil for one that could not be read.
+func known(mb int64) *int64 {
+	if mb < 0 {
+		return nil
+	}
+	return &mb
+}
+
+// registered adds how many targets each inbox extension has.
+func (b *book) registered(rows []extension.Listed) {
+	if b.targets == nil || !slices.ContainsFunc(rows, func(x extension.Listed) bool { return x.Inbox != nil }) {
+		return
+	}
+	of := b.targets()
+	for _, x := range rows {
+		if x.Inbox == nil {
+			continue
+		}
+		for i := range x.Inbox.Schemes {
+			x.Inbox.Schemes[i].Targets = of[x.Name][x.Inbox.Schemes[i].Scheme]
+		}
+	}
+}
+
+func (b *book) ServicesTake(of func(name string) (memoryMB, logsMB int64)) { b.takes = of }
+
+func (b *book) CountTargets(of func() map[string]map[string]int) { b.targets = of }
 
 // reading reads the extension name, or every one, in a worker, for programs that
 // run with env, makes something of what it found there, and gives that to then in
-// the loop once the book has what was read. Where the worker fails, then goes by what was known before.
-func reading[T any](b *book, name string, env []string, make func([]*extension.Installed, manifest.Host) T, then func(T)) {
+// the loop once the book has what was read. The error says that it
+// could not be read, and what was known before stays.
+func reading[T any](b *book, name string, env []string, make func([]*extension.Installed, manifest.Host) T, then func(T, error)) {
 	type read struct {
 		found []*extension.Installed
 		made  T
@@ -154,15 +228,15 @@ func reading[T any](b *book, name string, env []string, make func([]*extension.I
 	b.reads++
 	n := b.reads
 	core.Go(b.c, "extensions.read", 0, asked{b.files, name, env}, func(_ context.Context, a asked) (read, error) {
-		found := a.read(a.name, a.env)
-		return read{found, make(found, a.host(a.env))}, nil
+		found, err := a.read(a.name, a.env)
+		return read{found, make(found, a.host(a.env))}, err
 	}, func(r read, err error) {
 		if err != nil {
-			b.c.Log().WarnErr("extensions.read", logx.Code(err, "file_read"), "the installed extensions could not be read")
+			b.unread(err)
 		} else {
 			b.take(name, n, r.found)
 		}
-		then(r.made)
+		then(r.made, err)
 	})
 }
 
@@ -204,6 +278,9 @@ func (b *book) Inboxes() []extension.InboxExtension {
 }
 
 func (b *book) Gone(name string) bool {
+	if b.whole == 0 {
+		return false
+	}
 	x := b.of(name)
 	return x == nil || !x.Unread && x.Record.Messages == nil
 }

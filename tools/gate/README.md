@@ -228,8 +228,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   And it holds who goes to the files of the extensions. The module `extensions` alone reads their records and manifests,
   with the packages `extension` and `manifest` below it; the other modules ask it (`core.Extensions`), the front ends by
   an operation. What a package uses counts: a function or a struct of `extension` that takes the layout, what of
-  `manifest` reads a manifest's file, the places of the extensions in `layout`, and a text with the name of the record's
-  file. The packages that do so all the same stand in the table of `extreaders.go`, which is the table below; one that is
+  `manifest` reads a manifest's file, the places of the extensions in `layout`, and a text that ends in the name of
+  the record's or the manifest's file. The packages that do so all the same stand in the table of `extreaders.go`, which is the table below; one that is
   not listed fails, a use that its row lacks too, and so does one that nothing needs any more. A test compares the two
   tables.
 
@@ -238,8 +238,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | --- | --- | --- |
   | `app` | `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.LockExtension`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records, with no warden there |
   | `cli` | `extension.Clashes` | an install, which looks for an extension with the name of a command before there is a warden |
-  | `cli/extcmd` | `Layout.ExtensionData`, `Layout.ExtensionVersion`, `extension.Credential`, `extension.Data`, `extension.DropSending`, `extension.Get`, `extension.IssueCredential`, `extension.List`, `extension.Lock`, `extension.Open`, `extension.ReadServiceNote`, `extension.Remove`, `extension.SaveSending`, `extension.SaveWith`, `extension.Settle`, `extension.Steps`, `extension.TryLockExtension`, `manifest.Check`, `manifest.CheckPrepared` | adding, setting, updating and removing write by the command line, and a command is started by it; `extensions check` reads a folder that is not installed |
-  | `mcp` | `extension.List`, `extension.Open` | a tool of an extension is started by the session's tool process |
+  | `cli/extcmd` | `Layout.ExtensionData`, `Layout.ExtensionVersion`, `extension.Credential`, `extension.Data`, `extension.DropSending`, `extension.Get`, `extension.IssueCredential`, `extension.List`, `extension.Lock`, `extension.Open`, `extension.ReadServiceNote`, `extension.Remove`, `extension.SaveSending`, `extension.SaveWith`, `extension.Settle`, `extension.Steps`, `extension.TryLockExtension`, `manifest.Check`, `manifest.CheckPrepared` | adding, setting, updating and removing write by the command line, which also starts a command of an extension; `extensions check` reads a folder that is not installed |
+  | `mcp` | `extension.Open` | the tool process of a session starts what a tool of an extension runs |
   | `setup/purging` | `Layout.ExtensionSecrets`, `Layout.Extensions` | an uninstall that deletes the data |
   <!-- end extension readers table -->
 

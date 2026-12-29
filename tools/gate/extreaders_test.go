@@ -81,6 +81,7 @@ func TestAPackageThatGoesToTheExtensionsFilesItselfIsSeenByWhatItUses(t *testing
 		"a manifest loaded":          {"online", `manifest.Load("x")`, []string{"(manifest.Load)"}},
 		"the manifest's file":        {"online", `_ = manifest.File`, []string{"(manifest.File)"}},
 		"the record's file":          {"online", `_ = "extensions/x/record.json"`, []string{"(record.json)"}},
+		"the manifest's file, named": {"online", `_ = "x/nestbox-extension.json"`, []string{"(nestbox-extension.json)"}},
 		"more than its row":          {"cli", `extension.Open(layout.Layout{}, "x")`, []string{"internal/cli goes to the extensions' files itself (extension.Open)"}},
 		"what is known of one":       {"online", `var x *extension.Installed; _ = x.State(); _ = extension.Address("x")`, nil},
 		"another place, a text read": {"online", `_ = layout.Layout{}.Logs(); _ = manifest.Parse(nil).Load`, nil},

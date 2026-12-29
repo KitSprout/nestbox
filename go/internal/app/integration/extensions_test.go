@@ -1,11 +1,14 @@
 package integration
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"nestbox/internal/api"
 	"nestbox/internal/ipc"
 )
 
@@ -74,5 +77,36 @@ func TestAnExtensionsActionRunsOnlyInTheFoldersTheUserNamed(t *testing.T) {
 			t.Errorf("the service settings of %s have no rule for the extensions' tools: %v", f, err)
 		}
 	}
+	// The warden says what the user chose, and a command of the extension runs.
+	var listed struct {
+		Rows []struct {
+			Name    string
+			Choices struct {
+				Settings map[string]any
+				Sessions map[string]struct {
+					All     bool
+					Folders []string
+				}
+			}
+		}
+	}
+	r := m.command("extensions", "--json")
+	if err := json.Unmarshal([]byte(r.stdout), &listed); err != nil || r.code != 0 || len(listed.Rows) != 1 || listed.Rows[0].Name != "notes" ||
+		listed.Rows[0].Choices.Settings["dir"] != filepath.Join(m.home, "my notes") || !slices.Equal(listed.Rows[0].Choices.Sessions["add"].Folders, []string{"web"}) {
+		t.Errorf("the list: exit %d, %v\n%s%s", r.code, err, r.stdout, r.stderr)
+	}
+	if r := m.command("notes", "list", "-q"); r.code != 0 || r.stdout != "venue\n" {
+		t.Errorf("a command of the extension: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
 	m.stopSystemService()
+
+	// Without nestbox running the extension's commands say so, and the help shows the rest.
+	for _, args := range [][]string{{"notes", "list"}, {"help", "notes"}, {"extensions"}} {
+		if r := m.command(args...); r.code != api.ExitWardenDown || r.stdout != "" || !strings.Contains(r.stderr, "warden is not running") {
+			t.Errorf("%q with nestbox stopped: exit %d\n%s%s", args, r.code, r.stdout, r.stderr)
+		}
+	}
+	if r := m.command("help"); r.code != 0 || !strings.Contains(r.stdout, "\nExtensions: shown once nestbox runs.\n") {
+		t.Errorf("the help with nestbox stopped: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
 }

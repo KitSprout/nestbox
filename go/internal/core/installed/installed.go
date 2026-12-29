@@ -38,14 +38,22 @@ type Extensions interface {
 	// one of the name was added, set, updated or removed.
 	Changed(name string)
 	// Listed gives then, in the loop, the extensions as nestbox extensions lists
-	// them, or the one of the name; read in a worker.
-	Listed(name string, then func([]extension.Listed))
+	// them, or the one of the name; read in a worker. The error says why they could
+	// not be read.
+	Listed(name string, then func([]extension.Listed, error))
 
 	// NoteFailure keeps why an item could not be handed to the extension, which
 	// its state then shows; "" takes it back. Failing are the extensions that
 	// have such a reason.
 	NoteFailure(name, reason string) error
 	Failing() []string
+	// CountTargets says how the targets that the extensions registered are counted,
+	// by the extension and the scheme; the inbox, which keeps them, does at its
+	// start.
+	CountTargets(of func() map[string]map[string]int)
+	// ServicesTake says what the background service of an extension takes, each -1
+	// when it is not known; the module that measures the services does at its start.
+	ServicesTake(of func(name string) (memoryMB, logsMB int64))
 	// NoteReport keeps how far the report of the host is with the extension.
 	NoteReport(name string, n extension.ReportNote) error
 }
@@ -61,7 +69,8 @@ type Known interface {
 	// Inboxes are the inbox extensions, by their names.
 	Inboxes() []extension.InboxExtension
 	// Gone says whether no extension of the name is installed, or one that has
-	// no messages; one whose record cannot be read is not gone.
+	// no messages; one whose record cannot be read is not gone, and none is while
+	// their folder could not be listed.
 	Gone(name string) bool
 	// Reporters are the extensions whose report is turned on, with what was
 	// chosen; unread are those whose record cannot be read.

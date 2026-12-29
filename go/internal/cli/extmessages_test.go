@@ -99,7 +99,7 @@ func sendDecls() []*decl.Decl {
 func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheFoldersSubscriptions(t *testing.T) {
 	env := demo(t, nil)
 	w := &messagesWarden{}
-	env.Client = w
+	env.Client = listing{lay: env.Layout, next: w}
 	writeExtension(t, env.Layout.Home, "nightly", sendingManifest, nil)
 
 	// With the warden away nothing is written.
@@ -137,9 +137,9 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheF
 		t.Fatalf("the subscription: %v, %d confirmed", w.saved, w.confirm)
 	}
 	// The list gives what was chosen.
-	for _, x := range extension.ListAll(extension.List(env.Layout, manifest.ThisHost("0.3.0")), manifest.ThisHost("0.3.0")).Extensions {
-		if b, _ := json.Marshal(x.Messages); x.Name == "nightly" &&
-			string(b) != `{"send":"the result of each backup","folders":["web"],"handling":"task","task":"find out why","from":null}` {
+	for _, x := range extension.ListAll(extension.List(env.Layout, manifest.ThisHost("0.3.0")), manifest.ThisHost("0.3.0")).Rows {
+		if b, _ := json.Marshal(x.Choices.Messages); x.Name == "nightly" &&
+			(string(b) != `{"folders":["web"],"handling":"task","task":"find out why","senders":null,"events":null}` || x.Messages.Send != "the result of each backup") {
 			t.Fatalf("the list: %s", b)
 		}
 	}
@@ -196,7 +196,7 @@ func TestAPISendSendsWithTheExtensionsCredentialAndEndsWithTheCodeItsProgramActs
 	env := demo(t, nil)
 	env.Decls = sendDecls()
 	w := &messagesWarden{}
-	env.Client = w
+	env.Client = listing{lay: env.Layout, next: w}
 	hash, err := extension.IssueCredential(env.Layout, "nightly")
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ var takingManifest = extdir.Head("ci", "1.0.0", "build and report") + `,
 func TestAnExtensionThatOnlyTakesMessagesAsksWhoMaySendToItAndNoFolder(t *testing.T) {
 	env := demo(t, nil)
 	w := &messagesWarden{}
-	env.Client = w
+	env.Client = listing{lay: env.Layout, next: w}
 	writeExtension(t, env.Layout.Home, "ci", takingManifest, map[string]string{"take.sh": "#!/bin/sh\n"})
 	code, out, errOut := inMenu(env, enter, "extensions", "add", "./ci")
 	want := "Permissions\n  Gets from the inbox, by running its program: the messages sessions send to it and the replies to its own messages\n"
@@ -284,8 +284,8 @@ func TestAnExtensionThatOnlyTakesMessagesAsksWhoMaySendToItAndNoFolder(t *testin
 	if s, _ := coretest.SendingOf(env.Layout, "ci"); s.From.All || strings.Join(s.From.Folders, ",") != "web" || !s.From.In("web") || s.From.In("docs") {
 		t.Fatalf("after set: %+v", s.From)
 	}
-	for _, x := range extension.ListAll(extension.List(env.Layout, manifest.ThisHost("0.3.0")), manifest.ThisHost("0.3.0")).Extensions {
-		if b, _ := json.Marshal(x.Messages); x.Name == "ci" && !strings.HasSuffix(string(b), `"from":{"all":false,"folders":["web"]}}`) {
+	for _, x := range extension.ListAll(extension.List(env.Layout, manifest.ThisHost("0.3.0")), manifest.ThisHost("0.3.0")).Rows {
+		if b, _ := json.Marshal(x.Choices); x.Name == "ci" && !strings.Contains(string(b), `"senders":{"all":false,"folders":["web"]}`) {
 			t.Fatalf("the list: %s", b)
 		}
 	}
@@ -314,7 +314,7 @@ func TestAnExtensionThatOnlyTakesMessagesAsksWhoMaySendToItAndNoFolder(t *testin
 func TestAnUpdateAsksForWhatANewVersionTakesAndKeepsWhatWasChosen(t *testing.T) {
 	env := demo(t, nil)
 	w := &messagesWarden{into: []string{"web"}}
-	env.Client = w
+	env.Client = listing{lay: env.Layout, next: w}
 	home := env.Layout.Home
 	env.Environ = func() []string { return testGitEnv(home) }
 	repo := home + "/repo"
@@ -376,7 +376,7 @@ func TestUpdateAndSetTellTheWardenOfAnExtensionThatRests(t *testing.T) {
 	for _, command := range []string{"update", "set"} {
 		env := demo(t, nil)
 		w := &messagesWarden{into: []string{"web"}}
-		env.Client = w
+		env.Client = listing{lay: env.Layout, next: w}
 		put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extension.Sending{Folders: []string{"web"},
 			From: extension.Allowed{All: true}, Handling: extension.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
 		put(strings.Replace(chatHead, extdir.Interface, `"interface": 2`, 1) + `, "messages": {"send": "what others write"}}`)
@@ -396,7 +396,7 @@ func TestUpdateAndSetTellTheWardenOfAnExtensionThatRests(t *testing.T) {
 func TestAnExtensionInPlaceWhoseManifestHasNoMessagesAnyMoreLosesWhatWasChosenForThem(t *testing.T) {
 	env := demo(t, nil)
 	w := &messagesWarden{into: []string{"web"}}
-	env.Client = w
+	env.Client = listing{lay: env.Layout, next: w}
 	put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extension.Sending{Folders: []string{"web"},
 		From: extension.Allowed{All: true}, Handling: extension.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
 	put(chatHead + `}`)
@@ -416,7 +416,7 @@ func TestAnExtensionInPlaceWhoseManifestHasNoMessagesAnyMoreLosesWhatWasChosenFo
 func TestSettingAnExtensionThatOnlyAnswersLeavesTheSubscriptionsToItAlone(t *testing.T) {
 	env := demo(t, nil)
 	w := &messagesWarden{into: []string{"web"}}
-	env.Client = w
+	env.Client = listing{lay: env.Layout, next: w}
 	inPlace(t, env, extdir.Head("chat", "1.0.0", "b")+`, "settings": [{"key": "a", "ask": "A", "default": "1"}], "messages": {`+chatTake+`}}`,
 		extension.Sending{From: extension.Allowed{All: true}, Handling: extension.HandlingData, Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
 	if code, out, errOut := inMenu(env, down+down+enter, "extensions", "set", "chat"); code != 0 {
@@ -431,7 +431,7 @@ func TestSettingAnExtensionThatOnlyAnswersLeavesTheSubscriptionsToItAlone(t *tes
 func TestAnExtensionInPlaceThatOnlyAnswersFromNowOnMayNoLongerSendByItself(t *testing.T) {
 	env := demo(t, nil)
 	w := &messagesWarden{into: []string{"web"}}
-	env.Client = w
+	env.Client = listing{lay: env.Layout, next: w}
 	put := inPlace(t, env, chatHead+`, "messages": {"send": "what others write", `+chatTake+`}}`, extension.Sending{Folders: []string{"web"},
 		From: extension.Allowed{All: true}, Handling: extension.HandlingTask, Task: "tell me", Subscribe: []manifest.Take{{Kind: "message", Run: []string{"./take.sh"}}}})
 	put(chatHead + `, "messages": {` + chatTake + `}}`)

@@ -74,7 +74,7 @@ var more = map[string][]string{"restart": {"restart-all", "restart-all-idle"}, "
 
 // local are the queries whose answer is not made of a reply; tests of the
 // command line hold them to their form.
-var local = map[string]bool{"extensions": true, "extensions available": true, "settings keys": true}
+var local = map[string]bool{"extensions available": true, "settings keys": true}
 
 func TestEveryQuerysAnswerIsLaidOutFromAReplyAsItsExpectedFilesSay(t *testing.T) {
 	seen := map[string]bool{}

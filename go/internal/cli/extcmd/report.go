@@ -105,25 +105,30 @@ func Report(r *console.Run, c console.Command, p console.Parsed) int {
 	if r.JSON {
 		return r.Answer(c, data)
 	}
+	rows, e := find(r, "") // before anything is shown
+	if e != nil {
+		return r.PrintError(e)
+	}
 	if err := c.Render(data, r.Out); err != nil {
 		return failed(r, "The report cannot be shown", err)
 	}
 	r.Out.Blank()
 	any := false
-	for _, x := range extension.ListAll(extension.List(r.Env.Layout, host(r)), host(r)).Extensions {
-		if x.Report == nil || !x.Report.On {
+	for _, x := range rows {
+		if x.Report == nil || x.Choices.Report == nil || !x.Choices.Report.On {
 			continue
 		}
 		any = true
-		live := x.Report.Every == (manifest.ReportChoice{Live: true}).EveryText()
+		every := x.Choices.Report.Every
+		live := every == (manifest.ReportChoice{Live: true}).EveryText()
 		parts := []string{}
-		if t := x.Report.TakenAt; t != nil {
+		if t := x.Report.LastAt; t != nil {
 			parts = append(parts, "last taken "+textfmt.Time(*t, r.Zone))
 		}
 		if t := x.Report.NextAt; t != nil {
 			parts = append(parts, map[bool]string{false: "next at ", true: "next at the latest "}[live]+textfmt.Time(*t, r.Zone))
 		}
-		line := x.Name + " gets it every " + x.Report.Every
+		line := x.Name + " gets it every " + every
 		if live {
 			line = x.Name + " gets it live, with each usage reading"
 		}

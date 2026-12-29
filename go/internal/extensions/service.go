@@ -133,6 +133,7 @@ func (s *services) look() {
 		if x.Manifest != nil && x.Manifest.Service == nil {
 			continue
 		}
+		s.notes[x.Name] = s.note(x.Name) // read at a change, not when it is asked for
 		want[x.Name] = wanted{held: heldFor(x, held[x.Name]), record: extension.RecordDigest(s.c.Layout(), x.Name)}
 	}
 	s.want = want
@@ -363,7 +364,7 @@ func (s *services) state(ch facts.Change) {
 		} else {
 			n.Ends++
 		}
-		end := &extension.ServiceEnd{At: n.Since, ExitCode: sp.ExitCode}
+		end := &extension.ServiceEnd{RunEnd: extension.RunEnd{At: n.Since, ExitCode: sp.ExitCode}}
 		n.LastEnd = end
 		if end.Refused() {
 			break // it printed nothing; what the keeper holds is an earlier run's
@@ -464,12 +465,20 @@ func (s *services) answer(name string, call *core.Call, failed *api.Error) {
 	call.Reply(struct{}{})
 }
 
-// linesOp answers the last lines of a running background service, from the
-// keeper's buffer.
+// linesOp answers the last lines of a background service: of the run under way from
+// the keeper's buffer, else of the last one that ended by itself.
 func (s *services) linesOp(call *core.Call) {
 	var a extension.ServiceArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
+		return
+	}
+	if n := s.notes[a.Extension]; n.State != ipc.StateRunning {
+		lines := []string{}
+		if n.LastEnd != nil {
+			lines = append(lines, n.LastEnd.Lines...)
+		}
+		call.Reply(extension.ServiceLines{Lines: lines})
 		return
 	}
 	call.Later()

@@ -85,14 +85,20 @@ func TestAnInboxExtensionOfAnInterfaceNotRunYetChangesNothing(t *testing.T) {
 		`2, "optional": ["messages"], "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]`: "it asks for messages, which this version of nestbox does not run",
 		`2, "zebra": 1`: `the field "zebra" is not known`,
 	} {
-		write(number)
-		_, sent := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, Text: "hello again"})
-		for what, e := range map[string]*api.Error{
-			"people":   w.people("relay", cred),
-			"progress": w.progress(extension.ProgressArgs{From: "relay", Credential: cred, ID: "msg-1", State: "read"}),
-			"send":     sent,
+		for what, ask := range map[string]func() *api.Error{
+			"people": func() *api.Error { return w.people("relay", cred) },
+			"progress": func() *api.Error {
+				return w.progress(extension.ProgressArgs{From: "relay", Credential: cred, ID: "msg-1", State: "read"})
+			},
+			"send": func() *api.Error {
+				_, e := w.apiSend(inbox.APISendArgs{From: "relay", Credential: cred, Text: "hello again"})
+				return e
+			},
 		} {
-			if e == nil || e.Exit != api.ExitNotAllowed || !strings.Contains(e.Message, why) {
+			write("1")
+			w.targets() // it is known as one of interface 1 when it is changed by hand
+			write(number)
+			if e := ask(); e == nil || e.Exit != api.ExitNotAllowed || !strings.Contains(e.Message, why) {
 				t.Errorf("%s of interface %s: %v", what, number, e)
 			}
 		}

@@ -193,16 +193,22 @@ func (x *Installed) passedOver(capability string) string {
 	return "it asks for " + manifest.SkippedText([]string{capability})
 }
 
+// Unusable is why none of its commands runs, with what to do about it; "" when they
+// do.
+func (x *Installed) Unusable() string {
+	if x.Problem != "" && x.Fix != "" {
+		return x.Problem + "; " + x.Fix
+	}
+	return x.Problem
+}
+
 // State is ok, or problem with its reason: one that keeps every command from
 // running, a program that is missing, commands that are turned off, or an
 // item of the inbox or a report it did not take, or a background service
 // that keeps ending, which hold up nothing else.
 func (x *Installed) State(h manifest.Host) (state, reason string) {
-	switch {
-	case x.Problem != "" && x.Fix != "":
-		return "problem", x.Problem + "; " + x.Fix
-	case x.Problem != "":
-		return "problem", x.Problem
+	if why := x.Unusable(); why != "" {
+		return "problem", why
 	}
 	r := manifest.CheckPrepared(x.Dir, h, x.Record.Environment)
 	for _, why := range append(r.Problems, r.Warnings...) {
@@ -262,11 +268,22 @@ func Save(lay layout.Layout, name string, r Record) error {
 	return fsx.WriteFile(lay.ExtensionRecord(name), append(b, '\n'), layout.FileMode)
 }
 
-// List reads every installed extension, by name.
+// List reads every installed extension, by name; none when their folder cannot be
+// listed.
 func List(lay layout.Layout, h manifest.Host) []*Installed {
+	out, _ := ReadAll(lay, h)
+	return out
+}
+
+// ReadAll is List that says when the extensions' folder is there and cannot be
+// listed.
+func ReadAll(lay layout.Layout, h manifest.Host) ([]*Installed, error) {
 	entries, err := os.ReadDir(lay.Extensions())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []*Installed
 	for _, e := range entries {
@@ -274,7 +291,7 @@ func List(lay layout.Layout, h manifest.Host) []*Installed {
 			out = append(out, x)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // With is the extension as it would be with the manifest m and the record

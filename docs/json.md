@@ -313,16 +313,36 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows` | list | by default | the installed extensions, by name |
 | `rows[].name` | text | by default | the name it is installed under, the first word of its commands |
 | `rows[].version` | text or null | by default | its version; null when its manifest cannot be read |
+| `rows[].previous_version` | text or null | `--verbose` | the version before its last update, which nestbox extensions update --back returns to; null when there is none |
 | `rows[].state` | text | by default | ok, or problem |
 | `rows[].reason` | text or null | by default | what is wrong; null when nothing is |
 | `rows[].description` | text or null | by default | what it is for, in one line; null when its manifest cannot be read |
 | `rows[].docs` | text or null | `--verbose` | where its documentation is, an address or a file's full path; null when it names none |
 | `rows[].source` | text | by default | the folder it runs in or the address it was fetched from |
 | `rows[].in_place` | true or false | by default | whether it runs in a folder of the user's, so that changes there take effect at once |
-| `rows[].settings` | list | by default | its settings |
-| `rows[].settings[].key` | text | by default | its name |
-| `rows[].settings[].value` | text or null | by default | its value; 1 or 0 for a yes or no question; null for a secret |
-| `rows[].settings[].set` | true or false or null | by default | for a secret, whether it has a value, which is never shown; null for another |
+| `rows[].skipped` | list of text | `--verbose` | what it asks for and can do without, and this version of nestbox passes over |
+| `rows[].choices` | object or null | by default | what the user chose for it, a setting's default where nothing was given; a part that its manifest does not ask for is null; null when its manifest cannot be read |
+| `rows[].choices.settings` | object or null | by default | its settings by their keys: a number, true or false for a yes or no question, else a text; null for one without a value; for a secret only {"set": true} or {"set": false} |
+| `rows[].choices.sessions` | object or null | by default | by the name of each action, which folders' sessions Claude may run it in: {"all": true}, or the folders named |
+| `rows[].choices.messages` | object or null | by default | what was chosen for its messages |
+| `rows[].choices.messages.folders` | list of text | by default | the folders it may send to |
+| `rows[].choices.messages.handling` | text | by default | how a session takes the messages it sends of its own accord: data, task or request; its replies are data |
+| `rows[].choices.messages.task` | text or null | by default | what the user wrote for its messages, for the handling task |
+| `rows[].choices.messages.senders` | object or null | by default | which folders' sessions may send it messages; null when it takes none |
+| `rows[].choices.messages.senders.all` | true or false | by default | whether the sessions of every folder may |
+| `rows[].choices.messages.senders.folders` | list of text | by default | the folders whose sessions may, when not all |
+| `rows[].choices.messages.events` | object or null | by default | by the code of each event it can take, whether it gets it; null when it takes none |
+| `rows[].choices.service` | object or null | by default | whether its background service runs; also null while the user was not asked about one that its folder gained |
+| `rows[].choices.service.on` | true or false | by default | whether it runs |
+| `rows[].choices.health` | object or null | by default | when its check runs |
+| `rows[].choices.health.every` | text | by default | look, when it is looked at, or an interval such as 10m |
+| `rows[].choices.fetch` | object or null | by default | when it looks for messages |
+| `rows[].choices.fetch.on` | true or false | by default | whether it does |
+| `rows[].choices.fetch.timing` | object | by default | how often |
+| `rows[].choices.fetch.timing.every` | text | by default | an interval such as 15m |
+| `rows[].choices.report` | object or null | by default | when it is given the report of this host; also null while the user was not asked |
+| `rows[].choices.report.on` | true or false | by default | whether it is turned on |
+| `rows[].choices.report.every` | text | by default | live, with each reading of the usage, or the interval it is given at, such as 1h |
 | `rows[].commands` | list | by default | its commands |
 | `rows[].commands[].name` | text | by default | its words after the extension's name |
 | `rows[].commands[].kind` | text or null | by default | query (reads), action (does something) or change (changes the extension itself); null when this version cannot read it |
@@ -347,36 +367,41 @@ The commands are given with their arguments, options and columns, so that anothe
 | `rows[].commands[].output.columns[].field` | text | by default | the member of a row |
 | `rows[].commands[].output.columns[].head` | text | by default | its heading in a table |
 | `rows[].commands[].output.columns[].as` | text | by default | text, number, bytes, seconds or time |
-| `rows[].commands[].sessions` | object or null | by default | for an action, which sessions the user lets run it |
-| `rows[].commands[].sessions.all` | true or false | by default | whether service sessions of every folder may |
-| `rows[].commands[].sessions.folders` | list of text | by default | the folders whose service sessions may, when not all |
-| `rows[].commands[].sessions.by_hand` | true or false | by default | whether sessions the user opens with claude may |
-| `rows[].messages` | object or null | by default | what it does with messages; null when it has none |
-| `rows[].messages.send` | text or null | by default | what it sends, in one line; null when it only replies |
-| `rows[].messages.folders` | list of text | by default | the folders it may send to |
-| `rows[].messages.handling` | text | by default | how a session takes the messages it sends of its own accord: data, task or request; its replies are data |
-| `rows[].messages.task` | text or null | by default | what the user wrote for its messages, for the handling task |
-| `rows[].messages.from` | object or null | by default | which folders' sessions may send it messages; null when none can |
-| `rows[].messages.from.all` | true or false | by default | whether the sessions of every folder may |
-| `rows[].messages.from.folders` | list of text | by default | the folders whose sessions may, when not all |
-| `rows[].inbox` | object or null | by default | for an inbox extension, which carries messages to people elsewhere: kinds, the kinds of target (person); max_text_kb, its own limit of a message's text; sender, the fields of a sender it fills in; null for any other |
-| `rows[].inbox.kinds` | list of text | by default | the kinds of target it carries messages to: person |
-| `rows[].inbox.max_text_kb` | number | by default | its own limit of a message's text in kilobytes; left out: the host's |
-| `rows[].inbox.sender` | list of text | by default | the fields it fills in of the person a message comes from |
-| `rows[].report` | object or null | by default | the report of this host it is given; null when it asks for none |
-| `rows[].report.on` | true or false | by default | whether it is turned on |
-| `rows[].report.every` | text | by default | live, with each reading of the usage, or the interval it is given at, such as 1h |
-| `rows[].report.taken_at` | time or null | by default | when the last one was taken |
-| `rows[].report.next_at` | time or null | by default | when the next one is due, or tried again |
-| `rows[].report.reason` | text or null | by default | why the last one was not taken; null when it was |
+| `rows[].commands[].examples` | list of text | `--verbose` | examples of it, without nestbox and the extension's name |
 | `rows[].service` | object or null | by default | its background service; null when it has none |
 | `rows[].service.state` | text | by default | running; starting; restarting, between a run that ended and the next; off, turned off by hand; or held, gained by the folder it runs in and not yet allowed |
-| `rows[].service.reason` | text or null | by default | why it does not run: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; start_refused, the system could not start its program; null for none of these |
-| `rows[].service.since` | time or null | by default | since when it runs; null while it does not |
-| `rows[].service.last_end` | object or null | by default | how its last run that ended by itself ended; null before any did |
-| `rows[].service.last_end.at` | time | by default | when it ended |
-| `rows[].service.last_end.exit_code` | number or null | by default | its exit code, -1 when the system could not start its program; null when a signal ended it |
-| `rows[].service.last_end.lines` | list of text | `--verbose` | the end of what it printed, at most 1,000 bytes |
+| `rows[].service.reason` | text or null | `--verbose` | why it does not run: waiting_environment, the login shell's environment; waiting_preparation, the extension is not ready to run; waiting_settings, no settings are in force; start_refused, the system could not start its program; null for none of these |
+| `rows[].service.since` | time or null | `--verbose` | since when it runs; null while it does not |
+| `rows[].service.restarts` | number | `--verbose` | how often it was started again after it had ended by itself, since you last added, set or updated it |
+| `rows[].service.last_end` | object or null | `--verbose` | how its last run that ended by itself ended; null before any did |
+| `rows[].service.last_end.at` | time | `--verbose` | when it ended |
+| `rows[].service.last_end.exit_code` | number or null | `--verbose` | its exit code, -1 when the system could not start its program; null when a signal ended it |
+| `rows[].service.memory_mb` | number or null | `--verbose` | the memory its processes use |
+| `rows[].service.logs_mb` | number or null | `--verbose` | the size of its log, without the data of the extension |
+| `rows[].service.log` | text | `--verbose` | the file with what its runs printed that ended by themselves |
+| `rows[].service.not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `rows[].health` | object or null | by default | what it last said of how it stands; null when it has no such check |
+| `rows[].health.state` | text | by default | ok, or problem |
+| `rows[].health.message` | text or null | by default | what it says of it, in one line |
+| `rows[].health.at` | time | by default | when it said so |
+| `rows[].page` | object or null | by default | its page; null when it has none |
+| `rows[].page.url` | text | by default | its address |
+| `rows[].messages` | object or null | by default | what it does with messages; null when it has none |
+| `rows[].messages.send` | text or null | by default | what it sends, in one line; null when it only replies |
+| `rows[].inbox` | object or null | `--verbose` | for an inbox extension, which carries messages to targets elsewhere, such as people; null for any other |
+| `rows[].inbox.schemes` | list | `--verbose` | the kinds of target it carries messages to |
+| `rows[].inbox.schemes[].scheme` | text | `--verbose` | the word before the colon, such as person |
+| `rows[].inbox.schemes[].targets` | number | `--verbose` | how many it has registered |
+| `rows[].inbox.max_text_kb` | number or null | `--verbose` | its own limit of a message's text in kilobytes; null when the host's holds |
+| `rows[].inbox.sender` | list of text | `--verbose` | the fields it fills in of the person a message comes from |
+| `rows[].report` | object or null | by default | how far the report of this host is with it; null when it asks for none |
+| `rows[].report.last_at` | time or null | by default | when it last ended well; null before it did |
+| `rows[].report.next_at` | time or null | `--verbose` | when the next one is due, or tried again |
+| `rows[].report.reason` | text or null | by default | why the last one did not end well; null when it did |
+| `rows[].fetch` | object or null | by default | its runs that look for messages at set times; null when it has none |
+| `rows[].fetch.last_at` | time or null | by default | when it last ended well; null before it did |
+| `rows[].fetch.next_at` | time or null | `--verbose` | when the next one is due, or tried again |
+| `rows[].fetch.reason` | text or null | by default | why the last one did not end well; null when it did |
 
 ## `nestbox extensions available --json`
 

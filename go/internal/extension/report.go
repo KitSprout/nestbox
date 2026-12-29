@@ -95,25 +95,11 @@ func (x *Installed) NotTaken() string {
 	return why
 }
 
-// ListedReport is the report of an extension that asks for it, in nestbox
-// extensions --json.
-type ListedReport struct {
-	On      bool       `json:"on" doc:"whether it is turned on"`
-	Every   string     `json:"every" doc:"live, with each reading of the usage, or the interval it is given at, such as 1h"`
-	TakenAt *time.Time `json:"taken_at" doc:"when the last one was taken"`
-	NextAt  *time.Time `json:"next_at" doc:"when the next one is due, or tried again"`
-	Reason  string     `json:"reason" doc:"why the last one was not taken; null when it was" is:"text or null"`
-}
-
 // listedReport is nil when the extension asks for no report.
-func (x *Installed) listedReport() *ListedReport {
+func (x *Installed) listedReport() *LastRun {
 	if x.Manifest.Report == nil {
 		return nil
 	}
-	l := &ListedReport{Every: x.Manifest.Report.Proposed().EveryText()}
-	if c := x.Record.Report; c != nil {
-		n := x.reportNote()
-		l.On, l.Every, l.TakenAt, l.NextAt, l.Reason = c.On, c.EveryText(), n.TakenAt, n.NextAt, n.Reason
-	}
-	return l
+	n := x.reportNote()
+	return &LastRun{LastAt: n.TakenAt, NextAt: n.NextAt, Reason: n.Reason}
 }

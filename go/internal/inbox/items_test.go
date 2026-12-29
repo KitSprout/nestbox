@@ -508,3 +508,25 @@ func TestAnExtensionThatTakesNoMessagesAnyMoreHasNoProblemWithThem(t *testing.T)
 		t.Fatalf("the failure stays: %s", b)
 	}
 }
+
+// Nobody told of the removal: a session's message to the extension asks its files
+// first, so that nothing is written for one that is gone.
+func TestAMessageToAnExtensionRemovedByHandIsRefused(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, opt{})
+	w.open("a", "notes", "1")
+	w.takes("ci", []string{"message"})
+	send := func() *api.Error {
+		_, e := w.tool("notes", "a", "inbox_send", map[string]any{"to": "extension:ci", "text": "one"})
+		return e
+	}
+	if e := send(); e != nil {
+		t.Fatalf("while it is there: %v", e)
+	}
+	if err := os.RemoveAll(w.c.Layout().Extension("ci")); err != nil {
+		t.Fatal(err)
+	}
+	if e := send(); e == nil || !strings.Contains(e.Message, "No installed extension ci takes messages") {
+		t.Fatalf("after its folder was deleted: %v", e)
+	}
+}
