@@ -78,7 +78,7 @@ var unclaimed = map[string]string{BrokenOff: "broken off", PutOff: "put off", Ma
 // Unclaimed is why no session gets a message by itself any more, the session that
 // this is about, and since when.
 type Unclaimed struct {
-	Reason  string    `json:"reason" doc:"needs_session: no session is certain for it; session_gone: its session is archived or has ended; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says"`
+	Reason  string    `json:"reason" doc:"needs_session: no session is certain for it; session_gone: its session is archived or has ended; open_failed: no new session could be opened for it; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says"`
 	Session string    `json:"session,omitempty" doc:"the session it was with, by its address, or its id where none is known"`
 	Since   time.Time `json:"since" doc:"since when"`
 }

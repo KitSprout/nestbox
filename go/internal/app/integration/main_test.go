@@ -134,7 +134,8 @@ var buildRelease = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	exe := filepath.Join(buildDir, "nestbox-release-"+oldVersion)
-	if err := run(filepath.Join(src, "go"), "go", "build", "-o", exe, "-ldflags",
+	// Without the folder in it, which is another one each time, what was compiled is found again.
+	if err := run(filepath.Join(src, "go"), "go", "build", "-trimpath", "-o", exe, "-ldflags",
 		"-X nestbox/internal/app.testBuild=1 -X nestbox/internal/app.version="+oldVersion, "nestbox"); err != nil {
 		return "", err
 	}

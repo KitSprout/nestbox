@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"nestbox/internal/core/change"
@@ -257,6 +258,21 @@ var limits = []decl.Limit{
 
 func schemaOf(s string) json.RawMessage { return json.RawMessage(s) }
 
+// waysSchema offers the declared ways, each with what it does.
+func waysSchema() string {
+	var offered struct {
+		Enum        []string `json:"enum"`
+		Description string   `json:"description"`
+	}
+	for _, w := range items.Ways {
+		offered.Enum = append(offered.Enum, w.Name)
+		offered.Description += "; " + w.Name + ": " + w.Asked
+	}
+	offered.Description = strings.TrimPrefix(offered.Description, "; ") + "."
+	b, _ := json.Marshal(offered) // two texts
+	return string(b)
+}
+
 // Declare lists the module's declarations.
 func (*Module) Declare(d *decl.Decl) {
 	d.Noun("inbox", "The host's inbox: messages for its folders and sessions.")
@@ -297,7 +313,7 @@ func (*Module) Declare(d *decl.Decl) {
 		`"to":{"description":"me, or group:<name>, where an extension names groups.","type":["string","array"],"items":{"type":"string"}},` +
 		`"kind":{"enum":["message","reply"],"description":"Left out: both."},"label":{"type":["string","array"],"items":{"type":"string"}}`
 	putSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","minItems":1,"description":"Each says which messages, and how they come into this session.","items":{"type":"object","properties":{` + matches +
-		`,"way":{"enum":["next_turn","automatic","scheduled","ask_first","manual"],"description":"next_turn: with the user's next message here; automatic: as they arrive, each time a turn that spends usage; scheduled: the same at the times of timing; ask_first: the user is asked here first; manual: they wait until they are asked for."},` +
+		`,"way":` + waysSchema() + `,` +
 		`"content":{"enum":["full","one_line"],"description":"one_line: only how many there are and from whom."},` +
 		`"timing":{"type":"object","description":"With scheduled: {\"at\": \"18:00\"}, with days where wanted, or {\"every\": \"30m\"}."}},"required":["way"]}}},"required":["items"]}`)
 	outSchema := schemaOf(`{"type":"object","properties":{"items":{"type":"array","description":"Which messages, such as {\"from\": \"docs\"}; left out: every item that names this session.","items":{"type":"object","properties":{` + matches + `}}}}}`)

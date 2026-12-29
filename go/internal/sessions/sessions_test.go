@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/question"
 	"nestbox/internal/coretest"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -532,6 +533,35 @@ func TestATurnThatAnotherSessionsMessageStartsHasReadItsText(t *testing.T) {
 	}
 }
 
+// What nestbox itself brings into a turn marks it as what the session reads does, until the
+// user speaks again.
+func TestATurnThatNestboxBringsOthersMessagesIntoIsMarkedUntilTheUserSpeaks(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.359", nil)
+	for _, prompt := range []string{"hello", question.DeliveryLine(1, "d1")} {
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": prompt})
+		if w.c.Facts().ReadOthers("cse_a") {
+			t.Fatalf("%q marks the turn by itself", prompt)
+		}
+		w.c.Notify(core.NotifyOthersGiven, "cse_a")
+		w.Settle()
+		w.Signal("web", "cse_a", "PreToolUse", map[string]string{"tool_name": "Read"})
+		if !w.c.Facts().ReadOthers("cse_a") {
+			t.Fatalf("%q: the turn is not marked", prompt)
+		}
+		w.Signal("web", "cse_a", "Stop", nil)
+		w.Signal("web", "cse_a", "UserPromptSubmit", map[string]string{"prompt": "thanks"})
+		if w.c.Facts().ReadOthers("cse_a") {
+			t.Fatal("the user's prompt did not end the mark")
+		}
+	}
+	w.c.Notify(core.NotifyOthersGiven, "cse_gone")
+	w.Settle()
+	if w.c.Facts().ReadOthers("cse_gone") {
+		t.Error("a session that is not there is marked")
+	}
+}
+
 func TestAPromptCountsAsTheUserWhenTheTranscriptCannotBeRead(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.359", nil)
@@ -686,6 +716,30 @@ func writeSpoolUnder(t *testing.T, lay layout.Layout, id, event string, at time.
 	}
 	if err := os.WriteFile(filepath.Join(lay.Spool(), id+".json"), b, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The end of a Claude Code that a hook of a session started, spooled at a full stop, is
+// not that session's end.
+func TestTheSpooledEndOfAClaudeCodeBelowASessionEndsNoSession(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.350", nil)
+	w.Signal("web", "cse_a", "SessionStart", map[string]string{"source": "startup"})
+	at := w.c.Now().Add(time.Second).Format(time.RFC3339Nano)
+	b := `{"v":1,"id":"e1","event":"SessionEnd","t":"` + at + `","payload":{"reason":"other"},"ancestors":[{"pid":702,"ppid":701,"claude":true},` +
+		`{"pid":701,"ppid":499,"backend_id":"cse_a","claude":true},{"pid":499,"ppid":1,"claude":true}]}`
+	if err := os.MkdirAll(w.Layout.Spool(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w.Layout.Spool(), "e1.json"), []byte(b), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.Advance(time.Minute)
+	if left := spoolFiles(t, w.Layout); len(left) != 0 {
+		t.Errorf("spool %v", left)
+	}
+	if _, ok := w.c.Facts().Session("cse_a"); !ok {
+		t.Error("the session was ended")
 	}
 }
 

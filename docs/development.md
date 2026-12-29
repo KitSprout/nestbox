@@ -107,7 +107,9 @@ holds one of each message. After something was added, write them anew and review
 A service whose launch spec has a channel (`"channel": "stdio"`) gets lines of the warden's by `channel_in` on its standard
 input, and what it writes on its standard output goes to the warden by `channel_out`, a whole line at a time;
 `go/internal/keeper/channel` says in which order, how much is kept while no warden is there, and how a line that could not be
-passed on whole is told. No service has one yet.
+passed on whole is told. The warden says with `channel_taken` how many lines it has dealt with, and of
+a run that goes on no more than `ExtChannelWindow` are on their way without that word: a program that writes without pause waits,
+and nothing else does. The lines before the word of a run's end go at once, since they are no more than is kept.
 
 What crosses between nestbox and an extension keeps its form in the same way. `go/internal/manifest/testdata/manifests/`
 holds manifests of every interface number that is served, one for each capability of the current one;

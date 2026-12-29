@@ -36,7 +36,7 @@ const (
 	FactPathPresent     Fact        = iota + 1 // per folder: whether its path exists
 	FactSettingsVersion Fact        = iota + 1 // host: the confirmed settings version
 	FactPluginHealthy   ServiceFact = iota + 1 // whether the hook program runs
-	FactReadOthers      Fact        = iota + 1 // per session: this turn read other sessions' text
+	FactReadOthers      Fact        = iota + 1 // per session: this turn has others' text, read or brought in
 	FactPluginBehind    ServiceFact = iota + 1 // its plugin speaks an older protocol than the warden serves (written by the core)
 	FactSession         Fact        = iota + 1 // per session: its address and titles as nestbox knows them
 	FactNetwork         Fact        = iota + 1 // host: whether the network probe reaches the backend
@@ -468,8 +468,8 @@ func (f *Facts) PluginBehind(s ipc.Service) bool {
 	return b
 }
 
-// ReadOthers reports whether the session read other sessions' text
-// in its current turn.
+// ReadOthers reports whether the session has others' text in its current turn, which
+// it read or nestbox brought in.
 func (f *Facts) ReadOthers(session string) bool {
 	v, _ := f.get(FactReadOthers, session)
 	b, _ := v.(bool)
@@ -669,8 +669,7 @@ func SetPluginHealthy(s ipc.Service, healthy bool) Update {
 	return Update{fact: Fact(FactPluginHealthy), key: key{service: s}, value: healthy}
 }
 
-// SetReadOthers writes whether the session read other sessions'
-// text in its current turn.
+// SetReadOthers writes whether the session has others' text in its current turn.
 func SetReadOthers(session string, read bool) Update {
 	return Update{fact: FactReadOthers, key: key{name: session}, value: read}
 }

@@ -842,3 +842,88 @@ func TestAnExtensionAddedAgainHasARecordOfItsOwn(t *testing.T) {
 	w.Settle()
 	w.recorded("added again while the one before was ending", 0, 0)
 }
+
+// Nothing of an extension is known whose record does not read, a background service
+// neither, unless something else tells of one: what runs goes on.
+func TestAnExtensionWhoseRecordDoesNotReadHasAServiceOnlyWhereSomethingTellsOfOne(t *testing.T) {
+	cut := func(w *world, name string) {
+		t.Helper()
+		if err := coretest.ChangeExtension(w.Layout, name, func(r *extension.Row) { *r = extension.Row{Unread: "its record x cannot be read"} }); err != nil {
+			t.Fatal(err)
+		}
+		core.Extensions(w.c).Changed(name)
+		w.Settle()
+	}
+	w := newWorld(t)
+	cut(w, "torn")
+	if all := w.c.Services().All(); slices.Contains(all, ipc.Extension("torn")) {
+		t.Errorf("one that never had a service: %v", all)
+	}
+	w.add(extension.Record{ServiceAsked: true})
+	pid := w.Keeper.PIDOf(service)
+	if pid == 0 {
+		t.Fatal("the service does not run")
+	}
+	cut(w, name)
+	check := func(when string) {
+		t.Helper()
+		specs, _, _ := w.Keeper.State()
+		if _, held := specs[service]; !held || w.Keeper.PIDOf(service) != pid || !slices.Contains(w.c.Services().All(), service) {
+			t.Errorf("%s the service that ran is gone: %v, process %d, before %d", when, w.c.Services().All(), w.Keeper.PIDOf(service), pid)
+		}
+		if _, held := specs[ipc.Extension("torn")]; held || slices.Contains(w.c.Services().All(), ipc.Extension("torn")) {
+			t.Errorf("%s the other has one", when)
+		}
+	}
+	check("at once")
+	w.Restart()
+	w.environ()
+	w.Settle()
+	check("with the next warden")
+}
+
+// The same of one whose manifest does not read: it is given no service that nothing tells
+// of, and one that it had, or that its manifest asks for in vain, stays.
+func TestAnExtensionWhoseManifestDoesNotReadHasAServiceOnlyWhereSomethingTellsOfOne(t *testing.T) {
+	w := newWorld(t)
+	lists := func(name string) bool { return slices.Contains(w.c.Services().All(), ipc.Extension(name)) }
+	dir := t.TempDir()
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, manifest.File), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		core.Extensions(w.c).Changed("plain")
+		w.Settle()
+	}
+	write(extdir.Head("plain", "1.0.0", "b") + `, "commands": [{"name": "go", "kind": "query", "brief": "b", "run": ["sh"]}]}`)
+	rec := extension.Record{Source: extension.Source{Kind: extension.FromFolder, Address: dir}}
+	if err := coretest.SaveExtension(w.Layout, "plain", rec); err != nil {
+		t.Fatal(err)
+	}
+	for what, text := range map[string]string{"a broken one": "{", "one for a later nestbox": `{"interface": 99, "name": "plain"}`} {
+		if write(text); lists("plain") {
+			t.Errorf("%s: it has a service: %v", what, w.c.Services().All())
+		}
+	}
+	w.add(extension.Record{ServiceAsked: true})
+	pid, file := w.Keeper.PIDOf(service), filepath.Join(w.Layout.Home, "pinger", manifest.File)
+	whole, err := os.ReadFile(file)
+	if err != nil || pid == 0 {
+		t.Fatal(pid, err)
+	}
+	for what, text := range map[string]string{"while its manifest is broken": "{", "once it is mended": string(whole)} {
+		if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w.Advance(time.Minute)
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		core.Extensions(w.c).Fresh("", func() {})
+		w.Advance(5 * time.Minute)
+		if !lists(name) || w.Keeper.PIDOf(service) != pid {
+			t.Errorf("%s the service does not run on: %v, process %d, before %d", what, w.c.Services().All(), w.Keeper.PIDOf(service), pid)
+		}
+	}
+}

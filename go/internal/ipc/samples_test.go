@@ -74,6 +74,8 @@ func samples() map[string]Message {
 		"channel_out-too_long":   {Type: TypeChannelOut, Service: Extension("lamp"), PID: 824, Line: `{"type":"send","text":"on and on`, Cut: CutTooLong},
 		"channel_out-unfinished": {Type: TypeChannelOut, Service: Extension("lamp"), PID: 824, Line: `{"type":"se`, Cut: CutUnfinished},
 		"channel_out-lost":       {Type: TypeChannelOut, Service: Extension("lamp"), PID: 824, Lost: 12},
+		"channel_out-held":       {Type: TypeChannelOut, Service: Extension("lamp"), PID: 824, Line: `{"type":"config","id":"c-1"}`, Held: true},
+		"channel_taken":          {Type: TypeChannelTaken, ID: "w16", Service: Extension("lamp"), Lines: 500},
 		"pending_records-channel": {Type: TypePendingRecords, Records: []Record{
 			{At: at, Kind: RecordChannelLost, Service: &withChannel.Service, Detail: "3 lines"}}},
 		"ack":         {Type: TypeAck, ID: "w3", OK: true},

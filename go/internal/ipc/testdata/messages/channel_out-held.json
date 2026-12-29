@@ -1,0 +1,9 @@
+{
+  "v": 2,
+  "type": "channel_out",
+  "kind": "extension",
+  "name": "lamp",
+  "line": "{\"type\":\"config\",\"id\":\"c-1\"}",
+  "pid": 824,
+  "held": true
+}

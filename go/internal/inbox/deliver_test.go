@@ -221,6 +221,51 @@ func TestTheEntrySeesSendersAloneUntilTheUserAsksByWhateverWay(t *testing.T) {
 	contains(t, w.turn("entry", "e"), "XYZZY payload")
 }
 
+// A session that was given what others wrote is told of, whoever they are and whatever
+// brought it in: a turn of the user's, nestbox's own line, the answer to its question. Who
+// is told only how many messages there are and from whom was given nothing of theirs.
+func TestASessionThatIsGivenOthersMessagesIsToldOf(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, item, from string
+		entry            string
+		given            bool
+	}{
+		{name: "at the user's turn", item: `{way = "next_turn"}`, from: "s", given: true},
+		{name: "by a line", item: `{way = "automatic"}`, from: "s", given: true},
+		{name: "by a line, nestbox's own message", item: `{way = "automatic"}`, from: "nestbox", given: true},
+		{name: "after the answer", item: `{way = "ask_first"}`, from: "s", given: true},
+		{name: "one line", item: `{way = "next_turn", content = "one_line"}`, from: "s"},
+		{name: "one line, by a line", item: `{way = "automatic", content = "one_line"}`, from: "s"},
+		{name: "senders alone", item: `{way = "automatic"}`, from: "s", entry: "sender_only = true\n"},
+		{name: "kept", item: `{way = "manual"}`, from: "s"},
+	} {
+		w := newWorld(t, opt{settings: "[entry]\n" + c.entry + "deliver = [" + c.item + "]\n"})
+		w.idle("e", "entry", "1", 0)
+		w.open("s", "web", "1")
+		w.h.Advance(2 * time.Minute)
+		w.mustSend(c.from, "box/entry/1", "XYZZY payload")
+		var got string
+		switch {
+		case len(w.lines) == 0:
+			got = w.prompt("entry", "e", "hello")
+		case strings.Contains(c.item, "ask_first"):
+			w.lineTaken("entry", "e")
+			w.box("entry", "e")
+			if len(w.others) != 0 {
+				t.Errorf("%s: told of before the answer", c.name)
+			}
+			got = w.answer("entry", "e", "Bring it in")
+		default:
+			got = w.lineTaken("entry", "e")
+		}
+		w.h.Settle()
+		if strings.Contains(got, "XYZZY") != c.given || (len(w.others) == 1 && w.others[0] == "e") != c.given || len(w.others) > 1 {
+			t.Errorf("%s: told of %v, given %q", c.name, w.others, got)
+		}
+	}
+}
+
 func TestOneMessageAloneComesInWholeAndOfSeveralEachIsCutAndSaysHowMuchIsMissing(t *testing.T) {
 	t.Parallel()
 	w := talking(t, nextTurn)

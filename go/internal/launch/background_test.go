@@ -618,7 +618,7 @@ func TestNothingIsStoppedWhereAnotherProcessHasTheID(t *testing.T) {
 	mine := r.byHand("alpha")
 	config := r.h.Layout.ConfigDir
 	// Until its first turn is over it writes its record anew. The prompt is in its
-	// transcript once the record says busy.
+	// transcript once the record says busy; its title stands there before that.
 	record := func() (is struct{ SessionID, Status string }) {
 		b, _ := os.ReadFile(filepath.Join(config, "sessions", strconv.Itoa(mine)+".json"))
 		_ = json.Unmarshal(b, &is)
@@ -626,7 +626,11 @@ func TestNothingIsStoppedWhereAnotherProcessHasTheID(t *testing.T) {
 	}
 	eventually(t, "its first turn", func() bool {
 		said, _ := filepath.Glob(filepath.Join(config, "projects", "*", record().SessionID+".jsonl"))
-		return record().SessionID != "" && len(said) == 1
+		if record().SessionID == "" || len(said) != 1 {
+			return false
+		}
+		b, _ := os.ReadFile(said[0])
+		return strings.Contains(string(b), "hello")
 	})
 	eventually(t, "the end of it", func() bool { return record().Status == "idle" })
 	b, err := os.ReadFile(filepath.Join(config, "sessions", strconv.Itoa(s.PID)+".json"))
