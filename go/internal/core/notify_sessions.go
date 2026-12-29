@@ -12,8 +12,9 @@ type SessionProcesses struct {
 	Folder string
 	// Running are the ids of the session processes, sorted.
 	Running []string
-	// Unsignalled are those of Running older than the age after which a
-	// process that never sent a hook signal counts as having none, sorted.
+	// Unsignalled are those of Running whose hooks do not run, sorted: a process that is
+	// older than some seconds and never sent a signal, of a session not known, or of a known
+	// one that has worked a turn in it.
 	Unsignalled []string
 }
 
@@ -21,6 +22,10 @@ type SessionProcesses struct {
 // the session's id, once a session is recorded as archived. Its end came
 // first: the session's fact may be gone already.
 const NotifySessionArchived = "session_archived"
+
+// NotifyTurnEnded is sent by the same module, with the session's id, once a turn counts
+// as over that no hook told the end of (SessionRecord.Turns).
+const NotifyTurnEnded = "session_turn_ended"
 
 // NotifyHandPlaced is sent with the Caller, a tool process of a session opened by
 // hand, each time it makes a call: the session may run in another folder than at

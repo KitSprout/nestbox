@@ -149,3 +149,43 @@ func TestAFolderOnTheEarlierVersionIsNamedWithItsHold(t *testing.T) {
 		t.Errorf("%s", b)
 	}
 }
+
+// A sweep that a check kept from running runs once that has ended, one time, and none runs
+// while a check does.
+func TestASweepThatMeetsACheckRunsOnceItHasEnded(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, setup{update: hourly + "nestbox = \"off\"\n"})
+	e.Settle()
+	ran := 0
+	e.m.Look(func() {})
+	if _, now := e.m.Shelf(); now {
+		t.Fatal("no check is under way")
+	}
+	e.m.SweepLater(func() {
+		if _, now := e.m.Shelf(); !now {
+			t.Error("run during a check")
+		}
+		ran++
+	})
+	e.Settle()
+	e.m.Look(func() {})
+	e.Settle()
+	if ran != 1 {
+		t.Errorf("run %d times", ran)
+	}
+
+	// Before the keeper's hello nothing is known of what runs: it waits for that too.
+	e = newEnv(t, setup{silent: true, update: "nestbox = \"off\"\n"})
+	ran = 0
+	e.m.SweepLater(func() { ran++ })
+	e.m.repairCheck()
+	e.Settle()
+	if ran != 0 {
+		t.Error("run before the keeper said what runs")
+	}
+	coretest.NewFakeKeeper(t).Attach(e.W)
+	e.Settle()
+	if ran != 1 {
+		t.Errorf("run %d times after the keeper's hello", ran)
+	}
+}

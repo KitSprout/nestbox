@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -886,5 +887,119 @@ func TestThePromptsRecordComesAfterItsHook(t *testing.T) {
 	}
 	if len(got) != 2 || !strings.Contains(got[0], "the first message") || outside(got[0]) || !strings.Contains(got[1], "a line") || !outside(got[1]) {
 		t.Errorf("the prompts in the transcript: %q", got)
+	}
+}
+
+// A permission that is refused ends its turn as interrupted, and the line that came
+// meanwhile begins a turn of its own right after it.
+func TestARefusedPermissionInterruptsTheTurnAndTheLineBeginsTheNext(t *testing.T) {
+	t.Parallel()
+	s, _ := backgroundLines(t, Session{})
+	s.waitStatus("idle")
+	s.script("permission Bash", "text never said")
+	s.send("one")
+	s.waitStatus("waiting")
+	s.hold("two")
+	s.touch("permission.answer", "deny")
+	s.waitEvents("UserPromptSubmit one", "PreToolUse", "PermissionRequest", "Interrupt", "UserPromptSubmit two", "Stop")
+	s.waitStatus("idle")
+}
+
+// A session that skips permission questions takes a line only where its settings let it
+// in; one switched to that mode goes by the same.
+func TestASessionThatSkipsPermissionQuestionsTakesALineOnlyWithTheSettingForIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		settings, mode string
+		takes          bool
+	}{
+		"asks":          {settings: `{}`, takes: true},
+		"holds":         {settings: `{"crossSessionInbound": "hold"}`},
+		"skips":         {settings: `{}`, mode: "bypassPermissions"},
+		"skips, let in": {settings: `{"crossSessionInbound": "accept"}`, mode: "bypassPermissions", takes: true},
+		"skips no more": {settings: `{}`, mode: "default", takes: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			args := []string{"--settings", c.settings}
+			if c.mode != "" && c.mode != "default" {
+				args = append(args, "--permission-mode", c.mode)
+			}
+			s := serviceLinesIn(t, Session{}, nil, args...)
+			s.waitStatus("idle")
+			if c.mode == "default" {
+				s.touch("mode", c.mode)
+			}
+			s.send("one")
+			if !c.takes {
+				waitFor(t, filepath.Join(s.dir, "keptout.jsonl"))
+				s.waitEvents()
+				return
+			}
+			s.waitEvents("UserPromptSubmit one", "Stop")
+			if c.mode != "" {
+				if got := s.inputs("Stop")[0]["permission_mode"]; got != c.mode {
+					t.Errorf("the hooks are told the mode %v", got)
+				}
+			}
+		})
+	}
+}
+
+func TestAClearedSessionGoesOnUnderAnotherIDAtTheSameSocket(t *testing.T) {
+	t.Parallel()
+	s := serviceLines(t, Session{})
+	s.waitStatus("idle")
+	before := s.record()
+	s.send("one")
+	s.waitEvents("UserPromptSubmit one", "Stop")
+	s.touch("clear", "")
+	s.waitEvents("UserPromptSubmit one", "Stop", "SessionEnd", "SessionStart")
+	s.waitStatus("idle")
+	after := s.record()
+	if after["sessionId"] == before["sessionId"] || after["messagingSocketPath"] != before["messagingSocketPath"] {
+		t.Fatalf("before %v, after %v", before, after)
+	}
+	s.send("two")
+	s.waitEvents("UserPromptSubmit one", "Stop", "SessionEnd", "SessionStart", "UserPromptSubmit two", "Stop")
+}
+
+// A question that stands when the service is stopped stands again in the session that the
+// next one takes up: its answer runs the tool's hooks, and an empty prompt after them.
+func TestAQuestionStandsAgainOnceItsSessionIsTakenUp(t *testing.T) {
+	t.Parallel()
+	s := newLineSession(t)
+	c := s.session(Session{Readopt: true})
+	c.IDs = true
+	s.setUp(Control{Service: Service{Register: true, Session: &c}})
+	start := func() *exec.Cmd {
+		cmd, stop := startService(t, s.exe, s.env, s.cwd, t.TempDir())
+		t.Cleanup(stop)
+		s.dir, s.pid = filepath.Join(c.Dir, strconv.Itoa(cmd.Process.Pid)), 0
+		waitFor(t, filepath.Join(s.dir, "session-id"))
+		return cmd
+	}
+	first := start()
+	s.waitStatus("idle")
+	s.answer("UserPromptSubmit", `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"call AskUserQuestion once, with the question \"web: 1 message waiting.\" and two options"}}`)
+	s.answer("UserPromptSubmit.when", "one")
+	s.open("one", "question.txt")
+	_ = first.Process.Signal(syscall.SIGINT)
+	_ = first.Wait()
+	_ = os.RemoveAll(filepath.Join(s.home, ".claude", "sessions")) // of the process that ended
+	before := []string{"UserPromptSubmit one", "PreToolUse", "SessionEnd"}
+	s.waitEvents(before...)
+	start()
+	waitFor(t, filepath.Join(s.dir, "question.txt"))
+	s.waitStatus("waiting")
+	s.touch("answer.txt", "Later")
+	s.waitEvents(append(before, "SessionStart", "PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop")...)
+	s.waitStatus("idle")
+	if got := s.inputs("SessionStart")[1]["source"]; got != "resume" {
+		t.Errorf("it starts again by %v", got)
+	}
+	answers, _ := s.inputs("PostToolUse")[0]["tool_response"].(map[string]any)["answers"].(map[string]any)
+	if answers["web: 1 message waiting."] != "Later" {
+		t.Errorf("the answers: %v", answers)
 	}
 }

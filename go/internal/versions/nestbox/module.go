@@ -205,6 +205,7 @@ type Part struct {
 	st     state
 
 	checking, repairing  bool
+	passedOver           func()    // the sweep that a check or a repair kept from running; nil for none
 	checkHeld            bool      // a check waits for the keeper's hello
 	wasOff               bool      // the update mode was off when it was last looked at
 	abandoned            bool      // the check under way was for an update that was cancelled
@@ -395,7 +396,7 @@ func (m *Part) Start(c core.Core, rows *items.Rows, claude ClaudeVersions) error
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) { m.modeChanged(); m.scheduleCheck() }))
 	c.On(core.OnService(facts.FactBusy, decl.RunsClaudeCode, core.Act, func(facts.Change) { m.advance() }))
 	c.On(core.OnService(facts.FactService, decl.RunsClaudeCode, core.Act, func(facts.Change) { m.advance() }))
-	c.On(core.OnFact(facts.FactKeeper, core.Act, func(facts.Change) { m.advance() }))
+	c.On(core.OnFact(facts.FactKeeper, core.Act, func(facts.Change) { m.advance(); m.makeUpSweep() }))
 	c.On(core.OnService(facts.FactOnline, decl.JudgedOnline, core.Act, func(facts.Change) { m.advance() }))
 	c.Contribute(core.JobsUnderWay(m.jobs))
 	m.jobTold = len(m.jobs()) > 0 // whoever asks from now on finds it

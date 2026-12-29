@@ -249,6 +249,7 @@ type service struct {
 	pointer   string // the pointer file, "" without Pointer
 	dir       string // <Dir>/<pid>, "" without sessions
 	settings  string // its --settings, which its sessions have too
+	mode      string // its --permission-mode, in which its sessions start
 
 	mu       sync.Mutex
 	sessions []*running
@@ -279,7 +280,7 @@ func (s *service) startSession(dir, id string, resume bool) {
 		}
 	}
 	p, err := os.StartProcess(exe, argv, &os.ProcAttr{Files: []*os.File{nil, os.Stdout, os.Stderr},
-		Env: append(os.Environ(), envSettings+"="+s.settings)})
+		Env: append(os.Environ(), envSettings+"="+s.settings, envMode+"="+s.mode)})
 	if err != nil {
 		return
 	}
@@ -530,7 +531,7 @@ func serve(c Control, args []string) {
 		appendLines(flag(args, "--debug-file"), fill("poll_login_refused"))
 		os.Exit(1)
 	}
-	s := &service{session: sc.Session, debugFile: flag(args, "--debug-file"), envID: sc.EnvID, settings: flag(args, "--settings")}
+	s := &service{session: sc.Session, debugFile: flag(args, "--debug-file"), envID: sc.EnvID, settings: flag(args, "--settings"), mode: flag(args, "--permission-mode")}
 	if s.envID == "" {
 		s.envID = "env_fake"
 	}

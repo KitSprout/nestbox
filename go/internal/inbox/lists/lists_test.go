@@ -50,12 +50,35 @@ func TestAnItemOfAnotherVersionRefusesNoFileAndEmptiesNoList(t *testing.T) {
 	if len(l.Items) != 4 || l.Items[0].Held == "" || l.Items[1].Held == "" || l.Items[2].Way != items.NextTurn || l.Items[3].Held == "" {
 		t.Fatalf("%+v", l.Items)
 	}
-	if Turns(s, "git") {
+	if Turns(s, "git", nil) {
 		t.Error("an item that is held begins turns")
 	}
 	for way, want := range map[string]bool{`"next_turn"`: false, `"manual"`: false, `"automatic"`: true, `"ask_first"`: true, `"scheduled", timing = {every = "1h"}`: true} {
-		if got := Turns(set(t, "defaults.deliver = [{way = "+way+"}]\n", ""), "git"); got != want {
+		if got := Turns(set(t, "defaults.deliver = [{way = "+way+"}]\n", ""), "git", nil); got != want {
 			t.Errorf("%s: %v", way, got)
+		}
+	}
+}
+
+// An item that names a session has nestbox begin turns in that session's folder alone,
+// whichever list the folder's own messages go by.
+func TestAnItemWithASessionBeginsTurnsInItsFolderAlone(t *testing.T) {
+	t.Parallel()
+	const own = "[[folder]]\nshort = \"git\"\npath = \"/g\"\ndeliver = [{way = \"manual\"}]\n[[folder]]\nshort = \"docs\"\npath = \"/d\"\n"
+	for session, want := range map[string]string{"git/1": "git", "studio/git/1": "git", "attic/git/1": "git", "docs/1": "docs", "git/new": "git", "new": "docs entry", "": "docs entry"} {
+		item := `{way = "automatic"}`
+		if session != "" {
+			item = `{way = "automatic", session = "` + session + `"}`
+		}
+		s := set(t, "defaults.deliver = ["+item+"]\n", own)
+		var got []string
+		for _, f := range []string{"docs", "entry", "git"} {
+			if Turns(s, f, []string{"studio", "attic"}) {
+				got = append(got, f)
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("session %q: in %v, want %s", session, got, want)
 		}
 	}
 }

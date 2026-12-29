@@ -69,6 +69,7 @@ func (m *Part) repairCheck() {
 	core.Go(m.c, "nestbox.repair", 0, in, runRepair, func(out repairOut, err error) {
 		m.repairing = false
 		m.repairDone(out)
+		m.makeUpSweep()
 	})
 }
 

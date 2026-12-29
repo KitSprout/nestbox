@@ -98,6 +98,8 @@ type Env struct {
 	// Window gives the columns and rows of the window a menu is drawn in; nil:
 	// as wide as Out, and as high as the menu.
 	Window func() (columns, rows int)
+	// Browse opens an address in the user's browser; nil: there is none.
+	Browse func(url string) error
 	// OutDir is where diag bundle writes its archive; empty: the current
 	// folder.
 	OutDir string

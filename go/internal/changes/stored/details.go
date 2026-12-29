@@ -196,6 +196,8 @@ type SettingDetails struct {
 	// Leaves is the host's key whose list counted for the folder, or the entry, until the
 	// change gave it a list of its own.
 	Leaves string `json:"leaves,omitempty"`
+	// Left are the items that the change left out, as a text names them.
+	Left []string `json:"left,omitempty"`
 	// Hand is set for plugin.by_hand.
 	Hand *HandDetails `json:"hand,omitempty"`
 }

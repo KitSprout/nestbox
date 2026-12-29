@@ -2,12 +2,14 @@ package coretest
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
 	"testing"
 
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/channel"
 	"nestbox/internal/logx"
 	"nestbox/internal/proc"
 	"nestbox/internal/switchlog"
@@ -95,6 +97,7 @@ type fakeSup struct {
 	state    string
 	total    int
 	asked    bool // the last run ended because the keeper was asked to end it
+	channel  bool // its run was started with one
 	ending   bool // it was stopped and lingers; replace says it is to start again
 	replace  bool
 }
@@ -240,6 +243,15 @@ func (k *FakeKeeper) take(m ipc.Message) {
 			}
 		}
 		ack(nil)
+	case ipc.TypeChannelIn:
+		switch s := k.sups[m.Service]; {
+		case len(m.Line) >= channel.ExtChannelBuffer:
+			ack(logx.Code(errors.New("the line is too long"), ipc.CodeLineTooLong))
+		case s == nil || s.pid == 0 || !s.channel || m.PID != 0 && m.PID != s.pid:
+			ack(logx.Code(errors.New("no channel is open"), ipc.CodeNoChannel))
+		default:
+			ack(nil)
+		}
 	case ipc.TypeSwitch: // it takes the switch; the warden runs on, and of an update by itself it is told
 		if k.Trial != nil && k.TrialEnds != nil {
 			k.queue(ipc.Message{Type: ipc.TypeAck, ID: m.ID, CID: m.CID, Code: switchlog.CodeRunning, Error: "a keeper trial is under way"})
@@ -353,6 +365,26 @@ func (k *FakeKeeper) Report(s ipc.ServiceProc) {
 	k.mu.Lock()
 	k.services[s.Service] = s
 	k.queue(ipc.Message{Type: ipc.TypeServiceState, Proc: &s})
+	k.mu.Unlock()
+	k.flush()
+}
+
+// Wrote passes on lines that the run of svc wrote on its channel.
+func (k *FakeKeeper) Wrote(svc ipc.Service, lines ...string) {
+	var out []ipc.Message
+	for _, l := range lines {
+		out = append(out, ipc.Message{Line: l})
+	}
+	k.Channel(svc, k.PIDOf(svc), out...)
+}
+
+// Channel passes on what a run of svc wrote on its channel, whole lines or not.
+func (k *FakeKeeper) Channel(svc ipc.Service, pid int, lines ...ipc.Message) {
+	k.mu.Lock()
+	for _, m := range lines {
+		m.Type, m.Service, m.PID = ipc.TypeChannelOut, svc, pid
+		k.queue(m)
+	}
 	k.mu.Unlock()
 	k.flush()
 }
@@ -540,7 +572,7 @@ func (k *FakeKeeper) EndStopped() {
 func (k *FakeKeeper) launch(s *fakeSup) {
 	s.asked = false
 	k.nextPID++
-	s.pid = k.nextPID
+	s.pid, s.channel = k.nextPID, s.spec.Channel != ""
 	o := k.output(s.svc)
 	o.runs = append(o.runs, ipc.OutputRun{PID: s.pid, Stdout: len(o.stdout), Stderr: len(o.stderr)})
 	if len(o.runs) > ipc.OutputRunsKept {

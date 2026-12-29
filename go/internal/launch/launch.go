@@ -382,7 +382,7 @@ func (m *Module) serviceFile(s *settings.Set, folder, dir string, o options) (se
 		below = m.c.Layout().NestboxExe(m.c.Version())
 	}
 	return env, buildServiceFile(fileInput{lay: m.c.Layout(), tools: m.tools, block: env.Block,
-		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(s, folder, dir), below: below})
+		protect: keyProtectFiles.Get(s), bypass: o.mode == bypassMode, accept: m.letsIn(folder, dir), below: below})
 }
 
 // argv is the command line after the executable.

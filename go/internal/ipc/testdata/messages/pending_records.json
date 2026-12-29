@@ -17,6 +17,7 @@
         "pid": 823,
         "pgid": 823,
         "start": "2027-03-02T14:10:07Z",
+        "run": "0b7e6c1e-52a4-4f0a-9a53-6c1f7c1c9a44:2915",
         "exit_code": 1,
         "restarts": 2,
         "since": "2027-03-02T14:10:07Z",

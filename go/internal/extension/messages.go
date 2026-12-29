@@ -216,10 +216,16 @@ type APISendArgs struct {
 	Person *PersonInput `json:"person,omitempty"`
 }
 
+// APISendSchema is the version of the form of that answer. Under 1 next had after for a
+// message held until a time, which is scheduled now, among other words, and delivery was
+// subscribed for one that expires before it comes in, which waits now.
+const APISendSchema = 2
+
 // APISendReply answers a message taken.
 type APISendReply struct {
+	Schema    int    `json:"schema" doc:"the version of this answer's form"`
 	ID        string `json:"id" doc:"the message, as nestbox inbox read takes it"`
-	Delivery  string `json:"delivery" doc:"subscribed: it comes into a session, as next says; waits: it waits in the inbox until it is asked for"`
+	Delivery  string `json:"delivery" doc:"subscribed: it comes into a session, or a session is told of it, as next says; waits: nothing brings it into a session, so it waits in the inbox until somebody takes it; a duplicate may have been handled before"`
 	Next      *Next  `json:"next" doc:"what nestbox does next with it; null when nobody gets it by itself, or it was handled before"`
 	Duplicate bool   `json:"duplicate,omitempty" doc:"whether a message with the same own id was taken before"`
 }
@@ -237,11 +243,15 @@ const (
 // DeliveryArgs name an extension and, to ask what would change, the folders that it
 // sends to, and how its messages are to come into their sessions there: Way as an item
 // of folder.deliver has it, "" is manual, and Every, with scheduled, how long they gather.
-// Keep leaves the items a folder has for the extension as they are; a folder without
-// one gets that of Way and Every.
+// Had are the folders that it sent to so far, none at an add: only the lists of these and
+// of Folders are changed. Without it (null) it goes from every list that Folders do not
+// name. Keep, where the way was not chosen anew, leaves the lists of the folders in Had
+// as they are, one without an item for it too; a folder that is new gets the item of
+// Way and Every, unless it has one for the extension already.
 type DeliveryArgs struct {
 	Extension string   `json:"extension"`
 	Folders   []string `json:"folders,omitempty"`
+	Had       []string `json:"had"`
 	Way       string   `json:"way,omitempty"`
 	Every     string   `json:"every,omitempty"`
 	Keep      bool     `json:"keep,omitempty"`

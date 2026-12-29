@@ -7,9 +7,7 @@ package inbox
 
 import (
 	"errors"
-	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"nestbox/internal/core"
@@ -20,6 +18,7 @@ import (
 	"nestbox/internal/inbox/messaging"
 	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/inbox/text"
 	"nestbox/internal/logx"
@@ -87,6 +86,12 @@ func (v *view) line(session string, t *talk) []tables.Row {
 	})
 }
 
+// joined says that the line came into a turn of the session that ran already.
+func (v *view) joined(session string, t *talk) bool {
+	i := slices.IndexFunc(v.in.Sessions, func(s plan.Session) bool { return v.id(s.Address) == session })
+	return i >= 0 && v.in.Sessions[i].Turn.Runs() && v.in.Sessions[i].Turn.Began.Before(ms(t.at))
+}
+
 // due are the messages that the hook's text brings in or asks about.
 func (v *view) due(r hooktext.Request, t *talk) []plan.Bring {
 	address := v.address(r.Session)
@@ -94,7 +99,7 @@ func (v *view) due(r hooktext.Request, t *talk) []plan.Bring {
 	case address == "":
 		return nil
 	case r.Event == eventAnswer:
-		return v.ForAnswer(address)
+		return v.ForAnswer(address, t.named...)
 	case t.own == "":
 		return v.ForTurn(address)
 	case len(v.line(r.Session, t)) == 0:
@@ -133,7 +138,9 @@ func (m *Module) give(tx *store.Tx, r hooktext.Request, t *talk, room int) (stri
 	case r.Event == eventAnswer:
 		none = asking.Elsewhere
 	case t.own == plan.KindDelivery:
-		head, none = asking.Delivered, asking.NoDelivery
+		if head, none = asking.Delivered, asking.NoDelivery; v.joined(r.Session, t) {
+			head = asking.Joined
+		}
 	}
 	if len(due) == 0 {
 		return none, nil
@@ -146,19 +153,19 @@ func (m *Module) question(tx *store.Tx, v *view, r hooktext.Request, due []plan.
 	if len(due) == 0 {
 		return asking.Ignore, nil
 	}
-	var about []record
+	var about []stored.Record
 	for _, b := range due {
 		about = append(about, v.messages[b.Message])
 		if err := tables.SetRow(tx, tables.Row{Message: b.Message, Receiver: r.Session, Kind: plan.KindQuestion, Stage: string(plan.Handed), At: ms(m.c.Now())}); err != nil {
 			return "", err
 		}
 	}
-	return asking.Ask(r.Folder, len(due), sendersOf(about)), nil
+	return asking.Ask(r.Folder, len(due), text.Senders(from(about))), nil
 }
 
 // compose writes what is due into room characters below head.
 func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.Bring, head string, room int) (string, error) {
-	var short, full []record
+	var short, full []stored.Record
 	for _, b := range due {
 		if b.OneLine {
 			short = append(short, v.messages[b.Message])
@@ -171,14 +178,14 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 		lines = append(lines, head)
 	}
 	if len(short) > 0 {
-		lines = append(lines, shortLine(short))
+		lines = append(lines, text.Short(from(short)))
 	}
 	_, titles := records.SessionNames(m.c, tx)
 	var messages []text.Message
 	for _, x := range full {
 		var answers *Message
 		if x.Kind == KindReply && x.ReplyTo != "" {
-			if orig, err := get(tx, x.ReplyTo); err == nil {
+			if orig, err := stored.Get(tx, x.ReplyTo); err == nil {
 				answers = &orig.Message
 			}
 		}
@@ -189,7 +196,7 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 	out, took, fits := text.Fit(room, lines, messages)
 	at := ms(m.c.Now())
 	m.handed(r.Session, r.ID, at)
-	aside := func(rs []record, oneLine bool) error {
+	aside := func(rs []stored.Record, oneLine bool) error {
 		for _, x := range rs {
 			if err := tables.SetRow(tx, tables.Row{Message: x.ID, Receiver: r.Session, Kind: plan.KindDelivery, Stage: string(plan.Handed), At: at, OneLine: oneLine}); err != nil {
 				return err
@@ -221,32 +228,13 @@ func (m *Module) handed(session, id string, at time.Time) {
 	t.texts[id] = at
 }
 
-// shortLine tells of messages by their number and their senders alone.
-func shortLine(rs []record) string {
-	return fmt.Sprintf("nestbox inbox: %d %s for this session, from %s; the content is read with inbox_read only when the user asks for it.",
-		len(rs), plural(len(rs), "unread message", "unread messages"), sendersOf(rs))
-}
-
-func sendersOf(rs []record) string {
-	var names []string
-	count := map[string]int{}
-	for _, r := range rs {
-		f := form.FromText(r.Message)
-		if count[f] == 0 {
-			names = append(names, f)
-		}
-		count[f]++
+// from are the senders of messages, as a session is told them.
+func from(rs []stored.Record) []string {
+	out := make([]string, len(rs))
+	for i, r := range rs {
+		out[i] = form.FromText(r.Message)
 	}
-	const most = 20 // the line has room for its own words
-	for i, n := range names[:min(len(names), most)] {
-		if c := count[n]; c > 1 {
-			names[i] = fmt.Sprintf("%s x%d", n, c)
-		}
-	}
-	if n := len(names) - most; n > 0 {
-		names = append(names[:most:most], fmt.Sprintf("%d more", n))
-	}
-	return strings.Join(names, ", ")
+	return out
 }
 
 func plural(n int, one, many string) string {
@@ -299,9 +287,9 @@ func (m *Module) delivered(call *core.Call) {
 			if !mine(row) || !row.At.Equal(at) { // another text's has a report of its own, or none
 				continue
 			}
-			r, err := get(tx, row.Message)
+			r, err := stored.Get(tx, row.Message)
 			switch {
-			case errors.Is(err, errNoMessage):
+			case errors.Is(err, stored.ErrNoMessage):
 				continue
 			case err != nil:
 				return err
@@ -311,12 +299,12 @@ func (m *Module) delivered(call *core.Call) {
 				}
 				if r.State == StateUnread {
 					r.Notices = append(r.Notices, session)
-					r.step(Step{At: now, What: stepNotice, By: session})
+					r.Step(Step{At: now, What: stepNotice, By: session})
 					err = m.saveStatus(tx, r)
 				}
 			default:
-				r.step(Step{At: now, What: stepDelivered, By: session})
-				r.given(session, now, "")
+				r.Step(Step{At: now, What: stepDelivered, By: session})
+				r.Given(session, now, "")
 				if err = m.saveEnding(tx, r); err == nil {
 					row.Stage = string(plan.Given)
 					err = tables.SetRow(tx, row)

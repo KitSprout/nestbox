@@ -35,8 +35,8 @@ var defaultKeeperAsks = []keeperAsk{
 	{"core", []string{"first service", "health", "service facts", "set_state", "switch", "switch_canary", "warden_ending"}, "the connection: the desired state, the health check, the end of the warden"},
 	{"core/serverholder", []string{"get_output", "restart", "service facts", "start", "stop"}, "the keeper as the holder of the folders' servers"},
 	{"extensions", []string{"get_output", "restart", "service facts", "start", "stop"}, "the services of extensions, which the keeper alone holds"},
+	{"extensions/channel", []string{"channel_in", "its messages", "service facts"}, "the channels of the extensions' services, whose lines the keeper passes on"},
 	{"resources", []string{"its messages", "log_debug", "service facts"}, "the keeper's own log; the figures of every kind of service"},
-	{"status", []string{"service facts"}, "the rows of the services that are no folder's"},
 	{"versions/claude", []string{"service facts"}, "the Claude Code of each kind of service that runs it"},
 	{"versions/nestbox", []string{"first service", "health", "its messages", "switch", "switch_canary", "switch_proceed", "upgrade_keeper"}, "a switch of versions and the trial of one"},
 }

@@ -92,6 +92,9 @@ func TestOneUseADayTriesALineAgain(t *testing.T) {
 	if try() {
 		t.Error("tried at once")
 	}
+	if f, _ := records.Capability(e.w.c, oldV, "session_line"); !f.Tried.Equal(e.w.c.Now()) {
+		t.Errorf("found missing now, told as tried at %s", f.Tried)
+	}
 	e.Advance(linePassOver - time.Second)
 	if try() {
 		t.Error("tried before the day was over")

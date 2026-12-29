@@ -204,6 +204,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `CapabilityReader` | reader | what is known of a capability of a Claude Code version |
   | `SettingCheck` | setting part | why a value that somebody sets cannot be taken |
   | `DeliveryReader` | reader | what is set to come into a folder's sessions |
+  | `UsageLimitReader` | reader | the usage limit of the account that the readings tell of |
   | `TurnTeller` | reader | whether the user may be shown something at the end of a turn in a folder |
   | `ExtensionReader` | reader | the installed extensions, and the hand-over of an item or a report to one's program |
   | `JobsUnderWay` | jobs under way | which jobs of a module are under way that may not be cut short |
@@ -229,8 +230,8 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `core` | first service, health, service facts, set_state, switch, switch_canary, warden_ending | the connection: the desired state, the health check, the end of the warden |
   | `core/serverholder` | get_output, restart, service facts, start, stop | the keeper as the holder of the folders' servers |
   | `extensions` | get_output, restart, service facts, start, stop | the services of extensions, which the keeper alone holds |
+  | `extensions/channel` | channel_in, its messages, service facts | the channels of the extensions' services, whose lines the keeper passes on |
   | `resources` | its messages, log_debug, service facts | the keeper's own log; the figures of every kind of service |
-  | `status` | service facts | the rows of the services that are no folder's |
   | `versions/claude` | service facts | the Claude Code of each kind of service that runs it |
   | `versions/nestbox` | first service, health, its messages, switch, switch_canary, switch_proceed, upgrade_keeper | a switch of versions and the trial of one |
   <!-- end keeper table -->

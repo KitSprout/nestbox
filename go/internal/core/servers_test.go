@@ -506,3 +506,35 @@ func TestTheStartOfAnotherHoldersServerIsReadByTheWarden(t *testing.T) {
 		t.Fatalf("state %+v, want the start %s", p, start)
 	}
 }
+
+// The keeper saw a service start, and names the start: what the warden reads of the
+// process, after the host's clock was set, changes neither the start nor whose hooks
+// are under it. The start of a keeper that names none is read by the warden.
+func TestTheStartOfAServiceIsTheKeepersWhereItNamesIt(t *testing.T) {
+	const keeper = 40
+	m := &testModule{name: "sessions"}
+	h := coretest.New(t, coretest.Options{Folders: []string{"api", "web"}, KeeperPID: keeper}, m)
+	start := h.Clock.Now().Add(-time.Hour)
+	later := start.Add(27 * time.Hour)
+	web := ipc.ServiceProc{Service: ipc.Folder("web"), State: ipc.StateRunning, PID: 500, Start: start, Run: "boot-b:100"}
+	api := ipc.ServiceProc{Service: ipc.Folder("api"), State: ipc.StateRunning, PID: 501, Start: start}
+	h.Proc.Add(proc.Info{PID: 500, PPID: keeper, Start: later, Run: "boot-b:100"},
+		proc.Info{PID: 501, PPID: keeper, Start: later, Run: "boot-b:101"})
+	h.Keeper.Report(web)
+	h.Keeper.Report(api)
+	h.Settle()
+	if s, _ := m.c.Servers().State("web"); !s.Start.Equal(start) || s.Run != "boot-b:100" {
+		t.Errorf("web: %s %q, want the keeper's %s", s.Start, s.Run, start)
+	}
+	if s, _ := m.c.Servers().State("api"); !s.Start.Equal(later) || s.Run != "boot-b:101" {
+		t.Errorf("api: %s %q, want what the warden reads, %s", s.Start, s.Run, later)
+	}
+	// Told again when it can no longer be read, it is the same run.
+	was, _ := m.c.Servers().State("api")
+	h.Proc.Remove(501)
+	h.Keeper.Report(api)
+	h.Settle()
+	if s, _ := m.c.Servers().State("api"); facts.RunOf(s) != facts.RunOf(was) {
+		t.Errorf("api, read no more: %+v, was %+v", facts.RunOf(s), facts.RunOf(was))
+	}
+}

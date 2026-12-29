@@ -30,6 +30,7 @@ type messagesWarden struct {
 	confirm   int
 	sent      []extension.APISendArgs
 	duplicate bool // the message was taken before
+	noLists   bool // the settings cannot be changed
 	refuse    *api.Error
 }
 
@@ -62,6 +63,9 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 		}
 		return reply(d)
 	case "settings":
+		if w.noLists {
+			return api.Fail(&api.Error{Code: "file_write", Exit: api.ExitError, Message: "The settings cannot be written."}), nil
+		}
 		var a struct {
 			Changes []extension.DeliveryEdit `json:"changes"`
 		}
@@ -80,7 +84,7 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 		if w.refuse != nil {
 			return api.Fail(w.refuse), nil
 		}
-		return reply(extension.APISendReply{ID: "msg-1", Delivery: "waits", Duplicate: w.duplicate})
+		return reply(extension.APISendReply{Schema: extension.APISendSchema, ID: "msg-1", Delivery: "waits", Duplicate: w.duplicate})
 	}
 	return api.Fail(&api.Error{Code: api.CodeUnknownOp, Exit: api.ExitError, Message: "unknown " + req.Op}), nil
 }
@@ -121,7 +125,7 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheI
 	code, out, errOut := inMenu(env, keys, "extensions", "add", "./nightly")
 	want := "Permissions\n  Sends messages into the inbox, for the folders you choose below: the result of each backup\n"
 	summary := "Sends messages to:  web\nMessage delivery:   next turn\n" +
-		"Its messages are:   handled as: find out why\n\nnightly was added.\n"
+		"Its messages are:   handled as: find out why\n\nnightly was added. The delivery list of web was changed.\n"
 	if code != 0 || !strings.Contains(out, want) || !strings.HasSuffix(out, summary) || strings.Contains(out, "Commands") {
 		t.Fatalf("add: %d %q\n%s", code, errOut, out)
 	}
@@ -149,7 +153,7 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheI
 	keys = down + enter + up + enter + // messages no longer come in
 		down + enter + up + enter + // information only
 		down + enter // Save
-	if code, out, errOut := inMenu(env, keys, "extensions", "set", "nightly"); code != 0 || !strings.HasSuffix(out, "nightly was changed.\n") {
+	if code, out, errOut := inMenu(env, keys, "extensions", "set", "nightly"); code != 0 || !strings.HasSuffix(out, "nightly was changed. The delivery list of web was changed.\n") {
 		t.Fatalf("set: %d %q\n%s", code, errOut, out)
 	}
 	if s, _ := coretest.SendingOf(env.Layout, "nightly"); !s.Holds(cred) || s.Handling != extension.HandlingData || s.Task != "" ||
@@ -161,7 +165,7 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheI
 	if code, _, errOut := inMenu(env, down+enter+down+down+enter+down+down+down+enter, "extensions", "set", "nightly"); code != 0 {
 		t.Fatalf("set scheduled: %d %q", code, errOut)
 	}
-	if last := w.asked[len(w.asked)-1]; last.Way != "scheduled" || last.Every != "30m" || last.Keep || strings.Join(last.Folders, ",") != "web" {
+	if last := w.asked[len(w.asked)-1]; last.Way != "scheduled" || last.Every != "30m" || last.Keep || strings.Join(last.Folders, ",") != "web" || strings.Join(last.Had, ",") != "web" {
 		t.Fatalf("scheduled asked for: %+v", last)
 	}
 	if code, _, errOut := inMenu(env, down+down+down+enter, "extensions", "set", "nightly"); code != 0 {
@@ -176,7 +180,31 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheI
 	if last := w.asked[len(w.asked)-1]; code != 0 || !last.Keep || last.Way != "scheduled" || !strings.Contains(out, "as the folder's list says") {
 		t.Fatalf("by hand: %d %q %+v\n%s", code, errOut, last, out)
 	}
-	w.ways = nil
+	// Where the folders differ the row says so; a Save that leaves it alone has their lists
+	// stay, and gives a folder newly chosen manual.
+	w.ways = map[string]extension.DeliveryWay{"web": {Way: "automatic"}, "docs": {Way: "manual"}}
+	coretest.ChangeExtension(env.Layout, "nightly", func(r *extension.Row) { r.Messages.Folders = []string{"web", "docs"} })
+	w.saved = nil
+	code, out, errOut = inMenu(env, down+down+down+enter, "extensions", "set", "nightly")
+	if last := w.asked[len(w.asked)-1]; code != 0 || !last.Keep || last.Way != "manual" || strings.Join(last.Had, ",") != "web,docs" || !strings.Contains(out, "Message delivery   differs by folder") {
+		t.Fatalf("differing: %d %q %+v\n%s", code, errOut, last, out)
+	}
+	// So does an update that asks for something else.
+	writeExtension(t, env.Layout.Home, "nightly", strings.Replace(strings.Replace(sendingManifest, "1.0.0", "1.1.0", 1), `"messages":`,
+		`"settings": [{"key": "where", "ask": "Where the backups are", "type": "text"}], "messages":`, 1), nil)
+	asked := len(w.asked)
+	code, out, errOut = inMenu(env, enter+enter+"here"+enter+down+enter, "extensions", "update", "nightly")
+	if last := w.asked[len(w.asked)-1]; code != 0 || len(w.asked) != asked+3 || !last.Keep || last.Way != "manual" || strings.Join(last.Had, ",") != "web,docs" || strings.Join(last.Folders, ",") != "web,docs" {
+		t.Fatalf("updated: %d %q %+v\n%s", code, errOut, last, out)
+	}
+	// Where the lists cannot be changed the answer names them: a next Save would not.
+	coretest.ChangeExtension(env.Layout, "nightly", func(r *extension.Row) { r.Messages.Folders = []string{"web"} })
+	w.ways, w.into, w.noLists = nil, nil, true
+	code, out, errOut = inMenu(env, down+down+enter+down+enter+down+down+enter, "extensions", "set", "nightly")
+	if code != 1 || !strings.Contains(strings.Join(strings.Fields(errOut), " "), "nightly was changed; the delivery list of web was not changed: The settings cannot be written; change them with 'nestbox settings set --folder <name>'") {
+		t.Fatalf("lists that cannot be changed: %d %q\n%s", code, errOut, out)
+	}
+	w.noLists, w.into = false, []string{"web"}
 	// remove takes the items of the delivery lists and the credential back.
 	w.saved = nil
 	if code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "nightly"); code != 0 {
@@ -223,7 +251,7 @@ func TestAPISendSendsWithTheExtensionsCredentialAndEndsWithTheCodeItsProgramActs
 	}
 	code, out, _ = send(`{"text": "as JSON", "to": "web", "reply_to": "msg-9", "labels": ["x"]}`, "--json")
 	var reply extension.APISendReply
-	if json.Unmarshal([]byte(out), &reply) != nil || code != 0 || reply.ID != "msg-1" || w.sent[2].To != "web" || w.sent[2].ReplyTo != "msg-9" {
+	if json.Unmarshal([]byte(out), &reply) != nil || code != 0 || reply.Schema != 2 || reply.ID != "msg-1" || w.sent[2].To != "web" || w.sent[2].ReplyTo != "msg-9" {
 		t.Fatalf("JSON: %d %q %+v", code, out, w.sent[2])
 	}
 	env.Environ = func() []string { return nil }

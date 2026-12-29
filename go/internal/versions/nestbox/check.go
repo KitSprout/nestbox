@@ -93,7 +93,7 @@ func (m *Part) check(requested bool) bool {
 	in := m.checkIn(requested)
 	core.Go(m.c, "nestbox.check", 0, in, runCheck, func(out checkOut, err error) {
 		if m.abandoned { // the user ended the update it was for
-			m.checking = false
+			m.checkEnded()
 			m.afterAbandoned()
 			return
 		}
@@ -127,12 +127,12 @@ func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 	}
 	m.kindKnown(out, err)
 	if out.Take == nil {
-		m.checking = false
+		m.checkEnded()
 		m.checkDone(out, err, requested)
 		return
 	}
 	if err := m.fetches(out.Take.Version, requested || m.asked != nil); err != nil {
-		m.checking = false
+		m.checkEnded()
 		m.checkDone(checkOut{Out: choice.Out{Version: out.Version, Waiting: out.Waiting}}, err, requested)
 		return
 	}
@@ -142,7 +142,8 @@ func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 		out.Waiting = found.Waiting
 		return out, err
 	}, func(out checkOut, err error) {
-		m.checking, m.taking = false, nil
+		m.taking = nil
+		m.checkEnded()
 		m.checkDone(out, err, requested)
 	})
 }

@@ -565,6 +565,9 @@ func TestACheckLeavesAnUpdateThatWasHandedOver(t *testing.T) {
 // again until it is, by this warden.
 func TestAJournalThatCouldNotBePutBackIsPutBackLater(t *testing.T) {
 	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a folder that nobody may write")
+	}
 	e := newEnv(t, setup{update: hourly})
 	state := filepath.Dir(e.Layout.SwitchJournal())
 	if err := os.MkdirAll(state, 0o700); err != nil {

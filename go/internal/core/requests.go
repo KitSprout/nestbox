@@ -569,6 +569,9 @@ func (w *Warden) signal(call *Call) {
 	}
 	s := Signal{Event: ev, ID: a.ID, Folder: call.Caller.Folder, Session: call.Caller.Session, Background: call.Caller.Background, CID: call.CID,
 		At: w.clk.Now(), Payload: a.Payload}
+	if waited := s.At.Sub(a.T); waited > 0 && waited <= api.HookTimeoutSessionStart { // no hook runs for longer: another time is not to be trusted
+		s.At = a.T
+	}
 	subs := w.signalSubs[ev]
 	if call.Caller.Hand {
 		subs = w.handSubs[ev]
@@ -625,4 +628,5 @@ func (w *Warden) serveSocket() error {
 type heldService struct {
 	folder string
 	start  time.Time
+	run    string
 }

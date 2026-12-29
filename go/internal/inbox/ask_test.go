@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/hooktext"
+	"nestbox/internal/core/question"
 	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/extension"
@@ -68,7 +69,7 @@ func (w *world) box(folder, session string) {
 func (w *world) answered(folder, session, a string) {
 	w.said(session, 0)
 	w.h.Signal(folder, session, "PostToolUse", map[string]any{"tool_name": "AskUserQuestion",
-		"tool_response": map[string]any{"questions": []any{"Bring it in", "Later"}, "answers": map[string]string{"q": a}}})
+		"tool_response": map[string]any{"questions": []any{"Bring it in", "Later"}, "answers": map[string]string{question.Text(folder, 1, "box/web/1"): a}}})
 }
 
 // answer answers the box and gives what the hook brings with it.
@@ -129,7 +130,7 @@ func TestTheUserIsAskedAsSoonAsTheSessionIsIdleAndTheAnswerBringsTheMessagesIn(t
 		t.Fatalf("next: %s", w.next(first))
 	}
 	second := w.mustSend("w1", "n1", "and the docs")
-	w.h.Advance(14 * time.Hour)
+	w.h.Advance(3 * time.Hour)
 	w.wantLines(1, "with the box up")
 	if w.state(first) != "unread" {
 		t.Fatalf("the message %s", w.state(first))
@@ -295,14 +296,14 @@ func TestARestartOfTheWardenKeepsAQuestionAtEachOfItsStages(t *testing.T) {
 	w.restart() // before the box
 	w.box("notes", "n1")
 	w.restart()
-	w.h.Advance(14 * time.Hour)
+	w.h.Advance(3 * time.Hour)
 	w.wantLines(1, "with the box up")
 	if got := w.answer("notes", "n1", "Bring it in"); !strings.Contains(got, "the build is red") {
 		t.Fatalf("the answer brings %q", got)
 	}
 	w.turnEnds("notes", "n1")
 	w.restart()
-	w.h.Advance(14 * time.Hour)
+	w.h.Advance(3 * time.Hour)
 	w.wantLines(1, "after the answer")
 	if w.state(id) != "read" {
 		t.Fatalf("the message is %s", w.state(id))
@@ -364,10 +365,7 @@ func TestAnAutomaticMessageBeginsATurnAtItsArrival(t *testing.T) {
 		t.Fatalf("the message is %s", w.state(id))
 	}
 	w.mustSend("w1", "n1", "one more")
-	w.h.Advance(5 * time.Minute)
-	w.wantLines(1, "while its turn runs")
-	w.turnEnds("notes", "n1")
-	w.wantLines(2, "after it")
+	w.wantLines(2, "while its turn runs")
 }
 
 func TestThereIsNoLimitToTheTurnsInAnHourAndRepliesBeginThemToo(t *testing.T) {
@@ -495,17 +493,25 @@ func TestNothingIsWrittenInTheFirstMinuteOfTheWarden(t *testing.T) {
 	w.wantLines(1, "after it")
 }
 
-func TestALineIsWrittenOnlyWhileTheSessionIsStillIdle(t *testing.T) {
+// Between the look at the sessions and the writing a session can begin a turn: a question
+// waits for its end, a delivery is taken up in it. One that waits for the user by then is
+// given neither.
+func TestALineIsWrittenOnlyWhileTheSessionTakesIt(t *testing.T) {
 	t.Parallel()
-	w := lineWorld(t, automatic)
-	w.reads, w.turned = 0, "n1"
-	w.mustSend("w1", "n1", "x")
-	if w.reads != 2 || len(w.lines) != 0 {
-		t.Fatalf("%d reads, lines %q", w.reads, w.lines)
+	for _, c := range []struct {
+		settings, becomes string
+		lines             int
+	}{{asksFirst, "busy", 0}, {automatic, "busy", 1}, {automatic, "waiting", 0}, {asksFirst, "waiting", 0}} {
+		w := lineWorld(t, c.settings)
+		w.reads, w.turned, w.turnedTo = 0, "n1", c.becomes
+		w.mustSend("w1", "n1", "x")
+		if w.reads != 2 || len(w.lines) != c.lines {
+			t.Fatalf("%s: %d reads, lines %q", c.becomes, w.reads, w.lines)
+		}
+		w.turned = ""
+		w.h.Advance(2 * time.Minute)
+		w.wantLines(1, "once idle again")
 	}
-	w.turned = ""
-	w.h.Advance(2 * time.Minute)
-	w.wantLines(1, "once idle again")
 }
 
 func TestTheAnswersMessagesComeWhateverTheOrderOfTheHooks(t *testing.T) {
