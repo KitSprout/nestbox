@@ -58,14 +58,7 @@ type World struct {
 // records only the host's current name is known; without one that keeps
 // the sessions, the sessions nestbox knows are running.
 func Look(c core.Core, tx *store.Tx) (World, error) {
-	w := World{Hosts: []string{c.Host()}, Folders: []string{core.EntryFolder}}
-	if recs, err := records.Folders(c, tx); err == nil {
-		for _, n := range recs.HostNames {
-			if !slices.Contains(w.Hosts, n) {
-				w.Hosts = append(w.Hosts, n)
-			}
-		}
-	}
+	w := World{Hosts: records.Hosts(c, tx), Folders: []string{core.EntryFolder}}
 	for _, f := range c.Settings().Folders() {
 		if !slices.Contains(w.Folders, f) {
 			w.Folders = append(w.Folders, f)
@@ -82,11 +75,7 @@ func Look(c core.Core, tx *store.Tx) (World, error) {
 // Hosts are the names that this host has and had.
 func Hosts(c core.Core) []string {
 	out := []string{c.Host()}
-	_ = c.Tx(func(tx *store.Tx) error { // without the records the present name alone is known
-		recs, err := records.Folders(c, tx)
-		out = append(out, recs.HostNames...)
-		return err
-	})
+	_ = c.Tx(func(tx *store.Tx) error { out = records.Hosts(c, tx); return nil })
 	return out
 }
 
@@ -137,19 +126,13 @@ func Known(c core.Core, w World) items.Known {
 func (w World) isHost(name string) bool    { return slices.Contains(w.Hosts, name) }
 func (w World) isFolder(short string) bool { return slices.Contains(w.Folders, short) }
 
-// session finds a session by its id, its local id or its address (the
-// host part may be an earlier name of this host).
+// session finds a session by its id, its local id or its address, in any form that
+// names it (records.Addresses).
 func (w World) session(name string) (records.SessionRecord, bool) {
+	addresses := records.Addresses(w.Hosts, name)
 	for _, c := range w.Sessions {
-		if c.ID == name || c.LocalID != "" && c.LocalID == name || c.Address != "" && c.Address == name {
+		if c.ID == name || c.LocalID != "" && c.LocalID == name || c.Address != "" && slices.Contains(addresses, c.Address) {
 			return c, true
-		}
-	}
-	if mach, rest, ok := strings.Cut(name, "/"); ok && w.isHost(mach) {
-		for _, c := range w.Sessions {
-			if _, r, ok := strings.Cut(c.Address, "/"); ok && r == rest {
-				return c, true
-			}
 		}
 	}
 	return records.SessionRecord{}, false
