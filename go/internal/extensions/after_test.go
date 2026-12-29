@@ -218,3 +218,15 @@ func TestAnExtensionWithTheNameOfACommandStays(t *testing.T) {
 		t.Errorf("%+v", a)
 	}
 }
+
+// A new permission alone is something to decide, though no choice goes with it.
+func TestANewPermissionIsNotTakenWithoutAYes(t *testing.T) {
+	r := newRepo(t)
+	r.tag("1.0.0", `, "commands": [`+goes+`, `+adds+`]`+lacks)
+	w, _ := newVersionsOn(t, "0.5.0", ownGitPath(t), 1<<30, installedOne(t, r)) // who was asked about a service before
+	r.tag("1.1.0", twoCommands)
+	w.switched("sw-1", switchlog.CallerUpdate, switchlog.OutcomeDone, "notes")
+	if a := w.after(); len(a.Rows) != 1 || !strings.HasPrefix(a.Rows[0].Text, "notes stays at version 1.0.0: version 1.1.0 brings something to decide (A background service runs") {
+		t.Errorf("%+v", a)
+	}
+}

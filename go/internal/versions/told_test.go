@@ -250,6 +250,10 @@ func TestTheSessionThatAskedIsToldOfTheExtensions(t *testing.T) {
 	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != "" {
 		t.Errorf("once more after a restart: %q", got)
 	}
+	h.ended("sw-2", switchlog.OutcomeDone, switchlog.StageDone, "", "", nil) // whose extensions are not known yet
+	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != "nestbox was updated from 0.5.0 to 0.5.1." {
+		t.Errorf("after the next switch: %q", got)
+	}
 }
 
 type restingReader struct {
