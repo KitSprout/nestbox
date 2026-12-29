@@ -216,6 +216,8 @@ type opt struct {
 	folders  string            // folders.toml body
 	settings string            // host.toml body
 	rules    string            // rules.toml body
+	// hostClock has the clock be like a host's, which can be set back.
+	hostClock bool
 }
 
 // newWorld starts a warden over the inbox and the world, with folders notes
@@ -255,7 +257,7 @@ func newWorld(t *testing.T, o opt) *world {
 	if folders == "" {
 		folders = "[[folder]]\nshort = \"notes\"\npath = \"/n\"\n[[folder]]\nshort = \"web\"\npath = \"/w\"\n"
 	}
-	h := coretest.New(t, coretest.Options{Folders: []string{"notes", "web"}, Before: func(l layout.Layout) {
+	h := coretest.New(t, coretest.Options{Folders: []string{"notes", "web"}, HostClock: o.hostClock, Before: func(l layout.Layout) {
 		write(t, l.HostSettings(), "schema = 2\n"+o.settings)
 		write(t, l.FolderSettings(), "schema = 2\n"+folders)
 		write(t, l.RulesSettings(), "schema = 2\n"+o.rules)
