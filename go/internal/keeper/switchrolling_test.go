@@ -553,7 +553,7 @@ func TestAnotherSwitchTakesThePlaceOfOneThatWaits(t *testing.T) {
 }
 
 // A keeper that is asked to stop, or was cut off, while a new warden is on trial
-// goes on from there when it starts again, and the cut is an attempt; while the
+// goes on from there when it starts again; while the
 // services restarted it is none, and the process is handed on at once, since no
 // service runs.
 //
@@ -583,6 +583,23 @@ func TestAStopWhileAnUpdateIsUnderWay(t *testing.T) {
 		r.clk.Advance(trialOfUpdate)
 		r.waitSwitchState(switchlog.StageServices, false)
 		r.waitRecord("service.start", nil) // they do not wait for a warden that asks for nothing
+	})
+	// One that the user asked for has one attempt, and a cut takes none of it: the host goes
+	// down, and the update goes on. That it goes back at the second cut another test has.
+	t.Run("of one asked for", func(t *testing.T) {
+		t.Parallel()
+		l := switchHost(t)
+		r := startRolling(t, l)
+		r.mustSwitch(aSwitch(askedFor))
+		r.attempt(1) // it has not said its hello
+		r.stop()
+		h, execs := switchKeeper(t, l, harnessVersion, "")
+		r = &rolling{h, execs, nil}
+		r.newWarden(2)
+		r.waitSwitchState(switchlog.StageServices, false)
+		if j := readJournal(t, l); j.Result != nil || j.Trial.Attempts != 0 || len(j.Trial.Failures) != 0 {
+			t.Errorf("the journal: %+v, %+v", j, j.Trial)
+		}
 	})
 	t.Run("the services", func(t *testing.T) {
 		t.Parallel()
