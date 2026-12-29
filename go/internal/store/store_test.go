@@ -47,8 +47,10 @@ func newEnv(t *testing.T) *env {
 	return &env{lay: lay, clk: clocktest.New(t0), sink: &logtest.Sink{}}
 }
 
+// opts has the migrations make the tables, which is what this package tests: it takes
+// no ready database but in the tests of those.
 func (e *env) opts(reader int, version string) store.Options {
-	return store.Options{Reader: reader, Version: version, Clock: e.clk,
+	return store.Options{Reader: reader, Version: version, Clock: e.clk, OwnTables: true,
 		Log: logx.New(e.sink, e.clk, nil, "store")}
 }
 

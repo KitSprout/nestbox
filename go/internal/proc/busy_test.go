@@ -30,7 +30,7 @@ func TestRetryBusyStartsAgainWhileTheFileIsStillOpenForWriting(t *testing.T) {
 		clk.BlockUntil(1)
 		clk.Advance(busyRetryWait)
 	}
-	if err := <-done; err != nil || tries != 3 {
+	if err := clocktest.Receive(t, "the end of the tries", done); err != nil || tries != 3 {
 		t.Fatalf("err %v after %d tries", err, tries)
 	}
 }
@@ -56,7 +56,7 @@ func TestRetryBusyGivesUpAfterItsBound(t *testing.T) {
 		clk.BlockUntil(1)
 		clk.Advance(busyRetryWait)
 	}
-	if err := <-done; !errors.Is(err, syscall.ETXTBSY) || tries != busyRetries+1 {
+	if err := clocktest.Receive(t, "the end of the tries", done); !errors.Is(err, syscall.ETXTBSY) || tries != busyRetries+1 {
 		t.Fatalf("err %v after %d tries", err, tries)
 	}
 }

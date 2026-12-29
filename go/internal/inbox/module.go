@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"nestbox/internal/core"
@@ -34,6 +35,7 @@ import (
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/lists"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/rules"
 	"nestbox/internal/inbox/tables"
@@ -53,6 +55,8 @@ type Module struct {
 	sent map[string][]time.Time
 	// talks are the turns of the sessions, by the hooks' signals; in memory only.
 	talks map[string]*talk
+	// noticeIn is where a notice can be shown at the end of a turn; any goroutine reads it.
+	noticeIn atomic.Pointer[notice.Places]
 	// lists are the delivery lists that count, by folder, and before what each was until
 	// it was changed last.
 	lists, before map[string][]any
@@ -114,6 +118,7 @@ func (m *Module) Start(c core.Core) error {
 	c.Handle(OpSubscribe, m.subscribeOp)
 	c.Handle(OpUnsubscribe, m.subscribeOp)
 	c.Handle(OpDelivered, m.delivered)
+	c.Handle(notice.Op, m.noticeOp)
 	c.Handle(OpAPISend, m.apiSend)
 	m.called = map[string][]string{}
 	c.On(core.OnNotify(installed.NotifyCalled, core.Act, m.onExtensionCalled))
@@ -134,8 +139,12 @@ func (m *Module) Start(c core.Core) error {
 	c.Contribute(core.SettingPart(m.settingSays))
 	c.Contribute(core.SettingCheck(m.settingRefused))
 	c.Contribute(core.DeliveryReader(func(folder string) records.Delivery {
-		return records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder, m.hosts())}
+		d := records.Delivery{Items: lists.Effective(c.Settings(), folder), Turns: lists.Turns(c.Settings(), folder, m.hosts())}
+		_, d.Below = notice.In(c.Settings(), folder)
+		return d
 	}))
+	keepNotices := func() { m.noticeIn.Store(notice.PlacesOf(c)) }
+	c.Contribute(core.TurnTeller(func(folder string, opened bool) bool { return m.noticeIn.Load().At(folder, opened) }))
 	c.On(core.OnFact(facts.FactSession, core.Act, m.onSession))
 	c.On(core.OnNotify(core.NotifyFolderRemoved, core.Act, m.onFolderRemoved))
 	for _, name := range []string{core.NotifySessionArchived, core.NotifyTurnEnded, core.NotifyUsageLimit} {
@@ -144,14 +153,17 @@ func (m *Module) Start(c core.Core) error {
 	c.On(core.OnFact(facts.FactAccount, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnFact(facts.FactEnabled, core.Act, func(facts.Change) { m.look() }))
 	c.On(core.OnService(facts.FactStartedUnder, decl.HoldsSessions, core.Act, func(facts.Change) { m.look() }))
+	c.On(core.OnNotify(core.NotifyEventsListed, core.Act, m.onEventsListed))
 	c.On(core.OnNotify(core.NotifySweep, core.Act, m.sweep))
 	c.On(core.OnNotify(core.NotifySettings, core.Act, func(any) {
 		m.checkRules()
 		m.keepLists()
+		keepNotices()
 		m.look()
 	}))
 	m.checkRules()
 	m.keepLists()
+	keepNotices()
 	m.startHandover(c)
 	m.look()
 	m.startDrop()
@@ -180,6 +192,7 @@ func (m *Module) sweep(data any) {
 		return
 	}
 	defer m.settleFailures()
+	defer notice.Forget(m.c) // once those past their retention are gone
 	cutoff := s.At.Add(-keyFinishedRetention.Get(m.c.Settings()))
 	var n int
 	err := m.c.Tx(func(tx *store.Tx) (err error) { n, err = tables.DeleteEnded(tx, -1, cutoff, ended...); return })

@@ -311,21 +311,7 @@ func Snapshot(ctx context.Context, path string, read func(*sql.Tx) error) ([]byt
 			return nil, err
 		}
 	}
-	c, err := s.Conn(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer c.Close()
-	var out []byte
-	err = c.Raw(func(dc any) error {
-		sc, ok := dc.(interface{ Serialize() ([]byte, error) })
-		if !ok {
-			return errors.New("the database driver gives no copy")
-		}
-		out, err = sc.Serialize()
-		return err
-	})
-	return out, err
+	return serialize(ctx, s)
 }
 
 // Read gives read the database at path, of any form. A missing or empty file is

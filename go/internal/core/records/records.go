@@ -91,6 +91,8 @@ type Delivery struct {
 	// Turns says that nestbox begins turns there by itself, with a line of its own
 	// that the sessions have to take.
 	Turns bool
+	// Below says that nestbox shows the user something there below an answer.
+	Below bool
 }
 
 // DeliveryOf is what is set to come into the sessions of the folder; nothing when no
@@ -115,8 +117,9 @@ type Talk struct {
 	// it runs, and Archived that it cannot be resumed.
 	Signalled, Ended time.Time
 	Archived         bool
-	Tokens           int64  // in use at its last reply; 0 before one
-	Mode             string // its permission mode, "" when no hook gave it
+	Tokens           int64      // in use at its last reply; 0 before one
+	Mode             string     // its permission mode, "" when no hook gave it
+	Turns            turns.List // its newest turns, as in SessionRecord
 }
 
 // UsageLimit is a usage limit of the account that is met: since when that is known, and

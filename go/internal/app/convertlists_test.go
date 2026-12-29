@@ -31,6 +31,8 @@ func toldOf(t *testing.T, lay layout.Layout, j *switchlog.Journal) (out []string
 
 // Whichever file is the last one that a conversion writes before the power goes, run
 // again it leaves the settings, and tells the user, as one that was not cut.
+//
+//gate:slow its cases each convert the data of a release
 func TestAConversionThatIsCutAtAnyWriteGoesOnAndTellsAllOnce(t *testing.T) {
 	t.Parallel()
 	once := releaseLocation(t, "0.4.1")
@@ -72,6 +74,8 @@ func TestAConversionThatIsCutAtAnyWriteGoesOnAndTellsAllOnce(t *testing.T) {
 
 // A file with a list that the version before did not take was not in force: it is kept
 // aside, and what was in force takes its place.
+//
+//gate:slow its cases each convert the data of a release
 func TestAListThatWasNotInForceGivesWayToTheCopy(t *testing.T) {
 	t.Parallel()
 	for list, why := range map[string]string{

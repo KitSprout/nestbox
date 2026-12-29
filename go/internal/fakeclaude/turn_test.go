@@ -672,14 +672,14 @@ func TestMessageDisplayRunsForAWholeText(t *testing.T) {
 }
 
 // In a session of claude --bg a text comes in pieces and the hook runs for each,
-// with final true for the last alone. Of its answers that to the last piece counts.
+// with final true for the last alone. Each answer takes the place of its own piece.
 func TestMessageDisplayRunsForEachPieceOfAText(t *testing.T) {
 	t.Parallel()
 	const text = "one two three four five six"
 	for name, c := range map[string]struct{ when, shown string }{
 		"no answer":                  {"", text},
-		"an answer to the last":      {`"final":true`, "in its place"},
-		"an answer to each but that": {`"final":false`, text},
+		"an answer to the last":      {`"final":true`, "one two three four in its place"},
+		"an answer to each but that": {`"final":false`, "in its placein its placefive six"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

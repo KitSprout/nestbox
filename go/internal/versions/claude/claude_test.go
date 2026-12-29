@@ -855,14 +855,14 @@ func TestWithRestartNowASwitchWaitsWhileAJobThatNoRestartMayCutIsUnderWay(t *tes
 		w.update = "restart = \"now\"\n"
 		w.busy["a"], w.busy["b"], w.busy[core.EntryFolder] = true, true, true
 	}})
-	e.w.c.Publish(facts.SetRestartBlock("test", true))
+	e.w.jobs.Set("backup", true)
 	e.publish(newV)
 	e.updateNow()
 	e.Settle()
 	if e.exeOf("a") != e.Layout.ClaudeExe(oldV) {
 		t.Fatalf("switched during the job: %q", e.exeOf("a"))
 	}
-	e.w.c.Publish(facts.SetRestartBlock("test", false))
+	e.w.jobs.Set("backup", false)
 	e.Settle()
 	if e.exeOf("a") != e.Layout.ClaudeExe(newV) {
 		t.Fatalf("after the job: %q", e.exeOf("a"))

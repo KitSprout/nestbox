@@ -131,6 +131,7 @@ func (k *keeper) toServices() {
 		return
 	}
 	k.sw.now.tries = 0
+	k.usual = true           // a warden runs from here on, also where the update was found at the keeper's start
 	if k.wardenExit == nil { // found by a keeper whose services run already
 		k.startWarden()
 	}

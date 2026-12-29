@@ -7,9 +7,7 @@ package inbox
 
 import (
 	"errors"
-	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"nestbox/internal/core"
@@ -18,6 +16,7 @@ import (
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/messaging"
+	"nestbox/internal/inbox/notice"
 	"nestbox/internal/inbox/plan"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/inbox/text"
@@ -39,17 +38,20 @@ func (m *Module) textPart(r hooktext.Request) hooktext.Piece {
 	default:
 		return hooktext.Piece{}
 	}
-	var due bool
+	var due, tells bool
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := m.read(tx, nil)
 		if err == nil {
-			due = len(v.due(r, t)) > 0
+			due, tells = len(v.due(r, t)) > 0, r.Event == eventTurnStart && !r.Login && v.tells(r.Session, t)
 		}
 		return err
 	})
 	if err != nil {
 		m.c.Log().WarnErr("inbox.deliver", logx.Code(err, "db_read"), "what waits for a session could not be read")
 		return hooktext.Piece{}
+	}
+	if tells && !due {
+		records.AfterLogin(m.c, func() {}) // so that the account in use is known by the end of the turn; nothing waits for it
 	}
 	if !due && r.Event == eventTurnStart && t.own == "" {
 		return hooktext.Piece{}
@@ -157,7 +159,7 @@ func (m *Module) question(tx *store.Tx, v *view, r hooktext.Request, due []plan.
 			return "", err
 		}
 	}
-	return asking.Ask(r.Folder, len(due), sendersOf(about)), nil
+	return asking.Ask(r.Folder, len(due), text.Senders(from(about))), nil
 }
 
 // compose writes what is due into room characters below head.
@@ -175,7 +177,7 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 		lines = append(lines, head)
 	}
 	if len(short) > 0 {
-		lines = append(lines, shortLine(short))
+		lines = append(lines, text.Short(from(short)))
 	}
 	_, titles := records.SessionNames(m.c, tx)
 	var messages []text.Message
@@ -225,32 +227,13 @@ func (m *Module) handed(session, id string, at time.Time) {
 	t.texts[id] = at
 }
 
-// shortLine tells of messages by their number and their senders alone.
-func shortLine(rs []record) string {
-	return fmt.Sprintf("nestbox inbox: %d %s for this session, from %s; the content is read with inbox_read only when the user asks for it.",
-		len(rs), plural(len(rs), "unread message", "unread messages"), sendersOf(rs))
-}
-
-func sendersOf(rs []record) string {
-	var names []string
-	count := map[string]int{}
-	for _, r := range rs {
-		f := form.FromText(r.Message)
-		if count[f] == 0 {
-			names = append(names, f)
-		}
-		count[f]++
+// from are the senders of messages, as a session is told them.
+func from(rs []record) []string {
+	out := make([]string, len(rs))
+	for i, r := range rs {
+		out[i] = form.FromText(r.Message)
 	}
-	const most = 20 // the line has room for its own words
-	for i, n := range names[:min(len(names), most)] {
-		if c := count[n]; c > 1 {
-			names[i] = fmt.Sprintf("%s x%d", n, c)
-		}
-	}
-	if n := len(names) - most; n > 0 {
-		names = append(names[:most:most], fmt.Sprintf("%d more", n))
-	}
-	return strings.Join(names, ", ")
+	return out
 }
 
 func plural(n int, one, many string) string {
@@ -278,6 +261,10 @@ func (m *Module) delivered(call *core.Call) {
 	var a DeliveredArgs
 	if err := call.Args(&a); err != nil {
 		call.FailErr(err)
+		return
+	}
+	if notice.Hears(a.Event) {
+		m.noticed(call, a.ID)
 		return
 	}
 	at, known := m.talkOf(session).texts[a.ID]

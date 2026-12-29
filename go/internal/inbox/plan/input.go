@@ -206,6 +206,8 @@ type Session struct {
 	LineLost, BoxLost, ServiceStarted time.Time
 	// Looked says that the inbox was listed or read there in this turn.
 	Looked bool
+	// LookedAtEvents says that the events were listed there in this turn.
+	LookedAtEvents bool
 	// NoRecord says that its version of Claude Code keeps no record of it that can be read.
 	NoRecord bool
 	// Limit is a usage limit that its own newest turn met, whatever others do since.

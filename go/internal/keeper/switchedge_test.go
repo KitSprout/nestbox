@@ -106,7 +106,7 @@ func TestAfterASetIsBackThereIsNoWayButOn(t *testing.T) {
 		clk.Advance(0)
 		k.sw.wait.fire()
 		for k.leave == nil && k.sw.now != nil && k.sw.now.stop != nil {
-			(<-k.sw.jobs)()
+			clocktest.Receive(t, "the end of the job", k.sw.jobs)()
 		}
 		if k.leave == nil || readJournal(t, l).Stage != switchlog.StageKeeper {
 			t.Errorf("%s: it did not go on", name)

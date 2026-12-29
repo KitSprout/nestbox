@@ -191,6 +191,7 @@ func (s *loginSession) Close() {
 // writes the enabled fact), the launch spec naming Claude Code, the busy
 // source, and a usage read that can be under way.
 type world struct {
+	jobs    coretest.Jobs // those of the other modules
 	c       core.Core
 	folders []string
 	under   map[string]string // the accounts that running services were started under
@@ -203,6 +204,8 @@ func (w *world) Name() string         { return "world" }
 func (w *world) Declare(d *decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
+	w.jobs.Switches = true
+	_ = w.jobs.Start(c)
 	c.On(core.OnNotify(core.NotifyLoginRead, core.Observe, func(data any) { w.told = append(w.told, data.(core.LoginRead)) }))
 	for _, f := range append([]string{core.EntryFolder}, w.folders...) {
 		c.Publish(facts.SetEnabled(f, true))

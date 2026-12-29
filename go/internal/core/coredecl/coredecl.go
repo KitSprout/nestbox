@@ -136,6 +136,12 @@ type SignalArgs struct {
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
+// SignalReply acknowledges a hook signal. Tells says, at the end of a turn, that
+// there may be something to show the user, which the hook then asks for.
+type SignalReply struct {
+	Tells bool `json:"tells,omitempty"`
+}
+
 // ToolCallArgs are the arguments of a tool call.
 type ToolCallArgs struct {
 	Name string          `json:"name"`
@@ -199,7 +205,7 @@ var ops = []decl.Op{
 		Doc: "Check for and start updates of Claude Code and nestbox now."},
 	{Name: OpToolCall, Kind: decl.ToolCall, Args: ToolCallArgs{}, Reply: json.RawMessage{},
 		Doc: "Carry out one call of a session tool."},
-	{Name: OpSignal, Kind: decl.HookRequest, Args: SignalArgs{}, Reply: struct{}{},
+	{Name: OpSignal, Kind: decl.HookRequest, Args: SignalArgs{}, Reply: SignalReply{},
 		Doc: "Take one hook signal; it is acknowledged when it is queued."},
 	{Name: OpQuestion, Kind: decl.HookRequest, Args: change.IDArgs{}, Reply: change.QuestionReply{},
 		Doc: "Give the text of a pending change for the question that Claude Code asks before changes_confirm runs."},
@@ -307,7 +313,7 @@ var commands = []decl.Command{
 			"in `nestbox events`. Its exit code is 1 when the check for a new nestbox fails. Every service moves to the new version of either program by itself once it is idle, or at once, one at a " +
 			"time, with `--now` or when `update.restart` is now. The options hold for the updates this run starts or finds " +
 			"waiting, and the settings stay as they are. A trial already running keeps its time, and Claude Code is " +
-			"tried on one folder first all the same.\n\n" +
+			"tried on one folder first all the same. While a login is renewed, a backup made or the usage read, the update moves no service.\n\n" +
 			"A new nestbox that can only be switched to with all services stopped, as `nestbox update` then says, is never taken by " +
 			"itself, only by this command and the tool update_run. The command fetches and checks the version while everything runs, " +
 			"names the extensions that cannot run on it and the folders at work, whose turns are interrupted, and ends once the switch " +

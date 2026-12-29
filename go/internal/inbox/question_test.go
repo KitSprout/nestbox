@@ -27,7 +27,7 @@ func asked(t *testing.T) (w *world, id string) {
 	return w, id
 }
 
-func (w *world) told(capability string) (out []string) {
+func (w *world) toldOf(capability string) (out []string) {
 	for _, s := range w.seen {
 		if rest, ok := strings.CutPrefix(s, capability+" "); ok {
 			out = append(out, rest)
@@ -50,7 +50,7 @@ func TestAQuestionClosedAtOnceIsPutOff(t *testing.T) {
 	w.signalAt("notes", "n1", "PreToolUse", shown)
 	w.neverAgain("closed", 1)
 	w.want("a day later", id, "put_off")
-	if got := w.told("user_question"); len(got) != 0 {
+	if got := w.toldOf("user_question"); len(got) != 0 {
 		t.Errorf("told of the version: %q", got)
 	}
 }
@@ -58,7 +58,7 @@ func TestAQuestionClosedAtOnceIsPutOff(t *testing.T) {
 func TestWhetherASessionShowsTheBoxIsToldOfItsVersion(t *testing.T) {
 	t.Parallel()
 	w, _ := asked(t)
-	if got := w.told("user_question"); !slices.Equal(got, []string{"notes true"}) {
+	if got := w.toldOf("user_question"); !slices.Equal(got, []string{"notes true"}) {
 		t.Errorf("shown: %q", got)
 	}
 	for mode, want := range map[string][]string{"default": {"notes false"}, "dontAsk": nil} {
@@ -68,7 +68,7 @@ func TestWhetherASessionShowsTheBoxIsToldOfItsVersion(t *testing.T) {
 		w.talks["n1"] = records.Talk{Mode: mode}
 		w.h.Advance(time.Second)
 		w.turnEnds("notes", "n1")
-		if got := w.told("user_question"); !slices.Equal(got, want) {
+		if got := w.toldOf("user_question"); !slices.Equal(got, want) {
 			t.Errorf("a turn without it in %s: %q", mode, got)
 		}
 		w.h.Advance(time.Minute)
@@ -273,7 +273,7 @@ func TestAQuestionOfClaudesOwnInPlaceOfNestboxsIsNoAnswerToIt(t *testing.T) {
 	}
 	w.want("after its answer", id, "unread")
 	w.turnEnds("notes", "n1")
-	if got := w.told("user_question"); !slices.Equal(got, []string{"notes false"}) {
+	if got := w.toldOf("user_question"); !slices.Equal(got, []string{"notes false"}) {
 		t.Errorf("told of the version: %q", got)
 	}
 }

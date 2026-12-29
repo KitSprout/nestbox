@@ -13,6 +13,7 @@ import (
 
 	"nestbox/internal/clock"
 	"nestbox/internal/layout"
+	"nestbox/internal/manifest"
 	"nestbox/internal/proc"
 	"nestbox/internal/releases"
 	"nestbox/internal/switchlog"
@@ -91,7 +92,7 @@ func (in prepareIn) resting(words []string) []resting {
 		} else {
 			problems = p
 		}
-		const named = "nestbox has a command of this name"
+		const named = manifest.NameTaken
 		taken := slices.Contains(words, x.Name) || slices.Contains(problems, named)
 		if taken && !slices.Contains(problems, named) {
 			problems = append(problems, named)

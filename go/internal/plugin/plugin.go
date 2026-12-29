@@ -68,13 +68,6 @@ var (
 		events.Doc("A service's hook program runs again."))
 )
 
-var limits = []decl.Limit{
-	{Name: "text_relay_depends_on_model",
-		Text: "The events listed at the start of a session reach the user only when the model relays them in " +
-			"its first reply, which the phone app does not show by itself; the events stay findable by status and " +
-			"the events tool."},
-}
-
 // Option tunes a Module; the options are for tests.
 type Option func(*Module)
 
@@ -116,13 +109,12 @@ func (m *Module) Name() string { return Name }
 
 func (m *Module) Declare(d *decl.Decl) {
 	d.Op(decl.Op{Name: OpSessionStartText, Kind: decl.HookRequest, Args: TextArgs{}, Reply: TextReply{},
-		Doc: "Give the text a new session starts with: its address, the open events and what else is due."},
+		Doc: "Give the text a new session starts with: its address and what else is due."},
 		decl.Op{Name: OpTurnText, Kind: decl.HookRequest, Args: TextArgs{}, Reply: TextReply{},
 			Doc: "Give the text a turn starts with: the messages that arrived for the session."},
 		decl.Op{Name: OpAnswerText, Kind: decl.HookRequest, Args: TextArgs{}, Reply: TextReply{},
 			Doc: "Give the text that follows the answer to a question: the messages that wait, where the answer to nestbox's own question brings them in."})
 	d.Code(codeHookBroken, codeHookRecovered)
-	d.Limit(limits...)
 	d.HookEvent(hookEvents...)
 }
 

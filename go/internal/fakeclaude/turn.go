@@ -37,7 +37,9 @@ import (
 // A hook's systemMessage is shown as a row, not given to Claude, and stands in
 // the transcript. MessageDisplay runs for each text of Claude's, in a background
 // session for each piece of one, with message_id, index, delta and final, true
-// for the last piece alone; one that fails leaves the text as it is.
+// for the last piece alone. What it gives as displayContent takes the place of its
+// own piece and of no other (measured in a terminal); one that fails leaves the
+// piece as it is.
 //
 // From the documentation alone: that a failed turn runs StopFailure, with its
 // class in "error"; none could be provoked.
@@ -57,9 +59,7 @@ import (
 //     for the turn's end);
 //   - what the session says of itself between a Stop and the turn of a held line
 //     ("busy" here);
-//   - how Claude Code refuses a line (the connection is closed);
-//   - what is shown of a text that is in pieces when a hook gives a displayContent
-//     (that of the last piece replaces all of them, any other is passed over).
+//   - how Claude Code refuses a line (the connection is closed).
 
 // afterStop is how long after a turn's Stop a line that was kept during it
 // starts a turn of its own (measured, once).
@@ -468,22 +468,23 @@ func (cv *session) next() string {
 }
 
 // display is a text of Claude's, whole or cut into n pieces at its words, each
-// piece run through MessageDisplay. What the hook gives as displayContent of
-// the last piece replaces what is shown; the transcript keeps the text.
+// piece run through MessageDisplay. What the hook gives as displayContent
+// replaces what is shown of that piece; the transcript keeps the text.
 func (cv *session) display(text string, n int) {
 	cv.mu.Lock()
 	number := cv.answers()
 	cv.mu.Unlock()
 	pieces := cut(text, n)
-	shown := text
+	shown := ""
 	for i, p := range pieces {
 		final := i == len(pieces)-1
 		cv.mu.Lock()
 		a := cv.hook("MessageDisplay", map[string]any{"message_id": answerID(number), "index": i, "delta": p, "final": final})
 		cv.mu.Unlock()
-		if final && a.display != "" {
-			shown = a.display
+		if a.display != "" {
+			p = a.display
 		}
+		shown += p
 	}
 	cv.mu.Lock()
 	cv.ownAnswer(number, text)

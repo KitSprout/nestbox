@@ -17,6 +17,7 @@ import (
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/jobs"
 	"nestbox/internal/coretest"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -701,6 +702,10 @@ func TestARestoreIsNotCutOffByARestart(t *testing.T) {
 	if st := r.confirmed(p.ID); st.State != "applying" || !strings.Contains(st.Reason, "waits for the switch") {
 		t.Errorf("%s: %s", st.State, st.Reason)
 	}
+	r.h.Advance(5 * time.Minute) // as long as two trials take: it waits, and nothing failed
+	if n := len(r.h.EventsOf("change_apply_stalled")); n != 0 {
+		t.Errorf("%d events tell of a change that fails", n)
+	}
 	r.holds(r.transcripts[0], "newer\n")
 	j.End(switchlog.OutcomeDone, "", "", r.h.Clock.Now())
 	r.h.SwitchGoesTo(j)
@@ -810,5 +815,23 @@ func TestUndoingARestoreNamesWhatItAddedToo(t *testing.T) {
 	if !strings.Contains(e.Message, "The file it replaced is kept as ") ||
 		!strings.HasSuffix(e.Message, " Where no file was it wrote "+r.home(r.transcripts[1])+"; to be without them, delete them.") {
 		t.Errorf("%s", e.Message)
+	}
+}
+
+// A new version on trial, which no journal names, is waited for in the same way.
+func TestARestoreWaitsForATrial(t *testing.T) {
+	r := newRestoring(t, 1)
+	write(t, r.transcripts[0], "newer\n")
+	p := r.proposed(r.inEntry(backup.RestoreContent{Session: "w0"}))
+	r.w.jobs.Set(jobs.Switch, true)
+	r.h.Settle()
+	if st := r.confirmed(p.ID); st.State != "applying" {
+		t.Errorf("%s: %s", st.State, st.Reason)
+	}
+	r.holds(r.transcripts[0], "newer\n")
+	r.w.jobs.Set(jobs.Switch, false)
+	r.h.Advance(time.Minute)
+	if st := r.stateOf(p.ID); st.State != "applied" {
+		t.Errorf("after it %s: %s", st.State, st.Reason)
 	}
 }
