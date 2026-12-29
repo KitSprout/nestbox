@@ -114,11 +114,13 @@ func TestTheNewestCopyThatTheEarlierVersionReadsIsTaken(t *testing.T) {
 		{name: "one form of the newer is above", to: two, copies: []Copy{saved(5, "0.5.9", 2, 3), saved(0, "0.5.2", 2, 2)},
 			want: saved(0, "0.5.2", 2, 2).Name},
 		{name: "both are above", to: release("0.4.1", "0.4.0", 1, 1), copies: []Copy{saved(5, "0.5.2", 2, 2), saved(0, "0.5.1", 2, 1)},
-			code: CodeDataTooNew, says: "no saved copy fits it: that of 2027-03-07 14:10 is of nestbox 0.5.2, that of 2027-03-02 14:10 is of nestbox 0.5.1"},
+			code: CodeDataTooNew, says: "no saved copy fits it: that of 2027-03-07 14:10 is of nestbox 0.5.2, in a later form too; that of 2027-03-02 14:10 is of nestbox 0.5.1, in a later form too"},
 		{name: "one of a version from which it is come to with its data as it is", to: release("0.5.2", "0.5.0", 3, 2),
 			copies: []Copy{saved(0, "0.5.0", 2, 2)}, want: saved(0, "0.5.0", 2, 2).Name},
 		{name: "one that it would have to convert", to: two, copies: []Copy{saved(0, "0.4.1", 1, 1)},
-			code: CodeDataTooNew, says: "no saved copy fits it: that of 2027-03-02 14:10 is of nestbox 0.4.1"},
+			code: CodeDataTooNew, says: "that of 2027-03-02 14:10 is of nestbox 0.4.1, in an earlier form, which would have to be converted; nestbox 0.6.0 reads it"},
+		{name: "one that says of no form what it is", to: two, copies: []Copy{{Name: "set-1", List: &switchlog.List{At: switchlog.At(made)}}},
+			code: CodeDataTooNew, says: "does not say in which form its data is"},
 		{name: "one that it would have to convert in one format", to: two, copies: []Copy{saved(0, "0.4.1", 2, 1)},
 			code: CodeDataTooNew, says: "is of nestbox 0.4.1"},
 		{name: "one of itself with a lower form", to: two, copies: []Copy{saved(0, "0.5.2", 1, 2)}, want: saved(0, "0.5.2", 1, 2).Name},
@@ -127,7 +129,7 @@ func TestTheNewestCopyThatTheEarlierVersionReadsIsTaken(t *testing.T) {
 		{name: "unfinished", to: two, copies: []Copy{unfinished(0)}, code: CodeDataTooNew, says: "there is no saved copy"},
 		{name: "an unfinished newer one", to: two, copies: []Copy{saved(0, "0.5.2", 2, 2), unfinished(5)}, want: saved(0, "0.5.2", 2, 2).Name},
 		{name: "one that cannot be read", to: two, copies: []Copy{unread(0)}, code: CodeCheckFailed,
-			says: "the list of the newest one cannot be read: manifest.json: permission denied"},
+			says: "the list of one cannot be read: manifest.json: permission denied"},
 		{name: "a newer one that cannot be read", to: two, copies: []Copy{saved(0, "0.5.2", 2, 2), unread(5)}, code: CodeCheckFailed, says: "permission denied"},
 		{name: "an older one that cannot be read", to: two, copies: []Copy{unread(0), saved(5, "0.5.2", 2, 2)}, want: saved(5, "0.5.2", 2, 2).Name},
 	} {
@@ -140,7 +142,7 @@ func TestTheNewestCopyThatTheEarlierVersionReadsIsTaken(t *testing.T) {
 				}
 			} else {
 				var no *RefusedError
-				if !errors.As(err, &no) || no.Code != c.code || !strings.Contains(no.Reason, c.says) || w != nil {
+				if !errors.As(err, &no) || no.Code != c.code || !slices.Equal(no.ReadBy, []string{"0.6.0"}) || !strings.Contains(no.Reason, c.says) || w != nil {
 					t.Errorf("%+v, %+v; want %s: %s", w, err, c.code, c.says)
 				}
 			}
@@ -199,7 +201,7 @@ func wayBack(t *testing.T, to string, then, now switchlog.Versions) *Way {
 	c := saved(0, to, 2, 2)
 	then.Nestbox = to
 	c.List.Versions = then
-	w, err := Find(In{From: "0.6.0", To: release(to, to, 2, 2), Forms: host(3, 2, 1), Copies: []Copy{c}, InUse: now, Zone: time.UTC})
+	w, err := Find(In{From: "0.6.0", To: release(to, to, 2, 2), Forms: host(3, 2, 1), Copies: []Copy{c}, InUse: now, Zone: zone})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,6 +209,9 @@ func wayBack(t *testing.T, to string, then, now switchlog.Versions) *Way {
 }
 
 var feeds = switchlog.Extension{Name: "feeds", Version: "1.4.0", Problems: []string{"needs interface 2"}}
+
+// The times are of a zone that no host of the tests has.
+var zone = time.FixedZone("", 5*3600+45*60)
 
 func TestTheQuestionBeforeTheDataGoesBack(t *testing.T) {
 	then := switchlog.Versions{ClaudeCode: "2.1.340", Extensions: map[string]string{"notes": "1.0.0", "feeds": "1.4.0"}}
@@ -218,7 +223,7 @@ func TestTheQuestionBeforeTheDataGoesBack(t *testing.T) {
 	q, ok := w.Question(Asked{Resting: []switchlog.Extension{feeds}, Now: made.Add(71 * time.Hour)})
 	const want = `nestbox 0.6.0 → 0.5.2
 
-The data goes back to the copy of 2027-03-02 14:10. Written since then and lost:
+The data goes back to the copy of 2027-03-02 19:55. Written since then and lost:
   settings, messages, events and usage records of 3 days.
 Claude Code goes back to 2.1.340, notes to 1.0.0; the extensions' own data stays as it is.
 Extensions that do not run on 0.5.2 (kept, with their settings and data):
@@ -231,7 +236,7 @@ Go back to 0.5.2? [y/N] `
 }
 
 func TestTheQuestionNamesOnlyWhatChanges(t *testing.T) {
-	const back = "The data goes back to the copy of 2027-03-02 14:10. Written since then and lost:\n" +
+	const back = "The data goes back to the copy of 2027-03-02 19:55. Written since then and lost:\n" +
 		"  settings, messages, events and usage records of 2 hours.\n"
 	const tools = "Nestbox's tools go from sessions opened by hand; turn them on again after the next update.\n"
 	const rests = "Extensions that do not run on %s (kept, with their settings and data):\n  feeds 1.4.0: needs interface 2\n"
@@ -242,7 +247,6 @@ func TestTheQuestionNamesOnlyWhatChanges(t *testing.T) {
 		}
 		return m
 	}
-	none := switchlog.Versions{}
 	for _, c := range []struct {
 		name      string
 		to        string
@@ -258,6 +262,9 @@ func TestTheQuestionNamesOnlyWhatChanges(t *testing.T) {
 		{name: "a copy that names no Claude Code", to: "0.5.2", now: switchlog.Versions{ClaudeCode: "2.1.358"}, want: back},
 		{name: "extensions, by name", to: "0.5.2", then: switchlog.Versions{Extensions: ext("notes", "1.0.0", "feeds", "1.3.0")},
 			now: switchlog.Versions{Extensions: ext("notes", "1.2.0", "feeds", "1.4.0")}, want: back + "feeds goes back to 1.3.0, notes to 1.0.0; the extensions' own data stays as it is.\n"},
+		{name: "back from a version it had gone back to", to: "0.5.2", then: switchlog.Versions{Extensions: ext("notes", "1.2.0")},
+			now: switchlog.Versions{Extensions: ext("notes", "1.0.0")}, want: back + "notes goes back to 1.2.0; the extensions' own data stays as it is.\n"},
+		{name: "the tools are not in them", to: "0.4.1", want: back},
 		{name: "the tools in sessions opened by hand", to: "0.4.1", asked: Asked{ByHand: true}, want: back + tools},
 		{name: "a version that has the setting", to: "0.5.0", asked: Asked{ByHand: true}, want: back},
 		{name: "extensions and the tools", to: "0.4.1", asked: Asked{ByHand: true, Resting: []switchlog.Extension{feeds}},
@@ -268,7 +275,8 @@ func TestTheQuestionNamesOnlyWhatChanges(t *testing.T) {
 		w := wayBack(t, c.to, c.then, c.now)
 		c.asked.Now = made.Add(2 * time.Hour)
 		q, ok := w.Question(c.asked)
-		if want := "nestbox 0.6.0 → " + c.to + "\n\n" + c.want; !ok || q.Says != want || q.Asks != "Go back to "+c.to+"? [y/N] " {
+		if want := "nestbox 0.6.0 → " + c.to + "\n\n" + c.want; !ok || q.Says != want || q.Asks != "Go back to "+c.to+"? [y/N] " ||
+			q.HandsOff != strings.Contains(c.want, tools) {
 			t.Errorf("%s: %v, %q\n%s\nwant\n%s", c.name, ok, q.Asks, q.Says, want)
 		}
 	}
@@ -280,37 +288,47 @@ func TestTheQuestionNamesOnlyWhatChanges(t *testing.T) {
 		want  string // "" for no question
 	}{
 		{name: "nothing", to: "0.5.2"},
+		{name: "nothing, in a version before the setting", to: "0.4.1"},
+		{name: "a build of one's own", to: "0.0.0-dev", asked: Asked{ByHand: true}},
 		{name: "the tools, in a version that has the setting", to: "0.5.2", asked: Asked{ByHand: true}},
 		{name: "the tools", to: "0.4.1", asked: Asked{ByHand: true}, want: tools},
 		{name: "an extension", to: "0.5.2", asked: Asked{Resting: []switchlog.Extension{feeds}}, want: fmt.Sprintf(rests, "0.5.2")},
 		{name: "both", to: "0.4.1", asked: Asked{ByHand: true, Resting: []switchlog.Extension{feeds}}, want: fmt.Sprintf(rests, "0.4.1") + tools},
 	} {
-		w, err := Find(In{From: "0.6.0", To: release(c.to, "0.4.0", 3, 2), Forms: host(3, 2, 1), Copies: []Copy{saved(0, "0.5.2", 2, 2)}, InUse: none})
+		w, err := Find(In{From: "0.6.0", To: release(c.to, "0.4.0", 3, 2), Forms: host(3, 2, 1), Copies: []Copy{saved(0, "0.5.2", 2, 2)}, InUse: switchlog.Versions{Extensions: ext("feeds", "1.4.0")}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		q, ok := w.Question(c.asked)
-		if ok != (c.want != "") || ok && q.Says != "nestbox 0.6.0 → "+c.to+"\n\n"+c.want {
+		if !maps.Equal(w.Check, ext("feeds", "1.4.0")) {
+			t.Errorf("%s: the extensions are judged by %v", c.name, w.Check)
+		}
+		if q.HandsOff != strings.Contains(c.want, tools) || ok != (c.want != "") || ok && q.Says != "nestbox 0.6.0 → "+c.to+"\n\n"+c.want {
 			t.Errorf("%s: %v\n%s", c.name, ok, q.Says)
 		}
 	}
 }
 
 // Extensions installed or removed since the copy was made are told apart, and the
-// earlier version is asked about none of them.
+// earlier version is asked about none of them. One in a folder of the user's, which
+// no copy names, it is asked about.
 func TestExtensionsInstalledOrRemovedSinceTheCopy(t *testing.T) {
 	w := wayBack(t, "0.5.2", switchlog.Versions{Extensions: map[string]string{"notes": "1.0.0", "jobs": "2.0.0"}},
-		switchlog.Versions{Extensions: map[string]string{"notes": "1.0.0", "feeds": "1.4.0"}})
+		switchlog.Versions{Extensions: map[string]string{"notes": "1.0.0", "feeds": "1.4.0", "mine": ""}})
 	if !reflect.DeepEqual(w.Added, []Moved{{Name: "feeds", From: "1.4.0"}}) || !reflect.DeepEqual(w.Removed, []Moved{{Name: "jobs", To: "2.0.0"}}) ||
-		len(w.Extensions) != 0 || !maps.Equal(w.Check, map[string]string{"notes": "1.0.0"}) {
+		len(w.Extensions) != 0 || !maps.Equal(w.Check, map[string]string{"notes": "1.0.0", "mine": ""}) {
 		t.Errorf("%+v", w)
+	}
+	w = wayBack(t, "0.5.2", switchlog.Versions{}, switchlog.Versions{Extensions: map[string]string{"mine": ""}})
+	if len(w.Added) != 0 || !maps.Equal(w.Check, map[string]string{"mine": ""}) {
+		t.Errorf("a copy that names none: %+v", w)
 	}
 }
 
 func TestTheLossIsNeverSaidShorterThanItIs(t *testing.T) {
 	for d, want := range map[time.Duration]string{
-		-time.Hour: "1 minute", 0: "1 minute", time.Minute: "1 minute", 61 * time.Second: "2 minutes", time.Hour: "60 minutes",
-		time.Hour + time.Second: "2 hours", 24 * time.Hour: "24 hours", 25 * time.Hour: "2 days", 72 * time.Hour: "3 days", 73 * time.Hour: "4 days",
+		-time.Hour: "", 0: " of 1 minute", time.Minute: " of 1 minute", 61 * time.Second: " of 2 minutes", time.Hour: " of 60 minutes",
+		time.Hour + time.Second: " of 2 hours", 24 * time.Hour: " of 24 hours", 25 * time.Hour: " of 2 days", 72 * time.Hour: " of 3 days", 73 * time.Hour: " of 4 days",
 	} {
 		if got := span(d); got != want {
 			t.Errorf("%v: %q, want %q", d, got, want)

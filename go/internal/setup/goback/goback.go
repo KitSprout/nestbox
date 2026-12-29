@@ -53,7 +53,8 @@ type In struct {
 	// is a refusal of whoever looked, as at any install.
 	Forms  []Form
 	Copies []Copy
-	// InUse are the versions that the host runs now.
+	// InUse are the versions that the host runs now. An extension that runs in a
+	// folder of the user's is there with the version "", since a copy names none of it.
 	InUse switchlog.Versions
 	// Releases are those known, for a refusal to name the ones that read the data.
 	Releases []releases.Info
@@ -75,7 +76,8 @@ type Way struct {
 	// name, and Removed those it names that have been removed since.
 	Added, Removed []Moved
 	// Check are the versions of the extensions that the earlier version has to be asked
-	// about, by name: those it would run.
+	// about, by name: those it would run, and each in a folder of the user's, of which
+	// it is not known whether the copy has it.
 	Check map[string]string
 
 	zone *time.Location
@@ -136,37 +138,48 @@ func (in In) copy(above []Form) (*Copy, error) {
 	slices.SortStableFunc(copies, func(a, b Copy) int { return cmp.Compare(b.Name, a.Name) })
 	var why []string
 	for _, c := range copies {
+		no := in.unfit(c.List)
 		switch {
 		case c.Err != nil:
 			// An older one would lose more than may have to be lost.
 			return nil, &RefusedError{Code: CodeCheckFailed, ReadBy: in.readBy(),
-				Reason: "the stored data has to go back to a saved copy, and the list of the newest one cannot be read: " + c.Err.Error()}
+				Reason: "the stored data has to go back to a saved copy, and it cannot be told which one, since the list of one cannot be read: " + c.Err.Error()}
 		case c.List == nil:
-		case in.reads(c.List):
+		case no == "":
 			return &c, nil
 		default:
-			why = append(why, fmt.Sprintf("that of %s is of nestbox %s", textfmt.Time(c.List.At.Time, in.Zone), c.List.Versions.Nestbox))
+			why = append(why, fmt.Sprintf("that of %s is of nestbox %s, %s", textfmt.Time(c.List.At.Time, in.Zone), c.List.Versions.Nestbox, no))
 		}
 	}
 	if len(why) == 0 {
 		return nil, in.tooNew(above, "there is no saved copy of an earlier form")
 	}
-	return nil, in.tooNew(above, "no saved copy fits it: "+strings.Join(why, ", "))
+	return nil, in.tooNew(above, "no saved copy fits it: "+strings.Join(why, "; "))
 }
 
-// reads says whether the earlier version reads the copy as it is: none of its
-// forms is above what the version reads, and none is one that it would have to
-// convert first, which a way back does not do.
-func (in In) reads(l *switchlog.List) bool {
+// unfit says why the earlier version does not read the copy as it is, "" where it
+// does: a form of it is above what the version reads, or is one that the version
+// would have to convert first, which a way back does not do. A copy that says of no
+// form what it is fits none.
+func (in In) unfit(l *switchlog.List) string {
+	if l == nil {
+		return ""
+	}
+	if len(l.Formats) == 0 {
+		return "and does not say in which form its data is"
+	}
 	lower := false
 	for name, form := range l.Formats {
 		if tooNew(in.To, name, form) {
-			return false
+			return "in a later form too"
 		}
 		lower = lower || form < in.To.Reads[name]
 	}
 	by := l.Versions.Nestbox
-	return !lower || by == in.To.Version || releases.ValidVersion(by) && releases.Compare(by, in.To.MinimumCompatible) >= 0
+	if !lower || by == in.To.Version || releases.ValidVersion(by) && releases.Compare(by, in.To.MinimumCompatible) >= 0 {
+		return ""
+	}
+	return "in an earlier form, which would have to be converted"
 }
 
 // goesTo has the data go back to the copy c.
@@ -186,8 +199,16 @@ func (w *Way) goesTo(c *Copy, now switchlog.Versions) {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(now.Extensions)) {
-		if _, there := then.Extensions[name]; !there {
-			w.Added = append(w.Added, Moved{Name: name, From: now.Extensions[name]})
+		_, there := then.Extensions[name]
+		switch v := now.Extensions[name]; {
+		case there:
+		case v == "":
+			if w.Check == nil {
+				w.Check = map[string]string{}
+			}
+			w.Check[name] = ""
+		default:
+			w.Added = append(w.Added, Moved{Name: name, From: v})
 		}
 	}
 }
@@ -230,6 +251,8 @@ type Question struct {
 	Says string
 	// Asks is the question itself; only yes goes back.
 	Asks string
+	// HandsOff: the yes also turns plugin.by_hand off, before the program changes.
+	HandsOff bool
 }
 
 // Asked is what Find does not know.
@@ -249,7 +272,7 @@ func (w *Way) Question(a Asked) (q Question, ok bool) {
 	fmt.Fprintf(&b, "nestbox %s → %s\n", w.From, w.To)
 	if w.Copy != nil {
 		at := w.Copy.List.At.Time
-		fmt.Fprintf(&b, "\nThe data goes back to the copy of %s. Written since then and lost:\n  settings, messages, events and usage records of %s.\n",
+		fmt.Fprintf(&b, "\nThe data goes back to the copy of %s. Written since then and lost:\n  settings, messages, events and usage records%s.\n",
 			textfmt.Time(at, w.zone), span(a.Now.Sub(at)))
 		b.WriteString(w.versions())
 	}
@@ -266,12 +289,14 @@ func (w *Way) Question(a Asked) (q Question, ok bool) {
 	if noTools {
 		b.WriteString("Nestbox's tools go from sessions opened by hand; turn them on again after the next update.\n")
 	}
-	return Question{Says: b.String(), Asks: fmt.Sprintf("Go back to %s? [y/N] ", w.To)}, w.Copy != nil || len(a.Resting) > 0 || noTools
+	return Question{Says: b.String(), Asks: fmt.Sprintf("Go back to %s? [y/N] ", w.To), HandsOff: noTools}, w.Copy != nil || len(a.Resting) > 0 || noTools
 }
 
 // leavesByHand says whether the earlier version has no setting for the tools in
 // sessions opened by hand, and so could neither load them nor take them out.
-func (w *Way) leavesByHand() bool { return releases.Compare(w.To, byHandSince) < 0 }
+func (w *Way) leavesByHand() bool {
+	return releases.ValidVersion(w.To) && releases.Compare(w.To, byHandSince) < 0
+}
 
 // versions is the line on Claude Code and the extensions, "" where all stay.
 func (w *Way) versions() string {
@@ -295,17 +320,19 @@ func (w *Way) versions() string {
 	return line + ".\n"
 }
 
-// span writes the time since the copy in whole units, rounded up, so that it never
-// says less than is lost.
+// span writes the time since the copy, " of 3 days", in whole units, rounded up, so
+// that it never says less than is lost; "" where the clock was set back since.
 func span(d time.Duration) string {
 	unit, name := time.Minute, "minutes"
 	switch {
-	case d <= time.Minute: // so is a copy of later than now, after the clock was set back
-		return "1 minute"
+	case d < 0:
+		return ""
+	case d <= time.Minute:
+		return " of 1 minute"
 	case d > 24*time.Hour:
 		unit, name = 24*time.Hour, "days"
 	case d > time.Hour:
 		unit, name = time.Hour, "hours"
 	}
-	return fmt.Sprintf("%d %s", (d+unit-1)/unit, name)
+	return fmt.Sprintf(" of %d %s", (d+unit-1)/unit, name)
 }
