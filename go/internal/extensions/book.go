@@ -12,8 +12,10 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/installed"
 	servicelog "nestbox/internal/core/services"
+	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions/changes"
+	"nestbox/internal/extensions/channel"
 	"nestbox/internal/extensions/tables"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -117,13 +119,19 @@ type book struct {
 	acks []func(name, id string, said ack.Said) bool
 	// progress keeps how far a message has come that an extension carries.
 	progress func(tx *store.Tx, name, id, state, note string) (bool, error)
+	// channels are the channels of the background services, and health the health checks;
+	// nil until the module has started.
+	channels *channel.Channels
+	health   *health
+	// said is what runs said of themselves and is not written yet.
+	said map[string]extension.Says
 }
 
 // Reader reads the installed extensions and gives the answers about them.
 func Reader(c core.Core) installed.Extensions { return newBook(c) }
 
 func newBook(c core.Core) *book {
-	b := &book{files: files{c.Layout(), c.Version(), c.Clock(), &atomic.Pointer[map[string]extension.Row]{}, newUse(), ownWords(c)}, c: c, one: map[string]int{}}
+	b := &book{files: files{c.Layout(), c.Version(), c.Clock(), &atomic.Pointer[map[string]extension.Row]{}, newUse(), ownWords(c)}, c: c, one: map[string]int{}, said: map[string]extension.Says{}}
 	b.rows.Store(&map[string]extension.Row{})
 	b.readNow()
 	return b
@@ -224,6 +232,9 @@ func (b *book) take(name string, n int, found []*extension.Installed) {
 		return 1
 	})
 	b.list = next
+	if b.channels != nil {
+		b.channels.ChangedAll()
+	}
 }
 
 // asked is a reading for a worker.
@@ -255,8 +266,12 @@ func (b *book) stands() map[string]extension.Stand {
 	out := map[string]extension.Stand{}
 	for name := range *b.rows.Load() {
 		of, st := ipc.Extension(name), extension.Stand{}
-		if sp, ok := b.c.Facts().Service(of); ok {
-			st.Service.State, st.Service.Since = sp.State, sp.Since
+		run := 0
+		if sp, ok := b.c.Facts().Service(of); ok && sp.State == ipc.StateRunning {
+			run = sp.PID
+		}
+		if state, reason, since := core.ServiceState(b.c, of); state != statusdoc.Unknown {
+			st.Service.State, st.Service.Reason, st.Service.Since = state, reason, since
 		}
 		if record, ok := b.c.Services().Record(of); ok {
 			st.Service.Ends = record.ShortEnds
@@ -267,9 +282,16 @@ func (b *book) stands() map[string]extension.Stand {
 				st.Service.Since = record.Started
 			}
 		}
-		if st.Service.State != ipc.StateRunning {
-			st.Service.WaitsFor = b.c.Facts().WaitsFor(of)
+		if b.channels != nil {
+			st.Service.Mute = b.channels.Mute(name)
 		}
+		if x := b.of(name); x != nil {
+			r, _ := b.row(name)
+			record, _ := b.c.Services().Record(of)
+			says := x.CountsOf(b.saidBy(name, r), run, record.Started)
+			st.Page, st.Health.Last = says.Page, says.Health
+		}
+		st.Health.Checking = b.health != nil && b.health.checks(name)
 		if b.report != nil {
 			st.Report = b.report(name)
 		}
@@ -362,7 +384,11 @@ func (b *book) Progressed(tx *store.Tx, name, id, state, note string) (handed bo
 // Acknowledged gives what the extension name says of the id to who handed it over; false
 // where nobody did.
 func (b *book) Acknowledged(name, id string, said ack.Said) bool {
-	return slices.ContainsFunc(b.acks, func(take func(name, id string, said ack.Said) bool) bool { return take(name, id, said) })
+	known := slices.ContainsFunc(b.acks, func(take func(name, id string, said ack.Said) bool) bool { return take(name, id, said) })
+	if b.channels != nil {
+		b.channels.Said(name, id, said)
+	}
+	return known
 }
 
 // linesMax bounds what is read of the end of a service's log for its last lines.

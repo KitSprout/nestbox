@@ -37,6 +37,9 @@ type world struct {
 	// stopped says that chat's service did not run when the warden was cut off.
 	stopped bool
 	mod     *extensions.Module
+	// takes is how long workers take, by their names.
+	takes map[string]time.Duration
+	read  int // how many lines for its program were looked at
 }
 
 func (w *world) Name() string         { return "world" }
@@ -68,7 +71,7 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{t: t, plugin: "1.0.0", claude: "/opt/claude"}
 	w.mod = extensions.New()
-	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}}, w, w.mod)
+	w.Harness = coretest.New(t, coretest.Options{Folders: []string{"web"}, WorkerTakes: func(name string) time.Duration { return w.takes[name] }}, w, w.mod)
 	w.Settle()
 	return w
 }
@@ -171,7 +174,7 @@ func TestABackgroundServiceRunsUnderTheKeeperApartFromTheFolders(t *testing.T) {
 			t.Error("the folders' specs hold the extension's")
 		}
 	}
-	if s := w.listed().Service; s == nil || s.State != extension.ServiceRunning || s.Since == nil || s.LastEnd != nil {
+	if s := w.listed().Service; s == nil || s.State != ipc.StateRunning || s.Since == nil || s.LastEnd != nil {
 		t.Errorf("the list shows %+v", s)
 	}
 }
@@ -195,7 +198,7 @@ func TestABackgroundServiceThatKeepsEndingIsAProblemUntilARunLasts(t *testing.T)
 	if end == nil || end.ExitCode == nil || *end.ExitCode != 2 || !slices.Equal(w.lines(), []string{"connecting", "refused: bad token"}) {
 		t.Fatalf("the last end is %+v", end)
 	}
-	if e.Service.State != extension.ServiceRunning {
+	if e.Service.State != ipc.StateRunning {
 		t.Errorf("SERVICE says %s", e.Service.State)
 	}
 	// The record outlives the keeper's buffer.
@@ -221,11 +224,11 @@ func TestABackgroundServiceTurnedOffStaysStoppedUntilTurnedOn(t *testing.T) {
 	}
 	w.RestartKeeper()
 	w.Settle()
-	if w.Keeper.PIDOf(service) != 0 || w.listed().Service.State != extension.ServiceOff {
+	if w.Keeper.PIDOf(service) != 0 || w.listed().Service.State != ipc.HoldOff {
 		t.Fatalf("after a restart of the keeper it runs, or shows %s", w.listed().Service.State)
 	}
 	w.add(extension.Record{ServiceAsked: true})
-	if w.Keeper.PIDOf(service) == 0 || w.listed().Service.State != extension.ServiceRunning {
+	if w.Keeper.PIDOf(service) == 0 || w.listed().Service.State != ipc.StateRunning {
 		t.Fatal("turned on, it does not run")
 	}
 	if _, _, holds := w.Keeper.State(); len(holds) > 0 {
@@ -313,10 +316,10 @@ func TestARefusedStopOfAHeldServiceIsSentAgain(t *testing.T) {
 	}
 }
 
-// The author changes the manifest in place to interface 2, of which this nestbox
-// does not run a service yet: the one that runs is stopped and stays so until the
-// manifest is one that it runs whole.
-func TestAServiceOfAnInterfaceNotRunYetIsStoppedAndHeld(t *testing.T) {
+// The author changes the manifest in place to one that asks for what this nestbox does
+// not run yet: the service that runs is stopped and stays so until the manifest is one
+// that it runs whole.
+func TestAServiceOfAnExtensionThatIsNotRunYetIsStoppedAndHeld(t *testing.T) {
 	w := newWorld(t)
 	w.add(extension.Record{ServiceAsked: true})
 	if w.Keeper.PIDOf(service) == 0 {
@@ -343,7 +346,7 @@ func TestAServiceOfAnInterfaceNotRunYetIsStoppedAndHeld(t *testing.T) {
 	}
 	// Another manifest of interface 2 that cannot be used, or of a number that is
 	// not served, is the same; and a change of the extension stops it, too.
-	for _, other := range []string{`"interface": 2, "zebra": 1`, `"interface": 2, "optional": ["service"]`, `"interface": 3`} {
+	for _, other := range []string{`"interface": 2, "zebra": 1`, `"interface": 2, "messages": {"send": "s"}`, `"interface": 3`} {
 		if err := os.WriteFile(file, []byte(strings.Replace(string(was), extdir.Interface, other, 1)), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -354,9 +357,9 @@ func TestAServiceOfAnInterfaceNotRunYetIsStoppedAndHeld(t *testing.T) {
 			t.Fatal("back on interface 1 it does not run")
 		}
 	}
-	write(strings.Replace(string(was), extdir.Interface, `"interface": 2`, 1))
-	stopped("on interface 2")
-	if e := w.listed(); e.State != "problem" || e.Reason != "it asks for service, which this version of nestbox does not run yet" {
+	write(strings.Replace(string(was), extdir.Interface, `"interface": 2, "messages": {"send": "s"}`, 1))
+	stopped("asking for messages on interface 2")
+	if e := w.listed(); e.State != "problem" || e.Reason != "it asks for messages, which this version of nestbox does not run yet" {
 		t.Errorf("it is listed as %s: %s", e.State, e.Reason)
 	}
 	write("{")
@@ -532,10 +535,10 @@ func TestAServiceItsFolderGainedRunsOnlyOnceAllowed(t *testing.T) {
 		t.Fatal("a service not allowed runs")
 	}
 	e := w.listed()
-	if e.Service == nil || e.Service.State != extension.ServiceHeld {
+	if e.Service == nil || e.Service.State != ipc.StateHeld {
 		t.Fatalf("the list shows %+v", e.Service)
 	}
-	if e.State != "problem" || !strings.Contains(e.Reason, "gained a background service, which runs once you allow it: run 'nestbox extensions set pinger'") {
+	if e.State != "ok" || e.Service.Reason != "not_allowed" {
 		t.Fatalf("the state is %s: %s", e.State, e.Reason)
 	}
 	// Allowed in its menu.
@@ -558,7 +561,7 @@ func TestAServiceThatCannotBeStartedSaysSoNotWhatAnEarlierRunPrinted(t *testing.
 		w.Settle()
 	}
 	exited(2)
-	if e := w.listed(); e.Service.Reason != "" {
+	if e := w.listed(); e.Service.State != ipc.StateExited || e.Service.Reason != "exit 2" {
 		t.Errorf("after a run that ended the service's reason is %q", e.Service.Reason)
 	}
 	for range extension.ServiceEnds {
@@ -628,7 +631,7 @@ func TestAServiceWhoseProgramIsNotFoundStartsOnceItIs(t *testing.T) {
 	w.path = filepath.Join(w.Layout.Home, "tools")
 	w.environ()
 	w.add(extension.Record{ServiceAsked: true})
-	if s := w.listed().Service; w.Keeper.PIDOf(service) != 0 || s.State != extension.ServiceStarting || s.Reason != "waiting_preparation" {
+	if s := w.listed().Service; w.Keeper.PIDOf(service) != 0 || s.State != ipc.StateStarting || s.Reason != "waiting_preparation" {
 		t.Fatalf("it runs as %d and shows %+v", w.Keeper.PIDOf(service), s)
 	}
 	if err := os.MkdirAll(w.path, 0o700); err != nil {
@@ -638,7 +641,7 @@ func TestAServiceWhoseProgramIsNotFoundStartsOnceItIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.Advance(31 * time.Second)
-	if s := w.listed().Service; w.Keeper.PIDOf(service) == 0 || s.State != extension.ServiceRunning || s.Reason != "" {
+	if s := w.listed().Service; w.Keeper.PIDOf(service) == 0 || s.State != ipc.StateRunning || s.Reason != "" {
 		t.Errorf("it runs as %d and shows %+v", w.Keeper.PIDOf(service), s)
 	}
 }
@@ -725,7 +728,7 @@ func TestAServiceGainedWhileTheManifestDidNotReadIsNotRunUnasked(t *testing.T) {
 	w.Settle()
 	write(string(with))
 	w.Advance(5 * time.Minute)
-	if _, _, holds := w.Keeper.State(); w.Keeper.PIDOf(service) != 0 || !slices.Equal(holds, heldAs("not_allowed")) || w.listed().Service.State != extension.ServiceHeld {
+	if _, _, holds := w.Keeper.State(); w.Keeper.PIDOf(service) != 0 || !slices.Equal(holds, heldAs("not_allowed")) || w.listed().Service.State != ipc.StateHeld {
 		t.Fatalf("it runs as %d, held %v", w.Keeper.PIDOf(service), holds)
 	}
 	// Nor does one that is gone again stay behind.
@@ -752,7 +755,7 @@ func TestAStoppedServiceIsNotStartedAsItWasWhileItsChangeCannotBeTaken(t *testin
 		w.environ()
 		w.add(extension.Record{ServiceAsked: true, Settings: map[string]string{"server": "two"}})
 		w.Advance(time.Hour)
-		if s := w.listed().Service; w.Keeper.PIDOf(service) != 0 || s.State != extension.ServiceStarting || s.Reason != "waiting_preparation" {
+		if s := w.listed().Service; w.Keeper.PIDOf(service) != 0 || s.State != ipc.StateStarting || s.Reason != "waiting_preparation" {
 			t.Fatalf("%s: it runs as %d and shows %+v", name, w.Keeper.PIDOf(service), s)
 		}
 		w.path = ""

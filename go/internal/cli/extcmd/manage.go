@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/extension"
+	"nestbox/internal/ipc"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
 )
@@ -19,7 +20,7 @@ func List(r *console.Run, c console.Command, p console.Parsed) int {
 	if len(p.Args) > 0 {
 		return r.Usage(&c, "unknown command %q", c.Name+" "+p.Args[0])
 	}
-	resp, err := r.Call(extension.OpList, extension.ListArgs{})
+	resp, err := r.Call(extension.OpList, extension.ListArgs{Look: true})
 	if err != nil {
 		return r.CallFailed(err)
 	}
@@ -54,13 +55,27 @@ func services(r *console.Run, l extension.Listing) {
 			o.Blank()
 			o.Line(0, 0, e.Name+" goes without "+why)
 		}
+		if h := e.Health; h != nil {
+			o.Blank()
+			said := e.Name + " is being checked"
+			if h.At != nil {
+				said = fmt.Sprintf("%s said at %s: %s", e.Name, textfmt.Time(*h.At, nil), h.State)
+				if h.Message != "" {
+					said += ", " + h.Message
+				}
+			}
+			o.Line(0, 0, said)
+		}
 		s := e.Service
 		if s == nil {
 			continue
 		}
 		o.Blank()
 		switch {
-		case s.State == extension.ServiceRunning && s.Since != nil:
+		case s.State == ipc.StateHeld && s.Reason == extension.HoldNotAllowed:
+			o.Heading(fmt.Sprintf("%s: its background service is held until you allow it; run 'nestbox extensions update %s', which asks", e.Name, e.Name))
+			continue
+		case s.State == ipc.StateRunning && s.Since != nil:
 			o.Heading(fmt.Sprintf("%s: its background service runs since %s", e.Name, textfmt.Time(*s.Since, nil)))
 		case s.LastEnd != nil:
 			how := "by a signal"
@@ -242,7 +257,7 @@ func (l looked) installed(r *console.Run) *extension.Installed {
 // settings that were typed, by their keys.
 func chosenIn(rec extension.Record, m *manifest.Manifest, a extask.Answers) (to extension.Record, typed map[string]string, keys []string) {
 	to, typed = rec, map[string]string{}
-	to.Settings, to.Allowed, to.Report = a.Settings, a.Allowed, chosen(a)
+	to.Settings, to.Allowed, to.Report, to.HealthEvery = a.Settings, a.Allowed, chosen(a), a.HealthEvery
 	if a.ServiceOff != nil {
 		to.ServiceOff, to.ServiceAsked = *a.ServiceOff, true
 	}
@@ -379,7 +394,7 @@ func Set(r *console.Run, c console.Command, p console.Parsed) int {
 		return failed(r, "The current folder cannot be read", err)
 	}
 	m := x.Manifest
-	if len(m.Settings) == 0 && m.Messages == nil && m.Report == nil && m.Service == nil && !slices.ContainsFunc(m.Commands, func(c manifest.Command) bool { return c.Kind == manifest.Action && c.Disabled == "" }) {
+	if len(m.Settings) == 0 && m.Messages == nil && m.Report == nil && m.Service == nil && m.Health == nil && !slices.ContainsFunc(m.Commands, func(c manifest.Command) bool { return c.Kind == manifest.Action && c.Disabled == "" }) {
 		return r.Result("%s has nothing to set.", x.Name)
 	}
 	asks := asker(r, dir)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"nestbox/internal/api"
 	"nestbox/internal/cli/menu"
@@ -33,6 +34,8 @@ type Answers struct {
 	// Report is what was chosen for the report of the host, its beginning
 	// left out; nil when the extension asks for none.
 	Report *manifest.ReportChoice
+	// HealthEvery is when its health check runs, 0 for when it is looked at.
+	HealthEvery time.Duration
 	// ServiceOff is whether its background service is turned off; nil when
 	// the menu does not ask.
 	ServiceOff *bool
@@ -146,7 +149,7 @@ func (k Asker) Rows(m *manifest.Manifest, a Answers) [][2]string {
 	for _, c := range k.actions(m) {
 		rows = append(rows, [2]string{"Claude can " + c.Brief, extension.WhoShown(a.Allowed[c.Name])})
 	}
-	return append(append(append(rows, k.shown(messageRows(m, a))...), k.shown(reportRow(m, a))...), k.shown(serviceRow(a))...)
+	return append(append(append(rows, k.shown(messageRows(m, a))...), k.shown(reportRow(m, a))...), append(k.shown(healthRow(m, a)), k.shown(serviceRow(a))...)...)
 }
 
 // runsService is the row of the background service.
@@ -255,7 +258,7 @@ func (k Asker) Menu(name string, m *manifest.Manifest, x *extension.Installed) (
 // Now are the answers of an installed extension as it is.
 func (k Asker) Now(m *manifest.Manifest, x *extension.Installed) Answers {
 	a, _ := k.Defaults(m)
-	a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Sending: a.Sending, Report: a.Report}
+	a = Answers{Settings: map[string]string{}, Allowed: map[string]extension.Allowed{}, Sending: a.Sending, Report: a.Report, HealthEvery: x.Record.HealthEvery}
 	for _, s := range m.Settings {
 		if v, ok := x.Value(s); ok {
 			a.Settings[s.Key] = v
@@ -325,10 +328,11 @@ func (n *asked) main(name string) bool {
 	acts, settings := n.k.actions(n.m), n.k.settings(n.m)
 	plain := len(settings) + len(acts)
 	// The rows of the messages grow or shrink with what is chosen there.
-	var report, service, rows int
+	var report, health, service, rows int
 	bounds := func() {
 		report = plain + len(n.k.shown(messageRows(n.m, n.a)))
-		service = report + len(n.k.shown(reportRow(n.m, n.a)))
+		health = report + len(n.k.shown(reportRow(n.m, n.a)))
+		service = health + len(n.k.shown(healthRow(n.m, n.a)))
 		rows = service + len(n.k.shown(serviceRow(n.a)))
 	}
 	bounds()
@@ -356,6 +360,9 @@ func (n *asked) main(name string) bool {
 		for _, row := range n.k.shown(reportRow(n.m, n.a)) {
 			p.List = append(p.List, menu.Row(cur == report, row[0], row[1]))
 		}
+		for _, row := range n.k.shown(healthRow(n.m, n.a)) {
+			p.List = append(p.List, menu.Row(cur == health, row[0], row[1]))
+		}
 		for _, row := range n.k.shown(serviceRow(n.a)) {
 			p.List = append(p.List, menu.Row(cur == service, row[0], row[1]))
 		}
@@ -378,8 +385,10 @@ func (n *asked) main(name string) bool {
 				n.claude(acts[cur-len(settings)])
 			case cur < report:
 				n.messages(name, n.k.shown(messageRows(n.m, n.a))[cur-plain][0])
-			case cur < service:
+			case cur < health:
 				n.report(name)
+			case cur < service:
+				n.health(name)
 			case cur < rows:
 				n.service()
 			case cur == rows:

@@ -22,6 +22,12 @@ import (
 // Run runs an extension's command for a person at a terminal, a script or a
 // session's command. The warden says whether that may be, and what is run.
 func Run(r *console.Run, c console.Command, p console.Parsed) int {
+	if opens(c.Ext, c.ExtCommand) {
+		if len(p.Args) > 0 {
+			return r.Usage(&c, "unexpected argument %q", p.Args[0])
+		}
+		return openPage(r, c.Ext)
+	}
 	flags := map[string]string{}
 	for f, v := range p.Flags {
 		if len(v) > 1 {
