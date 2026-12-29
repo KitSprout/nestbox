@@ -39,6 +39,7 @@ type world struct {
 
 	before func(layout.Layout) // makes the data location ready
 	start  func(core.Core)     // at each start of the warden
+	opts   []launch.Option     // further options of the module
 	from   time.Time           // the clock at the beginning, zero for the harness's own
 
 	mu       sync.Mutex
@@ -107,7 +108,7 @@ func newWorldWith(t *testing.T, folders []string, before func(*world)) *world {
 	if before != nil {
 		before(w)
 	}
-	mod := launch.New(
+	mod := launch.New(append([]launch.Option{
 		launch.WithLoginShell(func(ctx context.Context, shell string) ([]string, error) {
 			w.mu.Lock()
 			defer w.mu.Unlock()
@@ -115,7 +116,7 @@ func newWorldWith(t *testing.T, folders []string, before func(*world)) *world {
 			return w.login, w.loginErr
 		}),
 		launch.WithBaseEnv(func() []string { return []string{"PATH=/service/bin", "SHELL=/bin/zsh", "SERVICE=1"} }),
-		launch.WithLocator(w.locator))
+		launch.WithLocator(w.locator)}, w.opts...)...)
 	w.h = coretest.New(t, coretest.Options{Folders: folders, Before: w.before, Start: w.from}, standIn{w}, mod)
 	return w
 }

@@ -44,6 +44,7 @@ type Book interface {
 type Session struct {
 	ID, Folder string
 	Address    string
+	Seq        int
 	PID        int
 	Start      time.Time
 	Run        string
@@ -118,16 +119,16 @@ func (t *Table) Has(id string) bool {
 	return false
 }
 
-// Nestboxes are the nestbox versions whose plugin a session that runs has loaded.
-func (t *Table) Nestboxes() []string {
+// All are the sessions that run, in no order.
+func (t *Table) All() []Session {
 	if t == nil {
 		return nil
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	var out []string
+	var out []Session
 	for _, s := range t.sessions {
-		out = append(out, s.Nestbox)
+		out = append(out, s)
 	}
 	return out
 }

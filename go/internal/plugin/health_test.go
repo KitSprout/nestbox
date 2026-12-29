@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/coretest"
 	"nestbox/internal/events"
@@ -159,6 +160,13 @@ func TestAMarkFromTheLogsClearsWhenASessionOfTheServiceSendsASignalAfterIt(t *te
 	w.round()
 	if !hookBroken(w, "web") {
 		t.Fatal("the self-test cleared a mark of the logs")
+	}
+	// One of a session that nestbox opened says nothing of the service's.
+	of := coretest.HookOf("web", "b1", "Stop")
+	of.Background = true
+	w.h.Call(of, false, coredecl.OpSignal, coredecl.SignalArgs{Event: "Stop"})
+	if !hookBroken(w, "web") {
+		t.Fatal("cleared by a session that is none of the service's")
 	}
 	w.h.Signal("web", "c1", "Stop", nil)
 	if hookBroken(w, "web") || !w.h.W.Facts().PluginHealthy(ipc.Folder("web")) {

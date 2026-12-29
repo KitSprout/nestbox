@@ -39,11 +39,11 @@ func TestASessionIsKnownByItsProcessAndTheStartOfIt(t *testing.T) {
 		t.Error("the later session went with the earlier one")
 	}
 	tab.Gone(b)
-	if tab.Has("b") || len(tab.Nestboxes()) != 0 {
+	if tab.Has("b") || len(tab.All()) != 0 {
 		t.Error("a session that is gone is there")
 	}
 	var none *Table
-	if _, ok := none.Of(70, t0, "boot 5"); ok || none.Has("a") || none.Nestboxes() != nil {
+	if _, ok := none.Of(70, t0, "boot 5"); ok || none.Has("a") || none.All() != nil {
 		t.Error("no table has a session")
 	}
 }

@@ -90,8 +90,8 @@ func (m *Part) sweep() {
 			keep[v] = true
 		}
 	}
-	for _, v := range core.Opened(m.c).Nestboxes() {
-		keep[v] = true
+	for _, s := range core.Opened(m.c).All() {
+		keep[s.Nestbox] = true
 	}
 	dir := m.c.Layout().NestboxVersions()
 	entries, err := os.ReadDir(dir)

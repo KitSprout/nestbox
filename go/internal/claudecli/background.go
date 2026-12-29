@@ -77,8 +77,8 @@ func OpenBackground(ctx context.Context, b Background) error {
 	case ended.Err() != nil:
 		said, _ := os.ReadFile(b.Output)
 		why := claudetext.FirstLine(said)
-		if strings.Contains(why, b.Title) || strings.Contains(why, b.Line) {
-			why = ""
+		if !claudetext.OptionRefused(said) { // any other line can hold words of the title
+			why = "it said why in no form that is known"
 		}
 		return fmt.Errorf("claude --bg: %w: %s", ended.Err(), why)
 	}

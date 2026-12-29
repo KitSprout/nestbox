@@ -57,7 +57,8 @@ type Options struct {
 	locator    *ccsettings.Locator
 	proc       proc.Proc
 	lookPath   func(name string) (string, error)
-	requests   string // the folder of WithRequests, "" for none
+	cgroup     func() string // what /proc/self/cgroup holds
+	requests   string        // the folder of WithRequests, "" for none
 }
 
 // Option changes an Option of the module, for tests.
@@ -77,6 +78,12 @@ func WithLocator(l ccsettings.Locator) Option { return func(o *Options) { o.loca
 
 // WithProc replaces the process table that the sessions nestbox opened are read from.
 func WithProc(p proc.Proc) Option { return func(o *Options) { o.proc = p } }
+
+// WithUnit replaces what says whether a systemd service holds this process, and where
+// programs are looked for.
+func WithUnit(cgroup string, lookPath func(string) (string, error)) Option {
+	return func(o *Options) { o.cgroup, o.lookPath = func() string { return cgroup }, lookPath }
+}
 
 // Module is the starting of services.
 type Module struct {
@@ -123,7 +130,7 @@ func (st *fileState) ended() {
 
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{opts: Options{loginShell: proc.LoginShellEnv, baseEnv: os.Environ, proc: proc.System(), lookPath: proc.LookPath}, files: map[string]*fileState{}}
+	m := &Module{opts: Options{loginShell: proc.LoginShellEnv, baseEnv: os.Environ, proc: proc.System(), lookPath: proc.LookPath, cgroup: ownCgroup}, files: map[string]*fileState{}}
 	for _, o := range opts {
 		o(&m.opts)
 	}

@@ -101,7 +101,10 @@ func TestASessionThatNestboxOpenedAndTheServiceDoNotTouchEachOther(t *testing.T)
 	w := newWorld(t, "2.1.358", nil)
 	w.opens(ownID, 900, "")
 	w.signalOf(ownID, "UserPromptSubmit", map[string]any{"session_id": ownID, "prompt": "hello"})
-	w.Advance(time.Minute)
+	w.Advance(time.Minute) // looks at the service's processes, of which it is none
+	if e := w.one(ownID); e.Activity != "working" {
+		t.Errorf("a look at the service's processes changed it: %+v", e)
+	}
 	if w.busy("web") {
 		t.Error("it keeps the folder busy")
 	}
@@ -238,5 +241,43 @@ func TestTheRecordOfASessionThatNestboxOpenedNamesItsClaudeCode(t *testing.T) {
 	w.Settle()
 	if v := version(); v != "" {
 		t.Errorf("ended, it runs %q", v)
+	}
+}
+
+// What its hooks still send once its folder is removed changes nothing of it.
+func TestASessionOfARemovedFolderStaysOne(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.358", nil)
+	s := w.opens(ownID, 900, "")
+	w.signalOf(ownID, "UserPromptSubmit", map[string]any{"session_id": ownID, "prompt": "hello"})
+	w.RemoveFolder("web")
+	w.c.Notify(core.NotifyFolderRemoved, core.FolderRemoved{Short: "web", Path: "/srv/web"})
+	w.Settle()
+	for _, ev := range []string{"Stop", "SessionEnd"} {
+		w.signalOf(ownID, ev, map[string]any{"session_id": ownID, "reason": "other"})
+		if e := w.one(ownID); e.State != "folder_removed" {
+			t.Errorf("after %s: %+v", ev, e)
+		}
+		if _, there := w.c.Facts().Session(ownID); there {
+			t.Errorf("after %s it is known as active", ev)
+		}
+	}
+	core.Opened(w.c).Gone(s)
+	w.c.Notify(core.NotifySessionGone, opened.Ended{ID: ownID})
+	w.Settle()
+	if e := w.one(ownID); e.State != "folder_removed" {
+		t.Errorf("ended: %+v", e)
+	}
+}
+
+func TestASessionThatIsKnownOnlyAfterItsFoldersRemovalIsOneOfARemovedFolder(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.358", nil)
+	w.c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
+		return core.FolderRecords{Known: []core.KnownFolder{{Short: "web", Path: "/srv/web", Retired: true}}}, nil
+	}))
+	w.opens(ownID, 900, "")
+	if e := w.one(ownID); e.State != "folder_removed" {
+		t.Errorf("%+v", e)
 	}
 }

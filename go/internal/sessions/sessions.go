@@ -227,6 +227,9 @@ func (m *Module) onSignal(s core.Signal) {
 		if err != nil {
 			return err
 		}
+		if cv.kind == kindBackground && cv.state == stateFolderRemoved {
+			return nil // it is about to be stopped
+		}
 		users := hooktext.FromUserAfter(sig.Prompt, cv.tr.Box == activity.BoxAnswered || cv.tr.Box == activity.BoxShown)
 		cv.tr = activity.Apply(cv.tr, sig, now)
 		signalledAfterRun(cv, activity.SignalTime(sig, now))

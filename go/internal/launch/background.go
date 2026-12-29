@@ -39,9 +39,6 @@ const (
 	// one is being opened and else.
 	openingLook = 500 * time.Millisecond
 	openLook    = 5 * time.Second
-	// lateLook is how long a session whose record did not come in time is still looked
-	// for: it is no longer waited for, but it is nestbox's to stop once it is known.
-	lateLook = time.Hour
 	// lookTimeout bounds one look, stopTimeout the end of one session.
 	lookTimeout = 10 * time.Second
 	stopTimeout = 90 * time.Second
@@ -90,18 +87,17 @@ func (m *Module) startSessions() {
 	for _, r := range rows {
 		s := &ownSession{Row: r}
 		m.bg.own[r.Name.Address] = s
-		switch {
-		case r.Known():
+		if r.Known() {
 			table.Known(r.Opened())
-		case m.c.Now().Before(r.Began.Add(background.Wait)):
+		} else { // however long ago it began, the first look says what became of it
 			table.Begin(r.Name.Address, m.pathOf(r.Folder))
-		default:
-			s.given = true
 		}
 	}
 	m.c.Contribute(core.SessionOpener(m.openSession))
 	m.readRequests()
-	m.lookSoon()
+	if len(rows) > 0 {
+		m.bg.timer = m.c.At(m.c.Now(), core.Observe, "launch_sessions", m.lookAtSessions)
+	}
 }
 
 // pathOf is the real path of a folder, a listed one that never ran included; "" where
@@ -174,11 +170,11 @@ func (m *Module) openSession(r opened.Request, done func(opened.Session, error))
 		if err != nil {
 			m.c.Log().WarnErr("launch.session", logx.Code(err, codeOpenFailed), "a session could not be opened",
 				"folder", r.Folder, "address", s.Name.Address)
-			// One whose id was printed is there all the same, and is nestbox's to stop.
-			if claudecli.OpenedJob(run.Output, s.Name.Title) != "" {
-				m.giveUp(s, err)
-			} else {
+			// One that began all the same is nestbox's to stop, once its id is there.
+			if errors.Is(err, claudecli.ErrStart) {
 				m.forgetSession(s, err)
+			} else {
+				m.giveUp(s, err)
 			}
 		}
 		m.lookSoon()
@@ -220,9 +216,13 @@ func (m *Module) beginSession(r opened.Request) (run claudecli.Background, s *ow
 	core.Opened(m.c).Begin(s.Name.Address, dir)
 	of := ipc.Folder(r.Folder)
 	kind, name := of.Parts()
+	outside := m.outside()
+	if outside != nil {
+		env = m.withBus(env)
+	}
 	return claudecli.Background{Exe: l.ClaudeExe(claude), Dir: dir, Env: env, Title: s.Name.Title, Line: r.Line, Mode: mode,
 		Settings: l.ServiceSettings(kind, name), DebugFile: l.SessionDebugLog(kind, name, s.Name.Seq),
-		Output: l.SessionOutput(r.Folder, s.Name.Seq), Outside: m.outside(), Clock: m.c.Clock()}, s, nil
+		Output: l.SessionOutput(r.Folder, s.Name.Seq), Outside: outside, Clock: m.c.Clock()}, s, nil
 }
 
 // outside is the command that has what follows it run in a unit of its own. Where
@@ -230,15 +230,44 @@ func (m *Module) beginSession(r opened.Request) (run claudecli.Background, s *ow
 // it, and the supervisor that the first claude --bg starts holds the sessions that the
 // user opened too.
 func (m *Module) outside() []string {
-	unit := func(kv string) bool { return strings.HasPrefix(kv, "INVOCATION_ID=") } // which systemd gives each of its services
-	if m.c.Environment() != layout.Linux.String() || !slices.ContainsFunc(m.opts.baseEnv(), unit) {
+	if m.c.Environment() != layout.Linux.String() || !inUserUnit(m.opts.cgroup()) {
 		return nil
 	}
 	scope, err := m.opts.lookPath("systemd-run")
 	if err != nil {
-		return nil // no systemd holds this one
+		m.c.Log().WarnErr("launch.session", logx.Code(err, "no_systemd_run"), "Claude Code's supervisor can end with nestbox's service")
+		return nil
 	}
 	return []string{scope, "--user", "--scope", "--quiet", "--collect", "--"}
+}
+
+// inUserUnit tells by what /proc/self/cgroup says whether the user's systemd holds this
+// process as a service.
+func inUserUnit(cgroup string) bool {
+	for _, line := range strings.Split(cgroup, "\n") {
+		_, below, user := strings.Cut(line, "/user@")
+		_, below, _ = strings.Cut(below, "/")
+		if user && strings.Contains(below+"/", ".service/") {
+			return true
+		}
+	}
+	return false
+}
+
+func ownCgroup() string {
+	b, _ := os.ReadFile("/proc/self/cgroup")
+	return string(b)
+}
+
+// withBus is env with what systemd-run finds the user's systemd by, where env lacks it.
+func (m *Module) withBus(env []string) []string {
+	for _, name := range []string{"XDG_RUNTIME_DIR=", "DBUS_SESSION_BUS_ADDRESS="} {
+		of := func(kv string) bool { return strings.HasPrefix(kv, name) }
+		if i := slices.IndexFunc(m.opts.baseEnv(), of); i >= 0 && !slices.ContainsFunc(env, of) {
+			env = append(env, m.opts.baseEnv()[i])
+		}
+	}
+	return env
 }
 
 // sessionFile sees to it that the folder's settings file is there, and gives the mode
@@ -422,7 +451,9 @@ func (m *Module) judgeSession(s *ownSession, v seen) {
 			return
 		}
 		m.giveUp(s, err)
-	case s.Job == "" || late >= lateLook:
+	case s.Job == "" || late >= background.Late:
+		m.c.Log().Warn("launch.session", "session_unknown", "a session whose opening failed is not looked for any more; if it runs, it counts as opened by hand",
+			"address", s.Name.Address)
 		m.forgetSession(s, nil)
 	}
 }
@@ -495,7 +526,12 @@ func (m *Module) forgetSession(s *ownSession, err error) {
 
 // stopSession ends the process of a session.
 func (m *Module) stopSession(s *ownSession) {
-	if s.stopping {
+	if s.stopping || m.bg.own[s.Name.Address] != s {
+		return
+	}
+	if !m.login.have { // claude stop finds the supervisor by the user's environment
+		m.login.waiting = append(m.login.waiting, func() { m.stopSession(s) })
+		m.readLogin()
 		return
 	}
 	s.stopping = true

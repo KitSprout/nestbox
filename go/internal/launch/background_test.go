@@ -60,6 +60,12 @@ var line = question.DeliveryLine(1, "k3x")
 
 func newRoom(t *testing.T, c fakeclaude.Control, folders ...string) *room {
 	t.Helper()
+	return newRoomIn(t, c, nil, folders...)
+}
+
+// newRoomIn is newRoom with further options of the module.
+func newRoomIn(t *testing.T, c fakeclaude.Control, opts []launch.Option, folders ...string) *room {
+	t.Helper()
 	r := &room{dir: t.TempDir(), records: t.TempDir(), seq: map[string]int{}}
 	c.RecordDir = r.records
 	if c.Background == nil {
@@ -69,6 +75,7 @@ func newRoom(t *testing.T, c fakeclaude.Control, folders ...string) *room {
 	exe, env := fakeclaude.Setup(t, c)
 	t.Cleanup(func() { r.endAll(t) })
 	r.world = newWorldWith(t, folders, func(w *world) {
+		w.opts = opts
 		w.from = clock.Real().Now() // the processes' starts are held against it
 		w.keeps, w.options = claudecheck.Yes, []string{claudecli.NoFirstSession}
 		w.login = append(slices.Clone(env), "FROM_PROFILE=yes")
@@ -591,7 +598,11 @@ func TestACommandThatFailsOpensNoSession(t *testing.T) {
 	if !a.told || logx.CodeOf(a.err) != "" && logx.CodeOf(a.err) != "open_failed" || a.err == nil || strings.Contains(a.err.Error(), "secret") {
 		t.Fatalf("%+v", a)
 	}
-	if opening, _ := core.Opened(r.c).Opening(""); opening || len(r.rows()) != 0 {
+	if opening, _ := core.Opened(r.c).Opening(""); opening {
+		t.Error("it is still being opened")
+	}
+	r.h.Advance(40 * time.Second) // an id could still have come
+	if len(r.rows()) != 0 || len(r.ended) != 1 {
 		t.Errorf("rows %+v", r.rows())
 	}
 	if left, _ := os.ReadDir(r.h.Layout.SessionsOpening()); len(left) != 0 {
@@ -645,5 +656,156 @@ func TestEverySessionOnRecordIsStoppedWithoutAWarden(t *testing.T) {
 		return err
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// wrapped puts a shell script in the place of the Claude Code in use, which finds the
+// stand-in as $claude.
+func (r *room) wrapped(script string) {
+	r.t.Helper()
+	at := r.h.Layout.ClaudeExe(claudeV)
+	exe, err := os.Readlink(at)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.Remove(at); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(at, []byte("#!/bin/sh\nclaude='"+exe+"'\n"+script+"\n"), 0o700); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// A command that fails after it opened the session: who asked hears that there is none,
+// and the session is stopped with its folder all the same.
+func TestASessionWhoseCommandFailedIsStillNestboxs(t *testing.T) {
+	r := newRoom(t, fakeclaude.Control{}, "alpha")
+	r.wrapped(`"$claude" "$@"; case $1 in --bg) exit 1;; esac`)
+	a := r.ask("alpha", "")
+	if !a.told || a.err == nil {
+		t.Fatalf("%+v", a)
+	}
+	r.pass("the session is known", func() bool { return len(r.told) == 1 })
+	r.remove("alpha")
+	r.pass("the session has ended", func() bool { return !alive(r.told[0].PID) })
+}
+
+// Where systemd holds nestbox, the command runs in a scope of its own, with what
+// systemd-run finds the user's systemd by.
+func TestTheCommandRunsOutsideTheUnitThatHoldsNestbox(t *testing.T) {
+	const unit = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/nestbox.service\n"
+	for _, c := range []struct {
+		name, cgroup string
+		scope        bool
+	}{
+		{"a service of the user's", unit, true},
+		{"in a terminal", "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-term.scope\n", false},
+		{"in a container", "0::/\n", false},
+		{"no Linux", "", false},
+	} {
+		log := filepath.Join(t.TempDir(), "asked")
+		run := filepath.Join(t.TempDir(), "systemd-run")
+		if err := os.WriteFile(run, []byte("#!/bin/sh\necho \"$XDG_RUNTIME_DIR $*\" > '"+log+"'\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		r := newRoomIn(t, fakeclaude.Control{}, []launch.Option{
+			launch.WithUnit(c.cgroup, func(string) (string, error) { return run, nil }),
+			launch.WithBaseEnv(func() []string { return []string{"SHELL=/bin/zsh", "XDG_RUNTIME_DIR=/run/user/7"} })}, "alpha")
+		if r.c.Environment() != layout.Linux.String() {
+			t.Skip("systemd is Linux's")
+		}
+		r.open("alpha", "")
+		got, _ := os.ReadFile(log)
+		if want := "/run/user/7 --user --scope --quiet --collect -- " + r.h.Layout.ClaudeExe(claudeV) + " --bg "; strings.HasPrefix(string(got), want) != c.scope {
+			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+}
+
+// After a warden was away for longer than a session has, its first hooks still wait
+// until the first look has said what became of the opening.
+func TestAnOpeningOfLongAgoIsLookedAtBeforeItIsGivenUp(t *testing.T) {
+	r := newRoom(t, fakeclaude.Control{}, "alpha")
+	s := r.open("alpha", "")
+	if err := r.c.Tx(func(tx *store.Tx) error {
+		rows, err := background.Load(tx)
+		rows[0].Session, rows[0].PID, rows[0].Start, rows[0].Run = "", 0, time.Time{}, ""
+		return errors.Join(err, background.Save(tx, rows[0]))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.h.Advance(time.Hour / 2) // the warden still knows it; the record does not
+	atStart := false
+	start := r.world.start
+	r.world.start = func(c core.Core) {
+		start(c)
+		c.At(c.Now(), core.Observe, "before_the_look", func() { atStart, _ = core.Opened(c).Opening("") })
+	}
+	r.h.Restart()
+	if !atStart || !core.Opened(r.c).Has(s.ID) {
+		t.Errorf("being opened at the start: %v, known without a wait: %v", atStart, core.Opened(r.c).Has(s.ID))
+	}
+}
+
+// A stop that goes on at a start has the user's environment.
+func TestAStopAtAStartWaitsForTheEnvironment(t *testing.T) {
+	r := newRoom(t, fakeclaude.Control{}, "alpha")
+	s := r.open("alpha", "")
+	r.retired = []string{"alpha"}
+	r.h.Restart()
+	r.h.Settle()
+	if alive(s.PID) || len(r.calls("stop")) != 1 {
+		t.Errorf("claude stop %q", r.calls("stop"))
+	}
+}
+
+// An uninstall gives a session that is just being opened its time, and one that has no
+// record yet stays on record and is named.
+func TestASessionThatIsBeingOpenedIsNotForgottenWithoutAWarden(t *testing.T) {
+	r := newRoom(t, fakeclaude.Control{}, "alpha")
+	s := r.open("alpha", "")
+	row := r.rows()[0]
+	row.Session, row.PID, row.Start, row.Run = "", 0, time.Time{}, ""
+	config := r.h.Layout.ConfigDir
+	file := filepath.Join(config, "sessions", strconv.Itoa(s.PID)+".json")
+	record, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(coretest.TempLayout(t), store.Options{Reader: 1000, Version: "1.0.0", Clock: clock.Real()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	d := decl.New("launch")
+	launch.New().Declare(d)
+	if err := db.Migrate(store.Module{Name: "launch", Migrations: d.Migrations()}); err != nil {
+		t.Fatal(err)
+	}
+	began := func(ago time.Duration) {
+		row.Began = clock.Real().Now().Add(-ago)
+		if err := db.Tx(context.Background(), func(tx *store.Tx) error {
+			return errors.Join(background.Delete(tx, row.Name.Address), background.Save(tx, row))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lay := r.h.Layout
+	all := background.All{DB: db, Output: lay.SessionOutput, Exe: func(string) string { return "" }, Newest: lay.ClaudeExe(claudeV),
+		Env: r.login, ConfigDir: config, Proc: proc.System(), UID: os.Getuid(), Clock: clock.Real()}
+	began(time.Minute)
+	if err := background.StopAll(context.Background(), all); err == nil || !strings.Contains(err.Error(), "box/alpha/1") || !alive(s.PID) {
+		t.Errorf("without a record: %v", err)
+	}
+	began(0)
+	go func() {
+		_ = clock.Sleep(context.Background(), clock.Real(), 200*time.Millisecond)
+		_ = os.WriteFile(file, record, 0o600)
+	}()
+	if err := background.StopAll(context.Background(), all); err != nil || alive(s.PID) {
+		t.Errorf("the record came meanwhile: %v", err)
 	}
 }

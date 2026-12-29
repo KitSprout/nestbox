@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"nestbox/internal/claudecli"
@@ -47,12 +46,16 @@ func (r Row) Known() bool { return r.PID != 0 }
 
 // Opened is the session as others know it.
 func (r Row) Opened() opened.Session {
-	return opened.Session{ID: r.Session, Folder: r.Folder, Address: r.Name.Address, PID: r.PID, Start: r.Start, Run: r.Run, Nestbox: r.Nestbox}
+	return opened.Session{ID: r.Session, Folder: r.Folder, Address: r.Name.Address, Seq: r.Name.Seq, PID: r.PID, Start: r.Start, Run: r.Run, Nestbox: r.Nestbox}
 }
 
-// Wait is how long a session may take from the moment it is opened until it is known
-// and its first hook has run.
+// Wait is how long a session may take from the moment it is opened until its process is
+// known. Whether its hooks run is not asked here.
 const Wait = coredecl.DeliveryAckWait
+
+// Late is how long a session whose record did not come in time is still looked for: it
+// is no longer waited for, but it is nestbox's to stop once it is known.
+const Late = time.Hour
 
 // Of is the process among found that is the session's. One that began after the wait is
 // not: a person has gone on with the session by hand. false also where it is not clear
@@ -156,18 +159,29 @@ func StopAll(ctx context.Context, a All) error {
 	}
 	var errs []error
 	for _, r := range rows {
-		if !r.Known() {
+		for !r.Known() {
 			if r.Job = cmp.Or(r.Job, claudecli.OpenedJob(a.Output(r.Folder, r.Name.Seq), r.Name.Title)); r.Job != "" {
 				if s, ok := r.Of(claudecli.BackgroundSessions(a.ConfigDir, a.Proc, a.UID, r.Job)); ok {
 					r = r.Took(s)
 				}
 			}
+			// One that is just being opened gets its time.
+			if r.Known() || !a.Clock.Now().Before(r.Began.Add(Wait)) {
+				break
+			}
+			if err := clock.Sleep(ctx, a.Clock, time.Second/2); err != nil {
+				return errors.Join(append(errs, err)...)
+			}
+		}
+		if !r.Known() && r.Job != "" && a.Clock.Now().Before(r.Began.Add(Late)) {
+			errs = append(errs, fmt.Errorf("%s: it was opened a short while ago and Claude Code keeps no record of it yet, so it may still run", r.Name.Address))
+			continue
 		}
 		if r.Known() {
 			err := claudecli.StopBackground(ctx, claudecli.Stopping{Exe: cmp.Or(a.Exe(r.Claude), a.Newest), Env: a.Env, ConfigDir: a.ConfigDir,
 				Job: r.Job, PID: r.PID, UID: a.UID, Start: r.Start, Run: r.Run, Proc: a.Proc, Clock: a.Clock})
 			if err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", strings.TrimSpace(r.Name.Address), err))
+				errs = append(errs, fmt.Errorf("%s: %w", r.Name.Address, err))
 				continue
 			}
 		}

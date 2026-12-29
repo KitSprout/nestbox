@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/opened"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -820,8 +821,13 @@ func TestTheSweepDeletesOnlyVersionsNothingNeeds(t *testing.T) {
 	e.Keeper.Version = "1.0.0"
 	e.Keeper.Hello()
 	e.Settle()
+	// A session that nestbox opened has loaded the plugin of the version that did.
+	if err := os.MkdirAll(e.Layout.NestboxDir("0.8.5"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	core.Opened(e.w.c).Known(opened.Session{ID: "b1", PID: 70, Start: e.Clock.Now(), Nestbox: "0.8.5"})
 	e.sweep("0.8.0")
-	for v, want := range map[string]bool{"0.8.0": false, "0.9.0": true, "1.0.0": true, "1.1.0": true, "1.2.0": true, "notaversion": true} {
+	for v, want := range map[string]bool{"0.8.0": false, "0.8.5": true, "0.9.0": true, "1.0.0": true, "1.1.0": true, "1.2.0": true, "notaversion": true} {
 		_, err := os.Stat(e.Layout.NestboxDir(v))
 		if (err == nil) != want {
 			t.Errorf("%s kept %v, want %v", v, err == nil, want)
