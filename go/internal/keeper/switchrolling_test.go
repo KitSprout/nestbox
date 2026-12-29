@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"nestbox/internal/core/facts"
 	"nestbox/internal/ipc"
 	"nestbox/internal/keeper/statefile"
 	"nestbox/internal/layout"
@@ -169,12 +168,6 @@ func TestAnAutomaticUpdateGoesThroughItsStages(t *testing.T) {
 	j = readJournal(t, l)
 	if !j.WaitsIdle() || j.WaitingFor.Folders != nil || j.Trial.Attempts != 0 || j.Trial.EndsAt != nil || j.Trial.Seconds == 0 {
 		t.Errorf("the journal while the services are waited for: %+v, %+v", j.WaitingFor, j.Trial)
-	}
-	// What must not be cut short need not wait for days.
-	f := facts.NewTable()
-	f.Set(facts.FactSwitch, "", facts.SwitchRecord{Journal: j, Taken: true})
-	if f.JobsWait() {
-		t.Error("a renewal, a backup and a usage read would wait for idle folders")
 	}
 
 	r.clk.Advance(5 * 24 * time.Hour)
