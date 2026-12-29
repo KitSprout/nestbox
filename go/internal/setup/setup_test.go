@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
@@ -47,14 +48,14 @@ func TestFreshInstallPlacesTheProgramTheSystemServiceClaudeCodeAndTheShortcut(t 
 	if m.sh.count("systemctl --user enable --now") != 1 {
 		t.Errorf("system service calls: %v", m.sh.calls)
 	}
-	if !fileExists(m.lay.ClaudeExe(claudeVersion)) {
+	if !hostswitch.FileExists(m.lay.ClaudeExe(claudeVersion)) {
 		t.Error("Claude Code is not in the versions folder")
 	}
 	if link, _ := os.Readlink(m.lay.Shortcut()); link != m.lay.Bin() {
 		t.Errorf("shortcut -> %q", link)
 	}
 	rows := m.rows("")
-	for _, name := range []string{stepCopy, stepSystemService, stepClaude, stepLogin, stepShortcut} {
+	for _, name := range []string{hostswitch.StepCopy, stepSystemService, stepClaude, stepLogin, stepShortcut} {
 		if rows[name] != "done" {
 			t.Errorf("step %s is not recorded: %v", name, rows)
 		}
@@ -134,8 +135,8 @@ func TestTheHashOfEachStartAtBootFileIsRecorded(t *testing.T) {
 }
 
 func (m *host) systemServiceSpecForTest() sysservice.Spec {
-	st := &state{cfg: m.cfg}
-	return st.systemServiceSpec()
+	st := &state{Change: hostswitch.Change{Cfg: m.cfg}}
+	return st.SystemServiceSpec()
 }
 
 func TestARerunSkipsFinishedStepsAndPrintsNothingForThem(t *testing.T) {
@@ -180,7 +181,7 @@ func TestAnInterruptedInstallResumesAtTheStepThatFailed(t *testing.T) {
 		t.Error("a step after the failed one ran")
 	}
 	rows := m.rows("")
-	if rows[stepCopy] != "done" || rows[stepAnswers] != "done" || rows[stepClaude] != "" || rows[stepSystemService] != "" {
+	if rows[hostswitch.StepCopy] != "done" || rows[stepAnswers] != "done" || rows[stepClaude] != "" || rows[stepSystemService] != "" {
 		t.Errorf("rows after the failure: %v", rows)
 	}
 
@@ -198,7 +199,7 @@ func TestAnInterruptedInstallResumesAtTheStepThatFailed(t *testing.T) {
 	if n := m.sh.count("systemctl --user enable --now"); n != 1 {
 		t.Errorf("the system service was started %d times", n)
 	}
-	if !fileExists(m.lay.ClaudeExe(claudeVersion)) || fileExists(m.lay.ClaudeExe(claudeVersion)+".partial") {
+	if !hostswitch.FileExists(m.lay.ClaudeExe(claudeVersion)) || hostswitch.FileExists(m.lay.ClaudeExe(claudeVersion)+".partial") {
 		t.Error("Claude Code is not in place")
 	}
 	if m.rows("")[stepClaude] != "done" {
@@ -225,7 +226,7 @@ func TestAnInstallOfTheVersionInPlaceWithAnotherFileIsASwitch(t *testing.T) {
 	if n := m.sh.count("systemctl --user restart"); n != 0 {
 		t.Errorf("install restarted the system service beside the keeper: %v", m.sh.calls)
 	}
-	if len((&state{cfg: m.cfg}).program().KeptOf("1.0.0")) > 0 {
+	if len((&state{Change: hostswitch.Change{Cfg: m.cfg}}).Program().KeptOf("1.0.0")) > 0 {
 		t.Error("the program before is still kept")
 	}
 	contains(t, m.warn.String(), "Changing to nestbox 1.0.0; all services restart...")
@@ -308,7 +309,7 @@ func TestClaudeCodeFollowsTheChannelOfTheUserSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.mustRun()
-	if !fileExists(m.lay.ClaudeExe(claudeVersion)) || fileExists(m.lay.ClaudeExe("2.9.9")) {
+	if !hostswitch.FileExists(m.lay.ClaudeExe(claudeVersion)) || hostswitch.FileExists(m.lay.ClaudeExe("2.9.9")) {
 		t.Error("the stable channel was not followed")
 	}
 	contains(t, m.rows(stepClaude + ":")["info"], `"channel":"stable"`)
@@ -379,7 +380,7 @@ func TestAManifestOfAnotherSignerIsRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("install went on with an unsigned manifest")
 	}
-	if fileExists(m.lay.ClaudeExe(claudeVersion)) {
+	if hostswitch.FileExists(m.lay.ClaudeExe(claudeVersion)) {
 		t.Error("an executable of an unverified manifest was placed")
 	}
 }
@@ -535,7 +536,7 @@ func TestInstallWritesALogOfItsSteps(t *testing.T) {
 			steps[r.Attr("step")] = r.Attr("result")
 		}
 	}
-	for _, name := range []string{stepCopy, stepSystemService, stepClaude, stepLogin, stepShortcut} {
+	for _, name := range []string{hostswitch.StepCopy, stepSystemService, stepClaude, stepLogin, stepShortcut} {
 		if steps[name] != "done" {
 			t.Errorf("step %s logged as %q; log %v", name, steps[name], steps)
 		}

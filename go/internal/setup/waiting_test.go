@@ -15,7 +15,9 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/proc"
+	"nestbox/internal/setup/config"
 	"nestbox/internal/setup/ctrlc"
+	"nestbox/internal/setup/hostswitch"
 	"nestbox/internal/setup/outcome"
 	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
@@ -53,7 +55,7 @@ func (w *idleWait) begins() *api.Error {
 		return &api.Error{Code: switchlog.CodeNotRecorded}
 	case w.refuses == nil && w.j.WaitsIdle() && j.Driver == nil && j.ID != w.j.ID:
 		w.asked = append(w.asked, j.From+" to "+j.To+", "+j.Stage)
-		if !fileExists(w.m.lay.NestboxExe(j.To)) {
+		if !hostswitch.FileExists(w.m.lay.NestboxExe(j.To)) {
 			return &api.Error{Code: switchlog.CodeFileRefused, Message: "its program is not there"}
 		}
 		w.j.WaitingFor = nil // its place is taken
@@ -109,7 +111,7 @@ func (w *idleWait) stands(why string) {
 
 func (m *host) noneAside() {
 	m.t.Helper()
-	if fileExists(m.lay.SwitchJournal() + ".waiting") {
+	if hostswitch.FileExists(m.lay.SwitchJournal() + ".waiting") {
 		m.t.Error("the journal put aside is still there")
 	}
 }
@@ -199,7 +201,7 @@ func TestTheUpdateThatWaitsKeepsItsJournalWhileAJobRuns(t *testing.T) {
 			asks := 0
 			begins := m.cfg.Warden
 			m.cfg.Warden = answering{begins, func(req api.Request) (api.Response, bool) {
-				if req.Op != opSwitchBegin {
+				if req.Op != hostswitch.OpSwitchBegin {
 					return api.Response{}, false
 				}
 				if asks++; asks > 2 {
@@ -354,7 +356,7 @@ func TestAnInstallThatIsCancelledLeavesTheUpdateThatWaits(t *testing.T) {
 	m.setSelf("another build")
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cfg.Warden = answering{m.cfg.Warden, func(req api.Request) (api.Response, bool) {
-		if req.Op == opSwitchBegin {
+		if req.Op == hostswitch.OpSwitchBegin {
 			cancel()
 			return api.Fail(&api.Error{Code: api.CodeStarting, Message: "not yet"}), true
 		}
@@ -428,7 +430,7 @@ func TestALostAnswerIsNotTakenForAYes(t *testing.T) {
 					m.cfg.Environ = append(m.cfg.Environ, "NESTBOX_ROLE=service")
 				}
 				m.cfg.Warden = atCall{lost{m.cfg.Warden}, func(req api.Request) {
-					if req.Op == opSwitchBegin {
+					if req.Op == hostswitch.OpSwitchBegin {
 						c.does(m, w)
 					}
 				}}
@@ -458,7 +460,7 @@ func TestALostAnswerIsNotTakenForAYes(t *testing.T) {
 type lost struct{ reach.Warden }
 
 func (w lost) Call(ctx context.Context, req api.Request) (api.Response, error) {
-	if req.Op == opSwitchBegin {
+	if req.Op == hostswitch.OpSwitchBegin {
 		return api.Response{}, errors.New("the connection was closed")
 	}
 	return w.Warden.Call(ctx, req)
@@ -547,7 +549,9 @@ func TestNestboxRunsAgainAfterAnInstallWasKilledWhileItStoppedIt(t *testing.T) {
 	m, _ := waitsIdle(t, "1.1.0")
 	m.sh.onStop()
 	m.sh.loaded, m.sh.onStop = false, nil
-	m.cfg.Forms = func(context.Context) (DataForms, error) { return DataForms{State: DataTooNew, By: "2.0.0"}, nil }
+	m.cfg.Forms = func(context.Context) (config.DataForms, error) {
+		return config.DataForms{State: config.DataTooNew, By: "2.0.0"}, nil
+	}
 	if _, err := m.change(); err == nil || !m.sh.loaded {
 		t.Errorf("%v, nestbox runs: %v", err, m.sh.loaded)
 	}
@@ -581,18 +585,18 @@ func TestCtrlCHoldsWhereTheInstallLooksAnew(t *testing.T) {
 	signals := make(chan os.Signal, 1)
 	keys, stop := ctrlc.Watch(signals)
 	defer stop()
-	st := &state{cfg: m.cfg, out: m.out, warn: &ctrlc.Writer{W: m.warn}, keys: keys, report: outcome.Report{Version: m.cfg.Version}}
+	st := &state{Change: hostswitch.Change{Cfg: m.cfg, Out: m.out, Warn: &ctrlc.Writer{W: m.warn}, Keys: keys, Report: outcome.Report{Version: m.cfg.Version}}}
 	w.before = func() {
 		w.before = nil
 		signals <- os.Interrupt
-		for !st.handOver.Pressed() {
+		for !st.HandOver.Pressed() {
 			_ = clock.Sleep(context.Background(), clock.Real(), time.Millisecond)
 		}
 		w.j.Begin(switchlog.StageKeeper, m.clk.Now())
 		w.j.End(switchlog.OutcomeDone, "", "", m.clk.Now())
 		m.point("1.0.5")
 	}
-	_, err := st.changeVersion(context.Background())
+	_, err := st.ChangeVersion(context.Background())
 	var e *outcome.SwitchError
 	if !errors.As(err, &e) || e.Code != switchlog.CodeCancelled || linked(m) != "1.0.5" {
 		t.Errorf("it ended with %v, the link names %s", err, linked(m))
