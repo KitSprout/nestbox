@@ -79,6 +79,9 @@ func (m *Module) openFor(o plan.Opening) {
 					return err
 				}
 			}
+			if err := tables.SetTried(tx, plan.KindNew, "", ms(began), o.Messages...); err != nil {
+				return err
+			}
 			if err := tables.SetTold(tx, sessions.Blank, parties.WithoutHost(n.Address), ms(began)); err != nil {
 				return err
 			}

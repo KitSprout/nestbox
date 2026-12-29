@@ -305,3 +305,49 @@ func TestAMessageThatTheUserPutOffBeginsNoTurnForADay(t *testing.T) {
 	w.wantNotice(2, "after a day")
 	contains(t, w.lineTaken("entry", "e"), "1 message that no session has")
 }
+
+// What nobody has is told of again each day, for weeks and whatever comes and goes beside it.
+func TestANoticeThatWasToldComesAgainDayByDay(t *testing.T) {
+	t.Parallel()
+	w := telling(t, toldInEntry)
+	told := func() (n int) {
+		for _, l := range w.lines {
+			if strings.HasPrefix(l, "e ") {
+				w.lines = []string{l}
+				w.lineTaken("entry", "e")
+				w.ack("entry", "e")
+				w.h.Advance(time.Second)
+				w.turnEnds("entry", "e")
+				n++
+			}
+		}
+		w.lines = nil
+		return n
+	}
+	w.mustSend("w1", "box/notes", "stays")
+	w.h.Advance(time.Second)
+	told()
+	for i := range 8 {
+		id := w.mustSend("w1", "box/notes", "goes")
+		w.h.Advance(time.Second)
+		if told() != 1 {
+			t.Errorf("the message %d beside it was not told of", i+1)
+		}
+		w.mark(id, "read")
+		w.h.Advance(3 * time.Minute)
+	}
+	for day := range 9 {
+		n := 0
+		for end := w.h.Clock.Now().Add(24 * time.Hour); ; n += told() {
+			next, ok := w.h.Clock.Next()
+			if !ok || next.After(end) {
+				w.h.AdvanceTo(end)
+				break
+			}
+			w.h.AdvanceTo(next)
+		}
+		if n != 1 {
+			t.Errorf("day %d: told %d times", day+1, n)
+		}
+	}
+}

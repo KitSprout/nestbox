@@ -356,6 +356,11 @@ func (m *Module) look() {
 // act does what a plan that knew nothing of Claude Code's own records wants done.
 func (m *Module) act(p plan.Plan) {
 	now := m.c.Now()
+	if retry, _ := m.host.Waits(); m.from.After(now.Add(retry)) { // the clock was set back since
+		m.from = now.Add(retry)
+		m.look()
+		return
+	}
 	if m.from.After(now) {
 		return
 	}
@@ -439,7 +444,7 @@ func (m *Module) readRecords() {
 // writeLine writes a line to its session. Its rows are stored first, so that a restart in between writes
 // none twice, and taken back when the line cannot be written.
 func (m *Module) writeLine(l plan.Line) {
-	at, session, version := ms(m.c.Now()), "", ""
+	at, session, version, before := ms(m.c.Now()), "", "", 0
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := parties.Look(m.c, tx)
 		if err != nil {
@@ -462,6 +467,16 @@ func (m *Module) writeLine(l plan.Line) {
 				err = tables.SetRow(tx, tables.Row{Message: id, Receiver: session, Kind: l.Kind, Stage: string(plan.Sent), At: at})
 			}
 		}
+		if err == nil {
+			err = tables.SetTried(tx, l.Kind, session, at, l.Tries()...)
+		}
+		if list, e := tables.Tried(tx); err == nil && e == nil {
+			for _, t := range list {
+				if t.Kind == l.Kind && t.Session == session && slices.Contains(l.Tries(), t.What) {
+					before = max(before, t.Times-1)
+				}
+			}
+		}
 		return err
 	})
 	if err != nil {
@@ -469,6 +484,9 @@ func (m *Module) writeLine(l plan.Line) {
 		m.again = m.c.Now().Add(asking.Retry)
 		m.look()
 		return
+	}
+	if before > 1 { // which nothing should lead to
+		m.c.Log().Warn("inbox.line", "line_again", "a line is written once more for what earlier ones did not end; each comes later than the one before", "session", session, "kind", string(l.Kind), "before", before)
 	}
 	if !able.Try(m.c, version, l.Kind) {
 		m.unwritten(l, session, at)
@@ -507,6 +525,9 @@ func (m *Module) unwritten(l plan.Line, session string, at time.Time) {
 				err = tables.DropRows(tx, l.Kind, session, r.Message)
 			}
 		}
+		if err == nil {
+			err = tables.Untry(tx, l.Kind, session, l.Tries()...)
+		}
 		return err
 	})
 	if err != nil {
@@ -521,6 +542,14 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 		drop := func(kind plan.Kind) error { return tables.DropRows(tx, kind, session, c.Messages...) }
 		var err error
 		switch c.Outcome {
+		case plan.WaitsAgain:
+			err = m.each(tx, c.Messages, func(r *stored.Record) bool {
+				if r.State != StateUnread || r.Unclaimed == nil || r.Unclaimed.Reason != string(plan.OpenFailed) {
+					return false
+				}
+				r.Unclaimed = nil
+				return true
+			})
 		case plan.HasExpired:
 			err = m.each(tx, c.Messages, func(r *stored.Record) bool {
 				if r.State != StateUnread {

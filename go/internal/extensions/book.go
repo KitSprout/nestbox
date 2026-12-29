@@ -313,7 +313,7 @@ func (b *book) stands() map[string]extension.Stand {
 			}
 		}
 		if b.channels != nil {
-			st.Service.Mute = b.channels.Mute(name)
+			st.Service.Mute, st.Service.Loud = b.channels.Mute(name), b.channels.Loud(name)
 		}
 		if x := b.of(name); x != nil {
 			r, _ := b.row(name)

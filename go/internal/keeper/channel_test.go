@@ -442,7 +442,7 @@ func TestTheRecordsOutliveAWardenThatIsBusyWithLines(t *testing.T) {
 	h := startHarness(t, l)
 	h.hello()
 	gate := filepath.Join(l.Data, "gate")
-	h.startAll("1", chanSpec("a", `until [ -e `+gate+` ]; do sleep 0.02; done; yes 01234567890123456789012345678901234567 | head -n 80000; exit 3`))
+	h.startAll("1", chanSpec("a", `until [ -e `+gate+` ]; do sleep 0.02; done; yes 01234567890123456789012345678901234567 | head -n 28000; exit 3`))
 	h.waitNewWarden(func() {
 		if err := putFile(gate, ""); err != nil {
 			t.Fatal(err)

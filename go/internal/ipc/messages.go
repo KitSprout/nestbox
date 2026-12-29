@@ -34,6 +34,7 @@ const (
 	TypeSwitchProceed  = "switch_proceed"  // warden to keeper: every service runs the new version and none is at work; the keepers change now
 	TypeChannelIn      = "channel_in"      // warden to keeper: a line for the standard input of a service with a channel
 	TypeChannelOut     = "channel_out"     // keeper to warden: a line of its standard output
+	TypeChannelTaken   = "channel_taken"   // warden to keeper: so many of the lines of a channel are dealt with; it has no answer
 	TypeSwitchState    = "switch_state"    // keeper to warden: the switch under way, at each change, and at its end its result
 	TypeServiceState   = "service_state"   // keeper to warden: one service's process state
 	TypeHealthReply    = "health_reply"    // keeper to warden: answer to health
@@ -46,7 +47,7 @@ var knownTypes = map[string]bool{
 	TypeHello: true, TypeSetState: true, TypeStart: true, TypeStop: true, TypeRestart: true, TypeGetOutput: true,
 	TypeHealth: true, TypeLogDebug: true, TypeServiceState: true,
 	TypeSwitch: true, TypeSwitchCanary: true, TypeSwitchProceed: true, TypeSwitchState: true, TypeWardenEnding: true, TypeHealthReply: true, TypePendingRecords: true, TypeAck: true, TypeOutput: true,
-	TypeChannelIn: true, TypeChannelOut: true,
+	TypeChannelIn: true, TypeChannelOut: true, TypeChannelTaken: true,
 }
 
 // Known reports whether this build knows a message type; a receiver ignores
@@ -89,6 +90,17 @@ const ChannelStdio = "stdio"
 //
 //nestbox:fixed ext_line_max
 const ExtLineMax = 1 << 20
+
+// ExtChannelWindow is how many lines of a program that runs are on their way to the warden at
+// most, without its word (channel_taken) that it has dealt with them. The keeper holds the
+// others, so that a program that writes without pause holds up itself alone.
+//
+//nestbox:fixed ext_channel_window
+const ExtChannelWindow = 1000
+
+// ExtWindowBytes is as much of them, but for a line that is alone on its way. The warden
+// gives its word by the half of either, so there is always room for the longest line.
+const ExtWindowBytes = 4 * ExtLineMax
 
 // Why the line of a channel_out is not a whole one.
 const (
@@ -141,6 +153,12 @@ type Message struct {
 	PID  int    `json:"pid,omitempty"`
 	Cut  string `json:"cut,omitempty"`
 	Lost int    `json:"lost,omitempty"`
+	// Held, on channel_out: since the line before, the program was not read for a while,
+	// since as much was kept of it as is kept at most.
+	Held bool `json:"held,omitempty"`
+	// channel_taken: how many channel_out of the service were dealt with since the
+	// last word of it on this connection.
+	Lines int `json:"lines,omitempty"`
 
 	// health_reply, service_state; the keeper's hello: its services' states.
 	Services []ServiceProc `json:"services,omitempty"`
