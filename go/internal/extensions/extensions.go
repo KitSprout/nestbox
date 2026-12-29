@@ -87,7 +87,7 @@ func (*Module) Declare(d *decl.Decl) {
 			"update` asks you about it), or `-` for an extension without a background service. A background service starts " +
 			"with nestbox and is started again whenever it ends.\n\n" +
 			"An extension with a health check is asked first how it stands, at most once a minute, unless you chose an interval for that. " +
-			"This waits at most 30 seconds, then the last answer is shown.",
+			"This waits at most 5 seconds, then the last answer is shown.",
 		List: &decl.List{Rows: "rows", Empty: "No extensions installed.", Columns: []decl.Column{
 			{Head: "NAME", Field: "name"}, {Head: "VERSION", Field: "version"}, {Head: "STATE", Field: "state"},
 			{Head: "SERVICE", Field: "service.state"},

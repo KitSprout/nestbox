@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"nestbox/internal/ipc"
+	"nestbox/internal/keeper/channel"
 	"nestbox/internal/logx"
 	"nestbox/internal/switchlog"
 )
@@ -232,7 +233,7 @@ func (k *FakeKeeper) take(m ipc.Message) {
 		ack(nil)
 	case ipc.TypeChannelIn:
 		switch s := k.sups[m.Service]; {
-		case len(m.Line) > ipc.ExtLineMax:
+		case len(m.Line) >= channel.ExtChannelBuffer:
 			ack(logx.Code(errors.New("the line is too long"), ipc.CodeLineTooLong))
 		case s == nil || s.pid == 0 || !s.channel || m.PID != 0 && m.PID != s.pid:
 			ack(logx.Code(errors.New("no channel is open"), ipc.CodeNoChannel))

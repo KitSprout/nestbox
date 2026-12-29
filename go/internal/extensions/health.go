@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"nestbox/internal/api"
 	"nestbox/internal/clock"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
@@ -22,6 +21,12 @@ type health struct {
 	// tried is when a check was begun that gave no answer, since it could not run.
 	tried map[string]time.Time
 }
+
+// lookWait is how long a look waits for the checks that it had begun, or that run: one that
+// takes longer goes on, and the next look has its answer.
+//
+//nestbox:fixed health_look_wait
+const lookWait = 5 * time.Second
 
 // check is a health check that runs.
 type check struct {
@@ -72,7 +77,7 @@ func (h *health) age(at time.Time) time.Duration {
 }
 
 // look calls then once the checks that run when the extension name, or every one for "",
-// is looked at have ended; at the latest after as long as a command waits for an answer:
+// is looked at have ended; at the latest after lookWait:
 // then what was said before is shown, with its time.
 func (h *health) look(name string, then func()) {
 	waits := 1
@@ -96,7 +101,7 @@ func (h *health) look(name string, then func()) {
 		}
 	}
 	if waits > 1 {
-		late = h.c.At(h.c.Now().Add(api.AnswerWait), core.Act, "extensions.health_look", func() { waits = 1; one() })
+		late = h.c.At(h.c.Now().Add(lookWait), core.Act, "extensions.health_look", func() { waits = 1; one() })
 	}
 	one()
 }

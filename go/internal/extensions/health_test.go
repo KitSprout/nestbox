@@ -168,15 +168,15 @@ func (w *world) asks() func() *extension.Listed {
 
 const checking = "extensions.extensions.health" // the worker
 
-func TestALookWaitsForACheckNoLongerThanACommandForItsAnswer(t *testing.T) {
+func TestALookWaitsForACheckForSomeSecondsAlone(t *testing.T) {
 	w := newWorld(t)
 	w.checked(extension.Record{})
 	w.will(good)
-	w.takes = map[string]time.Duration{checking: 45 * time.Second}
+	w.takes = map[string]time.Duration{checking: 8 * time.Second}
 	first := w.asks()
-	w.Advance(10 * time.Second)
+	w.Advance(2 * time.Second)
 	second := w.asks() // joins the one that runs
-	w.Advance(20*time.Second - time.Millisecond)
+	w.Advance(3*time.Second - time.Millisecond)
 	if first() != nil || second() != nil {
 		t.Fatal("answered before the check has")
 	}
@@ -184,11 +184,11 @@ func TestALookWaitsForACheckNoLongerThanACommandForItsAnswer(t *testing.T) {
 	if e := first(); e == nil || e.State != "ok" || e.Health == nil || e.Health.State != "checking" || e.Health.At != nil {
 		t.Fatalf("after its time: %+v", e)
 	}
-	w.Advance(9 * time.Second)
+	w.Advance(time.Second)
 	if second() != nil {
 		t.Error("the second look did not wait its own time")
 	}
-	w.Advance(6 * time.Second)
+	w.Advance(2 * time.Second)
 	at := w.Clock.Now()
 	if e := second(); w.runs() != 1 || e == nil || e.Health.State != "ok" && e.Health.State != "checking" {
 		t.Errorf("%d runs, %+v", w.runs(), e)
@@ -199,7 +199,7 @@ func TestALookWaitsForACheckNoLongerThanACommandForItsAnswer(t *testing.T) {
 	// Later the last answer is shown, with its own time.
 	w.Advance(time.Hour)
 	third := w.asks()
-	w.Advance(30 * time.Second)
+	w.Advance(5 * time.Second)
 	if e := third(); e == nil || e.Health.State != "ok" || !e.Health.At.Equal(at) {
 		t.Errorf("an hour later: %+v, said at %s", e.Health, at)
 	}
@@ -210,15 +210,15 @@ func TestACheckThatRanDuringAChangeIsRunAnewForWhoWaits(t *testing.T) {
 	w := newWorld(t)
 	w.checked(extension.Record{})
 	w.will(`echo "{\"state\": \"problem\", \"message\": \"$NESTBOX_EXT_SET_SERVER\"}"`)
-	w.takes = map[string]time.Duration{checking: 5 * time.Second}
+	w.takes = map[string]time.Duration{checking: 2 * time.Second}
 	asked := w.asks()
 	w.checked(extension.Record{Settings: map[string]string{"server": "two"}})
 	w.will(good)
-	w.Advance(5 * time.Second)
+	w.Advance(2 * time.Second)
 	if e := asked(); e != nil {
 		t.Fatalf("answered with %+v", e.Health)
 	}
-	w.Advance(5 * time.Second)
+	w.Advance(2 * time.Second)
 	if e := asked(); e == nil || e.State != "ok" || w.runs() != 2 {
 		t.Errorf("%d runs, %+v", w.runs(), e)
 	}

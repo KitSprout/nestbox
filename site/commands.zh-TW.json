@@ -1264,8 +1264,8 @@
     "to": "SERVICE 欄是 `running`、`starting`、`exited` 或 `backoff`（自己結束了，會再啟動）、`stopped`、`off`（你關閉或拒絕了它）、`held`（它所在的資料夾後來才有背景服務，`nestbox extensions update` 會問你），沒有背景服務的擴充功能則是 `-`。背景服務隨 Nestbox 啟動，每次結束後都會再啟動。"
   },
   "extensions/details/3": {
-    "en": "An extension with a health check is asked first how it stands, at most once a minute, unless you chose an interval for that. This waits at most 30 seconds, then the last answer is shown.",
-    "to": "有健康檢查的擴充功能會先被詢問目前的狀況，最多每分鐘一次；你為它選了間隔時則不會。這最多等 30 秒，之後顯示上一次的回答。"
+    "en": "An extension with a health check is asked first how it stands, at most once a minute, unless you chose an interval for that. This waits at most 5 seconds, then the last answer is shown.",
+    "to": "有健康檢查的擴充功能會先被詢問目前的狀況，最多每分鐘一次；你為它選了間隔時則不會。這最多等 5 秒，之後顯示上一次的回答。"
   },
   "extensions/list": {
     "en": "A list with the columns NAME, VERSION, STATE, SERVICE, REASON, DESCRIPTION; `-q` prints only the names, one per line.",

@@ -547,6 +547,8 @@ func (x *Channels) Hand(name string, e envelope.Envelope, limit time.Duration, d
 			o.Reason = "its background service has ended"
 		case ipc.CodeLineTooLong, ipc.CodeBadLine:
 			o = extension.Outcome{End: extension.Fault, Reason: "it is too long for the channel of its background service"}
+		case ipc.CodeNotSent:
+			o.Reason = "it could not be written to its background service"
 		}
 		l.finish(e.ID, o)
 	})

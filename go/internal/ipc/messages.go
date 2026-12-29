@@ -86,7 +86,8 @@ const (
 // one line for each message; its standard error stays its output.
 const ChannelStdio = "stdio"
 
-// ExtLineMax is the longest line on a channel, without its end.
+// ExtLineMax is the longest line that a program writes on its channel, without its end.
+// One for it can be longer: as long as what may wait for it.
 //
 //nestbox:fixed ext_line_max
 const ExtLineMax = 1 << 20
