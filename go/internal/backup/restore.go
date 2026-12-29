@@ -153,7 +153,7 @@ func (it item) asPlanned() bool {
 		return true
 	case !it.replaces():
 		return false
-	case it.There == nil: // it was named, and no more is known of it
+	case it.There == nil: // of one that a version before planned no more is known; it is kept, as any is
 		return true
 	}
 	return now.Kind == it.There.Kind && now.Size == it.There.Size && now.ModTime.Equal(it.There.ModTime)
@@ -194,6 +194,7 @@ func unwritable(target string, err error) error {
 type plan struct {
 	Items      []item
 	Unreadable []string // runs whose manifests could not be read
+	Clash      []string // files of older runs where a newer one has a folder, or below what is a file there
 	Missing    []string // files covered whose every copy is missing or of the wrong size
 	// Held are the local ids of every session record the readable runs
 	// hold, covered or not: what a restore by name can find.
@@ -264,7 +265,8 @@ func makePlan(l layout.Layout, dest string, names []string, sel selection, to st
 		p.Unreadable = append(p.Unreadable, d.Run)
 	}
 	seen := map[string]bool{}
-	bad := map[string]string{} // rel -> path, of files whose copies seen so far were not intact
+	files, folders := map[string]bool{}, map[string]bool{} // the targets taken, and every folder above one
+	bad := map[string]string{}                             // rel -> path, of files whose copies seen so far were not intact
 	held := map[string]bool{}
 	for _, r := range sn.readable {
 		for _, e := range r.m.Files {
@@ -293,6 +295,14 @@ func makePlan(l layout.Layout, dest string, names []string, sel selection, to st
 			if forbidden(l, target) {
 				return plan{}, fmt.Errorf("%s: %w", target, errForbidden)
 			}
+			if folders[target] || belowOne(files, target) { // the newer run counts
+				p.Clash = append(p.Clash, path)
+				continue
+			}
+			files[target] = true
+			for dir := filepath.Dir(target); !folders[dir]; dir = filepath.Dir(dir) {
+				folders[dir] = true
+			}
 			it := item{Rel: e.Rel, Path: path, Target: target, Run: e.Run, SHA256: e.SHA256, Size: e.Size,
 				ModTime: e.ModTime, There: lookAt(target)}
 			it.Exists = it.There != nil
@@ -304,9 +314,22 @@ func makePlan(l layout.Layout, dest string, names []string, sel selection, to st
 		p.Missing = append(p.Missing, path)
 	}
 	slices.Sort(p.Missing)
+	slices.Sort(p.Clash)
 	slices.Sort(p.Held)
 	slices.SortFunc(p.Items, func(a, b item) int { return strings.Compare(a.Target, b.Target) })
 	return p, nil
+}
+
+// belowOne says whether one of the files is above path.
+func belowOne(files map[string]bool, path string) bool {
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		if files[dir] {
+			return true
+		}
+		if dir == filepath.Dir(dir) {
+			return false
+		}
+	}
 }
 
 // transcriptID is the local id of a session record,
@@ -358,9 +381,12 @@ type outcome struct {
 // other copy is staged in a temporary file beside its target; only once all
 // are staged is anything at a target kept as <target><stamp> and
 // the staged file renamed to the target. An error with something in Written comes
-// after a part of the files.
-func applyRestore(ctx context.Context, l layout.Layout, dest, to string, items []item, stamp string) (outcome, error) {
-	var out outcome
+// after a part of the files. at, when set, is told each point at which the world can
+// have changed: a test changes it there.
+func applyRestore(ctx context.Context, l layout.Layout, dest, to string, items []item, stamp string, at func(point string)) (out outcome, err error) {
+	if at == nil {
+		at = func(string) {}
+	}
 	if to != "" {
 		if err := checkTo(l, dest, to); err != nil {
 			return out, err
@@ -395,20 +421,32 @@ func applyRestore(ctx context.Context, l layout.Layout, dest, to string, items [
 		return out, &changedError{changed}
 	}
 	temps := make([]string, 0, len(todo))
+	var made []string // the folders made for them
 	defer func() {
 		for _, t := range temps {
 			if t != "" {
 				_ = os.Remove(t)
 			}
 		}
+		for _, dir := range slices.Backward(made) {
+			if err != nil {
+				_ = os.Remove(dir) // it stays where something is in it
+			}
+		}
 	}()
 	for _, it := range todo {
-		tmp, err := stage(dest, it)
+		dirs, err := makeFolders(filepath.Dir(it.Target))
+		made = append(made, dirs...)
+		if err != nil {
+			return out, unwritable(it.Target, err)
+		}
+		tmp, err := stage(dest, it, stamp)
 		if err != nil {
 			return out, err
 		}
 		temps = append(temps, tmp)
 	}
+	at("staged")
 	for _, it := range todo { // staging took its time
 		if !it.asPlanned() {
 			changed = append(changed, it.Target)
@@ -418,21 +456,23 @@ func applyRestore(ctx context.Context, l layout.Layout, dest, to string, items [
 		return out, &changedError{changed}
 	}
 	for i, it := range todo {
+		at("next")
 		if !it.asPlanned() {
 			return out, &changedError{[]string{it.Target}}
 		}
 		kept := ""
-		if there := lookAt(it.Target); there != nil {
-			var err error
+		there := lookAt(it.Target)
+		if there != nil {
 			if kept, err = keepAside(it.Target, stamp, there.Kind); err != nil {
 				return out, unwritable(it.Target, err)
 			}
 		}
-		if err := os.Rename(temps[i], it.Target); err != nil {
+		at("kept")
+		if err := place(temps[i], it.Target, there == nil); err != nil {
 			if kept != "" {
 				putBack(kept, it.Target)
 			}
-			return out, unwritable(it.Target, err)
+			return out, err
 		}
 		if kept != "" {
 			out.Renamed = append(out.Renamed, renamed{From: it.Target, To: kept})
@@ -446,36 +486,73 @@ func applyRestore(ctx context.Context, l layout.Layout, dest, to string, items [
 // stampOf is what the names of the files kept by a restore begun at the time end with.
 func stampOf(at time.Time) string { return preRestore + at.UTC().Format(runDirLayout) }
 
+// place gives a staged copy its target. Where nothing was there, what has come there
+// since is not written over.
+func place(staged, target string, free bool) error {
+	if free {
+		err := os.Link(staged, target)
+		if err == nil {
+			_ = os.Remove(staged)
+			return nil
+		}
+		if errors.Is(err, fs.ErrExist) {
+			return &changedError{[]string{target}}
+		}
+		// The file system has no hard links.
+	}
+	if err := os.Rename(staged, target); err != nil {
+		return unwritable(target, err)
+	}
+	return nil
+}
+
+// makeFolders makes dir with those above it that are not there, and gives the ones
+// it made, the uppermost first.
+func makeFolders(dir string) (made []string, err error) {
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Stat(d); !errors.Is(err, fs.ErrNotExist) || d == filepath.Dir(d) {
+			break
+		}
+		made = append(made, d)
+	}
+	slices.Reverse(made)
+	return made, os.MkdirAll(dir, 0o700)
+}
+
 // standing looks at a restore that the end of the warden cut off: what of its files
-// is in place, and what it left behind is cleared away, the staged copies and a file
-// that was renamed and not yet replaced. Of those in place it says which files are
-// kept beside them.
+// was put in place, and which are kept beside them. What the restore left behind is
+// cleared away: its staged copies, and the second name of a file not yet replaced.
+// A file that was put in place can have been written on since; it counts too.
 func standing(items []item, stamp string) (out outcome) {
 	for _, it := range items {
 		dir, base := filepath.Split(it.Target)
 		ents, _ := os.ReadDir(dir)
 		for _, e := range ents {
-			if strings.HasPrefix(e.Name(), stagedPrefix(base)) && e.Type().IsRegular() {
+			if e.Type().IsRegular() && isStaged(e.Name(), base, stamp) {
 				_ = os.Remove(filepath.Join(dir, e.Name()))
 			}
 		}
-		kept := ""
+		now, err := os.Lstat(it.Target)
 		if stamp != "" && it.replaces() {
-			if _, err := os.Lstat(it.Target + stamp); err == nil {
-				kept = it.Target + stamp
-			}
-		}
-		if sameAs(it.Target, it) {
-			if it.Same {
-				out.Same = append(out.Same, it.Target)
+			kept := it.Target + stamp
+			if was, kerr := os.Lstat(kept); kerr == nil {
+				if err == nil && !os.SameFile(was, now) {
+					out.Written = append(out.Written, it.Target)
+					out.Renamed = append(out.Renamed, renamed{From: it.Target, To: kept})
+				} else {
+					putBack(kept, it.Target)
+				}
 				continue
 			}
-			out.Written = append(out.Written, it.Target)
-			if kept != "" {
-				out.Renamed = append(out.Renamed, renamed{From: it.Target, To: kept})
+		}
+		switch {
+		case err != nil:
+		case it.Same:
+			if sameAs(it.Target, it) {
+				out.Same = append(out.Same, it.Target)
 			}
-		} else if kept != "" {
-			putBack(kept, it.Target)
+		case !it.Exists || sameAs(it.Target, it):
+			out.Written = append(out.Written, it.Target)
 		}
 	}
 	return out
@@ -516,22 +593,33 @@ func hashOf(r io.Reader) (string, int64, error) {
 	return hex.EncodeToString(h.Sum(nil)), n, err
 }
 
-// stagedPrefix begins the name of a staged copy of the file base.
-func stagedPrefix(base string) string { return "." + base + ".restore-" }
+// stagedPrefix begins the names of the copies that the restore with this stamp stages:
+// no other file is named so, and a long name of the target does not count.
+func stagedPrefix(stamp string) string {
+	return ".nestbox-restore-" + strings.TrimPrefix(stamp, preRestore) + "-"
+}
+
+// isStaged says whether name is a copy that the restore staged for the file base. A
+// version before, which has no stamp, named it after the file, with digits at the end.
+func isStaged(name, base, stamp string) bool {
+	prefix := stagedPrefix(stamp)
+	if stamp == "" {
+		prefix = "." + base + ".restore-"
+	}
+	tail, ok := strings.CutPrefix(name, prefix)
+	return ok && tail != "" && strings.Trim(tail, "0123456789") == ""
+}
 
 // stage copies it into a temporary file beside its target, checked against
 // the manifest, with the manifest's time.
-func stage(dest string, it item) (string, error) {
+func stage(dest string, it item, stamp string) (string, error) {
 	dir := filepath.Dir(it.Target)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", unwritable(it.Target, err)
-	}
 	in, err := os.Open(copyPathOf(dest, it.Run, it.Rel))
 	if err != nil {
 		return "", &mismatchError{Rel: it.Rel, Run: it.Run}
 	}
 	defer in.Close()
-	tmp, err := os.CreateTemp(dir, stagedPrefix(filepath.Base(it.Target))+"*")
+	tmp, err := os.CreateTemp(dir, stagedPrefix(stamp)+"*")
 	if err != nil {
 		return "", unwritable(it.Target, err)
 	}

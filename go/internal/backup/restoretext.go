@@ -85,11 +85,14 @@ func (m *Module) restoreText(a RestoreContent, d restoreDetails) (what, sentence
 	}
 	lines = append(lines, labelled("Left out, in progress", d.Skipped)...)
 	lines = append(lines, labelled("Not considered, its manifest cannot be read", prefixed("run ", d.Unreadable))...)
-	missing := make([]string, len(d.Missing))
-	for i, p := range d.Missing {
-		missing[i] = m.home(p)
+	homes := func(paths []string) (out []string) {
+		for _, p := range paths {
+			out = append(out, m.home(p))
+		}
+		return out
 	}
-	return what, sentence + ".", append(lines, labelled("Not restored, no intact copy in the backups", missing)...)
+	lines = append(lines, labelled("Not restored, a newer backup has a file or a folder in its place", homes(d.Clash))...)
+	return what, sentence + ".", append(lines, labelled("Not restored, no intact copy in the backups", homes(d.Missing))...)
 }
 
 func prefixed(prefix string, texts []string) []string {
@@ -155,8 +158,11 @@ func (m *Module) restoredOutcome(r confirm.Record) string {
 	if len(d.Kept) > 0 {
 		text += " " + m.keptText(d)
 	}
-	if len(d.Left) > 0 {
-		text += " Left out, since in progress by then: " + strings.Join(d.Left, ", ") + "."
+	if left := append(slices.Clone(d.Skipped), d.Left...); len(left) > 0 {
+		text += " Left out, since in progress: " + m.named(left, namedMax) + "."
+	}
+	if n := len(d.Missing) + len(d.Clash); n > 0 {
+		text += " Not restored: " + m.named(append(slices.Clone(d.Missing), d.Clash...), namedMax) + "."
 	}
 	return text
 }
@@ -195,15 +201,27 @@ func (m *Module) restoreInstead(r confirm.Record) string {
 	switch {
 	case !ok || r.State != confirm.Applied || d.Stamp == "": // before it is applied, or by a version that did not tell
 		return ""
-	case len(d.Kept) > 0:
-		if len(d.Kept) == 1 {
-			return m.keptText(d) + " To have it back, rename it to its name without " + d.Stamp + "."
-		}
-		return m.keptText(d) + " They are " + m.named(d.Kept, namedMax) + ". To have one back, rename it to its name without " + d.Stamp + "."
-	case len(d.Written) > 0:
+	case len(d.Kept)+len(d.Written) == 0:
+		return ""
+	case len(d.Kept) == 0:
 		return "It replaced no file; to be without what it wrote, delete " + m.named(d.Written, namedMax) + "."
 	}
-	return ""
+	text := m.keptText(d)
+	if len(d.Kept) == 1 {
+		text += " To have it back, rename it to its name without " + d.Stamp + "."
+	} else {
+		text += " They are " + m.named(d.Kept, namedMax) + ". To have one back, rename it to its name without " + d.Stamp + "."
+	}
+	var added []string
+	for _, t := range d.Written {
+		if !slices.ContainsFunc(d.Kept, func(k string) bool { return strings.HasPrefix(k, t+d.Stamp) }) {
+			added = append(added, t)
+		}
+	}
+	if len(added) > 0 {
+		text += " Where no file was it wrote " + m.named(added, namedMax) + "; to be without them, delete them."
+	}
+	return text
 }
 
 // errorText is an error of a restore as a person reads it.
@@ -228,7 +246,7 @@ func whatToDo(err error) string {
 	case errors.As(err, &changed), errors.Is(err, errCutOff):
 		return askAgain
 	case errors.As(err, &bad), errors.Is(err, errNotPlanned):
-		return "Ask for the restore again; of a folder the other sessions can be restored one by one."
+		return "Ask for the restore again; where that fails too the copy is damaged and cannot be restored, but the other sessions of a folder can, one by one."
 	}
 	return "Put that right, then ask for the restore again."
 }

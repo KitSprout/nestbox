@@ -230,7 +230,7 @@ func TestARestoreRenamesTheFileInTheWayAndWritesTheBackedUpCopy(t *testing.T) {
 	if err != nil || len(p.Items) != 1 || !p.Items[0].Exists || p.Items[0].Same {
 		t.Fatalf("plan %+v %v", p, err)
 	}
-	out, err := applyRestore(context.Background(), l, d, "", p.Items, stampOf(t0))
+	out, err := applyRestore(context.Background(), l, d, "", p.Items, stampOf(t0), nil)
 	if err != nil || len(out.Written) != 1 || len(out.Renamed) != 1 {
 		t.Fatalf("outcome %+v %v", out, err)
 	}
@@ -252,7 +252,7 @@ func TestARestoreToAnotherPlaceLeavesTheOriginalFilesUnchanged(t *testing.T) {
 	if err != nil || len(p.Items) != 1 {
 		t.Fatalf("plan %+v %v", p, err)
 	}
-	if _, err := applyRestore(context.Background(), l, d, to, p.Items, stampOf(t0)); err != nil {
+	if _, err := applyRestore(context.Background(), l, d, to, p.Items, stampOf(t0), nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(tr); string(b) != "newer\n" {
@@ -293,7 +293,7 @@ func TestARestoreWithADamagedCopyWritesNothing(t *testing.T) {
 	put(t, copyPathOf(d, p.Items[0].Run, p.Items[0].Rel), "tampered\n")
 	put(t, tr, "current\n")
 	var me *mismatchError
-	if _, err := applyRestore(context.Background(), l, d, "", p.Items, stampOf(t0)); !errors.As(err, &me) {
+	if _, err := applyRestore(context.Background(), l, d, "", p.Items, stampOf(t0), nil); !errors.As(err, &me) {
 		t.Fatalf("error %v", err)
 	}
 	if b, _ := os.ReadFile(tr); string(b) != "current\n" {
@@ -356,4 +356,85 @@ func stateLines(r StateReply, home string) string {
 	var b strings.Builder
 	textfmt.New(&b, textfmt.Plain, 0).Fields(stateRows(r, home))
 	return b.String()
+}
+
+// A restore cut off once a file has its second name, and one cut off where the file
+// was renamed, leave it as it was.
+func TestWhatWasNotYetReplacedIsAsBeforeAfterACut(t *testing.T) {
+	for name, keep := range map[string]func(from, to string) error{"both names": os.Link, "renamed": os.Rename} {
+		l := testLayout(t)
+		d, tr, sel := backedUp(t, l)
+		put(t, tr, "newer\n")
+		p, err := makePlan(l, d, []string{"box"}, sel, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := keep(tr, tr+stampOf(t0)); err != nil {
+			t.Fatal(err)
+		}
+		out := standing(p.Items, stampOf(t0))
+		b, _ := os.ReadFile(tr)
+		if _, err := os.Lstat(tr + stampOf(t0)); err == nil || string(b) != "newer\n" || len(out.Written)+len(out.Renamed) > 0 {
+			t.Errorf("%s: %q, %+v", name, b, out)
+		}
+	}
+}
+
+// A file is known again by its size and its time, each.
+func TestAFileOfAnotherSizeOrTimeIsAnotherOne(t *testing.T) {
+	l := testLayout(t)
+	d, tr, sel := backedUp(t, l)
+	put(t, tr, "newer\n")
+	at := t0.Add(-time.Hour)
+	set := func(text string, at time.Time) {
+		put(t, tr, text)
+		if err := os.Chtimes(tr, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("newer\n", at)
+	p, err := makePlan(l, d, []string{"box"}, sel, "")
+	if err != nil || !p.Items[0].asPlanned() {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if set("newest\n", at); p.Items[0].asPlanned() {
+		t.Error("another size")
+	}
+	if set("NEWER\n", at.Add(time.Second)); p.Items[0].asPlanned() {
+		t.Error("another time")
+	}
+}
+
+// Folders made for files that are then not written go again; others stay.
+func TestARestoreThatFailsLeavesNoFolders(t *testing.T) {
+	l := testLayout(t)
+	d, tr, sel := backedUp(t, l)
+	if err := os.RemoveAll(filepath.Join(l.ConfigDir, "projects")); err != nil {
+		t.Fatal(err)
+	}
+	p, err := makePlan(l, d, []string{"box"}, sel, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := applyRestore(context.Background(), l, d, "", p.Items, stampOf(t0), func(point string) {
+		if point == "staged" {
+			_ = os.Mkdir(tr, 0o700)
+		}
+	}); err == nil {
+		t.Fatal("it was written")
+	}
+	_ = os.Remove(tr)
+	if _, err := os.Lstat(filepath.Dir(tr)); err != nil {
+		t.Error("a folder with something of another's in it was removed")
+	}
+	_ = os.RemoveAll(filepath.Join(l.ConfigDir, "projects"))
+	put(t, filepath.Join(l.Home, "file"), "x")
+	below := p.Items[0]
+	below.Target = filepath.Join(l.Home, "file", "c1.jsonl")
+	if _, err := applyRestore(context.Background(), l, d, "", append(p.Items, below), stampOf(t0), nil); err == nil {
+		t.Fatal("it was written")
+	}
+	if _, err := os.Lstat(filepath.Join(l.ConfigDir, "projects")); err == nil {
+		t.Error("the folders stay")
+	}
 }

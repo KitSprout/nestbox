@@ -46,6 +46,7 @@ type restoreDetails struct {
 	Skipped     []string `json:"skipped,omitempty"` // sessions in progress left out of a folder's restore
 	Unreadable  []string `json:"unreadable,omitempty"`
 	Missing     []string `json:"missing,omitempty"`
+	Clash       []string `json:"clash,omitempty"` // files whose place a newer backup has another use for
 
 	Stamp   string   `json:"stamp,omitempty"`   // what the names of the files kept end with, once it began
 	Left    []string `json:"left,omitempty"`    // sessions in progress by then, left out too
@@ -239,7 +240,7 @@ func (m *Module) prepareRestore(r change.PlanRequest, done func(any, error)) {
 			done(nil, refuse("Nothing can be restored: "+m.errorText(err)))
 			return
 		}
-		d := restoreDetails{What: sub.what, Destination: dest, Items: p.Items, Unreadable: p.Unreadable, Missing: p.Missing}
+		d := restoreDetails{What: sub.what, Destination: dest, Items: p.Items, Unreadable: p.Unreadable, Missing: p.Missing, Clash: p.Clash}
 		if sub.row != nil {
 			d.Session = sub.row.ID
 		}
@@ -361,7 +362,8 @@ type applyIn struct {
 	lay  layout.Layout
 	d    restoreDetails
 	to   string
-	plan planIn // the request planned again: every item must be one of its files
+	at   func(string) // of applyRestore
+	plan planIn       // the request planned again: every item must be one of its files
 }
 
 // applyOut is what it returns. An error is in it, since what was written before it
@@ -402,6 +404,14 @@ func (m *Module) applyRestore(a *change.Applying) {
 		m.cutOff(a, d)
 		return
 	}
+	if m.c.Facts().JobsWait() { // the end of this warden would cut it off
+		a.Fail(errors.New("it waits for the switch of nestbox's version under way"))
+		return
+	}
+	by := change.Caller{}
+	if strings.Contains(a.Change.AskedBy, " of session ") {
+		by.Class = decl.ToolProcess
+	}
 	unchanged := func(why string) { a.Refuse(errors.New(why)) }
 	if d.Destination != m.destination() {
 		unchanged("the backup destination was changed since; nothing was restored. " + askAgain)
@@ -426,10 +436,10 @@ func (m *Module) applyRestore(a *change.Applying) {
 		d.Items, d.Left = m.withoutActive(d.Items, rows)
 		switch {
 		case len(d.Left) > 0 && rc.Folder == "":
-			unchanged(activeText(d.What, toOption(change.Caller{})))
+			unchanged(activeText(d.What, toOption(by)))
 			return
 		case len(d.Items) == 0:
-			unchanged("its files all belong to sessions in progress now; nothing was restored. Add --to <path> to restore them elsewhere.")
+			unchanged("its files all belong to sessions in progress now; nothing was restored. " + confirm.Capital(toOption(by)) + " to restore them elsewhere.")
 			return
 		}
 	}
@@ -438,7 +448,7 @@ func (m *Module) applyRestore(a *change.Applying) {
 	a.Step(stepStarted)
 	m.restores(true)
 	pin := planIn{lay: m.c.Layout(), dest: d.Destination, names: in.opts.Names, sub: sub, to: rc.To}
-	core.Go(m.c, "backup.restore", 0, applyIn{lay: m.c.Layout(), d: d, to: rc.To, plan: pin},
+	core.Go(m.c, "backup.restore", 0, applyIn{lay: m.c.Layout(), d: d, to: rc.To, plan: pin, at: m.atRestore},
 		func(ctx context.Context, in applyIn) (applyOut, error) {
 			p, err := doPlan(ctx, in.plan)
 			if err == nil {
@@ -447,7 +457,7 @@ func (m *Module) applyRestore(a *change.Applying) {
 			if err != nil {
 				return applyOut{err: err}, nil
 			}
-			out, err := applyRestore(ctx, in.lay, in.d.Destination, in.to, in.d.Items, in.d.Stamp)
+			out, err := applyRestore(ctx, in.lay, in.d.Destination, in.to, in.d.Items, in.d.Stamp, in.at)
 			return applyOut{out, err}, nil
 		},
 		func(out applyOut, err error) {
@@ -497,6 +507,13 @@ func (m *Module) cutOff(a *change.Applying, d restoreDetails) {
 		return standing(d.Items, d.Stamp), nil
 	}, func(out outcome, err error) {
 		m.restores(false)
+		if d.Stamp == "" && len(out.Written)+len(out.Same) < len(d.Items) {
+			// A version before did not record what it kept, nor what it had written.
+			const stay = "the files that were written stay, and those that were replaced, with " + preRestore + "<time> added to their names"
+			a.Step(stay)
+			a.Refuse(errors.New(errCutOff.Error() + "; " + stay + ". Ask for the restore again for the rest."))
+			return
+		}
 		if err == nil && len(out.Written)+len(out.Same) < len(d.Items) {
 			err = errCutOff
 		}

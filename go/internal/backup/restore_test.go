@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
 	"nestbox/internal/textfmt"
 )
 
@@ -33,9 +35,9 @@ type restoring struct {
 	dest        string
 }
 
-func newRestoring(t *testing.T, n int) *restoring {
+func newRestoring(t *testing.T, n int, opts ...backup.Option) *restoring {
 	t.Helper()
-	w, h := newWorld(t)
+	w, h := newWorld(t, opts...)
 	r := &restoring{t: t, w: w, h: h, dest: dest(t, h)}
 	web := filepath.Join(h.Layout.Home, "web")
 	must(t, os.MkdirAll(web, 0o700))
@@ -417,7 +419,7 @@ func TestTheFilesOfASessionInProgressAreLeftOut(t *testing.T) {
 	r.state("w0", false)
 	r.state("w1", true)
 	st := r.confirmed(p.ID)
-	if st.State != "applied" || !strings.HasSuffix(st.Outcome, " Left out, since in progress by then: session box/web/2 (1 file).") {
+	if st.State != "applied" || !strings.HasSuffix(st.Outcome, " Left out, since in progress: session box/web/1 (1 file) and session box/web/2 (1 file).") {
 		t.Errorf("%s: %s %s", st.State, st.Outcome, st.Reason)
 	}
 	for i, want := range []string{"newer\n", "newer\n", "old\n"} {
@@ -541,10 +543,13 @@ func TestARestoreThatWasCutOffSaysWhatStands(t *testing.T) {
 			}))
 			for i := 3 - c.undone; i < 3; i++ {
 				must(t, os.Rename(r.transcripts[i]+stamp, r.transcripts[i]))
-				write(t, filepath.Join(filepath.Dir(r.transcripts[i]), "."+filepath.Base(r.transcripts[i])+".restore-123"), "ol")
+				write(t, filepath.Join(filepath.Dir(r.transcripts[i]), ".nestbox-restore-"+strings.TrimPrefix(stamp, ".pre-restore-")+"-"+strconv.Itoa(i)), "ol")
 			}
+			mine := filepath.Join(filepath.Dir(r.memory), ".MEMORY.md.restore-notes")
+			write(t, mine, "mine\n")
 			r.h.Restart()
 			r.h.Settle()
+			r.holds(mine, "mine\n")
 			st := r.stateOf(p.ID)
 			want := strings.NewReplacer("STAMP", stamp, "T1", r.home(r.transcripts[1]), "T2", r.home(r.transcripts[2])).Replace(c.reason)
 			if st.State != c.state || st.Reason != want {
@@ -557,5 +562,199 @@ func TestARestoreThatWasCutOffSaysWhatStands(t *testing.T) {
 				r.holds(tr, map[bool]string{true: "old\n", false: "newer\n"}[i < 3-c.undone])
 			}
 		})
+	}
+}
+
+// A file that is written on after the restore put it in place, before the next warden
+// looks, was replaced all the same.
+func TestACutOffRestoreCountsAFileThatWentOnSince(t *testing.T) {
+	r := newRestoring(t, 2)
+	for _, tr := range r.transcripts {
+		write(t, tr, "newer\n")
+	}
+	p := r.proposed(r.inEntry(backup.RestoreContent{Folder: "web"}))
+	r.confirmed(p.ID)
+	kept := r.beside()
+	stamp := kept[0][strings.Index(kept[0], ".pre-restore-"):]
+	r.cutOff(p.ID, nil)
+	must(t, os.Rename(r.transcripts[1]+stamp, r.transcripts[1]))
+	write(t, r.transcripts[0], "old\nand on\n")
+	r.h.Restart()
+	r.h.Settle()
+	st := r.stateOf(p.ID)
+	if want := "nestbox was stopped while it restored; 2 of 3 files are in place, what they replaced is kept with " + stamp +
+		" added to its name. Not restored: " + r.home(r.transcripts[1]) + ". Ask for the restore again for the rest."; st.Reason != want {
+		t.Errorf("%s\nwant\n%s", st.Reason, want)
+	}
+	r.holds(r.transcripts[0]+stamp, "newer\n")
+}
+
+// Of a restore that 0.4.1 began nobody knows which files it kept.
+func TestACutOffRestoreOfAVersionBeforeSaysThatWhatItReplacedStays(t *testing.T) {
+	r := newRestoring(t, 2)
+	write(t, r.transcripts[0], "newer\n")
+	p := r.proposed(r.inEntry(backup.RestoreContent{Folder: "web"}))
+	r.confirmed(p.ID)
+	r.cutOff(p.ID, []string{"stamp", "written", "kept"})
+	must(t, os.Remove(r.transcripts[0]))
+	write(t, filepath.Join(filepath.Dir(r.transcripts[0]), ".w0.jsonl.restore-123"), "ol")
+	r.h.Restart()
+	r.h.Settle()
+	st := r.stateOf(p.ID)
+	if st.State != "failed" || st.Reason != "nestbox was stopped while it restored; the files that were written stay, and those that were replaced, "+
+		"with .pre-restore-<time> added to their names. Ask for the restore again for the rest." {
+		t.Errorf("%s: %s", st.State, st.Reason)
+	}
+	if left := r.beside(); len(left) != 1 || !strings.Contains(left[0], ".pre-restore-") {
+		t.Errorf("beside: %v", left)
+	}
+}
+
+// cutOff makes of an applied restore one that a warden began and did not end, without
+// these of its details.
+func (r *restoring) cutOff(id string, without []string) {
+	must(r.t, r.w.c.Tx(func(tx *store.Tx) error {
+		rec, err := confirm.Get(tx.Tx, id)
+		if err != nil {
+			return err
+		}
+		rec.State, rec.Progress, rec.AppliedAt = confirm.Applying, "started", time.Time{}
+		var d map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(rec.Details), &d); err != nil {
+			return err
+		}
+		for _, name := range without {
+			delete(d, name)
+		}
+		b, _ := json.Marshal(d)
+		rec.Details = string(b)
+		return confirm.Save(tx.Tx, rec)
+	}))
+}
+
+// A restore holds a restart back while it writes, and does not begin while a switch of
+// versions is under way, whose end would cut it off.
+func TestARestoreIsNotCutOffByARestart(t *testing.T) {
+	r := newRestoring(t, 1)
+	write(t, r.transcripts[0], "newer\n")
+	p := r.proposed(r.inEntry(backup.RestoreContent{Session: "w0"}))
+	j := &switchlog.Journal{ID: "sw-1", Caller: switchlog.CallerUpdate, Kind: switchlog.KindRolling, From: "1.0.0", To: "1.1.0", Driver: &switchlog.Driver{PID: 1}}
+	j.Begin(switchlog.StageKeeper, r.h.Clock.Now())
+	r.h.SwitchGoesTo(j)
+	if !r.w.c.Facts().JobsWait() {
+		t.Fatal("no switch is under way")
+	}
+	if st := r.confirmed(p.ID); st.State != "applying" || !strings.Contains(st.Reason, "waits for the switch") {
+		t.Errorf("%s: %s", st.State, st.Reason)
+	}
+	r.holds(r.transcripts[0], "newer\n")
+	j.End(switchlog.OutcomeDone, "", "", r.h.Clock.Now())
+	r.h.SwitchGoesTo(j)
+	r.w.blocks = nil
+	r.h.Advance(time.Minute)
+	if st := r.stateOf(p.ID); st.State != "applied" || !slices.Equal(r.w.blocks, []bool{true, false}) {
+		t.Errorf("%s: %s; held back %v", st.State, st.Reason, r.w.blocks)
+	}
+}
+
+func TestARestoreToADestinationThatWasChangedSinceChangesNothing(t *testing.T) {
+	r := newRestoring(t, 1)
+	write(t, r.transcripts[0], "newer\n")
+	p := r.proposed(r.inEntry(backup.RestoreContent{Session: "w0"}))
+	other := filepath.Join(r.h.Layout.Home, "other")
+	must(t, os.Rename(r.dest, other))
+	must(t, os.Symlink(other, r.dest))
+	r.w.settings(r.h, "[backup]\ndestination = \""+other+"\"\n", "")
+	if st := r.confirmed(p.ID); st.State != "failed" || !strings.HasPrefix(st.Reason, "the backup destination was changed since; nothing was restored.") {
+		t.Errorf("%s: %s", st.State, st.Reason)
+	}
+	r.holds(r.transcripts[0], "newer\n")
+}
+
+// What changes while the copies are made, or while others are put in place, is not
+// written over either.
+func TestARestoreLooksAgainBeforeItWrites(t *testing.T) {
+	for name, c := range map[string]struct {
+		point  string
+		time   int // the how manieth of that name
+		change int // which transcript changes then
+		then   []string
+		reason string
+	}{
+		"one that is replaced, while the copies are made":  {"staged", 1, 1, []string{"newer\n", "newest\n", ""}, "; nothing was changed."},
+		"one that was not there, while the others are put": {"next", 3, 2, []string{"old\n", "old\n", "newest\n"}, "; 3 of 4 files are in place"},
+		"one that was not there, in the last moment":       {"kept", 3, 2, []string{"old\n", "old\n", "newest\n"}, "; 3 of 4 files are in place"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var r *restoring
+			times := 0
+			r = newRestoring(t, 3, backup.WithAtRestore(func(point string) {
+				if point == c.point {
+					if times++; times == c.time {
+						_ = os.WriteFile(r.transcripts[c.change], []byte("newest\n"), 0o600)
+					}
+				}
+			}))
+			write(t, r.transcripts[0], "newer\n")
+			write(t, r.transcripts[1], "newer\n")
+			must(t, os.Remove(r.transcripts[2]))
+			st := r.confirmed(r.proposed(r.inEntry(backup.RestoreContent{Folder: "web"})).ID)
+			if st.State != "failed" || !strings.HasPrefix(st.Reason, r.home(r.transcripts[c.change])+" is not as it was when this restore was stated"+c.reason) {
+				t.Errorf("%s: %s", st.State, st.Reason)
+			}
+			for i, want := range c.then {
+				r.holds(r.transcripts[i], want)
+			}
+		})
+	}
+}
+
+// At no moment is there no file at a place that had one.
+func TestAReplacedFileIsAlwaysThere(t *testing.T) {
+	var r *restoring
+	gone := 0
+	r = newRestoring(t, 1, backup.WithAtRestore(func(string) {
+		if _, err := os.Stat(r.transcripts[0]); err != nil {
+			gone++
+		}
+	}))
+	write(t, r.transcripts[0], "newer\n")
+	if st := r.confirmed(r.proposed(r.inEntry(backup.RestoreContent{Session: "w0"})).ID); st.State != "applied" || gone > 0 {
+		t.Errorf("%s: %s; gone %d times", st.State, st.Reason, gone)
+	}
+}
+
+// A path that is a file in one backup and a folder in another is restored as the
+// newer one has it, and the other is named.
+func TestTheNewerBackupDecidesWhatAPathIs(t *testing.T) {
+	r := newRestoring(t, 1)
+	topics := filepath.Join(filepath.Dir(r.memory), "topics")
+	write(t, topics, "a file\n")
+	r.h.Call(coretest.Terminal(), true, backup.OpBackupNow, nil)
+	r.h.Advance(time.Minute)
+	must(t, os.Remove(topics))
+	write(t, filepath.Join(topics, "a.md"), "in a folder\n")
+	r.h.Call(coretest.Terminal(), true, backup.OpBackupNow, nil)
+	must(t, os.RemoveAll(filepath.Dir(r.memory)))
+	p := r.proposed(r.inEntry(backup.RestoreContent{Folder: "web"}))
+	if !strings.Contains(p.Statement, "\nNot restored, a newer backup has a file or a folder in its place: "+r.home(topics)) {
+		t.Errorf("the statement:\n%s", p.Statement)
+	}
+	if st := r.confirmed(p.ID); st.State != "applied" || !strings.HasSuffix(st.Outcome, " Not restored: "+r.home(topics)+".") {
+		t.Errorf("%s: %s %s", st.State, st.Outcome, st.Reason)
+	}
+	r.holds(filepath.Join(topics, "a.md"), "in a folder\n")
+}
+
+func TestUndoingARestoreNamesWhatItAddedToo(t *testing.T) {
+	r := newRestoring(t, 2)
+	write(t, r.transcripts[0], "newer\n")
+	must(t, os.Remove(r.transcripts[1]))
+	p := r.proposed(r.inEntry(backup.RestoreContent{Folder: "web"}))
+	r.confirmed(p.ID)
+	e := failure(t, r.h.Call(coretest.Terminal(), true, change.KindRevert, change.RevertContent{ID: p.ID}))
+	if !strings.Contains(e.Message, "The file it replaced is kept as ") ||
+		!strings.HasSuffix(e.Message, " Where no file was it wrote "+r.home(r.transcripts[1])+"; to be without them, delete them.") {
+		t.Errorf("%s", e.Message)
 	}
 }

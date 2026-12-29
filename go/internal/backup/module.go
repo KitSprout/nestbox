@@ -74,6 +74,7 @@ type Module struct {
 	// run in the sweep's retention worker.
 	afterRead    func(path string, attempt int)
 	beforeRetain func()
+	atRestore    func(point string) // a test hook of applyRestore, run in its worker
 }
 
 // New returns the module.
