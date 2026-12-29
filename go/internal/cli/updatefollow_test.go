@@ -684,22 +684,25 @@ func TestUpdateRunFollowsClaudeCodeToItsEnd(t *testing.T) {
 		"by itself":  {byItself, "", upToDate, "", "up_to_date"},
 		"one before": {of("sw-0", "done", "", "", "canary"), "", upToDate, "", "up_to_date"},
 	} {
-		o := runOf{alone: true, steps: []func() (api.Response, error){is(`{"seq":2,"state":"none","claude_stuck":"` + c.stuck + `"}`)}, before: func(l layout.Layout) {
-			writes(t, map[int]*switchlog.Journal{1: of("sw-0", "done", "", "", "canary")})(l, 1)
-		}, journal: writes(t, map[int]*switchlog.Journal{1: c.journal})}
-		res, _ := o.run(t)
-		want, code := "", 0
-		if c.err != "" {
-			want, code = "error: "+c.err+"\n", 1
-		}
-		if res.code != code || !strings.EqualFold(res.err, want) || res.out != said+"nestbox 0.4.1 is up to date.\n"+c.out {
-			t.Errorf("%s: %+v", name, res)
-		}
-		o.args = []string{"--json"}
-		res, _ = o.run(t)
-		if u := answerOf(t, res); res.code != code || u.Outcome != "up_to_date" || u.ClaudeCode.Outcome != c.outcome || u.ClaudeCode.From != from {
-			t.Errorf("%s, as JSON: %+v", name, u)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := runOf{alone: true, steps: []func() (api.Response, error){is(`{"seq":2,"state":"none","claude_stuck":"` + c.stuck + `"}`)}, before: func(l layout.Layout) {
+				writes(t, map[int]*switchlog.Journal{1: of("sw-0", "done", "", "", "canary")})(l, 1)
+			}, journal: writes(t, map[int]*switchlog.Journal{1: c.journal})}
+			res, _ := o.run(t)
+			want, code := "", 0
+			if c.err != "" {
+				want, code = "error: "+c.err+"\n", 1
+			}
+			if res.code != code || !strings.EqualFold(res.err, want) || res.out != said+"nestbox 0.4.1 is up to date.\n"+c.out {
+				t.Errorf("%s: %+v", name, res)
+			}
+			o.args = []string{"--json"}
+			res, _ = o.run(t)
+			if u := answerOf(t, res); res.code != code || u.Outcome != "up_to_date" || u.ClaudeCode.Outcome != c.outcome || u.ClaudeCode.From != from {
+				t.Errorf("%s, as JSON: %+v", name, u)
+			}
+		})
 	}
 }
 

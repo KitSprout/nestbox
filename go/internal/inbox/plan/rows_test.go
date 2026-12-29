@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -406,22 +407,35 @@ func TestItemsGoToTheirExtensionsInOrder(t *testing.T) {
 // after it was put off, broken off or not confirmed; no session has two lines
 // on their way.
 func TestNoMessageComesInTwiceWhateverHappens(t *testing.T) {
-	given, asked := 0, 0
-	for seed := range 200 {
-		h := newHost(t, rand.New(rand.NewSource(int64(seed))))
-		for range 120 {
-			h.step()
-			if t.Failed() {
-				t.Fatalf("seed %d: %s", seed, strings.Join(h.log, "\n  "))
-			}
+	t.Parallel()
+	var given, asked atomic.Int64
+	t.Run("seeds", func(t *testing.T) {
+		const groups = 8
+		for g := range groups {
+			t.Run(fmt.Sprint(g), func(t *testing.T) {
+				t.Parallel()
+				for seed := g; seed < 200; seed += groups {
+					comesInOnce(t, seed, &given, &asked)
+				}
+			})
 		}
-		given += h.given
-		asked += h.asked
+	})
+	t.Logf("%d messages came in, %d questions were shown", given.Load(), asked.Load())
+	if given.Load() < 1000 || asked.Load() < 80 {
+		t.Errorf("only %d messages came in and %d questions were shown", given.Load(), asked.Load())
 	}
-	t.Logf("%d messages came in, %d questions were shown", given, asked)
-	if given < 1000 || asked < 80 {
-		t.Errorf("only %d messages came in and %d questions were shown", given, asked)
+}
+
+func comesInOnce(t *testing.T, seed int, given, asked *atomic.Int64) {
+	h := newHost(t, rand.New(rand.NewSource(int64(seed))))
+	for range 120 {
+		h.step()
+		if t.Failed() {
+			t.Fatalf("seed %d: %s", seed, strings.Join(h.log, "\n  "))
+		}
 	}
+	given.Add(int64(h.given))
+	asked.Add(int64(h.asked))
 }
 
 type host struct {

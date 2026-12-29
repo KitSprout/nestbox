@@ -252,9 +252,15 @@ func TestAKeyOfEveryFolderIsConvertedInEachEntry(t *testing.T) {
 // same settings afterwards, and keeps its comments.
 func TestAnyFileConvertsWithItsValuesAndComments(t *testing.T) {
 	t.Parallel()
-	r := rand.New(rand.NewPCG(1, 2))
+	for part := range uint64(4) {
+		t.Run(fmt.Sprint("part ", part), func(t *testing.T) { t.Parallel(); convertsAnyFile(t, part, 750) })
+	}
+}
+
+func convertsAnyFile(t *testing.T, seed uint64, many int) {
+	r := rand.New(rand.NewPCG(1, seed))
 	pick := func(of ...string) string { return of[r.IntN(len(of))] }
-	for n := range 3000 {
+	for n := range many {
 		var b strings.Builder
 		comments := 0
 		comment := func() string {
