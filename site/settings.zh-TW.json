@@ -232,8 +232,8 @@
     "to": "Nestbox 一律不寫入的 Claude Code 設定；手動編輯 Claude Code 的檔案不受影響。"
   },
   "blacklist.settings/details/1": {
-    "en": "Write a key as `nestbox settings claude-set` takes it, such as `permissions.defaultMode`; it also covers the keys under it. A change of such a key is refused, whoever asks for it.",
-    "to": "設定名稱的寫法與 `nestbox settings claude-set` 相同，例如 `permissions.defaultMode`；也包含它底下的所有設定。不論由誰提出，更改這些設定都會被拒絕。"
+    "en": "Write a key as `nestbox settings set --claude` takes it, such as `permissions.defaultMode`; it also covers the keys under it. A change of such a key is refused, whoever asks for it.",
+    "to": "設定名稱的寫法與 `nestbox settings set --claude` 相同，例如 `permissions.defaultMode`；也包含它底下的所有設定。不論由誰提出，更改這些設定都會被拒絕。"
   },
   "blacklist.settings/examples/1": {
     "en": "Keep nestbox from ever writing the default permission mode.",
@@ -244,8 +244,8 @@
     "to": "Nestbox 一律不傳給服務的啟動選項。"
   },
   "blacklist.flags/details/1": {
-    "en": "An option named here is refused in `folder.service.extra_flags` and `entry.service.extra_flags`, and left out at each service's next start; no restart is arranged. The change is refused while one of those two keys uses the option.",
-    "to": "列在這裡的選項，不能寫入 `folder.service.extra_flags` 與 `entry.service.extra_flags`，服務下次啟動時也不會帶入；Nestbox 不會為此安排重啟。這兩項設定正在使用某個選項時，不能把它列在這裡。"
+    "en": "An option named here is refused in `folder.service.extra_flags` and `entry.service.extra_flags`. One that a hand edit put there all the same is left out of the service's start, and a change of this list that has the service start otherwise restarts it when it is idle. The change is refused while one of those two keys uses the option.",
+    "to": "列在這裡的選項，不能寫入 `folder.service.extra_flags` 與 `entry.service.extra_flags`。以手動編輯寫入的，服務啟動時不會帶入；更動這份清單而使服務的啟動方式改變時，該服務會在閒置時重啟。這兩項設定正在使用某個選項時，不能把它列在這裡。"
   },
   "blacklist.flags/examples/1": {
     "en": "Never pass this option to a service.",
@@ -1192,8 +1192,8 @@
     "to": "讓一個對話每小時最多讀取六次。"
   },
   "Claude Code/about": {
-    "en": "nestbox leaves these in Claude Code's own files, where they also count for the sessions you start by hand. `nestbox settings claude-set` writes one after showing you the file and what changes in it; editing the file by hand does the same. `--user` writes your user settings, `--folder` a folder's local ones.",
-    "to": "Nestbox 把這些設定留在 Claude Code 自己的檔案裡，你自己啟動的對話也會套用。`nestbox settings claude-set` 會先顯示檔案與要改的內容再寫入，和手動編輯檔案的結果相同。`--user` 寫入你的使用者設定，`--folder` 寫入資料夾的本機設定。"
+    "en": "nestbox leaves these in Claude Code's own files, where they also count for the sessions you start by hand. `nestbox settings set --claude` writes one after showing you the file and what changes in it; editing the file by hand does the same. `user` names your user settings, `local` with `--folder` a folder's local ones.",
+    "to": "Nestbox 把這些設定留在 Claude Code 自己的檔案裡，你自己啟動的對話也會套用。`nestbox settings set --claude` 會先顯示檔案與要改的內容再寫入，和手動編輯檔案的結果相同。`user` 指你的使用者設定，`local` 搭配 `--folder` 指資料夾的本機設定。"
   },
   "model/doc": {
     "en": "The model new sessions start with: a short name such as `sonnet` or a full model name. You can still switch in a session.",

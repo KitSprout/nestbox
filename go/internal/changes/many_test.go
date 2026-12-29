@@ -50,7 +50,9 @@ func five() edits {
 // carriedOut confirms a change and gives its state once its files are written.
 func (w *world) carriedOut(p change.Proposed) change.StateReply {
 	w.T.Helper()
-	w.confirmByCode(p)
+	if p.NeedsConfirm {
+		w.confirmByCode(p)
+	}
 	w.Settle()
 	var st change.StateReply
 	w.Decode(w.Call(coretest.Terminal(), true, coredecl.OpStatus, change.IDArgs{ID: p.ID}), &st)
@@ -122,7 +124,7 @@ func TestAChangedDefaultRestartsOnlyTheServicesWithoutAValueOfTheirOwn(t *testin
 		own                  string // the folder that is given a value of its own first
 		value, when, outcome string
 	}{
-		{"", "worktree", "restarts every service when idle", " entry and web restart when they are idle."},
+		{"", "worktree", "restarts entry and web when idle", " entry and web restart when they are idle."},
 		{"web", "same-dir", "restarts entry when idle", " entry restarts when it is idle."},
 		{core.EntryFolder, "worktree", "now", ""},
 	} {
@@ -157,7 +159,7 @@ func TestAChangedDefaultDoesNotSayThatADisabledFolderRestarts(t *testing.T) {
 	if !r.OK {
 		t.Fatalf("%+v", r.Error)
 	}
-	if len(p.Rows) != 1 || p.Rows[0].When != "restarts every service when idle" {
+	if len(p.Rows) != 1 || p.Rows[0].When != "restarts entry when idle" {
 		t.Errorf("rows %+v", p.Rows)
 	}
 	if st := w.carriedOut(p.Proposed); st.Outcome != "defaults.spawn is worktree. entry restarts when it is idle." {

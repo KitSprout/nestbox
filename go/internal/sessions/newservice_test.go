@@ -175,12 +175,13 @@ func TestTheSpoolWaitsUntilANewVersionOnConvertedDataHasPassed(t *testing.T) {
 	}
 }
 
-// A session the user opens by hand in a listed folder, under no service
-// the keeper started, is still recorded as one opened by hand when its hook
-// comes over the socket.
-func TestAHookOfASessionOpenedByHandOverTheSocketIsStillRecordedAsManual(t *testing.T) {
+// A session the user opened by hand in a listed folder while its plugin had
+// hooks, under no service the keeper started, stays one opened by hand when its
+// hook comes over the socket.
+func TestAHookOfASessionOpenedByHandOverTheSocketIsTakenForNoServicesSession(t *testing.T) {
 	t.Parallel()
 	w := socketWorld(t)
+	w.withHooks("local-7", "web")
 	w.hookUnder(610, 1, "", "SessionStart")
 	payload := json.RawMessage(`{"session_id":"local-7","cwd":"/srv/web","hook_event_name":"SessionStart","source":"startup"}`)
 	if r := w.socketSignal(coredecl.SignalArgs{Event: "SessionStart", ID: "sig-hand", Payload: payload}); !r.OK {
@@ -188,11 +189,9 @@ func TestAHookOfASessionOpenedByHandOverTheSocketIsStillRecordedAsManual(t *test
 	}
 	var got []entry
 	for _, e := range w.list(true) {
-		if e.ID == "local-7" {
-			got = append(got, e)
-		}
+		got = append(got, e)
 	}
-	if len(got) != 1 || got[0].Kind != "by_hand" || got[0].Folder != "web" {
+	if len(got) != 1 || got[0].ID != "local-7" || got[0].Kind != "by_hand" || got[0].Folder != "web" || got[0].LastSignalAt.IsZero() {
 		t.Fatalf("listed: %+v", got)
 	}
 }

@@ -36,7 +36,7 @@ var defaultContributors = []contributor{
 	{"ImpactPart", "impact part", "what disabling or removing a folder interrupts"},
 	{"SettingPart", "setting part", "what a changed setting means now"},
 	{"SessionReader", "reader", "the recorded sessions"},
-	{"HandPlacer", "reader", "the folder and the id of a session opened by hand"},
+	{"HandReader", "reader", "the recorded id of a session opened by hand"},
 	{"TalkReader", "reader", "a folder's sessions as conversations with the user"},
 	{"FolderReader", "reader", "the folders' short names and paths, and the names the host has had"},
 	{"OnlineReader", "reader", "the folders that were online when an earlier warden recorded them"},

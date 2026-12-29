@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/sessions"
+	"nestbox/internal/store"
 )
 
 // query asks the list or the search as a terminal command does.
@@ -287,10 +288,28 @@ func TestTheListToolSearchesWithAFilterAloneAsTheCommandDoes(t *testing.T) {
 	}
 }
 
-// handSignals sends signals as a session opened by hand does.
+// withHooks records the session id, opened by hand in folder while the plugin of
+// such sessions had hooks, as the version of then left it.
+func (w *world) withHooks(id, folder string) {
+	w.t.Helper()
+	if err := w.c.Tx(func(tx *store.Tx) error {
+		_, err := tx.Exec(`INSERT OR IGNORE INTO sessions (id, local_id, folder, kind, state, activity, track, created, updated)
+			VALUES (?, ?, ?, 'by_hand', 'active', 'idle', '{"Activity":"idle","HandPID":777}', ?, 1)`, id, id, folder, w.Clock.Now().UnixMilli())
+		return err
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// handSignals sends signals as a session opened by hand does whose plugin had
+// hooks; one in a folder of the list was recorded then.
 func handSignals(t *testing.T, w *world) func(event string, payload map[string]string) {
 	return func(event string, payload map[string]string) {
 		t.Helper()
+		if in, ok := strings.CutPrefix(payload["cwd"], "/srv/"); ok {
+			folder, _, _ := strings.Cut(in, "/")
+			w.withHooks(payload["session_id"], folder)
+		}
 		raw, _ := json.Marshal(payload)
 		if r := w.Call(coretest.HandHookOf("pid:777", event), false, coredecl.OpSignal,
 			coredecl.SignalArgs{Payload: raw}); !r.OK {

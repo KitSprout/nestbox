@@ -52,7 +52,7 @@
 <h3>{commands.folders}</h3>
 <dl><dt><a href="commands/#add">nestbox add &lt;path&gt;</a></dt><dd>{commands.list-folder-start-service}</dd><dt><a href="commands/#remove">nestbox remove &lt;name&gt;</a></dt><dd>{commands.take-folder-off-list}</dd><dt><a href="commands/#enable">nestbox enable &lt;name&gt;</a></dt><dd>{commands.start-disabled-folder-service}</dd><dt><a href="commands/#disable">nestbox disable &lt;name&gt;</a></dt><dd>{commands.stop-folder-service-keep}</dd><dt><a href="commands/#restart">nestbox restart &lt;name&gt;</a></dt><dd>{commands.restart-folder-service-also}</dd></dl></div><div>
 <h3>{commands.settings-changes}</h3>
-<dl><dt><a href="commands/#settings">nestbox settings</a></dt><dd>{commands.show-settings}</dd><dt><a href="commands/#settings-set">nestbox settings set &lt;key&gt; &lt;value&gt;</a></dt><dd>{commands.change-one-nestbox-own}</dd><dt><a href="commands/#settings-claude-set">nestbox settings claude-set &lt;key&gt; &lt;value&gt;</a></dt><dd>{commands.write-one-claude-code}</dd><dt><a href="commands/#changes">nestbox changes</a></dt><dd>{commands.changes-waiting-your-answer}</dd><dt><a href="commands/">nestbox help all</a></dt><dd>{commands.every-other-command-such}</dd></dl></div></div>
+<dl><dt><a href="commands/#settings">nestbox settings</a></dt><dd>{commands.show-settings}</dd><dt><a href="commands/#settings-set">nestbox settings set &lt;key&gt; &lt;value&gt;</a></dt><dd>{commands.change-one-nestbox-own}</dd><dt><a href="commands/#settings-set">nestbox settings set --claude &lt;target&gt; &lt;key&gt; &lt;value&gt;</a></dt><dd>{commands.write-one-claude-code}</dd><dt><a href="commands/#changes">nestbox changes</a></dt><dd>{commands.changes-waiting-your-answer}</dd><dt><a href="commands/">nestbox help all</a></dt><dd>{commands.every-other-command-such}</dd></dl></div></div>
 <p class="refs"><a class="more" href="commands/">{commands.reference}</a> <a class="more" href="events/">{commands.events}</a> <a class="more" href="settings/">{commands.settings}</a></p></div></section>
 <section class="sec">
 <div class="w">
@@ -78,7 +78,7 @@
 <div class="cmd"><span>nestbox add ~/code/my-project</span><button type="button" hidden aria-label="{aria.copy-command}">{svg:copy-icon}</button></div><p>{install.then-open-claude-app}</p></div>
 <div class="step"><div class="sh"><span class="sn">3</span>
 <h3>{install.keep-claude-code-stable}</h3><span class="optag">{install.optional}</span></div>
-<div class="cmd"><span>nestbox settings claude-set autoUpdatesChannel stable --user</span><button type="button" hidden aria-label="{aria.copy-command}">{svg:copy-icon}</button></div><p>{install.nestbox-shows-change-asks}</p></div>
+<div class="cmd"><span>nestbox settings set --claude user autoUpdatesChannel stable</span><button type="button" hidden aria-label="{aria.copy-command}">{svg:copy-icon}</button></div><p>{install.nestbox-shows-change-asks}</p></div>
 <div class="step"><p><b>{install.mac-only}</b>{install.starts-folders-before-anyone}</p>
 <div class="cmd"><span>nestbox autostart on</span><button type="button" hidden aria-label="{aria.copy-command}">{svg:copy-icon}</button></div></div></div></div></section>
 <footer>

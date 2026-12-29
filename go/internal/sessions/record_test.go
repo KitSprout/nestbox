@@ -13,7 +13,6 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
-	"nestbox/internal/core/coredecl"
 	"nestbox/internal/coretest"
 	"nestbox/internal/layout"
 	"nestbox/internal/sessions"
@@ -102,7 +101,7 @@ func TestACommandRunByASessionLearnsWhichSessionItIs(t *testing.T) {
 	command.RunFolder, command.RunSession = "web", "cse_a"
 	var got sessions.Identity
 	w.Decode(w.Call(command, false, sessions.OpWhoami, nil), &got)
-	if want := w.whoami("cse_a"); got.ID != "cse_a" || got.Folder != "web" || got.Address == nil || *got.Address != *want.Address {
+	if want := w.whoami("cse_a"); plain(got.ID) != "cse_a" || plain(got.Folder) != "web" || got.Address == nil || *got.Address != *want.Address {
 		t.Errorf("%+v, want %+v", got, want)
 	}
 	for _, c := range []core.Caller{coretest.Terminal(), coretest.Other()} {
@@ -382,7 +381,7 @@ func TestWhoamiGivesTheSessionItsModelContextTranscriptPathAndTheHostsTime(t *te
 	tr := w.transcript("cse_a", userLine, replyLine("claude-opus-4-6-20260101", at, 100, 1000, 49000, ""))
 	w.Signal("web", "cse_a", "SessionStart", map[string]string{"transcript_path": tr})
 	id := w.whoami("cse_a")
-	if id.Schema != sessions.IdentitySchema || id.Host != "box" || id.ID != "cse_a" || id.Address == nil || *id.Address != "box/web/1" || id.Folder != "web" || id.Title == nil || *id.Title != "web/1" {
+	if id.Schema != sessions.IdentitySchema || id.Host != "box" || plain(id.ID) != "cse_a" || id.Address == nil || *id.Address != "box/web/1" || plain(id.Folder) != "web" || id.Title == nil || *id.Title != "web/1" {
 		t.Errorf("identity %+v", id)
 	}
 	if id.Model == nil || *id.Model != "claude-opus-4-6-20260101" {
@@ -486,15 +485,7 @@ func TestAFoldersNewestSignalTimeIsReadableFromTheRecordsOfItsEndedSessions(t *t
 func TestASessionOpenedByHandHasAnEndTimeAndItsLastSignalTimeButNoTurnsAndNoActivity(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "2.1.356", nil)
-	hand := func(event string, payload map[string]string) {
-		t.Helper()
-		raw, _ := json.Marshal(payload)
-		if r := w.Call(coretest.HandHookOf("pid:777", event), false, coredecl.OpSignal,
-			coredecl.SignalArgs{Payload: raw}); !r.OK {
-			t.Fatalf("%s: %+v", event, r.Error)
-		}
-		w.Settle()
-	}
+	hand := handSignals(t, w)
 	base := map[string]string{"cwd": "/srv/web", "session_id": "local-1"}
 	hand("SessionStart", base)
 	w.Advance(time.Minute)

@@ -9,6 +9,7 @@ import (
 	"nestbox/internal/core/keeperlink"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
+	"nestbox/internal/settings"
 )
 
 // Retry is how soon a launch spec that cannot be built is tried again, unless what
@@ -35,6 +36,15 @@ const NoExecutable = "no executable"
 // the keeper holds none.
 type Draft struct {
 	ipc.LaunchSpec
+	// Settings are those the spec is built from: the ones in force or, for a
+	// comparison, those that a change would bring.
+	Settings *settings.Set
+	// Comparing says that the spec is built only to be held against another
+	// (Reached). A part then writes nothing, starts nothing and has nothing read
+	// again, but for what a Claude Code version can do, which any question about it
+	// may have found out; it gives all that it can: what is not known counts as the same on both
+	// sides, unless it depends on the settings, and then the part says so (WaitFor).
+	Comparing bool
 	// Missing says in words what cannot be given yet, "" when nothing is, and
 	// Reason what that is, one of the WaitsFor codes. Missing alone is of Claude
 	// Code.
@@ -51,7 +61,8 @@ type Draft struct {
 	ClaudeVersion string
 	// Keep has the keeper keep the spec it holds, whatever a new one would be. It
 	// is for a kind whose changed spec is sent at once (decl.ServiceKind): nothing
-	// of the service's own changed, and an environment that did restarts nothing.
+	// of the service's own changed, and an environment that did restarts nothing. In a
+	// comparison it says that no setting changes what the service starts with.
 	Keep bool
 	// Outdated says that the service itself changed since the spec the keeper holds
 	// was built: a service that does not run waits for the new one and is not
@@ -71,6 +82,35 @@ func (d *Draft) WaitFor(reason, missing string) {
 
 // Ready reports whether the spec was built.
 func (d *Draft) Ready() bool { return !d.Keep && d.Missing == "" }
+
+// Reached is a service that starts otherwise with other settings, or may.
+type Reached struct {
+	Service ipc.Service
+	// Restarts says that it has to restart to take them: it runs with what it
+	// started with, or is about to. Enabled says that it is to run at all.
+	Restarts, Enabled bool
+	// Runs says that it runs with that already, as after a change that was undone
+	// before the service restarted for it.
+	Runs bool
+	// Unsure is why it cannot be told now whether it starts otherwise, "" where it
+	// surely does.
+	Unsure string
+}
+
+// Differ says whether two drafts of a service that were built for a comparison start
+// it otherwise, or why that cannot be told now. What both wait for is the same in
+// both and hides nothing else.
+func Differ(a, b *Draft) (differs bool, unsure string) {
+	switch {
+	case a.Keep && b.Keep:
+		return false, ""
+	case a.Missing != b.Missing && a.Missing != "":
+		return false, a.Missing
+	case a.Missing != b.Missing:
+		return false, b.Missing
+	}
+	return a.WithID().SpecID != b.WithID().SpecID, ""
+}
 
 type part struct {
 	of func(decl.ServiceKind) bool
@@ -111,20 +151,19 @@ func (b *Builder) Build(d *Draft, kind decl.ServiceKind, run func(func())) {
 		}
 	}
 	switch {
-	case d.Keep && d.Running != nil:
+	case d.Keep && (d.Running != nil || d.Comparing):
 		d.Missing, d.Reason = "", ""
 		return
 	case d.Missing == "" && d.Exe == "":
 		d.Missing = NoExecutable
 	}
 	d.Keep = false
+	d.Service, d.Env = of, keeperlink.SortedEnv(d.Env)
 	if d.Missing != "" {
 		if d.Reason == "" && kind.ClaudeCode {
 			d.Reason = WaitsForClaude
 		}
 		return
 	}
-	d.Service = of
-	d.Env = keeperlink.SortedEnv(d.Env)
 	d.LaunchSpec = d.WithID()
 }

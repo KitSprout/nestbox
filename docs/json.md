@@ -80,7 +80,7 @@ Restore a session, or with --folder a folder, from the backups after confirmatio
 | `kind` | text | by default | what sort of change it is, such as setting or folder_add |
 | `target` | text | by default | what it changes: a setting, a folder or a file |
 | `state` | text | by default | pending, applying, applied, failed, rejected, expired or superseded |
-| `reason` | text or null | by default | why it failed or ended, or is not applied yet |
+| `reason` | text or null | by default | why it failed or ended, or is not applied yet; fell_back once the start options it set were put back, since a service did not come online with them |
 | `what` | text | by default | the change in one line |
 | `folder` | text or null | by default | the folder it is for, entry for the entry; null for the host, or for several |
 | `asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
@@ -160,7 +160,7 @@ List the changes waiting for your answer.
 | `rows[].kind` | text | by default | what sort of change it is, such as setting or folder_add |
 | `rows[].target` | text | by default | what it changes: a setting, a folder or a file |
 | `rows[].state` | text | by default | pending, applying, applied, failed, rejected, expired or superseded |
-| `rows[].reason` | text or null | by default | why it failed or ended, or is not applied yet |
+| `rows[].reason` | text or null | by default | why it failed or ended, or is not applied yet; fell_back once the start options it set were put back, since a service did not come online with them |
 | `rows[].what` | text | by default | the change in one line |
 | `rows[].folder` | text or null | by default | the folder it is for, entry for the entry; null for the host, or for several |
 | `rows[].asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
@@ -191,7 +191,7 @@ Show one recorded change and its state.
 | `kind` | text | by default | what sort of change it is, such as setting or folder_add |
 | `target` | text | by default | what it changes: a setting, a folder or a file |
 | `state` | text | by default | pending, applying, applied, failed, rejected, expired or superseded |
-| `reason` | text or null | by default | why it failed or ended, or is not applied yet |
+| `reason` | text or null | by default | why it failed or ended, or is not applied yet; fell_back once the start options it set were put back, since a service did not come online with them |
 | `what` | text | by default | the change in one line |
 | `folder` | text or null | by default | the folder it is for, entry for the entry; null for the host, or for several |
 | `asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
@@ -868,7 +868,7 @@ One object for each record, on a line of its own, the oldest first; nothing is p
 
 ## `nestbox plugin --json`
 
-Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools and hooks) or off, the default.
+Show whether Claude Code sessions you open yourself load nestbox's plugin: full (its tools) or off, the default.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
@@ -1032,13 +1032,7 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 
 ## `nestbox settings set --json`
 
-Change settings in a menu or, with a key, one nestbox setting or start option.
-
-The fields are those of `nestbox backup restore --json`.
-
-## `nestbox settings claude-set --json`
-
-Write one Claude Code setting: into the user settings, the entry folder's file, or a folder's local file (its shared file with --shared).
+Change settings in a menu or, with a key, one setting: nestbox's own or, with --claude, one of Claude Code's in the file it names.
 
 The fields are those of `nestbox backup restore --json`.
 

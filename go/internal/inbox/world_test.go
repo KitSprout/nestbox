@@ -81,7 +81,7 @@ func (w *world) Start(c core.Core) error {
 	c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
 		return core.FolderRecords{HostNames: []string{"oldbox", "box"}}, nil
 	}))
-	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) { d.Exe = "/c/claude" }))
+	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) { d.Exe, d.Cwd = "/c/claude", "/x/"+folder }))
 	c.Publish(facts.SetEnviron([]string{"PATH=/usr/bin:/bin"}))
 	if w.modes != nil {
 		c.Contribute(core.ModeReader(func(folder string) string { return w.modes[folder] }))

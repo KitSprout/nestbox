@@ -40,6 +40,12 @@ func (r *runs) asked(call *core.Call) {
 		return
 	}
 	who := r.caller(call)
+	if call.Caller.Hand {
+		r.c.Notify(core.NotifyHandPlaced, call.Caller)
+		if dir := call.Caller.Dir; dir != "" {
+			a.Dir = extension.Text(dir) // its tool process stays in the folder the session was opened in
+		}
+	}
 	name, now, lay, folders := a.Extension, r.c.Now(), r.c.Layout(), r.c.Facts().Folders()
 	soon := r.services.changing[name]
 	call.Later()
@@ -99,7 +105,8 @@ func (r *runs) caller(call *core.Call) extension.RunCaller {
 		return extension.RunCaller{OwnTerminal: call.TTY}
 	}
 	folder, place := call.Place()
-	who := extension.RunCaller{Session: true, Tool: call.Caller.Class == decl.ToolProcess || call.Caller.Hand, Hand: place.Hand, Folder: folder}
+	who := extension.RunCaller{Session: true, Tool: call.Caller.Class == decl.ToolProcess || call.Caller.Hand, Hand: place.Hand, Folder: folder,
+		Unread: place.Hand && call.Caller.Dir == ""}
 	if who.Tool {
 		_ = r.c.Tx(func(tx *store.Tx) error {
 			who.Address = core.SessionAddresses(r.c, tx)[call.Caller.Session]

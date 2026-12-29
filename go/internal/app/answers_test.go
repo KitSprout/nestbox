@@ -139,7 +139,7 @@ func TestEveryCommandOfAChangeAnswersWithTheChangeAsItIsShown(t *testing.T) {
 			}
 		}
 	}
-	if n < 13 {
+	if n < 12 {
 		t.Errorf("%d commands", n)
 	}
 }

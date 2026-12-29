@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/core/installed"
 	"nestbox/internal/core/keeperlink"
 	"nestbox/internal/core/launchspec"
+	"nestbox/internal/core/refusal"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/serverholder"
 	"nestbox/internal/core/services"
@@ -181,7 +182,7 @@ type Warden struct {
 	lineTaker          func(folder, mode string) bool
 	modeReader         func(folder string) string
 	capabilityReader   func(version, name string) (claudecheck.Finding, bool)
-	handPlacer         func(session string) (folder, id string, service bool)
+	handReader         func(session string) (id string, service bool)
 
 	kinds  decl.ServiceKinds
 	holds  map[ipc.Service]map[holdKey]time.Time
@@ -343,7 +344,7 @@ func (w *Warden) Start(ctx context.Context) error {
 		w.log.Warn("core.start", "database_newer", "the database was written for a newer nestbox; managing nothing",
 			"written_by", newer.WrittenBy, "min_reader", newer.MinReader, "reader", newer.Reader)
 		w.connect()
-		w.unreadableIsNoStart(codeNewer)
+		w.unreadableIsNoStart(refusal.CodeNewer)
 		return nil
 	case err != nil:
 		return fmt.Errorf("database: %w", err)

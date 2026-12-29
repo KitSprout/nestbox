@@ -2,8 +2,8 @@
 
 nestbox keeps a Claude Code Remote Control service running for each folder on this host, and starts the
 sessions opened from the phone or the web in that folder. This session runs in one of those services, or was
-opened by hand with `nestbox plugin full` on: then, outside the listed folders, it can only read and query, and
-every other tool is refused.
+opened by hand with `nestbox plugin full` on: then it has the tools alone. In a listed folder it acts as that folder,
+though it changes no settings; outside the listed folders it can only query, and every other tool is refused.
 
 ## What can be done from this session
 
@@ -16,16 +16,17 @@ every other tool is refused.
   `sessions_list` lists the sessions that are active; `address_or_id` shows one, with its context use read now, and
   `all`, `since`, `until`, `state` or `title` search the earlier ones too, ended or in removed folders.
 
-Which tools are offered depends on where you are. Every session offers the same tools, except that the three
+Which tools are offered depends on where you are. Every session of a service offers the same tools, except that the three
 that propose, confirm and reject changes (`changes_propose`, `changes_confirm`, `changes_reject`) are offered only in the
-entry session, the one of the host's entry folder. A deny rule in a folder's Claude Code settings can turn
+entry session, the one of the host's entry folder. A session opened by hand has neither these three nor `inbox_claim`,
+`inbox_subscribe` and `inbox_unsubscribe`. A deny rule in a folder's Claude Code settings can turn
 some or all nestbox tools off in that folder; the settings query shows which.
 
 ## Where changes are made
 
 Changes to nestbox itself (the folder list, nestbox's settings, start options, Claude Code settings it manages) are
 made in the entry session or in a terminal on the host with the `nestbox` command (`nestbox add`, `nestbox settings set`,
-`nestbox settings claude-set`, `nestbox changes confirm <id>`).
+`nestbox changes confirm <id>`).
 
 In the entry session every change waits for the user's yes, a small setting too: `changes_propose` changes nothing, and
 its answer says how to go on. Settings that the user asks for together are one proposal of the kind `settings`, so that

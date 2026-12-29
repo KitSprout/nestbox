@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/extensions"
 	"nestbox/internal/ipc"
 	"nestbox/internal/manifest"
+	"nestbox/internal/store"
 )
 
 // world gives the folders' services an environment, as the modules that
@@ -31,23 +32,23 @@ type world struct {
 	plugin string
 	path   string // PATH, where it is not /bin
 	claude string // the Claude Code of the folders' services; "" for none
-	hand   string // where sessions opened by hand are
 }
 
 func (w *world) Name() string         { return "world" }
 func (w *world) Declare(d *decl.Decl) {}
 func (w *world) Start(c core.Core) error {
 	w.c = c
-	c.Contribute(core.HandPlacer(func(session string) (string, string, bool) {
-		if session != "pid:62" { // the one session opened by hand
-			return "", session, false
-		}
-		return w.hand, session, false
-	}))
 	if w.plugin != "" {
 		w.environ()
 	}
-	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) { d.Exe = w.claude }))
+	c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
+		return core.FolderRecords{Known: []core.KnownFolder{{Short: "docs", Path: "/x/docs"}}}, nil
+	}))
+	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
+		if folder != "docs" { // which has no launch spec
+			d.Exe, d.Cwd = w.claude, "/x/"+folder
+		}
+	}))
 	return nil
 }
 

@@ -159,6 +159,8 @@ type RunCaller struct {
 	Session, Tool bool
 	// Hand: its session was opened by hand.
 	Hand bool
+	// Unread: which folder that one is in could not be read.
+	Unread bool
 	// Folder is the listed folder of the session, "" outside them or when it is not
 	// known; Address the session's address, for a tool.
 	Folder, Address string
@@ -170,6 +172,11 @@ type RunCaller struct {
 var outside = api.Error{Code: "scope", Exit: api.ExitNotAllowed,
 	Message: "This session was opened outside the folders nestbox lists, so it can only ask, not act.",
 	Where:   "Open it in a listed folder, or list this folder with 'nestbox add <path>'."}
+
+// unread refuses the same of one whose folder could not be read.
+var unread = api.Error{Code: "scope", Exit: api.ExitNotAllowed,
+	Message: "nestbox could not read which folder this session runs in, so it can only ask, not act.",
+	Where:   "Try again, or open the session again in a listed folder."}
 
 // May says why who may not run the extension's command of the name; nil when it may: a
 // query anyone, an action a person at a terminal and a session in a folder the user
@@ -186,6 +193,9 @@ func (x *Installed) May(who RunCaller, command string) *api.Error {
 		return nil
 	case c.Kind == manifest.Action && who.Hand && who.Folder == "":
 		e := outside
+		if who.Unread {
+			e = unread
+		}
 		return &e
 	case c.Kind == manifest.Action && who.Session:
 		return &api.Error{Code: api.CodeNotAllowed, Exit: api.ExitNotAllowed, Message: NotAllowed(x.Name, c.Name) + "."}
