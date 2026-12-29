@@ -19,9 +19,7 @@ func TestTheSessionThatIsToTellIsGivenOneTurn(t *testing.T) {
 	m, records, session := sessionHostShaped(t, func(c *fakeclaude.Session) { c.IDs, c.Hooks, c.Turns, c.Lines = true, true, true, true },
 		nil, "NESTBOX_TEST_INBOX_DROP="+drop, "NESTBOX_TEST_QUESTION_AFTER=2s")
 	m.waitEntryOnline("online", isOnline)
-	if !within(onlinePatience, func() bool { return strings.Contains(m.command("sessions", "--json").stdout, `entry/1"`) }) {
-		t.Fatalf("the entry has no session: %s", m.command("sessions", "--json"))
-	}
+	m.waitSession("entry/1")
 	if out, code := m.onTerminal("settings", "set", "inbox.notice.way", "automatic"); code == 0 || !strings.Contains(out, "entry/1") {
 		t.Errorf("without a session that tells: exit %d, %s", code, out)
 	}

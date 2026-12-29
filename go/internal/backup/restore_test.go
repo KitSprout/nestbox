@@ -438,6 +438,30 @@ func TestARestoreInTheProjectFolderThatIsGoneMakesItAnew(t *testing.T) {
 	r.holds(r.memory, "old\n")
 }
 
+func TestASessionIsRestoredByItsAddressWithAnyNameOfTheHostOrNone(t *testing.T) {
+	r := newRestoring(t, 2)
+	r.w.folders.HostNames = []string{"attic", "box"}
+	r.w.sessions[0].Address = "attic/web/1" // it began before the host was renamed
+	for id, names := range map[string][]string{
+		"w0": {"web/1", "box/web/1", "attic/web/1", "w0"},
+		"w1": {"web/2", "box/web/2", "attic/web/2"},
+	} {
+		for _, name := range names {
+			for by, ask := range map[string]func(any) api.Response{"the tool": r.inEntry, "the command": r.atTerminal} {
+				p := r.proposed(ask(backup.RestoreContent{Session: name, To: "~/restored"}))
+				if !strings.Contains(p.Statement, id+".jsonl") {
+					t.Errorf("%s, by %s:\n%s", name, by, p.Statement)
+				}
+			}
+		}
+	}
+	for _, name := range []string{"shed/web/1", "web/3", "box/web"} {
+		if a := r.inEntry(backup.RestoreContent{Session: name}); a.OK || !strings.Contains(a.Error.Message, name) {
+			t.Errorf("%s: %+v", name, a.Error)
+		}
+	}
+}
+
 func TestAReplacedLinkIsNamedAsOneAndKept(t *testing.T) {
 	r := newRestoring(t, 1)
 	elsewhere := filepath.Join(r.h.Layout.Home, "elsewhere.jsonl")

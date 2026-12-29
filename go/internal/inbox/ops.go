@@ -126,8 +126,14 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 			args = append(args, folder)
 		}
 		if a.From != "" {
-			w += " AND (m.source_address = ? OR m.source_id = ? OR m.source_folder = ?)"
-			args = append(args, a.From, a.From, a.From)
+			hosts := records.Hosts(m.c, tx)
+			w += " AND (m.source_id = ? OR m.source_folder = ?"
+			args = append(args, a.From, records.FolderOf(hosts, a.From))
+			for _, address := range records.Addresses(hosts, a.From) {
+				w += " OR m.source_address = ?"
+				args = append(args, address)
+			}
+			w += ")"
 		}
 		if !since.IsZero() {
 			w += " AND m.created_at >= ?"

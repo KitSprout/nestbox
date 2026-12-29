@@ -24,10 +24,12 @@ type capture struct {
 	mu    sync.Mutex
 	text  strings.Builder
 	lines int
+	// offset is the staged host's zone.
+	offset string
 }
 
-func newCapture(t *testing.T, m *host) *capture {
-	c := &capture{t: t, m: m}
+func newCapture(t *testing.T, m *host, offset string) *capture {
+	c := &capture{t: t, m: m, offset: offset}
 	fmt.Fprintf(&c.text, "nestbox output capture: every command form the program declares, run on one staged host\n"+
 		"(a temporary home, the stand-in Claude Code, open events of the program's own codes and texts, folders web and docs,\n"+
 		"sessions, messages, a refused message, pending changes, a backup). Lines starting '$ nestbox' are command lines\n"+
@@ -182,6 +184,8 @@ func (c *capture) expectView(args []string, term bool, r result) {
 	got = viewLimits.ReplaceAllString(got, "<n> limits apply")
 	// The computer's own disk or memory can take the first of the numbers.
 	got = viewEvent.ReplaceAllString(got, "evt-<n>")
+	// The staged host's own zone, as the expected files name it.
+	got = strings.ReplaceAll(got, "  zone "+c.offset+"\n", "  zone "+viewOffset+"\n")
 	path := filepath.Join(viewsDir, file)
 	if os.Getenv("NESTBOX_WRITE_VIEWS") != "" {
 		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
