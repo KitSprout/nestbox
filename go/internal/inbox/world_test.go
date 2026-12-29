@@ -79,9 +79,11 @@ type world struct {
 	limit  records.UsageLimit
 	// asks are the sessions that the inbox asked for; cannot, where set, is why none is
 	// opened, and holds, where set, keeps a request before anything is recorded of it.
-	asks   []*newSession
-	cannot error
-	never  string // the folder in which none can be opened for now
+	asks []*newSession
+	// stopped are those that the inbox had end.
+	stopped []string
+	cannot  error
+	never   string // the folder in which none can be opened for now
 	// spent is a version that counts as taking no line and was tried today.
 	spent string
 	holds func(open func())
@@ -152,6 +154,7 @@ func (w *world) Start(c core.Core) error {
 	},
 		func(folder string) bool { return !w.closed[folder] }))
 	c.Contribute(core.SessionOpener(w.opener))
+	c.On(core.OnNotify(core.NotifySessionBlank, core.Observe, func(d any) { w.stopped = append(w.stopped, d.(string)) }))
 	for _, s := range w.asks {
 		w.tells(s)
 	}

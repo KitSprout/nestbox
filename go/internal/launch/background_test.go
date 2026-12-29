@@ -520,6 +520,24 @@ func (r *room) stopsWithLittle() {
 	}
 }
 
+// Whoever asked for a session can have it end; the id of any other ends nothing.
+func TestASessionIsStoppedByItsIDAndNoOther(t *testing.T) {
+	t.Parallel()
+	r := newRoom(t, fakeclaude.Control{}, "alpha")
+	s, other, mine := r.open("alpha", ""), r.open("alpha", ""), r.byHand("alpha")
+	r.c.Notify(core.NotifySessionBlank, "pid:"+strconv.Itoa(mine))
+	r.c.Notify(core.NotifySessionBlank, "")
+	r.h.Settle()
+	if len(r.calls("stop")) != 0 {
+		t.Fatalf("claude stop %q", r.calls("stop"))
+	}
+	r.c.Notify(core.NotifySessionBlank, s.ID)
+	r.pass("it has ended", func() bool { return len(r.ended) == 1 })
+	if alive(s.PID) || !alive(other.PID) || !alive(mine) || r.ended[0].ID != s.ID {
+		t.Errorf("told %+v", r.ended)
+	}
+}
+
 // Either sign of an archived session alone does not end one.
 func TestOneSignOfAnArchivedSessionAloneEndsNone(t *testing.T) {
 	t.Parallel()

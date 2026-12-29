@@ -18,6 +18,7 @@ import (
 	"nestbox/internal/inbox/form"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/sessions"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
@@ -77,6 +78,9 @@ func (m *Module) openFor(o plan.Opening) {
 					Stage: string(plan.Sent), At: ms(began), New: true}); err != nil {
 					return err
 				}
+			}
+			if err := tables.SetTold(tx, sessions.Blank, parties.WithoutHost(n.Address), ms(began)); err != nil {
+				return err
 			}
 			tx.AfterCommit(func() {
 				recorded = true
@@ -150,6 +154,22 @@ func (m *Module) onSessionGone(data any) {
 		m.c.Log().WarnErr("inbox.open", logx.Code(err, "db_write"), "that a session could not be opened could not be recorded", "address", e.Address)
 	}
 	m.look()
+}
+
+// stop ends new sessions that were given nothing.
+func (m *Module) stop(addresses []string) {
+	for _, s := range core.Opened(m.c).All() {
+		address := parties.WithoutHost(s.Address)
+		if !slices.Contains(addresses, address) {
+			continue
+		}
+		if err := m.c.Tx(func(tx *store.Tx) error { return tables.DropTold(tx, sessions.Blank, address) }); err != nil {
+			m.c.Log().WarnErr("inbox.open", logx.Code(err, "db_write"), "a session that was given nothing could not be ended; it is tried again", "address", address)
+			continue
+		}
+		m.c.Log().Info("inbox.open", "a session that was opened for messages and was given none is ended", "address", address)
+		m.c.Notify(core.NotifySessionBlank, s.ID)
+	}
 }
 
 // known puts the ids of the sessions that lines opened into the rows and the messages, once

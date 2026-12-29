@@ -148,6 +148,8 @@ type Plan struct {
 	Changes   []Change
 	Lines     []Line
 	Openings  []Opening
+	// Stops are the new sessions to end now, since they are for nothing.
+	Stops []string
 	// Hand are the messages to hand to their extensions now.
 	Hand []string
 	// NeedRecords says that Claude Code's records of the sessions are needed to
@@ -236,6 +238,7 @@ func (p *Planner) Plan() Plan {
 	p.plan.Decisions = p.decisions
 	p.lines()
 	p.open()
+	p.stops()
 	p.hand()
 	out, p.plan = p.plan, out
 	return out

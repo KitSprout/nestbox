@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/opened"
 	"nestbox/internal/core/records"
+	"nestbox/internal/coretest"
 	"nestbox/internal/inbox"
 	"nestbox/internal/inbox/asking"
 	"nestbox/internal/ipc"
@@ -604,4 +606,115 @@ func TestNewIsRefusedWhereClaudeCodeOpensNone(t *testing.T) {
 	if err := core.SettingRefused(w.c, "inbox.notice.show_in", "", `""`, `"notes/99"`); err == nil || strings.Contains(err.Error(), "notes/new") {
 		t.Errorf("a notice in a new session: %v", err)
 	}
+}
+
+// A session that was given nothing is ended once its one turn is over, and no other: none
+// that has a message, or had one, or for which one waits, none in which the user wrote, and
+// none that somebody else opened.
+func TestANewSessionThatWasGivenNothingIsEnded(t *testing.T) {
+	t.Parallel()
+	taken := func(w *world, id string) {
+		if _, err := w.tool("notes", "n1", inbox.OpClaim, inbox.IDArgs{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	over := func(w *world) { w.turnEnds("notes", w.asks[0].id()) }
+	for name, c := range map[string]struct {
+		does func(w *world, id string)
+		ends bool
+	}{
+		"its message was taken": {func(w *world, id string) { taken(w, id); w.begins(w.asks[0]); over(w) }, true},
+		"it came too late":      {func(w *world, _ string) { w.notOpen(w.asks[0]); w.begins(w.asks[0]); over(w) }, true},
+		"its turn failed": {func(w *world, id string) {
+			taken(w, id)
+			w.begins(w.asks[0])
+			w.fails("notes", w.asks[0].id(), "server_error")
+		}, true},
+		"over a start of the warden": {func(w *world, id string) {
+			taken(w, id)
+			w.begins(w.asks[0])
+			over(w)
+			w.restart()
+			w.h.Advance(time.Minute)
+		}, true},
+		"its turn runs": {func(w *world, id string) { taken(w, id); w.begins(w.asks[0]) }, false},
+		"it waits for the user": {func(w *world, id string) {
+			taken(w, id)
+			w.begins(w.asks[0])
+			over(w)
+			w.status[w.asks[0].id()] = "waiting"
+		}, false},
+		"it has its message": {func(w *world, _ string) { w.begins(w.asks[0]); w.ack("notes", w.asks[0].id()); over(w) }, false},
+		"its message was deleted since": {func(w *world, id string) {
+			w.begins(w.asks[0])
+			w.ack("notes", w.asks[0].id())
+			over(w)
+			w.h.Confirm("", w.deletes(id))
+		}, false},
+		"its text was never reported": {func(w *world, _ string) { w.begins(w.asks[0]); over(w) }, false},
+		"it took another message": {func(w *world, id string) {
+			taken(w, id)
+			other := w.mustSend("w1", "n1", "y")
+			w.begins(w.asks[0])
+			if _, err := w.tool("notes", w.asks[0].id(), inbox.OpClaim, inbox.IDArgs{ID: other}); err != nil {
+				t.Fatal(err)
+			}
+			w.h.Advance(time.Second)
+			over(w)
+		}, false},
+		"the user wrote there": {func(w *world, id string) {
+			taken(w, id)
+			w.begins(w.asks[0])
+			over(w)
+			w.prompt("notes", w.asks[0].id(), "since you are here")
+			over(w)
+		}, false},
+		"the user wrote in its turn": {func(w *world, id string) {
+			taken(w, id)
+			w.begins(w.asks[0])
+			w.said(w.asks[0].id(), 0)
+			over(w)
+		}, false},
+		"it was at work since": {func(w *world, id string) {
+			taken(w, id)
+			w.begins(w.asks[0])
+			over(w)
+			w.h.Advance(time.Second)
+			w.prompt("notes", w.asks[0].id(), "<task-notification>done</task-notification>")
+			over(w)
+		}, false},
+		"nobody asked for it": {func(w *world, id string) {
+			taken(w, id)
+			w.begins(w.asks[0])
+			w.ack("notes", w.asks[0].id())
+			w.gone(w.asks[0])
+			s := &newSession{folder: "notes", line: "hello", name: opened.Name{Seq: 40, Address: "box/notes/40"}, done: func(opened.Session, error) {}}
+			w.begins(s)
+			w.turnEnds("notes", s.id())
+		}, false},
+	} {
+		w := lineWorld(t, intoNew)
+		id := w.mustSend("w1", "notes", "x")
+		c.does(w, id)
+		w.h.Advance(20 * time.Second)
+		if len(w.stopped) != 0 && !strings.Contains(name, "warden") {
+			t.Errorf("%s: ended at once: %q", name, w.stopped)
+		}
+		w.h.Advance(time.Minute)
+		w.mustSend("n1", "w1", "something else") // which has the plan made anew
+		w.h.Advance(time.Hour)
+		if want := map[bool][]string{true: {"o11"}}[c.ends]; !slices.Equal(w.stopped, want) {
+			t.Errorf("%s: ended %q, want %q", name, w.stopped, want)
+		}
+	}
+}
+
+// deletes asks for a message's deletion and gives the change's id.
+func (w *world) deletes(id string) string {
+	w.t.Helper()
+	p, err := w.c.Changes().Propose(change.Proposal{Kind: inbox.KindDelete, Content: []byte(`{"id":"` + id + `"}`), Caller: coretest.Terminal()})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return p.ID
 }
