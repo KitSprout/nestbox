@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -961,4 +962,44 @@ func TestAClearedSessionGoesOnUnderAnotherIDAtTheSameSocket(t *testing.T) {
 	}
 	s.send("two")
 	s.waitEvents("UserPromptSubmit one", "Stop", "SessionEnd", "SessionStart", "UserPromptSubmit two", "Stop")
+}
+
+// A question that stands when the service is stopped stands again in the session that the
+// next one takes up: its answer runs the tool's hooks, and an empty prompt after them.
+func TestAQuestionStandsAgainOnceItsSessionIsTakenUp(t *testing.T) {
+	t.Parallel()
+	s := newLineSession(t)
+	c := s.session(Session{Readopt: true})
+	c.IDs = true
+	s.setUp(Control{Service: Service{Register: true, Session: &c}})
+	start := func() *exec.Cmd {
+		cmd, stop := startService(t, s.exe, s.env, s.cwd, t.TempDir())
+		t.Cleanup(stop)
+		s.dir, s.pid = filepath.Join(c.Dir, strconv.Itoa(cmd.Process.Pid)), 0
+		waitFor(t, filepath.Join(s.dir, "session-id"))
+		return cmd
+	}
+	first := start()
+	s.waitStatus("idle")
+	s.answer("UserPromptSubmit", `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"call AskUserQuestion once, with the question \"web: 1 message waiting.\" and two options"}}`)
+	s.answer("UserPromptSubmit.when", "one")
+	s.open("one", "question.txt")
+	_ = first.Process.Signal(syscall.SIGINT)
+	_ = first.Wait()
+	_ = os.RemoveAll(filepath.Join(s.home, ".claude", "sessions")) // of the process that ended
+	before := []string{"UserPromptSubmit one", "PreToolUse", "SessionEnd"}
+	s.waitEvents(before...)
+	start()
+	waitFor(t, filepath.Join(s.dir, "question.txt"))
+	s.waitStatus("waiting")
+	s.touch("answer.txt", "Later")
+	s.waitEvents(append(before, "SessionStart", "PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop")...)
+	s.waitStatus("idle")
+	if got := s.inputs("SessionStart")[1]["source"]; got != "resume" {
+		t.Errorf("it starts again by %v", got)
+	}
+	answers, _ := s.inputs("PostToolUse")[0]["tool_response"].(map[string]any)["answers"].(map[string]any)
+	if answers["web: 1 message waiting."] != "Later" {
+		t.Errorf("the answers: %v", answers)
+	}
 }

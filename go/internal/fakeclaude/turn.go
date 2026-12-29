@@ -32,6 +32,8 @@ import (
 // takes no line unless crossSessionInbound is accept in the settings. /clear keeps the
 // process and the socket and changes the session's id. A line kept is lost with the
 // process.
+// A question that stands when the service is stopped stands again once the session is
+// taken up.
 // A hook's systemMessage is shown as a row, not given to Claude, and stands in
 // the transcript. MessageDisplay runs for each text of Claude's, in a background
 // session for each piece of one, with message_id, index, delta and final, true
@@ -308,20 +310,69 @@ func (cv *session) turn(p prompt) {
 func (cv *session) question(note string) bool {
 	tool := map[string]any{"tool_name": "AskUserQuestion"}
 	cv.toolHook("PreToolUse", tool)
-	cv.told("notify")
-	cv.status("waiting")
-	cv.write("question.txt", note)
-	answer, ok := cv.waitFile("answer.txt", true)
+	_ = os.WriteFile(cv.boxFile(), []byte(note), 0o600)
+	answer, ok := cv.box(note)
 	if !ok {
 		return false
 	}
-	cv.status("busy")
-	tool["tool_response"] = map[string]any{
-		"questions": []any{map[string]any{"header": "Inbox", "options": []any{map[string]string{"label": "Bring it in"}, map[string]string{"label": "Later"}}}},
-		"answers":   map[string]string{"q": answer}}
-	cv.write("answered.txt", cv.toolHook("PostToolUse", tool))
+	cv.answered(note, answer)
 	cv.takeHeld()
 	return true
+}
+
+// askedFor finds the question in the text that asks for it.
+var askedFor = regexp.MustCompile(`the question "([^"]*)"`)
+
+// box is the question before the user, until it is answered; false when it was left.
+func (cv *session) box(note string) (answer string, ok bool) {
+	cv.told("notify")
+	cv.status("waiting")
+	cv.write("question.txt", note)
+	answer, ok = cv.waitFile("answer.txt", true)
+	_ = os.Remove(cv.boxFile())
+	if ok {
+		cv.status("busy")
+	}
+	return answer, ok
+}
+
+func (cv *session) answered(note, answer string) {
+	question := "Which one?"
+	if m := askedFor.FindStringSubmatch(note); m != nil {
+		question = m[1]
+	}
+	cv.write("answered.txt", cv.toolHook("PostToolUse", map[string]any{"tool_name": "AskUserQuestion", "tool_response": map[string]any{
+		"questions": []any{map[string]any{"question": question, "header": "Inbox", "options": []any{map[string]string{"label": "Bring it in"}, map[string]string{"label": "Later"}}}},
+		"answers":   map[string]string{question: answer}}}))
+}
+
+// boxFile keeps the question that stands while the session's process ends, for the one
+// that takes the session up again.
+func (cv *session) boxFile() string {
+	return filepath.Join(filepath.Dir(cv.dir), "box."+cv.id)
+}
+
+// boxAgain shows the question that stood when the session's process ended. Measured: its
+// answer runs PreToolUse once more, PostToolUse, and UserPromptSubmit with an empty prompt.
+func (cv *session) boxAgain(note string) {
+	answer, ok := cv.box(note)
+	if ok {
+		cv.toolHook("PreToolUse", map[string]any{"tool_name": "AskUserQuestion"})
+		cv.answered(note, answer)
+		cv.submit(prompt{})
+	}
+	cv.mu.Lock()
+	if ok {
+		cv.record("transcript_copy/result")
+		cv.hook("Stop", map[string]any{"stop_hook_active": false, "background_tasks": []any{}})
+	} else {
+		cv.record("transcript_copy/result_interrupted")
+		cv.hook("Interrupt", map[string]any{"source": "user"})
+	}
+	cv.mu.Unlock()
+	if next, ok := cv.following(); ok {
+		cv.run(next)
+	}
 }
 
 // toolHook runs a hook of a tool call and returns the text it gives.

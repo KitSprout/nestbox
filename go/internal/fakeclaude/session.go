@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,6 +57,7 @@ type session struct {
 	// "" for Claude Code's own; clears counts the times it was cleared.
 	settings, startMode string
 	clears              int
+	resumed             bool // it goes on with a session of before
 
 	version string   // the version it says it is
 	hooks   []HookOn // what is registered
@@ -152,19 +154,23 @@ func answerID(number int) string {
 // stamp is the time of a record.
 func stamp() string { return clock.Real().Now().UTC().Format(time.RFC3339Nano) }
 
-// start runs the SessionStart hook (source startup) and writes its end to
+// start runs the SessionStart hook (source startup, or resume when it is taken up again) and writes its end to
 // the debug log in the first form, and its record to the transcript copy.
 func (cv *session) start() {
 	cv.mu.Lock()
 	defer cv.mu.Unlock()
 	t0 := clock.Real().Now()
-	a := cv.hook("SessionStart", map[string]any{"source": "startup"})
+	source := "startup"
+	if cv.resumed {
+		source = "resume"
+	}
+	a := cv.hook("SessionStart", map[string]any{"source": source})
 	if !a.ran {
 		return
 	}
-	appendLines(cv.debugFile, fill("hook_ended/first", "hook", "SessionStart:startup", "code", strconv.Itoa(a.code),
+	appendLines(cv.debugFile, fill("hook_ended/first", "hook", "SessionStart:"+source, "code", strconv.Itoa(a.code),
 		"ms", strconv.FormatInt(clock.Real().Now().Sub(t0).Milliseconds(), 10)))
-	cv.record("transcript_copy/hook_response", "hook", "SessionStart:startup", "code", strconv.Itoa(a.code))
+	cv.record("transcript_copy/hook_response", "hook", "SessionStart:"+source, "code", strconv.Itoa(a.code))
 }
 
 // end ends the session as Claude Code does: its SessionEnd hook (reason
@@ -207,6 +213,7 @@ func converse(c Control, args []string) {
 		debugFile: flag(args, "--debug-file"), records: c.RecordDir, version: c.Version}
 	// The service names itself: read here, the parent may already be gone and
 	// the session given another.
+	cv.resumed = slices.Contains(args, "--resume")
 	cv.parent, _ = strconv.Atoi(flag(args, "--parent"))
 	if cv.parent == 0 {
 		cv.parent = os.Getppid()
@@ -240,11 +247,16 @@ func (cv *session) live(settings, message string) {
 	// SessionStart runs first, before any request or archive is looked at,
 	// as a real session runs it right after it is spawned.
 	cv.start()
-	if message != "" {
+	stood, err := os.ReadFile(cv.boxFile())
+	stands := cv.resumed && err == nil
+	if message != "" || stands {
 		cv.claim() // before the first line can come
 	}
 	if cv.session != nil && cv.session.Lines && cv.id != "" {
 		cv.listen()
+	}
+	if stands {
+		go cv.boxAgain(string(stood))
 	}
 	if cv.detached {
 		cv.mu.Lock()
