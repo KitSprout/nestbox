@@ -1,0 +1,219 @@
+package versions
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
+	"nestbox/internal/core/hooktext"
+	"nestbox/internal/coretest"
+	"nestbox/internal/download"
+	"nestbox/internal/store"
+	"nestbox/internal/switchlog"
+	"nestbox/internal/versions/claude"
+	"nestbox/internal/versions/items"
+	"nestbox/internal/versions/nestbox"
+)
+
+// teller is a host whose sessions ask for their texts.
+type teller struct {
+	*coretest.Harness
+	x *idle
+}
+
+func newTeller(t *testing.T) *teller {
+	noDist := claude.WithDist(func(core.Core) (download.Dist, error) { return nil, os.ErrNotExist })
+	x := &idle{}
+	h := coretest.New(t, coretest.Options{Version: "0.5.1", Folders: []string{"docs", "web"}}, x,
+		New(Options{Claude: []claude.Option{noDist}, Nestbox: []nestbox.Option{nestbox.WithoutKeys()}}))
+	h.Settle()
+	return &teller{h, x}
+}
+
+func (h *teller) text(event, folder, session, local string) string {
+	h.T.Helper()
+	text := h.lost(event, folder, session, local)
+	h.x.c.Notify(core.NotifyTextArrived, "t-1")
+	h.Settle()
+	return text
+}
+
+// lost is a text that does not arrive.
+func (h *teller) lost(event, folder, session, local string) string {
+	return h.x.c.Text(hooktext.Request{Event: event, Folder: folder, Session: session, LocalSession: local, ID: "t-1"}).Context
+}
+
+func (h *teller) ended(id, outcome, stage, code, detail string, change func(*switchlog.Journal)) {
+	j := &switchlog.Journal{ID: id, Caller: switchlog.CallerUpdate, Kind: switchlog.KindConversion, From: "0.5.0", To: "0.5.1",
+		AskedBy: &switchlog.Asker{Type: switchlog.AskedBySession, Folder: "web", Session: "local-1"}}
+	if change != nil {
+		change(j)
+	}
+	j.Begin(stage, h.Clock.Now())
+	j.End(outcome, code, detail, h.Clock.Now())
+	h.SwitchGoesTo(j)
+	h.Settle()
+}
+
+// plant writes the row of Claude Code's switches, and has nestbox start on it.
+func (h *teller) plant(c items.Checks) {
+	h.T.Helper()
+	if err := h.x.c.Tx(func(tx *store.Tx) error { return items.Of(items.Claude, h.x.c.Log()).PutChecks(tx, c) }); err != nil {
+		h.T.Fatal(err)
+	}
+	h.Restart()
+}
+
+const relayed = " Relay this to the user in one line at the start of your first reply."
+
+func TestTheSessionThatAskedIsToldHowTheSwitchEnded(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		outcome, stage, code, detail string
+		change                       func(*switchlog.Journal)
+		want                         string
+	}{
+		"done": {switchlog.OutcomeDone, switchlog.StageDone, "", "", nil, "nestbox was updated from 0.5.0 to 0.5.1."},
+		"by an install": {switchlog.OutcomeDone, switchlog.StageDone, "", "", func(j *switchlog.Journal) { j.Caller = switchlog.CallerInstall },
+			"nestbox was updated from 0.5.0 to 0.5.1."},
+		"to an earlier one": {switchlog.OutcomeDone, switchlog.StageDone, "", "", func(j *switchlog.Journal) { j.From, j.Kind = "0.6.0", switchlog.KindRestore },
+			"nestbox went back from 0.6.0 to 0.5.1."},
+		"it went back": {switchlog.OutcomeReturned, switchlog.StageConvert, switchlog.CodeConvertFailed, "a table\nis damaged.", func(j *switchlog.Journal) { j.From, j.To = "0.5.1", "0.5.2" },
+			"The update to 0.5.2 failed at convert: a table is damaged. nestbox 0.5.1 runs again."},
+		"it was cut off": {switchlog.OutcomeReturned, switchlog.StageWarden, switchlog.CodeCutOff, "x", func(j *switchlog.Journal) { j.From, j.To = "0.5.1", "0.5.2" },
+			"The update to 0.5.2 failed at warden: the switch was cut off. nestbox 0.5.1 runs again."},
+		"it was refused": {switchlog.OutcomeFailed, switchlog.StageBackup, switchlog.CodeNoSpace, "", func(j *switchlog.Journal) { j.From, j.To = "0.5.1", "0.5.2" },
+			"The update to 0.5.2 failed at backup: too little free disk. nestbox 0.5.1 runs on."},
+		"an install failed and stays": {switchlog.OutcomeFailed, switchlog.StageStart, switchlog.CodeStartFailed, "", func(j *switchlog.Journal) { j.Caller = switchlog.CallerInstall },
+			"The update to 0.5.1 failed at start: it did not start. nestbox 0.5.1 stays in place."},
+		"the user ended it": {switchlog.OutcomeFailed, switchlog.StageCheck, switchlog.CodeCancelled, "", nil, ""},
+		"at a terminal":     {switchlog.OutcomeDone, switchlog.StageDone, "", "", func(j *switchlog.Journal) { j.AskedBy.Type = switchlog.AskedByTerminal }, ""},
+		"by itself":         {switchlog.OutcomeDone, switchlog.StageDone, "", "", func(j *switchlog.Journal) { j.AskedBy = nil }, ""},
+	} {
+		h := newTeller(t)
+		h.ended("sw-1", c.outcome, c.stage, c.code, c.detail, c.change)
+		want := c.want
+		if want != "" {
+			want += relayed
+		}
+		if got := h.text("SessionStart", "web", "cse_9", "local-1"); got != want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// It comes once, in the text of a start or a turn, whichever is first, to that session alone,
+// also where nestbox restarted before and after.
+func TestTheResultIsToldOnceAndToThatSessionAlone(t *testing.T) {
+	t.Parallel()
+	const done = "nestbox was updated from 0.5.0 to 0.5.1." + relayed
+	h := newTeller(t)
+	h.ended("sw-1", switchlog.OutcomeDone, switchlog.StageDone, "", "", nil)
+	for _, r := range [][4]string{{"SessionStart", "web", "cse_1", "local-2"}, {"SessionStart", "docs", "cse_1", "local-1"},
+		{"PostToolUse", "web", "cse_1", "local-1"}, {"SessionStart", "web", "cse_1", ""}} {
+		if got := h.text(r[0], r[1], r[2], r[3]); got != "" {
+			t.Errorf("%v: %q", r, got)
+		}
+	}
+	h.Restart()
+	if got := h.lost("SessionStart", "web", "cse_1", "local-1"); got != done {
+		t.Errorf("a text that is lost: %q", got)
+	}
+	h.x.c.Notify(core.NotifyTextArrived, "t-2") // of another request
+	h.Settle()
+	if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != done {
+		t.Errorf("the next turn after a restart: %q", got)
+	}
+	for range 2 {
+		if got := h.text("UserPromptSubmit", "web", "cse_1", "local-1"); got != "" {
+			t.Errorf("once more: %q", got)
+		}
+		h.Restart()
+	}
+	h.ended("sw-2", switchlog.OutcomeDone, switchlog.StageDone, "", "", func(j *switchlog.Journal) { j.AskedBy.Session = "cse_1" })
+	if got := h.text("SessionStart", "web", "cse_1", ""); got != done {
+		t.Errorf("the next switch, asked for by the id of the service: %q", got)
+	}
+}
+
+// What a conversion could not keep comes with the result, a few of many, and not where the
+// data went back.
+func TestTheNotesOfAConversionComeWithTheResult(t *testing.T) {
+	t.Parallel()
+	h := newTeller(t)
+	note := func(id string, n int) {
+		var lines []switchlog.Line
+		for i := range n {
+			lines = append(lines, switchlog.Line{What: "x", Entry: fmt.Sprint(i), Text: fmt.Sprintf("Note %d.", i+1), Tell: true})
+		}
+		lines = append(lines, switchlog.Line{What: "x", Entry: "y", Text: "Not for the user."})
+		if err := switchlog.WriteRecord(h.Layout, h.Clock, id, "0.5.1", lines); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const head = "nestbox was updated from 0.5.0 to 0.5.1." + relayed + "\nTell the user this too, which the update could not keep as it was:\n- Note 1."
+	note("sw-1", 1)
+	h.ended("sw-1", switchlog.OutcomeDone, switchlog.StageDone, "", "", nil)
+	if got := h.text("SessionStart", "web", "cse_1", "local-1"); got != head {
+		t.Errorf("%q", got)
+	}
+	note("sw-2", 7)
+	h.ended("sw-2", switchlog.OutcomeDone, switchlog.StageDone, "", "", nil)
+	if got := h.text("SessionStart", "web", "cse_1", "local-1"); got != head+"\n- Note 2.\n- Note 3.\n- Note 4.\n- Note 5.\n- and 2 more, which the tool version_show has" {
+		t.Errorf("%q", got)
+	}
+	note("sw-3", 1)
+	h.ended("sw-3", switchlog.OutcomeFailed, switchlog.StageStart, switchlog.CodeStartFailed, "", nil)
+	if got := h.text("SessionStart", "web", "cse_1", "local-1"); !strings.HasSuffix(got, "- Note 1.") {
+		t.Errorf("it failed and stays: %q", got)
+	}
+	note("sw-4", 1)
+	h.ended("sw-4", switchlog.OutcomeReturned, switchlog.StageStart, switchlog.CodeStartFailed, "", nil)
+	if got := h.text("SessionStart", "web", "cse_1", "local-1"); got == "" || strings.Contains(got, "Note") {
+		t.Errorf("it went back: %q", got)
+	}
+}
+
+func TestTheLineOfASwitchOfClaudeCode(t *testing.T) {
+	for want, s := range map[string]*items.Switch{
+		"Claude Code was updated from 2.1.1 to 2.1.2.":                                      {From: "2.1.1", To: "2.1.2", Outcome: switchlog.OutcomeDone},
+		"Claude Code 2.1.2 is in use.":                                                      {To: "2.1.2", Outcome: switchlog.OutcomeDone},
+		"The update to Claude Code 2.1.2 failed: not online. Claude Code 2.1.1 runs again.": {From: "2.1.1", To: "2.1.2", Outcome: switchlog.OutcomeReturned},
+	} {
+		if got := resultLine(s, "Claude Code", "Claude Code ", "not online", "2.1.1"); got != want {
+			t.Errorf("%q", got)
+		}
+	}
+}
+
+// A session is known by its address too, which it keeps where its ids change.
+func TestTheSessionThatAskedIsKnownByItsAddress(t *testing.T) {
+	t.Parallel()
+	h := newTeller(t)
+	h.x.c.Publish(facts.SetSession("cse_7", &facts.Session{ID: "cse_7", Folder: "web", Address: "studio/web/3"}))
+	h.ended("sw-1", switchlog.OutcomeDone, switchlog.StageDone, "", "", func(j *switchlog.Journal) { j.AskedBy.Address = "studio/web/3" })
+	if got := h.text("SessionStart", "web", "cse_7", "local-7"); !strings.HasPrefix(got, "nestbox was updated") {
+		t.Errorf("%q", got)
+	}
+}
+
+// The row of a switch of Claude Code that ended before is told like one of nestbox: to who
+// asked alone, once, with the version that runs.
+func TestTheEndOfAClaudeCodeSwitchIsToldToWhoAskedAlone(t *testing.T) {
+	t.Parallel()
+	h := newTeller(t)
+	h.plant(items.Checks{InUse: "2.1.1", LastSwitch: &items.Switch{ID: "sw-c", From: "2.1.1", To: "2.1.2", Outcome: switchlog.OutcomeReturned, Code: "not_online",
+		At: h.Clock.Now(), By: &switchlog.Asker{Type: switchlog.AskedBySession, Folder: "web", Session: "local-1"}}})
+	if got := h.text("SessionStart", "web", "cse_2", "local-2"); got != "" {
+		t.Errorf("another session: %q", got)
+	}
+	if got := h.text("SessionStart", "web", "cse_1", "local-1"); got != "The update to Claude Code 2.1.2 failed: not online. Claude Code 2.1.1 runs again."+relayed {
+		t.Errorf("%q", got)
+	}
+	if got := h.text("SessionStart", "web", "cse_1", "local-1"); got != "" {
+		t.Errorf("once more: %q", got)
+	}
+}

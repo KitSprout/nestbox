@@ -33,6 +33,8 @@ func (j *Journal) EndedForm(lay layout.Layout) *api.LastSwitch {
 	l := &api.LastSwitch{From: j.From, To: j.To, At: r.At.Format(time.RFC3339), Outcome: r.Outcome, Code: r.Code, Detail: r.Detail, AskedBy: j.AskedBy.Form(), Notes: []string{}}
 	if r.Outcome != OutcomeDone {
 		l.Stage = r.Stage
+	}
+	if r.Outcome == OutcomeReturned { // and the data with it
 		return l
 	}
 	l.Notes = Notes(lay, j.ID)

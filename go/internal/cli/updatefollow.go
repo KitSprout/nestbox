@@ -390,6 +390,7 @@ func (f *updateFollower) ended(j *switchlog.Journal) int {
 		f.p.Extensions = j.Extensions
 	}
 	if r.Outcome == switchlog.OutcomeDone {
+		afterConversion(f.r, f.versions)
 		if form := j.EndedForm(f.r.Env.Layout); form != nil {
 			f.result.Notes = form.Notes
 		}

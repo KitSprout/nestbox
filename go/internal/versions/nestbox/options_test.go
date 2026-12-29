@@ -78,7 +78,7 @@ func (e *env) lastSwitch() string {
 }
 
 // shownAs are the lines below the version.
-func (e *env) shownAs() []string {
+func (e *env) shownAs() []string { // without that updates are off, as they are in most of these tests
 	b, err := json.Marshal(api.VersionForm{Version: e.m.c.Version(), Nestbox: e.m.Versions()})
 	var out bytes.Buffer
 	if err == nil {
@@ -89,7 +89,7 @@ func (e *env) shownAs() []string {
 	}
 	var lines []string
 	for _, l := range strings.Split(strings.TrimSpace(out.String()), "\n")[1:] {
-		lines = append(lines, reLastCheck.ReplaceAllString(strings.TrimSpace(l), ""))
+		lines = append(lines, strings.Replace(reLastCheck.ReplaceAllString(strings.TrimSpace(l), ""), "; updates off", "", 1))
 	}
 	return lines
 }

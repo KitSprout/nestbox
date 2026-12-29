@@ -526,6 +526,9 @@ func TestAKeepersRefusalOfTheSwitchIsWrittenAndShown(t *testing.T) {
 	e.Keeper.Refusals = map[string]*ipc.Message{ipc.TypeSwitch: {Error: "its file is writable by others", Code: switchlog.CodeFileRefused}}
 	e.updateNow()
 	p := e.progress()
+	if s, _ := e.m.Unbegun(); s != nil {
+		t.Errorf("the refused switch is told by its record, and once more: %+v", s)
+	}
 	if p.Outcome != outcomeFailed || p.Code != switchlog.CodeFileRefused || p.Error != "nestbox 1.1.0 was not switched to: its file is writable by others." {
 		t.Errorf("progress %+v", p)
 	}

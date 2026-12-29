@@ -125,6 +125,7 @@ func (w *world) revert(id string) (change.Proposed, *api.Error) {
 }
 
 func TestAnExtensionIsSetInTheEntryAfterAYes(t *testing.T) {
+	t.Parallel()
 	w := newChanging(t, coretest.Options{})
 	before := w.row("chat")
 	p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"settings":{"place":"~/lines","port":8080,"lan":true,"mode":"b"},
@@ -215,6 +216,7 @@ func (w *world) listOfHeld(name string) string {
 }
 
 func TestWhatCannotBeChosenIsRefusedAndNothingIsRecorded(t *testing.T) {
+	t.Parallel()
 	w := newChanging(t, coretest.Options{Before: func(lay layout.Layout) {
 		put(t, lay, "plain", extdir.Head("plain", "1.0.0", "b")+query+`]}`, extform.Record{})
 		put(t, lay, "broken", `{"interface": 1,`, extform.Record{})
@@ -307,6 +309,7 @@ func (w *world) secret(key string) string {
 func (w *world) waiting() map[string]string { return disk.WaitingSecrets(w.Layout) }
 
 func TestASecretGoesBesideItsChangeAndIsInNothingElse(t *testing.T) {
+	t.Parallel()
 	const typed = "hush-hush-4711"
 	w := newChanging(t, coretest.Options{})
 	ask := func() change.Proposed {
@@ -423,6 +426,7 @@ func TestASecretGoesBesideItsChangeAndIsInNothingElse(t *testing.T) {
 }
 
 func TestAChangeIsMadeOfTheExtensionItWasStatedFor(t *testing.T) {
+	t.Parallel()
 	const off = `{"extension":"chat","choices":{"service":{"on":false}}}`
 	for name, meanwhile := range map[string]func(w *world){
 		"changed by another": func(w *world) {
@@ -472,6 +476,7 @@ func TestAChangeIsMadeOfTheExtensionItWasStatedFor(t *testing.T) {
 
 // A change that a switch of versions meets waits until that is through.
 func TestAChangeOfAnExtensionWaitsForASwitchOfVersions(t *testing.T) {
+	t.Parallel()
 	w := newChanging(t, coretest.Options{})
 	p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"service":{"on":false}}}`)
 	if e != nil {
@@ -496,6 +501,7 @@ func TestAChangeOfAnExtensionWaitsForASwitchOfVersions(t *testing.T) {
 }
 
 func TestUndoingSaysWhatChangedSinceAndLeavesOutFoldersThatAreGone(t *testing.T) {
+	t.Parallel()
 	w := newChanging(t, coretest.Options{})
 	set := func(choices string) string {
 		t.Helper()
@@ -533,6 +539,7 @@ func TestUndoingSaysWhatChangedSinceAndLeavesOutFoldersThatAreGone(t *testing.T)
 
 // What a folder gained later is asked about by set, and undoing that has it unasked again.
 func TestWhatAFolderGainedIsAskedAboutAndUndone(t *testing.T) {
+	t.Parallel()
 	w := newChanging(t, coretest.Options{Before: func(lay layout.Layout) {
 		put(t, lay, "chat", chooses, extform.Record{Settings: map[string]string{"port": "80"}})
 	}})
@@ -561,6 +568,7 @@ func TestWhatAFolderGainedIsAskedAboutAndUndone(t *testing.T) {
 }
 
 func TestAnExtensionIsRemovedInTheEntryAfterAYes(t *testing.T) {
+	t.Parallel()
 	w := newChanging(t, coretest.Options{Before: func(lay layout.Layout) { data(t, lay, "chat") }})
 	if w.listOfHeld("chat") != "running" {
 		t.Fatal("its service does not run")
@@ -628,6 +636,7 @@ func (w *world) gone(id string) {
 
 // The warden ends at each step of a removal, and the next one does the rest.
 func TestARemovalThatIsCutOffIsDoneByTheNextStart(t *testing.T) {
+	t.Parallel()
 	for name, cut := range map[string]struct {
 		through int // how many of its workers are through when the warden ends
 		by      func(w *world)
@@ -678,6 +687,7 @@ func cutAfter(t *testing.T, through int) (w *world, goesOn func()) {
 
 // The same for a change of the choices, whose secret is put in force first.
 func TestASetThatIsCutOffIsDoneByTheNextStart(t *testing.T) {
+	t.Parallel()
 	for name, done := range map[string]func(w *world, id string){
 		"before the secret": func(*world, string) {},
 		"after the secret": func(w *world, id string) {
@@ -739,6 +749,7 @@ const takesMessages = `{"kind": "message", "run": ["sh"]}`
 
 // What the folder gained is taken up by a set, which says so with what it may do then.
 func TestASetSaysWhatItTakesUpOfAnEditedManifest(t *testing.T) {
+	t.Parallel()
 	w := newChanging(t, coretest.Options{})
 	w.edit(takesMessages, takesMessages+`, {"kind": "reply", "run": ["sh"]}`)
 	p, e := w.propose(extform.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
@@ -762,6 +773,7 @@ func TestASetSaysWhatItTakesUpOfAnEditedManifest(t *testing.T) {
 
 // Edited while the change is under way, the folder is not taken up by it.
 func TestAnEditDuringAChangeIsTakenUpByNobody(t *testing.T) {
+	t.Parallel()
 	for name, secrets := range map[string][]string{"with a secret": {"token"}, "without": nil} {
 		w, goesOn := cutAfter(t, 1)
 		was := w.row("chat")
@@ -790,6 +802,7 @@ func TestAnEditDuringAChangeIsTakenUpByNobody(t *testing.T) {
 
 // The summary is true alone: what is allowed anew is in it however much changes.
 func TestTheSummaryNamesWhatIsAllowed(t *testing.T) {
+	t.Parallel()
 	w := newChanging(t, coretest.Options{Before: func(lay layout.Layout) {
 		r := chat()
 		r.Allowed, r.Report, r.ServiceOff = nil, &manifest.ReportChoice{Every: time.Hour}, true
@@ -803,6 +816,7 @@ func TestTheSummaryNamesWhatIsAllowed(t *testing.T) {
 }
 
 func TestWhatIsNotAskedForAnyMoreIsDroppedAndNothingMissingHoldsUpAnother(t *testing.T) {
+	t.Parallel()
 	w := newChanging(t, coretest.Options{})
 	w.edit(`{"name": "put", "kind": "action"`, `{"name": "put", "kind": "query"`)
 	w.edit(`"report": {"every": "6h", "run": ["sh"]}, `, "")
@@ -828,6 +842,7 @@ func TestWhatIsNotAskedForAnyMoreIsDroppedAndNothingMissingHoldsUpAnother(t *tes
 
 // Its service is started anew by a set, and stopped before a removal takes anything.
 func TestTheServiceFollowsAChange(t *testing.T) {
+	t.Parallel()
 	w := newChanging(t, coretest.Options{})
 	pid := w.Keeper.PIDOf(ipc.Extension("chat"))
 	p, _ := w.propose(extform.KindSet, `{"extension":"chat","choices":{"settings":{"port":81}}}`)
@@ -847,6 +862,7 @@ func TestTheServiceFollowsAChange(t *testing.T) {
 
 // A removal whose files are left meets the extension added again: it leaves that alone.
 func TestARemovalLeavesAnExtensionAloneThatWasAddedAgain(t *testing.T) {
+	t.Parallel()
 	w, goesOn := cutAfter(t, 1)
 	p, _ := w.propose(extform.KindRemove, `{"extension":"chat"}`)
 	w.Confirm("e", p.ID)
@@ -859,6 +875,7 @@ func TestARemovalLeavesAnExtensionAloneThatWasAddedAgain(t *testing.T) {
 
 // What a change left that no warden ended is deleted at the next start.
 func TestSecretsOfNoChangeAreDeleted(t *testing.T) {
+	t.Parallel()
 	w := newChanging(t, coretest.Options{Before: func(lay layout.Layout) {
 		if err := disk.KeepWaiting(lay, "chat", "chg-ZZZZ", map[string]string{"token": "x"}); err != nil {
 			t.Fatal(err)

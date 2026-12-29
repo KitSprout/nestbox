@@ -24,6 +24,9 @@ func runVersion(r *console.Run, c console.Command, p console.Parsed) int {
 	if check && err != nil {
 		return r.CallFailed(err)
 	}
+	if !answered {
+		v, answered = afterConversion(r, func() (api.VersionForm, bool) { v, ok, _ := versions(r, false); return v, ok })
+	}
 	v.Version, v.Test, v.Words = r.Env.Version, r.Env.TestBuild, r.OwnWords
 	path := r.Env.Layout.SwitchJournal()
 	unread := ownSwitch(r, &v, answered)
@@ -101,6 +104,30 @@ func versions(r *console.Run, check bool) (v api.VersionForm, answered bool, err
 	case <-t.C():
 	}
 	return v, false, nil
+}
+
+// notesWait is how long a command waits for the notes of a conversion that has just ended.
+const notesWait = 5 * time.Second
+
+// afterConversion asks, where a switch that converted the data has just ended, until the
+// warden answers, for as long as notesWait: before it does it adds to the notes what became
+// of Claude Code's permission rules.
+func afterConversion(r *console.Run, ask func() (api.VersionForm, bool)) (v api.VersionForm, answered bool) {
+	j, err := switchlog.Read(r.Env.Layout.SwitchJournal())
+	if err != nil || j == nil || j.Result == nil || !j.Converts() || j.Result.Outcome == switchlog.OutcomeReturned {
+		return v, false
+	}
+	clk := r.Env.Clock
+	began := clk.Now()
+	if ago := began.Sub(j.Result.At.Truncate(time.Second)); ago < 0 || ago >= notesWait {
+		return v, false
+	}
+	for {
+		if v, answered = ask(); answered || clk.Now().Sub(began) >= notesWait {
+			return v, answered
+		}
+		<-clk.NewTimer(notesWait / 50).C()
+	}
 }
 
 // ownSwitch puts into v what the record of the last switch of nestbox says: a switch

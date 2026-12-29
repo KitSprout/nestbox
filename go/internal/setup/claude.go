@@ -54,15 +54,15 @@ func followedChannel(ctx context.Context, st *state) (string, error) {
 }
 
 // claudeInPlace skips the step when its record names a version whose
-// executable is on disk, or where later ones took the place of that, when the
-// one in use is there and works; the version is kept for the login step.
+// executable is on disk and not too old for this program, or where later ones took the
+// place of that, when the one in use is there and works; the version is kept for the login step.
 func claudeInPlace(ctx context.Context, st *state) (bool, error) {
 	v, ok, err := st.rec.Get(ctx, sysservice.ClaudeRow)
 	if err != nil || !ok {
 		return false, err
 	}
 	var r claudeRecord
-	if json.Unmarshal([]byte(v), &r) != nil || r.Exe == "" || !fileExists(r.Exe) {
+	if json.Unmarshal([]byte(v), &r) != nil || r.Exe == "" || !fileExists(r.Exe) || belowClaude(r.Version, st.goesTo().ClaudeMinimum) {
 		return st.claudeInUse(ctx)
 	}
 	st.claudeVer, st.claudeExe = r.Version, r.Exe
@@ -96,52 +96,76 @@ func (st *state) claudeInUse(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// runClaude follows the channel, downloads the version's signed manifest and
-// executable, and verifies the executable in the background way, with what the
-// services need of it. A channel that cannot be read, a manifest that does not
-// verify or an executable that fails stops the step.
+// runClaude takes the version that the channel names, with what the services need of it.
+// A channel that cannot be read, a manifest that does not verify or an executable that
+// fails stops the step.
 func runClaude(ctx context.Context, st *state) error {
-	channel, err := followedChannel(ctx, st)
+	c, err := st.newestClaude(ctx)
 	if err != nil {
 		return err
 	}
-	version, err := st.cfg.Dist.Channel(ctx, channel)
+	m, err := st.cfg.Dist.Manifest(ctx, c.version)
 	if err != nil {
-		return fmt.Errorf("reading the %s channel: %w", channel, err)
+		return fmt.Errorf("the manifest of Claude Code %s: %w", c.version, err)
 	}
-	want, err := claudecli.ParseVersion(version)
-	if err != nil {
-		return fmt.Errorf("the %s channel names %q: %w", channel, version, err)
-	}
-	m, err := st.cfg.Dist.Manifest(ctx, version)
-	if err != nil {
-		return fmt.Errorf("the manifest of Claude Code %s: %w", version, err)
-	}
-	fmt.Fprintf(st.warn, "Downloading Claude Code %s...\n", version)
-	// The version is verified and recorded before the install lock goes: a
-	// running warden's sweep works under it and keeps the version install
-	// recorded, so it never deletes this one in between.
-	var r claudeRecord
-	placed := false
-	_, err = st.cfg.Dist.InstallThen(ctx, m, func(inst download.Installed) error {
-		placed = true
-		c, err := st.cfg.Claude(inst.Exe, st.cfg.claudeEnv())
-		if err != nil {
-			return err
-		}
-		if err := claudecheck.Usable(ctx, c, inst.Exe, want, st.cfg.Needs); err != nil {
-			return err
-		}
-		r = claudeRecord{Version: want.String(), Exe: inst.Exe, SHA256: inst.SHA256, Channel: channel}
+	// The version is recorded before the install lock goes: a running warden's sweep
+	// works under it and keeps the version install recorded, so it never deletes this
+	// one in between.
+	r, _, err := st.placeClaude(ctx, c, m, func(r claudeRecord) error {
 		b, _ := json.Marshal(r)
 		return st.rec.Put(ctx, sysservice.ClaudeRow, string(b))
 	})
-	if err != nil && !placed {
-		return fmt.Errorf("downloading Claude Code %s: %w", version, err)
-	}
 	if err != nil {
 		return err
 	}
 	st.claudeVer, st.claudeExe = r.Version, r.Exe
 	return nil
+}
+
+// channelClaude is the version of Claude Code that a channel names.
+type channelClaude struct {
+	channel, version string
+	want             claudecli.Version
+}
+
+// newestClaude reads the channel that Claude Code follows.
+func (st *state) newestClaude(ctx context.Context) (c channelClaude, err error) {
+	if c.channel, err = followedChannel(ctx, st); err != nil {
+		return c, err
+	}
+	if c.version, err = st.cfg.Dist.Channel(ctx, c.channel); err != nil {
+		return c, fmt.Errorf("reading the %s channel: %w", c.channel, err)
+	}
+	if c.want, err = claudecli.ParseVersion(c.version); err != nil {
+		return c, fmt.Errorf("the %s channel names %q: %w", c.channel, c.version, err)
+	}
+	return c, nil
+}
+
+// placeClaude downloads the version by its signed manifest m and verifies the executable
+// in the background way. then, when not nil, runs before the install lock goes.
+// placed says that the executable came.
+func (st *state) placeClaude(ctx context.Context, c channelClaude, m download.Manifest, then func(claudeRecord) error) (r claudeRecord, placed bool, err error) {
+	if !fileExists(st.cfg.Layout.ClaudeExe(c.version)) {
+		fmt.Fprintf(st.warn, "Downloading Claude Code %s...\n", c.version)
+	}
+	_, err = st.cfg.Dist.InstallThen(ctx, m, func(inst download.Installed) error {
+		placed = true
+		cl, err := st.cfg.Claude(inst.Exe, st.cfg.claudeEnv())
+		if err != nil {
+			return err
+		}
+		if err := claudecheck.Usable(ctx, cl, inst.Exe, c.want, st.cfg.Needs); err != nil {
+			return err
+		}
+		r = claudeRecord{Version: c.want.String(), Exe: inst.Exe, SHA256: inst.SHA256, Channel: c.channel}
+		if then == nil {
+			return nil
+		}
+		return then(r)
+	})
+	if err != nil && !placed {
+		return r, false, fmt.Errorf("downloading Claude Code %s: %w", c.version, err)
+	}
+	return r, placed, err
 }

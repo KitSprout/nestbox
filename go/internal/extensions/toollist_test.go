@@ -46,6 +46,7 @@ func (w *world) addActs(allowed extform.Allowed) {
 }
 
 func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ask := func(c core.Caller, mark string) chan api.Response {
 		got := make(chan api.Response, 1)
@@ -176,6 +177,7 @@ func TestASessionsListIsHeldUntilItIsAnother(t *testing.T) {
 }
 
 func TestWhereASessionIsDecidesWhichToolsItIsOffered(t *testing.T) {
+	t.Parallel()
 	entry, service := decl.Tool{Name: "e", EntryOnly: true}, decl.Tool{Name: "s", ServiceOnly: true}
 	for _, c := range []struct {
 		name string

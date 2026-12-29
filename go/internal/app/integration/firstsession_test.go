@@ -111,16 +111,20 @@ func TestTheSessionThatAMessageWaitsForIsOpenAgainAfterARestart(t *testing.T) {
 		t.Fatalf("the message did not come in: %s\n%s", m.command("inbox", "read", id), m.systemServiceOutput())
 	}
 
-	// The same after a stop and a start of the whole of nestbox, as at a reboot.
+	// The same after a stop and a start of the whole of nestbox, as at a reboot, hours later.
 	m.stopSystemService()
-	m.startSystemService()
-	m.waitEntryOnline("online after a stop of nestbox", isOnline)
-	m.waitState("entry", two, "active")
-
 	files, _ := filepath.Glob(filepath.Join(under.layout(m.home).ConfigDir, "projects", "*", "bridge-pointer.host.json"))
 	if len(files) != 1 {
 		t.Fatalf("records of a service: %q", files)
 	}
+	old := realClock.Now().Add(-5 * time.Hour)
+	if err := os.Chtimes(files[0], old, old); err != nil {
+		t.Fatal(err)
+	}
+	m.startSystemService()
+	m.waitEntryOnline("online after a stop of nestbox", isOnline)
+	m.waitState("entry", two, "active")
+
 	if err := os.WriteFile(files[0], []byte(`{"first": "", "environmentId": "env_other_form"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
