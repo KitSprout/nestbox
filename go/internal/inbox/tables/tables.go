@@ -358,7 +358,10 @@ func Noticed(tx *store.Tx) ([]plan.Told, error) {
 func ForgetNoticed(tx *store.Tx, open []string) error {
 	_, err := tx.Exec(`DELETE FROM inbox_told WHERE way != '' AND what NOT IN (SELECT id FROM inbox_messages)
 		AND what NOT IN (SELECT value FROM json_each(?))`, cmp.Or(JSONText(open), "[]"))
-	return err
+	if err != nil {
+		return err
+	}
+	return sweepTried(tx, cmp.Or(JSONText(open), "[]"))
 }
 
 // ItemKey names an item of a delivery list: the folder whose list it is, "" for the

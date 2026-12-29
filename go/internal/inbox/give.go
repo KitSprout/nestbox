@@ -223,7 +223,30 @@ func (m *Module) compose(tx *store.Tx, v *view, r hooktext.Request, due []plan.B
 			}
 		}
 	}
+	if t := m.talks[r.Session]; t != nil && t.own == plan.KindDelivery && r.Event == eventTurnStart {
+		if err := m.goesOn(tx, v, r.Session, full[:took], full[took:]); err != nil {
+			return "", err
+		}
+	}
 	return out, aside(full[:took], false)
+}
+
+// goesOn takes the try back of the messages for which there was no room beside others that
+// are given for the first time: the line that brings them next is another one.
+func (m *Module) goesOn(tx *store.Tx, v *view, session string, given, left []stored.Record) error {
+	first := slices.ContainsFunc(given, func(r stored.Record) bool {
+		return !slices.ContainsFunc(v.In.Tried, func(t plan.Tried) bool {
+			return t.Kind == plan.KindDelivery && t.What == r.ID && t.Session == v.Address(session) && t.Times > 1
+		})
+	})
+	if !first {
+		return nil
+	}
+	var ids []string
+	for _, r := range left {
+		ids = append(ids, r.ID)
+	}
+	return tables.Untry(tx, plan.KindDelivery, session, ids...)
 }
 
 // handed notes when the text id had messages set aside, for the last few texts.

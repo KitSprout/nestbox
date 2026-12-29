@@ -102,7 +102,7 @@ func (p *Planner) lines() {
 	tried := map[string]bool{} // by version
 	line := func(l Line) bool {
 		s := p.sessions[l.Session]
-		if s == nil || written[l.Session] {
+		if s == nil || written[l.Session] || p.inVain(l) {
 			return false
 		}
 		v, trial := p.in.Versions[s.Version], p.lacks(s, l.Kind)
@@ -220,6 +220,10 @@ func (p *Planner) open() {
 		}
 		if again := p.in.Folders[d.folder].NotBefore; again.After(p.in.Now) {
 			p.look(again)
+			continue
+		}
+		if held, until := p.held(KindNew, m.ID, ""); held {
+			p.look(until)
 			continue
 		}
 		if i, ok := at[d.batch]; ok && d.batch != "" {

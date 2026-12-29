@@ -41,6 +41,7 @@ const (
 	WhyDenied  Why = "question_off" // its session's mode denies the question
 	WhyLimit   Why = "usage_limit"  // the usage limit is met
 	WhyTold    Why = "told"         // its one line was given
+	WhyVain    Why = "in_vain"      // the turns begun for it did not bring it in
 )
 
 // Step is what nestbox does next with a message.
@@ -102,7 +103,8 @@ const (
 	WasLost       Outcome = "lost"      // a question's box is gone unanswered; its rows stay, as Lost since then
 	Over          Outcome = "over"      // a question of which nothing waits any more
 	TimePassed    Outcome = "time_passed"
-	TimeWaits     Outcome = "time_waits" // a notice's time came, and its session is at work
+	WaitsAgain    Outcome = "waits_again" // an item brings in by another way what no session could be opened for
+	TimeWaits     Outcome = "time_waits"  // a notice's time came, and its session is at work
 )
 
 // Change is something the plan found to have ended. Whoever acts on the plan
@@ -173,16 +175,17 @@ type Planner struct {
 	decisions map[string]Decision
 	bySession map[string][]string // the messages that a turn of the session can bring in, by arrival
 	begun     map[string]bool     // the new sessions whose first turn runs and whose hook has not asked for its text yet
-	free      int                 // how many new sessions may open
-	working   int                 // the new sessions in the turn of their messages
-	behind    []string            // the new sessions, where all of them wait for the user
+	tried     map[tryOf]Tried
+	free      int      // how many new sessions may open
+	working   int      // the new sessions in the turn of their messages
+	behind    []string // the new sessions, where all of them wait for the user
 	plan      Plan
 }
 
 // New reads the input. It keeps nothing of it but for the answers.
 func New(in Input) *Planner {
 	p := &Planner{in: in, zone: in.Zone, sessions: map[string]*Session{}, deliver: map[string]Row{}, line: map[string]bool{},
-		asked: map[string]*asked{}, begun: map[string]bool{}, putOff: map[string]bool{}, at: map[string]int{}, decisions: map[string]Decision{}, bySession: map[string][]string{}}
+		asked: map[string]*asked{}, begun: map[string]bool{}, tried: map[tryOf]Tried{}, putOff: map[string]bool{}, at: map[string]int{}, decisions: map[string]Decision{}, bySession: map[string][]string{}}
 	if p.zone == nil {
 		p.zone = time.UTC
 	}
@@ -194,8 +197,16 @@ func New(in Input) *Planner {
 	for i, m := range p.msgs {
 		p.at[m.ID] = i
 	}
+	for _, t := range in.Tried {
+		if t.Over(in.Now, in.Waits.Retry) {
+			continue
+		}
+		p.tried[tryOf{t.Kind, t.What, t.Session}] = t
+	}
 	p.expire()
+	p.takeUp()
 	p.judge()
+	p.takeUp() // what just failed too, so that every place sees the same
 	p.countNew()
 	for _, m := range p.msgs {
 		if m.Extension == "" && p.waits(m) && m.Unclaimed.Reason == PutOff {
@@ -206,6 +217,28 @@ func New(in Input) *Planner {
 		p.settle(&p.msgs[i])
 	}
 	return p
+}
+
+// takeUp takes the reason off each message for which no session could be opened, once an item
+// brings it in by another way or was set anew: from then on it waits like any other, for
+// whatever asks. Nowhere else is it asked whether such a message still waits.
+func (p *Planner) takeUp() {
+	for i := range p.msgs {
+		m := &p.msgs[i]
+		if m.Unclaimed.Reason != OpenFailed || m.Extension != "" || !p.waits(*m) {
+			continue
+		}
+		if d := p.decide(*m); d.Unclaimed != "" && d.Unclaimed != Waiting || !d.Next.ComesIn() {
+			continue
+		}
+		m.Unclaimed = Unclaimed{}
+		p.change(WaitsAgain, "", "", p.in.Now, m.ID)
+		for k := range p.tried { // it was the user who set the item
+			if k.what == m.ID {
+				delete(p.tried, k)
+			}
+		}
+	}
 }
 
 // settle decides for one message and notes what follows for the others.
@@ -461,6 +494,10 @@ func (p *Planner) into(m Message, d Decision, it items.Item, since time.Time) De
 	}
 	if why := p.refuses(s, kind); why != "" {
 		d.Next = &Step{Action: NextTurn, Why: why}
+		return d
+	}
+	if held, until := p.held(kind, m.ID, s.Address); held && until.IsZero() {
+		d.Next = &Step{Action: NextTurn, Why: WhyVain}
 		return d
 	}
 	if kind == KindQuestion {

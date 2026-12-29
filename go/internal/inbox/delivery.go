@@ -207,8 +207,11 @@ func (m *Module) questionTo(session string, stage plan.Stage, at time.Time, whic
 		rows, err := tables.Rows(tx)
 		for _, r := range rows {
 			if err == nil && r.Kind == plan.KindQuestion && r.Receiver == session && which(r) {
+				if stage == plan.Shown && r.Stage == string(plan.Handed) { // it was not in vain: what follows is the user's
+					err = tables.Untry(tx, r.Kind, session, r.Message)
+				}
 				r.Stage, r.At, any = string(stage), ms(at), true
-				err = tables.SetRow(tx, r)
+				err = errors.Join(err, tables.SetRow(tx, r))
 			}
 		}
 		return err
@@ -439,7 +442,7 @@ func (m *Module) readRecords() {
 // writeLine writes a line to its session. Its rows are stored first, so that a restart in between writes
 // none twice, and taken back when the line cannot be written.
 func (m *Module) writeLine(l plan.Line) {
-	at, session, version := ms(m.c.Now()), "", ""
+	at, session, version, before := ms(m.c.Now()), "", "", 0
 	err := m.c.Tx(func(tx *store.Tx) error {
 		v, err := parties.Look(m.c, tx)
 		if err != nil {
@@ -462,6 +465,17 @@ func (m *Module) writeLine(l plan.Line) {
 				err = tables.SetRow(tx, tables.Row{Message: id, Receiver: session, Kind: l.Kind, Stage: string(plan.Sent), At: at})
 			}
 		}
+		if err == nil {
+			retry, _ := m.host.Waits()
+			err = errors.Join(tables.DropTried(tx, session, at, retry), tables.SetTried(tx, l.Kind, session, at, l.Tries()...))
+		}
+		if list, e := tables.Tried(tx); err == nil && e == nil {
+			for _, t := range list {
+				if t.Kind == l.Kind && t.Session == session && slices.Contains(l.Tries(), t.What) {
+					before = max(before, t.Times-1)
+				}
+			}
+		}
 		return err
 	})
 	if err != nil {
@@ -469,6 +483,9 @@ func (m *Module) writeLine(l plan.Line) {
 		m.again = m.c.Now().Add(asking.Retry)
 		m.look()
 		return
+	}
+	if before > 1 { // which nothing should lead to
+		m.c.Log().Warn("inbox.line", "line_again", "a line is written once more for what earlier ones did not end; each comes later than the one before", "session", session, "kind", string(l.Kind), "before", before)
 	}
 	if !able.Try(m.c, version, l.Kind) {
 		m.unwritten(l, session, at)
@@ -507,6 +524,9 @@ func (m *Module) unwritten(l plan.Line, session string, at time.Time) {
 				err = tables.DropRows(tx, l.Kind, session, r.Message)
 			}
 		}
+		if err == nil {
+			err = tables.Untry(tx, l.Kind, session, l.Tries()...)
+		}
 		return err
 	})
 	if err != nil {
@@ -521,6 +541,19 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 		drop := func(kind plan.Kind) error { return tables.DropRows(tx, kind, session, c.Messages...) }
 		var err error
 		switch c.Outcome {
+		case plan.WaitsAgain:
+			err = m.each(tx, c.Messages, func(r *stored.Record) bool {
+				if r.State != StateUnread || r.Unclaimed == nil || r.Unclaimed.Reason != string(plan.OpenFailed) {
+					return false
+				}
+				r.Unclaimed = nil
+				return true
+			})
+			for _, id := range c.Messages {
+				if err == nil {
+					err = tables.ForgetTried(tx, id)
+				}
+			}
 		case plan.HasExpired:
 			err = m.each(tx, c.Messages, func(r *stored.Record) bool {
 				if r.State != StateUnread {
@@ -563,14 +596,14 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 				err = m.putOff(tx, session, c.At, c.Messages)
 			}
 		case plan.NotTaken:
-			if err = drop(c.Kind); err == nil {
+			if err = errors.Join(drop(c.Kind), tables.Untry(tx, c.Kind, session, c.Messages...)); err == nil {
 				err = tables.SetTold(tx, sessions.ToldLine, session, c.At)
 			}
 			if folder, _, _ := strings.Cut(c.Session, "/"); c.Ran {
 				tx.AfterCommit(func() { m.sees(session, folder, able.Line, false) })
 			}
 		case plan.NoBox:
-			if err = drop(plan.KindQuestion); err == nil {
+			if err = errors.Join(drop(plan.KindQuestion), tables.Untry(tx, plan.KindQuestion, session, c.Messages...)); err == nil {
 				err = tables.SetTold(tx, sessions.ToldBox, session, c.At)
 			}
 			if folder, _, _ := strings.Cut(c.Session, "/"); c.Ran {
@@ -581,6 +614,9 @@ func (m *Module) keep(tx *store.Tx, v *view, changes []plan.Change) error {
 				if err == nil {
 					err = tables.SetRow(tx, tables.Row{Message: id, Receiver: session, Kind: plan.KindQuestion, Stage: string(plan.Lost), At: c.At})
 				}
+			}
+			if err == nil {
+				err = tables.Untry(tx, plan.KindQuestion, session, c.Messages...) // it is asked anew after a while of its own
 			}
 		case plan.Over:
 			err = drop(plan.KindQuestion)

@@ -106,5 +106,6 @@ var Whys = map[plan.Why]string{
 	plan.WhyRecord:  "Claude Code's record of its sessions could not be read",
 	plan.WhyDenied:  "its session is in the mode dontAsk, which denies the question",
 	plan.WhyLimit:   "the account's usage limit is reached",
+	plan.WhyVain:    "the turns that nestbox began for it did not bring it in, so it begins no more of them",
 	plan.WhyTold:    "its session was told of it in one line",
 }

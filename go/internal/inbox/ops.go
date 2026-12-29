@@ -397,7 +397,7 @@ func (m *Module) mark(call *core.Call, a MarkArgs) {
 		if isItem(r.Target) {
 			r.ExpiresAt = lastDay(nil, m.c.Now()) // it is handed over anew
 		}
-		return nil, handover.Forget(tx, r.ID) // what was begun with it counts no more
+		return nil, errors.Join(handover.Forget(tx, r.ID), tables.ForgetTried(tx, r.ID)) // what was begun with it counts no more
 	})
 	if !ok {
 		return
@@ -546,7 +546,7 @@ func (m *Module) Reassign(id, to string, by Source, anyCaller bool) (WriteReply,
 			return err
 		}
 		// Where it goes, nobody was asked about it yet.
-		if err := handover.Forget(tx, r.ID); err != nil {
+		if err := errors.Join(handover.Forget(tx, r.ID), tables.ForgetTried(tx, r.ID)); err != nil {
 			return err
 		}
 		decided, _, err := m.decisions(tx)
