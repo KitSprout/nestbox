@@ -1,5 +1,5 @@
-# Checks every pull request into main or into a version's branch (feat/<version>),
-# and every push to main.
+# Checks every pull request into main, into a version's branch (feat/<version>) or
+# into another pull request's branch, and every push to main.
 #
 # The checks job runs the gate's whole-tree steps on Linux; their build step
 # vets and builds for darwin and linux both. The release-scripts job tests
@@ -23,7 +23,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, 'feat/**']
+    branches: [main, 'feat/**', 'fix/**']
   push:
     branches: [main]
   workflow_dispatch:
