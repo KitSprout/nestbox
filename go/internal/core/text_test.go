@@ -39,7 +39,7 @@ func TestTheTextIsJoinedFromTheContributorsInTheOrderTheyRegisteredAndTheFirstTi
 func TestTheTextWithNoContributorIsEmpty(t *testing.T) {
 	m := &testModule{name: "m"}
 	coretest.New(t, coretest.Options{NoKeeper: true}, m)
-	if got := m.c.Text(hooktext.Request{Event: "SessionStart"}); got != (hooktext.Piece{}) {
+	if got := m.c.Text(hooktext.Request{Event: "SessionStart"}); got.Context != "" || got.Title != "" || got.Fill != nil || got.Login {
 		t.Fatalf("%+v", got)
 	}
 }

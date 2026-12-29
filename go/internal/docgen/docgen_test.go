@@ -62,6 +62,8 @@ func sample() []*decl.Decl {
 	}{}}, decl.ChangeKind{Name: "b", Also: "nobody", Doc: "Sets b.", Instead: "c", Content: struct {
 		Z string `json:"z" doc:"the z"`
 	}{}}, decl.ChangeKind{Name: "c", Reserved: "it is not there", Doc: "Sets c."})
+	a.VersionKind(decl.VersionKind{Name: "tool", Program: "Tool", Doc: "From its site.", Trial: "canary", Scheduled: true, Back: "the one before"},
+		decl.VersionKind{Name: "part", Program: "Part", Doc: "From a file.", Back: "nothing"})
 	a.Command(decl.Command{Name: "thing", Synopsis: "nestbox thing [--json]", Kind: decl.CommandQuery, Op: "thing", Group: "things",
 		Help: "Show the thing.", Flags: []decl.Flag{{Name: "json", Doc: "As JSON."}}})
 	a.Command(decl.Command{Name: "things", Synopsis: "nestbox things", Kind: decl.CommandQuery, Op: "thing", Group: "things",
@@ -135,7 +137,8 @@ func TestEventsToolsCommandsOperationsAndLimits(t *testing.T) {
 				"Each kind takes these fields in `content`; another field is refused.\n\n| Kind | Fields |\n| --- | --- |\n| `a` | `x`: the x (a text). `y` (optional): the y. |\n"},
 		"commands.md": {"## things", "A list with the columns NAME, ID; `-q` prints only the ids, one per line. It keeps growing, so it shows 30 rows unless `--limit <n>` or `--limit 0` says otherwise", "`nestbox thing [--json]`", "query", "Show the thing.", "`--json`"},
 		"operations.md": {"| `thing` | query | alpha | Reads a thing. |", "| `thing_set` | change | alpha | Sets a thing. |", "| `a` | change | alpha | Sets a. |",
-			"| `a` | Sets a. | a session of the entry | always | a |\n| `b` | Sets b. | nobody | always | no; c |\n"},
+			"| `a` | Sets a. | a session of the entry | always | a |\n| `b` | Sets b. | nobody | always | no; c |\n",
+			"| `tool` | From its site. | yes | yes, the canary | the one before |\n| `part` | From a file. | no | no | nothing |\n"},
 		"limits.md": {"| `no_boot` | macos, linux | Starts only at login. |", "| `root_only` | only while running as root | Holds as root. |",
 			"| `now_and_then` | everywhere, while the status lists it | Holds at times. |"},
 	} {

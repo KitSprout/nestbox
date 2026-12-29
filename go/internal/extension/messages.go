@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/textfmt"
 )
 
 // How a session takes an extension's messages, as the user chose.
@@ -107,6 +108,15 @@ func IssueCredential(lay layout.Layout, name string) (string, error) {
 	return hashOf(c), nil
 }
 
+// CredentialHash is the form in which the record keeps the credential that the extension
+// name has; "" when it has none.
+func CredentialHash(lay layout.Layout, name string) string {
+	if c := Credential(lay, name); c != "" {
+		return hashOf(c)
+	}
+	return ""
+}
+
 // Credential reads the credential of the extension name; "" when it has
 // none.
 func Credential(lay layout.Layout, name string) string {
@@ -118,37 +128,88 @@ func Credential(lay layout.Layout, name string) string {
 }
 
 // Holds says whether credential is the one the record keeps.
-func (s Sending) Holds(credential string) bool {
-	return credential != "" && subtle.ConstantTimeCompare([]byte(hashOf(credential)), []byte(s.Credential)) == 1
+func (s Sending) Holds(credential string) bool { return holds(s.Credential, credential) }
+
+// Known says whether credential is the extension's.
+func (r Row) Known(credential string) bool { return holds(r.Credential, credential) }
+
+func holds(hash, credential string) bool {
+	return credential != "" && subtle.ConstantTimeCompare([]byte(hashOf(credential)), []byte(hash)) == 1
 }
 
 // Operation names of the extensions' messages.
 const (
 	// OpAPISend is nestbox api send: an extension's message.
 	OpAPISend = "api_send"
-	// OpDelivery answers which subscription items bring an extension's
+	// OpDelivery answers which items of the delivery lists bring an extension's
 	// messages into conversations, and which settings would change them.
 	OpDelivery = "extension_delivery"
 )
 
 // What nestbox does next with a message that waits.
 const (
-	NextTurn    = "next_turn"   // it comes in at the user's next turn there
-	NextSession = "new_session" // it comes in when a new session starts
-	NextAfter   = "after"       // a time of day holds it back until the time; then it comes in
-	NextExpires = "expires"     // its validity ends, at the time, while it is held back
-	NextRetry   = "retry"       // it is handed to its extension again, at the time
-	NextQueued  = "queued"      // it is being handed to its extension, or waits behind another
+	NextTurn         = "next_turn"     // it comes in at the user's next turn in its session
+	NextNow          = "automatic"     // it comes in as soon as its session can take it
+	NextAt           = "scheduled"     // it comes in at the time
+	NextAsk          = "ask"           // the user is asked about it as soon as its session is idle
+	NextSession      = "new_session"   // a new session opens for it
+	NextExpires      = "expires"       // its validity ends, at the time, before it comes in
+	NextRetry        = "retry"         // it is handed to its extension again, at the time
+	NextQueued       = "queued"        // it is being handed to its extension, or waits behind another
+	NextOtherAccount = "other_account" // its session belongs to another account
+	NextNeedsRestart = "needs_restart" // its folder runs under another account
+	NextYourAnswer   = "your_answer"   // its session waits for an answer of the user's
+	NextWhenOpen     = "when_open"     // its session is not open
+	NextManual       = "manual"        // it comes in only when it is asked for
 )
 
 // Next is the step planned for a message that waits.
 type Next struct {
-	What string     `json:"what" as:"action" doc:"next_turn, new_session, after, expires, retry or queued"`
-	At   *time.Time `json:"at,omitempty" doc:"when, for after, expires and retry"`
+	What string     `json:"what" as:"action" doc:"next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual"`
+	At   *time.Time `json:"at,omitempty" doc:"when, where a time is known"`
 }
 
-// APISendArgs are an extension's message. Without ReplyTo and To it goes to
-// the one folder the user chose.
+// Says is the step in words that stand after a comma or a semicolon; nil is a message
+// that nobody gets by itself.
+func (n *Next) Says(zone *time.Location) string {
+	if n == nil {
+		return "it waits in the inbox until somebody takes it"
+	}
+	at := ""
+	if n.At != nil {
+		at = " at " + textfmt.Time(*n.At, zone)
+	}
+	switch n.What {
+	case NextTurn:
+		return "it comes in at the user's next turn in its session"
+	case NextNow:
+		return "it comes in as soon as its session can take it"
+	case NextAt:
+		return "it comes in" + at
+	case NextAsk:
+		return "the user is asked about it as soon as its session is idle"
+	case NextSession:
+		return "a new session opens for it"
+	case NextExpires:
+		return "its validity ends" + at + ", before it comes in"
+	case NextRetry:
+		return "it is handed to its extension again" + at
+	case NextQueued:
+		return "it is handed to its extension"
+	case NextOtherAccount:
+		return "it comes in once the account of its session is in use"
+	case NextNeedsRestart:
+		return "it comes in once its folder was restarted, which runs under another account"
+	case NextYourAnswer:
+		return "it comes in once the user has answered in its session"
+	case NextWhenOpen:
+		return "it comes in once its session is open"
+	}
+	return "it waits in the inbox until somebody takes it"
+}
+
+// APISendArgs are an extension's message. Without ReplyTo and To it belongs to no
+// folder.
 type APISendArgs struct {
 	From       string   `json:"from"`
 	Credential string   `json:"credential"`
@@ -167,30 +228,39 @@ type APISendArgs struct {
 // APISendReply answers a message taken.
 type APISendReply struct {
 	ID        string `json:"id" doc:"the message, as nestbox inbox read takes it"`
-	Delivery  string `json:"delivery" doc:"subscribed: the receiver's subscription brings it in; waits: no open session there subscribes to it, so it waits until it is asked for or one that does is open again"`
-	Next      *Next  `json:"next" doc:"what nestbox does next with it; null when it waits, or was handled before"`
+	Delivery  string `json:"delivery" doc:"subscribed: it comes into a session, as next says; waits: it waits in the inbox until it is asked for"`
+	Next      *Next  `json:"next" doc:"what nestbox does next with it; null when nobody gets it by itself, or it was handled before"`
 	Duplicate bool   `json:"duplicate,omitempty" doc:"whether a message with the same own id was taken before"`
 }
 
-// DeliveryArgs name an extension and, to ask what would change, the folders
-// whose conversations its messages are to come into; none takes them out of
-// every folder. When is how they come in there (turn, auto or ask; "" is
-// turn) and Every, with auto or ask, how long they gather first. Keep leaves
-// the items a folder has as they are, whatever their way; a folder without
-// one gets the item of When and Every.
+// The ways in which an extension's messages come in that its menu offers, as the items
+// of folder.deliver have them.
+const (
+	WayManual    = "manual"
+	WayNextTurn  = "next_turn"
+	WayAutomatic = "automatic"
+	WayScheduled = "scheduled"
+	WayAskFirst  = "ask_first"
+)
+
+// DeliveryArgs name an extension and, to ask what would change, the folders that it
+// sends to, and how its messages are to come into their sessions there: Way as an item
+// of folder.deliver has it, "" is manual, and Every, with scheduled, how long they gather.
+// Keep leaves the items a folder has for the extension as they are; a folder without
+// one gets that of Way and Every.
 type DeliveryArgs struct {
 	Extension string   `json:"extension"`
 	Folders   []string `json:"folders,omitempty"`
-	When      string   `json:"when,omitempty"`
+	Way       string   `json:"way,omitempty"`
 	Every     string   `json:"every,omitempty"`
 	Keep      bool     `json:"keep,omitempty"`
 }
 
-// DeliveryWay is how an extension's messages come into a folder's
-// conversations: a subscription's when, as written, turn when absent, and its
-// every, "" when absent.
+// DeliveryWay is how an extension's messages come into a folder's sessions: the way of
+// the item that decides for them, manual where none does, and with scheduled its every,
+// "" for another timing.
 type DeliveryWay struct {
-	When  string `json:"when"`
+	Way   string `json:"way"`
 	Every string `json:"every,omitempty"`
 }
 
@@ -204,14 +274,9 @@ type DeliveryEdit struct {
 
 // DeliveryReply says where the extension's messages come in now.
 type DeliveryReply struct {
-	// Into are the folders whose subscription names the extension.
-	Into []string `json:"into"`
-	// Covered are the folders that subscribe to every message sent to them.
-	Covered []string `json:"covered"`
-	// Edits make the subscriptions as the arguments ask.
+	// Edits make the lists as the arguments ask.
 	Edits []DeliveryEdit `json:"edits"`
-	// Ways are how they come into each folder of Into, by the first item
-	// there that names the extension.
+	// Ways are how they come into each folder now.
 	Ways map[string]DeliveryWay `json:"ways"`
 	// Halts are the folders whose sessions start in a permission mode where a
 	// turn of their own stops at a permission question; Refuses those whose
@@ -222,7 +287,7 @@ type DeliveryReply struct {
 
 // Under is what stays of s for a manifest with messages m: without
 // messages.send the extension only answers, so the folders it might send to
-// and how Claude took its messages go. A folder's subscription to it stays,
+// and how Claude took its messages go. A folder's item for it stays,
 // since its answers come in by it.
 func (s Sending) Under(m *manifest.Messages) Sending {
 	if m.Send == "" {

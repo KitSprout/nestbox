@@ -7,9 +7,18 @@ import (
 	"path/filepath"
 	"strings"
 
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/manifest"
+	"nestbox/internal/switchlog"
 )
+
+// named says whether a switch or a kept backup set needs the version, or whether that
+// cannot be read: the warden's sweep deletes it once nothing does.
+func named(lay layout.Layout, name, version string) bool {
+	k, err := switchlog.KeptVersions(lay)
+	return err != nil || k.Unread != nil || k.Extensions[name][version]
+}
 
 func renameIfThere(from, to string) error {
 	if err := os.Rename(from, to); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -117,19 +126,8 @@ func unplace(lay layout.Layout, name, version string) error {
 }
 
 // deleteAll is a variable for the tests.
-var deleteAll = os.RemoveAll
+var deleteAll = fsx.RemoveTree
 
-// removeTree deletes path with all that it holds, folders that are only for
-// reading too. What stays is tried again by the next step.
-func removeTree(path string) {
-	if deleteAll(path) == nil {
-		return
-	}
-	_ = filepath.WalkDir(path, func(at string, e os.DirEntry, _ error) error {
-		if e != nil && e.IsDir() {
-			_ = os.Chmod(at, 0o700)
-		}
-		return nil
-	})
-	_ = deleteAll(path)
-}
+// removeTree deletes path with all that it holds. What stays is tried again by the next
+// step.
+func removeTree(path string) { _ = deleteAll(path) }

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"nestbox/internal/extensions/tables"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/settings"
@@ -121,7 +122,11 @@ func (s *switching) saveDatabase(ctx context.Context, l *switchlog.List, sides m
 		return err
 	}
 	inUse := func(tx *sql.Tx) (err error) {
-		l.Versions.ClaudeCode, err = versions.ClaudeInUse(tx)
+		if l.Versions.ClaudeCode, err = versions.ClaudeInUse(tx); err != nil {
+			return err
+		}
+		found, err := tables.InUse(tx)
+		maps.Copy(l.Versions.Extensions, found)
 		return err
 	}
 	db, err := store.Snapshot(ctx, s.lay.DB(), inUse)

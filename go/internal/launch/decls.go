@@ -221,6 +221,25 @@ CREATE TABLE launch_files_next (
 INSERT INTO launch_files_next SELECT CASE folder WHEN 'entry' THEN 'entry' ELSE 'folder' END, folder, content FROM launch_files ORDER BY rowid;
 DROP TABLE launch_files;
 ALTER TABLE launch_files_next RENAME TO launch_files;`},
+	// The sessions that nestbox opened in Claude Code's background.
+	{Version: 3, SQL: `
+CREATE TABLE launch_sessions (
+	address TEXT PRIMARY KEY,
+	folder TEXT NOT NULL,
+	seq INTEGER NOT NULL,
+	title TEXT NOT NULL,
+	claude TEXT NOT NULL,
+	nestbox TEXT NOT NULL,
+	began INTEGER NOT NULL,
+	job TEXT NOT NULL DEFAULT '',
+	session TEXT NOT NULL DEFAULT '',
+	pid INTEGER NOT NULL DEFAULT 0,
+	start INTEGER NOT NULL DEFAULT 0,
+	run TEXT NOT NULL DEFAULT '',
+	bridged INTEGER NOT NULL DEFAULT 0,
+	archived INTEGER NOT NULL DEFAULT 0,
+	stop INTEGER NOT NULL DEFAULT 0
+)`},
 }
 
 // convertFiles only counts the recorded files: the table's own migration names
@@ -247,7 +266,7 @@ func (*Module) Declare(d *decl.Decl) {
 		keyFolderMode, keyFolderCapacity, keyFolderSpawn, keyFolderCreate, keyFolderFlags, keyProtectFiles, keyEnvExclude,
 		keyBlacklistFlags)
 	d.Code(codeSettingsRestored)
-	d.Table("launch_files")
+	d.Table("launch_files", "launch_sessions")
 	d.Migration(migrations...)
 	d.Converter(convertFiles)
 	d.Limit(limits...)

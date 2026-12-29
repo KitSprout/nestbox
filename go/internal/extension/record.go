@@ -81,6 +81,9 @@ type Row struct {
 	// spec which the keeper has of its background service was built from.
 	Revision  int64 `json:"revision"`
 	BuiltFrom int64 `json:"built_from,omitempty"`
+	// Credential is the hash of the credential by which the extension proves who it is,
+	// whatever it asks for; "" while it has none (Known).
+	Credential string `json:"-"`
 	// Failure is why the last item was not taken; "" when it was.
 	Failure string `json:"failure,omitempty"`
 	// Unread is why the record that an earlier version kept of it could not be read:

@@ -342,20 +342,7 @@ func (m *Module) applySet(a *change.Applying) {
 			return
 		}
 		a.Step(stepSecrets)
-		if next.Messages != nil && now.Messages != nil {
-			next.Messages.Credential = now.Messages.Credential
-		}
-		m.files(func() error {
-			if err := extension.PutInForce(lay, name, id, d.Secrets); err != nil {
-				return err
-			}
-			if s := next.Messages; s != nil && !s.Holds(extension.Credential(lay, name)) {
-				hash, err := extension.IssueCredential(lay, name)
-				s.Credential = hash
-				return err
-			}
-			return nil
-		}, func(err error) {
+		m.files(func() error { return extension.PutInForce(lay, name, id, d.Secrets) }, func(err error) {
 			if err == nil {
 				if err = m.unchanged(name, d); err != nil {
 					m.refuse(a, name, err)

@@ -276,10 +276,10 @@ Send a message into the inbox as an installed extension whose manifest has messa
 | --- | --- | --- | --- |
 | `schema` | number | by default | the version of this answer's form |
 | `id` | text | by default | the message, as nestbox inbox read takes it |
-| `delivery` | text | by default | subscribed: the receiver's subscription brings it in; waits: no open session there subscribes to it, so it waits until it is asked for or one that does is open again |
-| `next` | object or null | by default | what nestbox does next with it; null when it waits, or was handled before |
-| `next.what` | text | by default | next_turn, new_session, after, expires, retry or queued |
-| `next.at` | time, may be absent | by default | when, for after, expires and retry |
+| `delivery` | text | by default | subscribed: it comes into a session, as next says; waits: it waits in the inbox until it is asked for |
+| `next` | object or null | by default | what nestbox does next with it; null when nobody gets it by itself, or it was handled before |
+| `next.what` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual |
+| `next.at` | time, may be absent | by default | when, where a time is known |
 | `duplicate` | true or false, may be absent | by default | whether a message with the same own id was taken before |
 
 ## `nestbox api people --json`
@@ -443,77 +443,78 @@ The fields are those of `nestbox backup restore --json`.
 
 Show the report of this host as an extension that asks for it is given it, and which extensions get it.
 
-This is what an extension with a report is given on standard input. Its form may still change in this version of nestbox; `schema` then goes up. What a report has under a key replaces all that was kept of the same host under that key.
+An extension of interface 2 is given the same fields, in an envelope. `schema` is the number of that contract, within which fields are only added; `every` is null here. What a report has under a key replaces all that was kept of the same host under that key.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
-| `schema` | number | by default | the version of this form |
-| `kind` | text | by default | report |
-| `since` | time | by default | where the period begins |
-| `until` | time | by default | where it ends |
-| `every` | text or null | by default | live, with each reading of the usage, or the interval the extension is given it at, such as 1h; null when it was asked for |
-| `time_zone` | text | by default | the host's time zone, which a day is in |
-| `host` | object | by default | the host it is of |
-| `host.id` | text | by default | a random id that names this installation and stays when the host is renamed |
-| `host.name` | text | by default | the host's name |
+| `schema` | number | by default | the version of this form, the number of the contract with extensions |
+| `since` | time | by default | the beginning of the period |
+| `until` | time | by default | its end |
+| `every` | text or null | by default | live, or the interval in force as 1h |
+| `time_zone` | text | by default | the computer's time zone, which a day is in |
+| `host` | object | by default | the computer |
+| `host.id` | text | by default | a random id of this installation, which stays when the computer is renamed |
+| `host.name` | text | by default | its name |
 | `host.system` | text | by default | macos, linux, ha-addon or unraid |
-| `host.user` | text | by default | the system user nestbox runs as |
-| `host.nestbox` | text | by default | nestbox's version |
-| `host.claude_code` | text or null | by default | the version of Claude Code the services use |
-| `host.login` | object or null | by default | the login the services use; null while none was read |
-| `host.login.id` | text or null | by default | its short name, as the other parts give it |
-| `host.login.state` | text | by default | valid, invalid or unknown |
-| `host.login.expires` | object | by default | the span in which it ends |
-| `host.login.expires.earlier` | time or unknown | by default | the earliest time |
-| `host.login.expires.later` | time or unknown | by default | the latest time |
-| `logins` | object | by default | the logins the other parts name |
-| `logins.state` | text | by default | ok, off (it is turned off) or unavailable (it could not be read) |
-| `logins.reason` | text or null | by default | why it could not be read, as a code |
-| `logins.rows` | list | by default | its rows |
-| `logins.rows[].login` | text | by default | its short name |
-| `logins.rows[].email` | text or null | by default | the account's e-mail address |
-| `logins.rows[].organization` | text or null | by default | the organisation's name |
-| `logins.rows[].plan` | text or null | by default | the plan, as Claude Code names it, by the newest recorded reading of its usage that says it; null without one, or while usage is not recorded |
-| `usage` | object | by default | the usage readings: the newest one before the period, then each that differs from the one before it, and the newest |
-| `usage.state` | text | by default | ok, off (it is turned off) or unavailable (it could not be read) |
-| `usage.reason` | text or null | by default | why it could not be read, as a code |
-| `usage.rows` | list | by default | its rows |
-| `usage.rows[].login` | text or null | by default | the login's short name |
-| `usage.rows[].plan` | text or null | by default | the plan then, as Claude Code names it |
+| `host.user` | text | by default | the system user's name |
+| `host.nestbox` | text | by default | the version of Nestbox in use |
+| `host.claude_code` | text or null | by default | the version of Claude Code in use |
+| `host.login` | object or null | by default | the login that the services use; null while none was read |
+| `host.login.login` | text | by default | its name: default for the one that all services share |
+| `host.login.account` | text or null | by default | the id of its account, the one last read also while logged out |
+| `host.login.state` | text | by default | whether it is valid |
+| `host.login.expires` | object | by default | when it ends |
+| `host.login.expires.earlier` | time or null | by default | at the earliest; null where that is not known |
+| `host.login.expires.later` | time or null | by default | at the latest; null where that is not known |
+| `accounts` | object | by default | whose each account is |
+| `accounts.state` | text | by default | ok, off (the user turned the record off) or unknown (it could not be read); in the last two rows is empty, which does not mean that nothing was used |
+| `accounts.reason` | text or null | by default | with unknown, why, as a code |
+| `accounts.rows` | list | by default | a row for each account; its key is account |
+| `accounts.rows[].account` | text | by default | its id |
+| `accounts.rows[].email` | text or null | by default | the e-mail address, as last read |
+| `accounts.rows[].organization` | text or null | by default | the organisation, as last read |
+| `accounts.rows[].plan` | text or null | by default | the plan that its newest reading says |
+| `usage` | object | by default | readings of the accounts' limits: the newest one at or before since, each that differs from the one before it, and the newest there is |
+| `usage.state` | text | by default | ok, off (the user turned the record off) or unknown (it could not be read); in the last two rows is empty, which does not mean that nothing was used |
+| `usage.reason` | text or null | by default | with unknown, why, as a code |
+| `usage.rows` | list | by default | a row for each reading; its key is account and read_at together |
+| `usage.rows[].account` | text | by default | whose reading it is |
 | `usage.rows[].read_at` | time | by default | when it was read |
-| `usage.rows[].state` | text | by default | ok or unavailable |
-| `usage.rows[].reason` | text or null | by default | why there are no figures |
-| `usage.rows[].quotas` | list | by default | the limits of the account |
-| `usage.rows[].quotas[].kind` | text | by default | Claude Code's name of the limit, such as session or weekly_all |
+| `usage.rows[].login` | text | by default | the login it was read by |
+| `usage.rows[].plan` | text or null | by default | the plan then |
+| `usage.rows[].state` | text | by default | whether it could be read |
+| `usage.rows[].reason` | text or null | by default | with unknown, why |
+| `usage.rows[].quotas` | list | by default | the limits |
+| `usage.rows[].quotas[].kind` | text | by default | Claude Code's name of the limit |
 | `usage.rows[].quotas[].scope` | text or null | by default | what it is limited to, such as a model |
-| `usage.rows[].quotas[].percent` | number or null | by default | how much is used, 0 to 100 |
+| `usage.rows[].quotas[].percent` | number or null | by default | how much of it is used, 0 to 100 |
 | `usage.rows[].quotas[].resets_at` | time or null | by default | when it starts again |
-| `usage.rows[].quotas[].severity` | text or null | by default | Claude Code's word for it, such as normal or warning |
-| `tokens` | object | by default | the tokens used by each hour, login and model; a live report has the hour under way too, which the next one has again |
-| `tokens.state` | text | by default | ok, off (it is turned off) or unavailable (it could not be read) |
-| `tokens.reason` | text or null | by default | why it could not be read, as a code |
-| `tokens.rows` | list | by default | its rows |
+| `usage.rows[].quotas[].severity` | text or null | by default | Claude Code's word for how near it is |
+| `tokens` | object | by default | the calls and tokens by hour, account and model; rows can be older than since, when they could not be read before |
+| `tokens.state` | text | by default | ok, off (the user turned the record off) or unknown (it could not be read); in the last two rows is empty, which does not mean that nothing was used |
+| `tokens.reason` | text or null | by default | with unknown, why, as a code |
+| `tokens.rows` | list | by default | a row for each hour, account and model; all rows of an hour together are one key |
 | `tokens.rows[].hour` | time | by default | the start of the hour |
-| `tokens.rows[].login` | text or null | by default | the short name of the login the session was begun under; null when nothing says so |
+| `tokens.rows[].account` | text or null | by default | the account under which the session was begun; null when nothing says so |
 | `tokens.rows[].model` | text | by default | the model |
-| `tokens.rows[].calls` | number | by default | the calls to it |
+| `tokens.rows[].calls` | number | by default | how many calls |
 | `tokens.rows[].input` | number | by default | the tokens sent, those of the cache left out |
-| `tokens.rows[].output` | number | by default | the tokens it wrote |
+| `tokens.rows[].output` | number | by default | the tokens written |
 | `tokens.rows[].cache_write_5m` | number | by default | the tokens written to the cache for five minutes |
 | `tokens.rows[].cache_write_1h` | number | by default | the tokens written to the cache for an hour |
 | `tokens.rows[].cache_read` | number | by default | the tokens read from the cache |
-| `tokens.rows[].cost_usd` | number or null | by default | an estimate of what the calls would cost at the API's present prices, in US dollars; no bill; null when a price is not known |
-| `folder_days` | object | by default | each folder's days that the period touches |
-| `folder_days.state` | text | by default | ok, off (it is turned off) or unavailable (it could not be read) |
-| `folder_days.reason` | text or null | by default | why it could not be read, as a code |
-| `folder_days.rows` | list | by default | its rows |
+| `tokens.rows[].cost_usd` | number or null | by default | an estimate of what the calls would cost at the API's present prices, in US dollars; it is no bill, and null when a price is not known |
+| `folder_days` | object | by default | each folder's restarts, time offline and time unobserved, by day |
+| `folder_days.state` | text | by default | ok, off (the user turned the record off) or unknown (it could not be read); in the last two rows is empty, which does not mean that nothing was used |
+| `folder_days.reason` | text or null | by default | with unknown, why, as a code |
+| `folder_days.rows` | list | by default | a row for each folder and day; its key is folder and day together |
 | `folder_days.rows[].folder` | text | by default | the folder's short name |
-| `folder_days.rows[].day` | text | by default | the day in the host's time zone, as 2026-12-31 |
-| `folder_days.rows[].restarts` | number | by default | the service's restarts |
-| `folder_days.rows[].unplanned_restarts` | number | by default | those after the service ended by itself or could not be reached; one that Claude Code refused for now, as after a change of how the service starts, is not counted |
+| `folder_days.rows[].day` | text | by default | the day in the computer's time zone, as 2026-12-31 |
+| `folder_days.rows[].restarts` | number | by default | the restarts of its service |
+| `folder_days.rows[].unplanned_restarts` | number | by default | those after it ended by itself or could not be reached |
 | `folder_days.rows[].offline_seconds` | number | by default | the time not online |
-| `folder_days.rows[].unobserved_seconds` | number | by default | the time nestbox or the host was not running, or the record was off, not in offline_seconds |
-| `folder_days.rows[].versions` | list of text | by default | the Claude Code versions that ran |
+| `folder_days.rows[].unobserved_seconds` | number | by default | the time that the computer or Nestbox was not running, which is not in offline_seconds |
+| `folder_days.rows[].versions` | list of text | by default | the versions of Claude Code that ran |
 
 ## `nestbox report send --json`
 
@@ -528,7 +529,7 @@ Give an extension the report of a period once, for a receiver that lost what it 
 
 ## `nestbox folders --json`
 
-List the host entry and each listed folder with its path, whether it is enabled, its expiry and its subscriptions.
+List the host entry and each listed folder with its path, whether it is enabled, its expiry and its delivery list.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
@@ -542,7 +543,7 @@ List the host entry and each listed folder with its path, whether it is enabled,
 | `rows[].expires` | object or null | by default | its expiry |
 | `rows[].expires.at` | time | by default | when |
 | `rows[].expires.action` | text | by default | what happens then: disable or remove |
-| `rows[].subscribe` | list of any | by default | its inbox subscriptions in effect, as folder.subscribe takes them |
+| `rows[].deliver` | list of any | by default | its delivery list in effect, the host's where it has none of its own, as folder.deliver takes it |
 
 ## `nestbox add --json`
 
@@ -637,7 +638,7 @@ List when each folder came online, went offline or changed otherwise, newest fir
 
 ## `nestbox inbox --json`
 
-List the inbox's unread and failed messages and the open action events.
+List the inbox's unread and failed messages.
 
 | Field | Type | Given | Meaning |
 | --- | --- | --- | --- |
@@ -646,7 +647,7 @@ List the inbox's unread and failed messages and the open action events.
 | `total` | number | by default | how many rows match, those left out included |
 | `truncated` | true or false | by default | whether rows were left out at the limit |
 | `not_read` | list of text | by default | the names of the fields of this object that could not be read |
-| `rows` | list | by default | the messages and events, newest first |
+| `rows` | list | by default | the messages, newest first |
 | `rows[].id` | text | by default | the message, as nestbox inbox read takes it |
 | `rows[].kind` | text | by default | message, reply, event, or state, which tells an extension what became of a message it sent or brought in |
 | `rows[].source` | object | `--verbose` | who wrote it |
@@ -676,11 +677,11 @@ List the inbox's unread and failed messages and the open action events.
 | `rows[].ended.state` | text | `--verbose` | read, expired or deleted |
 | `rows[].ended.reason` | text | `--verbose` | why |
 | `rows[].ended.source_msg_id` | text or null | `--verbose` | the extension's own id of the message |
-| `rows[].state` | text | by default | unread, unclaimed (unread, and no session gets it by itself any more), read, answered (read, and answered), expired or failed; for an event open, closed or acknowledged |
+| `rows[].state` | text | by default | unread, unclaimed (unread, and no session gets it by itself any more), read, answered (read, and answered), expired or failed |
 | `rows[].state_changed_at` | time | by default | when the state last changed |
 | `rows[].session` | text or null | by default | the session that has it, or that it is for while it is unread, by its address, or its id where none is known |
 | `rows[].unclaimed` | object or null | by default | why no session gets it by itself any more; null for any other |
-| `rows[].unclaimed.reason` | text | by default | broken_off: the turn in which a session had it was broken off; put_off: you chose Later at the question |
+| `rows[].unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
 | `rows[].unclaimed.session` | text or null | by default | the session it was with, by its address, or its id where none is known |
 | `rows[].unclaimed.since` | time | `--verbose` | since when |
 | `rows[].looked` | list | by default | the sessions that looked at it and do not have it |
@@ -701,11 +702,9 @@ List the inbox's unread and failed messages and the open action events.
 | `rows[].from_title` | text or null | by default | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
 | `rows[].to` | text | by default | the receiver as the list shows it |
 | `rows[].text` | text | by default | the first words |
-| `rows[].next` | object or null | by default | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
-| `rows[].next.action` | text | by default | next_turn, new_session, after, expires, retry or queued |
-| `rows[].next.at` | time or null | by default | when, for after, expires and retry |
-| `rows[].held` | text or null | by default | null, or hourly_limit: it would come in by itself, but its folder started as many such turns in the last hour as it may, so it comes in at the next turn or once the hour has passed |
-| `rows[].held_until` | time or null | by default | with held: when the hour has passed; else null |
+| `rows[].next` | object or null | by default | what nestbox does next with it; null when nobody gets it by itself, or when it has ended |
+| `rows[].next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual |
+| `rows[].next.at` | time or null | by default | when, where a time is known |
 | `rows[].text_truncated` | true or false | by default | whether text is only the start of body |
 
 ## `nestbox inbox read --json`
@@ -746,11 +745,11 @@ Show one message in full, with its state and history.
 | `ended.state` | text | by default | read, expired or deleted |
 | `ended.reason` | text | by default | why |
 | `ended.source_msg_id` | text or null | by default | the extension's own id of the message |
-| `state` | text | by default | unread, unclaimed (unread, and no session gets it by itself any more), read, answered (read, and answered), expired or failed; for an event open, closed or acknowledged |
+| `state` | text | by default | unread, unclaimed (unread, and no session gets it by itself any more), read, answered (read, and answered), expired or failed |
 | `state_changed_at` | time | by default | when the state last changed |
 | `session` | text or null | by default | the session that has it, or that it is for while it is unread, by its address, or its id where none is known |
 | `unclaimed` | object or null | by default | why no session gets it by itself any more; null for any other |
-| `unclaimed.reason` | text | by default | broken_off: the turn in which a session had it was broken off; put_off: you chose Later at the question |
+| `unclaimed.reason` | text | by default | needs_session: no session is certain for it; session_gone: its session is archived or has ended; put_off: you chose Later at the question; broken_off: the turn in which a session had it ended early; maybe_received: a session was given it and did not report it; waiting: it has waited for longer than inbox.unread_warn_after and still comes in as next says |
 | `unclaimed.session` | text or null | by default | the session it was with, by its address, or its id where none is known |
 | `unclaimed.since` | time | by default | since when |
 | `looked` | list | by default | the sessions that looked at it and do not have it |
@@ -771,11 +770,9 @@ Show one message in full, with its state and history.
 | `from_title` | text or null | by default | the title of the sending session as nestbox last recorded it; chosen there, so it proves nothing |
 | `to` | text | by default | the receiver as the list shows it |
 | `text` | text | by default | the first words |
-| `next` | object or null | by default | what nestbox does next with it; null when it waits until it is asked for or a session that subscribes to it is open again, or when it has ended |
-| `next.action` | text | by default | next_turn, new_session, after, expires, retry or queued |
-| `next.at` | time or null | by default | when, for after, expires and retry |
-| `held` | text or null | by default | null, or hourly_limit: it would come in by itself, but its folder started as many such turns in the last hour as it may, so it comes in at the next turn or once the hour has passed |
-| `held_until` | time or null | by default | with held: when the hour has passed; else null |
+| `next` | object or null | by default | what nestbox does next with it; null when nobody gets it by itself, or when it has ended |
+| `next.action` | text | by default | next_turn, automatic, scheduled, ask, new_session, expires, retry, queued, other_account, needs_restart, your_answer, when_open or manual |
+| `next.at` | time or null | by default | when, where a time is known |
 | `text_truncated` | true or false | by default | whether text is only the start of body |
 | `replies` | list | by default | the replies to it, the earliest first |
 | `replies[].id` | text | by default | the reply |
@@ -995,7 +992,7 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `folders[].permission_mode` | text or null | by default | the permission mode a new session starts in; one that a running session was switched to is not shown |
 | `folders[].sandbox` | text or null | by default | on or off |
 | `folders[].model` | text or null | by default | the model set, if one is |
-| `folders[].subscribe` | any | by default | its subscriptions, a list as folder.subscribe takes it |
+| `folders[].deliver` | any | by default | its delivery list in effect, as folder.deliver takes it |
 | `folders[].messaging` | text or null | by default | its messaging scope |
 | `folders[].inbound` | text or null | by default | Claude Code's crossSessionInbound, if it is set |
 | `folders[].not_read` | list of text | by default | the names of the fields of this object that could not be read |
@@ -1116,7 +1113,6 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `unread_messages` | object or null | by default | messages left lying in the inbox |
 | `unread_messages.count` | number | by default | how many messages have been unread for longer than inbox.unread_warn_after |
 | `unread_messages.per_target` | object of number | `--verbose` | how many of them are for each address |
-| `long_claimed_messages` | number or null | by default | how many messages a session has had for longer than inbox.claim_warn_after, in a turn that has not ended |
 | `late_reports` | number or null | by default | how many extensions did not get their report in time |
 | `late_report_extensions` | list of text | `--verbose` | their names |
 | `extensions` | object or null | `--verbose` | the installed extensions; null when the nestbox that runs does not give it |
@@ -1210,7 +1206,10 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | `claude_code.rollout` | text or null | by default | how far that is: canary (one folder first), rollout (every folder) or rollback; null when there is none |
 | `claude_code.mode` | text | by default | auto or off |
 | `claude_code.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
-| `claude_code.last_outcome` | text or null | by default | what that check found, as a code; null before the first time |
+| `claude_code.last_outcome` | text | by default | how its updates stand: up_to_date, new_version, switching (a switch is under way), waiting (an update by itself does not take the version), refused (its content is wrong, or it is below the lowest version allowed), bad (it did not run here), held (something stands against its use), check_failed, or not_checked |
+| `claude_code.last_reason` | text or null | by default | why, as a code, such as conversion, bad_signature or no_hook_signal; null when there is none |
+| `claude_code.last_found` | text or null | by default | the version that is about, one not yet in use; null when there is none |
+| `claude_code.last_text` | text | by default | the same in words, as nestbox update and nestbox status show it |
 | `claude_code.last_success_at` | time or null | by default | when a check last succeeded; null before the first time |
 | `claude_code.check_warning` | true or false | by default | whether the checks have failed for long |
 | `nestbox` | object | by default | nestbox itself |
@@ -1221,7 +1220,10 @@ Show the versions, the channel and the update state of Claude Code and nestbox.
 | `nestbox.other_version_in` | list of text | by default | the folders whose service still runs another nestbox version than the one running; empty when none does |
 | `nestbox.mode` | text | by default | auto or off |
 | `nestbox.last_check_at` | time or null | by default | when it last checked for a new version; null before the first time |
-| `nestbox.last_outcome` | text or null | by default | what that check found, as a code; null before the first time |
+| `nestbox.last_outcome` | text | by default | how its updates stand: up_to_date, new_version, switching (a switch is under way), waiting (an update by itself does not take the version), refused (its content is wrong, or it is below the lowest version allowed), bad (it did not run here), held (something stands against its use), check_failed, or not_checked |
+| `nestbox.last_reason` | text or null | by default | why, as a code, such as conversion, bad_signature or no_hook_signal; null when there is none |
+| `nestbox.last_found` | text or null | by default | the version that is about, one not yet in use; null when there is none |
+| `nestbox.last_text` | text | by default | the same in words, as nestbox update and nestbox status show it |
 | `nestbox.last_success_at` | time or null | by default | when a check last succeeded; null before the first time |
 | `nestbox.check_warning` | true or false | by default | whether the checks have failed for long |
 

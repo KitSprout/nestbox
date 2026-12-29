@@ -35,7 +35,7 @@ func TestAddingSaysAndAsksWhatTheCapabilitiesDeclare(t *testing.T) {
 	a, _ := k.Defaults(m)
 	on := false
 	a.ServiceOff = &on
-	a.Delivery = "auto"
+	a.Delivery, a.Every = "scheduled", "30m"
 	labels := map[string]string{}
 	for _, r := range k.Rows(m, a) {
 		labels[r[0]] = r[1]

@@ -9,6 +9,7 @@ import (
 
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
+	"nestbox/internal/manifest/ack"
 	"nestbox/internal/store"
 )
 
@@ -59,6 +60,11 @@ type Extensions interface {
 	// ReportsStand says how far the report of the host is with an extension; the module
 	// that gives it does at its start.
 	ReportsStand(of func(name string) extension.ReportNote)
+	// AcknowledgedBy takes what an extension says by a request of what it was handed: each
+	// module that hands something over does at its start. known says that the id is of
+	// something the module handed to the extension and that waits for its word, or was the
+	// last to get one.
+	AcknowledgedBy(take func(name, id string, said ack.Said) (known bool))
 }
 
 // Known is what was read last. It is asked in the loop and looks at no file.
@@ -78,6 +84,20 @@ type Known interface {
 	// Reporters are the extensions whose report is turned on, with what was
 	// chosen; unread are those whose record cannot be read.
 	Reporters() (on map[string]manifest.ReportChoice, unread []string)
+	// Versions are the versions that each installed extension has.
+	Versions() []Versions
+}
+
+// Versions are those of one extension: the one in use and the one that --back goes to.
+type Versions struct {
+	Name, InUse, Previous string
+	// Unread says that its record could not be read, so that neither is known.
+	Unread bool
+	// Folder holds a folder for each version. Lock keeps an update from placing one
+	// there until release; busy while one is under way, which its record may not name
+	// yet.
+	Folder string
+	Lock   func() (release func(), busy bool, err error)
 }
 
 // Files reads the files as they are. It is asked in a worker.

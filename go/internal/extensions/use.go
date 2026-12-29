@@ -13,6 +13,8 @@ import (
 type use struct {
 	mu     sync.Mutex
 	closed map[string]bool
+	// sweeps are the extensions of which versions that nothing needs are being deleted.
+	sweeps map[string]bool
 	runs   map[string][]*run
 	// over are the runs of which the end was told before they were noted.
 	over  map[runID]bool
@@ -37,7 +39,7 @@ type runID struct {
 const overMax = 1000
 
 func newUse() *use {
-	return &use{closed: map[string]bool{}, runs: map[string][]*run{}, over: map[runID]bool{}, procs: proc.System()}
+	return &use{closed: map[string]bool{}, sweeps: map[string]bool{}, runs: map[string][]*run{}, over: map[runID]bool{}, procs: proc.System()}
 }
 
 // begin notes a run of the extension name; false while it may not be run. What was noted
@@ -97,6 +99,21 @@ func (u *use) close(name string) { u.mu.Lock(); u.closed[name] = true; u.mu.Unlo
 func (u *use) open(name string)  { u.mu.Lock(); delete(u.closed, name); u.mu.Unlock() }
 
 func (u *use) isClosed(name string) bool { u.mu.Lock(); defer u.mu.Unlock(); return u.closed[name] }
+
+// sweep notes that versions of the extension are being deleted; false while they are
+// already. swept notes the end, which a worker tells.
+func (u *use) sweep(name string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.sweeps[name] {
+		return false
+	}
+	u.sweeps[name] = true
+	return true
+}
+func (u *use) swept(name string) { u.mu.Lock(); delete(u.sweeps, name); u.mu.Unlock() }
+
+func (u *use) sweeping(name string) bool { u.mu.Lock(); defer u.mu.Unlock(); return u.sweeps[name] }
 
 // under is what still runs of the extension name.
 func (u *use) under(name string) []string {

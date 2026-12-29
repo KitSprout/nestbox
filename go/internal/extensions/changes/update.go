@@ -206,8 +206,13 @@ const (
 func (m *Module) applyUpdate(a *change.Applying) {
 	var c extension.UpdateContent
 	_ = json.Unmarshal([]byte(a.Change.Content), &c)
-	d, name, lay := detailsOf(a.Change), c.Extension, m.c.Layout()
+	d, name := detailsOf(a.Change), c.Extension
 	m.busy[name] = true
+	m.book.Swept(name, func() { m.applyFree(a, c, d) })
+}
+
+func (m *Module) applyFree(a *change.Applying, c extension.UpdateContent, d details) {
+	name, lay := c.Extension, m.c.Layout()
 	m.freeOr(func(err error) { delete(m.busy, name); a.Fail(err) }, func() {
 		x, now, ok := m.book.Now(name)
 		switch a.Progress() {
@@ -434,9 +439,6 @@ func (m *Module) write(name string, d details, id string, into func(rec *extensi
 		rec.Version = d.Version
 	}
 	rec.Environment = d.Environment
-	if rec.Messages != nil && now.Messages != nil {
-		rec.Messages.Credential = now.Messages.Credential
-	}
 	dir := lay.ExtensionVersion(name, d.Version)
 	if d.At.Kind == extension.FromFolder {
 		dir = d.At.Address
@@ -449,13 +451,7 @@ func (m *Module) write(name string, d details, id string, into func(rec *extensi
 		if text = string(b); digest(text) != d.Manifest {
 			text = "" // edited since it was agreed to: nobody takes that up
 		}
-		if err := extension.PutInForce(lay, name, id, d.Secrets); err != nil {
-			return err
-		}
-		if s := rec.Messages; s != nil && !s.Holds(extension.Credential(lay, name)) {
-			s.Credential, err = extension.IssueCredential(lay, name)
-		}
-		return err
+		return extension.PutInForce(lay, name, id, d.Secrets)
 	}, func(err error) {
 		if err == nil {
 			err = into(&rec, text)

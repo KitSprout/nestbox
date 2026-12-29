@@ -52,7 +52,6 @@
       "studio/web": 2
     }
   },
-  "long_claimed_messages": 1,
   "late_reports": 1,
   "late_report_extensions": [
     "post"
@@ -214,6 +213,10 @@
   },
   "claude_logs_outside": null,
   "claude_update": {
+    "last_found": "2.1.353",
+    "last_outcome": "switching",
+    "last_reason": null,
+    "last_text": "switching to 2.1.353: canary",
     "mode": "auto",
     "rollout": "canary",
     "waiting": "2.1.353"

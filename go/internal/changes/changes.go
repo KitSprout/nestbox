@@ -50,6 +50,7 @@ type Module struct {
 	// needs is what settings need of a Claude Code version, and without the
 	// start options of a service without what one lacks.
 	needs   func(*settings.Set) []claudecheck.Need
+	former  func(decl.Conversion) (settings.Former, error)
 	without func(set *settings.Set, folder string, lacking []claudecheck.Need) map[string]string
 	// claude gives what runs the claude plugin commands of an executable.
 	claude func(c core.Core, exe string) (func(context.Context, ...string) error, error)
@@ -69,9 +70,15 @@ func WithNeeds(needs func(*settings.Set) []claudecheck.Need, without func(*setti
 	return func(m *Module) { m.needs, m.without = needs, without }
 }
 
+// WithFormer sets what tells of the host whose changes an earlier version made, for their
+// conversion; the default knows nothing of it.
+func WithFormer(former func(decl.Conversion) (settings.Former, error)) Option {
+	return func(m *Module) { m.former = former }
+}
+
 // New returns the module.
 func New(opts ...Option) *Module {
-	m := &Module{claude: claudePlugin, applies: map[string]apply{}, rolledBack: map[string]time.Time{},
+	m := &Module{former: func(decl.Conversion) (settings.Former, error) { return settings.Former{Form: 1}, nil }, claude: claudePlugin, applies: map[string]apply{}, rolledBack: map[string]time.Time{},
 		needs:   func(*settings.Set) []claudecheck.Need { return nil },
 		without: func(*settings.Set, string, []claudecheck.Need) map[string]string { return nil }}
 	for _, o := range opts {

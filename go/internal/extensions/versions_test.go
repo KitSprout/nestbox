@@ -372,7 +372,7 @@ func TestAnAddThatIsCutOffIsWholeOrNotThere(t *testing.T) {
 	}
 }
 
-const two = `, "commands": [` + goes + `, ` + adds + `], "service": {"run": ["sh", "-c", "sleep 1000"]}`
+const twoCommands = `, "commands": [` + goes + `, ` + adds + `], "service": {"run": ["sh", "-c", "sleep 1000"]}`
 
 // installedOne installs version 1.0.0 of notes as it is in r, of the repository from
 // where that is another.
@@ -401,6 +401,7 @@ func TestAnUpdateAsksForWhatIsNewAndIsUndone(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	cred := extension.Credential(w.Layout, "notes")
 	w.put("one")
 	if _, e := w.propose(extension.KindUpdate, `{"extension":"notes"}`); e == nil || e.Message != "notes is up to date (version 1.0.0)." {
 		t.Errorf("nothing newer: %+v", e)
@@ -444,6 +445,9 @@ Applies at once.`
 		fileIn(w.Layout.ExtensionDataPrev("notes"), "is") != "two" || w.Keeper.PIDOf(ipc.Extension("notes")) != 0 {
 		t.Errorf("%+v, data %s", s, fileIn(w.Layout.ExtensionData("notes"), "is"))
 	}
+	if now := extension.Credential(w.Layout, "notes"); now == "" || now != cred || !w.row("notes").Known(cred) {
+		t.Errorf("its credential was %q and is %q", cred, now)
+	}
 	if _, e := w.revert(id); e == nil {
 		t.Error("undone twice")
 	}
@@ -475,7 +479,7 @@ func TestAnUpdateWithoutItsServiceLeavesItOff(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	r.tag("1.1.0", two)
+	r.tag("1.1.0", twoCommands)
 	id := w.must(extension.KindUpdate, `{"extension":"notes","choices":{"service":{"on":false}}}`)
 	if s := w.state(id); s.State != "applied" || s.Outcome != "notes is updated to 1.1.0; its service is off; run 'nestbox extensions set notes' to turn it on." {
 		t.Errorf("%+v", s)
@@ -489,11 +493,11 @@ func TestAnUpdateWithoutItsServiceLeavesItOff(t *testing.T) {
 // version in use has its data, and so has the one kept beside it.
 func TestAVersionAndItsDataAreSwitchedTogetherWhereverItIsCutOff(t *testing.T) {
 	r := newRepo(t)
-	r.tag("1.0.0", two)
+	r.tag("1.0.0", twoCommands)
 	base := filepath.Join(t.TempDir(), "base")
 	r.git("clone", "--quiet", r.dir, base)
 	old := repo{t, base}
-	r.tag("1.1.0", strings.Replace(two, "sleep 1000", "sleep 1001", 1)+`, "environment": [{"name": "plain", "setup": ["true"]}]`)
+	r.tag("1.1.0", strings.Replace(twoCommands, "sleep 1000", "sleep 1001", 1)+`, "environment": [{"name": "plain", "setup": ["true"]}]`)
 	settled := func(w *world, step string, id string) {
 		t.Helper()
 		row := w.row("notes")
@@ -573,10 +577,10 @@ func (w *world) limit(left *int) { limits[w] = left }
 // Two changes of one extension, a running command, and the end asked for by a person.
 func TestAnExtensionIsChangedByOneChangeAtATime(t *testing.T) {
 	r := newRepo(t)
-	r.tag("1.0.0", two)
+	r.tag("1.0.0", twoCommands)
 	w, goesOn := newVersions(t, 1<<30, installedOne(t, r))
 	_ = goesOn
-	r.tag("1.1.0", two+`, "environment": [{"name": "plain", "setup": ["true"]}]`)
+	r.tag("1.1.0", twoCommands+`, "environment": [{"name": "plain", "setup": ["true"]}]`)
 	left := 2 // the preparation hangs
 	w.limit(&left)
 	p, e := w.propose(extension.KindUpdate, `{"extension":"notes"}`)
@@ -626,7 +630,7 @@ func TestAnExtensionIsChangedByOneChangeAtATime(t *testing.T) {
 // A program that the manifest names is gone, though no newer version is there.
 func TestAnUpdateSaysWhatIsMissingOfTheVersionInUse(t *testing.T) {
 	r := newRepo(t)
-	r.tag("1.0.0", two)
+	r.tag("1.0.0", twoCommands)
 	w, _ := newVersions(t, 1<<30, installedOne(t, r))
 	if err := os.Remove(filepath.Join(w.Layout.ExtensionVersion("notes", "1.0.0"), "go.sh")); err != nil {
 		t.Fatal(err)
@@ -654,7 +658,7 @@ func TestAnUpdateSaysWhatIsMissingOfTheVersionInUse(t *testing.T) {
 // What a warden left that no change goes on with is cleared at the next start.
 func TestWhatNoChangeGoesOnWithIsSettledAtTheStart(t *testing.T) {
 	r := newRepo(t)
-	r.tag("1.0.0", two)
+	r.tag("1.0.0", twoCommands)
 	w, _ := newVersions(t, 1<<30, func(lay layout.Layout) {
 		installedOne(t, r)(lay)
 		if err := errors.Join(coretest.ChangeExtension(lay, "notes", func(r *extension.Row) { r.Moving = extension.MoveBack }),
@@ -694,10 +698,10 @@ func moved(t *testing.T, old, r repo) func(layout.Layout) {
 // both are two versions of notes, the first in a repository of its own.
 func both(t *testing.T) (old, r repo) {
 	r = newRepo(t)
-	r.tag("1.0.0", two)
+	r.tag("1.0.0", twoCommands)
 	base := filepath.Join(t.TempDir(), "base")
 	r.git("clone", "--quiet", r.dir, base)
-	r.tag("1.1.0", strings.Replace(two, "sleep 1000", "sleep 1001", 1))
+	r.tag("1.1.0", strings.Replace(twoCommands, "sleep 1000", "sleep 1001", 1))
 	return repo{t, base}, r
 }
 
@@ -845,5 +849,63 @@ func TestTheSentenceOfAnUpdateNamesAnInbox(t *testing.T) {
 	p, e := w.propose(extension.KindUpdate, `{"extension":"notes"}`)
 	if e != nil || !strings.HasPrefix(p.Statement, "Update notes from version 1.0.0 to 1.1.0; it gets more of the inbox.\n") {
 		t.Errorf("%+v\n%s", e, p.Statement)
+	}
+}
+
+// No version is deleted for nobody needing it while an update of the extension is under
+// way, which has placed one that the row does not name yet, and none is placed beside a
+// deletion.
+func TestAnUpdateAndTheSweepOfVersionsKeepOutOfEachOthersWay(t *testing.T) {
+	old, r := both(t)
+	w, _ := newVersions(t, 1<<30, installedOne(t, old, r))
+	lock := func() (release func(), busy bool) {
+		t.Helper()
+		for _, v := range core.Extensions(w.c).Versions() {
+			if v.Name == "notes" {
+				release, busy, err := v.Lock()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return release, busy
+			}
+		}
+		t.Fatal("it is not there")
+		return nil, false
+	}
+	release, busy := lock()
+	if busy {
+		t.Fatal("busy with nothing under way")
+	}
+	if _, again := lock(); !again {
+		t.Error("two sweeps at once")
+	}
+	id := w.must(extension.KindUpdate, `{"extension":"notes"}`)
+	w.Advance(time.Minute)
+	if s := w.state(id); s.State != "applying" || fileIn(w.Layout.ExtensionVersion("notes", "1.1.0"), "go.sh") != "nothing" {
+		t.Fatalf("beside a sweep: %+v", s)
+	}
+	release()
+	left := 2 // free, place
+	w.limit(&left)
+	w.Advance(time.Second)
+	if fileIn(w.Layout.ExtensionVersion("notes", "1.1.0"), "go.sh") == "nothing" {
+		t.Fatal("it is not placed")
+	}
+	if _, busy := lock(); !busy {
+		t.Error("the version that was just placed can be deleted")
+	}
+	left = 0
+	w.Restart()
+	if _, busy := lock(); !busy {
+		t.Error("after a restart it can")
+	}
+	w.limit(nil)
+	w.Restart()
+	w.Settle()
+	if s := w.state(id); s.State != "applied" {
+		t.Fatalf("%+v", s)
+	}
+	if _, busy := lock(); busy {
+		t.Error("busy after it")
 	}
 }

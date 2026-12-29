@@ -65,7 +65,7 @@ func Next(f Files) Step {
 // Candidate is a version on the host that a repair may move services to.
 type Candidate struct {
 	Version string
-	State   string // its state; a bad one is never used
+	State   string // its state; a bad or refused one is never used
 	RanHere bool   // a service ran it on this host
 	Sound   bool   // its executable checked sound
 }
@@ -77,7 +77,7 @@ type Candidate struct {
 func Pick(cands []Candidate, broken string, off bool) (string, bool) {
 	var ran, fresh []string
 	for _, c := range cands {
-		if c.Version == broken || !c.Sound || c.State == items.Bad {
+		if c.Version == broken || !c.Sound || c.State == items.Bad || c.State == items.Refused {
 			continue
 		}
 		if v, err := claudecli.ParseVersion(c.Version); err == nil && v.Less(claudecli.MinVersion) {

@@ -7,6 +7,7 @@ import (
 
 	"nestbox/internal/claudecli"
 	"nestbox/internal/core"
+	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/versions/claude/rollout"
@@ -210,12 +211,14 @@ func (m *Part) whyNoneWanted() string {
 	found := m.chk.found
 	v := m.vers[found]
 	switch {
-	case m.chk.outcome == outcomeFailed:
+	case m.chk.outcome == coredecl.OutcomeCheckFailed && !m.chk.notFetched:
 		return "a newer version could not be looked up"
 	case lower(found, m.wanted.minimum):
 		return "the newest on the channel " + m.channelShown() + " is " + found
 	case v != nil && v.State == items.Held && v.Reason == reasonCapability:
 		return found + " is not used: " + m.lacks(found)
+	case v != nil && v.State == items.Refused:
+		return m.setAside(found, v).Text()
 	case v != nil && (v.State == items.Bad || v.State == items.Held):
 		return found + " did not work here"
 	}

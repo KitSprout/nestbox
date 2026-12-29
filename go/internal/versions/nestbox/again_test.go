@@ -102,7 +102,7 @@ func TestTheNoticeClosesOnceTheOldestPartHasCaughtUp(t *testing.T) {
 	if e.waits() != "" || e.site.Hits("1.1.0", releases.InfoAsset) != asked {
 		t.Fatalf("waits %q, release.json read %d times, before %d", e.waits(), e.site.Hits("1.1.0", releases.InfoAsset), asked)
 	}
-	if s := e.switchText(); s != "new version found" {
+	if s := e.switchText(); s != "new version 1.1.0" {
 		t.Errorf("shown as %q", s)
 	}
 }

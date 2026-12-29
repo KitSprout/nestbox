@@ -30,7 +30,7 @@ func (m *Module) planRemove(r change.PlanRequest) (change.Plan, error) {
 		}
 	}
 	goes := []string{"its commands", "its settings", "what Claude may run"}
-	if entries, _ := os.ReadDir(lay.ExtensionSecrets(x.Name)); len(entries) > 0 {
+	if extension.Secrets(lay, x.Name) {
 		goes = append(goes, "its secrets")
 	}
 	if _, err := os.Stat(lay.ExtensionDataPrev(x.Name)); err == nil {

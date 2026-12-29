@@ -36,8 +36,8 @@
     "to": "把一則收件夾訊息收到這個對話處理，並取得全文；原本要收到它的對話就不會再收到。"
   },
   "inbox_list/doc": {
-    "en": "List the inbox's unread and failed messages for this folder, or another folder's, with their ids, senders and first words.",
-    "to": "列出這個資料夾（或其他資料夾）收件夾裡未讀與失敗的訊息，附 id、寄件者與開頭幾個字。"
+    "en": "List the inbox's unread and failed messages for this folder and for none, or another folder's, with their ids, senders and first words.",
+    "to": "列出給這個資料夾與不屬於任何資料夾、或給另一個資料夾的未讀與失敗訊息，含 id、寄件者與開頭文字。"
   },
   "inbox_mark/doc": {
     "en": "Mark an inbox message read, or unread to have it wait again.",
@@ -56,20 +56,20 @@
     "to": "回覆寄給這個對話、由它收下或它看過的收件夾訊息；回覆送到寄件者的收件夾。"
   },
   "inbox_send/doc": {
-    "en": "Send a message to another session, folder or extension on this host and learn whether the receiver subscribes.",
-    "to": "傳訊息給這台主機上的另一個對話、資料夾或擴充功能，並得知對方有沒有訂閱。"
+    "en": "Send a message to another session, folder or extension on this host and learn when it comes in there.",
+    "to": "傳訊息給這台主機上的另一個對話、資料夾或擴充功能，並得知它什麼時候送進去。"
   },
   "inbox_sent_status/doc": {
     "en": "Show the state of the messages this session sent: unread, read by whom, answered with which reply, failed or refused.",
     "to": "顯示這個對話送出的訊息狀態：未讀、由誰讀取、以哪則回覆答覆、失敗或被拒絕。"
   },
   "inbox_subscribe/doc": {
-    "en": "Subscribe this session to inbox messages or events, beside its folder's subscription, when the user asks.",
-    "to": "在你要求時，讓這個對話在資料夾的訂閱之外，另外訂閱收件夾訊息或事件。"
+    "en": "Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user.",
+    "to": "無法使用：哪些訊息送進對話，由設定裡的清單 folder.deliver 決定，在入口或由你自己更改。"
   },
   "inbox_unsubscribe/doc": {
-    "en": "Remove items of this session's own inbox subscription, or all of them without items.",
-    "to": "移除這個對話自己訂閱的項目；不給 items 就全部移除。"
+    "en": "Not available: which messages come into a session is set in the settings, the list folder.deliver, in the entry or by the user.",
+    "to": "無法使用：哪些訊息送進對話，由設定裡的清單 folder.deliver 決定，在入口或由你自己更改。"
   },
   "sessions_list/doc": {
     "en": "List the active sessions of this host with address, title, state, activity and context use, one of them, or with a search filter earlier ones too.",

@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/extensions/changes"
+	"nestbox/internal/extensions/requests"
 	"nestbox/internal/extensions/tables"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
@@ -38,6 +39,7 @@ func (*Module) Declare(d *decl.Decl) {
 	d.Noun("extensions", "Extensions: programs of their own that add commands to nestbox.")
 	d.ServiceKind(extension.KindOfService)
 	tables.Declare(d)
+	requests.Declare(d)
 	changes.Declare(d)
 	d.ExtensionCapability(manifest.MessagesCapability, manifest.InboxCapability, manifest.FetchCapability, manifest.ReportCapability,
 		manifest.ServiceCapability, manifest.HealthCapability, manifest.PageCapability)
@@ -196,7 +198,9 @@ func (m *Module) Start(c core.Core) error {
 		})
 	})
 	b.settle()
+	b.proveAll()
 	newToolLists(c, b)
+	requests.Start(c, asking{b})
 	m.services = newServices(c, b)
 	newRuns(c, b, m.services)
 	changes.Start(c, changeable{b, m.services})

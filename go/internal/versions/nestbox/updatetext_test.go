@@ -47,13 +47,13 @@ func TestTheUpdateStateOfABuildWithNoReleaseKeySaysItDoesNotCheck(t *testing.T) 
 	}
 }
 
-// A build without a release key records the outcome no_key and shows no
+// A build without a release key is not checked, for that reason, and shows no
 // update mode auto, in the status and in the update list.
-func TestABuildWithNoReleaseKeyShowsNoKeyAndNoModeAuto(t *testing.T) {
+func TestABuildWithNoReleaseKeyIsNotCheckedAndShowsNoModeAuto(t *testing.T) {
 	e := newEnv(t, setup{})
 	e.m.src = nil
 	st := e.m.updateState()
-	if st["last_outcome"] != "no_key" || st["mode"] == "auto" {
+	if st["last_outcome"] != coredecl.OutcomeNotChecked || st["last_reason"] != coredecl.ReasonNoKey || st["mode"] == "auto" {
 		t.Errorf("host.nestbox_update: %v", st)
 	}
 	r := e.Call(coretest.Terminal(), false, coredecl.OpUpdate, nil)
@@ -63,7 +63,7 @@ func TestABuildWithNoReleaseKeyShowsNoKeyAndNoModeAuto(t *testing.T) {
 		if p.Key != "nestbox" {
 			continue
 		}
-		if p.Row == nil || p.Row.Mode == "auto" || p.Row.State != "no checks: this build has no release key" ||
+		if p.Row == nil || p.Row.Mode == "auto" || p.Row.State != "not checked: this build has no release key" ||
 			strings.Contains(p.Text, "auto") {
 			t.Errorf("the update row: %+v %q", p.Row, p.Text)
 		}
@@ -79,7 +79,7 @@ func TestAModuleWithoutKeysDoesNotCheck(t *testing.T) {
 	if m.src != nil {
 		t.Fatal("a source was built without keys")
 	}
-	if st := m.updateState(); st["last_outcome"] != "no_key" {
+	if st := m.updateState(); st["last_outcome"] != coredecl.OutcomeNotChecked || st["last_reason"] != coredecl.ReasonNoKey {
 		t.Errorf("host.nestbox_update: %v", st)
 	}
 }

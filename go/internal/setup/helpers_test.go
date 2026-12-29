@@ -20,6 +20,7 @@ import (
 	"nestbox/internal/fakerelease"
 	"nestbox/internal/layout"
 	"nestbox/internal/logx"
+	"nestbox/internal/setup/records"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
@@ -351,10 +352,10 @@ func (m *host) rows(prefix string) map[string]string {
 		m.t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.Migrate(Module()); err != nil {
+	if err := db.Migrate(records.Module()); err != nil {
 		m.t.Fatal(err)
 	}
-	got, err := records{db: db, clk: m.clk}.list(context.Background(), prefix)
+	got, err := records.Table{DB: db, Clk: m.clk}.List(context.Background(), prefix)
 	if err != nil {
 		m.t.Fatal(err)
 	}

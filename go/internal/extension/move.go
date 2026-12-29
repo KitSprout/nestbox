@@ -155,9 +155,11 @@ func freeName(dir, prefix string) (string, error) {
 }
 
 // DropVersion deletes the code of a version that is neither in use nor kept for the way
-// back.
+// back, but where a backup set names it.
 func DropVersion(lay layout.Layout, name, version string) {
-	removeTree(lay.ExtensionVersion(name, version))
+	if !named(lay, name, version) {
+		removeTree(lay.ExtensionVersion(name, version))
+	}
 }
 
 // UndoPlace takes back that what the folder copied holds was placed as the code of version

@@ -26,6 +26,7 @@ import (
 	"nestbox/internal/store"
 	"nestbox/internal/sysservice"
 	"nestbox/internal/versions/items"
+	"nestbox/internal/versions/kept"
 )
 
 const (
@@ -224,7 +225,14 @@ func (a alone) Declare(d *decl.Decl) {
 	items.Declare(d)
 	a.Part.Declare(d)
 }
-func (a alone) Start(c core.Core) error { return a.Part.Start(c, items.Of(items.Claude, c.Log())) }
+func (a alone) Start(c core.Core) error {
+	c.On(core.OnNotify(core.NotifySweep, core.Act, func(any) {
+		if s, now := a.Shelf(); now {
+			kept.Sweep(c, s)
+		}
+	}))
+	return a.Part.Start(c, items.Of(items.Claude, c.Log()))
+}
 
 type setup struct {
 	folders []string

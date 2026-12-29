@@ -43,15 +43,21 @@ func (w *messagesWarden) Call(req api.Request) (api.Response, error) {
 		var a extension.DeliveryArgs
 		_ = req.DecodeArgs(&a)
 		w.asked = append(w.asked, a)
-		d := extension.DeliveryReply{Into: append([]string{}, w.into...), Covered: []string{"docs"}, Edits: []extension.DeliveryEdit{}, Ways: w.ways}
+		d := extension.DeliveryReply{Edits: []extension.DeliveryEdit{}, Ways: w.ways}
+		if d.Ways == nil {
+			d.Ways = map[string]extension.DeliveryWay{}
+			for _, f := range w.into {
+				d.Ways[f] = extension.DeliveryWay{Way: extension.WayNextTurn}
+			}
+		}
 		for _, f := range a.Folders {
-			if !strings.Contains(strings.Join(w.into, " "), f) {
-				d.Edits = append(d.Edits, extension.DeliveryEdit{Key: "folder.subscribe", Folder: f, Value: "[on]"})
+			if !strings.Contains(strings.Join(w.into, " "), f) && a.Way != extension.WayManual {
+				d.Edits = append(d.Edits, extension.DeliveryEdit{Key: "folder.deliver", Folder: f, Value: "[on]"})
 			}
 		}
 		for _, f := range w.into {
-			if !strings.Contains(strings.Join(a.Folders, " "), f) {
-				d.Edits = append(d.Edits, extension.DeliveryEdit{Key: "folder.subscribe", Folder: f, Value: "[]"})
+			if !strings.Contains(strings.Join(a.Folders, " "), f) || a.Way == extension.WayManual {
+				d.Edits = append(d.Edits, extension.DeliveryEdit{Key: "folder.deliver", Folder: f, Value: "[]"})
 			}
 		}
 		return reply(d)
@@ -90,7 +96,7 @@ func sendDecls() []*decl.Decl {
 	return ds
 }
 
-func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheFoldersSubscriptions(t *testing.T) {
+func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheItemsOfTheDeliveryLists(t *testing.T) {
 	env := demo(t, nil)
 	w := &messagesWarden{}
 	env.Client = listing{t: t, lay: env.Layout, next: w}
@@ -124,11 +130,11 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheF
 	if !ok || !s.Holds(cred) || strings.Join(s.Folders, ",") != "web" || s.Handling != extension.HandlingTask || s.Task != "find out why" {
 		t.Fatalf("the record: %+v %v", s, ok)
 	}
-	if last := w.asked[len(w.asked)-1]; last.When != "turn" || last.Every != "" {
+	if last := w.asked[len(w.asked)-1]; last.Way != "next_turn" || last.Every != "" {
 		t.Fatalf("asked for: %+v", last)
 	}
-	if strings.Join(w.saved, "; ") != "folder.subscribe web [on]" || w.confirm != 1 {
-		t.Fatalf("the subscription: %v, %d confirmed", w.saved, w.confirm)
+	if strings.Join(w.saved, "; ") != "folder.deliver web [on]" || w.confirm != 1 {
+		t.Fatalf("the lists: %v, %d confirmed", w.saved, w.confirm)
 	}
 	// The list gives what was chosen.
 	installed, _ := coretest.OpenExtension(env.Layout, manifest.ThisHost("0.3.0"), "nightly")
@@ -147,42 +153,36 @@ func TestAnExtensionWithOnlyMessagesIsAddedSetAndRemovedWithItsCredentialAndTheF
 		t.Fatalf("set: %d %q\n%s", code, errOut, out)
 	}
 	if s, _ := coretest.SendingOf(env.Layout, "nightly"); !s.Holds(cred) || s.Handling != extension.HandlingData || s.Task != "" ||
-		strings.Join(w.saved, "; ") != "folder.subscribe web []" {
+		strings.Join(w.saved, "; ") != "folder.deliver web []" {
 		t.Fatalf("after set: %+v %v", s, w.saved)
 	}
-	// Automatic is asked for with its timing; a Save that leaves the way alone keeps the items as they are.
+	// Scheduled is asked for with its timing; a Save that leaves the way alone keeps the items as they are.
 	w.into = []string{"web"}
-	if code, _, errOut := inMenu(env, down+enter+down+enter+down+down+down+enter, "extensions", "set", "nightly"); code != 0 {
-		t.Fatalf("set automatic: %d %q", code, errOut)
+	if code, _, errOut := inMenu(env, down+enter+down+down+enter+down+down+down+enter, "extensions", "set", "nightly"); code != 0 {
+		t.Fatalf("set scheduled: %d %q", code, errOut)
 	}
-	if last := w.asked[len(w.asked)-1]; last.When != "auto" || last.Every != "30m" || last.Keep || strings.Join(last.Folders, ",") != "web" {
-		t.Fatalf("automatic asked for: %+v", last)
+	if last := w.asked[len(w.asked)-1]; last.Way != "scheduled" || last.Every != "30m" || last.Keep || strings.Join(last.Folders, ",") != "web" {
+		t.Fatalf("scheduled asked for: %+v", last)
 	}
 	if code, _, errOut := inMenu(env, down+down+down+enter, "extensions", "set", "nightly"); code != 0 {
 		t.Fatalf("set untouched: %d %q", code, errOut)
 	}
-	if last := w.asked[len(w.asked)-1]; !last.Keep || last.When != "turn" {
+	if last := w.asked[len(w.asked)-1]; !last.Keep || last.Way != "next_turn" {
 		t.Fatalf("untouched asked for: %+v", last)
 	}
-	// A way written by hand that the menu does not offer is shown and kept.
-	w.ways = map[string]extension.DeliveryWay{"web": {When: "start"}}
-	code, out, errOut = inMenu(env, down+down+down+enter, "extensions", "set", "nightly")
-	if last := w.asked[len(w.asked)-1]; code != 0 || !last.Keep || last.When != "" || !strings.Contains(out, "when a new session starts") {
+	// A timing written by hand that the menu does not offer is shown and kept.
+	w.ways = map[string]extension.DeliveryWay{"web": {Way: "scheduled"}}
+	code, out, errOut = inMenu(env, down+down+down+down+enter, "extensions", "set", "nightly")
+	if last := w.asked[len(w.asked)-1]; code != 0 || !last.Keep || last.Way != "scheduled" || !strings.Contains(out, "as the folder's list says") {
 		t.Fatalf("by hand: %d %q %+v\n%s", code, errOut, last, out)
 	}
-	// One that gives only a notice line says so, whatever its when.
-	w.ways = map[string]extension.DeliveryWay{"web": {When: "notice"}}
-	code, out, errOut = inMenu(env, down+down+down+enter, "extensions", "set", "nightly")
-	if last := w.asked[len(w.asked)-1]; code != 0 || !last.Keep || !strings.Contains(out, "a notice line only") {
-		t.Fatalf("a notice: %d %q %+v\n%s", code, errOut, last, out)
-	}
 	w.ways = nil
-	// remove takes the subscription items and the credential back.
+	// remove takes the items of the delivery lists and the credential back.
 	w.saved = nil
 	if code, _, errOut := manage(env, []string{"y"}, "extensions", "remove", "nightly"); code != 0 {
 		t.Fatalf("remove: %d %q", code, errOut)
 	}
-	if extension.Credential(env.Layout, "nightly") != "" || strings.Join(w.saved, "; ") != "folder.subscribe web []" {
+	if extension.Credential(env.Layout, "nightly") != "" || strings.Join(w.saved, "; ") != "folder.deliver web []" {
 		t.Fatalf("after remove: %v", w.saved)
 	}
 }
@@ -201,7 +201,7 @@ func TestAPISendSendsWithTheExtensionsCredentialAndEndsWithTheCodeItsProgramActs
 		return runDemo(env, append([]string{"api", "send"}, args...)...)
 	}
 	code, out, _ := send("", "--from", "nightly", "--text", "the disk is full", "--label", "a", "--label", "b", "--id", "run-1")
-	if code != 0 || out != "Message msg-1 was taken; it waits in the inbox until it is asked for, or until a conversation that subscribes to it is open again.\n" {
+	if code != 0 || out != "Message msg-1 was taken; it waits in the inbox until somebody takes it.\n" {
 		t.Fatalf("send: %d %q", code, out)
 	}
 	got := w.sent[0]

@@ -196,6 +196,11 @@ func capTable() []capForm {
 				"--reply-to", "none", "--id", "build-1", "--label", "ci", "--expires", "1h", "--handling", "data"),
 			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "the build failed", "--json"),
 			failing([]int{exitNotHere}, "api", "send", "--from", "notes", "--text", "hi", "--person", `{"name": "amy"}`)}},
+		{name: "api config", runs: []capRun{failing([]int{exitNotHere}, "api", "config", "--extension", "notes"),
+			failing([]int{exitNotHere}, "api", "config", "--extension", "notes", "--json"), failing([]int{exitUsage}, "api", "config", "--colour")}},
+		{name: "api ack", runs: []capRun{failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "later", "--reason", "no route"),
+			failing([]int{exitNotHere}, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "done", "--json"),
+			failing([]int{exitUsage}, "api", "ack", "--extension", "notes", "--id", "rep-1")}},
 		{name: "api people", runs: []capRun{failing([]int{exitNotHere}, "api", "people", "--from", "notes"),
 			failing([]int{exitNotHere}, "api", "people", "--from", "notes", "--json")}},
 		{name: "api progress", runs: []capRun{
@@ -289,7 +294,7 @@ func capTable() []capForm {
 		{name: "settings set", runs: []capRun{
 			term("settings", "set", "usage.interval", "25m"),
 			term("settings", "set", "usage.interval", "30m", "--json"),
-			term("settings", "set", "folder.subscribe", `["messages"]`, "--folder", "docs"),
+			term("settings", "set", "folder.deliver", `[{way = "next_turn"}]`, "--folder", "docs"),
 			failing([]int{exitNotHere}, "settings", "set", "usage.interval", "20m"),
 			failing([]int{exitNotHere}, "settings", "set", "usage.interval", "20m", "--json"),
 			termExit([]int{exitError, exitUsage}, "settings", "set", "no.such.key", "1", "--json"),
@@ -638,7 +643,7 @@ func stageCapture(t *testing.T) *capStage {
 	hookAs(t, session, docsPID, "SessionStart", "s-docs")
 	s.entryAddr = addressOf(t, session, entryPID, "who-entry")
 	s.webAddr = addressOf(t, session, webPID, "who-web")
-	m.confirmAtTerminal("settings", "set", "entry.subscribe", `["messages"]`)
+	m.confirmAtTerminal("settings", "set", "entry.deliver", `[{way = "next_turn"}]`)
 
 	send := func(pid int, name string, args map[string]any, tool string) string {
 		text, isErr := toolText(t, ask(t, session, pid, name, call(1, tool, args))[1])

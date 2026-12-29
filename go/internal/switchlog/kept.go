@@ -12,15 +12,29 @@ import (
 type Kept struct {
 	Nestbox    map[string]bool
 	ClaudeCode map[string]bool
+	Extensions map[string]map[string]bool // by the extension's name
 	// Unread is why the list of a set could not be read. The version the set
-	// was made beside is known by its name; which Claude Code it was is not.
+	// was made beside is known by its name; the others are not.
 	Unread error
+}
+
+// Of are those of one kind of version, as its rows name it; name is the extension's.
+func (k Kept) Of(kind, name string) map[string]bool {
+	switch kind {
+	case "nestbox":
+		return k.Nestbox
+	case "claude":
+		return k.ClaudeCode
+	case "extension":
+		return k.Extensions[name]
+	}
+	return nil
 }
 
 // KeptVersions reads them from the journal and the sets as they are on the disk
 // now. With an error nothing may be deleted: it is not known what is named.
 func KeptVersions(lay layout.Layout) (Kept, error) {
-	k := Kept{Nestbox: map[string]bool{}, ClaudeCode: map[string]bool{}}
+	k := Kept{Nestbox: map[string]bool{}, ClaudeCode: map[string]bool{}, Extensions: map[string]map[string]bool{}}
 	add := func(m map[string]bool, versions ...string) {
 		for _, v := range versions {
 			if v != "" {
@@ -51,6 +65,12 @@ func KeptVersions(lay layout.Layout) (Kept, error) {
 		case l != nil:
 			add(k.Nestbox, l.Versions.Nestbox)
 			add(k.ClaudeCode, l.Versions.ClaudeCode)
+			for x, v := range l.Versions.Extensions {
+				if k.Extensions[x] == nil {
+					k.Extensions[x] = map[string]bool{}
+				}
+				add(k.Extensions[x], v)
+			}
 		}
 	}
 	return k, nil

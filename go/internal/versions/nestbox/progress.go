@@ -29,6 +29,7 @@ const (
 const (
 	outcomeStarted   = "started" // the keeper has the switch
 	outcomeCancelled = "cancelled"
+	outcomeFailed    = "failed"
 )
 
 // Progress is where the update that was asked for last stands; State is ""

@@ -311,7 +311,7 @@ func TestTheSettingsAnswerHasEachValueAsJSONAndWhereItIsFrom(t *testing.T) {
 		t.Errorf("one folder: %+v\n%+v", one, all)
 	}
 	for _, x := range one.Nestbox {
-		if x.Key == "folder.path" && (x.Level != "folder" || x.Value != w.web) || x.Key == "folder.subscribe" && x.Value == nil {
+		if x.Key == "folder.path" && (x.Level != "folder" || x.Value != w.web) || x.Key == "folder.deliver" && x.Value == nil {
 			t.Errorf("%+v", x)
 		}
 	}
@@ -383,7 +383,7 @@ func TestWithNoFolderNamedTheCommandShowsTheHostsKeysAndEachFoldersValuesInEffec
 	s := w.show(coretest.Terminal(), view.ShowArgs{})
 	text := renderSettings(t, s)
 	want := "update.claude  = auto\nplugin.by_hand  = off\nautostart  = unknown (nestbox autostart on|off)\nusage.interval  = 2d\n\n" +
-		"FOLDER  PERMISSION MODE  SANDBOX  MODEL  SUBSCRIBE  MESSAGING  INBOUND\n" +
+		"FOLDER  PERMISSION MODE  SANDBOX  MODEL  DELIVER  MESSAGING  INBOUND\n" +
 		"entry  default  off  claude-sonnet-5-5  -  host  hold\n" +
 		"web  default  on  opus  -  host  hold\n\n" +
 		"11 other keys are at their default; run 'nestbox settings -v' to list them.\n" +

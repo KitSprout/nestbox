@@ -52,6 +52,9 @@ type Book interface {
 	StopService(name string, done func(error))
 	// Quiet calls done once no command of the extension runs any more.
 	Quiet(name string, done func(error))
+	// Swept calls done once no version of the extension is being deleted that nothing
+	// needs; none is from then on while a change of it is applied.
+	Swept(name string, done func())
 	// Environ is what a program runs with that nobody at a terminal asked for; false
 	// while that is not known.
 	Environ() ([]string, bool)
@@ -278,6 +281,14 @@ func (m *Module) files(fn func() error, then func(error)) {
 func (m *Module) refuse(a *change.Applying, name string, why error) {
 	m.drop(name, a.Change.ID)
 	a.Refuse(why)
+}
+
+// Applying says whether one of the records is an update of the extension name that is
+// confirmed and not through.
+func Applying(all []confirm.Record, name string) bool {
+	return slices.ContainsFunc(all, func(r confirm.Record) bool {
+		return r.State == confirm.Applying && r.Kind == extension.KindUpdate && nameIn(r) == name
+	})
 }
 
 // nameIn is the extension that a change is of.

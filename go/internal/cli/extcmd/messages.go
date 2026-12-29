@@ -13,15 +13,15 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/apicmd"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/clock"
 	"nestbox/internal/extension"
-	"nestbox/internal/textfmt"
 )
 
 // The operations of a change of several settings, which writes the folders'
-// subscriptions as a recorded change.
+// delivery lists as a recorded change.
 const (
 	opSettings = "settings"
 	opConfirm  = "changes_confirm"
@@ -29,9 +29,7 @@ const (
 
 const (
 	// apiSendWait is how long nestbox api send waits for a warden that is away.
-	//
-	//nestbox:fixed api_send_wait
-	apiSendWait = 60 * time.Second
+	apiSendWait = apicmd.Wait
 	// apiSendRetry is how often it tries meanwhile.
 	apiSendRetry = 2 * time.Second
 )
@@ -59,18 +57,18 @@ func ask(r *console.Run, op string, args, out any) *api.Error {
 	return nil
 }
 
-// delivery asks where the messages of the extension name come into
-// conversations, and what would change for them to come into folders as when
+// delivery asks how the messages of the extension name come into the folders'
+// sessions, and what would change for them to come into folders, which it sends to, as way
 // and every say; keep leaves the items there are as they are.
-func delivery(r *console.Run, name string, folders []string, when, every string, keep bool) (extension.DeliveryReply, *api.Error) {
+func delivery(r *console.Run, name string, folders []string, way, every string, keep bool) (extension.DeliveryReply, *api.Error) {
 	var d extension.DeliveryReply
-	e := ask(r, extension.OpDelivery, extension.DeliveryArgs{Extension: name, Folders: folders, When: when, Every: every, Keep: keep}, &d)
+	e := ask(r, extension.OpDelivery, extension.DeliveryArgs{Extension: name, Folders: folders, Way: way, Every: every, Keep: keep}, &d)
 	return d, e
 }
 
 // messagesReady is delivery before anything is written for an extension with
-// messages: nestbox must be running, since it writes the folders'
-// subscriptions.
+// messages: nestbox must be running, since it writes the folders' delivery
+// lists.
 func messagesReady(r *console.Run, name, what string) (extension.DeliveryReply, *api.Error) {
 	d, e := delivery(r, name, nil, "", "", false)
 	if e != nil {
@@ -81,11 +79,11 @@ func messagesReady(r *console.Run, name, what string) (extension.DeliveryReply, 
 }
 
 // deliver has the messages of the extension name come into the
-// conversations of folders, as when and every say, and of no other folder, by
-// one change of the folders' subscriptions, which the menu's answer confirmed;
+// sessions of folders, as way and every say, and of no other folder, by
+// one change of the folders' delivery lists, which the menu's answer confirmed;
 // keep leaves the items there are as they are.
-func deliver(r *console.Run, name string, folders []string, when, every string, keep bool) *api.Error {
-	d, e := delivery(r, name, folders, when, every, keep)
+func deliver(r *console.Run, name string, folders []string, way, every string, keep bool) *api.Error {
+	d, e := delivery(r, name, folders, way, every, keep)
 	if e != nil || len(d.Edits) == 0 {
 		return e
 	}
@@ -107,19 +105,18 @@ func deliver(r *console.Run, name string, folders []string, when, every string, 
 }
 
 // deliverAs has the messages of the extension name come in as the answers
-// say: into no conversation when Manual. Unless the way was chosen again in
+// say. Unless the way was chosen again in
 // the menu, the items the folders have are kept as they are, and a folder
-// newly chosen gets the way shown; one written by hand that the menu does not
-// offer gives it the item of the next turn.
+// newly chosen gets the way shown.
 func deliverAs(r *console.Run, name string, a extask.Answers) *api.Error {
-	if a.Sending == nil || a.Delivery == extask.Manual {
+	if a.Sending == nil {
 		return deliver(r, name, nil, "", "", false)
 	}
-	when, every := a.Delivery, a.Every
-	if !extask.Offered(when) {
-		when, every = "", ""
+	way, every := a.Delivery, a.Every
+	if way == extension.WayScheduled && every == "" { // of a timing that the menu does not offer
+		every = "30m"
 	}
-	return deliver(r, name, a.Sending.Folders, when, every, !a.Rechosen)
+	return deliver(r, name, a.Sending.Folders, way, every, !a.Rechosen)
 }
 
 // apiInput is the JSON object nestbox api send reads without --text.
@@ -219,7 +216,7 @@ func APISend(r *console.Run, c console.Command, p console.Parsed) int {
 	if out.Duplicate { // the first one may have been read since
 		return r.Result("Message %s was taken before under this id; it is not sent twice.", out.ID)
 	}
-	return r.Result("Message %s was taken; %s.", out.ID, nextWords(out.Next, r.Zone))
+	return r.Result("Message %s was taken; %s.", out.ID, out.Next.Says(r.Zone))
 }
 
 // askWaiting asks the warden as an extension's program does: a warden that
@@ -327,22 +324,6 @@ func APIProgress(r *console.Run, c console.Command, p console.Parsed) int {
 		return r.EmitResult(line, b)
 	}
 	return r.Result("%s", line)
-}
-
-// nextWords says what happens next with a message that was taken.
-func nextWords(n *extension.Next, zone *time.Location) string {
-	switch {
-	case n == nil:
-	case n.What == extension.NextTurn:
-		return "it comes into a conversation at your next turn there"
-	case n.What == extension.NextSession:
-		return "it comes into the next new conversation"
-	case n.What == extension.NextAfter:
-		return "it is held back until " + textfmt.Time(*n.At, zone) + " and comes in after that"
-	case n.What == extension.NextExpires:
-		return "it is held back and expires before it comes in, at " + textfmt.Time(*n.At, zone)
-	}
-	return "it waits in the inbox until it is asked for, or until a conversation that subscribes to it is open again"
 }
 
 // sendFailed prints why a message was not taken and gives the exit code: the

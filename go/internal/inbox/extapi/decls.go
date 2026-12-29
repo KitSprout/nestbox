@@ -22,9 +22,9 @@ func Declare(d *decl.Decl) {
 	d.Noun("api", "What an extension's program asks of nestbox.")
 	d.Op(
 		decl.Op{Name: extension.OpAPISend, Kind: decl.Query, Args: extension.APISendArgs{}, Reply: extension.APISendReply{},
-			Doc: "Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, an open session that called one of its tools, or the session whose message it answers."},
+			Doc: "Take a message from an installed extension, proven by its credential, for a folder the user chose for it, a session of one, an open session that called one of its tools, the session whose message it answers, or no folder."},
 		decl.Op{Name: extension.OpDelivery, Kind: decl.Query, Args: extension.DeliveryArgs{}, Reply: extension.DeliveryReply{},
-			Doc: "Say which folders' subscriptions bring an extension's messages into conversations, and which settings would make that as asked."},
+			Doc: "Say how an extension's messages come into each folder's sessions, and which settings would make that as asked."},
 		decl.Op{Name: extension.OpAPIPeople, Kind: decl.Query, Args: extension.PeopleArgs{}, Reply: extension.PeopleReply{},
 			Doc: "Take an inbox extension's whole list of the people it carries messages to, in place of its earlier one."},
 		decl.Op{Name: extension.OpAPIProgress, Kind: decl.Query, Args: extension.ProgressArgs{}, Reply: extension.ProgressReply{},
@@ -32,7 +32,7 @@ func Declare(d *decl.Decl) {
 	)
 	d.Command(decl.Command{Name: "api send", Brief: "send a message from an extension", JSON: extension.APISendReply{},
 		Examples: []decl.Example{
-			{Line: `nestbox api send --from nightly --text "Backup failed: the disk is full"`, Doc: "Send a message to the folder chosen for the extension nightly."},
+			{Line: `nestbox api send --from nightly --text "Backup failed: the disk is full"`, Doc: "Send a message that belongs to no folder."},
 			{Line: `nestbox api send --from nightly --to notes --id run-41 --expires 2d --text "Backup done"`, Doc: "Send to the folder notes, once for this id, valid for two days."},
 		},
 		Synopsis: "nestbox api send [--text <text>] [--from <extension>] [--to <target>] [--reply-to <id>] [--id <own-id>] [--label <label>] [--expires <time>] [--handling data] [--person <json>]",
@@ -40,23 +40,23 @@ func Declare(d *decl.Decl) {
 		Help: "Send a message into the inbox as an installed extension whose manifest has messages. It is run by the " +
 			"extension's program or a script of yours, as your user, and needs no terminal.",
 		Details: "The message goes to a folder you chose for the extension when you added it, or to a session of one; " +
-			"`--to` may be left out when you chose one folder. Where the folder subscribes to the extension, it comes into a " +
-			"conversation at your next turn there; otherwise it waits in the inbox. `--from` may be left out in a program " +
+			"without `--to` it belongs to no folder, and `defaults.deliver` is looked at for it. A delivery item of the user's says whether, " +
+			"when and into which session it comes; otherwise it waits in the inbox. `--from` may be left out in a program " +
 			"nestbox runs for the extension. With `-` as its text, `--text` reads the text from standard input; without `--text` one JSON " +
 			"object with the same members is read from it.\n\n" +
 			"The exit code is 0 when the message was taken, 3 when it was refused, and 7 when it can be sent again later: " +
 			"nestbox is restarting, the extension sent too many messages in a minute, or the inbox is full.\n\n" +
 			"An inbox extension, one whose manifest has inbox, writes a message from a person elsewhere with `--person`, " +
 			"a JSON object with the person's name and, where known, account_id, title, mail, device, host and sent_at; `--to` names " +
-			"the folder the person chose, and without it the inbox's rules choose one. With `--reply-to` it is that " +
+			"the folder the person chose; without it the message belongs to none. With `--reply-to` it is that " +
 			"person's answer to a message sent to them from this host. Any other extension is refused with `--person`.",
 		Flags: []decl.Flag{
 			{Name: "text", Value: "text", Doc: "the message's text; - reads it from standard input"},
 			{Name: "from", Value: "extension", Doc: "the extension that sends, by the name it is installed under"},
-			{Name: "to", Value: "target", Doc: "a folder chosen for the extension, or a session of one"},
+			{Name: "to", Value: "target", Doc: "a folder chosen for the extension, or a session of one; without it the message belongs to no folder"},
 			{Name: "reply-to", Value: "id", Doc: "the message this answers, sent to the extension by a session"},
 			{Name: "id", Value: "own-id", Doc: "the extension's own id of the message; one id is taken once"},
-			{Name: "label", Value: "label", Doc: "a label, for subscriptions and rules; it may be given more than once"},
+			{Name: "label", Value: "label", Doc: "a label, for delivery items; it may be given more than once"},
 			{Name: "expires", Value: "time", Doc: "when it expires unhandled: a time, or a duration from now"},
 			{Name: "handling", Value: "data", Doc: "this message is information only, whatever you chose for the extension's messages"},
 			{Name: "person", Value: "json", Doc: "an inbox extension's only: the person elsewhere who wrote it, as JSON with name required"}}})

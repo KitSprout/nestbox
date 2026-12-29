@@ -464,11 +464,7 @@ func (m *Module) takeUpNew(a *change.Applying, c extension.AddContent, d details
 				return err
 			}
 		}
-		if err := extension.PutInForce(lay, name, id, d.Secrets); err != nil || rec.Messages == nil {
-			return err
-		}
-		rec.Messages.Credential, err = extension.IssueCredential(lay, name)
-		return err
+		return extension.PutInForce(lay, name, id, d.Secrets)
 	}, func(err error) {
 		if err == nil {
 			err = m.book.Write(name, &rec, text)

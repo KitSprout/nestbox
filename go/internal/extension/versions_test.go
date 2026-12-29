@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
+	"nestbox/internal/switchlog"
 )
 
 // loopedData is an extension "x" whose data folder cannot be read (a link
@@ -60,7 +62,7 @@ func put(t *testing.T, dir, text string) {
 	}
 }
 
-func holds(dir string) string {
+func holdsText(dir string) string {
 	b, err := os.ReadFile(filepath.Join(dir, "is"))
 	if err != nil {
 		return "nothing"
@@ -104,13 +106,13 @@ func TestAMoveIsSettledFromWhereverItWasCutOff(t *testing.T) {
 		if err != nil || err2 != nil || again != "" {
 			t.Errorf("%s: %v %v %q", name, err, err2, again)
 		}
-		if d, p := holds(lay.ExtensionData("x")), holds(lay.ExtensionDataPrev("x")); d != c.data || p != c.prev {
+		if d, p := holdsText(lay.ExtensionData("x")), holdsText(lay.ExtensionDataPrev("x")); d != c.data || p != c.prev {
 			t.Errorf("%s: the data is %s, of before %s", name, d, p)
 		}
 		if there(dataCopy(lay, "x")) {
 			t.Errorf("%s: the copy stays", name)
 		}
-		if c.aside != "" && holds(aside) != c.aside || c.aside == "" && aside != "" {
+		if c.aside != "" && holdsText(aside) != c.aside || c.aside == "" && aside != "" {
 			t.Errorf("%s: put aside in %q", name, aside)
 		}
 	}
@@ -138,12 +140,12 @@ func TestAMoveKeepsTheDataOfBothVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	do(MoveBack)
-	if d, p := holds(lay.ExtensionData("x")), holds(lay.ExtensionDataPrev("x")); d != "one" || p != "two" {
+	if d, p := holdsText(lay.ExtensionData("x")), holdsText(lay.ExtensionDataPrev("x")); d != "one" || p != "two" {
 		t.Errorf("back: %s %s", d, p)
 	}
 	do(MoveBack)
 	do(MoveUpdate) // over a folder that is only for reading
-	if d, p := holds(lay.ExtensionData("x")), holds(lay.ExtensionDataPrev("x")); d != "two" || p != "two" {
+	if d, p := holdsText(lay.ExtensionData("x")), holdsText(lay.ExtensionDataPrev("x")); d != "two" || p != "two" {
 		t.Errorf("forward again: %s %s", d, p)
 	}
 	_ = os.Chmod(filepath.Join(lay.ExtensionData("x"), "shut"), 0o700)
@@ -186,7 +188,7 @@ func TestWhatWasPlacedIsTakenBackAndNothingElse(t *testing.T) {
 		if err := UndoPlace(lay, "x", "1.1.0", "1.0.0", f.Copy()); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		if a, b := holds(lay.ExtensionVersion("x", "1.0.0")), holds(lay.ExtensionVersion("x", "1.1.0")); a != "in use" || b != "before" {
+		if a, b := holdsText(lay.ExtensionVersion("x", "1.0.0")), holdsText(lay.ExtensionVersion("x", "1.1.0")); a != "in use" || b != "before" {
 			t.Errorf("%s: %s, %s", name, a, b)
 		}
 		if left, _ := os.ReadDir(lay.ExtensionVersion("x", "")); len(left) != 2 || there(f.Copy()) {
@@ -217,7 +219,7 @@ func TestTheVersionReplacedGoesOnceTheNewOneIsInUse(t *testing.T) {
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 	put(t, lay.ExtensionVersion("x", "1.1.0"), "new")
 	put(t, before(lay, "x", "1.1.0"), "before")
-	if err := SettleVersions(lay, "x", "1.1.0"); err != nil || holds(lay.ExtensionVersion("x", "1.1.0")) != "new" || there(before(lay, "x", "1.1.0")) {
+	if err := SettleVersions(lay, "x", "1.1.0"); err != nil || holdsText(lay.ExtensionVersion("x", "1.1.0")) != "new" || there(before(lay, "x", "1.1.0")) {
 		t.Errorf("%v", err)
 	}
 }
@@ -225,7 +227,7 @@ func TestTheVersionReplacedGoesOnceTheNewOneIsInUse(t *testing.T) {
 // Files that another user wrote cannot be deleted, and a copy of the data that no move is
 // known of may be the only one.
 func TestAMoveIsNotStoppedByWhatCannotBeDeletedAndDeletesNoOnlyCopy(t *testing.T) {
-	defer func() { deleteAll = os.RemoveAll }()
+	defer func() { deleteAll = fsx.RemoveTree }()
 	home := t.TempDir()
 	lay := layout.Layout{Home: home, Data: filepath.Join(home, "data")}
 	put(t, lay.ExtensionData("x"), "new")
@@ -235,17 +237,17 @@ func TestAMoveIsNotStoppedByWhatCannotBeDeletedAndDeletesNoOnlyCopy(t *testing.T
 		t.Fatal(err)
 	}
 	aside := besides(lay, "x", asidePrefix)
-	if len(aside) != 1 || holds(aside[0]) != "only one" {
+	if len(aside) != 1 || holdsText(aside[0]) != "only one" {
 		t.Fatalf("%v", aside)
 	}
 	deleteAll = func(string) error { return errors.New("not yours") }
 	if _, err := EndMove(lay, "x", Switched(MoveUpdate)); err != nil {
 		t.Fatal(err)
 	}
-	if d, p := holds(lay.ExtensionData("x")), holds(lay.ExtensionDataPrev("x")); d != "new" || p != "new" || len(besides(lay, "x", oldPrefix)) != 1 {
+	if d, p := holdsText(lay.ExtensionData("x")), holdsText(lay.ExtensionDataPrev("x")); d != "new" || p != "new" || len(besides(lay, "x", oldPrefix)) != 1 {
 		t.Errorf("%s %s %v", d, p, besides(lay, "x", oldPrefix))
 	}
-	deleteAll = os.RemoveAll
+	deleteAll = fsx.RemoveTree
 	if err := BeginMove(lay, "x", MoveBack); err != nil || len(besides(lay, "x", oldPrefix)) != 0 {
 		t.Errorf("%v, there stays %v", err, besides(lay, "x", oldPrefix))
 	}
@@ -256,10 +258,42 @@ func TestAMoveIsNotStoppedByWhatCannotBeDeletedAndDeletesNoOnlyCopy(t *testing.T
 	if err := os.Mkdir(lay.ExtensionData("x"), 0o700); err != nil { // a command made it
 		t.Fatal(err)
 	}
-	if err := Remove(lay, "x"); err != nil || holds(dataCopy(lay, "x")) != "new" {
-		t.Errorf("%v, the copy holds %s", err, holds(dataCopy(lay, "x")))
+	if err := Remove(lay, "x"); err != nil || holdsText(dataCopy(lay, "x")) != "new" {
+		t.Errorf("%v, the copy holds %s", err, holdsText(dataCopy(lay, "x")))
 	}
 	if at := DataAt(lay, "x", func(p string) string { return filepath.Base(p) }); at != "data.copy" {
 		t.Errorf("its data is in %q", at)
+	}
+}
+
+// An update deletes the version before the previous one, but where a kept backup set names
+// it or cannot be read; the warden's sweep deletes that one later.
+func TestAnUpdateKeepsTheVersionThatABackupSetNames(t *testing.T) {
+	for name, c := range map[string]struct {
+		names string // the version of notes that the set names; "-" where there is no set, "?" where it cannot be read
+		kept  bool
+	}{
+		"no set": {"-", false}, "a set that names it": {"1.0.0", true}, "one that names another": {"1.1.0", false}, "one that cannot be read": {"?", true},
+	} {
+		lay := layout.Layout{Data: t.TempDir()}
+		for _, v := range []string{"1.0.0", "1.1.0", "1.2.0"} {
+			if err := os.MkdirAll(lay.ExtensionVersion("notes", v), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if set := lay.BackupSet("set-20270302T141007Z-0.4.1"); c.names != "-" {
+			err := errors.Join(os.MkdirAll(set, 0o700), switchlog.WriteList(set, &switchlog.List{ID: filepath.Base(set),
+				Versions: switchlog.Versions{Nestbox: "0.4.1", Extensions: map[string]string{"notes": c.names}}}))
+			if c.names == "?" {
+				err = errors.Join(err, os.WriteFile(filepath.Join(set, "manifest.json"), []byte("{"), 0o600))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		DropVersion(lay, "notes", "1.0.0")
+		if kept := there(lay.ExtensionVersion("notes", "1.0.0")); kept != c.kept {
+			t.Errorf("%s: 1.0.0 is kept: %v", name, kept)
+		}
 	}
 }

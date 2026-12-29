@@ -214,15 +214,15 @@ func runCanned(t *testing.T, c cannedClient, args ...string) (int, string, strin
 
 func TestTheFolderListsPrintTheirTablesWithTheShortNamesForQuiet(t *testing.T) {
 	c := cannedClient{
-		"folders_list": `{"folders":[{"short":"entry","path":"/e","state":"enabled","expires":null,"subscribe":["messages"]},` +
+		"folders_list": `{"folders":[{"short":"entry","path":"/e","state":"enabled","expires":null,"deliver":[{"way":"next_turn"}]},` +
 			`{"short":"web","path":"/w","state":"enabled","expires":{"at":"2026-12-31T10:00:00Z","action":"disable"},` +
-			`"subscribe":["events",{"kind":"event","code":"disk_low"}]}]}`,
+			`"deliver":[{"from":"docs","way":"automatic"},{"way":"manual"}]}]}`,
 		"folders_history": `{"days":[{"folder":"web","day":"2026-12-01","restarts":2,"unplanned_restarts":1,"offline_seconds":3725,` +
 			`"unobserved_seconds":0,"versions":["2.1.350","2.1.351"]}]}`,
 	}
 	code, out, _ := runCanned(t, c, "folders")
 	// Plain text has no padding: columns are two spaces apart.
-	want := "FOLDER  PATH  STATE  EXPIRES  ON EXPIRY  SUBSCRIBE\nentry  /e  enabled  -  -  messages\n" +
+	want := "FOLDER  PATH  STATE  EXPIRES  ON EXPIRY  DELIVER\nentry  /e  enabled  -  -  1 item\n" +
 		"web  /w  enabled  2026-12-31 10:00  disable  2 items\n"
 	if code != 0 || out != want {
 		t.Errorf("folders: exit %d\n%q\nwant\n%q", code, out, want)

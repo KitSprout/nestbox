@@ -111,6 +111,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     name and is registered with the core (`Changes().Register` with a `change.Kind` that names it), and what is registered
     is declared; only `run` and `schedule` may be marked reserved, and are neither;
   - kinds of service (`decl.ServiceKind` values): a lowercase name and a non-empty `Doc`;
+  - kinds of version (`decl.VersionKind` values): a lowercase name, a non-empty `Doc`, a `Program` and a `Back`;
   - delivery ways (`decl.DeliveryWay` values): a lowercase name, a non-empty `Doc`, a `Label` and a `Statement`;
   - what an extension can ask for (`decl.ExtensionCapability` values): a lowercase name and a non-empty `Doc`;
   - the contract with extensions (`decl.ProtocolType`, `decl.ItemKind` and `decl.ProtocolError` values): a lowercase
@@ -132,7 +133,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     or with a schema name, and `ALTER TABLE ... RENAME TO`, in a `decl.Migration`'s SQL): every table created is
     declared by the same package, every declared table is created by one of its package's migrations, and no table
     is created by two packages. A table that a migration makes and then renames itself, as a table is rebuilt, does
-    not count under its first name.
+    not count under its first name, and one that a later migration of the package drops does not count at all.
 
   And the fixed values: limits, waits, lists and tables that are no settings and have a name of their own. Some stand
   in packages that import nothing of the program, so one is declared by a comment line at the constant that holds it,
@@ -186,6 +187,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `HandReader` | reader | the recorded id of a session opened by hand |
   | `TalkReader` | reader | a folder's sessions as conversations with the user |
   | `FolderReader` | reader | the folders' short names and paths, and the names the host has had |
+  | `SessionBook` | reader | the name of the next session of a folder, and the record of one that nestbox opened |
+  | `SessionOpener` | reader | a session of a folder, opened in Claude Code's background |
   | `OnlineReader` | reader | the folders that were online when an earlier warden recorded them |
   | `AccountReader` | reader | the accounts the login was read as |
   | `LoginReader` | reader | the login, read again before a query that goes by the account in use |
@@ -193,7 +196,8 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | `ModeReader` | reader | the permission mode a folder's sessions start in |
   | `LineTaker` | reader | whether a session in a permission mode takes a line from outside |
   | `CapabilityReader` | reader | what is known of a capability of a Claude Code version |
-  | `SubscriptionReader` | reader | what a session subscribed to itself |
+  | `SettingCheck` | setting part | why a value that somebody sets cannot be taken |
+  | `DeliveryReader` | reader | what is set to come into a folder's sessions |
   | `ExtensionReader` | reader | the installed extensions, and the hand-over of an item or a report to one's program |
   | `KeepPart` | refused content | the place where the content of a refused input is kept |
   | `BeforeHello` | hello check | a check that a new warden passes before it answers the keeper |
@@ -238,7 +242,9 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
   | Package under `go/internal/` | Uses | Why itself |
   | --- | --- | --- |
   | `app` | `Layout.Extensions`, `Layout.ExtensionsLock`, `extension.FormerNames`, `extension.LockExtension`, `record.json` | a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which looks for an extension with the name of a command, both with no warden there |
-  | `cli/extcmd` | `extension.Credential`, `manifest.Check` | `nestbox api`, which signs with the credential of the extension that runs it; `extensions check` reads a folder that is not installed |
+  | `cli/apicmd` | `extension.Credential` | `nestbox api` proves with the extension's credential whose request it is |
+  | `cli/extcmd` | `manifest.Check` | `extensions check` reads a folder that is not installed |
+  | `inbox/convert` | `record.json` | the conversion of the lists of an earlier version, where a sender's name can be an extension's, with no warden there |
   | `setup/purging` | `Layout.ExtensionSecrets`, `Layout.Extensions` | an uninstall that deletes the data |
   <!-- end extension readers table -->
 
@@ -294,7 +300,7 @@ Exit codes: 0 every step passed, 1 a step failed, 2 usage or setup error.
     package whose tests use `coretest`, and any package whose tests import `fakeclaude`, and `fakeclaude` itself (they start the stand-in
     Claude Code as a process, and the time that takes follows the machine's load more than the tests' own work);
     every other package keeps the unit budget;
-  - `app`, which puts all modules together and converts the stored data of each release many times, has 15 s (90 s with
+  - `app`, which puts all modules together and converts the stored data of each release many times, has 20 s (120 s with
     race);
   - one top-level test 1 s without race, unless its doc comment has a line `//gate:slow <reason>`;
   - all selected tests together 90 s without race;

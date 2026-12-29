@@ -129,11 +129,11 @@ func update(r *console.Run, name string, back bool) (standing, *api.Error) {
 	switch {
 	case a.Sending != nil && m.Messages != nil && m.Messages.Send != "": // only what was asked
 		if e := deliverAs(r, name, a); e != nil {
-			left = fmt.Sprintf("the folders' subscriptions were not changed (%s); run 'nestbox extensions set %s'", strings.TrimSuffix(e.Error(), "."), name)
+			left = fmt.Sprintf("the folders' delivery lists were not changed (%s); run 'nestbox extensions set %s'", strings.TrimSuffix(e.Error(), "."), name)
 		}
 	case had && !has:
 		if e := deliver(r, name, nil, "", "", false); e != nil {
-			left = "the folders' subscriptions that name it were not changed (" + strings.TrimSuffix(e.Error(), ".") + ")"
+			left = "the items of the delivery lists that name it were not changed (" + strings.TrimSuffix(e.Error(), ".") + ")"
 		}
 	}
 	if left != "" {

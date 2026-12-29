@@ -77,7 +77,7 @@ func TestASessionsMessageIsHandedToTheExtensionWhereTheUserLetsItsFolderSend(t *
 	if e != nil {
 		t.Fatal(e)
 	}
-	contains(t, text, "delivery: subscribed (nestbox hands it to the extension's program)")
+	contains(t, text, "delivery: subscribed (it is handed to its extension)")
 	id := idOf(t, text)
 	if len(w.handed) != 1 || w.state(id) != "read" {
 		t.Fatalf("handed %+v, state %s", w.handed, w.state(id))
@@ -212,7 +212,7 @@ func TestAnItemThatFailsTwiceIsFailedCountedAndShownUntilItIsMarked(t *testing.T
 
 func TestAnExtensionIsToldOnceHowItsMessageEnded(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"messages\"]\n"})
+	w := newWorld(t, opt{folders: toFirst})
 	w.open("a", "notes", "1")
 	cred := w.takes("ci", []string{"status"})
 	send := func(id, expires string) string {
@@ -293,16 +293,17 @@ func TestAnItemExpiresIsNotClaimedAndIsTakenBackWithItsExtension(t *testing.T) {
 
 func TestTheListSaysWhatHappensNextWithAMessage(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{folders: "[[folder]]\nshort = \"notes\"\npath = \"/n\"\nsubscribe = [{label = \"new\", when = \"start\"}, {label = \"turn\"}]\n" +
-		"[[folder]]\nshort = \"web\"\npath = \"/w\"\nsubscribe = [\"messages\"]\n"})
+	w := newWorld(t, opt{folders: folderOf("notes", `{label = "one", way = "automatic", session = "notes/1"}`, `{label = "manual", way = "manual"}`, nextTurn) +
+		folderOf("web", nextTurn)})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
 	label := func(l string) func(*inbox.Draft) { return func(d *inbox.Draft) { d.Labels = []string{l} } }
 	for id, want := range map[string]string{
-		w.mustSend("a", "notes", "x"):                "",
-		w.mustSend("a", "notes", "x", label("new")):  extension.NextSession,
-		w.mustSend("a", "notes", "x", label("turn")): extension.NextTurn,
-		w.mustSend("a", "web/1", "x"):                extension.NextTurn,
+		w.mustSend("a", "notes", "x"):                    "",
+		w.mustSend("a", "notes", "x", label("turn")):     "",
+		w.mustSend("b", "notes", "x", label("one")):      extension.NextNow,
+		w.mustSend("b", "notes/1", "x", label("manual")): extension.NextManual,
+		w.mustSend("a", "web/1", "x"):                    extension.NextTurn,
 	} {
 		if got := w.next(id); got != want {
 			t.Errorf("next %q, want %q", got, want)
@@ -394,7 +395,7 @@ func TestAnItemHandedOverToAFolderWhileItsProgramRunsStaysTheFolders(t *testing.
 			return extension.Outcome{End: end}
 		}
 		id := w.mustSend("a", "extension:ci", "one")
-		if r := w.read(id); r.State != "unread" || r.To != "box/web" {
+		if r := w.read(id); r.State != "unclaimed" || r.To != "box/web" {
 			t.Errorf("end %v: %s for %s", end, r.State, r.To)
 		}
 	}
@@ -469,7 +470,7 @@ func TestTheProblemOfAnExtensionGoesWithItsLastFailedItemAndAnUnreadableRecordTa
 // The week is the program's; a folder's message has no end of its own.
 func TestAMessageHandedOverFromAnExtensionToAFolderNoLongerEndsWithTheExtensionsWeek(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, opt{settings: "[defaults]\nsubscribe = [\"messages\"]\n"})
+	w := newWorld(t, opt{folders: toFirst})
 	w.open("a", "notes", "1")
 	w.open("b", "web", "1")
 	w.takes("ci", []string{"message"})

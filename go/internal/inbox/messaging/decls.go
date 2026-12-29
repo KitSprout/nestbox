@@ -113,7 +113,7 @@ func Declare(d *decl.Decl) {
 	d.Key(keyFolderPeer, keyEntryPeer)
 	d.Op(
 		decl.Op{Name: OpSend, Kind: decl.Action, Args: SendArgs{}, Reply: Sent{},
-			Doc: "Send a message to a folder, a session, an extension, a person through an inbox extension or the host, or one to each of several; the answer gives its id and whether the receiver subscribes."},
+			Doc: "Send a message to a folder, a session, an extension, a person through an inbox extension or the host, or one to each of several; the answer gives its id and what nestbox does next with it."},
 		decl.Op{Name: OpReply, Kind: decl.Action, Args: ReplyArgs{}, Reply: Sent{},
 			Doc: "Reply to a message this session was sent, has or looked at; the reply goes to the sender's inbox, linked to it."},
 		decl.Op{Name: OpSentStatus, Kind: decl.Query, Args: StatusArgs{}, Reply: StatusReply{},
@@ -125,7 +125,7 @@ func Declare(d *decl.Decl) {
 				`"text":{"type":"string","description":"The message, as plain text; send a file's path for more than a few pages."},` +
 				`"labels":{"type":"array","items":{"type":"string"},"description":"Labels the inbox rules match."},` +
 				`"expires":{"type":"string","description":"How long it stays valid: a duration such as 2h, or a time."}},"required":["text"]}`),
-			Description: "Send a message to another session, folder or extension on this host and learn whether the receiver subscribes."},
+			Description: "Send a message to another session, folder or extension on this host and learn when it comes in there."},
 		decl.Tool{Name: ToolReply, Op: OpReply, Alone: "messages are written by sessions", Confirm: decl.NoConfirm, Group: "inbox",
 			Schema:      schema(`{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string"}},"required":["id","text"]}`),
 			Description: "Reply to an inbox message this session was sent, has or looked at; the reply reaches the sender's inbox."},

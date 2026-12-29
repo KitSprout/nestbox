@@ -52,7 +52,7 @@
       "permission_mode": "default",
       "sandbox": "off",
       "model": null,
-      "subscribe": [],
+      "deliver": [],
       "messaging": "host",
       "inbound": null,
       "not_read": []
@@ -62,10 +62,14 @@
       "permission_mode": null,
       "sandbox": "on",
       "model": "opus",
-      "subscribe": [
-        "messages",
+      "deliver": [
         {
-          "from": "extension:notes"
+          "from": "extension:notes",
+          "way": "automatic",
+          "session": "web/1"
+        },
+        {
+          "way": "next_turn"
         }
       ],
       "messaging": "folder",
