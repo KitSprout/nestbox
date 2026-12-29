@@ -267,6 +267,47 @@ func TestASessionThatDoesNotOpenLeavesItsMessageForWhoeverAsks(t *testing.T) {
 	}
 }
 
+// A new session that began its first turn, whose hook got no text, and that has ended
+// since is over for its message: the user can have it wait anew, and once a session has it
+// it is deleted when its time comes.
+func TestWhatANewSessionNeverGotIsNotBoundToItOnceItHasEnded(t *testing.T) {
+	t.Parallel()
+	w := lineWorld(t, intoNew)
+	again, taken := w.mustSend("w1", "notes", "the first"), w.mustSend("w1", "notes", "the second")
+	for _, s := range w.asks {
+		w.comesUp(s)
+		w.h.Signal(s.folder, s.id(), "UserPromptSubmit", map[string]string{"prompt": s.line}) // the warden gives no text
+	}
+	if w.why(again) != "" {
+		t.Errorf("while its session is open: %s", w.why(again))
+	}
+	for _, s := range w.asks {
+		w.gone(s)
+	}
+	w.want("ended", again, "session_gone")
+	w.restart()
+	w.h.Advance(24 * time.Hour)
+	w.want("a day later", again, "session_gone")
+	w.wantAsked(2, "for messages whose session has ended")
+
+	w.mark(again, "unread")
+	w.wantAsked(3, "marked unread")
+	contains(t, w.begins(w.asks[2]), "the first")
+
+	if _, e := w.tool("web", "w1", inbox.OpClaim, inbox.IDArgs{ID: taken}); e != nil {
+		t.Fatal(e)
+	}
+	w.turnEnds("web", "w1")
+	w.want("claimed", taken, "read")
+	w.c.Notify(core.NotifySweep, sweepAt(w, 40*24*time.Hour))
+	w.h.Settle()
+	for _, r := range w.list(inbox.ListArgs{All: true}).Messages {
+		if r.ID == taken {
+			t.Errorf("still there after 40 days: %+v", r)
+		}
+	}
+}
+
 // One that comes up only after it was given up is told to do nothing, and its message is
 // in no session twice.
 func TestASessionThatComesTooLateIsGivenNothing(t *testing.T) {
