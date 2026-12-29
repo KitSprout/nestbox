@@ -9,11 +9,13 @@ import (
 	"testing"
 
 	"nestbox/internal/api"
+	"nestbox/internal/download"
 	"nestbox/internal/fsx"
 	"nestbox/internal/layout"
 	"nestbox/internal/releases"
 	"nestbox/internal/setup/goback"
 	"nestbox/internal/setup/outcome"
+	"nestbox/internal/setup/reach"
 	"nestbox/internal/switchlog"
 )
 
@@ -124,7 +126,7 @@ func TestAnInstallWithoutAClaudeCodeThatIsNewEnoughChangesNothing(t *testing.T) 
 		"it does not work here": {func(m *host) { m.claude.verify = errors.New("it does not start") },
 			switchlog.StageCheck, codeClaudeMinimum, needs + "Claude Code 2.1.347: "},
 		"its executable does not come": {func(m *host) { m.site.Set("/"+claudeVersion+"/linux-x64/claude", nil) },
-			switchlog.StageFetch, codeFetchFailed, "downloading Claude Code 2.1.347: "},
+			switchlog.StageCheck, codeFetchFailed, needs + "downloading Claude Code 2.1.347: "},
 		"no room for it": {func(m *host) { m.cfg.FreeSpace = func(string) (int64, error) { return 1, nil } },
 			switchlog.StageCheck, switchlog.CodeNoSpace, "nestbox 1.1.0 needs "},
 	} {
@@ -187,9 +189,39 @@ func TestAClaudeCodeThatWasSweptIsFetchedAgain(t *testing.T) {
 		t.Fatalf("%v, along comes %+v", err, st.along)
 	}
 	release()
+	if _, err := download.Lock(m.lay); !errors.Is(err, download.ErrBusy) {
+		t.Errorf("a sweep of Claude Code could begin: %v", err)
+	}
+	st.freeClaude()
 	if n := m.site.Hits("/" + claudeVersion + "/linux-x64/claude"); n != 2 {
 		t.Errorf("it was fetched %d times", n)
 	}
+}
+
+// While install waits for a job no sweep takes the new Claude Code, whatever the warden
+// before knows of the journal; afterwards the sweep has its way again.
+func TestNoSweepTakesTheNewClaudeCodeWhileInstallWaits(t *testing.T) {
+	t.Parallel()
+	m := placed(t, layout.Linux)
+	m.usesClaude(usedClaude, "2.1.345")
+	w := &jobWarden{fakeWarden: m.warden, jobs: []string{"backup"}}
+	m.cfg.Warden = w
+	w.look = func() {
+		m.untilWaiting()
+		if release, err := download.Lock(m.lay); err == nil {
+			release()
+			t.Error("a sweep could begin")
+		}
+		m.clk.Advance(reach.PollInterval)
+	}
+	if _, err := m.change(); err != nil || !fileExists(m.lay.ClaudeExe(claudeVersion)) {
+		t.Fatal(err)
+	}
+	release, err := download.Lock(m.lay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
 }
 
 // The other steps of an install go by the Claude Code in use, not by one that an install

@@ -45,9 +45,10 @@ func (st *state) bringClaude(ctx context.Context, converts bool) error {
 	if !belowClaude(used, low) {
 		return nil
 	}
-	none := func(err error) error {
-		return st.refusal(switchlog.StageCheck, codeClaudeMinimum, fmt.Errorf("it needs Claude Code %s or newer, and %s is in use: %w", low, used, err))
+	refused := func(code string, err error) error {
+		return st.refusal(switchlog.StageCheck, code, fmt.Errorf("it needs Claude Code %s or newer, and %s is in use: %w", low, used, err))
 	}
+	none := func(err error) error { return refused(codeClaudeMinimum, err) }
 	c, err := st.newestClaude(ctx)
 	if err != nil {
 		return none(err)
@@ -75,10 +76,29 @@ func (st *state) bringClaude(ctx context.Context, converts bool) error {
 	case placed && err != nil:
 		return none(err)
 	case errors.Is(err, syscall.ENOSPC):
-		return st.refusal(switchlog.StageFetch, switchlog.CodeNoSpace, err)
+		return refused(switchlog.CodeNoSpace, err)
 	case err != nil:
-		return st.refusal(switchlog.StageFetch, codeFetchFailed, err)
+		return refused(codeFetchFailed, err)
 	}
 	st.along = &switchlog.Claude{From: used, To: r.Version}
 	return nil
+}
+
+// holdClaude keeps every sweep of the Claude Code versions out while one comes along.
+func (st *state) holdClaude(ctx context.Context) error {
+	if st.along == nil || st.keepClaude != nil {
+		return nil
+	}
+	release, err := st.cfg.Dist.LockWithin(ctx)
+	if err == nil {
+		st.keepClaude = release
+	}
+	return err
+}
+
+func (st *state) freeClaude() {
+	if st.keepClaude != nil {
+		st.keepClaude()
+		st.keepClaude = nil
+	}
 }

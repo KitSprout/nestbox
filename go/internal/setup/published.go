@@ -312,13 +312,20 @@ func (st *state) mend(ctx context.Context, t *published) error {
 // lockTarget takes the lock of the versions folder, as LockVersions does, with every
 // fetched release and the Claude Code that comes along there: nothing names one before the
 // journal of its switch does, so a sweep of the running warden may have taken it, and it
-// is fetched once more.
+// is fetched once more. From then on the sweep of Claude Code stays out until freeClaude.
 func (st *state) lockTarget(ctx context.Context) (release func(), err error) {
 	for range 2 {
-		if release, err = st.program().LockVersions(ctx); err != nil || st.allFetched() {
-			return release, err
+		if release, err = st.program().LockVersions(ctx); err != nil {
+			return nil, err
+		}
+		if err = st.holdClaude(ctx); err == nil && st.allFetched() {
+			return release, nil
 		}
 		release()
+		st.freeClaude()
+		if err != nil {
+			return nil, err
+		}
 		if st.target != nil {
 			if err := st.fetchAll(ctx, st.target); err != nil {
 				return nil, err

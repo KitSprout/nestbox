@@ -180,6 +180,7 @@ func readsJournal(version string) bool {
 // handed on or gone on with.
 func (st *state) toThisVersion(ctx context.Context) (ended bool, err error) {
 	defer func() { st.hand().Settle(ctx, st.standing().version, st.tookOut) }()
+	defer st.freeClaude()
 	before := st.standing()
 	cutOff, err := st.settle(ctx, before.same)
 	if err != nil {

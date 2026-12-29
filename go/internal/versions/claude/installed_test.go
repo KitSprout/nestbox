@@ -82,7 +82,7 @@ func TestNothingElseIsTakenFromTheJournalOfASwitch(t *testing.T) {
 	}{
 		"the one in use will do":    {inUse: oldV, to: wardenV},
 		"it is gone":                {inUse: tooOldV, missing: true, to: wardenV},
-		"it is too old itself":      {inUse: tooOldV, to: wardenV, change: func(j *switchlog.Journal) { j.Claude.To = tooOldV }},
+		"it is too old itself":      {inUse: "2.1.330", to: wardenV, change: func(j *switchlog.Journal) { j.Claude.To = tooOldV }},
 		"none came along":           {inUse: tooOldV, to: wardenV, change: func(j *switchlog.Journal) { j.Claude = nil }},
 		"to another nestbox":        {inUse: tooOldV, to: "9.9.9"},
 		"an update, not an install": {inUse: tooOldV, to: wardenV, change: func(j *switchlog.Journal) { j.Caller = switchlog.CallerUpdate }},
@@ -94,5 +94,33 @@ func TestNothingElseIsTakenFromTheJournalOfASwitch(t *testing.T) {
 				t.Errorf("in use is %s, the last switch %+v", e.m.active, e.m.last)
 			}
 		})
+	}
+}
+
+// A rollout that was under way is over with it, and a version that was refused before counts
+// as a sound one; both hold at the next start too.
+func TestTheVersionBroughtAlongTakesThePlaceOfARolloutUnderWay(t *testing.T) {
+	t.Parallel()
+	const other = "2.1.352"
+	e := belowEnv(t, func(w *world) {
+		w.rows = []string{`('` + newV + `', 'refused', 'hash_mismatch', 'a mark', NULL, 0)`}
+	})
+	e.publish(other)
+	e.updateNow()
+	e.Settle()
+	if e.m.ro.Version != other {
+		t.Fatalf("no rollout is under way: %+v", e.m.ro)
+	}
+	plant(t, e.Layout, newV, content(newV))
+	coretest.PlantJournal(t, e.Layout, brought(wardenV, nil))
+	for range 2 {
+		e.RestartKeeper() // as in a switch, which starts every service anew
+		e.Advance(time.Minute)
+		if !e.m.ro.Over() || e.m.active != newV || e.versionState(other) == items.Trial || e.exeOf("a") != e.Layout.ClaudeExe(newV) {
+			t.Errorf("in use is %s, %s is %s, the rollout %+v; a has %q, holds %+v", e.m.active, other, e.versionState(other), e.m.ro, e.exeOf("a"), e.W.Holds(ipc.Folder("a")))
+		}
+		if v := e.m.vers[newV]; v.SHA != sum(content(newV)) || v.VerifiedAt.IsZero() {
+			t.Errorf("kept is %+v", v)
+		}
 	}
 }

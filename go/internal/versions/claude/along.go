@@ -222,7 +222,7 @@ func (m *Part) resumeAlong() {
 func (m *Part) takeInstalled() {
 	j := m.c.Facts().Switch()
 	if j == nil || j.Caller != switchlog.CallerInstall || j.To != m.c.Version() || j.Claude == nil ||
-		!belowMinimum(m.active) || belowMinimum(j.Claude.To) || !lower(m.active, j.Claude.To) {
+		!belowMinimum(m.active) || belowMinimum(j.Claude.To) {
 		return
 	}
 	version, exe := j.Claude.To, m.c.Layout().ClaudeExe(j.Claude.To)
@@ -238,7 +238,7 @@ func (m *Part) takeInstalled() {
 		m.ro, m.resumed = rollout.State{}, true
 		m.last = &items.Switch{From: from, To: version, Outcome: switchlog.OutcomeDone, At: m.c.Now(), By: j.AskedBy}
 		if v := m.vers[version]; v != nil {
-			v.Asked = nil
+			v.Asked, v.SHA = nil, "" // of one that was refused it is no sum
 		}
 		m.activate(version)
 		m.vers[version].VerifiedAt = m.c.Now()
@@ -246,14 +246,11 @@ func (m *Part) takeInstalled() {
 		return nil
 	})
 	m.c.Log().Info("claude.install", "the version that install brought along is in use", "version", version, "from", from)
-	if m.vers[version].SHA != "" {
-		return
-	}
 	core.Go(m.c, "claude.install", 0, exe, func(_ context.Context, exe string) (string, error) {
 		sum, _, err := download.FileSHA256(exe)
 		return sum, err
 	}, func(sum string, err error) {
-		if v := m.vers[version]; err == nil && v != nil && v.SHA == "" {
+		if v := m.vers[version]; err == nil && v != nil {
 			v.SHA = sum // by which damage is known later
 			m.saveVersion(version)
 		}

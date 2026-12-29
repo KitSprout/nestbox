@@ -273,9 +273,13 @@ type state struct {
 	untaken             time.Time // when a switch that nobody drove was seen first
 	// target is the release that this install fetched; nil for the running program,
 	// whose version is program0.
-	target   *published
-	along    *switchlog.Claude // the Claude Code that comes along with the switch, nil for none
-	program0 string
+	target *published
+	along  *switchlog.Claude // the Claude Code that comes along with the switch, nil for none
+	// keepClaude is the lock under which the versions of Claude Code are swept, held from
+	// before the journal names one of them until the switch is over for this process: the
+	// warden before may know nothing of what a journal names.
+	keepClaude func()
+	program0   string
 	// forms0 are the forms of the stored data for the running program.
 	forms0 func(ctx context.Context) (DataForms, error)
 	// back is the way that this install goes back to an earlier version, nil for none;

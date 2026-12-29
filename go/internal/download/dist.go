@@ -56,6 +56,7 @@ type Dist interface {
 	Channel(ctx context.Context, name string) (string, error)
 	Manifest(ctx context.Context, version string) (Manifest, error)
 	Size(m Manifest) int64
+	LockWithin(ctx context.Context) (release func(), err error)
 	Mark(ctx context.Context, version string) (string, error)
 	Install(ctx context.Context, m Manifest) (Installed, error)
 	InstallThen(ctx context.Context, m Manifest, then func(Installed) error) (Installed, error)
