@@ -169,7 +169,7 @@ func (c *Call) answer(r api.Response) {
 		return
 	}
 	c.done = true
-	r.Host = c.r.o.Host
+	r.Host, r.HostWas = c.r.o.Host, c.r.hostWas()
 	d := c.r.w.Now().Sub(c.start)
 	var err error
 	if r.Error != nil && (c.broken || r.Error.Code == api.CodeInternal) {

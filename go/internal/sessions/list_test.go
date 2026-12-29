@@ -80,7 +80,7 @@ func TestTheListGivesTheActiveSessionsOnlyAndAFolderFiltersThem(t *testing.T) {
 		t.Fatalf("folder web: %+v", rep.Sessions)
 	}
 	text, err := w.toolOf(sessions.ToolList, sessions.ListArgs{})
-	if err != nil || !strings.Contains(text, "box/web/2") || !strings.Contains(text, "box/web/3") || strings.Contains(text, "box/web/1 ") {
+	if err != nil || !strings.Contains(text, "\nweb/2 ") || !strings.Contains(text, "\nweb/3 ") || strings.Contains(text, "web/1 ") {
 		t.Fatalf("the tool's list (%v):\n%s", err, text)
 	}
 }
@@ -243,7 +243,7 @@ func TestTheSearchIsCutAtItsLimitAndTellsTheTotal(t *testing.T) {
 		t.Fatalf("limit 4 (%v):\n%s", err, text)
 	}
 	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true})
-	if err != nil || strings.Contains(text, " more ") || !strings.Contains(text, "box/docs/1") || !strings.Contains(text, "folder_removed") {
+	if err != nil || strings.Contains(text, " more ") || !strings.Contains(text, "\ndocs/1 ") || !strings.Contains(text, "folder_removed") {
 		t.Fatalf("default limit (%v):\n%s", err, text)
 	}
 	text, err = w.toolOf(sessions.ToolList, sessions.ListArgs{Limit: 1})
@@ -279,11 +279,11 @@ func TestTheListToolSearchesWithAFilterAloneAsTheCommandDoes(t *testing.T) {
 	t.Parallel()
 	w := worldWithHistory(t)
 	text, _ := w.toolOf(sessions.ToolList, sessions.ListArgs{})
-	if strings.Contains(text, "box/web/1 ") || !strings.Contains(text, "box/web/2") {
+	if strings.Contains(text, "web/1 ") || !strings.Contains(text, "\nweb/2 ") {
 		t.Errorf("without a filter it gave more than the active ones:\n%s", text)
 	}
 	text, _ = w.toolOf(sessions.ToolList, sessions.ListArgs{All: true})
-	if !strings.Contains(text, "box/web/1") {
+	if !strings.Contains(text, "\nweb/1 ") {
 		t.Errorf("with all it gave only the active ones:\n%s", text)
 	}
 }

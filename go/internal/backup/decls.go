@@ -152,7 +152,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Help: "Run a backup now, without confirmation; nestbox backup shows its result."},
 		decl.Command{Name: "backup restore", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "restore a backup",
 			Examples: []decl.Example{
-				{Line: "nestbox backup restore studio/notes/3", Doc: "Put one session's transcript back in its original place."},
+				{Line: "nestbox backup restore notes/3", Doc: "Put one session's transcript back in its original place."},
 				{Line: "nestbox backup restore --folder notes --to ~/restored", Doc: "Write a folder's sessions and memory under another path and leave the originals alone."},
 			},
 			Details: "The newest intact copy of each file is used, and the question says how many files are written and names " +

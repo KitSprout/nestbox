@@ -233,7 +233,7 @@ func TestAFullServiceRaisesOneEventNamingTheIdleSessionsThatANewSessionCloses(t 
 	w.Advance(5 * time.Second)
 	evs := w.EventsOf("session_open_failed")
 	if len(evs) != 1 || evs[0].Folder != "web" || evs[0].Key != "at_capacity" ||
-		evs[0].Text() != "Service full, a new session could not open: close idle sessions, such as box/web/1 (web/1)." {
+		evs[0].Text() != "Service full, a new session could not open: close idle sessions, such as web/1." {
 		t.Fatalf("events %+v: want one at_capacity event naming the idle session", evs)
 	}
 	if len(w.list(false)) != 1 {

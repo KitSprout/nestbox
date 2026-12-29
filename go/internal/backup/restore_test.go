@@ -220,8 +220,8 @@ func TestARestoreInTheEntryTakesItsThreeFieldsAlone(t *testing.T) {
 		`{"session":"w0","to":"restored"}`:           "The field to needs an absolute path.",
 		`{"session":7}`:                              "The content of a restore has session or folder, and to, each a text.",
 		`{"folder":"nosuch"}`:                        "This host has no folder nosuch (listed, the entry or removed); nestbox folders lists them.",
-		`{"session":"nosuch"}`:                       "The backups hold no session nosuch; give one of: box/entry/1, box/web/1.",
-		`{"session":"w0"}`:                           "All 1 backed-up files of session box/web/1 are already in place with the backup's content.",
+		`{"session":"nosuch"}`:                       "The backups hold no session nosuch; give one of: entry/1, web/1.",
+		`{"session":"w0"}`:                           "All 1 backed-up files of session web/1 are already in place with the backup's content.",
 		`{"session":"w0","to":"` + r.dest + `/x"}`:   "Nothing can be restored: " + r.dest + "/x overlaps the backup destination; choose a folder that is neither inside it nor holds it",
 	} {
 		if e := failure(t, r.inEntry(json.RawMessage(content))); e.Message != want {
@@ -455,6 +455,11 @@ func TestASessionIsRestoredByItsAddressWithAnyNameOfTheHostOrNone(t *testing.T) 
 			}
 		}
 	}
+	// Its text is short; what it is of, by which two restores are the same, is whole.
+	p := r.proposed(r.inEntry(backup.RestoreContent{Session: "w0", To: "~/restored"}))
+	if p.Target != "session attic/web/1" || !strings.HasPrefix(p.What, "restore session web/1 (") || !strings.HasPrefix(p.Statement, "Restore session web/1 (") {
+		t.Errorf("of %q: %s\n%s", p.Target, p.What, p.Statement)
+	}
 	for _, name := range []string{"shed/web/1", "web/3", "box/web"} {
 		if a := r.inEntry(backup.RestoreContent{Session: name}); a.OK || !strings.Contains(a.Error.Message, name) {
 			t.Errorf("%s: %+v", name, a.Error)
@@ -492,13 +497,13 @@ func TestTheFilesOfASessionInProgressAreLeftOut(t *testing.T) {
 	r.state("w0", true)
 	p := r.proposed(r.inEntry(backup.RestoreContent{Folder: "web"}))
 	if !strings.HasPrefix(p.Statement, "Restore folder web (3 files) to its original place and replace 2 files there.") ||
-		!strings.Contains(p.Statement, "\nLeft out, in progress: session box/web/1 (1 file)") {
+		!strings.Contains(p.Statement, "\nLeft out, in progress: session web/1 (1 file)") {
 		t.Errorf("the statement:\n%s", p.Statement)
 	}
 	r.state("w0", false)
 	r.state("w1", true)
 	st := r.confirmed(p.ID)
-	if st.State != "applied" || !strings.HasSuffix(st.Outcome, " Left out, since in progress: session box/web/1 (1 file) and session box/web/2 (1 file).") {
+	if st.State != "applied" || !strings.HasSuffix(st.Outcome, " Left out, since in progress: session web/1 (1 file) and session web/2 (1 file).") {
 		t.Errorf("%s: %s %s", st.State, st.Outcome, st.Reason)
 	}
 	for i, want := range []string{"newer\n", "newer\n", "old\n"} {

@@ -11,7 +11,7 @@ Host, read <time>
   Claude Code lacks:   a way to agree to Remote Control beforehand; a service asks once, and you answer it in a terminal
   Claude Code lacks:   a way to choose the session that is open again after a restart; after a restart a message waits until you open its session
   Login:               valid, expiry unknown
-  Inbox:               3 unread (studio/web/1 3)
+  Inbox:               3 unread (web/1 3)
   Blocked content:     1 item, <size>, oldest <time>
   Usage history:       on, every 10m, last reading <time>
   Backup:              ~/backups

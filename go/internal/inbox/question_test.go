@@ -352,7 +352,7 @@ func TestLaterPutsOffEveryMessageThatTheQuestionNamed(t *testing.T) {
 		all = append(all, w.mustSend("w1", "n1", "x"))
 	}
 	w.turnEnds("notes", "n1")
-	contains(t, w.lineTaken("notes", "n1"), `"notes: 3 messages waiting, from box/web/1 x3. Bring them in now?"`)
+	contains(t, w.lineTaken("notes", "n1"), `"notes: 3 messages waiting, from web/1 x3. Bring them in now?"`)
 	w.h.Advance(time.Second)
 	w.box("notes", "n1")
 	w.h.Signal("notes", "n1", "PostToolUse", map[string]any{"tool_name": "AskUserQuestion",

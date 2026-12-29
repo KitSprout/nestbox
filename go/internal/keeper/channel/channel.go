@@ -18,6 +18,11 @@
 // write failed is kept for the next warden. What a warden had not read yet when
 // it went is gone with it, as is what it read and did not carry out: the next
 // one opens the channel anew, and the program says again what had no answer.
+//
+// The warden says how many lines it has dealt with. Of a run that goes on only
+// ipc.ExtChannelWindow are on their way without that word, so the warden never has much to
+// do for one program. The lines that go before something said, as the end of their run, go
+// at once: they are no more than is kept.
 package channel
 
 import (
@@ -42,6 +47,15 @@ import (
 //nestbox:fixed ext_channel_buffer
 const ExtChannelBuffer = 4 << 20
 
+// ExtLineCost is what each line kept counts beside its bytes: what is kept is also a
+// number of lines that a warden deals with in a few seconds, however short they are.
+//
+//nestbox:fixed ext_line_cost
+const ExtLineCost = 100
+
+// readLeast is the least that is read at a time when little room is left.
+const readLeast = 4 << 10
+
 // CutKept is how much of a line that is too long is passed on.
 const CutKept = 1000
 
@@ -60,10 +74,11 @@ type Hub struct {
 // channel is what one service's programs wrote and no warden has taken yet.
 type channel struct {
 	runs []*Run // the oldest first
-	kept int    // the bytes kept of all of them
+	kept int    // the bytes kept of all of them, with ExtLineCost for each line
 	// given counts what was handed over, and known that and what may be: the
 	// lines of runs that the warden has been told of.
 	given, known uint64
+	waited       bool // a program was not read, since enough was kept, and no line told it yet
 }
 
 // Run is one run of a program with its two pipes. Something in raw is a
@@ -135,11 +150,12 @@ func (c *Hub) readRun(ch *channel, r *Run) {
 	for {
 		c.mu.Lock()
 		for ch.kept >= ExtChannelBuffer && !r.last {
+			ch.waited = true
 			c.changed.Wait()
 		}
 		room := len(buf)
 		if !r.last {
-			room = min(room, ExtChannelBuffer-ch.kept)
+			room = min(room, max(readLeast, (ExtChannelBuffer-ch.kept)/(1+ExtLineCost)))
 		}
 		c.mu.Unlock()
 		n, err := r.out.Read(buf[:room])
@@ -196,6 +212,7 @@ func (ch *channel) endLine(r *Run, m lineMark) {
 func (ch *channel) addLine(r *Run, m lineMark) {
 	r.raw = append(r.raw, '\n')
 	r.whole = len(r.raw)
+	ch.kept += ExtLineCost
 	if m.cut != "" || m.lost > 0 {
 		m.line = r.taken + r.lines
 		r.marks = append(r.marks, m)
@@ -235,9 +252,12 @@ func (ch *channel) front() *Run {
 	return nil
 }
 
+// next is how long the first line of r is in raw.
+func (r *Run) next() int { return bytes.IndexByte(r.raw, '\n') + 1 }
+
 // message is the first line of r for the warden, and how long it is in raw.
 func (r *Run) message() (ipc.Message, int) {
-	n := bytes.IndexByte(r.raw, '\n')
+	n := r.next() - 1
 	m := ipc.Message{Type: ipc.TypeChannelOut, Service: r.svc, PID: r.pid, Line: string(r.raw[:n])}
 	if len(r.marks) > 0 && r.marks[0].line == r.taken {
 		m.Cut, m.Lost = r.marks[0].cut, r.marks[0].lost
@@ -257,7 +277,7 @@ func (ch *channel) handed(r *Run, n int) {
 		r.marks = r.marks[1:]
 	}
 	r.taken++
-	ch.kept -= n
+	ch.kept -= n + ExtLineCost
 	ch.given++
 }
 

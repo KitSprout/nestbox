@@ -59,7 +59,7 @@ func TestAClaimGivesAMessageToOneSessionWhicheverItWasFor(t *testing.T) {
 	}
 	// Another session has it only by the user's word, which marks it unread.
 	if _, e := w.tool("notes", "b", inbox.OpClaim, inbox.IDArgs{ID: id}); e == nil ||
-		!strings.Contains(e.Message, "was already given to box/notes/1") || !strings.Contains(e.Message, "mark it unread, then claim it") {
+		!strings.Contains(e.Message, "was already given to notes/1") || !strings.Contains(e.Message, "mark it unread, then claim it") {
 		t.Fatalf("a second claim: %v", e)
 	}
 	w.mark(id, "unread")
@@ -122,7 +122,7 @@ func TestAMessageWhoseSessionIsArchivedInItsTurnWaitsAgainUnclaimed(t *testing.T
 			if l := ids(w.list(inbox.ListArgs{})); len(l) != 1 || w.unclaimed() != 1 {
 				t.Errorf("%s: list %v, status %v", name, l, w.host("inbox"))
 			}
-			if got, _ := w.tool("web", "s", "inbox_sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "unread, unclaimed: broken off (box/notes/1); it waits in the inbox until somebody takes it") {
+			if got, _ := w.tool("web", "s", "inbox_sent_status", messaging.StatusArgs{ID: id}); !strings.Contains(got, "unread, unclaimed: broken off (notes/1); it waits in the inbox until somebody takes it") {
 				t.Errorf("%s: the sender sees %q", name, got)
 			}
 			w.claim("notes", "b", id)

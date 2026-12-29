@@ -23,7 +23,7 @@ import (
 var codeOpenFailed = events.Define("session_open_failed", events.Action, events.PerFolder(), events.Brief("{state}"),
 	events.Says("", "Could not start ({cause}).", ""),
 	events.Says(formTrust, "Could not start (workspace not trusted).", "Run 'claude' in the folder once to accept it."),
-	events.Says(files.ReasonFull, "Service full, a new session could not open.", "Close idle sessions, such as {idle}."),
+	events.Says(files.ReasonFull, "Service full, a new session could not open.", "Close idle sessions, such as {idle:address}."),
 	events.Says(formFullNoneIdle, "Service full, a new session could not open.", "Close idle sessions in the Claude app."),
 	events.Doc("A new session could not open or failed after starting (service full, cannot start); the text gives the cause, the session's own last error where its debug log has one, else the service's line; the log line is in the event's line field and the debug log in its log field; for a full service the to-do names the longest-idle sessions. The exit of a session the backend archived, such as an earlier one it refused to resume, is not one. nestbox closes no session itself; the event closes once a new session of the folder opens, and none is raised when one opened after the failure."))
 

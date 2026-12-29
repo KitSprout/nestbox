@@ -122,7 +122,7 @@ func TestTheUserIsAskedAsSoonAsTheSessionIsIdleAndTheAnswerBringsTheMessagesIn(t
 		t.Fatalf("lines %q", w.lines)
 	}
 	text := w.lineTaken("notes", "n1")
-	if !strings.Contains(text, `"notes: 1 message waiting, from box/web/1. Bring it in now?"`) || strings.Contains(text, "the build is red") {
+	if !strings.Contains(text, `"notes: 1 message waiting, from web/1. Bring it in now?"`) || strings.Contains(text, "the build is red") {
 		t.Fatalf("the text that asks: %s", text)
 	}
 	w.box("notes", "n1")

@@ -99,8 +99,8 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   - settings keys (any constructor of the settings package returning a key): bound to a package-level variable, a
     dotted lowercase name, a non-empty `Doc`, given to `Decl.Key` (or put in a list of keys), and read with `Get` or
     `For` somewhere (the settings package may read its own key through its other methods); only
-    `folder.config_dir`, the `runs.*` keys and `rules.schedule` may be marked reserved, which exempts them from being
-    read;
+    `folder.config_dir`, `provider.start_at_boot`, the `runs.*` and `summaries.*` keys and `rules.schedule` may be
+    marked reserved, which exempts them from being read;
   - event codes (`events.Define`): bound to a package-level variable, a lowercase name, a constant kind, a non-empty
     `Doc`, given to `Decl.Code` (or put in a list of codes), and passed to an `Emit` or `EmitTx` of the events
     package or of the core's packages (`internal/core` and its sub-packages) somewhere; a function of that name
@@ -236,7 +236,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | `core/holds` | service facts | whether a service that is held, or is to be restarted, runs |
   | `core/serverholder` | get_output, restart, service facts, start, stop | the keeper as the holder of the folders' servers |
   | `extensions` | get_output, restart, service facts, start, stop | the services of extensions, which the keeper alone holds |
-  | `extensions/channel` | channel_in, its messages, service facts | the channels of the extensions' services, whose lines the keeper passes on |
+  | `extensions/channel` | channel_in, channel_taken, its messages, service facts | the channels of the extensions' services, whose lines the keeper passes on |
   | `resources` | its messages, log_debug, service facts | the keeper's own log; the figures of every kind of service |
   | `versions/claude` | service facts | the Claude Code of each kind of service that runs it |
   | `versions/nestbox` | first service, its messages, switch, switch_canary, switch_proceed | a switch of versions |

@@ -47,7 +47,7 @@ func renderWhoami(reply json.RawMessage, out decl.Out) error {
 	if t, err := time.Parse(time.RFC3339, r.Now); err == nil {
 		now = t.Format("Monday 2006-01-02 15:04:05 ") + textfmt.Zone(t, t.Location())
 	}
-	out.Fields([][2]string{{"Address", text(r.Address)}, {"ID", text(r.ID)}, {"Title", text(r.Title)}, {"Host", r.Host}, {"Folder", text(r.Folder)},
+	out.Fields([][2]string{{"Address", out.Address(text(r.Address))}, {"ID", text(r.ID)}, {"Title", text(r.Title)}, {"Host", r.Host}, {"Folder", text(r.Folder)},
 		{"Model", model}, {"Started", started}, {"Context", context},
 		{"Transcript", text(r.TranscriptPath)}, {"Host time", strings.TrimSpace(now + " " + r.TimeZone)}})
 	return nil

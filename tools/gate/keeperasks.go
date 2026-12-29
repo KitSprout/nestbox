@@ -36,7 +36,7 @@ var defaultKeeperAsks = []keeperAsk{
 	{"core/holds", []string{"service facts"}, "whether a service that is held, or is to be restarted, runs"},
 	{"core/serverholder", []string{"get_output", "restart", "service facts", "start", "stop"}, "the keeper as the holder of the folders' servers"},
 	{"extensions", []string{"get_output", "restart", "service facts", "start", "stop"}, "the services of extensions, which the keeper alone holds"},
-	{"extensions/channel", []string{"channel_in", "its messages", "service facts"}, "the channels of the extensions' services, whose lines the keeper passes on"},
+	{"extensions/channel", []string{"channel_in", "channel_taken", "its messages", "service facts"}, "the channels of the extensions' services, whose lines the keeper passes on"},
 	{"resources", []string{"its messages", "log_debug", "service facts"}, "the keeper's own log; the figures of every kind of service"},
 	{"versions/claude", []string{"service facts"}, "the Claude Code of each kind of service that runs it"},
 	{"versions/nestbox", []string{"first service", "its messages", "switch", "switch_canary", "switch_proceed"}, "a switch of versions"},
@@ -46,7 +46,7 @@ var defaultKeeperAsks = []keeperAsk{
 // constants in ipc.
 var toKeeper = set("TypeSetState", "TypeStart", "TypeStop", "TypeRestart", "TypeGetOutput", "TypeHealth", "TypeLogDebug",
 	"TypeWardenEnding", "TypeSwitch", "TypeSwitchCanary", "TypeSwitchProceed",
-	"TypeChannelIn")
+	"TypeChannelIn", "TypeChannelTaken")
 
 // fromKeeper are those of the messages that ask it for nothing: its own, and the hello
 // that both sides say. A type of ipc that is in neither list fails, so that a new one is

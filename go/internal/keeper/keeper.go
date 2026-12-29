@@ -677,6 +677,8 @@ func (k *keeper) onWardenMessage(b []byte) {
 			return
 		}
 		ack(k.lines.Put(m.Service, m.PID, m.Line))
+	case ipc.TypeChannelTaken:
+		k.lines.Taken(k.conn, m.Service, m.Lines)
 	case ipc.TypeHealth:
 		var services []ipc.ServiceProc
 		for _, svc := range k.reported() {

@@ -177,3 +177,41 @@ func SortedEnv(env []string) []string {
 	})
 	return out
 }
+
+// Lines gathers the lines of channels that come one after the other for the loop, which
+// takes them as one message: no more of them come than the warden's word allows
+// (ipc.ExtChannelWindow). Any other message between them keeps its place.
+type Lines struct {
+	mu   sync.Mutex
+	open *Batch
+}
+
+// Batch are lines that came one after the other.
+type Batch struct{ list []ipc.Message }
+
+// Add takes m into account. The batch, where there is one, is a new one that is to be
+// brought to the loop.
+func (l *Lines) Add(m ipc.Message) *Batch {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	switch {
+	case m.Type != ipc.TypeChannelOut:
+		l.open = nil
+		return nil
+	case l.open != nil:
+		l.open.list = append(l.open.list, m)
+		return nil
+	}
+	l.open = &Batch{list: []ipc.Message{m}}
+	return l.open
+}
+
+// Take is what is in the batch; what comes from then on goes into another.
+func (l *Lines) Take(b *Batch) []ipc.Message {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.open == b {
+		l.open = nil
+	}
+	return b.list
+}

@@ -63,6 +63,18 @@ type Input struct {
 
 	Handing Handing
 	Notices Notices
+	// Tried are the lines and openings that were begun for a message and did not end what
+	// they were for, as far as is known.
+	Tried []Tried
+}
+
+// Tried says how often in a row something was begun for a message, or for what a notice
+// tells of, and when last. Session is where, "" for new sessions.
+type Tried struct {
+	Kind          Kind
+	What, Session string
+	Times         int
+	At            time.Time
 }
 
 // Waits are the fixed times and numbers a plan goes by.
@@ -141,6 +153,8 @@ const (
 	KindDelivery Kind = "delivery"
 	KindQuestion Kind = "question"
 	KindNotice   Kind = "notice"
+	// KindNew is the opening of a session, of which no row is.
+	KindNew Kind = "new"
 )
 
 // Stage is how far a row is.

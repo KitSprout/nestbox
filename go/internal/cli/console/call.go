@@ -26,6 +26,9 @@ func (r *Run) Call(op string, args any) (api.Response, error) {
 			resp, err = r.Env.Client.Call(req)
 		}
 		r.host, r.made = resp.Host, resp.Public
+		if resp.Host != "" {
+			r.Out.OfHost(append([]string{resp.Host}, resp.HostWas...)...)
+		}
 		updating := false
 		if err != nil {
 			err, updating = r.away(err)

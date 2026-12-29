@@ -19,6 +19,7 @@ import (
 // Texts is what the texts of every tool are made with.
 type Texts struct {
 	Host, Home string
+	HostWas    []string // the host's earlier names
 	Decls      []*decl.Decl
 	Now        func() time.Time
 }
@@ -153,6 +154,7 @@ func (t *Text) Of(data any) (string, error) {
 func (w Texts) sessionOut(b *strings.Builder) *textfmt.Out {
 	out := textfmt.New(b, textfmt.Plain, 0)
 	out.ForSession(w.toolOf)
+	out.OfHost(append([]string{w.Host}, w.HostWas...)...)
 	return out
 }
 

@@ -74,9 +74,7 @@ func Look(c core.Core, tx *store.Tx) (World, error) {
 
 // Hosts are the names that this host has and had.
 func Hosts(c core.Core) []string {
-	out := []string{c.Host()}
-	_ = c.Tx(func(tx *store.Tx) error { out = records.Hosts(c, tx); return nil })
-	return out
+	return core.Hosts(c)
 }
 
 // Account is the account a message belongs to: for a session that session's,
@@ -218,6 +216,17 @@ func Resolve(c core.Core, w World, to string) (Resolved, bool) {
 			Organization: c.Organization}, true
 	}
 	return Resolved{}, false
+}
+
+// Whole is a target as it is recorded where it could not be written to: the short name of
+// a folder and the short address of a session get the name of this host in front.
+func (w World) Whole(to string) string {
+	folder, rest, two := strings.Cut(to, "/")
+	switch {
+	case !two && !w.isHost(to), two && records.IsSeq(rest) && !w.isFolder(rest) && (w.isHost(folder) || w.isFolder(folder)):
+		return w.Hosts[0] + "/" + to
+	}
+	return to
 }
 
 // Dispatch gives an untargeted message its folder: the first rule that

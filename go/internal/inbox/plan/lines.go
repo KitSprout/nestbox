@@ -102,7 +102,7 @@ func (p *Planner) lines() {
 	tried := map[string]bool{} // by version
 	line := func(l Line) bool {
 		s := p.sessions[l.Session]
-		if s == nil || written[l.Session] {
+		if s == nil || written[l.Session] || p.inVain(l) {
 			return false
 		}
 		v, trial := p.in.Versions[s.Version], p.lacks(s, l.Kind)
@@ -199,6 +199,10 @@ func (p *Planner) anew(m Message, d Decision, it items.Item, since time.Time) De
 		d.batch = d.List + "|" + strconv.Itoa(d.Item) + "|" + d.folder
 	}
 	d.Next = &Step{Action: NewSession, Behind: p.behind}
+	if held, until := p.held(KindNew, m.ID, ""); held {
+		p.look(until)
+		d.Next = &Step{Action: At, At: until, Why: WhyVain}
+	}
 	d.Unsure = p.free == 0 && p.in.Records == RecordsUnread
 	if limited, until := p.limited(Limit{}); limited {
 		d.Next = &Step{Action: Now, Why: WhyLimit}

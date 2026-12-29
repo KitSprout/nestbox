@@ -57,6 +57,6 @@ func (m *Module) sessionPart(r hooktext.Request) hooktext.Piece {
 	if r.Event != eventSessionStart || cv.Address == "" {
 		return piece
 	}
-	piece.Context = "This session's address in nestbox is " + cv.Address + "."
+	piece.Context = "This session's address in nestbox is " + core.Address(m.c, cv.Address) + "."
 	return piece
 }
