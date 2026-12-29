@@ -772,8 +772,8 @@
     "to": "在這個終端機更新登入：打開顯示的網址登入，再把代碼貼到提示處。"
   },
   "login renew/details/1": {
-    "en": "It works over SSH too: open the URL in a browser on any device. The code has to be given within 15 minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running service restarts once, when it is idle, to use the new login.",
-    "to": "透過 SSH 也可以使用：用任何裝置的瀏覽器打開網址即可。代碼要在 15 分鐘內輸入；沒有輸入代碼就按 Enter，原本的登入不變。更新後，每個執行中的服務會在閒置時重啟一次，改用新的登入。"
+    "en": "It works over SSH too: open the URL in a browser on any device. The code has to be given within 15 minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running service restarts once, when it is idle, to use the new login. A service of another account than the new login's is not restarted, and the renewal names its folder.",
+    "to": "透過 SSH 也可以使用：用任何裝置的瀏覽器打開網址即可。代碼要在 15 分鐘內輸入；沒有輸入代碼就按 Enter，原本的登入不變。更新後，每個執行中的服務會在閒置時重啟一次，改用新的登入。與新登入帳號不同的服務不會重新啟動，更新的結果會列出它們的資料夾。"
   },
   "login renew/details/2": {
     "en": "If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it cannot be copied first.",

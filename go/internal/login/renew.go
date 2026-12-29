@@ -268,6 +268,7 @@ func (m *Module) abandon(why string) {
 	}
 	sess, path := r.sess, r.backup
 	m.end(r)
+	defer m.readAsked()
 	m.c.Log().Info("login.renew", "the renewal was cancelled; the earlier login stays", "by", r.by, "why", why)
 	core.Go(m.c, "login.renew_close", 30*time.Second, struct{}{}, func(context.Context, struct{}) (struct{}, error) {
 		if sess != nil {
@@ -327,11 +328,14 @@ type codeIn struct {
 	hadFile     bool
 	beforeValid bool
 	before      claudecli.Auth // the login before, when it was valid
+	readFirst   bool           // a service was started meanwhile, under the login before
 }
 
 // codeOut is how the renewal ended.
 type codeOut struct {
-	outcome  string // renewed, failed, unknown
+	outcome  string         // renewed, failed, unknown
+	first    core.LoginRead // the read before the code, where one was asked for
+	was      account        // the account that read named
 	why      string
 	auth     claudecli.Auth
 	text     textRead
@@ -377,7 +381,8 @@ func (m *Module) codeOp(call *core.Call) {
 	m.c.Log().Info("login.renew", "the code was given (not logged)", "by", r.by)
 	call.Later()
 	in := codeIn{sess: r.sess, code: logx.Secret(code), claude: r.claude, clk: m.c.Clock(), creds: credentialsPath(m.c.Layout()),
-		backup: r.backup, data: r.data, hadFile: r.hadFile, beforeValid: r.beforeValid, before: r.before}
+		backup: r.backup, data: r.data, hadFile: r.hadFile, beforeValid: r.beforeValid, before: r.before, readFirst: m.asked}
+	m.asked = false
 	core.Go(m.c, "login.renew_code", codeWorkerTimeout, in, doCode, func(out codeOut, err error) {
 		if err != nil {
 			out = codeOut{outcome: "unknown", why: "the renewal's end could not be awaited", readErr: err}
@@ -389,8 +394,15 @@ func (m *Module) codeOp(call *core.Call) {
 // doCode is the code worker: the code handed on, the login read again, and
 // the old login file put back when the renewal failed and overwrote it.
 func doCode(ctx context.Context, in codeIn) (codeOut, error) {
+	out := codeOut{outcome: "failed"}
+	if in.readFirst {
+		began := in.clk.Now()
+		a, err := in.claude.Login(ctx)
+		out.first = loginRead(began, a, err)
+		out.was = accountOf(a)
+	}
 	res, lerr := in.sess.Code(ctx, in.code)
-	out := codeOut{outcome: "failed", result: res}
+	out.result = res
 	switch {
 	case lerr == nil:
 		out.why = "Claude Code's login ended normally"
@@ -466,26 +478,44 @@ func renewedBy(in codeIn, a claudecli.Auth) bool {
 }
 
 // finished ends the renewal: the login judged by the read at its end, and
-// after a success every running service restarts once when idle.
+// after a success every running service of its account restarts once when idle.
 func (m *Module) finished(call *core.Call, r *renewal, out codeOut) {
 	m.end(r)
+	defer m.readAsked()
+	before := m.last
+	if out.first.Worked {
+		m.c.Notify(core.NotifyLoginRead, out.first)
+		if out.was != (account{}) {
+			before = out.was
+		}
+	}
 	if out.readErr == nil {
 		m.judge(out.auth, out.text)
 	} else {
 		m.settle = true
 		m.arm(coredecl.RecheckInterval)
 	}
-	m.tellRead(out.began, out.auth, out.readErr)
+	last := loginRead(out.began, out.auth, out.readErr)
+	if before.differs(m.last) {
+		// What was started since the read before the code, or where that failed, may
+		// run under either account.
+		last.Organization = ""
+	}
+	m.c.Notify(core.NotifyLoginRead, last)
 	reply := CodeReply{Outcome: out.outcome, Renewed: out.outcome == "renewed"}
 	switch out.outcome {
 	case "renewed":
 		m.endReminder()
-		restarting := m.restartAll()
-		m.c.Log().Info("login.renew", "the login is renewed", "by", r.by, "restarts", len(restarting))
+		restarting, left := m.restartAll(before)
+		m.c.Log().Info("login.renew", "the login is renewed", "by", r.by, "restarts", len(restarting), "left", len(left))
 		reply.Text = fmt.Sprintf("Renewal done: the login ends between %s and %s.", windowText(out.auth.Earlier), windowText(out.auth.Later))
-		if len(restarting) == 0 {
+		if len(left) > 0 {
+			reply.Text += fmt.Sprintf(" It is another account, not yet used in %s, where no service was restarted; run '%s' to use it there.",
+				strings.Join(left, ", "), restartCommand(left))
+		} else if len(restarting) == 0 {
 			reply.Text += " No running service needs a restart."
-		} else {
+		}
+		if len(restarting) > 0 {
 			reply.Text += fmt.Sprintf(" Each service (%s) restarts once, when it is idle, to take the new login; no session is interrupted.",
 				strings.Join(restarting, ", "))
 		}
@@ -522,15 +552,25 @@ func (m *Module) finished(call *core.Call, r *renewal, out codeOut) {
 
 // restartAll orders a restart (reason renewal) of every folder whose service
 // runs, carried out once it is idle; a service that starts later starts with
-// the new login anyway.
-func (m *Module) restartAll() []string {
-	var out []string
+// the new login anyway. One that was started under another account than the new
+// login's is left as it is: before is the account in use before the renewal, which
+// a service runs under of which nothing else is known.
+func (m *Module) restartAll(before account) (restarting, left []string) {
 	f := m.c.Facts()
 	for _, folder := range f.Folders() {
-		if p, ok := m.c.Servers().State(folder); ok && p.PID != 0 {
-			m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonRenewal})
-			out = append(out, folder)
+		if p, ok := m.c.Servers().State(folder); !ok || p.PID == 0 {
+			continue
 		}
+		under := account{org: f.StartedUnder(ipc.Folder(folder))}
+		if under.org == "" || under.org == before.org {
+			under = before
+		}
+		if under.differs(m.last) {
+			left = append(left, folder)
+			continue
+		}
+		m.c.Services().WhenIdle(ipc.Folder(folder), whenidle.Action{Kind: whenidle.Restart, Reason: reasonRenewal})
+		restarting = append(restarting, folder)
 	}
-	return out
+	return restarting, left
 }

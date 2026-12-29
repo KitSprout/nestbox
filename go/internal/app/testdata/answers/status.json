@@ -49,6 +49,7 @@
       "pending_version": null,
       "other_nestbox_version": null,
       "needs_restart": false,
+      "other_account": false,
       "pending_action": null,
       "settings_rolled_back": false,
       "served_elsewhere": null,
@@ -68,6 +69,7 @@
       "pending_version": "2.1.353",
       "other_nestbox_version": "0.9.0",
       "needs_restart": true,
+      "other_account": true,
       "pending_action": {
         "action": "restart",
         "reason": "update",

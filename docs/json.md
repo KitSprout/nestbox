@@ -984,6 +984,7 @@ With `--verbose` it is the whole status, and holds more parts of the host and of
 | `folders[].pending_version` | text or null | by default | the version it goes to once it is idle |
 | `folders[].other_nestbox_version` | text or null | by default | another nestbox version its service still runs; null when it runs this one |
 | `folders[].needs_restart` | true or false | by default | whether a change waits for its restart |
+| `folders[].other_account` | true or false | by default | whether its service was started under another account than the one in use, which it takes with a restart |
 | `folders[].pending_action` | object or null | by default | what waits until the folder is idle |
 | `folders[].pending_action.action` | text | by default | restart, apply (a change of its start options) or another |
 | `folders[].pending_action.reason` | text or null | by default | why, as a code |

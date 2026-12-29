@@ -4,12 +4,20 @@
     "to": "這些事件需要你處理。每個事件都會留在 `nestbox events`，直到原因消失，或你用 `nestbox events ack` 確認這個事件。"
   },
   "account_changed/doc": {
-    "en": "The logged-in account differs from the one recorded; the services use the new account from their next start, and nothing stops now. Acknowledge it if the change is intended, which records the new account; otherwise run nestbox login renew. It closes when acknowledged or when the recorded account is logged in again.",
-    "to": "目前登入的帳號與記錄的不同；服務下次啟動時改用新帳號，現在不會停止任何東西。如果是你要的變更，請確認這個事件，新帳號就會記錄下來；如果不是，請執行 `nestbox login renew`。確認後，或重新登入原本記錄的帳號後，事件就會關閉。"
+    "en": "The logged-in account differs from the one recorded; the services use the new account from their next start, and nothing stops now. Acknowledge it if the change is intended, which records the new account; otherwise run nestbox login renew. It closes when acknowledged, or once the recorded account is logged in again and no service runs under another one.",
+    "to": "目前登入的帳號與記錄的不同；服務下次啟動時改用新帳號，現在不會停止任何東西。如果是你要的變更，請確認這個事件，新帳號就會記錄下來；如果不是，請執行 `nestbox login renew`。確認後，或重新登入原本記錄的帳號，而且沒有服務還在其他帳號下執行時，事件就會關閉。"
   },
   "account_changed/messages/1": {
     "en": "Logged in to a different account; the services use it from their next start: if intended, acknowledge this; otherwise run 'nestbox login renew' to log in again.",
     "to": "已登入不同的帳號；服務下次啟動時會改用它。如果是你要的，請確認這個事件；如果不是，執行 `nestbox login renew` 重新登入。"
+  },
+  "account_changed/messages/2": {
+    "en": "Logged in to a different account, not yet used in <folders>: if intended, acknowledge this and run '<command>'; otherwise run 'nestbox login renew' to log in again.",
+    "to": "已登入不同的帳號，<folders> 還沒有改用它。如果是你要的，請確認這個事件，再執行 `<command>`；如果不是，執行 `nestbox login renew` 重新登入。"
+  },
+  "account_changed/messages/3": {
+    "en": "The earlier account is logged in again, but not yet used in <folders>: run '<command>'.",
+    "to": "已重新登入原本的帳號，但 <folders> 還沒有改用它：執行 `<command>`。"
   },
   "account_changed/status": {
     "en": "account changed",

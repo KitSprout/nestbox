@@ -165,6 +165,7 @@ type folderState struct {
 	// netTrial: the hold of a cut-off service was let go for one start while
 	// the probe still fails.
 	netTrial bool
+	account  account // the one the running service was started under
 	// elsewhere is a server in the folder that nestbox did not start; nil for none.
 	elsewhere *elsewhere
 }
@@ -244,6 +245,7 @@ func (m *Module) Start(c core.Core) error {
 	}))
 	c.On(core.OnNotify(whenidle.NotifyRestart, core.Observe, m.onRestarting))
 	c.On(core.OnNotify(core.NotifyEventAcknowledged, core.Observe, m.onAcknowledged))
+	c.On(core.OnNotify(core.NotifyLoginRead, core.Observe, m.onLoginRead))
 	c.On(core.OnSignal(signalConfigChange, core.Judge, func(core.Signal) { m.readSettings() }))
 	m.startDaily()
 	c.At(c.Now(), core.Observe, "online.probe", m.runProbe)
@@ -288,6 +290,7 @@ func (m *Module) onEnabled(ch facts.Change) {
 	}
 	if ch.New == nil {
 		m.c.Resolve(codeFolderNewComputer, ch.Key, "")
+		m.forgetAccount(ch.Key)
 		delete(m.f, ch.Key)
 		_ = m.c.Tx(func(tx *store.Tx) error {
 			_, err := tx.Exec(`DELETE FROM online_runtime WHERE folder = ?`, ch.Key)
@@ -325,6 +328,7 @@ func (m *Module) onService(ch facts.Change) {
 		}
 		s.verdict = s.restored
 		s.cutFrom = s.restoredCut
+		m.takeUpAccount(folder)
 		m.c.Publish(facts.SetOnline(ch.Service, s.restored))
 		m.c.At(m.c.Now().Add(firstLooks[0]), core.Judge, "online.first_look", func() {
 			if cur, ok := m.c.Servers().State(folder); ok && cur.State == ipc.StateRunning && cur.PID == p.PID {
@@ -358,6 +362,7 @@ func (m *Module) onService(ch facts.Change) {
 			m.countRestart(folder, reason, s.verdict.Reason == reasonAlreadyServed)
 		}
 		s.offline, s.ordered, s.cutFrom = time.Time{}, false, time.Time{}
+		m.askAccount(folder)
 		m.save(folder) // the verdict recorded from now on is this run's
 		switch {
 		case s.netTrial:
@@ -387,6 +392,7 @@ func (m *Module) onService(ch facts.Change) {
 		ended := s.pid
 		m.noteEndedRunLog(folder, s, ended, s.started)
 		s.pid, s.cutFrom = 0, time.Time{}
+		m.forgetAccount(folder)
 		if s.netTrial {
 			s.netTrial = false
 			m.c.Log().Info("online.hold", "the trial start did not reach the backend; the folder stays held", "folder", folder)

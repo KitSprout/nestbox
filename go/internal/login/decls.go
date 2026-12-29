@@ -38,9 +38,10 @@ const (
 	urlWait = 60 * time.Second
 	// readTimeout bounds one read worker: two short Claude Code commands.
 	readTimeout = 75 * time.Second
-	// codeWorkerTimeout bounds the worker that hands over the code, waits
-	// for the login command's end (90 s inside claudecli) and reads again.
-	codeWorkerTimeout = 3 * time.Minute
+	// codeWorkerTimeout bounds the worker that reads the login where a service was
+	// started meanwhile, hands over the code, waits for the login command's end
+	// (90 s inside claudecli) and reads the login again.
+	codeWorkerTimeout = 4 * time.Minute
 	// usageReadWait bounds how long a renewal's start waits for a usage
 	// read under way to end.
 	usageReadWait = 90 * time.Second
@@ -93,7 +94,10 @@ var (
 	codeAccountChanged = events.Define("account_changed", events.Action, events.Brief("account changed"),
 		events.Says("", "Logged in to a different account; the services use it from their next start.",
 			"If intended, acknowledge this; otherwise run 'nestbox login renew' to log in again."),
-		events.Doc("The logged-in account differs from the one recorded; the services use the new account from their next start, and nothing stops now. Acknowledge it if the change is intended, which records the new account; otherwise run nestbox login renew. It closes when acknowledged or when the recorded account is logged in again."))
+		events.Says("folders", "Logged in to a different account, not yet used in {folders}.",
+			"If intended, acknowledge this and run '{command}'; otherwise run 'nestbox login renew' to log in again."),
+		events.Says("back", "The earlier account is logged in again, but not yet used in {folders}.", "Run '{command}'."),
+		events.Doc("The logged-in account differs from the one recorded; the services use the new account from their next start, and nothing stops now. Acknowledge it if the change is intended, which records the new account; otherwise run nestbox login renew. It closes when acknowledged, or once the recorded account is logged in again and no service runs under another one."))
 )
 
 // Operation names; the two renewal tools have the names of their operations.
@@ -266,7 +270,8 @@ func (*Module) Declare(d *decl.Decl) {
 			},
 			Details: "It works over SSH too: open the URL in a browser on any device. The code has to be given within 15 " +
 				"minutes; pressing Enter without one leaves the earlier login as it is. After a renewal each running " +
-				"service restarts once, when it is idle, to use the new login.\n\n" +
+				"service restarts once, when it is idle, to use the new login. A service of another account than the " +
+				"new login's is not restarted, and the renewal names its folder.\n\n" +
 				"If the renewal fails, the earlier login is put back, except where the macOS keychain holds it: there it " +
 				"cannot be copied first.",
 			Synopsis: "nestbox login renew", Kind: decl.CommandAction,
@@ -336,7 +341,7 @@ func (r StartReply) Text() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The renewal has begun. Open this URL in a browser and log in with the Claude account nestbox's services use:\n%s\n\n", r.URL)
 	fmt.Fprintf(&b, "The page then shows a code: hand it to %s before %s; after that the renewal is cancelled by itself and the earlier login stays. "+
-		"Once renewed, each service restarts once when it is idle; no session is interrupted.", OpRenewCode, r.Until)
+		"Once renewed, each service of the same account restarts once when it is idle; no session is interrupted.", OpRenewCode, r.Until)
 	if r.Note != "" {
 		b.WriteString("\n\n" + r.Note)
 	}

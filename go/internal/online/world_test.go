@@ -23,15 +23,16 @@ const testExe = "/opt/claude/2.1.350/claude"
 // setup_steps table), a busy source, extra environment for the launch spec,
 // and a listener for the trust refusals sent on.
 type world struct {
-	c            core.Core
-	setupDone    bool
-	noClaude     bool
-	env          []string
-	cwd          string
-	trustRefused []string
-	loginChecks  []core.LoginCheck
-	restartHeld  []string // folders a restart was asked for while held
-	runLogs      []core.ServiceRunLog
+	c             core.Core
+	setupDone     bool
+	noClaude      bool
+	env           []string
+	cwd           string
+	trustRefused  []string
+	loginChecks   []core.LoginCheck
+	accountChecks []string // the folders whose start asked for a login read
+	restartHeld   []string // folders a restart was asked for while held
+	runLogs       []core.ServiceRunLog
 }
 
 func (w *world) Name() string { return "world" }
@@ -66,7 +67,11 @@ func (w *world) Start(c core.Core) error {
 		}
 	}))
 	c.On(core.OnNotify(core.NotifyLoginCheck, core.Act, func(data any) {
-		w.loginChecks = append(w.loginChecks, data.(core.LoginCheck))
+		if lc := data.(core.LoginCheck); lc.Reason != core.ServiceStarted {
+			w.loginChecks = append(w.loginChecks, lc)
+		} else {
+			w.accountChecks = append(w.accountChecks, lc.Folder)
+		}
 	}))
 	c.On(core.OnNotify(core.NotifyRestartHeld, core.Act, func(data any) {
 		w.restartHeld = append(w.restartHeld, data.(string))

@@ -652,6 +652,10 @@
         "seen": "1798387225690",
         "state": "'online'",
         "version": "'2.1.330'"
+      },
+      "becomes": {
+        "account_waits": "0",
+        "organization": "''"
       }
     },
     "online_states": {
