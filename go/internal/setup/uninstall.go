@@ -19,6 +19,7 @@ import (
 	"nestbox/internal/setup/prompt"
 	"nestbox/internal/setup/purging"
 	"nestbox/internal/setup/records"
+	"nestbox/internal/setup/removal"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
 	"nestbox/internal/sysservice"
@@ -280,9 +281,9 @@ func (st *state) removeHandPlugin(ctx context.Context) error {
 }
 
 // toRemove is what an uninstall goes by, as the host is now.
-func (st *state) toRemove() uninstallHost {
+func (st *state) toRemove() removal.Host {
 	cfg := st.cfg
-	return uninstallHost{Layout: cfg.Layout, Platform: cfg.Platform, Purge: st.removal.Purge, Listed: cfg.Listed, Rec: &st.rec,
+	return removal.Host{Layout: cfg.Layout, Platform: cfg.Platform, Purge: st.removal.Purge, Listed: cfg.Listed, Rec: &st.rec,
 		RecordsGone: st.recordsGone, During: st.during, HandUnread: st.handUnread, Own: cfg.ownText, ClaudeEnv: cfg.claudeEnv(),
 		StopSessions: cfg.StopSessions, Contents: cfg.contents, AfterPurge: cfg.afterPurge, Out: st.out, Warn: st.warn, Tilde: st.tilde,
 		Rows: []string{stepSystemService, stepEntry, stepAnswers, stepShortcut, sysservice.SpecRow, rowAutostart, legacyBootAnswer, rowSetupComplete,
@@ -295,7 +296,7 @@ func (st *state) toRemove() uninstallHost {
 // openConfirmed opens the records for what was confirmed. Where a link of the data
 // location is not what a purge said of it, one that a folder without rights hid too,
 // nothing is opened: the error names it.
-func (st *state) openConfirmed(plan uninstallPlan) (done func(), err error) {
+func (st *state) openConfirmed(plan removal.Plan) (done func(), err error) {
 	if st.removal.Purge {
 		purging.Allow(st.cfg.Layout)
 		if err := purging.Changed(plan.Places, purging.Places(st.cfg.Layout), st.cfg.Layout.Home); err != nil {

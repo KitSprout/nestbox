@@ -1,4 +1,6 @@
-package setup
+// Package removal says what an uninstall does on this host and carries it out once it is
+// confirmed.
+package removal
 
 import (
 	"context"
@@ -25,10 +27,10 @@ import (
 	"nestbox/internal/sysservice"
 )
 
-// uninstallAction is one thing uninstall does: the line it is listed under
+// Action is one thing uninstall does: the line it is listed under
 // and what it does. Each is carried out on its own, so one that fails does
 // not keep the others from running.
-type uninstallAction struct {
+type Action struct {
 	Text string
 	Run  func(ctx context.Context) error
 	// AfterStop: the action works on files the install's running
@@ -40,12 +42,12 @@ type uninstallAction struct {
 	Last bool
 }
 
-// uninstallPlan is what uninstall does, as a person reads it before the
+// Plan is what uninstall does, as a person reads it before the
 // question: one sentence of what it does and one of what is kept, and the
 // actions it carries out on yes.
-type uninstallPlan struct {
+type Plan struct {
 	Does, Kept string
-	Actions    []uninstallAction
+	Actions    []Action
 	// What is what the two sentences say apart from the number of services.
 	What string
 	// Hand says what goes of nestbox's plugin in sessions opened by hand without a
@@ -57,8 +59,8 @@ type uninstallPlan struct {
 	Stays  string
 }
 
-// uninstallHost is what an uninstall needs of the host and of the command that runs it.
-type uninstallHost struct {
+// Host is what an uninstall needs of the host and of the command that runs it.
+type Host struct {
 	Layout   layout.Layout
 	Platform interface {
 		Remove(ctx context.Context) error
@@ -94,13 +96,13 @@ type uninstallHost struct {
 	KeeperProcs func() stopping.KeeperProcs
 	Ending      func() stopping.Install
 	Settle      func(ctx context.Context) error // a switch that was cut off
-	Open        func(plan uninstallPlan) (done func(), err error)
+	Open        func(plan Plan) (done func(), err error)
 	ToFinish    func(after string) string // how an uninstall that did not finish is finished
 }
 
 // CarryOut carries out the plan that was confirmed. hand: the plugin goes from sessions
 // opened by hand, before anything of nestbox does.
-func (h uninstallHost) CarryOut(ctx context.Context, plan uninstallPlan, hand bool) error {
+func (h Host) CarryOut(ctx context.Context, plan Plan, hand bool) error {
 	if h.RecordsGone {
 		fmt.Fprintf(h.Warn, "warning: the records of what install wrote cannot be read, so these may remain in %s: the Remote Control consent and the entry folder's trust\n",
 			h.Tilde(h.Layout.GlobalConfig()))
@@ -122,7 +124,7 @@ func (h uninstallHost) CarryOut(ctx context.Context, plan uninstallPlan, hand bo
 		done()
 	}
 	before := len(failed) // what the sessions opened by hand load keeps nothing of nestbox
-	run := func(a uninstallAction) error {
+	run := func(a Action) error {
 		err := a.Run(ctx)
 		if err != nil {
 			fmt.Fprintf(h.Warn, "warning: %s: %v\n", a.Text, err)
@@ -185,17 +187,17 @@ func (h uninstallHost) CarryOut(ctx context.Context, plan uninstallPlan, hand bo
 // does it, worked out from the records and from what is there now. During a
 // switch the settings may be another version's; what the keeper runs says then
 // how many services there are.
-func (h uninstallHost) Plan(ctx context.Context) (uninstallPlan, error) {
+func (h Host) Plan(ctx context.Context) (Plan, error) {
 	lay := h.Layout
-	var acts []uninstallAction
+	var acts []Action
 	add := func(text string, run func(context.Context) error) {
-		acts = append(acts, uninstallAction{Text: text, Run: run})
+		acts = append(acts, Action{Text: text, Run: run})
 	}
 	afterStop := func(text string, run func(context.Context) error) {
-		acts = append(acts, uninstallAction{Text: text, Run: run, AfterStop: true})
+		acts = append(acts, Action{Text: text, Run: run, AfterStop: true})
 	}
 	last := func(text string, run func(context.Context) error) {
-		acts = append(acts, uninstallAction{Text: text, Run: run, AfterStop: true, Last: true})
+		acts = append(acts, Action{Text: text, Run: run, AfterStop: true, Last: true})
 	}
 	// The command goes once nothing is left that needs it.
 	link := func() {
@@ -230,7 +232,7 @@ func (h uninstallHost) Plan(ctx context.Context) (uninstallPlan, error) {
 	if h.Platform.HasBootService() {
 		on, err := h.BootOn(ctx)
 		if err != nil {
-			return uninstallPlan{}, err
+			return Plan{}, err
 		}
 		if on {
 			bootOff = true
@@ -253,7 +255,7 @@ func (h uninstallHost) Plan(ctx context.Context) (uninstallPlan, error) {
 	} {
 		w, ok, err := h.Answers().Read(ctx, t.row)
 		if err != nil {
-			return uninstallPlan{}, err
+			return Plan{}, err
 		}
 		if !ok || !w.TakenBack() {
 			continue
@@ -269,10 +271,10 @@ func (h uninstallHost) Plan(ctx context.Context) (uninstallPlan, error) {
 	}
 	entry, known, err := h.Entry().Place(ctx)
 	if err != nil {
-		return uninstallPlan{}, err
+		return Plan{}, err
 	}
 	const keptRest = "the folders' trust, Claude Code settings."
-	plan := uninstallPlan{Kept: "Kept: your data (" + h.Tilde(lay.Data) + "), " + keptRest}
+	plan := Plan{Kept: "Kept: your data (" + h.Tilde(lay.Data) + "), " + keptRest}
 	deletes := ""
 	if h.Purge {
 		// What the plugin runs goes too: it is taken out without a question.
@@ -366,18 +368,18 @@ func (h uninstallHost) Plan(ctx context.Context) (uninstallPlan, error) {
 		}
 		services = max(services, folders)
 	}
-	plan.Does = uninstallSentence(services, removes, bootOff, plan.Hand, deletes)
-	plan.What = uninstallSentence(0, removes, bootOff, plan.Hand, deletes) + plan.Kept + plan.Stays
+	plan.Does = sentence(services, removes, bootOff, plan.Hand, deletes)
+	plan.What = sentence(0, removes, bootOff, plan.Hand, deletes) + plan.Kept + plan.Stays
 	plan.Actions = acts
 	return plan, nil
 }
 
-// uninstallSentence is the one sentence of what uninstall does: the services
+// sentence is the one sentence of what uninstall does: the services
 // it stops, what it removes, start at boot it turns off and, with --purge,
 // what it deletes. What it takes
 // back of install's own writes is not said: the person did not ask for those
 // and keeps nothing by them.
-func uninstallSentence(services int, removes []string, bootOff bool, hand, deletes string) string {
+func sentence(services int, removes []string, bootOff bool, hand, deletes string) string {
 	stops := fmt.Sprintf("stops %d services", services)
 	if services == 1 {
 		stops = "stops 1 service"
