@@ -132,7 +132,7 @@ func (*Module) Declare(d *decl.Decl) {
 		decl.Tool{Name: ToolStatus, Op: OpStatus, Command: "status", Confirm: decl.NoConfirm, Group: statusGroup,
 			Description: "Show the status of this host at a glance: each folder's state and sessions, and the open events that need the user; with verbose, the full status; with folder, one folder.",
 			Schema: json.RawMessage(`{"type":"object","properties":{"folder":{"type":"string","description":"A folder's short name."},` +
-				`"verbose":{"type":"boolean","description":"The full status, with each value's source and time."}}}`)},
+				`"verbose":{"type":"boolean","description":"The full status: each folder in one row, sessions, events and limits as numbers, and values at their normal state counted and not shown."}}}`)},
 		decl.Tool{Name: ToolEvents, Op: OpEvents, Command: "events", Confirm: decl.NoConfirm, Group: eventsGroup,
 			Description: "List the open events of this host, or with all every event, with their ids.",
 			Schema:      json.RawMessage(`{"type":"object","properties":{"all":{"type":"boolean"},"limit":{"type":"integer","description":"The most rows to show, up to 500; without it all lists ` + coredecl.RowsText + `, and the open events are all listed."}}}`)},
@@ -152,7 +152,7 @@ func (*Module) Declare(d *decl.Decl) {
 				"`nestbox events` says what to do about them.",
 			Synopsis: "nestbox status [<name>] [-v]", ArgFields: map[string]string{"name": "short"}, Kind: decl.CommandQuery, Op: OpStatus,
 			Group: statusGroup, Render: renderStatus, JSONArg: "verbose",
-			Help:  "Show the host, each folder and the open events that need you; -v the full status: every value, those at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); <name> shows one folder.",
+			Help:  "Show the host, each folder and the open events that need you; -v the full status: each folder in one row, sessions, events and limits as numbers, and the values at their normal state counted and not shown (--json gives a short form too, and with --verbose all, with where and when each was read); <name> shows one folder.",
 			Flags: []decl.Flag{{Name: "v", Short: true, Field: "verbose", Doc: "the full status"}}},
 		decl.Command{Name: "events", JSON: eventsForm{}, Schema: 3, Answer: answerEvents, Verbose: eventsVerbose, Brief: "list open events",
 			Examples: []decl.Example{
@@ -183,7 +183,7 @@ func (*Module) Declare(d *decl.Decl) {
 }
 
 // renderStatus prints the default text the reply carries, or, for the full
-// status, the document with each value's source and time.
+// status, the text of the document.
 func renderStatus(reply json.RawMessage, out decl.Out) error {
 	var r StatusReply
 	if err := json.Unmarshal(reply, &r); err != nil {

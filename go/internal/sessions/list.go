@@ -301,13 +301,14 @@ func (m *Module) answerList(call *core.Call, q query) {
 	for _, c := range cands {
 		// The rows whose title must be known: every candidate when title words
 		// filter, else the rows that are shown.
-		needed := len(q.words) > 0 || !c.unshown && (q.limit == 0 || rows < q.limit)
+		shown := !c.unshown && (q.limit == 0 || rows < q.limit)
+		needed := len(q.words) > 0 || shown
 		if !c.unshown {
 			rows++
 		}
 		wantTitle := c.title == "" && c.path != "" && needed
 		latest := c.follow && needed
-		ctx := c.path != "" && (q.one != "" || needed && (m.noCacheRead(c) || c.e.Kind == kindHand && c.e.State == stateActive))
+		ctx := c.path != "" && (q.one != "" || needed && m.noCacheRead(c) || shown && c.e.Kind == kindHand && c.e.State == stateActive)
 		if wantTitle || latest || ctx {
 			jobs = append(jobs, transcriptJob{id: c.e.ID, path: c.path, title: wantTitle, ctx: ctx, latest: latest})
 		}

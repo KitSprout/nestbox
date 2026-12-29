@@ -145,7 +145,7 @@ func TestTheFullTextLeavesOutValuesAtTheirNormalStateAndCountsThem(t *testing.T)
 	d := getStatus(t, h)
 	text := status.Text(d, time.UTC)
 	// The sandbox is a switch: off is shown as the one word, never left out.
-	if !strings.Contains(text, "  sandbox off\n") || strings.Contains(text, "[") || strings.Contains(text, "can_bypass_confirmation") {
+	if !strings.Contains(text, ", sandbox off\n") || strings.Contains(text, "[") || strings.Contains(text, "can_bypass_confirmation") {
 		t.Errorf("a value at its normal state is printed:\n%s", text)
 	}
 	if !strings.Contains(text, "values at their normal state are not shown") || !strings.Contains(text, "\nFolders, read 2026-12-01 09:00\n") {

@@ -142,7 +142,8 @@ func TestAnUnknownValueOfTheFullTextNamesItsSource(t *testing.T) {
 	d.Sources = map[string]status.Source{"folders.entry.memory_mb": {Source: "process table", ReadAt: block}, "folders.entry.hook_broken": {Source: "hook reports", ReadAt: block},
 		"folders.entry.expires": {Source: "folders.toml", ReadAt: block}, "inbox.blocked": {Source: "kept blocked content", ReadAt: block.Add(-6 * time.Minute)}}
 	text := full(d)
-	if got := row(text, "entry"); got != "entry  -  -  unknown, from process table  7 MB  1  -  hook broken, sandbox off, expires unknown, from folders.toml" {
+	if got := row(text, "entry"); got != "entry  -  -  unknown  7 MB  1  -  hook broken, sandbox off, expires unknown, from folders.toml" ||
+		!strings.Contains(text, "\n  Memory unknown, from process table.\n") {
 		t.Errorf("the row: %q", got)
 	}
 	if !hasValue(text, "Blocked content", "unknown, from kept blocked content, read 2026-12-01 08:54") {
@@ -268,7 +269,7 @@ func TestTheFullTextFitsATerminalOf80And120And200Columns(t *testing.T) {
 		}
 		words := strings.Join(strings.Fields(text), " ")
 		for _, want := range []string{"down: exit 1, also served by hand, restart when idle, goes to Claude Code 2.1.360, registered as another computer, expires 2027-01-31 08:00 (disable), expiry blocked, sandbox off",
-			"Also served by hand, process 4242 since 2026-12-01 07:00: end that server, or run 'nestbox disable folder2'.", "Its expiry cannot be prepared: the disk is full."} {
+			"Also served by hand, process 4242 since 2026-12-01 07:00: end that server, or run 'nestbox disable folder2'.", "Waits: restart since 2026-12-01 08:00, for a login renewal, until it is idle.", "Its expiry cannot be prepared: the disk is full."} {
 			if !strings.Contains(words, want) {
 				t.Errorf("at %d columns the text lacks %q:\n%s", width, want, text)
 			}
@@ -307,9 +308,9 @@ func TestTheFullTextGivesSessionsAndEventsAsNumbers(t *testing.T) {
 	text := full(d)
 	tail := text[strings.Index(text, "2 open events"):]
 	// Of the entry: hook_broken, limited, reason and its state online and its
-	// version, the one in use; of the host the senders, and Claude Code's files.
+	// version, the one in use; of the host the senders, Claude Code's files and its state.
 	if want := "2 open events; run 'nestbox events' to list them.\n1 active session; run 'nestbox sessions' to list it.\n" +
-		"7 values at their normal state are not shown, and 1 limit applies; run 'nestbox status --json --verbose' to list them.\n"; tail != want {
+		"8 values at their normal state are not shown, and 1 limit applies; run 'nestbox status --json --verbose' to list them.\n"; tail != want {
 		t.Errorf("the lines below are\n%s\nwant\n%s", tail, want)
 	}
 	for _, banned := range []string{"box/entry/1", "disk_low", "No hook", "pid:7", "=", "schema", "source "} {
@@ -375,5 +376,125 @@ func TestNoServiceOfAnExtensionIsCountedAsAValueNotShown(t *testing.T) {
 	}
 	if n := count(map[string]any{"extensions": map[string]any{"services": []any{service}}}); n != without {
 		t.Errorf("%d values not shown with a service, %d without the field", n, without)
+	}
+}
+
+// What could not be read is not told as none, in the table, in one folder's lines and in
+// the row of a service.
+func TestWhatCouldNotBeReadIsNotToldAsNone(t *testing.T) {
+	d := fullDoc(t)
+	f := d.Folders[0]
+	f["last_restart"], f["sessions"], f["state"], f["reason"] = nil, nil, "unknown", "unreachable"
+	f["not_read"] = []any{"last_restart", "sessions"}
+	d.EventsUnread = true
+	d.Host["logins"] = []any{map[string]any{"state": "unknown"}}
+	d.Host["keeper"] = map[string]any{"state": "unknown"}
+	in(d, "usage")["recording"] = map[string]any{"on": true, "interval": "10m", "not_read": []any{"last_record_at"}}
+	d.Host["extensions"] = map[string]any{"services": []any{map[string]any{"name": "notes", "state": "held", "reason": "not_allowed", "restarts": 0, "not_read": []any{"memory_mb"}}}}
+	d.Host["jobs"] = map[string]any{"services": nil, "later": nil, "not_read": []any{"services", "later"}}
+	d.Sources = map[string]status.Source{"folders.entry.last_restart": {Source: "online"}, "folders.entry.sessions": {Source: "hook signals"}, "events": {Source: "the events"},
+		"logins": {Source: "claude auth status"}, "keeper": {Source: "keeper"}, "extensions.services.notes.memory_mb": {Source: "process table"}, "jobs": {Source: "a"}}
+	text := full(d)
+	if got := row(text, "entry"); !strings.HasPrefix(got, "entry  unknown  -  -  -  unknown  unknown  state unknown: ") {
+		t.Errorf("the row: %q", got)
+	}
+	for _, want := range []string{"\n  Sessions unknown, from hook signals.\n", "\n  Last restart unknown, from online.\n", "\n  Memory unknown, from process table.\n",
+		"\nnotes  held: ", "\nServices of jobs: unknown, from a\n", "\nThe open events could not be read.\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the text lacks %q:\n%s", want, text)
+		}
+	}
+	for label, value := range map[string]string{"Login": "unknown, from claude auth status", "Keeper": "unknown, from keeper", "Usage history": "on, every 10m, last reading unknown", "jobs.later": "unknown, from a"} {
+		if !hasValue(text, label, value) {
+			t.Errorf("the text lacks %s: %s:\n%s", label, value, text)
+		}
+	}
+	var b strings.Builder
+	status.WriteText(textfmt.New(&b, textfmt.Plain, 0), d, time.UTC, "entry")
+	for label, value := range map[string]string{"Open events": "unknown, from the events", "Sessions": "unknown, from hook signals", "Last restart": "unknown, from online"} {
+		if !hasValue(b.String(), label, value) {
+			t.Errorf("one folder lacks %s: %s:\n%s", label, value, b.String())
+		}
+	}
+}
+
+func TestDuringARolloutAFolderOnTheNewVersionSaysSo(t *testing.T) {
+	d := ten(t, func(i int, f map[string]any) {
+		if i == 1 {
+			f["claude_version"] = "2.1.360"
+		}
+	})
+	in(d, "claude_code")["switch"] = map[string]any{"to": "2.1.360", "stage": "rollout"}
+	if got := row(full(d), "folder1"); !strings.HasSuffix(got, "  Claude Code 2.1.360") {
+		t.Errorf("the row: %q", got)
+	}
+	in(d, "claude_code")["switch"], in(d, "claude_code")["state"] = nil, "repairing"
+	if text := full(d); !hasValue(text, "Claude Code", "2.1.350, repairing") {
+		t.Errorf("being repaired:\n%s", text)
+	}
+}
+
+func TestWhatWaitsIsSaidWithItsCauseAndTime(t *testing.T) {
+	for waiting, until := range map[string]string{"idle": "until it is idle", "hold": "until its hold ends", "other_account_session": "until a session of another account is idle"} {
+		d := fullDoc(t)
+		d.Folders[0]["pending_action"] = map[string]any{"action": "restart", "reason": "apply", "waiting_for": waiting, "since": "2026-12-01T08:00:00Z"}
+		d.Folders[0]["limited"], d.Folders[0]["settings_rolled_back"] = true, true
+		d.Sources = map[string]status.Source{"folders.entry.settings_rolled_back": {Source: "x", ReadAt: time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC)}}
+		text := full(d)
+		if !strings.Contains(text, "\n  Waits: restart since 2026-12-01 08:00, for new start options, "+until+".\n") ||
+			!strings.Contains(text, "\n  Its settings fell back at 2026-12-01 06:00.\n") || !strings.Contains(row(text, "entry"), "limited") {
+			t.Errorf("waiting for %s:\n%s", waiting, text)
+		}
+	}
+}
+
+func TestAStateIsOnEachFoldersOwnRowAndASentenceIsNotLostToTheHost(t *testing.T) {
+	text := full(ten(t, func(_ int, f map[string]any) {
+		f["state"], f["reason"] = "down", "exit 1"
+		f["served_elsewhere"] = map[string]any{"by": "hand", "pid": 7, "since": "2026-12-01T07:00:00Z"}
+	}))
+	if strings.Contains(text, "Every folder: ") || !strings.HasSuffix(row(text, "folder3"), "  down: exit 1, also served by hand") || strings.Count(text, "\n  Also served by hand, process 7") != 10 {
+		t.Errorf("the text:\n%s", text)
+	}
+}
+
+func TestALoginSaysWhenItEndsAndWhetherTheAccountIsAnother(t *testing.T) {
+	for want, l := range map[string]map[string]any{
+		"valid, expires 2027-01-01 10:00, account ab, another account than before": {"account": "ab", "account_changed": true, "expires": map[string]any{"earlier": "2027-01-01T10:00:00Z", "later": "2027-01-01T10:00:00Z"}},
+		"valid, expires between 2027-01-01 10:00 and 2027-01-02 10:00":             {"expires": map[string]any{"earlier": "2027-01-01T10:00:00Z", "later": "2027-01-02T10:00:00Z"}},
+	} {
+		d := fullDoc(t)
+		l["state"] = "valid"
+		d.Host["logins"] = []any{l}
+		if text := full(d); !hasValue(text, "Login", want) {
+			t.Errorf("want %q in\n%s", want, text)
+		}
+	}
+}
+
+// Objects that are not there give no line, and nothing that is not known.
+func TestADocumentWithoutItsObjectsGivesNoWrongLine(t *testing.T) {
+	d := fullDoc(t)
+	d.Host = map[string]any{"install": map[string]any{"start_at_boot": nil, "link": map[string]any{"state": "none"}}, "usage": map[string]any{"recording": nil}, "logins": nil, "claude_code": nil}
+	for _, folders := range [][]map[string]any{d.Folders, {{}}, nil} {
+		d.Folders = folders
+		if text := full(d); regexp.MustCompile(`(?m): *$|Usage history|Command link`).MatchString(text) {
+			t.Errorf("the text:\n%s", text)
+		}
+	}
+}
+
+// A sentence stands below a row also where the row fits the window, and a command in it is
+// not broken.
+func TestTheSentencesBelowARowAreWholeAtAnyWidth(t *testing.T) {
+	d := fullDoc(t)
+	marked(d.Folders[0])
+	d.Folders[0]["folder"] = "customer-portal-frontend"
+	for _, width := range []int{100, 200, 400} {
+		var b strings.Builder
+		status.WriteText(textfmt.New(&b, textfmt.Styled, width), d, time.UTC, "")
+		if text := b.String(); !strings.Contains(text, "'nestbox disable customer-portal-frontend'.") || !strings.Contains(text, "\n  Waits: restart since ") {
+			t.Errorf("at %d columns:\n%s", width, text)
+		}
 	}
 }

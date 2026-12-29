@@ -65,6 +65,9 @@ func (t *texter) marksOf(f map[string]any) (ms []folderMark) {
 	switch {
 	case state == Unknown || state == "":
 		s := unknownFrom(t.doc, path("state"))
+		if why := str(f["reason"]); why != "" {
+			s += ": " + stateWhy(state, why)
+		}
 		add("state "+s, "State", s)
 	case state != StateOnline:
 		s := spaced(state)
@@ -87,6 +90,12 @@ func (t *texter) marksOf(f map[string]any) (ms []folderMark) {
 				mark.label, mark.value = "Served elsewhere", strings.TrimPrefix(mark.sentence, "Also served ")
 			case strings.HasPrefix(m, "held: "), strings.HasPrefix(m, "waits for"):
 				mark.label, mark.value = "Waits", t.waits(f)
+				mark.sentence = "Waits: " + mark.value + "."
+			case m == marks(map[string]any{"settings_rolled_back": true})[0]:
+				if when := t.readNote(path("settings_rolled_back")); when != "" {
+					mark.sentence = "Its settings fell back" + strings.Replace(when, ", read ", " at ", 1) + "."
+				}
+				mark.label, mark.value = "Settings fell back", "yes"+t.readNote(path("settings_rolled_back"))
 			}
 			ms = append(ms, mark)
 		}
@@ -100,7 +109,7 @@ func (t *texter) marksOf(f map[string]any) (ms []folderMark) {
 			add("limited", "Limited", "yes")
 		}
 		if str(obj(f["pending_action"])["waiting_for"]) == "idle" {
-			add(str(obj(f["pending_action"])["action"])+" when idle", "Waits", t.waits(f))
+			ms = append(ms, folderMark{words: str(obj(f["pending_action"])["action"]) + " when idle", sentence: "Waits: " + t.waits(f) + ".", label: "Waits", value: t.waits(f)})
 		}
 	}
 	if v := str(f["pending_version"]); v != "" {
@@ -129,6 +138,7 @@ func (t *texter) marksOf(f map[string]any) (ms []folderMark) {
 			m.words, m.value = "sandbox on", "on"
 			if from := str(box["source"]); from != "" {
 				m.value += ", from " + homePath(from)
+				m.sentence = "Its sandbox is set in " + homePath(from) + "."
 			}
 		}
 		ms = append(ms, m)
@@ -169,14 +179,14 @@ func (t *texter) waits(f map[string]any) string {
 	return s + ", until it is idle"
 }
 
-// versionOf is a folder's Claude Code version where it is to be said: it is neither the
-// one in use nor the one being switched to, or could not be read.
+// versionOf is a folder's Claude Code version where it is to be said: it is not the one in
+// use, as while a switch to another is under way, or could not be read.
 func (t *texter) versionOf(f map[string]any) string {
-	inUse, waiting, _ := claudeVersions(t.doc)
+	inUse, _, _ := claudeVersions(t.doc)
 	switch v := str(f["claude_version"]); {
 	case unread(f, "claude_version"):
 		return t.silent("folders." + str(f["folder"]) + ".claude_version")
-	case v != inUse && v != waiting:
+	case v != inUse:
 		return v
 	}
 	return ""
@@ -192,7 +202,8 @@ func (t *texter) everywhere() (out []line) {
 		all = append(all, t.marksOf(f))
 	}
 	for _, m := range all[0] {
-		same, value := m.sentence == "", m.value
+		// A folder's state and cause stay on its own row.
+		same, value := m.label != "State" && (m.sentence == "" || m.alike), m.value
 		for _, of := range all[1:] {
 			i := slices.IndexFunc(of, func(o folderMark) bool { return o.words == m.words })
 			if i < 0 {
@@ -217,27 +228,44 @@ func (t *texter) everywhere() (out []line) {
 }
 
 // eventsOf counts the open events of a folder.
-func (t *texter) eventsOf(short string) (n int) {
+func (t *texter) eventsOf(short string) string {
+	if t.doc.EventsUnread {
+		return Unknown
+	}
+	n := 0
 	for _, e := range t.doc.Events {
 		if e.Kind == "action" && e.Folder == short {
 			n++
 		}
 	}
-	return n
+	if n == 0 {
+		return ""
+	}
+	return strconv.Itoa(n)
 }
 
 // figure is a cell with a folder's memory or log use.
 func (t *texter) figure(f map[string]any, field string) string {
 	if unread(f, field) {
-		return unknownFrom(t.doc, "folders."+str(f["folder"])+"."+field)
+		return Unknown
 	}
 	return megabytes(f, field)
+}
+
+// sourcesOf says where a folder's figures and sessions are read from that could not be.
+func (t *texter) sourcesOf(f map[string]any) (out []string) {
+	for _, x := range [][2]string{{"Memory", "memory_mb"}, {"Logs", "logs_mb"}, {"Sessions", "sessions"}, {"Last restart", "last_restart"}} {
+		if unread(f, x[1]) {
+			out = append(out, x[0]+" "+t.silent("folders."+str(f["folder"])+"."+x[1])+".")
+		}
+	}
+	return out
 }
 
 // restart are the time of a folder's last restart and what it was after.
 func (t *texter) restart(f map[string]any) (at, after string) {
 	if unread(f, "last_restart") {
-		return t.silent("folders." + str(f["folder"]) + ".last_restart"), ""
+		return Unknown, ""
 	}
 	r := obj(f["last_restart"])
 	return t.time(r["at"]), afterWhat(str(r["reason"]))
@@ -253,7 +281,7 @@ func (t *texter) folders() {
 	for _, f := range t.doc.Folders {
 		short := str(f["folder"])
 		t.count(f)
-		var words, sentences []string
+		words, sentences := []string{}, t.sourcesOf(f)
 		for _, m := range t.marksOf(f) {
 			if slices.Contains(t.shared, m.words) {
 				continue
@@ -264,10 +292,7 @@ func (t *texter) folders() {
 			}
 		}
 		at, after := t.restart(f)
-		events := ""
-		if n := t.eventsOf(short); n > 0 {
-			events = strconv.Itoa(n)
-		}
+		events := t.eventsOf(short)
 		rows = append(rows, []string{short, at, after, t.figure(f, "memory_mb"), t.figure(f, "logs_mb"), t.sessions(f), events, strings.Join(words, ", ")})
 		below = append(below, sentences)
 	}
@@ -313,24 +338,33 @@ func (t *texter) folder() {
 		} else {
 			ls, of = append(ls, line{"State", of[0].value}), of[1:]
 		}
-		if at, after := t.restart(f); at != "" {
+		if at, after := t.restart(f); at == Unknown {
+			ls = append(ls, line{"Last restart", t.silent("folders." + short + ".last_restart")})
+		} else if at != "" {
 			if after != "" {
 				at += ", after " + after
 			}
 			ls = append(ls, line{"Last restart", at})
 		}
 		for _, x := range [][2]string{{"Memory", "memory_mb"}, {"Logs", "logs_mb"}} {
-			if v := t.figure(f, x[1]); v != "-" {
+			if unread(f, x[1]) {
+				ls = append(ls, line{x[0], t.silent("folders." + short + "." + x[1])})
+			} else if v := t.figure(f, x[1]); v != "-" {
 				ls = append(ls, line{x[0], v})
 			}
 		}
 		sessions := t.sessions(f)
+		if unread(f, "sessions") {
+			sessions = t.silent("folders." + short + ".sessions")
+		}
 		if _, last := sessionsOf(f); !last.IsZero() {
 			sessions += ", last active " + t.time(last)
 		}
 		ls = append(ls, line{"Sessions", sessions})
-		if n := t.eventsOf(short); n > 0 {
-			ls = append(ls, line{"Open events", strconv.Itoa(n)})
+		if t.doc.EventsUnread {
+			ls = append(ls, line{"Open events", t.silent("events")})
+		} else if n := t.eventsOf(short); n != "" {
+			ls = append(ls, line{"Open events", n})
 		}
 		for _, m := range of {
 			ls = append(ls, line{upperFirst(m.label), m.value})
@@ -400,7 +434,8 @@ func (t *texter) counts(folder string) {
 		parts = append(parts, fmt.Sprintf("%d %s", n, plural(n, "limit applies", "limits apply")))
 	}
 	if len(parts) > 0 {
-		t.out.Do(decl.Hint{Text: strings.Join(parts, ", and ") + "; run {do} to list them.", Command: "status", Options: "--json --verbose"})
+		them := plural(t.left+len(list(t.doc.Host["limits"])), "it", "them")
+		t.out.Do(decl.Hint{Text: strings.Join(parts, ", and ") + "; run {do} to list " + them + ".", Command: "status", Options: "--json --verbose"})
 	}
 	if folder != "" {
 		return

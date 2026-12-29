@@ -172,9 +172,6 @@ func (t *texter) host() {
 			ls = append(ls, line{x.label, t.silent(x.path)})
 		default:
 			said := x.says(t, v, in)
-			if len(said) == 0 {
-				t.left++
-			}
 			for i, s := range said {
 				if i == len(said)-1 {
 					s += t.readNote(x.path)
@@ -183,6 +180,7 @@ func (t *texter) host() {
 			}
 		}
 	}
+	t.countHost()
 	ls = append(ls, t.others()...)
 	ls = append(ls, t.everywhere()...)
 	t.lines(ls)
@@ -206,6 +204,12 @@ var hostLines = []hostValue{
 			return []string{str(v) + " since " + since}
 		}
 		return []string{str(v)}
+	}},
+	{claudeName, "claude_code.state", func(_ *texter, v any, in map[string]any) []string {
+		if str(v) == "ok" || str(v) == "" {
+			return nil
+		}
+		return []string{strings.TrimPrefix(str(in["version"])+", ", ", ") + spaced(str(v))}
 	}},
 	{"Nestbox updates", "nestbox.mode", (*texter).updates},
 	{"Nestbox switch", "nestbox.switch", (*texter).switching},
@@ -238,6 +242,9 @@ var hostLines = []hostValue{
 	{"Reports late for", "extensions.late_reports", names},
 	{"Usage history", "usage.recording", func(t *texter, v any, _ map[string]any) []string {
 		m := obj(v)
+		if m == nil {
+			return nil
+		}
 		if !is(m["on"]) {
 			return []string{off}
 		}
@@ -260,17 +267,14 @@ var hostLines = []hostValue{
 		if path := str(m["path"]); path != "" {
 			return []string{str(m["state"]) + ": " + homePath(path)}
 		}
-		return said(str(m["state"]))
+		return nil
 	}},
 	{"Start at boot", "install.start_at_boot", (*texter).boot},
-	{"Claude Code's files", "resources.claude_logs_outside", func(_ *texter, v any, _ map[string]any) []string {
-		// At their normal state below the cap that nestbox's own logs have as set.
-		m := obj(v)
-		limit, capped := m["limit_mb"].(float64)
-		if b, _ := m["bytes"].(float64); capped && b >= limit*(1<<20) {
-			return []string{textfmt.Size(int64(b)) + " of sessions in " + homePath(str(m["path"])) + ", outside nestbox's log limits"}
+	{"Claude Code's files", "resources.claude_logs_outside", func(t *texter, v any, _ map[string]any) []string {
+		if t.fewFiles(v) {
+			return nil
 		}
-		return nil
+		return []string{textfmt.Size(int64(count(obj(v)["bytes"]))) + " of sessions in " + homePath(str(obj(v)["path"])) + ", outside nestbox's log limits"}
 	}},
 }
 
@@ -386,6 +390,9 @@ func (t *texter) logins(v any, _ map[string]any) (out []string) {
 
 func (t *texter) boot(v any, in map[string]any) []string {
 	m := obj(v)
+	if m == nil {
+		return nil
+	}
 	s := spaced(str(m["state"]))
 	if str(m["state"]) == "ok" {
 		switch str(m["when"]) {
@@ -411,6 +418,37 @@ func (t *texter) boot(v any, in map[string]any) []string {
 	return []string{s}
 }
 
+// countHost counts the host's values that are at their normal state and not shown, each
+// member of an object for itself. A feature that is off is shown, and so are the lists.
+func (t *texter) countHost() {
+	each := func(before string, in map[string]any) {
+		for k, v := range in {
+			switch path := before + k; {
+			case k == decl.NotRead, unread(in, k), before == "" && isObject(k):
+			case path == "limits", path == "logins", path == "backup.destination", path == "usage.recording", path == "install.start_at_boot":
+			case normal(v), path == "claude_code.state" && v == "ok", path == "nestbox.updated_by" && v == "nestbox",
+				path == "resources.claude_logs_outside" && t.fewFiles(v):
+				t.left++
+			}
+		}
+	}
+	each("", t.doc.Host)
+	for k, v := range t.doc.Host {
+		if isObject(k) {
+			each(k+".", obj(v))
+		}
+	}
+}
+
+// fewFiles says that Claude Code's files outside the data location are at their normal
+// state: below the cap that nestbox's own logs have as set.
+func (t *texter) fewFiles(v any) bool {
+	m := obj(v)
+	limit, capped := m["limit_mb"].(float64)
+	b, _ := m["bytes"].(float64)
+	return !capped || b < limit*(1<<20)
+}
+
 // others are lines for what a module gives and the answer's form does not have.
 func (t *texter) others() (out []line) {
 	for _, path := range Unplaced(t.doc.Host) {
@@ -422,9 +460,7 @@ func (t *texter) others() (out []line) {
 		case name == rowsField: // it has a block of its own
 		case unread(in, name):
 			out = append(out, line{path, t.silent(path)})
-		case normal(in[name]):
-			t.left++
-		default:
+		case !normal(in[name]):
 			out = append(out, line{path, asText(in[name], t.zone) + t.readNote(path)})
 		}
 	}

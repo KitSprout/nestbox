@@ -162,3 +162,23 @@ func TestTheListReadsTheContextOfASessionOpenedByHandAnewEachTime(t *testing.T) 
 		w.Advance(time.Minute)
 	}
 }
+
+// What is not shown is not read: a session beyond the limit, and one that has ended.
+func TestTheContextOfASessionOpenedByHandIsReadForAShownActiveOneAlone(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "2.1.356", nil)
+	w.open(900, coretest.Start, sessions.OpenedArgs{Dir: "/srv/web", SessionID: "local-1"})
+	w.claudeAt(900, coretest.Start)
+	dir := filepath.Join(w.Layout.ConfigDir, "projects", "-srv-web")
+	if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "local-1.jsonl"), []byte(replyLine("claude-opus-5", w.Clock.Now(), 200, 0, 1000, "")+"\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if l := w.list(true); len(l) != 1 || l[0].Context == nil {
+		t.Fatalf("while it is active: %+v", l)
+	}
+	w.proc.Remove(900)
+	w.Advance(10 * time.Minute)
+	if l := w.list(true); len(l) != 1 || l[0].State == "active" || l[0].Context != nil {
+		t.Errorf("once it has ended: %+v", l)
+	}
+}

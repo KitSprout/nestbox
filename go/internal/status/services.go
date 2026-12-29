@@ -101,10 +101,10 @@ func (t *texter) serviceTables() {
 			t.out.Line(0, 2, "Services of "+field+": "+t.silent(path))
 			continue
 		case len(list(rows)) == 0:
-			t.left++
-			continue
+			continue // counted with the host's
 		}
 		table := make([][]string, 0, len(list(rows)))
+		var below [][]string
 		note, oldest := "", time.Time{}
 		for _, x := range list(rows) {
 			r := obj(x)
@@ -114,12 +114,23 @@ func (t *texter) serviceTables() {
 					note, oldest = n, at
 				}
 			}
-			table = append(table, []string{str(r["name"]), str(r["state"]), strconv.Itoa(count(r["restarts"])),
+			var sentences []string
+			for _, x := range [][2]string{{"Memory", "memory_mb"}, {"Logs", "logs_mb"}} {
+				if unread(r, x[1]) {
+					sentences = append(sentences, x[0]+" "+t.silent(own+x[1])+".")
+				}
+			}
+			below = append(below, sentences)
+			state := str(r["state"])
+			if why := str(r["reason"]); why != "" {
+				state += ": " + stateWhy(state, why)
+			}
+			table = append(table, []string{str(r["name"]), state, strconv.Itoa(count(r["restarts"])),
 				megabytes(r, "memory_mb"), megabytes(r, "logs_mb"), homePath(str(r["log"]))})
 		}
 		t.out.Blank()
 		t.out.Heading("Services of " + field + note)
-		t.out.GridKeys([]string{"NAME", "STATE", "RESTARTS", "MEMORY", "LOGS", "LOG"}, table, 0, 5)
+		t.out.GridNotes([]string{"NAME", "STATE", "RESTARTS", "MEMORY", "LOGS", "LOG"}, table, below, 5, 0)
 	}
 }
 

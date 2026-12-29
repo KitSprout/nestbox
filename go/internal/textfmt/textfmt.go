@@ -311,7 +311,11 @@ func (o *Out) grid(header []string, rows, notes [][]string, keys, texts, whole, 
 	below := func(n int) { // of the nth line of the table, the header being the first
 		if n > 0 && n <= len(notes) {
 			for _, s := range notes[n-1] {
-				o.Line(sentenceIndent, sentenceIndent+sentenceHang, s)
+				if o.mode == Styled { // wrapped at the window, a quoted command whole
+					o.hangingAt(sentenceIndent, sentenceIndent+sentenceHang, s)
+				} else {
+					o.Line(sentenceIndent, sentenceIndent+sentenceHang, s)
+				}
 			}
 		}
 	}

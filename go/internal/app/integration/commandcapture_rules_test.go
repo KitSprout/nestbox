@@ -144,7 +144,7 @@ var viewTime = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2} \d{2}:\d{2}\b`)
 // viewReading are a folder's memory and log use in the full status, with the numbers of
 // its sessions and events behind them, and viewHidden the count of values not shown.
 var (
-	viewReading     = regexp.MustCompile(`(?m)  (?:\d+ MB|-|unknown, from process table)  (?:\d+ MB|-|unknown, from data location)  (\d+  (?:\d+|-)  .*)$`)
+	viewReading     = regexp.MustCompile(`(?m)  (?:\d+ MB|-|unknown)  (?:\d+ MB|-|unknown)  (\d+  (?:\d+|-)  .*)$`)
 	viewHidden      = regexp.MustCompile(`\b\d+ values at their normal state`)
 	viewLimits      = regexp.MustCompile(`\b\d+ limits apply`)
 	viewEvent       = regexp.MustCompile(`evt-\d+`)
@@ -170,6 +170,7 @@ func (c *capture) expectView(args []string, term bool, r result) {
 	// A folder's memory and log use are readings of the live host, taken
 	// every minute: whether one is there yet, and its value, depend on the
 	// host and its load, and with them how many values are not shown.
+	got = regexp.MustCompile(`(?m)^  (Memory|Logs) unknown, from .*\n`).ReplaceAllString(got, "")
 	got = viewHidden.ReplaceAllString(viewReading.ReplaceAllString(got, "  <mb>  <mb>  $1"), "<n> values at their normal state")
 	// The size of kept blocked content holds the message as stored, whose
 	// length follows the run's temporary paths and names.

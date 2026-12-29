@@ -329,8 +329,12 @@ func claudePart(d Doc) string {
 // unknownFrom is a value that cannot be read, with where it is read from
 // when the document records that: "unknown, from <source>".
 func unknownFrom(d Doc, key string) string {
-	if src := d.Sources[key].Source; src != "" {
-		return Unknown + ", from " + src
+	src, own := d.Sources[key]
+	if object, _, in := strings.Cut(key, "."); in && !own {
+		src = d.Sources[object] // it was read with its object
+	}
+	if src.Source != "" {
+		return Unknown + ", from " + src.Source
 	}
 	return Unknown
 }
