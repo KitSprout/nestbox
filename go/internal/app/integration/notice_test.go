@@ -27,9 +27,7 @@ func TestTheUserIsShownWhatNobodyHasAndClaudeIsNot(t *testing.T) {
 	// spoken is what stands in the file of the entry's session after a turn of the user's.
 	spoken := func(address, name string) (dir, text string) {
 		t.Helper()
-		if !within(onlinePatience, func() bool { return strings.Contains(m.command("sessions", "--json").stdout, address+`"`) }) {
-			t.Fatalf("there is no session %s: %s", address, m.command("sessions", "--json"))
-		}
+		m.waitSession(address)
 		srv := m.services(records)
 		dir = filepath.Join(session, strconv.Itoa(srv[len(srv)-1].PID))
 		sent := false
