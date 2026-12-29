@@ -799,7 +799,7 @@ func (c *checker) command(cmd Command) {
 		if f, err := cmd.Form(); err != nil {
 			c.bad("%v", err)
 		} else if cmd.Shaped() {
-			if cmd.Op != "" {
+			if cmd.Op != "" && !cmd.OfChange() {
 				c.claim("the public form of the operation", cmd.Op, "nestbox "+cmd.Name)
 			}
 			if cmd.List != nil && !cmd.TextOfReply {

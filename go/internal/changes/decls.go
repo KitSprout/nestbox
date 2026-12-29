@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"nestbox/internal/changes/view"
+	"nestbox/internal/core/change"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
 	"nestbox/internal/settings"
@@ -127,7 +128,7 @@ var commands = []decl.Command{
 		Flags: []decl.Flag{{Name: "folder", Value: "name",
 			Doc: "the folder to show (entry for the entry); every folder when left out"},
 			{Name: "effective", Doc: "the settings in effect, combined"}}},
-	{Name: "settings set", Brief: "change settings, in a menu or by key", NoFields: true, Cancelled: "Not set.",
+	{Name: "settings set", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "change settings, in a menu or by key", NoFields: true, Cancelled: "Not set.",
 		Examples: []decl.Example{
 			{Line: "nestbox settings set", Doc: "See and change every setting in a menu."},
 			{Line: "nestbox settings set --folder notes", Doc: "Open the menu on the settings of one folder, its model and sandbox among them."},
@@ -150,15 +151,17 @@ var commands = []decl.Command{
 			"when the folder is idle, or at once with --now. The Claude Code update mode is the setting update.claude.",
 		Flags: []decl.Flag{{Name: "folder", Value: "name", Doc: "the folder whose setting it is (entry for the entry)"},
 			{Name: "now", Doc: "with a key: restart at once, not when the folder is idle"}}},
-	{Name: "settings claude-set", Brief: "write one Claude Code setting", NoFields: true,
+	{Name: "settings claude-set", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "write one Claude Code setting", NoFields: true,
 		Examples: []decl.Example{
 			{Line: "nestbox settings claude-set model sonnet --user", Doc: "Set the model in your user settings."},
 			{Line: `nestbox settings claude-set permissions.allow --add "Bash(git status)" --folder notes`, Doc: "Allow one command in one folder."},
+			{Line: `nestbox settings claude-set permissions.allow --add "Bash(ls:*)" --add "Bash(cat:*)" --folder notes`, Doc: "Allow several commands as one change."},
 			{Line: `nestbox settings claude-set 'enabledPlugins."helper@my.market"' false --folder notes`, Doc: "Turn a plugin off in one folder."},
 			{Line: "nestbox settings claude-set model --remove --folder notes", Doc: "Remove a key from a folder's file, so that the value from another level (shared or user settings) applies."},
 		},
-		Details: "It shows the file and the lines that change, and asks before it writes. Name one place (`--user`, " +
-			"`--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`).\n\n" +
+		Details: "It shows the file and what changes in it, and asks before it writes. Name one place (`--user`, " +
+			"`--entry` or `--folder`) and one operation (a value, `--remove`, `--add` or `--drop`). `--add` and `--drop` can be given " +
+			"several times; an item that is there already, or is not there, is left out and named.\n\n" +
 			"In the key path, a name with a dot in it is in double quotes. A key that is there already is found without them too.\n\n" +
 			"The setting also applies to sessions you start by hand where Claude Code reads that file. A key covered " +
 			"by `blacklist.settings` is never written.",
@@ -170,8 +173,8 @@ var commands = []decl.Command{
 		Flags: []decl.Flag{{Name: "user", Field: "target", Gives: "user", Doc: "the user settings"}, {Name: "entry", Field: "target", Gives: "entry", Doc: "the entry folder's file"},
 			{Name: "folder", Value: "name", Doc: "a listed folder's local file"},
 			{Name: "shared", Field: "target", Gives: "shared", Doc: "the folder's shared file instead"}, {Name: "remove", Doc: "remove the key"},
-			{Name: "add", Value: "item", Doc: "add an item to a list"},
-			{Name: "drop", Value: "item", Doc: "remove an item from a list"}}},
+			{Name: "add", Value: "item", Doc: "add an item to a list; can be given several times"},
+			{Name: "drop", Value: "item", Doc: "remove an item from a list; can be given several times"}}},
 }
 
 var migrations = []decl.Migration{

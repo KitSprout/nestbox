@@ -11,7 +11,6 @@
       "target": "the host",
       "state": "pending",
       "reason": null,
-      "statement": "Change chg-7K3M\nTarget: the host\nChange: defaults.messaging.scope: host -\u003e folder",
       "what": "defaults.messaging.scope: host -\u003e folder",
       "folder": null,
       "asked_by": "studio/entry/1",
@@ -19,11 +18,15 @@
       "created_at": "2026-12-31T09:00:00Z",
       "decided_at": null,
       "applied_at": null,
+      "expires_at": "2027-01-01T09:00:00Z",
+      "statement": "Set defaults.messaging.scope to folder now for every folder without its own (currently host)?",
       "old": null,
       "new": null,
       "revert_of": null,
       "reverted_by": null,
-      "expires_at": "2027-01-01T09:00:00Z"
+      "waits_for": null,
+      "output": null,
+      "diff": null
     },
     {
       "id": "chg-9ABC",
@@ -31,7 +34,6 @@
       "target": "folder web",
       "state": "applied",
       "reason": null,
-      "statement": "Change chg-9ABC",
       "what": "folder.start.mode: plan -\u003e auto",
       "folder": "web",
       "asked_by": "terminal",
@@ -39,11 +41,15 @@
       "created_at": "2026-12-31T08:00:00Z",
       "decided_at": "2026-12-31T08:01:00Z",
       "applied_at": "2026-12-31T08:01:01Z",
+      "expires_at": null,
+      "statement": "Set folder.start.mode to auto for web now (currently plan), undoing chg-8AAA?",
       "old": "plan",
       "new": "auto",
       "revert_of": "chg-8AAA",
       "reverted_by": null,
-      "expires_at": null
+      "waits_for": null,
+      "output": null,
+      "diff": null
     },
     {
       "id": "chg-8AAA",
@@ -51,7 +57,6 @@
       "target": "folder web",
       "state": "applied",
       "reason": null,
-      "statement": "Change chg-8AAA",
       "what": "folder.start.mode: auto -\u003e plan",
       "folder": "web",
       "asked_by": "studio/entry/1",
@@ -59,11 +64,15 @@
       "created_at": "2026-12-31T07:00:00Z",
       "decided_at": "2026-12-31T07:01:00Z",
       "applied_at": "2026-12-31T07:01:01Z",
+      "expires_at": null,
+      "statement": "Set folder.start.mode to plan for web now (currently auto)?",
       "old": null,
       "new": null,
       "revert_of": null,
       "reverted_by": "chg-9ABC",
-      "expires_at": null
+      "waits_for": null,
+      "output": null,
+      "diff": null
     },
     {
       "id": "chg-6DEF",
@@ -71,7 +80,6 @@
       "target": "nestbox's host.toml",
       "state": "failed",
       "reason": "disk full",
-      "statement": "Change chg-6DEF",
       "what": "usage.interval: 1h -\u003e 30m",
       "folder": null,
       "asked_by": "a direct edit",
@@ -79,11 +87,15 @@
       "created_at": "2026-12-31T06:00:00Z",
       "decided_at": null,
       "applied_at": null,
+      "expires_at": null,
+      "statement": "Keep your edit of nestbox's host.toml, which changes 1 setting.\n\nusage.interval: from 1h to 30m\nApplies now.",
       "old": null,
       "new": null,
       "revert_of": null,
       "reverted_by": null,
-      "expires_at": null
+      "waits_for": null,
+      "output": null,
+      "diff": null
     },
     {
       "id": "chg-5GHJ",
@@ -91,7 +103,6 @@
       "target": "folder web",
       "state": "applied",
       "reason": null,
-      "statement": "Change chg-5GHJ",
       "what": "folder.start.mode: auto -\u003e plan",
       "folder": "web",
       "asked_by": "cse_9",
@@ -99,11 +110,15 @@
       "created_at": "2026-12-31T05:00:00Z",
       "decided_at": null,
       "applied_at": null,
+      "expires_at": null,
+      "statement": "Set folder.start.mode to plan for web now (currently auto), undoing chg-4KLM?",
       "old": null,
       "new": null,
       "revert_of": null,
       "reverted_by": null,
-      "expires_at": null
+      "waits_for": null,
+      "output": null,
+      "diff": null
     }
   ]
 }

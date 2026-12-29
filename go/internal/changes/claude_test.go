@@ -26,8 +26,8 @@ func TestAClaudeCodeSettingIsWrittenWithItsRecordAndReverted(t *testing.T) {
 	p := w.proposed(w.Call(coretest.Terminal(), true, changes.KindClaudeSetting, claudeSet(changes.ClaudeContent{Target: "user",
 		Path: "permissions.defaultMode", Value: json.RawMessage(`"acceptEdits"`)})))
 	for _, want := range []string{w.Layout.UserSettings(), "acceptEdits", "new sessions"} {
-		if !strings.Contains(p.Description, want) {
-			t.Fatalf("the description lacks %q:\n%s", want, p.Description)
+		if !strings.Contains(p.Statement, want) {
+			t.Fatalf("the description lacks %q:\n%s", want, p.Statement)
 		}
 	}
 	if strings.Contains(readFile(t, w.Layout.UserSettings()), "acceptEdits") {
@@ -45,8 +45,8 @@ func TestAClaudeCodeSettingIsWrittenWithItsRecordAndReverted(t *testing.T) {
 		t.Fatalf("file %v", doc)
 	}
 	r := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
-	if strings.Contains(r.Description, "changed since") {
-		t.Fatalf("an unchanged value is reported as changed:\n%s", r.Description)
+	if strings.Contains(r.Statement, "changed since") {
+		t.Fatalf("an unchanged value is reported as changed:\n%s", r.Statement)
 	}
 	w.confirmByCode(r)
 	if strings.Contains(readFile(t, w.Layout.UserSettings()), "defaultMode") {
@@ -102,8 +102,8 @@ func TestARevertOfAValueChangedByHandShowsBothAndWritesOnlyOnceConfirmed(t *test
 	w.confirmByCode(p)
 	writeFile(t, w.Layout.UserSettings(), `{"model": "haiku"}`)
 	r := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
-	if !strings.Contains(r.Description, `"haiku"`) || !strings.Contains(r.Description, "(absent)") {
-		t.Fatalf("both values are not shown:\n%s", r.Description)
+	if !strings.Contains(r.Statement, "now haiku;") || !strings.Contains(r.Statement, "before that write, not set") || !strings.Contains(strings.Split(r.Statement, "\n")[0], "changed since") {
+		t.Fatalf("both values are not shown:\n%s", r.Statement)
 	}
 	if readFile(t, w.Layout.UserSettings()) != `{"model": "haiku"}` {
 		t.Fatal("written before the choice")
@@ -121,8 +121,8 @@ func TestAFolderSettingGoesToTheLocalFileSharedByTheRepositorysFolders(t *testin
 	p := w.proposed(w.propose(w.entry(), changes.KindClaudeSetting, map[string]any{"target": "local", "folder": "web",
 		"key_path": "permissions.allow", "add": "Bash(make:*)"}))
 	local := filepath.Join(w.web, ".claude", "settings.local.json")
-	if !strings.Contains(p.Description, local) {
-		t.Fatalf("not the local file:\n%s", p.Description)
+	if !strings.Contains(p.Statement, local) {
+		t.Fatalf("not the local file:\n%s", p.Statement)
 	}
 	w.confirmInEntry(p)
 	if !strings.Contains(readFile(t, local), "Bash(make:*)") || readFile(t, filepath.Join(w.web, ".claude", "settings.json")) != "{}" {
@@ -130,16 +130,16 @@ func TestAFolderSettingGoesToTheLocalFileSharedByTheRepositorysFolders(t *testin
 	}
 	s := w.proposed(w.propose(w.entry(), changes.KindClaudeSetting, map[string]any{"target": "shared", "folder": "web",
 		"key_path": "env.A", "value": "1"}))
-	if !strings.Contains(s.Description, filepath.Join(w.web, ".claude", "settings.json")) {
-		t.Fatalf("not the shared file:\n%s", s.Description)
+	if !strings.Contains(s.Statement, filepath.Join(w.web, ".claude", "settings.json")) {
+		t.Fatalf("not the shared file:\n%s", s.Statement)
 	}
-	if !strings.Contains(s.Description, "it may be in its repository") {
-		t.Errorf("the shared file is not said to be maybe in the repository:\n%s", s.Description)
+	if !strings.Contains(s.Statement, "shared, may be in its repository") {
+		t.Errorf("the shared file is not said to be maybe in the repository:\n%s", s.Statement)
 	}
 	e := w.proposed(w.propose(w.entry(), changes.KindClaudeSetting, map[string]any{"target": "entry",
 		"key_path": "env.A", "value": "1"}))
-	if strings.Contains(e.Description, "repository") || strings.Contains(e.Description, "shared file") {
-		t.Errorf("the entry's file, in the folder nestbox made, is said to be maybe in a repository:\n%s", e.Description)
+	if strings.Contains(e.Statement, "repository") || strings.Contains(e.Statement, "shared") {
+		t.Errorf("the entry's file, in the folder nestbox made, is said to be maybe in a repository:\n%s", e.Statement)
 	}
 	r := w.propose(w.entry(), changes.KindClaudeSetting, map[string]any{"target": "managed", "key_path": "model",
 		"value": "x"})
@@ -167,9 +167,9 @@ func TestTwoFoldersOfOneRepositoryAreNamedAsSharingTheLocalFile(t *testing.T) {
 	}
 	p := w.proposed(w.propose(w.entry(), changes.KindClaudeSetting, map[string]any{"target": "local", "folder": "api",
 		"key_path": "permissions.allow", "add": "Read"}))
-	if !strings.Contains(p.Description, filepath.Join(root, ".claude", "settings.local.json")) ||
-		!strings.Contains(p.Description, "Shared with other listed folders: "+root) {
-		t.Fatalf("description:\n%s", p.Description)
+	if !strings.Contains(p.Statement, filepath.Join(root, ".claude", "settings.local.json")) ||
+		!strings.Contains(p.Statement, "in the folders api and web: Read.") || !strings.Contains(p.Statement, "\nAlso the file of: web\n") {
+		t.Fatalf("description:\n%s", p.Statement)
 	}
 }
 

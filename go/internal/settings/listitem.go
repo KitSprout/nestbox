@@ -1,16 +1,67 @@
 package settings
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"nestbox/internal/decl"
 )
 
-// WithItem is the list now, a value of k as TOML text, with the item typed added
-// at its end or taken out. It is an error for a key that holds no list, for an
-// item that the list has already and for one that it does not have.
-func WithItem(k decl.Key, now, typed string, add bool) (string, error) {
+// ItemText is an item typed of k's list in one form, however it was typed; the text
+// itself where the key does not take it.
+func ItemText(k decl.Key, typed string) string {
+	if s, ok := k.(setting); ok {
+		if _, alone, err := itemOf(s, typed); err == nil {
+			return strings.TrimSuffix(strings.TrimPrefix(alone, "["), "]")
+		}
+	}
+	return typed
+}
+
+// ErrNoItem: every item is in the list already, or none is.
+var ErrNoItem = errors.New("nothing to add or drop")
+
+// WithItems is the list now, a value of k as TOML text, with the items typed added
+// at its end or taken out. An item that the list has already, or does not have, is
+// left out; the items that do something and those that do not are given too. It is
+// an error for a key that holds no list, and ErrNoItem where every item is left out.
+func WithItems(k decl.Key, now string, typed []string, add bool) (text string, did, left []string, err error) {
+	for _, one := range typed {
+		next, err := withItem(k, now, one, add)
+		switch {
+		case errors.Is(err, ErrNoItem):
+			if !slices.Contains(did, one) {
+				left = append(left, one)
+			}
+			continue
+		case err != nil:
+			return "", nil, nil, err
+		}
+		now, did = next, append(did, one)
+	}
+	if len(did) == 0 {
+		has := "does not have"
+		if add {
+			has = "has"
+		}
+		text := k.Name() + " " + has + " " + strings.Join(left, ", ")
+		if add {
+			text += " already"
+		}
+		return "", nil, left, &noItem{text}
+	}
+	return now, did, left, nil
+}
+
+// noItem is ErrNoItem in words.
+type noItem struct{ text string }
+
+func (e *noItem) Error() string { return e.text }
+func (e *noItem) Unwrap() error { return ErrNoItem }
+
+func withItem(k decl.Key, now, typed string, add bool) (string, error) {
 	s, ok := k.(setting)
 	if !ok {
 		return "", fmt.Errorf("settings key %s is not declared through the settings package", k.Name())
@@ -34,12 +85,10 @@ func WithItem(k decl.Key, now, typed string, add bool) (string, error) {
 		return err == nil && other == text
 	})
 	switch {
-	case add && at >= 0:
-		return "", fmt.Errorf("%s has %s already", k.Name(), typed)
+	case add && at >= 0, !add && at < 0:
+		return "", ErrNoItem
 	case add:
 		items = append(items, item)
-	case at < 0:
-		return "", fmt.Errorf("%s does not have %s", k.Name(), typed)
 	default:
 		items = slices.Delete(items, at, at+1)
 	}

@@ -61,6 +61,8 @@ func TestTheMovedCommandsReachTheirOperationsWithTheirArguments(t *testing.T) {
 			map[string]any{"key": "start.mode", "value": "plan", "folder": "web", "now": true}},
 		{"settings claude-set permissions.deny Bash --folder web --shared", changes.KindClaudeSetting,
 			map[string]any{"key_path": "permissions.deny", "value": "Bash", "folder": "web", "target": "shared"}},
+		{"settings claude-set permissions.allow --add Bash(ls:*) --add 12 --folder web", changes.KindClaudeSetting,
+			map[string]any{"key_path": "permissions.allow", "add": []any{"Bash(ls:*)", 12.0}, "folder": "web"}},
 		{"settings claude-set model --remove --user", changes.KindClaudeSetting, map[string]any{"key_path": "model", "remove": true, "target": "user"}},
 		{"add /x --name web --expires 30d --expire-action disable --yes", folders.KindAdd,
 			map[string]any{"path": "/x", "folder": "web", "expires": map[string]any{"at": "30d", "action": "disable"}, "yes": true}},

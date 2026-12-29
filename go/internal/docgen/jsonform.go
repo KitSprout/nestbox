@@ -11,7 +11,7 @@ import (
 )
 
 // jsonIntro says what another program may rely on.
-const jsonIntro = "What another program reads from nestbox: the JSON of the queries and of some actions, `nestbox <command> --json`. A query needs no " +
+const jsonIntro = "What another program reads from nestbox: the JSON of the queries, of the changes and of some actions, `nestbox <command> --json`. A query needs no " +
 	"terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. " +
 	"It runs as the user nestbox runs as, on the same host. The file `run/status.json` in the data location is the answer of " +
 	"`nestbox status --json --verbose`, written anew every 30 seconds.\n\n" +
@@ -39,6 +39,7 @@ const jsonIntro = "What another program reads from nestbox: the JSON of the quer
 // field without a doc tag is an error, so none is left out by oversight.
 func jsonForms(decls []*decl.Decl) (string, error) {
 	b := head("JSON for other programs", jsonIntro)
+	same := map[string]string{} // the command whose answer has a form first
 	for _, g := range commandGroups(decls) {
 		for _, c := range g.commands {
 			if c.JSON == nil {
@@ -60,6 +61,12 @@ func jsonForms(decls []*decl.Decl) (string, error) {
 			if c.JSONNote != "" {
 				fmt.Fprintf(b, "%s\n\n", prose(c.JSONNote))
 			}
+			form := fmt.Sprintf("%T %d %q", c.JSON, c.Schema, c.Verbose)
+			if first := same[form]; first != "" {
+				fmt.Fprintf(b, "The fields are those of `nestbox %s --json`.\n\n", first)
+				continue
+			}
+			same[form] = c.Name
 			table(b, []string{"Field", "Type", "Given", "Meaning"}, rows)
 		}
 	}

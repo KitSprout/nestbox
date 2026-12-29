@@ -24,9 +24,11 @@ const formerForm = 1
 // of the confirmed copies of before; the names and values of the keys in every
 // change; and in every change, of whatever kind, the fields of its content and the
 // list of what it writes, so that a waiting one applies what it said and a past
-// one can be reverted. What a change was shown as stays.
+// one can be reverted. What a change was shown as stays, and is the one text that
+// it has now.
 var convertChanges = decl.Converter{Format: store.FormatName, From: formerForm,
 	Converts: []string{"changes.kind", "changes.lock", "changes.content", "changes.details", "changes.old_value", "changes.new_value",
+		"changes.description", "changes.description_hash", "changes.statement",
 		"changes_snapshots.content", "changes_applies.previous", "waits.data"},
 	Run: func(c decl.Conversion) error {
 		for _, run := range []func(decl.Conversion) error{convertRecords, convertSnapshots, convertApplies} {
@@ -141,7 +143,7 @@ type recorded struct{ lock, content, details, old, new, revertOf string }
 // to their names of now. The changes of other modules' kinds are converted here
 // too, since they lie in one table.
 func convertRecords(c decl.Conversion) error {
-	keys, rows, err := textsOf(c, 7, `SELECT id, kind, lock, content, details, old_value, new_value, revert_of FROM changes`)
+	keys, rows, err := textsOf(c, 11, `SELECT id, kind, lock, content, details, old_value, new_value, revert_of, description, statement, state, source FROM changes`)
 	if err != nil {
 		return fmt.Errorf("changes: %w", err)
 	}
@@ -175,15 +177,40 @@ func convertRecords(c decl.Conversion) error {
 		for _, text := range lost {
 			c.Changed("changes.content", fmt.Sprint(keys[i]), text, false)
 		}
-		if now == was && kind == r[0] {
-			continue
-		}
-		if _, err := c.Tx().Exec(`UPDATE changes SET kind = ?, lock = ?, content = ?, details = ?, old_value = ?, new_value = ? WHERE id = ?`,
-			kind, now.lock, now.content, now.details, now.old, now.new, keys[i]); err != nil {
+		what, statement := textNow(r[7], r[8], r[9] == string(confirm.Pending) && !ofTerminal(r[10]) && kind != KindDirectEdit)
+		if _, err := c.Tx().Exec(`UPDATE changes SET kind = ?, lock = ?, content = ?, details = ?, old_value = ?, new_value = ?,
+			description = ?, description_hash = ?, statement = ? WHERE id = ?`,
+			kind, now.lock, now.content, now.details, now.old, now.new, what, confirm.Hash(statement), statement, keys[i]); err != nil {
 			return fmt.Errorf("changes: %w", err)
 		}
 	}
 	return nil
+}
+
+// textNow gives the one line of a change and its one text, of the two texts that the
+// former form had: description, in lines with a label, which a session was given to
+// confirm, and statement, which a terminal asks about. shown says that the change
+// waits for the yes to what a session was given: that text stays the one to confirm,
+// so nobody says yes to another. Any other keeps the terminal's; one from before
+// there was one has the description.
+func textNow(description, statement string, shown bool) (what, text string) {
+	for l := range strings.SplitSeq(description, "\n") {
+		if s, ok := strings.CutPrefix(l, "Change: "); ok {
+			// A Claude Code setting's changed lines came after a colon.
+			what = strings.TrimSuffix(strings.TrimSpace(s), ":")
+			break
+		}
+	}
+	if shown || statement == "" {
+		statement = strings.TrimRight(description, "\n")
+	}
+	return what, statement
+}
+
+// ofTerminal says whether a change was asked for at a terminal, by its source.
+func ofTerminal(source string) bool {
+	by, _, _ := strings.Cut(source, ", reverting ")
+	return by == "terminal"
 }
 
 // lockNow is what a change writes that the former form named by one word: a kept
@@ -280,9 +307,9 @@ func claudeNow(r recorded, of map[string]recorded) (recorded, []confirm.Target) 
 	case was.Op == "remove":
 		cc.Remove = true
 	case was.Op == "add":
-		cc.Add = was.Value
+		cc.Add = decl.Items{was.Value}
 	case was.Op == "drop":
-		cc.Drop = was.Value
+		cc.Drop = decl.Items{was.Value}
 	default:
 		cc.Value = was.Value
 	}
@@ -293,7 +320,7 @@ func claudeNow(r recorded, of map[string]recorded) (recorded, []confirm.Target) 
 	if len(rec.Path) > 0 {
 		key = rec.Path.String()
 	}
-	return r, []confirm.Target{{File: strings.TrimPrefix(r.lock, "claude:"), Key: key}}
+	return r, itemTargets(confirm.Target{File: strings.TrimPrefix(r.lock, "claude:"), Key: key}, append(slices.Clip(cc.Add), cc.Drop...))
 }
 
 // nameNow is the key that a change names as key for a folder: the name that the

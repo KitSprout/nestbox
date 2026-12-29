@@ -61,8 +61,8 @@ func TestDisablingOneOfThreeFoldersLeavesTheOthersRunningAndWaitsForItsTurnAndTh
 	// for it, such as the new-computer warning.
 	w.impact["enable:"+b] = []string{"may come back as a new computer"}
 	p, _ = w.propose(folders.KindState, folders.StateContent{Folder: b, State: "enabled"})
-	if !strings.Contains(p.Description, "new computer") {
-		t.Fatalf("enable confirmation: %s", p.Description)
+	if !strings.Contains(p.Statement, "new computer") {
+		t.Fatalf("enable confirmation: %s", p.Statement)
 	}
 	w.confirm(p)
 	if !slices.Equal(w.disabled(), []string{c}) || !w.running(b) {
@@ -108,15 +108,15 @@ func TestRemovingAFolderIsOneActionThatKeepsRecordsAndSettings(t *testing.T) {
 	w.writeGlobal(strings.Replace(w.readGlobal(), "}", `, "other": 1}`, 1))
 
 	p, _ := w.propose(folders.KindRemove, folders.RemoveContent{Folder: web})
-	for _, want := range []string{"3 unhandled messages", "1 rule", "Trust for ", "is taken back"} {
-		if !strings.Contains(p.Description, want) {
-			t.Errorf("the confirmation lacks %q:\n%s", want, p.Description)
+	for _, want := range []string{"3 unhandled messages", "1 rule", "Trust: taken back"} {
+		if !strings.Contains(p.Statement, want) {
+			t.Errorf("the confirmation lacks %q:\n%s", want, p.Statement)
 		}
 	}
 	// What it affects is said with counts, by the affected lines; no fixed
 	// sentence about messages or rules that may not exist, no "trust key".
-	if strings.Contains(p.Description, "trust key") || strings.Contains(p.Description, "rules pointing to it") {
-		t.Errorf("the confirmation:\n%s", p.Description)
+	if strings.Contains(p.Statement, "trust key") || strings.Contains(p.Statement, "rules pointing to it") {
+		t.Errorf("the confirmation:\n%s", p.Statement)
 	}
 	w.confirm(p)
 	if w.state(p.ID) != "applied" {
@@ -227,8 +227,8 @@ func TestATrustKeyThatWasThereBeforeStaysAndASharedOneStaysUntilBothFoldersAreGo
 	w.writeGlobal(`{"projects": {"` + other + `": {"hasTrustDialogAccepted": true}}}`)
 
 	p, _ := w.propose(folders.KindAdd, folders.AddContent{Path: a})
-	if !strings.Contains(p.Description, "whole git repository at "+repo) {
-		t.Fatalf("the confirmation does not say how far the trust reaches:\n%s", p.Description)
+	if !strings.Contains(p.Statement, "whole git repository at "+repo) {
+		t.Fatalf("the confirmation does not say how far the trust reaches:\n%s", p.Statement)
 	}
 	w.confirm(p)
 	sa := w.shortOf(p.ID)
@@ -287,8 +287,8 @@ func TestTheHomeDirectoryIsListedLikeAnyFolderItsTrustIsRevokedOnlyWhereNestboxW
 	w := newWorld(t)
 	home := w.h.Layout.Home
 	p, r := w.propose(folders.KindAdd, folders.AddContent{Path: home})
-	if !r.OK || !strings.Contains(p.Description, "Warning: this is the home directory") {
-		t.Fatalf("home: %+v\n%s", r, p.Description)
+	if !r.OK || !strings.Contains(p.Statement, " and trust everything under it, which is your home directory.\n") {
+		t.Fatalf("home: %+v\n%s", r, p.Statement)
 	}
 	w.confirm(p)
 	short := w.shortOf(p.ID)
@@ -341,8 +341,8 @@ func TestADisableSaysWhatItAffectsOnlyWithCounts(t *testing.T) {
 	w := newWorld(t)
 	web := w.add(w.dir("web"), "")
 	p, _ := w.propose(folders.KindState, folders.StateContent{Folder: web, State: "disabled"})
-	if strings.Contains(p.Description, "index") || strings.Contains(p.Description, "While disabled") {
-		t.Errorf("the confirmation carries a fixed sentence:\n%s", p.Description)
+	if strings.Contains(p.Statement, "index") || strings.Contains(p.Statement, "While disabled") {
+		t.Errorf("the confirmation carries a fixed sentence:\n%s", p.Statement)
 	}
 }
 
@@ -358,8 +358,8 @@ func TestARemovalWaitsForTheTurnAndWithNowGoesAtOnce(t *testing.T) {
 		t.Fatalf("a removal did not wait for the turn: %s", w.state(p.ID))
 	}
 	p, _ = w.propose(folders.KindRemove, folders.RemoveContent{Folder: b, Now: true})
-	if !strings.Contains(p.Description, "now, even in the middle of a turn") {
-		t.Fatalf("the confirmation of a removal at once:\n%s", p.Description)
+	if !strings.Contains(p.Statement, "now, even in the middle of a turn") {
+		t.Fatalf("the confirmation of a removal at once:\n%s", p.Statement)
 	}
 	w.confirm(p)
 	if w.state(p.ID) != "applied" || strings.Contains(w.foldersToml(), `short = "b"`) || w.running(b) {

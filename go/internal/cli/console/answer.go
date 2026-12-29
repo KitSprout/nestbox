@@ -12,7 +12,7 @@ import (
 // whose answer has none.
 func (r *Run) want(op string) *api.Want {
 	c := r.Cmd
-	if op != c.Op || c.JSON == nil || !c.Shaped() || !r.JSON && c.TextOfReply {
+	if c.OfChange() || op != c.Op || c.JSON == nil || !c.Shaped() || !r.JSON && c.TextOfReply {
 		return nil
 	}
 	w := &api.Want{Verbose: true}

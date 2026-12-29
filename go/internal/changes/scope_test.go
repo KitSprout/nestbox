@@ -148,15 +148,15 @@ func TestADenyRuleAppliesToRunningSessionsWithoutARestartAndAModelToNewOnes(t *t
 	var restarts []whenidle.Restarting
 	w := newWorldWith(t, "", &others{restarts: &restarts})
 	rule := w.proposed(w.propose(w.entry(), changes.KindClaudeSetting, claudeRule("web", "add", "Bash(curl:*)")))
-	if !strings.Contains(rule.Description, "at once, also in running sessions") {
-		t.Fatalf("the rule's confirmation:\n%s", rule.Description)
+	if !strings.Contains(rule.Statement, "at once, also in running sessions") {
+		t.Fatalf("the rule's confirmation:\n%s", rule.Statement)
 	}
 	w.confirmInEntry(rule)
 	model := w.proposed(w.propose(w.entry(), changes.KindClaudeSetting, map[string]any{"target": "local",
 		"folder": "web", "key_path": "model", "value": "sonnet"}))
-	if !strings.Contains(model.Description, "to new sessions") ||
-		strings.Contains(model.Description, "running sessions") {
-		t.Fatalf("the model's confirmation:\n%s", model.Description)
+	if !strings.Contains(model.Statement, "to new sessions") ||
+		strings.Contains(model.Statement, "running sessions") {
+		t.Fatalf("the model's confirmation:\n%s", model.Statement)
 	}
 	w.confirmInEntry(model)
 	got := readFile(t, localOf(w.web))

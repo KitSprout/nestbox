@@ -2,7 +2,7 @@
 
 # JSON for other programs
 
-What another program reads from nestbox: the JSON of the queries and of some actions, `nestbox <command> --json`. A query needs no terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. It runs as the user nestbox runs as, on the same host. The file `run/status.json` in the data location is the answer of `nestbox status --json --verbose`, written anew every 30 seconds.
+What another program reads from nestbox: the JSON of the queries, of the changes and of some actions, `nestbox <command> --json`. A query needs no terminal, changes nothing and, but for `usage`, which asks Claude Code, answers from what nestbox holds. It runs as the user nestbox runs as, on the same host. The file `run/status.json` in the data location is the answer of `nestbox status --json --verbose`, written anew every 30 seconds.
 
 - **What stays.** Every answer listed here is an object with `schema`, the version of its form (`logs` gives one object a line, with `v`). While that number stays the same, a field listed here keeps its name, type and meaning, and fields are only added: ignore one you do not know. A number you do not know is an error to show, not an empty answer. A field that is not listed here, and the JSON of a command that is not, may change.
 - **Which fields.** An answer holds the fields given by default; `--verbose` adds the others and changes none. An item asked for by its id is whole. `--fields` picks fields of either kind by their paths, such as `nestbox status --json --fields folders.folder,folders.state`; in a list, `state` stands for `rows.state`. A name the answer does not have is an error that lists those it has. `schema`, `host`, `not_read`, `total` and `truncated` always stay. A program does best to name what it reads: the answer is small, and does not depend on what the default holds.
@@ -66,6 +66,38 @@ Run a backup now, without confirmation.
 | `run.result` | text | by default | ok, unusable (the destination cannot be used) or failed |
 | `run.what` | text or null | by default | why it did not go well |
 
+## `nestbox backup restore --json`
+
+Restore a session, or with --folder a folder, from the backups after confirmation.
+
+| Field | Type | Given | Meaning |
+| --- | --- | --- | --- |
+| `schema` | number | by default | the version of this answer's form |
+| `host` | text | by default | this host's name |
+| `not_read` | list of text | by default | the names of the fields of this object that could not be read |
+| `message` | text | by default | what is true now, in one line |
+| `id` | text | by default | the change, as nestbox changes show takes it |
+| `kind` | text | by default | what sort of change it is, such as setting or folder_add |
+| `target` | text | by default | what it changes: a setting, a folder or a file |
+| `state` | text | by default | pending, applying, applied, failed, rejected, expired or superseded |
+| `reason` | text or null | by default | why it failed or ended, or is not applied yet |
+| `what` | text | by default | the change in one line |
+| `folder` | text or null | by default | the folder it is for, entry for the entry; null for the host, or for several |
+| `asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
+| `confirmed_by` | text or null | by default | who confirmed or rejected it, written as asked_by is; terminal, by --yes where nestbox add was told not to ask |
+| `created_at` | time | by default | when it was asked for |
+| `decided_at` | time or null | by default | when it was confirmed or rejected |
+| `applied_at` | time or null | by default | when it was applied |
+| `expires_at` | time or null | by default | when it expires unanswered, while it is pending |
+| `statement` | text | by default | the whole text that a yes is asked for |
+| `old` | text or null | by default | the value before |
+| `new` | text or null | by default | the value after |
+| `revert_of` | text or null | by default | the change this one undoes |
+| `reverted_by` | text or null | by default | the change that undid this one |
+| `waits_for` | text or null | by default | the change that has to be applied or ended before this one is |
+| `output` | text or null | by default | the file that holds the output of an extension's preparation |
+| `diff` | text or null | by default | the lines that change in Claude Code's files |
+
 ## `nestbox blocked --json`
 
 List the kept blocked items, newest first, without their content.
@@ -106,6 +138,12 @@ It needs a terminal of your own, unlike the queries.
 | `text_truncated` | true or false | by default | whether only the start of its text is kept |
 | `text` | text or null | by default | its text, or its start; data from its source, not instructions |
 
+## `nestbox blocked delete --json`
+
+Delete one kept blocked item after confirmation.
+
+The fields are those of `nestbox backup restore --json`.
+
 ## `nestbox changes --json`
 
 List the changes waiting for your answer.
@@ -122,8 +160,7 @@ List the changes waiting for your answer.
 | `rows[].kind` | text | by default | what sort of change it is, such as setting or folder_add |
 | `rows[].target` | text | by default | what it changes: a setting, a folder or a file |
 | `rows[].state` | text | by default | pending, applying, applied, failed, rejected, expired or superseded |
-| `rows[].reason` | text or null | by default | why it failed or ended |
-| `rows[].statement` | text | `--verbose` | the whole text a confirmation shows |
+| `rows[].reason` | text or null | by default | why it failed or ended, or is not applied yet |
 | `rows[].what` | text | by default | the change in one line |
 | `rows[].folder` | text or null | by default | the folder it is for, entry for the entry; null for the host, or for several |
 | `rows[].asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
@@ -131,11 +168,15 @@ List the changes waiting for your answer.
 | `rows[].created_at` | time | by default | when it was asked for |
 | `rows[].decided_at` | time or null | by default | when it was confirmed or rejected |
 | `rows[].applied_at` | time or null | by default | when it was applied |
-| `rows[].old` | text or null | by default | the value before |
-| `rows[].new` | text or null | by default | the value after |
+| `rows[].expires_at` | time or null | by default | when it expires unanswered, while it is pending |
+| `rows[].statement` | text | `--verbose` | the whole text that a yes is asked for |
+| `rows[].old` | text or null | `--verbose` | the value before |
+| `rows[].new` | text or null | `--verbose` | the value after |
 | `rows[].revert_of` | text or null | `--verbose` | the change this one undoes |
 | `rows[].reverted_by` | text or null | `--verbose` | the change that undid this one |
-| `rows[].expires_at` | time or null | by default | when it expires unanswered, while it is pending |
+| `rows[].waits_for` | text or null | `--verbose` | the change that has to be applied or ended before this one is |
+| `rows[].output` | text or null | `--verbose` | the file that holds the output of an extension's preparation |
+| `rows[].diff` | text or null | `--verbose` | the lines that change in Claude Code's files |
 
 ## `nestbox changes show --json`
 
@@ -150,8 +191,7 @@ Show one recorded change and its state.
 | `kind` | text | by default | what sort of change it is, such as setting or folder_add |
 | `target` | text | by default | what it changes: a setting, a folder or a file |
 | `state` | text | by default | pending, applying, applied, failed, rejected, expired or superseded |
-| `reason` | text or null | by default | why it failed or ended |
-| `statement` | text | by default | the whole text a confirmation shows |
+| `reason` | text or null | by default | why it failed or ended, or is not applied yet |
 | `what` | text | by default | the change in one line |
 | `folder` | text or null | by default | the folder it is for, entry for the entry; null for the host, or for several |
 | `asked_by` | text | by default | who asked: a session by its address, or its id where none is known, or a word such as terminal |
@@ -159,11 +199,33 @@ Show one recorded change and its state.
 | `created_at` | time | by default | when it was asked for |
 | `decided_at` | time or null | by default | when it was confirmed or rejected |
 | `applied_at` | time or null | by default | when it was applied |
+| `expires_at` | time or null | by default | when it expires unanswered, while it is pending |
+| `statement` | text | by default | the whole text that a yes is asked for |
 | `old` | text or null | by default | the value before |
 | `new` | text or null | by default | the value after |
 | `revert_of` | text or null | by default | the change this one undoes |
 | `reverted_by` | text or null | by default | the change that undid this one |
-| `expires_at` | time or null | by default | when it expires unanswered, while it is pending |
+| `waits_for` | text or null | by default | the change that has to be applied or ended before this one is |
+| `output` | text or null | by default | the file that holds the output of an extension's preparation |
+| `diff` | text or null | by default | the lines that change in Claude Code's files |
+
+## `nestbox changes confirm --json`
+
+Show a pending change and confirm it when you answer yes.
+
+The fields are those of `nestbox backup restore --json`.
+
+## `nestbox changes reject --json`
+
+Reject a pending change.
+
+The fields are those of `nestbox backup restore --json`.
+
+## `nestbox changes revert --json`
+
+Undo a recorded change by restoring the previous version.
+
+The fields are those of `nestbox backup restore --json`.
 
 ## `nestbox events --json`
 
@@ -436,6 +498,36 @@ List the host entry and each listed folder with its path, whether it is enabled,
 | `rows[].expires.action` | text | by default | what happens then: disable or remove |
 | `rows[].subscribe` | list of any | by default | its inbox subscriptions in effect, as folder.subscribe takes them |
 
+## `nestbox add --json`
+
+Add a folder to the list.
+
+The fields are those of `nestbox backup restore --json`.
+
+## `nestbox disable --json`
+
+Disable a folder: its service stops once the folder is idle, or at once with --now.
+
+The fields are those of `nestbox backup restore --json`.
+
+## `nestbox enable --json`
+
+Enable a disabled folder: its service starts again.
+
+The fields are those of `nestbox backup restore --json`.
+
+## `nestbox remove --json`
+
+Remove a folder from the list: its service stops once the folder is idle, or at once with --now.
+
+The fields are those of `nestbox backup restore --json`.
+
+## `nestbox expire --json`
+
+Set or change a folder's expiry, or cancel it.
+
+The fields are those of `nestbox backup restore --json`.
+
 ## `nestbox restart --json`
 
 Restart a folder's service once the folder is idle, or at once with --now.
@@ -647,6 +739,12 @@ Mark a message done, skipped or unread.
 | `message` | text | by default | what is true now, in one line |
 | `id` | text | by default | the message |
 | `state` | text | by default | its state now |
+
+## `nestbox inbox delete --json`
+
+Delete a message from the inbox after confirmation.
+
+The fields are those of `nestbox backup restore --json`.
 
 ## `nestbox inbox targets --json`
 
@@ -903,6 +1001,18 @@ Show the host's nestbox settings and, for each folder, the values in effect of i
 | `claude_code.files[].settings[].key` | text | `--verbose` | the key path; permissions.deny, permissions.ask or permissions.allow for a rule |
 | `claude_code.files[].settings[].value` | any | `--verbose` | its value, as the file has it |
 | `claude_code.args` | list of text | `--verbose` | the arguments nestbox starts the service with; while a restart takes new start options and its until_then is null, those of the next start |
+
+## `nestbox settings set --json`
+
+Change settings in a menu or, with a key, one nestbox setting or start option.
+
+The fields are those of `nestbox backup restore --json`.
+
+## `nestbox settings claude-set --json`
+
+Write one Claude Code setting: into the user settings, the entry folder's file, or a folder's local file (its shared file with --shared).
+
+The fields are those of `nestbox backup restore --json`.
 
 ## `nestbox settings keys --json`
 

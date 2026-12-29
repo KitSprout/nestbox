@@ -76,10 +76,10 @@ func TestSeveralSettingsAreOneChangeOneConfirmationAndOneRestart(t *testing.T) {
 	if !reflect.DeepEqual(p.Rows, want) {
 		t.Errorf("rows\n%+v\nwant\n%+v", p.Rows, want)
 	}
-	if len(p.Notes) != 2 || !strings.Contains(p.Notes[0], "sessions created afterwards") || !strings.Contains(p.Notes[1], "settings.local.json, which sessions you start by hand read too") {
+	if len(p.Notes) != 2 || !strings.Contains(p.Notes[0], "sessions created afterwards") || !strings.Contains(p.Notes[1], "settings.local.json (new), which sessions you start by hand read too") {
 		t.Errorf("notes %q", p.Notes)
 	}
-	for _, s := range []string{"Change 5 settings.", "usage.interval: 10m -> 20m, now", "web: folder.capacity: - -> 8, restarts web when idle", "web: model: - -> opus, in new sessions"} {
+	for _, s := range []string{"Change 5 settings: usage.interval, folder.capacity of web and 3 more.\n\n", "\nusage.interval: from 10m to 20m, now\n", "\nfolder.capacity of web: from unset to 8, restarts web when idle\n", "\nmodel of web: from unset to opus, in new sessions\n"} {
 		if !strings.Contains(p.Statement, s) {
 			t.Errorf("the statement lacks %q:\n%s", s, p.Statement)
 		}
@@ -176,7 +176,7 @@ func TestSeveralSettingsAreRevertedTogether(t *testing.T) {
 	}
 	w.carriedOut(p.Proposed)
 	back := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
-	if !strings.Contains(back.Statement, "Change 5 settings, undoing "+p.ID+".") || !strings.Contains(back.Statement, "usage.interval: 20m -> 30m") {
+	if !strings.Contains(back.Statement, " and 3 more, undoing "+p.ID+".") || !strings.Contains(back.Statement, "usage.interval: from 20m to 30m") {
 		t.Errorf("statement:\n%s", back.Statement)
 	}
 	if st := w.carriedOut(back); st.State != "applied" {
@@ -202,8 +202,8 @@ func TestARevertSaysWhatWasChangedSince(t *testing.T) {
 	w.proposed(w.Call(coretest.Terminal(), true, changes.KindSetting, setArgs{Key: "usage.interval", Value: "15m"}))
 	writeFile(t, w.local(), `{"model": "haiku", "sandbox": {"enabled": true}}`)
 	back := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
-	for _, s := range []string{"usage.interval: 15m (changed since; it was set to 20m) -> 10m", "web: model: haiku (changed since; it was set to opus) -> -",
-		"web: sandbox.enabled: true -> -"} {
+	for _, s := range []string{"usage.interval: from 15m (changed since; it was set to 20m) to 10m", "model of web: from haiku (changed since; it was set to opus) to unset",
+		"sandbox.enabled of web: from true to unset"} {
 		if !strings.Contains(back.Statement, s) {
 			t.Errorf("no %q in\n%s", s, back.Statement)
 		}
@@ -454,5 +454,17 @@ func TestAClaudeCodeSettingAndItsBlacklistEntryChangeTogether(t *testing.T) {
 	back := w.proposed(w.Call(coretest.Terminal(), true, coredecl.OpRevert, change.IDArgs{ID: p.ID}))
 	if st := w.carriedOut(back); st.State != "applied" || strings.Contains(readFile(t, w.local()), "haiku") {
 		t.Fatalf("%+v", st)
+	}
+}
+
+// The menu says below its rows which waiting change the new one takes the place of,
+// as the change's text does.
+func TestTheMenusListSaysWhatTheChangeReplaces(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, "", &others{spec: true})
+	_, first := w.save(five())
+	_, second := w.save(five())
+	if want := "Replaces: " + first.ID; len(second.Notes) != 3 || second.Notes[2] != want || !strings.HasSuffix(second.Statement, "\n"+want) {
+		t.Errorf("notes %q, the text\n%s", second.Notes, second.Statement)
 	}
 }

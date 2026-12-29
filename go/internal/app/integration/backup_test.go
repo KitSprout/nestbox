@@ -207,7 +207,7 @@ func TestADeletedRecordIsRestoredAndARestoreElsewhereLeavesTheOriginal(t *testin
 	out = m.confirmAtTerminal("backup", "restore", "c1", "--to", to)
 	// The question and the result name the place alike, the home folder
 	// written ~; the question is wider than the terminal, so it is wrapped.
-	if !strings.Contains(out, "[y/N] ") || !strings.Contains(unwrapped(out), " to ~/restored/") || strings.Contains(out, m.home) ||
+	if !strings.Contains(out, "[y/N] ") || !strings.Contains(unwrapped(out), " ~/restored/") || strings.Contains(out, m.home) ||
 		!strings.Contains(out, "c1 is restored to ~/restored.") {
 		t.Fatalf("no confirmation naming the place:\n%s", out)
 	}

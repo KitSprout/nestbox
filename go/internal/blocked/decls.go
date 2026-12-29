@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"nestbox/internal/core/change"
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/decl"
 	"nestbox/internal/events"
@@ -151,7 +152,7 @@ func (*Module) Declare(d *decl.Decl) {
 			Details:  "Of an item larger than `blocked.max_entry_kb` only the start is kept.",
 			Synopsis: "nestbox blocked read <id>", Kind: decl.CommandRead, Op: OpRead, Group: "blocked", Render: renderRead,
 			Help: "Show one kept blocked item with its source, its text shown as data; the command needs a terminal of your own, and a session reads an item only through its tool, which asks you first."},
-		decl.Command{Name: "blocked delete", Brief: "delete kept blocked content",
+		decl.Command{Name: "blocked delete", JSON: change.Changed{}, Schema: 2, Answer: change.AnswerChanged, TextOfReply: true, Brief: "delete kept blocked content",
 			Examples: []decl.Example{
 				{Line: "nestbox blocked delete blk-1a2b3c4d", Doc: "Delete one item now instead of waiting for its retention to end."},
 			},

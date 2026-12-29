@@ -122,7 +122,7 @@ func TestSettingsSetWithoutAKeyChangesSettingsInAMenu(t *testing.T) {
 	if s := m.file(t, filepath.Join(m.journal, ".claude", "settings.local.json")); !strings.Contains(s, `"model": "haiku"`) {
 		t.Errorf("journal's settings:\n%s", s)
 	}
-	for _, s := range []string{"Settings of studio", "03:30 → 04:15", "opus → haiku", "Save these changes?", "Writes ~/git/journal/.claude/settings.local.json"} {
+	for _, s := range []string{"Settings of studio", "03:30 → 04:15", "opus → haiku", "Save these changes?", "File: ~/git/journal/.claude/settings.local.json"} {
 		if !strings.Contains(all, s) {
 			t.Errorf("%q was not shown", s)
 		}

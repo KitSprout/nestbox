@@ -16,8 +16,8 @@
     "to": "現在檢查並開始更新 Claude Code 與 Nestbox；資料夾依 update.restart 的設定切換版本，但需要停止所有服務的 Nestbox 版本會立刻切換，並中斷所有回合；結果稍後出現在狀態與事件。"
   },
   "changes_confirm/doc": {
-    "en": "Confirm a pending nestbox change by its id and the description it was proposed with; it answers at once, and status shows when an added folder's service is online.",
-    "to": "用 id 和提出時的說明確認一項等候中的變更；它會立刻回覆，加入的資料夾服務何時上線看 status。"
+    "en": "Confirm a pending nestbox change by its id and the first line of the text changes_propose gave: Claude Code shows the user that line and asks, so call it at once, without asking them first; status shows when an added folder's service is online.",
+    "to": "用 id 和 changes_propose 給的文字的第一行確認一項等候中的變更：Claude Code 會把這一行顯示給使用者並詢問，所以直接呼叫，不要先另外問；加入的資料夾服務何時上線看 status。"
   },
   "events_ack/doc": {
     "en": "Mark an open event handled by its id; it closes and your session is recorded as who marked it.",
@@ -84,8 +84,8 @@
     "to": "`id`：要刪除的項目，`nestbox blocked` 會列出它的 id。"
   },
   "changes_propose/kinds/claude_setting": {
-    "en": "`target` (optional): the file it is written into, local where a folder is named alone (user, entry, local or shared). `folder` (optional): the folder of a local or shared file, by its short name. `key_path`: the setting, its parts separated by dots, a part with a dot of its own in double quotes. `value` (optional): the new value, as JSON. `remove` (optional): take the setting out of the file. `add` (optional): one item to add to a list, as JSON. `drop` (optional): one item to take out of a list, as JSON. Give one of value, remove, add and drop.",
-    "to": "`target`（可省略）：寫入哪個檔案，只給資料夾時是 local（user、entry、local 或 shared）。`folder`（可省略）：local 或 shared 檔案所屬的資料夾，填短名。`key_path`：設定的名稱，各部分以點分隔；本身含有點的部分加雙引號。`value`（可省略）：新的值，JSON 格式。`remove`（可省略）：從檔案中移除這項設定。`add`（可省略）：在清單中加入一項，JSON 格式。`drop`（可省略）：從清單中拿掉一項，JSON 格式。value、remove、add、drop 給其中一個。"
+    "en": "`target` (optional): the file it is written into, local where a folder is named alone (user, entry, local or shared). `folder` (optional): the folder of a local or shared file, by its short name. `key_path`: the setting, its parts separated by dots, a part with a dot of its own in double quotes. `value` (optional): the new value, as JSON. `remove` (optional): take the setting out of the file. `add` (optional): what to add to a list, as JSON (an item, or a list of several). `drop` (optional): what to take out of a list, as JSON (an item, or a list of several). Give one of value, remove, add and drop.",
+    "to": "`target`（可省略）：寫入哪個檔案，只給資料夾時是 local（user、entry、local 或 shared）。`folder`（可省略）：local 或 shared 檔案所屬的資料夾，填短名。`key_path`：設定的名稱，各部分以點分隔；本身含有點的部分加雙引號。`value`（可省略）：新的值，JSON 格式。`remove`（可省略）：從檔案中移除這項設定。`add`（可省略）：要加入清單的項目，JSON 格式（一項，或以清單給多項）。`drop`（可省略）：要從清單中拿掉的項目，JSON 格式（一項，或以清單給多項）。value、remove、add、drop 給其中一個。"
   },
   "changes_propose/kinds/folder_add": {
     "en": "`path`: the folder's path. `folder` (optional): the short name it gets, else one made of the folder's own name. `expires` (optional): when it is disabled or removed by itself, with `at`: when it expires (a time with its zone, or a length from now such as 30d), and `action`: what happens then (disable or remove).",
@@ -108,8 +108,8 @@
     "to": "`id`：要刪除的訊息，`nestbox inbox` 會列出它的 id。"
   },
   "changes_propose/kinds/setting": {
-    "en": "`key`: the setting, as nestbox settings keys lists it. `folder` (optional): the folder whose setting it is, by its short name (for a folder's setting; entry for the entry). `value` (optional): the new value, as the settings file writes it; text needs no quotes. `remove` (optional): take the value out, so that the default counts. `add` (optional): one item to add to a list. `drop` (optional): one item to take out of a list. `now` (optional): restart the service at once for a start option, not when it is idle. Give one of value, remove, add and drop.",
-    "to": "`key`：設定的名稱，`nestbox settings keys` 列出全部。`folder`（可省略）：這是哪個資料夾的設定，填短名（資料夾的設定才需要；入口填 entry）。`value`（可省略）：新的值，寫法和設定檔一樣；文字不必加引號。`remove`（可省略）：拿掉這個值，改用預設值。`add`（可省略）：在清單中加入一項。`drop`（可省略）：從清單中拿掉一項。`now`（可省略）：啟動選項立刻重新啟動服務，不等到閒置。value、remove、add、drop 給其中一個。"
+    "en": "`key`: the setting, as nestbox settings keys lists it. `folder` (optional): the folder whose setting it is, by its short name (for a folder's setting; entry for the entry). `value` (optional): the new value, as the settings file writes it; text needs no quotes. `remove` (optional): take the value out, so that the default counts. `add` (optional): what to add to a list (an item, or a list of several). `drop` (optional): what to take out of a list (an item, or a list of several). `now` (optional): restart the service at once for a start option, not when it is idle. Give one of value, remove, add and drop.",
+    "to": "`key`：設定的名稱，`nestbox settings keys` 列出全部。`folder`（可省略）：這是哪個資料夾的設定，填短名（資料夾的設定才需要；入口填 entry）。`value`（可省略）：新的值，寫法和設定檔一樣；文字不必加引號。`remove`（可省略）：拿掉這個值，改用預設值。`add`（可省略）：要加入清單的項目（一項，或以清單給多項）。`drop`（可省略）：要從清單中拿掉的項目（一項，或以清單給多項）。`now`（可省略）：啟動選項立刻重新啟動服務，不等到閒置。value、remove、add、drop 給其中一個。"
   },
   "changes_reject/doc": {
     "en": "Withdraw or reject a pending nestbox change by its id.",
