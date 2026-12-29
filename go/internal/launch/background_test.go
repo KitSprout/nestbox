@@ -214,6 +214,7 @@ func (r *room) calls(word string) (out [][]string) {
 // The folder's settings file, mode and environment, its title with the address first
 // and nestbox's line as the first prompt: no service of the folder has to run.
 func TestASessionIsOpenedWithItsFoldersSettingsAndNoService(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	r.writeSettings("", "[[folder]]\nshort = \"alpha\"\npath = \"/p/alpha\"\npermission_mode = \"plan\"\n")
 	r.restartNow("alpha")
@@ -253,6 +254,7 @@ func TestASessionIsOpenedWithItsFoldersSettingsAndNoService(t *testing.T) {
 }
 
 func TestAFolderOfWhichNoSessionCanBeOpened(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha", "beta")
 	r.h.SetEnabled("beta", false)
 	for folder, code := range map[string]string{"beta": "folder_disabled", "gone": "folder_not_listed"} {
@@ -271,6 +273,7 @@ func TestAFolderOfWhichNoSessionCanBeOpened(t *testing.T) {
 
 // An error of who asked, once the name is known, calls it off with nothing left.
 func TestWhoAsksCanCallTheOpeningOffOnceTheNameIsKnown(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	no := errors.New("no")
 	var named opened.Name
@@ -286,6 +289,7 @@ func TestWhoAsksCanCallTheOpeningOffOnceTheNameIsKnown(t *testing.T) {
 // A changed mode counts from the service's next start, for these sessions too: the
 // settings file that they are given is the one of the mode that the service has.
 func TestASessionHasTheModeThatTheServiceRunsWith(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	r.writeSettings("", "[[folder]]\nshort = \"alpha\"\npath = \"/p/alpha\"\npermission_mode = \"plan\"\n")
 	r.ask("alpha", "")
@@ -306,6 +310,7 @@ func TestASessionHasTheModeThatTheServiceRunsWith(t *testing.T) {
 
 // What is not read yet is not removed: a start that knows of no folder ends no session.
 func TestAStartThatDoesNotKnowTheFoldersYetEndsNoSession(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	s := r.open("alpha", "")
 	r.writeSettings("", "") // as while no list is there
@@ -318,6 +323,7 @@ func TestAStartThatDoesNotKnowTheFoldersYetEndsNoSession(t *testing.T) {
 
 // Two at once are two sessions, each with its own process.
 func TestTwoSessionsOpenedAtOnceAreToldApart(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	a, b := r.ask("alpha", "one"), r.ask("alpha", "two")
 	eventually(t, "both are known", func() bool {
@@ -338,6 +344,7 @@ func TestTwoSessionsOpenedAtOnceAreToldApart(t *testing.T) {
 
 // Its process gone, by the supervisor or by anybody, it is ended and never brought back.
 func TestASessionHasEndedOnceItsProcessIsGone(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	s := r.open("alpha", "")
 	if err := syscall.Kill(s.PID, syscall.SIGKILL); err != nil {
@@ -359,6 +366,7 @@ func TestASessionHasEndedOnceItsProcessIsGone(t *testing.T) {
 
 // Archived in the app its process goes on: nestbox sees it and ends the process.
 func TestASessionArchivedInTheAppIsStopped(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	s, other := r.open("alpha", ""), opened.Session{}
 	other = r.open("alpha", "")
@@ -378,6 +386,7 @@ func TestASessionArchivedInTheAppIsStopped(t *testing.T) {
 
 // Either sign of an archived session alone does not end one.
 func TestOneSignOfAnArchivedSessionAloneEndsNone(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	s := r.open("alpha", "")
 	r.h.Advance(5 * time.Second)
@@ -394,6 +403,7 @@ func TestOneSignOfAnArchivedSessionAloneEndsNone(t *testing.T) {
 // Its folder removed, a session is stopped, also one that is just being opened; those
 // of other folders go on, and so does one that a person opened in the same folder.
 func TestTheSessionsOfARemovedFolderAreStopped(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha", "beta")
 	a, b := r.open("alpha", ""), r.open("beta", "")
 	mine := r.byHand("alpha")
@@ -448,6 +458,7 @@ func (r *room) byHand(folder string) int {
 // Another process that has a session's short id, as one that a person has gone on with
 // by hand, is never stopped, and neither is anything while it is there.
 func TestNothingIsStoppedWhereAnotherProcessHasTheID(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	s := r.open("alpha", "")
 	mine := r.byHand("alpha")
@@ -461,14 +472,17 @@ func TestNothingIsStoppedWhereAnotherProcessHasTheID(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.remove("alpha")
-	r.h.Advance(5 * time.Minute)
+	r.h.Advance(time.Minute)
 	if len(r.calls("stop")) != 0 || !alive(s.PID) || !alive(mine) {
 		t.Fatalf("claude stop %q", r.calls("stop"))
 	}
 	if err := os.Remove(of); err != nil {
 		t.Fatal(err)
 	}
-	r.pass("it has ended after all", func() bool { return len(r.ended) == 1 })
+	r.h.Advance(5 * time.Minute) // the next try is no later
+	if len(r.ended) != 1 || alive(s.PID) {
+		t.Errorf("it was not stopped after all: %+v", r.ended)
+	}
 	if !alive(mine) {
 		t.Error("the one that a person opened was stopped")
 	}
@@ -477,6 +491,7 @@ func TestNothingIsStoppedWhereAnotherProcessHasTheID(t *testing.T) {
 // A warden that is killed is followed by one that knows the sessions, whatever of an
 // opening was recorded by then.
 func TestTheNextWardenGoesOnWithTheSessions(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	s := r.open("alpha", "")
 	for _, c := range []struct {
@@ -526,6 +541,7 @@ func TestTheNextWardenGoesOnWithTheSessions(t *testing.T) {
 
 // A process that has a session's id since is not the session.
 func TestAProcessIDGivenAgainIsNotTheSession(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	s := r.open("alpha", "")
 	if err := r.c.Tx(func(tx *store.Tx) error {
@@ -545,6 +561,7 @@ func TestAProcessIDGivenAgainIsNotTheSession(t *testing.T) {
 // Without Claude Code's record of it a session is not known: whoever asked hears so,
 // and one whose record comes later is nestbox's all the same.
 func TestASessionWhoseRecordDoesNotComeInTimeIsNotKnown(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	config := r.h.Layout.ConfigDir
 	hidden := filepath.Join(config, "sessions")
@@ -589,6 +606,7 @@ func TestASessionWhoseRecordDoesNotComeInTimeIsNotKnown(t *testing.T) {
 
 // A command that fails opens nothing, and nothing stays of it.
 func TestACommandThatFailsOpensNoSession(t *testing.T) {
+	t.Parallel()
 	help, err := os.ReadFile(filepath.Join("..", "fakeclaude", "claude-help-2.1.358.txt"))
 	if err != nil {
 		t.Fatal(err)
@@ -614,6 +632,7 @@ func TestACommandThatFailsOpensNoSession(t *testing.T) {
 // whose id was only printed, one that is gone already and one that another process has
 // the id of are told apart as the warden does it.
 func TestEverySessionOnRecordIsStoppedWithoutAWarden(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	known, printed, taken := r.open("alpha", ""), r.open("alpha", ""), r.open("alpha", "")
 	mine := r.byHand("alpha")
@@ -679,6 +698,7 @@ func (r *room) wrapped(script string) {
 // A command that fails after it opened the session: who asked hears that there is none,
 // and the session is stopped with its folder all the same.
 func TestASessionWhoseCommandFailedIsStillNestboxs(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	r.wrapped(`"$claude" "$@"; case $1 in --bg) exit 1;; esac`)
 	a := r.ask("alpha", "")
@@ -693,6 +713,7 @@ func TestASessionWhoseCommandFailedIsStillNestboxs(t *testing.T) {
 // Where systemd holds nestbox, the command runs in a scope of its own, with what
 // systemd-run finds the user's systemd by.
 func TestTheCommandRunsOutsideTheUnitThatHoldsNestbox(t *testing.T) {
+	t.Parallel()
 	const unit = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/nestbox.service\n"
 	for _, c := range []struct {
 		name, cgroup string
@@ -725,6 +746,7 @@ func TestTheCommandRunsOutsideTheUnitThatHoldsNestbox(t *testing.T) {
 // After a warden was away for longer than a session has, its first hooks still wait
 // until the first look has said what became of the opening.
 func TestAnOpeningOfLongAgoIsLookedAtBeforeItIsGivenUp(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	s := r.open("alpha", "")
 	if err := r.c.Tx(func(tx *store.Tx) error {
@@ -749,6 +771,7 @@ func TestAnOpeningOfLongAgoIsLookedAtBeforeItIsGivenUp(t *testing.T) {
 
 // A stop that goes on at a start has the user's environment.
 func TestAStopAtAStartWaitsForTheEnvironment(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	s := r.open("alpha", "")
 	r.retired = []string{"alpha"}
@@ -762,6 +785,7 @@ func TestAStopAtAStartWaitsForTheEnvironment(t *testing.T) {
 // An uninstall gives a session that is just being opened its time, and one that has no
 // record yet stays on record and is named.
 func TestASessionThatIsBeingOpenedIsNotForgottenWithoutAWarden(t *testing.T) {
+	t.Parallel()
 	r := newRoom(t, fakeclaude.Control{}, "alpha")
 	s := r.open("alpha", "")
 	row := r.rows()[0]
