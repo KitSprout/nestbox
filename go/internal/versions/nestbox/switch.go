@@ -115,7 +115,7 @@ func (m *Part) switchChanged() {
 func (m *Part) switchEnded(j *switchlog.Journal) {
 	r, before := j.Result, m.st.LastSwitch
 	noted := before != nil && before.ID == j.ID
-	last := &items.Switch{ID: j.ID, From: j.From, To: j.To, Outcome: r.Outcome, Stage: r.Stage, Code: r.Code, At: r.At.Time, By: j.AskedBy}
+	last := &items.Switch{ID: j.ID, From: j.From, To: j.To, Outcome: r.Outcome, Stage: r.Stage, Code: r.Code, Detail: r.Detail, At: r.At.Time, By: j.AskedBy}
 	if r.Outcome == switchlog.OutcomeDone {
 		v := m.c.Version()
 		moved := j.To == v && j.From != v && j.From != "" && m.st.PreviousBin != j.From

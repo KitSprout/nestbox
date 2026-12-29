@@ -15,6 +15,7 @@ import (
 	"nestbox/internal/claudetext"
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
@@ -44,7 +45,7 @@ func (w *teller) Start(c core.Core) error {
 	w.c = c
 	c.On(core.OnNotify(core.NotifyClaudeRepaired, core.Observe, func(any) { w.repaired() }))
 	c.Contribute(core.SpecPart(func(_ string, d *core.SpecDraft) {
-		if _, known := core.Capability(c, w.waits, "keep_environment"); w.waits == "" || !known {
+		if _, known := records.Capability(c, w.waits, "keep_environment"); w.waits == "" || !known {
 			d.WaitFor("waiting_settings", "a text")
 			return
 		}
@@ -369,7 +370,7 @@ func TestAWriteThatFailsLosesNothing(t *testing.T) {
 }
 
 func (e *env) capability(v, name string) (claudecheck.Result, bool) {
-	f, known := core.Capability(e.w.c, v, name)
+	f, known := records.Capability(e.w.c, v, name)
 	return f.Result, known
 }
 
@@ -393,7 +394,7 @@ func TestTheOtherModulesAreToldWhatAVersionCanDo(t *testing.T) {
 			t.Errorf("%s: %q, known %v", v, got, known)
 		}
 	}
-	if f, known := core.Capability(e.w.c, newV, "permission_mode"); !known || len(f.Detail) != 6 {
+	if f, known := records.Capability(e.w.c, newV, "permission_mode"); !known || len(f.Detail) != 6 {
 		t.Errorf("the modes: %+v", f)
 	}
 	if got, known := e.capability("", "keep_environment"); got != claudecheck.Unknown || !known {

@@ -12,6 +12,7 @@ import (
 	"nestbox/internal/core"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/confirm"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/inbox/form"
@@ -61,7 +62,7 @@ func (m *Module) listOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	core.WithLogin(m.c, call, func() { m.list(call, a) })
+	records.WithLogin(m.c, call, func() { m.list(call, a) })
 }
 
 func (m *Module) list(call *core.Call, a ListArgs) {
@@ -138,7 +139,7 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 			return err
 		}
 		list = m.ofAccount(list)
-		addresses, titles = core.SessionNames(m.c, tx)
+		addresses, titles = records.SessionNames(m.c, tx)
 		decided, v, err = m.decisions(tx)
 		return err
 	})
@@ -256,7 +257,7 @@ func (m *Module) readOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	core.WithLogin(m.c, call, func() { m.readKnown(call, a) })
+	records.WithLogin(m.c, call, func() { m.readKnown(call, a) })
 }
 
 // readKnown reads the message once the account in use is known.
@@ -324,7 +325,7 @@ func (m *Module) withReplies(row Row) Row {
 // its status names.
 func (m *Module) named(row Row) Row {
 	var addresses, titles map[string]string
-	_ = m.c.Tx(func(tx *store.Tx) error { addresses, titles = core.SessionNames(m.c, tx); return nil })
+	_ = m.c.Tx(func(tx *store.Tx) error { addresses, titles = records.SessionNames(m.c, tx); return nil })
 	return row.WithNames(addresses, titles)
 }
 
@@ -351,7 +352,7 @@ func (m *Module) markOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	core.WithLogin(m.c, call, func() { m.mark(call, a) })
+	records.WithLogin(m.c, call, func() { m.mark(call, a) })
 }
 
 func (m *Module) mark(call *core.Call, a MarkArgs) {
@@ -401,7 +402,7 @@ func (m *Module) claimOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	core.WithLogin(m.c, call, func() { m.claim(call, a) })
+	records.WithLogin(m.c, call, func() { m.claim(call, a) })
 }
 
 func (m *Module) claim(call *core.Call, a IDArgs) {
@@ -423,7 +424,7 @@ func (m *Module) claim(call *core.Call, a IDArgs) {
 		case held != "" && held != session:
 			return refusedErr("Message %s is just being given to another session; look at it again in a minute.", r.ID), nil
 		case r.State == StateRead && r.Session != "":
-			addresses, _ := core.SessionNames(m.c, tx)
+			addresses, _ := records.SessionNames(m.c, tx)
 			return refusedErr("Message %s was already given to %s. To handle it here all the same, once the user says so: "+
 				"mark it unread, then claim it.", r.ID, Row{}.WithAddress(r.Session, addresses[r.Session]).SessionName(r.Session)), nil
 		case r.State == StateExpired || r.State == StateFailed:
@@ -445,7 +446,7 @@ func (m *Module) reassignOp(call *core.Call) {
 		call.FailErr(err)
 		return
 	}
-	core.WithLogin(m.c, call, func() { m.reassign(call, a) })
+	records.WithLogin(m.c, call, func() { m.reassign(call, a) })
 }
 
 func (m *Module) reassign(call *core.Call, a ReassignArgs) {

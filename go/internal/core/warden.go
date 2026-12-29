@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"nestbox/internal/api"
-	"nestbox/internal/claudecheck"
 	"nestbox/internal/clock"
 	"nestbox/internal/core/change"
 	"nestbox/internal/core/facts"
@@ -20,6 +19,7 @@ import (
 	"nestbox/internal/core/keeperlink"
 	"nestbox/internal/core/launchspec"
 	"nestbox/internal/core/opened"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/refusal"
 	"nestbox/internal/core/reportdoc"
 	"nestbox/internal/core/serverholder"
@@ -170,23 +170,11 @@ type Warden struct {
 	turnTeller     func(folder string) bool
 	settingChecks  []func(key, folder, was, now string) error
 	keepSink       KeepSink
-	sessionReader  func(tx *store.Tx) ([]SessionRecord, error)
-	folderReader   func(tx *store.Tx) (FolderRecords, error)
-	accountReader  func(tx *store.Tx) ([]AccountRead, error)
-	loginReader    func(answer func())
-	bootReader     func(answer func(starts string))
-	onlineReader   func() []string
+	readers        records.Readers // of what one module keeps and others need
 	extensions     installed.Extensions
 	reportParts    []reportdoc.Contributor
 	reportAccounts func() reportdoc.Accounts
 	tokenCounter   func(from, to time.Time) reportdoc.Count
-
-	deliveryReader   func(folder string) Delivery
-	talkReader       func(tx *store.Tx, folder string) ([]Talk, error)
-	lineTaker        func(folder, mode string) bool
-	modeReader       func(folder string) string
-	capabilityReader func(version, name string) (claudecheck.Finding, bool)
-	handReader       func(session string) (id string, service bool)
 
 	kinds  decl.ServiceKinds
 	holds  map[ipc.Service]map[holdKey]time.Time

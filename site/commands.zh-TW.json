@@ -708,8 +708,8 @@
     "to": "資料位置本身是連結，或其中的資料夾、資料庫或設定檔是通往資料位置以外的連結時，--purge 只刪除連結：連結所指位置的內容全部保留，包括 Nestbox 的資料，uninstall 會指出該位置。"
   },
   "uninstall/options/--purge": {
-    "en": "also delete the data location and the entry's working folder (a folder nestbox did not create stays, without what nestbox put in it)",
-    "to": "同時刪除資料位置與入口的工作資料夾（不是 Nestbox 建立的資料夾會保留，只移除 Nestbox 放進去的內容）"
+    "en": "also delete the data location and the entry's working folder (a folder nestbox did not create, or one given by --entry that holds something of yours, stays, without nestbox's CLAUDE.md)",
+    "to": "同時刪除資料位置與入口的工作資料夾（不是 Nestbox 建立的資料夾，或用 --entry 指定且其中有你的檔案的資料夾會保留，只移除 Nestbox 的 CLAUDE.md）"
   },
   "uninstall/examples/1": {
     "en": "Remove nestbox and keep its data.",
@@ -1208,20 +1208,36 @@
     "to": "列出最近 100 筆含有所有模型每週額度的紀錄。"
   },
   "version/about": {
-    "en": "This program's version.",
-    "to": "這個程式的版本。"
+    "en": "The versions of nestbox and Claude Code.",
+    "to": "Nestbox 與 Claude Code 的版本。"
   },
   "version/help": {
-    "en": "Print this program's version, and a switch to another version that is under way; as text also one that was the last and failed, with --json also whether this is the tests' own build.",
-    "to": "印出這個程式的版本，以及正在進行的版本切換；文字輸出也會顯示上一次失敗的切換，加上 --json 則顯示是否為測試專用的版本。"
+    "en": "Show the versions of nestbox and Claude Code: the one in use, a newer one that is available, the last check, a switch that is under way and how the last one went.",
+    "to": "顯示 Nestbox 與 Claude Code 的版本：使用中的版本、可用的較新版本、上次檢查、正在進行的切換，以及上一次切換的結果。"
+  },
+  "version/details/1": {
+    "en": "The first line is the version of the command itself. While nestbox does not run it is all there is, with the switch that the host's record names.",
+    "to": "第一行是這個指令本身的版本。Nestbox 沒有執行時只有這一行，以及這台主機紀錄中的切換。"
+  },
+  "version/details/2": {
+    "en": "With `--check` both programs are looked for on their release sites first, also with `update.claude` and `update.nestbox` set to off. It counts as a check, a failed one too; nothing is downloaded, and `nestbox update run` updates.",
+    "to": "加上 `--check` 會先到兩個程式的發布網站查詢，`update.claude` 與 `update.nestbox` 設為 off 時也一樣。這算是一次檢查，失敗也算；不會下載任何內容，要更新請執行 `nestbox update run`。"
+  },
+  "version/options/--check": {
+    "en": "look for new versions of both programs first; nothing is fetched or changed",
+    "to": "先查詢兩個程式的新版本；不會下載或變更任何內容"
+  },
+  "version/examples/3": {
+    "en": "Print them for a script.",
+    "to": "印出供腳本使用的版本。"
   },
   "version/examples/1": {
-    "en": "Print the version, as a bug report asks for it.",
-    "to": "印出版本，供回報問題時使用。"
+    "en": "See the versions, as a bug report asks for them.",
+    "to": "查看版本，供回報問題時使用。"
   },
   "version/examples/2": {
-    "en": "Print it for a script.",
-    "to": "印出供腳本使用的版本。"
+    "en": "Look for new versions first.",
+    "to": "先查詢新版本。"
   },
   "extensions/about": {
     "en": "Extensions: programs of their own that add commands to nestbox.",

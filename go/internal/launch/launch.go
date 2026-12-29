@@ -37,6 +37,7 @@ import (
 	"nestbox/internal/core/coredecl"
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/launchspec"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/statusdoc"
 	"nestbox/internal/core/whenidle"
 	"nestbox/internal/decl"
@@ -337,7 +338,7 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 	s := d.Settings
 	o := optionsOf(s, folder)
 	if o.noFirst && d.Exe != "" {
-		if _, known := core.Capability(m.c, d.ClaudeVersion, "keep_environment"); !known {
+		if _, known := records.Capability(m.c, d.ClaudeVersion, "keep_environment"); !known {
 			// It is a matter of some tenths of a second. Nothing is wrong with the
 			// Claude Code: what the settings ask of it cannot be settled yet.
 			d.WaitFor(launchspec.WaitsForSettings, "it is not known yet whether this Claude Code version can start without a session")
@@ -349,7 +350,7 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 		// the service with a session.
 		o.noFirst = len(claudecheck.Lacking([]claudecheck.Need{{Capability: "keep_environment"},
 			{Capability: "start_options", Item: claudecli.NoFirstSession}}, func(name string) claudecheck.Finding {
-			f, _ := core.Capability(m.c, d.ClaudeVersion, name)
+			f, _ := records.Capability(m.c, d.ClaudeVersion, name)
 			return f
 		})) == 0
 	}
@@ -377,7 +378,7 @@ func (m *Module) specPart(folder string, d *core.SpecDraft) {
 func (m *Module) serviceFile(s *settings.Set, folder, dir string, o options) (serviceEnv, []byte) {
 	env := buildServiceEnv(m.inherited(s, roleOf(folder)))
 	below := ""
-	if core.DeliveryOf(m.c, folder).Below { // by the settings in force, as letsIn
+	if records.DeliveryOf(m.c, folder).Below { // by the settings in force, as letsIn
 		below = m.c.Layout().NestboxExe(m.c.Version())
 	}
 	return env, buildServiceFile(fileInput{lay: m.c.Layout(), tools: m.tools, block: env.Block,

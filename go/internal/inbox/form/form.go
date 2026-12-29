@@ -162,7 +162,7 @@ type Status struct {
 	Notices       []string `json:"-"`
 	TargetRemoved bool     `json:"target_removed,omitempty" doc:"whether its folder has left the list"`
 	// Remote is the progress of a message to a person; nil for any other.
-	Remote *Remote `json:"remote" doc:"for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, read, done, answered or failed), at and note; null for any other"`
+	Remote *Remote `json:"remote" doc:"for a message to a person, how far it has come as the inbox extension that carries it last said: state (held, delivered, unclaimed, read, done, answered or failed), at and note; null for any other"`
 	Steps  []Step  `json:"history,omitempty" doc:"what happened to it, the earliest first"`
 }
 

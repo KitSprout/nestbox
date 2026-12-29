@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/core"
 	"nestbox/internal/core/facts"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/services"
 	"nestbox/internal/coretest"
 	"nestbox/internal/coretest/extdir"
@@ -45,8 +46,8 @@ func (w *world) Start(c core.Core) error {
 	if w.plugin != "" {
 		w.environ()
 	}
-	c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
-		return core.FolderRecords{Known: []core.KnownFolder{{Short: "docs", Path: "/x/docs"}}}, nil
+	c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
+		return records.FolderRecords{Known: []records.KnownFolder{{Short: "docs", Path: "/x/docs"}}}, nil
 	}))
 	c.Contribute(core.SpecPart(func(folder string, d *core.SpecDraft) {
 		if folder != "docs" { // which has no launch spec

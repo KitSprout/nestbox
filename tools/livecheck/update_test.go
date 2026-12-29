@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -156,6 +157,9 @@ func (u *updateFake) run(w *world, c Cmd) Result {
 		doc := map[string]any{"version": version, "schema": 1, "switching_to": "", "switching_done_at": ""}
 		if version == u.oldV && u.auto > 0 && c.Args[0] == w.l.p.Bin {
 			doc["switching_to"] = u.newV
+		}
+		if version == u.newV { // which answers in the form after that of 0.4
+			doc = map[string]any{"version": version, "schema": 2, "nestbox": map[string]any{"switch": nil, "folders_on_other_version": []any{}}}
 		}
 		return asJSON(w.t, doc)
 	}
@@ -474,6 +478,19 @@ func TestNewer(t *testing.T) {
 	}{{"0.5.0", "0.4.0", true}, {"0.10.0", "0.9.9", true}, {"0.4.0", "0.4.0", false}, {"0.4.9", "0.5.0", false}, {"1.0.0", "0.9.0", true}} {
 		if newer(c.a, c.b) != c.want {
 			t.Errorf("newer(%s, %s) is not %v", c.a, c.b, c.want)
+		}
+	}
+}
+
+func TestVersionIsReadFromTheFormOfBeforeAndTheOneAfter(t *testing.T) {
+	for text, want := range map[string]versionDoc{
+		`{"version":"0.4.1","switching_to":"0.5.0","other_version_in":["web"]}`:                                                   {"0.4.1", "0.5.0", []string{"web"}},
+		`{"version":"0.5.0","nestbox":{"switch":{"to":"0.5.1"},"folders_on_other_version":[{"folder":"web","version":"0.4.1"}]}}`: {"0.5.0", "0.5.1", []string{"web"}},
+		`{"version":"0.5.0","nestbox":null}`: {"0.5.0", "", nil},
+	} {
+		var got versionDoc
+		if err := json.Unmarshal([]byte(text), &got); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, %v", text, got, err)
 		}
 	}
 }

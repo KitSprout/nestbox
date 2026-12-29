@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"nestbox/internal/api"
 	"os"
 	"path/filepath"
 	"slices"
@@ -490,4 +491,26 @@ func TestEveryStoredOutcomeIsReadAsAWordOfOneSet(t *testing.T) {
 		}
 	}
 	h.Settle()
+}
+
+// With check the answer comes once both looks have ended, whichever takes longer.
+func TestTheVersionQueryWaitsForBothLooks(t *testing.T) {
+	t.Parallel()
+	site := fakerelease.NewClaude(t)
+	site.SetChannel("latest", triedV)
+	m := New(Options{Nestbox: []nestbox.Option{nestbox.WithoutKeys()}, Claude: []claude.Option{
+		claude.WithDist(func(c core.Core) (download.Dist, error) {
+			return download.New(site.Config(t, c.Layout(), platform, c.Clock(), c.Log()))
+		})}})
+	h := coretest.New(t, coretest.Options{Version: "0.5.0", Reader: store.Form, Before: func(lay layout.Layout) {
+		formerData(t, lay, `INSERT INTO claudever_state (id, active, last_check_at, last_outcome) VALUES (1, '`+usedV+`', `+fmt.Sprint(coretest.Start.UnixMilli())+`, 'up_to_date')`,
+			`INSERT INTO claudever_versions (version, state) VALUES ('`+usedV+`', 'active')`)
+		convert(t, lay)
+	}}, m)
+	h.Settle()
+	var v api.VersionForm
+	h.Decode(h.Call(coretest.Terminal(), true, OpVersion, VersionArgs{Check: true}), &v)
+	if v.ClaudeCode == nil || v.ClaudeCode.Outcome != api.OutcomeNewVersion || v.ClaudeCode.Available != triedV || site.Hits("/latest") != 1 {
+		t.Errorf("%+v, asked %d times", v.ClaudeCode, site.Hits("/latest"))
+	}
 }

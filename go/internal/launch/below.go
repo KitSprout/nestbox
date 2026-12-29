@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 )
 
@@ -24,7 +24,7 @@ func (m *Module) belowSays(key, _ string) string {
 	}
 	var wait []string
 	for _, f := range m.c.Facts().Folders() {
-		if st := m.files[f]; core.DeliveryOf(m.c, f).Below && st != nil && st.current != nil && !bytes.Contains(st.current, []byte(`"`+decl.HookMessageDisplay+`"`)) {
+		if st := m.files[f]; records.DeliveryOf(m.c, f).Below && st != nil && st.current != nil && !bytes.Contains(st.current, []byte(`"`+decl.HookMessageDisplay+`"`)) {
 			wait = append(wait, f)
 		}
 	}

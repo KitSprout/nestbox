@@ -10,6 +10,7 @@ import (
 	"nestbox/internal/ccsettings"
 	"nestbox/internal/changes/values"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/decl"
 	"nestbox/internal/ipc"
 	"nestbox/internal/settings"
@@ -90,7 +91,7 @@ var notInMenu = []string{"folder.short", "folder.path", "folder.state", "folder.
 // request.
 func (rd *Reader) Menu(call *core.Call) {
 	call.Later()
-	core.WithBoot(rd.c, func(starts string) { rd.replyMenu(call, starts) })
+	records.WithBoot(rd.c, func(starts string) { rd.replyMenu(call, starts) })
 }
 
 func (rd *Reader) replyMenu(call *core.Call, starts string) {
@@ -148,7 +149,7 @@ func (rd *Reader) replyMenu(call *core.Call, starts string) {
 func (rd *Reader) byHand(s MenuSetting) MenuSetting {
 	s.Form, s.Choices = string(settings.FormSwitch), []string{values.ByHandOff, values.ByHandOn}
 	s.Value, s.From = values.ByHandOff, fromDefault
-	switch h, err := ccsettings.ReadHandPlugin(rd.c.Layout().UserSettings()); {
+	switch h, err := ccsettings.ReadHandPlugin(rd.c.Layout().UserSettings(), rd.c.Layout().PluginMarket()); {
 	case err != nil:
 		s.Value, s.From, s.Fixed = "", levelWords([]string{ccsettings.User.String()}), sentenceOf(err)
 	case h.On():

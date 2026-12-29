@@ -117,13 +117,3 @@ func PersonAddress(name, folder string) string {
 	}
 	return PersonPrefix + name + "/" + folder
 }
-
-// PersonOf reads person:<name>[/<folder>]; ok is false for any other form.
-func PersonOf(address string) (name, folder string, ok bool) {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(address), PersonPrefix)
-	if !ok {
-		return "", "", false
-	}
-	name, folder, _ = strings.Cut(rest, "/")
-	return name, folder, true
-}

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/store"
 )
 
@@ -94,8 +94,8 @@ func deleteRunsBefore(tx *store.Tx, before time.Time) error {
 }
 
 // sessionRow is a session as its record holds it.
-type sessionRow = core.SessionRecord
+type sessionRow = records.SessionRecord
 
 // readSessions reads the sessions' records through the reader the
 // module that keeps them contributes.
-func (m *Module) readSessions(tx *store.Tx) ([]sessionRow, error) { return core.Sessions(m.c, tx) }
+func (m *Module) readSessions(tx *store.Tx) ([]sessionRow, error) { return records.Sessions(m.c, tx) }

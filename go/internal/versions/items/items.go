@@ -113,12 +113,15 @@ type Waiting struct {
 
 // Switch is the last switch of a kind, once it has ended.
 type Switch struct {
-	ID      string           `json:"id,omitempty"` // as its journal names it
+	// ID is that of the last journal whose end was taken note of; an update without a
+	// journal keeps it, so that the end is not told once more.
+	ID      string           `json:"id,omitempty"`
 	From    string           `json:"from,omitempty"`
 	To      string           `json:"to"`
 	Outcome string           `json:"outcome"` // as a journal's result has it
 	Stage   string           `json:"stage,omitempty"`
 	Code    string           `json:"code,omitempty"`
+	Detail  string           `json:"detail,omitempty"`
 	At      time.Time        `json:"at"`
 	By      *switchlog.Asker `json:"by,omitempty"` // nil: it came by itself
 }

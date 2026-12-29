@@ -229,6 +229,9 @@ type Config struct {
 	// the host; empty: the one this process runs as. LingerDir is where
 	// systemd keeps who has it; empty: /var/lib/systemd/linger.
 	User, LingerDir string
+	// SystemdDir is the folder that is there where systemd started the host;
+	// empty: /run/systemd/system.
+	SystemdDir string
 	// Starter starts nestbox with the host in the place of nestbox's own files; nil:
 	// nobody does. Tests give a stand-in.
 	Starter Starter
@@ -332,6 +335,9 @@ func New(cfg Config) (*Manager, error) {
 	if cfg.LingerDir == "" {
 		cfg.LingerDir = "/var/lib/systemd/linger"
 	}
+	if cfg.SystemdDir == "" {
+		cfg.SystemdDir = "/run/systemd/system"
+	}
 	cfg.names = namesFor(cfg)
 	m := &Manager{cfg: cfg, names: cfg.names}
 	switch cfg.Env {
@@ -364,6 +370,16 @@ func (m *Manager) Stop(ctx context.Context) error { return m.b.stop(ctx) }
 
 // Start loads the system service by the definition that is there.
 func (m *Manager) Start(ctx context.Context) error { return m.b.start(ctx) }
+
+// Reachable is why the system service manager of this host does not answer the user,
+// nil where it does or where nestbox does not run by it: the user's systemd is not
+// there for a shell without a login session.
+func (m *Manager) Reachable(ctx context.Context) error {
+	if s, ok := m.b.(*systemd); ok {
+		return s.reachable(ctx)
+	}
+	return nil
+}
 
 // Supervised says that a package's own supervisor starts nestbox after the
 // package ran install, so that install does not start it where it did not run.

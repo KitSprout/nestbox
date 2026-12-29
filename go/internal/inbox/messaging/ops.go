@@ -11,6 +11,7 @@ import (
 
 	"nestbox/internal/api"
 	"nestbox/internal/core"
+	"nestbox/internal/core/records"
 	"nestbox/internal/extension"
 	"nestbox/internal/manifest"
 	"nestbox/internal/textfmt"
@@ -56,7 +57,7 @@ type Sent struct {
 // Remote is how far a message to a person has come, as the inbox extension
 // that carries it last said.
 type Remote struct {
-	State string    `json:"state" doc:"held, delivered, read, done, answered or failed"`
+	State string    `json:"state" doc:"held, delivered, unclaimed, read, done, answered or failed"`
 	At    time.Time `json:"at" doc:"when the extension said so"`
 	Note  string    `json:"note,omitempty" doc:"what it said with it"`
 }
@@ -292,17 +293,17 @@ func (s *Service) sendOp(call *core.Call) {
 		return
 	}
 	if !slices.ContainsFunc(a.Targets(), throughExtension) {
-		core.WithLogin(s.c, call, func() { s.send(call, a) })
+		records.WithLogin(s.c, call, func() { s.send(call, a) })
 		return
 	}
 	call.Later()
-	core.Extensions(s.c).Fresh("", func() { core.WithLogin(s.c, call, func() { s.send(call, a) }) })
+	core.Extensions(s.c).Fresh("", func() { records.WithLogin(s.c, call, func() { s.send(call, a) }) })
 }
 
 // throughExtension says whether what a message is written to is an extension's.
 func throughExtension(to string) bool {
-	to = strings.TrimSpace(to)
-	return strings.HasPrefix(to, extension.AddressPrefix) || strings.HasPrefix(to, manifest.PersonPrefix)
+	_, ok := manifest.TargetOf(to) // extension:<name> has that form too
+	return ok
 }
 
 func (s *Service) send(call *core.Call, a SendArgs) {
@@ -462,7 +463,7 @@ func (s *Service) reply(call *core.Call) {
 	if !ok {
 		return
 	}
-	core.WithLogin(s.c, call, func() { s.replyTo(call, a, from) })
+	records.WithLogin(s.c, call, func() { s.replyTo(call, a, from) })
 }
 
 func (s *Service) replyTo(call *core.Call, a ReplyArgs, from Sender) {
@@ -507,7 +508,7 @@ func (s *Service) sentStatus(call *core.Call) {
 	if !ok {
 		return
 	}
-	core.WithLogin(s.c, call, func() { s.status(call, a, from) })
+	records.WithLogin(s.c, call, func() { s.status(call, a, from) })
 }
 
 // status answers sentStatus once the account in use is known.

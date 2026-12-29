@@ -13,6 +13,7 @@ import (
 	"nestbox/internal/api"
 	"nestbox/internal/core"
 	"nestbox/internal/core/coredecl"
+	"nestbox/internal/core/records"
 	"nestbox/internal/core/socket"
 	"nestbox/internal/coretest"
 	"nestbox/internal/decl"
@@ -83,8 +84,8 @@ func TestAToolCallOfASessionOpenedByHandIsPlacedByTheFolderItsProcessRunsIn(t *t
 				}
 				return session, session == "cse_7"
 			}))
-			c.Contribute(core.FolderReader(func(*store.Tx) (core.FolderRecords, error) {
-				return core.FolderRecords{Known: []core.KnownFolder{{Short: "web", Path: listed}, {Short: "docs", Path: filepath.Join(web, "deep", "docs")},
+			c.Contribute(core.FolderReader(func(*store.Tx) (records.FolderRecords, error) {
+				return records.FolderRecords{Known: []records.KnownFolder{{Short: "web", Path: listed}, {Short: "docs", Path: filepath.Join(web, "deep", "docs")},
 					{Short: "gone", Path: root}, {Short: core.EntryFolder, Path: filepath.Join(root, "entry")}}}, nil
 			}))
 			c.Handle("status_look", func(call *core.Call) { seen = call.Caller; call.Reply(struct{}{}) })
