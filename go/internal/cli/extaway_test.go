@@ -11,6 +11,7 @@ import (
 	"nestbox/internal/cli/console"
 	"nestbox/internal/clocktest"
 	"nestbox/internal/coretest"
+	"nestbox/internal/decl"
 	"nestbox/internal/extension"
 	"nestbox/internal/switchlog"
 )
@@ -59,9 +60,12 @@ func TestWithoutTheWardenAnExtensionsCommandsSayWhyAndTheHelpGoesOn(t *testing.T
 			}
 		}
 	}
-	// What is nestbox's own is told apart without asking.
-	if code, _, errOut := runDemo(without(wardenDown("")), "extensions", "nope"); code != api.ExitUsage {
-		t.Errorf("a command of its own: exit %d %s", code, errOut)
+	// What is nestbox's own is told apart without asking, a word that only heads commands too.
+	env.Decls[0].Command(decl.Command{Name: "autostart on", Synopsis: "nestbox autostart on", Kind: decl.CommandAction})
+	for _, args := range [][]string{{"extensions", "nope"}, {"autostart"}, {"autostart", "nope"}, {"help", "autostart", "nope"}} {
+		if code, _, errOut := runDemo(without(wardenDown("")), args...); code != api.ExitUsage || strings.Contains(errOut, "warden") {
+			t.Errorf("%q: exit %d %s", args, code, errOut)
+		}
 	}
 }
 
