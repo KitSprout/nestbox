@@ -1,0 +1,1310 @@
+{
+ "settings": {
+  "backup.destination": {
+   "scope": "host",
+   "default": "\"\""
+  },
+  "backup.keep_age": {
+   "scope": "host",
+   "default": "\"90d\""
+  },
+  "backup.keep_count": {
+   "scope": "host",
+   "default": "14"
+  },
+  "backup.schedule": {
+   "scope": "host",
+   "default": "\"03:30\""
+  },
+  "blacklist.flags": {
+   "scope": "host",
+   "default": "[]"
+  },
+  "blacklist.settings": {
+   "scope": "host",
+   "default": "[]"
+  },
+  "blocked.max_entry_kb": {
+   "scope": "host",
+   "default": "64",
+   "off": true
+  },
+  "blocked.retention": {
+   "scope": "host",
+   "default": "\"30d\"",
+   "off": true
+  },
+  "blocked.total_mb": {
+   "scope": "host",
+   "default": "100",
+   "off": true
+  },
+  "changes.expiry": {
+   "scope": "host",
+   "default": "\"1d\""
+  },
+  "claude.remote_control": {
+   "scope": "host",
+   "default": "true"
+  },
+  "defaults.capacity": {
+   "scope": "host",
+   "default": "unset"
+  },
+  "defaults.messaging.scope": {
+   "scope": "host",
+   "default": "\"host\""
+  },
+  "defaults.messaging.scope_pairs": {
+   "scope": "host",
+   "default": "[]"
+  },
+  "defaults.spawn": {
+   "scope": "host",
+   "default": "unset"
+  },
+  "defaults.subscribe": {
+   "scope": "host",
+   "default": "[]"
+  },
+  "entry.capacity": {
+   "scope": "entry",
+   "default": "[defaults]"
+  },
+  "entry.create_session": {
+   "scope": "entry",
+   "default": "false"
+  },
+  "entry.extra_flags": {
+   "scope": "entry",
+   "default": "[]"
+  },
+  "entry.peer_messages": {
+   "scope": "entry",
+   "default": "\"request\""
+  },
+  "entry.permission_mode": {
+   "scope": "entry",
+   "default": "unset"
+  },
+  "entry.sender_only": {
+   "scope": "entry",
+   "default": "false"
+  },
+  "entry.spawn": {
+   "scope": "entry",
+   "default": "[defaults]"
+  },
+  "entry.subscribe": {
+   "scope": "entry",
+   "default": "[defaults]"
+  },
+  "env.exclude": {
+   "scope": "host",
+   "default": "[]"
+  },
+  "folder.backup.exclude": {
+   "scope": "folder",
+   "default": "false"
+  },
+  "folder.capacity": {
+   "scope": "folder",
+   "default": "[defaults]"
+  },
+  "folder.config_dir": {
+   "scope": "folder",
+   "default": "unset",
+   "no_effect": true
+  },
+  "folder.create_session": {
+   "scope": "folder",
+   "default": "false"
+  },
+  "folder.expires": {
+   "scope": "folder",
+   "default": "unset"
+  },
+  "folder.messaging.scope": {
+   "scope": "folder",
+   "default": "[defaults]"
+  },
+  "folder.messaging.scope_pairs": {
+   "scope": "folder",
+   "default": "[defaults]"
+  },
+  "folder.path": {
+   "scope": "folder",
+   "default": "required"
+  },
+  "folder.peer_messages": {
+   "scope": "folder",
+   "default": "\"request\""
+  },
+  "folder.permission_mode": {
+   "scope": "folder",
+   "default": "unset"
+  },
+  "folder.service.extra_flags": {
+   "scope": "folder",
+   "default": "[]"
+  },
+  "folder.short": {
+   "scope": "folder",
+   "default": "required"
+  },
+  "folder.spawn": {
+   "scope": "folder",
+   "default": "[defaults]"
+  },
+  "folder.state": {
+   "scope": "folder",
+   "default": "\"enabled\""
+  },
+  "folder.subscribe": {
+   "scope": "folder",
+   "default": "[defaults]"
+  },
+  "folders.add_wait": {
+   "scope": "host",
+   "default": "\"3m\""
+  },
+  "folders.history": {
+   "scope": "host",
+   "default": "true"
+  },
+  "folders.history_retention": {
+   "scope": "host",
+   "default": "\"90d\"",
+   "off": true
+  },
+  "folders.missing_check": {
+   "scope": "host",
+   "default": "\"1m\""
+  },
+  "host_name": {
+   "scope": "host",
+   "default": "the hostname"
+  },
+  "inbox.capacity": {
+   "scope": "host",
+   "default": "10000"
+  },
+  "inbox.claim_warn_after": {
+   "scope": "host",
+   "default": "\"1d\""
+  },
+  "inbox.finished_retention": {
+   "scope": "host",
+   "default": "\"30d\""
+  },
+  "inbox.unread_warn_after": {
+   "scope": "host",
+   "default": "\"1d\""
+  },
+  "inbox.waiting_notice_after": {
+   "scope": "host",
+   "default": "\"off\"",
+   "off": true
+  },
+  "limits.disk_free_pct": {
+   "scope": "host",
+   "default": "10",
+   "off": true
+  },
+  "limits.log_file_mb": {
+   "scope": "host",
+   "default": "10",
+   "off": true
+  },
+  "limits.log_retention": {
+   "scope": "host",
+   "default": "\"30d\"",
+   "off": true
+  },
+  "limits.log_total_mb": {
+   "scope": "host",
+   "default": "500",
+   "off": true
+  },
+  "limits.log_total_partition_pct": {
+   "scope": "host",
+   "default": "20",
+   "off": true
+  },
+  "limits.memory_free_pct": {
+   "scope": "host",
+   "default": "10",
+   "off": true
+  },
+  "limits.memory_free_window": {
+   "scope": "host",
+   "default": "\"5m\"",
+   "off": true
+  },
+  "log.debug": {
+   "scope": "host",
+   "default": "[]"
+  },
+  "login.remind_days": {
+   "scope": "host",
+   "default": "[7, 3, 1]"
+  },
+  "messaging.max_body_kb": {
+   "scope": "host",
+   "default": "64",
+   "off": true
+  },
+  "messaging.rate_per_minute": {
+   "scope": "host",
+   "default": "60",
+   "off": true
+  },
+  "online.down_event_after": {
+   "scope": "host",
+   "default": "\"15m\""
+  },
+  "online.probe_interval": {
+   "scope": "host",
+   "default": "\"1m\""
+  },
+  "online.recovery_grace": {
+   "scope": "host",
+   "default": "\"1m\""
+  },
+  "online.restart_after": {
+   "scope": "host",
+   "default": "\"3m\""
+  },
+  "protect.files": {
+   "scope": "host",
+   "default": "true"
+  },
+  "report.tokens": {
+   "scope": "host",
+   "default": "true"
+  },
+  "rules.default_handler.untargeted": {
+   "scope": "rules",
+   "default": "\"\""
+  },
+  "rules.dispatch": {
+   "scope": "rules",
+   "default": "unset"
+  },
+  "rules.schedule": {
+   "scope": "rules",
+   "default": "[]",
+   "no_effect": true
+  },
+  "rules.schema": {
+   "scope": "rules",
+   "default": "1"
+  },
+  "runs.max_cost_usd": {
+   "scope": "host",
+   "default": "1.0",
+   "no_effect": true
+  },
+  "runs.per_folder": {
+   "scope": "host",
+   "default": "1",
+   "no_effect": true
+  },
+  "runs.timeout": {
+   "scope": "host",
+   "default": "\"10m\"",
+   "no_effect": true
+  },
+  "sessions.history": {
+   "scope": "host",
+   "default": "true"
+  },
+  "sessions.history_interval": {
+   "scope": "host",
+   "default": "\"10m\""
+  },
+  "sessions.history_retention": {
+   "scope": "host",
+   "default": "\"90d\"",
+   "off": true
+  },
+  "sessions.turn_timeout": {
+   "scope": "host",
+   "default": "\"6h\""
+  },
+  "system_service.restore": {
+   "scope": "host",
+   "default": "true"
+  },
+  "update.check_failed_after": {
+   "scope": "host",
+   "default": "\"7d\""
+  },
+  "update.check_interval": {
+   "scope": "host",
+   "default": "\"1d\""
+  },
+  "update.claude": {
+   "scope": "host",
+   "default": "\"auto\""
+  },
+  "update.nestbox": {
+   "scope": "host",
+   "default": "\"auto\""
+  },
+  "update.restart": {
+   "scope": "host",
+   "default": "\"idle\""
+  },
+  "update.switch_delayed_after": {
+   "scope": "host",
+   "default": "\"7d\""
+  },
+  "update.trial": {
+   "scope": "host",
+   "default": "\"10m\""
+  },
+  "usage.interval": {
+   "scope": "host",
+   "default": "\"10m\""
+  },
+  "usage.record": {
+   "scope": "host",
+   "default": "true"
+  },
+  "usage.retention": {
+   "scope": "host",
+   "default": "\"90d\"",
+   "off": true
+  },
+  "usage.session_reads_per_hour": {
+   "scope": "host",
+   "default": "\"off\"",
+   "off": true
+  }
+ },
+ "answers": {
+  "api send": {
+   "schema": 1,
+   "fields": {
+    "delivery": "text",
+    "duplicate": "true or false, may be absent",
+    "id": "text",
+    "next": "object or null",
+    "next.at": "time, may be absent",
+    "next.what": "text",
+    "schema": "number"
+   }
+  },
+  "backup": {
+   "schema": 1,
+   "fields": {
+    "destination": "text",
+    "keep_age": "text",
+    "keep_count": "number",
+    "last": "object, may be absent",
+    "last.at": "time",
+    "last.bytes": "number",
+    "last.copied": "number",
+    "last.destination": "text",
+    "last.files": "number",
+    "last.manifest_sha256": "text, may be absent",
+    "last.message": "text, may be absent",
+    "last.result": "text",
+    "last.run_dir": "text, may be absent",
+    "last.trigger": "text",
+    "next_at": "time, may be absent",
+    "running": "true or false",
+    "schedule": "text",
+    "schema": "number"
+   }
+  },
+  "blocked": {
+   "schema": 1,
+   "fields": {
+    "entries": "list",
+    "entries[].content_truncated": "true or false",
+    "entries[].from": "text",
+    "entries[].id": "text",
+    "entries[].kind": "text",
+    "entries[].reason": "text",
+    "entries[].size": "number",
+    "entries[].time": "time",
+    "entries[].to": "text",
+    "host": "text",
+    "schema": "number",
+    "total": "number",
+    "truncated": "true or false"
+   }
+  },
+  "changes": {
+   "schema": 1,
+   "fields": {
+    "changes": "list",
+    "changes[].applied_at": "time, may be absent",
+    "changes[].asked_by": "text",
+    "changes[].confirmed_by": "text, may be absent",
+    "changes[].confirmed_by_address": "text, may be absent",
+    "changes[].created_at": "time",
+    "changes[].decided_at": "time, may be absent",
+    "changes[].description": "text",
+    "changes[].expires_at": "time, may be absent",
+    "changes[].folder": "text, may be absent",
+    "changes[].id": "text",
+    "changes[].kind": "text",
+    "changes[].new": "text, may be absent",
+    "changes[].old": "text, may be absent",
+    "changes[].reason": "text, may be absent",
+    "changes[].revert_of": "text, may be absent",
+    "changes[].reverted_by": "text, may be absent",
+    "changes[].source": "text",
+    "changes[].state": "text",
+    "changes[].target": "text",
+    "changes[].what": "text",
+    "schema": "number",
+    "total": "number",
+    "truncated": "true or false"
+   }
+  },
+  "changes show": {
+   "schema": 1,
+   "fields": {
+    "applied_at": "time, may be absent",
+    "asked_by": "text",
+    "confirmed_by": "text, may be absent",
+    "confirmed_by_address": "text, may be absent",
+    "created_at": "time",
+    "decided_at": "time, may be absent",
+    "description": "text",
+    "expires_at": "time, may be absent",
+    "folder": "text, may be absent",
+    "id": "text",
+    "kind": "text",
+    "new": "text, may be absent",
+    "old": "text, may be absent",
+    "reason": "text, may be absent",
+    "revert_of": "text, may be absent",
+    "reverted_by": "text, may be absent",
+    "schema": "number",
+    "source": "text",
+    "state": "text",
+    "target": "text",
+    "what": "text"
+   }
+  },
+  "events": {
+   "schema": 1,
+   "fields": {
+    "events": "list",
+    "events[].brief": "text",
+    "events[].code": "text",
+    "events[].ended_at": "time or null",
+    "events[].folder": "text",
+    "events[].host": "text",
+    "events[].id": "text",
+    "events[].kind": "text",
+    "events[].known": "true or false",
+    "events[].marked_by": "text",
+    "events[].marked_by_address": "text, may be absent",
+    "events[].needs_user": "true or false",
+    "events[].started_at": "time",
+    "events[].state": "text",
+    "events[].text": "text",
+    "events[].todo": "text",
+    "events[].updated_at": "time",
+    "events[].what": "text",
+    "schema": "number",
+    "total": "number",
+    "truncated": "true or false"
+   }
+  },
+  "extensions": {
+   "schema": 1,
+   "fields": {
+    "extensions": "list",
+    "extensions[].commands": "list",
+    "extensions[].commands[].args": "list",
+    "extensions[].commands[].args[].brief": "text",
+    "extensions[].commands[].args[].choices": "list of text, may be absent",
+    "extensions[].commands[].args[].many": "true or false",
+    "extensions[].commands[].args[].name": "text",
+    "extensions[].commands[].args[].optional": "true or false",
+    "extensions[].commands[].args[].type": "text",
+    "extensions[].commands[].brief": "text",
+    "extensions[].commands[].disabled": "text",
+    "extensions[].commands[].flags": "list",
+    "extensions[].commands[].flags[].brief": "text",
+    "extensions[].commands[].flags[].choices": "list of text, may be absent",
+    "extensions[].commands[].flags[].name": "text",
+    "extensions[].commands[].flags[].type": "text",
+    "extensions[].commands[].help": "text",
+    "extensions[].commands[].kind": "text",
+    "extensions[].commands[].name": "text",
+    "extensions[].commands[].output": "object or null",
+    "extensions[].commands[].output.columns": "list",
+    "extensions[].commands[].output.columns[].as": "text",
+    "extensions[].commands[].output.columns[].field": "text",
+    "extensions[].commands[].output.columns[].head": "text",
+    "extensions[].commands[].output.format": "text",
+    "extensions[].commands[].sessions": "object or null",
+    "extensions[].commands[].sessions.all": "true or false",
+    "extensions[].commands[].sessions.by_hand": "true or false",
+    "extensions[].commands[].sessions.folders": "list of text",
+    "extensions[].description": "text",
+    "extensions[].docs": "text",
+    "extensions[].in_place": "true or false",
+    "extensions[].messages": "object or null",
+    "extensions[].messages.folders": "list of text",
+    "extensions[].messages.from": "object or null",
+    "extensions[].messages.from.all": "true or false",
+    "extensions[].messages.from.folders": "list of text",
+    "extensions[].messages.handling": "text",
+    "extensions[].messages.send": "text",
+    "extensions[].messages.task": "text",
+    "extensions[].name": "text",
+    "extensions[].reason": "text",
+    "extensions[].report": "object or null",
+    "extensions[].report.every": "text",
+    "extensions[].report.next_at": "time or null",
+    "extensions[].report.on": "true or false",
+    "extensions[].report.reason": "text",
+    "extensions[].report.taken_at": "time or null",
+    "extensions[].settings": "list",
+    "extensions[].settings[].key": "text",
+    "extensions[].settings[].set": "true or false, may be absent",
+    "extensions[].settings[].value": "text or null",
+    "extensions[].source": "text",
+    "extensions[].state": "text",
+    "extensions[].version": "text",
+    "schema": "number"
+   }
+  },
+  "extensions available": {
+   "schema": 1,
+   "fields": {
+    "extensions": "list",
+    "extensions[].description": "text",
+    "extensions[].homepage": "text",
+    "extensions[].name": "text",
+    "extensions[].repository": "text",
+    "schema": "number"
+   }
+  },
+  "folders": {
+   "schema": 1,
+   "fields": {
+    "folders": "list",
+    "folders[].expires": "object or null",
+    "folders[].expires.action": "text",
+    "folders[].expires.at": "time",
+    "folders[].path": "text",
+    "folders[].short": "text",
+    "folders[].state": "text",
+    "folders[].subscribe": "list of any",
+    "host": "text",
+    "schema": "number"
+   }
+  },
+  "folders history": {
+   "schema": 1,
+   "fields": {
+    "days": "list",
+    "days[].day": "text",
+    "days[].folder": "text",
+    "days[].offline_seconds": "number",
+    "days[].restarts": "number",
+    "days[].unobserved_seconds": "number",
+    "days[].unplanned_restarts": "number",
+    "days[].versions": "list of text",
+    "host": "text",
+    "recording": "object",
+    "recording.on": "true or false",
+    "recording.retention": "text",
+    "schema": "number",
+    "total": "number",
+    "truncated": "true or false"
+   }
+  },
+  "folders states": {
+   "schema": 1,
+   "fields": {
+    "host": "text",
+    "recording": "object",
+    "recording.on": "true or false",
+    "recording.retention": "text",
+    "schema": "number",
+    "states": "list",
+    "states[].folder": "text",
+    "states[].from": "time",
+    "states[].reason": "text or null",
+    "states[].state": "text",
+    "states[].until": "time or null",
+    "total": "number",
+    "truncated": "true or false"
+   }
+  },
+  "inbox": {
+   "schema": 1,
+   "fields": {
+    "messages": "list",
+    "messages[].body": "text",
+    "messages[].claimed_at": "time, may be absent",
+    "messages[].claimed_by": "text, may be absent",
+    "messages[].created_at": "time",
+    "messages[].ended": "object, may be absent",
+    "messages[].ended.reason": "text",
+    "messages[].ended.source_msg_id": "text, may be absent",
+    "messages[].ended.state": "text",
+    "messages[].event": "any, may be absent",
+    "messages[].expires_at": "time, may be absent",
+    "messages[].from": "text",
+    "messages[].from_title": "text, may be absent",
+    "messages[].history": "list, may be absent",
+    "messages[].history[].at": "time",
+    "messages[].history[].by": "text, may be absent",
+    "messages[].history[].note": "text, may be absent",
+    "messages[].history[].state": "text, may be absent",
+    "messages[].history[].what": "text",
+    "messages[].id": "text",
+    "messages[].kind": "text",
+    "messages[].labels": "list of text, may be absent",
+    "messages[].next": "object or null",
+    "messages[].next.at": "time, may be absent",
+    "messages[].next.what": "text",
+    "messages[].read_by": "list of text, may be absent",
+    "messages[].replies": "list, may be absent",
+    "messages[].replies[].at": "time",
+    "messages[].replies[].from": "text",
+    "messages[].replies[].id": "text",
+    "messages[].replies[].text": "text",
+    "messages[].reply_to": "text, may be absent",
+    "messages[].schema": "number",
+    "messages[].session_addresses": "object of text, may be absent",
+    "messages[].source": "object",
+    "messages[].source.address": "text, may be absent",
+    "messages[].source.id": "text, may be absent",
+    "messages[].source.type": "text",
+    "messages[].source_msg_id": "text, may be absent",
+    "messages[].state": "text",
+    "messages[].state_changed_at": "time",
+    "messages[].target": "object",
+    "messages[].target.address": "text, may be absent",
+    "messages[].target.type": "text",
+    "messages[].target_removed": "true or false, may be absent",
+    "messages[].text": "text",
+    "messages[].to": "text",
+    "schema": "number",
+    "total": "number",
+    "truncated": "true or false, may be absent"
+   }
+  },
+  "login": {
+   "schema": 1,
+   "fields": {
+    "host": "text",
+    "logins": "list",
+    "logins[].account": "object or null",
+    "logins[].account.email": "text or null",
+    "logins[].account.login": "text",
+    "logins[].account.organization": "text or null",
+    "logins[].account_changed": "true or false",
+    "logins[].expires": "object",
+    "logins[].expires.earlier": "time or unknown",
+    "logins[].expires.later": "time or unknown",
+    "logins[].observed_at": "time or null",
+    "logins[].source": "text",
+    "logins[].state": "text",
+    "renewing": "true or false",
+    "schema": "number"
+   }
+  },
+  "logs": {
+   "schema": 1,
+   "fields": {
+    "cid": "text, may be absent",
+    "code": "text, may be absent",
+    "comp": "text",
+    "dur_ms": "number, may be absent",
+    "dur_us": "number, may be absent",
+    "err": "text, may be absent",
+    "folder": "text, may be absent",
+    "kind": "text, may be absent",
+    "lvl": "text",
+    "msg": "text",
+    "op": "text",
+    "pid": "number, may be absent",
+    "session": "text, may be absent",
+    "t": "time",
+    "v": "number"
+   }
+  },
+  "report": {
+   "schema": 1,
+   "fields": {
+    "every": "text or null",
+    "folder_days": "object",
+    "folder_days.reason": "text or null",
+    "folder_days.rows": "list",
+    "folder_days.rows[].day": "text",
+    "folder_days.rows[].folder": "text",
+    "folder_days.rows[].offline_seconds": "number",
+    "folder_days.rows[].restarts": "number",
+    "folder_days.rows[].unobserved_seconds": "number",
+    "folder_days.rows[].unplanned_restarts": "number",
+    "folder_days.rows[].versions": "list of text",
+    "folder_days.state": "text",
+    "host": "object",
+    "host.claude_code": "text or null",
+    "host.id": "text",
+    "host.login": "object or null",
+    "host.login.expires": "object",
+    "host.login.expires.earlier": "time or unknown",
+    "host.login.expires.later": "time or unknown",
+    "host.login.id": "text or null",
+    "host.login.state": "text",
+    "host.name": "text",
+    "host.nestbox": "text",
+    "host.system": "text",
+    "host.user": "text",
+    "kind": "text",
+    "logins": "object",
+    "logins.reason": "text or null",
+    "logins.rows": "list",
+    "logins.rows[].email": "text or null",
+    "logins.rows[].login": "text",
+    "logins.rows[].organization": "text or null",
+    "logins.rows[].plan": "text or null",
+    "logins.state": "text",
+    "schema": "number",
+    "since": "time",
+    "time_zone": "text",
+    "tokens": "object",
+    "tokens.reason": "text or null",
+    "tokens.rows": "list",
+    "tokens.rows[].cache_read": "number",
+    "tokens.rows[].cache_write_1h": "number",
+    "tokens.rows[].cache_write_5m": "number",
+    "tokens.rows[].calls": "number",
+    "tokens.rows[].hour": "time",
+    "tokens.rows[].input": "number",
+    "tokens.rows[].login": "text or null",
+    "tokens.rows[].model": "text",
+    "tokens.rows[].output": "number",
+    "tokens.state": "text",
+    "until": "time",
+    "usage": "object",
+    "usage.reason": "text or null",
+    "usage.rows": "list",
+    "usage.rows[].login": "text or null",
+    "usage.rows[].plan": "text or null",
+    "usage.rows[].quotas": "list",
+    "usage.rows[].quotas[].kind": "text",
+    "usage.rows[].quotas[].percent": "number or null",
+    "usage.rows[].quotas[].resets_at": "time or null",
+    "usage.rows[].quotas[].scope": "text or null",
+    "usage.rows[].quotas[].severity": "text or null",
+    "usage.rows[].read_at": "time",
+    "usage.rows[].reason": "text or null",
+    "usage.rows[].state": "text",
+    "usage.state": "text"
+   }
+  },
+  "report send": {
+   "schema": 1,
+   "fields": {
+    "next_at": "time or null",
+    "reason": "text",
+    "schema": "number",
+    "taken": "true or false"
+   }
+  },
+  "sessions": {
+   "schema": 1,
+   "fields": {
+    "host": "text",
+    "observed_at": "time",
+    "schema": "number",
+    "sessions": "list",
+    "sessions[].activity": "text",
+    "sessions[].address": "text or null",
+    "sessions[].context": "object or null",
+    "sessions[].context.cache_ttl": "number or null",
+    "sessions[].context.cache_until": "time or null",
+    "sessions[].context.percent": "number or null",
+    "sessions[].context.response_at": "time",
+    "sessions[].context.used_tokens": "number",
+    "sessions[].context.window_source": "text",
+    "sessions[].context.window_tokens": "number or null",
+    "sessions[].ended_at": "time or null",
+    "sessions[].folder": "text",
+    "sessions[].id": "text",
+    "sessions[].kind": "text",
+    "sessions[].last_signal_at": "time or null",
+    "sessions[].model": "text or null",
+    "sessions[].started_at": "time",
+    "sessions[].state": "text",
+    "sessions[].title": "text or null",
+    "sessions[].turns": "number",
+    "total": "number",
+    "truncated": "true or false"
+   }
+  },
+  "sessions history": {
+   "schema": 1,
+   "fields": {
+    "host": "text",
+    "recording": "object",
+    "recording.interval": "text",
+    "recording.on": "true or false",
+    "recording.retention": "text",
+    "records": "list",
+    "records[].activity": "text",
+    "records[].address": "text or null",
+    "records[].context": "object or null",
+    "records[].context.cache_ttl": "number or null",
+    "records[].context.cache_until": "time or null",
+    "records[].context.percent": "number or null",
+    "records[].context.response_at": "time",
+    "records[].context.used_tokens": "number",
+    "records[].context.window_source": "text",
+    "records[].context.window_tokens": "number or null",
+    "records[].folder": "text",
+    "records[].id": "text",
+    "records[].model": "text or null",
+    "records[].read_at": "time",
+    "records[].state": "text",
+    "records[].title": "text or null",
+    "records[].turns": "number",
+    "schema": "number",
+    "total": "number",
+    "truncated": "true or false"
+   }
+  },
+  "settings": {
+   "schema": 1,
+   "fields": {
+    "claude_version": "text, may be absent",
+    "denied_tools": "list of text, may be absent",
+    "effective": "object, may be absent",
+    "effective.allow": "list",
+    "effective.allow[].file": "text, may be absent",
+    "effective.allow[].heading": "text",
+    "effective.allow[].key": "text",
+    "effective.allow[].value": "any",
+    "effective.ask": "list",
+    "effective.ask[].file": "text, may be absent",
+    "effective.ask[].heading": "text",
+    "effective.ask[].key": "text",
+    "effective.ask[].value": "any",
+    "effective.deny": "list",
+    "effective.deny[].file": "text, may be absent",
+    "effective.deny[].heading": "text",
+    "effective.deny[].key": "text",
+    "effective.deny[].value": "any",
+    "effective.ignored_mode": "text, may be absent",
+    "effective.managed_level": "text",
+    "effective.mode": "text",
+    "effective.mode_file": "text, may be absent",
+    "effective.mode_source": "text",
+    "effective.sandbox": "object",
+    "effective.sandbox.can_bypass_confirmation": "true or false",
+    "effective.sandbox.in_effect": "true or false",
+    "effective.sandbox.source": "text, may be absent",
+    "effective.sandbox.unknown": "true or false, may be absent",
+    "effective.settings": "list",
+    "effective.settings[].file": "text, may be absent",
+    "effective.settings[].heading": "text",
+    "effective.settings[].key": "text",
+    "effective.settings[].value": "any",
+    "effective.temporary_mode_note": "text",
+    "effective.unread_files": "list of text, may be absent",
+    "files": "list, may be absent",
+    "files[].level": "text",
+    "files[].path": "text",
+    "files[].settings": "list, may be absent",
+    "files[].settings[].file": "text, may be absent",
+    "files[].settings[].heading": "text",
+    "files[].settings[].key": "text",
+    "files[].settings[].value": "any",
+    "files[].state": "text",
+    "folder": "text",
+    "folders": "list, may be absent",
+    "folders[].folder": "text",
+    "folders[].inbound": "text",
+    "folders[].messaging": "text",
+    "folders[].model": "text",
+    "folders[].permission_mode": "text",
+    "folders[].sandbox": "text",
+    "folders[].subscribe": "any",
+    "nestbox": "list",
+    "nestbox[].key": "text",
+    "nestbox[].note": "text, may be absent",
+    "nestbox[].scope": "text, may be absent",
+    "nestbox[].set": "true or false",
+    "nestbox[].value": "text",
+    "notes": "list of text, may be absent",
+    "other_keys": "number, may be absent",
+    "path": "text, may be absent",
+    "rows": "list, may be absent",
+    "rows[].key": "text",
+    "rows[].levels": "list of text",
+    "rows[].value": "text",
+    "running": "object, may be absent",
+    "running.args": "list of text, may be absent",
+    "running.new_start_options": "true or false, may be absent",
+    "running.pending_restart": "true or false",
+    "running.until_restart": "list of text, may be absent",
+    "running.waiting": "list of text, may be absent",
+    "schema": "number",
+    "scope": "text, may be absent",
+    "warnings": "list of text, may be absent"
+   }
+  },
+  "settings keys": {
+   "schema": 1,
+   "fields": {
+    "keys": "list",
+    "keys[].confirmation": "text",
+    "keys[].default": "text",
+    "keys[].description": "text",
+    "keys[].effect": "text",
+    "keys[].name": "text",
+    "keys[].reserved": "text, may be absent",
+    "keys[].scope": "text",
+    "schema": "number"
+   }
+  },
+  "status": {
+   "schema": 1,
+   "fields": {
+    "events": "list",
+    "events[].brief": "text",
+    "events[].code": "text",
+    "events[].ended_at": "time or null",
+    "events[].folder": "text",
+    "events[].host": "text",
+    "events[].id": "text",
+    "events[].kind": "text",
+    "events[].known": "true or false",
+    "events[].marked_by": "text",
+    "events[].marked_by_address": "text, may be absent",
+    "events[].needs_user": "true or false",
+    "events[].started_at": "time",
+    "events[].state": "text",
+    "events[].text": "text",
+    "events[].todo": "text",
+    "events[].updated_at": "time",
+    "events[].what": "text",
+    "folders": "list",
+    "folders[].expires": "object or null",
+    "folders[].expires.action": "text",
+    "folders[].expires.at": "time",
+    "folders[].last_restart": "object or null",
+    "folders[].last_restart.at": "time",
+    "folders[].last_restart.reason": "text",
+    "folders[].logs_mb": "number or null",
+    "folders[].memory_mb": "number or null",
+    "folders[].needs_restart": "true or false",
+    "folders[].observed_at": "time",
+    "folders[].pending_version": "text or null",
+    "folders[].reason": "text or null",
+    "folders[].sessions": "list",
+    "folders[].sessions[].activity": "text",
+    "folders[].sessions[].address": "text",
+    "folders[].sessions[].id": "text",
+    "folders[].sessions[].last_signal_at": "time or null",
+    "folders[].sessions[].title": "text or null",
+    "folders[].short": "text",
+    "folders[].state": "text",
+    "folders[].version": "text or null",
+    "host": "object",
+    "host.claude_code": "object",
+    "host.claude_code.reason": "text",
+    "host.claude_code.state": "text",
+    "host.claude_code.version": "text",
+    "host.keeper": "object",
+    "host.keeper.since": "time or null",
+    "host.keeper.state": "text",
+    "host.logins": "list",
+    "host.logins[].state": "text",
+    "host.name": "text",
+    "host.nestbox_version": "text",
+    "host.observed_at": "time",
+    "host.summary": "text",
+    "host.unread_messages": "object",
+    "host.unread_messages.count": "number",
+    "schema": "number"
+   }
+  },
+  "time": {
+   "schema": 1,
+   "fields": {
+    "host": "text",
+    "now": "time",
+    "schema": "number",
+    "time_zone": "text",
+    "utc": "time",
+    "utc_offset": "text"
+   }
+  },
+  "update": {
+   "schema": 1,
+   "fields": {
+    "claude": "object",
+    "claude.channel": "text",
+    "claude.check_warning": "true or false",
+    "claude.in_use": "text",
+    "claude.last_check_at": "time or empty",
+    "claude.last_outcome": "text",
+    "claude.last_success_at": "time or empty",
+    "claude.mode": "text",
+    "nestbox": "object",
+    "nestbox.check_warning": "true or false",
+    "nestbox.last_check_at": "time or empty",
+    "nestbox.last_outcome": "text",
+    "nestbox.last_success_at": "time or empty",
+    "nestbox.mode": "text",
+    "nestbox.switching_done_at": "time or empty",
+    "nestbox.switching_to": "text",
+    "nestbox.version": "text",
+    "schema": "number"
+   }
+  },
+  "usage": {
+   "schema": 1,
+   "fields": {
+    "host": "text",
+    "logins": "list",
+    "logins[].cached": "time or null",
+    "logins[].login": "text or null",
+    "logins[].plan": "text or null",
+    "logins[].quotas": "list",
+    "logins[].quotas[].kind": "text",
+    "logins[].quotas[].percent": "number or null",
+    "logins[].quotas[].raw": "any, may be absent",
+    "logins[].quotas[].resets_at": "time or null",
+    "logins[].quotas[].scope": "text or null",
+    "logins[].quotas[].severity": "text or null",
+    "logins[].read_at": "time",
+    "logins[].reason": "text or null",
+    "logins[].reuse_reason": "text or null",
+    "logins[].reused": "true or false",
+    "logins[].source": "text or null",
+    "logins[].state": "text",
+    "observed_at": "time",
+    "schema": "number"
+   }
+  },
+  "usage history": {
+   "schema": 1,
+   "fields": {
+    "host": "text",
+    "recording": "object",
+    "recording.interval": "text",
+    "recording.on": "true or false",
+    "recording.retention": "text",
+    "recording.session_reads_per_hour": "any",
+    "records": "list",
+    "records[].answer": "any",
+    "records[].cached": "time or null",
+    "records[].id": "number",
+    "records[].login": "text or null",
+    "records[].plan": "text or null",
+    "records[].quotas": "list",
+    "records[].quotas[].kind": "text",
+    "records[].quotas[].percent": "number or null",
+    "records[].quotas[].raw": "any, may be absent",
+    "records[].quotas[].resets_at": "time or null",
+    "records[].quotas[].scope": "text or null",
+    "records[].quotas[].severity": "text or null",
+    "records[].read_at": "time",
+    "records[].reason": "text or null",
+    "records[].reuse_reason": "text or null",
+    "records[].reused": "true or false",
+    "records[].source": "text or null",
+    "records[].state": "text",
+    "records[].summary": "text",
+    "records[].trigger": "text",
+    "schema": "number",
+    "total": "number",
+    "truncated": "true or false"
+   }
+  },
+  "version": {
+   "schema": 1,
+   "fields": {
+    "schema": "number",
+    "switching_done_at": "time or empty",
+    "switching_to": "text",
+    "test": "true or false",
+    "version": "text",
+    "words": "list of text"
+   }
+  }
+ },
+ "formats": {
+  "backup_set": 1,
+  "database": 1,
+  "session_backup": 1,
+  "settings": 1,
+  "spool": 1,
+  "switch": 1
+ },
+ "operations": {
+  "api_send": "query",
+  "backup": "query",
+  "backup_now": "action",
+  "blocked_delete": "change",
+  "blocked_list": "query",
+  "blocked_read": "read",
+  "change_confirm": "change",
+  "change_display": "change",
+  "change_list": "query",
+  "change_propose": "change",
+  "change_reject": "change",
+  "change_revert": "change",
+  "change_show": "query",
+  "change_status": "query",
+  "claude_here": "query",
+  "claude_set": "change",
+  "event_ack": "action",
+  "events": "query",
+  "extension_caller": "tool",
+  "extension_changed": "query",
+  "extension_delivery": "query",
+  "folder_add": "change",
+  "folder_disable": "change",
+  "folder_enable": "change",
+  "folder_expire": "change",
+  "folder_remove": "change",
+  "folders": "query",
+  "folders_history": "query",
+  "folders_states": "query",
+  "hook_answer_text": "hook",
+  "hook_session_start_text": "hook",
+  "hook_signal": "hook",
+  "hook_text_delivered": "hook",
+  "hook_turn_text": "hook",
+  "inbox": "query",
+  "inbox_claim": "action",
+  "inbox_delete": "change",
+  "inbox_mark": "query",
+  "inbox_read": "query",
+  "inbox_reassign": "action",
+  "inbox_subscribe": "action",
+  "inbox_unsubscribe": "action",
+  "login_status": "query",
+  "logs": "query",
+  "renew_login_cancel": "action",
+  "renew_login_code": "action",
+  "renew_login_start": "action",
+  "reply": "action",
+  "report": "query",
+  "report_send": "action",
+  "report_tried": "query",
+  "restart": "action",
+  "restore": "change",
+  "send": "action",
+  "sent_status": "query",
+  "session_opened": "action",
+  "sessions_history": "query",
+  "sessions_list": "query",
+  "setting_set": "change",
+  "settings_menu": "query",
+  "settings_save": "change",
+  "settings_show": "query",
+  "status": "query",
+  "switch_begin": "install",
+  "time": "query",
+  "tool_call": "tool",
+  "update": "query",
+  "update_cancel": "action",
+  "update_follow": "action",
+  "update_now": "action",
+  "usage": "query",
+  "usage_history": "query",
+  "whoami": "query"
+ },
+ "events": {
+  "account_changed": "action",
+  "backup_destination_unusable": "action",
+  "backup_retention_failed": "action",
+  "blocked_access_refused": "record",
+  "blocked_cap_reached": "record",
+  "boot_file_changed": "action",
+  "change_apply_stalled": "action",
+  "change_refused": "record",
+  "claude_check_failed": "action",
+  "claude_repaired": "record",
+  "claude_unavailable": "action",
+  "config_invalid": "action",
+  "disk_low": "action",
+  "extension_name_clash": "action",
+  "first_enable_done": "record",
+  "folder_down": "action",
+  "folder_expired": "record",
+  "folder_missing": "action",
+  "folder_needs_action": "action",
+  "folder_new_computer": "action",
+  "folder_recovered": "record",
+  "hook_broken": "action",
+  "hook_recovered": "record",
+  "inbox_full": "action",
+  "keeper_unresponsive": "action",
+  "keeper_update_delayed": "action",
+  "log_cap_reached": "record",
+  "login_expiring": "action",
+  "login_invalid": "action",
+  "memory_low": "action",
+  "message_rejected": "record",
+  "nestbox_check_failed": "action",
+  "nestbox_damaged": "action",
+  "nestbox_rolled_back": "record",
+  "nestbox_update_refused": "record",
+  "nestbox_update_waiting": "action",
+  "rules_disabled": "action",
+  "service_settings_restored": "record",
+  "session_open_failed": "action",
+  "settings_rolled_back": "record",
+  "state_restored": "action",
+  "trust_revoke_failed": "action",
+  "unconfirmed_change_detected": "action",
+  "usage_read_spent": "action",
+  "version_rolled_back": "record",
+  "version_switch_delayed": "action",
+  "warden_file_refused": "action"
+ },
+ "tools": [
+  "propose_change",
+  "confirm_change",
+  "reject_change",
+  "check_update",
+  "status",
+  "events_list",
+  "event_ack",
+  "show_settings",
+  "whoami",
+  "list_sessions",
+  "search_sessions",
+  "sessions_history",
+  "restart_folder",
+  "folders_history",
+  "renew_login_start",
+  "renew_login_code",
+  "usage",
+  "usage_history",
+  "backup_now",
+  "blocked_list",
+  "blocked_read",
+  "inbox_list",
+  "inbox_read",
+  "inbox_claim",
+  "inbox_mark",
+  "inbox_reassign",
+  "inbox_subscribe",
+  "inbox_unsubscribe",
+  "send",
+  "reply",
+  "sent_status"
+ ]
+}

@@ -87,6 +87,15 @@ conversion leaves as it is; the test fails for one that neither it nor a convert
 data location of a stopped host as that version left it, made with made-up names; the test finds it by itself. `plugin.json` beside
 it holds what the plugin of that version sends, as sessions go on doing that were open during an update.
 
+`declared.json` holds what that version declared, written by itself: its settings keys, the forms of its answers with their
+numbers, its stored formats, operations, events and tools. The test compares it with what the program declares now and names what
+is gone or changed and carried over by nothing: a key without its line in `former.go`, a field that went while the number of its
+answer stayed, a format raised without a converter, a code whose events stay in the data, a tool without its line in
+`coredecl.FormerTools`. What went on purpose is a line of `changed.txt` with the reason. For a new release both are made in its
+own source, `changed.txt` with no line:
+
+    cd go && RELEASES_WRITE_DECLARED=<version> go test -count=1 ./internal/app -run TestWriteWhatAReleaseDeclared
+
 ## Messages between the keeper and the warden
 
 The keeper is replaced rarely, so a warden meets the keeper of an earlier version: message types and fields are only added, and
