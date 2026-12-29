@@ -299,14 +299,35 @@ func (o *Out) GridSentence(header []string, rows [][]string, sentence int, keys 
 // stays one line. The other columns are laid out as GridWhole does, the
 // sentence columns taking only their heading's width while they do.
 func (o *Out) GridSentences(header []string, rows [][]string, keys, texts, whole, sentences []int) {
+	o.grid(header, rows, nil, keys, texts, whole, sentences)
+}
+
+// GridNotes is GridSentence with sentences below each row, those of notes at its index.
+func (o *Out) GridNotes(header []string, rows, notes [][]string, sentence int, keys ...int) {
+	o.grid(header, rows, notes, keys, nil, nil, []int{sentence})
+}
+
+func (o *Out) grid(header []string, rows, notes [][]string, keys, texts, whole, sentences []int) {
+	below := func(n int) { // of the nth line of the table, the header being the first
+		if n > 0 && n <= len(notes) {
+			for _, s := range notes[n-1] {
+				if o.mode == Styled { // wrapped at the window, a quoted command whole
+					o.hangingAt(sentenceIndent, sentenceIndent+sentenceHang, s)
+				} else {
+					o.Line(sentenceIndent, sentenceIndent+sentenceHang, s)
+				}
+			}
+		}
+	}
 	all := make([][]string, 0, len(rows)+1)
 	all = append(all, cells(header, false))
 	for _, r := range rows {
 		all = append(all, cells(r, true))
 	}
 	if o.mode != Styled {
-		for _, r := range all {
+		for n, r := range all {
 			o.raw(strings.TrimRight(strings.Join(r, gap), " "))
+			below(n)
 		}
 		return
 	}
@@ -357,6 +378,7 @@ func (o *Out) GridSentences(header []string, rows [][]string, keys, texts, whole
 	for n, r := range all {
 		if len(under[n]) == 0 {
 			o.gridRow(n == 0, r, widths)
+			below(n)
 			continue
 		}
 		row := slices.Clone(r)
@@ -367,6 +389,7 @@ func (o *Out) GridSentences(header []string, rows [][]string, keys, texts, whole
 		for _, i := range under[n] {
 			o.hangingAt(sentenceIndent, sentenceIndent+sentenceHang, r[i])
 		}
+		below(n)
 	}
 }
 

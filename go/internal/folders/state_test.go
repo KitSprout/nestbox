@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"nestbox/internal/core"
+	"nestbox/internal/core/facts"
 	"nestbox/internal/folders"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
@@ -217,6 +218,35 @@ func TestRemovingAFolderInATurnWaitsForTheTurnToEnd(t *testing.T) {
 	w.setBusy(web, false)
 	if w.state(p.ID) != "applied" || strings.Contains(w.foldersToml(), `short = "web"`) {
 		t.Fatalf("after the turn: %s", w.state(p.ID))
+	}
+}
+
+// The sessions that nestbox opened end with their folder, so a removal waits for their
+// turns too, whether or not the service runs. Being disabled ends none of them.
+func TestARemovalWaitsForTheSessionsThatNestboxOpened(t *testing.T) {
+	w := newWorld(t)
+	web, docs := w.add(w.dir("web"), ""), w.add(w.dir("docs"), "")
+	opened := func(folder string, busy bool) {
+		w.c.Publish(facts.SetBusyOpened(folder, busy))
+		w.h.Settle()
+	}
+	opened(web, true)
+	opened(docs, true)
+	w.setBusy(web, true)
+	p := w.do(folders.KindRemove, folders.RemoveContent{Folder: web})
+	w.setBusy(web, false)
+	if w.state(p.ID) != "applying" || !w.running(web) {
+		t.Fatalf("a removal cut the turn of such a session off: %s", w.state(p.ID))
+	}
+	if n := len(w.c.Services().Waits(ipc.Folder(web))); n != 1 {
+		t.Errorf("%d actions wait", n)
+	}
+	if d := w.do(folders.KindState, folders.StateContent{Folder: docs, State: "disabled"}); w.state(d.ID) != "applied" || w.running(docs) {
+		t.Errorf("a disable waited: %s", w.state(d.ID))
+	}
+	opened(web, false)
+	if w.state(p.ID) != "applied" || strings.Contains(w.foldersToml(), `short = "web"`) {
+		t.Fatalf("after its turn: %s", w.state(p.ID))
 	}
 }
 

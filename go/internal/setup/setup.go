@@ -199,6 +199,8 @@ type Config struct {
 	// by the records in db; newest is nestbox's newest Claude Code, "" for none, and
 	// env what it runs with. nil: there are none.
 	StopSessions func(ctx context.Context, db *store.DB, newest string, env []string) error
+	// OpenSessions is how many of them run. nil: none.
+	OpenSessions func(ctx context.Context, db *store.DB) (int, error)
 	// Procs is the process table install and uninstall read to see that this
 	// install's warden and services have ended, and who drives a switch of
 	// versions; nil: the system's.
@@ -273,6 +275,8 @@ type state struct {
 	// whose version is program0.
 	target   *published
 	program0 string
+	// forms0 are the forms of the stored data for the running program.
+	forms0 func(ctx context.Context) (DataForms, error)
 	// back is the way that this install goes back to an earlier version, nil for none;
 	// agreed is what the user said yes to for it.
 	back, agreed *goingBack
@@ -406,7 +410,7 @@ func steps() []step {
 func Run(ctx context.Context, cfg Config) (outcome.Report, error) {
 	cfg.defaults()
 	cfg.Err = &ctrlc.Writer{W: cfg.Err}
-	st := &state{cfg: cfg, program0: cfg.Version, lines: prompt.New(cfg.In), out: cfg.Out, warn: cfg.Err}
+	st := &state{cfg: cfg, program0: cfg.Version, forms0: cfg.Forms, lines: prompt.New(cfg.In), out: cfg.Out, warn: cfg.Err}
 	st.report = outcome.Report{Version: cfg.Version}
 	defer st.program().DropOwn()
 	keys, stop := ctrlc.Watch(cfg.CtrlC)
@@ -479,6 +483,9 @@ func (st *state) install(ctx context.Context) (err error) {
 		return st.goesOver(ctx)
 	}
 	st.after()
+	if err := st.readsData(ctx); err != nil {
+		return err
+	}
 	if later || st.switched {
 		// A database that was lost has its records back only now.
 		if entry, err = st.chooseEntry(); err != nil {

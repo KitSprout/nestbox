@@ -19,6 +19,8 @@ import (
 	"nestbox/internal/inbox/handover"
 	"nestbox/internal/inbox/parties"
 	"nestbox/internal/inbox/plan"
+	"nestbox/internal/inbox/reading"
+	"nestbox/internal/inbox/sessions"
 	"nestbox/internal/inbox/stored"
 	"nestbox/internal/inbox/tables"
 	"nestbox/internal/logx"
@@ -152,13 +154,13 @@ func (m *Module) list(call *core.Call, a ListArgs) {
 	session, others, looked := m.fromSession(call), false, []string{}
 	for _, r := range list {
 		d, ok := decided[r.ID]
-		row := stored.ListRow(v.shown(r, d)).WithNames(addresses, titles)
+		row := stored.ListRow(v.Shown(r, d)).WithNames(addresses, titles)
 		if a.State != "" && row.State != a.State {
 			continue
 		}
-		row.Next = nextOf(d, ok)
+		row.Next = reading.NextOf(d, ok)
 		rows = append(rows, row)
-		if session != "" && r.State == StateUnread && !isItem(r.Target) && !v.belongs(r, d, session) && v.givenTo(r.ID) == "" {
+		if session != "" && r.State == StateUnread && !isItem(r.Target) && !v.Belongs(r, d, session) && v.GivenTo(r.ID) == "" {
 			others = true
 			if by := lookedBefore(row, session); by != "" {
 				looked = append(looked, row.ID+" by "+by)
@@ -274,8 +276,8 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 		case err != nil:
 			return nil, err
 		case session == "" || r.State == StateRead && r.Session == session:
-		case r.State == StateUnread && (held == "" || held == session) && v.belongs(*r, decided[r.ID], session):
-			return nil, give(tx, r, session, now, "")
+		case r.State == StateUnread && (held == "" || held == session) && v.Belongs(*r, decided[r.ID], session):
+			return nil, m.takes(tx, r, session, now, "")
 		default:
 			r.LookedAt(session, now)
 		}
@@ -291,8 +293,8 @@ func (m *Module) readKnown(call *core.Call, a IDArgs) {
 		decided, v, err := m.decisions(tx)
 		if err == nil {
 			d, ok := decided[r.ID]
-			r, next, why = v.shown(r, d), nextOf(d, ok), v.why(d, ok)
-			given = v.givenTo(r.ID)
+			r, next, why = v.Shown(r, d), reading.NextOf(d, ok), v.Why(d, ok)
+			given = v.GivenTo(r.ID)
 		}
 		return err
 	})
@@ -341,6 +343,16 @@ func give(tx *store.Tx, r *stored.Record, session string, now time.Time, note st
 	return tables.Give(tx, r.ID, session, now)
 }
 
+// takes is give for a session that asks for the message itself. One that nestbox opened has
+// something by then.
+func (m *Module) takes(tx *store.Tx, r *stored.Record, session string, now time.Time, note string) error {
+	addresses, _ := records.SessionNames(m.c, tx)
+	if err := tables.DropTold(tx, sessions.Blank, parties.WithoutHost(addresses[session])); err != nil {
+		return err
+	}
+	return give(tx, r, session, now, note)
+}
+
 func (m *Module) answer(call *core.Call, row Row) {
 
 	call.Reply(row)
@@ -371,6 +383,9 @@ func (m *Module) mark(call *core.Call, a MarkArgs) {
 				r.SetState(StateRead, by, m.c.Now(), "")
 			}
 			return nil, tables.SettleMessage(tx, r.ID) // it stays read, whatever becomes of a turn
+		}
+		if opening, err := opensFor(tx, r.ID); err != nil || opening && r.State == StateUnread {
+			return nil, err // it waits for a session that is being opened, and needs no second one
 		}
 		r.SetState(StateUnread, by, m.c.Now(), "")
 		if isItem(r.Target) {
@@ -431,7 +446,7 @@ func (m *Module) claim(call *core.Call, a IDArgs) {
 		case r.State == StateExpired || r.State == StateFailed:
 			return refusedErr("Message %s is %s; it cannot be claimed.", r.ID, r.State), nil
 		}
-		return nil, give(tx, r, session, now, "claimed")
+		return nil, m.takes(tx, r, session, now, "claimed")
 	})
 	if ok {
 		m.answer(call, m.named(stored.RowOf(r)))

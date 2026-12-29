@@ -121,7 +121,7 @@ func WithoutHost(address string) string {
 
 // Known is what an item can name on this host.
 func Known(c core.Core, w World) items.Known {
-	k := items.Known{Hosts: w.Hosts, Folders: w.Folders}
+	k := items.Known{Hosts: w.Hosts, Folders: w.Folders, New: true}
 	for _, s := range w.Sessions {
 		switch {
 		case s.Address == "":
@@ -289,12 +289,13 @@ func itoa(n int) string {
 	return itoa(n/10) + string(rune('0'+n%10))
 }
 
-// Nameable is what a setting can name on this host now.
+// Nameable is what a setting can name on this host now, but for a new session.
 func Nameable(c core.Core) (k items.Known, err error) {
 	err = c.Tx(func(tx *store.Tx) error {
 		w, err := Look(c, tx)
 		w.Sessions = slices.DeleteFunc(w.Sessions, func(s records.SessionRecord) bool { return s.Gone })
 		k = Known(c, w)
+		k.New = false
 		return err
 	})
 	return k, err

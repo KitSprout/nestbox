@@ -150,26 +150,32 @@ func (p *Planner) mayAsk(session string) bool {
 	return slices.ContainsFunc(p.ForAnswer(session), func(b Bring) bool { return p.decisions[b.Message].way == items.AskFirst })
 }
 
-// countNew counts the new sessions that are in the turn of their messages.
+// countNew counts the new sessions that are in the turn of their messages: those that are
+// being opened, and those in a turn that nestbox began, whatever became of its messages
+// since, or in which a message came to them.
 func (p *Planner) countNew() {
 	at := map[string]bool{}
-	waiting := 0
+	for _, a := range p.in.Opening {
+		at[a] = true
+	}
+	for a, s := range p.sessions {
+		if s.Opened && s.Open && !s.OfUser && !s.Turn.Began.IsZero() && s.Turn.Runs() {
+			at[a] = true
+		}
+	}
 	for _, r := range p.in.Rows {
-		if d, stands := p.deliver[r.Message]; !stands || r.Kind != KindDelivery || d.Session != r.Session || at[r.Session] {
-			continue
+		if d, stands := p.deliver[r.Message]; stands && r.Kind == KindDelivery && d.Session == r.Session &&
+			(r.New || p.sessions[r.Session] != nil && p.sessions[r.Session].Opened) {
+			at[r.Session] = true
 		}
-		s := p.sessions[r.Session]
-		if !r.New && (s == nil || !s.Opened) {
-			continue
-		}
-		at[r.Session] = true
-		if s != nil && p.status(s) == StatusWait {
-			waiting++
-			p.behind = append(p.behind, r.Session)
+	}
+	for a := range at {
+		if s := p.sessions[a]; s != nil && (p.status(s) == StatusWait || p.in.Records != RecordsRead && s.Waits) {
+			p.behind = append(p.behind, a)
 		}
 	}
 	p.working, p.free = len(at), max(p.in.NewSessions-len(at), 0)
-	if p.free > 0 || waiting < len(at) {
+	if p.free > 0 || len(p.behind) < len(at) {
 		p.behind = nil
 	}
 	slices.Sort(p.behind)
@@ -186,7 +192,7 @@ func (p *Planner) anew(m Message, d Decision, it items.Item, since time.Time) De
 		d.Next = &Step{Action: At, At: at}
 		return d
 	}
-	d.due = true
+	d.due, d.oneLine = true, it.OneLine || p.in.Folders[d.folder].SenderOnly
 	// What had waited when the item was set goes into one session, as does what
 	// gathers until a time.
 	if it.Way == items.Scheduled || !m.Arrived.After(since) {
@@ -212,12 +218,45 @@ func (p *Planner) open() {
 		if _, under := p.deliver[m.ID]; under || !d.due || d.folder == "" || d.Next.Action != NewSession || p.in.Folders[d.folder].Disabled {
 			continue
 		}
+		if again := p.in.Folders[d.folder].NotBefore; again.After(p.in.Now) {
+			p.look(again)
+			continue
+		}
 		if i, ok := at[d.batch]; ok && d.batch != "" {
 			all[i].Messages = append(all[i].Messages, m.ID)
 			continue
 		}
 		at[d.batch] = len(all)
-		all = append(all, Opening{d.folder, []string{m.ID}})
+		all = append(all, Opening{d.folder, []string{m.ID}, d.oneLine})
 	}
 	p.plan.Openings = all[:min(len(all), p.free)]
+}
+
+// stops plans the end of the new sessions that were given nothing: each once its one turn
+// is over for long enough that every hook of it was heard, where nothing is on its way there
+// and Claude Code's own record has it idle.
+func (p *Planner) stops() {
+	busy := map[string]bool{}
+	for _, r := range p.in.Rows {
+		busy[r.Session] = true
+	}
+	for _, m := range p.msgs {
+		busy[m.Session] = true
+	}
+	for a, s := range p.sessions {
+		if !s.Blank || !s.Opened || !s.Open || busy[a] || p.line[a] || len(s.Before) > 0 || s.Turn.Began.IsZero() || s.Turn.Runs() {
+			continue
+		}
+		switch over := s.Turn.Ended.Add(p.in.Waits.Ack); {
+		case over.After(p.in.Now):
+			p.look(over)
+		case p.in.Records == RecordsUnread:
+			p.plan.NeedRecords = true
+		case p.in.Records == RecordsRead && p.status(s) == StatusIdle:
+			p.plan.Stops = append(p.plan.Stops, a)
+		default:
+			p.look(p.in.Now.Add(p.in.Waits.Retry))
+		}
+	}
+	slices.Sort(p.plan.Stops)
 }

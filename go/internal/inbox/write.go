@@ -177,7 +177,7 @@ func (m *Module) writeAll(ds []Draft, skipScope bool) ([]WriteReply, error) {
 			out[i] = answerOf(o.ID, d, ok)
 			out[i].Duplicate, out[i].NotSupported = o.Duplicate, o.NotSupported
 			if r := written[i]; r != nil && r.Kind == KindMessage && parties.BySession(r.Source) && !o.NotSupported {
-				out[i].ReplyNext = v.answerTo(*r)
+				out[i].ReplyNext = v.AnswerTo(*r)
 			}
 		}
 		tx.AfterCommit(m.look)

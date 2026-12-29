@@ -536,17 +536,25 @@ func TestAnUpdateThatConvertsTakesThePlaceOfOneThatWaits(t *testing.T) {
 	}
 }
 
-// Update run asked for at once with a later release out: the update that waits is made
-// at once too, and the later one after it.
-func TestALaterReleaseAskedForAtOnceHurriesTheUpdateThatWaits(t *testing.T) {
+// A later release that the user asks for takes the place of the update that waits.
+func TestALaterReleaseAskedForTakesThePlaceOfTheUpdateThatWaits(t *testing.T) {
 	t.Parallel()
 	e := updated(t, setup{journal: atServices()})
 	e.busy(true, "a")
 	e.site.Publish("1.2.0", script("1.2.0"))
-	e.updateRun(coredecl.UpdateArgs{Now: true})
-	e.wantProceeds("asked for", 1)
-	if len(e.tried()) != 0 {
-		t.Errorf("handed over beside it: %v", e.tried())
+	kept := true
+	read := e.m.readExe
+	e.m.readExe = func(ctx context.Context, c clock.Clock, exe string) (placing.Says, error) {
+		kept = kept && e.journal().ID == "sw-1"
+		return read(ctx, c, exe)
+	}
+	e.updateNow()
+	up := e.handed()
+	if len(up) != 1 || up[0].To != "1.2.0" || up[0].Caller != switchlog.CallerUpdate || up[0].Stage != switchlog.StageWarden || up[0].Driver != nil {
+		t.Fatalf("handed over %+v, %+v", up, e.progress())
+	}
+	if !kept || len(e.proceeds()) != 0 {
+		t.Errorf("the one before kept its journal until then: %v; told to go on %d times", kept, len(e.proceeds()))
 	}
 }
 

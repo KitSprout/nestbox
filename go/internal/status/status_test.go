@@ -116,7 +116,7 @@ func TestASessionAsksForStatusAndSeesEachFolderWithItsStateSessionsAndLastActivi
 		t.Errorf("no session count or last activity:\n%s", text)
 	}
 	full := toolText(t, h, status.ToolStatus, map[string]any{"verbose": true})
-	for _, want := range []string{"box  starting  nestbox 1.0.0", "\nweb, read ", "\nentry, read "} {
+	for _, want := range []string{"box  starting  nestbox 1.0.0", "\nFolders, read ", "\nweb  ", "\nentry  "} {
 		if !strings.Contains(full, want) {
 			t.Errorf("the full status text lacks %q:\n%s", want, full)
 		}
@@ -124,7 +124,7 @@ func TestASessionAsksForStatusAndSeesEachFolderWithItsStateSessionsAndLastActivi
 	if strings.Contains(full, "\nID ") {
 		t.Errorf("an event table with no open event:\n%s", full)
 	}
-	if strings.Index(full, "\nentry, read") > strings.Index(full, "\nweb, read") {
+	if strings.Index(full, "\nentry  ") > strings.Index(full, "\nweb  ") {
 		t.Errorf("the entry is not first:\n%s", full)
 	}
 }
@@ -232,7 +232,7 @@ func TestAValueThatCannotBeReadShowsUnknownAndItsSourceAndContributedTimeAreInTh
 	// value read a minute and a half before the status is as current as the
 	// status.
 	text := status.Text(d, time.FixedZone("test", 8*3600))
-	if !hasValue(text, "sandbox", "on, from web/.claude/settings.json") || !hasValue(text, "sandbox", "unknown, from Claude Code settings") ||
+	if !strings.Contains(text, "sandbox on") || !strings.Contains(text, "sandbox unknown, from Claude Code settings") ||
 		strings.Contains(text, "[") || !strings.Contains(text, "values at their normal state are not shown") {
 		t.Errorf("the sandboxes:\n%s", text)
 	}

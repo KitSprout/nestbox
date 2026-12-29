@@ -54,6 +54,8 @@ func samples() map[string]Message {
 		"switch":         {Type: TypeSwitch, ID: "w12", CID: "sw-1", Journal: "/data/state/switch.json"},
 		"switch_canary":  {Type: TypeSwitchCanary, ID: "w13", Canary: &SwitchCanary{Folder: "notes", OK: false, ClaudeOK: &claudeOK, Reason: "not_online"}},
 		"switch_proceed": {Type: TypeSwitchProceed, ID: "w16", SwitchID: "sw-20270302T141007Z-0.5.1"},
+		"switch_proceed-asked": {Type: TypeSwitchProceed, ID: "w17", SwitchID: "sw-20270302T141007Z-0.5.1",
+			Asked: &Asked{Type: "session", Folder: "web", Session: "cse_1", Address: "box/web/1"}},
 		"switch_state": {Type: TypeSwitchState, CID: "sw-1", Switch: &SwitchState{To: "0.5.1", Stage: "trial", Since: at, Attempts: 1, EndsAt: at,
 			Result: &SwitchResult{Outcome: "returned", Stage: "trial", Code: "start_failed", Detail: "no hello", At: at}}},
 		"service_state":         {Type: TypeServiceState, Proc: &running},

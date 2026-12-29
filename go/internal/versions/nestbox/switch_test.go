@@ -173,8 +173,8 @@ func TestOneServiceStartsFirstOnAnUpdatedVersionAndTheOthersOnceItIsOnline(t *te
 	if got := e.judged(); !slices.Equal(got, []ipc.SwitchCanary{{Folder: "web", OK: true}}) {
 		t.Fatalf("told the keeper %+v", got)
 	}
-	if got := e.running(); !slices.Equal(got, []string{"docs", "entry", "web"}) {
-		t.Errorf("running %v", got)
+	if got := e.running(); !slices.Equal(got, []string{"entry", "web"}) {
+		t.Errorf("running %v, and the folder that asked waits for the end", got)
 	}
 	e.Advance(2 * api.OnlineWait)
 	if n := len(e.judged()); n != 1 {
