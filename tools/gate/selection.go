@@ -18,7 +18,8 @@ type selection struct {
 
 // selectTests chooses the tests for a change, from the changed files
 // (relative to the repository root at root) and the program's packages:
-//   - go.mod or go.sum changed: every package, with race;
+//   - go.mod or go.sum changed: every package, with race, and the gate's own
+//     tests, since the race run names packages of a dependency;
 //   - only test files changed: their packages, with race; a file under a
 //     package's testdata counts as a test file of that package, and any other
 //     file under go/ (an embedded file, say) as a file of the package of the
@@ -26,7 +27,8 @@ type selection struct {
 //   - otherwise the changed packages and every package whose code or tests
 //     depend on them; race on the changed packages, and on the core's packages
 //     too when the core or a foundation package changed;
-//   - the gate's own files changed: the gate's own tests.
+//   - the gate's own files changed, or ci.yml, which its tests read: the
+//     gate's own tests.
 func selectTests(module, root string, pkgs map[string]*listedPackage, changed []string) *selection {
 	sel := &selection{}
 	byDir := map[string]string{}
@@ -38,10 +40,10 @@ func selectTests(module, root string, pkgs map[string]*listedPackage, changed []
 	everything := ""
 	for _, f := range changed {
 		switch {
-		case strings.HasPrefix(f, "tools/gate/"):
+		case strings.HasPrefix(f, "tools/gate/"), f == ".github/workflows/ci.yml":
 			sel.gate = true
 		case f == "go/go.mod" || f == "go/go.sum":
-			everything = f
+			everything, sel.gate = f, true
 		case strings.HasPrefix(f, "go/") && strings.HasSuffix(f, ".go") && !inTestdata(f):
 			path, ok := byDir[filepath.Join(root, filepath.Dir(f))]
 			if !ok {
@@ -71,10 +73,7 @@ func selectTests(module, root string, pkgs map[string]*listedPackage, changed []
 	}
 	if everything != "" {
 		sel.plain, sel.race = []string{"./..."}, []string{"./..."}
-		sel.why = everything + " changed: every package"
-		if sel.gate {
-			sel.why += "; the gate changed: its own tests"
-		}
+		sel.why = everything + " changed: every package, and the gate's own tests"
 		return sel
 	}
 	plain, race := set(), set()
