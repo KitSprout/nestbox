@@ -13,9 +13,9 @@ import (
 
 	"nestbox/internal/decl"
 	"nestbox/internal/logx"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
-	"nestbox/internal/versions/choice"
 )
 
 // Module is the module whose tables these are, which the holds and the waiting

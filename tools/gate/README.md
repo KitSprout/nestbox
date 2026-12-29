@@ -40,7 +40,7 @@ for the code builds the gate first: `go build -o ../../build/gate/gate . && ../.
   | foundation 2 | `logx`, `docgen`, `claudetext` | foundation 1 | |
   | foundation 3 | `fsx`, `proc` | foundation 1-2 | |
   | foundation 4 | `settings`, `store`, `ccsettings`, `sysservice`, `sysinfo`, `claudecli`, `textfmt`, `releases`, `download`, `switchlog` | foundation 1-3 | |
-  | foundation 5 | `events`, `claudecheck`, `manifest` | foundation 1-4 | |
+  | foundation 5 | `events`, `claudecheck`, `manifest`, `placing` | foundation 1-4 | |
   | extension | `extension` | foundation 1-5 | until extensions run through the warden |
   | core | `core` | foundation; a sub-package of `core` never imports `core` itself | |
   | features | `folders`, `online`, `launch`, `changes`, `sessions`, `plugin`, `status`, `bootfile`, `capabilities`, `versions`, `login`, `usage`, `resources`, `backup`, `inbox`, `blocked`, `extensions`, `reports`, `runs`, `triggers`, `summaries` | core, foundation, their own sub-packages | `claude` and `nestbox` of `versions` never import each other; `runs`: planned; `triggers`: planned; `summaries`: planned |

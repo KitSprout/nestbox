@@ -15,9 +15,10 @@ import (
 	"nestbox/internal/core/facts"
 	"nestbox/internal/core/jobs"
 	"nestbox/internal/ipc"
+	"nestbox/internal/placing"
 	"nestbox/internal/releases"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/switchlog"
-	"nestbox/internal/versions/choice"
 )
 
 // followWait is how long a request that follows an update waits for something
@@ -324,7 +325,7 @@ func (m *Part) convert(w *choice.Conversion) {
 		return
 	}
 	m.stand(v, r.by, r.p.Begun)
-	core.Go(m.c, "nestbox.prepare", 0, m.prepareIn(r), prepare, func(rests []Resting, err error) {
+	core.Go(m.c, "nestbox.prepare", 0, m.prepareIn(r), prepare, func(rests []placing.Resting, err error) {
 		if m.run != r || r.p.State != runGoing {
 			return // cancelled meanwhile
 		}
@@ -349,7 +350,7 @@ func (m *Part) prepareIn(r *run) prepareIn {
 
 func (m *Part) prepareFailed(err error) {
 	var ref *releases.RefusedError
-	var space *NoSpace
+	var space *placing.NoSpace
 	v := m.run.p.To
 	switch {
 	case errors.As(err, &space):

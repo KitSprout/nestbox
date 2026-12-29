@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,6 +29,7 @@ import (
 	"nestbox/internal/fsx"
 	"nestbox/internal/ipc"
 	"nestbox/internal/layout"
+	"nestbox/internal/placing"
 	"nestbox/internal/settings"
 	"nestbox/internal/store"
 	"nestbox/internal/switchlog"
@@ -189,16 +189,16 @@ func script(v string) []byte { return []byte("#!/bin/sh\necho nestbox " + v + "\
 // ownWords are the first words of the stand-in's commands.
 var ownWords = []string{"status", "notes"}
 
-func fakeReadExe(_ context.Context, _ clock.Clock, exe string) (Says, error) {
+func fakeReadExe(_ context.Context, _ clock.Clock, exe string) (placing.Says, error) {
 	b, err := os.ReadFile(exe)
 	if err != nil {
-		return Says{}, err
+		return placing.Says{}, err
 	}
 	v, ok := strings.CutPrefix(string(b), "#!/bin/sh\necho nestbox ")
 	if !ok {
-		return Says{}, fmt.Errorf("%s is no stand-in", exe)
+		return placing.Says{}, fmt.Errorf("%s is no stand-in", exe)
 	}
-	return Says{Version: strings.TrimSpace(v), Words: ownWords}, nil
+	return placing.Says{Version: strings.TrimSpace(v), Words: ownWords}, nil
 }
 
 func newEnv(t *testing.T, s setup) *env {
@@ -290,7 +290,7 @@ func TestTheAutoModePlacesAVerifiedNewerVersionAndAsksForTheWardenTrial(t *testi
 	}
 	entries, _ := os.ReadDir(e.Layout.NestboxVersions())
 	for _, x := range entries {
-		if strings.HasPrefix(x.Name(), Unfinished) {
+		if strings.HasPrefix(x.Name(), placing.Unfinished) {
 			t.Fatalf("left %s", x.Name())
 		}
 	}
@@ -969,10 +969,10 @@ func TestASlowFirstRunOfANewReleaseIsRetriedNotRefused(t *testing.T) {
 	e.m.vers = map[string]*items.Item{}
 	os.RemoveAll(e.Layout.NestboxDir("1.1.0"))
 	slow := true
-	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (Says, error) {
+	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error) {
 		if slow {
 			slow = false
-			return Says{}, fmt.Errorf("%s version: %w", exe, context.DeadlineExceeded)
+			return placing.Says{}, fmt.Errorf("%s version: %w", exe, context.DeadlineExceeded)
 		}
 		return fakeReadExe(ctx, clk, exe)
 	}
@@ -1162,44 +1162,13 @@ func TestANewVersionThatDoesNotSayItsCommandsIsTakenAsHavingNone(t *testing.T) {
 	if e.open("nestbox_update_waiting") != 1 || e.m.optsFor("1.1.0").NoTrial {
 		t.Fatalf("with a clash: %d open, %+v", e.open("nestbox_update_waiting"), e.m.optsFor("1.1.0"))
 	}
-	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (Says, error) {
+	e.m.readExe = func(ctx context.Context, clk clock.Clock, exe string) (placing.Says, error) {
 		says, err := fakeReadExe(ctx, clk, exe)
-		return Says{Version: says.Version}, err
+		return placing.Says{Version: says.Version}, err
 	}
 	e.updateNow()
 	e.Settle()
 	if len(e.upgrades(ipc.TypeUpgradeWarden)) != 1 || e.open("nestbox_update_waiting") != 0 || e.nestboxUpdate()["last_outcome"] != api.OutcomeNewVersion {
 		t.Fatalf("without its commands: %d upgrades, %d open, %+v", len(e.upgrades(ipc.TypeUpgradeWarden)), e.open("nestbox_update_waiting"), e.nestboxUpdate())
-	}
-}
-
-// What a new executable says of itself is read by one run of version --json.
-//
-//gate:slow the system looks at each new file at its first start
-func TestWhatANewExecutableSaysOfItselfDecides(t *testing.T) {
-	t.Parallel()
-	in := Host{Clock: clock.Real(), ReadExe: ReadExe}
-	for _, c := range []struct {
-		name, body string
-		words      []string
-		other, bad bool // it named another version; another failure
-	}{
-		{"its version and commands", `echo "$*" >>"$0.runs"; echo '{"version":"1.1.0","switching_to":"1.3.0","words":["status","up"]}'`, []string{"status", "up"}, false, false},
-		{"no commands", `echo '{"version":"1.1.0","test":false}'`, nil, false, false},
-		{"another version", `echo '{"version":"1.2.0"}'`, nil, true, false},
-		{"its version for a person", `echo nestbox 1.1.0`, nil, true, false},
-		{"a failed run", `exit 3`, nil, false, true},
-	} {
-		exe := filepath.Join(t.TempDir(), "nestbox")
-		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+c.body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		says, err := in.runsAs(t.Context(), exe, "1.1.0")
-		if errors.Is(err, ErrOtherVersion) != c.other || (err != nil) != (c.other || c.bad) || err == nil && !slices.Equal(says.Words, c.words) {
-			t.Errorf("%s: %+v, %v", c.name, says, err)
-		}
-		if b, err := os.ReadFile(exe + ".runs"); err == nil && string(b) != "version --json\n" {
-			t.Errorf("%s: run as %q", c.name, b)
-		}
 	}
 }

@@ -1,4 +1,4 @@
-package nestbox
+package placing
 
 import (
 	"fmt"

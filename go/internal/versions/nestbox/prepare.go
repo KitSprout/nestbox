@@ -7,8 +7,9 @@ import (
 	"syscall"
 
 	"nestbox/internal/layout"
+	"nestbox/internal/placing"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/sysinfo"
-	"nestbox/internal/versions/choice"
 )
 
 // prepareIn is what the worker that prepares a conversion needs.
@@ -24,7 +25,7 @@ type prepareIn struct {
 // prepare fetches and verifies the target and the releases the data goes by
 // way of, and gives the installed extensions that the target cannot run. The
 // free disk is looked at before the first download.
-func prepare(_ context.Context, in prepareIn) ([]Resting, error) {
+func prepare(_ context.Context, in prepareIn) ([]placing.Resting, error) {
 	all := append(slices.Clone(in.w.ByWay), in.w.Target)
 	if err := in.disk().Space(all); err != nil {
 		return nil, err
@@ -42,14 +43,14 @@ func prepare(_ context.Context, in prepareIn) ([]Resting, error) {
 		}
 		words = w
 	}
-	var installed []Installed
+	var installed []placing.Installed
 	for _, x := range in.exts.Found() {
-		installed = append(installed, Installed(x))
+		installed = append(installed, placing.Installed(x))
 	}
 	return in.host.Resting(in.ctx, in.host.Layout.NestboxExe(in.w.Target.Version), installed, words), nil
 }
 
 // disk is what the free space is held against.
-func (in prepareIn) disk() Disk {
-	return Disk{Layout: in.host.Layout, Sys: in.sys, SetSize: in.set, Claude: in.claude, ClaudeMinimum: in.w.Target.Info.ClaudeMinimum}
+func (in prepareIn) disk() placing.Disk {
+	return placing.Disk{Layout: in.host.Layout, Sys: in.sys, SetSize: in.set, Claude: in.claude, ClaudeMinimum: in.w.Target.Info.ClaudeMinimum}
 }

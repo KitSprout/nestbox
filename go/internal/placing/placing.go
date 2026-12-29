@@ -1,4 +1,8 @@
-package nestbox
+// Package placing brings a version of nestbox onto this host: it fetches the executable
+// of a release and verifies it, asks it what it is and which installed extensions it
+// cannot run, and holds what a switch to it needs against the free disk. It changes no
+// link and starts no version.
+package placing
 
 import (
 	"context"

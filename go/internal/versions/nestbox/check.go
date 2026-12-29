@@ -16,8 +16,9 @@ import (
 	"nestbox/internal/ipc"
 	"nestbox/internal/logx"
 	"nestbox/internal/manifest"
+	"nestbox/internal/placing"
 	"nestbox/internal/releases"
-	"nestbox/internal/versions/choice"
+	"nestbox/internal/releases/choice"
 	"nestbox/internal/versions/items"
 )
 
@@ -56,7 +57,7 @@ func (m *Part) scheduleCheck() {
 type checkIn struct {
 	choice.In
 	exts installed.Files
-	host Host
+	host placing.Host
 }
 
 type checkOut struct {
@@ -144,7 +145,7 @@ func (m *Part) found(in checkIn, out checkOut, err error, requested bool) {
 func (m *Part) workIn() checkIn {
 	exts := core.Extensions(m.c)
 	return checkIn{In: choice.In{Src: m.src, Extensions: func() bool { return len(exts.Found()) > 0 }, Running: m.c.Version()}, exts: exts,
-		host: Host{Src: m.src, Layout: m.c.Layout(), Clock: m.c.Clock(), ReadExe: m.readExe, Check: m.checked, NameTaken: manifest.NameTaken}}
+		host: placing.Host{Src: m.src, Layout: m.c.Layout(), Clock: m.c.Clock(), ReadExe: m.readExe, Check: m.checked, NameTaken: manifest.NameTaken}}
 }
 
 // checkIn is what a check's worker needs. Update now, requested, tries a
