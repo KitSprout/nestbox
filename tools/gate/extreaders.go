@@ -33,6 +33,8 @@ const (
 var defaultExtReaders = []extReader{
 	{"app", []string{"Layout.Extensions", "Layout.ExtensionsLock", "extension.FormerNames", "extension.LockExtension", "record.json"},
 		"a switch of versions, which keeps every change of an extension out and copies the records of an earlier version, and an install, which looks for an extension with the name of a command, both with no warden there"},
+	{"cli/apicmd", []string{"extension.Credential"},
+		"`nestbox api` proves with the extension's credential whose request it is"},
 	{"cli/extcmd", []string{"Layout.ExtensionVersion", "extension.Credential", "extension.Data", "extension.DataAt", "extension.Get", "extension.IssueCredential", "extension.Lock", "extension.Look", "extension.Remove", "extension.SaveSecrets", "extension.Steps", "extension.TryLockExtension", "manifest.Check", "manifest.CheckPrepared"},
 		"adding, setting, updating and removing place the code, move the data and write the secrets by the command line; `extensions check` reads a folder that is not installed"},
 	{"setup/purging", []string{"Layout.ExtensionSecrets", "Layout.Extensions"},

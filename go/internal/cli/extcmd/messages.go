@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/apicmd"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extask"
 	"nestbox/internal/clock"
@@ -30,9 +31,7 @@ const (
 
 const (
 	// apiSendWait is how long nestbox api send waits for a warden that is away.
-	//
-	//nestbox:fixed api_send_wait
-	apiSendWait = 60 * time.Second
+	apiSendWait = apicmd.Wait
 	// apiSendRetry is how often it tries meanwhile.
 	apiSendRetry = 2 * time.Second
 )

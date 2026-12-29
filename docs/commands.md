@@ -387,6 +387,48 @@ Kind: query.
 $ nestbox api progress --from relay --id msg-01JF5Z8Q3V7M2K4N6P8R0T2W4Y --state delivered
 ```
 
+### `nestbox api config [--extension <name>]`
+
+Give an extension's program what you chose for the extension, its settings among them, and the targets it registered. Of a secret setting it says only whether it has a value.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
+
+```console
+# Give a script the settings of the extension notes.
+$ nestbox api config --extension notes --json
+```
+
+### `nestbox api ack --id <id> --outcome <done|later|failed> [--reason <text>] [--extension <name>]`
+
+Say for an extension what became of the report it was handed: `done`, it was taken; `later` or `failed`, it was not, and nestbox makes it anew and tries again. The first word on a report counts.
+
+A program that nestbox runs says the same by its exit code; this is for one that knows before it ends. Once the program has ended nothing waits for a word any more, and it is refused. Without options one JSON object with id, outcome and reason is read from standard input.
+
+The answer is printed in words, and with --json as the envelope `answer`, a refusal too. The exit code is 0 when the request was done, 2 when a field or an option is wrong, 7 when it can be made again later, also when nestbox did not answer for a minute, and 3 for any other refusal. It needs no terminal; it is for an extension of interface 2.
+
+Kind: query.
+
+| Option | Does |
+| --- | --- |
+| `--id <id>` | the id of what it is about |
+| `--outcome <done\|later\|failed>` | done: it was taken; later: not now, hand it over again; failed: it cannot be done |
+| `--reason <reason>` | why not, for the user: one line, cut at 300 characters |
+| `--extension <name>` | the extension, by the name it is installed under; a program that nestbox runs for it need not say it |
+
+```console
+# Say that the report with this id was taken.
+$ nestbox api ack --extension mail --id rep-3f9a1c77d2e04b5a61c2d3e4 --outcome done
+
+# Have it handed over again later, and say why.
+$ nestbox api ack --extension mail --id rep-3f9a1c77d2e04b5a61c2d3e4 --outcome later --reason "the server does not answer"
+```
+
 ### `nestbox extensions [-v]`
 
 List the installed extensions: programs of their own that add commands, run as nestbox \<name> \<command>. nestbox help \<name> shows the commands of one.

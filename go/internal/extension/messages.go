@@ -118,8 +118,13 @@ func Credential(lay layout.Layout, name string) string {
 }
 
 // Holds says whether credential is the one the record keeps.
-func (s Sending) Holds(credential string) bool {
-	return credential != "" && subtle.ConstantTimeCompare([]byte(hashOf(credential)), []byte(s.Credential)) == 1
+func (s Sending) Holds(credential string) bool { return holds(s.Credential, credential) }
+
+// Known says whether credential is the extension's.
+func (r Row) Known(credential string) bool { return holds(r.Credential, credential) }
+
+func holds(hash, credential string) bool {
+	return credential != "" && subtle.ConstantTimeCompare([]byte(hashOf(credential)), []byte(hash)) == 1
 }
 
 // Operation names of the extensions' messages.

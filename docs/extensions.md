@@ -307,7 +307,7 @@ A report has `schema`, `kind` (`report`), `since` and `until`, `every`, `time_zo
 | `tokens` | the calls, the tokens and an estimate of their cost by hour, account and model | `hour`, all its rows together |
 | `folder_days` | each folder's restarts, time offline and time unobserved, by day | `folder`, `day` |
 
-[JSON](json.md#nestbox-report---json) lists every field. What a receiver has to know:
+[JSON](json.md#nestbox-report---json) lists the fields as an extension of interface 2 is given them. In interface 1 `accounts` is `logins`, an account's id stands in a field `login` (in `host.login` in `id`), a reading does not say its login apart, a reading of no account has `login` `null`, and what is `null` there in `expires` is `unknown` here. What a receiver has to know:
 
 - **One rule keeps it right: what a report has under a key replaces all you kept of the same `host.id` under that key.** The same report can come twice, when the computer stopped before it was noted as taken, a live report has the hour under way each time, and the user can have a period given again. An hour given again is counted from the transcripts that are still there, so a period older than about a month can come back smaller. `host.id` stays when the computer is renamed.
 - `state` is `ok`, `off` (the user turned that record off) or `unavailable` (it could not be read, `reason` says why). In the last two `rows` is empty, which does not mean that nothing was used. An hour of tokens that could not be read comes with a later report, so rows can be older than `since`.
@@ -317,9 +317,7 @@ A report has `schema`, `kind` (`report`), `since` and `until`, `every`, `time_zo
 - The first report covers seven days. On one busy computer that was 67 KB, and thirty days 311 KB.
 - Not in it: anything of a conversation, a folder's path, events.
 
-The form may still change in this version of Nestbox; `schema` then goes up, so check it.
-
-`nestbox report --json` prints a report without sending anything, so `nestbox report --json | NESTBOX_EXT_SET_URL=http://127.0.0.1:8765/report ./src/send.sh` tries the example by hand; the variable is its setting, which Nestbox gives it otherwise. `nestbox report send <name> --since 7d` has Nestbox run it once with that period.
+`nestbox report` shows what is in a report without sending anything, with `--json` in the form of interface 2. `nestbox report send <name> --since 7d` has Nestbox run the program once with that period, in the form of its interface.
 
 ## Background service
 
@@ -391,7 +389,7 @@ An extension's data folder is not in Nestbox's backups. `nestbox uninstall` keep
 
 The number in `interface` is that of the whole contract: the manifest, and what Nestbox and the extension exchange. This version serves 1, which the sections above describe, and 2. Within a number the contract only grows, so an extension goes on working when Nestbox is updated.
 
-Of an extension of interface 2 this version runs the commands, with their settings and their environment. One that asks for a capability is refused by `nestbox extensions check` and `add` with a line that names it, unless the manifest has it in `optional`. One that runs in place and is changed so has the state `problem` with that line: none of its programs is started then, `nestbox api send` is refused, and what is sent to it waits in the inbox. A background service that is running from before is stopped with the next `nestbox extensions update <name>` or `set <name>`, or when Nestbox starts again. The same holds for a manifest of interface 2 that is wrong. Where `optional` has it pass over `messages`, `nestbox api send` is refused and what is sent to it waits in the same way.
+Of an extension of interface 2 this version runs the commands, with their settings and their environment, and gives it the `report` where that has a `run`. One that asks for any other capability is refused by `nestbox extensions check` and `add` with a line that names it, unless the manifest has it in `optional`. One that runs in place and is changed so has the state `problem` with that line: none of its programs is started then, `nestbox api send` is refused, and what is sent to it waits in the inbox. A background service that is running from before is stopped with the next `nestbox extensions update <name>` or `set <name>`, or when Nestbox starts again. The same holds for a manifest of interface 2 that is wrong. Where `optional` has it pass over `messages`, `nestbox api send` is refused and what is sent to it waits in the same way.
 
 ### What is different from interface 1
 
@@ -772,7 +770,7 @@ The codes an entry of the kind `event` can name; [events.md](events.md) says wha
 
 ### What crosses
 
-This part is the contract, so that an extension can be written against it. This version of Nestbox does not speak it yet: it runs no capability of interface 2, and `nestbox api` takes the options of interface 1 ([Messages](#messages)).
+This part is the contract, so that an extension can be written against it. Of what crosses this version of Nestbox hands over the `report` to a program, and answers `nestbox api config` and `nestbox api ack`. `nestbox api send` and `nestbox api progress` take the options of interface 1 still ([Messages](#messages)), and nothing else of it is there yet.
 
 Everything that crosses between Nestbox and an extension of interface 2 is an envelope: one JSON object in UTF-8 with these three fields and those of its type beside them.
 
@@ -815,7 +813,7 @@ A time is in RFC 3339 in UTC, as `2026-12-31T09:30:00Z`, a duration is written a
 
 A form is the same whatever carries it. There are three ways:
 
-**A program for each item.** The entry of `messages.subscribe`, or `report`, has a `run`: Nestbox starts the program for one item or one report and gives it the envelope on standard input. The program's exit code is its acknowledgement, and the first line of standard error the reason; what it prints is not read. For short scripts the main fields of an item are variables too: `NESTBOX_EXT_ITEM_ID`, `NESTBOX_EXT_ITEM_KIND`, `NESTBOX_EXT_ITEM_TEXT`, `NESTBOX_EXT_ITEM_FROM`, `NESTBOX_EXT_ITEM_CODE` (an event's), `NESTBOX_EXT_ITEM_STATE` and `NESTBOX_EXT_ITEM_FOLDER` (an event's). One without a value, or with one that no variable can hold, is not set. At the end of its time the program and all it started are ended.
+**A program for each item.** The entry of `messages.subscribe`, or `report`, has a `run`: Nestbox starts the program for one item or one report and gives it the envelope on standard input. The program's exit code is its acknowledgement, and the first line of standard error the reason; what it prints is not read. `nestbox` is the Nestbox that runs it, first in its PATH. For short scripts the main fields of an item are variables too: `NESTBOX_EXT_ITEM_ID`, `NESTBOX_EXT_ITEM_KIND`, `NESTBOX_EXT_ITEM_TEXT`, `NESTBOX_EXT_ITEM_FROM`, `NESTBOX_EXT_ITEM_CODE` (an event's), `NESTBOX_EXT_ITEM_STATE` and `NESTBOX_EXT_ITEM_FOLDER` (an event's). One without a value, or with one that no variable can hold, is not set. At the end of its time the program and all it started are ended.
 
 <!-- generated: exit codes of a program -->
 
@@ -838,7 +836,9 @@ A form is the same whatever carries it. There are three ways:
 - A line that is no envelope, such as a stray print, is answered with an `answer` without an `id`, or with it where it could be read, and goes to the service's log; the channel stays open. So print nothing else on standard output.
 - Read your input all the time: a program that does not read holds itself up.
 
-**The command line.** `nestbox api <request>` makes one request, for a program that Nestbox runs, for a script of yours or for cron. `<request>` is the request's type with `-` for `_`, and its fields are options of the same names, likewise with `-`: `nestbox api status-of --source-msg-id mail-4711`. `--label` is given once for each label, and `--text -` reads the text from standard input. Without options one JSON object with the fields is read there; so are fields that are objects themselves, as `targets` and `sender`. `--extension <name>` says for which extension it is; a program that Nestbox runs need not say it. It prints the answer in words, and with `--json` the envelope `answer`. `nestbox api ack --id <id> --outcome done` acknowledges an item that `poll` gave.
+**The command line.** `nestbox api <request>` makes one request, for a program that Nestbox runs, for a script of yours or for cron. `<request>` is the request's type with `-` for `_`, and its fields are options of the same names, likewise with `-`: `nestbox api status-of --source-msg-id mail-4711`. `--label` is given once for each label, and `--text -` reads the text from standard input. Without options one JSON object with the fields is read there; so are fields that are objects themselves, as `targets` and `sender`. `--extension <name>` says for which extension it is; a program that Nestbox runs need not say it. It prints the answer in words, and with `--json` the envelope `answer`. `nestbox api ack --id <id> --outcome done` acknowledges an item that `poll` gave, or a report while its program runs, which can so say what became of it before it ends.
+
+Each extension has a credential of its own, which Nestbox makes when it is added and `nestbox api` reads for the extension that is named: it says whose request it is, and nothing that the program writes in the request does. A request in the name of an extension that has none, or with another's, is refused with `not_allowed`.
 
 <!-- generated: exit codes of nestbox api -->
 
@@ -876,7 +876,7 @@ A message to a target of the extension says neither from which session nor from 
 | `later` | it is handed over again after 1, 5, 15 and 60 minutes, then every hour, until it expires; those behind it wait | it is made anew and handed over after the same waits, until one is taken |
 | `failed` | it is handed over once more after a minute; the second time it is `failed` with the reason, and the next follows | as `later` |
 
-Items come in the order they arrived. No acknowledgement within the entry's `timeout` counts as `failed`, and so does a service that ends without one, for the oldest item it had. An item that `poll` gave has no such time: it waits for its `ack` until it expires, and the next `poll` gives it again. **Each item and each report can come twice**, always with the same `id` for an item, and the first run may even still be going on after a restart: where a second time would do harm, note the `id` before you begin. Acknowledge a report with `done` only once the receiver has it.
+Items come in the order they arrived. No acknowledgement within the entry's `timeout` counts as `failed`, and so does a service that ends without one, for the oldest item it had. An item that `poll` gave has no such time: it waits for its `ack` until it expires, and the next `poll` gives it again. **Each item and each report can come twice**, always with the same `id` for an item, and the first run may even still be going on after a restart: where a second time would do harm, note the `id` before you begin. Acknowledge a report with `done` only once the receiver has it. The first word on a report counts: once `nestbox api ack` was answered, the program's exit code says nothing more, and the same word again changes nothing. A report made anew has a new `id`; a word on one that was given up, or whose program has ended, is refused with `not_found`.
 
 **Looking at set times.** The program of `fetch` gets no envelope. It prints each message as an envelope `send` with a `source_msg_id`, one to a line, and ends with exit code 0; with any other code nothing is written:
 

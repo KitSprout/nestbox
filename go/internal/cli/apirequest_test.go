@@ -1,0 +1,223 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"nestbox/internal/api"
+	"nestbox/internal/cli/console"
+	"nestbox/internal/clocktest"
+	"nestbox/internal/decl"
+	"nestbox/internal/extension"
+	"nestbox/internal/manifest/envelope"
+)
+
+// requestWarden answers the requests of the extensions' programs.
+type requestWarden struct {
+	asked  []extension.RequestArgs
+	away   int // the first calls that find no warden, or one that starts; -1: every one
+	starts bool
+	answer func(e envelope.Envelope) *envelope.Answer
+}
+
+func (w *requestWarden) Call(req api.Request) (api.Response, error) {
+	var a extension.RequestArgs
+	if req.Op != extension.OpRequest || req.DecodeArgs(&a) != nil {
+		return api.Response{}, errors.New("another operation: " + req.Op)
+	}
+	w.asked = append(w.asked, a)
+	if w.away != 0 {
+		w.away--
+		if w.starts {
+			return api.Fail(&api.Error{Code: api.CodeStarting, Exit: api.ExitError, Message: "nestbox is starting."}), nil
+		}
+		return api.Response{}, &api.Error{Code: console.CodeWardenDown, Exit: api.ExitWardenDown, Message: "The nestbox warden is not running."}
+	}
+	e, refused := envelope.Decode(a.Request)
+	if refused != nil {
+		return api.Response{}, refused
+	}
+	line, err := envelope.Encode(envelope.Envelope{Type: "answer", ID: e.ID, Body: w.answer(e)})
+	if err != nil {
+		return api.Response{}, err
+	}
+	return api.Reply(extension.RequestReply{Answer: line})
+}
+
+func requestEnv(t *testing.T) (console.Env, *requestWarden) {
+	t.Helper()
+	env := demo(t, nil)
+	flags := func(typ decl.ProtocolType) []decl.Flag {
+		return append(envelope.Options(typ), decl.Flag{Name: "extension", Value: "name"})
+	}
+	env.Decls[0].Command(decl.Command{Name: "api config", Synopsis: "nestbox api config [--extension <name>]", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeConfig)})
+	env.Decls[0].Command(decl.Command{Name: "api ack", Synopsis: "nestbox api ack --id <id> --outcome <outcome>", Kind: decl.CommandQuery, NoFields: true, Flags: flags(envelope.TypeAck)})
+	for _, name := range []string{"notes", "mail"} {
+		if _, err := extension.IssueCredential(env.Layout, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := &requestWarden{answer: func(envelope.Envelope) *envelope.Answer { return &envelope.Answer{} }}
+	env.Client, env.Environ, env.Stdin = w, func() []string { return nil }, strings.NewReader("")
+	return env, w
+}
+
+func TestARequestIsTheSameByOptionsAndAsOneObject(t *testing.T) {
+	env, w := requestEnv(t)
+	want := envelope.Ack{Outcome: "later", Reason: "no route"}
+	for name, c := range map[string]struct {
+		stdin string
+		args  []string
+	}{
+		"options":            {`{"id":"another"}`, []string{"--id", "rep-1", "--outcome=later", "--reason", "no route"}},
+		"an object":          {`{"id":"rep-1","outcome":"later","reason":"no route","colour":"red"}` + "\n", nil},
+		"an object, as JSON": {`{"id":"rep-1","outcome":"later","reason":"no route"}`, []string{"--json"}},
+	} {
+		env.Stdin = strings.NewReader(c.stdin)
+		w.asked = nil
+		code, out, errOut := runDemo(env, append([]string{"api", "ack", "--extension", "mail"}, c.args...)...)
+		if code != 0 || errOut != "" || len(w.asked) != 1 {
+			t.Fatalf("%s: %d %q %q, %d asked", name, code, out, errOut, len(w.asked))
+		}
+		e, refused := envelope.Decode(w.asked[0].Request)
+		if refused != nil || e.ID != "rep-1" || *e.Body.(*envelope.Ack) != want {
+			t.Errorf("%s: %+v, %v", name, e, refused)
+		}
+		if a := w.asked[0]; a.Extension != "mail" || a.Credential != extension.Credential(env.Layout, "mail") {
+			t.Errorf("%s: as %s, with another credential", name, a.Extension)
+		}
+		if line := `{"protocol":2,"type":"answer","id":"rep-1","error":null}` + "\n"; len(c.args) == 1 && out != line || len(c.args) != 1 && out != "Noted: rep-1 is later.\n" {
+			t.Errorf("%s: printed %q", name, out)
+		}
+	}
+}
+
+func TestTheConfigurationIsShownInWordsAndAsTheEnvelope(t *testing.T) {
+	env, w := requestEnv(t)
+	w.answer = func(envelope.Envelope) *envelope.Answer {
+		return &envelope.Answer{Of: &envelope.Config{Name: "notes", Version: "1.2.0", Skipped: []string{"calendar"},
+			Targets: map[string][]envelope.Target{"person": {{Name: "amy"}, {Name: "bob"}}},
+			Choices: envelope.Choices{Settings: map[string]json.RawMessage{"count": json.RawMessage("3"), "place": json.RawMessage(`"attic"`), "token": json.RawMessage(`{"set":true}`)},
+				Service: envelope.OrNull[envelope.Switch]{Given: true}, Report: &envelope.ReportChoice{On: true, Every: "1h"}}}}
+	}
+	// A program that nestbox runs need not say whose it is, and nothing is read of its input.
+	env.Environ, env.Stdin = func() []string { return []string{"NESTBOX_EXT_NAME=notes"} }, nil
+	code, out, errOut := runDemo(env, "api", "config")
+	const want = "notes 1.2.0\n  report.every  1h\n  report.on  true\n  service  -\n  settings.count  3\n  settings.place  attic\n" +
+		"  settings.token.set  true\n  targets.person  amy, bob\n  skipped  calendar\n"
+	if code != 0 || out != want || errOut != "" || w.asked[0].Extension != "notes" {
+		t.Errorf("%d %q\n%s\nwant\n%s", code, errOut, out, want)
+	}
+	code, out, _ = runDemo(env, "api", "config", "--json")
+	e, refused := envelope.Decode([]byte(out))
+	if code != 0 || refused != nil || e.Type != "answer" || !strings.HasPrefix(e.ID, "cli-") || strings.Count(out, "\n") != 1 || !strings.Contains(out, `"service":null`) {
+		t.Errorf("as JSON: %d %v\n%s", code, refused, out)
+	}
+}
+
+func TestEveryRefusalHasItsExitCodeAndWithJSONIsAnEnvelope(t *testing.T) {
+	env, w := requestEnv(t)
+	for _, e := range envelope.Errors {
+		w.answer = func(envelope.Envelope) *envelope.Answer {
+			return &envelope.Answer{Error: envelope.Refuse(e.Name, "so it is")}
+		}
+		want := map[string]int{envelope.BadArguments: 2, envelope.UnknownOperation: 2, envelope.TooMany: 7, envelope.Full: 7, envelope.Internal: 7}[e.Name]
+		if want == 0 {
+			want = 3
+		}
+		code, out, errOut := runDemo(env, "api", "config", "--extension", "notes")
+		if code != want || out != "" || !strings.HasPrefix(errOut, "error: so it is\n") {
+			t.Errorf("%s: %d %q %q, want %d", e.Name, code, out, errOut, want)
+		}
+		code, out, _ = runDemo(env, "api", "config", "--extension", "notes", "--json")
+		got, refused := envelope.Decode([]byte(out))
+		if refused != nil || code != want || got.Body.(*envelope.Answer).Error.Code != e.Name || got.Body.(*envelope.Answer).Error.Retry != e.Retry {
+			t.Errorf("%s as JSON: %d %s", e.Name, code, out)
+		}
+	}
+}
+
+// What the command line sees to be wrong, it refuses in the same form, and nobody is asked.
+func TestAWrongCommandLineIsRefusedAsBadArguments(t *testing.T) {
+	env, w := requestEnv(t)
+	for name, c := range map[string]struct {
+		stdin, says, code string
+		exit              int
+		args              []string
+	}{
+		"an unknown option":  {"", "unknown option --colour", envelope.BadArguments, 2, []string{"config", "--extension", "notes", "--colour", "red"}},
+		"a field of another": {"", "unknown option --outcome", envelope.BadArguments, 2, []string{"config", "--extension", "notes", "--outcome", "done"}},
+		"no value":           {"", "option --outcome needs a value", envelope.BadArguments, 2, []string{"ack", "--extension", "notes", "--id", "x", "--outcome"}},
+		"an argument":        {"", `unexpected argument "notes"`, envelope.BadArguments, 2, []string{"config", "notes"}},
+		"a missing field":    {"", "outcome is missing", envelope.BadArguments, 2, []string{"ack", "--extension", "notes", "--id", "x"}},
+		"a missing id":       {"", "id is missing", envelope.BadArguments, 2, []string{"ack", "--extension", "notes", "--outcome", "done"}},
+		"another word":       {"", "none of done, later, failed", envelope.BadArguments, 2, []string{"ack", "--extension", "notes", "--id", "x", "--outcome", "fine"}},
+		"nothing at all":     {"", "one JSON object with the fields is read", envelope.BadArguments, 2, []string{"ack", "--extension", "notes"}},
+		"no UTF-8":           {"{\"id\":\"\xff\"}", "UTF-8", envelope.BadArguments, 2, []string{"ack", "--extension", "notes"}},
+		"too much":           {`{"id":"` + strings.Repeat("x", envelope.ChannelLineMax+9) + `"}`, "longer than 1048576 bytes", envelope.BadArguments, 2, []string{"ack", "--extension", "notes"}},
+		"nobody's":           {"", "--extension is missing", envelope.BadArguments, 2, []string{"config"}},
+		"no credential":      {"", `no credential of an extension "other" can be read`, envelope.NotAllowed, 3, []string{"config", "--extension", "other"}},
+		"a path":             {"", `no credential of an extension "../notes"`, envelope.NotAllowed, 3, []string{"config", "--extension", "../notes"}},
+	} {
+		env.Stdin = strings.NewReader(c.stdin)
+		code, out, errOut := runDemo(env, append([]string{"api"}, c.args...)...)
+		if code != c.exit || out != "" || !strings.HasPrefix(errOut, "error: ") || !strings.Contains(errOut, c.says) {
+			t.Errorf("%s: %d %q %q", name, code, out, errOut)
+		}
+		env.Stdin = strings.NewReader(c.stdin)
+		code, out, errOut = runDemo(env, append([]string{"--json", "api"}, c.args...)...)
+		e, refused := envelope.Decode([]byte(out))
+		if refused != nil || code != c.exit || errOut != "" {
+			t.Errorf("%s as JSON: %d %q %q", name, code, out, errOut)
+			continue
+		}
+		if got := e.Body.(*envelope.Answer).Error; got.Code != c.code || got.Retry || !strings.Contains(got.Message, c.says) {
+			t.Errorf("%s as JSON: %+v", name, got)
+		}
+	}
+	if len(w.asked) != 0 {
+		t.Errorf("asked %d times", len(w.asked))
+	}
+}
+
+func TestARequestWaitsAMinuteForNestboxAndAllItsTriesAreOne(t *testing.T) {
+	for name, c := range map[string]struct {
+		away   int
+		starts bool
+		code   int
+		tries  int
+	}{
+		"it comes back":          {5, false, 0, 6},
+		"it is starting":         {3, true, 0, 4},
+		"it stays away":          {-1, false, 7, 31},
+		"it never gets to start": {-1, true, 7, 31},
+	} {
+		env, w := requestEnv(t)
+		w.away, w.starts = c.away, c.starts
+		fake := clocktest.New(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
+		env.Clock = fake
+		go func() {
+			for range c.tries - 1 {
+				fake.BlockUntil(2) // the whole wait, and the one before the next try
+				fake.Advance(2 * time.Second)
+			}
+		}()
+		code, out, errOut := runDemo(env, "api", "ack", "--extension", "notes", "--id", "rep-1", "--outcome", "done", "--json")
+		if code != c.code || errOut != "" || len(w.asked) < c.tries-1 || len(w.asked) > c.tries { // the last try and the end of the wait fall together
+			t.Errorf("%s: %d %q %q after %d tries, want %d", name, code, out, errOut, len(w.asked), c.tries)
+		}
+		for _, a := range w.asked {
+			if string(a.Request) != string(w.asked[0].Request) {
+				t.Errorf("%s: another request: %s", name, a.Request)
+			}
+		}
+		if e, refused := envelope.Decode([]byte(out)); refused != nil || (e.Body.(*envelope.Answer).Error != nil) != (c.code == 7) {
+			t.Errorf("%s: %s", name, out)
+		} else if why := e.Body.(*envelope.Answer).Error; why != nil && (!why.Retry || !strings.Contains(why.Message, "make the request again later")) {
+			t.Errorf("%s: %+v", name, why)
+		}
+	}
+}

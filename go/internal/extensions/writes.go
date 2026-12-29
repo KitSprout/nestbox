@@ -117,9 +117,15 @@ func (w *writes) write(call *core.Call, a extension.WriteArgs, text string, read
 		}
 		// A row that is added begins above every one that the name had before.
 		next = &extension.Row{Record: *a.Record, Revision: max(before.Revision+1, w.now(there)), BuiltFrom: before.BuiltFrom, Failure: before.Failure,
-			Unsettled: before.Unsettled, Manifest: before.Manifest}
+			Unsettled: before.Unsettled, Manifest: before.Manifest, Credential: before.Credential}
+		if m := a.Record.Messages; m != nil {
+			next.Credential = m.Credential // the command made it with what was chosen for them
+		}
 		if read {
 			next.Manifest = text
+		}
+		if err := prove(w.c.Layout(), a.Extension, next); err != nil {
+			w.c.Log().WarnErr("extensions.credential", logx.Code(err, "file_write"), "an extension could not be given a credential", "extension", a.Extension)
 		}
 	}
 	err := w.c.Tx(func(tx *store.Tx) error {

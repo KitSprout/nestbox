@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"nestbox/internal/api"
+	"nestbox/internal/cli/apicmd"
 	"nestbox/internal/cli/claudecmd"
 	"nestbox/internal/cli/console"
 	"nestbox/internal/cli/extcmd"
@@ -174,6 +175,9 @@ func runCommand(r *console.Run, c console.Command, rest []string) int {
 		// The error is the JSON error object when --json is among the words,
 		// also when the parse stopped before it.
 		r.JSON = r.JSON || slices.Contains(rest, "--json")
+		if apicmd.Is(c) {
+			return apicmd.Wrong(r, c, err)
+		}
 		return r.Usage(&c, "%v", err)
 	}
 	if p.Help {
@@ -332,6 +336,8 @@ var locals = map[string]func(*console.Run, console.Command, console.Parsed) int{
 	"api send":             extcmd.APISend,
 	"api people":           extcmd.APIPeople,
 	"api progress":         extcmd.APIProgress,
+	"api config":           apicmd.Run,
+	"api ack":              apicmd.Run,
 	"report":               extcmd.Report,
 	"report send":          extcmd.ReportSend,
 }
